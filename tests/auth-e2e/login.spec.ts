@@ -871,3 +871,35 @@ test("task CAS conflict preserves draft until explicit latest-version review and
   });
   await expect(form.locator(".task-conflict")).toHaveCount(0);
 });
+
+test("public fictional approvals never authenticate or write shared project data", async ({
+  page,
+}) => {
+  await mock(page);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().startsWith(origin) &&
+      ["POST", "PATCH", "PUT", "DELETE"].includes(request.method())
+    )
+      writes.push(request.method());
+  });
+  await page.goto("/");
+  await expect(page.locator("#login-form")).toBeVisible();
+  await page
+    .getByRole("button", { name: "전자결재 체험", exact: true })
+    .click();
+  await page
+    .getByLabel("체험 화면", { exact: true })
+    .selectOption("검토자 체험");
+  await page.locator('[data-demo-select="SIM-002"]').click();
+  await page.getByRole("button", { name: "모의 승인", exact: true }).click();
+  await expect(page.locator("[data-demo-status]")).toContainText(
+    "상태: 승인 /",
+  );
+  await expect(page.locator("#login-form")).toBeVisible();
+  await expect(page.locator("#project-select")).toHaveCount(0);
+  await page.getByRole("button", { name: "작업 보드", exact: true }).click();
+  await expect(page.locator(".work")).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
