@@ -1,5 +1,17 @@
 # Backend access proposal: NOT deployed
 
+## Read this status first
+
+All four SQL files are **local review proposals**, not executable rollout instructions or deployed features. They are tested in order only in ephemeral fixtures:
+
+1. Workstream access: stable areas and narrow assignment-based task editing.
+2. Immutable documents: first draft; deliberately demonstrates empty-shell and duplicate retry limitations.
+3. Atomic submission: closes serial document+first-version atomicity and request replay in the local prototype.
+4. Guideline/review refinement: adds exact guideline baseline and enforced idempotent review in the combined local prototype.
+
+Statements below about missing atomicity, review idempotency or guideline binding describe the earlier individual draft. The combined fourth draft tests those serial behaviors, but **still cannot be promoted**: no real PostgreSQL concurrency, strict in-flight revocation, HTTP/Supabase integration, reviewed migration, member directory or working client submission UI exists. No files in this folder are applied remotely.
+
+
 The live application still uses the original collaboration schema. Its `owner` field is display text, not verified identity or access control. All current project developers can edit project tasks. The new UI's area cards and owner filters do not change these rights.
 
 `workstream-access-proposal.sql` is an executable review draft, intentionally outside `supabase/migrations`. It has only been run against an ephemeral local PGlite database with fabricated accounts. No remote project settings, policies, users or data have changed.
@@ -65,3 +77,19 @@ Before any promotion, an atomic authenticated operation must create document + i
 The actor comes from `auth.uid()`. Current membership and assignment are checked before **and after** waiting on the logical-request lock. A server-computed SHA256 of typed JSON payload is scoped by project, actor, operation and request UUID. Exact replay returns the original document/revision receipt; changed payload with the same key conflicts. Document, first revision and receipt are written in the same function transaction. Local tests verify failed first revision leaves no shell or receipt and that direct table bypass is rejected.
 
 This does **not** make the draft rollout-ready. Strict revocation ordering while transactions overlap needs a reviewed membership/assignment row-lock design and real multi-session PostgreSQL tests. Rechecking after an advisory wait alone does not prove that guarantee. No PostgreSQL server/psql/docker was available in this environment; PGlite tests are serial simulations. Review events still need an equivalent enforced idempotent path, submissions still lack exact guideline revision binding, and a member directory/client workflow is not implemented. Remote policy/advisor/PostgREST checks remain outstanding. The refinement is not used by the website.
+
+## Exact guideline and review refinement (fourth LOCAL draft)
+
+`guideline-review-proposal.sql` builds on the first three drafts in an isolated test database only. It adds a same-project, exact guideline revision FK and same-workstream/kind validation for **new** submission revisions. Existing old draft rows are not guessed/backfilled. Earlier guideline versions remain the baseline for earlier submissions even after later versions exist.
+
+The new `portal_write_document_v2` RPC includes guideline IDs in its server payload hash and uses a new operation namespace. The old RPC's authenticated execution is revoked, so it cannot bypass the new baseline requirement. Old receipts remain historical rather than silently reinterpreted.
+
+`portal_review_document` creates one exact-version review and receipt atomically; same key/same payload replays the result, changed payload conflicts. Direct client review INSERT is revoked including column grants. Only submissions can be reviewed by this RPC. Developers can comment, reviewers can comment/request changes, and only coordinators can mark accepted. Acceptance does not mean deployment or a GitHub PR approval. Current role is checked again after any advisory wait before replay. No new membership/assignment UPDATE privileges were granted to the isolated role.
+
+Eight local PGlite tests cover missing guide rollback, old-RPC bypass denial, exact v1/v2 baselines, other-area/nonexistent/wrong-kind guide rejection, review retry/conflict, coordinator-only acceptance, direct-write denial, nonmember/revoked replay, rollback after invalid review and privilege limits.
+
+These refinements close the earlier serial empty-shell, guideline-link and review-retry examples **in the isolated combined prototype only**. They do not imply deployed capability. Strict concurrent revocation ordering, multi-session concurrent retry/CAS, PostgREST/Supabase integration/advisors, production baseline/default-grant review, compatibility migration/backfill, member directory and client UX remain blockers. Ordinary statement-snapshot authorization may allow already-in-flight operations to complete; immediate revocation of an in-flight operation is not guaranteed. Do not apply any of these SQL files to a live project.
+
+### Review meaning in the DEV prototype
+
+A review is an event about one submitted revision, not the whole document's latest version. Version1 may be accepted after version2 exists; that does not accept version2. The prototype permits a coordinator to accept their own submission because no independent-approver requirement has been established for DEV review. It must not be reused as the real education center's expense approval policy. Separation of duties and final operational approval rules require a separate product/security decision. There is no automatic release approval, production deployment or monetary payment.
