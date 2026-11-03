@@ -1,3 +1,5 @@
+import { ownerDashboard } from "./owner-dashboard";
+import { OpinionDrafts } from "./opinion-drafts";
 import { emptyTaskFilters, filterTasks } from "./task-filter";
 import { TaskDrafts } from "./task-drafts";
 import { pageFromUrl, pageUrl } from "./workspace-route";
@@ -24,7 +26,6 @@ import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import {
   addFeedback,
   previewVersion,
-  progress,
   seed,
   statuses,
   targets,
@@ -62,6 +63,7 @@ if (cloudMode)
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const taskDrafts = new TaskDrafts();
+const opinionDrafts = new OpinionDrafts();
 let taskFilters = emptyTaskFilters();
 const repository: PortalRepository =
   cloud ??
@@ -106,14 +108,6 @@ const badge = (s: string) =>
   `<span class="badge ${s === "완료" ? "done" : ""}">${escape(s)}</span>`;
 const phases = () => roadmapBranches(state).map((branch) => branch.name);
 let openTaskId = "";
-function phaseCards() {
-  return phases()
-    .map((p) => {
-      const tasks = state.tasks.filter((t) => t.phase === p);
-      return `<article class="card"><p class="eyebrow">${escape(p)}</p><strong class="number">${progress(tasks)}<small>%</small></strong><progress aria-label="${escape(p)} 완료율" max="100" value="${progress(tasks)}"></progress><p>${tasks.filter((t) => t.status === "완료").length} / ${tasks.length} 작업 완료</p></article>`;
-    })
-    .join("");
-}
 function intro() {
   return workspaceStart(state, cloudMode, connected, cloud?.role || "");
 }
@@ -165,7 +159,7 @@ function sample() {
     )
     .join(
       "",
-    )}</article><aside class="card feedback-form"><h2>이 위치에 의견 남기기</h2>${selected ? `<form id="feedback-form"><p class="callout">${targets[selected]}<br><small>${selected} · ${previewVersion}</small></p><label>종류<select name="kind">${options("제안", ["제안", "오류", "검수"])}</select></label><label>의견<textarea name="description" required maxlength="1000" rows="5" placeholder="어떤 점이 불편한가요? 어떻게 바뀌면 좋을까요?"></textarea></label><p>작성자: ${escape(identity)}</p><button type="submit" class="primary">의견 등록</button> <button type="button" id="cancel">취소</button></form>` : "<p>왼쪽의 기본정보, 활동 내용, 관찰 기록 중 하나를 선택해 주세요. 키보드 Tab과 Enter로도 선택할 수 있습니다.</p>"}</aside></div>`;
+    )}</article><aside class="card feedback-form"><h2>이 위치에 의견 남기기</h2>${opinionDrafts.opinionCount ? `<p class="draft-notice">작성 중인 의견 ${opinionDrafts.opinionCount}곳 · 같은 위치를 다시 선택하면 초안을 이어 쓸 수 있습니다. 이 창을 닫거나 새로고침하면 사라집니다.</p>` : ""}${selected ? `<form id="feedback-form"><p class="callout">${targets[selected]}<br><small>${selected} · ${previewVersion}</small></p><label>종류<select name="kind">${options("제안", ["제안", "오류", "검수"])}</select></label><label>의견<textarea name="description" required maxlength="1000" rows="5" placeholder="어떤 점이 불편한가요? 어떻게 바뀌면 좋을까요?"></textarea></label><p>작성자: ${escape(identity)}</p><button type="submit" class="primary">의견 등록</button> <button type="button" id="cancel">작성 닫기 (초안 유지)</button> <button type="button" id="discard-opinion">이 위치 초안 지우기</button></form>` : "<p>왼쪽의 기본정보, 활동 내용, 관찰 기록 중 하나를 선택해 주세요. 키보드 Tab과 Enter로도 선택할 수 있습니다.</p>"}</aside></div>`;
 }
 function feedback() {
   return `<h1>제안 · 오류 · 검수</h1><p>접수 → 검토 → 개발 → 검수 → 완료. ${cloudMode ? "상태 변경은 총괄/개발자, 결정은 총괄만 가능합니다. 검수 결과는 별도 이력으로 남습니다." : "아래 상태 변경은 권한 검증이 없는 체험 기능입니다."}</p>${
@@ -174,7 +168,7 @@ function feedback() {
           .map(
             (
               f,
-            ) => `<article class="card"><div class="row">${badge(f.status)}<span>${escape(f.kind)} · ${escape(f.author)}</span></div><h2>${escape(f.description)}</h2><p><small>의견 ID: ${escape(f.id)}</small></p><p>${escape(f.page)} / ${escape(f.target)} / ${escape(f.version)}</p>${f.version !== previewVersion ? '<p class="warning">이전 화면의 의견입니다. 현재 화면과 다시 비교해 주세요.</p>' : ""}<p><small>${escape(f.createdAt)}</small></p><label>처리 상태<select data-feedback-status="${f.id}">${options(f.status, statuses)}</select></label><button data-go="샘플 검토">현재 샘플 보기</button><button data-verify="${f.id}" data-result="통과">현재 버전 재확인: 통과</button><button data-verify="${f.id}" data-result="수정 필요">현재 버전 재확인: 수정 필요</button>${f.result ? `<p>검수 결과: ${escape(f.result)} · ${escape(f.verifiedVersion ?? "")}</p>` : ""}
+            ) => `<article class="card" data-feedback-card="${escape(f.id)}" tabindex="-1"><div class="row">${badge(f.status)}<span>${escape(f.kind)} · ${escape(f.author)}</span></div><h2>${escape(f.description)}</h2><p><small>의견 ID: ${escape(f.id)}</small></p><p>${escape(f.page)} / ${escape(f.target)} / ${escape(f.version)}</p>${f.version !== previewVersion ? '<p class="warning">이전 화면의 의견입니다. 현재 화면과 다시 비교해 주세요.</p>' : ""}<p><small>${escape(f.createdAt)}</small></p><label>처리 상태<select data-feedback-status="${f.id}">${options(f.status, statuses)}</select></label><button data-go="샘플 검토">현재 샘플 보기</button><button data-verify="${f.id}" data-result="통과">현재 버전 재확인: 통과</button><button data-verify="${f.id}" data-result="수정 필요">현재 버전 재확인: 수정 필요</button>${f.result ? `<p>검수 결과: ${escape(f.result)} · ${escape(f.verifiedVersion ?? "")}</p>` : ""}
 ${(state.reviews ?? [])
   .filter((r) => r.feedbackId === f.id)
   .map(
@@ -193,18 +187,10 @@ ${(state.replies ?? [])
   }`;
 }
 function decisions() {
-  return `<h1>결정사항</h1><p>확정된 방향과 함께 결정할 사안을 기록합니다.</p>${state.decisions.map((d) => `<article class="card">${badge(d.resolved ? "결정 완료" : "결정 요청")}<h2>${escape(d.title)}</h2><p>${escape(d.detail)}</p><button data-decision="${d.id}">${d.resolved ? "다시 논의하기" : "결정 완료로 표시"}</button></article>`).join("")}`;
+  return `<h1>결정사항</h1><p>확정된 방향과 함께 결정할 사안을 기록합니다.</p>${state.decisions.map((d) => `<article class="card" data-decision-card="${escape(d.id)}" tabindex="-1">${badge(d.resolved ? "결정 완료" : "결정 요청")}<h2>${escape(d.title)}</h2><p>${escape(d.detail)}</p><button data-decision="${d.id}">${d.resolved ? "다시 논의하기" : "결정 완료로 표시"}</button></article>`).join("")}`;
 }
 function dashboard() {
-  return `<h1>통합 책임자 대시보드</h1><button data-go="로드맵">공용 로드맵 · 작업실 열기</button> <button data-go="분야별 공동개발">향후 협업 기능 살펴보기 (가상 시연)</button><p>${cloudMode && connected ? "현재 선택한 프로젝트의 공용 작업 현황입니다." : "가상자료 또는 미연결 상태입니다."} 외부 배포 서비스 상태는 자동 조회하지 않습니다.</p><div class="grid phases">${phaseCards()}</div><div class="grid"><article class="card"><h2>연결 및 미리보기</h2><p>미리보기: ${previewVersion} (로컬 시제품)</p><p>GitHub·배포 상태 자동 조회: 미연동<br>공용 DB: ${cloudMode ? (connected ? "개발 DB 조회 성공" : "연결 확인 필요") : "미연결"}<br>현재 사이트 배포 버전: 이 화면에서 자동 확인하지 않음<br>로그인/권한: ${cloudMode ? "세션 및 DB 정책으로 확인 / 실사용자 검증 미완료" : "미구현"}</p></article><article class="card"><h2>의견 처리 현황</h2>${statuses.map((s) => `<p>${badge(s)} ${state.feedback.filter((f) => f.status === s).length}건</p>`).join("")}<p>현재 버전 검수 통과 ${state.feedback.filter((f) => f.verifiedVersion === previewVersion && f.result === "통과").length}건</p></article><article class="card"><h2>막힌 사안 · 결정 요청</h2>${state.tasks
-    .filter((t) => t.blocked)
-    .map((t) => `<p><strong>${escape(t.id)}</strong> ${escape(t.blocked)}</p>`)
-    .join("")}${state.decisions
-    .filter((d) => !d.resolved)
-    .map((d) => `<p>결정 요청: ${escape(d.title)}</p>`)
-    .join(
-      "",
-    )}</article></div><h2>담당자별 작업</h2><div class="table-wrap"><table><thead><tr><th>작업</th><th>담당자</th><th>상태</th></tr></thead><tbody>${state.tasks.map((t) => `<tr><td>${escape(t.title)}</td><td>${escape(t.owner)}</td><td>${badge(t.status)}</td></tr>`).join("")}</tbody></table></div>`;
+  return ownerDashboard(state, cloudMode, connected);
 }
 // A wrapper also catches browsers that deny access to window.localStorage itself.
 const emailStorage = {
@@ -231,6 +217,7 @@ function authPanel() {
 }
 function clearPrivateView() {
   taskDrafts.clear();
+  opinionDrafts.clear();
   taskFilters = emptyTaskFilters();
   viewGeneration++;
   connected = false;
@@ -381,6 +368,7 @@ async function reload() {
     notice = (error as Error).message;
     if (cloudMode) {
       taskDrafts.clear();
+      opinionDrafts.clear();
       state = {
         schemaVersion: 1,
         tasks: [],
@@ -409,7 +397,7 @@ function navigateWorkspace(page: string) {
   document.querySelector<HTMLElement>("#main")!.focus();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size) {
+  if (taskDrafts.size || opinionDrafts.size) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -432,6 +420,9 @@ function bind() {
   });
   document.querySelector<HTMLSelectElement>("#identity")!.onchange = (e) => {
     identity = (e.target as HTMLSelectElement).value;
+    taskDrafts.clear();
+    opinionDrafts.clear();
+    selected = "";
     render();
   };
   const reloadButton =
@@ -712,6 +703,44 @@ function bind() {
       } else showNotice();
     };
   });
+  document.querySelectorAll<HTMLElement>("[data-task-queue]").forEach(
+    (button) =>
+      (button.onclick = () => {
+        taskFilters = emptyTaskFilters();
+        if (button.dataset.taskQueue === "blocked")
+          taskFilters.blockedOnly = true;
+        if (button.dataset.taskQueue === "review") taskFilters.status = "검수";
+        navigateWorkspace("작업 보드");
+      }),
+  );
+  document.querySelectorAll<HTMLElement>("[data-phase-queue]").forEach(
+    (button) =>
+      (button.onclick = () => {
+        taskFilters = {
+          ...emptyTaskFilters(),
+          phase: button.dataset.phaseQueue!,
+        };
+        navigateWorkspace("작업 보드");
+      }),
+  );
+  for (const [attribute, page, cardAttribute] of [
+    ["openDecision", "결정사항", "decisionCard"],
+    ["openFeedback", "제안·검수", "feedbackCard"],
+  ]) {
+    const kebab = attribute.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+    document.querySelectorAll<HTMLElement>(`[data-${kebab}]`).forEach(
+      (button) =>
+        (button.onclick = () => {
+          const id = button.dataset[attribute];
+          navigateWorkspace(page);
+          const card = Array.from(
+            document.querySelectorAll<HTMLElement>(".card"),
+          ).find((el) => el.dataset[cardAttribute] === id);
+          card?.focus();
+          card?.scrollIntoView({ block: "start" });
+        }),
+    );
+  }
   const filterForm = document.querySelector<HTMLFormElement>("#task-filters");
   if (filterForm) {
     filterForm.onsubmit = (e) => e.preventDefault();
@@ -799,7 +828,30 @@ function bind() {
       document.getElementById(previous)?.focus();
     };
   const form = document.querySelector<HTMLFormElement>("#feedback-form");
-  if (form)
+  if (form) {
+    const draft = opinionDrafts.opinion(previewVersion, selected);
+    const description =
+      form.querySelector<HTMLTextAreaElement>("[name=description]")!;
+    const kind = form.querySelector<HTMLSelectElement>("[name=kind]")!;
+    if (draft) {
+      description.value = draft.description;
+      kind.value = draft.kind;
+    }
+    const remember = () =>
+      opinionDrafts.rememberOpinion(previewVersion, selected, {
+        description: description.value,
+        kind: kind.value,
+      });
+    form.oninput = remember;
+    form.onchange = remember;
+    document.querySelector<HTMLButtonElement>("#discard-opinion")!.onclick =
+      () => {
+        opinionDrafts.removeOpinion(previewVersion, selected);
+        render();
+        document
+          .querySelector<HTMLTextAreaElement>("[name=description]")
+          ?.focus();
+      };
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (busy) return;
@@ -826,6 +878,7 @@ function bind() {
         ]);
         item.id = requestId(key);
         if (await save({ type: "feedback", item }, key)) {
+          opinionDrafts.removeOpinion(item.version, item.target);
           navigateWorkspace("제안·검수");
           document.querySelector<HTMLElement>("#main")!.focus();
         } else showNotice();
@@ -837,6 +890,7 @@ function bind() {
         submit.disabled = false;
       }
     };
+  }
   document
     .querySelectorAll<HTMLSelectElement>("[data-feedback-status]")
     .forEach(
@@ -903,33 +957,33 @@ function bind() {
         else showNotice();
       }),
   );
-  document.querySelectorAll<HTMLFormElement>("[data-reply]").forEach(
-    (form) =>
-      (form.onsubmit = async (e) => {
-        e.preventDefault();
-        const body = String(new FormData(form).get("body")).trim();
-        if (!body) return;
-        const key = JSON.stringify([
-          "reply",
-          identity,
-          form.dataset.reply,
-          body,
-        ]);
-        if (
-          await save(
-            {
-              type: "reply",
-              id: requestId(key),
-              feedbackId: form.dataset.reply!,
-              body,
-            },
-            key,
-          )
-        ) {
-          render();
-        } else showNotice();
-      }),
-  );
+  document.querySelectorAll<HTMLFormElement>("[data-reply]").forEach((form) => {
+    const replyId = form.dataset.reply!;
+    const textarea = form.querySelector<HTMLTextAreaElement>("[name=body]")!;
+    textarea.value = opinionDrafts.reply(replyId);
+    textarea.oninput = () =>
+      opinionDrafts.rememberReply(replyId, textarea.value);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const body = String(new FormData(form).get("body")).trim();
+      if (!body) return;
+      const key = JSON.stringify(["reply", identity, form.dataset.reply, body]);
+      if (
+        await save(
+          {
+            type: "reply",
+            id: requestId(key),
+            feedbackId: form.dataset.reply!,
+            body,
+          },
+          key,
+        )
+      ) {
+        opinionDrafts.removeReply(replyId);
+        render();
+      } else showNotice();
+    };
+  });
   if (cloudMode) {
     const role = cloud?.role;
     document

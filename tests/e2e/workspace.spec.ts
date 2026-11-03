@@ -67,3 +67,41 @@ test("task search combines filters and keeps context when returning from workroo
   await expect(page.locator("#task-query")).toHaveValue("");
   await expect(page.locator("#task-results")).toContainText("6개 표시");
 });
+
+test("opinion and reply drafts survive navigation; submitting clears only the saved draft", async ({
+  page,
+}) => {
+  await page.goto("/?view=lesson-review");
+  await page.locator("#lesson-summary").click();
+  await page.locator("[name=description]").fill("draft fixture");
+  await page.locator("[name=kind]").selectOption("오류");
+  await goTo(page, "작업 보드");
+  await page.goBack();
+  await page.locator("#lesson-summary").click();
+  await expect(page.locator("[name=description]")).toHaveValue("draft fixture");
+  await expect(page.locator("[name=kind]")).toHaveValue("오류");
+  await page.getByRole("button", { name: "의견 등록", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "draft fixture", exact: true }),
+  ).toBeVisible();
+  await page.locator('[data-reply="F-demo"] textarea').fill("reply fixture");
+  await goTo(page, "작업 보드");
+  await page.goBack();
+  await expect(page.locator('[data-reply="F-demo"] textarea')).toHaveValue(
+    "reply fixture",
+  );
+});
+test("manager queues open corresponding task filters and exact decision or feedback card", async ({
+  page,
+}) => {
+  await page.goto("/?view=dashboard");
+  await page.locator('[data-task-queue="blocked"]').first().click();
+  await expect(page.locator("#blocked-filter")).toBeChecked();
+  await expect(page.locator("#task-results")).toContainText("1개 표시");
+  await page.goBack();
+  await page.locator('[data-open-feedback="F-demo"]').click();
+  await expect(page.locator('[data-feedback-card="F-demo"]')).toBeFocused();
+  await page.goBack();
+  await page.locator("[data-open-decision]").first().click();
+  await expect(page.locator("[data-decision-card]").first()).toBeFocused();
+});

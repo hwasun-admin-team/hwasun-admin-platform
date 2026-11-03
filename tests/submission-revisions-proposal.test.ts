@@ -5,7 +5,8 @@ let db: PGlite, p: string;
 const C = "00000000-0000-4000-8000-000000000001",
   A = "00000000-0000-4000-8000-000000000002",
   B = "00000000-0000-4000-8000-000000000003",
-  R = "00000000-0000-4000-8000-000000000004";
+  R = "00000000-0000-4000-8000-000000000004",
+  N = "00000000-0000-4000-8000-000000000005";
 const AREA = "10000000-0000-4000-8000-000000000001",
   DOC = "30000000-0000-4000-8000-000000000001";
 async function asUser(user: string, sql: string) {
@@ -34,7 +35,7 @@ beforeAll(async () => {
   p = (await db.query<{ id: string }>("select id from portal_projects")).rows[0]
     .id;
   await db.exec(
-    `insert into auth.users values('${C}'),('${A}'),('${B}'),('${R}');insert into portal_memberships values('${p}','${C}','coordinator'),('${p}','${A}','developer'),('${p}','${B}','developer'),('${p}','${R}','reviewer')`,
+    `insert into auth.users values('${C}'),('${A}'),('${B}'),('${R}'),('${N}');insert into portal_memberships values('${p}','${C}','coordinator'),('${p}','${A}','developer'),('${p}','${B}','developer'),('${p}','${R}','reviewer'),('${p}','${N}','developer')`,
   );
   await db.exec(
     readFileSync("docs/schema/workstream-access-proposal.sql", "utf8"),
@@ -48,7 +49,7 @@ beforeAll(async () => {
   );
   await asUser(
     C,
-    `insert into portal_workstream_assignments(project_id,workstream_id,user_id) values('${p}','${AREA}','${A}')`,
+    `insert into portal_workstream_assignments(project_id,workstream_id,user_id) values('${p}','${AREA}','${A}'),('${p}','${AREA}','${B}')`,
   );
 }, 30000);
 afterAll(async () => {
@@ -57,7 +58,7 @@ afterAll(async () => {
 it("only assigned developer creates submission; guideline restricted to coordinator", async () => {
   await expect(
     asUser(
-      B,
+      N,
       `insert into portal_work_documents(project_id,workstream_id,kind) values('${p}','${AREA}','submission')`,
     ),
   ).rejects.toThrow();
@@ -157,4 +158,66 @@ it("revoked area assignment blocks new versions; old approved version is not rew
       )
     ).rows,
   ).toEqual([{ document_revision: 1 }]);
+});
+
+it("nonmember cannot read documents; cross-project revision cannot reference another project document", async () => {
+  const outsider = "00000000-0000-4000-8000-000000000099";
+  const otherProject = "20000000-0000-4000-8000-000000000099";
+  await db.exec(
+    `insert into auth.users values('${outsider}');insert into portal_projects values('${otherProject}','Other');insert into portal_memberships values('${otherProject}','${C}','coordinator')`,
+  );
+  expect(
+    (await asUser(outsider, "select * from portal_work_documents")).rows,
+  ).toHaveLength(0);
+  expect(
+    (await asUser(outsider, "select * from portal_document_revisions")).rows,
+  ).toHaveLength(0);
+  await expect(
+    asUser(
+      C,
+      `insert into portal_document_revisions(project_id,document_id,revision,title,body) values('${otherProject}','${DOC}',1,'cross','cross')`,
+    ),
+  ).rejects.toThrow();
+});
+it("known rollout blocker: direct two-step creation can leave an empty shell", async () => {
+  const empty = "30000000-0000-4000-8000-000000000099";
+  await asUser(
+    C,
+    `insert into portal_work_documents(project_id,id,workstream_id,kind) values('${p}','${empty}','${AREA}','guideline')`,
+  );
+  await expect(
+    asUser(
+      C,
+      `insert into portal_document_revisions(project_id,document_id,revision,title,body) values('${p}','${empty}',1,'','invalid')`,
+    ),
+  ).rejects.toThrow();
+  expect(
+    (
+      await asUser(
+        C,
+        `select id from portal_work_documents where id='${empty}'`,
+      )
+    ).rows,
+  ).toHaveLength(1);
+  expect(
+    (
+      await asUser(
+        C,
+        `select revision from portal_document_revisions where document_id='${empty}'`,
+      )
+    ).rows,
+  ).toHaveLength(0);
+});
+it("known rollout blocker: generated review IDs do not provide logical retry idempotency", async () => {
+  const sql = `insert into portal_document_reviews(project_id,document_id,document_revision,outcome,body) values('${p}','${DOC}',2,'comment','same logical retry')`;
+  await asUser(R, sql);
+  await asUser(R, sql);
+  expect(
+    (
+      await asUser(
+        R,
+        "select id from portal_document_reviews where body='same logical retry'",
+      )
+    ).rows,
+  ).toHaveLength(2);
 });

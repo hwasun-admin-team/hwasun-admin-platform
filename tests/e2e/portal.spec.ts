@@ -32,7 +32,9 @@ test("위치 의견 취소, 반복, 중복 방지, 이전 버전 재검수", asy
   };
   await sample();
   await page.getByLabel("의견", { exact: true }).fill("취소할 의견");
-  await page.getByRole("button", { name: "취소", exact: true }).click();
+  await page
+    .getByRole("button", { name: "작성 닫기 (초안 유지)", exact: true })
+    .click();
   await expect(page.locator("#lesson-summary")).toBeFocused();
   await expect(page.locator("#feedback-form")).toHaveCount(0);
   await page.locator("#lesson-summary").click();

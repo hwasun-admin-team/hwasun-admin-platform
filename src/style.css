@@ -1260,3 +1260,79 @@ footer {
     grid-column: 1;
   }
 }
+.manager-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin: 1.2rem 0;
+}
+.manager-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 1rem;
+  border-radius: 14px;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.manager-metric strong {
+  font-size: 2rem;
+  line-height: 1.2;
+}
+.manager-metric span {
+  font-weight: 750;
+}
+.manager-metric small {
+  font-size: 0.8rem;
+}
+.metric-blocked {
+  background: #fff0df;
+  color: #75430e;
+  border: 1px solid #b77d3a;
+}
+.metric-review {
+  background: #e8f1fc;
+  color: #234d77;
+  border: 1px solid #648bb5;
+}
+.metric-decision {
+  background: #eee8f8;
+  color: #573379;
+  border: 1px solid #9c7bb8;
+}
+.metric-feedback {
+  background: #e1f2ea;
+  color: #235942;
+  border: 1px solid #558d74;
+}
+.manager-queues {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.manager-queues .card {
+  margin: 0;
+  min-width: 0;
+}
+.manager-progress {
+  margin: 1.5rem 0;
+}
+.manager-progress progress {
+  width: 100%;
+}
+@media (max-width: 1000px) {
+  .manager-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .manager-queues {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 360px) {
+  .manager-metrics {
+    grid-template-columns: 1fr;
+  }
+}
