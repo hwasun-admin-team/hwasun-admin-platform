@@ -69,12 +69,27 @@ export class SupabaseRepository implements PortalRepository {
       this.projects = [];
     }
     this.userId = user.id;
-    const membership = await this.client
-      .from("portal_memberships")
-      .select("project_id,role")
-      .eq("user_id", user.id);
+    const membershipFailure = () => {
+      this.projects = [];
+      this.selectedProject = "";
+      return new Error(
+        "회원 정보 연결에 실패했습니다. 연결 상태를 확인하고 다시 불러와 주세요.",
+      );
+    };
+    let membership;
+    try {
+      membership = await this.client
+        .from("portal_memberships")
+        .select("project_id,role")
+        .eq("user_id", user.id);
+    } catch {
+      assertCurrent();
+      throw membershipFailure();
+    }
     assertCurrent();
-    if (membership.error || !membership.data?.length) {
+    if (membership.error || !Array.isArray(membership.data))
+      throw membershipFailure();
+    if (membership.data.length === 0) {
       this.projects = [];
       this.selectedProject = "";
       throw new Error(

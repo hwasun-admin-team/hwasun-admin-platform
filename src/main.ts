@@ -191,7 +191,7 @@ function requestId(key: string) {
   return requestIds.get(key)!;
 }
 let saving = false;
-async function save(command: Command) {
+async function save(command: Command, requestKey?: string) {
   if (!writable) {
     notice =
       "저장 불가: 기존 자료를 보존하기 위해 읽기 전용으로 실행 중입니다.";
@@ -207,6 +207,9 @@ async function save(command: Command) {
   try {
     await repository.execute(command);
     written = true;
+    // Release only after the database confirms this logical submission.
+    if (requestKey && generation === viewGeneration)
+      requestIds.delete(requestKey);
     if (generation !== viewGeneration) return false;
     const loaded = await repository.load();
     if (generation !== viewGeneration) return false;
@@ -438,16 +441,15 @@ function bind() {
           author: identity,
         });
         const item = next.feedback[0];
-        item.id = requestId(
-          JSON.stringify([
-            identity,
-            item.version,
-            item.target,
-            item.kind,
-            item.description,
-          ]),
-        );
-        if (await save({ type: "feedback", item })) {
+        const key = JSON.stringify([
+          identity,
+          item.version,
+          item.target,
+          item.kind,
+          item.description,
+        ]);
+        item.id = requestId(key);
+        if (await save({ type: "feedback", item }, key)) {
           tab = "제안·검수";
           selected = "";
           render();
@@ -496,16 +498,19 @@ function bind() {
           b.dataset.result,
         ]);
         if (
-          await save({
-            type: "review",
-            id: requestId(key),
-            feedback: f,
-            version: previewVersion,
-            result: b.dataset.result!,
-          })
-        )
+          await save(
+            {
+              type: "review",
+              id: requestId(key),
+              feedback: f,
+              version: previewVersion,
+              result: b.dataset.result!,
+            },
+            key,
+          )
+        ) {
           render();
-        else showNotice();
+        } else showNotice();
       }),
   );
   document.querySelectorAll<HTMLElement>("[data-decision]").forEach(
@@ -537,15 +542,18 @@ function bind() {
           body,
         ]);
         if (
-          await save({
-            type: "reply",
-            id: requestId(key),
-            feedbackId: form.dataset.reply!,
-            body,
-          })
-        )
+          await save(
+            {
+              type: "reply",
+              id: requestId(key),
+              feedbackId: form.dataset.reply!,
+              body,
+            },
+            key,
+          )
+        ) {
           render();
-        else showNotice();
+        } else showNotice();
       }),
   );
   if (cloudMode) {

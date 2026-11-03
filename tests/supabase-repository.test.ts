@@ -107,9 +107,7 @@ it("duplicate UUID with different contents is not accepted", async () => {
   ).rejects.toThrow("이미 등록");
 });
 it("no login or membership never returns demo seed as shared data", async () => {
-  const { repository, client } = transport([
-    { data: null, error: { code: "PGRST116" } },
-  ]);
+  const { repository, client } = transport([{ data: [], error: null }]);
   await expect(repository.load()).rejects.toThrow("회원 권한");
   vi.mocked(client.auth.getUser).mockResolvedValueOnce({
     data: { user: null },
@@ -171,4 +169,31 @@ it("session invalidation discards delayed identity lookup", async () => {
   expect(repository.userId).toBe("");
   expect(repository.projectId).toBe("");
   expect(repository.projects).toEqual([]);
+});
+
+it("membership query failures are retryable connection errors, never nonmembership or raw details", async () => {
+  for (const response of [
+    { data: null, error: { code: "503", message: "internal-query-detail" } },
+    { data: null, error: null },
+  ]) {
+    const { repository } = transport([response]);
+    repository.projects = [{ id: "stale", name: "stale", role: "developer" }];
+    const error = await repository.load().catch((error) => error as Error);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("연결에 실패");
+    expect((error as Error).message).not.toContain("회원 권한이 없습니다");
+    expect((error as Error).message).not.toContain("internal-query-detail");
+    expect(repository.projects).toEqual([]);
+    expect(repository.projectId).toBe("");
+    expect(repository.role).toBe("");
+  }
+});
+it("thrown membership transport errors are sanitized and allow retry", async () => {
+  const { repository, client } = transport([]);
+  const original = client.from.bind(client);
+  client.from = (() => {
+    throw new Error("internal-query-detail");
+  }) as never;
+  await expect(repository.load()).rejects.toThrow("연결에 실패");
+  client.from = original;
 });

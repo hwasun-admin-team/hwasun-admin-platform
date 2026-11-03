@@ -26,12 +26,21 @@ function session(name: keyof typeof ids) {
     user: user(name),
   };
 }
-async function mock(page: Page) {
+async function mock(
+  page: Page,
+  membershipFailure?: "service" | "network",
+  reviewScenario = false,
+) {
   let active: keyof typeof ids = "a",
     failLogout = false,
     hold = false,
     release = () => {};
   const unexpected: string[] = [];
+  const reviews: Record<string, unknown>[] = [];
+  const reviewRequests: string[] = [];
+  let loseReviewResponse = false;
+  let failReviewReload = false;
+
   await page.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -63,6 +72,16 @@ async function mock(page: Page) {
       return failLogout
         ? ok({ message: "offline fixture" }, 500)
         : route.fulfill({ status: 204 });
+    if (
+      path === "/rest/v1/portal_memberships" &&
+      membershipFailure === "network"
+    )
+      return route.abort("failed");
+    if (
+      path === "/rest/v1/portal_memberships" &&
+      membershipFailure === "service"
+    )
+      return ok({ code: "XX000", message: "internal-query-detail" }, 400);
     if (path === "/rest/v1/portal_memberships")
       return ok(
         active === "n"
@@ -98,6 +117,53 @@ async function mock(page: Page) {
     }
     if (path === "/rest/v1/portal_phases")
       return ok([{ name: "개발", sort_order: 1 }]);
+    if (reviewScenario && path === "/rest/v1/portal_feedback")
+      return ok([
+        {
+          id: "feedback-fixture",
+          project_id: "a-one",
+          author_id: ids.a,
+          page: "lesson",
+          version: "sample-0.2",
+          target: "lesson-summary",
+          description: "반복 검수 가상 의견",
+          kind: "제안",
+          status: "검수",
+          revision: 1,
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ]);
+    if (reviewScenario && path === "/rest/v1/portal_reviews") {
+      if (route.request().method() === "POST") {
+        const row = route.request().postDataJSON();
+        reviewRequests.push(row.id);
+        if (reviews.some((r) => r.id === row.id))
+          return ok({ code: "23505", message: "duplicate fixture" }, 409);
+        reviews.push({
+          ...row,
+          reviewer_id: ids.a,
+          created_at: new Date(
+            Date.UTC(2026, 0, 1, 0, 0, reviews.length + 1),
+          ).toISOString(),
+        });
+        if (loseReviewResponse) {
+          loseReviewResponse = false;
+          return route.abort("failed");
+        }
+        return ok({ id: row.id }, 201);
+      }
+      if (failReviewReload) {
+        failReviewReload = false;
+        return ok({ code: "XX000", message: "fixture reload failed" }, 400);
+      }
+      if (url.searchParams.has("id"))
+        return ok(
+          reviews.find(
+            (r) => r.id === url.searchParams.get("id")!.replace("eq.", ""),
+          ),
+        );
+      return ok(reviews);
+    }
     if (
       [
         "/rest/v1/portal_feedback",
@@ -112,6 +178,17 @@ async function mock(page: Page) {
   });
   return {
     unexpected,
+    reviews,
+    reviewRequests,
+    failReviewReload: () => {
+      failReviewReload = true;
+    },
+    loseReviewResponse: () => {
+      loseReviewResponse = true;
+    },
+    recoverMembership: () => {
+      membershipFailure = undefined;
+    },
     failLogout: () => {
       failLogout = true;
     },
@@ -234,4 +311,109 @@ test("mock session ended in another tab removes the first tab data", async ({
   await expect(page.getByLabel("이메일", { exact: true })).toBeEnabled();
   await expect(page.getByText("a-one 전용 작업")).toHaveCount(0);
   await second.close();
+});
+
+for (const failure of ["service", "network"] as const)
+  test(`mock membership ${failure} failure is not a nonmember result and can recover`, async ({
+    page,
+  }) => {
+    const api = await mock(page, failure);
+    await page.goto("/");
+    await login(page, "a@example.invalid");
+    await expect(page.getByRole("status")).toContainText(
+      "회원 정보 연결에 실패",
+      { timeout: 15000 },
+    );
+    await expect(page.getByRole("status")).not.toContainText(
+      "회원 권한이 없습니다",
+    );
+    await expect(page.locator("body")).not.toContainText(
+      "internal-query-detail",
+    );
+    await expect(
+      page.getByRole("button", { name: "로그아웃", exact: true }),
+    ).toBeEnabled();
+    await expect(page.locator(".work")).toHaveCount(0);
+    api.recoverMembership();
+    await page.getByRole("button", { name: "공용 자료 다시 불러오기" }).click();
+    await page.getByLabel("프로젝트 선택").selectOption("a-one");
+    await page.getByRole("button", { name: "작업 보드", exact: true }).click();
+    await expect(page.getByText("a-one 전용 작업")).toBeVisible();
+    expect(api.unexpected).toEqual([]);
+  });
+
+test("mock reviews append after confirmed success but reuse UUID for an uncertain retry", async ({
+  page,
+}) => {
+  const api = await mock(page, undefined, true);
+  await page.goto("/");
+  await login(page, "a@example.invalid");
+  await page.getByLabel("프로젝트 선택").selectOption("a-one");
+  await page.getByRole("button", { name: "제안·검수", exact: true }).click();
+  const card = page.locator("article").filter({
+    has: page.getByRole("heading", { name: "반복 검수 가상 의견" }),
+  });
+  for (const result of ["통과", "수정 필요", "통과"]) {
+    await card
+      .getByRole("button", { name: `현재 버전 재확인: ${result}`, exact: true })
+      .click();
+    await expect(
+      card.getByText(`검수 결과: ${result} · sample-0.2`, { exact: true }),
+    ).toBeVisible();
+  }
+  expect(api.reviews.map((r) => r.result)).toEqual([
+    "통과",
+    "수정 필요",
+    "통과",
+  ]);
+  expect(new Set(api.reviews.map((r) => r.id)).size).toBe(3);
+  await card
+    .getByRole("button", { name: "현재 버전 재확인: 수정 필요", exact: true })
+    .evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+  await expect(
+    card.getByText("검수 결과: 수정 필요 · sample-0.2", { exact: true }),
+  ).toBeVisible();
+  expect(api.reviews).toHaveLength(4);
+  expect(api.reviewRequests).toHaveLength(4);
+  api.loseReviewResponse();
+  await card
+    .getByRole("button", { name: "현재 버전 재확인: 통과", exact: true })
+    .click();
+  await expect(page.getByRole("status")).toContainText("공용 저장 실패");
+  expect(api.reviews).toHaveLength(5);
+  await card
+    .getByRole("button", { name: "현재 버전 재확인: 통과", exact: true })
+    .click();
+  await expect(
+    card.getByText("검수 결과: 통과 · sample-0.2", { exact: true }),
+  ).toBeVisible();
+  expect(api.reviews).toHaveLength(5);
+  expect(api.reviewRequests[4]).toBe(api.reviewRequests[5]);
+  await card
+    .getByRole("button", { name: "현재 버전 재확인: 통과", exact: true })
+    .click();
+  await expect(card.getByText("검수 이력:", { exact: false })).toHaveCount(6);
+  expect(api.reviews).toHaveLength(6);
+  expect(api.reviewRequests[6]).not.toBe(api.reviewRequests[5]);
+  api.failReviewReload();
+  await card
+    .getByRole("button", { name: "현재 버전 재확인: 수정 필요", exact: true })
+    .click();
+  await expect(page.getByRole("status")).toContainText(
+    "저장은 성공했지만 다시 조회하지 못했습니다",
+  );
+  expect(api.reviews).toHaveLength(7);
+  await page.getByRole("button", { name: "공용 자료 다시 불러오기" }).click();
+  await expect(card.getByText("검수 이력:", { exact: false })).toHaveCount(7);
+  await card
+    .getByRole("button", { name: "현재 버전 재확인: 수정 필요", exact: true })
+    .click();
+  await expect(
+    card.getByText("검수 결과: 수정 필요 · sample-0.2", { exact: true }),
+  ).toBeVisible();
+  expect(api.reviews).toHaveLength(8);
+  expect(api.reviewRequests[8]).not.toBe(api.reviewRequests[7]);
 });
