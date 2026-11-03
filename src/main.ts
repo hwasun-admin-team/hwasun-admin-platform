@@ -12,7 +12,9 @@ import {
 import { BrowserRepository, type PortalRepository } from "./repository";
 import { configuredClient, SupabaseRepository } from "./supabase-repository";
 import type { Command } from "./commands";
-const cloudMode = import.meta.env.VITE_DATA_MODE === "supabase";
+// Production must never fall back to the local role-switching demo.
+const cloudMode =
+  import.meta.env.PROD || import.meta.env.VITE_DATA_MODE === "supabase";
 let cloud: SupabaseRepository | undefined,
   connectionError = "",
   connected = false;
@@ -116,7 +118,7 @@ function feedback() {
           .map(
             (
               f,
-            ) => `<article class="card"><div class="row">${badge(f.status)}<span>${escape(f.kind)} · ${escape(f.author)}</span></div><h2>${escape(f.description)}</h2><p>${escape(f.page)} / ${escape(f.target)} / ${escape(f.version)}</p>${f.version !== previewVersion ? '<p class="warning">이전 화면의 의견입니다. 현재 화면과 다시 비교해 주세요.</p>' : ""}<p><small>${escape(f.createdAt)}</small></p><label>처리 상태<select data-feedback-status="${f.id}">${options(f.status, statuses)}</select></label><button data-go="샘플 검토">현재 샘플 보기</button><button data-verify="${f.id}" data-result="통과">현재 버전 재확인: 통과</button><button data-verify="${f.id}" data-result="수정 필요">현재 버전 재확인: 수정 필요</button>${f.result ? `<p>검수 결과: ${escape(f.result)} · ${escape(f.verifiedVersion ?? "")}</p>` : ""}
+            ) => `<article class="card"><div class="row">${badge(f.status)}<span>${escape(f.kind)} · ${escape(f.author)}</span></div><h2>${escape(f.description)}</h2><p><small>의견 ID: ${escape(f.id)}</small></p><p>${escape(f.page)} / ${escape(f.target)} / ${escape(f.version)}</p>${f.version !== previewVersion ? '<p class="warning">이전 화면의 의견입니다. 현재 화면과 다시 비교해 주세요.</p>' : ""}<p><small>${escape(f.createdAt)}</small></p><label>처리 상태<select data-feedback-status="${f.id}">${options(f.status, statuses)}</select></label><button data-go="샘플 검토">현재 샘플 보기</button><button data-verify="${f.id}" data-result="통과">현재 버전 재확인: 통과</button><button data-verify="${f.id}" data-result="수정 필요">현재 버전 재확인: 수정 필요</button>${f.result ? `<p>검수 결과: ${escape(f.result)} · ${escape(f.verifiedVersion ?? "")}</p>` : ""}
 ${(state.reviews ?? [])
   .filter((r) => r.feedbackId === f.id)
   .map(

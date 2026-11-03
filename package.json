@@ -14,7 +14,8 @@
     "test:e2e": "playwright test",
     "preview": "vite preview --host 0.0.0.0",
     "test:cloud-ui": "playwright test --config playwright.cloud.config.ts",
-    "test:auth-ui": "playwright test --config playwright.auth.config.ts"
+    "test:auth-ui": "playwright test --config playwright.auth.config.ts",
+    "test:production-ui": "playwright test --config playwright.production.config.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.14",
