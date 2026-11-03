@@ -678,3 +678,50 @@ footer {
     scroll-behavior: auto;
   }
 }
+
+.scope-tree {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.4rem;
+  margin: 2rem 0;
+}
+.scope-tree > li {
+  border-top: 4px solid #207467;
+  padding: 1rem;
+  background: #f4f8f6;
+  border-radius: 0.6rem;
+  min-width: 0;
+}
+.scope-tree > li > ul {
+  padding: 0 0 0 0.8rem;
+  border-left: 2px solid #b3cfc7;
+  list-style: none;
+}
+.area-overview {
+  margin: 0.8rem 0;
+  overflow-wrap: anywhere;
+}
+.area-overview summary {
+  display: list-item;
+  cursor: pointer;
+  padding: 0.4rem;
+}
+.area-overview summary span {
+  display: block;
+  font-size: 0.85rem;
+  margin-top: 0.4rem;
+}
+.area-overview h3 {
+  font-size: 1rem;
+  margin-top: 1.2rem;
+}
+.explanation .lead {
+  max-width: 64ch;
+}
+@media (max-width: 760px) {
+  .scope-tree {
+    grid-template-columns: 1fr;
+  }
+}
