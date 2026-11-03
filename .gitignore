@@ -11,3 +11,6 @@ playwright-report/
 test-results/
 .cache/
 .DS_Store
+
+supabase/.temp/
+supabase/.branches/

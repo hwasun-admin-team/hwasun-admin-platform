@@ -2,6 +2,7 @@ export const statuses = ["접수", "검토", "개발", "검수", "완료"] as co
 export type Status = (typeof statuses)[number];
 export type Task = {
   id: string;
+  revision?: number;
   title: string;
   phase: string;
   owner: string;
@@ -10,6 +11,7 @@ export type Task = {
 };
 export type Feedback = {
   id: string;
+  revision?: number;
   page: string;
   version: string;
   target: string;
@@ -23,6 +25,7 @@ export type Feedback = {
 };
 export type Decision = {
   id: string;
+  revision?: number;
   title: string;
   detail: string;
   resolved: boolean;
@@ -32,6 +35,16 @@ export type State = {
   tasks: Task[];
   feedback: Feedback[];
   decisions: Decision[];
+  phases?: string[];
+  replies?: { id: string; feedbackId: string; author: string; body: string }[];
+  reviews?: {
+    id: string;
+    feedbackId: string;
+    reviewer: string;
+    version: string;
+    result: string;
+    createdAt: string;
+  }[];
 };
 export const previewVersion = "sample-0.2";
 export const targets: Record<string, string> = {

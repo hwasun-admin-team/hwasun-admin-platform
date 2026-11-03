@@ -9,12 +9,32 @@ import {
   type State,
   type Status,
 } from "./model";
-import { BrowserRepository } from "./repository";
+import { BrowserRepository, type PortalRepository } from "./repository";
+import { configuredClient, SupabaseRepository } from "./supabase-repository";
+import type { Command } from "./commands";
+const cloudMode = import.meta.env.VITE_DATA_MODE === "supabase";
+let cloud: SupabaseRepository | undefined,
+  connectionError = "",
+  connected = false;
+if (cloudMode)
+  try {
+    cloud = new SupabaseRepository(
+      configuredClient(
+        import.meta.env.VITE_SUPABASE_URL ?? "",
+        import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "",
+      ),
+    );
+  } catch (error) {
+    connectionError = (error as Error).message;
+  }
+
 const app = document.querySelector<HTMLDivElement>("#app")!;
-const repository = new BrowserRepository({
-  getItem: (key) => localStorage.getItem(key),
-  setItem: (key, value) => localStorage.setItem(key, value),
-});
+const repository: PortalRepository =
+  cloud ??
+  new BrowserRepository({
+    getItem: (key) => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+  });
 let state: State = structuredClone(seed),
   tab = "안내",
   notice = "",
@@ -47,7 +67,8 @@ const options = (value: string, items: readonly string[]) =>
     .join("");
 const badge = (s: string) =>
   `<span class="badge ${s === "완료" ? "done" : ""}">${escape(s)}</span>`;
-const phases = () => [...new Set(seed.tasks.map((t) => t.phase))];
+const phases = () =>
+  state.phases ?? [...new Set(seed.tasks.map((t) => t.phase))];
 function phaseCards() {
   return phases()
     .map((p) => {
@@ -57,13 +78,13 @@ function phaseCards() {
     .join("");
 }
 function intro() {
-  return `<section class="hero"><p class="eyebrow">HWASUN · 함께 만드는 행정</p><h1>좋은 행정은<br>함께 만드는 것부터.</h1><p>화순장애인평생교육원 행정서비스 통합망<br>현장의 의견을 모으고, 작은 화면부터 함께 확인합니다.</p><button data-go="샘플 검토" class="primary">샘플 화면에 의견 남기기 →</button></section><div class="grid"><article class="card"><h2>설치 없이 참여하세요</h2><p>일반 브라우저에서 사업과 진행 상황을 보고 의견을 남기는 구조입니다. 지금은 이 브라우저에서만 체험할 수 있습니다.</p><p>개발 참여자 7명 · 제안/검수 약 15명<br>두 집단의 중복 여부는 확인 중입니다.</p></article><article class="card"><h2>의견이 반영되는 순서</h2><ol><li>샘플 위치를 선택하고 의견 등록</li><li>통합 담당자가 검토하고 작업 배정</li><li>개발자가 Codex로 수정</li><li>검증한 미리보기 갱신</li><li>제안자가 다시 확인</li></ol></article><article class="card"><h2>차근차근 넓혀갑니다</h2><p>교육생 50명, 외부강사 10명, 내부직원 5명의 행정 업무를 향후 지원할 계획입니다.</p><p>교육일지·사진·출력, 내부 결재, 물품 관리는 로드맵 단계입니다. 실제 금전 결제는 포함하지 않습니다.</p></article></div><aside class="callout">무료 GPT 대화는 공동 코드를 자동 수정하지 않습니다. 개인 GPT 구독과 앱 API 비용은 별개입니다. 개발 권한은 실제 교육생 정보 접근권한과 분리합니다.</aside>`;
+  return `<section class="hero"><p class="eyebrow">HWASUN · 함께 만드는 행정</p><h1>좋은 행정은<br>함께 만드는 것부터.</h1><p>화순장애인평생교육원 행정서비스 통합망<br>현장의 의견을 모으고, 작은 화면부터 함께 확인합니다.</p><button data-go="샘플 검토" class="primary">샘플 화면에 의견 남기기 →</button></section><div class="grid"><article class="card"><h2>설치 없이 참여하세요</h2><p>일반 브라우저에서 사업과 진행 상황을 보고 의견을 남기는 구조입니다. ${cloudMode ? "공용 DB 모드에서는 승인된 로그인 세션과 회원 권한이 필요합니다." : "지금은 이 브라우저에서만 체험할 수 있습니다."}</p><p>개발 참여자 7명 · 제안/검수 약 15명<br>두 집단의 중복 여부는 확인 중입니다.</p></article><article class="card"><h2>의견이 반영되는 순서</h2><ol><li>샘플 위치를 선택하고 의견 등록</li><li>통합 담당자가 검토하고 작업 배정</li><li>개발자가 Codex로 수정</li><li>검증한 미리보기 갱신</li><li>제안자가 다시 확인</li></ol></article><article class="card"><h2>차근차근 넓혀갑니다</h2><p>교육생 50명, 외부강사 10명, 내부직원 5명의 행정 업무를 향후 지원할 계획입니다.</p><p>교육일지·사진·출력, 내부 결재, 물품 관리는 로드맵 단계입니다. 실제 금전 결제는 포함하지 않습니다.</p></article></div><aside class="callout">무료 GPT 대화는 공동 코드를 자동 수정하지 않습니다. 개인 GPT 구독과 앱 API 비용은 별개입니다. 개발 권한은 실제 교육생 정보 접근권한과 분리합니다.</aside>`;
 }
 function roadmap() {
   return `<h1>함께 보는 로드맵</h1><p>작업 정보를 수정하면 진행표와 책임자 대시보드도 같은 자료를 기준으로 바뀝니다.</p><div class="grid phases">${phaseCards()}</div><h2>작업 계획 편집</h2>${state.tasks.map((t) => `<form class="card task-edit" data-task="${t.id}"><label>작업명<input name="title" required maxlength="100" value="${escape(t.title)}"></label><label>단계<select name="phase">${options(t.phase, phases())}</select></label><label>담당자<input name="owner" required maxlength="50" value="${escape(t.owner)}"></label><label>상태<select name="status">${options(t.status, statuses)}</select></label><label>막힌 사안<input name="blocked" maxlength="200" value="${escape(t.blocked)}"></label><button type="submit">계획 저장</button></form>`).join("")}`;
 }
 function board() {
-  return `<h1>작업 보드</h1><label class="inline"><input id="mine" type="checkbox">내 작업만 보기 (체험 이름 기준)</label><div class="board">${statuses
+  return `<h1>작업 보드</h1><label class="inline"><input id="mine" type="checkbox">내 작업만 보기 (${cloudMode ? "담당자 표기 기준" : "체험 이름 기준"})</label><div class="board">${statuses
     .map(
       (s) =>
         `<section><h2>${s} <small>${state.tasks.filter((t) => t.status === s).length}</small></h2>${state.tasks
@@ -89,13 +110,35 @@ function sample() {
     )}</article><aside class="card feedback-form"><h2>이 위치에 의견 남기기</h2>${selected ? `<form id="feedback-form"><p class="callout">${targets[selected]}<br><small>${selected} · ${previewVersion}</small></p><label>종류<select name="kind">${options("제안", ["제안", "오류", "검수"])}</select></label><label>의견<textarea name="description" required maxlength="1000" rows="5" placeholder="어떤 점이 불편한가요? 어떻게 바뀌면 좋을까요?"></textarea></label><p>작성자: ${escape(identity)}</p><button type="submit" class="primary">의견 등록</button> <button type="button" id="cancel">취소</button></form>` : "<p>왼쪽의 기본정보, 활동 내용, 관찰 기록 중 하나를 선택해 주세요. 키보드 Tab과 Enter로도 선택할 수 있습니다.</p>"}</aside></div>`;
 }
 function feedback() {
-  return `<h1>제안 · 오류 · 검수</h1><p>접수 → 검토 → 개발 → 검수 → 완료. 아래 상태 변경은 권한 검증이 없는 체험 기능입니다.</p>${state.feedback.length ? state.feedback.map((f) => `<article class="card"><div class="row">${badge(f.status)}<span>${escape(f.kind)} · ${escape(f.author)}</span></div><h2>${escape(f.description)}</h2><p>${escape(f.page)} / ${escape(f.target)} / ${escape(f.version)}</p>${f.version !== previewVersion ? '<p class="warning">이전 화면의 의견입니다. 현재 화면과 다시 비교해 주세요.</p>' : ""}<p><small>${escape(f.createdAt)}</small></p><label>처리 상태<select data-feedback-status="${f.id}">${options(f.status, statuses)}</select></label><button data-go="샘플 검토">현재 샘플 보기</button><button data-verify="${f.id}" data-result="통과">현재 버전 재확인: 통과</button><button data-verify="${f.id}" data-result="수정 필요">현재 버전 재확인: 수정 필요</button>${f.result ? `<p>검수 결과: ${escape(f.result)} · ${escape(f.verifiedVersion ?? "")}</p>` : ""}</article>`).join("") : "<p>접수된 의견이 없습니다.</p>"}`;
+  return `<h1>제안 · 오류 · 검수</h1><p>접수 → 검토 → 개발 → 검수 → 완료. ${cloudMode ? "상태 변경은 총괄/개발자, 결정은 총괄만 가능합니다. 검수 결과는 별도 이력으로 남습니다." : "아래 상태 변경은 권한 검증이 없는 체험 기능입니다."}</p>${
+    state.feedback.length
+      ? state.feedback
+          .map(
+            (
+              f,
+            ) => `<article class="card"><div class="row">${badge(f.status)}<span>${escape(f.kind)} · ${escape(f.author)}</span></div><h2>${escape(f.description)}</h2><p>${escape(f.page)} / ${escape(f.target)} / ${escape(f.version)}</p>${f.version !== previewVersion ? '<p class="warning">이전 화면의 의견입니다. 현재 화면과 다시 비교해 주세요.</p>' : ""}<p><small>${escape(f.createdAt)}</small></p><label>처리 상태<select data-feedback-status="${f.id}">${options(f.status, statuses)}</select></label><button data-go="샘플 검토">현재 샘플 보기</button><button data-verify="${f.id}" data-result="통과">현재 버전 재확인: 통과</button><button data-verify="${f.id}" data-result="수정 필요">현재 버전 재확인: 수정 필요</button>${f.result ? `<p>검수 결과: ${escape(f.result)} · ${escape(f.verifiedVersion ?? "")}</p>` : ""}
+${(state.reviews ?? [])
+  .filter((r) => r.feedbackId === f.id)
+  .map(
+    (r) =>
+      `<p>검수 이력: ${escape(r.version)} · ${escape(r.result)} · ${escape(r.createdAt)}</p>`,
+  )
+  .join("")}
+${(state.replies ?? [])
+  .filter((r) => r.feedbackId === f.id)
+  .map((r) => `<p>답변 (${escape(r.author)}): ${escape(r.body)}</p>`)
+  .join("")}
+<form data-reply="${f.id}"><label>답변<textarea name="body" required maxlength="1000"></textarea></label><button type="submit">답변 등록</button></form></article>`,
+          )
+          .join("")
+      : "<p>접수된 의견이 없습니다.</p>"
+  }`;
 }
 function decisions() {
   return `<h1>결정사항</h1><p>확정된 방향과 함께 결정할 사안을 기록합니다.</p>${state.decisions.map((d) => `<article class="card">${badge(d.resolved ? "결정 완료" : "결정 요청")}<h2>${escape(d.title)}</h2><p>${escape(d.detail)}</p><button data-decision="${d.id}">${d.resolved ? "다시 논의하기" : "결정 완료로 표시"}</button></article>`).join("")}`;
 }
 function dashboard() {
-  return `<h1>통합 책임자 대시보드</h1><p>가상 작업 현황입니다. 외부 서비스 상태는 자동 조회하지 않습니다.</p><div class="grid phases">${phaseCards()}</div><div class="grid"><article class="card"><h2>연결 및 미리보기</h2><p>미리보기: ${previewVersion} (로컬 시제품)</p><p>GitHub 동기화: 미연동<br>공용 DB: 미연결<br>공개 배포: 미실시<br>로그인/권한: 미구현</p></article><article class="card"><h2>의견 처리 현황</h2>${statuses.map((s) => `<p>${badge(s)} ${state.feedback.filter((f) => f.status === s).length}건</p>`).join("")}<p>현재 버전 검수 통과 ${state.feedback.filter((f) => f.verifiedVersion === previewVersion && f.result === "통과").length}건</p></article><article class="card"><h2>막힌 사안 · 결정 요청</h2>${state.tasks
+  return `<h1>통합 책임자 대시보드</h1><p>가상 작업 현황입니다. 외부 서비스 상태는 자동 조회하지 않습니다.</p><div class="grid phases">${phaseCards()}</div><div class="grid"><article class="card"><h2>연결 및 미리보기</h2><p>미리보기: ${previewVersion} (로컬 시제품)</p><p>GitHub 동기화: 미연동<br>공용 DB: ${cloudMode ? (connected ? "개발 DB 조회 성공" : "연결 확인 필요") : "미연결"}<br>공개 배포: 미실시<br>로그인/권한: ${cloudMode ? "세션 및 DB 정책으로 확인 / 실사용자 검증 미완료" : "미구현"}</p></article><article class="card"><h2>의견 처리 현황</h2>${statuses.map((s) => `<p>${badge(s)} ${state.feedback.filter((f) => f.status === s).length}건</p>`).join("")}<p>현재 버전 검수 통과 ${state.feedback.filter((f) => f.verifiedVersion === previewVersion && f.result === "통과").length}건</p></article><article class="card"><h2>막힌 사안 · 결정 요청</h2>${state.tasks
     .filter((t) => t.blocked)
     .map((t) => `<p><strong>${escape(t.id)}</strong> ${escape(t.blocked)}</p>`)
     .join("")}${state.decisions
@@ -106,28 +149,74 @@ function dashboard() {
     )}</article></div><h2>담당자별 작업</h2><div class="table-wrap"><table><thead><tr><th>작업</th><th>담당자</th><th>상태</th></tr></thead><tbody>${state.tasks.map((t) => `<tr><td>${escape(t.title)}</td><td>${escape(t.owner)}</td><td>${badge(t.status)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function render() {
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다.</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>체험 이름<select id="identity">${options(identity, ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)])}</select></label></header><nav aria-label="주 메뉴">${tabs.map((t) => `<button data-go="${t}" ${tab === t ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav><div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1">${({ 안내: intro, 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard }[tab] ?? intro)()}</main><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>체험 이름은 로그인이나 권한 인증이 아닙니다.</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${options(identity, cloudMode ? [identity] : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)])}</select></label></header><nav aria-label="주 메뉴">${tabs.map((t) => `<button data-go="${t}" ${tab === t ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav>${cloudMode ? `<aside class="callout">개발 DB: hwasun-admin-dev · 역할: ${escape(cloud?.role || "미확인")} <button id="reload-data">공용 자료 다시 불러오기</button> <button id="logout">로그아웃</button><p>기존 승인된 로그인 세션만 사용합니다. 로그인 방법과 테스트 계정 승인은 준비 중입니다. 비밀번호나 토큰을 입력하지 마세요.</p></aside>` : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1">${({ 안내: intro, 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard }[tab] ?? intro)()}</main><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
   bind();
 }
-async function save(next: State) {
+
+const requestIds = new Map<string, string>();
+function requestId(key: string) {
+  if (!requestIds.has(key)) requestIds.set(key, crypto.randomUUID());
+  return requestIds.get(key)!;
+}
+let saving = false;
+async function save(command: Command) {
   if (!writable) {
     notice =
       "저장 불가: 기존 자료를 보존하기 위해 읽기 전용으로 실행 중입니다.";
     return false;
   }
-  try {
-    await repository.save(next);
-    state = next;
-    notice =
-      "이 브라우저에 임시저장했습니다. 다른 사람에게 전송되지 않았습니다.";
-    return true;
-  } catch {
-    notice = "임시저장에 실패했습니다. 입력 내용을 복사해 보관해 주세요.";
+  if (saving) {
+    notice = "저장 중입니다. 잠시 기다려 주세요.";
     return false;
+  }
+  saving = true;
+  let written = false;
+  try {
+    await repository.execute(command);
+    written = true;
+    state = await repository.load();
+    notice = cloudMode
+      ? "공용 개발 DB에 저장하고 다시 조회했습니다."
+      : "이 브라우저에 임시저장했습니다. 다른 사람에게 전송되지 않았습니다.";
+    return true;
+  } catch (error) {
+    notice = written
+      ? "저장은 성공했지만 다시 조회하지 못했습니다. 중복 등록하지 말고 공용 자료를 다시 불러오세요."
+      : cloudMode
+        ? (error as Error).message
+        : "임시저장에 실패했습니다. 입력 내용을 복사해 보관해 주세요.";
+    return false;
+  } finally {
+    saving = false;
   }
 }
 function showNotice() {
   document.querySelector("#notice")!.textContent = notice;
+}
+async function reload() {
+  try {
+    if (connectionError) throw new Error(connectionError);
+    state = await repository.load();
+    writable = true;
+    if (cloud) {
+      identity = cloud.userId;
+      connected = true;
+    }
+  } catch (error) {
+    writable = false;
+    connected = false;
+    notice = (error as Error).message;
+    if (cloudMode)
+      state = {
+        schemaVersion: 1,
+        tasks: [],
+        feedback: [],
+        decisions: [],
+        phases: [],
+      };
+    else notice += " 가상 기본자료를 읽기 전용으로 표시합니다.";
+  }
+  render();
 }
 function bind() {
   document.querySelectorAll<HTMLElement>("[data-go]").forEach(
@@ -143,34 +232,48 @@ function bind() {
     identity = (e.target as HTMLSelectElement).value;
     render();
   };
+  const reloadButton =
+    document.querySelector<HTMLButtonElement>("#reload-data");
+  if (reloadButton)
+    reloadButton.onclick = () => {
+      notice = "";
+      void reload();
+    };
+  const logout = document.querySelector<HTMLButtonElement>("#logout");
+  if (logout)
+    logout.onclick = async () => {
+      if (cloud) {
+        await cloud.client.auth.signOut();
+        await reload();
+      }
+    };
   document.querySelectorAll<HTMLFormElement>("[data-task]").forEach(
-    (f) =>
-      (f.onsubmit = async (e) => {
+    (form) =>
+      (form.onsubmit = async (e) => {
         e.preventDefault();
-        const data = new FormData(f);
-        const title = String(data.get("title")).trim(),
-          owner = String(data.get("owner")).trim();
-        if (!title || !owner) {
+        const data = new FormData(form);
+        const task = state.tasks.find((t) => t.id === form.dataset.task)!;
+        const patch = {
+          title: String(data.get("title")).trim(),
+          owner: String(data.get("owner")).trim(),
+          phase: String(data.get("phase")),
+          status: String(data.get("status")) as Status,
+          blocked: String(data.get("blocked")).trim(),
+        };
+        if (!patch.title || !patch.owner) {
           notice = "작업명과 담당자를 입력해 주세요.";
           showNotice();
           return;
         }
-        const next = {
-          ...state,
-          tasks: state.tasks.map((t) =>
-            t.id === f.dataset.task
-              ? {
-                  ...t,
-                  title,
-                  owner,
-                  phase: String(data.get("phase")),
-                  status: String(data.get("status")) as Status,
-                  blocked: String(data.get("blocked")).trim(),
-                }
-              : t,
-          ),
-        };
-        if (await save(next)) render();
+        if (
+          await save({
+            type: "task",
+            id: task.id,
+            revision: task.revision ?? 1,
+            patch,
+          })
+        )
+          render();
         else showNotice();
       }),
   );
@@ -216,7 +319,17 @@ function bind() {
           kind: String(data.get("kind")),
           author: identity,
         });
-        if (await save(next)) {
+        const item = next.feedback[0];
+        item.id = requestId(
+          JSON.stringify([
+            identity,
+            item.version,
+            item.target,
+            item.kind,
+            item.description,
+          ]),
+        );
+        if (await save({ type: "feedback", item })) {
           tab = "제안·검수";
           selected = "";
           render();
@@ -235,53 +348,107 @@ function bind() {
     .forEach(
       (s) =>
         (s.onchange = async () => {
-          await save({
-            ...state,
-            feedback: state.feedback.map((f) =>
-              f.id === s.dataset.feedbackStatus
-                ? { ...f, status: s.value as Status }
-                : f,
-            ),
-          });
-          render();
+          const f = state.feedback.find(
+            (f) => f.id === s.dataset.feedbackStatus,
+          )!;
+          if (
+            await save({
+              type: "status",
+              id: f.id,
+              revision: f.revision ?? 1,
+              status: s.value as Status,
+            })
+          )
+            render();
+          else {
+            s.value = f.status;
+            showNotice();
+          }
         }),
     );
   document.querySelectorAll<HTMLElement>("[data-verify]").forEach(
     (b) =>
       (b.onclick = async () => {
-        await save({
-          ...state,
-          feedback: state.feedback.map((f) =>
-            f.id === b.dataset.verify
-              ? {
-                  ...f,
-                  verifiedVersion: previewVersion,
-                  result: b.dataset.result,
-                  status: b.dataset.result === "통과" ? "완료" : "개발",
-                }
-              : f,
-          ),
-        });
-        render();
+        const f = state.feedback.find((f) => f.id === b.dataset.verify)!;
+        const key = JSON.stringify([
+          "review",
+          identity,
+          f.id,
+          previewVersion,
+          b.dataset.result,
+        ]);
+        if (
+          await save({
+            type: "review",
+            id: requestId(key),
+            feedback: f,
+            version: previewVersion,
+            result: b.dataset.result!,
+          })
+        )
+          render();
+        else showNotice();
       }),
   );
   document.querySelectorAll<HTMLElement>("[data-decision]").forEach(
     (b) =>
       (b.onclick = async () => {
-        await save({
-          ...state,
-          decisions: state.decisions.map((d) =>
-            d.id === b.dataset.decision ? { ...d, resolved: !d.resolved } : d,
-          ),
-        });
-        render();
+        const d = state.decisions.find((d) => d.id === b.dataset.decision)!;
+        if (
+          await save({
+            type: "decision",
+            id: d.id,
+            revision: d.revision ?? 1,
+            resolved: !d.resolved,
+          })
+        )
+          render();
+        else showNotice();
       }),
   );
+  document.querySelectorAll<HTMLFormElement>("[data-reply]").forEach(
+    (form) =>
+      (form.onsubmit = async (e) => {
+        e.preventDefault();
+        const body = String(new FormData(form).get("body")).trim();
+        if (!body) return;
+        const key = JSON.stringify([
+          "reply",
+          identity,
+          form.dataset.reply,
+          body,
+        ]);
+        if (
+          await save({
+            type: "reply",
+            id: requestId(key),
+            feedbackId: form.dataset.reply!,
+            body,
+          })
+        )
+          render();
+        else showNotice();
+      }),
+  );
+  if (cloudMode) {
+    const role = cloud?.role;
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-task] button")
+      .forEach(
+        (b) =>
+          (b.disabled =
+            !writable || !["coordinator", "developer"].includes(role ?? "")),
+      );
+    document
+      .querySelectorAll<HTMLSelectElement>("[data-feedback-status]")
+      .forEach(
+        (b) =>
+          (b.disabled =
+            !writable || !["coordinator", "developer"].includes(role ?? "")),
+      );
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-decision]")
+      .forEach((b) => (b.disabled = !writable || role !== "coordinator"));
+  }
 }
-try {
-  state = await repository.load();
-} catch (error) {
-  writable = false;
-  notice = `${(error as Error).message} 가상 기본자료를 읽기 전용으로 표시합니다.`;
-}
-render();
+await reload();
