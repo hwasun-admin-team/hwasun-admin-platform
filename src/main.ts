@@ -1,3 +1,4 @@
+import { emptyFeedbackFilters, filterFeedback } from "./feedback-filter";
 import { ControlLock } from "./control-lock";
 import { ownerDashboard } from "./owner-dashboard";
 import { OpinionDrafts } from "./opinion-drafts";
@@ -67,6 +68,7 @@ const taskDrafts = new TaskDrafts();
 const opinionDrafts = new OpinionDrafts();
 const mutationControls = new ControlLock();
 let taskFilters = emptyTaskFilters();
+let feedbackFilters = emptyFeedbackFilters();
 const repository: PortalRepository =
   cloud ??
   new BrowserRepository({
@@ -164,13 +166,32 @@ function sample() {
     )}</article><aside class="card feedback-form"><h2>이 위치에 의견 남기기</h2>${opinionDrafts.opinionCount ? `<p class="draft-notice">작성 중인 의견 ${opinionDrafts.opinionCount}곳 · 같은 위치를 다시 선택하면 초안을 이어 쓸 수 있습니다. 이 창을 닫거나 새로고침하면 사라집니다.</p>` : ""}${selected ? `<form id="feedback-form"><p class="callout">${targets[selected]}<br><small>${selected} · ${previewVersion}</small></p><label>종류<select name="kind">${options("제안", ["제안", "오류", "검수"])}</select></label><label>의견<textarea name="description" required maxlength="1000" rows="5" placeholder="어떤 점이 불편한가요? 어떻게 바뀌면 좋을까요?"></textarea></label><p>작성자: ${escape(identity)}</p><button type="submit" class="primary">의견 등록</button> <button type="button" id="cancel">작성 닫기 (초안 유지)</button> <button type="button" id="discard-opinion">이 위치 초안 지우기</button></form>` : "<p>왼쪽의 기본정보, 활동 내용, 관찰 기록 중 하나를 선택해 주세요. 키보드 Tab과 Enter로도 선택할 수 있습니다.</p>"}</aside></div>`;
 }
 function feedback() {
-  return `<h1>제안 · 오류 · 검수</h1><p>접수 → 검토 → 개발 → 검수 → 완료. ${cloudMode ? "상태 변경은 총괄/개발자, 결정은 총괄만 가능합니다. 검수 결과는 별도 이력으로 남습니다." : "아래 상태 변경은 권한 검증이 없는 체험 기능입니다."}</p>${
+  const visible = new Set(
+    filterFeedback(state.feedback, feedbackFilters).map((f) => f.id),
+  );
+  const choices = (values: string[], current: string) =>
+    values
+      .map(
+        (value) =>
+          `<option value="${escape(value)}" ${value === current ? "selected" : ""}>${escape(value)}</option>`,
+      )
+      .join("");
+  return `<h1>제안 · 오류 · 검수</h1><p>접수 → 검토 → 개발 → 검수 → 완료. ${cloudMode ? "상태 변경은 총괄/개발자, 결정은 총괄만 가능합니다. 검수 결과는 별도 이력으로 남습니다." : "아래 상태 변경은 권한 검증이 없는 체험 기능입니다."}</p>
+  <section class="task-filters" aria-label="의견 찾기">
+  <label class="task-search">의견 검색<input id="feedback-query" type="search" maxlength="100" placeholder="의견 · 작성자 · 위치 · 버전" value="${escape(feedbackFilters.query)}"></label>
+  <label>처리 상태<select id="feedback-state-filter"><option value="">전체 상태</option>${choices([...statuses], feedbackFilters.status)}</select></label>
+  <label>의견 종류<select id="feedback-kind-filter"><option value="">전체 종류</option>${choices([...new Set(state.feedback.map((f) => f.kind))], feedbackFilters.kind)}</select></label>
+  <label>접수 화면 버전<select id="feedback-version-filter"><option value="">전체 버전</option>${choices([...new Set(state.feedback.map((f) => f.version))], feedbackFilters.version)}</select></label>
+  <label class="check-label"><input id="feedback-unfinished" type="checkbox" ${feedbackFilters.unfinishedOnly ? "checked" : ""}> 미완료 의견만</label>
+  <button id="reset-feedback-filters" type="button">조건 초기화</button></section>
+  <p id="feedback-count" role="status">${visible.size} / ${state.feedback.length}개 의견</p>
+  <p id="feedback-empty" ${visible.size || !state.feedback.length ? "hidden" : ""}>조건에 맞는 의견이 없습니다. 조건을 바꾸거나 초기화해 주세요.</p>${
     state.feedback.length
       ? state.feedback
           .map(
             (
               f,
-            ) => `<article class="card" data-feedback-card="${escape(f.id)}" tabindex="-1"><div class="row">${badge(f.status)}<span>${escape(f.kind)} · ${escape(f.author)}</span></div><h2>${escape(f.description)}</h2><p><small>의견 ID: ${escape(f.id)}</small></p><p>${escape(f.page)} / ${escape(f.target)} / ${escape(f.version)}</p>${f.version !== previewVersion ? '<p class="warning">이전 화면의 의견입니다. 현재 화면과 다시 비교해 주세요.</p>' : ""}<p><small>${escape(f.createdAt)}</small></p><label>처리 상태<select data-feedback-status="${f.id}">${options(f.status, statuses)}</select></label><button data-go="샘플 검토">현재 샘플 보기</button><button data-verify="${f.id}" data-result="통과">현재 버전 재확인: 통과</button><button data-verify="${f.id}" data-result="수정 필요">현재 버전 재확인: 수정 필요</button>${f.result ? `<p>검수 결과: ${escape(f.result)} · ${escape(f.verifiedVersion ?? "")}</p>` : ""}
+            ) => `<article class="card" data-feedback-card="${escape(f.id)}" tabindex="-1" ${visible.has(f.id) ? "" : "hidden"}><div class="row">${badge(f.status)}<span>${escape(f.kind)} · ${escape(f.author)}</span></div><h2>${escape(f.description)}</h2><p><small>의견 ID: ${escape(f.id)}</small></p><p>${escape(f.page)} / ${escape(f.target)} / ${escape(f.version)}</p>${f.version !== previewVersion ? '<p class="warning">이전 화면의 의견입니다. 현재 화면과 다시 비교해 주세요.</p>' : ""}<p><small>${escape(f.createdAt)}</small></p><label>처리 상태<select data-feedback-status="${escape(f.id)}">${options(f.status, statuses)}</select></label><button data-feedback-target="${escape(f.target)}">현재 샘플의 이 위치 보기</button><button data-verify="${escape(f.id)}" data-result="통과">현재 버전 재확인: 통과</button><button data-verify="${escape(f.id)}" data-result="수정 필요">현재 버전 재확인: 수정 필요</button>${f.result ? `<p>검수 결과: ${escape(f.result)} · ${escape(f.verifiedVersion ?? "")}</p>` : ""}
 ${(state.reviews ?? [])
   .filter((r) => r.feedbackId === f.id)
   .map(
@@ -182,7 +203,7 @@ ${(state.replies ?? [])
   .filter((r) => r.feedbackId === f.id)
   .map((r) => `<p>답변 (${escape(r.author)}): ${escape(r.body)}</p>`)
   .join("")}
-<form data-reply="${f.id}"><label>답변<textarea name="body" required maxlength="1000"></textarea></label><button type="submit">답변 등록</button></form></article>`,
+<form data-reply="${escape(f.id)}"><label>답변<textarea name="body" required maxlength="1000"></textarea></label><button type="submit">답변 등록</button></form></article>`,
           )
           .join("")
       : "<p>접수된 의견이 없습니다.</p>"
@@ -221,6 +242,7 @@ function clearPrivateView() {
   taskDrafts.clear();
   opinionDrafts.clear();
   taskFilters = emptyTaskFilters();
+  feedbackFilters = emptyFeedbackFilters();
   viewGeneration++;
   connected = false;
   writable = false;
@@ -405,7 +427,7 @@ async function reload() {
   }
   render();
 }
-function navigateWorkspace(page: string) {
+function navigateWorkspace(page: string, sampleTarget = "") {
   if (!workspacePages.includes(page)) return;
   if (saving || authBusy) {
     notice = "진행 중인 요청이 끝난 뒤 화면을 이동해 주세요.";
@@ -415,7 +437,10 @@ function navigateWorkspace(page: string) {
   if (page !== tab)
     history.pushState(null, "", pageUrl(window.location.href, page));
   tab = page;
-  selected = "";
+  selected =
+    page === "샘플 검토" && Object.hasOwn(targets, sampleTarget)
+      ? sampleTarget
+      : "";
   render();
   document.querySelector<HTMLElement>("#main")!.focus();
 }
@@ -761,6 +786,7 @@ function bind() {
       (button) =>
         (button.onclick = () => {
           const id = button.dataset[attribute];
+          if (page === "제안·검수") feedbackFilters = emptyFeedbackFilters();
           navigateWorkspace(page);
           const card = Array.from(
             document.querySelectorAll<HTMLElement>(".card"),
@@ -949,6 +975,7 @@ function bind() {
         item.id = requestId(key);
         if (await save({ type: "feedback", item }, key)) {
           opinionDrafts.removeOpinion(item.version, item.target);
+          feedbackFilters = emptyFeedbackFilters();
           navigateWorkspace("제안·검수");
           document.querySelector<HTMLElement>("#main")!.focus();
         } else showNotice();
@@ -961,6 +988,64 @@ function bind() {
       }
     };
   }
+  const feedbackQuery =
+    document.querySelector<HTMLInputElement>("#feedback-query");
+  if (feedbackQuery) {
+    const status = document.querySelector<HTMLSelectElement>(
+      "#feedback-state-filter",
+    )!;
+    const kind = document.querySelector<HTMLSelectElement>(
+      "#feedback-kind-filter",
+    )!;
+    const version = document.querySelector<HTMLSelectElement>(
+      "#feedback-version-filter",
+    )!;
+    const unfinished = document.querySelector<HTMLInputElement>(
+      "#feedback-unfinished",
+    )!;
+    const update = () => {
+      feedbackFilters = {
+        query: feedbackQuery.value,
+        status: status.value,
+        kind: kind.value,
+        version: version.value,
+        unfinishedOnly: unfinished.checked,
+      };
+      const visible = new Set(
+        filterFeedback(state.feedback, feedbackFilters).map((f) => f.id),
+      );
+      document
+        .querySelectorAll<HTMLElement>("[data-feedback-card]")
+        .forEach((card) => {
+          card.hidden = !visible.has(card.dataset.feedbackCard!);
+        });
+      document.querySelector<HTMLElement>("#feedback-count")!.textContent =
+        `${visible.size} / ${state.feedback.length}개 의견`;
+      document.querySelector<HTMLElement>("#feedback-empty")!.hidden =
+        !!visible.size || !state.feedback.length;
+    };
+    feedbackQuery.oninput = update;
+    [status, kind, version, unfinished].forEach((control) => {
+      control.onchange = update;
+    });
+    document.querySelector<HTMLButtonElement>(
+      "#reset-feedback-filters",
+    )!.onclick = () => {
+      feedbackQuery.value = status.value = kind.value = version.value = "";
+      unfinished.checked = false;
+      update();
+      feedbackQuery.focus();
+    };
+  }
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-feedback-target]")
+    .forEach((button) => {
+      button.onclick = () => {
+        const target = button.dataset.feedbackTarget!;
+        navigateWorkspace("샘플 검토", target);
+        if (selected) document.getElementById(selected)?.focus();
+      };
+    });
   document
     .querySelectorAll<HTMLSelectElement>("[data-feedback-status]")
     .forEach(

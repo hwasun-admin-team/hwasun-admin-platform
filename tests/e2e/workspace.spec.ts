@@ -143,3 +143,31 @@ test("mobile menu selection requires explicit activation and preserves keyboard 
     page.getByRole("heading", { name: "담당자별 작업 보드", exact: true }),
   ).toBeVisible();
 });
+
+test("feedback filters retain reply drafts and open the exact sample target", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await goTo(page, "제안·검수");
+  const reply = page.locator('[data-reply="F-demo"] textarea');
+  await reply.fill("가상 필터 검증 초안");
+  await page.locator("#feedback-query").fill("결과없는검색");
+  await expect(page.locator("#feedback-empty")).toBeVisible();
+  await expect(page.locator('[data-feedback-card="F-demo"]')).toBeHidden();
+  await page.locator("#reset-feedback-filters").click();
+  await expect(reply).toHaveValue("가상 필터 검증 초안");
+  await page.locator("#feedback-version-filter").selectOption("sample-0.1");
+  await page
+    .locator('[data-feedback-card="F-demo"] [data-feedback-target]')
+    .click();
+  await expect(page.locator("#lesson-observation")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("#lesson-observation")).toBeFocused();
+  await page.goBack();
+  await expect(page.locator("#feedback-version-filter")).toHaveValue(
+    "sample-0.1",
+  );
+  await expect(reply).toHaveValue("가상 필터 검증 초안");
+});
