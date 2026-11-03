@@ -1,3 +1,13 @@
+# 분야별 공동개발 검사 — 2026-11-03
+
+전체 **85개 통과**: `npm test` 40, `npm run test:e2e` 18, `npm run test:auth-ui` 25, `npm run test:cloud-ui` 1, `npm run test:production-ui` 1. `npm run typecheck`, `npm run build`, `git diff --check`도 통과했습니다.
+
+새 분야 기본값/미배정 안내, 가상 담당 선택·가이드 저장, 담당자의 진행/버전 변경, 이전 버전 의견 보존, 중복 의견 제출, 관리자 결정과 집계, 분야 간 자료 구분, HTML 문자 출력, 키보드 진입, 모바일 넘침, localStorage 불변/외부 쓰기 없음, 새로고침 초기화, 전자결재 샘플 이동을 검사했습니다. 초기 검사에서 form/textarea ID 충돌과 새 분야/기존 분야의 동일 레이블 혼동을 발견하여 고유 ID·구분된 레이블로 고친 뒤 전체 재검사했습니다.
+
+실제 다른 사용자에게 업무를 배정하거나 공유하는 시험은 하지 않았습니다. 분야 시연은 페이지 메모리 전용이며 새로고침 시 초기화됩니다. 실제 Auth/SMTP/두 사용자/분야별 RLS·권한 시험과 새 배포는 미실시입니다. [역할별 흐름과 남은 결정](workstream-collaboration.md)을 참고하세요. 아래는 이전 단계 기록입니다.
+
+---
+
 # 전자결재 가상 체험 추가 검사 — 2026-11-03
 
 최신 개발 브랜치 전체 **78개 통과**. `npm run typecheck`, `npm run build`, `git diff --check` 통과.

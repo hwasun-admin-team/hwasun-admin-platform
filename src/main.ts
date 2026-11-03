@@ -1,3 +1,4 @@
+import { workstreamView, bindWorkstreams } from "./workstream-ui";
 import "./style.css";
 import { approvalDemoView, bindApprovalDemo } from "./approval-ui";
 import { authCallbackContext, callbackFailureMessage } from "./auth-callback";
@@ -64,6 +65,7 @@ const tabs = [
   "결정사항",
   "책임자 대시보드",
   "전자결재 체험",
+  "분야별 공동개발",
 ];
 const escape = (s: string) =>
   s.replace(
@@ -152,7 +154,7 @@ function decisions() {
   return `<h1>결정사항</h1><p>확정된 방향과 함께 결정할 사안을 기록합니다.</p>${state.decisions.map((d) => `<article class="card">${badge(d.resolved ? "결정 완료" : "결정 요청")}<h2>${escape(d.title)}</h2><p>${escape(d.detail)}</p><button data-decision="${d.id}">${d.resolved ? "다시 논의하기" : "결정 완료로 표시"}</button></article>`).join("")}`;
 }
 function dashboard() {
-  return `<h1>통합 책임자 대시보드</h1><p>가상 작업 현황입니다. 외부 서비스 상태는 자동 조회하지 않습니다.</p><div class="grid phases">${phaseCards()}</div><div class="grid"><article class="card"><h2>연결 및 미리보기</h2><p>미리보기: ${previewVersion} (로컬 시제품)</p><p>GitHub 동기화: 미연동<br>공용 DB: ${cloudMode ? (connected ? "개발 DB 조회 성공" : "연결 확인 필요") : "미연결"}<br>공개 배포: 미실시<br>로그인/권한: ${cloudMode ? "세션 및 DB 정책으로 확인 / 실사용자 검증 미완료" : "미구현"}</p></article><article class="card"><h2>의견 처리 현황</h2>${statuses.map((s) => `<p>${badge(s)} ${state.feedback.filter((f) => f.status === s).length}건</p>`).join("")}<p>현재 버전 검수 통과 ${state.feedback.filter((f) => f.verifiedVersion === previewVersion && f.result === "통과").length}건</p></article><article class="card"><h2>막힌 사안 · 결정 요청</h2>${state.tasks
+  return `<h1>통합 책임자 대시보드</h1><button data-go="분야별 공동개발">분야별 담당·가이드·진행 전체 보기 (가상 시연)</button><p>가상 작업 현황입니다. 외부 서비스 상태는 자동 조회하지 않습니다.</p><div class="grid phases">${phaseCards()}</div><div class="grid"><article class="card"><h2>연결 및 미리보기</h2><p>미리보기: ${previewVersion} (로컬 시제품)</p><p>GitHub 동기화: 미연동<br>공용 DB: ${cloudMode ? (connected ? "개발 DB 조회 성공" : "연결 확인 필요") : "미연결"}<br>공개 배포: 미실시<br>로그인/권한: ${cloudMode ? "세션 및 DB 정책으로 확인 / 실사용자 검증 미완료" : "미구현"}</p></article><article class="card"><h2>의견 처리 현황</h2>${statuses.map((s) => `<p>${badge(s)} ${state.feedback.filter((f) => f.status === s).length}건</p>`).join("")}<p>현재 버전 검수 통과 ${state.feedback.filter((f) => f.verifiedVersion === previewVersion && f.result === "통과").length}건</p></article><article class="card"><h2>막힌 사안 · 결정 요청</h2>${state.tasks
     .filter((t) => t.blocked)
     .map((t) => `<p><strong>${escape(t.id)}</strong> ${escape(t.blocked)}</p>`)
     .join("")}${state.decisions
@@ -194,7 +196,7 @@ function clearPrivateView() {
   requestIds.clear();
 }
 function render() {
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${options(identity, cloudMode ? [identity] : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)])}</select></label></header><nav aria-label="주 메뉴">${tabs.map((t) => `<button data-go="${t}" ${tab === t ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav>${cloudMode ? authPanel() : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1">${({ 안내: intro, 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView }[tab] ?? intro)()}</main><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${options(identity, cloudMode ? [identity] : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)])}</select></label></header><nav aria-label="주 메뉴">${tabs.map((t) => `<button data-go="${t}" ${tab === t ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav>${cloudMode ? authPanel() : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1">${({ 안내: intro, 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? intro)()}</main><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
   bind();
 }
 
@@ -339,6 +341,7 @@ async function reload() {
   render();
 }
 function bind() {
+  if (tab === "분야별 공동개발") bindWorkstreams(render);
   if (tab === "전자결재 체험") bindApprovalDemo(render);
   document.querySelectorAll<HTMLElement>("[data-go]").forEach(
     (b) =>

@@ -533,3 +533,12 @@ footer {
     break-inside: avoid;
   }
 }
+
+.workstreams form {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0;
+}
+.workstreams .card {
+  overflow-wrap: anywhere;
+}
