@@ -542,3 +542,12 @@ footer {
 .workstreams .card {
   overflow-wrap: anywhere;
 }
+
+.remember-email {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.remember-email input {
+  width: auto;
+}

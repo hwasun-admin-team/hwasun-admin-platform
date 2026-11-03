@@ -1,3 +1,4 @@
+import { readRememberedEmail, saveRememberedEmail } from "./login-preferences";
 import { workstreamView, bindWorkstreams } from "./workstream-ui";
 import "./style.css";
 import { approvalDemoView, bindApprovalDemo } from "./approval-ui";
@@ -164,6 +165,15 @@ function dashboard() {
       "",
     )}</article></div><h2>담당자별 작업</h2><div class="table-wrap"><table><thead><tr><th>작업</th><th>담당자</th><th>상태</th></tr></thead><tbody>${state.tasks.map((t) => `<tr><td>${escape(t.title)}</td><td>${escape(t.owner)}</td><td>${badge(t.status)}</td></tr>`).join("")}</tbody></table></div>`;
 }
+// A wrapper also catches browsers that deny access to window.localStorage itself.
+const emailStorage = {
+  getItem: (key: string) => window.localStorage.getItem(key),
+  setItem: (key: string, value: string) =>
+    window.localStorage.setItem(key, value),
+  removeItem: (key: string) => window.localStorage.removeItem(key),
+};
+let authEmail = readRememberedEmail(emailStorage);
+let rememberEmail = !!authEmail;
 let signupMode = false;
 let logoutFailed = false;
 let authBusy = false,
@@ -172,11 +182,11 @@ let authBusy = false,
 function authPanel() {
   if (!cloud)
     return `<aside class="callout">개발 DB 설정을 확인해 주세요.</aside>`;
-  return `<aside class="card auth-panel"><h2>개발용 공동제작 계정</h2>${
+  return `<aside class="card auth-panel"><h2>개발용 공동제작 계정</h2><p>향후 행정망을 만드는 개발 협업 공간입니다. 교육원 실운영 계정·자료와는 별개입니다.</p>${
     authUserId || cloud.userId || logoutFailed
       ? `<p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 역할: ${escape(cloud.role || "미확인")}</p><label>프로젝트 선택<select id="project-select" ${authBusy || logoutFailed ? "disabled" : ""}><option value="">프로젝트를 선택하세요</option>${cloud.projects.map((p) => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}</select></label><button id="reload-data" ${authBusy || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button> <button id="logout" ${authBusy ? "disabled" : ""}>로그아웃</button>`
-      : `<div class="row"><button id="show-login" ${authBusy ? "disabled" : ""} aria-pressed="${!signupMode}">로그인 화면</button><button id="show-signup" ${authBusy ? "disabled" : ""} aria-pressed="${signupMode}">계정 만들기</button></div><form id="${signupMode ? "signup-form" : "login-form"}"><label>이메일<input name="email" type="email" autocomplete="username" required maxlength="254" ${authBusy ? "disabled" : ""}></label><label>비밀번호<input name="password" type="password" autocomplete="${signupMode ? "new-password" : "current-password"}" ${signupMode ? 'minlength="12"' : ""} required ${authBusy ? "disabled" : ""}></label>${signupMode ? `<label>비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required ${authBusy ? "disabled" : ""}></label><p>12자 이상 입력하세요. 이메일 확인 후 로그인하고 원장의 참여 승인과 역할 지정을 기다려 주세요. 가입만으로 내부 자료를 볼 수 없습니다.</p>` : ""}<button type="submit" class="primary" ${authBusy ? "disabled" : ""}>${authBusy ? "요청 확인 중…" : signupMode ? "가입 요청" : "로그인"}</button></form><p>이 앱의 계정은 ChatGPT·GitHub 계정과 별개입니다. ${signupMode ? "가입 요청 시 확인 이메일이 발송될 수 있습니다. 가입한 같은 브라우저에서 메일의 확인 링크를 열어 주세요." : "이메일 확인 후 로그인해 주세요. 비밀번호 재설정은 아직 지원하지 않습니다."}</p>`
-  }<p>입력한 비밀번호는 인증 서버에만 전송됩니다. 채팅에 비밀번호나 인증 토큰을 보내지 마세요.</p></aside>`;
+      : `<div class="row"><button id="show-login" ${authBusy ? "disabled" : ""} aria-pressed="${!signupMode}">로그인 화면</button><button id="show-signup" ${authBusy ? "disabled" : ""} aria-pressed="${signupMode}">계정 만들기</button></div><form id="${signupMode ? "signup-form" : "login-form"}"><label>이메일<input name="email" type="email" value="${escape(authEmail)}" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254" ${authBusy ? "disabled" : ""}></label><label>비밀번호<input id="auth-password" name="password" type="password" autocomplete="${signupMode ? "new-password" : "current-password"}" ${signupMode ? 'minlength="12"' : ""} required ${authBusy ? "disabled" : ""}></label><button type="button" id="toggle-password" aria-controls="auth-password" aria-pressed="false" ${authBusy ? "disabled" : ""}>비밀번호 보기</button>${!signupMode ? `<label class="remember-email"><input id="remember-email" type="checkbox" ${rememberEmail ? "checked" : ""} ${authBusy ? "disabled" : ""}> 이 기기에 이메일 저장 (선택)</label><button type="button" id="forget-email" ${authBusy ? "disabled" : ""}>저장한 이메일 지우기</button><p>공용 컴퓨터에서는 이메일을 저장하지 마세요. 사용 후 로그아웃하고 창을 닫으세요. 이메일 저장은 자동 로그인 설정이 아닙니다.</p>` : ""}${signupMode ? `<label>비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required ${authBusy ? "disabled" : ""}></label><p>12자 이상 입력하세요. 이메일 확인 후 로그인하고 원장의 참여 승인과 역할 지정을 기다려 주세요. 가입만으로 내부 자료를 볼 수 없습니다.</p>` : ""}<button type="submit" class="primary" ${authBusy ? "disabled" : ""}>${authBusy ? "요청 확인 중…" : signupMode ? "가입 요청" : "로그인"}</button></form><p>이 앱의 계정은 ChatGPT·GitHub 계정과 별개입니다. ${signupMode ? "가입 요청 시 확인 이메일이 발송될 수 있습니다. 가입한 같은 브라우저에서 메일의 확인 링크를 열어 주세요." : "이메일 확인 후 로그인해 주세요."}</p>`
+  }<details><summary>비밀번호가 기억나지 않나요?</summary><p>사이트에 들어오기 전 ChatGPT 로그인 화면은 사이트 접근 확인입니다. 이 화면의 이메일·비밀번호는 행정망 앱 계정이며 서로 다를 수 있습니다.</p><p>ChatGPT 로그인 문제라면 그 로그인 화면의 복구 안내를 이용하세요. 행정망 앱 비밀번호 재설정은 메일 발송 및 복구 연결 검증 전이라 아직 제공하지 않습니다. 담당자에게 복구 기능 준비 여부를 확인해 주세요. 비밀번호를 담당자나 채팅에 보내지 마세요.</p></details><p>입력한 비밀번호는 인증 서버에만 전송됩니다. 채팅에 비밀번호나 인증 토큰을 보내지 마세요.</p></aside>`;
 }
 function clearPrivateView() {
   viewGeneration++;
@@ -379,6 +389,46 @@ function bind() {
           ?.focus();
       };
   }
+  const emailInput = document.querySelector<HTMLInputElement>(
+    ".auth-panel [name=email]",
+  );
+  if (emailInput)
+    emailInput.oninput = () => {
+      authEmail = emailInput.value;
+    };
+  const remember = document.querySelector<HTMLInputElement>("#remember-email");
+  if (remember)
+    remember.onchange = () => {
+      rememberEmail = remember.checked;
+      if (!rememberEmail && !saveRememberedEmail(emailStorage, "", false)) {
+        notice =
+          "저장한 이메일을 지우지 못했습니다. 브라우저의 사이트 데이터 설정을 확인해 주세요.";
+        showNotice();
+      }
+    };
+  const forget = document.getElementById("forget-email");
+  if (forget)
+    forget.onclick = () => {
+      rememberEmail = false;
+      authEmail = "";
+      if (emailInput) emailInput.value = "";
+      if (remember) remember.checked = false;
+      notice = saveRememberedEmail(emailStorage, "", false)
+        ? "이 기기의 저장한 이메일을 지웠습니다."
+        : "저장한 이메일을 지우지 못했습니다. 브라우저의 사이트 데이터 설정을 확인해 주세요.";
+      showNotice();
+      emailInput?.focus();
+    };
+  const toggle = document.getElementById("toggle-password");
+  if (toggle)
+    toggle.onclick = () => {
+      const field = document.querySelector<HTMLInputElement>("#auth-password");
+      if (!field) return;
+      const visible = field.type === "password";
+      field.type = visible ? "text" : "password";
+      toggle.setAttribute("aria-pressed", String(visible));
+      toggle.textContent = visible ? "비밀번호 숨기기" : "비밀번호 보기";
+    };
   const signup = document.querySelector<HTMLFormElement>("#signup-form");
   if (signup)
     signup.onsubmit = async (event) => {
@@ -444,6 +494,11 @@ function bind() {
       const email = login
         .querySelector<HTMLInputElement>("[name=email]")!
         .value.trim();
+      authEmail = email;
+      const saved = saveRememberedEmail(emailStorage, email, rememberEmail);
+      const storageWarning = saved
+        ? ""
+        : " 이 기기의 이메일 저장 설정을 적용하지 못했습니다. 브라우저의 사이트 데이터 설정을 확인해 주세요.";
       const field = login.querySelector<HTMLInputElement>("[name=password]")!;
       authBusy = true;
       cloud.invalidate();
@@ -474,7 +529,10 @@ function bind() {
         authUserId = "";
       } finally {
         authBusy = false;
+        notice += storageWarning;
         render();
+        if (!authUserId)
+          document.querySelector<HTMLInputElement>("#auth-password")?.focus();
       }
     };
   const project = document.querySelector<HTMLSelectElement>("#project-select");

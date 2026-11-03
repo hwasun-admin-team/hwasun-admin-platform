@@ -903,3 +903,62 @@ test("public fictional approvals never authenticate or write shared project data
   await expect(page.locator(".work")).toHaveCount(0);
   expect(writes).toEqual([]);
 });
+
+test("login convenience keeps email after failure without saving password", async ({
+  page,
+}) => {
+  await page.route(`${origin}/**`, (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({
+        code: "invalid_credentials",
+        message: "Invalid login credentials",
+      }),
+    }),
+  );
+  await page.goto("/");
+  const email = page.locator("#login-form [name=email]");
+  const password = page.locator("#auth-password");
+  await email.fill("typed@example.invalid");
+  await password.fill("fictional-wrong-password");
+  await expect(password).toHaveAttribute("autocomplete", "current-password");
+  await page
+    .getByRole("button", { name: "비밀번호 보기", exact: true })
+    .click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page
+    .getByRole("button", { name: "비밀번호 숨기기", exact: true })
+    .click();
+  await expect(password).toHaveAttribute("type", "password");
+  await page.locator("#login-form button[type=submit]").click();
+  await expect(page.locator("#notice")).toContainText("로그인하지 못했습니다");
+  await expect(email).toHaveValue("typed@example.invalid");
+  await expect(password).toHaveValue("");
+  expect(
+    await page.evaluate(() =>
+      localStorage.getItem("hwasun-admin.remembered-email.v1"),
+    ),
+  ).toBeNull();
+  await page.locator("#remember-email").check();
+  await password.fill("fictional-wrong-password");
+  await page.locator("#login-form button[type=submit]").click();
+  await expect(password).toHaveValue("");
+  await expect(page.locator("#login-form button[type=submit]")).toBeEnabled();
+  expect(
+    await page.evaluate(() =>
+      localStorage.getItem("hwasun-admin.remembered-email.v1"),
+    ),
+  ).toBe("typed@example.invalid");
+  expect(
+    await page.evaluate(() =>
+      JSON.stringify({ ...localStorage, ...sessionStorage }),
+    ),
+  ).not.toContain("fictional-wrong-password");
+  expect(page.url()).not.toContain("typed@example.invalid");
+  await page.reload();
+  await expect(email).toHaveValue("typed@example.invalid");
+  await page.locator("#remember-email").uncheck();
+  await page.reload();
+  await expect(email).toHaveValue("");
+});
