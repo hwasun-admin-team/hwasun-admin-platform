@@ -29,3 +29,14 @@ it("leaves ordinary routes and query untouched without a callback", () => {
     cleanHref: url,
   });
 });
+
+it("removes token hashes and duplicate credential entries without retaining values", () => {
+  const context = authCallbackContext(
+    "https://example.invalid/?view=tasks&token_hash=private-one&token_hash=private-two#token_hash=private-three&section=help",
+  );
+  expect(context.present).toBe(true);
+  expect(context.cleanHref).toBe(
+    "https://example.invalid/?view=tasks#section=help",
+  );
+  expect(JSON.stringify(context)).not.toContain("private-");
+});

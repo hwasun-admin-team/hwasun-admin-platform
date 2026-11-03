@@ -34,6 +34,8 @@ describe("공동제작 데이터", () => {
       { description: "  " },
       { description: "x".repeat(1001) },
       { target: "bad" },
+      { target: "constructor" },
+      { target: "__proto__" },
       { version: "old" },
       { page: "other" },
     ])

@@ -148,7 +148,7 @@ export function addFeedback(
   if (!description || description.length > 1000)
     throw new Error("의견은 1~1,000자로 입력해 주세요.");
   if (
-    !targets[input.target] ||
+    !Object.hasOwn(targets, input.target) ||
     input.page !== "lesson" ||
     input.version !== previewVersion
   )

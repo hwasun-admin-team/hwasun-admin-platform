@@ -1,3 +1,4 @@
+import { decisionView } from "./decision-view";
 import { clearConfirmedDraft } from "./draft-lifecycle";
 import { DraftRecovery } from "./draft-recovery";
 import { syncStatus } from "./sync-status";
@@ -230,7 +231,7 @@ ${(state.replies ?? [])
   }`;
 }
 function decisions() {
-  return `<h1>결정사항</h1><p>확정된 방향과 함께 결정할 사안을 기록합니다.</p>${state.decisions.map((d) => `<article class="card" data-decision-card="${escape(d.id)}" tabindex="-1">${badge(d.resolved ? "결정 완료" : "결정 요청")}<h2>${escape(d.title)}</h2><p>${escape(d.detail)}</p><button data-decision="${d.id}">${d.resolved ? "다시 논의하기" : "결정 완료로 표시"}</button></article>`).join("")}`;
+  return decisionView(state.decisions);
 }
 function dashboard() {
   return ownerDashboard(state, cloudMode, connected);

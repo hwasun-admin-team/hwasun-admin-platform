@@ -4,6 +4,7 @@ export function authCallbackContext(href: string) {
   const hashParams = new URLSearchParams(url.hash.slice(1));
   const keys = [
     "code",
+    "token_hash",
     "error",
     "error_code",
     "error_description",

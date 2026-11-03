@@ -19,7 +19,7 @@ export const viewRoutes: Record<string, string> = {
 };
 export function pageFromUrl(href: string): string {
   const value = new URL(href).searchParams.get("view") || "home";
-  return viewRoutes[value] || "안내";
+  return Object.hasOwn(viewRoutes, value) ? viewRoutes[value] : "안내";
 }
 export function pageUrl(href: string, page: string): string {
   const view = Object.keys(viewRoutes).find((key) => viewRoutes[key] === page);

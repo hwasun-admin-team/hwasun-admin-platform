@@ -27,3 +27,13 @@ it("skip-link fragment does not lose current route on refresh", () => {
     "교육 업무실",
   );
 });
+
+it("prototype property names are not allowed route entries", () => {
+  for (const value of [
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+  ])
+    expect(pageFromUrl(`https://example.invalid/?view=${value}`)).toBe("안내");
+});
