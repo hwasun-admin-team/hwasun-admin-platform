@@ -148,8 +148,38 @@ function dashboard() {
       "",
     )}</article></div><h2>담당자별 작업</h2><div class="table-wrap"><table><thead><tr><th>작업</th><th>담당자</th><th>상태</th></tr></thead><tbody>${state.tasks.map((t) => `<tr><td>${escape(t.title)}</td><td>${escape(t.owner)}</td><td>${badge(t.status)}</td></tr>`).join("")}</tbody></table></div>`;
 }
+let logoutFailed = false;
+let authBusy = false,
+  authUserId = "",
+  viewGeneration = 0;
+function authPanel() {
+  if (!cloud)
+    return `<aside class="callout">개발 DB 설정을 확인해 주세요.</aside>`;
+  return `<aside class="card auth-panel"><h2>개발용 공동제작 계정</h2>${
+    authUserId || cloud.userId || logoutFailed
+      ? `<p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 역할: ${escape(cloud.role || "미확인")}</p><label>프로젝트 선택<select id="project-select" ${authBusy || logoutFailed ? "disabled" : ""}><option value="">프로젝트를 선택하세요</option>${cloud.projects.map((p) => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}</select></label><button id="reload-data" ${authBusy || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button> <button id="logout" ${authBusy ? "disabled" : ""}>로그아웃</button>`
+      : `<form id="login-form"><label>이메일<input name="email" type="email" autocomplete="username" required maxlength="254" ${authBusy ? "disabled" : ""}></label><label>비밀번호<input name="password" type="password" autocomplete="current-password" required ${authBusy ? "disabled" : ""}></label><button type="submit" class="primary" ${authBusy ? "disabled" : ""}>${authBusy ? "로그인 확인 중…" : "로그인"}</button></form><p>이미 등록된 계정만 로그인할 수 있습니다. 가입·초대·비밀번호 재설정은 이 화면에서 지원하지 않습니다.</p>`
+  }<p>입력한 비밀번호는 인증 서버에만 전송됩니다. 채팅에 비밀번호나 인증 토큰을 보내지 마세요.</p></aside>`;
+}
+function clearPrivateView() {
+  viewGeneration++;
+  connected = false;
+  writable = false;
+  selected = "";
+  identity = "미로그인";
+  state = {
+    schemaVersion: 1,
+    tasks: [],
+    feedback: [],
+    decisions: [],
+    phases: [],
+    replies: [],
+    reviews: [],
+  };
+  requestIds.clear();
+}
 function render() {
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${options(identity, cloudMode ? [identity] : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)])}</select></label></header><nav aria-label="주 메뉴">${tabs.map((t) => `<button data-go="${t}" ${tab === t ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav>${cloudMode ? `<aside class="callout">개발 DB: hwasun-admin-dev · 역할: ${escape(cloud?.role || "미확인")} <button id="reload-data">공용 자료 다시 불러오기</button> <button id="logout">로그아웃</button><p>기존 승인된 로그인 세션만 사용합니다. 로그인 방법과 테스트 계정 승인은 준비 중입니다. 비밀번호나 토큰을 입력하지 마세요.</p></aside>` : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1">${({ 안내: intro, 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard }[tab] ?? intro)()}</main><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${options(identity, cloudMode ? [identity] : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)])}</select></label></header><nav aria-label="주 메뉴">${tabs.map((t) => `<button data-go="${t}" ${tab === t ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav>${cloudMode ? authPanel() : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1">${({ 안내: intro, 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard }[tab] ?? intro)()}</main><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
   bind();
 }
 
@@ -171,15 +201,20 @@ async function save(command: Command) {
   }
   saving = true;
   let written = false;
+  const generation = viewGeneration;
   try {
     await repository.execute(command);
     written = true;
-    state = await repository.load();
+    if (generation !== viewGeneration) return false;
+    const loaded = await repository.load();
+    if (generation !== viewGeneration) return false;
+    state = loaded;
     notice = cloudMode
       ? "공용 개발 DB에 저장하고 다시 조회했습니다."
       : "이 브라우저에 임시저장했습니다. 다른 사람에게 전송되지 않았습니다.";
     return true;
   } catch (error) {
+    if (generation !== viewGeneration) return false;
     notice = written
       ? "저장은 성공했지만 다시 조회하지 못했습니다. 중복 등록하지 말고 공용 자료를 다시 불러오세요."
       : cloudMode
@@ -194,19 +229,24 @@ function showNotice() {
   document.querySelector("#notice")!.textContent = notice;
 }
 async function reload() {
+  const generation = ++viewGeneration;
   try {
     if (connectionError) throw new Error(connectionError);
-    state = await repository.load();
+    const loaded = await repository.load();
+    if (generation !== viewGeneration) return;
+    state = loaded;
     writable = true;
     if (cloud) {
       identity = cloud.userId;
+      authUserId = cloud.userId;
       connected = true;
     }
   } catch (error) {
+    if (generation !== viewGeneration) return;
     writable = false;
     connected = false;
     notice = (error as Error).message;
-    if (cloudMode)
+    if (cloudMode) {
       state = {
         schemaVersion: 1,
         tasks: [],
@@ -214,7 +254,9 @@ async function reload() {
         decisions: [],
         phases: [],
       };
-    else notice += " 가상 기본자료를 읽기 전용으로 표시합니다.";
+      identity = cloud?.userId || "미로그인";
+      authUserId = cloud?.userId || "";
+    } else notice += " 가상 기본자료를 읽기 전용으로 표시합니다.";
   }
   render();
 }
@@ -239,12 +281,86 @@ function bind() {
       notice = "";
       void reload();
     };
+  const login = document.querySelector<HTMLFormElement>("#login-form");
+  if (login)
+    login.onsubmit = async (e) => {
+      e.preventDefault();
+      if (authBusy || !cloud) return;
+      const email = login
+        .querySelector<HTMLInputElement>("[name=email]")!
+        .value.trim();
+      const field = login.querySelector<HTMLInputElement>("[name=password]")!;
+      authBusy = true;
+      cloud.invalidate();
+      clearPrivateView();
+      notice = "로그인 확인 중입니다.";
+      // Credentials are used only by the SDK call; never log, persist, or interpolate them.
+      const pending = cloud.client.auth.signInWithPassword({
+        email,
+        password: field.value,
+      });
+      field.value = "";
+      render();
+      try {
+        const { data, error } = await pending;
+        if (error || !data.user) {
+          notice =
+            "로그인하지 못했습니다. 이메일·비밀번호 또는 연결 상태를 확인해 주세요.";
+          authUserId = "";
+        } else {
+          authUserId = data.user.id;
+          notice = "";
+          await reload();
+        }
+      } catch {
+        notice = "로그인하지 못했습니다. 연결 상태를 확인해 주세요.";
+        authUserId = "";
+      } finally {
+        authBusy = false;
+        render();
+      }
+    };
+  const project = document.querySelector<HTMLSelectElement>("#project-select");
+  if (project)
+    project.onchange = async () => {
+      if (!cloud || !project.value) return;
+      try {
+        cloud.selectProject(project.value);
+        clearPrivateView();
+        notice = "프로젝트 자료를 불러오는 중입니다.";
+        render();
+        await reload();
+      } catch {
+        notice = "허용되지 않은 프로젝트입니다.";
+        showNotice();
+      }
+    };
   const logout = document.querySelector<HTMLButtonElement>("#logout");
   if (logout)
     logout.onclick = async () => {
-      if (cloud) {
-        await cloud.client.auth.signOut();
-        await reload();
+      if (!cloud || authBusy) return;
+      authBusy = true;
+      cloud.invalidate();
+      clearPrivateView();
+      notice = "로그아웃 중입니다.";
+      render();
+      try {
+        const { error } = await cloud.client.auth.signOut({ scope: "local" });
+        logoutFailed = Boolean(error);
+        if (error)
+          notice =
+            "자료는 비웠지만 로그아웃 요청에 실패했습니다. 연결을 확인하고 로그아웃을 다시 시도해 주세요.";
+        else {
+          authUserId = "";
+          notice = "로그아웃했습니다.";
+        }
+      } catch {
+        logoutFailed = true;
+        notice =
+          "자료는 비웠지만 로그아웃 요청에 실패했습니다. 다시 시도해 주세요.";
+      } finally {
+        authBusy = false;
+        render();
       }
     };
   document.querySelectorAll<HTMLFormElement>("[data-task]").forEach(
@@ -450,5 +566,23 @@ function bind() {
       .querySelectorAll<HTMLButtonElement>("[data-decision]")
       .forEach((b) => (b.disabled = !writable || role !== "coordinator"));
   }
+}
+if (cloud) {
+  cloud.client.auth.onAuthStateChange((event, session) => {
+    const next = session?.user.id ?? "";
+    if (next === authUserId && event !== "SIGNED_OUT") return;
+    authUserId = next;
+    cloud!.invalidate();
+    clearPrivateView();
+    notice = next
+      ? "로그인한 계정의 회원 권한을 확인합니다."
+      : "세션이 종료되었습니다. 다시 로그인해 주세요.";
+    render();
+    // Never await SDK calls inside the auth callback (SDK lock).
+    if (next && !authBusy)
+      setTimeout(() => {
+        void reload();
+      }, 0);
+  });
 }
 await reload();

@@ -20,7 +20,7 @@ function transport(responses: unknown[]) {
         then: (resolve: (r: unknown) => unknown) =>
           Promise.resolve(result).then(resolve),
       };
-      for (const method of ["select", "eq", "single", "insert", "update"])
+      for (const method of ["select", "eq", "in", "single", "insert", "update"])
         chain[method] = (...args: unknown[]) => {
           calls.push({ table, method, args });
           return chain;
@@ -116,4 +116,59 @@ it("no login or membership never returns demo seed as shared data", async () => 
     error: null,
   } as never);
   await expect(repository.load()).rejects.toThrow("로그인");
+});
+
+it("multiple memberships require selection and all entity queries use selected project", async () => {
+  const membership = {
+    data: [
+      { project_id: "p1", role: "developer" },
+      { project_id: "p2", role: "reviewer" },
+    ],
+    error: null,
+  };
+  const projects = {
+    data: [
+      { id: "p1", name: "첫 프로젝트" },
+      { id: "p2", name: "둘째 프로젝트" },
+    ],
+    error: null,
+  };
+  const responses: unknown[] = [membership, projects];
+  const { repository, calls } = transport(responses);
+  await expect(repository.load()).rejects.toThrow("프로젝트를 선택");
+  expect(() => repository.selectProject("unauthorized")).toThrow("허용되지");
+  repository.selectProject("p2");
+  responses.push(
+    membership,
+    projects,
+    ...Array.from({ length: 6 }, () => ({ data: [], error: null })),
+  );
+  await expect(repository.load()).resolves.toMatchObject({
+    tasks: [],
+    feedback: [],
+  });
+  expect(repository.role).toBe("reviewer");
+  expect(repository.projectId).toBe("p2");
+  expect(
+    calls
+      .filter((c) => c.method === "eq" && c.args[0] === "project_id")
+      .every((c) => c.args[1] === "p2"),
+  ).toBe(true);
+});
+it("session invalidation discards delayed identity lookup", async () => {
+  const { repository, client } = transport([]);
+  let resolve: (value: unknown) => void = () => {};
+  vi.mocked(client.auth.getUser).mockImplementationOnce(
+    () =>
+      new Promise((r) => {
+        resolve = r as never;
+      }) as never,
+  );
+  const pending = repository.load();
+  repository.invalidate();
+  resolve({ data: { user: { id: "user-A" } }, error: null });
+  await expect(pending).rejects.toThrow("이전 요청을 폐기");
+  expect(repository.userId).toBe("");
+  expect(repository.projectId).toBe("");
+  expect(repository.projects).toEqual([]);
 });

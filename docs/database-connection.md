@@ -40,7 +40,13 @@ Supabase CLI 2.81.3의 `migration new --help`를 확인한 후 `migration new co
 
 `VITE_DATA_MODE=demo`가 기본. `.env.example`에는 승인된 URL과 빈 publishable 키 자리만 있습니다. `supabase` 모드는 정확한 승인 URL과 `sb_publishable_` 접두 키만 허용합니다. 연결 실패 시 가상 seed나 임시저장으로 조용히 대체하지 않고 자료를 비우고 쓰기를 차단합니다. 자동 demo 자료 업로드 없음.
 
-기존 Supabase Auth 세션은 getUser로 확인하고 본인 membership에서 역할을 읽습니다. 비밀번호/토큰 입력창, 가입, 이메일 발송, OAuth 공급자 생성은 없습니다. **실제 로그인 진입 방법은 승인된 인증 방식/계정이 정해질 때 구현해야 합니다.** 현재 세션 없는 앱은 안내와 쓰기 차단 상태가 정상입니다. 로그아웃/공용 자료 다시 불러오기 기능은 있습니다. 역할 체험 선택은 demo에서만 허용됩니다.
+기존 Supabase Auth 사용자는 이메일·비밀번호로 로그인할 수 있습니다. 앱의 `signInWithPassword` 호출만 사용하며 비밀번호는 인증 서버로 직접 전송하고 앱 로그·분석·보고·별도 저장소에 남기지 않습니다. 입력 필드는 요청 직후 비웁니다. 세션의 보관·갱신은 Supabase SDK가 처리합니다. 가입, 초대, 이메일 발송, 재설정, OAuth 생성 기능은 없습니다.
+
+본인 membership과 RLS로 읽을 수 있는 프로젝트만 목록에 표시합니다. 여러 프로젝트가 있으면 직접 선택하고 한 개면 자동 선택합니다. 미회원 로그인은 자료를 비운 채 권한 없음과 로그아웃을 표시합니다. 조회 실패 시 demo 자료로 대체하지 않습니다.
+
+로그아웃은 현재 브라우저 세션 범위(`scope: local`)이며 화면자료·프로젝트·요청 ID를 즉시 비웁니다. 다른 탭의 인증 변경도 반영합니다. 늦게 끝난 이전 사용자/프로젝트 조회는 generation 검사로 폐기합니다. 로그아웃 요청 실패 시 자료는 계속 비운 채 재시도를 제공합니다. 모든 기기의 액세스 토큰을 즉시 폐기했다고 주장하지 않습니다. 체험 역할 선택은 demo에서만 허용됩니다.
+
+이메일/비밀번호 로그인 UI는 구현됐으나 실제 시험 계정·회원 할당·원격 스키마 적용은 이 작업에서 수행하지 않았습니다. 실인증/공용 DB 시험은 여전히 미실시입니다.
 
 ## 부모 측 지원되는 새 연결에서 진행할 순서
 
@@ -55,10 +61,16 @@ Supabase CLI 2.81.3의 `migration new --help`를 확인한 후 `migration new co
 
 ## 검증 구분
 
-- `npm test`: 모델 5개 + SDK 어댑터 모의 transport 6개 + PGlite PostgreSQL SQL 권한 시험 9개 = 20개 통과.
+- `npm test`: 모델 5개 + SDK 어댑터 모의 transport 8개 + PGlite PostgreSQL SQL 권한 시험 9개 = 22개 통과.
 - SQL 시험은 로컬 메모리 DB에 모의 auth 스키마·가상 사용자 UUID 4개 및 회원 3개를 만든 시험입니다. 독립된 JWT sub/DB role 설정으로 A 작성/B 조회·답변, 상태 권한, revision, 중복, 비회원/anon, 자기승격 및 user_metadata 위조, 추가형 검수 검증. 실제 Supabase 로그인 시험이 아닙니다.
 - 실제 원격 데이터/설정/Advisory, 실제 두 사용자 인증·동기화·재접속은 접근 거절로 **미실시**입니다.
 - `npm run test:e2e`: 기존 demo 브라우저 시험 10개 통과. `npm run test:cloud-ui`: 잘못된 DB 구성에서 쓰기를 차단하고 demo 자료를 공용 자료처럼 표시하지 않는 시험 1개 통과. 모두 로컬 화면 동작 검증이며 공용 DB 연동 성공의 증거가 아닙니다.
 - `npm ci --cache /tmp/hwasun-npm-cache`, `npm run build`(타입검사 포함), `git diff --check` 통과.
 
 공식 확인 자료: [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [변경사항](https://supabase.com/changelog), [구형 TLS 암호 지원 변경](https://supabase.com/changelog/cbc-tls-ciphers-deprecated). 현대 Chromium/Node의 TLS 검증을 유지합니다. SDK `@supabase/supabase-js` 2.118.0과 시험 엔진 `@electric-sql/pglite` 0.5.14를 잠금파일로 고정했습니다.
+
+## 기존 사용자 로그인 추가 검사
+
+`npm run test:auth-ui`의 Chromium HTTP 모의시험 5개 통과. 기존 사용자 로그인 성공/실패, 미회원 거부, 회원 프로젝트 선택과 전환, A→로그아웃→B 자료 격리, 늦은 조회 응답 폐기, 로그아웃 실패 시 자료 제거/재시도, 다른 탭 로그아웃 전파를 확인했습니다. 모든 Auth/Data API 응답을 브라우저에서 가로채 가상 응답으로 대체했으며 실제 계정/이메일/비밀번호/세션 토큰은 사용하지 않았습니다. 테스트 trace/video/screenshot은 비활성화합니다. 실로그인 성공으로 보고해서는 안 됩니다.
+
+필요한 SQL 차이: 없음. 기존 portal_memberships 본인 조회 정책과 portal_projects 회원 조회 정책을 그대로 사용합니다.

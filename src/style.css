@@ -417,3 +417,31 @@ footer {
     font-size: 32px;
   }
 }
+.auth-panel {
+  max-width: 1176px;
+  margin: 20px auto;
+}
+.auth-panel form {
+  display: flex;
+  gap: 16px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.auth-panel label {
+  min-width: 220px;
+  flex: 1;
+}
+.auth-panel #project-select {
+  margin-bottom: 16px;
+}
+@media (max-width: 640px) {
+  .auth-panel {
+    margin: 16px;
+  }
+  .auth-panel form {
+    display: block;
+  }
+  .auth-panel label {
+    margin-bottom: 14px;
+  }
+}

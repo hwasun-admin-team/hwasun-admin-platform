@@ -24,29 +24,90 @@ export class SupabaseRepository implements PortalRepository {
   role = "";
   userId = "";
   projectId = "";
+  projects: { id: string; name: string; role: string }[] = [];
+  private selectedProject = "";
+  private generation = 0;
   constructor(readonly client: SupabaseClient) {}
-  async load(): Promise<State> {
+  invalidate() {
+    this.generation++;
     this.role = "";
     this.userId = "";
+    this.projectId = "";
+    this.projects = [];
+    this.selectedProject = "";
+  }
+  selectProject(id: string) {
+    if (!this.projects.some((p) => p.id === id))
+      throw new Error("허용되지 않은 프로젝트입니다.");
+    this.generation++;
+    this.selectedProject = id;
+    this.projectId = "";
+    this.role = "";
+  }
+  async load(): Promise<State> {
+    const generation = ++this.generation;
+    const assertCurrent = () => {
+      if (generation !== this.generation)
+        throw new Error(
+          "인증 또는 프로젝트가 변경되어 이전 요청을 폐기했습니다.",
+        );
+    };
+    const priorUser = this.userId;
+    this.role = "";
     this.projectId = "";
     const {
       data: { user },
       error,
     } = await this.client.auth.getUser();
-    if (error || !user)
-      throw new Error(
-        "기존 승인 계정으로 로그인한 세션이 필요합니다. 계정 생성·초대는 아직 진행하지 않았습니다.",
-      );
+    assertCurrent();
+    if (error || !user) {
+      this.invalidate();
+      throw new Error("기존 계정으로 로그인해 주세요.");
+    }
+    if (priorUser !== user.id) {
+      this.selectedProject = "";
+      this.projects = [];
+    }
     this.userId = user.id;
     const membership = await this.client
       .from("portal_memberships")
       .select("project_id,role")
-      .eq("user_id", user.id)
-      .single();
-    if (membership.error || !membership.data)
-      throw new Error("이 공동제작 프로젝트의 회원 권한이 없습니다.");
-    this.projectId = membership.data.project_id;
-    this.role = membership.data.role;
+      .eq("user_id", user.id);
+    assertCurrent();
+    if (membership.error || !membership.data?.length) {
+      this.projects = [];
+      this.selectedProject = "";
+      throw new Error(
+        "로그인은 확인했지만 공동제작 프로젝트의 회원 권한이 없습니다.",
+      );
+    }
+    const projects = await this.client
+      .from("portal_projects")
+      .select("id,name")
+      .in(
+        "id",
+        membership.data.map((m) => m.project_id),
+      );
+    assertCurrent();
+    if (projects.error)
+      throw new Error(
+        "회원 프로젝트를 불러오지 못했습니다. 다시 시도해 주세요.",
+      );
+    this.projects = (projects.data ?? []).map((p) => ({
+      ...p,
+      role: membership.data.find((m) => m.project_id === p.id)!.role,
+    }));
+    if (!this.projects.some((p) => p.id === this.selectedProject))
+      this.selectedProject =
+        this.projects.length === 1 ? this.projects[0].id : "";
+    if (!this.selectedProject)
+      throw new Error(
+        this.projects.length
+          ? "사용할 프로젝트를 선택해 주세요."
+          : "회원 권한이 있는 프로젝트가 없습니다.",
+      );
+    const projectId = this.selectedProject;
+    const role = this.projects.find((p) => p.id === projectId)!.role;
     const names = [
       "tasks",
       "feedback",
@@ -57,16 +118,16 @@ export class SupabaseRepository implements PortalRepository {
     ];
     const results = await Promise.all(
       names.map((n) =>
-        this.client
-          .from(`portal_${n}`)
-          .select("*")
-          .eq("project_id", this.projectId),
+        this.client.from(`portal_${n}`).select("*").eq("project_id", projectId),
       ),
     );
+    assertCurrent();
     if (results.some((r) => r.error))
       throw new Error(
         "공용 자료 조회 실패: 연결과 권한을 확인한 후 다시 불러오세요.",
       );
+    this.projectId = projectId;
+    this.role = role;
     const [tasks, feedback, decisions, phases, reviews, replies] = results.map(
       (r) => r.data!,
     );
