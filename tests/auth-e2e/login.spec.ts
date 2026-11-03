@@ -542,3 +542,224 @@ for (const mobile of [false, true]) {
     await expect(page.getByLabel("이메일", { exact: true })).toBeFocused();
   });
 }
+
+test("mock expired stored session cannot restore private data when refresh fails", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.goto("/");
+  await login(page, "a@example.invalid");
+  await page.getByLabel("프로젝트 선택").selectOption("a-one");
+  await page.getByRole("button", { name: "작업 보드", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "a-one 전용 작업" }),
+  ).toBeVisible();
+  let refreshCalls = 0;
+  await page.route(`${origin}/auth/v1/token**`, async (route) => {
+    if (
+      new URL(route.request().url()).searchParams.get("grant_type") !==
+      "refresh_token"
+    )
+      return route.fallback();
+    refreshCalls++;
+    await route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error_code: "refresh_token_not_found",
+        message: "private-refresh-detail",
+      }),
+    });
+  });
+  await page.evaluate(() => {
+    const key = "sb-gbqmrsyjxdoyusfcjlna-auth-token";
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    saved.expires_at = Math.floor(Date.now() / 1000) - 60;
+    localStorage.setItem(key, JSON.stringify(saved));
+  });
+  await page.reload();
+  await expect(page.locator("#login-form")).toBeVisible();
+  expect(refreshCalls).toBeGreaterThan(0);
+  await expect(page.locator("body")).not.toContainText("a-one 전용 작업");
+  await expect(page.locator("body")).not.toContainText(
+    "private-refresh-detail",
+  );
+  await expect(page.locator("#project-select")).toHaveCount(0);
+  await login(page, "b@example.invalid");
+  await page.getByLabel("프로젝트 선택").selectOption("b-one");
+  await page.getByRole("button", { name: "작업 보드", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "b-one 전용 작업" }),
+  ).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("a-one 전용 작업");
+});
+
+for (const outcome of [
+  "expired",
+  "missing-verifier",
+  "success",
+  "redirect-error",
+]) {
+  test(`mock PKCE callback ${outcome} sanitizes URL and preserves ordinary state`, async ({
+    page,
+  }) => {
+    await mock(page);
+    if (outcome !== "missing-verifier" && outcome !== "redirect-error") {
+      await page.addInitScript(() =>
+        localStorage.setItem(
+          "sb-gbqmrsyjxdoyusfcjlna-auth-token-code-verifier",
+          JSON.stringify("synthetic-verifier"),
+        ),
+      );
+    }
+    let exchanges = 0;
+    await page.route(`${origin}/auth/v1/token**`, async (route) => {
+      if (
+        new URL(route.request().url()).searchParams.get("grant_type") !== "pkce"
+      )
+        return route.fallback();
+      exchanges++;
+      await route.fulfill({
+        status: outcome === "success" ? 200 : 400,
+        contentType: "application/json",
+        body: JSON.stringify(
+          outcome === "success"
+            ? session("a")
+            : {
+                error_code: "flow_state_expired",
+                message: "callback-private-detail",
+              },
+        ),
+      });
+    });
+    await page.goto(
+      outcome === "redirect-error"
+        ? "/?view=review#error=access_denied&error_description=fixture-private&section=help"
+        : "/?view=review&code=synthetic-code#help",
+    );
+    if (outcome === "success") {
+      await expect(page.getByLabel("프로젝트 선택")).toBeVisible();
+      expect(exchanges).toBe(1);
+    } else {
+      await expect(page.getByRole("status")).toContainText(
+        "자동 로그인에 실패했습니다",
+      );
+      await expect(page.getByRole("status")).toContainText(
+        "가입한 이메일과 비밀번호로 로그인해 보세요",
+      );
+      await expect(page.locator("#login-form")).toBeVisible();
+      if (outcome === "missing-verifier") expect(exchanges).toBe(0);
+    }
+    await expect
+      .poll(() => new URL(page.url()).searchParams.has("code"))
+      .toBe(false);
+    expect(new URL(page.url()).searchParams.get("view")).toBe("review");
+    expect(new URL(page.url()).hash).toBe(
+      outcome === "redirect-error" ? "#section=help" : "#help",
+    );
+    await expect(page.locator("body")).not.toContainText(
+      "callback-private-detail",
+    );
+    await expect(page.locator("body")).not.toContainText("fixture-private");
+  });
+}
+
+for (const outcome of [
+  "revoked",
+  "expired",
+  "network",
+  "conflict",
+  "project-denied",
+  "recheck-network",
+  "after-write",
+  "revoked-current",
+]) {
+  test(`mock failed write ${outcome} revalidates access without treating network/CAS as revocation`, async ({
+    page,
+  }) => {
+    await mock(page, undefined, true);
+    await page.goto("/");
+    await login(page, "a@example.invalid");
+    await page.getByLabel("프로젝트 선택").selectOption("a-one");
+    await page.getByRole("button", { name: "제안·검수", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "반복 검수 가상 의견" }),
+    ).toBeVisible();
+    if (outcome === "revoked")
+      await page.route(`${origin}/rest/v1/portal_memberships**`, (route) =>
+        route.fulfill({ json: [] }),
+      );
+    if (outcome === "expired")
+      await page.route(`${origin}/auth/v1/user`, (route) =>
+        route.fulfill({
+          status: 401,
+          json: { error_code: "bad_jwt", message: "private-auth-detail" },
+        }),
+      );
+    if (outcome === "revoked-current")
+      await page.route(`${origin}/rest/v1/portal_memberships**`, (route) =>
+        route.fulfill({ json: [{ project_id: "a-two", role: "developer" }] }),
+      );
+    if (outcome === "project-denied")
+      await page.route(`${origin}/rest/v1/portal_projects**`, (route) =>
+        route.fulfill({ status: 403, json: { code: "42501" } }),
+      );
+    if (outcome === "recheck-network")
+      await page.route(`${origin}/rest/v1/portal_memberships**`, (route) =>
+        route.fulfill({ status: 400, json: { code: "XX000" } }),
+      );
+    let posted = false;
+    if (outcome === "after-write")
+      await page.route(`${origin}/rest/v1/portal_memberships**`, (route) =>
+        posted ? route.fulfill({ json: [] }) : route.fallback(),
+      );
+    if (outcome === "conflict") {
+      await page.route(`${origin}/rest/v1/portal_feedback**`, (route) =>
+        route.request().method() === "PATCH"
+          ? route.fulfill({ json: [] })
+          : route.fallback(),
+      );
+      await page.getByLabel("처리 상태").selectOption("개발");
+      await expect(page.getByRole("status")).toContainText(
+        "다른 사람이 수정했거나",
+      );
+    } else {
+      await page.route(`${origin}/rest/v1/portal_reviews**`, (route) =>
+        route.request().method() === "POST"
+          ? outcome === "after-write"
+            ? ((posted = true), route.fallback())
+            : outcome === "network"
+              ? route.abort()
+              : route.fulfill({
+                  status: 403,
+                  json: { code: "42501", message: "private-policy-detail" },
+                })
+          : route.fallback(),
+      );
+      await page
+        .getByRole("button", { name: "현재 버전 재확인: 통과", exact: true })
+        .click();
+      await expect(page.getByRole("status")).toContainText(
+        ["revoked", "after-write"].includes(outcome)
+          ? "참여 승인 대기"
+          : outcome === "expired"
+            ? "다시 로그인"
+            : outcome === "revoked-current"
+              ? "현재 프로젝트의 참여 권한이 없습니다"
+              : outcome === "project-denied"
+                ? "프로젝트 접근 권한"
+                : outcome === "recheck-network"
+                  ? "저장 권한을 다시 확인하지 못했습니다"
+                  : "공용 저장 실패",
+      );
+    }
+    await expect(
+      page.getByRole("heading", { name: "반복 검수 가상 의견" }),
+    ).toHaveCount(
+      ["network", "conflict", "recheck-network"].includes(outcome) ? 1 : 0,
+    );
+    await expect(page.locator("body")).not.toContainText(
+      "private-policy-detail",
+    );
+  });
+}

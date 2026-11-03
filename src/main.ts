@@ -1,4 +1,5 @@
 import "./style.css";
+import { authCallbackContext, callbackFailureMessage } from "./auth-callback";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import {
   addFeedback,
@@ -11,11 +12,18 @@ import {
   type Status,
 } from "./model";
 import { BrowserRepository, type PortalRepository } from "./repository";
-import { configuredClient, SupabaseRepository } from "./supabase-repository";
+import {
+  AccessUnavailable,
+  AccessRecheckRequired,
+  configuredClient,
+  SupabaseRepository,
+} from "./supabase-repository";
 import type { Command } from "./commands";
 // Production must never fall back to the local role-switching demo.
 const cloudMode =
   import.meta.env.PROD || import.meta.env.VITE_DATA_MODE === "supabase";
+const callback = authCallbackContext(window.location.href);
+let authInitializing = true;
 let cloud: SupabaseRepository | undefined,
   connectionError = "",
   connected = false;
@@ -222,6 +230,34 @@ async function save(command: Command, requestKey?: string) {
     return true;
   } catch (error) {
     if (generation !== viewGeneration) return false;
+    if (cloud && error instanceof AccessUnavailable) {
+      clearPrivateView();
+      authUserId = cloud.userId;
+      notice = (written ? "저장은 완료됐습니다. " : "") + error.message;
+      render();
+      return false;
+    }
+    if (cloud && error instanceof AccessRecheckRequired) {
+      try {
+        const rechecked = await cloud.load();
+        if (generation !== viewGeneration) return false;
+        state = rechecked;
+        notice = error.message;
+        render();
+      } catch (checkError) {
+        if (generation !== viewGeneration) return false;
+        if (checkError instanceof AccessUnavailable) {
+          clearPrivateView();
+          authUserId = cloud.userId;
+          notice = checkError.message;
+          render();
+        } else {
+          notice =
+            "저장 권한을 다시 확인하지 못했습니다. 연결을 확인하고 공용 자료를 다시 불러오세요.";
+        }
+      }
+      return false;
+    }
     notice = written
       ? "저장은 성공했지만 다시 조회하지 못했습니다. 중복 등록하지 말고 공용 자료를 다시 불러오세요."
       : cloudMode
@@ -666,10 +702,29 @@ if (cloud) {
       : "세션이 종료되었습니다. 다시 로그인해 주세요.";
     render();
     // Never await SDK calls inside the auth callback (SDK lock).
-    if (next && !authBusy)
+    if (next && !authBusy && !authInitializing)
       setTimeout(() => {
         void reload();
       }, 0);
   });
 }
+let callbackFailed = callback.hadError;
+if (cloud) {
+  try {
+    const result = await cloud.client.auth.initialize();
+    callbackFailed ||=
+      Boolean(result.error) ||
+      (callback.hadCode &&
+        new URL(window.location.href).searchParams.has("code"));
+  } catch {
+    callbackFailed = true;
+  }
+}
+if (callback.present)
+  history.replaceState(history.state, "", callback.cleanHref);
 await reload();
+authInitializing = false;
+if (callback.present && callbackFailed) {
+  notice = callbackFailureMessage;
+  render();
+}

@@ -2,6 +2,19 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { PortalRepository } from "./repository";
 import type { Command } from "./commands";
 import type { State } from "./model";
+export class AccessUnavailable extends Error {}
+export class AccessRecheckRequired extends Error {}
+function checkAccessError(error: { code?: string } | null, status?: number) {
+  if (
+    error &&
+    (["42501", "PGRST301", "PGRST302", "PGRST303"].includes(error.code ?? "") ||
+      status === 401 ||
+      status === 403)
+  )
+    throw new AccessRecheckRequired(
+      "공용 저장 권한을 확인해야 합니다. 자료를 다시 확인해 주세요.",
+    );
+}
 export const approvedProjectRef = "gbqmrsyjxdoyusfcjlna";
 export function configuredClient(url: string, key: string): SupabaseClient {
   if (
@@ -62,7 +75,18 @@ export class SupabaseRepository implements PortalRepository {
     assertCurrent();
     if (error || !user) {
       this.invalidate();
-      throw new Error("기존 계정으로 로그인해 주세요.");
+      if (
+        !error ||
+        error.status === 401 ||
+        error.status === 403 ||
+        error.name === "AuthSessionMissingError"
+      )
+        throw new AccessUnavailable(
+          "세션을 확인할 수 없습니다. 다시 로그인해 주세요.",
+        );
+      throw new Error(
+        "로그인 연결을 확인하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.",
+      );
     }
     if (priorUser !== user.id) {
       this.selectedProject = "";
@@ -87,13 +111,33 @@ export class SupabaseRepository implements PortalRepository {
       throw membershipFailure();
     }
     assertCurrent();
+    if (
+      membership.error &&
+      (membership.status === 401 || membership.status === 403)
+    ) {
+      this.projects = [];
+      this.selectedProject = "";
+      throw new AccessUnavailable(
+        "회원 접근 권한을 확인할 수 없습니다. 다시 로그인하거나 담당자에게 확인해 주세요.",
+      );
+    }
     if (membership.error || !Array.isArray(membership.data))
       throw membershipFailure();
     if (membership.data.length === 0) {
       this.projects = [];
       this.selectedProject = "";
-      throw new Error(
+      throw new AccessUnavailable(
         "참여 승인 대기: 공동제작 프로젝트의 회원 권한이 없습니다. 원장의 승인과 역할 지정 후 다시 불러오세요. 가입만으로 승인 요청 기록이 생성되지는 않으므로 담당자에게 참여 의사를 알려 주세요.",
+      );
+    }
+    if (
+      this.selectedProject &&
+      !membership.data.some((m) => m.project_id === this.selectedProject)
+    ) {
+      this.projects = [];
+      this.selectedProject = "";
+      throw new AccessUnavailable(
+        "현재 프로젝트의 참여 권한이 없습니다. 다른 프로젝트를 선택하려면 다시 불러오세요.",
       );
     }
     const projects = await this.client
@@ -104,6 +148,10 @@ export class SupabaseRepository implements PortalRepository {
         membership.data.map((m) => m.project_id),
       );
     assertCurrent();
+    if (projects.error && (projects.status === 401 || projects.status === 403))
+      throw new AccessUnavailable(
+        "프로젝트 접근 권한을 확인할 수 없습니다. 담당자에게 확인한 뒤 다시 불러오세요.",
+      );
     if (projects.error)
       throw new Error(
         "회원 프로젝트를 불러오지 못했습니다. 다시 시도해 주세요.",
@@ -112,11 +160,20 @@ export class SupabaseRepository implements PortalRepository {
       ...p,
       role: membership.data.find((m) => m.project_id === p.id)!.role,
     }));
-    if (!this.projects.some((p) => p.id === this.selectedProject))
+    if (
+      this.selectedProject &&
+      !this.projects.some((p) => p.id === this.selectedProject)
+    ) {
+      this.selectedProject = "";
+      throw new AccessUnavailable(
+        "현재 프로젝트에 접근할 수 없습니다. 담당자에게 확인해 주세요.",
+      );
+    }
+    if (!this.selectedProject)
       this.selectedProject =
         this.projects.length === 1 ? this.projects[0].id : "";
     if (!this.selectedProject)
-      throw new Error(
+      throw new (this.projects.length ? Error : AccessUnavailable)(
         this.projects.length
           ? "사용할 프로젝트를 선택해 주세요."
           : "회원 권한이 있는 프로젝트가 없습니다.",
@@ -137,6 +194,10 @@ export class SupabaseRepository implements PortalRepository {
       ),
     );
     assertCurrent();
+    if (results.some((r) => r.error && (r.status === 401 || r.status === 403)))
+      throw new AccessUnavailable(
+        "프로젝트 자료 접근 권한을 확인할 수 없습니다. 담당자에게 확인한 뒤 다시 불러오세요.",
+      );
     if (results.some((r) => r.error))
       throw new Error(
         "공용 자료 조회 실패: 연결과 권한을 확인한 후 다시 불러오세요.",
@@ -190,6 +251,7 @@ export class SupabaseRepository implements PortalRepository {
       .select("id")
       .single();
     if (!result.error) return;
+    checkAccessError(result.error, result.status);
     if (result.error.code === "23505") {
       const existing = await this.client
         .from(table)
@@ -259,12 +321,13 @@ export class SupabaseRepository implements PortalRepository {
       .eq("id", command.id)
       .eq("revision", command.revision)
       .select("id");
+    checkAccessError(result.error, result.status);
     if (result.error)
       throw new Error(
         "공용 저장 실패: 이 작업의 권한 또는 연결을 확인해 주세요.",
       );
     if (result.data.length !== 1)
-      throw new Error(
+      throw new AccessRecheckRequired(
         "다른 사람이 수정했거나 수정 권한이 없습니다. 입력을 보관하고 새로 불러와 주세요.",
       );
   }
