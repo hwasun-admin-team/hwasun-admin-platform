@@ -101,7 +101,7 @@ let state: State = cloudMode ? emptyState() : structuredClone(seed),
   notice = "",
   selected = "",
   identity = "검수 참여자",
-  writable = true,
+  writable = !cloudMode,
   busy = false;
 const tabs = [
   "안내",

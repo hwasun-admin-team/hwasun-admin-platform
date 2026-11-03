@@ -93,3 +93,7 @@ These refinements close the earlier serial empty-shell, guideline-link and revie
 ### Review meaning in the DEV prototype
 
 A review is an event about one submitted revision, not the whole document's latest version. Version1 may be accepted after version2 exists; that does not accept version2. The prototype permits a coordinator to accept their own submission because no independent-approver requirement has been established for DEV review. It must not be reused as the real education center's expense approval policy. Separation of duties and final operational approval rules require a separate product/security decision. There is no automatic release approval, production deployment or monetary payment.
+
+## Local PostgreSQL availability check (2026-11-03 09:32 UTC)
+
+`command -v` found no postgres, pg_ctl, initdb, psql, docker or podman. Standard installed-server locations /usr/lib/postgresql, /usr/local/pgsql and /opt/postgresql were absent. No software was installed and no hosted database was used as a substitute. Therefore the multi-session PostgreSQL concurrency/revocation cases are **NOT RUN**. PGlite checks remain serial local evidence only.
