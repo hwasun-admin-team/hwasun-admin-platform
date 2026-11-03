@@ -1181,3 +1181,82 @@ footer {
     padding: 0;
   }
 }
+
+/* Task search stays on the current project, in memory only. */
+.task-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+  padding: 1rem;
+  border: 1px solid var(--line, #d8e0e8);
+  border-radius: 14px;
+  background: #f4f7fa;
+  margin: 1rem 0;
+}
+.task-filters .task-search {
+  grid-column: span 2;
+}
+.task-filters label {
+  min-width: 0;
+}
+.task-filters .check-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.task-filters input[type="checkbox"] {
+  width: 22px;
+  min-height: 22px;
+  flex-shrink: 0;
+}
+.task-filters button {
+  align-self: end;
+}
+.board.task-list {
+  display: block;
+}
+.board.task-list > section {
+  margin-bottom: 1rem;
+}
+.board.task-list .work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem 1rem;
+  align-items: center;
+}
+.board.task-list .work h3,
+.board.task-list .work p,
+.board.task-list .work small {
+  grid-column: 1;
+  margin: 0.15rem 0;
+}
+.board.task-list .work button {
+  grid-column: 2;
+  grid-row: 1/5;
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 760px) {
+  .task-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .task-filters .task-search {
+    grid-column: 1/-1;
+  }
+  .board.task-list .work {
+    display: block;
+  }
+  .board.task-list .work button {
+    width: 100%;
+    margin-top: 0.5rem;
+  }
+}
+@media (max-width: 420px) {
+  .task-filters {
+    grid-template-columns: 1fr;
+  }
+  .task-filters .task-search {
+    grid-column: 1;
+  }
+}

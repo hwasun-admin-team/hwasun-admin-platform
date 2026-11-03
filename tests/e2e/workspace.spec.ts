@@ -49,3 +49,21 @@ test("all domain actions lead to matching content without overflow", async ({
     "실제 배정 아님",
   );
 });
+
+test("task search combines filters and keeps context when returning from workroom", async ({
+  page,
+}) => {
+  await page.goto("/?view=tasks");
+  await page.locator("#task-query").fill("교육일지 A4");
+  await page.locator("#board-layout").selectOption("list");
+  await expect(page.locator("#task-results")).toContainText("1개 표시");
+  await page.locator('[data-open-task="T04"]').click();
+  await page.goBack();
+  await expect(page.locator("#task-query")).toHaveValue("교육일지 A4");
+  await expect(page.locator("#board-layout")).toHaveValue("list");
+  await page.locator("#blocked-filter").check();
+  await expect(page.locator("#task-no-results")).toBeVisible();
+  await page.locator("#reset-task-filters").click();
+  await expect(page.locator("#task-query")).toHaveValue("");
+  await expect(page.locator("#task-results")).toContainText("6개 표시");
+});

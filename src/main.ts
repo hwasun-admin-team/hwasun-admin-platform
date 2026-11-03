@@ -1,3 +1,4 @@
+import { emptyTaskFilters, filterTasks } from "./task-filter";
 import { TaskDrafts } from "./task-drafts";
 import { pageFromUrl, pageUrl } from "./workspace-route";
 import {
@@ -61,6 +62,7 @@ if (cloudMode)
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const taskDrafts = new TaskDrafts();
+let taskFilters = emptyTaskFilters();
 const repository: PortalRepository =
   cloud ??
   new BrowserRepository({
@@ -119,19 +121,40 @@ function roadmap() {
   return `<h1>프로젝트 나무 · 작업 로드맵</h1><p>큰 가지는 분야·단계, 작은 가지는 실제 작업입니다. 작업실에서 계획을 저장하면 이 나무와 대시보드에 같은 값이 반영됩니다.</p>${projectRoadmap(state, cloudMode, connected)}<h2>작업실 · 계획 편집</h2><p>전체 관리자·개발 담당자는 기존 공용 계획을 수정할 수 있습니다. 새 분야·작업 추가와 계정별 담당 지정은 다음 기반 작업입니다.</p>${state.tasks.map((task) => taskWorkroom(task, phases(), task.id === openTaskId)).join("")}`;
 }
 function board() {
-  return `<h1>담당자별 작업 보드</h1><label>담당자 표기로 찾기<select id="owner-filter"><option value="">전체 담당자</option>${[...new Set(state.tasks.map((t) => t.owner))].map((owner) => `<option value="${escape(owner)}">${escape(owner)}</option>`).join("")}</select></label><p>담당자 표기 기준이며 계정 연결·접근권한과 별개입니다. 작업실을 열어 상태와 막힌 사안을 정리하세요.</p><div class="board">${statuses
+  const filtered = filterTasks(state.tasks, taskFilters);
+  const visible = new Set(filtered.map((t) => t.id));
+  const choices = (values: readonly string[], selected: string) =>
+    values
+      .map(
+        (v) =>
+          `<option value="${escape(v)}" ${selected === v ? "selected" : ""}>${escape(v)}</option>`,
+      )
+      .join("");
+  return `<h1>담당자별 작업 보드</h1><p>작업을 찾고, 막힌 일을 먼저 확인하세요. 담당자 표기는 계정 연결·접근권한과 별개입니다.</p>
+  <form id="task-filters" class="task-filters" role="search" aria-label="공용 작업 찾기">
+  <label class="task-search">작업 검색<input id="task-query" type="search" maxlength="100" placeholder="제목 · 담당자 · 단계 · 막힌 사안" value="${escape(taskFilters.query)}"></label>
+  <label>담당자 표기로 찾기<select id="owner-filter"><option value="">전체 담당자</option>${choices([...new Set(state.tasks.map((t) => t.owner))], taskFilters.owner)}</select></label>
+  <label>개발 단계<select id="phase-filter"><option value="">전체 단계</option>${choices([...new Set(state.tasks.map((t) => t.phase))], taskFilters.phase)}</select></label>
+  <label>작업 상태<select id="status-filter"><option value="">전체 상태</option>${choices(statuses, taskFilters.status)}</select></label>
+  <label class="check-label"><input id="blocked-filter" type="checkbox" ${taskFilters.blockedOnly ? "checked" : ""}> 막힌 작업만</label>
+  <label>보기 방식<select id="board-layout"><option value="board" ${taskFilters.layout === "board" ? "selected" : ""}>상태별 보드</option><option value="list" ${taskFilters.layout === "list" ? "selected" : ""}>간결한 목록</option></select></label>
+  <button id="reset-task-filters" type="button">검색 조건 지우기</button></form>
+  <p id="task-results" role="status" aria-live="polite">${filtered.length}개 표시 / 전체 ${state.tasks.length}개 작업</p>
+  <p id="task-no-results" class="empty-state" ${filtered.length ? "hidden" : ""}>${state.tasks.length ? "조건에 맞는 작업이 없습니다. 검색 조건을 지워 다시 확인하세요." : cloudMode && !connected ? "프로젝트 로그인·연결 후 공용 작업을 확인할 수 있습니다." : "등록된 작업이 없습니다."}</p>
+  <div class="board ${taskFilters.layout === "list" ? "task-list" : ""}">${statuses
     .map(
-      (s) =>
-        `<section><h2>${s} <small data-board-count>${state.tasks.filter((t) => t.status === s).length}</small></h2>${state.tasks
-          .filter((t) => t.status === s)
+      (status) =>
+        `<section data-task-status="${status}" ${(taskFilters.status && taskFilters.status !== status) || (taskFilters.layout === "list" && !filtered.some((t) => t.status === status)) ? "hidden" : ""}><h2>${status} <small data-board-count>${filtered.filter((t) => t.status === status).length}</small></h2>${state.tasks
+          .filter((t) => t.status === status)
           .map(
             (t) =>
-              `<article class="card work" data-owner="${escape(t.owner)}"><small>${escape(t.id)} · ${escape(t.phase)}</small><h3>${escape(t.title)}</h3><p>${escape(t.owner)}</p>${t.blocked ? `<p class="warning">막힘: ${escape(t.blocked)}</p>` : ""}<button data-open-task="${escape(t.id)}">작업실 열기</button></article>`,
+              `<article class="card work" data-task-card="${escape(t.id)}" data-owner="${escape(t.owner)}" ${visible.has(t.id) ? "" : "hidden"}><small>${escape(t.id)} · ${escape(t.phase)}</small><h3>${escape(t.title)}</h3><p>${escape(t.owner)}</p>${t.blocked ? `<p class="warning">막힘: ${escape(t.blocked)}</p>` : ""}<button data-open-task="${escape(t.id)}">작업실 열기</button></article>`,
           )
           .join("")}</section>`,
     )
     .join("")}</div>`;
 }
+
 function sample() {
   return `<h1>교육일지 샘플 검토</h1><p>전부 허구인 예시입니다. 의견을 남길 영역을 선택하세요. 실제 교육생 정보·사진은 입력하지 마세요.</p><div class="sample-layout"><article class="paper"><header><span class="eyebrow">화순장애인평생교육원 · 가상 수업</span><h2>교육 활동 일지</h2><p>화면 버전 ${previewVersion} · page: lesson</p></header>${Object.entries(
     targets,
@@ -208,6 +231,7 @@ function authPanel() {
 }
 function clearPrivateView() {
   taskDrafts.clear();
+  taskFilters = emptyTaskFilters();
   viewGeneration++;
   connected = false;
   writable = false;
@@ -688,24 +712,63 @@ function bind() {
       } else showNotice();
     };
   });
-  const ownerFilter =
-    document.querySelector<HTMLSelectElement>("#owner-filter");
-  if (ownerFilter)
-    ownerFilter.onchange = () => {
-      document.querySelectorAll<HTMLElement>(".work").forEach((card) => {
-        card.hidden =
-          !!ownerFilter.value && card.dataset.owner !== ownerFilter.value;
-      });
+  const filterForm = document.querySelector<HTMLFormElement>("#task-filters");
+  if (filterForm) {
+    filterForm.onsubmit = (e) => e.preventDefault();
+    const updateFilters = () => {
+      taskFilters = {
+        query: document.querySelector<HTMLInputElement>("#task-query")!.value,
+        owner:
+          document.querySelector<HTMLSelectElement>("#owner-filter")!.value,
+        phase:
+          document.querySelector<HTMLSelectElement>("#phase-filter")!.value,
+        status:
+          document.querySelector<HTMLSelectElement>("#status-filter")!.value,
+        blockedOnly:
+          document.querySelector<HTMLInputElement>("#blocked-filter")!.checked,
+        layout:
+          document.querySelector<HTMLSelectElement>("#board-layout")!.value ===
+          "list"
+            ? "list"
+            : "board",
+      };
+      const filtered = filterTasks(state.tasks, taskFilters),
+        visible = new Set(filtered.map((t) => t.id));
       document
-        .querySelectorAll<HTMLElement>(".board > section")
+        .querySelectorAll<HTMLElement>("[data-task-card]")
+        .forEach(
+          (card) => (card.hidden = !visible.has(card.dataset.taskCard!)),
+        );
+      document
+        .querySelectorAll<HTMLElement>("[data-task-status]")
         .forEach((section) => {
-          const counter = section.querySelector("[data-board-count]");
-          if (counter)
-            counter.textContent = String(
-              section.querySelectorAll(".work:not([hidden])").length,
-            );
+          section.hidden =
+            (!!taskFilters.status &&
+              section.dataset.taskStatus !== taskFilters.status) ||
+            (taskFilters.layout === "list" &&
+              !filtered.some((t) => t.status === section.dataset.taskStatus));
+          section.querySelector("[data-board-count]")!.textContent = String(
+            filtered.filter((t) => t.status === section.dataset.taskStatus)
+              .length,
+          );
         });
+      document
+        .querySelector(".board")!
+        .classList.toggle("task-list", taskFilters.layout === "list");
+      document.querySelector("#task-results")!.textContent =
+        `${filtered.length}개 표시 / 전체 ${state.tasks.length}개 작업`;
+      document.querySelector<HTMLElement>("#task-no-results")!.hidden =
+        filtered.length > 0;
     };
+    filterForm.oninput = updateFilters;
+    filterForm.onchange = updateFilters;
+    document.querySelector<HTMLButtonElement>("#reset-task-filters")!.onclick =
+      () => {
+        taskFilters = emptyTaskFilters();
+        render();
+        document.querySelector<HTMLInputElement>("#task-query")?.focus();
+      };
+  }
   document
     .querySelectorAll<HTMLButtonElement>("[data-open-task]")
     .forEach((button) => {
