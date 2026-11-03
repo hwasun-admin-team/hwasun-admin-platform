@@ -551,3 +551,130 @@ footer {
 .remember-email input {
   width: auto;
 }
+
+.project-map {
+  margin: 2rem 0;
+}
+.map-root {
+  border: 2px solid #207467;
+  background: #edf8f4;
+  padding: 1.5rem;
+  border-radius: 1rem;
+  max-width: 52rem;
+  margin: auto;
+  text-align: center;
+}
+.map-root h2 {
+  margin-top: 0.3rem;
+}
+.map-branches {
+  list-style: none;
+  padding: 1.7rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 1.2rem;
+}
+.map-branch {
+  border-top: 4px solid #207467;
+  border-radius: 0.5rem;
+  background: #fff;
+  padding: 1rem;
+  min-width: 0;
+}
+.map-branch header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.map-branch h3 {
+  flex: 1;
+  margin: 0;
+}
+.map-branch ul {
+  border-left: 2px solid #b3cfc7;
+  padding: 0 0 0 0.8rem;
+  list-style: none;
+}
+.map-branch li {
+  margin: 0.8rem 0;
+}
+.branch-index {
+  background: #185b51;
+  color: white;
+  border-radius: 50%;
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+}
+.map-task {
+  display: grid;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: #f8fbfa;
+  border: 1px solid #b3cfc7;
+  padding: 1rem;
+}
+.map-status {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.map-action {
+  color: #185b51;
+  font-weight: 700;
+}
+.stage-track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.stage-track li {
+  border: 1px solid #bdcbc6;
+  border-radius: 0.5rem;
+  padding: 0.6rem;
+}
+.stage-track li[aria-current] {
+  background: #185b51;
+  color: white;
+  font-weight: 700;
+}
+.stage-track span {
+  margin-right: 0.4rem;
+}
+.task-room {
+  margin: 1rem 0;
+  scroll-margin-top: 1rem;
+}
+.task-room summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.task-room form {
+  display: grid;
+  gap: 0.8rem;
+}
+.task-guidance {
+  background: #f2f6f4;
+  padding: 1rem;
+  border-radius: 0.6rem;
+  margin: 1rem 0;
+}
+.workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-map *,
+  .task-room * {
+    scroll-behavior: auto;
+  }
+}

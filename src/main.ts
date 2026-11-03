@@ -1,3 +1,8 @@
+import {
+  projectRoadmap,
+  taskWorkroom,
+  roadmapBranches,
+} from "./project-roadmap";
 import { roleLabel, ownAccountLabel } from "./account-labels";
 import { readRememberedEmail, saveRememberedEmail } from "./login-preferences";
 import { workstreamView, bindWorkstreams } from "./workstream-ui";
@@ -85,8 +90,8 @@ const options = (value: string, items: readonly string[]) =>
     .join("");
 const badge = (s: string) =>
   `<span class="badge ${s === "완료" ? "done" : ""}">${escape(s)}</span>`;
-const phases = () =>
-  state.phases ?? [...new Set(seed.tasks.map((t) => t.phase))];
+const phases = () => roadmapBranches(state).map((branch) => branch.name);
+let openTaskId = "";
 function phaseCards() {
   return phases()
     .map((p) => {
@@ -96,20 +101,22 @@ function phaseCards() {
     .join("");
 }
 function intro() {
+  if (cloudMode && connected)
+    return `<h1>오늘의 공동제작 작업</h1><p>먼저 아래에서 맡은 작업을 열고 다음 할 일을 확인하세요.</p><div class="workspace-actions"><button data-go="로드맵">전체 로드맵 · 작업실</button><button data-go="작업 보드">담당자별 작업 찾기</button><button data-go="제안·검수">공유 의견 · 검수</button><button data-go="책임자 대시보드">전체 현황</button></div><aside class="callout">지금 공유되는 것: 작업 계획·상태·막힘, 기존 샘플의 의견·답변·검수. 전자결재 체험과 분야별 공동개발은 가상 시연입니다. 결과물 제출·배포 연결은 아직 준비 중입니다.</aside>${projectRoadmap(state, cloudMode, connected)}`;
   return `<section class="hero"><p class="eyebrow">HWASUN · 함께 만드는 행정</p><h1>좋은 행정은<br>함께 만드는 것부터.</h1><p>화순장애인평생교육원 행정서비스 통합망<br>현장의 의견을 모으고, 작은 화면부터 함께 확인합니다.</p><button data-go="샘플 검토" class="primary">샘플 화면에 의견 남기기 →</button></section><div class="grid"><article class="card"><h2>설치 없이 참여하세요</h2><p>일반 브라우저에서 사업과 진행 상황을 보고 의견을 남기는 구조입니다. ${cloudMode ? "공용 DB 모드에서는 승인된 로그인 세션과 회원 권한이 필요합니다." : "지금은 이 브라우저에서만 체험할 수 있습니다."}</p><p>개발 참여자 7명 · 제안/검수 약 15명<br>두 집단의 중복 여부는 확인 중입니다.</p></article><article class="card"><h2>의견이 반영되는 순서</h2><ol><li>샘플 위치를 선택하고 의견 등록</li><li>통합 담당자가 검토하고 작업 배정</li><li>개발자가 Codex로 수정</li><li>검증한 미리보기 갱신</li><li>제안자가 다시 확인</li></ol></article><article class="card"><h2>차근차근 넓혀갑니다</h2><p>교육생 50명, 외부강사 10명, 내부직원 5명의 행정 업무를 향후 지원할 계획입니다.</p><p>교육일지·사진·출력, 내부 결재, 물품 관리는 로드맵 단계입니다. 실제 금전 결제는 포함하지 않습니다.</p></article></div><aside class="callout">무료 GPT 대화는 공동 코드를 자동 수정하지 않습니다. 개인 GPT 구독과 앱 API 비용은 별개입니다. 개발 권한은 실제 교육생 정보 접근권한과 분리합니다.</aside>`;
 }
 function roadmap() {
-  return `<h1>함께 보는 로드맵</h1><p>작업 정보를 수정하면 진행표와 책임자 대시보드도 같은 자료를 기준으로 바뀝니다.</p><div class="grid phases">${phaseCards()}</div><h2>작업 계획 편집</h2>${state.tasks.map((t) => `<form class="card task-edit" data-task="${t.id}"><label>작업명<input name="title" required maxlength="100" value="${escape(t.title)}"></label><label>단계<select name="phase">${options(t.phase, phases())}</select></label><label>담당자<input name="owner" required maxlength="50" value="${escape(t.owner)}"></label><label>상태<select name="status">${options(t.status, statuses)}</select></label><label>막힌 사안<input name="blocked" maxlength="200" value="${escape(t.blocked)}"></label><button type="submit">계획 저장</button></form>`).join("")}`;
+  return `<h1>프로젝트 나무 · 작업 로드맵</h1><p>큰 가지는 분야·단계, 작은 가지는 실제 작업입니다. 작업실에서 계획을 저장하면 이 나무와 대시보드에 같은 값이 반영됩니다.</p>${projectRoadmap(state, cloudMode, connected)}<h2>작업실 · 계획 편집</h2><p>전체 관리자·개발 담당자는 기존 공용 계획을 수정할 수 있습니다. 새 분야·작업 추가와 계정별 담당 지정은 다음 기반 작업입니다.</p>${state.tasks.map((task) => taskWorkroom(task, phases(), task.id === openTaskId)).join("")}`;
 }
 function board() {
-  return `<h1>작업 보드</h1><label class="inline"><input id="mine" type="checkbox">내 작업만 보기 (${cloudMode ? "담당자 표기 기준" : "체험 이름 기준"})</label><div class="board">${statuses
+  return `<h1>담당자별 작업 보드</h1><label>담당자 표기로 찾기<select id="owner-filter"><option value="">전체 담당자</option>${[...new Set(state.tasks.map((t) => t.owner))].map((owner) => `<option value="${escape(owner)}">${escape(owner)}</option>`).join("")}</select></label><p>담당자 표기 기준이며 계정 연결·접근권한과 별개입니다. 작업실을 열어 상태와 막힌 사안을 정리하세요.</p><div class="board">${statuses
     .map(
       (s) =>
-        `<section><h2>${s} <small>${state.tasks.filter((t) => t.status === s).length}</small></h2>${state.tasks
+        `<section><h2>${s} <small data-board-count>${state.tasks.filter((t) => t.status === s).length}</small></h2>${state.tasks
           .filter((t) => t.status === s)
           .map(
             (t) =>
-              `<article class="card work" data-owner="${escape(t.owner)}"><small>${escape(t.id)} · ${escape(t.phase)}</small><h3>${escape(t.title)}</h3><p>${escape(t.owner)}</p>${t.blocked ? `<p class="warning">막힘: ${escape(t.blocked)}</p>` : ""}</article>`,
+              `<article class="card work" data-owner="${escape(t.owner)}"><small>${escape(t.id)} · ${escape(t.phase)}</small><h3>${escape(t.title)}</h3><p>${escape(t.owner)}</p>${t.blocked ? `<p class="warning">막힘: ${escape(t.blocked)}</p>` : ""}<button data-open-task="${escape(t.id)}">작업실 열기</button></article>`,
           )
           .join("")}</section>`,
     )
@@ -156,7 +163,7 @@ function decisions() {
   return `<h1>결정사항</h1><p>확정된 방향과 함께 결정할 사안을 기록합니다.</p>${state.decisions.map((d) => `<article class="card">${badge(d.resolved ? "결정 완료" : "결정 요청")}<h2>${escape(d.title)}</h2><p>${escape(d.detail)}</p><button data-decision="${d.id}">${d.resolved ? "다시 논의하기" : "결정 완료로 표시"}</button></article>`).join("")}`;
 }
 function dashboard() {
-  return `<h1>통합 책임자 대시보드</h1><button data-go="분야별 공동개발">분야별 담당·가이드·진행 전체 보기 (가상 시연)</button><p>가상 작업 현황입니다. 외부 서비스 상태는 자동 조회하지 않습니다.</p><div class="grid phases">${phaseCards()}</div><div class="grid"><article class="card"><h2>연결 및 미리보기</h2><p>미리보기: ${previewVersion} (로컬 시제품)</p><p>GitHub 동기화: 미연동<br>공용 DB: ${cloudMode ? (connected ? "개발 DB 조회 성공" : "연결 확인 필요") : "미연결"}<br>공개 배포: 미실시<br>로그인/권한: ${cloudMode ? "세션 및 DB 정책으로 확인 / 실사용자 검증 미완료" : "미구현"}</p></article><article class="card"><h2>의견 처리 현황</h2>${statuses.map((s) => `<p>${badge(s)} ${state.feedback.filter((f) => f.status === s).length}건</p>`).join("")}<p>현재 버전 검수 통과 ${state.feedback.filter((f) => f.verifiedVersion === previewVersion && f.result === "통과").length}건</p></article><article class="card"><h2>막힌 사안 · 결정 요청</h2>${state.tasks
+  return `<h1>통합 책임자 대시보드</h1><button data-go="로드맵">공용 로드맵 · 작업실 열기</button> <button data-go="분야별 공동개발">향후 협업 기능 살펴보기 (가상 시연)</button><p>${cloudMode && connected ? "현재 선택한 프로젝트의 공용 작업 현황입니다." : "가상자료 또는 미연결 상태입니다."} 외부 배포 서비스 상태는 자동 조회하지 않습니다.</p><div class="grid phases">${phaseCards()}</div><div class="grid"><article class="card"><h2>연결 및 미리보기</h2><p>미리보기: ${previewVersion} (로컬 시제품)</p><p>GitHub·배포 상태 자동 조회: 미연동<br>공용 DB: ${cloudMode ? (connected ? "개발 DB 조회 성공" : "연결 확인 필요") : "미연결"}<br>현재 사이트 배포 버전: 이 화면에서 자동 확인하지 않음<br>로그인/권한: ${cloudMode ? "세션 및 DB 정책으로 확인 / 실사용자 검증 미완료" : "미구현"}</p></article><article class="card"><h2>의견 처리 현황</h2>${statuses.map((s) => `<p>${badge(s)} ${state.feedback.filter((f) => f.status === s).length}건</p>`).join("")}<p>현재 버전 검수 통과 ${state.feedback.filter((f) => f.verifiedVersion === previewVersion && f.result === "통과").length}건</p></article><article class="card"><h2>막힌 사안 · 결정 요청</h2>${state.tasks
     .filter((t) => t.blocked)
     .map((t) => `<p><strong>${escape(t.id)}</strong> ${escape(t.blocked)}</p>`)
     .join("")}${state.decisions
@@ -613,14 +620,38 @@ function bind() {
         else showNotice();
       }),
   );
-  const mine = document.querySelector<HTMLInputElement>("#mine");
-  if (mine)
-    mine.onchange = () =>
+  const ownerFilter =
+    document.querySelector<HTMLSelectElement>("#owner-filter");
+  if (ownerFilter)
+    ownerFilter.onchange = () => {
+      document.querySelectorAll<HTMLElement>(".work").forEach((card) => {
+        card.hidden =
+          !!ownerFilter.value && card.dataset.owner !== ownerFilter.value;
+      });
       document
-        .querySelectorAll<HTMLElement>(".work")
-        .forEach(
-          (c) => (c.hidden = mine.checked && c.dataset.owner !== identity),
-        );
+        .querySelectorAll<HTMLElement>(".board > section")
+        .forEach((section) => {
+          const counter = section.querySelector("[data-board-count]");
+          if (counter)
+            counter.textContent = String(
+              section.querySelectorAll(".work:not([hidden])").length,
+            );
+        });
+    };
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-open-task]")
+    .forEach((button) => {
+      button.onclick = () => {
+        openTaskId = button.dataset.openTask || "";
+        tab = "로드맵";
+        render();
+        const room = Array.from(
+          document.querySelectorAll<HTMLDetailsElement>("[data-task-room]"),
+        ).find((item) => item.dataset.taskRoom === openTaskId);
+        room?.querySelector<HTMLElement>("summary")?.focus();
+        room?.scrollIntoView({ block: "start", behavior: "auto" });
+      };
+    });
   document.querySelectorAll<HTMLElement>("[data-target]").forEach(
     (b) =>
       (b.onclick = () => {

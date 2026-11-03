@@ -807,6 +807,7 @@ test("task CAS conflict preserves draft until explicit latest-version review and
   await login(page, "a@example.invalid");
   await page.getByLabel("프로젝트 선택").selectOption("a-one");
   await page.getByRole("button", { name: "로드맵", exact: true }).click();
+  await page.locator("[data-open-task='a-task']").click();
   const form = page.locator("form[data-task='a-task']");
   await form.getByLabel("작업명", { exact: true }).fill("내 초안 제목");
   await form.getByLabel("담당자", { exact: true }).fill("내 초안 담당자");

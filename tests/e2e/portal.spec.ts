@@ -4,6 +4,7 @@ test.beforeEach(async ({ page }) => {
 });
 test("계획 저장은 진행표, 대시보드, 재조회에 반영", async ({ page }) => {
   await page.getByRole("button", { name: "로드맵", exact: true }).click();
+  await page.locator('[data-open-task="T02"]').click();
   const task = page.locator('[data-task="T02"]');
   await task.getByLabel("작업명").fill("새 검수 작업");
   await task
@@ -59,7 +60,7 @@ test("위치 의견 취소, 반복, 중복 방지, 이전 버전 재검수", asy
     .click();
   await expect(old).toContainText("검수 결과: 통과 · sample-0.2");
 });
-test("모바일 넘침 없음, 키보드 선택과 내 작업 필터", async ({ page }) => {
+test("모바일 넘침 없음, 키보드 선택과 담당자 필터", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "본문 바로가기" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -86,7 +87,7 @@ test("모바일 넘침 없음, 키보드 선택과 내 작업 필터", async ({ 
   }
   await page.getByLabel("체험 이름").selectOption("개발 참여자 1");
   await page.getByRole("button", { name: "작업 보드", exact: true }).click();
-  await page.getByRole("checkbox").check();
+  await page.locator("#owner-filter").selectOption("개발 참여자 1");
   await expect(page.locator(".work:visible")).toHaveCount(1);
   await page.getByRole("button", { name: "안내", exact: true }).click();
   await page.screenshot({
@@ -101,6 +102,7 @@ test("손상된 저장자료는 읽기 전용이며 기존 자료 보존", async
   await page.reload();
   await expect(page.getByRole("status")).toContainText("읽기 전용");
   await page.getByRole("button", { name: "로드맵", exact: true }).click();
+  await page.locator('[data-open-task="T01"]').click();
   await page.locator('[data-task="T01"]').getByRole("button").click();
   await expect(page.getByRole("status")).toContainText("저장 불가");
   expect(
