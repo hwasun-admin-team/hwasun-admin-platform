@@ -507,7 +507,9 @@ for (const mobile of [false, true]) {
       form.dispatchEvent(new Event("submit", { cancelable: true }));
       form.dispatchEvent(new Event("submit", { cancelable: true }));
     });
-    await expect(page.getByRole("status")).toContainText("확인 이메일");
+    await expect(page.getByRole("status")).toContainText(
+      "가입을 진행한 같은 브라우저에서 가장 최근에 받은 확인 메일의 링크를 열어 주세요.",
+    );
     expect(requests).toBe(before + 1);
     await expect(page.locator("#login-form")).toBeVisible();
     // Unconfirmed login then confirmed nonmember login; all Auth responses are mocked.

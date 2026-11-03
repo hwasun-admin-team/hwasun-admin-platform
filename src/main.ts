@@ -346,7 +346,7 @@ function bind() {
         } else {
           signupMode = false;
           notice =
-            "확인 이메일을 받을 수 있는 주소라면 메일함과 스팸함을 확인해 주세요. 같은 브라우저에서 확인 링크를 연 뒤 로그인하세요. 이미 가입했다면 로그인하세요. 이메일 도착과 새 계정 생성을 이 안내만으로 보장하지 않습니다.";
+            "확인 이메일을 받을 수 있는 주소라면 메일함과 스팸함을 확인해 주세요. 가입을 진행한 같은 브라우저에서 가장 최근에 받은 확인 메일의 링크를 열어 주세요. 확인 후 로그인하세요. 이미 가입했다면 로그인하세요. 이메일 도착과 새 계정 생성을 이 안내만으로 보장하지 않습니다.";
           if (data.session) {
             // Unexpected auto-confirm config still cannot grant a membership.
             authUserId = data.session.user.id;
