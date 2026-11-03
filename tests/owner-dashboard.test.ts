@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { ownerDashboard } from "../src/owner-dashboard";
+import { ownerDashboard, feedbackExcerpt, feedbackDescription } from "../src/owner-dashboard";
 import { seed } from "../src/model";
 it("unverified view never renders cached private names or fake zero counts", () => {
   const s = structuredClone(seed);
@@ -44,4 +44,28 @@ it("completed tasks remain accessible in the collapsed full inventory, not lost 
   expect(html).toContain("전체 작업 목록");
   expect(html).toContain('data-open-task="T01"');
   expect(html).toContain('scope="col"');
+});
+
+it("long feedback is summarized without losing full-detail navigation", () => {
+  const state = structuredClone(seed);
+  state.feedback[0].description = "가".repeat(1000);
+  const html = ownerDashboard(state, true, true);
+  expect(feedbackExcerpt(state.feedback[0].description)).toHaveLength(91);
+  expect(html).not.toContain("가".repeat(92));
+  expect(html).toContain('data-open-feedback="F-demo"');
+  expect(html).toContain('data-feedback-queue="unfinished"');
+});
+it("excerpt uses characters not broken emoji halves and escapes after shortening", () => {
+  expect(feedbackExcerpt("😀".repeat(100))).toBe("😀".repeat(90) + "…");
+  expect(feedbackExcerpt("  a\n b  ")).toBe("a b");
+});
+
+it("long feedback detail keeps the full original escaped behind a native disclosure", () => {
+  const text = "<img src=x onerror=alert(1)>\n" + "나".repeat(200);
+  const html = feedbackDescription(text);
+  expect(html).toContain('<details class="feedback-full-text"><summary>전체 의견 보기');
+  expect(html).not.toContain("<img");
+  expect(html).not.toContain(" open");
+  expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;\n" + "나".repeat(200));
+  expect(feedbackDescription("짧은 의견")).toBe("<h2>짧은 의견</h2>");
 });

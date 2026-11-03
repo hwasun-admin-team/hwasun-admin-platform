@@ -68,3 +68,17 @@ it("layout does not change data and whitespace-only blocked is not blocker", () 
     }),
   ).toHaveLength(0);
 });
+
+it("unfinished queue excludes completion and composes with other constraints", () => {
+  const data = [...tasks, { ...tasks[0], id: "T3", status: "완료" as const }];
+  expect(
+    filterTasks(data, { ...emptyTaskFilters(), unfinishedOnly: true }),
+  ).toHaveLength(2);
+  expect(
+    filterTasks(data, {
+      ...emptyTaskFilters(),
+      unfinishedOnly: true,
+      status: "완료",
+    }),
+  ).toHaveLength(0);
+});

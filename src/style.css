@@ -1374,7 +1374,7 @@ summary {
   white-space: nowrap;
   border: 0;
 }
-.task-edit {
+.task-room .task-edit {
   display: block;
 }
 .task-edit fieldset {
@@ -1432,3 +1432,5 @@ summary {
     display: none !important;
   }
 }
+
+.feedback-full-text p { white-space: pre-wrap; overflow-wrap: anywhere; }

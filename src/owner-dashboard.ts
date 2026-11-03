@@ -7,6 +7,19 @@ const esc = (s: string) =>
         c
       ]!,
   );
+export function feedbackExcerpt(text: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  const characters = Array.from(normalized);
+  return characters.length > 90
+    ? characters.slice(0, 90).join("") + "…"
+    : normalized;
+}
+/** Summary first; the original text remains escaped, selectable, and fully available. */
+export function feedbackDescription(text: string): string {
+  const excerpt = feedbackExcerpt(text);
+  const long = Array.from(text.replace(/\s+/g, " ").trim()).length > 90;
+  return `<h2>${esc(excerpt)}</h2>${long ? `<details class="feedback-full-text"><summary>전체 의견 보기 · ${Array.from(text).length}자</summary><p>${esc(text)}</p></details>` : ""}`;
+}
 export function ownerDashboard(
   state: State,
   cloudMode: boolean,
@@ -32,16 +45,16 @@ export function ownerDashboard(
   const phases = visible
     ? [...new Set([...(state.phases ?? []), ...tasks.map((t) => t.phase)])]
     : [];
-  return `<h1>통합 책임자 대시보드</h1><p>${cloudMode ? (connected ? "현재 프로젝트에서 조회한 공용 자료입니다." : "로그인·프로젝트 연결을 확인한 뒤 현황을 볼 수 있습니다.") : "가상자료 체험 현황입니다. 실제 회원·배포 상태가 아닙니다."} 전체 관리자는 현재 프로젝트의 진행을 조정합니다.</p>
+  return `<h1>관리 현황</h1><p>${cloudMode ? (connected ? "현재 프로젝트에서 조회한 공용 자료입니다." : "로그인·프로젝트 연결을 확인한 뒤 현황을 볼 수 있습니다.") : "가상자료 체험 현황입니다. 실제 회원·배포 상태가 아닙니다."} 전체 관리자는 현재 프로젝트의 진행을 조정합니다.</p>
  <section aria-label="지금 확인할 일" class="manager-metrics">
  <button class="manager-metric metric-blocked" data-task-queue="blocked"><span>막힌 작업</span><strong>${n(blocked.length)}</strong><small>원인 확인·담당자와 조율 →</small></button>
- <button class="manager-metric metric-review" data-task-queue="review"><span>검수 단계 작업</span><strong>${n(reviewing.length)}</strong><small>작업실에서 결과 확인 →</small></button>
- <button class="manager-metric metric-decision" data-go="결정사항"><span>미결 결정사항</span><strong>${n(pending.length)}</strong><small>방향 결정·기록 확인 →</small></button>
- <button class="manager-metric metric-feedback" data-go="제안·검수"><span>처리 중인 의견</span><strong>${n(unanswered.length)}</strong><small>답변·상태·검수 이력 →</small></button></section>
+ <button class="manager-metric metric-review" data-task-queue="review"><span>검수 대기</span><strong>${n(reviewing.length)}</strong><small>작업실에서 결과 확인 →</small></button>
+ <button class="manager-metric metric-decision" data-go="결정사항"><span>결정 대기</span><strong>${n(pending.length)}</strong><small>방향 결정·기록 확인 →</small></button>
+ <button class="manager-metric metric-feedback" data-feedback-queue="unfinished"><span>처리 중인 의견</span><strong>${n(unanswered.length)}</strong><small>답변·상태·검수 이력 →</small></button></section>
  ${
    !visible
      ? '<p class="empty-state">조회 전입니다. 0건이나 완료로 간주하지 마세요.</p>'
-     : `<div class="manager-queues"><section class="card"><h2>먼저 풀어야 할 막힌 일</h2>${blocked.length ? `<ul class="compact-task-list">${taskRows(blocked)}</ul>` : '<p class="empty-state">막힌 사안이 기록된 작업이 없습니다.</p>'}${blocked.length > 5 ? '<button data-task-queue="blocked">막힌 작업 모두 보기</button>' : ""}</section><section class="card"><h2>결정이 필요한 사항</h2>${
+     : `<div class="manager-queues"><section class="card"><h2>막힌 작업</h2>${blocked.length ? `<ul class="compact-task-list">${taskRows(blocked)}</ul>` : '<p class="empty-state">막힌 사안이 기록된 작업이 없습니다.</p>'}${blocked.length > 5 ? '<button data-task-queue="blocked">막힌 작업 모두 보기</button>' : ""}</section><section class="card"><h2>결정 대기</h2>${
          pending.length
            ? `<ul class="compact-task-list">${pending
                .slice(0, 5)
@@ -51,20 +64,20 @@ export function ownerDashboard(
                )
                .join("")}</ul>`
            : '<p class="empty-state">미결로 표시된 결정사항이 없습니다.</p>'
-       }</section><section class="card"><h2>검수를 기다리는 작업</h2>${reviewing.length ? `<ul class="compact-task-list">${taskRows(reviewing)}</ul>` : '<p class="empty-state">검수 단계인 작업이 없습니다.</p>'}</section><section class="card"><h2>최근 접수한 미완료 의견</h2>${
+       }</section><section class="card"><h2>검수 대기</h2>${reviewing.length ? `<ul class="compact-task-list">${taskRows(reviewing)}</ul>` : '<p class="empty-state">검수 단계인 작업이 없습니다.</p>'}</section><section class="card"><h2>최근 미완료 의견</h2>${
          unanswered.length
            ? `<ul class="compact-task-list">${[...unanswered]
                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
                .slice(0, 5)
                .map(
                  (f) =>
-                   `<li><button data-open-feedback="${esc(f.id)}"><strong>${esc(f.description)}</strong><span>${esc(f.kind)} · ${esc(f.status)}</span><small>해당 의견·답변 열기 →</small></button></li>`,
+                   `<li><button data-open-feedback="${esc(f.id)}"><strong>${esc(feedbackExcerpt(f.description))}</strong><span>${esc(f.kind)} · ${esc(f.status)}</span><small>해당 의견·답변 열기 →</small></button></li>`,
                )
                .join("")}</ul>`
            : '<p class="empty-state">처리 중인 의견이 없습니다.</p>'
        }</section></div>`
  }
- <section class="manager-progress"><h2>단계별 실제 작업 완료</h2><p>작업의 ‘완료’ 상태 기준입니다. 배포 성공이나 상용 준비율을 뜻하지 않습니다.</p>${
+ <section class="manager-progress"><h2>단계별 완료 현황</h2><p>작업의 ‘완료’ 상태 기준입니다. 배포 성공이나 상용 준비율을 뜻하지 않습니다.</p>${
    phases.length
      ? `<div class="grid">${phases
          .map((phase) => {

@@ -46,3 +46,7 @@ it("two-tone focus ring contrasts against dark panels and light surfaces", () =>
   expect(contrast("#102f3d", "#f5f7f4")).toBeGreaterThanOrEqual(3);
   expect(css).toContain("0 0 0 5px #102f3d");
 });
+
+it("task editor overrides the old six-column form layout with specific selector", () => {
+  expect(css).toMatch(/\.task-room \.task-edit\s*\{\s*display: block/);
+});

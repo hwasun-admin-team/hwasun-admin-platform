@@ -5,6 +5,7 @@ export type TaskFilters = {
   phase: string;
   status: string;
   blockedOnly: boolean;
+  unfinishedOnly: boolean;
   layout: "board" | "list";
 };
 export const emptyTaskFilters = (): TaskFilters => ({
@@ -13,6 +14,7 @@ export const emptyTaskFilters = (): TaskFilters => ({
   phase: "",
   status: "",
   blockedOnly: false,
+  unfinishedOnly: false,
   layout: "board",
 });
 export function filterTasks(tasks: Task[], filters: TaskFilters): Task[] {
@@ -28,6 +30,7 @@ export function filterTasks(tasks: Task[], filters: TaskFilters): Task[] {
       (!filters.phase || t.phase === filters.phase) &&
       (!filters.status || t.status === filters.status) &&
       (!filters.blockedOnly || !!t.blocked.trim()) &&
+      (!filters.unfinishedOnly || t.status !== "완료") &&
       terms.every((term) =>
         [t.id, t.title, t.phase, t.owner, t.blocked]
           .join(" ")

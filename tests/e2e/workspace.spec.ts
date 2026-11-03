@@ -207,3 +207,18 @@ test("brand returns home without discarding an in-app draft", async ({
     "brand navigation draft",
   );
 });
+
+test("unfinished dashboard queues reset unrelated previous filters", async ({ page }) => {
+  await page.goto("/?view=feedback");
+  await page.locator("#feedback-query").fill("no matching fixture");
+  await goTo(page, "책임자 대시보드");
+  await page.locator('[data-feedback-queue="unfinished"]').click();
+  await expect(page.locator("#feedback-query")).toHaveValue("");
+  await expect(page.locator("#feedback-unfinished")).toBeChecked();
+  await goTo(page, "작업 보드");
+  await page.locator("#task-query").fill("no matching fixture");
+  await goTo(page, "안내");
+  await page.locator('[data-task-queue="unfinished"]').click();
+  await expect(page.locator("#task-query")).toHaveValue("");
+  await expect(page.locator("#unfinished-task-filter")).toBeChecked();
+});
