@@ -1,4 +1,5 @@
 import "./style.css";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import {
   addFeedback,
   previewVersion,
@@ -150,6 +151,7 @@ function dashboard() {
       "",
     )}</article></div><h2>담당자별 작업</h2><div class="table-wrap"><table><thead><tr><th>작업</th><th>담당자</th><th>상태</th></tr></thead><tbody>${state.tasks.map((t) => `<tr><td>${escape(t.title)}</td><td>${escape(t.owner)}</td><td>${badge(t.status)}</td></tr>`).join("")}</tbody></table></div>`;
 }
+let signupMode = false;
 let logoutFailed = false;
 let authBusy = false,
   authUserId = "",
@@ -160,7 +162,7 @@ function authPanel() {
   return `<aside class="card auth-panel"><h2>개발용 공동제작 계정</h2>${
     authUserId || cloud.userId || logoutFailed
       ? `<p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 역할: ${escape(cloud.role || "미확인")}</p><label>프로젝트 선택<select id="project-select" ${authBusy || logoutFailed ? "disabled" : ""}><option value="">프로젝트를 선택하세요</option>${cloud.projects.map((p) => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}</select></label><button id="reload-data" ${authBusy || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button> <button id="logout" ${authBusy ? "disabled" : ""}>로그아웃</button>`
-      : `<form id="login-form"><label>이메일<input name="email" type="email" autocomplete="username" required maxlength="254" ${authBusy ? "disabled" : ""}></label><label>비밀번호<input name="password" type="password" autocomplete="current-password" required ${authBusy ? "disabled" : ""}></label><button type="submit" class="primary" ${authBusy ? "disabled" : ""}>${authBusy ? "로그인 확인 중…" : "로그인"}</button></form><p>이미 등록된 계정만 로그인할 수 있습니다. 가입·초대·비밀번호 재설정은 이 화면에서 지원하지 않습니다.</p>`
+      : `<div class="row"><button id="show-login" ${authBusy ? "disabled" : ""} aria-pressed="${!signupMode}">로그인 화면</button><button id="show-signup" ${authBusy ? "disabled" : ""} aria-pressed="${signupMode}">계정 만들기</button></div><form id="${signupMode ? "signup-form" : "login-form"}"><label>이메일<input name="email" type="email" autocomplete="username" required maxlength="254" ${authBusy ? "disabled" : ""}></label><label>비밀번호<input name="password" type="password" autocomplete="${signupMode ? "new-password" : "current-password"}" ${signupMode ? 'minlength="12"' : ""} required ${authBusy ? "disabled" : ""}></label>${signupMode ? `<label>비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required ${authBusy ? "disabled" : ""}></label><p>12자 이상 입력하세요. 이메일 확인 후 로그인하고 원장의 참여 승인과 역할 지정을 기다려 주세요. 가입만으로 내부 자료를 볼 수 없습니다.</p>` : ""}<button type="submit" class="primary" ${authBusy ? "disabled" : ""}>${authBusy ? "요청 확인 중…" : signupMode ? "가입 요청" : "로그인"}</button></form><p>이 앱의 계정은 ChatGPT·GitHub 계정과 별개입니다. ${signupMode ? "가입 요청 시 확인 이메일이 발송될 수 있습니다. 가입한 같은 브라우저에서 메일의 확인 링크를 열어 주세요." : "이메일 확인 후 로그인해 주세요. 비밀번호 재설정은 아직 지원하지 않습니다."}</p>`
   }<p>입력한 비밀번호는 인증 서버에만 전송됩니다. 채팅에 비밀번호나 인증 토큰을 보내지 마세요.</p></aside>`;
 }
 function clearPrivateView() {
@@ -286,6 +288,79 @@ function bind() {
       notice = "";
       void reload();
     };
+  for (const [id, mode] of [
+    ["show-login", false],
+    ["show-signup", true],
+  ] as const) {
+    const button = document.getElementById(id);
+    if (button)
+      button.onclick = () => {
+        if (authBusy) return;
+        signupMode = mode;
+        notice = "";
+        render();
+        document
+          .querySelector<HTMLInputElement>(".auth-panel [name=email]")
+          ?.focus();
+      };
+  }
+  const signup = document.querySelector<HTMLFormElement>("#signup-form");
+  if (signup)
+    signup.onsubmit = async (event) => {
+      event.preventDefault();
+      if (authBusy || !cloud) return;
+      const email = signup
+        .querySelector<HTMLInputElement>("[name=email]")!
+        .value.trim();
+      const password =
+        signup.querySelector<HTMLInputElement>("[name=password]")!;
+      const confirm = signup.querySelector<HTMLInputElement>("[name=confirm]")!;
+      if (password.value.length < 12 || password.value !== confirm.value) {
+        notice = "비밀번호는 12자 이상이며 확인 입력과 같아야 합니다.";
+        password.value = confirm.value = "";
+        showNotice();
+        password.focus();
+        return;
+      }
+      authBusy = true;
+      clearPrivateView();
+      cloud.invalidate();
+      notice = "가입 요청 확인 중입니다. 잠시 기다려 주세요.";
+      const pending = cloud.client.auth.signUp({
+        email,
+        password: password.value,
+        options: { emailRedirectTo: new URL("/", window.location.origin).href },
+      });
+      password.value = confirm.value = "";
+      render();
+      try {
+        const { data, error } = await pending;
+        if (error) {
+          notice = isAuthRetryableFetchError(error)
+            ? "가입 응답을 확인하지 못했습니다. 먼저 메일함을 확인한 뒤 연결 상태를 확인하고 다시 시도해 주세요."
+            : error.code === "email_address_not_authorized"
+              ? "현재 이메일 발송 설정으로 이 주소에 확인 메일을 보낼 수 없습니다. 담당자에게 메일 발송 설정 확인을 요청해 주세요."
+              : error.status === 429
+                ? "요청이 많습니다. 잠시 기다린 후 다시 시도해 주세요."
+                : "가입 요청을 완료하지 못했습니다. 입력 조건과 연결 상태를 확인하고 다시 시도해 주세요. 이미 가입했다면 이메일 확인 후 로그인해 주세요.";
+        } else {
+          signupMode = false;
+          notice =
+            "확인 이메일을 받을 수 있는 주소라면 메일함과 스팸함을 확인해 주세요. 같은 브라우저에서 확인 링크를 연 뒤 로그인하세요. 이미 가입했다면 로그인하세요. 이메일 도착과 새 계정 생성을 이 안내만으로 보장하지 않습니다.";
+          if (data.session) {
+            // Unexpected auto-confirm config still cannot grant a membership.
+            authUserId = data.session.user.id;
+            await reload();
+          }
+        }
+      } catch {
+        notice =
+          "가입 응답을 확인하지 못했습니다. 먼저 메일함을 확인한 뒤 연결 상태를 확인하고 다시 시도해 주세요.";
+      } finally {
+        authBusy = false;
+        render();
+      }
+    };
   const login = document.querySelector<HTMLFormElement>("#login-form");
   if (login)
     login.onsubmit = async (e) => {
@@ -310,7 +385,9 @@ function bind() {
         const { data, error } = await pending;
         if (error || !data.user) {
           notice =
-            "로그인하지 못했습니다. 이메일·비밀번호 또는 연결 상태를 확인해 주세요.";
+            error?.code === "email_not_confirmed"
+              ? "이메일 확인이 필요합니다. 가입한 브라우저에서 확인 메일의 링크를 연 뒤 다시 로그인해 주세요."
+              : "로그인하지 못했습니다. 이메일·비밀번호 또는 연결 상태를 확인해 주세요.";
           authUserId = "";
         } else {
           authUserId = data.user.id;

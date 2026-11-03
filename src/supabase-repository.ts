@@ -93,7 +93,7 @@ export class SupabaseRepository implements PortalRepository {
       this.projects = [];
       this.selectedProject = "";
       throw new Error(
-        "로그인은 확인했지만 공동제작 프로젝트의 회원 권한이 없습니다.",
+        "참여 승인 대기: 공동제작 프로젝트의 회원 권한이 없습니다. 원장의 승인과 역할 지정 후 다시 불러오세요. 가입만으로 승인 요청 기록이 생성되지는 않으므로 담당자에게 참여 의사를 알려 주세요.",
       );
     }
     const projects = await this.client

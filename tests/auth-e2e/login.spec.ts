@@ -52,6 +52,11 @@ async function mock(
       });
     if (path === "/auth/v1/token") {
       const body = route.request().postDataJSON();
+      if (body.email === "unconfirmed@example.invalid")
+        return ok(
+          { error_code: "email_not_confirmed", message: "Email not confirmed" },
+          400,
+        );
       if (body.email === "bad@example.invalid")
         return ok(
           {
@@ -419,3 +424,119 @@ test("mock reviews append after confirmed success but reuse UUID for an uncertai
   expect(api.reviews[7].result).toBe("수정 필요");
   expect(api.reviewRequests[8]).not.toBe(api.reviewRequests[7]);
 });
+
+for (const mobile of [false, true]) {
+  test(`signup mock validation, duplicate click, confirmation and pending membership (${mobile ? "mobile" : "desktop"})`, async ({
+    page,
+  }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    await mock(page);
+    let requests = 0;
+    let outcome = "service";
+    await page.route(`${origin}/auth/v1/signup**`, async (route) => {
+      requests++;
+      const body = route.request().postDataJSON();
+      expect(body.data ?? {}).toEqual({});
+      expect(
+        new URL(route.request().url()).searchParams.get("redirect_to"),
+      ).toBe("http://127.0.0.1:4181/");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (outcome === "network") return route.abort();
+      return route.fulfill({
+        status: outcome === "success" ? 200 : outcome === "limit" ? 429 : 400,
+        contentType: "application/json",
+        body: JSON.stringify(
+          outcome === "success"
+            ? user("n")
+            : {
+                error_code:
+                  outcome === "smtp"
+                    ? "email_address_not_authorized"
+                    : "fixture_failure",
+                message: "internal-detail-do-not-render",
+              },
+        ),
+      });
+    });
+    await page.goto("/");
+    await page
+      .getByRole("button", { name: "계정 만들기", exact: true })
+      .click();
+    const fill = async (confirm = "test-password-123") => {
+      await page
+        .getByLabel("이메일", { exact: true })
+        .fill("n@example.invalid");
+      await page
+        .getByLabel("비밀번호", { exact: true })
+        .fill("test-password-123");
+      await page.getByLabel("비밀번호 확인", { exact: true }).fill(confirm);
+    };
+    await fill("mismatch");
+    await page.getByRole("button", { name: "가입 요청", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("확인 입력과 같아야");
+    expect(requests).toBe(0);
+    for (const failure of ["service", "smtp", "limit", "network"]) {
+      outcome = failure;
+      await fill();
+      await page
+        .getByRole("button", { name: "가입 요청", exact: true })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "가입 요청", exact: true }),
+      ).toBeEnabled();
+      await expect(page.getByRole("status")).toContainText(
+        failure === "smtp"
+          ? "메일 발송 설정"
+          : failure === "limit"
+            ? "요청이 많습니다"
+            : failure === "network"
+              ? "응답을 확인하지 못했습니다"
+              : "완료하지 못했습니다",
+      );
+      await expect(page.locator("body")).not.toContainText(
+        "internal-detail-do-not-render",
+      );
+      await expect(page.getByLabel("비밀번호", { exact: true })).toHaveValue(
+        "",
+      );
+    }
+    outcome = "success";
+    await fill();
+    const before = requests;
+    await page.locator("#signup-form").evaluate((form) => {
+      form.dispatchEvent(new Event("submit", { cancelable: true }));
+      form.dispatchEvent(new Event("submit", { cancelable: true }));
+    });
+    await expect(page.getByRole("status")).toContainText("확인 이메일");
+    expect(requests).toBe(before + 1);
+    await expect(page.locator("#login-form")).toBeVisible();
+    // Unconfirmed login then confirmed nonmember login; all Auth responses are mocked.
+    await page
+      .getByLabel("이메일", { exact: true })
+      .fill("unconfirmed@example.invalid");
+    await page
+      .getByLabel("비밀번호", { exact: true })
+      .fill("test-password-123");
+    await page.locator("#login-form button[type=submit]").click();
+    await expect(page.getByRole("status")).toContainText("이메일 확인이 필요");
+    await page.getByLabel("이메일", { exact: true }).fill("n@example.invalid");
+    await page
+      .getByLabel("비밀번호", { exact: true })
+      .fill("test-password-123");
+    await page.locator("#login-form button[type=submit]").click();
+    await expect(page.getByRole("status")).toContainText("참여 승인 대기");
+    await expect(page.locator("#project-select option")).toHaveCount(1);
+    await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+    await expect(page.locator("#login-form")).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page
+      .getByRole("button", { name: "계정 만들기", exact: true })
+      .focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("이메일", { exact: true })).toBeFocused();
+  });
+}
