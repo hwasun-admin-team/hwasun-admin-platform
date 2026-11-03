@@ -11,7 +11,7 @@
 
 자식 환경에 노출된 Supabase get_project/list_tables 스키마에는 link_id가 없습니다. 정확한 새 project ref로 두 읽기 호출을 했으나 모두 `MCP error -32600: You do not have permission to perform this action`을 반환했습니다. 도구 부재나 네트워크 실패가 아닌 연결 권한 거절입니다. 재시도/다른 연결 우회는 하지 않았습니다. 부모는 새 연결에서 ACTIVE_HEALTHY 및 public 빈 테이블을 확인했다고 전달했지만 자식에서 독립 확인하지 못했습니다.
 
-**이 작업에서 원격 DB 적용/쿼리/Advisory 실행은 0건**입니다. 원격 public에 테이블을 만들었다거나 권한 검증을 완료했다고 보고해서는 안 됩니다. .env는 생성하지 않았으며 publishable 키도 조회하지 못했습니다.
+**이 작업에서 원격 DB 적용/쿼리/Advisory 실행은 0건**입니다. 원격 public에 테이블을 만들었다거나 권한 검증을 완료했다고 보고해서는 안 됩니다. 이후 부모가 승인된 새 연결에서 조회한 프로젝트 URL/활성 publishable 키를 전달하여, git 제외 대상 `.env.local`에 공용 개발 모드를 구성했습니다. 자식은 키를 새로 생성하거나 비밀키를 조회하지 않았습니다. 인증 세션은 없으므로 아직 공용 자료를 조회할 수 없습니다.
 
 ## 검토 가능한 마이그레이션
 
@@ -55,7 +55,7 @@ Supabase CLI 2.81.3의 `migration new --help`를 확인한 후 `migration new co
 
 ## 검증 구분
 
-- `npm test`: 모델 5개 + SDK 어댑터 모의 transport 6개 + PGlite PostgreSQL SQL 권한 시험 8개 = 19개 통과.
+- `npm test`: 모델 5개 + SDK 어댑터 모의 transport 6개 + PGlite PostgreSQL SQL 권한 시험 9개 = 20개 통과.
 - SQL 시험은 로컬 메모리 DB에 모의 auth 스키마·가상 사용자 UUID 4개 및 회원 3개를 만든 시험입니다. 독립된 JWT sub/DB role 설정으로 A 작성/B 조회·답변, 상태 권한, revision, 중복, 비회원/anon, 자기승격 및 user_metadata 위조, 추가형 검수 검증. 실제 Supabase 로그인 시험이 아닙니다.
 - 실제 원격 데이터/설정/Advisory, 실제 두 사용자 인증·동기화·재접속은 접근 거절로 **미실시**입니다.
 - `npm run test:e2e`: 기존 demo 브라우저 시험 10개 통과. `npm run test:cloud-ui`: 잘못된 DB 구성에서 쓰기를 차단하고 demo 자료를 공용 자료처럼 표시하지 않는 시험 1개 통과. 모두 로컬 화면 동작 검증이며 공용 DB 연동 성공의 증거가 아닙니다.
