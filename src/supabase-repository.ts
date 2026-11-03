@@ -4,6 +4,7 @@ import type { Command } from "./commands";
 import type { State } from "./model";
 export class AccessUnavailable extends Error {}
 export class AccessRecheckRequired extends Error {}
+export class RevisionConflict extends AccessRecheckRequired {}
 function checkAccessError(error: { code?: string } | null, status?: number) {
   if (
     error &&
@@ -327,7 +328,7 @@ export class SupabaseRepository implements PortalRepository {
         "공용 저장 실패: 이 작업의 권한 또는 연결을 확인해 주세요.",
       );
     if (result.data.length !== 1)
-      throw new AccessRecheckRequired(
+      throw new RevisionConflict(
         "다른 사람이 수정했거나 수정 권한이 없습니다. 입력을 보관하고 새로 불러와 주세요.",
       );
   }

@@ -15,6 +15,7 @@ import { BrowserRepository, type PortalRepository } from "./repository";
 import {
   AccessUnavailable,
   AccessRecheckRequired,
+  RevisionConflict,
   configuredClient,
   SupabaseRepository,
 } from "./supabase-repository";
@@ -241,9 +242,41 @@ async function save(command: Command, requestKey?: string) {
       try {
         const rechecked = await cloud.load();
         if (generation !== viewGeneration) return false;
-        state = rechecked;
+        // A successful access check must not replace unsaved form values or
+        // silently advance the revision the user's draft was based on.
         notice = error.message;
-        render();
+        if (command.type === "task" && error instanceof RevisionConflict) {
+          const latest = rechecked.tasks.find((task) => task.id === command.id);
+          const form = Array.from(
+            document.querySelectorAll<HTMLFormElement>("[data-task]"),
+          ).find((form) => form.dataset.task === command.id);
+          if (
+            latest &&
+            form &&
+            ["coordinator", "developer"].includes(cloud.role)
+          ) {
+            form.querySelector(".task-conflict")?.remove();
+            const panel = document.createElement("div");
+            panel.className = "callout task-conflict";
+            panel.innerHTML = `<p>입력한 초안은 그대로 있습니다. 최신값을 확인한 뒤 저장 여부를 결정하세요.</p><button type="button" data-check-latest>최신값 확인</button><div data-latest-values hidden><p>서버 버전: ${latest.revision ?? 1}</p><p>작업명: ${escape(latest.title)}</p><p>담당자: ${escape(latest.owner)}</p><p>단계: ${escape(latest.phase)} · 상태: ${escape(latest.status)}</p><p>막힌 사안: ${escape(latest.blocked)}</p></div><button type="button" data-retry-draft disabled>확인한 최신 버전으로 초안 저장</button>`;
+            form.append(panel);
+            const retry =
+              panel.querySelector<HTMLButtonElement>("[data-retry-draft]")!;
+            panel.querySelector<HTMLButtonElement>(
+              "[data-check-latest]",
+            )!.onclick = () => {
+              panel.querySelector<HTMLElement>("[data-latest-values]")!.hidden =
+                false;
+              retry.disabled = false;
+            };
+            retry.onclick = () => {
+              if (saving || generation !== viewGeneration) return;
+              form.dataset.retryRevision = String(latest.revision ?? 1);
+              panel.remove();
+              form.requestSubmit();
+            };
+          }
+        }
       } catch (checkError) {
         if (generation !== viewGeneration) return false;
         if (checkError instanceof AccessUnavailable) {
@@ -499,11 +532,15 @@ function bind() {
           showNotice();
           return;
         }
+        const revision = Number(
+          form.dataset.retryRevision ?? task.revision ?? 1,
+        );
+        delete form.dataset.retryRevision;
         if (
           await save({
             type: "task",
             id: task.id,
-            revision: task.revision ?? 1,
+            revision,
             patch,
           })
         )

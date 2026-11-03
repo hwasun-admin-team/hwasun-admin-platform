@@ -763,3 +763,111 @@ for (const outcome of [
     );
   });
 }
+
+test("task CAS conflict preserves draft until explicit latest-version review and retry", async ({
+  page,
+}) => {
+  await mock(page);
+  let server = {
+    id: "a-task",
+    title: "최초 작업",
+    owner: "최초 담당자",
+    blocked: "",
+    phase: "개발",
+    status: "접수",
+    revision: 1,
+  };
+  const revisions: string[] = [];
+  await page.route(`${origin}/rest/v1/portal_tasks**`, async (route) => {
+    if (route.request().method() === "PATCH") {
+      const revision = new URL(route.request().url()).searchParams.get(
+        "revision",
+      )!;
+      revisions.push(revision);
+      if (revisions.length === 1)
+        server = {
+          ...server,
+          title: "다른 사람이 바꾼 제목",
+          owner: "서버 담당자",
+          blocked: "서버 사안",
+          revision: 2,
+        };
+      if (revision !== `eq.${server.revision}`)
+        return route.fulfill({ json: [] });
+      server = {
+        ...server,
+        ...route.request().postDataJSON(),
+        revision: server.revision + 1,
+      };
+      return route.fulfill({ json: [{ id: server.id }] });
+    }
+    return route.fulfill({ json: [server] });
+  });
+  await page.goto("/");
+  await login(page, "a@example.invalid");
+  await page.getByLabel("프로젝트 선택").selectOption("a-one");
+  await page.getByRole("button", { name: "로드맵", exact: true }).click();
+  const form = page.locator("form[data-task='a-task']");
+  await form.getByLabel("작업명", { exact: true }).fill("내 초안 제목");
+  await form.getByLabel("담당자", { exact: true }).fill("내 초안 담당자");
+  await form.getByLabel("막힌 사안", { exact: true }).fill("내 초안 사안");
+  await form.getByRole("button", { name: "계획 저장", exact: true }).click();
+  await expect(
+    form.getByRole("button", { name: "최신값 확인", exact: true }),
+  ).toBeVisible();
+  await expect(form.getByLabel("작업명", { exact: true })).toHaveValue(
+    "내 초안 제목",
+  );
+  await expect(form.getByLabel("담당자", { exact: true })).toHaveValue(
+    "내 초안 담당자",
+  );
+  await expect(form.getByLabel("막힌 사안", { exact: true })).toHaveValue(
+    "내 초안 사안",
+  );
+  await expect(
+    form.getByRole("button", {
+      name: "확인한 최신 버전으로 초안 저장",
+      exact: true,
+    }),
+  ).toBeDisabled();
+  expect(server.revision).toBe(2);
+  // An ordinary second submit must still use the original revision, never auto-overwrite.
+  const previousConflict = await form.locator(".task-conflict").elementHandle();
+  await form.getByRole("button", { name: "계획 저장", exact: true }).click();
+  await expect.poll(() => revisions.length).toBe(2);
+  expect(revisions).toEqual(["eq.1", "eq.1"]);
+  await expect
+    .poll(() => previousConflict!.evaluate((node) => node.isConnected))
+    .toBe(false);
+  await form.getByRole("button", { name: "최신값 확인", exact: true }).click();
+  await expect(
+    form.getByText("작업명: 다른 사람이 바꾼 제목", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    form.getByText("담당자: 서버 담당자", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    form.getByText("막힌 사안: 서버 사안", { exact: true }),
+  ).toBeVisible();
+  await expect(form.getByLabel("작업명", { exact: true })).toHaveValue(
+    "내 초안 제목",
+  );
+  expect(revisions).toHaveLength(2);
+  await form
+    .getByRole("button", {
+      name: "확인한 최신 버전으로 초안 저장",
+      exact: true,
+    })
+    .click();
+  await expect(page.getByRole("status")).toContainText(
+    "저장하고 다시 조회했습니다",
+  );
+  expect(revisions).toEqual(["eq.1", "eq.1", "eq.2"]);
+  expect(server).toMatchObject({
+    title: "내 초안 제목",
+    owner: "내 초안 담당자",
+    blocked: "내 초안 사안",
+    revision: 3,
+  });
+  await expect(form.locator(".task-conflict")).toHaveCount(0);
+});
