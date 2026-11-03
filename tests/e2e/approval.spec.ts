@@ -1,3 +1,4 @@
+import { goTo } from "../ui-navigation";
 import { expect, test } from "@playwright/test";
 test("fictional expense rejection/resubmission/approval is page-only and has no uploads or payment", async ({
   page,
@@ -9,9 +10,7 @@ test("fictional expense rejection/resubmission/approval is page-only and has no 
   });
   await page.goto("/");
   const storage = await page.evaluate(() => JSON.stringify(localStorage));
-  await page
-    .getByRole("button", { name: "전자결재 체험", exact: true })
-    .click();
+  await goTo(page, "전자결재 체험");
   await expect(
     page.getByRole("heading", { name: "전자결재 흐름 체험" }),
   ).toBeVisible();
@@ -88,9 +87,7 @@ test("fictional expense rejection/resubmission/approval is page-only and has no 
     fullPage: true,
   });
   await page.reload();
-  await page
-    .getByRole("button", { name: "전자결재 체험", exact: true })
-    .click();
+  await goTo(page, "전자결재 체험");
   await expect(page.getByLabel("가상 문서 제목", { exact: true })).toHaveValue(
     "가상 색 카드 구입",
   );

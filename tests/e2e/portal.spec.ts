@@ -1,9 +1,10 @@
+import { goTo } from "../ui-navigation";
 import { test, expect } from "@playwright/test";
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 test("계획 저장은 진행표, 대시보드, 재조회에 반영", async ({ page }) => {
-  await page.getByRole("button", { name: "로드맵", exact: true }).click();
+  await goTo(page, "로드맵");
   await page.locator('[data-open-task="T02"]').click();
   const task = page.locator('[data-task="T02"]');
   await task.getByLabel("작업명").fill("새 검수 작업");
@@ -14,21 +15,19 @@ test("계획 저장은 진행표, 대시보드, 재조회에 반영", async ({ p
   await expect(
     page.getByRole("progressbar", { name: "01 공동제작 기반 완료율" }),
   ).toHaveAttribute("value", "100");
-  await page
-    .getByRole("button", { name: "책임자 대시보드", exact: true })
-    .click();
+  await goTo(page, "책임자 대시보드");
   await expect(
     page.getByRole("cell", { name: "새 검수 작업", exact: true }),
   ).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "로드맵", exact: true }).click();
+  await goTo(page, "로드맵");
   await expect(
     page.locator('[data-task="T02"]').getByLabel("작업명"),
   ).toHaveValue("새 검수 작업");
 });
 test("위치 의견 취소, 반복, 중복 방지, 이전 버전 재검수", async ({ page }) => {
   const sample = async () => {
-    await page.getByRole("button", { name: "샘플 검토", exact: true }).click();
+    await goTo(page, "샘플 검토");
     await page.locator("#lesson-summary").click();
   };
   await sample();
@@ -65,7 +64,7 @@ test("모바일 넘침 없음, 키보드 선택과 담당자 필터", async ({ p
   await expect(page.getByRole("link", { name: "본문 바로가기" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#main")).toBeFocused();
-  await page.getByRole("button", { name: "샘플 검토", exact: true }).click();
+  await goTo(page, "샘플 검토");
   await page.locator("#lesson-summary").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("의견", { exact: true })).toBeFocused();
@@ -78,7 +77,7 @@ test("모바일 넘침 없음, 키보드 선택과 담당자 필터", async ({ p
     "결정사항",
     "책임자 대시보드",
   ]) {
-    await page.getByRole("button", { name, exact: true }).click();
+    await goTo(page, name);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -86,10 +85,10 @@ test("모바일 넘침 없음, 키보드 선택과 담당자 필터", async ({ p
     ).toBe(true);
   }
   await page.getByLabel("체험 이름").selectOption("개발 참여자 1");
-  await page.getByRole("button", { name: "작업 보드", exact: true }).click();
+  await goTo(page, "작업 보드");
   await page.locator("#owner-filter").selectOption("개발 참여자 1");
   await expect(page.locator(".work:visible")).toHaveCount(1);
-  await page.getByRole("button", { name: "안내", exact: true }).click();
+  await goTo(page, "안내");
   await page.screenshot({
     path: `test-results/portal-${test.info().project.name}.png`,
     fullPage: true,
@@ -101,7 +100,7 @@ test("손상된 저장자료는 읽기 전용이며 기존 자료 보존", async
   );
   await page.reload();
   await expect(page.getByRole("status")).toContainText("읽기 전용");
-  await page.getByRole("button", { name: "로드맵", exact: true }).click();
+  await goTo(page, "로드맵");
   await page.locator('[data-open-task="T01"]').click();
   await page.locator('[data-task="T01"]').getByRole("button").click();
   await expect(page.getByRole("status")).toContainText("저장 불가");
@@ -111,7 +110,7 @@ test("손상된 저장자료는 읽기 전용이며 기존 자료 보존", async
 });
 
 test("빠른 중복 클릭, HTML 입력, 저장 실패에서 내용 유지", async ({ page }) => {
-  await page.getByRole("button", { name: "샘플 검토", exact: true }).click();
+  await goTo(page, "샘플 검토");
   await page.locator("#lesson-summary").click();
   await page
     .getByLabel("의견", { exact: true })
@@ -127,7 +126,7 @@ test("빠른 중복 클릭, HTML 입력, 저장 실패에서 내용 유지", asy
     page.getByRole("heading", { name: "<img src=x onerror=alert(1)>" }),
   ).toHaveCount(1);
   await expect(page.locator("main img")).toHaveCount(0);
-  await page.getByRole("button", { name: "샘플 검토", exact: true }).click();
+  await goTo(page, "샘플 검토");
   await page.locator("#lesson-summary").click();
   await page
     .getByLabel("의견", { exact: true })

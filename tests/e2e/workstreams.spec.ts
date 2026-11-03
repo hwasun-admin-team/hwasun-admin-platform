@@ -1,3 +1,4 @@
+import { goTo } from "../ui-navigation";
 import { test, expect } from "@playwright/test";
 test("manager guides developer, versions feedback and resolves decisions without shared writes", async ({
   page,
@@ -70,9 +71,7 @@ test("manager guides developer, versions feedback and resolves decisions without
   expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(storage);
   expect(writes).toEqual([]);
   await page.reload();
-  await page
-    .getByRole("button", { name: "분야별 공동개발", exact: true })
-    .click();
+  await goTo(page, "분야별 공동개발");
   await expect(page.getByLabel("가상 분야 담당", { exact: true })).toHaveValue(
     "가상 담당자 A",
   );
@@ -89,9 +88,7 @@ test("new area uses simple defaults and unassigned guidance", async ({
   page,
 }) => {
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "분야별 공동개발", exact: true })
-    .click();
+  await goTo(page, "분야별 공동개발");
   await page
     .getByText("새 가상 분야 만들기 (1. 이름 → 2. 담당 → 3. 가이드)", {
       exact: true,

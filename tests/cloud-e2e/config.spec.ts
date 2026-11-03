@@ -1,3 +1,4 @@
+import { goTo } from "../ui-navigation";
 import { test, expect } from "@playwright/test";
 test("DB configuration missing: fail closed without copying browser demo data", async ({
   page,
@@ -7,10 +8,10 @@ test("DB configuration missing: fail closed without copying browser demo data", 
   await expect(page.locator(".demo-banner")).toContainText(
     "연결/로그인 확인 필요",
   );
-  await page.getByRole("button", { name: "작업 보드", exact: true }).click();
+  await goTo(page, "작업 보드");
   await expect(page.locator(".work")).toHaveCount(0);
   await expect(page.getByLabel("현재 사용자")).toBeDisabled();
-  await page.getByRole("button", { name: "샘플 검토", exact: true }).click();
+  await goTo(page, "샘플 검토");
   await page.locator("#lesson-summary").click();
   await page
     .getByLabel("의견", { exact: true })

@@ -1,0 +1,31 @@
+import { authCallbackContext } from "./auth-callback";
+export const viewRoutes: Record<string, string> = {
+  home: "안내",
+  control: "관리 업무실",
+  development: "개발 업무실",
+  approvals: "결재 업무실",
+  education: "교육 업무실",
+  inventory: "물품 업무실",
+  participation: "참여 업무실",
+  dashboard: "책임자 대시보드",
+  decisions: "결정사항",
+  roadmap: "로드맵",
+  tasks: "작업 보드",
+  feedback: "제안·검수",
+  "approval-demo": "전자결재 체험",
+  "lesson-review": "샘플 검토",
+  briefing: "설명회 · 참여 분야",
+  "collaboration-demo": "분야별 공동개발",
+};
+export function pageFromUrl(href: string): string {
+  const value = new URL(href).searchParams.get("view") || "home";
+  return viewRoutes[value] || "안내";
+}
+export function pageUrl(href: string, page: string): string {
+  const view = Object.keys(viewRoutes).find((key) => viewRoutes[key] === page);
+  if (!view) throw new Error("알 수 없는 업무 화면입니다.");
+  const url = new URL(authCallbackContext(href).cleanHref);
+  url.searchParams.set("view", view);
+  url.hash = "";
+  return url.href;
+}

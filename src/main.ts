@@ -1,3 +1,12 @@
+import { TaskDrafts } from "./task-drafts";
+import { pageFromUrl, pageUrl } from "./workspace-route";
+import {
+  workspaceNavigation,
+  workspaceStart,
+  departmentWorkspace,
+  departmentFor,
+  workspacePages,
+} from "./workspace-navigation";
 import { workstreamOverview } from "./workstream-overview";
 import {
   projectRoadmap,
@@ -51,6 +60,7 @@ if (cloudMode)
   }
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
+const taskDrafts = new TaskDrafts();
 const repository: PortalRepository =
   cloud ??
   new BrowserRepository({
@@ -58,7 +68,7 @@ const repository: PortalRepository =
     setItem: (key, value) => localStorage.setItem(key, value),
   });
 let state: State = structuredClone(seed),
-  tab = "안내",
+  tab = pageFromUrl(callback.cleanHref),
   notice = "",
   selected = "",
   identity = "검수 참여자",
@@ -103,9 +113,7 @@ function phaseCards() {
     .join("");
 }
 function intro() {
-  if (cloudMode && connected)
-    return `<h1>오늘의 공동제작 작업</h1><p>먼저 아래에서 맡은 작업을 열고 다음 할 일을 확인하세요.</p><div class="workspace-actions"><button data-go="설명회 · 참여 분야">전체 분야와 참여 방법</button><button data-go="로드맵">전체 로드맵 · 작업실</button><button data-go="작업 보드">담당자별 작업 찾기</button><button data-go="제안·검수">공유 의견 · 검수</button><button data-go="책임자 대시보드">전체 현황</button></div><aside class="callout">지금 공유되는 것: 작업 계획·상태·막힘, 기존 샘플의 의견·답변·검수. 전자결재 체험과 분야별 공동개발은 가상 시연입니다. 결과물 제출·배포 연결은 아직 준비 중입니다.</aside>${projectRoadmap(state, cloudMode, connected)}`;
-  return `<section class="hero"><p class="eyebrow">HWASUN · 함께 만드는 행정</p><h1>좋은 행정은<br>함께 만드는 것부터.</h1><p>화순장애인평생교육원 행정서비스 통합망<br>현장의 의견을 모으고, 작은 화면부터 함께 확인합니다.</p><button data-go="설명회 · 참여 분야" class="primary">전체 분야와 참여 방법 보기 →</button> <button data-go="샘플 검토">샘플 화면에 의견 남기기 →</button></section><div class="grid"><article class="card"><h2>설치 없이 참여하세요</h2><p>일반 브라우저에서 사업과 진행 상황을 보고 의견을 남기는 구조입니다. ${cloudMode ? "공용 DB 모드에서는 승인된 로그인 세션과 회원 권한이 필요합니다." : "지금은 이 브라우저에서만 체험할 수 있습니다."}</p><p>개발 참여자 7명 · 제안/검수 약 15명<br>두 집단의 중복 여부는 확인 중입니다.</p></article><article class="card"><h2>의견이 반영되는 순서</h2><ol><li>샘플 위치를 선택하고 의견 등록</li><li>통합 담당자가 검토하고 작업 배정</li><li>개발자가 Codex로 수정</li><li>검증한 미리보기 갱신</li><li>제안자가 다시 확인</li></ol></article><article class="card"><h2>차근차근 넓혀갑니다</h2><p>교육생 50명, 외부강사 10명, 내부직원 5명의 행정 업무를 향후 지원할 계획입니다.</p><p>교육일지·사진·출력, 내부 결재, 물품 관리는 로드맵 단계입니다. 실제 금전 결제는 포함하지 않습니다.</p></article></div><aside class="callout">무료 GPT 대화는 공동 코드를 자동 수정하지 않습니다. 개인 GPT 구독과 앱 API 비용은 별개입니다. 개발 권한은 실제 교육생 정보 접근권한과 분리합니다.</aside>`;
+  return workspaceStart(state, cloudMode, connected, cloud?.role || "");
 }
 function roadmap() {
   return `<h1>프로젝트 나무 · 작업 로드맵</h1><p>큰 가지는 분야·단계, 작은 가지는 실제 작업입니다. 작업실에서 계획을 저장하면 이 나무와 대시보드에 같은 값이 반영됩니다.</p>${projectRoadmap(state, cloudMode, connected)}<h2>작업실 · 계획 편집</h2><p>전체 관리자·개발 담당자는 기존 공용 계획을 수정할 수 있습니다. 새 분야·작업 추가와 계정별 담당 지정은 다음 기반 작업입니다.</p>${state.tasks.map((task) => taskWorkroom(task, phases(), task.id === openTaskId)).join("")}`;
@@ -199,6 +207,7 @@ function authPanel() {
   }<details><summary>비밀번호가 기억나지 않나요?</summary><p>사이트에 들어오기 전 ChatGPT 로그인 화면은 사이트 접근 확인입니다. 이 화면의 이메일·비밀번호는 행정망 앱 계정이며 서로 다를 수 있습니다.</p><p>ChatGPT 로그인 문제라면 그 로그인 화면의 복구 안내를 이용하세요. 행정망 앱 비밀번호 재설정은 메일 발송 및 복구 연결 검증 전이라 아직 제공하지 않습니다. 담당자에게 복구 기능 준비 여부를 확인해 주세요. 비밀번호를 담당자나 채팅에 보내지 마세요.</p></details><p>입력한 비밀번호는 인증 서버에만 전송됩니다. 채팅에 비밀번호나 인증 토큰을 보내지 마세요.</p></aside>`;
 }
 function clearPrivateView() {
+  taskDrafts.clear();
   viewGeneration++;
   connected = false;
   writable = false;
@@ -216,7 +225,7 @@ function clearPrivateView() {
   requestIds.clear();
 }
 function render() {
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><nav aria-label="주 메뉴">${tabs.map((t) => `<button data-go="${t}" ${tab === t ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav>${cloudMode ? authPanel() : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1">${({ 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? intro)()}</main><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode ? `<details class="account-drawer" ${!connected ? "open" : ""}><summary>계정 · 프로젝트 ${connected ? "· " + escape(roleLabel(cloud?.role || "")) : "· 로그인 확인"}</summary>${authPanel()}</details>` : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1">${({ 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
   bind();
 }
 
@@ -347,6 +356,7 @@ async function reload() {
     connected = false;
     notice = (error as Error).message;
     if (cloudMode) {
+      taskDrafts.clear();
       state = {
         schemaVersion: 1,
         tasks: [],
@@ -360,18 +370,42 @@ async function reload() {
   }
   render();
 }
+function navigateWorkspace(page: string) {
+  if (!workspacePages.includes(page)) return;
+  if (saving || authBusy) {
+    notice = "진행 중인 요청이 끝난 뒤 화면을 이동해 주세요.";
+    showNotice();
+    return;
+  }
+  if (page !== tab)
+    history.pushState(null, "", pageUrl(window.location.href, page));
+  tab = page;
+  selected = "";
+  render();
+  document.querySelector<HTMLElement>("#main")!.focus();
+}
+window.addEventListener("beforeunload", (event) => {
+  if (taskDrafts.size) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+window.addEventListener("popstate", () => {
+  tab = pageFromUrl(window.location.href);
+  selected = "";
+  render();
+  document.querySelector<HTMLElement>("#main")!.focus();
+});
 function bind() {
   if (tab === "분야별 공동개발") bindWorkstreams(render);
   if (tab === "전자결재 체험") bindApprovalDemo(render);
-  document.querySelectorAll<HTMLElement>("[data-go]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        tab = b.dataset.go!;
-        selected = "";
-        render();
-        document.querySelector<HTMLElement>("#main")!.focus();
-      }),
-  );
+  const routeSelect =
+    document.querySelector<HTMLSelectElement>("#workspace-route");
+  if (routeSelect)
+    routeSelect.onchange = () => navigateWorkspace(routeSelect.value);
+  document.querySelectorAll<HTMLElement>("[data-go]").forEach((button) => {
+    button.onclick = () => navigateWorkspace(button.dataset.go || "안내");
+  });
   document.querySelector<HTMLSelectElement>("#identity")!.onchange = (e) => {
     identity = (e.target as HTMLSelectElement).value;
     render();
@@ -588,40 +622,72 @@ function bind() {
         render();
       }
     };
-  document.querySelectorAll<HTMLFormElement>("[data-task]").forEach(
-    (form) =>
-      (form.onsubmit = async (e) => {
-        e.preventDefault();
-        const data = new FormData(form);
-        const task = state.tasks.find((t) => t.id === form.dataset.task)!;
-        const patch = {
-          title: String(data.get("title")).trim(),
-          owner: String(data.get("owner")).trim(),
-          phase: String(data.get("phase")),
-          status: String(data.get("status")) as Status,
-          blocked: String(data.get("blocked")).trim(),
-        };
-        if (!patch.title || !patch.owner) {
-          notice = "작업명과 담당자를 입력해 주세요.";
-          showNotice();
-          return;
-        }
-        const revision = Number(
-          form.dataset.retryRevision ?? task.revision ?? 1,
-        );
-        delete form.dataset.retryRevision;
-        if (
-          await save({
-            type: "task",
-            id: task.id,
-            revision,
-            patch,
-          })
-        )
-          render();
-        else showNotice();
-      }),
-  );
+  document.querySelectorAll<HTMLFormElement>("[data-task]").forEach((form) => {
+    const task = state.tasks.find((t) => t.id === form.dataset.task);
+    if (!task) return;
+    const draft = taskDrafts.get(task.id);
+    if (draft) {
+      form.dataset.draftRevision = String(draft.revision);
+      for (const [name, value] of Object.entries(draft.values)) {
+        const field = form.elements.namedItem(name) as
+          | HTMLInputElement
+          | HTMLSelectElement
+          | null;
+        if (field) field.value = value;
+      }
+      const marker = document.createElement("p");
+      marker.className = "draft-notice";
+      marker.textContent =
+        "이 탭의 미저장 초안을 복원했습니다. 새로고침·로그아웃·접근 확인 실패 시 지워집니다.";
+      form.prepend(marker);
+    }
+    form.addEventListener("input", () => {
+      const data = new FormData(form);
+      taskDrafts.remember(task, {
+        title: String(data.get("title")),
+        phase: String(data.get("phase")),
+        owner: String(data.get("owner")),
+        status: String(data.get("status")) as Status,
+        blocked: String(data.get("blocked")),
+      });
+    });
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const data = new FormData(form);
+      const task = state.tasks.find((t) => t.id === form.dataset.task)!;
+      const patch = {
+        title: String(data.get("title")).trim(),
+        owner: String(data.get("owner")).trim(),
+        phase: String(data.get("phase")),
+        status: String(data.get("status")) as Status,
+        blocked: String(data.get("blocked")).trim(),
+      };
+      if (!patch.title || !patch.owner) {
+        notice = "작업명과 담당자를 입력해 주세요.";
+        showNotice();
+        return;
+      }
+      const revision = Number(
+        form.dataset.retryRevision ??
+          form.dataset.draftRevision ??
+          taskDrafts.get(task.id)?.revision ??
+          task.revision ??
+          1,
+      );
+      delete form.dataset.retryRevision;
+      if (
+        await save({
+          type: "task",
+          id: task.id,
+          revision,
+          patch,
+        })
+      ) {
+        taskDrafts.remove(task.id);
+        render();
+      } else showNotice();
+    };
+  });
   const ownerFilter =
     document.querySelector<HTMLSelectElement>("#owner-filter");
   if (ownerFilter)
@@ -645,8 +711,7 @@ function bind() {
     .forEach((button) => {
       button.onclick = () => {
         openTaskId = button.dataset.openTask || "";
-        tab = "로드맵";
-        render();
+        navigateWorkspace("로드맵");
         const room = Array.from(
           document.querySelectorAll<HTMLDetailsElement>("[data-task-room]"),
         ).find((item) => item.dataset.taskRoom === openTaskId);
@@ -698,9 +763,7 @@ function bind() {
         ]);
         item.id = requestId(key);
         if (await save({ type: "feedback", item }, key)) {
-          tab = "제안·검수";
-          selected = "";
-          render();
+          navigateWorkspace("제안·검수");
           document.querySelector<HTMLElement>("#main")!.focus();
         } else showNotice();
       } catch (error) {
