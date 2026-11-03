@@ -205,7 +205,7 @@ function feedback() {
   <label>접수 화면 버전<select id="feedback-version-filter"><option value="">전체 버전</option>${choices([...new Set(state.feedback.map((f) => f.version))], feedbackFilters.version)}</select></label>
   <label class="check-label"><input id="feedback-unfinished" type="checkbox" ${feedbackFilters.unfinishedOnly ? "checked" : ""}> 미완료 의견만</label>
   <button id="reset-feedback-filters" type="button">조건 초기화</button></section>
-  <p id="feedback-count" role="status">${visible.size} / ${state.feedback.length}개 의견</p>
+  <p id="feedback-count" tabindex="-1" role="status">${visible.size} / ${state.feedback.length}개 의견</p>
   <p id="feedback-empty" ${visible.size || !state.feedback.length ? "hidden" : ""}>조건에 맞는 의견이 없습니다. 조건을 바꾸거나 초기화해 주세요.</p>${
     state.feedback.length
       ? state.feedback
@@ -285,7 +285,7 @@ function clearPrivateView() {
   requestIds.clear();
 }
 function render() {
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode ? `<details class="account-drawer" ${!connected ? "open" : ""}><summary>계정 · 프로젝트 ${connected ? "· " + escape(roleLabel(cloud?.role || "")) : "· 로그인 확인"}</summary>${authPanel()}</details>` : ""}${cloudMode && (connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경을 다시 불러옵니다. 권한이 유지되면 이 창의 미저장 초안을 보존합니다. 저장 시 충돌을 확인하며, 접근권한을 잃으면 자료와 초안을 비웁니다.</small></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${({ 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="${escape(pageUrl(window.location.href, "안내"))}" class="brand" aria-label="공동제작실 시작 화면">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode ? `<details class="account-drawer" ${!connected ? "open" : ""}><summary>계정 · 프로젝트 ${connected ? "· " + escape(roleLabel(cloud?.role || "")) : "· 로그인 확인"}</summary>${authPanel()}</details>` : ""}${cloudMode && (connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경을 다시 불러옵니다. 권한이 유지되면 이 창의 미저장 초안을 보존합니다. 저장 시 충돌을 확인하며, 접근권한을 잃으면 자료와 초안을 비웁니다.</small></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${({ 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
   bind();
   if (saving) lockMutationControls();
 }
@@ -451,6 +451,26 @@ async function save(command: Command, requestKey?: string) {
     }
   }
 }
+function focusFeedbackAction(
+  id: string,
+  action: "status" | "review",
+  result?: string,
+) {
+  const card = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-feedback-card]"),
+  ).find((card) => card.dataset.feedbackCard === id);
+  if (!card || card.hidden) {
+    document.querySelector<HTMLElement>("#feedback-count")?.focus();
+    return;
+  }
+  const control =
+    action === "status"
+      ? card.querySelector<HTMLSelectElement>("[data-feedback-status]")
+      : Array.from(
+          card.querySelectorAll<HTMLButtonElement>("[data-verify]"),
+        ).find((button) => button.dataset.result === result);
+  (control ?? card).focus();
+}
 function showNotice() {
   document.querySelector("#notice")!.textContent = notice;
 }
@@ -556,6 +576,14 @@ window.addEventListener("popstate", () => {
   document.querySelector<HTMLElement>("#main")!.focus();
 });
 function bind() {
+  const brand = document.querySelector<HTMLAnchorElement>(".brand");
+  if (brand)
+    brand.onclick = (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+        return;
+      event.preventDefault();
+      navigateWorkspace("안내");
+    };
   if (tab === "분야별 공동개발") bindWorkstreams(render);
   if (tab === "전자결재 체험") bindApprovalDemo(render);
   const routeSelect =
@@ -815,7 +843,7 @@ function bind() {
       const marker = document.createElement("p");
       marker.className = "draft-notice";
       marker.textContent =
-        "이 탭의 미저장 초안을 복원했습니다. 새로고침·로그아웃·접근 확인 실패 시 지워집니다.";
+        "이 탭의 미저장 초안을 복원했습니다. 새로고침·로그아웃·프로젝트 전환·권한 회수 시 지워집니다.";
       form.prepend(marker);
     }
     form.addEventListener("input", () => {
@@ -1174,9 +1202,10 @@ function bind() {
               revision: f.revision ?? 1,
               status: s.value as Status,
             })
-          )
+          ) {
             render();
-          else {
+            focusFeedbackAction(f.id, "status");
+          } else {
             s.value = f.status;
             showNotice();
           }
@@ -1206,6 +1235,7 @@ function bind() {
           )
         ) {
           render();
+          focusFeedbackAction(f.id, "review", b.dataset.result);
         } else showNotice();
       }),
   );
@@ -1220,9 +1250,14 @@ function bind() {
             revision: d.revision ?? 1,
             resolved: !d.resolved,
           })
-        )
+        ) {
           render();
-        else showNotice();
+          Array.from(
+            document.querySelectorAll<HTMLButtonElement>("[data-decision]"),
+          )
+            .find((button) => button.dataset.decision === d.id)
+            ?.focus();
+        } else showNotice();
       }),
   );
   document.querySelectorAll<HTMLFormElement>("[data-reply]").forEach((form) => {

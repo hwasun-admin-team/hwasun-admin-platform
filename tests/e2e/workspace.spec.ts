@@ -171,3 +171,39 @@ test("feedback filters retain reply drafts and open the exact sample target", as
   );
   await expect(reply).toHaveValue("가상 필터 검증 초안");
 });
+
+test("successful feedback and decision actions preserve a useful keyboard position", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await goTo(page, "제안·검수");
+  await page.locator("#feedback-state-filter").selectOption("검수");
+  await page.locator('[data-feedback-status="F-demo"]').selectOption("완료");
+  await expect(page.locator("#feedback-count")).toBeFocused();
+  await page.locator("#reset-feedback-filters").click();
+  await page.locator('[data-feedback-status="F-demo"]').selectOption("검수");
+  await expect(page.locator('[data-feedback-status="F-demo"]')).toBeFocused();
+  await goTo(page, "결정사항");
+  await page.locator('[data-decision="D01"]').click();
+  await expect(page.locator('[data-decision="D01"]')).toBeFocused();
+  await expect(page.locator('[data-decision="D01"]')).toHaveAccessibleName(
+    /참여자 역할/,
+  );
+});
+
+test("brand returns home without discarding an in-app draft", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await goTo(page, "로드맵");
+  await page.locator('[data-open-task="T02"]').click();
+  await page
+    .locator('[data-task="T02"] [name=title]')
+    .fill("brand navigation draft");
+  await page.locator(".brand").click();
+  await expect(page).toHaveURL(/view=home/);
+  await page.goBack();
+  await expect(page.locator('[data-task="T02"] [name=title]')).toHaveValue(
+    "brand navigation draft",
+  );
+});

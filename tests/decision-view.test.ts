@@ -22,3 +22,14 @@ it("keeps resolved and pending actions distinct and supplies an empty state", ()
   ).toContain("다시 논의하기");
   expect(decisionView([])).toContain("등록된 결정사항이 없습니다");
 });
+
+it("labels each decision region and action with its own subject", () => {
+  const html = decisionView([
+    { id: "d1", title: "역할 결정", detail: "one", resolved: false },
+    { id: "d2", title: "범위 결정", detail: "two", resolved: true },
+  ]);
+  expect(html).toContain('aria-labelledby="decision-title-0"');
+  expect(html).toContain('id="decision-title-1"');
+  expect(html).toContain('aria-label="역할 결정: 결정 완료로 표시"');
+  expect(html).toContain('aria-label="범위 결정: 다시 논의하기"');
+});
