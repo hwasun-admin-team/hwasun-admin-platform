@@ -40,3 +40,9 @@ it("keyboard focus is visible and main interaction targets retain 44px minimum",
   expect(css).toMatch(/button\s*\{\s*min-height: 44px/);
   expect(css).toMatch(/summary\s*\{[^}]*min-height: 44px/s);
 });
+it("two-tone focus ring contrasts against dark panels and light surfaces", () => {
+  expect(contrast("#ffffff", "#203e4b")).toBeGreaterThanOrEqual(3);
+  expect(contrast("#102f3d", "#ffffff")).toBeGreaterThanOrEqual(3);
+  expect(contrast("#102f3d", "#f5f7f4")).toBeGreaterThanOrEqual(3);
+  expect(css).toContain("0 0 0 5px #102f3d");
+});

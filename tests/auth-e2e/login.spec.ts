@@ -220,7 +220,7 @@ test("mock login errors, membership-based project switching, logout and account 
   const api = await mock(page);
   await page.goto("/");
   await login(page, "bad@example.invalid");
-  await expect(page.getByRole("status")).toContainText("로그인하지 못했습니다");
+  await expect(page.locator("#notice")).toContainText("로그인하지 못했습니다");
   await expect(page.getByLabel("비밀번호", { exact: true })).toHaveValue("");
   await login(page, "a@example.invalid");
   await expect(page.getByLabel("프로젝트 선택")).toBeVisible();
@@ -256,7 +256,7 @@ test("mock nonmember account remains signed in with clear denial and logout", as
   const api = await mock(page);
   await page.goto("/");
   await login(page, "n@example.invalid");
-  await expect(page.getByRole("status")).toContainText("회원 권한이 없습니다");
+  await expect(page.locator("#notice")).toContainText("회원 권한이 없습니다");
   await expect(
     page.getByRole("button", { name: "로그아웃", exact: true }),
   ).toBeEnabled();
@@ -297,7 +297,7 @@ test("mock logout failure clears rendered data and offers retry", async ({
   api.failLogout();
   await revealAccount(page);
   await page.getByRole("button", { name: "로그아웃", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("로그아웃 요청에 실패");
+  await expect(page.locator("#notice")).toContainText("로그아웃 요청에 실패");
   await expect(page.getByText("a-one 전용 작업")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "로그아웃", exact: true }),
@@ -330,11 +330,11 @@ for (const failure of ["service", "network"] as const)
     const api = await mock(page, failure);
     await page.goto("/");
     await login(page, "a@example.invalid");
-    await expect(page.getByRole("status")).toContainText(
+    await expect(page.locator("#notice")).toContainText(
       "회원 정보 연결에 실패",
       { timeout: 15000 },
     );
-    await expect(page.getByRole("status")).not.toContainText(
+    await expect(page.locator("#notice")).not.toContainText(
       "회원 권한이 없습니다",
     );
     await expect(page.locator("body")).not.toContainText(
@@ -392,7 +392,7 @@ test("mock reviews append after confirmed success but reuse UUID for an uncertai
   await card
     .getByRole("button", { name: "현재 버전 재확인: 통과", exact: true })
     .click();
-  await expect(page.getByRole("status")).toContainText("공용 저장 실패");
+  await expect(page.locator("#notice")).toContainText("공용 저장 실패");
   expect(api.reviews).toHaveLength(5);
   await card
     .getByRole("button", { name: "현재 버전 재확인: 통과", exact: true })
@@ -412,7 +412,7 @@ test("mock reviews append after confirmed success but reuse UUID for an uncertai
   await card
     .getByRole("button", { name: "현재 버전 재확인: 수정 필요", exact: true })
     .click();
-  await expect(page.getByRole("status")).toContainText(
+  await expect(page.locator("#notice")).toContainText(
     "저장은 성공했지만 다시 조회하지 못했습니다",
   );
   expect(api.reviews).toHaveLength(7);
@@ -478,7 +478,7 @@ for (const mobile of [false, true]) {
     };
     await fill("mismatch");
     await page.getByRole("button", { name: "가입 요청", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("확인 입력과 같아야");
+    await expect(page.locator("#notice")).toContainText("확인 입력과 같아야");
     expect(requests).toBe(0);
     for (const failure of ["service", "smtp", "limit", "network"]) {
       outcome = failure;
@@ -489,7 +489,7 @@ for (const mobile of [false, true]) {
       await expect(
         page.getByRole("button", { name: "가입 요청", exact: true }),
       ).toBeEnabled();
-      await expect(page.getByRole("status")).toContainText(
+      await expect(page.locator("#notice")).toContainText(
         failure === "smtp"
           ? "메일 발송 설정"
           : failure === "limit"
@@ -512,7 +512,7 @@ for (const mobile of [false, true]) {
       form.dispatchEvent(new Event("submit", { cancelable: true }));
       form.dispatchEvent(new Event("submit", { cancelable: true }));
     });
-    await expect(page.getByRole("status")).toContainText(
+    await expect(page.locator("#notice")).toContainText(
       "가입을 진행한 같은 브라우저에서 가장 최근에 받은 확인 메일의 링크를 열어 주세요.",
     );
     expect(requests).toBe(before + 1);
@@ -525,13 +525,13 @@ for (const mobile of [false, true]) {
       .getByLabel("비밀번호", { exact: true })
       .fill("test-password-123");
     await page.locator("#login-form button[type=submit]").click();
-    await expect(page.getByRole("status")).toContainText("이메일 확인이 필요");
+    await expect(page.locator("#notice")).toContainText("이메일 확인이 필요");
     await page.getByLabel("이메일", { exact: true }).fill("n@example.invalid");
     await page
       .getByLabel("비밀번호", { exact: true })
       .fill("test-password-123");
     await page.locator("#login-form button[type=submit]").click();
-    await expect(page.getByRole("status")).toContainText("참여 승인 대기");
+    await expect(page.locator("#notice")).toContainText("참여 승인 대기");
     await expect(page.locator("#project-select option")).toHaveCount(1);
     await revealAccount(page);
     await page.getByRole("button", { name: "로그아웃", exact: true }).click();
@@ -647,10 +647,10 @@ for (const outcome of [
       await expect(page.getByLabel("프로젝트 선택")).toBeVisible();
       expect(exchanges).toBe(1);
     } else {
-      await expect(page.getByRole("status")).toContainText(
+      await expect(page.locator("#notice")).toContainText(
         "자동 로그인에 실패했습니다",
       );
-      await expect(page.getByRole("status")).toContainText(
+      await expect(page.locator("#notice")).toContainText(
         "가입한 이메일과 비밀번호로 로그인해 보세요",
       );
       await expect(page.locator("#login-form")).toBeVisible();
@@ -726,7 +726,7 @@ for (const outcome of [
           : route.fallback(),
       );
       await page.getByLabel("처리 상태").selectOption("개발");
-      await expect(page.getByRole("status")).toContainText(
+      await expect(page.locator("#notice")).toContainText(
         "다른 사람이 수정했거나",
       );
     } else {
@@ -745,7 +745,7 @@ for (const outcome of [
       await page
         .getByRole("button", { name: "현재 버전 재확인: 통과", exact: true })
         .click();
-      await expect(page.getByRole("status")).toContainText(
+      await expect(page.locator("#notice")).toContainText(
         ["revoked", "after-write"].includes(outcome)
           ? "참여 승인 대기"
           : outcome === "expired"
@@ -866,7 +866,7 @@ test("task CAS conflict preserves draft until explicit latest-version review and
       exact: true,
     })
     .click();
-  await expect(page.getByRole("status")).toContainText(
+  await expect(page.locator("#notice")).toContainText(
     "저장하고 다시 조회했습니다",
   );
   expect(revisions).toEqual(["eq.1", "eq.1", "eq.2"]);

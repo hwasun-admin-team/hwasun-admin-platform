@@ -16,6 +16,7 @@ test("계획 저장은 진행표, 대시보드, 재조회에 반영", async ({ p
     page.getByRole("progressbar", { name: "01 공동제작 기반 완료율" }),
   ).toHaveAttribute("value", "100");
   await goTo(page, "책임자 대시보드");
+  await page.getByText("전체 작업 목록 · 6개", { exact: true }).click();
   await expect(
     page.getByRole("cell", { name: "새 검수 작업", exact: true }),
   ).toBeVisible();
@@ -46,7 +47,7 @@ test("위치 의견 취소, 반복, 중복 방지, 이전 버전 재검수", asy
   await sample();
   await page.getByLabel("의견", { exact: true }).fill("글씨를 크게 해주세요");
   await page.getByRole("button", { name: "의견 등록", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("이미 등록");
+  await expect(page.locator("#notice")).toContainText("이미 등록");
   await page.getByLabel("의견", { exact: true }).fill("표 제목도 확인해주세요");
   await page.getByRole("button", { name: "의견 등록", exact: true }).click();
   await expect(
@@ -101,11 +102,13 @@ test("손상된 저장자료는 읽기 전용이며 기존 자료 보존", async
     localStorage.setItem("hwasun-portal-demo-v1", "broken"),
   );
   await page.reload();
-  await expect(page.getByRole("status")).toContainText("읽기 전용");
+  await expect(page.locator("#notice")).toContainText("읽기 전용");
   await goTo(page, "로드맵");
   await page.locator('[data-open-task="T01"]').click();
-  await page.locator('[data-task="T01"]').getByRole("button").click();
-  await expect(page.getByRole("status")).toContainText("저장 불가");
+  await expect(
+    page.locator('[data-task="T01"] button[type=submit]'),
+  ).toBeDisabled();
+  await expect(page.locator('[data-task="T01"] [name=title]')).toBeDisabled();
   expect(
     await page.evaluate(() => localStorage.getItem("hwasun-portal-demo-v1")),
   ).toBe("broken");
@@ -139,7 +142,7 @@ test("빠른 중복 클릭, HTML 입력, 저장 실패에서 내용 유지", asy
     };
   });
   await page.getByRole("button", { name: "의견 등록", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("임시저장에 실패");
+  await expect(page.locator("#notice")).toContainText("임시저장에 실패");
   await expect(page.getByLabel("의견", { exact: true })).toHaveValue(
     "실패해도 남아야 할 의견",
   );

@@ -4,7 +4,7 @@ test("DB configuration missing: fail closed without copying browser demo data", 
   page,
 }) => {
   await page.goto("/");
-  await expect(page.getByRole("status")).toContainText("publishable 키");
+  await expect(page.locator("#notice")).toContainText("publishable 키");
   await expect(page.locator(".demo-banner")).toContainText(
     "연결/로그인 확인 필요",
   );
@@ -17,7 +17,7 @@ test("DB configuration missing: fail closed without copying browser demo data", 
     .getByLabel("의견", { exact: true })
     .fill("DB에 저장되면 안 되는 가상 입력");
   await page.getByRole("button", { name: "의견 등록", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("저장 불가");
+  await expect(page.locator("#notice")).toContainText("저장 불가");
   expect(
     await page.evaluate(() => localStorage.getItem("hwasun-portal-demo-v1")),
   ).toBeNull();

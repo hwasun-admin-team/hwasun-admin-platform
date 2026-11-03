@@ -436,8 +436,9 @@ function bind() {
   if (tab === "전자결재 체험") bindApprovalDemo(render);
   const routeSelect =
     document.querySelector<HTMLSelectElement>("#workspace-route");
-  if (routeSelect)
-    routeSelect.onchange = () => navigateWorkspace(routeSelect.value);
+  const routeGo = document.querySelector<HTMLButtonElement>("#workspace-go");
+  if (routeSelect && routeGo)
+    routeGo.onclick = () => navigateWorkspace(routeSelect.value);
   document.querySelectorAll<HTMLElement>("[data-go]").forEach((button) => {
     button.onclick = () => navigateWorkspace(button.dataset.go || "안내");
   });

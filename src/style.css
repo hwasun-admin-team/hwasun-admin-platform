@@ -1393,3 +1393,12 @@ summary {
     grid-template-columns: 1fr;
   }
 }
+/* Two-tone focus works against both dark action panels and pale workspace cards. */
+:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #102f3d !important;
+}
+.mobile-workspace-nav button {
+  margin-top: 0.5rem;
+}

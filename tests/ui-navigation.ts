@@ -1,8 +1,10 @@
 import type { Page } from "@playwright/test";
 export async function goTo(page: Page, name: string) {
   const mobile = page.locator("#workspace-route");
-  if (await mobile.isVisible()) await mobile.selectOption(name);
-  else await page.locator(`[data-go="${name}"]`).first().click();
+  if (await mobile.isVisible()) {
+    await mobile.selectOption(name);
+    await page.locator("#workspace-go").click();
+  } else await page.locator(`[data-go="${name}"]`).first().click();
 }
 export async function revealAccount(page: Page) {
   const drawer = page.locator(".account-drawer");

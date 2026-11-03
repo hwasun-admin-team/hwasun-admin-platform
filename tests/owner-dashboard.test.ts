@@ -39,3 +39,9 @@ it("empty verified data is distinct from unverified and demo", () => {
   expect(ownerDashboard(seed, false, false)).toContain("가상자료 체험 현황");
   expect(ownerDashboard(empty, true, true)).not.toContain("조회 전");
 });
+it("completed tasks remain accessible in the collapsed full inventory, not lost from dashboard", () => {
+  const html = ownerDashboard(seed, true, true);
+  expect(html).toContain("전체 작업 목록");
+  expect(html).toContain('data-open-task="T01"');
+  expect(html).toContain('scope="col"');
+});

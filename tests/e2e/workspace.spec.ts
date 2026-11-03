@@ -122,3 +122,24 @@ test("discard only removes unsaved task changes; save returns focus to the curre
   ).toBeFocused();
   await expect(page.locator("#main")).toHaveAttribute("aria-busy", "false");
 });
+test("mobile menu selection requires explicit activation and preserves keyboard focus", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const menu = page.locator("#workspace-route");
+  if (!(await menu.isVisible())) return;
+  await menu.focus();
+  await menu.press("ArrowDown");
+  await expect(page).not.toHaveURL(/view=/);
+  await expect(menu).toBeFocused();
+  await menu.selectOption("작업 보드");
+  await expect(
+    page.getByRole("heading", { name: "담당자별 작업 보드", exact: true }),
+  ).toHaveCount(0);
+  await menu.press("Tab");
+  await expect(page.locator("#workspace-go")).toBeFocused();
+  await page.locator("#workspace-go").press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "담당자별 작업 보드", exact: true }),
+  ).toBeVisible();
+});

@@ -76,5 +76,6 @@ export function ownerDashboard(
          .join("")}</div>`
      : '<p class="empty-state">조회된 개발 단계가 없습니다.</p>'
  }</section>
+ ${visible ? `<details class="context-help"><summary>전체 작업 목록 · ${tasks.length}개</summary><p>담당자는 표시 이름이며 실제 계정 배정 권한과 별개입니다.</p><div class="table-wrap"><table><thead><tr><th scope="col">작업</th><th scope="col">담당자</th><th scope="col">상태</th></tr></thead><tbody>${tasks.map((t) => `<tr><td><button data-open-task="${esc(t.id)}">${esc(t.title)}</button></td><td>${esc(t.owner)}</td><td>${esc(t.status)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
  <details class="context-help"><summary>연결·미리보기·배포 확인 범위</summary><p>공용 개발 DB: ${cloudMode ? (connected ? "조회 성공" : "연결 확인 필요") : "미연결"}. 교육일지 샘플 버전: ${previewVersion}.</p><p>GitHub·실제 배포 상태는 자동 연동되지 않았습니다. 이 화면에서 배포 성공, 운영 승인, 개발자 배정 권한을 부여하지 않습니다. 두 사용자 실인증 검증도 별도로 필요합니다.</p><button data-go="로드맵">공용 로드맵 열기</button><button data-go="분야별 공동개발">향후 협업 흐름 체험 (가상 시연)</button></details>`;
 }
