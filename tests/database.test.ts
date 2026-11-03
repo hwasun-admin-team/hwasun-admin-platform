@@ -25,7 +25,7 @@ beforeAll(async () => {
   );
   await db.exec(
     readFileSync(
-      "supabase/migrations/20261103024014_collaboration_portal.sql",
+      "supabase/migrations/20261103025346_collaboration_portal.sql",
       "utf8",
     ),
   );
@@ -213,4 +213,39 @@ it("handoff minimal SQL runs without accounts or permanent writes", async () => 
     for (const row of result.rows)
       for (const value of Object.values(row))
         if (typeof value === "boolean") expect(value).toBe(true);
+});
+
+it("ledger privilege migration requires the platform function and preserves its event trigger", async () => {
+  // An empty local database does not provide Supabase's platform-created function.
+  expect(
+    (
+      await db.query(
+        "select to_regprocedure('public.rls_auto_enable()') as function_oid",
+      )
+    ).rows[0],
+  ).toEqual({ function_oid: null });
+  // LOCAL TEST FIXTURE ONLY: tests ACL changes, not the platform auto-RLS implementation.
+  await db.exec(
+    `create function public.rls_auto_enable() returns event_trigger language plpgsql security definer set search_path=pg_catalog as $$ begin return; end; $$; create event trigger ensure_rls on ddl_command_end execute function public.rls_auto_enable();`,
+  );
+  await db.exec(
+    readFileSync(
+      "supabase/migrations/20261103025600_restrict_auto_rls_function_execution.sql",
+      "utf8",
+    ),
+  );
+  expect(
+    (
+      await db.query(
+        "select has_function_privilege('anon','public.rls_auto_enable()','execute') as anon_allowed, has_function_privilege('authenticated','public.rls_auto_enable()','execute') as authenticated_allowed",
+      )
+    ).rows[0],
+  ).toEqual({ anon_allowed: false, authenticated_allowed: false });
+  expect(
+    (
+      await db.query(
+        "select evtenabled from pg_event_trigger where evtname='ensure_rls'",
+      )
+    ).rows[0],
+  ).toEqual({ evtenabled: "O" });
 });

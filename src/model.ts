@@ -77,7 +77,7 @@ export const seed: State = {
       phase: "02 공동 저장",
       owner: "개발 참여자 2",
       status: "검토",
-      blocked: "별도 개발 프로젝트 및 역할 범위 미확정",
+      blocked: "시험 계정·회원 배정 및 실제 두 사용자 검증 대기",
     },
     {
       id: "T04",

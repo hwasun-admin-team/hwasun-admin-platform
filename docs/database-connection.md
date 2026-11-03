@@ -1,76 +1,94 @@
-# 공용 개발 DB 연결 준비 — 2026-11-03
+# 공용 개발 DB와 로그인 상태 — 2026-11-03
 
-## 대상과 승인
+## 현재 결과와 확인 주체
 
-- 유일한 대상: `hwasun-admin-dev`, project ref `gbqmrsyjxdoyusfcjlna`, organization `ajmdppkccesrtahnjbfu`, 서울 `ap-northeast-2`.
-- 새 연결 라우팅 ID: `link_6ae9482c931481919bfc52d4bfddbe18`. 인증 비밀값이 아닙니다.
-- 사용자 승인: 위 새 프로젝트의 공동제작 테이블·RLS·앱 연결 및 가상자료 시험.
-- 기존 함께배움/Primary 연결, 실제 사용자 초대·메일·비밀키 생성·토큰 전달·운영 전환·삭제는 범위 밖입니다.
+대상은 오직 `hwasun-admin-dev`, project ref `gbqmrsyjxdoyusfcjlna`, organization `ajmdppkccesrtahnjbfu`, 서울 `ap-northeast-2`입니다. 부모가 사용자 승인된 새 연결 `link_6ae9482c931481919bfc52d4bfddbe18`에서 아래 원격 적용·조회 결과를 전달했습니다. 자식 작업은 해당 결과에 맞춘 로컬 코드/문서 정합화이며 새 원격 작업을 수행하지 않았습니다.
 
-## 실제 접근 결과와 적용 상태
+초기 자식 도구에는 link_id 인수가 없어 get_project/list_tables가 권한 거절됐습니다. 그 연결을 재시도하거나 우회하지 않았습니다. 이후 부모의 올바른 새 연결에서 작업이 완료됐으므로 **현재 원격 스키마 미적용 상태가 아닙니다.**
 
-자식 환경에 노출된 Supabase get_project/list_tables 스키마에는 link_id가 없습니다. 정확한 새 project ref로 두 읽기 호출을 했으나 모두 `MCP error -32600: You do not have permission to perform this action`을 반환했습니다. 도구 부재나 네트워크 실패가 아닌 연결 권한 거절입니다. 재시도/다른 연결 우회는 하지 않았습니다. 부모는 새 연결에서 ACTIVE_HEALTHY 및 public 빈 테이블을 확인했다고 전달했지만 자식에서 독립 확인하지 못했습니다.
+실제 두 사용자의 브라우저 로그인·의견 교환·재접속 시험은 아직 미실시입니다. 외부에서 접속할 공유주소도 없습니다. 원격 push/PR/호스팅 배포는 하지 않았습니다.
 
-**이 작업에서 원격 DB 적용/쿼리/Advisory 실행은 0건**입니다. 원격 public에 테이블을 만들었다거나 권한 검증을 완료했다고 보고해서는 안 됩니다. 이후 부모가 승인된 새 연결에서 조회한 프로젝트 URL/활성 publishable 키를 전달하여, git 제외 대상 `.env.local`에 공용 개발 모드를 구성했습니다. 자식은 키를 새로 생성하거나 비밀키를 조회하지 않았습니다. 인증 세션은 없으므로 아직 공용 자료를 조회할 수 없습니다.
+## 원격 마이그레이션 ledger와 로컬 기록
 
-## 검토 가능한 마이그레이션
+| 실제 원격 version | name                                 | 로컬 파일                                                                   |
+| ----------------- | ------------------------------------ | --------------------------------------------------------------------------- |
+| 20261103025346    | collaboration_portal                 | supabase/migrations/20261103025346_collaboration_portal.sql                 |
+| 20261103025600    | restrict_auto_rls_function_execution | supabase/migrations/20261103025600_restrict_auto_rls_function_execution.sql |
 
-`supabase/migrations/20261103024014_collaboration_portal.sql`.
-Supabase CLI 2.81.3의 `migration new --help`를 확인한 후 `migration new collaboration_portal`로 생성한 파일입니다. CLI 3.0.0은 읽기 전용 사용자 홈 캐시 생성 실패로 사용하지 못했습니다. 2.81.3 npm 설치는 다운로드에서 직접 DNS 오류가 발생해, 기존 HTTPS 프록시를 사용하는 curl로 공식 릴리스 바이너리를 받아 파일 생성에만 사용했습니다. CLI 로그인/원격 DB 연결은 하지 않았습니다. CLI를 앱 의존성에 남기지 않았습니다.
+첫 SQL은 부모에게 전달한 전문과 동일합니다. 기존 미게시 로컬 version `20261103024014`를 실제 원격 version으로 이름만 변경했으며 구버전 파일을 중복으로 남기지 않았습니다. 원격 ledger는 수정하지 않았습니다. 첫 SQL의 SHA-256은 `e60e6c083ac4dcda97c3898cf1e63b37356de6fb69277cb39337d7496b2c020d`입니다.
 
-9개 테이블: portal_projects, portal_memberships, portal_phases, portal_tasks, portal_preview_targets, portal_feedback, portal_reviews, portal_replies, portal_decisions.
+두 번째 원격에 실제 적용된 SQL 전문은 다음과 같으며 로컬 파일에도 그대로 보존합니다.
 
-- 모든 테이블 RLS 활성화. PUBLIC/anon/authenticated 권한을 먼저 제거하고 필요한 SELECT, 제한된 컬럼 INSERT/UPDATE만 부여합니다. DELETE/TRUNCATE 권한 없음.
-- 회원은 본인 membership만 조회. 클라이언트에 membership 작성/수정 권한 없음. 총괄도 자기승격/다른 회원 초대 불가.
-- 총괄/개발자: 작업·의견 처리 상태 변경. 총괄만 결정 완료 변경.
-- 모든 프로젝트 회원: 의견·답변·검수 기록 추가. 작성자 ID/작성일은 서버 기본값. 수정 가능한 user_metadata는 사용하지 않음.
-- 검수는 추가형 기록. 검수 결과만으로 workflow 상태를 몰래 바꾸지 않음. 총괄/개발자가 별도로 상태를 처리합니다.
-- 요청 UUID PK로 재시도 중복 처리. 의견은 작성자·버전·위치·종류·정규화 본문 해시의 unique 인덱스도 사용합니다.
-- 작업/상태/결정 변경은 앱에서 id+project_id+expected revision 조건으로 갱신하고 0행을 충돌 또는 권한 부족으로 표시합니다. 서버 trigger가 revision 증가를 담당합니다.
-- SECURITY DEFINER 함수와 뷰 없음. private 함수는 SECURITY INVOKER와 고정 빈 search_path 사용. 기본 PUBLIC EXECUTE 제거. 회원 확인 함수만 authenticated EXECUTE 허용.
-- 앱 API의 권한은 DB 정책이 최종 판단합니다. UI 버튼 비활성화는 보조 수단입니다.
+```sql
+revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+```
 
-## 적용 시 생성될 자료(아직 원격 생성 안 됨)
+`public.rls_auto_enable()`은 프로젝트 생성 설정의 automatic RLS가 만든 **플랫폼 event-trigger 함수**입니다. SECURITY DEFINER이며 search_path는 pg_catalog로 고정돼 있습니다. public 테이블의 RLS를 켜는 `ensure_rls` 이벤트 트리거에 연결돼 있습니다. 최초 security advisor WARN 2개를 보고 불필요한 클라이언트 EXECUTE를 제거했습니다. 일반 RPC에서 실제 악용 가능함을 입증한 취약점이라고 해석하지 않습니다. 적용 후 트리거는 계속 enabled `O`입니다.
 
-프로젝트 1행, 단계 4행, 가상 작업 2행, 결정 1행, 샘플 위치/버전 6행. 회원·사용자·의견·검수·답변 0행. ID는 DB에서 생성하고 이후 조회하여 사용합니다. 실제 교육생/강사 데이터는 없습니다. 삭제 SQL은 포함하지 않습니다.
+### 깨끗한 로컬 DB 재현 전제
 
-## 앱 경계
+일반 PostgreSQL/PGlite에는 플랫폼 함수가 없을 수 있습니다. 먼저 `scripts/auto-rls-preflight.sql`로 존재·형식·트리거를 확인하세요. 함수가 없으면 두 번째 원격 ledger SQL을 무조건 실행하지 않습니다. 로컬 스키마 재현에는 첫 migration을 적용하고, 플랫폼 함수 ACL 시험은 **시험 전용 event-trigger fixture를 만든 로컬 테스트**로 분리합니다. 테스트 fixture는 플랫폼 자동 RLS 동작의 복제품이 아닙니다.
 
-`PortalRepository.load/execute(Command)`를 사용합니다. `save(State)`는 BrowserRepository의 로컬 시제품 구현 내부에만 남아 있습니다. SupabaseRepository는 개별 테이블의 컬럼 변경만 전송하며 전체 JSON 스냅샷을 덮어쓰지 않습니다.
+새 Supabase DB에 전체 ledger를 재생하려면 automatic RLS 함수가 실제 존재하고 대상 정의가 맞는지 먼저 확인해야 합니다. 없으면 관리 설정/부트스트랩 정책을 먼저 결정해야 하며, 이 파일을 조건부 SQL로 바꾸거나 원격 ledger를 조작하거나 임의 플랫폼 함수를 운영 DB에 만들지 않습니다. 기존 대상에는 이미 두 migration이 적용돼 있으므로 재적용하지 않습니다.
 
-`VITE_DATA_MODE=demo`가 기본. `.env.example`에는 승인된 URL과 빈 publishable 키 자리만 있습니다. `supabase` 모드는 정확한 승인 URL과 `sb_publishable_` 접두 키만 허용합니다. 연결 실패 시 가상 seed나 임시저장으로 조용히 대체하지 않고 자료를 비우고 쓰기를 차단합니다. 자동 demo 자료 업로드 없음.
+## 실제 원격 검사 결과(부모 제공)
 
-기존 Supabase Auth 사용자는 이메일·비밀번호로 로그인할 수 있습니다. 앱의 `signInWithPassword` 호출만 사용하며 비밀번호는 인증 서버로 직접 전송하고 앱 로그·분석·보고·별도 저장소에 남기지 않습니다. 입력 필드는 요청 직후 비웁니다. 세션의 보관·갱신은 Supabase SDK가 처리합니다. 가입, 초대, 이메일 발송, 재설정, OAuth 생성 기능은 없습니다.
+- public `portal_*` 9개 모두 RLS true.
+- 원격 메타데이터 boolean 13개 모두 true: 9개 테이블 RLS, anon 의견 SELECT 차단, authenticated membership INSERT/UPDATE 차단, 의견 author INSERT 지정·project UPDATE·revision UPDATE·DELETE 차단, anon private helper EXECUTE 차단, private SECURITY DEFINER 함수 없음, 자동 RLS 함수 anon/authenticated EXECUTE 차단, 자동 RLS trigger enabled O.
+- authenticated 모의 UUID와 `user_metadata.role=coordinator` 위조값을 설정한 트랜잭션에서 비회원 projects/tasks SELECT 0행, tasks UPDATE 0행. anon feedback SELECT는 insufficient_privilege.
+- 위 모의 검사 트랜잭션은 모두 ROLLBACK. 사용자·회원·영구 시험자료를 추가하지 않았습니다.
+- 최종 **security advisor `lints=[]`**. performance advisor 결과는 이번 전달 내역에 없으므로 통과했다고 주장하지 않습니다.
 
-본인 membership과 RLS로 읽을 수 있는 프로젝트만 목록에 표시합니다. 여러 프로젝트가 있으면 직접 선택하고 한 개면 자동 선택합니다. 미회원 로그인은 자료를 비운 채 권한 없음과 로그아웃을 표시합니다. 조회 실패 시 demo 자료로 대체하지 않습니다.
+이는 **원격 SQL/JWT 모의 권한검사**입니다. 실제 인증 세션 두 개에서 성공한 시험과 구분합니다. Data API 설정 화면의 세부 토글 값을 이 결과만으로 별도 추정하지 않습니다. 실제 테이블 GRANT/RLS는 명시적으로 확인됐습니다.
 
-로그아웃은 현재 브라우저 세션 범위(`scope: local`)이며 화면자료·프로젝트·요청 ID를 즉시 비웁니다. 다른 탭의 인증 변경도 반영합니다. 늦게 끝난 이전 사용자/프로젝트 조회는 generation 검사로 폐기합니다. 로그아웃 요청 실패 시 자료는 계속 비운 채 재시도를 제공합니다. 모든 기기의 액세스 토큰을 즉시 폐기했다고 주장하지 않습니다. 체험 역할 선택은 demo에서만 허용됩니다.
+## 실제 보관 자료
 
-이메일/비밀번호 로그인 UI는 구현됐으나 실제 시험 계정·회원 할당·원격 스키마 적용은 이 작업에서 수행하지 않았습니다. 실인증/공용 DB 시험은 여전히 미실시입니다.
+| 테이블                 | 행 수 |
+| ---------------------- | ----: |
+| portal_projects        |     1 |
+| portal_phases          |     4 |
+| portal_tasks           |     2 |
+| portal_decisions       |     1 |
+| portal_preview_targets |     6 |
+| portal_memberships     |     0 |
+| portal_feedback        |     0 |
+| portal_replies         |     0 |
+| portal_reviews         |     0 |
 
-## 부모 측 지원되는 새 연결에서 진행할 순서
+모두 가상 시드입니다. 새 사용자나 실제 교육생/강사 자료를 만들지 않았습니다. 시험자료 삭제도 수행하지 않았습니다.
 
-1. 정확한 link_id가 지원되는 도구로 get_project의 ID·조직·리전·이름 확인. list_tables(public) 확인.
-2. `scripts/db-preflight.sql` 실행: 현재 테이블, 함수, default grants, RLS 이벤트 트리거 등 조회. Data API on/off 및 노출 스키마가 SQL에 보이지 않으면 설정 UI/API에서 확인합니다. NULL을 활성화 증거로 보지 않습니다.
-3. 위 migration 전문을 새 프로젝트에 한 번 적용. 동일 이름/테이블이 이미 있으면 재적용하지 않고 이력·내용부터 비교합니다. 명시적 GRANT/RLS가 있으므로 자동 노출/자동 RLS 기본값에 의존하지 않습니다.
-4. `scripts/db-postflight.sql`로 실제 RLS/정책/컬럼권한/함수 EXECUTE/행 수 확인. security 및 performance Advisory 조회; 원래 프로젝트 경고와 신규 경고를 구분해 기록.
-5. 지원되는 도구에서 URL/publishable key만 조회하고 지정 환경에 구성. secret/service_role/DB password를 요청하거나 가져오지 않습니다.
-6. 승인된 별도 시험 사용자 A(검수자), B(개발자), 비회원 C와 총괄 역할 확인 방식이 필요합니다. 실제 계정 생성·초대 및 membership 할당은 별도 승인 범위 확인 후 진행. 계정/비밀번호/장기토큰을 임의로 만들지 않습니다.
-7. 독립 브라우저 컨텍스트에서 실제 로그인: A 의견 → B 다시 불러오기·답변·상태변경 → A 새로고침 확인 → 재접속 보존 → 비회원/비로그인 차단 → 역할 상승·작성자 위조·충돌·중복·네트워크 실패 확인. 사용자 화면과 DB행을 함께 확인합니다. 자동 실시간 구독은 없으며 새로 불러오기로 갱신합니다.
-8. 시험 데이터 ID/종류를 기록하고 삭제하지 않습니다. 실제 브라우저 로그인 시험이 끝나기 전 완료로 표시하지 않습니다.
+## 저장과 권한 구조
 
-## 검증 구분
+`PortalRepository.load/execute(Command)`가 데이터 경계입니다. SupabaseRepository는 개별 행/컬럼만 변경합니다. 작업·상태·결정은 project_id/id/expected revision 조건으로 갱신하고 0행은 충돌 또는 권한 부족으로 처리합니다. revision 증가는 DB trigger가 담당합니다. 전체 JSON 스냅샷을 공용 DB에 덮어쓰지 않습니다.
 
-- `npm test`: 모델 5개 + SDK 어댑터 모의 transport 8개 + PGlite PostgreSQL SQL 권한 시험 9개 = 22개 통과.
-- SQL 시험은 로컬 메모리 DB에 모의 auth 스키마·가상 사용자 UUID 4개 및 회원 3개를 만든 시험입니다. 독립된 JWT sub/DB role 설정으로 A 작성/B 조회·답변, 상태 권한, revision, 중복, 비회원/anon, 자기승격 및 user_metadata 위조, 추가형 검수 검증. 실제 Supabase 로그인 시험이 아닙니다.
-- 실제 원격 데이터/설정/Advisory, 실제 두 사용자 인증·동기화·재접속은 접근 거절로 **미실시**입니다.
-- `npm run test:e2e`: 기존 demo 브라우저 시험 10개 통과. `npm run test:cloud-ui`: 잘못된 DB 구성에서 쓰기를 차단하고 demo 자료를 공용 자료처럼 표시하지 않는 시험 1개 통과. 모두 로컬 화면 동작 검증이며 공용 DB 연동 성공의 증거가 아닙니다.
-- `npm ci --cache /tmp/hwasun-npm-cache`, `npm run build`(타입검사 포함), `git diff --check` 통과.
+의견/답변/검수는 요청 UUID를 유지해 재시도하고, 동일 UUID의 동일 내용만 이미 성공한 요청으로 인정합니다. 의견 본문 중복도 DB unique 인덱스로 제한합니다. 검수 기록은 추가형이며 업무 상태는 별도 담당자가 변경합니다.
 
-공식 확인 자료: [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [변경사항](https://supabase.com/changelog), [구형 TLS 암호 지원 변경](https://supabase.com/changelog/cbc-tls-ciphers-deprecated). 현대 Chromium/Node의 TLS 검증을 유지합니다. SDK `@supabase/supabase-js` 2.118.0과 시험 엔진 `@electric-sql/pglite` 0.5.14를 잠금파일로 고정했습니다.
+모든 테이블 RLS와 최소 컬럼 GRANT를 사용합니다. 총괄/개발자는 작업·의견 상태를 변경하고 결정은 총괄만 변경합니다. 모든 회원은 의견·답변·검수를 추가할 수 있습니다. membership은 본인 조회만 가능하고 클라이언트 쓰기 권한이 없습니다. user_metadata로 권한을 판단하지 않습니다. 개발 참여 권한과 실제 교육원 업무자료 접근권한은 별개입니다.
 
-## 기존 사용자 로그인 추가 검사
+## 로그인과 화면
 
-`npm run test:auth-ui`의 Chromium HTTP 모의시험 5개 통과. 기존 사용자 로그인 성공/실패, 미회원 거부, 회원 프로젝트 선택과 전환, A→로그아웃→B 자료 격리, 늦은 조회 응답 폐기, 로그아웃 실패 시 자료 제거/재시도, 다른 탭 로그아웃 전파를 확인했습니다. 모든 Auth/Data API 응답을 브라우저에서 가로채 가상 응답으로 대체했으며 실제 계정/이메일/비밀번호/세션 토큰은 사용하지 않았습니다. 테스트 trace/video/screenshot은 비활성화합니다. 실로그인 성공으로 보고해서는 안 됩니다.
+기존 Supabase Auth 사용자의 이메일·비밀번호 `signInWithPassword`만 구현했습니다. 비밀번호는 SDK 인증 요청에만 사용하고 입력 필드를 즉시 비웁니다. 비밀번호/세션 토큰을 앱 로그·분석·보고에 남기지 않습니다. 세션 저장·갱신은 SDK가 관리합니다. 가입·초대·메일 발송·비밀번호 재설정·계정 생성은 구현하거나 실행하지 않았습니다.
 
-필요한 SQL 차이: 없음. 기존 portal_memberships 본인 조회 정책과 portal_projects 회원 조회 정책을 그대로 사용합니다.
+본인 membership에 속하고 RLS로 조회 가능한 프로젝트만 선택합니다. 한 개면 자동 선택하고 여러 개면 직접 선택합니다. 미회원 계정은 자료 없이 권한 없음과 로그아웃을 표시합니다. 인증 실패/연결 실패를 성공으로 표시하지 않습니다.
+
+로그아웃(`scope: local`), 다른 탭 세션 종료, 계정 변경 시 자료·프로젝트·요청 ID를 즉시 비웁니다. 이전 사용자/프로젝트의 늦은 응답은 generation 검사로 폐기합니다. 로그아웃 요청 실패 시 자료를 비운 채 재시도를 제공합니다. 모든 기기의 액세스 토큰을 즉시 폐기했다고 주장하지 않습니다.
+
+부모가 승인된 연결에서 조회한 공개 클라이언트 설정은 git 제외 `.env.local`에 보관합니다. `.env.example` 키는 빈 값입니다. 새 비밀키를 만들지 않았습니다. 현재 개발 환경은 DB 모드 로그인 화면이며 계정·회원 미준비 때문에 실제 공용자료 화면은 검증하지 않았습니다. 새 체크아웃의 기본은 demo이고 demo 자료를 자동 업로드하지 않습니다.
+
+## 실행한 로컬 검사
+
+- `npm run build`: 타입 검사 및 정적 빌드 통과.
+- `npm test`: 모델 5개, SDK transport 모의시험 8개, 로컬 PostgreSQL SQL 시험 10개. 23개 통과.
+- `npm run test:e2e`: 기존 데스크톱/모바일 화면 10개 통과.
+- `npm run test:cloud-ui`: DB 구성 누락 시 자료/쓰기 차단 1개 통과.
+- `npm run test:auth-ui`: 로그인 HTTP 모의시험 5개 통과. 인증 실패, 미회원, 프로젝트 전환, A→로그아웃→B 자료 격리, 늦은 응답 폐기, 로그아웃 실패, 다른 탭 로그아웃을 확인했습니다.
+- 로그인 시험은 Auth/Data API를 브라우저에서 가로채 가상 응답으로 대체합니다. 실제 계정·비밀번호·유효 토큰을 사용하지 않으며 trace/video/screenshot을 끕니다.
+- 로컬 SQL 시험의 모의 사용자 UUID/회원 fixture는 메모리 DB에만 존재합니다. 플랫폼 자동 RLS fixture 시험은 ACL 제한과 트리거 활성 상태를 확인하며 플랫폼 구현 자체의 검증은 아닙니다.
+
+## 다음 실제 로그인 검증
+
+별도 승인된 기존 계정 A(검수자), B(개발자), 비회원 계정 및 총괄 역할 확인 방법이 필요합니다. 실제 계정 생성·초대·회원 배정은 아직 하지 않았습니다. 사용자 접근 가능한 미리보기 환경도 필요하며 공개/비공개 호스팅은 별도 승인 범위입니다.
+
+준비 후 독립 브라우저 세션에서 A 의견 등록 → B 조회/답변/상태 변경 → A 새로고침/재접속 → 비회원/비로그인 차단 → 역할 상승/중복/동시수정/네트워크 실패를 확인합니다. 시험 자료 ID와 결과를 기록하고 임의 삭제하지 않습니다. 그 전에는 실제 두 사용자 연동 검증 완료로 표시하지 않습니다.
+
+공식 참고: [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [기존 사용자 로그인](https://supabase.com/docs/reference/javascript/auth-signinwithpassword), [인증 변경 이벤트](https://supabase.com/docs/reference/javascript/auth-onauthstatechange). SDK 2.118.0, PGlite 0.5.14를 잠금파일로 고정했습니다.

@@ -1,5 +1,7 @@
 # 첫 개발 완료검사 — 2026-11-03
 
+이 문서는 첫 시제품 단계의 기록입니다. 이후 실제 개발 DB 적용·로그인 UI·최신 검사 결과는 [database-connection.md](database-connection.md)를 참조하세요.
+
 대상: `/workspace/hwasun-admin-platform` / `wngk1149-spec/hwasun-admin-platform`.
 초기 체크아웃은 README만 있었고 기존 AGENTS.md나 .agents/skills 지침은 발견되지 않았습니다. 환경 상태 running, 네트워크 정책 enforced, 설정된 비밀값 없음. 첫 파일로 .gitignore를 작성했으며 커밋 전 `.env`, `.env.local`, `secret.key` 제외를 확인했습니다.
 

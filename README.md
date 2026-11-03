@@ -4,7 +4,9 @@
 
 ## 공용 DB 연결 준비 상태
 
-새 `hwasun-admin-dev` 전용 엔터티별 저장 어댑터와 RLS 마이그레이션을 추가했습니다. 이 작업 환경의 Supabase 연결은 대상 읽기를 권한 거절하여 **원격 적용과 실사용자 검증은 미실시**입니다. 기본 실행은 기존 가상자료 모드입니다. 자세한 적용/권한/검사 및 인증 준비 사항은 [database-connection.md](docs/database-connection.md)를 읽어 주세요.
+새 `hwasun-admin-dev`에 부모의 승인된 연결로 공동제작 스키마/RLS와 자동 RLS 함수 실행권한 제한을 적용했습니다. 원격 메타데이터·비회원/비로그인 SQL 모의검사와 최종 security advisor `lints=[]`가 확인됐습니다. **실제 두 사용자 로그인·공용 자료 교환 시험은 아직 미실시**입니다. 자세한 원격 ledger, 권한 결과, 로컬 재현 전제는 [database-connection.md](docs/database-connection.md)를 읽어 주세요.
+
+키 설정이 없는 새 체크아웃은 가상자료 모드로 실행됩니다. 현재 클라우드 환경은 git 제외 개발 설정으로 DB 로그인 화면을 제공합니다. 외부에서 접속할 공유주소는 아직 없습니다.
 
 `npm run test:cloud-ui`는 DB 설정이 없을 때 쓰기를 차단하는 브라우저 시험입니다. 실제 DB 연결 시험과 다릅니다. `npm run test:auth-ui`는 기존 사용자 로그인·프로젝트 선택·세션 격리의 HTTP 모의시험입니다.
 
