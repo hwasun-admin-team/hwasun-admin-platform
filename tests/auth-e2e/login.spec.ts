@@ -411,9 +411,11 @@ test("mock reviews append after confirmed success but reuse UUID for an uncertai
   await card
     .getByRole("button", { name: "현재 버전 재확인: 수정 필요", exact: true })
     .click();
+  await expect(card.getByText("검수 이력:", { exact: false })).toHaveCount(8);
   await expect(
     card.getByText("검수 결과: 수정 필요 · sample-0.2", { exact: true }),
   ).toBeVisible();
   expect(api.reviews).toHaveLength(8);
+  expect(api.reviews[7].result).toBe("수정 필요");
   expect(api.reviewRequests[8]).not.toBe(api.reviewRequests[7]);
 });
