@@ -75,3 +75,13 @@ it("workroom preserves existing task-edit save contract and distinguishes output
   expect(html).toContain('aria-current="step"');
   expect(html).toContain("아직 저장할 수 없습니다");
 });
+
+it("read-only task plan is explicitly disabled without hiding the saved-task AI brief", () => {
+  const html = taskWorkroom(seed.tasks[0], [seed.tasks[0].phase], true, false);
+  expect(html).toContain("<fieldset disabled>");
+  expect(html).toContain("현재 역할에서는 계획을 읽을 수만 있습니다");
+  expect(html).toContain("data-copy-brief");
+  expect(
+    taskWorkroom(seed.tasks[0], [seed.tasks[0].phase], true, true),
+  ).not.toContain("<fieldset disabled>");
+});

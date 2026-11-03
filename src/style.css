@@ -1336,3 +1336,60 @@ footer {
     grid-template-columns: 1fr;
   }
 }
+/* Native disclosure controls are full-size keyboard and touch targets. */
+summary {
+  min-height: 44px;
+  padding-block: 8px;
+  cursor: pointer;
+}
+.account-drawer > summary {
+  min-height: 44px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
+.task-edit fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.task-edit fieldset:disabled {
+  opacity: 0.8;
+}
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.task-edit {
+  display: block;
+}
+.task-edit fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+  align-items: end;
+}
+.task-edit fieldset > label:first-of-type,
+.task-edit fieldset > label:last-of-type,
+.task-edit fieldset > small {
+  grid-column: 1/-1;
+}
+@media (max-width: 600px) {
+  .task-edit fieldset {
+    grid-template-columns: 1fr;
+  }
+}

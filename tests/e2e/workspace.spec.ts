@@ -105,3 +105,20 @@ test("manager queues open corresponding task filters and exact decision or feedb
   await page.locator("[data-open-decision]").first().click();
   await expect(page.locator("[data-decision-card]").first()).toBeFocused();
 });
+
+test("discard only removes unsaved task changes; save returns focus to the current workroom", async ({
+  page,
+}) => {
+  await page.goto("/?view=roadmap");
+  await page.locator('[data-open-task="T04"]').click();
+  const title = page.locator('[data-task="T04"] [name=title]');
+  await title.fill("discard me");
+  await page.locator('[data-discard-task="T04"]').click();
+  await expect(title).toHaveValue("교육일지 · 사진 · A4 출력 설계");
+  await page.locator('[data-task="T04"] [name=status]').selectOption("검토");
+  await page.locator('[data-task="T04"] button[type=submit]').click();
+  await expect(
+    page.locator('[data-task="T04"] button[type=submit]'),
+  ).toBeFocused();
+  await expect(page.locator("#main")).toHaveAttribute("aria-busy", "false");
+});

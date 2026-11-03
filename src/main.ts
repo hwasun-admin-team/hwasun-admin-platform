@@ -1,3 +1,4 @@
+import { ControlLock } from "./control-lock";
 import { ownerDashboard } from "./owner-dashboard";
 import { OpinionDrafts } from "./opinion-drafts";
 import { emptyTaskFilters, filterTasks } from "./task-filter";
@@ -64,6 +65,7 @@ if (cloudMode)
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const taskDrafts = new TaskDrafts();
 const opinionDrafts = new OpinionDrafts();
+const mutationControls = new ControlLock();
 let taskFilters = emptyTaskFilters();
 const repository: PortalRepository =
   cloud ??
@@ -112,7 +114,7 @@ function intro() {
   return workspaceStart(state, cloudMode, connected, cloud?.role || "");
 }
 function roadmap() {
-  return `<h1>프로젝트 나무 · 작업 로드맵</h1><p>큰 가지는 분야·단계, 작은 가지는 실제 작업입니다. 작업실에서 계획을 저장하면 이 나무와 대시보드에 같은 값이 반영됩니다.</p>${projectRoadmap(state, cloudMode, connected)}<h2>작업실 · 계획 편집</h2><p>전체 관리자·개발 담당자는 기존 공용 계획을 수정할 수 있습니다. 새 분야·작업 추가와 계정별 담당 지정은 다음 기반 작업입니다.</p>${state.tasks.map((task) => taskWorkroom(task, phases(), task.id === openTaskId)).join("")}`;
+  return `<h1>프로젝트 나무 · 작업 로드맵</h1><p>큰 가지는 분야·단계, 작은 가지는 실제 작업입니다. 작업실에서 계획을 저장하면 이 나무와 대시보드에 같은 값이 반영됩니다.</p>${projectRoadmap(state, cloudMode, connected)}<h2>작업실 · 계획 편집</h2><p>전체 관리자·개발 담당자는 기존 공용 계획을 수정할 수 있습니다. 새 분야·작업 추가와 계정별 담당 지정은 다음 기반 작업입니다.</p>${state.tasks.map((task) => taskWorkroom(task, phases(), task.id === openTaskId, writable && (!cloudMode || ["coordinator", "developer"].includes(cloud?.role || "")))).join("")}`;
 }
 function board() {
   const filtered = filterTasks(state.tasks, taskFilters);
@@ -236,8 +238,9 @@ function clearPrivateView() {
   requestIds.clear();
 }
 function render() {
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode ? `<details class="account-drawer" ${!connected ? "open" : ""}><summary>계정 · 프로젝트 ${connected ? "· " + escape(roleLabel(cloud?.role || "")) : "· 로그인 확인"}</summary>${authPanel()}</details>` : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1">${({ 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode ? `<details class="account-drawer" ${!connected ? "open" : ""}><summary>계정 · 프로젝트 ${connected ? "· " + escape(roleLabel(cloud?.role || "")) : "· 로그인 확인"}</summary>${authPanel()}</details>` : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${({ 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
   bind();
+  if (saving) lockMutationControls();
 }
 
 const requestIds = new Map<string, string>();
@@ -246,6 +249,19 @@ function requestId(key: string) {
   return requestIds.get(key)!;
 }
 let saving = false;
+function lockMutationControls() {
+  mutationControls.disable(
+    Array.from(
+      document.querySelectorAll<
+        | HTMLButtonElement
+        | HTMLInputElement
+        | HTMLSelectElement
+        | HTMLTextAreaElement
+      >("#main button,#main input,#main select,#main textarea"),
+    ),
+  );
+  document.querySelector("#main")?.setAttribute("aria-busy", "true");
+}
 async function save(command: Command, requestKey?: string) {
   if (!writable) {
     notice =
@@ -257,6 +273,9 @@ async function save(command: Command, requestKey?: string) {
     return false;
   }
   saving = true;
+  lockMutationControls();
+  notice = "저장 요청을 확인하고 있습니다. 완료될 때까지 입력을 잠시 잠급니다.";
+  showNotice();
   let written = false;
   const generation = viewGeneration;
   try {
@@ -343,6 +362,8 @@ async function save(command: Command, requestKey?: string) {
     return false;
   } finally {
     saving = false;
+    mutationControls.release();
+    document.querySelector("#main")?.setAttribute("aria-busy", "false");
   }
 }
 function showNotice() {
@@ -360,6 +381,8 @@ async function reload() {
       identity = cloud.userId;
       authUserId = cloud.userId;
       connected = true;
+      if (!["coordinator", "developer"].includes(cloud.role))
+        taskDrafts.clear();
     }
   } catch (error) {
     if (generation !== viewGeneration) return;
@@ -699,7 +722,12 @@ function bind() {
         })
       ) {
         taskDrafts.remove(task.id);
+        openTaskId = task.id;
         render();
+        Array.from(document.querySelectorAll<HTMLFormElement>("[data-task]"))
+          .find((el) => el.dataset.task === task.id)
+          ?.querySelector<HTMLButtonElement>("button[type=submit]")
+          ?.focus();
       } else showNotice();
     };
   });
@@ -741,6 +769,47 @@ function bind() {
         }),
     );
   }
+  document.querySelectorAll<HTMLButtonElement>("[data-copy-brief]").forEach(
+    (button) =>
+      (button.onclick = async () => {
+        const id = button.dataset.copyBrief;
+        const field = Array.from(
+          document.querySelectorAll<HTMLTextAreaElement>("[data-task-brief]"),
+        ).find((el) => el.dataset.taskBrief === id);
+        const status = Array.from(
+          document.querySelectorAll<HTMLElement>("[data-brief-notice]"),
+        ).find((el) => el.dataset.briefNotice === id);
+        if (!field || !status) return;
+        try {
+          await navigator.clipboard.writeText(field.value);
+          status.textContent =
+            "작업 지시문을 복사했습니다. 개인정보가 없는지 확인한 뒤 본인의 AI 대화에 직접 붙여 넣으세요.";
+        } catch {
+          field.focus();
+          field.select();
+          status.textContent =
+            "자동 복사가 제한되었습니다. 선택된 지시문을 키보드로 복사해 주세요.";
+        }
+      }),
+  );
+  document.querySelectorAll<HTMLButtonElement>("[data-discard-task]").forEach(
+    (button) =>
+      (button.onclick = () => {
+        if (saving) return;
+        const id = button.dataset.discardTask!;
+        taskDrafts.remove(id);
+        openTaskId = id;
+        notice =
+          "미저장 편집을 지우고 마지막으로 조회한 값으로 되돌렸습니다. 공용 자료는 바꾸지 않았습니다.";
+        render();
+        const field = Array.from(
+          document.querySelectorAll<HTMLFormElement>("[data-task]"),
+        )
+          .find((form) => form.dataset.task === id)
+          ?.querySelector<HTMLInputElement>("[name=title]");
+        field?.focus();
+      }),
+  );
   const filterForm = document.querySelector<HTMLFormElement>("#task-filters");
   if (filterForm) {
     filterForm.onsubmit = (e) => e.preventDefault();
@@ -981,6 +1050,10 @@ function bind() {
       ) {
         opinionDrafts.removeReply(replyId);
         render();
+        Array.from(document.querySelectorAll<HTMLFormElement>("[data-reply]"))
+          .find((el) => el.dataset.reply === replyId)
+          ?.querySelector<HTMLTextAreaElement>("textarea")
+          ?.focus();
       } else showNotice();
     };
   });
