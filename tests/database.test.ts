@@ -204,3 +204,13 @@ it("local JWT simulation: append-only review preserved without changing workflow
     asUser(A, "update portal_reviews set result='수정 필요'"),
   ).rejects.toThrow();
 });
+
+it("handoff minimal SQL runs without accounts or permanent writes", async () => {
+  const results = await db.exec(
+    readFileSync("scripts/db-minimal-permissions.sql", "utf8"),
+  );
+  for (const result of results)
+    for (const row of result.rows)
+      for (const value of Object.values(row))
+        if (typeof value === "boolean") expect(value).toBe(true);
+});
