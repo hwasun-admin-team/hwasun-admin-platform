@@ -197,3 +197,24 @@ it("thrown membership transport errors are sanitized and allow retry", async () 
   await expect(repository.load()).rejects.toThrow("연결에 실패");
   client.from = original;
 });
+it("uses only getUser email for self display and clears it on invalidation", async () => {
+  const { repository, client } = transport([{ data: [], error: null }]);
+  vi.mocked(client.auth.getUser).mockResolvedValue({
+    data: {
+      user: {
+        id: "user-A",
+        email: "self@example.invalid",
+        user_metadata: { email: "other@example.invalid" },
+        app_metadata: {},
+        aud: "authenticated",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    },
+    error: null,
+  } as Awaited<ReturnType<typeof client.auth.getUser>>);
+  await expect(repository.load()).rejects.toThrow();
+  expect(repository.userEmail).toBe("self@example.invalid");
+  repository.invalidate();
+  expect(repository.userEmail).toBe("");
+  expect(repository.userId).toBe("");
+});

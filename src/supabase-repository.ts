@@ -37,6 +37,7 @@ export function configuredClient(url: string, key: string): SupabaseClient {
 export class SupabaseRepository implements PortalRepository {
   role = "";
   userId = "";
+  userEmail = "";
   projectId = "";
   projects: { id: string; name: string; role: string }[] = [];
   private selectedProject = "";
@@ -46,6 +47,7 @@ export class SupabaseRepository implements PortalRepository {
     this.generation++;
     this.role = "";
     this.userId = "";
+    this.userEmail = "";
     this.projectId = "";
     this.projects = [];
     this.selectedProject = "";
@@ -94,6 +96,8 @@ export class SupabaseRepository implements PortalRepository {
       this.projects = [];
     }
     this.userId = user.id;
+    // Only the authenticated user returned by getUser, never membership/profile data.
+    this.userEmail = user.email ?? "";
     const membershipFailure = () => {
       this.projects = [];
       this.selectedProject = "";
