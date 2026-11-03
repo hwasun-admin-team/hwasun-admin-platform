@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+// PGlite cold startup can exceed5 seconds when SQL fixtures run in parallel.
 // Isolated synthetic schema. This does not inspect or change hosted Auth.
 const template = [
   ...readFileSync("docs/membership-operations.md", "utf8").matchAll(
@@ -49,7 +50,7 @@ it("draft role SQL defaults to rollback and does not overwrite existing membersh
   } finally {
     await db.close();
   }
-});
+}, 15000);
 it("draft role SQL rejects absent input, inactive users and mismatched project", async () => {
   const db = await fixture();
   try {
@@ -80,4 +81,4 @@ it("draft role SQL rejects absent input, inactive users and mismatched project",
   } finally {
     await db.close();
   }
-});
+}, 15000);

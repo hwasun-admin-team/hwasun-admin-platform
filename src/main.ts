@@ -1,3 +1,6 @@
+import { clearConfirmedDraft } from "./draft-lifecycle";
+import { DraftRecovery } from "./draft-recovery";
+import { syncStatus } from "./sync-status";
 import { emptyFeedbackFilters, filterFeedback } from "./feedback-filter";
 import { ControlLock } from "./control-lock";
 import { ownerDashboard } from "./owner-dashboard";
@@ -37,6 +40,7 @@ import {
 import { BrowserRepository, type PortalRepository } from "./repository";
 import {
   AccessUnavailable,
+  AccessRetryable,
   AccessRecheckRequired,
   RevisionConflict,
   configuredClient,
@@ -64,18 +68,34 @@ if (cloudMode)
   }
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
-const taskDrafts = new TaskDrafts();
-const opinionDrafts = new OpinionDrafts();
+let taskDrafts = new TaskDrafts();
+let opinionDrafts = new OpinionDrafts();
+const draftRecovery = new DraftRecovery<{
+  tasks: TaskDrafts;
+  opinions: OpinionDrafts;
+}>();
+let verifiedDraftScope = { user: "", project: "" };
 const mutationControls = new ControlLock();
 let taskFilters = emptyTaskFilters();
 let feedbackFilters = emptyFeedbackFilters();
+let loadingData = false;
+let lastLoadedAt: number | null = null;
 const repository: PortalRepository =
   cloud ??
   new BrowserRepository({
     getItem: (key) => localStorage.getItem(key),
     setItem: (key, value) => localStorage.setItem(key, value),
   });
-let state: State = structuredClone(seed),
+const emptyState = (): State => ({
+  schemaVersion: 1,
+  tasks: [],
+  feedback: [],
+  decisions: [],
+  phases: [],
+  replies: [],
+  reviews: [],
+});
+let state: State = cloudMode ? emptyState() : structuredClone(seed),
   tab = pageFromUrl(callback.cleanHref),
   notice = "",
   selected = "",
@@ -163,7 +183,7 @@ function sample() {
     )
     .join(
       "",
-    )}</article><aside class="card feedback-form"><h2>이 위치에 의견 남기기</h2>${opinionDrafts.opinionCount ? `<p class="draft-notice">작성 중인 의견 ${opinionDrafts.opinionCount}곳 · 같은 위치를 다시 선택하면 초안을 이어 쓸 수 있습니다. 이 창을 닫거나 새로고침하면 사라집니다.</p>` : ""}${selected ? `<form id="feedback-form"><p class="callout">${targets[selected]}<br><small>${selected} · ${previewVersion}</small></p><label>종류<select name="kind">${options("제안", ["제안", "오류", "검수"])}</select></label><label>의견<textarea name="description" required maxlength="1000" rows="5" placeholder="어떤 점이 불편한가요? 어떻게 바뀌면 좋을까요?"></textarea></label><p>작성자: ${escape(identity)}</p><button type="submit" class="primary">의견 등록</button> <button type="button" id="cancel">작성 닫기 (초안 유지)</button> <button type="button" id="discard-opinion">이 위치 초안 지우기</button></form>` : "<p>왼쪽의 기본정보, 활동 내용, 관찰 기록 중 하나를 선택해 주세요. 키보드 Tab과 Enter로도 선택할 수 있습니다.</p>"}</aside></div>`;
+    )}</article><aside class="card feedback-form"><h2>이 위치에 의견 남기기</h2>${cloudMode && !writable ? "<p class=callout>공용 프로젝트의 참여 권한을 확인한 뒤 의견을 작성할 수 있습니다. 연결을 다시 확인해 주세요.</p>" : ""}${opinionDrafts.opinionCount ? `<p class="draft-notice">작성 중인 의견 ${opinionDrafts.opinionCount}곳 · 같은 위치를 다시 선택하면 초안을 이어 쓸 수 있습니다. 이 창을 닫거나 새로고침하면 사라집니다.</p>` : ""}${selected ? `<form id="feedback-form"><p class="callout">${targets[selected]}<br><small>${selected} · ${previewVersion}</small></p><label>종류<select name="kind">${options("제안", ["제안", "오류", "검수"])}</select></label><label>의견<textarea name="description" required maxlength="1000" rows="5" placeholder="어떤 점이 불편한가요? 어떻게 바뀌면 좋을까요?"></textarea></label><p>작성자: ${escape(identity)}</p><button type="submit" class="primary">의견 등록</button> <button type="button" id="cancel">작성 닫기 (초안 유지)</button> <button type="button" id="discard-opinion">이 위치 초안 지우기</button></form>` : "<p>왼쪽의 기본정보, 활동 내용, 관찰 기록 중 하나를 선택해 주세요. 키보드 Tab과 Enter로도 선택할 수 있습니다.</p>"}</aside></div>`;
 }
 function feedback() {
   const visible = new Set(
@@ -239,10 +259,14 @@ function authPanel() {
   }<details><summary>비밀번호가 기억나지 않나요?</summary><p>사이트에 들어오기 전 ChatGPT 로그인 화면은 사이트 접근 확인입니다. 이 화면의 이메일·비밀번호는 행정망 앱 계정이며 서로 다를 수 있습니다.</p><p>ChatGPT 로그인 문제라면 그 로그인 화면의 복구 안내를 이용하세요. 행정망 앱 비밀번호 재설정은 메일 발송 및 복구 연결 검증 전이라 아직 제공하지 않습니다. 담당자에게 복구 기능 준비 여부를 확인해 주세요. 비밀번호를 담당자나 채팅에 보내지 마세요.</p></details><p>입력한 비밀번호는 인증 서버에만 전송됩니다. 채팅에 비밀번호나 인증 토큰을 보내지 마세요.</p></aside>`;
 }
 function clearPrivateView() {
+  draftRecovery.clear();
+  verifiedDraftScope = { user: "", project: "" };
   taskDrafts.clear();
   opinionDrafts.clear();
   taskFilters = emptyTaskFilters();
   feedbackFilters = emptyFeedbackFilters();
+  lastLoadedAt = null;
+  loadingData = false;
   viewGeneration++;
   connected = false;
   writable = false;
@@ -260,7 +284,7 @@ function clearPrivateView() {
   requestIds.clear();
 }
 function render() {
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode ? `<details class="account-drawer" ${!connected ? "open" : ""}><summary>계정 · 프로젝트 ${connected ? "· " + escape(roleLabel(cloud?.role || "")) : "· 로그인 확인"}</summary>${authPanel()}</details>` : ""}<div id="notice" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${({ 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="#" class="brand">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode ? `<details class="account-drawer" ${!connected ? "open" : ""}><summary>계정 · 프로젝트 ${connected ? "· " + escape(roleLabel(cloud?.role || "")) : "· 로그인 확인"}</summary>${authPanel()}</details>` : ""}${cloudMode && (connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경을 다시 불러옵니다. 권한이 유지되면 이 창의 미저장 초안을 보존합니다. 저장 시 충돌을 확인하며, 접근권한을 잃으면 자료와 초안을 비웁니다.</small></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${({ 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
   bind();
   if (saving) lockMutationControls();
 }
@@ -285,6 +309,10 @@ function lockMutationControls() {
   document.querySelector("#main")?.setAttribute("aria-busy", "true");
 }
 async function save(command: Command, requestKey?: string) {
+  if (loadingData) {
+    notice = "공용 자료를 확인한 뒤 저장해 주세요.";
+    return false;
+  }
   if (!writable) {
     notice =
       "저장 불가: 기존 자료를 보존하기 위해 읽기 전용으로 실행 중입니다.";
@@ -299,17 +327,19 @@ async function save(command: Command, requestKey?: string) {
   notice = "저장 요청을 확인하고 있습니다. 완료될 때까지 입력을 잠시 잠급니다.";
   showNotice();
   let written = false;
+  let recoveryFocus: { view: string; generation: number } | undefined;
   const generation = viewGeneration;
   try {
     await repository.execute(command);
     written = true;
     // Release only after the database confirms this logical submission.
-    if (requestKey && generation === viewGeneration)
-      requestIds.delete(requestKey);
     if (generation !== viewGeneration) return false;
+    if (requestKey) requestIds.delete(requestKey);
+    clearConfirmedDraft(command, taskDrafts, opinionDrafts);
     const loaded = await repository.load();
     if (generation !== viewGeneration) return false;
     state = loaded;
+    lastLoadedAt = Date.now();
     notice = cloudMode
       ? "공용 개발 DB에 저장하고 다시 조회했습니다."
       : "이 브라우저에 임시저장했습니다. 다른 사람에게 전송되지 않았습니다.";
@@ -321,6 +351,16 @@ async function save(command: Command, requestKey?: string) {
       authUserId = cloud.userId;
       notice = (written ? "저장은 완료됐습니다. " : "") + error.message;
       render();
+      recoveryFocus = { view: tab, generation: viewGeneration };
+      return false;
+    }
+    if (cloud && error instanceof AccessRetryable) {
+      notice = written
+        ? "저장은 성공했지만 다시 조회하지 못했습니다. 중복 등록하지 말고 공용 자료를 다시 불러오세요."
+        : error.message;
+      hideAfterReadFailure(error);
+      render();
+      recoveryFocus = { view: tab, generation: viewGeneration };
       return false;
     }
     if (cloud && error instanceof AccessRecheckRequired) {
@@ -369,9 +409,15 @@ async function save(command: Command, requestKey?: string) {
           authUserId = cloud.userId;
           notice = checkError.message;
           render();
+          recoveryFocus = { view: tab, generation: viewGeneration };
         } else {
           notice =
             "저장 권한을 다시 확인하지 못했습니다. 연결을 확인하고 공용 자료를 다시 불러오세요.";
+          if (checkError instanceof AccessRetryable) {
+            hideAfterReadFailure(checkError);
+            render();
+            recoveryFocus = { view: tab, generation: viewGeneration };
+          }
         }
       }
       return false;
@@ -385,21 +431,79 @@ async function save(command: Command, requestKey?: string) {
   } finally {
     saving = false;
     mutationControls.release();
+    document
+      .querySelectorAll<HTMLButtonElement>("#reload-data,#refresh-shared")
+      .forEach((button) => {
+        button.disabled = loadingData || authBusy || logoutFailed;
+      });
     document.querySelector("#main")?.setAttribute("aria-busy", "false");
+    if (
+      recoveryFocus &&
+      tab === recoveryFocus.view &&
+      viewGeneration === recoveryFocus.generation
+    ) {
+      (
+        document.querySelector<HTMLButtonElement>(
+          "#reload-data:not(:disabled)",
+        ) ?? document.querySelector<HTMLElement>("#notice")
+      )?.focus();
+    }
   }
 }
 function showNotice() {
   document.querySelector("#notice")!.textContent = notice;
 }
+function hideAfterReadFailure(error: unknown) {
+  writable = false;
+  connected = false;
+  lastLoadedAt = null;
+  if (error instanceof AccessRetryable) {
+    if (taskDrafts.size || opinionDrafts.size)
+      draftRecovery.hold(verifiedDraftScope.user, verifiedDraftScope.project, {
+        tasks: taskDrafts,
+        opinions: opinionDrafts,
+      });
+    taskDrafts = new TaskDrafts();
+    opinionDrafts = new OpinionDrafts();
+    if (draftRecovery.pending)
+      notice +=
+        " 미저장 초안은 이 창의 메모리에 숨겨 보관했습니다. 같은 계정·프로젝트의 권한을 다시 확인하면 복원합니다. 새로고침하거나 창을 닫지 마세요.";
+  } else {
+    draftRecovery.clear();
+    verifiedDraftScope = { user: "", project: "" };
+    taskDrafts.clear();
+    opinionDrafts.clear();
+  }
+  state = emptyState();
+  identity = cloud?.userId || "미로그인";
+  authUserId = cloud?.userId || "";
+}
 async function reload() {
   const generation = ++viewGeneration;
+  loadingData = true;
+  render();
   try {
     if (connectionError) throw new Error(connectionError);
     const loaded = await repository.load();
     if (generation !== viewGeneration) return;
     state = loaded;
+    lastLoadedAt = Date.now();
     writable = true;
     if (cloud) {
+      if (
+        verifiedDraftScope.user &&
+        (verifiedDraftScope.user !== cloud.userId ||
+          verifiedDraftScope.project !== cloud.projectId)
+      ) {
+        taskDrafts.clear();
+        opinionDrafts.clear();
+      }
+      const recovered = draftRecovery.recover(cloud.userId, cloud.projectId);
+      if (recovered) {
+        taskDrafts = recovered.tasks;
+        opinionDrafts = recovered.opinions;
+      }
+      verifiedDraftScope = { user: cloud.userId, project: cloud.projectId };
       identity = cloud.userId;
       authUserId = cloud.userId;
       connected = true;
@@ -408,23 +512,17 @@ async function reload() {
     }
   } catch (error) {
     if (generation !== viewGeneration) return;
-    writable = false;
-    connected = false;
     notice = (error as Error).message;
-    if (cloudMode) {
-      taskDrafts.clear();
-      opinionDrafts.clear();
-      state = {
-        schemaVersion: 1,
-        tasks: [],
-        feedback: [],
-        decisions: [],
-        phases: [],
-      };
-      identity = cloud?.userId || "미로그인";
-      authUserId = cloud?.userId || "";
-    } else notice += " 가상 기본자료를 읽기 전용으로 표시합니다.";
+    if (cloudMode) hideAfterReadFailure(error);
+    else {
+      writable = false;
+      connected = false;
+      lastLoadedAt = null;
+      notice += " 가상 기본자료를 읽기 전용으로 표시합니다.";
+    }
   }
+  if (generation !== viewGeneration) return;
+  loadingData = false;
   render();
 }
 function navigateWorkspace(page: string, sampleTarget = "") {
@@ -445,7 +543,7 @@ function navigateWorkspace(page: string, sampleTarget = "") {
   document.querySelector<HTMLElement>("#main")!.focus();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size || opinionDrafts.size) {
+  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -474,13 +572,27 @@ function bind() {
     selected = "";
     render();
   };
-  const reloadButton =
-    document.querySelector<HTMLButtonElement>("#reload-data");
-  if (reloadButton)
-    reloadButton.onclick = () => {
-      notice = "";
-      void reload();
-    };
+  document
+    .querySelectorAll<HTMLButtonElement>("#reload-data,#refresh-shared")
+    .forEach((button) => {
+      button.disabled = saving || loadingData || authBusy || logoutFailed;
+      button.onclick = async () => {
+        if (saving || loadingData || authBusy || logoutFailed) return;
+        notice = "";
+        const initiatingView = tab;
+        const initiatingGeneration = viewGeneration;
+        await reload();
+        if (
+          tab === initiatingView &&
+          viewGeneration === initiatingGeneration + 1
+        )
+          (
+            document.querySelector<HTMLButtonElement>("#refresh-shared") ??
+            document.querySelector<HTMLButtonElement>("#reload-data") ??
+            document.querySelector<HTMLElement>("#notice")
+          )?.focus();
+      };
+    });
   for (const [id, mode] of [
     ["show-login", false],
     ["show-signup", true],
@@ -1143,6 +1255,18 @@ function bind() {
       } else showNotice();
     };
   });
+  if (cloudMode && !writable) {
+    document
+      .querySelectorAll<
+        | HTMLInputElement
+        | HTMLSelectElement
+        | HTMLTextAreaElement
+        | HTMLButtonElement
+      >("#feedback-form input,#feedback-form select,#feedback-form textarea,#feedback-form button,[data-reply] input,[data-reply] textarea,[data-reply] button")
+      .forEach((control) => {
+        control.disabled = true;
+      });
+  }
   if (cloudMode) {
     const role = cloud?.role;
     document

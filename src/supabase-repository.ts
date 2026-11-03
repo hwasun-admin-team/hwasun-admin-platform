@@ -3,6 +3,7 @@ import type { PortalRepository } from "./repository";
 import type { Command } from "./commands";
 import type { State } from "./model";
 export class AccessUnavailable extends Error {}
+export class AccessRetryable extends Error {}
 export class AccessRecheckRequired extends Error {}
 export class RevisionConflict extends AccessRecheckRequired {}
 function checkAccessError(error: { code?: string } | null, status?: number) {
@@ -68,26 +69,48 @@ export class SupabaseRepository implements PortalRepository {
           "인증 또는 프로젝트가 변경되어 이전 요청을 폐기했습니다.",
         );
     };
+    const read = async <T>(
+      operation: () => PromiseLike<T>,
+      message: string,
+    ): Promise<T> => {
+      try {
+        return await operation();
+      } catch (error) {
+        assertCurrent();
+        if (
+          error instanceof AccessUnavailable ||
+          error instanceof AccessRetryable
+        )
+          throw error;
+        throw new AccessRetryable(message);
+      }
+    };
     const priorUser = this.userId;
+    this.projects = [];
+    this.userEmail = "";
     this.role = "";
     this.projectId = "";
     const {
       data: { user },
       error,
-    } = await this.client.auth.getUser();
+    } = await read(
+      () => this.client.auth.getUser(),
+      "로그인 연결을 확인하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.",
+    );
     assertCurrent();
     if (error || !user) {
-      this.invalidate();
       if (
         !error ||
         error.status === 401 ||
         error.status === 403 ||
         error.name === "AuthSessionMissingError"
-      )
+      ) {
+        this.invalidate();
         throw new AccessUnavailable(
           "세션을 확인할 수 없습니다. 다시 로그인해 주세요.",
         );
-      throw new Error(
+      }
+      throw new AccessRetryable(
         "로그인 연결을 확인하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.",
       );
     }
@@ -100,8 +123,7 @@ export class SupabaseRepository implements PortalRepository {
     this.userEmail = user.email ?? "";
     const membershipFailure = () => {
       this.projects = [];
-      this.selectedProject = "";
-      return new Error(
+      return new AccessRetryable(
         "회원 정보 연결에 실패했습니다. 연결 상태를 확인하고 다시 불러와 주세요.",
       );
     };
@@ -145,20 +167,24 @@ export class SupabaseRepository implements PortalRepository {
         "현재 프로젝트의 참여 권한이 없습니다. 다른 프로젝트를 선택하려면 다시 불러오세요.",
       );
     }
-    const projects = await this.client
-      .from("portal_projects")
-      .select("id,name")
-      .in(
-        "id",
-        membership.data.map((m) => m.project_id),
-      );
+    const projects = await read(
+      () =>
+        this.client
+          .from("portal_projects")
+          .select("id,name")
+          .in(
+            "id",
+            membership.data.map((m) => m.project_id),
+          ),
+      "회원 프로젝트를 불러오지 못했습니다. 다시 시도해 주세요.",
+    );
     assertCurrent();
     if (projects.error && (projects.status === 401 || projects.status === 403))
       throw new AccessUnavailable(
         "프로젝트 접근 권한을 확인할 수 없습니다. 담당자에게 확인한 뒤 다시 불러오세요.",
       );
     if (projects.error)
-      throw new Error(
+      throw new AccessRetryable(
         "회원 프로젝트를 불러오지 못했습니다. 다시 시도해 주세요.",
       );
     this.projects = (projects.data ?? []).map((p) => ({
@@ -193,10 +219,17 @@ export class SupabaseRepository implements PortalRepository {
       "reviews",
       "replies",
     ];
-    const results = await Promise.all(
-      names.map((n) =>
-        this.client.from(`portal_${n}`).select("*").eq("project_id", projectId),
-      ),
+    const results = await read(
+      () =>
+        Promise.all(
+          names.map((n) =>
+            this.client
+              .from(`portal_${n}`)
+              .select("*")
+              .eq("project_id", projectId),
+          ),
+        ),
+      "공용 자료 조회 실패: 연결 상태를 확인하고 다시 불러오세요.",
     );
     assertCurrent();
     if (results.some((r) => r.error && (r.status === 401 || r.status === 403)))
@@ -204,7 +237,7 @@ export class SupabaseRepository implements PortalRepository {
         "프로젝트 자료 접근 권한을 확인할 수 없습니다. 담당자에게 확인한 뒤 다시 불러오세요.",
       );
     if (results.some((r) => r.error))
-      throw new Error(
+      throw new AccessRetryable(
         "공용 자료 조회 실패: 연결과 권한을 확인한 후 다시 불러오세요.",
       );
     this.projectId = projectId;

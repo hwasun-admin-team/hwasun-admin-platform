@@ -192,6 +192,9 @@ async function mock(
     loseReviewResponse: () => {
       loseReviewResponse = true;
     },
+    failMembership: () => {
+      membershipFailure = "service";
+    },
     recoverMembership: () => {
       membershipFailure = undefined;
     },
@@ -416,6 +419,7 @@ test("mock reviews append after confirmed success but reuse UUID for an uncertai
     "저장은 성공했지만 다시 조회하지 못했습니다",
   );
   expect(api.reviews).toHaveLength(7);
+  await expect(page.locator("#reload-data")).toBeFocused();
   await page.getByRole("button", { name: "공용 자료 다시 불러오기" }).click();
   await expect(card.getByText("검수 이력:", { exact: false })).toHaveCount(7);
   await card
@@ -966,4 +970,77 @@ test("login convenience keeps email after failure without saving password", asyn
   await page.locator("#remember-email").uncheck();
   await page.reload();
   await expect(email).toHaveValue("");
+});
+
+test("mock shared refresh is visible, single-flight and preserves unsaved task revision", async ({
+  page,
+}) => {
+  const api = await mock(page);
+  await page.goto("/");
+  await login(page, "a@example.invalid");
+  await chooseProject(page, "a-one");
+  await expect(page.locator(".sync-strip")).toContainText(
+    "실시간 자동 동기화가 아닙니다",
+  );
+  await goTo(page, "로드맵");
+  await page.locator('[data-open-task="a-task"]').click();
+  const title = page.locator('[data-task="a-task"] [name=title]');
+  await title.fill("가상 새로고침 유지 초안");
+  api.hold();
+  await page.locator("#refresh-shared").click();
+  await expect(page.locator("#refresh-shared")).toBeDisabled();
+  await expect(page.locator(".sync-strip")).toContainText("확인하는 중");
+  api.release();
+  await expect(page.locator("#refresh-shared")).toBeEnabled();
+  await expect(title).toHaveValue("가상 새로고침 유지 초안");
+  await expect(page.locator("#refresh-shared")).toBeFocused();
+  expect(api.unexpected).toEqual([]);
+});
+
+test("mock offline refresh quarantines drafts until same account and project revalidate", async ({
+  page,
+}) => {
+  const api = await mock(page);
+  await page.goto("/");
+  await login(page, "a@example.invalid");
+  await chooseProject(page, "a-one");
+  await goTo(page, "로드맵");
+  await page.locator('[data-open-task="a-task"]').click();
+  await page
+    .locator('[data-task="a-task"] [name=title]')
+    .fill("private unsaved offline fixture");
+  api.failMembership();
+  await page.locator("#refresh-shared").click();
+  await expect(page.locator("#notice")).toContainText("숨겨 보관");
+  await expect(page.locator('[data-task="a-task"]')).toHaveCount(0);
+  await expect(page.locator("#reload-data")).toBeFocused();
+  api.recoverMembership();
+  await page.locator("#reload-data").click();
+  await expect(page.locator('[data-task="a-task"] [name=title]')).toHaveValue(
+    "private unsaved offline fixture",
+  );
+  expect(api.unexpected).toEqual([]);
+});
+
+test("mock initial delayed cloud route never displays demo tasks", async ({
+  page,
+}) => {
+  const api = await mock(page);
+  await page.goto("/");
+  await login(page, "a@example.invalid");
+  await chooseProject(page, "a-one");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`${origin}/auth/v1/user`, async (route) => {
+    await gate;
+    await route.fallback();
+  });
+  await page.goto("/?view=roadmap");
+  await expect(page.locator('[data-open-task="T01"]')).toHaveCount(0);
+  await expect(page.locator('[data-task="T01"]')).toHaveCount(0);
+  release();
+  await expect(page.locator("#notice")).toContainText("프로젝트를 선택");
+  expect(api.unexpected).toEqual([]);
 });

@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  AccessRetryable,
+  AccessUnavailable,
   configuredClient,
   SupabaseRepository,
 } from "../src/supabase-repository";
@@ -217,4 +219,112 @@ it("uses only getUser email for self display and clears it on invalidation", asy
   repository.invalidate();
   expect(repository.userEmail).toBe("");
   expect(repository.userId).toBe("");
+});
+
+it("retryable membership failure preserves only selected scope for same-user revalidation", async () => {
+  const membership = {
+    data: [
+      { project_id: "p1", role: "developer" },
+      { project_id: "p2", role: "reviewer" },
+    ],
+    error: null,
+  };
+  const projects = {
+    data: [
+      { id: "p1", name: "first" },
+      { id: "p2", name: "second" },
+    ],
+    error: null,
+  };
+  const responses: unknown[] = [membership, projects];
+  const { repository } = transport(responses);
+  await expect(repository.load()).rejects.toThrow("선택");
+  repository.selectProject("p1");
+  responses.push({ data: null, error: { code: "503" }, status: 503 });
+  await expect(repository.load()).rejects.toBeInstanceOf(AccessRetryable);
+  expect(repository.projectId).toBe("");
+  expect(repository.role).toBe("");
+  expect(repository.projects).toEqual([]);
+  responses.push(
+    membership,
+    projects,
+    ...Array.from({ length: 6 }, () => ({ data: [], error: null })),
+  );
+  await repository.load();
+  expect(repository.projectId).toBe("p1");
+  expect(repository.role).toBe("developer");
+});
+it("temporary identity lookup failure cannot authorize writes and differs from verified invalid session", async () => {
+  const { repository, client } = transport([]);
+  repository.role = "developer";
+  vi.mocked(client.auth.getUser).mockResolvedValueOnce({
+    data: { user: null },
+    error: { status: 503, name: "AuthRetryableFetchError" },
+  } as never);
+  await expect(repository.load()).rejects.toBeInstanceOf(AccessRetryable);
+  expect(repository.role).toBe("");
+  expect(repository.projectId).toBe("");
+  vi.mocked(client.auth.getUser).mockResolvedValueOnce({
+    data: { user: null },
+    error: { status: 401, name: "AuthApiError" },
+  } as never);
+  await expect(repository.load()).rejects.toBeInstanceOf(AccessUnavailable);
+  expect(repository.userId).toBe("");
+});
+
+it("rejected auth, project and entity reads are sanitized retryable failures", async () => {
+  for (const stage of ["auth", "project", "entity"]) {
+    const membership = {
+      data: [{ project_id: "p1", role: "developer" }],
+      error: null,
+    };
+    const projects = { data: [{ id: "p1", name: "first" }], error: null };
+    const { repository, client } = transport([
+      membership,
+      projects,
+      ...Array.from({ length: 6 }, () => ({ data: [], error: null })),
+    ]);
+    if (stage === "auth")
+      vi.mocked(client.auth.getUser).mockRejectedValueOnce(
+        new Error("private-transport-detail"),
+      );
+    else {
+      const original = client.from.bind(client);
+      client.from = ((table: string) => {
+        if (
+          table === (stage === "project" ? "portal_projects" : "portal_tasks")
+        ) {
+          const chain: any = {};
+          for (const key of ["select", "eq", "in"]) chain[key] = () => chain;
+          chain.then = (_resolve: any, reject: any) =>
+            Promise.reject(new Error("private-transport-detail")).then(
+              _resolve,
+              reject,
+            );
+          return chain;
+        }
+        return original(table);
+      }) as never;
+    }
+    const error = await repository.load().catch((error) => error);
+    expect(error).toBeInstanceOf(AccessRetryable);
+    expect(error.message).not.toContain("private-transport-detail");
+    expect(repository.role).toBe("");
+    expect(repository.projectId).toBe("");
+  }
+});
+it("cancelled rejected identity lookup is not misclassified as retryable current work", async () => {
+  const { repository, client } = transport([]);
+  let reject!: (reason: Error) => void;
+  vi.mocked(client.auth.getUser).mockReturnValueOnce(
+    new Promise((_resolve, no) => {
+      reject = no;
+    }) as never,
+  );
+  const pending = repository.load();
+  repository.invalidate();
+  reject(new Error("private-late-detail"));
+  const error = await pending.catch((error) => error);
+  expect(error).not.toBeInstanceOf(AccessRetryable);
+  expect(error.message).toContain("이전 요청을 폐기");
 });

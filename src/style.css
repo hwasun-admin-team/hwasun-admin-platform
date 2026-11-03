@@ -1402,3 +1402,33 @@ summary {
 .mobile-workspace-nav button {
   margin-top: 0.5rem;
 }
+
+.sync-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  margin: 0 0 1rem;
+  background: #edf4f5;
+  color: #203e4b;
+  border: 1px solid #b9cdd2;
+  border-radius: 12px;
+}
+.sync-strip p {
+  margin: 0.2rem 0;
+}
+.sync-strip button {
+  flex-shrink: 0;
+}
+@media (max-width: 700px) {
+  .sync-strip {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+@media print {
+  .sync-strip {
+    display: none !important;
+  }
+}
