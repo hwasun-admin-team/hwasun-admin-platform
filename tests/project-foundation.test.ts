@@ -30,3 +30,12 @@ it("verified actual count is independent from planned outline; all documents esc
  try {projectStarts[0].source="</textarea><script>bad()</script>";expect(foundationView(seed,false)).not.toContain("<script>");}
  finally {projectStarts[0].source=original;}
 });
+
+it("restores only known document hash and gives specific accessible names", () => {
+ const html=foundationView(seed,false,"#start-templates");
+ expect(html).toContain('id="start-templates" open');
+ expect(html).toContain('aria-label="공통양식·전자결재 start.md 복사"');
+ expect(html).toContain("공통양식·전자결재 start.md 원문");
+ expect(html).toContain("브라우저 배포 자산에 포함됩니다");
+ expect(foundationView(seed,false,'#start-<script>')).not.toContain('id="start-templates" open');
+});

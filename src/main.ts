@@ -1,4 +1,4 @@
-import { foundationView } from "./project-foundation";
+import { foundationView, startIdFromHash } from "./project-foundation";
 import { decisionView } from "./decision-view";
 import { clearConfirmedDraft } from "./draft-lifecycle";
 import { DraftRecovery } from "./draft-recovery";
@@ -286,7 +286,7 @@ function clearPrivateView() {
   requestIds.clear();
 }
 function render() {
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="${escape(pageUrl(window.location.href, "안내"))}" class="brand" aria-label="공동제작실 시작 화면">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode ? `<details class="account-drawer" ${!connected ? "open" : ""}><summary>계정 · 프로젝트 ${connected ? "· " + escape(roleLabel(cloud?.role || "")) : "· 로그인 확인"}</summary>${authPanel()}</details>` : ""}${cloudMode && (connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${({ "사업 설계 · start.md": () => foundationView(state, cloudMode && connected), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="${escape(pageUrl(window.location.href, "안내"))}" class="brand" aria-label="공동제작실 시작 화면">화순<span>장애인평생교육원 · 공동제작실</span></a><label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label></header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode ? `<details class="account-drawer" ${!connected ? "open" : ""}><summary>계정 · 프로젝트 ${connected ? "· " + escape(roleLabel(cloud?.role || "")) : "· 로그인 확인"}</summary>${authPanel()}</details>` : ""}${cloudMode && (connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${({ "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
   bind();
   if (saving) lockMutationControls();
 }
@@ -574,7 +574,18 @@ window.addEventListener("popstate", () => {
   tab = pageFromUrl(window.location.href);
   selected = "";
   render();
-  document.querySelector<HTMLElement>("#main")!.focus();
+  const start = tab === "사업 설계 · start.md" ? startIdFromHash(window.location.hash) : "";
+  const focus = start ? document.querySelector<HTMLElement>(`#start-${start} > summary`) : document.querySelector<HTMLElement>("#main");
+  focus?.focus();
+});
+window.addEventListener("hashchange", () => {
+  if (tab !== "사업 설계 · start.md") return;
+  const id = startIdFromHash(window.location.hash);
+  const detail = id ? document.getElementById(`start-${id}`) : null;
+  if (detail instanceof HTMLDetailsElement) {
+    detail.open = true;
+    detail.querySelector("summary")?.focus();
+  }
 });
 function bind() {
   const brand = document.querySelector<HTMLAnchorElement>(".brand");
@@ -950,8 +961,14 @@ function bind() {
   }
   document.querySelectorAll<HTMLAnchorElement>("[data-open-start]").forEach(link => {
     link.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      const detail = document.getElementById(`start-${link.dataset.openStart}`);
+      const id = startIdFromHash(link.hash);
+      if (!id) return;
+      const url = new URL(pageUrl(window.location.href, "사업 설계 · start.md"));
+      url.hash = `start-${id}`;
+      if (url.href !== window.location.href) history.pushState(null, "", url.href);
+      const detail = document.getElementById(`start-${id}`);
       if (!(detail instanceof HTMLDetailsElement)) return;
       detail.open = true;
       detail.querySelector("summary")?.focus();
