@@ -76,6 +76,7 @@ export function departmentFor(page: string) {
   );
 }
 export const workspacePages = [
+  "내 계정", "계정 생성", "프로젝트 권한 안내",
   "안내",
   ...departments.flatMap((d) => [d.home, ...d.children]),
 ];

@@ -1,6 +1,9 @@
 import { authCallbackContext } from "./auth-callback";
 export const viewRoutes: Record<string, string> = {
   home: "안내",
+  account: "내 계정",
+  signup: "계정 생성",
+  permissions: "프로젝트 권한 안내",
   control: "관리 업무실",
   development: "개발 업무실",
   approvals: "결재 업무실",

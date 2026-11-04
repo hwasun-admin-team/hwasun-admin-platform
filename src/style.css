@@ -1446,3 +1446,35 @@ summary {
 .project-start { scroll-margin-top: 1rem; }
 .project-start textarea { width: 100%; min-width: 0; font: inherit; line-height: 1.6; }
 @media(max-width: 760px) { .foundation-tree { grid-template-columns: 1fr; } }
+
+/* Account functions have a dedicated route; work surfaces stay task-focused. */
+.account-nav { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; }
+.account-state { font-size:.85rem; color:#475569; padding:.35rem .6rem; background:#edf2f7; border-radius:2rem; }
+.account-page { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:3rem; max-width:1050px; margin:2rem auto; align-items:start; }
+.account-page h1,.welcome-page h1 { font-size:clamp(2rem,4vw,3.3rem); line-height:1.3; letter-spacing:-.04em; }
+.account-page .auth-panel { margin:0; padding:1.7rem; }
+.account-steps { padding-left:1.4rem; line-height:2.3; color:#475569; }
+.welcome-page { padding:clamp(1rem,4vw,3rem); }
+.role-overview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1rem; margin:2.5rem 0; }
+.role-overview article { padding:1.3rem; background:#fff; border:1px solid #dce4ec; border-radius:14px; }
+.permissions-page { max-width:900px; margin:auto; }
+.permissions-page dt { font-weight:700; margin-top:1.2rem; }
+.permissions-page dd { margin:.4rem 0 1rem; }
+.access-gate { max-width:640px; margin:2rem auto; }
+@media(max-width:760px) { .account-page,.role-overview { grid-template-columns:1fr; gap:1rem; } .account-nav { width:100%; } .account-page { margin:1rem 0; } }
+.account-nav { border:0; padding:0; justify-content:flex-end; }
+.account-nav a { padding:.55rem .8rem; border-radius:8px; text-decoration:none; font-weight:650; }
+.account-nav a:hover { background:#e3efec; }
+.account-nav a.primary { color:white; background:#176b5a; }
+.account-page form { display:grid; grid-template-columns:1fr; gap:.8rem; }
+.account-page form > label { display:grid; gap:.4rem; }
+.account-page form > .remember-email { display:flex; flex-direction:row; justify-content:flex-start; align-items:center; gap:.5rem; }
+.account-page input[type=checkbox] { width:1.1rem; height:1.1rem; margin:0; }
+.account-page form > button[type=submit] { width:100%; }
+.account-page #forget-email,.account-page #toggle-password { justify-self:start; }
+@media(max-width:760px) {
+  .site-header:has(.account-nav) { flex-wrap:wrap; }
+  .account-nav { justify-content:flex-start; }
+  .account-page h1 { font-size:1.8rem; }
+  .account-steps { display:none; }
+}

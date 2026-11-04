@@ -7,11 +7,12 @@ export async function goTo(page: Page, name: string) {
   } else await page.locator(`[data-go="${name}"]`).first().click();
 }
 export async function revealAccount(page: Page) {
-  const drawer = page.locator(".account-drawer");
-  if ((await drawer.count()) && (await drawer.getAttribute("open")) === null)
-    await drawer.locator(":scope > summary").click();
+  if (!(await page.locator(".auth-panel").count()))
+    await page.locator('.account-nav [data-go="내 계정"]').click();
 }
 export async function chooseProject(page: Page, id: string) {
+  const previous = new URL(page.url()).searchParams.get("view");
   await revealAccount(page);
   await page.getByLabel("프로젝트 선택").selectOption(id);
+  if (previous && previous !== "account" && previous !== "signup") await page.goBack();
 }
