@@ -235,3 +235,17 @@ test("project outline opens actual start document with keyboard focus", async ({
   await expect(page.locator("#start-templates")).toHaveAttribute("open", "");
   await expect(page.getByRole("button", { name: "공통양식·전자결재 start.md 복사", exact: true })).toBeVisible();
 });
+
+
+test("preserved AI development guide supports direct URL and workspace navigation", async ({ page }) => {
+  await page.goto("/?view=ai-development");
+  await expect(page.getByRole("heading", { name: "AI 공동개발 시작", exact: true })).toBeVisible();
+  await expect(page.locator(".development-start")).toContainText("AI 실행은 아직 연결되지 않았습니다");
+  await page.reload();
+  await expect(page.locator(".development-source")).toContainText("codex/admin-foundation");
+  await goTo(page, "작업 보드");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "AI 공동개발 시작", exact: true })).toBeVisible();
+  await page.locator('.development-start [data-go="제안·검수"]').first().click();
+  await expect(page).toHaveURL(/view=feedback/);
+});

@@ -1478,3 +1478,6 @@ summary {
   .account-page h1 { font-size:1.8rem; }
   .account-steps { display:none; }
 }
+
+
+.development-entry,.development-source{padding:20px;border:1px solid #aac8bd;border-radius:12px;background:#edf7f2;margin:20px 0}.development-start ol{padding-left:24px}.development-start li{margin:12px 0;line-height:1.65;overflow-wrap:anywhere}.development-start p{line-height:1.65}.development-start .department-grid button{display:grid;gap:8px;text-align:left;padding:18px}.development-start a{overflow-wrap:anywhere}.development-steps{border-left:4px solid #39725d}

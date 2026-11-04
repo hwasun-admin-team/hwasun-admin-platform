@@ -15,6 +15,13 @@ test("DB configuration missing: fail closed without copying browser demo data", 
   await page.locator("#lesson-summary").click();
   await expect(page.getByLabel("의견", { exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "의견 등록", exact: true })).toBeDisabled();
+  // Even bypassing disabled controls cannot bypass the save boundary.
+  await page.locator("#feedback-form").evaluate(form => {
+    form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input,select,textarea,button").forEach(control => control.disabled = false);
+    form.querySelector<HTMLTextAreaElement>("[name=description]")!.value = "가상 차단 검사";
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator("#notice")).toContainText("저장 불가");
   expect(
     await page.evaluate(() => localStorage.getItem("hwasun-portal-demo-v1")),
   ).toBeNull();

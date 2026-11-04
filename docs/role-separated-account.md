@@ -17,7 +17,7 @@ SupabaseRepository, migration, RLS, membership 및 실제 사용자 데이터를
 
 ## 소스와 배포
 
-`main` 대신 원격 `codex/admin-foundation`의 `1cabc7e`에서 새 `codex/role-separated-auth` 브랜치를 만들었습니다. 기존 DEV 작업과 start.md를 보존했습니다. PR #2 head `f2bb50b6c4c315d10d6edf9f8c98cfcb28cc50dc`는 별도로 fetch해 참고했으며 merge하지 않았습니다.
+`main` 대신 원격 `codex/admin-foundation`의 `1cabc7e`에서 새 `codex/role-separated-auth` 브랜치를 만들었습니다. 기존 DEV 작업과 start.md를 보존했습니다. PR #2 head `f2bb50b6c4c315d10d6edf9f8c98cfcb28cc50dc`의 기존 배포 기능을 후속 커밋에서 보존 통합했습니다. `src/development-start.ts`, 원본 단위시험과 검증 문서는 동일하게 복원하고 메뉴/주소/렌더링 및 CSS를 통합했습니다. main/base 브랜치는 merge하거나 변경하지 않았습니다. 최신 Site source `cfa16c35`와 직접 소스 비교는 Sites 인증 제한으로 하지 못했으므로, PR #2가 그 배포에 포함되었다는 부모 스레드의 확인과 GitHub 원본을 기준으로 통합했습니다.
 
 기존 Site ID `appgprj_6ae94f0251048191b9645ccf5f5eca2d` 및 `.openai/hosting.json`은 그대로입니다. get_site로 현재 audience가 public인 것을 확인했고 바꾸지 않았습니다.
 
@@ -32,3 +32,10 @@ GitHub `gh pr list`는 `Post https://api.github.com/graphql: Forbidden`으로 �
 타입 검사, 단위/PGlite 검사, 빌드 및 Chromium 모의 브라우저 검사를 실행했습니다. 최종 결과는 verification.md의 2026-11-04 기록을 따릅니다. 실제 공개 사이트의 새 배포나 실제 Supabase Auth/SMTP/RLS 다중 계정 왕복을 검증한 결과가 아닙니다.
 
 브라우저 검사에 남아 있던 이전 UI 가정도 정리했습니다: 로그인 drawer 대신 계정 주소, 모바일의 숨겨진 데스크톱 메뉴 대신 선택 메뉴, 연결 설정 누락 시 비활성 입력, 중복 ‘처리 상태’ 중 실제 편집 selector, 권한 재확인 실패 때 기존 자료 숨김. 기존 실패·격리·초안 보존 검사의 의도는 유지했습니다.
+
+
+## 후속 검증 검토
+
+초기 관리자 fixture는 한 membership만 반환하면서 프로젝트는 두 개를 반환했습니다. 2dc14b0에서는 두 번째 membership을 추가해 정합성을 맞췄으나, 후속 통합에서는 실제 어댑터의 `portal_projects.id in (membership IDs)` 요청 필터를 mock이 적용하도록 수정했습니다. 관리자 membership은 a-one 하나이며 a-two가 선택지에 없음을 추가 검증합니다. 실제 서버의 프로젝트 SELECT도 membership 기반 RLS입니다. 이것은 원격 RLS 검증을 대체하지 않습니다.
+
+검증을 무조건 삭제하거나 모두 완화한 것은 아닙니다. 기존 UI에 의존하던 selector를 새 전용 화면으로 이동했습니다. 권한 재확인 네트워크 실패 후 자료 유지 기대값은 기존 `hideAfterReadFailure`의 격리 동작에 맞춰 자료가 숨겨지는지 검사하도록 강화했습니다. 설정 누락 시험은 비활성 입력 확인에 더해 DOM에서 비활성화를 풀고 submit을 발생시켜도 ‘저장 불가’와 localStorage 미기록을 검증합니다. 일반 필터 대신 실제 처리 상태 편집 selector를 지정했고, 숨겨진 데스크톱 메뉴 대신 모바일 선택 메뉴에서 키보드 Enter를 시험합니다. PKCE 시험은 인증 URL 제거와 일반 query/hash 보존을 그대로 검사하며, 폼이 모든 페이지에 있다는 가정만 헤더 계정 진입 존재로 바꿨습니다.

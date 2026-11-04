@@ -32,3 +32,8 @@
 ## 2026-11-04 — 계정 진입과 프로젝트 관리자 안내 분리
 
 `codex/admin-foundation`의 최신 원격 `1cabc7e`에서 파생한 별도 브랜치에서 구현. 기존 start 문서와 업무실 작업을 보존. 계정/가입 주소, 방문자 시작 화면, 헤더 계정 메뉴, 프로젝트 관리자에게만 보이는 범위 안내를 추가. 조직 전체 관리자나 권한 부여 API를 가장하지 않으며 DB와 실제 회원 권한은 불변. 실제 결과/배포 중단 이유는 [변경 기록](../role-separated-account.md), 검사 결과는 [verification](../verification.md) 참조.
+
+
+## 2026-11-04 — 기존 배포 AI 안내 보존 통합
+
+부모 검토에서 발견한 PR #2 누락을 수정. f2bb50b6의 모듈/시험/문서를 동일하게 복원하고 main/CSS/route 충돌은 양쪽 기능 보존으로 해결. 관리자 fixture에 실제 id 필터와 비회원 프로젝트 선택지 제외 검사를 반영. 최종 전체 typecheck/test(174)/build/auth-ui(32)/e2e(44)/cloud-ui(1)/production-ui(1) 통과. main/base merge 및 배포 없음. 직접 Site source 비교 제한은 verification에 기록.

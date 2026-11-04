@@ -97,11 +97,14 @@ async function mock(
               { project_id: `${active}-two`, role: "reviewer" },
             ],
       );
-    if (path === "/rest/v1/portal_projects")
+    if (path === "/rest/v1/portal_projects") {
+      // Match the repository's PostgREST id=in.(membership IDs) filter.
+      const requestedIds = (url.searchParams.get("id") || "").slice(4, -1).split(",");
       return ok([
         { id: `${active}-one`, name: `${active.toUpperCase()} 첫 프로젝트` },
         { id: `${active}-two`, name: `${active.toUpperCase()} 둘째 프로젝트` },
-      ]);
+      ].filter(project => requestedIds.includes(project.id)));
+    }
     if (path === "/rest/v1/portal_tasks") {
       const captured = active,
         project = url.searchParams.get("project_id")?.replace("eq.", "");
@@ -1085,11 +1088,13 @@ for (const mobile of [false, true]) {
 test('verified coordinator sees scoped permission screen without mutation controls', async ({ page }) => {
   await mock(page);
   await page.route(`${origin}/rest/v1/portal_memberships*`, route => route.fulfill({
-    contentType: 'application/json', body: JSON.stringify([{project_id:'a-one',role:'coordinator'},{project_id:'a-two',role:'reviewer'}])
+    contentType: 'application/json', body: JSON.stringify([{project_id:'a-one',role:'coordinator'}])
   }));
   await page.goto('/?view=account');
   await login(page, 'a@example.invalid');
   await chooseProject(page, 'a-one');
+  await expect(page.locator('#project-select option')).toHaveCount(2);
+  await expect(page.locator('#project-select option[value="a-two"]')).toHaveCount(0);
   await page.locator('.account-nav [data-go="프로젝트 권한 안내"]').click();
   await expect(page.getByRole('heading', {name:'프로젝트 권한 안내',exact:true})).toBeVisible();
   await expect(page.getByText('회원 권한 부여 · 변경 준비 중')).toBeVisible();

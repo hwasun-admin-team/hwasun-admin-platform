@@ -1,3 +1,26 @@
+# PR #2 보존 통합 후 최종 전체 검사 — 2026-11-04
+
+최종 통합 코드와 수정된 fixture에서 아래 전체 명령을 실행해 모두 통과했습니다. 아래 이전 ‘부분 재검증’ 기록은 이전 커밋의 이력이며 현재 결과는 이 절을 따릅니다.
+
+| 검사 | 결과 |
+| --- | --- |
+| `npm run typecheck` | 통과 (최종 시험 수정 후 재확인 포함) |
+| `npm test` | 32개 파일, 174/174 통과 |
+| `npm run build` | 통과, 81개 모듈 변환 |
+| `npm run test:auth-ui` | 전체 32/32 통과 |
+| `npm run test:e2e` | 전체 44/44 통과 (desktop/mobile) |
+| `npm run test:cloud-ui` | 1/1 통과 |
+| `npm run test:production-ui` | 1/1 통과 |
+| `git diff --check` 및 충돌 표식/미해결 index 검사 | 통과 |
+
+PR #2 `f2bb50b6c4c315d10d6edf9f8c98cfcb28cc50dc`의 `src/development-start.ts`, `tests/development-start.test.ts`, `docs/mixed-development-verification.md`는 원본과 diff가 없습니다. 메뉴와 주소는 기존 안내에 신규 계정 주소를 더한 상태이며 main 렌더링/CSS 충돌은 양쪽 기능을 보존하도록 통합했습니다. 새 브라우저 회귀 2개는 AI 안내의 직접 주소, 새로고침, 뒤로가기, 의견 화면 연결을 검증합니다.
+
+관리자 fixture는 실제 PostgREST 프로젝트 ID 필터를 적용합니다. membership은 a-one 하나이고 a-two는 선택지에 없다는 검증을 추가했습니다. 연결 누락 시험은 비활성 입력을 강제로 활성화하고 submit해도 저장이 차단되며 localStorage가 비어 있음을 확인합니다. 기존 시험 변경의 근거는 [검토 기록](role-separated-account.md#후속-검증-검토)에 정리했습니다.
+
+DB/RLS/Auth 설정 및 실제 사용자 권한은 변경하지 않았습니다. 실계정·SMTP·원격 다중 사용자 검증은 여전히 미실행입니다. 최신 공개 Site source cfa16c35와의 직접 비교는 인증 제한으로 미실행이며, 부모 스레드가 확인한 PR #2 포함 사실 및 GitHub 원본을 근거로 보존 통합했습니다. 배포·main/base merge는 하지 않았습니다.
+
+---
+
 # 계정 분리 변경 검사 — 2026-11-04
 
 - `npm run typecheck`, `npm run build`, `git diff --check`: 통과.
