@@ -10,10 +10,7 @@ test("manager guides developer, versions feedback and resolves decisions without
   });
   await page.goto("/");
   const storage = await page.evaluate(() => JSON.stringify(localStorage));
-  await page
-    .getByRole("button", { name: "분야별 공동개발", exact: true })
-    .focus();
-  await page.keyboard.press("Enter");
+  await goTo(page, "분야별 공동개발", true);
   await page
     .getByLabel("가상 분야 담당", { exact: true })
     .selectOption("가상 담당자 C");

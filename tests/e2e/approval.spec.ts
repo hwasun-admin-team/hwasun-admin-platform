@@ -96,10 +96,7 @@ test("new lesson supports keyboard, escaped text, photo placeholder and A4-only 
   page,
 }) => {
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "전자결재 체험", exact: true })
-    .focus();
-  await page.keyboard.press("Enter");
+  await goTo(page, "전자결재 체험", true);
   await page
     .getByRole("button", { name: "가상 교육일지 만들기", exact: true })
     .click();
