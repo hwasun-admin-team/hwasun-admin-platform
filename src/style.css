@@ -1434,3 +1434,15 @@ summary {
 }
 
 .feedback-full-text p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.foundation-root { padding: 1.5rem; background: #203e4b; color: white; border-radius: 12px; display: grid; gap: .5rem; text-align: center; }
+.foundation-tree { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; padding: 1rem 0; list-style: none; }
+.foundation-tree > li { border-top: 5px solid #326e68; padding: 1rem; background: #edf5f3; border-radius: 8px; }
+.foundation-tree > li:nth-child(2) { border-color: #825216; background: #fff4df; }
+.foundation-tree > li:nth-child(3) { border-color: #5e5790; background: #f2eff9; }
+.foundation-tree ul { list-style: none; padding: 0; border-left: 2px solid #65746e; }
+.foundation-tree li li { padding: .5rem 0 .5rem 1rem; display: grid; }
+.foundation-tree a { min-height: 44px; display: flex; align-items: center; font-weight: 700; color: #203e4b; }
+.project-start { scroll-margin-top: 1rem; }
+.project-start textarea { width: 100%; min-width: 0; font: inherit; line-height: 1.6; }
+@media(max-width: 760px) { .foundation-tree { grid-template-columns: 1fr; } }

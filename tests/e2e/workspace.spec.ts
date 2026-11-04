@@ -222,3 +222,12 @@ test("unfinished dashboard queues reset unrelated previous filters", async ({ pa
   await expect(page.locator("#task-query")).toHaveValue("");
   await expect(page.locator("#unfinished-task-filter")).toBeChecked();
 });
+
+test("project outline opens actual start document with keyboard focus", async ({ page }) => {
+  await page.goto("/?view=foundation");
+  await expect(page.getByRole("heading", { name: "사업 설계 · start.md", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "공통양식·전자결재", exact: true }).press("Enter");
+  await expect(page.locator("#start-templates")).toHaveAttribute("open", "");
+  await expect(page.locator("#start-templates > summary")).toBeFocused();
+  await expect(page.locator('[data-start-source="templates"]')).toHaveValue(/웹 공동 편집·DB 저장은 아직 없습니다/);
+});

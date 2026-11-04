@@ -9,6 +9,7 @@ export const viewRoutes: Record<string, string> = {
   participation: "참여 업무실",
   dashboard: "책임자 대시보드",
   decisions: "결정사항",
+  foundation: "사업 설계 · start.md",
   roadmap: "로드맵",
   tasks: "작업 보드",
   feedback: "제안·검수",

@@ -25,7 +25,7 @@ export const departments = [
     icon: "⌘",
     home: "개발 업무실",
     description: "담당 작업 · 로드맵 · 의견",
-    children: ["로드맵", "작업 보드", "제안·검수"],
+    children: ["사업 설계 · start.md", "로드맵", "작업 보드", "제안·검수"],
     areas: ["collaboration", "security"],
     keywords: ["공동", "기반", "DB", "권한"],
   },

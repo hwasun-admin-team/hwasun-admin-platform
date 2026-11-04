@@ -1,0 +1,18 @@
+import access from "../projects/access/start.md?raw";
+import roadmap from "../projects/roadmap/start.md?raw";
+import templates from "../projects/templates/start.md?raw";
+import education from "../projects/education/start.md?raw";
+import inventory from "../projects/inventory/start.md?raw";
+import operations from "../projects/operations/start.md?raw";
+import type { State } from "./model";
+const esc = (text: string) => text.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]!);
+export const projectStarts = [
+{id:'access',title:'가입·권한 기반',phase:'공통 기반',purpose:'인증된 신규 참여자는 공개용으로 정리한 로드맵만 보고, 승인된 분야만 접근합니다.',source:access},
+{id:'roadmap',title:'마인드맵·공동 계획',phase:'공통 기반',purpose:'프로젝트 → 하위 사업 → 단계 → 작업의 관계와 기한을 한눈에 이해합니다.',source:roadmap},
+{id:'templates',title:'공통양식·전자결재',phase:'1차 개발',purpose:'파일 전달을 넘어 기준 양식의 버전·작성·검토·승인을 연결합니다.',source:templates},
+{id:'education',title:'교육기록·제출 현황',phase:'1차 개발',purpose:'프로그램별 일지와 사진을 제출하고 누락을 빠짐없이 확인합니다.',source:education},
+{id:'inventory',title:'물품·바코드 재고',phase:'후속 계획',purpose:'관·항·목으로 분류한 물품의 입고와 출고를 빠르고 정확하게 기록합니다.',source:inventory},
+{id:'operations',title:'운영 전환·품질',phase:'공통 기반',purpose:'개발 협업 공간과 실제 기관 운영 서비스를 구분해 안전하게 전환합니다.',source:operations}];
+export function foundationView(state: State, sharedVerified: boolean): string {
+  return `<section class="foundation"><h1>사업 설계 · start.md</h1><p class="lead">1차는 전자결재와 교육일지. 기반을 먼저 갖추고 재고관리로 넓힙니다.</p><p class="callout">설계 나무입니다. 일정은 미정이며 실제 사업 배정·진척을 나타내지 않습니다. 현재 사이트의 권한·공개 범위는 바뀌지 않았습니다.</p><div class="foundation-root"><strong>화순 행정서비스 통합망</strong><span>DEV 공동제작 → 검증 → 별도 운영 전환</span></div><ol class="foundation-tree">${["공통 기반","1차 개발","후속 계획"].map(phase=>`<li><h2>${phase}</h2><ul>${projectStarts.filter(p=>p.phase===phase).map(p=>`<li><a href="#start-${p.id}" data-open-start="${p.id}">${esc(p.title)}</a><small>목표 기한: 미정</small></li>`).join("")}</ul></li>`).join("")}</ol><section class="card"><h2>실제 공용 작업</h2><p>${sharedVerified ? `조회한 작업 ${state.tasks.length}개. 기존 단계·상태 편집은 저장되지만 위 사업의 정식 배정이나 날짜 저장은 아직 없습니다.` : "로그인·프로젝트 권한을 확인한 뒤 실제 공용 작업을 조회합니다. 설계 문서에 내부 작업 자료를 넣지 않습니다."}</p><button data-go="로드맵">공용 작업 로드맵 열기</button></section><h2>하위 사업 시작 문서</h2><p>원문 읽기·복사만 제공합니다. 웹 편집·공동 저장·자동 배포는 아닙니다.</p>${projectStarts.map(p=>`<details class="card project-start" id="start-${p.id}"><summary>${esc(p.title)} · ${p.phase}</summary><p>${esc(p.purpose)}</p><p><small>저장소 경로: projects/${p.id}/start.md · 배포 시점 사본</small></p><label>start.md 원문<textarea readonly rows="18" data-start-source="${p.id}">${esc(p.source)}</textarea></label><button type="button" data-copy-start="${p.id}">start.md 복사</button><p role="status" data-start-notice="${p.id}"></p></details>`).join("")}</section>`;
+}
