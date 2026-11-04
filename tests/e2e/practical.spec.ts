@@ -1,0 +1,145 @@
+import { expect, test } from "@playwright/test";
+import { goTo } from "../ui-navigation";
+
+const areas = [
+  ["budget", "예산 업무실", "예산·회계"],
+  ["education", "교육 업무실", "교육운영"],
+  ["instructors", "강사 업무실", "강사·지급"],
+  ["meals", "급간식 업무실", "급간식"],
+  ["approvals", "결재 업무실", "내부행정"],
+  ["inventory", "물품 업무실", "물품·구매"],
+  ["evaluation", "평가 업무실", "평가·성과"],
+  ["development", "개발 업무실", "공동개발·서식"],
+];
+test("all practical areas expose scoped capabilities, timeline panels, active context and responsive layout", async ({
+  page,
+}) => {
+  await page.goto("/");
+  for (const [route, home, name] of areas) {
+    await goTo(page, home);
+    await expect(page).toHaveURL(new RegExp(`view=${route}`));
+    await expect(
+      page.getByRole("heading", { name, exact: true }),
+    ).toBeVisible();
+    await expect(page.locator(".workflow-track [role=tab]")).toHaveCount(5);
+    await expect(
+      page.locator(".workflow-track [aria-selected=true]"),
+    ).toHaveCount(1);
+    await expect(page.locator(".area-tabs [aria-current=page]")).toHaveText(
+      "업무 흐름",
+    );
+    await expect(page.locator(".workflow-banner")).toContainText(
+      "실제 완료 상태 아님",
+    );
+    await expect(page.locator(".pending-capabilities")).toContainText("미구현");
+    await expect(page.locator(".pending-capabilities button")).toHaveCount(0);
+    if (await page.locator("#workspace-route").isVisible())
+      await expect(page.locator("#workspace-route")).toHaveValue(home);
+    else
+      await expect(
+        page.locator(`.practical-nav > [data-go="${home}"]`),
+      ).toHaveAttribute("aria-current", "page");
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+});
+test("workflow keyboard tabs change actual panel and survive refresh, direct URL and history", async ({
+  page,
+}) => {
+  await page.goto("/?view=education#step-education-2");
+  const tabs = page.locator(".workflow-track [role=tab]");
+  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel")).toContainText("수강배정");
+  await tabs.nth(1).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tabs.nth(2)).toBeFocused();
+  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel")).toContainText("휴강·보강");
+  await expect(page.getByRole("tabpanel")).toHaveAttribute(
+    "aria-labelledby",
+    "step-tab-education-3",
+  );
+  await page.locator(".skip").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main")).toBeFocused();
+  await expect(page).toHaveURL(/#step-education-3$/);
+  await page.reload();
+  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
+  await page.goBack();
+  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  await page.goForward();
+  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
+  await tabs.nth(2).focus();
+  await page.keyboard.press("End");
+  await expect(tabs.nth(4)).toBeFocused();
+  await page.reload();
+  await expect(tabs.nth(4)).toHaveAttribute("aria-selected", "true");
+  const bounds = await tabs.nth(4).evaluate(el => ({tab:el.getBoundingClientRect().right,strip:el.parentElement!.getBoundingClientRect().right}));
+  expect(bounds.tab).toBeLessThanOrEqual(bounds.strip + 1);
+  await tabs.nth(4).focus();
+  await page.keyboard.press("Home");
+  await expect(tabs.nth(0)).toBeFocused();
+  expect(
+    await tabs
+      .nth(0)
+      .evaluate(
+        (el) =>
+          getComputedStyle(el.querySelector("strong")!).textDecorationLine,
+      ),
+  ).toContain("underline");
+});
+test("enrollment, documents and travel are explicit topics and link to actual source documents", async ({
+  page,
+}) => {
+  for (const [view, title, text] of [
+    ["enrollment", "교육생·배정", "중도변경"],
+    ["documents", "결재·공문", "재상신"],
+    ["travel", "출장·복무", "연차"],
+  ]) {
+    await page.goto(`/?view=${view}`);
+    await expect(
+      page.getByRole("heading", { name: title, exact: true, level: 1 }),
+    ).toBeVisible();
+    await expect(page.locator(".workflow-heading")).toContainText(text);
+    await expect(page.locator(".area-tabs [aria-current=page]")).toHaveText(
+      title,
+    );
+  }
+  await page.locator("[data-workflow-start=templates]").click();
+  await expect(page).toHaveURL(/view=foundation#start-templates/);
+  await expect(page.locator("#start-templates")).toHaveAttribute("open", "");
+  await expect(page.locator("#start-templates > summary")).toBeFocused();
+  await expect(page.locator("[data-start-source=templates]")).toContainText(
+    "상태:",
+  );
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "출장·복무", exact: true }),
+  ).toBeVisible();
+});
+test("home separates operational design from development data and retains working guide actions", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".practical-grid > button")).toHaveCount(7);
+  await expect(page.locator(".practical-grid > button").first()).toContainText(
+    "예산·회계",
+  );
+  await expect(page.locator(".home-guidance")).toContainText(
+    "연결되지 않았습니다",
+  );
+  await expect(page.locator(".development-counts")).toContainText("개발 작업");
+  await page.locator('.home-development [data-go="AI 공동개발 시작"]').click();
+  await expect(
+    page.getByRole("heading", { name: "AI 공동개발 시작", exact: true }),
+  ).toBeVisible();
+  await goTo(page, "결재 업무실");
+  await page.locator('.workflow-actions [data-go="전자결재 체험"]').click();
+  await expect(page.locator(".approval-demo")).toBeVisible();
+  await expect(page.locator(".area-tabs [aria-current=page]")).toHaveText(
+    "전자결재 체험",
+  );
+});

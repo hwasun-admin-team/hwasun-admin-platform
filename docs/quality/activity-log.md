@@ -37,3 +37,8 @@
 ## 2026-11-04 — 기존 배포 AI 안내 보존 통합
 
 부모 검토에서 발견한 PR #2 누락을 수정. f2bb50b6의 모듈/시험/문서를 동일하게 복원하고 main/CSS/route 충돌은 양쪽 기능 보존으로 해결. 관리자 fixture에 실제 id 필터와 비회원 프로젝트 선택지 제외 검사를 반영. 최종 전체 typecheck/test(174)/build/auth-ui(32)/e2e(44)/cloud-ui(1)/production-ui(1) 통과. main/base merge 및 배포 없음. 직접 Site source 비교 제한은 verification에 기록.
+
+
+## 2026-11-04 — 실무 중심 업무 홈과 단계별 흐름
+
+44aa84c에서 별도 DEV 브랜치 `codex/practical-workspace-ux`로 구현. 전달된 35개 자료 비식별 구조와 start.md 6개를 예산 우선 7개 실무 영역 및 분리된 공동개발 영역에 대응. 교육생·배정/결재·공문/출장·복무 하위 주소와 단계별 실제 ARIA 탭·입력/검토/출력/역할 패널을 추가. 미구현/가상 시연/연결 개발 기능을 구분하고 실제 업무 수치를 만들지 않음. 조회 중 모바일 메뉴 선택 보존 및 본문 바로가기의 단계 URL 보존 수정. 최종 전체 typecheck/test(181)/build/auth-ui(33)/e2e(52)/cloud-ui(1)/production-ui(1) 통과. 변경 이유·중간 실패·시각 QA·미실시 검사는 verification, start 대응은 practical-workspace-mapping에 기록. DB/RLS/개인정보/hosting 설정 변경 없음. 배포 없이 정상 DEV push 인계.

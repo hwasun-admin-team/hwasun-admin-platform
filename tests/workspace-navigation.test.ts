@@ -1,3 +1,4 @@
+import { practicalAreas } from "../src/practical-workspace";
 import { expect, it } from "vitest";
 import {
   departments,
@@ -30,9 +31,9 @@ it("navigation has mobile options and color-independent text and symbols", () =>
   const html = workspaceNavigation("샘플 검토");
   expect(html).toContain('id="workspace-route"');
   expect(html).toContain('aria-current="page"');
-  for (const d of departments) {
+  for (const d of practicalAreas) {
     expect(html).toContain(d.name);
-    expect(html).toContain(`dept-${d.id}`);
+    expect(html).toContain(`area-${d.id}`);
     expect(html).toContain(d.icon);
   }
   expect(new Set(workspacePages).size).toBe(workspacePages.length);
@@ -42,7 +43,7 @@ it("never displays private counters or titles before project data load", () => {
   s.tasks[0].title = "PRIVATE 사업 방향";
   expect(workspaceStart(s, true, false, "coordinator")).toContain("조회 전");
   expect(workspaceStart(s, true, false, "coordinator")).not.toContain(
-    "<strong>5</strong>",
+    "<dd>5</dd>",
   );
   expect(departmentWorkspace("관리 업무실", s, true, false)).not.toContain(
     "PRIVATE",

@@ -1100,3 +1100,23 @@ test('verified coordinator sees scoped permission screen without mutation contro
   await expect(page.getByText('회원 권한 부여 · 변경 준비 중')).toBeVisible();
   await expect(page.locator('.permissions-page input,.permissions-page select,.permissions-page button')).toHaveCount(0);
 });
+
+test('mobile destination survives an asynchronous shared-data rerender', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mock(page);
+  await page.goto('/?view=account');
+  await login(page, 'a@example.invalid');
+  await chooseProject(page, 'a-one');
+  await goTo(page, '로드맵');
+  await expect(page.locator('#refresh-shared')).toBeEnabled();
+  api.hold();
+  await page.locator('#refresh-shared').click();
+  await expect(page.locator('#refresh-shared')).toBeDisabled();
+  await page.locator('#workspace-route').selectOption('예산 업무실');
+  api.release();
+  await expect(page.locator('#refresh-shared')).toBeEnabled();
+  await expect(page.locator('#workspace-route')).toHaveValue('예산 업무실');
+  await page.locator('#workspace-go').click();
+  await expect(page.getByRole('heading', { name: '예산·회계', exact: true })).toBeVisible();
+  expect(api.unexpected).toEqual([]);
+});

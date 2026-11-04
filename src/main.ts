@@ -1,3 +1,4 @@
+import { areaFor, areaTabs, isWorkflowPage } from "./practical-workspace";
 import { developmentStart } from "./development-start";
 import { foundationView, startIdFromHash } from "./project-foundation";
 import { decisionView } from "./decision-view";
@@ -105,6 +106,7 @@ let state: State = cloudMode ? emptyState() : structuredClone(seed),
   identity = "검수 참여자",
   writable = !cloudMode,
   busy = false;
+let pendingWorkspacePage = "";
 const tabs = [
   "안내",
   "설명회 · 참여 분야",
@@ -298,12 +300,20 @@ function specialView(): string | undefined {
     if (!cloudMode || !connected || cloud?.role !== "coordinator") return `<section class="card access-gate"><h1>관리자 전용 화면</h1><p>선택한 프로젝트의 관리자 권한을 확인한 뒤 이용할 수 있습니다.</p><button data-go="내 계정">내 계정 확인</button><button data-go="안내">업무 시작</button></section>`;
     return `<section class="permissions-page"><p class="eyebrow">PROJECT ADMINISTRATION</p><h1>프로젝트 권한 안내</h1><p>현재 프로젝트: <strong>${escape(cloud.projects.find(p => p.id === cloud?.projectId)?.name || "")}</strong></p><p>현재 관리 범위는 이 프로젝트입니다. 서비스 전체 관리자 역할은 아직 제공하지 않습니다.</p><div class="card"><h2>역할별 접근 기준</h2><dl><dt>전체 관리자 · 프로젝트 범위</dt><dd>공동 작업과 결정사항 관리</dd><dt>개발 담당자</dt><dd>개발 작업과 의견 처리</dd><dt>검토 참여자</dt><dd>자료 검토 및 본인 의견 등록</dd></dl></div><aside class="callout"><h2>회원 권한 부여 · 변경 준비 중</h2><p>현재 서버는 본인의 회원 권한 조회만 허용합니다. 회원 목록 조회와 권한 변경 API가 없어 이 화면에서 권한을 부여하거나 취소할 수 없습니다.</p><p>확인된 사용자와 프로젝트를 대상으로 한 관리자 절차, 변경 감사기록 및 서버 검증이 준비되어야 활성화할 수 있습니다.</p></aside></section>`;
   }
-  if (cloudMode && tab === "안내" && !connected) return `<section class="welcome-page"><p class="eyebrow">HWASUN · DEVELOPMENT WORKSPACE</p><h1>함께 만드는<br>화순 행정서비스</h1><p>계획부터 개발, 검토까지 한 공간에서 이어갑니다.</p><div class="row"><button class="primary" data-go="내 계정">${authUserId ? "내 프로젝트 확인" : "로그인하고 시작"}</button>${!authUserId ? '<button data-go="계정 생성">계정 만들기</button>' : ""}<button data-go="설명회 · 참여 분야">참여 안내 보기</button></div><div class="role-overview"><article><h2>검토 참여자</h2><p>화면을 살펴보고 개선 의견을 남깁니다.</p></article><article><h2>개발 담당자</h2><p>담당 작업과 검수 결과를 함께 확인합니다.</p></article><article><h2>프로젝트 관리자</h2><p>진행 현황과 결정할 일을 관리합니다.</p></article></div><p class="muted">가상자료 전용 개발 공간 · 실제 교육생 정보는 입력하지 마세요.</p></section>`;
+
   return undefined;
 }
 function render() {
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="${escape(pageUrl(window.location.href, "안내"))}" class="brand" aria-label="공동제작실 시작 화면">화순<span>장애인평생교육원 · 공동제작실</span></a>${cloudMode ? accountNavigation() : `<label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label>`}</header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${departmentFor(tab)?.name || "업무 시작"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode && !["내 계정", "계정 생성", "프로젝트 권한 안내"].includes(tab) && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="${escape(pageUrl(window.location.href, "안내"))}" class="brand" aria-label="공동제작실 시작 화면">화순<span>장애인평생교육원 · 공동제작실</span></a>${cloudMode ? accountNavigation() : `<label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label>`}</header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${areaFor(tab)?.name || departmentFor(tab)?.name || "업무 홈"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode && !["내 계정", "계정 생성", "프로젝트 권한 안내"].includes(tab) && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${areaTabs(tab)}${specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>함께 만드는 행정 · 첫 번째 개발 시제품<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}</footer>`;
   bind();
+  // Restore the selected mobile tab horizontally without moving the page vertically.
+  for (const [strip, selector] of [[".workflow-track", "[aria-selected=true]"], [".area-tabs", "[aria-current=page]"]] as const) {
+    const container = document.querySelector<HTMLElement>(strip);
+    const active = container?.querySelector<HTMLElement>(selector);
+    if (container && active && container.scrollWidth > container.clientWidth) {
+      container.scrollLeft += active.getBoundingClientRect().left - container.getBoundingClientRect().left - (container.clientWidth - active.clientWidth) / 2;
+    }
+  }
   if (saving) lockMutationControls();
 }
 
@@ -573,6 +583,7 @@ function navigateWorkspace(page: string, sampleTarget = "") {
   if (page !== tab)
     history.pushState(null, "", pageUrl(window.location.href, page));
   tab = page;
+  pendingWorkspacePage = "";
   selected =
     page === "샘플 검토" && Object.hasOwn(targets, sampleTarget)
       ? sampleTarget
@@ -588,6 +599,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 window.addEventListener("popstate", () => {
   tab = pageFromUrl(window.location.href);
+  pendingWorkspacePage = "";
   selected = "";
   render();
   const start = tab === "사업 설계 · start.md" ? startIdFromHash(window.location.hash) : "";
@@ -595,6 +607,11 @@ window.addEventListener("popstate", () => {
   focus?.focus();
 });
 window.addEventListener("hashchange", () => {
+  if (isWorkflowPage(tab)) {
+    const area = areaFor(tab);
+    if (area?.steps.some((_, i) => window.location.hash === `#step-${area.id}-${i + 1}`)) render();
+    return;
+  }
   if (tab !== "사업 설계 · start.md") return;
   const id = startIdFromHash(window.location.hash);
   const detail = id ? document.getElementById(`start-${id}`) : null;
@@ -604,6 +621,45 @@ window.addEventListener("hashchange", () => {
   }
 });
 function bind() {
+  const skip = document.querySelector<HTMLAnchorElement>(".skip");
+  if (skip) skip.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    document.getElementById("main")?.focus();
+  };
+  const currentArea = areaFor(tab);
+  const selectWorkflowStep = (index: number) => {
+    if (!currentArea || !isWorkflowPage(tab) || saving || authBusy) return;
+    const url = new URL(window.location.href);
+    url.hash = `step-${currentArea.id}-${index + 1}`;
+    if (url.href !== window.location.href) history.pushState(null, "", url.href);
+    render();
+    document.getElementById(`step-tab-${currentArea.id}-${index + 1}`)?.focus();
+  };
+  document.querySelectorAll<HTMLButtonElement>("[data-workflow-step]").forEach(button => {
+    button.onclick = () => selectWorkflowStep(Number(button.dataset.workflowStep) - 1);
+    button.onkeydown = event => {
+      if (!currentArea) return;
+      const index = Number(button.dataset.workflowStep) - 1;
+      const next = event.key === "ArrowRight" ? (index + 1) % currentArea.steps.length : event.key === "ArrowLeft" ? (index + currentArea.steps.length - 1) % currentArea.steps.length : event.key === "Home" ? 0 : event.key === "End" ? currentArea.steps.length - 1 : -1;
+      if (next >= 0) { event.preventDefault(); selectWorkflowStep(next); }
+    };
+  });
+  document.querySelectorAll<HTMLAnchorElement>("[data-workflow-start]").forEach(link => {
+    link.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (saving || authBusy) return;
+      const id = startIdFromHash(link.hash);
+      if (!id) return;
+      const url = new URL(pageUrl(window.location.href, "사업 설계 · start.md"));
+      url.hash = `start-${id}`;
+      history.pushState(null, "", url.href);
+      tab = "사업 설계 · start.md";
+      render();
+      document.querySelector<HTMLElement>(`#start-${id} > summary`)?.focus();
+    };
+  });
   const brand = document.querySelector<HTMLAnchorElement>(".brand");
   if (brand)
     brand.onclick = (event) => {
@@ -617,8 +673,11 @@ function bind() {
   const routeSelect =
     document.querySelector<HTMLSelectElement>("#workspace-route");
   const routeGo = document.querySelector<HTMLButtonElement>("#workspace-go");
-  if (routeSelect && routeGo)
+  if (routeSelect && routeGo) {
+    if (pendingWorkspacePage && workspacePages.includes(pendingWorkspacePage)) routeSelect.value = pendingWorkspacePage;
+    routeSelect.onchange = () => { pendingWorkspacePage = routeSelect.value; };
     routeGo.onclick = () => navigateWorkspace(routeSelect.value);
+  }
   document.querySelectorAll<HTMLElement>("[data-go]").forEach((button) => {
     button.onclick = (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

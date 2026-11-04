@@ -1,3 +1,4 @@
+import { practicalAreas, areaFor, isWorkflowPage, workflowView, practicalHome, topicPages } from "./practical-workspace";
 import type { State } from "./model";
 import { workstreams } from "./workstream-overview";
 const esc = (s: string) =>
@@ -78,10 +79,14 @@ export function departmentFor(page: string) {
 export const workspacePages = [
   "내 계정", "계정 생성", "프로젝트 권한 안내",
   "안내",
+  ...practicalAreas.filter(a => !departments.some(d => d.home === a.home)).map(a => a.home),
+  ...Object.keys(topicPages),
   ...departments.flatMap((d) => [d.home, ...d.children]),
 ];
 export function workspaceNavigation(page: string): string {
-  return `<aside class="workspace-sidebar"><button class="workspace-home" aria-label="업무 시작" data-go="안내" ${page === "안내" ? 'aria-current="page"' : ""}>⌂ 업무 시작</button><p class="nav-caption">업무 영역</p><nav aria-label="업무 영역별 메뉴">${departments.map((d) => `<section class="nav-department dept-${d.id}"><button class="department-name" data-go="${d.home}" ${page === d.home ? 'aria-current="page"' : ""}><span aria-hidden="true">${d.icon}</span>${d.name}</button>${d.children.map((child) => `<button class="department-child" aria-label="${child}" data-go="${child}" ${page === child ? 'aria-current="page"' : ""}>${child}${child === "전자결재 체험" || child === "분야별 공동개발" ? "<small>가상 시연</small>" : ""}</button>`).join("")}</section>`).join("")}</nav></aside><div class="mobile-workspace-nav"><label for="workspace-route">업무 영역·메뉴<select id="workspace-route"><option value="안내" ${page === "안내" ? "selected" : ""}>⌂ 업무 시작</option>${departments.map((d) => `<optgroup label="${d.name}">${[d.home, ...d.children].map((child) => `<option value="${child}" ${page === child ? "selected" : ""}>${child}</option>`).join("")}</optgroup>`).join("")}</select></label><button type="button" id="workspace-go">선택한 메뉴로 이동</button></div>`;
+ const area = areaFor(page);
+ const group = (dev:boolean) => practicalAreas.filter(a=>(a.id==='development')===dev).map(a=>`<section class="nav-department practical-nav area-${a.id} ${area?.id===a.id?'is-active-area':''}"><button class="department-name" data-go="${a.home}" ${page===a.home?'aria-current="page"':area?.id===a.id?'aria-current="location"':''}><span aria-hidden="true">${a.icon}</span>${a.name}</button>${a.children.map(child=>`<button class="department-child" aria-label="${child}" data-go="${child}" ${page===child?'aria-current="page"':''}>${child}${['전자결재 체험','분야별 공동개발'].includes(child)?'<small>가상 시연</small>':''}</button>`).join('')}</section>`).join('');
+ return `<aside class="workspace-sidebar"><button class="workspace-home" aria-label="업무 시작" data-go="안내" ${page==='안내'?'aria-current="page"':''}>⌂ 업무 홈</button><p class="nav-caption">실무 흐름 · 설계/가상 검토</p><nav aria-label="실무 업무 메뉴">${group(false)}</nav><p class="nav-caption nav-development-label">개발 협업 · 실무 운영과 별도</p><nav aria-label="개발 협업 메뉴">${group(true)}</nav></aside><div class="mobile-workspace-nav"><label for="workspace-route">업무 영역·메뉴<select id="workspace-route"><option value="안내" ${page==='안내'?'selected':''}>⌂ 업무 홈</option>${practicalAreas.map(a=>`<optgroup label="${a.id==='development'?'개발 협업 · ':''}${a.name}">${[a.home,...a.children].map(p=>`<option value="${p}" ${page===p?'selected':''}>${p===a.home?a.name:p}</option>`).join('')}</optgroup>`).join('')}${['내 계정','계정 생성','프로젝트 권한 안내'].includes(page)?`<optgroup label="계정"><option value="${page}" selected>${page}</option></optgroup>`:''}</select></label><button type="button" id="workspace-go">선택한 메뉴로 이동</button></div>`;
 }
 export function workspaceStart(
   state: State,
@@ -89,36 +94,16 @@ export function workspaceStart(
   loaded: boolean,
   role: string,
 ): string {
-  const accessible = !shared || loaded;
-  const blocked = state.tasks.filter((t) => t.blocked.trim()).length;
-  const decisionCount = state.decisions.filter((d) => !d.resolved).length;
-  const mode = shared ? "공용 자료" : "가상 체험 자료";
-  const first =
-    role === "coordinator"
-      ? {
-          page: "책임자 대시보드",
-          label: "전체 현황 확인",
-          hint: "막힌 작업과 결정할 일을 먼저 확인하세요.",
-        }
-      : role === "developer"
-        ? {
-            page: "작업 보드",
-            label: "담당 작업 찾기",
-            hint: "담당자 표기로 작업을 찾아 다음 할 일을 확인하세요.",
-          }
-        : {
-            page: "샘플 검토",
-            label: "교육일지 화면 검토",
-            hint: "가상 화면을 살펴보고 위치별 의견을 남겨 보세요.",
-          };
-  return `<section class="workspace-start"><div class="workspace-title"><div><p class="eyebrow">HWASUN · DEV WORKSPACE</p><h1>어떤 업무를 진행할까요?</h1><p>분야를 선택하면 관련 작업과 필요한 기능만 모아서 볼 수 있습니다.</p></div><span class="mode-label">${accessible ? mode : "로그인·프로젝트 확인 필요"}</span></div><div class="work-shortcuts"><article class="next-action"><h2>지금 할 일</h2><p>${first.hint}</p><button class="primary" data-go="${first.page}">${first.label} →</button></article><button class="work-stat" data-task-queue="unfinished"><span>진행 중 작업</span><strong>${accessible ? state.tasks.filter((t) => t.status !== "완료").length : "—"}</strong><small>${accessible ? mode : "조회 전"}</small></button><button class="work-stat" data-go="책임자 대시보드"><span>막힌 작업</span><strong>${accessible ? blocked : "—"}</strong><small>원인 확인하기</small></button><button class="work-stat" data-go="결정사항"><span>결정 대기</span><strong>${accessible ? decisionCount : "—"}</strong><small>내용 확인하기</small></button></div><section class="development-entry"><h2>각자의 AI로 함께 개발하기</h2><p>공용 작업을 찾고, 내 개발 도구에서 같은 GitHub 소스를 작업하는 방법을 확인하세요.</p><button class="primary" data-go="AI 공동개발 시작">AI 공동개발 시작 →</button></section><h2>업무 영역 바로가기</h2><div class="department-grid">${departments.map((d) => `<button class="department-tile dept-${d.id}" data-go="${d.home}"><span class="department-icon" aria-hidden="true">${d.icon}</span><strong>${d.name}</strong><span>${d.description}</span><small>${d.id === "approval" || d.id === "education" ? "1차 개발 범위" : d.id === "inventory" ? "후속 계획" : "공동제작 기반"} · 열기 →</small></button>`).join("")}</div><details class="context-help"><summary>처음 참여하시나요? · 사이트의 범위</summary><p>이곳은 실제 기관 업무를 처리하는 운영 프로그램이 아니라, 행정서비스를 함께 만드는 개발 작업실입니다. 공용 계획·기존 샘플 의견과 가상 시연을 구분합니다. 실제 교육생 정보는 입력하지 마세요.</p><button data-go="설명회 · 참여 분야">전체 분야와 참여 방법</button><p>GPT 구독·설치 없이 브라우저에서 설명과 검수에 참여할 수 있습니다. 계정·프로젝트 접근 승인은 별도이며, AI 대화나 코드 푸시는 자동 배포되지 않습니다.</p></details></section>`;
+  return practicalHome(state, shared, loaded, role);
 }
+
 export function departmentWorkspace(
   page: string,
   state: State,
   shared: boolean,
   loaded: boolean,
 ): string {
+  if (isWorkflowPage(page)) return workflowView(page, state, shared, loaded, typeof window === "undefined" ? "" : window.location.hash);
   const d = departmentFor(page);
   if (!d) return "";
   const visible = !shared || loaded;

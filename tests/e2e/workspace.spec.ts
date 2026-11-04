@@ -5,11 +5,11 @@ test("domain route survives refresh and back; task drafts survive in-app navigat
 }) => {
   await page.goto("/?view=education");
   await expect(
-    page.getByRole("heading", { name: "교육기록 업무실", exact: true }),
+    page.getByRole("heading", { name: "교육운영", exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "교육기록 업무실", exact: true }),
+    page.getByRole("heading", { name: "교육운영", exact: true }),
   ).toBeVisible();
   await goTo(page, "로드맵");
   await page.locator('[data-open-task="T02"]').click();
@@ -29,10 +29,10 @@ test("all domain actions lead to matching content without overflow", async ({
   await page.goto("/");
   for (const [route, heading] of [
     ["관리 업무실", "전체 관리 업무실"],
-    ["개발 업무실", "공동개발 업무실"],
-    ["결재 업무실", "전자결재 업무실"],
-    ["교육 업무실", "교육기록 업무실"],
-    ["물품 업무실", "물품관리 업무실"],
+    ["개발 업무실", "공동개발·서식"],
+    ["결재 업무실", "내부행정"],
+    ["교육 업무실", "교육운영"],
+    ["물품 업무실", "물품·구매"],
     ["참여 업무실", "참여 안내 업무실"],
   ]) {
     await goTo(page, route);
