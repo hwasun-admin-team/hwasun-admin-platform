@@ -143,3 +143,33 @@ test("home separates operational design from development data and retains workin
     "전자결재 체험",
   );
 });
+
+test("mobile pending destination is cleared by document links, page links and history", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?view=education");
+  const menu = page.locator("#workspace-route");
+  const pendingBudget = () => menu.selectOption("예산 업무실");
+  await pendingBudget();
+  await page.locator("[data-workflow-start=templates]").click();
+  await expect(page).toHaveURL(/view=foundation#start-templates/);
+  await expect(menu).toHaveValue("사업 설계 · start.md");
+  await expect(page.locator("#start-templates > summary")).toBeFocused();
+  await pendingBudget();
+  await page.goBack();
+  await expect(menu).toHaveValue("교육 업무실");
+  await pendingBudget();
+  await page.goForward();
+  await expect(menu).toHaveValue("사업 설계 · start.md");
+  await pendingBudget();
+  await page.locator(".brand").click();
+  await expect(menu).toHaveValue("안내");
+  await pendingBudget();
+  await page.locator('.practical-grid [data-go="교육 업무실"]').click();
+  await expect(menu).toHaveValue("교육 업무실");
+  await pendingBudget();
+  await page.locator('.area-tabs [data-go="교육생·배정"]').click();
+  await expect(menu).toHaveValue("교육생·배정");
+  await pendingBudget();
+  await page.locator('.workflow-actions [data-go="샘플 검토"]').click();
+  await expect(menu).toHaveValue("샘플 검토");
+});

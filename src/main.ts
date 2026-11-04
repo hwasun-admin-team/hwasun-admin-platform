@@ -656,6 +656,7 @@ function bind() {
       url.hash = `start-${id}`;
       history.pushState(null, "", url.href);
       tab = "사업 설계 · start.md";
+      pendingWorkspacePage = "";
       render();
       document.querySelector<HTMLElement>(`#start-${id} > summary`)?.focus();
     };
@@ -813,6 +814,7 @@ function bind() {
           signupMode = false;
           if (tab === "계정 생성") {
             tab = "내 계정";
+            pendingWorkspacePage = "";
             history.replaceState(null, "", pageUrl(window.location.href, tab));
           }
           notice =

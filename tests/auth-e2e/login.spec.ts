@@ -517,6 +517,7 @@ for (const mobile of [false, true]) {
     }
     outcome = "success";
     await fill();
+    if (mobile) await page.locator("#workspace-route").selectOption("예산 업무실");
     const before = requests;
     await page.locator("#signup-form").evaluate((form) => {
       form.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -527,6 +528,7 @@ for (const mobile of [false, true]) {
     );
     expect(requests).toBe(before + 1);
     await expect(page.locator("#login-form")).toBeVisible();
+    if (mobile) await expect(page.locator("#workspace-route")).toHaveValue("내 계정");
     // Unconfirmed login then confirmed nonmember login; all Auth responses are mocked.
     await page
       .getByLabel("이메일", { exact: true })
