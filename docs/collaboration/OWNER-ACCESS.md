@@ -6,9 +6,9 @@
 
 | 서비스 | 확인된 상태 | 남은 확인 |
 | --- | --- | --- |
-| GitHub 저장소 | 비공개 저장소를 `hwasun-admin-team`으로 이전 완료 | API 404·Git 403 해소와 조직 저장소 접근 복구 |
-| `wwemy28-dev` | 조직 Owner 초대 대기 확인 | 본인 수락 후 활성 Owner 조회 |
-| `OHJOOHEE` | 현재 대기 초대에서 발견되지 않음 | 활성 회원·Owner 여부 미확인. 수락 완료로 추정하거나 중복 초대하지 않음 |
+| GitHub 저장소 | 비공개 조직 이전·API·Git 접근 복구 완료. 원격 `develop`, `release/production`을 공개 소스 기준으로 생성·검증 | 준비된 협업 코드 게시·PR·CI, 개인 시작 브랜치·기본 브랜치 확인 |
+| `wwemy28-dev` | 현재 조직 저장소의 `admin` 권한 확인 | 조직 전체 Owner 역할은 별도 미검증 |
+| `OHJOOHEE` | 현재 조직 저장소의 `admin` 권한 확인 | 조직 전체 Owner 역할은 별도 미검증 |
 | Supabase | 행정망 전용 조직·개발 DB 확인 | 두 사람의 조직 Owner 초대·수락 미검증 |
 | ChatGPT / Sites | 두 이메일은 외부 viewer, 기존 Site Owner 한 명 | 같은 workspace 회원·편집자 구성. 외부 방문자는 수정·배포 불가 |
 | 웹앱 | 마지막 조회에서 두 계정 모두 coordinator 부여 조건 미충족 | 실제 가입·확인 후 프로젝트 역할 부여 |
@@ -19,11 +19,11 @@ TinyFish 프로필 저장과 `wngk1149-spec` GitHub 로그인은 확인됐으며
 
 현재 저장소는 [hwasun-admin-team/hwasun-admin-platform](https://github.com/hwasun-admin-team/hwasun-admin-platform)입니다. 기존 개인 주소는 이전 주소입니다. 조직 생성이나 저장소 이전을 다시 할 필요는 없으며 로컬 `origin`도 새 주소로 변경했습니다.
 
-두 사람은 본인 GitHub 계정으로 [조직](https://github.com/hwasun-admin-team)에 로그인해 본인에게 도착한 Owner 초대를 수락합니다. 이메일 초대 링크 또는 GitHub에 표시되는 조직 초대에서 **Join organization**을 선택하고 수락 후 People에서 본인 역할이 **Owner**인지 확인합니다. 초대는 각자 본인 계정으로 수락해야 합니다. 활성 Owner로 확인되지 않은 계정을 이미 Owner라고 안내하지 않습니다. 수락을 기다리는 동안 독립적인 준비는 계속 진행합니다.
+두 사람 모두 현재 조직 저장소의 **admin** 권한을 다시 확인했습니다. 이는 저장소 관리 권한이며 조직 전체 **Owner** 역할과는 구분합니다. 정확한 조직 역할은 [조직](https://github.com/hwasun-admin-team) People에서 확인합니다. 본인에게 Owner 초대가 남아 있다면 이메일 링크 또는 GitHub의 초대에서 **Join organization**을 선택해 본인 계정으로 수락하고 역할을 확인합니다. 중복 초대하지 않으며 수락을 기다리는 동안 독립적인 준비는 계속 진행합니다.
 
-현재 연결에서는 새 저장소 API가 404, 조직 목록이 빈 목록이며 Git 조회는 403을 반환합니다. 반면 GitHub 관리 화면에서 저장소는 정상이고 계정 제한 안내도 없습니다. 공식 `ChatGPT Codex Connector`는 개인 계정에만 설치돼 있습니다. [해당 조직의 설치 화면](https://github.com/apps/chatgpt-codex-connector/installations/new/permissions?target_id=352706069&target_type=Organization)에서 이 저장소만 허용해 설치를 시도했으나 GitHub가 `Could not complete installation. Please verify repository selection and try again.`을 반환했습니다. 조직 설치는 생성되지 않았고 현재 연결의 저장소 조회도 여전히 404입니다. 기존 개인 계정 App의 다른 저장소 선택은 변경하지 않았습니다. 같은 실패를 반복하거나 접근이 복구됐다고 보고하지 않습니다.
+사용자가 공식 GitHub App을 조직에 직접 설치한 뒤 현재 연결의 접근이 복구됐습니다. 저장소 API에서 소유자 유형 `Organization`, 동일 저장소 ID `1443655041`, 현재 연결의 admin·push·pull 권한을 확인했고 새 `origin`의 `git ls-remote`도 성공했습니다. 초기 자동 설치 오류와 404·403은 이전 기록이며 현재 차단 상태가 아닙니다. 이 확인은 각 개발자의 개인 Codex 계정 연결·Cloud 환경까지 자동 검증한 것은 아닙니다.
 
-접근 복구 후 각자 다음을 확인합니다.
+각자 다음을 확인합니다.
 
 1. 본인 GPT 계정으로 Codex에 로그인하고 공식 GitHub 연결을 시작합니다. TinyFish 로그인이나 일반 GitHub 조회용 플러그인은 Codex 저장소 연결을 대신하지 않습니다.
 2. GitHub의 공식 OpenAI/Codex App 설치 설정에서 `hwasun-admin-team`과 이 비공개 저장소의 허용 범위를 확인합니다. 조직 Owner와 App 설치 범위는 별도입니다.
