@@ -1608,3 +1608,42 @@ summary {
 .practical-tile.area-education { border-color:#9cb9a7; background:#f3f8f3; }
 @media(max-width:900px) { .checkpoint-facts,.collaboration-role-grid { grid-template-columns:1fr; } }
 @media(max-width:760px) { .project-checkpoint { padding:20px; } .first-workflows { grid-template-columns:1fr; } .first-workflow { padding:18px; } }
+
+/* Separate practice workspaces keep browser data visibly distinct from shared records. */
+.education-journal,.budget-workspace { min-width:0; }
+.education-journal header > p,.budget-workspace header > p { max-width:80ch; }
+.education-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin:22px 0; }
+.education-summary > * { margin:0; padding:16px; border:1px solid #d2e1dc; border-radius:10px; background:#f4f8f5; }
+.education-summary strong { display:block; font-size:25px; color:#224b40; }
+.education-shell,.budget-layout { display:grid; grid-template-columns:minmax(220px,280px) minmax(0,1fr); gap:22px; margin-top:22px; align-items:start; }
+.education-shell > *,.budget-layout > * { min-width:0; }
+.education-session-list button,.budget-layout aside > button { display:block; width:100%; margin:8px 0; text-align:left; line-height:1.8; overflow-wrap:anywhere; }
+.education-session-list [aria-pressed=true],.budget-layout aside [aria-pressed=true] { border-color:#176b5a; background:#e8f3ed; box-shadow:inset 3px 0 #176b5a; }
+.education-editor,.education-shell aside { padding:22px; border:1px solid #d4e1dd; border-radius:12px; background:white; }
+.education-journal form,.budget-workspace form { display:grid; gap:14px; margin:18px 0; }
+.education-journal fieldset,.budget-workspace fieldset { min-width:0; border:1px solid #d4dfdd; border-radius:8px; padding:18px; display:grid; gap:14px; }
+.education-journal input,.education-journal textarea,.education-journal select,.budget-workspace input,.budget-workspace textarea,.budget-workspace select { max-width:100%; }
+.education-journal button,.budget-workspace button { white-space:normal; overflow-wrap:anywhere; }
+.education-journal .row,.budget-workspace .row { flex-wrap:wrap; }
+.budget-category-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; }
+.budget-category-grid .card { margin:0; }
+.budget-category-grid dl > div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.budget-category-grid dd { margin:0; font-weight:750; font-variant-numeric:tabular-nums; }
+.budget-execution { margin:14px 0; padding:16px; border:1px solid #d7e2df; border-radius:9px; background:#f6f9f7; overflow-wrap:anywhere; }
+.education-print,.budget-print { margin-top:28px; padding:28px; border:1px solid #cddad5; background:white; overflow-wrap:anywhere; }
+.education-print p,.budget-print p { white-space:pre-wrap; }
+.education-print table,.budget-print table { width:100%; border-collapse:collapse; table-layout:fixed; }
+.education-print th,.education-print td,.budget-print th,.budget-print td { padding:8px; border:1px solid #bdcec6; overflow-wrap:anywhere; }
+@media(max-width:900px) { .education-shell,.budget-layout { grid-template-columns:1fr; } .education-session-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:8px; } }
+@media(max-width:760px) { .education-editor,.education-shell aside,.education-print,.budget-print { padding:18px; } .budget-category-grid { grid-template-columns:1fr; } }
+@media print {
+ body:has(.education-journal),body:has(.budget-workspace) { background:white; color:black; }
+ body:has(.education-journal) #app > :not(.workspace-shell),body:has(.budget-workspace) #app > :not(.workspace-shell),
+ body:has(.education-journal) .workspace-shell > :not(.workspace-surface),body:has(.budget-workspace) .workspace-shell > :not(.workspace-surface),
+ body:has(.education-journal) .workspace-surface > :not(main),body:has(.budget-workspace) .workspace-surface > :not(main),
+ .education-journal > :not(.education-print),.budget-workspace > :not(.budget-print) { display:none!important; }
+ body:has(.education-journal) .workspace-shell,body:has(.budget-workspace) .workspace-shell { display:block!important; }
+ body:has(.education-journal) #main,body:has(.budget-workspace) #main { padding:0; margin:0; max-width:none; }
+ .education-print,.budget-print { display:block!important; margin:0; padding:0; border:0; max-width:none; }
+ .education-print h2,.education-print h3,.budget-print h2,.budget-print h3 { break-after:avoid; }
+}

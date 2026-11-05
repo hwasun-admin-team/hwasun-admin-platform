@@ -76,13 +76,12 @@ export function departmentFor(page: string) {
     (d) => d.home === page || (d.children as readonly string[]).includes(page),
   );
 }
-export const workspacePages = [
-  "내 계정", "계정 생성", "프로젝트 권한 안내",
-  "안내",
-  ...practicalAreas.filter(a => !departments.some(d => d.home === a.home)).map(a => a.home),
+export const workspacePages = [...new Set([
+  "내 계정", "계정 생성", "프로젝트 권한 안내", "안내",
+  ...practicalAreas.flatMap(area => [area.home, ...area.children]),
   ...Object.keys(topicPages),
-  ...departments.flatMap((d) => [d.home, ...d.children]),
-];
+  ...departments.flatMap(department => [department.home, ...department.children]),
+])];
 export function workspaceNavigation(page: string): string {
  const area = areaFor(page);
  const group = (dev:boolean) => practicalAreas.filter(a=>(a.id==='development')===dev).map(a=>`<section class="nav-department practical-nav area-${a.id} ${area?.id===a.id?'is-active-area':''}"><button class="department-name" data-go="${a.home}" ${page===a.home?'aria-current="page"':area?.id===a.id?'aria-current="location"':''}><span aria-hidden="true">${a.icon}</span>${a.name}</button>${a.children.map(child=>`<button class="department-child" aria-label="${child}" data-go="${child}" ${page===child?'aria-current="page"':''}>${child}${['전자결재 체험','분야별 공동개발'].includes(child)?'<small>가상 시연</small>':''}</button>`).join('')}</section>`).join('');
