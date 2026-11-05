@@ -34,6 +34,8 @@
 
 ## 최고 권한 확대의 다음 단계
 
+후속 사용자 화면에서는 `hwasun-admin-team` 조직의 Owner 초대 두 건을 확인했습니다. 두 사람 모두 수락 대기이며 조직 생성·초대를 다시 요청하지 않습니다. 대상 조직으로 저장소 이전을 CLI로 요청했으나 `Forbidden`으로 거절되어 미실행입니다. 컴퓨터 사용은 승인됐지만 이 채팅의 실제 제어 연결은 미설치 상태입니다. 제안한 TinyFish도 연결 확인 전이므로 자동 UI 작업은 아직 불가능합니다.
+
 사용자는 두 동업자의 본인과 같은 최고 권한을 반복해서 승인했습니다. 재승인은 필요하지 않습니다. 2026-11-05 재조회에서도 GitHub 조직 목록은 비어 있었고, 두 앱 계정은 coordinator 부여 자격을 충족하지 못했습니다. 사용자가 제공한 github.com/wngk1149-spec/hwasun-admin-platform 주소는 기존 개인 저장소이며 이전 대상 조직 주소가 아닙니다.
 
 [공동 Owner 설정 안내](OWNER-ACCESS.md)에 실제 조직 생성·Owner 초대·저장소 이전과 Supabase/ChatGPT/Sites 절차를 정리했습니다. Github Free 조직으로 공동 Owner 지정은 가능하며, 비공개 서버 보호의 유료 기능과 구분합니다. Supabase hwasun-admin 조직도 Free로 확인됐습니다.
