@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { SessionInput } from "../src/education-journal";
@@ -18,6 +18,27 @@ const outsider = "10000000-0000-4000-8000-000000000004";
 const otherCoordinator = "10000000-0000-4000-8000-000000000005";
 let db: PGlite, project: string;
 const otherProject = "20000000-0000-4000-8000-000000000001";
+const migrationRunner = "education_fixture_migrator";
+const functionAcl = [
+  ["portal_private.education_actor()", false],
+  ["portal_private.education_role(uuid)", false],
+  ["portal_private.education_trim(text)", false],
+  ["portal_private.education_key(text)", false],
+  ["portal_private.education_text_length(text)", false],
+  ["portal_private.education_immutable()", false],
+  ["portal_private.education_guard_session()", false],
+  ["portal_private.education_guard_journal()", false],
+  ["portal_private.education_integer(jsonb,integer,integer)", false],
+  ["portal_private.education_command(uuid,uuid,uuid,jsonb)", true],
+  ["portal_private.education_read(uuid,uuid)", true],
+  ["public.portal_education_command(uuid,uuid,uuid,jsonb)", true],
+  ["public.portal_education_read(uuid,uuid)", true],
+] as const;
+function migrationSource(slug: string): string {
+  const files = readdirSync("supabase/migrations").filter(file => new RegExp(`^\\d{14}_${slug}\\.sql$`).test(file));
+  expect(files, `Exactly one migration must implement ${slug}`).toHaveLength(1);
+  return readFileSync(`supabase/migrations/${files[0]}`, "utf8");
+}
 let fixture = 0;
 const sampleInput = (): SessionInput => ({
   program: `가상 교육 ${++fixture}`, academicYear: "2026", date: "2026-11-05",
@@ -55,21 +76,72 @@ const code = (value: Promise<unknown>, expected: string) => expect(value).reject
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(`
-    create role anon; create role authenticated;
+    create role anon; create role authenticated; create role service_role;
+    create role ${migrationRunner} nologin nosuperuser createrole noinherit nobypassrls;
+    grant create on database postgres to ${migrationRunner};
+    alter schema public owner to ${migrationRunner};
     create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
-    grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
+    grant usage on schema auth to authenticated,${migrationRunner};
+    grant references on auth.users to ${migrationRunner};
     create function public.rls_auto_enable() returns event_trigger language plpgsql as $$ begin return; end; $$;
+    alter function public.rls_auto_enable() owner to ${migrationRunner};
+    set createrole_self_grant='';
+    set role ${migrationRunner};
   `);
-  for (const migration of ["20261103025346_collaboration_portal.sql", "20261103025600_restrict_auto_rls_function_execution.sql", "20261105124832_education_shared_dev.sql"]) {
-    await db.exec(readFileSync(`supabase/migrations/${migration}`, "utf8"));
+  for (const migration of ["collaboration_portal", "restrict_auto_rls_function_execution", "education_shared_dev", "education_fk_indexes"]) {
+    await db.exec(migrationSource(migration));
   }
+  // Preserve the already-applied migration unchanged and reproduce the discovered defect:
+  // after ALTER OWNER, a NOINHERIT creator's REVOKE ran without the owner's privileges.
+  expect((await db.query<{ role: string }>("select current_user as role")).rows[0].role).toBe(migrationRunner);
+  for (const [signature] of functionAcl) {
+    expect((await db.query<{ allowed: boolean }>("select has_function_privilege('anon',$1,'EXECUTE') as allowed", [signature])).rows[0].allowed).toBe(true);
+  }
+  await db.exec(migrationSource("education_function_acl"));
+  expect((await db.query<{ role: string }>("select current_user as role")).rows[0].role).toBe(migrationRunner);
+  await db.exec("reset role");
   project = (await db.query<{ id: string }>("select id from public.portal_projects")).rows[0].id;
   await db.query("insert into auth.users(id) select unnest($1::uuid[])", [[reviewer, developer, coordinator, outsider, otherCoordinator]]);
   await db.query("insert into public.portal_projects(id,name) values($1,'가상 독립 프로젝트')", [otherProject]);
   await db.query("insert into public.portal_memberships(project_id,user_id,role) values($1,$2,'reviewer'),($1,$3,'developer'),($1,$4,'coordinator'),($5,$6,'coordinator')", [project, reviewer, developer, coordinator, otherProject, otherCoordinator]);
 }, 30000);
 afterAll(async () => { await db?.close(); });
+
+it("corrects effective and direct function ACLs as the actual owner without changing applied history or leaving SET privileges", async () => {
+  const catalog = await db.query<{ signature: string }>(`
+    select p.oid::regprocedure::text as signature from pg_proc p
+    join pg_namespace n on n.oid=p.pronamespace
+    where (n.nspname='portal_private' and p.proname like 'education_%')
+       or (n.nspname='public' and p.proname in ('portal_education_command','portal_education_read'))
+  `);
+  expect(catalog.rows).toHaveLength(13);
+  for (const [signature, authenticated] of functionAcl) {
+    const result = await db.query<{ anon: boolean; authenticated: boolean; service: boolean; auth_grant: boolean; public_grants: number; acl_count: number; unexpected_acl: number; owner: string }>(`
+      select has_function_privilege('anon',p.oid,'EXECUTE') as anon,
+        has_function_privilege('authenticated',p.oid,'EXECUTE') as authenticated,
+        has_function_privilege('service_role',p.oid,'EXECUTE') as service,
+        has_function_privilege('authenticated',p.oid,'EXECUTE WITH GRANT OPTION') as auth_grant,
+        (select count(*)::integer from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0) as public_grants,
+        (select count(*)::integer from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner)))) as acl_count,
+        (select count(*)::integer from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          where a.grantor<>p.proowner or a.privilege_type<>'EXECUTE' or a.is_grantable
+             or not(a.grantee=p.proowner or (a.grantee='authenticated'::regrole and $2::boolean))) as unexpected_acl,
+        pg_get_userbyid(p.proowner) as owner
+      from pg_proc p where p.oid=$1::regprocedure
+    `, [signature, authenticated]);
+    expect(result.rows[0], signature).toEqual({ anon: false, authenticated, service: false, auth_grant: false, public_grants: 0, acl_count: authenticated ? 2 : 1, unexpected_acl: 0, owner: "portal_education_executor" });
+  }
+  const membership = await db.query<{ inheriting: boolean; can_set: boolean }>(`
+    select coalesce(bool_or(inherit_option),false) as inheriting,coalesce(bool_or(set_option),false) as can_set
+    from pg_auth_members where roleid='portal_education_executor'::regrole and member=$1::regrole
+  `, [migrationRunner]);
+  expect(membership.rows[0]).toEqual({ inheriting: false, can_set: false });
+  // Function-ACL denial is checked separately from the RPC body's auth/membership rejection.
+  await db.exec("set role anon");
+  try { await expect(db.query("select public.portal_education_read($1::uuid,$2::uuid)", [project, developer])).rejects.toMatchObject({ code: "42501", message: expect.stringContaining("permission denied for function") }); }
+  finally { await db.exec("reset role"); }
+});
 
 it("uses a non-login non-bypass executor, RLS, fixed function search paths and RPC-only client grants", async () => {
   expect((await db.query("select rolcanlogin,rolsuper,rolbypassrls,rolinherit from pg_roles where rolname='portal_education_executor'")).rows[0]).toEqual({ rolcanlogin: false, rolsuper: false, rolbypassrls: false, rolinherit: false });

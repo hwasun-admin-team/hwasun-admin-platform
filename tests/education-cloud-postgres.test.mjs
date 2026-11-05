@@ -6,7 +6,7 @@
  * No default Vitest/CI daemon dependency, and missing opt-in is an error, not a pass.
  */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -20,6 +20,13 @@ const runId = randomUUID().replaceAll("-", "");
 const database = `education_fake_${runId}`;
 const migrationRunner = `education_migrate_${runId}`;
 const authOwner = `education_auth_${runId}`;
+const connectionRole = `education_connection_${runId}`;
+const migrationDirectory = new URL("../supabase/migrations/", import.meta.url);
+function migrationFor(slug) {
+  const matches = readdirSync(migrationDirectory).filter(file => /^\d{14}_/.test(file) && file === `${file.slice(0, 14)}_${slug}.sql`);
+  assert.equal(matches.length, 1, `Expected one migration with slug ${slug}`);
+  return matches[0];
+}
 const actor = "50000000-0000-4000-8000-000000000001";
 const reviewActor = "50000000-0000-4000-8000-000000000002";
 const env = { ...process.env };
@@ -36,11 +43,11 @@ function launch(args, input) {
   if (input !== undefined) child.stdin.end(input);
   return state;
 }
-function psql(sql, db = database) {
-  return launch(["exec", "-i", container, "psql", "-X", "-qAt", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-P", "pager=off"], sql);
+function psql(sql, db = database, user = "postgres") {
+  return launch(["exec", "-i", container, "psql", "-X", "-qAt", "-U", user, "-d", db, "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-P", "pager=off"], sql);
 }
-async function run(sql, db = database) {
-  const result = await psql(sql, db).done;
+async function run(sql, db = database, user = "postgres") {
+  const result = await psql(sql, db, user).done;
   assert.equal(result.code, 0, result.error || result.output);
   return result.output.trim();
 }
@@ -93,24 +100,77 @@ test("PostgreSQL 17: migrations plus real independent-session CAS/idempotency/ca
   assert.ok(metadata.HostConfig.Tmpfs?.["/var/lib/postgresql/data"]);
   const version = await run("show server_version;", "postgres");
   assert.match(version, /^17\./);
-  const rolesBefore = new Set((await run("select rolname from pg_roles where rolname in ('anon','authenticated','portal_education_executor');", "postgres")).split("\n"));
+  const rolesBefore = new Set((await run("select rolname from pg_roles where rolname in ('anon','authenticated','service_role','portal_education_executor');", "postgres")).split("\n"));
   assert.ok(!rolesBefore.has("portal_education_executor"), "Existing executor belongs to another local run; refuse to alter it.");
   let created = false; let executorCreated = false; let localRolesCreated = false;
   try {
-    for (const role of ["anon", "authenticated"]) if (!rolesBefore.has(role)) await run(`create role ${role} nologin;`, "postgres");
-    await run(`create role ${migrationRunner} nologin nosuperuser createrole noinherit nobypassrls; create role ${authOwner} nologin nosuperuser noinherit nobypassrls;`, "postgres"); localRolesCreated = true;
+    for (const role of ["anon", "authenticated", "service_role"]) if (!rolesBefore.has(role)) await run(`create role ${role} nologin;`, "postgres");
+    await run(`create role ${migrationRunner} login nosuperuser createrole noinherit nobypassrls; create role ${authOwner} nologin nosuperuser noinherit nobypassrls; create role ${connectionRole} login nosuperuser nocreaterole noinherit nobypassrls; grant ${migrationRunner} to ${connectionRole} with inherit false,set true;`, "postgres"); localRolesCreated = true;
     await run(`create database ${database} owner ${migrationRunner};`, "postgres"); created = true;
     await run(`create schema auth; create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
       alter schema auth owner to ${authOwner}; alter table auth.users owner to ${authOwner}; alter function auth.uid() owner to ${authOwner};
       grant usage on schema auth to authenticated,${migrationRunner};
       grant references on auth.users to ${migrationRunner};
-      create function public.rls_auto_enable() returns event_trigger language plpgsql as $$ begin return; end; $$;`);
-    for (const migration of ["20261103025346_collaboration_portal.sql", "20261103025600_restrict_auto_rls_function_execution.sql", "20261105124832_education_shared_dev.sql"]) {
-      await run(`set createrole_self_grant=''; set role ${migrationRunner};
-${readFileSync(new URL(`../supabase/migrations/${migration}`, import.meta.url), "utf8")}`);
+      create function public.rls_auto_enable() returns event_trigger language plpgsql as $$ begin return; end; $$; alter function public.rls_auto_enable() owner to ${migrationRunner};`);
+    for (const migration of ["20261103025346_collaboration_portal.sql", "20261103025600_restrict_auto_rls_function_execution.sql", migrationFor("education_shared_dev"), migrationFor("education_fk_indexes")]) {
+      if (migration.includes("education_shared")) await run("alter default privileges in schema public,portal_private grant execute on functions to service_role;", database, migrationRunner);
+      await run(`set createrole_self_grant='';
+${readFileSync(new URL(`../supabase/migrations/${migration}`, import.meta.url), "utf8")}`, database, migrationRunner);
       if (migration.includes("education_shared")) executorCreated = true;
     }
+    const aclQuery = `select json_agg(json_build_object(
+      'schema',n.nspname,'name',p.proname,'signature',p.oid::regprocedure::text,
+      'publicExecute',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0 and a.privilege_type='EXECUTE'),
+      'anonExecute',has_function_privilege('anon',p.oid,'EXECUTE'),
+      'serviceExecute',has_function_privilege('service_role',p.oid,'EXECUTE'),
+      'authenticatedExecute',has_function_privilege('authenticated',p.oid,'EXECUTE'),
+      'authenticatedGrant',has_function_privilege('authenticated',p.oid,'EXECUTE WITH GRANT OPTION'),
+      'acl',(select json_agg(json_build_object('grantee',pg_get_userbyid(a.grantee),'grantor',pg_get_userbyid(a.grantor),'privilege',a.privilege_type,'grantable',a.is_grantable) order by pg_get_userbyid(a.grantee)) from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a)
+      ) order by n.nspname,p.proname) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where (n.nspname='portal_private' and p.proname like 'education_%') or (n.nspname='public' and p.proname like 'portal_education_%');`;
+    const beforeAcl = JSON.parse(await run(aclQuery));
+    assert.equal(beforeAcl.length, 13);
+    assert.ok(beforeAcl.every(fn => fn.publicExecute && fn.anonExecute && fn.serviceExecute && fn.authenticatedExecute), "The preserved non-inheriting foundation reproduces the pre-correction PUBLIC EXECUTE gap.");
+    const membershipQuery = `select json_agg(json_build_object('grantor',pg_get_userbyid(grantor),'set',set_option,'inherit',inherit_option,'admin',admin_option) order by grantor) from pg_auth_members where roleid='portal_education_executor'::regrole and member='${migrationRunner}'::regrole;`;
+    const membershipsBeforeCorrection = JSON.parse(await run(membershipQuery));
+    const correctionSql = readFileSync(new URL(migrationFor("education_function_acl"), migrationDirectory), "utf8");
+    assert.doesNotMatch(correctionSql, /^\s*(?:begin|commit)\s*;/im, "The correction must be one DO statement, without committing a caller's transaction.");
+    const faultMarker = " -- RESET ROLE would restore session_user";
+    assert.ok(correctionSql.includes(faultMarker));
+    const injectedFailure = correctionSql.replace(faultMarker, " raise exception using errcode='22023',message='fabricated ACL postcondition failure';\n" + faultMarker);
+    // Continue after the expected statement error so the same non-superuser connection
+    // proves SET LOCAL ROLE and all ACL/membership changes rolled back together.
+    const failedCorrection = await psql(`set role ${migrationRunner};\n\\set ON_ERROR_STOP off\n${injectedFailure}\n\\set ON_ERROR_STOP on\nselect json_build_object('sessionUser',session_user,'currentUser',current_user);`, database, connectionRole).done;
+    assert.equal(failedCorrection.code, 0, failedCorrection.error);
+    assert.match(failedCorrection.error, /22023.*fabricated ACL postcondition failure/);
+    assert.doesNotMatch(failedCorrection.error, /WARNING/i);
+    assert.deepEqual(jsonResult(failedCorrection.output), { sessionUser: connectionRole, currentUser: migrationRunner });
+    assert.deepEqual(JSON.parse(await run(aclQuery)), beforeAcl, "A failed correction must leave every original ACL unchanged.");
+    assert.deepEqual(JSON.parse(await run(membershipQuery)), membershipsBeforeCorrection, "A failed correction must roll back temporary SET membership.");
+    // Connect through a real NONsuperuser login, then SET ROLE to a different migration runner.
+    // This exposes both superuser masking and an incorrect RESET ROLE to session_user.
+    const correction = await psql(`set role ${migrationRunner};
+${correctionSql}
+select json_build_object('sessionUser',session_user,'currentUser',current_user,'sessionSuperuser',(select rolsuper from pg_roles where rolname=session_user));`, database, connectionRole).done;
+    assert.equal(correction.code, 0, correction.error);
+    assert.doesNotMatch(correction.error, /WARNING|no privileges were (?:granted|revoked)/i);
+    assert.deepEqual(jsonResult(correction.output), { sessionUser: connectionRole, currentUser: migrationRunner, sessionSuperuser: false });
+    const afterAcl = JSON.parse(await run(aclQuery));
+    assert.equal(afterAcl.length, 13);
+    const entries = new Set(["portal_private.education_command", "portal_private.education_read", "public.portal_education_command", "public.portal_education_read"]);
+    for (const fn of afterAcl) {
+      const isEntry = entries.has(`${fn.schema}.${fn.name}`);
+      assert.equal(fn.publicExecute, false, fn.signature); assert.equal(fn.anonExecute, false, fn.signature); assert.equal(fn.serviceExecute, false, fn.signature);
+      assert.equal(fn.authenticatedExecute, isEntry, fn.signature); assert.equal(fn.authenticatedGrant, false, fn.signature);
+      const expected = [{ grantee: "portal_education_executor", grantor: "portal_education_executor", privilege: "EXECUTE", grantable: false }];
+      if (isEntry) expected.unshift({ grantee: "authenticated", grantor: "portal_education_executor", privilege: "EXECUTE", grantable: false });
+      assert.deepEqual(fn.acl, expected, fn.signature);
+    }
+    const memberships = JSON.parse(await run(`select json_agg(json_build_object('grantor',pg_get_userbyid(grantor),'set',set_option,'inherit',inherit_option,'admin',admin_option) order by grantor) from pg_auth_members where roleid='portal_education_executor'::regrole and member='${migrationRunner}'::regrole;`));
+    assert.ok(memberships.length > 0); assert.ok(memberships.every(row => row.set === false && row.inherit === false));
+    assert.equal(await run(`select pg_has_role('${migrationRunner}','portal_education_executor','SET') or pg_has_role('${migrationRunner}','portal_education_executor','USAGE');`), "f");
+    const deniedHelper = await psql(`${auth(actor, "education-private-denial")} select portal_private.education_actor();`).done;
+    assert.equal(deniedHelper.code, 3); assert.match(deniedHelper.error, /42501/);
     const capability = JSON.parse(await run(`select json_build_object(
       'runnerSuperuser',(select rolsuper from pg_roles where rolname='${migrationRunner}'),
       'runnerCreateRole',(select rolcreaterole from pg_roles where rolname='${migrationRunner}'),
@@ -194,11 +254,11 @@ ${readFileSync(new URL(`../supabase/migrations/${migration}`, import.meta.url), 
     // A reviewer really can acquire session/head locks and finalize the submitted version.
     const finalized = await authenticated(project, { type: "finalizeJournal", sessionId: session5.sessionId, expectedSessionRevision: 1, expectedJournalRevision: submission.winner.journalRevision, expectedContentVersion: submission.winner.contentVersion, reason: "가상 검증" }, reviewActor);
     assert.equal(finalized.journalRevision, 3);
-    console.log(JSON.stringify({ postgres: version, independentSessionRaces: 6, verified: ["same-head CAS", "same-request replay", "changed-payload rejection", "cancel before submit", "submit before cancel", "membership revoked during row-lock wait", "reviewer finalize"], localOnly: true, nonSuperuserMigration: capability }));
+    console.log(JSON.stringify({ postgres: version, independentSessionRaces: 6, verified: ["same-head CAS", "same-request replay", "changed-payload rejection", "cancel before submit", "submit before cancel", "membership revoked during row-lock wait", "reviewer finalize"], localOnly: true, nonSuperuserMigration: capability, exactFunctionAclCount: afterAcl.length, correctionRestoresEffectiveRole: true, failedCorrectionAtomicRollback: true }));
   } finally {
     if (created) await run(`drop database ${database} with (force);`, "postgres");
     if (executorCreated) await run("drop role portal_education_executor;", "postgres");
-    if (localRolesCreated) await run(`drop role ${migrationRunner}; drop role ${authOwner};`, "postgres");
-    for (const role of ["anon", "authenticated"]) if (!rolesBefore.has(role)) await run(`drop role ${role};`, "postgres");
+    if (localRolesCreated) await run(`drop role ${connectionRole}; drop role ${migrationRunner}; drop role ${authOwner};`, "postgres");
+    for (const role of ["anon", "authenticated", "service_role"]) if (!rolesBefore.has(role)) await run(`drop role ${role};`, "postgres");
   }
 });
