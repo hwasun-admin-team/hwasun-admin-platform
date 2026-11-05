@@ -1,5 +1,18 @@
 # 공통 AI 작업 지침
 
+## 신뢰된 공동개발 운영 — 2026-11-05 사용자 지시 반영
+
+- 소유자와 OHJOOHEE, wwemy28-dev는 같은 코드 검토 절차로 작업하는 신뢰된 동업자입니다. 서비스의 실제 권한과 문서상 역할은 구분합니다.
+- 이 지시는 공동개발 구조의 구현·정상 push·PR 작성·develop 통합을 승인합니다. 아래 과거의 merge 금지는 이 공동개발 설정 작업의 develop 통합에는 적용하지 않습니다. main 변경·공개 사이트 재배포·유료 전환은 이번 구조 설정에 포함하지 않습니다.
+- 개발 시작점은 공개 버전 7의 원본 5fd7a20633c80eefb9b7834cd22603b79d75a864입니다. develop 생성과 설정 PR 통합이 완료되면 최신 origin/develop을 기준으로 새 작업을 시작합니다. 실제 원격 적용 여부는 docs/collaboration/SETUP-STATUS.md를 읽습니다.
+- 각 작업은 collab/<GitHub계정>/<소문자-작업명>과 별도 clone/worktree에서 수행합니다. team:worktree와 team:hooks를 사용하고 공유 디렉터리에서 브랜치를 바꾸며 동시 작업하지 않습니다.
+- 공유 브랜치 main, develop, release/*에 직접 push하지 않습니다. 통합은 다른 동업자의 검토와 collaboration-check 통과 후 PR로 수행합니다. 공유 이력 강제 push·브랜치 삭제·다른 사람의 미커밋 변경 덮어쓰기를 하지 않습니다.
+- 시작 전 GitHub 작업에 담당자·수정 범위·완료 조건을 정합니다. 공통 모델·인증·DB·src/main.ts·src/style.css를 함께 수정할 때 먼저 범위를 조정합니다.
+- 검증은 typecheck, test, test:team, build 및 관련 e2e 결과를 구분해 기록합니다. GitHub 서버 보호 미지원 상태에서 로컬 훅과 CODEOWNERS를 강제 권한 통제로 설명하지 않습니다.
+- 릴리스는 docs/collaboration/OPERATIONS.md를 따릅니다. Github push와 Sites 배포는 별개이며 한 번에 하나의 릴리스만 게시합니다. 기존 Site ID와 빌드 시점의 공개 DB 설정을 보존합니다.
+
+## 기존 앱·자료 보호 지침
+
 - 대상은 wngk1149-spec/hwasun-admin-platform뿐입니다. 함께배움 저장소와 운영 DB에 접근·변경하지 않습니다.
 - 먼저 README와 docs를 읽습니다. 변경 이유와 실행한 검사를 한국어로 설명합니다.
 - 실제 개인정보와 비밀키를 코드·시험·로그·의견에 넣지 않습니다. .gitignore를 유지하며 .env와 인증파일을 커밋하지 않습니다.
