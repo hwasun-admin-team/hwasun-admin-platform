@@ -10,9 +10,9 @@
 - 소스 저장소: `hwasun-admin-team/hwasun-admin-platform`.
 - 개발·릴리스 경로: 개인 작업 브랜치 → `develop` → `release/production`.
 
-**공개 Sites 버전 8의 실제 게시가 2026-11-05 20:47 KST(11:47 UTC)에 성공했습니다.** deployment `appgdep_6aec6cd7e24c8191bfa080d0a90f2823`의 succeeded와 기존 URL·public 유지가 확인됐습니다. 표준 Git 소스 접근·정상 push, 승인된 공개 DB 설정 빌드, 네이티브 저장·게시 경로를 실제로 사용했으며 새 계정은 만들지 않았습니다. 정확한 소스·저장 버전·archive 기록은 [설정 상태](SETUP-STATUS.md)를 봅니다.
+**2026-11-05 20:47 KST(11:47 UTC) 회복점검의 증거:** 당시 공개 Sites 버전 8의 게시 deployment `appgdep_6aec6cd7e24c8191bfa080d0a90f2823`가 succeeded였고 기존 URL·public 범위를 유지했습니다. 표준 Git 소스 접근·정상 push, 승인된 공개 DB 설정 빌드, 네이티브 저장·게시 경로를 실제로 사용했으며 새 계정은 만들지 않았습니다. 소스·저장 버전·archive 증거는 [시점별 기록](SETUP-STATUS.md)에 보존합니다. 이 버전 번호는 상시 최신 상태를 뜻하지 않으며, 이후 상태는 네이티브 Sites와 최종 PR의 실제 게시 결과, [연속 개선 기록](CONTINUATION-LOG.md)을 따릅니다.
 
-교육·예산의 새 가상 작업실은 아직 후속 개발 중이며 버전 8에 포함됐다고 설명하지 않습니다. 이후 게시도 준비·GitHub 통합만으로 완료 처리하지 않고 실제 saved version·deployment 결과를 확인합니다. 사이트를 새로 만들거나 주소·공개 범위를 바꾸지 않습니다.
+교육·예산의 새 가상 작업실 구현은 후속 소스에 포함된 게시 대상입니다. 회복점검의 버전 8 범위와 후속 소스·실제 게시를 구분하고, 준비·GitHub 통합만으로 공개됐다고 설명하지 않습니다. 사이트를 새로 만들거나 주소·공개 범위를 바꾸지 않습니다.
 
 ## 사용자가 평소 할 일
 

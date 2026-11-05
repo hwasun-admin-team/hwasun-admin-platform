@@ -17,7 +17,9 @@ GitHub PR·릴리스 CI는 해당 커밋을 검사하고 게시 대기 기록을
 - 호스팅 manifest: `.openai/hosting.json`, static directory `dist`.
 - 공개 범위: 기존 public 유지. 신규 사이트 생성·주소·도메인·요금제·공개 범위 변경은 수행하지 않습니다.
 
-현재 확인된 공개 버전은 **8**입니다. 2026-11-05 20:47 KST(11:47 UTC)에 saved version `appgprj_6ae94f0251048191b9645ccf5f5eca2d~appgver_364815f43b648191afc764ff569f739e`의 게시 deployment `appgdep_6aec6cd7e24c8191bfa080d0a90f2823`가 succeeded로 확인됐습니다. GitHub 소스 `6a39b13c14073c744d2de0d15f1d2ac6ad328be9`와 Sites mirror `e0a2e916e9700a482ee918221ee73fa83b26bf03`의 트리가 일치했고 기존 URL·public 범위를 유지했습니다. 교육·예산의 새 가상 작업실은 후속 개발 중이며 버전 8에 포함되지 않았습니다.
+다음은 **2026-11-05 20:47 KST(11:47 UTC) 회복점검 당시의 실제 버전 8 게시 증거**입니다. saved version `appgprj_6ae94f0251048191b9645ccf5f5eca2d~appgver_364815f43b648191afc764ff569f739e`의 게시 deployment `appgdep_6aec6cd7e24c8191bfa080d0a90f2823`가 succeeded로 확인됐습니다. GitHub 소스 `6a39b13c14073c744d2de0d15f1d2ac6ad328be9`와 Sites mirror `e0a2e916e9700a482ee918221ee73fa83b26bf03`의 트리가 일치했고 기존 URL·public 범위를 유지했습니다. 이 기록이 이후에도 최신 공개 버전을 뜻하지는 않습니다. 이후 상태는 네이티브 Sites와 최종 PR의 실제 게시 결과, [연속 개선 기록](CONTINUATION-LOG.md)을 기준으로 확인합니다.
+
+교육·예산의 새 가상 작업실 구현은 회복점검 이후의 후속 소스·게시 대상입니다. 회복점검 당시의 포함 범위와 후속 구현·공개 여부를 구분하며 실제 게시 결과 전 번호를 미리 쓰지 않습니다.
 
 이전 성공 버전 7의 GitHub 원본은 `5fd7a20633c80eefb9b7834cd22603b79d75a864`, Sites mirror는 `1920c419dc3b4c0e64a98bc1fe02e38bacb8c476`입니다. 이전 버전 복구가 필요하면 해당 saved version ID를 네이티브 버전 조회에서 확인해 사용합니다. 앞으로의 버전 번호는 실제 저장·게시 결과 전 미리 단정하지 않습니다.
 
@@ -42,6 +44,8 @@ Vite의 공개 DB URL과 publishable/anon 설정은 빌드 시점에 주입합�
 세 사람 중 실제 Sites 권한이 확인된 한 명이 이번 게시를 실행합니다. GitHub 저장소 admin만으로 Sites 편집·배포 권한이 생기지는 않습니다. 에이전트는 진행 상태와 이미 받은 saved version/deployment ID를 이어 사용하며 성공한 단계를 이유 없이 처음부터 반복하지 않습니다. GitHub의 검사 직렬화가 수동 네이티브 게시까지 자동 잠근다고 가정하지 않습니다.
 
 ## 결과 기록과 이전 버전 복구
+
+이 문서의 버전 번호와 증거는 시점별 기록이며 상시 갱신되는 대시보드가 아닙니다. 최신 게시 판단은 네이티브 결과와 최종 PR 기록을 따릅니다. 게시 후 문서 숫자를 맞추기 위해 같은 소스의 전체 검사·사이트 게시를 반복하지 않습니다.
 
 배포 기록에는 GitHub SHA·Sites SHA·파일/트리 일치, 로컬 archive의 형식·해시와 네이티브 canonical archive 해시, saved version ID·번호, deployment ID, 실제 URL·상태, 수행한 검사·미실시·제한, 이전 성공 saved version ID를 남깁니다. 압축·canonical tar 변환으로 두 archive 해시가 다를 수 있으며 실제 파일·소스 검증 결과와 구분합니다. 비밀값·개인정보는 제외합니다. 네이티브 도구의 성공 결과와 실제 검증을 구분하고 자료 보관·권한·백업·지원 책임이 준비됐는지 전체관리자가 운영 전환을 판단합니다.
 

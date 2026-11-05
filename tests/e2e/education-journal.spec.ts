@@ -153,3 +153,44 @@ test("cross-tab conflicts retain input and corrupt records need explicit reset",
   await expect(page.locator("#education-notice")).toContainText("초기화했습니다");
   expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
 });
+
+test("another tab resetting a new session leaves its unsaved journal available to copy and explicitly discard", async ({ page, context }) => {
+  await page.goto("/?view=education-journal");
+  const seedDraft = "기존 회차에 보관할 별도의 가상 미저장 초안입니다.";
+  await page.getByLabel("가상 활동 내용", { exact: true }).fill(seedDraft);
+  await page.locator(".education-new-session > summary").click();
+  await page.getByLabel("가상 프로그램", { exact: true }).fill("가상 복구 연습");
+  await page.getByLabel("학년도", { exact: true }).fill("2026");
+  await page.getByLabel("예정 수업일", { exact: true }).fill("2026-11-05");
+  await page.getByLabel("회차·교시 구분", { exact: true }).fill("오후 복구 회차");
+  await page.getByRole("button", { name: "가상 예정 수업 저장", exact: true }).click();
+  await expect(page.locator(".education-editor > h2")).toContainText("가상 복구 연습");
+  const orphanDraft = "다른 탭이 초기화해도 복사할 수 있어야 하는 가상 활동 <초안>입니다.";
+  await page.getByLabel("가상 활동 내용", { exact: true }).fill(orphanDraft);
+  await page.getByLabel("다음 수업 준비", { exact: true }).fill("가상 카드 정리");
+  await page.getByLabel("가상 실제 수업시간(분)", { exact: true }).fill("35");
+
+  const other = await context.newPage();
+  await other.goto("/?view=education-journal");
+  await other.locator(".education-reset > summary").click();
+  await other.getByLabel("저장·미저장 가상 교육기록을 지우는 데 동의합니다.", { exact: true }).check();
+  await other.getByRole("button", { name: "동의한 가상 교육기록 초기화", exact: true }).click();
+  await expect(other.locator("#education-notice")).toContainText("초기화했습니다");
+
+  const recovery = page.getByRole("region", { name: "사라진 회차의 미저장 입력", exact: true });
+  await expect(recovery).toBeVisible();
+  const copied = recovery.locator("textarea");
+  await expect(copied).toHaveAttribute("readonly", "");
+  await expect(copied).toHaveValue(`활동: ${orphanDraft}\n다음 계획: 가상 카드 정리\n수업시간(분): 35`);
+  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue(seedDraft);
+  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
+  await recovery.getByRole("button", { name: "이 사라진 회차의 활동 초안 지우기", exact: true }).click();
+  await expect(recovery).toHaveCount(0);
+  await expect(page.locator("#education-notice")).toContainText("활동 초안만 지웠습니다");
+  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue(seedDraft);
+  await expect(page.locator("#education-draft-state")).toContainText("미저장 초안 있음");
+  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
+  await page.getByRole("button", { name: "이 회차 미저장 초안 지우기", exact: true }).click();
+  await expect(page.locator("#education-draft-state")).toHaveText("미저장 초안 없음");
+  await other.close();
+});

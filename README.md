@@ -9,7 +9,7 @@
 - GitHub 검사와 게시: PR·릴리스 CI는 자동 검사와 게시 대기 기록을 제공합니다. **GitHub merge나 CI 성공만으로 Sites에 자동 게시되지는 않습니다.** 실제 게시에는 연결된 네이티브 Sites 저장·배포 도구를 사용합니다. [운영·복구 절차](docs/collaboration/OPERATIONS.md)를 따릅니다.
 - 실제 진행 상태: [SETUP-STATUS.md](docs/collaboration/SETUP-STATUS.md). 코드 준비·검사, Sites 버전 저장·게시 성공, 실계정 공유·복구 검증을 구분합니다.
 
-**새 계정 없이 기존 Sites 주소와 공개 범위를 유지합니다.** 현재 주소는 https://hwasun-admin-review-20261103.parkjuha.chatgpt.site 이며 **버전 8의 실제 게시가 2026-11-05 20:47 KST에 성공**했습니다. 기존 URL·public 범위는 그대로입니다. deployment `appgdep_6aec6cd7e24c8191bfa080d0a90f2823`의 succeeded와 정확한 소스 일치를 확인했으며 [상세 기록](docs/collaboration/SETUP-STATUS.md)을 남겼습니다. 후속 버전도 실제 게시 결과로 갱신합니다. Cloudflare 계정 가입·Pages 프로젝트·GitHub의 Cloudflare Secret·`DEPLOYMENT_ENABLED` 설정은 필요하지 않습니다. 기존 주소 전환이나 새로운 호스팅 가입을 선행 조건으로 만들지 않습니다.
+**새 계정 없이 기존 Sites 주소와 공개 범위를 유지합니다.** 대상 주소는 https://hwasun-admin-review-20261103.parkjuha.chatgpt.site 입니다. **2026-11-05 20:47 KST 회복점검에서는 버전 8의 실제 게시 성공**과 기존 URL·public 유지를 확인했습니다. deployment `appgdep_6aec6cd7e24c8191bfa080d0a90f2823`의 succeeded와 정확한 소스 일치는 [시점별 증거 기록](docs/collaboration/SETUP-STATUS.md)으로 보존합니다. 이 번호가 이후에도 최신 공개 버전이라는 뜻은 아닙니다. 이후 상태는 네이티브 Sites와 최종 PR의 실제 게시 결과, [연속 개선 기록](docs/collaboration/CONTINUATION-LOG.md)을 따릅니다. Cloudflare 계정 가입·Pages 프로젝트·GitHub의 Cloudflare Secret·`DEPLOYMENT_ENABLED` 설정은 필요하지 않습니다.
 
 표준 Git과 로컬 tar archive를 사용하는 저장소 호환 도구를 네이티브 Sites 계약에 맞춰 사용합니다. 설치된 공식 Sites helper라고 부르지 않습니다. 단기 소스 인증은 세션 메모리·숨김 stdin·필요한 자식 Git 환경에서만 취급하며 값을 채팅이나 파일로 전달하지 않습니다. 승인된 개발 DB의 공개 설정만 빌드 시점에 전달하고 비밀키를 넣지 않습니다.
 
@@ -30,7 +30,7 @@
 
 ## 교육·예산 작업 흐름의 후속 개선
 
-예정 수업·교육일지와 예산·지출의 가상 입력·검토·조회·출력 흐름을 브라우저에서 이어 사용할 수 있도록 개발 중입니다. **이 새 가상 작업실은 현재 버전 8에 포함되지 않았습니다.** 이 체험 자료의 브라우저 보관과 공용 프로젝트 자료의 Supabase 저장을 구분합니다. 브라우저 자료는 다른 참여자에게 자동 공유되지 않으며 실제 교육일지·예산 DB나 기관 운영 기능이 완성됐다는 뜻은 아닙니다. 현재 구현과 실제 게시·검사 범위는 설정 상태와 해당 PR을 확인합니다.
+후속 소스에는 예정 수업·교육일지와 예산·지출의 가상 입력·검토·조회·출력, 브라우저 보관을 위한 새 작업실 구현이 포함돼 있습니다. 이 구현은 회복점검의 버전 8 이후 게시 대상이며, 실제 공개 여부는 네이티브 Sites와 최종 PR의 게시 결과로 확인합니다. 체험 자료의 브라우저 보관과 공용 프로젝트 자료의 Supabase 저장은 다릅니다. 브라우저 자료는 다른 참여자에게 자동 공유되지 않으며 실제 교육일지·예산 DB나 기관 운영 기능이 완성됐다는 뜻은 아닙니다.
 
 ## 전자결재 흐름 체험 (가상자료 전용)
 

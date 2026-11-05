@@ -98,3 +98,46 @@ test("a browser storage write failure preserves the budget draft and never repor
   await expect(page.locator("#budget-draft-notice")).toContainText("미저장 편집");
   expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
 });
+
+test("a reset in another tab exposes orphaned budget edits for copying and explicit discard without rewriting the reset", async ({ page, context }) => {
+  await page.goto("/?view=budget-workspace");
+  await page.getByRole("button", { name: "새 가상 품의 작성", exact: true }).click();
+  const request = page.locator('[data-budget-form="request"]');
+  await request.getByLabel("가상 품의 제목", { exact: true }).fill("다른 탭에서 초기화할 가상 품의");
+  await request.getByLabel("가상 품의 날짜", { exact: true }).fill("2026-11-05");
+  await request.getByLabel("가상 지출 목적", { exact: true }).fill("초기화 전 저장하는 가상 지출 목적");
+  await request.getByRole("button", { name: "가상 품의 초안 저장", exact: true }).click();
+  await expect(page.locator("#budget-notice")).toContainText("가상 품의 초안을 저장했습니다");
+  const requestId = await page.locator('.budget-layout [data-budget-select][aria-pressed="true"]').getAttribute("data-budget-select");
+  expect(requestId).not.toBe("REQ-DEMO");
+  expect(requestId).not.toBeNull();
+  await request.getByLabel("가상 품의 제목", { exact: true }).fill("초기화 뒤에도 보관할 미저장 제목");
+  await request.getByLabel("가상 지출 목적", { exact: true }).fill("복구할 가상 초안 첫 줄\n둘째 줄 <가상 수량>");
+  expect(await page.evaluate(() => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
+
+  const other = await context.newPage();
+  await other.goto("/?view=budget-workspace");
+  await other.getByRole("button", { name: "최신 저장 내용 다시 불러오기", exact: true }).click();
+  await other.getByText("이 브라우저의 가상 예산 기록 초기화", { exact: true }).click();
+  await other.getByLabel("가상 예산 기록과 미저장 편집을 지우는 데 동의합니다", { exact: true }).check();
+  await other.getByRole("button", { name: "확인한 가상 예산 기록 초기화", exact: true }).click();
+  await expect(other.locator("#budget-notice")).toContainText("초기 예시로 바꿨습니다");
+  const reset = await other.evaluate(key => localStorage.getItem(key), storageKey);
+  await page.getByRole("button", { name: "최신 저장 내용 다시 불러오기", exact: true }).click();
+
+  const recovery = page.locator(".budget-orphan-drafts");
+  const orphan = recovery.locator(`[data-budget-orphan="request:${requestId}"]`);
+  await expect(orphan).toBeVisible();
+  const text = orphan.getByLabel("보관된 미저장 편집", { exact: true });
+  await expect(text).toHaveAttribute("readonly", "");
+  await expect(text).toHaveValue(/초기화 뒤에도 보관할 미저장 제목/);
+  await expect(text).toHaveValue(/복구할 가상 초안 첫 줄\n둘째 줄 <가상 수량>/);
+  await expect(orphan.getByRole("button", { name: "이 미저장 편집 복사", exact: true })).toBeEnabled();
+  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBe(reset);
+  await orphan.getByRole("button", { name: "이 미저장 편집 명시적 폐기", exact: true }).click();
+  await expect(recovery).toHaveCount(0);
+  await expect(page.locator("#budget-draft-notice")).toBeEmpty();
+  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBe(reset);
+  expect(await page.evaluate(() => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(false);
+  await other.close();
+});
