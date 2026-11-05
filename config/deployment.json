@@ -1,7 +1,0 @@
-{
-  "repository": "hwasun-admin-team/hwasun-admin-platform",
-  "branch": "release/production",
-  "supabaseProjectRef": "gbqmrsyjxdoyusfcjlna",
-  "staticDirectory": "dist",
-  "wranglerVersion": "4.157.0"
-}

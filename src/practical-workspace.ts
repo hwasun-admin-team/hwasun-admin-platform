@@ -19,7 +19,7 @@ type Step = {
 type Action = {
   page: string;
   label: string;
-  mode: "가상 시연" | "검토 화면" | "공용 기능" | "안내";
+  mode: "가상 시연" | "검토 화면" | "공용 기능" | "안내" | "브라우저 저장";
 };
 export type Area = {
   id: string;
@@ -54,7 +54,7 @@ export const practicalAreas: Area[] = [
     home: "예산 업무실",
     icon: "₩",
     purpose: "예산 기준부터 증빙 대조, 내부 결재와 지급 확인까지 구분합니다.",
-    children: [],
+    children: ["예산 작업실"],
     starts: ["templates", "operations"],
     keywords: ["예산", "회계", "지출"],
     steps: [
@@ -94,7 +94,7 @@ export const practicalAreas: Area[] = [
         "지급 확인 담당",
       ),
     ],
-    actions: [demo],
+    actions: [{ page: "예산 작업실", label: "예산·품의·집행 연습", mode: "브라우저 저장" }, demo],
     pending: [
       "승인예산 및 e나라도움·보탬e 원본 열 정의 확보 전 자동 가져오기 미구현",
       "실제 거래 저장·지급 연동 미구현",
@@ -111,7 +111,7 @@ export const practicalAreas: Area[] = [
     icon: "▤",
     purpose:
       "학기와 교육생 배정, 수업 회차, 출석과 일지를 하나의 흐름으로 살펴봅니다.",
-    children: ["교육생·배정", "샘플 검토"],
+    children: ["교육일지 작업실", "교육생·배정", "샘플 검토"],
     starts: ["education", "templates"],
     keywords: ["교육일지", "사진", "A4"],
     steps: [
@@ -152,12 +152,13 @@ export const practicalAreas: Area[] = [
       ),
     ],
     actions: [
+      { page: "교육일지 작업실", label: "예정 수업·교육일지 연습", mode: "브라우저 저장" },
       { page: "샘플 검토", label: "교육일지 화면 검토", mode: "검토 화면" },
       demo,
     ],
     pending: [
       "실제 배정·시간표·출석·사진 저장 미구현",
-      "예정 회차 미연결: 미제출 건수 집계 불가",
+      "기관의 예정 회차 미연결: 실제 미제출 건수 집계 불가",
     ],
     rules: [
       "이름 대신 교육생ID를 참조하고 학기·중도변경 이력을 보존합니다.",
@@ -584,7 +585,7 @@ export function workflowView(
       : "설계 · 실무 데이터 미연결";
   return `<section class="workflow-page area-${a.id}"><header class="workflow-heading"><div><p class="eyebrow">${a.id === "development" ? "DEVELOPMENT WORKSPACE" : "WORKFLOW GUIDE"}${["budget", "education"].includes(a.id) ? " · 첫 개발 흐름" : ""}</p><h1>${escapeText(topicPages[page] ? page : a.name)}</h1><p>${escapeText(topicPages[page]?.summary || a.purpose)}</p></div><span class="capability-state">${status}</span></header>
  <section class="workflow-banner" aria-label="${a.name} 업무 흐름"><div class="workflow-banner-title"><h2>업무 진행 순서</h2><span>순서 안내 · 실제 완료 상태 아님</span></div><div class="workflow-track" role="tablist" aria-label="${a.name} 단계">${a.steps.map((step, i) => `<button id="step-tab-${a.id}-${i + 1}" role="tab" aria-selected="${i === active}" aria-controls="step-panel-${a.id}" tabindex="${i === active ? 0 : -1}" data-workflow-step="${i + 1}"><span class="step-number">${String(i + 1).padStart(2, "0")}</span><strong>${step.title}</strong></button>`).join("")}</div><section class="workflow-step-panel" id="step-panel-${a.id}" role="tabpanel" aria-labelledby="step-tab-${a.id}-${active + 1}" tabindex="0"><div class="step-panel-heading"><h3>${s.title}</h3><span>${a.id === "development" ? "개발 진행 안내" : "설계 기준 · 실무 처리 미구현"}</span></div><dl class="step-facts"><div><dt>입력</dt><dd>${s.input}</dd></div><div><dt>확인</dt><dd>${s.check}</dd></div><div><dt>출력</dt><dd>${s.output}</dd></div><div><dt>담당 역할</dt><dd>${s.role}</dd></div></dl></section></section>
- <div class="workflow-columns"><section><h2>지금 이용할 수 있는 화면</h2><p class="muted">실무 처리가 아닌 안내·가상 검토와 공용 개발 기능을 구분합니다.</p><div class="workflow-actions">${a.actions.map((action) => `<button data-go="${action.page}"><span class="feature-tag">${action.mode === "공용 기능" ? (cloud ? (connected ? "연결됨 · 프로젝트 권한 내" : "로그인·프로젝트 확인 필요") : "가상 체험 · 브라우저 임시저장") : action.mode}</span><strong>${action.label} <span aria-hidden="true">↗</span></strong><small>${action.mode === "가상 시연" ? "가상자료만 · 실제 승인/지급 아님" : action.mode === "검토 화면" ? "가상 화면 · 의견 저장은 프로젝트 권한 필요" : action.mode === "안내" ? "기준·이용 방법 읽기" : "기존 작업·의견 데이터 사용"}</small></button>`).join("")}</div><section class="pending-capabilities"><h2>아직 제공하지 않는 기능</h2><ul>${a.pending.map((p) => `<li><span>미구현</span>${p}</li>`).join("")}</ul><p>집계 미연결 · 실무 건수와 진행률을 표시하지 않습니다.</p></section></section>
+ <div class="workflow-columns"><section><h2>지금 이용할 수 있는 화면</h2><p class="muted">실무 처리가 아닌 안내·가상 검토와 공용 개발 기능을 구분합니다.</p><div class="workflow-actions">${a.actions.map((action) => `<button data-go="${action.page}"><span class="feature-tag">${action.mode === "공용 기능" ? (cloud ? (connected ? "연결됨 · 프로젝트 권한 내" : "로그인·프로젝트 확인 필요") : "가상 체험 · 브라우저 임시저장") : action.mode}</span><strong>${action.label} <span aria-hidden="true">↗</span></strong><small>${action.mode === "브라우저 저장" ? "가상자료 · 이 브라우저에만 저장 · 공동 DB 아님" : action.mode === "가상 시연" ? "가상자료만 · 실제 승인/지급 아님" : action.mode === "검토 화면" ? "가상 화면 · 의견 저장은 프로젝트 권한 필요" : action.mode === "안내" ? "기준·이용 방법 읽기" : "기존 작업·의견 데이터 사용"}</small></button>`).join("")}</div><section class="pending-capabilities"><h2>아직 제공하지 않는 기능</h2><ul>${a.pending.map((p) => `<li><span>미구현</span>${p}</li>`).join("")}</ul><p>집계 미연결 · 실무 건수와 진행률을 표시하지 않습니다.</p></section></section>
  <aside class="workflow-checks"><h2>확정 전에 확인하세요</h2><ul>${a.rules.map((r) => `<li>${r}</li>`).join("")}</ul><h3>기준 문서</h3><p>공개 설계 원문 · 읽기 및 복사</p>${starts.map((p) => `<a href="?view=foundation#start-${p.id}" data-workflow-start="${p.id}">${p.title} <span>start.md ↗</span></a>`).join("")}</aside></div>
  <details class="workflow-related"><summary>관련 개발 작업 · 실무 처리 건수와 별개</summary><p>제목 키워드 기준 참고 연결 · 정식 분야 배정 아님</p>${cloud && !connected ? "<p>공용 자료 조회 전입니다.</p>" : tasks.length ? `<ul>${tasks.map((t) => `<li><button data-open-task="${escapeText(t.id)}">${escapeText(t.title)}</button></li>`).join("")}</ul>` : "<p>제목 기준 관련 작업이 없습니다. 전체 작업에서 확인하세요.</p>"}<button data-go="작업 보드">전체 개발 작업 보기</button></details><details class="common-records"><summary>다른 업무와 연결하는 공통 기준</summary><p>학기ID · 교육생ID · 과목ID · 수업회차ID · 거래ID · 결재문서ID를 참조로 연결하는 설계입니다. 원본을 반복 복사하지 않고 기준일·버전·변경 이력을 보존합니다. 이 ID 연결은 아직 실무 DB에 구현되지 않았습니다.</p></details></section>`;
 }

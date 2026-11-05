@@ -35,6 +35,7 @@ export const firstWorkflows = [
     check: "예정 회차로 미제출을 확인하고, 휴강·보강과 과거 확정 기록을 구분합니다.",
     page: "교육 업무실",
     action: "교육 흐름 살펴보기",
+    workspace: "교육일지 작업실",
   },
   {
     id: "budget",
@@ -44,6 +45,7 @@ export const firstWorkflows = [
     check: "승인과 실제 집행을 나누고, 중복·취소·정정의 근거를 보존합니다.",
     page: "예산 업무실",
     action: "예산 흐름 살펴보기",
+    workspace: "예산 작업실",
   },
 ] as const;
 
@@ -64,5 +66,5 @@ export function developmentFlowView(): string {
 }
 
 export function checkpointView(): string {
-  return `<section class="project-checkpoint" aria-labelledby="checkpoint-title"><header><p class="eyebrow">중간점검 · 2026.11.05 기준</p><h2 id="checkpoint-title">교육 기록에서 예산 근거까지, 작은 흐름부터</h2><p>교육과 행정이 같은 수업·문서의 근거를 따라갈 수 있는 통합망을 만듭니다. 첫 두 흐름을 각각 검증한 뒤 강사비로 연결하고, 사진·급식·구매로 확장합니다.</p></header><dl class="checkpoint-facts"><div><dt>개발 기반 준비</dt><dd>개인 브랜치·작업 디렉터리, 공통 지침과 PR 검사</dd></div><div><dt>실제 참여 확인 필요</dt><dd>각자의 개발 환경, 서비스별 권한과 독립 계정 공유 검증</dd></div><div><dt>업무 기능 구현 예정</dt><dd>교육일지·예산의 실제 저장과 조회·출력까지 연결</dd></div></dl><h3>다음 개발 목표 · 구현 예정</h3><div class="first-workflows">${firstWorkflows.map(flow => `<article class="first-workflow flow-${flow.id}"><p class="eyebrow">${flow.lead}</p><h4>${flow.title}</h4><p class="flow-path">${flow.flow}</p><p>${flow.check}</p><button data-go="${flow.page}">${flow.action} →</button></article>`).join("")}</div><p class="checkpoint-boundary">현재 이용 범위는 업무 설계·가상 시연·권한 내 공용 개발 자료입니다. 아래 계획은 실제 처리 실적이나 운영 완료를 뜻하지 않습니다.</p></section>`;
+  return `<section class="project-checkpoint" aria-labelledby="checkpoint-title"><header><p class="eyebrow">중간점검 · 2026.11.05 기준</p><h2 id="checkpoint-title">교육 기록에서 예산 근거까지, 작은 흐름부터</h2><p>교육과 행정이 같은 수업·문서의 근거를 따라갈 수 있는 통합망을 만듭니다. 첫 두 흐름을 각각 검증한 뒤 강사비로 연결하고, 사진·급식·구매로 확장합니다.</p></header><dl class="checkpoint-facts"><div><dt>개발 기반 준비</dt><dd>개인 브랜치·작업 디렉터리, 공통 지침과 PR 검사</dd></div><div><dt>실제 참여 확인 필요</dt><dd>각자의 개발 환경, 서비스별 권한과 독립 계정 공유 검증</dd></div><div><dt>공동 DB 업무 기능 구현 예정</dt><dd>교육일지·예산의 공동 저장·실제 계정 검증과 운영 전환</dd></div></dl><h3>먼저 연습할 업무 · 브라우저 저장</h3><div class="first-workflows">${firstWorkflows.map(flow => `<article class="first-workflow flow-${flow.id}"><p class="eyebrow">${flow.lead}</p><h4>${flow.title}</h4><p class="flow-path">${flow.flow}</p><p>${flow.check}</p><button data-go="${flow.page}">${flow.action} →</button><button class="primary" data-go="${flow.workspace}">${flow.workspace} 열기 →</button></article>`).join("")}</div><p class="checkpoint-boundary">현재 이용 범위는 업무 설계·브라우저에 저장하는 가상 교육/예산 연습·권한 내 공용 개발 자료입니다. 아래 계획은 실제 처리 실적이나 운영 완료를 뜻하지 않습니다.</p></section>`;
 }
