@@ -111,7 +111,7 @@ export const practicalAreas: Area[] = [
     icon: "▤",
     purpose:
       "학기와 교육생 배정, 수업 회차, 출석과 일지를 하나의 흐름으로 살펴봅니다.",
-    children: ["교육일지 작업실", "교육생·배정", "샘플 검토"],
+    children: ["교육일지 작업실", "공동 교육일지 DEV", "교육생·배정", "샘플 검토"],
     starts: ["education", "templates"],
     keywords: ["교육일지", "사진", "A4"],
     steps: [
@@ -153,6 +153,7 @@ export const practicalAreas: Area[] = [
     ],
     actions: [
       { page: "교육일지 작업실", label: "예정 수업·교육일지 연습", mode: "브라우저 저장" },
+      { page: "공동 교육일지 DEV", label: "로그인한 프로젝트에서 공동 교육일지 검증", mode: "공용 기능" },
       { page: "샘플 검토", label: "교육일지 화면 검토", mode: "검토 화면" },
       demo,
     ],
