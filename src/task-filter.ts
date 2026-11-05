@@ -24,19 +24,20 @@ export function filterTasks(tasks: Task[], filters: TaskFilters): Task[] {
     .toLocaleLowerCase("ko")
     .split(/\s+/)
     .filter(Boolean);
-  return tasks.filter(
-    (t) =>
-      (!filters.owner || t.owner === filters.owner) &&
-      (!filters.phase || t.phase === filters.phase) &&
-      (!filters.status || t.status === filters.status) &&
-      (!filters.blockedOnly || !!t.blocked.trim()) &&
-      (!filters.unfinishedOnly || t.status !== "완료") &&
-      terms.every((term) =>
-        [t.id, t.title, t.phase, t.owner, t.blocked]
-          .join(" ")
-          .normalize("NFKC")
-          .toLocaleLowerCase("ko")
-          .includes(term),
-      ),
-  );
+  return tasks.filter((t) => {
+    if (
+      (filters.owner && t.owner !== filters.owner) ||
+      (filters.phase && t.phase !== filters.phase) ||
+      (filters.status && t.status !== filters.status) ||
+      (filters.blockedOnly && !t.blocked.trim()) ||
+      (filters.unfinishedOnly && t.status === "완료")
+    )
+      return false;
+    if (!terms.length) return true;
+    const searchable = [t.id, t.title, t.phase, t.owner, t.blocked]
+      .join(" ")
+      .normalize("NFKC")
+      .toLocaleLowerCase("ko");
+    return terms.every((term) => searchable.includes(term));
+  });
 }

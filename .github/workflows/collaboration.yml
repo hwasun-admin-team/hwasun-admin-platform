@@ -1,0 +1,91 @@
+name: Collaboration checks
+
+# Checks validate the proposed merge result. They never publish or receive DB secrets.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collaboration-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  collaboration-check:
+    name: collaboration-check
+    # Playwright 1.56.1 supports this image; ubuntu-latest has moved to 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - name: Check pull request routing
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          if (process.env.GITHUB_EVENT_NAME !== 'pull_request') {
+            console.log('Manual validation: no pull request route to inspect.');
+            process.exit(0);
+          }
+          const { pull_request: pr, repository } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const base = pr.base.ref;
+          const head = pr.head.ref;
+          const sameRepository = pr.head.repo?.full_name === repository.full_name;
+          const taskParts = head.match(/^collab\/([^/]+)\/([a-z0-9]+(?:-[a-z0-9]+)*)$/);
+          const members = ['wngk1149-spec', 'ohjoohee', 'wwemy28-dev'];
+          const task = taskParts && members.includes(taskParts[1].toLowerCase()) && taskParts[2].length <= 64;
+          const release = (ref) => ref === 'release' || /^release\/[a-z0-9][a-z0-9._/-]*$/i.test(ref);
+          const allowed = sameRepository && (
+            (base === 'develop' && task) ||
+            (release(base) && head === 'develop') ||
+            (base === 'main' && release(head))
+          );
+          if (!allowed) {
+            console.error(`Unsupported pull request route: ${head} -> ${base}. Use collab/<GitHub ID>/<task> -> develop -> release -> main.`);
+            process.exit(1);
+          }
+          console.log(`Allowed route: ${head} -> ${base}`);
+          NODE
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit and local SQL tests
+        run: npm test
+      - name: Worktree and push guard tests
+        run: npm run test:team
+      - name: Build without production connection settings
+        run: npm run build
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select the matching Chromium executable
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      - name: Demo browser regression tests
+        run: npm run test:e2e
+      - name: Mock authentication isolation tests
+        run: npm run test:auth-ui
+      - name: Missing development configuration guard
+        run: npm run test:cloud-ui
+      - name: Missing production configuration guard
+        run: npm run test:production-ui

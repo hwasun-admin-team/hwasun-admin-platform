@@ -1,0 +1,3 @@
+# Any one listed co-owner may review a change. GitHub review enforcement requires
+# separately enabled branch protection or rulesets; this file grants no access.
+* @wngk1149-spec @OHJOOHEE @wwemy28-dev

@@ -187,7 +187,7 @@ test("successful feedback and decision actions preserve a useful keyboard positi
   await page.locator('[data-decision="D01"]').click();
   await expect(page.locator('[data-decision="D01"]')).toBeFocused();
   await expect(page.locator('[data-decision="D01"]')).toHaveAccessibleName(
-    /참여자 역할/,
+    /교육·예산 공통 항목과 첫 작업 확인/,
   );
 });
 
@@ -242,7 +242,7 @@ test("preserved AI development guide supports direct URL and workspace navigatio
   await expect(page.getByRole("heading", { name: "AI 공동개발 시작", exact: true })).toBeVisible();
   await expect(page.locator(".development-start")).toContainText("AI 실행은 아직 연결되지 않았습니다");
   await page.reload();
-  await expect(page.locator(".development-source")).toContainText("codex/admin-foundation");
+  await expect(page.locator(".development-source")).toContainText("시작 브랜치: develop");
   await goTo(page, "작업 보드");
   await page.goBack();
   await expect(page.getByRole("heading", { name: "AI 공동개발 시작", exact: true })).toBeVisible();

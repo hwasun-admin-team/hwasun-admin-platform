@@ -1,4 +1,5 @@
 import type { State } from "./model";
+import { collaborationRolesView } from "./collaboration-guide";
 type Scope = "공통 기반" | "1차 개발" | "후속 계획" | "추가 제안";
 export type Workstream = {
   id: string;
@@ -65,50 +66,50 @@ export const workstreams: Workstream[] = [
   },
   {
     id: "approval",
-    title: "지출품의·전자결재",
+    title: "예산·지출품의·전자결재",
     scope: "1차 개발",
-    purpose: "지출 요청을 작성하고 검토·승인·반려한 근거를 남깁니다.",
+    purpose: "예산 항목에서 지출품의·검토·집행 기록·잔액까지 근거를 추적합니다.",
     activities: [
-      "현재 지출품의 서식·결재선 정리",
-      "임시저장·제출·승인·반려 흐름",
-      "수정 이력·조회·출력 기준",
+      "회계연도·재원·예산 항목·지출품의 필수값 정리",
+      "제출·검토·반려와 집행 기록·잔액의 구분",
+      "증빙·취소·정정 이력과 재조회·출력 기준",
     ],
     steps: [
-      "허구 서식·결재선 합의",
-      "작성·제출 화면",
-      "승인·반려와 권한",
-      "이력·출력 검증",
+      "예산 항목·가상 양식 합의",
+      "지출품의·검토·반려",
+      "집행 기록·잔액 조회",
+      "증빙·중복·출력 검증",
     ],
-    deliverables: "가상 지출품의 예시, 결재 흐름도, 화면과 권한 테스트",
+    deliverables: "가상 예산·지출품의·집행 기록, 잔액 산출 근거, 화면과 권한 테스트",
     beginner:
       "가상 지출 사례로 어떤 입력이 필요한지, 반려 후 무엇을 고쳐야 하는지 확인합니다.",
     depends: "계정·보안, 공용 저장, 출력 기준",
     boundary:
-      "전자결재는 내부 승인입니다. 카드 결제·송금·금전 지급 기능은 계획하지 않습니다.",
-    keywords: ["승인", "품의", "결재"],
+      "전자결재는 내부 승인입니다. 승인과 집행 기록을 구분합니다. 카드 결제·송금·금전 지급 기능은 계획하지 않습니다.",
+    keywords: ["예산", "지출", "증빙", "잔액", "승인", "품의", "결재"],
   },
   {
     id: "journal",
-    title: "교육일지·사진·A4 출력",
+    title: "교육일지·제출 현황·A4 출력",
     scope: "1차 개발",
-    purpose: "수업 기록과 교육사진을 정리하고 읽기 쉬운 A4 일지를 만듭니다.",
+    purpose: "예정 수업을 기준으로 일지를 작성·제출·검토하고 누락을 확인합니다.",
     activities: [
-      "교육일지 필수 항목과 작성 흐름",
-      "허구 사진 자리·향후 비공개 사진 저장",
-      "A4 인쇄와 결재 연결",
+      "예정 수업·회차·일지 필수 항목과 예외 정리",
+      "제출·반려·확정과 예정표 기준 미제출 확인",
+      "재조회·A4 출력과 강사비 연결 근거",
     ],
     steps: [
-      "일지 서식 합의",
-      "작성·미리보기",
-      "사진 권한·결재 연결",
-      "실제 A4 출력 검증",
+      "예정 수업·일지 양식 합의",
+      "작성·제출",
+      "검토·반려·확정",
+      "미제출·재조회·출력 검증",
     ],
-    deliverables: "허구 교육일지, A4 서식, 사진 접근 기준, 인쇄 확인표",
+    deliverables: "가상 수업 예정표·교육일지, 제출 상태·예외 기준, A4 인쇄 확인표",
     beginner:
-      "허구 수업으로 일지를 써 보고 글자 크기·사진 위치·인쇄 잘림을 확인합니다.",
-    depends: "계정·보안, 전자결재, 비공개 파일 저장 승인",
+      "가상 수업으로 일지 제출·반려 후 수정을 해 보고 휴강·보강 구분과 인쇄 잘림을 확인합니다.",
+    depends: "공통 회차·양식 기준, 계정·권한, 실제 저장·검토 흐름",
     boundary:
-      "현재 사진은 자리 예시입니다. 실제 교육생 사진·관찰기록을 개발 사이트에 올리지 않습니다.",
+      "현재 일지와 A4 출력은 가상 시연입니다. 사진은 후속 계획이며 비공개 저장·접근 기준 검증 후 도입합니다. 실제 교육생 사진·관찰기록은 올리지 않습니다.",
     keywords: ["교육일지", "사진", "A4"],
   },
   {
@@ -159,9 +160,9 @@ export const workstreams: Workstream[] = [
   },
   {
     id: "schedule",
-    title: "강사·수업·공간 일정",
+    title: "강사·공간 일정 확장",
     scope: "추가 제안",
-    purpose: "강사와 수업·강의실 일정의 중복을 줄이는 영역입니다.",
+    purpose: "첫 교육일지에 필요한 예정 수업을 바탕으로 강사·강의실 일정의 중복을 줄이는 후속 제안입니다.",
     activities: [
       "가상 시간표·공간 사용",
       "강사 일정과 변경 알림 범위",
@@ -260,7 +261,7 @@ export function workstreamOverview(
   state: State,
   sharedLoaded: boolean,
 ): string {
-  return `<section class="explanation"><h1>함께 만들 분야 · 설명회 안내</h1><p class="lead">전체 관리자가 방향을 모으고, 각 분야 책임자가 작은 작업으로 나누어 진행합니다. 개발 참여자 7명과 제안·검수 약 15명이 각자 가능한 방식으로 참여합니다.</p><aside class="callout"><strong>이 화면은 분야 제안서입니다.</strong> 도입 범위와 실제 개발 진척은 다릅니다. 아래 분류는 구현 완료율·담당 배정·지원 접수 현황이 아닙니다. 기관 업무 전체를 한 번에 만들지 않고, 1차로 지출품의와 교육일지 전자결재를 준비합니다.</aside><div class="map-root"><p class="eyebrow">공동 목표</p><h2>화순장애인평생교육원 행정서비스 통합망</h2><p>이 DEV 사이트는 함께 만드는 작업실입니다. 실제 교육원 운영 서비스와 분리합니다.</p><button data-go="로드맵">실제 공용 작업 로드맵 확인</button></div><ol class="scope-tree">${scopes
+  return `<section class="explanation"><h1>함께 만들 분야 · 설명회 안내</h1><p class="lead">교육 주도와 행정예산 주도가 각 업무를 개발하고 서로 검토합니다. 전체관리자는 공통 기준·우선순위와 분야 간 연결을 조율합니다.</p><aside class="callout"><strong>이 화면은 개발 방향과 범위 안내입니다.</strong> 도입 범위와 실제 개발 진척은 다릅니다. 아래 분류는 구현 완료율·실제 작업 배정·계정 권한을 나타내지 않습니다. 교육일지와 예산의 첫 흐름은 앞으로 구현·검증할 범위입니다.</aside><div class="map-root"><p class="eyebrow">공동 목표</p><h2>화순장애인평생교육원 행정서비스 통합망</h2><p>이 DEV 사이트는 함께 만드는 작업실입니다. 실제 교육원 운영 서비스와 분리합니다.</p><button data-go="로드맵">실제 공용 작업 로드맵 확인</button></div>${collaborationRolesView()}<section class="card"><h2>진행 우선순위</h2><ol><li>공통 필드와 가상 양식을 합의하고 교육일지와 예산의 첫 흐름을 병행 개발합니다.</li><li>두 흐름을 검증한 뒤 확정 수업·시간과 계약·예산 기준을 강사비 자료로 연결합니다.</li><li>소규모 검증 후 사진·급식·구매·재고 등 후속 범위를 정합니다.</li></ol><p>주도 분야는 수정 권한의 제한이 아닙니다. 한 작업의 편집 책임자와 검토자를 정해 겹치는 변경을 조율합니다.</p></section><ol class="scope-tree">${scopes
     .map(
       (scope) =>
         `<li><h2>${scope}</h2><p>${scope === "추가 제안" ? "필요성·범위·일정을 설명회에서 논의할 후보입니다." : scope === "후속 계획" ? "방향은 있으나 착수·완료를 뜻하지 않습니다." : scope === "1차 개발" ? "처음 완성할 업무 범위입니다. 현재 가상 시연과 실제 운영 구현은 구분합니다." : "각 분야가 함께 사용하는 기반과 검수 역할입니다."}</p><ul>${workstreams
@@ -271,11 +272,11 @@ export function workstreamOverview(
                   area.keywords.some((k) => t.title.includes(k)),
                 )
               : [];
-            return `<li><details class="card area-overview" id="area-${area.id}"><summary><strong>${esc(area.title)}</strong><span>${scope} · 분야 책임자 지원 논의</span></summary><h3>왜 필요한가요?</h3><p>${esc(area.purpose)}</p><h3>함께 할 일</h3><ul>${area.activities.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><h3>진행 순서 (계획)</h3><ol class="stage-track">${area.steps.map((x, i) => `<li><span>${i + 1}</span>${esc(x)}</li>`).join("")}</ol><p><strong>준비할 결과물:</strong> ${esc(area.deliverables)}</p><p><strong>처음 참여한다면:</strong> ${esc(area.beginner)}</p><p><strong>먼저 필요한 것:</strong> ${esc(area.depends)}</p><p class="callout">${esc(area.boundary)}</p><h3>현재 공용 작업과 연결</h3>${!sharedLoaded ? "<p>로그인·프로젝트 자료 조회 후 관련 작업을 확인할 수 있습니다. 표시되지 않는다고 작업이 없거나 미완료라는 뜻은 아닙니다.</p>" : related.length ? `<p>작업 제목의 단어가 일치하는 참고 연결입니다. 정식 분야 배정이나 분야 전체 완료율이 아닙니다.</p><ul>${related.map((t) => `<li><button data-open-task="${esc(t.id)}">${esc(t.title)} · ${esc(t.status)} · 담당 ${esc(t.owner)}</button></li>`).join("")}</ul>` : "<p>제목 기준 관련 공용 작업을 찾지 못했습니다. 전체 관리자와 실제 작업 등록 여부를 확인하세요.</p>"}<h3>이 분야에 지원하려면</h3><p>설명회에서 전체 관리자에게 ‘${esc(area.title)}’ 분야의 책임자·개발 담당·검토 참여 중 원하는 역할을 말하고, 가능한 시간과 첫 작업을 협의하세요. 이 화면은 지원서를 저장하거나 전송하지 않습니다.</p></details></li>`;
+            return `<li><details class="card area-overview" id="area-${area.id}"><summary><strong>${esc(area.title)}</strong><span>${scope} · 범위·완료 기준 확인</span></summary><h3>왜 필요한가요?</h3><p>${esc(area.purpose)}</p><h3>함께 할 일</h3><ul>${area.activities.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><h3>진행 순서 (계획)</h3><ol class="stage-track">${area.steps.map((x, i) => `<li><span>${i + 1}</span>${esc(x)}</li>`).join("")}</ol><p><strong>준비할 결과물:</strong> ${esc(area.deliverables)}</p><p><strong>처음 참여한다면:</strong> ${esc(area.beginner)}</p><p><strong>먼저 필요한 것:</strong> ${esc(area.depends)}</p><p class="callout">${esc(area.boundary)}</p><h3>현재 공용 작업과 연결</h3>${!sharedLoaded ? "<p>로그인·프로젝트 자료 조회 후 관련 작업을 확인할 수 있습니다. 표시되지 않는다고 작업이 없거나 미완료라는 뜻은 아닙니다.</p>" : related.length ? `<p>작업 제목의 단어가 일치하는 참고 연결입니다. 정식 분야 배정이나 분야 전체 완료율이 아닙니다.</p><ul>${related.map((t) => `<li><button data-open-task="${esc(t.id)}">${esc(t.title)} · ${esc(t.status)} · 담당 ${esc(t.owner)}</button></li>`).join("")}</ul>` : "<p>제목 기준 관련 공용 작업을 찾지 못했습니다. 전체 관리자와 실제 작업 등록 여부를 확인하세요.</p>"}<h3>다음 작업으로 정리하기</h3><p>‘${esc(area.title)}’의 작은 작업 하나를 골라 편집 책임자·검토자·수정 범위·완료 기준을 기록합니다. 이 안내는 실제 작업별 담당·접근권한을 지정하지 않습니다.</p></details></li>`;
           })
           .join("")}</ul></li>`,
     )
     .join(
       "",
-    )}</ol><section class="card"><h2>분야 책임자는 무엇을 하나요?</h2><ol><li>전체 관리자와 목표·범위·완료 기준을 합의합니다.</li><li>작업을 작게 나누고 담당자·다음 할 일·막힌 점을 정리합니다.</li><li>결과물과 확인한 버전을 모아 검토 요청합니다.</li><li>피드백을 반영하고 배포 성공 여부를 별도로 확인합니다.</li></ol><p>책임자는 모든 코드를 혼자 작성하는 사람이 아닙니다. 지원 의사는 자발적으로 받되, 최종 담당·역할·접근권한은 별도로 확인합니다. 지금 정해진 담당자나 빈자리 수를 가정하지 않습니다.</p><h3>전달할 내용 예시</h3><p>희망 분야 / 원하는 역할 / 해 본 일 또는 배우고 싶은 일 / 주당 가능한 시간 / 시작할 수 있는 작은 작업</p><p>계정 비밀번호·교육생 개인정보는 전달하지 마세요.</p></section><section class="card"><h2>참여 도구에 따른 길</h2><ul><li><strong>브라우저·무료 GPT:</strong> 설명 이해, 기능 제안, 가상 화면 검수, 의견 정리. AI 답변은 직접 확인해 공유합니다.</li><li><strong>개발 도구 사용 가능:</strong> 허용된 브랜치에서 구현·검사하고 결과와 미리보기 버전을 준비합니다.</li><li><strong>전체 관리자:</strong> 우선순위·담당·완료 기준을 조율하고 검토·배포를 확인합니다.</li></ul><p>GPT 구독은 이 사이트 참여의 필수 조건이 아닙니다. 개인 AI 프롬프트는 자동으로 다른 사람에게 보이지 않으며, 코드 푸시만으로 사이트가 자동 배포되지는 않습니다.</p></section></section>`;
+    )}</ol><section class="card"><h2>작업마다 남길 내용</h2><ol><li>목표·편집 책임자·검토자·수정 범위·완료 기준을 정합니다.</li><li>개인 브랜치와 작업 디렉터리에서 개발하고 검사합니다.</li><li>변경 요약·검토 버전·검사 결과·남은 제한을 PR로 공유합니다.</li><li>동업자가 검토하고 공통 정책·분야 간 이견은 전체관리자가 조율합니다.</li><li>게시 범위를 정하고 한 명이 배포한 뒤 각 업무에서 실제 결과를 확인합니다.</li></ol><p>일반 기능마다 전체관리자의 승인을 기다릴 필요는 없습니다. 주도 분야가 달라도 서로의 설계·개발·검토에 참여할 수 있습니다.</p><p>계정 비밀번호·교육생 개인정보는 전달하지 마세요.</p></section><section class="card"><h2>참여 도구에 따른 길</h2><ul><li><strong>브라우저·무료 GPT:</strong> 설명 이해, 기능 제안, 가상 화면 검수, 의견 정리. AI 답변은 직접 확인해 공유합니다.</li><li><strong>개발 도구 사용 가능:</strong> 허용된 브랜치에서 구현·검사하고 결과와 미리보기 버전을 준비합니다.</li><li><strong>전체 관리자:</strong> 우선순위·담당·완료 기준을 조율하고 검토·배포를 확인합니다.</li></ul><p>GPT 구독은 이 사이트 참여의 필수 조건이 아닙니다. 개인 AI 프롬프트는 자동으로 다른 사람에게 보이지 않으며, 코드 푸시만으로 사이트가 자동 배포되지는 않습니다.</p></section></section>`;
 }

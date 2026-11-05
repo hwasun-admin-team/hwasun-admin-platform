@@ -1,0 +1,174 @@
+name: Publish website
+
+on:
+  push:
+    branches: [release/production]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "check: 연결 확인 / setup: 최초 연결·게시 / deploy: 게시 / rollback: 이전 성공 배포 복구"
+        type: choice
+        options: [check, setup, deploy, rollback]
+        default: check
+      deployment_id:
+        description: "rollback에서만 사용할 이전 성공 Cloudflare deployment ID"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+# One publisher for normal deployment AND rollback. Never cancel an upload in progress.
+concurrency:
+  group: hwasun-production-publisher
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Deployment readiness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      active: ${{ steps.activation.outputs.active }}
+    env:
+      RELEASE_OPERATION: ${{ inputs.operation || 'deploy' }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      GITHUB_TOKEN: ${{ github.token }}
+      ROLLBACK_DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+    steps:
+      - name: Check one-time deployment activation
+        id: activation
+        env:
+          DEPLOYMENT_ENABLED: ${{ vars.DEPLOYMENT_ENABLED }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          const active = process.env.GITHUB_EVENT_NAME !== 'push' || process.env.DEPLOYMENT_ENABLED === 'true';
+          appendFileSync(process.env.GITHUB_OUTPUT, `active=${active}\n`);
+          if (!active) {
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## Deployment connection pending\n\nNo website was published. Complete docs/collaboration/DEPLOYMENT-SETUP.md, run operation `setup` once, and set repository variable `DEPLOYMENT_ENABLED=true` after the first verified deployment.\n');
+          }
+          NODE
+      - uses: actions/checkout@v4
+        if: steps.activation.outputs.active == 'true'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.activation.outputs.active == 'true'
+        with:
+          node-version: "24"
+      - name: Report all missing settings and verify the target
+        if: steps.activation.outputs.active == 'true' && inputs.operation != 'setup'
+        run: node scripts/release.mjs preflight
+      - name: Create or reuse the first Direct Upload project
+        if: steps.activation.outputs.active == 'true' && inputs.operation == 'setup'
+        run: node scripts/release.mjs setup
+      - name: Verify the prepared first project
+        if: steps.activation.outputs.active == 'true' && inputs.operation == 'setup'
+        run: node scripts/release.mjs preflight
+      - uses: actions/upload-artifact@v4
+        if: steps.activation.outputs.active == 'true'
+        with:
+          name: deployment-before-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .release/before.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+  validate:
+    needs: preflight
+    if: needs.preflight.outputs.active == 'true' && (github.event_name == 'push' || inputs.operation == 'deploy' || inputs.operation == 'setup')
+    uses: ./.github/workflows/collaboration.yml
+
+  publish:
+    name: Build, publish and verify
+    needs: [preflight, validate]
+    if: needs.preflight.outputs.active == 'true' && (github.event_name == 'push' || inputs.operation == 'deploy' || inputs.operation == 'setup')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RELEASE_OPERATION: deploy
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      GITHUB_TOKEN: ${{ github.token }}
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: deployment-before-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .release
+      - name: Build with the approved public database connection
+        run: npm run release:prepare
+      - name: Refuse an outdated release before uploading
+        run: npm run release:latest
+      # Official action, pinned to the verified v4 commit. Credentials stay in Secrets/env.
+      - name: Upload the exact static build
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.157.0"
+          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=release/production --commit-hash=${{ github.sha }} --commit-dirty=false
+      - name: Verify the production version and record the rollback target
+        run: npm run release:verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deployment-record-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .release/*.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 90
+
+  rollback:
+    name: Restore a previous successful deployment
+    needs: preflight
+    if: needs.preflight.outputs.active == 'true' && github.event_name == 'workflow_dispatch' && inputs.operation == 'rollback'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RELEASE_OPERATION: rollback
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      GITHUB_TOKEN: ${{ github.token }}
+      ROLLBACK_DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          name: deployment-before-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .release
+      - run: node scripts/release.mjs latest
+      - run: node scripts/release.mjs rollback
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rollback-record-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .release/*.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 90
