@@ -4,6 +4,7 @@ export const viewRoutes: Record<string, string> = {
   budget: "예산 업무실",
   "budget-workspace": "예산 작업실",
   "education-journal": "교육일지 작업실",
+  "education-shared": "공동 교육일지 DEV",
   instructors: "강사 업무실",
   meals: "급간식 업무실",
   evaluation: "평가 업무실",

@@ -1611,6 +1611,16 @@ summary {
 
 /* Separate practice workspaces keep browser data visibly distinct from shared records. */
 .education-journal,.budget-workspace { min-width:0; }
+.education-shared-workspace { min-width:0; overflow-wrap:anywhere; }
+.education-shared-workspace .row { flex-wrap:wrap; }
+.education-shared-workspace form { display:grid; gap:12px; margin:20px 0; }
+.education-shared-workspace fieldset { min-width:0; display:grid; gap:12px; padding:18px; border:1px solid #d4dfdd; border-radius:8px; }
+.education-shared-workspace input,.education-shared-workspace select,.education-shared-workspace textarea { max-width:100%; }
+.education-shared-workspace button { white-space:normal; overflow-wrap:anywhere; }
+.education-shared-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+.education-shared-saved,.education-shared-conflict,.education-shared-recovery { margin:16px 0; padding:16px; border:1px solid #d4dfdd; border-radius:8px; overflow-wrap:anywhere; }
+.education-shared-saved { background:#f5f9f7; }
+.education-shared-pending code { overflow-wrap:anywhere; }
 .release-inspector { max-width:850px; margin:18px auto 0; padding:14px; border:1px solid #d4dfdd; border-radius:8px; text-align:left; overflow-wrap:anywhere; }
 .release-inspector summary { cursor:pointer; font-weight:700; }
 .release-inspector dd { margin:6px 0 14px; }
