@@ -187,7 +187,7 @@ test("successful feedback and decision actions preserve a useful keyboard positi
   await page.locator('[data-decision="D01"]').click();
   await expect(page.locator('[data-decision="D01"]')).toBeFocused();
   await expect(page.locator('[data-decision="D01"]')).toHaveAccessibleName(
-    /참여자 역할/,
+    /교육·예산 공통 항목과 첫 작업 확인/,
   );
 });
 
