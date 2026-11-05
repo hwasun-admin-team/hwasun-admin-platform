@@ -36,6 +36,8 @@ GitHub의 PR·릴리스 검사는 변경 버전을 확인하고 게시 대기 �
 6. **저장·게시:** 네이티브 `save_site_version`에 정확한 Sites SHA와 일치하는 로컬 archive를 전달해 버전을 저장합니다. 기존 사이트는 public이므로 그 저장 버전을 `deploy_site_version`으로 게시합니다. 저장 성공은 게시 성공과 다릅니다.
 7. **결과·실제 주소 확인:** 반환된 deployment ID로 진행 상태를 확인하고 terminal success와 기존 URL을 확인합니다. 이후 해당 화면의 실제 검증 결과·남은 제한과 복구할 이전 저장 버전을 기록합니다.
 
+게시 패키징에는 `--github-sha <검사한 릴리스의 40자리 SHA>`를 함께 지정합니다. 해당 GitHub commit 객체를 mirror에 가져온 상태에서 packager가 Sites HEAD와 파일 트리를 대조하고, 일치할 때만 공개 `dist/release.json`에 두 SHA·트리·패키징 시각·모듈 entry 경로를 기록합니다. 키·인증정보·회원 자료는 이 기록에 넣지 않습니다. 이전의 `--archive` 단독 호출도 지원하지만 GitHub 비교 정보는 `null`로 남겨 반영 여부를 추정하지 않습니다. 사이트 하단의 ‘게시본 확인’은 이 기록과 현재 탭의 스크립트 경로를 대조하는 보조 기능이며 실제 게시 성공은 네이티브 배포 결과로 확인합니다.
+
 표준 Git과 tar 경로는 현재 네이티브 도구의 계약을 구현한 저장소 도구입니다. `sites-source.mjs`와 `sites-package.mjs`를 설치된 **공식 Sites helper**라고 부르지 않습니다. 공식 helper 파일의 유무와 현재 지원되는 표준 소스·아카이브 계약을 혼동해 준비 가능한 게시를 반복해서 멈추지 않습니다.
 
 ## 인증과 공개 DB 설정 취급
