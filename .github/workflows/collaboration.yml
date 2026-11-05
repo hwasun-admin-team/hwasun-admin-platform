@@ -5,6 +5,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -67,7 +68,7 @@ jobs:
       - name: Unit and local SQL tests
         run: npm test
       - name: Worktree and push guard tests
-        run: node --test tests/team-collaboration.test.mjs .github/workflows/collaboration.test.mjs
+        run: npm run test:team
       - name: Build without production connection settings
         run: npm run build
       - name: Install test browser
