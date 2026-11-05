@@ -1579,3 +1579,32 @@ summary {
  .home-development { padding:20px; }
 }
 @media print { .area-tabs { display:none!important; } }
+
+/* Midpoint review: two first workflows share equal visual weight. */
+.project-checkpoint { margin:28px 0 36px; padding:26px; border:1px solid #c5d8d4; border-radius:14px; background:#f5f9f7; }
+.project-checkpoint header h2 { font-size:clamp(1.25rem,2.4vw,1.7rem); margin:8px 0 12px; line-height:1.4; }
+.project-checkpoint header > p:last-child { max-width:74ch; font-size:14px; }
+.checkpoint-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:22px 0 26px; }
+.checkpoint-facts > div { padding:14px; background:#fff; border:1px solid #dae5e1; border-radius:8px; }
+.checkpoint-facts dt { font-weight:750; font-size:13px; color:#214e43; }
+.checkpoint-facts dd { margin:7px 0 0; font-size:12px; color:#52665f; line-height:1.7; }
+.project-checkpoint > h3 { font-size:15px; }
+.first-workflows { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.first-workflow { padding:20px; background:#fff; border:1px solid #c6d9d2; border-radius:10px; min-width:0; }
+.first-workflow h4 { font-size:18px; margin:8px 0 14px; color:#234a42; }
+.first-workflow .flow-path { font-weight:700; line-height:1.9; }
+.first-workflow p { font-size:13px; overflow-wrap:anywhere; }
+.first-workflow button { margin-top:8px; font-size:13px; text-align:left; }
+.checkpoint-boundary { font-size:12px; color:#52665f; border-top:1px solid #d4e2dc; padding-top:16px; margin:20px 0 0; }
+.collaboration-roles { margin:32px 0; }
+.collaboration-roles > p { font-size:14px; }
+.collaboration-role-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+.collaboration-role-grid article { padding:20px; border:1px solid #d1dfdf; border-top:3px solid #39725d; background:#fff; border-radius:8px; min-width:0; }
+.collaboration-role-grid h3 { font-size:17px; margin:0 0 12px; }
+.collaboration-role-grid strong,.collaboration-role-grid p { font-size:13px; line-height:1.8; }
+.collaboration-role-grid p:last-child { padding-top:12px; border-top:1px solid #e0e8e5; }
+.team-commands { padding:16px; border-radius:8px; background:#fff; overflow-x:auto; font-size:12px; }
+.delivery-guide .development-steps p { margin:6px 0 0; font-size:14px; }
+.practical-tile.area-education { border-color:#9cb9a7; background:#f3f8f3; }
+@media(max-width:900px) { .checkpoint-facts,.collaboration-role-grid { grid-template-columns:1fr; } }
+@media(max-width:760px) { .project-checkpoint { padding:20px; } .first-workflows { grid-template-columns:1fr; } .first-workflow { padding:18px; } }

@@ -1,4 +1,5 @@
 import type { State } from "./model";
+import { checkpointView, collaborationRolesView, deliverySteps } from "./collaboration-guide";
 import { projectStarts } from "./project-foundation";
 export const escapeText = (s: string) =>
   s.replace(
@@ -490,41 +491,11 @@ export const practicalAreas: Area[] = [
     ],
     keywords: ["공동", "기반", "DB", "권한"],
     steps: [
-      step(
-        "기준 확인",
-        "start.md·업무 흐름·검증 범위",
-        "현재 기능과 미구현 구분",
-        "검토할 기준 문서",
-        "전체 참여자",
-      ),
-      step(
-        "공동 계획",
-        "기존 단계·작업·상태",
-        "목표·선행 작업·완료 기준",
-        "공용 작업 계획",
-        "프로젝트 관리자·개발 담당자",
-      ),
-      step(
-        "개발·시연",
-        "담당 작업·가상자료",
-        "실제 자료 반입 금지·변경 충돌",
-        "검토용 변경·가상 시연",
-        "개발 담당자",
-      ),
-      step(
-        "의견·검수",
-        "교육일지 위치·버전별 의견",
-        "이전 의견 보존·재확인",
-        "의견·답변·검수 이력",
-        "검토 참여자",
-      ),
-      step(
-        "운영 전환",
-        "가상 검증·권한 검증·복구 증거",
-        "실계정 공유·파일 비공개·백업 복구",
-        "운영 승인 판단 근거",
-        "운영 책임자",
-      ),
+      step(deliverySteps[0].title, "최신 develop·작업 목표·완료 조건", "개인 브랜치·작업 디렉터리와 공통 변경 순서", "작업별 구현·검사 기록", "이번 작업 담당자"),
+      step(deliverySteps[1].title, "변경 이유·검사 결과·상대 업무 영향", "미검증 사항·DB·배포 영향 설명", "develop 대상 PR", "작성자·다른 동업자"),
+      step(deliverySteps[2].title, "최종 커밋·업무 완료 기준", "자동 검사·상호 검토와 공통 정책 조율", "검토·검사를 마친 develop 통합", "작성자·검토자·통합 담당자"),
+      step(deliverySteps[3].title, "검증된 커밋·게시 범위·복구 기준", "교육·예산 연결·실제 서비스 권한", "release/production PR·배포 담당자 한 명", "분야 주도자·전체관리자"),
+      step(deliverySteps[4].title, "게시 버전·실제 주소", "교육·행정의 로그인·저장·재조회·출력", "배포·검증 기록과 운영 준비 판단", "배포 담당자·분야 주도자·전체관리자"),
     ],
     actions: [
       { page: "AI 공동개발 시작", label: "AI 공동개발 시작", mode: "안내" },
@@ -611,7 +582,7 @@ export function workflowView(
           : "공용 자료 조회 전"
         : "가상 체험 · 브라우저 임시저장"
       : "설계 · 실무 데이터 미연결";
-  return `<section class="workflow-page area-${a.id}"><header class="workflow-heading"><div><p class="eyebrow">${a.id === "development" ? "DEVELOPMENT WORKSPACE" : "WORKFLOW GUIDE"}${a.id === "budget" ? " · 우선 검토 영역" : ""}</p><h1>${escapeText(topicPages[page] ? page : a.name)}</h1><p>${escapeText(topicPages[page]?.summary || a.purpose)}</p></div><span class="capability-state">${status}</span></header>
+  return `<section class="workflow-page area-${a.id}"><header class="workflow-heading"><div><p class="eyebrow">${a.id === "development" ? "DEVELOPMENT WORKSPACE" : "WORKFLOW GUIDE"}${["budget", "education"].includes(a.id) ? " · 첫 개발 흐름" : ""}</p><h1>${escapeText(topicPages[page] ? page : a.name)}</h1><p>${escapeText(topicPages[page]?.summary || a.purpose)}</p></div><span class="capability-state">${status}</span></header>
  <section class="workflow-banner" aria-label="${a.name} 업무 흐름"><div class="workflow-banner-title"><h2>업무 진행 순서</h2><span>순서 안내 · 실제 완료 상태 아님</span></div><div class="workflow-track" role="tablist" aria-label="${a.name} 단계">${a.steps.map((step, i) => `<button id="step-tab-${a.id}-${i + 1}" role="tab" aria-selected="${i === active}" aria-controls="step-panel-${a.id}" tabindex="${i === active ? 0 : -1}" data-workflow-step="${i + 1}"><span class="step-number">${String(i + 1).padStart(2, "0")}</span><strong>${step.title}</strong></button>`).join("")}</div><section class="workflow-step-panel" id="step-panel-${a.id}" role="tabpanel" aria-labelledby="step-tab-${a.id}-${active + 1}" tabindex="0"><div class="step-panel-heading"><h3>${s.title}</h3><span>${a.id === "development" ? "개발 진행 안내" : "설계 기준 · 실무 처리 미구현"}</span></div><dl class="step-facts"><div><dt>입력</dt><dd>${s.input}</dd></div><div><dt>확인</dt><dd>${s.check}</dd></div><div><dt>출력</dt><dd>${s.output}</dd></div><div><dt>담당 역할</dt><dd>${s.role}</dd></div></dl></section></section>
  <div class="workflow-columns"><section><h2>지금 이용할 수 있는 화면</h2><p class="muted">실무 처리가 아닌 안내·가상 검토와 공용 개발 기능을 구분합니다.</p><div class="workflow-actions">${a.actions.map((action) => `<button data-go="${action.page}"><span class="feature-tag">${action.mode === "공용 기능" ? (cloud ? (connected ? "연결됨 · 프로젝트 권한 내" : "로그인·프로젝트 확인 필요") : "가상 체험 · 브라우저 임시저장") : action.mode}</span><strong>${action.label} <span aria-hidden="true">↗</span></strong><small>${action.mode === "가상 시연" ? "가상자료만 · 실제 승인/지급 아님" : action.mode === "검토 화면" ? "가상 화면 · 의견 저장은 프로젝트 권한 필요" : action.mode === "안내" ? "기준·이용 방법 읽기" : "기존 작업·의견 데이터 사용"}</small></button>`).join("")}</div><section class="pending-capabilities"><h2>아직 제공하지 않는 기능</h2><ul>${a.pending.map((p) => `<li><span>미구현</span>${p}</li>`).join("")}</ul><p>집계 미연결 · 실무 건수와 진행률을 표시하지 않습니다.</p></section></section>
  <aside class="workflow-checks"><h2>확정 전에 확인하세요</h2><ul>${a.rules.map((r) => `<li>${r}</li>`).join("")}</ul><h3>기준 문서</h3><p>공개 설계 원문 · 읽기 및 복사</p>${starts.map((p) => `<a href="?view=foundation#start-${p.id}" data-workflow-start="${p.id}">${p.title} <span>start.md ↗</span></a>`).join("")}</aside></div>
@@ -642,13 +613,13 @@ export function practicalHome(
             "교육일지 화면 검토",
             "가상 화면을 확인하고 프로젝트 권한 내에서 의견을 남깁니다.",
           ];
-  return `<section class="practical-home"><header class="home-heading"><p class="eyebrow">HWASUN · ADMINISTRATION DESIGN</p><h1>업무를 찾고,<br>다음 단계를 확인하세요.</h1><p>실무 흐름을 먼저 살펴보고, 지금 가능한 검토·시연으로 이어갑니다.</p><span class="capability-state">DEV · 가상자료 전용</span></header><div class="home-guidance"><p><strong>현재는 업무 설계와 공동개발 공간입니다.</strong><br>실제 기관의 오늘 처리 건수·예산 잔액·식수·미제출 현황은 연결되지 않았습니다.</p><button data-go="내 계정">계정 · 프로젝트 확인 →</button></div><h2>실무 업무 영역</h2><div class="practical-grid">${practicalAreas
+  return `<section class="practical-home"><header class="home-heading"><p class="eyebrow">HWASUN · ADMINISTRATION DESIGN</p><h1>업무를 찾고,<br>다음 단계를 확인하세요.</h1><p>교육과 행정의 목적·개발 순서·현재 가능한 기능을 함께 확인합니다.</p><span class="capability-state">DEV · 가상자료 전용</span></header><div class="home-guidance"><p><strong>현재는 업무 설계와 공동개발 공간입니다.</strong><br>실제 기관의 오늘 처리 건수·예산 잔액·식수·미제출 현황은 연결되지 않았습니다.</p><button data-go="내 계정">계정 · 프로젝트 확인 →</button></div>${checkpointView()}<h2>실무 업무 영역</h2><div class="practical-grid">${practicalAreas
     .filter((a) => a.id !== "development")
     .map(
       (a) =>
-        `<button class="practical-tile area-${a.id}" data-go="${a.home}"><span class="tile-icon" aria-hidden="true">${a.icon}</span><strong>${a.name}</strong><span>${a.purpose}</span><small>${a.id === "budget" ? "우선 검토 · " : ""}업무 흐름과 기능 범위 →</small></button>`,
+        `<button class="practical-tile area-${a.id}" data-go="${a.home}"><span class="tile-icon" aria-hidden="true">${a.icon}</span><strong>${a.name}</strong><span>${a.purpose}</span><small>${["budget", "education"].includes(a.id) ? "첫 개발 흐름 · " : ""}업무 흐름과 기능 범위 →</small></button>`,
     )
     .join(
       "",
-    )}</div><section class="home-development"><div><p class="eyebrow">공동개발 · 실무 운영과 별도</p><h2>${suggested[1]}</h2><p>${suggested[2]}</p><button class="primary" data-go="${suggested[0]}">${suggested[1]} →</button><button data-go="AI 공동개발 시작">AI 공동개발 시작</button><button data-go="개발 업무실">공동개발·서식 전체 보기</button></div><dl class="development-counts"><div><dt>개발 작업</dt><dd>${visible ? state.tasks.length : "조회 전"}</dd></div><div><dt>미완료 개발 작업</dt><dd>${visible ? `<button data-task-queue="unfinished" aria-label="미완료 개발 작업 보기">${state.tasks.filter((t) => t.status !== "완료").length} →</button>` : "조회 전"}</dd></div><div><dt>미결정 개발 사항</dt><dd>${visible ? state.decisions.filter((d) => !d.resolved).length : "조회 전"}</dd></div></dl><p>${cloud ? (connected ? "연결됨 · 현재 프로젝트에서 조회한 공용 자료" : "공용 자료 조회 전 · 로그인 후 프로젝트를 확인하세요") : "가상 체험 자료 · 이 브라우저에만 임시저장"} · 위 숫자는 기관의 실무 처리 현황이 아닙니다.</p></section><section class="home-role-guide"><h2>어디에서 시작할까요?</h2><div><p><strong>실무 검토자</strong>업무 영역 → 단계별 입력·확인·출력 → 가상 검토</p><p><strong>개발 담당자</strong>공동개발·서식 → start.md·작업 보드 → 변경·검수</p><p><strong>프로젝트 관리자</strong>공동개발 현황·결정사항 확인 → 계정 메뉴의 프로젝트 권한 안내</p></div><small>위 구분은 이용 안내이며 새로운 계정 권한을 부여하지 않습니다.</small></section></section>`;
+    )}</div><section class="home-development"><div><p class="eyebrow">공동개발 · 실무 운영과 별도</p><h2>${suggested[1]}</h2><p>${suggested[2]}</p><button class="primary" data-go="${suggested[0]}">${suggested[1]} →</button><button data-go="AI 공동개발 시작">AI 공동개발 시작</button><button data-go="개발 업무실">공동개발·서식 전체 보기</button></div><dl class="development-counts"><div><dt>개발 작업</dt><dd>${visible ? state.tasks.length : "조회 전"}</dd></div><div><dt>미완료 개발 작업</dt><dd>${visible ? `<button data-task-queue="unfinished" aria-label="미완료 개발 작업 보기">${state.tasks.filter((t) => t.status !== "완료").length} →</button>` : "조회 전"}</dd></div><div><dt>미결정 개발 사항</dt><dd>${visible ? state.decisions.filter((d) => !d.resolved).length : "조회 전"}</dd></div></dl><p>${cloud ? (connected ? "연결됨 · 현재 프로젝트에서 조회한 공용 자료" : "공용 자료 조회 전 · 로그인 후 프로젝트를 확인하세요") : "가상 체험 자료 · 이 브라우저에만 임시저장"} · 위 숫자는 기관의 실무 처리 현황이 아닙니다.</p></section>${collaborationRolesView()}</section>`;
 }

@@ -32,7 +32,7 @@ it("does not expose seed or private task titles without verified shared load", (
   const html = workstreamOverview(s, false);
   expect(html).not.toContain("PRIVATE-TASK");
   expect(html).not.toContain("data-open-task=");
-  expect(html).toContain("지원서를 저장하거나 전송하지 않습니다");
+  expect(html).toContain("실제 작업별 담당·접근권한을 지정하지 않습니다");
 });
 it("links only actual matching current tasks and labels heuristic relationship", () => {
   const s = structuredClone(seed);
