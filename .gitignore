@@ -10,6 +10,7 @@ credentials*.json
 playwright-report/
 test-results/
 .cache/
+.release/
 .DS_Store
 
 supabase/.temp/
