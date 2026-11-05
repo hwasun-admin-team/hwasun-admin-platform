@@ -1,0 +1,48 @@
+name: Site release checks
+
+on:
+  push:
+    branches: [release/production]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-release-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    uses: ./.github/workflows/collaboration.yml
+  readiness:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Record the checked source awaiting Sites publication
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const hosting = JSON.parse(readFileSync('.openai/hosting.json', 'utf8'));
+          if (hosting.project_id !== 'appgprj_6ae94f0251048191b9645ccf5f5eca2d' || hosting.static?.directory !== 'dist') throw new Error('Unexpected Site target');
+          const record = { schemaVersion: 1, repository: process.env.GITHUB_REPOSITORY, github_sha: process.env.GITHUB_SHA, github_tree: execFileSync('git',['rev-parse','HEAD^{tree}'],{encoding:'utf8'}).trim(), project_id: hosting.project_id, state: 'awaiting_sites_publication' };
+          mkdirSync('.release', {recursive:true});
+          writeFileSync('.release/sites-readiness.json', JSON.stringify(record,null,2)+'\n');
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## Source checked; website publication pending\n\nThe source passed regression checks. No website was published by this workflow. Use the approved Sites Git/archive and native save/deploy flow with this exact source.\n');
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sites-readiness-${{ github.sha }}
+          path: .release/sites-readiness.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
