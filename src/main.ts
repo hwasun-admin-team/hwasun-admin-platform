@@ -141,7 +141,8 @@ function intro() {
   return workspaceStart(state, cloudMode, connected, cloud?.role || "");
 }
 function roadmap() {
-  return `<h1>프로젝트 나무 · 작업 로드맵</h1><p>큰 가지는 분야·단계, 작은 가지는 실제 작업입니다. 작업실에서 계획을 저장하면 이 나무와 대시보드에 같은 값이 반영됩니다.</p>${projectRoadmap(state, cloudMode, connected)}<h2>작업실 · 계획 편집</h2><p>전체 관리자·개발 담당자는 기존 공용 계획을 수정할 수 있습니다. 새 분야·작업 추가와 계정별 담당 지정은 다음 기반 작업입니다.</p>${state.tasks.map((task) => taskWorkroom(task, phases(), task.id === openTaskId, writable && (!cloudMode || ["coordinator", "developer"].includes(cloud?.role || "")))).join("")}`;
+  const phaseNames = phases();
+  return `<h1>프로젝트 나무 · 작업 로드맵</h1><p>큰 가지는 분야·단계, 작은 가지는 실제 작업입니다. 작업실에서 계획을 저장하면 이 나무와 대시보드에 같은 값이 반영됩니다.</p>${projectRoadmap(state, cloudMode, connected)}<h2>작업실 · 계획 편집</h2><p>전체 관리자·개발 담당자는 기존 공용 계획을 수정할 수 있습니다. 새 분야·작업 추가와 계정별 담당 지정은 다음 기반 작업입니다.</p>${state.tasks.map((task) => taskWorkroom(task, phaseNames, task.id === openTaskId, writable && (!cloudMode || ["coordinator", "developer"].includes(cloud?.role || "")))).join("")}`;
 }
 function board() {
   const filtered = filterTasks(state.tasks, taskFilters);

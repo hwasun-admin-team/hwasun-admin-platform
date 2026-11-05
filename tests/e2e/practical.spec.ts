@@ -173,3 +173,20 @@ test("mobile pending destination is cleared by document links, page links and hi
   await page.locator('.workflow-actions [data-go="샘플 검토"]').click();
   await expect(menu).toHaveValue("샘플 검토");
 });
+
+test("midpoint plan leads to education and budget guides without claiming completed business functions", async ({ page }) => {
+  await page.goto("/");
+  const checkpoint = page.locator(".project-checkpoint");
+  await expect(checkpoint).toContainText("업무 기능 구현 예정");
+  await expect(checkpoint).toContainText("실제 참여 확인 필요");
+  await expect(checkpoint.locator(".first-workflow")).toHaveCount(2);
+  await expect(page.locator(".collaboration-role-grid article")).toHaveCount(3);
+  await checkpoint.getByRole("button", { name: "교육 흐름 살펴보기" }).click();
+  await expect(page).toHaveURL(/view=education/);
+  await expect(page.locator(".capability-state")).toContainText("실무 데이터 미연결");
+  await page.goBack();
+  await checkpoint.getByRole("button", { name: "예산 흐름 살펴보기" }).click();
+  await expect(page).toHaveURL(/view=budget/);
+  await expect(page.locator(".pending-capabilities")).toContainText("미구현");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
