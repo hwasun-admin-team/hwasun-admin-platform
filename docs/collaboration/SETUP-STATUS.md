@@ -1,6 +1,6 @@
 # 공동개발 설정 적용 상태
 
-2026-11-05 확인 기준입니다. **비공개 저장소의 조직 이전과 현재 연결의 API·Git 접근 복구를 확인했습니다.** 협업 구현의 원격 게시·PR·CI와 서버 보호는 아직 완료되지 않았습니다. 로컬 구현, 서비스 권한, 서버의 강제 기능을 구분합니다.
+2026-11-05 확인 기준입니다. **비공개 저장소의 조직 이전·API·Git 접근 복구와 협업 구현의 원격 게시를 확인했습니다.** [초안 PR #4](https://github.com/hwasun-admin-team/hwasun-admin-platform/pull/4)에서 CI를 확인 중이며 `develop` 통합과 서버 보호는 아직 완료되지 않았습니다. 로컬 구현, 원격 게시, 서비스의 강제 기능을 구분합니다.
 
 ## GitHub와 클라우드 연결
 
@@ -26,14 +26,14 @@
 | 공개 버전 기준 | Sites 버전 7의 GitHub 원본 `5fd7a20633c80eefb9b7834cd22603b79d75a864`, `codex/practical-workspace-ux` |
 | 기본 브랜치 | 초기 `main` 유지. 공개 사이트 소스와 같지 않으므로 새 개발의 기준으로 바로 사용하지 않음 |
 | 통합·게시 브랜치 | 원격 `develop`, `release/production` 생성 완료. `git ls-remote`로 모두 공개 기준 `5fd7a20633c80eefb9b7834cd22603b79d75a864`인 것을 검증. 협업 구현 코드는 아직 반영 전 |
-| 구현 브랜치 | 로컬 `collab/wngk1149-spec/team-collaboration-guards`에 협업 도구·검사·문서 준비. 원격 push·PR·Actions 실행 미완료 |
+| 구현 브랜치 | `collab/wngk1149-spec/team-collaboration-guards` 정상 push와 초안 PR #4 생성 완료. 대상은 `develop`이며 아직 미병합 |
 | 개인 시작 환경 | 로컬 `collab/OHJOOHEE/start`, `collab/wwemy28-dev/start`와 별도 worktree 준비. 원격 생성은 미실행 |
 | 로컬 도우미 | 작업별 worktree·사용자 설정, 공유 브랜치 직접 push·다른 사람 브랜치 push 차단 훅 준비. 새 작업 생성에는 접근 가능한 원격 `develop` 필요 |
-| PR 검사 | 개인 브랜치 → `develop` → `release/*` → `main` 경로, `collaboration-check`, CODEOWNERS 준비. 원격 실행은 미완료 |
+| PR 검사 | 개인 브랜치 → `develop` → `release/*` → `main` 경로, `collaboration-check`, CODEOWNERS 게시. GitHub Actions 실행 시작, 전체 CI 결과는 PR #4에서 확인 중 |
 | 서버 보호 | **미적용**. `config/github-team-ruleset.json` 준비. 비공개 조직 저장소 보호는 Team 등 지원 요금제 확인 필요. 유료·공개 전환 미실행 |
 | 자동 배포 | 구성·검증하지 않음. GitHub push와 Sites 게시를 별도 관리 |
 
-현재 API·Git 접근은 정상이며 원격 통합·게시 브랜치는 공개 소스 기준으로 검증됐습니다. 준비된 협업 코드의 정상 push·PR·CI 결과는 따로 확인해야 합니다. 기본 브랜치 변경은 아직 완료 확인 전입니다. 로컬 훅은 우회할 수 있어 서버 보호를 대신하지 않으며 모든 병합 충돌을 막지는 못합니다.
+현재 API·Git 접근은 정상이며 원격 통합·게시 브랜치는 공개 소스 기준으로 검증됐습니다. 협업 코드는 구현 브랜치와 초안 PR #4에 게시됐고 전체 CI와 검토·통합은 대기 중입니다. 기본 브랜치 변경은 아직 완료 확인 전입니다. 로컬 훅은 우회할 수 있어 서버 보호를 대신하지 않으며 모든 병합 충돌을 막지는 못합니다.
 
 초기 자동 App 설치와 브라우저 브랜치 생성은 실패했으나, 이후 사용자의 조직 App 설치로 404·403 접근 오류를 해결했습니다. 이 과거 실패를 현재 차단 상태로 안내하지 않습니다. 저장소 이전 완료 브라우저 증거는 `4403315a-7988-4d29-a49c-391d0d622851`입니다.
 
@@ -52,7 +52,7 @@ GitHub Owner, Supabase Owner, ChatGPT workspace Owner, Sites editor, 앱 coordin
 ## 남은 적용 순서
 
 1. 개인 시작 브랜치를 게시·검증하고 기본 브랜치 변경도 실제 응답으로 확인합니다. 원격 `develop`과 `release/production`은 공개 소스 기준으로 생성·검증됐습니다.
-2. 백업과 공개 기준 SHA를 확인한 뒤 준비한 구현 브랜치를 정상 push하고 PR 검사·검토로 통합합니다. 공유 이력 강제 변경으로 우회하지 않습니다.
+2. 초안 PR #4의 전체 CI 결과를 확인하고 다른 동업자의 검토를 거쳐 `develop`에 통합합니다. 공유 이력 강제 변경으로 우회하지 않습니다.
 3. 지원 요금제·권한이 준비되면 서버 ruleset을 적용하고 필수 검사·다른 사람의 검토·강제 push 및 삭제 차단을 조회 검증합니다. 현재 작업에서는 비용을 변경하지 않습니다.
 4. 각자 본인 GPT/Codex와 GitHub를 연결해 조직 저장소 접근을 확인합니다. 원격 `develop`이 준비된 뒤 개인 clone 또는 worktree에서 시작합니다. 초대 수락 대기 때문에 독립적인 준비를 중단하지 않습니다.
 5. 같은 workspace의 Sites 편집자 구성과 Supabase 조직 Owner 초대를 각각 처리합니다. 외부 방문자 접근을 수정·배포 권한으로 안내하지 않습니다.
@@ -64,5 +64,5 @@ GitHub Owner, Supabase Owner, ChatGPT workspace Owner, Sites editor, 앱 coordin
 - OHJOOHEE worktree: `/workspace/hwasun-team-worktrees/OHJOOHEE/start`.
 - wwemy28-dev worktree: `/workspace/hwasun-team-worktrees/wwemy28-dev/start`.
 - 별도 worktree와 훅은 준비됐지만 상대방 개인 Cloud 계정에 이 폴더 접근권한을 부여한 것은 아닙니다.
-- 기존 단위/PGlite 181개, 협업·CI 검사 10개, 타입 검사·빌드 통과. coordinator SQL용 신규 PGlite 4개와 타입 검사도 별도 통과. 전체 브라우저 회귀와 실제 GitHub Actions 실행은 미실시입니다.
+- 첫 GitHub Actions 실행에서 타입 검사·단위/PGlite 185개·협업 검사 10개·빌드 통과를 확인했습니다. 브라우저 검사를 포함한 전체 CI는 확인 중이며 최신 결과는 PR #4를 따릅니다. 일부 단계 통과를 전체 CI 성공으로 안내하지 않습니다.
 - 구현 백업과 복원 절차는 [복구 안내](RESTORE.md)에 있습니다. 이전 전 원격 백업과 로컬 구현 백업은 별도 파일입니다.

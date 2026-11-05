@@ -16,7 +16,8 @@ concurrency:
 jobs:
   collaboration-check:
     name: collaboration-check
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 supports this image; ubuntu-latest has moved to 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       CI: "true"
