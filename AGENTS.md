@@ -3,6 +3,8 @@
 ## 신뢰된 공동개발 운영 — 2026-11-05 사용자 지시 반영
 
 - 소유자와 OHJOOHEE, wwemy28-dev는 같은 코드 검토 절차로 작업하는 신뢰된 동업자입니다. 서비스의 실제 권한과 문서상 역할은 구분합니다.
+- wwemy28-dev(wemmy)는 교육팀·교육일지와 교육 기능 전반을, OHJOOHEE(ohjuhee)는 행정팀·예산 전반을 주도합니다. wngk1149-spec은 두 분야를 통합하는 전체관리자로 우선순위·공통 기준·운영 준비를 조율합니다.
+- 주도 분야는 수정 권한의 제한이 아닙니다. 두 동업자 모두 다른 분야의 개발·검토에 참여하며 CODEOWNERS는 세 사람 공동으로 유지합니다. 상세 책임은 docs/collaboration/TEAM-ROLES.md, 다섯 단계와 착수 순서는 docs/collaboration/NEXT-WORK.md를 읽습니다. 일반 업무 PR은 상호 검토하고 공통 정책·분야 간 충돌은 전체관리자와 조정합니다.
 - 이 지시는 공동개발 구조의 구현·정상 push·PR 작성·develop 통합을 승인합니다. 아래 과거의 merge 금지는 이 공동개발 설정 작업의 develop 통합에는 적용하지 않습니다. main 변경·공개 사이트 재배포·유료 전환은 이번 구조 설정에 포함하지 않습니다.
 - 개발 시작점은 공개 버전 7의 원본 5fd7a20633c80eefb9b7834cd22603b79d75a864입니다. develop 생성과 설정 PR 통합이 완료되면 최신 origin/develop을 기준으로 새 작업을 시작합니다. 실제 원격 적용 여부는 docs/collaboration/SETUP-STATUS.md를 읽습니다.
 - 각 작업은 collab/<GitHub계정>/<소문자-작업명>과 별도 clone/worktree에서 수행합니다. team:worktree와 team:hooks를 사용하고 공유 디렉터리에서 브랜치를 바꾸며 동시 작업하지 않습니다.

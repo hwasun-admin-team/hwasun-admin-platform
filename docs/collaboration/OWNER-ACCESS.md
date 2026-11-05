@@ -6,7 +6,7 @@
 
 | 서비스 | 확인된 상태 | 남은 확인 |
 | --- | --- | --- |
-| GitHub 저장소 | 비공개 조직 이전·API·Git 접근 복구 완료. 원격 `develop`, `release/production` 생성·검증. 협업 코드와 [초안 PR #4](https://github.com/hwasun-admin-team/hwasun-admin-platform/pull/4) 게시 | 전체 CI 결과·검토·`develop` 통합, 개인 시작 브랜치·기본 브랜치 확인 |
+| GitHub 저장소 | 비공개 조직 이전·API·Git 접근 복구 완료. 협업 도구는 [PR #4](https://github.com/hwasun-admin-team/hwasun-admin-platform/pull/4)로 `develop` 통합, CI 284개 통과. 기본 브랜치 `develop`, 통합·게시·개인 시작 브랜치 준비 | 각자 Codex Cloud 시작 환경 확인 |
 | `wwemy28-dev` | 현재 조직 저장소의 `admin` 권한 확인 | 조직 전체 Owner 역할은 별도 미검증 |
 | `OHJOOHEE` | 현재 조직 저장소의 `admin` 권한 확인 | 조직 전체 Owner 역할은 별도 미검증 |
 | Supabase | 행정망 전용 조직·개발 DB 확인 | 두 사람의 조직 Owner 초대·수락 미검증 |
