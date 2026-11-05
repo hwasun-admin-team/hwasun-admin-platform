@@ -10,11 +10,11 @@
 | `develop` | native 브랜치 생성 422 `Reference update failed`. 일반 Git push도 `fatal error in commit_refs`로 원격 거절. 로컬 기준은 준비했으나 원격 생성 실패 |
 | `release/production` | native 생성과 일반 Git push가 같은 오류로 거절. 원격 생성 실패 |
 | 다른 이름의 기준 브랜치 | `codex/team-develop` 생성도 native 422로 거절. 이름만 바꾸는 것으로 해결되지 않음 |
-| 개인 작업 시작 브랜치 | 원격 통합 기준 생성 실패 상태. 원격 생성 완료를 주장하지 않음 |
+| 개인 작업 시작 브랜치 | 로컬 `collab/OHJOOHEE/start`, `collab/wwemy28-dev/start` 생성·훅 설치 완료. 원격 생성 완료를 주장하지 않음 |
 | 기본 브랜치 | 기존 초기 상태의 `main` 유지. 이후 통합 기준 생성에 성공하면 Cloud 시작 브랜치를 `develop`로 선택해야 함 |
 | 서버 브랜치 보호·필수 검사 | rules API가 403과 `Upgrade to GitHub Pro or make this repository public to enable this feature.`를 반환. 적용되지 않음. 요금제·공개 범위를 임의 변경하지 않음 |
 | 로컬 충돌 방지 도우미 | 작업별 worktree 생성, worktree 전용 사용자 설정, 공유 브랜치 push 훅 준비. 원격 `develop`이 있어야 도우미의 새 작업 생성 가능 |
-| PR 검사·CODEOWNERS | `.github` 구성 준비. 원격 반영·workflow 실행·서버 필수 검사의 활성화는 각각 별도 확인 필요 |
+| PR 검사·CODEOWNERS | `.github` 구성 준비. 구현 브랜치 `collab/wngk1149-spec/team-collaboration-guards` 정상 push도 서버 `fatal error in commit_refs`로 거절. 원격 PR·workflow 실행은 미완료 |
 | 준비한 서버 정책 | `config/github-team-ruleset.json`을 적용 가능한 권한·요금제에서 검토 후 사용할 수 있도록 준비. 파일 존재만으로 서버 보호가 적용되지 않음 |
 | Sites 방문 권한 | 두 이메일을 외부 방문자로 추가하는 native 요청 성공. 방문 역할이며 편집자가 아님 |
 | Sites 편집·배포 권한 | 편집자 API는 같은 workspace 사용자만 지원. 두 외부 개인 계정의 편집·배포 권한은 미부여 |
@@ -31,3 +31,13 @@
 6. 내부 자료 검증이 필요한 사람은 본인 이메일로 실제 가입·확인을 마친 뒤 정확한 Auth 계정과 프로젝트를 확인하고 승인된 역할을 부여합니다.
 
 서버 기능이 활성화되기 전에는 로컬 훅·별도 디렉터리·검토 절차만으로 우회나 모든 병합 충돌을 차단할 수 없습니다. PR의 검사 결과와 담당자의 조정을 함께 사용합니다. 실제 원격 게시·배포 성공은 응답을 확인한 뒤 이 문서에 추가합니다.
+
+## 로컬 준비와 검사
+
+- 구현 저장소: `/workspace/hwasun-team`.
+- 로컬 통합 브랜치 `develop`과 게시 기준 `release/production`을 생성했습니다. 원격 GitHub에는 아직 없습니다.
+- OHJOOHEE 시작 worktree: `/workspace/hwasun-team-worktrees/OHJOOHEE/start`.
+- wwemy28-dev 시작 worktree: `/workspace/hwasun-team-worktrees/wwemy28-dev/start`.
+- 두 worktree는 서로 다른 브랜치·파일·사용자 설정을 사용하며 push 훅이 설치되어 있습니다. 이 폴더 생성은 상대방 개인 Cloud 계정에 접근권한을 부여한 것이 아닙니다.
+- 기존 단위/PGlite 181개, 새 협업·CI 테스트 10개, 타입 검사·빌드 통과. 브라우저 전체 회귀와 실제 GitHub Actions 실행은 이번에 하지 않았습니다.
+- 백업과 원격 활성화 절차는 [복구 안내](RESTORE.md)에 있습니다.
