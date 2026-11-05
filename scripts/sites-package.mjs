@@ -41,8 +41,38 @@ export async function staticFiles(root) {
   return files;
 }
 
-export async function packageSite({ archive, settings, root = process.cwd(), run = spawnSync, build = true }) {
+export function packageArguments(args) {
+  const values = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i], value = args[i + 1];
+    if (!['--archive', '--github-sha'].includes(flag) || !value || values[flag] !== undefined) stop('Use --archive with an absolute output path and optional --github-sha with a full commit SHA.');
+    values[flag] = value;
+  }
+  if (!values['--archive'] || (values['--github-sha'] !== undefined && !SHA.test(values['--github-sha']))) stop('Use --archive with an absolute output path and optional --github-sha with a full commit SHA.');
+  return { archive: values['--archive'], githubSha: values['--github-sha'] };
+}
+
+export function moduleEntryScripts(html) {
+  const entries = new Set();
+  for (const script of html.matchAll(/<script\b([^>]*)>/gi)) {
+    const attributes = new Map();
+    for (const attribute of script[1].matchAll(/(?:^|\s)([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+      const name = attribute[1].toLowerCase();
+      if (attributes.has(name) && ['type','src'].includes(name)) stop('Module entry script has ambiguous attributes.');
+      attributes.set(name, attribute[2] ?? attribute[3] ?? attribute[4] ?? '');
+    }
+    if (attributes.get('type')?.toLowerCase() !== 'module' || !attributes.has('src')) continue;
+    const value = attributes.get('src');
+    if (!/^(?:\/|\.\/)?assets\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.js$/.test(value) || value.includes('..')) stop('Module entry script must be a local static asset.');
+    entries.add('/' + value.replace(/^(?:\/|\.\/)/, ''));
+    if (entries.size > 8) stop('At most eight module entry scripts can be recorded.');
+  }
+  return [...entries].sort();
+}
+
+export async function packageSite({ archive, settings, githubSha, root = process.cwd(), run = spawnSync, build = true }) {
   const values = buildSettings(settings);
+  if (githubSha !== undefined && (typeof githubSha !== 'string' || !SHA.test(githubSha))) stop('GitHub source must be a full commit SHA.');
   if (!isAbsolute(archive) || relative(root, archive).split(/[\\/]/)[0] !== '..') stop('Archive must be an absolute path outside the source checkout.');
   const hostingPath = join(root, '.openai/hosting.json');
   if ((await lstat(join(root, '.openai'))).isSymbolicLink() || !(await lstat(hostingPath)).isFile() || (await lstat(hostingPath)).isSymbolicLink()) stop('Hosting manifest must be a regular tracked file.');
@@ -57,6 +87,12 @@ export async function packageSite({ archive, settings, root = process.cwd(), run
   if (exec('git',['status','--porcelain=v1','--untracked-files=all'],'Source check')) stop('Commit the exact source before packaging.');
   const sha = exec('git',['rev-parse','HEAD'],'Source version');
   if (!SHA.test(sha)) stop('Source version is invalid.');
+  const sourceTree = exec('git',['rev-parse','HEAD^{tree}'],'Source tree');
+  if (!SHA.test(sourceTree)) stop('Source tree is invalid.');
+  if (githubSha !== undefined) {
+    if (exec('git',['cat-file','-t',githubSha],'GitHub source lookup') !== 'commit') stop('GitHub source must identify a commit.');
+    if (exec('git',['rev-parse',`${githubSha}^{tree}`],'GitHub source tree') !== sourceTree) stop('GitHub and Sites source trees do not match.');
+  }
   const unchanged = async () => {
     if (exec('git',['status','--porcelain=v1','--untracked-files=all'],'Source recheck') || exec('git',['rev-parse','HEAD'],'Source version recheck') !== sha || await readFile(hostingPath,'utf8') !== hostingText) stop('Source changed while building or packaging; no version was saved.');
   };
@@ -65,10 +101,16 @@ export async function packageSite({ archive, settings, root = process.cwd(), run
     for (const name of ['CLOUDFLARE_API_TOKEN','GITHUB_TOKEN','GH_TOKEN','SITES_TOKEN']) delete env[name];
     exec(process.platform==='win32'?'npm.cmd':'npm',['run','build'],'Connected production build',env);
   }
-  const directory = join(root,'dist'), files = await staticFiles(directory);
-  const code = (await Promise.all(files.filter(file=>/\.(?:js|html)$/.test(file.path)).map(file=>readFile(join(directory,file.path),'utf8')))).join('\n');
+  const directory = join(root,'dist'), initialFiles = await staticFiles(directory);
+  const code = (await Promise.all(initialFiles.filter(file=>/\.(?:js|html)$/.test(file.path)).map(file=>readFile(join(directory,file.path),'utf8')))).join('\n');
   if (!code.includes(values.VITE_SUPABASE_URL) || !code.includes(values.VITE_SUPABASE_PUBLISHABLE_KEY)) stop('Built assets do not include the approved public database connection.');
   await unchanged();
+  const entryScripts = moduleEntryScripts(await readFile(join(directory,'index.html'),'utf8'));
+  if (entryScripts.some(path => !initialFiles.some(file => '/' + file.path === path))) stop('Module entry script is missing from the static output.');
+  // This is a source/build record, not a deployment receipt or a live connection test.
+  const release = { schemaVersion:1, kind:'build_source_record', repository:'hwasun-admin-team/hwasun-admin-platform', projectId:SITE_TARGET.projectId, githubSha:githubSha ?? null, sitesSha:sha, sourceTree, builtAt:new Date().toISOString(), entryScripts };
+  await writeFile(join(directory,'release.json'), JSON.stringify(release,null,2)+'\n');
+  const files = await staticFiles(directory);
   await mkdir(dirname(archive),{recursive:true});
   exec('tar',['-czf',archive,'--','.openai/hosting.json','dist'],'Static archive');
   const entries = exec('tar',['-tzf',archive],'Archive verification').split('\n');
@@ -94,9 +136,9 @@ async function hiddenSettings() {
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   try {
-    if(process.argv.length!==4||process.argv[2]!=='--archive')stop('Use --archive with an absolute output path.');
+    const args=packageArguments(process.argv.slice(2));
     const settings=await hiddenSettings();
-    try {console.log(JSON.stringify(await packageSite({archive:process.argv[3],settings}),null,2));}
+    try {console.log(JSON.stringify(await packageSite({...args,settings}),null,2));}
     finally {delete settings.VITE_SUPABASE_PUBLISHABLE_KEY;}
   } catch(error){console.error(error instanceof SitePackageError?error.message:'Site packaging failed; no build settings were printed.');process.exitCode=1;}
 }

@@ -1611,6 +1611,10 @@ summary {
 
 /* Separate practice workspaces keep browser data visibly distinct from shared records. */
 .education-journal,.budget-workspace { min-width:0; }
+.release-inspector { max-width:850px; margin:18px auto 0; padding:14px; border:1px solid #d4dfdd; border-radius:8px; text-align:left; overflow-wrap:anywhere; }
+.release-inspector summary { cursor:pointer; font-weight:700; }
+.release-inspector dd { margin:6px 0 14px; }
+.release-inspector button { max-width:100%; white-space:normal; }
 .education-journal header > p,.budget-workspace header > p { max-width:80ch; }
 .education-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin:22px 0; }
 .education-summary > * { margin:0; padding:16px; border:1px solid #d2e1dc; border-radius:10px; background:#f4f8f5; }

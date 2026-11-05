@@ -8,6 +8,7 @@
 - 기존 사이트에 게시: 검사·검토한 버전을 **“기존 사이트에 배포하고 결과를 확인해 주세요”**라고 에이전트에 한 번 요청합니다. [배포 절차](docs/collaboration/DEPLOYMENT-SETUP.md)에 따라 소스·빌드·저장·게시·상태 확인을 이어 진행합니다.
 - GitHub 검사와 게시: PR·릴리스 CI는 자동 검사와 게시 대기 기록을 제공합니다. **GitHub merge나 CI 성공만으로 Sites에 자동 게시되지는 않습니다.** 실제 게시에는 연결된 네이티브 Sites 저장·배포 도구를 사용합니다. [운영·복구 절차](docs/collaboration/OPERATIONS.md)를 따릅니다.
 - 실제 진행 상태: [SETUP-STATUS.md](docs/collaboration/SETUP-STATUS.md). 코드 준비·검사, Sites 버전 저장·게시 성공, 실계정 공유·복구 검증을 구분합니다.
+- 사이트 하단의 **게시본 확인**에서 버튼을 눌러 소스 패키징 기록을 읽을 수 있습니다. GitHub·사이트 커밋과 파일 트리, 패키징 시각을 대조하며 오래 열린 탭은 저장 후 새로고침을 안내합니다. 기록이 없는 이전 게시본·로컬 실행도 업무 화면을 계속 이용할 수 있습니다. 패키징 기록과 실제 배포 성공·앱 권한 검증은 별개입니다.
 
 **새 계정 없이 기존 Sites 주소와 공개 범위를 유지합니다.** 대상 주소는 https://hwasun-admin-review-20261103.parkjuha.chatgpt.site 입니다. **2026-11-05 20:47 KST 회복점검에서는 버전 8의 실제 게시 성공**과 기존 URL·public 유지를 확인했습니다. deployment `appgdep_6aec6cd7e24c8191bfa080d0a90f2823`의 succeeded와 정확한 소스 일치는 [시점별 증거 기록](docs/collaboration/SETUP-STATUS.md)으로 보존합니다. 이 번호가 이후에도 최신 공개 버전이라는 뜻은 아닙니다. 이후 상태는 네이티브 Sites와 최종 PR의 실제 게시 결과, [연속 개선 기록](docs/collaboration/CONTINUATION-LOG.md)을 따릅니다. Cloudflare 계정 가입·Pages 프로젝트·GitHub의 Cloudflare Secret·`DEPLOYMENT_ENABLED` 설정은 필요하지 않습니다.
 
