@@ -7,6 +7,9 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "team:worktree": "node scripts/team-worktree.mjs",
+    "team:hooks": "node scripts/team-setup.mjs",
+    "test:team": "node --test tests/team-collaboration.test.mjs .github/workflows/collaboration.test.mjs",
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",

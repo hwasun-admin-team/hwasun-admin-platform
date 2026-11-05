@@ -1,0 +1,32 @@
+name: 공동 개발 작업
+description: 담당자와 수정 범위를 정해 중복 작업을 줄입니다.
+title: "[작업] "
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 목표와 완료 조건
+      description: 사용자에게 달라지는 동작과 검증할 조건을 적습니다.
+    validations:
+      required: true
+  - type: input
+    id: owner
+    attributes:
+      label: 책임 담당자
+      description: GitHub 사용자명 한 명을 적고 Issue의 Assignee도 지정합니다.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: 예상 수정 파일과 다른 작업과의 조정
+      description: 공통 화면·스타일·모델·인증·DB 파일의 동시 수정 여부를 확인합니다. 이 양식은 파일을 잠그지 않습니다.
+    validations:
+      required: true
+  - type: input
+    id: branch
+    attributes:
+      label: 개인 작업 브랜치
+      placeholder: collab/OHJOOHEE/task-name
+    validations:
+      required: true
