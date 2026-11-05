@@ -1,4 +1,4 @@
-> **2026-11-05 공동개발 안내:** 현재 공개 사이트 버전 7의 GitHub 기준은 `codex/practical-workspace-ux`의 `5fd7a20633c80eefb9b7834cd22603b79d75a864`입니다. 아래 과거의 “비공개·미배포” 설명은 당시 기록입니다. 새 공동개발의 기준은 `develop`과 작업별 브랜치·별도 작업 디렉터리입니다. 다만 이번 연결에서는 원격 브랜치 생성이 거절되어 아직 활성화되지 않았습니다. 먼저 [공동개발 안내](docs/collaboration/README.md)와 [설정 적용 상태](docs/collaboration/SETUP-STATUS.md)를 확인하세요. GitHub 코드 접근, 사이트 편집·배포, 앱 내부 자료 접근은 각각 확인합니다.
+> **2026-11-05 공동개발 안내:** 저장소는 `hwasun-admin-team` 조직으로 이전했고 공동개발 도구·검사는 PR #4를 통해 `develop`에 통합했습니다. 새 작업은 최신 `develop`과 개인 작업 브랜치·별도 디렉터리에서 시작합니다. [세 사람의 역할](docs/collaboration/TEAM-ROLES.md), [다섯 단계와 다음 작업](docs/collaboration/NEXT-WORK.md), [설정 상태](docs/collaboration/SETUP-STATUS.md)를 먼저 확인하세요. 공개 사이트 버전 7의 GitHub 원본은 `5fd7a20`이며, 아래 과거의 “비공개·미배포” 설명은 당시 기록입니다. GitHub 코드 접근, 사이트 편집·배포, 앱 내부 자료 접근은 각각 확인합니다.
 
 > 2026-11-04 실무 UX 후속: 업무 홈과 예산·회계/교육운영/강사·지급/급간식/내부행정/물품·구매/평가·성과를 구성하고 개발 협업을 별도 영역으로 분리했습니다. 상단 단계 탭은 실제 기관 업무 진행 현황이 아닌 입력·확인·출력·담당 역할 안내입니다. 기존 계정·공동개발·가상 검토 기능과 start.md 원문은 유지합니다. 이 변경의 배포는 부모 작업에서 별도 수행합니다. [정보구조와 문서 대응](docs/practical-workspace-mapping.md).
 

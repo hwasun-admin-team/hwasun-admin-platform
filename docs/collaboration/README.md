@@ -1,14 +1,14 @@
 # 행정망 공동개발 안내
 
-이 안내는 `hwasun-admin-team/hwasun-admin-platform`의 공동개발 기준입니다. **조직 이전은 완료됐지만, 공식 App의 조직 설치 오류와 원격 브랜치 생성 미완료로 아래 협업 구조는 아직 GitHub에서 활성화되지 않았습니다.** 로컬 도우미·검사 구성과 원격 적용 결과를 구분하며, 먼저 [설정 적용 상태](SETUP-STATUS.md)를 확인합니다. 개인 AI 대화 대신 GitHub의 커밋·작업·PR에 결정과 검증 결과를 남깁니다. 각자 선택한 GPT 모델과 개발 도구를 사용할 수 있습니다.
+이 안내는 `hwasun-admin-team/hwasun-admin-platform`의 공동개발 기준입니다. **조직 연결을 복구했고 공동개발 도구·PR 검사를 초기 설정 PR #4로 `develop`에 통합했습니다.** [역할 안내](TEAM-ROLES.md), [다섯 단계와 다음 작업](NEXT-WORK.md), [설정 적용 상태](SETUP-STATUS.md)를 함께 확인합니다. 개인 AI 대화 대신 GitHub의 커밋·작업·PR에 결정과 검증 결과를 남깁니다. 각자 선택한 GPT 모델과 개발 도구를 사용할 수 있습니다.
 
 ## 참여자와 권한
 
 | GitHub 계정 | 역할 |
 | --- | --- |
-| `wngk1149-spec` | 조직 소유자·공동 개발자 |
-| `OHJOOHEE` | 신뢰된 공동 개발자 |
-| `wwemy28-dev` | 신뢰된 공동 개발자 |
+| `wngk1149-spec` | 전체관리자: 두 분야 통합·공통 기준·우선순위 조율 |
+| `OHJOOHEE` | 행정팀·예산 전반 개발 주도, 분야 간 협업 |
+| `wwemy28-dev` | 교육팀·교육일지와 교육 기능 개발 주도, 분야 간 협업 |
 
 세 사람은 같은 코드 검토·통합 절차를 사용합니다. 두 공동 개발자의 조직 Owner 역할은 각자의 초대 수락 후 활성화되며, 초대 대기와 활성 회원을 구분합니다. Sites에는 두 이메일을 외부 방문자로 추가했으며, 이는 편집·배포 역할이 아닙니다. GitHub 조직 Owner도 다른 서비스의 편집·배포 권한을 자동으로 얻지는 않습니다. 실제 활성화 결과와 제한은 [설정 적용 상태](SETUP-STATUS.md)를 확인합니다.
 
@@ -42,8 +42,8 @@ git remote get-url origin
 ```
 
 ```sh
-npm run team:worktree -- OHJOOHEE account-screen
-# 다른 사람 예시: npm run team:worktree -- wwemy28-dev inventory-screen
+npm run team:worktree -- OHJOOHEE budget-expense-draft
+# 다른 사람 예시: npm run team:worktree -- wwemy28-dev education-daily-log
 ```
 
 도우미는 원격 `develop`을 조회하고 새로운 `collab/<github-user>/<task>`와 별도 작업 디렉터리를 만듭니다. 성공 시 출력한 경로에서 작업합니다. 같은 작업 이름이나 기존 경로를 덮어쓰지 않습니다. GitHub 인증·네트워크가 막히면 환경의 본인 연결을 해결하고 다시 실행합니다.
