@@ -28,15 +28,15 @@ npm run test:team
 비공개 저장소의 현재 요금제에서는 ruleset이 지원되지 않는다고 GitHub가 응답했습니다. 요금제 변경이나 저장소 공개 전환은 실행하지 않았습니다. 지원되는 요금제와 본인 관리 인증이 준비된 후 정책 내용을 읽고 적용합니다.
 
 ```sh
-gh api --method POST repos/wngk1149-spec/hwasun-admin-platform/rulesets --input config/github-team-ruleset.json
-gh api repos/wngk1149-spec/hwasun-admin-platform/rulesets
+gh api --method POST repos/hwasun-admin-team/hwasun-admin-platform/rulesets --input config/github-team-ruleset.json
+gh api repos/hwasun-admin-team/hwasun-admin-platform/rulesets
 ```
 
 동일 이름의 정책이 이미 있으면 중복 생성하지 않고 기존 정책을 조회해 비교합니다. 준비한 정책은 공유 브랜치에 PR·다른 사람의 승인 1개·CODEOWNERS 검토·최신 기준 검사·미해결 대화 해소를 요구하고, 강제 갱신·삭제를 막으며 관리자도 예외로 두지 않습니다. 적용 후 실제 필수 검사 이름과 규칙의 강제 여부를 확인합니다. Actions 사용량·요금 설정을 임의로 바꾸지 않습니다.
 
 ## 동업자의 서비스 권한
 
-개인 소유 GitHub 저장소의 공동 작업자 최대 권한은 이미 확인된 쓰기 권한입니다. 공동 소유자/관리자 역할이 필요하면 조직 소유 저장소 구조를 별도로 설계해야 하며, 이번 작업에서 저장소를 이전하지 않았습니다.
+대상 GitHub 조직은 `hwasun-admin-team`, 저장소는 `hwasun-admin-team/hwasun-admin-platform`입니다. 두 동업자의 조직 Owner 초대 수락과 활성 역할은 각각 확인합니다. 기존 clone의 origin을 조직 주소로 갱신하고 Codex/GitHub App이 이 조직 저장소를 허용하는지도 확인합니다. 조직 Owner 지정과 비공개 서버 브랜치 보호 지원 여부는 별개입니다.
 
 Sites는 두 이메일을 외부 방문자로 등록했습니다. 두 사람에게 편집·배포 역할을 주려면 실제 같은 workspace 구성원으로 등록하고 확인된 account user ID로 editor를 추가해야 합니다. 외부 방문자의 grant ID를 account user ID로 위장하지 않습니다.
 

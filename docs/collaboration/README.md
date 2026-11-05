@@ -1,16 +1,16 @@
 # 행정망 공동개발 안내
 
-이 안내는 `wngk1149-spec/hwasun-admin-platform`의 공동개발 기준입니다. **현재 원격 브랜치 생성이 거절되어 아래 구조는 아직 GitHub에서 활성화되지 않았습니다.** 로컬 도우미·검사 구성과 원격 적용 결과를 구분하며, 먼저 [설정 적용 상태](SETUP-STATUS.md)를 확인합니다. 개인 AI 대화 대신 GitHub의 커밋·작업·PR에 결정과 검증 결과를 남깁니다. 각자 선택한 GPT 모델과 개발 도구를 사용할 수 있습니다.
+이 안내는 `hwasun-admin-team/hwasun-admin-platform`의 공동개발 기준입니다. **조직 이전은 완료됐지만, 공식 App의 조직 설치 오류와 원격 브랜치 생성 미완료로 아래 협업 구조는 아직 GitHub에서 활성화되지 않았습니다.** 로컬 도우미·검사 구성과 원격 적용 결과를 구분하며, 먼저 [설정 적용 상태](SETUP-STATUS.md)를 확인합니다. 개인 AI 대화 대신 GitHub의 커밋·작업·PR에 결정과 검증 결과를 남깁니다. 각자 선택한 GPT 모델과 개발 도구를 사용할 수 있습니다.
 
 ## 참여자와 권한
 
 | GitHub 계정 | 역할 |
 | --- | --- |
-| `wngk1149-spec` | 현재 개인 저장소 소유자·공동 개발자 |
+| `wngk1149-spec` | 조직 소유자·공동 개발자 |
 | `OHJOOHEE` | 신뢰된 공동 개발자 |
 | `wwemy28-dev` | 신뢰된 공동 개발자 |
 
-세 사람은 같은 코드 검토·통합 절차를 사용합니다. 두 공동 개발자 모두 GitHub 쓰기 권한이 조회되었습니다. Sites에는 두 이메일을 외부 방문자로 추가했으며, 이는 편집·배포 역할이 아닙니다. 개인 소유 저장소에서는 공동 작업자에게 소유자와 같은 관리 권한을 부여하는 데 서비스 제한이 있습니다. “신뢰된 동업자”라는 운영 정책이 서비스의 소유권·관리 권한을 자동으로 바꾸지는 않습니다. 실제 활성화 결과와 제한은 [설정 적용 상태](SETUP-STATUS.md)를 확인합니다.
+세 사람은 같은 코드 검토·통합 절차를 사용합니다. 두 공동 개발자의 조직 Owner 역할은 각자의 초대 수락 후 활성화되며, 초대 대기와 활성 회원을 구분합니다. Sites에는 두 이메일을 외부 방문자로 추가했으며, 이는 편집·배포 역할이 아닙니다. GitHub 조직 Owner도 다른 서비스의 편집·배포 권한을 자동으로 얻지는 않습니다. 실제 활성화 결과와 제한은 [설정 적용 상태](SETUP-STATUS.md)를 확인합니다.
 
 GPT 이메일 초대, GitHub 접근, Sites 편집·배포, 앱 계정과 프로젝트 회원권한은 별개입니다. 공개 사이트를 볼 수 있다고 코드 수정·배포나 내부 자료 조회가 허용되는 것은 아닙니다. 개인 구독·연결·인증 정보를 다른 사람과 공유하지 않습니다.
 
@@ -29,10 +29,17 @@ GPT 이메일 초대, GitHub 접근, Sites 편집·배포, 앱 계정과 프로�
 
 ## 처음 연결하기
 
-1. 본인 GitHub 계정에서 저장소가 보이는지 확인합니다. Codex Cloud 사용자는 본인 GPT 계정에 본인 GitHub를 연결하고 이 저장소 접근을 허용합니다.
+1. 본인 GitHub 계정에서 `hwasun-admin-team`의 Owner 초대를 수락하고 [조직 저장소](https://github.com/hwasun-admin-team/hwasun-admin-platform)가 보이는지 확인합니다. Codex Cloud 사용자는 본인 GPT 계정에 본인 GitHub를 연결합니다. 조직의 GitHub App 설치 설정에서 Codex 연결에 이 저장소가 허용되어 있는지도 확인합니다. GitHub 연결은 별도 플러그인 파일을 다운로드하는 절차가 아닙니다.
 2. 각자 Codex Cloud 환경 또는 자기 컴퓨터의 별도 clone을 준비합니다. Cloud 환경의 기본 브랜치는 `develop`을 선택합니다. 메뉴 명칭과 환경 선택 기능은 앱 버전에 따라 다를 수 있습니다.
 3. 저장소의 `AGENTS.md`, 이 안내, 작업과 관련된 `projects/*/start.md`를 읽습니다.
 4. 원격 `develop`에 이 도우미와 검사 구성이 반영된 것을 확인한 뒤 아래 도우미로 작업별 브랜치와 sibling worktree를 만듭니다. 기존 공용 디렉터리에서 브랜치를 바꾸며 여러 사람이 동시에 편집하지 않습니다.
+
+기존 개인 clone이나 Cloud 체크아웃을 계속 사용할 때는 해당 저장소에서 원격 주소를 새 조직으로 갱신하고 확인합니다. 새 환경에서는 위 조직 저장소를 선택합니다. 원격 `develop`과 도우미가 활성화됐는지는 [설정 적용 상태](SETUP-STATUS.md)를 먼저 확인합니다.
+
+```sh
+git remote set-url origin https://github.com/hwasun-admin-team/hwasun-admin-platform.git
+git remote get-url origin
+```
 
 ```sh
 npm run team:worktree -- OHJOOHEE account-screen
