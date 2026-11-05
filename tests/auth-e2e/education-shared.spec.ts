@@ -222,9 +222,18 @@ test("membership revocation hides shared records and does not revive discarded i
   const draft = "권한 상실 뒤 되살리면 안 되는 가상 미저장 활동입니다.";
   await page.getByLabel("공동 활동 내용", { exact: true }).fill(draft);
   api.revokeMembership();
+  api.holdNextAuthUser();
   await action(page, "refresh").click();
+  await expect.poll(() => api.hasHeldAuthUser()).toBe(true);
   await expect(page.getByLabel("공동 활동 내용", { exact: true })).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(draft);
+  expect(api.deniedEducationReads).toEqual([]);
+  // Loading already hides private fields. Keep revocation in effect until the
+  // service denies access and the application finishes its access-loss path.
+  api.releaseAuthUser();
+  await expect.poll(() => api.deniedEducationReads.length).toBe(1);
+  await expect(page.locator("#notice")).toContainText("공동 교육 자료를 숨겼습니다");
+  await expect(page.getByLabel("공동 활동 내용", { exact: true })).toHaveCount(0);
   api.revokeMembership(false);
   await revealAccount(page);
   await page.getByRole("button", { name: "공용 자료 다시 불러오기", exact: true }).click();
@@ -233,6 +242,33 @@ test("membership revocation hides shared records and does not revive discarded i
   await action(page, "refresh").click();
   await expect(page.getByLabel("공동 활동 내용", { exact: true })).toHaveValue("첫 프로젝트 가상 수업 서버 초안");
   await expect(page.locator("body")).not.toContainText(draft);
+  expect(api.attempts).toEqual([]);
+  expect(api.unexpected).toEqual([]);
+});
+
+test("membership restored before authorization completes preserves input because no access denial was observed", async ({ page }) => {
+  const api = await mockSharedEducation(page);
+  await page.goto("/?view=education-shared");
+  await openShared(page);
+  const draft = "권한 응답 전 일시적으로 숨겨 보관한 가상 미저장 활동입니다.";
+  await page.getByLabel("공동 활동 내용", { exact: true }).fill(draft);
+  const readsBefore = api.reads.length;
+  api.revokeMembership();
+  api.holdNextAuthUser();
+  await action(page, "refresh").click();
+  await expect.poll(() => api.hasHeldAuthUser()).toBe(true);
+  await expect(page.getByLabel("공동 활동 내용", { exact: true })).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(draft);
+  expect(api.reads).toHaveLength(readsBefore);
+  expect(api.deniedEducationReads).toEqual([]);
+  // Restore before the education RPC reaches its membership check. The loading
+  // state above cannot be used as evidence that the server observed access loss.
+  api.revokeMembership(false);
+  api.releaseAuthUser();
+  await expect(page.getByLabel("공동 활동 내용", { exact: true })).toHaveValue(draft);
+  await expect(notice(page)).toContainText("공동 교육 자료를 조회했습니다");
+  await expect(page.locator("#notice")).not.toContainText("공동 교육 자료를 숨겼습니다");
+  expect(api.deniedEducationReads).toEqual([]);
   expect(api.attempts).toEqual([]);
   expect(api.unexpected).toEqual([]);
 });

@@ -39,7 +39,9 @@ const clone = <T>(value: T): T => structuredClone(value);
 export async function mockSharedEducation(page: Page, primaryRole: EducationCloudRole = "coordinator") {
   let active: keyof typeof actors = "a", denyMembership = false, failLogout = false;
   let loseNextCommand = false, failNextRead = false, nextSession = 10, holdRead = false, releaseRead: (() => void) | undefined;
+  let holdAuth = false, releaseAuth: (() => void) | undefined;
   const unexpected: string[] = [], reads: { projectId: string; actorId: string }[] = [], attempts: Attempt[] = [];
+  const deniedEducationReads: { projectId: string; actorId: string }[] = [];
   const receipts = new Map<string, { payload: string; receipt: EducationCloudReceipt }>();
   const roles = new Map<string, EducationCloudRole>([[projects.first, primaryRole], [projects.second, "developer"], [projects.other, "coordinator"]]);
   const data = new Map<string, ProjectState>();
@@ -75,7 +77,11 @@ export async function mockSharedEducation(page: Page, primaryRole: EducationClou
       active = body.email?.startsWith("b@") ? "b" : body.email?.startsWith("n@") ? "n" : "a";
       return ok(session(active));
     }
-    if (path === "/auth/v1/user") return ok(user(active));
+    if (path === "/auth/v1/user") {
+      const captured = user(active);
+      if (holdAuth) { holdAuth = false; await new Promise<void>(resolve => { releaseAuth = resolve; }); }
+      return ok(captured);
+    }
     if (path === "/auth/v1/logout") return failLogout ? ok({ message: "synthetic logout failure" }, 500) : route.fulfill({ status: 204 });
     if (path === "/rest/v1/portal_memberships") return ok(accessible().map(project_id => ({ project_id, role: roles.get(project_id) })));
     if (path === "/rest/v1/portal_projects") {
@@ -87,7 +93,10 @@ export async function mockSharedEducation(page: Page, primaryRole: EducationClou
     if (path === "/rest/v1/rpc/portal_education_read") {
       const body = request.postDataJSON(), projectId = body.p_project_id, actorId = body.p_expected_actor_id;
       reads.push({ projectId, actorId });
-      if (actorId !== actors[active] || !accessible().includes(projectId)) return denied();
+      if (actorId !== actors[active] || !accessible().includes(projectId)) {
+        deniedEducationReads.push({ projectId, actorId });
+        return denied();
+      }
       if (failNextRead) { failNextRead = false; return route.abort("failed"); }
       const captured = snapshot(projectId);
       if (holdRead) { holdRead = false; await new Promise<void>(resolve => { releaseRead = resolve; }); }
@@ -142,12 +151,15 @@ export async function mockSharedEducation(page: Page, primaryRole: EducationClou
     return route.abort("failed");
   });
   return {
-    reads, attempts, unexpected, data,
+    reads, attempts, unexpected, deniedEducationReads, data,
     loseNextCommandResponse: () => { loseNextCommand = true; },
     failNextRead: () => { failNextRead = true; },
     holdNextRead: () => { holdRead = true; },
     releaseRead: () => { releaseRead?.(); releaseRead = undefined; },
     hasHeldRead: () => Boolean(releaseRead),
+    holdNextAuthUser: () => { holdAuth = true; },
+    releaseAuthUser: () => { releaseAuth?.(); releaseAuth = undefined; },
+    hasHeldAuthUser: () => Boolean(releaseAuth),
     failLogout: (value = true) => { failLogout = value; },
     revokeMembership: (value = true) => { denyMembership = value; },
     setRole: (role: EducationCloudRole) => { roles.set(projects.first, role); },
