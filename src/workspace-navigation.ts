@@ -45,8 +45,8 @@ export const departments = [
     name: "교육기록",
     icon: "▤",
     home: "교육 업무실",
-    description: "교육일지 · 사진 · A4",
-    children: ["샘플 검토"],
+    description: "실제 문서 · 보관함 · 편집",
+    children: ["교육일지 작업실", "샘플 검토"],
     areas: ["journal"],
     keywords: ["교육일지", "사진", "A4"],
   },
@@ -78,6 +78,7 @@ export function departmentFor(page: string) {
 }
 export const workspacePages = [...new Set([
   "내 계정", "계정 생성", "프로젝트 권한 안내", "안내",
+  "공동 교육일지 DEV", // 이전 링크 호환용. 기본 메뉴에는 노출하지 않습니다.
   ...practicalAreas.flatMap(area => [area.home, ...area.children]),
   ...Object.keys(topicPages),
   ...departments.flatMap(department => [department.home, ...department.children]),
@@ -85,7 +86,7 @@ export const workspacePages = [...new Set([
 export function workspaceNavigation(page: string): string {
  const area = areaFor(page);
  const group = (dev:boolean) => practicalAreas.filter(a=>(a.id==='development')===dev).map(a=>`<section class="nav-department practical-nav area-${a.id} ${area?.id===a.id?'is-active-area':''}"><button class="department-name" data-go="${a.home}" ${page===a.home?'aria-current="page"':area?.id===a.id?'aria-current="location"':''}><span aria-hidden="true">${a.icon}</span>${a.name}</button>${a.children.map(child=>`<button class="department-child" aria-label="${child}" data-go="${child}" ${page===child?'aria-current="page"':''}>${child}${['전자결재 체험','분야별 공동개발'].includes(child)?'<small>가상 시연</small>':''}</button>`).join('')}</section>`).join('');
- return `<aside class="workspace-sidebar"><button class="workspace-home" aria-label="업무 시작" data-go="안내" ${page==='안내'?'aria-current="page"':''}>⌂ 업무 홈</button><p class="nav-caption">실무 흐름 · 설계/가상 검토</p><nav aria-label="실무 업무 메뉴">${group(false)}</nav><p class="nav-caption nav-development-label">개발 협업 · 실무 운영과 별도</p><nav aria-label="개발 협업 메뉴">${group(true)}</nav></aside><div class="mobile-workspace-nav"><label for="workspace-route">업무 영역·메뉴<select id="workspace-route"><option value="안내" ${page==='안내'?'selected':''}>⌂ 업무 홈</option>${practicalAreas.map(a=>`<optgroup label="${a.id==='development'?'개발 협업 · ':''}${a.name}">${[a.home,...a.children].map(p=>`<option value="${p}" ${page===p?'selected':''}>${p===a.home?a.name:p}</option>`).join('')}</optgroup>`).join('')}${['내 계정','계정 생성','프로젝트 권한 안내'].includes(page)?`<optgroup label="계정"><option value="${page}" selected>${page}</option></optgroup>`:''}</select></label><button type="button" id="workspace-go">선택한 메뉴로 이동</button></div>`;
+ return `<aside class="workspace-sidebar"><button class="workspace-home" aria-label="업무 시작" data-go="안내" ${page==='안내'?'aria-current="page"':''}>⌂ 업무 홈</button><p class="nav-caption">문서 작업 · 업무 흐름</p><nav aria-label="실무 업무 메뉴">${group(false)}</nav><p class="nav-caption nav-development-label">개발 협업 · 실무 운영과 별도</p><nav aria-label="개발 협업 메뉴">${group(true)}</nav></aside><div class="mobile-workspace-nav"><label for="workspace-route">업무 영역·메뉴<select id="workspace-route"><option value="안내" ${page==='안내'?'selected':''}>⌂ 업무 홈</option>${practicalAreas.map(a=>`<optgroup label="${a.id==='development'?'개발 협업 · ':''}${a.name}">${[a.home,...a.children].map(p=>`<option value="${p}" ${page===p?'selected':''}>${p===a.home?a.name:p}</option>`).join('')}</optgroup>`).join('')}${['내 계정','계정 생성','프로젝트 권한 안내'].includes(page)?`<optgroup label="계정"><option value="${page}" selected>${page}</option></optgroup>`:''}</select></label><button type="button" id="workspace-go">선택한 메뉴로 이동</button></div>`;
 }
 export function workspaceStart(
   state: State,
@@ -150,6 +151,11 @@ export function departmentWorkspace(
       },
     ],
     education: [
+      {
+        page: "교육일지 작업실",
+        label: "실제 문서 보관함·편집기",
+        hint: "HWP·HWPX·PDF를 열고 수정본 저장",
+      },
       {
         page: "샘플 검토",
         label: "교육일지 화면 검토",

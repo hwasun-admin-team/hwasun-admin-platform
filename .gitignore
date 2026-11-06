@@ -15,3 +15,6 @@ test-results/
 
 supabase/.temp/
 supabase/.branches/
+
+# Built locally from pinned source; never commit generated editor binaries.
+public/document-editor/

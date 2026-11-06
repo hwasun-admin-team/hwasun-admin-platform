@@ -1,196 +1,205 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { goTo } from "../ui-navigation";
+import {
+  downloadedBytes,
+  hangulFixture,
+  hangulText,
+  pdfFormFixture,
+} from "../document-support/files";
 
-const storageKey = "hwasun-education-dev-v1";
+const original = pdfFormFixture();
+const uploadPdf = async (
+  page: Page,
+  name = "document.pdf",
+  bytes = original,
+) => {
+  await page
+    .locator("#document-upload")
+    .setInputFiles({ name, mimeType: "application/pdf", buffer: bytes });
+  await expect(page.locator("#document-download")).toBeEnabled();
+  await expect(
+    page.locator('.annotationLayer input[name="journal_note"]'),
+  ).toBeVisible();
+};
 
-test("a session journal survives return, resubmission, finalization and reload without cloud writes", async ({ page }) => {
+test("the education workroom starts empty and never imports retired sample sessions", async ({
+  page,
+}) => {
+  const previous = JSON.stringify({
+    marker: "LEGACY_RECORD_MUST_REMAIN_PRIVATE",
+    sessions: [{ id: "SESSION-A" }],
+  });
+  await page.addInitScript(
+    (value) => localStorage.setItem("hwasun-education-dev-v1", value),
+    previous,
+  );
+  await page.goto("/?view=education-journal");
+  await expect(
+    page.getByRole("heading", { name: "교육일지 작업실", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("#document-list")).toContainText(
+    "등록된 문서가 없습니다",
+  );
+  await expect(page.locator("#document-canvas")).toBeEmpty();
+  await expect(page.locator("#education-journal-form")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("SESSION-A");
+  await expect(page.locator("body")).not.toContainText(
+    "LEGACY_RECORD_MUST_REMAIN_PRIVATE",
+  );
+  await expect(page.locator("#document-save")).toBeDisabled();
+  expect(
+    await page.evaluate(() => localStorage.getItem("hwasun-education-dev-v1")),
+  ).toBe(previous);
+});
+
+test("an uploaded PDF form edits inside its page, downloads, and reopens with the edited value", async ({
+  page,
+}) => {
   const writes: string[] = [];
-  page.on("request", request => {
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method())) writes.push(request.url());
+  page.on("request", (request) => {
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method()))
+      writes.push(request.url());
   });
   await page.goto("/?view=education-journal");
-  await expect(page.getByRole("heading", { name: "교육일지 작업실", exact: true })).toBeVisible();
-  await expect(page.locator(".education-boundary")).toContainText("현재 브라우저에만 저장");
-  await expect(page.locator('[data-edu-count="미제출"]')).toHaveText("2");
-  await expect(page.locator('[data-edu-count="휴강"]')).toHaveText("1");
-  const activity = "가상 색 카드를 분류하고 순서대로 나열했습니다.";
-  await page.getByLabel("가상 활동 내용", { exact: true }).fill(activity);
-  await page.getByLabel("가상 실제 수업시간(분)", { exact: true }).fill("45");
-  await expect(page.locator("#education-submit")).toBeDisabled();
-  await page.getByRole("button", { name: "초안을 이 브라우저에 저장", exact: true }).click();
-  await expect(page.locator("#education-notice")).toContainText("브라우저에 저장했습니다");
-  await page.getByRole("button", { name: "저장된 일지 모의 제출", exact: true }).click();
-  await expect(page.locator("[data-edu-status]")).toContainText("검토 대기");
-  await page.getByLabel("교육일지 체험 역할", { exact: true }).selectOption("검토자 체험");
-  await page.getByRole("button", { name: "사유를 적고 모의 반려", exact: true }).click();
-  await expect(page.locator("#education-notice")).toContainText("반려 사유");
-  await expect(page.locator("[data-edu-status]")).toContainText("검토 대기");
-  await page.getByLabel("반려 사유 / 검토 의견", { exact: true }).fill("가상 준비물 설명을 보완해 주세요.");
-  await page.getByRole("button", { name: "사유를 적고 모의 반려", exact: true }).click();
-  await expect(page.locator("[data-edu-status]")).toContainText("반려");
-  await page.getByLabel("교육일지 체험 역할", { exact: true }).selectOption("작성자 체험");
-  const revised = `${activity} 다음 가상 활동의 큰 그림 카드도 정리했습니다.`;
-  await page.getByLabel("가상 활동 내용", { exact: true }).fill(revised);
-  await page.getByRole("button", { name: "초안을 이 브라우저에 저장", exact: true }).click();
-  await expect(page.locator("#education-notice")).toContainText("브라우저에 저장했습니다");
-  await page.getByRole("button", { name: "저장된 일지 모의 제출", exact: true }).click();
-  await expect(page.locator("[data-edu-status]")).toContainText("검토 대기");
-  await page.getByLabel("교육일지 체험 역할", { exact: true }).selectOption("검토자 체험");
-  await page.getByRole("button", { name: "제출된 버전 모의 확정", exact: true }).click();
-  await expect(page.locator("[data-edu-status]")).toContainText("확정");
-  await page.getByLabel("교육일지 체험 역할", { exact: true }).selectOption("작성자 체험");
-  await expect(page.locator("#education-journal-form")).toHaveCount(0);
-  await expect(page.locator("#education-toggle-session")).toBeDisabled();
-  await expect(page.locator(".education-print")).toContainText(revised);
-  await expect(page.locator(".education-print")).toContainText("45분");
-  await expect(page.locator(".education-print")).toContainText("education-dev-1");
-  await expect(page.locator(".education-print")).toContainText("오전 1교시");
-  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), storageKey);
-  const journal = saved.journals.find((item: { sessionId: string }) => item.sessionId === "SESSION-A");
-  expect(journal.status).toBe("finalized");
-  expect(journal.versions).toHaveLength(3);
-  expect(journal.events.filter((item: { action: string }) => item.action === "return")).toHaveLength(1);
-  expect(journal.events.filter((item: { action: string }) => item.action === "finalize")).toHaveLength(1);
-  await page.reload();
-  await expect(page.locator("[data-edu-status]")).toContainText("확정");
-  await expect(page.locator(".education-print")).toContainText(revised);
-  await expect(page.locator("#education-journal-form")).toHaveCount(0);
+  await uploadPdf(page);
+  const field = page.locator('.annotationLayer input[name="journal_note"]');
+  await expect(field).toHaveValue("ORIGINAL_TEST_VALUE");
+  await field.fill("교육일지 문서 안에서 수정한 내용");
+  await expect(page.locator("#document-selected")).toContainText(
+    "저장하지 않은",
+  );
+  const download = page.waitForEvent("download");
+  await page.locator("#document-download").click();
+  const result = await download;
+  expect(result.suggestedFilename()).toBe("document_수정본.pdf");
+  const edited = await downloadedBytes(result);
+  expect(edited.equals(original)).toBe(false);
+  await uploadPdf(page, "reopened.pdf", edited);
+  await expect(
+    page.locator('.annotationLayer input[name="journal_note"]'),
+  ).toHaveValue("교육일지 문서 안에서 수정한 내용");
+  await expect(page.locator("[data-local-document]")).toHaveCount(2);
+  await expect(page.locator("#document-save")).toBeDisabled();
   expect(writes).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.emulateMedia({ media: "print" });
-  await expect(page.locator(".education-print")).toBeVisible();
-  await expect(page.locator("#education-role")).toBeHidden();
+  expect(
+    await page.evaluate(() =>
+      Object.entries(localStorage).some(
+        ([key, value]) =>
+          key.includes("document") ||
+          value.includes("교육일지 문서 안에서 수정한 내용"),
+      ),
+    ),
+  ).toBe(false);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });
 
-test("unsaved input stays with its session across role, session and workspace navigation until discarded", async ({ page }) => {
+test("original download stays byte-identical and switching documents preserves each actual working copy", async ({
+  page,
+}) => {
   await page.goto("/?view=education-journal");
-  const original = await page.getByLabel("가상 활동 내용", { exact: true }).inputValue();
-  const draft = "저장 전 가상 수업 초안입니다. 화면을 이동해도 보관합니다.";
-  await page.getByLabel("가상 활동 내용", { exact: true }).fill(draft);
-  await expect(page.locator("#education-draft-state")).toContainText("미저장 초안 있음");
-  await expect(page.getByRole("button", { name: "이 회차 미저장 초안 지우기", exact: true })).toBeVisible();
-  await page.locator('[data-edu-select="SESSION-B"]').click();
-  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue("");
-  await page.locator('[data-edu-select="SESSION-A"]').click();
-  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue(draft);
-  await page.getByLabel("교육일지 체험 역할", { exact: true }).selectOption("검토자 체험");
-  await expect(page.getByLabel("보관된 미저장 활동 초안", { exact: true })).toContainText(draft);
-  await page.getByLabel("교육일지 체험 역할", { exact: true }).selectOption("작성자 체험");
-  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue(draft);
-  await goTo(page, "작업 보드");
+  await uploadPdf(page, "first.pdf");
+  await page
+    .locator('.annotationLayer input[name="journal_note"]')
+    .fill("FIRST_UNSAVED_PAGE_EDIT");
+  const download = page.waitForEvent("download");
+  await page.locator("#document-original").click();
+  expect(await downloadedBytes(await download)).toEqual(original);
+  await uploadPdf(page, "second.pdf", pdfFormFixture("SECOND_ORIGINAL"));
+  await page
+    .locator("[data-local-document]")
+    .filter({ hasText: "first.pdf" })
+    .click();
+  await expect(page.locator("#document-download")).toBeEnabled();
+  await expect(
+    page.locator('.annotationLayer input[name="journal_note"]'),
+  ).toHaveValue("FIRST_UNSAVED_PAGE_EDIT");
+  await goTo(page, "예산 작업실");
+  await expect(
+    page.getByRole("heading", { name: "예산 작업실", exact: true }),
+  ).toBeVisible();
   await goTo(page, "교육일지 작업실");
-  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue(draft);
-  await page.getByRole("button", { name: "이 회차 미저장 초안 지우기", exact: true }).click();
-  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue(original);
-  await expect(page.locator("#education-draft-state")).toHaveText("미저장 초안 없음");
-  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
-  await page.locator(".education-new-session > summary").click();
-  const fillSecondPeriod = async () => {
-    await page.getByLabel("가상 프로그램", { exact: true }).fill("가상 색 찾기");
-    await page.getByLabel("학년도", { exact: true }).fill("2026");
-    await page.getByLabel("예정 수업일", { exact: true }).fill("2026-11-05");
-    await page.getByLabel("회차·교시 구분", { exact: true }).fill("오전 2교시");
-    await page.getByLabel("가상 강사 별칭", { exact: true }).selectOption("가상 강사 A");
-  };
-  await fillSecondPeriod();
-  await page.getByRole("button", { name: "가상 예정 수업 저장", exact: true }).click();
-  await expect(page.locator("#education-notice")).toContainText("가상 예정 수업을 현재 브라우저에 저장했습니다");
-  await expect(page.locator(".education-session-list [data-edu-select]").filter({ hasText: "가상 색 찾기" })).toHaveCount(2);
-  await expect(page.locator(".education-editor > h2")).toContainText("오전 2교시");
-  await page.locator(".education-new-session > summary").click();
-  await fillSecondPeriod();
-  await page.getByRole("button", { name: "가상 예정 수업 저장", exact: true }).click();
-  await expect(page.locator("#education-notice")).toContainText("이미 있습니다");
-  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).sessions.length, storageKey)).toBe(4);
-  await page.getByRole("button", { name: "새 수업 미저장 입력 지우기", exact: true }).click();
+  await expect(
+    page.locator('.annotationLayer input[name="journal_note"]'),
+  ).toHaveValue("FIRST_UNSAVED_PAGE_EDIT");
 });
 
-test("cross-tab conflicts retain input and corrupt records need explicit reset", async ({ page, context }) => {
+for (const format of ["hwp", "hwpx"] as const) {
+  test(`an uploaded ${format.toUpperCase()} edits in the embedded document and exports the same format`, async ({
+    page,
+  }) => {
+    test.setTimeout(100_000);
+    const original = hangulFixture(format);
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (!["127.0.0.1", "localhost"].includes(new URL(request.url()).hostname))
+        requests.push(request.url());
+    });
+    await page.goto("/?view=education-journal");
+    await page.locator("#document-upload").setInputFiles({
+      name: `actual.${format}`,
+      mimeType: "application/octet-stream",
+      buffer: original,
+    });
+    await expect(page.locator("#document-download")).toBeEnabled({
+      timeout: 90_000,
+    });
+    const frame = page.frameLocator(
+      'iframe[title="업로드한 한글 문서 편집기"]',
+    );
+    const input = frame.locator('[aria-label="문서 편집 입력"]');
+    await input.focus();
+    await input.press("Control+End");
+    await page.keyboard.insertText("_문서 안에서 수정");
+    await expect(page.locator("#document-selected")).toContainText(
+      "저장하지 않은 수정 있음",
+    );
+    const download = page.waitForEvent("download");
+    await page.locator("#document-download").click();
+    const result = await download;
+    expect(result.suggestedFilename()).toBe(`actual_수정본.${format}`);
+    const edited = await downloadedBytes(result);
+    expect(hangulText(edited)).toContain("ORIGINAL_DOCUMENT_TEXT");
+    expect(hangulText(edited)).toContain("_문서 안에서 수정");
+    const originalDownload = page.waitForEvent("download");
+    await page.locator("#document-original").click();
+    expect(await downloadedBytes(await originalDownload)).toEqual(original);
+    expect(requests).toEqual([]);
+  });
+}
+
+test("bad extensions, mismatched files and a failed editor never create a sample document", async ({
+  page,
+}) => {
   await page.goto("/?view=education-journal");
-  const firstDraft = "첫 탭이 아직 저장하지 않은 가상 활동입니다.";
-  await page.getByLabel("가상 활동 내용", { exact: true }).fill(firstDraft);
-  const other = await context.newPage();
-  await other.goto("/?view=education-journal");
-  const secondSaved = "두 번째 탭에서 먼저 저장한 가상 활동입니다.";
-  await other.getByLabel("가상 활동 내용", { exact: true }).fill(secondSaved);
-  await other.getByRole("button", { name: "초안을 이 브라우저에 저장", exact: true }).click();
-  await expect(other.locator("#education-notice")).toContainText("브라우저에 저장했습니다");
-  await expect(page.locator(".education-conflict")).toBeVisible();
-  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue(firstDraft);
-  await page.getByRole("button", { name: "초안을 이 브라우저에 저장", exact: true }).click();
-  await expect(page.locator("#education-notice")).toContainText("이미 변경된 일지");
-  const actual = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).journals[0].versions.at(-1).activity, storageKey);
-  expect(actual).toBe(secondSaved);
-  await page.getByRole("button", { name: "최신 저장 내용 확인", exact: true }).click();
-  await expect(page.locator(".education-conflict")).toContainText(secondSaved);
-  await page.getByRole("button", { name: "확인한 최신 버전에 내 초안 적용", exact: true }).click();
-  await page.getByRole("button", { name: "초안을 이 브라우저에 저장", exact: true }).click();
-  await expect(page.locator("#education-notice")).toContainText("브라우저에 저장했습니다");
-  await expect(page.locator(".education-print")).toContainText(firstDraft);
-  await page.getByRole("button", { name: "저장된 일지 모의 제출", exact: true }).click();
-  await expect(page.locator("[data-edu-status]")).toContainText("검토 대기");
-  await page.getByLabel("교육일지 체험 역할", { exact: true }).selectOption("검토자 체험");
-  const unsavedReview = "다른 탭에서 상태가 바뀌어도 보관할 가상 검토 의견입니다.";
-  await page.getByLabel("반려 사유 / 검토 의견", { exact: true }).fill(unsavedReview);
-  await other.getByLabel("교육일지 체험 역할", { exact: true }).selectOption("검토자 체험");
-  await expect(other.locator("[data-edu-status]")).toContainText("검토 대기");
-  await other.getByRole("button", { name: "제출된 버전 모의 확정", exact: true }).click();
-  await expect(page.locator("[data-edu-status]")).toContainText("확정");
-  await expect(page.getByLabel("이 회차의 미저장 검토 의견", { exact: true })).toHaveValue(unsavedReview);
-  await page.getByRole("button", { name: "이 회차 미저장 검토 의견 지우기", exact: true }).click();
-  await expect(page.locator(".education-preserved-review")).toHaveCount(0);
-  await other.close();
-  const corrupt = "not-valid-education-json";
-  await page.evaluate(({ key, value }) => localStorage.setItem(key, value), { key: storageKey, value: corrupt });
-  await page.getByRole("button", { name: "최신 브라우저 저장 기록 확인", exact: true }).click();
-  await expect(page.locator("#education-notice")).toContainText("기존 자료를 덮어쓰지 않았습니다");
-  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBe(corrupt);
-  await page.getByRole("button", { name: "저장 기록 다시 확인", exact: true }).click();
-  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBe(corrupt);
-  await page.locator(".education-reset > summary").click();
-  await page.getByLabel("저장·미저장 가상 교육기록을 지우는 데 동의합니다.", { exact: true }).check();
-  await page.getByRole("button", { name: "동의한 가상 교육기록 초기화", exact: true }).click();
-  await expect(page.locator("#education-notice")).toContainText("초기화했습니다");
-  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
-});
-
-test("another tab resetting a new session leaves its unsaved journal available to copy and explicitly discard", async ({ page, context }) => {
-  await page.goto("/?view=education-journal");
-  const seedDraft = "기존 회차에 보관할 별도의 가상 미저장 초안입니다.";
-  await page.getByLabel("가상 활동 내용", { exact: true }).fill(seedDraft);
-  await page.locator(".education-new-session > summary").click();
-  await page.getByLabel("가상 프로그램", { exact: true }).fill("가상 복구 연습");
-  await page.getByLabel("학년도", { exact: true }).fill("2026");
-  await page.getByLabel("예정 수업일", { exact: true }).fill("2026-11-05");
-  await page.getByLabel("회차·교시 구분", { exact: true }).fill("오후 복구 회차");
-  await page.getByRole("button", { name: "가상 예정 수업 저장", exact: true }).click();
-  await expect(page.locator(".education-editor > h2")).toContainText("가상 복구 연습");
-  const orphanDraft = "다른 탭이 초기화해도 복사할 수 있어야 하는 가상 활동 <초안>입니다.";
-  await page.getByLabel("가상 활동 내용", { exact: true }).fill(orphanDraft);
-  await page.getByLabel("다음 수업 준비", { exact: true }).fill("가상 카드 정리");
-  await page.getByLabel("가상 실제 수업시간(분)", { exact: true }).fill("35");
-
-  const other = await context.newPage();
-  await other.goto("/?view=education-journal");
-  await other.locator(".education-reset > summary").click();
-  await other.getByLabel("저장·미저장 가상 교육기록을 지우는 데 동의합니다.", { exact: true }).check();
-  await other.getByRole("button", { name: "동의한 가상 교육기록 초기화", exact: true }).click();
-  await expect(other.locator("#education-notice")).toContainText("초기화했습니다");
-
-  const recovery = page.getByRole("region", { name: "사라진 회차의 미저장 입력", exact: true });
-  await expect(recovery).toBeVisible();
-  const copied = recovery.locator("textarea");
-  await expect(copied).toHaveAttribute("readonly", "");
-  await expect(copied).toHaveValue(`활동: ${orphanDraft}\n다음 계획: 가상 카드 정리\n수업시간(분): 35`);
-  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue(seedDraft);
-  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
-  await recovery.getByRole("button", { name: "이 사라진 회차의 활동 초안 지우기", exact: true }).click();
-  await expect(recovery).toHaveCount(0);
-  await expect(page.locator("#education-notice")).toContainText("활동 초안만 지웠습니다");
-  await expect(page.getByLabel("가상 활동 내용", { exact: true })).toHaveValue(seedDraft);
-  await expect(page.locator("#education-draft-state")).toContainText("미저장 초안 있음");
-  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
-  await page.getByRole("button", { name: "이 회차 미저장 초안 지우기", exact: true }).click();
-  await expect(page.locator("#education-draft-state")).toHaveText("미저장 초안 없음");
-  await other.close();
+  await page.locator("#document-upload").setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("NOT_A_DOCUMENT"),
+  });
+  await expect(page.locator("#document-notice")).toContainText("HWP·HWPX·PDF");
+  await expect(page.locator("[data-local-document]")).toHaveCount(0);
+  await page.locator("#document-upload").setInputFiles({
+    name: "renamed.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("NOT_A_PDF"),
+  });
+  await expect(page.locator("#document-notice")).toContainText(
+    "형식이 일치하지 않습니다",
+  );
+  await expect(page.locator("[data-local-document]")).toHaveCount(0);
+  await page.locator("#document-upload").setInputFiles({
+    name: "broken.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7\nBROKEN"),
+  });
+  await expect(page.locator("#document-notice")).toContainText(
+    "편집기로 열지 못했습니다",
+  );
+  await expect(page.locator("#document-download")).toBeDisabled();
+  await expect(page.locator("#document-original")).toBeEnabled();
+  await expect(page.locator("#education-journal-form")).toHaveCount(0);
 });

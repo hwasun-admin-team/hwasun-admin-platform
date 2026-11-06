@@ -52,12 +52,12 @@ test("workflow keyboard tabs change actual panel and survive refresh, direct URL
   await page.goto("/?view=education#step-education-2");
   const tabs = page.locator(".workflow-track [role=tab]");
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tabpanel")).toContainText("수강배정");
+  await expect(page.getByRole("tabpanel")).toContainText("보관함에서 선택");
   await tabs.nth(1).focus();
   await page.keyboard.press("ArrowRight");
   await expect(tabs.nth(2)).toBeFocused();
   await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tabpanel")).toContainText("휴강·보강");
+  await expect(page.getByRole("tabpanel")).toContainText("문서 안에서 편집");
   await expect(page.getByRole("tabpanel")).toHaveAttribute(
     "aria-labelledby",
     "step-tab-education-3",
