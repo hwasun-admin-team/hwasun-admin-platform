@@ -19,7 +19,7 @@ type Step = {
 type Action = {
   page: string;
   label: string;
-  mode: "가상 시연" | "검토 화면" | "공용 기능" | "안내" | "브라우저 저장";
+  mode: "가상 시연" | "검토 화면" | "공용 기능" | "안내" | "브라우저 저장" | "문서 편집";
 };
 export type Area = {
   id: string;
@@ -110,59 +110,60 @@ export const practicalAreas: Area[] = [
     home: "교육 업무실",
     icon: "▤",
     purpose:
-      "학기와 교육생 배정, 수업 회차, 출석과 일지를 하나의 흐름으로 살펴봅니다.",
-    children: ["교육일지 작업실", "공동 교육일지 DEV", "교육생·배정", "샘플 검토"],
+      "실제 교육일지 문서를 보관하고 양식 그대로 편집하며 원본과 수정 이력을 구분합니다.",
+    children: ["교육일지 작업실", "교육생·배정", "샘플 검토"],
     starts: ["education", "templates"],
     keywords: ["교육일지", "사진", "A4"],
     steps: [
       step(
-        "학기·과목",
-        "학기ID·과목ID·양식 버전",
-        "학기와 운영 기준일",
-        "학기·과목 목록 설계",
-        "교육 운영 담당",
+        "원본 문서 열기",
+        "업무에 사용하는 HWP·HWPX·PDF 원본",
+        "문서 형식과 열람 권한, 올바른 양식인지 확인",
+        "실제 업로드 문서",
+        "교육 담당",
       ),
       step(
-        "교육생·배정",
-        "교육생ID·수강배정·적용기간",
-        "중도 등록/변경과 배정 이력",
-        "기간별 배정표 설계",
-        "교육 운영 담당",
+        "보관함에서 선택",
+        "이 창의 문서 또는 선택 프로젝트의 공동 문서",
+        "파일명·원본과 현재 수정본·저장 위치 구분",
+        "오른쪽 편집기에 선택 문서 표시",
+        "작성자·교육 담당",
       ),
       step(
-        "시간표·회차",
-        "수업회차ID·교시·예정 시각",
-        "휴강·보강·일정 변경",
-        "회차별 일정 설계",
-        "시간표 담당",
+        "문서 안에서 편집",
+        "선택한 실제 문서의 본문·표·양식",
+        "HWP/HWPX 서식 확인, PDF는 양식·주석 편집 범위 확인",
+        "원본과 구분한 수정본",
+        "작성자",
       ),
       step(
-        "출석·출강·일지",
-        "회차별 출석·출강·일지 참조",
-        "실제 시각·인정시수·지급시간을 각각 확인",
-        "회차별 기록·일지 설계",
-        "강사·교육 담당",
+        "수정본 저장",
+        "편집한 문서와 열었던 버전",
+        "다운로드와 공동 저장 구분, 동시 수정 충돌 확인",
+        "내려받은 파일 또는 공동 보관함의 새 버전",
+        "작성자·교육 담당",
       ),
       step(
-        "검토·확정",
-        "예정 회차와 제출 버전",
-        "작성 중/미제출/휴강 구분",
-        "검토 이력·확정 출력본 설계",
+        "내용·서식 대조",
+        "원본과 저장된 수정본",
+        "다시 열어 본문·표·페이지와 수정 내용을 확인",
+        "검토한 문서와 변경 이력",
         "교육 검토자",
       ),
     ],
     actions: [
-      { page: "교육일지 작업실", label: "예정 수업·교육일지 연습", mode: "브라우저 저장" },
-      { page: "공동 교육일지 DEV", label: "로그인한 프로젝트에서 공동 교육일지 검증", mode: "공용 기능" },
+      { page: "교육일지 작업실", label: "실제 문서 보관함·편집기 열기", mode: "문서 편집" },
       { page: "샘플 검토", label: "교육일지 화면 검토", mode: "검토 화면" },
       demo,
     ],
     pending: [
       "실제 배정·시간표·출석·사진 저장 미구현",
       "기관의 예정 회차 미연결: 실제 미제출 건수 집계 불가",
+      "모든 기관 양식의 한컴 호환성·실계정 두 사람의 공동 문서 검증 필요",
     ],
     rules: [
-      "이름 대신 교육생ID를 참조하고 학기·중도변경 이력을 보존합니다.",
+      "업로드한 원본을 보존하고 수정본은 별도로 저장합니다.",
+      "이 창에서 연 문서는 자동 공유되지 않습니다. 공동 저장은 실제 프로젝트 권한이 필요합니다.",
       "일정 변경만으로 출강이나 지출을 확정하지 않습니다.",
       "실제 시각·교시·인정시수·지급시간은 서로 다른 값입니다.",
     ],
@@ -586,7 +587,7 @@ export function workflowView(
       : "설계 · 실무 데이터 미연결";
   return `<section class="workflow-page area-${a.id}"><header class="workflow-heading"><div><p class="eyebrow">${a.id === "development" ? "DEVELOPMENT WORKSPACE" : "WORKFLOW GUIDE"}${["budget", "education"].includes(a.id) ? " · 첫 개발 흐름" : ""}</p><h1>${escapeText(topicPages[page] ? page : a.name)}</h1><p>${escapeText(topicPages[page]?.summary || a.purpose)}</p></div><span class="capability-state">${status}</span></header>
  <section class="workflow-banner" aria-label="${a.name} 업무 흐름"><div class="workflow-banner-title"><h2>업무 진행 순서</h2><span>순서 안내 · 실제 완료 상태 아님</span></div><div class="workflow-track" role="tablist" aria-label="${a.name} 단계">${a.steps.map((step, i) => `<button id="step-tab-${a.id}-${i + 1}" role="tab" aria-selected="${i === active}" aria-controls="step-panel-${a.id}" tabindex="${i === active ? 0 : -1}" data-workflow-step="${i + 1}"><span class="step-number">${String(i + 1).padStart(2, "0")}</span><strong>${step.title}</strong></button>`).join("")}</div><section class="workflow-step-panel" id="step-panel-${a.id}" role="tabpanel" aria-labelledby="step-tab-${a.id}-${active + 1}" tabindex="0"><div class="step-panel-heading"><h3>${s.title}</h3><span>${a.id === "development" ? "개발 진행 안내" : "설계 기준 · 실무 처리 미구현"}</span></div><dl class="step-facts"><div><dt>입력</dt><dd>${s.input}</dd></div><div><dt>확인</dt><dd>${s.check}</dd></div><div><dt>출력</dt><dd>${s.output}</dd></div><div><dt>담당 역할</dt><dd>${s.role}</dd></div></dl></section></section>
- <div class="workflow-columns"><section><h2>지금 이용할 수 있는 화면</h2><p class="muted">실무 처리가 아닌 안내·가상 검토와 공용 개발 기능을 구분합니다.</p><div class="workflow-actions">${a.actions.map((action) => `<button data-go="${action.page}"><span class="feature-tag">${action.mode === "공용 기능" ? (cloud ? (connected ? "연결됨 · 프로젝트 권한 내" : "로그인·프로젝트 확인 필요") : "가상 체험 · 브라우저 임시저장") : action.mode}</span><strong>${action.label} <span aria-hidden="true">↗</span></strong><small>${action.mode === "브라우저 저장" ? "가상자료 · 이 브라우저에만 저장 · 공동 DB 아님" : action.mode === "가상 시연" ? "가상자료만 · 실제 승인/지급 아님" : action.mode === "검토 화면" ? "가상 화면 · 의견 저장은 프로젝트 권한 필요" : action.mode === "안내" ? "기준·이용 방법 읽기" : "기존 작업·의견 데이터 사용"}</small></button>`).join("")}</div><section class="pending-capabilities"><h2>아직 제공하지 않는 기능</h2><ul>${a.pending.map((p) => `<li><span>미구현</span>${p}</li>`).join("")}</ul><p>집계 미연결 · 실무 건수와 진행률을 표시하지 않습니다.</p></section></section>
+ <div class="workflow-columns"><section><h2>지금 이용할 수 있는 화면</h2><p class="muted">실제 문서 편집, 업무 설계 안내와 개발 검토 화면의 이용 범위를 확인하세요.</p><div class="workflow-actions">${a.actions.map((action) => `<button data-go="${action.page}"><span class="feature-tag">${action.mode === "공용 기능" ? (cloud ? (connected ? "연결됨 · 프로젝트 권한 내" : "로그인·프로젝트 확인 필요") : "가상 체험 · 브라우저 임시저장") : action.mode}</span><strong>${action.label} <span aria-hidden="true">↗</span></strong><small>${action.mode === "문서 편집" ? "업로드 문서만 · 이 창에서 열기 / 권한 내 공동 저장" : action.mode === "브라우저 저장" ? "가상자료 · 이 브라우저에만 저장 · 공동 DB 아님" : action.mode === "가상 시연" ? "가상자료만 · 실제 승인/지급 아님" : action.mode === "검토 화면" ? "가상 화면 · 의견 저장은 프로젝트 권한 필요" : action.mode === "안내" ? "기준·이용 방법 읽기" : "기존 작업·의견 데이터 사용"}</small></button>`).join("")}</div><section class="pending-capabilities"><h2>아직 제공하지 않는 기능</h2><ul>${a.pending.map((p) => `<li><span>미구현</span>${p}</li>`).join("")}</ul><p>집계 미연결 · 실무 건수와 진행률을 표시하지 않습니다.</p></section></section>
  <aside class="workflow-checks"><h2>확정 전에 확인하세요</h2><ul>${a.rules.map((r) => `<li>${r}</li>`).join("")}</ul><h3>기준 문서</h3><p>공개 설계 원문 · 읽기 및 복사</p>${starts.map((p) => `<a href="?view=foundation#start-${p.id}" data-workflow-start="${p.id}">${p.title} <span>start.md ↗</span></a>`).join("")}</aside></div>
  <details class="workflow-related"><summary>관련 개발 작업 · 실무 처리 건수와 별개</summary><p>제목 키워드 기준 참고 연결 · 정식 분야 배정 아님</p>${cloud && !connected ? "<p>공용 자료 조회 전입니다.</p>" : tasks.length ? `<ul>${tasks.map((t) => `<li><button data-open-task="${escapeText(t.id)}">${escapeText(t.title)}</button></li>`).join("")}</ul>` : "<p>제목 기준 관련 작업이 없습니다. 전체 작업에서 확인하세요.</p>"}<button data-go="작업 보드">전체 개발 작업 보기</button></details><details class="common-records"><summary>다른 업무와 연결하는 공통 기준</summary><p>학기ID · 교육생ID · 과목ID · 수업회차ID · 거래ID · 결재문서ID를 참조로 연결하는 설계입니다. 원본을 반복 복사하지 않고 기준일·버전·변경 이력을 보존합니다. 이 ID 연결은 아직 실무 DB에 구현되지 않았습니다.</p></details></section>`;
 }
@@ -615,7 +616,7 @@ export function practicalHome(
             "교육일지 화면 검토",
             "가상 화면을 확인하고 프로젝트 권한 내에서 의견을 남깁니다.",
           ];
-  return `<section class="practical-home"><header class="home-heading"><p class="eyebrow">HWASUN · ADMINISTRATION DESIGN</p><h1>업무를 찾고,<br>다음 단계를 확인하세요.</h1><p>교육과 행정의 목적·개발 순서·현재 가능한 기능을 함께 확인합니다.</p><span class="capability-state">DEV · 가상자료 전용</span></header><div class="home-guidance"><p><strong>현재는 업무 설계와 공동개발 공간입니다.</strong><br>실제 기관의 오늘 처리 건수·예산 잔액·식수·미제출 현황은 연결되지 않았습니다.</p><button data-go="내 계정">계정 · 프로젝트 확인 →</button></div>${checkpointView()}<h2>실무 업무 영역</h2><div class="practical-grid">${practicalAreas
+  return `<section class="practical-home"><header class="home-heading"><p class="eyebrow">HWASUN · ADMINISTRATION DESIGN</p><h1>업무를 찾고,<br>다음 단계를 확인하세요.</h1><p>교육과 행정의 목적·개발 순서·현재 가능한 기능을 함께 확인합니다.</p><span class="capability-state">실제 문서 편집 · 업무 연결 준비</span></header><div class="home-guidance"><p><strong>교육일지는 실제 문서를 열어 편집합니다.</strong><br>업무 설계·개발 협업 화면과 구분합니다. 실제 기관의 처리 건수·예산 잔액·식수·미제출 현황은 아직 연결되지 않았습니다.</p><button data-go="내 계정">계정 · 프로젝트 확인 →</button></div>${checkpointView()}<h2>실무 업무 영역</h2><div class="practical-grid">${practicalAreas
     .filter((a) => a.id !== "development")
     .map(
       (a) =>

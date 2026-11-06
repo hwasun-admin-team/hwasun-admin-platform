@@ -1,0 +1,70 @@
+.document-pdf-editor {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  height: min(78vh, 1000px);
+  min-height: 460px;
+  color: #152c36;
+  background: #e5eaec;
+  border: 1px solid #bccbd0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.document-pdf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px;
+  background: #f8fafb;
+  border-bottom: 1px solid #bccbd0;
+  z-index: 2;
+}
+.document-pdf-toolbar button {
+  width: auto;
+  min-height: 36px;
+  padding: 5px 9px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  background: white;
+  color: #183b48;
+  border: 1px solid #a7bbc4;
+  border-radius: 5px;
+}
+.document-pdf-toolbar button[aria-pressed="true"] {
+  background: #145e55;
+  color: white;
+  border-color: #145e55;
+}
+.document-pdf-toolbar button:disabled { opacity: .45; }
+.document-pdf-page-number { font-size: 13px; white-space: nowrap; }
+.document-pdf-viewbox { position: relative; flex: 1; min-height: 0; }
+.document-pdf-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.document-pdf-viewport .pdfViewer { padding: 12px 0; }
+.document-pdf-viewport .pdfViewer .page { box-sizing: content-box; }
+.document-pdf-viewport .annotationLayer input,
+.document-pdf-viewport .annotationLayer textarea,
+.document-pdf-viewport .annotationLayer select {
+  min-height: 0;
+  margin: 0;
+  border-radius: 0;
+}
+.document-pdf-viewport .freeTextEditor .internal {
+  color: inherit;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  min-height: 0;
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .document-pdf-editor { height: 75vh; min-height: 420px; }
+  .document-pdf-toolbar { padding: 6px; gap: 4px; }
+}
