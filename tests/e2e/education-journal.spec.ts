@@ -180,14 +180,14 @@ test("bad extensions, mismatched files and a failed editor never create a sample
     mimeType: "text/plain",
     buffer: Buffer.from("NOT_A_DOCUMENT"),
   });
-  await expect(page.locator("#document-notice")).toContainText("HWP·HWPX·PDF");
+  await expect(page.locator("#document-import-report")).toContainText("HWP·HWPX·PDF");
   await expect(page.locator("[data-local-document]")).toHaveCount(0);
   await page.locator("#document-upload").setInputFiles({
     name: "renamed.pdf",
     mimeType: "application/pdf",
     buffer: Buffer.from("NOT_A_PDF"),
   });
-  await expect(page.locator("#document-notice")).toContainText(
+  await expect(page.locator("#document-import-report")).toContainText(
     "형식이 일치하지 않습니다",
   );
   await expect(page.locator("[data-local-document]")).toHaveCount(0);

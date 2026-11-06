@@ -1668,6 +1668,16 @@ summary {
 .document-open { position:relative; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:.85rem 1.2rem; border-radius:.45rem; background:#126e60; color:white; white-space:nowrap; }
 .document-open input { position:absolute; width:1px; height:1px; opacity:0; }
 .document-open:focus-within { outline:3px solid #1678be; outline-offset:3px; }
+.document-dropzone { margin:.8rem 0 1rem; padding:1rem .75rem; border:2px dashed #aac5bc; border-radius:.5rem; background:#f2f7f4; text-align:center; transition:background .15s,border-color .15s; }
+.document-dropzone p { margin:.7rem 0 .4rem; font-size:.9rem; line-height:1.6; }
+.document-dropzone small { font-size:.78rem; color:#46645d; }
+.document-dropzone:focus-visible { outline:3px solid #1678be; outline-offset:3px; }
+.document-dropzone[data-drag-active=true] { border-color:#126e60; background:#dceee6; box-shadow:inset 0 0 0 1px #126e60; }
+.document-dropzone[aria-disabled=true] { opacity:.65; }
+.document-library-open { width:100%; box-sizing:border-box; padding:.7rem 1rem; }
+.document-import-issues { margin:0 0 1rem; padding:.8rem 1rem; border:1px solid #dbc8a4; border-radius:.4rem; background:#fff9ee; overflow-wrap:anywhere; }
+.document-import-issues ul { margin:.7rem 0 0; padding-left:1.2rem; }
+.document-import-issues li+li { margin-top:.45rem; }
 .document-storage-note { font-size:.9rem; color:#3a565e; line-height:1.7; }
 .document-layout { display:grid; grid-template-columns:minmax(210px,270px) minmax(0,1fr); gap:1rem; align-items:start; }
 .document-library,.document-editor { min-width:0; border:1px solid var(--doc-border); border-radius:.7rem; background:#fff; padding:1rem; }
