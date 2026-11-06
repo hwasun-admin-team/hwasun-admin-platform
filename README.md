@@ -7,6 +7,7 @@
 - 교육일지: **교육일지 작업실**에서 실제 HWP·HWPX·PDF를 엽니다. 상단·보관함의 문서 열기로 여러 파일을 선택하거나 왼쪽 보관함에 끌어 놓을 수 있습니다. 빈 보관함에서 시작하며 가상 수업·예시 문서를 자동 생성하지 않습니다. [문서 열기·편집·저장 안내](docs/document-workroom.md)를 읽습니다.
 - 공동개발: 비공개 조직 저장소 `hwasun-admin-team/hwasun-admin-platform`의 최신 `develop`에서 개인 브랜치와 별도 디렉터리로 시작합니다. [역할](docs/collaboration/TEAM-ROLES.md)과 [다섯 단계·다음 작업](docs/collaboration/NEXT-WORK.md)을 읽습니다.
 - 기존 사이트에 게시: 검사·검토한 버전을 **“기존 사이트에 배포하고 결과를 확인해 주세요”**라고 에이전트에 한 번 요청합니다. [배포 절차](docs/collaboration/DEPLOYMENT-SETUP.md)에 따라 소스·빌드·저장·게시·상태 확인을 이어 진행합니다.
+- 공동개발자 Sites 접근 오류: GitHub 접근이 정상이라면 [본인 AI에서 쓰는 수정 프롬프트](docs/collaboration/CONTRIBUTOR-PROMPT.md)로 개발·검사·개인 미리보기·PR을 계속합니다. Sites 404는 게시 단계에서 별도로 처리합니다. 이 경로는 네이티브 Sites 공동 편집·주석 기능이나 자동 게시를 제공하지 않습니다.
 - GitHub 검사와 게시: PR·릴리스 CI는 자동 검사와 게시 대기 기록을 제공합니다. **GitHub merge나 CI 성공만으로 Sites에 자동 게시되지는 않습니다.** 실제 게시에는 연결된 네이티브 Sites 저장·배포 도구를 사용합니다. [운영·복구 절차](docs/collaboration/OPERATIONS.md)를 따릅니다.
 - 실제 진행 상태: [SETUP-STATUS.md](docs/collaboration/SETUP-STATUS.md). 코드 준비·검사, Sites 버전 저장·게시 성공, 실계정 공유·복구 검증을 구분합니다.
 - 사이트 하단의 **게시본 확인**에서 버튼을 눌러 소스 패키징 기록을 읽을 수 있습니다. GitHub·사이트 커밋과 파일 트리, 패키징 시각을 대조하며 오래 열린 탭은 저장 후 새로고침을 안내합니다. 기록이 없는 이전 게시본·로컬 실행도 업무 화면을 계속 이용할 수 있습니다. 패키징 기록과 실제 배포 성공·앱 권한 검증은 별개입니다.
