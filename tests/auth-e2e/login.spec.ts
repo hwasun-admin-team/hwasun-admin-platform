@@ -1127,12 +1127,12 @@ test("anonymous visitors can read the checkpoint and browser workspaces without 
   await mock(page);
   await page.goto('/?view=home');
   await expect(page.locator('.project-checkpoint')).toBeVisible();
-  await expect(page.locator('#notice')).toContainText('공용 개발 자료는 로그인 후');
+  await expect(page.locator('#notice')).toContainText('공동 보관함은 로그인 후');
   await goTo(page, '교육 업무실');
   await expect(page.getByRole('heading', { name: '교육운영', exact: true })).toBeVisible();
   await page.locator('.workflow-actions [data-go="교육일지 작업실"]').click();
   await expect(page.getByRole('heading', { name: '교육일지 작업실', exact: true })).toBeVisible();
-  await expect(page.locator('.demo-banner')).toContainText('공동 DB 저장이 아닙니다');
+  await expect(page.locator('.demo-banner')).toContainText('실제 문서 작업실');
   await expect(page.locator('.sync-strip')).toHaveCount(0);
   await goTo(page, '예산 작업실');
   await expect(page.getByRole('heading', { name: '예산 작업실', exact: true })).toBeVisible();
