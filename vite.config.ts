@@ -49,4 +49,9 @@ function pdfAssets(): Plugin {
   };
 }
 
-export default defineConfig({ plugins: [pdfAssets()] });
+export default defineConfig({
+  plugins: [pdfAssets()],
+  // The document engine/viewer load lazily. Prebundle both matching modules so
+  // their first request cannot invalidate an already-served dependency graph.
+  optimizeDeps: { include: ["pdfjs-dist/legacy/build/pdf.mjs", "pdfjs-dist/legacy/web/pdf_viewer.mjs"] },
+});

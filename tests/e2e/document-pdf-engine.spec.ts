@@ -1,5 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// Chromium 141 (Playwright 1.56.1) lacks these newer methods. Exercise the
+// compatibility boundary even when the developer's local Chromium is newer.
+// The application supplies Mozilla's official legacy build, not a test shim.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const prototype of [Map.prototype, WeakMap.prototype]) {
+      Reflect.deleteProperty(prototype, "getOrInsert");
+      Reflect.deleteProperty(prototype, "getOrInsertComputed");
+    }
+  });
+});
+
 // Structural software fixture generated in memory, never seeded in the product
 // or uploaded to a remote service. Contains a real AcroForm widget and URI link.
 function pdfFixture() {
@@ -33,6 +45,7 @@ async function mount(page: Page, readOnly = false) {
     body: '<!doctype html><html lang="ko"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0"><div id="editor"></div></body></html>',
   }));
   await page.goto("/pdf-engine-test");
+  expect(await page.evaluate(() => typeof (Map.prototype as unknown as Record<string, unknown>).getOrInsertComputed)).toBe("undefined");
   await page.evaluate(async ({ data, readOnly }) => {
     const url = "/src/document-pdf-engine.ts";
     const { mountPdfEditor } = await import(url);
@@ -68,7 +81,7 @@ test("PDF forms and page text annotations survive export and reopen; external do
     const state = window as unknown as { engine: { export(): Promise<Uint8Array> }; changes: number };
     const data = await state.engine.export();
     // Use the already loaded matching PDF API, including its worker settings.
-    const pdfjs = (globalThis as unknown as { pdfjsLib: typeof import("pdfjs-dist") }).pdfjsLib;
+    const pdfjs = (globalThis as unknown as { pdfjsLib: typeof import("pdfjs-dist/legacy/build/pdf.mjs") }).pdfjsLib;
     const task = pdfjs.getDocument({ data: data.slice(), verbosity: 0 });
     const pdfDocument = await task.promise;
     const annotations = await (await pdfDocument.getPage(1)).getAnnotations();
@@ -137,7 +150,7 @@ test("PDF dynamic read-only locks edits and gestures while retaining draft bytes
     viewport.dispatchEvent(drop);
     const outsideDrop = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
     document.body.dispatchEvent(outsideDrop);
-    const pdfjs = (globalThis as unknown as { pdfjsLib: typeof import("pdfjs-dist") }).pdfjsLib;
+    const pdfjs = (globalThis as unknown as { pdfjsLib: typeof import("pdfjs-dist/legacy/build/pdf.mjs") }).pdfjsLib;
     const task = pdfjs.getDocument({ data: await state.engine.export(), verbosity: 0 });
     const pdfDocument = await task.promise;
     const annotations = await (await pdfDocument.getPage(1)).getAnnotations();

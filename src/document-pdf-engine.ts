@@ -1,9 +1,12 @@
-import * as pdfjs from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
-import "pdfjs-dist/web/pdf_viewer.css";
+// Keep API, worker and viewer on Mozilla's matching legacy distribution.
+// Its upstream polyfills support the Chromium version pinned by Playwright
+// 1.56.1, which predates Map#getOrInsertComputed used throughout PDF.js 6.
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.mjs?url";
+import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./document-pdf-engine.css";
 import type { AnnotationEditorUIManager, PDFDocumentProxy } from "pdfjs-dist";
-import type { PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
+import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 
 /** PDF forms and page annotations, not replacement of the existing page text. */
 export interface PdfEditorHandle {
@@ -35,7 +38,7 @@ export async function mountPdfEditor(
   // pdf_viewer consumes pdfjsLib, installed by the matching pdfjs-dist build.
   // Load it only after that build has evaluated and only on the PDF route.
   const { PDFViewer: Viewer, EventBus, PDFLinkService, GenericL10n } =
-    await import("pdfjs-dist/web/pdf_viewer.mjs");
+    await import("pdfjs-dist/legacy/web/pdf_viewer.mjs");
   if (options.signal?.aborted) throw abortError();
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
