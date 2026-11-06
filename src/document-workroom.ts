@@ -2,6 +2,7 @@ import type {
   DocumentScope, DocumentRecord, DocumentVersion, DocumentCloudRepository,
 } from "./document-cloud-repository";
 import { DocumentCloudError } from "./document-cloud-repository";
+import { readDocumentFiles, documentLocalLimit, type DocumentImportIssue } from "./document-file-import";
 
 type Editor = {
   export(): Promise<Uint8Array>;
@@ -15,7 +16,6 @@ type OpenDocument = {
   loadedRevision?: number;
   dirty: boolean; local: boolean;
 };
-const MAX_SIZE = 20 * 1024 * 1024;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 const sameScope = (a: DocumentScope | null, b: DocumentScope | null) => !!a && !!b && a.userId === b.userId && a.projectId === b.projectId;
 const sizeLabel = (n: number) => n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
@@ -43,6 +43,9 @@ export class DocumentWorkroom {
   private engineLoading = false;
   private message = "실제 문서를 올려 시작하세요. 예시 문서는 자동으로 생성하지 않습니다.";
   private uncertain = false;
+  private importIssues: DocumentImportIssue[] = [];
+  private removeImportEvents: (() => void) | null = null;
+  private clearImportDrag: (() => void) | null = null;
 
   constructor(
     private readonly repository: DocumentCloudRepository | null,
@@ -73,6 +76,7 @@ export class DocumentWorkroom {
     if (this.busy) { this.uncertain = true; this.message = "진행 중인 문서 요청의 결과를 다시 확인해야 합니다. 수정본을 다운로드하고 보관함을 새로고침해 주세요."; }
     this.busy = false;
     this.generation++; this.repository?.invalidate(); this.verified = false;
+    this.resetDropzone();
     // Keep unsaved edits hidden during a fresh membership check. No new operations can start.
     if (this.scope && this.root) this.root.hidden = true;
   }
@@ -81,8 +85,9 @@ export class DocumentWorkroom {
     if (keepLocal && this.locals.size) {
       // First sign-in must not discard the file the user opened before authenticating.
       this.generation++; this.repository?.invalidate(); this.verified = false; this.role = ""; this.records = [];
+      this.importIssues = []; this.resetDropzone();
       this.message = "개인 문서는 이 창에 유지했습니다. 공동 보관함은 로그인 후 확인하세요.";
-      this.update(); return;
+      this.freeze(false); return;
     }
     const localOpen = keepLocal && this.opened?.local ? this.opened : null;
     this.editorGeneration++; this.editorAbort?.abort(); this.editorAbort = null;
@@ -91,6 +96,7 @@ export class DocumentWorkroom {
     if (!keepLocal) this.locals.clear();
     this.opened = localOpen; this.versions = []; this.busy = false;
     this.engineLoading = false; this.uncertain = false;
+    this.importIssues = []; this.resetDropzone();
     this.message = "계정·프로젝트 변경으로 열었던 문서를 닫았습니다. 다시 로그인해 보관함을 확인하세요.";
     if (this.root) { this.root.hidden = false; this.render(); if (this.opened) void this.startEditor(); }
   }
@@ -113,6 +119,7 @@ export class DocumentWorkroom {
       finally { if (token === this.generation) this.freeze(false); }
     }
     this.editor?.destroy(); this.editor = null; this.root = null;
+    this.removeImportEvents?.(); this.removeImportEvents = null;
     this.editorGeneration++; this.editorAbort?.abort(); this.editorAbort = null;
     return true;
   }
@@ -125,17 +132,20 @@ export class DocumentWorkroom {
   }
   private render() {
     if (!this.root) return;
-    this.root.innerHTML = `<div class="document-toolbar"><div><p class="eyebrow">DOCUMENT WORKROOM</p><h1>교육일지 작업실</h1><p>원본 문서를 열고, 문서 안에서 수정하고, 수정본을 보관합니다.</p></div><label class="document-open primary">문서 열기<input id="document-upload" type="file" accept=".hwp,.hwpx,.pdf" aria-label="실제 문서 열기"></label></div>
-      <p class="document-storage-note">HWP · HWPX · PDF / 파일당 최대 20 MB. <strong>문서 열기는 이 창의 메모리에서 처리</strong>합니다. 공동 보관함에 저장하려면 로그인과 프로젝트 참여 권한이 필요합니다. 다운로드하지 않은 개인 문서는 창을 닫으면 사라집니다.</p>
+    this.removeImportEvents?.(); this.removeImportEvents = null;
+    this.root.innerHTML = `<div class="document-toolbar"><div><p class="eyebrow">DOCUMENT WORKROOM</p><h1>교육일지 작업실</h1><p>원본 문서를 열고, 문서 안에서 수정하고, 수정본을 보관합니다.</p></div><label class="document-open primary">문서 열기<input id="document-upload" type="file" accept=".hwp,.hwpx,.pdf" multiple aria-label="실제 문서 열기"></label></div>
+      <p class="document-storage-note">HWP · HWPX · PDF / 파일당 최대 20 MB · 이 창의 개인 문서 합계 100 MB. 여러 파일을 한 번에 선택하거나 보관함에 끌어 놓으세요. <strong>문서 열기는 이 창의 메모리에서 처리</strong>합니다. 공동 보관함에 저장하려면 로그인과 프로젝트 참여 권한이 필요합니다. 다운로드하지 않은 개인 문서는 창을 닫으면 사라집니다.</p>
       <p id="document-notice" class="callout" role="status" aria-live="polite" tabindex="-1"></p>
-      <div class="document-layout"><aside class="document-library" aria-label="문서 보관함"><div class="document-list-header"><h2>실제 문서 보관함</h2><button id="document-refresh">새로고침</button></div><div id="document-library-status"></div><div id="document-list"></div></aside>
+      <div id="document-import-report"></div>
+      <div class="document-layout"><aside class="document-library" aria-label="문서 보관함"><div class="document-list-header"><h2>실제 문서 보관함</h2><button id="document-refresh">새로고침</button></div><div id="document-dropzone" class="document-dropzone" data-document-import-zone tabindex="0" role="region" aria-label="문서 파일 추가" aria-describedby="document-drop-help"><label class="document-open primary document-library-open">문서 열기<input id="document-library-upload" type="file" accept=".hwp,.hwpx,.pdf" multiple aria-label="보관함에서 실제 문서 열기"></label><p id="document-drop-help">파일을 여기에 끌어 놓거나<br>여러 파일을 선택하세요.</p><small>HWP · HWPX · PDF / 파일당 20 MB</small></div><div id="document-library-status"></div><div id="document-list"></div></aside>
       <section class="document-editor" aria-label="선택한 문서 편집기"><div id="document-selected"></div><div class="document-actions"><button id="document-save" class="primary">공동 보관함에 저장</button><button id="document-download">수정본 다운로드</button><button id="document-original">원본 다운로드</button></div><p id="document-save-status"></p><div id="document-canvas"></div><details class="document-history"><summary>저장 이력 · 원본</summary><div id="document-history"></div></details></section></div>
       <details class="document-support"><summary>지원 범위와 파일 보관 안내</summary><p>HWP·HWPX: 문서 안의 글과 표·서식을 편집합니다. 한컴과 같은 결과를 보장하지 않으므로 복잡한 서식·수식·글꼴은 다운로드 후 한글에서 확인하세요. 암호·배포용 문서 등 지원하지 않는 파일은 원본을 보존하고 열기 실패를 알립니다.</p><p>PDF: 입력 가능한 양식과 글상자·그리기 등의 주석을 수정해 PDF로 저장합니다. 원래 인쇄된 본문 글자를 지우거나 바꾸는 기능은 제공하지 않습니다. HWP를 PDF로 자동 변환하지 않습니다.</p><p>공동 보관함은 현재 프로젝트 참여자에게만 열립니다. 원본과 이전 버전은 덮어쓰지 않습니다. 다른 사람이 먼저 저장하면 충돌을 알리고 내 수정본 다운로드를 유지합니다. 개인 문서가 자동으로 클라우드에 올라가지는 않습니다.</p></details>`;
-    this.root.querySelector<HTMLInputElement>("#document-upload")!.onchange = event => {
+    this.root.querySelectorAll<HTMLInputElement>("#document-upload,#document-library-upload").forEach(input => { input.onchange = event => {
       const input = event.target as HTMLInputElement;
-      const file = input.files?.[0]; input.value = "";
-      if (file) void this.openLocal(file);
-    };
+      const files = Array.from(input.files ?? []); input.value = "";
+      if (files.length) void this.openLocalFiles(files);
+    }; });
+    this.installImportEvents();
     this.root.querySelector<HTMLButtonElement>("#document-refresh")!.onclick = () => void this.refresh();
     this.root.querySelector<HTMLButtonElement>("#document-save")!.onclick = () => void this.save();
     this.root.querySelector<HTMLButtonElement>("#document-download")!.onclick = () => void this.download(false);
@@ -145,18 +155,20 @@ export class DocumentWorkroom {
   private update() {
     if (!this.root?.isConnected) return;
     this.root.querySelector("#document-notice")!.textContent = this.message;
+    this.root.querySelector("#document-import-report")!.innerHTML = this.importIssues.length ? `<details class="document-import-issues" open><summary>추가하지 못한 파일 ${this.importIssues.length}개</summary><ul>${this.importIssues.map(issue => `<li><strong>${esc(issue.filename)}</strong> — ${esc(issue.reason)}</li>`).join("")}</ul></details>` : "";
     this.root.querySelector("#document-library-status")!.innerHTML = this.verified
       ? `<p>공동 보관함 · ${this.canWrite ? "편집·저장 가능" : "열람 권한"}</p>`
       : `<p>공동 보관함은 로그인 후 확인할 수 있습니다.</p><a href="?view=account" data-go="내 계정">로그인 · 프로젝트 선택</a>`;
     const localRows = [...this.locals.values()].map(d => `<button type="button" data-local-document="${esc(d.key)}" aria-pressed="${this.opened?.key === d.key}"><strong>${esc(d.filename)}</strong><small>이 창에서 연 문서 · 공동 저장 전</small></button>`).join("");
     const remoteRows = this.verified ? this.records.map(d => `<button type="button" data-shared-document="${esc(d.id)}" aria-pressed="${this.opened?.record?.id === d.id}"><strong>${esc(d.filename)}</strong><small>버전 ${d.revision} · ${sizeLabel(d.size)}<br>${esc(dateLabel(d.updatedAt))}</small></button>`).join("") : "";
-    this.root.querySelector("#document-list")!.innerHTML = localRows + remoteRows || `<div class="document-empty"><p>등록된 문서가 없습니다.</p><p>상단의 ‘문서 열기’로 실제 파일을 선택하세요.</p></div>`;
+    this.root.querySelector("#document-list")!.innerHTML = localRows + remoteRows || `<div class="document-empty"><p>등록된 문서가 없습니다.</p><p>‘문서 열기’로 여러 파일을 선택하거나 위 영역에 끌어 놓으세요.</p></div>`;
     this.root.querySelectorAll<HTMLButtonElement>("[data-local-document]").forEach(b => { b.disabled = this.busy || this.engineLoading; b.onclick = () => void this.selectLocal(b.dataset.localDocument!); });
     this.root.querySelectorAll<HTMLButtonElement>("[data-shared-document]").forEach(b => { b.disabled = this.busy || this.engineLoading; b.onclick = () => void this.openShared(b.dataset.sharedDocument!); });
     const selected = this.root.querySelector("#document-selected")!;
     selected.innerHTML = this.opened ? `<h2>${esc(this.opened.filename)}</h2><p>${this.opened.local ? "이 창의 개인 문서" : `공동 문서 · 버전 ${this.opened.version?.version ?? this.opened.record?.revision}`}${this.opened.dirty ? " · 저장하지 않은 수정 있음" : ""}</p>` : `<div class="document-empty"><h2>문서를 선택하세요</h2><p>왼쪽 보관함의 실제 문서를 선택하면 이곳에 원본 양식이 열립니다.</p></div>`;
     const disabled = this.busy || this.engineLoading;
-    this.root.querySelector<HTMLInputElement>("#document-upload")!.disabled = disabled;
+    this.root.querySelectorAll<HTMLInputElement>("#document-upload,#document-library-upload").forEach(input => { input.disabled = disabled; });
+    this.root.querySelector("#document-dropzone")!.setAttribute("aria-disabled", String(disabled));
     this.root.querySelector<HTMLButtonElement>("#document-refresh")!.disabled = disabled || !this.verified;
     this.root.querySelector<HTMLButtonElement>("#document-save")!.disabled = disabled || !this.opened || !this.canWrite || !this.editor || !this.canEdit || this.uncertain || (!this.opened.local && !this.opened.dirty);
     this.root.querySelector<HTMLButtonElement>("#document-download")!.disabled = disabled || !this.opened || !this.editor;
@@ -176,38 +188,78 @@ export class DocumentWorkroom {
       this.say(records.length ? "공동 문서 목록을 확인했습니다. 열어 둔 편집 내용은 바꾸지 않았습니다." : "공동 보관함에 실제 문서가 없습니다. 문서를 연 뒤 공동 보관함에 저장하세요.");
     } catch (error) { if (token === this.generation) this.failure(error); }
   }
-  private async keepCurrent() {
+  private preserveSharedWorkingCopy() {
+    const doc = this.opened;
+    if (doc && !doc.local && doc.dirty) {
+      const copy = {...doc,key:crypto.randomUUID(),local:true};
+      this.locals.set(copy.key,copy);
+    }
+  }
+  private async keepCurrent(preserveSharedCopy = true) {
     if (!this.opened?.dirty || !this.editor) return true;
     const doc = this.opened, editor = this.editor, token = this.generation;
     try {
       const bytes = await editor.export();
       if (token !== this.generation || this.opened !== doc) return false;
       doc.bytes = bytes;
-      if (!doc.local && doc.dirty) {
-        // Retain an actual unsaved working copy when another shared version is opened.
-        const copy = {...doc, key:crypto.randomUUID(), local:true};
-        this.locals.set(copy.key, copy);
-      }
+      if (preserveSharedCopy) this.preserveSharedWorkingCopy();
       return true;
     }
     catch { if (token === this.generation) this.say("열린 문서의 편집 내용을 보존하지 못했습니다. 다운로드를 먼저 확인해 주세요."); return false; }
   }
-  private async openLocal(file: File) {
-    if (this.busy || this.engineLoading) return;
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    if (!["hwp", "hwpx", "pdf"].includes(ext || "") || !file.size || file.size > MAX_SIZE) { this.say("내용이 있는 HWP·HWPX·PDF 파일을 20 MB 이내로 선택하세요."); return; }
+  private resetDropzone() {
+    this.clearImportDrag?.();
+    this.root?.querySelector("#document-dropzone")?.removeAttribute("data-drag-active");
+  }
+  private installImportEvents() {
+    const root = this.root!, zone = root.querySelector<HTMLElement>("#document-dropzone")!;
+    const area = root.querySelector<HTMLElement>(".document-library")!;
+    let depth = 0;
+    const clear = () => { depth = 0; zone.removeAttribute("data-drag-active"); };
+    this.clearImportDrag = clear;
+    const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
+    const inside = (event: DragEvent) => event.composedPath().includes(area);
+    const receive = (event: DragEvent) => {
+      if (!root.isConnected || root.hidden) return;
+      if (event.type === "dragleave") { if (inside(event) && --depth <= 0) clear(); return; }
+      if (!inside(event) || !hasFiles(event)) { if (event.type === "drop") clear(); return; }
+      // The PDF viewer has document-level drop handlers. Own only this explicit host import zone.
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (event.type === "dragenter") { depth++; zone.dataset.dragActive = "true"; }
+      if (event.type === "dragover" && event.dataTransfer) event.dataTransfer.dropEffect = this.busy || this.engineLoading ? "none" : "copy";
+      if (event.type === "drop") {
+        const files = Array.from(event.dataTransfer?.files ?? []); clear();
+        if (this.busy || this.engineLoading) { this.say("문서 요청이 끝난 뒤 파일을 추가해 주세요."); return; }
+        if (files.length) void this.openLocalFiles(files);
+      }
+    };
+    const events = ["dragenter", "dragover", "dragleave", "drop"] as const;
+    events.forEach(name => window.addEventListener(name, receive, true));
+    window.addEventListener("dragend", clear, true);
+    zone.onkeydown = event => {
+      if (event.target !== zone || !["Enter", " "].includes(event.key)) return;
+      event.preventDefault();
+      if (!this.busy && !this.engineLoading) root.querySelector<HTMLInputElement>("#document-library-upload")!.click();
+    };
+    this.removeImportEvents = () => { events.forEach(name => window.removeEventListener(name, receive, true)); window.removeEventListener("dragend", clear, true); clear(); if (this.clearImportDrag === clear) this.clearImportDrag = null; };
+  }
+  private async openLocalFiles(files: readonly File[]) {
+    if (this.busy || this.engineLoading || !files.length) return;
     this.freeze(true); const token = this.generation;
     try {
-      if (!await this.keepCurrent()) return;
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!await this.keepCurrent(false)) return;
       if (token !== this.generation) return;
-      // Extension alone never decides whether an untrusted document can be parsed.
-      const valid = ext === "pdf" ? new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-" : ext === "hwpx" ? bytes[0] === 0x50 && bytes[1] === 0x4b : [0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1].every((n,i) => bytes[i] === n);
-      if (!valid) { this.say("확장자와 문서 형식이 일치하지 않습니다. 원본 파일을 확인하세요."); return; }
-      const mime = ext === "pdf" ? "application/pdf" : ext === "hwpx" ? "application/vnd.hancom.hwpx" : "application/x-hwp";
-      const doc: OpenDocument = {key:crypto.randomUUID(), filename:file.name, mime, bytes, original:bytes.slice(), dirty:false, local:true};
-      this.locals.set(doc.key, doc); this.replace(doc);
-      this.say("실제 파일을 이 창에서 열었습니다. 공동 보관함에 저장하기 전에는 다른 사람과 공유되지 않습니다.");
+      this.importIssues = []; this.say(`선택한 문서 ${files.length}개를 읽고 있습니다…`);
+      const sharedCopy = this.opened && !this.opened.local && this.opened.dirty ? Math.max(this.opened.bytes.byteLength,this.opened.original.byteLength) : 0;
+      const used = [...this.locals.values()].reduce((sum, doc) => sum + Math.max(doc.bytes.byteLength,doc.original.byteLength),sharedCopy);
+      const result = await readDocumentFiles(files, documentLocalLimit - used, () => token === this.generation);
+      if (!result || token !== this.generation) return;
+      this.importIssues = result.issues;
+      const documents = result.accepted.map(file => ({...file,key:crypto.randomUUID(),original:file.bytes.slice(),dirty:false,local:true} satisfies OpenDocument));
+      if (documents.length) this.preserveSharedWorkingCopy();
+      documents.forEach(doc => this.locals.set(doc.key,doc));
+      if (documents.length) this.replace(documents[0]);
+      this.say(documents.length ? `문서 ${documents.length}개를 이 창에 추가했습니다.${result.issues.length ? ` 추가하지 못한 파일 ${result.issues.length}개는 아래 사유를 확인하세요.` : ""} 공동 보관함에 저장하기 전에는 다른 사람과 공유되지 않습니다.` : "추가할 수 있는 문서가 없습니다. 아래 파일별 사유를 확인하세요.");
     } catch { if (token === this.generation) this.say("파일을 읽지 못했습니다. 파일을 다시 선택해 주세요."); }
     finally { if (token === this.generation) this.freeze(false); }
   }
