@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-/** The missing-config guard must render the new route without creating a client or fallback. */
+/** Missing configuration blocks cloud files; local real-file editing never seeds a demo. */
 export async function checkEducationSharedWithoutConfig(page: Page): Promise<void> {
   const outbound: string[] = [];
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => {
@@ -8,12 +8,17 @@ export async function checkEducationSharedWithoutConfig(page: Page): Promise<voi
     return route.abort("failed");
   });
   await page.addInitScript(() => localStorage.setItem("hwasun-education-dev-v1", "FAKE_PRACTICE_DO_NOT_IMPORT"));
-  await page.goto("/?view=education-shared&mode=demo");
-  await expect(page.getByRole("heading", { name: "공동 교육일지 DEV", exact: true })).toBeVisible();
-  await expect(page.locator(".education-shared-workspace")).toContainText("publishable 키");
-  await expect(page.locator(".education-shared-editor")).toHaveCount(0);
-  await expect(page.locator("#identity,#education-role")).toHaveCount(0);
-  await expect(page.locator('[data-shared-education-action="create"],[data-shared-education-action="save"]')).toHaveCount(0);
+  for (const route of ["education-journal", "education-shared"]) {
+    await page.goto(`/?view=${route}&mode=demo`);
+    await expect(page.getByRole("heading", { name: "교육일지 작업실", exact: true })).toBeVisible();
+    await expect(page.locator("#notice")).toContainText("publishable 키");
+    await expect(page.locator("#document-list")).toContainText("등록된 문서가 없습니다");
+    await expect(page.locator("#document-canvas")).toBeEmpty();
+    await expect(page.locator("#document-save")).toBeDisabled();
+    await expect(page.locator("#document-refresh")).toBeDisabled();
+    await expect(page.locator("#document-upload")).toBeEnabled();
+    await expect(page.locator("[data-shared-document],#identity,#education-role,#education-journal-form")).toHaveCount(0);
+  }
   expect(await page.evaluate(() => localStorage.getItem("hwasun-education-dev-v1"))).toBe("FAKE_PRACTICE_DO_NOT_IMPORT");
   expect(await page.evaluate(() => localStorage.getItem("hwasun-portal-demo-v1"))).toBeNull();
   expect(outbound).toEqual([]);

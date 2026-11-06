@@ -1,6 +1,6 @@
 import { test } from "@playwright/test";
 import { checkEducationSharedWithoutConfig } from "../education-shared-config-check";
 
-test("shared education renders but never calls a service or falls back when development credentials are missing", async ({ page }) => {
+test("actual document routes block cloud storage without credentials and never seed a demo", async ({ page }) => {
   await checkEducationSharedWithoutConfig(page);
 });
