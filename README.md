@@ -4,7 +4,7 @@
 
 ## 지금 시작할 곳
 
-- 교육일지: **교육일지 작업실**에서 실제 HWP·HWPX·PDF를 엽니다. 빈 보관함에서 시작하며 가상 수업·예시 문서를 자동 생성하지 않습니다. [문서 열기·편집·저장 안내](docs/document-workroom.md)를 읽습니다.
+- 교육일지: **교육일지 작업실**에서 실제 HWP·HWPX·PDF를 엽니다. 상단·보관함의 문서 열기로 여러 파일을 선택하거나 왼쪽 보관함에 끌어 놓을 수 있습니다. 빈 보관함에서 시작하며 가상 수업·예시 문서를 자동 생성하지 않습니다. [문서 열기·편집·저장 안내](docs/document-workroom.md)를 읽습니다.
 - 공동개발: 비공개 조직 저장소 `hwasun-admin-team/hwasun-admin-platform`의 최신 `develop`에서 개인 브랜치와 별도 디렉터리로 시작합니다. [역할](docs/collaboration/TEAM-ROLES.md)과 [다섯 단계·다음 작업](docs/collaboration/NEXT-WORK.md)을 읽습니다.
 - 기존 사이트에 게시: 검사·검토한 버전을 **“기존 사이트에 배포하고 결과를 확인해 주세요”**라고 에이전트에 한 번 요청합니다. [배포 절차](docs/collaboration/DEPLOYMENT-SETUP.md)에 따라 소스·빌드·저장·게시·상태 확인을 이어 진행합니다.
 - GitHub 검사와 게시: PR·릴리스 CI는 자동 검사와 게시 대기 기록을 제공합니다. **GitHub merge나 CI 성공만으로 Sites에 자동 게시되지는 않습니다.** 실제 게시에는 연결된 네이티브 Sites 저장·배포 도구를 사용합니다. [운영·복구 절차](docs/collaboration/OPERATIONS.md)를 따릅니다.
