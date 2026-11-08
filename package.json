@@ -23,7 +23,11 @@
     "sites:package": "node scripts/sites-package.mjs",
     "predev": "node scripts/build-document-editor.mjs",
     "prebuild": "node scripts/build-document-editor.mjs",
-    "team:access": "node scripts/sites-handoff.mjs --route"
+    "team:access": "node scripts/sites-handoff.mjs --route",
+    "dev:collab": "node scripts/collaboration-dev.mjs",
+    "cloudflare:build": "npm run typecheck && node scripts/cloudflare-build.mjs",
+    "test:cloudflare": "node --test tests/cloudflare-*.test.mjs",
+    "test:collaboration-ui": "playwright test --config playwright.collaboration.config.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.14",

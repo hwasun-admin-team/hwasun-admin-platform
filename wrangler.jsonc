@@ -1,0 +1,17 @@
+{
+  "name": "hwasun-admin-collaboration",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-11-08",
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  },
+  "env": {
+    "preview": {
+      "vars": {
+        "ACCESS_TEAM_DOMAIN": "",
+        "ACCESS_AUD": ""
+      }
+    }
+  }
+}

@@ -1,0 +1,66 @@
+# 각자의 AI에서 화면을 고치고 같은 프로젝트에 반영하기
+
+## 현재 구현과 아직 필요한 연결
+
+2026-11-08 사용자는 Cloudflare를 활용하고 계정 연결은 마지막에 하도록 선택했습니다. 이전의 Sites 게시 인계 흐름을 없애거나 기존 사이트를 이전하지 않고, **각자 Codex에서 직접 화면 주석 → 코드 수정 → 개인 브랜치 → 보호 미리보기 → PR 통합**하는 별도 개발 경로를 추가합니다. Cloudflare는 호스팅·Git 배포·접근 보호를 맡으며 Sites의 `Can edit` 권한이나 AI 모델을 제공하지 않습니다.
+
+코드는 준비할 수 있지만 Cloudflare 계정·Git 연결·Access 정책·실제 두 참여자의 로그인·주석·배포는 연결 후 검증해야 합니다. 현재 파일이 있다는 이유만으로 자동 배포나 공동 편집이 활성화됐다고 보고하지 않습니다.
+
+## 참여자가 실제 사용하는 순서
+
+1. 본인 계정의 Codex 데스크톱 앱에서 이 저장소를 엽니다. 최신 `develop`에서 개인 worktree와 `collab/<본인 GitHub계정>/<작업명>` 브랜치를 사용합니다. 기존 `team:worktree`·`team:hooks`를 그대로 사용합니다.
+2. 최초 한 번 `npm ci`, 실행은 **`npm run dev:collab`**입니다. localhost에만 열리고 `.env`와 `VITE_*` 연결 값을 무시합니다. 다른 작업이 4173 포트를 쓰면 다음 사용 가능한 포트를 출력합니다. 창마다 출력된 주소를 사용합니다.
+3. Codex 데스크톱의 **Browser**에서 출력된 localhost 주소를 엽니다. **Annotate**로 바꿀 요소나 영역을 짚고 댓글을 남긴 뒤 채팅에서 수정해 달라고 요청합니다. AI가 같은 작업 폴더의 코드를 수정하고 Vite가 화면을 갱신하므로 소유자에게 프롬프트를 복사해 전달하지 않습니다.
+4. `npm run typecheck`, `npm test`, `npm run test:team`, `npm run test:cloudflare`, 관련 브라우저 검사를 수행하고 개인 브랜치를 push합니다. Cloudflare Git 연결을 완료한 뒤에는 해당 브랜치의 별도 preview 주소가 생성·갱신됩니다. Access 로그인 후 다른 참여자가 같은 변경 결과를 확인합니다.
+5. `develop` 대상 PR에서 변경·검사·미검증 사항을 검토합니다. 승인된 통합 후 Cloudflare의 공통 개발 주소가 갱신됩니다. 이것은 **기존 Sites 운영 주소의 자동 변경이나 실제 업무 DB 배포가 아닙니다.** 기존 Sites의 릴리스 절차는 유지합니다.
+
+Browser·Annotate는 Codex 데스크톱 기능입니다. CLI/IDE 확장이나 웹에서 같은 내장 Browser가 있다고 보장하지 않습니다. 계정 플랜·순차 적용에 따라 실제 이용 가능 여부를 확인합니다. 앱의 Local environment에서 Run action으로 위 npm 명령을 등록할 수 있지만 공식 문서에 없는 `.codex` 스키마를 추측하여 만들지 않습니다.
+
+## 계정 단계에서 한 번에 연결할 설정
+
+새 계정·GitHub OAuth·지속 접근 권한은 별도 승인 범위입니다. 비밀번호·API 토큰·쿠키를 코드나 채팅에 넣지 않습니다. 이 구성에는 GitHub Secrets나 공유 배포 토큰을 미리 넣지 않습니다.
+
+- Cloudflare **Pages Git integration**에서 `hwasun-admin-team/hwasun-admin-platform` 저장소 한 곳만 연결합니다.
+- 권장 프로젝트명: `hwasun-admin-collaboration`. Framework preset 없음, root `/`, build **`npm run cloudflare:build`**, output **`dist`**, Node **24**, production branch **`develop`**.
+- Preview branch는 `collab/*`만 포함하고 과거 브랜치·fork 자동 게시를 열지 않습니다. 무료 빌드 횟수·파일 제한을 확인하며 유료 요금제로 자동 전환하지 않습니다.
+- 첫 빌드에도 보호 Worker가 포함돼야 합니다. 일반 `npm run build` 결과를 이 프로젝트에 배포하지 않습니다. 설정이 비어 있으면 503이며 HTML·JS·CSS·WASM·편집기 경로 모두 막습니다.
+- Access 애플리케이션은 기본 `<project>.pages.dev`, `*.<project>.pages.dev` 별칭·불변 preview URL을 모두 덮어야 합니다. preview만 보호하고 기본 주소가 열리지 않게 확인합니다. 정책은 승인된 참여자만 Allow, Everyone·Bypass·공개 허용 없음입니다.
+- `ACCESS_TEAM_DOMAIN`은 `<team>.cloudflareaccess.com` 호스트, `ACCESS_AUD`는 이 프로젝트의 Access Application Audience 64자리 값입니다. 둘은 비밀키가 아니며 배포용 설정이지만 실제 값을 임의로 만들지 않습니다. 확인한 값으로 `wrangler.jsonc`의 기본·preview 두 범위를 함께 채웁니다. 파일에 선언한 값과 Dashboard 값의 우선순위를 혼동하지 않습니다.
+- Pages Functions quota 장애 동작은 **Fail closed**로 확인해야 합니다. 플랫폼이 보호 코드를 건너뛰고 정적 파일을 공개하는 fallback을 허용해서는 안 됩니다. 해당 설정과 모든 호스트의 Access 보호가 확인되기 전에는 참여자를 연결하거나 사용 준비 완료로 표시하지 않습니다.
+- 개발자 GitHub 권한, Cloudflare 프로젝트 접근, Access 통과, 앱의 Supabase membership은 각각 별도입니다. 이 preview는 DB 설정을 제거하므로 실제 공동 자료 저장을 제공하지 않습니다. 실제 DB 연결이나 개인정보 입력을 추가하려면 별도 검토합니다.
+
+## 보호 구조와 검사
+
+`cloudflare/worker.mjs`를 `dist/_worker.js`로 넣는 Pages Advanced Mode입니다. `_routes.json`은 모든 경로 `/*`를 포함하고 제외 경로가 없습니다. 설정·인증 누락·서명 실패·JWKS 장애는 static ASSETS까지 도달하지 않습니다. Access의 RS256 서명, 발급자, audience, 만료·발행·사용 가능 시각을 검사합니다. 이메일 헤더·역할 쿠키만으로 허용하지 않습니다.
+
+인증한 정적 응답도 `private, no-store`이며 검색 색인을 차단합니다. ASSETS에 로그인 쿠키·Bearer·Access 신원 헤더를 넘기지 않습니다. 네트워크의 모든 응답 로그에 토큰이나 사용자 정보를 남기지 않습니다. 편집기의 동일 출처 iframe은 허용하며 브라우저에서 연 문서를 자동 전송하지 않습니다.
+
+`cloudflare:build`는 모든 `VITE_*` 환경값을 제거하고 `.env` 로드를 끕니다. production의 DB 누락 차단 로직도 그대로 유지합니다. `public`에는 잠금 버전 소스에서 생성한 문서 편집기만 허용하고 배포 폴더의 비밀 파일·source map·심볼릭 링크, 25 MiB 초과 파일·20,000개 초과를 거절합니다.
+
+계정 연결 후 실검증 항목:
+
+1. 미로그인·잘못된 사용자로 기본/브랜치/불변 URL 및 JS·CSS·WASM 직접 주소를 요청해 로그인 또는 차단을 확인합니다.
+2. 승인된 각 참여자가 자기 계정으로 통과하고 GitHub 개인 브랜치의 서로 다른 변경을 서로 다른 preview에서 봅니다.
+3. 각자 Codex Browser에서 주석 하나로 실제 코드 수정, 검사, push까지 진행합니다. 직접 앱 채팅에서 AI가 실행되는 기능으로 설명하지 않습니다.
+4. PR 통합 전에는 공통 개발 주소가 바뀌지 않고, 검토 후 통합하면 정확한 커밋의 배포가 성공하는지 확인합니다. 실패 시 이전 성공 배포를 보존합니다.
+5. DB 네트워크 요청·개인정보·비밀값이 preview에 없고, 기존 Sites 주소·DB·공개 범위가 그대로인지 확인합니다.
+
+## 공식 근거
+
+- Codex Browser·주석: https://learn.chatgpt.com/docs/browser
+- Codex Local environment: https://learn.chatgpt.com/docs/environments/local-environment
+- Worktree: https://learn.chatgpt.com/docs/environments/git-worktrees
+- 플랜 조건: https://learn.chatgpt.com/docs/pricing
+- Pages Git integration: https://developers.cloudflare.com/pages/get-started/git-integration/
+- Pages Advanced Mode: https://developers.cloudflare.com/pages/functions/advanced-mode/
+- Pages routing: https://developers.cloudflare.com/pages/functions/routing/
+- Access JWT 검증: https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
+- Pages 제한: https://developers.cloudflare.com/pages/platform/limits/
+
+## 이번 준비 검증 기록
+
+- 기준: develop `a87163c94a3609b0e7848d2ce4ef1a605f576f33`. 새 개인 브랜치에서만 수정했습니다.
+- Node 24.22.1, 잠금 의존성 설치, typecheck, 단위/로컬 SQL 286개, 기존 팀·배포 도구 60개, 새 보호/패키징 시험 10개, Cloudflare 빌드 통과.
+- 빌드 315개 파일, 최대 `rhwp_bg` WASM 11,821,756 bytes로 25 MiB·20,000개 제한 안입니다.
+- 이 실행 환경에서는 Chromium 소켓 생성이 `Operation not permitted`로 막혔습니다. 브라우저 UI 검사와 native Codex Annotate 실사용을 완료했다고 주장하지 않습니다. 새 desktop/mobile 회귀검사를 CI에 추가했으며 원격 결과는 PR의 정확한 커밋에서 확인해야 합니다.
+- 실제 Cloudflare 계정·Access·Git 연결, 플랫폼 Fail closed 설정, 두 참여자 로그인·branch 배포는 아직 실행하지 않았습니다. 기존 Sites/DB/공개 범위는 변경하지 않았습니다.
