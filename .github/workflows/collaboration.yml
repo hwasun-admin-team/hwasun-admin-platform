@@ -72,7 +72,7 @@ jobs:
       - name: Protected preview security tests
         run: npm run test:cloudflare
       - name: Build without production connection settings
-        run: npm run build
+        run: npm run cloudflare:check
       - name: Install test browser
         run: npx playwright install --with-deps chromium
       - name: Select the matching Chromium executable

@@ -27,7 +27,8 @@
     "dev:collab": "node scripts/collaboration-dev.mjs",
     "cloudflare:build": "npm run typecheck && node scripts/cloudflare-build.mjs",
     "test:cloudflare": "node --test tests/cloudflare-*.test.mjs",
-    "test:collaboration-ui": "playwright test --config playwright.collaboration.config.ts"
+    "test:collaboration-ui": "playwright test --config playwright.collaboration.config.ts",
+    "cloudflare:check": "npm run typecheck && node scripts/cloudflare-build.mjs --check"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.14",

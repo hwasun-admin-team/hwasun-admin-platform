@@ -3,8 +3,15 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { isolatePreviewEnvironment, previewViteOptions } from '../scripts/collaboration-config.mjs';
+import { isolatePreviewEnvironment, previewViteOptions, previewBuildTarget } from '../scripts/collaboration-config.mjs';
 import { inspectAssets, packageCloudflare, routes } from '../scripts/cloudflare-package.mjs';
+
+test('보호 설정 확인 전 첫 배포는 빌드 단계에서 잠그고 로컬 검사 산출물을 분리한다', () => {
+  for (const env of [{}, { CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED: 'false' }, { CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED: 'yes' }]) assert.throws(() => previewBuildTarget('/app/', [], env), /첫 배포 잠금/);
+  assert.equal(previewBuildTarget('/app/', ['--check'], {}), '/app/.cache/cloudflare-preview');
+  assert.equal(previewBuildTarget('/app/', [], { CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED: 'true' }), '/app/dist');
+  assert.throws(() => previewBuildTarget('/app', ['--unknown'], {}), /지원하지 않는/);
+});
 
 test('계정 설정과 무관하게 Vite 공개 변수·DB 설정을 제거하고 localhost만 사용', () => {
   const env = { VITE_PRIVATE_SECRET: 'must-not-leak', VITE_SUPABASE_URL: 'https://real.invalid', VITE_SUPABASE_PUBLISHABLE_KEY: 'real', OTHER: 'keep' };

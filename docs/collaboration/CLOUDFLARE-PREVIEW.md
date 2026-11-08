@@ -23,10 +23,11 @@ Browser·Annotate는 Codex 데스크톱 기능입니다. CLI/IDE 확장이나 �
 - Cloudflare **Pages Git integration**에서 `hwasun-admin-team/hwasun-admin-platform` 저장소 한 곳만 연결합니다.
 - 권장 프로젝트명: `hwasun-admin-collaboration`. Framework preset 없음, root `/`, build **`npm run cloudflare:build`**, output **`dist`**, Node **24**, production branch **`develop`**.
 - Preview branch는 `collab/*`만 포함하고 과거 브랜치·fork 자동 게시를 열지 않습니다. 무료 빌드 횟수·파일 제한을 확인하며 유료 요금제로 자동 전환하지 않습니다.
-- 첫 빌드에도 보호 Worker가 포함돼야 합니다. 일반 `npm run build` 결과를 이 프로젝트에 배포하지 않습니다. 설정이 비어 있으면 503이며 HTML·JS·CSS·WASM·편집기 경로 모두 막습니다.
+- 첫 Git 연결 때 자동 빌드가 시작돼도 `CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED`가 없으면 산출물을 만들기 전에 실패하도록 잠갔습니다. 프로젝트 설정은 이 실패 뒤 진행합니다. 계정 없는 로컬·CI 검사는 `npm run cloudflare:check`로 `.cache/cloudflare-preview`에만 만들고 Pages 배포 폴더 `dist`와 분리합니다. 이 확인 변수는 검사 도구가 아니라 실제 설정 확인을 기록하는 운영자 표시입니다.
+- 첫 성공 빌드에도 보호 Worker가 포함돼야 합니다. 일반 `npm run build` 결과를 이 프로젝트에 배포하지 않습니다. 설정이 비어 있으면 503이며 HTML·JS·CSS·WASM·편집기 경로 모두 막습니다.
 - Access 애플리케이션은 기본 `<project>.pages.dev`, `*.<project>.pages.dev` 별칭·불변 preview URL을 모두 덮어야 합니다. preview만 보호하고 기본 주소가 열리지 않게 확인합니다. 정책은 승인된 참여자만 Allow, Everyone·Bypass·공개 허용 없음입니다.
 - `ACCESS_TEAM_DOMAIN`은 `<team>.cloudflareaccess.com` 호스트, `ACCESS_AUD`는 이 프로젝트의 Access Application Audience 64자리 값입니다. 둘은 비밀키가 아니며 배포용 설정이지만 실제 값을 임의로 만들지 않습니다. 확인한 값으로 `wrangler.jsonc`의 기본·preview 두 범위를 함께 채웁니다. 파일에 선언한 값과 Dashboard 값의 우선순위를 혼동하지 않습니다.
-- Pages Functions quota 장애 동작은 **Fail closed**로 확인해야 합니다. 플랫폼이 보호 코드를 건너뛰고 정적 파일을 공개하는 fallback을 허용해서는 안 됩니다. 해당 설정과 모든 호스트의 Access 보호가 확인되기 전에는 참여자를 연결하거나 사용 준비 완료로 표시하지 않습니다.
+- Pages Functions quota 동작은 **Workers & Pages → 해당 Pages 프로젝트 → Settings → Runtime → Fail open / closed → Fail closed**에서 저장·재조회합니다. API로 확인할 때도 `deployment_configs.production.fail_open=false`, `deployment_configs.preview.fail_open=false`를 각각 확인합니다. 기본값을 추정하지 않습니다. 플랫폼이 보호 코드를 건너뛰고 정적 파일을 공개하는 fallback을 허용해서는 안 됩니다. 해당 설정과 모든 호스트의 Access 보호가 확인되기 전에는 참여자를 연결하거나 사용 준비 완료로 표시하지 않습니다. 두 환경 설정과 Access 정책 확인 후에만 양쪽 빌드 환경에 `CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED=true`를 넣고 빌드를 재실행합니다. 공개 자산 없는 첫 실패 배포 상태에서 정책을 준비하는 순서입니다. Fail closed 문서는 quota 소진 동작의 근거이며 모든 런타임 오류 동작을 보장하는 주장은 아닙니다.
 - 개발자 GitHub 권한, Cloudflare 프로젝트 접근, Access 통과, 앱의 Supabase membership은 각각 별도입니다. 이 preview는 DB 설정을 제거하므로 실제 공동 자료 저장을 제공하지 않습니다. 실제 DB 연결이나 개인정보 입력을 추가하려면 별도 검토합니다.
 
 ## 보호 구조와 검사
@@ -53,14 +54,15 @@ Browser·Annotate는 Codex 데스크톱 기능입니다. CLI/IDE 확장이나 �
 - 플랜 조건: https://learn.chatgpt.com/docs/pricing
 - Pages Git integration: https://developers.cloudflare.com/pages/get-started/git-integration/
 - Pages Advanced Mode: https://developers.cloudflare.com/pages/functions/advanced-mode/
-- Pages routing: https://developers.cloudflare.com/pages/functions/routing/
+- Pages routing·Fail closed: https://developers.cloudflare.com/pages/functions/routing/#fail-open--closed
+- Pages project의 환경별 fail_open: https://developers.cloudflare.com/api/resources/pages/subresources/projects/methods/edit/
 - Access JWT 검증: https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
 - Pages 제한: https://developers.cloudflare.com/pages/platform/limits/
 
 ## 이번 준비 검증 기록
 
 - 기준: develop `a87163c94a3609b0e7848d2ce4ef1a605f576f33`. 새 개인 브랜치에서만 수정했습니다.
-- Node 24.22.1, 잠금 의존성 설치, typecheck, 단위/로컬 SQL 286개, 기존 팀·배포 도구 60개, 새 보호/패키징 시험 10개, Cloudflare 빌드 통과.
+- Node 24.22.1, 잠금 의존성 설치, typecheck, 단위/로컬 SQL 286개, 기존 팀·배포 도구 60개, 새 보호/패키징 시험 11개, Cloudflare 빌드 통과.
 - 빌드 315개 파일, 최대 `rhwp_bg` WASM 11,821,756 bytes로 25 MiB·20,000개 제한 안입니다.
 - 이 실행 환경에서는 Chromium 소켓 생성이 `Operation not permitted`로 막혔습니다. 브라우저 UI 검사와 native Codex Annotate 실사용을 완료했다고 주장하지 않습니다. 새 desktop/mobile 회귀검사를 CI에 추가했으며 원격 결과는 PR의 정확한 커밋에서 확인해야 합니다.
 - 실제 Cloudflare 계정·Access·Git 연결, 플랫폼 Fail closed 설정, 두 참여자 로그인·branch 배포는 아직 실행하지 않았습니다. 기존 Sites/DB/공개 범위는 변경하지 않았습니다.
