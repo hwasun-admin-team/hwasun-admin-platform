@@ -69,8 +69,10 @@ jobs:
         run: npm test
       - name: Worktree and push guard tests
         run: npm run test:team
+      - name: Protected preview security tests
+        run: npm run test:cloudflare
       - name: Build without production connection settings
-        run: npm run build
+        run: npm run cloudflare:check
       - name: Install test browser
         run: npx playwright install --with-deps chromium
       - name: Select the matching Chromium executable
@@ -81,6 +83,8 @@ jobs:
           import { chromium } from '@playwright/test';
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
+      - name: Isolated collaboration preview browser tests
+        run: npm run test:collaboration-ui
       - name: Demo browser regression tests
         run: npm run test:e2e
       - name: Mock authentication isolation tests
