@@ -6,6 +6,18 @@ import { tmpdir } from 'node:os';
 import { isolatePreviewEnvironment, previewViteOptions, previewBuildTarget } from '../scripts/collaboration-config.mjs';
 import { inspectAssets, packageCloudflare, routes } from '../scripts/cloudflare-package.mjs';
 
+test('확정한 Pages 프로젝트명·기본/preview 호스트를 설정과 문서에 일치시킨다', async () => {
+  const config = JSON.parse(await readFile('wrangler.jsonc', 'utf8'));
+  const guide = await readFile('docs/collaboration/CLOUDFLARE-PREVIEW.md', 'utf8');
+  assert.equal(config.name, 'hwasun-admin-platform');
+  assert.equal(config.pages_build_output_dir, './dist');
+  assert.ok(guide.includes(`확정 프로젝트명: \`${config.name}\``));
+  assert.ok(guide.includes(`\`${config.name}.pages.dev\``));
+  assert.ok(guide.includes(`\`*.${config.name}.pages.dev\``));
+  assert.ok(!guide.includes('hwasun-admin-collaboration'));
+  assert.ok(!guide.includes('<project>.pages.dev'));
+});
+
 test('보호 설정 확인 전 첫 배포는 빌드 단계에서 잠그고 로컬 검사 산출물을 분리한다', () => {
   for (const env of [{}, { CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED: 'false' }, { CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED: 'yes' }]) assert.throws(() => previewBuildTarget('/app/', [], env), /첫 배포 잠금/);
   assert.equal(previewBuildTarget('/app/', ['--check'], {}), '/app/.cache/cloudflare-preview');
