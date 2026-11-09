@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { isolatePreviewEnvironment, previewViteOptions, previewBuildTarget } from '../scripts/collaboration-config.mjs';
 import { inspectAssets, packageCloudflare, routes } from '../scripts/cloudflare-package.mjs';
+import { accessConfiguration, handleRequest } from '../cloudflare/worker.mjs';
 
 test('확정한 Pages 프로젝트명·기본/preview 호스트를 설정과 문서에 일치시킨다', async () => {
   const config = JSON.parse(await readFile('wrangler.jsonc', 'utf8'));
@@ -16,6 +17,27 @@ test('확정한 Pages 프로젝트명·기본/preview 호스트를 설정과 문
   assert.ok(guide.includes(`\`*.${config.name}.pages.dev\``));
   assert.ok(!guide.includes('hwasun-admin-collaboration'));
   assert.ok(!guide.includes('<project>.pages.dev'));
+});
+
+test('확인한 단일 Access 앱을 두 환경에 적용하되 미인증 자산·배포는 계속 차단한다', async () => {
+  const config = JSON.parse(await readFile('wrangler.jsonc', 'utf8'));
+  const guide = await readFile('docs/collaboration/CLOUDFLARE-PREVIEW.md', 'utf8');
+  const expected = {
+    ACCESS_TEAM_DOMAIN: 'hwasun-admin-platform-pages.cloudflareaccess.com',
+    ACCESS_AUD: 'caaf66db263b42e56f5f1a78b4232215481cadc58e7ba63a408a5f2ef08d6d22',
+  };
+  for (const env of [config.vars, config.env.preview.vars]) {
+    assert.deepEqual(env, expected);
+    assert.deepEqual(accessConfiguration(env), { issuer: `https://${expected.ACCESS_TEAM_DOMAIN}`, audience: expected.ACCESS_AUD });
+    const response = await handleRequest(new Request('https://preview.test/assets/app.js'), { ...env, ASSETS: { fetch() { assert.fail('An unauthenticated request must never reach assets'); } } });
+    assert.equal(response.status, 401);
+    assert.throws(() => previewBuildTarget('/app', [], env), /첫 배포 잠금/);
+  }
+  assert.ok(guide.includes('동일 Access 앱'));
+  assert.ok(guide.includes(expected.ACCESS_TEAM_DOMAIN));
+  assert.ok(guide.includes(expected.ACCESS_AUD));
+  assert.ok(!guide.includes('앱 두 개가 모두 존재'));
+  assert.ok(!JSON.stringify(config).includes('CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED'));
 });
 
 test('보호 설정 확인 전 첫 배포는 빌드 단계에서 잠그고 로컬 검사 산출물을 분리한다', () => {

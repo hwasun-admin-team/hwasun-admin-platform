@@ -3,14 +3,14 @@
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-11-08",
   "vars": {
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": ""
+    "ACCESS_TEAM_DOMAIN": "hwasun-admin-platform-pages.cloudflareaccess.com",
+    "ACCESS_AUD": "caaf66db263b42e56f5f1a78b4232215481cadc58e7ba63a408a5f2ef08d6d22"
   },
   "env": {
     "preview": {
       "vars": {
-        "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": ""
+        "ACCESS_TEAM_DOMAIN": "hwasun-admin-platform-pages.cloudflareaccess.com",
+        "ACCESS_AUD": "caaf66db263b42e56f5f1a78b4232215481cadc58e7ba63a408a5f2ef08d6d22"
       }
     }
   }
