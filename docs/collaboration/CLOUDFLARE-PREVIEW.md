@@ -21,7 +21,7 @@ Browser·Annotate는 Codex 데스크톱 기능입니다. CLI/IDE 확장이나 �
 새 계정·GitHub OAuth·지속 접근 권한은 별도 승인 범위입니다. 비밀번호·API 토큰·쿠키를 코드나 채팅에 넣지 않습니다. 이 구성에는 GitHub Secrets나 공유 배포 토큰을 미리 넣지 않습니다.
 
 - Cloudflare **Pages Git integration**에서 `hwasun-admin-team/hwasun-admin-platform` 저장소 한 곳만 연결합니다.
-- 확정 프로젝트명: `hwasun-admin-platform` (2026-11-09 사용자 확인). `wrangler.jsonc`의 `name`도 동일하게 유지합니다. Framework preset 없음, root `/`, build **`npm run cloudflare:build`**, output **`dist`**, Node **24**, production branch **`develop`**.
+- 확정 프로젝트명: `hwasun-admin-platform` (2026-11-09 사용자 확인). `wrangler.jsonc`의 `name`도 동일하게 유지합니다. Framework preset 없음, root `/`, build **`npm run cloudflare:build`**, output **`dist`**, Node **24.22.1** (`.node-version`), production branch **`develop`**.
 - 설정 대상 기본 호스트는 `hwasun-admin-platform.pages.dev`, preview 호스트 범위는 `*.hwasun-admin-platform.pages.dev`입니다. 이는 확정 프로젝트명에 맞춘 설정값이며, 실제 배포 성공·주소 접근·Access 보호 검증을 대신하지 않습니다.
 - Preview branch는 `collab/*`만 포함하고 과거 브랜치·fork 자동 게시를 열지 않습니다. 무료 빌드 횟수·파일 제한을 확인하며 유료 요금제로 자동 전환하지 않습니다.
 - 첫 Git 연결 때 자동 빌드가 시작돼도 `CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED`가 없으면 산출물을 만들기 전에 실패하도록 잠갔습니다. 프로젝트 설정은 이 실패 뒤 진행합니다. 계정 없는 로컬·CI 검사는 `npm run cloudflare:check`로 `.cache/cloudflare-preview`에만 만들고 Pages 배포 폴더 `dist`와 분리합니다. 이 확인 변수는 검사 도구가 아니라 실제 설정 확인을 기록하는 운영자 표시입니다.
@@ -30,6 +30,17 @@ Browser·Annotate는 Codex 데스크톱 기능입니다. CLI/IDE 확장이나 �
 - 실제 `ACCESS_TEAM_DOMAIN`은 `hwasun-admin-platform-pages.cloudflareaccess.com`, 단일 앱 `ACCESS_AUD`는 `caaf66db263b42e56f5f1a78b4232215481cadc58e7ba63a408a5f2ef08d6d22`입니다. 둘은 비밀키·배포 토큰이 아닌 Access 발급자/대상 식별 설정입니다. 같은 앱이 두 호스트를 포함하므로 `wrangler.jsonc`의 기본 `vars`(production)와 `env.preview.vars`에 동일한 값을 적용합니다. 나중에 앱을 분리하면 각 앱의 실제 AUD로 따로 바꾸고 다시 검증해야 합니다. 파일에 선언한 값과 Dashboard 값의 우선순위를 혼동하지 않습니다. 이 값 입력은 JWT나 배포 활성화 권한을 제공하지 않습니다.
 - Pages Functions quota 동작은 **Workers & Pages → 해당 Pages 프로젝트 → Settings → Runtime → Fail open / closed → Fail closed**에서 저장·재조회합니다. API로 확인할 때도 `deployment_configs.production.fail_open=false`, `deployment_configs.preview.fail_open=false`를 각각 확인합니다. 기본값을 추정하지 않습니다. 플랫폼이 보호 코드를 건너뛰고 정적 파일을 공개하는 fallback을 허용해서는 안 됩니다. 해당 설정과 모든 호스트의 Access 보호가 확인되기 전에는 참여자를 연결하거나 사용 준비 완료로 표시하지 않습니다. 두 환경 설정과 Access 정책 확인 후에만 양쪽 빌드 환경에 `CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED=true`를 넣고 빌드를 재실행합니다. 공개 자산 없는 첫 실패 배포 상태에서 정책을 준비하는 순서입니다. Fail closed 문서는 quota 소진 동작의 근거이며 모든 런타임 오류 동작을 보장하는 주장은 아닙니다.
 - 개발자 GitHub 권한, Cloudflare 프로젝트 접근, Access 통과, 앱의 Supabase membership은 각각 별도입니다. 이 preview는 DB 설정을 제거하므로 실제 공동 자료 저장을 제공하지 않습니다. 실제 DB 연결이나 개인정보 입력을 추가하려면 별도 검토합니다.
+
+## 첫 빌드의 보호 잠금 오류 진단
+
+2026-11-09 첫 수동 빌드는 typecheck를 통과한 뒤 보호 잠금에서 exit 1로 중단됐습니다. 로그의 Node 22.23.4는 당시 Pages 기본 버전과 같았습니다. 이는 그 빌드에 Node 재정의도 적용되지 않았다는 단서이며, 사용자 저장 실패나 Retry가 반드시 이전 스냅샷을 쓴다는 증거는 아닙니다. 실제 배포는 아직 별도 검증 대상입니다.
+
+- Node는 저장소 루트 `.node-version`에 **24.22.1**로 고정하고 GitHub CI도 같은 파일을 사용합니다. dashboard `NODE_VERSION`을 함께 유지하면 같은 값이어야 합니다. 이 버전 고정만으로 보호 확인값이 전달되지는 않습니다.
+- Pages의 dashboard 환경변수는 빌드와 Functions에 쓰일 수 있고, Wrangler의 문자열 `vars`도 빌드 입력으로 추출됩니다. Wrangler 설정은 해당 필드의 기준이므로 dashboard 표시만 보고 실제 빌드에 값이 들어갔다고 단정하지 않습니다. JSON boolean `true`는 문자열 `"true"`가 아닙니다. 보호 확인을 통과시키려고 `wrangler.jsonc`나 npm 명령에 활성화값을 하드코딩하지 않습니다.
+- `cloudflare:build`와 `cloudflare:check`는 첫 단계에서 비밀값 없는 `cloudflare-preview-preflight` 한 줄을 출력합니다. `protectionConfirmation`은 `missing`, `empty`, `invalid`, `confirmed` 중 하나이며, 실제 잘못 입력된 값은 로그에 노출하지 않습니다. Node 실버전·저장소 요구버전·검증된 커밋 SHA와 분류된 브랜치/환경만 남깁니다. 전체 `env`/토큰/쿠키 출력은 금지합니다.
+- 배포 없이 환경 전달만 확인해야 하면 담당자가 빌드 명령을 일시적으로 **`npm run cloudflare:diagnose`**로 설정할 수 있습니다. 이 명령은 자산을 생성하지 않고 확인값이 `true`여도 항상 **exit 1**로 끝납니다. 따라서 실패 표시가 정상이며 기존 dist를 성공 산출물로 업로드하지 않습니다. 진단 종료 후에도 자동 배포는 켜지 않습니다.
+- 재시도 전 기존 실패 배포의 **생성 시각·environment·commit hash·build command·필요한 두 환경변수만** 현재 프로젝트 설정과 대조합니다. 공식 Pages API의 프로젝트 조회와 해당 deployment 조회에는 이 비교에 필요한 `deployment_configs`, `env_vars`, `deployment_trigger.metadata.commit_hash`, `build_config`가 있습니다. 인증 쿠키/토큰이나 응답 전체를 복사하지 않습니다. Pages Retry의 설정 재사용 방식은 공식 문서에서 확정되지 않아 추정하지 않습니다.
+- 원인이 확인되고 양 환경 Fail closed·두 호스트의 Access 정책을 다시 확인한 뒤에만 담당자가 해당 빌드 환경의 보호 확인값을 저장합니다. 새 배포의 정확한 SHA와 preflight를 확인하고, 성공 후 실제 비로그인 HTML/JS/CSS/WASM 차단을 검사합니다. 진단 통과나 빌드 성공만을 보호 검증 완료로 표시하지 않습니다.
 
 ## 보호 구조와 검사
 
@@ -59,6 +70,10 @@ Browser·Annotate는 Codex 데스크톱 기능입니다. CLI/IDE 확장이나 �
 - Pages routing·Fail closed: https://developers.cloudflare.com/pages/functions/routing/#fail-open--closed
 - Pages project의 환경별 fail_open: https://developers.cloudflare.com/api/resources/pages/subresources/projects/methods/edit/
 - Access JWT 검증: https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
+- Pages 빌드 변수: https://developers.cloudflare.com/pages/configuration/build-configuration/#environment-variables
+- Pages Node 버전 고정: https://developers.cloudflare.com/pages/configuration/build-image/#override-default-versions
+- Pages Wrangler 설정 기준: https://developers.cloudflare.com/pages/functions/wrangler-configuration/#source-of-truth
+- Wrangler Pages 빌드 변수 추출: https://github.com/cloudflare/workers-sdk/blob/main/packages/wrangler/src/pages/build-env.ts
 - Pages 제한: https://developers.cloudflare.com/pages/platform/limits/
 
 ## 2026-11-08 초기 준비 검증 기록

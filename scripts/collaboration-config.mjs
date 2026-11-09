@@ -5,7 +5,7 @@ export function previewBuildTarget(root, args, environment) {
   // This is an operator attestation, not a substitute for verifying Cloudflare.
   // A new Git-connected Pages project must fail its first build, before assets exist.
   if (environment.CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED !== 'true') {
-    throw new Error('첫 배포 잠금: Pages production/preview의 Fail closed와 모든 호스트의 Access 보호를 저장·재확인한 뒤 CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED=true를 설정하세요. 계정 없는 검사는 npm run cloudflare:check를 사용하세요.');
+    throw new Error('첫 배포 잠금: 빌드 프로세스에 CLOUDFLARE_PREVIEW_PROTECTION_CONFIRMED의 정확한 문자열 true가 없습니다. Pages production/preview의 Fail closed와 모든 호스트의 Access 보호를 저장·재확인한 뒤 해당 빌드 환경에 설정하세요. 앞의 preflight 상태와 실제 커밋·환경을 대조하세요. 계정 없는 검사는 npm run cloudflare:check를 사용하세요.');
   }
   return `${root.replace(/\/$/, '')}/dist`;
 }
