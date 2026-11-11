@@ -126,6 +126,17 @@ it("treats malformed reads as unavailable and malformed save acknowledgments as 
   await expect(f.repository.execute(scope, requestId, command())).rejects.toMatchObject({ code: "indeterminate", mayHaveCommitted: true });
 });
 
+it("allows a smaller retry after an explicit server cancellation without claiming an unknown commit", async () => {
+  const f = fixture();
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "57014", message: "synthetic private SQL detail" } });
+  const error = await f.repository.execute(scope, requestId, command()).catch(error => error);
+  expect(error).toMatchObject({ code: "cancelled", mayHaveCommitted: false });
+  expect(error.message).toContain("취소");
+  expect(error.message).not.toContain("synthetic private SQL detail");
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "57014" } });
+  await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "unavailable", mayHaveCommitted: false });
+});
+
 it("preserves uncertainty if authentication fails to refresh after a write", async () => {
   const f = fixture();
   f.getUser.mockResolvedValueOnce({ data: { user: { id: actor } }, error: null });

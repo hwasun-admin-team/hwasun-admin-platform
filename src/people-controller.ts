@@ -38,7 +38,7 @@ export class PeopleController implements PeoplePort {
   private failure(error: unknown, mutation: boolean) {
     if (error instanceof PeopleCloudError && error.code === "access") {
       this.pending = null; this.value = { phase: "denied", snapshot: null, busy: false, message: error.message, mutationOutcome: "access" };
-    } else if (error instanceof PeopleCloudError && ["conflict", "invalid"].includes(error.code) || error instanceof PeopleValidationError) {
+    } else if (error instanceof PeopleCloudError && ["conflict", "invalid", "cancelled"].includes(error.code) || error instanceof PeopleValidationError) {
       this.pending = null; this.value.busy = false; this.value.mutationOutcome = error instanceof PeopleCloudError && error.code === "conflict" ? "conflict" : "invalid"; delete this.value.pendingRequestId;
       this.value.message = error instanceof Error ? error.message : "인물 정보와 추가 항목을 확인해 주세요.";
     } else {
@@ -76,6 +76,7 @@ export class PeopleController implements PeoplePort {
       this.emit(); return false;
     }
     if (this.pending && (this.pending.id !== id || this.pending.signature !== signature)) { this.value.message = "이전 저장 결과가 미확인입니다. 원래 입력과 같은 요청으로 먼저 확인하세요."; this.value.mutationOutcome = "uncertain"; this.value.pendingRequestId = this.pending.id; this.emit(); return false; }
+    const confirmingPriorRequest = this.pending !== null;
     if (!this.pending) this.pending = { id, signature, command };
     const scope = { ...this.scope }, token = this.generation;
     this.value.busy = true; this.value.pendingRequestId = id; this.emit();
@@ -99,7 +100,15 @@ export class PeopleController implements PeoplePort {
         catch { if (this.current(scope, token)) this.value.message = "인물 정보 저장은 확인했습니다. 연결 업무의 최신값은 다시 불러와 주세요."; }
       }
       return this.current(scope, token);
-    } catch (error) { if (this.current(scope, token)) this.failure(error, !committed); return false; }
+    } catch (error) {
+      if (this.current(scope, token)) {
+        // Cancelling a retry says nothing about an earlier request whose ACK was lost.
+        if (confirmingPriorRequest && error instanceof PeopleCloudError && error.code === "cancelled") {
+          this.failure(new PeopleCloudError("indeterminate", "이번 재확인 요청이 취소됐습니다. 이전 저장 결과는 아직 미확인이므로 원래 요청으로 다시 확인해 주세요.", true), true);
+        } else this.failure(error, !committed);
+      }
+      return false;
+    }
     finally { if (this.current(scope, token)) { this.value.busy = false; this.emit(); } }
   }
 }

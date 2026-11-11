@@ -69,6 +69,21 @@ function migration(name) {
  assert.equal(matches.length, 1, `Exactly one canonical ${name} migration is required`);
  return readFileSync(new URL("../supabase/migrations/" + matches[0], import.meta.url), "utf8");
 }
+function migrationOrLocalDraft(name, flag) {
+ const matches = readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter(value => new RegExp("^\\d{14}_" + name + "\\.sql$").test(value));
+ const useDraft = matches.length === 0 && process.env[flag] === "1" && !process.env.CI && !process.env.GITHUB_ACTIONS;
+ assert.ok(matches.length === 1 || useDraft, `Exactly one canonical ${name} migration is required except explicit local ${flag}=1`);
+ return readFileSync(useDraft ? new URL(`../supabase/${name}.draft.sql`, import.meta.url) : new URL("../supabase/migrations/" + matches[0], import.meta.url), "utf8");
+}
+async function timeoutBoundary() {
+ return json(await run(`select jsonb_build_object(
+  'functions',(select jsonb_agg(jsonb_build_object('signature',p.oid::regprocedure::text,'owner',p.proowner::regrole::text,'acl',p.proacl,'config',p.proconfig,'definer',p.prosecdef,'volatility',p.provolatile,'body',md5(p.prosrc)) order by p.oid) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','portal_private')),
+  'roles',(select jsonb_agg(jsonb_build_object('name',rolname,'superuser',rolsuper,'inherit',rolinherit,'createRole',rolcreaterole,'createDatabase',rolcreatedb,'login',rolcanlogin,'replication',rolreplication,'bypassRls',rolbypassrls,'config',rolconfig) order by rolname) from pg_roles),
+  'memberships',(select jsonb_agg(jsonb_build_object('role',roleid::regrole::text,'member',member::regrole::text,'grantor',grantor::regrole::text,'admin',admin_option,'inherit',inherit_option,'set',set_option) order by roleid,member,grantor) from pg_auth_members),
+  'databaseRoleSettings',(select coalesce(jsonb_agg(to_jsonb(s) order by setdatabase,setrole),'[]'::jsonb) from pg_db_role_setting s),
+  'sessionTimeouts',(select jsonb_agg(jsonb_build_object('name',name,'setting',setting,'source',source,'reset',reset_val) order by name) from pg_settings where name in ('statement_timeout','lock_timeout','idle_in_transaction_session_timeout','transaction_timeout'))
+ );`));
+}
 
 test("PostgreSQL 17 People profiles, typed fields, source imports, atomic Ops links, CAS and authorization locks", { timeout: 180000 }, async context => {
  const inspected = await launch(["inspect", "--format", "{{json .}}", container], "").done;
@@ -83,7 +98,7 @@ test("PostgreSQL 17 People profiles, typed fields, source imports, atomic Ops li
  try {
   await ready(guard, "PEOPLE_GUARD_READY"); assert.equal(guard.output.split("\n")[0], "t", "Another test owns this fixture");
   assert.equal(await run(`select count(*) from pg_roles where rolname in ('anon','authenticated','service_role','${executor}')`, "postgres"), "0", "Refuse existing fixture roles");
-  await run(`begin;create role anon nologin;create role authenticated nologin;create role service_role nologin;create role ${runner} login nosuperuser createrole noinherit nobypassrls;create role ${authOwner} nologin nosuperuser noinherit nobypassrls;commit;`, "postgres"); createdRoles = true;
+  await run(`begin;create role anon nologin;create role authenticated nologin;alter role authenticated set statement_timeout='8s';create role service_role nologin;create role ${runner} login nosuperuser createrole noinherit nobypassrls;create role ${authOwner} nologin nosuperuser noinherit nobypassrls;commit;`, "postgres"); createdRoles = true;
   await run(`create database ${database} owner ${runner};`, "postgres"); createdDatabase = true;
   await run(`create schema auth;create table auth.users(id uuid primary key,email_confirmed_at timestamptz);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;alter schema auth owner to ${authOwner};alter table auth.users owner to ${authOwner};alter table auth.users enable row level security;alter function auth.uid() owner to ${authOwner};grant usage on schema auth to authenticated;grant usage on schema auth to ${runner} with grant option;grant references on auth.users to ${runner};create schema storage authorization ${runner};create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text,owner_id text,metadata jsonb,unique(bucket_id,name));alter table storage.buckets owner to ${runner};alter table storage.objects owner to ${runner};alter table storage.objects enable row level security;grant usage on schema storage to authenticated;grant select,insert,update,delete on storage.objects to authenticated;`);
   await run(`create schema portal_private;grant usage on schema public,portal_private to authenticated;create table public.portal_projects(id uuid primary key,name text);create table public.portal_memberships(project_id uuid references public.portal_projects(id),user_id uuid references auth.users(id),role text,primary key(project_id,user_id));alter table public.portal_memberships enable row level security;grant select on public.portal_memberships to authenticated;create policy self_membership on public.portal_memberships for select to authenticated using(user_id=(select auth.uid()));alter default privileges in schema public,portal_private grant execute on functions to service_role;set createrole_self_grant='';${migration("protected_foundation_library")}`, database, runner);
@@ -94,6 +109,18 @@ test("PostgreSQL 17 People profiles, typed fields, source imports, atomic Ops li
   const source = readFileSync(useDraft ? new URL("../supabase/people_directory.draft.sql", import.meta.url) : new URL("../supabase/migrations/" + names[0], import.meta.url), "utf8");
   context.diagnostic("People migration SHA256: " + createHash("sha256").update(source).digest("hex"));
   await run(source, database, runner);
+  // The API timeout is confined to the checked public command wrapper. Apply
+  // with the same non-superuser and compare all private/public function ACLs,
+  // ownership, bodies, role settings and membership options before and after.
+  const timeoutBefore = await timeoutBoundary(), timeoutSource = migrationOrLocalDraft("people_api_timeout", "PEOPLE_API_TIMEOUT_DRAFT_TEST");
+  context.diagnostic("People API timeout migration SHA256: " + createHash("sha256").update(timeoutSource).digest("hex"));
+  await run(timeoutSource, database, runner);
+  const timeoutAfter = await timeoutBoundary(), signature = "portal_people_command(uuid,uuid,uuid,jsonb)";
+  const wrapperBefore = timeoutBefore.functions.find(fn => fn.signature === signature), wrapperAfter = timeoutAfter.functions.find(fn => fn.signature === signature);
+  assert.ok(wrapperBefore && wrapperAfter, "Public checked People command wrapper must exist");
+  assert.deepEqual(wrapperAfter.config, [...(wrapperBefore.config ?? []), "statement_timeout=55s"]);
+  wrapperAfter.config = wrapperBefore.config;
+  assert.deepEqual(timeoutAfter, timeoutBefore, "API timeout migration must preserve ACLs, owners, private/Ops functions and role/global settings");
   assert.equal(await run(`select rolcanlogin or rolbypassrls from pg_roles where rolname='${executor}'`), "f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`), "0");
   const acls = JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'authenticated',has_function_privilege('authenticated',p.oid,'execute'),'grantable',has_function_privilege('authenticated',p.oid,'execute with grant option'),'public',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0))) from pg_proc p where p.proowner='${executor}'::regrole and (p.proname like 'people_%' or p.proname like 'portal_people_%');`));

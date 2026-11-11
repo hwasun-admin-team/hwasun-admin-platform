@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PeopleCommand, PeopleReceipt, PeopleScope, PeopleSnapshot } from "./people-types";
 import { peopleUUID, PeopleValidationError, parsePeopleCommand, parsePeopleReceipt, parsePeopleSnapshot } from "./people-model";
 
-export type PeopleCloudErrorCode = "access" | "conflict" | "invalid" | "unavailable" | "indeterminate";
+export type PeopleCloudErrorCode = "access" | "conflict" | "invalid" | "cancelled" | "unavailable" | "indeterminate";
 export class PeopleCloudError extends Error {
  constructor(readonly code: PeopleCloudErrorCode, message: string, readonly mayHaveCommitted = false) { super(message); this.name = "PeopleCloudError"; }
 }
@@ -54,6 +54,7 @@ export class SupabasePeopleRepository implements PeopleRepository {
  private error(error: unknown, mutation: boolean): never {
   const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
   const code = String(value.code ?? value.status ?? value.statusCode ?? "");
+  if (code === "57014") throw new PeopleCloudError(mutation ? "cancelled" : "unavailable", mutation ? "서버가 이번 요청을 취소했습니다. 처리 시간 초과인 대량 명부는 더 작은 파일로 나누어 다시 확인해 주세요." : "명부 조회가 취소됐습니다. 기존 입력과 미확인 저장은 유지했으니 다시 조회해 주세요.");
   if (["42501", "PGRST301", "PGRST302", "PGRST303", "401", "403"].includes(code)) throw new PeopleCloudError("access", "이 프로젝트의 운영담당자 권한을 확인해 주세요.");
   if (["40001", "23505", "409"].includes(code)) throw new PeopleCloudError("conflict", "다른 저장본 또는 명부 연결과 충돌했습니다. 최신 자료와 비교해 다시 저장하세요.");
   if (["22023", "22007", "23514", "23503", "23502"].includes(code)) throw new PeopleCloudError("invalid", "입력값·추가 항목·연결 대상를 확인해 주세요.");

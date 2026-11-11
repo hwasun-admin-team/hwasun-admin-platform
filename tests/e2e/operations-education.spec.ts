@@ -76,10 +76,18 @@ test("provided 37 programs are one-row source previews until operator access is 
 
 test("program edits, learner registration and enrollment use the same saved values in the timetable", async ({ page }) => {
   await setup(page);
+  await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).educationOperationsFixture;
+    fixture.snapshot.programs[0].data.instructorName = "SYNTHETIC_EXISTING_LINKED_INSTRUCTOR";
+    fixture.state.snapshot = structuredClone(fixture.snapshot); fixture.emit();
+  });
   await expect(page.locator("[data-oe-program]")).toHaveCount(37);
   await programRow(page).getByRole("button", { name: "수정", exact: true }).click();
   await page.locator('[name="title"]').fill("SYNTHETIC_EDITED_PROGRAM");
-  await page.locator('[name="instructorName"]').fill("SYNTHETIC_OPERATOR_VERIFIED_INSTRUCTOR");
+  await expect(page.locator('[name="instructorName"]')).not.toBeEditable();
+  await expect(page.locator('[name="instructorName"]')).toHaveValue("SYNTHETIC_EXISTING_LINKED_INSTRUCTOR");
+  await expect(page.locator('#oe-edit-form [data-go="강사·계약"]')).toBeVisible();
+  await expect(page.locator('#oe-edit-form [data-go="강사·계약"]')).toHaveText("담당 강사 배정·변경");
   await page.locator('[name="capacity"]').fill("3");
   await page.locator('[name="room"]').fill("SYNTHETIC_ROOM");
   await page.evaluate(() => { const fixture = (window as unknown as FixtureWindow).educationOperationsFixture; fixture.state.busy = true; fixture.emit(); fixture.state.busy = false; fixture.emit(); });
@@ -90,7 +98,7 @@ test("program edits, learner registration and enrollment use the same saved valu
   await expect(programRow(page)).toContainText("저장 버전 2");
   await show(page, "시간표");
   await expect(programRow(page)).toContainText("SYNTHETIC_ROOM");
-  await expect(programRow(page)).toContainText("SYNTHETIC_OPERATOR_VERIFIED_INSTRUCTOR");
+  await expect(programRow(page)).toContainText("SYNTHETIC_EXISTING_LINKED_INSTRUCTOR");
   await show(page, "교육생");
   await page.locator("#oe-new").click();
   await page.locator('[name="name"]').fill("SYNTHETIC_LEARNER");
@@ -113,7 +121,7 @@ test("program edits, learner registration and enrollment use the same saved valu
   await expect(programRow(page)).toContainText("1 / 3");
   await page.evaluate(() => { const fixture = (window as unknown as FixtureWindow).educationOperationsFixture; fixture.state.snapshot = structuredClone(fixture.snapshot); fixture.emit(); });
   await expect(programRow(page)).toContainText("1 / 3");
-  expect(await page.evaluate(() => (window as unknown as FixtureWindow).educationOperationsFixture.calls.filter(call => call.command.type === "save" && call.command.entity === "program")[0].command)).toMatchObject({ expectedRevision: 1, data: { title: "SYNTHETIC_EDITED_PROGRAM", sourceId: "program-1785739657316" } });
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).educationOperationsFixture.calls.filter(call => call.command.type === "save" && call.command.entity === "program")[0].command)).toMatchObject({ expectedRevision: 1, data: { title: "SYNTHETIC_EDITED_PROGRAM", sourceId: "program-1785739657316", capacity: 3, instructorName: "SYNTHETIC_EXISTING_LINKED_INSTRUCTOR" } });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });
 

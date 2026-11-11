@@ -18,7 +18,7 @@ async function savePerson(data=person(),kind:"instructor"|"learner"="instructor"
 async function saveProgram(data=program(),id:string=randomUUID(),expectedRevision=0){await ops({type:"save",entity:"program",id,expectedRevision,data});return id;}
 beforeAll(async()=>{
  db=new PGlite();
- await db.exec(`create role anon;create role authenticated;create role service_role;
+ await db.exec(`create role anon;create role authenticated;create role service_role;alter role authenticated set statement_timeout='8s';
  create role ops_fixture_migrator nologin nosuperuser createrole noinherit nobypassrls;
  grant create on database postgres to ops_fixture_migrator;alter schema public owner to ops_fixture_migrator;
  create schema auth;create table auth.users(id uuid primary key);
@@ -48,6 +48,19 @@ beforeAll(async()=>{
  const peopleDraft=people.length===0&&process.env.PEOPLE_DIRECTORY_DRAFT_TEST==="1"&&!process.env.CI&&!process.env.GITHUB_ACTIONS;
  expect(people.length===1||peopleDraft,"Canonical people migration required unless explicit local PEOPLE_DIRECTORY_DRAFT_TEST=1").toBe(true);
  await db.exec(readFileSync(peopleDraft?"supabase/people_directory.draft.sql":"supabase/migrations/"+people[0],"utf8"));
+ const timeout=readdirSync("supabase/migrations").filter(n=>/^\d{14}_people_api_timeout.sql$/.test(n));
+ const timeoutDraft=timeout.length===0&&process.env.PEOPLE_API_TIMEOUT_DRAFT_TEST==="1"&&!process.env.CI&&!process.env.GITHUB_ACTIONS;
+ expect(timeout.length===1||timeoutDraft,"Canonical people timeout migration required unless explicit local PEOPLE_API_TIMEOUT_DRAFT_TEST=1").toBe(true);
+ const functionQuery=`select n.nspname schema,p.proname name,pg_get_function_identity_arguments(p.oid) args,p.proowner::regrole::text owner,p.proacl::text acl,p.proconfig config,p.prosrc body,p.prosecdef definer,p.provolatile volatility from pg_proc p join pg_namespace n on n.oid=p.pronamespace where (n.nspname='portal_private' and left(p.proname,7)='people_') or (n.nspname='public' and p.proname in ('portal_people_read','portal_people_command','portal_operations_read','portal_operations_command')) order by n.nspname,p.proname,args`;
+ const roleQuery=`select rolname,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication,rolbypassrls,rolconfig from pg_roles where rolname in ('anon','authenticated','service_role','portal_foundation_executor','ops_fixture_migrator') order by rolname`;
+ const membershipQuery=`select roleid::regrole::text role,member::regrole::text member,grantor::regrole::text grantor,admin_option,inherit_option,set_option from pg_auth_members where roleid='portal_foundation_executor'::regrole order by member,grantor`;
+ const functionsBefore=(await db.query<{schema:string;name:string;args:string;owner:string;acl:string;config:string[]}>(functionQuery)).rows;
+ const rolesBefore=(await db.query(roleQuery)).rows,membershipBefore=(await db.query(membershipQuery)).rows;
+ await db.exec(readFileSync(timeoutDraft?"supabase/people_api_timeout.draft.sql":"supabase/migrations/"+timeout[0],"utf8"));
+ const functionsAfter=(await db.query<{schema:string;name:string;args:string;owner:string;acl:string;config:string[]}>(functionQuery)).rows;
+ expect(functionsAfter.map(f=>f.schema==="public"&&f.name==="portal_people_command"?{...f,config:f.config.filter(v=>v!=="statement_timeout=55s")}:f)).toEqual(functionsBefore);
+ expect(functionsAfter.find(f=>f.schema==="public"&&f.name==="portal_people_command")?.config).toContain("statement_timeout=55s");
+ expect((await db.query(roleQuery)).rows).toEqual(rolesBefore);expect((await db.query(membershipQuery)).rows).toEqual(membershipBefore);
  await db.exec("reset role");
  await db.exec(`insert into auth.users(id) values('${owner}'),('${writer}'),('${teacher}'),('${outsider}');
  insert into public.portal_projects values('${project}','Synthetic one'),('${other}','Synthetic two');

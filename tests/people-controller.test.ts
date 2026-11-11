@@ -67,6 +67,38 @@ it("retains the exact unknown write request across refresh and rejects changed o
   expect(f.controller.hasPendingWork).toBe(false);
 });
 
+it("lets a first cancelled request be revised, while keeping a previously unknown request frozen on retry cancellation", async () => {
+  const f = fixture(); await ready(f);
+  f.execute.mockRejectedValueOnce(new PeopleCloudError("cancelled", "합성 요청 취소"));
+  expect(await f.controller.execute(command())).toBe(false);
+  expect(f.controller.state().mutationOutcome).toBe("invalid");
+  expect(f.controller.hasPendingWork).toBe(false);
+  f.execute.mockRejectedValueOnce(new PeopleCloudError("indeterminate", "합성 응답 손실", true));
+  expect(await f.controller.execute(command(), requestId)).toBe(false);
+  f.execute.mockRejectedValueOnce(new PeopleCloudError("cancelled", "합성 재확인 취소"));
+  expect(await f.controller.execute(command(), requestId)).toBe(false);
+  expect(f.controller.state()).toMatchObject({ mutationOutcome: "uncertain", pendingRequestId: requestId });
+  const changed = command(); if (changed.type === "savePerson") changed.data.name = "합성 변경 요청";
+  expect(await f.controller.execute(changed, id)).toBe(false);
+  expect(f.execute).toHaveBeenCalledTimes(3);
+  expect(await f.controller.execute(command(), requestId)).toBe(true);
+  expect(f.controller.hasPendingWork).toBe(false);
+});
+
+it("keeps an unknown write frozen when a later directory refresh is cancelled", async () => {
+  const f = fixture(); await ready(f);
+  f.execute.mockRejectedValueOnce(new PeopleCloudError("indeterminate", "합성 응답 손실", true));
+  expect(await f.controller.execute(command(), requestId)).toBe(false);
+  f.read.mockRejectedValueOnce(new PeopleCloudError("unavailable", "합성 명부 조회 취소"));
+  expect(await f.controller.refresh()).toBe(false);
+  expect(f.controller.state()).toMatchObject({ phase: "unavailable", mutationOutcome: "uncertain", pendingRequestId: requestId });
+  const changed = command(); if (changed.type === "savePerson") changed.data.name = "합성 변경 요청";
+  expect(await f.controller.execute(changed, id)).toBe(false);
+  expect(f.execute).toHaveBeenCalledTimes(1);
+  expect(await f.controller.execute(command(), requestId)).toBe(true);
+  expect(f.execute.mock.calls[1]).toEqual([scope, requestId, command()]);
+});
+
 it("replays an uncertain projected import with the same request ID and frozen original payload", async () => {
   const f = fixture(); await ready(f);
   const input: PeopleCommand = { type: "importPeople", payload: { system: "hamkke-baeum-platform", sourceRevision: 1, extractedAt: "2026-11-11T00:00:00Z", people: [{ sourceId: "synthetic-source", kind: "instructor", data: { ...emptyPeopleData(), name: "합성 가져오기 강사" }, maskedPhone: "" }], assignments: [], enrollments: [] } };
