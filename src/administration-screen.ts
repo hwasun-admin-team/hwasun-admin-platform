@@ -69,7 +69,7 @@ const primaryActions: Readonly<Record<string, string>> = {
 function filterField(screen: AdministrationScreen, label: string, index: number): string {
   const id = `admin-filter-${screen.id}-${index}`;
   if (/상태|읽음|처리 필요/.test(label)) {
-    return `<label class="admin-field" for="${id}"><span>${esc(label)}</span><select id="${id}" data-admin-filter data-filter-label="${esc(label)}"><option value="">전체</option>${screen.states.map((state) => `<option value="${esc(state)}">${esc(state)}</option>`).join("")}</select></label>`;
+    return `<label class="admin-field" for="${id}"><span>${esc(label)}</span><select id="${id}" aria-label="${esc(label)}" data-admin-filter data-filter-label="${esc(label)}"><option value="">전체</option>${screen.states.map((state) => `<option value="${esc(state)}">${esc(state)}</option>`).join("")}</select></label>`;
   }
   const placeholder = /기간|기한|월/.test(label) ? "예: 2026년 11월" : `${label} 입력`;
   return `<label class="admin-field" for="${id}"><span>${esc(label)}</span><input id="${id}" type="search" data-admin-filter data-filter-label="${esc(label)}" placeholder="${esc(placeholder)}" autocomplete="off"></label>`;
