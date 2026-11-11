@@ -89,16 +89,20 @@ test("Chromium selection writes one actual newline to the GitHub environment fil
   }
 });
 
-test("Document PostgreSQL lifecycle keeps its database isolated and cleanup confined to its task", () => {
+for (const fixture of [
+  { name: "Document", start: "Start an isolated synthetic-document PostgreSQL 17 database", verify: "Document ACL, immutable-version and independent-session race checks", cleanup: "Remove only this job's document test container", container: "hwasun-document-pg", label: "actual-document-editor", env: "HWASUN_DOCUMENT_PG_TEST", file: "document-cloud-postgres.test.mjs", tmpfs: "/var/lib/postgresql/data:rw,noexec,nosuid,size=256m" },
+  { name: "People", start: "Start an isolated people-directory PostgreSQL 17 database", verify: "People directory ACL, profile revision and import race checks", cleanup: "Remove only this job's people-directory test container", container: "hwasun-people-pg", label: "people-profiles-and-import", env: "HWASUN_PEOPLE_PG_TEST", file: "people-directory-postgres.test.mjs", tmpfs: "/var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m" },
+]) test(`${fixture.name} PostgreSQL lifecycle keeps its database isolated and cleanup confined to its task`, () => {
   const steps = new Map([...workflow.matchAll(/^      - name: (.+)\n([\s\S]*?)(?=^      - |^  [a-z][a-z0-9-]*:|$(?![\s\S]))/gm)]
     .map((match) => [match[1], match[2]]));
-  const start = steps.get("Start an isolated synthetic-document PostgreSQL 17 database");
-  const verify = steps.get("Document ACL, immutable-version and independent-session race checks");
-  const cleanup = steps.get("Remove only this job's document test container");
-  assert.ok(start && verify && cleanup, "All document PostgreSQL lifecycle steps must exist");
+  const start = steps.get(fixture.start);
+  const verify = steps.get(fixture.verify);
+  const cleanup = steps.get(fixture.cleanup);
+  assert.ok(start && verify && cleanup, `All ${fixture.name} PostgreSQL lifecycle steps must exist`);
   assert.match(cleanup, /if: always\(\)/);
-  assert.match(verify, /HWASUN_DOCUMENT_PG_TEST: "1"/);
-  assert.match(verify, /run: node --test tests\/document-cloud-postgres\.test\.mjs/);
+  assert.ok(verify.includes(`${fixture.env}: "1"`));
+  assert.doesNotMatch(verify, /DRAFT/);
+  assert.ok(verify.includes(`run: node --test tests/${fixture.file}`));
   assert.match(workflow, /HWASUN_EDUCATION_PG_TEST: "1"[\s\S]*run: node --test tests\/education-cloud-postgres\.test\.mjs/);
   const script = (step) => step.split("        run: |\n")[1].split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n");
   const directory = mkdtempSync(join(tmpdir(), "team-document-pg-"));
@@ -116,7 +120,7 @@ if (args[1] === 'exec' && process.env.TEST_PG_READY === '0') process.exit(1);
     chmodSync(docker, 0o755);
     writeFileSync(join(directory, "sleep"), "#!/bin/sh\nexit 0\n");
     chmodSync(join(directory, "sleep"), 0o755);
-    const env = { ...process.env, PATH: `${directory}:${process.env.PATH}`, TEST_DOCKER_LOG: log, TEST_CONTAINER_LABEL: "actual-document-editor" };
+    const env = { ...process.env, PATH: `${directory}:${process.env.PATH}`, TEST_DOCKER_LOG: log, TEST_CONTAINER_LABEL: fixture.label };
     const execute = (step, overrides = {}) => {
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", script(step)], { cwd: root, env: { ...env, ...overrides }, encoding: "utf8" });
       assert.ifError(result.error);
@@ -125,10 +129,10 @@ if (args[1] === 'exec' && process.env.TEST_PG_READY === '0') process.exit(1);
     assert.equal(execute(start).status, 0);
     let calls = readFileSync(log, "utf8").trim().split("\n").map(JSON.parse);
     const run = calls.find((args) => args[1] === "run");
-    assert.equal(run[run.indexOf("--name") + 1], "hwasun-document-pg");
-    assert.equal(run[run.indexOf("--label") + 1], "hwasun.task=actual-document-editor");
+    assert.equal(run[run.indexOf("--name") + 1], fixture.container);
+    assert.equal(run[run.indexOf("--label") + 1], `hwasun.task=${fixture.label}`);
     assert.equal(run[run.indexOf("--network") + 1], "none");
-    assert.equal(run[run.indexOf("--tmpfs") + 1], "/var/lib/postgresql/data:rw,noexec,nosuid,size=256m");
+    assert.equal(run[run.indexOf("--tmpfs") + 1], fixture.tmpfs);
     assert.ok(run.includes("POSTGRES_HOST_AUTH_METHOD=trust"));
     assert.ok(run.includes("postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994"));
     assert.ok(!run.some((arg) => /^(--publish|--publish-all|--privileged|--volume|-p$|-P$|-v$)/.test(arg)));
@@ -137,7 +141,7 @@ if (args[1] === 'exec' && process.env.TEST_PG_READY === '0') process.exit(1);
     assert.ok(!calls.some((args) => args[1] === "rm"), "A different task's container must survive cleanup");
     assert.equal(execute(cleanup).status, 0);
     calls = readFileSync(log, "utf8").trim().split("\n").map(JSON.parse);
-    assert.deepEqual(calls.filter((args) => args[1] === "rm"), [["--host=unix:///var/run/docker.sock", "rm", "--force", "hwasun-document-pg"]]);
+    assert.deepEqual(calls.filter((args) => args[1] === "rm"), [["--host=unix:///var/run/docker.sock", "rm", "--force", fixture.container]]);
     assert.equal(execute(start, { TEST_PG_READY: "0" }).status, 1, "An unready database must fail the step");
   } finally {
     rmSync(directory, { recursive: true, force: true });

@@ -328,6 +328,31 @@ jobs:
             docker --host=unix:///var/run/docker.sock rm --force hwasun-operations-pg
           fi
 
+      - name: Start an isolated people-directory PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-people-pg \
+            --label hwasun.task=people-profiles-and-import --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-people-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: People directory ACL, profile revision and import race checks
+        env:
+          HWASUN_PEOPLE_PG_TEST: "1"
+        run: node --test tests/people-directory-postgres.test.mjs
+      - name: Remove only this job's people-directory test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-people-pg 2>/dev/null)" = "people-profiles-and-import" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-people-pg
+          fi
+
   collaboration-check:
     # Stable final check: skipped or cancelled required jobs never count as passing.
     if: always()
