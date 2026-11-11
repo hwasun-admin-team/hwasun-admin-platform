@@ -120,7 +120,8 @@ export class EducationOperationsWorkspace {
         + this.input("academicYear", "학년도", p.academicYear, "number", 'required min="1900" max="2200" step="1"')
         + `<label>학기<select name="semester" data-oe-field="semester"><option value="1" ${p.semester === 1 ? "selected" : ""}>1학기</option><option value="2" ${p.semester === 2 ? "selected" : ""}>2학기</option></select></label><label>요일<select name="weekday" data-oe-field="weekday">${weekdays.slice(1).map((day, i) => `<option value="${i + 1}" ${p.weekday === i + 1 ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>`
         + this.input("startTime", "시작 시간", p.startTime, "time", "required") + this.input("endTime", "종료 시간", p.endTime, "time", "required") + this.input("room", "강의실", p.room, "text", 'maxlength="120"')
-        + this.input("instructorName", "담당 강사 이름", p.instructorName, "text", 'maxlength="120" placeholder="확인된 담당자만 입력"')
+        + this.input("instructorName", "연결된 담당 강사", p.instructorName, "text", 'readonly placeholder="강사 명부에서 연결"')
+        + '<p class="oe-wide oe-footnote">담당 강사는 명부의 고유번호로 연결합니다. 새 프로그램은 먼저 저장한 뒤 연결하세요. <button type="button" data-go="강사·계약">담당 강사 배정·변경</button></p>'
         + this.input("capacity", "정원 · 승인 근거 확인 후 입력", p.capacity ?? "", "number", 'min="0" max="1000000" step="1" placeholder="미확정은 비워두기"')
         + `<label>편성 방식<select name="scheduleMode" data-oe-field="scheduleMode"><option value="weekly" ${p.scheduleMode === "weekly" ? "selected" : ""}>요일 편성</option><option value="specific_dates" ${p.scheduleMode === "specific_dates" ? "selected" : ""}>지정 날짜만</option></select></label><label>활성 설정<select name="active" data-oe-field="active"><option value="true" ${p.active ? "selected" : ""}>활성</option><option value="false" ${!p.active ? "selected" : ""}>비활성 이력</option></select></label>`
         + this.textArea("sessionDates", "지정 날짜 · YYYY-MM-DD를 한 줄에 하나씩", p.sessionDates.join("\n"), 'placeholder="지정 날짜 방식일 때만 입력" maxlength="11000"')

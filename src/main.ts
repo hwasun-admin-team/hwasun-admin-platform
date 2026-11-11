@@ -1,4 +1,7 @@
 import { OperationsController } from "./operations-controller";
+import { PeopleController } from "./people-controller";
+import { SupabasePeopleRepository } from "./people-repository";
+import { PeopleWorkspace } from "./people-workspace";
 import { SupabaseOperationsRepository } from "./operations-repository";
 import { EducationOperationsWorkspace } from "./operations-education";
 import { InventoryOperationsWorkspace } from "./operations-inventory";
@@ -320,6 +323,11 @@ const foundationLibrary = new FoundationLibrary(cloud ? new SupabaseFoundationRe
   render();
 });
 const operations = new OperationsController(cloud ? new SupabaseOperationsRepository(cloud.client) : null);
+const people = new PeopleController(cloud ? new SupabasePeopleRepository(cloud.client) : null, async scope => {
+  if (!connected || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId || operations.selectedScope?.userId !== scope.userId || operations.selectedScope?.projectId !== scope.projectId) return;
+  if (!await operations.refresh()) throw new Error("인물 정보는 저장했습니다. 연결 원장은 새로고침해 다시 확인해 주세요.");
+});
+const peopleWorkspace = new PeopleWorkspace(people, operations);
 const operationsEvidence = cloud ? new SupabaseFoundationRepository(cloud.client) : null;
 const educationOperations = new EducationOperationsWorkspace(operations);
 const inventoryOperations = new InventoryOperationsWorkspace(operations, {
@@ -334,12 +342,23 @@ const inventoryOperations = new InventoryOperationsWorkspace(operations, {
 });
 operations.subscribe(() => {
   if (operations.state().phase === "denied") {
+    people.disconnect();
+    peopleWorkspace.clearPrivate();
     operationsEvidence?.invalidate();
     educationOperations.clearPrivate();
     inventoryOperations.clearPrivate();
   }
 });
-const operationsEducationPages = new Set(["교육과정", "교육생", "수강배정", "시간표"]);
+people.subscribe(() => {
+  if (people.state().phase === "denied") {
+    operations.disconnect();
+    operationsEvidence?.invalidate();
+    educationOperations.clearPrivate();
+    inventoryOperations.clearPrivate();
+    peopleWorkspace.clearPrivate();
+  }
+});
+const operationsEducationPages = new Set(["교육과정", "수강배정", "시간표"]);
 let legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") === "browser";
 const isLegacyPlanning = (page = tab) => legacyPlanningTool && ["교육과정", "시간표"].includes(page);
 function activePageUrl() {
@@ -349,8 +368,11 @@ function activePageUrl() {
   return url.href;
 }
 const isOperationsEducation = (page = tab) => operationsEducationPages.has(page) && !isLegacyPlanning(page);
-const isOperationsPage = (page = tab) => isOperationsEducation(page) || page === "구매·물품";
+const isPeoplePage = (page = tab) => ["강사·계약", "교육생"].includes(page);
+const peopleKind = () => tab === "강사·계약" ? "instructor" as const : "learner" as const;
+const isOperationsPage = (page = tab) => isPeoplePage(page) || isOperationsEducation(page) || page === "구매·물품";
 function operatingPageView() {
+  if (isPeoplePage()) return peopleWorkspace.view(peopleKind());
   if (isOperationsEducation()) return educationOperations.view(tab as "교육과정" | "교육생" | "수강배정" | "시간표");
   if (tab === "구매·물품") return inventoryOperations.view();
   return null;
@@ -387,6 +409,8 @@ function clearPrivateView(preserveFoundationDraft = false) {
   if (!preserveFoundationDraft) foundationIntake.clearPrivate();
   foundationLibrary.disconnect();
   operations.disconnect();
+  people.disconnect();
+  peopleWorkspace.clearPrivate();
   operationsEvidence?.invalidate();
   educationOperations.clearPrivate();
   inventoryOperations.clearPrivate();
@@ -488,7 +512,7 @@ function render() {
   const context = administrationContext();
   const contextKey = JSON.stringify(context);
   // Preserve the live document frame across status renders; replacing its DOM loses editor state.
-  if (isDocumentPage(tab) && documents.mounted || tab === foundationPage && foundationIntake.mounted && foundationLibrary.mounted || tab === leavePage && leaveWorkspace.mounted || isOperationsEducation() && educationOperations.mounted || tab === "구매·물품" && inventoryOperations.mounted) {
+  if (isDocumentPage(tab) && documents.mounted || tab === foundationPage && foundationIntake.mounted && foundationLibrary.mounted || tab === leavePage && leaveWorkspace.mounted || isPeoplePage() && peopleWorkspace.mounted || isOperationsEducation() && educationOperations.mounted || tab === "구매·물품" && inventoryOperations.mounted) {
     if (contextKey !== renderedAdministrationContext) refreshDocumentShell(context);
     renderedAdministrationContext = contextKey;
     showNotice();
@@ -736,8 +760,8 @@ function showNotice() {
   document.querySelector("#notice")!.textContent = notice;
 }
 function hideAfterReadFailure(error: unknown) {
-  if (error instanceof AccessRetryable) { documents.suspend(); foundationLibrary.suspend(); leaveWorkspace.suspend(); operations.suspend(); }
-  else { documents.disconnect(); foundationIntake.clearPrivate(); foundationLibrary.disconnect(); leaveWorkspace.disconnect(); operations.disconnect(); operationsEvidence?.invalidate(); educationOperations.clearPrivate(); inventoryOperations.clearPrivate(); }
+  if (error instanceof AccessRetryable) { documents.suspend(); foundationLibrary.suspend(); leaveWorkspace.suspend(); operations.suspend(); people.suspend(); }
+  else { documents.disconnect(); foundationIntake.clearPrivate(); foundationLibrary.disconnect(); leaveWorkspace.disconnect(); operations.disconnect(); people.disconnect(); peopleWorkspace.clearPrivate(); operationsEvidence?.invalidate(); educationOperations.clearPrivate(); inventoryOperations.clearPrivate(); }
   writable = false;
   connected = false;
   lastLoadedAt = null;
@@ -767,6 +791,7 @@ async function reload() {
   leaveWorkspace.suspend();
   foundationLibrary.suspend();
   operations.suspend();
+  people.suspend();
   const generation = ++viewGeneration;
   loadingData = true;
   render();
@@ -803,6 +828,7 @@ async function reload() {
       foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
       if (tab === leavePage) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
       operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage());
+      people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage());
       if (!["coordinator", "developer"].includes(cloud.role))
         taskDrafts.clear();
     }
@@ -833,6 +859,7 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
     return;
   }
   if (page !== tab && isOperationsEducation() && !educationOperations.leave()) return;
+  if (page !== tab && isPeoplePage() && !peopleWorkspace.leave()) return;
   if (page !== tab && tab === "구매·물품" && !inventoryOperations.leave()) return;
   if (page !== tab && isSchedulePage(tab) && !academicSchedule.leave()) return;
   if (page !== tab && isDocumentPage(tab) && !await documents.leave()) return;
@@ -861,14 +888,14 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (isDocumentPage(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || leaveWorkspace.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
+  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || leaveWorkspace.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
     event.preventDefault();
     event.returnValue = "";
   }
 });
 window.addEventListener("popstate", async () => {
   if (tab === leavePage && !await leaveWorkspace.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
-  if (isOperationsEducation() && !educationOperations.leave() || tab === "구매·물품" && !inventoryOperations.leave()) { history.pushState(null, "", activePageUrl()); return; }
+  if (isPeoplePage() && !peopleWorkspace.leave() || isOperationsEducation() && !educationOperations.leave() || tab === "구매·물품" && !inventoryOperations.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (tab === foundationPage) {
     if (!foundationLibrary.leave()) { history.pushState(null, "", activePageUrl()); return; }
     foundationIntake.leave();
@@ -981,7 +1008,11 @@ function bind() {
   if (tab === "교육과정" && isLegacyPlanning()) bindCurriculum(render);
   if (isOperationsPage()) {
     if (cloud && connected) operations.connect({ userId: cloud.userId, projectId: cloud.projectId });
-    if (isOperationsEducation()) {
+    if (isPeoplePage()) {
+      if (cloud && connected) people.connect({ userId: cloud.userId, projectId: cloud.projectId });
+      const host = document.querySelector<HTMLElement>("#people-workspace");
+      if (host) { peopleWorkspace.mount(host, peopleKind()); bindOperationsNavigation(host); }
+    } else if (isOperationsEducation()) {
       const host = document.querySelector<HTMLElement>("#operations-education");
       if (host) { educationOperations.mount(host, tab as "교육과정" | "교육생" | "수강배정" | "시간표"); bindOperationsNavigation(host); }
     } else {
@@ -1031,7 +1062,7 @@ function bind() {
     routeGo.onclick = () => navigateWorkspace(routeSelect.value);
   }
   document.querySelectorAll<HTMLElement>("[data-go]").forEach((button) => {
-    if (button.closest("#operations-education,#operations-inventory")) return;
+    if (button.closest("#people-workspace,#operations-education,#operations-inventory")) return;
     button.onclick = (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
