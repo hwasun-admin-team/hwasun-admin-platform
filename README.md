@@ -2,16 +2,21 @@
 
 교육 현장의 기록과 행정·예산의 근거를 연결하는 한국어 공동제작 웹앱입니다. 교육 주도·행정예산 주도가 개발·검토에 함께 참여하고 전체관리자가 공통 기준·우선순위·운영 준비를 통합합니다. 현재 교육일지는 실제 업로드 문서를 보관·편집하고 원본과 수정본을 대조하는 방향입니다. 검증된 기록을 예산·지출·강사비와 연결하고 사진·급식·구매·재고로 넓힙니다. 문서 편집이 기관의 결재·전자서명·송금 시스템이나 모든 업무 데이터 연결을 대신하지는 않습니다.
 
+## 2026-11-08 · 참여자별 AI 화면 수정과 보호 미리보기
+
+`npm run dev:collab`으로 본인 컴퓨터의 DB 미연결 미리보기를 열고, Codex 데스크톱 Browser의 Annotate로 화면을 짚어 AI가 직접 수정하도록 할 수 있습니다. Cloudflare Pages용 보호 빌드와 개인 브랜치별 Git 배포 연결을 준비합니다. 계정·Access·Git 연결은 마지막 단계이며 현재 자동 배포가 활성화됐다는 뜻은 아닙니다. [실행·연결·검증 순서](docs/collaboration/CLOUDFLARE-PREVIEW.md)를 따릅니다. 기존 Sites 주소와 실제 업무 DB는 유지합니다.
+
 ## 지금 시작할 곳
 
 - 교육일지: **교육일지 작업실**에서 실제 HWP·HWPX·PDF를 엽니다. 상단·보관함의 문서 열기로 여러 파일을 선택하거나 왼쪽 보관함에 끌어 놓을 수 있습니다. 빈 보관함에서 시작하며 가상 수업·예시 문서를 자동 생성하지 않습니다. [문서 열기·편집·저장 안내](docs/document-workroom.md)를 읽습니다.
 - 공동개발: 비공개 조직 저장소 `hwasun-admin-team/hwasun-admin-platform`의 최신 `develop`에서 개인 브랜치와 별도 디렉터리로 시작합니다. [역할](docs/collaboration/TEAM-ROLES.md)과 [다섯 단계·다음 작업](docs/collaboration/NEXT-WORK.md)을 읽습니다.
 - 기존 사이트에 게시: 검사·검토한 버전을 **“기존 사이트에 배포하고 결과를 확인해 주세요”**라고 에이전트에 한 번 요청합니다. [배포 절차](docs/collaboration/DEPLOYMENT-SETUP.md)에 따라 소스·빌드·저장·게시·상태 확인을 이어 진행합니다.
+- 공동개발자 Sites 접근 오류: GitHub 접근이 정상이라면 [본인 AI에서 쓰는 수정 프롬프트](docs/collaboration/CONTRIBUTOR-PROMPT.md)로 개발·검사·개인 미리보기·PR을 계속합니다. Sites 404는 게시 단계에서 별도로 처리합니다. 이 경로는 네이티브 Sites 공동 편집·주석 기능이나 자동 게시를 제공하지 않습니다.
 - GitHub 검사와 게시: PR·릴리스 CI는 자동 검사와 게시 대기 기록을 제공합니다. **GitHub merge나 CI 성공만으로 Sites에 자동 게시되지는 않습니다.** 실제 게시에는 연결된 네이티브 Sites 저장·배포 도구를 사용합니다. [운영·복구 절차](docs/collaboration/OPERATIONS.md)를 따릅니다.
 - 실제 진행 상태: [SETUP-STATUS.md](docs/collaboration/SETUP-STATUS.md). 코드 준비·검사, Sites 버전 저장·게시 성공, 실계정 공유·복구 검증을 구분합니다.
 - 사이트 하단의 **게시본 확인**에서 버튼을 눌러 소스 패키징 기록을 읽을 수 있습니다. GitHub·사이트 커밋과 파일 트리, 패키징 시각을 대조하며 오래 열린 탭은 저장 후 새로고침을 안내합니다. 기록이 없는 이전 게시본·로컬 실행도 업무 화면을 계속 이용할 수 있습니다. 패키징 기록과 실제 배포 성공·앱 권한 검증은 별개입니다.
 
-**새 계정 없이 기존 Sites 주소와 공개 범위를 유지합니다.** 대상 주소는 https://hwasun-admin-review-20261103.parkjuha.chatgpt.site 입니다. **2026-11-05 20:47 KST 회복점검에서는 버전 8의 실제 게시 성공**과 기존 URL·public 유지를 확인했습니다. deployment `appgdep_6aec6cd7e24c8191bfa080d0a90f2823`의 succeeded와 정확한 소스 일치는 [시점별 증거 기록](docs/collaboration/SETUP-STATUS.md)으로 보존합니다. 이 번호가 이후에도 최신 공개 버전이라는 뜻은 아닙니다. 이후 상태는 네이티브 Sites와 최종 PR의 실제 게시 결과, [연속 개선 기록](docs/collaboration/CONTINUATION-LOG.md)을 따릅니다. Cloudflare 계정 가입·Pages 프로젝트·GitHub의 Cloudflare Secret·`DEPLOYMENT_ENABLED` 설정은 필요하지 않습니다.
+**기존 Sites 주소와 공개 범위를 유지합니다.** 아래는 기존 Sites 경로의 당시 게시 기록입니다. 대상 주소는 https://hwasun-admin-review-20261103.parkjuha.chatgpt.site 입니다. **2026-11-05 20:47 KST 회복점검에서는 버전 8의 실제 게시 성공**과 기존 URL·public 유지를 확인했습니다. deployment `appgdep_6aec6cd7e24c8191bfa080d0a90f2823`의 succeeded와 정확한 소스 일치는 [시점별 증거 기록](docs/collaboration/SETUP-STATUS.md)으로 보존합니다. 이 번호가 이후에도 최신 공개 버전이라는 뜻은 아닙니다. 이후 상태는 네이티브 Sites와 최종 PR의 실제 게시 결과, [연속 개선 기록](docs/collaboration/CONTINUATION-LOG.md)을 따릅니다. 기존 Sites 게시에는 Cloudflare가 필요하지 않습니다. 새 Cloudflare 보호 미리보기 경로의 연결 상태와 조건은 위 2026-11-08 안내를 따릅니다.
 
 표준 Git과 로컬 tar archive를 사용하는 저장소 호환 도구를 네이티브 Sites 계약에 맞춰 사용합니다. 설치된 공식 Sites helper라고 부르지 않습니다. 단기 소스 인증은 세션 메모리·숨김 stdin·필요한 자식 Git 환경에서만 취급하며 값을 채팅이나 파일로 전달하지 않습니다. 승인된 개발 DB의 공개 설정만 빌드 시점에 전달하고 비밀키를 넣지 않습니다.
 
