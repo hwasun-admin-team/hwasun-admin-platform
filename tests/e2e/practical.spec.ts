@@ -166,8 +166,8 @@ test("mobile pending destination is cleared by document links, page links and hi
   await page.locator(".brand").click();
   await expect(menu).toHaveValue("안내");
   await pendingBudget();
-  await page.locator('.admin-dashboard [data-go="학사일정·시간표"]').first().click();
-  await expect(menu).toHaveValue("학사일정·시간표");
+  await page.locator('.admin-dashboard [data-go="시간표"]').first().click();
+  await expect(menu).toHaveValue("시간표");
   await pendingBudget();
   await page.locator('.admin-tabs [data-go="교육생"]').click();
   await expect(menu).toHaveValue("교육생");

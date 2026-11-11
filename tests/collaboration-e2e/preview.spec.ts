@@ -5,6 +5,10 @@ test('개인 미리보기 안내·반복 펼침·뒤로가기와 DB 연결 차�
   page.on('request', request => { if (!new URL(request.url()).hostname.match(/^(127\.0\.0\.1|localhost)$/)) external.push(request.url()); });
   await page.goto('/?view=ai-development');
   await expect(page.locator('.demo-banner')).toContainText('공동개발 미리보기 · DB 미연결');
+  // A cold editor build must not turn this isolated preview into production auth mode.
+  await expect(page.locator('#identity')).toBeVisible();
+  await expect(page.locator('.account-state')).toHaveText('화면 미리보기');
+  await expect(page.locator('#notice')).not.toContainText('승인된 개발 프로젝트 URL과 publishable 키');
   await expect(page.getByRole('heading', { name: 'AI 공동개발 시작', exact: true })).toBeVisible();
   const details = page.locator('details').filter({ has: page.getByText('설치 가능 · 내 컴퓨터의 Codex 앱/편집기', { exact: true }) });
   await details.locator('summary').click();
@@ -17,6 +21,10 @@ test('개인 미리보기 안내·반복 펼침·뒤로가기와 DB 연결 차�
   await expect(page).toHaveURL(/view=tasks/);
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'AI 공동개발 시작', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#identity')).toBeVisible();
+  await expect(page.locator('.account-state')).toHaveText('화면 미리보기');
+  await expect(page.locator('#notice')).not.toContainText('승인된 개발 프로젝트 URL과 publishable 키');
   expect(external).toEqual([]);
 });
 
@@ -27,5 +35,8 @@ test('문서 작업실은 빈 개인 보관함과 DB 미연결 표시를 유지'
   await expect(page.locator('.demo-banner')).toContainText('DB 미연결');
   await expect(page.getByRole('heading', { name: '교육일지 작업실', exact: true })).toBeVisible();
   await expect(page.locator('.demo-banner')).toContainText('실제 개인정보를 입력하지 마세요.');
+  await expect(page.locator('.account-state')).toHaveText('화면 미리보기');
+  await expect(page.locator('#notice')).not.toContainText('승인된 개발 프로젝트 URL과 publishable 키');
+  await expect(page.locator('#document-list')).toContainText('등록된 문서가 없습니다.');
   expect(external).toEqual([]);
 });

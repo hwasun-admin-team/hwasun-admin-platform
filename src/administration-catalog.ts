@@ -2617,6 +2617,8 @@ const definitions: readonly ScreenDefinition[] = [
 // Display titles can improve without changing established page URLs and data-go contracts.
 const existingPages: Readonly<Record<string, string>> = {
   "AUTH-01": "내 계정",
+  "EDU-01": "시간표",
+  "EDU-03": "교육과정",
   "EDU-06": "교육일지 작업실",
   "HR-05": "출장·복무",
   "DEV-01": "로드맵",
@@ -2815,6 +2817,9 @@ for (const screen of catalog) {
   for (const key of [screen.id, screen.page, screen.title, screen.view, screen.route]) {
     screenIndex.set(key, screen);
   }
+}
+for (const [id, aliases] of [["EDU-01", ["timetable", "?view=timetable"]], ["EDU-03", ["curriculum", "?view=curriculum"]]] as const) {
+  for (const alias of aliases) screenIndex.set(alias, screenIndex.get(id)!);
 }
 const journal = screenIndex.get("EDU-06")!;
 for (const alias of ["education-shared", "?view=education-shared", "공동 교육일지 DEV"]) {

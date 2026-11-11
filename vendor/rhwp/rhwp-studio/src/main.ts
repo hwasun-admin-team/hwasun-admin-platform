@@ -1401,10 +1401,10 @@ async function initializeDocument(
     inputHandler?.deactivate();
     console.log('[initDoc] 4. canvasView loadDocument');
     await updateLoadProgress(82, '페이지 렌더 준비 중...');
-    const savedZoomFitMode = userSettings.getViewSettings().zoomFitMode;
+    const zoomFitMode = chromeMode === 'embed' && hwasunNonce ? 'fitPage' : userSettings.getViewSettings().zoomFitMode;
     await canvasView?.loadDocument();
-    // 쪽 크기를 알 수 있는 첫 시점이다 — 저장된 맞춤은 이 문서의 쪽으로 다시 계산한다.
-    applySavedZoomFitMode(savedZoomFitMode);
+    // 문서 작업실은 전체 쪽으로 열고, 다른 편집기 화면은 저장된 맞춤을 적용한다.
+    applySavedZoomFitMode(zoomFitMode);
     prepareCanvasKitLocalFonts(docInfo.fontsUsed);
     console.log('[initDoc] 5. toolbar setEnabled');
     await updateLoadProgress(90, '도구 모음 준비 중...');

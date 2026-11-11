@@ -25,7 +25,7 @@ export async function goTo(page: Page, name: string) {
     return;
   }
 
-  const search = page.getByRole("searchbox", { name: "메뉴와 업무 찾기", exact: true });
+  const search = page.locator("#admin-menu-search");
   await expect(search).toBeVisible();
   await search.fill(name);
   await page.locator(`#admin-search-results [data-search-page=${JSON.stringify(name)}]`).click();

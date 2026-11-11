@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { pageFromUrl, pageUrl, viewRoutes } from "../src/workspace-route";
 import { workspacePages } from "../src/workspace-navigation";
 it("round trips every allowed workspace with stable public slugs", () => {
-  expect(Object.values(viewRoutes).sort()).toEqual([...workspacePages].sort());
+  expect([...new Set(Object.values(viewRoutes))].sort()).toEqual([...workspacePages].sort());
   for (const page of workspacePages) {
     const url = pageUrl("https://example.invalid/", page);
     expect(pageFromUrl(url)).toBe(page);

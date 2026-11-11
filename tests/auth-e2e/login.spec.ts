@@ -1182,6 +1182,36 @@ test('mobile destination survives an asynchronous shared-data rerender', async (
   expect(api.unexpected).toEqual([]);
 });
 
+test("screen navigation input survives an authenticated project refresh without losing focus", async ({ page }) => {
+  await mock(page);
+  await page.goto('/?view=account');
+  await login(page, 'a@example.invalid');
+  await chooseProject(page, 'a-one');
+  await goTo(page, '작업 보드');
+  await expect(page.getByRole('heading', {name:'a-one 전용 작업'})).toBeVisible();
+  await revealAccount(page);
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let held = false;
+  await page.route(`${origin}/rest/v1/portal_tasks**`, async route => {
+    held = true;
+    await gate;
+    await route.fallback();
+  });
+  try {
+    await page.getByRole('button', {name:'공용 자료 다시 불러오기',exact:true}).click();
+    await expect.poll(() => held).toBe(true);
+    const search = page.locator('#admin-menu-search');
+    await search.fill('작업 보드');
+    release?.();
+    await expect(page.getByRole('button', {name:'공용 자료 다시 불러오기',exact:true})).toBeEnabled();
+    await expect(search).toHaveValue('작업 보드');
+    await expect(search).toBeFocused();
+    await search.press('Enter');
+    await expect(page.getByRole('heading', {name:'a-one 전용 작업'})).toBeVisible();
+  } finally { release?.(); }
+});
+
 test("anonymous visitors can read the business preview and browser workspaces without a false session-error gate", async ({ page }) => {
   await mock(page);
   await page.goto('/?view=home');

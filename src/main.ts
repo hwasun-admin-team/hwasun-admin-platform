@@ -13,8 +13,6 @@ import { emptyTaskFilters, filterTasks } from "./task-filter";
 import { TaskDrafts } from "./task-drafts";
 import { pageFromUrl, pageUrl } from "./workspace-route";
 import {
-  workspaceNavigation,
-  workspaceStart,
   departmentWorkspace,
   departmentFor,
   workspacePages,
@@ -42,6 +40,8 @@ import { approvalDemoView, bindApprovalDemo } from "./approval-ui";
 import { DocumentWorkroom, isDocumentPage } from "./document-workroom";
 import { SupabaseDocumentCloudRepository } from "./document-cloud-repository";
 import { budgetWorkspaceView, bindBudgetWorkspace } from "./budget-workspace-ui";
+import { timetableView, bindTimetable, hasUnsavedTimetable } from "./timetable-ui";
+import { curriculumView, bindCurriculum, hasUnsavedCurriculum } from "./curriculum-ui";
 import { releaseInspectorView, bindReleaseInspector } from "./release-inspector";
 import { authCallbackContext, callbackFailureMessage } from "./auth-callback";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
@@ -87,6 +87,7 @@ if (cloudMode)
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 app.classList.add("admin-app");
+let routeSearchDraft: string | null = null;
 let taskDrafts = new TaskDrafts();
 let opinionDrafts = new OpinionDrafts();
 const draftRecovery = new DraftRecovery<{
@@ -374,7 +375,13 @@ function refreshDocumentShell(context: AdministrationContext) {
   });
   const select = app.querySelector<HTMLSelectElement>("#workspace-route");
   const go = app.querySelector<HTMLButtonElement>("#workspace-go");
-  if (select && go) { select.onchange = () => { pendingWorkspacePage = select.value; }; go.onclick = () => { void navigateWorkspace(select.value); }; }
+  if (select && go) {
+    if (pendingWorkspacePage && Array.from(select.options).some(option => option.value === pendingWorkspacePage)) select.value = pendingWorkspacePage;
+    else if (pendingWorkspacePage) pendingWorkspacePage = "";
+    select.onchange = () => { pendingWorkspacePage = select.value; };
+    go.onclick = () => { void navigateWorkspace(select.value); };
+  }
+  if (search?.value && document.activeElement === search) search.dispatchEvent(new Event("input", { bubbles: true }));
 }
 function render() {
   const context = administrationContext();
@@ -397,21 +404,36 @@ function render() {
     }
     return;
   }
+  const previousRouteSearch = document.querySelector<HTMLInputElement>("#admin-menu-search");
+  const retainRouteFocus = !!previousRouteSearch && document.activeElement === previousRouteSearch;
+  const routeSelection = previousRouteSearch ? [previousRouteSearch.selectionStart, previousRouteSearch.selectionEnd] : [null, null];
   const localBusiness = tab === "예산 작업실";
   const sharedBusiness = isDocumentPage(tab);
+  const browserPlanning = tab === "교육과정" || tab === "시간표";
   renderedAdministrationContext = contextKey;
   const developmentPage = groupForPage(tab)?.key === "development" || ["샘플 검토", "분야별 공동개발", "전자결재 체험"].includes(tab);
   const banner = collaborationPreview
     ? "공동개발 미리보기 · DB 미연결 · 실제 개인정보를 입력하지 마세요."
+    : browserPlanning ? "교육 계획 · 이 브라우저에 저장 · 로그인 계정별로 분리되지 않으며 공동 DB·출결·지급 원장에 자동 반영되지 않습니다."
     : sharedBusiness ? "실제 문서 작업실 · 개인 문서와 공동 보관함을 구분해 저장합니다."
     : localBusiness ? "브라우저 업무 연습 · 가상자료 전용 · 공동 DB 저장이 아닙니다."
     : developmentPage ? cloudMode ? "공동개발 공간 · " + (connected ? "현재 프로젝트 연결됨" : "로그인·프로젝트 확인 필요") + " · 기관 업무 자료와 별도" : "가상 개발 자료 · 이 브라우저에만 임시저장"
     : context.verified ? "업무 화면 · 집계와 업무 처리는 연결 상태에 따라 제공됩니다." : "업무 화면 미리보기 · 원장·직원·외부강사 화면 구성을 확인할 수 있습니다. 계정 권한은 바뀌지 않습니다.";
   const account = cloudMode ? accountNavigation() : `<nav class="account-nav" aria-label="계정 메뉴"><span class="account-state">화면 미리보기</span><a href="?view=account" data-go="내 계정">내 계정</a>${developmentPage ? `<label>체험 이름<select id="identity">${["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map(value => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value)}</option>`).join("")}</select></label>` : ""}</nav>`;
-  const content = administrationPageView(context) ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
+  const content = administrationPageView(context) ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
   app.classList.remove("admin-menu-open");
   app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${administrationBreadcrumb(tab, context)}<div class="demo-banner admin-environment-note">${banner}</div>${administrationMobileNavigation(tab, context, workspacePages)}${cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${administrationTabs(tab, context)}${!findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${content}</main><footer class="admin-footer">화순장애인평생교육원 · HEDU<br>업무 권한과 개발 참여 권한을 구분합니다.${releaseInspectorView()}</footer></div></div>`;
   bind();
+  const routeSearch = document.querySelector<HTMLInputElement>("#admin-menu-search");
+  if (routeSearch && routeSearchDraft !== null) {
+    routeSearch.value = routeSearchDraft;
+    if (retainRouteFocus && routeSearchDraft) routeSearch.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (retainRouteFocus) {
+    const routeSearch = document.querySelector<HTMLInputElement>("#admin-menu-search");
+    routeSearch?.focus({ preventScroll: true });
+    if (routeSearch && routeSelection[0] !== null && routeSelection[1] !== null) routeSearch.setSelectionRange(routeSelection[0], routeSelection[1]);
+  }
   // Restore the selected mobile tab horizontally without moving the page vertically.
   for (const [strip, selector] of [[".workflow-track", "[aria-selected=true]"], [".area-tabs", "[aria-current=page]"]] as const) {
     const container = document.querySelector<HTMLElement>(strip);
@@ -574,7 +596,8 @@ async function save(command: Command, requestKey?: string) {
     if (
       recoveryFocus &&
       tab === recoveryFocus.view &&
-      viewGeneration === recoveryFocus.generation
+      viewGeneration === recoveryFocus.generation &&
+      document.activeElement?.id !== "admin-menu-search"
     ) {
       (
         document.querySelector<HTMLButtonElement>(
@@ -701,6 +724,7 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (page !== tab && isDocumentPage(tab) && !await documents.leave()) return;
   if (page !== tab)
     history.pushState(null, "", pageUrl(window.location.href, page));
+  routeSearchDraft = null;
   tab = page;
   if (!administrationContext().verified) previewBusinessRole = roleForDashboard(page) || previewBusinessRole;
   pendingWorkspacePage = "";
@@ -713,13 +737,14 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (isDocumentPage(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork) {
+  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum()) {
     event.preventDefault();
     event.returnValue = "";
   }
 });
 window.addEventListener("popstate", async () => {
   if (isDocumentPage(tab) && !await documents.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
+  routeSearchDraft = null;
   tab = pageFromUrl(window.location.href);
   if (!administrationContext().verified) previewBusinessRole = roleForDashboard(tab) || previewBusinessRole;
   pendingWorkspacePage = "";
@@ -754,6 +779,8 @@ function bind() {
     render();
     document.querySelector<HTMLSelectElement>("#admin-staff-focus")?.focus();
   });
+  const routeSearchInput = app.querySelector<HTMLInputElement>("#admin-menu-search");
+  routeSearchInput?.addEventListener("input", () => { routeSearchDraft = routeSearchInput.value; });
   const skip = document.querySelector<HTMLAnchorElement>(".skip");
   if (skip) skip.onclick = event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -806,11 +833,14 @@ function bind() {
   if (tab === "전자결재 체험") bindApprovalDemo(render);
   if (isDocumentPage(tab)) { const host = document.querySelector<HTMLElement>("#document-workroom"); if (host) documents.mount(host); }
   if (tab === "예산 작업실") bindBudgetWorkspace(render);
+  if (tab === "시간표") bindTimetable(render);
+  if (tab === "교육과정") bindCurriculum(render);
   const routeSelect =
     document.querySelector<HTMLSelectElement>("#workspace-route");
   const routeGo = document.querySelector<HTMLButtonElement>("#workspace-go");
   if (routeSelect && routeGo) {
-    if (pendingWorkspacePage && workspacePages.includes(pendingWorkspacePage)) routeSelect.value = pendingWorkspacePage;
+    if (pendingWorkspacePage && Array.from(routeSelect.options).some(option => option.value === pendingWorkspacePage)) routeSelect.value = pendingWorkspacePage;
+    else if (pendingWorkspacePage) pendingWorkspacePage = "";
     routeSelect.onchange = () => { pendingWorkspacePage = routeSelect.value; };
     routeGo.onclick = () => navigateWorkspace(routeSelect.value);
   }
@@ -841,7 +871,8 @@ function bind() {
         await reload();
         if (
           tab === initiatingView &&
-          viewGeneration === initiatingGeneration + 1
+          viewGeneration === initiatingGeneration + 1 &&
+          document.activeElement?.id !== "admin-menu-search"
         )
           (
             document.querySelector<HTMLButtonElement>("#refresh-shared") ??

@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 // PGlite cold startup can exceed5 seconds when SQL fixtures run in parallel.
 // Isolated synthetic schema. This does not inspect or change hosted Auth.
 const template = [
-  ...readFileSync("docs/membership-operations.md", "utf8").matchAll(
+  ...readFileSync("docs/membership-operations.md", "utf8").replace(/\r\n/g, "\n").matchAll(
     /```sql\n([\s\S]*?)```/g,
   ),
 ][1][1];

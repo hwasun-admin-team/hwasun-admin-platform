@@ -42,6 +42,31 @@ async function mount(page: Page, format: 'hwp' | 'hwpx', readOnly = false) {
   await expect(page.frameLocator('iframe').locator('[aria-label="문서 편집 입력"]')).toHaveCount(1);
 }
 
+test('workroom shows a full portrait HWP page when first opened', async ({ page }) => {
+  await page.goto('/?view=education-journal');
+  await page.locator('#document-upload').setInputFiles({
+    name: 'fixture.hwp',
+    mimeType: 'application/x-hwp',
+    buffer: Buffer.from(fixture('hwp')),
+  });
+  const iframe = page.locator('#document-canvas > iframe');
+  await expect(iframe).toBeVisible();
+  const viewport = page.viewportSize()!;
+  expect((await iframe.boundingBox())!.height).toBeGreaterThan(viewport.height - 48);
+
+  const editor = iframe.contentFrame();
+  const paper = editor.locator('.document-page-canvas').first();
+  await expect(paper).toBeVisible();
+  const scrollArea = editor.locator('#scroll-container');
+  await expect.poll(async () => {
+    const pageBox = (await paper.boundingBox())!;
+    const scrollBox = (await scrollArea.boundingBox())!;
+    return pageBox.y >= scrollBox.y - 1
+      && pageBox.y + pageBox.height <= scrollBox.y + scrollBox.height + 1
+      && Math.abs(pageBox.width / pageBox.height - 210 / 297) < 0.02;
+  }).toBe(true);
+});
+
 for (const format of ['hwp', 'hwpx'] as const) {
   test(`${format.toUpperCase()} ordinary document typing survives export and independent reopen without external transfers or persistent document backups`, async ({ page }, testInfo) => {
     const external: string[] = [];

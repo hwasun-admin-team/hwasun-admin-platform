@@ -3,6 +3,9 @@ import { isolatePreviewEnvironment, previewViteOptions } from './collaboration-c
 
 isolatePreviewEnvironment();
 await import('./build-document-editor.mjs');
+// A cold editor build sets NODE_ENV=production in this process. Its assets stay
+// production-built; the following isolated localhost app must always use dev mode.
+process.env.NODE_ENV = 'development';
 const { createServer } = await import('vite');
 const root = fileURLToPath(new URL('../', import.meta.url));
 const server = await createServer(previewViteOptions(root));
