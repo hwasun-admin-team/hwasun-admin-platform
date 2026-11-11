@@ -10,11 +10,27 @@ type Editor = {
   setReadOnly?(value: boolean): void;
   markSaved?(): Promise<void> | void;
 };
+/** This window's intake classification, not a server access-control claim. */
+export type DocumentImportContext = { bundleId: string; programId?: string; restricted: boolean };
+const intakeBundleLabels: Readonly<Record<string, string>> = {
+  programs: "프로그램 기준", learners: "교육생 운영", attendance: "출결·이수", contracts: "강사·계약",
+  payments: "강의·지급", settlement: "사업·정산", operations: "운영 지원",
+};
+function copyImportContext(value: DocumentImportContext | undefined): DocumentImportContext | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) throw new Error("invalid intake context");
+  const properties = Object.getOwnPropertyDescriptors(value);
+  if (Object.keys(properties).some(key => !["bundleId", "programId", "restricted"].includes(key)) || Object.values(properties).some(property => !Object.hasOwn(property, "value"))) throw new Error("invalid intake context");
+  const bundleId: unknown = properties.bundleId?.value, programId: unknown = properties.programId?.value, restricted: unknown = properties.restricted?.value;
+  if (typeof bundleId !== "string" || !Object.hasOwn(intakeBundleLabels, bundleId) || typeof restricted !== "boolean" || programId !== undefined && (typeof programId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(programId))) throw new Error("invalid intake context");
+  return Object.freeze({ bundleId, ...(typeof programId === "string" ? { programId } : {}), restricted });
+}
 type OpenDocument = {
   key: string; filename: string; mime: string; bytes: Uint8Array;
   original: Uint8Array; record?: DocumentRecord; version?: DocumentVersion;
   loadedRevision?: number;
   dirty: boolean; local: boolean;
+  intakeContext?: DocumentImportContext;
 };
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 const sameScope = (a: DocumentScope | null, b: DocumentScope | null) => !!a && !!b && a.userId === b.userId && a.projectId === b.projectId;
@@ -53,9 +69,19 @@ export class DocumentWorkroom {
     private readonly navigate: (page: string) => void | Promise<void> = () => {},
   ) {}
   get mounted() { return !!this.root?.isConnected; }
+  get canImportFiles() { return this.mounted && !this.root?.hidden && !this.busy && !this.engineLoading; }
   get hasPendingWork() { return !!(this.opened?.dirty || this.locals.size || this.busy); }
   get canWrite() { return this.verified && ["coordinator", "developer"].includes(this.role); }
   private get canEdit() { return !!this.opened && (this.opened.local || this.canWrite && this.opened.loadedRevision === this.opened.record?.revision); }
+
+  /** Receive actual files from the intake screen only after this workroom is mounted. */
+  async importFiles(files: readonly File[], context?: DocumentImportContext): Promise<boolean> {
+    if (!this.canImportFiles || !files.length) return false;
+    let intakeContext: DocumentImportContext | undefined;
+    try { intakeContext = copyImportContext(context); }
+    catch { this.say("자료 연결 정보를 확인하지 못했습니다. 자료 등록함에서 분류를 다시 확인해 주세요."); return false; }
+    return this.openLocalFiles(files, intakeContext, true);
+  }
 
   connect(scope: DocumentScope, role: string) {
     if (this.scope && !sameScope(this.scope, scope)) this.disconnect();
@@ -80,8 +106,8 @@ export class DocumentWorkroom {
     // Keep unsaved edits hidden during a fresh membership check. No new operations can start.
     if (this.scope && this.root) this.root.hidden = true;
   }
-  disconnect() {
-    const keepLocal = !this.scope && [...this.locals.values()].every(d => !d.record);
+  disconnect(forceDiscard = false) {
+    const keepLocal = !forceDiscard && !this.scope && [...this.locals.values()].every(d => !d.record);
     if (keepLocal && this.locals.size) {
       // First sign-in must not discard the file the user opened before authenticating.
       this.generation++; this.repository?.invalidate(); this.verified = false; this.role = ""; this.records = [];
@@ -159,21 +185,23 @@ export class DocumentWorkroom {
     this.root.querySelector("#document-library-status")!.innerHTML = this.verified
       ? `<p>공동 보관함 · ${this.canWrite ? "편집·저장 가능" : "열람 권한"}</p>`
       : `<p>공동 보관함은 로그인 후 확인할 수 있습니다.</p><a href="?view=account" data-go="내 계정">로그인 · 프로젝트 선택</a>`;
-    const localRows = [...this.locals.values()].map(d => `<button type="button" data-local-document="${esc(d.key)}" aria-pressed="${this.opened?.key === d.key}"><strong>${esc(d.filename)}</strong><small>이 창에서 연 문서 · 공동 저장 전</small></button>`).join("");
+    const localRows = [...this.locals.values()].map(d => `<button type="button" data-local-document="${esc(d.key)}" aria-pressed="${this.opened?.key === d.key}"><strong>${esc(d.filename)}</strong><small>${d.intakeContext?.restricted ? "제한 자료 · 이 창에서만 보관" : "이 창에서 연 문서 · 공동 저장 전"}</small></button>`).join("");
     const remoteRows = this.verified ? this.records.map(d => `<button type="button" data-shared-document="${esc(d.id)}" aria-pressed="${this.opened?.record?.id === d.id}"><strong>${esc(d.filename)}</strong><small>버전 ${d.revision} · ${sizeLabel(d.size)}<br>${esc(dateLabel(d.updatedAt))}</small></button>`).join("") : "";
     this.root.querySelector("#document-list")!.innerHTML = localRows + remoteRows || `<div class="document-empty"><p>등록된 문서가 없습니다.</p><p>‘문서 열기’로 여러 파일을 선택하거나 위 영역에 끌어 놓으세요.</p></div>`;
     this.root.querySelectorAll<HTMLButtonElement>("[data-local-document]").forEach(b => { b.disabled = this.busy || this.engineLoading; b.onclick = () => void this.selectLocal(b.dataset.localDocument!); });
     this.root.querySelectorAll<HTMLButtonElement>("[data-shared-document]").forEach(b => { b.disabled = this.busy || this.engineLoading; b.onclick = () => void this.openShared(b.dataset.sharedDocument!); });
     const selected = this.root.querySelector("#document-selected")!;
     selected.innerHTML = this.opened ? `<h2>${esc(this.opened.filename)}</h2><p>${this.opened.local ? "이 창의 개인 문서" : `공동 문서 · 버전 ${this.opened.version?.version ?? this.opened.record?.revision}`}${this.opened.dirty ? " · 저장하지 않은 수정 있음" : ""}</p>` : `<div class="document-empty"><h2>문서를 선택하세요</h2><p>왼쪽 보관함의 실제 문서를 선택하면 이곳에 원본 양식이 열립니다.</p></div>`;
+    const intake = this.opened?.intakeContext;
+    if (intake) selected.innerHTML += `<aside id="document-intake-context" class="callout" data-restricted="${intake.restricted}"><p>자료 묶음: ${esc(intakeBundleLabels[intake.bundleId])}${intake.programId ? `<br>연결할 원본 프로그램 ID: ${esc(intake.programId)}` : ""}</p><p>분류·연결 정보는 이 창의 준비 정보이며 공동 보관함에 저장되지 않습니다.</p>${intake.restricted ? "<p>개인·제한 자료로 분류되어 이 경로의 공동 저장을 막았습니다. 현재 공동 보관함은 프로젝트 참여자에게 공유됩니다. 원본·수정본을 내려받아 제한된 운영 저장소에 보관하세요.</p>" : ""}</aside>`;
     const disabled = this.busy || this.engineLoading;
     this.root.querySelectorAll<HTMLInputElement>("#document-upload,#document-library-upload").forEach(input => { input.disabled = disabled; });
     this.root.querySelector("#document-dropzone")!.setAttribute("aria-disabled", String(disabled));
     this.root.querySelector<HTMLButtonElement>("#document-refresh")!.disabled = disabled || !this.verified;
-    this.root.querySelector<HTMLButtonElement>("#document-save")!.disabled = disabled || !this.opened || !this.canWrite || !this.editor || !this.canEdit || this.uncertain || (!this.opened.local && !this.opened.dirty);
+    this.root.querySelector<HTMLButtonElement>("#document-save")!.disabled = disabled || !this.opened || !!intake?.restricted || !this.canWrite || !this.editor || !this.canEdit || this.uncertain || (!this.opened.local && !this.opened.dirty);
     this.root.querySelector<HTMLButtonElement>("#document-download")!.disabled = disabled || !this.opened || !this.editor;
     this.root.querySelector<HTMLButtonElement>("#document-original")!.disabled = disabled || !this.opened;
-    this.root.querySelector("#document-save-status")!.textContent = this.engineLoading ? "문서 편집기를 준비하고 있습니다…" : this.busy ? "문서 요청을 처리하고 있습니다…" : this.opened ? this.opened.local ? "공동 저장 전입니다. 수정본을 다운로드하거나 로그인 후 공동 보관함에 저장하세요." : this.canEdit ? "공동 저장 버튼을 눌러 수정본을 새 버전으로 보관하세요." : "이 버전은 열람 중입니다. 최신 버전과 편집 권한을 확인해 주세요." : "";
+    this.root.querySelector("#document-save-status")!.textContent = this.engineLoading ? "문서 편집기를 준비하고 있습니다…" : this.busy ? "문서 요청을 처리하고 있습니다…" : intake?.restricted ? "제한 자료의 공동 저장은 제공하지 않습니다. 원본·수정본 다운로드는 사용할 수 있습니다." : this.opened ? this.opened.local ? "공동 저장 전입니다. 수정본을 다운로드하거나 로그인 후 공동 보관함에 저장하세요." : this.canEdit ? "공동 저장 버튼을 눌러 수정본을 새 버전으로 보관하세요." : "이 버전은 열람 중입니다. 최신 버전과 편집 권한을 확인해 주세요." : "";
     this.root.querySelector("#document-history")!.innerHTML = this.versions.length ? this.versions.map(v => `<button data-document-version="${esc(v.id)}" ${disabled ? "disabled" : ""}>${v.version === 1 ? "원본" : `버전 ${v.version}`} · ${esc(dateLabel(v.createdAt))}</button>`).join("") : "공동 보관함에 저장하면 원본과 수정 이력이 표시됩니다.";
     this.root.querySelectorAll<HTMLButtonElement>("[data-document-version]").forEach(b => { b.onclick = () => { if (this.opened?.record) void this.openShared(this.opened.record.id, b.dataset.documentVersion); }; });
     this.root.querySelectorAll<HTMLAnchorElement>("a[data-go]").forEach(a => { a.onclick = e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); void this.navigate(a.dataset.go || "내 계정"); }; });
@@ -243,24 +271,30 @@ export class DocumentWorkroom {
     };
     this.removeImportEvents = () => { events.forEach(name => window.removeEventListener(name, receive, true)); window.removeEventListener("dragend", clear, true); clear(); if (this.clearImportDrag === clear) this.clearImportDrag = null; };
   }
-  private async openLocalFiles(files: readonly File[]) {
-    if (this.busy || this.engineLoading || !files.length) return;
-    this.freeze(true); const token = this.generation;
+  private async openLocalFiles(files: readonly File[], intakeContext?: DocumentImportContext, requireAll = false): Promise<boolean> {
+    if (!this.mounted || this.root?.hidden || this.busy || this.engineLoading || !files.length) return false;
+    this.freeze(true); const token = this.generation, root = this.root;
+    const current = () => token === this.generation && this.root === root && !!root?.isConnected;
     try {
-      if (!await this.keepCurrent(false)) return;
-      if (token !== this.generation) return;
+      if (!await this.keepCurrent(false)) return false;
+      if (!current()) return false;
       this.importIssues = []; this.say(`선택한 문서 ${files.length}개를 읽고 있습니다…`);
       const sharedCopy = this.opened && !this.opened.local && this.opened.dirty ? Math.max(this.opened.bytes.byteLength,this.opened.original.byteLength) : 0;
       const used = [...this.locals.values()].reduce((sum, doc) => sum + Math.max(doc.bytes.byteLength,doc.original.byteLength),sharedCopy);
-      const result = await readDocumentFiles(files, documentLocalLimit - used, () => token === this.generation);
-      if (!result || token !== this.generation) return;
+      const result = await readDocumentFiles(files, documentLocalLimit - used, current);
+      if (!result || !current()) return false;
       this.importIssues = result.issues;
-      const documents = result.accepted.map(file => ({...file,key:crypto.randomUUID(),original:file.bytes.slice(),dirty:false,local:true} satisfies OpenDocument));
+      if (requireAll && result.issues.length) {
+        this.say("자료 묶음의 일부 파일을 추가할 수 없어 전체 전달을 멈췄습니다. 아래 사유를 확인하고 자료 등록함에서 다시 선택하세요. 이미 열어 둔 문서는 유지했습니다.");
+        return false;
+      }
+      const documents = result.accepted.map(file => ({...file,key:crypto.randomUUID(),original:file.bytes.slice(),dirty:false,local:true,...(intakeContext ? {intakeContext} : {})} satisfies OpenDocument));
       if (documents.length) this.preserveSharedWorkingCopy();
       documents.forEach(doc => this.locals.set(doc.key,doc));
       if (documents.length) this.replace(documents[0]);
       this.say(documents.length ? `문서 ${documents.length}개를 이 창에 추가했습니다.${result.issues.length ? ` 추가하지 못한 파일 ${result.issues.length}개는 아래 사유를 확인하세요.` : ""} 공동 보관함에 저장하기 전에는 다른 사람과 공유되지 않습니다.` : "추가할 수 있는 문서가 없습니다. 아래 파일별 사유를 확인하세요.");
-    } catch { if (token === this.generation) this.say("파일을 읽지 못했습니다. 파일을 다시 선택해 주세요."); }
+      return documents.length > 0;
+    } catch { if (token === this.generation) this.say("파일을 읽지 못했습니다. 파일을 다시 선택해 주세요."); return false; }
     finally { if (token === this.generation) this.freeze(false); }
   }
   private async selectLocal(key: string) {
@@ -321,6 +355,7 @@ export class DocumentWorkroom {
   }
   private async save() {
     const doc = this.opened;
+    if (doc?.intakeContext?.restricted) { this.say("개인·제한 자료의 공동 저장을 막았습니다. 현재 공동 보관함은 프로젝트 참여자에게 공유되므로 원본·수정본을 내려받아 제한된 운영 저장소에 보관하세요."); return; }
     if (!doc || !this.editor || !this.scope || !this.repository || !this.canWrite || !this.canEdit || this.busy || this.uncertain || (!doc.local && !doc.dirty)) return;
     const scope = {...this.scope}, token = this.generation, epoch = this.editEpoch;
     this.freeze(true);
