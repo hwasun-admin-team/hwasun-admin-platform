@@ -1,3 +1,12 @@
+import { FoundationIntake } from "./foundation-intake";
+import "./foundation-intake.css";
+import { FoundationLibrary } from "./foundation-library";
+import "./foundation-library.css";
+import { SupabaseFoundationRepository } from "./foundation-cloud-repository";
+import { foundationContextView } from "./foundation-context";
+import { foundationPolicyView } from "./foundation-policy";
+import { foundationBundleById } from "./foundation-catalog";
+import "./foundation-context.css";
 import { accessEntryView } from "./access-entry";
 import "./access-entry.css";
 import { releaseStage, requiresLoginEntry } from "./release-access";
@@ -287,6 +296,17 @@ const documents = new DocumentWorkroom(cloud ? new SupabaseDocumentCloudReposito
   render();
 }, page => navigateWorkspace(page));
 const academicSchedule = new AcademicScheduleWorkspace();
+const foundationPage = "기초자료 연결";
+const foundationIntake = new FoundationIntake();
+const foundationLibrary = new FoundationLibrary(cloud ? new SupabaseFoundationRepository(cloud.client) : null, () => {
+  clearPrivateView();
+  notice = "기초자료 보관함의 접근 권한을 확인하지 못해 자료를 닫았습니다. 계정과 프로젝트 권한을 확인해 주세요.";
+  render();
+});
+function foundationDataView() {
+  return `<div class="foundation-page">${foundationPolicyView()}${foundationIntake.view()}${foundationLibrary.view()}</div>`;
+}
+
 function documentWorkroomView() {
   return '<section class="document-workroom" id="document-workroom" aria-label="교육 문서 작업실"></section>';
 }
@@ -296,7 +316,7 @@ function authPanel() {
     return `<aside class="callout">개발 DB 설정을 확인해 주세요.</aside>`;
   return `<aside class="card auth-panel"><h2>${authUserId ? "계정 · 프로젝트" : signupMode ? "계정 만들기" : "로그인"}</h2><p>출시 전 행정망 계정입니다. 로그인 후 프로젝트 참여와 배정된 업무 범위를 확인합니다.</p>${
     authUserId || cloud.userId || logoutFailed
-      ? `<p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 현재 프로젝트 역할: ${escape(roleLabel(cloud.role))}</p>${cloud.role === "coordinator" ? "<p>전체 관리자는 현재 선택한 프로젝트의 관리 역할입니다. 다른 프로젝트·서비스 전체의 관리 권한은 아닙니다.</p>" : ""}<label>프로젝트 선택<select id="project-select" ${authBusy || logoutFailed ? "disabled" : ""}><option value="">프로젝트를 선택하세요</option>${cloud.projects.map((p) => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}</select></label><button id="reload-data" ${authBusy || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button> <button id="logout" ${authBusy ? "disabled" : ""}>로그아웃</button>`
+      ? `<p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 현재 프로젝트 역할: ${escape(roleLabel(cloud.role))}</p>${cloud.role === "coordinator" ? "<p>전체 관리자는 현재 선택한 프로젝트의 관리 역할입니다. 다른 프로젝트·서비스 전체의 관리 권한은 아닙니다.</p>" : ""}<p class="account-connection">권한 연결용 계정번호 <code id="account-connection-number">${escape(authUserId || cloud.userId)}</code><button type="button" id="copy-account-connection">계정번호 복사</button></p><label>프로젝트 선택<select id="project-select" ${authBusy || logoutFailed ? "disabled" : ""}><option value="">프로젝트를 선택하세요</option>${cloud.projects.map((p) => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}</select></label><button id="reload-data" ${authBusy || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button> <button id="logout" ${authBusy ? "disabled" : ""}>로그아웃</button>`
       : `<div class="row"><button id="show-login" ${authBusy ? "disabled" : ""} aria-pressed="${!signupMode}">로그인 화면</button><button id="show-signup" ${authBusy ? "disabled" : ""} aria-pressed="${signupMode}">계정 만들기</button></div><form id="${signupMode ? "signup-form" : "login-form"}"><label>이메일<input name="email" type="email" value="${escape(authEmail)}" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254" ${authBusy ? "disabled" : ""}></label><label>비밀번호<input id="auth-password" name="password" type="password" autocomplete="${signupMode ? "new-password" : "current-password"}" ${signupMode ? 'minlength="12"' : ""} required ${authBusy ? "disabled" : ""}></label><button type="button" id="toggle-password" aria-controls="auth-password" aria-pressed="false" ${authBusy ? "disabled" : ""}>비밀번호 보기</button>${!signupMode ? authSubmit : ""}${!signupMode ? `<label class="remember-email"><input id="remember-email" type="checkbox" ${rememberEmail ? "checked" : ""} ${authBusy ? "disabled" : ""}> 이 기기에 이메일 저장 (선택)</label><button type="button" id="forget-email" ${authBusy ? "disabled" : ""}>저장한 이메일 지우기</button><p>공용 컴퓨터에서는 이메일을 저장하지 마세요. 사용 후 로그아웃하고 창을 닫으세요. 이메일 저장은 자동 로그인 설정이 아닙니다.</p>` : ""}${signupMode ? `<label>비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required ${authBusy ? "disabled" : ""}></label><p>12자 이상 입력하세요. 이메일 확인 후 로그인하고 원장의 참여 승인과 역할 지정을 기다려 주세요. 가입만으로 내부 자료를 볼 수 없습니다.</p>` : ""}${signupMode ? authSubmit : ""}</form><p>이 앱의 계정은 ChatGPT·GitHub 계정과 별개입니다. ${signupMode ? "이메일 발송 설정(SMTP)과 실제 수신은 아직 검증되지 않았습니다. 메일이 도착하면 가입한 같은 브라우저에서 확인 링크를 열어 주세요." : "이메일 확인 후 로그인해 주세요."}</p>`
   }<details><summary>비밀번호가 기억나지 않나요?</summary><p>사이트에 들어오기 전 ChatGPT 로그인 화면은 사이트 접근 확인입니다. 이 화면의 이메일·비밀번호는 행정망 앱 계정이며 서로 다를 수 있습니다.</p><p>ChatGPT 로그인 문제라면 그 로그인 화면의 복구 안내를 이용하세요. 행정망 앱 비밀번호 재설정은 메일 발송 및 복구 연결 검증 전이라 아직 제공하지 않습니다. 담당자에게 복구 기능 준비 여부를 확인해 주세요. 비밀번호를 담당자나 채팅에 보내지 마세요.</p></details><p>입력한 비밀번호는 인증 서버에만 전송됩니다. 채팅에 비밀번호나 인증 토큰을 보내지 마세요.</p></aside>`;
 }
@@ -309,8 +329,10 @@ function accessEntry(signup: boolean) {
     accountLabel: authUserId ? ownAccountLabel(cloud?.userId || authUserId, cloud?.userEmail || "") : undefined,
   });
 }
-function clearPrivateView() {
+function clearPrivateView(preserveFoundationDraft = false) {
   documents.disconnect();
+  if (!preserveFoundationDraft) foundationIntake.clearPrivate();
+  foundationLibrary.disconnect();
   draftRecovery.clear();
   verifiedDraftScope = { user: "", project: "" };
   taskDrafts.clear();
@@ -345,7 +367,7 @@ function specialView(): string | undefined {
   }
   if (tab === "프로젝트 권한 안내") {
     if (!cloudMode || !connected || cloud?.role !== "coordinator") return `<section class="card access-gate"><h1>관리자 전용 화면</h1><p>선택한 프로젝트의 관리자 권한을 확인한 뒤 이용할 수 있습니다.</p><button data-go="내 계정">내 계정 확인</button><button data-go="안내">업무 시작</button></section>`;
-    return `<section class="permissions-page"><p class="eyebrow">PROJECT ADMINISTRATION</p><h1>프로젝트 권한 안내</h1><p>현재 프로젝트: <strong>${escape(cloud.projects.find(p => p.id === cloud?.projectId)?.name || "")}</strong></p><p>현재 관리 범위는 이 프로젝트입니다. 서비스 전체 관리자 역할은 아직 제공하지 않습니다.</p><div class="card"><h2>역할별 접근 기준</h2><dl><dt>전체 관리자 · 프로젝트 범위</dt><dd>공동 작업과 결정사항 관리</dd><dt>개발 담당자</dt><dd>개발 작업과 의견 처리</dd><dt>검토 참여자</dt><dd>자료 검토 및 본인 의견 등록</dd></dl></div><aside class="callout"><h2>회원 권한 부여 · 변경 준비 중</h2><p>현재 서버는 본인의 회원 권한 조회만 허용합니다. 회원 목록 조회와 권한 변경 API가 없어 이 화면에서 권한을 부여하거나 취소할 수 없습니다.</p><p>확인된 사용자와 프로젝트를 대상으로 한 관리자 절차, 변경 감사기록 및 서버 검증이 준비되어야 활성화할 수 있습니다.</p></aside></section>`;
+    return `<section class="permissions-page"><p class="eyebrow">PROJECT ADMINISTRATION</p><h1>프로젝트 권한 안내</h1><p>현재 프로젝트: <strong>${escape(cloud.projects.find(p => p.id === cloud?.projectId)?.name || "")}</strong></p><p>현재 관리 범위는 이 프로젝트입니다. 서비스 전체 관리자 역할은 아직 제공하지 않습니다.</p><div class="card"><h2>역할별 접근 기준</h2><dl><dt>전체 관리자 · 프로젝트 범위</dt><dd>공동 작업과 결정사항 관리</dd><dt>개발 담당자</dt><dd>개발 작업과 의견 처리</dd><dt>검토 참여자</dt><dd>자료 검토 및 본인 의견 등록</dd></dl></div><aside class="callout"><h2>프로젝트 역할과 보호자료 권한</h2><p>일반 프로젝트 역할의 변경·탈퇴 관리는 준비 중입니다. 보호자료실의 운영담당자와 담당 교육 배정은 별도 권한으로 관리합니다.</p><p>기초자료 연결의 보호자료실에서 운영 권한을 초기화하고, 가입·이메일 확인을 마친 계정번호로 운영자 또는 담당 강사를 연결합니다. 기존 프로젝트 역할은 덮지 않습니다.</p><button type="button" data-go="기초자료 연결">보호자료 권한 관리</button></aside></section>`;
   }
 
   return undefined;
@@ -408,7 +430,7 @@ function render() {
   const context = administrationContext();
   const contextKey = JSON.stringify(context);
   // Preserve the live document frame across status renders; replacing its DOM loses editor state.
-  if (isDocumentPage(tab) && documents.mounted) {
+  if (isDocumentPage(tab) && documents.mounted || tab === foundationPage && foundationIntake.mounted && foundationLibrary.mounted) {
     if (contextKey !== renderedAdministrationContext) refreshDocumentShell(context);
     renderedAdministrationContext = contextKey;
     showNotice();
@@ -443,9 +465,9 @@ function render() {
     : developmentPage ? cloudMode ? "공동개발 공간 · " + (connected ? "현재 프로젝트 연결됨" : "로그인·프로젝트 확인 필요") + " · 기관 업무 자료와 별도" : "가상 개발 자료 · 이 브라우저에만 임시저장"
     : context.verified ? "업무 화면 · 집계와 업무 처리는 연결 상태에 따라 제공됩니다." : "업무 화면 미리보기 · 원장·직원·외부강사 화면 구성을 확인할 수 있습니다. 계정 권한은 바뀌지 않습니다.";
   const account = cloudMode ? accountNavigation() : `<nav class="account-nav" aria-label="계정 메뉴"><span class="account-state">화면 미리보기</span><a href="?view=account" data-go="내 계정">내 계정</a>${developmentPage ? `<label>체험 이름<select id="identity">${["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map(value => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value)}</option>`).join("")}</select></label>` : ""}</nav>`;
-  const content = administrationPageView(context) ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "학사일정": scheduleWorkspaceView, "월간 계획표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
+  const content = administrationPageView(context) ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "기초자료 연결": foundationDataView, "학사일정": scheduleWorkspaceView, "월간 계획표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
   app.classList.remove("admin-menu-open");
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${administrationBreadcrumb(tab, context)}<div class="demo-banner admin-environment-note">${banner}</div>${administrationMobileNavigation(tab, context, workspacePages)}${cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${content}</main><footer class="admin-footer">화순장애인평생교육원 · HEDU<br>업무 권한과 개발 참여 권한을 구분합니다.${releaseInspectorView()}</footer></div></div>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${administrationBreadcrumb(tab, context)}<div class="demo-banner admin-environment-note">${banner}</div>${administrationMobileNavigation(tab, context, workspacePages)}${cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${foundationContextView(tab)}${content}</main><footer class="admin-footer">화순장애인평생교육원 · HEDU<br>업무 권한과 개발 참여 권한을 구분합니다.${releaseInspectorView()}</footer></div></div>`;
   bind();
   const routeSearch = document.querySelector<HTMLInputElement>("#admin-menu-search");
   if (routeSearch && routeSearchDraft !== null) {
@@ -654,8 +676,8 @@ function showNotice() {
   document.querySelector("#notice")!.textContent = notice;
 }
 function hideAfterReadFailure(error: unknown) {
-  if (error instanceof AccessRetryable) documents.suspend();
-  else documents.disconnect();
+  if (error instanceof AccessRetryable) { documents.suspend(); foundationLibrary.suspend(); }
+  else { documents.disconnect(); foundationIntake.clearPrivate(); foundationLibrary.disconnect(); }
   writable = false;
   connected = false;
   lastLoadedAt = null;
@@ -682,6 +704,7 @@ function hideAfterReadFailure(error: unknown) {
 }
 async function reload() {
   documents.suspend();
+  foundationLibrary.suspend();
   const generation = ++viewGeneration;
   loadingData = true;
   render();
@@ -715,6 +738,7 @@ async function reload() {
         history.replaceState(history.state, "", pageUrl(window.location.href, tab));
       }
       documents.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role);
+      foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
       if (!["coordinator", "developer"].includes(cloud.role))
         taskDrafts.clear();
     }
@@ -746,6 +770,10 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   }
   if (page !== tab && isSchedulePage(tab) && !academicSchedule.leave()) return;
   if (page !== tab && isDocumentPage(tab) && !await documents.leave()) return;
+  if (page !== tab && tab === foundationPage) {
+    if (!foundationLibrary.leave()) return;
+    foundationIntake.leave();
+  }
   if (page !== tab)
     history.pushState(null, "", pageUrl(window.location.href, page));
   routeSearchDraft = null;
@@ -761,12 +789,16 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (isDocumentPage(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork) {
+  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork) {
     event.preventDefault();
     event.returnValue = "";
   }
 });
 window.addEventListener("popstate", async () => {
+  if (tab === foundationPage) {
+    if (!foundationLibrary.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
+    foundationIntake.leave();
+  }
   if (isSchedulePage(tab) && !academicSchedule.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
   if (isDocumentPage(tab) && !await documents.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
   routeSearchDraft = null;
@@ -861,6 +893,37 @@ function bind() {
   if (tab === "시간표") bindTimetable(render);
   if (tab === "교육과정") bindCurriculum(render);
   if (isSchedulePage(tab)) { const host = document.querySelector<HTMLElement>("#academic-schedule"); if (host) academicSchedule.mount(host, tab); }
+  if (tab === foundationPage) {
+    const host = document.querySelector<HTMLElement>("#foundation-intake");
+    if (host) foundationIntake.mount(host, {
+      navigate: page => { void navigateWorkspace(page); },
+      openDocuments: async (files, context) => {
+        const user = authUserId, project = cloud?.projectId || "";
+        await navigateWorkspace("교육일지 작업실");
+        const until = Date.now() + 10000;
+        while (tab === "교육일지 작업실" && documents.mounted && !documents.canImportFiles && Date.now() < until && authUserId === user && (cloud?.projectId || "") === project) {
+          await new Promise(resolve => setTimeout(resolve, 30));
+        }
+        if (tab !== "교육일지 작업실" || !documents.mounted || authUserId !== user || (cloud?.projectId || "") !== project) return false;
+        return documents.importFiles(files, context);
+      },
+      saveDocuments: async (files, entries) => {
+        if (!cloud || !connected) { notice = "로그인과 프로젝트 참여를 확인한 뒤 보관함에 등록할 수 있습니다. 준비한 자료는 이 창에 유지합니다."; showNotice(); return false; }
+        return foundationLibrary.uploadBatch(files, entries);
+      },
+    });
+    const libraryHost = document.querySelector<HTMLElement>("#foundation-library");
+    if (libraryHost) foundationLibrary.mount(libraryHost);
+  }
+  document.querySelectorAll<HTMLButtonElement>("[data-foundation-bundle]").forEach(button => {
+    button.onclick = async event => {
+      event.preventDefault();
+      const bundle = button.dataset.foundationBundle || "";
+      if (!foundationBundleById(bundle)) return;
+      await navigateWorkspace(foundationPage);
+      if (tab === foundationPage) foundationIntake.setBundle(bundle);
+    };
+  });
   const routeSelect =
     document.querySelector<HTMLSelectElement>("#workspace-route");
   const routeGo = document.querySelector<HTMLButtonElement>("#workspace-go");
@@ -1041,7 +1104,7 @@ function bind() {
       const field = login.querySelector<HTMLInputElement>("[name=password]")!;
       authBusy = true;
       cloud.invalidate();
-      clearPrivateView();
+      clearPrivateView(!authUserId);
       notice = "로그인 확인 중입니다.";
       // Credentials are used only by the SDK call; never log, persist, or interpolate them.
       const pending = cloud.client.auth.signInWithPassword({
@@ -1074,6 +1137,14 @@ function bind() {
           document.querySelector<HTMLInputElement>("#auth-password")?.focus();
       }
     };
+  const copyAccount = document.querySelector<HTMLButtonElement>("#copy-account-connection");
+  if (copyAccount) copyAccount.onclick = async () => {
+    const identity = authUserId || cloud?.userId || "";
+    if (!identity) return;
+    try { await navigator.clipboard.writeText(identity); notice = "권한 연결용 계정번호를 복사했습니다. 비밀번호나 인증 토큰이 아닙니다."; }
+    catch { notice = "계정번호를 선택해 복사해 주세요. 비밀번호나 인증 토큰은 전달하지 마세요."; }
+    showNotice();
+  };
   const project = document.querySelector<HTMLSelectElement>("#project-select");
   if (project)
     project.onchange = async () => {
@@ -1657,9 +1728,11 @@ if (cloud) {
   cloud.client.auth.onAuthStateChange((event, session) => {
     const next = session?.user.id ?? "";
     if (next === authUserId && event !== "SIGNED_OUT") return;
+    const previousUserId = authUserId;
+    if (previousUserId && previousUserId !== next) documents.disconnect(true);
     authUserId = next;
     cloud!.invalidate();
-    clearPrivateView();
+    clearPrivateView(!previousUserId && !!next);
     notice = next
       ? "로그인한 계정의 회원 권한을 확인합니다."
       : "세션이 종료되었습니다. 다시 로그인해 주세요.";

@@ -1732,6 +1732,49 @@ const definitions: readonly ScreenDefinition[] = [
     "phase": "P3"
   },
   {
+    "id": "DOC-05",
+    "menu": "documents",
+    "title": "기초자료 연결",
+    "route": "?view=foundation-data",
+    "purpose": "실제 기준 자료를 한 번에 올리고 분류·프로그램·업무 연결안을 확인한 뒤 권한 있는 보관함에서 원본과 개정본을 관리합니다.",
+    "tabs": [
+      "자료 준비",
+      "실제 프로그램 원본",
+      "권한 보관함"
+    ],
+    "columns": [
+      "자료 묶음",
+      "종류·제목",
+      "적용 기간",
+      "연결 프로그램",
+      "보관·확인 상태"
+    ],
+    "filters": [
+      "자료 묶음",
+      "프로그램",
+      "파일 종류"
+    ],
+    "actions": [
+      "자료 일괄 추가",
+      "연결안 확인",
+      "보관함 등록"
+    ],
+    "states": [
+      "분류 전",
+      "확인 필요",
+      "등록",
+      "제출",
+      "승인"
+    ],
+    "roles": {
+      "director": "기준 자료·최종 확인",
+      "staff": "담당 자료 준비와 등록",
+      "instructor": "배정된 교육 자료만 확인"
+    },
+    "scope": "준비 자료는 이 창에서 처리하고 보관 자료는 서버의 프로젝트·운영자·담당 교육 범위를 확인합니다.",
+    "phase": "P0"
+  },
+  {
     "id": "DOC-01",
     "menu": "documents",
     "title": "문서양식",
@@ -2798,6 +2841,7 @@ const groupDefinitions: readonly {
     "key": "documents",
     "label": "문서·자료",
     "screenIds": [
+      "DOC-05",
       "DOC-01",
       "DOC-02",
       "DOC-03",
