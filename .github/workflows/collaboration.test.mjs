@@ -7,9 +7,20 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const workflow = readFileSync(new URL("./collaboration.yml", import.meta.url), "utf8");
+const workflow = readFileSync(new URL("./collaboration.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const baseChangeWorkflow = readFileSync(new URL("./pr-base-change.yml", import.meta.url), "utf8");
 const blocks = [...workflow.matchAll(/node --input-type=module <<'NODE'\n([\s\S]*?)\n\s+NODE/g)]
   .map((match) => match[1].split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n"));
+
+test("metadata does not restart code checks while retargeting forces independent validation", () => {
+  assert.match(workflow, /types: \[opened, synchronize, reopened\]/);
+  assert.doesNotMatch(workflow, /types: \[[^\]]*(?:edited|ready_for_review)/);
+  assert.match(baseChangeWorkflow, /types: \[edited\]/);
+  assert.match(baseChangeWorkflow, /if: github\.event\.changes\.base != null/);
+  assert.match(baseChangeWorkflow, /force_full: true/);
+  assert.doesNotMatch(baseChangeWorkflow, /concurrency:/);
+  assert.match(workflow, /needs: \[plan, core, browser-demo, browser-auth, education-postgres-check, presentation\]/);
+});
 
 test("PR routes accept shared integration and reject wrong ownership, base and task names", () => {
   const directory = mkdtempSync(join(tmpdir(), "team-pr-route-"));
@@ -79,7 +90,7 @@ test("Chromium selection writes one actual newline to the GitHub environment fil
 });
 
 test("Document PostgreSQL lifecycle keeps its database isolated and cleanup confined to its task", () => {
-  const steps = new Map([...workflow.matchAll(/^      - name: (.+)\n([\s\S]*?)(?=^      - |$(?![\s\S]))/gm)]
+  const steps = new Map([...workflow.matchAll(/^      - name: (.+)\n([\s\S]*?)(?=^      - |^  [a-z][a-z0-9-]*:|$(?![\s\S]))/gm)]
     .map((match) => [match[1], match[2]]));
   const start = steps.get("Start an isolated synthetic-document PostgreSQL 17 database");
   const verify = steps.get("Document ACL, immutable-version and independent-session race checks");

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const workflow = readFileSync(new URL('./site-release.yml', import.meta.url), 'utf8');
 const builder = readFileSync(new URL('../../scripts/sites-handoff.mjs', import.meta.url), 'utf8');
-test('release checks use the same source and full regression workflow without deployment credentials', () => {
+test('release checks use the same source-aware validation workflow without deployment credentials', () => {
   assert.match(workflow, /branches: \[release\/production\]/);
   assert.match(workflow, /uses: \.\/\.github\/workflows\/collaboration\.yml/);
+  assert.match(workflow, /actions: read/);
   assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
   assert.doesNotMatch(workflow, /CLOUDFLARE_|wrangler|secrets: inherit|pull_request_target|contents: write/);
 });

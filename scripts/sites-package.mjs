@@ -29,7 +29,7 @@ export async function staticFiles(root) {
   async function walk(directory) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name), name = relative(root, path).split('\\').join('/');
-      if (entry.isSymbolicLink() || /(^|\/)(\.git|\.env(?:\..*)?|_worker\.js|functions)$/.test(name) || /\.(pem|key|p12)$/i.test(name)) stop('Static output contains a disallowed file.');
+      if (entry.isSymbolicLink() || /(^|\/)(\.git|\.env(?:\..*)?|_worker\.js|_routes\.json|functions)$/.test(name) || /\.(pem|key|p12)$/i.test(name)) stop('Static output contains a disallowed file.');
       if (entry.isDirectory()) await walk(path);
       else if (entry.isFile()) { const bytes = await readFile(path); files.push({ path: name, size: bytes.length, sha256: hash(bytes) }); }
       else stop('Only regular static files can be packaged.');
@@ -97,7 +97,9 @@ export async function packageSite({ archive, settings, githubSha, root = process
     if (exec('git',['status','--porcelain=v1','--untracked-files=all'],'Source recheck') || exec('git',['rev-parse','HEAD'],'Source version recheck') !== sha || await readFile(hostingPath,'utf8') !== hostingText) stop('Source changed while building or packaging; no version was saved.');
   };
   if (build) {
-    const env = { ...process.env, ...values, CI:'true', VITE_DATA_MODE:'supabase' };
+    const env = { ...process.env, CI:'true' };
+    for (const name of Object.keys(env)) if (name.startsWith('VITE_')) delete env[name];
+    Object.assign(env, values, { VITE_DATA_MODE:'supabase', VITE_COLLABORATION_PREVIEW:'false' });
     for (const name of ['CLOUDFLARE_API_TOKEN','GITHUB_TOKEN','GH_TOKEN','SITES_TOKEN']) delete env[name];
     exec(process.platform==='win32'?'npm.cmd':'npm',['run','build'],'Connected production build',env);
   }
@@ -113,7 +115,7 @@ export async function packageSite({ archive, settings, githubSha, root = process
   const files = await staticFiles(directory);
   await mkdir(dirname(archive),{recursive:true});
   exec('tar',['-czf',archive,'--','.openai/hosting.json','dist'],'Static archive');
-  const entries = exec('tar',['-tzf',archive],'Archive verification').split('\n');
+  const entries = exec('tar',['-tzf',archive],'Archive verification').split(/\r?\n/);
   if (!entries.includes('.openai/hosting.json') || !entries.includes('dist/index.html') || entries.some(name=>name!=='.openai/hosting.json'&&!name.startsWith('dist/'))) stop('Archive contains unexpected paths.');
   const archiveBytes = await readFile(archive);
   await unchanged();
