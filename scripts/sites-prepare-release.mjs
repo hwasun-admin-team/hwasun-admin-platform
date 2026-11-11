@@ -1,7 +1,7 @@
 // Prepare one immutable archive for the existing native Sites save/deploy contract.
 // This runner does not grant publication access, verify GitHub CI, or call a private API.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, lstat, readdir, realpath, mkdir, open, rm } from 'node:fs/promises';
 import { resolve, dirname, parse, relative, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -65,8 +65,21 @@ export async function prepareDependencies({ checkout, spawn = spawnSync, env = p
   const childEnv = { ...env, CI: 'true' };
   for (const name of Object.keys(childEnv)) if (name.startsWith('VITE_')) delete childEnv[name];
   for (const name of ['CLOUDFLARE_API_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', 'SITES_TOKEN']) delete childEnv[name];
+  // npm's inherited default cache may be outside the writable workspace. Keep
+  // this cache outside node_modules (npm ci replaces it) and give CLI precedence
+  // over inherited npm_config_cache without changing HOME or global npm settings.
+  const cachePath = join(checkout, '.cache/npm');
+  await safePath(cachePath, 'dependency_cache');
+  await mkdir(cachePath, { recursive: true, mode: 0o700 });
+  await safePath(cachePath, 'dependency_cache', { existing: true });
+  const probePath = join(cachePath, '.write-check-' + randomUUID());
+  let probe;
+  try { probe = await open(probePath, 'wx', 0o600); }
+  catch { stop('dependency_cache'); }
+  await probe.close();
+  await rm(probePath);
   let r;
-  try { r = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--include=dev', '--no-audit', '--no-fund'], { cwd: checkout, env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300000, maxBuffer: 8 * 1024 * 1024 }); }
+  try { r = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--include=dev', '--no-audit', '--no-fund', '--cache', cachePath], { cwd: checkout, env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300000, maxBuffer: 8 * 1024 * 1024 }); }
   catch { stop('dependency_install'); }
   if (r?.error || r?.status !== 0 || !(await Promise.all(names.map(name => exists(join(checkout, 'node_modules', name, 'package.json'))))).every(Boolean)) stop('dependency_install');
   await safePath(stampPath, 'dependency_stamp');
