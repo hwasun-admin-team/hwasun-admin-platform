@@ -21,8 +21,8 @@
     "test:production-ui": "playwright test --config playwright.production.config.ts",
     "sites:source": "node scripts/sites-source.mjs",
     "sites:package": "node scripts/sites-package.mjs",
-    "predev": "node scripts/build-document-editor.mjs",
-    "prebuild": "node scripts/build-document-editor.mjs",
+    "predev": "node scripts/build-document-editor.mjs && node scripts/build-receipt-ocr.mjs",
+    "prebuild": "node scripts/build-document-editor.mjs && node scripts/build-receipt-ocr.mjs",
     "team:access": "node scripts/sites-handoff.mjs --route",
     "dev:collab": "node scripts/collaboration-dev.mjs",
     "cloudflare:build": "npm run typecheck && node scripts/cloudflare-build.mjs",
@@ -38,6 +38,7 @@
     "@electric-sql/pglite": "0.5.14",
     "@playwright/test": "1.56.1",
     "@types/node": "24.10.0",
+    "@types/qrcode": "1.5.6",
     "prettier": "3.6.2",
     "typescript": "5.9.3",
     "vite": "7.2.2",
@@ -48,6 +49,10 @@
     "@rhwp/core": "0.8.7",
     "@rhwp/editor": "0.8.7",
     "@supabase/supabase-js": "2.118.0",
-    "pdfjs-dist": "6.5.438"
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/kor": "1.0.0",
+    "pdfjs-dist": "6.5.438",
+    "qrcode": "1.5.4",
+    "tesseract.js": "7.0.0"
   }
 }
