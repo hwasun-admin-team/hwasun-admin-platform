@@ -84,3 +84,17 @@ Browser·Annotate는 Codex 데스크톱 기능입니다. CLI/IDE 확장이나 �
 - 초기 코드 커밋 `ac1826a01d883c2b664a4cfd39701fe330313727`의 원격 CI에서는 새 공동개발 UI 4개, 기존 UI 112개, 인증 HTTP 모의 42개, 개발/production 설정누락 차단 4개 및 별도 실제 PostgreSQL 격리 시험 2개가 통과했습니다. 이후 첫 배포 잠금 보완 커밋은 해당 PR의 최신 CI에서 별도로 확인합니다.
 - 이 실행 환경에서는 Chromium 소켓 생성이 `Operation not permitted`로 막혔습니다. 브라우저 UI 검사와 native Codex Annotate 실사용을 완료했다고 주장하지 않습니다. 새 desktop/mobile 회귀검사를 CI에 추가했으며 원격 결과는 PR의 정확한 커밋에서 확인해야 합니다.
 - 초기 코드 준비 작업에서는 실제 Cloudflare 계정·Access·Git 연결, 플랫폼 Fail closed 설정, 두 참여자 로그인·branch 배포를 실행하지 않았습니다. 이후 전달받은 연결 설정은 위 2026-11-09 상태로 구분하며, 실제 보호·배포 검증 결과를 대신하지 않습니다. 기존 Sites/DB/공개 범위는 변경하지 않았습니다.
+
+## 인증 실패 진단 (일시적 선택 설정)
+
+정상 Access 로그인 뒤 Worker가 일반 401을 반환하면 해당 환경의 런타임 Secret `ACCESS_DIAGNOSTICS`를 문자열 `true`로 임시 설정하고 동일 요청을 재현합니다. 기본값은 비활성화이며 wrangler 기본 설정에는 추가하지 않습니다. Dashboard Text 변수는 Wrangler vars에 의해 덮어써질 수 있으므로 임시 Secret을 사용하고 진단 후 제거합니다. 이 PR 자체는 설정을 활성화하거나 배포하지 않습니다.
+
+Worker 로그에는 `access_verification_failed`와 정해진 실패 코드 하나만 남습니다. 요청 URL·헤더·쿠키·토큰·claims·이메일·subject·key ID·예외 내용은 기록하지 않습니다. 클라이언트 응답은 기존의 일반 401과 no-store를 유지합니다. 코드의 판정은 첫 실패 단계이며 원인 확정이나 사용자 식별 정보가 아닙니다.
+
+- `assertion_missing`, `token_format`, `header_invalid`: assertion 누락, 토큰 구조/claims 디코딩, 헤더 디코딩/규칙
+- `issuer_mismatch`, `subject_invalid`, `audience_mismatch`, `expiry_invalid`, `issued_at_invalid`, `not_before_invalid`: 기존 claim 검사
+- `jwks_fetch`: 요청/상태/본문 읽기/크기 제한, `jwks_parse`: JSON·UTF-8·키 집합 형식
+- `signing_key_missing`, `key_import`, `signature_invalid`: 키 선택·가져오기·서명 검증
+- `verification_exception`: 나머지 검증 예외
+
+진단 로그 자체가 실패해도 인증 거부를 유지합니다. 공개 오류에 상세 원인을 노출하거나 쿠키 fallback, 인증 우회, 추가 네트워크 요청을 도입하지 않습니다. 항상 기록하는 방식 대신 명시적 임시 설정을 선택해 평상시 비인증 요청의 로그량을 늘리지 않습니다.
