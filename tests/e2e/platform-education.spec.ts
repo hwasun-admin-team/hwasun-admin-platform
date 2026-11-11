@@ -1,9 +1,29 @@
 import { expect, test, type Page } from "@playwright/test";
+import { goTo } from "../ui-navigation";
 
 // Synthetic planning data stays in the isolated test browser. No real teacher,
 // learner, document, payment, or remote database is used by these checks.
 const teacher = "검증 전용 강사";
 const course = "검증 전용 <과목>";
+
+test("new academic navigation opens the existing local planning controllers", async ({ page }) => {
+  await page.goto("/?view=education-calendar");
+  await expect(page.getByRole("heading", { name: "시간표", exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator("#timetable-edit")).toBeVisible();
+  await expect(page.locator(".timetable-save")).toContainText("이 브라우저에 학기별로 저장");
+  await expect(page.locator(".admin-screen[data-admin-screen=EDU-01]")).toHaveCount(0);
+
+  await goTo(page, "교육과정");
+  await expect(page).toHaveURL(/view=curriculum$/);
+  await expect(page.getByRole("heading", { name: "교육과정", exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator(".curriculum-storage")).toContainText("이 브라우저에 저장");
+  await expect(page.locator(".curriculum-empty")).toBeVisible();
+  await expect(page.locator(".admin-screen[data-admin-screen=EDU-03]")).toHaveCount(0);
+
+  await goTo(page, "시간표");
+  await expect(page).toHaveURL(/view=timetable$/);
+  await expect(page.locator("#timetable-edit")).toBeVisible();
+});
 
 async function openTerm(page: Page, semester: number) {
   const form = page.locator("#timetable-semester");

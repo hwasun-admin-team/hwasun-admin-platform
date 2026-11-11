@@ -217,7 +217,7 @@ test("unfinished dashboard queues reset unrelated previous filters", async ({ pa
   await expect(page.locator("#feedback-unfinished")).toBeChecked();
   await goTo(page, "작업 보드");
   await page.locator("#task-query").fill("no matching fixture");
-  await goTo(page, "안내");
+  await goTo(page, "책임자 대시보드");
   await page.locator('[data-task-queue="unfinished"]').click();
   await expect(page.locator("#task-query")).toHaveValue("");
   await expect(page.locator("#unfinished-task-filter")).toBeChecked();

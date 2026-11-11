@@ -221,6 +221,65 @@ async function login(page: Page, email: string) {
     .fill("synthetic-test-input");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
 }
+
+for (const scenario of [
+  { name: "director", assignment: { role: "director" }, role: "director", label: "원장", heading: "오늘의 기관 운영" },
+  { name: "education staff", assignment: { role: "staff", staff_focus: "education" }, role: "staff", label: "직원", heading: "오늘의 교육 업무" },
+  { name: "finance staff", assignment: { role: "staff", staff_focus: "finance" }, role: "staff", label: "직원", heading: "오늘의 행정·회계 업무" },
+  { name: "instructor", assignment: { role: "instructor" }, role: "instructor", label: "외부강사", heading: "오늘 내 수업" },
+] as const) {
+  test(`mock verified ${scenario.name} login selects its home and denies other role URLs`, async ({ page }) => {
+    const api = await mock(page);
+    let verifiedUserReads = 0;
+    // The token fixture still has empty app_metadata. Only the intercepted
+    // getUser response supplies this synthetic, project-scoped business role.
+    await page.route(`${origin}/auth/v1/user**`, route => {
+      verifiedUserReads++;
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...user("a"),
+          app_metadata: { hwasun_admin_roles: { "a-one": scenario.assignment } },
+        }),
+      });
+    });
+    // One existing fixture project allows the normal automatic selection path;
+    // its independent development membership remains developer in all cases.
+    await page.route(`${origin}/rest/v1/portal_memberships**`, route => route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([{ project_id: "a-one", role: "developer" }]),
+    }));
+    await page.goto("/?view=account");
+    await login(page, "a@example.invalid");
+    await expect(page).toHaveURL(new RegExp(`view=dashboard-${scenario.role}(?:&|$)`));
+    await expect(page.locator(".admin-dashboard")).toHaveAttribute("data-business-role", scenario.role);
+    await expect(page.getByRole("heading", { level: 1, name: scenario.heading, exact: true })).toBeVisible();
+    await expect(page.locator(".account-state")).toHaveText(`${scenario.label} 업무`);
+    await expect(page.locator(".admin-role-tabs")).toHaveCount(0);
+    await expect(page.locator("#admin-staff-focus")).toHaveCount(0);
+    await expect(page.locator(".admin-data-caption")).not.toContainText("업무 화면 미리보기");
+    expect(verifiedUserReads).toBeGreaterThan(0);
+
+    for (const other of ["director", "staff", "instructor"]) {
+      if (other === scenario.role) continue;
+      await page.goto(`/?view=dashboard-${other}`);
+      const denial = page.locator(".admin-access-notice");
+      await expect(denial).toBeVisible();
+      await expect(denial).toContainText(`현재 확인된 ${scenario.label} 업무 범위`);
+      await expect(page.locator(".admin-dashboard")).toHaveCount(0);
+      await expect(page.locator(".admin-role-tabs")).toHaveCount(0);
+      await denial.getByRole("button", { name: "내 업무 홈", exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`view=dashboard-${scenario.role}(?:&|$)`));
+      await expect(page.getByRole("heading", { level: 1, name: scenario.heading, exact: true })).toBeVisible();
+    }
+
+    await revealAccount(page);
+    await expect(page.locator(".auth-panel")).toContainText("현재 프로젝트 역할: 개발 담당자");
+    await expect(page.getByLabel("프로젝트 선택")).toHaveValue("a-one");
+    expect(api.unexpected).toEqual([]);
+  });
+}
+
 test("mock login errors, membership-based project switching, logout and account isolation", async ({
   page,
 }) => {
@@ -1142,7 +1201,7 @@ test("screen navigation input survives an authenticated project refresh without 
   try {
     await page.getByRole('button', {name:'공용 자료 다시 불러오기',exact:true}).click();
     await expect.poll(() => held).toBe(true);
-    const search = page.locator('#platform-page-search');
+    const search = page.locator('#admin-menu-search');
     await search.fill('작업 보드');
     release?.();
     await expect(page.getByRole('button', {name:'공용 자료 다시 불러오기',exact:true})).toBeEnabled();
@@ -1153,10 +1212,12 @@ test("screen navigation input survives an authenticated project refresh without 
   } finally { release?.(); }
 });
 
-test("anonymous visitors can read the platform home and browser workspaces without a false session-error gate", async ({ page }) => {
+test("anonymous visitors can read the business preview and browser workspaces without a false session-error gate", async ({ page }) => {
   await mock(page);
   await page.goto('/?view=home');
-  await expect(page.locator('.platform-home-page')).toBeVisible();
+  await expect(page.locator('.admin-dashboard')).toHaveAttribute('data-business-role', 'director');
+  await expect(page.getByRole('heading', { name: '오늘의 기관 운영', exact: true })).toBeVisible();
+  await expect(page.locator('.admin-data-caption')).toContainText('업무 화면 미리보기');
   await expect(page.locator('#notice')).toContainText('공동 보관함은 로그인 후');
   await goTo(page, '교육 업무실');
   await expect(page.getByRole('heading', { name: '교육운영', exact: true })).toBeVisible();

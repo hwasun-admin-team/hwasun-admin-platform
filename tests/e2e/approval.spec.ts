@@ -99,7 +99,15 @@ test("new lesson supports keyboard, escaped text, photo placeholder and A4-only 
   if (await page.locator("#workspace-route").isVisible()) {
     await page.locator("#workspace-route").selectOption("전자결재 체험");
     await page.locator("#workspace-go").focus();
-  } else await page.getByRole("button", { name: "전자결재 체험", exact: true }).focus();
+  } else {
+    const legacy = page.locator(".admin-legacy-menu");
+    await legacy.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(legacy).toHaveAttribute("open", "");
+    const destination = legacy.getByRole("button", { name: "전자결재 체험", exact: true });
+    await destination.focus();
+    await expect(destination).toBeFocused();
+  }
   await page.keyboard.press("Enter");
   await page
     .getByRole("button", { name: "가상 교육일지 만들기", exact: true })

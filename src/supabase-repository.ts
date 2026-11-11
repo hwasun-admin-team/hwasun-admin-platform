@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { PortalRepository } from "./repository";
 import type { Command } from "./commands";
 import type { State } from "./model";
+import { resolveBusinessAccess, type BusinessAccess } from "./business-access";
 export class AccessUnavailable extends Error {}
 export class AccessRetryable extends Error {}
 export class AccessRecheckRequired extends Error {}
@@ -36,6 +37,7 @@ export function configuredClient(url: string, key: string): SupabaseClient {
   });
 }
 export class SupabaseRepository implements PortalRepository {
+  businessAccess: BusinessAccess | null = null;
   role = "";
   userId = "";
   userEmail = "";
@@ -46,6 +48,7 @@ export class SupabaseRepository implements PortalRepository {
   constructor(readonly client: SupabaseClient) {}
   invalidate() {
     this.generation++;
+    this.businessAccess = null;
     this.role = "";
     this.userId = "";
     this.userEmail = "";
@@ -57,12 +60,14 @@ export class SupabaseRepository implements PortalRepository {
     if (!this.projects.some((p) => p.id === id))
       throw new Error("허용되지 않은 프로젝트입니다.");
     this.generation++;
+    this.businessAccess = null;
     this.selectedProject = id;
     this.projectId = "";
     this.role = "";
   }
   async load(): Promise<State> {
     const generation = ++this.generation;
+    this.businessAccess = null;
     const assertCurrent = () => {
       if (generation !== this.generation)
         throw new Error(
@@ -242,6 +247,7 @@ export class SupabaseRepository implements PortalRepository {
       );
     this.projectId = projectId;
     this.role = role;
+    this.businessAccess = resolveBusinessAccess(user, projectId);
     const [tasks, feedback, decisions, phases, reviews, replies] = results.map(
       (r) => r.data!,
     );

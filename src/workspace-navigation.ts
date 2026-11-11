@@ -1,7 +1,7 @@
-import { platformRoutes } from "./platform-screen-catalog";
 import { practicalAreas, areaFor, isWorkflowPage, workflowView, practicalHome, topicPages } from "./practical-workspace";
 import type { State } from "./model";
 import { workstreams } from "./workstream-overview";
+import { catalog } from "./administration-catalog";
 const esc = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -78,12 +78,12 @@ export function departmentFor(page: string) {
   );
 }
 export const workspacePages = [...new Set([
+  ...catalog.map(screen => screen.page),
   "내 계정", "계정 생성", "프로젝트 권한 안내", "안내",
   "공동 교육일지 DEV", // 이전 링크 호환용. 기본 메뉴에는 노출하지 않습니다.
   ...practicalAreas.flatMap(area => [area.home, ...area.children]),
   ...Object.keys(topicPages),
   ...departments.flatMap(department => [department.home, ...department.children]),
-  ...Object.values(platformRoutes),
 ])];
 export function workspaceNavigation(page: string): string {
  const area = areaFor(page);

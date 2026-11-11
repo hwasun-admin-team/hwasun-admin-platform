@@ -1,17 +1,34 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 export async function goTo(page: Page, name: string) {
   const mobile = page.locator("#workspace-route");
   if (await mobile.isVisible()) {
     await mobile.selectOption(name);
     await page.locator("#workspace-go").click();
-  } else {
-    const direct = page.locator(`[data-go="${name}"]`).first();
-    if (await direct.isVisible()) await direct.click();
-    else {
-      await page.locator("#platform-page-search").fill(name);
-      await page.getByRole("button", {name:"선택한 화면으로 이동",exact:true}).click();
-    }
+    return;
   }
+
+  // Prefer a control already visible to the user. The first data-go match may
+  // now live inside the collapsed legacy-workflow menu.
+  const target = `[data-go=${JSON.stringify(name)}]`;
+  const visible = page.locator(`${target}:visible`).first();
+  if (await visible.isVisible()) {
+    await visible.click();
+    return;
+  }
+
+  const legacy = page.locator(".admin-legacy-menu");
+  if (await legacy.locator(target).count()) {
+    const summary = legacy.locator("summary");
+    await expect(summary).toBeVisible();
+    if ((await legacy.getAttribute("open")) === null) await summary.click();
+    await legacy.locator(target).first().click();
+    return;
+  }
+
+  const search = page.locator("#admin-menu-search");
+  await expect(search).toBeVisible();
+  await search.fill(name);
+  await page.locator(`#admin-search-results [data-search-page=${JSON.stringify(name)}]`).click();
 }
 export async function revealAccount(page: Page) {
   if (!(await page.locator(".auth-panel").count()))
@@ -21,5 +38,9 @@ export async function chooseProject(page: Page, id: string) {
   const previous = new URL(page.url()).searchParams.get("view");
   await revealAccount(page);
   await page.getByLabel("프로젝트 선택").selectOption(id);
+  // Selection clears the old project until its membership and data finish
+  // loading. Wait for the confirmed selection before navigating a fresh shell.
+  await expect(page.locator("#project-select")).toHaveValue(id);
+  await expect(page.locator("#reload-data")).toBeEnabled();
   if (previous && previous !== "account" && previous !== "signup") await page.goBack();
 }

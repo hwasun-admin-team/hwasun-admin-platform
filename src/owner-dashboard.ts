@@ -29,7 +29,8 @@ export function ownerDashboard(
   const tasks = visible ? state.tasks : [],
     feedback = visible ? state.feedback : [],
     decisions = visible ? state.decisions : [];
-  const blocked = tasks.filter((t) => t.blocked.trim()),
+  const unfinished = tasks.filter((t) => t.status !== "완료"),
+    blocked = tasks.filter((t) => t.blocked.trim()),
     reviewing = tasks.filter((t) => t.status === "검수"),
     pending = decisions.filter((d) => !d.resolved),
     unanswered = feedback.filter((f) => f.status !== "완료");
@@ -46,6 +47,7 @@ export function ownerDashboard(
     ? [...new Set([...(state.phases ?? []), ...tasks.map((t) => t.phase)])]
     : [];
   return `<h1>관리 현황</h1><p>${cloudMode ? (connected ? "현재 프로젝트에서 조회한 공용 자료입니다." : "로그인·프로젝트 연결을 확인한 뒤 현황을 볼 수 있습니다.") : "가상자료 체험 현황입니다. 실제 회원·배포 상태가 아닙니다."} 전체 관리자는 현재 프로젝트의 진행을 조정합니다.</p>
+ <p class="manager-queue-shortcut"><button type="button" data-task-queue="unfinished" aria-label="미완료 개발 작업 보기" ${visible ? "" : "disabled"}>미완료 개발 작업 · ${visible ? `${unfinished.length}개 보기 →` : "조회 전"}</button></p>
  <section aria-label="지금 확인할 일" class="manager-metrics">
  <button class="manager-metric metric-blocked" data-task-queue="blocked"><span>막힌 작업</span><strong>${n(blocked.length)}</strong><small>원인 확인·담당자와 조율 →</small></button>
  <button class="manager-metric metric-review" data-task-queue="review"><span>검수 대기</span><strong>${n(reviewing.length)}</strong><small>작업실에서 결과 확인 →</small></button>
