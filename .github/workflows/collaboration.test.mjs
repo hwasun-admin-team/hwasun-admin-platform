@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const workflow = readFileSync(new URL("./collaboration.yml", import.meta.url), "utf8");
+const workflow = readFileSync(new URL("./collaboration.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const blocks = [...workflow.matchAll(/node --input-type=module <<'NODE'\n([\s\S]*?)\n\s+NODE/g)]
   .map((match) => match[1].split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n"));
 

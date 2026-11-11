@@ -113,7 +113,7 @@ export async function packageSite({ archive, settings, githubSha, root = process
   const files = await staticFiles(directory);
   await mkdir(dirname(archive),{recursive:true});
   exec('tar',['-czf',archive,'--','.openai/hosting.json','dist'],'Static archive');
-  const entries = exec('tar',['-tzf',archive],'Archive verification').split('\n');
+  const entries = exec('tar',['-tzf',archive],'Archive verification').split(/\r?\n/);
   if (!entries.includes('.openai/hosting.json') || !entries.includes('dist/index.html') || entries.some(name=>name!=='.openai/hosting.json'&&!name.startsWith('dist/'))) stop('Archive contains unexpected paths.');
   const archiveBytes = await readFile(archive);
   await unchanged();
