@@ -27,7 +27,9 @@ type Draft = {
 const today = new Date();
 let year = today.getFullYear();
 let semester = today.getMonth() >= 7 ? 2 : 1;
-let visibleDay = "";
+// Keep an explicit choice while moving between terms. On a narrow first visit,
+// show one readable weekday instead of shrinking fifteen room columns.
+let visibleDay: string | null = null;
 const drafts = new Map<string, Draft>();
 
 function storageKey() {
@@ -183,6 +185,12 @@ export function bindTimetable(render: () => void) {
     form.querySelector("table")!.classList.toggle("timetable-one-day", visibleDay !== "");
     form.querySelector<HTMLElement>(".timetable-scroll")!.scrollLeft = 0;
   };
+  if (visibleDay === null) {
+    const weekday = today.getDay() - 1;
+    visibleDay = window.matchMedia("(max-width: 600px)").matches
+      ? String(weekday >= 0 && weekday < weekdays.length ? weekday : 0)
+      : "";
+  }
   daySelect.value = visibleDay;
   daySelect.onchange = filterDay;
   filterDay();

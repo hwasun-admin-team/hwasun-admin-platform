@@ -1,3 +1,4 @@
+import { platformRoutes } from "./platform-screen-catalog";
 import { practicalAreas, areaFor, isWorkflowPage, workflowView, practicalHome, topicPages } from "./practical-workspace";
 import type { State } from "./model";
 import { workstreams } from "./workstream-overview";
@@ -82,6 +83,7 @@ export const workspacePages = [...new Set([
   ...practicalAreas.flatMap(area => [area.home, ...area.children]),
   ...Object.keys(topicPages),
   ...departments.flatMap(department => [department.home, ...department.children]),
+  ...Object.values(platformRoutes),
 ])];
 export function workspaceNavigation(page: string): string {
  const area = areaFor(page);

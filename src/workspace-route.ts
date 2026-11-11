@@ -1,3 +1,4 @@
+import { platformRoutes } from "./platform-screen-catalog";
 import { authCallbackContext } from "./auth-callback";
 export const viewRoutes: Record<string, string> = {
   home: "안내",
@@ -34,6 +35,10 @@ export const viewRoutes: Record<string, string> = {
   briefing: "설명회 · 참여 분야",
   "collaboration-demo": "분야별 공동개발",
 };
+// Existing canonical URLs keep their precedence; the design adds aliases.
+for (const [route, page] of Object.entries(platformRoutes)) {
+  if (!Object.hasOwn(viewRoutes, route)) viewRoutes[route] = page;
+}
 export function pageFromUrl(href: string): string {
   const value = new URL(href).searchParams.get("view") || "home";
   return Object.hasOwn(viewRoutes, value) ? viewRoutes[value] : "안내";

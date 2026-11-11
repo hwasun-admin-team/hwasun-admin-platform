@@ -6,7 +6,7 @@ test("DB configuration missing: fail closed without copying browser demo data", 
   await page.goto("/");
   await expect(page.locator("#notice")).toContainText("publishable 키");
   await expect(page.locator(".demo-banner")).toContainText(
-    "연결/로그인 확인 필요",
+    "통합 행정망",
   );
   await goTo(page, "작업 보드");
   await expect(page.locator(".work")).toHaveCount(0);

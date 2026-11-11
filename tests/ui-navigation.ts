@@ -4,7 +4,14 @@ export async function goTo(page: Page, name: string) {
   if (await mobile.isVisible()) {
     await mobile.selectOption(name);
     await page.locator("#workspace-go").click();
-  } else await page.locator(`[data-go="${name}"]`).first().click();
+  } else {
+    const direct = page.locator(`[data-go="${name}"]`).first();
+    if (await direct.isVisible()) await direct.click();
+    else {
+      await page.locator("#platform-page-search").fill(name);
+      await page.getByRole("button", {name:"선택한 화면으로 이동",exact:true}).click();
+    }
+  }
 }
 export async function revealAccount(page: Page) {
   if (!(await page.locator(".auth-panel").count()))

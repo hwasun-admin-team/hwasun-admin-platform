@@ -65,3 +65,9 @@
 .timetable-period input { min-height: 0; padding: .1rem 0; }
 .timetable-period input::-webkit-calendar-picker-indicator { display: none; }
 .timetable td input { min-height: 24px; }
+@media (max-width: 600px) {
+  .timetable table.timetable-one-day td input,
+  .timetable table.timetable-one-day .timetable-period input { font-size: 16px; min-height: 36px; }
+  .timetable table.timetable-one-day thead th,
+  .timetable table.timetable-one-day .timetable-period { font-size: 13px; }
+}

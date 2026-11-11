@@ -36,9 +36,8 @@ test("all practical areas expose scoped capabilities, timeline panels, active co
     if (await page.locator("#workspace-route").isVisible())
       await expect(page.locator("#workspace-route")).toHaveValue(home);
     else
-      await expect(
-        page.locator(`.practical-nav > [data-go="${home}"]`),
-      ).toHaveAttribute("aria-current", "page");
+      await expect(page.locator(".platform-sidebar .platform-nav-item.is-active")).toHaveCount(1);
+      await expect(page.locator(".platform-sidebar .platform-nav-item.is-active")).toHaveAttribute("aria-current", /^(page|location)$/);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -124,22 +123,18 @@ test("home separates operational design from development data and retains workin
   page,
 }) => {
   await page.goto("/");
-  await expect(page.locator(".practical-grid > button")).toHaveCount(7);
-  await expect(page.locator(".practical-grid > button").first()).toContainText(
-    "예산·회계",
-  );
-  await expect(page.locator(".home-guidance")).toContainText(
-    "연결되지 않았습니다",
-  );
-  await expect(page.locator(".development-counts")).toContainText("개발 작업");
-  await page.locator('.home-development [data-go="AI 공동개발 시작"]').click();
+  await expect(page.locator(".platform-launch-card")).toHaveCount(3);
+  await expect(page.locator(".platform-launch-card").first()).toContainText("교육일지 작업실");
+  await expect(page.locator(".platform-account-strip")).toContainText("공동 보관함");
+  await expect(page.locator(".platform-collaboration-panel")).toContainText("개발 참여 권한");
+  await page.locator('.platform-collaboration-panel [data-go="AI 공동개발 시작"]').click();
   await expect(
     page.getByRole("heading", { name: "AI 공동개발 시작", exact: true }),
   ).toBeVisible();
   await goTo(page, "결재 업무실");
   await page.locator('.workflow-actions [data-go="전자결재 체험"]').click();
   await expect(page.locator(".approval-demo")).toBeVisible();
-  await expect(page.locator(".area-tabs [aria-current=page]")).toHaveText(
+  await expect(page.locator(".platform-practice-links [aria-current=page]")).toHaveText(
     "전자결재 체험",
   );
 });
@@ -164,8 +159,8 @@ test("mobile pending destination is cleared by document links, page links and hi
   await page.locator(".brand").click();
   await expect(menu).toHaveValue("안내");
   await pendingBudget();
-  await page.locator('.practical-grid [data-go="교육 업무실"]').click();
-  await expect(menu).toHaveValue("교육 업무실");
+  await page.locator('.platform-launch-card [data-go="교육일지 작업실"]').click();
+  await expect(menu).toHaveValue("교육일지 작업실");
   await pendingBudget();
   await page.locator('.area-tabs [data-go="교육생·배정"]').click();
   await expect(menu).toHaveValue("교육생·배정");
@@ -174,18 +169,17 @@ test("mobile pending destination is cleared by document links, page links and hi
   await expect(menu).toHaveValue("샘플 검토");
 });
 
-test("midpoint plan leads to education and budget guides without claiming completed business functions", async ({ page }) => {
+test("platform home connects scoped guides without claiming business records are complete", async ({ page }) => {
   await page.goto("/");
-  const checkpoint = page.locator(".project-checkpoint");
-  await expect(checkpoint).toContainText("업무 기능 구현 예정");
-  await expect(checkpoint).toContainText("실제 참여 확인 필요");
-  await expect(checkpoint.locator(".first-workflow")).toHaveCount(2);
+  await expect(page.locator(".platform-home-page")).toContainText("이어질 업무 공간");
+  await page.locator('.platform-home-page [data-go="월중계획·행사"]').click();
+  await expect(page.locator(".platform-empty-panel")).toContainText("조회하거나 저장하지 않습니다");
+  await goTo(page, "AI 공동개발 시작");
   await expect(page.locator(".collaboration-role-grid article")).toHaveCount(3);
-  await checkpoint.getByRole("button", { name: "교육 흐름 살펴보기" }).click();
+  await goTo(page, "교육 업무실");
   await expect(page).toHaveURL(/view=education/);
   await expect(page.locator(".capability-state")).toContainText("실무 데이터 미연결");
-  await page.goBack();
-  await checkpoint.getByRole("button", { name: "예산 흐름 살펴보기" }).click();
+  await goTo(page, "예산 업무실");
   await expect(page).toHaveURL(/view=budget/);
   await expect(page.locator(".pending-capabilities")).toContainText("미구현");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

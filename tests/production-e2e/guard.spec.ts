@@ -4,7 +4,7 @@ test("production rejects missing DB config even when demo mode is requested", as
   page,
 }) => {
   await page.goto("/?mode=demo");
-  await expect(page.locator(".demo-banner")).toContainText("개발 DB 모드");
+  await expect(page.locator(".demo-banner")).toContainText("통합 행정망");
   await expect(page.locator("#notice")).toContainText("publishable 키");
   await expect(page.locator(".account-state")).toHaveText("방문자");
   await expect(page.getByLabel("체험 이름")).toHaveCount(0);
