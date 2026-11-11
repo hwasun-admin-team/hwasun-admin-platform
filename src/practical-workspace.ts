@@ -111,7 +111,7 @@ export const practicalAreas: Area[] = [
     icon: "▤",
     purpose:
       "실제 교육일지 문서를 보관하고 양식 그대로 편집하며 원본과 수정 이력을 구분합니다.",
-    children: ["교육일지 작업실", "교육생·배정", "샘플 검토"],
+    children: ["교육과정", "시간표", "교육일지 작업실", "교육생·배정", "샘플 검토"],
     starts: ["education", "templates"],
     keywords: ["교육일지", "사진", "A4"],
     steps: [

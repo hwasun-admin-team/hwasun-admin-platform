@@ -1,0 +1,60 @@
+.curriculum { min-width: 0; max-width: 100%; }
+.curriculum-term { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+.curriculum-term label, .curriculum-fields label { display: grid; gap: .3rem; margin: 0; }
+.curriculum-term input, .curriculum-term select, .curriculum-term button,
+.curriculum-fields input, .curriculum-fields select { margin: 0; min-width: 0; }
+.curriculum-term input[name="year"] { width: 7rem; }
+.curriculum-storage, .curriculum-card p { font-size: .85rem; line-height: 1.6; color: #46616a; }
+#curriculum-notice { min-height: 1.5rem; }
+.curriculum-card { padding: 1rem; margin: 1rem 0; border: 1px solid #c4d2d3; border-radius: .65rem; background: #fff; }
+.curriculum-card h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
+.curriculum-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(155px,1fr)); gap: .75rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.curriculum-form-actions { grid-column: 1/-1; display: flex; gap: .5rem; }
+.curriculum-empty { padding: 1rem; background: #edf4f1; border-radius: .5rem; }
+.curriculum-table-wrap { overflow-x: auto; }
+.curriculum-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .85rem; }
+.curriculum-table caption { text-align: left; margin-bottom: .65rem; color: #46616a; }
+.curriculum-table th, .curriculum-table td { padding: .65rem; border-bottom: 1px solid #c4d2d3; vertical-align: top; }
+.curriculum-table th { background: #e7efec; white-space: nowrap; }
+.curriculum-table small { color: #46616a; }
+.curriculum-table button { display: block; margin: 0 0 .4rem; padding: .35rem .5rem; font-size: .8rem; white-space: nowrap; }
+.curriculum-plan { margin-top: 1.5rem; line-height: 1.7; }
+.curriculum-plan summary { cursor: pointer; font-weight: 700; }
+#curriculum-document-preview { margin-top: 1.5rem; }
+.payment-preview-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-bottom: 1rem; }
+.payment-preview-controls h2, .payment-preview-controls p { width: 100%; margin: 0; }
+.payment-preview-controls p { font-size: .85rem; color: #46616a; }
+.payment-preview-controls label { display: grid; gap: .3rem; margin: 0; }
+.payment-preview-controls select, .payment-preview-controls button { margin: 0; }
+.payment-a4 { box-sizing: border-box; width: min(100%,190mm); min-height: 277mm; margin: 0 auto; padding: 6mm; border: 1px solid #aab7bb; background: white; color: black; font-size: 9pt; line-height: 1.4; }
+.payment-a4 h2 { text-align: center; font-size: 16pt; margin: 4mm 0; color: black; }
+.payment-letterhead { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 7pt; gap: 2mm; }
+.payment-identification { margin: 2mm 0; }
+.payment-a4 table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 6.7pt; }
+.payment-a4 th, .payment-a4 td { height: 5.2mm; padding: .5mm; border: .2mm solid #333; text-align: center; overflow-wrap: anywhere; }
+.payment-a4 thead th, .payment-total { background: #eee; }
+.payment-layout-note { font-size: 7pt; }
+.lecture-confirmation { margin-top: 6mm; padding: 2mm 4mm; border: .3mm solid black; }
+.lecture-confirmation dl { margin: 3mm 0; }
+.lecture-confirmation dl > div { display: grid; grid-template-columns: 24mm 1fr; margin-bottom: 1.2mm; }
+.lecture-confirmation dt { font-weight: normal; }
+.lecture-confirmation dd { margin: 0; overflow-wrap: anywhere; }
+.payment-consent { font-size: 7pt; margin: 3mm 0; }
+.payment-signature { text-align: center; line-height: 2; margin: 2mm 0; }
+.lecture-confirmation h3 { text-align: center; font-size: 13pt; margin: 2mm 0; }
+@page payment-sheet { size: A4 portrait; margin: 10mm; }
+@media print {
+  body.printing-payment-sheet { margin: 0; background: white; }
+  body.printing-payment-sheet #app > :not(.workspace-shell),
+  body.printing-payment-sheet .workspace-shell > :not(.workspace-surface),
+  body.printing-payment-sheet .workspace-surface > :not(#main),
+  body.printing-payment-sheet #main > :not(.curriculum),
+  body.printing-payment-sheet .curriculum > :not(#curriculum-document-preview),
+  body.printing-payment-sheet .payment-preview-controls { display: none !important; }
+  body.printing-payment-sheet .workspace-shell,
+  body.printing-payment-sheet .workspace-surface,
+  body.printing-payment-sheet #main,
+  body.printing-payment-sheet .curriculum,
+  body.printing-payment-sheet #curriculum-document-preview { display: block; padding: 0; margin: 0; border: 0; width: auto; max-width: none; min-height: 0; }
+  body.printing-payment-sheet .payment-a4 { page: payment-sheet; width: 190mm; height: 276mm; min-height: 0; margin: 0; padding: 0; border: 0; break-inside: avoid; }
+}

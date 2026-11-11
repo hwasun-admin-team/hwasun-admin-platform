@@ -1,0 +1,67 @@
+.timetable { max-width: 100%; }
+.timetable h1 { margin: 0 0 1rem; }
+.timetable-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem .8rem; }
+.timetable-controls label { display: grid; gap: .25rem; margin: 0; }
+.timetable-controls input,
+.timetable-controls select,
+.timetable-controls button { margin: 0; }
+.timetable-controls input[name="year"] { width: 7rem; }
+.timetable-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: .75rem;
+  margin: 1.5rem 0 .75rem;
+}
+.timetable-heading h2 { margin: 0; }
+.timetable-scroll {
+  overflow: hidden;
+  border: 1px solid #c4d2d3;
+  border-radius: .65rem;
+  background: white;
+}
+.timetable table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.timetable table.timetable-one-day { min-width: 0; }
+.timetable th,
+.timetable td { padding: .15rem; border-right: 1px solid #c4d2d3; border-bottom: 1px solid #c4d2d3; }
+.timetable [hidden] { display: none; }
+.timetable th:last-child,
+.timetable td:last-child { border-right: 0; }
+.timetable tr:last-child > td,
+.timetable tbody tr:last-child > th { border-bottom: 0; }
+.timetable thead th { text-align: center; color: #19333c; }
+.timetable thead tr:first-child th { border-bottom: 1px solid #c4d2d3; }
+.timetable-weekday { background: #dce9e8; }
+.timetable th[rowspan],
+.timetable tbody th {
+  position: sticky;
+  left: 0;
+  width: 4.8rem;
+  z-index: 1;
+  background: #eef3f2;
+}
+.timetable-room-1 { background: #f7e7e4; }
+.timetable-room-2 { background: #e3eff8; }
+.timetable-room-3 { background: #f8f0d7; }
+.timetable-lunch td { background: #f7faf9; }
+.timetable td input,
+.timetable-period input {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  margin: .2rem 0;
+  padding: .15rem .1rem;
+  font-size: clamp(7px,.72vw,12px);
+  background: #fff;
+}
+.timetable-scroll:focus-visible { outline: 2px solid #126e60; outline-offset: 2px; }
+.timetable-save { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .85rem; }
+.timetable-save p,
+#timetable-status { margin: 0; font-size: .88rem; color: #445f65; }
+#timetable-status { min-height: 1.5rem; margin-top: .35rem; }
+.timetable thead th { font-size: clamp(6px,.68vw,11px); overflow-wrap: anywhere; }
+.timetable-period { font-size: clamp(8px,.72vw,12px); }
+.timetable-period input { min-height: 0; padding: .1rem 0; }
+.timetable-period input::-webkit-calendar-picker-indicator { display: none; }
+.timetable td input { min-height: 24px; }
