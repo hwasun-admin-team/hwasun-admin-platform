@@ -5,7 +5,7 @@ const esc = (value: string): string => value.replace(/[&<>"']/g, (character) => 
 })[character]!);
 
 // These views already have real controllers. Leave their content and event binding intact.
-const existingScreenIds = new Set(["AUTH-01", "EDU-01", "EDU-03", "EDU-06", "EDU-08", "EDU-09", "DEV-01", "DEV-02", "DEV-03", "DOC-05"]);
+const existingScreenIds = new Set(["AUTH-01", "EDU-01", "EDU-02", "EDU-03", "EDU-04", "OPS-03", "EDU-06", "EDU-08", "EDU-09", "DEV-01", "DEV-02", "DEV-03", "DOC-05"]);
 
 interface AvailableLink {
   page: string;

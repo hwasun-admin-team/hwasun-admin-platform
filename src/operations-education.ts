@@ -1,0 +1,238 @@
+import type { OpsCommand, OpsEnrollment, OpsEntityMap, OpsLearner, OpsProgram, OpsRecord, OpsSnapshot, OpsViewState, OpsWorkspacePort } from "./operations-types";
+import { enrolledCount, parseOpsCommand, sourcePrograms } from "./operations-model";
+import { providedProgramSource } from "./foundation-program-source";
+import "./operations-education.css";
+
+export type EducationOperationsPage = "교육과정" | "교육생" | "수강배정" | "시간표";
+type EducationEntity = "program" | "learner" | "enrollment";
+type Draft = { [K in EducationEntity]: { entity: K; id: string; expectedRevision: number; data: OpsEntityMap[K]; initial: string; requestId: string; submitted: string; comparison?: OpsRecord<K> } }[EducationEntity];
+type DisplayProgram = { id: string; revision: number; data: OpsProgram; preview: boolean };
+const escape = (value: unknown): string => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const weekdays = ["", "월", "화", "수", "목", "금"];
+const enrollmentLabels = { active: "배정", waitlisted: "대기", withdrawn: "철회" };
+const clone = <T>(value: T): T => structuredClone(value);
+const entityForPage = (page: EducationOperationsPage): EducationEntity => page === "교육생" ? "learner" : page === "수강배정" ? "enrollment" : "program";
+const labelForEntity = { program: "프로그램", learner: "교육생", enrollment: "수강배정" };
+
+/** One education editor over the shared server snapshot. It never persists personal drafts to browser storage. */
+export class EducationOperationsWorkspace {
+  private root: HTMLElement | null = null;
+  private page: EducationOperationsPage = "교육과정";
+  private drafts = new Map<string, Draft>();
+  private selected: Partial<Record<EducationEntity, string>> = {};
+  private generation = 0;
+  private saving = false;
+  private focusMemory: { id: string; name: string; start: number | null; end: number | null } | null = null;
+  private notice = "";
+  private search = "";
+  private year = "2026";
+  private semester = "2";
+  private day = "";
+  private active = "all";
+  private lastProject = "";
+  constructor(private readonly port: OpsWorkspacePort) {
+    port.subscribe(() => {
+      const state = port.state();
+      if (state.snapshot && this.lastProject && state.snapshot.projectId !== this.lastProject) this.resetPrivate();
+      if (state.snapshot) this.lastProject = state.snapshot.projectId;
+      if (state.phase === "denied" || state.phase === "disconnected") {
+        if (this.lastProject) this.resetPrivate();
+        this.lastProject = "";
+      }
+      this.paint();
+    });
+  }
+  get mounted(): boolean { return !!this.root?.isConnected; }
+  get hasPendingWork(): boolean { return this.saving || [...this.drafts.values()].some(draft => JSON.stringify(draft.data) !== draft.initial || !!draft.submitted); }
+  leave(): boolean {
+    if (this.saving || this.port.state().busy) { this.notice = "저장 결과를 확인한 뒤 화면을 이동해 주세요."; this.paint(); return false; }
+    this.root = null; this.focusMemory = null;
+    return true;
+  }
+  clearPrivate() { this.resetPrivate(); this.lastProject = ""; this.paint(); }
+  private resetPrivate() { this.generation++; this.drafts.clear(); this.selected = {}; this.saving = false; this.notice = ""; this.search = ""; this.focusMemory = null; }
+  view(page: EducationOperationsPage): string { this.page = page; return `<section id="operations-education" class="operations-education" aria-label="${page} 공동 원장">${this.content()}</section>`; }
+  mount(host: HTMLElement, page: EducationOperationsPage) { this.root = host; this.page = page; host.classList.add("operations-education"); this.paint(); }
+  private verified(state = this.port.state()): state is OpsViewState & { snapshot: OpsSnapshot } { return state.phase === "ready" && !!state.snapshot; }
+  private currentDraft(): Draft | undefined { const key = this.selected[entityForPage(this.page)]; return key ? this.drafts.get(key) : undefined; }
+  private records<K extends EducationEntity>(entity: K): OpsRecord<K>[] {
+    const snapshot = this.port.state().snapshot;
+    return (snapshot ? entity === "program" ? snapshot.programs : entity === "learner" ? snapshot.learners : snapshot.enrollments : []) as OpsRecord<K>[];
+  }
+  private outcome(): string { return String((this.port.state() as OpsViewState & { mutationOutcome?: string }).mutationOutcome || ""); }
+  private frozen(): boolean { return this.saving || this.port.state().busy || this.outcome() === "uncertain"; }
+  private programRows(): DisplayProgram[] {
+    const state = this.port.state();
+    return this.verified(state) ? state.snapshot.programs.map(row => ({ ...row, preview: false })) : sourcePrograms().map((data, index) => ({ id: data.sourceId || `source-${index}`, revision: 0, data, preview: true }));
+  }
+  private selectedPrograms(): DisplayProgram[] {
+    const year = Number(this.year), semester = Number(this.semester), search = this.search.trim().toLocaleLowerCase("ko-KR");
+    return this.programRows().filter(row => (!this.year || row.data.academicYear === year) && (!this.semester || row.data.semester === semester)
+      && (!this.day || row.data.weekday === Number(this.day))
+      && (this.page === "시간표" ? row.data.active : this.active === "all" || row.data.active === (this.active === "active"))
+      && (!search || [row.data.title, row.data.category, row.data.room, row.data.instructorName, row.data.sourceId || ""].join(" ").toLocaleLowerCase("ko-KR").includes(search)))
+      .sort((a, b) => a.data.weekday - b.data.weekday || a.data.startTime.localeCompare(b.data.startTime) || a.data.room.localeCompare(b.data.room, "ko") || a.data.title.localeCompare(b.data.title, "ko") || a.id.localeCompare(b.id));
+  }
+  private content(): string {
+    const state = this.port.state(), ready = this.verified(state), draft = this.currentDraft();
+    const description = this.page === "교육과정" ? "프로그램을 한 줄씩 확인하고 수정합니다. 이 표와 시간표·수강배정은 같은 공동 저장값을 사용합니다."
+      : this.page === "시간표" ? "교육과정의 활성 프로그램 편성과 실제 수강배정을 함께 확인합니다. 편성을 수정하면 교육과정에도 반영됩니다."
+      : this.page === "교육생" ? "교육생을 등록하고 수정합니다. 기관 번호는 최초 저장할 때 부여되며 이름이 같아도 번호로 구분합니다."
+      : "등록된 교육생과 프로그램을 연결하고 배정 기간·상태를 수정합니다. 이수 판정은 별도로 보류합니다.";
+    const draftCount = [...this.drafts.values()].filter(value => JSON.stringify(value.data) !== value.initial || value.submitted).length;
+    const addLabel = this.page === "시간표" ? "프로그램 추가" : `${labelForEntity[entityForPage(this.page)]} 등록`;
+    return `<header class="oe-heading"><div><p class="eyebrow">EDUCATION OPERATIONS</p><h1>${this.page}</h1><p>${description}</p></div><div class="oe-actions"><button type="button" id="oe-refresh" ${state.busy || this.saving || state.phase === "disconnected" ? "disabled" : ""}>공동 저장값 다시 읽기</button>${ready ? `<button type="button" id="oe-new" class="primary" ${this.frozen() ? "disabled" : ""}>${addLabel}</button>` : '<button type="button" data-go="내 계정">로그인·프로젝트 확인</button>'}</div></header>
+      <p class="oe-status" role="status" aria-live="polite">${escape(this.notice || state.message || "로그인과 운영자 권한을 확인해 주세요.")}</p>
+      ${ready ? '<p class="oe-scope-note">현재 프로젝트의 공동 원장입니다. 저장 완료는 서버 확인 후 표시하며, 다른 운영자의 수정과 충돌하면 현재 입력을 보존합니다. 교육생 QR 발급·출결 스캔은 아직 활성화하지 않았습니다.</p>' : `<aside class="oe-callout">${state.phase === "loading" ? "운영 권한을 확인하고 있습니다. 개인 자료는 확인 전 표시하지 않습니다." : "교육생·수강배정은 로그인과 운영자 권한 확인 후 이용합니다."}${["교육과정", "시간표"].includes(this.page) ? " 아래 목록은 제공된 비개인 원본 대조용이며, 공동 원장 등록·수정 결과가 아닙니다." : ""}</aside>`}
+      ${draftCount && ready ? `<details class="oe-drafts"><summary>이 창에서 보관 중인 편집 ${draftCount}개</summary><p>페이지를 이동해도 입력은 이 창에 남습니다. 계정·프로젝트를 바꾸거나 창을 닫으면 지워집니다. 다른 업무의 입력은 해당 화면에서 이어서 열 수 있습니다.</p>${[...this.drafts.entries()].filter(([, value]) => value.entity === entityForPage(this.page) && (JSON.stringify(value.data) !== value.initial || value.submitted)).map(([key, value]) => `<button type="button" data-oe-draft="${escape(key)}" ${this.frozen() ? "disabled" : ""}>${labelForEntity[value.entity]} · ${escape(this.draftLabel(value))}</button>`).join("")}</details>` : ""}
+      ${!ready && draft?.submitted && this.outcome() === "uncertain" ? '<aside class="oe-callout"><p>저장 결과가 미확인입니다. 보호된 입력은 이 창에 숨겨 보관하고 있습니다.</p><button type="button" id="oe-retry">같은 저장 요청으로 결과 확인</button></aside>' : ""}
+      ${ready && draft ? this.form(draft) : ""}
+      ${this.page === "교육과정" || this.page === "시간표" ? this.programTable(ready) : !ready ? '<div class="oe-empty">보호된 교육생·배정 자료를 불러오지 않았습니다.</div>' : this.page === "교육생" ? this.learnerTable(state.snapshot!) : this.enrollmentTable(state.snapshot!)}
+      <p class="oe-footnote">시간표의 요일·시간은 프로그램 편성입니다. 승인된 학사일정 확인 전 실제 수업 회차를 생성하지 않으며 출석 인정·이수·강사료를 자동 계산하지 않습니다.</p>${["교육과정", "시간표"].includes(this.page) ? `<p class="oe-footnote"><a href="?view=${this.page === "시간표" ? "timetable" : "curriculum"}&amp;tool=browser">기존 강의 서식·브라우저 도구 열기</a> · 별도 브라우저 저장 도구이며 공동 원장으로 자동 이동하지 않습니다.</p>` : ""}`;
+  }
+  private filters(status = false): string {
+    return `<div class="oe-filters"><label>목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="이름·프로그램·기관 번호 검색"></label>${["교육과정", "시간표"].includes(this.page) ? `<label>학년도<input id="oe-year" type="number" min="1900" max="2200" value="${escape(this.year)}"></label><label>학기<select id="oe-semester"><option value="">전체</option><option value="1" ${this.semester === "1" ? "selected" : ""}>1학기</option><option value="2" ${this.semester === "2" ? "selected" : ""}>2학기</option></select></label><label>요일<select id="oe-day"><option value="">전체</option>${weekdays.slice(1).map((day, index) => `<option value="${index + 1}" ${this.day === String(index + 1) ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>${status ? `<label>활성 설정<select id="oe-active"><option value="all" ${this.active === "all" ? "selected" : ""}>전체</option><option value="active" ${this.active === "active" ? "selected" : ""}>활성</option><option value="inactive" ${this.active === "inactive" ? "selected" : ""}>비활성 이력</option></select></label>` : ""}` : ""}</div>`;
+  }
+  private programTable(ready: boolean): string {
+    const rows = this.selectedPrograms(), all = this.programRows(), snapshot = this.port.state().snapshot;
+    const provenance = !ready ? `<p class="oe-provenance">${escape(providedProgramSource.provenance.label)} · 제공 revision ${escape(providedProgramSource.provenance.revision)} · 원본 ${all.length}개 · 활성 ${all.filter(row => row.data.active).length}개 · 비활성 ${all.filter(row => !row.data.active).length}개. 실제 수업 실시를 뜻하지 않습니다.</p>` : "";
+    return `<section class="oe-card"><div class="oe-list-heading"><h2>${this.page === "시간표" ? "프로그램에서 연결한 편성" : ready ? "등록된 교육프로그램" : "제공된 2학기 프로그램 원본"}</h2><span>${rows.length}개 표시 / ${all.length}개 ${ready ? "등록" : "원본"}</span></div>${provenance}${this.filters(this.page === "교육과정")}<div class="oe-table-scroll" tabindex="0" aria-label="교육프로그램 요약 표"><table class="oe-program-table"><caption>${this.page === "시간표" ? "활성 프로그램의 요일·시간 편성과 수강배정" : "교육프로그램별 한 줄 요약"}</caption><thead><tr><th scope="col">프로그램·분야</th><th scope="col">학기</th><th scope="col">요일·시간·지정일</th><th scope="col">강의실</th><th scope="col">담당 강사</th><th scope="col">배정 / 정원</th><th scope="col">활성 설정</th><th scope="col">수정</th></tr></thead><tbody>${rows.map(row => `<tr data-oe-program="${escape(row.id)}" ${row.preview ? 'data-source-preview="true"' : ""}><th scope="row">${escape(row.data.title)}<small>${escape(row.data.category || "분야 미입력")}</small><code>${escape(row.data.sourceId || row.id)}</code></th><td>${row.data.academicYear}년 ${row.data.semester}학기</td><td>${weekdays[row.data.weekday]}요일 ${escape(row.data.startTime)}–${escape(row.data.endTime)}<small>${row.data.scheduleMode === "specific_dates" ? `지정 날짜만 · ${escape(row.data.sessionDates.join(", "))}` : "요일 편성 · 회차 미확정"}</small></td><td>${escape(row.data.room || "미입력")}</td><td>${escape(row.data.instructorName || "미연결")}</td><td>${ready && snapshot ? enrolledCount(snapshot, row.id) : "—"} / ${row.data.capacity === null ? "근거 확인 전" : row.data.capacity}</td><td>${row.data.active ? "활성" : "비활성 이력"}</td><td>${ready ? `<button type="button" data-oe-edit="program" data-oe-id="${escape(row.id)}" ${this.frozen() ? "disabled" : ""}>수정</button><small>저장 버전 ${row.revision}</small>` : "원본 대조용"}</td></tr>`).join("") || '<tr><td colspan="8">조건에 맞는 프로그램이 없습니다.</td></tr>'}</tbody></table></div></section>`;
+  }
+  private learnerTable(snapshot: OpsSnapshot): string {
+    const search = this.search.trim().toLocaleLowerCase("ko-KR");
+    const rows = snapshot.learners.filter(row => !search || [row.data.name, row.data.institutionNumber, row.data.phone].join(" ").toLocaleLowerCase("ko-KR").includes(search)).sort((a, b) => a.data.name.localeCompare(b.data.name, "ko") || a.data.institutionNumber.localeCompare(b.data.institutionNumber));
+    return `<section class="oe-card"><div class="oe-list-heading"><h2>등록 교육생</h2><span>${rows.length}명 표시 / ${snapshot.learners.length}명 등록</span></div>${this.filters()}<div class="oe-table-scroll" tabindex="0" aria-label="교육생 표"><table><caption>기관 번호로 구분하는 교육생</caption><thead><tr><th>교육생·기관 번호</th><th>연락처</th><th>보호자·연락처</th><th>현재 배정</th><th>상태</th><th>수정</th></tr></thead><tbody>${rows.map(row => `<tr data-oe-learner="${escape(row.id)}"><th scope="row">${escape(row.data.name)}<code>${escape(row.data.institutionNumber)}</code></th><td>${escape(row.data.phone || "미입력")}</td><td>${escape(row.data.guardianName || "미입력")}<small>${escape(row.data.guardianPhone)}</small></td><td>${snapshot.enrollments.filter(e => e.data.learnerId === row.id && e.data.status === "active").length}개</td><td>${row.data.status === "active" ? "재원" : "비활성"}</td><td><button type="button" data-oe-edit="learner" data-oe-id="${escape(row.id)}" ${this.frozen() ? "disabled" : ""}>수정</button><small>저장 버전 ${row.revision}</small></td></tr>`).join("") || '<tr><td colspan="6">등록된 실제 교육생이 없습니다. 교육생 등록으로 시작하세요.</td></tr>'}</tbody></table></div><p class="oe-footnote">기관 번호를 발급하며 QR 이미지는 생성하지 않습니다. 주민등록번호·계좌·건강 기록은 이 명부에 입력하지 마세요.</p></section>`;
+  }
+  private enrollmentTable(snapshot: OpsSnapshot): string {
+    const search = this.search.trim().toLocaleLowerCase("ko-KR");
+    const rows = snapshot.enrollments.map(row => ({ row, learner: snapshot.learners.find(l => l.id === row.data.learnerId), program: snapshot.programs.find(p => p.id === row.data.programId) })).filter(({ row, learner, program }) => !search || [learner?.data.name, learner?.data.institutionNumber, program?.data.title, row.data.notes].join(" ").toLocaleLowerCase("ko-KR").includes(search));
+    return `<section class="oe-card"><div class="oe-list-heading"><h2>프로그램별 수강배정</h2><span>${rows.length}건 표시 / ${snapshot.enrollments.length}건 등록</span></div>${this.filters()}${!snapshot.learners.length || !snapshot.programs.length ? '<p class="oe-callout">프로그램과 실제 교육생을 먼저 등록하면 선택 목록에서 바로 연결할 수 있습니다.</p>' : ""}<div class="oe-table-scroll" tabindex="0" aria-label="수강배정 표"><table><caption>교육생과 프로그램의 실제 배정</caption><thead><tr><th>교육생·기관 번호</th><th>프로그램</th><th>편성·강의실</th><th>배정 기간</th><th>배정 상태</th><th>메모</th><th>수정</th></tr></thead><tbody>${rows.map(({ row, learner, program }) => `<tr data-oe-enrollment="${escape(row.id)}"><th scope="row">${escape(learner?.data.name || "교육생 연결 확인 필요")}<code>${escape(learner?.data.institutionNumber || "")}</code></th><td>${escape(program?.data.title || "프로그램 연결 확인 필요")}<code>${escape(program?.data.sourceId || row.data.programId)}</code></td><td>${program ? `${weekdays[program.data.weekday]} ${escape(program.data.startTime)}–${escape(program.data.endTime)}<small>${escape(program.data.room || "강의실 미입력")}</small>` : "편성 확인 필요"}</td><td>${escape(row.data.assignedFrom || "시작 미입력")} ~ ${escape(row.data.assignedTo || "종료 미입력")}</td><td>${enrollmentLabels[row.data.status]}</td><td>${escape(row.data.notes)}</td><td><button type="button" data-oe-edit="enrollment" data-oe-id="${escape(row.id)}" ${this.frozen() ? "disabled" : ""}>수정</button><small>저장 버전 ${row.revision}</small></td></tr>`).join("") || '<tr><td colspan="7">등록된 수강배정이 없습니다.</td></tr>'}</tbody></table></div></section>`;
+  }
+  private draftLabel(draft: Draft): string { return draft.entity === "program" ? draft.data.title || "새 프로그램" : draft.entity === "learner" ? draft.data.name || "새 교육생" : this.port.state().snapshot?.programs.find(p => p.id === draft.data.programId)?.data.title || "새 수강배정"; }
+  private input(name: string, label: string, value: string | number, type = "text", attrs = ""): string { return `<label>${label}<input name="${name}" data-oe-field="${name}" type="${type}" value="${escape(value)}" ${attrs}></label>`; }
+  private textArea(name: string, label: string, value: string, attrs = ""): string { return `<label class="oe-wide">${label}<textarea name="${name}" data-oe-field="${name}" rows="3" ${attrs}>${escape(value)}</textarea></label>`; }
+  private form(draft: Draft): string {
+    const snapshot = this.port.state().snapshot!, disabled = this.frozen();
+    let fields = "";
+    if (draft.entity === "program") {
+      const p = draft.data;
+      fields = this.input("title", "프로그램명", p.title, "text", 'required maxlength="200"') + this.input("category", "분야", p.category, "text", 'maxlength="100"')
+        + this.input("academicYear", "학년도", p.academicYear, "number", 'required min="1900" max="2200" step="1"')
+        + `<label>학기<select name="semester" data-oe-field="semester"><option value="1" ${p.semester === 1 ? "selected" : ""}>1학기</option><option value="2" ${p.semester === 2 ? "selected" : ""}>2학기</option></select></label><label>요일<select name="weekday" data-oe-field="weekday">${weekdays.slice(1).map((day, i) => `<option value="${i + 1}" ${p.weekday === i + 1 ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>`
+        + this.input("startTime", "시작 시간", p.startTime, "time", "required") + this.input("endTime", "종료 시간", p.endTime, "time", "required") + this.input("room", "강의실", p.room, "text", 'maxlength="120"')
+        + this.input("instructorName", "담당 강사 이름", p.instructorName, "text", 'maxlength="120" placeholder="확인된 담당자만 입력"')
+        + this.input("capacity", "정원 · 승인 근거 확인 후 입력", p.capacity ?? "", "number", 'min="0" max="1000000" step="1" placeholder="미확정은 비워두기"')
+        + `<label>편성 방식<select name="scheduleMode" data-oe-field="scheduleMode"><option value="weekly" ${p.scheduleMode === "weekly" ? "selected" : ""}>요일 편성</option><option value="specific_dates" ${p.scheduleMode === "specific_dates" ? "selected" : ""}>지정 날짜만</option></select></label><label>활성 설정<select name="active" data-oe-field="active"><option value="true" ${p.active ? "selected" : ""}>활성</option><option value="false" ${!p.active ? "selected" : ""}>비활성 이력</option></select></label>`
+        + this.textArea("sessionDates", "지정 날짜 · YYYY-MM-DD를 한 줄에 하나씩", p.sessionDates.join("\n"), 'placeholder="지정 날짜 방식일 때만 입력" maxlength="11000"')
+        + this.textArea("notes", "편성 메모", p.notes, 'maxlength="2000"') + `<p class="oe-wide oe-footnote">원본 ID: <code>${escape(p.sourceId || "직접 등록 · 저장 후 기관 ID로 구분")}</code>. 요일 편성은 실제 수업 회차나 지급 시수가 아닙니다.</p>`;
+    } else if (draft.entity === "learner") {
+      const l = draft.data;
+      fields = `<p class="oe-wide"><strong>기관 번호:</strong> ${escape(l.institutionNumber || "최초 저장 후 자동 부여")}</p>` + this.input("name", "교육생 이름", l.name, "text", 'required maxlength="100" autocomplete="off"')
+        + this.input("phone", "연락처", l.phone, "tel", 'maxlength="50" autocomplete="off"') + this.input("guardianName", "보호자 이름", l.guardianName, "text", 'maxlength="100" autocomplete="off"')
+        + this.input("guardianPhone", "보호자 연락처", l.guardianPhone, "tel", 'maxlength="50" autocomplete="off"')
+        + `<label>재원 상태<select name="status" data-oe-field="status"><option value="active" ${l.status === "active" ? "selected" : ""}>재원</option><option value="inactive" ${l.status === "inactive" ? "selected" : ""}>비활성</option></select></label>`
+        + this.textArea("notes", "운영 메모 · 주민등록번호·건강 기록 제외", l.notes, 'maxlength="2000"');
+    } else {
+      const e = draft.data;
+      fields = `<label class="oe-wide">교육생<select name="learnerId" data-oe-field="learnerId" required><option value="">교육생 선택</option>${snapshot.learners.map(l => `<option value="${escape(l.id)}" ${e.learnerId === l.id ? "selected" : ""} ${l.data.status !== "active" && e.learnerId !== l.id ? "disabled" : ""}>${escape(l.data.name)} · ${escape(l.data.institutionNumber)}${l.data.status !== "active" ? " · 비활성" : ""}</option>`).join("")}</select></label><label class="oe-wide">프로그램<select name="programId" data-oe-field="programId" required><option value="">프로그램 선택</option>${snapshot.programs.map(p => `<option value="${escape(p.id)}" ${e.programId === p.id ? "selected" : ""} ${!p.data.active && e.programId !== p.id ? "disabled" : ""}>${escape(p.data.title)} · ${p.data.academicYear}-${p.data.semester} · ${weekdays[p.data.weekday]} ${escape(p.data.startTime)} · ${escape(p.data.room || "강의실 미입력")}${p.data.active ? "" : " · 비활성"}</option>`).join("")}</select></label>`
+        + this.input("assignedFrom", "배정 시작일", e.assignedFrom, "date", 'min="1900-01-01" max="2200-12-31"') + this.input("assignedTo", "배정 종료일", e.assignedTo, "date", 'min="1900-01-01" max="2200-12-31"')
+        + `<label>배정 상태<select name="status" data-oe-field="status">${Object.entries(enrollmentLabels).map(([value, label]) => `<option value="${value}" ${e.status === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>`
+        + this.textArea("notes", "배정·변경 근거 메모", e.notes, 'maxlength="2000"') + '<p class="oe-wide oe-footnote">정원이 입력된 프로그램은 서버에서 중복 배정과 정원을 확인합니다. 배정은 출석·이수 확정이 아닙니다.</p>';
+    }
+    const comparison = draft.comparison ? `<aside class="oe-comparison"><h3>최신 저장값과 비교</h3><p>최신 저장 버전 ${draft.comparison.revision} · ${escape(this.recordLabel(draft.entity, draft.comparison))}</p><p>현재 입력: ${escape(this.draftLabel(draft))}</p><p>표의 최신값과 입력 내용을 확인한 뒤 이어 저장할 버전을 선택하세요.</p><button type="button" id="oe-rebase" ${disabled ? "disabled" : ""}>현재 입력을 최신 버전에 이어서 저장 준비</button></aside>` : "";
+    return `<section class="oe-editor" aria-label="${labelForEntity[draft.entity]} 편집"><div class="oe-list-heading"><h2>${labelForEntity[draft.entity]} ${draft.expectedRevision ? "수정" : "등록"}</h2><span>${draft.expectedRevision ? `기준 저장 버전 ${draft.expectedRevision}` : "새 기록"}</span></div><form id="oe-edit-form" autocomplete="off"><fieldset class="oe-fields" ${disabled ? "disabled" : ""}>${fields}</fieldset><div class="oe-actions"><button type="submit" class="primary" ${disabled ? "disabled" : ""}>${draft.expectedRevision ? "수정 저장" : "등록 저장"}</button>${this.outcome() === "uncertain" && draft.submitted ? '<button type="button" id="oe-retry">같은 저장 요청으로 결과 확인</button>' : ""}<button type="button" id="oe-close" ${disabled ? "disabled" : ""}>편집 보관하고 닫기</button><button type="button" id="oe-discard" ${disabled ? "disabled" : ""}>이 입력 취소</button>${draft.expectedRevision ? `<button type="button" id="oe-compare" ${disabled ? "disabled" : ""}>최신 저장값과 비교</button>` : ""}</div></form>${comparison}<p class="oe-footnote">수정 내용은 저장 버튼을 눌러 서버가 확인한 뒤 반영됩니다. 입력 취소는 공동 저장값을 삭제하지 않습니다.</p></section>`;
+  }
+  private recordLabel(entity: EducationEntity, record: OpsRecord<EducationEntity>): string {
+    if (entity === "program") { const p = record.data as OpsProgram; return `${p.title} · ${weekdays[p.weekday]} ${p.startTime}–${p.endTime} · ${p.room || "강의실 미입력"}`; }
+    if (entity === "learner") { const l = record.data as OpsLearner; return `${l.name} · ${l.institutionNumber}`; }
+    const e = record.data as OpsEnrollment, snapshot = this.port.state().snapshot;
+    return `${snapshot?.learners.find(l => l.id === e.learnerId)?.data.name || "교육생"} → ${snapshot?.programs.find(p => p.id === e.programId)?.data.title || "프로그램"} · ${enrollmentLabels[e.status]}`;
+  }
+  private begin(entity: EducationEntity, id = "") {
+    if (!this.verified() || this.frozen()) return;
+    const key = `${entity}:${id || "new"}`;
+    if (!this.drafts.has(key)) {
+      const record = id ? this.records(entity).find(value => value.id === id) : undefined;
+      if (id && !record) return;
+      const data: OpsProgram | OpsLearner | OpsEnrollment = record ? clone(record.data) : entity === "program"
+        ? { sourceId: null, title: "", category: "", academicYear: Number(this.year) || 2026, semester: this.semester === "1" ? 1 : 2, weekday: 1, startTime: "", endTime: "", room: "", active: true, scheduleMode: "weekly", sessionDates: [], capacity: null, instructorName: "", notes: "" }
+        : entity === "learner" ? { institutionNumber: "", name: "", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" }
+        : { learnerId: "", programId: "", assignedFrom: "", assignedTo: "", status: "active", notes: "" };
+      this.drafts.set(key, { entity, id: id || crypto.randomUUID(), expectedRevision: record?.revision || 0, data, initial: JSON.stringify(data), requestId: "", submitted: "" } as Draft);
+    }
+    this.selected[entity] = key; this.notice = "입력은 이 창에 보관합니다. 저장 버튼으로 공동 원장에 반영하세요."; this.paint();
+    this.root?.querySelector<HTMLElement>("#oe-edit-form input:not([readonly]), #oe-edit-form select")?.focus();
+  }
+  private updateDraft(form: HTMLFormElement, draft: Draft) {
+    const values = new FormData(form), string = (key: string) => String(values.get(key) ?? "");
+    if (draft.entity === "program") {
+      draft.data = { ...draft.data, title: string("title"), category: string("category"), academicYear: Number(string("academicYear")), semester: Number(string("semester")) as 1 | 2, weekday: Number(string("weekday")), startTime: string("startTime"), endTime: string("endTime"), room: string("room"), instructorName: string("instructorName"), capacity: string("capacity") === "" ? null : Number(string("capacity")), scheduleMode: string("scheduleMode") as OpsProgram["scheduleMode"], active: string("active") === "true", sessionDates: string("sessionDates").split(/[\n,]/).map(value => value.trim()).filter(Boolean), notes: string("notes") };
+    } else if (draft.entity === "learner") draft.data = { ...draft.data, name: string("name"), phone: string("phone"), guardianName: string("guardianName"), guardianPhone: string("guardianPhone"), status: string("status") as OpsLearner["status"], notes: string("notes") };
+    else draft.data = { ...draft.data, learnerId: string("learnerId"), programId: string("programId"), assignedFrom: string("assignedFrom"), assignedTo: string("assignedTo"), status: string("status") as OpsEnrollment["status"], notes: string("notes") };
+  }
+  private async save() {
+    const draft = this.currentDraft(); if (!draft || !this.verified() && !(this.outcome() === "uncertain" && !!draft.submitted) || this.saving || this.port.state().busy) return;
+    const generation = this.generation, key = this.selected[draft.entity]!, signature = JSON.stringify({ entity: draft.entity, id: draft.id, expectedRevision: draft.expectedRevision, data: draft.data });
+    let command: OpsCommand;
+    try { command = parseOpsCommand({ type: "save", entity: draft.entity, id: draft.id, expectedRevision: draft.expectedRevision, data: draft.data }); }
+    catch (error) { this.notice = error instanceof Error ? error.message : "입력값을 확인해 주세요."; this.paint(); return; }
+    if (draft.submitted !== signature) {
+      if (this.outcome() === "uncertain" && draft.submitted) { this.notice = "먼저 같은 저장 요청의 결과를 확인해 주세요."; this.paint(); return; }
+      draft.requestId = crypto.randomUUID(); draft.submitted = signature;
+    }
+    this.saving = true; this.notice = "서버에서 저장 결과를 확인하고 있습니다."; this.paint();
+    const saved = await this.port.execute(command, draft.requestId);
+    if (generation !== this.generation) return;
+    this.saving = false;
+    if (saved) { this.drafts.delete(key); delete this.selected[draft.entity]; this.notice = "서버에서 저장 완료를 확인했습니다. 공동 저장값을 기준으로 표를 표시합니다."; }
+    else {
+      this.notice = this.port.state().message || "저장 결과를 확인하지 못했습니다. 현재 입력은 유지했습니다.";
+      if (["conflict", "invalid", "access"].includes(this.outcome())) { draft.submitted = ""; draft.requestId = ""; }
+    }
+    this.paint();
+  }
+  private async compare() {
+    const draft = this.currentDraft(); if (!draft || this.frozen() || !draft.expectedRevision) return;
+    const generation = this.generation;
+    if (!await this.port.refresh() || generation !== this.generation || !this.verified()) return;
+    const record = this.records(draft.entity).find(row => row.id === draft.id);
+    if (!record) { this.notice = "최신 자료를 찾지 못했습니다. 입력은 유지했습니다."; this.paint(); return; }
+    draft.comparison = clone(record) as never;
+    this.notice = "표의 최신 저장값과 현재 입력을 비교해 주세요. 입력 내용을 자동으로 덮지 않았습니다."; this.paint();
+  }
+  private paint() {
+    const root = this.root; if (!root?.isConnected) return;
+    const active = root.contains(document.activeElement) ? document.activeElement as HTMLInputElement | HTMLTextAreaElement : null;
+    if (active && (active.id || active.name)) this.focusMemory = { id: active.id, name: active.name, start: active.selectionStart ?? null, end: active.selectionEnd ?? null };
+    else if (document.activeElement && document.activeElement !== document.body && !root.contains(document.activeElement)) this.focusMemory = null;
+    const focus = this.focusMemory;
+    root.innerHTML = this.content(); this.bind();
+    if (focus) {
+      const field = focus.id ? root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${CSS.escape(focus.id)}`) : focus.name ? root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${CSS.escape(focus.name)}"]`) : null;
+      if (field && !field.matches(":disabled")) { field.focus({ preventScroll: true }); try { if (focus.start !== null) field.setSelectionRange(focus.start, focus.end); } catch { /* Date/number controls have no selection range. */ } this.focusMemory = null; }
+      else if (!field && this.verified() && !this.frozen()) this.focusMemory = null;
+    }
+  }
+  private bind() {
+    const root = this.root!;
+    root.querySelector<HTMLButtonElement>("#oe-refresh")?.addEventListener("click", () => { this.notice = ""; void this.port.refresh(); });
+    root.querySelector<HTMLButtonElement>("#oe-new")?.addEventListener("click", () => this.begin(entityForPage(this.page)));
+    root.querySelectorAll<HTMLButtonElement>("[data-oe-edit]").forEach(button => button.onclick = () => this.begin(button.dataset.oeEdit as EducationEntity, button.dataset.oeId));
+    root.querySelectorAll<HTMLButtonElement>("[data-oe-draft]").forEach(button => button.onclick = () => { const key = button.dataset.oeDraft!, draft = this.drafts.get(key); if (!draft || this.frozen()) return; if (draft.entity !== entityForPage(this.page)) return; this.selected[draft.entity] = key; this.paint(); });
+    for (const [id, property] of [["oe-search", "search"], ["oe-year", "year"], ["oe-semester", "semester"], ["oe-day", "day"], ["oe-active", "active"]] as const) {
+      const input = root.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+      if (input) input.addEventListener(input instanceof HTMLInputElement ? "input" : "change", () => { this[property] = input.value; this.paint(); });
+    }
+    const form = root.querySelector<HTMLFormElement>("#oe-edit-form");
+    if (form) {
+      form.addEventListener("input", () => { const draft = this.currentDraft(); if (draft && !this.frozen()) this.updateDraft(form, draft); });
+      form.addEventListener("change", () => { const draft = this.currentDraft(); if (draft && !this.frozen()) this.updateDraft(form, draft); });
+      form.onsubmit = event => { event.preventDefault(); const draft = this.currentDraft(); if (draft && !this.frozen()) { this.updateDraft(form, draft); void this.save(); } };
+    }
+    root.querySelector<HTMLButtonElement>("#oe-retry")?.addEventListener("click", () => void this.save());
+    root.querySelector<HTMLButtonElement>("#oe-close")?.addEventListener("click", () => { const entity = entityForPage(this.page); delete this.selected[entity]; this.notice = "편집을 이 창에 보관했습니다. 보관 중인 편집에서 다시 열 수 있습니다."; this.paint(); });
+    root.querySelector<HTMLButtonElement>("#oe-discard")?.addEventListener("click", () => { const entity = entityForPage(this.page), key = this.selected[entity]; if (key) this.drafts.delete(key); delete this.selected[entity]; this.notice = "이 입력을 취소했습니다. 공동 저장값은 유지합니다."; this.paint(); });
+    root.querySelector<HTMLButtonElement>("#oe-compare")?.addEventListener("click", () => void this.compare());
+    root.querySelector<HTMLButtonElement>("#oe-rebase")?.addEventListener("click", () => { const draft = this.currentDraft(); if (!draft?.comparison || this.frozen()) return; draft.expectedRevision = draft.comparison.revision; draft.comparison = undefined; draft.submitted = ""; draft.requestId = ""; this.notice = "현재 입력을 유지하고 최신 버전에 이어 저장할 준비를 했습니다. 저장 버튼으로 확인하세요."; this.paint(); });
+  }
+}

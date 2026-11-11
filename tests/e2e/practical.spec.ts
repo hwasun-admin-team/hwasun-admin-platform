@@ -172,7 +172,7 @@ test("mobile pending destination is cleared by document links, page links and hi
   await page.locator('.admin-tabs [data-go="교육생"]').click();
   await expect(menu).toHaveValue("교육생");
   await pendingBudget();
-  await page.locator('.admin-available-links [data-go="교육일지 작업실"]').click();
+  await page.locator('.admin-tabs [data-go="교육일지 작업실"]').click();
   await expect(menu).toHaveValue("교육일지 작업실");
 });
 

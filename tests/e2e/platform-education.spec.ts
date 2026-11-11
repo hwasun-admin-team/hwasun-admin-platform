@@ -6,23 +6,18 @@ import { goTo } from "../ui-navigation";
 const teacher = "검증 전용 강사";
 const course = "검증 전용 <과목>";
 
-test("new academic navigation opens the existing local planning controllers", async ({ page }) => {
+test("academic navigation opens the linked program tables and preserves explicit browser tools", async ({ page }) => {
   await page.goto("/?view=education-calendar");
   await expect(page.getByRole("heading", { name: "시간표", exact: true, level: 1 })).toBeVisible();
-  await expect(page.locator("#timetable-edit")).toBeVisible();
-  await expect(page.locator(".timetable-save")).toContainText("이 브라우저에 학기별로 저장");
-  await expect(page.locator(".admin-screen[data-admin-screen=EDU-01]")).toHaveCount(0);
-
+  await expect(page.locator("#operations-education")).toBeVisible();
+  await expect(page.locator("#timetable-edit")).toHaveCount(0);
   await goTo(page, "교육과정");
   await expect(page).toHaveURL(/view=curriculum$/);
-  await expect(page.getByRole("heading", { name: "교육과정", exact: true, level: 1 })).toBeVisible();
-  await expect(page.locator(".curriculum-storage")).toContainText("이 브라우저에 저장");
-  await expect(page.locator(".curriculum-empty")).toBeVisible();
-  await expect(page.locator(".admin-screen[data-admin-screen=EDU-03]")).toHaveCount(0);
-
+  await expect(page.locator("[data-oe-program]")).toHaveCount(37);
+  await expect(page.locator(".curriculum-storage")).toHaveCount(0);
   await goTo(page, "시간표");
   await expect(page).toHaveURL(/view=timetable$/);
-  await expect(page.locator("#timetable-edit")).toBeVisible();
+  await expect(page.locator("#operations-education")).toBeVisible();
 });
 
 async function openTerm(page: Page, semester: number) {
@@ -39,7 +34,7 @@ test("curriculum starts empty and restores only the user's browser-local teacher
   page.on("request", request => {
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method())) writes.push(request.url());
   });
-  await page.goto("/?view=curriculum");
+  await page.goto("/?view=curriculum&tool=browser");
   await expect(page.locator(".curriculum-storage")).toContainText("이 브라우저에 저장");
   await expect(page.locator(".curriculum-empty")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("hwasun-curriculum-v1"))).toBeNull();
@@ -69,7 +64,7 @@ test("curriculum starts empty and restores only the user's browser-local teacher
 });
 
 test("timetable keeps term drafts and rejects overwriting a newer browser-tab save", async ({ page, context }, testInfo) => {
-  await page.goto("/?view=timetable");
+  await page.goto("/?view=timetable&tool=browser");
   if (testInfo.project.name === "mobile") {
     await expect(page.locator("#timetable-day")).not.toHaveValue("");
     const visibleInput = page.locator('.timetable td:not([hidden]) input').first();
@@ -88,7 +83,7 @@ test("timetable keeps term drafts and rejects overwriting a newer browser-tab sa
   await expect(page.locator(".timetable-save")).toContainText("이 브라우저에 학기별로 저장");
 
   const other = await context.newPage();
-  await other.goto("/?view=timetable");
+  await other.goto("/?view=timetable&tool=browser");
   await openTerm(other, 1);
   await expect(other.locator('[name="subject-0-0-0"]')).toHaveValue("검증 1학기 초안");
   await subject.fill("검증 오래된 탭의 미저장 입력");
@@ -117,7 +112,7 @@ test("the A4 payment template keeps both forms on one page and hides platform na
       }],
     }));
   }, { teacher, course });
-  await page.goto("/?view=curriculum");
+  await page.goto("/?view=curriculum&tool=browser");
   const term = page.locator("#curriculum-term");
   await term.locator('[name="year"]').fill("2030");
   await term.locator('[name="semester"]').selectOption("1");

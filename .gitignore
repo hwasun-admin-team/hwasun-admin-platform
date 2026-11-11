@@ -18,3 +18,6 @@ supabase/.branches/
 
 # Built locally from pinned source; never commit generated editor binaries.
 public/document-editor/
+
+# Built from pinned OCR packages; source assets stay outside Git.
+public/receipt-ocr/
