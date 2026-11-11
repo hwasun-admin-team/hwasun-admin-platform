@@ -1,3 +1,4 @@
+import { institutionLogoUrl } from "./institution-brand";
 import { businessHomePages } from "./administration-shell";
 
 export type AccessEntryOptions = {
@@ -33,7 +34,7 @@ export function accessEntryView(options: AccessEntryOptions): string {
 
   return `<section class="access-entry" aria-labelledby="access-entry-title">
     <div class="access-entry-story">
-      <div class="access-entry-logo"><img src="/brand/hwasun-logo.png" alt="화순장애인평생교육원" width="1134" height="227"></div>
+      <div class="access-entry-logo"><img src="${escape(institutionLogoUrl)}" alt="화순장애인평생교육원" width="1134" height="227"></div>
       <p class="access-entry-eyebrow">교육과 행정을 잇는 업무 공간</p>
       <h1 id="access-entry-title">${title}</h1>
       <p class="access-entry-introduction">${introduction}</p>

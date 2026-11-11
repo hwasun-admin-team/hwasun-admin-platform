@@ -1242,6 +1242,11 @@ for (const mobile of [false, true]) {
     await expect(page.locator('.admin-institution-logo')).toBeVisible();
     await expect.poll(() => page.locator('.admin-institution-logo').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1134);
     await expect(page.locator('.access-entry-areas [data-go]')).toHaveCount(0);
+    if (mobile) {
+      const submit = await page.getByRole('button', { name: '로그인', exact: true }).boundingBox();
+      expect(submit).not.toBeNull();
+      expect(submit!.y + submit!.height).toBeLessThanOrEqual(844);
+    }
     await page.getByLabel('이메일', { exact: true }).fill('n@example.invalid');
     await page.getByLabel('비밀번호', { exact: true }).fill('synthetic-test-input');
     await page.getByRole('button', { name: '로그인', exact: true }).click();

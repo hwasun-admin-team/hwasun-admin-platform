@@ -88,3 +88,25 @@ test('locks editable fields while a queued save waits for another tab and retain
   await page.reload();
   await expect(page.locator('.schedule-entry').filter({ hasText: '대기 중에도 보존할 합성 일정' })).toBeVisible();
 });
+
+
+test('prints annual and monthly calendars on named A4 landscape pages without navigation', async ({ page }, testInfo) => {
+  for (const view of ['academic-schedule', 'monthly-planner']) {
+    await page.goto(`/?view=${view}`);
+    await expect(page.locator('#academic-schedule')).toBeVisible();
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('.admin-tabs')).toBeHidden();
+    await expect(page.locator('#admin-sidebar')).toBeHidden();
+    const bytes = await page.pdf({ preferCSSPageSize: true, printBackground: true, path: testInfo.outputPath(`${view}-landscape.pdf`) });
+    const pdf = bytes.toString('latin1');
+    expect(pdf.startsWith('%PDF-')).toBe(true);
+    const pages = [...pdf.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
+    expect(pages.length).toBeGreaterThan(0);
+    for (const media of pages) {
+      expect(Number(media[1])).toBeGreaterThan(Number(media[2]));
+      expect(Number(media[1])).toBeCloseTo(842, -1);
+      expect(Number(media[2])).toBeCloseTo(595, -1);
+    }
+    await page.emulateMedia({ media: 'screen' });
+  }
+});

@@ -4,7 +4,12 @@
 .admin-app .admin-nav-submenu button { min-height: 38px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #3a5a56; text-align: left; font-size: 13px; }
 .admin-app .admin-nav-submenu button:hover, .admin-app .admin-nav-submenu button[aria-current=page] { background: #e8f2ef; color: #174e44; font-weight: 700; }
 .admin-app .admin-nav-submenu button:focus-visible, .admin-app .admin-brand:focus-visible { outline: 3px solid #225b76; outline-offset: 3px; }
-@media (max-width: 640px) { .admin-app .admin-brand { width: min(205px, 56vw); } }
+@media (max-width: 640px) {
+  .admin-app .admin-brand { width: min(205px, 56vw); flex-shrink: 1; }
+  .admin-app .admin-topbar:has(#identity) { flex-wrap: wrap; }
+  .admin-app .admin-topbar-actions:has(#identity) { flex-basis: 100%; margin-left: 0; }
+  .admin-app .admin-topbar .account-nav:has(#identity) { width: 100%; flex-wrap: wrap; justify-content: space-between; }
+}
 .admin-app {
   --admin-ink: #193b46;
   --admin-body: #263d46;

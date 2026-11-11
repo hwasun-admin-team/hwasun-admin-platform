@@ -1,3 +1,4 @@
+import { institutionLogoUrl } from "../src/institution-brand";
 import { describe, expect, it } from "vitest";
 import { accessEntryView } from "../src/access-entry";
 
@@ -9,7 +10,7 @@ describe("access entry presentation", () => {
     expect(html.split(loginPanel)).toHaveLength(2);
     expect(html.match(/id="login-form"/g)).toHaveLength(1);
     expect(html.match(/<form\b/g)).toHaveLength(1);
-    expect(html).toContain('src="/brand/hwasun-logo.png"');
+    expect(html).toContain(`src="${institutionLogoUrl}"`);
     expect(html).toContain('alt="화순장애인평생교육원"');
     expect(html).toContain("함께배움 앱 계정과 자동으로 연결되지 않습니다");
   });

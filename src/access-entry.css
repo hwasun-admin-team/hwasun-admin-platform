@@ -342,6 +342,23 @@
 }
 
 @media (max-width: 480px) {
+  .admin-entry-page .access-entry { margin-top: 0; }
+  .admin-entry-page .access-entry .auth-panel form { gap: 0.7rem; margin-top: 1rem; }
+  .admin-entry-page .admin-environment-note,
+  .admin-entry-page .admin-mobile-nav { display: none; }
+
+  /* The institution remains in the topbar; the first mobile view prioritizes sign in. */
+  .admin-entry-page .access-entry-story {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .access-entry-story {
     padding: 1.1rem;
     border-radius: 14px;

@@ -1,6 +1,6 @@
 # 기관 로고와 로그인 진입
 
-상단 기관 로고는 함께배움 저장소의 `public/hwasun-logo.png`를 그대로 사용합니다. 원본 Git blob은 `7b3caff38fe54647c17e3db877dc02d13549a0a5`이며 행정망에는 `/brand/hwasun-logo.png`로 포함합니다. 외부 이미지 서버로 방문자를 보내지 않습니다.
+상단 기관 로고는 함께배움 저장소의 `public/hwasun-logo.png`를 그대로 사용합니다. 원본 Git blob은 `7b3caff38fe54647c17e3db877dc02d13549a0a5`이며 행정망에는 `src/assets/hwasun-logo.png`로 포함하고 Vite의 자산 URL로 사용합니다. 외부 이미지 서버로 방문자를 보내지 않습니다.
 
 함께배움 `app/AppClient.tsx`의 기관 안내·로그인 폼 배치를 참고했습니다. 별도 로그인 SKILL.md는 해당 저장소에서 확인되지 않았습니다. 휴대전화 뒷자리 ID·다른 앱 인증 설정·계정·학생 자료를 복사하지 않고 행정망의 기존 이메일·비밀번호 계약을 유지합니다.
 
