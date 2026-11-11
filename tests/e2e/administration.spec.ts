@@ -113,7 +113,9 @@ test("new screen routes survive reload and history while sibling tabs navigate t
   await page.locator('.admin-tabs [data-go="수강배정"]').click();
   await expect(page).toHaveURL(/view=education-enrollments$/);
   await expect(page.getByRole("heading", { name: "수강배정", exact: true, level: 1 })).toBeVisible();
-  await expect(page.locator(".admin-table th")).toHaveText(["교육생", "프로그램", "시간", "정원 현황", "적용기간", "배정 상태"]);
+  await expect(page.locator("#operations-education")).toBeVisible();
+  await expect(page.locator("#operations-education")).toContainText("로그인");
+  await expect(page.locator(".admin-screen[data-admin-screen=EDU-04]")).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/view=education-programs$/);
   await expect(page.getByRole("heading", { name: "교육과정", exact: true, level: 1 })).toBeVisible();
