@@ -1,0 +1,249 @@
+/** Actual PostgreSQL 17, synthetic-only People directory verification.
+ * CI provides the isolated, pinned hwasun-people-pg container described below.
+ * This harness never accepts a database URL or connects to an external DB.
+ */
+import { spawn } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import test from "node:test";
+
+if (process.env.HWASUN_PEOPLE_PG_TEST !== "1") throw new Error("Explicit synthetic-only HWASUN_PEOPLE_PG_TEST=1 is required");
+const container = "hwasun-people-pg", taskLabel = "people-profiles-and-import";
+const image = "postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994";
+const executor = "portal_foundation_executor", suffix = randomUUID().replaceAll("-", "");
+const database = `people_fake_${suffix}`, runner = `people_migrate_${suffix}`, authOwner = `people_auth_${suffix}`;
+const owner = "81000000-0000-4000-8000-000000000001", writer = "81000000-0000-4000-8000-000000000002", viewer = "81000000-0000-4000-8000-000000000003";
+const project = "82000000-0000-4000-8000-000000000001";
+const env = { ...process.env }, children = new Set();
+for (const name of ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"]) delete env[name];
+function launch(args, input) {
+ const child = spawn("docker", ["--host=unix:///var/run/docker.sock", ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+ children.add(child); const state = { child, output: "", error: "", done: null };
+ child.stdout.on("data", value => state.output += value); child.stderr.on("data", value => state.error += value);
+ state.done = new Promise((resolve, reject) => {
+  child.on("error", error => { children.delete(child); reject(error); });
+  child.on("close", code => { children.delete(child); resolve({ code, output: state.output, error: state.error }); });
+ });
+ if (input !== undefined) child.stdin.end(input); return state;
+}
+function psql(sql, db = database, user = "postgres") {
+ return launch(["exec", "-e", "PGOPTIONS=-c statement_timeout=15000 -c idle_in_transaction_session_timeout=15000", "-i", container, "psql", "-X", "-qAt", "-U", user, "-d", db, "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-P", "pager=off"], sql);
+}
+async function run(sql, db = database, user = "postgres") {
+ const result = await psql(sql, db, user).done; assert.equal(result.code, 0, result.error || result.output); assert.doesNotMatch(result.error, /WARNING/); return result.output.trim();
+}
+const q = value => "'" + value.replaceAll("'", "''") + "'";
+const auth = (actor = writer, app = "people-fixture") => `set role authenticated;select set_config('request.jwt.claim.sub',${q(actor)},false);set application_name=${q(app)};`;
+const cmd = (value, requestId = randomUUID(), actor = writer) => `select public.portal_people_command('${project}','${actor}','${requestId}',${q(JSON.stringify(value))}::jsonb);`;
+const read = (actor = writer) => `select public.portal_people_read('${project}','${actor}');`;
+const opsCmd = (value, requestId = randomUUID(), actor = writer) => `select public.portal_operations_command('${project}','${actor}','${requestId}',${q(JSON.stringify(value))}::jsonb);`;
+const opsRead = () => `select public.portal_operations_read('${project}','${writer}');`;
+const opsSave = (entity, id, data, expectedRevision = 0) => ({ type: "save", entity, id, expectedRevision, data });
+const person = overrides => ({ name: "Synthetic person", phone: "", email: "", gender: "", birthDate: "", address: "", status: "active", guardianName: "", guardianPhone: "", guardianRelationship: "", specialty: "", qualifications: "", engagementType: "unspecified", startDate: "", endDate: "", notes: "", extraValues: {}, ...overrides });
+const savePerson = (id, kind, data, expectedRevision = 0, expectedBaseRevision = null) => ({ type: "savePerson", id, kind, expectedRevision, expectedBaseRevision, data });
+const saveField = (id, data, expectedRevision = 0) => ({ type: "saveField", id, expectedRevision, data });
+const field = overrides => ({ kind: "instructor", label: "Synthetic field", type: "text", choices: [], active: true, ...overrides });
+const program = overrides => ({ sourceId: null, title: "Synthetic class", category: "Synthetic", academicYear: 2026, semester: 2, weekday: 1, startTime: "10:00", endTime: "11:30", room: "", active: true, scheduleMode: "weekly", sessionDates: [], capacity: null, instructorName: "", notes: "", ...overrides });
+const learner = overrides => ({ institutionNumber: "", name: "Synthetic learner", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "", ...overrides });
+const json = output => JSON.parse(output.split("\n").find(line => line.startsWith("{")));
+async function execute(value, requestId = randomUUID(), actor = writer) { return json(await run(auth(actor) + cmd(value, requestId, actor))); }
+async function opsExecute(value) { return json(await run(auth() + opsCmd(value))); }
+async function snapshot() { return json(await run(auth() + read())); }
+async function operations() { return json(await run(auth() + opsRead())); }
+async function rejects(sql, state) { const result = await psql(sql).done; assert.equal(result.code, 3, result.output || result.error); assert.match(result.error, new RegExp(state)); return result; }
+async function until(check, message) {
+ const deadline = Date.now() + 10000;
+ while (Date.now() < deadline) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
+ throw new Error(message);
+}
+async function ready(connection, marker) { await until(() => connection.output.includes(marker) || connection.error, "PostgreSQL holder did not become ready"); assert.equal(connection.error, ""); }
+async function waitLock(app, connection) {
+ await until(async () => (await run(`select coalesce(wait_event_type,'') from pg_stat_activity where application_name=${q(app)}`, "postgres")) === "Lock" || connection.error, "Expected independent PostgreSQL lock was not observed"); assert.equal(connection.error, "");
+}
+async function restoreWriter() {
+ await run(`insert into public.portal_memberships(project_id,user_id,role) values('${project}','${writer}','developer') on conflict(project_id,user_id) do update set role='developer';insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values('${project}','${writer}',false,'${owner}') on conflict(project_id,user_id) do nothing;`);
+}
+function migration(name) {
+ const matches = readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter(value => new RegExp("^\\d{14}_" + name + "\\.sql$").test(value));
+ assert.equal(matches.length, 1, `Exactly one canonical ${name} migration is required`);
+ return readFileSync(new URL("../supabase/migrations/" + matches[0], import.meta.url), "utf8");
+}
+
+test("PostgreSQL 17 People profiles, typed fields, source imports, atomic Ops links, CAS and authorization locks", { timeout: 180000 }, async context => {
+ const inspected = await launch(["inspect", "--format", "{{json .}}", container], "").done;
+ assert.equal(inspected.code, 0, inspected.error); const info = JSON.parse(inspected.output);
+ assert.equal(info.Name, "/" + container); assert.equal(info.Config.Labels?.["hwasun.task"], taskLabel); assert.equal(info.Config.Image, image);
+ assert.equal(info.HostConfig.NetworkMode, "none"); assert.equal(Object.keys(info.HostConfig.PortBindings ?? {}).length, 0);
+ for (const option of ["rw", "noexec", "nosuid", "nodev", "size=256m"]) assert.ok(info.HostConfig.Tmpfs?.["/var/lib/postgresql/data"]?.split(",").includes(option));
+ assert.equal(Boolean(info.HostConfig.Privileged), false); assert.equal((info.HostConfig.Binds ?? []).length, 0); assert.equal((info.Mounts ?? []).length, 0);
+ assert.match(await run("show server_version", "postgres"), /^17\./); assert.equal(await run("show data_directory", "postgres"), "/var/lib/postgresql/data");
+ const guard = psql(undefined, "postgres"); guard.child.stdin.write("select pg_try_advisory_lock(193720713,17112026);select 'PEOPLE_GUARD_READY';\n");
+ let createdRoles = false, createdDatabase = false;
+ try {
+  await ready(guard, "PEOPLE_GUARD_READY"); assert.equal(guard.output.split("\n")[0], "t", "Another test owns this fixture");
+  assert.equal(await run(`select count(*) from pg_roles where rolname in ('anon','authenticated','service_role','${executor}')`, "postgres"), "0", "Refuse existing fixture roles");
+  await run(`begin;create role anon nologin;create role authenticated nologin;create role service_role nologin;create role ${runner} login nosuperuser createrole noinherit nobypassrls;create role ${authOwner} nologin nosuperuser noinherit nobypassrls;commit;`, "postgres"); createdRoles = true;
+  await run(`create database ${database} owner ${runner};`, "postgres"); createdDatabase = true;
+  await run(`create schema auth;create table auth.users(id uuid primary key,email_confirmed_at timestamptz);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;alter schema auth owner to ${authOwner};alter table auth.users owner to ${authOwner};alter table auth.users enable row level security;alter function auth.uid() owner to ${authOwner};grant usage on schema auth to authenticated;grant usage on schema auth to ${runner} with grant option;grant references on auth.users to ${runner};create schema storage authorization ${runner};create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text,owner_id text,metadata jsonb,unique(bucket_id,name));alter table storage.buckets owner to ${runner};alter table storage.objects owner to ${runner};alter table storage.objects enable row level security;grant usage on schema storage to authenticated;grant select,insert,update,delete on storage.objects to authenticated;`);
+  await run(`create schema portal_private;grant usage on schema public,portal_private to authenticated;create table public.portal_projects(id uuid primary key,name text);create table public.portal_memberships(project_id uuid references public.portal_projects(id),user_id uuid references auth.users(id),role text,primary key(project_id,user_id));alter table public.portal_memberships enable row level security;grant select on public.portal_memberships to authenticated;create policy self_membership on public.portal_memberships for select to authenticated using(user_id=(select auth.uid()));alter default privileges in schema public,portal_private grant execute on functions to service_role;set createrole_self_grant='';${migration("protected_foundation_library")}`, database, runner);
+  await run(migration("operations_ledger"), database, runner);
+  const names = readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter(name => /^\d{14}_people_directory\.sql$/.test(name));
+  const useDraft = names.length === 0 && process.env.PEOPLE_DIRECTORY_DRAFT_TEST === "1" && !process.env.CI && !process.env.GITHUB_ACTIONS;
+  assert.ok(names.length === 1 || useDraft, "Canonical People migration required except explicit local PEOPLE_DIRECTORY_DRAFT_TEST=1");
+  const source = readFileSync(useDraft ? new URL("../supabase/people_directory.draft.sql", import.meta.url) : new URL("../supabase/migrations/" + names[0], import.meta.url), "utf8");
+  context.diagnostic("People migration SHA256: " + createHash("sha256").update(source).digest("hex"));
+  await run(source, database, runner);
+  assert.equal(await run(`select rolcanlogin or rolbypassrls from pg_roles where rolname='${executor}'`), "f");
+  assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`), "0");
+  const acls = JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'authenticated',has_function_privilege('authenticated',p.oid,'execute'),'grantable',has_function_privilege('authenticated',p.oid,'execute with grant option'),'public',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0))) from pg_proc p where p.proowner='${executor}'::regrole and (p.proname like 'people_%' or p.proname like 'portal_people_%');`));
+  assert.ok(acls.length >= 2);
+  for (const fn of acls) { assert.equal(fn.anon, false, fn.name); assert.equal(fn.service, false, fn.name); assert.equal(fn.public, false, fn.name); assert.equal(fn.grantable, false, fn.name); assert.equal(fn.authenticated, ["people_read", "people_command", "portal_people_read", "portal_people_command"].includes(fn.name), fn.name); }
+  for (const table of ["records", "fields", "assignments", "requests", "audit", "imports"]) {
+   assert.equal(await run(`select has_table_privilege('authenticated','public.portal_people_${table}','select,insert,update,delete') or has_table_privilege('anon','public.portal_people_${table}','select,insert,update,delete')`), "f", table);
+   assert.equal(await run(`select relrowsecurity from pg_class where oid='public.portal_people_${table}'::regclass`), "t", table);
+  }
+  for (const table of ["requests", "audit", "imports"]) assert.equal(await run(`select has_table_privilege('${executor}','public.portal_people_${table}','update,delete')`), "f", `Immutable ${table}`);
+  await run(`insert into auth.users(id,email_confirmed_at) values('${owner}',now()),('${writer}',now()),('${viewer}',now());insert into public.portal_projects(id,name) values('${project}','synthetic-project');insert into public.portal_memberships(project_id,user_id,role) values('${project}','${owner}','coordinator'),('${project}','${writer}','developer'),('${project}','${viewer}','developer');insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values('${project}','${owner}',true,'${owner}'),('${project}','${writer}',false,'${owner}');`);
+  await rejects(auth(viewer) + read(viewer), "42501"); await rejects(read(), "42501");
+  await rejects(auth(viewer) + cmd(savePerson(randomUUID(), "instructor", person()), randomUUID(), viewer), "42501");
+  await rejects(auth() + cmd(savePerson(randomUUID(), "instructor", person()), randomUUID(), owner), "42501");
+  await run(`update public.portal_memberships set role='teacher' where project_id='${project}' and user_id='${viewer}';insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values('${project}','${viewer}',false,'${owner}');`);
+  await rejects(auth(viewer) + read(viewer), "42501"); await rejects(auth(viewer) + cmd(savePerson(randomUUID(), "instructor", person()), randomUUID(), viewer), "42501");
+  await run(`delete from public.portal_foundation_operators where project_id='${project}' and user_id='${viewer}';update public.portal_memberships set role='developer' where project_id='${project}' and user_id='${viewer}';`);
+  const initial = await snapshot(); assert.equal(initial.contractVersion, "people-directory-1"); assert.equal(initial.projectId, project); assert.deepEqual(initial.people, []);
+
+  // Existing Ops learner IDs remain authoritative. The virtual profile starts
+  // at revision 0; the richer profile and its base are one atomic transaction.
+  const learnerId = randomUUID(); await opsExecute(opsSave("learner", learnerId, learner({ name: "Synthetic legacy learner" })));
+  await rejects(auth() + cmd(savePerson(learnerId, "instructor", person({ name: "Synthetic conflicting instructor UUID" }))), "23514");
+  let oldLearner = (await snapshot()).people.find(row => row.id === learnerId);
+  assert.equal(oldLearner.kind, "learner"); assert.equal(oldLearner.revision, 0); assert.equal(oldLearner.baseRevision, 1); assert.match(oldLearner.institutionNumber, /^HSL-/);
+  const number = oldLearner.institutionNumber, learnerData = person({ name: "Synthetic enhanced learner", guardianRelationship: "Synthetic relationship", notes: "Synthetic profile note" });
+  await execute(savePerson(learnerId, "learner", learnerData, 0, 1));
+  let storedLearner = (await snapshot()).people.find(row => row.id === learnerId);
+  assert.equal(storedLearner.revision, 1); assert.equal(storedLearner.baseRevision, 2); assert.equal(storedLearner.institutionNumber, number);
+  assert.equal((await operations()).learners.find(row => row.id === learnerId).data.name, learnerData.name);
+  await rejects(auth() + cmd(savePerson(learnerId, "learner", person({ name: "Stale profile" }), 0, 2)), "40001");
+  await opsExecute(opsSave("learner", learnerId, learner({ institutionNumber: number, name: "Synthetic direct base edit", phone: "synthetic-phone", guardianName: "Synthetic guardian", status: "inactive", notes: "Synthetic authoritative note" }), 2));
+  storedLearner = (await snapshot()).people.find(row => row.id === learnerId);
+  assert.equal(storedLearner.data.name, "Synthetic direct base edit"); assert.equal(storedLearner.data.phone, "synthetic-phone"); assert.equal(storedLearner.data.notes, "Synthetic authoritative note"); assert.equal(storedLearner.data.status, "inactive");
+  assert.equal(storedLearner.data.guardianRelationship, "Synthetic relationship"); assert.equal(storedLearner.revision, 1); assert.equal(storedLearner.baseRevision, 3);
+  await rejects(auth() + cmd(savePerson(learnerId, "learner", learnerData, 1, 2)), "40001");
+  assert.equal((await snapshot()).people.find(row => row.id === learnerId).revision, 1);
+  assert.equal((await operations()).learners.find(row => row.id === learnerId).revision, 3);
+  assert.equal(await run(`select count(*) from public.portal_operations_audit where project_id='${project}' and entity='learner' and id='${learnerId}'`), "3", "Failed profile/base CAS must not add a base audit revision");
+  await execute(savePerson(learnerId, "learner", { ...storedLearner.data, status: "active" }, 1, 3));
+  assert.equal((await snapshot()).people.find(row => row.id === learnerId).institutionNumber, number);
+
+  // Definitions and data are typed on the server, including option changes.
+  const textId = randomUUID(), numberId = randomUUID(), dateId = randomUUID(), choiceId = randomUUID(), boolId = randomUUID(), learnerFieldId = randomUUID();
+  await execute(saveField(textId, field())); await execute(saveField(numberId, field({ label: "Synthetic count", type: "number" })));
+  await execute(saveField(dateId, field({ label: "Synthetic date", type: "date" }))); await execute(saveField(choiceId, field({ label: "Synthetic option", type: "choice", choices: ["A", "B"] })));
+  await execute(saveField(boolId, field({ label: "Synthetic flag", type: "boolean" }))); await execute(saveField(learnerFieldId, field({ kind: "learner", label: "Learner-only synthetic field" })));
+  const instructorId = randomUUID(), teacherData = person({ name: "Synthetic instructor", specialty: "Synthetic specialty", extraValues: { [textId]: "Synthetic text", [numberId]: 3.5, [dateId]: "2026-11-11", [choiceId]: "A", [boolId]: true } });
+  const replayId = randomUUID(), replayBody = savePerson(instructorId, "instructor", teacherData), first = await execute(replayBody, replayId);
+  assert.equal(first.requestId, replayId); assert.equal(first.id, instructorId); assert.equal(first.revision, 1);
+  await rejects(auth() + opsCmd(opsSave("learner", instructorId, learner({ name: "Synthetic conflicting old-client learner UUID" }))), "23514");
+  assert.equal((await operations()).learners.some(row => row.id === instructorId), false);
+  assert.deepEqual(await execute(replayBody, replayId), first);
+  await rejects(auth() + cmd(savePerson(instructorId, "instructor", person({ name: "Changed body" })), replayId), "40001");
+  await rejects(auth(owner) + cmd(replayBody, replayId, owner), "40001");
+  await rejects(auth() + cmd(savePerson(instructorId, "instructor", { ...teacherData, extraValues: { [numberId]: "3.5" } }, 1)), "22023|23514");
+  await rejects(auth() + cmd(savePerson(instructorId, "instructor", { ...teacherData, extraValues: { [dateId]: "2026-02-30" } }, 1)), "22023|23514");
+  await rejects(auth() + cmd(savePerson(instructorId, "instructor", { ...teacherData, extraValues: { [learnerFieldId]: "wrong kind" } }, 1)), "22023|23514");
+  await rejects(auth() + cmd(saveField(choiceId, field({ type: "choice", choices: ["B"] }), 1)), "22023|23514");
+  await rejects(auth() + cmd(saveField(numberId, field({ type: "text" }), 1)), "22023|23514");
+  assert.equal((await snapshot()).people.find(row => row.id === instructorId).revision, 1);
+  await execute(saveField(choiceId, field({ label: "Renamed synthetic option", type: "choice", choices: ["A", "B"], active: false }), 1));
+  assert.equal((await snapshot()).people.find(row => row.id === instructorId).data.extraValues[choiceId], "A");
+  assert.equal(await run(`select count(*) from auth.users`), "3", "Directory records must not create authentication accounts");
+
+  // Assignment uses stable person/program IDs and updates the existing Ops
+  // record. Renaming a teacher propagates without destroying programme data.
+  const programId = randomUUID(), programData = program({ title: "Synthetic linked class", room: "Synthetic room", capacity: 8, notes: "Retain synthetic programme details" });
+  await opsExecute(opsSave("program", programId, programData));
+  const assign = (expectedRevision, expectedProgramRevision, instructor = instructorId) => ({ type: "assignInstructor", programId, instructorId: instructor, expectedRevision, expectedProgramRevision, notes: "Synthetic assignment note" });
+  await execute(assign(0, 1)); let linked = (await operations()).programs.find(row => row.id === programId);
+  assert.equal(linked.data.instructorName, teacherData.name); assert.equal(linked.revision, 2); assert.equal(linked.data.room, programData.room); assert.equal(linked.data.capacity, 8);
+  await rejects(auth() + cmd(assign(1, 1, null)), "40001");
+  assert.equal((await snapshot()).assignments.find(row => row.programId === programId).instructorId, instructorId);
+  const divergentProgramId = randomUUID(), divergentData = program({ title: "Synthetic old-client edited class" });
+  await opsExecute(opsSave("program", divergentProgramId, divergentData));
+  await execute({ type: "assignInstructor", programId: divergentProgramId, instructorId, expectedRevision: 0, expectedProgramRevision: 1, notes: "" });
+  await opsExecute(opsSave("program", divergentProgramId, { ...divergentData, instructorName: "Synthetic manually changed name" }, 2));
+  const renamed = { ...teacherData, name: "Synthetic renamed instructor" }, renameReceipt = await execute(savePerson(instructorId, "instructor", renamed, 1));
+  assert.ok(renameReceipt.unresolved >= 1, "A manual old-client change must be reported instead of overwritten");
+  linked = (await operations()).programs.find(row => row.id === programId);
+  assert.equal(linked.data.instructorName, renamed.name); assert.equal(linked.revision, 3); assert.equal(linked.data.notes, programData.notes); assert.equal(linked.data.room, programData.room);
+  assert.equal((await operations()).programs.find(row => row.id === divergentProgramId).data.instructorName, "Synthetic manually changed name");
+
+  // Identical names do not join identities; legacy source IDs (not Auth IDs)
+  // map import links. Masked source phone never becomes a contact phone.
+  const importedProgramId = randomUUID(), manualProgramId = randomUUID(), inactiveProgramId = randomUUID();
+  await opsExecute(opsSave("program", importedProgramId, program({ sourceId: "synthetic-program-a", title: "Synthetic import class" })));
+  await opsExecute(opsSave("program", manualProgramId, program({ sourceId: "synthetic-program-manual", instructorName: "Synthetic manually entered teacher" })));
+  await opsExecute(opsSave("program", inactiveProgramId, program({ sourceId: "synthetic-program-inactive", active: false })));
+  const payload = { system: "hamkke-baeum-platform", sourceRevision: 7, extractedAt: "2026-11-11T00:00:00.000Z", people: [
+   { sourceId: "legacy-teacher-a", kind: "instructor", data: person({ name: "Synthetic duplicate name" }), maskedPhone: "***-synthetic" },
+   { sourceId: "legacy-teacher-b", kind: "instructor", data: person({ name: "Synthetic duplicate name" }), maskedPhone: "" },
+   { sourceId: "legacy-learner-a", kind: "learner", data: person({ name: "Synthetic source learner" }), maskedPhone: "" },
+   { sourceId: "legacy-learner-inactive", kind: "learner", data: person({ name: "Synthetic inactive source learner", status: "inactive" }), maskedPhone: "" }
+  ], assignments: [{ sourceProgramId: "synthetic-program-a", sourceInstructorId: "legacy-teacher-a" }, { sourceProgramId: "synthetic-program-manual", sourceInstructorId: "legacy-teacher-b" }, { sourceProgramId: "missing-synthetic-program", sourceInstructorId: "legacy-teacher-a" }], enrollments: [
+   { sourceProgramId: "synthetic-program-a", sourceLearnerId: "legacy-learner-a" },
+   { sourceProgramId: "synthetic-program-a", sourceLearnerId: "legacy-learner-inactive" }, { sourceProgramId: "synthetic-program-inactive", sourceLearnerId: "legacy-learner-a" }, { sourceProgramId: "synthetic-program-a", sourceLearnerId: "missing-synthetic-learner" }
+  ] };
+  const importRequestId = randomUUID(), importBody = { type: "importPeople", payload }, importedReceipt = await execute(importBody, importRequestId);
+  assert.equal(importedReceipt.imported, 4); assert.equal(importedReceipt.unresolved, 5); assert.deepEqual(await execute(importBody, importRequestId), importedReceipt);
+  const afterImport = await snapshot(), sourceTeachers = afterImport.people.filter(row => row.kind === "instructor" && row.source);
+  assert.equal(sourceTeachers.length, 2); assert.notEqual(sourceTeachers[0].id, sourceTeachers[1].id);
+  const sourceTeacher = sourceTeachers.find(row => row.source.id === "legacy-teacher-a"), sourceLearner = afterImport.people.find(row => row.source?.id === "legacy-learner-a");
+  assert.equal(sourceTeacher.data.phone, ""); assert.equal(sourceTeacher.source.maskedPhone, "***-synthetic"); assert.equal(sourceTeacher.source.revision, 7); assert.match(sourceTeacher.source.importedAt, /^\d{4}-\d\d-\d\dT/);
+  assert.equal(await run(`select abs(extract(epoch from(now()-(source->>'importedAt')::timestamptz)))<60 from public.portal_people_records where project_id='${project}' and id='${sourceTeacher.id}'`), "t", "Import timestamp must come from the server clock");
+  const importSummary = afterImport.imports.find(row => row.requestId === importRequestId);
+  assert.equal(importSummary.instructors, 2); assert.equal(importSummary.learners, 2); assert.equal(importSummary.assignments, 1); assert.equal(importSummary.enrollments, 1); assert.equal(importSummary.unresolved, 5);
+  assert.equal(afterImport.assignments.find(row => row.programId === importedProgramId).instructorId, sourceTeacher.id);
+  assert.equal((await operations()).programs.find(row => row.id === manualProgramId).data.instructorName, "Synthetic manually entered teacher");
+  const importedEnrollments = (await operations()).enrollments.filter(row => row.data.programId === importedProgramId);
+  assert.equal(importedEnrollments.length, 1); assert.equal(importedEnrollments[0].data.learnerId, sourceLearner.id); assert.equal(importedEnrollments[0].data.status, "active"); assert.equal(importedEnrollments[0].data.assignedFrom, ""); assert.equal(importedEnrollments[0].data.assignedTo, "");
+  await execute(savePerson(sourceTeacher.id, "instructor", { ...sourceTeacher.data, name: "Synthetic locally edited import" }, sourceTeacher.revision));
+  const rerun = await execute({ type: "importPeople", payload: { ...payload, sourceRevision: 8 } }); assert.equal(rerun.imported, 0);
+  const retainedImport = (await snapshot()).people.find(row => row.id === sourceTeacher.id);
+  assert.equal(retainedImport.data.name, "Synthetic locally edited import"); assert.equal(retainedImport.source.revision, 7);
+  assert.equal((await operations()).enrollments.filter(row => row.data.programId === importedProgramId).length, 1);
+  assert.equal((await snapshot()).imports.length, 2);
+  await rejects(auth() + cmd({ type: "importPeople", payload: { ...payload, people: [{ ...payload.people[0], password: "synthetic-forbidden-field" }] } }), "22023|23514");
+
+  // Two independent sessions prove stale writers cannot both commit.
+  const holder = psql(undefined), app = "people-cas-" + suffix;
+  holder.child.stdin.write("begin;" + auth(writer, app + "-holder") + cmd(savePerson(instructorId, "instructor", { ...renamed, name: "Synthetic winning writer" }, 2)) + "select 'PEOPLE_CAS_READY';\n");
+  await ready(holder, "PEOPLE_CAS_READY"); const loser = psql(auth(writer, app) + cmd(savePerson(instructorId, "instructor", { ...renamed, name: "Synthetic losing writer" }, 2)));
+  await waitLock(app, loser); holder.child.stdin.end("commit;\n");
+  const [won, lost] = await Promise.all([holder.done, loser.done]); assert.equal(won.code, 0, won.error); assert.equal(lost.code, 3); assert.match(lost.error, /40001/);
+  assert.equal((await snapshot()).people.find(row => row.id === instructorId).data.name, "Synthetic winning writer");
+  assert.equal(await run(`select count(*) from public.portal_people_audit where project_id='${project}' and entity='instructor' and id='${instructorId}'`), "3");
+
+  // A committed revocation wins against both read and command authorization,
+  // even when the request started while the old row existed in another session.
+  for (const table of ["portal_memberships", "portal_foundation_operators"]) {
+   const revoker = psql(undefined), revokeApp = "people-revoke-" + (table === "portal_memberships" ? "member" : "operator") + "-" + suffix;
+   revoker.child.stdin.write(`begin;delete from public.${table} where project_id='${project}' and user_id='${writer}';select 'PEOPLE_REVOKE_READY';\n`); await ready(revoker, "PEOPLE_REVOKE_READY");
+   const denied = psql(auth(writer, revokeApp) + cmd(savePerson(randomUUID(), "instructor", person()))); await waitLock(revokeApp, denied);
+   const readApp = revokeApp + "-read", deniedRead = psql(auth(writer, readApp) + read()); await waitLock(readApp, deniedRead);
+   revoker.child.stdin.end("commit;\n"); const [deleted, rejected, readRejected] = await Promise.all([revoker.done, denied.done, deniedRead.done]); assert.equal(deleted.code, 0, deleted.error);
+   for (const result of [rejected, readRejected]) { assert.equal(result.code, 3); assert.match(result.error, /42501/); } await restoreWriter();
+  }
+  // Conversely authorization locks remain held until a blocked command ends.
+  const recordHolder = psql(undefined), writeApp = "people-authorized-" + suffix, deleteApp = "people-after-" + suffix;
+  recordHolder.child.stdin.write(`begin;select id from public.portal_people_records where project_id='${project}' and id='${instructorId}' for update;select 'PEOPLE_RECORD_READY';\n`); await ready(recordHolder, "PEOPLE_RECORD_READY");
+  const writing = psql(auth(writer, writeApp) + cmd(savePerson(instructorId, "instructor", { ...renamed, name: "Synthetic last authorized write" }, 3))); await waitLock(writeApp, writing);
+  const deleting = psql(`set application_name=${q(deleteApp)};delete from public.portal_memberships where project_id='${project}' and user_id='${writer}';`); await waitLock(deleteApp, deleting);
+  recordHolder.child.stdin.end("commit;\n"); for (const result of await Promise.all([recordHolder.done, writing.done, deleting.done])) assert.equal(result.code, 0, result.error);
+  await rejects(auth() + read(), "42501");
+ } finally {
+  for (const child of children) if (child !== guard.child && child.exitCode === null) child.kill("SIGTERM");
+  if (createdDatabase) await run(`drop database if exists ${database} with (force);`, "postgres");
+  if (createdRoles) await run(`drop role if exists ${executor};drop role if exists ${runner};drop role if exists ${authOwner};drop role if exists anon;drop role if exists authenticated;drop role if exists service_role;`, "postgres");
+  guard.child.stdin.end("select pg_advisory_unlock(193720713,17112026);\n"); await guard.done;
+ }
+});
