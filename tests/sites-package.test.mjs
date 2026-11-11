@@ -124,3 +124,31 @@ test('legacy packaging explicitly leaves the GitHub source unknown rather than i
   assert.equal(metadata.githubSha,null);assert.equal(metadata.sitesSha,f.sitesSha);assert.equal(metadata.sourceTree,f.tree);
  }finally{await f.cleanup();}
 });
+
+test('connected packaging clears inherited preview inputs and rejects alternate-host routing files',async()=>{
+ const f=await fixture();
+ const previous=process.env.VITE_COLLABORATION_PREVIEW, extra=process.env.VITE_UNEXPECTED;
+ try {
+  process.env.VITE_COLLABORATION_PREVIEW='true'; process.env.VITE_UNEXPECTED='not-for-the-client';
+  let builds=0;
+  const run=(name,args,options)=>{
+   if(name==='npm'){
+    builds++;
+    assert.equal(options.env.VITE_COLLABORATION_PREVIEW,'false');
+    assert.equal(options.env.VITE_UNEXPECTED,undefined);
+    assert.equal(options.env.VITE_DATA_MODE,'supabase');
+    assert.equal(options.env.VITE_SUPABASE_URL,settings.VITE_SUPABASE_URL);
+    return {status:0,stdout:''};
+   }
+   return spawnSync(name,args,options);
+  };
+  await packageSite({root:f.root,archive:f.archive,settings,githubSha:f.githubSha,run});
+  assert.equal(builds,1);
+  await writeFile(join(f.root,'dist/_routes.json'),'{}');
+  await assert.rejects(staticFiles(join(f.root,'dist')),/disallowed/);
+ }finally{
+  if(previous===undefined)delete process.env.VITE_COLLABORATION_PREVIEW;else process.env.VITE_COLLABORATION_PREVIEW=previous;
+  if(extra===undefined)delete process.env.VITE_UNEXPECTED;else process.env.VITE_UNEXPECTED=extra;
+  await f.cleanup();
+ }
+});

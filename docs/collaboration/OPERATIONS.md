@@ -1,5 +1,7 @@
 # 통합과 기존 Sites 배포 운영 절차
 
+2026-11-11 이후 검사·게시에는 [변경 규모에 맞춘 최적화 절차](DELIVERY-OPTIMIZATION.md)를 함께 적용합니다. 동일 검증 소스의 전체 검사를 릴리스마다 반복하지 않고, 게시 준비는 `sites:prepare-release`로 묶습니다. 실제 게시 권한·네이티브 저장·게시 결과 확인은 유지합니다.
+
 최신 사용자 지시는 **새 계정 없이 기존 Sites에 실제 개선본을 계속 게시**하는 것입니다. Cloudflare 계정·Pages 프로젝트·배포 Secret·활성화 Variable을 새로 준비하는 절차는 사용하지 않습니다. 현재 기준은 [AGENTS.md](../../AGENTS.md) 한 곳이며 이전 경로·승인 문장을 현재 지시 위에 다시 적용하지 않습니다. 간단한 요청 방법과 배포 순서는 [DEPLOYMENT-SETUP.md](DEPLOYMENT-SETUP.md)를 따릅니다.
 
 ## 개발·검토와 게시의 구분
