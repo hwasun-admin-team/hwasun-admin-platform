@@ -26,6 +26,6 @@ test('문서 작업실은 빈 개인 보관함과 DB 미연결 표시를 유지'
   await page.goto('/?view=education-journal');
   await expect(page.locator('.demo-banner')).toContainText('DB 미연결');
   await expect(page.getByRole('heading', { name: '교육일지 작업실', exact: true })).toBeVisible();
-  await expect(page.getByText('실제 개인정보 입력 금지', { exact: false }).first()).toBeVisible();
+  await expect(page.locator('.demo-banner')).toContainText('실제 개인정보를 입력하지 마세요.');
   expect(external).toEqual([]);
 });

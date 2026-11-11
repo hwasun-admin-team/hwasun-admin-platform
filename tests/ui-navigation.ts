@@ -38,5 +38,9 @@ export async function chooseProject(page: Page, id: string) {
   const previous = new URL(page.url()).searchParams.get("view");
   await revealAccount(page);
   await page.getByLabel("프로젝트 선택").selectOption(id);
+  // Selection clears the old project until its membership and data finish
+  // loading. Wait for the confirmed selection before navigating a fresh shell.
+  await expect(page.locator("#project-select")).toHaveValue(id);
+  await expect(page.locator("#reload-data")).toBeEnabled();
   if (previous && previous !== "account" && previous !== "signup") await page.goBack();
 }
