@@ -557,6 +557,7 @@ export function selectedStep(page: string, hash: string): number {
   return i < 0 ? topicPages[page]?.step || 0 : i;
 }
 export function areaTabs(page: string): string {
+  if (page === "학사일정" || page === "월간 계획표") return `<nav class="area-tabs" aria-label="학사 일정 하위 화면">${["학사일정", "월간 계획표"].map(p => `<button data-go="${p}" ${p === page ? 'aria-current="page"' : ''}>${p}</button>`).join("")}</nav>`;
   const a = areaFor(page);
   if (!a) return "";
   return `<nav class="area-tabs" aria-label="${a.name} 하위 화면">${[a.home, ...a.children].map((p) => `<button data-go="${escapeText(p)}" ${page === p ? 'aria-current="page"' : ""}>${p === a.home ? "업무 흐름" : escapeText(p)}</button>`).join("")}</nav>`;

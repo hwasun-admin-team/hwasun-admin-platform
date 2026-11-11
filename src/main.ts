@@ -1,3 +1,4 @@
+import { AcademicScheduleWorkspace, isSchedulePage, scheduleWorkspaceView } from "./academic-schedule-ui";
 import { areaFor, areaTabs, isWorkflowPage } from "./practical-workspace";
 import { developmentStart } from "./development-start";
 import { foundationView, startIdFromHash } from "./project-foundation";
@@ -266,6 +267,7 @@ const documents = new DocumentWorkroom(cloud ? new SupabaseDocumentCloudReposito
   notice = "공동 보관함의 접근 권한을 확인하지 못해 문서를 닫았습니다. 로그인과 프로젝트 참여 권한을 확인해 주세요.";
   render();
 }, page => navigateWorkspace(page));
+const academicSchedule = new AcademicScheduleWorkspace();
 function documentWorkroomView() {
   return '<section class="document-workroom" id="document-workroom" aria-label="교육 문서 작업실"></section>';
 }
@@ -337,8 +339,9 @@ function render() {
     return;
   }
   const localBusiness = tab === "예산 작업실";
+  const scheduleBusiness = isSchedulePage(tab);
   const sharedBusiness = isDocumentPage(tab);
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${collaborationPreview ? "AI 공동개발 미리보기 · DB 미연결 · 실제 개인정보 입력 금지 · Codex Browser의 Annotate로 수정 요청" : sharedBusiness ? "실제 문서 작업실 · 개인 문서와 공동 보관함을 구분해 저장합니다." : localBusiness ? "브라우저 업무 연습 · 가상자료 전용 · 공동 DB 저장이 아닙니다." : cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="${escape(pageUrl(window.location.href, "안내"))}" class="brand" aria-label="공동제작실 시작 화면">화순<span>장애인평생교육원 · 공동제작실</span></a>${cloudMode ? accountNavigation() : sharedBusiness ? "" : `<label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label>`}</header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${areaFor(tab)?.name || departmentFor(tab)?.name || "업무 홈"} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode && !["내 계정", "계정 생성", "프로젝트 권한 안내", "교육일지 작업실", "예산 작업실", "공동 교육일지 DEV"].includes(tab) && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${areaTabs(tab)}${specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>교육·행정 업무 검증용 공동제작실<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}${releaseInspectorView()}</footer>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a><div class="demo-banner">${collaborationPreview ? "AI 공동개발 미리보기 · DB 미연결 · 실제 개인정보 입력 금지 · Codex Browser의 Annotate로 수정 요청" : scheduleBusiness ? "학사 일정 편집실 · 이 브라우저에 저장 · 공동 공유는 제공하지 않습니다." : sharedBusiness ? "실제 문서 작업실 · 개인 문서와 공동 보관함을 구분해 저장합니다." : localBusiness ? "브라우저 업무 연습 · 가상자료 전용 · 공동 DB 저장이 아닙니다." : cloudMode ? "가상자료 개발 DB 모드 · " + (connected ? "회원 자료 조회 성공" : "연결/로그인 확인 필요") + " · 두 사용자 실인증 검증 미완료" : "가상자료 시제품 / DB 미연결 · 이 브라우저에만 임시저장됩니다. 다른 참여자와 공유되지 않습니다."}</div><header class="site-header"><a href="${escape(pageUrl(window.location.href, "안내"))}" class="brand" aria-label="공동제작실 시작 화면">화순<span>장애인평생교육원 · 공동제작실</span></a>${cloudMode ? accountNavigation() : sharedBusiness ? "" : `<label>${cloudMode ? "현재 사용자" : "체험 이름"}<select id="identity" ${cloudMode ? "disabled" : ""}>${cloudMode ? options(ownAccountLabel(cloud?.userId || "", cloud?.userEmail || ""), [ownAccountLabel(cloud?.userId || "", cloud?.userEmail || "")]) : ["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map((value) => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value === "검수 참여자" ? "검토 참여자" : value === "통합 담당자" ? "전체 관리자" : value.replace("개발 참여자", "개발 담당자"))}</option>`).join("")}</select></label>`}</header><div class="workspace-shell">${workspaceNavigation(tab)}<div class="workspace-surface"><div class="workspace-breadcrumb">${(isSchedulePage(tab) ? "학사 일정" : areaFor(tab)?.name || departmentFor(tab)?.name || "업무 홈")} <span aria-hidden="true">/</span> ${tab === "안내" ? "시작 화면" : escape(tab)}</div>${cloudMode && !["내 계정", "계정 생성", "프로젝트 권한 안내", "교육일지 작업실", "예산 작업실", "공동 교육일지 DEV"].includes(tab) && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" tabindex="-1" aria-busy="${saving}">${areaTabs(tab)}${specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "학사일정": scheduleWorkspaceView, "월간 계획표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))()}</main></div></div><footer>교육·행정 업무 검증용 공동제작실<br>${cloudMode ? "개발 참여 권한과 교육생 자료 접근권한은 별개입니다." : "체험 이름은 로그인이나 권한 인증이 아닙니다."}${releaseInspectorView()}</footer>`;
   bind();
   // Restore the selected mobile tab horizontally without moving the page vertically.
   for (const [strip, selector] of [[".workflow-track", "[aria-selected=true]"], [".area-tabs", "[aria-current=page]"]] as const) {
@@ -622,6 +625,7 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
     showNotice();
     return;
   }
+  if (page !== tab && isSchedulePage(tab) && !academicSchedule.leave()) return;
   if (page !== tab && isDocumentPage(tab) && !await documents.leave()) return;
   if (page !== tab)
     history.pushState(null, "", pageUrl(window.location.href, page));
@@ -636,12 +640,13 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (isDocumentPage(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork) {
+  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || academicSchedule.hasPendingWork) {
     event.preventDefault();
     event.returnValue = "";
   }
 });
 window.addEventListener("popstate", async () => {
+  if (isSchedulePage(tab) && !academicSchedule.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
   if (isDocumentPage(tab) && !await documents.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
   tab = pageFromUrl(window.location.href);
   pendingWorkspacePage = "";
@@ -720,6 +725,7 @@ function bind() {
   if (tab === "전자결재 체험") bindApprovalDemo(render);
   if (isDocumentPage(tab)) { const host = document.querySelector<HTMLElement>("#document-workroom"); if (host) documents.mount(host); }
   if (tab === "예산 작업실") bindBudgetWorkspace(render);
+  if (isSchedulePage(tab)) { const host = document.querySelector<HTMLElement>("#academic-schedule"); if (host) academicSchedule.mount(host, tab); }
   const routeSelect =
     document.querySelector<HTMLSelectElement>("#workspace-route");
   const routeGo = document.querySelector<HTMLButtonElement>("#workspace-go");

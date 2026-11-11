@@ -1,0 +1,89 @@
+.area-academic { --area-bg:#e6edf8; --area-ink:#233f70; --area-line:#5977a5; }
+#academic-schedule { --schedule-blue:#233f70; --schedule-line:#b8c9cc; }
+#academic-schedule .schedule-heading { display:flex; align-items:center; justify-content:space-between; gap:20px; }
+#academic-schedule .schedule-heading h1 { font-size:clamp(22px,2.2vw,32px); }
+#academic-schedule .schedule-heading>button { flex-shrink:0; background:#233f70; color:white; border-color:#233f70; }
+#academic-schedule .schedule-storage { padding:12px 16px; background:#fff4d9; color:#654b15; border-radius:6px; font-size:14px; }
+#academic-schedule .schedule-controls { display:flex; align-items:end; flex-wrap:wrap; gap:8px; margin:20px 0 12px; }
+#academic-schedule .schedule-controls>label { width:auto; }
+#academic-schedule #schedule-year { width:105px; }
+#academic-schedule .schedule-import { cursor:pointer; background:white; border:1px solid #a9bdb5; border-radius:8px; padding:9px 12px; min-height:44px; position:relative; justify-content:center; }
+#academic-schedule .schedule-import input { position:absolute; width:1px; height:1px; padding:0; opacity:0; }
+#academic-schedule .schedule-import:focus-within { outline:3px solid #b45810; outline-offset:3px; }
+#academic-schedule .schedule-status { font-size:14px; min-height:24px; color:#385464; }
+#academic-schedule .schedule-legend { display:flex; gap:12px; flex-wrap:wrap; font-size:13px; margin:16px 0; }
+#academic-schedule .schedule-legend span { display:flex; gap:5px; align-items:center; }
+#academic-schedule .schedule-legend i { width:14px; height:14px; border:1px solid #6d7c82; }
+#academic-schedule .schedule-annual { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-top:1px solid var(--schedule-line); border-left:1px solid var(--schedule-line); }
+#academic-schedule .schedule-month { min-width:0; background:white; color:#213b36; }
+#academic-schedule .annual-month { border-right:1px solid var(--schedule-line); border-bottom:1px solid var(--schedule-line); display:flex; flex-direction:column; }
+#academic-schedule .schedule-month h2 { background:var(--schedule-blue); color:white; padding:7px 10px; margin:0; display:flex; align-items:center; justify-content:space-between; gap:4px; font-size:16px; flex-wrap:wrap; }
+#academic-schedule .schedule-month h2 button { font-size:11px; padding:2px 5px; min-height:28px; border-color:#9eb7da; background:transparent; color:white; }
+#academic-schedule .schedule-month h2 button:hover { background:#385c92; }
+#academic-schedule .schedule-weekdays,#academic-schedule .schedule-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+#academic-schedule .schedule-weekdays { background:#eef2f5; border-bottom:1px solid var(--schedule-line); }
+#academic-schedule .schedule-weekdays span { text-align:center; font-size:12px; padding:4px 0; }
+#academic-schedule .sun { color:#b91c1c; }
+#academic-schedule .sat { color:#1d4ed8; }
+#academic-schedule .schedule-day { min-width:0; }
+#academic-schedule .schedule-date { background:transparent; border:0; color:inherit; padding:2px; min-height:30px; width:100%; font-size:12px; border-radius:0; }
+#academic-schedule .schedule-date:hover { background:#dfe9f1; }
+#academic-schedule .schedule-add { display:none; }
+#academic-schedule .schedule-month-events { padding:10px 8px; flex:1; min-height:180px; border-top:1px solid var(--schedule-line); }
+#academic-schedule .schedule-month-events>button { display:block; width:100%; border:0; padding:3px 0; min-height:28px; background:transparent; text-align:left; font-size:12px; font-weight:500; white-space:pre-wrap; overflow-wrap:anywhere; }
+#academic-schedule .schedule-month-events>button:hover { background:#f0f4f7; text-decoration:underline; }
+#academic-schedule .schedule-month-events p { font-size:12px; }
+#academic-schedule .schedule-note-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+#academic-schedule .schedule-teaching { text-align:center; font-size:12px; margin:0; padding:5px; border-top:1px solid var(--schedule-line); }
+#academic-schedule .schedule-source { font-size:12px; color:#526770; margin-top:16px; }
+#academic-schedule .schedule-planner-scroll { overflow-x:auto; }
+#academic-schedule .planner-month { min-width:620px; border:1px solid var(--schedule-line); }
+#academic-schedule .planner-month h2 { justify-content:center; padding:16px; font-size:22px; }
+#academic-schedule .planner-month .schedule-day { min-height:120px; border-right:1px solid var(--schedule-line); border-bottom:1px solid var(--schedule-line); padding:5px; }
+#academic-schedule .planner-month .schedule-day:nth-child(7n) { border-right:0; }
+#academic-schedule .planner-month .schedule-date { width:auto; display:flex; align-items:center; justify-content:space-between; min-width:44px; font-size:17px; font-weight:750; padding:3px 5px; }
+#academic-schedule .planner-month .schedule-add { display:inline; font-size:13px; color:#53676e; margin-left:6px; }
+#academic-schedule .schedule-entry { display:block; width:100%; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; border:0; border-radius:3px; min-height:28px; padding:4px 5px; margin-top:4px; font-size:13px; font-weight:600; }
+#academic-schedule .schedule-entry:hover { box-shadow:inset 0 0 0 1px currentColor; }
+#academic-schedule .schedule-entry .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+#academic-schedule .schedule-remarks { background:white; border:1px solid var(--schedule-line); padding:16px; margin-top:12px; }
+#academic-schedule .schedule-remarks h2 { margin:0; font-size:17px; }
+#academic-schedule .schedule-dialog { background:white; color:#213b36; border:1px solid var(--schedule-line); border-radius:12px; width:min(560px,calc(100% - 32px)); max-height:90vh; padding:24px; overflow:auto; }
+#academic-schedule .schedule-dialog::backdrop { background:#122c3d80; }
+#academic-schedule .schedule-dialog form { display:grid; gap:16px; }
+#academic-schedule .schedule-dialog h2 { margin:0; }
+#academic-schedule .schedule-form-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+#academic-schedule .schedule-dialog input[type=color] { padding:4px; width:100%; }
+#academic-schedule .schedule-palette { display:flex; gap:8px; flex-wrap:wrap; }
+#academic-schedule .schedule-palette button { width:36px; min-height:36px; padding:0; border:2px solid white; box-shadow:0 0 0 1px #798b90; border-radius:50%; }
+#academic-schedule .schedule-checkbox { display:flex; flex-direction:row; align-items:center; gap:8px; }
+#academic-schedule .schedule-checkbox input { width:20px; min-height:20px; }
+#academic-schedule .schedule-dialog-actions { display:flex; flex-wrap:wrap; gap:8px; }
+#academic-schedule .schedule-dialog-status { margin:0; color:#9a3412; }
+#academic-schedule .schedule-dialog-status:empty { display:none; }
+@media(max-width:1100px) { #academic-schedule .schedule-annual { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:580px) { #academic-schedule .schedule-annual { grid-template-columns:1fr; } #academic-schedule .schedule-heading { align-items:start; flex-direction:column; } #academic-schedule .schedule-form-row { grid-template-columns:1fr; } #academic-schedule .schedule-dialog { padding:18px; } }
+@media(pointer:coarse) { #academic-schedule .schedule-date { min-height:44px; } #academic-schedule .schedule-month-events>button { min-height:44px; } #academic-schedule .schedule-palette button { width:44px; min-height:44px; } }
+@media print {
+  @page { size:A4 landscape; margin:8mm; }
+  body:has(#academic-schedule) { background:white; }
+  body:has(#academic-schedule) #app>.site-header,body:has(#academic-schedule) .demo-banner,body:has(#academic-schedule) .workspace-sidebar,body:has(#academic-schedule) .mobile-workspace-nav,body:has(#academic-schedule) footer,body:has(#academic-schedule) .workspace-breadcrumb,body:has(#academic-schedule) .area-tabs,body:has(#academic-schedule) .sync-strip,body:has(#academic-schedule) #notice,body:has(#academic-schedule) .skip { display:none!important; }
+  body:has(#academic-schedule) .workspace-shell { display:block; }
+  body:has(#academic-schedule) .workspace-surface { padding:0; }
+  #academic-schedule .schedule-storage,#academic-schedule .schedule-controls,#academic-schedule .schedule-status,#academic-schedule .schedule-heading>button,#academic-schedule .schedule-month h2 button,#academic-schedule .schedule-remarks>button,#academic-schedule dialog,#academic-schedule .schedule-add { display:none!important; }
+  #academic-schedule { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+  #academic-schedule .schedule-annual { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  #academic-schedule .schedule-month { break-inside:avoid; }
+  #academic-schedule .schedule-month h2 { padding:3px 6px; font-size:12px; }
+  #academic-schedule .schedule-date { min-height:16px; font-size:10px; }
+  #academic-schedule .schedule-month-events { min-height:120px; padding:4px; }
+  #academic-schedule .schedule-month-events>button { min-height:0; font-size:9px; padding:1px 0; }
+  #academic-schedule .schedule-teaching,#academic-schedule .schedule-month-events p { font-size:9px; }
+  #academic-schedule .schedule-heading h1 { font-size:20px; }
+  #academic-schedule .schedule-heading p { display:none; }
+  #academic-schedule .schedule-legend { margin:6px 0; font-size:10px; }
+  #academic-schedule .planner-month { min-width:0; }
+  #academic-schedule .planner-month .schedule-day { min-height:90px; }
+  #academic-schedule .schedule-entry { font-size:10px; padding:2px; min-height:0; }
+  #academic-schedule .schedule-planner-scroll { overflow:visible; }
+}
