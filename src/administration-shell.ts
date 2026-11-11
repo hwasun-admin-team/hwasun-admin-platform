@@ -1,0 +1,162 @@
+import { catalog, groups, findScreen, groupForPage, type AdministrationScreen } from "./administration-catalog";
+import { practicalAreas } from "./practical-workspace";
+import type { BusinessRole, StaffFocus } from "./business-access";
+
+export type AdministrationContext = {
+  role: BusinessRole;
+  staffFocus: StaffFocus;
+  verified: boolean;
+  developmentAccess: boolean;
+};
+
+const esc = (value: string) => value.replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
+export const businessHomePages: Record<BusinessRole, string> = {
+  director: "원장 대시보드", staff: "직원 대시보드", instructor: "외부강사 대시보드",
+};
+export const businessRoleNames: Record<BusinessRole, string> = { director: "원장", staff: "직원", instructor: "외부강사" };
+export function roleForDashboard(page: string): BusinessRole | null {
+  return (Object.entries(businessHomePages).find(([, title]) => title === page)?.[0] as BusinessRole) || null;
+}
+
+const instructorScreens = new Set(["AUTH-01", "DASH-03", "EDU-01", "EDU-03", "EDU-05", "EDU-06", "APR-01", "APR-03", "APR-04", "FIN-05", "HR-02", "HR-03", "OPS-03", "DOC-01", "DOC-03", "MY-01", "MY-02", "MY-03"]);
+/** Presentation visibility only. This never grants database, file or mutation access. */
+export function administrationVisible(screen: AdministrationScreen, context: AdministrationContext): boolean {
+  if (screen.menu === "dashboard") return screen.page === businessHomePages[context.role];
+  if (screen.menu === "development") return context.developmentAccess || screen.id === "DEV-01";
+  if (screen.menu === "settings") return context.role === "director";
+  if (context.role === "director") return true;
+  if (context.role === "staff") {
+    if (screen.menu === "finance") return context.staffFocus === "finance";
+    if (["HR-01", "HR-02"].includes(screen.id)) return context.staffFocus === "finance";
+    return true;
+  }
+  return instructorScreens.has(screen.id);
+}
+
+const instructorTitles: Record<string, string> = {
+  "EDU-01": "내 수업 일정", "EDU-03": "내 수업계획", "EDU-05": "내 수업 출결", "EDU-06": "문서 작업실",
+  "FIN-05": "내 강사비", "HR-02": "내 계약·서류", "HR-03": "내 출강·변경", "OPS-03": "교재·교구 신청",
+  "DOC-01": "수업 양식", "DOC-03": "수업 자료", "APR-01": "신청서 작성", "APR-03": "내 신청 현황", "APR-04": "내 완료문서",
+};
+const instructorGroups: Record<string, string> = {
+  dashboard: "오늘 수업", approval: "내 신청·문서", education: "내 수업 관리", finance: "내 강사비",
+  people: "내 계약·출강", hr: "내 계약·출강", operations: "교재·교구 신청", documents: "수업 자료",
+};
+const shapes: Record<string, string> = {
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  approval: '<path d="M7 3h10v18H7zM10 7h4M10 11h4M10 15l2 2 4-4"/>',
+  education: '<path d="m3 7 9-4 9 4-9 4-9-4Zm4 2v7c3 3 7 3 10 0V9M21 8v9"/>',
+  finance: '<path d="M4 5h16v15H4zM4 9h16M8 13h2M14 13h2M8 16h2M14 16h2"/>',
+  people: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5"/>',
+  operations: '<path d="M3 21V7l9-4 9 4v14M8 21v-6h8v6M7 8h2M15 8h2M7 11h2M15 11h2"/>',
+  documents: '<path d="M3 7V4h7l2 3h9v14H3V7Z"/>',
+  evaluation: '<path d="M4 20V4M4 20h17M8 16v-5M13 16V7M18 16V3"/>',
+  development: '<path d="M6 3v10a5 5 0 0 0 5 5h5M6 8h10M16 4l4 4-4 4M16 14l4 4-4 4"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="m10 2-1 3-3 1-3-1-2 4 2 3-1 3 2 4h3l3 3h4l1-3 3-1 3 1 2-4-2-3 1-3-2-4h-3l-3-3Z"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0v5l-2 4h16l-2-4V8ZM10 21h4M12 2v1"/>',
+};
+export const adminIcon = (name: string) => `<svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes[name === "hr" ? "people" : name] || shapes.documents}</svg>`;
+function screenTitle(screen: AdministrationScreen, context: AdministrationContext): string {
+  return context.role === "instructor" ? instructorTitles[screen.id] || screen.title : screen.title;
+}
+function groupTitle(key: string, label: string, context: AdministrationContext): string {
+  return context.role === "instructor" ? instructorGroups[key] || label : label;
+}
+function groupScreens(key: string, context: AdministrationContext): AdministrationScreen[] {
+  return catalog.filter(screen => screen.menu === key && administrationVisible(screen, context));
+}
+function currentGroup(page: string) {
+  const found = groupForPage(page);
+  if (found) return found.key;
+  if (page === "안내") return "dashboard";
+  const legacy = practicalAreas.find(area => area.home === page || area.children.includes(page));
+  return ({ budget: "finance", instructors: "people", meals: "operations", inventory: "operations", internal: "approval" } as Record<string, string>)[legacy?.id || ""] || legacy?.id || "";
+}
+
+export function administrationNavigation(page: string, context: AdministrationContext): string {
+  const active = currentGroup(page);
+  const menu = (section: "work" | "extra") => groups.filter(group => !["personal", "auth"].includes(group.key) && (section === "work" ? !["development", "settings"].includes(group.key) : ["development", "settings"].includes(group.key))).map(group => {
+    const screens = groupScreens(group.key, context);
+    if (!screens.length) return "";
+    const destination = group.key === "dashboard" ? "안내" : screens[0].page;
+    return `<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${active === group.key ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>`;
+  }).join("");
+  const legacy = context.developmentAccess ? `<details class="admin-legacy-menu"><summary>업무 흐름·개발 도구</summary><div>${practicalAreas.map(area => `<section class="practical-nav"><button type="button" data-go="${esc(area.home)}" ${page === area.home ? 'aria-current="page"' : ""}>${esc(area.name)} 안내</button>${area.children.map(child => `<button type="button" data-go="${esc(child)}" ${page === child ? 'aria-current="page"' : ""}>${esc(child)}</button>`).join("")}</section>`).join("")}<button type="button" data-go="관리 업무실">전체 관리 업무실</button><button type="button" data-go="참여 업무실">참여 안내 업무실</button><button type="button" data-go="책임자 대시보드">개발 책임자 대시보드</button></div></details>` : "";
+  return `<aside id="admin-sidebar" class="admin-sidebar" aria-label="업무 탐색"><div class="admin-workspace-label"><span class="admin-workspace-mark">H</span><div><strong>화순장평 행정망</strong><small>교육과 행정을 한곳에서</small></div></div><p class="admin-nav-caption">업무 공간</p><nav aria-label="실무 업무 메뉴">${menu("work")}</nav><div class="admin-nav-divider"></div><nav aria-label="개발 및 설정 메뉴">${menu("extra")}</nav>${legacy}<div class="admin-sidebar-bottom"><button type="button" data-go="도움말">${adminIcon("documents")} 이용 도움말</button><span>HEDU · ADMINISTRATION</span></div></aside>`;
+}
+
+export function administrationTopbar(accountHtml: string, context: AdministrationContext): string {
+  const date = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "long" }).format(new Date());
+  return `<header class="site-header admin-topbar"><button type="button" class="admin-menu-toggle" id="admin-menu-toggle" aria-label="전체 메뉴 열기" aria-controls="admin-sidebar" aria-expanded="false">☰</button><a class="brand admin-brand" href="?view=home" aria-label="화순장평 행정망 시작 화면"><span class="admin-logo">H<span>EDU</span></span><span><strong>화순장평 행정망</strong><small>행정 통합 업무 공간</small></span></a><div class="admin-search" role="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="admin-menu-search" type="search" autocomplete="off" maxlength="80" placeholder="메뉴와 업무 찾기" aria-label="메뉴와 업무 찾기" aria-controls="admin-search-results" aria-expanded="false"><kbd>/</kbd><div id="admin-search-results" class="admin-search-results" hidden></div></div><div class="admin-topbar-actions"><time>${esc(date)}</time><button type="button" class="admin-notification" data-go="알림" aria-label="내 알림">${adminIcon("bell")}</button>${accountHtml}</div></header>`;
+}
+
+export function administrationBreadcrumb(page: string, context: AdministrationContext): string {
+  const group = groupForPage(page);
+  const screen = findScreen(page);
+  return `<div class="admin-breadcrumb"><button type="button" data-go="안내">업무 홈</button>${page !== "안내" ? `<span aria-hidden="true">/</span><span>${esc(group ? groupTitle(group.key, group.label, context) : "업무 공간")}</span><span aria-hidden="true">/</span><strong>${esc(screen ? screenTitle(screen, context) : page)}</strong>` : `<span aria-hidden="true">/</span><strong>${businessRoleNames[context.role]} 업무</strong>`}<span class="admin-view-state">${context.verified ? `${businessRoleNames[context.role]} 업무 화면` : "업무 화면 미리보기"}</span></div>`;
+}
+
+export function administrationTabs(page: string, context: AdministrationContext): string {
+  if (page === "안내" || roleForDashboard(page)) {
+    if (context.verified) return "";
+    return `<nav class="admin-tabs admin-role-tabs" aria-label="역할별 업무 화면 미리보기">${Object.entries(businessHomePages).map(([role, destination]) => `<button type="button" data-go="${destination}" ${context.role === role ? 'aria-current="page"' : ""}>${businessRoleNames[role as BusinessRole]} 대시보드</button>`).join("")}</nav>${context.role === "staff" ? `<div class="admin-view-options"><label for="admin-staff-focus">직원 업무 화면</label><select id="admin-staff-focus"><option value="education" ${context.staffFocus === "education" ? "selected" : ""}>교육 담당</option><option value="finance" ${context.staffFocus === "finance" ? "selected" : ""}>행정·회계 담당</option></select><small>화면 구성만 바뀌며 계정 권한은 바뀌지 않습니다.</small></div>` : ""}`;
+  }
+  const group = groupForPage(page);
+  if (!group || ["auth", "personal"].includes(group.key)) return "";
+  const screens = groupScreens(group.key, context);
+  return `<nav class="admin-tabs" aria-label="${esc(group.label)} 세부 탭">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${screen.page === page ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</button>`).join("")}</nav>`;
+}
+
+export function administrationMobileNavigation(page: string, context: AdministrationContext, availablePages: readonly string[]): string {
+  const screens = catalog.filter(screen => administrationVisible(screen, context));
+  const picks = context.role === "instructor" ? [["안내", "오늘 수업"], ["출결", "출결"], ["교육일지 작업실", "교육일지"], ["내 계정", "내정보"]] : [["안내", "업무 홈"], ["진행·반려", "내 문서"], ["학사일정·시간표", "일정"], ["알림", "알림"]];
+  const pageOptions = [...new Set(["안내", ...screens.map(screen => screen.page), "내 계정", "계정 생성", ...(context.developmentAccess ? availablePages.filter(destination => !findScreen(destination)) : [])])];
+  return `<div class="mobile-workspace-nav admin-mobile-picker"><label for="workspace-route">업무 메뉴<select id="workspace-route" aria-label="업무 메뉴">${pageOptions.map(destination => `<option value="${esc(destination)}" ${destination === page ? "selected" : ""}>${esc(findScreen(destination)?.title || destination)}</option>`).join("")}</select></label><button type="button" id="workspace-go">이동</button></div><nav class="admin-mobile-nav" aria-label="빠른 업무 메뉴">${picks.map(([destination, label]) => `<button type="button" data-go="${destination}" ${destination === page || (destination === "안내" && !!roleForDashboard(page)) ? 'aria-current="page"' : ""}>${adminIcon(destination === "안내" ? "dashboard" : destination === "학사일정·시간표" || destination === "출결" ? "education" : "documents")}<span>${label}</span></button>`).join("")}</nav>`;
+}
+
+export function administrationAccessNotice(context: AdministrationContext): string {
+  return `<section class="admin-card admin-access-notice"><p class="admin-eyebrow">접근 범위 확인</p><h1>담당 업무에서 이용할 수 있는 화면을 확인해 주세요.</h1><p>현재 확인된 ${businessRoleNames[context.role]} 업무 범위에 포함되지 않는 화면입니다.</p><button class="admin-button is-primary" data-go="${businessHomePages[context.role]}">내 업무 홈</button><button class="admin-button" data-go="내 계정">내 계정 확인</button></section>`;
+}
+
+export function bindAdministrationShell(root: HTMLElement, context: AdministrationContext, allPages: readonly string[], navigate: (page: string) => void, changeStaffFocus: (focus: StaffFocus) => void): void {
+  const input = root.querySelector<HTMLInputElement>("#admin-menu-search");
+  const result = root.querySelector<HTMLElement>("#admin-search-results");
+  if (input && result) {
+    const close = () => { result.hidden = true; input.setAttribute("aria-expanded", "false"); };
+    const candidates = catalog.filter(screen => administrationVisible(screen, context)).map(screen => ({ page: screen.page, label: screenTitle(screen, context), detail: groups.find(group => group.key === screen.menu)?.label || "", keywords: screen.purpose }));
+    if (context.developmentAccess) for (const page of allPages) if (!findScreen(page) && !candidates.some(candidate => candidate.page === page)) candidates.push({ page, label: page, detail: "업무 흐름·개발 도구", keywords: "" });
+    const search = () => {
+      const query = input.value.trim().toLocaleLowerCase("ko-KR");
+      if (!query) { close(); return; }
+      const titleMatches = (candidate: { label: string; page: string }) => `${candidate.label} ${candidate.page}`.toLocaleLowerCase("ko-KR").includes(query);
+      const found = candidates.filter(candidate => `${candidate.label} ${candidate.page} ${candidate.keywords}`.toLocaleLowerCase("ko-KR").includes(query)).sort((a, b) => Number(titleMatches(b)) - Number(titleMatches(a))).slice(0, 8);
+      result.innerHTML = found.length ? found.map(candidate => `<button type="button" data-search-page="${esc(candidate.page)}"><strong>${esc(candidate.label)}</strong><small>${esc(candidate.detail)}</small></button>`).join("") : '<p class="admin-search-empty" role="status">일치하는 메뉴가 없습니다.</p>';
+      result.hidden = false; input.setAttribute("aria-expanded", "true");
+    };
+    input.oninput = search; input.onfocus = search;
+    input.onkeydown = event => {
+      if (event.key === "Escape") { close(); return; }
+      if (event.key === "ArrowDown") { event.preventDefault(); result.querySelector<HTMLButtonElement>("button")?.focus(); }
+      if (event.key === "Enter") { event.preventDefault(); const first = result.querySelector<HTMLButtonElement>("button"); if (first) { close(); navigate(first.dataset.searchPage!); } }
+    };
+    result.onclick = event => { const target = (event.target as Element).closest<HTMLButtonElement>("[data-search-page]"); if (target) { event.preventDefault(); close(); navigate(target.dataset.searchPage!); } };
+    result.onkeydown = event => {
+      const buttons = Array.from(result.querySelectorAll<HTMLButtonElement>("button"));
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (event.key === "Escape") { close(); input.focus(); }
+      else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus(); }
+    };
+    root.onpointerdown = event => { if (!(event.target as Element).closest(".admin-search")) close(); };
+  }
+  const toggle = root.querySelector<HTMLButtonElement>("#admin-menu-toggle");
+  if (toggle) toggle.onclick = () => {
+    const open = toggle.getAttribute("aria-expanded") !== "true";
+    toggle.setAttribute("aria-expanded", String(open)); toggle.setAttribute("aria-label", open ? "전체 메뉴 닫기" : "전체 메뉴 열기"); root.classList.toggle("admin-menu-open", open);
+  };
+  const focus = root.querySelector<HTMLSelectElement>("#admin-staff-focus");
+  if (focus) focus.onchange = () => changeStaffFocus(focus.value === "finance" ? "finance" : "education");
+  root.onkeydown = event => {
+    if (event.key === "Escape" && root.classList.contains("admin-menu-open")) { root.classList.remove("admin-menu-open"); toggle?.setAttribute("aria-expanded", "false"); toggle?.focus(); }
+    if (event.key === "/" && !(event.target as Element).closest("input,textarea,select,[contenteditable=true]")) { event.preventDefault(); input?.focus(); }
+  };
+}
