@@ -1,5 +1,7 @@
 import { authCallbackContext } from "./auth-callback";
+import { administrationRoutes } from "./administration-catalog";
 export const viewRoutes: Record<string, string> = {
+  ...administrationRoutes,
   home: "안내",
   budget: "예산 업무실",
   "budget-workspace": "예산 작업실",

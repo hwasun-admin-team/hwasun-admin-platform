@@ -91,13 +91,12 @@ test("workflow keyboard tabs change actual panel and survive refresh, direct URL
       ),
   ).toContain("underline");
 });
-test("enrollment, documents and travel are explicit topics and link to actual source documents", async ({
+test("legacy topics retain source-document links and travel opens its new honest work table", async ({
   page,
 }) => {
   for (const [view, title, text] of [
     ["enrollment", "교육생·배정", "중도변경"],
     ["documents", "결재·공문", "재상신"],
-    ["travel", "출장·복무", "연차"],
   ]) {
     await page.goto(`/?view=${view}`);
     await expect(
@@ -117,22 +116,25 @@ test("enrollment, documents and travel are explicit topics and link to actual so
   );
   await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "출장·복무", exact: true }),
+    page.getByRole("heading", { name: "결재·공문", exact: true }),
   ).toBeVisible();
+  await page.goto("/?view=travel");
+  await expect(page.getByRole("heading", { name: "출장·여비", exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "여비 정산", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "실제지급액", exact: true })).toBeVisible();
+  await expect(page.locator('.admin-heading-actions button')).toBeDisabled();
+  await expect(page.locator(".admin-empty")).toContainText("업무 자료 연결");
 });
-test("home separates operational design from development data and retains working guide actions", async ({
+test("director home separates unconnected business totals from working development and document tools", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.locator(".practical-grid > button")).toHaveCount(7);
-  await expect(page.locator(".practical-grid > button").first()).toContainText(
-    "예산·회계",
-  );
-  await expect(page.locator(".home-guidance")).toContainText(
-    "연결되지 않았습니다",
-  );
-  await expect(page.locator(".development-counts")).toContainText("개발 작업");
-  await page.locator('.home-development [data-go="AI 공동개발 시작"]').click();
+  await expect(page.locator('.admin-dashboard')).toHaveAttribute("data-business-role", "director");
+  await expect(page.getByRole("heading", { name: "오늘의 기관 운영", exact: true })).toBeVisible();
+  await expect(page.locator(".admin-metric-value")).toHaveText(["—", "—", "—", "—"]);
+  await expect(page.locator(".admin-data-caption")).toContainText("업무 화면 미리보기");
+  await expect(page.locator(".admin-metrics")).not.toContainText(/\d+\s*건/);
+  await goTo(page, "AI 공동개발 시작");
   await expect(
     page.getByRole("heading", { name: "AI 공동개발 시작", exact: true }),
   ).toBeVisible();
@@ -164,28 +166,28 @@ test("mobile pending destination is cleared by document links, page links and hi
   await page.locator(".brand").click();
   await expect(menu).toHaveValue("안내");
   await pendingBudget();
-  await page.locator('.practical-grid [data-go="교육 업무실"]').click();
-  await expect(menu).toHaveValue("교육 업무실");
+  await page.locator('.admin-dashboard [data-go="학사일정·시간표"]').first().click();
+  await expect(menu).toHaveValue("학사일정·시간표");
   await pendingBudget();
-  await page.locator('.area-tabs [data-go="교육생·배정"]').click();
-  await expect(menu).toHaveValue("교육생·배정");
+  await page.locator('.admin-tabs [data-go="교육생"]').click();
+  await expect(menu).toHaveValue("교육생");
   await pendingBudget();
-  await page.locator('.workflow-actions [data-go="샘플 검토"]').click();
-  await expect(menu).toHaveValue("샘플 검토");
+  await page.locator('.admin-available-links [data-go="교육일지 작업실"]').click();
+  await expect(menu).toHaveValue("교육일지 작업실");
 });
 
-test("midpoint plan leads to education and budget guides without claiming completed business functions", async ({ page }) => {
+test("role previews and preserved education and budget guides keep implementation boundaries explicit", async ({ page }) => {
   await page.goto("/");
-  const checkpoint = page.locator(".project-checkpoint");
-  await expect(checkpoint).toContainText("업무 기능 구현 예정");
-  await expect(checkpoint).toContainText("실제 참여 확인 필요");
-  await expect(checkpoint.locator(".first-workflow")).toHaveCount(2);
-  await expect(page.locator(".collaboration-role-grid article")).toHaveCount(3);
-  await checkpoint.getByRole("button", { name: "교육 흐름 살펴보기" }).click();
+  await expect(page.locator(".admin-role-tabs button")).toHaveCount(3);
+  await page.locator('.admin-role-tabs [data-go="직원 대시보드"]').click();
+  await expect(page.getByRole("heading", { name: "오늘의 교육 업무", exact: true })).toBeVisible();
+  await expect(page.locator(".admin-view-options")).toContainText("계정 권한은 바뀌지 않습니다");
+  await goTo(page, "교육 업무실");
   await expect(page).toHaveURL(/view=education/);
   await expect(page.locator(".capability-state")).toContainText("실무 데이터 미연결");
   await page.goBack();
-  await checkpoint.getByRole("button", { name: "예산 흐름 살펴보기" }).click();
+  await expect(page.getByRole("heading", { name: "오늘의 교육 업무", exact: true })).toBeVisible();
+  await goTo(page, "예산 업무실");
   await expect(page).toHaveURL(/view=budget/);
   await expect(page.locator(".pending-capabilities")).toContainText("미구현");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
