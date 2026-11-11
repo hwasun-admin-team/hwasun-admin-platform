@@ -1123,10 +1123,12 @@ test('mobile destination survives an asynchronous shared-data rerender', async (
   expect(api.unexpected).toEqual([]);
 });
 
-test("anonymous visitors can read the checkpoint and browser workspaces without a false session-error gate", async ({ page }) => {
+test("anonymous visitors can read the business preview and browser workspaces without a false session-error gate", async ({ page }) => {
   await mock(page);
   await page.goto('/?view=home');
-  await expect(page.locator('.project-checkpoint')).toBeVisible();
+  await expect(page.locator('.admin-dashboard')).toHaveAttribute('data-business-role', 'director');
+  await expect(page.getByRole('heading', { name: '오늘의 기관 운영', exact: true })).toBeVisible();
+  await expect(page.locator('.admin-data-caption')).toContainText('업무 화면 미리보기');
   await expect(page.locator('#notice')).toContainText('공동 보관함은 로그인 후');
   await goTo(page, '교육 업무실');
   await expect(page.getByRole('heading', { name: '교육운영', exact: true })).toBeVisible();

@@ -4,7 +4,7 @@ test('개인 미리보기 안내·반복 펼침·뒤로가기와 DB 연결 차�
   const external: string[] = [];
   page.on('request', request => { if (!new URL(request.url()).hostname.match(/^(127\.0\.0\.1|localhost)$/)) external.push(request.url()); });
   await page.goto('/?view=ai-development');
-  await expect(page.locator('.demo-banner')).toContainText('AI 공동개발 미리보기 · DB 미연결');
+  await expect(page.locator('.demo-banner')).toContainText('공동개발 미리보기 · DB 미연결');
   await expect(page.getByRole('heading', { name: 'AI 공동개발 시작', exact: true })).toBeVisible();
   const details = page.locator('details').filter({ has: page.getByText('설치 가능 · 내 컴퓨터의 Codex 앱/편집기', { exact: true }) });
   await details.locator('summary').click();

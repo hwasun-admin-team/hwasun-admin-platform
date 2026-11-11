@@ -1,10 +1,34 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 export async function goTo(page: Page, name: string) {
   const mobile = page.locator("#workspace-route");
   if (await mobile.isVisible()) {
     await mobile.selectOption(name);
     await page.locator("#workspace-go").click();
-  } else await page.locator(`[data-go="${name}"]`).first().click();
+    return;
+  }
+
+  // Prefer a control already visible to the user. The first data-go match may
+  // now live inside the collapsed legacy-workflow menu.
+  const target = `[data-go=${JSON.stringify(name)}]`;
+  const visible = page.locator(`${target}:visible`).first();
+  if (await visible.isVisible()) {
+    await visible.click();
+    return;
+  }
+
+  const legacy = page.locator(".admin-legacy-menu");
+  if (await legacy.locator(target).count()) {
+    const summary = legacy.locator("summary");
+    await expect(summary).toBeVisible();
+    if ((await legacy.getAttribute("open")) === null) await summary.click();
+    await legacy.locator(target).first().click();
+    return;
+  }
+
+  const search = page.getByRole("searchbox", { name: "메뉴와 업무 찾기", exact: true });
+  await expect(search).toBeVisible();
+  await search.fill(name);
+  await page.locator(`#admin-search-results [data-search-page=${JSON.stringify(name)}]`).click();
 }
 export async function revealAccount(page: Page) {
   if (!(await page.locator(".auth-panel").count()))

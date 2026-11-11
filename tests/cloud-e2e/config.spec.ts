@@ -6,8 +6,9 @@ test("DB configuration missing: fail closed without copying browser demo data", 
   await page.goto("/");
   await expect(page.locator("#notice")).toContainText("publishable 키");
   await expect(page.locator(".demo-banner")).toContainText(
-    "연결/로그인 확인 필요",
+    "업무 화면 미리보기",
   );
+  await expect(page.locator(".demo-banner")).toContainText("계정 권한은 바뀌지 않습니다");
   await goTo(page, "작업 보드");
   await expect(page.locator(".work")).toHaveCount(0);
   await expect(page.locator(".account-state")).toHaveText("방문자");
