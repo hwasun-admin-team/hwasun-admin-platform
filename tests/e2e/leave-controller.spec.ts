@@ -7,9 +7,11 @@ import type { LeaveCommand, LeaveRepository, LeaveScope, LeaveSnapshot } from ".
 const actorId = "11111111-1111-4111-8111-111111111111";
 const projectId = "22222222-2222-4222-8222-222222222222";
 const otherId = "33333333-3333-4333-8333-333333333333";
+const directorId = "66666666-6666-4666-8666-666666666666";
 const initialName = "합성 직원 원본";
 const privateReason = "합성 비공개 신청 사유";
 const privateContact = "synthetic-contact@example.invalid";
+const defaultContact = "synthetic-default@example.invalid";
 
 type Fixture = {
   controller: LeaveWorkspace;
@@ -25,16 +27,18 @@ type FixtureWindow = Window & { leaveControllerFixture: Fixture };
 function syntheticSnapshot(): LeaveSnapshot {
   const applicant = { displayName: initialName, affiliation: "합성 기관", jobTitle: "합성 담당", hiredOn: "2017-06-01" };
   return {
-    contractVersion: "leave-1", projectId, actorId, initialized: true,
-    canInitialize: false, canManage: true, managerIds: [actorId, otherId],
-    profiles: [{ ...applicant, userId: actorId, verified: true, revision: 2 }],
+    contractVersion: "leave-2", projectId, actorId, initialized: true,
+    canInitialize: false, canManage: true, canReview: true, managerIds: [actorId, otherId],
+    approvers: [{ userId: otherId, displayName: "합성 부원장", stage: "vice" }, { userId: directorId, displayName: "합성 원장", stage: "director" }],
+    profiles: [{ ...applicant, defaultContact, userId: actorId, verified: true, revision: 2 }],
     grants: [{ id: "44444444-4444-4444-8444-444444444444", userId: actorId, revision: 1,
       basis: { asOf: "2030-01-01", attendance80: true, confirmedFullMonths: 0 },
       periodStart: "2030-01-01", periodEnd: "2030-12-31", totalUnits: 84,
       openingUsage: [], note: "합성 검증 부여 근거", confirmedBy: otherId, confirmedAt: "2030-01-01T00:00:00Z" }],
     requests: [{ id: "55555555-5555-4555-8555-555555555555", userId: actorId, applicant,
       form: { kind: "annual", reason: privateReason, contact: privateContact, startTime: "09:00", endTime: "17:00", appliedOn: "2030-01-01", grantId: "44444444-4444-4444-8444-444444444444" },
-      allocations: [{ date: "2030-03-04", units: 4 }], units: 4, status: "draft", revision: 1,
+      allocations: [{ date: "2030-03-04", units: 4, startTime: "09:00", endTime: "17:00" }], units: 4, status: "draft", revision: 1,
+      approval: { stage: "author", viceApproverId: null, directorApproverId: null, author: null, vice: null, director: null },
       cancellationFrom: null, submittedAt: null, decidedBy: null, decidedAt: null,
       decisionNote: "", createdAt: "2030-01-01T00:00:00Z", updatedAt: "2030-01-01T00:00:00Z" }],
     events: [],
@@ -71,9 +75,20 @@ async function mountHarness(page: Page, mode: "normal" | "uncertain" | "conflict
             applicant: { displayName: profile.displayName, affiliation: profile.affiliation, jobTitle: profile.jobTitle, hiredOn: profile.hiredOn },
             form: structuredClone(command.form), allocations: structuredClone(command.allocations),
             units: command.allocations.reduce((sum, row) => sum + row.units, 0), status: "draft", cancellationFrom: null,
+            approval: { stage: "author", viceApproverId: null, directorApproverId: null, author: null, vice: null, director: null },
             revision: 1, submittedAt: null, decidedBy: null, decidedAt: null, decisionNote: "",
             createdAt: "2030-01-01T00:00:00Z", updatedAt: "2030-01-01T00:00:00Z",
           });
+          committed.add(operationId); state.mutations++;
+        }
+        if (!committed.has(operationId) && command.type === "transition" && command.action === "submit") {
+          const request = state.snapshot.requests.find(item => item.id === command.id)!;
+          request.status = "submitted"; request.revision++;
+          request.approval = {
+            stage: "vice", viceApproverId: command.viceApproverId ?? null, directorApproverId: command.directorApproverId ?? null,
+            author: { userId: state.scope.userId, displayName: request.applicant.displayName, at: "2030-01-01T01:00:00Z", note: "합성 작성자 제출 확인" },
+            vice: null, director: null,
+          };
           committed.add(operationId); state.mutations++;
         }
         if (mode === "uncertain" && !lostResponse) {
@@ -88,7 +103,7 @@ async function mountHarness(page: Page, mode: "normal" | "uncertain" | "conflict
     state.controller.mount(host);
     await state.controller.connect(state.scope);
   }, { snapshot: syntheticSnapshot(), mode });
-  await expect(page.locator("#leave-controller-harness #leave-profile-form input[name=displayName]")).toHaveValue(initialName);
+  await expect(page.locator("#leave-controller-harness")).toContainText(initialName);
 }
 
 test("suspending access removes private DOM and exports while same-scope reconnect preserves the unsaved draft", async ({ page }) => {
@@ -125,14 +140,17 @@ test("an uncertain save freezes fields and reconciles the identical operation on
   await mountHarness(page, "uncertain");
   const host = page.locator("#leave-controller-harness");
   await host.locator('[data-leave-action="new"]').click();
-  await host.locator('input[name="start"]').fill("2030-04-08");
-  await host.locator('input[name="end"]').fill("2030-04-08");
-  await host.locator('[data-leave-action="generate"]').click();
+  if (!await host.locator("[data-row-index]").count()) {
+    await host.locator("#leave-add-date").fill("2030-04-08");
+    await host.locator('[data-leave-action="add-date"]').click();
+  }
+  await host.locator('[data-row-field="date"]').first().fill("2030-04-08");
+  await host.locator('[data-row-field="preset"]').first().selectOption("full");
   await host.locator('textarea[name="reason"]').fill("합성 저장 대상 A");
   await host.getByRole("button", { name: "작성본 서버 저장", exact: true }).click();
   await expect(host).toContainText("처리 결과 확인 대기");
   await expect(host.locator('textarea[name="reason"]')).toBeDisabled();
-  await expect(host.locator('input[name="start"]')).toBeDisabled();
+  await expect(host.locator('[data-row-field="date"]').first()).toBeDisabled();
   await expect(host.locator('[data-leave-action="new"]')).toBeDisabled();
   await expect(host.getByRole("button", { name: "작성본 서버 저장", exact: true })).toBeDisabled();
   await expect(host.locator('[data-leave-action="print-draft"]')).toBeDisabled();
@@ -166,6 +184,7 @@ test("an uncertain save freezes fields and reconciles the identical operation on
 test("reloading a newer profile keeps the dirty form's original CAS revision until an explicit reset", async ({ page }) => {
   await mountHarness(page, "conflict");
   const host = page.locator("#leave-controller-harness");
+  await host.locator('[data-leave-action="profile-edit"]').click();
   const name = host.locator('#leave-profile-form input[name="displayName"]');
   await name.fill("합성 미저장 직원 수정");
   await page.evaluate(() => {
@@ -176,6 +195,7 @@ test("reloading a newer profile keeps the dirty form's original CAS revision unt
   await host.locator('[data-leave-action="reload"]').first().click();
   await expect(host.locator("#leave-status")).toContainText("기록을 불러왔습니다");
   await expect(name).toHaveValue("합성 미저장 직원 수정");
+  page.once("dialog", dialog => dialog.accept());
   await host.getByRole("button", { name: "직원 정보 저장·확인 요청", exact: true }).click();
   await expect(host.locator("#leave-status")).toContainText("newer profile requires reconciliation");
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.calls);
@@ -183,4 +203,116 @@ test("reloading a newer profile keeps the dirty form's original CAS revision unt
   expect(calls[0].command).toMatchObject({ type: "saveProfile", expectedRevision: 2, profile: { displayName: "합성 미저장 직원 수정" } });
   await expect(name).toHaveValue("합성 미저장 직원 수정");
   await expect(host.locator('[data-leave-action="profile-reset"]')).toBeVisible();
+});
+
+test("new applications use fixed identity and default contact without carrying an old schedule or request override", async ({ page }) => {
+  await mountHarness(page);
+  const host = page.locator("#leave-controller-harness");
+  await host.locator('[data-leave-action="profile-edit"]').click();
+  await host.locator('#leave-profile-form [name="defaultContact"]').fill("synthetic-unsaved-profile@example.invalid");
+  await host.locator('[data-leave-action="new"]').click();
+  const form = host.locator("#leave-request-form");
+  await expect(form.locator(".leave-person")).toContainText(initialName);
+  await expect(form.locator(".leave-person")).toContainText("2017-06-01");
+  await expect(form.locator('input[name="displayName"],input[name="hiredOn"]')).toHaveCount(0);
+  await expect(form.locator('[name="contact"]')).toHaveValue(defaultContact);
+  await expect(host.locator("[data-row-index]")).toHaveCount(0);
+  await host.locator("#leave-add-date").fill("2030-04-08");
+  await host.locator('[data-leave-action="add-date"]').click();
+  await expect(host.locator("[data-row-index]")).toHaveCount(1);
+  await form.locator('[name="contact"]').fill("synthetic-application-only@example.invalid");
+  await form.locator('[name="reason"]').fill("합성 재방문 보존 내용");
+  await host.getByRole("tab", { name: "내 복무", exact: true }).click();
+  await host.getByRole("tab", { name: "신청서 작성", exact: true }).click();
+  await expect(form.locator('[name="contact"]')).toHaveValue("synthetic-application-only@example.invalid");
+  await expect(form.locator('[name="reason"]')).toHaveValue("합성 재방문 보존 내용");
+  await expect(host.locator('[data-row-field="date"]')).toHaveValue("2030-04-08");
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.snapshot.profiles[0].defaultContact)).toBe(defaultContact);
+  page.once("dialog", dialog => dialog.accept());
+  await host.locator('[data-leave-action="new"]').click();
+  await expect(form.locator('[name="contact"]')).toHaveValue(defaultContact);
+  await expect(form.locator('[name="reason"]')).toHaveValue("");
+  await expect(form.locator(".leave-person")).toContainText(initialName);
+  await expect(host.locator("[data-row-index]")).toHaveCount(0);
+  await expect(host.locator('input[name="start"]')).toHaveValue("");
+  await expect(host.locator('input[name="end"]')).toHaveValue("");
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.calls)).toHaveLength(0);
+});
+
+test("a saved application selects distinct vice/director approvers and displays the next actual approval stage", async ({ page }) => {
+  await mountHarness(page);
+  const host = page.locator("#leave-controller-harness");
+  await host.locator("[data-leave-open]").first().click();
+  await host.locator("#leave-vice-approver").selectOption(otherId);
+  await host.locator("#leave-director-approver").selectOption(directorId);
+  page.once("dialog", dialog => dialog.accept());
+  await host.locator('[data-leave-transition="submit"]').click();
+  await expect(host).toContainText("부원장 결재 대기");
+  const outcome = await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.calls);
+  expect(outcome).toHaveLength(1);
+  expect(outcome[0].command).toMatchObject({ type: "transition", action: "submit", expectedRevision: 1, viceApproverId: otherId, directorApproverId: directorId });
+  await expect(host.locator('[data-leave-transition="approve"]')).toHaveCount(0);
+});
+
+test("printing a fully reviewed synthetic application separates three server approval records from blank signatures", async ({ page }) => {
+  await mountHarness(page);
+  await page.evaluate(async ({ otherId, directorId }) => {
+    const fixture = (window as unknown as FixtureWindow).leaveControllerFixture;
+    const request = fixture.snapshot.requests[0];
+    request.status = "approved";
+    request.units = 1;
+    request.allocations = [
+      { date: "2030-03-04", units: 0.5, startTime: "09:00", endTime: "10:00" },
+      { date: "2030-03-04", units: 0.5, startTime: "15:00", endTime: "16:00" },
+    ];
+    request.approval = {
+      stage: "complete", viceApproverId: otherId, directorApproverId: directorId,
+      author: { userId: fixture.scope.userId, displayName: "합성 작성자 기록", at: "2030-01-01T00:00:00Z", note: "합성 작성 확인" },
+      vice: { userId: otherId, displayName: "합성 부원장 기록", at: "2030-01-02T00:00:00Z", note: "합성 부원장 검토" },
+      director: { userId: directorId, displayName: "합성 원장 기록", at: "2030-01-03T00:00:00Z", note: "합성 최종 승인" },
+    };
+    await fixture.controller.connect(fixture.scope);
+  }, { otherId, directorId });
+  const host = page.locator("#leave-controller-harness");
+  await host.locator("[data-leave-open]").first().click();
+  const popupPromise = page.waitForEvent("popup");
+  await host.locator('[data-leave-action="print-draft"]').click();
+  const popup = await popupPromise;
+  await expect(popup.locator(".approvals th")).toHaveText(["작성자", "부원장", "원장"]);
+  for (let index = 0; index < 3; index++) await expect(popup.locator(".approvals td").nth(index)).toBeEmpty();
+  await expect(popup.locator('[data-approval-stage="author"]')).toContainText("합성 작성자 기록");
+  await expect(popup.locator('[data-approval-stage="vice"]')).toContainText("합성 부원장 기록");
+  await expect(popup.locator('[data-approval-stage="director"]')).toContainText("합성 원장 기록");
+  await expect(popup.locator("body")).toContainText("0.125일");
+  await expect(popup.locator("body")).toContainText("0.25일");
+  await expect(popup.locator("body")).toContainText("09:00~10:00");
+  await expect(popup.locator("body")).toContainText("15:00~16:00");
+  await popup.close();
+});
+
+test("an authorized editor cannot save overlapping same-day hour segments", async ({ page }) => {
+  await mountHarness(page);
+  const host = page.locator("#leave-controller-harness");
+  await host.locator('[data-leave-action="new"]').click();
+  if (!await host.locator("[data-row-index]").count()) {
+    await host.locator("#leave-add-date").fill("2030-04-08");
+    await host.locator('[data-leave-action="add-date"]').click();
+  }
+  const first = host.locator("[data-row-index]").nth(0);
+  await first.locator('[data-row-field="date"]').fill("2030-04-08");
+  await first.locator('[data-row-field="preset"]').selectOption("custom");
+  await first.locator('[data-row-field="startTime"]').fill("09:00");
+  await first.locator('[data-row-field="endTime"]').fill("11:00");
+  await first.locator('[data-row-action="duplicate"]').click();
+  const second = host.locator("[data-row-index]").nth(1);
+  await second.locator('[data-row-field="startTime"]').fill("10:00");
+  await second.locator('[data-row-field="endTime"]').fill("12:00");
+  await host.locator('textarea[name="reason"]').fill("합성 시간 겹침 검사");
+  const save = host.getByRole("button", { name: "작성본 서버 저장", exact: true });
+  if (await save.isEnabled()) await save.click();
+  else await host.locator('[data-leave-action="print-draft"]').click();
+  await expect(host.locator("#leave-status")).toHaveAttribute("role", "alert");
+  await expect(host.locator("#leave-status")).toContainText(/겹|중복/);
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.calls)).toHaveLength(0);
+  expect(page.context().pages()).toHaveLength(1);
 });

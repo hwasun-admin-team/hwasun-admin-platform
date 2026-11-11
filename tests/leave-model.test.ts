@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   allocationUnits,
+  allocationForPreset,
   formatLeaveDays,
+  formatLeaveHours,
+  formatLeaveDuration,
   isLeaveDate,
   leaveBalance,
   leaveCsvCell,
@@ -9,6 +12,7 @@ import {
   referenceEntitlement,
   renderLeavePrint,
   validateAllocations,
+  validateScheduleAllocations,
   workingAllocations,
 } from "../src/leave-model";
 import type { LeaveGrant, LeaveRequest, LeaveStatus } from "../src/leave-types";
@@ -102,7 +106,7 @@ describe("institution rule reference", () => {
   });
 });
 
-describe("quarter-day applications", () => {
+describe("day and hourly applications", () => {
   it("keeps whole, half and quarter days exact, and sorts a mixed multi-day request", () => {
     const input = [{ date: "2028-03-03", units: 2 }, { date: "2028-03-02", units: 4 }];
     expect(validateAllocations(input)).toEqual([{ date: "2028-03-02", units: 4 }, { date: "2028-03-03", units: 2 }]);
@@ -111,20 +115,85 @@ describe("quarter-day applications", () => {
     expect([0, 1, 2, 4, 6, 21].map(formatLeaveDays)).toEqual(["0", "0.25", "0.5", "1", "1.5", "5.25"]);
   });
 
-  it("rejects duplicate dates, invalid dates and amounts outside the form's quarter-day unit", () => {
+  it("rejects duplicate untimed dates, invalid dates and amounts smaller than one confirmed hour", () => {
     for (const input of [
       [],
       [{ date: "2028-02-30", units: 4 }],
       [{ date: "2028-03-02", units: 0 }],
       [{ date: "2028-03-02", units: 5 }],
-      [{ date: "2028-03-02", units: 0.5 }],
+      [{ date: "2028-03-02", units: 0.25 }],
       [{ date: "2028-03-02", units: NaN }],
       [{ date: "2028-03-02", units: 2 }, { date: "2028-03-02", units: 2 }],
     ]) expect(() => validateAllocations(input)).toThrow();
   });
 
+  it("uses exact one-hour precision while retaining the original quarter-day unit", () => {
+    expect(formatLeaveDays(0.5)).toBe("0.125");
+    expect(formatLeaveDays(1.5)).toBe("0.375");
+    expect([0.5, 1, 2, 4, 6].map(formatLeaveHours)).toEqual(["1", "2", "4", "8", "12"]);
+    expect(formatLeaveDuration(0.5)).toBe("1시간 (0.125일)");
+    expect(allocationUnits([{ date: "2028-03-02", units: 0.5 }])).toBe(0.5);
+  });
+
+  it("presets map to the confirmed 09–17 day and 13:00 half-day boundary", () => {
+    const date = "2028-03-02";
+    expect(allocationForPreset(date, "full")).toEqual({ date, startTime: "09:00", endTime: "17:00", units: 4 });
+    expect(allocationForPreset(date, "morning")).toEqual({ date, startTime: "09:00", endTime: "13:00", units: 2 });
+    expect(allocationForPreset(date, "afternoon")).toEqual({ date, startTime: "13:00", endTime: "17:00", units: 2 });
+    expect(allocationForPreset(date, "quarter")).toEqual({ date, startTime: "09:00", endTime: "11:00", units: 1 });
+    expect(allocationForPreset(date, "hour")).toEqual({ date, startTime: "09:00", endTime: "10:00", units: 0.5 });
+    expect(allocationForPreset(date, "quarter", "15:00")).toEqual({ date, startTime: "15:00", endTime: "17:00", units: 1 });
+    expect(allocationForPreset(date, "hour", "16:00")).toEqual({ date, startTime: "16:00", endTime: "17:00", units: 0.5 });
+    expect(() => allocationForPreset(date, "quarter", "16:00")).toThrow();
+  });
+
+  it("accepts adjacent hourly portions on one date and preserves their exact times", () => {
+    const input = [
+      { date: "2028-03-02", startTime: "10:00", endTime: "11:00", units: 0.5 },
+      { date: "2028-03-02", startTime: "09:00", endTime: "10:00", units: 0.5 },
+    ];
+    const sorted = validateScheduleAllocations(input);
+    expect(sorted).toEqual([input[1], input[0]]);
+    expect(validateAllocations(input)).toEqual(sorted);
+    expect(allocationUnits(sorted)).toBe(1);
+  });
+
+  it("rejects overlapping portions, half-hour values, out-of-hours periods and false duration claims", () => {
+    const date = "2028-03-02";
+    for (const allocations of [
+      [{ date, startTime: "09:00", endTime: "11:00", units: 1 }, { date, startTime: "10:00", endTime: "12:00", units: 1 }],
+      [{ date, startTime: "09:00", endTime: "10:30", units: 0.5 }],
+      [{ date, startTime: "09:30", endTime: "10:30", units: 0.5 }],
+      [{ date, startTime: "08:00", endTime: "09:00", units: 0.5 }],
+      [{ date, startTime: "17:00", endTime: "18:00", units: 0.5 }],
+      [{ date, startTime: "10:00", endTime: "09:00", units: 0.5 }],
+      [{ date, startTime: "09:00", endTime: "09:00", units: 0.5 }],
+      [{ date, startTime: "09:00", endTime: "13:00", units: 4 }],
+    ]) expect(() => validateScheduleAllocations(allocations)).toThrow();
+  });
+
+  it("keeps legacy untimed records readable but requires exact times for a newly saved schedule", () => {
+    const legacy = [{ date: "2028-03-02", units: 1 }];
+    expect(validateAllocations(legacy)).toEqual(legacy);
+    expect(() => validateScheduleAllocations(legacy)).toThrow();
+    expect(() => validateAllocations([{ ...legacy[0] }, { date: "2028-03-02", startTime: "13:00", endTime: "14:00", units: 0.5 }])).toThrow();
+    expect(() => validateScheduleAllocations([{ date: "2028-03-02", startTime: "09:00", units: 0.5 }])).toThrow();
+  });
+
+  it("allows eight separate hourly portions for each day of a leap year without exceeding the daily cap", () => {
+    const start = Date.parse("2028-01-01T00:00:00Z");
+    const rows = Array.from({ length: 366 }, (_, day) => {
+      const date = new Date(start + day * 86_400_000).toISOString().slice(0, 10);
+      return Array.from({ length: 8 }, (_, hour) => ({ date, startTime: `${String(9 + hour).padStart(2, "0")}:00`, endTime: `${String(10 + hour).padStart(2, "0")}:00`, units: 0.5 }));
+    }).flat();
+    expect(validateScheduleAllocations(rows)).toHaveLength(2928);
+    expect(allocationUnits(rows)).toBe(366 * 4);
+    expect(() => validateScheduleAllocations([...rows, { date: "2029-01-01", startTime: "09:00", endTime: "10:00", units: 0.5 }])).toThrow();
+  });
+
   it("creates a weekday draft and excludes only known fixed or explicitly supplied holidays", () => {
     expect(workingAllocations("2028-01-25", "2028-01-28").map(a => a.date)).toEqual(["2028-01-25", "2028-01-27", "2028-01-28"]);
+    expect(workingAllocations("2028-01-25", "2028-01-25")).toEqual([{ date: "2028-01-25", startTime: "09:00", endTime: "17:00", units: 4 }]);
     expect(workingAllocations("2028-04-28", "2028-05-03", ["2028-05-02"]).map(a => a.date)).toEqual(["2028-04-28", "2028-05-03"]);
     expect(() => workingAllocations("2028-02-30", "2028-03-01")).toThrow();
     expect(() => workingAllocations("2028-03-02", "2028-03-01")).toThrow();
@@ -163,6 +232,22 @@ describe("ledger-derived balances and statistics", () => {
     expect(leaveBalance(grant(), [used, cancelling, cancelled, cancelled])).toMatchObject({ usedUnits: 8, reservedUnits: 0, availableUnits: 52 });
     const approvedCancellation = request("future-approved", "cancelRequested", { cancellationFrom: "approved" });
     expect(leaveBalance(grant(), [approvedCancellation])).toMatchObject({ usedUnits: 8, reservedUnits: 4, availableUnits: 48 });
+  });
+
+  it("retains exact hourly precision in balances, month boundaries and cancellation restoration", () => {
+    const hourlyGrant = grant({ openingUsage: [{ month: "2028-01", units: 0.5 }] });
+    const usedHour = request("hour-used", "used", { allocations: [{ date: "2028-02-29", startTime: "09:00", endTime: "10:00", units: 0.5 }], units: 0.5 });
+    const reservedHour = request("hour-reserved", "approved", { allocations: [{ date: "2028-03-01", startTime: "13:00", endTime: "14:00", units: 0.5 }], units: 0.5 });
+    const pendingHour = request("hour-pending", "submitted", { allocations: [{ date: "2028-03-02", startTime: "16:00", endTime: "17:00", units: 0.5 }], units: 0.5 });
+    const records = [usedHour, reservedHour, pendingHour];
+    expect(leaveBalance(hourlyGrant, records)).toMatchObject({ usedUnits: 1, reservedUnits: 0.5, pendingUnits: 0.5, availableUnits: 58.5 });
+    const monthly = monthlyLeaveStatistics([hourlyGrant], records, employee, 2028);
+    expect(monthly[1]).toMatchObject({ usedUnits: 0.5, annualUnits: 0.5 });
+    expect(monthly[2]).toMatchObject({ reservedUnits: 0.5, pendingUnits: 0.5 });
+    const cancelling = { ...usedHour, status: "cancelRequested" as const, cancellationFrom: "used" as const, revision: 2 };
+    expect(leaveBalance(hourlyGrant, [cancelling, reservedHour, pendingHour]).availableUnits).toBe(58.5);
+    const cancelled = { ...cancelling, status: "cancelled" as const, cancellationFrom: null, revision: 3 };
+    expect(leaveBalance(hourlyGrant, [usedHour, cancelling, cancelled, reservedHour, pendingHour]).availableUnits).toBe(59);
   });
 
   it("attributes each portion to its actual month and keeps other service kinds out of annual deductions", () => {
@@ -209,6 +294,63 @@ describe("ledger-derived balances and statistics", () => {
 });
 
 describe("original-form output", () => {
+  it("prints three blank handwriting columns and only actual authenticated approval records separately", () => {
+    const current = request("three-stages", "approved", {
+      allocations: [{ date: "2028-02-03", startTime: "13:00", endTime: "14:00", units: 0.5 }], units: 0.5,
+      approval: {
+        stage: "complete", viceApproverId: otherEmployee, directorApproverId: "71000000-0000-4000-8000-000000000003",
+        author: { userId: employee, displayName: "작성자 <검사>", at: "2028-01-03T00:00:00Z", note: "작성 제출" },
+        vice: { userId: otherEmployee, displayName: "부원장 & 검토", at: "2028-01-04T00:00:00Z", note: "<검토 기록>" },
+        director: { userId: "71000000-0000-4000-8000-000000000003", displayName: "원장 검사", at: "2028-01-05T00:00:00Z", note: "확인" },
+      },
+    });
+    const html = renderLeavePrint(current, grant(), [current]);
+    expect(html).toContain('<th>작성자</th><th>부원장</th><th>원장</th>');
+    const handwriting = html.match(/<table class="approvals"[^>]*>([\s\S]*?)<\/table>/)?.[1];
+    expect(handwriting).toBeDefined();
+    expect(handwriting).toContain('aria-label="작성자 서명란"');
+    expect(handwriting).toContain('aria-label="부원장 결재란"');
+    expect(handwriting).toContain('aria-label="원장 결재란"');
+    expect(handwriting).not.toContain("작성자 &lt;검사&gt;");
+    expect(handwriting).not.toContain("부원장 &amp; 검토");
+    expect(handwriting).not.toContain("2028-01-05");
+    expect(html).toContain('data-approval-stage="author"');
+    expect(html).toContain('data-approval-stage="vice"');
+    expect(html).toContain('data-approval-stage="director"');
+    expect(html).toContain("작성자 &lt;검사&gt;");
+    expect(html).toContain("부원장 &amp; 검토");
+    expect(html).not.toContain("<검토 기록>");
+    expect(html).toContain("2028-01-05");
+    expect(html).toContain("2028-02-03 13:00~14:00");
+    expect(html).toContain("1시간 (0.125일)");
+    expect(html).toContain('data-print-annual-total-units="8.5"');
+  });
+
+  it("does not convert legacy manager approval into invented vice and director signatures", () => {
+    const current = request("legacy-approval", "approved", { decidedBy: otherEmployee, decidedAt: "2028-01-04T00:00:00Z" });
+    const html = renderLeavePrint(current, grant(), [current]);
+    expect(html).not.toContain('data-approval-stage="vice"');
+    expect(html).not.toContain('data-approval-stage="director"');
+    const handwriting = html.match(/<table class="approvals"[^>]*>([\s\S]*?)<\/table>/)?.[1];
+    expect(handwriting).not.toContain(otherEmployee);
+    expect(handwriting).not.toContain("2028-01-04");
+  });
+
+  it("keeps selected approver IDs distinct from an actual completed approval record", () => {
+    const current = request("awaiting-vice", "submitted", {
+      approval: {
+        stage: "vice", viceApproverId: otherEmployee, directorApproverId: "71000000-0000-4000-8000-000000000003",
+        author: { userId: employee, displayName: "검사 작성자", at: "2028-01-03T00:00:00Z", note: "제출" },
+        vice: null, director: null,
+      },
+    });
+    const html = renderLeavePrint(current, grant(), [current]);
+    expect(html).toContain('data-approval-stage="author"');
+    expect(html).not.toContain('data-approval-stage="vice"');
+    expect(html).not.toContain('data-approval-stage="director"');
+    expect(html).not.toContain(otherEmployee);
+  });
+
   it("adds the current annual application once whether it is new, pending or already approved", () => {
     for (const status of ["draft", "submitted", "approved", "used", "cancelRequested"] as const) {
       const current = request("current", status, { allocations: [{ date: "2028-02-03", units: 4 }, { date: "2028-02-04", units: 2 }], units: 6 });

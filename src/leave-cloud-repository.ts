@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { LeaveCommand, LeaveGrant, LeaveProfile, LeaveRequest, LeaveRepository, LeaveScope, LeaveSnapshot } from "./leave-types";
+import type { LeaveApproval, LeaveApprovalRecord, LeaveApprover, LeaveCommand, LeaveGrant, LeaveProfile, LeaveRequest, LeaveRepository, LeaveScope, LeaveSnapshot } from "./leave-types";
 
 export type LeaveCloudErrorCode = "access" | "conflict" | "validation" | "unavailable" | "indeterminate" | "contract";
 export class LeaveCloudError extends Error {
@@ -17,56 +17,113 @@ function exact(v: unknown, keys: readonly string[]) {
   if (!record(v) || Object.keys(v).length !== keys.length || keys.some(k => !Object.hasOwn(v, k))) return fail();
   return v;
 }
-function parseProfile(v: unknown): LeaveProfile {
-  const p = exact(v, ["userId", "displayName", "affiliation", "jobTitle", "hiredOn", "verified", "revision"]);
-  if (!uuid(p.userId) || !text(p.displayName, 100, true) || !text(p.affiliation, 150, true) || !text(p.jobTitle, 100, true) || !date(p.hiredOn) || typeof p.verified !== "boolean" || !integer(p.revision, 1, 1000000)) return fail();
+const quantity = (v: unknown, lo: number, hi: number, hourly: boolean): v is number => typeof v === "number" && Number.isSafeInteger(v * (hourly ? 2 : 1)) && v >= lo && v <= hi;
+const hour = (v: unknown): v is string => typeof v === "string" && /^(09|1[0-7]):00$/.test(v);
+const minute = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+function parseProfile(v: unknown, hourly: boolean): LeaveProfile {
+  const p = exact(v, ["userId", "displayName", "affiliation", "jobTitle", "hiredOn", "verified", "revision", ...(hourly ? ["defaultContact"] : [])]);
+  if (!uuid(p.userId) || !text(p.displayName, 100, true) || !text(p.affiliation, 150, true) || !text(p.jobTitle, 100, true) || !date(p.hiredOn) || typeof p.verified !== "boolean" || !integer(p.revision, 1, 1000000) || hourly && !text(p.defaultContact, 100)) return fail();
   return p as LeaveProfile;
 }
-function parseGrant(v: unknown): LeaveGrant {
+function parseGrant(v: unknown, hourly: boolean): LeaveGrant {
   const g = exact(v, ["id", "userId", "periodStart", "periodEnd", "totalUnits", "openingUsage", "note", "confirmedBy", "confirmedAt", "revision", "basis"]);
-  if (![g.id, g.userId, g.confirmedBy].every(uuid) || !date(g.periodStart) || !date(g.periodEnd) || g.periodStart > g.periodEnd || !integer(g.totalUnits, 0, 1464) || !integer(g.revision, 1, 1000000) || !text(g.note, 1000, true) || !stamp(g.confirmedAt) || !Array.isArray(g.openingUsage) || g.openingUsage.length > 13) return fail();
+  if (![g.id, g.userId, g.confirmedBy].every(uuid) || !date(g.periodStart) || !date(g.periodEnd) || g.periodStart > g.periodEnd || !quantity(g.totalUnits, 0, 1464, hourly) || !integer(g.revision, 1, 1000000) || !text(g.note, 1000, true) || !stamp(g.confirmedAt) || !Array.isArray(g.openingUsage) || g.openingUsage.length > 13) return fail();
   const b = exact(g.basis, ["asOf", "attendance80", "confirmedFullMonths"]);
   if (!date(b.asOf) || b.asOf < g.periodStart || b.asOf > g.periodEnd || typeof b.attendance80 !== "boolean" || !integer(b.confirmedFullMonths, 0, 12)) return fail();
   const months = new Set<string>(); let total = 0;
   for (const input of g.openingUsage) {
     const o = exact(input, ["month", "units"]);
-    if (typeof o.month !== "string" || !/^\d{4}-\d\d$/.test(o.month) || !date(`${o.month}-01`) || o.month < g.periodStart.slice(0, 7) || o.month > g.periodEnd.slice(0, 7) || months.has(o.month) || !integer(o.units, 0, 124)) return fail();
+    if (typeof o.month !== "string" || !/^\d{4}-\d\d$/.test(o.month) || !date(`${o.month}-01`) || o.month < g.periodStart.slice(0, 7) || o.month > g.periodEnd.slice(0, 7) || months.has(o.month) || !quantity(o.units, 0, 124, hourly)) return fail();
     months.add(o.month); total += o.units;
   }
   if (total > g.totalUnits) return fail();
   return g as LeaveGrant;
 }
-function parseRequest(v: unknown): LeaveRequest {
-  const r = exact(v, ["id", "userId", "applicant", "form", "allocations", "units", "status", "cancellationFrom", "revision", "submittedAt", "decidedBy", "decidedAt", "decisionNote", "createdAt", "updatedAt"]);
-  if (![r.id, r.userId].every(uuid) || !integer(r.units, 1, 1464) || !integer(r.revision, 1, 1000000) || !["draft", "submitted", "approved", "rejected", "cancelRequested", "cancelled", "used"].includes(String(r.status)) || !(r.cancellationFrom === null || ["approved", "used"].includes(String(r.cancellationFrom))) || (r.status === "cancelRequested") !== (r.cancellationFrom !== null) || !(r.submittedAt === null || stamp(r.submittedAt)) || !(r.decidedBy === null || uuid(r.decidedBy)) || !(r.decidedAt === null || stamp(r.decidedAt)) || !text(r.decisionNote, 1000) || !stamp(r.createdAt) || !stamp(r.updatedAt) || !Array.isArray(r.allocations) || r.allocations.length < 1 || r.allocations.length > 366) return fail();
+function parseApprovalRecord(v: unknown): LeaveApprovalRecord | null {
+  if (v === null) return null;
+  const r = exact(v, ["userId", "displayName", "at", "note"]);
+  if (!uuid(r.userId) || !text(r.displayName, 100, true) || !stamp(r.at) || !text(r.note, 1000)) return fail();
+  return r as LeaveApprovalRecord;
+}
+function parseApproval(v: unknown, applicantId: string, status: string): LeaveApproval {
+  const a = exact(v, ["stage", "viceApproverId", "directorApproverId", "author", "vice", "director"]);
+  if (!["author", "vice", "director", "complete", "legacy"].includes(String(a.stage)) || !(a.viceApproverId === null || uuid(a.viceApproverId)) || !(a.directorApproverId === null || uuid(a.directorApproverId))) return fail();
+  const author = parseApprovalRecord(a.author), vice = parseApprovalRecord(a.vice), director = parseApprovalRecord(a.director);
+  if (a.stage === "author" || a.stage === "legacy") {
+    if (a.viceApproverId !== null || a.directorApproverId !== null || author !== null || vice !== null || director !== null) return fail();
+  } else {
+    if (!uuid(a.viceApproverId) || !uuid(a.directorApproverId) || new Set([applicantId, a.viceApproverId, a.directorApproverId]).size !== 3 || !author || author.userId !== applicantId) return fail();
+    if (a.stage === "vice" && (vice !== null || director !== null) || a.stage === "director" && (!vice || director !== null) || a.stage === "complete" && (!vice || !director)) return fail();
+    if (vice && (vice.userId !== a.viceApproverId || Date.parse(vice.at) < Date.parse(author.at)) || director && (director.userId !== a.directorApproverId || !vice || Date.parse(director.at) < Date.parse(vice.at))) return fail();
+  }
+  if (["draft", "rejected"].includes(status) && a.stage !== "author" || status === "submitted" && !["vice", "director"].includes(String(a.stage)) || ["approved", "used", "cancelRequested"].includes(status) && !["complete", "legacy"].includes(String(a.stage))) return fail();
+  if (a.stage === "legacy" && !["approved", "used", "cancelRequested", "cancelled"].includes(status)) return fail();
+  return { ...a, author, vice, director } as LeaveApproval;
+}
+function parseRequest(v: unknown, hourly: boolean): LeaveRequest {
+  const r = exact(v, ["id", "userId", "applicant", "form", "allocations", "units", "status", "cancellationFrom", "revision", "submittedAt", "decidedBy", "decidedAt", "decisionNote", "createdAt", "updatedAt", ...(hourly ? ["approval"] : [])]);
+  if (![r.id, r.userId].every(uuid) || !quantity(r.units, hourly ? 0.5 : 1, 1464, hourly) || !integer(r.revision, 1, 1000000) || !["draft", "submitted", "approved", "rejected", "cancelRequested", "cancelled", "used"].includes(String(r.status)) || !(r.cancellationFrom === null || ["approved", "used"].includes(String(r.cancellationFrom))) || (r.status === "cancelRequested") !== (r.cancellationFrom !== null) || !(r.submittedAt === null || stamp(r.submittedAt)) || !(r.decidedBy === null || uuid(r.decidedBy)) || !(r.decidedAt === null || stamp(r.decidedAt)) || !text(r.decisionNote, 1000) || !stamp(r.createdAt) || !stamp(r.updatedAt) || !Array.isArray(r.allocations) || r.allocations.length < 1 || r.allocations.length > (hourly ? 2928 : 366)) return fail();
   const a = exact(r.applicant, ["displayName", "affiliation", "jobTitle", "hiredOn"]);
   if (!text(a.displayName, 100, true) || !text(a.affiliation, 150, true) || !text(a.jobTitle, 100, true) || !date(a.hiredOn)) return fail();
   const f = exact(r.form, ["kind", "reason", "contact", "startTime", "endTime", "appliedOn", "grantId"]);
   if (!["annual", "sick", "family", "other"].includes(String(f.kind)) || !text(f.reason, 1000, true) || !text(f.contact, 100) || !date(f.appliedOn) || !(f.grantId === null || uuid(f.grantId)) || f.kind !== "annual" && f.grantId !== null) return fail();
   const time = (t: unknown) => t === "" || typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
   if (!time(f.startTime) || !time(f.endTime) || (f.startTime === "") !== (f.endTime === "")) return fail();
-  const dates = new Set<string>(); let units = 0;
+  const approval = hourly ? parseApproval(r.approval, r.userId as string, r.status as string) : undefined;
+  const dates = new Map<string, { units: number; intervals: [number, number][]; untimed: boolean }>(); let units = 0;
   for (const input of r.allocations) {
-    const d = exact(input, ["date", "units"]);
-    if (!date(d.date) || dates.has(d.date) || !integer(d.units, 1, 4)) return fail();
-    dates.add(d.date); units += d.units;
+    const timed = hourly && record(input) && Object.hasOwn(input, "startTime");
+    const d = exact(input, ["date", "units", ...(timed ? ["startTime", "endTime"] : [])]);
+    if (!date(d.date) || !quantity(d.units, hourly ? 0.5 : 1, 4, hourly)) return fail();
+    const prior = dates.get(d.date) ?? { units: 0, intervals: [], untimed: false };
+    if (!hourly && dates.has(d.date)) return fail();
+    if (timed) {
+      if (!hour(d.startTime) || !hour(d.endTime) || d.startTime >= d.endTime || (minute(d.endTime) - minute(d.startTime)) / 120 !== d.units || prior.untimed) return fail();
+      const interval: [number, number] = [minute(d.startTime), minute(d.endTime)];
+      if (prior.intervals.some(([start, end]) => interval[0] < end && start < interval[1])) return fail();
+      prior.intervals.push(interval);
+    } else {
+      // Historical rows keep their original quarter-day amounts. Never invent
+      // a time range for a record migrated from the previous contract.
+      if (hourly && (!approval || !["legacy", "author"].includes(approval.stage) || !integer(d.units, 1, 4)) || dates.has(d.date)) return fail();
+      prior.untimed = true;
+    }
+    prior.units += d.units;
+    if (prior.units > 4) return fail();
+    dates.set(d.date, prior); units += d.units;
   }
   if (units !== r.units) return fail();
-  return r as LeaveRequest;
+  return { ...r, ...(approval ? { approval } : {}) } as LeaveRequest;
 }
 export function parseLeaveSnapshot(input: unknown, scope: LeaveScope): LeaveSnapshot {
-  const v = exact(input, ["contractVersion", "projectId", "actorId", "initialized", "canInitialize", "canManage", "managerIds", "profiles", "grants", "requests", "events"]);
-  if (v.contractVersion !== "leave-1" || v.projectId !== scope.projectId || v.actorId !== scope.userId || ["initialized", "canInitialize", "canManage"].some(k => typeof v[k] !== "boolean") || v.initialized && v.canInitialize || !Array.isArray(v.managerIds) || !v.managerIds.every(uuid) || !Array.isArray(v.profiles) || !Array.isArray(v.grants) || !Array.isArray(v.requests) || !Array.isArray(v.events)) return fail();
+  const hourly = record(input) && input.contractVersion === "leave-2";
+  const v = exact(input, ["contractVersion", "projectId", "actorId", "initialized", "canInitialize", "canManage", "managerIds", "profiles", "grants", "requests", "events", ...(hourly ? ["canReview", "approvers"] : [])]);
+  if (!["leave-1", "leave-2"].includes(String(v.contractVersion)) || v.projectId !== scope.projectId || v.actorId !== scope.userId || ["initialized", "canInitialize", "canManage", ...(hourly ? ["canReview"] : [])].some(k => typeof v[k] !== "boolean") || v.initialized && v.canInitialize || !Array.isArray(v.managerIds) || !v.managerIds.every(uuid) || !Array.isArray(v.profiles) || !Array.isArray(v.grants) || !Array.isArray(v.requests) || !Array.isArray(v.events) || hourly && !Array.isArray(v.approvers)) return fail();
   if (v.canManage && (!v.initialized || !v.managerIds.includes(scope.userId)) || !v.canManage && v.managerIds.length !== 0 || new Set(v.managerIds).size !== v.managerIds.length) return fail();
-  const profiles = v.profiles.map(parseProfile), grants = v.grants.map(parseGrant), requests = v.requests.map(parseRequest);
+  const profiles = v.profiles.map(p => parseProfile(p, hourly)), grants = v.grants.map(g => parseGrant(g, hourly)), requests = v.requests.map(r => parseRequest(r, hourly));
+  const approvers: LeaveApprover[] | undefined = hourly ? (v.approvers as unknown[]).map(input => {
+    const p = exact(input, ["userId", "displayName", "stage"]);
+    if (!uuid(p.userId) || !text(p.displayName, 100, true) || !["vice", "director"].includes(String(p.stage))) return fail();
+    return p as LeaveApprover;
+  }) : undefined;
+  if (approvers && new Set(approvers.map(p => `${p.stage}|${p.userId}`)).size !== approvers.length) return fail();
   const events = v.events.map(input => {
     const e = exact(input, ["id", "requestId", "userId", "action", "note", "createdAt"]);
     if (![e.id, e.userId].every(uuid) || !(e.requestId === null || uuid(e.requestId)) || !text(e.action, 40, true) || !text(e.note, 1000) || !stamp(e.createdAt)) return fail();
     return e as LeaveSnapshot["events"][number];
   });
   for (const list of [profiles.map(p => p.userId), grants.map(g => g.id), requests.map(r => r.id), events.map(e => e.id)]) if (new Set(list).size !== list.length) return fail();
-  if (!v.canManage && [...profiles, ...grants, ...requests, ...events].some(x => x.userId !== scope.userId)) return fail();
-  return { ...v, profiles, grants, requests, events } as LeaveSnapshot;
+  if (!v.canManage) {
+    const reviewed = new Set<string>();
+    for (const request of requests) {
+      if (request.userId === scope.userId) continue;
+      if (!hourly || !v.canReview || !request.approval || ![request.approval.viceApproverId, request.approval.directorApproverId].includes(scope.userId)) return fail();
+      reviewed.add(request.userId);
+    }
+    if ([...profiles, ...grants, ...events].some(x => x.userId !== scope.userId && !reviewed.has(x.userId))) return fail();
+    if (events.some(e => e.userId !== scope.userId && (e.requestId === null || !requests.some(r => r.id === e.requestId)))) return fail();
+  }
+  return { ...v, profiles, grants, requests, events, ...(hourly ? { canReview: v.canReview, approvers } : {}) } as LeaveSnapshot;
 }
 
 type Context = LeaveScope & { generation: number };
@@ -106,20 +163,24 @@ export class SupabaseLeaveRepository implements LeaveRepository {
     const code = record(error) ? String(error.code ?? error.status ?? "") : "";
     if (["42501", "PGRST301", "PGRST302", "PGRST303", "401", "403"].includes(code)) throw new LeaveCloudError("access", "본인 계정과 인사 담당 권한을 확인해 주세요.");
     if (code === "40001") throw new LeaveCloudError("conflict", "다른 창에서 기록이 바뀌었습니다. 최신 기록을 다시 조회한 뒤 수정해 주세요.");
-    if (["22023", "23514", "23503", "23505"].includes(code)) throw new LeaveCloudError("validation", "기간·일수·잔여 연차·처리 상태를 확인해 주세요. 승인에는 별도 인사 담당자가 필요하며, 14일 전 기준에 미달하면 처리 근거를 남겨야 합니다.");
+    if (["22023", "23514", "23503", "23505"].includes(code)) throw new LeaveCloudError("validation", "기간·일수·잔여 연차·처리 상태를 확인해 주세요. 승인은 지정한 부원장·교육원장 순서로 진행하며, 14일 전 기준에 미달하면 처리 근거를 남겨야 합니다.");
     if (["42883", "PGRST202"].includes(code)) throw new LeaveCloudError("unavailable", "연차 저장 기능이 아직 서버에 연결되지 않았습니다. 입력 내용을 유지해 주세요.");
     throw new LeaveCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 결과를 확인하기 전에는 새로 등록하지 마세요." : "연차 기록을 불러오지 못했습니다. 다시 조회해 주세요.", mutation);
   }
-  private async rpc(c: Context, name: "portal_leave_read" | "portal_leave_command", extra: Record<string, unknown>, mutation: boolean): Promise<LeaveSnapshot> {
+  private async rpc(c: Context, name: "portal_leave_read_v2" | "portal_leave_command_v2", extra: Record<string, unknown>, mutation: boolean): Promise<LeaveSnapshot> {
     this.current(c); let result;
     try { result = await this.client.rpc(name, { p_project_id: c.projectId, p_expected_actor_id: c.userId, ...extra }); }
     catch { this.current(c, mutation); return this.error(null, mutation); }
     this.current(c, mutation);
     if (result.error) return this.error(result.error, mutation);
-    try { return parseLeaveSnapshot(result.data, c); }
+    try {
+      const snapshot = parseLeaveSnapshot(result.data, c);
+      if (snapshot.contractVersion !== "leave-2") return fail();
+      return snapshot;
+    }
     catch (e) { if (mutation) throw new LeaveCloudError("contract", (e as Error).message, true); throw e; }
   }
-  async load(scope: LeaveScope) { return this.rpc(await this.context(scope), "portal_leave_read", {}, false); }
+  async load(scope: LeaveScope) { return this.rpc(await this.context(scope), "portal_leave_read_v2", {}, false); }
   async command(scope: LeaveScope, command: LeaveCommand, operationId: string) {
     if (!uuid(operationId)) throw new LeaveCloudError("validation", "저장 요청번호를 확인해 주세요.");
     const copy = structuredClone(command);
@@ -127,6 +188,6 @@ export class SupabaseLeaveRepository implements LeaveRepository {
     const previous = this.signatures.get(operationId);
     if (previous !== undefined && previous !== signature) throw new LeaveCloudError("conflict", "같은 요청번호에 다른 내용을 저장할 수 없습니다.");
     this.signatures.set(operationId, signature);
-    return this.rpc(await this.context(scope), "portal_leave_command", { p_request_id: operationId, p_command: copy }, true);
+    return this.rpc(await this.context(scope), "portal_leave_command_v2", { p_request_id: operationId, p_command: copy }, true);
   }
 }
