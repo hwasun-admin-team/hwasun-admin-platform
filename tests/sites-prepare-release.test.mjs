@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SITE_TARGET } from '../scripts/sites-source.mjs';
-import { prepareSiteRelease, preparationArguments, connectedBuildEnvironment, SitePrepareError } from '../scripts/sites-prepare-release.mjs';
+import { prepareSiteRelease, prepareDependencies, preparationArguments, connectedBuildEnvironment, SitePrepareError } from '../scripts/sites-prepare-release.mjs';
 
 const GITHUB = 'https://github.com/hwasun-admin-team/hwasun-admin-platform.git';
 const TOKEN = 'synthetic-credential-never-print';
@@ -27,7 +27,7 @@ async function fixture(t) {
   git(githubCheckout, 'config', 'user.email', 'fixture@example.invalid');
   await mkdir(join(githubCheckout, '.openai'));
   await writeFile(join(githubCheckout, '.openai/hosting.json'), JSON.stringify({ project_id: SITE_TARGET.projectId, static: { directory: 'dist' } }));
-  await writeFile(join(githubCheckout, '.gitignore'), 'dist/\nnode_modules/\n.env\n.env.*\n');
+  await writeFile(join(githubCheckout, '.gitignore'), 'dist/\nnode_modules/\n.cache/\n.env\n.env.*\n');
   await writeFile(join(githubCheckout, 'package.json'), JSON.stringify({ name: 'sites-preparation-fixture', private: true, devDependencies: { vite: '0.0.0', typescript: '0.0.0' } }));
   await writeFile(join(githubCheckout, 'package-lock.json'), JSON.stringify({ name: 'sites-preparation-fixture', lockfileVersion: 3 }));
   await writeFile(join(githubCheckout, '.env.example'), '# Empty configuration example, never loaded by Vite\n');
@@ -48,7 +48,7 @@ async function fixture(t) {
     if (cmd === 'npm' || cmd === 'npm.cmd') {
       if (args[0] === 'ci') {
         state.installs++;
-        assert.deepEqual(args, ['ci', '--include=dev', '--no-audit', '--no-fund']);
+        assert.deepEqual(args, ['ci', '--include=dev', '--no-audit', '--no-fund', '--cache', join(checkout, '.cache/npm')]);
         assert.equal(options.env.VITE_SUPABASE_PUBLISHABLE_KEY, undefined);
         assert.equal(options.env.VITE_UNRELATED_SECRET, undefined);
         assert.equal(options.env.GITHUB_TOKEN, undefined);
@@ -142,6 +142,40 @@ test('fresh archives reuse installed dependencies, while stale stamps and missin
   await rm(join(f.checkout, 'node_modules/vite'), { recursive: true });
   await prepareSiteRelease({ ...f.options, archive: join(f.root, 'out', 'fourth.tar.gz') });
   assert.equal(f.state.installs, 3);
+});
+
+test('the owned writable cache overrides a read-only inherited npm cache without changing global settings', async t => {
+  const f = await fixture(t);
+  const readonlyCache = '/proc/hwasun-readonly-npm-cache';
+  const env = { ...f.options.env, npm_config_cache: readonlyCache };
+  await prepareSiteRelease({ ...f.options, env });
+  const install = f.calls.find(call => call.command === 'npm' && call.args[0] === 'ci');
+  const explicit = install.args[install.args.indexOf('--cache') + 1];
+  assert.equal(explicit, join(f.checkout, '.cache/npm'));
+  assert.equal(install.env.npm_config_cache, readonlyCache);
+  // Exercise npm's actual precedence rules; this performs no install or network.
+  const config = spawnSync('npm', ['config', 'get', 'cache', '--cache', explicit], { cwd: f.checkout, env: install.env, encoding: 'utf8' });
+  assert.equal(config.status, 0, config.stderr);
+  assert.equal(config.stdout.trim(), explicit);
+  const probe = join(explicit, 'fixture-writable-check');
+  await writeFile(probe, 'own cache is writable');
+  await rm(probe);
+  assert.equal(env.npm_config_cache, readonlyCache);
+  assert.equal(f.state.installs, 1);
+});
+
+test('an npm cache or its parent cannot redirect writes through a symlink', async t => {
+  const f = await fixture(t), target = join(f.root, 'outside-cache');
+  await mkdir(target);
+  let calls = 0;
+  const spawn = () => { calls++; throw new Error('Must not install through a cache alias'); };
+  await symlink(target, join(f.githubCheckout, '.cache'));
+  await assert.rejects(prepareDependencies({ checkout: f.githubCheckout, spawn }), e => e.phase === 'dependency_cache');
+  await rm(join(f.githubCheckout, '.cache'));
+  await mkdir(join(f.githubCheckout, '.cache'));
+  await symlink(target, join(f.githubCheckout, '.cache/npm'));
+  await assert.rejects(prepareDependencies({ checkout: f.githubCheckout, spawn }), e => e.phase === 'dependency_cache');
+  assert.equal(calls, 0);
 });
 
 test('a changed lockfile invalidates dependency installation even when the packages still exist', async t => {
