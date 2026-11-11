@@ -1,3 +1,4 @@
+import { institutionLogoUrl } from "./institution-brand";
 import { catalog, groups, findScreen, groupForPage, type AdministrationScreen } from "./administration-catalog";
 import { practicalAreas } from "./practical-workspace";
 import type { BusinessRole, StaffFocus } from "./business-access";
@@ -18,7 +19,7 @@ export function roleForDashboard(page: string): BusinessRole | null {
   return (Object.entries(businessHomePages).find(([, title]) => title === page)?.[0] as BusinessRole) || null;
 }
 
-const instructorScreens = new Set(["AUTH-01", "DASH-03", "EDU-01", "EDU-03", "EDU-05", "EDU-06", "APR-01", "APR-03", "APR-04", "FIN-05", "HR-02", "HR-03", "OPS-03", "DOC-01", "DOC-03", "MY-01", "MY-02", "MY-03"]);
+const instructorScreens = new Set(["AUTH-01", "DASH-03", "EDU-01", "EDU-03", "EDU-05", "EDU-06", "EDU-08", "EDU-09", "APR-01", "APR-03", "APR-04", "FIN-05", "HR-02", "HR-03", "OPS-03", "DOC-01", "DOC-03", "MY-01", "MY-02", "MY-03"]);
 /** Presentation visibility only. This never grants database, file or mutation access. */
 export function administrationVisible(screen: AdministrationScreen, context: AdministrationContext): boolean {
   if (screen.menu === "dashboard") return screen.page === businessHomePages[context.role];
@@ -79,7 +80,8 @@ export function administrationNavigation(page: string, context: AdministrationCo
     const screens = groupScreens(group.key, context);
     if (!screens.length) return "";
     const destination = group.key === "dashboard" ? "안내" : screens[0].page;
-    return `<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${active === group.key ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>`;
+    const children = group.key === "education" ? `<div class="admin-nav-submenu" role="group" aria-label="교육운영 하위 메뉴">${screens.filter(screen => ["EDU-08", "EDU-09", "EDU-01", "EDU-03", "EDU-06"].includes(screen.id)).map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
+    return `<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
   }).join("");
   const legacy = context.developmentAccess ? `<details class="admin-legacy-menu"><summary>업무 흐름·개발 도구</summary><div>${practicalAreas.map(area => `<section class="practical-nav"><button type="button" data-go="${esc(area.home)}" ${page === area.home ? 'aria-current="page"' : ""}>${esc(area.name)} 안내</button>${area.children.map(child => `<button type="button" data-go="${esc(child)}" ${page === child ? 'aria-current="page"' : ""}>${esc(child)}</button>`).join("")}</section>`).join("")}<button type="button" data-go="관리 업무실">전체 관리 업무실</button><button type="button" data-go="참여 업무실">참여 안내 업무실</button><button type="button" data-go="책임자 대시보드">개발 책임자 대시보드</button></div></details>` : "";
   return `<aside id="admin-sidebar" class="admin-sidebar" aria-label="업무 탐색"><div class="admin-workspace-label"><span class="admin-workspace-mark">H</span><div><strong>화순장평 행정망</strong><small>교육과 행정을 한곳에서</small></div></div><p class="admin-nav-caption">업무 공간</p><nav aria-label="실무 업무 메뉴">${menu("work")}</nav><div class="admin-nav-divider"></div><nav aria-label="개발 및 설정 메뉴">${menu("extra")}</nav>${legacy}<div class="admin-sidebar-bottom"><button type="button" data-go="도움말">${adminIcon("documents")} 이용 도움말</button><span>HEDU · ADMINISTRATION</span></div></aside>`;
@@ -87,7 +89,7 @@ export function administrationNavigation(page: string, context: AdministrationCo
 
 export function administrationTopbar(accountHtml: string, context: AdministrationContext): string {
   const date = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "long" }).format(new Date());
-  return `<header class="site-header admin-topbar"><button type="button" class="admin-menu-toggle" id="admin-menu-toggle" aria-label="전체 메뉴 열기" aria-controls="admin-sidebar" aria-expanded="false">☰</button><a class="brand admin-brand" href="?view=home" aria-label="화순장평 행정망 시작 화면"><span class="admin-logo">H<span>EDU</span></span><span><strong>화순장평 행정망</strong><small>행정 통합 업무 공간</small></span></a><div class="admin-search" role="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="admin-menu-search" type="search" autocomplete="off" maxlength="80" placeholder="메뉴와 업무 찾기" aria-label="메뉴와 업무 찾기" aria-controls="admin-search-results" aria-expanded="false"><kbd>/</kbd><div id="admin-search-results" class="admin-search-results" hidden></div></div><div class="admin-topbar-actions"><time>${esc(date)}</time><button type="button" class="admin-notification" data-go="알림" aria-label="내 알림">${adminIcon("bell")}</button>${accountHtml}</div></header>`;
+  return `<header class="site-header admin-topbar"><button type="button" class="admin-menu-toggle" id="admin-menu-toggle" aria-label="전체 메뉴 열기" aria-controls="admin-sidebar" aria-expanded="false">☰</button><a class="brand admin-brand" href="?view=home" aria-label="화순장애인평생교육원 행정망 시작 화면"><img class="admin-institution-logo" src="${esc(institutionLogoUrl)}" width="1134" height="227" alt="화순장애인평생교육원"></a><div class="admin-search" role="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="admin-menu-search" type="search" autocomplete="off" maxlength="80" placeholder="메뉴와 업무 찾기" aria-label="메뉴와 업무 찾기" aria-controls="admin-search-results" aria-expanded="false"><kbd>/</kbd><div id="admin-search-results" class="admin-search-results" hidden></div></div><div class="admin-topbar-actions"><time>${esc(date)}</time><button type="button" class="admin-notification" data-go="알림" aria-label="내 알림">${adminIcon("bell")}</button>${accountHtml}</div></header>`;
 }
 
 export function administrationBreadcrumb(page: string, context: AdministrationContext): string {

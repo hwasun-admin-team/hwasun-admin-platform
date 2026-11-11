@@ -1120,7 +1120,7 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     await mock(page);
     await page.goto('/');
-    await expect(page.locator('#login-form')).toHaveCount(0);
+    await expect(page.locator('#login-form')).toHaveCount(1);
     await page.locator('.account-nav [data-go="내 계정"]').click();
     await expect(page).toHaveURL(/view=account/);
     await expect(page.locator('#login-form')).toBeVisible();
@@ -1215,6 +1215,8 @@ test("screen navigation input survives an authenticated project refresh without 
 test("anonymous visitors can read the business preview and browser workspaces without a false session-error gate", async ({ page }) => {
   await mock(page);
   await page.goto('/?view=home');
+  await expect(page.locator('#login-form')).toBeVisible();
+  await page.getByRole('button', { name: '출시 전 둘러보기' }).click();
   await expect(page.locator('.admin-dashboard')).toHaveAttribute('data-business-role', 'director');
   await expect(page.getByRole('heading', { name: '오늘의 기관 운영', exact: true })).toBeVisible();
   await expect(page.locator('.admin-data-caption')).toContainText('업무 화면 미리보기');
@@ -1229,3 +1231,35 @@ test("anonymous visitors can read the business preview and browser workspaces wi
   await expect(page.getByRole('heading', { name: '예산 작업실', exact: true })).toBeVisible();
   await expect(page.locator('.demo-banner')).toContainText('공동 DB 저장이 아닙니다');
 });
+
+for (const mobile of [false, true]) {
+  test(`first page offers real sign in and keeps an unassigned account scoped (${mobile ? "mobile" : "desktop"})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mock(page);
+    await page.goto('/');
+    await expect(page.locator('#login-form')).toHaveCount(1);
+    await expect(page.locator('#login-form')).toBeVisible();
+    await expect(page.locator('.admin-institution-logo')).toBeVisible();
+    await expect.poll(() => page.locator('.admin-institution-logo').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1134);
+    await expect(page.locator('.access-entry-areas [data-go]')).toHaveCount(0);
+    if (mobile) {
+      const submit = await page.getByRole('button', { name: '로그인', exact: true }).boundingBox();
+      expect(submit).not.toBeNull();
+      expect(submit!.y + submit!.height).toBeLessThanOrEqual(844);
+    }
+    await page.getByLabel('이메일', { exact: true }).fill('n@example.invalid');
+    await page.getByLabel('비밀번호', { exact: true }).fill('synthetic-test-input');
+    await page.getByRole('button', { name: '로그인', exact: true }).click();
+    await expect(page.locator('#notice')).toContainText('회원 권한이 없습니다');
+    await expect(page.locator('#login-form')).toHaveCount(0);
+    await expect(page.locator('.admin-data-caption')).toContainText('업무 화면 미리보기');
+    await expect(page.locator('.account-state')).toHaveText('프로젝트 확인 필요');
+    await expect(page.locator('.work')).toHaveCount(0);
+    await revealAccount(page);
+    await expect(page.locator('.access-entry-account')).toContainText('n@example.invalid');
+    await page.getByRole('button', { name: '로그아웃', exact: true }).click();
+    await expect(page.locator('#login-form')).toBeVisible();
+    expect(api.unexpected).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  });
+}
