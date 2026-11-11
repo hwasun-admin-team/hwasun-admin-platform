@@ -1666,6 +1666,8 @@ summary {
 .document-toolbar { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
 .document-toolbar h1 { margin:.3rem 0; }
 .document-open { position:relative; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:.85rem 1.2rem; border-radius:.45rem; background:#126e60; color:white; white-space:nowrap; }
+.document-toolbar > .document-open.primary { background:#facc15; color:#213b36; border-color:#facc15; }
+.document-toolbar > .document-open.primary:hover { background:#eab308; border-color:#eab308; }
 .document-open input { position:absolute; width:1px; height:1px; opacity:0; }
 .document-open:focus-within { outline:3px solid #1678be; outline-offset:3px; }
 .document-dropzone { margin:.8rem 0 1rem; padding:1rem .75rem; border:2px dashed #aac5bc; border-radius:.5rem; background:#f2f7f4; text-align:center; transition:background .15s,border-color .15s; }

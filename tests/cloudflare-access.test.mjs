@@ -12,7 +12,7 @@ let fetchCount = 0;
 const fetcher = async (url, options) => {
   fetchCount++;
   assert.equal(url, `${config.issuer}/cdn-cgi/access/certs`);
-  assert.equal(options.redirect, 'error');
+  assert.equal(options.redirect, 'manual');
   return Response.json({ keys: [jwk] });
 };
 const options = { fetcher, now };
@@ -85,4 +85,51 @@ test('키 서버 오류·리디렉션·과대 응답을 인증 성공으로 처�
   for (const fetcher of [async () => { throw new Error('offline'); }, async () => new Response('oops', { status: 503 }), async () => new Response('x'.repeat(70_000)), async () => Response.json({ keys: [] })]) {
     assert.equal(await verifyAccessToken(signed, unavailableConfig, { now, fetcher }), false);
   }
+});
+
+// Fetch is mocked: this checks the requested redirect policy and fail-closed gate,
+// not workerd's network implementation or a live Cloudflare Access login.
+for (const status of [301, 302, 303, 307, 308]) {
+  test(`JWKS ${status} 리디렉션을 따르지 않고 자산 접근을 차단한다`, async () => {
+    const settings = { ...env, ACCESS_TEAM_DOMAIN: `redirect-${status}.cloudflareaccess.com` };
+    const issuer = accessConfiguration(settings).issuer;
+    const signed = await token({ iss: issuer });
+    const calls = [];
+    let assetCalls = 0;
+    const fetcher = async (url, options) => {
+      calls.push({ url, redirect: options.redirect });
+      return new Response(JSON.stringify({ keys: [jwk] }), {
+        status, headers: { Location: 'https://redirect-target.invalid/certs' },
+      });
+    };
+    const response = await handleRequest(new Request('https://preview.test/assets/app.js', {
+      headers: { 'Cf-Access-Jwt-Assertion': signed },
+    }), { ...settings, ASSETS: { fetch() { assetCalls++; return new Response('must not serve'); } } }, { now, fetcher });
+    assert.deepEqual(calls, [{ url: `${issuer}/cdn-cgi/access/certs`, redirect: 'manual' }]);
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(assetCalls, 0);
+  });
+}
+
+test('manual JWKS 200 응답은 검증 후 자산을 제공한다', async () => {
+  const settings = { ...env, ACCESS_TEAM_DOMAIN: 'manual-success.cloudflareaccess.com' };
+  const issuer = accessConfiguration(settings).issuer;
+  let keyCalls = 0;
+  let assetCalls = 0;
+  const requests = [];
+  const fetcher = async (url, options) => {
+    keyCalls++;
+    requests.push({ url, redirect: options.redirect });
+    return Response.json({ keys: [jwk] });
+  };
+  const response = await handleRequest(new Request('https://preview.test/assets/app.js', {
+    headers: { 'Cf-Access-Jwt-Assertion': await token({ iss: issuer }) },
+  }), { ...settings, ASSETS: { fetch() { assetCalls++; return new Response('verified asset'); } } }, { now, fetcher });
+  assert.deepEqual(requests, [{ url: `${issuer}/cdn-cgi/access/certs`, redirect: 'manual' }]);
+  assert.equal(keyCalls, 1);
+  assert.equal(assetCalls, 1);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), 'verified asset');
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
 });
