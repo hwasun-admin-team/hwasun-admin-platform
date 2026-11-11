@@ -1158,8 +1158,9 @@ test('verified coordinator sees scoped permission screen without mutation contro
   await expect(page.locator('#project-select option[value="a-two"]')).toHaveCount(0);
   await page.locator('.account-nav [data-go="프로젝트 권한 안내"]').click();
   await expect(page.getByRole('heading', {name:'프로젝트 권한 안내',exact:true})).toBeVisible();
-  await expect(page.getByText('회원 권한 부여 · 변경 준비 중')).toBeVisible();
-  await expect(page.locator('.permissions-page input,.permissions-page select,.permissions-page button')).toHaveCount(0);
+  await expect(page.getByRole('heading', {name:'프로젝트 역할과 보호자료 권한',exact:true})).toBeVisible();
+  await expect(page.getByRole('button', {name:'보호자료 권한 관리',exact:true})).toBeVisible();
+  await expect(page.locator('.permissions-page input,.permissions-page select,.permissions-page button:not([data-go])')).toHaveCount(0);
 });
 
 test('mobile destination survives an asynchronous shared-data rerender', async ({ page }) => {

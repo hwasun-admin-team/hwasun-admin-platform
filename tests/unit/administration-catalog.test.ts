@@ -8,11 +8,11 @@ import {
 } from "../../src/administration-catalog";
 
 describe("administration route catalogue", () => {
-  it("covers the design screens and two working calendar screens once with a reversible page and view mapping", () => {
-    expect(catalog).toHaveLength(52);
-    expect(new Set(catalog.map((screen) => screen.id)).size).toBe(52);
-    expect(new Set(catalog.map((screen) => screen.page)).size).toBe(52);
-    expect(new Set(catalog.map((screen) => screen.view)).size).toBe(52);
+  it("covers the design, calendar, and foundation intake screens once with a reversible page and view mapping", () => {
+    expect(catalog).toHaveLength(53);
+    expect(new Set(catalog.map((screen) => screen.id)).size).toBe(53);
+    expect(new Set(catalog.map((screen) => screen.page)).size).toBe(53);
+    expect(new Set(catalog.map((screen) => screen.view)).size).toBe(53);
     expect(groups.flatMap((group) => group.screenIds).sort()).toEqual(catalog.map((screen) => screen.id).sort());
     for (const screen of catalog) {
       expect(administrationRoutes[screen.view]).toBe(screen.page);
