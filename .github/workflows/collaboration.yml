@@ -59,7 +59,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version-file: ".node-version"
           cache: npm
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
@@ -104,7 +104,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version-file: ".node-version"
       - name: Start an isolated fictional-data PostgreSQL 17 database
         shell: bash
         run: |

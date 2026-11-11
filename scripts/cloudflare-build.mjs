@@ -1,10 +1,19 @@
 import { fileURLToPath } from 'node:url';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { isolatePreviewEnvironment, previewViteOptions, previewBuildTarget } from './collaboration-config.mjs';
 import { packageCloudflare } from './cloudflare-package.mjs';
+import { previewBuildDiagnostics } from './cloudflare-diagnostics.mjs';
 
-isolatePreviewEnvironment();
 const root = fileURLToPath(new URL('../', import.meta.url));
+const requiredNode = (await readFile(new URL('../.node-version', import.meta.url), 'utf8')).trim();
+console.log(JSON.stringify(previewBuildDiagnostics(process.env, process.version, requiredNode)));
+if (process.argv.length === 3 && process.argv[2] === '--diagnose') {
+  // Always fail the Pages build, even when the attestation is present. Do not
+  // generate or touch assets, and never upload an old dist as a diagnostic run.
+  console.error('진단 전용 중단: 환경 상태만 출력했습니다. 자산을 생성하지 않았으며 배포하지 않도록 exit 1로 종료합니다.');
+  process.exit(1);
+}
+isolatePreviewEnvironment();
 const output = previewBuildTarget(root, process.argv.slice(2), process.env);
 // The only public assets are generated from the pinned editor. No user uploads.
 const publicEntries = await readdir(new URL('../public/', import.meta.url), { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
