@@ -1,5 +1,7 @@
 # 기존 Sites에 배포하는 간단한 절차
 
+2026-11-11 이후 검사·게시에는 [변경 규모에 맞춘 최적화 절차](DELIVERY-OPTIMIZATION.md)를 함께 적용합니다. 동일 검증 소스의 전체 검사를 릴리스마다 반복하지 않고, 게시 준비는 `sites:prepare-release`로 묶습니다. 실제 게시 권한·네이티브 저장·게시 결과 확인은 유지합니다.
+
 2026-11-05 최신 사용자 지시를 기준으로 합니다. **새 서비스 계정을 만들지 않고 현재 Sites 사이트에 개선본을 계속 게시합니다.** Cloudflare 계정 가입, 별도 Pages 프로젝트, GitHub의 Cloudflare Secret/Variables, `DEPLOYMENT_ENABLED` 설정은 필요하지 않습니다. 과거 Cloudflare 배포 제안은 현재 경로가 아닙니다.
 
 ## 사용할 사이트

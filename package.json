@@ -9,7 +9,7 @@
   "scripts": {
     "team:worktree": "node scripts/team-worktree.mjs",
     "team:hooks": "node scripts/team-setup.mjs",
-    "test:team": "node --test tests/team-collaboration.test.mjs tests/sites-source.test.mjs tests/sites-package.test.mjs .github/workflows/collaboration.test.mjs .github/workflows/site-release.test.mjs tests/sites-handoff.test.mjs",
+    "test:team": "node --test tests/team-collaboration.test.mjs tests/sites-source.test.mjs tests/sites-package.test.mjs .github/workflows/collaboration.test.mjs .github/workflows/site-release.test.mjs tests/sites-handoff.test.mjs tests/delivery-classification.test.mjs tests/delivery-evidence.test.mjs tests/sites-prepare-release.test.mjs",
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
@@ -29,7 +29,10 @@
     "test:cloudflare": "node --test tests/cloudflare-*.test.mjs",
     "test:collaboration-ui": "playwright test --config playwright.collaboration.config.ts",
     "cloudflare:check": "npm run typecheck && node scripts/cloudflare-build.mjs --check",
-    "cloudflare:diagnose": "node scripts/cloudflare-build.mjs --diagnose"
+    "cloudflare:diagnose": "node scripts/cloudflare-build.mjs --diagnose",
+    "test:presentation-ui": "playwright test --config playwright.presentation.config.ts",
+    "delivery:plan": "node scripts/delivery-evidence.mjs plan",
+    "sites:prepare-release": "node scripts/sites-prepare-release.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.14",
