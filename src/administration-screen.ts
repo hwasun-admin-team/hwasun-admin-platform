@@ -5,7 +5,7 @@ const esc = (value: string): string => value.replace(/[&<>"']/g, (character) => 
 })[character]!);
 
 // These views already have real controllers. Leave their content and event binding intact.
-const existingScreenIds = new Set(["AUTH-01", "EDU-06", "DEV-01", "DEV-02", "DEV-03"]);
+const existingScreenIds = new Set(["AUTH-01", "EDU-01", "EDU-03", "EDU-06", "DEV-01", "DEV-02", "DEV-03"]);
 
 interface AvailableLink {
   page: string;
@@ -28,7 +28,11 @@ const availableLinks: Readonly<Record<string, readonly AvailableLink[]>> = {
   approval: [documentLink, {
     page: "전자결재 체험", label: "결재 흐름 체험", description: "가상자료로 살펴보는 연습이며 실제 결재가 아닙니다.",
   }],
-  education: [documentLink],
+  education: [documentLink, {
+    page: "시간표", label: "브라우저 시간표", description: "학기별 시간표를 이 브라우저에서 계획합니다. 공동 DB 배정이 아닙니다.",
+  }, {
+    page: "교육과정", label: "브라우저 교육과정", description: "강사·과목과 지급 서식 준비 내용을 이 브라우저에 저장합니다.",
+  }],
   finance: [{
     page: "예산 작업실", label: "예산 흐름 체험", description: "브라우저에만 저장하는 가상 예산·품의 연습입니다.",
   }, documentLink],

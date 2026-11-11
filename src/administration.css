@@ -594,6 +594,14 @@
   .admin-nav-item { transition: background-color 140ms ease, border-color 140ms ease; }
 }
 
+@media (max-width: 600px) {
+  .admin-app .curriculum input,
+  .admin-app .curriculum select,
+  .admin-app .curriculum textarea,
+  .admin-app .admin-mobile-picker select { font-size: 16px; }
+  .admin-development-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+}
+
 @media print {
   .admin-app .admin-sidebar,
   .admin-app .admin-topbar,

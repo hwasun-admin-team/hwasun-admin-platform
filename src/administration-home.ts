@@ -163,13 +163,13 @@ function directorView(): string {
     "오늘의 기관 운영",
     "먼저 확인할 결재와 운영 현황을 한눈에 살펴보세요.",
     "원장 업무 공간",
-    go("기관 일정", "학사일정·시간표", "calendar") +
+    go("기관 일정", "시간표", "calendar") +
       go("결재할 문서", "결재할 문서", "approval", "primary"),
   )}
   ${dailyStrip("오늘 일정과 마감", "수업·행사·제출 마감이 연결되면 같은 일정에서 확인합니다.", "월중계획·행사")}
   <div class="admin-metrics" aria-label="기관 운영 요약">
     ${metric("결재 대기", "결재 자료 연결 후 표시", "approval", "결재할 문서")}
-    ${metric("오늘 수업", "확정 시간표 연결 후 표시", "education", "학사일정·시간표")}
+    ${metric("오늘 수업", "확정 시간표 연결 후 표시", "education", "시간표")}
     ${metric("교육일지 미제출", "제출 대상 회차 연결 후 표시", "file", "교육일지 작업실", "warning")}
     ${metric("확인할 운영 항목", "담당 업무 연결 후 표시", "notification", "알림", "warning")}
   </div>
@@ -189,7 +189,8 @@ function staffView(focus: "education" | "finance", context: DashboardContext): s
       quickLink("교육일지 작업실", "지출 근거와 연결할 문서 확인", "교육일지 작업실", "file") +
       quickLink("내 계정", "계정·프로젝트 참여 상태", "내 계정", "lock")
     : quickLink("교육일지 작업실", "실제 문서를 열고 작업 이어가기", "교육일지 작업실", "file") +
-      quickLink("학사일정·시간표", "수업 일정 화면 보기", "학사일정·시간표", "calendar") +
+      quickLink("시간표", "이 브라우저에서 학기별 수업 계획", "시간표", "calendar") +
+      quickLink("교육과정", "이 브라우저에서 강사·과목과 서식 준비", "교육과정", "education") +
       quickLink("내 계정", "계정·프로젝트 참여 상태", "내 계정", "lock");
 
   return `${heading(
@@ -199,11 +200,11 @@ function staffView(focus: "education" | "finance", context: DashboardContext): s
     go("내가 올린 문서", "진행·반려", "file") +
       go(finance ? "예산 브라우저 연습" : "교육일지 열기", finance ? "예산 작업실" : "교육일지 작업실", finance ? "finance" : "file", "primary"),
   )}
-  ${dailyStrip("담당 업무를 이어서 진행하세요", finance ? "품의·지출·증빙과 예산을 같은 근거로 확인합니다." : "수업 일정부터 출결과 교육일지까지 같은 회차로 연결합니다.", "학사일정·시간표")}
+  ${dailyStrip("담당 업무를 이어서 진행하세요", finance ? "품의·지출·증빙과 예산을 같은 근거로 확인합니다." : "수업 일정부터 출결과 교육일지까지 같은 회차로 연결합니다.", "시간표")}
   <div class="admin-metrics" aria-label="담당 업무 요약">
     ${metric("오늘 할 일", "담당 업무 연결 후 표시", "list", "알림")}
     ${metric("보완 요청", "문서 검토 결과 연결 후 표시", "edit", "진행·반려", "warning")}
-    ${metric(finance ? "대조할 집행내역" : "오늘 담당 수업", finance ? "지출·증빙 연결 후 표시" : "확정 시간표 연결 후 표시", finance ? "finance" : "education", finance ? "증빙·장부" : "학사일정·시간표")}
+    ${metric(finance ? "대조할 집행내역" : "오늘 담당 수업", finance ? "지출·증빙 연결 후 표시" : "확정 시간표 연결 후 표시", finance ? "finance" : "education", finance ? "증빙·장부" : "시간표")}
     ${metric("작성 중인 문서", "내 업무 문서 연결 후 표시", "file", "기안하기")}
   </div>
   <div class="admin-dashboard-grid"><div class="admin-stack">
@@ -216,10 +217,10 @@ function staffView(focus: "education" | "finance", context: DashboardContext): s
         finance ? "집행 자료 연결 준비" : "수업 일정 연결 준비",
         finance ? "실제 지출 자료가 연결되면 원거래·증빙·집행 상태를 대조합니다." : "배정된 수업과 확정 시간표가 연결되면 오늘의 일정을 표시합니다.",
         finance ? "finance" : "calendar",
-        go(finance ? "품의·지출 화면 보기" : "시간표 화면 보기", finance ? "품의·지출" : "학사일정·시간표", finance ? "finance" : "calendar"),
+        go(finance ? "품의·지출 화면 보기" : "시간표 화면 보기", finance ? "품의·지출" : "시간표", finance ? "finance" : "calendar"),
         true,
       ),
-      finance ? "품의·지출" : "학사일정·시간표",
+      finance ? "품의·지출" : "시간표",
     )}
   </div><div class="admin-stack">
     ${card("admin-staff-shortcuts", "빠른 업무", "문서 작업과 담당 업무를 이어갑니다.", `<div class="admin-quick-links">${quicks}</div>`)}
@@ -229,16 +230,16 @@ function staffView(focus: "education" | "finance", context: DashboardContext): s
 }
 
 function instructorView(context: DashboardContext): string {
-  const preparation = `<div class="admin-class-empty"><div class="admin-class-empty-heading"><span class="admin-class-mark">${icon("education")}</span>${badge("시간표 연결 준비")}</div><h3>내 수업을 한곳에서</h3><p>배정된 수업이 연결되면 시간·강의실·회차를 확인하고 출결과 교육일지 작성을 이어갈 수 있습니다.</p><div class="admin-class-actions">${go("내 수업 일정", "학사일정·시간표", "calendar")}${go("교육일지 열기", "교육일지 작업실", "file", "primary")}</div><div class="admin-class-caption">수업 자료와 명단은 본인의 유효한 배정 범위에서 제공합니다.</div></div>`;
+  const preparation = `<div class="admin-class-empty"><div class="admin-class-empty-heading"><span class="admin-class-mark">${icon("education")}</span>${badge("시간표 연결 준비")}</div><h3>내 수업을 한곳에서</h3><p>배정된 수업이 연결되면 시간·강의실·회차를 확인하고 출결과 교육일지 작성을 이어갈 수 있습니다.</p><div class="admin-class-actions">${go("내 수업 일정", "시간표", "calendar")}${go("교육일지 열기", "교육일지 작업실", "file", "primary")}</div><div class="admin-class-caption">시간표·교육과정 계획은 이 브라우저에 저장됩니다. 공동 문서는 현재 프로젝트 권한으로 확인하며, 수업별 자료·명단 연결은 준비 중입니다.</div></div>`;
 
   return `${heading(
     "오늘 내 수업",
     "수업을 준비하고 출결과 교육일지 작성을 이어가세요.",
     "외부강사 업무 공간",
-    go("내 수업 일정", "학사일정·시간표", "calendar"),
+    go("내 수업 일정", "시간표", "calendar"),
   )}
   <div class="admin-metrics" aria-label="내 수업 요약">
-    ${metric("오늘 내 수업", "배정 시간표 연결 후 표시", "education", "학사일정·시간표")}
+    ${metric("오늘 내 수업", "배정 시간표 연결 후 표시", "education", "시간표")}
     ${metric("작성할 교육일지", "제출 대상 회차 연결 후 표시", "file", "교육일지 작업실")}
     ${metric("보완 요청", "내 문서 검토 결과 연결 후 표시", "edit", "진행·반려", "warning")}
     ${metric("내 서류 확인", "계약·제출 서류 연결 후 표시", "people", "강사·계약")}
@@ -277,6 +278,7 @@ export function administrationDashboard(
 
   return `<section class="admin-dashboard" data-business-role="${role}" aria-label="${role === "director" ? "원장" : role === "staff" ? "직원" : "외부강사"} 업무 대시보드">
     ${view}
+    ${!context.authenticated || context.connected ? card("admin-development-queue", "공동개발 작업", "기관 운영 자료와 구분된 개발 과제를 확인합니다.", '<div class="admin-card-body admin-development-actions"><button type="button" class="admin-button" data-task-queue="unfinished" aria-label="미완료 개발 작업 보기">미완료 개발 작업 보기</button>' + go("공동개발 로드맵", "로드맵", "roadmap") + '</div>') : ""}
     <footer class="admin-data-caption"><span>${icon("info")}${context.preview ? "업무 화면 미리보기 · " : ""}업무 집계가 연결되면 담당 범위의 실제 자료를 표시합니다.</span><time>${escape(date)} · 서울 기준</time></footer>
   </section>`;
 }

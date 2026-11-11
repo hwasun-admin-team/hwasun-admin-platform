@@ -86,7 +86,9 @@ test("business tabs and query reset update visible conditions while disconnected
 
   await page.getByRole("searchbox", { name: "목록 검색", exact: true }).fill("운영비 검수");
   await page.getByRole("searchbox", { name: "사업", exact: true }).fill("검수용 사업");
-  await page.getByLabel("결재·지급 상태", { exact: true }).selectOption("승인");
+  const paymentStatus = page.locator('select[data-admin-filter][data-filter-label="결재·지급 상태"]');
+  await expect(paymentStatus).toHaveAccessibleName("결재·지급 상태");
+  await paymentStatus.selectOption("승인");
   await expect(page.locator("[data-admin-filter-summary]")).toContainText("운영비 검수");
   await expect(page.locator("[data-admin-filter-summary]")).toContainText("사업: 검수용 사업");
   await expect(page.locator("[data-admin-filter-summary]")).toContainText("결재·지급 상태: 승인");
@@ -96,7 +98,7 @@ test("business tabs and query reset update visible conditions while disconnected
   await page.getByRole("button", { name: "조건 초기화", exact: true }).click();
   await expect(page.getByRole("searchbox", { name: "목록 검색", exact: true })).toHaveValue("");
   await expect(page.getByRole("searchbox", { name: "사업", exact: true })).toHaveValue("");
-  await expect(page.getByLabel("결재·지급 상태", { exact: true })).toHaveValue("");
+  await expect(page.locator('select[data-admin-filter][data-filter-label="결재·지급 상태"]')).toHaveValue("");
   await expect(page.locator("[data-admin-filter-summary]")).toHaveText("전체 조건 · 업무 자료 연결 전");
   await expect(page.getByRole("searchbox", { name: "목록 검색", exact: true })).toBeFocused();
   await expect(page.locator(".admin-screen")).not.toContainText("0건");
@@ -147,13 +149,13 @@ test("1440px and 390px layouts stay within the viewport and mobile navigation re
   await expect(toggle).toBeFocused();
   await expect(page.locator("#admin-sidebar")).toBeHidden();
 
-  const picker = page.getByLabel("업무 메뉴", { exact: true });
-  await picker.selectOption("학사일정·시간표");
+  const picker = page.locator("#workspace-route");
+  await picker.selectOption("시간표");
   await expect(page).toHaveURL(/view=dashboard-instructor$/);
   await page.locator("#workspace-go").click();
-  await expect(page).toHaveURL(/view=education-calendar$/);
-  await expect(picker).toHaveValue("학사일정·시간표");
-  await expect(page.getByRole("heading", { name: "학사일정·시간표", exact: true, level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/view=timetable$/);
+  await expect(picker).toHaveValue("시간표");
+  await expect(page.getByRole("heading", { name: "시간표", exact: true, level: 1 })).toBeVisible();
   await page.getByRole("navigation", { name: "빠른 업무 메뉴", exact: true }).getByRole("button", { name: "교육일지", exact: true }).click();
   await expect(page).toHaveURL(/view=education-journal$/);
   await expect(picker).toHaveValue("교육일지 작업실");

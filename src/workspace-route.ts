@@ -1,11 +1,12 @@
 import { authCallbackContext } from "./auth-callback";
 import { administrationRoutes } from "./administration-catalog";
 export const viewRoutes: Record<string, string> = {
-  ...administrationRoutes,
   home: "안내",
   budget: "예산 업무실",
   "budget-workspace": "예산 작업실",
   "education-journal": "교육일지 작업실",
+  timetable: "시간표",
+  curriculum: "교육과정",
   "education-shared": "공동 교육일지 DEV",
   instructors: "강사 업무실",
   meals: "급간식 업무실",
@@ -34,6 +35,10 @@ export const viewRoutes: Record<string, string> = {
   briefing: "설명회 · 참여 분야",
   "collaboration-demo": "분야별 공동개발",
 };
+// Existing canonical URLs keep their precedence; the design adds aliases.
+for (const [route, page] of Object.entries(administrationRoutes)) {
+  if (!Object.hasOwn(viewRoutes, route)) viewRoutes[route] = page;
+}
 export function pageFromUrl(href: string): string {
   const value = new URL(href).searchParams.get("view") || "home";
   return Object.hasOwn(viewRoutes, value) ? viewRoutes[value] : "안내";

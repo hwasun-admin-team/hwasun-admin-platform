@@ -4,7 +4,8 @@ import { administrationScreen } from "../../src/administration-screen";
 
 it("leaves existing document, auth, collaboration, and dashboard controllers intact", () => {
   for (const page of [
-    "내 계정", "계정 생성", "교육일지 작업실", "공동 교육일지 DEV", "education-shared",
+    "내 계정", "계정 생성", "시간표", "교육과정", "timetable", "curriculum",
+    "학사일정·시간표", "교육일지 작업실", "공동 교육일지 DEV", "education-shared",
     "로드맵", "작업 보드", "제안·검수", "책임자 대시보드",
     "원장 대시보드", "직원 대시보드", "외부강사 대시보드", "unknown",
   ]) expect(administrationScreen(page)).toBeNull();
