@@ -1,0 +1,362 @@
+.access-entry,
+.access-entry * {
+  box-sizing: border-box;
+}
+
+.access-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1.5rem, 4vw, 3.5rem);
+  max-width: 1160px;
+  margin: clamp(1rem, 3vw, 2.5rem) auto;
+  color: #173f49;
+}
+
+.access-entry-story {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  padding: clamp(1.4rem, 3vw, 2.2rem);
+  border: 1px solid #d5e5df;
+  border-radius: 20px;
+  background: linear-gradient(155deg, #f1f8f3 0%, #e6f2ed 100%);
+}
+
+.access-entry-logo {
+  max-width: 430px;
+  margin: 0 0 2.2rem;
+}
+
+.access-entry-logo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1134 / 227;
+  object-fit: contain;
+}
+
+.access-entry-eyebrow {
+  margin: 0 0 0.8rem;
+  color: #246355;
+  font-size: 0.88rem;
+  font-weight: 750;
+  letter-spacing: 0.025em;
+}
+
+.access-entry h1 {
+  max-width: 15ch;
+  margin: 0;
+  color: #173f49;
+  font-size: clamp(1.8rem, 3.1vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.045em;
+  word-break: keep-all;
+}
+
+.access-entry-introduction {
+  margin: 1rem 0 0;
+  color: #385b61;
+  font-size: 1rem;
+  line-height: 1.8;
+  word-break: keep-all;
+}
+
+.access-entry-account {
+  display: grid;
+  gap: 0.35rem;
+  margin: 1.3rem 0 0;
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.access-entry-account span {
+  color: #4d6268;
+  font-size: 0.8rem;
+}
+
+.access-entry-areas {
+  margin: 0;
+}
+
+.access-entry-context {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  padding: 0 0.5rem;
+}
+
+.access-entry-areas h2 {
+  margin: 0 0 0.9rem;
+  font-size: 1rem;
+  font-weight: 750;
+}
+
+.access-entry-area-list {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.access-entry-area-list article {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid #d6e5df;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.access-entry-area-symbol {
+  display: grid;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  background: #e2f0e8;
+  color: #215f50;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.access-entry-area-list h3 {
+  margin: 0 0 0.22rem;
+  font-size: 0.95rem;
+}
+
+.access-entry-area-list p {
+  margin: 0;
+  color: #4b6268;
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.access-entry-role-note,
+.access-entry-launch-note {
+  margin: 0.9rem 0 0;
+  color: #46616a;
+  font-size: 0.82rem;
+  line-height: 1.7;
+}
+
+.access-entry-tour {
+  margin-top: 1.7rem;
+}
+
+.access-entry-browse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  min-height: 46px;
+  margin-top: 1.4rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid #256453;
+  border-radius: 10px;
+  background: #fff;
+  color: #184e40;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.access-entry-tour .access-entry-browse {
+  margin-top: 0;
+}
+
+.access-entry-browse:hover {
+  border-color: #173f49;
+  background: #edf6f0;
+}
+
+.access-entry-tour p {
+  margin: 0.65rem 0 0;
+  color: #456168;
+  font-size: 0.8rem;
+  line-height: 1.65;
+}
+
+.access-entry-controls {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-width: 0;
+}
+
+.access-entry .auth-panel {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: clamp(1.3rem, 2.8vw, 2rem);
+  border: 1px solid #d8e4e2;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 12px 35px rgba(29, 67, 65, 0.055);
+  overflow-wrap: anywhere;
+}
+
+.access-entry .auth-panel h2 {
+  margin-top: 0;
+  color: #173f49;
+  font-size: 1.5rem;
+}
+
+.access-entry .auth-panel p,
+.access-entry .auth-panel details {
+  color: #425d65;
+  font-size: 0.88rem;
+  line-height: 1.7;
+}
+
+.access-entry .auth-panel form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0.9rem;
+  margin-top: 1.3rem;
+}
+
+.access-entry .auth-panel label {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+  margin: 0;
+  color: #294a54;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.access-entry .auth-panel input:not([type="checkbox"]),
+.access-entry .auth-panel select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #90aaa8;
+  border-radius: 9px;
+  background: #fff;
+  color: #173f49;
+  font-size: 16px;
+}
+
+.access-entry .auth-panel .remember-email {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.6rem;
+  min-height: 36px;
+}
+
+.access-entry .auth-panel input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: #176b5a;
+}
+
+.access-entry .auth-panel button {
+  min-height: 44px;
+  font-size: 0.9rem;
+}
+
+.access-entry .auth-panel button[type="submit"] {
+  width: 100%;
+  margin-top: 0.3rem;
+  border-radius: 10px;
+  background: #176b5a;
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 750;
+}
+
+.access-entry .auth-panel button[type="submit"]:hover:not(:disabled) {
+  background: #105043;
+}
+
+.access-entry .auth-panel #toggle-password,
+.access-entry .auth-panel #forget-email {
+  justify-self: start;
+}
+
+.access-entry .auth-panel .row {
+  gap: 0.5rem;
+}
+
+.access-entry .auth-panel [aria-pressed="true"] {
+  border-color: #225f50;
+  background: #e7f2ec;
+  color: #174d3e;
+}
+
+.access-entry-account-note {
+  margin: 0.85rem 0.6rem 0;
+  color: #4e626a;
+  font-size: 0.8rem;
+  line-height: 1.7;
+}
+
+.access-entry :is(button, input, select, summary, a):focus-visible {
+  outline: 3px solid #174e43;
+  outline-offset: 3px;
+}
+
+@media (max-width: 850px) {
+  .access-entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.2rem;
+    margin: 0.8rem auto 1.5rem;
+  }
+
+  .access-entry-story {
+    grid-column: 1;
+    grid-row: auto;
+    padding: 1.4rem;
+  }
+
+  .access-entry-controls,
+  .access-entry-context {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .access-entry-logo {
+    max-width: 360px;
+    margin-bottom: 1.4rem;
+  }
+
+  .access-entry h1 {
+    max-width: 20ch;
+    font-size: clamp(1.7rem, 6vw, 2.3rem);
+  }
+
+  .access-entry-areas {
+    margin-top: 0.4rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .access-entry-story {
+    padding: 1.1rem;
+    border-radius: 14px;
+  }
+
+  .access-entry .auth-panel {
+    padding: 1.2rem;
+    border-radius: 14px;
+  }
+
+  .access-entry-area-list article {
+    padding: 0.75rem;
+  }
+
+  .access-entry .auth-panel .row > button {
+    flex: 1 1 auto;
+  }
+}

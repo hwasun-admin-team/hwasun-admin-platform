@@ -1,3 +1,7 @@
+import { accessEntryView } from "./access-entry";
+import "./access-entry.css";
+import { releaseStage, requiresLoginEntry } from "./release-access";
+import { AcademicScheduleWorkspace, isSchedulePage, scheduleWorkspaceView } from "./academic-schedule-ui";
 import { areaFor, areaTabs, isWorkflowPage } from "./practical-workspace";
 import { developmentStart } from "./development-start";
 import { foundationView, startIdFromHash } from "./project-foundation";
@@ -157,6 +161,7 @@ const badge = (s: string) =>
 const phases = () => roadmapBranches(state).map((branch) => branch.name);
 let openTaskId = "";
 function intro() {
+  if (cloudMode && !authUserId) return accessEntry(false);
   const context = administrationContext();
   return administrationDashboard(context.role, { staffFocus: context.staffFocus, preview: !context.verified, connected, authenticated: !!authUserId });
 }
@@ -281,17 +286,27 @@ const documents = new DocumentWorkroom(cloud ? new SupabaseDocumentCloudReposito
   notice = "공동 보관함의 접근 권한을 확인하지 못해 문서를 닫았습니다. 로그인과 프로젝트 참여 권한을 확인해 주세요.";
   render();
 }, page => navigateWorkspace(page));
+const academicSchedule = new AcademicScheduleWorkspace();
 function documentWorkroomView() {
   return '<section class="document-workroom" id="document-workroom" aria-label="교육 문서 작업실"></section>';
 }
 function authPanel() {
   if (!cloud)
     return `<aside class="callout">개발 DB 설정을 확인해 주세요.</aside>`;
-  return `<aside class="card auth-panel"><h2>${authUserId ? "계정 · 프로젝트" : signupMode ? "계정 만들기" : "로그인"}</h2><p>향후 행정망을 만드는 개발 협업 공간입니다. 교육원 실운영 계정·자료와는 별개입니다.</p>${
+  return `<aside class="card auth-panel"><h2>${authUserId ? "계정 · 프로젝트" : signupMode ? "계정 만들기" : "로그인"}</h2><p>출시 전 행정망 계정입니다. 로그인 후 프로젝트 참여와 배정된 업무 범위를 확인합니다.</p>${
     authUserId || cloud.userId || logoutFailed
       ? `<p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 현재 프로젝트 역할: ${escape(roleLabel(cloud.role))}</p>${cloud.role === "coordinator" ? "<p>전체 관리자는 현재 선택한 프로젝트의 관리 역할입니다. 다른 프로젝트·서비스 전체의 관리 권한은 아닙니다.</p>" : ""}<label>프로젝트 선택<select id="project-select" ${authBusy || logoutFailed ? "disabled" : ""}><option value="">프로젝트를 선택하세요</option>${cloud.projects.map((p) => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}</select></label><button id="reload-data" ${authBusy || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button> <button id="logout" ${authBusy ? "disabled" : ""}>로그아웃</button>`
       : `<div class="row"><button id="show-login" ${authBusy ? "disabled" : ""} aria-pressed="${!signupMode}">로그인 화면</button><button id="show-signup" ${authBusy ? "disabled" : ""} aria-pressed="${signupMode}">계정 만들기</button></div><form id="${signupMode ? "signup-form" : "login-form"}"><label>이메일<input name="email" type="email" value="${escape(authEmail)}" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254" ${authBusy ? "disabled" : ""}></label><label>비밀번호<input id="auth-password" name="password" type="password" autocomplete="${signupMode ? "new-password" : "current-password"}" ${signupMode ? 'minlength="12"' : ""} required ${authBusy ? "disabled" : ""}></label><button type="button" id="toggle-password" aria-controls="auth-password" aria-pressed="false" ${authBusy ? "disabled" : ""}>비밀번호 보기</button>${!signupMode ? `<label class="remember-email"><input id="remember-email" type="checkbox" ${rememberEmail ? "checked" : ""} ${authBusy ? "disabled" : ""}> 이 기기에 이메일 저장 (선택)</label><button type="button" id="forget-email" ${authBusy ? "disabled" : ""}>저장한 이메일 지우기</button><p>공용 컴퓨터에서는 이메일을 저장하지 마세요. 사용 후 로그아웃하고 창을 닫으세요. 이메일 저장은 자동 로그인 설정이 아닙니다.</p>` : ""}${signupMode ? `<label>비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required ${authBusy ? "disabled" : ""}></label><p>12자 이상 입력하세요. 이메일 확인 후 로그인하고 원장의 참여 승인과 역할 지정을 기다려 주세요. 가입만으로 내부 자료를 볼 수 없습니다.</p>` : ""}<button type="submit" class="primary" ${authBusy ? "disabled" : ""}>${authBusy ? "요청 확인 중…" : signupMode ? "가입 요청" : "로그인"}</button></form><p>이 앱의 계정은 ChatGPT·GitHub 계정과 별개입니다. ${signupMode ? "이메일 발송 설정(SMTP)과 실제 수신은 아직 검증되지 않았습니다. 메일이 도착하면 가입한 같은 브라우저에서 확인 링크를 열어 주세요." : "이메일 확인 후 로그인해 주세요."}</p>`
   }<details><summary>비밀번호가 기억나지 않나요?</summary><p>사이트에 들어오기 전 ChatGPT 로그인 화면은 사이트 접근 확인입니다. 이 화면의 이메일·비밀번호는 행정망 앱 계정이며 서로 다를 수 있습니다.</p><p>ChatGPT 로그인 문제라면 그 로그인 화면의 복구 안내를 이용하세요. 행정망 앱 비밀번호 재설정은 메일 발송 및 복구 연결 검증 전이라 아직 제공하지 않습니다. 담당자에게 복구 기능 준비 여부를 확인해 주세요. 비밀번호를 담당자나 채팅에 보내지 마세요.</p></details><p>입력한 비밀번호는 인증 서버에만 전송됩니다. 채팅에 비밀번호나 인증 토큰을 보내지 마세요.</p></aside>`;
+}
+function accessEntry(signup: boolean) {
+  return accessEntryView({
+    authenticated: !!authUserId,
+    signup,
+    prelaunch: releaseStage === "prelaunch",
+    authPanelHtml: authPanel(),
+    accountLabel: authUserId ? ownAccountLabel(cloud?.userId || authUserId, cloud?.userEmail || "") : undefined,
+  });
 }
 function clearPrivateView() {
   documents.disconnect();
@@ -325,7 +340,7 @@ function accountNavigation() {
 function specialView(): string | undefined {
   if (tab === "내 계정" || tab === "계정 생성") {
     signupMode = tab === "계정 생성";
-    return `<section class="account-page"><div><p class="eyebrow">ACCOUNT</p><h1>${authUserId ? "나의 작업 공간" : signupMode ? "공동제작에 참여하세요" : "다시 만나 반갑습니다"}</h1><p>이메일을 아이디로 사용합니다. 계정 생성 후 프로젝트 참여 승인이 필요합니다.</p><ol class="account-steps"><li>계정 생성 및 이메일 확인</li><li>관리자의 프로젝트 참여 승인</li><li>배정된 역할로 공동작업</li></ol>${authUserId ? `<p>${escape(ownAccountLabel(cloud?.userId || authUserId, cloud?.userEmail || ""))}</p><p>${connected ? "프로젝트가 준비되었습니다." : "프로젝트를 선택하거나 참여 승인 상태를 확인하세요. 가입만으로 승인 요청이나 알림이 생성되지는 않습니다."}</p>` : ""}<button data-go="안내">업무 시작으로 이동 →</button></div>${authPanel()}</section>`;
+    return accessEntry(signupMode);
   }
   if (tab === "프로젝트 권한 안내") {
     if (!cloudMode || !connected || cloud?.role !== "coordinator") return `<section class="card access-gate"><h1>관리자 전용 화면</h1><p>선택한 프로젝트의 관리자 권한을 확인한 뒤 이용할 수 있습니다.</p><button data-go="내 계정">내 계정 확인</button><button data-go="안내">업무 시작</button></section>`;
@@ -384,6 +399,10 @@ function refreshDocumentShell(context: AdministrationContext) {
   if (search?.value && document.activeElement === search) search.dispatchEvent(new Event("input", { bubbles: true }));
 }
 function render() {
+  if (requiresLoginEntry(releaseStage, cloudMode, !!authUserId, tab)) {
+    tab = "내 계정";
+    history.replaceState(null, "", pageUrl(window.location.href, tab));
+  }
   const context = administrationContext();
   const contextKey = JSON.stringify(context);
   // Preserve the live document frame across status renders; replacing its DOM loses editor state.
@@ -408,21 +427,23 @@ function render() {
   const retainRouteFocus = !!previousRouteSearch && document.activeElement === previousRouteSearch;
   const routeSelection = previousRouteSearch ? [previousRouteSearch.selectionStart, previousRouteSearch.selectionEnd] : [null, null];
   const localBusiness = tab === "예산 작업실";
+  const scheduleBusiness = isSchedulePage(tab);
   const sharedBusiness = isDocumentPage(tab);
   const browserPlanning = tab === "교육과정" || tab === "시간표";
   renderedAdministrationContext = contextKey;
   const developmentPage = groupForPage(tab)?.key === "development" || ["샘플 검토", "분야별 공동개발", "전자결재 체험"].includes(tab);
   const banner = collaborationPreview
     ? "공동개발 미리보기 · DB 미연결 · 실제 개인정보를 입력하지 마세요."
+    : scheduleBusiness ? "학사일정 · 이 브라우저에 저장 · 로그인 계정별로 분리되지 않으며 공동 공유는 제공하지 않습니다."
     : browserPlanning ? "교육 계획 · 이 브라우저에 저장 · 로그인 계정별로 분리되지 않으며 공동 DB·출결·지급 원장에 자동 반영되지 않습니다."
     : sharedBusiness ? "실제 문서 작업실 · 개인 문서와 공동 보관함을 구분해 저장합니다."
     : localBusiness ? "브라우저 업무 연습 · 가상자료 전용 · 공동 DB 저장이 아닙니다."
     : developmentPage ? cloudMode ? "공동개발 공간 · " + (connected ? "현재 프로젝트 연결됨" : "로그인·프로젝트 확인 필요") + " · 기관 업무 자료와 별도" : "가상 개발 자료 · 이 브라우저에만 임시저장"
     : context.verified ? "업무 화면 · 집계와 업무 처리는 연결 상태에 따라 제공됩니다." : "업무 화면 미리보기 · 원장·직원·외부강사 화면 구성을 확인할 수 있습니다. 계정 권한은 바뀌지 않습니다.";
   const account = cloudMode ? accountNavigation() : `<nav class="account-nav" aria-label="계정 메뉴"><span class="account-state">화면 미리보기</span><a href="?view=account" data-go="내 계정">내 계정</a>${developmentPage ? `<label>체험 이름<select id="identity">${["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map(value => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value)}</option>`).join("")}</select></label>` : ""}</nav>`;
-  const content = administrationPageView(context) ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
+  const content = administrationPageView(context) ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "학사일정": scheduleWorkspaceView, "월간 계획표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
   app.classList.remove("admin-menu-open");
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${administrationBreadcrumb(tab, context)}<div class="demo-banner admin-environment-note">${banner}</div>${administrationMobileNavigation(tab, context, workspacePages)}${cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${administrationTabs(tab, context)}${!findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${content}</main><footer class="admin-footer">화순장애인평생교육원 · HEDU<br>업무 권한과 개발 참여 권한을 구분합니다.${releaseInspectorView()}</footer></div></div>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${administrationBreadcrumb(tab, context)}<div class="demo-banner admin-environment-note">${banner}</div>${administrationMobileNavigation(tab, context, workspacePages)}${cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${content}</main><footer class="admin-footer">화순장애인평생교육원 · HEDU<br>업무 권한과 개발 참여 권한을 구분합니다.${releaseInspectorView()}</footer></div></div>`;
   bind();
   const routeSearch = document.querySelector<HTMLInputElement>("#admin-menu-search");
   if (routeSearch && routeSearchDraft !== null) {
@@ -721,6 +742,7 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
     showNotice();
     return;
   }
+  if (page !== tab && isSchedulePage(tab) && !academicSchedule.leave()) return;
   if (page !== tab && isDocumentPage(tab) && !await documents.leave()) return;
   if (page !== tab)
     history.pushState(null, "", pageUrl(window.location.href, page));
@@ -737,12 +759,13 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (isDocumentPage(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum()) {
+  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork) {
     event.preventDefault();
     event.returnValue = "";
   }
 });
 window.addEventListener("popstate", async () => {
+  if (isSchedulePage(tab) && !academicSchedule.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
   if (isDocumentPage(tab) && !await documents.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
   routeSearchDraft = null;
   tab = pageFromUrl(window.location.href);
@@ -835,6 +858,7 @@ function bind() {
   if (tab === "예산 작업실") bindBudgetWorkspace(render);
   if (tab === "시간표") bindTimetable(render);
   if (tab === "교육과정") bindCurriculum(render);
+  if (isSchedulePage(tab)) { const host = document.querySelector<HTMLElement>("#academic-schedule"); if (host) academicSchedule.mount(host, tab); }
   const routeSelect =
     document.querySelector<HTMLSelectElement>("#workspace-route");
   const routeGo = document.querySelector<HTMLButtonElement>("#workspace-go");
