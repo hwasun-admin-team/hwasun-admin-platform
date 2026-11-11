@@ -10,7 +10,7 @@ const jwk = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: mark
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 let sequence = 0;
 async function fixture(changes = {}, header = {}) {
-  const env = { ACCESS_TEAM_DOMAIN: `diagnostic-${sequence++}.cloudflareaccess.com`, ACCESS_AUD: audience, ACCESS_DIAGNOSTICS: 'true', ASSETS: { fetch: request => {
+  const env = { ACCESS_TEAM_DOMAIN: `diagnostic-${sequence++}.cloudflareaccess.com`, ACCESS_AUD: audience, ACCESS_DIAGNOSTICS: 'true', ACCESS_DIAGNOSTICS_UNTIL: new Date((now + 60) * 1000).toISOString(), ASSETS: { fetch: request => {
     for (const name of ['cookie', 'authorization', 'cf-access-jwt-assertion', 'cf-access-authenticated-user-email']) assert.equal(request.headers.get(name), null);
     return new Response('asset');
   } } };
@@ -19,16 +19,18 @@ async function fixture(changes = {}, header = {}) {
   const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(`${first}.${second}`));
   return { env, token: `${first}.${second}.${Buffer.from(signature).toString('base64url')}` };
 }
-async function run(f, fetcher = async () => Response.json({ keys: [jwk] }), logger) {
+async function run(f, fetcher = async () => Response.json({ keys: [jwk] }), logger, wallClock = now * 1000) {
   const logs = [];
   const original = console.warn;
+  const originalNow = Date.now;
+  Date.now = () => wallClock;
   console.warn = logger ?? ((...args) => logs.push(args));
   try {
     const headers = { cookie: `CF_Authorization=${marker}`, authorization: `Bearer ${marker}`, 'cf-access-authenticated-user-email': `${marker}@example.test` };
     if (f.token !== null) headers['Cf-Access-Jwt-Assertion'] = f.token;
     const response = await handleRequest(new Request(`https://preview.test/private?secret=${marker}`, { headers }), f.env, { now, fetcher });
     return { response, logs };
-  } finally { console.warn = original; }
+  } finally { console.warn = original; Date.now = originalNow; }
 }
 async function denied(f, expected, fetcher) {
   f.env.ASSETS = { fetch() { assert.fail('unauthorized asset fetch'); } };
@@ -114,4 +116,38 @@ test('logging is strictly opt-in, success/config failure are silent, logger fail
   const failedLogger = await run(f, undefined, () => { throw new Error(marker); });
   assert.equal(failedLogger.response.status, 401);
   assert.equal(await failedLogger.response.text(), 'Cloudflare Access 로그인이 필요합니다.');
+});
+
+
+test('diagnostic deadline is required, canonical UTC and strictly in the future', async () => {
+  for (const until of [undefined, null, true, 1800000060000, '', 'invalid',
+    '2027-02-30T00:00:00.000Z', '2027-01-15T09:00:00Z',
+    '2027-01-15T09:00:00.000+00:00', ' 2027-01-15T09:00:00.000Z',
+    new Date(now * 1000).toISOString(), new Date((now - 1) * 1000).toISOString()]) {
+    const f = { ...await fixture(), token: null };
+    f.env.ACCESS_DIAGNOSTICS_UNTIL = until;
+    const { response, logs } = await run(f);
+    assert.equal(response.status, 401);
+    assert.equal(await response.text(), 'Cloudflare Access 로그인이 필요합니다.');
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(logs, []);
+  }
+});
+
+test('immutable deployment stops logging at its fixed deadline without changing auth time', async () => {
+  const f = { ...await fixture(), token: null };
+  const deadline = Date.parse(f.env.ACCESS_DIAGNOSTICS_UNTIL);
+  const before = await run(f, undefined, undefined, deadline - 1);
+  assert.deepEqual(before.logs, [['access_verification_failed', 'assertion_missing']]);
+  for (const wallClock of [deadline, deadline + 1, deadline + 86_400_000]) {
+    const after = await run(f, undefined, undefined, wallClock);
+    assert.equal(after.response.status, 401);
+    assert.deepEqual(after.logs, []);
+  }
+  // A valid token is still accepted using the existing verification clock.
+  // Expiring diagnostics changes logging only, not authentication or ASSETS.
+  const valid = await fixture();
+  const after = await run(valid, undefined, undefined, deadline + 86_400_000);
+  assert.equal(after.response.status, 200);
+  assert.deepEqual(after.logs, []);
 });

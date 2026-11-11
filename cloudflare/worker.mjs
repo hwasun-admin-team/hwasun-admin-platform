@@ -100,6 +100,15 @@ function protect(response) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
+function diagnosticsActive(env) {
+  const until = env.ACCESS_DIAGNOSTICS_UNTIL;
+  if (env.ACCESS_DIAGNOSTICS !== 'true' || typeof until !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(until)) return false;
+  const deadline = Date.parse(until);
+  // Reject normalized invalid dates. Use wall-clock time, never token/test options.
+  return Number.isFinite(deadline) && new Date(deadline).toISOString() === until && Date.now() < deadline;
+}
+
 export async function handleRequest(request, env, options) {
   const config = accessConfiguration(env);
   if (!config) return protect(new Response('미리보기 접근 보호 설정 전입니다. 자료는 공개되지 않습니다.', { status: 503 }));
@@ -109,7 +118,7 @@ export async function handleRequest(request, env, options) {
   if (result !== true) {
     // Opt in only during diagnosis. Never include request, claims or error objects.
     // A broken logger must not change the generic fail-closed response.
-    if (env.ACCESS_DIAGNOSTICS === 'true') {
+    if (diagnosticsActive(env)) {
       try { console.warn('access_verification_failed', result); } catch {}
     }
     return protect(new Response('Cloudflare Access 로그인이 필요합니다.', { status: 401 }));

@@ -87,7 +87,7 @@ Browser·Annotate는 Codex 데스크톱 기능입니다. CLI/IDE 확장이나 �
 
 ## 인증 실패 진단 (일시적 선택 설정)
 
-정상 Access 로그인 뒤 Worker가 일반 401을 반환하면 해당 환경의 런타임 Secret `ACCESS_DIAGNOSTICS`를 문자열 `true`로 임시 설정하고 동일 요청을 재현합니다. 기본값은 비활성화이며 wrangler 기본 설정에는 추가하지 않습니다. Dashboard Text 변수는 Wrangler vars에 의해 덮어써질 수 있으므로 임시 Secret을 사용하고 진단 후 제거합니다. 이 PR 자체는 설정을 활성화하거나 배포하지 않습니다.
+정상 Access 로그인 뒤 Worker가 일반 401을 반환하면 해당 환경의 런타임 Secret `ACCESS_DIAGNOSTICS`를 문자열 `true`로, `ACCESS_DIAGNOSTICS_UNTIL`을 짧은 진단 종료의 고정 UTC 시각으로 임시 설정하고 동일 요청을 재현합니다. 종료 시각은 `YYYY-MM-DDTHH:mm:ss.sssZ` 형식(밀리초 3자리 포함)만 허용합니다. 기본값은 비활성화이며 wrangler 기본 설정에는 추가하지 않습니다. Dashboard Text 변수는 Wrangler vars에 의해 덮어써질 수 있으므로 임시 Secret을 사용하고 진단 후 두 설정을 제거합니다. 이 PR 자체는 설정을 활성화하거나 배포하지 않습니다.
 
 Worker 로그에는 `access_verification_failed`와 정해진 실패 코드 하나만 남습니다. 요청 URL·헤더·쿠키·토큰·claims·이메일·subject·key ID·예외 내용은 기록하지 않습니다. 클라이언트 응답은 기존의 일반 401과 no-store를 유지합니다. 코드의 판정은 첫 실패 단계이며 원인 확정이나 사용자 식별 정보가 아닙니다.
 
@@ -98,3 +98,5 @@ Worker 로그에는 `access_verification_failed`와 정해진 실패 코드 하�
 - `verification_exception`: 나머지 검증 예외
 
 진단 로그 자체가 실패해도 인증 거부를 유지합니다. 공개 오류에 상세 원인을 노출하거나 쿠키 fallback, 인증 우회, 추가 네트워크 요청을 도입하지 않습니다. 항상 기록하는 방식 대신 명시적 임시 설정을 선택해 평상시 비인증 요청의 로그량을 늘리지 않습니다.
+
+각 Pages 배포는 설정 snapshot을 보존하므로 프로젝트 Secret 제거만으로 과거 immutable 배포의 진단이 꺼지지는 않습니다. 이 Worker는 매 실패 요청의 실제 `Date.now()`를 고정 종료 시각과 비교해, 그 시각부터 과거 배포에서도 자동으로 로그를 중단합니다. 종료값 누락·형식 오류·유효하지 않은 날짜·만료는 모두 무로그이며 인증 판정에는 영향을 주지 않습니다. 종료 시각을 요청마다 연장하거나 상대 시간으로 계산하지 마세요. 이 만료 검사가 포함되기 전 Worker에는 소급 적용되지 않으므로 진단 배포는 반드시 이 변경을 포함한 커밋으로 진행합니다.
