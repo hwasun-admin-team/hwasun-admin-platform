@@ -27,7 +27,8 @@ async function loadKeys(issuer, fetcher, now, stage) {
   const cached = keysByIssuer.get(issuer);
   if (cached && cached.until > now) return cached.keys;
   const response = await fetcher(`${issuer}/cdn-cgi/access/certs`, {
-    redirect: 'error', signal: AbortSignal.timeout(4_000), headers: { Accept: 'application/json' },
+    // Workers supports manual/follow only; reject redirects with the status check below.
+    redirect: 'manual', signal: AbortSignal.timeout(4_000), headers: { Accept: 'application/json' },
   });
   if (!response.ok || !response.body) throw new Error('Key service unavailable');
   const reader = response.body.getReader();
