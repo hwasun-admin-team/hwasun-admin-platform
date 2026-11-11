@@ -420,6 +420,84 @@ const definitions: readonly ScreenDefinition[] = [
     "phase": "P1"
   },
   {
+    "id": "EDU-08",
+    "menu": "education",
+    "title": "학사일정",
+    "route": "?view=academic-schedule",
+    "purpose": "연간 학사일정과 월별 수업일수·주요 일정을 현재 브라우저에서 확인하고 편집한다.",
+    "tabs": [
+      "학사일정",
+      "월간 계획표"
+    ],
+    "columns": [
+      "날짜·기간",
+      "행사·계획",
+      "분류",
+      "글자색"
+    ],
+    "filters": [
+      "연도",
+      "월"
+    ],
+    "actions": [
+      "일정 편집",
+      "백업 내려받기",
+      "백업 불러오기",
+      "인쇄"
+    ],
+    "states": [
+      "브라우저 저장",
+      "미저장 편집",
+      "다른 탭 저장 충돌"
+    ],
+    "roles": {
+      "director": "현재 브라우저의 계획 확인·편집",
+      "staff": "현재 브라우저의 계획 확인·편집",
+      "instructor": "현재 브라우저의 계획 확인·편집"
+    },
+    "scope": "현재 브라우저 주소의 localStorage. 계정·프로젝트별 자료나 공동 DB가 아니며 실제 교육생 개인정보를 입력하지 않는다.",
+    "phase": "P0"
+  },
+  {
+    "id": "EDU-09",
+    "menu": "education",
+    "title": "월간 계획표",
+    "route": "?view=monthly-planner",
+    "purpose": "선택한 달의 행사·계획·비고를 현재 브라우저에서 편집하고 연간 일정과 연결한다.",
+    "tabs": [
+      "학사일정",
+      "월간 계획표"
+    ],
+    "columns": [
+      "날짜·기간",
+      "행사·계획",
+      "분류",
+      "글자색"
+    ],
+    "filters": [
+      "연도",
+      "월"
+    ],
+    "actions": [
+      "일정 편집",
+      "백업 내려받기",
+      "백업 불러오기",
+      "인쇄"
+    ],
+    "states": [
+      "브라우저 저장",
+      "미저장 편집",
+      "다른 탭 저장 충돌"
+    ],
+    "roles": {
+      "director": "현재 브라우저의 계획 확인·편집",
+      "staff": "현재 브라우저의 계획 확인·편집",
+      "instructor": "현재 브라우저의 계획 확인·편집"
+    },
+    "scope": "현재 브라우저 주소의 localStorage. 계정·프로젝트별 자료나 공동 DB가 아니며 실제 교육생 개인정보를 입력하지 않는다.",
+    "phase": "P0"
+  },
+  {
     "id": "EDU-01",
     "menu": "education",
     "title": "학사일정·시간표",
@@ -2667,6 +2745,8 @@ const groupDefinitions: readonly {
     "key": "education",
     "label": "교육운영",
     "screenIds": [
+      "EDU-08",
+      "EDU-09",
       "EDU-01",
       "EDU-02",
       "EDU-03",

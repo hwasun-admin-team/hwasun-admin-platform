@@ -8,11 +8,11 @@ import {
 } from "../../src/administration-catalog";
 
 describe("administration route catalogue", () => {
-  it("covers all fifty screens once with a reversible page and view mapping", () => {
-    expect(catalog).toHaveLength(50);
-    expect(new Set(catalog.map((screen) => screen.id)).size).toBe(50);
-    expect(new Set(catalog.map((screen) => screen.page)).size).toBe(50);
-    expect(new Set(catalog.map((screen) => screen.view)).size).toBe(50);
+  it("covers the design screens and two working calendar screens once with a reversible page and view mapping", () => {
+    expect(catalog).toHaveLength(52);
+    expect(new Set(catalog.map((screen) => screen.id)).size).toBe(52);
+    expect(new Set(catalog.map((screen) => screen.page)).size).toBe(52);
+    expect(new Set(catalog.map((screen) => screen.view)).size).toBe(52);
     expect(groups.flatMap((group) => group.screenIds).sort()).toEqual(catalog.map((screen) => screen.id).sort());
     for (const screen of catalog) {
       expect(administrationRoutes[screen.view]).toBe(screen.page);
@@ -25,6 +25,11 @@ describe("administration route catalogue", () => {
 
   it("keeps working document, account, and collaborative routes stable", () => {
     expect(administrationRoutes.account).toBe("내 계정");
+    expect(administrationRoutes["academic-schedule"]).toBe("학사일정");
+    expect(administrationRoutes["monthly-planner"]).toBe("월간 계획표");
+    expect(findScreen("학사일정")?.id).toBe("EDU-08");
+    expect(findScreen("월간 계획표")?.id).toBe("EDU-09");
+    expect(groupForPage("학사일정")?.key).toBe("education");
     expect(administrationRoutes["education-journal"]).toBe("교육일지 작업실");
     expect(administrationRoutes["education-calendar"]).toBe("시간표");
     expect(administrationRoutes["education-programs"]).toBe("교육과정");

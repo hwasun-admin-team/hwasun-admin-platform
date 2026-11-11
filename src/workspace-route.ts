@@ -2,6 +2,9 @@ import { authCallbackContext } from "./auth-callback";
 import { administrationRoutes } from "./administration-catalog";
 export const viewRoutes: Record<string, string> = {
   home: "안내",
+  "academic-schedule": "학사일정",
+  "monthly-planner": "월간 계획표",
+  "monthly-plan": "월간 계획표",
   budget: "예산 업무실",
   "budget-workspace": "예산 작업실",
   "education-journal": "교육일지 작업실",

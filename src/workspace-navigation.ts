@@ -79,7 +79,7 @@ export function departmentFor(page: string) {
 }
 export const workspacePages = [...new Set([
   ...catalog.map(screen => screen.page),
-  "내 계정", "계정 생성", "프로젝트 권한 안내", "안내",
+  "내 계정", "계정 생성", "프로젝트 권한 안내", "안내", "학사일정", "월간 계획표",
   "공동 교육일지 DEV", // 이전 링크 호환용. 기본 메뉴에는 노출하지 않습니다.
   ...practicalAreas.flatMap(area => [area.home, ...area.children]),
   ...Object.keys(topicPages),
