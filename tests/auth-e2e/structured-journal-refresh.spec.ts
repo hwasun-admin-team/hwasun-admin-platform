@@ -60,6 +60,17 @@ async function journalService(page: Page) {
     }
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(snapshot) });
   });
+  await page.route(`${educationOrigin}/rest/v1/rpc/portal_people_read`, async route => {
+    const request = route.request(), body = request.postDataJSON();
+    expect(request.method()).toBe("POST");
+    expect(actor(request.headers().authorization)).toBe(actors.a);
+    expect([projects.first, projects.second]).toContain(body.p_project_id);
+    expect(body).toEqual({ p_project_id: body.p_project_id, p_expected_actor_id: actors.a });
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      contractVersion: "people-directory-1", projectId: body.p_project_id,
+      people: [], fields: [], assignments: [], imports: [],
+    }) });
+  });
   return {
     documents, reads,
     holdNextRead() { holdNext = true; },
@@ -95,6 +106,44 @@ async function addPhoto(page: Page) {
 }
 
 for (const mobile of [false, true]) {
+  test(`operations denial purges journal drafts while its screen is unmounted (${mobile ? "mobile" : "desktop"})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await journalService(page);
+    await page.goto("/?view=account");
+    await login(page);
+    await page.locator("#sj-program").selectOption(firstProgram);
+    await content(page).fill("SYNTHETIC_DETACHED_PRIVATE_JOURNAL");
+    await addPhoto(page);
+    const oldPhoto = await photos(page).getAttribute("src");
+    expect(oldPhoto).toMatch(/^blob:/);
+    await goTo(page, "교육과정");
+    await expect(page.locator("#structured-journal")).toHaveCount(0);
+    await expect(page.locator(`[data-oe-program="${firstProgram}"]`)).toHaveCount(1);
+    await expect(page.locator("#oe-refresh")).toBeEnabled();
+    api.denyNextRead();
+    const denied = page.waitForResponse(response =>
+      response.url() === `${educationOrigin}/rest/v1/rpc/portal_operations_read` && response.status() === 403);
+    await page.locator("#oe-refresh").click();
+    await denied;
+    // The journal is not mounted here: revocation must still release its photo.
+    await expect.poll(() => page.evaluate(async url => {
+      try { return (await fetch(url!)).ok; } catch { return false; }
+    }, oldPhoto)).toBe(false);
+    await expect(page.locator("#oe-refresh")).toBeEnabled();
+    await page.locator("#oe-refresh").click();
+    await expect(page.locator(`[data-oe-program="${firstProgram}"]`)).toHaveCount(1);
+    await expect(page.locator("#oe-refresh")).toBeEnabled();
+    await goTo(page, "교육일지 작업실");
+    await expect(page.locator(`#sj-program option[value="${firstProgram}"]`)).toHaveCount(1);
+    await page.locator("#sj-program").selectOption(firstProgram);
+    await expect(content(page)).toHaveValue("");
+    await expect(photos(page)).toHaveCount(0);
+    expect(api.documents.commands).toEqual([]);
+    expect(api.documents.objects.size).toBe(0);
+    expect(api.documents.unexpected).toEqual([]);
+    expect(api.documents.portal.unexpected).toEqual([]);
+  });
+
   test(`operations-only denial purges journal drafts before same-scope access returns (${mobile ? "mobile" : "desktop"})`, async ({ page }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await journalService(page);
