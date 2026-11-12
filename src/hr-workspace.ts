@@ -1,0 +1,801 @@
+import {
+  annualKind,
+  formatHrDate,
+  hrEscape as esc,
+  leaveDays,
+  leaveKinds,
+  monthlyUsage,
+  seoulDate,
+  usedDays,
+  type HrSnapshot,
+  type Leave,
+  type LeaveKind,
+  type Profile,
+  type Trip,
+  type TripPerson,
+} from "./hr-model";
+import { HrCloudError, type HrRepository, type HrScope } from "./hr-repository";
+
+import "./hr-workspace.css";
+type LeaveDraft = {
+  kind: LeaveKind;
+  start: string;
+  end: string;
+  otherReason: string;
+};
+type TripDraft = {
+  people: TripPerson[];
+  content: string;
+  destination: string;
+  start: string;
+  end: string;
+  notes: string;
+};
+const blankProfile: Profile = {
+  userId: "",
+  name: "",
+  department: "",
+  position: "",
+  hireDate: "",
+  phone: "",
+  revision: 0,
+};
+const statusName = {
+  submitted: "결재 대기",
+  approved: "승인",
+  rejected: "반려",
+};
+const input = (name: string, value: string, type = "text", extra = "") =>
+  `<input name="${name}" type="${type}" value="${esc(value)}" ${extra}>`;
+export class HrWorkspace {
+  private host: HTMLElement | null = null;
+  private scope: HrScope | null = null;
+  private generation = 0;
+  private snapshot: HrSnapshot | null = null;
+  private busy = false;
+  private message = "로그인 후 계정별 인사정보와 권한을 확인합니다.";
+  private error = false;
+  private mode: "leave" | "trip" = "leave";
+  private tab = "신청서";
+  private selected = "";
+  private employee = "";
+  private year = Number(seoulDate().slice(0, 4));
+  private leave: LeaveDraft = this.newLeave();
+  private trip: TripDraft = this.newTrip();
+  private files: File[] = [];
+  private pending: { id: string; command: Record<string, unknown> } | null =
+    null;
+  constructor(private repository: HrRepository | null) {}
+  matches(mode: "leave" | "trip") {
+    return this.mode === mode;
+  }
+  get mounted() {
+    return !!this.host?.isConnected;
+  }
+  get hasPendingWork() {
+    return (
+      this.pending !== null ||
+      !!this.leave.start ||
+      !!this.trip.content ||
+      this.files.length > 0
+    );
+  }
+  private newLeave(): LeaveDraft {
+    return { kind: "annual", start: "", end: "", otherReason: "" };
+  }
+  private newTrip(): TripDraft {
+    return {
+      people: [],
+      content: "",
+      destination: "",
+      start: "",
+      end: "",
+      notes: "",
+    };
+  }
+  view() {
+    return '<section id="hr-workspace" class="hr-workspace" aria-label="연차·출장 업무"></section>';
+  }
+  clearPrivate() {
+    this.generation++;
+    this.scope = null;
+    this.snapshot = null;
+    this.busy = false;
+    this.leave = this.newLeave();
+    this.trip = this.newTrip();
+    this.files = [];
+    this.pending = null;
+    this.selected = "";
+    this.employee = "";
+    this.message = "로그인 후 계정별 인사정보와 권한을 확인합니다.";
+    this.draw();
+  }
+  connect(scope: HrScope) {
+    if (
+      this.scope?.userId === scope.userId &&
+      this.scope.projectId === scope.projectId
+    )
+      return;
+    this.clearPrivate();
+    this.scope = { ...scope };
+    if (this.mounted) void this.refresh();
+  }
+  mount(host: HTMLElement, mode: "leave" | "trip") {
+    const changed = this.mode !== mode;
+    if (changed) {
+      this.mode = mode;
+      this.tab = "신청서";
+      this.selected = "";
+    }
+    this.host = host;
+    this.draw();
+    if (this.scope && !this.snapshot && !this.busy) void this.refresh();
+  }
+  private async refresh() {
+    if (!this.scope || !this.repository || this.busy) return;
+    const token = this.generation,
+      scope = { ...this.scope };
+    this.busy = true;
+    this.draw();
+    try {
+      const s = await this.repository.read(scope);
+      if (token !== this.generation) return;
+      this.snapshot = s;
+      this.error = false;
+      this.message = "현재 계정의 업무 자료를 불러왔습니다.";
+    } catch (e) {
+      if (token !== this.generation) return;
+      this.snapshot = null;
+      this.error = true;
+      this.message = (e as Error).message;
+    } finally {
+      if (token === this.generation) {
+        this.busy = false;
+        this.draw();
+      }
+    }
+  }
+  private async execute(command: Record<string, unknown>): Promise<boolean> {
+    if (!this.scope || !this.repository || this.busy) return false;
+    const token = this.generation,
+      scope = { ...this.scope };
+    if (
+      this.pending &&
+      JSON.stringify(this.pending.command) !== JSON.stringify(command)
+    ) {
+      this.message = "이전 저장 결과를 먼저 같은 요청으로 확인하세요.";
+      this.draw();
+      return false;
+    }
+    this.pending ??= { id: crypto.randomUUID(), command };
+    this.busy = true;
+    this.draw();
+    let committed = false;
+    try {
+      await this.repository.command(
+        scope,
+        this.pending.id,
+        this.pending.command,
+      );
+      if (token !== this.generation) return false;
+      this.pending = null;
+      committed = true;
+      this.snapshot = await this.repository.read(scope);
+      if (token !== this.generation) return false;
+      this.message = "저장했습니다.";
+      this.error = false;
+      return true;
+    } catch (e) {
+      if (token !== this.generation) return false;
+      this.error = true;
+      this.message = committed
+        ? "서버 저장은 확인했습니다. 최신 목록은 새로고침으로 확인하세요."
+        : (e as Error).message;
+      if (e instanceof HrCloudError && e.denied) {
+        this.snapshot = null;
+      }
+      if (!committed && e instanceof HrCloudError && !e.uncertain)
+        this.pending = null;
+      return committed;
+    } finally {
+      if (token === this.generation) {
+        this.busy = false;
+        this.draw();
+      }
+    }
+  }
+  private profile() {
+    return (
+      this.snapshot?.profiles.find((p) => p.userId === this.scope?.userId) ??
+      blankProfile
+    );
+  }
+  private draftLeave(): Leave {
+    const p = this.profile(),
+      d = this.leave;
+    const days = leaveDays(d.start, d.end, d.kind);
+    return {
+      id: "draft",
+      userId: p.userId,
+      profile: p,
+      ...d,
+      days,
+      charge: annualKind(d.kind) ? days : 0,
+      status: "submitted",
+      createdDate: seoulDate(),
+      revision: 0,
+      reviewNote: "",
+    };
+  }
+  private draftTrip(): Trip {
+    if (
+      !this.trip.people.length ||
+      !this.trip.content.trim() ||
+      !this.trip.destination.trim() ||
+      !this.trip.start ||
+      !this.trip.end ||
+      this.trip.end <= this.trip.start
+    )
+      throw new Error("직원·출장내용·출장지·기간을 모두 입력하세요.");
+    return {
+      ...this.trip,
+      id: "draft",
+      userId: this.scope?.userId ?? "",
+      createdDate: seoulDate(),
+      attachments: this.files.map((f, i) => ({
+        id: String(i),
+        name: f.name,
+        size: f.size,
+      })),
+    };
+  }
+  private currentLeave() {
+    return this.snapshot?.leaves.find((l) => l.id === this.selected);
+  }
+  private currentTrip() {
+    return this.snapshot?.trips.find((l) => l.id === this.selected);
+  }
+  private auto(value: string) {
+    return value
+      ? esc(value)
+      : '<span class="hr-subtitle">인사정보 등록 후 자동 입력</span>';
+  }
+  private range(start: string, end: string, disabled: boolean) {
+    return `<div class="hr-range">${input("start", start, "datetime-local", `aria-label="${this.mode === "leave" ? "연차" : "출장"} 시작 일시" required ${disabled ? "disabled" : ""}`)}<span>~</span>${input("end", end, "datetime-local", `aria-label="${this.mode === "leave" ? "연차" : "출장"} 종료 일시" required ${disabled ? "disabled" : ""}`)}</div><output class="hr-formatted" data-hr-period>${esc(formatHrDate(start))} ~ ${esc(formatHrDate(end))}</output>`;
+  }
+  private leavePaper(item?: Leave) {
+    const d = item ?? this.leave,
+      p = item?.profile ?? this.profile(),
+      year = Number(d.start.slice(0, 4)) || this.year;
+    const grant = this.snapshot?.grants.find(
+      (g) => g.userId === p.userId && g.year === year,
+    );
+    let days = 0;
+    try {
+      days = item?.days ?? leaveDays(d.start, d.end, d.kind);
+    } catch {}
+    const draft = item
+      ? item.status === "submitted"
+        ? item
+        : undefined
+      : d.start && d.end
+        ? { start: d.start, end: d.end, charge: annualKind(d.kind) ? days : 0 }
+        : undefined;
+    const months = monthlyUsage(
+        this.snapshot?.leaves ?? [],
+        p.userId,
+        year,
+        draft,
+      ),
+      sum = months.reduce((a, b) => a + b, 0);
+    return `<article class="hr-paper"><table class="hr-approval"><thead><tr><th>신청자</th><th>부원장</th><th>교육원장</th></tr></thead><tbody><tr><td>${esc(p.name)}</td><td colspan="2">${item ? statusName[item.status] : ""}</td></tr></tbody></table><h2>연차 사용 신청서</h2><table><colgroup><col style="width:13%"><col style="width:21%"><col style="width:13%"><col style="width:20%"><col style="width:13%"><col style="width:20%"></colgroup><tbody><tr><th>소속</th><td>${this.auto(p.department)}</td><th>직위</th><td>${this.auto(p.position)}</td><th>성명</th><td>${this.auto(p.name)}</td></tr><tr><th>입사일</th><td>${this.auto(p.hireDate.replaceAll("-", ". "))}</td><th>총 연차</th><td data-hr-total>${grant ? `${grant.days}일` : "미등록"}</td><th>잔여 연차</th><td data-hr-balance>${grant ? `${grant.days - sum}일` : "미등록"}</td></tr><tr><th>연차구분</th><td colspan="5"><div class="hr-checks">${Object.entries(
+      leaveKinds,
+    )
+      .map(
+        ([k, v]) =>
+          `<label><input type="radio" name="kind" value="${k}" ${d.kind === k ? "checked" : ""} ${item ? "disabled" : ""}>${esc(v)}</label>`,
+      )
+      .join(
+        "",
+      )}${input("otherReason", d.otherReason, "text", `aria-label="기타 사유" maxlength="1000" placeholder="기타 사유 입력" ${item ? "disabled" : ""}`)}</div></td></tr><tr><th>연차일시</th><td colspan="5">${item ? `${esc(formatHrDate(item.start))} ~ ${esc(formatHrDate(item.end))}` : this.range(d.start, d.end, false)}</td></tr><tr><th>신청일수</th><td colspan="5"><output data-hr-days>${days}일</output><span class="hr-formatted">평일 기준 · 1일 8시간 · 병가·경조휴가·기타는 연차 미차감</span></td></tr><tr><th>연차사유</th><td colspan="5" class="hr-reason">개인사유</td></tr></tbody></table><p class="hr-subtitle">월별 연차 사용 현황 (연차 1 · 반차 0.5 · 반반차 0.25 · 시차 0.125)<br>※ 연차 사용 합계는 승인된 사용량에 당일 신청하는 연차를 포함합니다.</p><div class="hr-table-scroll"><table class="hr-months"><thead><tr>${months.map((_, i) => `<th>${i + 1}월</th>`).join("")}<th>사용 합계</th></tr></thead><tbody><tr data-hr-months>${[...months, sum].map((v) => `<td>${v}</td>`).join("")}</tr></tbody></table></div><table><tr><th>긴급 연락처<br>(본인 휴대폰)</th><td>${this.auto(p.phone)}</td></tr></table><p class="hr-reason">위와 같이 연차를 신청합니다.</p><p class="hr-signature">${esc(formatHrDate(item?.createdDate ?? seoulDate()))}<br>신청인: ${esc(p.name)}</p><h3>화순장애인평생교육원장 귀하</h3></article>`;
+  }
+  private leaveList() {
+    const items = this.snapshot?.leaves ?? [];
+    return `<div class="hr-table-scroll"><table class="hr-ledger"><thead><tr><th>성명</th><th>연차일시</th><th>구분</th><th>신청일수</th><th>상태</th><th>신청서</th></tr></thead><tbody>${items.map((l) => `<tr><td>${esc(l.profile.name)}</td><td>${esc(formatHrDate(l.start))}<br>~ ${esc(formatHrDate(l.end))}</td><td>${esc(leaveKinds[l.kind])}</td><td>${l.days}일</td><td>${statusName[l.status]}</td><td><button data-open="${l.id}">열기</button></td></tr>`).join("") || '<tr><td colspan="6">등록된 연차 신청서가 없습니다.</td></tr>'}</tbody></table></div>`;
+  }
+  private leaveLedger() {
+    const s = this.snapshot,
+      p =
+        s?.profiles.find(
+          (p) => p.userId === (this.employee || this.scope?.userId),
+        ) ?? this.profile();
+    const grant = s?.grants.find(
+      (g) => g.userId === p.userId && g.year === this.year,
+    );
+    const leaves = (s?.leaves ?? [])
+      .filter(
+        (l) =>
+          l.userId === p.userId &&
+          l.status === "approved" &&
+          Number(l.start.slice(0, 4)) === this.year,
+      )
+      .sort((a, b) => a.start.localeCompare(b.start));
+    let balance = grant?.days ?? 0;
+    return `<div class="hr-fields"><label>연도${input("year", String(this.year), "number", 'min="2000" max="2200"')}</label>${s?.hr ? `<label>직원<select name="ledgerEmployee">${s.profiles.map((v) => `<option value="${v.userId}" ${v.userId === p.userId ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>` : ""}</div><div class="hr-meta"><span>성명 <strong>${esc(p.name) || "미등록"}</strong></span><span>입사일 <strong>${esc(p.hireDate) || "미등록"}</strong></span><span>발생일수 <strong>${grant ? grant.days + "일" : "미등록"}</strong></span></div><div class="hr-table-scroll"><table class="hr-ledger"><thead><tr><th>연차 사용일</th><th>구분</th><th>사용 일수</th><th>잔여 일수</th></tr></thead><tbody>${
+      leaves
+        .map((l) => {
+          balance -= l.charge;
+          return `<tr><td>${esc(formatHrDate(l.start))}<br>~ ${esc(formatHrDate(l.end))}</td><td>${esc(leaveKinds[l.kind])}</td><td>${l.days}일${!l.charge ? " (연차 미차감)" : ""}</td><td>${grant ? balance + "일" : "미등록"}</td></tr>`;
+        })
+        .join("") ||
+      '<tr><td colspan="4">승인된 사용 내역이 없습니다.</td></tr>'
+    }</tbody><tfoot><tr><th colspan="2">총 합계 (연차 차감)</th><td>${usedDays(leaves, p.userId, this.year)}일</td><td>${grant ? balance + "일" : "미등록"}</td></tr></tfoot></table></div>`;
+  }
+  private tripPaper(item?: Trip) {
+    const d = item ?? this.trip;
+    return `<article class="hr-paper"><h2>출장 신청서</h2><div class="hr-table-scroll"><table><thead><tr>${["소속", "직위", "성명", "출장내용", "출장기간", "출장지", "여비지급 대상여부"].map((t) => `<th>${t}</th>`).join("")}</tr></thead><tbody>${d.people.map((p) => `<tr><td>${esc(p.department)}</td><td>${esc(p.position)}</td><td>${esc(p.name)}</td><td>${esc(d.content)}</td><td>${esc(formatHrDate(d.start))}<br>~<br>${esc(formatHrDate(d.end))}</td><td>${esc(d.destination)}</td><td>${p.eligible ? "예" : "아니오"}</td></tr>`).join("") || '<tr><td colspan="7">아래에서 출장 직원을 선택하세요.</td></tr>'}<tr><th colspan="2">이동사항 및<br>출장비고</th><td colspan="5">${esc(d.notes)}</td></tr></tbody></table></div><p class="hr-signature">신청일: ${esc(formatHrDate(item?.createdDate ?? seoulDate()))}</p></article>`;
+  }
+  private tripForm() {
+    const d = this.trip,
+      dir = this.snapshot?.directory ?? [];
+    return `<div class="hr-fields"><label>소속 필터<select name="dept"><option value="">전체 소속</option>${[...new Set(dir.map((p) => p.department))].map((v) => `<option>${esc(v)}</option>`).join("")}</select></label><label>직위 필터<select name="position"><option value="">전체 직위</option>${[...new Set(dir.map((p) => p.position))].map((v) => `<option>${esc(v)}</option>`).join("")}</select></label></div><div data-hr-people>${d.people.map((p, i) => `<div class="hr-person-row"><span>${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</span><label>여비지급 대상<select data-eligible="${i}"><option value="true" ${p.eligible ? "selected" : ""}>예</option><option value="false" ${!p.eligible ? "selected" : ""}>아니오</option></select></label><button type="button" data-remove-person="${i}">제외</button></div>`).join("")}</div><div class="hr-person-row"><label>직원 선택<select name="person"><option value="">직원을 선택하세요</option>${dir.map((p) => `<option value="${p.userId}">${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</option>`).join("")}</select></label><button type="button" data-action="add-person">직원 추가</button></div><div class="hr-fields"><label>출장내용<textarea name="content" required maxlength="2000">${esc(d.content)}</textarea></label><label>출장지<textarea name="destination" required maxlength="1000">${esc(d.destination)}</textarea></label><label>이동사항 및 출장비고<textarea name="notes" maxlength="4000">${esc(d.notes)}</textarea></label></div><label>출장 기간${this.range(d.start, d.end, false)}</label><div class="hr-attachments"><h3>첨부파일</h3><p>PDF 최대 5개 · 개별 10MB · 합계 20MB. 신청서 뒤에 첨부 원본 페이지를 합쳐 내려받습니다.</p><input type="file" name="attachments" accept="application/pdf,.pdf" multiple aria-label="출장 첨부 PDF 등록">${this.files.map((f, i) => `<div class="hr-attachment"><span>${esc(f.name)} (${(f.size / 1024).toFixed(0)}KB)</span><button type="button" data-remove-file="${i}">삭제</button></div>`).join("")}</div>`;
+  }
+  private tripLedger() {
+    const trips = this.snapshot?.trips ?? [];
+    return `<div class="hr-table-scroll"><table class="hr-ledger"><thead><tr><th>근태일자</th><th>직급</th><th>사원명</th><th>일수</th><th>적요</th><th>신청서</th></tr></thead><tbody>${
+      [...trips]
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .flatMap((t) =>
+          t.people.map(
+            (p) =>
+              `<tr><td>${esc(formatHrDate(t.start))}<br>~ ${esc(formatHrDate(t.end))}</td><td>${esc(p.position)}</td><td>${esc(p.name)}</td><td>${Math.round((+new Date(t.end.slice(0, 10) + "T00:00Z") - +new Date(t.start.slice(0, 10) + "T00:00Z")) / 86400000) + 1}</td><td>${esc(t.content)}<br>${esc(t.destination)}</td><td><button data-open="${t.id}">열기</button></td></tr>`,
+          ),
+        )
+        .join("") ||
+      '<tr><td colspan="6">행정팀에 보낸 출장 신청서가 없습니다.</td></tr>'
+    }</tbody></table></div>`;
+  }
+  private settings() {
+    const s = this.snapshot;
+    if (!s?.hr)
+      return s?.coordinator
+        ? '<p>최초 인사관리 권한을 초기화한 뒤 직원의 계정번호와 인사정보를 등록합니다.</p><button data-action="bootstrap">인사·행정 담당 초기화</button>'
+        : "<p>인사관리자만 직원 정보·발생 연차·담당 권한을 관리할 수 있습니다.</p>";
+    const p =
+      s.profiles.find((p) => p.userId === this.employee) ?? blankProfile;
+    return `<h2>계정별 인사정보</h2><p>로그인 계정번호로 연결합니다. 직원은 연차 신청서에서 본인 정보를 자동으로 사용합니다.</p><label>등록 직원<select name="settingsEmployee"><option value="">새 계정 연결</option>${s.profiles.map((v) => `<option value="${v.userId}" ${v.userId === p.userId ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label><form data-form="profile"><div class="hr-fields">${[
+      ["userId", "계정번호", p.userId],
+      ["name", "성명", p.name],
+      ["department", "소속", p.department],
+      ["position", "직위", p.position],
+      ["hireDate", "입사일", p.hireDate],
+      ["phone", "본인 휴대폰", p.phone],
+    ]
+      .map(
+        ([k, label, v]) =>
+          `<label>${label}${input(k, v, k === "hireDate" ? "date" : "text", `required maxlength="${k === "userId" ? 36 : 120}" ${k === "userId" && p.userId ? "readonly" : ""}`)}</label>`,
+      )
+      .join(
+        "",
+      )}</div><button type="submit">인사정보 저장</button></form><h2>연도별 발생 연차</h2><p>해당 연도 1월에 한 번 등록하고 고정됩니다. 신청 중·승인된 사용량은 서버에서 함께 검증합니다.</p><form data-form="grant"><div class="hr-fields"><label>직원<select name="userId" required><option value="">선택</option>${s.profiles.map((v) => `<option value="${v.userId}">${esc(v.name)}</option>`).join("")}</select></label><label>연도${input("year", String(this.year), "number", 'required min="2000" max="2200"')}</label><label>발생일수${input("days", "", "number", 'required min="0" max="366" step="0.125"')}</label></div><button type="submit">총 연차 확정</button></form><h2>인사·행정 담당 권한</h2><form data-form="role"><div class="hr-fields"><label>계정번호${input("userId", "", "text", "required")}</label><label><input type="checkbox" name="hr"> 인사관리자</label><label><input type="checkbox" name="admin"> 행정팀 출장 담당</label></div><button type="submit">담당 권한 저장</button></form><ul>${s.roles.map((r) => `<li>${esc(s.directory.find((p) => p.userId === r.userId)?.name ?? r.userId)} · ${r.hr ? "인사관리자 " : ""}${r.admin ? "행정팀 출장 담당" : ""}</li>`).join("")}</ul>`;
+  }
+  private draw() {
+    if (!this.mounted) return;
+    const s = this.snapshot,
+      item = this.mode === "leave" ? this.currentLeave() : undefined,
+      trip = this.mode === "trip" ? this.currentTrip() : undefined;
+    const tabs =
+      this.mode === "leave"
+        ? ["신청서", "신청·결재 목록", "연차 사용 내역 관리대장", "인사 설정"]
+        : ["신청서", "출장 관리대장"];
+    const readOnly = !!item || !!trip;
+    let content = "";
+    if (this.selected) {
+      content =
+        this.mode === "leave" && item
+          ? this.leavePaper(item)
+          : trip
+            ? this.tripPaper(trip)
+            : "<p>신청서를 다시 선택하세요.</p>";
+      if (item?.reviewNote)
+        content += `<p class="hr-notice">처리 의견: ${esc(item.reviewNote)}</p>`;
+      if (trip)
+        content += `<section class="hr-attachments"><h3>첨부파일</h3>${trip.attachments.map((f) => `<div class="hr-attachment"><span>${esc(f.name)}</span><button data-download="${f.id}">PDF 내려받기</button></div>`).join("") || "<p>첨부 없음</p>"}</section>`;
+      content += `<div class="hr-actions"><button data-action="back">목록으로</button><button data-action="pdf">PDF 인쇄${trip ? " · 첨부 포함" : ""}</button>${item && s?.hr && item.status === "submitted" ? '<button data-action="approve" class="hr-primary">승인</button><button data-action="reject">반려</button>' : ""}</div>${item && s?.hr && item.status === "submitted" ? '<label>처리 의견 (반려 시 필수)<textarea name="reviewNote" maxlength="1000"></textarea></label>' : ""}`;
+    } else if (this.tab === "신청서") {
+      content = `<form data-form="${this.mode}">${this.mode === "leave" ? this.leavePaper() : this.tripForm() + this.tripPaper()}<div class="hr-actions"><button type="button" data-action="pdf">PDF 인쇄${this.mode === "trip" ? " · 첨부 포함" : ""}</button><button type="submit" class="hr-primary" ${!s || !this.profile().userId ? "disabled" : ""}>${this.mode === "leave" ? "결재 올리기" : "행정팀에 보내기"}</button></div></form>`;
+    } else if (this.tab === "신청·결재 목록") content = this.leaveList();
+    else if (this.tab === "연차 사용 내역 관리대장")
+      content = this.leaveLedger();
+    else if (this.tab === "출장 관리대장") content = this.tripLedger();
+    else content = this.settings();
+    this.host!.innerHTML = `<header class="hr-heading"><div><p>인사·강사 / ${this.mode === "leave" ? "연차·복무" : "출장·여비"}</p><h1>${this.mode === "leave" ? "연차·복무" : "출장 관리"}</h1></div><button data-action="refresh" ${!this.scope ? "disabled" : ""}>새로고침</button></header><p class="hr-notice ${this.error ? "hr-error" : ""}" role="status">${esc(this.message)}${!this.repository ? " 로컬 미리보기는 DB 미연결 상태이며 신청·결재를 전송하지 않습니다." : ""}</p><nav class="hr-tabs" aria-label="업무 보기">${tabs.map((t) => `<button role="tab" aria-selected="${this.tab === t && !readOnly}" data-tab="${t}">${t}</button>`).join("")}</nav>${s ? `<p class="hr-subtitle">${s.hr ? "인사관리자 · 전 직원 연차 조회" : "본인 연차만 조회"} · ${s.admin ? "행정팀 · 전체 출장 조회" : "작성·참여한 출장 조회"}</p>` : ""}<fieldset ${this.busy || this.pending ? "disabled" : ""} style="border:0;padding:0;margin:0">${content}</fieldset>${this.pending ? '<p class="hr-notice">저장 결과 미확인 · 원래 요청을 다시 확인하세요.</p><button data-action="retry">같은 요청으로 결과 확인</button>' : ""}`;
+    this.bind();
+  }
+  private async protect(action: () => Promise<void>) {
+    const token = this.generation;
+    try {
+      await action();
+    } catch (e) {
+      if (token === this.generation) {
+        this.message = (e as Error).message;
+        this.error = true;
+        this.draw();
+      }
+    }
+  }
+  private bind() {
+    const host = this.host!;
+    host.querySelectorAll("thead th").forEach((th) => {
+      th.setAttribute("scope", "col");
+      th.setAttribute("role", "columnheader");
+    });
+    host.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          this.tab = b.dataset.tab!;
+          this.selected = "";
+          this.draw();
+        }),
+    );
+    host.querySelectorAll<HTMLButtonElement>("[data-open]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          this.selected = b.dataset.open!;
+          this.draw();
+        }),
+    );
+    host.querySelectorAll<HTMLButtonElement>("[data-action]").forEach(
+      (b) =>
+        (b.onclick = () =>
+          void this.protect(async () => {
+            switch (b.dataset.action) {
+              case "refresh":
+                await this.refresh();
+                break;
+              case "bootstrap":
+                await this.execute({ type: "bootstrap" });
+                break;
+              case "back":
+                this.selected = "";
+                this.tab =
+                  this.mode === "leave" ? "신청·결재 목록" : "출장 관리대장";
+                this.draw();
+                break;
+              case "retry":
+                if (this.pending) {
+                  const type = this.pending.command.type;
+                  if (await this.execute(this.pending.command)) {
+                    if (type === "leave") {
+                      this.leave = this.newLeave();
+                      this.tab = "신청·결재 목록";
+                    }
+                    if (type === "trip") {
+                      this.trip = this.newTrip();
+                      this.files = [];
+                      this.tab = "출장 관리대장";
+                    }
+                    this.draw();
+                  }
+                }
+                break;
+              case "pdf":
+                await this.pdf();
+                break;
+              case "add-person": {
+                const id =
+                    host.querySelector<HTMLSelectElement>(
+                      "[name=person]",
+                    )?.value,
+                  p = this.snapshot?.directory.find((p) => p.userId === id);
+                if (p && !this.trip.people.some((v) => v.userId === id)) {
+                  this.trip.people.push({ ...p, eligible: true });
+                  this.draw();
+                }
+                break;
+              }
+              case "approve":
+              case "reject": {
+                const l = this.currentLeave();
+                if (l) {
+                  const note =
+                    host.querySelector<HTMLTextAreaElement>(
+                      "[name=reviewNote]",
+                    )!.value;
+                  if (b.dataset.action === "reject" && !note.trim())
+                    throw new Error("반려 사유를 입력하세요.");
+                  await this.execute({
+                    type: "review",
+                    id: l.id,
+                    expectedRevision: l.revision,
+                    status:
+                      b.dataset.action === "approve" ? "approved" : "rejected",
+                    note,
+                  });
+                }
+                break;
+              }
+            }
+          })),
+    );
+    host.querySelectorAll<HTMLFormElement>("form").forEach(
+      (form) =>
+        (form.onsubmit = (e) => {
+          e.preventDefault();
+          void this.protect(async () => {
+            const data = new FormData(form),
+              type = form.dataset.form;
+            const values: Record<string, string> = {};
+            data.forEach((v, k) => {
+              if (typeof v === "string") values[k] = v;
+            });
+            if (type === "leave") {
+              const d = this.draftLeave();
+              if (!d.profile.userId)
+                throw new Error("인사정보 등록을 먼저 요청하세요.");
+              if (await this.execute({ type: "leave", data: this.leave })) {
+                this.leave = this.newLeave();
+                this.tab = "신청·결재 목록";
+                this.draw();
+              }
+            } else if (type === "trip") {
+              this.draftTrip();
+              const token = this.generation;
+              const attachments = await Promise.all(
+                this.files.map(async (f) => ({
+                  id: crypto.randomUUID(),
+                  name: f.name,
+                  base64: await this.base64(f),
+                })),
+              );
+              if (token !== this.generation) return;
+              if (
+                await this.execute({
+                  type: "trip",
+                  data: this.trip,
+                  attachments,
+                })
+              ) {
+                this.trip = this.newTrip();
+                this.files = [];
+                this.tab = "출장 관리대장";
+                this.draw();
+              }
+            } else if (type === "profile") {
+              const { userId, ...profile } = values;
+              const old = this.snapshot?.profiles.find(
+                (p) => p.userId === userId,
+              );
+              await this.execute({
+                type: "profile",
+                userId,
+                data: profile,
+                expectedRevision: old?.revision ?? 0,
+              });
+            } else if (type === "grant")
+              await this.execute({
+                type: "grant",
+                userId: values.userId,
+                year: Number(values.year),
+                days: Number(values.days),
+              });
+            else if (type === "role")
+              await this.execute({
+                type: "role",
+                userId: values.userId,
+                hr: data.has("hr"),
+                admin: data.has("admin"),
+              });
+          });
+        }),
+    );
+    host
+      .querySelectorAll<
+        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+      >("[name]")
+      .forEach((field) => {
+        const name = field.name;
+        if (
+          [
+            "start",
+            "end",
+            "kind",
+            "otherReason",
+            "content",
+            "destination",
+            "notes",
+          ].includes(name)
+        )
+          field.addEventListener("input", () => {
+            if (this.selected) return;
+            const d = this.mode === "leave" ? this.leave : this.trip;
+            (d as unknown as Record<string, string>)[name] = field.value;
+            this.updatePreview();
+          });
+        if (name === "year")
+          field.onchange = () => {
+            this.year = Number(field.value);
+            this.draw();
+          };
+        if (name === "ledgerEmployee" || name === "settingsEmployee")
+          field.onchange = () => {
+            this.employee = field.value;
+            this.draw();
+          };
+        if (name === "dept" || name === "position")
+          field.onchange = () => {
+            const dept =
+                host.querySelector<HTMLSelectElement>("[name=dept]")?.value,
+              pos =
+                host.querySelector<HTMLSelectElement>("[name=position]")?.value,
+              select = host.querySelector<HTMLSelectElement>("[name=person]");
+            if (select)
+              select.innerHTML =
+                '<option value="">직원을 선택하세요</option>' +
+                (this.snapshot?.directory ?? [])
+                  .filter(
+                    (p) =>
+                      (!dept || p.department === dept) &&
+                      (!pos || p.position === pos),
+                  )
+                  .map(
+                    (p) =>
+                      `<option value="${p.userId}">${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</option>`,
+                  )
+                  .join("");
+          };
+        if (name === "attachments")
+          field.onchange = () =>
+            void this.protect(async () => {
+              const picked = [
+                ...this.files,
+                ...Array.from((field as HTMLInputElement).files ?? []),
+              ];
+              if (
+                picked.length > 5 ||
+                picked.some((f) => f.size > 10485760) ||
+                picked.reduce((a, f) => a + f.size, 0) > 20971520
+              )
+                throw new Error(
+                  "PDF 최대 5개 · 개별 10MB · 합계 20MB로 등록하세요.",
+                );
+              const token = this.generation;
+              for (const f of picked) {
+                if (
+                  !f.name.toLowerCase().endsWith(".pdf") ||
+                  new TextDecoder().decode(
+                    await f.slice(0, 5).arrayBuffer(),
+                  ) !== "%PDF-"
+                )
+                  throw new Error("PDF 파일만 첨부할 수 있습니다.");
+              }
+              if (token !== this.generation) return;
+              this.files = picked;
+              this.draw();
+            });
+      });
+    host.querySelectorAll<HTMLSelectElement>("[data-eligible]").forEach(
+      (e) =>
+        (e.onchange = () => {
+          this.trip.people[Number(e.dataset.eligible)].eligible =
+            e.value === "true";
+          this.updatePreview();
+        }),
+    );
+    host.querySelectorAll<HTMLButtonElement>("[data-remove-person]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          this.trip.people.splice(Number(b.dataset.removePerson), 1);
+          this.draw();
+        }),
+    );
+    host.querySelectorAll<HTMLButtonElement>("[data-remove-file]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          this.files.splice(Number(b.dataset.removeFile), 1);
+          this.draw();
+        }),
+    );
+    host.querySelectorAll<HTMLButtonElement>("[data-download]").forEach(
+      (b) =>
+        (b.onclick = () =>
+          void this.protect(async () => {
+            const token = this.generation,
+              t = this.currentTrip();
+            if (t && this.scope && this.repository) {
+              const f = await this.repository.attachment(
+                { ...this.scope },
+                t.id,
+                b.dataset.download!,
+              );
+              const { downloadPDF, decodePDF } = await import("./hr-pdf");
+              if (token === this.generation)
+                downloadPDF(decodePDF(f.base64), f.name);
+            }
+          })),
+    );
+  }
+  private updatePreview() {
+    if (this.mode === "trip") {
+      const paper = this.host?.querySelector(".hr-paper");
+      if (paper) paper.outerHTML = this.tripPaper();
+      return;
+    }
+    const d = this.leave;
+    let days = 0;
+    try {
+      days = leaveDays(d.start, d.end, d.kind);
+    } catch {}
+    const out = this.host?.querySelector("[data-hr-days]");
+    if (out) out.textContent = `${days}일`;
+    const period = this.host?.querySelector("[data-hr-period]");
+    if (period)
+      period.textContent = `${formatHrDate(d.start)} ~ ${formatHrDate(d.end)}`;
+    const year = Number(d.start.slice(0, 4)) || this.year,
+      profile = this.profile(),
+      months = monthlyUsage(this.snapshot?.leaves ?? [], profile.userId, year, {
+        start: d.start,
+        end: d.end,
+        charge: annualKind(d.kind) ? days : 0,
+      }),
+      sum = months.reduce((a, b) => a + b, 0);
+    const row = this.host?.querySelector("[data-hr-months]");
+    if (row)
+      row.innerHTML = [...months, sum].map((v) => `<td>${v}</td>`).join("");
+    const balance = this.host?.querySelector("[data-hr-balance]"),
+      grant = this.snapshot?.grants.find(
+        (g) => g.userId === profile.userId && g.year === year,
+      );
+    if (balance)
+      balance.textContent = grant ? `${grant.days - sum}일` : "미등록";
+    const total = this.host?.querySelector("[data-hr-total]");
+    if (total) total.textContent = grant ? `${grant.days}일` : "미등록";
+  }
+  private async base64(f: File) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 8192)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(binary);
+  }
+  private async pdf() {
+    const { decodePDF, downloadPDF, leavePDF, tripPDF } = await import(
+      "./hr-pdf"
+    );
+    const token = this.generation;
+    if (this.mode === "leave") {
+      const l = this.currentLeave() ?? this.draftLeave();
+      const bytes = await leavePDF(
+        l,
+        this.snapshot?.leaves ?? [],
+        this.snapshot?.grants.find(
+          (g) =>
+            g.userId === l.userId && g.year === Number(l.start.slice(0, 4)),
+        ),
+      );
+      if (token === this.generation) downloadPDF(bytes, "연차 사용 신청서.pdf");
+    } else {
+      const saved = this.currentTrip(),
+        t = saved ?? this.draftTrip();
+      const scope = this.scope ? { ...this.scope } : null;
+      const attachments =
+        saved && scope && this.repository
+          ? await Promise.all(
+              t.attachments.map(async (f) =>
+                decodePDF(
+                  (await this.repository!.attachment(scope, t.id, f.id)).base64,
+                ),
+              ),
+            )
+          : await Promise.all(
+              this.files.map(
+                async (f) => new Uint8Array(await f.arrayBuffer()),
+              ),
+            );
+      if (token !== this.generation) return;
+      const bytes = await tripPDF(t, attachments);
+      if (token === this.generation)
+        downloadPDF(bytes, "출장 신청서 및 첨부.pdf");
+    }
+  }
+}

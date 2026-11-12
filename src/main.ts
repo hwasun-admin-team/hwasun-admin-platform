@@ -1,3 +1,5 @@
+import { HrWorkspace } from './hr-workspace';
+import { SupabaseHrRepository } from './hr-repository';
 import { OperationsController } from "./operations-controller";
 import { PeopleController } from "./people-controller";
 import { SupabasePeopleRepository } from "./people-repository";
@@ -305,6 +307,8 @@ const documents = new DocumentWorkroom(cloud ? new SupabaseDocumentCloudReposito
   notice = "공동 보관함의 접근 권한을 확인하지 못해 문서를 닫았습니다. 로그인과 프로젝트 참여 권한을 확인해 주세요.";
   render();
 }, page => navigateWorkspace(page));
+const hrWorkspace = new HrWorkspace(cloud ? new SupabaseHrRepository(cloud.client) : null);
+const isHrPage = (page = tab) => ["연차·복무", "출장·복무", "출장·여비"].includes(page);
 const academicSchedule = new AcademicScheduleWorkspace();
 const foundationPage = "기초자료 연결";
 const foundationIntake = new FoundationIntake();
@@ -396,6 +400,7 @@ function accessEntry(signup: boolean) {
 }
 function clearPrivateView(preserveFoundationDraft = false) {
   documents.disconnect();
+  hrWorkspace.clearPrivate();
   if (!preserveFoundationDraft) foundationIntake.clearPrivate();
   foundationLibrary.disconnect();
   operations.disconnect();
@@ -458,6 +463,7 @@ function administrationPageView(context: AdministrationContext): string | null {
   if (context.verified && screen && !administrationVisible(screen, context)) return administrationAccessNotice(context);
   const dashboardRole = roleForDashboard(tab);
   if (dashboardRole) return administrationDashboard(dashboardRole, { staffFocus: context.staffFocus, preview: !context.verified, connected, authenticated: !!authUserId });
+  if (isHrPage()) return hrWorkspace.view();
   return administrationScreen(tab);
 }
 function refreshDocumentShell(context: AdministrationContext) {
@@ -501,7 +507,7 @@ function render() {
   const context = administrationContext();
   const contextKey = JSON.stringify(context);
   // Preserve the live document frame across status renders; replacing its DOM loses editor state.
-  if (isDocumentPage(tab) && documents.mounted || tab === foundationPage && foundationIntake.mounted && foundationLibrary.mounted || isPeoplePage() && peopleWorkspace.mounted || isOperationsEducation() && educationOperations.mounted || tab === "구매·물품" && inventoryOperations.mounted) {
+  if (isHrPage() && hrWorkspace.mounted && hrWorkspace.matches(tab === "연차·복무" ? "leave" : "trip") || isDocumentPage(tab) && documents.mounted || tab === foundationPage && foundationIntake.mounted && foundationLibrary.mounted || isPeoplePage() && peopleWorkspace.mounted || isOperationsEducation() && educationOperations.mounted || tab === "구매·물품" && inventoryOperations.mounted) {
     if (contextKey !== renderedAdministrationContext) refreshDocumentShell(context);
     renderedAdministrationContext = contextKey;
     showNotice();
@@ -749,7 +755,7 @@ function showNotice() {
 }
 function hideAfterReadFailure(error: unknown) {
   if (error instanceof AccessRetryable) { documents.suspend(); foundationLibrary.suspend(); operations.suspend(); people.suspend(); }
-  else { documents.disconnect(); foundationIntake.clearPrivate(); foundationLibrary.disconnect(); operations.disconnect(); people.disconnect(); peopleWorkspace.clearPrivate(); operationsEvidence?.invalidate(); educationOperations.clearPrivate(); inventoryOperations.clearPrivate(); }
+  else { hrWorkspace.clearPrivate(); documents.disconnect(); foundationIntake.clearPrivate(); foundationLibrary.disconnect(); operations.disconnect(); people.disconnect(); peopleWorkspace.clearPrivate(); operationsEvidence?.invalidate(); educationOperations.clearPrivate(); inventoryOperations.clearPrivate(); }
   writable = false;
   connected = false;
   lastLoadedAt = null;
@@ -815,6 +821,7 @@ async function reload() {
       foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
       operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage());
       people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage());
+      hrWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
       if (!["coordinator", "developer"].includes(cloud.role))
         taskDrafts.clear();
     }
@@ -872,7 +879,7 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (isDocumentPage(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
+  if (hrWorkspace.hasPendingWork || taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -1001,6 +1008,7 @@ function bind() {
       if (host) { inventoryOperations.mount(host); bindOperationsNavigation(host); }
     }
   }
+  if (isHrPage()) { if (cloud && connected) hrWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#hr-workspace"); if (host) hrWorkspace.mount(host, tab === "연차·복무" ? "leave" : "trip"); }
   if (isSchedulePage(tab)) { const host = document.querySelector<HTMLElement>("#academic-schedule"); if (host) academicSchedule.mount(host, tab); }
   if (tab === foundationPage) {
     const host = document.querySelector<HTMLElement>("#foundation-intake");
