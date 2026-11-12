@@ -127,8 +127,22 @@
  /* Keep the enclosing page context in A4 too; named-page transitions can add blank B4 pages. */
  body.oe-room-print { page:room-timetable-a4!important; }
  body.oe-room-print .oe-weekly-scroll { page:room-timetable-a4!important; width:190mm!important; }
- body.oe-room-print .operations-education .oe-weekly-table { width:190mm; height:245mm; }
- body.oe-room-print .oe-weekly-table tbody tr:not(.oe-weekly-lunch) { height:39mm; }
+ /* Explicit tracks avoid Chromium's intrinsic table pagination: 223mm + the 18mm title. */
+ body.oe-room-print .operations-education .oe-weekly-table {
+  display:grid; width:190mm; height:223mm;
+  grid-template-columns:20mm repeat(var(--oe-weekly-columns),minmax(0,1fr));
+  grid-template-rows:11mm 9mm 39mm 39mm 8mm 39mm 39mm 39mm;
+ }
+ body.oe-room-print .oe-weekly-table thead,
+ body.oe-room-print .oe-weekly-table tbody,
+ body.oe-room-print .oe-weekly-table tr { display:contents; }
+ body.oe-room-print .oe-weekly-table th,
+ body.oe-room-print .oe-weekly-table td {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  min-width:0; min-height:0;
+ }
+ body.oe-room-print .oe-weekly-table thead tr:first-child > .oe-weekly-period { grid-row:span 2; }
+ body.oe-room-print .oe-weekly-table .oe-weekly-lunch td { grid-column:2 / -1; }
  body.oe-room-print .oe-weekly-table thead th { font-size:11pt; }
  body.oe-room-print .oe-subject-line { font-size:14pt!important; line-height:1.1; }
 }

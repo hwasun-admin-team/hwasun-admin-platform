@@ -30,6 +30,8 @@ it("retains the editable program ID and selected weekday", () => {
   expect(html).not.toContain("금요일");
   expect(html).not.toContain('data-weekly-day="5"');
   expect(html).toContain("검증 과목 &lt;표시&gt;");
+  expect(weeklyTimetable([entry], "1", "강의실 1 시간표", "강의실 1")).toContain('--oe-weekly-columns:1');
+  expect(weeklyTimetable([entry], "", "강의실 1 시간표", "강의실 1")).toContain('--oe-weekly-columns:5');
 });
 it("keeps the three original room columns and points off-grid programs to the full list", () => {
   const html = weeklyTimetable([{ ...entry, data: { ...program, room: "외부", startTime: "12:00", endTime: "12:30" } }]);

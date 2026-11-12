@@ -58,7 +58,7 @@ export function weeklyTimetable(entries: WeeklyTimetableEntry[], selectedDay = "
     || row.entry.data.startTime < periods[0].start
     || row.entry.data.endTime > periods[periods.length - 1].end
     || !periods.some(period => overlaps(row.entry.data, period)));
-  return `<div class="oe-weekly-scroll" role="region" aria-label="${selectedDay ? days[Number(selectedDay) - 1] + '요일 강의실별 시간표' : '월요일부터 금요일까지 강의실별 시간표'}" tabindex="0">
+  return `<div class="oe-weekly-scroll" style="--oe-weekly-columns:${columns}" role="region" aria-label="${selectedDay ? days[Number(selectedDay) - 1] + '요일 강의실별 시간표' : '월요일부터 금요일까지 강의실별 시간표'}" tabindex="0">
     <div class="oe-weekly-print-title" aria-hidden="true">${escape(title)}</div>
     <table class="oe-weekly-table"><caption>${escape(title)}</caption>
       <thead><tr><th scope="col" rowspan="2" class="oe-weekly-period">교시<br>(시간)</th>${weekdays.map(day => `<th scope="col" colspan="${rooms.length}">${days[day - 1]}요일</th>`).join("")}</tr>
