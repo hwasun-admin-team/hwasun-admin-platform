@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { PeopleWorkspace } from "../../src/people-workspace";
 import type { PeopleCommand, PeopleKind, PeopleSnapshot, PeopleState } from "../../src/people-types";
 import type { OpsSnapshot, OpsViewState } from "../../src/operations-types";
+import type { AccessPermissions, LifecycleCommand, LifecyclePort, LifecycleSnapshot } from "../../src/account-access-types";
 
 type Call = { command: PeopleCommand; requestId: string };
 type Fixture = {
@@ -9,6 +10,10 @@ type Fixture = {
   opSnapshot: OpsSnapshot; opState: OpsViewState; calls: Call[];
   flags: { baseConflict: boolean; uncertain: boolean; hold: boolean }; release?: () => void;
   show(kind: PeopleKind): void; emit(): void;
+  lifecycleState: ReturnType<LifecyclePort["state"]>; lifecycleSnapshot: LifecycleSnapshot;
+  lifecycleCalls: { command: LifecycleCommand; requestId: string }[];
+  lifecycleFlags: { conflict: boolean; uncertain: boolean; hold: boolean }; lifecycleEmit(): void; releaseLifecycle?: () => void;
+  permissions: AccessPermissions | null;
 };
 type FixtureWindow = Window & { peopleFixture: Fixture };
 const instructorId = "81000000-0000-4000-8000-000000000001";
@@ -17,10 +22,10 @@ const programId = "83000000-0000-4000-8000-000000000001";
 const boolFieldId = "84000000-0000-4000-8000-000000000001";
 const retiredFieldId = "84000000-0000-4000-8000-000000000002";
 
-async function setup(page: Page, mode: "ready" | "disconnected" = "ready") {
+async function setup(page: Page, mode: "ready" | "disconnected" = "ready", configuration: { lifecycle?: boolean; rights?: "full" | "readOnly" | "assignOnly" | "none" } = {}) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
   await page.goto("/", { waitUntil: "networkidle" });
-  await page.evaluate(async ({ mode, instructorId, learnerId, programId, boolFieldId, retiredFieldId }) => {
+  await page.evaluate(async ({ mode, configuration, instructorId, learnerId, programId, boolFieldId, retiredFieldId }) => {
     const componentURL = "/src/people-workspace.ts", modelURL = "/src/people-model.ts";
     const { PeopleWorkspace } = await import(/* @vite-ignore */ componentURL);
     const { emptyPeopleData, parsePeopleCommand, validatePeopleValues } = await import(/* @vite-ignore */ modelURL);
@@ -41,7 +46,13 @@ async function setup(page: Page, mode: "ready" | "disconnected" = "ready") {
     const opState: OpsViewState = { phase: "ready", snapshot: structuredClone(opSnapshot), busy: false, message: "Synthetic programme data", mutationOutcome: "none" };
     const listeners = new Set<() => void>(), opListeners = new Set<() => void>(), receipts = new Set<string>(), calls: Call[] = [], flags = { baseConflict: false, uncertain: false, hold: false };
     const emit = () => listeners.forEach(fn => fn());
-    const fixture = { state, snapshot, opState, opSnapshot, calls, flags, emit } as Fixture;
+    const permissions: AccessPermissions = Object.fromEntries(["programs", "learners", "enrollments", "instructors", "inventory", "documents"].map(category => [category, { read: true, write: configuration.rights !== "readOnly" && configuration.rights !== "assignOnly", delete: configuration.rights !== "readOnly" && configuration.rights !== "assignOnly" }])) as AccessPermissions;
+    if (configuration.rights === "assignOnly") permissions.programs.write = true;
+    const lifecycleSnapshot: LifecycleSnapshot = { contractVersion: "people-lifecycle-1", projectId, records: [] };
+    const lifecycleState: ReturnType<LifecyclePort["state"]> = { phase: "ready", snapshot: structuredClone(lifecycleSnapshot), busy: false, message: "Synthetic lifecycle verified", mutationOutcome: "none" };
+    const lifecycleListeners = new Set<() => void>(), lifecycleReceipts = new Set<string>(), lifecycleCalls: { command: LifecycleCommand; requestId: string }[] = [], lifecycleFlags = { conflict: false, uncertain: false, hold: false };
+    const lifecycleEmit = () => lifecycleListeners.forEach(fn => fn());
+    const fixture = { state, snapshot, opState, opSnapshot, calls, flags, emit, permissions: configuration.rights === "none" ? null : permissions, lifecycleSnapshot, lifecycleState, lifecycleCalls, lifecycleFlags, lifecycleEmit } as Fixture;
     const port = {
       state: () => structuredClone(state), subscribe: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
       async refresh() { if (state.phase === "denied") return false; state.phase = "ready"; state.snapshot = structuredClone(snapshot); emit(); return true; },
@@ -84,10 +95,36 @@ async function setup(page: Page, mode: "ready" | "disconnected" = "ready") {
     };
     const operations = { state: () => structuredClone(opState), subscribe: (fn: () => void) => { opListeners.add(fn); return () => opListeners.delete(fn); }, execute: async () => false, async refresh() { opState.snapshot = structuredClone(opSnapshot); opListeners.forEach(fn => fn()); return true; } };
     const root = document.createElement("section"); document.body.replaceChildren(root);
-    const workspace = new PeopleWorkspace(port, operations);
+    const lifecycle: LifecyclePort = {
+      state: () => structuredClone(lifecycleState), subscribe: fn => { lifecycleListeners.add(fn); return () => lifecycleListeners.delete(fn); },
+      async refresh() { if (lifecycleState.phase === "denied") return false; lifecycleState.phase = "ready"; lifecycleState.snapshot = structuredClone(lifecycleSnapshot); lifecycleEmit(); return true; },
+      async execute(command, requestId = crypto.randomUUID()) {
+        lifecycleCalls.push({ command: structuredClone(command), requestId }); lifecycleState.busy = true; lifecycleEmit();
+        if (lifecycleFlags.hold) { lifecycleFlags.hold = false; await new Promise<void>(resolve => { fixture.releaseLifecycle = resolve; }); }
+        if (lifecycleState.phase === "denied") { lifecycleState.busy = false; lifecycleEmit(); return false; }
+        const person = snapshot.people.find(p => p.id === command.id)!;
+        if (!lifecycleReceipts.has(requestId)) {
+          if (lifecycleFlags.conflict) { lifecycleFlags.conflict = false; person.revision++; if (person.baseRevision !== null) person.baseRevision++; }
+          const old = lifecycleSnapshot.records.find(row => row.id === command.id);
+          if ((old?.revision || 0) !== command.expectedRevision || person.revision !== command.expectedPersonRevision || person.baseRevision !== command.expectedBaseRevision) {
+            lifecycleState.busy = false; lifecycleState.mutationOutcome = "conflict"; lifecycleState.message = "합성 삭제 버전 충돌 · 사유 유지"; lifecycleEmit(); return false;
+          }
+          const deleted = command.type === "delete", previousStatus = deleted ? person.data.status : old!.previousStatus;
+          const record = { id: person.id, kind: person.kind, revision: (old?.revision || 0) + 1, deleted, previousStatus, reason: command.reason, changedBy: actorId, changedAt: "2026-11-12T00:01:00Z" };
+          lifecycleSnapshot.records = [record, ...lifecycleSnapshot.records.filter(r => r.id !== person.id)];
+          person.data.status = deleted ? "inactive" : previousStatus; person.revision++; if (person.baseRevision !== null) person.baseRevision++;
+          if (deleted && person.kind === "learner") for (const enrollment of opSnapshot.enrollments) if (enrollment.data.learnerId === person.id && ["active", "waitlisted"].includes(enrollment.data.status)) { enrollment.data.status = "withdrawn"; enrollment.revision++; }
+          lifecycleReceipts.add(requestId);
+        }
+        if (lifecycleFlags.uncertain) { lifecycleFlags.uncertain = false; lifecycleState.phase = "unavailable"; lifecycleState.snapshot = null; lifecycleState.busy = false; lifecycleState.mutationOutcome = "uncertain"; lifecycleState.pendingRequestId = requestId; lifecycleState.message = "합성 삭제 결과 확인 필요"; lifecycleEmit(); return false; }
+        state.snapshot = structuredClone(snapshot); opState.snapshot = structuredClone(opSnapshot); emit(); opListeners.forEach(fn => fn());
+        lifecycleState.phase = "ready"; lifecycleState.snapshot = structuredClone(lifecycleSnapshot); lifecycleState.busy = false; lifecycleState.mutationOutcome = "saved"; lifecycleState.message = "명부 처리 저장 확인"; delete lifecycleState.pendingRequestId; lifecycleEmit(); return true;
+      },
+    };
+    const workspace = new PeopleWorkspace(port, operations, configuration.lifecycle || configuration.rights ? { ...(configuration.lifecycle ? { lifecycle } : {}), ...(configuration.rights ? { permissions: () => fixture.permissions } : {}) } : undefined);
     Object.assign(fixture, { workspace, root, show(kind: PeopleKind) { root.innerHTML = workspace.view(kind); workspace.mount(root, kind); } });
     (window as unknown as FixtureWindow).peopleFixture = fixture; fixture.show("instructor");
-  }, { mode, instructorId, learnerId, programId, boolFieldId, retiredFieldId });
+  }, { mode, configuration, instructorId, learnerId, programId, boolFieldId, retiredFieldId });
 }
 async function show(page: Page, kind: PeopleKind) { await page.evaluate(kind => { const f = (window as unknown as FixtureWindow).peopleFixture; f.workspace.leave(); f.show(kind); }, kind); }
 const personRow = (page: Page, id = instructorId) => page.locator(`[data-pw-person="${id}"]`);
@@ -230,4 +267,188 @@ test("projected import is previewed and requires one explicit confirmation befor
   await expect(page.locator(".pw-import-preview")).toHaveCount(0);
   await expect(page.locator(".pw-card")).toContainText("revision 6");
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.calls[0].command.type)).toBe("importPeople");
+});
+
+test("learner deletion requires impact confirmation and restores the prior inactive status without reenrollment", async ({ page }) => {
+  await setup(page, "ready", { lifecycle: true, rights: "full" }); await show(page, "learner");
+  await page.evaluate(({ learnerId, programId }) => {
+    const f = (window as unknown as FixtureWindow).peopleFixture;
+    f.snapshot.people.find(p => p.id === learnerId)!.data.status = "inactive";
+    f.opSnapshot.enrollments.push({ id: "86000000-0000-4000-8000-000000000001", revision: 2, data: { programId, learnerId, assignedFrom: "", assignedTo: "", status: "active", notes: "SYNTHETIC_HISTORY" }, updatedAt: "2026-11-12T00:00:00Z", updatedBy: "85000000-0000-4000-8000-000000000001" });
+    f.state.snapshot = structuredClone(f.snapshot); f.emit();
+  }, { learnerId, programId });
+  await expect(personRow(page, learnerId)).toContainText("비활성");
+  await page.locator(`[data-pw-delete="${learnerId}"]`).click();
+  await expect(page.locator(".pw-lifecycle")).toContainText("진행 중인 수강배정은 종료");
+  await expect(page.locator("#pw-lifecycle-save")).toBeDisabled();
+  await page.locator("#pw-lifecycle-reason").fill("SYNTHETIC_ADMINISTRATIVE_CLOSE");
+  await expect(page.locator("#pw-lifecycle-save")).toBeDisabled();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.lifecycleCalls)).toHaveLength(0);
+  await page.locator("#pw-lifecycle-cancel").click();
+  await expect(personRow(page, learnerId)).toBeVisible();
+  await page.locator(`[data-pw-delete="${learnerId}"]`).click();
+  await page.locator("#pw-lifecycle-reason").fill("SYNTHETIC_ADMINISTRATIVE_CLOSE");
+  await page.locator("#pw-lifecycle-confirm").check(); await page.locator("#pw-lifecycle-save").click();
+  await expect(personRow(page, learnerId)).toHaveCount(0);
+  const saved = await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; return { person: f.snapshot.people.find(p => p.kind === "learner"), enrollment: f.opSnapshot.enrollments[0], command: f.lifecycleCalls[0].command }; });
+  expect(saved.command).toMatchObject({ type: "delete", expectedRevision: 0, expectedPersonRevision: 1, expectedBaseRevision: 4 });
+  expect(saved.person?.institutionNumber).toBe("SYNTHETIC-HSL-001"); expect(saved.enrollment.data.status).toBe("withdrawn");
+  await mode(page, "trash"); await expect(personRow(page, learnerId)).toContainText("SYNTHETIC_ADMINISTRATIVE_CLOSE");
+  await page.locator(`[data-pw-restore="${learnerId}"]`).click();
+  await expect(page.locator(".pw-lifecycle")).toContainText("이전 수강배정과 계정 연결은 자동으로 복원하지 않습니다");
+  await page.locator("#pw-lifecycle-reason").fill("SYNTHETIC_RESTORE_FOR_REVIEW");
+  await page.locator("#pw-lifecycle-confirm").check(); await page.locator("#pw-lifecycle-save").click();
+  await expect(personRow(page, learnerId)).toHaveCount(0); await mode(page, "directory");
+  await expect(personRow(page, learnerId)).toContainText("비활성");
+  const restored = await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; return { status: f.snapshot.people.find(p => p.kind === "learner")!.data.status, enrolled: f.opSnapshot.enrollments[0].data.status, lifecycle: f.lifecycleSnapshot.records[0] }; });
+  expect(restored.status).toBe("inactive"); expect(restored.enrolled).toBe("withdrawn"); expect(restored.lifecycle).toMatchObject({ revision: 2, deleted: false, previousStatus: "inactive" });
+});
+
+test("deleted instructors leave normal search and programme assignment choices while their deletion remains recoverable", async ({ page }) => {
+  await setup(page, "ready", { lifecycle: true, rights: "full" });
+  await page.locator(`[data-pw-delete="${instructorId}"]`).click();
+  await expect(page.locator(".pw-lifecycle")).toContainText("연결 계정의 프로그램 접근을 중지");
+  await page.locator("#pw-lifecycle-reason").fill("SYNTHETIC_TEACHER_CLOSE"); await page.locator("#pw-lifecycle-confirm").check(); await page.locator("#pw-lifecycle-save").click();
+  await expect(personRow(page)).toHaveCount(0);
+  await page.locator("#pw-search").fill("SYNTHETIC_INSTRUCTOR_A"); await expect(page.locator("[data-pw-person]")).toHaveCount(0);
+  await page.locator("#pw-search").fill(""); await page.locator("#pw-new").click();
+  await page.locator("#pw-person-name").fill("SYNTHETIC_NEW_INSTRUCTOR"); await page.getByRole("button", { name: "수정 저장", exact: true }).click();
+  const secondId = await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.snapshot.people.find(p => p.data.name === "SYNTHETIC_NEW_INSTRUCTOR")!.id);
+  await edit(page, secondId);
+  await expect(page.locator("#pw-assignment-instructor")).not.toContainText("SYNTHETIC_INSTRUCTOR_A");
+  await mode(page, "trash"); await expect(personRow(page)).toContainText("SYNTHETIC_TEACHER_CLOSE");
+  await page.locator(`[data-pw-restore="${instructorId}"]`).click();
+  await expect(page.locator(".pw-lifecycle")).toContainText("계정 연결은 자동으로 복원하지 않습니다");
+});
+
+test("read-only permissions keep details visible and block every edit and deletion surface", async ({ page }) => {
+  await setup(page, "ready", { lifecycle: true, rights: "readOnly" });
+  await expect(page.locator("#pw-new")).toBeDisabled();
+  await expect(page.locator('[data-pw-mode="fields"]')).toBeDisabled(); await expect(page.locator('[data-pw-mode="import"]')).toBeDisabled();
+  await expect(page.locator(`[data-pw-delete="${instructorId}"]`)).toBeDisabled();
+  await personRow(page).getByRole("button", { name: "상세보기", exact: true }).click();
+  await expect(page.locator("#pw-person-name")).toBeDisabled(); await expect(page.getByRole("button", { name: "수정 저장", exact: true })).toBeDisabled();
+  await expect(page.locator("#pw-assignment-program")).toBeDisabled();
+  await page.locator("#pw-person-form").evaluate(form => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.calls)).toHaveLength(0);
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; f.permissions = null; f.workspace.refreshPermissions(); });
+  await expect(page.locator("[data-pw-person]")).toHaveCount(0); await expect(page.locator("#pw-person-form")).toHaveCount(0);
+  await expect(page.locator(".pw-empty")).toContainText("열람 권한");
+});
+
+test("programme assignment can be edited with programme-write and instructor-read without profile-write", async ({ page }) => {
+  await setup(page, "ready", { lifecycle: true, rights: "assignOnly" });
+  await personRow(page).getByRole("button", { name: "상세보기", exact: true }).click();
+  await expect(page.locator("#pw-person-name")).toBeDisabled();
+  await expect(page.locator("#pw-assignment-program")).toBeEnabled();
+  await page.locator("#pw-assignment-program").selectOption(programId);
+  await page.getByRole("button", { name: "프로그램 강사 연결 저장", exact: true }).click();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.calls[0].command)).toMatchObject({ type: "assignInstructor", instructorId, programId });
+});
+
+test("learner delete permission works independently from profile-write and other business categories", async ({ page }) => {
+  await setup(page, "ready", { lifecycle: true, rights: "readOnly" }); await show(page, "learner");
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).peopleFixture;
+    for (const grant of Object.values(f.permissions!)) { grant.read = false; grant.write = false; grant.delete = false; }
+    f.permissions!.learners.read = true; f.permissions!.learners.delete = true; f.workspace.refreshPermissions();
+  });
+  await expect(page.locator("#pw-new")).toBeDisabled(); await expect(page.locator(`[data-pw-delete="${learnerId}"]`)).toBeEnabled();
+  await personRow(page, learnerId).getByRole("button", { name: "상세보기", exact: true }).click(); await expect(page.locator("#pw-person-name")).toBeDisabled();
+  await page.locator(`[data-pw-delete="${learnerId}"]`).click(); await page.locator("#pw-lifecycle-reason").fill("SYNTHETIC_DELETE_ONLY_PERMISSION");
+  await page.locator("#pw-lifecycle-confirm").check(); await page.locator("#pw-lifecycle-save").click();
+  await expect(personRow(page, learnerId)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.calls)).toHaveLength(0);
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.lifecycleCalls)).toHaveLength(1);
+});
+
+test("unverified or mismatched lifecycle metadata never appears as an empty verified directory", async ({ page }) => {
+  await setup(page, "ready", { lifecycle: true, rights: "full" });
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; f.lifecycleState.phase = "unavailable"; f.lifecycleState.snapshot = null; f.lifecycleEmit(); });
+  await expect(page.locator("[data-pw-person]")).toHaveCount(0); await expect(page.locator(".pw-empty")).toContainText("삭제 상태");
+  await expect(page.locator("#pw-new")).toBeDisabled();
+  await page.locator("#pw-lifecycle-refresh").click(); await expect(personRow(page)).toBeVisible();
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; f.lifecycleState.snapshot!.projectId = "82000000-0000-4000-8000-000000000099"; f.lifecycleEmit(); });
+  await expect(page.locator("[data-pw-person]")).toHaveCount(0);
+});
+
+test("lifecycle conflicts retain the reason and require fresh revisions plus a new confirmation", async ({ page }) => {
+  await setup(page, "ready", { lifecycle: true, rights: "full" }); await show(page, "learner");
+  await page.locator(`[data-pw-delete="${learnerId}"]`).click();
+  await page.locator("#pw-lifecycle-reason").fill("SYNTHETIC_CONFLICT_REASON"); await page.locator("#pw-lifecycle-confirm").check();
+  await page.evaluate(() => { (window as unknown as FixtureWindow).peopleFixture.lifecycleFlags.conflict = true; });
+  await page.locator("#pw-lifecycle-save").click(); await expect(page.locator("#pw-notice")).toContainText("충돌");
+  await expect(page.locator("#pw-lifecycle-reason")).toHaveValue("SYNTHETIC_CONFLICT_REASON");
+  await page.locator("#pw-lifecycle-compare").click(); await page.locator("#pw-lifecycle-rebase").click();
+  await expect(page.locator("#pw-lifecycle-confirm")).not.toBeChecked(); await expect(page.locator("#pw-lifecycle-save")).toBeDisabled();
+  await page.locator("#pw-lifecycle-confirm").check(); await page.locator("#pw-lifecycle-save").click();
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.lifecycleCalls);
+  expect(calls[0].command).toMatchObject({ expectedPersonRevision: 1, expectedBaseRevision: 4 });
+  expect(calls[1].command).toMatchObject({ expectedPersonRevision: 2, expectedBaseRevision: 5 });
+  expect(calls[0].requestId).not.toBe(calls[1].requestId);
+});
+
+test("unknown lifecycle acknowledgements retry exact intent and revocation clears late private work", async ({ page }) => {
+  await setup(page, "ready", { lifecycle: true, rights: "full" });
+  await page.locator(`[data-pw-delete="${instructorId}"]`).click(); await page.locator("#pw-lifecycle-reason").fill("SYNTHETIC_UNKNOWN_PRIVATE_REASON"); await page.locator("#pw-lifecycle-confirm").check();
+  await page.evaluate(() => { (window as unknown as FixtureWindow).peopleFixture.lifecycleFlags.uncertain = true; });
+  await page.locator("#pw-lifecycle-save").click();
+  await expect(page.locator("#pw-lifecycle-form")).toHaveCount(0); await expect(page.locator(".people-workspace")).not.toContainText("SYNTHETIC_UNKNOWN_PRIVATE_REASON");
+  await page.locator("#pw-retry").click();
+  const saved = await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; return { calls: f.lifecycleCalls, revision: f.lifecycleSnapshot.records[0].revision }; });
+  expect(saved.calls[0]).toEqual(saved.calls[1]); expect(saved.revision).toBe(1);
+  await mode(page, "trash"); await page.locator(`[data-pw-restore="${instructorId}"]`).click();
+  await page.locator("#pw-lifecycle-reason").fill("SYNTHETIC_REVOKED_PRIVATE_REASON"); await page.locator("#pw-lifecycle-confirm").check();
+  await page.evaluate(() => { (window as unknown as FixtureWindow).peopleFixture.lifecycleFlags.hold = true; });
+  await page.locator("#pw-lifecycle-save").click();
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; f.lifecycleState.phase = "denied"; f.lifecycleState.snapshot = null; f.lifecycleState.mutationOutcome = "access"; f.lifecycleEmit(); f.releaseLifecycle?.(); });
+  await expect(page.locator(".people-workspace")).not.toContainText("SYNTHETIC_REVOKED_PRIVATE_REASON"); await expect(page.locator("#pw-lifecycle-form")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.workspace.hasPendingWork)).toBe(false);
+});
+
+test("directory sorting combines Korean names, exact birthday ages and filters while keeping unknown dates last", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-11-12T15:05:00Z") });
+  await setup(page, "ready", { lifecycle: true, rights: "full" });
+  const secondId = "81000000-0000-4000-8000-000000000003", thirdId = "81000000-0000-4000-8000-000000000004";
+  await page.evaluate(({ instructorId, secondId, thirdId }) => {
+    const f = (window as unknown as FixtureWindow).peopleFixture, first = f.snapshot.people.find(p => p.id === instructorId)!;
+    first.data.name = "나_합성"; first.data.birthDate = "2000-11-14";
+    const second = structuredClone(first); second.id = secondId; second.data.name = "가_합성"; second.data.birthDate = "2010-11-13"; second.data.status = "inactive"; second.updatedAt = "2026-11-13T00:00:00Z"; second.source = { ...second.source!, id: "synthetic-source-second", importedAt: "2026-11-12T00:00:00Z" };
+    const third = structuredClone(first); third.id = thirdId; third.data.name = "다_합성"; third.data.birthDate = ""; third.updatedAt = ""; third.source = null;
+    f.snapshot.people.push(third, second); f.state.snapshot = structuredClone(f.snapshot); f.emit();
+  }, { instructorId, secondId, thirdId });
+  const ids = () => page.locator("[data-pw-person]").evaluateAll(rows => rows.map(row => (row as HTMLElement).dataset.pwPerson));
+  expect(await ids()).toEqual([secondId, instructorId, thirdId]);
+  await page.locator("#pw-order").selectOption("name-desc"); expect(await ids()).toEqual([thirdId, instructorId, secondId]);
+  await page.locator("#pw-order").selectOption("age-young"); expect(await ids()).toEqual([secondId, instructorId, thirdId]);
+  await expect(personRow(page, secondId)).toContainText("만 16세"); await expect(personRow(page)).toContainText("만 25세"); await expect(personRow(page, thirdId)).toContainText("생년월일 미입력");
+  await page.locator("#pw-order").selectOption("age-old"); expect(await ids()).toEqual([instructorId, secondId, thirdId]);
+  await page.locator("#pw-status").selectOption("inactive"); expect(await ids()).toEqual([secondId]);
+  await page.locator("#pw-search").fill("나_합성"); expect(await ids()).toEqual([]);
+  await page.locator("#pw-status").selectOption("all"); expect(await ids()).toEqual([instructorId]);
+  await page.locator("#pw-search").fill(""); await page.locator("#pw-order").selectOption("updated-new"); expect(await ids()).toEqual([secondId, instructorId, thirdId]);
+  await page.locator("#pw-order").selectOption("imported-new"); expect(await ids()).toEqual([secondId, instructorId, thirdId]);
+  await expect(page.locator(".pw-help")).toContainText("등록일을 추정하지 않으며");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+});
+
+test("related information remains read-only and follows exact person IDs rather than equal names", async ({ page }) => {
+  await setup(page, "ready", { lifecycle: true, rights: "readOnly" });
+  const otherInstructorId = "81000000-0000-4000-8000-000000000003", otherLearnerId = "81000000-0000-4000-8000-000000000004";
+  await page.evaluate(({ instructorId, learnerId, otherInstructorId, otherLearnerId, programId }) => {
+    const f = (window as unknown as FixtureWindow).peopleFixture, instructor = structuredClone(f.snapshot.people.find(p => p.id === instructorId)!), learner = structuredClone(f.snapshot.people.find(p => p.id === learnerId)!);
+    instructor.id = otherInstructorId; instructor.source = null; learner.id = otherLearnerId; learner.source = null;
+    f.snapshot.people.push(instructor, learner); f.snapshot.assignments.push({ programId, instructorId, revision: 1, notes: "" });
+    const otherProgram = structuredClone(f.opSnapshot.programs[0]); otherProgram.id = "83000000-0000-4000-8000-000000000002"; otherProgram.data.title = "SYNTHETIC_OTHER_PROGRAM";
+    f.opSnapshot.programs.push(otherProgram);
+    f.opSnapshot.enrollments.push({ id: "86000000-0000-4000-8000-000000000001", revision: 1, data: { programId, learnerId, assignedFrom: "", assignedTo: "", status: "active", notes: "" }, updatedAt: "2026-11-12T00:00:00Z", updatedBy: "85000000-0000-4000-8000-000000000001" }, { id: "86000000-0000-4000-8000-000000000002", revision: 1, data: { programId: otherProgram.id, learnerId: otherLearnerId, assignedFrom: "", assignedTo: "", status: "active", notes: "" }, updatedAt: "2026-11-12T00:00:00Z", updatedBy: "85000000-0000-4000-8000-000000000001" });
+    f.opState.snapshot = structuredClone(f.opSnapshot); f.state.snapshot = structuredClone(f.snapshot); f.emit();
+  }, { instructorId, learnerId, otherInstructorId, otherLearnerId, programId });
+  await page.locator(`[data-pw-related="${instructorId}"]`).click(); await expect(page.locator(".pw-related")).toContainText("SYNTHETIC_PROGRAM_A");
+  await page.locator(`[data-pw-related="${otherInstructorId}"]`).click(); await expect(page.locator(".pw-related")).not.toContainText("SYNTHETIC_PROGRAM_A");
+  await expect(page.locator("#pw-new")).toBeDisabled(); expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.calls)).toHaveLength(0);
+  await show(page, "learner"); await page.locator(`[data-pw-related="${learnerId}"]`).click();
+  await expect(page.locator(".pw-related")).toContainText("SYNTHETIC_PROGRAM_A"); await expect(page.locator(".pw-related")).not.toContainText("SYNTHETIC_OTHER_PROGRAM");
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; f.opState.phase = "unavailable"; f.opState.snapshot = null; f.emit(); });
+  await expect(page.locator(".pw-related")).toContainText("미확인 연결을 0건으로 표시하지 않습니다"); await expect(page.locator(".pw-related")).not.toContainText("SYNTHETIC_PROGRAM_A");
 });

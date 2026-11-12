@@ -7,6 +7,10 @@ export function roleLabel(role: string): string {
       return "개발 담당자";
     case "reviewer":
       return "검토 참여자";
+    case "staff":
+      return "업무 담당자";
+    case "instructor":
+      return "연결된 외부강사";
     default:
       return "미확인";
   }

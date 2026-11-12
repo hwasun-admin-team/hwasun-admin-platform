@@ -2405,7 +2405,7 @@ const definitions: readonly ScreenDefinition[] = [
   {
     "id": "SET-01",
     "menu": "settings",
-    "title": "기관·기준정보",
+    "title": "기관·조직",
     "route": "?view=settings-basics",
     "purpose": "기관·학기·사업·분류·단위 등 공통 기준을 유효기간과 함께 관리한다.",
     "tabs": [

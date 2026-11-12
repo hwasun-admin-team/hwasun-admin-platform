@@ -1,0 +1,174 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { AccessAccount, AccessAdmin, AccessCommand, AccessEntry, AccessPermissions, AccessState, TeacherPrograms } from "../../src/account-access-types";
+import type { AccountAccessWorkspace, AccountEntryWorkspace, TeacherProgramsWorkspace } from "../../src/account-access-workspace";
+
+const owner = "91000000-0000-4000-8000-000000000001", applicant = "91000000-0000-4000-8000-000000000002", staff = "91000000-0000-4000-8000-000000000003";
+const project = "92000000-0000-4000-8000-000000000001", otherProject = "92000000-0000-4000-8000-000000000002";
+const instructor = "93000000-0000-4000-8000-000000000001", requestId = "94000000-0000-4000-8000-000000000001", programId = "95000000-0000-4000-8000-000000000001";
+type Mode = "entry" | "admin" | "teacher" | "disconnected";
+type Call = { command: AccessCommand; projectId: string | null; requestId: string };
+type Fixture = { state: AccessState; entry: AccessEntry; admin: AccessAdmin; programs: TeacherPrograms; calls: Call[]; flags: { uncertain: boolean; conflict: boolean; hold: boolean }; release?: () => void; emit(): void; show(mode: Mode, projectId?: string): void; entryWorkspace: AccountEntryWorkspace; adminWorkspace: AccountAccessWorkspace; teacherWorkspace: TeacherProgramsWorkspace };
+type FixtureWindow = Window & { accountAccessFixture: Fixture };
+
+async function setup(page: Page, mode: Mode) {
+  await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.evaluate(async ({ mode, owner, applicant, staff, project, instructor, requestId, programId }) => {
+    const source = "/src/account-access-workspace.ts", model = "/src/account-access-model.ts";
+    const { AccountEntryWorkspace, AccountAccessWorkspace, TeacherProgramsWorkspace } = await import(/* @vite-ignore */ source);
+    const { emptyAccessPermissions, parseAccessCommand } = await import(/* @vite-ignore */ model);
+    const all = emptyAccessPermissions(), teacher = emptyAccessPermissions(), staffPermissions = emptyAccessPermissions();
+    for (const row of Object.values(all) as { read: boolean; write: boolean; delete: boolean }[]) row.read = row.write = row.delete = true;
+    teacher.programs.read = teacher.enrollments.read = teacher.documents.read = true; staffPermissions.programs.read = true;
+    const actorId = mode === "entry" || mode === "teacher" ? applicant : owner;
+    const entry: AccessEntry = { contractVersion: "account-access-1", actorId, institutions: [{ projectId: project, label: "SYNTHETIC_INSTITUTION", code: "synthetic" }], projects: mode === "entry" || mode === "disconnected" ? [] : [{ id: project, label: "SYNTHETIC_INSTITUTION", code: "synthetic", canManage: mode === "admin", mode: mode === "admin" ? "operator" : "instructor", permissions: mode === "admin" ? all : teacher, accountRevision: mode === "admin" ? 0 : 1, instructorId: mode === "admin" ? null : instructor }], requests: [] };
+    const admin: AccessAdmin = { contractVersion: "account-access-1", projectId: project, institution: { code: "synthetic", label: "SYNTHETIC_INSTITUTION", enabled: true, revision: 2 }, requests: [{ id: requestId, projectId: project, userId: applicant, email: "synthetic-applicant@example.invalid", name: "SYNTHETIC_INSTRUCTOR", phone: "000-0000-0000", status: "pending", revision: 3, createdAt: "2026-11-12T00:00:00Z", candidateIds: [instructor] }], accounts: [{ userId: staff, email: "synthetic-staff@example.invalid", name: "SYNTHETIC_STAFF", kind: "staff", status: "active", instructorId: null, revision: 2, permissions: staffPermissions }], instructors: [{ id: instructor, name: "SYNTHETIC_INSTRUCTOR", phone: "000-0000-0000", revision: 4 }] };
+    const programs: TeacherPrograms = { contractVersion: "teacher-programs-1", projectId: project, instructorId: instructor, instructorName: "SYNTHETIC_INSTRUCTOR", programs: [{ id: programId, revision: 2, data: { sourceId: "synthetic-source-program", title: "SYNTHETIC_ASSIGNED_PROGRAM", category: "SYNTHETIC_EDUCATION", academicYear: 2026, semester: 2, weekday: 1, startTime: "10:00", endTime: "11:00", room: "SYNTHETIC_ROOM", active: true, scheduleMode: "weekly", sessionDates: [], capacity: null, instructorName: "SYNTHETIC_INSTRUCTOR", notes: "" }, learners: [{ id: "96000000-0000-4000-8000-000000000001", institutionNumber: "SYNTHETIC-HSL-001", name: "SYNTHETIC_ASSIGNED_LEARNER", status: "active", enrollmentStatus: "active" }] }] };
+    const state: AccessState = { phase: mode === "disconnected" ? "disconnected" : "ready", actorId: mode === "disconnected" ? null : actorId, entry: mode === "disconnected" ? null : structuredClone(entry), admin: mode === "admin" ? structuredClone(admin) : null, programs: mode === "teacher" ? structuredClone(programs) : null, busy: false, message: "SYNTHETIC_VERIFIED_SCOPE", mutationOutcome: "none" };
+    const listeners = new Set<() => void>(), receipts = new Set<string>(), calls: Call[] = [], flags = { uncertain: false, conflict: false, hold: false };
+    const emit = () => listeners.forEach(listener => listener());
+    const fixture = { state, entry, admin, programs, calls, flags, emit } as Fixture;
+    let currentMode = mode;
+    const port = {
+      state: () => structuredClone(state), subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
+      async refresh() { if (state.phase === "denied" || !state.actorId) return false; state.phase = "ready"; state.entry = structuredClone(entry); state.admin = currentMode === "admin" ? structuredClone(admin) : null; state.programs = currentMode === "teacher" ? structuredClone(programs) : null; state.busy = false; emit(); return true; },
+      async loadAdmin(id: string) { if (!state.entry?.projects.some(p => p.id === id && p.canManage)) return false; state.admin = structuredClone(admin); emit(); return true; },
+      async loadPrograms(id: string) { if (!state.entry?.projects.some(p => p.id === id && p.mode === "instructor")) return false; state.programs = structuredClone(programs); emit(); return true; },
+      async execute(raw: AccessCommand, selectedProject: string | null, request = crypto.randomUUID()) {
+        const command = parseAccessCommand(raw), requestedActor = state.actorId; calls.push({ command: structuredClone(command), projectId: selectedProject, requestId: request }); state.busy = true; emit();
+        if (flags.hold) { flags.hold = false; await new Promise<void>(resolve => { fixture.release = resolve; }); }
+        if (state.phase === "denied" || !state.actorId || state.actorId !== requestedActor) { state.busy = false; emit(); return false; }
+        if (flags.conflict) {
+          flags.conflict = false; state.busy = false; state.mutationOutcome = "conflict"; state.message = "다른 운영자가 권한을 먼저 변경했습니다.";
+          const account = admin.accounts.find(row => row.userId === staff); if (account) { account.revision++; account.name = "SYNTHETIC_OTHER_OPERATOR_NAME"; }
+          emit(); return false;
+        }
+        if (!receipts.has(request)) {
+          if (command.type === "requestLink") entry.requests.push({ id: crypto.randomUUID(), projectId: project, name: command.name, phone: command.phone, status: "pending", revision: 1, createdAt: "2026-11-12T00:01:00Z" });
+          if (command.type === "cancelRequest") { const row = entry.requests.find(row => row.id === command.id); if (row) { row.status = "cancelled"; row.revision++; } }
+          if (command.type === "configureInstitution") admin.institution = { code: command.code, label: command.label, enabled: command.enabled, revision: command.expectedRevision + 1 };
+          if (command.type === "approveLink" || command.type === "rejectLink") {
+            const row = admin.requests.find(row => row.id === command.requestId)!; row.status = command.type === "approveLink" ? "approved" : "rejected"; row.revision++;
+            if (command.type === "approveLink") admin.accounts.push({ userId: row.userId, email: row.email, name: row.name, kind: "instructor", status: "active", instructorId: command.instructorId, revision: 1, permissions: structuredClone(teacher) });
+          }
+          if (command.type === "saveAccount") {
+            const old = admin.accounts.find(row => row.userId === command.userId), record: AccessAccount = { userId: command.userId, email: old?.email || "synthetic-new@example.invalid", name: command.name, kind: command.kind, status: command.status, instructorId: command.instructorId, revision: command.expectedRevision + 1, permissions: structuredClone(command.permissions) };
+            admin.accounts = [record, ...admin.accounts.filter(row => row.userId !== record.userId)];
+          }
+          if (command.type === "unlinkAccount") { const row = admin.accounts.find(row => row.userId === command.userId); if (row) { row.status = "revoked"; row.revision++; } }
+          receipts.add(request);
+        }
+        if (flags.uncertain) { flags.uncertain = false; state.busy = false; state.phase = "unavailable"; state.entry = null; state.admin = null; state.programs = null; state.mutationOutcome = "uncertain"; state.pendingRequestId = request; state.message = "합성 응답 손실 · 원래 요청 확인 필요"; emit(); return false; }
+        state.busy = false; state.phase = "ready"; state.entry = structuredClone(entry); state.admin = currentMode === "admin" ? structuredClone(admin) : null; state.programs = currentMode === "teacher" ? structuredClone(programs) : null; state.mutationOutcome = "saved"; state.message = "서버 저장을 확인했습니다."; delete state.pendingRequestId; emit(); return true;
+      },
+    };
+    const entryWorkspace = new AccountEntryWorkspace(port), adminWorkspace = new AccountAccessWorkspace(port), teacherWorkspace = new TeacherProgramsWorkspace(port), host = document.createElement("section");
+    document.body.replaceChildren(host);
+    fixture.entryWorkspace = entryWorkspace; fixture.adminWorkspace = adminWorkspace; fixture.teacherWorkspace = teacherWorkspace;
+    fixture.show = (next: Mode, scope = project) => {
+      entryWorkspace.leave(); adminWorkspace.leave(); teacherWorkspace.leave(); currentMode = next;
+      if (next === "entry" || next === "disconnected") { host.innerHTML = entryWorkspace.view(); entryWorkspace.mount(host); }
+      if (next === "admin") { host.innerHTML = adminWorkspace.view(scope); adminWorkspace.mount(host, scope); }
+      if (next === "teacher") { host.innerHTML = teacherWorkspace.view(scope); teacherWorkspace.mount(host, scope); }
+    };
+    (window as unknown as FixtureWindow).accountAccessFixture = fixture; fixture.show(mode);
+  }, { mode, owner, applicant, staff, project, instructor, requestId, programId });
+}
+
+test("an unconnected account submits only its own identity and preserves the exact unknown request", async ({ page }) => {
+  await setup(page, "entry");
+  await expect(page.locator("#ae-link-form")).toBeVisible();
+  await expect(page.locator("[data-aa-request]")).toHaveCount(0);
+  await expect(page.getByText("SYNTHETIC_INSTRUCTOR", { exact: true })).toHaveCount(0);
+  await page.locator("#ae-name").fill("SYNTHETIC_NEW_APPLICANT"); await page.locator("#ae-phone").fill("000-0000-0000");
+  await page.evaluate(() => { (window as unknown as FixtureWindow).accountAccessFixture.flags.uncertain = true; });
+  await page.locator("#ae-submit").click(); await expect(page.locator("#ae-retry")).toBeVisible();
+  await expect(page.locator("#ae-name")).toHaveCount(0);
+  await page.locator("#ae-retry").click();
+  await expect(page.locator("[data-ae-request]")).toHaveCount(1); await expect(page.locator("#ae-link-form")).toHaveCount(0);
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
+  expect(calls).toHaveLength(2); expect(calls[0]).toEqual(calls[1]); expect(calls[0].command).toMatchObject({ type: "requestLink", name: "SYNTHETIC_NEW_APPLICANT", phone: "000-0000-0000" });
+  await page.locator("[data-ae-cancel]").click(); await expect(page.locator("#ae-link-form")).toBeVisible();
+  await expect(page.locator("#ae-name")).toHaveValue("");
+});
+
+test("approval requires one exact candidate and a deliberate operator identity check", async ({ page }) => {
+  await setup(page, "admin"); const card = page.locator(`[data-aa-request="${requestId}"]`);
+  await expect(card.locator("[data-aa-approve]")).toBeDisabled();
+  await card.locator("[data-aa-confirm]").check(); await expect(card.locator("[data-aa-approve]")).toBeEnabled();
+  await card.locator("[data-aa-approve]").click();
+  await expect(page.locator(`[data-aa-account="${applicant}"]`)).toContainText("강사");
+  const call = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls[0]);
+  expect(call.command).toEqual({ type: "approveLink", requestId, expectedRevision: 3, instructorId: instructor, expectedInstructorRevision: 4, expectedAccountRevision: 0 });
+  await page.locator(`[data-aa-edit="${applicant}"]`).click();
+  await expect(page.locator('[data-aa-permission="programs.write"]')).toBeDisabled();
+  await expect(page.locator('[data-aa-permission="learners.read"]')).toBeDisabled();
+  page.once("dialog", dialog => dialog.accept()); await page.locator("#aa-unlink").click();
+  await expect(page.locator(`[data-aa-account="${applicant}"]`)).toContainText("재승인 필요");
+});
+
+test("staff permissions show category dependencies and retain edits for CAS comparison", async ({ page }) => {
+  await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await page.locator('[data-aa-permission="enrollments.write"]').check();
+  await expect(page.locator('[data-aa-permission="enrollments.read"]')).toBeChecked();
+  await expect(page.locator('[data-aa-permission="programs.read"]')).toBeChecked();
+  await expect(page.locator('[data-aa-permission="learners.read"]')).toBeChecked();
+  await expect(page.locator('[data-aa-permission="documents.write"]')).toBeDisabled();
+  await expect(page.locator('[data-aa-permission="inventory.delete"]')).toBeDisabled();
+  await page.locator('[data-aa-permission="learners.delete"]').check();
+  await page.locator("#aa-account-name").fill("SYNTHETIC_CURRENT_DRAFT");
+  await page.evaluate(() => { (window as unknown as FixtureWindow).accountAccessFixture.flags.conflict = true; });
+  await page.locator("#aa-account-save").click(); await expect(page.locator("#aa-account-compare")).toBeVisible();
+  await page.locator("#aa-account-compare").click(); await expect(page.locator("#aa-account-name")).toHaveValue("SYNTHETIC_CURRENT_DRAFT");
+  await page.locator("#aa-account-rebase").click(); await page.locator("#aa-account-save").click();
+  await expect(page.locator(`[data-aa-account="${staff}"]`)).toContainText("SYNTHETIC_CURRENT_DRAFT");
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
+  expect(calls[0].command).toMatchObject({ expectedRevision: 2 }); expect(calls[1].command).toMatchObject({ expectedRevision: 3 });
+  expect(calls[0].requestId).not.toBe(calls[1].requestId);
+});
+
+test("ambiguous requests stay unapproved and revoked access removes private drafts", async ({ page }) => {
+  await setup(page, "admin");
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.admin.requests[0].candidateIds = []; f.state.admin = structuredClone(f.admin); f.emit(); });
+  await expect(page.locator("[data-aa-approve]")).toBeDisabled();
+  await expect(page.locator("[data-aa-confirm]")).toHaveCount(0);
+  await page.locator("#aa-new-staff").click(); await page.locator("#aa-account-name").fill("SYNTHETIC_PRIVATE_DRAFT");
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.state.phase = "denied"; f.state.entry = null; f.state.admin = null; f.emit(); });
+  await expect(page.locator("#aa-account-form")).toHaveCount(0); await expect(page.getByText("SYNTHETIC_PRIVATE_DRAFT")).toHaveCount(0); await expect(page.locator("[data-aa-request]")).toHaveCount(0);
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.state.phase = "ready"; f.entry.actorId = "91000000-0000-4000-8000-000000000004"; f.state.actorId = f.entry.actorId; f.entry.projects = []; f.state.entry = structuredClone(f.entry); f.state.admin = structuredClone(f.admin); f.emit(); });
+  await expect(page.locator("#aa-new-staff")).toHaveCount(0); await expect(page.getByText("SYNTHETIC_PRIVATE_DRAFT")).toHaveCount(0);
+});
+
+test("teacher view exposes assigned minimum roster and closes on link or project loss", async ({ page }, testInfo) => {
+  await setup(page, "teacher");
+  await expect(page.locator(`[data-tp-program="${programId}"]`)).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+  await expect(page.locator("[data-tp-learner]")).toHaveCount(1); await expect(page.getByText("SYNTHETIC_ASSIGNED_LEARNER")).toBeVisible();
+  await expect(page.getByText("000-0000-0000", { exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-go="기초자료 연결"]')).toBeVisible();
+  if (testInfo.project.name === "mobile") { expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); await page.screenshot({ path: "/tmp/account-access-teacher-mobile.png", fullPage: true }); }
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.entry.projects = []; f.state.entry = structuredClone(f.entry); f.emit(); });
+  await expect(page.locator("[data-tp-program]")).toHaveCount(0); await expect(page.getByText("SYNTHETIC_ASSIGNED_LEARNER")).toHaveCount(0);
+  await page.evaluate(scope => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.show("teacher", scope); }, otherProject);
+  await expect(page.locator("[data-tp-program]")).toHaveCount(0);
+});
+
+test("parent menu selection changes only supported child read permissions", async ({ page }) => {
+  await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+  const education = page.locator('[data-aa-group-read="교육운영"]');
+  await expect(education).toHaveJSProperty("indeterminate", true);
+  await education.check();
+  for (const category of ["programs", "learners", "enrollments"]) await expect(page.locator(`[data-aa-permission="${category}.read"]`)).toBeChecked();
+  await expect(page.locator('[data-aa-permission="programs.write"]')).not.toBeChecked();
+  await education.uncheck();
+  for (const category of ["programs", "learners", "enrollments"]) await expect(page.locator(`[data-aa-permission="${category}.read"]`)).not.toBeChecked();
+  await expect(page.getByText("예산·회계, 전자결재 등 아직 연결하지 않은 화면의 개별 권한은 준비 중입니다.")).toBeVisible();
+  await expect(page.locator('[data-go="기관·조직"]')).toBeVisible();
+});
+
+test("a late confirmation does not restore an old actor or institution draft", async ({ page }) => {
+  await setup(page, "entry"); await page.locator("#ae-name").fill("SYNTHETIC_OLD_ACTOR"); await page.locator("#ae-phone").fill("000-0000-0000");
+  await page.evaluate(() => { (window as unknown as FixtureWindow).accountAccessFixture.flags.hold = true; });
+  await page.locator("#ae-submit").click(); await expect(page.locator("#ae-submit")).toBeDisabled();
+  await page.evaluate(() => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.entry.actorId = "91000000-0000-4000-8000-000000000004"; f.state.actorId = f.entry.actorId; f.state.entry = structuredClone(f.entry); f.state.busy = false; f.emit(); f.release?.(); });
+  await expect(page.locator("#ae-name")).toHaveValue(""); await expect(page.getByText("SYNTHETIC_OLD_ACTOR")).toHaveCount(0);
+});

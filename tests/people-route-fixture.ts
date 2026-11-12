@@ -2,6 +2,11 @@ import { expect, type Page } from "@playwright/test";
 import { chooseProject, revealAccount } from "./ui-navigation";
 import { parseOpsCommand, sourcePrograms } from "../src/operations-model";
 import { parsePeopleCommand } from "../src/people-model";
+import {
+  accessCategories,
+  type AccessEntry,
+  type AccessPermissions,
+} from "../src/account-access-types";
 import type {
   OpsCommand,
   OpsEntity,
@@ -169,6 +174,64 @@ export async function mockPeopleOperations(page: Page) {
       ].some((table) => path === `/rest/v1/${table}`)
     )
       return ok([]);
+    if (path === "/rest/v1/rpc/portal_account_entry") {
+      const body = request.postDataJSON();
+      if (denied || body.p_expected_actor_id !== actors[active])
+        return ok(
+          { code: "42501", message: "synthetic account access denied" },
+          403,
+        );
+      const visible =
+        active === "a" ? [projects.a, projects.other] : [projects.b];
+      const names: Record<string, string> = {
+        [projects.a]: "SYNTHETIC_EDUCATION_PROJECT",
+        [projects.other]: "SYNTHETIC_SECOND_PROJECT",
+        [projects.b]: "SYNTHETIC_OTHER_ACTOR_PROJECT",
+      };
+      const permissions = Object.fromEntries(
+        accessCategories.map((category) => [
+          category,
+          { read: true, write: true, delete: true },
+        ]),
+      ) as AccessPermissions;
+      const value: AccessEntry = {
+        contractVersion: "account-access-1",
+        actorId: actors[active],
+        institutions: [],
+        requests: [],
+        projects: visible.map((id) => ({
+          id,
+          label: names[id],
+          code: `synthetic-${id.slice(-1)}`,
+          canManage: true,
+          mode: "operator",
+          permissions: structuredClone(permissions),
+          accountRevision: 0,
+          instructorId: null,
+        })),
+      };
+      return ok(value);
+    }
+    if (path === "/rest/v1/rpc/portal_people_lifecycle_read") {
+      const body = request.postDataJSON(),
+        projectId = String(body.p_project_id);
+      if (
+        denied ||
+        body.p_expected_actor_id !== actors[active] ||
+        !(
+          active === "a" ? [projects.a, projects.other] : [projects.b]
+        ).includes(projectId)
+      )
+        return ok(
+          { code: "42501", message: "synthetic lifecycle access denied" },
+          403,
+        );
+      return ok({
+        contractVersion: "people-lifecycle-1",
+        projectId,
+        records: [],
+      });
+    }
     const peopleRPC =
       path === "/rest/v1/rpc/portal_people_read" ||
       path === "/rest/v1/rpc/portal_people_command";
