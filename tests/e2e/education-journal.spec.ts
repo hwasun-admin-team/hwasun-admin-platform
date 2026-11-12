@@ -34,6 +34,10 @@ test("the education workroom starts empty and never imports retired sample sessi
     previous,
   );
   await page.goto("/?view=education-journal");
+  if (await page.locator(".document-raw-files").count()) {
+    await expect(page.locator(".document-raw-files")).not.toHaveAttribute("open", "");
+    await page.locator(".document-raw-files > summary").click();
+  }
   await expect(
     page.getByRole("heading", { name: "교육일지 작업실", exact: true }),
   ).toBeVisible();
