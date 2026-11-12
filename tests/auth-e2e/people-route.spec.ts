@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import {
   firstProgramId,
+  actors,
   login,
   mockPeopleOperations,
   projects,
@@ -16,6 +17,41 @@ const program = (page: Page) =>
 async function savePerson(page: Page) {
   await page.locator('#pw-person-form button[type="submit"]').click();
   await expect(page.locator("#pw-person-form")).toHaveCount(0);
+}
+async function expectInventoryRecipient(
+  page: Page,
+  name: string,
+  institutionNumber: string,
+) {
+  await expect(page.locator("#si-tab-scan")).toBeEnabled();
+  await page.locator("#si-tab-scan").click();
+  await page.locator(".si-recipient-panel > summary").click();
+  const recipients = page.locator(".si-recipient-list > li");
+  await expect(recipients).toHaveCount(1);
+  await expect(recipients.locator("strong")).toHaveText(name);
+  await expect(recipients.locator("small")).toHaveText(
+    `기관번호 ${institutionNumber}`,
+  );
+  await expect(recipients).toContainText("미발급");
+}
+async function expectLearnerEnrollment(
+  page: Page,
+  name: string,
+  enrollmentId: string,
+  programTitle: string,
+) {
+  const group = page.locator(".oe-learner-courses").filter({
+    has: page.locator("summary", { hasText: `${name} · 1개 과목` }),
+  });
+  await expect(group).toHaveCount(1);
+  await group.locator("summary").click();
+  await expect(
+    group.locator("tr").filter({
+      has: page.locator(
+        `[data-oe-edit="enrollment"][data-oe-id="${enrollmentId}"]`,
+      ),
+    }),
+  ).toContainText(programTitle);
 }
 async function addField(page: Page, label: string) {
   await page.locator('[data-pw-mode="fields"]').click();
@@ -126,7 +162,7 @@ for (const mobile of [false, true]) {
     await page.locator("#pw-new").click();
     await page.locator("#pw-person-name").fill("SYNTHETIC_LEARNER");
     await page.locator("#pw-person-phone").fill("01000000001");
-    await page.locator("#pw-person-email").fill("learner@example.invalid");
+    await expect(page.locator("#pw-person-email")).toHaveCount(0);
     await page.locator("#pw-person-birthDate").fill("2000-01-02");
     await page.locator("#pw-person-address").fill("SYNTHETIC_ADDRESS");
     await page.locator("#pw-person-guardianName").fill("SYNTHETIC_GUARDIAN");
@@ -135,7 +171,7 @@ for (const mobile of [false, true]) {
       .locator("#pw-person-guardianRelationship")
       .fill("SYNTHETIC_RELATIONSHIP");
     await page.locator("#pw-person-startDate").fill("2026-09-01");
-    await page.locator("#pw-person-endDate").fill("2026-12-31");
+    await expect(page.locator("#pw-person-endDate")).toHaveCount(0);
     await savePerson(page);
     const learnerId = (await page
         .locator("[data-pw-person]")
@@ -152,19 +188,31 @@ for (const mobile of [false, true]) {
       .locator('#oe-edit-form [name="programId"]')
       .selectOption(firstProgramId);
     await page.getByRole("button", { name: "등록 저장", exact: true }).click();
-    await expect(page.locator("[data-oe-enrollment]")).toContainText(
+    await expect(page.locator("#oe-edit-form")).toHaveCount(0);
+    const enrollment = api.snapshots.get(projects.a)!.enrollments[0];
+    const programTitle = api.snapshots.get(projects.a)!.programs
+      .find((row) => row.id === firstProgramId)!.data.title;
+    expect(enrollment.data).toMatchObject({ learnerId, programId: firstProgramId });
+    await expectLearnerEnrollment(
+      page,
       "SYNTHETIC_LEARNER",
+      enrollment.id,
+      programTitle,
     );
     await goTo(page, "구매·물품");
-    await expect(page.locator("#oi-new-movement")).toBeEnabled();
-    await page.locator("#oi-new-movement").click();
-    await expect(
-      page.locator(`#oi-movement-learnerId option[value="${learnerId}"]`),
-    ).toHaveText(`SYNTHETIC_LEARNER · ${institutionNumber}`);
-    page.once("dialog", (dialog) => dialog.accept());
-    await page.locator('[data-oi-cancel="movement"]').click();
+    await expectInventoryRecipient(page, "SYNTHETIC_LEARNER", institutionNumber);
+    // Existing values from before the simplified learner form remain stored,
+    // although these two fields are intentionally no longer rendered.
+    const existingPerson = api.peopleSnapshots
+      .get(projects.a)!.people.find((row) => row.id === learnerId)!;
+    existingPerson.data.email = "learner@example.invalid";
+    existingPerson.data.endDate = "2026-12-31";
+    await page.reload();
+    await chooseProject(page, projects.a);
     await goTo(page, "교육생");
     await page.locator(`[data-pw-edit="${learnerId}"]`).click();
+    await expect(page.locator("#pw-person-email")).toHaveCount(0);
+    await expect(page.locator("#pw-person-endDate")).toHaveCount(0);
     await expect(page.locator("#pw-person-address")).toHaveValue(
       "SYNTHETIC_ADDRESS",
     );
@@ -182,21 +230,75 @@ for (const mobile of [false, true]) {
     await expect(person(page, learnerId)).toContainText(
       "SYNTHETIC_GUARDIAN_UPDATED",
     );
-    await expect(person(page, learnerId)).toContainText(institutionNumber);
+    await page.locator(`[data-pw-edit="${learnerId}"]`).click();
+    await expect(page.getByLabel("교육생 정보 수정", { exact: true })).toContainText(
+      institutionNumber,
+    );
+    for (const [field, value] of Object.entries({
+      phone: "01000000001",
+      birthDate: "2000-01-02",
+      address: "SYNTHETIC_ADDRESS",
+      guardianPhone: "01000000002",
+      guardianRelationship: "SYNTHETIC_RELATIONSHIP",
+      startDate: "2026-09-01",
+    })) {
+      await expect(page.locator(`#pw-person-${field}`)).toHaveValue(value);
+    }
+    await page.locator("#pw-person-close").click();
     await goTo(page, "수강배정");
-    await expect(page.locator("[data-oe-enrollment]")).toContainText(
+    await expectLearnerEnrollment(
+      page,
       "SYNTHETIC_LEARNER_RENAMED",
+      enrollment.id,
+      programTitle,
     );
     await goTo(page, "구매·물품");
-    await page.locator("#oi-new-movement").click();
-    await expect(
-      page.locator(`#oi-movement-learnerId option[value="${learnerId}"]`),
-    ).toHaveText(`SYNTHETIC_LEARNER_RENAMED · ${institutionNumber}`);
+    await expectInventoryRecipient(
+      page,
+      "SYNTHETIC_LEARNER_RENAMED",
+      institutionNumber,
+    );
     expect(api.snapshots.get(projects.a)!.learners).toHaveLength(1);
+    expect(api.inventoryReads).toEqual(
+      expect.arrayContaining([
+        {
+          actorId: actors.a,
+          projectId: projects.a,
+          recipients: [{
+            id: learnerId,
+            name: "SYNTHETIC_LEARNER",
+            institutionNumber,
+            qrToken: null,
+            qrRevision: 0,
+          }],
+        },
+        {
+          actorId: actors.a,
+          projectId: projects.a,
+          recipients: [{
+            id: learnerId,
+            name: "SYNTHETIC_LEARNER_RENAMED",
+            institutionNumber,
+            qrToken: null,
+            qrRevision: 0,
+          }],
+        },
+      ]),
+    );
     expect(api.peopleCalls[1].command).toMatchObject({
       type: "savePerson",
       expectedRevision: 1,
       expectedBaseRevision: 1,
+      data: {
+        email: "learner@example.invalid",
+        endDate: "2026-12-31",
+      },
+    });
+    expect(api.peopleSnapshots.get(projects.a)!.people[0].data).toMatchObject({
+      name: "SYNTHETIC_LEARNER_RENAMED",
+      guardianName: "SYNTHETIC_GUARDIAN_UPDATED",
+      email: "learner@example.invalid",
+      endDate: "2026-12-31",
     });
     expect(api.unexpected).toEqual([]);
   });

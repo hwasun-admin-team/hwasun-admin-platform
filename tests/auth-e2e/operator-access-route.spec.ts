@@ -26,7 +26,15 @@ async function applyChange(page: Page, userId: string, action: "appoint" | "demo
 
 async function freshAccess(page: Page, action: "focus" | "reload") {
   if (action === "reload") await page.reload();
-  else await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  else {
+    // A real return to the account screen occurs after its initial checks settle;
+    // focus during that initial load is intentionally ignored by the app.
+    for (const id of ["reload-data", "ae-refresh"]) {
+      const control = page.locator(`#${id}`);
+      if (await control.count()) await expect(control).toBeEnabled();
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  }
 }
 
 async function noHorizontalOverflow(page: Page) {
@@ -234,8 +242,10 @@ for (const mobile of [false, true]) {
       await expect(page.locator("#project-select")).toHaveValue(ids.project);
       await expect(page.locator(".account-state")).not.toContainText("직원");
       await goTo(page, "구매·물품");
-      await expect(page.locator("#operations-inventory")).toContainText("SYNTHETIC_LOAN_ITEM");
-      await expect(page.locator("#oi-new-item")).toBeEnabled();
+      await expect(page.locator("#operations-inventory .si-table-wrap")).toContainText("SYNTHETIC_LOAN_ITEM");
+      await expect(page.getByRole("button", { name: "물품 등록", exact: true })).toBeEnabled();
+      await expect(page.getByRole("tab", { name: /QR 배부/ })).toBeEnabled();
+      expect(api.reads).toContainEqual({ kind: "portal_inventory_read_v1", actor: ids.staff, projectId: ids.project });
       await openPermissions(page);
       await expect(operator(page, ids.staff)).toBeVisible();
       await expect(partialAccount(page, ids.staff)).toHaveCount(0);
@@ -252,7 +262,8 @@ for (const mobile of [false, true]) {
       await expect(page.locator("#app")).not.toContainText("SYNTHETIC_READ_ONLY_STAFF");
       await page.goto("/?view=operations-inventory");
       await expect(page.locator("#app")).not.toContainText("SYNTHETIC_LOAN_ITEM");
-      await expect(page.locator("#oi-new-item, #oi-new-movement, #oi-new-purchase")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "물품 등록", exact: true })).toHaveCount(0);
+      await expect(page.locator(".si-table-wrap, .si-recipient-list, .si-tabs")).toHaveCount(0);
       await page.goto("/?view=people-learners");
       await expect(page.locator("[data-pw-person], #pw-new")).toHaveCount(0);
       expect(api.accounts.get(ids.staff)).toMatchObject({ kind: "staff", status: "active", permissions: accessFixturePermissions() });

@@ -20,6 +20,7 @@ import type {
   PeopleReceipt,
   PeopleSnapshot,
 } from "../src/people-types";
+import type { InventorySnapshot } from "../src/smart-inventory-types";
 
 const origin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
 export const actors = {
@@ -119,6 +120,11 @@ export async function mockPeopleOperations(page: Page) {
       command: PeopleCommand;
     }[] = [];
   const reads: { kind: "people" | "operations"; projectId: string }[] = [];
+  const inventoryReads: {
+    actorId: string;
+    projectId: string;
+    recipients: InventorySnapshot["recipients"];
+  }[] = [];
   const receipts = new Map<
     string,
     { signature: string; receipt: OpsReceipt | PeopleReceipt }
@@ -238,7 +244,8 @@ export async function mockPeopleOperations(page: Page) {
     const opsRPC =
       path === "/rest/v1/rpc/portal_operations_read" ||
       path === "/rest/v1/rpc/portal_operations_command";
-    if (peopleRPC || opsRPC) {
+    const inventoryRead = path === "/rest/v1/rpc/portal_inventory_read_v1";
+    if (peopleRPC || opsRPC || inventoryRead) {
       const body = request.postDataJSON(),
         projectId = String(body.p_project_id),
         actor = String(body.p_expected_actor_id);
@@ -255,6 +262,62 @@ export async function mockPeopleOperations(page: Page) {
         );
       const snapshot = snapshots.get(projectId)!,
         directory = peopleSnapshots.get(projectId)!;
+      if (inventoryRead) {
+        // Project the current shared learner IDs, never a second static directory.
+        // Inventory receives only the permitted name/number, not contact details.
+        const operations = structuredClone(snapshot);
+        operations.programs = [];
+        operations.enrollments = [];
+        operations.learners = operations.learners.map((row) => ({
+          ...row,
+          data: {
+            ...row.data,
+            phone: "",
+            guardianName: "",
+            guardianPhone: "",
+            notes: "",
+          },
+        }));
+        const recipients = snapshot.learners
+          .filter((row) => row.data.status === "active")
+          .map((row) => ({
+            id: row.id,
+            name: row.data.name,
+            institutionNumber: row.data.institutionNumber,
+            qrToken: null,
+            qrRevision: 0,
+          }));
+        const result: InventorySnapshot = {
+          contractVersion: "smart-inventory-1",
+          projectId,
+          actorId: actor,
+          revision: 0,
+          permissions: { read: true, write: true, recipients: true },
+          operations,
+          itemMetadata: [],
+          recipients,
+          transactions: [
+            ...operations.purchases.map((record) => ({
+              entity: "purchase" as const,
+              record,
+              voided: false,
+              priceKnown: record.data.lines.map(() => true),
+            })),
+            ...operations.movements.map((record) => ({
+              entity: "movement" as const,
+              record,
+              voided: false,
+            })),
+          ],
+          events: [],
+        };
+        inventoryReads.push({
+          actorId: actor,
+          projectId,
+          recipients: structuredClone(recipients),
+        });
+        return ok(result).catch(() => {});
+      }
       if (path.endsWith("_read")) {
         reads.push({ kind: peopleRPC ? "people" : "operations", projectId });
         const result = structuredClone(peopleRPC ? directory : snapshot);
@@ -478,6 +541,7 @@ export async function mockPeopleOperations(page: Page) {
     calls,
     peopleCalls,
     reads,
+    inventoryReads,
     unexpected,
     deny() {
       denied = true;

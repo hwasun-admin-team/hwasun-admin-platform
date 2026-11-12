@@ -413,6 +413,7 @@ operations.subscribe(() => {
     educationOperations.clearPrivate();
     inventoryOperations.clearPrivate();
   }
+  refreshEducationDraftContext("출결");
 });
 people.subscribe(() => {
   if (people.state().phase === "denied") {
@@ -422,7 +423,16 @@ people.subscribe(() => {
     inventoryOperations.clearPrivate();
     peopleWorkspace.clearPrivate();
   }
+  refreshEducationDraftContext("상담·지원");
 });
+function refreshEducationDraftContext(page: "출결" | "상담·지원") {
+  if (tab !== page || !connected || loadingData || authBusy) return;
+  const host = document.querySelector<HTMLElement>(page === "출결" ? "#attendance-plan" : "#support-plan");
+  if (!host) return;
+  host.outerHTML = page === "출결" ? attendancePlan.view() : supportPlan.view();
+  if (page === "출결") attendancePlan.bind(app);
+  else supportPlan.bind(app);
+}
 let accessRecheckQueued = false;
 let lastAutomaticAccess = "";
 let lastFullOperatorScope = "";
@@ -492,6 +502,8 @@ const isManagementPage = (page = tab) => ["프로젝트 권한 안내", "사용�
 const isOrganizationPage = (page = tab) => ["기관·조직", "기관·기준정보"].includes(page);
 const needsDirectoryContext = () => isOrganizationPage() && connected && cloud?.role === "coordinator";
 const needsReviewDirectoryContext = () => isManagementPage() && connected && cloud?.role === "coordinator" && !cloud.accountAccess;
+const needsDraftLedgerContext = () => tab === "출결" && connected && !!cloud && !cloud.accountAccess;
+const needsDraftDirectoryContext = () => tab === "상담·지원" && connected && !!cloud && !cloud.accountAccess;
 const isTeacherAccount = () => cloud?.accountAccess?.mode === "instructor";
 const isManagedDocumentPage = () => !!cloud?.accountAccess && (tab === foundationPage || isDocumentPage(tab));
 const isTeacherProgramsPage = () => isTeacherAccount() && !["내 계정", "계정 생성", "프로젝트 권한 안내"].includes(tab) && !isManagedDocumentPage() && accessRouteAllowed(cloud!.accountAccess!, tab);
@@ -993,9 +1005,9 @@ async function reload() {
       if (!cloud.accountAccess || cloud.accountAccess.permissions.documents.read) foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
       else foundationLibrary.disconnect();
       if (!isTeacherAccount()) {
-        operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() && tab !== "구매·물품" || needsDirectoryContext() || needsReviewDirectoryContext());
+        operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() && tab !== "구매·물품" || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftLedgerContext());
         smartInventory.connect({ userId: cloud.userId, projectId: cloud.projectId }, tab === "구매·물품" && !!currentPermissions()?.inventory.read);
-        people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext());
+        people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftDirectoryContext());
         peopleLifecycle.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext());
       }
       accountAccess.connectActor(cloud.userId, false);
@@ -1195,6 +1207,8 @@ function bind() {
   if (tab === "예산 작업실") bindBudgetWorkspace(render);
   if (tab === "시간표" && isLegacyPlanning()) bindTimetable(render);
   if (tab === "교육과정" && isLegacyPlanning()) bindCurriculum(render);
+  if (cloud && needsDraftLedgerContext()) operations.connect({ userId: cloud.userId, projectId: cloud.projectId });
+  if (cloud && needsDraftDirectoryContext()) people.connect({ userId: cloud.userId, projectId: cloud.projectId });
   if (isOperationsPage()) {
     if (cloud && connected && tab !== "구매·물품") operations.connect({ userId: cloud.userId, projectId: cloud.projectId });
     if (isPeoplePage()) {
