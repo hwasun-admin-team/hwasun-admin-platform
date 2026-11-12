@@ -32,7 +32,14 @@ export class StructuredJournal {
     if (this.context.key !== next.key) this.clear();
     this.context = next; this.root = root; this.render();
   }
-  refreshContext() { if (this.root?.isConnected) { const next = this.getContext(); if (JSON.stringify(next) !== JSON.stringify(this.context)) this.mount(this.root); } }
+  refreshContext() {
+    const next = this.getContext(), root = this.root;
+    const changed = JSON.stringify(next) !== JSON.stringify(this.context);
+    // Scope changes and denied access must purge drafts even on another screen.
+    if (this.context.key !== next.key) this.clear();
+    this.context = next;
+    if (changed && root?.isConnected) { this.root = root; this.render(); }
+  }
   private status(text: string) { const output = this.root?.querySelector<HTMLElement>(".sj-status"); if (output) output.textContent = text; }
   private sessionSheet(c: Content, n: number): string {
     const p = this.program()?.data;
