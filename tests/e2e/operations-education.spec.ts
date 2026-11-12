@@ -47,7 +47,7 @@ async function setup(page: Page, mode: "ready" | "disconnected" = "ready") {
         state.phase = "ready"; state.snapshot = structuredClone(snapshot); state.busy = false; state.mutationOutcome = "saved"; delete state.pendingRequestId; state.message = "저장 확인"; emit(); return true;
       },
     };
-    const root = document.createElement("section"); document.body.replaceChildren(root);
+    const root = document.createElement("section"); root.id = "operations-education"; document.body.replaceChildren(root);
     const workspace = new EducationOperationsWorkspace(port);
     Object.assign(fixture, { workspace, root, emit, show(page: EducationOperationsPage) { root.innerHTML = workspace.view(page); workspace.mount(root, page); } });
     (window as unknown as FixtureWindow).educationOperationsFixture = fixture;
@@ -165,4 +165,71 @@ test("uncertain saves expose a private-safe retry and access loss clears drafts 
   await expect(page.locator(".operations-education")).not.toContainText("SYNTHETIC_PRIVATE_DRAFT");
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).educationOperationsFixture.workspace.hasPendingWork)).toBe(false);
   await expect(page.locator("#oe-edit-form")).toHaveCount(0);
+});
+
+test("the linked timetable retains the weekday-room form and edits the same program", async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).educationOperationsFixture;
+    fixture.snapshot.programs[0].data.title = "SYNTHETIC_MATRIX_PROGRAM";
+    fixture.snapshot.programs[0].data.instructorName = "SYNTHETIC_LINKED_TEACHER";
+    fixture.snapshot.programs[0].data.capacity = null;
+    fixture.state.snapshot = structuredClone(fixture.snapshot);
+    fixture.emit();
+  });
+  await show(page, "시간표");
+  const matrix = page.locator(".oe-weekly-table");
+  await expect(matrix.getByRole("columnheader", { name: "월요일", exact: true })).toHaveCount(1);
+  await expect(matrix.getByRole("columnheader", { name: "금요일", exact: true })).toHaveCount(1);
+  await expect(matrix.getByRole("rowheader", { name: "점심시간", exact: true })).toHaveCount(1);
+  const cards = matrix.locator('[data-oe-timetable-program="77000000-0000-4000-8000-000000000001"]');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toHaveText("SYNTHETIC_MATRIX_PROGRAM");
+  await expect(programRow(page)).toContainText("7명 (기본)");
+  expect(await page.locator(".oe-weekly-scroll").evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await expect(page.locator(".oe-program-table code")).toHaveCount(0);
+  await expect(page.locator(".oe-program-table th[scope=col]").filter({ hasText: /^학기$/ })).toHaveCount(0);
+  await cards.first().getByRole("button").click();
+  await expect(page.locator('[name="capacity"]')).toHaveValue("7");
+  await page.locator('[name="room"]').fill("강의실1");
+  await page.getByRole("button", { name: "수정 저장", exact: true }).click();
+  await expect(matrix.locator('[data-weekly-day="1"][data-weekly-room="강의실 1"][data-weekly-period="1"]')).toContainText("SYNTHETIC_MATRIX_PROGRAM");
+  expect(await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).educationOperationsFixture;
+    const saved = fixture.calls[0].command;
+    return saved.type === "save" && saved.id === "77000000-0000-4000-8000-000000000001"
+      && saved.entity === "program" && saved.data.capacity === 7;
+  })).toBe(true);
+
+  await setup(page, "disconnected");
+  await show(page, "시간표");
+  await expect(page.locator(".oe-program-table")).toContainText("확인 전 / 7명");
+  await expect(page.locator(".oe-weekly-table [data-oe-edit]")).toHaveCount(0);
+  await expect(page.locator(".oe-program-table")).not.toContainText("원본 대조용");
+});
+
+test("weekly subject typography prints as one complete B4 landscape page", async ({ page }) => {
+  await setup(page, "disconnected");
+  await show(page, "시간표");
+  await expect(page.locator(".oe-weekly-table caption")).toHaveText("2026-2학기 전체 시간표");
+  await expect(page.getByRole("button", { name: "B4 인쇄", exact: true })).toBeVisible();
+  const module = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const bytes = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+  const loading = module.getDocument({ data: new Uint8Array(bytes), disableFontFace: true });
+  try {
+    const pdf = await loading.promise;
+    expect(pdf.numPages).toBe(1);
+    const printed = await pdf.getPage(1);
+    expect(Math.abs(printed.view[2] - 364 * 72 / 25.4)).toBeLessThan(1);
+    expect(Math.abs(printed.view[3] - 257 * 72 / 25.4)).toBeLessThan(1);
+    const content = await printed.getTextContent();
+    const text = content.items.map(item => "str" in item ? item.str : "").join("").replace(/\s/g, "");
+    expect(text).toContain("2026-2학기전체시간표");
+    expect(text).toContain("월요일");
+    expect(text).toContain("금요일");
+    expect(text).toContain("5교시");
+    expect(text).not.toContain("목록검색");
+  } finally {
+    await loading.destroy();
+  }
 });

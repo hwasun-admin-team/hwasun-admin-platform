@@ -1,0 +1,41 @@
+#structured-journal { min-width:0; color:#193b46; }
+.sj-heading h1 { margin:0; font-size:2rem; }.sj-status { padding:.8rem 1rem; background:#eaf3ed; border-left:4px solid #7ba58f; }
+.sj-controls,.sj-print-actions,.sj-submit-actions { display:flex; flex-wrap:wrap; gap:.7rem; margin:1rem 0; align-items:end; }
+.sj-controls label,.sj-editors label { display:flex; flex-direction:column; gap:.3rem; font-weight:650; min-width:0; }
+.sj-controls select { max-width:100%; min-width:0; }.sj-controls label:first-child { flex:1 1 260px; }
+.sj-editors { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1rem; }
+.sj-editors fieldset { min-width:0; border:1px solid #b9d0c7; border-radius:8px; padding:1rem; display:grid; gap:.8rem; }
+.sj-editors textarea { width:100%; font:10pt/1.5 "Malgun Gothic",sans-serif!important; resize:none; overflow:auto; max-width:100%; }
+.sj-editors small,.sj-lock-note,.sj-print-note { font-size:.8rem; font-weight:400; color:#4a6870; }
+.sj-photo-controls { display:grid; gap:.7rem; }.sj-photo-controls input { width:100%; min-width:0; font-size:.8rem; }
+.sj-preview-viewport { width:min(100%,718px); aspect-ratio:190 / 277; position:relative; margin:1rem auto; }
+.sj-preview-viewport > .sj-a4 { position:absolute; inset:0 auto auto 0; transform:scale(var(--sj-scale,1)); transform-origin:top left; box-shadow:0 1px 8px #193b4622; }
+.sj-a4,.sj-a4 * { box-sizing:border-box; }
+.sj-a4 { width:190mm; height:277mm; padding:4mm; background:white; color:#111; font:9pt/1.2 "Malgun Gothic",sans-serif; display:flex; flex-direction:column; gap:5mm; }
+.sj-a4 h2,.sj-a4 h3,.sj-a4 p,.sj-a4 dl,.sj-a4 dd { margin:0; }
+.sj-session { height:130mm; flex:0 0 130mm; border:.3mm solid #333; overflow:hidden; }
+.sj-form-heading { height:12mm; display:flex; align-items:center; justify-content:space-between; border-bottom:.2mm solid #555; }
+.sj-form-heading h3 { flex:1; text-align:center; font-size:17pt; font-weight:800; }.sj-form-heading > div { width:53mm; height:100%; border-left:.2mm solid #555; text-align:center; font-size:7pt; line-height:1.3; }.sj-form-heading span { color:#555; }
+.sj-meta { height:24mm; display:grid; grid-template-columns:21mm 1fr 16mm 1fr; grid-template-rows:repeat(4,6mm); }
+.sj-meta dt,.sj-meta dd { min-width:0; display:flex; align-items:center; padding:0 1mm; border-bottom:.2mm solid #777; border-right:.2mm solid #777; overflow-wrap:anywhere; font-size:8pt; }
+.sj-meta dt { background:#eee; font-weight:700; }.sj-meta dd { font-size:7.5pt; }.sj-topic { height:9mm; display:grid; grid-template-columns:21mm 1fr; border-bottom:.2mm solid #777; align-items:center; }.sj-topic b { padding-left:1mm; }.sj-topic span { white-space:pre-wrap; overflow-wrap:anywhere; font-size:9pt; }
+.sj-photo-label { height:4mm; font-size:8pt; text-align:center; background:#eee; }.sj-photos { display:flex; justify-content:center; gap:4mm; height:40mm; }.sj-photo { width:80mm; height:40mm; flex:0 0 80mm; border:.2mm solid #777; display:flex; align-items:center; justify-content:center; color:#687779; text-align:center; font-size:8pt; }.sj-photo img { display:block; width:100%; height:100%; object-fit:contain; }
+.sj-writing { display:grid; grid-template-columns:21mm 1fr; grid-template-rows:19mm 9mm; }.sj-writing b { font-size:8pt; padding:1mm; border-right:.2mm solid #777; border-bottom:.2mm solid #777; background:#eee; }.sj-writing > div { padding:1mm; white-space:pre-wrap; overflow-wrap:anywhere; font:9pt/3.7mm "Malgun Gothic",sans-serif; border-bottom:.2mm solid #777; }
+.sj-session footer { height:6mm; text-align:right; padding:1mm 2mm; font-size:7pt; color:#235644; }
+.sj-output { display:none; }.sj-cover { padding:17mm 12mm; gap:10mm; }.sj-cover h2 { text-align:center; font-size:24pt; }.sj-cover dl { display:grid; grid-template-columns:40mm 1fr; border-top:.3mm solid #333; border-left:.3mm solid #333; }.sj-cover dt,.sj-cover dd { padding:8mm 3mm; border-right:.3mm solid #333; border-bottom:.3mm solid #333; }.sj-cover dt { font-weight:700; background:#eee; }.sj-cover ol { line-height:1.7; }.sj-cover > p { font-size:9pt; }
+.document-raw-files { margin-top:2rem; border-top:1px solid #cad8d6; padding-top:1rem; }.document-raw-files > summary { cursor:pointer; font-weight:700; margin-bottom:1rem; }
+@media(max-width:700px) { .sj-editors { grid-template-columns:minmax(0,1fr); } }
+@page structured-journal-a4 { size:210mm 297mm!important; margin:10mm!important; }
+@media print {
+ body[data-sj-print] { page:structured-journal-a4; margin:0; background:white; }
+ body[data-sj-print] #app > :not(.workspace-shell),body[data-sj-print] .workspace-shell > :not(.workspace-surface),body[data-sj-print] .workspace-surface > :not(#main),body[data-sj-print] #main > :not(#document-workroom),body[data-sj-print] #document-workroom > :not(#structured-journal),body[data-sj-print] #structured-journal > :not(.sj-output) { display:none!important; }
+ body[data-sj-print] #app,body[data-sj-print] .workspace-shell,body[data-sj-print] .workspace-surface,body[data-sj-print] #main,body[data-sj-print] #document-workroom,body[data-sj-print] #structured-journal { display:block!important; margin:0!important; padding:0!important; width:auto; max-width:none; min-height:0; border:0; }
+ body[data-sj-print] .sj-output { display:block!important; }
+ body[data-sj-print] .sj-a4 { page:structured-journal-a4; margin:0; break-after:page; break-inside:avoid; box-shadow:none; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+ body[data-sj-print] .sj-a4:last-child { break-after:auto; }
+ body[data-sj-print] .sj-six-page { page:structured-journal-a4; width:190mm; height:277mm; display:grid; grid-template-columns:repeat(2,95mm); grid-template-rows:repeat(3,92.3mm); break-after:page; break-inside:avoid; }
+ body[data-sj-print] .sj-six-page:last-child { break-after:auto; }
+ body[data-sj-print] .sj-six-cell { position:relative; width:95mm; height:92.3mm; overflow:hidden; }
+ body[data-sj-print] .sj-six-cell > .sj-a4 { position:absolute; left:18mm; top:2mm; transform:scale(.31); transform-origin:top left; break-after:auto; }
+}
+.sj-cover ol { display:grid; grid-template-columns:1fr 1fr; column-gap:7mm; margin:0; padding-left:6mm; }

@@ -2,6 +2,8 @@ import type { OpsCommand, OpsEnrollment, OpsEntityMap, OpsLearner, OpsProgram, O
 import { enrolledCount, parseOpsCommand, sourcePrograms } from "./operations-model";
 import { providedProgramSource } from "./foundation-program-source";
 import type { AccessPermissions } from "./account-access-types";
+import { defaultClassCapacity, weeklyTimetable } from "./operations-timetable";
+import { curriculumDashboard, specialProgram, programVenue, timeBand, type Engagement } from "./curriculum-presentation";
 import "./operations-education.css";
 
 export type EducationOperationsPage = "교육과정" | "교육생" | "수강배정" | "시간표";
@@ -31,7 +33,7 @@ export class EducationOperationsWorkspace {
   private day = "";
   private active = "all";
   private lastProject = "";
-  constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null }) {
+  constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null; engagement?: () => ReadonlyMap<string, Engagement> | null }) {
     port.subscribe(() => {
       const state = port.state();
       if (state.snapshot && this.lastProject && state.snapshot.projectId !== this.lastProject) this.resetPrivate();
@@ -76,7 +78,7 @@ export class EducationOperationsWorkspace {
       && (!this.day || row.data.weekday === Number(this.day))
       && (this.page === "시간표" ? row.data.active : this.active === "all" || row.data.active === (this.active === "active"))
       && (!search || [row.data.title, row.data.category, row.data.room, row.data.instructorName, row.data.sourceId || ""].join(" ").toLocaleLowerCase("ko-KR").includes(search)))
-      .sort((a, b) => a.data.weekday - b.data.weekday || a.data.startTime.localeCompare(b.data.startTime) || a.data.room.localeCompare(b.data.room, "ko") || a.data.title.localeCompare(b.data.title, "ko") || a.id.localeCompare(b.id));
+      .sort((a, b) => Number(specialProgram(a.data)) - Number(specialProgram(b.data)) || a.data.weekday - b.data.weekday || a.data.startTime.localeCompare(b.data.startTime) || a.data.room.localeCompare(b.data.room, "ko") || a.data.title.localeCompare(b.data.title, "ko") || a.id.localeCompare(b.id));
   }
   private content(): string {
     const state = this.port.state(), ready = this.verified(state), draft = this.currentDraft();
@@ -96,12 +98,38 @@ export class EducationOperationsWorkspace {
       <p class="oe-footnote">시간표의 요일·시간은 프로그램 편성입니다. 승인된 학사일정 확인 전 실제 수업 회차를 생성하지 않으며 출석 인정·이수·강사료를 자동 계산하지 않습니다.</p>${["교육과정", "시간표"].includes(this.page) ? `<p class="oe-footnote"><a href="?view=${this.page === "시간표" ? "timetable" : "curriculum"}&amp;tool=browser">기존 강의 서식·브라우저 도구 열기</a> · 별도 브라우저 저장 도구이며 공동 원장으로 자동 이동하지 않습니다.</p>` : ""}`;
   }
   private filters(status = false): string {
-    return `<div class="oe-filters"><label>목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="이름·프로그램·기관 번호 검색"></label>${["교육과정", "시간표"].includes(this.page) ? `<label>학년도<input id="oe-year" type="number" min="1900" max="2200" value="${escape(this.year)}"></label><label>학기<select id="oe-semester"><option value="">전체</option><option value="1" ${this.semester === "1" ? "selected" : ""}>1학기</option><option value="2" ${this.semester === "2" ? "selected" : ""}>2학기</option></select></label><label>요일<select id="oe-day"><option value="">전체</option>${weekdays.slice(1).map((day, index) => `<option value="${index + 1}" ${this.day === String(index + 1) ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>${status ? `<label>활성 설정<select id="oe-active"><option value="all" ${this.active === "all" ? "selected" : ""}>전체</option><option value="active" ${this.active === "active" ? "selected" : ""}>활성</option><option value="inactive" ${this.active === "inactive" ? "selected" : ""}>비활성 이력</option></select></label>` : ""}` : ""}</div>`;
+    return `<div class="oe-filters"><label>목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="${["교육과정", "시간표"].includes(this.page) ? "과목명·분야·강사 검색" : "이름·프로그램 검색"}"></label>${["교육과정", "시간표"].includes(this.page) ? `<label>학년도<input id="oe-year" type="number" min="1900" max="2200" value="${escape(this.year)}"></label><label>학기<select id="oe-semester"><option value="">전체</option><option value="1" ${this.semester === "1" ? "selected" : ""}>1학기</option><option value="2" ${this.semester === "2" ? "selected" : ""}>2학기</option></select></label><label>요일<select id="oe-day"><option value="">전체</option>${weekdays.slice(1).map((day, index) => `<option value="${index + 1}" ${this.day === String(index + 1) ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>${status ? `<label>활성 설정<select id="oe-active"><option value="all" ${this.active === "all" ? "selected" : ""}>전체</option><option value="active" ${this.active === "active" ? "selected" : ""}>활성</option><option value="inactive" ${this.active === "inactive" ? "selected" : ""}>비활성 이력</option></select></label>` : ""}` : ""}</div>`;
   }
   private programTable(ready: boolean): string {
     const rows = this.selectedPrograms(), all = this.programRows(), snapshot = this.port.state().snapshot;
-    const provenance = !ready ? `<p class="oe-provenance">${escape(providedProgramSource.provenance.label)} · 제공 revision ${escape(providedProgramSource.provenance.revision)} · 원본 ${all.length}개 · 활성 ${all.filter(row => row.data.active).length}개 · 비활성 ${all.filter(row => !row.data.active).length}개. 실제 수업 실시를 뜻하지 않습니다.</p>` : "";
-    return `<section class="oe-card"><div class="oe-list-heading"><h2>${this.page === "시간표" ? "프로그램에서 연결한 편성" : ready ? "등록된 교육프로그램" : "제공된 2학기 프로그램 원본"}</h2><span>${rows.length}개 표시 / ${all.length}개 ${ready ? "등록" : "원본"}</span></div>${provenance}${this.filters(this.page === "교육과정")}<div class="oe-table-scroll" tabindex="0" aria-label="교육프로그램 요약 표"><table class="oe-program-table"><caption>${this.page === "시간표" ? "활성 프로그램의 요일·시간 편성과 수강배정" : "교육프로그램별 한 줄 요약"}</caption><thead><tr><th scope="col">프로그램·분야</th><th scope="col">학기</th><th scope="col">요일·시간·지정일</th><th scope="col">강의실</th><th scope="col">담당 강사</th><th scope="col">배정 / 정원</th><th scope="col">활성 설정</th><th scope="col">수정</th></tr></thead><tbody>${rows.map(row => `<tr data-oe-program="${escape(row.id)}" ${row.preview ? 'data-source-preview="true"' : ""}><th scope="row">${escape(row.data.title)}<small>${escape(row.data.category || "분야 미입력")}</small><code>${escape(row.data.sourceId || row.id)}</code></th><td>${row.data.academicYear}년 ${row.data.semester}학기</td><td>${weekdays[row.data.weekday]}요일 ${escape(row.data.startTime)}–${escape(row.data.endTime)}<small>${row.data.scheduleMode === "specific_dates" ? `지정 날짜만 · ${escape(row.data.sessionDates.join(", "))}` : "요일 편성 · 회차 미확정"}</small></td><td>${escape(row.data.room || "미입력")}</td><td>${escape(row.data.instructorName || "미연결")}</td><td>${ready && snapshot ? enrolledCount(snapshot, row.id) : "—"} / ${row.data.capacity === null ? "근거 확인 전" : row.data.capacity}</td><td>${row.data.active ? "활성" : "비활성 이력"}</td><td>${ready ? `<button type="button" data-oe-edit="program" data-oe-id="${escape(row.id)}" ${this.frozen() ? "disabled" : ""}>수정</button><small>저장 버전 ${row.revision}</small>` : "원본 대조용"}</td></tr>`).join("") || '<tr><td colspan="8">조건에 맞는 프로그램이 없습니다.</td></tr>'}</tbody></table></div></section>`;
+    const timetable = this.page === "시간표";
+    const showTerm = !this.year || !this.semester;
+    const columnCount = 7 + (showTerm ? 1 : 0) + (ready ? 1 : 0);
+    const provenance = !ready ? `<p class="oe-provenance">* ${escape(providedProgramSource.provenance.label)} · 전체 ${all.length}개 · 활성 ${all.filter(row => row.data.active).length}개 · 비활성 ${all.filter(row => !row.data.active).length}개. 배정 인원과 담당 강사는 공동 원장 조회 후 확인합니다.</p>` : "";
+    const timetableTitle = this.year && this.semester ? `${this.year}-${this.semester}학기 전체 시간표` : `${this.year ? this.year + "학년도 " : ""}${this.semester ? this.semester + "학기 " : ""}전체 시간표`;
+    const matrix = timetable ? weeklyTimetable(rows.map(row => ({
+      id: row.id, data: row.data,
+      editable: ready && !this.frozen(),
+    })), this.day, timetableTitle) : "";
+    const detailsOpen = timetable ? '<details class="oe-timetable-list"><summary>과목별 목록·수정</summary>' : "";
+    return `<section class="oe-card"><div class="oe-list-heading">${timetable ? "" : `<h2>${ready ? "등록된 교육프로그램" : "제공된 2학기 프로그램"}</h2>`}<span>${rows.length}개 표시 / ${all.length}개 ${ready ? "등록" : "제공"}</span></div>
+      ${this.filters(this.page === "교육과정")}${!timetable ? curriculumDashboard(rows, ready ? this.options?.engagement?.() ?? null : null) : ""}${timetable ? '<div class="oe-timetable-print-controls"><button type="button" id="oe-print-timetable">B4 인쇄</button></div>' : ""}${matrix}${detailsOpen}
+      <div class="oe-table-scroll" tabindex="0" aria-label="교육프로그램 요약 표"><table class="oe-program-table">
+        <caption>${timetable ? "활성 프로그램의 요일·시간 편성과 수강배정" : "교육프로그램별 한 줄 요약"}</caption>
+        <thead><tr><th scope="col">프로그램·분야</th>${showTerm ? '<th scope="col">학기</th>' : ""}<th scope="col">요일·시간·지정일</th><th scope="col" class="oe-band-column">시간대</th><th scope="col" class="oe-room-column">강의 장소</th><th scope="col">담당 강사</th><th scope="col">배정 / 정원</th><th scope="col">활성 설정</th>${ready ? '<th scope="col">수정</th>' : ""}</tr></thead>
+        <tbody>${rows.map((row, index) => `${specialProgram(row.data) && (index === 0 || !specialProgram(rows[index - 1].data)) ? `<tr class="oe-special-divider"><th colspan="${columnCount}">외부·특강 / 기타 연계 프로그램</th></tr>` : ""}<tr data-oe-program="${escape(row.id)}" ${row.preview ? 'data-source-preview="true"' : ""}>
+          <th scope="row">${escape(row.data.title)}<small>${escape(row.data.category || "분야 미입력")}</small></th>
+          ${showTerm ? `<td>${row.data.academicYear}년 ${row.data.semester}학기</td>` : ""}
+          <td>${weekdays[row.data.weekday]}요일 ${escape(row.data.startTime)}–${escape(row.data.endTime)}${row.data.scheduleMode === "specific_dates" ? `<small>지정 날짜만 · ${escape(row.data.sessionDates.join(", "))}</small>` : ""}</td>
+          <td class="oe-time-band">${timeBand(row.data)}</td><td class="oe-room-column">${escape(programVenue(row.data))}</td><td>${escape(row.data.instructorName || "강사 배정 전")}</td>
+          <td>${ready && snapshot ? enrolledCount(snapshot, row.id) : "확인 전"} / ${row.data.capacity ?? defaultClassCapacity}명${row.data.capacity === null ? " (기본)" : ""}</td>
+          <td>${row.data.active ? "활성" : "비활성"}</td>
+          ${ready ? `<td><button type="button" data-oe-edit="program" data-oe-id="${escape(row.id)}" ${this.frozen() ? "disabled" : ""}>수정</button><small>저장 버전 ${row.revision}</small></td>` : ""}
+        </tr>`).join("") || `<tr><td colspan="${columnCount}">조건에 맞는 프로그램이 없습니다.</td></tr>`}</tbody>
+      </table></div>${timetable ? "</details>" : ""}
+      ${rows.some(row => row.data.capacity === null) ? '<p class="oe-footnote">정원 미입력 과목은 기본 7명으로 표시합니다. 과목의 정원은 교육과정 수정 저장 시 적용됩니다.</p>' : ""}
+      ${provenance}
+    </section>`;
   }
   private learnerTable(snapshot: OpsSnapshot): string {
     const search = this.search.trim().toLocaleLowerCase("ko-KR");
@@ -127,7 +155,7 @@ export class EducationOperationsWorkspace {
         + this.input("startTime", "시작 시간", p.startTime, "time", "required") + this.input("endTime", "종료 시간", p.endTime, "time", "required") + this.input("room", "강의실", p.room, "text", 'maxlength="120"')
         + this.input("instructorName", "연결된 담당 강사", p.instructorName, "text", 'readonly placeholder="강사 명부에서 연결"')
         + '<p class="oe-wide oe-footnote">담당 강사는 명부의 고유번호로 연결합니다. 새 프로그램은 먼저 저장한 뒤 연결하세요. <button type="button" data-go="강사·계약">담당 강사 배정·변경</button></p>'
-        + this.input("capacity", "정원 · 승인 근거 확인 후 입력", p.capacity ?? "", "number", 'min="0" max="1000000" step="1" placeholder="미확정은 비워두기"')
+        + this.input("capacity", "정원 (기본 7명)", p.capacity ?? defaultClassCapacity, "number", 'min="0" max="1000000" step="1" placeholder="미확정은 비워두기"')
         + `<label>편성 방식<select name="scheduleMode" data-oe-field="scheduleMode"><option value="weekly" ${p.scheduleMode === "weekly" ? "selected" : ""}>요일 편성</option><option value="specific_dates" ${p.scheduleMode === "specific_dates" ? "selected" : ""}>지정 날짜만</option></select></label><label>활성 설정<select name="active" data-oe-field="active"><option value="true" ${p.active ? "selected" : ""}>활성</option><option value="false" ${!p.active ? "selected" : ""}>비활성 이력</option></select></label>`
         + this.textArea("sessionDates", "지정 날짜 · YYYY-MM-DD를 한 줄에 하나씩", p.sessionDates.join("\n"), 'placeholder="지정 날짜 방식일 때만 입력" maxlength="11000"')
         + this.textArea("notes", "편성 메모", p.notes, 'maxlength="2000"') + `<p class="oe-wide oe-footnote">원본 ID: <code>${escape(p.sourceId || "직접 등록 · 저장 후 기관 ID로 구분")}</code>. 요일 편성은 실제 수업 회차나 지급 시수가 아닙니다.</p>`;
@@ -161,7 +189,7 @@ export class EducationOperationsWorkspace {
       const record = id ? this.records(entity).find(value => value.id === id) : undefined;
       if (id && !record) return;
       const data: OpsProgram | OpsLearner | OpsEnrollment = record ? clone(record.data) : entity === "program"
-        ? { sourceId: null, title: "", category: "", academicYear: Number(this.year) || 2026, semester: this.semester === "1" ? 1 : 2, weekday: 1, startTime: "", endTime: "", room: "", active: true, scheduleMode: "weekly", sessionDates: [], capacity: null, instructorName: "", notes: "" }
+        ? { sourceId: null, title: "", category: "", academicYear: Number(this.year) || 2026, semester: this.semester === "1" ? 1 : 2, weekday: 1, startTime: "", endTime: "", room: "", active: true, scheduleMode: "weekly", sessionDates: [], capacity: defaultClassCapacity, instructorName: "", notes: "" }
         : entity === "learner" ? { institutionNumber: "", name: "", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" }
         : { learnerId: "", programId: "", assignedFrom: "", assignedTo: "", status: "active", notes: "" };
       this.drafts.set(key, { entity, id: id || crypto.randomUUID(), expectedRevision: record?.revision || 0, data, initial: JSON.stringify(data), requestId: "", submitted: "" } as Draft);
@@ -221,6 +249,7 @@ export class EducationOperationsWorkspace {
   }
   private bind() {
     const root = this.root!;
+    root.querySelector<HTMLButtonElement>("#oe-print-timetable")?.addEventListener("click", () => window.print());
     root.querySelector<HTMLButtonElement>("#oe-refresh")?.addEventListener("click", () => { this.notice = ""; void this.port.refresh(); });
     root.querySelector<HTMLButtonElement>("#oe-new")?.addEventListener("click", () => this.begin(entityForPage(this.page)));
     root.querySelectorAll<HTMLButtonElement>("[data-oe-edit]").forEach(button => button.onclick = () => this.begin(button.dataset.oeEdit as EducationEntity, button.dataset.oeId));
