@@ -1,3 +1,4 @@
+import { sourcePrograms as journalSourcePrograms } from "./operations-model";
 import { HrWorkspace } from './hr-workspace';
 import { SupabaseHrRepository } from './hr-repository';
 import { OperationsController } from "./operations-controller";
@@ -317,7 +318,17 @@ const documents = new DocumentWorkroom(cloud ? new SupabaseDocumentCloudReposito
   clearPrivateView();
   notice = "공동 보관함의 접근 권한을 확인하지 못해 문서를 닫았습니다. 로그인과 프로젝트 참여 권한을 확인해 주세요.";
   render();
-}, page => navigateWorkspace(page));
+}, page => navigateWorkspace(page), () => {
+  const scope = operations.selectedScope, state = operations.state();
+  const canReadJournal = ["coordinator", "developer"].includes(cloud?.role || "") && !!currentPermissions()?.programs.read;
+  const verified = connected && canReadJournal && scope?.userId === cloud?.userId && scope?.projectId === cloud?.projectId && state.phase === "ready" && !!state.snapshot;
+  // A temporary ledger recheck hides programs without changing draft ownership.
+  // Document disconnect still clears drafts on actor/project changes or access loss.
+  const draftScope = cloudMode && cloud?.userId && cloud.projectId && state.phase !== "denied" && (!connected || canReadJournal) ? `${cloud.userId}:${cloud.projectId}` : "nonpersonal-layout-preview";
+  return { key: draftScope, preview: !verified,
+    programs: verified ? state.snapshot!.programs : collaborationPreview || !cloudMode ? journalSourcePrograms().map((data, index) => ({ id: data.sourceId || `provided-${index}`, data })) : [],
+    canManagePhotos: collaborationPreview || !cloudMode || verified && !!currentPermissions()?.documents.write && cloud?.role === "coordinator" };
+});
 const hrWorkspace = new HrWorkspace(cloud ? new SupabaseHrRepository(cloud.client) : null);
 const isHrPage = (page = tab) => ["출장·복무", "출장·여비"].includes(page);
 const academicSchedule = new AcademicScheduleWorkspace();
@@ -338,6 +349,7 @@ const accountAccess = new AccountAccessController(cloud ? new SupabaseAccountAcc
 const accountEntryWorkspace = new AccountEntryWorkspace(accountAccess);
 const teacherProgramsWorkspace = new TeacherProgramsWorkspace(accountAccess);
 const operations = new OperationsController(cloud ? new SupabaseOperationsRepository(cloud.client) : null);
+operations.subscribe(() => documents.refreshJournalContext());
 const people = new PeopleController(cloud ? new SupabasePeopleRepository(cloud.client) : null, async scope => {
   if (!connected || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId || operations.selectedScope?.userId !== scope.userId || operations.selectedScope?.projectId !== scope.projectId) return;
   if (!await operations.refresh()) throw new Error("인물 정보는 저장했습니다. 연결 원장은 새로고침해 다시 확인해 주세요.");
@@ -354,7 +366,12 @@ function currentPermissions(): AccessPermissions | null {
 const peopleWorkspace = new PeopleWorkspace(people, operations, { lifecycle: peopleLifecycle, permissions: currentPermissions });
 const organizationWorkspace = new OrganizationWorkspace({ account: accountAccess, people, operations, lifecycle: peopleLifecycle });
 const operationsEvidence = cloud ? new SupabaseFoundationRepository(cloud.client) : null;
-const educationOperations = new EducationOperationsWorkspace(operations, { permissions: currentPermissions });
+const educationOperations = new EducationOperationsWorkspace(operations, { permissions: currentPermissions, engagement: () => {
+  const directory = people.state(), ledger = operations.state();
+  if (!currentPermissions()?.instructors.read || directory.phase !== "ready" || ledger.phase !== "ready" || !directory.snapshot || directory.snapshot.projectId !== ledger.snapshot?.projectId) return null;
+  return new Map(directory.snapshot.assignments.map(link => [link.programId, directory.snapshot!.people.find(person => person.id === link.instructorId && person.kind === "instructor")?.data.engagementType ?? "unspecified"]));
+} });
+people.subscribe(() => educationOperations.refreshPermissions());
 const inventoryOperations = new InventoryOperationsWorkspace(operations, {
   ocr: new BrowserReceiptOCR(),
   permissions: currentPermissions,
@@ -1112,7 +1129,7 @@ function bind() {
     };
   if (tab === "분야별 공동개발") bindWorkstreams(render);
   if (tab === "전자결재 체험") bindApprovalDemo(render);
-  if (isDocumentPage(tab)) { const host = document.querySelector<HTMLElement>("#document-workroom"); if (host) documents.mount(host); }
+  if (isDocumentPage(tab)) { if (cloud && connected && ["coordinator", "developer"].includes(cloud.role) && !isTeacherAccount() && currentPermissions()?.programs.read) operations.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#document-workroom"); if (host) documents.mount(host); }
   if (tab === leavePage) { const host = document.querySelector<HTMLElement>("#leave-workspace"); if (host) leaveWorkspace.mount(host); }
   if (tab === "예산 작업실") bindBudgetWorkspace(render);
   if (tab === "시간표" && isLegacyPlanning()) bindTimetable(render);
@@ -1124,6 +1141,7 @@ function bind() {
       const host = document.querySelector<HTMLElement>("#people-workspace");
       if (host) { peopleWorkspace.mount(host, peopleKind()); bindOperationsNavigation(host); }
     } else if (isOperationsEducation()) {
+      if (cloud && connected && currentPermissions()?.instructors.read) people.connect({ userId: cloud.userId, projectId: cloud.projectId });
       const host = document.querySelector<HTMLElement>("#operations-education");
       if (host) { educationOperations.mount(host, tab as "교육과정" | "교육생" | "수강배정" | "시간표"); bindOperationsNavigation(host); }
     } else {
