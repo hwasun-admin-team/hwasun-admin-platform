@@ -45,6 +45,7 @@ function transport(
   const getUser = vi.fn(async () => ({ data: { user }, error: null }));
   const client = {
     auth: { getUser },
+    rpc: vi.fn(async () => ({ data: null, error: { code: "42501" } })),
     from: (table: string) => {
       onTable(table);
       const response = responses.shift();
@@ -84,7 +85,7 @@ describe("business presentation claims in repository access checks", () => {
     },
   );
 
-  it("does not expose a server assignment until project membership is confirmed", async () => {
+  it("does not adopt presentation claims without membership or an approved business account", async () => {
     const { repository } = transport(
       [success([])],
       serverUser({ p1: { role: "director" } }),

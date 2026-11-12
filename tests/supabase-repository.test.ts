@@ -10,6 +10,7 @@ import { seed } from "../src/model";
 function transport(responses: unknown[]) {
   const calls: { table: string; method: string; args: unknown[] }[] = [];
   const client = {
+    rpc: vi.fn(async () => ({ data: null, error: { code: "42501" } })),
     auth: {
       getUser: vi.fn(async () => ({
         data: { user: { id: "user-A" } },
@@ -110,7 +111,7 @@ it("duplicate UUID with different contents is not accepted", async () => {
 });
 it("no login or membership never returns demo seed as shared data", async () => {
   const { repository, client } = transport([{ data: [], error: null }]);
-  await expect(repository.load()).rejects.toThrow("회원 권한");
+  await expect(repository.load()).rejects.toThrow("계정 연결 승인");
   vi.mocked(client.auth.getUser).mockResolvedValueOnce({
     data: { user: null },
     error: null,

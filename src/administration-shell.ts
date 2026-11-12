@@ -2,12 +2,16 @@ import { institutionLogoUrl } from "./institution-brand";
 import { catalog, groups, findScreen, groupForPage, type AdministrationScreen } from "./administration-catalog";
 import { practicalAreas } from "./practical-workspace";
 import type { BusinessRole, StaffFocus } from "./business-access";
+import { categoryForPage } from "./account-routing";
+import type { AccessPermissions, AccountKind } from "./account-access-types";
 
 export type AdministrationContext = {
   role: BusinessRole;
   staffFocus: StaffFocus;
   verified: boolean;
   developmentAccess: boolean;
+  accountMode?: AccountKind;
+  accountPermissions?: AccessPermissions;
 };
 
 const esc = (value: string) => value.replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
@@ -22,6 +26,12 @@ export function roleForDashboard(page: string): BusinessRole | null {
 const instructorScreens = new Set(["AUTH-01", "DASH-03", "EDU-01", "EDU-03", "EDU-05", "EDU-06", "EDU-08", "EDU-09", "APR-01", "APR-03", "APR-04", "FIN-05", "HR-02", "HR-03", "OPS-03", "DOC-01", "DOC-03", "DOC-05", "MY-01", "MY-02", "MY-03"]);
 /** Presentation visibility only. This never grants database, file or mutation access. */
 export function administrationVisible(screen: AdministrationScreen, context: AdministrationContext): boolean {
+  if (context.accountMode) {
+    if (screen.id === "AUTH-01") return true;
+    if (screen.menu === "dashboard") return screen.page === businessHomePages[context.accountMode === "instructor" ? "instructor" : "staff"];
+    const category = categoryForPage(screen.page);
+    return !!category && !!context.accountPermissions?.[category].read && (context.accountMode !== "instructor" || ["programs", "enrollments", "documents"].includes(category));
+  }
   if (screen.menu === "dashboard") return screen.page === businessHomePages[context.role];
   if (screen.menu === "development") return context.developmentAccess || screen.id === "DEV-01";
   if (screen.menu === "settings") return context.role === "director";
