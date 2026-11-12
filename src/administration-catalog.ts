@@ -500,7 +500,7 @@ const definitions: readonly ScreenDefinition[] = [
   {
     "id": "EDU-01",
     "menu": "education",
-    "title": "학사일정·시간표",
+    "title": "시간표",
     "route": "?view=education-calendar",
     "purpose": "학기·회차·강의실·강사 일정과 휴강·보강을 공통 일정으로 관리한다.",
     "tabs": [

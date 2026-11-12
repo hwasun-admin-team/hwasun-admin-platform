@@ -1,3 +1,5 @@
+import { SupportPlan } from "./support-plan";
+import { AttendancePlan } from "./attendance-plan";
 import { sourcePrograms as journalSourcePrograms } from "./operations-model";
 import { HrWorkspace } from './hr-workspace';
 import { SupabaseHrRepository } from './hr-repository';
@@ -344,9 +346,11 @@ const foundationLibrary = new FoundationLibrary(cloud ? new SupabaseFoundationRe
 const accountAccess = new AccountAccessController(cloud ? new SupabaseAccountAccessRepository(cloud.client) : null);
 const accountEntryWorkspace = new AccountEntryWorkspace(accountAccess);
 const accountManagementWorkspace = new AccountAccessWorkspace(accountAccess);
+const supportPlan = new SupportPlan(() => { const state=people.state(); return state.phase==="ready" && currentPermissions()?.learners.read ? state.snapshot : null; });
 const teacherProgramsWorkspace = new TeacherProgramsWorkspace(accountAccess);
 const operations = new OperationsController(cloud ? new SupabaseOperationsRepository(cloud.client) : null);
 operations.subscribe(() => documents.refreshJournalContext());
+const attendancePlan = new AttendancePlan(() => { const state=operations.state(); return state.phase==="ready" && currentPermissions()?.learners.read && currentPermissions()?.enrollments.read ? state.snapshot : null; });
 const people = new PeopleController(cloud ? new SupabasePeopleRepository(cloud.client) : null, async scope => {
   if (!connected || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId || operations.selectedScope?.userId !== scope.userId || operations.selectedScope?.projectId !== scope.projectId) return;
   if (!await operations.refresh()) throw new Error("인물 정보는 저장했습니다. 연결 원장은 새로고침해 다시 확인해 주세요.");
@@ -564,6 +568,8 @@ function administrationPageView(context: AdministrationContext): string | null {
   if (dashboardRole) return administrationDashboard(dashboardRole, { staffFocus: context.staffFocus, preview: !context.verified, connected, authenticated: !!authUserId });
   if (tab === leavePage) return leaveWorkspace.view();
   if (isHrPage()) return hrWorkspace.view();
+  if(tab === "상담·지원") return supportPlan.view();
+  if(tab === "출결") return attendancePlan.view();
   return administrationScreen(tab);
 }
 function refreshDocumentShell(context: AdministrationContext) {
@@ -1066,6 +1072,8 @@ function bind() {
   bindReleaseInspector();
   const adminContext = administrationContext();
   bindAdministrationScreen(app);
+  attendancePlan.bind(app);
+  supportPlan.bind(app);
   bindAdministrationShell(app, adminContext, workspacePages, page => { void navigateWorkspace(page); }, focus => {
     if (adminContext.verified) return;
     previewStaffFocus = focus;
