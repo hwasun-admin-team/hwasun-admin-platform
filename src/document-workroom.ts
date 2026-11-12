@@ -1,3 +1,4 @@
+import { StructuredJournal, type JournalContext } from "./structured-journal";
 import type {
   DocumentScope, DocumentRecord, DocumentVersion, DocumentCloudRepository,
 } from "./document-cloud-repository";
@@ -63,14 +64,17 @@ export class DocumentWorkroom {
   private removeImportEvents: (() => void) | null = null;
   private clearImportDrag: (() => void) | null = null;
 
+  private readonly journal: StructuredJournal | null;
   constructor(
     private readonly repository: DocumentCloudRepository | null,
     private readonly accessLost: () => void = () => {},
     private readonly navigate: (page: string) => void | Promise<void> = () => {},
-  ) {}
+    journalContext?: () => JournalContext,
+  ) { this.journal = journalContext ? new StructuredJournal(journalContext) : null; }
+  refreshJournalContext() { this.journal?.refreshContext(); }
   get mounted() { return !!this.root?.isConnected; }
   get canImportFiles() { return this.mounted && !this.root?.hidden && !this.busy && !this.engineLoading; }
-  get hasPendingWork() { return !!(this.opened?.dirty || this.locals.size || this.busy); }
+  get hasPendingWork() { return !!(this.opened?.dirty || this.locals.size || this.busy || this.journal?.hasPendingWork); }
   get canWrite() { return this.verified && ["coordinator", "developer"].includes(this.role); }
   private get canEdit() { return !!this.opened && (this.opened.local || this.canWrite && this.opened.loadedRevision === this.opened.record?.revision); }
 
@@ -107,6 +111,7 @@ export class DocumentWorkroom {
     if (this.scope && this.root) this.root.hidden = true;
   }
   disconnect(forceDiscard = false) {
+    this.journal?.clear();
     const keepLocal = !forceDiscard && !this.scope && [...this.locals.values()].every(d => !d.record);
     if (keepLocal && this.locals.size) {
       // First sign-in must not discard the file the user opened before authenticating.
@@ -133,6 +138,7 @@ export class DocumentWorkroom {
   }
   /** Navigation captures the actual edited bytes before the iframe is removed. */
   async leave(): Promise<boolean> {
+    delete document.body.dataset.sjPrint;
     if (this.busy || this.engineLoading) { this.say("문서 요청이 끝난 뒤 화면을 이동해 주세요."); return false; }
     if (this.opened?.dirty && this.editor) {
       const token = this.generation;
@@ -159,13 +165,14 @@ export class DocumentWorkroom {
   private render() {
     if (!this.root) return;
     this.removeImportEvents?.(); this.removeImportEvents = null;
-    this.root.innerHTML = `<div class="document-toolbar"><div><p class="eyebrow">DOCUMENT WORKROOM</p><h1>교육일지 작업실</h1><p>원본 문서를 열고, 문서 안에서 수정하고, 수정본을 보관합니다.</p></div><label class="document-open primary">문서 열기<input id="document-upload" type="file" accept=".hwp,.hwpx,.pdf" multiple aria-label="실제 문서 열기"></label></div>
+    this.root.innerHTML = `${this.journal ? '<section id="structured-journal"></section><details class="document-raw-files" open><summary>기존 HWP·HWPX·PDF 문서 열기·보관함</summary>' : ""}<div class="document-toolbar"><div><p class="eyebrow">DOCUMENT WORKROOM</p><h1>교육일지 작업실</h1><p>원본 문서를 열고, 문서 안에서 수정하고, 수정본을 보관합니다.</p></div><label class="document-open primary">문서 열기<input id="document-upload" type="file" accept=".hwp,.hwpx,.pdf" multiple aria-label="실제 문서 열기"></label></div>
       <p class="document-storage-note">HWP · HWPX · PDF / 파일당 최대 20 MB · 이 창의 개인 문서 합계 100 MB. 여러 파일을 한 번에 선택하거나 보관함에 끌어 놓으세요. <strong>문서 열기는 이 창의 메모리에서 처리</strong>합니다. 공동 보관함에 저장하려면 로그인과 프로젝트 참여 권한이 필요합니다. 다운로드하지 않은 개인 문서는 창을 닫으면 사라집니다.</p>
       <p id="document-notice" class="callout" role="status" aria-live="polite" tabindex="-1"></p>
       <div id="document-import-report"></div>
       <div class="document-layout"><aside class="document-library" aria-label="문서 보관함"><div class="document-list-header"><h2>실제 문서 보관함</h2><button id="document-refresh">새로고침</button></div><div id="document-dropzone" class="document-dropzone" data-document-import-zone tabindex="0" role="region" aria-label="문서 파일 추가" aria-describedby="document-drop-help"><label class="document-open primary document-library-open">문서 열기<input id="document-library-upload" type="file" accept=".hwp,.hwpx,.pdf" multiple aria-label="보관함에서 실제 문서 열기"></label><p id="document-drop-help">파일을 여기에 끌어 놓거나<br>여러 파일을 선택하세요.</p><small>HWP · HWPX · PDF / 파일당 20 MB</small></div><div id="document-library-status"></div><div id="document-list"></div></aside>
       <section class="document-editor" aria-label="선택한 문서 편집기"><div id="document-selected"></div><div class="document-actions"><button id="document-save" class="primary">공동 보관함에 저장</button><button id="document-download">수정본 다운로드</button><button id="document-original">원본 다운로드</button></div><p id="document-save-status"></p><div id="document-canvas"></div><details class="document-history"><summary>저장 이력 · 원본</summary><div id="document-history"></div></details></section></div>
-      <details class="document-support"><summary>지원 범위와 파일 보관 안내</summary><p>HWP·HWPX: 문서 안의 글과 표·서식을 편집합니다. 한컴과 같은 결과를 보장하지 않으므로 복잡한 서식·수식·글꼴은 다운로드 후 한글에서 확인하세요. 암호·배포용 문서 등 지원하지 않는 파일은 원본을 보존하고 열기 실패를 알립니다.</p><p>PDF: 입력 가능한 양식과 글상자·그리기 등의 주석을 수정해 PDF로 저장합니다. 원래 인쇄된 본문 글자를 지우거나 바꾸는 기능은 제공하지 않습니다. HWP를 PDF로 자동 변환하지 않습니다.</p><p>공동 보관함은 현재 프로젝트 참여자에게만 열립니다. 원본과 이전 버전은 덮어쓰지 않습니다. 다른 사람이 먼저 저장하면 충돌을 알리고 내 수정본 다운로드를 유지합니다. 개인 문서가 자동으로 클라우드에 올라가지는 않습니다.</p></details>`;
+      <details class="document-support"><summary>지원 범위와 파일 보관 안내</summary><p>HWP·HWPX: 문서 안의 글과 표·서식을 편집합니다. 한컴과 같은 결과를 보장하지 않으므로 복잡한 서식·수식·글꼴은 다운로드 후 한글에서 확인하세요. 암호·배포용 문서 등 지원하지 않는 파일은 원본을 보존하고 열기 실패를 알립니다.</p><p>PDF: 입력 가능한 양식과 글상자·그리기 등의 주석을 수정해 PDF로 저장합니다. 원래 인쇄된 본문 글자를 지우거나 바꾸는 기능은 제공하지 않습니다. HWP를 PDF로 자동 변환하지 않습니다.</p><p>공동 보관함은 현재 프로젝트 참여자에게만 열립니다. 원본과 이전 버전은 덮어쓰지 않습니다. 다른 사람이 먼저 저장하면 충돌을 알리고 내 수정본 다운로드를 유지합니다. 개인 문서가 자동으로 클라우드에 올라가지는 않습니다.</p></details>${this.journal ? "</details>" : ""}`;
+    const journalHost = this.root.querySelector<HTMLElement>("#structured-journal"); if (journalHost) this.journal?.mount(journalHost);
     this.root.querySelectorAll<HTMLInputElement>("#document-upload,#document-library-upload").forEach(input => { input.onchange = event => {
       const input = event.target as HTMLInputElement;
       const files = Array.from(input.files ?? []); input.value = "";
