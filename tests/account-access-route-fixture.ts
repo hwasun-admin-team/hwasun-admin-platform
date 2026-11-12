@@ -880,6 +880,12 @@ export async function mockAccountAccessRoutes(
           const existing = accounts.get(input.userId);
           if ((existing?.revision || 0) !== input.expectedRevision)
             return conflict();
+          if (existing?.kind === "instructor" && existing.status === "revoked") return invalid();
+          if (input.kind === "staff" && input.instructorId !== null) return invalid();
+          if (input.kind === "instructor") {
+            const linked = people.people.find(person => person.id === input.instructorId && person.kind === "instructor");
+            if (!existing || existing.kind !== "instructor" || !existing.instructorId || input.instructorId !== existing.instructorId || input.status === "active" && (!linked || linked.data.status !== "active" || deleted(linked.id)) || accessCategories.some(category => input.permissions[category].write || input.permissions[category].delete || input.permissions[category].read && !["programs", "enrollments", "documents"].includes(category))) return invalid();
+          }
           if (
             input.userId === ids.operator ||
             input.permissions.documents.write ||
@@ -894,7 +900,7 @@ export async function mockAccountAccessRoutes(
                   input.permissions[category].delete) &&
                 !input.permissions[category].read,
             ) ||
-            ((input.permissions.enrollments.read ||
+            (input.kind === "staff" && (input.permissions.enrollments.read ||
               input.permissions.enrollments.write) &&
               (!input.permissions.programs.read ||
                 !input.permissions.learners.read))

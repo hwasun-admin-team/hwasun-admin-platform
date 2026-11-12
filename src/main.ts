@@ -336,7 +336,6 @@ const foundationLibrary = new FoundationLibrary(cloud ? new SupabaseFoundationRe
 });
 const accountAccess = new AccountAccessController(cloud ? new SupabaseAccountAccessRepository(cloud.client) : null);
 const accountEntryWorkspace = new AccountEntryWorkspace(accountAccess);
-const accountManagementWorkspace = new AccountAccessWorkspace(accountAccess);
 const teacherProgramsWorkspace = new TeacherProgramsWorkspace(accountAccess);
 const operations = new OperationsController(cloud ? new SupabaseOperationsRepository(cloud.client) : null);
 const people = new PeopleController(cloud ? new SupabasePeopleRepository(cloud.client) : null, async scope => {
@@ -347,6 +346,7 @@ const peopleLifecycle = new PeopleLifecycleController(cloud ? new SupabasePeople
   if (!connected || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId) return;
   await Promise.all([people.refresh(), operations.refresh(), accountAccess.refresh()]);
 });
+const accountManagementWorkspace = new AccountAccessWorkspace(accountAccess, { operations, people });
 function currentPermissions(): AccessPermissions | null {
   if (!cloud || !connected) return null;
   return cloud.accountAccess?.permissions ?? fullAccessPermissions();
@@ -425,6 +425,7 @@ const peopleKind = () => tab === "강사·계약" ? "instructor" as const : "lea
 const isManagementPage = (page = tab) => ["프로젝트 권한 안내", "사용자·권한"].includes(page);
 const isOrganizationPage = (page = tab) => ["기관·조직", "기관·기준정보"].includes(page);
 const needsDirectoryContext = () => isOrganizationPage() && connected && cloud?.role === "coordinator";
+const needsReviewDirectoryContext = () => isManagementPage() && connected && cloud?.role === "coordinator" && !cloud.accountAccess;
 const isTeacherAccount = () => cloud?.accountAccess?.mode === "instructor";
 const isManagedDocumentPage = () => !!cloud?.accountAccess && (tab === foundationPage || isDocumentPage(tab));
 const isTeacherProgramsPage = () => isTeacherAccount() && !["내 계정", "계정 생성", "프로젝트 권한 안내"].includes(tab) && !isManagedDocumentPage() && accessRouteAllowed(cloud!.accountAccess!, tab);
@@ -917,8 +918,8 @@ async function reload() {
       if (!cloud.accountAccess || cloud.accountAccess.permissions.documents.read) foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
       else foundationLibrary.disconnect();
       if (!isTeacherAccount()) {
-        operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() || needsDirectoryContext());
-        people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext());
+        operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext());
+        people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext());
         peopleLifecycle.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext());
       }
       accountAccess.connectActor(cloud.userId, false);
@@ -1136,6 +1137,10 @@ function bind() {
     if (host) { accountEntryWorkspace.mount(host); bindOperationsNavigation(host); }
   }
   if (isManagementPage() && cloud && connected && cloud.role === "coordinator") {
+    if (needsReviewDirectoryContext()) {
+      const scope = { userId: cloud.userId, projectId: cloud.projectId };
+      operations.connect(scope); people.connect(scope);
+    }
     accountAccess.connectActor(cloud.userId, false); void accountAccess.loadAdmin(cloud.projectId);
     const host = document.querySelector<HTMLElement>("#account-access-workspace");
     if (host) { accountManagementWorkspace.mount(host, cloud.projectId); bindOperationsNavigation(host); }
