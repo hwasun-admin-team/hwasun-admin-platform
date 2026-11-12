@@ -1,3 +1,5 @@
+import { HrWorkspace } from './hr-workspace';
+import { SupabaseHrRepository } from './hr-repository';
 import { OperationsController } from "./operations-controller";
 import { PeopleController } from "./people-controller";
 import { SupabasePeopleRepository } from "./people-repository";
@@ -20,6 +22,9 @@ import "./foundation-intake.css";
 import { FoundationLibrary } from "./foundation-library";
 import "./foundation-library.css";
 import { SupabaseFoundationRepository } from "./foundation-cloud-repository";
+import { LeaveWorkspace } from "./leave-workspace";
+import { SupabaseLeaveRepository } from "./leave-cloud-repository";
+import "./leave-workspace.css";
 import { foundationContextView } from "./foundation-context";
 import { foundationPolicyView } from "./foundation-policy";
 import { foundationBundleById } from "./foundation-catalog";
@@ -313,7 +318,15 @@ const documents = new DocumentWorkroom(cloud ? new SupabaseDocumentCloudReposito
   notice = "공동 보관함의 접근 권한을 확인하지 못해 문서를 닫았습니다. 로그인과 프로젝트 참여 권한을 확인해 주세요.";
   render();
 }, page => navigateWorkspace(page));
+const hrWorkspace = new HrWorkspace(cloud ? new SupabaseHrRepository(cloud.client) : null);
+const isHrPage = (page = tab) => ["출장·복무", "출장·여비"].includes(page);
 const academicSchedule = new AcademicScheduleWorkspace();
+const leavePage = "연차·복무";
+const leaveWorkspace = new LeaveWorkspace(cloud ? new SupabaseLeaveRepository(cloud.client) : null, () => {
+  leaveWorkspace.disconnect();
+  notice = "연차 자료의 접근 권한을 확인하지 못했습니다. 계정과 프로젝트 참여를 다시 확인해 주세요.";
+  showNotice();
+}, page => { void navigateWorkspace(page); });
 const foundationPage = "기초자료 연결";
 const foundationIntake = new FoundationIntake();
 const foundationLibrary = new FoundationLibrary(cloud ? new SupabaseFoundationRepository(cloud.client) : null, () => {
@@ -450,6 +463,8 @@ function accessEntry(signup: boolean) {
 }
 function clearPrivateView(preserveFoundationDraft = false) {
   documents.disconnect();
+  leaveWorkspace.disconnect();
+  hrWorkspace.clearPrivate();
   if (!preserveFoundationDraft) foundationIntake.clearPrivate();
   foundationLibrary.disconnect();
   operations.disconnect();
@@ -534,6 +549,8 @@ function administrationPageView(context: AdministrationContext): string | null {
   if (context.verified && screen && !administrationVisible(screen, context)) return administrationAccessNotice(context);
   const dashboardRole = roleForDashboard(tab);
   if (dashboardRole) return administrationDashboard(dashboardRole, { staffFocus: context.staffFocus, preview: !context.verified, connected, authenticated: !!authUserId });
+  if (tab === leavePage) return leaveWorkspace.view();
+  if (isHrPage()) return hrWorkspace.view();
   return administrationScreen(tab);
 }
 function refreshDocumentShell(context: AdministrationContext) {
@@ -579,7 +596,7 @@ function render() {
   // Preserve the live document frame across status renders; replacing its DOM loses editor state.
   const accountMode = cloud?.accountAccess?.mode ?? "legacy";
   const canPreserveWorkspace = renderedAccountMode === accountMode && (!authUserId || connected || loadingData) && (!cloud?.accountAccess || accessRouteAllowed(cloud.accountAccess, tab));
-  if (canPreserveWorkspace && (isDocumentPage(tab) && documents.mounted || tab === foundationPage && foundationIntake.mounted && foundationLibrary.mounted || isManagedDocumentPage() && foundationLibrary.mounted || isPeoplePage() && peopleWorkspace.mounted || isOperationsEducation() && educationOperations.mounted || tab === "구매·물품" && inventoryOperations.mounted || isManagementPage() && accountManagementWorkspace.mounted || isTeacherProgramsPage() && teacherProgramsWorkspace.mounted || isOrganizationPage() && organizationWorkspace.mounted)) {
+  if (canPreserveWorkspace && (isDocumentPage(tab) && documents.mounted || tab === leavePage && leaveWorkspace.mounted || isHrPage() && hrWorkspace.mounted && hrWorkspace.matches("trip") || tab === foundationPage && foundationIntake.mounted && foundationLibrary.mounted || isManagedDocumentPage() && foundationLibrary.mounted || isPeoplePage() && peopleWorkspace.mounted || isOperationsEducation() && educationOperations.mounted || tab === "구매·물품" && inventoryOperations.mounted || isManagementPage() && accountManagementWorkspace.mounted || isTeacherProgramsPage() && teacherProgramsWorkspace.mounted || isOrganizationPage() && organizationWorkspace.mounted)) {
     if (contextKey !== renderedAdministrationContext) refreshDocumentShell(context);
     renderedAdministrationContext = contextKey;
     showNotice();
@@ -609,6 +626,7 @@ function render() {
   const banner = collaborationPreview
     ? "공동개발 미리보기 · DB 미연결 · 실제 개인정보를 입력하지 마세요."
     : scheduleBusiness ? "학사일정 · 이 브라우저에 저장 · 로그인 계정별로 분리되지 않으며 공동 공유는 제공하지 않습니다."
+    : tab === leavePage ? connected ? "연차·복무 · 본인 자료와 지정 인사담당자의 확인 범위로 관리합니다." : "연차·복무 · 로그인 전 작성 내용은 이 창의 메모리에만 유지됩니다."
     : isOperationsPage() ? "교육·물품 공동 원장 · 로그인·프로젝트·운영 권한 확인 후 등록·수정할 수 있습니다."
     : browserPlanning ? "교육 계획 · 이 브라우저에 저장 · 로그인 계정별로 분리되지 않으며 공동 DB·출결·지급 원장에 자동 반영되지 않습니다."
     : sharedBusiness ? "실제 문서 작업실 · 개인 문서와 공동 보관함을 구분해 저장합니다."
@@ -827,8 +845,8 @@ function showNotice() {
   document.querySelector("#notice")!.textContent = notice;
 }
 function hideAfterReadFailure(error: unknown) {
-  if (error instanceof AccessRetryable) { documents.suspend(); foundationLibrary.suspend(); operations.suspend(); people.suspend(); peopleLifecycle.suspend(); }
-  else { documents.disconnect(); foundationIntake.clearPrivate(); foundationLibrary.disconnect(); operations.disconnect(); people.disconnect(); peopleLifecycle.disconnect(); peopleWorkspace.clearPrivate(); operationsEvidence?.invalidate(); educationOperations.clearPrivate(); inventoryOperations.clearPrivate(); }
+  if (error instanceof AccessRetryable) { documents.suspend(); foundationLibrary.suspend(); leaveWorkspace.suspend(); hrWorkspace.suspend(); operations.suspend(); people.suspend(); peopleLifecycle.suspend(); }
+  else { documents.disconnect(); foundationIntake.clearPrivate(); foundationLibrary.disconnect(); leaveWorkspace.disconnect(); hrWorkspace.clearPrivate(); operations.disconnect(); people.disconnect(); peopleLifecycle.disconnect(); peopleWorkspace.clearPrivate(); operationsEvidence?.invalidate(); educationOperations.clearPrivate(); inventoryOperations.clearPrivate(); }
   writable = false;
   connected = false;
   lastLoadedAt = null;
@@ -855,6 +873,8 @@ function hideAfterReadFailure(error: unknown) {
 }
 async function reload() {
   documents.suspend();
+  leaveWorkspace.suspend();
+  hrWorkspace.suspend();
   foundationLibrary.suspend();
   operations.suspend();
   people.suspend();
@@ -906,6 +926,8 @@ async function reload() {
       if (isManagementPage() || needsDirectoryContext()) void accountAccess.loadAdmin(cloud.projectId);
       else if (isTeacherProgramsPage()) void accountAccess.loadPrograms(cloud.projectId);
       else void accountAccess.refresh();
+      if (tab === leavePage) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
+      if (isHrPage()) hrWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
       if (!["coordinator", "developer"].includes(cloud.role))
         taskDrafts.clear();
     }
@@ -948,6 +970,8 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (page !== tab && tab === "구매·물품" && !inventoryOperations.leave()) return;
   if (page !== tab && isSchedulePage(tab) && !academicSchedule.leave()) return;
   if (page !== tab && isDocumentPage(tab) && !await documents.leave()) return;
+  if (page !== tab && tab === leavePage && !await leaveWorkspace.leave()) return;
+  if (page !== tab && isHrPage() && !hrWorkspace.leave()) return;
   if (page !== tab && tab === foundationPage) {
     if (!foundationLibrary.leave()) return;
     foundationIntake.leave();
@@ -960,6 +984,7 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   routeSearchDraft = null;
   legacyPlanningTool = false;
   tab = page;
+  if (tab === leavePage && connected && !loadingData && !authBusy && cloud) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
   if (!administrationContext().verified) previewBusinessRole = roleForDashboard(page) || previewBusinessRole;
   pendingWorkspacePage = "";
   selected =
@@ -971,13 +996,15 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (isDocumentPage(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleLifecycle.hasPendingWork || accountAccess.hasPendingWork || accountEntryWorkspace.hasPendingWork || accountManagementWorkspace.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
+  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || leaveWorkspace.hasPendingWork || hrWorkspace.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleLifecycle.hasPendingWork || accountAccess.hasPendingWork || accountEntryWorkspace.hasPendingWork || accountManagementWorkspace.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
     event.preventDefault();
     event.returnValue = "";
   }
 });
 window.addEventListener("popstate", async () => {
   if (["내 계정", "계정 생성"].includes(tab) && !accountEntryWorkspace.leave() || isManagementPage() && !accountManagementWorkspace.leave() || isTeacherProgramsPage() && !teacherProgramsWorkspace.leave() || isOrganizationPage() && !organizationWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
+  if (isHrPage() && !hrWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
+  if (tab === leavePage && !await leaveWorkspace.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
   if (isPeoplePage() && !peopleWorkspace.leave() || isOperationsEducation() && !educationOperations.leave() || tab === "구매·물품" && !inventoryOperations.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (tab === foundationPage) {
     if (!foundationLibrary.leave()) { history.pushState(null, "", activePageUrl()); return; }
@@ -988,6 +1015,7 @@ window.addEventListener("popstate", async () => {
   routeSearchDraft = null;
   legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") === "browser";
   tab = pageFromUrl(window.location.href);
+  if (tab === leavePage && connected && !loadingData && !authBusy && cloud) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
   if (!administrationContext().verified) previewBusinessRole = roleForDashboard(tab) || previewBusinessRole;
   pendingWorkspacePage = "";
   selected = "";
@@ -1084,6 +1112,7 @@ function bind() {
   if (tab === "분야별 공동개발") bindWorkstreams(render);
   if (tab === "전자결재 체험") bindApprovalDemo(render);
   if (isDocumentPage(tab)) { const host = document.querySelector<HTMLElement>("#document-workroom"); if (host) documents.mount(host); }
+  if (tab === leavePage) { const host = document.querySelector<HTMLElement>("#leave-workspace"); if (host) leaveWorkspace.mount(host); }
   if (tab === "예산 작업실") bindBudgetWorkspace(render);
   if (tab === "시간표" && isLegacyPlanning()) bindTimetable(render);
   if (tab === "교육과정" && isLegacyPlanning()) bindCurriculum(render);
@@ -1126,6 +1155,7 @@ function bind() {
     const host = document.querySelector<HTMLElement>("#foundation-library");
     if (host) foundationLibrary.mount(host);
   }
+  if (isHrPage()) { if (cloud && connected) hrWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#hr-workspace"); if (host) hrWorkspace.mount(host, "trip"); }
   if (isSchedulePage(tab)) { const host = document.querySelector<HTMLElement>("#academic-schedule"); if (host) academicSchedule.mount(host, tab); }
   if (tab === foundationPage) {
     const host = document.querySelector<HTMLElement>("#foundation-intake");
