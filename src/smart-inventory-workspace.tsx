@@ -1,0 +1,459 @@
+import { useEffect, useReducer, useRef, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import type { InventoryOptions } from "./operations-inventory";
+import type { OpsItem, OpsMovement, OpsRecord, OpsScope, OpsWorkspacePort } from "./operations-types";
+import type { InventoryCommand, InventoryReceipt, InventoryRecipient, InventoryResolve, InventorySnapshot, InventoryTransaction } from "./smart-inventory-types";
+import { inventoryKnownAmount, parseInventoryQR } from "./smart-inventory-model";
+import { stockQuantity, itemLoanBalance } from "./operations-model";
+import { seoulToday, sortDirectoryRows, type DirectorySort } from "./directory-presentation";
+import { InventoryQrCamera } from "./inventory-qr-camera";
+import { adaptReceiptDraft, parseInventoryReceiptSheet, validateInventoryReceiptPreview, type InventoryReceiptPreview } from "./inventory-receipt";
+import { downloadInventoryLabelsPDF, downloadRecipientQrPDF, type InventoryLabelInput } from "./inventory-label-pdf";
+import "./smart-inventory-workspace.css";
+
+type SmartState = {
+  phase: "disconnected" | "loading" | "ready" | "denied" | "unavailable";
+  snapshot: InventorySnapshot | null;
+  busy: boolean;
+  resolving?: boolean;
+  message: string;
+  mutationOutcome?: string;
+  pendingRequestId?: string | null;
+  lastReceipt?: InventoryReceipt | null;
+  live?: string;
+};
+export interface SmartInventoryPort {
+  state(): SmartState;
+  subscribe(listener: () => void): () => void;
+  connect(scope: OpsScope, loadNow?: boolean): void;
+  suspend(): void;
+  disconnect(): void;
+  refresh(): Promise<boolean>;
+  command(command: InventoryCommand, requestId?: string): Promise<boolean>;
+  resolve(value: string): Promise<InventoryResolve | null>;
+  retry(): Promise<boolean>;
+  pause(): void;
+  resume(): void;
+  readonly hasPendingWork: boolean;
+}
+export type SmartInventoryWorkspaceOptions = InventoryOptions & {
+  smart: SmartInventoryPort | null;
+  scope: () => OpsScope | null;
+  accessReady?: () => boolean;
+  cameraFactory?: () => Pick<InventoryQrCamera, "start" | "stop">;
+  downloadLabels?: typeof downloadInventoryLabelsPDF;
+  downloadRecipient?: typeof downloadRecipientQrPDF;
+};
+type Tab = "items" | "receive" | "scan" | "history";
+type ReceiptLine = {
+  key: string; itemId: string; newId: string; expectedRevision: number;
+  name: string; spec: string; unit: string; category: string; categorySource: string;
+  kind: OpsItem["kind"]; location: string; quantity: string; unitPrice: string;
+  acquisitionDate: string; raw: string;
+};
+type ReceiveDraft = {
+  id: string; date: string; vendor: string; documentType: "receipt" | "statement" | "manual";
+  reference: string; notes: string; evidenceId: string | null; evidenceOperationId: string;
+  lines: ReceiptLine[]; confirmed: boolean; warnings: string[]; rawText: string;
+};
+type ItemDraft = { id: string; revision: number; category: string; data: OpsItem };
+type MovementDraft = { id: string; data: OpsMovement };
+type Correction = { entity: "purchase" | "movement"; id: string; revision: number; lineIndex: number | null; name: string; before: number; quantity: string; reason: string; signed: boolean };
+type ScanState = {
+  stage: "item" | "quantity" | "recipient" | "posting" | "done";
+  item: Extract<InventoryResolve, { kind: "item" }> | null;
+  recipient: InventoryRecipient | null; quantity: string; raw: string;
+  camera: string; cameraActive: boolean; done: InventoryReceipt | null; doneCanceled: boolean;
+};
+type UIState = {
+  tab: Tab; search: string; category: string; order: DirectorySort; showInactive: boolean;
+  receive: ReceiveDraft; file: File | null; sheet: string; localBusy: boolean; progress: string;
+  item: ItemDraft | null; movement: MovementDraft | null; correction: Correction | null;
+  labels: Set<string>; recipientSearch: string; message: string; error: boolean;
+  scan: ScanState; savedLabels: InventoryLabelInput[];
+};
+type ActionContext = { kind: "receive"; labels: InventoryLabelInput[] } | { kind: "dispatch" } | { kind: "item" } | { kind: "movement" } | { kind: "correction" } | { kind: "cancel"; scan?: boolean } | { kind: "recipient"; learnerId: string; print: boolean };
+const emptyItem = (): OpsItem => ({ name: "", spec: "", unit: "개", kind: "consumable", location: "", minimumQuantity: 0, active: true, notes: "" });
+const newLine = (): ReceiptLine => ({ key: crypto.randomUUID(), newId: crypto.randomUUID(), itemId: "", expectedRevision: 0, name: "", spec: "", unit: "개", category: "", categorySource: "missing", kind: "consumable", location: "", quantity: "", unitPrice: "", acquisitionDate: "", raw: "" });
+const newReceive = (): ReceiveDraft => ({ id: crypto.randomUUID(), date: "", vendor: "", documentType: "manual", reference: "", notes: "", evidenceId: null, evidenceOperationId: crypto.randomUUID(), lines: [newLine()], confirmed: false, warnings: [], rawText: "" });
+const newScan = (): ScanState => ({ stage: "item", item: null, recipient: null, quantity: "1", raw: "", camera: "", cameraActive: false, done: null, doneCanceled: false });
+const initial = (): UIState => ({ tab: "items", search: "", category: "", order: "name-asc", showInactive: false, receive: newReceive(), file: null, sheet: "", localBusy: false, progress: "", item: null, movement: null, correction: null, labels: new Set(), recipientSearch: "", message: "", error: false, scan: newScan(), savedLabels: [] });
+const fallbackState = (): SmartState => ({ phase: "disconnected", snapshot: null, busy: false, message: "로그인과 프로젝트의 물품 권한을 확인하면 공동 재고를 불러옵니다." });
+const whole = (value: string, minimum = 1) => {
+  if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < minimum || Number(value) > 1000000) throw new Error("수량을 허용 범위의 정수로 입력하세요.");
+  return Number(value);
+};
+const money = (value: number) => value.toLocaleString("ko-KR") + "원";
+const dateTime = (value: string) => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "시각 확인 필요";
+const scopeKey = (scope: OpsScope | null) => scope ? scope.userId + ":" + scope.projectId : "";
+const caption = { items: "재고·라벨", receive: "입고 검수", scan: "QR 배부", history: "최근 입출고" } as const;
+const kindNames = { issue: "배부·대여", return: "반납", adjust: "재고 정정" } as const;
+
+/** React island within the existing authenticated administration shell. */
+export class SmartInventoryWorkspace {
+  ui = initial();
+  private host: HTMLElement | null = null;
+  private react: Root | null = null;
+  private listeners = new Set<() => void>();
+  private removeSmart: (() => void) | null = null;
+  private generation = 0;
+  private key = "";
+  private ocrAbort: AbortController | null = null;
+  private pdfAbort: AbortController | null = null;
+  private camera: Pick<InventoryQrCamera, "start" | "stop">;
+  private pendingAction: { command: InventoryCommand; context: ActionContext } | null = null;
+  private completed = new Set<string>();
+  private visibility = () => { if (document.visibilityState === "hidden") this.stopCamera(); };
+  constructor(readonly port: OpsWorkspacePort, readonly options: SmartInventoryWorkspaceOptions) {
+    this.camera = options.cameraFactory?.() ?? new InventoryQrCamera();
+  }
+  get mounted() { return !!this.host?.isConnected; }
+  get hasPendingWork() {
+    const d = this.ui;
+    return d.localBusy || !!this.options.smart?.hasPendingWork || !!d.item || !!d.movement || !!d.correction || !!d.file || !!d.sheet || !!d.scan.item || d.receive.lines.some(line => !!line.name || !!line.spec || !!line.quantity) || !!d.receive.vendor || !!d.receive.notes;
+  }
+  state() { return this.options.smart?.state() ?? fallbackState(); }
+  snapshot() { return this.state().snapshot; }
+  ready() { const s = this.state(); return this.options.accessReady?.() !== false && s.phase === "ready" && !!s.snapshot; }
+  locked() { const s = this.state(); return !this.ready() || s.busy || !!s.resolving || this.ui.localBusy || s.mutationOutcome === "uncertain" || !!s.pendingRequestId; }
+  canWrite() { return !!this.snapshot()?.permissions.write && this.options.permissions?.()?.inventory.write !== false; }
+  notify() { for (const listener of this.listeners) listener(); }
+  subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  view() { return '<section id="operations-inventory" class="smart-inventory" aria-label="구매·물품 공동 원장"></section>'; }
+  mount(host: HTMLElement) {
+    const newlyMounted = this.host !== host || !this.mounted;
+    if (this.host !== host) { this.react?.unmount(); this.react = createRoot(host); this.host = host; }
+    this.removeSmart?.();
+    this.removeSmart = this.options.smart?.subscribe(() => this.onSmart()) ?? null;
+    document.removeEventListener("visibilitychange", this.visibility);
+    document.addEventListener("visibilitychange", this.visibility);
+    this.synchronize(newlyMounted);
+    this.react?.render(<InventoryApp workspace={this} />);
+  }
+  private synchronize(resume = false) {
+    const scope = this.options.scope(), nextKey = scopeKey(scope);
+    if (this.key !== nextKey) { this.resetPrivate(); this.key = nextKey; this.options.smart?.disconnect(); }
+    if (!scope) { this.options.smart?.disconnect(); return; }
+    if (!this.mounted) return;
+    if (this.options.accessReady?.() === false) {
+      this.stopCamera(false); this.ocrAbort?.abort(); this.pdfAbort?.abort();
+      if (this.state().phase === "ready") this.options.smart?.suspend();
+      return;
+    }
+    const before = this.state();
+    this.options.smart?.connect(scope, true);
+    if (resume && before.phase === "ready" && !before.busy) this.options.smart?.resume();
+  }
+  refreshPermissions() { this.synchronize(); this.notify(); }
+  private onSmart() {
+    const s = this.state();
+    if (s.phase === "denied" || s.phase === "disconnected") this.resetPrivate();
+    if (s.phase !== "ready") { this.stopCamera(false); this.pdfAbort?.abort(); this.ocrAbort?.abort(); }
+    this.notify();
+  }
+  private resetPrivate() {
+    this.generation++; this.stopCamera(false); this.ocrAbort?.abort(); this.pdfAbort?.abort();
+    this.ocrAbort = null; this.pdfAbort = null; this.pendingAction = null; this.completed.clear(); this.ui = initial();
+  }
+  clearPrivate() { this.resetPrivate(); this.key = ""; this.options.smart?.disconnect(); this.notify(); }
+  leave(): boolean {
+    this.stopCamera();
+    const state = this.state();
+    if (this.ui.localBusy || state.busy || state.resolving) { this.say("진행 중인 확인이 끝난 뒤 이동해 주세요.", true); return false; }
+    if (this.hasPendingWork && !window.confirm("작성 중인 물품 입력을 이 창에 보관하고 다른 화면으로 이동할까요?")) return false;
+    this.options.smart?.pause(); this.removeSmart?.(); this.removeSmart = null;
+    document.removeEventListener("visibilitychange", this.visibility);
+    this.react?.unmount(); this.react = null; this.host = null;
+    return true;
+  }
+  say(message: string, error = false) { this.ui.message = message; this.ui.error = error; this.notify(); }
+  change(work: (state: UIState) => void) { work(this.ui); this.ui.receive.confirmed = false; this.notify(); }
+  tab(tab: Tab) { this.stopCamera(false); this.ui.tab = tab; this.ui.message = ""; this.notify(); }
+  async refresh() { this.stopCamera(); await this.options.smart?.refresh(); }
+  newItem(item?: OpsRecord<"item">) {
+    if (this.locked() || !this.canWrite()) return;
+    this.ui.item = item ? { id: item.id, revision: item.revision, data: structuredClone(item.data), category: this.categoryOf(item.id) } : { id: crypto.randomUUID(), revision: 0, data: emptyItem(), category: "" };
+    this.ui.tab = "items"; this.notify();
+    requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#oi-item-name")?.focus());
+  }
+  categoryOf(id: string) { return this.snapshot()?.itemMetadata.find(m => m.itemId === id)?.category ?? ""; }
+  private current(token: number) { return token === this.generation && this.key === scopeKey(this.options.scope()); }
+  async saveItem() {
+    const d = this.ui.item;
+    if (!d) return;
+    await this.perform({ type: "saveItem", id: d.id, expectedRevision: d.revision, data: structuredClone(d.data), category: d.category }, { kind: "item" });
+  }
+  selectReceiptItem(key: string, id: string) {
+    const line = this.ui.receive.lines.find(row => row.key === key), item = this.snapshot()?.operations.items.find(row => row.id === id);
+    if (!line) return;
+    if (item) Object.assign(line, { itemId: item.id, expectedRevision: item.revision, name: item.data.name, spec: item.data.spec, unit: item.data.unit, kind: item.data.kind, location: item.data.location, category: this.categoryOf(item.id), categorySource: "explicit" });
+    else { line.itemId = ""; line.expectedRevision = 0; }
+    this.ui.receive.confirmed = false; this.notify();
+  }
+  chooseFile(file: File | undefined) {
+    if (!file || this.locked()) return;
+    if (file.size < 1 || file.size > 20 * 1024 * 1024 || !/\.(png|jpe?g|webp|pdf)$/i.test(file.name)) { this.say("20MB 이내의 JPG·PNG·WebP·PDF 파일을 선택하세요.", true); return; }
+    this.ui.file = file; this.ui.receive.documentType = /\.pdf$/i.test(file.name) ? "statement" : "receipt";
+    this.ui.receive.evidenceId = null; this.ui.receive.evidenceOperationId = crypto.randomUUID(); this.ui.receive.confirmed = false; this.notify();
+  }
+  applyPreview(preview: InventoryReceiptPreview) {
+    const snapshot = this.snapshot();
+    this.ui.receive = { ...newReceive(), date: preview.date, vendor: preview.vendor, reference: preview.reference, documentType: this.ui.file ? this.ui.receive.documentType : "manual", rawText: preview.rawText, warnings: preview.warnings,
+      lines: preview.lines.map(line => {
+        const matches = snapshot?.operations.items.filter(item => item.data.active && item.data.name === line.name && item.data.spec === line.spec && item.data.unit === line.unit) ?? [];
+        const item = matches.length === 1 ? matches[0] : null;
+        return { ...newLine(), itemId: item?.id ?? "", expectedRevision: item?.revision ?? 0, name: item?.data.name ?? line.name, spec: item?.data.spec ?? line.spec, unit: item?.data.unit ?? line.unit, kind: item?.data.kind ?? "consumable", location: item?.data.location ?? "", category: line.category || (item ? this.categoryOf(item.id) : ""), categorySource: line.categorySource, quantity: line.quantity == null ? "" : String(line.quantity), unitPrice: line.unitPrice == null ? "" : String(line.unitPrice), acquisitionDate: line.acquisitionDate, raw: line.raw };
+      }) };
+    this.ui.message = "읽어 온 항목을 확인하고 빠진 값과 분류를 보완해 주세요."; this.ui.error = false; this.notify();
+  }
+  applySheet() { try { this.applyPreview(parseInventoryReceiptSheet(this.ui.sheet)); } catch (error) { this.say((error as Error).message, true); } }
+  async recognize() {
+    if (!this.ui.file || this.locked()) return;
+    const token = this.generation, file = this.ui.file;
+    this.ocrAbort?.abort(); const abort = this.ocrAbort = new AbortController();
+    this.ui.localBusy = true; this.ui.progress = "스캔본을 읽을 준비를 합니다."; this.notify();
+    try {
+      const draft = await this.options.ocr.recognize(file, progress => { if (this.current(token) && !abort.signal.aborted) { this.ui.progress = progress.status + " · " + Math.round(progress.progress * 100) + "%"; this.notify(); } }, abort.signal);
+      if (this.current(token) && !abort.signal.aborted) this.applyPreview(adaptReceiptDraft(draft));
+    } catch (error) { if (this.current(token) && !abort.signal.aborted) this.say((error as Error).message, true); }
+    finally { if (this.current(token)) { this.ui.localBusy = false; this.ui.progress = ""; this.notify(); } }
+  }
+  private receiptPreview(): InventoryReceiptPreview {
+    const d = this.ui.receive;
+    return { date: d.date, vendor: d.vendor, reference: d.reference, rawText: d.rawText, warnings: d.warnings, lines: d.lines.map(line => ({ category: line.category, categorySource: "explicit", categoryReason: "", name: line.name, spec: line.spec, unit: line.unit, quantity: line.quantity === "" ? null : Number(line.quantity), unitPrice: line.unitPrice === "" ? null : Number(line.unitPrice), acquisitionDate: line.acquisitionDate || d.date, raw: line.raw })) };
+  }
+  async receive() {
+    if (this.locked() || !this.canWrite()) return;
+    const d = this.ui.receive, token = this.generation;
+    try {
+      if (!d.confirmed) throw new Error("분류·물품·규격·수량·취득일을 확인한 뒤 검수 확인을 선택하세요.");
+      const issues = validateInventoryReceiptPreview(this.receiptPreview());
+      if (issues.length) throw new Error(issues.map(issue => (issue.row == null ? "" : String(issue.row) + "행 · ") + issue.message).join(" / "));
+      if (d.lines.some(line => line.acquisitionDate && line.acquisitionDate !== d.date)) throw new Error("취득일이 다른 행은 날짜별 입고 건으로 나누어 등록하세요.");
+      if (this.ui.file && !d.evidenceId && this.options.canUploadEvidence?.() !== false && this.options.uploadEvidence) {
+        this.ui.localBusy = true; this.ui.progress = "원본을 보호 보관함에 연결합니다."; this.notify();
+        d.evidenceId = await this.options.uploadEvidence(this.ui.file, d.evidenceOperationId);
+        if (!this.current(token)) return;
+      }
+      this.ui.localBusy = false; this.ui.progress = "";
+      const command: Extract<InventoryCommand, { type: "receive" }> = { type: "receive", id: d.id, date: d.date, vendor: d.vendor, documentType: d.documentType, evidenceId: d.evidenceId, reference: d.reference, notes: d.notes, lines: d.lines.map(line => ({ itemId: line.itemId || line.newId, expectedItemRevision: line.expectedRevision, item: line.itemId ? null : { name: line.name, spec: line.spec, unit: line.unit, kind: line.kind, location: line.location, minimumQuantity: 0, active: true, notes: "" }, category: line.category, quantity: whole(line.quantity), unitPrice: line.unitPrice === "" ? null : Number(line.unitPrice) })) };
+      const projectId = this.snapshot()!.projectId;
+      const labels = d.lines.map(line => ({ projectId, itemId: line.itemId || line.newId, category: line.category, name: line.name, spec: line.spec, quantity: whole(line.quantity), unit: line.unit, acquiredOn: d.date, location: line.location }));
+      await this.perform(command, { kind: "receive", labels });
+    } catch (error) { if (this.current(token)) this.say((error as Error).message, true); }
+    finally { if (this.current(token)) { this.ui.localBusy = false; this.ui.progress = ""; this.notify(); } }
+  }
+  async perform(command: InventoryCommand, context: ActionContext) {
+    const service = this.options.smart;
+    if (!service || this.locked() || !this.canWrite()) return;
+    const token = this.generation;
+    this.pendingAction = { command: structuredClone(command), context: structuredClone(context) };
+    this.ui.message = ""; this.ui.error = false;
+    try {
+      const success = await service.command(command);
+      if (!this.current(token)) return;
+      if (success) await this.confirmed(token);
+      else if (!service.state().pendingRequestId) this.pendingAction = null;
+    } catch (error) { if (this.current(token)) this.say((error as Error).message, true); }
+    this.notify();
+  }
+  async retry() {
+    const service = this.options.smart;
+    if (!service || this.ui.localBusy) return;
+    const token = this.generation;
+    if (await service.retry() && this.current(token)) await this.confirmed(token);
+    this.notify();
+  }
+  private async confirmed(token: number) {
+    const receipt = this.state().lastReceipt, pending = this.pendingAction;
+    if (!receipt || !pending || this.completed.has(receipt.requestId) || !this.current(token)) return;
+    this.completed.add(receipt.requestId); this.pendingAction = null;
+    const context = pending.context;
+    this.ui.error = false; this.ui.message = "서버에서 저장을 확인했습니다.";
+    if (context.kind === "receive") {
+      this.ui.receive = newReceive(); this.ui.file = null; this.ui.sheet = ""; this.ui.savedLabels = context.labels; this.ui.tab = "items";
+      this.notify(); await this.printLabels(context.labels, true);
+    } else if (context.kind === "item") this.ui.item = null;
+    else if (context.kind === "movement") this.ui.movement = null;
+    else if (context.kind === "correction") this.ui.correction = null;
+    else if (context.kind === "cancel") { this.ui.correction = null; if (context.scan) this.ui.scan.doneCanceled = true; this.ui.message = "취소와 재고 원복을 확인했습니다. 원래 기록과 처리 이력은 보존됩니다."; }
+    else if (context.kind === "dispatch") { this.ui.scan.stage = "done"; this.ui.scan.done = receipt; this.ui.message = "배부와 재고 차감을 확인했습니다."; }
+    else if (context.kind === "recipient" && context.print && receipt.qrToken) {
+      const recipient = this.snapshot()?.recipients.find(row => row.id === context.learnerId);
+      if (recipient) await this.printRecipient({ ...recipient, qrToken: receipt.qrToken });
+    }
+    this.notify();
+  }
+  async printLabels(labels: InventoryLabelInput[], afterReceive = false) {
+    if (!labels.length || !this.ready()) { if (afterReceive) this.say("입고는 저장됐습니다. 최신 재고 확인 후 방금 입고 라벨 다시 받기를 선택하세요."); return; }
+    const token = this.generation, abort = this.pdfAbort = new AbortController();
+    this.ui.localBusy = true; this.ui.progress = "A4 라벨 PDF를 만듭니다."; this.notify();
+    try {
+      await (this.options.downloadLabels ?? downloadInventoryLabelsPDF)(labels, { signal: abort.signal });
+      if (this.current(token)) this.say(afterReceive ? "입고 저장과 A4 이중 QR 라벨 생성을 확인했습니다." : "A4 라벨 PDF를 내려받았습니다.");
+    } catch (error) { if (this.current(token) && !abort.signal.aborted) this.say((afterReceive ? "입고는 저장됐지만 PDF를 받지 못했습니다. 방금 입고 라벨 다시 받기를 선택하세요. " : "") + (error as Error).message, true); }
+    finally { if (this.current(token)) { this.ui.localBusy = false; this.ui.progress = ""; this.notify(); } }
+  }
+  manualLabels() {
+    const s = this.snapshot(); if (!s || this.locked()) return;
+    const rows = s.operations.items.filter(item => this.ui.labels.has(item.id));
+    const labels: InventoryLabelInput[] = rows.map(item => ({ projectId: s.projectId, itemId: item.id, category: this.categoryOf(item.id) || "미분류", name: item.data.name, spec: item.data.spec, quantity: stockQuantity(s.operations, item.id), unit: item.data.unit, acquiredOn: s.operations.purchases.filter(p => p.data.lines.some(line => line.itemId === item.id)).map(p => p.data.date).sort().at(-1) ?? null, location: item.data.location, quantityType: "stock" }));
+    void this.printLabels(labels);
+  }
+  async printRecipient(recipient: InventoryRecipient) {
+    if (!this.ready() || !recipient.qrToken || !this.snapshot()?.permissions.recipients) return;
+    const token = this.generation, abort = this.pdfAbort = new AbortController(); this.ui.localBusy = true; this.notify();
+    try { await (this.options.downloadRecipient ?? downloadRecipientQrPDF)({ projectId: this.snapshot()!.projectId, token: recipient.qrToken, name: recipient.name, institutionNumber: recipient.institutionNumber }, { signal: abort.signal }); }
+    catch (error) { if (this.current(token) && !abort.signal.aborted) this.say((error as Error).message, true); }
+    finally { if (this.current(token)) { this.ui.localBusy = false; this.notify(); } }
+  }
+  issueRecipient(recipient: InventoryRecipient, revoke = false) {
+    if (recipient.qrToken && !window.confirm(revoke ? "이 수령인의 기존 QR을 사용할 수 없게 할까요?" : "기존 QR을 무효화하고 새 QR을 발급할까요?")) return;
+    void this.perform({ type: revoke ? "revokeRecipientQr" : "issueRecipientQr", learnerId: recipient.id, expectedRevision: recipient.qrRevision }, { kind: "recipient", learnerId: recipient.id, print: !revoke });
+  }
+  stopCamera(notify = true) { this.camera.stop(); this.ui.scan.cameraActive = false; if (notify) this.notify(); }
+  async startCamera() {
+    if (this.locked() || !this.canWrite() || !this.snapshot()?.permissions.recipients || !["item", "recipient"].includes(this.ui.scan.stage)) return;
+    const video = this.host?.querySelector<HTMLVideoElement>("#smart-inventory-camera");
+    if (!video) return;
+    const token = this.generation; this.ui.scan.cameraActive = true; this.notify();
+    try { await this.camera.start(video, value => { if (this.current(token)) void this.acceptScan(value); }, status => { if (this.current(token)) { this.ui.scan.camera = status.message; this.ui.scan.cameraActive = status.phase === "scanning" || status.phase === "starting"; this.notify(); } }); }
+    catch (error) { if (this.current(token)) { this.ui.scan.cameraActive = false; this.ui.scan.camera = (error as Error).message; this.notify(); } }
+  }
+  resetScan() { if (this.locked()) return; this.stopCamera(false); this.ui.scan = newScan(); this.ui.message = ""; this.notify(); }
+  nextRecipient() {
+    try {
+      if (!this.ui.scan.item || whole(this.ui.scan.quantity) > this.ui.scan.item.stock) throw new Error("현재 재고 안에서 배부 수량을 입력하세요.");
+      this.ui.scan.stage = "recipient"; this.ui.scan.raw = ""; this.ui.message = ""; this.notify();
+      void this.startCamera();
+    } catch (error) { this.say((error as Error).message, true); }
+  }
+  async acceptScan(value: string) {
+    const service = this.options.smart, s = this.snapshot(), stage = this.ui.scan.stage;
+    if (!service || !s || this.locked() || !this.canWrite() || !s.permissions.recipients || !["item", "recipient"].includes(stage)) return;
+    this.stopCamera(false); const token = this.generation;
+    try {
+      parseInventoryQR(value, s.projectId, stage === "item" ? "item" : "recipient");
+      const result = await service.resolve(value);
+      if (!this.current(token) || !result) return;
+      if (stage === "item" && result.kind === "item") {
+        this.ui.scan.item = result; this.ui.scan.stage = "quantity"; this.ui.scan.quantity = "1"; this.ui.scan.raw = ""; this.ui.message = ""; this.notify();
+        requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#si-dispatch-quantity")?.focus());
+      } else if (stage === "recipient" && result.kind === "recipient" && this.ui.scan.item) {
+        const quantity = whole(this.ui.scan.quantity);
+        this.ui.scan.recipient = result.recipient; this.ui.scan.stage = "posting"; this.ui.scan.raw = ""; this.notify();
+        await this.perform({ type: "dispatch", id: crypto.randomUUID(), date: seoulToday(), itemId: this.ui.scan.item.item.id, expectedItemRevision: this.ui.scan.item.item.revision, recipientToken: result.recipient.qrToken!, quantity, reason: "물품 QR·수령인 QR 확인 배부" }, { kind: "dispatch" });
+        if (this.current(token) && this.ui.scan.stage === "posting" && !this.state().pendingRequestId) this.ui.scan.stage = "recipient";
+      }
+    } catch (error) { if (this.current(token)) this.say((error as Error).message, true); }
+    finally { if (this.current(token)) this.notify(); }
+  }
+  newMovement() { this.ui.movement = { id: crypto.randomUUID(), data: { date: seoulToday(), itemId: "", learnerId: null, kind: "return", quantity: 1, reason: "" } }; this.ui.tab = "history"; this.notify(); }
+  saveMovement() { const d = this.ui.movement; if (d) void this.perform({ type: "saveMovement", id: d.id, expectedRevision: 0, data: structuredClone(d.data) }, { kind: "movement" }); }
+  correct(transaction: InventoryTransaction, lineIndex: number | null) {
+    const itemId = transaction.entity === "purchase" ? transaction.record.data.lines[lineIndex ?? 0].itemId : transaction.record.data.itemId;
+    const quantity = transaction.entity === "purchase" ? transaction.record.data.lines[lineIndex ?? 0].quantity : transaction.record.data.quantity;
+    this.ui.correction = { entity: transaction.entity, id: transaction.record.id, revision: transaction.record.revision, lineIndex, name: this.snapshot()?.operations.items.find(i => i.id === itemId)?.data.name ?? "물품", before: quantity, quantity: String(quantity), reason: "", signed: transaction.entity === "movement" && transaction.record.data.kind === "adjust" }; this.notify();
+  }
+  saveCorrection() { const c = this.ui.correction; if (!c) return; try { const quantity = whole(c.quantity, c.signed ? -1000000 : 1); if (quantity === 0) throw new Error("정정 수량에 0을 입력할 수 없습니다. 기록을 되돌리려면 취소를 선택하세요."); void this.perform({ type: "correctQuantity", entity: c.entity, id: c.id, expectedRevision: c.revision, lineIndex: c.lineIndex, quantity, reason: c.reason.trim() || "현장 수량 정정" }, { kind: "correction" }); } catch (error) { this.say((error as Error).message, true); } }
+  cancel(transaction: InventoryTransaction) { void this.perform({ type: "cancel", entity: transaction.entity, id: transaction.record.id, expectedRevision: transaction.record.revision, reason: "현장 취소·재고 원복" }, { kind: "cancel" }); }
+  cancelLastDispatch() { const r = this.ui.scan.done; if (r) void this.perform({ type: "cancel", entity: "movement", id: r.id, expectedRevision: r.revision, reason: "방금 배부 취소·재고 원복" }, { kind: "cancel", scan: true }); }
+  exportCSV() {
+    const s = this.snapshot(); if (!s) return;
+    const rows: unknown[][] = [["상태", "취득일", "구분", "물품명", "규격", "수량", "단위", "단가", "원장번호"]];
+    for (const transaction of s.transactions) if (transaction.entity === "purchase") transaction.record.data.lines.forEach((line, index) => { const item = s.operations.items.find(row => row.id === line.itemId); rows.push([transaction.voided ? "취소" : "입고", transaction.record.data.date, this.categoryOf(line.itemId), item?.data.name ?? "", item?.data.spec ?? "", line.quantity, item?.data.unit ?? "", transaction.priceKnown[index] ? line.unitPrice : "미기재", transaction.record.id]); });
+    const cell = (value: unknown) => '"' + String(value ?? "").replace(/^[\s]*[=+@\-\t\r]/, match => "'" + match).replace(/"/g, '""') + '"';
+    const blob = new Blob(["\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = "물품_입고내역.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+}
+
+function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) { return <label className="si-field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>; }
+function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) {
+  const [, redraw] = useReducer((value: number) => value + 1, 0);
+  useEffect(() => w.subscribe(redraw), [w]);
+  const d = w.ui, s = w.state(), snapshot = w.snapshot(), ready = w.ready(), locked = w.locked();
+  const status = s.live === "live" ? "실시간 연결" : s.live === "polling" ? "자동 새로고침" : s.live === "connecting" ? "연결 확인 중" : "공동 원장";
+  return <div className="si-app">
+    <header className="si-header"><div><p className="si-eyebrow">입고에서 배부까지</p><h1>구매·물품</h1><p>증빙을 확인해 입고하고, 두 번의 QR 스캔으로 정확하게 배부합니다.</p></div><div className="si-header-actions"><span className="si-live" data-live={s.live}>{status}</span><button type="button" id="oi-refresh" onClick={() => void w.refresh()} disabled={s.busy || d.localBusy}>공동 원장 새로고침</button></div></header>
+    {!ready ? <section className="si-gate" aria-busy={s.busy}><span className="si-gate-icon" aria-hidden="true">↻</span><h2>{s.phase === "denied" ? "물품 접근 권한을 확인해 주세요" : s.phase === "loading" ? "공동 재고를 확인하고 있습니다" : s.phase === "unavailable" ? "공동 재고를 불러오지 못했습니다" : "로그인 후 공동 재고를 확인합니다"}</h2><p role="status">{s.message}</p><p>계정과 프로젝트를 확인하는 동안 재고·수령인·작성 중인 내용을 화면에서 닫습니다.</p>{s.pendingRequestId ? <button className="si-primary" onClick={() => void w.retry()} disabled={s.busy}>같은 요청 결과 다시 확인</button> : <button onClick={() => void w.refresh()} disabled={s.busy}>접근·기록 다시 확인</button>}</section> : snapshot && <>
+      <Summary snapshot={snapshot} />
+      <div className="si-workflow-bar"><button id="oi-new-purchase" className="si-primary" disabled={locked || !w.canWrite()} onClick={() => w.tab("receive")}>＋ 증빙·표로 입고 등록</button><button id="oi-new-item" disabled={locked || !w.canWrite()} onClick={() => w.newItem()}>물품 등록</button><button id="oi-new-movement" disabled={locked || !w.canWrite()} onClick={() => w.newMovement()}>반납·재고 정정</button><button id="oi-export" disabled={locked} onClick={() => w.exportCSV()}>입고 내역 Excel CSV</button></div>
+      <nav className="si-tabs" aria-label="물품 업무"><div role="tablist">{(["items", "receive", "scan", "history"] as const).map((tab, index) => <button type="button" role="tab" key={tab} id={"si-tab-" + tab} aria-selected={d.tab === tab} aria-controls={"si-panel-" + tab} tabIndex={d.tab === tab ? 0 : -1} onClick={() => w.tab(tab)} onKeyDown={event => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; event.preventDefault(); const tabs: Tab[] = ["items", "receive", "scan", "history"]; const next = event.key === "Home" ? 0 : event.key === "End" ? 3 : (index + (event.key === "ArrowRight" ? 1 : 3)) % 4; w.tab(tabs[next]); requestAnimationFrame(() => document.getElementById("si-tab-" + tabs[next])?.focus()); }}><span className="si-tab-number">{index + 1}</span>{caption[tab]}</button>)}</div></nav>
+      {(d.message || s.message) && <p id="si-notice" role="status" className={"si-notice " + (d.error ? "si-error" : "")}>{d.message || s.message}</p>}
+      {d.localBusy && <p className="si-progress" role="status">{d.progress || "처리 결과를 확인합니다."}</p>}
+      {s.pendingRequestId && <section className="si-pending"><h2>저장 결과를 다시 확인해야 합니다</h2><p>입력을 바꾸거나 새 요청을 보내지 않고 원래 요청으로 확인합니다.</p><button className="si-primary" disabled={s.busy} onClick={() => void w.retry()}>같은 요청 결과 다시 확인</button></section>}
+      <section id={"si-panel-" + d.tab} role="tabpanel" aria-labelledby={"si-tab-" + d.tab}>
+        {d.tab === "items" && <ItemsPanel w={w} s={snapshot} />}
+        {d.tab === "receive" && <ReceivePanel w={w} s={snapshot} />}
+        {d.tab === "scan" && <ScanPanel w={w} s={snapshot} />}
+        {d.tab === "history" && <HistoryPanel w={w} s={snapshot} />}
+      </section>
+    </>}
+  </div>;
+}
+function Summary({ snapshot: s }: { snapshot: InventorySnapshot }) {
+  const low = s.operations.items.filter(item => item.data.active && stockQuantity(s.operations, item.id) < item.data.minimumQuantity).length;
+  const incoming = s.transactions.filter(t => t.entity === "purchase" && !t.voided).length, issues = s.transactions.filter(t => t.entity === "movement" && !t.voided && t.record.data.kind === "issue").length;
+  const amount = inventoryKnownAmount(s);
+  return <><div className="si-stats"><article><span>등록 물품</span><strong>{s.operations.items.length}<small>종</small></strong></article><article data-alert={low > 0}><span>최소 재고 미만</span><strong>{low}<small>종</small></strong></article><article><span>확정 입고</span><strong>{incoming}<small>건</small></strong></article><article><span>배부·대여 기록</span><strong>{issues}<small>건</small></strong></article></div><p className="si-amount">확인된 입고 금액 <b>{money(amount.amount)}</b>{amount.unknownLines > 0 && <span> · 단가 미기재 {amount.unknownLines}행은 금액에서 제외</span>}</p></>;
+}
+function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
+  const d = w.ui, categories = [...new Set(s.itemMetadata.map(m => m.category || "미분류"))].sort((a, b) => a.localeCompare(b, "ko"));
+  const items = sortDirectoryRows(s.operations.items.filter(item => (d.showInactive || item.data.active) && (!d.category || (w.categoryOf(item.id) || "미분류") === d.category) && [item.data.name, item.data.spec, item.data.location, w.categoryOf(item.id)].join(" ").toLocaleLowerCase("ko-KR").includes(d.search.toLocaleLowerCase("ko-KR"))).map(item => ({ ...item, data: { ...item.data, status: item.data.active ? "active" : "inactive" } })), d.order);
+  return <>
+    {d.item && <ItemEditor w={w} />}
+    <div className="si-panel-heading"><div><h2>재고·라벨</h2><p>선반과 제품에 같은 QR을 붙이고 최신 재고는 스캔으로 확인하세요.</p></div><button id="oi-print" disabled={w.locked() || !d.labels.size} onClick={() => w.manualLabels()}>선택 물품 A4 이중 QR 라벨</button></div>
+    {d.savedLabels.length > 0 && <div className="si-saved-label"><span>입고가 저장됐습니다. 라벨에는 품목마다 동일한 QR이 두 개 들어갑니다.</span><button disabled={w.locked()} onClick={() => void w.printLabels(d.savedLabels)}>방금 입고 라벨 다시 받기</button></div>}
+    <div className="si-filters"><Field label="물품 찾기"><input id="oi-search" type="search" placeholder="물품명·규격·보관 위치" value={d.search} onChange={e => w.change(x => { x.search = e.target.value; })} /></Field><Field label="분류"><select value={d.category} onChange={e => w.change(x => { x.category = e.target.value; })}><option value="">전체 분류</option>{categories.map(category => <option key={category}>{category}</option>)}</select></Field><Field label="정렬"><select value={d.order} onChange={e => w.change(x => { x.order = e.target.value as DirectorySort; })}><option value="name-asc">가나다순</option><option value="name-desc">가나다 역순</option><option value="updated-new">수정일 최신순</option><option value="updated-old">수정일 오래된순</option><option value="status">상태순</option></select></Field><label className="si-check"><input type="checkbox" checked={d.showInactive} onChange={e => w.change(x => { x.showInactive = e.target.checked; })} />보관 이력 포함</label></div>
+    <p className="si-result-count">현재 프로젝트 · 검색 결과 {items.length}종</p>
+    <div className="si-table-wrap"><table><caption>재고·물품 {items.length}종</caption><thead><tr><th>라벨</th><th>물품·규격</th><th>분류</th><th>현재 재고</th><th>보관 위치</th><th>상태·수정</th></tr></thead><tbody>{items.map(item => { const stock = stockQuantity(s.operations, item.id), low = item.data.active && stock < item.data.minimumQuantity; return <tr key={item.id}><td><input type="checkbox" aria-label={item.data.name + " 라벨 선택"} checked={d.labels.has(item.id)} onChange={e => w.change(x => { e.target.checked ? x.labels.add(item.id) : x.labels.delete(item.id); })} /></td><th scope="row">{item.data.name}<small>{item.data.spec || "규격 미입력"} · {item.data.kind === "loan" ? "대여품" : "소모품"}</small></th><td>{w.categoryOf(item.id) || "미분류"}</td><td><strong className={low ? "si-stock-low" : ""}>{stock.toLocaleString("ko-KR")} {item.data.unit}</strong><small>최소 {item.data.minimumQuantity}{item.data.kind === "loan" ? " · 미반납 " + itemLoanBalance(s.operations, item.id) : ""}</small></td><td>{item.data.location || "미지정"}</td><td><span className={"si-badge " + (!item.data.active ? "si-muted" : low ? "si-warning" : "")}>{!item.data.active ? "보관 이력" : low ? "재고 부족" : "사용"}</span><button disabled={w.locked() || !w.canWrite()} onClick={() => w.newItem(item)}>수정</button></td></tr>; })}{!items.length && <tr><td colSpan={6}><div className="si-empty"><strong>조건에 맞는 물품이 없습니다.</strong><p>실제 구매 증빙을 확인해 첫 입고를 등록하세요.</p><button className="si-primary" disabled={w.locked() || !w.canWrite()} onClick={() => w.tab("receive")}>입고 검수 시작</button></div></td></tr>}</tbody></table></div>
+  </>;
+}
+function ItemEditor({ w }: { w: SmartInventoryWorkspace }) {
+  const d = w.ui.item!;
+  const text = (key: "name" | "spec" | "unit" | "location" | "notes", label: string, required = false) => <Field label={label}><input id={"oi-item-" + key} required={required} value={d.data[key]} maxLength={key === "notes" ? 1000 : 200} onChange={e => w.change(x => { x.item!.data[key] = e.target.value; })} /></Field>;
+  return <section className="si-editor" aria-label="물품 수정"><h2>{d.revision ? "물품 정보 수정" : "새 물품 등록"}</h2><form id="oi-item-form" onSubmit={e => { e.preventDefault(); void w.saveItem(); }}><fieldset disabled={w.locked() || !w.canWrite()}><div className="si-form-grid">{text("name", "물품명", true)}{text("spec", "규격")}<Field label="분류"><input value={d.category} maxLength={80} onChange={e => w.change(x => { x.item!.category = e.target.value; })} /></Field>{text("unit", "단위", true)}<Field label="물품 구분"><select id="oi-item-kind" value={d.data.kind} onChange={e => w.change(x => { x.item!.data.kind = e.target.value as OpsItem["kind"]; })}><option value="consumable">소모품</option><option value="loan">대여품</option></select></Field>{text("location", "보관 위치")}<Field label="최소 재고"><input id="oi-item-minimumQuantity" type="number" min={0} max={1000000} required value={d.data.minimumQuantity} onChange={e => w.change(x => { x.item!.data.minimumQuantity = Number(e.target.value); })} /></Field><Field label="사용 상태"><select id="oi-item-active" value={String(d.data.active)} onChange={e => w.change(x => { x.item!.data.active = e.target.value === "true"; })}><option value="true">사용</option><option value="false">보관 이력만 유지</option></select></Field>{text("notes", "메모")}</div><p className="si-help">재고는 입고·배부·반납 기록에서 계산합니다. 기존 기록을 지우지 않습니다.</p><div className="si-actions"><button className="si-primary" type="submit">{d.revision ? "수정 저장" : "물품 등록"}</button><button type="button" onClick={() => w.change(x => { x.item = null; })}>작성 닫기</button></div></fieldset></form></section>;
+}
+function ReceivePanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
+  const d = w.ui, r = d.receive, locked = w.locked() || !w.canWrite();
+  const lineField = (line: ReceiptLine, key: "category" | "name" | "spec" | "unit" | "quantity" | "unitPrice" | "location" | "acquisitionDate", label: string, type = "text") => <Field label={label}><input type={type} value={line[key]} min={key === "quantity" ? 1 : key === "unitPrice" ? 0 : undefined} step={key === "quantity" || key === "unitPrice" ? 1 : undefined} required={["category", "name", "spec", "unit", "quantity"].includes(key)} maxLength={type === "text" ? 200 : undefined} readOnly={!!line.itemId && ["name", "spec", "unit", "location"].includes(key)} onChange={e => w.change(x => { const row = x.receive.lines.find(row => row.key === line.key)!; row[key] = e.target.value; if (key === "category") row.categorySource = "explicit"; })} /></Field>;
+  return <section className="si-receive"><div className="si-panel-heading"><div><h2>입고 검수</h2><p>인식한 제안을 고친 뒤 확정하면 입고와 라벨을 함께 처리합니다.</p></div><span className="si-badge">확정 전에는 재고 변경 없음</span></div><form id="oi-purchase-form" onSubmit={e => { e.preventDefault(); void w.receive(); }}><fieldset disabled={locked}>
+    <div className="si-intake"><div className="si-upload"><span className="si-upload-icon" aria-hidden="true">↥</span><Field label="영수증·거래명세서 파일"><input id="oi-receipt-file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" onChange={e => { w.chooseFile(e.target.files?.[0]); e.target.value = ""; }} /></Field><p>{d.file ? d.file.name : "이미지 또는 PDF · 파일당 20MB 이내"}</p><button id="oi-run-ocr" type="button" disabled={!d.file || locked} onClick={() => void w.recognize()}>스캔본에서 항목 읽기</button>{d.file && <button type="button" onClick={() => w.change(x => { x.file = null; x.receive.evidenceId = null; })}>선택 파일 빼기</button>}<small>인식은 이 창에서 처리합니다. 읽은 값은 반드시 검수하세요.</small></div><details className="si-sheet"><summary>Excel 표·CSV 붙여 넣기</summary><p>분류 / 물품명 / 규격 / 수량 / 취득일 / 단위 / 단가 열을 사용하세요.</p><textarea id="oi-sheet-text" aria-label="입고 표 붙여 넣기" rows={5} maxLength={524288} value={d.sheet} onChange={e => w.change(x => { x.sheet = e.target.value; })} /><button id="oi-apply-sheet" type="button" onClick={() => w.applySheet()}>표를 검수 행으로 가져오기</button></details></div>
+    <div className="si-form-grid si-receive-meta"><Field label="취득일(입고일)" hint="한 입고 건의 모든 행에 같은 날짜를 적용합니다."><input id="oi-purchase-date" type="date" value={r.date} required onChange={e => w.change(x => { x.receive.date = e.target.value; })} /></Field><Field label="거래처"><input id="oi-purchase-vendor" value={r.vendor} maxLength={200} onChange={e => w.change(x => { x.receive.vendor = e.target.value; })} /></Field><Field label="증빙 구분"><select id="oi-purchase-documentType" value={r.documentType} onChange={e => w.change(x => { x.receive.documentType = e.target.value as ReceiveDraft["documentType"]; })}><option value="receipt">영수증</option><option value="statement">거래명세서</option><option value="manual">직접 입력</option></select></Field><Field label="문서·영수증 번호"><input id="oi-purchase-reference" value={r.reference} maxLength={160} onChange={e => w.change(x => { x.receive.reference = e.target.value; })} /></Field></div>
+    {!!r.warnings.length && <div className="si-review-warnings"><strong>확인할 내용</strong><ul>{r.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div>}
+    <div className="si-row-heading"><h3>물품 검수 {r.lines.length}행</h3><button type="button" disabled={r.lines.length >= 100} onClick={() => w.change(x => { x.receive.lines.push(newLine()); })}>＋ 행 추가</button></div>
+    <div className="si-receipt-lines">{r.lines.map((line, index) => <article className="si-receipt-line" key={line.key}><header><strong>{index + 1}행</strong><span className={"si-badge " + (line.categorySource === "suggested" ? "si-warning" : "")}>{line.categorySource === "suggested" ? "분류 제안 · 검수 필요" : line.itemId ? "등록 물품 연결" : "새 물품"}</span><button type="button" disabled={r.lines.length < 2} aria-label={String(index + 1) + "행 삭제"} onClick={() => w.change(x => { x.receive.lines = x.receive.lines.filter(row => row.key !== line.key); })}>행 삭제</button></header><Field label="등록 물품 연결"><select value={line.itemId} onChange={e => w.selectReceiptItem(line.key, e.target.value)}><option value="">새 물품으로 등록</option>{s.operations.items.filter(item => item.data.active).map(item => <option key={item.id} value={item.id}>{item.data.name} · {item.data.spec || "규격 미입력"}</option>)}</select></Field><div className="si-line-grid">{lineField(line, "category", "구분(분류)")}{lineField(line, "name", "물품명")}{lineField(line, "spec", "규격")}{lineField(line, "quantity", "수량", "number")}{lineField(line, "unit", "단위")}{lineField(line, "unitPrice", "단가(선택)", "number")}{lineField(line, "acquisitionDate", "행별 취득일(선택)", "date")}{lineField(line, "location", "보관 위치")}<Field label="물품 종류"><select value={line.kind} disabled={!!line.itemId} onChange={e => w.change(x => { x.receive.lines.find(row => row.key === line.key)!.kind = e.target.value as OpsItem["kind"]; })}><option value="consumable">소모품</option><option value="loan">대여품</option></select></Field></div>{line.raw && <details><summary>이 행의 인식 원문</summary><p className="si-raw">{line.raw}</p></details>}<small>단가를 비워 두면 금액 미기재로 보관합니다. 0원으로 추정하지 않습니다.</small></article>)}</div>
+    <Field label="입고 메모"><textarea id="oi-purchase-notes" value={r.notes} maxLength={1000} rows={2} onChange={e => w.change(x => { x.receive.notes = e.target.value; })} /></Field>
+    <div className="si-confirm-block"><label className="si-check"><input id="oi-purchase-confirm" type="checkbox" checked={r.confirmed} onChange={e => { r.confirmed = e.target.checked; w.notify(); }} />분류·물품명·규격·수량·취득일과 기존 물품 연결을 확인했습니다.</label><p>확정된 항목만 재고에 등록하고 품목별 A4 한 장에 동일 QR 두 개와 절취선을 만듭니다.</p>{d.file && <small>{w.options.canUploadEvidence?.() !== false && w.options.uploadEvidence ? "확정 시 원본을 보호 보관함에 연결합니다." : "현재 계정에서는 원본 공동 보관 없이 확인한 항목만 등록합니다."}</small>}<button className="si-primary si-large" type="submit" disabled={!r.confirmed || locked}>입고 확정 · A4 라벨 받기</button></div>
+  </fieldset></form></section>;
+}
+function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
+  const d = w.ui.scan, video = useRef<HTMLVideoElement>(null), locked = w.locked(), permission = w.canWrite() && s.permissions.recipients;
+  const stageIndex = d.stage === "item" ? 0 : d.stage === "quantity" ? 1 : 2;
+  const recipients = s.recipients.filter(row => [row.name, row.institutionNumber].join(" ").includes(w.ui.recipientSearch)).sort((a, b) => a.name.localeCompare(b.name, "ko") || a.id.localeCompare(b.id));
+  return <section className="si-dispatch"><div className="si-panel-heading"><div><h2>QR로 배부</h2><p>물품 확인 → 수량 입력 → 수령인 확인. 두 번째 QR 확인 후 배부합니다.</p></div></div><ol className="si-steps">{["물품 QR", "배부 수량", "수령인 QR"].map((step, index) => <li key={step} data-active={index === stageIndex} data-done={index < stageIndex}><span>{index + 1}</span>{step}</li>)}</ol>
+    {!permission && <p className="si-permission">물품 수정과 수령인 확인 권한이 있어야 QR 배부를 진행할 수 있습니다.</p>}
+    <div className="si-scan-card"><div className="si-camera" hidden={!["item", "recipient"].includes(d.stage)}><video id="smart-inventory-camera" ref={video} muted playsInline aria-label={d.stage === "recipient" ? "수령인 QR 카메라" : "물품 QR 카메라"} /><div className="si-camera-guide" aria-hidden="true" /><p>{d.cameraActive ? "QR을 네모 안에 맞춰 주세요" : d.stage === "recipient" ? "수령인 QR을 확인합니다" : "선반 또는 제품의 물품 QR을 확인합니다"}</p></div>
+      {(d.stage === "item" || d.stage === "recipient") && <><h3>{d.stage === "item" ? "1. 물품 QR을 스캔하세요" : "3. 수령인 QR을 스캔하세요"}</h3>{d.stage === "recipient" && d.item && <div className="si-scan-mini"><b>{d.item.item.data.name}</b><span>{d.quantity} {d.item.item.data.unit} 배부 예정</span></div>}<div className="si-actions"><button className="si-primary si-large" disabled={locked || !permission || d.cameraActive} onClick={() => void w.startCamera()}>{d.stage === "item" ? "카메라로 물품 스캔" : "카메라로 수령인 스캔"}</button>{d.cameraActive && <button onClick={() => w.stopCamera()}>카메라 닫기</button>}</div><p className="si-help" role="status">{d.camera || "카메라는 버튼을 누른 동안만 사용하며 화면을 떠나면 종료됩니다."}</p><details className="si-manual-qr"><summary>카메라 대신 QR 내용으로 확인</summary><Field label={d.stage === "item" ? "물품 QR 내용" : "수령인 QR 내용"}><input value={d.raw} maxLength={512} autoComplete="off" onChange={e => { d.raw = e.target.value; w.notify(); }} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void w.acceptScan(d.raw); } }} /></Field><button disabled={locked || !permission || !d.raw} onClick={() => void w.acceptScan(d.raw)}>QR 내용 확인</button></details>{d.stage === "recipient" && <button className="si-text-button" disabled={locked} onClick={() => { w.stopCamera(false); d.stage = "quantity"; d.raw = ""; w.notify(); }}>← 수량으로 돌아가기</button>}</>}
+      {d.stage === "quantity" && d.item && <div className="si-quantity-step"><span className="si-badge">물품 확인 완료</span><h3>{d.item.item.data.name}</h3><p>{d.item.item.data.spec || "규격 미입력"} · {d.item.category || "미분류"}</p><div className="si-live-stock"><span>현재 남은 재고</span><strong>{d.item.stock.toLocaleString("ko-KR")}<small>{d.item.item.data.unit}</small></strong></div><Field label="배부할 수량"><input id="si-dispatch-quantity" type="number" min={1} max={d.item.stock} step={1} inputMode="numeric" value={d.quantity} onChange={e => { d.quantity = e.target.value; w.notify(); }} disabled={locked} /></Field><button className="si-primary si-large" disabled={locked || !permission || d.item.stock < 1} onClick={() => w.nextRecipient()}>수령인 QR 스캔 →</button><button className="si-text-button" disabled={locked} onClick={() => w.resetScan()}>물품 다시 스캔</button></div>}
+      {d.stage === "posting" && <div className="si-posting" role="status"><span className="si-spinner" aria-hidden="true" /><h3>배부 결과를 확인하고 있습니다</h3><p>중복 스캔을 멈췄습니다. 결과가 확인될 때까지 기다려 주세요.</p></div>}
+      {d.stage === "done" && d.item && <div className="si-done"><span className="si-done-icon" aria-hidden="true">✓</span><h3>{d.doneCanceled ? "배부 취소·재고 원복 완료" : "배부 완료"}</h3><p><b>{d.recipient?.name}</b> · {d.item.item.data.name}</p><strong>{d.quantity} {d.item.item.data.unit}</strong><p>처리 결과를 공동 원장에 기록했습니다.</p><div className="si-actions"><button className="si-primary si-large" onClick={() => w.resetScan()} disabled={locked}>다음 물품 스캔</button>{!d.doneCanceled && <button disabled={locked || !w.canWrite()} onClick={() => w.cancelLastDispatch()}>방금 배부 취소·재고 원복</button>}</div></div>}
+    </div>
+    <details className="si-recipient-panel"><summary>수령인 QR 발급·인쇄</summary><p>기존 활성 교육생 명부에 연결합니다. QR에는 이름·연락처를 넣지 않으며, 발급만으로 로그인 권한을 만들지 않습니다.</p>{s.permissions.recipients ? <><Field label="수령인 찾기"><input type="search" value={w.ui.recipientSearch} placeholder="성명·기관번호" onChange={e => w.change(x => { x.recipientSearch = e.target.value; })} /></Field><p>현재 조회 범위 {recipients.length}명</p><ul className="si-recipient-list">{recipients.map(row => <li key={row.id}><div><strong>{row.name}</strong><small>기관번호 {row.institutionNumber}</small></div><span className={"si-badge " + (!row.qrToken ? "si-muted" : "")}>{row.qrToken ? "QR 발급됨" : "미발급"}</span><div className="si-actions"><button disabled={locked || !w.canWrite()} onClick={() => w.issueRecipient(row)}>{row.qrToken ? "QR 재발급" : "QR 발급·PDF 받기"}</button>{row.qrToken && <><button disabled={locked} onClick={() => void w.printRecipient(row)}>QR 인쇄</button><button disabled={locked || !w.canWrite()} onClick={() => w.issueRecipient(row, true)}>기존 QR 무효화</button></>}</div></li>)}</ul>{!recipients.length && <p className="si-empty">확인 가능한 활성 수령인이 없습니다. 교육생 명부와 열람 권한을 확인해 주세요.</p>}</> : <p className="si-permission">현재 계정에는 수령인 명부 확인 권한이 없습니다.</p>}</details>
+  </section>;
+}
+function HistoryPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
+  const d = w.ui, rows = [...s.transactions].sort((a, b) => b.record.data.date.localeCompare(a.record.data.date) || b.record.updatedAt.localeCompare(a.record.updatedAt) || a.record.id.localeCompare(b.record.id));
+  return <><div className="si-panel-heading"><div><h2>최근 입출고·수량 정정</h2><p>취소와 정정도 처리자·시각·사유를 남기며 재고를 다시 계산합니다.</p></div><button disabled={w.locked() || !w.canWrite()} onClick={() => w.newMovement()}>반납·재고 정정 등록</button></div>
+    {d.movement && <MovementEditor w={w} s={s} />}
+    {d.correction && <section className="si-editor"><h3>{d.correction.name} 수량 수정</h3><p>현재 기록 {d.correction.before} → 수정할 수량</p><form onSubmit={e => { e.preventDefault(); w.saveCorrection(); }}><fieldset disabled={w.locked()}><div className="si-form-grid"><Field label="수정 수량"><input type="number" min={d.correction.signed ? -1000000 : 1} max={1000000} required value={d.correction.quantity} onChange={e => w.change(x => { x.correction!.quantity = e.target.value; })} /></Field><Field label="정정 사유"><input maxLength={1000} placeholder="현장 수량 정정" value={d.correction.reason} onChange={e => w.change(x => { x.correction!.reason = e.target.value; })} /></Field></div><div className="si-actions"><button className="si-primary" type="submit">수량 수정·재고 재계산</button><button type="button" onClick={() => w.change(x => { x.correction = null; })}>닫기</button></div></fieldset></form></section>}
+    <p className="si-result-count">현재 프로젝트 · 입출고 {rows.length}건</p><div className="si-history">{rows.map(transaction => <article className={"si-transaction " + (transaction.voided ? "si-voided" : "")} key={transaction.entity + transaction.record.id}><header><div><span className={"si-badge " + (transaction.voided ? "si-muted" : "")}>{transaction.voided ? "취소됨" : transaction.entity === "purchase" ? "입고" : kindNames[transaction.record.data.kind]}</span><time>{transaction.record.data.date}</time></div>{!transaction.voided && <button className="si-cancel" disabled={w.locked() || !w.canWrite()} onClick={() => w.cancel(transaction)}>{transaction.entity === "purchase" ? "입고 건 전체 취소·원복" : "취소·재고 원복"}</button>}</header>{transaction.entity === "purchase" ? <><h3>{transaction.record.data.vendor || "거래처 미입력"}</h3><ul className="si-transaction-lines">{transaction.record.data.lines.map((line, index) => { const item = s.operations.items.find(row => row.id === line.itemId); return <li key={index}><div><strong>{item?.data.name || "물품 확인 필요"}</strong><small>{item?.data.spec || "규격 미입력"} · {w.categoryOf(line.itemId) || "미분류"}</small></div><div><b>{line.quantity} {item?.data.unit}</b><small>{transaction.priceKnown[index] ? money(line.unitPrice) + " / 단가" : "단가 미기재"}</small></div><button disabled={transaction.voided || w.locked() || !w.canWrite()} onClick={() => w.correct(transaction, index)}>수량 수정</button></li>; })}</ul><p className="si-help">{transaction.record.data.evidenceId ? "원본 보호 증빙 연결됨" : "원본 미연결"} · {transaction.record.data.reference || "증빙번호 미입력"}</p></> : <><h3>{s.operations.items.find(item => item.id === transaction.record.data.itemId)?.data.name || "물품 확인 필요"}</h3><p><b>{transaction.record.data.quantity} {s.operations.items.find(item => item.id === transaction.record.data.itemId)?.data.unit || "단위 미확인"}</b> · {transaction.record.data.learnerId ? s.recipients.find(row => row.id === transaction.record.data.learnerId)?.name || "수령인 확인 범위 밖" : "공용 재고 처리"}</p><p>{transaction.record.data.reason}</p><button disabled={transaction.voided || w.locked() || !w.canWrite()} onClick={() => w.correct(transaction, null)}>수량 수정</button></>}<footer><span>최근 처리 {dateTime(transaction.record.updatedAt)}</span><small>처리 계정 {transaction.record.updatedBy} · 버전 {transaction.record.revision}</small></footer></article>)}{!rows.length && <div className="si-empty"><strong>아직 입출고 기록이 없습니다.</strong><p>입고 또는 QR 배부가 확인되면 이곳에 기록됩니다.</p></div>}</div>
+    {!!s.events?.length && <details className="si-audit"><summary>취소·정정 처리 이력</summary><ol>{s.events.map(event => <li key={event.requestId + ":" + event.entity + ":" + event.id + ":" + event.revision}><b>{({ saveItem: "물품 저장", receive: "입고 확정", dispatch: "QR 배부", saveMovement: "반납·재고 정정", correctQuantity: "수량 수정", cancel: "취소·원복", issueRecipientQr: "수령인 QR 발급", revokeRecipientQr: "수령인 QR 무효화" } as Record<string, string>)[event.action] ?? "물품 기록 처리"}</b> · {dateTime(event.at)}<small>처리 계정 {event.actorId} · 버전 {event.revision}</small>{event.reason && <p>{event.reason}</p>}</li>)}</ol></details>}
+  </>;
+}
+function MovementEditor({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
+  const d = w.ui.movement!;
+  const borrowers = s.permissions.recipients ? s.operations.learners.filter(row => itemLoanBalance(s.operations, d.data.itemId, row.id) > 0).sort((a, b) => a.data.name.localeCompare(b.data.name, "ko") || a.id.localeCompare(b.id)) : [];
+  return <section className="si-editor"><h3>반납·재고 정정</h3><form id="oi-movement-form" onSubmit={e => { e.preventDefault(); w.saveMovement(); }}><fieldset disabled={w.locked() || !w.canWrite()}><div className="si-form-grid"><Field label="처리일"><input type="date" required value={d.data.date} onChange={e => w.change(x => { x.movement!.data.date = e.target.value; })} /></Field><Field label="물품"><select required value={d.data.itemId} onChange={e => w.change(x => { x.movement!.data.itemId = e.target.value; })}><option value="">물품 선택</option>{s.operations.items.map(item => <option key={item.id} value={item.id}>{item.data.name} · {item.data.spec}</option>)}</select></Field><Field label="처리 구분"><select value={d.data.kind} onChange={e => w.change(x => { x.movement!.data.kind = e.target.value as OpsMovement["kind"]; if (e.target.value === "adjust") x.movement!.data.learnerId = null; })}><option value="return">대여품 반납</option><option value="adjust">재고 정정(증가·감소)</option></select></Field>{d.data.kind !== "adjust" && <Field label="수령인"><select required value={d.data.learnerId || ""} onChange={e => w.change(x => { x.movement!.data.learnerId = e.target.value || null; })}><option value="">수령인 선택</option>{borrowers.map(row => <option key={row.id} value={row.id}>{row.data.name} · {row.data.institutionNumber} · 미반납 {itemLoanBalance(s.operations, d.data.itemId, row.id)}</option>)}</select></Field>}<Field label={d.data.kind === "adjust" ? "정정 수량(감소는 음수)" : "반납 수량"}><input type="number" min={d.data.kind === "adjust" ? -1000000 : 1} max={1000000} step={1} required value={d.data.quantity} onChange={e => w.change(x => { x.movement!.data.quantity = Number(e.target.value); })} /></Field><Field label="사유"><input required maxLength={1000} value={d.data.reason} onChange={e => w.change(x => { x.movement!.data.reason = e.target.value; })} /></Field></div><div className="si-actions"><button className="si-primary" type="submit">반납·정정 저장</button><button type="button" onClick={() => w.change(x => { x.movement = null; })}>닫기</button></div></fieldset></form></section>;
+}

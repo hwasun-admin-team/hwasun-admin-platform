@@ -15,9 +15,10 @@ if (process.argv.length === 3 && process.argv[2] === '--diagnose') {
 }
 isolatePreviewEnvironment();
 const output = previewBuildTarget(root, process.argv.slice(2), process.env);
-// The only public assets are generated from the pinned editor. No user uploads.
+// Public assets are generated from the pinned editor and local receipt OCR.
+// User uploads are never stored here.
 const publicEntries = await readdir(new URL('../public/', import.meta.url), { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
-if (publicEntries.some(entry => entry.name !== 'document-editor' || !entry.isDirectory())) throw new Error('개인 자료가 섞이지 않도록 public에는 생성된 document-editor 폴더만 허용합니다.');
+if (publicEntries.some(entry => !['document-editor', 'receipt-ocr'].includes(entry.name) || !entry.isDirectory())) throw new Error('개인 자료가 섞이지 않도록 public에는 생성된 document-editor·receipt-ocr 폴더만 허용합니다.');
 await import('./build-document-editor.mjs');
 await import('./build-receipt-ocr.mjs');
 const { build } = await import('vite');

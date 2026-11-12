@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { blockInventoryFixtureRealtime, inventoryFixtureProjection } from "./inventory-fixture-projection";
 import {
   accessCategories,
   type AccessAccount,
@@ -317,6 +318,7 @@ export async function mockAccountAccessRoutes(
   page: Page,
   options: { seedRequest?: boolean } = {},
 ) {
+  await blockInventoryFixtureRealtime(page);
   const ids = accessFixtureIds;
   let active: AccessFixtureActor = "operator";
   const people = initialPeople(),
@@ -669,6 +671,10 @@ export async function mockAccountAccessRoutes(
     }
     const body = request.postDataJSON() as Record<string, unknown>,
       projectId = body.p_project_id == null ? null : String(body.p_project_id);
+    const token = request.headers().authorization?.replace(/^Bearer\s+/i, "");
+    let actor: string | null = null;
+    try { actor = JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub; } catch { /* Synthetic unauthenticated request is denied below. */ }
+    if (actor !== ids[active]) return denied();
     if (body.p_expected_actor_id !== ids[active]) return denied();
     if (projectId !== null && projectId !== ids.project) return denied();
     if (path.endsWith("portal_account_entry")) {
@@ -739,6 +745,14 @@ export async function mockAccountAccessRoutes(
       calls.push({ kind: "operationsRead", actor: ids[active], projectId });
       return active === "operator" || (usable() && account()?.kind === "staff")
         ? ok(scopedOperations())
+        : denied();
+    }
+    if (path.endsWith("portal_inventory_read_v1")) {
+      expect(request.method()).toBe("POST");
+      expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: ids[active] });
+      calls.push({ kind: "inventoryRead", actor: ids[active], projectId });
+      return projectId === ids.project && allows("inventory", "read")
+        ? ok(inventoryFixtureProjection(operations, ids[active], { write: allows("inventory", "write"), recipients: allows("inventory", "write") && allows("learners", "read") }, deleted))
         : denied();
     }
     if (lifecycleRPC && path.endsWith("_read")) {

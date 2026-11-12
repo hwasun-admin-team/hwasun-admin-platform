@@ -1,0 +1,241 @@
+import type { ReceiptDraft } from "./operations-types";
+
+export const inventoryReceiptLimits = { bytes: 512 * 1024, rows: 100, columns: 20, cell: 2000 } as const;
+export type InventoryCategorySource = "explicit" | "suggested" | "missing";
+export type InventoryCategoryProposal = { value: string; source: InventoryCategorySource; reason: string };
+export type InventoryReceiptLine = {
+  category: string;
+  categorySource: InventoryCategorySource;
+  categoryReason: string;
+  name: string;
+  spec: string;
+  unit: string;
+  quantity: number | null;
+  unitPrice: number | null;
+  acquisitionDate: string;
+  raw: string;
+};
+export type InventoryReceiptPreview = {
+  date: string;
+  vendor: string;
+  reference: string;
+  lines: InventoryReceiptLine[];
+  rawText: string;
+  warnings: string[];
+};
+export type InventoryReceiptIssue = {
+  /** Zero-based row; null identifies a document-wide issue. */
+  row: number | null;
+  field: "lines" | "date" | "vendor" | "reference" | "category" | "name" | "spec" | "unit" | "quantity" | "unitPrice";
+  message: string;
+};
+
+const unsafeControl = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+const clean = (text: string) => text.trim();
+const normalHeader = (text: string) => text.replace(/^\uFEFF/u, "").replace(/\s+/gu, "").toLocaleLowerCase("en-US");
+type Column = "category" | "name" | "spec" | "unit" | "quantity" | "unitPrice" | "date" | "vendor" | "reference";
+const aliases: Record<Column, readonly string[]> = {
+  category: ["구분", "카테고리", "분류", "category"],
+  name: ["물품명", "품명", "상품명", "제품명", "품목명", "name", "item", "product"],
+  spec: ["물품규격", "규격", "spec", "specification"],
+  unit: ["단위", "unit"],
+  quantity: ["물품개수", "개수", "수량", "quantity", "qty"],
+  unitPrice: ["단가", "unitprice", "price"],
+  date: ["취득일", "취득일자", "구매일", "구매일자", "입고일", "입고일자", "거래일", "거래일자", "일자", "날짜", "date", "acquisitiondate", "purchasedate"],
+  vendor: ["거래처", "상호", "판매자", "공급처", "vendor", "supplier"],
+  reference: ["참조번호", "증빙번호", "영수증번호", "거래번호", "reference"],
+};
+const headerColumn = (text: string): Column | undefined => {
+  const key = normalHeader(text);
+  return (Object.keys(aliases) as Column[]).find(column => aliases[column].includes(key));
+};
+const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/u.test(value)
+  && value >= "1900-01-01" && value <= "2200-12-31"
+  && Number.isFinite(Date.parse(value + "T00:00:00Z"))
+  && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
+function normalizeDate(value: string): string {
+  const match = value.trim().normalize("NFKC").match(/^(\d{4})\s*(?:[-./]|년)\s*(\d{1,2})\s*(?:[-./]|월)\s*(\d{1,2})\s*(?:일)?$/u);
+  if (!match) return "";
+  const result = `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+  return validDate(result) ? result : "";
+}
+function numeric(value: string, minimum: number, maximum: number, currency = false): number | null {
+  let text = value.trim().normalize("NFKC");
+  if (currency) text = text.replace(/^[₩￦]/u, "").replace(/원$/u, "").trim();
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/u.test(text)) return null;
+  const result = Number(text.replace(/,/gu, ""));
+  return Number.isSafeInteger(result) && result >= minimum && result <= maximum ? result : null;
+}
+const safeNumber = (value: number | null, minimum: number, maximum: number) => value !== null && Number.isSafeInteger(value) && value >= minimum && value <= maximum ? value : null;
+function boundedRaw(text: string) {
+  if (typeof text !== "string" || !text.trim() || unsafeControl.test(text) || new TextEncoder().encode(text).byteLength > inventoryReceiptLimits.bytes)
+    throw new Error("입고 표·인식 원문은 512KB 이내의 일반 텍스트로 입력하세요.");
+}
+
+/** A category proposal is never a saved or authoritative classification. */
+export function inventoryCategorySuggestion(name: string, raw = ""): InventoryCategoryProposal {
+  const explicit = raw.match(/(?:^|[\n|;])\s*(?:구분|카테고리|분류)\s*[:：]\s*([^\n|;\t]{1,80})\s*(?=$|[\n|;])/u)?.[1]?.trim();
+  if (explicit) return { value: explicit, source: "explicit", reason: "원문의 구분 표기" };
+  const rules: { category: string; pattern: RegExp }[] = [
+    { category: "문구·사무용품", pattern: /볼펜|연필|노트|사인펜|파일철|복사용지|지우개/u },
+    { category: "위생·청소용품", pattern: /세제|비누|소독제|휴지|물티슈/u },
+    { category: "전기·전자용품", pattern: /배터리|건전지|멀티탭|충전기/u },
+  ];
+  const boundedName = String(name).slice(0, inventoryReceiptLimits.cell);
+  for (const rule of rules) {
+    const keyword = boundedName.match(rule.pattern)?.[0];
+    if (keyword) return { value: rule.category, source: "suggested", reason: `물품명 ‘${keyword}’에 따른 분류 제안 · 직접 확인` };
+  }
+  return { value: "", source: "missing", reason: "구분을 원본과 대조해 입력하세요." };
+}
+
+function lineProposal(input: Omit<InventoryReceiptLine, "category" | "categorySource" | "categoryReason">, explicitCategory = "", globalCategory = ""): InventoryReceiptLine {
+  const proposal = explicitCategory.trim()
+    ? { value: explicitCategory.trim(), source: "explicit" as const, reason: "원문의 구분 열" }
+    : globalCategory ? { value: globalCategory, source: "explicit" as const, reason: "원문의 공통 구분 표기" }
+      : inventoryCategorySuggestion(input.name, input.raw);
+  return { ...input, category: proposal.value, categorySource: proposal.source, categoryReason: proposal.reason };
+}
+
+function warningsFor(lines: InventoryReceiptLine[], existing: readonly string[] = []): string[] {
+  const warnings = new Set(existing);
+  warnings.add("자동 분류·인식은 입고 전 제안입니다. 원본과 대조하고 필요한 값을 수정한 뒤 확정하세요.");
+  if (lines.some(line => line.categorySource === "suggested")) warnings.add("물품명 규칙으로 제안한 구분이 있습니다. 기관의 분류 기준으로 확인·수정하세요.");
+  if (lines.some(line => !line.category)) warnings.add("구분을 확인하지 못한 행은 비워 두었습니다.");
+  if (lines.some(line => line.quantity === null)) warnings.add("수량이 없거나 유효한 정수가 아닌 행은 비워 두었습니다.");
+  if (lines.some(line => line.unitPrice === null)) warnings.add("확인되지 않은 단가는 미입력 상태입니다. 0원으로 추정하지 않습니다.");
+  if (lines.some(line => !line.acquisitionDate)) warnings.add("취득일을 확인하지 못한 행은 비워 두었습니다. 오늘 날짜로 추정하지 않습니다.");
+  if (new Set(lines.map(line => line.acquisitionDate).filter(Boolean)).size > 1) warnings.add("취득일이 다른 행은 날짜별로 나누어 입고하세요.");
+  return [...warnings];
+}
+
+/** Preserve the browser OCR result; enrich only editable, visibly labelled proposals. */
+export function adaptReceiptDraft(draft: ReceiptDraft): InventoryReceiptPreview {
+  boundedRaw(draft.rawText);
+  if (!Array.isArray(draft.lines) || draft.lines.length > inventoryReceiptLimits.rows)
+    throw new Error("입고 품목은 한 번에 100행까지 확인할 수 있습니다. 문서를 나누어 등록하세요.");
+  const date = normalizeDate(draft.date);
+  const categories = new Map<string, string>();
+  let columns: (Column | undefined)[] | null = null;
+  let globalCategory = "";
+  for (const raw of draft.rawText.replace(/\r\n?/gu, "\n").split("\n")) {
+    const direct = raw.trim().match(/^(?:구분|카테고리|분류)\s*[:：]\s*([^\t|;]{1,80})$/u);
+    if (direct) globalCategory = direct[1].trim();
+    const cells = raw.includes("\t") ? raw.split("\t").map(clean) : raw.split(/ {2,}/u).map(clean);
+    const headers = cells.map(headerColumn);
+    if (headers.includes("name") && headers.includes("category")) { columns = headers; continue; }
+    if (columns && cells.length === columns.length) {
+      const index = columns.indexOf("category");
+      if (index >= 0 && cells[index]) categories.set(raw.trim().normalize("NFKC"), cells[index]);
+    }
+  }
+  const lines = draft.lines.map(line => lineProposal({
+    name: line.name, spec: line.spec, unit: line.unit,
+    quantity: safeNumber(line.quantity, 1, 1_000_000), unitPrice: safeNumber(line.unitPrice, 0, 10_000_000_000),
+    acquisitionDate: date, raw: line.raw,
+  }, categories.get(line.raw.trim().normalize("NFKC")), globalCategory));
+  return { date, vendor: draft.vendor, reference: draft.reference, lines, rawText: draft.rawText, warnings: warningsFor(lines, draft.warnings) };
+}
+
+type SheetRow = { cells: string[]; raw: string };
+function sheetDelimiter(text: string): "," | "\t" {
+  let quoted = false;
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index];
+    if (character === '"') { if (quoted && text[index + 1] === '"') index++; else quoted = !quoted; }
+    else if (!quoted && character === "\t") return "\t";
+    else if (!quoted && (character === "\n" || character === "\r")) break;
+  }
+  return ",";
+}
+function sheetRows(text: string): SheetRow[] {
+  const delimiter = sheetDelimiter(text), result: SheetRow[] = [];
+  let cells: string[] = [], cell = "", quoted = false, closed = false, rowStart = 0;
+  const pushCell = () => {
+    if (cell.length > inventoryReceiptLimits.cell) throw new Error("입고 표의 각 셀은 2,000자 이내로 입력하세요.");
+    cells.push(cell.trim()); cell = ""; closed = false;
+    if (cells.length > inventoryReceiptLimits.columns) throw new Error("입고 표는 20열 이내로 입력하세요.");
+  };
+  const pushRow = (end: number) => {
+    pushCell();
+    if (cells.some(Boolean)) result.push({ cells, raw: text.slice(rowStart, end) });
+    cells = [];
+    if (result.length > inventoryReceiptLimits.rows + 1) throw new Error("입고 표는 열 제목을 제외하고 100행까지 입력할 수 있습니다.");
+  };
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index];
+    if (quoted) {
+      if (character === '"' && text[index + 1] === '"') { cell += '"'; index++; }
+      else if (character === '"') { quoted = false; closed = true; }
+      else cell += character;
+    } else if (character === '"') {
+      if (closed || cell.trim()) throw new Error("따옴표로 묶인 표 형식을 확인하세요.");
+      cell = ""; quoted = true;
+    } else if (character === delimiter) pushCell();
+    else if (character === "\n" || character === "\r") {
+      pushRow(index);
+      if (character === "\r" && text[index + 1] === "\n") index++;
+      rowStart = index + 1;
+    } else {
+      if (closed && character.trim()) throw new Error("닫힌 따옴표 뒤의 열 구분을 확인하세요.");
+      if (!closed) cell += character;
+    }
+    if (cell.length > inventoryReceiptLimits.cell) throw new Error("입고 표의 각 셀은 2,000자 이내로 입력하세요.");
+  }
+  if (quoted) throw new Error("입고 표의 닫히지 않은 따옴표를 확인하세요.");
+  if (cell || cells.length || closed) pushRow(text.length);
+  return result;
+}
+
+/** Literal CSV/TSV import: formulas, HTML and URLs remain ordinary text. */
+export function parseInventoryReceiptSheet(text: string): InventoryReceiptPreview {
+  boundedRaw(text);
+  const rows = sheetRows(text), header = rows.shift();
+  if (!header) throw new Error("물품명·수량 등 열 제목과 입고 행을 입력하세요.");
+  const columns = header.cells.map(headerColumn), recognized = columns.filter((value): value is Column => value !== undefined);
+  if (!columns.includes("name") || !columns.includes("quantity")) throw new Error("물품명과 수량 열 제목을 포함한 표를 입력하세요.");
+  if (new Set(recognized).size !== recognized.length) throw new Error("같은 뜻의 열 제목이 중복되었습니다. 사용할 열을 하나만 남기세요.");
+  if (!rows.length) throw new Error("열 제목 아래에 입고 품목을 1~100행 입력하세요.");
+  const vendors = new Set<string>(), references = new Set<string>();
+  const get = (cells: string[], field: Column) => cells[columns.indexOf(field)] || "";
+  const lines = rows.map(row => {
+    if (row.cells.length !== header.cells.length) throw new Error("열 제목과 품목 행의 열 수가 다릅니다. 쉼표가 포함된 값은 따옴표로 묶으세요.");
+    const vendor = get(row.cells, "vendor"), reference = get(row.cells, "reference");
+    if (vendor) vendors.add(vendor); if (reference) references.add(reference);
+    return lineProposal({ name: get(row.cells, "name"), spec: get(row.cells, "spec"), unit: get(row.cells, "unit"),
+      quantity: numeric(get(row.cells, "quantity"), 1, 1_000_000), unitPrice: numeric(get(row.cells, "unitPrice"), 0, 10_000_000_000, true),
+      acquisitionDate: normalizeDate(get(row.cells, "date")), raw: row.raw,
+    }, get(row.cells, "category"));
+  });
+  const dates = new Set(lines.map(line => line.acquisitionDate).filter(Boolean));
+  const warnings = warningsFor(lines);
+  if (vendors.size > 1) warnings.push("거래처가 다른 행은 거래처별로 나누어 입고하세요.");
+  if (references.size > 1) warnings.push("증빙번호가 여러 개입니다. 등록할 증빙을 나누어 확인하세요.");
+  return { date: dates.size === 1 ? [...dates][0] : "", vendor: vendors.size === 1 ? [...vendors][0] : "",
+    reference: references.size === 1 ? [...references][0] : "", lines, rawText: text, warnings };
+}
+
+/** Validate reviewed values without mutating them or inventing missing source values. */
+export function validateInventoryReceiptPreview(preview: InventoryReceiptPreview): InventoryReceiptIssue[] {
+  const issues: InventoryReceiptIssue[] = [];
+  const issue = (row: number | null, field: InventoryReceiptIssue["field"], message: string) => issues.push({ row, field, message });
+  const textValid = (value: string, maximum: number, required = false) => typeof value === "string" && value.length <= maximum && !unsafeControl.test(value) && (!required || !!value.trim());
+  if (!Array.isArray(preview.lines) || !preview.lines.length || preview.lines.length > inventoryReceiptLimits.rows) {
+    issue(null, "lines", "입고할 품목은 1~100행이어야 합니다."); return issues;
+  }
+  if (!validDate(preview.date)) issue(null, "date", "취득일을 확인해 입력하세요.");
+  if (!textValid(preview.vendor, 200)) issue(null, "vendor", "거래처는 200자 이내로 입력하세요.");
+  if (!textValid(preview.reference, 160)) issue(null, "reference", "증빙번호는 160자 이내로 입력하세요.");
+  preview.lines.forEach((line, row) => {
+    if (!textValid(line.category, 80, true)) issue(row, "category", "구분을 80자 이내로 확인해 입력하세요.");
+    if (!textValid(line.name, 200, true)) issue(row, "name", "물품명을 200자 이내로 확인해 입력하세요.");
+    if (!textValid(line.spec, 200, true)) issue(row, "spec", "규격을 확인해 입력하세요. 별도 규격이 없으면 ‘해당 없음’으로 표시하세요.");
+    if (!textValid(line.unit, 30, true)) issue(row, "unit", "수량의 단위를 확인해 입력하세요.");
+    if (safeNumber(line.quantity, 1, 1_000_000) === null) issue(row, "quantity", "수량은 1~1,000,000의 정수로 확인해 입력하세요.");
+    if (line.unitPrice !== null && safeNumber(line.unitPrice, 0, 10_000_000_000) === null) issue(row, "unitPrice", "단가는 미입력 또는 0~10,000,000,000의 정수여야 합니다.");
+    const date = line.acquisitionDate || preview.date;
+    if (!validDate(date)) issue(row, "date", "품목의 취득일을 확인해 입력하세요.");
+    else if (validDate(preview.date) && date !== preview.date) issue(row, "date", "취득일이 다른 행은 날짜별로 나누어 입고하세요.");
+  });
+  return issues;
+}

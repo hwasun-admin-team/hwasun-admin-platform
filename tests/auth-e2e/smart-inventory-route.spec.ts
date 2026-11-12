@@ -1,0 +1,1061 @@
+import {
+  expect,
+  test,
+  type Page,
+  type Route,
+  type WebSocketRoute,
+} from "@playwright/test";
+import {
+  decodePDFRawStream,
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+} from "pdf-lib";
+import type { OpsItem, OpsRecord } from "../../src/operations-types";
+import type {
+  InventoryCommand,
+  InventoryReceipt,
+  InventoryRecipient,
+  InventorySnapshot,
+  InventoryTransaction,
+} from "../../src/smart-inventory-types";
+import { downloadedBytes } from "../document-support/files";
+import { chooseProject, goTo, revealAccount } from "../ui-navigation";
+import { mockDocuments } from "./document-fixture";
+import { actors, educationOrigin, projects } from "./education-shared-fixture";
+
+const itemId = "81000000-0000-4000-8000-000000000011";
+const purchaseId = "84000000-0000-4000-8000-000000000011";
+const learnerId = "85000000-0000-4000-8000-000000000011";
+const recipientToken = "86000000-0000-4000-8000-000000000011";
+const at = "2026-11-12T07:00:00.000Z";
+const contractVersion = "smart-inventory-1" as const;
+const clone = <T>(value: T): T => structuredClone(value);
+const itemQr = (projectId = projects.first, id = itemId) =>
+  `hwasun:inventory:v1:item:${projectId}:${id}`;
+const recipientQr = (projectId = projects.first) =>
+  `hwasun:inventory:v1:recipient:${projectId}:${recipientToken}`;
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+type Attempt = {
+  projectId: string;
+  actorId: string;
+  requestId: string;
+  command: InventoryCommand;
+};
+
+function initial(projectId: string): InventorySnapshot {
+  const privateName =
+    projectId === projects.first
+      ? "SYNTHETIC_PRIVATE_FIRST_ITEM"
+      : "SYNTHETIC_PRIVATE_SECOND_ITEM";
+  const item: OpsRecord<"item"> = {
+    id: itemId,
+    revision: 1,
+    updatedAt: at,
+    updatedBy: actors.a,
+    data: {
+      name: privateName,
+      spec: "A4",
+      unit: "개",
+      kind: "consumable",
+      location: "시험 선반",
+      minimumQuantity: 1,
+      active: true,
+      notes: "",
+    },
+  };
+  const purchase: OpsRecord<"purchase"> = {
+    id: purchaseId,
+    revision: 1,
+    updatedAt: at,
+    updatedBy: actors.a,
+    data: {
+      date: "2026-11-12",
+      vendor: "SYNTHETIC_VENDOR",
+      documentType: "manual",
+      evidenceId: null,
+      reference: "",
+      notes: "",
+      lines: [{ itemId, quantity: 5, unitPrice: 100 }],
+    },
+  };
+  const recipient: InventoryRecipient = {
+    id: learnerId,
+    name: "SYNTHETIC_PRIVATE_RECIPIENT",
+    institutionNumber: "TEST-ONLY-11",
+    qrToken: recipientToken,
+    qrRevision: 1,
+  };
+  return {
+    contractVersion,
+    projectId,
+    actorId: actors.a,
+    revision: 1,
+    permissions: { read: true, write: true, recipients: true },
+    operations: {
+      contractVersion: "operations-ledger-1",
+      projectId,
+      role: "operator",
+      programs: [],
+      enrollments: [],
+      learners: [
+        {
+          id: learnerId,
+          revision: 1,
+          updatedAt: at,
+          updatedBy: actors.a,
+          data: {
+            institutionNumber: recipient.institutionNumber,
+            name: recipient.name,
+            phone: "",
+            guardianName: "",
+            guardianPhone: "",
+            status: "active",
+            notes: "",
+          },
+        },
+      ],
+      items: [item],
+      purchases: [purchase],
+      movements: [],
+    },
+    itemMetadata: [{ itemId, category: "사무용품" }],
+    recipients: [recipient],
+    transactions: [
+      {
+        entity: "purchase",
+        record: clone(purchase),
+        voided: false,
+        priceKnown: [true],
+      },
+    ],
+    events: [],
+  };
+}
+
+function stock(snapshot: InventorySnapshot, id = itemId): number {
+  return (
+    snapshot.operations.purchases.reduce(
+      (sum, row) =>
+        sum +
+        row.data.lines
+          .filter((line) => line.itemId === id)
+          .reduce((n, line) => n + line.quantity, 0),
+      0,
+    ) +
+    snapshot.operations.movements
+      .filter((row) => row.data.itemId === id)
+      .reduce(
+        (sum, row) =>
+          sum +
+          (row.data.kind === "issue" ? -row.data.quantity : row.data.quantity),
+        0,
+      )
+  );
+}
+
+/** Strict synthetic service for the real application entry point; no remote service is contacted. */
+async function mockInventory(page: Page) {
+  await page.addInitScript(() => {
+    const probe = { started: 0, stopped: 0, active: 0 };
+    Object.defineProperty(window, "inventoryCameraProbe", { value: probe });
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 640;
+        canvas.height = 480;
+        const context = canvas.getContext("2d")!;
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 640, 480);
+        // Real browser MediaStream tracks, with no QR. Decoder behavior has its own
+        // canvas→video→ZXing regression; this probe observes main-route lifetime.
+        const stream = canvas.captureStream(4);
+        for (const track of stream.getTracks()) {
+          const stop = track.stop.bind(track);
+          let stopped = false;
+          track.stop = () => {
+            if (!stopped) {
+              stopped = true;
+              probe.stopped++;
+              probe.active--;
+            }
+            stop();
+          };
+          probe.started++;
+          probe.active++;
+        }
+        return stream;
+      },
+    });
+  });
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (
+      ["127.0.0.1", "localhost"].includes(url.hostname) ||
+      url.origin === educationOrigin ||
+      !["http:", "https:"].includes(url.protocol)
+    )
+      return route.fallback();
+    throw new Error(
+      `Unexpected external request: ${url.origin}${url.pathname}`,
+    );
+  });
+  const documents = await mockDocuments(page);
+  const data = new Map<string, InventorySnapshot>(
+    [projects.first, projects.second].map((project) => [
+      project,
+      initial(project),
+    ]),
+  );
+  const reads: { projectId: string; actorId: string }[] = [],
+    attempts: Attempt[] = [],
+    resolves: { projectId: string; kind: string; value: string }[] = [];
+  const acknowledgements = new Map<
+    string,
+    { payload: string; receipt: InventoryReceipt }
+  >();
+  const activeTopics = new Map<string, WebSocketRoute>();
+  const joins: { projectId: string; filter: unknown }[] = [];
+  let denied = false,
+    loseResponse = false,
+    holdResponse = false,
+    heldResponse: (() => void) | null = null;
+  let holdRead = false,
+    heldRead: (() => void) | null = null;
+  const ok = (route: Route, body: unknown, status = 200) =>
+    route.fulfill({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  const error = (route: Route, code = "42501", status = 403) =>
+    ok(route, { code, message: "Synthetic inventory service result" }, status);
+  const actor = (route: Route) => {
+    const request = route.request(),
+      token = request.headers().authorization?.replace(/^Bearer /i, "");
+    expect(request.method()).toBe("POST");
+    expect(token).toBeTruthy();
+    const actorId = JSON.parse(
+      Buffer.from(token!.split(".")[1], "base64url").toString(),
+    ).sub as string;
+    expect(Object.values(actors)).toContain(actorId);
+    return actorId;
+  };
+  await page.route(
+    `${educationOrigin}/rest/v1/rpc/portal_account_entry`,
+    (route) => {
+      const actorId = actor(route);
+      expect(route.request().postDataJSON()).toEqual({
+        p_expected_actor_id: actorId,
+      });
+      return ok(route, {
+        contractVersion: "account-access-1",
+        actorId,
+        institutions: [],
+        projects: [],
+        requests: [],
+      });
+    },
+  );
+  await page.route(
+    `${educationOrigin}/rest/v1/rpc/portal_inventory_*`,
+    async (route) => {
+      const actorId = actor(route),
+        path = new URL(route.request().url()).pathname;
+      const body = route.request().postDataJSON(),
+        projectId = body.p_project_id as string;
+      expect(body.p_expected_actor_id).toBe(actorId);
+      if (denied || actorId !== actors.a || !data.has(projectId))
+        return error(route);
+      const state = data.get(projectId)!;
+      if (path.endsWith("portal_inventory_read_v1")) {
+        expect(body).toEqual({
+          p_project_id: projectId,
+          p_expected_actor_id: actorId,
+        });
+        reads.push({ projectId, actorId });
+        const captured = clone(state);
+        if (holdRead) {
+          holdRead = false;
+          await new Promise<void>((resolve) => {
+            heldRead = resolve;
+          });
+        }
+        return ok(route, captured);
+      }
+      if (path.endsWith("portal_inventory_resolve_v1")) {
+        expect(body).toEqual({
+          p_project_id: projectId,
+          p_expected_actor_id: actorId,
+          p_kind: expect.stringMatching(/^(item|recipient)$/),
+          p_value: expect.stringMatching(uuid),
+        });
+        resolves.push({ projectId, kind: body.p_kind, value: body.p_value });
+        const bound = { contractVersion, projectId, actorId };
+        if (body.p_kind === "item") {
+          const item = state.operations.items.find(
+            (row) => row.id === body.p_value && row.data.active,
+          );
+          return item
+            ? ok(route, {
+                ...bound,
+                kind: "item",
+                item,
+                category:
+                  state.itemMetadata.find((row) => row.itemId === item.id)
+                    ?.category ?? "",
+                stock: stock(state, item.id),
+              })
+            : error(route, "22023", 400);
+        }
+        const recipient = state.recipients.find(
+          (row) => row.qrToken === body.p_value,
+        );
+        return recipient
+          ? ok(route, { ...bound, kind: "recipient", recipient })
+          : error(route, "22023", 400);
+      }
+      expect(path).toBe("/rest/v1/rpc/portal_inventory_command_v1");
+      expect(body).toEqual({
+        p_project_id: projectId,
+        p_expected_actor_id: actorId,
+        p_request_id: expect.stringMatching(uuid),
+        p_command: expect.any(Object),
+      });
+      const command = clone(body.p_command) as InventoryCommand,
+        requestId = body.p_request_id as string;
+      attempts.push({ projectId, actorId, requestId, command });
+      if (!state.permissions.write) return error(route);
+      const key = `${actorId}|${projectId}|${requestId}`,
+        payload = JSON.stringify(command),
+        previous = acknowledgements.get(key);
+      if (previous) {
+        expect(payload).toBe(previous.payload);
+        return ok(route, previous.receipt);
+      }
+      let entity: InventoryReceipt["entity"],
+        id: string,
+        revision = 1;
+      if (command.type === "receive") {
+        entity = "purchase";
+        id = command.id;
+        expect(state.transactions.some((row) => row.record.id === id)).toBe(
+          false,
+        );
+        for (const line of command.lines) {
+          const existing = state.operations.items.find(
+            (row) => row.id === line.itemId,
+          );
+          expect(existing?.revision ?? 0).toBe(line.expectedItemRevision);
+          if (!existing) {
+            expect(line.item).not.toBeNull();
+            state.operations.items.push({
+              id: line.itemId,
+              revision: 1,
+              data: clone(line.item as OpsItem),
+              updatedAt: at,
+              updatedBy: actorId,
+            });
+            state.itemMetadata.push({
+              itemId: line.itemId,
+              category: line.category,
+            });
+          }
+        }
+        const record: OpsRecord<"purchase"> = {
+          id,
+          revision,
+          updatedAt: at,
+          updatedBy: actorId,
+          data: {
+            date: command.date,
+            vendor: command.vendor,
+            documentType: command.documentType,
+            evidenceId: command.evidenceId,
+            reference: command.reference,
+            notes: command.notes,
+            lines: command.lines.map((line) => ({
+              itemId: line.itemId,
+              quantity: line.quantity,
+              unitPrice: line.unitPrice ?? 0,
+            })),
+          },
+        };
+        state.operations.purchases.push(record);
+        state.transactions.push({
+          entity,
+          record: clone(record),
+          voided: false,
+          priceKnown: command.lines.map((line) => line.unitPrice !== null),
+        });
+      } else if (command.type === "dispatch") {
+        entity = "movement";
+        id = command.id;
+        const item = state.operations.items.find(
+            (row) => row.id === command.itemId,
+          ),
+          recipient = state.recipients.find(
+            (row) => row.qrToken === command.recipientToken,
+          );
+        if (
+          !item ||
+          item.revision !== command.expectedItemRevision ||
+          !recipient ||
+          command.quantity > stock(state, item.id)
+        )
+          return error(route, "22023", 400);
+        const record: OpsRecord<"movement"> = {
+          id,
+          revision,
+          updatedAt: at,
+          updatedBy: actorId,
+          data: {
+            date: command.date,
+            itemId: item.id,
+            learnerId: recipient.id,
+            kind: "issue",
+            quantity: command.quantity,
+            reason: command.reason,
+          },
+        };
+        state.operations.movements.push(record);
+        state.transactions.push({
+          entity,
+          record: clone(record),
+          voided: false,
+        });
+      } else if (
+        command.type === "cancel" ||
+        command.type === "correctQuantity"
+      ) {
+        entity = command.entity;
+        id = command.id;
+        revision = command.expectedRevision + 1;
+        const transaction = state.transactions.find(
+          (row) => row.entity === entity && row.record.id === id,
+        );
+        if (
+          !transaction ||
+          transaction.voided ||
+          transaction.record.revision !== command.expectedRevision
+        )
+          return error(route, "40001", 409);
+        const record = transaction.record;
+        record.revision = revision;
+        if (command.type === "cancel") transaction.voided = true;
+        else if (transaction.entity === "purchase")
+          transaction.record.data.lines[command.lineIndex!].quantity =
+            command.quantity;
+        else transaction.record.data.quantity = command.quantity;
+        state.operations.purchases = state.transactions
+          .filter(
+            (
+              row,
+            ): row is Extract<InventoryTransaction, { entity: "purchase" }> =>
+              row.entity === "purchase" && !row.voided,
+          )
+          .map((row) => clone(row.record));
+        state.operations.movements = state.transactions
+          .filter(
+            (
+              row,
+            ): row is Extract<InventoryTransaction, { entity: "movement" }> =>
+              row.entity === "movement" && !row.voided,
+          )
+          .map((row) => clone(row.record));
+        expect(stock(state)).toBeGreaterThanOrEqual(0);
+      } else throw new Error(`Unexpected inventory command: ${command.type}`);
+      state.revision++;
+      state.events.push({
+        requestId,
+        entity,
+        id,
+        revision,
+        action: command.type,
+        actorId,
+        at,
+        reason: "reason" in command ? command.reason : "",
+      });
+      const receipt: InventoryReceipt = {
+        contractVersion,
+        projectId,
+        actorId,
+        requestId,
+        entity,
+        id,
+        revision,
+        qrToken: null,
+      };
+      acknowledgements.set(key, { payload, receipt: clone(receipt) });
+      if (holdResponse) {
+        holdResponse = false;
+        await new Promise<void>((resolve) => {
+          heldResponse = resolve;
+        });
+      }
+      if (loseResponse) {
+        loseResponse = false;
+        return route.abort("failed");
+      }
+      return ok(route, receipt);
+    },
+  );
+  await page.routeWebSocket(
+    `${educationOrigin.replace("https:", "wss:")}/realtime/v1/websocket*`,
+    (socket) => {
+      socket.onMessage((message) => {
+        expect(typeof message).toBe("string");
+        const [joinRef, ref, topic, event, payload] = JSON.parse(
+          message as string,
+        );
+        const reply = (response: unknown = {}) =>
+          socket.send(
+            JSON.stringify([
+              joinRef,
+              ref,
+              topic,
+              "phx_reply",
+              { status: "ok", response },
+            ]),
+          );
+        if (event === "phx_join") {
+          const match = /^realtime:inventory-revision:([^:]+):([^:]+)$/.exec(
+            topic,
+          );
+          expect(match).not.toBeNull();
+          expect(match![2]).toBe(actors.a);
+          expect(reads.some((read) => read.projectId === match![1])).toBe(true);
+          const filter = {
+            event: "*",
+            schema: "public",
+            table: "portal_inventory_revisions",
+            filter: `project_id=eq.${match![1]}`,
+          };
+          expect(payload.config.postgres_changes).toEqual([filter]);
+          joins.push({ projectId: match![1], filter });
+          activeTopics.set(topic, socket);
+          return reply({ postgres_changes: [{ id: 1, ...filter }] });
+        }
+        if (event === "phx_leave") activeTopics.delete(topic);
+        if (["phx_leave", "heartbeat"].includes(event)) reply();
+      });
+      socket.onClose(() => {
+        for (const [topic, value] of activeTopics)
+          if (value === socket) activeTopics.delete(topic);
+      });
+    },
+  );
+  return {
+    documents,
+    data,
+    reads,
+    attempts,
+    resolves,
+    joins,
+    activeTopics,
+    deny: (value = true) => {
+      denied = value;
+    },
+    loseNextResponse: () => {
+      loseResponse = true;
+    },
+    holdNextResponse: () => {
+      holdResponse = true;
+    },
+    responseHeld: () => heldResponse !== null,
+    releaseResponse: () => {
+      heldResponse?.();
+      heldResponse = null;
+    },
+    holdNextRead: () => {
+      holdRead = true;
+    },
+    readHeld: () => heldRead !== null,
+    releaseRead: () => {
+      heldRead?.();
+      heldRead = null;
+    },
+    invalidate: (projectId = projects.first) => {
+      for (const [topic, socket] of activeTopics)
+        if (topic.includes(`:${projectId}:`))
+          socket.send(
+            JSON.stringify([
+              null,
+              null,
+              topic,
+              "postgres_changes",
+              {
+                ids: [1],
+                data: {
+                  schema: "public",
+                  table: "portal_inventory_revisions",
+                  type: "UPDATE",
+                  commit_timestamp: at,
+                  columns: [],
+                  record: {
+                    project_id: projectId,
+                    revision: data.get(projectId)!.revision,
+                  },
+                  old_record: {},
+                  errors: null,
+                },
+              },
+            ]),
+          );
+    },
+  };
+}
+
+async function openInventory(page: Page) {
+  await page.goto("/?view=account");
+  await revealAccount(page);
+  await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
+  await page
+    .getByLabel("비밀번호", { exact: true })
+    .fill("synthetic-inventory-fixture-password");
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await chooseProject(page, projects.first);
+  await expect(page.locator("#ae-refresh")).toBeEnabled();
+  await goTo(page, "구매·물품");
+  await expect(page.locator("#oi-search")).toBeVisible();
+}
+
+async function manualScan(
+  page: Page,
+  value: string,
+  kind: "item" | "recipient",
+) {
+  const details = page.locator(".si-manual-qr");
+  if ((await details.getAttribute("open")) === null)
+    await details.locator("summary").click();
+  await page
+    .getByLabel(kind === "item" ? "물품 QR 내용" : "수령인 QR 내용", {
+      exact: true,
+    })
+    .fill(value);
+  await page.getByRole("button", { name: "QR 내용 확인", exact: true }).click();
+}
+
+async function expectStock(page: Page, name: string, quantity: number) {
+  await page.locator("#si-tab-items").click();
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByRole("rowheader", { name: new RegExp(name) }) });
+  await expect(row.locator("td").nth(2).locator("strong")).toHaveText(
+    `${quantity} 개`,
+  );
+}
+
+async function expectA4DoubleLabel(bytes: Buffer) {
+  const pdf = await PDFDocument.load(bytes);
+  expect(pdf.getPageCount()).toBe(1);
+  const page = pdf.getPage(0);
+  expect(page.getWidth()).toBeCloseTo((210 * 72) / 25.4, 3);
+  expect(page.getHeight()).toBeCloseTo((297 * 72) / 25.4, 3);
+  const contents = page.node.Contents();
+  const streams =
+    contents instanceof PDFArray
+      ? contents
+          .asArray()
+          .map((value) => pdf.context.lookup(value) as PDFRawStream)
+      : [contents as PDFRawStream];
+  const operators = streams
+    .map((stream) =>
+      Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1"),
+    )
+    .join("\n");
+  const drawings = [...operators.matchAll(/\/([\w-]+)\s+Do\b/g)].map(
+    (match) => match[1],
+  );
+  expect(drawings).toHaveLength(2);
+  const objects = page.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
+  // Both physical labels draw the exact same QR vector form. Independent
+  // decoding and complete Korean text are covered by inventory-label-pdf.test.
+  expect(objects.get(PDFName.of(drawings[0]))?.toString()).toBe(
+    objects.get(PDFName.of(drawings[1]))?.toString(),
+  );
+}
+
+function expectNoUnexpected(api: Awaited<ReturnType<typeof mockInventory>>) {
+  expect(api.documents.unexpected).toEqual([]);
+  expect(api.documents.portal.unexpected).toEqual([]);
+  // This route must use the narrow inventory projection, never the full
+  // education/learner/contact operations ledger.
+  expect(api.documents.portal.operationsReads).toEqual([]);
+}
+
+test("anonymous inventory entry never requests or displays private stock or recipients", async ({
+  page,
+}) => {
+  const api = await mockInventory(page);
+  await page.goto("/?view=operations-inventory");
+  await expect(page.locator("#operations-inventory")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");
+  await expect(page.locator("#oi-receipt-file")).toHaveCount(0);
+  expect(api.reads).toEqual([]);
+  expect(api.resolves).toEqual([]);
+  expect(api.attempts).toEqual([]);
+  expect(api.joins).toEqual([]);
+  expectNoUnexpected(api);
+});
+
+for (const mobile of [false, true]) {
+  const viewport = mobile ? "mobile" : "desktop";
+  test(`actual inventory receipt review waits for confirmation and acknowledgement, then downloads A4 labels and preserves correction history (${viewport})`, async ({
+    page,
+  }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockInventory(page),
+      downloads: string[] = [];
+    page.on("download", (download) => {
+      downloads.push(download.suggestedFilename());
+    });
+    await openInventory(page);
+    await page.locator("#oi-new-purchase").click();
+    await page.locator(".si-sheet summary").click();
+    await page
+      .locator("#oi-sheet-text")
+      .fill(
+        "분류,물품명,규격,수량,취득일,단위,단가\n사무용품,SYNTHETIC_RECEIPT_SOURCE,A5,3,2026-11-12,개,",
+      );
+    await page.locator("#oi-apply-sheet").click();
+    await expect(page.getByLabel("물품명", { exact: true })).toHaveValue(
+      "SYNTHETIC_RECEIPT_SOURCE",
+    );
+    await expect(page.getByLabel("단가(선택)", { exact: true })).toHaveValue(
+      "",
+    );
+    await page
+      .getByLabel("물품명", { exact: true })
+      .fill("SYNTHETIC_REVIEWED_RECEIPT");
+    await page.locator("#oi-purchase-vendor").fill("SYNTHETIC_REVIEW_VENDOR");
+    await page.locator("#oi-purchase-confirm").check();
+    await page.getByLabel("수량", { exact: true }).fill("4");
+    await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
+    await expect(
+      page.getByRole("button", {
+        name: "입고 확정 · A4 라벨 받기",
+        exact: true,
+      }),
+    ).toBeDisabled();
+    expect(api.attempts).toEqual([]);
+    expect(downloads).toEqual([]);
+    expect(api.documents.commands).toEqual([]);
+    await page.locator("#oi-purchase-confirm").check();
+    api.holdNextResponse();
+    await page
+      .getByRole("button", { name: "입고 확정 · A4 라벨 받기", exact: true })
+      .click();
+    await expect.poll(api.responseHeld).toBe(true);
+    expect(api.attempts).toHaveLength(1);
+    expect(downloads).toEqual([]);
+    const command = api.attempts[0].command;
+    expect(command).toMatchObject({
+      type: "receive",
+      date: "2026-11-12",
+      vendor: "SYNTHETIC_REVIEW_VENDOR",
+      evidenceId: null,
+      lines: [
+        {
+          category: "사무용품",
+          quantity: 4,
+          unitPrice: null,
+          item: { name: "SYNTHETIC_REVIEWED_RECEIPT", spec: "A5" },
+        },
+      ],
+    });
+    expect(command.type).toBe("receive");
+    const createdItemId = (
+      command as Extract<InventoryCommand, { type: "receive" }>
+    ).lines[0].itemId;
+    expect(stock(api.data.get(projects.first)!, createdItemId)).toBe(4);
+    const download = page.waitForEvent("download");
+    api.releaseResponse();
+    await expectA4DoubleLabel(await downloadedBytes(await download));
+    await expect(page.locator("#si-notice")).toContainText(
+      "입고 저장과 A4 이중 QR 라벨",
+    );
+    await expectStock(page, "SYNTHETIC_REVIEWED_RECEIPT", 4);
+    await page.screenshot({
+      path: `/tmp/smart-inventory-route-${viewport}.png`,
+      fullPage: true,
+    });
+    expect(downloads).toHaveLength(1);
+    expect(api.attempts).toHaveLength(1);
+    await page.locator("#si-tab-history").click();
+    const history = page
+      .locator(".si-transaction")
+      .filter({ hasText: "SYNTHETIC_REVIEW_VENDOR" });
+    await expect(history).toContainText("단가 미기재");
+    await history
+      .getByRole("button", { name: "수량 수정", exact: true })
+      .click();
+    await page.getByLabel("수정 수량", { exact: true }).fill("6");
+    await page
+      .getByLabel("정정 사유", { exact: true })
+      .fill("SYNTHETIC_COUNT_CORRECTION");
+    await page
+      .getByRole("button", { name: "수량 수정·재고 재계산", exact: true })
+      .click();
+    await expect(history).toContainText("버전 2");
+    expect(api.attempts[1].command).toMatchObject({
+      type: "correctQuantity",
+      entity: "purchase",
+      expectedRevision: 1,
+      lineIndex: 0,
+      quantity: 6,
+      reason: "SYNTHETIC_COUNT_CORRECTION",
+    });
+    await expectStock(page, "SYNTHETIC_REVIEWED_RECEIPT", 6);
+    await page.locator("#si-tab-history").click();
+    await history
+      .getByRole("button", { name: "입고 건 전체 취소·원복", exact: true })
+      .click();
+    await expect(history).toContainText("취소됨");
+    await expect(history).toContainText("버전 3");
+    await expect(
+      history.getByRole("button", { name: "수량 수정", exact: true }),
+    ).toBeDisabled();
+    expect(api.attempts[2].command).toMatchObject({
+      type: "cancel",
+      entity: "purchase",
+      expectedRevision: 2,
+    });
+    await expectStock(page, "SYNTHETIC_REVIEWED_RECEIPT", 0);
+    expect(
+      api.data.get(projects.first)!.events.map((event) => event.action),
+    ).toEqual(["receive", "correctQuantity", "cancel"]);
+    expect(downloads).toHaveLength(1);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    expectNoUnexpected(api);
+  });
+
+  test(`actual two-step QR dispatch rejects wrong scope and kind, retries one immutable uncertain request and cancels once (${viewport})`, async ({
+    page,
+  }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockInventory(page);
+    await openInventory(page);
+    await page.locator("#si-tab-scan").click();
+    await manualScan(page, recipientQr(), "item");
+    await expect(page.locator("#si-notice")).toContainText("먼저 물품 QR");
+    await manualScan(page, itemQr(projects.second), "item");
+    await expect(page.locator("#si-notice")).toContainText("다른 프로젝트");
+    expect(api.resolves).toEqual([]);
+    expect(api.attempts).toEqual([]);
+    await manualScan(page, itemQr(), "item");
+    await expect(page.locator(".si-live-stock strong")).toHaveText("5개");
+    await page.locator("#si-dispatch-quantity").fill("2");
+    await page
+      .getByRole("button", { name: "수령인 QR 스캔 →", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: "3. 수령인 QR을 스캔하세요",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await manualScan(page, itemQr(), "recipient");
+    await expect(page.locator("#si-notice")).toContainText("수령인 QR을 스캔");
+    await manualScan(page, recipientQr(projects.second), "recipient");
+    await expect(page.locator("#si-notice")).toContainText("다른 프로젝트");
+    expect(api.resolves).toHaveLength(1);
+    expect(api.attempts).toEqual([]);
+    api.loseNextResponse();
+    await manualScan(page, recipientQr(), "recipient");
+    await expect(
+      page.getByRole("button", {
+        name: "같은 요청 결과 다시 확인",
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(api.attempts).toHaveLength(1);
+    const first = clone(api.attempts[0]);
+    expect(first.command).toMatchObject({
+      type: "dispatch",
+      itemId,
+      expectedItemRevision: 1,
+      recipientToken,
+      quantity: 2,
+    });
+    expect(stock(api.data.get(projects.first)!)).toBe(3);
+    await expect(page.locator("#si-dispatch-quantity")).toHaveCount(0);
+    await page
+      .getByRole("button", { name: "같은 요청 결과 다시 확인", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "배부 완료", exact: true }),
+    ).toBeVisible();
+    expect(api.attempts).toHaveLength(2);
+    expect(api.attempts[1]).toEqual(first);
+    expect(api.data.get(projects.first)!.operations.movements).toHaveLength(1);
+    await expect(
+      page.getByRole("button", { name: "QR 내용 확인", exact: true }),
+    ).toHaveCount(0);
+    await page
+      .getByRole("button", { name: "방금 배부 취소·재고 원복", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: "배부 취소·재고 원복 완료",
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(api.attempts).toHaveLength(3);
+    expect(api.attempts[2].command).toMatchObject({
+      type: "cancel",
+      entity: "movement",
+      expectedRevision: 1,
+    });
+    await expect(
+      page.getByRole("button", {
+        name: "방금 배부 취소·재고 원복",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    expect(stock(api.data.get(projects.first)!)).toBe(5);
+    await expectStock(page, "SYNTHETIC_PRIVATE_FIRST_ITEM", 5);
+    await expect.poll(() => api.activeTopics.size).toBe(1);
+    const beforeInvalidation = api.reads.length,
+      state = api.data.get(projects.first)!;
+    const changedPurchase = state.operations.purchases[0];
+    changedPurchase.data.lines[0].quantity = 7;
+    changedPurchase.revision++;
+    const changedTransaction = state.transactions.find(
+      (row) =>
+        row.entity === "purchase" && row.record.id === changedPurchase.id,
+    )!;
+    changedTransaction.record = clone(changedPurchase);
+    state.revision++;
+    api.invalidate();
+    await expect
+      .poll(() => api.reads.length)
+      .toBeGreaterThan(beforeInvalidation);
+    await expectStock(page, "SYNTHETIC_PRIVATE_FIRST_ITEM", 7);
+    await page.locator("#si-tab-history").click();
+    const canceled = page
+      .locator(".si-transaction")
+      .filter({ hasText: "물품 QR·수령인 QR 확인 배부" });
+    await expect(canceled).toContainText("취소됨");
+    await expect(canceled).toContainText("버전 2");
+    expectNoUnexpected(api);
+  });
+
+  test(`actual inventory permission denial stops camera and clears drafts; project switch and logout cannot restore prior scope (${viewport})`, async ({
+    page,
+  }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockInventory(page);
+    await openInventory(page);
+    await page.locator("#oi-new-purchase").click();
+    await page
+      .getByLabel("물품명", { exact: true })
+      .fill("SYNTHETIC_PRIVATE_UNSAVED_RECEIPT");
+    await page
+      .locator("#oi-receipt-file")
+      .setInputFiles({
+        name: "synthetic-private-unprocessed.png",
+        mimeType: "image/png",
+        buffer: Buffer.from("SYNTHETIC_LOCAL_ONLY"),
+      });
+    page.once("dialog", (dialog) => dialog.accept());
+    await revealAccount(page);
+    await expect(page.locator("#ae-refresh")).toBeEnabled();
+    const verifiedReads = api.reads.length;
+    api.documents.portal.holdNextAuthUser();
+    await page.locator("#reload-data").click();
+    await expect.poll(api.documents.portal.hasHeldAuthUser).toBe(true);
+    expect(api.reads).toHaveLength(verifiedReads);
+    await expect(page.locator("body")).not.toContainText(
+      "SYNTHETIC_PRIVATE_UNSAVED_RECEIPT",
+    );
+    api.documents.portal.releaseAuthUser();
+    await expect(page.locator("#reload-data")).toBeEnabled();
+    await expect(page.locator("#ae-refresh")).toBeEnabled();
+    await goTo(page, "구매·물품");
+    await expect(page.getByLabel("물품명", { exact: true })).toHaveValue(
+      "SYNTHETIC_PRIVATE_UNSAVED_RECEIPT",
+    );
+    await expect(page.locator("#operations-inventory")).toContainText(
+      "synthetic-private-unprocessed.png",
+    );
+    expect(api.attempts).toEqual([]);
+    expect(api.documents.commands).toEqual([]);
+    await page.locator("#si-tab-scan").click();
+    await page
+      .getByRole("button", { name: "카메라로 물품 스캔", exact: true })
+      .click();
+    const camera = () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              inventoryCameraProbe: { active: number; stopped: number };
+            }
+          ).inventoryCameraProbe,
+      );
+    await expect.poll(async () => (await camera()).active).toBe(1);
+    api.deny();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(
+      page.getByRole("heading", {
+        name: "물품 접근 권한을 확인해 주세요",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect.poll(async () => (await camera()).active).toBe(0);
+    expect((await camera()).stopped).toBeGreaterThan(0);
+    await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");
+    await expect(page.locator("body")).not.toContainText(
+      "synthetic-private-unprocessed",
+    );
+    await expect(page.locator("#oi-receipt-file")).toHaveCount(0);
+    expect(api.attempts).toEqual([]);
+    expect(api.documents.commands).toEqual([]);
+    api.deny(false);
+    await page
+      .getByRole("button", { name: "접근·기록 다시 확인", exact: true })
+      .click();
+    await expect(page.locator("#oi-search")).toBeVisible();
+    await page.locator("#oi-new-purchase").click();
+    await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("");
+    await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
+    await page.locator("#si-tab-items").click();
+    await page.locator("#oi-search").fill("SYNTHETIC_PRIVATE_FIRST_ITEM");
+    await chooseProject(page, projects.second);
+    await goTo(page, "구매·물품");
+    await expect(page.locator("#oi-search")).toHaveValue("");
+    await expect(page.locator("#operations-inventory")).toContainText(
+      "SYNTHETIC_PRIVATE_SECOND_ITEM",
+    );
+    await expect(page.locator("#operations-inventory")).not.toContainText(
+      "SYNTHETIC_PRIVATE_FIRST_ITEM",
+    );
+    await page.locator("#oi-new-purchase").click();
+    await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("");
+    await revealAccount(page);
+    await page.locator("#logout").click();
+    await expect(
+      page.getByRole("button", { name: "로그인", exact: true }),
+    ).toBeVisible();
+    await page.goto("/?view=operations-inventory");
+    await expect(page.locator("#operations-inventory")).not.toContainText(
+      "SYNTHETIC_PRIVATE",
+    );
+    await expect(page.locator("#oi-receipt-file")).toHaveCount(0);
+    expect(api.reads.some((read) => read.projectId === projects.first)).toBe(
+      true,
+    );
+    expect(api.reads.some((read) => read.projectId === projects.second)).toBe(
+      true,
+    );
+    expect(api.attempts).toEqual([]);
+    expectNoUnexpected(api);
+  });
+}

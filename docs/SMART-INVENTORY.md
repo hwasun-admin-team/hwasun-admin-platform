@@ -1,0 +1,366 @@
+# 스마트 구매·물품: 설계, 사용법과 배포
+
+2026-11-12 구현 기준입니다. 기존 행정망의 **기관운영 → 구매·물품**(`?view=operations-inventory`)에서 증빙 검수 입고, A4 이중 QR 라벨, 물품 → 수령인 QR 배부, 취소·수량 정정을 연결합니다. 새 재고 서버나 별도 사이트를 만들지 않고 기존 로그인·프로젝트·업무 권한과 공동 원장을 사용합니다.
+
+이 문서는 구현과 재현 절차입니다. 원격 마이그레이션 적용·실제 계정 시험·Sites 게시 완료 여부는 해당 변경의 최종 PR과 배포 기록에서 별도로 확인합니다. 출결 스캔이나 교육생 로그인 QR은 이 기능의 범위가 아닙니다.
+
+## 1. 데이터베이스 테이블 설계와 SQL
+
+### 기존 원장을 확장하는 이유
+
+물품 마스터·입고·배부를 별도 DB에 복제하면 기존 반납·수량 계산과 이중 원장이 생깁니다. 기존 [운영 원장 마이그레이션](../supabase/migrations/20261111090835_operations_ledger.sql)의 `portal_operations_records`를 계속 사용합니다. 실제 적용할 SQL 전체는 [20261112074037_smart_inventory.sql](../supabase/migrations/20261112074037_smart_inventory.sql)와 [취소 기록 동결·인덱스 보강](../supabase/migrations/20261112080846_smart_inventory_void_freeze.sql)이며, 아래 발췌만 따로 실행하지 않습니다.
+
+| 저장 대상 | 실제 구조 | 주요 내용 |
+| --- | --- | --- |
+| 물품 마스터 | `portal_operations_records`, `entity='item'` | 불변 `id`, 품명·규격·단위, 소모품/대여품, 위치, 최소 재고, 활성 상태 |
+| 입고 원장 | 같은 테이블, `entity='purchase'` | 취득일, 거래처, 증빙 종류·보호자료 ID, 품목별 수량·원래 단가 |
+| 배부·반납·정정 | 같은 테이블, `entity='movement'` | 처리일, 물품 ID, 수령인 ID, `issue`/`return`/`adjust`, 수량, 사유 |
+| 수령인 명부 | 기존 `entity='learner'`와 기존 삭제/복구 원장 | 활성 교육생의 불변 ID를 참조하며 이름으로 새 사람을 만들거나 병합하지 않음 |
+| 수령인 QR 발급 | `portal_inventory_recipient_qr` | 프로젝트·교육생별 무작위 토큰, 발급 버전, 활성 여부, 처리 계정·시각 |
+| 중복 처리 방지 | `portal_inventory_requests` | 요청 UUID, 프로젝트·계정, 정확한 원래 명령, 확정 응답 |
+| 감사 이력 | `portal_inventory_audit` | 변경 전후 자료, 요청 ID, 버전, 사유, 처리 계정·시각; 추가형 기록 |
+| 실시간 변경 알림 | `portal_inventory_revisions` | 프로젝트별 증가 번호와 변경 시각만 전송 |
+
+기존 원장의 공통 키는 `(project_id, entity, id)`이며 `data jsonb`, `revision`, `updated_at`, `updated_by`를 보존합니다. 스마트 재고는 다음 컬럼을 추가하고 기존 JSON 계약은 유지합니다.
+
+```sql
+alter table public.portal_operations_records
+ add column inventory_category text not null default ''
+   check(length(inventory_category)<=80),
+ add column inventory_voided boolean not null default false
+   check(not inventory_voided or entity in ('purchase','movement')),
+ add column inventory_price_known jsonb not null default '[]'::jsonb
+   check(jsonb_typeof(inventory_price_known)='array');
+```
+
+수령인 QR과 요청·감사·변경 알림의 핵심 DDL은 다음과 같습니다. 인덱스·트리거·GRANT·RLS·RPC는 반드시 위 실제 마이그레이션 전체와 함께 적용합니다.
+
+```sql
+create table public.portal_inventory_recipient_qr (
+ project_id uuid not null,
+ learner_id uuid not null,
+ entity text not null default 'learner' check(entity='learner'),
+ token uuid not null,
+ revision integer not null check(revision between 1 and 1000000),
+ active boolean not null,
+ updated_by uuid not null references auth.users(id),
+ updated_at timestamptz not null default statement_timestamp(),
+ primary key(project_id,learner_id),
+ unique(project_id,token),
+ foreign key(project_id,entity,learner_id)
+   references public.portal_operations_records(project_id,entity,id)
+);
+
+create table public.portal_inventory_requests (
+ id uuid primary key,
+ project_id uuid not null references public.portal_projects(id),
+ actor_id uuid not null references auth.users(id),
+ command jsonb not null,
+ receipt jsonb not null,
+ created_at timestamptz not null default statement_timestamp()
+);
+
+create table public.portal_inventory_audit (
+ project_id uuid not null references public.portal_projects(id),
+ request_id uuid not null references public.portal_inventory_requests(id)
+   deferrable initially deferred,
+ entity text not null check(entity in ('item','purchase','movement','recipient')),
+ id uuid not null,
+ revision integer not null,
+ action text not null,
+ reason text not null,
+ before_data jsonb,
+ after_data jsonb not null,
+ actor_id uuid not null references auth.users(id),
+ created_at timestamptz not null default statement_timestamp(),
+ primary key(project_id,request_id,entity,id,revision)
+);
+
+create table public.portal_inventory_revisions (
+ project_id uuid primary key references public.portal_projects(id),
+ revision bigint not null default 1
+   check(revision between 1 and 9007199254740991),
+ updated_at timestamptz not null default statement_timestamp()
+);
+```
+
+### 권한·동시 처리·취소 기준
+
+모든 신규 테이블은 RLS를 켭니다. 브라우저는 재고 테이블에 직접 쓰지 않고 `portal_inventory_read_v1`, `portal_inventory_command_v1`, `portal_inventory_resolve_v1` RPC를 호출합니다. 공개 RPC는 `SECURITY INVOKER`이며 내부 실행은 기존 `NOLOGIN`·`NOBYPASSRLS` 역할인 `portal_foundation_executor`와 최소 실행 권한을 사용합니다. `search_path`를 고정하고 원시 요청·감사·QR 테이블의 직접 접근은 제한합니다.
+
+서버는 현재 Auth 계정, 확인된 계정 상태, 프로젝트 참여와 `inventory.read/write`를 다시 확인합니다. 수령인 QR 발급·조회·배부에는 `inventory.write`와 `learners.read`도 필요합니다. 역할 카드·브라우저 저장값·QR 소지는 업무 권한을 부여하지 않습니다. 수령인 연락처·보호자·비고·교육과정·배정은 스마트 재고 조회에 싣지 않습니다.
+
+기존 [업무 권한 마이그레이션](../supabase/migrations/20261112011042_account_access.sql)의 `access_lock`을 공유합니다. 조회는 프로젝트 공유 잠금, 쓰기는 트랜잭션 배타 잠금을 얻고 회원·권한 행도 잠급니다. 기존 원장 명령과 스마트 재고 명령이 같은 재고 검증을 사용하므로 동시에 마지막 재고를 배부하거나 권한 회수와 경합해도 서버 검증을 거칩니다. `expectedRevision`은 읽은 버전과 다른 수정·취소를 거부합니다.
+
+현재 재고는 **취소되지 않은 입고 수량 − 배부 수량 + 반납 수량 + 부호 있는 재고 정정 수량**입니다. 대여품은 수령인별 미반납 수량도 검사합니다. 음수 재고, 초과 반납, 중복 취소, 취소된 건의 정정은 거부됩니다. 입고 건 전체를 취소했을 때 이미 배부한 재고가 부족해지는 경우에도 취소 전체가 실패합니다.
+
+취소는 행 삭제가 아니라 `inventory_voided=true`와 버전 증가입니다. 원래 입출고 본문과 취소 상태가 이력에 남고 감사 기록에는 전후 값·계정·시각·사유가 추가됩니다. 수량 정정도 같은 기록의 버전을 올리고 변경 전 값을 감사 원장에 보존합니다. 취소 이후에는 해당 입출고를 다시 수정하지 않습니다.
+
+미확인 단가는 명령에서 `null`입니다. 기존 숫자형 원장 호환 저장값과 별도로 `inventory_price_known`에 미확인을 보존하므로 0원으로 표시·합산하지 않습니다. 같은 물품의 서로 다른 실제 단가 행도 합치지 않습니다. 미확인 날짜는 검수에서 빈칸으로 남기고 확인 전 입고를 막습니다.
+
+## 2. 화면 구성과 PC·모바일 사용자 흐름
+
+### 기존 행정망에 연결한 구조
+
+이 저장소는 Vite·TypeScript 기반 행정망입니다. 기존 화면·로그인·프로젝트 경계를 유지하며 구매·물품 부분만 React 화면으로 연결했습니다. Next.js로 전체 사이트를 옮기지 않고도 반응형 폼과 모바일 단계 상태를 관리하는 선택입니다. [화면 구현](../src/smart-inventory-workspace.tsx), [메인 연결](../src/main.ts), [스타일](../src/operations-inventory.css)을 함께 봅니다.
+
+```mermaid
+flowchart LR
+  Shell[기존 Vite 행정망<br/>로그인·프로젝트·업무 권한] --> UI[구매·물품 React 화면]
+  UI --> OCR[브라우저 OCR·PDF 문자 추출]
+  UI --> Camera[브라우저 카메라·ZXing]
+  UI --> PDF[한글 A4 PDF 생성]
+  UI --> Control[재고 컨트롤러<br/>단일 요청·미확인 결과 재조회]
+  Control --> Repo[Supabase 저장소 어댑터]
+  Repo --> RPC[기존 프로젝트의 재고 RPC]
+  RPC --> Ledger[기존 운영 원장·감사·QR]
+  Ledger --> Counter[프로젝트 변경 번호]
+  Counter --> Repo
+```
+
+PC와 모바일은 같은 네 탭을 사용합니다. 상단에는 실제 등록 물품·최소 재고 미만·확정 입고·배부 건수와 확인된 입고 금액을 표시합니다. 단가 미기재 행은 따로 안내합니다. 조회 실패나 권한 확인 실패를 재고 0건으로 표시하지 않습니다.
+
+| 탭 | PC 사용 | 모바일 사용 |
+| --- | --- | --- |
+| 재고·라벨 | 품명·규격·위치 검색, 구분 필터, 가나다/상태/수정일 정렬, 물품 등록·수정, 선택 라벨 출력 | 가로 스크롤 표와 검색, 보관 위치·재고 확인 |
+| 입고 검수 | 증빙 선택·인식, CSV/TSV 표 붙여넣기, 행별 수정·기존 물품 연결, 검수 확인 후 입고 | 같은 폼을 좁은 화면에 맞춰 사용 |
+| QR 배부 | 수령인 QR 발급·재발급·회수·PDF, 카메라 또는 QR 내용 직접 입력 | 물품 확인 → 수량 → 수령인 확인 → 배부 결과 |
+| 최근 입출고 | 입고·배부·반납·정정·취소 상태, 수량 수정, 전체 취소·원복, 감사 이력 | 방금 처리한 배부 취소와 현장 수량 정정 |
+
+### PC: 증빙에서 라벨까지
+
+```mermaid
+flowchart TD
+  A[입고 검수] --> B{입력 방식}
+  B -->|PNG·JPG·WebP·PDF| C[브라우저에서 읽기·문자 인식]
+  B -->|CSV·엑셀에서 복사한 TSV| D[열 제목으로 표 분류]
+  B -->|직접 입력| E[검수 표 작성]
+  C --> E
+  D --> E
+  E --> F[구분·품명·규격·단위·수량·취득일 확인<br/>단가 미기재 구분·기존 물품 연결]
+  F --> G[검수 확인 후 입고 확정]
+  G --> H[권한이 있으면 원본을 보호 보관함에 연결]
+  H --> I[서버에서 물품·입고·감사를 원자적으로 저장]
+  I --> J[재고 갱신·품목당 A4 한 쪽 PDF 생성]
+  J --> K[스피드랙용·제품용 동일 QR 2개 출력]
+  I -->|응답 미확인| R[같은 요청 결과 다시 확인]
+  R --> I
+```
+
+취득일이 다른 행은 날짜별 입고로 나눕니다. 인식의 분류 제안은 표시된 근거와 함께 수정할 수 있으며 자동 저장하지 않습니다. 원본 보호자료 연결은 실제 보관함 업로드 권한과 연결 기능이 있을 때 진행합니다. 이력의 **원본 미연결** 표시는 원본 보관 완료를 의미하지 않습니다.
+
+입고가 서버에서 확인된 뒤 PDF를 자동 생성·다운로드합니다. 여러 품목은 하나의 PDF 안에 품목당 A4 한 쪽씩 들어갑니다. 다운로드가 실패해도 저장된 입고를 다시 등록하지 말고 **방금 입고 라벨 다시 받기**를 사용합니다. 재고 화면에서 재출력한 라벨은 **인쇄 시 재고**로 표시하여 과거 입고 수량과 구분합니다. QR을 읽으면 서버의 최신 재고를 확인합니다.
+
+### 모바일: 물품 → 수령인 두 단계
+
+```mermaid
+flowchart TD
+  A[QR 배부: 물품 스캔 시작] --> B[물품 QR 확인·카메라 끄기]
+  B --> C[품명·규격·현재 재고 확인]
+  C --> D[배부 수량 입력]
+  D --> E[수령인 스캔으로 진행 버튼]
+  E --> F[수령인 QR 확인·카메라 끄기]
+  F --> G[서버가 활성 QR·권한·재고 재검사]
+  G --> H[재고 차감·수령인·처리 계정·시각 기록]
+  H --> I[배부 완료]
+  I --> J[다음 물품 스캔]
+  I --> K[방금 배부 취소·재고 원복]
+  C --> R[물품 다시 스캔]
+  E --> R
+  G -->|결과 미확인| U[입력 잠금·같은 요청 결과 다시 확인]
+  U --> G
+```
+
+수령인 QR 확인 후 배부를 자동 요청합니다. 물품·수량을 바꿔야 하면 저장 전에 다시 스캔으로 돌아갑니다. 저장 결과 미확인 중에는 새 스캔·다른 입력·새 요청을 막고 원래 요청을 확인합니다. 카메라 권한을 사용할 수 없는 환경에는 QR 내용 직접 입력 경로가 있습니다.
+
+**수령인 QR 발급·인쇄**에서 기존 활성 교육생을 검색합니다. 첫 발급과 재발급은 새 무작위 토큰을 만들며 재발급한 순간 이전 QR은 무효입니다. **기존 QR 무효화**로 회수할 수 있고, 교육생 비활성화·삭제도 기존 QR을 무효화합니다. 명부를 복구해도 QR을 다시 발급해야 합니다. 발급은 교육생 로그인 계정을 만들지 않습니다.
+
+## 3. 핵심 기능 코드와 API
+
+전체 구현은 아래 모듈을 수정·검토합니다. 예시는 기존 세션의 현재 프로젝트와 화면이 제공한 값을 사용하며, 별도 익명 API나 서비스 키를 추가하지 않습니다.
+
+### 증빙 업로드 선택·문자 추출·검수
+
+[receipt-ocr.ts](../src/receipt-ocr.ts)의 `BrowserReceiptOCR.recognize(file, onProgress, signal?)`가 `ReceiptDraft`를 반환합니다. PDF는 문자층을 먼저 읽고, 충분한 문자가 없는 쪽은 이미지로 렌더링해 한국어·영어 OCR을 실행합니다. OCR worker·WASM·언어 자료·PDF 자산은 사이트에 포함하며 외부 OCR/Vision API로 원문을 보내지 않습니다. 파일 선택이나 인식 자체는 서버 업로드가 아닙니다.
+
+```ts
+import { BrowserReceiptOCR } from "./receipt-ocr";
+import {
+  adaptReceiptDraft, parseInventoryReceiptSheet,
+  validateInventoryReceiptPreview,
+} from "./inventory-receipt";
+
+const abort = new AbortController();
+const draft = await new BrowserReceiptOCR().recognize(
+  file, progress => showProgress(progress.status, progress.progress), abort.signal,
+);
+const preview = adaptReceiptDraft(draft); // 검수 표에 표시한 뒤 사용자가 수정
+// 표 입력 경로: parseInventoryReceiptSheet(csvOrTsvText)
+const issues = validateInventoryReceiptPreview(reviewedPreview);
+if (issues.length) showReviewIssues(issues); // 문제가 있으면 입고 확정하지 않음
+// 화면 이탈·계정/프로젝트 변경 시 abort.abort()
+```
+
+[inventory-receipt.ts](../src/inventory-receipt.ts)는 `adaptReceiptDraft`, `parseInventoryReceiptSheet`, `inventoryCategorySuggestion`, `validateInventoryReceiptPreview`를 제공합니다. CSV/TSV는 `구분,물품명,물품 규격,수량,단위,단가,취득일` 같은 열 제목을 인식합니다. `.xlsx` 파일 자체를 읽는 경로는 없으므로 Excel에서 표를 복사해 붙여넣거나 CSV를 사용합니다. 수식·HTML·URL은 일반 문자열로 다루고 실행하지 않습니다.
+
+이미지/PDF는 20MB·PDF 5쪽, 이미지 2,400만 픽셀 이내이며 처리 제한 시간은 120초입니다. CSV/TSV는 512KB·100품목·20열·셀당 2,000자 이내입니다. 누락·잘못된 수량과 단가는 `null`, 미확인 날짜는 빈칸으로 남깁니다. 수량·취득일은 확인이 필요하고 단가는 미기재임을 보존한 채 저장할 수 있습니다. 분류는 원문을 우선하고 규칙 제안에는 제안임을 표시합니다.
+
+### 한 품목당 A4 한 쪽, 같은 QR 두 개
+
+[inventory-label-pdf.ts](../src/inventory-label-pdf.ts)는 `pdf-lib`·`qrcode`와 사이트에 포함한 한글 글꼴을 사용합니다.
+
+```ts
+import { downloadInventoryLabelsPDF } from "./inventory-label-pdf";
+
+await downloadInventoryLabelsPDF([{
+  projectId, itemId, category, name, spec,
+  quantity: confirmedQuantity, unit, acquiredOn: confirmedDate,
+  location, quantityType: "received",
+}], { signal: abort.signal });
+```
+
+`generateInventoryLabelsPDF(inputs, options?)`는 `Promise<Uint8Array>`, `downloadInventoryLabelsPDF`는 다운로드까지 수행하는 `Promise<void>`를 반환합니다. 단일 품목용 `generateInventoryLabelPDF`·`downloadInventoryLabelPDF`도 제공합니다. 1~100품목을 받을 수 있고, 정확한 210×297mm 페이지마다 스피드랙용·제품용 요약표와 동일한 52mm 벡터 QR·절취선이 들어갑니다. 한글 글꼴과 라이선스도 PDF에 포함합니다.
+
+물품 QR 내용은 `hwasun:inventory:v1:item:<project UUID>:<item UUID>`입니다. 재고·취득일·이름·연락처·권한을 QR에 넣지 않습니다. 수령인 QR은 `hwasun:inventory:v1:recipient:<project UUID>:<무작위 token UUID>`이며 `generateRecipientQrPDF`·`downloadRecipientQrPDF`로 출력합니다. 수령인 출력물에 표시되는 이름·기관번호는 QR 데이터와 별개인 개인정보이므로 필요한 사람에게만 전달·보관합니다.
+
+### 모바일 카메라와 두 단계 배부
+
+[inventory-qr-camera.ts](../src/inventory-qr-camera.ts)의 API는 다음과 같습니다. 생성자만으로 카메라가 켜지지 않습니다.
+
+```ts
+import { InventoryQrCamera } from "./inventory-qr-camera";
+
+const camera = new InventoryQrCamera();
+await camera.start(videoElement, qrText => acceptCurrentScan(qrText), status => {
+  showCameraMessage(status.message);
+}); // 사용자의 스캔 시작 버튼에서 호출
+camera.stop(); // 재사용 가능: 탭·단계 이동, 다시 스캔, 권한 재확인
+// 화면 객체를 완전히 버릴 때만 camera.dispose(); dispose 후 재사용 불가
+```
+
+`start(video, onDecoded, onStatus?)`는 후면 카메라를 우선하며 음성을 요청하지 않습니다. 로컬 프레임을 최대 640×480, 기본 초당 4회로 제한해 ZXing으로 읽습니다. 코드를 하나 읽으면 트랙을 해제한 뒤 콜백을 한 번 호출합니다. 다음 스캔은 명시적으로 다시 시작합니다. 중지 후 늦게 허용된 카메라·이전 스캔의 늦은 판독도 현재 단계에 붙이지 않습니다. 숨김·`pagehide`·video 제거·명시적 중지에서 트랙을 정리합니다. HTTPS·권한·카메라 없음·다른 앱 사용 오류는 한국어로 안내합니다.
+
+실제 React의 `ScanPanel`과 `SmartInventoryWorkspace.acceptScan`은 [smart-inventory-workspace.tsx](../src/smart-inventory-workspace.tsx)에 있습니다. `parseInventoryQR`가 현재 프로젝트와 예상 종류를 확인하고, 컨트롤러의 `resolve`가 서버에서 물품 또는 활성 수령인 토큰을 조회합니다. 물품 확인 후 수량 입력을 거쳐 수령인이 확인되면 다음 명령을 전송합니다.
+
+```ts
+await smartInventory.command({
+  type: "dispatch", id: crypto.randomUUID(), date: seoulToday(),
+  itemId: scannedItem.item.id,
+  expectedItemRevision: scannedItem.item.revision,
+  recipientToken: scannedRecipient.qrToken!, // 활성 토큰 조회를 마친 수령인
+  quantity: reviewedQuantity,
+  reason: "물품 QR·수령인 QR 확인 배부",
+});
+```
+
+### 저장·재시도·취소·수량 수정
+
+| 모듈/API | 역할 |
+| --- | --- |
+| [smart-inventory-types.ts](../src/smart-inventory-types.ts) | `smart-inventory-1` 계약, 스냅샷·명령·저장 확인 응답 타입 |
+| [smart-inventory-model.ts](../src/smart-inventory-model.ts) | QR 생성·종류/프로젝트 확인, 응답·명령 검증, 미확인 단가를 제외한 금액 계산 |
+| [smart-inventory-repository.ts](../src/smart-inventory-repository.ts) | `read(scope)`, `command(scope, requestId, command)`, `resolve(scope, kind, value)`, 변경 구독; 호출 전후 현재 계정과 응답 연결 확인 |
+| [smart-inventory-controller.ts](../src/smart-inventory-controller.ts) | `connect`, `refresh`, `command`, `retry`, `resolve`, `pause/resume`, `suspend/disconnect`; 미확인 요청과 현재 화면 수명 관리 |
+
+명령은 `saveItem`, `receive`, `issueRecipientQr`, `revokeRecipientQr`, `dispatch`, `saveMovement`, `correctQuantity`, `cancel`입니다. 신규 입고는 품목 저장과 구매 원장을 한 트랜잭션에서 처리합니다. 수령인 QR은 `expectedRevision`으로 발급 상태 경합도 검사합니다.
+
+```ts
+await smartInventory.command({
+  type: "cancel", entity: "movement", id: movement.id,
+  expectedRevision: movement.revision, reason: "현장 취소·재고 원복",
+});
+
+await smartInventory.command({
+  type: "correctQuantity", entity: "movement", id: movement.id,
+  expectedRevision: movement.revision, lineIndex: null,
+  quantity: reviewedQuantity, reason: correctionReason,
+});
+// 입고 행의 수량 수정은 entity:"purchase", lineIndex:해당_행_번호 사용
+```
+
+위 두 예시는 각각 현재 유효한 기록에 적용하는 독립 작업입니다. 취소한 기록에 다시 수량 수정을 보내지 않습니다. 화면의 취소 버튼은 원복 사유를 기록하고, 수량 수정은 입력한 사유 또는 표시된 기본 사유를 기록합니다.
+
+모든 쓰기는 요청 UUID와 정확한 원래 명령을 보존합니다. 저장 응답을 잃으면 `retry()`가 같은 UUID·본문을 재전송하여 기존 처리 결과를 확인합니다. 성공 확인 전 입력을 바꾸거나 UUID를 새로 만들면 중복 배부를 막을 수 없으므로 컨트롤러가 이를 차단합니다. 확인된 버전 충돌은 최신 원장을 읽고 다시 검수합니다.
+
+실시간 구독에는 이름·수량·QR 토큰·영수증을 싣지 않고 프로젝트 변경 번호만 사용합니다. 알림 후 권한을 확인해 원장을 다시 읽습니다. 실제 구독 성공 후에만 **실시간 연결**, 실패하면 기본 30초 주기 조회와 포커스·화면 복귀 시 재조회로 **자동 새로고침**을 표시합니다. 숨김·화면 이탈 때 구독·타이머를 정리합니다.
+
+계정·프로젝트가 같고 일시적으로 권한을 재확인할 때는 입력을 화면에서 숨겨 이 창의 메모리에 보존합니다. 계정/프로젝트 변경이나 권한 거부 시에는 입력·수령인·카메라·진행 중 판독·PDF와 늦은 응답을 제거합니다. 재고 개인정보를 localStorage에 보관하거나 오프라인 쓰기 대기열로 만들지 않습니다.
+
+## 4. 처음 실행하는 개발자용 검증·배포·운영 가이드
+
+### 1단계: 기존 저장소와 개인 작업 폴더 준비
+
+Node.js 22.12 이상과 npm, Git이 필요합니다. 저장소 접근 권한이 있는 본인 계정으로 기존 저장소를 엽니다. 새 Supabase 프로젝트나 Sites 사이트를 만들 필요가 없습니다.
+
+```sh
+git clone https://github.com/hwasun-admin-team/hwasun-admin-platform.git
+cd hwasun-admin-platform
+npm run team:worktree -- 본인_GitHub계정 smart-inventory-followup
+```
+
+`본인_GitHub계정`은 저장소에 등록된 본인의 `wngk1149-spec`, `OHJOOHEE`, `wwemy28-dev` 중 하나로 바꿉니다. 명령이 출력한 새 폴더로 이동한 뒤 실행합니다. 이미 개인 작업 폴더가 있다면 해당 폴더를 계속 사용하고 다른 사람의 브랜치를 바꾸지 않습니다.
+
+```sh
+npm ci --cache /tmp/hwasun-npm-cache
+npm run team:hooks -- 본인_GitHub계정
+npm run dev:collab
+```
+
+터미널에 출력된 실제 localhost 주소를 브라우저에서 엽니다. 기본 포트는 4173이며 사용 중이면 다른 포트가 표시됩니다. `?view=operations-inventory`가 구매·물품 주소입니다. `dev:collab`은 DB 설정을 강제로 제거하는 개인 화면 미리보기이므로 보호된 실제 원장은 로그인·권한 안내 상태로 보일 수 있습니다. 이 화면을 위해 실제 개인정보나 운영 DB 설정을 넣지 않습니다. 실제 재고 흐름은 아래 합성 자료 시험과 승인된 기존 연결에서 확인합니다.
+
+일반 `npm run dev`와 `npm run build`는 OCR·문서 자산을 준비합니다. 의존성이 준비된 환경에서 OCR 브라우저 시험이 자산 누락을 알리면 `node scripts/build-receipt-ocr.mjs`를 실행합니다. 공개 인터넷 CDN을 허용해야만 작동하는 OCR 구성으로 바꾸지 않습니다.
+
+### 2단계: 환경키의 의미 확인
+
+[.env.example](../.env.example)은 설정 이름의 예시입니다. 기존 승인 대상은 `hwasun-admin-dev`이고 공개 연결 URL은 이 파일과 기존 [DB 안내](database-connection.md)에 있습니다. 게시 담당자가 기존 연결에서 확인한 공개 설정을 빌드 입력으로 전달합니다.
+
+| 환경변수 | 의미 |
+| --- | --- |
+| `VITE_DATA_MODE=demo` | DB 미연결 개발 안내·체험. 스마트 재고의 실제 공동 저장을 대신하지 않음 |
+| `VITE_DATA_MODE=supabase` | 승인된 기존 DB 연결을 사용하는 개발/시험 설정 |
+| `VITE_SUPABASE_URL` | 기존 승인 프로젝트 URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | 브라우저용 공개 publishable 키; 실제 권한은 Auth·프로젝트·RLS가 검사 |
+
+`VITE_` 값은 브라우저 빌드에 포함됩니다. 비밀번호·서비스 역할 키·secret 키·DB 접속 문자열을 넣지 않습니다. 다른 사람의 `.env`·인증파일을 복사하거나 키를 채팅·커밋·스크린샷에 남기지 않습니다. production 빌드는 연결 설정이 없으면 쓰기를 차단하므로 DB 미연결 검사용 빌드를 기존 게시본 위에 올리지 않습니다.
+
+### 3단계: 로컬 자동 검사
+
+먼저 현재 변경의 타입·모델·DB·화면 검사를 수행합니다. 아래 명령은 원격 DB에 가상 재고나 사람을 만들지 않습니다.
+
+```sh
+npm run typecheck
+npm test
+npm run build
+npm run test:e2e
+npm run test:auth-ui
+```
+
+브라우저 검사는 기본 `/usr/bin/chromium`을 사용합니다. 다른 환경은 `CHROMIUM_PATH`에 설치된 실행 파일의 경로를 지정합니다. 재고 관련 검사를 빠르게 확인할 때에는 다음 파일들을 지정할 수 있습니다. 전체 검사가 이미 같은 최종 소스에서 통과했다면 [검사 재사용 절차](collaboration/DELIVERY-OPTIMIZATION.md)를 따릅니다.
+
+```sh
+npx vitest run tests/smart-inventory-db.test.ts tests/smart-inventory-model.test.ts tests/smart-inventory-repository.test.ts tests/smart-inventory-controller.test.ts tests/inventory-receipt.test.ts tests/inventory-label-pdf.test.ts tests/inventory-qr-camera.test.ts
+npx playwright test tests/e2e/inventory-qr-camera.spec.ts
+npx playwright test --config playwright.auth.config.ts tests/auth-e2e/smart-inventory-route.spec.ts
+```
+
+[DB 시험](../tests/smart-inventory-db.test.ts)은 로컬 PGlite에서 실제 마이그레이션과 합성 계정·명부·재고로 RLS·요청 재시도·버전 충돌·재고·QR 회수를 확인합니다. [연결 화면 시험](../tests/auth-e2e/smart-inventory-route.spec.ts)은 실제 앱 진입점을 사용하되 Auth/RPC/Realtime을 합성 응답으로 대체합니다. [카메라 시험](../tests/e2e/inventory-qr-camera.spec.ts)은 합성 QR 픽셀을 브라우저 video에 흘려 실제 ZXing 판독과 트랙 해제를 검사합니다. 이 시험들의 통과를 실제 두 사용자·실제 카메라 권한 검증으로 표시하지 않습니다.
+
+### 4단계: 기존 DB에 적용할 버전 대조
+
+게시 담당자는 기존 승인 프로젝트의 마이그레이션 ledger와 현재 Git의 선행 마이그레이션을 대조합니다. 스마트 재고는 기존 운영 원장·업무 권한·명부 생명주기 함수를 참조하므로 새 파일만 임의로 떼어 적용하지 않습니다. 같은 version이 적용됐으면 전문/해시를 비교하고 다시 실행하지 않습니다. 미적용 SQL은 검토한 실제 마이그레이션을 기존 승인 연결로 적용하고, 적용 결과·RPC·RLS·실행 역할·advisor 결과를 기록합니다. 원격 적용이 확인되기 전에는 새 재고 클라이언트를 게시하지 않습니다.
+
+운영 검증에서 실제 명부·재고를 소스나 시험 fixture에 복사하지 않습니다. 읽기 확인은 필요한 상태·집계로 기록하고, 쓰기 시험은 승인된 시험 자료와 범위에서만 합니다. 업무 이력을 시험 정리 목적으로 임의 삭제하지 않습니다.
+
+### 5단계: 검토한 소스를 기존 사이트에 게시
+
+개인 브랜치의 draft PR과 검토·필수 CI를 거쳐 `develop`·`release/production`에 반영합니다. [기존 Sites 배포 절차](collaboration/DEPLOYMENT-SETUP.md)와 [준비 도구 사용법](collaboration/DELIVERY-OPTIMIZATION.md)에 따라 `npm run sites:prepare-release`로 검증한 GitHub SHA와 기존 Sites 소스를 맞춥니다. 네이티브 Sites에서 버전을 저장하고 그 버전을 게시한 뒤 deployment가 실제 성공했는지 확인합니다. GitHub merge나 로컬 빌드 성공만으로 게시됐다고 표시하지 않습니다.
+
+게시 대상은 기존 `https://hwasun-admin-review-20261103.parkjuha.chatgpt.site`이며 기존 Site ID·주소·공개 범위를 유지합니다. 공개 사이트 방문과 보호된 내부 원장 접근은 별개입니다. 이전 성공 Sites 버전과 DB 적용 버전을 기록하여 문제가 생기면 복구할 수 있게 합니다. 이전 프런트엔드 재게시만으로 DB 변경이나 입출고 자료가 원복되지는 않습니다.
+
+### 6단계: 현장 확인과 일상 운영
+
+PC에서 증빙 원문과 검수 행을 대조하고 취득일·단위·수량을 확인합니다. A4 출력 배율은 100%로 설정하고 한 쪽의 두 QR이 모두 같은 물품을 여는지 확인한 뒤 절취합니다. 실제 증빙 원본을 보관함에 연결했는지와 인쇄물 보관 위치를 확인합니다.
+
+모바일은 기존 HTTPS 사이트에서 후면 카메라 권한을 허용해 물품 → 수량 → 수령인 순서를 확인합니다. Android와 iPhone/iPad Safari의 실제 카메라 권한·초점·화면 복귀·다른 앱의 카메라 사용·인쇄 QR 판독은 현장 기기로 확인해야 합니다. 자동검사는 합성 영상 기반이며 실제 iOS 하드웨어 검증은 미실시입니다. 행정망 정책이 카메라나 기존 Supabase의 HTTPS/WebSocket을 차단하면 해당 정책에 맞는 허용 경로를 확인합니다. WebSocket만 불안정한 경우에는 자동 새로고침 상태를 확인합니다.
+
+잘못 배부했으면 완료 화면의 **방금 배부 취소·재고 원복** 또는 **최근 입출고**의 취소/수량 수정을 사용합니다. 통신 오류로 결과가 미확인이면 같은 요청 확인부터 진행합니다. 이미 처리된 줄을 새 입고·새 배부로 다시 만드는 방식으로 맞추지 않습니다. 분실된 수령인 QR은 무효화·재발급하고, QR 인쇄물의 개인정보와 기존 무효 QR을 기관 기준으로 회수합니다.

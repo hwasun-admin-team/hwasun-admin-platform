@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { blockInventoryFixtureRealtime, inventoryFixtureProjection } from "./inventory-fixture-projection";
 import { chooseProject, revealAccount } from "./ui-navigation";
 import { parseOpsCommand, sourcePrograms } from "../src/operations-model";
 import { parsePeopleCommand } from "../src/people-model";
@@ -32,6 +33,7 @@ export const projects = {
   b: "82000000-0000-4000-8000-000000000003",
 };
 export const firstProgramId = "83000000-0000-4000-8000-000000000001";
+export const inventoryLoanItemId = "84000000-0000-4000-8000-000000000001";
 export type Actor = keyof typeof actors;
 const arrayName: Record<
   OpsEntity,
@@ -101,6 +103,7 @@ function emptyPeople(projectId: string): PeopleSnapshot {
  * The fixture shares the two RPC states only to test actual page integration;
  * PostgreSQL tests separately verify the authoritative transaction semantics. */
 export async function mockPeopleOperations(page: Page) {
+  await blockInventoryFixtureRealtime(page);
   let active: Actor = "a",
     denied = false;
   const snapshots = new Map<string, OpsSnapshot>([
@@ -118,7 +121,7 @@ export async function mockPeopleOperations(page: Page) {
       requestId: string;
       command: PeopleCommand;
     }[] = [];
-  const reads: { kind: "people" | "operations"; projectId: string }[] = [];
+  const reads: { kind: "people" | "operations" | "inventory"; projectId: string }[] = [];
   const receipts = new Map<
     string,
     { signature: string; receipt: OpsReceipt | PeopleReceipt }
@@ -231,6 +234,18 @@ export async function mockPeopleOperations(page: Page) {
         projectId,
         records: [],
       });
+    }
+    if (path === "/rest/v1/rpc/portal_inventory_read_v1") {
+      const body = request.postDataJSON(), projectId = String(body.p_project_id);
+      const token = request.headers().authorization?.replace(/^Bearer\s+/i, "");
+      let actor: string | null = null;
+      try { actor = JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub; } catch { /* Denied below. */ }
+      if (denied || actor !== actors[active] || body.p_expected_actor_id !== actor || !(active === "a" ? [projects.a, projects.other] : [projects.b]).includes(projectId))
+        return ok({ code: "42501", message: "synthetic inventory access denied" }, 403);
+      expect(request.method()).toBe("POST");
+      expect(body).toEqual({ p_project_id: projectId, p_expected_actor_id: actor });
+      reads.push({ kind: "inventory", projectId });
+      return ok(inventoryFixtureProjection(snapshots.get(projectId)!, actor!, { write: true, recipients: true }));
     }
     const peopleRPC =
       path === "/rest/v1/rpc/portal_people_read" ||
@@ -479,6 +494,14 @@ export async function mockPeopleOperations(page: Page) {
     peopleCalls,
     reads,
     unexpected,
+    seedInventoryLoan(learnerId: string, projectId = projects.a) {
+      const snapshot = snapshots.get(projectId)!;
+      expect(snapshot.learners.some(row => row.id === learnerId)).toBe(true);
+      const stamp = { revision: 1, updatedAt: timestamp, updatedBy: actors[active] };
+      snapshot.items.push({ id: inventoryLoanItemId, ...stamp, data: { name: "SYNTHETIC_RETURNABLE_LOAN", spec: "시험 대여품", unit: "개", kind: "loan", location: "시험 선반", minimumQuantity: 0, active: true, notes: "" } });
+      snapshot.purchases.push({ id: "84000000-0000-4000-8000-000000000002", ...stamp, data: { date: "2026-11-11", vendor: "SYNTHETIC_VENDOR", documentType: "manual", evidenceId: null, reference: "", notes: "", lines: [{ itemId: inventoryLoanItemId, quantity: 2, unitPrice: 100 }] } });
+      snapshot.movements.push({ id: "84000000-0000-4000-8000-000000000003", ...stamp, data: { date: "2026-11-11", itemId: inventoryLoanItemId, learnerId, kind: "issue", quantity: 1, reason: "SYNTHETIC_EXISTING_LOAN" } });
+    },
     deny() {
       denied = true;
     },
