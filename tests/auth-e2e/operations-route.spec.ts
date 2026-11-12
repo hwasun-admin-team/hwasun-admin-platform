@@ -57,7 +57,7 @@ for (const mobile of [false, true]) {
       .locator('#oe-edit-form [name="programId"]')
       .selectOption(firstProgramId);
     await page.getByRole("button", { name: "등록 저장", exact: true }).click();
-    await expect(page.locator("[data-oe-enrollment]")).toContainText(
+    await expect(page.locator(".oe-learner-courses")).toContainText(
       "SYNTHETIC_ROUTE_LEARNER",
     );
     await goTo(page, "시간표");

@@ -138,6 +138,8 @@ jobs:
           import { chromium } from '@playwright/test';
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
+      - name: Timetable B4 and A4 print preflight
+        run: npm run test:e2e -- tests/e2e/operations-education.spec.ts --grep 'prints as one'
       - name: Isolated collaboration preview browser tests
         run: npm run test:collaboration-ui
       - name: Demo browser regression tests

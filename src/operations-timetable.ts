@@ -32,18 +32,20 @@ export function timetableSubjectLines(title: string): string[] {
 
 function programCard(entry: WeeklyTimetableEntry): string {
   const title = escape(entry.data.title);
-  const lines = timetableSubjectLines(entry.data.title)
+  const subjectLines = timetableSubjectLines(entry.data.title);
+  const printLines = escape(subjectLines.join("\n")).replace(/\n/g, "&#10;");
+  const lines = subjectLines
     .map(line => `<span class="oe-subject-line">${escape(line)}</span>`).join("");
   const subject = entry.editable
     ? `<button type="button" data-oe-edit="program" data-oe-id="${escape(entry.id)}" aria-label="${title} 편성 수정">${lines}</button>`
     : `<strong aria-label="${title}">${lines}</strong>`;
-  return `<div class="oe-weekly-program" data-oe-timetable-program="${escape(entry.id)}">${subject}</div>`;
+  return `<div class="oe-weekly-program" data-oe-timetable-program="${escape(entry.id)}" data-print-lines="${printLines}">${subject}</div>`;
 }
 
 /** Projects the existing program IDs and their saved times into the original five-period form. */
-export function weeklyTimetable(entries: WeeklyTimetableEntry[], selectedDay = "", title = "전체 시간표"): string {
+export function weeklyTimetable(entries: WeeklyTimetableEntry[], selectedDay = "", title = "전체 시간표", selectedRoom = ""): string {
   const prepared = entries.map(entry => ({ entry, rooms: timetableRooms(entry.data.room) }));
-  const rooms = ["강의실 1", "강의실 2", "강의실 3"];
+  const rooms = selectedRoom ? [selectedRoom] : ["강의실 1", "강의실 2", "강의실 3"];
 
   const weekdays = selectedDay ? [Number(selectedDay)] : [1, 2, 3, 4, 5];
   const columns = weekdays.length * rooms.length;
@@ -58,7 +60,7 @@ export function weeklyTimetable(entries: WeeklyTimetableEntry[], selectedDay = "
     || row.entry.data.startTime < periods[0].start
     || row.entry.data.endTime > periods[periods.length - 1].end
     || !periods.some(period => overlaps(row.entry.data, period)));
-  return `<div class="oe-weekly-scroll" role="region" aria-label="${selectedDay ? days[Number(selectedDay) - 1] + '요일 강의실별 시간표' : '월요일부터 금요일까지 강의실별 시간표'}" tabindex="0">
+  return `<div class="oe-weekly-scroll" style="--oe-weekly-columns:${columns}" role="region" aria-label="${selectedDay ? days[Number(selectedDay) - 1] + '요일 강의실별 시간표' : '월요일부터 금요일까지 강의실별 시간표'}" tabindex="0">
     <div class="oe-weekly-print-title" aria-hidden="true">${escape(title)}</div>
     <table class="oe-weekly-table"><caption>${escape(title)}</caption>
       <thead><tr><th scope="col" rowspan="2" class="oe-weekly-period">교시<br>(시간)</th>${weekdays.map(day => `<th scope="col" colspan="${rooms.length}">${days[day - 1]}요일</th>`).join("")}</tr>

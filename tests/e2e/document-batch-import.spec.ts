@@ -1,3 +1,4 @@
+import { openLegacyWorkroom } from "../ui-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import {
   downloadedBytes,
@@ -162,6 +163,7 @@ test("both file pickers import every selected actual format and same-name files 
       writes.push(r.url());
   });
   await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
   for (const id of ["#document-upload", "#document-library-upload"]) {
     await expect(page.locator(id)).toHaveAttribute("multiple", "");
     await expect(page.locator(id)).toHaveAttribute("accept", ".hwp,.hwpx,.pdf");
@@ -207,6 +209,7 @@ test("multiple dropped files preserve the prior unsaved document and its exact o
   page,
 }) => {
   await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
   const original = pdfFormFixture("BEFORE_BATCH_DROP");
   await page.locator("#document-upload").setInputFiles({
     name: "working.pdf",
@@ -254,6 +257,7 @@ test("invalid siblings are reported safely while valid files from the same batch
     await dialog.dismiss();
   });
   await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
   const suspicious = "<img src=x onerror=alert(1)>.pdf";
   await page.locator("#document-library-upload").setInputFiles([
     {
@@ -297,6 +301,7 @@ test("library drop area keeps a keyboard file path and ignores dragged links", a
   page,
 }) => {
   await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
   const zone = page.locator("#document-dropzone");
   await expect(zone).toHaveAttribute("tabindex", "0");
   await expect(zone).toHaveAttribute("aria-describedby", /\S+/);

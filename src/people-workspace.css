@@ -51,3 +51,5 @@
 @media(max-width:650px) { .people-workspace .pw-grid,.people-workspace .pw-filters { grid-template-columns:minmax(0,1fr); } .people-workspace .pw-card { padding:.9rem; } .people-workspace dl { grid-template-columns:minmax(0,1fr); } .people-workspace dd { margin-bottom:.5rem; } }
 @media print { .people-workspace .pw-tabs,.people-workspace .pw-actions,.people-workspace .pw-retry { display:none!important; } }
 .pw-learning-overview { margin:1rem 0; padding:1rem 0; border-bottom:1px solid #cfdfd8; }.pw-learning-overview h2 { font-size:1.1rem; }.pw-learning-overview > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:1rem; }.pw-learning-overview span { font-size:.8rem; }.pw-learning-overview strong { display:block; font-size:.9rem; }.pw-learning-overview p { font-size:.8rem; color:#526e72; }
+
+.pw-table-scroll tbody td:nth-child(2) {white-space:nowrap;}

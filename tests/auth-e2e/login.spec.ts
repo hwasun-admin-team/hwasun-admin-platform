@@ -1299,6 +1299,10 @@ test("anonymous visitors can read the business preview and browser workspaces wi
   await goTo(page, '교육 업무실');
   await expect(page.getByRole('heading', { name: '교육운영', exact: true })).toBeVisible();
   await page.locator('.workflow-actions [data-go="교육일지 작업실"]').click();
+  if (await page.locator(".document-raw-files").count()) {
+    await expect(page.locator(".document-raw-files")).not.toHaveAttribute("open", "");
+    await page.locator(".document-raw-files > summary").click();
+  }
   await expect(page.getByRole('heading', { name: '교육일지 작업실', exact: true })).toBeVisible();
   await expect(page.locator('.demo-banner')).toContainText('실제 문서 작업실');
   await expect(page.locator('.sync-strip')).toHaveCount(0);
