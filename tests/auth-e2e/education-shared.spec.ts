@@ -1,3 +1,4 @@
+import { openLegacyWorkroom } from "../ui-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { pdfFormFixture, downloadedBytes } from "../document-support/files";
@@ -54,6 +55,7 @@ async function openLibrary(page: Page) {
   await login(page);
   await chooseProject(page, projects.first);
   await goTo(page, "교육일지 작업실");
+  if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("#document-library-status")).toContainText(
     "공동 보관함 ·",
   );
@@ -64,6 +66,7 @@ async function openFile(
   name = "local-document.pdf",
   bytes = pdfFormFixture(),
 ) {
+  await openLegacyWorkroom(page);
   await page
     .locator("#document-upload")
     .setInputFiles({ name, mimeType: "application/pdf", buffer: bytes });
@@ -83,6 +86,7 @@ test("anonymous and nonmembers see no private library and legacy samples are nev
     legacy,
   );
   await page.goto("/?view=education-shared");
+  await openLegacyWorkroom(page);
   await expect(
     page.getByRole("heading", { name: "교육일지 작업실", exact: true }),
   ).toBeVisible();
@@ -94,6 +98,7 @@ test("anonymous and nonmembers see no private library and legacy samples are nev
   await login(page, "n");
   await expect(page.locator("#notice")).toContainText("참여 승인 대기");
   await goTo(page, "교육일지 작업실");
+  if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("[data-shared-document]")).toHaveCount(0);
   await expect(page.locator("#document-save:enabled")).toHaveCount(0);
   await expect(page.locator("#document-upload")).toHaveCount(0);
@@ -125,6 +130,7 @@ for (const entry of ["header", "library"] as const) {
     await login(page);
     await chooseProject(page, projects.first);
     await goTo(page, "교육일지 작업실");
+  if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
     await expect(field(page)).toHaveValue("PRIVATE_BEFORE_FIRST_LOGIN");
     await expect(page.locator("[data-local-document]")).toHaveCount(1);
     expect(api.commands).toEqual([]);
@@ -157,6 +163,7 @@ test("shared save stores the exact original and an edited version, which reloads
   // Project choice is intentionally revalidated after a new browser load.
   await chooseProject(page, projects.first);
   await goTo(page, "교육일지 작업실");
+  if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("[data-shared-document]")).toHaveCount(1);
   await page.locator("[data-shared-document]").click();
   await expect(field(page)).toHaveValue("EDITED_SHARED_DOCUMENT_VALUE");
@@ -281,6 +288,7 @@ test("membership revocation closes private documents and switching projects disc
   await field(page).fill("OLD_SCOPE_PRIVATE_EDIT");
   await chooseProject(page, projects.second);
   await goTo(page, "교육일지 작업실");
+  if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("[data-shared-document]")).toHaveCount(1);
   await expect(page.locator("#document-list")).toContainText(
     "second-project.pdf",
