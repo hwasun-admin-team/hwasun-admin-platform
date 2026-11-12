@@ -47,7 +47,7 @@ export async function chooseProject(page: Page, id: string) {
 
 export async function openLegacyWorkroom(page: Page) {
  const details=page.locator(".document-raw-files");
- await expect(details.locator("summary")).toBeVisible();
- if(await details.getAttribute("open")===null)await details.locator("summary").click();
+ await expect(page.locator(".document-raw-files > summary")).toBeVisible();
+ if(await details.getAttribute("open")===null)await page.locator(".document-raw-files > summary").click();
  await expect(page.getByRole("heading",{name:"교육일지 작업실",exact:true})).toBeVisible();
 }

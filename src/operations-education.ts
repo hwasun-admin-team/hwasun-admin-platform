@@ -257,6 +257,7 @@ export class EducationOperationsWorkspace {
     this.enrollmentDraft.bind(root, () => this.paint());
     const room = root.querySelector<HTMLSelectElement>("#oe-room");
     if (room) { room.value = this.room; room.onchange = () => { this.room = room.value; this.paint(); }; }
+    const printTimetable=root.querySelector<HTMLButtonElement>("#oe-print-timetable"); if(printTimetable)printTimetable.textContent=this.room?"A4 인쇄":"B4 인쇄";
     root.querySelector<HTMLButtonElement>("#oe-print-timetable")?.addEventListener("click", () => {
       document.body.classList.toggle("oe-room-print", !!this.room);
       window.addEventListener("afterprint", () => document.body.classList.remove("oe-room-print"), { once: true });
