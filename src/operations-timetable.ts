@@ -41,9 +41,9 @@ function programCard(entry: WeeklyTimetableEntry): string {
 }
 
 /** Projects the existing program IDs and their saved times into the original five-period form. */
-export function weeklyTimetable(entries: WeeklyTimetableEntry[], selectedDay = "", title = "전체 시간표"): string {
+export function weeklyTimetable(entries: WeeklyTimetableEntry[], selectedDay = "", title = "전체 시간표", selectedRoom = ""): string {
   const prepared = entries.map(entry => ({ entry, rooms: timetableRooms(entry.data.room) }));
-  const rooms = ["강의실 1", "강의실 2", "강의실 3"];
+  const rooms = selectedRoom ? [selectedRoom] : ["강의실 1", "강의실 2", "강의실 3"];
 
   const weekdays = selectedDay ? [Number(selectedDay)] : [1, 2, 3, 4, 5];
   const columns = weekdays.length * rooms.length;

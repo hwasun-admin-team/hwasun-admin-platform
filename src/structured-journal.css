@@ -39,3 +39,20 @@
  body[data-sj-print] .sj-six-cell > .sj-a4 { position:absolute; left:18mm; top:2mm; transform:scale(.31); transform-origin:top left; break-after:auto; }
 }
 .sj-cover ol { display:grid; grid-template-columns:1fr 1fr; column-gap:7mm; margin:0; padding-left:6mm; }
+
+/* Editable print form, matching the supplied handwritten approval template. */
+.sj-session { height:130mm; display:flex; flex-direction:column; }
+.sj-approval { width:65mm; height:100%; border-collapse:collapse; table-layout:fixed; font-size:8pt; }
+.sj-approval th,.sj-approval td { border:.2mm solid #333; padding:0; text-align:center; }
+.sj-approval th:first-child { width:9mm; }.sj-approval tr:first-child { height:4mm; }.sj-approval td { height:12mm; }
+.sj-form-heading { height:20mm; flex-shrink:0; }.sj-form-heading h3 { font-size:19pt; }
+.sj-meta { height:24mm; flex-shrink:0; }.sj-attendance { grid-column:span 3; }
+.sj-topic { height:6mm; grid-template-columns:35mm 12mm 1fr; flex-shrink:0; }.sj-topic b { background:#ddd; height:100%; display:flex; align-items:center; border-right:.2mm solid #555; }
+.sj-session textarea { display:block; width:100%; min-width:0; min-height:0; height:100%; padding:0 1mm; border:0; border-radius:0; background:transparent; color:#111; font:9pt/3.7mm "Malgun Gothic",sans-serif; resize:none; box-shadow:none; }
+.sj-session textarea:focus { outline:1px solid #176c5b; outline-offset:-1px; }
+.sj-photo-label { border-top:.3mm solid #333; border-bottom:.3mm solid #333; flex-shrink:0; }
+.sj-photos { height:42mm; padding:1mm 0; flex-shrink:0; border-bottom:.3mm solid #333; }
+.sj-photo { position:relative; cursor:pointer; }.sj-photo input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }.sj-photo:focus-within { outline:2px solid #176c5b; }
+.sj-writing { flex:1; min-height:0; grid-template-rows:1fr; grid-template-columns:35mm 1fr; }.sj-writing > div { position:relative; padding-bottom:7mm; }.sj-writing b { display:flex; align-items:center; justify-content:center; text-align:center; }.sj-logo { position:absolute; bottom:1mm; right:2mm; width:35mm; height:6mm; object-fit:contain; }
+.sj-cover { padding:0; }.sj-cover dl { height:100%; grid-template-columns:45% 55%; grid-template-rows:repeat(6,1fr); font-size:23pt; text-align:center; }.sj-cover dt,.sj-cover dd { display:flex; align-items:center; justify-content:center; padding:4mm; font-weight:bold; }.sj-cover dt { background:#d9d9d9; }
+@media print { .sj-session textarea { overflow:hidden; outline:0; }.sj-photo input { display:none; } }

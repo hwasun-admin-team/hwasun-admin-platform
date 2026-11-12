@@ -21,7 +21,7 @@ test("journal locks metadata, limits paste, keeps four 80x40 photos and prints A
  const photo=await page.locator('.sj-preview-viewport .sj-photo').first().evaluate(e=>({width:getComputedStyle(e).width,height:getComputedStyle(e).height}));
  expect(Math.abs(parseFloat(photo.width)-80*96/25.4)).toBeLessThan(.1);expect(Math.abs(parseFloat(photo.height)-40*96/25.4)).toBeLessThan(.1);
  await expect(page.locator('.sj-meta input')).toHaveCount(0);
- const content=page.locator('[data-sj-field=content]').first();await content.fill('SYNTHETIC JOURNAL');await content.fill('a\nb\nc\nd\ne');await expect(content).toHaveValue('SYNTHETIC JOURNAL');
+ const content=page.locator('[data-sj-field=content]').first();await content.fill('SYNTHETIC JOURNAL');await content.fill('a\nb\nc\nd\ne\nf\ng');await expect(content).toHaveValue('SYNTHETIC JOURNAL');
  await expect(page.getByRole('button',{name:'교육일지 제출 · 서버 연결 준비'})).toBeDisabled();
  await page.evaluate(()=>{window.print=()=>{};});
  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
