@@ -179,6 +179,8 @@ test("shared save stores the exact original and an edited version, which reloads
   await expect(page.locator("#document-save")).toBeDisabled();
   expect(api.unexpected).toEqual([]);
   expect(api.portal.unexpected).toEqual([]);
+  expect(api.portal.operationsReads.length).toBeGreaterThan(0);
+  expect(api.portal.operationsReads.every(read => read.actorId === actors.a && read.projectId === projects.first)).toBe(true);
 });
 
 test("reviewer can read actual pages but cannot edit forms or write a shared version", async ({
@@ -203,6 +205,8 @@ test("reviewer can read actual pages but cannot edit forms or write a shared ver
   ).toBeEnabled();
   await page.getByRole("button", { name: "확대", exact: true }).click();
   expect(api.commands).toEqual([]);
+  expect(api.portal.operationsReads).toEqual([]);
+  expect(api.portal.unexpected).toEqual([]);
 });
 
 test("a concurrent shared save preserves the working document and refuses to overwrite another version", async ({
