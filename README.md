@@ -20,6 +20,8 @@
 
 `npm run dev:collab`으로 본인 컴퓨터의 DB 미연결 미리보기를 열고, Codex 데스크톱 Browser의 Annotate로 화면을 짚어 AI가 직접 수정하도록 할 수 있습니다. Cloudflare Pages용 보호 빌드와 개인 브랜치별 Git 배포 연결을 준비합니다. 계정·Access·Git 연결은 마지막 단계이며 현재 자동 배포가 활성화됐다는 뜻은 아닙니다. [실행·연결·검증 순서](docs/collaboration/CLOUDFLARE-PREVIEW.md)를 따릅니다. 기존 Sites 주소와 실제 업무 DB는 유지합니다.
 
+연차·복무와 출장 신청·관리대장의 계정 연결, 권한, 계산 기준과 PDF 사용법은 [인사·출장 안내](docs/hr-leave-travel.md)를 확인하세요. 로컬 검증과 원격 DB 적용·실계정 검증 상태를 구분합니다.
+
 ## 지금 시작할 곳
 
 - 교육일지: **교육일지 작업실**에서 실제 HWP·HWPX·PDF를 엽니다. 상단·보관함의 문서 열기로 여러 파일을 선택하거나 왼쪽 보관함에 끌어 놓을 수 있습니다. 빈 보관함에서 시작하며 가상 수업·예시 문서를 자동 생성하지 않습니다. [문서 열기·편집·저장 안내](docs/document-workroom.md)를 읽습니다.
