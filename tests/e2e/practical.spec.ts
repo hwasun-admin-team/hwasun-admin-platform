@@ -91,7 +91,7 @@ test("workflow keyboard tabs change actual panel and survive refresh, direct URL
       ),
   ).toContain("underline");
 });
-test("legacy topics retain source-document links and travel opens its new honest work table", async ({
+test("legacy topics retain source-document links and travel exposes its disconnected form and protected settings", async ({
   page,
 }) => {
   for (const [view, title, text] of [
@@ -119,11 +119,23 @@ test("legacy topics retain source-document links and travel opens its new honest
     page.getByRole("heading", { name: "결재·공문", exact: true }),
   ).toBeVisible();
   await page.goto("/?view=travel");
-  await expect(page.getByRole("heading", { name: "출장·여비", exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "여비 정산", exact: true })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "실제지급액", exact: true })).toBeVisible();
-  await expect(page.locator('.admin-heading-actions button')).toBeDisabled();
-  await expect(page.locator(".admin-empty")).toContainText("업무 자료 연결");
+  const travel = page.getByRole("region", { name: "연차·출장 업무", exact: true });
+  await expect(travel.getByRole("heading", { name: "출장 관리", exact: true, level: 1 })).toBeVisible();
+  await expect(travel.getByRole("status").first()).toContainText(
+    "DB 미연결 상태이며 신청·결재를 전송하지 않습니다.",
+  );
+  await expect(travel.getByRole("textbox", { name: "출장내용", exact: true })).toBeVisible();
+  await expect(travel.getByRole("textbox", { name: "출장 시작 일시", exact: true })).toBeVisible();
+  await expect(travel.getByRole("combobox", { name: "직원 선택", exact: true }).locator("option")).toHaveCount(1);
+  await expect(travel.getByLabel("출장 첨부 PDF 등록", { exact: true })).toBeVisible();
+  await expect(travel.getByRole("button", { name: "행정팀에 보내기", exact: true })).toBeDisabled();
+  await travel.getByRole("tab", { name: "출장 관리대장", exact: true }).click();
+  await expect(travel.getByRole("columnheader", { name: "근태일자", exact: true })).toBeVisible();
+  await expect(travel.getByRole("cell", { name: "행정팀에 보낸 출장 신청서가 없습니다.", exact: true })).toBeVisible();
+  await travel.getByRole("tab", { name: "인사 설정", exact: true }).click();
+  await expect(travel).toContainText("인사관리자만 직원 정보와 담당 권한을 관리할 수 있습니다.");
+  await expect(travel.getByRole("button", { name: "인사·행정 담당 초기화", exact: true })).toHaveCount(0);
+  await expect(travel.locator("form")).toHaveCount(0);
 });
 test("director home separates unconnected business totals from working development and document tools", async ({
   page,
