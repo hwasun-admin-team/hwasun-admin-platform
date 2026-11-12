@@ -315,7 +315,7 @@ const documents = new DocumentWorkroom(cloud ? new SupabaseDocumentCloudReposito
   render();
 }, page => navigateWorkspace(page), () => {
   const scope = operations.selectedScope, state = operations.state();
-  const verified = connected && scope?.userId === cloud?.userId && scope?.projectId === cloud?.projectId && state.phase === "ready" && !!state.snapshot && !!currentPermissions()?.programs.read;
+  const verified = connected && ["coordinator", "developer"].includes(cloud?.role || "") && scope?.userId === cloud?.userId && scope?.projectId === cloud?.projectId && state.phase === "ready" && !!state.snapshot && !!currentPermissions()?.programs.read;
   return { key: verified ? `${scope!.userId}:${scope!.projectId}` : "nonpersonal-layout-preview", preview: !verified,
     programs: verified ? state.snapshot!.programs : collaborationPreview || !cloudMode ? journalSourcePrograms().map((data, index) => ({ id: data.sourceId || `provided-${index}`, data })) : [],
     canManagePhotos: collaborationPreview || !cloudMode || verified && !!currentPermissions()?.documents.write && cloud?.role === "coordinator" };
@@ -1096,7 +1096,7 @@ function bind() {
     };
   if (tab === "분야별 공동개발") bindWorkstreams(render);
   if (tab === "전자결재 체험") bindApprovalDemo(render);
-  if (isDocumentPage(tab)) { if (cloud && connected && !isTeacherAccount() && currentPermissions()?.programs.read) operations.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#document-workroom"); if (host) documents.mount(host); }
+  if (isDocumentPage(tab)) { if (cloud && connected && ["coordinator", "developer"].includes(cloud.role) && !isTeacherAccount() && currentPermissions()?.programs.read) operations.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#document-workroom"); if (host) documents.mount(host); }
   if (tab === "예산 작업실") bindBudgetWorkspace(render);
   if (tab === "시간표" && isLegacyPlanning()) bindTimetable(render);
   if (tab === "교육과정" && isLegacyPlanning()) bindCurriculum(render);
