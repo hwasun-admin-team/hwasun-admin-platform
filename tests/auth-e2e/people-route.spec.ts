@@ -126,7 +126,7 @@ for (const mobile of [false, true]) {
     await page.locator("#pw-new").click();
     await page.locator("#pw-person-name").fill("SYNTHETIC_LEARNER");
     await page.locator("#pw-person-phone").fill("01000000001");
-    await page.locator("#pw-person-email").fill("learner@example.invalid");
+    await expect(page.locator("#pw-person-email")).toHaveCount(0);
     await page.locator("#pw-person-birthDate").fill("2000-01-02");
     await page.locator("#pw-person-address").fill("SYNTHETIC_ADDRESS");
     await page.locator("#pw-person-guardianName").fill("SYNTHETIC_GUARDIAN");
@@ -135,7 +135,7 @@ for (const mobile of [false, true]) {
       .locator("#pw-person-guardianRelationship")
       .fill("SYNTHETIC_RELATIONSHIP");
     await page.locator("#pw-person-startDate").fill("2026-09-01");
-    await page.locator("#pw-person-endDate").fill("2026-12-31");
+    await expect(page.locator("#pw-person-endDate")).toHaveCount(0);
     await savePerson(page);
     const learnerId = (await page
         .locator("[data-pw-person]")
@@ -152,7 +152,7 @@ for (const mobile of [false, true]) {
       .locator('#oe-edit-form [name="programId"]')
       .selectOption(firstProgramId);
     await page.getByRole("button", { name: "등록 저장", exact: true }).click();
-    await expect(page.locator("[data-oe-enrollment]")).toContainText(
+    await expect(page.locator(".oe-learner-courses")).toContainText(
       "SYNTHETIC_LEARNER",
     );
     await goTo(page, "구매·물품");
@@ -182,9 +182,10 @@ for (const mobile of [false, true]) {
     await expect(person(page, learnerId)).toContainText(
       "SYNTHETIC_GUARDIAN_UPDATED",
     );
-    await expect(person(page, learnerId)).toContainText(institutionNumber);
+    await expect(person(page, learnerId)).not.toContainText(institutionNumber);
+    expect(api.snapshots.get(projects.a)!.learners[0].data.institutionNumber).toBe(institutionNumber);
     await goTo(page, "수강배정");
-    await expect(page.locator("[data-oe-enrollment]")).toContainText(
+    await expect(page.locator(".oe-learner-courses")).toContainText(
       "SYNTHETIC_LEARNER_RENAMED",
     );
     await goTo(page, "구매·물품");

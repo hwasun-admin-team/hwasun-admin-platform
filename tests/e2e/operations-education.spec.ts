@@ -116,7 +116,9 @@ test("program edits, learner registration and enrollment use the same saved valu
   await page.getByRole("button", { name: "등록 저장", exact: true }).click();
   await expect(page.locator("[data-oe-enrollment]")).toHaveCount(1);
   await expect(page.locator("[data-oe-enrollment]")).toContainText("SYNTHETIC_EDITED_PROGRAM");
-  await expect(page.locator("[data-oe-enrollment]")).toContainText("SYNTHETIC_LEARNER");
+  await expect(page.locator(".oe-learner-courses summary")).toContainText("SYNTHETIC_LEARNER");
+  await page.locator(".oe-learner-courses summary").click();
+  await expect(page.locator("[data-oe-enrollment]")).toBeVisible();
   await show(page, "시간표");
   await expect(programRow(page)).toContainText("1 / 3");
   await page.evaluate(() => { const fixture = (window as unknown as FixtureWindow).educationOperationsFixture; fixture.state.snapshot = structuredClone(fixture.snapshot); fixture.emit(); });
