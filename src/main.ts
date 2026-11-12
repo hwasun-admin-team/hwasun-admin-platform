@@ -10,6 +10,9 @@ import { SupabaseAccountAccessRepository, SupabasePeopleLifecycleRepository } fr
 import { PeopleLifecycleController } from "./people-lifecycle-controller";
 import { AccountEntryWorkspace, AccountAccessWorkspace, TeacherProgramsWorkspace } from "./account-access-workspace";
 import { OrganizationWorkspace } from "./organization-workspace";
+import { OperatorAccessController } from "./operator-access-controller";
+import { SupabaseOperatorAccessRepository } from "./operator-access-repository";
+import { OperatorAccessWorkspace } from "./operator-access-workspace";
 import { accessRouteAllowed, categoryForPage, fullAccessPermissions } from "./account-routing";
 import type { AccessPermissions } from "./account-access-types";
 import { SupabaseOperationsRepository } from "./operations-repository";
@@ -359,6 +362,11 @@ const peopleLifecycle = new PeopleLifecycleController(cloud ? new SupabasePeople
   await Promise.all([people.refresh(), operations.refresh(), accountAccess.refresh()]);
 });
 const accountManagementWorkspace = new AccountAccessWorkspace(accountAccess, { operations, people });
+const operatorAccess = new OperatorAccessController(cloud ? new SupabaseOperatorAccessRepository(cloud.client) : null, async scope => {
+  if (!cloud || cloud.userId !== scope.userId || cloud.projectId !== scope.projectId) return;
+  await accountAccess.refresh();
+});
+const operatorWorkspace = new OperatorAccessWorkspace(operatorAccess);
 function currentPermissions(): AccessPermissions | null {
   if (!cloud || !connected) return null;
   return cloud.accountAccess?.permissions ?? fullAccessPermissions();
@@ -405,28 +413,57 @@ people.subscribe(() => {
 });
 let accessRecheckQueued = false;
 let lastAutomaticAccess = "";
+let lastFullOperatorScope = "";
+let lastLegacyAuthority = "";
+function queueAuthorityReload(revoked: boolean) {
+  if (accessRecheckQueued) return;
+  accessRecheckQueued = true;
+  setTimeout(() => {
+    clearPrivateView();
+    notice = revoked ? "전체관리자 또는 업무 권한이 해제돼 업무 자료를 닫았습니다. 내 계정에서 상태를 확인하세요." : "변경된 업무 권한을 확인합니다.";
+    void reload().finally(() => { accessRecheckQueued = false; });
+  }, 0);
+}
 accountAccess.subscribe(() => {
   peopleWorkspace.refreshPermissions(); educationOperations.refreshPermissions(); inventoryOperations.refreshPermissions();
   const state = accountAccess.state();
-  if (!cloud || !authUserId || state.actorId !== authUserId || state.busy || loadingData || authBusy || accessRecheckQueued) return;
+  if (!cloud || !authUserId || state.actorId !== authUserId) return;
   const current = cloud.accountAccess;
-  const latest = state.entry?.projects.find(project => project.id === current?.id);
-  const revoked = !!current && (state.phase === "denied" || state.phase === "ready" && !latest);
+  const latest = state.entry?.projects.find(project => project.id === (current?.id || cloud.projectId));
+  const scopeKey = `${authUserId}:${cloud.projectId}`;
+  const fullOperator = state.phase === "ready" && latest?.mode === "operator" && latest.canManage;
+  const legacyPromoted = !current && fullOperator && connected && (cloud.role !== "coordinator" || lastLegacyAuthority === `${scopeKey}:limited`);
+  if (!current && connected && state.phase === "ready") lastLegacyAuthority = `${scopeKey}:${fullOperator ? "full" : "limited"}`;
+  if (fullOperator && connected && cloud.role === "coordinator") {
+    lastFullOperatorScope = scopeKey;
+    if (!current && cloud.businessAccess?.role !== "director") {
+      // Presentation follows fresh checked authority, never user metadata or a role selector.
+      cloud.businessAccess = { role: "director" };
+      if (["안내", businessHomePages.staff, businessHomePages.instructor].includes(tab)) {
+        tab = businessHomePages.director;
+        history.replaceState(history.state, "", pageUrl(window.location.href, tab));
+      }
+      if (!loadingData && !authBusy) setTimeout(() => render(), 0);
+    }
+  }
+  if (state.busy || loadingData || authBusy || accessRecheckQueued) return;
+  const legacyRevoked = !current && lastFullOperatorScope === scopeKey && (state.phase === "denied" || state.phase === "ready" && !fullOperator);
+  const revoked = legacyRevoked || !!current && (state.phase === "denied" || state.phase === "ready" && !latest);
   const changed = !!current && !!latest && JSON.stringify(current) !== JSON.stringify(latest);
   const first = !connected && state.phase === "ready" ? state.entry?.projects.find(project => project.mode !== "operator") : undefined;
   const firstSignature = first ? `${authUserId}:${first.id}:${first.accountRevision}` : "";
-  if (!revoked && !changed && (!first || firstSignature === lastAutomaticAccess)) return;
+  if (!revoked && !changed && !legacyPromoted && (!first || firstSignature === lastAutomaticAccess)) return;
   if (first) lastAutomaticAccess = firstSignature;
-  accessRecheckQueued = true;
-  setTimeout(() => {
-    operations.disconnect(); people.disconnect(); peopleLifecycle.disconnect(); documents.disconnect(); foundationLibrary.disconnect();
-    peopleWorkspace.clearPrivate(); educationOperations.clearPrivate(); inventoryOperations.clearPrivate(); teacherProgramsWorkspace.clearPrivate(); organizationWorkspace.clearPrivate();
-    connected = false; writable = false;
-    notice = revoked ? "계정 연결 또는 권한이 해제돼 업무 자료를 닫았습니다. 내 계정에서 상태를 확인하세요." : "변경된 업무 권한을 확인합니다.";
-    void reload().finally(() => { accessRecheckQueued = false; });
-  }, 0);
+  queueAuthorityReload(revoked);
 });
-window.addEventListener("focus", () => { if (authUserId && !authBusy && !loadingData && !accountAccess.hasPendingWork) void accountAccess.refresh(); });
+operatorAccess.subscribe(() => {
+  const state = operatorAccess.state();
+  if (!cloud || !connected || state.scope?.userId !== authUserId || state.scope.projectId !== cloud.projectId) return;
+  const scopeKey = `${authUserId}:${cloud.projectId}`;
+  if (state.phase === "ready" && state.snapshot?.operators.some(row => row.userId === authUserId)) lastFullOperatorScope = scopeKey;
+  if (state.phase === "denied" && lastFullOperatorScope === scopeKey && !state.busy && !loadingData && !authBusy) queueAuthorityReload(true);
+});
+window.addEventListener("focus", () => { if (authUserId && !authBusy && !loadingData && !accountAccess.hasPendingWork && !operatorAccess.hasPendingWork) void accountAccess.refresh(); });
 const operationsEducationPages = new Set(["교육과정", "수강배정", "시간표"]);
 let legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") === "browser";
 const isLegacyPlanning = (page = tab) => legacyPlanningTool && ["교육과정", "시간표"].includes(page);
@@ -490,8 +527,12 @@ function clearPrivateView(preserveFoundationDraft = false) {
   peopleWorkspace.clearPrivate();
   peopleLifecycle.disconnect();
   accountAccess.disconnect();
+  operatorAccess.disconnect();
   accountEntryWorkspace.clearPrivate();
   accountManagementWorkspace.clearPrivate();
+  operatorWorkspace.clearPrivate();
+  lastFullOperatorScope = "";
+  lastLegacyAuthority = "";
   teacherProgramsWorkspace.clearPrivate();
   organizationWorkspace.clearPrivate();
   operationsEvidence?.invalidate();
@@ -535,7 +576,7 @@ function specialView(): string | undefined {
   }
   if (isManagementPage()) {
     if (!cloudMode || !connected || cloud?.role !== "coordinator") return `<section class="card access-gate"><h1>관리자 전용 화면</h1><p>선택한 프로젝트의 관리자 권한을 확인한 뒤 이용할 수 있습니다.</p><button data-go="내 계정">내 계정 확인</button><button data-go="안내">업무 시작</button></section>`;
-    return accountManagementWorkspace.view(cloud.projectId);
+    return accountManagementWorkspace.view(cloud.projectId) + operatorWorkspace.view(cloud.projectId);
   }
 
   return undefined;
@@ -898,6 +939,7 @@ async function reload() {
   people.suspend();
   peopleLifecycle.suspend();
   accountAccess.suspend();
+  operatorAccess.suspend();
   const generation = ++viewGeneration;
   loadingData = true;
   render();
@@ -982,7 +1024,7 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (page !== tab && isOperationsEducation() && !educationOperations.leave()) return;
   if (page !== tab && isPeoplePage() && !peopleWorkspace.leave()) return;
   if (page !== tab && ["내 계정", "계정 생성"].includes(tab) && !accountEntryWorkspace.leave()) return;
-  if (page !== tab && isManagementPage() && !accountManagementWorkspace.leave()) return;
+  if (page !== tab && isManagementPage() && (!accountManagementWorkspace.leave() || !operatorWorkspace.leave())) return;
   if (page !== tab && isTeacherProgramsPage() && !teacherProgramsWorkspace.leave()) return;
   if (page !== tab && isOrganizationPage() && !organizationWorkspace.leave()) return;
   if (page !== tab && tab === "구매·물품" && !inventoryOperations.leave()) return;
@@ -1014,13 +1056,13 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (isDocumentPage(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || leaveWorkspace.hasPendingWork || hrWorkspace.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleLifecycle.hasPendingWork || accountAccess.hasPendingWork || accountEntryWorkspace.hasPendingWork || accountManagementWorkspace.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
+  if (taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || leaveWorkspace.hasPendingWork || hrWorkspace.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleLifecycle.hasPendingWork || accountAccess.hasPendingWork || operatorAccess.hasPendingWork || accountEntryWorkspace.hasPendingWork || accountManagementWorkspace.hasPendingWork || operatorWorkspace.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
     event.preventDefault();
     event.returnValue = "";
   }
 });
 window.addEventListener("popstate", async () => {
-  if (["내 계정", "계정 생성"].includes(tab) && !accountEntryWorkspace.leave() || isManagementPage() && !accountManagementWorkspace.leave() || isTeacherProgramsPage() && !teacherProgramsWorkspace.leave() || isOrganizationPage() && !organizationWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
+  if (["내 계정", "계정 생성"].includes(tab) && !accountEntryWorkspace.leave() || isManagementPage() && (!accountManagementWorkspace.leave() || !operatorWorkspace.leave()) || isTeacherProgramsPage() && !teacherProgramsWorkspace.leave() || isOrganizationPage() && !organizationWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isHrPage() && !hrWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (tab === leavePage && !await leaveWorkspace.leave()) { history.pushState(null, "", pageUrl(window.location.href, tab)); return; }
   if (isPeoplePage() && !peopleWorkspace.leave() || isOperationsEducation() && !educationOperations.leave() || tab === "구매·물품" && !inventoryOperations.leave()) { history.pushState(null, "", activePageUrl()); return; }
@@ -1160,6 +1202,9 @@ function bind() {
       operations.connect(scope); people.connect(scope);
     }
     accountAccess.connectActor(cloud.userId, false); void accountAccess.loadAdmin(cloud.projectId);
+    operatorAccess.connect({ userId: cloud.userId, projectId: cloud.projectId });
+    const operatorHost = document.querySelector<HTMLElement>("#operator-access-workspace");
+    if (operatorHost) { operatorWorkspace.mount(operatorHost, cloud.projectId); bindOperationsNavigation(operatorHost); }
     const host = document.querySelector<HTMLElement>("#account-access-workspace");
     if (host) { accountManagementWorkspace.mount(host, cloud.projectId); bindOperationsNavigation(host); }
   }
@@ -1221,7 +1266,7 @@ function bind() {
     routeGo.onclick = () => navigateWorkspace(routeSelect.value);
   }
   document.querySelectorAll<HTMLElement>("[data-go]").forEach((button) => {
-    if (button.closest("#people-workspace,#operations-education,#operations-inventory,#account-entry-workspace,#account-access-workspace,#teacher-programs-workspace,#organization-workspace")) return;
+    if (button.closest("#people-workspace,#operations-education,#operations-inventory,#account-entry-workspace,#account-access-workspace,#operator-access-workspace,#teacher-programs-workspace,#organization-workspace")) return;
     button.onclick = (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();

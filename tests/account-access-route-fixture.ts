@@ -681,6 +681,11 @@ export async function mockAccountAccessRoutes(
         ? ok(admin())
         : denied();
     }
+    if (path.endsWith("portal_operator_admin")) {
+      return active === "operator" && projectId === ids.project
+        ? ok({ contractVersion: "operator-admin-1", projectId: ids.project, operators: [{ userId: ids.operator, email: "operator@example.invalid", name: "SYNTHETIC_OPERATOR", revision: 0 }], candidates: [] })
+        : denied();
+    }
     if (path.endsWith("portal_teacher_programs")) {
       calls.push({ kind: "teacher", actor: ids[active], projectId });
       const value = teacherPrograms();
