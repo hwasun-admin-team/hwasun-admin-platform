@@ -222,3 +222,25 @@ test("self removal clears the former manager view without deleting the account",
   expect(server.operators.some(row => row.userId === actor)).toBe(false);
   expect(server.candidates.some(row => row.userId === actor)).toBe(true);
 });
+
+test("long unbroken candidate names remain readable inside the mobile appointment card", async ({ page }) => {
+  await setup(page);
+  const name = "SYNTHETIC_" + "VERIFIED_LONG_NAME_".repeat(7).slice(0, 110);
+  await page.evaluate(({ name, userId }) => {
+    const fixture = (window as unknown as FixtureWindow).operatorFixture;
+    fixture.server.candidates.find(row => row.userId === userId)!.name = name;
+    fixture.state.snapshot = structuredClone(fixture.server);
+    fixture.emit();
+  }, { name, userId: second });
+  const heading = page.locator(`[data-oa-candidate="${second}"] h4`);
+  await expect(heading).toHaveText(name);
+  const layout = await heading.evaluate(element => ({
+    textWidth: element.scrollWidth,
+    available: element.clientWidth,
+    page: document.documentElement.scrollWidth,
+    viewport: innerWidth,
+  }));
+  expect(layout.textWidth).toBeLessThanOrEqual(layout.available + 1);
+  expect(layout.page).toBeLessThanOrEqual(layout.viewport + 1);
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).operatorFixture.calls)).toEqual([]);
+});
