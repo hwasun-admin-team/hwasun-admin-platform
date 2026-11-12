@@ -2942,7 +2942,7 @@ for (const screen of catalog) {
     screenIndex.set(key, screen);
   }
 }
-for (const [id, aliases] of [["EDU-01", ["학사일정·시간표", "timetable", "?view=timetable"]], ["EDU-03", ["curriculum", "?view=curriculum"]]] as const) {
+for (const [id, aliases] of [["EDU-01", ["timetable", "?view=timetable", "학사일정·시간표"]], ["EDU-03", ["curriculum", "?view=curriculum"]]] as const) {
   for (const alias of aliases) screenIndex.set(alias, screenIndex.get(id)!);
 }
 const journal = screenIndex.get("EDU-06")!;

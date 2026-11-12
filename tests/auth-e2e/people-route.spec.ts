@@ -241,6 +241,8 @@ for (const mobile of [false, true]) {
     await expect(person(page, learnerId)).toContainText(
       "SYNTHETIC_GUARDIAN_UPDATED",
     );
+    await expect(person(page, learnerId)).not.toContainText(institutionNumber);
+    expect(api.snapshots.get(projects.a)!.learners[0].data.institutionNumber).toBe(institutionNumber);
     await page.locator(`[data-pw-edit="${learnerId}"]`).click();
     await expect(page.getByLabel("교육생 정보 수정", { exact: true })).toContainText(
       institutionNumber,
