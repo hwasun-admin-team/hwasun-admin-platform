@@ -1183,6 +1183,10 @@ test('verified coordinator loads checked account management for its current proj
     adminReads.push(projectId);
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(admin) });
   });
+  await page.route(`${origin}/rest/v1/rpc/portal_operator_admin`, route => {
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a });
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ contractVersion: 'operator-admin-1', projectId, operators: [{ userId: ids.a, email: 'a@example.invalid', name: 'SYNTHETIC_OPERATOR', revision: 0 }], candidates: [] }) });
+  });
   for (const rpc of ['portal_operations_read', 'portal_people_read']) {
     await page.route(`${origin}/rest/v1/rpc/${rpc}`, route => {
       expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a });
