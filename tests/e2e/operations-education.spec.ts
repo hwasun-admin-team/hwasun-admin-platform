@@ -225,6 +225,7 @@ test("weekly subject typography prints as one complete B4 landscape page", async
     const content = await printed.getTextContent();
     const text = content.items.map(item => "str" in item ? item.str : "").join("").replace(/\s/g, "");
     expect(text).toContain("2026-2학기전체시간표");
+    expect(text.match(/2026-2학기전체시간표/g)).toHaveLength(1);
     expect(text).toContain("월요일");
     expect(text).toContain("금요일");
     expect(text).toContain("5교시");
