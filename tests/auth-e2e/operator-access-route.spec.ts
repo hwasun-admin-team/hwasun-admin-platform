@@ -30,7 +30,21 @@ async function freshAccess(page: Page, action: "focus" | "reload") {
 }
 
 async function noHorizontalOverflow(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  const layout = await page.evaluate(() => ({
+    viewport: innerWidth,
+    page: document.documentElement.scrollWidth,
+    offenders: Array.from(document.querySelectorAll<HTMLElement>("#app, #app *")).flatMap(element => {
+      const rect = element.getBoundingClientRect();
+      if (!rect.width || rect.right <= innerWidth + 1) return [];
+      let parent = element.parentElement, clippedBy = "";
+      while (parent && !clippedBy) {
+        if (["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(parent).overflowX) && parent.getBoundingClientRect().right <= innerWidth + 1) clippedBy = parent.id || parent.className || parent.tagName;
+        parent = parent.parentElement;
+      }
+      return [{ tag: element.tagName, id: element.id, classes: element.className, right: Math.round(rect.right), width: Math.round(rect.width), clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, clippedBy }];
+    }).slice(0, 45),
+  }));
+  expect(layout.page, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport + 1);
 }
 
 for (const mobile of [false, true]) {
