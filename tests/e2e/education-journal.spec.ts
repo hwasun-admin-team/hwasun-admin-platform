@@ -1,3 +1,4 @@
+import { openLegacyWorkroom } from "../ui-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { goTo } from "../ui-navigation";
 import {
@@ -34,10 +35,8 @@ test("the education workroom starts empty and never imports retired sample sessi
     previous,
   );
   await page.goto("/?view=education-journal");
-  if (await page.locator(".document-raw-files").count()) {
-    await expect(page.locator(".document-raw-files")).not.toHaveAttribute("open", "");
-    await page.locator(".document-raw-files > summary").click();
-  }
+  await openLegacyWorkroom(page);
+
   await expect(
     page.getByRole("heading", { name: "교육일지 작업실", exact: true }),
   ).toBeVisible();
@@ -65,6 +64,7 @@ test("an uploaded PDF form edits inside its page, downloads, and reopens with th
       writes.push(request.url());
   });
   await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
   await uploadPdf(page);
   const field = page.locator('.annotationLayer input[name="journal_note"]');
   await expect(field).toHaveValue("ORIGINAL_TEST_VALUE");
@@ -105,6 +105,7 @@ test("original download stays byte-identical and switching documents preserves e
   page,
 }) => {
   await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
   await uploadPdf(page, "first.pdf");
   await page
     .locator('.annotationLayer input[name="journal_note"]')
@@ -126,6 +127,7 @@ test("original download stays byte-identical and switching documents preserves e
     page.getByRole("heading", { name: "예산 작업실", exact: true }),
   ).toBeVisible();
   await goTo(page, "교육일지 작업실");
+  await openLegacyWorkroom(page);
   await expect(
     page.locator('.annotationLayer input[name="journal_note"]'),
   ).toHaveValue("FIRST_UNSAVED_PAGE_EDIT");
@@ -143,6 +145,7 @@ for (const format of ["hwp", "hwpx"] as const) {
         requests.push(request.url());
     });
     await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
     await page.locator("#document-upload").setInputFiles({
       name: `actual.${format}`,
       mimeType: "application/octet-stream",
@@ -179,6 +182,7 @@ test("bad extensions, mismatched files and a failed editor never create a sample
   page,
 }) => {
   await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
   await page.locator("#document-upload").setInputFiles({
     name: "notes.txt",
     mimeType: "text/plain",
