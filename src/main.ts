@@ -320,8 +320,12 @@ const documents = new DocumentWorkroom(cloud ? new SupabaseDocumentCloudReposito
   render();
 }, page => navigateWorkspace(page), () => {
   const scope = operations.selectedScope, state = operations.state();
-  const verified = connected && ["coordinator", "developer"].includes(cloud?.role || "") && scope?.userId === cloud?.userId && scope?.projectId === cloud?.projectId && state.phase === "ready" && !!state.snapshot && !!currentPermissions()?.programs.read;
-  return { key: verified ? `${scope!.userId}:${scope!.projectId}` : "nonpersonal-layout-preview", preview: !verified,
+  const canReadJournal = ["coordinator", "developer"].includes(cloud?.role || "") && !!currentPermissions()?.programs.read;
+  const verified = connected && canReadJournal && scope?.userId === cloud?.userId && scope?.projectId === cloud?.projectId && state.phase === "ready" && !!state.snapshot;
+  // A temporary ledger recheck hides programs without changing draft ownership.
+  // Document disconnect still clears drafts on actor/project changes or access loss.
+  const draftScope = cloudMode && cloud?.userId && cloud.projectId && state.phase !== "denied" && (!connected || canReadJournal) ? `${cloud.userId}:${cloud.projectId}` : "nonpersonal-layout-preview";
+  return { key: draftScope, preview: !verified,
     programs: verified ? state.snapshot!.programs : collaborationPreview || !cloudMode ? journalSourcePrograms().map((data, index) => ({ id: data.sourceId || `provided-${index}`, data })) : [],
     canManagePhotos: collaborationPreview || !cloudMode || verified && !!currentPermissions()?.documents.write && cloud?.role === "coordinator" };
 });
