@@ -1,50 +1,220 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
-test("local menu shows leave form, calendar calculation, ledger and trip form", async ({
+async function lifecycleHarness(page: Page) {
+  await page.goto("/?view=travel");
+  await page.evaluate(async () => {
+    const path = "/src/hr-workspace.ts";
+    const { HrWorkspace } = await import(path);
+    const state = (userId = "synthetic-user") => {
+      const profile = {
+        userId,
+        name: userId === "synthetic-user" ? "합성 이전직원" : "합성 신규직원",
+        department: "합성 부서",
+        position: "합성 직위",
+        hireDate: "2024-01-01",
+        phone: "합성 연락처",
+        revision: 1,
+      };
+      return {
+        projectId: "synthetic-project",
+        actorId: userId,
+        hr: true,
+        admin: true,
+        coordinator: true,
+        profiles: [profile],
+        directory: [profile],
+        grants: [],
+        leaves: [],
+        trips: [],
+        roles: [],
+      };
+    };
+    const control: any = { block: false, queued: [], state };
+    const repository = {
+      read: async (scope: any) =>
+        control.block
+          ? new Promise((resolve) => {
+              control.queued.push(() =>
+                resolve(structuredClone(state(scope.userId))),
+              );
+            })
+          : structuredClone(state(scope.userId)),
+      command: async () => ({ saved: true }),
+      attachment: async () => ({ name: "synthetic.pdf", base64: "" }),
+    };
+    const workspace = new HrWorkspace(repository);
+    control.workspace = workspace;
+    (window as any).__hrLifecycle = control;
+    workspace.connect({
+      userId: "synthetic-user",
+      projectId: "synthetic-project",
+    });
+    workspace.mount(document.querySelector("#hr-workspace"), "trip");
+  });
+  await expect(page.locator("[name=person]")).toContainText("합성 이전직원");
+}
+test("trip and settings drafts survive revalidation and block accidental navigation", async ({
   page,
 }) => {
-  await page.goto("/?view=people-leave");
+  await lifecycleHarness(page);
+  await page.locator("[name=destination]").fill("합성 미저장 출장지");
+  expect(
+    await page.evaluate(
+      () => (window as any).__hrLifecycle.workspace.hasPendingWork,
+    ),
+  ).toBe(true);
+  await page.getByRole("tab", { name: "인사 설정" }).click();
   await expect(
-    page.getByRole("heading", { name: "연차 사용 신청서", exact: true }),
+    page.getByRole("heading", { name: "계정별 인사정보" }),
   ).toBeVisible();
-  await page.locator("[name=kind][value=hourly]").check();
-  await page.locator("[name=start]").fill("2026-11-12T15:00");
-  await page.locator("[name=end]").fill("2026-11-12T16:00");
-  await expect(page.locator("[data-hr-days]")).toHaveText("0.125일");
-  await expect(page.locator("[data-hr-period]")).toContainText(
-    "2026. 11. 12. (목) 15:00",
+  await expect(page.getByRole("button", { name: "총 연차 확정" })).toHaveCount(
+    0,
   );
+  await page
+    .locator('[data-form="profile"] [name="phone"]')
+    .fill("합성 미저장 연락처");
+  await page
+    .locator('[data-form="role"] [name="userId"]')
+    .fill("합성 담당 계정");
+  await page.locator('[data-form="role"] [name="admin"]').check();
+  await page.getByRole("tab", { name: "신청서", exact: true }).click();
+  await expect(page.locator("[name=destination]")).toHaveValue(
+    "합성 미저장 출장지",
+  );
+  page.once("dialog", (dialog) => dialog.dismiss());
+  expect(
+    await page.evaluate(() => (window as any).__hrLifecycle.workspace.leave()),
+  ).toBe(false);
+  await page.evaluate(() => (window as any).__hrLifecycle.workspace.suspend());
+  await expect(page.locator("#hr-workspace")).not.toContainText(
+    "합성 이전직원",
+  );
+  await expect(page.locator("[name=destination]")).toHaveCount(0);
+  await page.evaluate(() =>
+    (window as any).__hrLifecycle.workspace.connect({
+      userId: "synthetic-user",
+      projectId: "synthetic-project",
+    }),
+  );
+  await expect(page.locator("[name=destination]")).toHaveValue(
+    "합성 미저장 출장지",
+  );
+  await page.getByRole("tab", { name: "인사 설정" }).click();
   await expect(
-    page.getByRole("button", { name: "결재 올리기", exact: true }),
-  ).toBeDisabled();
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "PDF 인쇄", exact: true }).click();
-  expect((await download).suggestedFilename()).toBe("연차 사용 신청서.pdf");
-  await page.getByRole("tab", { name: "연차 사용 내역 관리대장" }).click();
+    page.locator('[data-form="profile"] [name="phone"]'),
+  ).toHaveValue("합성 미저장 연락처");
+  await expect(page.locator('[data-form="role"] [name="userId"]')).toHaveValue(
+    "합성 담당 계정",
+  );
+  await expect(page.locator('[data-form="role"] [name="admin"]')).toBeChecked();
+  await page.evaluate(() =>
+    (window as any).__hrLifecycle.workspace.clearPrivate(),
+  );
+  expect(
+    await page.evaluate(
+      () => (window as any).__hrLifecycle.workspace.hasPendingWork,
+    ),
+  ).toBe(false);
+  await expect(page.locator("[name=destination]")).toHaveValue("");
+  await expect(page.locator("#hr-workspace")).not.toContainText(
+    "합성 이전직원",
+  );
+});
+
+test("late HR reads cannot restore a suspended or changed account", async ({
+  page,
+}) => {
+  await lifecycleHarness(page);
+  await page.evaluate(() => {
+    const control = (window as any).__hrLifecycle;
+    control.block = true;
+    control.workspace.suspend();
+    control.workspace.connect({
+      userId: "synthetic-user",
+      projectId: "synthetic-project",
+    });
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as any).__hrLifecycle.queued.length),
+    )
+    .toBe(1);
+  expect(
+    await page.evaluate(() => (window as any).__hrLifecycle.workspace.leave()),
+  ).toBe(false);
+  await page.evaluate(() =>
+    (window as any).__hrLifecycle.workspace.connect({
+      userId: "synthetic-new-user",
+      projectId: "synthetic-project",
+    }),
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as any).__hrLifecycle.queued.length),
+    )
+    .toBe(2);
+  await page.evaluate(() => (window as any).__hrLifecycle.queued[0]());
+  await expect(page.locator("#hr-workspace")).not.toContainText(
+    "합성 이전직원",
+  );
+  await expect(page.locator("[name=person]")).toHaveCount(0);
+  await page.evaluate(() => (window as any).__hrLifecycle.queued[1]());
+  await expect(page.locator("[name=person]")).toContainText("합성 신규직원");
+  await expect(page.locator("[name=person]")).not.toContainText(
+    "합성 이전직원",
+  );
+  await page
+    .locator("#hr-workspace")
+    .getByRole("button", { name: "새로고침", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as any).__hrLifecycle.queued.length),
+    )
+    .toBe(3);
+  await page.evaluate(() => {
+    const control = (window as any).__hrLifecycle;
+    control.workspace.clearPrivate();
+    control.queued[2]();
+  });
+  await expect(page.locator("[name=person]")).not.toContainText(
+    "합성 신규직원",
+  );
+});
+test("local menu keeps trip settings separate from canonical leave", async ({
+  page,
+}) => {
+  await page.goto("/?view=travel");
   await expect(
-    page.getByRole("columnheader", { name: "잔여 일수" }),
+    page.getByRole("heading", { name: "출장 신청서", exact: true }),
   ).toBeVisible();
+  await expect(page.getByLabel("출장 첨부 PDF 등록")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "행정팀에 보내기", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("tab", { name: "출장 관리대장" }).click();
+  await expect(
+    page.getByRole("columnheader", { name: "근태일자" }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "인사 설정" }).click();
+  await expect(page.getByRole("button", { name: "총 연차 확정" })).toHaveCount(
+    0,
+  );
   if (test.info().project.name === "mobile")
     await page
       .getByRole("button", { name: "전체 메뉴 열기", exact: true })
       .click();
   await page
     .locator("#admin-sidebar")
-    .getByRole("button", { name: "출장·여비", exact: true })
+    .getByRole("button", { name: "연차·복무", exact: true })
     .click();
-  await expect(
-    page.getByRole("heading", { name: "출장 신청서", exact: true }),
-  ).toBeVisible();
-  await expect(page.getByLabel("출장 첨부 PDF 등록")).toBeVisible();
-  await page.getByRole("tab", { name: "출장 관리대장" }).click();
-  await expect(
-    page.getByRole("columnheader", { name: "근태일자" }),
-  ).toBeVisible();
+  await expect(page.locator("#leave-workspace")).toBeVisible();
+  await expect(page.locator("#hr-workspace")).toHaveCount(0);
 });
 test("synthetic account submits leave, reviews it, lists usage, and sends trip with merged attachment", async ({
   page,
 }) => {
-  await page.goto("/?view=people-leave");
+  await page.goto("/?view=travel");
   await page.evaluate(async () => {
     const path = "/src/hr-workspace.ts";
     const { HrWorkspace } = await import(path);

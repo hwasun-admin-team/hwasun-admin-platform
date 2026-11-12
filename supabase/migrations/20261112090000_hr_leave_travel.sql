@@ -2,6 +2,10 @@
 begin;
 grant portal_foundation_executor to current_user with inherit false,set true;
 grant usage,create on schema public,portal_private to portal_foundation_executor;
+-- HR has no category in managed-account permissions yet. Keep its original
+-- explicit project-membership boundary; foundation_member also admits linked
+-- instructors and must not by itself expose the staff directory or HR records.
+create function portal_private.hr_member(p uuid) returns boolean language sql stable security invoker set search_path='' as $$select portal_private.foundation_member(p) and exists(select 1 from public.portal_memberships where project_id=p and user_id=portal_private.foundation_actor() and role in ('coordinator','developer','reviewer'));$$;
 create table public.portal_hr_roles(project_id uuid not null references public.portal_projects(id),user_id uuid not null references auth.users(id),hr boolean not null default false,admin boolean not null default false,primary key(project_id,user_id),foreign key(project_id,user_id) references public.portal_memberships(project_id,user_id));
 create table public.portal_hr_profiles(project_id uuid not null,user_id uuid not null, data jsonb not null,revision integer not null default 1,primary key(project_id,user_id),foreign key(project_id,user_id) references public.portal_memberships(project_id,user_id));
 create table public.portal_hr_grants(project_id uuid not null,user_id uuid not null,year integer not null check(year between 2000 and 2200),days numeric not null check(days between 0 and 366 and mod(days,0.125)=0),primary key(project_id,user_id,year),foreign key(project_id,user_id) references public.portal_hr_profiles(project_id,user_id));
@@ -15,10 +19,10 @@ do $$declare t text;begin foreach t in array array['roles','profiles','grants','
  execute format('alter table public.portal_hr_%I enable row level security',t);
  execute format('revoke all on public.portal_hr_%I from public,anon,authenticated,service_role',t);
  execute format('grant select,insert,update on public.portal_hr_%I to portal_foundation_executor',t);
- execute format('create policy hr_executor on public.portal_hr_%I to portal_foundation_executor using(portal_private.foundation_member(project_id)) with check(portal_private.foundation_member(project_id))',t);
+ execute format('create policy hr_executor on public.portal_hr_%I to portal_foundation_executor using(portal_private.hr_member(project_id)) with check(portal_private.hr_member(project_id))',t);
  end loop;end$$;
-create function portal_private.hr_role(p uuid,k text) returns boolean language sql stable security invoker set search_path='' as $$select portal_private.foundation_member(p) and exists(select 1 from public.portal_hr_roles where project_id=p and user_id=portal_private.foundation_actor() and case k when 'hr' then hr when 'admin' then admin else false end);$$;
-create function portal_private.hr_guard(p uuid,a uuid) returns void language plpgsql security invoker set search_path='' as $$begin if a is null or a is distinct from portal_private.foundation_actor() or not portal_private.foundation_member(p) then raise exception using errcode='42501',message='membership required';end if;end;$$;
+create function portal_private.hr_role(p uuid,k text) returns boolean language sql stable security invoker set search_path='' as $$select portal_private.hr_member(p) and exists(select 1 from public.portal_hr_roles where project_id=p and user_id=portal_private.foundation_actor() and case k when 'hr' then hr when 'admin' then admin else false end);$$;
+create function portal_private.hr_guard(p uuid,a uuid) returns void language plpgsql security invoker set search_path='' as $$begin if a is null or a is distinct from portal_private.foundation_actor() or not portal_private.hr_member(p) then raise exception using errcode='42501',message='membership required';end if;end;$$;
 create function portal_private.hr_profile(p public.portal_hr_profiles) returns jsonb language sql stable security invoker set search_path='' as $$select p.data||jsonb_build_object('userId',p.user_id,'revision',p.revision);$$;
 create function portal_private.hr_days(s timestamp,e timestamp,k text) returns numeric language plpgsql immutable security invoker set search_path='' as $$declare n numeric;mins numeric;begin
  if s is null or e is null or e<=s or extract(year from s)<>extract(year from e) or e-s>interval '366 days' then raise exception using errcode='22023',message='같은 연도 안의 올바른 기간을 선택하세요.';end if;

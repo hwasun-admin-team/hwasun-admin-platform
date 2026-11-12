@@ -31,6 +31,8 @@ type TripDraft = {
   end: string;
   notes: string;
 };
+type SettingsForm = "profile" | "grant" | "role";
+type SettingsDraft = Record<string, string | boolean>;
 const blankProfile: Profile = {
   userId: "",
   name: "",
@@ -53,6 +55,7 @@ export class HrWorkspace {
   private generation = 0;
   private snapshot: HrSnapshot | null = null;
   private busy = false;
+  private suspended = false;
   private message = "로그인 후 계정별 인사정보와 권한을 확인합니다.";
   private error = false;
   private mode: "leave" | "trip" = "leave";
@@ -60,9 +63,13 @@ export class HrWorkspace {
   private selected = "";
   private employee = "";
   private year = Number(seoulDate().slice(0, 4));
-  private leave: LeaveDraft = this.newLeave();
+  private leaveDraft: LeaveDraft = this.newLeave();
   private trip: TripDraft = this.newTrip();
   private files: File[] = [];
+  private settingsDrafts: Partial<Record<SettingsForm, SettingsDraft>> = {};
+  private profileDraftRevision: number | null = null;
+  private filters = { dept: "", position: "", person: "" };
+  private reviewNote = "";
   private pending: { id: string; command: Record<string, unknown> } | null =
     null;
   constructor(private repository: HrRepository | null) {}
@@ -74,10 +81,20 @@ export class HrWorkspace {
   }
   get hasPendingWork() {
     return (
+      this.busy ||
       this.pending !== null ||
-      !!this.leave.start ||
-      !!this.trip.content ||
-      this.files.length > 0
+      this.leaveDraft.kind !== "annual" ||
+      !!this.leaveDraft.start ||
+      !!this.leaveDraft.end ||
+      !!this.leaveDraft.otherReason ||
+      this.trip.people.length > 0 ||
+      Object.values(this.trip).some(
+        (value) => typeof value === "string" && !!value,
+      ) ||
+      this.files.length > 0 ||
+      Object.keys(this.settingsDrafts).length > 0 ||
+      !!this.reviewNote ||
+      !!this.filters.person
     );
   }
   private newLeave(): LeaveDraft {
@@ -101,21 +118,64 @@ export class HrWorkspace {
     this.scope = null;
     this.snapshot = null;
     this.busy = false;
-    this.leave = this.newLeave();
+    this.suspended = false;
+    this.resetDrafts();
+    this.tab = "신청서";
+    this.year = Number(seoulDate().slice(0, 4));
+    this.error = false;
+    this.message = "로그인 후 계정별 인사정보와 권한을 확인합니다.";
+    this.draw();
+  }
+  private resetDrafts() {
+    this.leaveDraft = this.newLeave();
     this.trip = this.newTrip();
     this.files = [];
     this.pending = null;
     this.selected = "";
     this.employee = "";
-    this.message = "로그인 후 계정별 인사정보와 권한을 확인합니다.";
+    this.settingsDrafts = {};
+    this.profileDraftRevision = null;
+    this.filters = { dept: "", position: "", person: "" };
+    this.reviewNote = "";
+  }
+  suspend() {
+    if (!this.scope) return;
+    this.generation++;
+    this.snapshot = null;
+    this.busy = false;
+    this.suspended = true;
+    this.message =
+      "출장 자료의 접근 권한을 다시 확인합니다. 작성 중인 내용은 이 창에 보존합니다.";
     this.draw();
+  }
+  leave(): boolean {
+    if (this.busy) {
+      this.message = "요청을 확인 중입니다. 완료된 뒤 이동해 주세요.";
+      this.draw();
+      return false;
+    }
+    if (
+      this.hasPendingWork &&
+      !window.confirm(
+        "이 창에 미저장 작성 내용 또는 결과가 미확인된 요청이 있습니다. 내용을 닫고 이동할까요?",
+      )
+    )
+      return false;
+    this.generation++;
+    this.resetDrafts();
+    this.snapshot = null;
+    this.suspended = !!this.scope;
+    this.host = null;
+    return true;
   }
   connect(scope: HrScope) {
     if (
       this.scope?.userId === scope.userId &&
       this.scope.projectId === scope.projectId
-    )
+    ) {
+      if (this.suspended && this.mounted && !this.busy) void this.refresh();
       return;
+    }
     this.clearPrivate();
     this.scope = { ...scope };
     if (this.mounted) void this.refresh();
@@ -133,19 +193,27 @@ export class HrWorkspace {
   }
   private async refresh() {
     if (!this.scope || !this.repository || this.busy) return;
-    const token = this.generation,
+    const token = ++this.generation,
       scope = { ...this.scope };
+    this.snapshot = null;
+    this.suspended = true;
     this.busy = true;
     this.draw();
     try {
       const s = await this.repository.read(scope);
       if (token !== this.generation) return;
       this.snapshot = s;
+      this.suspended = false;
+      if (!s.hr) {
+        this.settingsDrafts = {};
+        this.profileDraftRevision = null;
+      }
       this.error = false;
       this.message = "현재 계정의 업무 자료를 불러왔습니다.";
     } catch (e) {
       if (token !== this.generation) return;
       this.snapshot = null;
+      this.suspended = true;
       this.error = true;
       this.message = (e as Error).message;
     } finally {
@@ -156,7 +224,14 @@ export class HrWorkspace {
     }
   }
   private async execute(command: Record<string, unknown>): Promise<boolean> {
-    if (!this.scope || !this.repository || this.busy) return false;
+    if (
+      !this.scope ||
+      !this.repository ||
+      this.busy ||
+      this.suspended ||
+      !this.snapshot
+    )
+      return false;
     const token = this.generation,
       scope = { ...this.scope };
     if (
@@ -167,7 +242,10 @@ export class HrWorkspace {
       this.draw();
       return false;
     }
-    this.pending ??= { id: crypto.randomUUID(), command };
+    this.pending ??= {
+      id: crypto.randomUUID(),
+      command: structuredClone(command),
+    };
     this.busy = true;
     this.draw();
     let committed = false;
@@ -180,8 +258,10 @@ export class HrWorkspace {
       if (token !== this.generation) return false;
       this.pending = null;
       committed = true;
-      this.snapshot = await this.repository.read(scope);
+      this.savedDraft(command);
+      const snapshot = await this.repository.read(scope);
       if (token !== this.generation) return false;
+      this.snapshot = snapshot;
       this.message = "저장했습니다.";
       this.error = false;
       return true;
@@ -191,8 +271,13 @@ export class HrWorkspace {
       this.message = committed
         ? "서버 저장은 확인했습니다. 최신 목록은 새로고침으로 확인하세요."
         : (e as Error).message;
+      if (committed) {
+        this.snapshot = null;
+        this.suspended = true;
+      }
       if (e instanceof HrCloudError && e.denied) {
         this.snapshot = null;
+        this.suspended = true;
       }
       if (!committed && e instanceof HrCloudError && !e.uncertain)
         this.pending = null;
@@ -204,6 +289,23 @@ export class HrWorkspace {
       }
     }
   }
+  private savedDraft(command: Record<string, unknown>) {
+    if (command.type === "trip") {
+      this.trip = this.newTrip();
+      this.files = [];
+      this.filters.person = "";
+      this.tab = "출장 관리대장";
+    } else if (command.type === "leave") {
+      this.leaveDraft = this.newLeave();
+      this.tab = "신청·결재 목록";
+    } else if (["profile", "grant", "role"].includes(String(command.type))) {
+      delete this.settingsDrafts[command.type as SettingsForm];
+      if (command.type === "profile") {
+        this.employee = String(command.userId);
+        this.profileDraftRevision = null;
+      }
+    } else if (command.type === "review") this.reviewNote = "";
+  }
   private profile() {
     return (
       this.snapshot?.profiles.find((p) => p.userId === this.scope?.userId) ??
@@ -212,7 +314,7 @@ export class HrWorkspace {
   }
   private draftLeave(): Leave {
     const p = this.profile(),
-      d = this.leave;
+      d = this.leaveDraft;
     const days = leaveDays(d.start, d.end, d.kind);
     return {
       id: "draft",
@@ -264,7 +366,7 @@ export class HrWorkspace {
     return `<div class="hr-range">${input("start", start, "datetime-local", `aria-label="${this.mode === "leave" ? "연차" : "출장"} 시작 일시" required ${disabled ? "disabled" : ""}`)}<span>~</span>${input("end", end, "datetime-local", `aria-label="${this.mode === "leave" ? "연차" : "출장"} 종료 일시" required ${disabled ? "disabled" : ""}`)}</div><output class="hr-formatted" data-hr-period>${esc(formatHrDate(start))} ~ ${esc(formatHrDate(end))}</output>`;
   }
   private leavePaper(item?: Leave) {
-    const d = item ?? this.leave,
+    const d = item ?? this.leaveDraft,
       p = item?.profile ?? this.profile(),
       year = Number(d.start.slice(0, 4)) || this.year;
     const grant = this.snapshot?.grants.find(
@@ -338,7 +440,19 @@ export class HrWorkspace {
   private tripForm() {
     const d = this.trip,
       dir = this.snapshot?.directory ?? [];
-    return `<div class="hr-fields"><label>소속 필터<select name="dept"><option value="">전체 소속</option>${[...new Set(dir.map((p) => p.department))].map((v) => `<option>${esc(v)}</option>`).join("")}</select></label><label>직위 필터<select name="position"><option value="">전체 직위</option>${[...new Set(dir.map((p) => p.position))].map((v) => `<option>${esc(v)}</option>`).join("")}</select></label></div><div data-hr-people>${d.people.map((p, i) => `<div class="hr-person-row"><span>${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</span><label>여비지급 대상<select data-eligible="${i}"><option value="true" ${p.eligible ? "selected" : ""}>예</option><option value="false" ${!p.eligible ? "selected" : ""}>아니오</option></select></label><button type="button" data-remove-person="${i}">제외</button></div>`).join("")}</div><div class="hr-person-row"><label>직원 선택<select name="person"><option value="">직원을 선택하세요</option>${dir.map((p) => `<option value="${p.userId}">${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</option>`).join("")}</select></label><button type="button" data-action="add-person">직원 추가</button></div><div class="hr-fields"><label>출장내용<textarea name="content" required maxlength="2000">${esc(d.content)}</textarea></label><label>출장지<textarea name="destination" required maxlength="1000">${esc(d.destination)}</textarea></label><label>이동사항 및 출장비고<textarea name="notes" maxlength="4000">${esc(d.notes)}</textarea></label></div><label>출장 기간${this.range(d.start, d.end, false)}</label><div class="hr-attachments"><h3>첨부파일</h3><p>PDF 최대 5개 · 개별 10MB · 합계 20MB. 신청서 뒤에 첨부 원본 페이지를 합쳐 내려받습니다.</p><input type="file" name="attachments" accept="application/pdf,.pdf" multiple aria-label="출장 첨부 PDF 등록">${this.files.map((f, i) => `<div class="hr-attachment"><span>${esc(f.name)} (${(f.size / 1024).toFixed(0)}KB)</span><button type="button" data-remove-file="${i}">삭제</button></div>`).join("")}</div>`;
+    return `<div class="hr-fields"><label>소속 필터<select name="dept"><option value="">전체 소속</option>${[...new Set(dir.map((p) => p.department))].map((v) => `<option ${v === this.filters.dept ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label><label>직위 필터<select name="position"><option value="">전체 직위</option>${[...new Set(dir.map((p) => p.position))].map((v) => `<option ${v === this.filters.position ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label></div><div data-hr-people>${d.people.map((p, i) => `<div class="hr-person-row"><span>${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</span><label>여비지급 대상<select data-eligible="${i}"><option value="true" ${p.eligible ? "selected" : ""}>예</option><option value="false" ${!p.eligible ? "selected" : ""}>아니오</option></select></label><button type="button" data-remove-person="${i}">제외</button></div>`).join("")}</div><div class="hr-person-row"><label>직원 선택<select name="person"><option value="">직원을 선택하세요</option>${dir
+      .filter(
+        (p) =>
+          (!this.filters.dept || p.department === this.filters.dept) &&
+          (!this.filters.position || p.position === this.filters.position),
+      )
+      .map(
+        (p) =>
+          `<option value="${p.userId}" ${p.userId === this.filters.person ? "selected" : ""}>${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</option>`,
+      )
+      .join(
+        "",
+      )}</select></label><button type="button" data-action="add-person">직원 추가</button></div><div class="hr-fields"><label>출장내용<textarea name="content" required maxlength="2000">${esc(d.content)}</textarea></label><label>출장지<textarea name="destination" required maxlength="1000">${esc(d.destination)}</textarea></label><label>이동사항 및 출장비고<textarea name="notes" maxlength="4000">${esc(d.notes)}</textarea></label></div><label>출장 기간${this.range(d.start, d.end, false)}</label><div class="hr-attachments"><h3>첨부파일</h3><p>PDF 최대 5개 · 개별 10MB · 합계 20MB. 신청서 뒤에 첨부 원본 페이지를 합쳐 내려받습니다.</p><input type="file" name="attachments" accept="application/pdf,.pdf" multiple aria-label="출장 첨부 PDF 등록">${this.files.map((f, i) => `<div class="hr-attachment"><span>${esc(f.name)} (${(f.size / 1024).toFixed(0)}KB)</span><button type="button" data-remove-file="${i}">삭제</button></div>`).join("")}</div>`;
   }
   private tripLedger() {
     const trips = this.snapshot?.trips ?? [];
@@ -360,34 +474,52 @@ export class HrWorkspace {
     if (!s?.hr)
       return s?.coordinator
         ? '<p>최초 인사관리 권한을 초기화한 뒤 직원의 계정번호와 인사정보를 등록합니다.</p><button data-action="bootstrap">인사·행정 담당 초기화</button>'
-        : "<p>인사관리자만 직원 정보·발생 연차·담당 권한을 관리할 수 있습니다.</p>";
-    const p =
+        : "<p>인사관리자만 직원 정보와 담당 권한을 관리할 수 있습니다.</p>";
+    const profile =
       s.profiles.find((p) => p.userId === this.employee) ?? blankProfile;
-    return `<h2>계정별 인사정보</h2><p>로그인 계정번호로 연결합니다. 직원은 연차 신청서에서 본인 정보를 자동으로 사용합니다.</p><label>등록 직원<select name="settingsEmployee"><option value="">새 계정 연결</option>${s.profiles.map((v) => `<option value="${v.userId}" ${v.userId === p.userId ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label><form data-form="profile"><div class="hr-fields">${[
-      ["userId", "계정번호", p.userId],
-      ["name", "성명", p.name],
-      ["department", "소속", p.department],
-      ["position", "직위", p.position],
-      ["hireDate", "입사일", p.hireDate],
-      ["phone", "본인 휴대폰", p.phone],
+    const draft = this.settingsDrafts.profile ?? profile;
+    const field = (key: string) =>
+      String((draft as unknown as SettingsDraft)[key] ?? "");
+    const grant = this.settingsDrafts.grant ?? {
+      userId: "",
+      year: String(this.year),
+      days: "",
+    };
+    const role = this.settingsDrafts.role ?? {
+      userId: "",
+      hr: false,
+      admin: false,
+    };
+    return `<h2>계정별 인사정보</h2><p>${this.mode === "trip" ? "출장 신청서의 직원 선택에 사용할 인사정보를 기존 로그인 계정번호로 연결합니다. 연차 신청과 결재는 연차·복무 메뉴에서 관리합니다." : "로그인 계정번호로 연결합니다. 직원은 연차 신청서에서 본인 정보를 자동으로 사용합니다."}</p><label>등록 직원<select name="settingsEmployee"><option value="">새 계정 연결</option>${s.profiles.map((v) => `<option value="${v.userId}" ${v.userId === profile.userId ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label><form data-form="profile"><div class="hr-fields">${[
+      ["userId", "계정번호"],
+      ["name", "성명"],
+      ["department", "소속"],
+      ["position", "직위"],
+      ["hireDate", "입사일"],
+      ["phone", "본인 휴대폰"],
     ]
       .map(
-        ([k, label, v]) =>
-          `<label>${label}${input(k, v, k === "hireDate" ? "date" : "text", `required maxlength="${k === "userId" ? 36 : 120}" ${k === "userId" && p.userId ? "readonly" : ""}`)}</label>`,
+        ([key, label]) =>
+          `<label>${label}${input(key, field(key), key === "hireDate" ? "date" : "text", `required maxlength="${key === "userId" ? 36 : 120}" ${key === "userId" && profile.userId ? "readonly" : ""}`)}</label>`,
       )
       .join(
         "",
-      )}</div><button type="submit">인사정보 저장</button></form><h2>연도별 발생 연차</h2><p>해당 연도 1월에 한 번 등록하고 고정됩니다. 신청 중·승인된 사용량은 서버에서 함께 검증합니다.</p><form data-form="grant"><div class="hr-fields"><label>직원<select name="userId" required><option value="">선택</option>${s.profiles.map((v) => `<option value="${v.userId}">${esc(v.name)}</option>`).join("")}</select></label><label>연도${input("year", String(this.year), "number", 'required min="2000" max="2200"')}</label><label>발생일수${input("days", "", "number", 'required min="0" max="366" step="0.125"')}</label></div><button type="submit">총 연차 확정</button></form><h2>인사·행정 담당 권한</h2><form data-form="role"><div class="hr-fields"><label>계정번호${input("userId", "", "text", "required")}</label><label><input type="checkbox" name="hr"> 인사관리자</label><label><input type="checkbox" name="admin"> 행정팀 출장 담당</label></div><button type="submit">담당 권한 저장</button></form><ul>${s.roles.map((r) => `<li>${esc(s.directory.find((p) => p.userId === r.userId)?.name ?? r.userId)} · ${r.hr ? "인사관리자 " : ""}${r.admin ? "행정팀 출장 담당" : ""}</li>`).join("")}</ul>`;
+      )}</div><button type="submit">인사정보 저장</button></form>${this.mode === "leave" ? `<h2>연도별 발생 연차</h2><p>해당 연도 1월에 한 번 등록하고 고정됩니다. 신청 중·승인된 사용량은 서버에서 함께 검증합니다.</p><form data-form="grant"><div class="hr-fields"><label>직원<select name="userId" required><option value="">선택</option>${s.profiles.map((v) => `<option value="${v.userId}" ${v.userId === grant.userId ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label><label>연도${input("year", String(grant.year), "number", 'required min="2000" max="2200"')}</label><label>발생일수${input("days", String(grant.days), "number", 'required min="0" max="366" step="0.125"')}</label></div><button type="submit">총 연차 확정</button></form>` : ""}<h2>인사·행정 담당 권한</h2><form data-form="role"><div class="hr-fields"><label>계정번호${input("userId", String(role.userId), "text", "required")}</label><label><input type="checkbox" name="hr" ${role.hr ? "checked" : ""}> 인사관리자</label><label><input type="checkbox" name="admin" ${role.admin ? "checked" : ""}> 행정팀 출장 담당</label></div><button type="submit">담당 권한 저장</button></form><ul>${s.roles.map((r) => `<li>${esc(s.directory.find((p) => p.userId === r.userId)?.name ?? r.userId)} · ${r.hr ? "인사관리자 " : ""}${r.admin ? "행정팀 출장 담당" : ""}</li>`).join("")}</ul>`;
   }
   private draw() {
     if (!this.mounted) return;
+    if (this.suspended && this.scope) {
+      this.host!.innerHTML = `<header class="hr-heading"><h1>${this.mode === "trip" ? "출장 관리" : "연차·복무"}</h1><button data-action="refresh" ${this.busy ? "disabled" : ""}>접근·기록 다시 확인</button></header><section class="hr-notice ${this.error ? "hr-error" : ""}" aria-busy="${this.busy}"><h2>인사·출장 자료 접근 재확인</h2><p>현재 계정과 프로젝트 권한을 확인하는 동안 직원 정보·신청서·작성 내용을 화면에서 닫습니다. 작성 중인 내용은 이 창에 보존하며 자동 제출하지 않습니다.</p><p role="status">${esc(this.message)}</p></section>`;
+      this.bind();
+      return;
+    }
     const s = this.snapshot,
       item = this.mode === "leave" ? this.currentLeave() : undefined,
       trip = this.mode === "trip" ? this.currentTrip() : undefined;
     const tabs =
       this.mode === "leave"
         ? ["신청서", "신청·결재 목록", "연차 사용 내역 관리대장", "인사 설정"]
-        : ["신청서", "출장 관리대장"];
+        : ["신청서", "출장 관리대장", "인사 설정"];
     const readOnly = !!item || !!trip;
     let content = "";
     if (this.selected) {
@@ -401,7 +533,7 @@ export class HrWorkspace {
         content += `<p class="hr-notice">처리 의견: ${esc(item.reviewNote)}</p>`;
       if (trip)
         content += `<section class="hr-attachments"><h3>첨부파일</h3>${trip.attachments.map((f) => `<div class="hr-attachment"><span>${esc(f.name)}</span><button data-download="${f.id}">PDF 내려받기</button></div>`).join("") || "<p>첨부 없음</p>"}</section>`;
-      content += `<div class="hr-actions"><button data-action="back">목록으로</button><button data-action="pdf">PDF 인쇄${trip ? " · 첨부 포함" : ""}</button>${item && s?.hr && item.status === "submitted" ? '<button data-action="approve" class="hr-primary">승인</button><button data-action="reject">반려</button>' : ""}</div>${item && s?.hr && item.status === "submitted" ? '<label>처리 의견 (반려 시 필수)<textarea name="reviewNote" maxlength="1000"></textarea></label>' : ""}`;
+      content += `<div class="hr-actions"><button data-action="back">목록으로</button><button data-action="pdf">PDF 인쇄${trip ? " · 첨부 포함" : ""}</button>${item && s?.hr && item.status === "submitted" ? '<button data-action="approve" class="hr-primary">승인</button><button data-action="reject">반려</button>' : ""}</div>${item && s?.hr && item.status === "submitted" ? `<label>처리 의견 (반려 시 필수)<textarea name="reviewNote" maxlength="1000">${esc(this.reviewNote)}</textarea></label>` : ""}`;
     } else if (this.tab === "신청서") {
       content = `<form data-form="${this.mode}">${this.mode === "leave" ? this.leavePaper() : this.tripForm() + this.tripPaper()}<div class="hr-actions"><button type="button" data-action="pdf">PDF 인쇄${this.mode === "trip" ? " · 첨부 포함" : ""}</button><button type="submit" class="hr-primary" ${!s || !this.profile().userId ? "disabled" : ""}>${this.mode === "leave" ? "결재 올리기" : "행정팀에 보내기"}</button></div></form>`;
     } else if (this.tab === "신청·결재 목록") content = this.leaveList();
@@ -409,7 +541,7 @@ export class HrWorkspace {
       content = this.leaveLedger();
     else if (this.tab === "출장 관리대장") content = this.tripLedger();
     else content = this.settings();
-    this.host!.innerHTML = `<header class="hr-heading"><div><p>인사·강사 / ${this.mode === "leave" ? "연차·복무" : "출장·여비"}</p><h1>${this.mode === "leave" ? "연차·복무" : "출장 관리"}</h1></div><button data-action="refresh" ${!this.scope ? "disabled" : ""}>새로고침</button></header><p class="hr-notice ${this.error ? "hr-error" : ""}" role="status">${esc(this.message)}${!this.repository ? " 로컬 미리보기는 DB 미연결 상태이며 신청·결재를 전송하지 않습니다." : ""}</p><nav class="hr-tabs" aria-label="업무 보기">${tabs.map((t) => `<button role="tab" aria-selected="${this.tab === t && !readOnly}" data-tab="${t}">${t}</button>`).join("")}</nav>${s ? `<p class="hr-subtitle">${s.hr ? "인사관리자 · 전 직원 연차 조회" : "본인 연차만 조회"} · ${s.admin ? "행정팀 · 전체 출장 조회" : "작성·참여한 출장 조회"}</p>` : ""}<fieldset ${this.busy || this.pending ? "disabled" : ""} style="border:0;padding:0;margin:0">${content}</fieldset>${this.pending ? '<p class="hr-notice">저장 결과 미확인 · 원래 요청을 다시 확인하세요.</p><button data-action="retry">같은 요청으로 결과 확인</button>' : ""}`;
+    this.host!.innerHTML = `<header class="hr-heading"><div><p>인사·강사 / ${this.mode === "leave" ? "연차·복무" : "출장·여비"}</p><h1>${this.mode === "leave" ? "연차·복무" : "출장 관리"}</h1></div><button data-action="refresh" ${!this.scope || this.busy ? "disabled" : ""}>새로고침</button></header><p class="hr-notice ${this.error ? "hr-error" : ""}" role="status">${esc(this.message)}${!this.repository ? " 로컬 미리보기는 DB 미연결 상태이며 신청·결재를 전송하지 않습니다." : ""}</p><nav class="hr-tabs" role="tablist" aria-label="업무 보기">${tabs.map((t) => `<button role="tab" aria-selected="${this.tab === t && !readOnly}" data-tab="${t}" ${this.busy ? "disabled" : ""}>${t}</button>`).join("")}</nav>${s ? `<p class="hr-subtitle">${this.mode === "leave" ? `${s.hr ? "인사관리자 · 전 직원 연차 조회" : "본인 연차만 조회"} · ` : ""}${s.admin ? "행정팀 · 전체 출장 조회" : "작성·참여한 출장 조회"}</p>` : ""}<fieldset ${this.busy || this.pending ? "disabled" : ""} style="border:0;padding:0;margin:0">${content}</fieldset>${this.pending ? `<p class="hr-notice">저장 결과 미확인 · 원래 요청을 다시 확인하세요.</p><button data-action="retry" ${this.busy ? "disabled" : ""}>같은 요청으로 결과 확인</button>` : ""}`;
     this.bind();
   }
   private async protect(action: () => Promise<void>) {
@@ -467,7 +599,7 @@ export class HrWorkspace {
                   const type = this.pending.command.type;
                   if (await this.execute(this.pending.command)) {
                     if (type === "leave") {
-                      this.leave = this.newLeave();
+                      this.leaveDraft = this.newLeave();
                       this.tab = "신청·결재 목록";
                     }
                     if (type === "trip") {
@@ -490,6 +622,7 @@ export class HrWorkspace {
                   p = this.snapshot?.directory.find((p) => p.userId === id);
                 if (p && !this.trip.people.some((v) => v.userId === id)) {
                   this.trip.people.push({ ...p, eligible: true });
+                  this.filters.person = "";
                   this.draw();
                 }
                 break;
@@ -522,6 +655,7 @@ export class HrWorkspace {
       (form) =>
         (form.onsubmit = (e) => {
           e.preventDefault();
+          if (this.busy || this.suspended || this.pending) return;
           void this.protect(async () => {
             const data = new FormData(form),
               type = form.dataset.form;
@@ -533,33 +667,38 @@ export class HrWorkspace {
               const d = this.draftLeave();
               if (!d.profile.userId)
                 throw new Error("인사정보 등록을 먼저 요청하세요.");
-              if (await this.execute({ type: "leave", data: this.leave })) {
-                this.leave = this.newLeave();
+              if (
+                await this.execute({ type: "leave", data: this.leaveDraft })
+              ) {
+                this.leaveDraft = this.newLeave();
                 this.tab = "신청·결재 목록";
                 this.draw();
               }
             } else if (type === "trip") {
               this.draftTrip();
               const token = this.generation;
-              const attachments = await Promise.all(
-                this.files.map(async (f) => ({
-                  id: crypto.randomUUID(),
-                  name: f.name,
-                  base64: await this.base64(f),
-                })),
-              );
-              if (token !== this.generation) return;
-              if (
+              this.busy = true;
+              this.draw();
+              try {
+                const attachments = await Promise.all(
+                  this.files.map(async (f) => ({
+                    id: crypto.randomUUID(),
+                    name: f.name,
+                    base64: await this.base64(f),
+                  })),
+                );
+                if (token !== this.generation) return;
+                this.busy = false;
                 await this.execute({
                   type: "trip",
                   data: this.trip,
                   attachments,
-                })
-              ) {
-                this.trip = this.newTrip();
-                this.files = [];
-                this.tab = "출장 관리대장";
-                this.draw();
+                });
+              } finally {
+                if (token === this.generation) {
+                  this.busy = false;
+                  this.draw();
+                }
               }
             } else if (type === "profile") {
               const { userId, ...profile } = values;
@@ -570,7 +709,8 @@ export class HrWorkspace {
                 type: "profile",
                 userId,
                 data: profile,
-                expectedRevision: old?.revision ?? 0,
+                expectedRevision:
+                  this.profileDraftRevision ?? old?.revision ?? 0,
               });
             } else if (type === "grant")
               await this.execute({
@@ -595,6 +735,38 @@ export class HrWorkspace {
       >("[name]")
       .forEach((field) => {
         const name = field.name;
+        const form = field.closest<HTMLFormElement>("form");
+        const formType = form?.dataset.form;
+        if (form && ["profile", "grant", "role"].includes(formType ?? "")) {
+          const capture = () => {
+            if (formType === "profile" && !this.settingsDrafts.profile)
+              this.profileDraftRevision =
+                this.snapshot?.profiles.find((p) => p.userId === this.employee)
+                  ?.revision ?? 0;
+            const draft: SettingsDraft = {};
+            form
+              .querySelectorAll<HTMLInputElement | HTMLSelectElement>("[name]")
+              .forEach((control) => {
+                draft[control.name] =
+                  control instanceof HTMLInputElement &&
+                  control.type === "checkbox"
+                    ? control.checked
+                    : control.value;
+              });
+            this.settingsDrafts[formType as SettingsForm] = draft;
+          };
+          field.addEventListener("input", capture);
+          field.addEventListener("change", capture);
+          return;
+        }
+        if (name === "reviewNote")
+          field.addEventListener("input", () => {
+            this.reviewNote = field.value;
+          });
+        if (name === "person")
+          field.onchange = () => {
+            this.filters.person = field.value;
+          };
         if (
           [
             "start",
@@ -608,7 +780,7 @@ export class HrWorkspace {
         )
           field.addEventListener("input", () => {
             if (this.selected) return;
-            const d = this.mode === "leave" ? this.leave : this.trip;
+            const d = this.mode === "leave" ? this.leaveDraft : this.trip;
             (d as unknown as Record<string, string>)[name] = field.value;
             this.updatePreview();
           });
@@ -619,6 +791,18 @@ export class HrWorkspace {
           };
         if (name === "ledgerEmployee" || name === "settingsEmployee")
           field.onchange = () => {
+            if (
+              name === "settingsEmployee" &&
+              this.settingsDrafts.profile &&
+              !window.confirm("미저장 인사정보를 닫고 다른 직원을 선택할까요?")
+            ) {
+              field.value = this.employee;
+              return;
+            }
+            if (name === "settingsEmployee") {
+              delete this.settingsDrafts.profile;
+              this.profileDraftRevision = null;
+            }
             this.employee = field.value;
             this.draw();
           };
@@ -629,6 +813,11 @@ export class HrWorkspace {
               pos =
                 host.querySelector<HTMLSelectElement>("[name=position]")?.value,
               select = host.querySelector<HTMLSelectElement>("[name=person]");
+            this.filters = {
+              dept: dept ?? "",
+              position: pos ?? "",
+              person: "",
+            };
             if (select)
               select.innerHTML =
                 '<option value="">직원을 선택하세요</option>' +
@@ -721,7 +910,7 @@ export class HrWorkspace {
       if (paper) paper.outerHTML = this.tripPaper();
       return;
     }
-    const d = this.leave;
+    const d = this.leaveDraft;
     let days = 0;
     try {
       days = leaveDays(d.start, d.end, d.kind);
@@ -759,10 +948,11 @@ export class HrWorkspace {
     return btoa(binary);
   }
   private async pdf() {
+    const token = this.generation;
     const { decodePDF, downloadPDF, leavePDF, tripPDF } = await import(
       "./hr-pdf"
     );
-    const token = this.generation;
+    if (token !== this.generation || this.suspended) return;
     if (this.mode === "leave") {
       const l = this.currentLeave() ?? this.draftLeave();
       const bytes = await leavePDF(

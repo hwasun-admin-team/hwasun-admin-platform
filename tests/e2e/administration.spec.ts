@@ -123,7 +123,34 @@ test("new screen routes survive reload and history while sibling tabs navigate t
   await expect(page.getByRole("heading", { name: "수강배정", exact: true, level: 1 })).toBeVisible();
   await goTo(page, "출장·복무");
   await expect(page).toHaveURL(/view=travel$/);
-  await expect(page.getByRole("heading", { name: "출장·여비", exact: true, level: 1 })).toBeVisible();
+  const trip = page.locator("#hr-workspace"), leave = page.locator("#leave-workspace");
+  await expect(trip.getByRole("heading", { name: "출장 관리", exact: true, level: 1 })).toBeVisible();
+  await expect(trip.locator('[data-form="trip"]')).toBeVisible();
+  await expect(trip.getByRole("button", { name: "행정팀에 보내기", exact: true })).toBeDisabled();
+  await expect(leave).toHaveCount(0);
+  await expect(page.locator(".admin-screen[data-admin-screen=HR-05]")).toHaveCount(0);
+  await page.reload();
+  await expect(page).toHaveURL(/view=travel$/);
+  await expect(trip.getByRole("heading", { name: "출장 신청서", exact: true })).toBeVisible();
+  await expect(page.locator('.admin-tabs [aria-current="page"]')).toHaveText("출장·여비");
+
+  await page.locator('.admin-tabs [data-go="연차·복무"]').click();
+  await expect(page).toHaveURL(/view=people-leave$/);
+  await expect(leave.getByRole("heading", { name: "연차·복무", exact: true, level: 1 })).toBeVisible();
+  await expect(leave).toContainText("작성자 → 부원장 → 원장");
+  await expect(trip).toHaveCount(0);
+  await expect(page.locator(".admin-screen[data-admin-screen=HR-04]")).toHaveCount(0);
+  await page.reload();
+  await expect(leave).toBeVisible();
+  await expect(page.locator('.admin-tabs [aria-current="page"]')).toHaveText("연차·복무");
+  await page.goBack();
+  await expect(page).toHaveURL(/view=travel$/);
+  await expect(trip.locator('[data-form="trip"]')).toBeVisible();
+  await expect(leave).toHaveCount(0);
+  await page.goForward();
+  await expect(page).toHaveURL(/view=people-leave$/);
+  await expect(leave).toBeVisible();
+  await expect(trip).toHaveCount(0);
 });
 
 test("1440px and 390px layouts stay within the viewport and mobile navigation requires explicit activation", async ({ page }) => {
