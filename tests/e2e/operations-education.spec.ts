@@ -271,7 +271,28 @@ test("selected classroom timetable prints as one unclipped A4 portrait page", as
   const loading = module.getDocument({ data: new Uint8Array(bytes), disableFontFace: true });
   try {
     const pdf = await loading.promise;
-    expect(pdf.numPages).toBe(1);
+    let pageCountMessage = "Selected classroom timetable must fit one A4 portrait page";
+    if (pdf.numPages !== 1) {
+      const pages = [];
+      for (let number = 1; number <= pdf.numPages; number++) {
+        const printed = await pdf.getPage(number);
+        const content = await printed.getTextContent();
+        const items = content.items.filter(item => "str" in item).filter(item => item.str.trim());
+        pages.push({
+          number,
+          sizePt: [printed.view[2] - printed.view[0], printed.view[3] - printed.view[1]],
+          text: items.map(item => item.str).join(" ").slice(0, 240),
+          boundsPt: items.length ? {
+            left: Math.min(...items.map(item => item.transform[4])),
+            bottom: Math.min(...items.map(item => item.transform[5])),
+            right: Math.max(...items.map(item => item.transform[4] + item.width)),
+            top: Math.max(...items.map(item => item.transform[5] + item.height)),
+          } : null,
+        });
+      }
+      pageCountMessage += `: ${JSON.stringify(pages)}`;
+    }
+    expect(pdf.numPages, pageCountMessage).toBe(1);
     const printed = await pdf.getPage(1);
     const width = 210 * 72 / 25.4, height = 297 * 72 / 25.4;
     expect(Math.abs(printed.view[2] - width)).toBeLessThan(1);

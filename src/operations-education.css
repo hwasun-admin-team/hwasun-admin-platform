@@ -124,6 +124,8 @@
 
 @page room-timetable-a4 { size:A4 portrait; margin:10mm; }
 @media print {
+ /* Keep the enclosing page context in A4 too; named-page transitions can add blank B4 pages. */
+ body.oe-room-print { page:room-timetable-a4!important; }
  body.oe-room-print .oe-weekly-scroll { page:room-timetable-a4!important; width:190mm!important; }
  body.oe-room-print .operations-education .oe-weekly-table { width:190mm; height:245mm; }
  body.oe-room-print .oe-weekly-table tbody tr:not(.oe-weekly-lunch) { height:39mm; }
