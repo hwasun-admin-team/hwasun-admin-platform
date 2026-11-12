@@ -116,7 +116,9 @@ test("program edits, learner registration and enrollment use the same saved valu
   await page.getByRole("button", { name: "등록 저장", exact: true }).click();
   await expect(page.locator("[data-oe-enrollment]")).toHaveCount(1);
   await expect(page.locator("[data-oe-enrollment]")).toContainText("SYNTHETIC_EDITED_PROGRAM");
-  await expect(page.locator("[data-oe-enrollment]")).toContainText("SYNTHETIC_LEARNER");
+  await expect(page.locator(".oe-learner-courses summary")).toContainText("SYNTHETIC_LEARNER");
+  await page.locator(".oe-learner-courses summary").click();
+  await expect(page.locator("[data-oe-enrollment]")).toBeVisible();
   await show(page, "시간표");
   await expect(programRow(page)).toContainText("1 / 3");
   await page.evaluate(() => { const fixture = (window as unknown as FixtureWindow).educationOperationsFixture; fixture.state.snapshot = structuredClone(fixture.snapshot); fixture.emit(); });
@@ -230,6 +232,89 @@ test("weekly subject typography prints as one complete B4 landscape page", async
     expect(text).toContain("금요일");
     expect(text).toContain("5교시");
     expect(text).not.toContain("목록검색");
+  } finally {
+    await loading.destroy();
+  }
+});
+
+test("selected classroom timetable prints as one unclipped A4 portrait page", async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).educationOperationsFixture;
+    fixture.snapshot.programs = fixture.snapshot.programs.slice(0, 3).map((row, index) => ({
+      ...row,
+      data: {
+        ...row.data,
+        title: ["첫 수업 전체 표시", "마지막 수업 전체 표시", "다른 강의실 제외"][index],
+        room: index === 2 ? "강의실 2" : "강의실 1",
+        weekday: index === 1 ? 5 : 1,
+        startTime: index === 1 ? "15:10" : "10:00",
+        endTime: index === 1 ? "15:50" : "10:40",
+        scheduleMode: "weekly",
+        active: true,
+      },
+    }));
+    fixture.state.snapshot = structuredClone(fixture.snapshot);
+    fixture.emit();
+    window.print = () => { document.body.dataset.printInvocations = "1"; };
+  });
+  await show(page, "시간표");
+  await page.locator("#oe-room").selectOption("강의실 1");
+  await expect(page.locator(".oe-weekly-table caption")).toHaveText("2026-2학기 강의실 1 시간표");
+  await expect(page.locator(".oe-weekly-table [data-weekly-room='강의실 2']")).toHaveCount(0);
+  await page.getByRole("button", { name: "A4 인쇄", exact: true }).click();
+  await expect(page.locator("body")).toHaveClass(/oe-room-print/);
+  await expect(page.locator("body")).toHaveAttribute("data-print-invocations", "1");
+
+  const module = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const bytes = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+  const loading = module.getDocument({ data: new Uint8Array(bytes), disableFontFace: true });
+  try {
+    const pdf = await loading.promise;
+    let pageCountMessage = "Selected classroom timetable must fit one A4 portrait page";
+    if (pdf.numPages !== 1) {
+      const pages = [];
+      for (let number = 1; number <= pdf.numPages; number++) {
+        const printed = await pdf.getPage(number);
+        const content = await printed.getTextContent();
+        const items = content.items.filter(item => "str" in item).filter(item => item.str.trim());
+        pages.push({
+          number,
+          sizePt: [printed.view[2] - printed.view[0], printed.view[3] - printed.view[1]],
+          text: items.map(item => item.str).join(" ").slice(0, 240),
+          boundsPt: items.length ? {
+            left: Math.min(...items.map(item => item.transform[4])),
+            bottom: Math.min(...items.map(item => item.transform[5])),
+            right: Math.max(...items.map(item => item.transform[4] + item.width)),
+            top: Math.max(...items.map(item => item.transform[5] + item.height)),
+          } : null,
+        });
+      }
+      pageCountMessage += `: ${JSON.stringify(pages)}`;
+    }
+    expect(pdf.numPages, pageCountMessage).toBe(1);
+    const printed = await pdf.getPage(1);
+    const width = 210 * 72 / 25.4, height = 297 * 72 / 25.4;
+    expect(Math.abs(printed.view[2] - width)).toBeLessThan(1);
+    expect(Math.abs(printed.view[3] - height)).toBeLessThan(1);
+    const content = await printed.getTextContent();
+    const items = content.items.filter(item => "str" in item);
+    const text = items.map(item => item.str).join("").replace(/\s/g, "");
+    expect(text.match(/2026-2학기강의실1시간표/g)).toHaveLength(1);
+    expect(text).toContain("첫수업전체표시");
+    expect(text).toContain("마지막수업전체표시");
+    expect(text).toContain("월요일");
+    expect(text).toContain("금요일");
+    expect(text).toContain("5교시");
+    expect(text).not.toContain("다른강의실제외");
+    expect(text).not.toContain("목록검색");
+    const margin = 10 * 72 / 25.4;
+    for (const item of items.filter(item => item.str.trim())) {
+      expect(item.transform[4]).toBeGreaterThanOrEqual(margin - 1);
+      expect(item.transform[4] + item.width).toBeLessThanOrEqual(width - margin + 1);
+      expect(item.transform[5]).toBeGreaterThanOrEqual(margin - 1);
+      expect(item.transform[5] + item.height).toBeLessThanOrEqual(height - margin + 1);
+    }
   } finally {
     await loading.destroy();
   }

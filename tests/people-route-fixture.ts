@@ -21,6 +21,7 @@ import type {
   PeopleReceipt,
   PeopleSnapshot,
 } from "../src/people-types";
+import type { InventorySnapshot } from "../src/smart-inventory-types";
 
 const origin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
 export const actors = {
@@ -122,6 +123,11 @@ export async function mockPeopleOperations(page: Page) {
       command: PeopleCommand;
     }[] = [];
   const reads: { kind: "people" | "operations" | "inventory"; projectId: string }[] = [];
+  const inventoryReads: {
+    actorId: string;
+    projectId: string;
+    recipients: InventorySnapshot["recipients"];
+  }[] = [];
   const receipts = new Map<
     string,
     { signature: string; receipt: OpsReceipt | PeopleReceipt }
@@ -245,7 +251,13 @@ export async function mockPeopleOperations(page: Page) {
       expect(request.method()).toBe("POST");
       expect(body).toEqual({ p_project_id: projectId, p_expected_actor_id: actor });
       reads.push({ kind: "inventory", projectId });
-      return ok(inventoryFixtureProjection(snapshots.get(projectId)!, actor!, { write: true, recipients: true }));
+      const result = inventoryFixtureProjection(snapshots.get(projectId)!, actor!, { write: true, recipients: true });
+      inventoryReads.push({
+        actorId: actor!,
+        projectId,
+        recipients: structuredClone(result.recipients),
+      });
+      return ok(result).catch(() => {});
     }
     const peopleRPC =
       path === "/rest/v1/rpc/portal_people_read" ||
@@ -493,6 +505,7 @@ export async function mockPeopleOperations(page: Page) {
     calls,
     peopleCalls,
     reads,
+    inventoryReads,
     unexpected,
     seedInventoryLoan(learnerId: string, projectId = projects.a) {
       const snapshot = snapshots.get(projectId)!;

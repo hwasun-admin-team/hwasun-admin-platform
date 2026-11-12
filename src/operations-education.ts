@@ -1,3 +1,4 @@
+import { EnrollmentDraft } from "./enrollment-draft";
 import type { OpsCommand, OpsEnrollment, OpsEntityMap, OpsLearner, OpsProgram, OpsRecord, OpsSnapshot, OpsViewState, OpsWorkspacePort } from "./operations-types";
 import { enrolledCount, parseOpsCommand, sourcePrograms } from "./operations-model";
 import { providedProgramSource } from "./foundation-program-source";
@@ -20,6 +21,7 @@ const labelForEntity = { program: "프로그램", learner: "교육생", enrollme
 /** One education editor over the shared server snapshot. It never persists personal drafts to browser storage. */
 export class EducationOperationsWorkspace {
   private root: HTMLElement | null = null;
+  private enrollmentDraft = new EnrollmentDraft();
   private page: EducationOperationsPage = "교육과정";
   private drafts = new Map<string, Draft>();
   private selected: Partial<Record<EducationEntity, string>> = {};
@@ -31,6 +33,7 @@ export class EducationOperationsWorkspace {
   private year = "2026";
   private semester = "2";
   private day = "";
+  private room = "";
   private active = "all";
   private lastProject = "";
   constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null; engagement?: () => ReadonlyMap<string, Engagement> | null }) {
@@ -94,6 +97,7 @@ export class EducationOperationsWorkspace {
       ${draftCount && ready ? `<details class="oe-drafts"><summary>이 창에서 보관 중인 편집 ${draftCount}개</summary><p>페이지를 이동해도 입력은 이 창에 남습니다. 계정·프로젝트를 바꾸거나 창을 닫으면 지워집니다. 다른 업무의 입력은 해당 화면에서 이어서 열 수 있습니다.</p>${[...this.drafts.entries()].filter(([, value]) => value.entity === entityForPage(this.page) && (JSON.stringify(value.data) !== value.initial || value.submitted)).map(([key, value]) => `<button type="button" data-oe-draft="${escape(key)}" ${this.frozen() ? "disabled" : ""}>${labelForEntity[value.entity]} · ${escape(this.draftLabel(value))}</button>`).join("")}</details>` : ""}
       ${!ready && draft?.submitted && this.outcome() === "uncertain" ? '<aside class="oe-callout"><p>저장 결과가 미확인입니다. 보호된 입력은 이 창에 숨겨 보관하고 있습니다.</p><button type="button" id="oe-retry">같은 저장 요청으로 결과 확인</button></aside>' : ""}
       ${ready && draft ? this.form(draft) : ""}
+      ${this.page === "수강배정" ? this.enrollmentDraft.render(this.programRows()) : ""}
       ${this.page === "교육과정" || this.page === "시간표" ? this.programTable(ready) : !ready ? '<div class="oe-empty">보호된 교육생·배정 자료를 불러오지 않았습니다.</div>' : this.page === "교육생" ? this.learnerTable(state.snapshot!) : this.enrollmentTable(state.snapshot!)}
       <p class="oe-footnote">시간표의 요일·시간은 프로그램 편성입니다. 승인된 학사일정 확인 전 실제 수업 회차를 생성하지 않으며 출석 인정·이수·강사료를 자동 계산하지 않습니다.</p>${["교육과정", "시간표"].includes(this.page) ? `<p class="oe-footnote"><a href="?view=${this.page === "시간표" ? "timetable" : "curriculum"}&amp;tool=browser">기존 강의 서식·브라우저 도구 열기</a> · 별도 브라우저 저장 도구이며 공동 원장으로 자동 이동하지 않습니다.</p>` : ""}`;
   }
@@ -110,12 +114,12 @@ export class EducationOperationsWorkspace {
     const matrix = timetable ? weeklyTimetable(rows.map(row => ({
       id: row.id, data: row.data,
       editable: ready && !this.frozen(),
-    })), this.day, timetableTitle) : "";
+    })), this.day, this.room ? timetableTitle.replace("전체 시간표", this.room + " 시간표") : timetableTitle, this.room) : "";
     const detailsOpen = timetable ? '<details class="oe-timetable-list"><summary>과목별 목록·수정</summary>' : "";
-    return `<section class="oe-card"><div class="oe-list-heading">${timetable ? "" : `<h2>${ready ? "등록된 교육프로그램" : "제공된 2학기 프로그램"}</h2>`}<span>${rows.length}개 표시 / ${all.length}개 ${ready ? "등록" : "제공"}</span></div>
-      ${this.filters(this.page === "교육과정")}${!timetable ? curriculumDashboard(rows, ready ? this.options?.engagement?.() ?? null : null) : ""}${timetable ? '<div class="oe-timetable-print-controls"><button type="button" id="oe-print-timetable">B4 인쇄</button></div>' : ""}${matrix}${detailsOpen}
+    return `<section class="oe-card"><div class="oe-list-heading">${timetable ? "" : `<h2>${ready ? "등록된 교육프로그램" : "운영중인 2학기 프로그램"}</h2>`}<span>${rows.length}개 표시 / ${all.length}개 ${ready ? "등록" : "제공"}</span></div>
+      ${this.filters(this.page === "교육과정")}${!timetable ? curriculumDashboard(rows, ready ? this.options?.engagement?.() ?? null : null) : ""}${timetable ? '<div class="oe-timetable-print-controls"><label>강의실별 공지<select id="oe-room"><option value="">전체 · B4</option><option>강의실 1</option><option>강의실 2</option><option>강의실 3</option></select></label><button type="button" id="oe-print-timetable">시간표 인쇄</button></div>' : ""}${matrix}${detailsOpen}
       <div class="oe-table-scroll" tabindex="0" aria-label="교육프로그램 요약 표"><table class="oe-program-table">
-        <caption>${timetable ? "활성 프로그램의 요일·시간 편성과 수강배정" : "교육프로그램별 한 줄 요약"}</caption>
+        <caption class="oe-visually-hidden">${timetable ? "시간표 과목 목록" : "교육과정"}</caption>
         <thead><tr><th scope="col">프로그램·분야</th>${showTerm ? '<th scope="col">학기</th>' : ""}<th scope="col">요일·시간·지정일</th><th scope="col" class="oe-band-column">시간대</th><th scope="col" class="oe-room-column">강의 장소</th><th scope="col">담당 강사</th><th scope="col">배정 / 정원</th><th scope="col">활성 설정</th>${ready ? '<th scope="col">수정</th>' : ""}</tr></thead>
         <tbody>${rows.map((row, index) => `${specialProgram(row.data) && (index === 0 || !specialProgram(rows[index - 1].data)) ? `<tr class="oe-special-divider"><th colspan="${columnCount}">외부·특강 / 기타 연계 프로그램</th></tr>` : ""}<tr data-oe-program="${escape(row.id)}" ${row.preview ? 'data-source-preview="true"' : ""}>
           <th scope="row">${escape(row.data.title)}<small>${escape(row.data.category || "분야 미입력")}</small></th>
@@ -134,12 +138,13 @@ export class EducationOperationsWorkspace {
   private learnerTable(snapshot: OpsSnapshot): string {
     const search = this.search.trim().toLocaleLowerCase("ko-KR");
     const rows = snapshot.learners.filter(row => !search || [row.data.name, row.data.institutionNumber, row.data.phone].join(" ").toLocaleLowerCase("ko-KR").includes(search)).sort((a, b) => a.data.name.localeCompare(b.data.name, "ko") || a.data.institutionNumber.localeCompare(b.data.institutionNumber));
-    return `<section class="oe-card"><div class="oe-list-heading"><h2>등록 교육생</h2><span>${rows.length}명 표시 / ${snapshot.learners.length}명 등록</span></div>${this.filters()}<div class="oe-table-scroll" tabindex="0" aria-label="교육생 표"><table><caption>기관 번호로 구분하는 교육생</caption><thead><tr><th>교육생·기관 번호</th><th>연락처</th><th>보호자·연락처</th><th>현재 배정</th><th>상태</th><th>수정</th></tr></thead><tbody>${rows.map(row => `<tr data-oe-learner="${escape(row.id)}"><th scope="row">${escape(row.data.name)}<code>${escape(row.data.institutionNumber)}</code></th><td>${escape(row.data.phone || "미입력")}</td><td>${escape(row.data.guardianName || "미입력")}<small>${escape(row.data.guardianPhone)}</small></td><td>${snapshot.enrollments.filter(e => e.data.learnerId === row.id && e.data.status === "active").length}개</td><td>${row.data.status === "active" ? "재원" : "비활성"}</td><td><button type="button" data-oe-edit="learner" data-oe-id="${escape(row.id)}" ${this.frozen() ? "disabled" : ""}>수정</button><small>저장 버전 ${row.revision}</small></td></tr>`).join("") || '<tr><td colspan="6">등록된 실제 교육생이 없습니다. 교육생 등록으로 시작하세요.</td></tr>'}</tbody></table></div><p class="oe-footnote">기관 번호를 발급하며 QR 이미지는 생성하지 않습니다. 주민등록번호·계좌·건강 기록은 이 명부에 입력하지 마세요.</p></section>`;
+    return `<section class="oe-card"><div class="oe-list-heading"><h2>등록 교육생</h2><span>${rows.length}명 표시 / ${snapshot.learners.length}명 등록</span></div>${this.filters()}<div class="oe-table-scroll" tabindex="0" aria-label="교육생 표"><table><caption>기관 번호로 구분하는 교육생</caption><thead><tr><th>교육생</th><th>연락처</th><th>보호자·연락처</th><th>현재 배정</th><th>상태</th><th>수정</th></tr></thead><tbody>${rows.map(row => `<tr data-oe-learner="${escape(row.id)}"><th scope="row">${escape(row.data.name)}<code>${escape(row.data.institutionNumber)}</code></th><td>${escape(row.data.phone || "미입력")}</td><td>${escape(row.data.guardianName || "미입력")}<small>${escape(row.data.guardianPhone)}</small></td><td>${snapshot.enrollments.filter(e => e.data.learnerId === row.id && e.data.status === "active").length}개</td><td>${row.data.status === "active" ? "재원" : "비활성"}</td><td><button type="button" data-oe-edit="learner" data-oe-id="${escape(row.id)}" ${this.frozen() ? "disabled" : ""}>수정</button><small>저장 버전 ${row.revision}</small></td></tr>`).join("") || '<tr><td colspan="6">등록된 실제 교육생이 없습니다. 교육생 등록으로 시작하세요.</td></tr>'}</tbody></table></div><p class="oe-footnote">기관 번호를 발급하며 QR 이미지는 생성하지 않습니다. 주민등록번호·계좌·건강 기록은 이 명부에 입력하지 마세요.</p></section>`;
   }
   private enrollmentTable(snapshot: OpsSnapshot): string {
     const search = this.search.trim().toLocaleLowerCase("ko-KR");
     const rows = snapshot.enrollments.map(row => ({ row, learner: snapshot.learners.find(l => l.id === row.data.learnerId), program: snapshot.programs.find(p => p.id === row.data.programId) })).filter(({ row, learner, program }) => !search || [learner?.data.name, learner?.data.institutionNumber, program?.data.title, row.data.notes].join(" ").toLocaleLowerCase("ko-KR").includes(search));
-    return `<section class="oe-card"><div class="oe-list-heading"><h2>프로그램별 수강배정</h2><span>${rows.length}건 표시 / ${snapshot.enrollments.length}건 등록</span></div>${this.filters()}${!snapshot.learners.length || !snapshot.programs.length ? '<p class="oe-callout">프로그램과 실제 교육생을 먼저 등록하면 선택 목록에서 바로 연결할 수 있습니다.</p>' : ""}<div class="oe-table-scroll" tabindex="0" aria-label="수강배정 표"><table><caption>교육생과 프로그램의 실제 배정</caption><thead><tr><th>교육생·기관 번호</th><th>프로그램</th><th>편성·강의실</th><th>배정 기간</th><th>배정 상태</th><th>메모</th><th>수정</th></tr></thead><tbody>${rows.map(({ row, learner, program }) => `<tr data-oe-enrollment="${escape(row.id)}"><th scope="row">${escape(learner?.data.name || "교육생 연결 확인 필요")}<code>${escape(learner?.data.institutionNumber || "")}</code></th><td>${escape(program?.data.title || "프로그램 연결 확인 필요")}<code>${escape(program?.data.sourceId || row.data.programId)}</code></td><td>${program ? `${weekdays[program.data.weekday]} ${escape(program.data.startTime)}–${escape(program.data.endTime)}<small>${escape(program.data.room || "강의실 미입력")}</small>` : "편성 확인 필요"}</td><td>${escape(row.data.assignedFrom || "시작 미입력")} ~ ${escape(row.data.assignedTo || "종료 미입력")}</td><td>${enrollmentLabels[row.data.status]}</td><td>${escape(row.data.notes)}</td><td><button type="button" data-oe-edit="enrollment" data-oe-id="${escape(row.id)}" ${this.frozen() ? "disabled" : ""}>수정</button><small>저장 버전 ${row.revision}</small></td></tr>`).join("") || '<tr><td colspan="7">등록된 수강배정이 없습니다.</td></tr>'}</tbody></table></div></section>`;
+    const learners = [...new Map(rows.filter(r=>r.learner).map(r=>[r.learner!.id,r.learner!])).values()].sort((a,b)=>a.data.name.localeCompare(b.data.name,"ko"));
+    return `<section class="oe-card"><h2>교육생별 수강배정</h2>${this.filters()}${learners.map(learner=>`<details class="oe-learner-courses"><summary>${escape(learner.data.name)} · ${rows.filter(r=>r.learner?.id===learner.id).length}개 과목</summary><div class="oe-table-scroll"><table><thead><tr><th>과목</th><th>요일·시간</th><th>학기</th><th>상태</th><th>특이사항·장애인일자리 근로 등</th><th>수정</th></tr></thead><tbody>${rows.filter(r=>r.learner?.id===learner.id).map(({row,program})=>`<tr data-oe-enrollment="${escape(row.id)}"><th scope="row"><span class="oe-visually-hidden">${escape(learner.data.name)} · </span>${escape(program?.data.title||"과목 확인 필요")}</th><td>${program?`${weekdays[program.data.weekday]} ${escape(program.data.startTime)}–${escape(program.data.endTime)}`:"미확인"}</td><td>${program?`${program.data.academicYear}년 ${program.data.semester}학기`:"미확인"}</td><td>${enrollmentLabels[row.data.status]}</td><td>${escape(row.data.notes)}</td><td><button data-oe-edit="enrollment" data-oe-id="${escape(row.id)}" ${this.frozen()?"disabled":""}>수정</button></td></tr>`).join("")}</tbody></table></div></details>`).join("")||"<p>조건에 맞는 수강배정이 없습니다.</p>"}</section>`;
   }
   private draftLabel(draft: Draft): string { return draft.entity === "program" ? draft.data.title || "새 프로그램" : draft.entity === "learner" ? draft.data.name || "새 교육생" : this.port.state().snapshot?.programs.find(p => p.id === draft.data.programId)?.data.title || "새 수강배정"; }
   private input(name: string, label: string, value: string | number, type = "text", attrs = ""): string { return `<label>${label}<input name="${name}" data-oe-field="${name}" type="${type}" value="${escape(value)}" ${attrs}></label>`; }
@@ -249,7 +254,15 @@ export class EducationOperationsWorkspace {
   }
   private bind() {
     const root = this.root!;
-    root.querySelector<HTMLButtonElement>("#oe-print-timetable")?.addEventListener("click", () => window.print());
+    this.enrollmentDraft.bind(root, () => this.paint());
+    const room = root.querySelector<HTMLSelectElement>("#oe-room");
+    if (room) { room.value = this.room; room.onchange = () => { this.room = room.value; this.paint(); }; }
+    const printTimetable=root.querySelector<HTMLButtonElement>("#oe-print-timetable"); if(printTimetable)printTimetable.textContent=this.room?"A4 인쇄":"B4 인쇄";
+    root.querySelector<HTMLButtonElement>("#oe-print-timetable")?.addEventListener("click", () => {
+      document.body.classList.toggle("oe-room-print", !!this.room);
+      window.addEventListener("afterprint", () => document.body.classList.remove("oe-room-print"), { once: true });
+      window.print();
+    });
     root.querySelector<HTMLButtonElement>("#oe-refresh")?.addEventListener("click", () => { this.notice = ""; void this.port.refresh(); });
     root.querySelector<HTMLButtonElement>("#oe-new")?.addEventListener("click", () => this.begin(entityForPage(this.page)));
     root.querySelectorAll<HTMLButtonElement>("[data-oe-edit]").forEach(button => button.onclick = () => this.begin(button.dataset.oeEdit as EducationEntity, button.dataset.oeId));

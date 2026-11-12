@@ -281,7 +281,7 @@ test("learner deletion requires impact confirmation and restores the prior inact
     f.opSnapshot.enrollments.push({ id: "86000000-0000-4000-8000-000000000001", revision: 2, data: { programId, learnerId, assignedFrom: "", assignedTo: "", status: "active", notes: "SYNTHETIC_HISTORY" }, updatedAt: "2026-11-12T00:00:00Z", updatedBy: "85000000-0000-4000-8000-000000000001" });
     f.state.snapshot = structuredClone(f.snapshot); f.emit();
   }, { learnerId, programId });
-  await expect(personRow(page, learnerId)).toContainText("비활성");
+  await expect(personRow(page, learnerId)).toContainText("휴원");
   await page.locator(`[data-pw-delete="${learnerId}"]`).click();
   await expect(page.locator(".pw-lifecycle")).toContainText("진행 중인 수강배정은 종료");
   await expect(page.locator("#pw-lifecycle-save")).toBeDisabled();
@@ -303,7 +303,7 @@ test("learner deletion requires impact confirmation and restores the prior inact
   await page.locator("#pw-lifecycle-reason").fill("SYNTHETIC_RESTORE_FOR_REVIEW");
   await page.locator("#pw-lifecycle-confirm").check(); await page.locator("#pw-lifecycle-save").click();
   await expect(personRow(page, learnerId)).toHaveCount(0); await mode(page, "directory");
-  await expect(personRow(page, learnerId)).toContainText("비활성");
+  await expect(personRow(page, learnerId)).toContainText("휴원");
   const restored = await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; return { status: f.snapshot.people.find(p => p.kind === "learner")!.data.status, enrolled: f.opSnapshot.enrollments[0].data.status, lifecycle: f.lifecycleSnapshot.records[0] }; });
   expect(restored.status).toBe("inactive"); expect(restored.enrolled).toBe("withdrawn"); expect(restored.lifecycle).toMatchObject({ revision: 2, deleted: false, previousStatus: "inactive" });
 });

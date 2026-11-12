@@ -223,6 +223,7 @@ export async function mockOperatorAccessRoutes(page: Page) {
         write: permits(actor, "inventory", "write"), recipients: permits(actor, "inventory", "write") && permits(actor, "learners", "read"),
       }, id => base.lifecycle.records.some(row => row.id === id && row.deleted)));
     }
+    if (kind.startsWith("portal_inventory_")) return denied();
     // The shared fixture still owns detailed roster and partial-account commands.
     // A revoked legacy operator must never fall through to its old broad authority.
     if (actor === ids.operator && !fullOperators.has(actor)) return denied();

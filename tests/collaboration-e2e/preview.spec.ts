@@ -33,6 +33,10 @@ test('문서 작업실은 빈 개인 보관함과 DB 미연결 표시를 유지'
   page.on('request', request => { if (!new URL(request.url()).hostname.match(/^(127\.0\.0\.1|localhost)$/)) external.push(request.url()); });
   await page.goto('/?view=education-journal');
   await expect(page.locator('.demo-banner')).toContainText('DB 미연결');
+  if (await page.locator(".document-raw-files").count()) {
+    await expect(page.locator(".document-raw-files")).not.toHaveAttribute("open", "");
+    await page.locator(".document-raw-files > summary").click();
+  }
   await expect(page.getByRole('heading', { name: '교육일지 작업실', exact: true })).toBeVisible();
   await expect(page.locator('.demo-banner')).toContainText('실제 개인정보를 입력하지 마세요.');
   await expect(page.locator('.account-state')).toHaveText('화면 미리보기');

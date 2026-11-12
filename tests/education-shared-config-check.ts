@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { openLegacyWorkroom } from "./ui-navigation";
 
 /** Missing configuration blocks cloud files; local real-file editing never seeds a demo. */
 export async function checkEducationSharedWithoutConfig(page: Page): Promise<void> {
@@ -10,6 +11,8 @@ export async function checkEducationSharedWithoutConfig(page: Page): Promise<voi
   await page.addInitScript(() => localStorage.setItem("hwasun-education-dev-v1", "FAKE_PRACTICE_DO_NOT_IMPORT"));
   for (const route of ["education-journal", "education-shared"]) {
     await page.goto(`/?view=${route}&mode=demo`);
+    await expect(page.getByRole("heading", { name: "교육일지", exact: true })).toBeVisible();
+    await openLegacyWorkroom(page);
     await expect(page.getByRole("heading", { name: "교육일지 작업실", exact: true })).toBeVisible();
     await expect(page.locator("#notice")).toContainText("publishable 키");
     await expect(page.locator("#document-list")).toContainText("등록된 문서가 없습니다");
