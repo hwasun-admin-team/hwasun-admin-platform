@@ -1,0 +1,21 @@
+import type { InventoryCommand, InventoryReceipt, InventoryResolve, InventorySnapshot } from "../src/smart-inventory-types";
+import type { OpsItem, OpsRecord } from "../src/operations-types";
+
+export const actor = "a1000000-0000-4000-8000-000000000001";
+export const projectId = "a2000000-0000-4000-8000-000000000001";
+export const itemId = "a3000000-0000-4000-8000-000000000001";
+export const requestId = "a4000000-0000-4000-8000-000000000001";
+export const learnerId = "a5000000-0000-4000-8000-000000000001";
+export const token = "a6000000-0000-4000-8000-000000000001";
+export const purchaseId = "a7000000-0000-4000-8000-000000000001";
+export const movementId = "a8000000-0000-4000-8000-000000000001";
+export const scope = { userId: actor, projectId };
+export const at = "2026-11-12T08:00:00Z";
+export const item = (): OpsItem => ({ name: "시험용 장갑", spec: "중형", unit: "켤레", kind: "consumable", location: "A-1", minimumQuantity: 3, active: true, notes: "" });
+export const itemRecord = (): OpsRecord<"item"> => ({ id: itemId, revision: 1, updatedAt: at, updatedBy: actor, data: item() });
+export const command = (): InventoryCommand => ({ type: "saveItem", id: itemId, expectedRevision: 0, data: item(), category: "소모품" });
+export const dispatch = (): InventoryCommand => ({ type: "dispatch", id: movementId, date: "2026-11-12", itemId, expectedItemRevision: 1, recipientToken: token, quantity: 2, reason: "현장 배부" });
+export const snapshot = (): InventorySnapshot => ({ contractVersion: "smart-inventory-1", actorId: actor, projectId, revision: 0, permissions: { read: true, write: true, recipients: true }, operations: { contractVersion: "operations-ledger-1", projectId, role: "operator", programs: [], learners: [], enrollments: [], items: [], purchases: [], movements: [] }, itemMetadata: [], recipients: [], transactions: [], events: [] });
+export const receipt = (value: InventoryCommand = command(), request = requestId): InventoryReceipt => ({ contractVersion: "smart-inventory-1", actorId: actor, projectId, requestId: request, entity: value.type === "saveItem" ? "item" : value.type === "receive" ? "purchase" : value.type === "issueRecipientQr" || value.type === "revokeRecipientQr" ? "recipient" : value.type === "cancel" || value.type === "correctQuantity" ? value.entity : "movement", id: "learnerId" in value ? value.learnerId : value.id, revision: "expectedRevision" in value ? value.expectedRevision + 1 : 1, qrToken: value.type === "issueRecipientQr" ? token : null });
+export const itemResolution = (): InventoryResolve => ({ contractVersion: "smart-inventory-1", actorId: actor, projectId, kind: "item", item: itemRecord(), category: "소모품", stock: 8 });
+export const deferred = <T>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r; }); return { resolve, promise }; };

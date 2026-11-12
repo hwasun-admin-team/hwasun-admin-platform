@@ -14,7 +14,9 @@ import { accessRouteAllowed, categoryForPage, fullAccessPermissions } from "./ac
 import type { AccessPermissions } from "./account-access-types";
 import { SupabaseOperationsRepository } from "./operations-repository";
 import { EducationOperationsWorkspace } from "./operations-education";
-import { InventoryOperationsWorkspace } from "./operations-inventory";
+import { SmartInventoryWorkspace } from "./smart-inventory-workspace";
+import { SmartInventoryController } from "./smart-inventory-controller";
+import { SupabaseSmartInventoryRepository } from "./smart-inventory-repository";
 import { BrowserReceiptOCR } from "./receipt-ocr";
 import "./operations-education.css";
 import "./operations-inventory.css";
@@ -349,6 +351,7 @@ const accountAccess = new AccountAccessController(cloud ? new SupabaseAccountAcc
 const accountEntryWorkspace = new AccountEntryWorkspace(accountAccess);
 const teacherProgramsWorkspace = new TeacherProgramsWorkspace(accountAccess);
 const operations = new OperationsController(cloud ? new SupabaseOperationsRepository(cloud.client) : null);
+const smartInventory = new SmartInventoryController(cloud ? new SupabaseSmartInventoryRepository(cloud.client) : null);
 operations.subscribe(() => documents.refreshJournalContext());
 const people = new PeopleController(cloud ? new SupabasePeopleRepository(cloud.client) : null, async scope => {
   if (!connected || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId || operations.selectedScope?.userId !== scope.userId || operations.selectedScope?.projectId !== scope.projectId) return;
@@ -372,15 +375,20 @@ const educationOperations = new EducationOperationsWorkspace(operations, { permi
   return new Map(directory.snapshot.assignments.map(link => [link.programId, directory.snapshot!.people.find(person => person.id === link.instructorId && person.kind === "instructor")?.data.engagementType ?? "unspecified"]));
 } });
 people.subscribe(() => educationOperations.refreshPermissions());
-const inventoryOperations = new InventoryOperationsWorkspace(operations, {
+const inventoryOperations = new SmartInventoryWorkspace(operations, {
+  smart: smartInventory,
+  // The repository temporarily clears projectId while authenticating a reload.
+  // Keep the verified draft owner stable; accessReady hides it until reverified.
+  scope: () => verifiedDraftScope.user && verifiedDraftScope.project && authUserId === verifiedDraftScope.user ? { userId: verifiedDraftScope.user, projectId: verifiedDraftScope.project } : null,
+  accessReady: () => tab === "구매·물품" && connected && !loadingData && !isTeacherAccount() && !!currentPermissions()?.inventory.read,
   ocr: new BrowserReceiptOCR(),
   permissions: currentPermissions,
   canUploadEvidence: () => !cloud?.accountAccess,
   uploadEvidence: async (file, operationId) => {
-    const scope = operations.selectedScope;
-    if (!operationsEvidence || !scope || !connected || operations.state().phase !== "ready" || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId) throw new Error("로그인과 현재 프로젝트의 운영 권한을 확인해 주세요.");
+    const scope = smartInventory.selectedScope;
+    if (!operationsEvidence || !scope || !connected || smartInventory.state().phase !== "ready" || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId) throw new Error("로그인과 현재 프로젝트의 운영 권한을 확인해 주세요.");
     const item = await operationsEvidence.uploadNew(scope, file, { bundleId: "operations", title: file.name, documentKind: "evidence", visibility: "operators" }, operationId);
-    if (cloud.userId !== scope.userId || cloud.projectId !== scope.projectId || operations.selectedScope?.userId !== scope.userId || operations.selectedScope?.projectId !== scope.projectId) throw new Error("계정이나 프로젝트가 변경돼 문서 연결을 닫았습니다.");
+    if (cloud.userId !== scope.userId || cloud.projectId !== scope.projectId || smartInventory.selectedScope?.userId !== scope.userId || smartInventory.selectedScope?.projectId !== scope.projectId) throw new Error("계정이나 프로젝트가 변경돼 문서 연결을 닫았습니다.");
     return item.id;
   },
 });
@@ -863,7 +871,7 @@ function showNotice() {
   document.querySelector("#notice")!.textContent = notice;
 }
 function hideAfterReadFailure(error: unknown) {
-  if (error instanceof AccessRetryable) { documents.suspend(); foundationLibrary.suspend(); leaveWorkspace.suspend(); hrWorkspace.suspend(); operations.suspend(); people.suspend(); peopleLifecycle.suspend(); }
+  if (error instanceof AccessRetryable) { documents.suspend(); foundationLibrary.suspend(); leaveWorkspace.suspend(); hrWorkspace.suspend(); operations.suspend(); smartInventory.suspend(); people.suspend(); peopleLifecycle.suspend(); }
   else { documents.disconnect(); foundationIntake.clearPrivate(); foundationLibrary.disconnect(); leaveWorkspace.disconnect(); hrWorkspace.clearPrivate(); operations.disconnect(); people.disconnect(); peopleLifecycle.disconnect(); peopleWorkspace.clearPrivate(); operationsEvidence?.invalidate(); educationOperations.clearPrivate(); inventoryOperations.clearPrivate(); }
   writable = false;
   connected = false;
@@ -895,6 +903,7 @@ async function reload() {
   hrWorkspace.suspend();
   foundationLibrary.suspend();
   operations.suspend();
+  smartInventory.suspend();
   people.suspend();
   peopleLifecycle.suspend();
   accountAccess.suspend();
@@ -926,6 +935,7 @@ async function reload() {
       identity = cloud.userId;
       authUserId = cloud.userId;
       connected = true;
+      if (notice === "프로젝트 자료를 불러오는 중입니다.") notice = "현재 프로젝트의 접근 권한을 확인했습니다.";
       if (cloud.businessAccess && (tab === "안내" || ((tab === "내 계정" || tab === "계정 생성") && authBusy))) {
         tab = businessHomePages[cloud.businessAccess.role];
         history.replaceState(history.state, "", pageUrl(window.location.href, tab));
@@ -935,7 +945,8 @@ async function reload() {
       if (!cloud.accountAccess || cloud.accountAccess.permissions.documents.read) foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
       else foundationLibrary.disconnect();
       if (!isTeacherAccount()) {
-        operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext());
+        operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() && tab !== "구매·물품" || needsDirectoryContext() || needsReviewDirectoryContext());
+        smartInventory.connect({ userId: cloud.userId, projectId: cloud.projectId }, tab === "구매·물품" && !!currentPermissions()?.inventory.read);
         people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext());
         peopleLifecycle.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext());
       }
@@ -1135,7 +1146,7 @@ function bind() {
   if (tab === "시간표" && isLegacyPlanning()) bindTimetable(render);
   if (tab === "교육과정" && isLegacyPlanning()) bindCurriculum(render);
   if (isOperationsPage()) {
-    if (cloud && connected) operations.connect({ userId: cloud.userId, projectId: cloud.projectId });
+    if (cloud && connected && tab !== "구매·물품") operations.connect({ userId: cloud.userId, projectId: cloud.projectId });
     if (isPeoplePage()) {
       if (cloud && connected) { people.connect({ userId: cloud.userId, projectId: cloud.projectId }); peopleLifecycle.connect({ userId: cloud.userId, projectId: cloud.projectId }); }
       const host = document.querySelector<HTMLElement>("#people-workspace");
