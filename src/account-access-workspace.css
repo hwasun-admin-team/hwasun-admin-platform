@@ -46,3 +46,51 @@
 .account-access-workspace .aa-visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 @media(max-width:650px) { .account-access-workspace .aa-grid { grid-template-columns:minmax(0,1fr); } .account-access-workspace .aa-card { padding:.9rem; } .account-access-workspace .aa-program dl { grid-template-columns:minmax(0,1fr); } .account-access-workspace .aa-program dd { margin-bottom:.4rem; } }
 @media print { .account-access-workspace button,.account-access-workspace .aa-retry { display:none!important; } }
+.account-access-workspace .aa-step-note { color:#526f73; font-size:.82rem; }
+.account-access-workspace .aa-search-label { max-width:32rem; margin-bottom:1rem; }
+.account-access-workspace .aa-review-layout { display:grid; grid-template-columns:minmax(12rem,.65fr) minmax(0,1.7fr); align-items:start; gap:1rem; }
+.account-access-workspace .aa-request-picker { min-width:0; max-height:36rem; overflow:auto; padding:.15rem; }
+.account-access-workspace .aa-request-choice { display:flex; flex-direction:column; align-items:flex-start; width:100%; text-align:left; gap:.2rem; margin:.4rem 0; overflow-wrap:anywhere; }
+.account-access-workspace .aa-request-choice[aria-pressed=true] { border-color:var(--aa-green); background:#eaf4ee; box-shadow:inset 3px 0 var(--aa-green); }
+.account-access-workspace .aa-request-detail-area { min-width:0; }
+.account-access-workspace .aa-request-detail-area>.aa-request { margin:0; }
+.account-access-workspace .aa-identity-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; margin:1rem 0; }
+.account-access-workspace .aa-identity-card { min-width:0; padding:.9rem; border:1px solid var(--aa-line); border-radius:8px; background:#fff; overflow-wrap:anywhere; }
+.account-access-workspace h4 { margin:.2rem 0 .7rem; font-size:.95rem; }
+.account-access-workspace .aa-identity-card dl { display:grid; grid-template-columns:minmax(0,1fr); gap:.15rem; margin:.5rem 0 1rem; }
+.account-access-workspace .aa-identity-card dt { font-size:.8rem; color:#526f73; }
+.account-access-workspace .aa-identity-card dd { margin:0 0 .6rem; }
+.account-access-workspace .aa-linked-programs { list-style:none; padding:0; margin:0; }
+.account-access-workspace .aa-linked-programs li { display:flex; flex-direction:column; gap:.2rem; padding:.65rem 0; border-top:1px solid var(--aa-line); font-size:.84rem; }
+.account-access-workspace .aa-directory-finder,.account-access-workspace .aa-rejection { margin:1rem 0 0; padding:.85rem; border:1px solid var(--aa-line); border-radius:8px; background:#fff; }
+.account-access-workspace summary { cursor:pointer; font-weight:650; }
+.account-access-workspace .aa-directory-finder[open]>summary,.account-access-workspace .aa-rejection[open]>summary { margin-bottom:.8rem; }
+.account-access-workspace .aa-directory-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:15rem; overflow:auto; gap:.5rem; padding:.1rem; margin:.6rem 0 1rem; }
+.account-access-workspace .aa-directory-options button { display:flex; flex-direction:column; text-align:left; overflow-wrap:anywhere; }
+.account-access-workspace .aa-directory-options button[aria-pressed=true] { background:#eaf4ee; border-color:var(--aa-green); }
+.account-access-workspace .aa-preset-section { margin:1.2rem 0; }
+.account-access-workspace .aa-preset-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.8rem; }
+.account-access-workspace .aa-preset-card { display:flex; flex-direction:column; align-items:flex-start; min-width:0; padding:1rem; border:1px solid var(--aa-line); border-radius:9px; background:#f9fcfa; overflow-wrap:anywhere; }
+.account-access-workspace .aa-preset-card.is-selected { border-color:var(--aa-green); box-shadow:inset 0 3px var(--aa-green); background:#edf7f0; }
+.account-access-workspace .aa-preset-card p { flex:1; font-weight:650; }
+.account-access-workspace .aa-preset-card button { width:100%; margin-top:.8rem; }
+.account-access-workspace .aa-permission-summary { padding:1rem; margin:1rem 0; border:1px solid #a7c5b8; border-radius:9px; background:#f2f8f4; }
+.account-access-workspace .aa-permission-summary ul { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; padding:0; list-style:none; }
+.account-access-workspace .aa-permission-summary li { display:flex; flex-direction:column; min-width:0; padding:.6rem; border-radius:6px; background:#fff; overflow-wrap:anywhere; }
+.account-access-workspace .aa-permission-summary li span { font-size:.84rem; }
+.account-access-workspace .aa-change-list { display:flex; flex-wrap:wrap; gap:.4rem; }
+.account-access-workspace .aa-change-list span { padding:.3rem .55rem; border-radius:5px; font-size:.78rem; overflow-wrap:anywhere; }
+.account-access-workspace .aa-added { color:#185a3b; background:#dceee3; }
+.account-access-workspace .aa-removed { color:#813c32; background:#f5e4df; }
+@media(max-width:1050px) { .account-access-workspace .aa-identity-comparison { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:800px) { .account-access-workspace .aa-review-layout { grid-template-columns:minmax(0,1fr); } .account-access-workspace .aa-request-picker { max-height:14rem; } .account-access-workspace .aa-preset-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:500px) { .account-access-workspace .aa-directory-options,.account-access-workspace .aa-permission-summary ul { grid-template-columns:minmax(0,1fr); } .account-access-workspace .aa-identity-card,.account-access-workspace .aa-request { padding:.75rem; } }
+.account-access-workspace form,.account-access-workspace details { min-width:0; max-width:100%; }
+.account-access-workspace button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.account-access-workspace .aa-heading>* { min-width:0; }
+.account-access-workspace .aa-advanced-permissions { margin-top:1rem; padding:.85rem; border:1px solid var(--aa-line); border-radius:8px; background:#fafcfb; }
+.account-access-workspace .aa-advanced-permissions[open]>summary { margin-bottom:.8rem; }
+.account-access-workspace .aa-permission-fieldset,.account-access-workspace .aa-table-scroll { max-width:100%; }
+.account-access-workspace .aa-save-actions { padding:.5rem 0; }
+/* Keep screen-reader-only checkbox labels inside their own table cells. */
+.account-access-workspace .aa-permission-check { position:relative; }

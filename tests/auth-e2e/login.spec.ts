@@ -1183,6 +1183,15 @@ test('verified coordinator loads checked account management for its current proj
     adminReads.push(projectId);
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(admin) });
   });
+  for (const rpc of ['portal_operations_read', 'portal_people_read']) {
+    await page.route(`${origin}/rest/v1/rpc/${rpc}`, route => {
+      expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a });
+      const snapshot = rpc === 'portal_operations_read'
+        ? { contractVersion: 'operations-ledger-1', projectId, role: 'operator', programs: [], learners: [], enrollments: [], items: [], purchases: [], movements: [] }
+        : { contractVersion: 'people-directory-1', projectId, people: [], fields: [], assignments: [], imports: [] };
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(snapshot) });
+    });
+  }
   await page.route(`${origin}/rest/v1/rpc/portal_account_command`, route => {
     commands.push(route.request().postDataJSON());
     return route.abort('failed');

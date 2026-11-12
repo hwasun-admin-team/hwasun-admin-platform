@@ -8,6 +8,11 @@ import { goTo } from "../ui-navigation";
 
 const person = (page: Page, id: string) =>
   page.locator(`[data-pw-person="${id}"]`);
+async function openAdvancedPermissions(page: Page) {
+  const panel = page.locator("#aa-advanced-permissions");
+  if (!(await panel.evaluate(element => (element as HTMLDetailsElement).open))) await panel.locator("summary").click();
+  await expect(panel).toHaveJSProperty("open", true);
+}
 async function changeLifecycle(
   page: Page,
   id: string,
@@ -225,11 +230,18 @@ for (const mobile of [false, true]) {
     await loginAccessActor(page, "operator");
     await page.goto("/?view=settings-access");
     const request = page.locator(`[data-aa-request="${ids.request}"]`);
+    const reviewURL = page.url();
     await expect(request).toContainText("SYNTHETIC_NEW_INSTRUCTOR");
+    await expect(request.locator(`[data-aa-instructor-detail="${ids.candidate}"]`)).toContainText("01000000002");
+    await expect(request.locator(`[data-aa-program="${ids.otherProgram}"]`)).toContainText("SYNTHETIC_OTHER_PROGRAM");
+    await expect(request.locator(`[data-aa-program="${ids.program}"]`)).toHaveCount(0);
+    expect(api.calls.some(call => call.kind === "peopleRead" && call.actor === ids.operator && call.projectId === ids.project)).toBe(true);
+    expect(api.calls.some(call => call.kind === "operationsRead" && call.actor === ids.operator && call.projectId === ids.project)).toBe(true);
     await expect(request.locator("[data-aa-approve]")).toBeDisabled();
     await request.locator("[data-aa-confirm]").check();
     await request.locator("[data-aa-approve]").click();
     await expect(request).toHaveCount(0);
+    expect(page.url()).toBe(reviewURL);
     await expect(
       page.locator(`[data-aa-account="${ids.applicant}"]`),
     ).toContainText("SYNTHETIC_NEW_INSTRUCTOR");
@@ -245,6 +257,7 @@ for (const mobile of [false, true]) {
     await expect(
       page.locator('[data-aa-permission="learners.write"]'),
     ).not.toBeChecked();
+    await openAdvancedPermissions(page);
     await page.locator('[data-aa-group-read="교육운영"]').check();
     await expect(
       page.locator('[data-aa-permission="programs.read"]'),
@@ -268,6 +281,7 @@ for (const mobile of [false, true]) {
       delete: true,
     });
     expect(api.accounts.has(ids.operator)).toBe(false);
+    expect(api.calls.filter(call => ["peopleCommand", "operationsCommand"].includes(call.kind))).toEqual([]);
     const commands = api.calls.filter((call) => call.kind === "accountCommand");
     expect(
       commands.map((call) => (call.command as { type: string }).type),
@@ -288,6 +302,51 @@ for (const mobile of [false, true]) {
       "SYNTHETIC_OTHER_PROGRAM",
     );
     expect(api.unexpected).toEqual([]);
+  });
+
+  test(`operator previews role presets and saves only explicit customized rights without changing account kind (${viewport})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockAccountAccessRoutes(page);
+    await loginAccessActor(page, "operator");
+    await page.goto("/?view=permissions");
+    const settingsURL = page.url();
+    await page.locator(`[data-aa-edit="${ids.staff}"]`).click();
+    await page.locator('[data-aa-preset="education"]').click();
+    await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", false);
+    await expect(page.locator("#aa-permission-summary")).toContainText("교육팀");
+    await expect(page.locator('[data-aa-permission="learners.write"]')).toBeChecked();
+    await expect(page.locator('[data-aa-permission="learners.delete"]')).not.toBeChecked();
+    await page.locator('[data-aa-preset="admin"]').click();
+    await expect(page.locator("#aa-permission-summary")).toContainText("행정팀");
+    await expect(page.locator('[data-aa-permission="learners.read"]')).not.toBeChecked();
+    await expect(page.locator('[data-aa-permission="inventory.write"]')).toBeChecked();
+    expect(api.calls.filter(call => call.kind === "accountCommand")).toEqual([]);
+    await openAdvancedPermissions(page);
+    await page.locator('[data-aa-permission="programs.read"]').check();
+    await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.locator("#aa-account-save").click();
+    await expect(page.locator("#aa-account-form")).toHaveCount(0);
+    expect(api.accounts.get(ids.staff)).toMatchObject({ kind: "staff", instructorId: null, permissions: { programs: { read: true, write: false, delete: false }, learners: { read: false, write: false, delete: false }, enrollments: { read: false, write: false, delete: false }, inventory: { read: true, write: true, delete: false }, instructors: { read: true, write: false, delete: false }, documents: { read: true, write: false, delete: false } } });
+    await page.reload();
+    await page.locator(`[data-aa-edit="${ids.staff}"]`).click();
+    await expect(page.locator('[data-aa-permission="programs.read"]')).toBeChecked();
+    await expect(page.locator('[data-aa-permission="inventory.write"]')).toBeChecked();
+    await expect(page.locator('[data-aa-permission="learners.read"]')).not.toBeChecked();
+    await page.locator("#aa-account-close").click();
+    await page.locator(`[data-aa-edit="${ids.teacher}"]`).click();
+    await page.locator('[data-aa-preset="instructor"]').click();
+    await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", false);
+    await expect(page.locator('[data-aa-permission="learners.read"]')).not.toBeChecked();
+    await expect(page.locator('[data-aa-permission="programs.write"]')).toBeDisabled();
+    await page.locator("#aa-account-save").click();
+    await expect(page.locator("#aa-account-form")).toHaveCount(0);
+    expect(api.accounts.get(ids.teacher)).toMatchObject({ kind: "instructor", instructorId: ids.instructor, status: "active" });
+    expect(page.url()).toBe(settingsURL);
+    expect(api.calls.filter(call => ["peopleCommand", "operationsCommand"].includes(call.kind))).toEqual([]);
+    expect(api.calls.filter(call => call.kind === "accountCommand").map(call => (call.command as { type: string }).type)).toEqual(["saveAccount", "saveAccount"]);
+    expect(api.unexpected).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
   test(`operator deletes and restores records without losing history or reopening instructor access (${viewport})`, async ({

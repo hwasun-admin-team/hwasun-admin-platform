@@ -1,14 +1,33 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { AccessAccount, AccessAdmin, AccessCommand, AccessEntry, AccessPermissions, AccessState, TeacherPrograms } from "../../src/account-access-types";
 import type { AccountAccessWorkspace, AccountEntryWorkspace, TeacherProgramsWorkspace } from "../../src/account-access-workspace";
+import type { OpsViewState } from "../../src/operations-types";
+import type { PeopleState } from "../../src/people-types";
 
 const owner = "91000000-0000-4000-8000-000000000001", applicant = "91000000-0000-4000-8000-000000000002", staff = "91000000-0000-4000-8000-000000000003";
 const project = "92000000-0000-4000-8000-000000000001", otherProject = "92000000-0000-4000-8000-000000000002";
 const instructor = "93000000-0000-4000-8000-000000000001", requestId = "94000000-0000-4000-8000-000000000001", programId = "95000000-0000-4000-8000-000000000001";
 type Mode = "entry" | "admin" | "teacher" | "disconnected";
 type Call = { command: AccessCommand; projectId: string | null; requestId: string };
-type Fixture = { state: AccessState; entry: AccessEntry; admin: AccessAdmin; programs: TeacherPrograms; calls: Call[]; flags: { uncertain: boolean; conflict: boolean; hold: boolean }; release?: () => void; emit(): void; show(mode: Mode, projectId?: string): void; entryWorkspace: AccountEntryWorkspace; adminWorkspace: AccountAccessWorkspace; teacherWorkspace: TeacherProgramsWorkspace };
+type Fixture = { state: AccessState; entry: AccessEntry; admin: AccessAdmin; programs: TeacherPrograms; operationsState: OpsViewState; peopleState: PeopleState; calls: Call[]; flags: { uncertain: boolean; conflict: boolean; hold: boolean }; release?: () => void; emit(): void; show(mode: Mode, projectId?: string): void; entryWorkspace: AccountEntryWorkspace; adminWorkspace: AccountAccessWorkspace; teacherWorkspace: TeacherProgramsWorkspace };
 type FixtureWindow = Window & { accountAccessFixture: Fixture };
+
+async function openAdvancedPermissions(page: Page) {
+  const panel = page.locator("#aa-advanced-permissions");
+  if (!(await panel.evaluate(element => (element as HTMLDetailsElement).open))) await panel.locator("summary").click();
+  await expect(panel).toHaveJSProperty("open", true);
+}
+async function expectContainedPage(page: Page) {
+  const layout = await page.evaluate(() => ({
+    viewport: innerWidth,
+    page: document.documentElement.scrollWidth,
+    overflow: Array.from(document.querySelectorAll<HTMLElement>(".account-access-workspace, .account-access-workspace *")).flatMap(element => {
+      const box = element.getBoundingClientRect();
+      return box.width && box.right > innerWidth + 1 ? [{ tag: element.tagName, id: element.id, classes: element.className, clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, right: Math.round(box.right) }] : [];
+    }).slice(0, 45),
+  }));
+  expect(layout.page, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
+}
 
 async function setup(page: Page, mode: Mode) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
@@ -17,6 +36,8 @@ async function setup(page: Page, mode: Mode) {
     const source = "/src/account-access-workspace.ts", model = "/src/account-access-model.ts";
     const { AccountEntryWorkspace, AccountAccessWorkspace, TeacherProgramsWorkspace } = await import(/* @vite-ignore */ source);
     const { emptyAccessPermissions, parseAccessCommand } = await import(/* @vite-ignore */ model);
+    const peopleModel = "/src/people-model.ts";
+    const { emptyPeopleData } = await import(/* @vite-ignore */ peopleModel);
     const all = emptyAccessPermissions(), teacher = emptyAccessPermissions(), staffPermissions = emptyAccessPermissions();
     for (const row of Object.values(all) as { read: boolean; write: boolean; delete: boolean }[]) row.read = row.write = row.delete = true;
     teacher.programs.read = teacher.enrollments.read = teacher.documents.read = true; staffPermissions.programs.read = true;
@@ -24,10 +45,12 @@ async function setup(page: Page, mode: Mode) {
     const entry: AccessEntry = { contractVersion: "account-access-1", actorId, institutions: [{ projectId: project, label: "SYNTHETIC_INSTITUTION", code: "synthetic" }], projects: mode === "entry" || mode === "disconnected" ? [] : [{ id: project, label: "SYNTHETIC_INSTITUTION", code: "synthetic", canManage: mode === "admin", mode: mode === "admin" ? "operator" : "instructor", permissions: mode === "admin" ? all : teacher, accountRevision: mode === "admin" ? 0 : 1, instructorId: mode === "admin" ? null : instructor }], requests: [] };
     const admin: AccessAdmin = { contractVersion: "account-access-1", projectId: project, institution: { code: "synthetic", label: "SYNTHETIC_INSTITUTION", enabled: true, revision: 2 }, requests: [{ id: requestId, projectId: project, userId: applicant, email: "synthetic-applicant@example.invalid", name: "SYNTHETIC_INSTRUCTOR", phone: "000-0000-0000", status: "pending", revision: 3, createdAt: "2026-11-12T00:00:00Z", candidateIds: [instructor] }], accounts: [{ userId: staff, email: "synthetic-staff@example.invalid", name: "SYNTHETIC_STAFF", kind: "staff", status: "active", instructorId: null, revision: 2, permissions: staffPermissions }], instructors: [{ id: instructor, name: "SYNTHETIC_INSTRUCTOR", phone: "000-0000-0000", revision: 4 }] };
     const programs: TeacherPrograms = { contractVersion: "teacher-programs-1", projectId: project, instructorId: instructor, instructorName: "SYNTHETIC_INSTRUCTOR", programs: [{ id: programId, revision: 2, data: { sourceId: "synthetic-source-program", title: "SYNTHETIC_ASSIGNED_PROGRAM", category: "SYNTHETIC_EDUCATION", academicYear: 2026, semester: 2, weekday: 1, startTime: "10:00", endTime: "11:00", room: "SYNTHETIC_ROOM", active: true, scheduleMode: "weekly", sessionDates: [], capacity: null, instructorName: "SYNTHETIC_INSTRUCTOR", notes: "" }, learners: [{ id: "96000000-0000-4000-8000-000000000001", institutionNumber: "SYNTHETIC-HSL-001", name: "SYNTHETIC_ASSIGNED_LEARNER", status: "active", enrollmentStatus: "active" }] }] };
+    const operationsState: OpsViewState = { phase: "ready", busy: false, message: "SYNTHETIC_PROGRAMS_READY", snapshot: { contractVersion: "operations-ledger-1", projectId: project, role: "operator", programs: programs.programs.map(row => ({ id: row.id, revision: row.revision, data: structuredClone(row.data), updatedAt: "2026-11-12T00:00:00Z", updatedBy: owner })), learners: [], enrollments: [], items: [], purchases: [], movements: [] } };
+    const peopleState: PeopleState = { phase: "ready", busy: false, message: "SYNTHETIC_DIRECTORY_READY", mutationOutcome: "none", snapshot: { contractVersion: "people-directory-1", projectId: project, people: [{ id: instructor, kind: "instructor", revision: 4, baseRevision: null, institutionNumber: null, data: { ...emptyPeopleData(), name: "SYNTHETIC_INSTRUCTOR", phone: "000-0000-0000" }, source: null, updatedAt: "2026-11-12T00:00:00Z", updatedBy: owner }], fields: [], assignments: [{ programId, instructorId: instructor, revision: 1, notes: "" }], imports: [] } };
     const state: AccessState = { phase: mode === "disconnected" ? "disconnected" : "ready", actorId: mode === "disconnected" ? null : actorId, entry: mode === "disconnected" ? null : structuredClone(entry), admin: mode === "admin" ? structuredClone(admin) : null, programs: mode === "teacher" ? structuredClone(programs) : null, busy: false, message: "SYNTHETIC_VERIFIED_SCOPE", mutationOutcome: "none" };
     const listeners = new Set<() => void>(), receipts = new Set<string>(), calls: Call[] = [], flags = { uncertain: false, conflict: false, hold: false };
     const emit = () => listeners.forEach(listener => listener());
-    const fixture = { state, entry, admin, programs, calls, flags, emit } as Fixture;
+    const fixture = { state, entry, admin, programs, operationsState, peopleState, calls, flags, emit } as Fixture;
     let currentMode = mode;
     const port = {
       state: () => structuredClone(state), subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
@@ -62,7 +85,8 @@ async function setup(page: Page, mode: Mode) {
         state.busy = false; state.phase = "ready"; state.entry = structuredClone(entry); state.admin = currentMode === "admin" ? structuredClone(admin) : null; state.programs = currentMode === "teacher" ? structuredClone(programs) : null; state.mutationOutcome = "saved"; state.message = "서버 저장을 확인했습니다."; delete state.pendingRequestId; emit(); return true;
       },
     };
-    const entryWorkspace = new AccountEntryWorkspace(port), adminWorkspace = new AccountAccessWorkspace(port), teacherWorkspace = new TeacherProgramsWorkspace(port), host = document.createElement("section");
+    const readPort = <T,>(value: T) => ({ state: () => structuredClone(value), subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); }, async refresh() { emit(); return true; } });
+    const entryWorkspace = new AccountEntryWorkspace(port), adminWorkspace = new AccountAccessWorkspace(port, { operations: readPort(operationsState), people: readPort(peopleState) }), teacherWorkspace = new TeacherProgramsWorkspace(port), host = document.createElement("section");
     document.body.replaceChildren(host);
     fixture.entryWorkspace = entryWorkspace; fixture.adminWorkspace = adminWorkspace; fixture.teacherWorkspace = teacherWorkspace;
     fixture.show = (next: Mode, scope = project) => {
@@ -94,12 +118,17 @@ test("an unconnected account submits only its own identity and preserves the exa
 
 test("approval requires one exact candidate and a deliberate operator identity check", async ({ page }) => {
   await setup(page, "admin"); const card = page.locator(`[data-aa-request="${requestId}"]`);
+  const originalURL = page.url();
+  await expect(card.locator(`[data-aa-instructor-detail="${instructor}"]`)).toContainText("SYNTHETIC_INSTRUCTOR");
+  await expect(card.locator(`[data-aa-instructor-detail="${instructor}"]`)).toContainText("000-0000-0000");
+  await expect(card.locator(`[data-aa-program="${programId}"]`)).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
   await expect(card.locator("[data-aa-approve]")).toBeDisabled();
   await card.locator("[data-aa-confirm]").check(); await expect(card.locator("[data-aa-approve]")).toBeEnabled();
   await card.locator("[data-aa-approve]").click();
   await expect(page.locator(`[data-aa-account="${applicant}"]`)).toContainText("강사");
   const call = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls[0]);
   expect(call.command).toEqual({ type: "approveLink", requestId, expectedRevision: 3, instructorId: instructor, expectedInstructorRevision: 4, expectedAccountRevision: 0 });
+  expect(page.url()).toBe(originalURL);
   await page.locator(`[data-aa-edit="${applicant}"]`).click();
   await expect(page.locator('[data-aa-permission="programs.write"]')).toBeDisabled();
   await expect(page.locator('[data-aa-permission="learners.read"]')).toBeDisabled();
@@ -109,6 +138,7 @@ test("approval requires one exact candidate and a deliberate operator identity c
 
 test("staff permissions show category dependencies and retain edits for CAS comparison", async ({ page }) => {
   await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await openAdvancedPermissions(page);
   await page.locator('[data-aa-permission="enrollments.write"]').check();
   await expect(page.locator('[data-aa-permission="enrollments.read"]')).toBeChecked();
   await expect(page.locator('[data-aa-permission="programs.read"]')).toBeChecked();
@@ -154,6 +184,7 @@ test("teacher view exposes assigned minimum roster and closes on link or project
 
 test("parent menu selection changes only supported child read permissions", async ({ page }) => {
   await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await openAdvancedPermissions(page);
   const education = page.locator('[data-aa-group-read="교육운영"]');
   await expect(education).toHaveJSProperty("indeterminate", true);
   await education.check();
@@ -171,4 +202,145 @@ test("a late confirmation does not restore an old actor or institution draft", a
   await page.locator("#ae-submit").click(); await expect(page.locator("#ae-submit")).toBeDisabled();
   await page.evaluate(() => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.entry.actorId = "91000000-0000-4000-8000-000000000004"; f.state.actorId = f.entry.actorId; f.state.entry = structuredClone(f.entry); f.state.busy = false; f.emit(); f.release?.(); });
   await expect(page.locator("#ae-name")).toHaveValue(""); await expect(page.getByText("SYNTHETIC_OLD_ACTOR")).toHaveCount(0);
+});
+
+test("pending request search and selection stay in the page and do not transfer identity confirmation", async ({ page }) => {
+  await setup(page, "admin");
+  const second = "94000000-0000-4000-8000-000000000002", originalURL = page.url();
+  await page.evaluate(second => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.admin.requests.push({ ...structuredClone(f.admin.requests[0]), id: second, userId: "91000000-0000-4000-8000-000000000004", email: "synthetic-second@example.invalid" });
+    f.state.admin = structuredClone(f.admin); f.emit();
+  }, second);
+  await page.locator(`[data-aa-request="${requestId}"] [data-aa-confirm]`).check();
+  await page.locator("#aa-request-search").fill("synthetic-second@example.invalid");
+  await page.locator(`[data-aa-open-request="${second}"]`).click();
+  const selected = page.locator(`[data-aa-request="${second}"]`);
+  await expect(selected).toContainText("synthetic-second@example.invalid");
+  await expect(selected.locator("[data-aa-confirm]")).not.toBeChecked();
+  await expect(selected.locator("[data-aa-approve]")).toBeDisabled();
+  await expect(page.locator(`[data-aa-request="${requestId}"]`)).toHaveCount(0);
+  await expect(page.locator("#aa-request-search")).toHaveValue("synthetic-second@example.invalid");
+  expect(page.url()).toBe(originalURL);
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+});
+
+test("candidate revision changes invalidate identity confirmation and directory views do not override ambiguous matches", async ({ page }, testInfo) => {
+  await setup(page, "admin");
+  await page.locator("[data-aa-confirm]").check();
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.admin.instructors[0].revision++;
+  });
+  await page.locator("[data-aa-directory-refresh]").click();
+  await expect(page.locator("[data-aa-confirm]")).not.toBeChecked();
+  await expect(page.locator("[data-aa-approve]")).toBeDisabled();
+  await page.screenshot({ path: `/tmp/access-review-${testInfo.project.name}.png`, fullPage: true });
+  const duplicate = "93000000-0000-4000-8000-000000000002";
+  await page.evaluate(duplicate => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.admin.instructors.push({ ...f.admin.instructors[0], id: duplicate });
+    f.admin.requests[0].candidateIds.push(duplicate);
+  }, duplicate);
+  await page.locator("[data-aa-directory-refresh]").click();
+  await expect(page.locator("[data-aa-confirm]")).toHaveCount(0);
+  await expect(page.locator("[data-aa-approve]")).toBeDisabled();
+  await page.locator("#aa-instructor-search").fill("SYNTHETIC_INSTRUCTOR");
+  await page.locator(`[data-aa-inspect="${instructor}"]`).click();
+  await expect(page.locator(`[data-aa-instructor-detail="${instructor}"]`)).toBeVisible();
+  await expect(page.locator("[data-aa-confirm]")).toHaveCount(0);
+  await expect(page.locator("[data-aa-approve]")).toBeDisabled();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+  await page.locator(".aa-rejection summary").click();
+  await page.locator("[data-aa-reject]").click();
+  await expect(page.locator("#aa-notice")).toContainText("반려 사유");
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+  await page.locator("[data-aa-reason]").fill("SYNTHETIC_DUPLICATE_IDENTITY_NEEDS_REVIEW");
+  await page.locator("[data-aa-reject]").click();
+  await expect(page.locator("[data-aa-request]")).toHaveCount(0);
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].command).toEqual({ type: "rejectLink", requestId, expectedRevision: 3, reason: "SYNTHETIC_DUPLICATE_IDENTITY_NEEDS_REVIEW" });
+});
+
+test("same-page programme context is hidden when either directory belongs to another project", async ({ page }) => {
+  await setup(page, "admin");
+  await expect(page.locator(`[data-aa-program="${programId}"]`)).toBeVisible();
+  await page.evaluate(otherProject => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.operationsState.snapshot!.projectId = otherProject; f.emit();
+  }, otherProject);
+  await expect(page.locator("[data-aa-program]")).toHaveCount(0);
+  await expect(page.getByText("SYNTHETIC_ASSIGNED_PROGRAM", { exact: true })).toHaveCount(0);
+  await page.evaluate(({ project, otherProject }) => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.operationsState.snapshot!.projectId = project; f.peopleState.snapshot!.projectId = otherProject; f.emit();
+  }, { project, otherProject });
+  await expect(page.locator("[data-aa-program]")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+});
+
+test("education and administration presets remain editable drafts until an explicit account save", async ({ page }, testInfo) => {
+  await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await page.locator('[data-aa-preset="education"]').focus();
+  await page.locator('[data-aa-preset="education"]').press("Enter");
+  await expect(page.locator('[data-aa-preset="education"]')).toBeFocused();
+  await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", false);
+  await expectContainedPage(page);
+  await page.locator(".aa-editor").screenshot({ path: `/tmp/access-presets-editor-${testInfo.project.name}.png` });
+  for (const category of ["programs", "learners", "enrollments"]) {
+    await expect(page.locator(`[data-aa-permission="${category}.read"]`)).toBeChecked();
+    await expect(page.locator(`[data-aa-permission="${category}.write"]`)).toBeChecked();
+  }
+  await expect(page.locator('[data-aa-permission="inventory.read"]')).not.toBeChecked();
+  for (const category of ["learners", "instructors"]) await expect(page.locator(`[data-aa-permission="${category}.delete"]`)).not.toBeChecked();
+  await expect(page.locator("#aa-permission-summary")).toContainText("교육팀");
+  await page.locator('[data-aa-preset="admin"]').click();
+  await expect(page.locator('[data-aa-preset="admin"]')).toBeFocused();
+  await expect(page.locator('[data-aa-permission="inventory.write"]')).toBeChecked();
+  for (const category of ["programs", "learners", "enrollments"]) await expect(page.locator(`[data-aa-permission="${category}.read"]`)).not.toBeChecked();
+  await expect(page.locator("#aa-permission-summary")).toContainText("행정팀");
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+  await page.locator('[data-aa-preset="education"]').click();
+  await openAdvancedPermissions(page);
+  await page.locator('[data-aa-permission="inventory.write"]').check();
+  await expect(page.locator('[data-aa-permission="inventory.read"]')).toBeChecked();
+  await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", true);
+  await expectContainedPage(page);
+  await page.screenshot({ path: `/tmp/access-presets-${testInfo.project.name}.png`, fullPage: true });
+  await page.locator("#aa-account-save").click();
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].command).toMatchObject({ type: "saveAccount", kind: "staff", instructorId: null, expectedRevision: 2, permissions: { programs: { read: true, write: true, delete: false }, learners: { read: true, write: true, delete: false }, enrollments: { read: true, write: true, delete: false }, instructors: { read: true, write: false, delete: false }, inventory: { read: true, write: true, delete: false }, documents: { read: true, write: false, delete: false } } });
+  if (testInfo.project.name === "mobile") expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("a teacher preset cannot convert the account or add profile and write permissions", async ({ page }) => {
+  await setup(page, "admin"); await page.locator("[data-aa-confirm]").check(); await page.locator("[data-aa-approve]").click();
+  await page.locator(`[data-aa-edit="${applicant}"]`).click();
+  await page.locator('[data-aa-preset="instructor"]').click();
+  await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", false);
+  for (const id of ["education", "admin"]) {
+    const incompatible = page.locator(`[data-aa-preset="${id}"]`);
+    if (await incompatible.count()) await expect(incompatible).toBeDisabled();
+  }
+  for (const category of ["programs", "enrollments", "documents"]) await expect(page.locator(`[data-aa-permission="${category}.read"]`)).toBeChecked();
+  await expect(page.locator('[data-aa-permission="learners.read"]')).not.toBeChecked();
+  await expect(page.locator('[data-aa-permission="programs.write"]')).toBeDisabled();
+  await page.locator("#aa-account-save").click();
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
+  expect(calls).toHaveLength(2);
+  expect(calls[1].command).toMatchObject({ type: "saveAccount", kind: "instructor", instructorId: instructor, expectedRevision: 1, permissions: { programs: { read: true, write: false, delete: false }, learners: { read: false, write: false, delete: false }, instructors: { read: false, write: false, delete: false } } });
+});
+
+test("an unknown preset save retries the original command and never applies a second role silently", async ({ page }) => {
+  await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await page.locator('[data-aa-preset="education"]').click();
+  await page.evaluate(() => { (window as unknown as FixtureWindow).accountAccessFixture.flags.uncertain = true; });
+  await page.locator("#aa-account-save").click(); await expect(page.locator("#aa-retry")).toBeVisible();
+  await expect(page.locator("[data-aa-preset]")).toHaveCount(0);
+  await page.locator("#aa-retry").click();
+  await expect(page.locator("#aa-account-form")).toHaveCount(0);
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
+  expect(calls).toHaveLength(2); expect(calls[0]).toEqual(calls[1]);
 });
