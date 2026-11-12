@@ -1,0 +1,53 @@
+.operator-access-workspace { --oa-green:#1c6e57; --oa-line:#d6e5de; margin:1.2rem 0; padding:1.25rem; border:1px solid var(--oa-line); border-top:4px solid var(--oa-green); border-radius:12px; background:#fff; color:#20434c; line-height:1.65; min-width:0; }
+.operator-access-workspace * { box-sizing:border-box; }
+.operator-access-workspace h2 { margin:0 0 .35rem; font-size:1.6rem; }
+.operator-access-workspace h3 { margin:0 0 .75rem; font-size:1.15rem; }
+.operator-access-workspace h4 { margin:0; font-size:1rem; overflow-wrap:anywhere; }
+.operator-access-workspace p { margin:.4rem 0 .8rem; overflow-wrap:anywhere; }
+.operator-access-workspace button { min-width:0; min-height:42px; padding:.55rem .85rem; border:1px solid #9cbab0; border-radius:7px; background:#fff; color:#215c4f; font:inherit; font-size:.9rem; font-weight:650; white-space:normal; overflow-wrap:anywhere; cursor:pointer; }
+.operator-access-workspace button.primary { color:#fff; background:var(--oa-green); border-color:var(--oa-green); }
+.operator-access-workspace button.danger { color:#8d392e; border-color:#c99b91; background:#fff8f5; }
+.operator-access-workspace button:disabled { opacity:.55; cursor:default; }
+.operator-access-workspace :focus-visible { outline:3px solid #326d8a; outline-offset:3px; }
+.operator-access-workspace .oa-heading,.operator-access-workspace .oa-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.7rem; min-width:0; }
+.operator-access-workspace .oa-heading { justify-content:space-between; }
+.operator-access-workspace .oa-heading>div { flex:1 1 280px; min-width:0; }
+.operator-access-workspace .oa-eyebrow { margin:0; color:#466f5e; font-size:.8rem; font-weight:750; letter-spacing:.04em; }
+.operator-access-workspace .oa-notice,.operator-access-workspace .oa-callout { padding:.85rem 1rem; border-left:4px solid #719c85; border-radius:3px 8px 8px 3px; background:#edf5ef; overflow-wrap:anywhere; }
+.operator-access-workspace .oa-scope { margin:1rem 0; padding:1rem; border:1px solid #c7ded4; border-radius:9px; background:#f2f8f4; }
+.operator-access-workspace .oa-scope ul { margin:.5rem 0; padding-left:1.3rem; }
+.operator-access-workspace .oa-scope p,.operator-access-workspace .oa-help,.operator-access-workspace small { color:#526f73; font-size:.85rem; }
+.operator-access-workspace .oa-card { margin:1rem 0 0; padding:1rem; border:1px solid var(--oa-line); border-radius:9px; min-width:0; }
+.operator-access-workspace .oa-empty { padding:1rem; border:1px dashed var(--oa-line); border-radius:8px; background:#f8fbf9; }
+.operator-access-workspace .oa-count { margin-left:.4rem; font-size:.85rem; font-weight:500; color:#526f73; }
+.operator-access-workspace .oa-table-scroll { position:relative; max-width:100%; overflow:auto; border:1px solid var(--oa-line); border-radius:8px; }
+.operator-access-workspace table { width:100%; min-width:580px; border-collapse:collapse; font-size:.9rem; }
+.operator-access-workspace caption { padding:.7rem; text-align:left; font-weight:700; }
+.operator-access-workspace thead { background:#edf5f0; }
+.operator-access-workspace th,.operator-access-workspace td { padding:.75rem; border-bottom:1px solid #e4ede8; text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+.operator-access-workspace td small,.operator-access-workspace th small { display:block; margin-top:.3rem; }
+.operator-access-workspace .oa-badge { display:inline-block; margin:.1rem .3rem; padding:.1rem .5rem; border-radius:20px; background:#e3f1e9; color:#215b49; font-size:.78rem; font-weight:700; }
+.operator-access-workspace .oa-id { margin-top:.35rem; font-size:.8rem; font-weight:400; }
+.operator-access-workspace summary { cursor:pointer; font-weight:650; }
+.operator-access-workspace code { display:block; max-width:100%; margin-top:.3rem; overflow-wrap:anywhere; font-size:.76rem; }
+.operator-access-workspace label { display:flex; flex-direction:column; gap:.35rem; min-width:0; font-size:.9rem; font-weight:650; }
+.operator-access-workspace input:not([type=checkbox]),.operator-access-workspace textarea { width:100%; min-width:0; min-height:42px; padding:.65rem; border:1px solid #a8beb5; border-radius:7px; background:#fff; color:#20434c; font:inherit; font-size:16px; }
+.operator-access-workspace textarea { resize:vertical; }
+.operator-access-workspace .oa-search { max-width:600px; }
+.operator-access-workspace .oa-candidates { display:grid; gap:.65rem; }
+.operator-access-workspace .oa-candidate { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; justify-content:space-between; padding:.9rem; border:1px solid var(--oa-line); border-radius:8px; background:#fbfdfb; min-width:0; }
+.operator-access-workspace .oa-candidate>div { flex:1 1 240px; min-width:0; }
+.operator-access-workspace .oa-candidate p { margin:.2rem 0; }
+.operator-access-workspace .oa-editor { scroll-margin-top:90px; border-color:#9dc6b4; }
+.operator-access-workspace .oa-target { padding:.9rem; border:1px solid var(--oa-line); border-radius:8px; background:#f7fbf8; overflow-wrap:anywhere; }
+.operator-access-workspace .oa-target p { margin:.3rem 0; }
+.operator-access-workspace .oa-effect { padding:.8rem 0; }
+.operator-access-workspace .oa-effect-danger { color:#873a30; }
+.operator-access-workspace fieldset { min-width:0; margin:1rem 0 0; padding:1rem; border:1px solid var(--oa-line); border-radius:8px; }
+.operator-access-workspace legend { padding:0 .35rem; font-size:.9rem; font-weight:700; }
+.operator-access-workspace .oa-check { display:flex; flex-direction:row; align-items:flex-start; gap:.65rem; margin:1rem 0; }
+.operator-access-workspace input[type=checkbox] { flex:0 0 20px; width:20px; height:20px; margin:.25rem 0 0; accent-color:var(--oa-green); }
+.operator-access-workspace .oa-check span { min-width:0; }
+.operator-access-workspace .oa-comparison { margin:1rem 0; padding:1rem; border:1px solid #bad6c8; border-radius:8px; background:#f4f9f5; }
+@media(max-width:650px) { .operator-access-workspace { padding:1rem .85rem; } .operator-access-workspace .oa-card { padding:.85rem; } .operator-access-workspace .oa-candidate { align-items:stretch; } .operator-access-workspace .oa-candidate>button { width:100%; } .operator-access-workspace fieldset { padding:.8rem; } }
+@media print { .operator-access-workspace button,.operator-access-workspace form { display:none!important; } }

@@ -25,4 +25,4 @@ PR #43과 #48을 함께 적용하는 통합 기준입니다. **연차·복무**(
 
 `npm run dev:collab`은 실제 DB 설정 없는 localhost 미리보기입니다. 계산·서식·PDF를 확인하고 합성 계정은 자동시험 안에서만 사용합니다. 실제 사용자 정보를 미리보기에 넣지 않습니다.
 
-통합 마이그레이션은 기존 `leave_service` 다음의 `20261111103122_leave_hourly_approvals.sql`과 `20261112090000_hr_leave_travel.sql`입니다. 적용 대상은 승인된 hwasun-admin-dev 하나이며, 기존 Site ID·주소·public 범위·프로젝트 자료를 보존합니다. 마이그레이션·네이티브 Sites 게시와 실계정 공동 사용 검증은 각각 [통합 검증 기록](quality/leave-travel-integration.md)에 구분합니다.
+통합 마이그레이션은 기존 `leave_service` 다음의 `20261111103122_leave_hourly_approvals.sql`과 `20261112034727_hr_leave_travel.sql`입니다. 적용 대상은 승인된 hwasun-admin-dev 하나이며, 기존 Site ID·주소·public 범위·프로젝트 자료를 보존합니다. 마이그레이션·네이티브 Sites 게시와 실계정 공동 사용 검증은 각각 [통합 검증 기록](quality/leave-travel-integration.md)에 구분합니다.
