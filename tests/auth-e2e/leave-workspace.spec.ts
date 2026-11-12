@@ -7,6 +7,20 @@ import { actors, educationOrigin, projects } from "./education-shared-fixture";
 // Synthetic service only: real main -> account/project -> v2 repository -> UI.
 test("main keeps fixed account fields, hourly same-date rows and nominated two-stage pending totals", async ({ page }) => {
   const docs = await mockDocuments(page, "developer");
+  const accountReads: string[] = [];
+  await page.route(`${educationOrigin}/rest/v1/rpc/portal_account_entry`, route => {
+    const request = route.request();
+    const token = request.headers().authorization?.replace(/^Bearer /i, "");
+    expect(request.method()).toBe("POST");
+    expect(token).toBeTruthy();
+    expect(JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub).toBe(actors.a);
+    expect(request.postDataJSON()).toEqual({ p_expected_actor_id: actors.a });
+    accountReads.push(actors.a);
+    // Collaboration membership grants no managed business account or operator role.
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      contractVersion: "account-access-1", actorId: actors.a, institutions: [], projects: [], requests: [],
+    }) });
+  });
   const stamp = "2026-11-11T01:00:00.000Z", grantId = "81000000-0000-4000-8000-000000000001";
   const profile = { userId: actors.a, displayName: "합성 연차 신청자", affiliation: "합성 소속", jobTitle: "합성 직원", hiredOn: "2024-01-01", defaultContact: "010-0000-0000", verified: true, revision: 1 };
   const applicant = { displayName: profile.displayName, affiliation: profile.affiliation, jobTitle: profile.jobTitle, hiredOn: profile.hiredOn };
@@ -92,5 +106,6 @@ test("main keeps fixed account fields, hourly same-date rows and nominated two-s
   await expect(december.locator("td").nth(3)).toContainText("0.25");
   await expect(table).not.toContainText("합성 개인 사유"); await expect(table).not.toContainText("010-1111-1111");
   expect(new Set(writes.map(row => row.operationId)).size).toBe(2);
+  expect(accountReads.length).toBeGreaterThan(0);
   expect(docs.portal.unexpected).toEqual([]); expect(docs.unexpected).toEqual([]); expect(errors).toEqual([]);
 });

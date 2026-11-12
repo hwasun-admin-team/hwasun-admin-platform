@@ -13,8 +13,10 @@
 
 통합 소스에서 typecheck·build·diff 검사가 통과했습니다. 단위/PGlite 총 709개 중 최초 병렬 실행에서 기존 membership-draft 1개가 15초 제한을 넘었고, 해당 파일 2개 집중 재검사에서 모두 통과했습니다. 협업 101개, Cloudflare 보호 29개, 인증 모의 흐름 97개가 통과했습니다. PC/모바일 전체 화면은 247개 통과·4개 보류·옛 출장 준비 화면 기준의 4개 실패였으며, 기준을 실제 신청서/원장으로 갱신한 두 파일을 함께 재검사하여 24개 모두 통과했습니다. HR 화면/입력·재확인 집중 8개와 실제 main의 연차/출장 인증 경유 2개도 통과했습니다.
 
-원격 적용 도구의 `leave_hourly_approvals` 확인 요청이 2분 내 승인되지 않아 두 번 만료되었습니다. `list_migrations`를 다시 확인해 두 신규 마이그레이션 모두 미적용임을 확인했습니다. 같은 작업을 다른 SQL 실행 경로·연결로 우회하지 않았습니다. DB 적용 확인이 필요하며 v2 클라이언트를 그 전에 게시하지 않습니다. 기존 연차 요청·인사정보·부여분은 각각 0건으로 집계만 확인했습니다.
+원격 적용 도구의 `leave_hourly_approvals` 확인 요청이 2분 내 승인되지 않아 두 번 만료되었습니다. `list_migrations`를 다시 확인해 두 신규 마이그레이션 모두 미적용임을 확인했습니다. 같은 작업을 다른 SQL 실행 경로·연결로 우회하지 않았습니다. 사용자가 확인창을 승인한 후 두 마이그레이션을 순서대로 적용했습니다. 원격 ledger는 `20261112034715_leave_hourly_approvals`, `20261112034727_hr_leave_travel`입니다. 기존 연차 요청·인사정보·부여분은 각각 0건으로 집계만 확인했습니다.
 
-기존 Sites는 public·버전 22이며 새 게시를 시작하지 않았습니다. 복구 기준은 saved version `appgprj_6ae94f0251048191b9645ccf5f5eca2d~appgver_7b726a1a2f288191be0736efed2df34d`, source `94295353e1c7bdff60be35504236170c9aecae0f`입니다. 이후 실제 GitHub 통합 SHA·원격 적용·Sites saved version/deployment는 최종 보고/PR에 기록하며 준비와 게시 성공을 구분합니다.
+새 테이블 9개의 RLS, anon RPC 실행 차단과 제한된 NOLOGIN/NOBYPASSRLS executor 소유권을 확인했고 합성 비회원의 연차/HR 읽기 RPC 거절을 원격에서 재검사했습니다. Security advisor의 [authenticated SECURITY DEFINER 경고](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable) 3건은 인증된 업무용 HR RPC에 대한 의도된 노출입니다. 각 호출의 actor/member/담당 권한 검사와 제한 executor를 유지합니다. 기존 유출 비밀번호 보호 경고는 이번 변경 전에도 있었습니다.
+
+이 검증 소스를 준비한 시점의 Sites는 public·버전 22이며 아직 새 게시를 시작하지 않았습니다. 복구 기준은 saved version `appgprj_6ae94f0251048191b9645ccf5f5eca2d~appgver_7b726a1a2f288191be0736efed2df34d`, source `94295353e1c7bdff60be35504236170c9aecae0f`입니다. 이후 실제 GitHub 통합 SHA·원격 적용·Sites saved version/deployment는 최종 보고/PR에 기록하며 준비와 게시 성공을 구분합니다.
 
 실계정 3인 순차 결재·실제 사용자 출장 공동 사용, 실제 PostgreSQL 동시 세션 시험은 미실시입니다. 배포 후 기존 담당자 초기화·직원 정보와 결재선 지정은 서버가 허용한 운영 화면에서 수행해야 합니다. 실제 계정·직원 정보·개인 문서·배포 인증값은 소스나 시험에 넣지 않습니다.
