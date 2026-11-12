@@ -1,0 +1,192 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { SmartInventoryPort, SmartInventoryWorkspace } from "../../src/smart-inventory-workspace";
+import type { InventoryCommand, InventoryReceipt, InventorySnapshot } from "../../src/smart-inventory-types";
+import type { InventoryLabelInput } from "../../src/inventory-label-pdf";
+import type { OpsScope, OpsWorkspacePort } from "../../src/operations-types";
+
+const project = "a1000000-0000-4000-8000-000000000001";
+const item = "a2000000-0000-4000-8000-000000000001";
+const recipient = "a3000000-0000-4000-8000-000000000001";
+const token = "a4000000-0000-4000-8000-000000000001";
+const itemQR = `hwasun:inventory:v1:item:${project}:${item}`;
+const recipientQR = `hwasun:inventory:v1:recipient:${project}:${token}`;
+type Harness = {
+  workspace: SmartInventoryWorkspace; service: SmartInventoryPort; snapshot: InventorySnapshot;
+  state: ReturnType<SmartInventoryPort["state"]>; scope: OpsScope | null; access: boolean;
+  calls: { command: InventoryCommand; requestId: string }[]; pdfs: InventoryLabelInput[][];
+  flags: { hold: boolean; uncertain: boolean; pdfError: boolean };
+  connects: number; resumes: number; starts: number; stops: number;
+  emit(): void; release?: () => void;
+};
+type HarnessWindow = Window & { inventoryHarness: Harness };
+
+async function setup(page: Page) {
+  await page.route("**/smart-inventory-harness", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><html lang='ko'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>합성 재고 검사</title></head><body style='margin:12px;background:#f7f8f4'></body></html>" }));
+  await page.goto("/smart-inventory-harness");
+  await page.evaluate(async ({ project, item, recipient, token }) => {
+    const path = "/src/smart-inventory-workspace.tsx";
+    const { SmartInventoryWorkspace } = await import(/* @vite-ignore */ path);
+    const actor = "a5000000-0000-4000-8000-000000000001", purchase = "a6000000-0000-4000-8000-000000000001";
+    const record = <D,>(id: string, data: D, revision = 1) => ({ id, data, revision, updatedAt: "2026-11-12T00:00:00Z", updatedBy: actor });
+    const stockItem = record(item, { name: "SYNTHETIC_용지", spec: "A4 80g", unit: "권", kind: "consumable" as const, location: "SYNTHETIC_선반", minimumQuantity: 2, active: true, notes: "" });
+    const original = record(purchase, { date: "2026-11-11", vendor: "SYNTHETIC_거래처", documentType: "manual" as const, evidenceId: null, reference: "SYNTHETIC_원본", notes: "", lines: [{ itemId: item, quantity: 10, unitPrice: 1000 }] });
+    const snapshot: InventorySnapshot = { contractVersion: "smart-inventory-1", projectId: project, actorId: actor, revision: 1, permissions: { read: true, write: true, recipients: true }, itemMetadata: [{ itemId: item, category: "사무용품" }], recipients: [{ id: recipient, name: "SYNTHETIC_수령인", institutionNumber: "HSL-SYNTHETIC-1", qrToken: token, qrRevision: 1 }], transactions: [{ entity: "purchase", record: original, voided: false, priceKnown: [true] }], events: [], operations: { contractVersion: "operations-ledger-1", projectId: project, role: "operator", programs: [], enrollments: [], learners: [record(recipient, { name: "SYNTHETIC_수령인", institutionNumber: "HSL-SYNTHETIC-1", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" })], items: [stockItem], purchases: [original], movements: [] } };
+    const state: Harness["state"] = { phase: "ready", snapshot: structuredClone(snapshot), busy: false, resolving: false, message: "합성 검증 원장", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null, live: "live" };
+    const listeners = new Set<() => void>(), receipts = new Map<string, InventoryReceipt>();
+    let frozen: { command: InventoryCommand; requestId: string } | null = null;
+    const fixture = { snapshot, state, scope: { userId: actor, projectId: project }, access: true, calls: [], pdfs: [], flags: { hold: false, uncertain: false, pdfError: false }, connects: 0, resumes: 0, starts: 0, stops: 0 } as unknown as Harness;
+    const emit = fixture.emit = () => listeners.forEach(listener => listener());
+    function saved(command: InventoryCommand, requestId: string): InventoryReceipt {
+      if (receipts.has(requestId)) return receipts.get(requestId)!;
+      let id = "id" in command ? command.id : recipient, entity: InventoryReceipt["entity"] = "item", revision = 1;
+      if (command.type === "receive") {
+        for (const line of command.lines) if (line.item) { snapshot.operations.items.push(record(line.itemId, line.item)); snapshot.itemMetadata.push({ itemId: line.itemId, category: line.category }); }
+        const row = record(command.id, { date: command.date, vendor: command.vendor, documentType: command.documentType, evidenceId: command.evidenceId, reference: command.reference, notes: command.notes, lines: command.lines.map(line => ({ itemId: line.itemId, quantity: line.quantity, unitPrice: line.unitPrice ?? 0 })) });
+        snapshot.operations.purchases.push(row); snapshot.transactions.push({ entity: "purchase", record: row, voided: false, priceKnown: command.lines.map(line => line.unitPrice !== null) }); entity = "purchase";
+      } else if (command.type === "dispatch") {
+        const row = record(command.id, { date: command.date, itemId: command.itemId, learnerId: recipient, kind: "issue" as const, quantity: command.quantity, reason: command.reason });
+        snapshot.operations.movements.push(row); snapshot.transactions.push({ entity: "movement", record: row, voided: false }); entity = "movement";
+      } else if (command.type === "cancel" || command.type === "correctQuantity") {
+        const row = snapshot.transactions.find(row => row.entity === command.entity && row.record.id === command.id)!;
+        entity = command.entity; revision = ++row.record.revision;
+        if (command.type === "cancel") row.voided = true;
+        else if (row.entity === "purchase") row.record.data.lines[command.lineIndex!].quantity = command.quantity;
+        else row.record.data.quantity = command.quantity;
+        snapshot.operations.purchases = snapshot.transactions.filter((row): row is Extract<typeof row, { entity: "purchase" }> => row.entity === "purchase" && !row.voided).map(row => row.record);
+        snapshot.operations.movements = snapshot.transactions.filter((row): row is Extract<typeof row, { entity: "movement" }> => row.entity === "movement" && !row.voided).map(row => row.record);
+      } else if (command.type === "saveMovement") {
+        const row = record(command.id, command.data); snapshot.operations.movements.push(row); snapshot.transactions.push({ entity: "movement", record: row, voided: false }); entity = "movement";
+      }
+      snapshot.revision++;
+      const receipt: InventoryReceipt = { contractVersion: "smart-inventory-1", projectId: snapshot.projectId, actorId: actor, entity, id, revision, requestId, qrToken: null };
+      receipts.set(requestId, receipt); return receipt;
+    }
+    const service: SmartInventoryPort = {
+      state: () => structuredClone(state), subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      connect(scope) { fixture.connects++; fixture.scope = scope; snapshot.projectId = scope.projectId; snapshot.operations.projectId = scope.projectId; state.phase = "ready"; state.snapshot = structuredClone(snapshot); state.live = "live"; emit(); },
+      suspend() { state.phase = "loading"; state.snapshot = null; state.live = "paused"; emit(); },
+      disconnect() { frozen = null; state.phase = "disconnected"; state.snapshot = null; state.pendingRequestId = null; state.mutationOutcome = "none"; emit(); },
+      pause() { state.live = "paused"; emit(); }, resume() { fixture.resumes++; state.live = "live"; },
+      async refresh() { state.phase = "ready"; state.snapshot = structuredClone(snapshot); emit(); return true; },
+      async command(command, requestId = crypto.randomUUID()) {
+        fixture.calls.push({ command: structuredClone(command), requestId }); state.busy = true; emit();
+        if (fixture.flags.hold) { fixture.flags.hold = false; await new Promise<void>(resolve => { fixture.release = resolve; }); }
+        const receipt = saved(command, requestId); state.busy = false;
+        if (fixture.flags.uncertain) { fixture.flags.uncertain = false; frozen = { command: structuredClone(command), requestId }; state.phase = "unavailable"; state.snapshot = null; state.mutationOutcome = "uncertain"; state.pendingRequestId = requestId; state.message = "저장 결과 확인 필요"; emit(); return false; }
+        frozen = null; state.phase = "ready"; state.snapshot = structuredClone(snapshot); state.mutationOutcome = "saved"; state.pendingRequestId = null; state.lastReceipt = receipt; state.message = "저장 확인"; emit(); return true;
+      },
+      async retry() { return frozen ? service.command(frozen.command, frozen.requestId) : false; },
+      async resolve(value) { const code = value.split(":"); const kind = code[3]; return kind === "item" ? { contractVersion: "smart-inventory-1", projectId: snapshot.projectId, actorId: actor, kind: "item", item: structuredClone(snapshot.operations.items[0]), category: "사무용품", stock: snapshot.operations.purchases.reduce((sum, row) => sum + row.data.lines.filter(line => line.itemId === item).reduce((total, line) => total + line.quantity, 0), 0) - snapshot.operations.movements.reduce((sum, row) => sum + row.data.quantity, 0) } : { contractVersion: "smart-inventory-1", projectId: snapshot.projectId, actorId: actor, kind: "recipient", recipient: structuredClone(snapshot.recipients[0]) }; },
+      get hasPendingWork() { return state.busy || !!state.pendingRequestId; },
+    };
+    const port: OpsWorkspacePort = { state: () => ({ phase: "disconnected", snapshot: null, busy: false, message: "Legacy route unused" }), subscribe: () => () => {}, refresh: async () => false, execute: async () => false };
+    const root = document.createElement("section"); root.id = "operations-inventory"; root.className = "smart-inventory"; document.body.replaceChildren(root);
+    const workspace = new SmartInventoryWorkspace(port, { smart: service, scope: () => fixture.scope, accessReady: () => fixture.access, ocr: { recognize: async () => ({ date: "2026-11-12", vendor: "SYNTHETIC_OCR", reference: "", rawText: "SYNTHETIC_PRIVATE_OCR", warnings: [], lines: [{ name: "SYNTHETIC_OCR물품", spec: "10mm", unit: "개", quantity: null, unitPrice: null, raw: "SYNTHETIC_PRIVATE_OCR" }] }) }, cameraFactory: () => ({ async start(_video: HTMLVideoElement, _decoded: (value: string) => void, status?: (value: { phase: "scanning"; message: string }) => void) { fixture.starts++; status?.({ phase: "scanning", message: "합성 카메라" }); }, stop() { fixture.stops++; } }), downloadLabels: async (labels: InventoryLabelInput[], options?: { signal?: AbortSignal }) => { if (fixture.flags.pdfError) throw new Error("SYNTHETIC_PDF_FAILURE"); if (!options?.signal?.aborted) fixture.pdfs.push(structuredClone(labels)); } });
+    Object.assign(fixture, { workspace, service }); (window as unknown as HarnessWindow).inventoryHarness = fixture; workspace.mount(root);
+  }, { project, item, recipient, token });
+  await expect(page.locator(".si-stats")).toBeVisible();
+}
+async function scan(page: Page, code: string, kind: "물품" | "수령인") {
+  await page.locator(".si-manual-qr").evaluate(node => { (node as HTMLDetailsElement).open = true; });
+  await page.getByLabel(`${kind} QR 내용`, { exact: true }).fill(code);
+  await page.getByRole("button", { name: "QR 내용 확인", exact: true }).click();
+}
+
+test("smart snapshot renders independently of the legacy port, with keyboard tabs and contained mobile table", async ({ page }) => {
+  await setup(page);
+  await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
+  await page.locator("#si-tab-items").focus();
+  await page.keyboard.press("End");
+  await expect(page.locator("#si-tab-history")).toBeFocused();
+  await expect(page.locator("#si-tab-history")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Home");
+  await expect(page.locator("#si-tab-items")).toBeFocused();
+  await page.screenshot({ path: "/tmp/smart-inventory-" + test.info().project.name + ".png", fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("reviewed intake waits for atomic acknowledgement and keeps committed labels when PDF fails", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-receive").click();
+  await page.getByText("Excel 표·CSV 붙여 넣기", { exact: true }).click();
+  await page.locator("#oi-sheet-text").fill("분류,물품명,규격,수량,취득일,단위,단가\n사무용품,SYNTHETIC_가위,20cm,3,2026-11-12,개,\n소모품,SYNTHETIC_테이프,10mm,2,2026-11-12,개,500");
+  await page.locator("#oi-apply-sheet").click();
+  await expect(page.locator(".si-receipt-line")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "입고 확정 · A4 라벨 받기" })).toBeDisabled();
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
+  await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.flags.hold = true; h.flags.pdfError = true; });
+  await page.locator("#oi-purchase-confirm").check();
+  await page.getByRole("button", { name: "입고 확정 · A4 라벨 받기" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls.length)).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs)).toEqual([]);
+  await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.release?.());
+  await expect(page.locator("#si-notice")).toContainText("입고는 저장됐지만 PDF를 받지 못했습니다");
+  const call = await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls[0].command);
+  expect(call).toMatchObject({ type: "receive", date: "2026-11-12", lines: [{ quantity: 3, unitPrice: null }, { quantity: 2, unitPrice: 500 }] });
+  await page.evaluate(() => { (window as unknown as HarnessWindow).inventoryHarness.flags.pdfError = false; });
+  await page.getByRole("button", { name: "방금 입고 라벨 다시 받기" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs.length)).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls.length)).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs[0].map(label => ({ quantity: label.quantity, acquiredOn: label.acquiredOn })))).toEqual([{ quantity: 3, acquiredOn: "2026-11-12" }, { quantity: 2, acquiredOn: "2026-11-12" }]);
+});
+
+test("private OCR draft hides during same-scope recheck, restores, then purges on a real project change", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-receive").click();
+  await page.locator("#oi-receipt-file").setInputFiles({ name: "SYNTHETIC_PRIVATE_RECEIPT.png", mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71]) });
+  await page.locator("#oi-run-ocr").click();
+  await page.getByLabel("물품명", { exact: true }).fill("SYNTHETIC_PRIVATE_DRAFT");
+  await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.access = false; h.workspace.refreshPermissions(); });
+  await expect(page.locator(".si-gate")).toBeVisible();
+  expect(await page.locator("body").innerText()).not.toContain("SYNTHETIC_PRIVATE");
+  const connects = await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.connects);
+  await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.workspace.refreshPermissions());
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.connects)).toBe(connects);
+  await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.access = true; h.workspace.refreshPermissions(); });
+  await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("SYNTHETIC_PRIVATE_DRAFT");
+  await expect(page.locator(".si-upload")).toContainText("SYNTHETIC_PRIVATE_RECEIPT.png");
+  await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.scope = { ...h.scope!, projectId: "a1000000-0000-4000-8000-000000000002" }; h.workspace.refreshPermissions(); });
+  await page.locator("#si-tab-receive").click();
+  await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("");
+  expect(await page.locator("body").innerText()).not.toContain("SYNTHETIC_PRIVATE");
+});
+
+test("item-to-recipient scan freezes one uncertain dispatch through recheck and retries the same request", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-scan").click();
+  await scan(page, itemQR.replace(project, "a1000000-0000-4000-8000-000000000002"), "물품");
+  await expect(page.locator("#si-notice")).toContainText("다른 프로젝트");
+  await scan(page, itemQR, "물품");
+  await expect(page.locator(".si-live-stock")).toContainText("10");
+  await page.locator("#si-dispatch-quantity").fill("3");
+  await page.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+  await page.evaluate(() => { (window as unknown as HarnessWindow).inventoryHarness.flags.uncertain = true; });
+  await scan(page, recipientQR, "수령인");
+  await expect(page.locator(".si-gate")).toBeVisible();
+  await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.access = false; h.workspace.refreshPermissions(); h.access = true; h.workspace.refreshPermissions(); });
+  await expect(page.getByRole("button", { name: "같은 요청 결과 다시 확인" })).toBeVisible();
+  await page.getByRole("button", { name: "같은 요청 결과 다시 확인" }).click();
+  await expect(page.locator(".si-done")).toContainText("배부 완료");
+  const calls = await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls);
+  expect(calls).toHaveLength(2); expect(calls[0]).toEqual(calls[1]);
+  expect(calls[0].command).toMatchObject({ type: "dispatch", itemId: item, recipientToken: token, quantity: 3 });
+  await page.getByRole("button", { name: "방금 배부 취소·재고 원복" }).click();
+  await expect(page.locator(".si-done")).toContainText("배부 취소·재고 원복 완료");
+  await page.locator("#si-tab-items").click();
+  await expect(page.locator(".si-table-wrap")).toContainText("10 권");
+});
+
+test("off-route permission refresh never resumes inventory and read-only permission disables writes", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-scan").click();
+  await page.getByRole("button", { name: "카메라로 물품 스캔" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.starts)).toBe(1);
+  await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.workspace.leave(); });
+  const before = await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; return { connects: h.connects, resumes: h.resumes }; });
+  await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.workspace.refreshPermissions());
+  expect(await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; return { connects: h.connects, resumes: h.resumes }; })).toEqual(before);
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.stops)).toBeGreaterThan(0);
+  await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.snapshot.permissions.write = false; h.state.snapshot = structuredClone(h.snapshot); h.workspace.mount(document.querySelector("#operations-inventory")!); });
+  await expect(page.locator("#oi-new-item")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "카메라로 물품 스캔" })).toBeDisabled();
+});

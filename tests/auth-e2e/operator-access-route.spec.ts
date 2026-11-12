@@ -203,6 +203,9 @@ for (const mobile of [false, true]) {
     await expect(page.locator("[data-oa-operator], [data-oa-candidate]")).toHaveCount(0);
     expect(api.legacyRoles.get(operatorRouteIds.legacy)).toBe("developer");
     expect(api.entryResponses.filter(row => row.actorId === operatorRouteIds.legacy).at(-1)?.projects).toEqual([]);
+    // The account RPC's post-response user verification must also finish before
+    // the single focus event; the production guard skips refresh while busy.
+    await expect(page.locator("#ae-refresh")).toBeEnabled();
     api.appointLegacy();
     await freshAccess(page, "focus");
     await expect(page.locator(".auth-panel")).toContainText("전체 관리자");
@@ -236,6 +239,7 @@ for (const mobile of [false, true]) {
       await goTo(page, "구매·물품");
       await expect(page.locator("#operations-inventory")).toContainText("SYNTHETIC_LOAN_ITEM");
       await expect(page.locator("#oi-new-item")).toBeEnabled();
+      expect(api.reads.some(row => row.kind === "portal_inventory_read_v1" && row.actor === ids.staff && row.projectId === ids.project)).toBe(true);
       await openPermissions(page);
       await expect(operator(page, ids.staff)).toBeVisible();
       await expect(partialAccount(page, ids.staff)).toHaveCount(0);

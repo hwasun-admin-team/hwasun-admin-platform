@@ -1,0 +1,64 @@
+import { expect, it } from "vitest";
+import { stockQuantity } from "../src/operations-model";
+import { encodeInventoryItemQR, encodeInventoryRecipientQR, inventoryKnownAmount, parseInventoryCommand, parseInventoryQR, parseInventoryReceipt, parseInventoryResolve, parseInventorySnapshot } from "../src/smart-inventory-model";
+import { actor, at, command, item, itemId, itemRecord, itemResolution, learnerId, movementId, projectId, purchaseId, receipt, requestId, scope, snapshot, token } from "./smart-inventory-fixtures";
+
+it("accepts opaque project-bound QR codes and scopes old item labels without accepting bare IDs or recipient confusion", () => {
+  expect(parseInventoryQR(encodeInventoryItemQR(projectId, itemId), projectId, "item")).toEqual({ kind: "item", projectId, value: itemId, legacy: false });
+  expect(parseInventoryQR(encodeInventoryRecipientQR(projectId, token), projectId, "recipient")).toMatchObject({ kind: "recipient", value: token });
+  expect(parseInventoryQR(`hwasun:item:${itemId}`, projectId)).toEqual({ kind: "item", projectId, value: itemId, legacy: true });
+  expect(() => parseInventoryQR(encodeInventoryItemQR(actor, itemId), projectId)).toThrow("다른 프로젝트");
+  expect(() => parseInventoryQR(encodeInventoryItemQR(projectId, itemId), projectId, "recipient")).toThrow("수령인 QR");
+  for (const invalid of [itemId, `https://example.test/${itemId}`, `hwasun:item:${itemId}:extra`, "x".repeat(257)]) expect(() => parseInventoryQR(invalid, projectId)).toThrow();
+});
+
+it("clones exact commands, rejects authority injection and unsafe quantities, and preserves unknown prices separately from zero", () => {
+  const original = command(); const parsed = parseInventoryCommand(original);
+  if (original.type === "saveItem") original.data.name = "mutated after click";
+  expect(parsed).toMatchObject({ data: { name: "시험용 장갑" } });
+  expect(() => parseInventoryCommand({ ...command(), canAdminister: true })).toThrow();
+  const receive = { type: "receive", id: purchaseId, date: "2026-11-12", vendor: "", documentType: "manual", evidenceId: null, reference: "", notes: "", lines: [{ itemId, expectedItemRevision: 0, item: item(), category: "", quantity: 2, unitPrice: null }] };
+  expect(parseInventoryCommand(receive)).toMatchObject({ lines: [{ unitPrice: null, category: "" }] });
+  for (const quantity of [0, 1.5, 1000001, Number.MAX_SAFE_INTEGER]) expect(() => parseInventoryCommand({ ...receive, lines: [{ ...receive.lines[0], quantity }] })).toThrow();
+  expect(() => parseInventoryCommand({ ...receive, lines: [{ ...receive.lines[0], quantity: 1000000, unitPrice: 10000000000 }] })).toThrow();
+});
+
+it("binds snapshot, resolution and acknowledgement actor/project/target/revision instead of trusting lookalike replies", () => {
+  expect(parseInventorySnapshot(snapshot(), scope)).toEqual(snapshot());
+  expect(() => parseInventorySnapshot({ ...snapshot(), actorId: itemId }, scope)).toThrow();
+  expect(() => parseInventorySnapshot({ ...snapshot(), projectId: itemId }, scope)).toThrow();
+  expect(() => parseInventorySnapshot({ ...snapshot(), privateRows: [] }, scope)).toThrow();
+  expect(parseInventoryReceipt(receipt(), scope, requestId, command())).toEqual(receipt());
+  for (const changes of [{ revision: 99 }, { requestId: actor }, { actorId: itemId }, { id: learnerId }, { qrToken: token }]) expect(() => parseInventoryReceipt({ ...receipt(), ...changes }, scope, requestId, command())).toThrow();
+  expect(parseInventoryResolve(itemResolution(), scope, { kind: "item", projectId, value: itemId, legacy: false })).toEqual(itemResolution());
+  expect(() => parseInventoryResolve(itemResolution(), scope, { kind: "item", projectId, value: learnerId, legacy: false })).toThrow();
+});
+
+it("allows sanitized recipients-only data and rejects contact or unrelated program leaks", () => {
+  const result = snapshot(); result.permissions.recipients = false;
+  result.operations.learners.push({ id: learnerId, revision: 1, updatedAt: at, updatedBy: actor, data: { institutionNumber: "", name: "수령인", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" } });
+  expect(parseInventorySnapshot(result, scope).operations.learners[0].data.institutionNumber).toBe("");
+  result.operations.learners[0].data.name = "접근 불가 이름";
+  expect(() => parseInventorySnapshot(result, scope)).toThrow();
+  result.operations.learners[0].data.name = "수령인"; result.operations.learners[0].data.phone = "010-0000-0000";
+  expect(() => parseInventorySnapshot(result, scope)).toThrow();
+});
+
+it("calculates corrected current records and excludes canceled transactions while reporting unknown-price lines", () => {
+  const result = snapshot(); result.operations.items.push(itemRecord()); result.itemMetadata.push({ itemId, category: "" });
+  const purchase = { id: purchaseId, revision: 2, updatedAt: at, updatedBy: actor, data: { date: "2026-11-12", vendor: "", documentType: "manual" as const, evidenceId: null, reference: "", notes: "", lines: [{ itemId, quantity: 8, unitPrice: 0 }, { itemId, quantity: 2, unitPrice: 0 }, { itemId, quantity: 3, unitPrice: 100 }] } };
+  result.operations.purchases.push(purchase); result.transactions.push({ entity: "purchase", record: purchase, voided: false, priceKnown: [false, true, true] });
+  const canceled = { id: movementId, revision: 2, updatedAt: at, updatedBy: actor, data: { date: "2026-11-12", itemId, learnerId: null, kind: "adjust" as const, quantity: -2, reason: "합성 시험 취소" } };
+  result.transactions.push({ entity: "movement", record: canceled, voided: true });
+  const parsed = parseInventorySnapshot(result, scope);
+  expect(stockQuantity(parsed.operations, itemId)).toBe(13);
+  expect(inventoryKnownAmount(parsed)).toEqual({ amount: 300, unknownLines: 1 });
+  result.operations.movements.push(canceled); expect(() => parseInventorySnapshot(result, scope)).toThrow("취소 상태");
+});
+
+it("preserves multiple audit entries in one receipt request but rejects duplicate event identities", () => {
+  const result = snapshot(); const event = { requestId, entity: "item" as const, id: itemId, revision: 1, action: "receive", actorId: actor, at, reason: "입고" };
+  result.events.push(event, { ...event, entity: "purchase", id: purchaseId });
+  expect(parseInventorySnapshot(result, scope).events).toHaveLength(2);
+  result.events.push(event); expect(() => parseInventorySnapshot(result, scope)).toThrow("중복");
+});
