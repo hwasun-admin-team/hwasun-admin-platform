@@ -1,5 +1,6 @@
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { test, expect, type Page } from "@playwright/test";
+import { accessCategories, type AccessAdmin, type AccessEntry, type AccessPermissions } from "../../src/account-access-types";
 const origin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
 const ids = {
   a: "00000000-0000-4000-8000-000000000001",
@@ -74,6 +75,14 @@ async function mock(
       return ok(session(active));
     }
     if (path === "/auth/v1/user") return ok(user(active));
+    if (path === "/rest/v1/rpc/portal_account_entry") {
+      const body = route.request().postDataJSON();
+      const token = route.request().headers().authorization?.replace(/^Bearer /i, "");
+      expect(JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub).toBe(ids[active]);
+      expect(body).toEqual({ p_expected_actor_id: ids[active] });
+      // Legacy collaboration membership does not grant a managed business account.
+      return ok({ contractVersion: "account-access-1", actorId: ids[active], institutions: [], projects: [], requests: [] });
+    }
     if (path === "/auth/v1/logout")
       return failLogout
         ? ok({ message: "offline fixture" }, 500)
@@ -323,7 +332,7 @@ test("mock nonmember account remains signed in with clear denial and logout", as
   const api = await mock(page);
   await page.goto("/?view=account");
   await login(page, "n@example.invalid");
-  await expect(page.locator("#notice")).toContainText("회원 권한이 없습니다");
+  await expect(page.locator("#notice")).toContainText("참여 승인 대기");
   await expect(
     page.getByRole("button", { name: "로그아웃", exact: true }),
   ).toBeEnabled();
@@ -403,7 +412,7 @@ for (const failure of ["service", "network"] as const)
       { timeout: 15000 },
     );
     await expect(page.locator("#notice")).not.toContainText(
-      "회원 권한이 없습니다",
+      "참여 승인 대기",
     );
     await expect(page.locator("body")).not.toContainText(
       "internal-query-detail",
@@ -1146,21 +1155,51 @@ for (const mobile of [false, true]) {
   });
 }
 
-test('verified coordinator sees scoped permission screen without mutation controls', async ({ page }) => {
-  await mock(page);
+test('verified coordinator loads checked account management for its current project only', async ({ page }) => {
+  const api = await mock(page);
+  const projectId = '10000000-0000-4000-8000-000000000001';
+  const permissions = Object.fromEntries(accessCategories.map(category => [category, { read: true, write: true, delete: true }])) as AccessPermissions;
+  const entry: AccessEntry = {
+    contractVersion: 'account-access-1', actorId: ids.a, institutions: [], requests: [],
+    projects: [{ id: projectId, label: 'SCOPED_OPERATOR_PROJECT', code: '', canManage: true, mode: 'operator', permissions, accountRevision: 0, instructorId: null }],
+  };
+  const admin: AccessAdmin = { contractVersion: 'account-access-1', projectId, institution: null, requests: [], accounts: [], instructors: [] };
+  const adminReads: string[] = [], commands: unknown[] = [];
   await page.route(`${origin}/rest/v1/portal_memberships*`, route => route.fulfill({
-    contentType: 'application/json', body: JSON.stringify([{project_id:'a-one',role:'coordinator'}])
+    contentType: 'application/json', body: JSON.stringify([{project_id:projectId,role:'coordinator'}])
   }));
+  await page.route(`${origin}/rest/v1/portal_projects*`, route => {
+    expect(new URL(route.request().url()).searchParams.get('id')).toBe(`in.(${projectId})`);
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ id: projectId, name: 'SCOPED_OPERATOR_PROJECT' }]) });
+  });
+  await page.route(`${origin}/rest/v1/portal_tasks*`, route => route.fulfill({ contentType: 'application/json', body: '[]' }));
+  // Foundation operator status is independently checked, not inferred from a legacy role.
+  await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
+    expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a });
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(entry) });
+  });
+  await page.route(`${origin}/rest/v1/rpc/portal_account_admin`, route => {
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a });
+    adminReads.push(projectId);
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(admin) });
+  });
+  await page.route(`${origin}/rest/v1/rpc/portal_account_command`, route => {
+    commands.push(route.request().postDataJSON());
+    return route.abort('failed');
+  });
   await page.goto('/?view=account');
   await login(page, 'a@example.invalid');
-  await chooseProject(page, 'a-one');
+  await chooseProject(page, projectId);
   await expect(page.locator('#project-select option')).toHaveCount(2);
   await expect(page.locator('#project-select option[value="a-two"]')).toHaveCount(0);
   await page.locator('.account-nav [data-go="프로젝트 권한 안내"]').click();
-  await expect(page.getByRole('heading', {name:'프로젝트 권한 안내',exact:true})).toBeVisible();
-  await expect(page.getByRole('heading', {name:'프로젝트 역할과 보호자료 권한',exact:true})).toBeVisible();
-  await expect(page.getByRole('button', {name:'보호자료 권한 관리',exact:true})).toBeVisible();
-  await expect(page.locator('.permissions-page input,.permissions-page select,.permissions-page button:not([data-go])')).toHaveCount(0);
+  await expect(page.getByRole('heading', {name:'계정 및 권한',exact:true})).toBeVisible();
+  await expect(page.getByRole('button', {name:'직원 계정 권한 등록',exact:true})).toBeEnabled();
+  await expect(page.locator('#account-access-workspace')).toContainText('등록된 부분 업무 계정이 없습니다');
+  expect(adminReads.length).toBeGreaterThan(0);
+  expect(adminReads.every(id => id === projectId)).toBe(true);
+  expect(commands).toEqual([]);
+  expect(api.unexpected).toEqual([]);
 });
 
 test('mobile destination survives an asynchronous shared-data rerender', async ({ page }) => {
@@ -1251,12 +1290,14 @@ for (const mobile of [false, true]) {
     await page.getByLabel('이메일', { exact: true }).fill('n@example.invalid');
     await page.getByLabel('비밀번호', { exact: true }).fill('synthetic-test-input');
     await page.getByRole('button', { name: '로그인', exact: true }).click();
-    await expect(page.locator('#notice')).toContainText('회원 권한이 없습니다');
+    await expect(page.locator('#notice')).toContainText('참여 승인 대기');
     await expect(page.locator('#login-form')).toHaveCount(0);
-    await expect(page.locator('.admin-data-caption')).toContainText('업무 화면 미리보기');
+    await expect(page.getByRole('heading', { name: '업무 계정 연결 확인', exact: true })).toBeVisible();
+    await expect(page.locator('.admin-dashboard')).toHaveCount(0);
     await expect(page.locator('.account-state')).toHaveText('프로젝트 확인 필요');
     await expect(page.locator('.work')).toHaveCount(0);
     await revealAccount(page);
+    await expect(page.locator('#account-entry-workspace')).toContainText('아직 연결된 업무 계정이 없습니다');
     await expect(page.locator('.access-entry-account')).toContainText('n@example.invalid');
     await page.getByRole('button', { name: '로그아웃', exact: true }).click();
     await expect(page.locator('#login-form')).toBeVisible();

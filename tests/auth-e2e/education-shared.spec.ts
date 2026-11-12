@@ -1,8 +1,42 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { pdfFormFixture, downloadedBytes } from "../document-support/files";
-import { mockDocuments } from "./document-fixture";
-import { projects } from "./education-shared-fixture";
+import { mockDocuments as mockDocumentService } from "./document-fixture";
+import { actors, educationOrigin, projects } from "./education-shared-fixture";
+
+async function mockDocuments(
+  page: Page,
+  role: Parameters<typeof mockDocumentService>[1] = "coordinator",
+) {
+  const api = await mockDocumentService(page, role);
+  await page.route(
+    `${educationOrigin}/rest/v1/rpc/portal_account_entry`,
+    async (route) => {
+      const request = route.request();
+      const token = request.headers().authorization?.replace(/^Bearer /i, "");
+      expect(request.method()).toBe("POST");
+      expect(token).toBeTruthy();
+      const actorId = JSON.parse(
+        Buffer.from(token!.split(".")[1], "base64url").toString(),
+      ).sub;
+      expect(Object.values(actors)).toContain(actorId);
+      expect(request.postDataJSON()).toEqual({ p_expected_actor_id: actorId });
+      // Legacy document membership is not a managed business or operator grant.
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          contractVersion: "account-access-1",
+          actorId,
+          institutions: [],
+          projects: [],
+          requests: [],
+        }),
+      });
+    },
+  );
+  return api;
+}
 
 const field = (page: Page) =>
   page.locator('.annotationLayer input[name="journal_note"]');
@@ -58,10 +92,12 @@ test("anonymous and nonmembers see no private library and legacy samples are nev
   expect(api.reads).toEqual([]);
   expect(api.commands).toEqual([]);
   await login(page, "n");
-  await expect(page.locator("#notice")).toContainText("회원 권한이 없습니다");
+  await expect(page.locator("#notice")).toContainText("참여 승인 대기");
   await goTo(page, "교육일지 작업실");
   await expect(page.locator("[data-shared-document]")).toHaveCount(0);
-  await expect(page.locator("#document-save")).toBeDisabled();
+  await expect(page.locator("#document-save:enabled")).toHaveCount(0);
+  await expect(page.locator("#document-upload")).toHaveCount(0);
+  await expect(page.locator("#document-canvas > *")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(
     "LEGACY_MUST_NOT_UPLOAD",
   );
@@ -252,7 +288,7 @@ test("membership revocation closes private documents and switching projects disc
   await page.locator("#document-refresh").click();
   await expect(page.locator("#notice")).toContainText("접근 권한");
   await expect(page.locator("[data-shared-document]")).toHaveCount(0);
-  await expect(page.locator("#document-canvas")).toBeEmpty();
+  await expect(page.locator("#document-canvas > *")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(
     "OLD_SCOPE_PRIVATE_EDIT",
   );
