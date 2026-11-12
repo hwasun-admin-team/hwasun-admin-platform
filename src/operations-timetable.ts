@@ -32,12 +32,14 @@ export function timetableSubjectLines(title: string): string[] {
 
 function programCard(entry: WeeklyTimetableEntry): string {
   const title = escape(entry.data.title);
-  const lines = timetableSubjectLines(entry.data.title)
+  const subjectLines = timetableSubjectLines(entry.data.title);
+  const printLines = escape(subjectLines.join("\n")).replace(/\n/g, "&#10;");
+  const lines = subjectLines
     .map(line => `<span class="oe-subject-line">${escape(line)}</span>`).join("");
   const subject = entry.editable
     ? `<button type="button" data-oe-edit="program" data-oe-id="${escape(entry.id)}" aria-label="${title} 편성 수정">${lines}</button>`
     : `<strong aria-label="${title}">${lines}</strong>`;
-  return `<div class="oe-weekly-program" data-oe-timetable-program="${escape(entry.id)}">${subject}</div>`;
+  return `<div class="oe-weekly-program" data-oe-timetable-program="${escape(entry.id)}" data-print-lines="${printLines}">${subject}</div>`;
 }
 
 /** Projects the existing program IDs and their saved times into the original five-period form. */

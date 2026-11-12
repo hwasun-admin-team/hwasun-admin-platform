@@ -145,6 +145,13 @@
  body.oe-room-print .oe-weekly-table .oe-weekly-lunch td { grid-column:2 / -1; }
  body.oe-room-print .oe-weekly-table thead th { font-size:11pt; }
  body.oe-room-print .oe-subject-line { font-size:14pt!important; line-height:1.1; }
+ /* Static text keeps printed labels in their cells without form-control fragmentation. */
+ body.oe-room-print .oe-weekly-program { display:block; padding:0; }
+ body.oe-room-print .oe-weekly-program > button,
+ body.oe-room-print .oe-weekly-program > strong { display:none!important; }
+ body.oe-room-print .oe-weekly-program::after {
+  content:attr(data-print-lines); display:block; white-space:pre; font-size:14pt; line-height:1.1;
+ }
 }
 
 .oe-visually-hidden { position:absolute!important; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
