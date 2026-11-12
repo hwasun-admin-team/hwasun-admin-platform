@@ -1,3 +1,4 @@
+import { openLegacyWorkroom } from "../ui-navigation";
 import { expect, test } from "@playwright/test";
 import { pdfFormFixture } from "../document-support/files";
 
@@ -34,6 +35,7 @@ test("the optional source record checks only its public path and leaves unsaved 
     });
   });
   await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
   await page
     .locator("#document-upload")
     .setInputFiles({
@@ -105,6 +107,7 @@ test("a new server record warns an older open tab without reloading or discardin
     }),
   );
   await page.goto("/?view=education-journal");
+  await openLegacyWorkroom(page);
   const draft = "PRESERVE_WHEN_SOURCE_DIFFERS";
   await page
     .locator("#document-upload")

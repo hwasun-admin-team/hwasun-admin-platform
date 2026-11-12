@@ -1,3 +1,4 @@
+import { openLegacyWorkroom } from "../ui-navigation";
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { initSync, HwpDocument } from '@rhwp/core';
@@ -44,6 +45,7 @@ async function mount(page: Page, format: 'hwp' | 'hwpx', readOnly = false) {
 
 test('workroom shows a full portrait HWP page when first opened', async ({ page }) => {
   await page.goto('/?view=education-journal');
+  await openLegacyWorkroom(page);
   await page.locator('#document-upload').setInputFiles({
     name: 'fixture.hwp',
     mimeType: 'application/x-hwp',

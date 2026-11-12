@@ -1,3 +1,4 @@
+import { openLegacyWorkroom } from "../ui-navigation";
 import { expect, test } from "@playwright/test";
 import type { LeaveCommand, LeaveRequest, LeaveSnapshot } from "../../src/leave-types";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
@@ -66,6 +67,7 @@ test("main keeps fixed account fields, hourly same-date rows and nominated two-s
   await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-document-fixture-password");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await chooseProject(page, projects.first); await goTo(page, "교육일지 작업실");
+  if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("#document-library-status")).toContainText("공동 보관함 ·");
   await page.locator("#document-refresh").click(); await expect.poll(() => docs.reads.length).toBeGreaterThan(0);
   expect(reads).toEqual([]); expect(writes).toEqual([]);
