@@ -3,6 +3,8 @@ import type { PortalRepository } from "./repository";
 import type { Command } from "./commands";
 import type { State } from "./model";
 import { resolveBusinessAccess, type BusinessAccess } from "./business-access";
+import { parseAccessEntry } from "./account-access-model";
+import type { AccessProject } from "./account-access-types";
 export class AccessUnavailable extends Error {}
 export class AccessRetryable extends Error {}
 export class AccessRecheckRequired extends Error {}
@@ -38,6 +40,7 @@ export function configuredClient(url: string, key: string): SupabaseClient {
 }
 export class SupabaseRepository implements PortalRepository {
   businessAccess: BusinessAccess | null = null;
+  accountAccess: AccessProject | null = null;
   role = "";
   userId = "";
   userEmail = "";
@@ -49,6 +52,7 @@ export class SupabaseRepository implements PortalRepository {
   invalidate() {
     this.generation++;
     this.businessAccess = null;
+    this.accountAccess = null;
     this.role = "";
     this.userId = "";
     this.userEmail = "";
@@ -61,13 +65,51 @@ export class SupabaseRepository implements PortalRepository {
       throw new Error("허용되지 않은 프로젝트입니다.");
     this.generation++;
     this.businessAccess = null;
+    this.accountAccess = null;
     this.selectedProject = id;
     this.projectId = "";
     this.role = "";
   }
+  /** Approved business accounts never inherit the collaboration member's broad data reads. */
+  private async loadManagedProject(actorId: string, assertCurrent: () => void): Promise<State> {
+    let result;
+    try { result = await this.client.rpc("portal_account_entry", { p_expected_actor_id: actorId }); }
+    catch { assertCurrent(); throw new AccessRetryable("업무 계정 연결 상태를 확인하지 못했습니다. 다시 불러와 주세요."); }
+    assertCurrent();
+    if (result.error) {
+      if (["42501", "PGRST301", "PGRST302", "PGRST303"].includes(String(result.error.code))) throw new AccessUnavailable("이메일 확인과 업무 계정 연결 승인을 확인해 주세요.");
+      throw new AccessRetryable("업무 계정 연결 상태를 확인하지 못했습니다. 다시 불러와 주세요.");
+    }
+    let entry;
+    try { entry = parseAccessEntry(result.data, actorId); }
+    catch { throw new AccessRetryable("업무 계정 응답을 확인하지 못했습니다. 다시 불러와 주세요."); }
+    let fresh;
+    try { fresh = await this.client.auth.getUser(); }
+    catch { assertCurrent(); throw new AccessRetryable("업무 계정의 로그인 연결을 다시 확인하지 못했습니다. 다시 불러와 주세요."); }
+    assertCurrent();
+    if (fresh.error && fresh.error.status !== 401 && fresh.error.status !== 403 && fresh.error.name !== "AuthSessionMissingError") throw new AccessRetryable("업무 계정의 로그인 연결을 다시 확인하지 못했습니다. 다시 불러와 주세요.");
+    if (fresh.error || fresh.data.user?.id !== actorId) throw new AccessUnavailable("로그인 계정이 바뀌었습니다. 다시 로그인해 주세요.");
+    const approved = entry.projects.filter(project => project.mode === "staff" || project.mode === "instructor");
+    this.projects = approved.map(project => ({ id: project.id, name: project.label, role: project.mode }));
+    if (!approved.length) {
+      this.selectedProject = "";
+      throw new AccessUnavailable("참여 승인 대기: 내 계정에서 강사 정보 연결을 신청하고 운영자의 확인을 기다려 주세요. 연결 전에는 내부 업무 자료를 이용할 수 없습니다.");
+    }
+    if (this.selectedProject && !approved.some(project => project.id === this.selectedProject)) {
+      this.selectedProject = "";
+      throw new AccessUnavailable("선택한 업무 계정의 접근 권한이 변경됐습니다. 다시 확인해 주세요.");
+    }
+    if (!this.selectedProject && approved.length === 1) this.selectedProject = approved[0].id;
+    if (!this.selectedProject) throw new Error("사용할 프로젝트를 선택해 주세요.");
+    const project = approved.find(project => project.id === this.selectedProject)!;
+    this.projectId = project.id; this.role = project.mode; this.accountAccess = structuredClone(project);
+    this.businessAccess = project.mode === "instructor" ? { role: "instructor" } : { role: "staff", staffFocus: project.permissions.programs.read || project.permissions.learners.read ? "education" : "finance" };
+    return { schemaVersion: 1, tasks: [], feedback: [], decisions: [] };
+  }
   async load(): Promise<State> {
     const generation = ++this.generation;
     this.businessAccess = null;
+    this.accountAccess = null;
     const assertCurrent = () => {
       if (generation !== this.generation)
         throw new Error(
@@ -156,11 +198,7 @@ export class SupabaseRepository implements PortalRepository {
     if (membership.error || !Array.isArray(membership.data))
       throw membershipFailure();
     if (membership.data.length === 0) {
-      this.projects = [];
-      this.selectedProject = "";
-      throw new AccessUnavailable(
-        "참여 승인 대기: 공동제작 프로젝트의 회원 권한이 없습니다. 원장의 승인과 역할 지정 후 다시 불러오세요. 가입만으로 승인 요청 기록이 생성되지는 않으므로 담당자에게 참여 의사를 알려 주세요.",
-      );
+      return this.loadManagedProject(user.id, assertCurrent);
     }
     if (
       this.selectedProject &&

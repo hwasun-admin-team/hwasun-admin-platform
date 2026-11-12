@@ -1,6 +1,7 @@
 import type { OpsCommand, OpsEnrollment, OpsEntityMap, OpsLearner, OpsProgram, OpsRecord, OpsSnapshot, OpsViewState, OpsWorkspacePort } from "./operations-types";
 import { enrolledCount, parseOpsCommand, sourcePrograms } from "./operations-model";
 import { providedProgramSource } from "./foundation-program-source";
+import type { AccessPermissions } from "./account-access-types";
 import "./operations-education.css";
 
 export type EducationOperationsPage = "교육과정" | "교육생" | "수강배정" | "시간표";
@@ -30,7 +31,7 @@ export class EducationOperationsWorkspace {
   private day = "";
   private active = "all";
   private lastProject = "";
-  constructor(private readonly port: OpsWorkspacePort) {
+  constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null }) {
     port.subscribe(() => {
       const state = port.state();
       if (state.snapshot && this.lastProject && state.snapshot.projectId !== this.lastProject) this.resetPrivate();
@@ -50,6 +51,7 @@ export class EducationOperationsWorkspace {
     return true;
   }
   clearPrivate() { this.resetPrivate(); this.lastProject = ""; this.paint(); }
+  refreshPermissions() { this.paint(); }
   private resetPrivate() { this.generation++; this.drafts.clear(); this.selected = {}; this.saving = false; this.notice = ""; this.search = ""; this.focusMemory = null; }
   view(page: EducationOperationsPage): string { this.page = page; return `<section id="operations-education" class="operations-education" aria-label="${page} 공동 원장">${this.content()}</section>`; }
   mount(host: HTMLElement, page: EducationOperationsPage) { this.root = host; this.page = page; host.classList.add("operations-education"); this.paint(); }
@@ -60,7 +62,10 @@ export class EducationOperationsWorkspace {
     return (snapshot ? entity === "program" ? snapshot.programs : entity === "learner" ? snapshot.learners : snapshot.enrollments : []) as OpsRecord<K>[];
   }
   private outcome(): string { return String((this.port.state() as OpsViewState & { mutationOutcome?: string }).mutationOutcome || ""); }
-  private frozen(): boolean { return this.saving || this.port.state().busy || this.outcome() === "uncertain"; }
+  private frozen(): boolean {
+    const category = this.page === "교육생" ? "learners" : this.page === "수강배정" ? "enrollments" : "programs";
+    return this.saving || this.port.state().busy || this.outcome() === "uncertain" || !!this.options?.permissions && !this.options.permissions()?.[category].write;
+  }
   private programRows(): DisplayProgram[] {
     const state = this.port.state();
     return this.verified(state) ? state.snapshot.programs.map(row => ({ ...row, preview: false })) : sourcePrograms().map((data, index) => ({ id: data.sourceId || `source-${index}`, revision: 0, data, preview: true }));

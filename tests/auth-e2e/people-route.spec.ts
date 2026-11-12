@@ -259,7 +259,7 @@ for (const mobile of [false, true]) {
     const api = await mockPeopleOperations(page);
     await page.goto("/?view=people-instructors");
     await expect(directory(page)).toContainText(
-      "로그인과 현재 프로젝트 운영 권한",
+      /로그인과 현재 프로젝트(?:의)? 운영 권한/,
     );
     await expect(
       page.locator("[data-pw-person], #pw-new, .pw-list-heading"),

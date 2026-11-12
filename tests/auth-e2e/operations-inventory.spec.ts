@@ -4,13 +4,13 @@ import type { OpsCommand, OpsSnapshot, OpsViewState, ReceiptDraft } from "../../
 
 type Fixture = {
   ui: InventoryOperationsWorkspace; state: OpsViewState; data: OpsSnapshot;
-  flags: { loseItem: boolean; lost: boolean; conflict: boolean; stopped: number; printed: string; holdOCR: boolean };
+  flags: { loseItem: boolean; lost: boolean; conflict: boolean; stopped: number; printed: string; holdOCR: boolean; evidenceUploadCalls: number };
   calls: { command: OpsCommand; requestId: string }[]; emit(): void; releaseOCR?: () => void;
 };
 type TestWindow = Window & { inventoryFixture: Fixture };
 const itemId = "81000000-0000-4000-8000-000000000001", learnerId = "85000000-0000-4000-8000-000000000001";
 
-async function setup(page: Page, options: { existing?: boolean; loseItem?: boolean; holdOCR?: boolean; loseItemAt?: number } = {}) {
+async function setup(page: Page, options: { existing?: boolean; loseItem?: boolean; holdOCR?: boolean; loseItemAt?: number; canUploadEvidence?: boolean } = {}) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
   await page.goto("/", { waitUntil: "networkidle" });
   await page.evaluate(async ({ options, itemId, learnerId }) => {
@@ -20,7 +20,7 @@ async function setup(page: Page, options: { existing?: boolean; loseItem?: boole
     const now = "2026-11-11T00:00:00Z", userId = "83000000-0000-4000-8000-000000000001";
     const data: OpsSnapshot = { contractVersion: "operations-ledger-1", projectId: "82000000-0000-4000-8000-000000000001", role: "operator", programs: [], learners: [{ id: learnerId, revision: 1, updatedAt: now, updatedBy: userId, data: { institutionNumber: "HSL-SYNTHETIC", name: "SYNTHETIC_LEARNER", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" } }], enrollments: [], items: options.existing ? [{ id: itemId, revision: 1, updatedAt: now, updatedBy: userId, data: { name: "SYNTHETIC_LOAN", spec: "A", unit: "개", kind: "loan", location: "시험 보관함", minimumQuantity: 1, active: true, notes: "" } }] : [], purchases: options.existing ? [{ id: "84000000-0000-4000-8000-000000000001", revision: 1, updatedAt: now, updatedBy: userId, data: { date: "2026-11-11", vendor: "SYNTHETIC_VENDOR", documentType: "manual", evidenceId: null, reference: "", notes: "", lines: [{ itemId, quantity: 5, unitPrice: 100 }] } }] : [], movements: [] };
     const state: OpsViewState = { phase: "ready", snapshot: structuredClone(data), busy: false, message: "합성 운영자 원장" };
-    const flags = { loseItem: !!options.loseItem, lost: false, conflict: false, stopped: 0, printed: "", holdOCR: !!options.holdOCR };
+    const flags = { loseItem: !!options.loseItem, lost: false, conflict: false, stopped: 0, printed: "", holdOCR: !!options.holdOCR, evidenceUploadCalls: 0 };
     const calls: Fixture["calls"] = [], listeners = new Set<() => void>(), requests = new Map<string, string>();
     let pending: { id: string; signature: string } | null = null;
     const emit = () => listeners.forEach(listener => listener());
@@ -50,7 +50,8 @@ async function setup(page: Page, options: { existing?: boolean; loseItem?: boole
     const draft: ReceiptDraft = { date: "2026-11-11", vendor: "SYNTHETIC_OCR_VENDOR", reference: "TEST-ONLY", lines: [{ name: "SYNTHETIC_SCAN_ITEM", spec: "A", unit: "개", quantity: 2, unitPrice: null, raw: "SYNTHETIC_SCAN_ITEM 2 ???" }], rawText: "SYNTHETIC_SCAN_PRIVATE_TEXT", warnings: ["단가 확인 필요"] };
     const ui = new InventoryOperationsWorkspace(port, {
       ocr: { async recognize(_file: File, progress: (state: { status: string; progress: number }) => void) { progress({ status: "시험 인식", progress: .5 }); if (flags.holdOCR) await new Promise<void>(resolve => { (window as unknown as TestWindow).inventoryFixture.releaseOCR = resolve; }); return structuredClone(draft); } },
-      async uploadEvidence() { return "86000000-0000-4000-8000-000000000001"; },
+      ...(options.canUploadEvidence === undefined ? {} : { canUploadEvidence: () => options.canUploadEvidence! }),
+      async uploadEvidence() { flags.evidenceUploadCalls++; if (options.canUploadEvidence === false) throw new Error("Synthetic partial writer must never upload protected evidence"); return "86000000-0000-4000-8000-000000000001"; },
     });
     (window as unknown as TestWindow).inventoryFixture = { ui, state, data, flags, calls, emit };
     ui.mount(host);
@@ -64,6 +65,34 @@ async function pastePurchase(page: Page, rows: string) {
   await page.locator("#oi-sheet-text").fill(rows);
   await page.locator("#oi-apply-sheet").click();
   await page.locator("#oi-purchase-date").fill("2026-11-11");
+}
+
+for (const mobile of [false, true]) {
+  test(`inventory writer keeps receipt OCR usable without protected evidence upload (${mobile ? "mobile" : "desktop"})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    await setup(page, { canUploadEvidence: false });
+    await page.locator("#oi-new-purchase").click();
+    await page.locator("#oi-receipt-file").setInputFiles({ name: "synthetic-unlinked-receipt.png", mimeType: "image/png", buffer: Buffer.from("SYNTHETIC_SCAN_BYTES_ONLY") });
+    await page.locator("#oi-run-ocr").click();
+    await expect(page.locator('[data-line-field="name"]').first()).toHaveValue("SYNTHETIC_SCAN_ITEM");
+    await expect(page.locator("#oi-confirm-purchase")).not.toBeChecked();
+    await page.locator('[data-line-field="unitPrice"]').first().fill("120");
+    await page.locator("#oi-confirm-purchase").check();
+    await page.locator("#oi-purchase-form button[type=submit]").click();
+    await expect(page.locator("#oi-purchase-form")).toHaveCount(0);
+    const saved = await page.evaluate(() => {
+      const fixture = (window as unknown as TestWindow).inventoryFixture;
+      return { uploadCalls: fixture.flags.evidenceUploadCalls, items: fixture.data.items.length, purchases: fixture.data.purchases, commands: fixture.calls.filter(call => call.command.type === "save" && call.command.entity === "purchase").map(call => call.command) };
+    });
+    expect(saved.uploadCalls).toBe(0);
+    expect(saved.items).toBe(1);
+    expect(saved.purchases).toHaveLength(1);
+    expect(saved.purchases[0].data).toMatchObject({ evidenceId: null, documentType: "receipt", vendor: "SYNTHETIC_OCR_VENDOR", lines: [{ quantity: 2, unitPrice: 120 }] });
+    expect(saved.commands).toHaveLength(1);
+    expect(saved.commands[0]).toMatchObject({ type: "save", entity: "purchase", data: { evidenceId: null } });
+    await expect(page.getByRole("table", { name: "입고·구매 내역" })).toContainText("원본 미연결");
+    await expect(page.locator("body")).toContainText("전체 운영자가 연결");
+  });
 }
 
 test("spreadsheet receipt lines preserve different unit prices, create one item, and remain editable after saving", async ({ page }) => {

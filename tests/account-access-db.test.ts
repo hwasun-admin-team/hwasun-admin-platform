@@ -1,0 +1,237 @@
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync, readdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import type { PeopleData, PeopleSnapshot, PeopleReceipt } from "../src/people-types";
+import type { OpsSnapshot, OpsEntityMap, OpsReceipt } from "../src/operations-types";
+let db:PGlite;
+const project="71000000-0000-4000-8000-000000000001",other="71000000-0000-4000-8000-000000000002";
+const owner="72000000-0000-4000-8000-000000000001",writer="72000000-0000-4000-8000-000000000002",teacher="72000000-0000-4000-8000-000000000003",outsider="72000000-0000-4000-8000-000000000004";
+async function actor<T>(user:string,sql:string,args:unknown[]=[]){await db.exec("set role authenticated");await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]);try{return await db.query<T>(sql,args);}finally{await db.exec("reset role");}}
+async function command(value:unknown,user=writer,id:string=randomUUID(),pid=project,expected=user):Promise<PeopleReceipt>{return(await actor<{result:PeopleReceipt}>(user,"select public.portal_people_command($1::uuid,$2::uuid,$3::uuid,$4::jsonb) result",[pid,expected,id,JSON.stringify(value)])).rows[0].result;}
+async function read(user=writer,pid=project,expected=user):Promise<PeopleSnapshot>{return(await actor<{result:PeopleSnapshot}>(user,"select public.portal_people_read($1::uuid,$2::uuid) result",[pid,expected])).rows[0].result;}
+async function ops(value:unknown,id:string=randomUUID()):Promise<OpsReceipt>{return(await actor<{result:OpsReceipt}>(writer,"select public.portal_operations_command($1::uuid,$2::uuid,$3::uuid,$4::jsonb) result",[project,writer,id,JSON.stringify(value)])).rows[0].result;}
+async function opsRead():Promise<OpsSnapshot>{return(await actor<{result:OpsSnapshot}>(writer,"select public.portal_operations_read($1::uuid,$2::uuid) result",[project,writer])).rows[0].result;}
+const person=(overrides:Partial<PeopleData>={}):PeopleData=>({name:"Synthetic person",phone:"",email:"",gender:"",birthDate:"",address:"",status:"active",guardianName:"",guardianPhone:"",guardianRelationship:"",specialty:"",qualifications:"",engagementType:"unspecified",startDate:"",endDate:"",notes:"",extraValues:{},...overrides});
+const program=(overrides:Partial<OpsEntityMap["program"]>={}):OpsEntityMap["program"]=>({sourceId:null,title:"Synthetic program",category:"",academicYear:2026,semester:2,weekday:1,startTime:"10:00",endTime:"11:00",room:"",active:true,scheduleMode:"weekly",sessionDates:[],capacity:null,instructorName:"",notes:"",...overrides});
+async function savePerson(data=person(),kind:"instructor"|"learner"="instructor",id:string=randomUUID(),expectedRevision=0,expectedBaseRevision:number|null=kind==="learner"?0:null){await command({type:"savePerson",id,kind,expectedRevision,expectedBaseRevision,data});return id;}
+async function saveProgram(data=program(),id:string=randomUUID(),expectedRevision=0){await ops({type:"save",entity:"program",id,expectedRevision,data});return id;}
+beforeAll(async()=>{
+ db=new PGlite();
+ await db.exec(`create role anon;create role authenticated;create role service_role;alter role authenticated set statement_timeout='8s';
+ create role ops_fixture_migrator nologin nosuperuser createrole noinherit nobypassrls;
+ grant create on database postgres to ops_fixture_migrator;alter schema public owner to ops_fixture_migrator;
+ create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean default false);alter table auth.users enable row level security;
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+ grant usage on schema auth to authenticated;grant usage on schema auth to ops_fixture_migrator with grant option;
+ alter table auth.users owner to ops_fixture_migrator;grant references on auth.users to ops_fixture_migrator;grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous) on auth.users to ops_fixture_migrator with grant option;
+ create schema storage authorization ops_fixture_migrator;
+ create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+ create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text,owner_id text,metadata jsonb,unique(bucket_id,name));
+ alter table storage.buckets owner to ops_fixture_migrator;alter table storage.objects owner to ops_fixture_migrator;
+ alter table storage.objects enable row level security;
+ grant usage on schema storage to authenticated;grant select,insert,update,delete on storage.objects to authenticated;
+ set createrole_self_grant='';set role ops_fixture_migrator;
+ create schema portal_private;grant usage on schema public,portal_private to authenticated;
+ create table public.portal_projects(id uuid primary key,name text);
+ create table public.portal_memberships(project_id uuid references public.portal_projects(id),user_id uuid references auth.users(id),role text,primary key(project_id,user_id));
+ alter table public.portal_memberships enable row level security;grant select on public.portal_memberships to authenticated;
+ create policy self_membership on public.portal_memberships for select to authenticated using(user_id=(select auth.uid()));
+ alter default privileges in schema public,portal_private grant execute on functions to service_role;`);
+ const base=readdirSync("supabase/migrations").filter(n=>/^\d{14}_protected_foundation_library.sql$/.test(n));expect(base).toHaveLength(1);
+ await db.exec(readFileSync("supabase/migrations/"+base[0],"utf8"));
+ const enrollment=readdirSync("supabase/migrations").filter(n=>/^\d{14}_foundation_member_enrollment.sql$/.test(n));expect(enrollment).toHaveLength(1);
+ await db.exec(readFileSync("supabase/migrations/"+enrollment[0],"utf8"));
+ const docs=readdirSync("supabase/migrations").filter(n=>/^\d{14}_actual_document_library.sql$/.test(n));expect(docs).toHaveLength(1);
+ await db.exec(readFileSync("supabase/migrations/"+docs[0],"utf8"));
+ const canonical=readdirSync("supabase/migrations").filter(n=>/^\d{14}_operations_ledger.sql$/.test(n));
+ const draft=canonical.length===0&&process.env.OPS_LEDGER_DRAFT_TEST==="1"&&!process.env.CI&&!process.env.GITHUB_ACTIONS;
+ expect(canonical.length===1||draft,"Canonical operations migration required unless explicit local OPS_LEDGER_DRAFT_TEST=1").toBe(true);
+ await db.exec(readFileSync(draft?"supabase/operations_ledger.draft.sql":"supabase/migrations/"+canonical[0],"utf8"));
+ const people=readdirSync("supabase/migrations").filter(n=>/^\d{14}_people_directory.sql$/.test(n));
+ const peopleDraft=people.length===0&&process.env.PEOPLE_DIRECTORY_DRAFT_TEST==="1"&&!process.env.CI&&!process.env.GITHUB_ACTIONS;
+ expect(people.length===1||peopleDraft,"Canonical people migration required unless explicit local PEOPLE_DIRECTORY_DRAFT_TEST=1").toBe(true);
+ await db.exec(readFileSync(peopleDraft?"supabase/people_directory.draft.sql":"supabase/migrations/"+people[0],"utf8"));
+ const timeout=readdirSync("supabase/migrations").filter(n=>/^\d{14}_people_api_timeout.sql$/.test(n));
+ const timeoutDraft=timeout.length===0&&process.env.PEOPLE_API_TIMEOUT_DRAFT_TEST==="1"&&!process.env.CI&&!process.env.GITHUB_ACTIONS;
+ expect(timeout.length===1||timeoutDraft,"Canonical people timeout migration required unless explicit local PEOPLE_API_TIMEOUT_DRAFT_TEST=1").toBe(true);
+ const functionQuery=`select n.nspname schema,p.proname name,pg_get_function_identity_arguments(p.oid) args,p.proowner::regrole::text owner,p.proacl::text acl,p.proconfig config,p.prosrc body,p.prosecdef definer,p.provolatile volatility from pg_proc p join pg_namespace n on n.oid=p.pronamespace where (n.nspname='portal_private' and left(p.proname,7)='people_') or (n.nspname='public' and p.proname in ('portal_people_read','portal_people_command','portal_operations_read','portal_operations_command')) order by n.nspname,p.proname,args`;
+ const roleQuery=`select rolname,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication,rolbypassrls,rolconfig from pg_roles where rolname in ('anon','authenticated','service_role','portal_foundation_executor','ops_fixture_migrator') order by rolname`;
+ const membershipQuery=`select roleid::regrole::text role,member::regrole::text member,grantor::regrole::text grantor,admin_option,inherit_option,set_option from pg_auth_members where roleid='portal_foundation_executor'::regrole order by member,grantor`;
+ const functionsBefore=(await db.query<{schema:string;name:string;args:string;owner:string;acl:string;config:string[]}>(functionQuery)).rows;
+ const rolesBefore=(await db.query(roleQuery)).rows,membershipBefore=(await db.query(membershipQuery)).rows;
+ await db.exec(readFileSync(timeoutDraft?"supabase/people_api_timeout.draft.sql":"supabase/migrations/"+timeout[0],"utf8"));
+ const functionsAfter=(await db.query<{schema:string;name:string;args:string;owner:string;acl:string;config:string[]}>(functionQuery)).rows;
+ expect(functionsAfter.map(f=>f.schema==="public"&&f.name==="portal_people_command"?{...f,config:f.config.filter(v=>v!=="statement_timeout=55s")}:f)).toEqual(functionsBefore);
+ expect(functionsAfter.find(f=>f.schema==="public"&&f.name==="portal_people_command")?.config).toContain("statement_timeout=55s");
+ expect((await db.query(roleQuery)).rows).toEqual(rolesBefore);expect((await db.query(membershipQuery)).rows).toEqual(membershipBefore);
+ const legacyRpcQuery="select p.oid,p.proname,p.proowner::regrole::text owner,p.proacl::text acl,p.proconfig config,p.prosrc body from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('portal_people_read','portal_people_command','portal_operations_read','portal_operations_command','portal_foundation_read','portal_foundation_command','portal_document_read','portal_document_command') order by p.proname";
+ const legacyRpcBefore=(await db.query(legacyRpcQuery)).rows;
+ const account=readdirSync("supabase/migrations").filter(n=>/^\d{14}_account_access.sql$/.test(n));
+ const accountDraft=account.length===0&&process.env.ACCOUNT_ACCESS_DRAFT_TEST==="1"&&!process.env.CI&&!process.env.GITHUB_ACTIONS;
+ expect(account.length===1||accountDraft,"Canonical account migration required unless explicit local ACCOUNT_ACCESS_DRAFT_TEST=1").toBe(true);
+ await db.exec(readFileSync(accountDraft?"supabase/account_access.draft.sql":"supabase/migrations/"+account[0],"utf8"));
+ expect((await db.query(legacyRpcQuery)).rows).toEqual(legacyRpcBefore);
+ // Supabase postgres can USE auth without being allowed to delegate schema USAGE.
+ // Reproduce the production boundary: executor has columns + RLS, no namespace.
+ await db.exec("reset role;revoke grant option for usage on schema auth from ops_fixture_migrator cascade");
+ expect((await db.query<{usage:boolean}>("select has_schema_privilege('portal_foundation_executor','auth','usage') usage")).rows[0].usage).toBe(false);
+ const missingNamespace=await actor(owner,"select public.portal_account_entry($1::uuid)",[owner]).catch(error=>error);
+ expect(missingNamespace).toMatchObject({code:"42501"});expect(missingNamespace.message).toContain("schema auth");
+ await db.exec("set role ops_fixture_migrator");
+ const authNamespaceBefore=(await db.query("select nspacl::text acl from pg_namespace where nspname='auth'")).rows;
+ const lookup=readdirSync("supabase/migrations").filter(n=>/^\d{14}_account_auth_lookup.sql$/.test(n));
+ const lookupDraft=lookup.length===0&&process.env.ACCOUNT_AUTH_LOOKUP_DRAFT_TEST==="1"&&!process.env.CI&&!process.env.GITHUB_ACTIONS;
+ expect(lookup.length===1||lookupDraft,"Canonical account Auth lookup required unless explicit local ACCOUNT_AUTH_LOOKUP_DRAFT_TEST=1").toBe(true);
+ await db.exec(readFileSync(lookupDraft?"supabase/account_auth_lookup.draft.sql":"supabase/migrations/"+lookup[0],"utf8"));
+ expect((await db.query("select nspacl::text acl from pg_namespace where nspname='auth'")).rows).toEqual(authNamespaceBefore);
+ expect((await db.query<{usage:boolean}>("select has_schema_privilege('portal_foundation_executor','auth','usage') usage")).rows[0].usage).toBe(false);
+ expect((await db.query(roleQuery)).rows).toEqual(rolesBefore);expect((await db.query(membershipQuery)).rows).toEqual(membershipBefore);
+ expect((await db.query(legacyRpcQuery)).rows).toEqual(legacyRpcBefore);
+ await db.exec("reset role");
+ await db.exec(`insert into auth.users(id,email,email_confirmed_at) values('${owner}','owner@fixture.invalid',now()),('${writer}','operator@fixture.invalid',now()),('${teacher}','teacher@fixture.invalid',now()),('${outsider}','staff@fixture.invalid',now());
+ insert into public.portal_projects values('${project}','Synthetic one'),('${other}','Synthetic two');
+ insert into public.portal_memberships values('${project}','${owner}','coordinator'),('${project}','${writer}','developer'),('${other}','${owner}','coordinator');
+ insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values('${project}','${owner}',true,'${owner}'),('${project}','${writer}',false,'${owner}'),('${other}','${owner}',true,'${owner}');`);
+},30000);
+beforeEach(async()=>{await db.exec("delete from public.portal_access_audit;delete from public.portal_access_commands;delete from public.portal_access_link_requests;delete from public.portal_access_accounts;delete from public.portal_access_institutions;delete from public.portal_people_audit;delete from public.portal_people_imports;delete from public.portal_people_requests;delete from public.portal_people_assignments;delete from public.portal_people_records;delete from public.portal_people_fields;delete from public.portal_operations_audit;delete from public.portal_operations_requests;delete from public.portal_operations_records;");});
+afterAll(async()=>{await db?.close();});
+
+import type { AccessAdmin, AccessEntry, AccessCommand, AccessPermissions, AccessReceipt, TeacherPrograms } from "../src/account-access-types";
+import { parseOpsSnapshot } from "../src/operations-model";
+import { parsePeopleSnapshot } from "../src/people-model";
+const none=():AccessPermissions=>Object.fromEntries(["programs","learners","enrollments","instructors","inventory","documents"].map(c=>[c,{read:false,write:false,delete:false}])) as AccessPermissions;
+async function access(value:AccessCommand,user=owner,pid:string|null=project,id:string=randomUUID(),expected=user):Promise<AccessReceipt>{return (await actor<{r:AccessReceipt}>(user,"select public.portal_account_command($1::uuid,$2::uuid,$3::uuid,$4::jsonb) r",[pid,expected,id,JSON.stringify(value)])).rows[0].r;}
+async function entry(user=teacher):Promise<AccessEntry>{return(await actor<{r:AccessEntry}>(user,"select public.portal_account_entry($1::uuid) r",[user])).rows[0].r;}
+async function admin(user=owner):Promise<AccessAdmin>{return(await actor<{r:AccessAdmin}>(user,"select public.portal_account_admin($1::uuid,$2::uuid) r",[project,user])).rows[0].r;}
+async function programs(user=teacher):Promise<TeacherPrograms>{return(await actor<{r:TeacherPrograms}>(user,"select public.portal_teacher_programs($1::uuid,$2::uuid) r",[project,user])).rows[0].r;}
+async function institution(){return access({type:"configureInstitution",expectedRevision:0,code:"synthetic-institute",label:"Synthetic institute",enabled:true});}
+async function staff(permissions:AccessPermissions,user=outsider){return access({type:"saveAccount",userId:user,expectedRevision:0,name:"Synthetic staff",kind:"staff",status:"active",instructorId:null,permissions});}
+async function teacherLink(name="Synthetic instructor",phone="010-0000-0000",user=teacher){return access({type:"requestLink",institutionCode:"synthetic-institute",name,phone},user,null);}
+async function approve(id:string,instructorId:string,expectedAccountRevision=0){return access({type:"approveLink",requestId:id,expectedRevision:1,instructorId,expectedInstructorRevision:1,expectedAccountRevision});}
+
+it("lets verified nonmembers request linking without exposing candidates or legacy privileges",async()=>{
+ expect((await entry()).projects).toEqual([]);expect((await entry()).institutions).toEqual([]);
+ const initial=await entry(owner);expect(initial.projects[0]).toMatchObject({id:project,mode:"operator",canManage:true,code:""});
+ await institution();const id=await savePerson(person({name:"Synthetic instructor",phone:"010-0000-0000"}));
+ const request=randomUUID(),body:AccessCommand={type:"requestLink",institutionCode:"synthetic-institute",name:"Synthetic instructor",phone:"01000000000"};
+ const receipt=await access(body,teacher,null,request);expect(await access(body,teacher,null,request)).toEqual(receipt);
+ const own=await entry();expect(own.projects).toEqual([]);expect(own.requests).toHaveLength(1);expect(Object.keys(own.requests[0])).not.toContain("candidateIds");expect(JSON.stringify(own)).not.toContain(id);
+ expect((await admin()).requests[0]).toMatchObject({candidateIds:[id],email:"teacher@fixture.invalid"});
+ await expect(admin(teacher)).rejects.toMatchObject({code:"42501"});await expect(read(teacher)).rejects.toMatchObject({code:"42501"});await expect(programs()).rejects.toMatchObject({code:"42501"});
+ await expect(actor(teacher,"select * from public.portal_access_accounts")).rejects.toMatchObject({code:"42501"});
+ await expect(actor(teacher,"select portal_private.ops_apply($1,$2,$3,$4)",[project,teacher,randomUUID(),JSON.stringify({})])).rejects.toMatchObject({code:"42501"});
+ await expect(actor(teacher,"select portal_private.access_auth_lookup($1)",[teacher])).rejects.toMatchObject({code:"42501"});
+ await expect(access({...body,name:"Changed"},teacher,null,request)).rejects.toMatchObject({code:"40001"});
+ await access({type:"configureInstitution",expectedRevision:1,code:"changed-institution",label:"Synthetic institution",enabled:false});expect(await access(body,teacher,null,request)).toEqual(receipt);
+});
+
+it("requires a unique exact name and full phone plus fresh person/account revisions before linking",async()=>{
+ await institution();const a=await savePerson(person({name:"Synthetic instructor",phone:"010-0000-0000"}));
+ const request=await teacherLink();const b=await savePerson(person({name:"Synthetic instructor",phone:"01000000000"}));
+ await expect(approve(request.id!,a)).rejects.toMatchObject({code:"23514"});
+ await savePerson(person({name:"Different synthetic instructor",phone:"01000000000"}),"instructor",b,1,null);
+ await expect(access({type:"approveLink",requestId:request.id!,expectedRevision:1,instructorId:a,expectedInstructorRevision:2,expectedAccountRevision:0})).rejects.toMatchObject({code:"40001"});
+ await approve(request.id!,a);const own=(await entry()).projects[0];expect(own).toMatchObject({mode:"instructor",instructorId:a,accountRevision:1});
+ expect((await db.query<{n:number}>("select count(*)::integer n from public.portal_memberships where user_id=$1",[teacher])).rows[0].n).toBe(0);
+ await expect(actor(owner,"insert into public.portal_memberships values($1,$2,'reviewer')",[project,teacher])).rejects.toMatchObject({code:"42501"});
+ await expect(db.query("insert into public.portal_memberships values($1,$2,'reviewer')",[project,teacher])).rejects.toMatchObject({code:"23514"});
+ await expect(read(teacher)).rejects.toMatchObject({code:"42501"});
+ await expect(actor(teacher,"select public.portal_operations_read($1,$2)",[project,teacher])).rejects.toMatchObject({code:"42501"});
+});
+
+it("returns only assigned programmes and minimum learner identity, then denies stale access after unlink",async()=>{
+ await institution();const teacherId=await savePerson(person({name:"Synthetic instructor",phone:"010-0000-0000"}));const otherTeacher=await savePerson(person({name:"Other instructor",phone:"010-9999-9999"}));
+ const p=await saveProgram(program({sourceId:"synthetic-prog"})),otherP=await saveProgram();
+ await command({type:"assignInstructor",programId:p,instructorId:teacherId,expectedRevision:0,expectedProgramRevision:1,notes:""});
+ await command({type:"assignInstructor",programId:otherP,instructorId:otherTeacher,expectedRevision:0,expectedProgramRevision:1,notes:""});
+ const learner=await savePerson(person({name:"Synthetic learner",phone:"010-private",guardianPhone:"private guardian",notes:"private notes"}),"learner");
+ await ops({type:"save",entity:"enrollment",id:randomUUID(),expectedRevision:0,data:{programId:p,learnerId:learner,assignedFrom:"",assignedTo:"",status:"active",notes:"private enrollment notes"}});
+ await ops({type:"save",entity:"enrollment",id:randomUUID(),expectedRevision:0,data:{programId:p,learnerId:learner,assignedFrom:"",assignedTo:"",status:"waitlisted",notes:"duplicate historical waitlist"}});
+ const request=await teacherLink();await approve(request.id!,teacherId);
+ const result=await programs();expect(result.programs[0].learners).toHaveLength(1);expect(result.programs[0].learners[0].enrollmentStatus).toBe("active");expect(result.programs.map(p=>p.id)).toEqual([p]);expect(result.programs[0].learners[0]).toMatchObject({id:learner,name:"Synthetic learner"});expect(JSON.stringify(result)).not.toMatch(/private guardian|private notes|010-private|private enrollment/);
+ await access({type:"unlinkAccount",userId:teacher,expectedRevision:1});await expect(programs()).rejects.toMatchObject({code:"42501"});expect((await entry()).projects).toEqual([]);
+});
+
+it("applies staff read/write/delete categories on old Ops/People APIs without a membership bypass",async()=>{
+ await institution();const permissions=none();permissions.instructors={read:true,write:true,delete:false};await staff(permissions);
+ const t=await savePerson(person({name:"Original synthetic"})),p=await saveProgram();await command({type:"assignInstructor",programId:p,instructorId:t,expectedRevision:0,expectedProgramRevision:1,notes:""});
+ const own=await read(outsider);expect(own.people).toHaveLength(1);expect(own.assignments).toEqual([]);expect(parsePeopleSnapshot(own,project).people[0].id).toBe(t);
+ const snapshot=(await actor<{r:OpsSnapshot}>(outsider,"select public.portal_operations_read($1,$2) r",[project,outsider])).rows[0].r;expect(parseOpsSnapshot(snapshot,project).programs).toEqual([]);
+ await command({type:"savePerson",id:t,kind:"instructor",expectedRevision:1,expectedBaseRevision:null,data:person({name:"Renamed by partial staff"})},outsider);
+ expect((await opsRead()).programs[0].data.instructorName).toBe("Renamed by partial staff");
+ await expect(command({type:"savePerson",id:randomUUID(),kind:"learner",expectedRevision:0,expectedBaseRevision:0,data:person()},outsider)).rejects.toMatchObject({code:"42501"});
+ await expect(actor(outsider,"select public.portal_operations_command($1,$2,$3,$4)",[project,outsider,randomUUID(),JSON.stringify({type:"save",entity:"program",id:p,expectedRevision:2,data:program()})])).rejects.toMatchObject({code:"42501"});
+ const invalid=none();invalid.enrollments.read=true;await expect(access({type:"saveAccount",userId:outsider,expectedRevision:1,name:"Staff",kind:"staff",status:"active",instructorId:null,permissions:invalid})).rejects.toMatchObject({code:"22023"});
+ await access({type:"saveAccount",userId:outsider,expectedRevision:1,name:"Staff",kind:"staff",status:"suspended",instructorId:null,permissions});await expect(read(outsider)).rejects.toMatchObject({code:"42501"});
+});
+
+it("reveals only recipient stubs for inventory writers and referenced stubs for inventory readers",async()=>{
+ await institution();const a=await savePerson(person({name:"Synthetic recipient",phone:"010-private",guardianName:"Guardian",guardianPhone:"Private",notes:"Private notes"}),"learner");await savePerson(person({name:"Other recipient"}),"learner");
+ const permissions=none();permissions.inventory={read:true,write:true,delete:false};await staff(permissions);
+ const result=(await actor<{r:OpsSnapshot}>(outsider,"select public.portal_operations_read($1,$2) r",[project,outsider])).rows[0].r;
+ expect(result.learners).toHaveLength(2);expect(result.learners.find(p=>p.id===a)?.data).toMatchObject({name:"Synthetic recipient",phone:"",guardianName:"",guardianPhone:"",notes:""});expect(parseOpsSnapshot(result,project)).toBeDefined();expect((await read(outsider)).people).toEqual([]);
+ permissions.inventory.write=false;await access({type:"saveAccount",userId:outsider,expectedRevision:1,name:"Staff",kind:"staff",status:"active",instructorId:null,permissions});
+ const readonly=(await actor<{r:OpsSnapshot}>(outsider,"select public.portal_operations_read($1,$2) r",[project,outsider])).rows[0].r;expect(readonly.learners).toEqual([]);
+});
+
+it("denies unconfirmed, banned, deleted or anonymous identities and preserves executor boundaries",async()=>{
+ await institution();
+ for(const change of ["email_confirmed_at=null","banned_until=now()+interval '1 day'","deleted_at=now()","is_anonymous=true"]){
+  const id=randomUUID();await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'synthetic@fixture.invalid',now())",[id]);await db.exec(`update auth.users set ${change} where id='${id}'`);
+  await expect(entry(id)).rejects.toMatchObject({code:"42501"});await expect(access({type:"requestLink",institutionCode:"synthetic-institute",name:"Synthetic instructor",phone:"01000000000"},id,null)).rejects.toMatchObject({code:"42501"});
+ }
+ await expect(actor(teacher,"select public.portal_account_entry($1)",[owner])).rejects.toMatchObject({code:"42501"});
+ const boundaries=(await db.query<{login:boolean;bypass:boolean;super:boolean;direct:boolean;anon:boolean;service:boolean;internal:boolean;rls:number}>(`select (select rolcanlogin from pg_roles where rolname='portal_foundation_executor') login,(select rolbypassrls from pg_roles where rolname='portal_foundation_executor') bypass,(select rolsuper from pg_roles where rolname='portal_foundation_executor') super,has_table_privilege('authenticated','public.portal_access_accounts','select') direct,has_function_privilege('anon','public.portal_account_entry(uuid)','execute') anon,has_function_privilege('service_role','public.portal_account_command(uuid,uuid,uuid,jsonb)','execute') service,has_function_privilege('authenticated','portal_private.ops_apply(uuid,uuid,uuid,jsonb)','execute') internal,(select count(*)::integer from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname like 'portal_access_%' and c.relkind='r' and c.relrowsecurity) rls`)).rows[0];
+ expect(boundaries).toEqual({login:false,bypass:false,super:false,direct:false,anon:false,service:false,internal:false,rls:5});
+ await expect(access({type:"saveAccount",userId:writer,expectedRevision:0,name:"Cannot downgrade legacy",kind:"staff",status:"active",instructorId:null,permissions:none()})).rejects.toMatchObject({code:"42501"});
+});
+
+it("checks import category unions before dispatch and does not expose the omitted kind",async()=>{
+ await institution();const permissions=none();permissions.instructors={read:true,write:true,delete:false};await staff(permissions);
+ const input={type:"importPeople",payload:{system:"hamkke-baeum-platform",sourceRevision:1,extractedAt:"2026-11-12T00:00:00Z",people:[{sourceId:"synthetic-source-instructor",kind:"instructor",data:person({name:"Source synthetic"}),maskedPhone:""}],assignments:[],enrollments:[]}};
+ expect(await command(input,outsider)).toMatchObject({imported:1,skipped:0});expect((await read(outsider)).imports).toEqual([]);
+ await expect(command({...input,payload:{...input.payload,people:[{...input.payload.people[0],sourceId:"synthetic-source-learner",kind:"learner"}]}},outsider)).rejects.toMatchObject({code:"42501"});
+ expect((await read()).people.filter(p=>p.kind==="learner")).toEqual([]);
+ const changed=none();changed.instructors={read:true,write:false,delete:true};await access({type:"saveAccount",userId:outsider,expectedRevision:1,name:"Delete-only synthetic",kind:"staff",status:"active",instructorId:null,permissions:changed});
+ await expect(command(input,outsider)).rejects.toMatchObject({code:"42501"});
+});
+
+it("limits protected document and storage reads to the current assigned programme and denies old document APIs",async()=>{
+ await institution();const instructorId=await savePerson(person({name:"Synthetic instructor",phone:"01000000000"}));const p=await saveProgram(program({sourceId:"synthetic-course-source"}));const otherP=await saveProgram(program({sourceId:"other-course-source"}));
+ await command({type:"assignInstructor",programId:p,instructorId,expectedRevision:0,expectedProgramRevision:1,notes:""});
+ const request=await teacherLink();await approve(request.id!,instructorId);
+ const fixture=async(programId:string)=>{
+  const id=randomUUID(),version=randomUUID(),path=`${project}/${owner}/${id}/${version}`,metadata={bundleId:"programs",programId,title:"Synthetic teaching source",documentKind:"ledger",visibility:"teaching"};
+  await db.exec("begin");
+  try{
+   await db.query("insert into public.portal_foundation_uploads(id,project_id,item_id,actor_id,expected_revision,filename,mime,size,sha256,metadata,path,status) values($1,$2,$3,$4,0,'synthetic.pdf','application/pdf',1,$5,$6,$7,'committed')",[version,project,id,owner,"a".repeat(64),JSON.stringify(metadata),path]);
+   await db.query("insert into public.portal_foundation_items(project_id,id,filename,mime,size,revision,original_version_id,current_version_id,metadata,created_by) values($1,$2,'synthetic.pdf','application/pdf',1,1,$3,$3,$4,$5)",[project,id,version,JSON.stringify(metadata),owner]);
+   await db.query("insert into public.portal_foundation_versions(project_id,item_id,id,version,filename,mime,size,sha256,path,metadata,created_by) values($1,$2,$3,1,'synthetic.pdf','application/pdf',1,$4,$5,$6,$7)",[project,id,version,"a".repeat(64),path,JSON.stringify(metadata),owner]);
+   await db.query("insert into storage.objects(bucket_id,name,owner_id,metadata) values('hwasun-foundation',$1,$2,'{}')",[path,owner]);await db.exec("commit");
+  }catch(error){await db.exec("rollback");throw error;}
+  return{id,path};
+ };
+ const allowed=await fixture("synthetic-course-source"),hidden=await fixture(otherP);
+ const documents=(await actor<{r:{items:{id:string}[]}}>(teacher,"select public.portal_foundation_read($1,$2,null) r",[project,teacher])).rows[0].r;
+ expect(documents.items.map(i=>i.id)).toEqual([allowed.id]);expect(documents.items.some(i=>i.id===hidden.id)).toBe(false);
+ const objects=(await actor<{name:string}>(teacher,"select name from storage.objects where bucket_id='hwasun-foundation'")).rows;expect(objects.map(x=>x.name)).toEqual([allowed.path]);
+ await expect(actor(teacher,"select public.portal_document_read($1,$2,null)",[project,teacher])).rejects.toMatchObject({code:"42501"});
+ for(const change of ["banned_until=now()+interval '1 day'","deleted_at=now()","is_anonymous=true"]){
+  await db.exec(`update auth.users set ${change} where id='${teacher}'`);
+  expect((await actor<{name:string}>(teacher,"select name from storage.objects where bucket_id='hwasun-foundation'")).rows).toEqual([]);
+  await expect(actor(teacher,"select public.portal_foundation_read($1,$2,null)",[project,teacher])).rejects.toMatchObject({code:"42501"});
+  await db.exec(`update auth.users set banned_until=null,deleted_at=null,is_anonymous=false where id='${teacher}'`);
+ }
+ await access({type:"unlinkAccount",userId:teacher,expectedRevision:1});
+ expect((await actor<{name:string}>(teacher,"select name from storage.objects where bucket_id='hwasun-foundation'")).rows).toEqual([]);
+});
+
+it("requires a fresh approved request to reactivate a revoked instructor even after profile restoration",async()=>{
+ await institution();const id=await savePerson(person({name:"Synthetic instructor",phone:"01000000000"}));const request=await teacherLink();await approve(request.id!,id);
+ await db.query("update public.portal_access_accounts set status='revoked',revision=revision+1 where project_id=$1 and user_id=$2",[project,teacher]);
+ const old=(await admin()).accounts.find(a=>a.userId===teacher)!;
+ for(const status of ["active","suspended"] as const) await expect(access({type:"saveAccount",userId:teacher,expectedRevision:2,name:old.name,kind:"instructor",status,instructorId:id,permissions:old.permissions})).rejects.toMatchObject({code:"23514"});
+ await expect(access({type:"saveAccount",userId:teacher,expectedRevision:2,name:old.name,kind:"staff",status:"active",instructorId:null,permissions:none()})).rejects.toMatchObject({code:"23514"});
+ const next=await teacherLink();await approve(next.id!,id,2);expect((await entry()).projects[0]).toMatchObject({accountRevision:3,instructorId:id,mode:"instructor"});
+});
