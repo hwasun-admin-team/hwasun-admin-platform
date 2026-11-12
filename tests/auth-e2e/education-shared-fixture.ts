@@ -41,6 +41,7 @@ export async function mockSharedEducation(page: Page, primaryRole: EducationClou
   let loseNextCommand = false, failNextRead = false, nextSession = 10, holdRead = false, releaseRead: (() => void) | undefined;
   let holdAuth = false, releaseAuth: (() => void) | undefined;
   const unexpected: string[] = [], reads: { projectId: string; actorId: string }[] = [], attempts: Attempt[] = [];
+  const operationsReads: { projectId: string; actorId: string }[] = [];
   const deniedEducationReads: { projectId: string; actorId: string }[] = [];
   const receipts = new Map<string, { payload: string; receipt: EducationCloudReceipt }>();
   const roles = new Map<string, EducationCloudRole>([[projects.first, primaryRole], [projects.second, "developer"], [projects.other, "coordinator"]]);
@@ -90,6 +91,12 @@ export async function mockSharedEducation(page: Page, primaryRole: EducationClou
     }
     if (path === "/rest/v1/portal_phases") return ok([{ name: "개발", sort_order: 1 }]);
     if (["portal_tasks", "portal_feedback", "portal_decisions", "portal_reviews", "portal_replies"].some(table => path === `/rest/v1/${table}`)) return ok([]);
+    if (path === "/rest/v1/rpc/portal_operations_read") {
+      const body = request.postDataJSON(), projectId = body.p_project_id, actorId = body.p_expected_actor_id;
+      operationsReads.push({ projectId, actorId });
+      if (actorId !== actors[active] || !accessible().includes(projectId) || !["coordinator", "developer"].includes(roles.get(projectId) || "")) return denied();
+      return ok({ contractVersion: "operations-ledger-1", projectId, role: "operator", programs: [], learners: [], enrollments: [], items: [], purchases: [], movements: [] });
+    }
     if (path === "/rest/v1/rpc/portal_education_read") {
       const body = request.postDataJSON(), projectId = body.p_project_id, actorId = body.p_expected_actor_id;
       reads.push({ projectId, actorId });
@@ -151,7 +158,7 @@ export async function mockSharedEducation(page: Page, primaryRole: EducationClou
     return route.abort("failed");
   });
   return {
-    reads, attempts, unexpected, deniedEducationReads, data,
+    reads, operationsReads, attempts, unexpected, deniedEducationReads, data,
     loseNextCommandResponse: () => { loseNextCommand = true; },
     failNextRead: () => { failNextRead = true; },
     holdNextRead: () => { holdRead = true; },
