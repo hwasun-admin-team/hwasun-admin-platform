@@ -93,6 +93,7 @@ beforeAll(async()=>{
    else if(process.env.INVENTORY_OPERATOR_MIGRATION_DIR){const name=readdirSync(process.env.INVENTORY_OPERATOR_MIGRATION_DIR).find(n=>n.endsWith(`_${suffix}.sql`));if(!name)throw Error(`Missing ${suffix}`);await db.exec(readFileSync(`${process.env.INVENTORY_OPERATOR_MIGRATION_DIR}/${name}`,"utf8"));}
   }
   await db.exec(readFileSync("supabase/migrations/20261112074037_smart_inventory.sql","utf8"));
+  const freeze=readdirSync("supabase/migrations").filter(n=>n.endsWith("_smart_inventory_void_freeze.sql"));expect(freeze).toHaveLength(1);await db.exec(readFileSync(`supabase/migrations/${freeze[0]}`,"utf8"));
   await db.exec("reset role");
 },30000);
 afterAll(async()=>{await db?.close();});

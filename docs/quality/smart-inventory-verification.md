@@ -6,6 +6,7 @@
 
 - 승인된 기존 `hwasun-admin-dev` 프로젝트에 네이티브 Supabase 마이그레이션 도구로 적용했다. 다른 DB나 실제 업무 행을 변경하는 시험은 수행하지 않았다.
 - 소스 파일: `20261112074037_smart_inventory.sql`. Supabase CLI로 생성한 로컬 파일 번호와 네이티브 적용 도구가 기록한 원격 번호는 다르다. 원격 ledger는 `20261112080525_smart_inventory`, 동일 SQL SHA-256은 `4e5744cd762f39c02d3cdcc4eb25aab9f6b810e9be5938fcf5fe7c3375fd449f`이다. 번호 차이만 보고 재적용하지 않는다.
+- 취소된 거래에 기존 API가 같은 본문을 다시 저장해 버전만 올리는 것도 막는 후속 보강과 수령인 FK 인덱스를 함께 적용했다. CLI 소스는 `20261112080846_smart_inventory_void_freeze.sql`, 원격 ledger는 `20261112081152_smart_inventory_void_freeze`, SQL SHA-256은 `9ff26fdef5c341132079b328b7db738f802744a708ab4ba655ab72ae41f80fa8`이다. 적용 후 함수 정의·인덱스를 확인했고 새 재고 FK의 미인덱스 advisory는 없다.
 - 적용 후 새 테이블 4개 모두 RLS 활성, 공개 RPC 3개는 기존 제한 실행 역할 소유의 SECURITY INVOKER, authenticated 실행 허용·anon 실행 금지를 확인했다. Realtime에는 재고 변경 번호 테이블만 추가했다.
 - 새 QR 등록·요청·감사 행은 모두 0개이며 기존 명부·과정·배정 집계는 적용 전후 동일하다. 시험용 재고를 운영 DB에 만들지 않았다.
 - 보안 advisor의 새 경고는 없다. 기존 HR SECURITY DEFINER RPC 3개와 기존 유출 비밀번호 보호 비활성 경고는 적용 전후 동일하다.

@@ -66,7 +66,7 @@ $$;
 -- their strict legacy JSON contract; quantity-only corrections retain it.
 create function portal_private.inventory_record_guard() returns trigger language plpgsql security invoker set search_path='' as $$
 declare flags jsonb;begin
- if old.inventory_voided then raise exception using errcode='23514',message='cancelled inventory transaction is immutable';end if;
+ if old.inventory_voided and (new.data is distinct from old.data or not new.inventory_voided) then raise exception using errcode='23514',message='cancelled inventory transaction is immutable';end if;
  if new.entity='purchase' and new.data->'lines' is distinct from old.data->'lines' then
   select coalesce(jsonb_agg(case when old.inventory_price_known->((n-1)::integer)='false'::jsonb and old.data->'lines'->((n-1)::integer)->'itemId'=line->'itemId' and old.data->'lines'->((n-1)::integer)->'unitPrice'=line->'unitPrice' then false else true end order by n),'[]'::jsonb)
    into flags from jsonb_array_elements(new.data->'lines') with ordinality a(line,n);

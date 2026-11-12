@@ -111,6 +111,7 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   }
   await run("create publication supabase_realtime;",database,runner);
   const sql=migration("smart_inventory");context.diagnostic("Inventory migration SHA256: "+createHash("sha256").update(sql).digest("hex"));await run(sql,database,runner);
+  const freeze=migration("smart_inventory_void_freeze");context.diagnostic("Inventory freeze migration SHA256: "+createHash("sha256").update(freeze).digest("hex"));await run(freeze,database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -137,6 +138,7 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await race(cancel,cancel,{error:"40001"});assert.equal(await currentStock(itemId),1);
   assert.equal((await snapshot()).transactions.find(t=>t.record.id===issueId).voided,true);
   assert.equal((await operations()).movements.some(t=>t.id===issueId),false);
+  await rejects(auth()+opsSQL({type:"save",entity:"movement",id:issueId,expectedRevision:2,data:{date:"2026-11-12",itemId,learnerId:learner,kind:"issue",quantity:1,reason:"SYNTHETIC_DISPATCH"}}),"23514");
 
   // Legacy operations writers take the same project lock and stock validator.
   const legacyItem=randomUUID();await execute(intake(randomUUID(),legacyItem));

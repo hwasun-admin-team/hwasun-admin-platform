@@ -8,7 +8,7 @@
 
 ### 기존 원장을 확장하는 이유
 
-물품 마스터·입고·배부를 별도 DB에 복제하면 기존 반납·수량 계산과 이중 원장이 생깁니다. 기존 [운영 원장 마이그레이션](../supabase/migrations/20261111090835_operations_ledger.sql)의 `portal_operations_records`를 계속 사용합니다. 실제 적용할 SQL 전체는 [20261112074037_smart_inventory.sql](../supabase/migrations/20261112074037_smart_inventory.sql)이며, 아래 발췌만 따로 실행하지 않습니다.
+물품 마스터·입고·배부를 별도 DB에 복제하면 기존 반납·수량 계산과 이중 원장이 생깁니다. 기존 [운영 원장 마이그레이션](../supabase/migrations/20261111090835_operations_ledger.sql)의 `portal_operations_records`를 계속 사용합니다. 실제 적용할 SQL 전체는 [20261112074037_smart_inventory.sql](../supabase/migrations/20261112074037_smart_inventory.sql)와 [취소 기록 동결·인덱스 보강](../supabase/migrations/20261112080846_smart_inventory_void_freeze.sql)이며, 아래 발췌만 따로 실행하지 않습니다.
 
 | 저장 대상 | 실제 구조 | 주요 내용 |
 | --- | --- | --- |
