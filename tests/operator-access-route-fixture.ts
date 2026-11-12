@@ -1,8 +1,8 @@
-import type { Page, Request } from "@playwright/test";
+import { expect, type Page, type Request } from "@playwright/test";
+import { inventoryFixtureProjection } from "./inventory-fixture-projection";
 import type { AccessAccount, AccessAdmin, AccessEntry, AccessPermissions } from "../src/account-access-types";
 import { parseOperatorCommand } from "../src/operator-access-model";
 import type { OperatorAdmin, OperatorCommand, OperatorReceipt } from "../src/operator-access-types";
-import type { InventorySnapshot } from "../src/smart-inventory-types";
 import {
   accessFixtureIds as ids,
   accessFixturePermissions,
@@ -202,31 +202,6 @@ export async function mockOperatorAccessRoutes(page: Page) {
       if (!permits(actor, "learners", "read") && !permits(actor, "instructors", "read")) return denied();
       return ok({ ...structuredClone(base.lifecycle), records: base.lifecycle.records.filter(row => permits(actor, row.kind === "learner" ? "learners" : "instructors", "read")) });
     }
-    if (kind === "portal_inventory_read_v1") {
-      if (Object.keys(body).sort().join(",") !== "p_expected_actor_id,p_project_id") return invalid();
-      if (!permits(actor, "inventory", "read")) return denied();
-      const recipients = permits(actor, "learners", "read");
-      const operations = structuredClone(base.operations);
-      operations.programs = []; operations.enrollments = [];
-      operations.learners = operations.learners.map(row => ({ ...row, data: { ...row.data,
-        name: recipients ? row.data.name : "수령인", institutionNumber: recipients ? row.data.institutionNumber : "",
-        phone: "", guardianName: "", guardianPhone: "", notes: "",
-      } }));
-      const value: InventorySnapshot = {
-        contractVersion: "smart-inventory-1", projectId, actorId: actor, revision: 1,
-        permissions: { read: true, write: permits(actor, "inventory", "write"), recipients },
-        operations, itemMetadata: operations.items.map(row => ({ itemId: row.id, category: "" })),
-        recipients: recipients ? operations.learners.filter(row => row.data.status === "active").map(row => ({
-          id: row.id, name: row.data.name, institutionNumber: row.data.institutionNumber, qrToken: null, qrRevision: 0,
-        })) : [],
-        transactions: [
-          ...operations.purchases.map(record => ({ entity: "purchase" as const, record, voided: false, priceKnown: record.data.lines.map(() => true) })),
-          ...operations.movements.map(record => ({ entity: "movement" as const, record, voided: false })),
-        ], events: [],
-      };
-      return ok(value);
-    }
-    if (kind.startsWith("portal_inventory_")) return denied();
     if (kind === "portal_operations_read") {
       if (!fullOperators.has(actor) && activeAccount(actor)?.kind !== "staff") return denied();
       const value = structuredClone(base.operations);
@@ -238,6 +213,17 @@ export async function mockOperatorAccessRoutes(page: Page) {
       value.movements = permits(actor, "inventory", "read") ? value.movements : [];
       return ok(value);
     }
+    if (kind === "portal_inventory_read_v1") {
+      expect(request.method()).toBe("POST");
+      expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: actor });
+      // The wrapper owns current grants: an externally revoked operator must
+      // never fall back to the base fixture's original operator authority.
+      if (!permits(actor, "inventory", "read")) return denied();
+      return ok(inventoryFixtureProjection(base.operations, actor, {
+        write: permits(actor, "inventory", "write"), recipients: permits(actor, "inventory", "write") && permits(actor, "learners", "read"),
+      }, id => base.lifecycle.records.some(row => row.id === id && row.deleted)));
+    }
+    if (kind.startsWith("portal_inventory_")) return denied();
     // The shared fixture still owns detailed roster and partial-account commands.
     // A revoked legacy operator must never fall through to its old broad authority.
     if (actor === ids.operator && !fullOperators.has(actor)) return denied();

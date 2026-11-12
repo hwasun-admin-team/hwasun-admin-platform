@@ -3,6 +3,7 @@ import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import {
   firstProgramId,
   actors,
+  inventoryLoanItemId,
   login,
   mockPeopleOperations,
   projects,
@@ -199,8 +200,18 @@ for (const mobile of [false, true]) {
       enrollment.id,
       programTitle,
     );
+    // Returns list actual borrowers, rather than every learner in the roster.
+    // The synthetic existing loan preserves the immutable learner association.
+    api.seedInventoryLoan(learnerId);
     await goTo(page, "구매·물품");
     await expectInventoryRecipient(page, "SYNTHETIC_LEARNER", institutionNumber);
+    await expect(page.locator("#oi-new-movement")).toBeEnabled();
+    await page.locator("#oi-new-movement").click();
+    await page.locator("#oi-movement-form").getByRole("combobox", { name: "물품", exact: true }).selectOption(inventoryLoanItemId);
+    await expect(
+      page.locator("#oi-movement-form").getByRole("combobox", { name: "수령인", exact: true }).locator(`option[value="${learnerId}"]`),
+    ).toHaveText(`SYNTHETIC_LEARNER · ${institutionNumber} · 미반납 1`);
+    await page.locator("#oi-movement-form").getByRole("button", { name: "닫기", exact: true }).click();
     // Existing values from before the simplified learner form remain stored,
     // although these two fields are intentionally no longer rendered.
     const existingPerson = api.peopleSnapshots
@@ -258,6 +269,14 @@ for (const mobile of [false, true]) {
       "SYNTHETIC_LEARNER_RENAMED",
       institutionNumber,
     );
+    await page.locator("#oi-new-movement").click();
+    await page.locator("#oi-movement-form").getByRole("combobox", { name: "물품", exact: true }).selectOption(inventoryLoanItemId);
+    await expect(
+      page.locator("#oi-movement-form").getByRole("combobox", { name: "수령인", exact: true }).locator(`option[value="${learnerId}"]`),
+    ).toHaveText(`SYNTHETIC_LEARNER_RENAMED · ${institutionNumber} · 미반납 1`);
+    const inventoryReads = api.reads.filter(read => read.kind === "inventory");
+    expect(inventoryReads.length).toBeGreaterThanOrEqual(2);
+    expect(inventoryReads.every(read => read.projectId === projects.a)).toBe(true);
     expect(api.snapshots.get(projects.a)!.learners).toHaveLength(1);
     expect(api.inventoryReads).toEqual(
       expect.arrayContaining([

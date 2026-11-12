@@ -211,6 +211,9 @@ for (const mobile of [false, true]) {
     await expect(page.locator("[data-oa-operator], [data-oa-candidate]")).toHaveCount(0);
     expect(api.legacyRoles.get(operatorRouteIds.legacy)).toBe("developer");
     expect(api.entryResponses.filter(row => row.actorId === operatorRouteIds.legacy).at(-1)?.projects).toEqual([]);
+    // The account RPC's post-response user verification must also finish before
+    // the single focus event; the production guard skips refresh while busy.
+    await expect(page.locator("#ae-refresh")).toBeEnabled();
     api.appointLegacy();
     await freshAccess(page, "focus");
     await expect(page.locator(".auth-panel")).toContainText("전체 관리자");

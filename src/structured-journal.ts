@@ -8,7 +8,7 @@ export type JournalProgram = { id: string; data: OpsProgram };
 export type JournalContext = { key: string; preview: boolean; programs: JournalProgram[]; canManagePhotos: boolean };
 type Content = { topic: string; content: string; notes: string; photos: [string, string] };
 export type JournalField = "topic" | "content" | "notes";
-export const journalLimits = { topic: { lines: 1, columns: 40, maximum: 40 }, content: { lines: 4, columns: 42, maximum: 168 }, notes: { lines: 2, columns: 42, maximum: 84 } };
+export const journalLimits = { topic: { lines: 1, columns: 40, maximum: 40 }, content: { lines: 6, columns: 42, maximum: 252 }, notes: { lines: 2, columns: 42, maximum: 84 } };
 export function journalTextFits(text: string, field: JournalField): boolean {
   const limits = journalLimits[field];
   return Array.from(text).length <= limits.maximum && text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(Array.from(line).length / limits.columns)), 0) <= limits.lines;
