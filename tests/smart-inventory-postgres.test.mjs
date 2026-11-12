@@ -1,0 +1,164 @@
+/** Isolated PostgreSQL 17 inventory verification with synthetic records only.
+ * No external database URL or network connection is accepted by this harness.
+ */
+import { spawn } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import test from "node:test";
+
+if (process.env.HWASUN_INVENTORY_PG_TEST !== "1") throw new Error("Explicit synthetic-only HWASUN_INVENTORY_PG_TEST=1 is required");
+const container = "hwasun-inventory-pg", taskLabel = "smart-inventory-qr";
+const image = "postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994";
+const executor = "portal_foundation_executor", suffix = randomUUID().replaceAll("-", "");
+const database = `inventory_fake_${suffix}`, runner = `inventory_migrate_${suffix}`, authOwner = `inventory_auth_${suffix}`;
+const owner = "b1000000-0000-4000-8000-000000000001", manager = "b1000000-0000-4000-8000-000000000002", viewer = "b1000000-0000-4000-8000-000000000003";
+const project = "b2000000-0000-4000-8000-000000000001";
+const env = { ...process.env }, children = new Set();
+for (const name of ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"]) delete env[name];
+function launch(args, input) {
+  const child = spawn("docker", ["--host=unix:///var/run/docker.sock", ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+  children.add(child); const state = { child, output: "", error: "", done: null };
+  child.stdout.on("data", value => state.output += value); child.stderr.on("data", value => state.error += value);
+  state.done = new Promise((resolve, reject) => {
+    child.on("error", error => { children.delete(child); reject(error); });
+    child.on("close", code => { children.delete(child); resolve({ code, output: state.output, error: state.error }); });
+  });
+  if (input !== undefined) child.stdin.end(input); return state;
+}
+function psql(sql, db = database, user = "postgres") {
+  return launch(["exec", "-e", "PGOPTIONS=-c statement_timeout=15000 -c idle_in_transaction_session_timeout=15000", "-i", container, "psql", "-X", "-qAt", "-U", user, "-d", db, "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-P", "pager=off"], sql);
+}
+async function run(sql, db = database, user = "postgres") {
+  const result = await psql(sql, db, user).done; assert.equal(result.code, 0, result.error || result.output); assert.doesNotMatch(result.error, /WARNING/); return result.output.trim();
+}
+const q = value => "'" + value.replaceAll("'", "''") + "'";
+const auth = (actor = owner, app = "inventory-fixture") => `set role authenticated;select set_config('request.jwt.claim.sub',${q(actor)},false);set application_name=${q(app)};`;
+const rpc = (name, command, request = randomUUID(), actor = owner) => `select public.${name}('${project}','${actor}','${request}',${q(JSON.stringify(command))}::jsonb);`;
+const inventorySQL = (command, request = randomUUID(), actor = owner) => rpc("portal_inventory_command_v1", command, request, actor);
+const opsSQL = command => rpc("portal_operations_command", command);
+const json = output => JSON.parse(output.split("\n").find(line => line.startsWith("{")));
+async function execute(command, request = randomUUID(), actor = owner) { return json(await run(auth(actor) + rpc("portal_inventory_command_v1", command, request, actor))); }
+async function snapshot() { return json(await run(auth() + `select public.portal_inventory_read_v1('${project}','${owner}');`)); }
+async function operations() { return json(await run(auth() + `select public.portal_operations_read('${project}','${owner}');`)); }
+async function rejects(sql, state) { const result = await psql(sql).done; assert.equal(result.code, 3, result.output || result.error); assert.match(result.error, new RegExp(state)); return result; }
+async function until(check, message) {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
+  throw new Error(message);
+}
+async function ready(connection, marker) { await until(() => connection.output.includes(marker) || connection.error, "PostgreSQL holder did not become ready"); assert.equal(connection.error, ""); }
+async function waitLock(app, connection) {
+  await until(async () => (await run(`select coalesce(wait_event_type,'') from pg_stat_activity where application_name=${q(app)}`, "postgres")) === "Lock" || connection.error, "Independent inventory lock was not observed"); assert.equal(connection.error, "");
+}
+function migration(name, flag) {
+  const matches = readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter(value => new RegExp("^\\d{14}_" + name + "\\.sql$").test(value));
+  const draft = matches.length === 0 && !!flag && process.env[flag] === "1" && !process.env.CI && !process.env.GITHUB_ACTIONS;
+  assert.ok(matches.length === 1 || draft, `Canonical ${name} migration required outside explicit local draft testing`);
+  return readFileSync(draft ? new URL(`../supabase/${name}.draft.sql`, import.meta.url) : new URL("../supabase/migrations/" + matches[0], import.meta.url), "utf8");
+}
+const item = () => ({name:"SYNTHETIC_INVENTORY_STOCK",spec:"A4",unit:"개",kind:"consumable",location:"Synthetic shelf",minimumQuantity:0,active:true,notes:""});
+const intake = (id,itemId,quantity=1) => ({type:"receive",id,date:"2026-11-12",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"",notes:"",lines:[{itemId,expectedItemRevision:0,item:item(),category:"사무용품",quantity,unitPrice:null}]});
+const dispatch = (id,itemId,token,quantity=1) => ({type:"dispatch",id,date:"2026-11-12",itemId,expectedItemRevision:1,recipientToken:token,quantity,reason:"SYNTHETIC_DISPATCH"});
+async function currentStock(id){return json(await run(auth()+`select public.portal_inventory_resolve_v1('${project}','${owner}','item','${id}');`)).stock;}
+async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,error="23514"}={}){
+ const marker="INVENTORY_READY_"+randomUUID().replaceAll("-", ""),app="inventory-wait-"+randomUUID();
+ const holder=psql(undefined);holder.child.stdin.write("begin;"+auth(owner,app+"-holder")+inventorySQL(commandA,requestA)+`select '${marker}';\n`);
+ await ready(holder,marker);
+ const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):inventorySQL(commandB,requestB)));
+ await waitLock(app,queued);holder.child.stdin.end("commit;\n");
+ const [winner,loser]=await Promise.all([holder.done,queued.done]);assert.equal(winner.code,0,winner.error);
+ if(error){assert.equal(loser.code,3,loser.output||loser.error);assert.match(loser.error,new RegExp(error));}else{assert.equal(loser.code,0,loser.error);assert.deepEqual(json(winner.output),json(loser.output));}
+ return {winner,loser};
+}
+
+test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and independently serialized dispatch/replay/correction/revocation",{timeout:180000},async context=>{
+ const inspected=await launch(["inspect","--format","{{json .}}",container],"").done;assert.equal(inspected.code,0,inspected.error);const info=JSON.parse(inspected.output);
+ assert.equal(info.Name,"/"+container);assert.equal(info.Config.Labels?.["hwasun.task"],taskLabel);assert.equal(info.Config.Image,image);
+ assert.equal(info.HostConfig.NetworkMode,"none");assert.equal(Object.keys(info.HostConfig.PortBindings??{}).length,0);assert.equal(Boolean(info.HostConfig.Privileged),false);assert.equal((info.HostConfig.Binds??[]).length,0);assert.equal((info.Mounts??[]).length,0);
+ for(const option of ["rw","noexec","nosuid","nodev","size=256m"])assert.ok(info.HostConfig.Tmpfs?.["/var/lib/postgresql/data"]?.split(",").includes(option));
+ assert.match(await run("show server_version","postgres"),/^17\./);
+ const guard=psql(undefined,"postgres");guard.child.stdin.write("select pg_try_advisory_lock(193720714,12112027);select 'INVENTORY_GUARD_READY';\n");let createdRoles=false,createdDatabase=false;
+ try{
+  await ready(guard,"INVENTORY_GUARD_READY");assert.equal(guard.output.split("\n")[0],"t","Another test owns this isolated fixture");
+  assert.equal(await run(`select count(*) from pg_roles where rolname in ('anon','authenticated','service_role','${executor}','portal_document_executor','portal_leave_executor')`,"postgres"),"0");
+  await run(`begin;create role anon nologin;create role authenticated nologin;create role service_role nologin;create role ${runner} login nosuperuser createrole noinherit nobypassrls;create role ${authOwner} nologin nosuperuser noinherit nobypassrls;commit;`,"postgres");createdRoles=true;
+  await run(`create database ${database} owner ${runner};`,"postgres");createdDatabase=true;
+  await run(`create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean not null default false,encrypted_password text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;alter schema auth owner to ${authOwner};alter table auth.users owner to ${authOwner};alter table auth.users enable row level security;alter function auth.uid() owner to ${authOwner};grant usage on schema auth to authenticated;grant usage on schema auth to ${runner} with grant option;grant references,select on auth.users to ${runner} with grant option;create schema storage authorization ${runner};create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text,owner_id text,metadata jsonb,unique(bucket_id,name));alter table storage.buckets owner to ${runner};alter table storage.objects owner to ${runner};alter table storage.objects enable row level security;grant usage on schema storage to authenticated;grant select,insert,update,delete on storage.objects to authenticated;`);
+  await run(`create schema portal_private;grant usage on schema public,portal_private to authenticated;create table public.portal_projects(id uuid primary key,name text);create table public.portal_memberships(project_id uuid references public.portal_projects(id),user_id uuid references auth.users(id),role text,primary key(project_id,user_id));alter table public.portal_memberships enable row level security;grant select on public.portal_memberships to authenticated;create policy self_membership on public.portal_memberships for select to authenticated using(user_id=(select auth.uid()));alter default privileges in schema public,portal_private grant execute on functions to service_role;set createrole_self_grant='';${migration("protected_foundation_library")}`,database,runner);
+  // This pre-existing prerequisite creates an Auth-owned policy. Install it
+  // through the fixture Auth owner boundary; inventory itself never owns Auth.
+  await run(migration("foundation_member_enrollment"));
+  for(const name of ["actual_document_library","operations_ledger","leave_service","leave_hourly_approvals","people_directory","people_api_timeout","account_access","people_lifecycle"]){
+   if(name==="leave_service"){
+    // The old v1 migration runs ACL statements after transferring ownership.
+    // Its known 01006/01007 warnings precede the v2 retirement; new inventory SQL
+    // is still required to complete with no warnings under this same runner.
+    const legacy=await psql(migration(name),database,runner).done;assert.equal(legacy.code,0,legacy.error);
+    assert.doesNotMatch(legacy.error.replace(/WARNING:  0100[67]: (?:no privileges could be revoked|no privileges were granted) for "leave_[a-z_]+"\nLOCATION:  restrict_and_check_grant, aclchk.c:\d+\n/g,""),/WARNING|ERROR/);
+   }else await run(migration(name),database,runner);
+  }
+  await run(`revoke grant option for usage on schema auth from ${runner} cascade;revoke usage on schema auth from ${executor};`);
+  await run(migration("account_auth_lookup"),database,runner);await run(migration("hr_leave_travel"),database,runner);
+  assert.equal(await run(`select has_schema_privilege('${executor}','auth','usage')`),"f");
+  assert.equal(await run(`select has_column_privilege('${executor}','auth.users','encrypted_password','select')`),"f");
+  await run(`insert into auth.users(id,email,email_confirmed_at) values('${owner}','synthetic-owner@example.invalid',statement_timestamp()),('${manager}','synthetic-manager@example.invalid',statement_timestamp()),('${viewer}','synthetic-viewer@example.invalid',statement_timestamp());insert into public.portal_projects values('${project}','SYNTHETIC_INVENTORY_PROJECT');insert into public.portal_memberships values('${project}','${owner}','coordinator');insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values('${project}','${owner}',true,'${owner}');insert into public.portal_access_accounts(project_id,user_id,name,kind,status,instructor_id,permissions,revision,updated_by) values('${project}','${manager}','SYNTHETIC_INVENTORY_MANAGER','staff','active',null,jsonb_set(jsonb_set(portal_private.access_none(),'{inventory}','{"read":true,"write":true,"delete":false}'),'{learners,read}','true'),1,'${owner}');`);
+  // Read-only compatibility fixture from independently applied operator PR SQL.
+  for(const name of ["operator_appointments","operator_leave_actor_compatibility"]){
+   const canonical=readdirSync(new URL("../supabase/migrations/",import.meta.url)).filter(n=>n.endsWith(`_${name}.sql`));
+   if(canonical.length===1)await run(migration(name),database,runner);
+   else if(process.env.INVENTORY_OPERATOR_MIGRATION_DIR){const file=readdirSync(process.env.INVENTORY_OPERATOR_MIGRATION_DIR).find(n=>n.endsWith(`_${name}.sql`));assert.ok(file,`Missing ${name}`);await run(readFileSync(`${process.env.INVENTORY_OPERATOR_MIGRATION_DIR}/${file}`,"utf8"),database,runner);}
+  }
+  await run("create publication supabase_realtime;",database,runner);
+  const sql=migration("smart_inventory");context.diagnostic("Inventory migration SHA256: "+createHash("sha256").update(sql).digest("hex"));await run(sql,database,runner);
+  const freeze=migration("smart_inventory_void_freeze");context.diagnostic("Inventory freeze migration SHA256: "+createHash("sha256").update(freeze).digest("hex"));await run(freeze,database,runner);
+  assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
+  assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
+  assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
+  const acl=JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'public',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0),'grantable',has_function_privilege('authenticated',p.oid,'execute with grant option'))) from pg_proc p where left(p.proname,10)='inventory_' or p.proname in ('portal_inventory_read_v1','portal_inventory_command_v1','portal_inventory_resolve_v1')`));
+  for(const fn of acl){assert.equal(fn.anon,false,fn.name);assert.equal(fn.service,false,fn.name);assert.equal(fn.public,false,fn.name);assert.equal(fn.grantable,false,fn.name);}
+  await rejects(auth(viewer)+`select public.portal_inventory_read_v1('${project}','${viewer}');`,"42501");
+  await rejects(auth()+`select * from public.portal_inventory_recipient_qr;`,"42501");
+  const learner=randomUUID();await run(auth()+opsSQL({type:"save",entity:"learner",id:learner,expectedRevision:0,data:{institutionNumber:"",name:"SYNTHETIC_RECIPIENT",phone:"",guardianName:"",guardianPhone:"",status:"active",notes:""}}));
+  const token=(await execute({type:"issueRecipientQr",learnerId:learner,expectedRevision:0})).qrToken;
+
+  // Two real sessions contend for one remaining unit. Observe the wait before
+  // releasing the holder; a second accepted dispatch would make stock negative.
+  const itemId=randomUUID(),purchaseId=randomUUID();await execute(intake(purchaseId,itemId));
+  const issueId=randomUUID();await race(dispatch(issueId,itemId,token),dispatch(randomUUID(),itemId,token));assert.equal(await currentStock(itemId),0);
+  assert.equal(await run(`select count(*) from public.portal_operations_records where project_id='${project}' and entity='movement' and data->>'itemId'='${itemId}'`),"1");
+
+  // Same request arriving on another connection returns the original receipt,
+  // including unknown price metadata, without writing another intake or audit.
+  const replayItem=randomUUID(),replayPurchase=randomUUID(),request=randomUUID(),same=intake(replayPurchase,replayItem,2);
+  await race(same,same,{requestA:request,requestB:request,error:null});assert.equal(await currentStock(replayItem),2);
+  assert.equal(await run(`select count(*) from public.portal_inventory_audit where request_id='${request}'`),"2");
+
+  const cancel={type:"cancel",entity:"movement",id:issueId,expectedRevision:1,reason:"SYNTHETIC_CANCEL"};
+  await race(cancel,cancel,{error:"40001"});assert.equal(await currentStock(itemId),1);
+  assert.equal((await snapshot()).transactions.find(t=>t.record.id===issueId).voided,true);
+  assert.equal((await operations()).movements.some(t=>t.id===issueId),false);
+  await rejects(auth()+opsSQL({type:"save",entity:"movement",id:issueId,expectedRevision:2,data:{date:"2026-11-12",itemId,learnerId:learner,kind:"issue",quantity:1,reason:"SYNTHETIC_DISPATCH"}}),"23514");
+
+  // Legacy operations writers take the same project lock and stock validator.
+  const legacyItem=randomUUID();await execute(intake(randomUUID(),legacyItem));
+  await race(dispatch(randomUUID(),legacyItem,token),{type:"save",entity:"movement",id:randomUUID(),expectedRevision:0,data:{date:"2026-11-12",itemId:legacyItem,learnerId:learner,kind:"issue",quantity:1,reason:"SYNTHETIC_LEGACY"}},{legacy:true});assert.equal(await currentStock(legacyItem),0);
+
+  // A concurrent correction uses CAS after waiting rather than overwriting the
+  // first corrected quantity with a stale view of the same receipt revision.
+  const correctionA={type:"correctQuantity",entity:"purchase",id:replayPurchase,expectedRevision:1,lineIndex:0,quantity:3,reason:"SYNTHETIC_CORRECTION"};
+  await race(correctionA,{...correctionA,quantity:4},{error:"40001"});assert.equal(await currentStock(replayItem),3);
+
+  // Authorization is rechecked after waiting for a concurrent account revoke.
+  const revoker=psql(undefined),app="inventory-revoked-"+suffix;
+  revoker.child.stdin.write(`begin;select pg_advisory_xact_lock(hashtextextended('${project}',0));update public.portal_access_accounts set status='revoked',revision=revision+1 where project_id='${project}' and user_id='${manager}';select 'INVENTORY_REVOKE_READY';\n`);await ready(revoker,"INVENTORY_REVOKE_READY");
+  const denied=psql(auth(manager,app)+inventorySQL(dispatch(randomUUID(),replayItem,token),randomUUID(),manager));await waitLock(app,denied);
+  revoker.child.stdin.end("commit;\n");const [revoked,rejected]=await Promise.all([revoker.done,denied.done]);assert.equal(revoked.code,0,revoked.error);assert.equal(rejected.code,3);assert.match(rejected.error,/42501/);assert.equal(await currentStock(replayItem),3);
+  await rejects(auth()+`update public.portal_inventory_audit set reason='tampered';`,"42501");
+ }finally{
+  for(const child of children)if(child!==guard.child&&child.exitCode===null)child.kill("SIGTERM");
+  if(createdDatabase)await run(`drop database if exists ${database} with (force);`,"postgres");
+  if(createdRoles)await run(`drop role if exists ${executor};drop role if exists portal_leave_executor;drop role if exists portal_document_executor;drop role if exists ${runner};drop role if exists ${authOwner};drop role if exists anon;drop role if exists authenticated;drop role if exists service_role;`,"postgres");
+  guard.child.stdin.end("select pg_advisory_unlock(193720714,12112027);\n");await guard.done;
+ }
+});

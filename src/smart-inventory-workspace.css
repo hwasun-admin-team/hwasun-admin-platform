@@ -1,0 +1,192 @@
+.smart-inventory{--si-ink:#163e40;--si-green:#186853;--si-muted:#617773;--si-line:#d5e2dc;--si-pale:#eef5ef;--si-paper:#fff;--si-warn:#855216;--si-red:#9b3935;min-width:0;color:var(--si-ink);font-family:inherit;line-height:1.6}
+.smart-inventory *{box-sizing:border-box}
+.smart-inventory [hidden]{display:none!important}
+.smart-inventory .si-app{width:100%;min-width:0;max-width:1360px;margin:0 auto;padding:8px 0 36px}
+.smart-inventory h1,.smart-inventory h2,.smart-inventory h3,.smart-inventory p{margin-top:0}
+.smart-inventory h1{font-size:clamp(1.8rem,3vw,2.3rem);letter-spacing:-.055em;line-height:1.25;margin-bottom:12px}
+.smart-inventory h2{font-size:1.25rem;letter-spacing:-.035em;margin-bottom:6px;line-height:1.4}
+.smart-inventory h3{font-size:1.05rem;letter-spacing:-.025em;margin-bottom:8px}
+.smart-inventory button,.smart-inventory input,.smart-inventory select,.smart-inventory textarea{font:inherit;min-width:0}
+.smart-inventory button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;border:1px solid #a4c4b7;border-radius:8px;padding:9px 14px;background:white;color:var(--si-ink);font-size:.9rem;line-height:1.4;font-weight:650;text-align:center;cursor:pointer;transition:background .15s,border-color .15s;overflow-wrap:anywhere}
+.smart-inventory button:hover:not(:disabled){background:#edf5ef;border-color:var(--si-green)}
+.smart-inventory button:disabled{cursor:not-allowed;opacity:.5}
+.smart-inventory :focus-visible{outline:3px solid #dbad52;outline-offset:3px}
+.smart-inventory button.si-primary{background:var(--si-green);border-color:var(--si-green);color:white}
+.smart-inventory button.si-primary:hover:not(:disabled){background:#0e5744}
+.smart-inventory .si-large{min-height:50px;padding:13px 22px;font-size:1rem}
+.smart-inventory button.si-text-button{background:transparent;border-color:transparent;text-decoration:underline;text-underline-offset:4px;margin-top:10px}
+.smart-inventory input:not([type=checkbox]),.smart-inventory select,.smart-inventory textarea{display:block;width:100%;min-height:44px;border:1px solid #a8c2b8;border-radius:7px;padding:9px 11px;background:white;color:var(--si-ink);line-height:1.5}
+.smart-inventory input[type=file]{font-size:.88rem;padding:8px;overflow:hidden}
+.smart-inventory input[type=file]::file-selector-button{padding:5px 9px;margin-right:8px;border:1px solid #b5c9c0;border-radius:5px;background:#f0f6f1;color:var(--si-ink)}
+.smart-inventory input[type=checkbox]{width:18px;height:18px;accent-color:var(--si-green);flex:none;margin:1px 0}
+.smart-inventory input[readonly]{background:#f2f5f2;color:#526960}
+.smart-inventory textarea{resize:vertical}
+.smart-inventory fieldset{border:0;padding:0;margin:0;min-width:0}
+.smart-inventory small,.smart-inventory .si-help{font-size:.81rem;color:var(--si-muted);line-height:1.65}
+.smart-inventory small{display:block}
+.smart-inventory details{min-width:0}
+.smart-inventory summary{cursor:pointer;font-weight:700;min-height:40px;padding:8px 0;overflow-wrap:anywhere}
+.smart-inventory summary:focus-visible{border-radius:5px}
+.smart-inventory .si-header{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;margin-bottom:26px}
+.smart-inventory .si-header>div:first-child{max-width:680px}
+.smart-inventory .si-header p:last-child{font-size:.95rem;margin-bottom:0;color:var(--si-muted)}
+.smart-inventory .si-eyebrow{color:var(--si-green);font-size:.75rem;font-weight:800;letter-spacing:.14em;margin-bottom:12px}
+.smart-inventory .si-header-actions{display:flex;align-items:flex-end;flex-direction:column;gap:9px;flex:none}
+.smart-inventory .si-live{font-size:.76rem;color:var(--si-muted);display:flex;align-items:center;gap:6px}
+.smart-inventory .si-live::before{content:"";width:7px;height:7px;background:#a5b4aa;border-radius:50%}
+.smart-inventory .si-live[data-live=live]::before,.smart-inventory .si-live[data-live=polling]::before{background:#34835e}
+.smart-inventory .si-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.smart-inventory .si-stats article{background:white;border:1px solid var(--si-line);border-radius:11px;min-height:112px;padding:17px 19px}
+.smart-inventory .si-stats article>span{display:block;font-size:.83rem;color:var(--si-muted)}
+.smart-inventory .si-stats article>strong{display:block;margin-top:8px;font-size:1.8rem;line-height:1.3;letter-spacing:-.05em}
+.smart-inventory .si-stats strong small{display:inline;margin-left:5px;color:inherit;font-size:.9rem;font-weight:500}
+.smart-inventory .si-stats article[data-alert=true]{border-color:#dfbd86;background:#fffaf0}
+.smart-inventory .si-stats article[data-alert=true]>strong{color:var(--si-warn)}
+.smart-inventory .si-amount{padding:11px 3px;margin-bottom:14px;color:var(--si-muted);font-size:.81rem}
+.smart-inventory .si-amount b{color:var(--si-ink);margin-left:5px}
+.smart-inventory .si-workflow-bar{display:flex;flex-wrap:wrap;gap:9px;margin:4px 0 25px}
+.smart-inventory .si-tabs{margin-bottom:23px;border-bottom:1px solid var(--si-line);overflow-x:auto;scrollbar-width:thin}
+.smart-inventory .si-tabs [role=tablist]{display:flex;min-width:max-content;gap:7px}
+.smart-inventory .si-tabs button{border:none;background:transparent;border-radius:7px 7px 0 0;padding:12px 17px 13px;color:#668077;border-bottom:3px solid transparent;min-height:51px;font-size:.95rem}
+.smart-inventory .si-tabs button[aria-selected=true]{background:#e7f0e8;border-bottom-color:var(--si-green);color:var(--si-green)}
+.smart-inventory .si-tab-number{width:20px;height:20px;display:grid;place-items:center;border-radius:50%;background:#e7ece6;font-size:.68rem}
+.smart-inventory .si-tabs [aria-selected=true] .si-tab-number{background:var(--si-green);color:white}
+.smart-inventory .si-notice,.smart-inventory .si-progress,.smart-inventory .si-saved-label,.smart-inventory .si-permission{padding:13px 16px;border-radius:8px;background:#e9f3ec;border-left:3px solid #75a585;font-size:.88rem;overflow-wrap:anywhere}
+.smart-inventory .si-error{background:#fff0eb;border-left-color:#bd6651;color:#8b3e2f}
+.smart-inventory .si-progress{background:#f8f3e2;border-color:#c8ab60}
+.smart-inventory .si-pending{background:#fff6e5;border:1px solid #dfc28d;border-radius:10px;padding:20px;margin-bottom:24px}
+.smart-inventory .si-pending h2{font-size:1.1rem}
+.smart-inventory .si-pending p{font-size:.9rem;color:#735c35}
+.smart-inventory .si-gate{border:1px solid var(--si-line);background:var(--si-paper);border-radius:12px;padding:48px 28px;text-align:center;margin:16px 0;min-height:280px}
+.smart-inventory .si-gate h2{margin:12px 0}
+.smart-inventory .si-gate p{color:var(--si-muted);font-size:.91rem;overflow-wrap:anywhere}
+.smart-inventory .si-gate-icon{display:inline-grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--si-pale);font-size:1.7rem;color:var(--si-green)}
+.smart-inventory .si-panel-heading,.smart-inventory .si-row-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 18px}
+.smart-inventory .si-panel-heading p{font-size:.87rem;color:var(--si-muted);margin-bottom:0}
+.smart-inventory .si-panel-heading>button{flex:none}
+.smart-inventory .si-filters{display:grid;grid-template-columns:minmax(190px,2.3fr) minmax(115px,1fr) minmax(130px,1fr) auto;align-items:end;gap:12px;padding:17px;background:#eff4ef;border:1px solid var(--si-line);border-radius:9px}
+.smart-inventory .si-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-weight:500;font-size:.87rem;text-align:left}
+.smart-inventory .si-field>span{font-size:.81rem;font-weight:700;color:#46665b}
+.smart-inventory .si-field small{font-weight:400}
+.smart-inventory .si-check{display:flex;align-items:center;gap:8px;font-size:.83rem;min-height:44px;line-height:1.5}
+.smart-inventory .si-result-count{font-size:.8rem;color:var(--si-muted);margin:15px 0 10px}
+.smart-inventory .si-table-wrap{max-width:100%;overflow-x:auto;background:white;border:1px solid var(--si-line);border-radius:10px;scrollbar-width:thin}
+.smart-inventory table{border-collapse:collapse;width:100%;min-width:740px;text-align:left;font-size:.86rem}
+.smart-inventory caption{text-align:left;font-size:.85rem;font-weight:700;padding:14px 17px;border-bottom:1px solid var(--si-line)}
+.smart-inventory th,.smart-inventory td{padding:14px 15px;border-bottom:1px solid #e8eee8;vertical-align:middle}
+.smart-inventory thead th{background:#eaf2ec;color:#486b5f;font-size:.8rem;font-weight:650;white-space:nowrap}
+.smart-inventory tbody th{font-weight:700;max-width:280px;overflow-wrap:anywhere}
+.smart-inventory tr:last-child>*{border-bottom:0}
+.smart-inventory tbody td:last-child{white-space:nowrap}
+.smart-inventory td .si-badge{margin-right:8px}
+.smart-inventory td button{min-height:33px;font-size:.78rem;padding:5px 9px}
+.smart-inventory td strong{white-space:nowrap}
+.smart-inventory th small,.smart-inventory td small{margin-top:3px;font-weight:400}
+.smart-inventory .si-stock-low{color:var(--si-warn)}
+.smart-inventory .si-badge{display:inline-flex;align-items:center;border-radius:5px;background:#e7f1e8;color:#3b7252;padding:3px 7px;font-size:.71rem;font-weight:700;line-height:1.5;max-width:100%;overflow-wrap:anywhere}
+.smart-inventory .si-badge.si-warning{background:#f9edce;color:var(--si-warn)}
+.smart-inventory .si-badge.si-muted{background:#edf0ec;color:#6f7a70}
+.smart-inventory .si-empty{text-align:center;padding:32px 18px;color:var(--si-muted)}
+.smart-inventory .si-empty strong{color:var(--si-ink);font-size:.95rem}
+.smart-inventory .si-empty p{font-size:.84rem;margin:8px 0 16px}
+.smart-inventory .si-editor{padding:22px;border:1px solid #a4bfb0;border-radius:11px;background:#f5f9f3;margin:0 0 25px}
+.smart-inventory .si-editor h2{margin-bottom:18px}
+.smart-inventory .si-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.smart-inventory .si-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:17px}
+.smart-inventory .si-editor .si-help{margin:18px 0 0}
+.smart-inventory .si-saved-label{display:flex;gap:14px;justify-content:space-between;align-items:center;margin-bottom:20px}
+.smart-inventory .si-saved-label button{flex:none;font-size:.8rem}
+.smart-inventory .si-intake{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:25px;align-items:start}
+.smart-inventory .si-upload{background:#f4f8f2;border:1px dashed #88ab91;border-radius:10px;padding:21px;position:relative}
+.smart-inventory .si-upload-icon{display:grid;place-items:center;width:35px;height:35px;background:#e2ecdf;border-radius:8px;font-size:1.5rem;margin-bottom:10px;color:var(--si-green)}
+.smart-inventory .si-upload .si-field>span{font-size:.93rem}
+.smart-inventory .si-upload p{font-size:.79rem;color:var(--si-muted);margin:8px 0 15px;overflow-wrap:anywhere}
+.smart-inventory .si-upload button{margin:0 7px 10px 0}
+.smart-inventory .si-sheet{padding:19px 21px;border:1px solid var(--si-line);border-radius:10px;background:white}
+.smart-inventory .si-sheet summary{padding:0}
+.smart-inventory .si-sheet p{font-size:.79rem;color:var(--si-muted);margin:10px 0}
+.smart-inventory .si-sheet textarea{font-size:.8rem;margin-bottom:12px}
+.smart-inventory .si-receive-meta{padding:19px;border:1px solid var(--si-line);border-radius:9px;background:white;margin-bottom:24px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.smart-inventory .si-review-warnings{border-left:3px solid #d5ad63;background:#fff6e3;font-size:.82rem;padding:14px 17px;margin-bottom:22px;color:#805d22}
+.smart-inventory .si-review-warnings ul{margin:7px 0 0;padding-left:20px}
+.smart-inventory .si-row-heading{margin-bottom:12px}
+.smart-inventory .si-row-heading h3{margin:0}
+.smart-inventory .si-row-heading button{font-size:.8rem;min-height:35px}
+.smart-inventory .si-receipt-lines{display:grid;gap:16px;margin-bottom:20px}
+.smart-inventory .si-receipt-line{padding:20px;background:white;border:1px solid var(--si-line);border-radius:10px;min-width:0}
+.smart-inventory .si-receipt-line header{display:flex;align-items:center;gap:9px;margin-bottom:15px}
+.smart-inventory .si-receipt-line header strong{font-size:.9rem}
+.smart-inventory .si-receipt-line header button{margin-left:auto;font-size:.75rem;min-height:30px;padding:5px 8px;border-color:#cdd9ce}
+.smart-inventory .si-line-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin:14px 0}
+.smart-inventory .si-raw{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f1;padding:10px;font-size:.8rem}
+.smart-inventory .si-receipt-line details{font-size:.79rem}
+.smart-inventory .si-confirm-block{margin-top:20px;border:1px solid #abc5b1;background:#eef5eb;border-radius:10px;padding:21px}
+.smart-inventory .si-confirm-block .si-check{font-size:.91rem;font-weight:700;align-items:flex-start;min-height:0}
+.smart-inventory .si-confirm-block input[type=checkbox]{margin-top:4px}
+.smart-inventory .si-confirm-block p{font-size:.83rem;color:var(--si-muted);margin:10px 0}
+.smart-inventory .si-confirm-block>button{margin-top:16px}
+.smart-inventory .si-steps{padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;max-width:720px;margin:0 auto 22px}
+.smart-inventory .si-steps li{display:flex;align-items:center;justify-content:center;gap:8px;background:#eef2ec;border-radius:7px;padding:12px 8px;font-size:.85rem;color:#718375}
+.smart-inventory .si-steps li span{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;border:1px solid #bdcdbd;font-size:.73rem;flex:none}
+.smart-inventory .si-steps li[data-active=true]{background:#e0ede0;color:var(--si-green);font-weight:700;box-shadow:inset 0 -3px var(--si-green)}
+.smart-inventory .si-steps li[data-done=true] span{background:#6b9277;border-color:#6b9277;color:white}
+.smart-inventory .si-scan-card{max-width:720px;margin:0 auto;background:white;border:1px solid var(--si-line);border-radius:12px;padding:25px;text-align:center}
+.smart-inventory .si-camera{position:relative;background:#173c35;border-radius:9px;overflow:hidden;aspect-ratio:16/9;width:100%;margin-bottom:22px;isolation:isolate}
+.smart-inventory .si-camera video{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.smart-inventory .si-camera-guide{position:absolute;inset:17% 31% 23%;border:2px solid #e6f7d2;border-radius:9px;opacity:.7;box-shadow:0 0 0 999px #0a211e33;z-index:1}
+.smart-inventory .si-camera p{position:absolute;bottom:5%;left:5%;right:5%;font-size:.8rem;color:white;text-shadow:0 1px 5px #000;z-index:2;margin:0}
+.smart-inventory .si-scan-card>.si-actions{justify-content:center}
+.smart-inventory .si-scan-card>.si-help{margin:14px 0}
+.smart-inventory .si-manual-qr{text-align:left;border-top:1px solid #e0e9de;margin-top:20px;padding-top:10px;font-size:.81rem}
+.smart-inventory .si-manual-qr button{margin-top:12px}
+.smart-inventory .si-scan-mini{background:#f2f6ee;border-radius:7px;padding:12px;display:flex;justify-content:space-between;gap:12px;font-size:.9rem}
+.smart-inventory .si-quantity-step{max-width:360px;margin:auto;padding:10px 0}
+.smart-inventory .si-quantity-step h3{font-size:1.6rem;margin:16px 0 6px}
+.smart-inventory .si-quantity-step>p{color:var(--si-muted);font-size:.91rem}
+.smart-inventory .si-live-stock{background:#f1f6ec;border:1px solid #e0ead9;border-radius:9px;padding:18px;margin:20px 0}
+.smart-inventory .si-live-stock>span{font-size:.8rem;color:var(--si-muted)}
+.smart-inventory .si-live-stock>strong{display:block;font-size:2.25rem;line-height:1.4;color:var(--si-green)}
+.smart-inventory .si-live-stock small{display:inline;font-size:.9rem;margin-left:7px}
+.smart-inventory .si-quantity-step .si-field{margin-bottom:20px}
+.smart-inventory .si-quantity-step .si-field input{font-size:1.5rem;text-align:center;min-height:58px}
+.smart-inventory .si-quantity-step>button.si-primary{width:100%}
+.smart-inventory .si-posting,.smart-inventory .si-done{padding:28px 4px}
+.smart-inventory .si-posting p,.smart-inventory .si-done p{font-size:.91rem;color:var(--si-muted)}
+.smart-inventory .si-done-icon{display:grid;place-items:center;margin:0 auto 19px;width:58px;height:58px;background:#e3f1de;color:var(--si-green);font-size:1.9rem;border-radius:50%}
+.smart-inventory .si-done h3{font-size:1.4rem}
+.smart-inventory .si-done>strong{font-size:2rem;color:var(--si-green);display:block;margin:14px 0}
+.smart-inventory .si-done .si-actions{justify-content:center}
+.smart-inventory .si-spinner{display:block;border:3px solid #dce8d9;border-top-color:var(--si-green);width:34px;height:34px;border-radius:50%;margin:0 auto 20px;animation:si-spin .8s linear infinite}
+@keyframes si-spin{to{transform:rotate(360deg)}}
+.smart-inventory .si-recipient-panel{background:#f5f8f1;border:1px solid var(--si-line);border-radius:10px;padding:17px 20px;margin-top:28px}
+.smart-inventory .si-recipient-panel>p{font-size:.82rem;color:var(--si-muted);margin:12px 0}
+.smart-inventory .si-recipient-panel>.si-field{max-width:420px}
+.smart-inventory .si-recipient-list{list-style:none;padding:0;margin:13px 0 0;display:grid;gap:10px}
+.smart-inventory .si-recipient-list li{display:flex;align-items:center;gap:12px;padding:14px;background:white;border:1px solid var(--si-line);border-radius:8px;min-width:0}
+.smart-inventory .si-recipient-list li>div:first-child{margin-right:auto;overflow-wrap:anywhere}
+.smart-inventory .si-recipient-list li .si-actions{margin:0}
+.smart-inventory .si-recipient-list button{font-size:.78rem;min-height:36px;padding:7px 10px}
+.smart-inventory .si-history{display:grid;gap:15px}
+.smart-inventory .si-transaction{padding:20px;background:white;border:1px solid var(--si-line);border-radius:10px;min-width:0}
+.smart-inventory .si-transaction>header{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:15px}
+.smart-inventory .si-transaction>header>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.smart-inventory .si-transaction time{font-size:.83rem;color:var(--si-muted)}
+.smart-inventory .si-transaction h3{font-size:1rem}
+.smart-inventory .si-transaction>p{font-size:.87rem;margin-bottom:10px}
+.smart-inventory .si-transaction footer{border-top:1px solid #e9eee6;padding-top:11px;margin-top:17px;font-size:.75rem;color:var(--si-muted);overflow-wrap:anywhere}
+.smart-inventory .si-transaction footer small{font-size:.7rem}
+.smart-inventory .si-transaction .si-cancel{font-size:.76rem;min-height:35px;color:var(--si-red);border-color:#dfbfb5}
+.smart-inventory .si-transaction-lines{list-style:none;padding:0;margin:5px 0 15px}
+.smart-inventory .si-transaction-lines li{display:flex;align-items:center;gap:16px;min-width:0;border-top:1px solid #edf1e9;padding:13px 0;font-size:.87rem}
+.smart-inventory .si-transaction-lines li>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.smart-inventory .si-transaction-lines li>div:nth-child(2){text-align:right}
+.smart-inventory .si-transaction-lines button{font-size:.76rem;min-height:34px;padding:6px 9px}
+.smart-inventory .si-voided{background:#f6f7f3;border-style:dashed}
+.smart-inventory .si-voided .si-transaction-lines strong,.smart-inventory .si-voided>h3{color:#798277}
+.smart-inventory .si-audit{margin-top:25px;border-top:1px solid var(--si-line);padding-top:12px;font-size:.83rem}
+.smart-inventory .si-audit ol{padding-left:23px}
+.smart-inventory .si-audit li{padding:7px 0;overflow-wrap:anywhere}
+.smart-inventory .si-audit p{margin:4px 0}
+@media(max-width:1100px){.smart-inventory .si-filters{grid-template-columns:2fr 1fr 1fr}.smart-inventory .si-filters>.si-check{grid-column:1/-1;min-height:26px}.smart-inventory .si-header{gap:16px}.smart-inventory .si-header-actions button{font-size:.8rem;padding:8px 10px}.smart-inventory .si-recipient-list li{flex-wrap:wrap}.smart-inventory .si-recipient-list li .si-actions{width:100%}}
+@media(max-width:720px){.smart-inventory .si-app{padding-top:0}.smart-inventory .si-header{display:block;margin-bottom:21px}.smart-inventory .si-header h1{font-size:1.9rem}.smart-inventory .si-header p:last-child{font-size:.87rem}.smart-inventory .si-header-actions{flex-direction:row;justify-content:space-between;align-items:center;margin-top:18px}.smart-inventory .si-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.smart-inventory .si-stats article{min-height:98px;padding:13px 15px}.smart-inventory .si-stats article>span{font-size:.77rem}.smart-inventory .si-stats article>strong{font-size:1.6rem}.smart-inventory .si-amount{font-size:.75rem;margin-bottom:10px}.smart-inventory .si-amount span{display:block}.smart-inventory .si-workflow-bar{gap:7px;margin-bottom:21px}.smart-inventory .si-workflow-bar>button{flex:1 1 42%;padding:10px 9px;font-size:.8rem}.smart-inventory .si-tabs{margin-bottom:20px}.smart-inventory .si-tabs button{padding:11px 12px;font-size:.85rem;gap:5px}.smart-inventory .si-tab-number{width:17px;height:17px;font-size:.6rem}.smart-inventory .si-panel-heading{align-items:flex-start;flex-wrap:wrap;gap:12px}.smart-inventory .si-panel-heading h2{font-size:1.16rem}.smart-inventory .si-panel-heading p{font-size:.81rem}.smart-inventory .si-panel-heading>button{font-size:.8rem;width:100%}.smart-inventory .si-filters{grid-template-columns:1fr 1fr;padding:13px;gap:11px}.smart-inventory .si-filters>.si-field:first-child{grid-column:1/-1}.smart-inventory .si-filters .si-field>span{font-size:.76rem}.smart-inventory .si-editor{padding:16px}.smart-inventory .si-form-grid,.smart-inventory .si-line-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.smart-inventory .si-intake{grid-template-columns:1fr;gap:12px}.smart-inventory .si-upload,.smart-inventory .si-sheet{padding:17px}.smart-inventory .si-receive-meta{padding:15px}.smart-inventory .si-receipt-line{padding:15px}.smart-inventory .si-confirm-block{padding:17px}.smart-inventory .si-confirm-block>button{width:100%;font-size:.92rem}.smart-inventory .si-saved-label{display:block;font-size:.8rem}.smart-inventory .si-saved-label button{width:100%;margin-top:10px}.smart-inventory .si-steps{gap:4px}.smart-inventory .si-steps li{font-size:.74rem;gap:5px;padding:11px 3px}.smart-inventory .si-steps li span{width:19px;height:19px;font-size:.66rem}.smart-inventory .si-scan-card{padding:16px}.smart-inventory .si-camera{aspect-ratio:1.2}.smart-inventory .si-camera-guide{inset:17% 23% 23%}.smart-inventory .si-camera p{font-size:.73rem;bottom:7%}.smart-inventory .si-scan-card>.si-actions>button.si-primary{width:100%;font-size:.95rem}.smart-inventory .si-scan-mini{font-size:.8rem;flex-wrap:wrap;text-align:left}.smart-inventory .si-recipient-panel{padding:14px}.smart-inventory .si-recipient-list li{padding:12px;gap:8px}.smart-inventory .si-recipient-list .si-actions{gap:7px}.smart-inventory .si-recipient-list .si-actions>button{flex:1 1 40%;font-size:.73rem}.smart-inventory .si-transaction{padding:15px}.smart-inventory .si-transaction>header{align-items:flex-start;gap:9px}.smart-inventory .si-transaction .si-cancel{font-size:.69rem;max-width:140px;padding:6px 8px}.smart-inventory .si-transaction-lines li{flex-wrap:wrap;gap:10px}.smart-inventory .si-transaction-lines li>div:first-child{flex:1 1 50%}.smart-inventory .si-transaction-lines li>button{margin-left:auto}.smart-inventory .si-gate{padding:32px 18px}.smart-inventory .si-gate h2{font-size:1.1rem}.smart-inventory .si-gate p{font-size:.83rem}}
+@media(prefers-reduced-motion:reduce){.smart-inventory button{transition:none}.smart-inventory .si-spinner{animation:none}}
