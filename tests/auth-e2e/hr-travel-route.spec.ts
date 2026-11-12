@@ -1,0 +1,237 @@
+import { expect, test } from "@playwright/test";
+import type { HrSnapshot, Trip } from "../../src/hr-model";
+import type { LeaveSnapshot } from "../../src/leave-types";
+import { chooseProject, goTo, revealAccount } from "../ui-navigation";
+import { mockDocuments } from "./document-fixture";
+import { actors, educationOrigin, projects } from "./education-shared-fixture";
+
+// Synthetic HTTP responses exercise the real main shell and both repositories.
+// No real accounts, documents, or database requests are used.
+for (const mobile of [false, true]) {
+  test(`hourly leave and trip keep separate routes, protect drafts, and hide revoked trip data (${mobile ? "mobile" : "desktop"})`, async ({
+    page,
+  }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const docs = await mockDocuments(page, "developer");
+    const profile = {
+      userId: actors.a,
+      name: "SYNTHETIC_TRIP_EMPLOYEE",
+      department: "SYNTHETIC_TRIP_TEAM",
+      position: "SYNTHETIC_STAFF",
+      hireDate: "2024-01-01",
+      phone: "010-0000-0000",
+      revision: 1,
+    };
+    const hr: HrSnapshot = {
+      projectId: projects.first,
+      actorId: actors.a,
+      hr: true,
+      admin: true,
+      coordinator: false,
+      profiles: [profile],
+      directory: [
+        {
+          userId: profile.userId,
+          name: profile.name,
+          department: profile.department,
+          position: profile.position,
+        },
+      ],
+      grants: [],
+      leaves: [],
+      trips: [],
+      roles: [],
+    };
+    const leave: LeaveSnapshot = {
+      contractVersion: "leave-2",
+      projectId: projects.first,
+      actorId: actors.a,
+      initialized: true,
+      canInitialize: false,
+      canManage: false,
+      canReview: false,
+      approvers: [],
+      managerIds: [],
+      profiles: [
+        {
+          userId: actors.a,
+          displayName: "SYNTHETIC_LEAVE_EMPLOYEE",
+          affiliation: "SYNTHETIC_LEAVE_TEAM",
+          jobTitle: "SYNTHETIC_STAFF",
+          hiredOn: profile.hireDate,
+          defaultContact: "",
+          verified: true,
+          revision: 1,
+        },
+      ],
+      grants: [],
+      requests: [],
+      events: [],
+    };
+    const hrReads: unknown[] = [],
+      leaveReads: unknown[] = [],
+      commands: Record<string, any>[] = [],
+      errors: string[] = [];
+    let holdRead = false,
+      denyRead = false,
+      releaseRead: (() => void) | undefined;
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route(
+      `${educationOrigin}/rest/v1/rpc/portal_account_entry`,
+      (route) =>
+        route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            contractVersion: "account-access-1",
+            actorId: actors.a,
+            institutions: [],
+            projects: [],
+            requests: [],
+          }),
+        }),
+    );
+    await page.route(
+      `${educationOrigin}/rest/v1/rpc/portal_leave_*`,
+      async (route) => {
+        expect(route.request().url()).toContain("portal_leave_read_v2");
+        const body = route.request().postDataJSON();
+        expect(body.p_project_id).toBe(projects.first);
+        expect(body.p_expected_actor_id).toBe(actors.a);
+        leaveReads.push(body);
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify(leave),
+        });
+      },
+    );
+    await page.route(
+      `${educationOrigin}/rest/v1/rpc/portal_hr_*`,
+      async (route) => {
+        const body = route.request().postDataJSON();
+        expect(body.p_project_id).toBe(projects.first);
+        expect(body.p_expected_actor_id).toBe(actors.a);
+        if (route.request().url().endsWith("portal_hr_read")) {
+          hrReads.push(body);
+          if (holdRead) {
+            holdRead = false;
+            await new Promise<void>((resolve) => {
+              releaseRead = resolve;
+            });
+          }
+          return route.fulfill({
+            status: denyRead ? 403 : 200,
+            contentType: "application/json",
+            body: JSON.stringify(
+              denyRead
+                ? { code: "42501", message: "synthetic revoked HR permission" }
+                : structuredClone(hr),
+            ),
+          });
+        }
+        expect(route.request().url()).toContain("portal_hr_command");
+        const command = structuredClone(body.p_command);
+        commands.push({ requestId: body.p_request_id, ...command });
+        expect(command.type).toBe("trip");
+        hr.trips.push({
+          ...command.data,
+          id: body.p_request_id,
+          userId: actors.a,
+          createdDate: "2026-11-12",
+          attachments: [],
+        } as Trip);
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({ saved: true }),
+        });
+      },
+    );
+
+    await page.goto("/?view=education-journal");
+    await revealAccount(page);
+    await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
+    await page
+      .getByLabel("비밀번호", { exact: true })
+      .fill("synthetic-document-fixture-password");
+    await page.getByRole("button", { name: "로그인", exact: true }).click();
+    await chooseProject(page, projects.first);
+    await goTo(page, "연차·복무");
+    const hourly = page.locator("#leave-workspace"),
+      trip = page.locator("#hr-workspace");
+    await expect(hourly).toContainText("SYNTHETIC_LEAVE_EMPLOYEE");
+    await expect(hourly).toContainText("작성자 → 부원장 → 원장");
+    await expect(trip).toHaveCount(0);
+    expect(leaveReads.length).toBeGreaterThan(0);
+    expect(hrReads).toEqual([]);
+
+    await goTo(page, "출장·복무");
+    await expect(
+      trip.getByRole("heading", { name: "출장 신청서", exact: true }),
+    ).toBeVisible();
+    await expect(trip.locator('[name="person"]')).toContainText(profile.name);
+    await expect(
+      trip.getByRole("tab", { name: "인사 설정", exact: true }),
+    ).toBeVisible();
+    await expect(hourly).toHaveCount(0);
+    await trip
+      .getByLabel("출장지", { exact: true })
+      .fill("SYNTHETIC_DESTINATION");
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await goTo(page, "연차·복무");
+    await expect(trip).toBeVisible();
+    await expect(trip.getByLabel("출장지", { exact: true })).toHaveValue(
+      "SYNTHETIC_DESTINATION",
+    );
+    await expect(hourly).toHaveCount(0);
+    expect(commands).toEqual([]);
+
+    await trip
+      .getByRole("combobox", { name: "직원 선택", exact: true })
+      .selectOption(actors.a);
+    await trip.getByRole("button", { name: "직원 추가", exact: true }).click();
+    await trip
+      .getByLabel("출장내용", { exact: true })
+      .fill("SYNTHETIC_TRIP_CONTENT");
+    await trip
+      .getByLabel("출장 시작 일시", { exact: true })
+      .fill("2026-11-12T09:00");
+    await trip
+      .getByLabel("출장 종료 일시", { exact: true })
+      .fill("2026-11-12T17:00");
+    await trip
+      .getByRole("button", { name: "행정팀에 보내기", exact: true })
+      .click();
+    await expect(trip.locator(".hr-ledger")).toContainText(
+      "SYNTHETIC_TRIP_CONTENT",
+    );
+    expect(commands).toHaveLength(1);
+    expect(commands[0].data.people).toEqual([
+      {
+        userId: profile.userId,
+        name: profile.name,
+        department: profile.department,
+        position: profile.position,
+        eligible: true,
+      },
+    ]);
+    expect(commands[0].data.destination).toBe("SYNTHETIC_DESTINATION");
+    expect(hr.leaves).toEqual([]);
+
+    holdRead = true;
+    const beforeRefresh = hrReads.length;
+    await trip.getByRole("button", { name: "새로고침", exact: true }).click();
+    await expect.poll(() => hrReads.length).toBeGreaterThan(beforeRefresh);
+    await expect(trip).not.toContainText("SYNTHETIC_TRIP_CONTENT");
+    await expect(trip).not.toContainText(profile.name);
+    denyRead = true;
+    releaseRead!();
+    await expect(trip).toContainText(
+      "인사·행정 권한 또는 프로젝트 참여를 확인하세요.",
+    );
+    await expect(trip).not.toContainText("SYNTHETIC_TRIP_CONTENT");
+    await expect(trip).not.toContainText(profile.name);
+    expect(commands).toHaveLength(1);
+    expect(docs.portal.unexpected).toEqual([]);
+    expect(docs.unexpected).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}

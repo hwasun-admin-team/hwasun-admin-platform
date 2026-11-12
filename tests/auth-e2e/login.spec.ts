@@ -1223,19 +1223,29 @@ test('mobile destination survives an asynchronous shared-data rerender', async (
 });
 
 test("screen navigation input survives an authenticated project refresh without losing focus", async ({ page }) => {
-  await mock(page);
+  const api = await mock(page);
   await page.goto('/?view=account');
   await login(page, 'a@example.invalid');
   await chooseProject(page, 'a-one');
   await goTo(page, '작업 보드');
   await expect(page.getByRole('heading', {name:'a-one 전용 작업'})).toBeVisible();
   await revealAccount(page);
+  await expect(page.locator('#ae-refresh')).toBeEnabled();
   let release: (() => void) | undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
+  let releaseAccount: (() => void) | undefined;
+  const accountGate = new Promise<void>(resolve => { releaseAccount = resolve; });
   let held = false;
+  let accountHeld = false;
   await page.route(`${origin}/rest/v1/portal_tasks**`, async route => {
+    expect(new URL(route.request().url()).searchParams.get('project_id')).toBe('eq.a-one');
     held = true;
     await gate;
+    await route.fallback();
+  });
+  await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, async route => {
+    accountHeld = true;
+    await accountGate;
     await route.fallback();
   });
   try {
@@ -1245,11 +1255,23 @@ test("screen navigation input survives an authenticated project refresh without 
     await search.fill('작업 보드');
     release?.();
     await expect(page.getByRole('button', {name:'공용 자료 다시 불러오기',exact:true})).toBeEnabled();
+    // Project reload and account-connection refresh finish independently.
+    // The account workspace legitimately blocks navigation while its read is pending.
+    await expect.poll(() => accountHeld).toBe(true);
+    await expect(page.locator('#ae-refresh')).toBeDisabled();
     await expect(search).toHaveValue('작업 보드');
     await expect(search).toBeFocused();
+    releaseAccount?.();
+    await expect(page.locator('#ae-refresh')).toBeEnabled();
+    await expect(page.locator('#project-select')).toHaveValue('a-one');
+    await expect(search).toHaveValue('작업 보드');
+    await expect(search).toBeFocused();
+    await expect(page.locator('#admin-search-results [data-search-page]').first()).toHaveAttribute('data-search-page', '작업 보드');
     await search.press('Enter');
+    await expect(page).toHaveURL(/view=tasks$/);
     await expect(page.getByRole('heading', {name:'a-one 전용 작업'})).toBeVisible();
-  } finally { release?.(); }
+    expect(api.unexpected).toEqual([]);
+  } finally { release?.(); releaseAccount?.(); }
 });
 
 test("anonymous visitors can read the business preview and browser workspaces without a false session-error gate", async ({ page }) => {

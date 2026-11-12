@@ -250,17 +250,21 @@ test("uncertain acknowledgements retry exact intent and revocation wipes private
 
 test("projected import is previewed and requires one explicit confirmation before writing", async ({ page }) => {
   await setup(page); await mode(page, "import");
+  await expect(page.locator("#pw-import-file")).toBeEnabled();
   await page.locator("#pw-import-file").setInputFiles({ name: "foreign-state.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ users: [{ username: "SYNTHETIC_LOGIN", password: "SYNTHETIC_SECRET" }] })) });
   await expect(page.locator(".pw-import-preview")).toHaveCount(0);
   const data = await page.evaluate(async () => { const modelURL = "/src/people-model.ts"; const { emptyPeopleData } = await import(/* @vite-ignore */ modelURL); return { system: "hamkke-baeum-platform", sourceRevision: 6, extractedAt: "2026-11-11T00:00:00Z", people: [{ sourceId: "synthetic-source-new", kind: "learner", data: { ...emptyPeopleData(), name: "SYNTHETIC_IMPORT_LEARNER" }, maskedPhone: "" }], assignments: [], enrollments: [] }; });
+  await expect(page.locator("#pw-import-file")).toBeEnabled();
   await page.locator("#pw-import-file").setInputFiles({ name: "projected-people.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)) });
   await expect(page.locator(".pw-import-preview")).toContainText("SYNTHETIC_IMPORT_LEARNER");
   await expect(page.locator("#pw-import-save")).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.calls.length)).toBe(0);
   await page.locator("#pw-import-confirm").check();
+  await expect(page.locator("#pw-import-file")).toBeEnabled();
   await page.locator("#pw-import-file").setInputFiles({ name: "invalid-replacement.json", mimeType: "application/json", buffer: Buffer.from("{}") });
   await expect(page.locator(".pw-import-preview")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.calls.length)).toBe(0);
+  await expect(page.locator("#pw-import-file")).toBeEnabled();
   await page.locator("#pw-import-file").setInputFiles({ name: "projected-people.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)) });
   await expect(page.locator("#pw-import-save")).toBeDisabled();
   await page.locator("#pw-import-confirm").check(); await page.locator("#pw-import-save").click();
