@@ -3,7 +3,7 @@ import { escapeText as esc } from "./practical-workspace";
 
 export type Engagement = "internal" | "external" | "unspecified";
 export const educationAreas = ["기초문해", "학력보완", "직업능력", "문화예술", "인문교양", "시민참여"] as const;
-export const areaColors = ["#9254a3", "#3175b8", "#d88920", "#b24d70", "#278571", "#70842e", "#7b858c"];
+export const areaColors = ["#e53935", "#f57c00", "#fdd835", "#43a047", "#1e88e5", "#3949ab", "#8e24aa"];
 export const dayColors = ["#ba3434", "#bb611d", "#927200", "#258052", "#326cb7"];
 export function specialProgram(p: OpsProgram): boolean { return p.category === "기타" || p.room.trim() === "외부" || /^특강\s*[:：]/.test(p.title); }
 export function programVenue(p: OpsProgram): string {

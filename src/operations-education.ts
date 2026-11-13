@@ -1,3 +1,5 @@
+import { educationSearchText } from "./education-order";
+import { educationProgramTitle } from "./education-order";
 import { compareEducationPrograms } from "./education-order";
 import { EnrollmentDraft } from "./enrollment-draft";
 import type { OpsCommand, OpsEnrollment, OpsEntityMap, OpsLearner, OpsProgram, OpsRecord, OpsSnapshot, OpsViewState, OpsWorkspacePort } from "./operations-types";
@@ -31,6 +33,8 @@ export class EducationOperationsWorkspace {
   private focusMemory: { id: string; name: string; start: number | null; end: number | null } | null = null;
   private notice = "";
   private search = "";
+  private composingSearch = false;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private year = "2026";
   private semester = "2";
   private day = "";
@@ -58,7 +62,7 @@ export class EducationOperationsWorkspace {
   }
   clearPrivate() { this.resetPrivate(); this.lastProject = ""; this.paint(); }
   refreshPermissions() { this.paint(); }
-  private resetPrivate() { this.generation++; this.drafts.clear(); this.selected = {}; this.saving = false; this.notice = ""; this.search = ""; this.focusMemory = null; }
+  private resetPrivate() { this.composingSearch=false;if(this.searchTimer)clearTimeout(this.searchTimer);this.searchTimer=null;this.generation++; this.drafts.clear(); this.selected = {}; this.saving = false; this.notice = ""; this.search = ""; this.focusMemory = null; }
   view(page: EducationOperationsPage): string { this.page = page; return `<section id="operations-education" class="operations-education" aria-label="${page} 공동 원장">${this.content()}</section>`; }
   mount(host: HTMLElement, page: EducationOperationsPage) { this.root = host; this.page = page; host.classList.add("operations-education"); this.paint(); }
   private verified(state = this.port.state()): state is OpsViewState & { snapshot: OpsSnapshot } { return state.phase === "ready" && !!state.snapshot; }
@@ -81,7 +85,7 @@ export class EducationOperationsWorkspace {
     return this.programRows().filter(row => (!this.year || row.data.academicYear === year) && (!this.semester || row.data.semester === semester)
       && (!this.day || row.data.weekday === Number(this.day))
       && (this.page === "시간표" ? row.data.active : this.active === "all" || row.data.active === (this.active === "active"))
-      && (!search || [row.data.title, row.data.category, row.data.room, row.data.instructorName, row.data.sourceId || ""].join(" ").toLocaleLowerCase("ko-KR").includes(search)))
+      && (!search || educationSearchText([educationProgramTitle(row.data.title), row.data.category, row.data.room, row.data.instructorName, row.data.sourceId || ""].join(" ")).includes(search)))
       .sort((a, b) => Number(specialProgram(a.data)) - Number(specialProgram(b.data)) || compareEducationPrograms(a,b));
   }
   private content(): string {
@@ -103,11 +107,12 @@ export class EducationOperationsWorkspace {
       <p class="oe-footnote">시간표의 요일·시간은 프로그램 편성입니다. 승인된 학사일정 확인 전 실제 수업 회차를 생성하지 않으며 출석 인정·이수·강사료를 자동 계산하지 않습니다.</p>${["교육과정", "시간표"].includes(this.page) ? `<p class="oe-footnote"><a href="?view=${this.page === "시간표" ? "timetable" : "curriculum"}&amp;tool=browser">기존 강의 서식·브라우저 도구 열기</a> · 별도 브라우저 저장 도구이며 공동 원장으로 자동 이동하지 않습니다.</p>` : ""}`;
   }
   private filters(status = false): string {
-    return `<div class="oe-filters"><label>목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="${["교육과정", "시간표"].includes(this.page) ? "과목명·분야·강사 검색" : "이름·프로그램 검색"}"></label>${["교육과정", "시간표"].includes(this.page) ? `<label>학년도<input id="oe-year" type="number" min="1900" max="2200" value="${escape(this.year)}"></label><label>학기<select id="oe-semester"><option value="">전체</option><option value="1" ${this.semester === "1" ? "selected" : ""}>1학기</option><option value="2" ${this.semester === "2" ? "selected" : ""}>2학기</option></select></label><label>요일<select id="oe-day"><option value="">전체</option>${weekdays.slice(1).map((day, index) => `<option value="${index + 1}" ${this.day === String(index + 1) ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>${status ? `<label>활성 설정<select id="oe-active"><option value="all" ${this.active === "all" ? "selected" : ""}>전체</option><option value="active" ${this.active === "active" ? "selected" : ""}>활성</option><option value="inactive" ${this.active === "inactive" ? "selected" : ""}>비활성 이력</option></select></label>` : ""}` : ""}${this.page === "시간표" ? '<label>강의실별 공지<select id="oe-room"><option value="">전체 · B4</option><option>강의실 1</option><option>강의실 2</option><option>강의실 3</option></select></label><button type="button" id="oe-print-timetable">시간표 인쇄</button>' : ""}</div>`;
+    return `<div class="oe-filters">${["교육과정", "시간표"].includes(this.page) ? `<label>학년도<input id="oe-year" type="number" min="1900" max="2200" value="${escape(this.year)}"></label><label>학기<select id="oe-semester"><option value="">전체</option><option value="1" ${this.semester === "1" ? "selected" : ""}>1학기</option><option value="2" ${this.semester === "2" ? "selected" : ""}>2학기</option></select></label><label>요일<select id="oe-day"><option value="">전체</option>${weekdays.slice(1).map((day, index) => `<option value="${index + 1}" ${this.day === String(index + 1) ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>${status ? `<label>활성 설정<select id="oe-active"><option value="all" ${this.active === "all" ? "selected" : ""}>전체</option><option value="active" ${this.active === "active" ? "selected" : ""}>활성</option><option value="inactive" ${this.active === "inactive" ? "selected" : ""}>비활성 이력</option></select></label>` : ""}` : ""}${status ? `<label class="oe-search-filter">목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="${["교육과정", "시간표"].includes(this.page) ? "과목명·분야·강사 검색" : "이름·프로그램 검색"}"></label>` : ""}${this.page === "시간표" ? '<label>강의실별 공지<select id="oe-room"><option value="">전체 · B4</option><option>강의실 1</option><option>강의실 2</option><option>강의실 3</option></select></label><button type="button" id="oe-print-timetable">시간표 인쇄</button>' : ""}${!status ? `<label class="oe-search-filter">목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="${["교육과정", "시간표"].includes(this.page) ? "과목명·분야·강사 검색" : "이름·프로그램 검색"}"></label>` : ""}</div>`;
   }
   private programTable(ready: boolean): string {
     const rows = this.selectedPrograms(), all = this.programRows(), snapshot = this.port.state().snapshot;
     const timetable = this.page === "시간표";
+    const engagement = ready ? this.options?.engagement?.() ?? null : null;
     const showTerm = !this.year || !this.semester;
     const columnCount = 7 + (showTerm ? 1 : 0) + (ready ? 1 : 0);
     const provenance = !ready ? `<p class="oe-provenance">* ${escape(providedProgramSource.provenance.label)} · 전체 ${all.length}개 · 활성 ${all.filter(row => row.data.active).length}개 · 비활성 ${all.filter(row => !row.data.active).length}개. 배정 인원과 담당 강사는 공동 원장 조회 후 확인합니다.</p>` : "";
@@ -117,16 +122,16 @@ export class EducationOperationsWorkspace {
       editable: ready && !this.frozen(),
     })), this.day, this.room ? timetableTitle.replace("전체 시간표", this.room + " 시간표") : timetableTitle, this.room) : "";
     const detailsOpen = timetable ? '<details class="oe-timetable-list"><summary>과목별 목록·수정</summary>' : "";
-    return `<section class="oe-card"><div class="oe-list-heading">${timetable ? "" : `<h2>${ready ? "등록된 교육프로그램" : "운영중인 2학기 프로그램"}</h2>`}<span>${rows.length}개 표시 / ${all.length}개 ${ready ? "등록" : "제공"}</span></div>
-      ${this.filters(this.page === "교육과정")}${!timetable ? curriculumDashboard(rows, ready ? this.options?.engagement?.() ?? null : null) : ""}${matrix}${detailsOpen}
+    return `<section class="oe-card"><div class="oe-list-heading">${timetable ? "" : `<h2>${escape(this.year ? this.year + "학년도 " : "전체 학년도 ")}${escape(this.semester ? this.semester + "학기 " : "전체 학기 ")}${ready ? "등록된 교육프로그램" : "교육프로그램"}</h2>`}<span>${rows.length}개 표시 / ${all.length}개 ${ready ? "등록" : "제공"}</span></div>
+      ${this.filters(this.page === "교육과정")}${!timetable ? curriculumDashboard(rows, engagement) : ""}${matrix}${detailsOpen}
       <div class="oe-table-scroll" tabindex="0" aria-label="교육프로그램 요약 표"><table class="oe-program-table">
         <caption class="oe-visually-hidden">${timetable ? "시간표 과목 목록" : "교육과정"}</caption>
-        <thead><tr><th scope="col">프로그램·분야</th>${showTerm ? '<th scope="col">학기</th>' : ""}<th scope="col">요일·시간·지정일</th><th scope="col" class="oe-band-column">시간대</th><th scope="col" class="oe-room-column">강의 장소</th><th scope="col">담당 강사</th><th scope="col">배정 / 정원</th><th scope="col">활성 설정</th>${ready ? '<th scope="col">수정</th>' : ""}</tr></thead>
+        <thead><tr><th scope="col">프로그램·분야</th>${showTerm ? '<th scope="col">학기</th>' : ""}<th scope="col">요일·지정일<br>시간</th><th scope="col" class="oe-band-column">시간대</th><th scope="col" class="oe-room-column">강의 장소</th><th scope="col">담당 강사</th><th scope="col">배정 / 정원</th><th scope="col">활성 설정</th>${ready ? '<th scope="col">수정</th>' : ""}</tr></thead>
         <tbody>${rows.map((row, index) => `${specialProgram(row.data) && (index === 0 || !specialProgram(rows[index - 1].data)) ? `<tr class="oe-special-divider"><th colspan="${columnCount}">외부·특강 / 기타 연계 프로그램</th></tr>` : ""}<tr data-oe-program="${escape(row.id)}" ${row.preview ? 'data-source-preview="true"' : ""}>
-          <th scope="row">${escape(row.data.title)}<small>${escape(row.data.category || "분야 미입력")}</small></th>
+          <th scope="row">${escape(educationProgramTitle(row.data.title))}<small>${escape(row.data.category || "분야 미입력")}</small></th>
           ${showTerm ? `<td>${row.data.academicYear}년 ${row.data.semester}학기</td>` : ""}
-          <td>${weekdays[row.data.weekday]}요일 ${escape(row.data.startTime)}–${escape(row.data.endTime)}${row.data.scheduleMode === "specific_dates" ? `<small>지정 날짜만 · ${escape(row.data.sessionDates.join(", "))}</small>` : ""}</td>
-          <td class="oe-time-band">${timeBand(row.data)}</td><td class="oe-room-column">${escape(programVenue(row.data))}</td><td>${escape(row.data.instructorName || "강사 배정 전")}</td>
+          <td>${weekdays[row.data.weekday]}요일<small class="oe-program-time">${escape(row.data.startTime)}–${escape(row.data.endTime)}</small>${row.data.scheduleMode === "specific_dates" ? `<small>지정 날짜만 · ${escape(row.data.sessionDates.join(", "))}</small>` : ""}</td>
+          <td class="oe-time-band">${timeBand(row.data)}</td><td class="oe-room-column"><span class="${specialProgram(row.data) ? "oe-venue-name" : "oe-room-name"}">${escape(programVenue(row.data))}</span></td><td>${escape(row.data.instructorName || "강사 배정 전")}<small>${engagement?.get(row.id) === "internal" ? "내부강사" : engagement?.get(row.id) === "external" ? "외부강사" : "강사 구분 미확인"}</small></td>
           <td>${ready && snapshot ? enrolledCount(snapshot, row.id) : "확인 전"} / ${row.data.capacity ?? (specialProgram(row.data) ? 21 : defaultClassCapacity)}명${row.data.capacity === null ? " (기본)" : ""}</td>
           <td>${row.data.active ? "활성" : "비활성"}</td>
           ${ready ? `<td><button type="button" data-oe-edit="program" data-oe-id="${escape(row.id)}" ${this.frozen() ? "disabled" : ""}>수정</button><small>저장 버전 ${row.revision}</small></td>` : ""}
@@ -145,7 +150,7 @@ export class EducationOperationsWorkspace {
     const search = this.search.trim().toLocaleLowerCase("ko-KR");
     const rows = snapshot.enrollments.map(row => ({ row, learner: snapshot.learners.find(l => l.id === row.data.learnerId), program: snapshot.programs.find(p => p.id === row.data.programId) })).filter(({ row, learner, program }) => !search || [learner?.data.name, learner?.data.institutionNumber, program?.data.title, row.data.notes].join(" ").toLocaleLowerCase("ko-KR").includes(search));
     const learners = [...new Map(rows.filter(r=>r.learner).map(r=>[r.learner!.id,r.learner!])).values()].sort((a,b)=>a.data.name.localeCompare(b.data.name,"ko"));
-    return `<section class="oe-card"><h2>교육생별 수강배정</h2>${this.filters()}${learners.map(learner=>`<details class="oe-learner-courses"><summary>${escape(learner.data.name)} · ${rows.filter(r=>r.learner?.id===learner.id).length}개 과목</summary><div class="oe-table-scroll"><table><thead><tr><th>과목</th><th>요일·시간</th><th>학기</th><th>상태</th><th>특이사항·장애인일자리 근로 등</th><th>수정</th></tr></thead><tbody>${rows.filter(r=>r.learner?.id===learner.id).map(({row,program})=>`<tr data-oe-enrollment="${escape(row.id)}"><th scope="row"><span class="oe-visually-hidden">${escape(learner.data.name)} · </span>${escape(program?.data.title||"과목 확인 필요")}</th><td>${program?`${weekdays[program.data.weekday]} ${escape(program.data.startTime)}–${escape(program.data.endTime)}`:"미확인"}</td><td>${program?`${program.data.academicYear}년 ${program.data.semester}학기`:"미확인"}</td><td>${enrollmentLabels[row.data.status]}</td><td>${escape(row.data.notes)}</td><td><button data-oe-edit="enrollment" data-oe-id="${escape(row.id)}" ${this.frozen()?"disabled":""}>수정</button></td></tr>`).join("")}</tbody></table></div></details>`).join("")||"<p>조건에 맞는 수강배정이 없습니다.</p>"}</section>`;
+    return `<section class="oe-card"><h2>교육생별 수강배정</h2>${this.filters()}${learners.map(learner=>`<details class="oe-learner-courses"><summary>${escape(learner.data.name)} · ${rows.filter(r=>r.learner?.id===learner.id).length}개 과목</summary><div class="oe-table-scroll"><table><thead><tr><th>과목</th><th>요일·시간</th><th>학기</th><th>상태</th><th>특이사항·장애인일자리 근로 등</th><th>수정</th></tr></thead><tbody>${rows.filter(r=>r.learner?.id===learner.id).map(({row,program})=>`<tr data-oe-enrollment="${escape(row.id)}"><th scope="row"><span class="oe-visually-hidden">${escape(learner.data.name)} · </span>${escape(educationProgramTitle(program?.data.title||"과목 확인 필요"))}</th><td>${program?`${weekdays[program.data.weekday]} ${escape(program.data.startTime)}–${escape(program.data.endTime)}`:"미확인"}</td><td>${program?`${program.data.academicYear}년 ${program.data.semester}학기`:"미확인"}</td><td>${enrollmentLabels[row.data.status]}</td><td>${escape(row.data.notes)}</td><td><button data-oe-edit="enrollment" data-oe-id="${escape(row.id)}" ${this.frozen()?"disabled":""}>수정</button></td></tr>`).join("")}</tbody></table></div></details>`).join("")||"<p>조건에 맞는 수강배정이 없습니다.</p>"}</section>`;
   }
   private draftLabel(draft: Draft): string { return draft.entity === "program" ? draft.data.title || "새 프로그램" : draft.entity === "learner" ? draft.data.name || "새 교육생" : this.port.state().snapshot?.programs.find(p => p.id === draft.data.programId)?.data.title || "새 수강배정"; }
   private input(name: string, label: string, value: string | number, type = "text", attrs = ""): string { return `<label>${label}<input name="${name}" data-oe-field="${name}" type="${type}" value="${escape(value)}" ${attrs}></label>`; }
@@ -155,7 +160,7 @@ export class EducationOperationsWorkspace {
     let fields = "";
     if (draft.entity === "program") {
       const p = draft.data;
-      fields = this.input("title", "프로그램명", p.title, "text", 'required maxlength="200"') + this.input("category", "분야", p.category, "text", 'maxlength="100"')
+      fields = this.input("title", "프로그램명", educationProgramTitle(p.title), "text", 'required maxlength="200"') + this.input("category", "분야", p.category, "text", 'maxlength="100"')
         + this.input("academicYear", "학년도", p.academicYear, "number", 'required min="1900" max="2200" step="1"')
         + `<label>학기<select name="semester" data-oe-field="semester"><option value="1" ${p.semester === 1 ? "selected" : ""}>1학기</option><option value="2" ${p.semester === 2 ? "selected" : ""}>2학기</option></select></label><label>요일<select name="weekday" data-oe-field="weekday">${weekdays.slice(1).map((day, i) => `<option value="${i + 1}" ${p.weekday === i + 1 ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>`
         + this.input("startTime", "시작 시간", p.startTime, "time", "required") + this.input("endTime", "종료 시간", p.endTime, "time", "required") + this.input("room", "강의실", p.room, "text", 'maxlength="120"')
@@ -174,7 +179,7 @@ export class EducationOperationsWorkspace {
         + this.textArea("notes", "운영 메모 · 주민등록번호·건강 기록 제외", l.notes, 'maxlength="2000"');
     } else {
       const e = draft.data;
-      fields = `<label class="oe-wide">교육생<select name="learnerId" data-oe-field="learnerId" required><option value="">교육생 선택</option>${[...snapshot.learners].sort((a,b)=>a.data.name.localeCompare(b.data.name,"ko")||a.id.localeCompare(b.id)).map(l => `<option value="${escape(l.id)}" ${e.learnerId === l.id ? "selected" : ""} ${l.data.status !== "active" && e.learnerId !== l.id ? "disabled" : ""}>${escape(l.data.name)} · ${escape(l.data.institutionNumber)}${l.data.status !== "active" ? " · 비활성" : ""}</option>`).join("")}</select></label><label class="oe-wide">프로그램<select name="programId" data-oe-field="programId" required><option value="">프로그램 선택</option>${[...snapshot.programs].sort(compareEducationPrograms).map(p => `<option value="${escape(p.id)}" ${e.programId === p.id ? "selected" : ""} ${!p.data.active && e.programId !== p.id ? "disabled" : ""}>${escape(p.data.title)} · ${p.data.academicYear}-${p.data.semester} · ${weekdays[p.data.weekday]} ${escape(p.data.startTime)} · ${escape(p.data.room || "강의실 미입력")}${p.data.active ? "" : " · 비활성"}</option>`).join("")}</select></label>`
+      fields = `<label class="oe-wide">교육생<select name="learnerId" data-oe-field="learnerId" required><option value="">교육생 선택</option>${[...snapshot.learners].sort((a,b)=>a.data.name.localeCompare(b.data.name,"ko")||a.id.localeCompare(b.id)).map(l => `<option value="${escape(l.id)}" ${e.learnerId === l.id ? "selected" : ""} ${l.data.status !== "active" && e.learnerId !== l.id ? "disabled" : ""}>${escape(l.data.name)} · ${escape(l.data.institutionNumber)}${l.data.status !== "active" ? " · 비활성" : ""}</option>`).join("")}</select></label><label class="oe-wide">프로그램<select name="programId" data-oe-field="programId" required><option value="">프로그램 선택</option>${[...snapshot.programs].sort(compareEducationPrograms).map(p => `<option value="${escape(p.id)}" ${e.programId === p.id ? "selected" : ""} ${!p.data.active && e.programId !== p.id ? "disabled" : ""}>${escape(educationProgramTitle(p.data.title))} · ${p.data.academicYear}-${p.data.semester} · ${weekdays[p.data.weekday]} ${escape(p.data.startTime)} · ${escape(p.data.room || "강의실 미입력")}${p.data.active ? "" : " · 비활성"}</option>`).join("")}</select></label>`
         + this.input("assignedFrom", "배정 시작일", e.assignedFrom, "date", 'min="1900-01-01" max="2200-12-31"') + this.input("assignedTo", "배정 종료일", e.assignedTo, "date", 'min="1900-01-01" max="2200-12-31"')
         + `<label>배정 상태<select name="status" data-oe-field="status">${Object.entries(enrollmentLabels).map(([value, label]) => `<option value="${value}" ${e.status === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>`
         + this.textArea("notes", "배정·변경 근거 메모", e.notes, 'maxlength="2000"') + '<p class="oe-wide oe-footnote">정원이 입력된 프로그램은 서버에서 중복 배정과 정원을 확인합니다. 배정은 출석·이수 확정이 아닙니다.</p>';
@@ -241,7 +246,7 @@ export class EducationOperationsWorkspace {
     this.notice = "표의 최신 저장값과 현재 입력을 비교해 주세요. 입력 내용을 자동으로 덮지 않았습니다."; this.paint();
   }
   private paint() {
-    const root = this.root; if (!root?.isConnected) return;
+    const root = this.root; if (!root?.isConnected || this.composingSearch) return;
     const active = root.contains(document.activeElement) ? document.activeElement as HTMLInputElement | HTMLTextAreaElement : null;
     if (active && (active.id || active.name)) this.focusMemory = { id: active.id, name: active.name, start: active.selectionStart ?? null, end: active.selectionEnd ?? null };
     else if (document.activeElement && document.activeElement !== document.body && !root.contains(document.activeElement)) this.focusMemory = null;
@@ -270,7 +275,12 @@ export class EducationOperationsWorkspace {
     root.querySelectorAll<HTMLButtonElement>("[data-oe-draft]").forEach(button => button.onclick = () => { const key = button.dataset.oeDraft!, draft = this.drafts.get(key); if (!draft || this.frozen()) return; if (draft.entity !== entityForPage(this.page)) return; this.selected[draft.entity] = key; this.paint(); });
     for (const [id, property] of [["oe-search", "search"], ["oe-year", "year"], ["oe-semester", "semester"], ["oe-day", "day"], ["oe-active", "active"]] as const) {
       const input = root.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
-      if (input) input.addEventListener(input instanceof HTMLInputElement ? "input" : "change", () => { this[property] = input.value; this.paint(); });
+      if(input && id === "oe-search") {
+        const apply = () => { this.search=input.value.normalize("NFC"); if(this.searchTimer)clearTimeout(this.searchTimer);this.searchTimer=setTimeout(()=>{this.searchTimer=null;if(!this.composingSearch)this.paint();},120); };
+        input.addEventListener("compositionstart",()=>{this.composingSearch=true;if(this.searchTimer)clearTimeout(this.searchTimer);this.searchTimer=null;});
+        input.addEventListener("compositionend",()=>{this.composingSearch=false;apply();});
+        input.addEventListener("input",event=>{if(this.composingSearch||(event as InputEvent).isComposing)return;apply();});
+      } else if (input) input.addEventListener(input instanceof HTMLInputElement ? "input" : "change", () => { this[property] = input.value; this.paint(); });
     }
     const form = root.querySelector<HTMLFormElement>("#oe-edit-form");
     if (form) {

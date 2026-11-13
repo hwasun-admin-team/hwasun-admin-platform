@@ -11,3 +11,7 @@ export function compareEducationPrograms(a: ProgramRow, b: ProgramRow): number {
     a.id.localeCompare(b.id)
   );
 }
+
+export const educationProgramTitle = (title: string): string => title.replace(/[（(]\s*(?:오전|오후|\d+\s*교시)\s*[)）]/g, "").replace(/\s+/g, " ").trim();
+
+export const educationSearchText = (value: string): string => value.normalize("NFC").replace(/\s+/g, "").toLocaleLowerCase("ko-KR");

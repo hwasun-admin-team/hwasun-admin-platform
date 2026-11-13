@@ -450,22 +450,28 @@ export class OfficialDraftWorkspace {
      : ""
  }
  ${this.tab !== "select" && !d ? '<section class="od-card">문서를 선택하거나 새 기안을 작성해 주세요.</section>' : ""}
- ${
-   d && this.tab === "body"
-     ? `<section class="od-card"><form id="od-form"><fieldset ${frozen ? "disabled" : ""}><legend>기안 기본정보·본문</legend><div class="od-fields"><label>작성 팀<select name="team" ${d.number ? "disabled" : ""}>${Object.entries(
-         draftTeamNames,
-       )
-         .map(
-           ([id, label]) =>
-             `<option value="${id}" ${d.data.team === id ? "selected" : ""}>${label}</option>`,
-         )
-         .join(
-           "",
-         )}</select></label><label>문서 구분<select name="kind"><option value="internal" ${d.data.kind === "internal" ? "selected" : ""}>내부결재</option><option value="external" ${d.data.kind === "external" ? "selected" : ""}>외부 발송 공문 · 문서24</option></select></label><label>작성일<input type="date" name="date" value="${esc(d.data.date)}" ${d.number ? "readonly" : ""}></label><label>공개 구분<select name="disclosure"><option value="private" ${d.data.disclosure === "private" ? "selected" : ""}>비공개</option><option value="public" ${d.data.disclosure === "public" ? "selected" : ""}>공개</option></select></label><label class="od-wide">제목<input name="title" maxlength="200" value="${esc(d.data.title)}" required></label><label>수신자<input name="recipient" maxlength="300" value="${esc(d.data.recipient)}" ${d.data.kind === "internal" ? "readonly" : ""}></label><label>경유<input name="via" maxlength="300" value="${esc(d.data.via)}"></label></div><label>본문<textarea name="body" rows="13" maxlength="50000" placeholder="기안 취지와 1. / 가. / 1) 등 세부 내용을 입력하세요.">${esc(d.data.body)}</textarea></label><label>붙임 목록<textarea name="attachments" rows="3" maxlength="10000" placeholder="1. 세부 계획(안) 1부.&#10;2. 관련 서식 1부.">${esc(d.data.attachments)}</textarea></label><p class="od-note">붙임 목록은 공문에 기재할 제목입니다. 파일 자체를 첨부하거나 전송하지 않습니다. 문서24 발송 시 실제 파일을 별도로 첨부해 주세요.</p><div class="od-actions"><button type="submit" ${!canSave ? "disabled" : ""}>공동 임시저장</button><button type="button" id="od-export">기안 파일로 보관</button><button type="button" data-od-tab="preview">미리보기·복사</button><button type="button" id="od-duplicate">복제하여 새 기안</button></div></fieldset></form></section>`
-     : ""
- }
+ ${d && this.tab === "body" ? this.editablePaper(d, frozen, canSave) : ""}
  ${d && this.tab === "preview" ? `<div class="od-actions"><button type="button" id="od-copy-body">문서24용 본문·붙임 복사</button><button type="button" id="od-copy-whole">공문 전체 복사</button><button type="button" id="od-print">A4 인쇄</button><button type="button" id="od-export">기안 파일로 보관</button></div><p class="od-note">문서24에서 수신기관·제목·붙임파일을 확인해 직접 발송합니다. 이 앱에서 자동 발송하거나 결재·직인을 생성하지 않습니다.</p><article class="od-paper"><header><p>“미래를 함께 그려요”</p><img src="${institutionLogo}" alt="화순장애인평생교육원"><h2>화순장애인평생교육원</h2></header><dl><dt>수신자</dt><dd>${esc(d.data.kind === "internal" ? "내부결재" : d.data.recipient || "수신기관 입력 전")}</dd><dt>(경유)</dt><dd>${esc(d.data.via)}</dd><dt>제목</dt><dd><strong>${esc(d.data.title || "제목 입력 전")}</strong></dd></dl><div class="od-letter-body">${esc(officialBodyText(d.data))}</div><p class="od-sender">화순장애인평생교육원장</p><footer><div>작성 · 검토 · 결재: 별도 확인</div><p>시행　${esc(d.number || "문서번호 미발급")} (${esc(d.data.date)})</p><p>${d.data.disclosure === "private" ? "비공개" : "공개"}</p></footer></article><details class="od-card"><summary>복사용 본문 직접 선택</summary><textarea id="od-copy-text" readonly rows="10">${esc(officialBodyText(d.data))}</textarea></details>` : ""}
  ${d ? `<section class="od-card od-number"><h2>문서번호</h2><p><strong>${esc(d.number || `${draftTeamNames[d.data.team]}${d.data.year}-자동 발급 대기`)}</strong></p><p>팀·연도별로 하나의 문서대장을 사용합니다. 내부결재·외부공문은 같은 팀의 번호를 공유하며 복제 문서는 새 번호를 발급받습니다.</p><button type="button" id="od-issue" ${!canSave || d.dirty || !d.revision || !!d.number || frozen ? "disabled" : ""}>기안 등록·문서번호 발급</button><p class="od-note">먼저 공동 임시저장 후 발급합니다. 최초 사용 시 관리자가 기존 문서대장의 마지막 번호를 확인해야 하며, 발급이 결재 완료나 문서24 발송을 뜻하지 않습니다.</p>${this.snapshot?.canConfigure ? `<details><summary>기존 문서대장 마지막 번호 확인·설정</summary><form id="od-counter-form"><label>${draftTeamNames[d.data.team]} ${d.data.year}년 기존 마지막 번호<input name="lastValue" type="number" min="${this.snapshot.counters.find((c) => c.team === d.data.team && c.year === d.data.year)?.lastValue || 0}" max="999999998" required></label><label>확인 근거<input name="reason" maxlength="500" required></label><label class="od-check"><input name="confirmed" type="checkbox" required>기존 문서대장을 확인했습니다.</label><button type="submit" ${frozen ? "disabled" : ""}>확인한 번호 적용</button></form></details>` : ""}</section>` : ""}${this.pending ? '<button type="button" id="od-retry">같은 요청으로 처리 결과 확인</button>' : ""}`;
+  }
+  private editablePaper(
+    d: LocalDraft,
+    frozen: boolean,
+    canSave: boolean,
+  ): string {
+    const value = d.data;
+    const field = (name: "title" | "recipient" | "via", label: string) =>
+      `<dt>${label}</dt><dd><input aria-label="${label}" name="${name}" value="${esc(value[name])}" maxlength="${name === "title" ? 200 : 300}" ${name === "title" ? "required" : ""} ${name === "recipient" && value.kind === "internal" ? "readonly" : ""}><span class="od-edit-print" data-od-mirror="${name}">${esc(value[name])}</span></dd>`;
+    return `<form id="od-form"><fieldset ${frozen ? "disabled" : ""}><legend class="od-direct-title">문서에 직접 작성</legend><section class="od-card od-settings"><label>작성 팀<select name="team" ${d.number ? "disabled" : ""}>${Object.entries(
+      draftTeamNames,
+    )
+      .map(
+        ([id, label]) =>
+          `<option value="${id}" ${value.team === id ? "selected" : ""}>${label}</option>`,
+      )
+      .join(
+        "",
+      )}</select></label><label>문서 구분<select name="kind"><option value="internal" ${value.kind === "internal" ? "selected" : ""}>내부결재</option><option value="external" ${value.kind === "external" ? "selected" : ""}>외부 발송 공문 · 문서24</option></select></label><label>작성일<input type="date" name="date" value="${esc(value.date)}" ${d.number ? "readonly" : ""}></label><label>공개 구분<select name="disclosure"><option value="private" ${value.disclosure === "private" ? "selected" : ""}>비공개</option><option value="public" ${value.disclosure === "public" ? "selected" : ""}>공개</option></select></label></section><p class="od-note">아래 A4 문서의 수신자·제목·본문·붙임 위치에 바로 입력하세요. 입력한 내용은 미리보기·복사·기안 보관에 함께 반영됩니다.</p><article class="od-paper od-editable-paper"><header><p>“미래를 함께 그려요”</p><img src="${institutionLogo}" alt="화순장애인평생교육원"><h2>화순장애인평생교육원</h2></header><dl>${field("recipient", "수신자")}${field("via", "(경유)")}${field("title", "제목")}</dl><section class="od-direct-body"><label>본문<textarea name="body" rows="13" maxlength="50000" placeholder="기안 취지와 1. / 가. / 1) 등 세부 내용을 이 위치에 작성하세요.">${esc(value.body)}</textarea></label><label>붙임 목록<textarea name="attachments" rows="3" maxlength="10000" placeholder="1. 세부 계획(안) 1부.">${esc(value.attachments)}</textarea></label><div class="od-edit-print od-letter-body" data-od-print-body>${esc(officialBodyText(value))}</div></section><p class="od-sender">화순장애인평생교육원장</p><footer><div>작성 · 검토 · 결재: 별도 확인</div><p>시행　${esc(d.number || "문서번호 미발급")} (<span data-od-mirror="date">${esc(value.date)}</span>)</p><p data-od-disclosure>${value.disclosure === "private" ? "비공개" : "공개"}</p></footer></article><p class="od-note">붙임 목록은 공문에 적는 제목이며 실제 파일 전송은 아닙니다. 문서24 발송 시 실제 붙임파일을 확인하세요.</p><div class="od-actions"><button type="submit" ${!canSave ? "disabled" : ""}>공동 임시저장</button><button type="button" id="od-copy-body">문서24용 본문·붙임 복사</button><button type="button" id="od-copy-whole">공문 전체 복사</button><button type="button" id="od-print">A4 인쇄</button><button type="button" id="od-export">기안 파일로 보관</button><button type="button" data-od-tab="preview">미리보기·복사</button><button type="button" id="od-duplicate">복제하여 새 기안</button></div></fieldset></form>`;
   }
   private paintStatus() {
     const status = this.root?.querySelector<HTMLElement>(".od-status");
@@ -562,6 +568,18 @@ export class OfficialDraftWorkspace {
           this.paint();
         }
         d.dirty = true;
+        root.querySelectorAll<HTMLElement>("[data-od-mirror]").forEach((el) => {
+          const key = el.dataset.odMirror as keyof OfficialDraftData;
+          el.textContent = String(d.data[key] ?? "");
+        });
+        const body = root.querySelector<HTMLElement>("[data-od-print-body]");
+        if (body) body.textContent = officialBodyText(d.data);
+        const disclosure = root.querySelector<HTMLElement>(
+          "[data-od-disclosure]",
+        );
+        if (disclosure)
+          disclosure.textContent =
+            d.data.disclosure === "private" ? "비공개" : "공개";
         const issue = root.querySelector<HTMLButtonElement>("#od-issue");
         if (issue) issue.disabled = true;
         this.message =

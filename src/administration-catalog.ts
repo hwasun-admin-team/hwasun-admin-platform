@@ -228,7 +228,7 @@ const definitions: readonly ScreenDefinition[] = [
   {
     "id": "APR-01",
     "menu": "approval",
-    "title": "기안하기",
+    "title": "기안",
     "route": "?view=approvals-compose",
     "purpose": "업무에서 생성한 문서 또는 실제 양식 파일을 결재 가능한 문서로 작성한다.",
     "tabs": [
@@ -271,7 +271,7 @@ const definitions: readonly ScreenDefinition[] = [
   {
     "id": "APR-02",
     "menu": "approval",
-    "title": "결재할 문서",
+    "title": "결재",
     "route": "?view=approvals-inbox",
     "purpose": "현재 나의 결재 순서인 문서를 근거와 수정 이력까지 확인하고 판단한다.",
     "tabs": [
@@ -322,14 +322,12 @@ const definitions: readonly ScreenDefinition[] = [
   {
     "id": "APR-03",
     "menu": "approval",
-    "title": "진행·반려",
+    "title": "진행",
     "route": "?view=approvals-tracking",
-    "purpose": "내가 올린 문서의 진행과 보완을 추적하고 회수·재상신을 관리한다.",
+    "purpose": "상신한 문서의 현재 결재 단계와 처리 현황을 확인한다.",
     "tabs": [
-      "진행 중",
-      "반려·보완",
-      "회수",
-      "내가 참여한 문서"
+      "결재 진행",
+      "참조·열람"
     ],
     "columns": [
       "제목",
@@ -370,9 +368,53 @@ const definitions: readonly ScreenDefinition[] = [
     "phase": "P1"
   },
   {
+    "id": "APR-05",
+    "menu": "approval",
+    "title": "반려",
+    "route": "?view=approvals-returned",
+    "purpose": "반려된 문서의 사유와 변경 이력을 확인하고 보완 후 재상신한다.",
+    "tabs": [
+      "반려 문서",
+      "보완 중"
+    ],
+    "columns": [
+      "제목",
+      "문서번호",
+      "현재 결재자",
+      "진행 단계",
+      "상신일",
+      "반려 사유",
+      "최신 버전"
+    ],
+    "filters": [
+      "유형",
+      "상태",
+      "기간",
+      "현재 결재자"
+    ],
+    "actions": [
+      "반려 사유 확인",
+      "원문 보기",
+      "복사해 새 기안",
+      "보완 후 재상신"
+    ],
+    "states": [
+      "반려",
+      "보완 중",
+      "재상신 대기"
+    ],
+    "roles": {
+      "director": "본인 기안·참여 및 감독 권한 범위 조회",
+      "staff": "본인 기안·참여 또는 위임된 담당 문서",
+      "instructor": "본인 제출 문서에 한해 보완·재제출"
+    },
+    "scope": "기안자·참여자·허용된 업무 감독자의 문서만. 외부강사는 본인 제출 문서만.",
+    "phase": "P1"
+  },
+  {
     "id": "APR-04",
     "menu": "approval",
-    "title": "완료문서",
+    "title": "완료",
     "route": "?view=approvals-archive",
     "purpose": "승인·종결된 문서와 후속 시행 여부를 증빙 가능한 형태로 보관한다.",
     "tabs": [
@@ -427,7 +469,7 @@ const definitions: readonly ScreenDefinition[] = [
     "purpose": "연간 학사일정과 월별 수업일수·주요 일정을 현재 브라우저에서 확인하고 편집한다.",
     "tabs": [
       "학사일정",
-      "월간 계획표"
+      "월중행사표"
     ],
     "columns": [
       "날짜·기간",
@@ -461,12 +503,12 @@ const definitions: readonly ScreenDefinition[] = [
   {
     "id": "EDU-09",
     "menu": "education",
-    "title": "월간 계획표",
+    "title": "월중행사표",
     "route": "?view=monthly-planner",
     "purpose": "선택한 달의 행사·계획·비고를 현재 브라우저에서 편집하고 연간 일정과 연결한다.",
     "tabs": [
       "학사일정",
-      "월간 계획표"
+      "월중행사표"
     ],
     "columns": [
       "날짜·기간",
@@ -552,7 +594,7 @@ const definitions: readonly ScreenDefinition[] = [
   },
   {
     "id": "EDU-02",
-    "menu": "education",
+    "menu": "learners",
     "title": "교육생",
     "route": "?view=education-students",
     "purpose": "교육생 기본정보와 학기별 등록·대기·상태를 중복 없이 관리한다.",
@@ -823,7 +865,7 @@ const definitions: readonly ScreenDefinition[] = [
   },
   {
     "id": "EDU-07",
-    "menu": "education",
+    "menu": "learners",
     "title": "상담·지원",
     "route": "?view=education-support",
     "purpose": "교육 지원에 필요한 상담·관찰과 후속 조치를 접근 범위에 맞게 관리한다.",
@@ -1094,7 +1136,7 @@ const definitions: readonly ScreenDefinition[] = [
   },
   {
     "id": "FIN-05",
-    "menu": "finance",
+    "menu": "instructors",
     "title": "강사비",
     "route": "?view=finance-instructor-pay",
     "purpose": "확정 출강·계약 단가·적용 기준으로 강사비를 산출하고 지급 기록을 연결한다.",
@@ -1255,7 +1297,7 @@ const definitions: readonly ScreenDefinition[] = [
   },
   {
     "id": "HR-02",
-    "menu": "hr",
+    "menu": "instructors",
     "title": "강사·계약",
     "route": "?view=people-instructors",
     "purpose": "강사 기본정보·자격·계약·동의·필수서류를 기간별로 관리한다.",
@@ -1308,7 +1350,7 @@ const definitions: readonly ScreenDefinition[] = [
   },
   {
     "id": "HR-03",
-    "menu": "hr",
+    "menu": "instructors",
     "title": "출강·대체",
     "route": "?view=people-teaching",
     "purpose": "실제 실시한 회차·담당 강사·대체 기록을 보수 근거로 확정한다.",
@@ -2732,11 +2774,66 @@ const definitions: readonly ScreenDefinition[] = [
     },
     "scope": "현재 역할에 필요한 도움말. 내부 운영·개발 비공개 문서는 별도 범위.",
     "phase": "P0"
+  },
+  {
+    "id": "OPS-06",
+    "menu": "operations",
+    "title": "회의 관리",
+    "route": "?view=operations-meetings",
+    "purpose": "직원 공동 안건과 A4 회의록·서명부·사진을 회의 한 묶음으로 관리한다.",
+    "tabs": [
+      "안건·회의록",
+      "서명부·인쇄",
+      "자료 한 묶음"
+    ],
+    "columns": [
+      "일정",
+      "행사명",
+      "담당자",
+      "준비상태",
+      "승인·마감",
+      "예산 연결"
+    ],
+    "filters": [
+      "월",
+      "유형",
+      "담당",
+      "상태"
+    ],
+    "actions": [
+      "계획 등록",
+      "할 일 배정",
+      "계획 승인",
+      "결과 기록",
+      "사진·증빙 연결",
+      "월중계획표 출력"
+    ],
+    "states": [
+      "기획",
+      "승인 대기",
+      "준비",
+      "진행",
+      "결과 작성",
+      "종료",
+      "취소"
+    ],
+    "roles": {
+      "director": "기관 전체 계획·결과 및 승인",
+      "staff": "담당 계획 편집; 공통 일정 조회",
+      "instructor": "공유 대상 행사 일정만 조회·참여 확인"
+    },
+    "scope": "공유 대상으로 지정된 기관 일정과 행사 담당 범위.",
+    "phase": "P2"
   }
 ];
 
 // Display titles can improve without changing established page URLs and data-go contracts.
 const existingPages: Readonly<Record<string, string>> = {
+  "APR-01": "기안하기",
+  "APR-02": "결재할 문서",
+  "APR-03": "진행·반려",
+  "APR-04": "완료문서",
+  "APR-05": "반려문서",
   "AUTH-01": "내 계정",
   "EDU-01": "시간표",
   "EDU-03": "교육과정",
@@ -2780,6 +2877,7 @@ const groupDefinitions: readonly {
       "APR-01",
       "APR-02",
       "APR-03",
+      "APR-05",
       "APR-04"
     ],
     "section": "work"
@@ -2790,13 +2888,40 @@ const groupDefinitions: readonly {
     "screenIds": [
       "EDU-08",
       "EDU-09",
-      "EDU-01",
-      "EDU-02",
       "EDU-03",
+      "EDU-01",
       "EDU-04",
       "EDU-05",
-      "EDU-06",
+      "EDU-06"
+    ],
+    "section": "work"
+  },
+  {
+    "key": "learners",
+    "label": "교육생 관리",
+    "screenIds": [
+      "EDU-02",
       "EDU-07"
+    ],
+    "section": "work"
+  },
+  {
+    "key": "instructors",
+    "label": "강사 관리",
+    "screenIds": [
+      "HR-02",
+      "HR-03",
+      "FIN-05"
+    ],
+    "section": "work"
+  },
+  {
+    "key": "hr",
+    "label": "직원 인사",
+    "screenIds": [
+      "HR-01",
+      "HR-04",
+      "HR-05"
     ],
     "section": "work"
   },
@@ -2808,20 +2933,7 @@ const groupDefinitions: readonly {
       "FIN-02",
       "FIN-03",
       "FIN-04",
-      "FIN-05",
       "FIN-06"
-    ],
-    "section": "work"
-  },
-  {
-    "key": "hr",
-    "label": "인사·강사",
-    "screenIds": [
-      "HR-01",
-      "HR-02",
-      "HR-03",
-      "HR-04",
-      "HR-05"
     ],
     "section": "work"
   },
@@ -2829,6 +2941,7 @@ const groupDefinitions: readonly {
     "key": "operations",
     "label": "기관운영",
     "screenIds": [
+      "OPS-06",
       "OPS-01",
       "OPS-02",
       "OPS-03",
@@ -2912,7 +3025,7 @@ export const administrationLegacyGroups: Readonly<Record<string, string>> = {
   "안내": "dashboard",
   "예산 업무실": "finance",
   "예산 작업실": "finance",
-  "강사 업무실": "hr",
+  "강사 업무실": "instructors",
   "급간식 업무실": "operations",
   "평가 업무실": "evaluation",
   "교육생·배정": "education",

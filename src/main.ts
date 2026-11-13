@@ -1,3 +1,5 @@
+import { EvaluationWorkspace } from "./evaluation-workspace";
+import { MeetingWorkspace } from "./meeting-workspace";
 import { OfficialDraftWorkspace } from "./official-draft-workspace";
 import { SupabaseOfficialDraftRepository } from "./official-draft-repository";
 import { SupportPlan } from "./support-plan";
@@ -384,6 +386,7 @@ function currentPermissions(): AccessPermissions | null {
   if (!cloud || !connected) return null;
   return cloud.accountAccess?.permissions ?? fullAccessPermissions();
 }
+const meetingWorkspace = new MeetingWorkspace(()=>`${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`);
 const officialDraftWorkspace = new OfficialDraftWorkspace(cloud ? new SupabaseOfficialDraftRepository(cloud.client) : null, () => ({
   key: `${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`,
   scope: connected && cloud && currentPermissions()?.documents.read && !isTeacherAccount() ? {userId:cloud.userId,projectId:cloud.projectId} : null,
@@ -398,6 +401,7 @@ const educationOperations = new EducationOperationsWorkspace(operations, { permi
   return new Map(directory.snapshot.assignments.map(link => [link.programId, directory.snapshot!.people.find(person => person.id === link.instructorId && person.kind === "instructor")?.data.engagementType ?? "unspecified"]));
 } });
 people.subscribe(() => educationOperations.refreshPermissions());
+const evaluationWorkspace = new EvaluationWorkspace(()=>{const op=operations.state(),directory=people.state();return {key:`${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`,programs:op.phase==="ready"&&currentPermissions()?.programs.read?op.snapshot?.programs??null:null,engagement:directory.phase==="ready"&&currentPermissions()?.instructors.read&&directory.snapshot?.projectId===op.snapshot?.projectId?new Map(directory.snapshot!.assignments.map(a=>[a.programId,directory.snapshot!.people.find(p=>p.id===a.instructorId&&p.kind==="instructor")?.data.engagementType||"unspecified"])):null};});
 const inventoryOperations = new SmartInventoryWorkspace(operations, {
   smart: smartInventory,
   // The repository temporarily clears projectId while authenticating a reload.
@@ -424,6 +428,7 @@ operations.subscribe(() => {
     educationOperations.clearPrivate();
     inventoryOperations.clearPrivate();
   }
+  evaluationWorkspace.refreshContext();
   refreshEducationDraftContext("출결");
 });
 people.subscribe(() => {
@@ -434,6 +439,7 @@ people.subscribe(() => {
     inventoryOperations.clearPrivate();
     peopleWorkspace.clearPrivate();
   }
+  evaluationWorkspace.refreshContext();
   refreshEducationDraftContext("상담·지원");
 });
 function refreshEducationDraftContext(page: "출결" | "상담·지원") {
@@ -552,6 +558,8 @@ function accessEntry(signup: boolean) {
   }) + (authUserId && !signup ? accountEntryWorkspace.view() : "");
 }
 function clearPrivateView(preserveFoundationDraft = false) {
+  evaluationWorkspace.clear();
+  meetingWorkspace.clear();
   officialDraftWorkspace.clear();
   documents.disconnect();
   leaveWorkspace.disconnect();
@@ -648,6 +656,8 @@ function administrationPageView(context: AdministrationContext): string | null {
   if (tab === leavePage) return leaveWorkspace.view();
   if (isHrPage()) return hrWorkspace.view();
   if (isStaffDirectoryPage()) return staffDirectoryWorkspace.view();
+  if(tab === "만족도·모니터링") return evaluationWorkspace.view();
+  if(tab === "회의 관리") return meetingWorkspace.view();
   if(tab === "상담·지원") return supportPlan.view();
   if(tab === "출결") return attendancePlan.view();
   if(tab === "기안하기") return officialDraftWorkspace.view();
@@ -734,7 +744,7 @@ function render() {
     : developmentPage ? cloudMode ? "공동개발 공간 · " + (connected ? "현재 프로젝트 연결됨" : "로그인·프로젝트 확인 필요") + " · 기관 업무 자료와 별도" : "가상 개발 자료 · 이 브라우저에만 임시저장"
     : context.verified ? "업무 화면 · 집계와 업무 처리는 연결 상태에 따라 제공됩니다." : "업무 화면 미리보기 · 원장·직원·외부강사 화면 구성을 확인할 수 있습니다. 계정 권한은 바뀌지 않습니다.";
   const account = cloudMode ? accountNavigation() : `<nav class="account-nav" aria-label="계정 메뉴"><span class="account-state">화면 미리보기</span><a href="?view=account" data-go="내 계정">내 계정</a>${developmentPage ? `<label>체험 이름<select id="identity">${["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map(value => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value)}</option>`).join("")}</select></label>` : ""}</nav>`;
-  const content = administrationPageView(context) ?? operatingPageView() ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "기초자료 연결": foundationDataView, "학사일정": scheduleWorkspaceView, "월간 계획표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
+  const content = administrationPageView(context) ?? operatingPageView() ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "기초자료 연결": foundationDataView, "학사일정": scheduleWorkspaceView, "월중행사표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
   app.classList.remove("admin-menu-open");
   app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${administrationBreadcrumb(tab, context)}<div class="demo-banner admin-environment-note">${banner}</div>${administrationMobileNavigation(tab, context, workspacePages)}${cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${foundationContextView(tab)}${content}</main><footer class="admin-footer">화순장애인평생교육원 · HEDU<br>업무 권한과 개발 참여 권한을 구분합니다.${releaseInspectorView()}</footer></div></div>`;
   bind();
@@ -1021,9 +1031,9 @@ async function reload() {
       if (!cloud.accountAccess || cloud.accountAccess.permissions.documents.read) foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
       else foundationLibrary.disconnect();
       if (!isTeacherAccount()) {
-        operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() && tab !== "구매·물품" || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftLedgerContext());
+        operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() && tab !== "구매·물품" || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftLedgerContext() || tab === "만족도·모니터링");
         smartInventory.connect({ userId: cloud.userId, projectId: cloud.projectId }, tab === "구매·물품" && !!currentPermissions()?.inventory.read);
-        people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftDirectoryContext() || isOperationsEducation() && !!currentPermissions()?.instructors.read);
+        people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftDirectoryContext() || isOperationsEducation() && !!currentPermissions()?.instructors.read || tab === "만족도·모니터링" && !!currentPermissions()?.instructors.read);
         peopleLifecycle.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext());
       }
       accountAccess.connectActor(cloud.userId, false);
@@ -1104,7 +1114,7 @@ async function navigateWorkspace(page: string, sampleTarget = "") {
   if (isDocumentPage(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
-  if (officialDraftWorkspace.hasPendingWork || taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || leaveWorkspace.hasPendingWork || hrWorkspace.hasPendingWork || staffDirectoryWorkspace.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleLifecycle.hasPendingWork || accountAccess.hasPendingWork || operatorAccess.hasPendingWork || accountEntryWorkspace.hasPendingWork || accountManagementWorkspace.hasPendingWork || operatorWorkspace.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
+  if (evaluationWorkspace.hasPendingWork || meetingWorkspace.hasPendingWork || officialDraftWorkspace.hasPendingWork || taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || leaveWorkspace.hasPendingWork || hrWorkspace.hasPendingWork || staffDirectoryWorkspace.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleLifecycle.hasPendingWork || accountAccess.hasPendingWork || operatorAccess.hasPendingWork || accountEntryWorkspace.hasPendingWork || accountManagementWorkspace.hasPendingWork || operatorWorkspace.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -1162,6 +1172,8 @@ function bind() {
   bindReleaseInspector();
   const adminContext = administrationContext();
   bindAdministrationScreen(app);
+  if(tab === "만족도·모니터링"){const host=app.querySelector<HTMLElement>("#evaluation-workspace");if(host)evaluationWorkspace.mount(host);}
+  if(tab === "회의 관리"){const host=app.querySelector<HTMLElement>("#meeting-workspace");if(host)meetingWorkspace.mount(host);}
   attendancePlan.bind(app);
   if(tab === "기안하기") { const host=app.querySelector<HTMLElement>("#official-draft-workspace");if(host)officialDraftWorkspace.mount(host); }
   supportPlan.bind(app);
@@ -1228,8 +1240,8 @@ function bind() {
   if (tab === "예산 작업실") bindBudgetWorkspace(render);
   if (tab === "시간표" && isLegacyPlanning()) bindTimetable(render);
   if (tab === "교육과정" && isLegacyPlanning()) bindCurriculum(render);
-  if (cloud && needsDraftLedgerContext()) operations.connect({ userId: cloud.userId, projectId: cloud.projectId });
-  if (cloud && needsDraftDirectoryContext()) people.connect({ userId: cloud.userId, projectId: cloud.projectId });
+  if (cloud && (needsDraftLedgerContext() || tab === "만족도·모니터링")) operations.connect({ userId: cloud.userId, projectId: cloud.projectId });
+  if (cloud && (needsDraftDirectoryContext() || tab === "만족도·모니터링" && !!currentPermissions()?.instructors.read)) people.connect({ userId: cloud.userId, projectId: cloud.projectId });
   if (isOperationsPage()) {
     if (cloud && connected && tab !== "구매·물품") operations.connect({ userId: cloud.userId, projectId: cloud.projectId });
     if (isPeoplePage()) {

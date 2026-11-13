@@ -165,7 +165,7 @@ export class DocumentWorkroom {
   private render() {
     if (!this.root) return;
     this.removeImportEvents?.(); this.removeImportEvents = null;
-    this.root.innerHTML = `${this.journal ? '<section id="structured-journal"></section><details class="document-raw-files"><summary>기존 HWP·HWPX·PDF 문서 열기·보관함</summary>' : ""}<div class="document-toolbar"><div><p class="eyebrow">DOCUMENT WORKROOM</p><h1>교육일지 작업실</h1><p>원본 문서를 열고, 문서 안에서 수정하고, 수정본을 보관합니다.</p></div><label class="document-open primary">문서 열기<input id="document-upload" type="file" accept=".hwp,.hwpx,.pdf" multiple aria-label="실제 문서 열기"></label></div>
+    this.root.innerHTML = `${this.journal ? '<section id="structured-journal"></section><details class="document-raw-files" hidden><summary>기존 HWP·HWPX·PDF 문서 열기·보관함</summary>' : ""}<div class="document-toolbar"><div><p class="eyebrow">DOCUMENT WORKROOM</p><h1>교육일지 작업실</h1><p>원본 문서를 열고, 문서 안에서 수정하고, 수정본을 보관합니다.</p></div><label class="document-open primary">문서 열기<input id="document-upload" type="file" accept=".hwp,.hwpx,.pdf" multiple aria-label="실제 문서 열기"></label></div>
       <p class="document-storage-note">HWP · HWPX · PDF / 파일당 최대 20 MB · 이 창의 개인 문서 합계 100 MB. 여러 파일을 한 번에 선택하거나 보관함에 끌어 놓으세요. <strong>문서 열기는 이 창의 메모리에서 처리</strong>합니다. 공동 보관함에 저장하려면 로그인과 프로젝트 참여 권한이 필요합니다. 다운로드하지 않은 개인 문서는 창을 닫으면 사라집니다.</p>
       <p id="document-notice" class="callout" role="status" aria-live="polite" tabindex="-1"></p>
       <div id="document-import-report"></div>
