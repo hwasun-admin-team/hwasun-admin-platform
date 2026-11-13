@@ -47,8 +47,13 @@ it("formats the requested subject names into deliberate lines without changing t
   expect(timetableSubjectLines("자조 모임(오전)")).toEqual(["자조", "모임"]);
   expect(timetableSubjectLines("자조 모임(5교시)")).toEqual(["자조", "모임"]);
   expect(timetableSubjectLines("특화상담 디지털 문해(오전)")).toEqual(["특화", "상담", "디지털", "문해"]);
+  expect(timetableSubjectLines("특화상담 디지털 문해(오전)", true)).toEqual(["특화상담", "디지털 문해"]);
   expect(timetableSubjectLines("스마트 기기 기초")).toEqual(["스마트", "기기", "기초"]);
   expect(weeklyTimetable([entry], "", "2026-2학기 전체 시간표")).toContain("<caption>2026-2학기 전체 시간표</caption>");
   expect(weeklyTimetable([{ ...entry, data: { ...program, title: '검증 " & <' } }])).toContain('data-print-lines="검증&#10;&quot;&#10;&amp;&#10;&lt;"');
   expect(program.title).toBe("검증 과목 <표시>");
+});
+
+it("keeps classroom colors tied to actual room numbers in room-only views",()=>{
+ for(const n of [1,2,3]){const html=weeklyTimetable([{...entry,data:{...program,room:`강의실 ${n}`}}],"",`강의실 ${n} 시간표`,`강의실 ${n}`);expect(html).toContain(`class="oe-weekly-room-${n}" data-weekly-day`);}
 });

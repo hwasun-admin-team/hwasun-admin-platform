@@ -1,0 +1,322 @@
+#evaluation-workspace {
+  min-width: 0;
+  color: #193b46;
+}
+.ew-notice {
+  padding: 1rem;
+  background: #edf5ef;
+  border-left: 4px solid #7da28e;
+}
+.ew-toolbar {
+  display: flex;
+  align-items: end;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  margin: 1rem 0;
+}
+.ew-toolbar label {
+  max-width: 140px;
+}
+.ew-card {
+  border: 1px solid #cfded6;
+  border-radius: 10px;
+  padding: 1.1rem;
+  background: white;
+  margin: 1rem 0;
+}
+.ew-card h2 {
+  font-size: 1.15rem;
+}
+.ew-card label {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+#evaluation-workspace input,
+#evaluation-workspace select {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+#evaluation-workspace button {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #a7bfb5;
+  border-radius: 6px;
+  background: white;
+  color: #195d50;
+  cursor: pointer;
+  font: inherit;
+}
+#evaluation-workspace button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#evaluation-workspace button[aria-pressed="true"] {
+  background: #176c5b;
+  color: white;
+}
+.ew-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+.ew-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+.ew-metrics > div {
+  background: #f1f6f3;
+  border: 1px solid #d4e1d9;
+  border-radius: 7px;
+  padding: 0.8rem;
+  font-size: 0.85rem;
+}
+.ew-metrics strong {
+  display: block;
+  font-size: 1.5rem;
+  margin-top: 0.5rem;
+}
+.ew-question-bars > div {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.5fr) minmax(100px, 1fr) 90px 100px;
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid #e0e8e3;
+  font-size: 0.85rem;
+}
+.ew-question-bars meter {
+  width: 100%;
+  height: 18px;
+}
+.ew-table-scroll {
+  overflow: auto;
+  margin: 1rem 0;
+}
+.ew-table-scroll table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+}
+.ew-table-scroll th,
+.ew-table-scroll td {
+  border: 1px solid #d3ded8;
+  padding: 0.65rem;
+  text-align: left;
+}
+.ew-table-scroll thead {
+  background: #edf4ef;
+}
+.ew-link {
+  margin: 0.7rem 0;
+  display: grid;
+  grid-template-columns: 1fr 1.5fr !important;
+  gap: 0.7rem;
+}
+.ew-intention span {
+  display: inline-block;
+  padding: 0.7rem;
+  background: #f1f5f2;
+  margin: 0.4rem;
+}
+.ew-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  background: #193b4680;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+.ew-overlay > section {
+  background: white;
+  padding: 1.5rem;
+  max-width: 520px;
+  max-height: 85vh;
+  overflow: auto;
+  border-radius: 16px;
+}
+.ew-overlay h2 {
+  font-size: 1.5rem;
+}
+.ew-overlay button {
+  display: block;
+  width: 100%;
+  margin-top: 0.8rem;
+}
+#evaluation-workspace li {
+  margin: 0.55rem 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 750px) {
+  .ew-grid,
+  .ew-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ew-question-bars > div {
+    grid-template-columns: 1fr 90px;
+  }
+  .ew-question-bars span {
+    grid-column: 1/-1;
+  }
+  .ew-card {
+    padding: 0.8rem;
+  }
+  .ew-link {
+    grid-template-columns: 1fr !important;
+  }
+}
+@media (max-width: 420px) {
+  .ew-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.ew-report-preview {
+  max-height: 560px;
+  overflow: auto;
+  background: #eaf0ec;
+  padding: 1rem;
+  margin-top: 1rem;
+}
+.ew-report-paper {
+  width: 190mm;
+  min-height: 277mm;
+  box-sizing: border-box;
+  background: white;
+  color: #111;
+  padding: 3mm;
+  font:
+    9pt/1.35 "Malgun Gothic",
+    sans-serif;
+}
+.ew-report-paper h2 {
+  font-size: 17pt;
+  text-align: center;
+  border: 1px solid #222;
+  padding: 3mm;
+  margin: 0;
+}
+.ew-report-period {
+  text-align: right;
+  font-size: 8pt;
+  margin: 2mm 0;
+}
+.ew-report-paper table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.ew-report-paper th,
+.ew-report-paper td {
+  border: 1px solid #333;
+  text-align: center;
+  padding: 1mm;
+  overflow-wrap: anywhere;
+}
+.ew-report-paper thead th {
+  background: #ddd;
+  font-size: 8.3pt;
+  height: 14mm;
+}
+.ew-report-paper th:first-child {
+  width: 10mm;
+}
+.ew-report-paper th:nth-child(2) {
+  width: 38mm;
+}
+.ew-report-paper tbody tr {
+  height: 6.3mm;
+}
+.ew-report-paper tbody th {
+  background: #eee;
+}
+.ew-report-paper .ew-total {
+  background: #fffa35;
+  font-weight: bold;
+}
+.ew-report-paper .ew-score {
+  background: #e1e1e1;
+  font-weight: bold;
+}
+.ew-report-issue {
+  font-size: 6.5pt;
+}
+.ew-report-notes h3 {
+  font-size: 9pt;
+  border-bottom: 1px solid #333;
+  margin: 3mm 0 0;
+}
+.ew-report-notes p {
+  white-space: pre-wrap;
+  font-size: 8pt;
+  line-height: 1.35;
+  min-height: 18mm;
+  margin: 1mm 0;
+}
+.ew-report-paper footer {
+  font-size: 7pt;
+  border-top: 1px solid #555;
+  padding: 2mm 0;
+  margin-top: 3mm;
+}
+.ew-print-output {
+  display: none;
+}
+#evaluation-workspace textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  resize: vertical;
+}
+@page evaluation-a4 {
+  size: 210mm 297mm !important;
+  margin: 10mm !important;
+}
+@media print {
+  html:has(body[data-evaluation-print]),
+  body[data-evaluation-print],
+  body[data-evaluation-print] *:has(.ew-print-output),
+  body[data-evaluation-print] .ew-print-output {
+    page: evaluation-a4 !important;
+    min-height: 0 !important;
+  }
+  body[data-evaluation-print]
+    *:has(.ew-print-output)
+    > *:not(:has(.ew-print-output)):not(.ew-print-output) {
+    display: none !important;
+  }
+  body[data-evaluation-print] #app,
+  body[data-evaluation-print] .admin-shell,
+  body[data-evaluation-print] .admin-content,
+  body[data-evaluation-print] #main,
+  body[data-evaluation-print] #evaluation-workspace {
+    display: block !important;
+    width: 190mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body[data-evaluation-print] .ew-print-output {
+    display: block;
+  }
+  body[data-evaluation-print] .ew-report-paper {
+    height: 277mm;
+    min-height: 0;
+    page: evaluation-a4;
+    break-after: page;
+    break-inside: avoid;
+    overflow: hidden;
+  }
+  body[data-evaluation-print] .ew-report-paper:last-child {
+    break-after: auto;
+  }
+  body[data-evaluation-print] .ew-report-paper th,
+  body[data-evaluation-print] .ew-report-paper td {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
+.ew-report-notes p {
+  overflow-wrap: anywhere;
+}

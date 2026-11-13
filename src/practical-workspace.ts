@@ -111,7 +111,7 @@ export const practicalAreas: Area[] = [
     icon: "▤",
     purpose:
       "실제 교육일지 문서를 보관하고 양식 그대로 편집하며 원본과 수정 이력을 구분합니다.",
-    children: ["학사일정", "월간 계획표", "교육과정", "시간표", "교육일지 작업실", "교육생·배정", "샘플 검토"],
+    children: ["학사일정", "월중행사표", "교육과정", "시간표", "교육일지 작업실", "교육생·배정", "샘플 검토"],
     starts: ["education", "templates"],
     keywords: ["교육일지", "사진", "A4"],
     steps: [
@@ -557,7 +557,7 @@ export function selectedStep(page: string, hash: string): number {
   return i < 0 ? topicPages[page]?.step || 0 : i;
 }
 export function areaTabs(page: string): string {
-  if (page === "학사일정" || page === "월간 계획표") return `<nav class="area-tabs" aria-label="학사 일정 하위 화면">${["학사일정", "월간 계획표"].map(p => `<button data-go="${p}" ${p === page ? 'aria-current="page"' : ''}>${p}</button>`).join("")}</nav>`;
+  if (page === "학사일정" || page === "월중행사표") return `<nav class="area-tabs" aria-label="학사 일정 하위 화면">${["학사일정", "월중행사표"].map(p => `<button data-go="${p}" ${p === page ? 'aria-current="page"' : ''}>${p}</button>`).join("")}</nav>`;
   const a = areaFor(page);
   if (!a) return "";
   return `<nav class="area-tabs" aria-label="${a.name} 하위 화면">${[a.home, ...a.children].map((p) => `<button data-go="${escapeText(p)}" ${page === p ? 'aria-current="page"' : ""}>${p === a.home ? "업무 흐름" : escapeText(p)}</button>`).join("")}</nav>`;

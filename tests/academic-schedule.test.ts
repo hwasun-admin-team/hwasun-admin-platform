@@ -6,7 +6,7 @@ import { workspaceNavigation, workspacePages } from '../src/workspace-navigation
 import { areaTabs, isWorkflowPage } from '../src/practical-workspace';
 
 it('shows both calendar routes in desktop, mobile and subnavigation without treating them as design guides', () => {
-  for (const page of ['학사일정', '월간 계획표']) {
+  for (const page of ['학사일정', '월중행사표']) {
     expect(workspacePages).toContain(page);
     expect(pageFromUrl(pageUrl('http://localhost/', page))).toBe(page);
     expect(workspaceNavigation(page)).toContain(`value="${page}" selected`);

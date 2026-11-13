@@ -54,7 +54,7 @@ async function login(page: Page, name = "a") {
 async function openLibrary(page: Page) {
   await login(page);
   await chooseProject(page, projects.first);
-  await goTo(page, "교육일지 작업실");
+  await goTo(page, "공동 교육일지 DEV");
   if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("#document-library-status")).toContainText(
     "공동 보관함 ·",
@@ -97,7 +97,7 @@ test("anonymous and nonmembers see no private library and legacy samples are nev
   expect(api.commands).toEqual([]);
   await login(page, "n");
   await expect(page.locator("#notice")).toContainText("참여 승인 대기");
-  await goTo(page, "교육일지 작업실");
+  await goTo(page, "공동 교육일지 DEV");
   if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("[data-shared-document]")).toHaveCount(0);
   await expect(page.locator("#document-save:enabled")).toHaveCount(0);
@@ -120,7 +120,7 @@ for (const entry of ["header", "library"] as const) {
     page,
   }) => {
     const api = await mockDocuments(page);
-    await page.goto("/?view=education-journal");
+    await page.goto("/?view=education-shared");
     await openFile(page);
     await field(page).fill("PRIVATE_BEFORE_FIRST_LOGIN");
     if (entry === "library")
@@ -129,7 +129,7 @@ for (const entry of ["header", "library"] as const) {
         .click();
     await login(page);
     await chooseProject(page, projects.first);
-    await goTo(page, "교육일지 작업실");
+    await goTo(page, "공동 교육일지 DEV");
   if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
     await expect(field(page)).toHaveValue("PRIVATE_BEFORE_FIRST_LOGIN");
     await expect(page.locator("[data-local-document]")).toHaveCount(1);
@@ -143,7 +143,7 @@ test("shared save stores the exact original and an edited version, which reloads
 }) => {
   const api = await mockDocuments(page, "developer"),
     original = pdfFormFixture();
-  await page.goto("/?view=education-journal");
+  await page.goto("/?view=education-shared");
   await openLibrary(page);
   await openFile(page, "actual-journal.pdf", original);
   await field(page).fill("EDITED_SHARED_DOCUMENT_VALUE");
@@ -162,7 +162,7 @@ test("shared save stores the exact original and an edited version, which reloads
   await page.reload();
   // Project choice is intentionally revalidated after a new browser load.
   await chooseProject(page, projects.first);
-  await goTo(page, "교육일지 작업실");
+  await goTo(page, "공동 교육일지 DEV");
   if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("[data-shared-document]")).toHaveCount(1);
   await page.locator("[data-shared-document]").click();
@@ -195,7 +195,7 @@ test("reviewer can read actual pages but cannot edit forms or write a shared ver
 }) => {
   const api = await mockDocuments(page, "reviewer");
   api.seed();
-  await page.goto("/?view=education-journal");
+  await page.goto("/?view=education-shared");
   await openLibrary(page);
   await page.locator("[data-shared-document]").click();
   await expect(page.locator("#document-download")).toBeEnabled();
@@ -221,7 +221,7 @@ test("a concurrent shared save preserves the working document and refuses to ove
 }) => {
   const api = await mockDocuments(page);
   const record = api.seed();
-  await page.goto("/?view=education-journal");
+  await page.goto("/?view=education-shared");
   await openLibrary(page);
   await page.locator("[data-shared-document]").click();
   await expect(field(page)).toHaveValue("SHARED_ORIGINAL");
@@ -252,7 +252,7 @@ test("a lost commit response blocks duplicate retry and leaves the saved version
 }) => {
   const api = await mockDocuments(page);
   const record = api.seed();
-  await page.goto("/?view=education-journal");
+  await page.goto("/?view=education-shared");
   await openLibrary(page);
   await page.locator("[data-shared-document]").click();
   await expect(field(page)).toBeVisible();
@@ -281,13 +281,13 @@ test("membership revocation closes private documents and switching projects disc
     "second-project.pdf",
     pdfFormFixture("SECOND_PROJECT_VALUE"),
   );
-  await page.goto("/?view=education-journal");
+  await page.goto("/?view=education-shared");
   await openLibrary(page);
   await page.locator("[data-shared-document]").click();
   await expect(field(page)).toHaveValue("SHARED_ORIGINAL");
   await field(page).fill("OLD_SCOPE_PRIVATE_EDIT");
   await chooseProject(page, projects.second);
-  await goTo(page, "교육일지 작업실");
+  await goTo(page, "공동 교육일지 DEV");
   if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("[data-shared-document]")).toHaveCount(1);
   await expect(page.locator("#document-list")).toContainText(

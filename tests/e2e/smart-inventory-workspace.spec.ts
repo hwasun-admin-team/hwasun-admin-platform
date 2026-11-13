@@ -84,7 +84,7 @@ async function setup(page: Page) {
     const workspace = new SmartInventoryWorkspace(port, { smart: service, scope: () => fixture.scope, accessReady: () => fixture.access, ocr: { recognize: async () => ({ date: "2026-11-12", vendor: "SYNTHETIC_OCR", reference: "", rawText: "SYNTHETIC_PRIVATE_OCR", warnings: [], lines: [{ name: "SYNTHETIC_OCR물품", spec: "10mm", unit: "개", quantity: null, unitPrice: null, raw: "SYNTHETIC_PRIVATE_OCR" }] }) }, cameraFactory: () => ({ async start(_video: HTMLVideoElement, _decoded: (value: string) => void, status?: (value: { phase: "scanning"; message: string }) => void) { fixture.starts++; status?.({ phase: "scanning", message: "합성 카메라" }); }, stop() { fixture.stops++; } }), downloadLabels: async (labels: InventoryLabelInput[], options?: { signal?: AbortSignal }) => { if (fixture.flags.pdfError) throw new Error("SYNTHETIC_PDF_FAILURE"); if (!options?.signal?.aborted) fixture.pdfs.push(structuredClone(labels)); } });
     Object.assign(fixture, { workspace, service }); (window as unknown as HarnessWindow).inventoryHarness = fixture; workspace.mount(root);
   }, { project, item, recipient, token });
-  await expect(page.locator(".si-stats")).toBeVisible();
+  await expect(page.locator("#si-tab-receive")).toBeVisible();
 }
 async function scan(page: Page, code: string, kind: "물품" | "수령인") {
   await page.locator(".si-manual-qr").evaluate(node => { (node as HTMLDetailsElement).open = true; });
@@ -94,13 +94,15 @@ async function scan(page: Page, code: string, kind: "물품" | "수령인") {
 
 test("smart snapshot renders independently of the legacy port, with keyboard tabs and contained mobile table", async ({ page }) => {
   await setup(page);
+  await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#si-tab-items").click();
   await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
   await page.locator("#si-tab-items").focus();
   await page.keyboard.press("End");
   await expect(page.locator("#si-tab-history")).toBeFocused();
   await expect(page.locator("#si-tab-history")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Home");
-  await expect(page.locator("#si-tab-items")).toBeFocused();
+  await expect(page.locator("#si-tab-receive")).toBeFocused();
   await page.screenshot({ path: "/tmp/smart-inventory-" + test.info().project.name + ".png", fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -112,11 +114,11 @@ test("reviewed intake waits for atomic acknowledgement and keeps committed label
   await page.locator("#oi-sheet-text").fill("분류,물품명,규격,수량,취득일,단위,단가\n사무용품,SYNTHETIC_가위,20cm,3,2026-11-12,개,\n소모품,SYNTHETIC_테이프,10mm,2,2026-11-12,개,500");
   await page.locator("#oi-apply-sheet").click();
   await expect(page.locator(".si-receipt-line")).toHaveCount(2);
-  await expect(page.getByRole("button", { name: "입고 확정 · A4 라벨 받기" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기" })).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
   await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.flags.hold = true; h.flags.pdfError = true; });
   await page.locator("#oi-purchase-confirm").check();
-  await page.getByRole("button", { name: "입고 확정 · A4 라벨 받기" }).click();
+  await page.getByRole("button", { name: "등록 · QR 라벨 받기" }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls.length)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs)).toEqual([]);
   await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.release?.());
@@ -134,7 +136,7 @@ test("private OCR draft hides during same-scope recheck, restores, then purges o
   await setup(page);
   await page.locator("#si-tab-receive").click();
   await page.locator("#oi-receipt-file").setInputFiles({ name: "SYNTHETIC_PRIVATE_RECEIPT.png", mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71]) });
-  await page.locator("#oi-run-ocr").click();
+  await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("SYNTHETIC_OCR물품");
   await page.getByLabel("물품명", { exact: true }).fill("SYNTHETIC_PRIVATE_DRAFT");
   await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.access = false; h.workspace.refreshPermissions(); });
   await expect(page.locator(".si-gate")).toBeVisible();
@@ -147,6 +149,7 @@ test("private OCR draft hides during same-scope recheck, restores, then purges o
   await expect(page.locator(".si-upload")).toContainText("SYNTHETIC_PRIVATE_RECEIPT.png");
   await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.scope = { ...h.scope!, projectId: "a1000000-0000-4000-8000-000000000002" }; h.workspace.refreshPermissions(); });
   await page.locator("#si-tab-receive").click();
+  await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
   await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("");
   expect(await page.locator("body").innerText()).not.toContain("SYNTHETIC_PRIVATE");
 });

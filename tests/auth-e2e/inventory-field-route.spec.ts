@@ -558,6 +558,8 @@ async function openInventory(page: Page) {
   await chooseProject(page, projects.first);
   await expect(page.locator("#ae-refresh")).toBeEnabled();
   await goTo(page, "구매·물품");
+  await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#si-tab-items").click();
   await expect(page.locator("#oi-search")).toBeVisible();
 }
 async function fieldScan(page: Page, code: string) {
@@ -606,6 +608,7 @@ for (const [viewport, mobile] of [
       expect(api.data.get(projects.first)!.inspections).toEqual([
         { itemId, lastCheckedAt: at },
       ]);
+      await expect(page.locator("#si-notice")).toContainText("검수일");
       await fieldScan(page, barcode);
       expect(api.attempts).toHaveLength(1);
       await fieldScan(page, unknownCode);
@@ -695,6 +698,7 @@ for (const [viewport, mobile] of [
       const api = await fieldService(page);
       await openInventory(page);
       await page.locator("#si-tab-receive").click();
+      await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
       await page
         .getByLabel("물품명", { exact: true })
         .fill("SYNTHETIC_ORIGINAL_OCR_DRAFT");
@@ -705,6 +709,7 @@ for (const [viewport, mobile] of [
           mimeType: "image/png",
           buffer: Buffer.from("SYNTHETIC_LOCAL_UNPROCESSED"),
         });
+      await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
       await openQuick(page);
       const toggle = page.locator("#si-quick-category-toggle");
       if (mobile) await expect(toggle).toBeChecked();
@@ -879,6 +884,7 @@ for (const [viewport, mobile] of [
       );
       api.deny(false);
       await page.locator("#oi-refresh").click();
+      await page.locator("#si-tab-items").click();
       await expect(page.locator("#oi-search")).toBeVisible();
       await page.locator("#si-label-open").click();
       await page.locator("#si-label-item").selectOption(itemId);
@@ -901,6 +907,7 @@ for (const [viewport, mobile] of [
       );
       await expect(page.locator("#si-label-value")).toHaveCount(0);
       await expect.poll(async () => (await camera()).active).toBe(0);
+      await page.locator("#si-tab-items").click();
       await page.locator("#si-label-open").click();
       await page.locator("#si-label-item").selectOption(itemId);
       await page.locator("#si-label-generate").uncheck();

@@ -34,7 +34,7 @@ test("the education workroom starts empty and never imports retired sample sessi
     (value) => localStorage.setItem("hwasun-education-dev-v1", value),
     previous,
   );
-  await page.goto("/?view=education-journal");
+  await page.goto("/?view=education-shared");
   await openLegacyWorkroom(page);
 
   await expect(
@@ -63,7 +63,7 @@ test("an uploaded PDF form edits inside its page, downloads, and reopens with th
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method()))
       writes.push(request.url());
   });
-  await page.goto("/?view=education-journal");
+  await page.goto("/?view=education-shared");
   await openLegacyWorkroom(page);
   await uploadPdf(page);
   const field = page.locator('.annotationLayer input[name="journal_note"]');
@@ -104,7 +104,7 @@ test("an uploaded PDF form edits inside its page, downloads, and reopens with th
 test("original download stays byte-identical and switching documents preserves each actual working copy", async ({
   page,
 }) => {
-  await page.goto("/?view=education-journal");
+  await page.goto("/?view=education-shared");
   await openLegacyWorkroom(page);
   await uploadPdf(page, "first.pdf");
   await page
@@ -126,7 +126,7 @@ test("original download stays byte-identical and switching documents preserves e
   await expect(
     page.getByRole("heading", { name: "예산 작업실", exact: true }),
   ).toBeVisible();
-  await goTo(page, "교육일지 작업실");
+  await goTo(page, "공동 교육일지 DEV");
   await openLegacyWorkroom(page);
   await expect(
     page.locator('.annotationLayer input[name="journal_note"]'),
@@ -144,7 +144,7 @@ for (const format of ["hwp", "hwpx"] as const) {
       if (!["127.0.0.1", "localhost"].includes(new URL(request.url()).hostname))
         requests.push(request.url());
     });
-    await page.goto("/?view=education-journal");
+    await page.goto("/?view=education-shared");
   await openLegacyWorkroom(page);
     await page.locator("#document-upload").setInputFiles({
       name: `actual.${format}`,
@@ -181,7 +181,7 @@ for (const format of ["hwp", "hwpx"] as const) {
 test("bad extensions, mismatched files and a failed editor never create a sample document", async ({
   page,
 }) => {
-  await page.goto("/?view=education-journal");
+  await page.goto("/?view=education-shared");
   await openLegacyWorkroom(page);
   await page.locator("#document-upload").setInputFiles({
     name: "notes.txt",
