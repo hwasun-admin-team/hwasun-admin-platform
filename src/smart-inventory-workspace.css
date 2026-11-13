@@ -98,6 +98,24 @@
 .smart-inventory .si-saved-label button{flex:none;font-size:.8rem}
 .smart-inventory .si-intake{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:25px;align-items:start}
 .smart-inventory .si-upload{background:#f4f8f2;border:1px dashed #88ab91;border-radius:10px;padding:21px;position:relative}
+.smart-inventory .si-upload[data-drag-active=true]{background:#e1f0e4;border:2px solid var(--si-green);box-shadow:0 0 0 3px #18685322}
+.smart-inventory .si-drop-title{display:block;margin-bottom:14px;line-height:1.5}
+.smart-inventory .si-evidence-queue{min-width:0;border:1px solid var(--si-line);border-radius:10px;padding:18px;background:var(--si-paper)}
+.smart-inventory .si-evidence-queue .si-row-heading{flex-wrap:wrap;gap:9px;margin-bottom:10px}.smart-inventory .si-evidence-queue h3{margin:0}
+.smart-inventory .si-evidence-queue>p{font-size:.81rem;color:var(--si-muted)}
+.smart-inventory .si-evidence-queue ul{list-style:none;padding:0;margin:0;max-height:380px;overflow-y:auto}
+.smart-inventory .si-evidence-queue li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;padding:9px 0;border-bottom:1px solid var(--si-line)}
+.smart-inventory button.si-evidence-select{display:block;text-align:left;overflow:hidden;min-width:0;white-space:normal}
+.smart-inventory .si-evidence-select strong,.smart-inventory .si-evidence-select span{display:block;overflow-wrap:anywhere}.smart-inventory .si-evidence-select span{font-size:.76rem;font-weight:500;color:var(--si-muted);margin-top:4px}
+.smart-inventory .si-evidence-queue [data-active=true] .si-evidence-select{border-color:var(--si-green);background:#eaf4ec}
+.smart-inventory .si-evidence-remove{align-self:center}.smart-inventory .si-evidence-error{grid-column:1/-1;color:var(--si-red);font-size:.8rem;margin:0}
+.smart-inventory .si-intake>.si-sheet{grid-column:1/-1}
+.smart-inventory .si-evidence-amounts{border:1px solid var(--si-line);border-radius:9px;background:#f6f8f2;padding:18px;margin:0 0 20px}
+.smart-inventory .si-evidence-amounts dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:15px 0}.smart-inventory .si-evidence-amounts dl>div{padding:10px;background:white;border-radius:6px;min-width:0}.smart-inventory .si-evidence-amounts dt{font-size:.77rem;color:var(--si-muted)}.smart-inventory .si-evidence-amounts dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
+.smart-inventory .si-evidence-amounts p,.smart-inventory .si-evidence-amounts li{font-size:.8rem;color:#5f6e59}
+.smart-inventory .si-evidence-line{padding:10px 12px;margin-top:12px;background:#f1f5f0;border-radius:6px;font-size:.79rem;color:#4d6457}
+.smart-inventory .si-evidence-line p{margin:4px 0}.smart-inventory .si-evidence-line p>span{display:inline-block;margin-right:14px}.smart-inventory .si-evidence-line code{overflow-wrap:anywhere;white-space:pre-wrap}.smart-inventory .si-evidence-line ul{padding-left:20px;margin:6px 0}
+@media(max-width:720px){.smart-inventory .si-evidence-amounts dl{grid-template-columns:repeat(2,minmax(0,1fr))}.smart-inventory .si-evidence-amounts{padding:14px}.smart-inventory .si-evidence-amounts .si-row-heading{display:block}.smart-inventory .si-evidence-queue{padding:14px}.smart-inventory .si-evidence-line p>span{display:block;margin-right:0}}
 .smart-inventory .si-upload-icon{display:grid;place-items:center;width:35px;height:35px;background:#e2ecdf;border-radius:8px;font-size:1.5rem;margin-bottom:10px;color:var(--si-green)}
 .smart-inventory .si-upload .si-field>span{font-size:.93rem}
 .smart-inventory .si-upload p{font-size:.79rem;color:var(--si-muted);margin:8px 0 15px;overflow-wrap:anywhere}

@@ -25,6 +25,7 @@ import { SmartInventoryWorkspace } from "./smart-inventory-workspace";
 import { SmartInventoryController } from "./smart-inventory-controller";
 import { SupabaseSmartInventoryRepository } from "./smart-inventory-repository";
 import { BrowserReceiptOCR } from "./receipt-ocr";
+import { createInventoryEvidenceReader } from "./inventory-evidence-reader";
 import "./operations-education.css";
 import "./operations-inventory.css";
 import { FoundationIntake } from "./foundation-intake";
@@ -391,13 +392,15 @@ const educationOperations = new EducationOperationsWorkspace(operations, { permi
   return new Map(directory.snapshot.assignments.map(link => [link.programId, directory.snapshot!.people.find(person => person.id === link.instructorId && person.kind === "instructor")?.data.engagementType ?? "unspecified"]));
 } });
 people.subscribe(() => educationOperations.refreshPermissions());
+const inventoryReceiptOCR = new BrowserReceiptOCR();
 const inventoryOperations = new SmartInventoryWorkspace(operations, {
   smart: smartInventory,
   // The repository temporarily clears projectId while authenticating a reload.
   // Keep the verified draft owner stable; accessReady hides it until reverified.
   scope: () => verifiedDraftScope.user && verifiedDraftScope.project && authUserId === verifiedDraftScope.user ? { userId: verifiedDraftScope.user, projectId: verifiedDraftScope.project } : null,
   accessReady: () => tab === "구매·물품" && connected && !loadingData && !isTeacherAccount() && !!currentPermissions()?.inventory.read,
-  ocr: new BrowserReceiptOCR(),
+  ocr: inventoryReceiptOCR,
+  readEvidence: createInventoryEvidenceReader(inventoryReceiptOCR),
   permissions: currentPermissions,
   canUploadEvidence: () => !cloud?.accountAccess,
   uploadEvidence: async (file, operationId) => {
