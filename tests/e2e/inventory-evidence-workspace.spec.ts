@@ -197,7 +197,7 @@ test("dropped text PDF and image use the same review pipeline without navigating
 
 test("reviewed worksheet preserves its original evidence and freezes one uncertain atomic receipt until same-request retry", async ({ page }) => {
   await setup(page);
-  await page.screenshot({ path: `/workspace/artifacts/evidence-first-local-${test.info().project.name}.png`, fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("evidence-first-empty.png"), fullPage: true });
   const original = xlsx();
   await page.locator("#oi-receipt-file").setInputFiles([original, csv()]); await waitForEvidence(page);
   await bodyField(page, "구분(분류)").fill("사무용품");
