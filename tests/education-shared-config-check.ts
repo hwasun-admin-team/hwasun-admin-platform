@@ -11,7 +11,8 @@ export async function checkEducationSharedWithoutConfig(page: Page): Promise<voi
   await page.addInitScript(() => localStorage.setItem("hwasun-education-dev-v1", "FAKE_PRACTICE_DO_NOT_IMPORT"));
   for (const route of ["education-journal", "education-shared"]) {
     await page.goto(`/?view=${route}&mode=demo`);
-    await expect(page.getByRole("heading", { name: "교육일지", exact: true })).toBeVisible();
+    const heading = route === "education-journal" ? "교육일지" : "교육일지 작업실";
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     await openLegacyWorkroom(page);
     await expect(page.getByRole("heading", { name: "교육일지 작업실", exact: true })).toBeVisible();
     await expect(page.locator("#notice")).toContainText("publishable 키");

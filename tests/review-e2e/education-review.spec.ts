@@ -56,7 +56,13 @@ test("enrollment excludes lectures and sorts self help last in each day and time
   const cell = page.locator(".ed-course-cell").first();
   const titles = await cell.locator("button strong").allTextContents();
   expect(titles.at(-1)).toContain("자조");
-  expect(await cell.locator("button small").count()).toBe(0);
+  await expect(cell.locator("button .ed-room-label")).toHaveCount(3);
+  await expect(cell.locator("button .ed-room-label")).toHaveText([
+    "강의실1",
+    "강의실2",
+    "강의실3",
+  ]);
+  await expect(cell.locator("button small:not(.ed-room-label)")).toHaveCount(0);
   await page.getByRole("checkbox", { name: "바리 스타", exact: false }).click();
   await expect(page.locator(".ed-choices")).toContainText("바리 스타");
   expect(
