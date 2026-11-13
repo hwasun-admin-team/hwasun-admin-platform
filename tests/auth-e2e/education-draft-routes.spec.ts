@@ -44,11 +44,13 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await draftService(page);
     await openDirect(page, "education-attendance");
-    await expect(page.locator(`#ap-program option[value="${firstProgramId}"]`)).toHaveText(programName);
+    await expect(page.locator(`#ap-program option[value="${firstProgramId}"]`)).toHaveText(`월 10:00 · ${programName}`);
     await page.locator("#ap-program").selectOption(firstProgramId);
     await expect(page.locator(".ap-meta")).toContainText(programName);
     await expect(page.locator(".ap-register")).toContainText(learnerName);
-    await page.getByLabel("1번 1강 출석상태", { exact: true }).selectOption("출석");
+    await page.getByLabel("1번 1강 출석상태", { exact: true }).selectOption("present");
+    await expect(page.getByLabel("1번 1강 출석상태", { exact: true })).toHaveValue("present");
+    await expect(page.locator(".ap-print-mark").first()).toHaveText("○");
     expect(api.reads).toContainEqual({ kind: "operations", projectId: projects.a });
     expect(api.calls).toEqual([]);
 

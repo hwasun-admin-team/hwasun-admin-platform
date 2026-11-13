@@ -54,7 +54,7 @@ describe("reviewable inventory receipt proposals", () => {
     expect(result.lines[0]).toMatchObject({ category: "", acquisitionDate: "", unit: "", quantity: null, unitPrice: null });
     expect(result.warnings.join(" ")).toContain("0원으로 추정하지");
     const issues = validateInventoryReceiptPreview(result);
-    expect(issues.map(issue => issue.field)).toEqual(expect.arrayContaining(["date", "category", "spec", "unit", "quantity"]));
+    expect(issues.map(issue => issue.field)).toEqual(expect.arrayContaining(["date", "category", "unit", "quantity"]));
   });
 
   it("leaves fractional, negative, oversized and formula quantities unconfirmed", () => {
@@ -112,4 +112,11 @@ describe("reviewable inventory receipt proposals", () => {
     result.date = "2026-11-12";
     expect(validateInventoryReceiptPreview(result)).toContainEqual(expect.objectContaining({ row: 1, field: "date" }));
   });
+});
+
+// A source document without a separate specification is still a valid stock intake.
+it("keeps absent specifications optional while checking a real quantity and date", () => {
+  const preview = parseInventoryReceiptSheet("분류,품명,수량,취득일,단위\n사무용품,합성 봉투,2,2031-04-09,개");
+  expect(preview.lines[0].spec).toBe("");
+  expect(validateInventoryReceiptPreview(preview)).toEqual([]);
 });

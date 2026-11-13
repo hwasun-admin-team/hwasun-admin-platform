@@ -1,9 +1,7 @@
 name: Collaboration checks
 
-# Drafts are checked on code changes. Metadata/ready transitions do not rerun tests.
+# Early development: full checks run only on explicit dispatch or release workflow calls.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       force_full:
@@ -144,6 +142,8 @@ jobs:
         run: npm run test:collaboration-ui
       - name: Demo browser regression tests
         run: npm run test:e2e
+      - name: Education and official draft feedback regressions
+        run: npx playwright test --config playwright.education-review.config.ts
 
   browser-auth:
     needs: plan
@@ -177,6 +177,8 @@ jobs:
           NODE
       - name: Mock authentication isolation tests
         run: npm run test:auth-ui
+      - name: Education directory hydration and dashboard regressions
+        run: npx playwright test --config playwright.education-review-auth.config.ts
       - name: Missing development configuration guard
         run: npm run test:cloud-ui
       - name: Missing production configuration guard

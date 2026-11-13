@@ -122,16 +122,16 @@
 @media(max-width:900px) { .oe-curriculum-dashboard { grid-template-columns:minmax(0,1fr); } }
 @media print { .oe-curriculum-dashboard { break-inside:avoid; } }
 
-@page room-timetable-a4 { size:A4 portrait; margin:10mm; }
+@page room-timetable-a4 { size:297mm 210mm !important; margin:10mm !important; }
 @media print {
- /* Keep the enclosing page context in A4 too; named-page transitions can add blank B4 pages. */
+ /* Keep the enclosing page context in landscape A4 too; named-page transitions can add blank B4 pages. */
  body.oe-room-print { page:room-timetable-a4!important; }
- body.oe-room-print .oe-weekly-scroll { page:room-timetable-a4!important; width:190mm!important; }
- /* Explicit tracks avoid Chromium's intrinsic table pagination: 223mm + the 18mm title. */
+ body.oe-room-print .oe-weekly-scroll { page:room-timetable-a4!important; width:277mm!important; }
+ /* Explicit tracks avoid Chromium's intrinsic table pagination: 160mm + the 18mm title. */
  body.oe-room-print .operations-education .oe-weekly-table {
-  display:grid; width:190mm; height:223mm;
+  display:grid; width:277mm; height:160mm;
   grid-template-columns:20mm repeat(var(--oe-weekly-columns),minmax(0,1fr));
-  grid-template-rows:11mm 9mm 39mm 39mm 8mm 39mm 39mm 39mm;
+  grid-template-rows:12mm 28mm 28mm 8mm 28mm 28mm 28mm;
  }
  body.oe-room-print .oe-weekly-table thead,
  body.oe-room-print .oe-weekly-table tbody,
@@ -141,7 +141,7 @@
   display:flex; flex-direction:column; align-items:center; justify-content:center;
   min-width:0; min-height:0;
  }
- body.oe-room-print .oe-weekly-table thead tr:first-child > .oe-weekly-period { grid-row:span 2; }
+ body.oe-room-print .oe-weekly-table thead tr:first-child > .oe-weekly-period { grid-row:auto; }
  body.oe-room-print .oe-weekly-table .oe-weekly-lunch td { grid-column:2 / -1; }
  body.oe-room-print .oe-weekly-table thead th { font-size:11pt; }
  body.oe-room-print .oe-subject-line { font-size:14pt!important; line-height:1.1; }
@@ -170,3 +170,48 @@
 @media(max-width:760px) { .ed-columns,.ed-rule-grid { grid-template-columns:1fr; }.ed-confirm { overflow:auto; }.ed-tabs button { flex:1 1 40%; } }
 
 .ed-columns {grid-template-columns:1fr;}.ed-programs.ed-timetable {display:grid;grid-template-columns:48px repeat(5,minmax(0,1fr));max-height:none;gap:0;overflow:visible;border-top:1px solid #ccd9d3;border-left:1px solid #ccd9d3;}.ed-timetable>div{border-right:1px solid #ccd9d3;border-bottom:1px solid #ccd9d3;padding:4px;}.ed-timetable .ed-day-head,.ed-timetable .ed-time-head {background:#edf3f0;text-align:center;font-size:.8rem;font-weight:bold;}.ed-timetable button {width:100%;padding:6px 3px;min-width:0;overflow-wrap:anywhere;margin-bottom:4px;}.ed-timetable button[aria-checked=true]{background:#dceee4;border-color:#176c5b;}.ed-timetable button strong{font-size:.82rem;}.ed-timetable button small{font-size:.65rem;}@media(max-width:550px){.ed-programs.ed-timetable{grid-template-columns:29px repeat(5,minmax(0,1fr));}.ed-timetable>div{padding:1px;}.ed-timetable button{padding:4px 1px;}.ed-timetable button strong{font-size:10px;line-height:1.2;}.ed-timetable button small{display:none;}.ed-timetable button span{font-size:12px;}.ed-timetable .ed-time-head,.ed-timetable .ed-day-head{font-size:9px;}}
+
+/* Education review 2026-11-13 */
+.oe-program-table .oe-room-column {width:4.5rem;max-width:6rem;white-space:normal!important;overflow-wrap:anywhere;}
+.oe-filters:has(#oe-room) {display:flex;flex-wrap:wrap;align-items:flex-end;}
+.oe-filters:has(#oe-room)>label {flex:1 1 90px;}.oe-filters:has(#oe-room)>label:first-child {flex:2 1 170px;}
+.oe-filters:has(#oe-room)>button {flex:0 0 auto;}
+.operations-education .oe-weekly-table {border:1.5px solid #57746d;}
+.operations-education .oe-weekly-table thead th {border-top:1.5px solid #57746d;}
+.ed-programs.ed-timetable {grid-template-columns:90px repeat(5,minmax(0,1fr));}
+.ed-timetable .ed-time-head {display:flex;flex-direction:column;justify-content:center;gap:6px;background:#dcece3;color:#164f40;}
+.ed-time-head strong {font-size:1.05rem;}.ed-time-head span {font-size:.8rem;}.ed-time-head small {font-size:.65rem;}
+@media(max-width:550px){.ed-programs.ed-timetable{grid-template-columns:52px repeat(5,minmax(0,1fr));}.ed-time-head strong{font-size:.8rem;}.ed-time-head span{font-size:10px;}.ed-time-head small{display:none;}}
+
+
+/* Compact curriculum time and keep classroom names together. */
+.oe-program-table .oe-band-column,.oe-program-table .oe-time-band{width:3.4rem;min-width:3.4rem;padding-left:.35rem;padding-right:.35rem;}
+.oe-program-table .oe-room-column{width:6.5rem;min-width:6.5rem;max-width:none;white-space:nowrap!important;overflow-wrap:normal;}
+.ed-room-key{display:flex;gap:.7rem;flex-wrap:wrap;margin:.7rem 0;}.ed-room-key span{padding:.3rem .6rem;border:1px solid #abbeb7;border-radius:5px;}
+.ed-room-key .ed-room-1,.ed-timetable button.ed-room-1{background:#f7dfdd;}.ed-room-key .ed-room-2,.ed-timetable button.ed-room-2{background:#dcf0f8;}.ed-room-key .ed-room-3,.ed-timetable button.ed-room-3{background:#fff0bc;}
+.ed-timetable button[aria-checked=true]{outline:2px solid #176c5b;outline-offset:-2px;}.ed-timetable button .ed-room-label{font-size:.7rem;color:#314b50;}
+
+#operations-education .oe-filters .oe-search-filter{order:10;}
+.oe-room-timetable .oe-subject-line{font-size:24pt;line-height:1.1;}
+@media print{body.oe-room-print .oe-weekly-program::after{font-size:24pt;line-height:1.05;}body.oe-room-print .oe-subject-line{font-size:24pt!important;}}
+
+.oe-room-timetable .oe-subject-line{font-size:var(--oe-room-font,24pt);}
+@media print{body.oe-room-print .oe-weekly-program::after{font-size:var(--oe-room-font,24pt);}}
+
+/* Give search the remaining space, keeping year and selectors compact. */
+#operations-education .oe-filters{display:flex;flex-wrap:wrap;align-items:flex-end;}
+#operations-education .oe-filters>label{flex:0 1 108px;grid-column:auto;}
+#operations-education .oe-filters>label:has(#oe-year){flex:0 0 100px;}
+#operations-education .oe-filters>label:has(#oe-room){flex:0 0 132px;}
+#operations-education .oe-filters>.oe-search-filter{flex:1 1 230px;}
+#operations-education .oe-filters>button{flex:0 0 auto;}
+.oe-program-table th,.oe-program-table td{padding-left:.5rem;padding-right:.5rem;}
+.oe-program-table th:first-child,.oe-program-table td:first-child{width:16%;min-width:110px;}
+.oe-program-table .oe-room-column{width:5.2rem;min-width:5.2rem;}
+.oe-program-table th:nth-last-child(4),.oe-program-table td:nth-last-child(4){white-space:normal;min-width:6rem;}
+.oe-room-timetable .oe-subject-line{font-size:var(--oe-room-font,19pt);}
+@media print{body.oe-room-print .oe-weekly-program::after{font-size:var(--oe-room-font,19pt);}}
+@media(max-width:640px){#operations-education .oe-filters>label{flex:1 1 110px;}#operations-education .oe-filters>.oe-search-filter{flex-basis:100%;}}
+
+.oe-program-table .oe-room-column{white-space:normal!important;width:5.2rem;min-width:5.2rem;}
+.oe-room-name{white-space:nowrap;}.oe-venue-name{display:block;width:6rem;white-space:normal;overflow-wrap:anywhere;}

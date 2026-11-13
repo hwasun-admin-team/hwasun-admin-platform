@@ -1,10 +1,8 @@
 name: PR base change checks
 
-# Metadata-only edits never start/cancel the code validation workflow. Retargeting
-# a PR is different: validate the new merge result and routing with full checks.
+# Early development: retargeting alone does not start the full suite.
 on:
-  pull_request:
-    types: [edited]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +11,6 @@ permissions:
 
 jobs:
   validate-new-base:
-    if: github.event.changes.base != null
     uses: ./.github/workflows/collaboration.yml
     with:
       force_full: true

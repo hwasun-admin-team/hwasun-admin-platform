@@ -57,6 +57,7 @@
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/kor": "1.0.0",
     "@zxing/browser": "0.2.1",
+    "fflate": "0.8.2",
     "jsbarcode": "3.12.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.5.438",

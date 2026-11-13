@@ -626,6 +626,8 @@ async function openInventory(page: Page) {
   await chooseProject(page, projects.first);
   await expect(page.locator("#ae-refresh")).toBeEnabled();
   await goTo(page, "구매·물품");
+  await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#si-tab-items").click();
   await expect(page.locator("#oi-search")).toBeVisible();
 }
 
@@ -721,6 +723,7 @@ for (const mobile of [false, true]) {
     });
     await openInventory(page);
     await page.locator("#oi-new-purchase").click();
+    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
     await page.locator(".si-sheet summary").click();
     await page
       .locator("#oi-sheet-text")
@@ -743,7 +746,7 @@ for (const mobile of [false, true]) {
     await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
     await expect(
       page.getByRole("button", {
-        name: "입고 확정 · A4 라벨 받기",
+        name: "등록 · QR 라벨 받기",
         exact: true,
       }),
     ).toBeDisabled();
@@ -753,7 +756,7 @@ for (const mobile of [false, true]) {
     await page.locator("#oi-purchase-confirm").check();
     api.holdNextResponse();
     await page
-      .getByRole("button", { name: "입고 확정 · A4 라벨 받기", exact: true })
+      .getByRole("button", { name: "등록 · QR 라벨 받기", exact: true })
       .click();
     await expect.poll(api.responseHeld).toBe(true);
     expect(api.attempts).toHaveLength(1);
@@ -965,6 +968,7 @@ for (const mobile of [false, true]) {
     const api = await mockInventory(page);
     await openInventory(page);
     await page.locator("#oi-new-purchase").click();
+    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
     await page
       .getByLabel("물품명", { exact: true })
       .fill("SYNTHETIC_PRIVATE_UNSAVED_RECEIPT");
@@ -975,6 +979,8 @@ for (const mobile of [false, true]) {
         mimeType: "image/png",
         buffer: Buffer.from("SYNTHETIC_LOCAL_ONLY"),
       });
+    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
+    await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("SYNTHETIC_PRIVATE_UNSAVED_RECEIPT");
     page.once("dialog", (dialog) => dialog.accept());
     await revealAccount(page);
     await expect(page.locator("#ae-refresh")).toBeEnabled();
@@ -1033,14 +1039,17 @@ for (const mobile of [false, true]) {
     await page
       .getByRole("button", { name: "접근·기록 다시 확인", exact: true })
       .click();
+    await page.locator("#si-tab-items").click();
     await expect(page.locator("#oi-search")).toBeVisible();
     await page.locator("#oi-new-purchase").click();
+    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
     await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("");
     await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
     await page.locator("#si-tab-items").click();
     await page.locator("#oi-search").fill("SYNTHETIC_PRIVATE_FIRST_ITEM");
     await chooseProject(page, projects.second);
     await goTo(page, "구매·물품");
+    await page.locator("#si-tab-items").click();
     await expect(page.locator("#oi-search")).toHaveValue("");
     await expect(page.locator("#operations-inventory")).toContainText(
       "SYNTHETIC_PRIVATE_SECOND_ITEM",
@@ -1049,6 +1058,7 @@ for (const mobile of [false, true]) {
       "SYNTHETIC_PRIVATE_FIRST_ITEM",
     );
     await page.locator("#oi-new-purchase").click();
+    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
     await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("");
     await revealAccount(page);
     await page.locator("#logout").click();

@@ -253,7 +253,7 @@ export function validateInventoryReceiptPreview(preview: InventoryReceiptPreview
   preview.lines.forEach((line, row) => {
     if (!textValid(line.category, 80, true)) issue(row, "category", "구분을 80자 이내로 확인해 입력하세요.");
     if (!textValid(line.name, 200, true)) issue(row, "name", "물품명을 200자 이내로 확인해 입력하세요.");
-    if (!textValid(line.spec, 200, true)) issue(row, "spec", "규격을 확인해 입력하세요. 별도 규격이 없으면 ‘해당 없음’으로 표시하세요.");
+    if (!textValid(line.spec, 200, false)) issue(row, "spec", "규격은 미입력 또는 200자 이내의 일반 텍스트로 입력하세요.");
     if (!textValid(line.unit, 30, true)) issue(row, "unit", "수량의 단위를 확인해 입력하세요.");
     if (safeNumber(line.quantity, 1, 1_000_000) === null) issue(row, "quantity", "수량은 1~1,000,000의 정수로 확인해 입력하세요.");
     if (line.unitPrice !== null && safeNumber(line.unitPrice, 0, 10_000_000_000) === null) issue(row, "unitPrice", "단가는 미입력 또는 0~10,000,000,000의 정수여야 합니다.");

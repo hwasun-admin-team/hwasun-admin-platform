@@ -31,9 +31,9 @@ for (const mobile of [false, true]) {
     await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-document-fixture-password");
     await page.getByRole("button", { name: "로그인", exact: true }).click();
     await chooseProject(page, projects.first); await goTo(page, "구매·물품");
-    await page.locator("#si-tab-receive").click();
+    await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-receive");
     await page.locator("#oi-receipt-file").setInputFiles({ name: "renamed-synthetic.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(syntheticStatementXlsx()) });
-    await page.locator("#oi-run-ocr").click();
     await expect(page.locator(".si-receipt-line").getByRole("textbox", { name: "물품명", exact: true })).toHaveValue("SYNTHETIC_XLSX_ITEM");
     await expect(page.locator("#oi-purchase-date")).toHaveValue("2031-04-09");
     await expect(page.locator("#oi-purchase-vendor")).toHaveValue("SYNTHETIC_VENDOR");
@@ -44,10 +44,9 @@ for (const mobile of [false, true]) {
     });
     expect(prevented).toBe(true);
     await page.getByRole("button", { name: "dropped-synthetic.csv 문서 선택", exact: true }).click();
-    await page.locator("#oi-run-ocr").click();
     await expect(page.locator(".si-receipt-line").getByRole("textbox", { name: "물품명", exact: true })).toHaveValue("SYNTHETIC_DROPPED_CSV");
     await page.locator(".si-receipt-line").getByRole("textbox", { name: "물품명", exact: true }).fill("SYNTHETIC_EDITED_AFTER_DROP");
-    await expect(page.getByRole("button", { name: "입고 확정 · A4 라벨 받기", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true })).toBeDisabled();
     expect(writes).toEqual([]); expect(docs.unexpected).toEqual([]); expect(docs.portal.unexpected).toEqual([]); expect(errors).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   });

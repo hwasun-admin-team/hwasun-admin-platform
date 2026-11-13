@@ -46,5 +46,5 @@ test("journal context changes discard private drafts and photo editing is not of
  await page.locator('#sj-program').selectOption('synthetic-program');await page.locator('[data-sj-field=content]').first().fill('SYNTHETIC PRIVATE DRAFT');
  await expect(page.locator('[data-sj-photo-input]')).toHaveCount(0);
  await page.evaluate(()=>(window as unknown as {changeJournalContext:()=>void}).changeJournalContext());
- await expect(page.locator('#sj-program')).toHaveValue('');await page.locator('#sj-program').selectOption('synthetic-program');await expect(page.locator('[data-sj-field=content]').first()).toHaveValue('');
+ await expect(page.locator('#sj-program')).toHaveValue('synthetic-program');await page.locator('#sj-program').selectOption('synthetic-program');await expect(page.locator('[data-sj-field=content]').first()).toHaveValue('');
 });
