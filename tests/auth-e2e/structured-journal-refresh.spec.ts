@@ -13,6 +13,8 @@ async function journalService(page: Page) {
   const documents = await mockDocuments(page, "coordinator");
   const reads: { projectId: string; actorId: string }[] = [];
   let holdNext = false, denyNext = false, release: (() => void) | undefined;
+  let holdEntry = false;
+  const entryReleases: (() => void)[] = [];
   const actor = (token: string | undefined) => {
     expect(token).toBeTruthy();
     return JSON.parse(Buffer.from(token!.replace(/^Bearer /i, "").split(".")[1], "base64url").toString()).sub;
@@ -22,6 +24,7 @@ async function journalService(page: Page) {
     expect(request.method()).toBe("POST");
     expect(actor(request.headers().authorization)).toBe(actors.a);
     expect(request.postDataJSON()).toEqual({ p_expected_actor_id: actors.a });
+    if (holdEntry) await new Promise<void>(resolve => { entryReleases.push(resolve); });
     return route.fulfill({ contentType: "application/json", body: JSON.stringify({
       contractVersion: "account-access-1", actorId: actors.a, institutions: [], projects: [], requests: [],
     }) });
@@ -77,6 +80,9 @@ async function journalService(page: Page) {
     denyNextRead() { denyNext = true; },
     hasHeldRead() { return !!release; },
     releaseRead() { release?.(); release = undefined; },
+    holdEntryReads() { holdEntry = true; },
+    hasHeldEntryRead() { return entryReleases.length > 0; },
+    releaseEntryReads() { holdEntry = false; for (const resolve of entryReleases.splice(0)) resolve(); },
   };
 }
 
@@ -223,7 +229,26 @@ for (const mobile of [false, true]) {
     await expect(page.locator(`#sj-program option[value="${secondProgram}"]`)).toHaveCount(1);
     await expect(page.locator("#sj-program")).toHaveValue("");
     await expect(photos(page)).toHaveCount(0);
-    await chooseProject(page, projects.first);
+    // Global project loading can finish while the separately requested account
+    // connection is still busy. Back is rejected until that entry check finishes.
+    await revealAccount(page);
+    await expect(page.locator("#ae-refresh")).toBeEnabled();
+    api.holdEntryReads();
+    let selectionFinished = false;
+    const returning = chooseProject(page, projects.first).then(() => { selectionFinished = true; });
+    await expect.poll(() => api.hasHeldEntryRead()).toBe(true);
+    await expect(page.locator("#reload-data")).toBeEnabled();
+    await expect(page.locator("#ae-refresh")).toBeDisabled();
+    // Exercise the guard itself: a premature user Back stays on the account
+    // screen. The helper must await readiness before attempting its own Back.
+    await page.goBack();
+    await expect(page.locator("#ae-notice")).toContainText("진행 중인 요청을 확인한 뒤");
+    await expect(page).toHaveURL(/view=account(?:&|$)/);
+    expect(selectionFinished).toBe(false);
+    api.releaseEntryReads();
+    await returning;
+    await page.goBack();
+    await expect(page).toHaveURL(/view=education-journal(?:&|$)/);
     await expect(page.locator(`#sj-program option[value="${firstProgram}"]`)).toHaveCount(1);
     await page.locator("#sj-program").selectOption(firstProgram);
     await expect(content(page)).toHaveValue("");
