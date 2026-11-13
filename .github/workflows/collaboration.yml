@@ -455,6 +455,30 @@ jobs:
           if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-operator-access-pg 2>/dev/null)" = "operator-appointments" ]; then
             docker --host=unix:///var/run/docker.sock rm --force hwasun-operator-access-pg
           fi
+      - name: Start an isolated synthetic internal-staff PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-staff-directory-pg \
+            --label hwasun.task=staff-directory-import --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-staff-directory-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Internal-staff protected import, source replay and independent-session conflict checks
+        env:
+          HWASUN_STAFF_DIRECTORY_PG_TEST: "1"
+        run: node --test tests/staff-directory-postgres.test.mjs
+      - name: Remove only this job's staff-directory test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-staff-directory-pg 2>/dev/null)" = "staff-directory-import" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-staff-directory-pg
+          fi
 
   collaboration-check:
     # Stable final check: skipped or cancelled required jobs never count as passing.
