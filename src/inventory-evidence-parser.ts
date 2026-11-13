@@ -36,7 +36,10 @@ const headers: Record<Column, string[]> = {
   category: ["구분", "카테고리", "분류", "category"],
 };
 const normalized = (value: string) => value.normalize("NFKC").replace(/[\s₩￦]/gu, "").toLowerCase().replace(/[：:]$/u, "");
-const column = (value: string): Column | undefined => (Object.keys(headers) as Column[]).find(key => headers[key].includes(normalized(value)));
+const column = (value: string): Column | undefined => {
+  const label = normalized(value), base = label.replace(/\((?:vat|부가세|부가가치세)(?:포함|별도|제외|included|excluded)(?:원화|원)?\)$/u, "");
+  return (Object.keys(headers) as Column[]).find(key => headers[key].includes(label) || headers[key].includes(base));
+};
 const clean = (value: string) => value.trim();
 const control = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const moneyMaximum = 10_000_000_000;
@@ -141,13 +144,16 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
   };
   for (const table of tables as readonly InventoryEvidenceTable[]) {
     let columns: (Column | undefined)[] | null = null;
+    let headerBasis: InventoryLineEvidence["amountBasis"] = "unspecified";
     for (const row of table.rows) {
       const candidate = row.cells.map(column);
       if (candidate.includes("name") && candidate.includes("quantity")) {
         const recognized = candidate.filter((v): v is Column => !!v);
         if (new Set(recognized).size !== recognized.length) throw new Error("같은 뜻의 입고 열 제목이 중복되어 위치를 확정할 수 없습니다.");
         columns = candidate;
-        if (row.cells.some(value => /vat포함|부가세포함/iu.test(normalized(value)))) warnings.add("원문 거래액은 부가세 포함 금액입니다. 별도의 부가세를 임의로 더하지 않습니다.");
+        const amountLabel = normalized(row.cells[candidate.indexOf("amount")] ?? "");
+        headerBasis = /(?:vat|부가세|부가가치세)(?:포함|included)/u.test(amountLabel) ? "tax-included" : /(?:vat|부가세|부가가치세)(?:별도|제외|excluded)/u.test(amountLabel) ? "tax-excluded" : "unspecified";
+        if (headerBasis === "tax-included") warnings.add("원문 거래액은 부가세 포함 금액입니다. 별도의 부가세를 임의로 더하지 않습니다.");
         continue;
       }
       const first = row.cells.find(value => value.trim()) ?? "";
@@ -170,7 +176,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
         }
       }
       if (row.formulaCells?.[columns.indexOf("quantity")] || row.formulaCells?.[columns.indexOf("unitPrice")]) lineWarnings.push("수량·단가 수식은 실행하지 않습니다. 원본과 대조해 직접 입력하세요.");
-      let basis: InventoryLineEvidence["amountBasis"] = format === "coupang" ? "tax-included" : "unspecified";
+      let basis: InventoryLineEvidence["amountBasis"] = headerBasis;
       if (amount === null && supply !== null) { amount = supply; basis = "tax-excluded"; if (tax !== null && Number.isSafeInteger(supply + tax) && supply + tax <= moneyMaximum) { amount += tax; basis = "tax-included"; lineWarnings.push("원문의 공급가액과 세액을 더해 거래액을 계산했습니다."); } }
       let priceSource: InventoryLineEvidence["unitPriceSource"] = price === null ? "missing" : "explicit";
       if (price === null && !row.formulaCells?.[columns.indexOf("unitPrice")] && q !== null && amount !== null && amount % q === 0) {

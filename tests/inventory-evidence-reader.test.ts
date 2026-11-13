@@ -36,6 +36,16 @@ test("an unread page or ambiguous line amount is not silently omitted from a rec
   expect(inventoryPdfTables([page(1, "SYNTHETIC_FIRST", "2", "UNREADABLE")])).toBeNull();
 });
 
+test("a familiar PDF layout never creates a VAT claim absent from the original heading", () => {
+  const pages = [page(1, "SYNTHETIC_FIRST", "2", "2,400"), page(2, "SYNTHETIC_SECOND", "1", "900")];
+  for (const value of pages) value.tokens = value.tokens.filter(token => !token.text.includes("VAT"));
+  const tables = inventoryPdfTables(pages)!;
+  expect(tables[0].rows.find(row => row.row === 2)?.cells[3]).toBe("거래액");
+  const preview = parseInventoryEvidenceTables(tables, { format: "coupang" });
+  expect(preview.lines.every(line => line.evidence?.amountBasis === "unspecified")).toBe(true);
+  expect(preview.evidence?.reconciliation).toBe("matched");
+});
+
 test("file reader decodes a real text file without sending it to the OCR service", async () => {
   const ocr = { recognize: vi.fn() }, reader = createInventoryEvidenceReader(ocr);
   const csv = '거래처,SYNTHETIC_VENDOR\n거래일,2031-04-09\n품명,수량,단위,단가,금액\nSYNTHETIC_ITEM,2,개,1250,2500';

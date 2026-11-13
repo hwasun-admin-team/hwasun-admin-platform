@@ -24,12 +24,12 @@ export function inventoryPdfTables(pages: EvidencePdfPage[]): InventoryEvidenceT
   for (const page of pages) {
     if (page.tokens.length > 20000 || !Number.isFinite(page.width) || page.width <= 0) throw new Error("PDF 표의 허용 크기를 넘었습니다.");
     const names = page.tokens.filter(t => compact(t.text) === "상품명");
-    let profile: { name: EvidencePdfToken; date: EvidencePdfToken; quantity: EvidencePdfToken; amount: EvidencePdfToken; note: EvidencePdfToken } | null = null;
+    let profile: { name: EvidencePdfToken; date: EvidencePdfToken; quantity: EvidencePdfToken; amount: EvidencePdfToken; note: EvidencePdfToken; taxIncluded: boolean } | null = null;
     for (const name of names) {
       const near = page.tokens.filter(t => Math.abs(t.y - name.y) <= 14);
       const date = near.find(t => compact(t.text) === "거래일시"), quantity = near.find(t => compact(t.text) === "수량");
       const amount = near.find(t => /^거래액/u.test(compact(t.text))), note = near.find(t => compact(t.text) === "비고");
-      if (date && quantity && amount && note && center(date) < center(name) && center(name) < center(quantity) && center(quantity) < center(amount) && center(amount) < center(note)) { profile = { name, date, quantity, amount, note }; break; }
+      if (date && quantity && amount && note && center(date) < center(name) && center(name) < center(quantity) && center(quantity) < center(amount) && center(amount) < center(note)) { profile = { name, date, quantity, amount, note, taxIncluded: /vat포함|부가세포함/iu.test(compact(near.map(t => t.text).join(" "))) }; break; }
     }
     // Mixing an understood table with an unread page must not silently lose rows.
     if (!profile) return null;
@@ -51,7 +51,7 @@ export function inventoryPdfTables(pages: EvidencePdfPage[]): InventoryEvidenceT
       const value = joined(page.tokens.filter(t => Math.abs(t.y - supplier.y) < 3 && t.x >= supplier.x + supplier.width - 1 && t.x < labelEnd));
       if (value) result.rows.push({ row: 1, page: page.page, cells: ["공급자상호", value] });
     }
-    result.rows.push({ row: 2, page: page.page, cells: ["거래일시", "상품명", "수량", "거래액(VAT포함 원화)", "비고"] });
+    result.rows.push({ row: 2, page: page.page, cells: ["거래일시", "상품명", "수량", profile.taxIncluded ? "거래액(VAT포함 원화)" : "거래액", "비고"] });
     for (let index = 0; index < unique.length; index++) {
       const anchor = unique[index];
       const nextGap = index + 1 < unique.length ? unique[index + 1].y - anchor.y : 40;

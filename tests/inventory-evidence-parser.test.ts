@@ -63,6 +63,15 @@ describe("bounded reviewable evidence normalization", () => {
     expect(result.warnings.join(" ")).toContain("반올림하지");
   });
 
+  it("uses explicit VAT annotations rather than supplier context to classify source amounts", () => {
+    const plain = parseInventoryEvidenceTables([table([row(1, ["상품명", "수량", "거래액"]), row(2, ["합성 물품", "2", "6000"]), row(3, ["합계", "6000"])])], { format: "coupang" });
+    expect(plain.lines[0]).toMatchObject({ unitPrice: 3000, evidence: { amountBasis: "unspecified", unitPriceSource: "derived" } });
+    expect(plain.evidence?.reconciliation).toBe("matched");
+    const explicit = parseInventoryEvidenceTables([table([row(1, ["상품명", "수량", "거래액(VAT별도 원화)"]), row(2, ["합성 물품", "2", "6000"]), row(3, ["부가세", "600"]), row(4, ["합계", "6600"])])], { format: "coupang" });
+    expect(explicit.lines[0].evidence?.amountBasis).toBe("tax-excluded");
+    expect(explicit.evidence).toMatchObject({ itemAmount: 6000, taxAmount: 600, documentAmount: 6600, reconciliation: "matched" });
+  });
+
   it("preserves individual dates and requires grouping when transaction dates differ", () => {
     const result = parseInventoryEvidenceTables([table([row(1, ["거래일시", "상품명", "수량", "단가"]), row(2, ["2031-04-09", "합성 가", "1", "100"]), row(3, ["2031-04-10", "합성 나", "2", "200"])])]);
     expect(result.date).toBe("");
