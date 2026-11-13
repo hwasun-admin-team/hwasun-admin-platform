@@ -80,6 +80,7 @@ test("authenticated direct curriculum hydration loads linked types and learner c
   await expect(page.locator(".oe-day-stat").first()).toContainText("내부 1");
   await expect(page.locator(".oe-day-stat").first()).toContainText("외부 1");
   await goTo(page, "교육생");
+  await page.locator("#pw-status").selectOption("all");
   await expect(page.locator(".pw-summary strong")).toHaveText([
     "2명",
     "1명",
