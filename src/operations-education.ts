@@ -81,7 +81,7 @@ export class EducationOperationsWorkspace {
     return this.verified(state) ? state.snapshot.programs.map(row => ({ ...row, preview: false })) : sourcePrograms().map((data, index) => ({ id: data.sourceId || `source-${index}`, revision: 0, data, preview: true }));
   }
   private selectedPrograms(): DisplayProgram[] {
-    const year = Number(this.year), semester = Number(this.semester), search = this.search.trim().toLocaleLowerCase("ko-KR");
+    const year = Number(this.year), semester = Number(this.semester), search = educationSearchText(this.search);
     return this.programRows().filter(row => (!this.year || row.data.academicYear === year) && (!this.semester || row.data.semester === semester)
       && (!this.day || row.data.weekday === Number(this.day))
       && (this.page === "시간표" ? row.data.active : this.active === "all" || row.data.active === (this.active === "active"))

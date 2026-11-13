@@ -151,6 +151,7 @@ for (const mobile of [false, true]) {
     await expect(
       page.locator(`[data-pw-delete="${ids.learner}"]`),
     ).toBeDisabled();
+    await page.locator("#pw-status").selectOption("all");
     await page.locator("#pw-order").selectOption("age-old");
     await expect(page.locator("[data-pw-person]").first()).toHaveAttribute(
       "data-pw-person",
@@ -408,6 +409,7 @@ for (const mobile of [false, true]) {
         (enrollment) => enrollment.id === ids.enrollment,
       )?.data.status,
     ).toBe("withdrawn");
+    await page.locator("#pw-status").selectOption("all");
     await changeLifecycle(
       page,
       ids.inactiveLearner,

@@ -227,7 +227,7 @@ for (const mobile of [false, true]) {
 
     await chooseProject(page, projects.second);
     await expect(page.locator(`#sj-program option[value="${secondProgram}"]`)).toHaveCount(1);
-    await expect(page.locator("#sj-program")).toHaveValue("");
+    await expect(page.locator("#sj-program")).toHaveValue(secondProgram);
     await expect(photos(page)).toHaveCount(0);
     // Global project loading can finish while the separately requested account
     // connection is still busy. Back is rejected until that entry check finishes.

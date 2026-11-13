@@ -187,8 +187,8 @@ test("1440px and 390px layouts stay within the viewport and mobile navigation re
   await expect(page.getByRole("heading", { name: "시간표", exact: true, level: 1 })).toBeVisible();
   await page.getByRole("navigation", { name: "빠른 업무 메뉴", exact: true }).getByRole("button", { name: "교육일지", exact: true }).click();
   await expect(page).toHaveURL(/view=education-journal$/);
-  await openLegacyWorkroom(page);
   await expect(picker).toHaveValue("교육일지 작업실");
-  await expect(page.locator("#document-list")).toContainText("등록된 문서가 없습니다");
+  await expect(page.locator("#sj-program")).toBeVisible();
+  await expect(page.locator(".document-raw-files")).toBeHidden();
   await expectNoPageOverflow(page);
 });
