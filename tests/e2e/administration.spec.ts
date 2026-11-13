@@ -62,12 +62,10 @@ test("menu search reaches the existing empty document workroom through its real 
   await expect(result).toBeFocused();
   await result.press("Enter");
   await expect(page).toHaveURL(/view=education-journal$/);
-  await openLegacyWorkroom(page);
-  await expect(page.getByRole("heading", { name: "교육일지 작업실", exact: true })).toBeVisible();
-  await expect(page.locator("#document-list")).toContainText("등록된 문서가 없습니다");
-  await expect(page.locator("#document-canvas")).toBeEmpty();
-  await expect(page.locator("#document-save")).toBeDisabled();
-  await expect(page.locator("#education-journal-form")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "교육일지", exact: true })).toBeVisible();
+  await expect(page.locator("#sj-program")).toBeVisible();
+  await expect(page.locator(".document-raw-files")).toBeHidden();
+  await expect(page.locator("#structured-journal textarea").first()).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("heading", { name: "오늘의 기관 운영", exact: true })).toBeVisible();
 });

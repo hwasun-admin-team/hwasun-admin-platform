@@ -1238,7 +1238,7 @@ function bind() {
     };
   if (tab === "분야별 공동개발") bindWorkstreams(render);
   if (tab === "전자결재 체험") bindApprovalDemo(render);
-  if (isDocumentPage(tab)) { if (cloud && connected && ["coordinator", "developer"].includes(cloud.role) && !isTeacherAccount() && currentPermissions()?.programs.read) operations.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#document-workroom"); if (host) documents.mount(host); }
+  if (isDocumentPage(tab)) { if (cloud && connected && ["coordinator", "developer"].includes(cloud.role) && !isTeacherAccount() && currentPermissions()?.programs.read) operations.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#document-workroom"); if (host) documents.mount(host, tab === "공동 교육일지 DEV"); }
   if (tab === leavePage) { const host = document.querySelector<HTMLElement>("#leave-workspace"); if (host) leaveWorkspace.mount(host); }
   if (tab === "예산 작업실") bindBudgetWorkspace(render);
   if (tab === "시간표" && isLegacyPlanning()) bindTimetable(render);
