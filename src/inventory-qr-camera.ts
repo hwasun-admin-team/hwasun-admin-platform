@@ -51,13 +51,16 @@ const stopTracks = (stream: MediaStream | null) => {
 };
 
 async function browserDecoder(): Promise<InventoryQrFrameDecoder> {
-  const { BrowserQRCodeReader } = await import("@zxing/browser");
-  const reader = new BrowserQRCodeReader();
+  const { BarcodeFormat, BrowserMultiFormatReader } = await import("@zxing/browser");
+  const reader = new BrowserMultiFormatReader();
+  // EAN-13 remains EAN-13 even when it begins with zero. Enabling UPC-A here
+  // would let ZXing silently remove that zero from some supplier identifiers.
+  reader.possibleFormats = [BarcodeFormat.QR_CODE, BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.CODE_128, BarcodeFormat.CODE_39];
   return {
     decode(canvas) {
       try { return reader.decodeFromCanvas(canvas).getText(); }
       catch (error) {
-        // No/partial QR in this frame is normal; other decoder failures stop the camera.
+        // An absent/partial code in this frame is normal; other failures stop it.
         const kind = error && typeof error === "object" && "getKind" in error && typeof error.getKind === "function" ? String(error.getKind()) : "";
         const name = kind || (error instanceof Error ? error.name : "");
         if (["NotFoundException", "ChecksumException", "FormatException"].includes(name)) return null;
@@ -71,14 +74,14 @@ function cameraError(error: unknown): InventoryQrCameraError {
   if (error instanceof InventoryQrCameraError) return error;
   const name = error && typeof error === "object" && "name" in error ? String(error.name) : "";
   if (["NotAllowedError", "PermissionDeniedError"].includes(name))
-    return new InventoryQrCameraError("permission", "카메라 사용을 허용해 주세요. 브라우저 설정에서 권한을 확인하거나 QR 내용을 직접 입력할 수 있습니다.");
+    return new InventoryQrCameraError("permission", "카메라 사용을 허용해 주세요. 브라우저 설정에서 권한을 확인하거나 QR·바코드 내용을 직접 입력할 수 있습니다.");
   if (["NotFoundError", "DevicesNotFoundError"].includes(name))
-    return new InventoryQrCameraError("missing", "사용할 카메라를 찾지 못했습니다. 카메라가 연결된 기기를 사용하거나 QR 내용을 직접 입력해 주세요.");
+    return new InventoryQrCameraError("missing", "사용할 카메라를 찾지 못했습니다. 카메라가 연결된 기기를 사용하거나 QR·바코드 내용을 직접 입력해 주세요.");
   if (["NotReadableError", "TrackStartError"].includes(name))
     return new InventoryQrCameraError("busy", "다른 앱이 카메라를 사용 중일 수 있습니다. 카메라를 사용하는 앱을 닫은 뒤 다시 스캔해 주세요.");
   if (name === "SecurityError")
-    return new InventoryQrCameraError("insecure", "카메라는 HTTPS 주소에서 사용할 수 있습니다. 보안 연결을 확인하거나 QR 내용을 직접 입력해 주세요.");
-  return new InventoryQrCameraError("video", "카메라를 시작하지 못했습니다. 연결과 권한을 확인한 뒤 다시 스캔하거나 QR 내용을 직접 입력해 주세요.");
+    return new InventoryQrCameraError("insecure", "카메라는 HTTPS 주소에서 사용할 수 있습니다. 보안 연결을 확인하거나 QR·바코드 내용을 직접 입력해 주세요.");
+  return new InventoryQrCameraError("video", "카메라를 시작하지 못했습니다. 연결과 권한을 확인한 뒤 다시 스캔하거나 QR·바코드 내용을 직접 입력해 주세요.");
 }
 
 /**
@@ -103,14 +106,14 @@ export class InventoryQrCamera {
     this.notify(session, { phase: "starting", message: "카메라 권한과 연결을 확인합니다." });
     try {
       if (!(this.options.isSecureContext?.() ?? globalThis.isSecureContext === true))
-        throw new InventoryQrCameraError("insecure", "카메라는 HTTPS 주소에서 사용할 수 있습니다. 보안 연결을 확인하거나 QR 내용을 직접 입력해 주세요.");
+        throw new InventoryQrCameraError("insecure", "카메라는 HTTPS 주소에서 사용할 수 있습니다. 보안 연결을 확인하거나 QR·바코드 내용을 직접 입력해 주세요.");
       if (!video.isConnected) throw new InventoryQrCameraError("video", "카메라 화면을 연 뒤 스캔을 시작해 주세요.");
       const visibility = this.options.document === undefined ? (typeof document === "undefined" ? null : document) : this.options.document;
       if (visibility?.visibilityState === "hidden") throw new InventoryQrCameraError("video", "현재 화면으로 돌아온 뒤 다시 스캔해 주세요.");
       this.watchLifecycle(session, visibility);
       const acquire = this.options.getUserMedia ?? ((constraints: MediaStreamConstraints) => {
         if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia)
-          throw new InventoryQrCameraError("unsupported", "이 브라우저에서 카메라를 사용할 수 없습니다. 다른 브라우저를 사용하거나 QR 내용을 직접 입력해 주세요.");
+          throw new InventoryQrCameraError("unsupported", "이 브라우저에서 카메라를 사용할 수 없습니다. 다른 브라우저를 사용하거나 QR·바코드 내용을 직접 입력해 주세요.");
         return navigator.mediaDevices.getUserMedia(constraints);
       });
       const acquisition = Promise.resolve(acquire({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 10, max: 15 } } }));
@@ -132,15 +135,15 @@ export class InventoryQrCamera {
       session.decoder = decoder;
       session.canvas = this.options.createCanvas?.() ?? video.ownerDocument.createElement("canvas");
       session.context = session.canvas.getContext("2d", { willReadFrequently: true });
-      if (!session.context) throw new InventoryQrCameraError("unsupported", "이 브라우저에서 QR 화면을 읽을 수 없습니다. 다른 브라우저를 사용하거나 QR 내용을 직접 입력해 주세요.");
+      if (!session.context) throw new InventoryQrCameraError("unsupported", "이 브라우저에서 QR·바코드 화면을 읽을 수 없습니다. 다른 브라우저를 사용하거나 QR·바코드 내용을 직접 입력해 주세요.");
       const playbackTimeout = new Promise<never>((_resolve, reject) => {
-        session.startupTimer = setTimeout(() => reject(new InventoryQrCameraError("video", "카메라 화면을 재생하지 못했습니다. 다시 스캔하거나 QR 내용을 직접 입력해 주세요.")), 10000);
+        session.startupTimer = setTimeout(() => reject(new InventoryQrCameraError("video", "카메라 화면을 재생하지 못했습니다. 다시 스캔하거나 QR·바코드 내용을 직접 입력해 주세요.")), 10000);
       });
       await Promise.race([Promise.resolve(video.play()), cancelled, playbackTimeout]);
       if (!this.current(session)) return;
       if (session.startupTimer !== null) clearTimeout(session.startupTimer);
       session.startupTimer = null;
-      this.notify(session, { phase: "scanning", message: "QR코드 전체가 화면에 들어오도록 맞춰 주세요." });
+      this.notify(session, { phase: "scanning", message: "QR 또는 바코드 전체가 화면에 들어오도록 맞춰 주세요." });
       session.timer = setTimeout(() => { void this.scanFrame(session); }, 0);
     } catch (error) {
       if (!this.current(session)) return;
@@ -211,9 +214,9 @@ export class InventoryQrCamera {
         if (!this.current(session)) return;
         if (typeof value === "string" && value.trim() && value.length <= 8192 && !session.accepted) {
           session.accepted = true;
-          this.finish(session, { phase: "idle", message: "QR코드를 확인하고 카메라를 껐습니다." });
+          this.finish(session, { phase: "idle", message: "코드를 확인하고 카메라를 껐습니다." });
           try { session.onDecoded(value.trim()); }
-          catch { this.notify(session, { phase: "error", code: "decode", message: "QR 확인 결과를 처리하지 못했습니다. 다시 스캔해 주세요." }); }
+          catch { this.notify(session, { phase: "error", code: "decode", message: "코드 확인 결과를 처리하지 못했습니다. 다시 스캔해 주세요." }); }
           return;
         }
       }
@@ -222,7 +225,7 @@ export class InventoryQrCamera {
         session.timer = setTimeout(() => { void this.scanFrame(session); }, delay);
       }
     } catch {
-      if (this.current(session)) this.fail(session, new InventoryQrCameraError("decode", "QR 화면을 읽지 못했습니다. 카메라를 다시 열거나 QR 내용을 직접 입력해 주세요."));
+      if (this.current(session)) this.fail(session, new InventoryQrCameraError("decode", "QR·바코드 화면을 읽지 못했습니다. 카메라를 다시 열거나 QR·바코드 내용을 직접 입력해 주세요."));
     }
   }
 }

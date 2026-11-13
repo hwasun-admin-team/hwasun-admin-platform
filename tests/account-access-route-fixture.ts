@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { blockInventoryFixtureRealtime, inventoryFixtureProjection } from "./inventory-fixture-projection";
+import { blockInventoryFixtureRealtime, inventoryFieldFixtureProjection, inventoryFixtureProjection } from "./inventory-fixture-projection";
 import {
   accessCategories,
   type AccessAccount,
@@ -747,12 +747,12 @@ export async function mockAccountAccessRoutes(
         ? ok(scopedOperations())
         : denied();
     }
-    if (path.endsWith("portal_inventory_read_v1")) {
+    if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
       expect(request.method()).toBe("POST");
       expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: ids[active] });
       calls.push({ kind: "inventoryRead", actor: ids[active], projectId });
       return projectId === ids.project && allows("inventory", "read")
-        ? ok(inventoryFixtureProjection(operations, ids[active], { write: allows("inventory", "write"), recipients: allows("inventory", "write") && allows("learners", "read") }, deleted))
+        ? ok((path.endsWith("portal_inventory_field_read_v1") ? inventoryFieldFixtureProjection : inventoryFixtureProjection)(operations, ids[active], { write: allows("inventory", "write"), recipients: allows("inventory", "write") && allows("learners", "read") }, deleted))
         : denied();
     }
     if (lifecycleRPC && path.endsWith("_read")) {

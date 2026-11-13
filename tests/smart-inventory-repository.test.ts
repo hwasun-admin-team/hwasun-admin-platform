@@ -10,7 +10,7 @@ function fixture() {
   let statusCallback: (value: string) => void = () => {};
   const unsubscribe = vi.fn();
   const getUser = vi.fn(async () => ({ data: { user: { id: active } }, error: null }));
-  const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => ({ data: name === "portal_inventory_read_v1" ? snapshot() : name === "portal_inventory_command_v1" ? receipt(args.p_command as ReturnType<typeof command>, args.p_request_id as string) : itemResolution(), error: null }));
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => ({ data: name === "portal_inventory_field_read_v1" ? { ...snapshot(), labels: [], inspections: [] } : name === "portal_inventory_command_v1" ? receipt(args.p_command as ReturnType<typeof command>, args.p_request_id as string) : itemResolution(), error: null }));
   const realtime = { on: vi.fn((_type, _filter, callback: typeof payloadCallback) => { payloadCallback = callback; return realtime; }), subscribe: vi.fn((callback: typeof statusCallback) => { statusCallback = callback; return realtime; }) };
   const channel = vi.fn(() => realtime), removeChannel = vi.fn(async () => "ok");
   const client = { auth: { getUser, onAuthStateChange: (callback: typeof authCallback) => { authCallback = callback; return { data: { subscription: { unsubscribe } } }; } }, rpc, channel, removeChannel } as unknown as SupabaseClient;
@@ -19,8 +19,8 @@ function fixture() {
 }
 
 it("verifies actor before and after scoped RPCs and accepts only their complete contracts", async () => {
-  const f = fixture(); expect(await f.repository.read(scope)).toEqual(snapshot()); expect(f.getUser).toHaveBeenCalledTimes(2);
-  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
+  const f = fixture(); expect(await f.repository.read(scope)).toEqual({ ...snapshot(), labels: [], inspections: [] }); expect(f.getUser).toHaveBeenCalledTimes(2);
+  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
   expect(await f.repository.command(scope, requestId, command())).toEqual(receipt());
   expect(await f.repository.resolve(scope, "item", itemId)).toEqual(itemResolution());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_resolve_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_kind: "item", p_value: itemId });
@@ -49,7 +49,7 @@ it("fences late account/project results and rejects a changed actor after a succ
   await expect(g.repository.command(scope, requestId, command())).rejects.toMatchObject({ code: "access", mayHaveCommitted: true });
   const h = fixture(), late = deferred<{ data: unknown; error: null }>(); h.rpc.mockImplementationOnce(() => late.promise);
   const previous = h.repository.read(scope).catch(error => error); await vi.waitFor(() => expect(h.rpc).toHaveBeenCalledOnce());
-  h.rpc.mockResolvedValueOnce({ data: { ...snapshot(), projectId: itemId, operations: { ...snapshot().operations, projectId: itemId } }, error: null });
+  h.rpc.mockResolvedValueOnce({ data: { ...snapshot(), labels: [], inspections: [], projectId: itemId, operations: { ...snapshot().operations, projectId: itemId } }, error: null });
   await h.repository.read({ ...scope, projectId: itemId }); late.resolve({ data: snapshot(), error: null }); expect(await previous).toMatchObject({ code: "access" });
 });
 

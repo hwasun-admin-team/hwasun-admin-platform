@@ -1,10 +1,12 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import QRCode from "qrcode";
+import JsBarcode from "jsbarcode";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "./smart-inventory-model";
 import inventoryFontUrl from "./assets/inventory/NotoSansKR-Regular.ttf?url";
 import inventoryFontLicense from "./assets/inventory/NotoSansKR-OFL.txt?raw";
 
+export type InventoryLabelCode = { kind: "qr" | "barcode"; value: string };
 export type InventoryLabelInput = {
   projectId: string;
   itemId: string;
@@ -17,6 +19,8 @@ export type InventoryLabelInput = {
   location?: string;
   /** Stock labels must not present a current balance as a historical receipt. */
   quantityType?: "received" | "stock";
+  /** A saved, item-bound code; omitted labels retain the canonical item QR. */
+  label?: InventoryLabelCode;
 };
 export type RecipientQrInput = {
   projectId: string;
@@ -31,6 +35,35 @@ const pageWidth = mm(210), pageHeight = mm(297);
 const teal = rgb(0.08, 0.29, 0.30), ink = rgb(0.08, 0.12, 0.14), muted = rgb(0.32, 0.37, 0.39);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+const barcodeQuietModules = 10;
+const barcodeMaximumWidth = mm(180);
+const barcodeMinimumModuleWidth = mm(0.25);
+
+function barcodeBits(text: string): string {
+  const target: { encodings?: { data?: string }[] } = {};
+  // JsBarcode's documented generic object renderer exposes the encoded bits.
+  // Its declaration lists DOM renderers only; no DOM object is used here.
+  try { JsBarcode(target as unknown as SVGElement, text, { format: "CODE128", displayValue: false }); }
+  catch { throw new Error("CODE128 바코드는 영문·숫자·기호로 입력하세요."); }
+  const bits = target.encodings?.map(row => row.data ?? "").join("");
+  if (!bits || !/^[01]+$/.test(bits)) throw new Error("바코드 인쇄 정보를 만들지 못했습니다.");
+  return bits;
+}
+
+/** Preview/save controls can apply the same print bounds before committing. */
+export function validateInventoryLabelCode(input: InventoryLabelCode): InventoryLabelCode {
+  if (!input || !["qr", "barcode"].includes(input.kind) || typeof input.value !== "string" || /[\u0000-\u001f\u007f]/u.test(input.value))
+    throw new Error("라벨 코드의 종류와 내용을 확인하세요.");
+  const text = input.value.trim();
+  if (!text || text.length > (input.kind === "qr" ? 512 : 80)) throw new Error("QR은 512자, 바코드는 80자 이내로 입력하세요.");
+  if (input.kind === "barcode") {
+    if (!/^[\x20-\x7e]+$/.test(text)) throw new Error("CODE128 바코드는 영문·숫자·기호로 입력하세요.");
+    const modules = barcodeBits(text).length + barcodeQuietModules * 2;
+    if (modules * barcodeMinimumModuleWidth > barcodeMaximumWidth)
+      throw new Error("인쇄 바코드가 너무 깁니다. 내용을 줄이거나 같은 코드를 QR 라벨로 선택하세요.");
+  }
+  return { kind: input.kind, value: text };
+}
 
 function live(options: InventoryPdfOptions) {
   if (options.signal?.aborted) throw new DOMException("인쇄 준비를 취소했습니다.", "AbortError");
@@ -60,6 +93,7 @@ function validateItem(input: InventoryLabelInput): InventoryLabelInput {
     spec: value(input.spec, 200, "규격"), quantity: input.quantity,
     unit: value(input.unit, 30, "단위", true), acquiredOn: input.acquiredOn,
     location: value(input.location ?? "", 120, "보관 위치"), quantityType,
+    ...(input.label === undefined ? {} : { label: validateInventoryLabelCode(input.label) }),
   };
 }
 function validateRecipient(input: RecipientQrInput): RecipientQrInput {
@@ -136,6 +170,23 @@ async function qrPage(pdf: PDFDocument, payload: string) {
   return pdf.embedPage(page);
 }
 
+async function barcodePage(pdf: PDFDocument, payload: string) {
+  const bits = barcodeBits(payload), modules = bits.length + barcodeQuietModules * 2;
+  if (modules * barcodeMinimumModuleWidth > barcodeMaximumWidth)
+    throw new Error("인쇄 바코드가 너무 깁니다. 내용을 줄이거나 QR 라벨을 선택하세요.");
+  const template = await PDFDocument.create(), page = template.addPage([modules, 1]);
+  page.drawRectangle({ x: 0, y: 0, width: modules, height: 1, color: rgb(1, 1, 1) });
+  // Adjacent black modules are one vector bar, avoiding raster blur at print size.
+  for (let start = 0; start < bits.length;) {
+    if (bits[start] !== "1") { start++; continue; }
+    let end = start + 1;
+    while (end < bits.length && bits[end] === "1") end++;
+    page.drawRectangle({ x: barcodeQuietModules + start, y: 0, width: end - start, height: 1, color: rgb(0, 0, 0) });
+    start = end;
+  }
+  return { form: await pdf.embedPage(page), modules };
+}
+
 function itemBlock(page: PDFPage, font: PDFFont, item: InventoryLabelInput, top: number, kind: "보관함·스피드랙용" | "제품 부착용",
   qr: Awaited<ReturnType<typeof qrPage>>) {
   page.drawRectangle({ x: mm(10), y: top - mm(128), width: mm(190), height: mm(128), borderWidth: 0.6, borderColor: rgb(0.65, 0.72, 0.72) });
@@ -153,7 +204,25 @@ function itemBlock(page: PDFPage, font: PDFFont, item: InventoryLabelInput, top:
   textBox(page, font, `보관 위치  ${item.location || "미지정"}`, mm(15), top - mm(119.5), mm(180), mm(7.5), 9, 7.5, muted, 1.15);
 }
 
-/** One physical A4 page for each confirmed item; its two QR codes are identical. */
+function barcodeItemBlock(page: PDFPage, font: PDFFont, item: InventoryLabelInput, top: number,
+  kind: "보관함·스피드랙용" | "제품 부착용", barcode: Awaited<ReturnType<typeof barcodePage>>) {
+  page.drawRectangle({ x: mm(10), y: top - mm(128), width: mm(190), height: mm(128), borderWidth: 0.6, borderColor: rgb(0.65, 0.72, 0.72) });
+  textBox(page, font, `물품 요약표 · ${kind}`, mm(15), top - mm(6), mm(180), mm(10), 18, 13, teal);
+  textBox(page, font, "등록된 바코드로 최신 재고 확인 · 기관 내부 물품 라벨", mm(15), top - mm(20), mm(180), mm(5.5), 8.5, 7.5, muted);
+  textBox(page, font, `구분  ${item.category}`, mm(15), top - mm(28), mm(180), mm(9), 11, 8);
+  textBox(page, font, item.name, mm(15), top - mm(39), mm(180), mm(18), 16, 8.5);
+  textBox(page, font, `규격  ${item.spec || "미기재"}`, mm(15), top - mm(59), mm(180), mm(14), 11, 8);
+  const quantityLabel = item.quantityType === "stock" ? "인쇄 시 재고" : "확정 입고 수량";
+  textBox(page, font, `${quantityLabel}  ${item.quantity.toLocaleString("ko-KR")} ${item.unit}`, mm(15), top - mm(75), mm(90), mm(9), 11, 8);
+  textBox(page, font, `취득일  ${actualDate(item.acquiredOn)}`, mm(112), top - mm(75), mm(83), mm(9), 11, 8);
+  textBox(page, font, `보관 위치  ${item.location || "미지정"}`, mm(15), top - mm(86), mm(180), mm(6.5), 8.5, 7, muted, 1.15);
+  textBox(page, font, "물품 바코드 · CODE128 · 두 장 모두 동일", mm(15), top - mm(94), mm(180), mm(5), 8, 7.5, muted);
+  const width = Math.min(barcodeMaximumWidth, Math.max(mm(100), barcode.modules * mm(0.33)));
+  page.drawPage(barcode.form, { x: (pageWidth - width) / 2, y: top - mm(119.5), width, height: mm(19.5) });
+  textBox(page, font, item.label!.value, mm(15), top - mm(121), mm(180), mm(5), 8, 7.5, ink);
+}
+
+/** One physical A4 page per item, with two identical QR or CODE128 labels. */
 export async function generateInventoryLabelsPDF(inputs: readonly InventoryLabelInput[], options: InventoryPdfOptions = {}): Promise<Uint8Array> {
   live(options);
   if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 100) throw new Error("물품 라벨은 한 번에 1~100장까지 만들 수 있습니다.");
@@ -161,10 +230,16 @@ export async function generateInventoryLabelsPDF(inputs: readonly InventoryLabel
   for (const item of items) {
     live(options);
     const page = pdf.addPage([pageWidth, pageHeight]);
-    const qr = await qrPage(pdf, encodeInventoryItemQR(item.projectId, item.itemId));
-    live(options);
-    itemBlock(page, font, item, mm(287), "보관함·스피드랙용", qr);
-    itemBlock(page, font, item, mm(138), "제품 부착용", qr);
+    const label = item.label ?? { kind: "qr", value: encodeInventoryItemQR(item.projectId, item.itemId) };
+    if (label.kind === "barcode") {
+      const barcode = await barcodePage(pdf, label.value); live(options);
+      barcodeItemBlock(page, font, item, mm(287), "보관함·스피드랙용", barcode);
+      barcodeItemBlock(page, font, item, mm(138), "제품 부착용", barcode);
+    } else {
+      const qr = await qrPage(pdf, label.value); live(options);
+      itemBlock(page, font, item, mm(287), "보관함·스피드랙용", qr);
+      itemBlock(page, font, item, mm(138), "제품 부착용", qr);
+    }
     page.drawLine({ start: { x: mm(10), y: mm(148.5) }, end: { x: mm(200), y: mm(148.5) }, thickness: 0.7, color: muted, dashArray: [5, 4] });
     textBox(page, font, "절취선 · 한 장은 보관함에, 한 장은 제품에 부착하세요", mm(40), mm(154.5), mm(150), mm(5), 8, 7.5, muted);
   }
@@ -196,7 +271,9 @@ function download(bytes: Uint8Array, name: string, options: InventoryPdfOptions)
 }
 export async function downloadInventoryLabelsPDF(inputs: readonly InventoryLabelInput[], options: InventoryPdfOptions = {}): Promise<void> {
   const bytes = await generateInventoryLabelsPDF(inputs, options);
-  download(bytes, inputs.length === 1 ? "물품 QR 라벨.pdf" : `물품 QR 라벨 ${inputs.length}장.pdf`, options);
+  const kinds = new Set(inputs.map(item => item.label?.kind ?? "qr"));
+  const caption = kinds.size > 1 ? "QR·바코드" : kinds.has("barcode") ? "바코드" : "QR";
+  download(bytes, inputs.length === 1 ? `물품 ${caption} 라벨.pdf` : `물품 ${caption} 라벨 ${inputs.length}장.pdf`, options);
 }
 export function downloadInventoryLabelPDF(input: InventoryLabelInput, options: InventoryPdfOptions = {}) { return downloadInventoryLabelsPDF([input], options); }
 export async function downloadRecipientQrPDF(input: RecipientQrInput, options: InventoryPdfOptions = {}): Promise<void> {

@@ -1,5 +1,7 @@
 import { opsUUID } from "./operations-model";
-import { InventoryValidationError, parseInventoryCommand, parseInventoryQR, stableInventoryJSON } from "./smart-inventory-model";
+import { InventoryValidationError, parseInventoryCommand, stableInventoryJSON } from "./smart-inventory-model";
+import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
+import type { InventoryCodeResolve } from "./inventory-field-types";
 import { InventoryCloudError, type InventoryLiveStatus } from "./smart-inventory-repository";
 import type { InventoryCommand, InventoryReceipt, InventoryRepository, InventoryResolve, InventoryScope, InventorySnapshot } from "./smart-inventory-types";
 
@@ -24,6 +26,7 @@ export interface SmartInventoryPort {
   command(command: InventoryCommand, requestId?: string): Promise<boolean>;
   retry(): Promise<boolean>;
   resolve(qr: string, kind?: "item" | "recipient"): Promise<InventoryResolve | null>;
+  lookupCode(value: string): Promise<InventoryCodeResolve | null>;
   pause(): void;
   resume(): void;
   readonly hasPendingWork: boolean;
@@ -279,8 +282,14 @@ export class SmartInventoryController implements SmartInventoryPort {
   async resolve(value: string, expectedKind?: "item" | "recipient"): Promise<InventoryResolve | null> {
     if (!this.repository || !this.scope || this.value.busy || this.value.resolving || this.pending) return null;
     let qr;
-    try { qr = parseInventoryQR(value, this.scope.projectId, expectedKind); }
+    try { qr = parseInventoryScan(value, this.scope.projectId, expectedKind); }
     catch (error) { this.value.message = error instanceof Error ? error.message : "QR을 다시 확인하세요."; this.emit(); return null; }
+    if ("code" in qr) {
+      const result = await this.lookupCode(value);
+      if (!result || result.kind === "unregistered") return null;
+      const { code: _code, ...item } = result;
+      return item;
+    }
     if (this.value.phase !== "ready" || !this.value.snapshot || qr.kind === "recipient" && !this.value.snapshot.permissions.recipients) {
       this.value.message = "현재 물품·수령인 열람 권한을 확인한 뒤 QR을 다시 스캔하세요."; this.emit(); return null;
     }
@@ -291,6 +300,23 @@ export class SmartInventoryController implements SmartInventoryPort {
       const result = await this.repository.resolve(scope, qr.kind, qr.value);
       if (!this.current(scope, token)) return null;
       this.value.message = qr.kind === "item" ? "물품과 현재 재고를 확인했습니다." : "현재 유효한 수령인 QR을 확인했습니다.";
+      return result;
+    } catch (error) { if (this.current(scope, token)) this.failure(error, false); return null; }
+    finally { if (this.current(scope, token)) { this.value.resolving = false; this.emit(); } this.drainInvalidation(); }
+  }
+  async lookupCode(value: string): Promise<InventoryCodeResolve | null> {
+    if (!this.repository || !this.scope || this.value.busy || this.value.resolving || this.pending) return null;
+    let code: string;
+    try { parseInventoryScan(value, this.scope.projectId, "item"); code = parseInventoryCode(value); }
+    catch (error) { this.value.message = error instanceof Error ? error.message : "물품 코드를 다시 확인하세요."; this.emit(); return null; }
+    if (this.value.phase !== "ready" || !this.value.snapshot) { this.value.message = "현재 물품 열람 권한을 확인한 뒤 다시 스캔하세요."; this.emit(); return null; }
+    if (!this.repository.lookupCode) { this.value.message = "코드 조회 기능을 적용한 뒤 다시 진행하세요."; this.emit(); return null; }
+    const scope = { ...this.scope }, token = this.generation;
+    this.value.resolving = true; this.emit();
+    try {
+      const result = await this.repository.lookupCode(scope, code);
+      if (!this.current(scope, token)) return null;
+      this.value.message = result.kind === "unregistered" ? "미등록 코드입니다. 물품명·구분·수량을 검수한 뒤 입고를 확정하세요." : "코드와 현재 물품 재고를 확인했습니다.";
       return result;
     } catch (error) { if (this.current(scope, token)) this.failure(error, false); return null; }
     finally { if (this.current(scope, token)) { this.value.resolving = false; this.emit(); } this.drainInvalidation(); }
