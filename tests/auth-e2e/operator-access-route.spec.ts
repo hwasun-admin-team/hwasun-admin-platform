@@ -245,6 +245,7 @@ for (const mobile of [false, true]) {
       await expect(page.locator("#project-select")).toHaveValue(ids.project);
       await expect(page.locator(".account-state")).not.toContainText("직원");
       await goTo(page, "구매·물품");
+      await page.locator("#si-tab-items").click();
       await expect(page.locator("#operations-inventory .si-table-wrap")).toContainText("SYNTHETIC_LOAN_ITEM");
       await expect(page.getByRole("button", { name: "물품 등록", exact: true })).toBeEnabled();
       await expect(page.getByRole("tab", { name: /QR 배부/ })).toBeEnabled();
