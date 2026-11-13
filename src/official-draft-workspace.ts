@@ -5,6 +5,7 @@ import {
   draftTeamNames,
   exportOfficialDraft,
   importOfficialDraft,
+  importOfficialSourceText,
   newOfficialDraft,
   officialBodyText,
   officialClipboardHTML,
@@ -90,10 +91,18 @@ export class OfficialDraftWorkspace {
     }
     this.context = next;
   }
-  refreshContext() { this.sync(); this.paint(); }
+  refreshContext() {
+    this.sync();
+    this.paint();
+  }
   private deny(message: string) {
-    const root=this.root;this.clear();this.root=root;this.key=this.getContext().key;
-    this.loaded=true;this.message=message;this.paint();
+    const root = this.root;
+    this.clear();
+    this.root = root;
+    this.key = this.getContext().key;
+    this.loaded = true;
+    this.message = message;
+    this.paint();
   }
   view() {
     this.sync();
@@ -164,8 +173,15 @@ export class OfficialDraftWorkspace {
       this.loaded = true;
       this.message = "현재 프로젝트의 기안 문서를 확인했습니다.";
     } catch (e) {
-      if (token === this.generation && e instanceof OfficialDraftError && e.code === "access") {
-        this.deny("계정·문서 권한을 확인하지 못해 기안 자료와 초안을 닫았습니다.");return;
+      if (
+        token === this.generation &&
+        e instanceof OfficialDraftError &&
+        e.code === "access"
+      ) {
+        this.deny(
+          "계정·문서 권한을 확인하지 못해 기안 자료와 초안을 닫았습니다.",
+        );
+        return;
       }
       if (token === this.generation) {
         this.snapshot = null;
@@ -239,8 +255,15 @@ export class OfficialDraftWorkspace {
       }
       this.pending = null;
     } catch (e) {
-      if (token === this.generation && e instanceof OfficialDraftError && e.code === "access") {
-        this.deny("계정·문서 권한을 확인하지 못해 기안 자료와 초안을 닫았습니다.");return;
+      if (
+        token === this.generation &&
+        e instanceof OfficialDraftError &&
+        e.code === "access"
+      ) {
+        this.deny(
+          "계정·문서 권한을 확인하지 못해 기안 자료와 초안을 닫았습니다.",
+        );
+        return;
       }
       if (token === this.generation) {
         this.message =
@@ -346,30 +369,7 @@ export class OfficialDraftWorkspace {
         const text = file.name.toLowerCase().endsWith(".hwp")
           ? await readOfficialHwp(file)
           : await file.text();
-        data = newOfficialDraft(
-          file.name.startsWith("[행정팀") ? "administration" : "education",
-        );
-        data.title = file.name
-          .replace(/^\[[^\]]+\]\s*/, "")
-          .replace(/\.[^.]+$/, "")
-          .slice(0, 200);
-        const lines = text.split(/\r?\n/);
-        const titleIndex = lines.findIndex((l) => /^제\s*목\s*/.test(l));
-        let bodyLines = titleIndex >= 0 ? lines.slice(titleIndex + 1) : lines;
-        const end = bodyLines.findIndex((l) =>
-          /^\s*(화순장애인평생교육원장|시\s*행\s|접\s*수\s)/.test(l),
-        );
-        if (end >= 0) bodyLines = bodyLines.slice(0, end);
-        const attach = bodyLines.findIndex((l) => /^붙\s*임\s/.test(l));
-        if (attach >= 0) {
-          data.attachments = bodyLines
-            .slice(attach)
-            .join("\n")
-            .replace(/^붙\s*임\s*/, "")
-            .slice(0, 10000);
-          bodyLines = bodyLines.slice(0, attach);
-        }
-        data.body = bodyLines.join("\n").slice(0, 50000);
+        data = importOfficialSourceText(text, file.name);
       }
       if (token !== this.generation) return;
       this.busy = false;

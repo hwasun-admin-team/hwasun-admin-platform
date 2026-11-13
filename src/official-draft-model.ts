@@ -173,3 +173,55 @@ export function importOfficialDraft(text: string): OfficialDraftData {
     today = newOfficialDraft(data.team);
   return { ...data, date: today.date, year: today.year, copiedFrom: null };
 }
+
+/** Project only the letter text; old approval/dispatch fields never become attachments. */
+export function importOfficialSourceText(
+  text: string,
+  filename: string,
+): OfficialDraftData {
+  const data = newOfficialDraft(
+    filename.startsWith("[행정팀") ? "administration" : "education",
+  );
+  data.title = filename
+    .replace(/^\[[^\]]+\]\s*/, "")
+    .replace(/\.[^.]+$/, "")
+    .slice(0, 200);
+  const lines = text.split(/\r?\n/),
+    titleIndex = lines.findIndex((l) => /^\s*제\s*목(?:\s|$)/.test(l));
+  const recipientIndex = lines.findIndex((l) =>
+    /^\s*수\s*신(?:자)?(?:\s|$)/.test(l),
+  );
+  if (recipientIndex >= 0) {
+    const value =
+      lines[recipientIndex].replace(/^\s*수\s*신(?:자)?\s*/, "").trim() ||
+      lines[recipientIndex + 1]?.trim();
+    if (value && !/^(?:\(?경유\)?|제\s*목)/.test(value)) {
+      data.kind = value.includes("내부결재") ? "internal" : "external";
+      data.recipient =
+        data.kind === "internal" ? "내부결재" : value.slice(0, 300);
+    }
+  }
+  let bodyLines = titleIndex >= 0 ? lines.slice(titleIndex + 1) : lines;
+  const footer = bodyLines.findIndex((l) =>
+    /^\s*(?:화순장애인평생교육원장|교육팀장|행정팀장|교육원장|협조자|시\s*행|접\s*수|전화번호|팩스번호)(?:\s|$)/.test(
+      l,
+    ),
+  );
+  if (footer >= 0) bodyLines = bodyLines.slice(0, footer);
+  let letter = bodyLines.join("\n");
+  const ending = /끝\s*\./.exec(letter);
+  if (ending) letter = letter.slice(0, ending.index + ending[0].length);
+  bodyLines = letter.split("\n");
+  const attach = bodyLines.findIndex((l) => /^\s*붙\s*임(?:\s|$)/.test(l));
+  if (attach >= 0) {
+    data.attachments = bodyLines
+      .slice(attach)
+      .join("\n")
+      .replace(/^\s*붙\s*임\s*/, "")
+      .trim()
+      .slice(0, 10000);
+    bodyLines = bodyLines.slice(0, attach);
+  }
+  data.body = bodyLines.join("\n").trim().slice(0, 50000);
+  return data;
+}

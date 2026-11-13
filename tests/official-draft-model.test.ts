@@ -3,6 +3,7 @@ import {
   copyOfficialDraft,
   exportOfficialDraft,
   importOfficialDraft,
+  importOfficialSourceText,
   newOfficialDraft,
   officialBodyText,
   officialClipboardHTML,
@@ -74,4 +75,34 @@ describe("official composition", () => {
       parseOfficialDraftData({ ...source.data, year: 2025 }),
     ).toThrow();
   });
+});
+
+it("cuts historical approval and dispatch blocks after attachments even when HWP emits labels on separate lines", () => {
+  const raw =
+    "수신자\n내부결재\n제 목\n1. SYNTHETIC BODY\n붙임 1. SYNTHETIC ATTACHMENT 1부.\n2. SYNTHETIC FORM 1부. 끝.\n교육팀장\nSYNTHETIC_APPROVER\n시행\n교육팀2026-099\n전화번호\nSYNTHETIC_PRIVATE_CONTACT";
+  const data = importOfficialSourceText(
+      raw,
+      "[교육팀2026-099] SYNTHETIC TITLE.hwp",
+    ),
+    copy = officialBodyText(data);
+  expect(data.title).toBe("SYNTHETIC TITLE");
+  expect(data.body).toContain("SYNTHETIC BODY");
+  expect(data.attachments).toContain("SYNTHETIC FORM");
+  for (const forbidden of [
+    "SYNTHETIC_APPROVER",
+    "교육팀2026-099",
+    "SYNTHETIC_PRIVATE_CONTACT",
+    "시행",
+  ])
+    expect(copy).not.toContain(forbidden);
+});
+it("cuts a separate dispatch label without requiring trailing whitespace and identifies an external recipient", () => {
+  const data = importOfficialSourceText(
+    "수신자\nSYNTHETIC 기관\n제목\n1. SYNTHETIC BODY\n붙임\nSYNTHETIC ATTACHMENT\n시행\n교육팀2026-009\nSYNTHETIC CONTACT",
+    "[행정팀2026-009] SYNTHETIC.hwp",
+  );
+  expect(data.team).toBe("administration");
+  expect(data.kind).toBe("external");
+  expect(data.recipient).toBe("SYNTHETIC 기관");
+  expect(data.attachments).toBe("SYNTHETIC ATTACHMENT");
 });
