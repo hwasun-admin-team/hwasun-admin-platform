@@ -1,5 +1,7 @@
 import { defineConfig } from "@playwright/test";
 export default defineConfig({
+  // Run two isolated browser workers in release CI; keep the local default.
+  workers: process.env.CI ? 2 : undefined,
   testDir: "tests/auth-e2e",
   use: {
     baseURL: "http://127.0.0.1:4181",

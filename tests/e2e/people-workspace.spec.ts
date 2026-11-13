@@ -281,6 +281,7 @@ test("learner deletion requires impact confirmation and restores the prior inact
     f.opSnapshot.enrollments.push({ id: "86000000-0000-4000-8000-000000000001", revision: 2, data: { programId, learnerId, assignedFrom: "", assignedTo: "", status: "active", notes: "SYNTHETIC_HISTORY" }, updatedAt: "2026-11-12T00:00:00Z", updatedBy: "85000000-0000-4000-8000-000000000001" });
     f.state.snapshot = structuredClone(f.snapshot); f.emit();
   }, { learnerId, programId });
+  await page.locator("#pw-status").selectOption("all");
   await expect(personRow(page, learnerId)).toContainText("휴원");
   await page.locator(`[data-pw-delete="${learnerId}"]`).click();
   await expect(page.locator(".pw-lifecycle")).toContainText("진행 중인 수강배정은 종료");
@@ -421,6 +422,7 @@ test("directory sorting combines Korean names, exact birthday ages and filters w
     const third = structuredClone(first); third.id = thirdId; third.data.name = "다_합성"; third.data.birthDate = ""; third.updatedAt = ""; third.source = null;
     f.snapshot.people.push(third, second); f.state.snapshot = structuredClone(f.snapshot); f.emit();
   }, { instructorId, secondId, thirdId });
+  await page.locator("#pw-status").selectOption("all");
   const ids = () => page.locator("[data-pw-person]").evaluateAll(rows => rows.map(row => (row as HTMLElement).dataset.pwPerson));
   expect(await ids()).toEqual([secondId, instructorId, thirdId]);
   await page.locator("#pw-order").selectOption("name-desc"); expect(await ids()).toEqual([thirdId, instructorId, secondId]);
