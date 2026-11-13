@@ -3,6 +3,28 @@ import type { ReceiptDraft } from "./operations-types";
 export const inventoryReceiptLimits = { bytes: 512 * 1024, rows: 100, columns: 20, cell: 2000 } as const;
 export type InventoryCategorySource = "explicit" | "suggested" | "missing";
 export type InventoryCategoryProposal = { value: string; source: InventoryCategorySource; reason: string };
+export type InventoryEvidenceSource = { filename?: string; sheet?: string; page?: number; row: number };
+/** Original financial facts remain separate from the editable inventory proposal. */
+export type InventoryLineEvidence = {
+  source: InventoryEvidenceSource;
+  productCode?: string;
+  lineAmount: number | null;
+  supplyAmount: number | null;
+  taxAmount: number | null;
+  amountBasis: "tax-included" | "tax-excluded" | "unspecified";
+  unitPriceSource: "explicit" | "derived" | "missing";
+  warnings: string[];
+};
+export type InventoryDocumentEvidence = {
+  format: "coupang" | "barozon" | "table" | "receipt";
+  documentAmount: number | null;
+  itemAmount: number | null;
+  taxAmount: number | null;
+  shippingAmount: number | null;
+  discountAmount: number | null;
+  reconciliation: "matched" | "mismatch" | "unavailable";
+  warnings: string[];
+};
 export type InventoryReceiptLine = {
   category: string;
   categorySource: InventoryCategorySource;
@@ -14,6 +36,7 @@ export type InventoryReceiptLine = {
   unitPrice: number | null;
   acquisitionDate: string;
   raw: string;
+  evidence?: InventoryLineEvidence;
 };
 export type InventoryReceiptPreview = {
   date: string;
@@ -22,6 +45,7 @@ export type InventoryReceiptPreview = {
   lines: InventoryReceiptLine[];
   rawText: string;
   warnings: string[];
+  evidence?: InventoryDocumentEvidence;
 };
 export type InventoryReceiptIssue = {
   /** Zero-based row; null identifies a document-wide issue. */
