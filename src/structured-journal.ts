@@ -1,6 +1,7 @@
 import institutionLogo from "./assets/institution-logo.png";
 import type { OpsProgram } from "./operations-types";
 import { escapeText as esc } from "./practical-workspace";
+import { compareEducationPrograms } from "./education-order";
 import { programVenue } from "./curriculum-presentation";
 import "./structured-journal.css";
 
@@ -19,13 +20,16 @@ export class StructuredJournal {
   private root: HTMLElement | null = null;
   private context: JournalContext = { key: "", preview: true, programs: [], canManagePhotos: false };
   private selected = "";
+  private weekday = "";
+  private instructor = "";
+  private grouping = "weekday";
   private pages = new Map<string, Content[][]>();
   private page = 0;
   private generation = 0;
   private observer: ResizeObserver | null = null;
   constructor(private readonly getContext: () => JournalContext) { window.addEventListener("afterprint", () => { delete document.body.dataset.sjPrint; }); }
   get hasPendingWork() { return [...this.pages.values()].some(pages => pages.some(pair => pair.some(c => c.topic || c.content || c.notes || c.photos.some(Boolean)))); }
-  clear() { delete document.body.dataset.sjPrint; this.generation++; for (const pages of this.pages.values()) for (const pair of pages) for (const c of pair) for (const url of c.photos) if (url) URL.revokeObjectURL(url); this.pages.clear(); this.selected = ""; this.page = 0; this.observer?.disconnect(); this.root?.replaceChildren(); this.root = null; }
+  clear() { delete document.body.dataset.sjPrint; this.generation++; for (const pages of this.pages.values()) for (const pair of pages) for (const c of pair) for (const url of c.photos) if (url) URL.revokeObjectURL(url); this.pages.clear(); this.selected = ""; this.weekday = ""; this.instructor = ""; this.grouping = "weekday"; this.page = 0; this.observer?.disconnect(); this.root?.replaceChildren(); this.root = null; }
   private drafts(): Content[][] { let pages = this.pages.get(this.selected); if (!pages) { pages = [[empty(), empty()]]; this.pages.set(this.selected, pages); } return pages; }
   private program(): JournalProgram | undefined { return this.context.programs.find(p => p.id === this.selected); }
   mount(root: HTMLElement) {
@@ -55,17 +59,25 @@ export class StructuredJournal {
     const p = this.program()?.data;
     return `<section class="sj-a4 sj-cover"><dl><dt>프로그램명</dt><dd>${esc(p?.title || "과목 선택 전")}</dd><dt>강사명</dt><dd>${esc(p?.instructorName || "강사 연결 전")}</dd><dt>강의기간</dt><dd>확정 일정 연결 전</dd><dt>강의횟수</dt><dd>확정 출강 대조 전</dd><dt>강사비 지급차수</dt><dd>지급 건 연결 전</dd><dt>비 고</dt><dd>(1 ~ ${this.drafts().length * 2}강)</dd></dl></section>`;
   }
+  private programChoices(): string {
+    const rows=this.context.programs.filter(p=>p.data.active&&(!this.weekday||p.data.weekday===Number(this.weekday))&&(!this.instructor||(p.data.instructorName||"강사 연결 전")===this.instructor)).sort(compareEducationPrograms);
+    const groups=new Map<string,JournalProgram[]>();
+    for(const p of rows){const key=this.grouping==="instructor"?(p.data.instructorName||"강사 연결 전"):["","월요일","화요일","수요일","목요일","금요일"][p.data.weekday];groups.set(key,[...(groups.get(key)||[]),p]);}
+    const entries=[...groups];if(this.grouping==="instructor")entries.sort(([a],[b])=>a.localeCompare(b,"ko"));
+    return entries.map(([label,programs])=>`<optgroup label="${esc(label)}">${programs.map(p=>`<option value="${esc(p.id)}" ${this.selected===p.id?"selected":""}>${esc(p.data.title)} · ${["","월","화","수","목","금"][p.data.weekday]} ${esc(p.data.startTime)} · ${esc(p.data.instructorName||"강사 연결 전")}</option>`).join("")}</optgroup>`).join("");
+  }
   private render() {
     if (!this.root) return;
     this.observer?.disconnect();
     const p = this.program(), pair = p ? this.drafts()[this.page] : null;
-    this.root.innerHTML = `<header class="sj-heading"><div><p class="eyebrow">교육운영 / 교육일지</p><h1>교육일지</h1><p>아래 인쇄 양식 안에서 교육주제와 교육 내용 및 특이사항을 직접 작성하세요.</p></div></header><p class="sj-status" role="status" aria-live="polite">양식 미리보기 · 입력과 사진은 이 창에만 임시 반영됩니다. 새로고침하면 사라지며 서버 자동저장·제출은 아직 연결되지 않았습니다.</p><div class="sj-screen"><div class="sj-controls"><label>과목<select id="sj-program"><option value="">과목 선택</option>${this.context.programs.filter(p => p.data.active).sort((a,b)=>a.data.weekday-b.data.weekday || a.data.startTime.localeCompare(b.data.startTime) || a.data.title.localeCompare(b.data.title,"ko")).map(p => `<option value="${esc(p.id)}" ${this.selected === p.id ? "selected" : ""}>${esc(p.data.title)} · ${["", "월", "화", "수", "목", "금"][p.data.weekday]} ${esc(p.data.startTime)}</option>`).join("")}</select></label>${p ? `<label>작성할 두 강<select id="sj-page">${this.drafts().map((_, i) => `<option value="${i}" ${i === this.page ? "selected" : ""}>${i * 2 + 1}강 · ${i * 2 + 2}강</option>`).join("")}</select></label><button type="button" id="sj-add">다음 두 강 양식 추가</button>` : ""}</div>${!this.context.programs.length ? '<p>계정·담당 과목을 확인한 뒤 양식을 열 수 있습니다.</p>' : ""}${p && pair ? `<p class="sj-lock-note">자동 연결: 프로그램명·강사·요일·시간·강의실. 날짜·출석인원·수업계획 주제는 확정 원장 연결 후 반영합니다. 사진 칸을 누르면 허용된 담당자가 사진을 등록할 수 있습니다.</p><div class="sj-submit-actions"><button type="button" disabled>교육일지 제출 · 서버 연결 준비</button><button type="button" disabled>관리자 확인 요청 · 서버 연결 준비</button></div><div class="sj-print-actions"><button type="button" data-sj-print="single">현재 A4 인쇄·PDF 저장</button><button type="button" data-sj-print="bundle">표지·목차 포함 인쇄</button><button type="button" data-sj-print="six">6쪽 모아찍기</button></div><p class="sj-print-note">양식 확인용 출력입니다. 1강·2강이 A4 한 장에 들어가며 각 강의 사진 2칸은 각각 80×40mm입니다. PDF는 인쇄창에서 ‘PDF로 저장’을 선택하세요.</p><div class="sj-preview-viewport">${this.sheet(pair, this.page)}</div>` : '<p>과목을 선택하면 1강·2강 고정 양식을 확인할 수 있습니다. 예정 일자·출석·실제 수업은 임의 생성하지 않습니다.</p>'}</div><div class="sj-output" aria-hidden="true"></div>`;
+    this.root.innerHTML = `<header class="sj-heading"><div><p class="eyebrow">교육운영 / 교육일지</p><h1>교육일지</h1><p>아래 인쇄 양식 안에서 교육주제와 교육 내용 및 특이사항을 직접 작성하세요.</p></div></header><p class="sj-status" role="status" aria-live="polite">양식 미리보기 · 입력과 사진은 이 창에만 임시 반영됩니다. 새로고침하면 사라지며 서버 자동저장·제출은 아직 연결되지 않았습니다.</p><div class="sj-screen"><div class="sj-controls"><label>요일<select id="sj-weekday"><option value="">전체 요일</option>${["월","화","수","목","금"].map((d,i)=>`<option value="${i+1}" ${this.weekday===String(i+1)?"selected":""}>${d}요일</option>`).join("")}</select></label><label>강사<select id="sj-instructor"><option value="">전체 강사</option>${[...new Set(this.context.programs.filter(p=>p.data.active).map(p=>p.data.instructorName||"강사 연결 전"))].sort((a,b)=>a.localeCompare(b,"ko")).map(name=>`<option ${this.instructor===name?"selected":""}>${esc(name)}</option>`).join("")}</select></label><label>과목 묶음<select id="sj-grouping"><option value="weekday" ${this.grouping==="weekday"?"selected":""}>요일별</option><option value="instructor" ${this.grouping==="instructor"?"selected":""}>강사별</option></select></label><label>과목<select id="sj-program"><option value="">과목 선택</option>${this.programChoices()}</select></label>${p ? `<label>작성할 두 강<select id="sj-page">${this.drafts().map((_, i) => `<option value="${i}" ${i === this.page ? "selected" : ""}>${i * 2 + 1}강 · ${i * 2 + 2}강</option>`).join("")}</select></label><button type="button" id="sj-add">다음 두 강 양식 추가</button>` : ""}</div>${!this.context.programs.length ? '<p>계정·담당 과목을 확인한 뒤 양식을 열 수 있습니다.</p>' : ""}${p && pair ? `<p class="sj-lock-note">자동 연결: 프로그램명·강사·요일·시간·강의실. 날짜·출석인원·수업계획 주제는 확정 원장 연결 후 반영합니다. 사진 칸을 누르면 허용된 담당자가 사진을 등록할 수 있습니다.</p><div class="sj-submit-actions"><button type="button" disabled>교육일지 제출 · 서버 연결 준비</button><button type="button" disabled>관리자 확인 요청 · 서버 연결 준비</button></div><div class="sj-print-actions"><button type="button" data-sj-print="single">현재 A4 인쇄·PDF 저장</button><button type="button" data-sj-print="bundle">표지·목차 포함 인쇄</button><button type="button" data-sj-print="six">6쪽 모아찍기</button></div><p class="sj-print-note">양식 확인용 출력입니다. 1강·2강이 A4 한 장에 들어가며 각 강의 사진 2칸은 각각 80×40mm입니다. PDF는 인쇄창에서 ‘PDF로 저장’을 선택하세요.</p><div class="sj-preview-viewport">${this.sheet(pair, this.page)}</div>` : '<p>과목을 선택하면 1강·2강 고정 양식을 확인할 수 있습니다. 예정 일자·출석·실제 수업은 임의 생성하지 않습니다.</p>'}</div><div class="sj-output" aria-hidden="true"></div>`;
     this.bind();
     const viewport = this.root.querySelector<HTMLElement>(".sj-preview-viewport");
     if (viewport) { this.observer = new ResizeObserver(() => viewport.style.setProperty("--sj-scale", String(viewport.clientWidth / (190 * 96 / 25.4)))); this.observer.observe(viewport); }
   }
   private bind() {
     if (!this.root) return;
+    for(const [id,key] of [["sj-weekday","weekday"],["sj-instructor","instructor"],["sj-grouping","grouping"]] as const){const input=this.root.querySelector<HTMLSelectElement>(`#${id}`)!;input.onchange=()=>{this[key]=input.value;if(key!=="grouping"){this.selected="";this.page=0;this.generation++;}this.render();};}
     this.root.querySelector<HTMLSelectElement>("#sj-program")!.onchange = e => { this.generation++; this.selected = (e.target as HTMLSelectElement).value; this.page = 0; this.render(); };
     const pages = this.root.querySelector<HTMLSelectElement>("#sj-page"); if (pages) pages.onchange = () => { this.generation++; this.page = Number(pages.value); this.render(); };
     const add = this.root.querySelector<HTMLButtonElement>("#sj-add"); if (add) add.onclick = () => { if (this.drafts().length >= 20) { this.status("양식 미리보기는 최대 40강까지 열 수 있습니다."); return; } this.drafts().push([empty(), empty()]); this.page = this.drafts().length - 1; this.render(); };
