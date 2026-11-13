@@ -1,8 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import QRCode from "qrcode";
+import JsBarcode from "jsbarcode";
 
 const itemCode = "hwasun:inventory:v1:item:10000000-0000-4000-8000-000000000001:20000000-0000-4000-8000-000000000001";
 const recipientCode = "hwasun:inventory:v1:recipient:10000000-0000-4000-8000-000000000001:30000000-0000-4000-8000-000000000001";
+
+function barcodeImage(value: string, format: "EAN13" | "EAN8" | "CODE128" | "CODE39") {
+  const target: { encodings?: { data: string }[] } = {};
+  JsBarcode(target as unknown as SVGElement, value, { format, displayValue: false });
+  const bits = target.encodings!.map(row => row.data).join("");
+  const width = (bits.length + 24) * 3;
+  const bars = Array.from(bits).flatMap((bit, index) => bit === "1" ? [`<rect x="${(index + 12) * 3}" y="100" width="3" height="260"/>`] : []).join("");
+  return "data:image/svg+xml;base64," + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="460" viewBox="0 0 ${width} 460"><rect width="${width}" height="460" fill="white"/><g fill="black">${bars}</g></svg>`).toString("base64");
+}
 
 async function localCamera(page: Page) {
   // A plain local document isolates camera decoding from unrelated app/HMR work.
@@ -79,4 +89,30 @@ test("removing an active video releases the real browser media track", async ({ 
   expect(await page.evaluate(() => (window as any).__inventoryCamera.values)).toEqual([]);
   expect(await page.evaluate(() => (window as any).__inventoryCamera.camera.status.phase)).toBe("idle");
   await page.evaluate(() => (window as any).__inventoryCamera.close());
+});
+
+test("supplier EAN13/EAN8, CODE128 and CODE39 pixels preserve their complete identifiers through video", async ({ page }) => {
+  const uploads: string[] = [];
+  page.on("request", request => { if (request.method() !== "GET") uploads.push(request.method() + " " + new URL(request.url()).pathname); });
+  await localCamera(page);
+  const codes: { value: string; format: "EAN13" | "EAN8" | "CODE128" | "CODE39" }[] = [
+    { value: "0123456789012", format: "EAN13" },
+    { value: "01234565", format: "EAN8" },
+    { value: "HWI1-00aB0012", format: "CODE128" },
+    { value: "00AB-39", format: "CODE39" },
+  ];
+  const expected: string[] = [];
+  for (const code of codes) {
+    await page.evaluate(async url => {
+      await (window as any).__inventoryCamera.show(url);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, barcodeImage(code.value, code.format));
+    await page.evaluate(() => (window as any).__inventoryCamera.start());
+    expected.push(code.value);
+    await expect.poll(() => page.evaluate(() => (window as any).__inventoryCamera.values)).toEqual(expected);
+    expect(await page.evaluate(() => (window as any).__inventoryCamera.streams.every((stream: MediaStream) => stream.getTracks().every(track => track.readyState === "ended")))).toBe(true);
+    expect(await page.evaluate(() => (window as any).__inventoryCamera.video.srcObject)).toBeNull();
+  }
+  await page.evaluate(() => (window as any).__inventoryCamera.close());
+  expect(uploads).toEqual([]);
 });

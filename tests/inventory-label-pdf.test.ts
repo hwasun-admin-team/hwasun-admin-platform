@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
-import { BrowserQRCodeReader } from "@zxing/browser";
+import { BarcodeFormat, BrowserMultiFormatReader, BrowserQRCodeReader } from "@zxing/browser";
 import {
   generateInventoryLabelPDF,
   generateInventoryLabelsPDF,
   generateRecipientQrPDF,
+  validateInventoryLabelCode,
   type InventoryLabelInput,
 } from "../src/inventory-label-pdf";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "../src/smart-inventory-model";
@@ -112,6 +113,62 @@ describe("physical inventory label PDFs", () => {
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBe(2);
     for (const page of pdf.getPages()) expect(page.getSize()).toEqual({ width: mm(210), height: mm(297) });
+  }, 30_000);
+
+  it("prints two independently decodable CODE128 labels without losing leading zeros or mixed case", async () => {
+    const value = "HWI1-00112233445566778899aAbBcCdDeEfF";
+    const bytes = await generateInventoryLabelPDF({ ...item, label: { kind: "barcode", value } }, { fontBytes });
+    const { task, pdf } = await openedPDF(bytes);
+    try {
+      expect(pdf.numPages).toBe(1);
+      const page = await pdf.getPage(1), view = page.getViewport({ scale: 2 });
+      const content = await page.getTextContent();
+      const text = content.items.map(row => "str" in row ? row.str : "").join("");
+      expect(text.split(value).length - 1).toBe(2);
+      expect(text.split(item.name).length - 1).toBe(2);
+      expect(text).toContain("CODE128"); expect(text).toContain("절취선");
+      const canvas = createCanvas(Math.ceil(view.width), Math.ceil(view.height));
+      await page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport: view }).promise;
+      const decoded: string[] = [];
+      for (let half = 0; half < 2; half++) {
+        // The code occupies the lower band of its independently cuttable half.
+        // Include the full page width so both 10-module quiet zones are tested.
+        const crop = createCanvas(canvas.width, Math.ceil(mm(25) * view.scale));
+        const top = (half === 0 ? mm(108) : mm(257)) * view.scale;
+        crop.getContext("2d").drawImage(canvas, 0, -Math.floor(top));
+        const reader = new BrowserMultiFormatReader();
+        reader.possibleFormats = [BarcodeFormat.CODE_128];
+        decoded.push(reader.decodeFromCanvas(crop as unknown as HTMLCanvasElement).getText());
+      }
+      expect(decoded).toEqual([value, value]);
+      for (const row of content.items.filter(row => "str" in row)) {
+        expect(row.transform[4]).toBeGreaterThanOrEqual(mm(10) - 1);
+        expect(row.transform[4] + row.width).toBeLessThanOrEqual(mm(200) + 1);
+      }
+    } finally { await task.destroy(); }
+  }, 30_000);
+
+  it("keeps the exact registered supplier code in custom QR labels", async () => {
+    const value = "https://example.invalid/synthetic/product?code=00123aB";
+    const { task, pdf } = await openedPDF(await generateInventoryLabelPDF({ ...item, label: { kind: "qr", value } }, { fontBytes }));
+    try {
+      const page = await pdf.getPage(1), view = page.getViewport({ scale: 1.5 });
+      const canvas = createCanvas(Math.ceil(view.width), Math.ceil(view.height));
+      await page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport: view }).promise;
+      for (let half = 0; half < 2; half++) {
+        const x = Math.floor(view.width * 130 / 210), crop = createCanvas(canvas.width - x, Math.floor(canvas.height / 2));
+        crop.getContext("2d").drawImage(canvas, -x, -Math.floor(canvas.height * half / 2));
+        expect(new BrowserQRCodeReader().decodeFromCanvas(crop as unknown as HTMLCanvasElement).getText()).toBe(value);
+      }
+    } finally { await task.destroy(); }
+  }, 30_000);
+
+  it("supports a mixed QR/barcode batch and rejects codes that cannot print legibly", async () => {
+    const bytes = await generateInventoryLabelsPDF([item, { ...item, label: { kind: "barcode", value: "00123abc" } }], { fontBytes });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(2);
+    expect(validateInventoryLabelCode({ kind: "barcode", value: "00123aB" }).value).toBe("00123aB");
+    for (const label of [{ kind: "barcode" as const, value: "a".repeat(80) }, { kind: "barcode" as const, value: "한글" }, { kind: "qr" as const, value: "x".repeat(513) }, { kind: "qr" as const, value: "code\nvalue" }])
+      await expect(generateInventoryLabelPDF({ ...item, label }, { fontBytes })).rejects.toThrow();
   }, 30_000);
 
   it("distinguishes existing stock and unknown acquisition date from a confirmed receipt", async () => {

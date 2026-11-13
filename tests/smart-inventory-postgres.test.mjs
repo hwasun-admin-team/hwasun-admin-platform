@@ -36,6 +36,8 @@ const q = value => "'" + value.replaceAll("'", "''") + "'";
 const auth = (actor = owner, app = "inventory-fixture") => `set role authenticated;select set_config('request.jwt.claim.sub',${q(actor)},false);set application_name=${q(app)};`;
 const rpc = (name, command, request = randomUUID(), actor = owner) => `select public.${name}('${project}','${actor}','${request}',${q(JSON.stringify(command))}::jsonb);`;
 const inventorySQL = (command, request = randomUUID(), actor = owner) => rpc("portal_inventory_command_v1", command, request, actor);
+const fieldSQL = (command, request = randomUUID(), actor = owner) => rpc("portal_inventory_field_command_v1", command, request, actor);
+async function executeField(command,request=randomUUID(),actor=owner){return json(await run(auth(actor)+fieldSQL(command,request,actor)));}
 const opsSQL = command => rpc("portal_operations_command", command);
 const json = output => JSON.parse(output.split("\n").find(line => line.startsWith("{")));
 async function execute(command, request = randomUUID(), actor = owner) { return json(await run(auth(actor) + rpc("portal_inventory_command_v1", command, request, actor))); }
@@ -61,11 +63,11 @@ const item = () => ({name:"SYNTHETIC_INVENTORY_STOCK",spec:"A4",unit:"개",kind:
 const intake = (id,itemId,quantity=1) => ({type:"receive",id,date:"2026-11-12",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"",notes:"",lines:[{itemId,expectedItemRevision:0,item:item(),category:"사무용품",quantity,unitPrice:null}]});
 const dispatch = (id,itemId,token,quantity=1) => ({type:"dispatch",id,date:"2026-11-12",itemId,expectedItemRevision:1,recipientToken:token,quantity,reason:"SYNTHETIC_DISPATCH"});
 async function currentStock(id){return json(await run(auth()+`select public.portal_inventory_resolve_v1('${project}','${owner}','item','${id}');`)).stock;}
-async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,error="23514"}={}){
+async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,field=false,error="23514"}={}){
  const marker="INVENTORY_READY_"+randomUUID().replaceAll("-", ""),app="inventory-wait-"+randomUUID();
- const holder=psql(undefined);holder.child.stdin.write("begin;"+auth(owner,app+"-holder")+inventorySQL(commandA,requestA)+`select '${marker}';\n`);
+ const holder=psql(undefined);holder.child.stdin.write("begin;"+auth(owner,app+"-holder")+(field?fieldSQL(commandA,requestA):inventorySQL(commandA,requestA))+`select '${marker}';\n`);
  await ready(holder,marker);
- const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):inventorySQL(commandB,requestB)));
+ const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):field?fieldSQL(commandB,requestB):inventorySQL(commandB,requestB)));
  await waitLock(app,queued);holder.child.stdin.end("commit;\n");
  const [winner,loser]=await Promise.all([holder.done,queued.done]);assert.equal(winner.code,0,winner.error);
  if(error){assert.equal(loser.code,3,loser.output||loser.error);assert.match(loser.error,new RegExp(error));}else{assert.equal(loser.code,0,loser.error);assert.deepEqual(json(winner.output),json(loser.output));}
@@ -112,10 +114,11 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run("create publication supabase_realtime;",database,runner);
   const sql=migration("smart_inventory");context.diagnostic("Inventory migration SHA256: "+createHash("sha256").update(sql).digest("hex"));await run(sql,database,runner);
   const freeze=migration("smart_inventory_void_freeze");context.diagnostic("Inventory freeze migration SHA256: "+createHash("sha256").update(freeze).digest("hex"));await run(freeze,database,runner);
+  const fields=migration("inventory_field_operations");context.diagnostic("Inventory field migration SHA256: "+createHash("sha256").update(fields).digest("hex"));await run(fields,database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
-  const acl=JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'public',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0),'grantable',has_function_privilege('authenticated',p.oid,'execute with grant option'))) from pg_proc p where left(p.proname,10)='inventory_' or p.proname in ('portal_inventory_read_v1','portal_inventory_command_v1','portal_inventory_resolve_v1')`));
+  const acl=JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'public',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0),'grantable',has_function_privilege('authenticated',p.oid,'execute with grant option'))) from pg_proc p where left(p.proname,10)='inventory_' or p.proname in ('portal_inventory_read_v1','portal_inventory_command_v1','portal_inventory_resolve_v1','portal_inventory_field_read_v1','portal_inventory_field_command_v1','portal_inventory_code_resolve_v1')`));
   for(const fn of acl){assert.equal(fn.anon,false,fn.name);assert.equal(fn.service,false,fn.name);assert.equal(fn.public,false,fn.name);assert.equal(fn.grantable,false,fn.name);}
   await rejects(auth(viewer)+`select public.portal_inventory_read_v1('${project}','${viewer}');`,"42501");
   await rejects(auth()+`select * from public.portal_inventory_recipient_qr;`,"42501");
@@ -148,6 +151,34 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   // first corrected quantity with a stale view of the same receipt revision.
   const correctionA={type:"correctQuantity",entity:"purchase",id:replayPurchase,expectedRevision:1,lineIndex:0,quantity:3,reason:"SYNTHETIC_CORRECTION"};
   await race(correctionA,{...correctionA,quantity:4},{error:"40001"});assert.equal(await currentStock(replayItem),3);
+
+
+  // Field actions use the same project lock as the existing inventory ledger.
+  // Competing aliases cannot identify two items, including after retirement.
+  const labelItemA=randomUUID(),labelItemB=randomUUID();await execute(intake(randomUUID(),labelItemA,2));await execute(intake(randomUUID(),labelItemB,2));
+  const labelA={type:"saveLabel",id:randomUUID(),itemId:labelItemA,expectedRevision:0,expectedItemRevision:1,kind:"barcode",value:"000SYNTHETIC_LABEL_RACE"};
+  const labelB={...labelA,id:randomUUID(),itemId:labelItemB};
+  await race(labelA,labelB,{field:true,error:"40001"});
+  assert.equal(await run(`select count(*) from public.portal_inventory_label_codes where project_id='${project}' and value='000SYNTHETIC_LABEL_RACE'`),"1");
+  const editA={...labelA,expectedRevision:1,value:"SYNTHETIC_NEW_LABEL_A"};await race(editA,{...editA,value:"SYNTHETIC_NEW_LABEL_B"},{field:true,error:"40001"});
+  await rejects(auth()+`select public.portal_inventory_code_resolve_v1('${project}','${owner}','000SYNTHETIC_LABEL_RACE');`,"22023");
+  await rejects(auth()+fieldSQL({...labelB,value:"000SYNTHETIC_LABEL_RACE"}),"40001");
+
+  // Presence checks are append-only server times, never stock adjustments.
+  const inspect={type:"inspect",id:randomUUID(),itemId:labelItemA,expectedItemRevision:1},inspectRequest=randomUUID();
+  await race(inspect,inspect,{field:true,requestA:inspectRequest,requestB:inspectRequest,error:null});
+  assert.equal(await currentStock(labelItemA),2);
+  assert.equal(await run(`select count(*) from public.portal_inventory_inspections where request_id='${inspectRequest}'`),"1");
+
+  // Two new-item drafts claiming the same scanned code serialize; only one
+  // receipt, master and binding commit. The losing draft leaves no partial row.
+  const quickItemA=randomUUID(),quickItemB=randomUUID();
+  const quickA={type:"quickReceive",id:randomUUID(),date:"2026-11-13",notes:"SYNTHETIC_QUICK_RACE",lines:[{itemId:quickItemA,expectedItemRevision:0,item:item(),category:"기타",quantity:1,unitPrice:null,code:"000SYNTHETIC_QUICK_RACE",kind:"barcode"}]};
+  const quickB={...quickA,id:randomUUID(),lines:[{...quickA.lines[0],itemId:quickItemB}]};
+  await race(quickA,quickB,{field:true,error:"40001"});assert.equal(await currentStock(quickItemA),1);
+  assert.equal(await run(`select count(*) from public.portal_operations_records where project_id='${project}' and entity='item' and id='${quickItemB}'`),"0");
+  assert.equal(await run(`select count(*) from public.portal_inventory_label_codes where project_id='${project}' and value='000SYNTHETIC_QUICK_RACE'`),"1");
+  for(const table of ["labels","label_codes","inspections","field_audit"])await rejects(auth()+`select * from public.portal_inventory_${table};`,"42501");
 
   // Authorization is rechecked after waiting for a concurrent account revoke.
   const revoker=psql(undefined),app="inventory-revoked-"+suffix;
