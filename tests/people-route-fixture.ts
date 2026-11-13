@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { blockInventoryFixtureRealtime, inventoryFixtureProjection } from "./inventory-fixture-projection";
+import { blockInventoryFixtureRealtime, inventoryFieldFixtureProjection, inventoryFixtureProjection } from "./inventory-fixture-projection";
 import { chooseProject, revealAccount } from "./ui-navigation";
 import { parseOpsCommand, sourcePrograms } from "../src/operations-model";
 import { parsePeopleCommand } from "../src/people-model";
@@ -241,7 +241,7 @@ export async function mockPeopleOperations(page: Page) {
         records: [],
       });
     }
-    if (path === "/rest/v1/rpc/portal_inventory_read_v1") {
+    if (path === "/rest/v1/rpc/portal_inventory_read_v1" || path === "/rest/v1/rpc/portal_inventory_field_read_v1") {
       const body = request.postDataJSON(), projectId = String(body.p_project_id);
       const token = request.headers().authorization?.replace(/^Bearer\s+/i, "");
       let actor: string | null = null;
@@ -251,7 +251,7 @@ export async function mockPeopleOperations(page: Page) {
       expect(request.method()).toBe("POST");
       expect(body).toEqual({ p_project_id: projectId, p_expected_actor_id: actor });
       reads.push({ kind: "inventory", projectId });
-      const result = inventoryFixtureProjection(snapshots.get(projectId)!, actor!, { write: true, recipients: true });
+      const result = (path.endsWith("portal_inventory_field_read_v1") ? inventoryFieldFixtureProjection : inventoryFixtureProjection)(snapshots.get(projectId)!, actor!, { write: true, recipients: true });
       inventoryReads.push({
         actorId: actor!,
         projectId,

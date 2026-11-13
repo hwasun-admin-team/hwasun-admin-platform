@@ -32,6 +32,7 @@ const learnerId = "85000000-0000-4000-8000-000000000011";
 const recipientToken = "86000000-0000-4000-8000-000000000011";
 const at = "2026-11-12T07:00:00.000Z";
 const contractVersion = "smart-inventory-1" as const;
+const itemBarcode = "0881234000001";
 const clone = <T>(value: T): T => structuredClone(value);
 const itemQr = (projectId = projects.first, id = itemId) =>
   `hwasun:inventory:v1:item:${projectId}:${id}`;
@@ -270,7 +271,7 @@ async function mockInventory(page: Page) {
       if (denied || actorId !== actors.a || !data.has(projectId))
         return error(route);
       const state = data.get(projectId)!;
-      if (path.endsWith("portal_inventory_read_v1")) {
+      if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
         expect(body).toEqual({
           p_project_id: projectId,
           p_expected_actor_id: actorId,
@@ -283,7 +284,13 @@ async function mockInventory(page: Page) {
             heldRead = resolve;
           });
         }
-        return ok(route, captured);
+        return ok(route, path.endsWith("portal_inventory_field_read_v1") ? { ...captured, labels: [{ id: "87000000-0000-4000-8000-000000000011", itemId, kind: "barcode", value: itemBarcode, active: true, revision: 1, updatedAt: at }], inspections: [] } : captured);
+      }
+      if (path.endsWith("portal_inventory_code_resolve_v1")) {
+        expect(body).toEqual({ p_project_id: projectId, p_expected_actor_id: actorId, p_code: itemBarcode });
+        resolves.push({ projectId, kind: "item", value: body.p_code });
+        const item = state.operations.items.find(row => row.id === itemId && row.data.active);
+        return item ? ok(route, { contractVersion, projectId, actorId, kind: "item", item, category: state.itemMetadata.find(row => row.itemId === itemId)?.category ?? "", stock: stock(state), code: body.p_code }) : error(route, "22023", 400);
       }
       if (path.endsWith("portal_inventory_resolve_v1")) {
         expect(body).toEqual({
@@ -775,7 +782,7 @@ for (const mobile of [false, true]) {
     api.releaseResponse();
     await expectA4DoubleLabel(await downloadedBytes(await download));
     await expect(page.locator("#si-notice")).toContainText(
-      "입고 저장과 A4 이중 QR 라벨",
+      "입고 저장과 A4 라벨 PDF",
     );
     await expectStock(page, "SYNTHETIC_REVIEWED_RECEIPT", 4);
     await page.screenshot({
@@ -851,6 +858,10 @@ for (const mobile of [false, true]) {
     expect(api.attempts).toEqual([]);
     await manualScan(page, itemQr(), "item");
     await expect(page.locator(".si-live-stock strong")).toHaveText("5개");
+    await page.getByRole("button", { name: "물품 다시 스캔", exact: true }).click();
+    await manualScan(page, itemBarcode, "item");
+    await expect(page.locator(".si-live-stock strong")).toHaveText("5개");
+    expect(api.resolves.at(-1)).toEqual({ projectId: projects.first, kind: "item", value: itemBarcode });
     await page.locator("#si-dispatch-quantity").fill("2");
     await page
       .getByRole("button", { name: "수령인 QR 스캔 →", exact: true })
@@ -865,7 +876,7 @@ for (const mobile of [false, true]) {
     await expect(page.locator("#si-notice")).toContainText("수령인 QR을 스캔");
     await manualScan(page, recipientQr(projects.second), "recipient");
     await expect(page.locator("#si-notice")).toContainText("다른 프로젝트");
-    expect(api.resolves).toHaveLength(1);
+    expect(api.resolves).toHaveLength(2);
     expect(api.attempts).toEqual([]);
     api.loseNextResponse();
     await manualScan(page, recipientQr(), "recipient");

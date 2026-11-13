@@ -1,5 +1,5 @@
 import { expect, type Page, type Request } from "@playwright/test";
-import { inventoryFixtureProjection } from "./inventory-fixture-projection";
+import { inventoryFieldFixtureProjection, inventoryFixtureProjection } from "./inventory-fixture-projection";
 import type { AccessAccount, AccessAdmin, AccessEntry, AccessPermissions } from "../src/account-access-types";
 import { parseOperatorCommand } from "../src/operator-access-model";
 import type { OperatorAdmin, OperatorCommand, OperatorReceipt } from "../src/operator-access-types";
@@ -213,13 +213,13 @@ export async function mockOperatorAccessRoutes(page: Page) {
       value.movements = permits(actor, "inventory", "read") ? value.movements : [];
       return ok(value);
     }
-    if (kind === "portal_inventory_read_v1") {
+    if (kind === "portal_inventory_read_v1" || kind === "portal_inventory_field_read_v1") {
       expect(request.method()).toBe("POST");
       expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: actor });
       // The wrapper owns current grants: an externally revoked operator must
       // never fall back to the base fixture's original operator authority.
       if (!permits(actor, "inventory", "read")) return denied();
-      return ok(inventoryFixtureProjection(base.operations, actor, {
+      return ok((kind === "portal_inventory_field_read_v1" ? inventoryFieldFixtureProjection : inventoryFixtureProjection)(base.operations, actor, {
         write: permits(actor, "inventory", "write"), recipients: permits(actor, "inventory", "write") && permits(actor, "learners", "read"),
       }, id => base.lifecycle.records.some(row => row.id === id && row.deleted)));
     }
