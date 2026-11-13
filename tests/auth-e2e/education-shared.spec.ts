@@ -97,7 +97,8 @@ test("anonymous and nonmembers see no private library and legacy samples are nev
   expect(api.commands).toEqual([]);
   await login(page, "n");
   await expect(page.locator("#notice")).toContainText("참여 승인 대기");
-  await goTo(page, "공동 교육일지 DEV");
+  // Nonmembers have no development menu; direct navigation must still reveal no private material.
+  await page.goto("/?view=education-shared");
   if (await page.locator(".document-raw-files > summary").isVisible()) await openLegacyWorkroom(page);
   await expect(page.locator("[data-shared-document]")).toHaveCount(0);
   await expect(page.locator("#document-save:enabled")).toHaveCount(0);
