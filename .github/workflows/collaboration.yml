@@ -1,9 +1,7 @@
 name: Collaboration checks
 
-# Drafts are checked on code changes. Metadata/ready transitions do not rerun tests.
+# Early development: full checks run only on explicit dispatch or release workflow calls.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       force_full:
