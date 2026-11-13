@@ -18,7 +18,7 @@ export const foundationBundles: readonly FoundationBundle[] = [
     id: "programs", title: "프로그램 기준", summary: "학기·개설 프로그램과 학사일정의 기준을 먼저 맞춥니다.",
     documents: ["2학기 운영계획", "개설 프로그램 원본 목록", "최신 시간표·분반표", "승인된 학사일정"],
     fields: ["원본 프로그램 ID", "학년도·학기", "명칭·분류 원문", "요일 또는 지정 날짜", "시작·종료 시간", "장소 원문", "활성 설정", "정원·적용 근거"],
-    pages: [{ page: "교육과정", label: "교육과정" }, { page: "시간표", label: "시간표" }, { page: "학사일정", label: "학사일정" }, { page: "월간 계획표", label: "월간 계획표" }],
+    pages: [{ page: "교육과정", label: "교육과정" }, { page: "시간표", label: "시간표" }, { page: "학사일정", label: "학사일정" }, { page: "월중행사표", label: "월중행사표" }],
     sensitivity: "internal", accessNote: "비개인 프로그램 목록을 기준으로 합니다. 강사명·교육생 명부가 포함된 원본은 별도의 제한 자료로 확인합니다.",
     completionCondition: "원본 ID·학기·요일/날짜·시간과 내부 개설을 대조하고 학기 기간·정원·근거 문서의 누락을 확인합니다.",
   },

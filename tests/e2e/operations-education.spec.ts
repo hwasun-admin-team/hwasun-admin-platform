@@ -237,7 +237,7 @@ test("weekly subject typography prints as one complete B4 landscape page", async
   }
 });
 
-test("selected classroom timetable prints as one unclipped A4 portrait page", async ({ page }) => {
+test("selected classroom timetable prints as one unclipped A4 landscape page", async ({ page }) => {
   await setup(page);
   await page.evaluate(() => {
     const fixture = (window as unknown as FixtureWindow).educationOperationsFixture;
@@ -271,7 +271,7 @@ test("selected classroom timetable prints as one unclipped A4 portrait page", as
   const loading = module.getDocument({ data: new Uint8Array(bytes), disableFontFace: true });
   try {
     const pdf = await loading.promise;
-    let pageCountMessage = "Selected classroom timetable must fit one A4 portrait page";
+    let pageCountMessage = "Selected classroom timetable must fit one A4 landscape page";
     if (pdf.numPages !== 1) {
       const pages = [];
       for (let number = 1; number <= pdf.numPages; number++) {
@@ -294,7 +294,7 @@ test("selected classroom timetable prints as one unclipped A4 portrait page", as
     }
     expect(pdf.numPages, pageCountMessage).toBe(1);
     const printed = await pdf.getPage(1);
-    const width = 210 * 72 / 25.4, height = 297 * 72 / 25.4;
+    const width = 297 * 72 / 25.4, height = 210 * 72 / 25.4;
     expect(Math.abs(printed.view[2] - width)).toBeLessThan(1);
     expect(Math.abs(printed.view[3] - height)).toBeLessThan(1);
     const content = await printed.getTextContent();

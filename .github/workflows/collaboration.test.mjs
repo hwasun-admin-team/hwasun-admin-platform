@@ -12,11 +12,12 @@ const baseChangeWorkflow = readFileSync(new URL("./pr-base-change.yml", import.m
 const blocks = [...workflow.matchAll(/node --input-type=module <<'NODE'\n([\s\S]*?)\n\s+NODE/g)]
   .map((match) => match[1].split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n"));
 
-test("metadata does not restart code checks while retargeting forces independent validation", () => {
-  assert.match(workflow, /types: \[opened, synchronize, reopened\]/);
-  assert.doesNotMatch(workflow, /types: \[[^\]]*(?:edited|ready_for_review)/);
-  assert.match(baseChangeWorkflow, /types: \[edited\]/);
-  assert.match(baseChangeWorkflow, /if: github\.event\.changes\.base != null/);
+test("early development keeps full validation explicit and release checks available", () => {
+  assert.doesNotMatch(workflow, /^  pull_request:/m);
+  assert.match(workflow, /^  workflow_dispatch:/m);
+  assert.match(workflow, /^  workflow_call:/m);
+  assert.doesNotMatch(baseChangeWorkflow, /^  pull_request:/m);
+  assert.match(baseChangeWorkflow, /^  workflow_dispatch:/m);
   assert.match(baseChangeWorkflow, /force_full: true/);
   assert.doesNotMatch(baseChangeWorkflow, /concurrency:/);
   assert.match(workflow, /needs: \[plan, core, browser-demo, browser-auth, education-postgres-check, presentation\]/);

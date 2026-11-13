@@ -3,7 +3,7 @@ import { releaseStage, requiresLoginEntry } from "../src/release-access";
 
 test("prelaunch preserves public exploration and private document opening", () => {
   expect(releaseStage).toBe("prelaunch");
-  for (const page of ["안내", "교육일지 작업실", "학사일정", "월간 계획표"]) {
+  for (const page of ["안내", "교육일지 작업실", "학사일정", "월중행사표"]) {
     expect(requiresLoginEntry("prelaunch", true, false, page)).toBe(false);
   }
 });

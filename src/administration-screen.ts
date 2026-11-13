@@ -54,7 +54,7 @@ const availableLinks: Readonly<Record<string, readonly AvailableLink[]>> = {
 };
 
 const primaryActions: Readonly<Record<string, string>> = {
-  "APR-01": "새 기안 작성", "APR-02": "결재 처리", "APR-03": "재상신", "APR-04": "완료문서 출력",
+  "APR-01": "새 기안 작성", "APR-02": "결재 처리", "APR-03": "진행 확인", "APR-05": "재상신", "APR-04": "완료문서 출력",
   "EDU-01": "일정 등록", "EDU-02": "교육생 등록", "EDU-03": "프로그램 등록",
   "EDU-04": "수강배정", "EDU-05": "출결 기록", "EDU-07": "상담 기록",
   "FIN-01": "현황 내보내기", "FIN-02": "예산 등록", "FIN-03": "지출품의 작성",

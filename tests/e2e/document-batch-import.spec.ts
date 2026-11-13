@@ -321,7 +321,7 @@ test("library drop area keeps a keyboard file path and ignores dragged links", a
     return { prevented: event.defaultPrevented, href: location.href };
   });
   expect(result.prevented).toBe(false);
-  expect(result.href).toContain("view=education-journal");
+  expect(result.href).toContain("view=education-shared");
   await expect(page.locator("[data-local-document]")).toHaveCount(0);
   await expect(page.locator("#document-canvas")).toBeEmpty();
 });

@@ -46,7 +46,7 @@ test('document color edits keep readable, keyboard-accessible real-file controls
     return route.abort();
   });
   page.on('pageerror', error => errors.push(error.message));
-  const response = await page.goto('/?view=education-journal');
+  const response = await page.goto('/?view=education-shared');
   expect(response?.status()).toBe(200);
   await expect(page.getByRole('heading', { name: '교육일지 작업실', exact: true })).toBeVisible();
   await expect(page.locator('#identity')).toHaveCount(0);
