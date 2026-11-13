@@ -84,13 +84,16 @@ function currentGroup(page: string) {
   return ({ budget: "finance", instructors: "people", meals: "operations", inventory: "operations", internal: "approval" } as Record<string, string>)[legacy?.id || ""] || legacy?.id || "";
 }
 
+const hrStaffScreens = new Set(["HR-01", "HR-04", "HR-05"]);
+const hrInstructorScreens = new Set(["HR-02", "HR-03"]);
+
 export function administrationNavigation(page: string, context: AdministrationContext): string {
   const active = currentGroup(page);
   const menu = (section: "work" | "extra") => groups.filter(group => !["personal", "auth"].includes(group.key) && (section === "work" ? !["development", "settings"].includes(group.key) : ["development", "settings"].includes(group.key))).map(group => {
     const screens = groupScreens(group.key, context);
     if (!screens.length) return "";
     const destination = group.key === "dashboard" ? "안내" : screens[0].page;
-    const children = ["education", "documents", "hr"].includes(group.key) ? `<div class="admin-nav-submenu" role="group" aria-label="${group.key === "education" ? "교육운영" : group.key === "hr" ? "인사·강사" : "문서·자료"} 하위 메뉴">${screens.filter(screen => (group.key === "education" ? ["EDU-08", "EDU-09", "EDU-01", "EDU-02", "EDU-03", "EDU-04", "EDU-06"] : group.key === "hr" ? ["HR-02", "HR-04", "HR-05"] : ["DOC-05", "DOC-01", "DOC-03"]).includes(screen.id)).map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
+    const children = ["education", "documents", "hr"].includes(group.key) ? `<div class="admin-nav-submenu" role="group" aria-label="${group.key === "education" ? "교육운영" : group.key === "hr" ? "인사·강사" : "문서·자료"} 하위 메뉴">${screens.filter(screen => (group.key === "education" ? ["EDU-08", "EDU-09", "EDU-01", "EDU-02", "EDU-03", "EDU-04", "EDU-06"] : group.key === "hr" ? ["HR-01", "HR-02"] : ["DOC-05", "DOC-01", "DOC-03"]).includes(screen.id)).map(screen => `<button type="button" data-go="${esc(screen.page)}" ${(group.key === "hr" ? (screen.id === "HR-01" ? hrStaffScreens : hrInstructorScreens).has(findScreen(page)?.id || "") : page === screen.page) ? 'aria-current="page"' : ""}>${esc(group.key === "hr" ? (screen.id === "HR-01" ? "직원" : "강사") : screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
     return `<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
   }).join("");
   const legacy = context.developmentAccess ? `<details class="admin-legacy-menu"><summary>업무 흐름·개발 도구</summary><div>${practicalAreas.map(area => `<section class="practical-nav"><button type="button" data-go="${esc(area.home)}" ${page === area.home ? 'aria-current="page"' : ""}>${esc(area.name)} 안내</button>${area.children.map(child => `<button type="button" data-go="${esc(child)}" ${page === child ? 'aria-current="page"' : ""}>${esc(child)}</button>`).join("")}</section>`).join("")}<button type="button" data-go="관리 업무실">전체 관리 업무실</button><button type="button" data-go="참여 업무실">참여 안내 업무실</button><button type="button" data-go="책임자 대시보드">개발 책임자 대시보드</button></div></details>` : "";
@@ -115,7 +118,8 @@ export function administrationTabs(page: string, context: AdministrationContext)
   }
   const group = groupForPage(page);
   if (!group || ["auth", "personal"].includes(group.key)) return "";
-  const screens = groupScreens(group.key, context);
+  const hrSection = hrInstructorScreens.has(findScreen(page)?.id || "") ? hrInstructorScreens : hrStaffScreens;
+  const screens = groupScreens(group.key, context).filter(screen => group.key !== "hr" || hrSection.has(screen.id));
   return `<nav class="admin-tabs" aria-label="${esc(group.label)} 세부 탭">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${screen.page === page ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</button>`).join("")}</nav>`;
 }
 
