@@ -1,5 +1,7 @@
 import { opsDate, opsUUID, parseOpsData, parseOpsSnapshot } from "./operations-model";
 import type { OpsEntity, OpsRecord } from "./operations-types";
+import type { InventoryCodeResolve, InventoryFieldSnapshot, InventoryInspection, InventoryItemLabel, InventoryLabelKind } from "./inventory-field-types";
+import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
 import { inventoryContractVersion, type InventoryAuditEvent, type InventoryCommand, type InventoryReceipt, type InventoryRecipient, type InventoryResolve, type InventoryScope, type InventorySnapshot, type InventoryTransaction } from "./smart-inventory-types";
 
 export class InventoryValidationError extends Error {
@@ -78,7 +80,8 @@ function inventoryOperations(value: unknown, projectId: string, recipients: bool
   return parsed;
 }
 export function parseInventorySnapshot(value: unknown, scope: InventoryScope): InventorySnapshot {
-  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events"]);
+  const withFields = object(value) && (Object.hasOwn(value, "labels") || Object.hasOwn(value, "inspections"));
+  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withFields ? ["labels", "inspections"] : [])]);
   bound(row, scope);
   if (!integer(row.revision)) fail();
   const permissions = exact(row.permissions, ["read", "write", "recipients"]);
@@ -115,7 +118,31 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
     return { requestId: uuid(event.requestId), entity: event.entity as InventoryAuditEvent["entity"], id: uuid(event.id), revision: event.revision, action: event.action, actorId: uuid(event.actorId), at: event.at, reason: event.reason };
   });
   unique(events.map(event => `${event.requestId}:${event.entity}:${event.id}:${event.revision}`));
-  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: true, write: permissions.write, recipients: permissions.recipients }, operations, itemMetadata, recipients, transactions, events };
+  let fields: { labels: InventoryItemLabel[]; inspections: InventoryInspection[] } | undefined;
+  if (withFields) {
+    const labels = array(row.labels).map((value): InventoryItemLabel => {
+      const label = exact(value, ["id", "itemId", "kind", "value", "active", "revision", "updatedAt"]);
+      if (!["qr", "barcode"].includes(String(label.kind)) || typeof label.active !== "boolean" || !revision(label.revision) || !stamp(label.updatedAt)) fail("라벨의 저장 상태를 확인하지 못했습니다.");
+      const itemId = uuid(label.itemId), code = parseInventoryCode(label.value, label.kind as InventoryLabelKind);
+      if (!itemIds.has(itemId) || code !== label.value) fail("물품과 라벨의 연결이 일치하지 않습니다.");
+      parseInventoryScan(code, scope.projectId, "item");
+      return { id: uuid(label.id), itemId, kind: label.kind as InventoryLabelKind, value: code, active: label.active, revision: label.revision, updatedAt: label.updatedAt };
+    });
+    unique(labels.map(label => label.id)); unique(labels.map(label => label.value));
+    const inspections = array(row.inspections).map((value): InventoryInspection => {
+      const inspection = exact(value, ["itemId", "lastCheckedAt"]), itemId = uuid(inspection.itemId);
+      if (!itemIds.has(itemId) || !stamp(inspection.lastCheckedAt)) fail("물품과 마지막 검수일의 연결을 확인하지 못했습니다.");
+      return { itemId, lastCheckedAt: inspection.lastCheckedAt };
+    });
+    unique(inspections.map(inspection => inspection.itemId)); fields = { labels, inspections };
+  }
+  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: true, write: permissions.write, recipients: permissions.recipients }, operations, itemMetadata, recipients, transactions, events, ...fields };
+}
+
+/** A new client must not mistake a missing migration for an empty label list. */
+export function parseInventoryFieldSnapshot(value: unknown, scope: InventoryScope): InventoryFieldSnapshot {
+  if (!object(value) || !Object.hasOwn(value, "labels") || !Object.hasOwn(value, "inspections")) fail("검수·라벨 기능이 적용된 원장인지 확인하세요.");
+  return parseInventorySnapshot(value, scope) as InventoryFieldSnapshot;
 }
 
 export function parseInventoryCommand(input: unknown): InventoryCommand {
@@ -159,6 +186,30 @@ export function parseInventoryCommand(input: unknown): InventoryCommand {
       value = exact(input, ["type", "entity", "id", "expectedRevision", "reason"]);
       if (!["purchase", "movement"].includes(String(value.entity)) || !revision(value.expectedRevision) || !text(value.reason, 1000, true)) fail();
       return { type: "cancel", entity: value.entity as "purchase" | "movement", id: uuid(value.id), expectedRevision: value.expectedRevision, reason: value.reason };
+    case "inspect":
+      value = exact(input, ["type", "id", "itemId", "expectedItemRevision"]);
+      if (!revision(value.expectedItemRevision)) fail();
+      return { type: "inspect", id: uuid(value.id), itemId: uuid(value.itemId), expectedItemRevision: value.expectedItemRevision };
+    case "saveLabel":
+      value = exact(input, ["type", "id", "itemId", "expectedRevision", "expectedItemRevision", "kind", "value"]);
+      if (!revision(value.expectedRevision, true) || !revision(value.expectedItemRevision) || !["qr", "barcode"].includes(String(value.kind))) fail();
+      return { type: "saveLabel", id: uuid(value.id), itemId: uuid(value.itemId), expectedRevision: value.expectedRevision, expectedItemRevision: value.expectedItemRevision, kind: value.kind as InventoryLabelKind, value: value.value === null ? null : parseInventoryCode(value.value, value.kind as InventoryLabelKind) };
+    case "revokeLabel":
+      value = exact(input, ["type", "id", "expectedRevision"]);
+      if (!revision(value.expectedRevision)) fail();
+      return { type: "revokeLabel", id: uuid(value.id), expectedRevision: value.expectedRevision };
+    case "quickReceive": {
+      value = exact(input, ["type", "id", "date", "notes", "lines"]);
+      const source = array(value.lines, 100).map(value => {
+        const line = exact(value, ["itemId", "expectedItemRevision", "item", "category", "quantity", "unitPrice", "code", "kind"]);
+        if (!["qr", "barcode"].includes(String(line.kind))) fail();
+        return { ...line, code: parseInventoryCode(line.code, line.kind as InventoryLabelKind), kind: line.kind as InventoryLabelKind };
+      });
+      unique(source.map(line => line.code));
+      const base = parseInventoryCommand({ type: "receive", id: value.id, date: value.date, vendor: "", documentType: "manual", evidenceId: null, reference: "", notes: value.notes, lines: source.map(({ code: _code, kind: _kind, ...line }) => line) });
+      if (base.type !== "receive") return fail();
+      return { type: "quickReceive", id: base.id, date: base.date, notes: base.notes, lines: base.lines.map((line, index) => ({ ...line, code: source[index].code, kind: source[index].kind })) };
+    }
     default: return fail();
   }
 }
@@ -166,7 +217,7 @@ export function parseInventoryCommand(input: unknown): InventoryCommand {
 export function parseInventoryReceipt(value: unknown, scope: InventoryScope, requestId: string, command: InventoryCommand): InventoryReceipt {
   const row = exact(value, ["contractVersion", "projectId", "actorId", "requestId", "entity", "id", "revision", "qrToken"]);
   bound(row, scope);
-  const expectedEntity = command.type === "saveItem" ? "item" : command.type === "receive" ? "purchase" : command.type === "issueRecipientQr" || command.type === "revokeRecipientQr" ? "recipient" : command.type === "cancel" || command.type === "correctQuantity" ? command.entity : "movement";
+  const expectedEntity = command.type === "saveItem" ? "item" : command.type === "receive" || command.type === "quickReceive" ? "purchase" : command.type === "saveLabel" || command.type === "revokeLabel" ? "label" : command.type === "inspect" ? "inspection" : command.type === "issueRecipientQr" || command.type === "revokeRecipientQr" ? "recipient" : command.type === "cancel" || command.type === "correctQuantity" ? command.entity : "movement";
   const expectedId = "learnerId" in command ? command.learnerId : command.id;
   const expectedRevision = "expectedRevision" in command ? command.expectedRevision + 1 : 1;
   if (row.requestId !== requestId || row.entity !== expectedEntity || row.id !== expectedId || row.revision !== expectedRevision || (command.type === "issueRecipientQr" ? !opsUUID(row.qrToken) : row.qrToken !== null)) fail("저장 결과와 요청의 연결을 확인하지 못했습니다.");
@@ -185,6 +236,23 @@ export function parseInventoryResolve(value: unknown, scope: InventoryScope, qr:
   const row = exact(value, ["contractVersion", "projectId", "actorId", "kind", "recipient"]), target = recipient(row.recipient);
   if (target.qrToken !== qr.value || target.qrRevision < 1) fail("현재 유효한 수령인 QR을 다시 확인하세요.");
   return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), kind: "recipient", recipient: target };
+}
+
+export function parseInventoryCodeResolve(value: unknown, scope: InventoryScope, input: string): InventoryCodeResolve {
+  const code = parseInventoryCode(input);
+  if (!object(value)) fail();
+  bound(value, scope);
+  if (value.kind === "unregistered") {
+    const row = exact(value, ["contractVersion", "projectId", "actorId", "kind", "code"]);
+    if (row.code !== code || /^(?:hwasun:|HWI1-)/i.test(code)) fail("미등록 코드 조회 결과를 확인하지 못했습니다.");
+    return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), kind: "unregistered", code };
+  }
+  const row = exact(value, ["contractVersion", "projectId", "actorId", "kind", "item", "category", "stock", "code"]);
+  if (row.kind !== "item" || row.code !== code || !object(row.item)) fail("코드와 물품의 조회 결과가 일치하지 않습니다.");
+  const { code: _code, ...base } = row;
+  const result = parseInventoryResolve(base, scope, { kind: "item", projectId: scope.projectId, value: uuid(row.item.id), legacy: false });
+  if (result.kind !== "item" || !result.item.data.active) fail("사용할 수 없는 물품 코드입니다.");
+  return { ...result, code };
 }
 
 export function inventoryKnownAmount(snapshot: InventorySnapshot): { amount: number; unknownLines: number } {

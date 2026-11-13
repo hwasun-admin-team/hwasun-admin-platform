@@ -1,6 +1,8 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { opsUUID } from "./operations-model";
-import { InventoryValidationError, parseInventoryCommand, parseInventoryQR, parseInventoryReceipt, parseInventoryResolve, parseInventorySnapshot } from "./smart-inventory-model";
+import { InventoryValidationError, parseInventoryCodeResolve, parseInventoryCommand, parseInventoryFieldSnapshot, parseInventoryReceipt, parseInventoryResolve } from "./smart-inventory-model";
+import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
+import type { InventoryCodeResolve } from "./inventory-field-types";
 import type { InventoryCommand, InventoryReceipt, InventoryRepository, InventoryResolve, InventoryScope, InventorySnapshot } from "./smart-inventory-types";
 
 export type InventoryCloudErrorCode = "access" | "conflict" | "invalid" | "unavailable" | "indeterminate";
@@ -82,17 +84,26 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   }
   async read(input: InventoryScope): Promise<InventorySnapshot> {
     const context = await this.context({ ...input });
-    const result = await this.rpc(context, "portal_inventory_read_v1", {});
-    try { return parseInventorySnapshot(result, context); }
+    const result = await this.rpc(context, "portal_inventory_field_read_v1", {});
+    try { return parseInventoryFieldSnapshot(result, context); }
     catch { throw new InventoryCloudError("unavailable", "물품 원장의 응답 형식을 확인하지 못했습니다. 빈 재고로 표시하지 않습니다."); }
   }
   async command(input: InventoryScope, requestId: string, value: InventoryCommand): Promise<InventoryReceipt> {
     let command: InventoryCommand, request: string;
-    try { if (!opsUUID(requestId)) throw new InventoryValidationError(); request = requestId.toLowerCase(); command = parseInventoryCommand(value); }
+    try {
+      if (!opsUUID(requestId)) throw new InventoryValidationError();
+      request = requestId.toLowerCase(); command = parseInventoryCommand(value);
+      if (command.type === "saveLabel" && command.value !== null) parseInventoryScan(command.value, input.projectId, "item");
+      if (command.type === "quickReceive") for (const line of command.lines) {
+        const scan = parseInventoryScan(line.code, input.projectId, "item");
+        if (!("code" in scan) && scan.value !== line.itemId) throw new InventoryValidationError("물품 QR과 선택한 입고 물품이 일치하지 않습니다.");
+      }
+    }
     catch (error) { throw new InventoryCloudError("invalid", error instanceof Error ? error.message : "물품 입력을 확인하세요."); }
     // The command is cloned and normalized before the first authentication await.
     const context = await this.context({ ...input });
-    const result = await this.rpc(context, "portal_inventory_command_v1", { p_request_id: request, p_command: command }, true);
+    const field = ["inspect", "saveLabel", "revokeLabel", "quickReceive"].includes(command.type);
+    const result = await this.rpc(context, field ? "portal_inventory_field_command_v1" : "portal_inventory_command_v1", { p_request_id: request, p_command: command }, true);
     try { return parseInventoryReceipt(result, context, request, command); }
     catch { throw new InventoryCloudError("indeterminate", "저장 응답과 원래 요청의 연결을 확인하지 못했습니다. 같은 요청으로 다시 확인하세요.", true); }
   }
@@ -106,8 +117,23 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   }
   /** Compatibility helper for callers that already hold a complete QR string. */
   async resolveQR(scope: InventoryScope, value: string): Promise<InventoryResolve> {
-    const qr = parseInventoryQR(value, scope.projectId);
+    const qr = parseInventoryScan(value, scope.projectId);
+    if ("code" in qr) {
+      const result = await this.lookupCode(scope, value);
+      if (result.kind === "unregistered") throw new InventoryCloudError("invalid", "등록되지 않은 물품 코드입니다. 간단추가에서 확인하세요.");
+      const { code: _code, ...item } = result;
+      return item;
+    }
     return this.resolve(scope, qr.kind, qr.value);
+  }
+  async lookupCode(input: InventoryScope, value: string): Promise<InventoryCodeResolve> {
+    let code: string;
+    try { code = parseInventoryCode(value); parseInventoryScan(code, input.projectId, "item"); }
+    catch (error) { throw new InventoryCloudError("invalid", error instanceof Error ? error.message : "물품 코드를 확인하세요."); }
+    const context = await this.context({ ...input });
+    const result = await this.rpc(context, "portal_inventory_code_resolve_v1", { p_code: code });
+    try { return parseInventoryCodeResolve(result, context, code); }
+    catch { throw new InventoryCloudError("unavailable", "코드와 조회한 물품 정보가 일치하지 않습니다. 다시 확인하세요."); }
   }
   subscribe(scope: InventoryScope, changed: () => void, status?: (state: InventoryLiveStatus) => void): () => void {
     this.stopChannel?.();

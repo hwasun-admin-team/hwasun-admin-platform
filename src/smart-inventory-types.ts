@@ -1,4 +1,5 @@
 import type { OpsItem, OpsMovement, OpsPurchase, OpsRecord, OpsScope, OpsSnapshot } from "./operations-types";
+import type { InventoryCodeResolve, InventoryFieldCommand, InventoryInspection, InventoryItemLabel } from "./inventory-field-types";
 
 export const inventoryContractVersion = "smart-inventory-1" as const;
 export type InventoryScope = OpsScope;
@@ -18,6 +19,9 @@ export type InventorySnapshot = {
   recipients: InventoryRecipient[];
   transactions: InventoryTransaction[];
   events: InventoryAuditEvent[];
+  /** Older readers remain compatible; the field RPC always supplies both. */
+  labels?: InventoryItemLabel[];
+  inspections?: InventoryInspection[];
 };
 export type InventoryReceiveLine = {
   itemId: string;
@@ -36,13 +40,14 @@ export type InventoryCommand =
   | { type: "dispatch"; id: string; date: string; itemId: string; expectedItemRevision: number; recipientToken: string; quantity: number; reason: string }
   | { type: "saveMovement"; id: string; expectedRevision: number; data: OpsMovement }
   | { type: "correctQuantity"; entity: "purchase" | "movement"; id: string; expectedRevision: number; lineIndex: number | null; quantity: number; reason: string }
-  | { type: "cancel"; entity: "purchase" | "movement"; id: string; expectedRevision: number; reason: string };
+  | { type: "cancel"; entity: "purchase" | "movement"; id: string; expectedRevision: number; reason: string }
+  | InventoryFieldCommand;
 export type InventoryReceipt = {
   contractVersion: typeof inventoryContractVersion;
   projectId: string;
   actorId: string;
   requestId: string;
-  entity: "item" | "purchase" | "movement" | "recipient";
+  entity: "item" | "purchase" | "movement" | "recipient" | "label" | "inspection";
   id: string;
   revision: number;
   qrToken: string | null;
@@ -55,6 +60,7 @@ export interface InventoryRepository {
   read(scope: InventoryScope): Promise<InventorySnapshot>;
   command(scope: InventoryScope, requestId: string, command: InventoryCommand): Promise<InventoryReceipt>;
   resolve(scope: InventoryScope, kind: "item" | "recipient", value: string): Promise<InventoryResolve>;
+  lookupCode?(scope: InventoryScope, value: string): Promise<InventoryCodeResolve>;
   invalidate(): void;
   subscribe?(scope: InventoryScope, changed: () => void, status?: (state: "connecting" | "live" | "polling" | "unavailable") => void): () => void;
 }

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { OpsSnapshot } from "../src/operations-types";
 import type { InventorySnapshot } from "../src/smart-inventory-types";
+import type { InventoryFieldSnapshot } from "../src/inventory-field-types";
 
 /** Mirror the inventory RPC's minimal projection, using synthetic fixture rows
  * only. Full education records and contact/support data never enter this RPC. */
@@ -40,6 +41,14 @@ export function inventoryFixtureProjection(
     ],
     events: [],
   };
+}
+
+/** The new field API adds only label bindings and physical-check dates. Keep
+ * the original RPC projection unchanged for older clients. */
+export function inventoryFieldFixtureProjection(
+  ...args: Parameters<typeof inventoryFixtureProjection>
+): InventoryFieldSnapshot {
+  return { ...inventoryFixtureProjection(...args), labels: [], inspections: [] };
 }
 
 /** These integration suites exercise HTTP authorization, using polling rather
