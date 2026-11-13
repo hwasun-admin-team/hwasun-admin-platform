@@ -232,6 +232,25 @@ async function zipText(bytes: Uint8Array, entry: ZipEntry, isCurrent: () => bool
 }
 
 type XmlHandlers = { start(name: string, attributes: Record<string, string>): void; text(text: string): void; end(name: string): void };
+
+/** Read-only access to the same bounded ZIP decoder used by foundation previews. */
+export function openFoundationZip(bytes: Uint8Array) {
+  if (!bytes.length || bytes.length > foundationFileLimit) return fail("빈 파일 또는 20 MB를 넘는 파일은 추가할 수 없습니다.");
+  const snapshot = new Uint8Array(bytes), entries = zipEntries(snapshot);
+  return {
+    names: Object.freeze([...entries.keys()]) as readonly string[],
+    readText(name: string, isCurrent: () => boolean = () => true): Promise<string | null> {
+      const entry = entries.get(name);
+      return entry ? zipText(snapshot, entry, isCurrent) : Promise.resolve(null);
+    },
+  };
+}
+
+/** XML callbacks expose strings only; DTDs, general entities and network access stay prohibited. */
+export function walkFoundationXml(input: string, expectedRoot: string, handlers: XmlHandlers) {
+  walkXml(input, expectedRoot, handlers);
+}
+
 function xmlValue(value: string) {
   let result = "", position = 0, count = 0;
   while (position < value.length) {

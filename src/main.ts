@@ -29,6 +29,7 @@ import { SmartInventoryWorkspace } from "./smart-inventory-workspace";
 import { SmartInventoryController } from "./smart-inventory-controller";
 import { SupabaseSmartInventoryRepository } from "./smart-inventory-repository";
 import { BrowserReceiptOCR } from "./receipt-ocr";
+import { createInventoryEvidenceReader } from "./inventory-evidence-reader";
 import "./operations-education.css";
 import "./operations-inventory.css";
 import { FoundationIntake } from "./foundation-intake";
@@ -402,13 +403,15 @@ const educationOperations = new EducationOperationsWorkspace(operations, { permi
 } });
 people.subscribe(() => educationOperations.refreshPermissions());
 const evaluationWorkspace = new EvaluationWorkspace(()=>{const op=operations.state(),directory=people.state();return {key:`${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`,programs:op.phase==="ready"&&currentPermissions()?.programs.read?op.snapshot?.programs??null:null,engagement:directory.phase==="ready"&&currentPermissions()?.instructors.read&&directory.snapshot?.projectId===op.snapshot?.projectId?new Map(directory.snapshot!.assignments.map(a=>[a.programId,directory.snapshot!.people.find(p=>p.id===a.instructorId&&p.kind==="instructor")?.data.engagementType||"unspecified"])):null};});
+const inventoryReceiptOCR = new BrowserReceiptOCR();
 const inventoryOperations = new SmartInventoryWorkspace(operations, {
   smart: smartInventory,
   // The repository temporarily clears projectId while authenticating a reload.
   // Keep the verified draft owner stable; accessReady hides it until reverified.
   scope: () => verifiedDraftScope.user && verifiedDraftScope.project && authUserId === verifiedDraftScope.user ? { userId: verifiedDraftScope.user, projectId: verifiedDraftScope.project } : null,
   accessReady: () => tab === "구매·물품" && connected && !loadingData && !isTeacherAccount() && !!currentPermissions()?.inventory.read,
-  ocr: new BrowserReceiptOCR(),
+  ocr: inventoryReceiptOCR,
+  readEvidence: createInventoryEvidenceReader(inventoryReceiptOCR),
   permissions: currentPermissions,
   canUploadEvidence: () => !cloud?.accountAccess,
   uploadEvidence: async (file, operationId) => {
