@@ -760,7 +760,15 @@ for (const [viewport, mobile] of [
           exact: true,
         }),
       ).toBeVisible();
-      expect(api.attempts).toHaveLength(1);
+      // Pending UI is emitted before the authenticated command reaches the
+      // fixture. Confirm the aborted HTTP attempt before inspecting its body.
+      await expect.poll(() => api.attempts.length).toBe(1);
+      await expect(
+        page.getByRole("button", {
+          name: "같은 요청 결과 다시 확인",
+          exact: true,
+        }),
+      ).toBeEnabled();
       const first = clone(api.attempts[0]);
       expect(first.command.type).toBe("quickReceive");
       const lines = (
@@ -880,6 +888,11 @@ for (const [viewport, mobile] of [
         .fill("SYNTHETIC_PRIVATE_UNSAVED_LABEL");
       page.once("dialog", (dialog) => dialog.accept());
       await chooseProject(page, projects.second);
+      // Confirm the selected institution's inventory is mounted before checking
+      // that the previous institution's data and unsaved label were cleared.
+      await expect(page.locator("#operations-inventory")).toContainText(
+        "SYNTHETIC_SECOND_STOCK",
+      );
       await expect(page.locator("#operations-inventory")).not.toContainText(
         "SYNTHETIC_FIRST_STOCK",
       );
