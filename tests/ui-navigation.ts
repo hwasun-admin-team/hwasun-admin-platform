@@ -38,11 +38,16 @@ export async function chooseProject(page: Page, id: string) {
   const previous = new URL(page.url()).searchParams.get("view");
   await revealAccount(page);
   await page.getByLabel("프로젝트 선택").selectOption(id);
-  // Selection clears the old project until its membership and data finish
-  // loading. Wait for the confirmed selection before navigating a fresh shell.
+  // Project data and account-entry authorization load independently. The
+  // account workspace rejects Back while its authorization check is busy.
   await expect(page.locator("#project-select")).toHaveValue(id);
   await expect(page.locator("#reload-data")).toBeEnabled();
-  if (previous && previous !== "account" && previous !== "signup") await page.goBack();
+  const accountEntry = page.locator("#account-entry-workspace");
+  if (await accountEntry.count()) await expect(accountEntry.locator("#ae-refresh")).toBeEnabled();
+  if (previous && previous !== "account" && previous !== "signup") {
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).searchParams.get("view")).toBe(previous);
+  }
 }
 
 export async function openLegacyWorkroom(page: Page) {

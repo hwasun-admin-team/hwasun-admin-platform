@@ -1208,7 +1208,7 @@ const definitions: readonly ScreenDefinition[] = [
     "menu": "hr",
     "title": "직원·업무분장",
     "route": "?view=people-staff",
-    "purpose": "직책·담당업무·공동담당·대리기간을 이력과 함께 관리한다.",
+    "purpose": "내부 직원의 사원번호·부서·직위·입사일자·연락 정보를 확인하고 수정·보관한다.",
     "tabs": [
       "직원 명부",
       "업무분장",
@@ -1250,7 +1250,7 @@ const definitions: readonly ScreenDefinition[] = [
       "staff": "인사 담당 편집, 일반직원 공개 업무분장 읽기",
       "instructor": "공개된 연락 담당자만"
     },
-    "scope": "조직 업무분장은 공개 범위, 급여·인사 원문은 인사 권한 범위로 분리.",
+    "scope": "현재 기관의 확인된 인사관리자만 기본 명부를 열람·수정·삭제·복구. 로그인 계정과 권한은 별도이며 업무분장·대리 지정은 후속 연결.",
     "phase": "P2"
   },
   {
