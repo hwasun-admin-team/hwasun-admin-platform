@@ -320,3 +320,144 @@
 .ew-report-notes p {
   overflow-wrap: anywhere;
 }
+
+.ew-combined-paper {
+  height: 277mm;
+  overflow: hidden;
+}
+.ew-paper-content {
+  display: flow-root;
+}
+.ew-combined-paper {
+  font-size: 8pt;
+}
+.ew-combined-paper > .ew-paper-content > table tbody tr {
+  height: 5.3mm;
+}
+.ew-combined-paper > .ew-paper-content > table td,
+.ew-combined-paper > .ew-paper-content > table th {
+  padding: 0.6mm;
+}
+.ew-combined-paper .ew-report-notes > p {
+  min-height: 0;
+  margin: 1mm 0;
+}
+.ew-combined-paper .ew-improvement-table {
+  margin-top: 1mm;
+}
+.ew-combined-paper .ew-improvement-table th,
+.ew-combined-paper .ew-improvement-table td {
+  width: auto;
+  height: auto;
+  padding: 1mm;
+  text-align: left;
+  font-size: 7.5pt;
+}
+.ew-combined-paper .ew-improvement-table tr {
+  height: auto;
+}
+.ew-combined-paper .ew-improvement-table thead th {
+  height: auto;
+  font-size: 7.5pt;
+}
+.ew-improvement-table small {
+  display: block;
+  font-size: 6.7pt;
+  color: #333;
+  margin-top: 0.5mm;
+}
+.ew-combined-paper .ew-report-notes .ew-environment-basis {
+  font-size: 6.5pt;
+  line-height: 1.3;
+  margin: 1mm 0;
+}
+.ew-improvement-editor {
+  margin-top: 1rem;
+}
+.ew-improvement-editor summary {
+  cursor: pointer;
+}
+.ew-report-paper {
+  height: 277mm;
+  overflow: hidden;
+}
+.ew-chart-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3mm;
+}
+.ew-chart {
+  min-width: 0;
+}
+.ew-chart h3 {
+  font-size: 8pt;
+  margin: 2mm 0 1mm;
+}
+.ew-chart-body {
+  display: flex;
+  align-items: center;
+  gap: 2mm;
+}
+.ew-chart svg {
+  width: 30mm;
+  height: 30mm;
+  flex: 0 0 30mm;
+}
+.ew-chart ul {
+  flex: 1;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.ew-chart li {
+  display: grid;
+  grid-template-columns: 2mm 1fr auto;
+  align-items: start;
+  gap: 1mm;
+  font-size: 7pt;
+  line-height: 1.35;
+  margin: 0.7mm 0;
+}
+.ew-chart-key {
+  width: 2mm;
+  height: 2mm;
+  border: 0.2mm solid #555;
+  margin-top: 0.5mm;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.ew-chart li b {
+  white-space: nowrap;
+  font-weight: normal;
+}
+.ew-chart-note,
+.ew-response-total {
+  font-size: 7pt;
+  margin: 2mm 0 1mm;
+}
+.ew-report-paper .ew-monitoring-charts .ew-chart svg {
+  width: 34mm;
+  height: 34mm;
+  flex-basis: 34mm;
+}
+.ew-report-paper .ew-improvement-table th,
+.ew-report-paper .ew-improvement-table td {
+  width: auto;
+  height: auto;
+  padding: 0.8mm;
+  font-size: 7pt;
+  text-align: left;
+}
+.ew-report-paper .ew-improvement-table tr {
+  height: auto;
+}
+.ew-report-paper .ew-improvement-table small {
+  font-size: 6.5pt;
+}
+.ew-report-paper .ew-report-notes .ew-environment-basis,
+.ew-report-paper .ew-report-notes .ew-followup-note {
+  min-height: 0;
+  font-size: 6.5pt;
+  line-height: 1.3;
+  margin: 1mm 0;
+}

@@ -5,7 +5,7 @@ import {
   monitoringHeaders,
 } from "../src/evaluation-schema";
 import type { EvaluationData } from "../src/evaluation-results";
-it("weights satisfaction and three fixed reviewer totals equally without treating missing scores as zero", () => {
+it("weights satisfaction and detected ranks equally without treating missing scores as zero", () => {
   const s: EvaluationData = {
     kind: "satisfaction",
     headers: satisfactionHeaders,
@@ -29,7 +29,7 @@ it("weights satisfaction and three fixed reviewer totals equally without treatin
     headers: monitoringHeaders,
     sourceName: "synthetic",
     issues: 0,
-    rows: ["A", "B", "C"].map((name) => [
+    rows: ["원장", "부원장", "평생교육사"].map((name) => [
       "time",
       "SYNTHETIC COURSE",
       "SYNTHETIC",
@@ -42,23 +42,23 @@ it("weights satisfaction and three fixed reviewer totals equally without treatin
       "",
     ]),
   };
-  expect(evaluationCourseScores(s, m, ["A", "B", "C"])[0]).toMatchObject({
+  expect(evaluationCourseScores(s, m)[0]).toMatchObject({
     satisfaction: 5,
     monitoring: 80,
     total: 90,
   });
   expect(
     evaluationCourseScores(s, { ...m, rows: m.rows.slice(0, 2) }, [
-      "A",
-      "B",
-      "C",
+      "원장",
+      "부원장",
+      "평생교육사",
     ])[0],
   ).toMatchObject({ monitoring: null, total: null });
   expect(
     evaluationCourseScores(s, { ...m, rows: [...m.rows, m.rows[0]] }, [
-      "A",
-      "B",
-      "C",
+      "원장",
+      "부원장",
+      "평생교육사",
     ])[0],
   ).toMatchObject({ monitoring: null, total: null });
 });

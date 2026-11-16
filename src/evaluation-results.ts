@@ -65,10 +65,26 @@ export function parseEvaluation(
     headers = table.shift();
   const expected =
     kind === "satisfaction" ? satisfactionHeaders : monitoringHeaders;
+  const rankColumn =
+    kind === "monitoring"
+      ? (headers?.findIndex((h) => /^(직급|직위|직책)$/.test(h.trim())) ?? -1)
+      : -1;
+  const indices = expected.map(
+    (h, i) =>
+      headers?.findIndex(
+        (actual) =>
+          norm(actual) === norm(h) ||
+          (kind === "monitoring" &&
+            i === 6 &&
+            rankColumn >= 0 &&
+            /^(모니터링자|평가자|성명|이름)$/.test(actual.trim())),
+      ) ?? -1,
+  );
   if (
     !headers ||
-    headers.length !== expected.length ||
-    headers.some((h, i) => norm(h) !== norm(expected[i]))
+    indices.some((i) => i < 0) ||
+    new Set(indices).size !== expected.length ||
+    headers.length !== expected.length + (rankColumn >= 0 ? 1 : 0)
   )
     throw Error(
       "선택한 조사와 결과 표의 열 제목이 다릅니다. 원본 표를 확인하세요.",
@@ -78,9 +94,12 @@ export function parseEvaluation(
     if (r.length > headers.length || r.length < headers.length - 1)
       throw Error("결과 표 열수가 다릅니다. 원본 TSV/CSV를 확인하세요.");
     if (r.length !== headers.length) issues++;
-    return Array.from({ length: headers.length }, (_, i) => r[i] || "");
+    const canonical = indices.map((i) => r[i] || "");
+    if (rankColumn >= 0) canonical.push(r[rankColumn] || "");
+    return canonical;
   });
-  return { kind, headers, rows, sourceName, issues };
+  const canonicalHeaders = [...expected, ...(rankColumn >= 0 ? ["직급"] : [])];
+  return { kind, headers: canonicalHeaders, rows, sourceName, issues };
 }
 export function evaluationSummary(data: EvaluationData) {
   const count = data.kind === "satisfaction" ? 6 : 10,
@@ -130,16 +149,4 @@ export function evaluationSummary(data: EvaluationData) {
       : null,
     invalid: scores.filter((r) => r.some((n) => n === null)).length,
   };
-}
-export function lockCommittee(
-  names: string[],
-): ReadonlyArray<{ id: string; label: string; name: string }> {
-  const clean = names.map((n) => n.trim());
-  if (clean.length !== 3 || clean.some((n) => !n) || new Set(clean).size !== 3)
-    throw Error("서로 다른 위원 3명을 지정하세요.");
-  return Object.freeze(
-    clean.map((name, i) =>
-      Object.freeze({ id: crypto.randomUUID(), label: `위원 ${i + 1}`, name }),
-    ),
-  );
 }

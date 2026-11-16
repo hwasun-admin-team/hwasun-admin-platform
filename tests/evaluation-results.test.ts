@@ -3,7 +3,6 @@ import {
   evaluationRows,
   parseEvaluation,
   evaluationSummary,
-  lockCommittee,
 } from "../src/evaluation-results";
 import {
   satisfactionHeaders,
@@ -80,18 +79,5 @@ describe("evaluation result contracts", () => {
   it("rejects malformed quotes and mismatched schemas", () => {
     expect(() => evaluationRows('a\tb\n1\t"bad')).toThrow();
     expect(() => parseEvaluation("x\ty", "satisfaction")).toThrow();
-  });
-  it("fixes three distinct committee slots with immutable identity", () => {
-    expect(() => lockCommittee(["same", "same", "other"])).toThrow();
-    const members = lockCommittee([
-      "SYNTHETIC A",
-      "SYNTHETIC B",
-      "SYNTHETIC C",
-    ]);
-    expect(members.map((m) => m.label)).toEqual(["위원 1", "위원 2", "위원 3"]);
-    expect(new Set(members.map((m) => m.id)).size).toBe(3);
-    expect(Object.isFrozen(members) && members.every(Object.isFrozen)).toBe(
-      true,
-    );
   });
 });
