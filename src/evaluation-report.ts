@@ -1,3 +1,8 @@
+import {
+  monitoringRank,
+  monitoringRanks,
+  normalizeMonitoringRank,
+} from "./evaluation-ranks";
 import { educationProgramTitle } from "./education-order";
 import { evaluationSummary, type EvaluationData } from "./evaluation-results";
 export type CourseScore = {
@@ -14,8 +19,9 @@ export type CourseScore = {
 export function evaluationCourseScores(
   satisfaction: EvaluationData | null,
   monitoring: EvaluationData | null,
-  committee: readonly string[],
+  sourceRanks: readonly string[] = monitoringRanks(monitoring),
 ) {
+  const ranks = [...new Set(sourceRanks.map(normalizeMonitoringRank))];
   const key = (v: string) =>
     educationProgramTitle(v).normalize("NFC").replace(/\s/g, "");
   const titles = new Map<string, string>();
@@ -34,17 +40,17 @@ export function evaluationCourseScores(
         ? s.totalMean / 6
         : null;
     const mr = monitoring?.rows.filter((r) => key(r[1]) === id) || [];
-    const members = committee.map((name) => {
-      const matches = mr.filter((r) => r[6] === name);
+    const members = ranks.map((rank) => {
+      const matches = mr.filter((r) => monitoringRank(monitoring!, r) === rank);
       if (!monitoring || matches.length !== 1) return null;
       const sum = evaluationSummary({ ...monitoring, rows: matches });
       return sum.complete === 1 ? sum.totalMean : null;
     });
     const monitored =
-      committee.length === 3 &&
+      ranks.length > 0 &&
       members.every((n) => n !== null) &&
-      mr.length === 3
-        ? (members as number[]).reduce((a, b) => a + b, 0) / 3
+      mr.length === ranks.length
+        ? (members as number[]).reduce((a, b) => a + b, 0) / ranks.length
         : null;
     return {
       key: id,
@@ -56,14 +62,13 @@ export function evaluationCourseScores(
       monitoring: monitored,
       total:
         sat !== null && monitored !== null ? sat * 10 + monitored / 2 : null,
-      issue:
-        committee.length !== 3
-          ? "위원 3명 대조 필요"
-          : mr.length !== 3 || members.some((n) => n === null)
-            ? "위원 누락·중복·점수 확인"
-            : sat === null
-              ? "만족도 점수 확인"
-              : "",
+      issue: !ranks.length
+        ? "파일 직급 확인 필요"
+        : mr.length !== ranks.length || members.some((n) => n === null)
+          ? "직급 누락·중복·점수 확인"
+          : sat === null
+            ? "만족도 점수 확인"
+            : "",
     };
   });
   return rows.sort(
