@@ -109,7 +109,7 @@ test("meeting agenda, A4 pair and one-package scan archive roundtrip", async ({
     ),
   ).toBe(false);
 });
-test("evaluation imports actual schema, keeps multiline responses and freezes term committee", async ({
+test("evaluation imports actual schema, keeps multiline responses and automatically groups file ranks and follows the selected tab", async ({
   page,
 }) => {
   await page.goto("/?view=evaluation-feedback", { waitUntil: "networkidle" });
@@ -148,10 +148,9 @@ test("evaluation imports actual schema, keeps multiline responses and freezes te
   await expect(page.locator(".ew-metrics")).toContainText("1건");
   await expect(page.locator(".ew-metrics")).toContainText("4.00");
   await page.locator("[data-ew-tab=monitoring]").click();
-  for (let i = 0; i < 3; i++)
-    await page.locator(`[data-ew-member="${i}"]`).fill("SYNTHETIC " + i);
-  await page.locator("#ew-lock").click();
-  await expect(page.locator("[data-ew-member]").first()).toBeDisabled();
+  await expect(page.locator("#ew-lock, [data-ew-member], #ew-report-mode")).toHaveCount(0);
+  await expect(page.locator(".ew-report-preview h2")).toContainText("중간 모니터링 점수");
+  await expect(page.locator("[data-ew-import=satisfaction]")).toHaveCount(0);
   const monitor = [
     "time",
     "SYNTHETIC COURSE",
@@ -159,7 +158,7 @@ test("evaluation imports actual schema, keeps multiline responses and freezes te
     "date",
     "7강",
     "5명",
-    "SYNTHETIC 0",
+    "(부원장) SYNTHETIC 0",
     ...Array(10).fill("8"),
     "없음",
     "synthetic note",
@@ -175,9 +174,19 @@ test("evaluation imports actual schema, keeps multiline responses and freezes te
     });
   await expect(page.locator(".ew-metrics")).toContainText("80.00");
   await page.locator("#ew-semester").selectOption("1");
-  await expect(page.locator("[data-ew-member]").first()).toBeEnabled();
+  await expect(page.locator(".ew-metrics")).toHaveCount(0);
+  await expect(page.locator(".ew-report-preview")).not.toContainText("SYNTHETIC COURSE");
   await page.locator("#ew-semester").selectOption("2");
-  await expect(page.locator("[data-ew-member]").first()).toBeDisabled();
+  await expect(page.locator(".ew-metrics")).toContainText("80.00");
+  await expect(page.locator(".ew-report-preview thead").first()).toContainText("부원장");
+  await expect(page.locator(".ew-report-preview tbody").first()).toContainText("80.0");
+  await page.locator("[data-ew-tab=combined]").click();
+  await expect(page.locator(".ew-report-preview h2")).toContainText("수업 평가 종합점수");
+  await expect(page.locator(".ew-report-preview tbody").first()).toContainText("80.0");
+  await expect(page.locator("[data-ew-import]")).toHaveCount(0);
+  await page.locator("[data-ew-tab=satisfaction]").click();
+  await expect(page.locator(".ew-report-preview h2")).toContainText("수업 만족도 조사");
+  await expect(page.locator(".ew-metrics")).toContainText("4.00");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth > innerWidth,
