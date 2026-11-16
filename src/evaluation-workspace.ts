@@ -1,3 +1,4 @@
+import { studentComments } from "./evaluation-student-comments";
 import {
   evaluationDonut,
   responseDistribution,
@@ -30,6 +31,7 @@ type Term = {
   monitoring: EvaluationData | null;
   links: Map<string, string>;
   comments: string;
+  commentsEdited: boolean;
   improvements: string;
   improvementNotes: Map<string, string>;
   improvementMappings: Map<string, string>;
@@ -39,6 +41,7 @@ type Term = {
 type Context = {
   key: string;
   programs: { id: string; data: OpsProgram }[] | null;
+  enrollments?: { data: {programId: string; learnerId: string; status: string} }[] | null;
   engagement: ReadonlyMap<string, string> | null;
 };
 const sources = {
@@ -86,6 +89,7 @@ export class EvaluationWorkspace {
         monitoring: null,
         links: new Map(),
         comments: "",
+        commentsEdited: false,
         improvements: "",
         improvementNotes: new Map(),
         improvementMappings: new Map(),
@@ -157,7 +161,7 @@ export class EvaluationWorkspace {
   }
   private intention(data: EvaluationData) {
     const i = data.headers.findIndex((h) => /^7\./.test(h));
-    return `<div class="ew-intention"><h3>다음 학기 재수강 의향</h3>${["그렇다", "아니다", "잘 모르겠다"].map((v) => `<span>${v} <b>${data.rows.filter((r) => r[i] === v).length}건</b></span>`).join("")}<p>재수강 의향은 5점 만족도 평균에 포함하지 않습니다.</p></div>`;
+    return `<div class="ew-intention"><h3>다음 학기 재수강 의향</h3>${["그렇다", "아니다", "잘 모르겠다"].map((v) => `<span>${v} <b>${data.rows.filter((r) => r[i] === v).length}건</b></span>`).join("")}</div>`;
   }
   private monitoring() {
     const s = this.state(),
@@ -228,7 +232,7 @@ export class EvaluationWorkspace {
       })
       .join(
         "",
-      )}</tbody></table><p class="ew-environment-basis">11번 교육환경 응답 ${summary.answered}건 기준 · 무응답 ${summary.blank}건 제외 · 복수선택으로 비율 합계는 100%를 넘을 수 있음. 응답 행 기준이며 동일인 반복 제출은 별도 확인. 개선 내용·자동 분류는 검토안.</p>${state.improvements ? `<p class="ew-followup-note">${esc(state.improvements)}</p>` : ""}`;
+      )}</tbody></table><p class="ew-environment-basis">11번 교육환경 응답 ${summary.answered}건 기준 · 무응답 ${summary.blank}건 제외 · 복수선택으로 비율 합계는 100%를 넘을 수 있음.</p>${state.improvements ? `<p class="ew-followup-note">${esc(state.improvements)}</p>` : ""}`;
   }
   private improvementEditor() {
     const state = this.state(),
@@ -257,6 +261,51 @@ export class EvaluationWorkspace {
         paper.dataset.fitScale = ratio.toFixed(3);
       });
   }
+  private population(course?: string) {
+    const context = this.getContext(), [year, semester] = this.term.split("-").map(Number);
+    if (!context.programs || !context.enrollments) return null;
+    const ids = new Set(context.programs.filter((p) => p.data.academicYear === year && p.data.semester === semester && (!course || p.id === this.state().links.get(course))).map((p) => p.id));
+    if (course && !this.state().links.has(course)) return null;
+    return new Set(context.enrollments.filter((e) => e.data.status === "active" && ids.has(e.data.programId)).map((e) => e.data.learnerId)).size;
+  }
+  private coverage(title: string, count: number) {
+    const course = [...this.state().links.keys()].find((c) => educationProgramTitle(c) === title) || title;
+    const actual = this.population(course), target = actual ?? 7;
+    const rate = target > 0 ? count/target*100 : null;
+    const label = String(target);
+    return {target, actual, rate, text: count + "/" + label + " · " + (rate === null ? "—" : rate.toFixed(1)+"%")};
+  }
+  private responseOpportunitySummary() {
+    const data = this.state().satisfaction;
+    const courses = data ? evaluationSummary(data).courses : [];
+    const counts = courses.map((course) => this.population(course));
+    const target = counts.reduce<number>((sum,count)=>sum+(count ?? 7),0);
+    const received = data?.rows.length ?? 0;
+    return "응답 대상 " + target + "건 중 " + received + "건 수집 · " + (target ? (received/target*100).toFixed(1)+"%" : "산출 대기");
+  }
+
+  private populationLinks() {
+    const data = this.state().satisfaction;
+    if (!data) return "";
+    const [year, semester] = this.term.split("-").map(Number);
+    const programs = (this.getContext().programs || []).filter((p) => p.data.academicYear === year && p.data.semester === semester).sort(compareEducationPrograms);
+    return `<details><summary>과목별 실제 배정 인원 연결</summary><p>원본 과목을 실제 교육과정에 연결하면 현재 활성 배정의 교육생 ID를 중복 없이 집계합니다.</p>${evaluationSummary(data).courses.map((course) => `<label>${esc(course)}<select data-ew-link="${esc(course)}"><option value="">과목 연결 필요</option>${programs.map((p) => `<option value="${esc(p.id)}" ${this.state().links.get(course) === p.id ? "selected" : ""}>${esc(educationProgramTitle(p.data.title))}</option>`).join("")}</select></label>`).join("")}</details>`;
+  }
+  private satisfactionFollowups() {
+    const data = this.state().satisfaction;
+    const sections = [
+      {title:"재수강 의향 확인 과목", index:12, include:(v:string) => ["아니다", "잘 모르겠다"].includes(v)},
+      {title:"개선 희망 항목별 해당 과목", index:10, include:(v:string) => !!v && !/^(특별히\s*없다|없음|해당\s*없음|미입력)$/.test(v)},
+    ];
+    return `<div class="ew-chart-grid ew-followup-courses">${sections.map((section) => {
+      const items = responseDistribution(data,section.index).filter((o) => section.include(o.label)).sort((a,b) => b.count-a.count || a.label.localeCompare(b.label,"ko"));
+      return `<section><h3>${section.title}</h3>${items.length ? items.map((item) => {
+        const courses = new Map<string,number>();
+        for(const row of data?.rows || []) if(row[section.index]?.trim() === item.label) { const title=educationProgramTitle(row[1]); courses.set(title,(courses.get(title)||0)+1); }
+        return `<p><b>${esc(item.label)}</b> · ${[...courses].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],"ko")).map(([name,count])=>esc(name)+" "+count+"건").join(", ")}</p>`;
+      }).join("") : "<p>해당 응답 없음</p>"}</section>`;
+    }).join("")}</div>`;
+  }
   private reportCharts(mode: string) {
     const state = this.state();
     if (mode === "monitoring") {
@@ -274,7 +323,7 @@ export class EvaluationWorkspace {
     }
     if (mode === "satisfaction") {
       const data = state.satisfaction;
-      return `<section class="ew-satisfaction-charts"><p class="ew-response-total">총 응답 <b>${data?.rows.length ?? 0}건</b> · 응답 과목 ${data ? evaluationSummary(data).courses.length : 0}개 · 무기명 과목별 응답으로 고유 응답인원은 확인할 수 없습니다.</p><div class="ew-chart-grid">${evaluationDonut("응답 연령대", responseDistribution(data, 3), "총 응답")}${evaluationDonut("응답 성별", responseDistribution(data, 2), "총 응답")}</div></section>`;
+      return `<section class="ew-satisfaction-charts"><p class="ew-response-total">전체 모집단 <b>${this.population() === null ? "조회 전" : this.population() + "명"}</b> · ${this.responseOpportunitySummary()} · 응답 과목 ${data ? evaluationSummary(data).courses.length : 0}개 · 무기명 과목별 응답으로 고유 응답인원은 확인할 수 없습니다.</p><div class="ew-chart-grid">${evaluationDonut("응답 연령대", responseDistribution(data, 3), "총 응답")}${evaluationDonut("응답 성별", responseDistribution(data, 2).sort((a,b) => b.count-a.count || a.label.localeCompare(b.label,"ko")), "총 응답")}</div><div class="ew-chart-grid">${evaluationDonut("재수강 의향", responseDistribution(data, 12), "총 응답")}${evaluationDonut("수업 개선 희망 항목", responseDistribution(data, 10).sort((a,b) => b.count-a.count || a.label.localeCompare(b.label,"ko")), "총 응답")}</div>${this.satisfactionFollowups()}</section>`;
     }
     return "";
   }
@@ -292,12 +341,12 @@ export class EvaluationWorkspace {
         ((mode === "monitoring"
           ? b.monitoring
           : mode === "satisfaction"
-            ? b.satisfaction
+            ? b.fullMean
             : b.total) ?? -1) -
           ((mode === "monitoring"
             ? a.monitoring
             : mode === "satisfaction"
-              ? a.satisfaction
+              ? a.fullMean
               : a.total) ?? -1) || a.title.localeCompare(b.title, "ko"),
     );
     const title =
@@ -311,12 +360,12 @@ export class EvaluationWorkspace {
         mode === "monitoring"
           ? 4 + ranks.length
           : mode === "satisfaction"
-            ? 10
+            ? 12
             : 6;
     return Array.from(
       { length: 1 },
       (_, page) =>
-        `<article class="ew-report-paper ${mode === "combined" ? "ew-combined-paper" : ""}"><div class="ew-paper-content"><h2>${esc(this.term.replace("-", "년 "))}학기 ${title}</h2><p class="ew-report-period">조사 기간: ${esc(mode === "satisfaction" ? state.start || "미지정" : state.monitoringStart || "미지정")} ~ ${esc(mode === "monitoring" ? state.monitoringEnd || "미지정" : state.end || "미지정")}</p><table><thead>${mode === "monitoring" ? "<tr><th>순위</th><th>구분</th>" + ranks.map((rank) => "<th>" + esc(rank) + "<br>종합점수</th>").join("") + "<th>합계</th><th>평균점수</th></tr>" : mode === "satisfaction" ? "<tr><th>연번</th><th>수업명</th><th>응답</th>" + Array.from({ length: 6 }, (_, i) => "<th>" + (i + 1) + "번<br>" + satisfactionKeywords[i] + "</th>").join("") + "<th>전체<br>평균</th></tr>" : '<tr><th>연번</th><th>구분</th><th>교육생 만족도<br>(100점 환산)×50%</th><th>중간 모니터링<br>점수×50%</th><th class="ew-total">총점</th><th>대조</th></tr>'}</thead><tbody>${
+        `<article class="ew-report-paper ${mode === "combined" ? "ew-combined-paper" : mode === "satisfaction" ? "ew-satisfaction-paper" : ""}"><div class="ew-paper-content"><h2>${esc(this.term.replace("-", "년 "))}학기 ${title}</h2><p class="ew-report-period">조사 기간: ${esc(mode === "satisfaction" ? state.start || "미지정" : state.monitoringStart || "미지정")} ~ ${esc(mode === "monitoring" ? state.monitoringEnd || "미지정" : state.end || "미지정")}</p><table><thead>${mode === "monitoring" ? "<tr><th>순위</th><th>구분</th>" + ranks.map((rank) => "<th>" + esc(rank) + "<br>종합점수</th>").join("") + "<th>합계</th><th>평균점수</th></tr>" : mode === "satisfaction" ? "<tr><th>연번</th><th>수업명</th><th>응답/<br>배정인원</th><th>응답률</th>" + Array.from({ length: 6 }, (_, i) => "<th>" + (i + 1) + "번<br>" + (i === 5 ? "전반적<br>만족도" : i === 3 ? "실생활<br>도움도" : satisfactionKeywords[i]) + "</th>").join("") + "<th>전체<br>평균</th><th>절사평균<br>적용값</th></tr>" : '<tr><th>연번</th><th>구분</th><th>교육생 만족도<br>(100점 환산)<br>×50%</th><th>중간 모니터링<br>점수×50%</th><th class="ew-total">총점</th><th class="ew-response-status-heading">비고</th></tr>'}</thead><tbody>${
           rows
             .slice(0)
             .map(
@@ -337,8 +386,8 @@ export class EvaluationWorkspace {
                       score(r.monitoring) +
                       "</td>"
                     : mode === "satisfaction"
-                      ? "<td>" +
-                        r.responses +
+                      ? "<td>" + r.responses + "/" +
+                        (this.population([...this.state().links.keys()].find((course) => educationProgramTitle(course) === r.title) || r.title) ?? 7) + "</td><td>" + (this.coverage(r.title,r.responses).rate?.toFixed(1) ?? "—") + "%" +
                         "</td>" +
                         Array.from(
                           { length: 6 },
@@ -346,34 +395,32 @@ export class EvaluationWorkspace {
                             "<td>" + score(r.questions[j] ?? null, 2) + "</td>",
                         ).join("") +
                         '<td class="ew-score">' +
-                        score(r.satisfaction, 2) +
-                        "</td>"
+                        score(r.fullMean, 2) + "</td><td>" + (r.satisfaction === null ? "" : score(r.satisfaction,2)) + "</td>"
                       : "<td>" +
                         score(
-                          r.satisfaction === null ? null : r.satisfaction * 10,
+                          r.fullMean === null ? null : r.fullMean * 10,
                         ) +
                         "</td><td>" +
                         score(r.monitoring === null ? null : r.monitoring / 2) +
                         '</td><td class="ew-total">' +
                         score(r.total) +
                         '</td><td class="ew-report-issue">' +
-                        esc(r.issue || "대조") +
                         "</td>"
                 }</tr>`,
             )
             .join("") ||
           `<tr><td colspan="${columns}">원본 결과를 가져오면 점수를 표시합니다.</td></tr>`
-        }</tbody></table>${mode === "combined" ? `<section class="ew-report-notes"><h3>* 기타 의견 요약</h3><p>${esc(state.comments || "주요 의견을 검토 후 작성하세요.")}</p><h3>* 수업 종합 평가에 따른 다음 학기 개선사항 · 공통 개선과제</h3>${this.improvementTable()}</section>` : mode === "satisfaction" ? '<p class="ew-report-note">1~6번 각 5점 · 재수강 의향(7번)은 평균에 포함하지 않습니다. 문항은 해당 학기 원본 기준입니다. 개별 응답·전체 의견은 결과 상세에서 확인합니다.</p>' : ""}${this.reportCharts(mode)}<footer>검토용 초안 · 파일 직급별 자동 집계 · 파일에 없는 직급의 응답 여부는 확인할 수 없습니다 · 누락·중복은 0점으로 계산하지 않습니다. 자료 간 과목명 대조 기준이며 운영 과목 ID 확정 전입니다.</footer></div></article>`,
+        }</tbody></table>${mode !== "monitoring" ? '<p class="ew-report-note ew-status-legend">*전체 평균은 모든 완결 응답자의 1~6번 평균입니다.<br>*절사평균 적용값은 유효 3명 이상일 때 최고·최저 각 1건을 제외한 값입니다.</p>' : ""}${mode === "combined" ? `<section class="ew-report-notes"><h3>* 학생 기타의견</h3><p>${esc((state.commentsEdited ? state.comments : studentComments(state.satisfaction)) || "학생 기타의견 없음")}</p><h3>* 수업 종합 평가에 따른 다음 학기 개선사항 · 공통 개선과제</h3>${this.improvementTable()}</section>` : ""}${this.reportCharts(mode)}</div></article>`,
     ).join("");
   }
   private reportView() {
     const state = this.state();
-    return `<section class="ew-card"><h2>${this.tab === "monitoring" ? "중간 모니터링" : this.tab === "satisfaction" ? "만족도 과목별 평균" : "수업 평가 종합점수"} · A4 결과표</h2><div class="ew-toolbar"><button id="ew-report-print">현재 결과표 A4 인쇄</button></div><p>종합점수 = 만족도 평균÷5×100×50% + 파일 직급별 모니터링 평균×50%. ​각 결과표는 점수·그래프·개선과제를 A4 한 페이지에 맞춰 자동 축소합니다. 원본과 실제 문항은 학기별로 보존합니다.</p>${this.tab === "combined" ? `<div class="ew-grid"><label>기타 의견 요약<textarea id="ew-report-comments" rows="3" maxlength="350">${esc(state.comments)}</textarea></label><label>추가 후속 조치<textarea id="ew-report-improvements" rows="3" maxlength="500">${esc(state.improvements)}</textarea></label></div>${this.improvementEditor()}` : this.tab === "monitoring" ? this.improvementEditor() : ""}<div class="ew-report-preview">${this.reportPaper()}</div></section>`;
+    return `<section class="ew-card"><h2>${this.tab === "monitoring" ? "중간 모니터링" : this.tab === "satisfaction" ? "만족도 과목별 평균" : "수업 평가 종합점수"} · A4 결과표</h2><div class="ew-toolbar"><button id="ew-report-print">현재 결과표 A4 인쇄</button></div><p>유효 3명 이상은 최고·최저 각 1건 제외, 1~2명은 전체 응답 평균을 적용합니다. 종합점수 = 만족도 전체 평균÷5×100×50% + 파일 직급별 모니터링 평균×50%. ​각 결과표는 점수·그래프·개선과제를 A4 한 페이지에 맞춰 자동 축소합니다. 원본과 실제 문항은 학기별로 보존합니다.</p>${this.tab === "combined" ? `<div class="ew-grid"><label>기타 의견 요약<textarea id="ew-report-comments" rows="5">${esc(state.commentsEdited ? state.comments : studentComments(state.satisfaction))}</textarea></label><label>추가 후속 조치<textarea id="ew-report-improvements" rows="3" maxlength="500">${esc(state.improvements)}</textarea></label></div>${this.improvementEditor()}` : this.tab === "monitoring" ? this.improvementEditor() : ""}<div class="ew-report-preview">${this.reportPaper()}</div></section>`;
   }
   private render() {
     if (!this.root) return;
     const s = this.state();
-    this.root.innerHTML = `<header><p class="eyebrow">평가·성과</p><h1>만족도·모니터링</h1><p>학기별 문항·대상·기간·결과·개선과제를 연결합니다.</p></header><p class="ew-notice">구성 초안 · 파일과 설정은 현재 창에서만 유지됩니다. 함께배움 팝업·응시 강제·서버 저장은 아직 적용하지 않았습니다.</p><div class="ew-toolbar"><label>학년도<input id="ew-year" type="number" min="2020" max="2200" value="${this.term.split("-")[0]}"></label><label>학기<select id="ew-semester"><option value="1" ${this.term.endsWith("-1") ? "selected" : ""}>1학기</option><option value="2" ${this.term.endsWith("-2") ? "selected" : ""}>2학기</option></select></label><button data-ew-tab="satisfaction" aria-pressed="${this.tab === "satisfaction"}">만족도 조사</button><button data-ew-tab="monitoring" aria-pressed="${this.tab === "monitoring"}">중간 모니터링</button><button data-ew-tab="combined" aria-pressed="${this.tab === "combined"}">종합점수</button></div><p role="status">${esc(this.message)}</p>${this.reportView()}${this.tab === "satisfaction" ? `<section class="ew-card"><h2>응시 기간·필수 참여 안내</h2><div class="ew-grid"><label>시작일시(한국 시간)<input id="ew-start" type="datetime-local" value="${esc(s.start)}"></label><label>종료일시(한국 시간)<input id="ew-end" type="datetime-local" value="${esc(s.end)}"></label></div><p>대상은 학기의 확정 수강 교육생·과목입니다. 기간 중 함께배움 앱 접속 시 미응시 과목을 안내하고, 과목마다 한 번 응시하도록 구성합니다. 도움을 받아 응시할 수 있도록 지원 응시도 구분합니다.</p><p>응시 완료 여부와 익명 응답 내용은 분리 보관합니다. 관리자는 미응시 대상을 확인하되, 개인 이름으로 응답 내용을 찾는 기능은 제공하지 않는 구조입니다.</p><button id="ew-popup">함께배움 필수응시 팝업 미리보기</button><button disabled>기간 지정·필수응시 적용 · 함께배움 연동 준비</button><p>기존 익명 응답은 교육생 불변 ID가 없어 미응시자·중복 응시를 임의 추정하지 않습니다.</p></section>${this.questions("satisfaction")}${this.importPanel("satisfaction")}${this.report("satisfaction")}` : this.tab === "monitoring" ? this.monitoring() : ""}<div class="ew-print-output"></div>${this.popup ? `<div class="ew-overlay"><section role="dialog" aria-modal="true" aria-labelledby="ew-popup-title"><p>함께배움 안내 · 관리자 미리보기</p><h2 id="ew-popup-title">이번 학기 수업은 어땠나요?</h2><p>아직 참여하지 않은 수업 만족도 조사가 있어요.</p><p>${this.term.replace("-", "년 ")}학기 · ${esc(s.start || "시작일 미정")} ~ ${esc(s.end || "종료일 미정")}</p><p>수강 중인 과목별로 한 번씩 참여해 주세요. 응시가 어려우면 직원에게 도움을 요청할 수 있어요.</p><button disabled>내 미응시 과목 확인 · 연동 후 활성화</button><button id="ew-close">관리자 미리보기 닫기</button></section></div>` : ""}`;
+    this.root.innerHTML = `<header><p class="eyebrow">평가·성과</p><h1>만족도·모니터링</h1><p>학기별 문항·대상·기간·결과·개선과제를 연결합니다.</p></header><p class="ew-notice">구성 초안 · 파일과 설정은 현재 창에서만 유지됩니다. 함께배움 팝업·응시 강제·서버 저장은 아직 적용하지 않았습니다.</p><div class="ew-toolbar"><label>학년도<input id="ew-year" type="number" min="2020" max="2200" value="${this.term.split("-")[0]}"></label><label>학기<select id="ew-semester"><option value="1" ${this.term.endsWith("-1") ? "selected" : ""}>1학기</option><option value="2" ${this.term.endsWith("-2") ? "selected" : ""}>2학기</option></select></label><button data-ew-tab="satisfaction" aria-pressed="${this.tab === "satisfaction"}">만족도 조사</button><button data-ew-tab="monitoring" aria-pressed="${this.tab === "monitoring"}">중간 모니터링</button><button data-ew-tab="combined" aria-pressed="${this.tab === "combined"}">종합점수</button></div><p role="status">${esc(this.message)}</p>${this.reportView()}${this.tab === "satisfaction" ? `<section class="ew-card"><h2>응시 기간·필수 참여 안내</h2><div class="ew-grid"><label>시작일시(한국 시간)<input id="ew-start" type="datetime-local" value="${esc(s.start)}"></label><label>종료일시(한국 시간)<input id="ew-end" type="datetime-local" value="${esc(s.end)}"></label></div><p>대상은 학기의 확정 수강 교육생·과목입니다. 기간 중 함께배움 앱 접속 시 미응시 과목을 안내하고, 과목마다 한 번 응시하도록 구성합니다. 도움을 받아 응시할 수 있도록 지원 응시도 구분합니다.</p><p>응시 완료 여부와 익명 응답 내용은 분리 보관합니다. 관리자는 미응시 대상을 확인하되, 개인 이름으로 응답 내용을 찾는 기능은 제공하지 않는 구조입니다.</p><button id="ew-popup">함께배움 필수응시 팝업 미리보기</button><button disabled>기간 지정·필수응시 적용 · 함께배움 연동 준비</button><p>기존 익명 응답은 교육생 불변 ID가 없어 미응시자·중복 응시를 임의 추정하지 않습니다.</p></section>${this.questions("satisfaction")}${this.importPanel("satisfaction")}${this.populationLinks()}${this.report("satisfaction")}` : this.tab === "monitoring" ? this.monitoring() : ""}<div class="ew-print-output"></div>${this.popup ? `<div class="ew-overlay"><section role="dialog" aria-modal="true" aria-labelledby="ew-popup-title"><p>함께배움 안내 · 관리자 미리보기</p><h2 id="ew-popup-title">이번 학기 수업은 어땠나요?</h2><p>아직 참여하지 않은 수업 만족도 조사가 있어요.</p><p>${this.term.replace("-", "년 ")}학기 · ${esc(s.start || "시작일 미정")} ~ ${esc(s.end || "종료일 미정")}</p><p>수강 중인 과목별로 한 번씩 참여해 주세요. 응시가 어려우면 직원에게 도움을 요청할 수 있어요.</p><button disabled>내 미응시 과목 확인 · 연동 후 활성화</button><button id="ew-close">관리자 미리보기 닫기</button></section></div>` : ""}`;
     this.bind();
     this.fitReports();
   }
@@ -392,6 +439,7 @@ export class EvaluationWorkspace {
         .querySelector<HTMLTextAreaElement>(`#${id}`)
         ?.addEventListener("input", (e) => {
           this.state()[key] = (e.target as HTMLTextAreaElement).value;
+          if (key === "comments") this.state().commentsEdited = true;
           this.dirty = true;
           root.querySelector(".ew-report-preview")!.innerHTML =
             this.reportPaper();

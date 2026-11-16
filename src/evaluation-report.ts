@@ -10,6 +10,9 @@ export type CourseScore = {
   title: string;
   responses: number;
   satisfaction: number | null;
+  fullMean: number | null;
+  validResponses: number;
+  trimmed: number | null;
   questions: (number | null)[];
   members: (number | null)[];
   monitoring: number | null;
@@ -35,10 +38,13 @@ export function evaluationCourseScores(
           rows: satisfaction.rows.filter((r) => key(r[1]) === id),
         })
       : null;
-    const sat =
-      s && s.complete === s.responses && s.responses > 0 && s.totalMean !== null
-        ? s.totalMean / 6
-        : null;
+    const complete = (satisfaction?.rows.filter((r) => key(r[1]) === id) || []).map((r) => {
+      const values = Array.from({length:6},(_,i) => r[4+i]?.trim() || "");
+      return values.every((v) => v !== "" && Number.isInteger(Number(v)) && Number(v)>=1 && Number(v)<=5) ? values.reduce((sum,v)=>sum+Number(v),0)/6 : null;
+    }).filter((v):v is number => v !== null).sort((a,b)=>a-b);
+    const fullMean = complete.length ? complete.reduce((a,b)=>a+b,0)/complete.length : null;
+    const trimmed = complete.length >= 3 ? complete.slice(1,-1).reduce((a,b)=>a+b,0)/(complete.length-2) : null;
+    const sat = trimmed ?? fullMean;
     const mr = monitoring?.rows.filter((r) => key(r[1]) === id) || [];
     const members = ranks.map((rank) => {
       const matches = mr.filter((r) => monitoringRank(monitoring!, r) === rank);
@@ -57,11 +63,14 @@ export function evaluationCourseScores(
       title,
       responses: s?.responses || 0,
       satisfaction: sat,
+      fullMean,
+      validResponses: complete.length,
+      trimmed,
       questions: s?.questions.map((q) => q.mean) || [],
       members,
       monitoring: monitored,
       total:
-        sat !== null && monitored !== null ? sat * 10 + monitored / 2 : null,
+        fullMean !== null && monitored !== null ? fullMean * 10 + monitored / 2 : null,
       issue: !ranks.length
         ? "파일 직급 확인 필요"
         : mr.length !== ranks.length || members.some((n) => n === null)
