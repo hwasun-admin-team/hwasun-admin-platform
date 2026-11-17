@@ -210,8 +210,19 @@ test("attendance empty cells, separate legend and landscape kiosk fit", async ({
   await expect(select.locator("..").locator(".ap-print-mark")).toHaveText("/");
   await page.getByRole("button", { name: "기관 입·퇴실", exact: true }).click();
   await page.locator("#ap-tablet").click();
-  const b = await page.locator(".ap-welcome-brand").boundingBox();
+  const banner = page.locator(".ap-welcome-banner");
+  const mascot = banner.locator(".ap-turtle");
+  await expect(banner).toBeVisible();
+  await expect(mascot).toBeVisible();
+  await expect(mascot.locator("img")).toBeVisible();
+  await expect.poll(() => mascot.locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  const b = await banner.boundingBox();
   expect(b!.height).toBeLessThanOrEqual(221);
+  const mascotBox = await mascot.boundingBox();
+  expect(mascotBox!.x).toBeGreaterThanOrEqual(b!.x);
+  expect(mascotBox!.y).toBeGreaterThanOrEqual(b!.y);
+  expect(mascotBox!.x + mascotBox!.width).toBeLessThanOrEqual(b!.x + b!.width);
+  expect(mascotBox!.y + mascotBox!.height).toBeLessThanOrEqual(b!.y + b!.height);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth > innerWidth,
