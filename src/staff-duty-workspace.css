@@ -312,3 +312,14 @@
 .duty-planner .dp-card-child-title:hover { background:#eef5eb; }
 .duty-planner .dp-card-child-title:focus-visible { outline:2px solid #356794; outline-offset:1px; background:#f1f7ef; }
 .duty-planner .dp-child-inline-input { min-height:42px; font-size:11px; line-height:1.65; }
+
+/* Filters change only the current view; the plan and its layout stay intact. */
+.duty-planner .dp-filter-summary-bar { display:flex; align-items:center; gap:12px; justify-content:space-between; margin:1px 0 12px; padding:9px 11px; border:1px solid #dbe5db; border-radius:7px; background:#f7faf5; }
+.duty-planner #dp-filter-summary { display:flex; align-items:center; flex-wrap:wrap; min-width:0; gap:5px 8px; margin:0; color:#657c66; font-size:11px; }
+.duty-planner #dp-filter-summary strong { color:#4b6c50; font-weight:600; }
+.duty-planner .dp-filter-chip { max-width:100%; padding:2px 7px; border-radius:4px; background:#eaf1e5; color:#51704e; overflow-wrap:anywhere; }
+.duty-planner #dp-filter-result-count { font-size:10px; color:#738372; }
+.duty-planner #dp-filter-reset { flex:0 0 auto; min-height:32px; padding:5px 10px; border:1px solid #c9d9c6; border-radius:5px; color:#456c49; background:#fff; font-size:11px; white-space:nowrap; }
+.duty-planner #dp-filter-reset:disabled { color:#8b9888; border-color:#e0e7dd; background:#f5f8f2; cursor:default; }
+.duty-planner #dp-filter-reset:focus-visible { outline:3px solid #356794; outline-offset:2px; }
+@media(max-width:760px) { .duty-planner .dp-filter-summary-bar { align-items:flex-start; flex-wrap:wrap; gap:8px; }.duty-planner #dp-filter-summary { flex-basis:100%; }.duty-planner #dp-filter-reset { margin-left:auto; min-height:36px; } }
