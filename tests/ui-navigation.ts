@@ -1,5 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 export async function goTo(page: Page, name: string) {
+  const target = `[data-go=${JSON.stringify(name)}]`;
+  // Session rechecks hide navigation until the permitted shell is ready.
+  await expect(page.locator(`${target}:visible, #workspace-route:visible, #admin-menu-search:visible`).first()).toBeVisible();
   const mobile = page.locator("#workspace-route");
   if (await mobile.isVisible()) {
     await mobile.selectOption(name);
@@ -9,7 +12,6 @@ export async function goTo(page: Page, name: string) {
 
   // Prefer a control already visible to the user. The first data-go match may
   // now live inside the collapsed legacy-workflow menu.
-  const target = `[data-go=${JSON.stringify(name)}]`;
   const visible = page.locator(`${target}:visible`).first();
   if (await visible.isVisible()) {
     await visible.click();
