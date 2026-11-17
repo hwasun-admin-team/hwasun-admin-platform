@@ -215,3 +215,17 @@
 
 .oe-program-table .oe-room-column{white-space:normal!important;width:5.2rem;min-width:5.2rem;}
 .oe-room-name{white-space:nowrap;}.oe-venue-name{display:block;width:6rem;white-space:normal;overflow-wrap:anywhere;}
+
+/* Enrollment feedback: legible time ranges and institution confirmation form. */
+.ed-timetable .ed-time-head small{display:block;font-size:.8rem;line-height:1.5;font-weight:700;white-space:normal;}
+.ed-confirm h3{font-size:1.65rem;line-height:1.4;margin:.5rem 0 1.25rem;font-weight:800;}
+.ed-confirm table th{font-size:1.05rem;font-weight:800;color:#143e35;background:#e4eee9;}
+.ed-confirm table td{font-size:1rem;color:#163e35;}
+.ed-signature{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 2rem;margin:1rem 0;}
+.enrollment-draft .ed-signature label{display:flex;flex-direction:row;align-items:center;gap:.7rem;}
+.ed-signature input{width:10rem;min-width:0;}
+.ed-signature p{margin:0;}
+.ed-confirm .ed-addressee{font-size:1.2rem;font-weight:750;margin:1.4rem 0 .7rem;}
+.ed-institution{text-align:center;margin:.8rem 0;}
+.ed-institution img{width:240px;max-width:70%;height:auto;object-fit:contain;}
+@media(max-width:550px){.ed-timetable .ed-time-head small{display:block;font-size:.8rem;overflow-wrap:normal;}.ed-confirm h3{font-size:1.35rem;}.ed-confirm table th,.ed-confirm table td{font-size:.9rem;}.ed-signature{gap:.7rem;}}
