@@ -53,6 +53,10 @@ test("enrollment excludes lectures and sorts self help last in each day and time
   await expect(
     page.locator(".ed-time-head").filter({ hasText: "오전" }),
   ).toHaveCount(1);
+  await expect(page.locator('.ed-time-head small')).toHaveText(['10:00 ~ 11:30','13:30 ~ 15:00','15:10 ~ 15:50']);
+  const timeStyle = await page.locator('.ed-time-head small').first().evaluate(e=>({size:getComputedStyle(e).fontSize,display:getComputedStyle(e).display}));
+  expect(parseFloat(timeStyle.size)).toBeGreaterThanOrEqual(12);
+  expect(timeStyle.display).not.toBe('none');
   const cell = page.locator(".ed-course-cell").first();
   const titles = await cell.locator("button strong").allTextContents();
   expect(titles.at(-1)).toContain("자조");
@@ -70,6 +74,27 @@ test("enrollment excludes lectures and sorts self help last in each day and time
       () => document.documentElement.scrollWidth > innerWidth,
     ),
   ).toBe(false);
+});
+test("confirmation date stays editable and support choices use compact columns", async ({page}, info) => {
+  await page.goto('/?view=education-enrollments', {waitUntil:'networkidle'});
+  await page.getByRole('tab', {name:'신청확인서',exact:true}).click();
+  const date=page.getByLabel('확인일',{exact:true});
+  expect(await date.inputValue()).toBe(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
+  await date.fill('2026-11-15');
+  await page.getByRole('tab',{name:'교육생 신청 화면',exact:true}).click();
+  await page.getByRole('tab',{name:'신청확인서',exact:true}).click();
+  await expect(date).toHaveValue('2026-11-15');
+  await expect(page.locator('.ed-addressee')).toHaveText('화순장애인평생교육원장 귀하');
+  expect(await page.locator('.ed-institution img').evaluate(e=>(e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await page.locator('.ed-confirm').screenshot({path:'test-results/education-review/confirmation-'+info.project.name+'.png'});
+  await page.goto('/?view=education-support', {waitUntil:'networkidle'});
+  const columns=await page.locator('#support-plan fieldset').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length);
+  expect(columns).toBe(info.project.name==='desktop'?3:1);
+  const first=page.locator('#sp-none');
+  await first.check();
+  await page.locator('[data-sp-item]').first().check();
+  await expect(first).not.toBeChecked();
+  await page.locator('#support-plan fieldset').screenshot({path:'test-results/education-review/support-'+info.project.name+'.png'});
 });
 test("room timetable has one header row and controls share the filter row", async ({
   page,
@@ -136,4 +161,36 @@ test("official composer drafts, copies and imports without carrying official num
       () => document.documentElement.scrollWidth > innerWidth,
     ),
   ).toBe(false);
+});
+
+test('recognition draft and horizontal kiosk keep completion separate from accreditation',async({page},info)=>{
+ await page.goto('/?view=education-recognition',{waitUntil:'networkidle'});
+ await expect(page.getByRole('heading',{name:'학력인정',exact:true})).toBeVisible();
+ await expect(page.locator('.ar-cards')).toContainText('720시간');
+ await expect(page.locator('.ar-cards')).toContainText('1,350시간');
+ await expect(page.locator('.ar-workspace .ap-notice')).toContainText('60%');
+ await expect(page.locator('.admin-tabs').getByRole('button',{name:'학력인정',exact:true})).toBeVisible();
+ await page.locator('.ar-workspace').screenshot({path:'test-results/education-review/recognition-'+info.project.name+'.png'});
+ await page.goto('/?view=education-attendance',{waitUntil:'networkidle'});
+ await page.getByRole('button',{name:'기관 입·퇴실',exact:true}).click();
+ await expect(page.locator('.ap-welcome-banner')).toContainText('미래를 함께 그려보아요');
+ await expect(page.locator('.ap-turtle')).toHaveCSS('overflow','hidden');
+ await page.locator('.ap-welcome-banner').screenshot({path:'test-results/education-review/kiosk-banner-'+info.project.name+'.png'});
+ await page.getByRole('button',{name:'통계 설계',exact:true}).click();
+ await expect(page.locator('#attendance-plan')).toContainText('출석률 60% 이상');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+});
+
+test('education order and instructor payment documents are visible',async({page},info)=>{
+ await page.goto('/?view=education-recognition',{waitUntil:'networkidle'});
+ await expect(page.locator('.admin-tabs button')).toHaveText(['학사일정','월중행사표','시간표','출결','교육과정','수강배정','교육일지','학력인정','급간식 기록']);
+ await page.goto('/?view=finance-instructor-pay',{waitUntil:'networkidle'});
+ await expect(page.locator('.id-documents article')).toHaveCount(6);
+ await expect(page.locator('.id-documents h3')).toHaveText(['강사계약서','개인정보 수집·이용 동의서','신분증 사본','통장사본','주민등록초본','서류 검토 흐름']);
+ await expect(page.locator('.id-status')).toHaveCount(5);
+ await expect(page.locator('#instructor-payment-workspace [role=status]')).toContainText('로그인과 강사 업무 권한');
+ await expect(page.locator('.id-documents button:enabled')).toHaveCount(0);
+ await expect(page.locator('.id-workspace')).toContainText('실제 출강·교육일지');
+ await page.locator('.id-workspace').screenshot({path:'test-results/education-review/payment-documents-'+info.project.name+'.png'});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
 });

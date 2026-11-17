@@ -1,0 +1,237 @@
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+
+// Only synthetic applicants and unsigned tokens are used. All HTTPS traffic is
+// fulfilled locally or aborted, including unknown Auth and business-data paths.
+const authOrigin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
+const actorId = "72000000-0000-4000-8000-000000000001";
+const signupPassword = "eight!8?";
+const profile = { schemaVersion: 1, name: "합성 가입자", phone: "01000000000", kind: "instructor" };
+type SignupKind = "instructor" | "staff" | "volunteer";
+
+function syntheticUser(metadata: Record<string, unknown> = {}) {
+  return { id: actorId, aud: "authenticated", role: "authenticated", email: "onboarding@example.invalid", app_metadata: {}, user_metadata: metadata, created_at: "2026-01-01T00:00:00Z", email_confirmed_at: "2026-01-01T00:00:00Z" };
+}
+function syntheticSession(metadata: Record<string, unknown> = {}) {
+  return {
+    access_token: `${btoa("{}")}.${btoa(JSON.stringify({ sub: actorId, exp: Math.floor(Date.now() / 1000) + 3600 }))}.synthetic`,
+    refresh_token: "synthetic-onboarding-refresh", token_type: "bearer", expires_in: 3600, user: syntheticUser(metadata),
+  };
+}
+async function mockOnboarding(context: BrowserContext, options: { autoConfirm?: boolean; metadata?: Record<string, unknown>; signupError?: { code: string; status: number } } = {}) {
+  const signups: Record<string, unknown>[] = [], blocked: string[] = [], reads: string[] = [];
+  let metadata = options.metadata ?? {}, holdMembership = false, holdProof = false;
+  let membershipStarted = () => {}, releaseMembership = () => {}, proofStarted = () => {}, releaseProof = () => {};
+  context.on("close", () => { releaseMembership(); releaseProof(); });
+  await context.route("https://**/*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    const ok = (body: unknown) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+    if (url.origin !== authOrigin) { blocked.push(url.origin); return route.abort(); }
+    if (url.pathname === "/auth/v1/signup" && request.method() === "POST") {
+      const body = request.postDataJSON() as Record<string, unknown>; signups.push(body);
+      metadata = body.data as Record<string, unknown> ?? {};
+      if (options.signupError) return route.fulfill({ status: options.signupError.status, contentType: "application/json", body: JSON.stringify({ error_code: options.signupError.code, message: "synthetic-private-error-detail" }) });
+      return ok(options.autoConfirm ? syntheticSession(metadata) : { ...syntheticUser(metadata), identities: [] });
+    }
+    if (url.pathname === "/auth/v1/token" && request.method() === "POST") return ok(syntheticSession(metadata));
+    if (url.pathname === "/auth/v1/user" && request.method() === "GET") {
+      if (holdProof) { holdProof = false; proofStarted(); await new Promise<void>(resolve => { releaseProof = resolve; }); }
+      return ok(syntheticUser(metadata));
+    }
+    if (url.pathname === "/auth/v1/logout") return route.fulfill({ status: 204 });
+    if (url.pathname === "/rest/v1/portal_memberships") {
+      reads.push(url.pathname);
+      if (holdMembership) {
+        holdMembership = false; membershipStarted();
+        await new Promise<void>(resolve => { releaseMembership = resolve; });
+      }
+      return ok([]);
+    }
+    if (url.pathname === "/rest/v1/rpc/portal_account_entry") {
+      reads.push(url.pathname);
+      return ok({ contractVersion: "account-access-1", actorId, institutions: [], projects: [], requests: [] });
+    }
+    blocked.push(`${request.method()} ${url.pathname}`); return route.abort();
+  });
+  return { signups, blocked, reads,
+    holdNextMembership() { holdMembership = true; return new Promise<void>(resolve => { membershipStarted = resolve; }); },
+    releaseMembership: () => releaseMembership(),
+    holdNextProof() { holdProof = true; return new Promise<void>(resolve => { proofStarted = resolve; }); },
+    releaseProof: () => releaseProof(),
+  };
+}
+async function fillSignup(page: Page, kind: SignupKind | null = "instructor") {
+  await page.locator("#signup-form [name=signupName]").fill(profile.name);
+  await page.locator("#signup-form [name=signupPhone]").fill("010-0000-0000");
+  if (kind) await page.locator(`#signup-form [name=signupKind][value=${kind}]`).check();
+  await page.locator("#signup-form [name=email]").fill("onboarding@example.invalid");
+  await page.locator("#auth-password").fill(signupPassword);
+  await page.locator("#signup-form [name=confirm]").fill(signupPassword);
+}
+async function submitSignup(page: Page) {
+  await page.locator("#signup-form button[type=submit]").click();
+}
+async function loginPending(page: Page) {
+  await page.goto("/?view=account", { waitUntil: "networkidle" });
+  await page.locator("#login-form [name=email]").fill("onboarding@example.invalid");
+  await page.locator("#auth-password").fill("synthetic-existing-input");
+  await page.locator("#login-form button[type=submit]").click();
+  await expect(page.locator("#pending-observer-page")).toBeVisible();
+}
+
+for (const invalid of [
+  { title: "missing name", field: "signupName", value: "   ", text: "이름" },
+  { title: "missing phone", field: "signupPhone", value: "", text: "전화" },
+  { title: "invalid full phone", field: "signupPhone", value: "010-ABC", text: "전화" },
+  { title: "missing category", field: "signupKind", value: null, text: "선택" },
+  { title: "invalid email", field: "email", value: "invalid-email", text: "이메일" },
+  { title: "short password", field: "password", value: "short!7", text: "8자" },
+  { title: "mismatching password", field: "confirm", value: "other!8?", text: "확인", focus: "password" },
+]) test(`signup ${invalid.title} opens a focused error dialog without sending a request`, async ({ page, context }) => {
+  const api = await mockOnboarding(context);
+  await page.goto("/?view=signup", { waitUntil: "networkidle" });
+  await expect(page.locator("#signup-form")).toHaveAttribute("novalidate", "");
+  await fillSignup(page, invalid.field === "signupKind" ? null : "instructor");
+  if (invalid.value !== null) await page.locator(`#signup-form [name=${invalid.field}]`).fill(invalid.value);
+  await submitSignup(page);
+  const dialog = page.locator("#signup-validation-dialog");
+  await expect(dialog).toHaveAttribute("role", "alertdialog"); await expect(dialog).toBeVisible();
+  await expect(page.locator("#signup-validation-message")).toContainText(invalid.text);
+  expect(api.signups).toHaveLength(0);
+  await page.locator("#signup-validation-close").click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator(`#signup-form [name=${"focus" in invalid ? invalid.focus : invalid.field}]`).first()).toBeFocused();
+  expect(api.blocked).toEqual([]);
+});
+
+for (const kind of ["instructor", "staff", "volunteer"] as const) {
+  test(`signup ${kind} sends normalized application metadata without granting an account role`, async ({ page, context }) => {
+    const api = await mockOnboarding(context);
+    await page.goto("/?view=signup", { waitUntil: "networkidle" }); await fillSignup(page, kind);
+    await submitSignup(page); await expect.poll(() => api.signups.length).toBe(1);
+    expect(api.signups[0].data).toEqual({ onboarding_profile: { ...profile, kind } });
+    expect(api.signups[0]).not.toHaveProperty("app_metadata");
+    await expect(page.locator("#login-form")).toBeVisible();
+    await expect(page.locator("#notice")).toContainText("메일");
+    await expect(page.locator("#pending-observer-page")).toHaveCount(0);
+    const saved = await page.evaluate(() => JSON.stringify({ local: Object.entries(localStorage), session: Object.entries(sessionStorage) }));
+    expect(saved).not.toContain(profile.name); expect(saved).not.toContain(profile.phone); expect(saved).not.toContain(signupPassword);
+    expect(api.blocked).toEqual([]); expect(api.reads).toEqual([]);
+  });
+}
+
+test("an unapproved applicant sees a static observer page and self-declared roles never unlock business data", async ({ page, context }) => {
+  const api = await mockOnboarding(context, { metadata: { onboarding_profile: { ...profile, kind: "staff" }, role: "director", hwasun_admin_roles: { synthetic: { role: "director" } } } });
+  await loginPending(page);
+  await expect(page.locator("#pending-observer-page")).toContainText("승인");
+  await expect(page.locator(".admin-dashboard")).toHaveCount(0);
+  for (const view of ["operations-inventory", "dashboard-director", "education-students", "people-staff"]) {
+    await page.goto(`/?view=${view}`, { waitUntil: "networkidle" });
+    await expect(page.locator("#pending-observer-page")).toBeVisible();
+    await expect(page.locator(".admin-dashboard")).toHaveCount(0);
+  }
+  await page.locator("#pending-observer-page [data-go=\"내 계정\"]").click();
+  await expect(page.locator("#account-connection-number")).toHaveText(actorId);
+  await expect(page.locator("#account-password-workspace")).toBeVisible();
+  await expect(page.locator("#project-select option")).toHaveCount(1);
+  expect(api.signups).toHaveLength(0); expect(api.blocked).toEqual([]);
+  expect(api.reads.every(path => path === "/rest/v1/portal_memberships" || path === "/rest/v1/rpc/portal_account_entry")).toBe(true);
+});
+
+test("an unexpected auto-confirm signup still enters the unapproved observer page", async ({ page, context }) => {
+  const api = await mockOnboarding(context, { autoConfirm: true });
+  await page.goto("/?view=signup", { waitUntil: "networkidle" }); await fillSignup(page, "staff"); await submitSignup(page);
+  await expect(page.locator("#pending-observer-page")).toBeVisible();
+  await expect(page.locator(".admin-dashboard")).toHaveCount(0);
+  expect(api.signups).toHaveLength(1); expect(api.blocked).toEqual([]);
+});
+
+test("mobile signup and its required-field dialog fit a narrow screen and remain keyboard accessible", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mockOnboarding(context);
+  await page.goto("/?view=signup", { waitUntil: "networkidle" }); await fillSignup(page, null);
+  await expect(page.locator("#signup-form [name=signupKind]")).toHaveCount(3);
+  await expect(page.locator("#signup-form [name=signupKind][value=staff]").locator("..")).toHaveText("직원");
+  await submitSignup(page); await expect(page.locator("#signup-validation-dialog")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const box = await page.locator("#signup-validation-dialog").boundingBox();
+  expect(box).not.toBeNull(); expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press("Escape"); await expect(page.locator("#signup-validation-dialog")).not.toBeVisible();
+  await expect(page.locator("#signup-form [name=signupKind]").first()).toBeFocused();
+  expect(api.signups).toHaveLength(0); expect(api.blocked).toEqual([]);
+});
+
+
+test("a delayed membership check never exposes a locally saved academic schedule", async ({ page, context }) => {
+  const api = await mockOnboarding(context); await loginPending(page);
+  const sentinel = "SYNTHETIC_PRIVATE_SCHEDULE_SENTINEL";
+  await context.addInitScript(({ text }) => {
+    localStorage.setItem("hwasun-academic-schedule-v1", JSON.stringify({ schema: 1, revision: 1, events: [{ id: "synthetic-private", start: "2026-01-01", end: "2026-12-31", text, color: "#213b36", category: "plan", academic: true }], notes: {}, teachingDays: {} }));
+    (window as unknown as { observedPrivateSchedule: boolean }).observedPrivateSchedule = false;
+    new MutationObserver(() => {
+      if (document.documentElement?.textContent?.includes(text)) (window as unknown as { observedPrivateSchedule: boolean }).observedPrivateSchedule = true;
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  }, { text: sentinel });
+  const loading = api.holdNextMembership();
+  await page.goto("/?view=academic-schedule", { waitUntil: "domcontentloaded" }); await loading;
+  await expect(page.locator("#pending-observer-page")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(sentinel);
+  expect(await page.evaluate(() => (window as unknown as { observedPrivateSchedule: boolean }).observedPrivateSchedule)).toBe(false);
+  api.releaseMembership();
+  await expect(page.locator("#pending-observer-page")).toContainText("확인되지 않았습니다");
+  expect(await page.evaluate(() => (window as unknown as { observedPrivateSchedule: boolean }).observedPrivateSchedule)).toBe(false);
+  expect(api.blocked).toEqual([]);
+});
+
+
+test("a server weak-password rejection opens a safe criteria dialog and clears the password", async ({ page, context }) => {
+  const api = await mockOnboarding(context, { signupError: { code: "weak_password", status: 422 } });
+  await page.goto("/?view=signup", { waitUntil: "networkidle" }); await fillSignup(page); await submitSignup(page);
+  await expect(page.locator("#signup-validation-dialog")).toBeVisible();
+  await expect(page.locator("#signup-validation-message")).toContainText("비밀번호 기준");
+  await expect(page.locator("body")).not.toContainText("synthetic-private-error-detail");
+  await expect(page.locator("#auth-password")).toHaveValue("");
+  await expect(page.locator("#signup-form [name=confirm]")).toHaveValue("");
+  expect(api.signups).toHaveLength(1); expect(api.blocked).toEqual([]);
+  await page.locator("#signup-validation-close").click(); await expect(page.locator("#auth-password")).toBeFocused();
+});
+
+test("delayed initial Auth callbacks and identity proof keep a saved schedule out of the DOM", async ({ page, context }) => {
+  const api = await mockOnboarding(context); await loginPending(page);
+  // This local HTTP fixture delays SDK notifications only. Production files and
+  // the deployed service are not modified; the Auth HTTP proof is also mocked.
+  await context.route("http://127.0.0.1:4181/src/main.ts*", async route => {
+    const response = await route.fetch(); const body = await response.text();
+    const marker = "cloud.client.auth.onAuthStateChange((event, session) => {";
+    expect(body).toContain(marker);
+    const fixture = `const fixtureAuthEvents = []; let fixtureReleased = false;
+      const fixtureOnAuth = cloud.client.auth.onAuthStateChange.bind(cloud.client.auth);
+      window.releaseInitialAuthFixture = () => { fixtureReleased = true; fixtureAuthEvents.splice(0).forEach(deliver => deliver()); };
+      cloud.client.auth.onAuthStateChange = callback => fixtureOnAuth((event, session) => {
+        if (!fixtureReleased && (event === "INITIAL_SESSION" || event === "SIGNED_IN")) {
+          window.initialAuthFixtureHeld = true; fixtureAuthEvents.push(() => callback(event, session)); return;
+        }
+        return callback(event, session);
+      });
+`;
+    await route.fulfill({ response, body: body.replace(marker, fixture + marker) });
+  });
+  const sentinel = "SYNTHETIC_INITIAL_PRIVATE_SCHEDULE";
+  await context.addInitScript(({ text }) => {
+    localStorage.setItem("hwasun-academic-schedule-v1", JSON.stringify({ schema: 1, revision: 1, events: [{ id: "synthetic-initial-private", start: "2026-01-01", end: "2026-12-31", text, color: "#213b36", category: "plan", academic: true }], notes: {}, teachingDays: {} }));
+    (window as unknown as { observedInitialSchedule: boolean }).observedInitialSchedule = false;
+    new MutationObserver(() => {
+      if (document.documentElement?.textContent?.includes(text)) (window as unknown as { observedInitialSchedule: boolean }).observedInitialSchedule = true;
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  }, { text: sentinel });
+  const proof = api.holdNextProof();
+  await page.goto("/?view=academic-schedule", { waitUntil: "commit" }); await proof;
+  await expect(page.locator("#pending-observer-page")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { initialAuthFixtureHeld: boolean }).initialAuthFixtureHeld)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { observedInitialSchedule: boolean }).observedInitialSchedule)).toBe(false);
+  api.releaseProof();
+  await expect(page.locator("#notice")).toContainText("참여 승인 대기");
+  await page.evaluate(() => (window as unknown as { releaseInitialAuthFixture: () => void }).releaseInitialAuthFixture());
+  await expect(page.locator("#pending-observer-page")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { observedInitialSchedule: boolean }).observedInitialSchedule)).toBe(false);
+  expect(api.blocked).toEqual([]);
+});

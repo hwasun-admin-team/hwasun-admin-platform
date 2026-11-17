@@ -458,3 +458,36 @@ test("related information remains read-only and follows exact person IDs rather 
   await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; f.opState.phase = "unavailable"; f.opState.snapshot = null; f.emit(); });
   await expect(page.locator(".pw-related")).toContainText("미확인 연결을 0건으로 표시하지 않습니다"); await expect(page.locator(".pw-related")).not.toContainText("SYNTHETIC_PROGRAM_A");
 });
+
+test("instructor columns keep names together and expertise next to identity", async ({page},info)=>{
+ await setup(page);
+ await page.evaluate(()=>{const f=(window as unknown as FixtureWindow).peopleFixture;f.state.snapshot!.people.find(p=>p.kind==='instructor')!.data.name='가상강사';f.emit();});
+ const table=page.locator('.pw-instructor-table');
+ await expect(table.locator('thead th')).toHaveText(['강사명','전문분야·연결 프로그램','생년월일만 나이','연락처','상태','관리']);
+ await expect(table.locator('thead th').nth(2).locator('br')).toHaveCount(1);
+ await expect(table.locator('tbody tr').first().locator('td').first()).toContainText('전문분야 미입력');
+ expect(await table.locator('tbody th').first().evaluate(e=>getComputedStyle(e).whiteSpace)).toBe('nowrap');
+ await table.screenshot({path:'test-results/education-review/instructor-'+info.project.name+'.png'});
+ await page.evaluate(()=>{const f=(window as unknown as FixtureWindow).peopleFixture;f.show('learner');});
+ await expect(page.locator('.pw-learner-table thead th')).toHaveText(['이름·장애유형','생년월일만 나이','연락처','보호자·첫 등록일','상태','관리']);
+});
+
+test('directory search preserves Korean composition until commit',async({page})=>{
+ await setup(page);
+ await page.evaluate(()=>{const f=(window as unknown as FixtureWindow).peopleFixture;f.state.snapshot!.people.find(p=>p.kind==='instructor')!.data.name='가상강사';f.emit();});
+ const input=page.locator('#pw-search');
+ await input.focus();
+ await input.evaluate(e=>{const input=e as HTMLInputElement;(window as any).imeSearchNode=input;input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));input.value='ㄱ';input.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true,data:'ㄱ'}));});
+ expect(await input.evaluate(e=>e===(window as any).imeSearchNode)).toBe(true);
+ await expect(page.locator('[data-pw-person]')).toHaveCount(1);
+ await page.evaluate(()=>{const f=(window as unknown as FixtureWindow).peopleFixture;f.emit();});
+ expect(await input.evaluate(e=>e===(window as any).imeSearchNode)).toBe(true);
+ await input.evaluate(e=>{const input=e as HTMLInputElement;input.value='가상';input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'가상'}));});
+ await expect(input).toHaveValue('가상');
+ await expect(input).toBeFocused();
+ await expect(page.locator('[data-pw-person]')).toHaveCount(1);
+ await input.fill('없는검색어');
+ await expect(page.locator('[data-pw-person]')).toHaveCount(0);
+ await input.fill('');
+ await expect(page.locator('[data-pw-person]')).toHaveCount(1);
+});
