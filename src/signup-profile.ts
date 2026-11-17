@@ -1,0 +1,59 @@
+/** A self-declared signup category; it is never an authorized account role. */
+export const signupKinds = ["instructor", "staff", "volunteer"] as const;
+export type SignupKind = typeof signupKinds[number];
+export type SignupProfile = { name: string; phone: string; kind: SignupKind };
+export type SignupProfileValidation =
+  | { ok: true; profile: SignupProfile }
+  | { ok: false; field: keyof SignupProfile; message: string };
+export type SignupProfileMetadata = {
+  onboarding_profile: SignupProfile & { schemaVersion: 1 };
+};
+
+function record(value: unknown): Record<string, unknown> | null {
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    if (![Object.prototype, null].includes(Object.getPrototypeOf(value))) return null;
+    const copy: Record<string, unknown> = Object.create(null);
+    for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
+      if (!Object.hasOwn(descriptor, "value")) return null;
+      copy[key] = descriptor.value;
+    }
+    return copy;
+  } catch {
+    return null;
+  }
+}
+
+/** Validate contact details only; password policy is shared separately. */
+export function validateSignupProfile(input: unknown): SignupProfileValidation {
+  const value = record(input);
+  const name = typeof value?.name === "string" ? value.name.trim() : "";
+  if (!name || name.length > 120 || /[\u0000-\u001f\u007f-\u009f]/.test(name)) {
+    return { ok: false, field: "name", message: "이름을 1~120자로 입력해 주세요." };
+  }
+  const rawPhone = typeof value?.phone === "string" ? value.phone.trim() : "";
+  let phone = rawPhone.replace(/[ .()-]/g, "");
+  if (/^\+82\d+$/.test(phone)) phone = "0" + phone.slice(3);
+  if (!rawPhone || rawPhone.length > 80 || !/^[0-9+ .()-]+$/.test(rawPhone) || !/^0\d{8,10}$/.test(phone)) {
+    return { ok: false, field: "phone", message: "전화번호 전체를 입력해 주세요. 공백·하이픈·+82 표기를 사용할 수 있습니다." };
+  }
+  if (!signupKinds.some(kind => kind === value?.kind)) {
+    return { ok: false, field: "kind", message: "외부강사·직원·자원봉사자 중 하나를 선택해 주세요." };
+  }
+  return { ok: true, profile: { name, phone, kind: value!.kind as SignupKind } };
+}
+
+/** No approval, role, institution or permissions are copied to editable metadata. */
+export function signupProfileMetadata(profile: SignupProfile): SignupProfileMetadata {
+  const result = validateSignupProfile(profile);
+  if (!result.ok) throw new Error(result.message);
+  return { onboarding_profile: { schemaVersion: 1, name: result.profile.name, phone: result.profile.phone, kind: result.profile.kind } };
+}
+
+/** Only suitable for an editable contact preview; this is not proof of access. */
+export function readSignupProfileMetadata(metadata: unknown): SignupProfile | null {
+  const value = record(record(metadata)?.onboarding_profile);
+  if (value?.schemaVersion !== 1) return null;
+  const result = validateSignupProfile(value);
+  return result.ok ? result.profile : null;
+}

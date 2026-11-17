@@ -1,5 +1,10 @@
 -- Instructor contract and payment preparation vault. No actual documents/people seeded.
 begin;
+-- Match the foundation migrations: allow ownership changes only inside this
+-- transaction, then close role switching and schema creation before commit.
+-- A failed transaction rolls these temporary grants back with the vault DDL.
+grant portal_foundation_executor to current_user with inherit false,set true;
+grant usage,create on schema public,portal_private to portal_foundation_executor;
 create table public.portal_instructor_vault (
  project_id uuid not null references public.portal_projects(id), id uuid not null,
  instructor_id uuid not null, kind text not null check(kind in ('contract','session','file')),
@@ -99,7 +104,13 @@ begin
 end;$$;
 alter function public.portal_instructor_vault_command(uuid,uuid,uuid,jsonb) owner to portal_foundation_executor;
 revoke all on public.portal_instructor_vault,public.portal_instructor_vault_requests,public.portal_instructor_vault_audit from public,anon,authenticated;
+do $migration$ declare original_role text:=current_user;begin
+ set local role portal_foundation_executor;
 revoke all on function public.portal_instructor_vault_read(uuid,uuid),public.portal_instructor_vault_command(uuid,uuid,uuid,jsonb),portal_private.instructor_vault_allowed(uuid),portal_private.instructor_vault_storage(text,text,text) from public,anon;
 grant execute on function public.portal_instructor_vault_read(uuid,uuid),public.portal_instructor_vault_command(uuid,uuid,uuid,jsonb),portal_private.instructor_vault_allowed(uuid),portal_private.instructor_vault_storage(text,text,text) to authenticated;
+ execute format('set local role %I',original_role);
+end;$migration$;
+revoke create on schema public,portal_private from portal_foundation_executor;
+grant portal_foundation_executor to current_user with inherit false,set false;
 commit;
 

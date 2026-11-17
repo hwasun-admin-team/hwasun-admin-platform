@@ -358,3 +358,69 @@ test("contract ledger matches instructor IDs and creates complete signature bund
   });
   await expect(page.locator(".ip-workspace")).toHaveCount(0);
 });
+
+test("discards a protected original that finishes after an account change", async ({ page }) => {
+  await page.route("https://*.supabase.co/**", (route) => route.abort());
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.evaluate(async () => {
+    const url = "/src/instructor-payment-workspace.ts";
+    const { InstructorPaymentWorkspace } = await import(/* @vite-ignore */ url);
+    const project = "a1000000-0000-4000-8000-000000000001";
+    const actor = "a2000000-0000-4000-8000-000000000001";
+    const person = "a3000000-0000-4000-8000-000000000001";
+    const fileId = "a6000000-0000-4000-8000-000000000001";
+    const context = {
+      key: `${actor}:${project}`,
+      scope: { userId: actor, projectId: project },
+      people: {
+        people: [{ id: person, kind: "instructor", data: { name: "합성강사", engagementType: "external" } }],
+        assignments: [],
+      },
+      operations: null,
+    };
+    const fixture = {
+      started: false,
+      attempts: [] as string[],
+      resolve: (_bytes: Uint8Array) => {},
+      context,
+      workspace: null as any,
+    };
+    const deferred = new Promise<Uint8Array>((resolve) => { fixture.resolve = resolve; });
+    const repository = {
+      read: async () => [{
+        project_id: project, id: fileId, instructor_id: person, kind: "file", revision: 1,
+        data: {
+          year: 2026, semester: 2, category: "identity", filename: "synthetic-identity.pdf",
+          mime: "application/pdf", state: "committed", review: "accepted",
+        },
+      }],
+      download: async () => { fixture.started = true; return deferred; },
+    };
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download) fixture.attempts.push(this.download);
+    };
+    document.body.innerHTML = '<main id="late-original-test"></main>';
+    fixture.workspace = new InstructorPaymentWorkspace(repository as any, () => context as any);
+    fixture.workspace.mount(document.querySelector("#late-original-test")!);
+    (window as any).lateOriginalFixture = fixture;
+  });
+  await page.getByRole("button", { name: "보호 원장 새로고침", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("보호 원장을 확인했습니다");
+  await page.getByRole("button", { name: "필수서류·교육일지", exact: true }).click();
+  await page.getByRole("button", { name: "원본 받기", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).lateOriginalFixture.started)).toBe(true);
+  await page.evaluate(() => {
+    const fixture = (window as any).lateOriginalFixture;
+    fixture.context.scope.userId = "a2000000-0000-4000-8000-000000000002";
+    fixture.context.key = `${fixture.context.scope.userId}:${fixture.context.scope.projectId}`;
+    fixture.workspace.refreshContext();
+  });
+  await expect(page.locator(".ip-workspace")).toHaveCount(0);
+  const attempts = await page.evaluate(async () => {
+    const fixture = (window as any).lateOriginalFixture;
+    fixture.resolve(new Uint8Array([37, 80, 68, 70, 45]));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    return fixture.attempts;
+  });
+  expect(attempts).toEqual([]);
+});
