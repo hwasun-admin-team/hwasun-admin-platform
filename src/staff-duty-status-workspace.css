@@ -21,6 +21,8 @@
 .duty-status .ds-heading .ds-eyebrow { margin: 0 0 7px; color: #347562; font-size: 11px; font-weight: 700; letter-spacing: .12em; }
 .duty-status .ds-preview-tag { display: inline-flex; align-items: center; max-width: 100%; padding: 5px 10px; border: 1px solid #d6dfc7; border-radius: 99px; background: #f4f6eb; color: #61723f; font-size: 11px; line-height: 1.55; }
 .duty-status .ds-preview-note { margin: 0 0 15px; color: #718372; font-size: 11px; line-height: 1.75; }
+.duty-status .ds-date-context { margin:0 0 13px; color:#81917a; font-size:10px; line-height:1.8; }
+.duty-status .ds-upcoming-notice button { display:block; margin-top:8px; min-height:31px; padding:4px 8px; font-size:11px; background:white; }
 .duty-status .ds-controls { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
 .duty-status .ds-controls label { display: grid; gap: 5px; min-width: 0; color: #526e63; font-size: 12px; }
 .duty-status .ds-controls input[type="date"] { display: block; width: 168px; min-width: 0; max-width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #bdd2c5; border-radius: 7px; color: var(--ds-ink); background: #fff; font-size: 14px; }

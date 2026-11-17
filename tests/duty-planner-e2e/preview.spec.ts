@@ -17,7 +17,7 @@ type Fixture = {
 };
 type DutyWindow = Window & { dutyFixture: Fixture; dutyPrinted: boolean };
 
-async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean; mismatch?: boolean; richTask?: boolean; hwpTask?: boolean; mainWidth?: number } = {}) {
+async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean; mismatch?: boolean; richTask?: boolean; subtaskHistory?: boolean; personalWorkflow?: boolean; agendaExtras?: boolean; hwpTask?: boolean; mainWidth?: number } = {}) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
   await page.goto("/", { waitUntil: "networkidle" });
   await page.evaluate(async ({ scope, options }) => {
@@ -35,10 +35,30 @@ async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean;
       workType: null, schedule: { kind: "none", dueDate: null }, scheduleVersion: 0, checklist: [],
     });
     plan.tasks = [task("synthetic-one", "합성 영수증 확인", "finance", "administration"), task("synthetic-two", "합성 계획 검토", "education", null)];
-    if (options.richTask) Object.assign(plan.tasks[0], {
+    if (options.richTask || options.subtaskHistory) Object.assign(plan.tasks[0], {
       workType: "secondary", schedule: { kind: "dates", dates: ["2027-01-05", "2027-01-09"] }, scheduleVersion: 1,
       checklist: [{ id: "synthetic-checklist", title: "합성 증빙 대조", workType: "primary", schedule: { kind: "dates", dates: ["2027-01-09"] } }],
     });
+    if (options.subtaskHistory) {
+      plan.tasks[0].checklist.push({ id: "synthetic-child-two", title: "합성 정산 검토", workType: "secondary", schedule: null });
+      plan.progress = [{ id: "synthetic-child-completed", taskId: "synthetic-one", roleId: "administration", scheduleVersion: 1, periodKey: "2027:dates", dueDate: "2027-01-09", referenceDate: "2027-01-09", done: true, at: "2027-01-09T03:00:00Z", byRoleId: "administration", taskTitle: "합성 영수증 확인", roleTitle: "합성 직책 2", checklistItemId: "synthetic-checklist", checklistItemTitle: "합성 증빙 대조" }];
+      plan.instructions = [{ id: "synthetic-child-instruction", taskId: "synthetic-one", byRoleId: "director", byRoleTitle: "합성 직책 1", toRoleId: "administration", at: "2027-01-04T03:00:00Z", message: "합성 검토 지시 기록" }];
+    }
+    if (options.personalWorkflow) {
+      Object.assign(plan.tasks[0], {
+        title: "합성 정산 업무", workType: "primary", scheduleVersion: 3,
+        schedule: { kind: "weekly", startDate: "2027-01-04", endDate: "2027-02-28", weekdays: [1, 4] },
+        checklist: [
+          { id: "weekly-inherited", title: "합성 서류 취합", workType: null, schedule: null },
+          { id: "weekly-custom", title: "합성 지출 대조", workType: "secondary", schedule: { kind: "weekly", startDate: "2027-01-04", endDate: "2027-02-28", weekdays: [2, 5] } },
+        ],
+      });
+    }
+    if (options.agendaExtras) plan.tasks.push(
+      task("synthetic-unscheduled", "합성 일정 미정 정리", "finance", "administration"),
+      Object.assign(task("synthetic-overdue", "합성 지난 제출 검토", "finance", "administration"), { schedule: { kind: "none", dueDate: "2027-01-02" } }),
+      Object.assign(task("synthetic-other-role", "합성 다른 직책의 교육 준비", "education", "education"), { schedule: { kind: "dates", dates: ["2027-01-06"] } }),
+    );
     if (options.hwpTask) plan.tasks[0].origin = { kind: "hwp", title: "합성 원문 상위 업무", role: "행정팀장", detail: "합성 원문 출처 설명" };
     const key = dutyStorageKey(scope);
     new DutyPlanStorage(localStorage, scope).save(plan, null);
@@ -107,6 +127,12 @@ async function pointerMove(page: Page, handle: Locator, dx: number, dy: number, 
 
 async function expectNoPageOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+}
+
+async function openPersonal(page: Page, date = "2027-01-01") {
+  await page.locator("#dp-view-personal").click();
+  await page.locator('[data-ds-role="administration"]').click();
+  await page.locator("#ds-date").fill(date);
 }
 
 test("the recovered document-backed preview keeps all five roles and every source task without opening a directory", async ({ page }) => {
@@ -395,6 +421,252 @@ test("checklist entries and their secondary work remain separate from the parent
   await page.locator("#dp-checklist-worktype").selectOption("secondary");
   await page.getByRole("button", { name: "세부업무 수정 적용", exact: true }).click();
   await expect.poll(async () => (await stored(page)).tasks[0].checklist[0]).toMatchObject({ title: "합성 증빙 취합", workType: "secondary" });
+});
+
+test("subtask names stay beneath their parent title inside both the table card and the unassigned pool", async ({ page }) => {
+  await setup(page, { subtaskHistory: true });
+  const card = page.locator('[data-task-id="synthetic-one"]');
+  const list = card.getByRole("list", { name: "합성 영수증 확인 세부업무", exact: true });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.locator("[data-edit-checklist-name]")).toHaveText(["합성 증빙 대조", "합성 정산 검토"]);
+  await expect(page.locator(".dp-card .work-unclassified")).toHaveCount(0);
+  await expect(card.locator(".work-secondary").first()).toBeVisible();
+  expect((await stored(page)).tasks.find(task => task.id === "synthetic-two")!.workType).toBeNull();
+  const title = await box(card.locator(".dp-card-title")), child = await box(list.locator("[data-edit-checklist-name]").first()), parent = await box(card);
+  expect(child.y).toBeGreaterThan(title.y + title.height - 1);
+  expect(child.y + child.height).toBeLessThanOrEqual(parent.y + parent.height);
+  await drag(page, '[data-task-id="synthetic-one"]', ".dp-pool-header h2");
+  await expect.poll(async () => (await stored(page)).tasks.find(task => task.id === "synthetic-one")?.roleId).toBeNull();
+  await expect(page.locator('.dp-pool [data-task-id="synthetic-one"] .dp-card-children [data-edit-checklist-name]')).toHaveText(["합성 증빙 대조", "합성 정산 검토"]);
+  await expect(page.locator("[data-task-id]")).toHaveCount(2);
+  await expectNoPageOverflow(page);
+});
+
+test("subtask inline names support double click, F2, Korean composition, Enter and Escape without opening the parent editor", async ({ page }) => {
+  await setup(page, { subtaskHistory: true });
+  const name = page.locator('[data-edit-checklist-name="synthetic-checklist"]');
+  await name.dblclick();
+  const editor = page.getByLabel("세부업무명 수정", { exact: true });
+  await expect(editor).toBeFocused();
+  await editor.fill("합성 <b>정산 확인</b>");
+  await editor.evaluate(node => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "확인" }));
+    node.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter", code: "Enter", keyCode: 229, isComposing: true }));
+  });
+  await expect(editor).toBeVisible();
+  expect((await stored(page)).tasks[0].checklist[0].title).toBe("합성 증빙 대조");
+  await editor.evaluate(node => node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "확인" })));
+  await editor.press("Enter");
+  await expect.poll(async () => (await stored(page)).tasks[0].checklist[0].title).toBe("합성 <b>정산 확인</b>");
+  await expect(name).toHaveText("합성 <b>정산 확인</b>");
+  await expect(name.locator("b")).toHaveCount(0);
+  await expect(name).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await name.press("F2");
+  await editor.fill("합성 취소할 세부 이름");
+  await editor.press("Escape");
+  await expect(name).toHaveText("합성 <b>정산 확인</b>");
+  await expect(name).toBeFocused();
+  expect((await stored(page)).tasks[0].checklist[0].title).toBe("합성 <b>정산 확인</b>");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await name.press("F2");
+  await editor.fill("합성 조합 종료 후 반영");
+  await editor.evaluate(node => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    (node as HTMLElement).blur();
+  });
+  await expect(editor).toBeVisible();
+  expect((await stored(page)).tasks[0].checklist[0].title).toBe("합성 <b>정산 확인</b>");
+  expect(await page.evaluate(() => (window as unknown as DutyWindow).dutyFixture.workspace.leave())).toBe(false);
+  await page.locator("#dp-view-personal").click();
+  await expect(editor).toHaveValue("합성 조합 종료 후 반영");
+  await expect(page.locator("#dp-view-plan")).toHaveAttribute("aria-selected", "true");
+  await editor.evaluate(node => node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "반영" })));
+  await expect.poll(async () => (await stored(page)).tasks[0].checklist[0].title).toBe("합성 조합 종료 후 반영");
+});
+
+test("subtask renaming preserves schedules, source and historical completion names through undo and redo", async ({ page }) => {
+  await setup(page, { subtaskHistory: true, hwpTask: true });
+  const before = await stored(page), expected = structuredClone(before);
+  expected.tasks[0].checklist[0].title = "합성 변경한 증빙 대조";
+  await page.locator('[data-edit-checklist-name="synthetic-checklist"]').press("F2");
+  await page.getByLabel("세부업무명 수정", { exact: true }).fill(expected.tasks[0].checklist[0].title);
+  await page.getByLabel("세부업무명 수정", { exact: true }).press("Enter");
+  await expect.poll(async () => stored(page)).toEqual(expected);
+  await page.locator("#dp-undo").click();
+  await expect.poll(async () => stored(page)).toEqual(before);
+  await page.locator("#dp-redo").click();
+  await expect.poll(async () => stored(page)).toEqual(expected);
+  expect((await stored(page)).progress[0].checklistItemTitle).toBe("합성 증빙 대조");
+});
+
+test("subtask raw inline input is hidden during HR recheck and restored with focus for the same account", async ({ page }) => {
+  await setup(page, { subtaskHistory: true });
+  const before = await stored(page), raw = "  합성 조합 중\n세부 업무  ";
+  await page.locator('[data-edit-checklist-name="synthetic-checklist"]').dblclick();
+  const editor = page.getByLabel("세부업무명 수정", { exact: true });
+  await editor.fill(raw);
+  await page.evaluate(scope => {
+    const fixture = (window as unknown as DutyWindow).dutyFixture;
+    fixture.flags.hold = true; fixture.workspace.suspend(); fixture.workspace.connect(scope);
+  }, scope);
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator("#staff-directory-workspace")).not.toContainText(raw.trim());
+  expect(await stored(page)).toEqual(before);
+  await page.evaluate(() => (window as unknown as DutyWindow).dutyFixture.releases.shift()!());
+  await expect(editor).toHaveValue(raw);
+  await expect(editor).toBeFocused();
+  await editor.press("Escape");
+  expect(await stored(page)).toEqual(before);
+});
+
+test("subtask edits from a detached old account cannot write after an account and project change", async ({ page }) => {
+  await setup(page, { subtaskHistory: true });
+  const before = await stored(page), newScope = { userId: otherActor, projectId: "c2000000-0000-4000-8000-000000000002" };
+  await page.locator('[data-edit-checklist-name="synthetic-checklist"]').press("F2");
+  await page.getByLabel("세부업무명 수정", { exact: true }).fill("합성 이전 계정 비공개 세부 입력");
+  await page.evaluate(newScope => {
+    const old = document.getElementById("dp-inline-editor") as HTMLTextAreaElement;
+    (window as unknown as DutyWindow).dutyFixture.workspace.connect(newScope);
+    (window as unknown as { staleDutyEditor: HTMLTextAreaElement }).staleDutyEditor = old;
+  }, newScope);
+  await expect(page.locator("#staff-duty-workspace")).toBeVisible();
+  await expect(page.getByLabel("세부업무명 수정", { exact: true })).toHaveCount(0);
+  await page.locator('[data-edit-kind="role"][data-edit-id="new-staff"]').press("F2");
+  const currentEditor = page.getByLabel("직책명 수정", { exact: true });
+  await currentEditor.fill("합성 새 계정 직책 입력");
+  await page.evaluate(async () => {
+    const old = (window as unknown as { staleDutyEditor: HTMLTextAreaElement }).staleDutyEditor;
+    old.dispatchEvent(new Event("blur"));
+    old.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter", code: "Enter" }));
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+  await expect(currentEditor).toHaveValue("합성 새 계정 직책 입력");
+  await expect(currentEditor).toBeFocused();
+  await expect(page.locator("#staff-duty-workspace")).not.toContainText("합성 이전 계정 비공개 세부 입력");
+  await expect(page.locator('[data-task-id="synthetic-one"]')).toHaveCount(0);
+  expect(await stored(page)).toEqual(before);
+  const newStored = await page.evaluate(async newScope => {
+    const storageURL = "/src/staff-duty-storage.ts";
+    const { dutyStorageKey } = await import(/* @vite-ignore */ storageURL);
+    return localStorage.getItem(dutyStorageKey(newScope));
+  }, newScope);
+  expect(newStored).toBeNull();
+  await currentEditor.press("Escape");
+});
+
+test("personal workflow shows dated child tasks ahead of time while future completion remains disabled", async ({ page }) => {
+  await setup(page, { personalWorkflow: true });
+  await openPersonal(page);
+  await expect(page.locator('.dc-tray [data-dc-drag-item="weekly-inherited"]')).toBeVisible();
+  await expect(page.locator('.dc-tray [data-dc-drag-item="weekly-custom"]')).toBeVisible();
+  await expect(page.locator("#dc-upcoming-agenda [data-dc-agenda-item]")).toHaveCount(2);
+  await expect(page.locator("#dc-agenda-counts")).toHaveAttribute("data-leaf-total", "2");
+  await expect(page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-01-05"]')).toBeVisible();
+  await page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-01-05"]').click();
+  await expect(page.locator("#ds-date")).toHaveValue("2027-01-01");
+  await expect(page.locator('#dc-selected-details [data-dc-complete-item="weekly-custom"]')).toBeDisabled();
+  await expect(page.locator('#dc-selected-details [data-dc-complete-item="weekly-inherited"]')).toHaveCount(0);
+  expect((await stored(page)).progress).toHaveLength(0);
+  await expectNoPageOverflow(page);
+});
+
+test("personal workflow lookahead is bounded to the next 7, 14 or 30 days and exposes each child workday", async ({ page }) => {
+  await setup(page, { personalWorkflow: true });
+  await openPersonal(page);
+  await expect(page.locator("#dc-lookahead")).toHaveValue("7");
+  await expect(page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-01-08"]')).toBeVisible();
+  await expect(page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-01-11"]')).toHaveCount(0);
+  await page.locator("#dc-lookahead").selectOption("14");
+  await expect(page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-01-11"]')).toBeVisible();
+  await expect(page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-01-18"]')).toHaveCount(0);
+  await page.locator("#dc-lookahead").selectOption("30");
+  await expect(page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-01-18"]')).toBeVisible();
+  await page.locator("#dc-lookahead").selectOption("7");
+  await expect(page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-01-11"]')).toHaveCount(0);
+  await page.locator("#ds-date").fill("2027-01-20");
+  await page.locator("#dc-lookahead").selectOption("30");
+  await page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-02-09"]').click();
+  await expect(page.locator(".dc-month-nav h3")).toHaveText("2027년 2월");
+  await expect(page.locator("#ds-date")).toHaveValue("2027-01-20");
+  await page.locator("#dc-next").click();
+  await expect(page.locator(".dc-month-nav h3")).toHaveText("2027년 3월");
+  await expect(page.locator("#ds-date")).toHaveValue("2027-03-01");
+  expect((await stored(page)).progress).toHaveLength(0);
+});
+
+test("personal workflow child checks feed the same manager totals and reset in the next weekly cycle", async ({ page }) => {
+  await setup(page, { personalWorkflow: true });
+  await openPersonal(page, "2027-01-05");
+  await page.locator('[data-dc-select-date="2027-01-05"]').first().click();
+  const current = page.locator('#dc-selected-details [data-dc-complete-item="weekly-custom"]');
+  await current.check();
+  await expect.poll(async () => (await stored(page)).progress.length).toBe(1);
+  expect((await stored(page)).progress[0]).toMatchObject({ taskId: "synthetic-one", checklistItemId: "weekly-custom", periodKey: "2027-01-04", done: true });
+  await expect(page.locator("#dc-selected-details .dc-progress-count")).toContainText("1/2");
+  await page.locator("#dp-view-admin").click();
+  const manager = page.locator('[data-ds-role-summary="administration"]');
+  await expect(manager.locator("progress")).toHaveAttribute("value", "1");
+  await expect(manager.locator("progress")).toHaveAttribute("max", "2");
+  await expect(manager.locator(".ds-number").first()).toHaveText("1");
+  await page.locator("#dp-view-personal").click();
+  await page.locator("#ds-date").fill("2027-01-12");
+  await page.locator('[data-dc-select-date="2027-01-12"]').first().click();
+  await expect(page.locator('#dc-selected-details [data-dc-complete-item="weekly-custom"]')).not.toBeChecked();
+  await expect(page.locator('#dc-selected-details [data-dc-complete-item="weekly-inherited"]')).toHaveCount(0);
+  await page.locator('[data-dc-select-date="2027-01-11"]').first().click();
+  await expect(page.locator('#dc-selected-details [data-dc-complete-item="weekly-inherited"]')).not.toBeChecked();
+  await expect(page.locator("#dc-selected-details .dc-progress-count")).toContainText("0/2");
+  expect((await stored(page)).progress).toHaveLength(1);
+});
+
+test("personal workflow adjusts multiple child dates by keyboard or drag while preserving the parent and sibling", async ({ page }) => {
+  await setup(page, { personalWorkflow: true });
+  const before = (await stored(page)).tasks[0];
+  await openPersonal(page, "2027-01-05");
+  await page.locator('[data-dc-select-task="synthetic-one"][data-dc-select-item="weekly-custom"]').click();
+  await expect(page.locator("#dc-repeat-mode")).toHaveValue("weekly");
+  await expect(page.locator("#dc-repeat-mode")).toBeDisabled();
+  await page.locator('[data-dc-add-date="2027-01-06"]').click();
+  await expect.poll(async () => (await stored(page)).tasks[0].checklist[1].schedule).toMatchObject({ kind: "weekly", weekdays: [2, 3, 5] });
+  expect((await stored(page)).tasks[0].schedule).toEqual(before.schedule);
+  expect((await stored(page)).tasks[0].checklist[0]).toEqual(before.checklist[0]);
+  await page.locator('[data-dc-select-date="2027-01-06"]').first().click();
+  await page.locator('[data-dc-remove-item="weekly-custom"][data-dc-remove-date="2027-01-06"]').click();
+  await expect.poll(async () => (await stored(page)).tasks[0].checklist[1].schedule).toEqual(before.checklist[1].schedule);
+  await drag(page, '.dc-tray [data-dc-drag-task="synthetic-one"][data-dc-drag-item="weekly-custom"]', '[data-dc-day="2027-01-06"]');
+  await expect.poll(async () => (await stored(page)).tasks[0].checklist[1].schedule).toMatchObject({ kind: "weekly", weekdays: [2, 3, 5] });
+  expect((await stored(page)).tasks[0].schedule).toEqual(before.schedule);
+  expect((await stored(page)).tasks[0].checklist[0]).toEqual(before.checklist[0]);
+  expect((await stored(page)).progress).toHaveLength(0);
+  await expectNoPageOverflow(page);
+});
+
+test("personal workflow separates overdue and undated work and filters every agenda to the selected role", async ({ page }) => {
+  await setup(page, { personalWorkflow: true, agendaExtras: true });
+  await openPersonal(page, "2027-01-05");
+  await expect(page.locator("#dc-overdue-agenda")).toContainText("합성 지난 제출 검토");
+  await expect(page.locator("#dc-unscheduled-agenda")).toContainText("합성 일정 미정 정리");
+  await expect(page.locator("#dc-upcoming-agenda")).not.toContainText("합성 다른 직책의 교육 준비");
+  await page.locator('[data-ds-role="education"]').click();
+  await expect(page.locator("#dc-upcoming-agenda")).toContainText("합성 다른 직책의 교육 준비");
+  await expect(page.locator("#staff-duty-calendar-workspace")).not.toContainText("합성 지난 제출 검토");
+  await expect(page.locator("#staff-duty-calendar-workspace")).not.toContainText("합성 일정 미정 정리");
+  expect((await stored(page)).progress).toHaveLength(0);
+});
+
+test("personal workflow manager child checkboxes remain read only even when a change event is dispatched", async ({ page }) => {
+  await setup(page, { personalWorkflow: true });
+  const before = await stored(page);
+  await openPersonal(page, "2027-01-05");
+  await page.locator("#dp-view-admin").click();
+  const items = page.locator(".ds-admin-detail [data-ds-complete-item]");
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toBeDisabled();
+  await expect(items.last()).toBeDisabled();
+  await items.first().evaluate(node => { (node as HTMLInputElement).checked = true; node.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(await stored(page)).toEqual(before);
+  await expectNoPageOverflow(page);
 });
 
 test("undo and redo restore assignment without dropping the other task", async ({ page }) => {
