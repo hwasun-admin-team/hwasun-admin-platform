@@ -461,3 +461,20 @@
   line-height: 1.3;
   margin: 1mm 0;
 }
+
+.ew-followup-courses h3 {font-size:7.5pt;margin:2mm 0 1mm}.ew-followup-courses p {font-size:7pt;line-height:1.35;margin:1mm 0;overflow-wrap:anywhere}
+
+.ew-report-paper td small {display:block;font-size:6pt;line-height:1.25}.ew-report-paper .ew-report-issue{font-size:6pt}
+.ew-combined-paper > .ew-paper-content > table th:last-child {width:38mm}.ew-report-paper:not(.ew-combined-paper) > .ew-paper-content > table th:last-child {width:27mm}.ew-report-paper td small {font-size:6pt;word-break:keep-all;overflow-wrap:normal}
+.ew-report-paper .ew-response-status-heading {white-space:nowrap;font-size:6.5pt}.ew-satisfaction-heading {white-space:nowrap}
+
+.ew-satisfaction-paper > .ew-paper-content > table th:first-child {width:8mm}
+.ew-satisfaction-paper > .ew-paper-content > table th:nth-child(2) {width:29mm}
+.ew-satisfaction-paper > .ew-paper-content > table th:nth-child(3) {width:17mm}
+.ew-satisfaction-paper > .ew-paper-content > table th:nth-child(4) {width:16mm;white-space:nowrap}
+.ew-satisfaction-paper > .ew-paper-content > table td:nth-child(4) {white-space:nowrap;overflow-wrap:normal}
+.ew-satisfaction-paper > .ew-paper-content > table th:last-child {width:18mm}
+.ew-satisfaction-paper > .ew-paper-content > table thead th {font-size:7.5pt;word-break:keep-all;overflow-wrap:normal}
+.ew-combined-paper > .ew-paper-content > table th:nth-child(2) {width:29mm}
+.ew-combined-paper > .ew-paper-content > table th:last-child {width:22mm}
+.ew-combined-paper > .ew-paper-content > table th:nth-child(2){width:34mm}.ew-combined-paper > .ew-paper-content > table th:last-child{width:18mm}
