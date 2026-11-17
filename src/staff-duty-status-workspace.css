@@ -1,0 +1,121 @@
+/* Browser-only staff duty checklists and the matching administrator overview. */
+.duty-status {
+  --ds-ink: #193b46;
+  --ds-muted: #607975;
+  --ds-line: #d4e2da;
+  --ds-teal: #256b65;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ds-ink);
+  line-height: 1.65;
+}
+.duty-status *, .duty-status *::before, .duty-status *::after { box-sizing: border-box; }
+.duty-status :is(button, input, select, textarea) { font-family: inherit; }
+.duty-status button { min-height: 38px; padding: 7px 11px; border: 1px solid #bdd2c5; border-radius: 7px; background: #fff; color: #2c6253; font-size: 13px; font-weight: 600; line-height: 1.55; }
+.duty-status button:hover:not(:disabled) { border-color: #85aa96; background: #eef6ef; }
+.duty-status button:disabled { cursor: not-allowed; opacity: .55; }
+.duty-status :is(button, input, select, textarea, summary):focus-visible { outline: 3px solid #346d92; outline-offset: 3px; }
+.duty-status .ds-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; margin: 0 0 12px; }
+.duty-status .ds-heading h2 { margin: 0 0 7px; color: var(--ds-ink); font-size: clamp(20px, 1.9vw, 24px); line-height: 1.35; letter-spacing: -.035em; }
+.duty-status .ds-heading p { margin: 3px 0 0; color: var(--ds-muted); font-size: 13px; }
+.duty-status .ds-heading .ds-eyebrow { margin: 0 0 7px; color: #347562; font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+.duty-status .ds-preview-tag { display: inline-flex; align-items: center; max-width: 100%; padding: 5px 10px; border: 1px solid #d6dfc7; border-radius: 99px; background: #f4f6eb; color: #61723f; font-size: 11px; line-height: 1.55; }
+.duty-status .ds-preview-note { margin: 0 0 15px; color: #718372; font-size: 11px; line-height: 1.75; }
+.duty-status .ds-date-context { margin:0 0 13px; color:#81917a; font-size:10px; line-height:1.8; }
+.duty-status .ds-upcoming-notice button { display:block; margin-top:8px; min-height:31px; padding:4px 8px; font-size:11px; background:white; }
+.duty-status .ds-controls { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+.duty-status .ds-controls label { display: grid; gap: 5px; min-width: 0; color: #526e63; font-size: 12px; }
+.duty-status .ds-controls input[type="date"] { display: block; width: 168px; min-width: 0; max-width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #bdd2c5; border-radius: 7px; color: var(--ds-ink); background: #fff; font-size: 14px; }
+.duty-status .ds-controls .ds-today { min-height: 40px; }
+.duty-status .ds-controls > p, .duty-status .ds-date-note { flex: 1 1 200px; margin: 0; color: var(--ds-muted); font-size: 12px; }
+.duty-status .ds-week-range { align-self: center; margin-top: 15px; color: #5c7968; font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.duty-status .ds-role-tabs { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 18px; }
+.duty-status .ds-role-tabs button { border-color: #d0dfd4; background: #fff; color: #557368; }
+.duty-status .ds-role-tabs button[aria-pressed="true"] { border-color: #256b65; background: #256b65; color: #fff; }
+.duty-status .ds-role-tabs button[aria-pressed="true"]:hover { background: #1f5b55; }
+.duty-status .ds-summary { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; margin: 0 0 18px; padding: 13px 0; border-block: 1px solid var(--ds-line); }
+.duty-status .ds-stat { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 0 22px; border-right: 1px solid var(--ds-line); color: var(--ds-muted); font-size: 12px; }
+.duty-status .ds-stat:first-child { padding-left: 0; }
+.duty-status .ds-stat:last-child { border-right: 0; }
+.duty-status .ds-stat strong { color: var(--ds-ink); font-size: 23px; font-weight: 750; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.duty-status .ds-stat small { font-size: 11px; }
+.duty-status .ds-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+.duty-status .ds-toolbar > label { display: grid; gap: 5px; min-width: 0; color: #587568; font-size: 12px; }
+.duty-status .ds-toolbar > label:has(input[type="search"]) { flex: 1 1 230px; max-width: 340px; }
+.duty-status .ds-toolbar input[type="search"], .duty-status .ds-toolbar select { display: block; width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid #bdd2c5; border-radius: 7px; color: var(--ds-ink); background: #fff; font-size: 13px; }
+.duty-status .ds-toolbar select { min-width: 130px; }
+.duty-status .ds-view-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-right: auto; }
+.duty-status .ds-view-tabs button { min-height: 38px; border-color: transparent; background: transparent; color: #678174; }
+.duty-status .ds-view-tabs button[aria-pressed="true"], .duty-status .ds-view-tabs button[aria-selected="true"] { border-color: #bcd1c4; background: #eaf3ec; color: #285e4c; }
+.duty-status .ds-alert { margin: 0 0 17px; padding: 11px 13px; border: 1px solid #cadfd1; border-left: 3px solid #78a58d; border-radius: 7px; color: #3b6b52; background: #edf6ef; font-size: 12px; line-height: 1.75; overflow-wrap: anywhere; }
+.duty-status .ds-alert.ds-warning { border-color: #d8bf80; border-left-color: #b28a33; background: #fff6de; color: #74581e; }
+.duty-status .ds-alert p { margin: 0; }
+.duty-status .ds-upcoming-notice > strong, .duty-status .ds-upcoming-notice > span { display: block; }
+.duty-status .ds-upcoming-notice > strong { margin-bottom: 3px; color: #35694d; font-size: 13px; }
+.duty-status .ds-upcoming-notice > span { color: #5b7b65; font-size: 11px; }
+.duty-status .ds-upcoming-notice ul { display: grid; gap: 3px; margin: 7px 0 0; padding-left: 18px; }
+.duty-status .ds-upcoming-notice li { margin: 0; font-size: 12px; line-height: 1.7; }
+.duty-status .ds-section { min-width: 0; margin: 0 0 24px; }
+.duty-status .ds-section > h2 { margin: 0 0 6px; color: #2a5149; font-size: 17px; line-height: 1.5; }
+.duty-status .ds-section > p { margin: 0 0 12px; color: var(--ds-muted); font-size: 12px; }
+.duty-status .ds-section h2 span { margin-left: 7px; color: #6a8374; font-size: 12px; font-weight: 500; }
+.duty-status .ds-result-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.duty-status .ds-checklist { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.duty-status .ds-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; margin: 0; padding: 13px 14px; border: 1px solid #d4e2d8; border-radius: 8px; background: #fff; }
+.duty-status .ds-row:hover { border-color: #b4cebd; }
+.duty-status .ds-check { display: flex; flex-direction: row; align-items: flex-start; gap: 12px; min-width: 0; margin: 0; font-weight: 400; }
+.duty-status .ds-check input[type="checkbox"] { flex: 0 0 auto; width: 20px; height: 20px; min-height: 0; margin: 3px 0 0; padding: 0; accent-color: #256b65; cursor: pointer; }
+.duty-status .ds-check input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .55; }
+.duty-status .ds-task-text { display: block; min-width: 0; flex: 1 1 auto; font-weight: 400; overflow-wrap: anywhere; }
+.duty-status .ds-task-title { display: block; margin: 0 0 5px; color: #244d42; font-size: 14px; font-weight: 650; line-height: 1.65; }
+.duty-status .ds-task-title strong { font: inherit; }
+.duty-status .ds-task-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; color: #698073; font-size: 11px; line-height: 1.7; }
+.duty-status .ds-task-meta time { font-variant-numeric: tabular-nums; }
+.duty-status .ds-work-badge, .duty-status .ds-status-badge { display: inline-flex; align-items: center; max-width: 100%; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 1.6; white-space: normal; }
+.duty-status .ds-work-badge.type-primary { background: #e3f1ec; color: #236854; }
+.duty-status .ds-work-badge.type-secondary { background: #f0eafa; color: #705298; }
+.duty-status .ds-work-badge.type-unset { background: #edf1f0; color: #687b75; }
+.duty-status .ds-status-badge.pending, .duty-status .ds-status-badge.status-pending { background: #edf3f0; color: #4d7461; }
+.duty-status .ds-status-badge.done, .duty-status .ds-status-badge.status-done { background: #e4f1e8; color: #39734e; }
+.duty-status .ds-status-badge.upcoming, .duty-status .ds-status-badge.status-upcoming { background: #edf0f7; color: #64738f; }
+.duty-status .ds-status-badge.late, .duty-status .ds-status-badge.status-late { background: #fff0e6; color: #9a5a2c; }
+.duty-status .ds-readonly-mark { display: inline-flex; flex: 0 0 21px; justify-content: center; align-items: center; margin-top: 1px; color: #5a7e67; font-size: 19px; line-height: 1.35; }
+.duty-status .ds-task-source { display: block; margin: 6px 0 0; color: #788e80; font-size: 11px; line-height: 1.65; }
+.duty-status .ds-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.duty-status .ds-actions button { min-height: 34px; padding: 6px 9px; font-size: 11px; white-space: nowrap; }
+.duty-status .ds-done { background: #f6f9f5; border-color: #d5e2d3; }
+.duty-status .ds-done .ds-task-title { color: #61776b; }
+.duty-status .ds-empty { margin: 0; padding: 25px 17px; border: 1px dashed #bfd1c4; border-radius: 8px; color: #728879; background: #f8faf6; font-size: 13px; line-height: 1.8; text-align: center; }
+.duty-status .ds-empty p { margin: 0; }
+.duty-status .ds-history { margin-top: 20px; border-top: 1px solid var(--ds-line); padding-top: 14px; }
+.duty-status .ds-history summary { color: #476d5a; font-size: 13px; font-weight: 600; cursor: pointer; }
+.duty-status .ds-history ul, .duty-status .ds-history ol { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.duty-status .ds-history li { display:flex; flex-wrap:wrap; gap:4px 12px; padding:10px; border:1px solid #e2e9dc; border-radius:6px; color:#71836f; font-size:11px; }
+.duty-status .ds-history li strong { flex-basis:100%; color:#496b4f; font-size:12px; }
+.duty-status .ds-table-scroll { max-width:100%; overflow:auto; margin-bottom:18px; border:1px solid #d6e2d5; border-radius:8px; }
+.duty-status .ds-admin-table { width:100%; min-width:850px; border-collapse:collapse; margin:0; font-size:11px; }
+.duty-status .ds-admin-table th,.duty-status .ds-admin-table td { padding:11px 10px; border:0; border-bottom:1px solid #e0e8db; text-align:left; vertical-align:middle; }
+.duty-status .ds-admin-table thead th { background:#f0f5ed; color:#5e795b; font-weight:650; }
+.duty-status .ds-number { font-variant-numeric:tabular-nums; }
+.duty-status .ds-progress { display:flex; align-items:center; gap:8px; margin:8px 0 15px; color:#63805b; font-size:11px; }
+.duty-status .ds-progress progress { display:block; width:110px; height:8px; accent-color:#4b8a63; }
+.duty-status .ds-progress span { white-space:nowrap; }
+.duty-status .ds-admin-table .ds-progress { margin:0; flex-wrap:wrap; gap:3px; }
+.duty-status .ds-display-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 20px; }
+.duty-status .ds-display-tabs [aria-pressed=true] { background:#256b65; color:#fff; border-color:#256b65; }
+.duty-status .ds-child-checklist { grid-column:1/-1; display:grid; gap:7px; margin:0 0 0 30px; padding:0; list-style:none; border-top:1px solid #e4ebdf; padding-top:9px; }
+.duty-status .ds-child-checklist label { display:flex; flex-direction:row; align-items:flex-start; gap:9px; margin:0; font-size:12px; font-weight:400; }
+.duty-status .ds-child-checklist input { width:18px; height:18px; min-height:0; flex:0 0 18px; margin:1px 0 0; accent-color:#256b65; }
+.duty-status .ds-admin-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+.duty-status .ds-admin-toolbar h2 { margin:0; font-size:17px; color:#365c43; }
+.duty-status .ds-instruction-list { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
+.duty-status .ds-instruction-row { display:grid; grid-template-columns:minmax(0,1fr) 180px auto; align-items:center; gap:16px; padding:14px; border:1px solid #dfdfc8; border-radius:8px; background:#fbfaf3; }
+.duty-status .ds-instruction-main strong { color:#4b6444; font-size:13px; }
+.duty-status .ds-instruction-main p { margin:7px 0; color:#68795f; font-size:12px; line-height:1.8; overflow-wrap:anywhere; white-space:pre-wrap; }
+.duty-status .ds-instruction-meta { display:flex; flex-wrap:wrap; gap:4px 10px; color:#8a917a; font-size:10px; }
+.duty-status .ds-instruction-progress { display:grid; gap:3px; font-size:10px; color:#7b866c; }
+.duty-status .ds-instruction-progress .ds-progress { margin:4px 0; }
+.duty-status .ds-instruction-actions { display:grid; gap:6px; }
+.duty-status .ds-instruction-actions button { font-size:10px; }
+@media(max-width:800px) { .duty-status .ds-instruction-row { grid-template-columns:minmax(0,1fr); gap:10px; }.duty-status .ds-instruction-progress { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }.duty-status .ds-instruction-actions { display:flex; flex-wrap:wrap; } }
+@media(max-width:600px) { .duty-status .ds-heading { align-items:flex-start; flex-direction:column; gap:10px; }.duty-status .ds-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }.duty-status .ds-controls { gap:8px; }.duty-status .ds-role-tabs button { flex:1 1 100px; font-size:11px; }.duty-status .ds-row { grid-template-columns:minmax(0,1fr); }.duty-status .ds-actions { justify-content:flex-end; }.duty-status .ds-toolbar>label { flex-basis:100%; }.duty-status .ds-child-checklist { margin-left:0; } }
