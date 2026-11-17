@@ -147,6 +147,9 @@ jobs:
       - name: Demo browser regression tests
         if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
         run: npm run test:e2e
+      - name: Staff duty planner and access isolation regressions
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npx playwright test --config playwright.duty.config.ts
       - name: Education and official draft feedback regressions
         if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
         run: npx playwright test --config playwright.education-review.config.ts
