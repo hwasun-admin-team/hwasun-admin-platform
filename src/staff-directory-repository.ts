@@ -30,6 +30,8 @@ export class SupabaseStaffDirectoryRepository implements StaffDirectoryRepositor
     let before;
     try { before = await this.client.auth.getUser(); }
     catch { throw new StaffDirectoryError("로그인 계정을 확인하지 못했습니다. 다시 확인하세요."); }
+    if (before.error && before.error.status !== 401 && before.error.status !== 403 && before.error.name !== "AuthSessionMissingError")
+      throw new StaffDirectoryError("로그인 확인 연결이 중단되었습니다. 작성 내용을 유지한 채 다시 확인하세요.");
     if (before.error || before.data.user?.id !== scope.userId)
       throw new StaffDirectoryError("로그인 계정을 다시 확인하세요.", false, true);
     const writing = name === "portal_staff_directory_command";
@@ -47,7 +49,8 @@ export class SupabaseStaffDirectoryRepository implements StaffDirectoryRepositor
     try { after = await this.client.auth.getUser(); }
     catch { throw new StaffDirectoryError("현재 계정을 확인하지 못했습니다. 같은 요청으로 다시 확인하세요.", writing); }
     if (after.error)
-      throw new StaffDirectoryError("현재 계정을 확인하지 못했습니다. 같은 요청으로 다시 확인하세요.", writing);
+      throw new StaffDirectoryError("현재 계정을 확인하지 못했습니다. 같은 요청으로 다시 확인하세요.", writing,
+        after.error.status === 401 || after.error.status === 403 || after.error.name === "AuthSessionMissingError");
     if (after.data.user?.id !== scope.userId)
       throw new StaffDirectoryError("계정이 변경되어 요청을 닫았습니다.", writing, true);
     if (result.error) {

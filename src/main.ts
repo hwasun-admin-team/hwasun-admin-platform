@@ -7,7 +7,7 @@ import { AttendancePlan } from "./attendance-plan";
 import { sourcePrograms as journalSourcePrograms } from "./operations-model";
 import { HrWorkspace } from './hr-workspace';
 import { SupabaseHrRepository } from './hr-repository';
-import { StaffDirectoryWorkspace } from "./staff-directory-workspace";
+import { StaffWorkspace as StaffDirectoryWorkspace } from "./staff-workspace";
 import { SupabaseStaffDirectoryRepository } from "./staff-directory-repository";
 import { OperationsController } from "./operations-controller";
 import { PeopleController } from "./people-controller";
