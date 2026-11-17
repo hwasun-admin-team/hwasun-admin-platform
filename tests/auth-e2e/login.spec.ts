@@ -500,6 +500,8 @@ test("mock reviews append after confirmed success but reuse UUID for an uncertai
   await expect(page.locator("#pending-observer-page")).toBeVisible();
   await revealAccount(page);
   await page.locator("#reload-data").click();
+  await expect(page.locator("#reload-data")).toBeEnabled();
+  await expect(page.locator("#account-entry-workspace #ae-refresh")).toBeEnabled();
   await goTo(page, "제안·검수");
   await expect(card.getByText("검수 이력:", { exact: false })).toHaveCount(7);
   await card
@@ -1122,9 +1124,14 @@ test("mock offline refresh quarantines drafts until same account and project rev
   await page.locator("#refresh-shared").click();
   await expect(page.locator("#notice")).toContainText("숨겨 보관");
   await expect(page.locator('[data-task="a-task"]')).toHaveCount(0);
-  await expect(page.locator("#reload-data,#refresh-shared")).toBeFocused();
+  await expect(page.locator("#notice")).toBeFocused();
+  await expect(page.locator("#pending-observer-page")).toBeVisible();
   api.recoverMembership();
-  await page.locator("#reload-data,#refresh-shared").click();
+  await revealAccount(page);
+  await page.locator("#reload-data").click();
+  await expect(page.locator("#reload-data")).toBeEnabled();
+  await expect(page.locator("#account-entry-workspace #ae-refresh")).toBeEnabled();
+  await goTo(page, "로드맵");
   await expect(page.locator('[data-task="a-task"] [name=title]')).toHaveValue(
     "private unsaved offline fixture",
   );
