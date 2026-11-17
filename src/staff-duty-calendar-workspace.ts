@@ -75,7 +75,12 @@ export class DutyCalendarWorkspace {
   private showDate(date: string) {
     this.selectedDate = date; this.selectedOccurrence = null;
     const range = this.dateRange(); if (date < range.from || date > range.to) this.viewDate = date;
-    this.draw(); const details = this.host?.querySelector<HTMLElement>("#dc-selected-details"); details?.focus({ preventScroll: true }); details?.scrollIntoView({ block: "nearest" });
+    this.draw(); this.revealSelectedDetails();
+  }
+  private revealSelectedDetails() {
+    const details = this.host?.querySelector<HTMLElement>("#dc-selected-details");
+    details?.focus({ preventScroll: true });
+    details?.scrollIntoView({ block: "nearest" });
   }
   private selectTask(selection: Selection, redraw = true) {
     const task = this.tasks().find(task => task.id === selection.taskId);
@@ -222,7 +227,7 @@ export class DutyCalendarWorkspace {
     on("dc-view-month", () => { this.mode = "month"; this.draw(); }); on("dc-view-week", () => { this.mode = "week"; this.draw(); });
     const repeat = host.querySelector<HTMLSelectElement>("#dc-repeat-mode"); if (repeat) repeat.onchange = () => { this.repeatMode = repeat.value as RepeatKind | ""; this.message = "업무 박스를 날짜로 끌어 놓거나, 업무를 선택한 뒤 날짜의 ＋ 버튼을 누르세요."; this.failed = false; this.draw(); this.host?.querySelector<HTMLSelectElement>("#dc-repeat-mode")?.focus(); };
     host.querySelectorAll<HTMLButtonElement>("[data-dc-select-task]").forEach(button => button.onclick = () => { this.selectTask({ taskId: button.dataset.dcSelectTask!, ...(button.dataset.dcSelectItem ? { itemId: button.dataset.dcSelectItem } : {}) }); });
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-select-date]").forEach(button => button.onclick = () => { this.selectedDate = button.dataset.dcSelectDate!; this.selectedOccurrence = null; this.draw(); this.host?.querySelector<HTMLElement>("#dc-selected-details")?.scrollIntoView({ block: "nearest" }); });
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-select-date]").forEach(button => button.onclick = () => this.showDate(button.dataset.dcSelectDate!));
     const lookahead = host.querySelector<HTMLSelectElement>("#dc-lookahead"); if (lookahead) lookahead.onchange = () => { const days = Number(lookahead.value); if (days === 7 || days === 14 || days === 30) this.horizonDays = days; this.draw(); this.host?.querySelector<HTMLSelectElement>("#dc-lookahead")?.focus(); };
     on("dc-setup-parent", () => { if (!this.blocked() && this.selected) this.options.editTask(this.selected.taskId); });
     host.querySelectorAll<HTMLButtonElement>("[data-dc-agenda-date]").forEach(button => button.onclick = () => this.showDate(button.dataset.dcAgendaDate!));
@@ -238,7 +243,7 @@ export class DutyCalendarWorkspace {
       day.ondragleave = event => { if (!day.contains(event.relatedTarget as Node | null)) day.classList.remove("is-drop-target"); };
       day.ondrop = event => { event.preventDefault(); day.classList.remove("is-drop-target"); const selected = this.dragging; this.dragging = null; if (selected) this.place(day.dataset.dcDay!, selected); };
     });
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-occurrence]").forEach(button => button.onclick = () => { this.selectedOccurrence = button.dataset.dcOccurrence!; this.selectedDate = button.dataset.dcEventDate!; this.draw(); });
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-occurrence]").forEach(button => button.onclick = () => { this.selectedOccurrence = button.dataset.dcOccurrence!; this.selectedDate = button.dataset.dcEventDate!; this.draw(); this.revealSelectedDetails(); });
     host.querySelectorAll<HTMLButtonElement>("[data-dc-edit-task]").forEach(button => button.onclick = () => { if (this.blocked()) return; if (button.dataset.dcEditItem) this.options.editChecklist(button.dataset.dcEditTask!, button.dataset.dcEditItem); else this.options.editTask(button.dataset.dcEditTask!); });
     host.querySelectorAll<HTMLButtonElement>("[data-dc-add-item]").forEach(button => button.onclick = () => { if (!this.blocked()) this.options.editChecklist(button.dataset.dcAddItem!); });
     host.querySelectorAll<HTMLButtonElement>("[data-dc-remove-task]").forEach(button => button.onclick = () => { if (this.blocked()) return; try { const next = removeDutyFromDate(this.options.getPlan(), button.dataset.dcRemoveTask!, button.dataset.dcRemoveDate!, button.dataset.dcRemoveItem); this.message = "선택한 날짜를 해당 업무의 반복 요일·날짜에서 제외했습니다."; this.failed = false; this.options.apply(next, this.message); this.draw(); } catch (error) { this.error(error); } });

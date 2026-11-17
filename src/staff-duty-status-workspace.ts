@@ -88,7 +88,11 @@ export class DutyStatusWorkspace {
   }
   private filtered(rows: StatusRow[]) {
     const query = this.search.trim().toLocaleLowerCase("ko-KR");
-    return rows.filter(row => (this.typeFilter === "all" || (row.task.workType ?? "unset") === this.typeFilter) && (!query || `${row.task.title} ${row.task.origin.title} ${row.task.origin.role}`.toLocaleLowerCase("ko-KR").includes(query))).sort((a, b) => Number(b.task.workType === "primary") - Number(a.task.workType === "primary") || a.task.title.localeCompare(b.task.title, "ko-KR"));
+    return rows.filter(row => {
+      const children = row.occurrence?.checklist ?? row.task.checklist;
+      const text = [row.task.title, row.task.origin.title, row.task.origin.role, ...children.map(item => item.title)].join(" ").toLocaleLowerCase("ko-KR");
+      return (this.typeFilter === "all" || (row.task.workType ?? "unset") === this.typeFilter) && (!query || text.includes(query));
+    }).sort((a, b) => Number(b.task.workType === "primary") - Number(a.task.workType === "primary") || a.task.title.localeCompare(b.task.title, "ko-KR"));
   }
   private status(row: StatusRow) {
     const occurrence = row.occurrence;

@@ -17,7 +17,7 @@ type Fixture = {
 };
 type DutyWindow = Window & { dutyFixture: Fixture; dutyPrinted: boolean };
 
-async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean; mismatch?: boolean; richTask?: boolean; subtaskHistory?: boolean; personalWorkflow?: boolean; remainingWeeklyDate?: boolean; agendaExtras?: boolean; hwpTask?: boolean; mainWidth?: number } = {}) {
+async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean; mismatch?: boolean; richTask?: boolean; subtaskHistory?: boolean; personalWorkflow?: boolean; remainingWeeklyDate?: boolean; agendaExtras?: boolean; childSearchPeer?: boolean; sourceSeed?: boolean; hwpTask?: boolean; mainWidth?: number } = {}) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
   await page.goto("/", { waitUntil: "networkidle" });
   await page.evaluate(async ({ scope, options }) => {
@@ -63,9 +63,13 @@ async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean;
       Object.assign(task("synthetic-overdue", "합성 지난 제출 검토", "finance", "administration"), { schedule: { kind: "none", dueDate: "2027-01-02" } }),
       Object.assign(task("synthetic-other-role", "합성 다른 직책의 교육 준비", "education", "education"), { schedule: { kind: "dates", dates: ["2027-01-06"] } }),
     );
+    if (options.childSearchPeer) plan.tasks.push(Object.assign(task("synthetic-child-search-peer", "합성 별도 직책 업무", "education", "education"), {
+      schedule: structuredClone(plan.tasks[0].schedule),
+      checklist: [{ id: "other-role-child", title: "합성 지출 대조", workType: "secondary", schedule: null }],
+    }));
     if (options.hwpTask) plan.tasks[0].origin = { kind: "hwp", title: "합성 원문 상위 업무", role: "행정팀장", detail: "합성 원문 출처 설명" };
     const key = dutyStorageKey(scope);
-    new DutyPlanStorage(localStorage, scope).save(plan, null);
+    new DutyPlanStorage(localStorage, scope).save(options.sourceSeed ? createInitialDutyPlan() : plan, null);
     const fixture: Fixture = {
       workspace: null as unknown as StaffWorkspace, key, seedCount: createInitialDutyPlan().tasks.length, releases: [], reads: 0,
       flags: { hold: !!options.hold, deny: false, transient: false, mismatch: !!options.mismatch },
@@ -138,6 +142,132 @@ async function openPersonal(page: Page, date = "2027-01-01") {
   await page.locator('[data-ds-role="administration"]').click();
   await page.locator("#ds-date").fill(date);
 }
+
+test("work tool UX calendar bars reveal focused details by pointer, Enter and Space without advancing the reference or cycle", async ({ page }) => {
+  await setup(page, { personalWorkflow: true });
+  await openPersonal(page);
+  const before = await stored(page), details = page.locator("#dc-selected-details");
+  for (const [date, action] of [["2027-01-04", "click"], ["2027-01-07", "Enter"], ["2027-01-04", "Space"]]) {
+    const event = page.locator(`[data-dc-occurrence][data-dc-event-date="${date}"]`).first();
+    const key = await event.getAttribute("data-dc-occurrence");
+    if (action === "click") await event.click(); else await event.press(action);
+    await expect(details).toBeFocused();
+    const heading = await box(details.locator("h3"));
+    expect(heading.y).toBeGreaterThanOrEqual(-1);
+    expect(heading.y + heading.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
+    await expect(details.locator("[data-dc-detail-occurrence]")).toHaveAttribute("data-dc-detail-occurrence", key!);
+    expect(JSON.parse(key!)[3]).toBe("2027-01-04");
+    await expect(page.locator("#ds-date")).toHaveValue("2027-01-01");
+    await expect(details.locator("[data-dc-complete-item]")).toHaveCount(2);
+    await expect(details.locator("[data-dc-complete-item]").first()).toBeDisabled();
+    await expect(details.locator("[data-dc-complete-item]").last()).toBeDisabled();
+  }
+  await page.locator("#ds-date").fill("2027-01-02");
+  await expect(details).not.toBeFocused();
+  await expect(page.locator("#ds-date")).toBeInViewport();
+  expect(await stored(page)).toEqual(before);
+  await expectNoPageOverflow(page);
+});
+
+test("work tool UX child-name list search keeps parent hierarchy and checks only the selected role's child", async ({ page }) => {
+  await setup(page, { personalWorkflow: true, childSearchPeer: true });
+  await openPersonal(page, "2027-01-05");
+  await page.locator('[data-ds-display="list"]').click();
+  await page.locator("#ds-search").fill("합성 지출 대조");
+  const parent = page.locator('.ds-row[data-ds-task-id="synthetic-one"]');
+  await expect(parent).toHaveCount(1);
+  await expect(parent.locator(".ds-task-title")).toHaveText("합성 정산 업무");
+  await expect(parent.locator(".ds-child-checklist li")).toHaveCount(2);
+  await expect(page.locator('.ds-row[data-ds-task-id="synthetic-child-search-peer"]')).toHaveCount(0);
+  await parent.locator('[data-ds-complete-item="weekly-custom"]').check();
+  await expect.poll(async () => (await stored(page)).progress.length).toBe(1);
+  expect((await stored(page)).progress[0]).toMatchObject({ taskId: "synthetic-one", roleId: "administration", checklistItemId: "weekly-custom", done: true });
+  await expect(parent.locator('[data-ds-complete-item="weekly-inherited"]')).not.toBeChecked();
+  await expect(page.locator("#ds-search")).toHaveValue("합성 지출 대조");
+  await page.locator('[data-ds-role="education"]').click();
+  await expect(page.locator('.ds-row[data-ds-task-id="synthetic-child-search-peer"]')).toHaveCount(1);
+  await expect(page.locator('.ds-row[data-ds-task-id="synthetic-one"]')).toHaveCount(0);
+  await expect(page.locator('[data-ds-complete-item="other-role-child"]')).not.toBeChecked();
+  expect((await stored(page)).progress).toHaveLength(1);
+});
+
+test("work tool UX clearing combined empty filters restores every source task without changing storage, undo or layout", async ({ page }) => {
+  await setup(page, { sourceSeed: true, mainWidth: 1108 });
+  const count = await page.evaluate(() => (window as unknown as DutyWindow).dutyFixture.seedCount);
+  await expect(page.locator("[data-task-id]")).toHaveCount(count);
+  const originalRole = (await stored(page)).roles.find(role => role.id === "new-staff")!.title;
+  await renameRole(page, "합성 수정 신규 직책", "new-staff");
+  await expect.poll(() => page.evaluate(() => (window as unknown as DutyWindow).dutyFixture.workspace.hasPendingWork)).toBe(false);
+  const selected = page.locator("[data-task-id]").first(), selectedId = await selected.getAttribute("data-task-id");
+  await selected.click({ position: { x: 4, y: 4 } });
+  await expect(selected).toHaveClass(/is-selected/);
+  await page.locator("#dp-board-resize-handle").press("Shift+ArrowLeft");
+  await page.locator("#dp-board-resize-handle").press("ArrowUp");
+  await page.locator("#dp-pool-move-handle").press("ArrowLeft");
+  await page.locator("#dp-pool-move-handle").press("ArrowUp");
+  const boardBefore = await box(page.locator(".dp-board")), poolBefore = await box(page.locator(".dp-pool"));
+  const rawBefore = await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key));
+  await page.locator("#dp-search").fill("<b>합성 없는 조건</b>");
+  await page.locator("#dp-domain-filter").selectOption("finance");
+  await page.locator("#dp-source-filter").selectOption("hwp");
+  await page.locator("#dp-compact").press("Space");
+  await expect(page.locator("[data-task-id]")).toHaveCount(0);
+  await expect(page.locator("#dp-filter-summary")).toHaveAttribute("data-active-filter-count", "4");
+  await expect(page.locator("#dp-filter-summary")).toContainText("<b>합성 없는 조건</b>");
+  await expect(page.locator("#dp-filter-summary b")).toHaveCount(0);
+  await expect(page.locator("#dp-filter-result-count")).toHaveText(`조건에 맞는 업무 0개 / 전체 ${count}개`);
+  await page.locator("#dp-filter-reset").press("Enter");
+  await expect(page.locator("#dp-search")).toHaveValue("");
+  await expect(page.locator("#dp-search")).toBeFocused();
+  await expect(page.locator("#dp-domain-filter")).toHaveValue("all");
+  await expect(page.locator("#dp-source-filter")).toHaveValue("all");
+  await expect(page.locator("#dp-compact")).not.toBeChecked();
+  await expect(page.locator("#dp-filter-summary")).toHaveAttribute("data-active-filter-count", "0");
+  await expect(page.locator("#dp-filter-reset")).toBeDisabled();
+  await expect(page.locator("#dp-filter-result-count")).toHaveText(`조건에 맞는 업무 ${count}개 / 전체 ${count}개`);
+  await expect(page.locator("[data-task-id]")).toHaveCount(count);
+  await expect(page.locator(`[data-task-id="${selectedId}"]`)).toHaveClass(/is-selected/);
+  expect(await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key))).toBe(rawBefore);
+  expect(await page.evaluate(() => (window as unknown as DutyWindow).dutyFixture.workspace.hasPendingWork)).toBe(false);
+  await expect(page.locator("#dp-undo")).toBeEnabled();
+  await expect(page.locator("#dp-redo")).toBeDisabled();
+  const boardAfter = await box(page.locator(".dp-board")), poolAfter = await box(page.locator(".dp-pool"));
+  expect(boardAfter.width).toBeCloseTo(boardBefore.width, 0);
+  expect(boardAfter.height).toBeCloseTo(boardBefore.height, 0);
+  for (const dimension of ["x", "y", "width", "height"] as const) expect(poolAfter[dimension]).toBeCloseTo(poolBefore[dimension], 0);
+  await page.locator("#dp-undo").press("Enter");
+  await expect.poll(async () => (await stored(page)).roles.find(role => role.id === "new-staff")!.title).toBe(originalRole);
+  await expectNoPageOverflow(page);
+});
+
+test("work tool UX account changes clear all filters and reject an old search composition callback", async ({ page }) => {
+  await setup(page, { hwpTask: true });
+  const rawBefore = await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key));
+  await page.locator("#dp-search").fill("합성");
+  await page.locator("#dp-domain-filter").selectOption("finance");
+  await page.locator("#dp-source-filter").selectOption("hwp");
+  await page.locator("#dp-compact").check();
+  await expect(page.locator("#dp-filter-summary")).toHaveAttribute("data-active-filter-count", "4");
+  await page.locator("#dp-search").evaluate(node => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    (node as HTMLInputElement).value = "합성 이전 기관 비공개 검색 조합";
+    node.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    (window as unknown as { staleDutySearch: HTMLInputElement }).staleDutySearch = node as HTMLInputElement;
+  });
+  await page.evaluate(({ scope, otherActor }) => (window as unknown as DutyWindow).dutyFixture.workspace.connect({ ...scope, userId: otherActor }), { scope, otherActor });
+  await expect(page.locator("#dp-search")).toHaveValue("");
+  await expect(page.locator("#dp-domain-filter")).toHaveValue("all");
+  await expect(page.locator("#dp-source-filter")).toHaveValue("all");
+  await expect(page.locator("#dp-compact")).not.toBeChecked();
+  await expect(page.locator("#dp-filter-summary")).toHaveAttribute("data-active-filter-count", "0");
+  await page.locator("#dp-search").fill("교육");
+  await page.evaluate(() => (window as unknown as { staleDutySearch: HTMLInputElement }).staleDutySearch.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })));
+  await expect(page.locator("#dp-search")).toHaveValue("교육");
+  await expect(page.locator("#dp-search")).toBeFocused();
+  await expect(page.locator("#dp-filter-summary")).toHaveAttribute("data-active-filter-count", "1");
+  await expect(page.locator("#dp-filter-summary")).not.toContainText("합성 이전 기관 비공개 검색 조합");
+  expect(await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key))).toBe(rawBefore);
+});
 
 test("the recovered document-backed preview keeps all five roles and every source task without opening a directory", async ({ page }) => {
   await setup(page, { anonymous: true });
