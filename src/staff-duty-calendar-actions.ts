@@ -1,6 +1,16 @@
-import { validateDutyPlan, validateDutySchedule, type DutyPlan, type DutySchedule, type DutyTask } from "./staff-duty-model";
+import { dutyChecklistScheduleAllowed, validateDutyPlan, validateDutySchedule, type DutyPlan, type DutySchedule, type DutyTask } from "./staff-duty-model";
 
 export type CalendarKind = "weekly" | "monthly" | "dates";
+function supportedKind(schedule: DutySchedule): CalendarKind | null {
+  return schedule.kind === "weekly" || schedule.kind === "monthly" || schedule.kind === "dates" ? schedule.kind : null;
+}
+/** Same automatic choice for native drag and the keyboard date action. */
+export function resolveDutyPlacementKind(input: DutyPlan, taskId: string, checklistItemId?: string): CalendarKind {
+  const plan = validateDutyPlan(input), task = selectedTask(plan, taskId);
+  const item = checklistItemId === undefined ? null : task.checklist.find(item => item.id === checklistItemId);
+  if (checklistItemId !== undefined && !item) throw new Error("배치할 세부 업무를 찾지 못했습니다.");
+  return item?.schedule && supportedKind(item.schedule) || supportedKind(task.schedule) || "dates";
+}
 function selectedTask(plan: DutyPlan, taskId: string): DutyTask {
   const task = plan.tasks.find(task => task.id === taskId);
   if (!task) throw new Error("수정할 업무를 찾지 못했습니다.");
@@ -28,7 +38,9 @@ export function setDutySchedule(input: DutyPlan, taskId: string, schedule: DutyS
   const plan = validateDutyPlan(input), task = selectedTask(plan, taskId), checked = validateDutySchedule(schedule);
   if (JSON.stringify(task.schedule) === JSON.stringify(checked)) return plan;
   if (shapeChanged(task.schedule, checked)) nextVersion(plan, task);
-  if (task.schedule.kind !== checked.kind) for (const item of task.checklist) item.schedule = null;
+  if (task.schedule.kind !== checked.kind) for (const item of task.checklist) {
+    if (!dutyChecklistScheduleAllowed(checked, item.schedule)) item.schedule = null;
+  }
   task.schedule = checked;
   return validateDutyPlan(plan);
 }
@@ -42,6 +54,7 @@ function firstSchedule(plan: DutyPlan, date: string, kind: CalendarKind, templat
   return { kind, dates: [date] };
 }
 function addDate(plan: DutyPlan, schedule: DutySchedule, date: string, kind: CalendarKind): DutySchedule {
+  if (schedule.kind === "none" && schedule.dueDate !== null && kind === "dates") return { kind: "dates", dates: [...new Set([schedule.dueDate, date])].sort() };
   if (schedule.kind !== kind) return firstSchedule(plan, date, kind);
   if (schedule.kind === "weekly" || schedule.kind === "monthly") {
     if (date < schedule.startDate || schedule.endDate !== null && date > schedule.endDate) throw new Error("선택 날짜가 반복 시작일·종료일 밖입니다. 고급 설정에서 반복 기간을 먼저 변경해 주세요.");
@@ -56,14 +69,24 @@ export function placeDutyOnDate(input: DutyPlan, taskId: string, value: string, 
   if (!["weekly", "monthly", "dates"].includes(repeatKind)) throw new Error("반복 방식을 먼저 선택해 주세요.");
   const item = checklistItemId === undefined ? null : task.checklist.find(item => item.id === checklistItemId);
   if (checklistItemId !== undefined && !item) throw new Error("배치할 세부 업무를 찾지 못했습니다.");
-  if (item && task.schedule.kind !== repeatKind) throw new Error("세부 업무는 상위 업무와 같은 반복 방식을 선택해 주세요.");
+  if (item && task.schedule.kind !== repeatKind && !(repeatKind === "dates" && (task.schedule.kind === "none" || task.schedule.kind === "daily"))) throw new Error("세부 업무는 상위 업무와 같은 반복 방식을 선택해 주세요.");
+  if (!item && task.schedule.kind === "none" && task.schedule.dueDate === date && repeatKind === "dates") return plan;
+  if (!item && task.schedule.kind === "daily" && repeatKind === "dates") {
+    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+    if (date >= task.schedule.startDate && (task.schedule.endDate === null || date <= task.schedule.endDate) && (!task.schedule.weekdaysOnly || weekday <= 5)) return plan;
+    throw new Error("매일·평일 반복은 그대로 유지됩니다. 다른 날짜는 업무 설정에서 반복 일정을 직접 변경해 주세요.");
+  }
   const previous = item ? item.schedule : task.schedule;
   // A child's first placement sets its own dates; further placements append.
   const next = previous === null ? firstSchedule(plan, date, repeatKind, task.schedule) : addDate(plan, previous, date, repeatKind);
   if (item) item.schedule = next;
   else {
-    if (shapeChanged(task.schedule, next)) nextVersion(plan, task);
-    if (task.schedule.kind !== next.kind) for (const child of task.checklist) child.schedule = null;
+    // Standing/single-date -> explicit-dates has a different period identity.
+    // Keeping this task version preserves independently dated child completion.
+    if (shapeChanged(task.schedule, next) && !(task.schedule.kind === "none" && next.kind === "dates")) nextVersion(plan, task);
+    if (task.schedule.kind !== next.kind) for (const child of task.checklist) {
+      if (!dutyChecklistScheduleAllowed(next, child.schedule)) child.schedule = null;
+    }
     task.schedule = next;
   }
   return validateDutyPlan(plan);
@@ -96,9 +119,10 @@ export function setDutyChecklistSchedule(input: DutyPlan, taskId: string, itemId
   const plan = validateDutyPlan(input), task = selectedTask(plan, taskId), item = task.checklist.find(item => item.id === itemId);
   if (!item) throw new Error("수정할 세부 업무를 찾지 못했습니다.");
   const checked = schedule === null ? null : validateDutySchedule(schedule);
-  if (checked !== null && checked.kind !== task.schedule.kind) throw new Error("세부 업무의 반복 방식은 상위 업무와 같아야 합니다.");
+  if (!dutyChecklistScheduleAllowed(task.schedule, checked)) throw new Error("세부 업무는 상위 반복 방식을 따릅니다. 상시·일 단위 업무 아래에서는 이번만 날짜를 따로 지정할 수 있습니다.");
   if (JSON.stringify(item.schedule) === JSON.stringify(checked)) return plan;
-  if (shapeChanged(item.schedule ?? task.schedule, checked ?? task.schedule)) nextVersion(plan, task);
+  const startsOwnDates = checked?.kind === "dates" && (task.schedule.kind === "none" || task.schedule.kind === "daily");
+  if (shapeChanged(item.schedule ?? task.schedule, checked ?? task.schedule) && !startsOwnDates) nextVersion(plan, task);
   item.schedule = checked;
   return validateDutyPlan(plan);
 }

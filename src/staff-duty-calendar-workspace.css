@@ -11,6 +11,7 @@
 .dc-placement { display:flex; flex-wrap:wrap; align-items:center; gap:14px 24px; padding:14px 16px; border:1px solid #c7dcd0; border-radius:8px; background:#f0f7f2; }
 .dc-placement label,.dc-placement>div { display:flex; flex-direction:column; gap:5px; font-size:12px; color:#466d60; }
 .dc-placement select { min-height:40px; padding:7px 12px; border:1px solid #bcd1c7; border-radius:6px; background:white; font:inherit; }
+.dc-placement output { display:block; padding:8px 0; color:#315e48; font-size:12px; font-weight:600; line-height:1.7; }
 .dc-placement strong { color:#254e43; font-size:13px; }
 .dc-notice { min-height:22px; margin:12px 0; color:#5a776b; font-size:12px; line-height:1.7; }
 .dc-notice.is-error { padding:12px; color:#8c4928; background:#fff2e6; border:1px solid #ead2bb; border-radius:6px; }
