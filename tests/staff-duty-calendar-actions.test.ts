@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addDutyChecklistItem, issueDutyInstruction, placeDutyOnDate, removeDutyFromDate, setDutyChecklistSchedule, setDutySchedule } from "../src/staff-duty-calendar-actions";
-import { listDutyOccurrences, toggleDutyOccurrence } from "../src/staff-duty-progress";
+import { addDutyChecklistItem, issueDutyInstruction, placeDutyOnDate, removeDutyFromDate, resolveDutyPlacementKind, setDutyChecklistSchedule, setDutySchedule } from "../src/staff-duty-calendar-actions";
+import { listDutyOccurrences, toggleDutyChecklistItem, toggleDutyOccurrence } from "../src/staff-duty-progress";
+import { validateDutyPlan, type DutyPlan, type DutySchedule } from "../src/staff-duty-model";
 import { dutyFixture } from "./staff-duty-fixture";
 
 describe("calendar placements change the single plan document", () => {
@@ -55,5 +56,114 @@ describe("calendar placements change the single plan document", () => {
     const next = addDutyChecklistItem(plan, id, "합성 세부");
     expect(() => placeDutyOnDate(next, id, "2027-03-01", "monthly", next.tasks[0].checklist[0].id)).toThrow("같은 반복");
     expect(() => placeDutyOnDate(next, id, "2027-02-01", "weekly", next.tasks[0].checklist[0].id)).toThrow("반복 시작일");
+  });
+});
+
+const twoChildren = () => [
+  { id: "chosen-child", title: "합성 선택 업무", workType: null, schedule: null },
+  { id: "sibling-child", title: "합성 다른 업무", workType: null, schedule: null },
+];
+const yearOccurrences = (plan: DutyPlan) => listDutyOccurrences(plan, "2027-01-01", "2027-12-31");
+
+describe("direct first calendar placement", () => {
+  it("resolves automatic placement consistently while retaining weekly/monthly inheritance", () => {
+    for (const schedule of [{ kind: "none", dueDate: null }, { kind: "daily", startDate: "2027-01-01", endDate: null, weekdaysOnly: true }] as DutySchedule[]) {
+      const plan = dutyFixture({ schedule, checklist: twoChildren() }), id = plan.tasks[0].id;
+      expect(resolveDutyPlacementKind(plan, id)).toBe("dates");
+      expect(resolveDutyPlacementKind(plan, id, "chosen-child")).toBe("dates");
+    }
+    for (const schedule of [
+      { kind: "weekly", startDate: "2027-01-01", endDate: null, weekdays: [1] },
+      { kind: "monthly", startDate: "2027-01-01", endDate: null, days: [5] },
+    ] as DutySchedule[]) {
+      const plan = dutyFixture({ schedule, checklist: twoChildren() });
+      expect(resolveDutyPlacementKind(plan, plan.tasks[0].id, "chosen-child")).toBe(schedule.kind);
+    }
+  });
+
+  it("dates a standing parent directly without transferring old standing completion", () => {
+    let plan = dutyFixture(); const id = plan.tasks[0].id, old = yearOccurrences(plan)[0];
+    plan = toggleDutyOccurrence(plan, old.key, true, plan.roles[0].id, "2027-01-05T00:00:00Z", "2027-01-05");
+    const next = placeDutyOnDate(plan, id, "2027-01-05", resolveDutyPlacementKind(plan, id));
+    expect(next.tasks[0]).toMatchObject({ id, schedule: { kind: "dates", dates: ["2027-01-05"] }, scheduleVersion: plan.tasks[0].scheduleVersion, origin: plan.tasks[0].origin });
+    expect(next.progress).toEqual(plan.progress); expect(yearOccurrences(next)[0].done).toBe(false);
+    expect(yearOccurrences(next)[0].key).not.toBe(old.key);
+  });
+
+  it("keeps an existing single deadline when another explicit date is added", () => {
+    const plan = dutyFixture({ schedule: { kind: "none", dueDate: "2027-01-04" } });
+    const next = placeDutyOnDate(plan, plan.tasks[0].id, "2027-01-05", "dates");
+    expect(next.tasks[0].schedule).toEqual({ kind: "dates", dates: ["2027-01-04", "2027-01-05"] });
+  });
+
+  it("keeps an already completed one-time parent unchanged when dropped on the same date", () => {
+    let plan = dutyFixture({ schedule: { kind: "none", dueDate: "2027-01-05" } });
+    const occurrence = yearOccurrences(plan)[0];
+    plan = toggleDutyOccurrence(plan, occurrence.key, true, plan.roles[0].id, "2027-01-05T00:00:00Z", "2027-01-05");
+    expect(placeDutyOnDate(plan, plan.tasks[0].id, "2027-01-05", "dates")).toEqual(plan);
+    expect(yearOccurrences(plan)[0].done).toBe(true);
+  });
+
+  it("dates only the selected standing child, leaving parent/sibling plans and completion unchanged", () => {
+    let plan = dutyFixture({ checklist: twoChildren() }); const id = plan.tasks[0].id;
+    for (const itemId of ["chosen-child", "sibling-child"]) plan = toggleDutyChecklistItem(plan, yearOccurrences(plan)[0].key, itemId, true, plan.roles[0].id, "2027-01-05T00:00:00Z", "2027-01-05");
+    const before = structuredClone(plan), next = placeDutyOnDate(plan, id, "2027-01-05", "dates", "chosen-child");
+    expect(next.tasks[0].schedule).toEqual(before.tasks[0].schedule);
+    expect(next.tasks[0].checklist[1]).toEqual(before.tasks[0].checklist[1]);
+    expect(next.tasks[0].scheduleVersion).toBe(before.tasks[0].scheduleVersion);
+    expect(next.progress).toEqual(before.progress); expect(plan).toEqual(before);
+    const dated = yearOccurrences(next).find(item => item.periodKey === "2027:dates")!, standing = yearOccurrences(next).find(item => item.periodKey === "2027:standing")!;
+    expect(dated.checklist).toHaveLength(1); expect(dated.checklist[0]).toMatchObject({ id: "chosen-child", done: false, workDates: ["2027-01-05"] });
+    expect(standing.checklist).toHaveLength(1); expect(standing.checklist[0]).toMatchObject({ id: "sibling-child", done: true, workDates: [] });
+    expect(dated.scheduleLabel).toContain("이번만");
+  });
+
+  it("never aliases old same-day daily child completion into the new one-off dates cycle", () => {
+    let plan = dutyFixture({ schedule: { kind: "daily", startDate: "2027-01-04", endDate: "2027-01-08", weekdaysOnly: true }, checklist: twoChildren() });
+    const id = plan.tasks[0].id, daily = yearOccurrences(plan).find(item => item.periodKey === "2027-01-05")!;
+    for (const itemId of ["chosen-child", "sibling-child"]) plan = toggleDutyChecklistItem(plan, daily.key, itemId, true, plan.roles[0].id, "2027-01-05T00:00:00Z", "2027-01-05");
+    const before = structuredClone(plan), next = placeDutyOnDate(plan, id, "2027-01-05", "dates", "chosen-child");
+    expect(next.tasks[0].schedule).toEqual(before.tasks[0].schedule); expect(next.tasks[0].scheduleVersion).toBe(before.tasks[0].scheduleVersion);
+    expect(next.tasks[0].checklist[1]).toEqual(before.tasks[0].checklist[1]); expect(next.progress).toEqual(before.progress);
+    const oneOff = yearOccurrences(next).find(item => item.periodKey === "2027:dates")!;
+    expect(oneOff.checklist[0]).toMatchObject({ id: "chosen-child", done: false, visibleFrom: "2027-01-05" });
+    expect(yearOccurrences(next).find(item => item.periodKey === "2027-01-05")!.checklist[0]).toMatchObject({ id: "sibling-child", done: true });
+    const completed = toggleDutyChecklistItem(next, oneOff.key, "chosen-child", true, plan.roles[0].id, "2027-01-05T01:00:00Z", "2027-01-05");
+    expect(completed.progress).toHaveLength(3); expect(completed.progress[2].periodKey).toBe("2027:dates");
+    expect(validateDutyPlan(JSON.parse(JSON.stringify(completed)))).toEqual(completed);
+  });
+
+  it("preserves an independently dated child and its completion when its standing parent is dropped", () => {
+    let plan = dutyFixture({ checklist: [
+      { id: "chosen-child", title: "합성 기존 날짜", workType: null, schedule: { kind: "dates", dates: ["2027-01-05"] } },
+      twoChildren()[1],
+    ] });
+    const dated = yearOccurrences(plan).find(item => item.periodKey === "2027:dates")!;
+    plan = toggleDutyChecklistItem(plan, dated.key, "chosen-child", true, plan.roles[0].id, "2027-01-05T00:00:00Z", "2027-01-05");
+    const next = placeDutyOnDate(plan, plan.tasks[0].id, "2027-01-06", "dates");
+    expect(next.tasks[0].checklist[0]).toEqual(plan.tasks[0].checklist[0]);
+    expect(next.tasks[0].scheduleVersion).toBe(plan.tasks[0].scheduleVersion); expect(next.progress).toEqual(plan.progress);
+    const current = yearOccurrences(next)[0];
+    expect(current).toMatchObject({ key: dated.key, workDates: ["2027-01-05", "2027-01-06"], completedCount: 1, totalCount: 2 });
+    expect(current.checklist.find(item => item.id === "chosen-child")?.done).toBe(true);
+    expect(current.checklist.find(item => item.id === "sibling-child")?.done).toBe(false);
+  });
+
+  it("accepts a daily parent drop on its existing workday as unchanged and rejects silent conversion elsewhere", () => {
+    const plan = dutyFixture({ schedule: { kind: "daily", startDate: "2027-01-04", endDate: "2027-01-08", weekdaysOnly: true }, checklist: twoChildren() });
+    expect(placeDutyOnDate(plan, plan.tasks[0].id, "2027-01-05", "dates")).toEqual(plan);
+    expect(() => placeDutyOnDate(plan, plan.tasks[0].id, "2027-01-09", "dates")).toThrow("업무 설정");
+    expect(() => placeDutyOnDate(plan, plan.tasks[0].id, "2027-01-11", "dates")).toThrow("업무 설정");
+  });
+
+  it("supports the bounded child-dates exception through advanced settings and backup validation", () => {
+    const plan = dutyFixture({ checklist: twoChildren() }), task = plan.tasks[0];
+    const changed = setDutyChecklistSchedule(plan, task.id, "chosen-child", { kind: "dates", dates: ["2027-01-05"] });
+    expect(changed.tasks[0].schedule).toEqual(plan.tasks[0].schedule);
+    expect(changed.tasks[0].checklist[1]).toEqual(plan.tasks[0].checklist[1]);
+    expect(changed.tasks[0].scheduleVersion).toBe(plan.tasks[0].scheduleVersion);
+    expect(validateDutyPlan(JSON.parse(JSON.stringify(changed)))).toEqual(changed);
+    expect(setDutyChecklistSchedule(changed, task.id, "chosen-child", null).tasks[0].checklist[0].schedule).toBeNull();
+    expect(() => setDutyChecklistSchedule(plan, task.id, "chosen-child", { kind: "weekly", startDate: "2027-01-01", endDate: null, weekdays: [1] })).toThrow("반복 방식");
   });
 });

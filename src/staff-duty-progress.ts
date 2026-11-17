@@ -78,7 +78,7 @@ function visibility(schedule: DutySchedule, dates: string[], year: number): stri
 function latestEvent(plan: DutyPlan, task: DutyTask, periodKey: string, dueDate: string | null, itemId: string | null): DutyProgressEvent | undefined {
   const matches = plan.progress.filter(event => event.taskId === task.id && event.roleId === task.roleId
     && event.scheduleVersion === task.scheduleVersion && (event.checklistItemId ?? null) === itemId
-    && (event.periodKey === periodKey || dueDate !== null && event.periodKey === dueDate));
+    && (event.periodKey === periodKey || itemId === null && (task.schedule.kind === "weekly" || task.schedule.kind === "monthly") && dueDate !== null && event.periodKey === dueDate));
   // Append order is the local operation order; wall-clock labels can be equal.
   return matches.at(-1);
 }
@@ -114,7 +114,7 @@ export function listDutyOccurrences(input: DutyPlan, from: string, to: string): 
         scheduleVersion: task.scheduleVersion, periodKey, dueDate, workDates, visibleFrom: visibility(task.schedule, workDates, plan.year),
         done: completedCount === totalCount, changedAt: checklist.length ? checklist.map(item => item.changedAt).filter((value): value is string => value !== null).sort().at(-1) ?? null : event?.at ?? null,
         taskTitle: task.title, roleTitle: plan.roles.find(role => role.id === task.roleId)!.title, workType: task.workType, domainId: task.domainId,
-        scheduleLabel: dutyScheduleLabel(task.schedule), checklist, completedCount, totalCount });
+        scheduleLabel: dutyScheduleLabel(!parent.has(periodKey) && children.some(child => child.periods.has(periodKey) && child.schedule.kind === "dates") ? { kind: "dates", dates: workDates } : task.schedule), checklist, completedCount, totalCount });
     }
   }
   return result.sort((a, b) => (a.dueDate ?? yearStart).localeCompare(b.dueDate ?? yearStart) || a.roleId.localeCompare(b.roleId) || a.taskId.localeCompare(b.taskId));

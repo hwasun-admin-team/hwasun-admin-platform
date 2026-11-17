@@ -1,7 +1,7 @@
 import { seoulToday } from "./directory-presentation";
 import type { DutyChecklistItem, DutyPlan, DutyTask, DutyWorkType } from "./staff-duty-model";
 import { dutyDateAdd, dutyScheduleLabel, dutyWeekRange, listDutyOccurrences, toggleDutyChecklistItem, toggleDutyOccurrence, type DutyOccurrence } from "./staff-duty-progress";
-import { placeDutyOnDate, removeDutyFromDate } from "./staff-duty-calendar-actions";
+import { placeDutyOnDate, removeDutyFromDate, resolveDutyPlacementKind } from "./staff-duty-calendar-actions";
 import { buildDutyAgenda } from "./staff-duty-agenda";
 import "./staff-duty-calendar-workspace.css";
 
@@ -37,14 +37,14 @@ export class DutyCalendarWorkspace {
   private selectedOccurrence: string | null = null;
   private repeatMode: RepeatKind | "" = "";
   private dragging: Selection | null = null;
-  private message = "반복 방식을 선택한 뒤 업무 박스를 날짜로 끌어 놓거나, 업무와 날짜의 ＋ 버튼을 선택하세요.";
+  private message = "업무 박스를 날짜로 바로 끌어 놓거나, 업무를 선택한 뒤 날짜의 ＋ 버튼을 누르세요. 미설정 업무는 해당 날짜에 한 번 배치합니다.";
   private failed = false;
   private calendarScroll = { left: 0, top: 0 };
   private trayScroll = 0;
   constructor(private readonly options: Options) {}
   view() { return '<div id="staff-duty-calendar-workspace" class="duty-calendar" aria-label="직책별 업무 캘린더"></div>'; }
   mount(host: HTMLElement, context: Context) {
-    if (this.context.roleId !== context.roleId) { this.selected = null; this.dragging = null; this.selectedOccurrence = null; this.trayScroll = 0; }
+    if (this.context.roleId !== context.roleId) { this.selected = null; this.repeatMode = ""; this.dragging = null; this.selectedOccurrence = null; this.trayScroll = 0; }
     if (!this.selectedDate || this.context.referenceDate !== context.referenceDate) { this.selectedDate = context.referenceDate; this.viewDate = context.referenceDate; }
     this.context = { ...context }; this.host = host; this.draw();
   }
@@ -53,13 +53,15 @@ export class DutyCalendarWorkspace {
     if (this.host) this.host.replaceChildren();
     this.host = null; this.context = { roleId: "", referenceDate: "", readonly: false }; this.mode = "month";
     this.selected = null; this.selectedDate = ""; this.viewDate = ""; this.horizonDays = 7; this.selectedOccurrence = null; this.repeatMode = ""; this.dragging = null;
-    this.message = "반복 방식을 선택한 뒤 업무 박스를 날짜로 끌어 놓거나, 업무와 날짜의 ＋ 버튼을 선택하세요.";
+    this.message = "업무 박스를 날짜로 바로 끌어 놓거나, 업무를 선택한 뒤 날짜의 ＋ 버튼을 누르세요. 미설정 업무는 해당 날짜에 한 번 배치합니다.";
     this.failed = false; this.calendarScroll = { left: 0, top: 0 }; this.trayScroll = 0;
   }
   private blocked() { return this.context.readonly || this.options.isBlocked(); }
-  private childNeedsParentSetup() {
+  private placementLabel() {
     const task = this.tasks().find(task => task.id === this.selected?.taskId);
-    return !!this.selected?.itemId && !!task && !["weekly", "monthly", "dates"].includes(task.schedule.kind);
+    if (!task) return "업무를 고르면 자동으로 맞춥니다";
+    if (!this.selected?.itemId && task.schedule.kind === "daily") return "일 단위 반복 유지";
+    return this.repeatMode === "weekly" ? "기존 주간 반복 유지" : this.repeatMode === "monthly" ? "기존 월간 반복 유지" : "이번만 · 지정 날짜";
   }
   private tasks() { return this.options.getPlan().tasks.filter(task => task.roleId === this.context.roleId).sort((a, b) => priority(a.workType) - priority(b.workType) || a.title.localeCompare(b.title, "ko-KR")); }
   private dateRange() {
@@ -86,14 +88,19 @@ export class DutyCalendarWorkspace {
     const task = this.tasks().find(task => task.id === selection.taskId);
     if (!task || selection.itemId && !task.checklist.some(item => item.id === selection.itemId)) return;
     this.selected = selection;
-    if (selection.itemId) {
-      this.repeatMode = ["weekly", "monthly", "dates"].includes(task.schedule.kind) ? task.schedule.kind as RepeatKind : "";
-      this.message = this.repeatMode ? "하위업무는 상위 업무의 반복 방식을 유지합니다. 놓은 날짜부터 이 하위업무만의 작업일을 지정합니다." : "상위 업무가 상시·일 단위입니다. 설정에서 날짜를 조정하세요. 상위 업무의 반복 방식을 자동으로 바꾸지 않습니다.";
-    } else this.message = "날짜의 ＋ 버튼을 누르거나 업무 박스를 끌어 놓으세요. 반복 방식을 확인한 뒤 적용합니다.";
+    this.repeatMode = resolveDutyPlacementKind(this.options.getPlan(), selection.taskId, selection.itemId);
+    this.message = selection.itemId ? "선택한 하위업무만 날짜에 배치합니다. 상위·형제 업무의 일정은 바꾸지 않습니다."
+      : task.schedule.kind === "daily" ? "일 단위 반복은 그대로 유지합니다. 기존 작업일에 놓으면 해당 일정을 확인합니다. 반복 범위를 바꾸려면 상위 일정 설정을 이용하세요."
+      : task.checklist.length ? "상위 업무를 날짜에 배치합니다. 상위 일정을 사용하는 하위업무는 함께 따르고, 개별 일정이 있는 하위업무는 유지됩니다."
+      : "놓은 날짜에 업무를 배치합니다. 기존 주·월 반복은 유지하고, 미설정 업무는 이번 날짜에 한 번 배치합니다.";
     this.failed = false;
-    if (redraw) this.draw();
+    if (redraw) {
+      this.draw();
+      const button = Array.from(this.host?.querySelectorAll<HTMLButtonElement>("[data-dc-select-task]") ?? []).find(button => button.dataset.dcSelectTask === selection.taskId && (button.dataset.dcSelectItem || undefined) === selection.itemId);
+      button?.focus({ preventScroll: true });
+    }
     else {
-      const repeat = this.host?.querySelector<HTMLSelectElement>("#dc-repeat-mode"); if (repeat) { repeat.value = this.repeatMode; repeat.disabled = !!selection.itemId; }
+      const repeat = this.host?.querySelector<HTMLOutputElement>("#dc-repeat-mode"); if (repeat) { repeat.value = this.placementLabel(); repeat.dataset.placementKind = this.repeatMode; }
       const title = this.host?.querySelector<HTMLElement>("#dc-selected-task"); if (title) title.textContent = this.selectedTitle();
       const note = this.host?.querySelector<HTMLElement>("#dc-notice"); if (note) note.textContent = this.message;
     }
@@ -106,7 +113,7 @@ export class DutyCalendarWorkspace {
   private card(task: DutyTask, item?: DutyChecklistItem) {
     const selected = this.selected?.taskId === task.id && this.selected.itemId === item?.id;
     const workType = item?.workType ?? task.workType;
-    const canDrag = !this.blocked() && (!item || ["weekly", "monthly", "dates"].includes(task.schedule.kind));
+    const canDrag = !this.blocked();
     return `<article class="dc-task-card${item ? " dc-subtask-card" : ""}${selected ? " is-selected" : ""}" data-work-type="${typeKey(workType)}" draggable="${canDrag}" data-dc-drag-task="${esc(task.id)}" data-dc-drag-item="${esc(item?.id ?? "")}"><button type="button" class="dc-task-select" data-dc-select-task="${esc(task.id)}" data-dc-select-item="${esc(item?.id ?? "")}" aria-pressed="${selected}" ${this.blocked() ? "disabled" : ""}><strong>${esc(item?.title ?? task.title)}</strong><span class="dc-kind type-${typeKey(workType)}">${typeLabel(workType)}</span><small data-dc-child-schedule="${item ? item.schedule === null ? "inherited" : "custom" : "parent"}">${item ? item.schedule === null ? "상위 일정 사용 · " : "개별 일정 · " : ""}${esc(dutyScheduleLabel(item?.schedule ?? task.schedule))}</small></button><button type="button" data-dc-edit-task="${esc(task.id)}" ${item ? `data-dc-edit-item="${esc(item.id)}"` : ""} aria-label="${esc(item?.title ?? task.title)} 설정" ${this.blocked() ? "disabled" : ""}>${item ? "하위업무 설정" : "상위 일정"}</button></article>`;
   }
   private tray() {
@@ -137,7 +144,7 @@ export class DutyCalendarWorkspace {
       const count = own.filter(item => item.workDates.includes(date)).length;
       const hiddenCount = own.slice(limit).filter(item => item.workDates.includes(date)).length;
       const allowed = Number(date.slice(0, 4)) === this.options.getPlan().year;
-      return `<div class="dc-day${currentMonth ? "" : " is-outside"}${date === this.selectedDate ? " is-selected" : ""}${date === seoulToday() ? " is-today" : ""}${index >= 5 ? " is-weekend" : ""}" data-dc-day="${date}"><div class="dc-day-heading"><button type="button" data-dc-select-date="${date}" aria-label="${formatDate(date)} 업무 보기" aria-pressed="${date === this.selectedDate}">${Number(date.slice(8, 10))}</button>${!this.context.readonly ? `<button type="button" class="dc-day-add" data-dc-add-date="${date}" aria-label="선택한 업무를 ${formatDate(date)}에 추가" ${this.blocked() || !allowed || this.childNeedsParentSetup() ? "disabled" : ""}>＋</button>` : ""}</div>${hiddenCount ? `<button type="button" class="dc-more" data-dc-select-date="${date}">전체 ${count}개 보기</button>` : ""}</div>`;
+      return `<div class="dc-day${currentMonth ? "" : " is-outside"}${date === this.selectedDate ? " is-selected" : ""}${date === seoulToday() ? " is-today" : ""}${index >= 5 ? " is-weekend" : ""}" data-dc-day="${date}"><div class="dc-day-heading"><button type="button" data-dc-select-date="${date}" aria-label="${formatDate(date)} 업무 보기" aria-pressed="${date === this.selectedDate}">${Number(date.slice(8, 10))}</button>${!this.context.readonly ? `<button type="button" class="dc-day-add" data-dc-add-date="${date}" aria-label="선택한 업무를 ${formatDate(date)}에 추가" ${this.blocked() || !allowed ? "disabled" : ""}>＋</button>` : ""}</div>${hiddenCount ? `<button type="button" class="dc-more" data-dc-select-date="${date}">전체 ${count}개 보기</button>` : ""}</div>`;
     }).join("")}</div><div class="dc-week-events">${events}</div></section>`;
   }
   private instructionView(taskId: string) {
@@ -182,6 +189,12 @@ export class DutyCalendarWorkspace {
   }
   private draw() {
     const host = this.host; if (!host) return;
+    if (this.selected) {
+      const selected = this.selected;
+      const task = this.tasks().find(task => task.id === selected.taskId);
+      if (!task || selected.itemId && !task.checklist.some(item => item.id === selected.itemId)) { this.selected = null; this.repeatMode = ""; }
+      else this.repeatMode = resolveDutyPlacementKind(this.options.getPlan(), selected.taskId, selected.itemId);
+    }
     const scroll = host.querySelector<HTMLElement>(".dc-calendar-scroll");
     const scrollPosition = { left: scroll?.scrollLeft ?? this.calendarScroll.left, top: scroll?.scrollTop ?? this.calendarScroll.top };
     const oldTray = host.querySelector<HTMLElement>(".dc-tray"); if (oldTray) this.trayScroll = oldTray.scrollTop;
@@ -190,7 +203,7 @@ export class DutyCalendarWorkspace {
     try { occurrences = listDutyOccurrences(this.options.getPlan(), range.from, range.to).filter(item => item.roleId === this.context.roleId); }
     catch (error) { host.innerHTML = `<p role="alert" class="dc-notice is-error">${esc(error instanceof Error ? error.message : "업무 일정을 확인하지 못했습니다.")}</p>`; return; }
     const weeks = Array.from({ length: this.mode === "month" ? 6 : 1 }, (_, index) => dutyDateAdd(range.from, index * 7));
-    host.innerHTML = `<div class="dc-toolbar"><div class="dc-month-nav"><button type="button" id="dc-previous" aria-label="이전 ${this.mode === "month" ? "달" : "주"}">‹</button><h3>${this.mode === "month" ? `${this.viewDate.slice(0, 4)}년 ${Number(this.viewDate.slice(5, 7))}월` : `${formatDate(range.from)} ~ ${shortDate(range.to)}`}</h3><button type="button" id="dc-next" aria-label="다음 ${this.mode === "month" ? "달" : "주"}">›</button><button type="button" id="dc-today">오늘</button></div><div class="dc-view-buttons" aria-label="캘린더 표시 단위"><button type="button" id="dc-view-month" aria-pressed="${this.mode === "month"}">월</button><button type="button" id="dc-view-week" aria-pressed="${this.mode === "week"}">주</button></div></div>${!this.context.readonly ? `<div class="dc-placement"><label for="dc-repeat-mode">1. 반복 방식<select id="dc-repeat-mode" ${this.selected?.itemId ? "disabled" : ""}><option value="">먼저 선택하세요</option><option value="weekly" ${this.repeatMode === "weekly" ? "selected" : ""}>주간 반복</option><option value="monthly" ${this.repeatMode === "monthly" ? "selected" : ""}>월간 반복</option><option value="dates" ${this.repeatMode === "dates" ? "selected" : ""}>이번만 · 지정 날짜</option></select></label><div><span>2. 업무를 날짜로 끌어 놓기</span><strong id="dc-selected-task">${esc(this.selectedTitle())}</strong>${this.childNeedsParentSetup() ? '<button type="button" id="dc-setup-parent">상위 일정 먼저 설정</button><small>상위 업무의 반복 방식을 먼저 정한 뒤 하위업무 날짜를 조정하세요. 상위 일정을 쓰는 다른 하위업무도 함께 바뀝니다.</small>' : this.selected?.itemId ? '<small>상위 반복 방식 유지 · 이 하위업무만 날짜 지정</small>' : ""}</div></div>` : ""}<p id="dc-notice" class="dc-notice${this.failed ? " is-error" : ""}" role="status" aria-live="polite">${this.context.readonly ? "선택한 직책의 작업일·마감·세부업무 진행을 읽기 전용으로 확인합니다." : esc(this.message)}</p><div class="dc-layout${this.context.readonly ? " is-readonly" : ""}">${this.tray()}<div class="dc-main"><div class="dc-calendar-scroll" role="region" aria-label="업무 캘린더 가로·세로 스크롤" tabindex="0"><div class="dc-calendar"><div class="dc-weekday-header">${dayNames.map(day => `<span>${day}</span>`).join("")}</div>${weeks.map(start => this.week(start, occurrences)).join("")}</div></div><p class="dc-calendar-note">연속된 작업일은 하나의 막대로 이어 표시합니다. 월간 업무 마감은 등록된 작업일 중 가장 늦은 날입니다.</p>${this.detail(occurrences)}${this.agenda()}</div></div>`;
+    host.innerHTML = `<div class="dc-toolbar"><div class="dc-month-nav"><button type="button" id="dc-previous" aria-label="이전 ${this.mode === "month" ? "달" : "주"}">‹</button><h3>${this.mode === "month" ? `${this.viewDate.slice(0, 4)}년 ${Number(this.viewDate.slice(5, 7))}월` : `${formatDate(range.from)} ~ ${shortDate(range.to)}`}</h3><button type="button" id="dc-next" aria-label="다음 ${this.mode === "month" ? "달" : "주"}">›</button><button type="button" id="dc-today">오늘</button></div><div class="dc-view-buttons" aria-label="캘린더 표시 단위"><button type="button" id="dc-view-month" aria-pressed="${this.mode === "month"}">월</button><button type="button" id="dc-view-week" aria-pressed="${this.mode === "week"}">주</button></div></div>${!this.context.readonly ? `<div class="dc-placement"><label for="dc-repeat-mode">자동 배치 방식<output id="dc-repeat-mode" data-placement-kind="${this.repeatMode}">${esc(this.placementLabel())}</output></label><div><span>날짜에 배치할 업무</span><strong id="dc-selected-task">${esc(this.selectedTitle())}</strong>${this.selected?.itemId ? '<small>선택한 하위업무만 배치 · 상위·형제 일정 유지</small>' : '<small>업무를 고른 뒤 날짜로 끌기 · 또는 날짜의 ＋ 선택</small>'}</div></div>` : ""}<p id="dc-notice" class="dc-notice${this.failed ? " is-error" : ""}" role="status" aria-live="polite">${this.context.readonly ? "선택한 직책의 작업일·마감·세부업무 진행을 읽기 전용으로 확인합니다." : esc(this.message)}</p><div class="dc-layout${this.context.readonly ? " is-readonly" : ""}">${this.tray()}<div class="dc-main"><div class="dc-calendar-scroll" role="region" aria-label="업무 캘린더 가로·세로 스크롤" tabindex="0"><div class="dc-calendar"><div class="dc-weekday-header">${dayNames.map(day => `<span>${day}</span>`).join("")}</div>${weeks.map(start => this.week(start, occurrences)).join("")}</div></div><p class="dc-calendar-note">연속된 작업일은 하나의 막대로 이어 표시합니다. 월간 업무 마감은 등록된 작업일 중 가장 늦은 날입니다.</p>${this.detail(occurrences)}${this.agenda()}</div></div>`;
     this.bind();
     const nextScroll = host.querySelector<HTMLElement>(".dc-calendar-scroll"); if (nextScroll) { nextScroll.scrollLeft = scrollPosition.left; nextScroll.scrollTop = scrollPosition.top; nextScroll.onscroll = () => this.calendarScroll = { left: nextScroll.scrollLeft, top: nextScroll.scrollTop }; }
     const tray = host.querySelector<HTMLElement>(".dc-tray"); if (tray) tray.scrollTop = this.trayScroll;
@@ -199,15 +212,12 @@ export class DutyCalendarWorkspace {
   private place(date: string, selection = this.selected) {
     if (this.blocked()) return;
     try {
-      if (selection?.itemId) {
-        const parent = this.tasks().find(task => task.id === selection.taskId);
-        if (!parent || !["weekly", "monthly", "dates"].includes(parent.schedule.kind)) throw new Error("상위 일정에서 반복 방식을 먼저 정한 뒤 하위업무 날짜를 조정하세요.");
-        this.repeatMode = parent.schedule.kind as RepeatKind;
-      }
-      if (!this.repeatMode) throw new Error("반복 방식을 먼저 선택해 주세요.");
       if (!selection || !this.tasks().some(task => task.id === selection.taskId && (!selection.itemId || task.checklist.some(item => item.id === selection.itemId)))) throw new Error("날짜에 놓을 업무 박스를 먼저 선택하세요.");
-      const next = placeDutyOnDate(this.options.getPlan(), selection.taskId, date, this.repeatMode, selection.itemId);
-      this.selected = { ...selection }; this.selectedDate = date; this.failed = false; this.message = `${formatDate(date)} 작업일을 추가했습니다. 같은 브라우저의 계획에 반영됩니다.`;
+      const plan = this.options.getPlan();
+      const kind = resolveDutyPlacementKind(plan, selection.taskId, selection.itemId);
+      this.repeatMode = kind;
+      const next = placeDutyOnDate(plan, selection.taskId, date, kind, selection.itemId);
+      this.selected = { ...selection }; this.selectedDate = date; this.failed = false; this.message = JSON.stringify(next) === JSON.stringify(plan) ? `${formatDate(date)}에 이미 등록된 작업일을 확인했습니다. 기존 일정은 유지됩니다.` : `${formatDate(date)} 작업일을 추가했습니다. 같은 브라우저의 계획에 반영됩니다.`;
       this.options.apply(next, this.message); this.draw();
     } catch (error) { this.error(error); }
   }
@@ -225,11 +235,9 @@ export class DutyCalendarWorkspace {
     const on = (id: string, action: () => void) => { const button = host.querySelector<HTMLButtonElement>(`#${id}`); if (button) button.onclick = action; };
     on("dc-previous", () => this.navigate(-1)); on("dc-next", () => this.navigate(1)); on("dc-today", () => this.changeDate(seoulToday()));
     on("dc-view-month", () => { this.mode = "month"; this.draw(); }); on("dc-view-week", () => { this.mode = "week"; this.draw(); });
-    const repeat = host.querySelector<HTMLSelectElement>("#dc-repeat-mode"); if (repeat) repeat.onchange = () => { this.repeatMode = repeat.value as RepeatKind | ""; this.message = "업무 박스를 날짜로 끌어 놓거나, 업무를 선택한 뒤 날짜의 ＋ 버튼을 누르세요."; this.failed = false; this.draw(); this.host?.querySelector<HTMLSelectElement>("#dc-repeat-mode")?.focus(); };
     host.querySelectorAll<HTMLButtonElement>("[data-dc-select-task]").forEach(button => button.onclick = () => { this.selectTask({ taskId: button.dataset.dcSelectTask!, ...(button.dataset.dcSelectItem ? { itemId: button.dataset.dcSelectItem } : {}) }); });
     host.querySelectorAll<HTMLButtonElement>("[data-dc-select-date]").forEach(button => button.onclick = () => this.showDate(button.dataset.dcSelectDate!));
     const lookahead = host.querySelector<HTMLSelectElement>("#dc-lookahead"); if (lookahead) lookahead.onchange = () => { const days = Number(lookahead.value); if (days === 7 || days === 14 || days === 30) this.horizonDays = days; this.draw(); this.host?.querySelector<HTMLSelectElement>("#dc-lookahead")?.focus(); };
-    on("dc-setup-parent", () => { if (!this.blocked() && this.selected) this.options.editTask(this.selected.taskId); });
     host.querySelectorAll<HTMLButtonElement>("[data-dc-agenda-date]").forEach(button => button.onclick = () => this.showDate(button.dataset.dcAgendaDate!));
     host.querySelectorAll<HTMLButtonElement>("[data-dc-show-cycle]").forEach(button => button.onclick = () => { this.selectedOccurrence = button.dataset.dcShowCycle!; this.draw(); });
     host.querySelectorAll<HTMLInputElement>("[data-dc-agenda-complete]").forEach(input => input.onchange = () => this.complete(input.dataset.dcAgendaComplete!, input.checked, input.dataset.dcAgendaChecklist || undefined));
