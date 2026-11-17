@@ -9,10 +9,10 @@ import {
 
 describe("administration route catalogue", () => {
   it("covers the design, calendar, and foundation intake screens once with a reversible page and view mapping", () => {
-    expect(catalog).toHaveLength(55);
-    expect(new Set(catalog.map((screen) => screen.id)).size).toBe(55);
-    expect(new Set(catalog.map((screen) => screen.page)).size).toBe(55);
-    expect(new Set(catalog.map((screen) => screen.view)).size).toBe(55);
+    expect(catalog).toHaveLength(57);
+    expect(new Set(catalog.map((screen) => screen.id)).size).toBe(57);
+    expect(new Set(catalog.map((screen) => screen.page)).size).toBe(57);
+    expect(new Set(catalog.map((screen) => screen.view)).size).toBe(57);
     expect(groups.flatMap((group) => group.screenIds).sort()).toEqual(catalog.map((screen) => screen.id).sort());
     for (const screen of catalog) {
       expect(administrationRoutes[screen.view]).toBe(screen.page);
@@ -61,7 +61,7 @@ describe("administration route catalogue", () => {
 });
 
 it("separates education-team learner and instructor menus from employee HR",()=>{
- expect(groups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-08","EDU-09","EDU-03","EDU-01","EDU-04","EDU-05","EDU-06"]);
+ expect(groups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-08","EDU-09","EDU-01","EDU-05","EDU-03","EDU-04","EDU-06","EDU-10","EDU-11"]);
  expect(groupForPage("교육생")?.key).toBe("learners");expect(groupForPage("상담·지원")?.key).toBe("learners");
  expect(groupForPage("강사·계약")?.key).toBe("instructors");expect(groupForPage("출강·대체")?.key).toBe("instructors");expect(groupForPage("강사비")?.key).toBe("instructors");
  expect(groups.find(g=>g.key==="hr")?.screenIds).toEqual(["HR-01","HR-04","HR-05"]);
