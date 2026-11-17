@@ -792,9 +792,12 @@ for (const outcome of [
       await page.route(`${origin}/rest/v1/portal_projects**`, (route) =>
         route.fulfill({ status: 403, json: { code: "42501" } }),
       );
+    let recheckRecovered = false;
     if (outcome === "recheck-network")
       await page.route(`${origin}/rest/v1/portal_memberships**`, (route) =>
-        route.fulfill({ status: 400, json: { code: "XX000" } }),
+        recheckRecovered
+          ? route.fallback()
+          : route.fulfill({ status: 400, json: { code: "XX000" } }),
       );
     let posted = false;
     if (outcome === "after-write")
@@ -807,7 +810,7 @@ for (const outcome of [
           ? route.fulfill({ json: [] })
           : route.fallback(),
       );
-      await page.locator("[data-feedback-status]").selectOption("개발");
+      await page.locator('[data-feedback-status="feedback-fixture"]').selectOption("개발");
       await expect(page.locator("#notice")).toContainText(
         "다른 사람이 수정했거나",
       );
@@ -849,6 +852,21 @@ for (const outcome of [
     await expect(page.locator("body")).not.toContainText(
       "private-policy-detail",
     );
+    if (outcome === "recheck-network") {
+      await expect(page.getByRole("button", {
+        name: "현재 버전 재확인: 통과", exact: true,
+      })).toHaveCount(0);
+      await expect(page.locator("#notice")).not.toContainText("참여 승인 대기");
+      recheckRecovered = true;
+      // Accounts are a separate workspace now, rather than the old drawer.
+      await revealAccount(page);
+      await page.locator("#reload-data").click();
+      await expect(page.locator("#reload-data")).toBeEnabled();
+      await goTo(page, "제안·검수");
+      await expect(page.getByRole("heading", {
+        name: "반복 검수 가상 의견", exact: true,
+      })).toBeVisible();
+    }
   });
 }
 
