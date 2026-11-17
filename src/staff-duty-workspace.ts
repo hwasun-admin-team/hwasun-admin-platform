@@ -5,6 +5,7 @@ import { dutyStorageKey, DutyPlanStorage, type DutyStorageScope } from "./staff-
 import { dutyScheduleLabel } from "./staff-duty-progress";
 import { DutyStatusWorkspace } from "./staff-duty-status-workspace";
 import { addDutyChecklistItem, issueDutyInstruction, setDutySchedule, setDutyChecklistSchedule } from "./staff-duty-calendar-actions";
+import { StaffDutyLayout } from "./staff-duty-layout";
 import "./staff-duty-workspace.css";
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -45,10 +46,14 @@ export class StaffDutyWorkspace {
   private dialogChanged = false;
   private dragging: Drag = null;
   private editing = false;
+  private inlineEpoch = 0;
+  private pendingInlineFocus: { selector: string; epoch: number; scope: string | null } | null = null;
+  private childDragSource = false;
   private undo: DutyPlan[] = [];
   private redo: DutyPlan[] = [];
   private returnFocus: string | null = null;
   private mode: DutyView = "plan";
+  private readonly layout = new StaffDutyLayout(() => !this.saving && !this.suspended && !this.editing && !this.dialog && !this.dragging);
   private readonly statusWorkspace = new DutyStatusWorkspace({
     getPlan: () => this.plan,
     apply: (next, message) => {
@@ -91,16 +96,16 @@ export class StaffDutyWorkspace {
     const before = this.scope ? dutyStorageKey(this.scope) : null, after = scope ? dutyStorageKey(scope) : null;
     if (before !== after) this.clearPrivate();
     this.scope = scope ? { ...scope } : null; this.suspended = false;
-    if (this.host && this.suspendedDom && before === after) { this.host.replaceChildren(this.suspendedDom); this.suspendedDom = null; this.bind(); if (this.editing || this.dialogChanged || this.dialog) return; }
+    if (this.host && this.suspendedDom && before === after) { this.host.replaceChildren(this.suspendedDom); this.suspendedDom = null; this.bind(); if (this.mode === "plan") this.layout.attach(this.host); if (this.editing || this.dialogChanged || this.dialog) return; }
     if (this.host) { this.load(); this.draw(); }
   }
   suspend() {
-    if (this.suspended) return; this.suspended = true; this.generation++;
+    if (this.suspended) return; this.pendingInlineFocus = null; this.layout.detach(); this.dragging = null; this.childDragSource = false; this.suspended = true; this.generation++;
     if (this.saving) { this.saving = false; this.unsaved = true; this.conflict = true; this.notice = "접근 재확인 중 저장 결과를 확인하지 못했습니다. 현재 초안을 백업한 뒤 최신 저장값을 확인해 주세요."; this.warning = true; }
     if (this.host) { this.resumeFocusId = this.host.contains(document.activeElement) ? (document.activeElement as HTMLElement).id : ""; this.suspendedDom = document.createDocumentFragment(); this.suspendedDom.append(...Array.from(this.host.childNodes)); this.host.innerHTML = '<section class="dp-notice" role="status">계정·기관 접근을 다시 확인하고 있습니다. 이전 업무 계획과 입력 내용은 확인 전 화면에서 닫았습니다.</section>'; }
   }
   clearPrivate() {
-    this.generation++; this.statusWorkspace.clearPrivate(); this.plan = createInitialDutyPlan(); this.storage = null; this.scope = null; this.revision = null; this.loaded = false; this.suspended = false; this.suspendedDom = null; this.resumeFocusId = ""; this.saving = false; this.memoryChanged = false; this.unsaved = false; this.conflict = false; this.dialog = null; this.dialogChanged = false; this.editing = false; this.search = ""; this.domainFilter = "all"; this.sourceFilter = "all"; this.undo = []; this.redo = []; this.selected = null; this.mode = "plan";
+    this.pendingInlineFocus = null; this.layout.clear(); this.dragging = null; this.childDragSource = false; this.inlineEpoch++; this.generation++; this.statusWorkspace.clearPrivate(); this.plan = createInitialDutyPlan(); this.storage = null; this.scope = null; this.revision = null; this.loaded = false; this.suspended = false; this.suspendedDom = null; this.resumeFocusId = ""; this.saving = false; this.memoryChanged = false; this.unsaved = false; this.conflict = false; this.dialog = null; this.dialogChanged = false; this.editing = false; this.search = ""; this.domainFilter = "all"; this.sourceFilter = "all"; this.undo = []; this.redo = []; this.selected = null; this.mode = "plan";
     this.notice = "직책 기준의 업무분장 미리보기입니다. 이 창의 초안은 서버 공유·실제 계정 권한과 별개입니다."; this.warning = false;
     if (this.host) this.draw();
   }
@@ -109,7 +114,7 @@ export class StaffDutyWorkspace {
     this.host = host;
     if (this.suspended) { host.innerHTML = '<p role="status">계정·기관 접근 확인 후 업무 계획을 다시 표시합니다.</p>'; return; }
     if (this.suspendedDom) {
-      host.replaceChildren(this.suspendedDom); this.suspendedDom = null; this.bind();
+      host.replaceChildren(this.suspendedDom); this.suspendedDom = null; this.bind(); if (this.mode === "plan") this.layout.attach(host);
       window.removeEventListener("storage", this.storageListener); window.addEventListener("storage", this.storageListener);
       if (this.resumeFocusId) host.querySelector<HTMLElement>(`#${CSS.escape(this.resumeFocusId)}`)?.focus();
       if (this.mode !== "plan") { const statusHost = host.querySelector<HTMLElement>("#staff-duty-status-workspace"); if (statusHost) this.statusWorkspace.mount(statusHost, this.mode); }
@@ -124,10 +129,10 @@ export class StaffDutyWorkspace {
     window.addEventListener("storage", this.storageListener);
     this.draw();
   }
-  unmount() { window.removeEventListener("storage", this.storageListener); this.statusWorkspace.unmount(); this.host = null; this.dragging = null; }
+  unmount() { this.pendingInlineFocus = null; this.childDragSource = false; this.layout.detach(); window.removeEventListener("storage", this.storageListener); this.statusWorkspace.unmount(); this.host = null; this.dragging = null; }
   leave() {
     if (this.saving) { this.notice = "브라우저 저장이 끝난 뒤 이동해 주세요."; this.warning = true; this.updateNotice(); return false; }
-    if (this.editing) (this.host?.querySelector<HTMLElement>(".dp-inline-input"))?.blur();
+    if (!this.finishInlineForNavigation()) return false;
     if (this.dialogChanged && !window.confirm("작성 중인 업무가 있습니다. 이 입력을 닫고 이동할까요?")) return false;
     if (this.unsaved && !window.confirm("브라우저에 저장하지 못한 변경이 있습니다. 먼저 초안 백업을 권장합니다. 그래도 이동할까요?")) return false;
     if (this.memoryChanged && !window.confirm("이 창에만 있는 업무 계획·진행 변경이 있습니다. 백업하지 않고 이동할까요?")) return false;
@@ -216,6 +221,7 @@ export class StaffDutyWorkspace {
     return `<nav class="dp-view-tabs" role="tablist" aria-label="업무분장과 진행 현황">${([["plan", "업무분장표"], ["personal", "나의 업무"], ["admin", "관리자 현황"]] as const).map(([mode, title]) => `<button type="button" role="tab" id="dp-view-${mode}" aria-selected="${this.mode === mode}" aria-controls="dp-current-view" tabindex="${this.mode === mode ? "0" : "-1"}" data-duty-view="${mode}">${title}</button>`).join("")}</nav>`;
   }
   private selectView(mode: DutyView) {
+    if (!this.finishInlineForNavigation()) return;
     this.mode = mode;
     const url = new URL(window.location.href); url.searchParams.set("dutyView", mode); window.history.replaceState(null, "", url);
     this.draw();
@@ -235,16 +241,20 @@ export class StaffDutyWorkspace {
   }
   private matches(task: DutyTask) {
     const query = this.search.trim().toLocaleLowerCase("ko-KR");
-    return (!query || `${task.title} ${task.origin.title} ${task.origin.role} ${normalizeDutyRoleTitle(task.origin.role)} ${task.origin.detail ?? ""}`.toLocaleLowerCase("ko-KR").includes(query))
+    return (!query || `${task.title} ${task.origin.title} ${task.origin.role} ${normalizeDutyRoleTitle(task.origin.role)} ${task.origin.detail ?? ""} ${task.checklist.map(item => item.title).join(" ")}`.toLocaleLowerCase("ko-KR").includes(query))
       && (this.domainFilter === "all" || (this.domainFilter === "other" ? task.domainId === null : task.domainId === this.domainFilter))
       && (this.sourceFilter === "all" || task.origin.kind === this.sourceFilter);
   }
   private editable(kind: "role" | "domain" | "task", id: string, title: string, css: string) {
     return `<button type="button" class="${css}" data-edit-kind="${kind}" data-edit-id="${esc(id)}" title="더블클릭 또는 F2로 이름 수정">${esc(title)}</button>`;
   }
+  private cardChildren(task: DutyTask) {
+    if (!task.checklist.length) return "";
+    return `<ul class="dp-card-children" aria-label="${esc(task.title)} 세부업무">${task.checklist.map(item => `<li class="dp-card-child" data-parent-task-id="${esc(task.id)}" data-child-id="${esc(item.id)}"><button type="button" class="dp-card-child-title" draggable="false" data-edit-checklist-name="${esc(item.id)}" data-parent-task-id="${esc(task.id)}" data-child-id="${esc(item.id)}" data-edit-kind="checklist" data-edit-id="${esc(item.id)}" aria-label="${esc(item.title)} 세부업무 이름 수정" title="더블클릭 또는 F2로 세부업무 이름 수정">${esc(item.title)}</button></li>`).join("")}</ul>`;
+  }
   private card(task: DutyTask) {
     const originalRole = task.origin.kind === "hwp" ? ` · 기존 ${normalizeDutyRoleTitle(task.origin.role)}` : "";
-    return `<article class="dp-card${this.selected === task.id ? " is-selected" : ""}" data-work-type="${task.workType ?? "unclassified"}" draggable="true" data-drag-task="${esc(task.id)}" data-task-id="${esc(task.id)}" aria-label="${esc(task.title)}" tabindex="0"><div>${this.editable("task", task.id, task.title, "dp-card-title")}</div><div class="dp-card-meta"><span class="dp-worktype-badge work-${task.workType ?? "unclassified"}">${workNames[task.workType ?? "unclassified"]}</span><span class="dp-schedule-badge">${esc(dutyScheduleLabel(task.schedule))}</span>${task.checklist.length ? `<span class="dp-checklist-count">세부업무 ${task.checklist.length}개</span>` : ""}${this.plan.instructions.some(instruction => instruction.taskId === task.id) ? `<span class="dp-instruction-tag">지시 기록 있음</span>` : ""}</div><div class="dp-card-footer"><span class="dp-source-tag source-${task.origin.kind}" title="${esc(sourceNames[task.origin.kind] + originalRole + ' · ' + task.origin.title)}">${sourceShort[task.origin.kind]}${task.origin.kind === "hwp" && !task.roleId ? ` · ${esc(normalizeDutyRoleTitle(task.origin.role))}` : ""}</span><button type="button" class="dp-card-menu" data-task-edit="${esc(task.id)}" aria-label="${esc(task.title)} 업무 설정" title="주·부업무, 반복 일정과 배정 설정">설정</button></div></article>`;
+    return `<article class="dp-card${this.selected === task.id ? " is-selected" : ""}" data-work-type="${task.workType ?? "unclassified"}" draggable="true" data-drag-task="${esc(task.id)}" data-task-id="${esc(task.id)}" aria-label="${esc(task.title)}" tabindex="0"><div>${this.editable("task", task.id, task.title, "dp-card-title")}</div>${this.cardChildren(task)}<div class="dp-card-meta">${task.workType ? `<span class="dp-worktype-badge work-${task.workType}">${workNames[task.workType]}</span>` : ""}<span class="dp-schedule-badge">${esc(dutyScheduleLabel(task.schedule))}</span>${task.checklist.length ? `<span class="dp-checklist-count">세부업무 ${task.checklist.length}개</span>` : ""}${this.plan.instructions.some(instruction => instruction.taskId === task.id) ? `<span class="dp-instruction-tag">지시 기록 있음</span>` : ""}</div><div class="dp-card-footer">${task.origin.kind === "hwp" ? "" : `<span class="dp-source-tag source-${task.origin.kind}" title="${esc(sourceNames[task.origin.kind] + ' · ' + task.origin.title)}">${sourceShort[task.origin.kind]}</span>`}${task.roleId ? `<button type="button" class="dp-card-return" data-task-unassign="${esc(task.id)}" aria-label="${esc(task.title)} 기타·미배정으로 되돌리기" title="기타·미배정으로 되돌리기">미배정으로</button>` : ""}<button type="button" class="dp-card-menu" data-task-edit="${esc(task.id)}" aria-label="${esc(task.title)} 업무 설정" title="주·부업무, 반복 일정과 배정 설정">설정</button></div></article>`;
   }
   private dropzone(domainId: string | null, roleId: string | null, tasks: DutyTask[], label: string) {
     return `<div class="dp-dropzone" data-drop-domain="${esc(domainId ?? "")}" data-drop-role="${esc(roleId ?? "")}" aria-label="${esc(label)}">${tasks.length ? tasks.map(task => this.card(task)).join("") : '<span class="dp-empty">업무를 여기에 놓으세요</span>'}</div>`;
@@ -262,7 +272,10 @@ export class StaffDutyWorkspace {
     const unclassified = unassigned.filter(task => !task.domainId);
     const classified = unassigned.filter(task => task.domainId);
     const section = (title: string, tasks: DutyTask[]) => `<section class="dp-pool-section"><h3>${title} <span>${tasks.length}</span></h3>${tasks.length ? tasks.map(task => this.card(task)).join("") : '<p class="dp-empty">남은 업무가 없습니다.</p>'}</section>`;
-    return `<aside class="dp-pool" aria-label="기타·미배정 업무 창"><header class="dp-pool-header"><h2>기타·미배정 <span>${this.plan.tasks.filter(task => !task.roleId).length}</span></h2><p class="dp-pool-desc">업무 박스를 표의 직책 칸으로 끌어 배정하세요. 설정 버튼으로 구분·반복 일정과 배정을 바꿀 수 있습니다.</p></header><div class="dp-pool-drop" data-drop-pool="true" aria-label="기타·미배정으로 되돌리기">배정을 풀 업무를 여기에 놓으세요</div><div class="dp-pool-body">${section("분류할 업무", unclassified)}${section("담당을 정할 업무", classified)}</div></aside>`;
+    return `<aside class="dp-pool" data-drop-pool="true" aria-label="기타·미배정 업무 창"><header class="dp-pool-header"><div class="dp-pool-layout-tools"><button type="button" id="dp-pool-move-handle" aria-label="기타·미배정 창 이동" aria-describedby="dp-pool-move-help" title="끌어서 이동 · 방향키 이동 · Home 초기화"><span aria-hidden="true">⠿</span> 창 이동</button><button type="button" id="dp-pool-reset" aria-label="기타·미배정 창 위치 초기화">위치 초기화</button></div><span id="dp-pool-move-help" class="sd-visually-hidden">손잡이를 끌거나 방향키로 창을 이동합니다. Shift와 방향키는 빠르게 이동하고 Home은 오른쪽 기본 위치로 돌립니다.</span><h2>기타·미배정 <span>${this.plan.tasks.filter(task => !task.roleId).length}</span></h2><p class="dp-pool-desc">업무를 이 창 어디에나 놓으면 미배정으로 돌아옵니다. 표의 직책 칸으로 끌거나 설정에서도 배정할 수 있습니다.</p></header><div class="dp-pool-drop" data-drop-pool="true" aria-label="기타·미배정으로 되돌리기">배정을 풀 업무를 여기에 놓으세요</div><div class="dp-pool-body">${section("분류할 업무", unclassified)}${section("담당을 정할 업무", classified)}</div></aside>`;
+  }
+  private boardFrame() {
+    return `<div class="dp-board-frame"><div class="dp-board-layout-tools"><span id="dp-board-resize-help">오른쪽 아래 손잡이로 표 크기를 조절하세요.</span><button type="button" id="dp-board-reset" aria-label="업무분장표 기본 크기로">기본 크기</button></div>${this.table()}<button type="button" id="dp-board-resize-handle" aria-label="업무분장표 크기 조절" aria-describedby="dp-board-resize-key-help" title="대각선으로 끌어 크기 조절 · 방향키 · Home 초기화"><span aria-hidden="true">◢</span></button><span id="dp-board-resize-key-help" class="sd-visually-hidden">손잡이를 대각선으로 끌어 너비와 높이를 조절합니다. 방향키로도 조절할 수 있고 Shift는 빠르게, Home은 기본 크기로 돌립니다.</span><span id="dp-layout-status" class="sd-visually-hidden" role="status" aria-live="polite"></span></div>`;
   }
   private printTable() {
     const rows = [...this.plan.domains, { id: null, title: "기타", menuKey: null }];
@@ -271,21 +284,24 @@ export class StaffDutyWorkspace {
   }
   private draw() {
     if (!this.host || this.suspended) return;
+    this.layout.detach();
     this.host.classList.toggle("dp-status-mode", this.mode !== "plan");
     const board = this.host.querySelector<HTMLElement>(".dp-board"), pool = this.host.querySelector<HTMLElement>(".dp-pool-body");
     const scroll = { top: board?.scrollTop ?? 0, left: board?.scrollLeft ?? 0, pool: pool?.scrollTop ?? 0 };
     const sourceCount = this.plan.tasks.filter(task => task.origin.kind === "hwp").length;
-    this.host.innerHTML = `<header class="dp-heading"><div><p class="dp-eyebrow">PEOPLE & RESPONSIBILITIES</p><h1>${this.mode === "plan" ? "통합 업무분장" : this.mode === "personal" ? "나의 업무" : "관리자 업무 현황"}</h1><p>${this.mode === "plan" ? "업무를 한눈에 보고, 다섯 명의 역할을 함께 설계합니다." : "배정된 업무와 반복 일정을 확인하고 진행 기록을 함께 살펴봅니다."}</p></div><div class="dp-heading-actions">${this.mode === "plan" ? `<label for="dp-year">계획 연도<input id="dp-year" type="number" min="2000" max="2200" value="${this.plan.year}" aria-label="계획 연도"></label>` : `<span>${this.plan.year}년 계획</span><button type="button" id="dp-backup">업무·진행 기록 백업</button>`}<span class="dp-local-badge" id="dp-save-state">${this.saving ? "브라우저 저장 중" : this.unsaved ? "저장 확인 필요" : this.scope ? "현재 계정·기관의 브라우저 초안" : "이 창의 초안 · 미공유"}</span></div></header>${this.viewTabs()}${this.mode === "plan" ? `<section id="dp-current-view" role="tabpanel" aria-labelledby="dp-view-plan"><div class="dp-summary"><div class="dp-summary-item"><span>배정 직책</span><strong>${this.plan.roles.length}<small>개</small></strong></div><div class="dp-summary-item"><span>통합 업무</span><strong>${this.plan.tasks.length}<small>개</small></strong></div><div class="dp-summary-item"><span>배정된 업무</span><strong>${this.plan.tasks.filter(task => task.roleId).length}<small>개</small></strong></div><div class="dp-summary-item"><span>기타·미배정</span><strong>${this.plan.tasks.filter(task => !task.roleId).length}<small>개</small></strong></div></div><div class="dp-toolbar"><div class="dp-actions"><button type="button" id="dp-add-task" class="primary">＋ 업무 추가</button><button type="button" id="dp-add-domain">영역 추가</button><button type="button" id="dp-toggle-pool" aria-expanded="${this.poolOpen}">기타 창 ${this.poolOpen ? "접기" : "열기"}</button><button type="button" id="dp-undo" ${!this.undo.length ? "disabled" : ""} aria-label="업무분장 되돌리기">↶ 되돌리기</button><button type="button" id="dp-redo" ${!this.redo.length ? "disabled" : ""} aria-label="업무분장 다시 실행">↷</button></div><div class="dp-actions"><button type="button" id="dp-backup">초안 백업</button><button type="button" id="dp-import">백업 불러오기</button><button type="button" id="dp-csv">Excel CSV</button><button type="button" id="dp-print">표 인쇄·PDF</button><input type="file" id="dp-import-file" accept="application/json,.json" hidden></div></div><div class="dp-toolbar dp-filters"><label class="dp-search"><span class="sd-visually-hidden">업무 검색</span><input id="dp-search" type="search" placeholder="업무명·원문 직책 찾기" value="${esc(this.search)}" aria-label="업무 검색"></label><label><span class="sd-visually-hidden">업무 영역 필터</span><select id="dp-domain-filter" aria-label="업무 영역 필터"><option value="all">전체 영역</option>${this.plan.domains.map(domain => `<option value="${esc(domain.id)}" ${this.domainFilter === domain.id ? "selected" : ""}>${esc(domain.title)}</option>`).join("")}<option value="other" ${this.domainFilter === "other" ? "selected" : ""}>기타</option></select></label><label><span class="sd-visually-hidden">업무 출처 필터</span><select id="dp-source-filter" aria-label="업무 출처 필터"><option value="all">모든 출처</option>${Object.entries(sourceNames).map(([kind, label]) => `<option value="${kind}" ${this.sourceFilter === kind ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="dp-compact"><input type="checkbox" id="dp-compact" ${this.compact ? "checked" : ""}> 빈 영역 숨기기</label><span>${this.plan.tasks.filter(task => this.matches(task)).length}개 표시</span></div><div class="dp-work-legend" aria-label="업무 구분 색상"><span class="dp-worktype-badge work-primary">주업무</span><span class="dp-worktype-badge work-secondary">부업무</span><span class="dp-worktype-badge work-unclassified">구분 미지정</span><span>각 박스의 설정에서 주·부 구분과 반복일을 정하세요.</span></div><p class="dp-hint"><span aria-hidden="true">⠿</span> 박스를 끌어 분류·담당 변경 <span>·</span> 직책·영역·업무명을 더블클릭 또는 F2로 수정 <span>·</span> 영역 손잡이로 행 순서 변경</p><div id="dp-notice" class="dp-notice${this.warning ? " dp-warning" : ""}" role="status" aria-live="polite">${esc(this.notice)}</div><div class="dp-actions"><button type="button" id="dp-reload" ${this.conflict ? "" : "hidden"}>다른 창 변경 불러오기</button>${this.unsaved && !this.conflict ? '<button type="button" id="dp-save-retry">브라우저 저장 다시 시도</button>' : ""}</div><div class="dp-layout${this.poolOpen ? "" : " pool-hidden"}">${this.table()}${this.poolOpen ? this.pool() : ""}</div><details class="dp-source-note"><summary>원문·분류 기준과 저장 안내</summary><p>기존 업무분장 ${sourceCount}개와 사이트 보완제안을 구분했습니다. 원문의 상위 업무는 각 박스의 상세·배정에서 확인할 수 있습니다. 같은 담임업무도 원문 직책별로 각각 보존합니다.</p><p>원문 파일명 날짜 ${dutySourceNote.filenameDate} / 문서 안 제목 날짜 ${dutySourceNote.documentDate}. 신규 담당의 배정은 미정입니다. 분류되지 않은 업무는 기타에서 검토하세요.</p><p>이 초안은 서버 공동 원장과 별개입니다. 권한 확인 후에는 현재 계정·기관의 브라우저에 저장하며, 미연결 미리보기는 이 창에서만 유지합니다. 주·부 구분과 반복 일정은 원문에서 추정하지 않습니다. 주·월 반복 업무는 해당 일자의 전날부터 예정 목록에 표시됩니다. 다른 기기에서 이어서 작업하려면 ‘초안 백업’ 후 파일을 불러오세요. 실제 직원 명부·로그인 권한·결재 직책은 변경하지 않습니다. 이름 수정은 표의 표시명만 바꾸며 사이트 메뉴를 바꾸지 않습니다. 업무 개수는 업무량이나 난이도의 평가가 아닙니다.</p></details></section>` : this.statusPanel()}${this.printTable()}${this.dialogView()}`;
+    this.host.innerHTML = `<header class="dp-heading"><div><p class="dp-eyebrow">PEOPLE & RESPONSIBILITIES</p><h1>${this.mode === "plan" ? "통합 업무분장" : this.mode === "personal" ? "나의 업무" : "관리자 업무 현황"}</h1><p>${this.mode === "plan" ? "업무를 한눈에 보고, 다섯 명의 역할을 함께 설계합니다." : "배정된 업무와 반복 일정을 확인하고 진행 기록을 함께 살펴봅니다."}</p></div><div class="dp-heading-actions">${this.mode === "plan" ? `<label for="dp-year">계획 연도<input id="dp-year" type="number" min="2000" max="2200" value="${this.plan.year}" aria-label="계획 연도"></label>` : `<span>${this.plan.year}년 계획</span><button type="button" id="dp-backup">업무·진행 기록 백업</button>`}<span class="dp-local-badge" id="dp-save-state">${this.saving ? "브라우저 저장 중" : this.unsaved ? "저장 확인 필요" : this.scope ? "현재 계정·기관의 브라우저 초안" : "이 창의 초안 · 미공유"}</span></div></header>${this.viewTabs()}${this.mode === "plan" ? `<section id="dp-current-view" role="tabpanel" aria-labelledby="dp-view-plan"><div class="dp-summary"><div class="dp-summary-item"><span>배정 직책</span><strong>${this.plan.roles.length}<small>개</small></strong></div><div class="dp-summary-item"><span>통합 업무</span><strong>${this.plan.tasks.length}<small>개</small></strong></div><div class="dp-summary-item"><span>배정된 업무</span><strong>${this.plan.tasks.filter(task => task.roleId).length}<small>개</small></strong></div><div class="dp-summary-item"><span>기타·미배정</span><strong>${this.plan.tasks.filter(task => !task.roleId).length}<small>개</small></strong></div></div><div class="dp-toolbar"><div class="dp-actions"><button type="button" id="dp-add-task" class="primary">＋ 업무 추가</button><button type="button" id="dp-add-domain">영역 추가</button><button type="button" id="dp-toggle-pool" aria-expanded="${this.poolOpen}">기타 창 ${this.poolOpen ? "접기" : "열기"}</button><button type="button" id="dp-undo" ${!this.undo.length ? "disabled" : ""} aria-label="업무분장 되돌리기">↶ 되돌리기</button><button type="button" id="dp-redo" ${!this.redo.length ? "disabled" : ""} aria-label="업무분장 다시 실행">↷</button></div><div class="dp-actions"><button type="button" id="dp-backup">초안 백업</button><button type="button" id="dp-import">백업 불러오기</button><button type="button" id="dp-csv">Excel CSV</button><button type="button" id="dp-print">표 인쇄·PDF</button><input type="file" id="dp-import-file" accept="application/json,.json" hidden></div></div><div class="dp-toolbar dp-filters"><label class="dp-search"><span class="sd-visually-hidden">업무 검색</span><input id="dp-search" type="search" placeholder="업무명·원문 직책 찾기" value="${esc(this.search)}" aria-label="업무 검색"></label><label><span class="sd-visually-hidden">업무 영역 필터</span><select id="dp-domain-filter" aria-label="업무 영역 필터"><option value="all">전체 영역</option>${this.plan.domains.map(domain => `<option value="${esc(domain.id)}" ${this.domainFilter === domain.id ? "selected" : ""}>${esc(domain.title)}</option>`).join("")}<option value="other" ${this.domainFilter === "other" ? "selected" : ""}>기타</option></select></label><label><span class="sd-visually-hidden">업무 출처 필터</span><select id="dp-source-filter" aria-label="업무 출처 필터"><option value="all">모든 출처</option>${Object.entries(sourceNames).map(([kind, label]) => `<option value="${kind}" ${this.sourceFilter === kind ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="dp-compact"><input type="checkbox" id="dp-compact" ${this.compact ? "checked" : ""}> 빈 영역 숨기기</label><span>${this.plan.tasks.filter(task => this.matches(task)).length}개 표시</span></div><div class="dp-work-legend" aria-label="업무 구분 색상"><span class="dp-worktype-badge work-primary">주업무</span><span class="dp-worktype-badge work-secondary">부업무</span><span class="dp-worktype-badge work-unclassified">구분 미지정</span><span>각 박스의 설정에서 주·부 구분과 반복일을 정하세요.</span></div><p class="dp-hint"><span aria-hidden="true">⠿</span> 박스를 끌어 분류·담당 변경 <span>·</span> 직책·영역·업무명을 더블클릭 또는 F2로 수정 <span>·</span> 영역 손잡이로 행 순서 변경</p><div id="dp-notice" class="dp-notice${this.warning ? " dp-warning" : ""}" role="status" aria-live="polite">${esc(this.notice)}</div><div class="dp-actions"><button type="button" id="dp-reload" ${this.conflict ? "" : "hidden"}>다른 창 변경 불러오기</button>${this.unsaved && !this.conflict ? '<button type="button" id="dp-save-retry">브라우저 저장 다시 시도</button>' : ""}</div><div class="dp-layout${this.poolOpen ? "" : " pool-hidden"}">${this.boardFrame()}${this.poolOpen ? this.pool() : ""}</div><details class="dp-source-note"><summary>원문·분류 기준과 저장 안내</summary><p>기존 업무분장 ${sourceCount}개와 사이트 보완제안을 구분했습니다. 원문의 상위 업무는 각 박스의 상세·배정에서 확인할 수 있습니다. 같은 담임업무도 원문 직책별로 각각 보존합니다.</p><p>원문 파일명 날짜 ${dutySourceNote.filenameDate} / 문서 안 제목 날짜 ${dutySourceNote.documentDate}. 신규 담당의 배정은 미정입니다. 분류되지 않은 업무는 기타에서 검토하세요.</p><p>이 초안은 서버 공동 원장과 별개입니다. 권한 확인 후에는 현재 계정·기관의 브라우저에 저장하며, 미연결 미리보기는 이 창에서만 유지합니다. 주·부 구분과 반복 일정은 원문에서 추정하지 않습니다. 주·월 반복 업무는 해당 일자의 전날부터 예정 목록에 표시됩니다. 다른 기기에서 이어서 작업하려면 ‘초안 백업’ 후 파일을 불러오세요. 실제 직원 명부·로그인 권한·결재 직책은 변경하지 않습니다. 이름 수정은 표의 표시명만 바꾸며 사이트 메뉴를 바꾸지 않습니다. 업무 개수는 업무량이나 난이도의 평가가 아닙니다.</p></details></section>` : this.statusPanel()}${this.printTable()}${this.dialogView()}`;
     this.bind();
     if (this.mode !== "plan") {
       const statusHost = this.host.querySelector<HTMLElement>("#staff-duty-status-workspace");
       if (statusHost) this.statusWorkspace.mount(statusHost, this.mode);
     } else this.statusWorkspace.unmount();
     if (this.saving) { this.host.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input,select,textarea,button").forEach(control => control.disabled = true); this.host.querySelectorAll<HTMLElement>("[draggable]").forEach(item => item.draggable = false); }
+    if (this.mode === "plan") this.layout.attach(this.host);
     const nextBoard = this.host.querySelector<HTMLElement>(".dp-board"), nextPool = this.host.querySelector<HTMLElement>(".dp-pool-body");
     if (nextBoard) { nextBoard.scrollTop = scroll.top; nextBoard.scrollLeft = scroll.left; }
     if (nextPool) nextPool.scrollTop = scroll.pool;
     if (this.dialog) { this.host.querySelector<HTMLElement>(".dp-dialog")?.focus(); this.host.querySelector<HTMLInputElement>("#dp-dialog-title")?.focus(); }
+    this.restoreInlineFocus();
   }
   private preserveDraw(id: string, start?: number | null) {
     this.draw();
@@ -301,31 +317,62 @@ export class StaffDutyWorkspace {
       this.commit(moveDutyTask(this.plan, taskId, { domainId, roleId }, beforeId), `‘${task.title}’ 업무를 ${targetRole}${roleId ? "에 배정했습니다." : "으로 옮겼습니다."}`);
     } catch (error) { this.notice = storageMessage(error); this.warning = true; this.updateNotice(); }
   }
+  private restoreInlineFocus() {
+    const pending = this.pendingInlineFocus;
+    if (!pending || this.saving) return;
+    this.pendingInlineFocus = null;
+    if (pending.epoch !== this.inlineEpoch || pending.scope !== (this.scope ? dutyStorageKey(this.scope) : null) || this.suspended || this.editing || this.dialog || this.unsaved || this.conflict || !this.host?.isConnected) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement && active !== this.host) return;
+    this.host.querySelector<HTMLButtonElement>(pending.selector)?.focus({ preventScroll: true });
+  }
+  private finishInlineForNavigation() {
+    if (this.editing) this.host?.querySelector<HTMLElement>(".dp-inline-input")?.blur();
+    if (!this.editing && !this.saving) return true;
+    this.notice = "한글 입력이나 브라우저 저장이 끝난 뒤 이동해 주세요. 작성 내용은 그대로 유지합니다.";
+    this.warning = true; this.updateNotice();
+    if (this.editing) this.host?.querySelector<HTMLElement>(".dp-inline-input")?.focus({ preventScroll: true });
+    return false;
+  }
   private startEdit(button: HTMLButtonElement) {
-    if (this.editing) return;
-    const kind = button.dataset.editKind as "role" | "domain" | "task", id = button.dataset.editId!;
-    const entity = (kind === "role" ? this.plan.roles : kind === "domain" ? this.plan.domains : this.plan.tasks).find(item => item.id === id);
+    if (this.editing || this.saving || this.suspended || this.dialog || !this.host?.isConnected || !this.host.contains(button)) return;
+    const kind = button.dataset.editKind as "role" | "domain" | "task" | "checklist", id = button.dataset.editId!, parentId = button.dataset.parentTaskId;
+    const entity = kind === "checklist" ? this.plan.tasks.find(task => task.id === parentId)?.checklist.find(item => item.id === id) : (kind === "role" ? this.plan.roles : kind === "domain" ? this.plan.domains : this.plan.tasks).find(item => item.id === id);
     if (!entity) return;
+    const epoch = this.inlineEpoch, scope = this.scope ? dutyStorageKey(this.scope) : null;
+    const selector = kind === "checklist" ? `[data-edit-checklist-name][data-parent-task-id="${parentId}"][data-child-id="${id}"]` : `[data-edit-kind="${kind}"][data-edit-id="${id}"]`;
     this.editing = true;
-    const field = document.createElement(kind === "task" ? "textarea" : "input");
-    field.id = "dp-inline-editor"; field.className = "dp-inline-input"; field.value = entity.title; field.maxLength = kind === "task" ? 1000 : 100;
-    field.setAttribute("aria-label", kind === "role" ? "직책명 수정" : kind === "domain" ? "영역명 수정" : "업무명 수정");
+    const field = document.createElement(kind === "task" || kind === "checklist" ? "textarea" : "input");
+    field.id = "dp-inline-editor"; field.className = `dp-inline-input${kind === "checklist" ? " dp-child-inline-input" : ""}`; field.value = entity.title;
+    field.maxLength = kind === "task" ? 1000 : kind === "checklist" ? 300 : 100;
+    field.setAttribute("aria-label", kind === "role" ? "직책명 수정" : kind === "domain" ? "영역명 수정" : kind === "checklist" ? "세부업무명 수정" : "업무명 수정");
     const draggable = button.closest<HTMLElement>("[draggable=true]"); if (draggable) draggable.draggable = false;
     button.replaceWith(field); field.focus(); field.select();
-    let done = false;
-    const finish = (cancel = false) => {
-      if (done || this.suspended) return; done = true; this.editing = false;
+    let done = false, composing = false, pendingBlur = false;
+    const finish = (cancel = false, restoreFocus = false) => {
+      if (done || this.suspended) return;
+      if (epoch !== this.inlineEpoch || scope !== (this.scope ? dutyStorageKey(this.scope) : null) || !this.host?.isConnected || !this.host.contains(field)) { done = true; return; }
+      done = true; this.editing = false;
+      if (restoreFocus) this.pendingInlineFocus = { selector, epoch, scope };
       try {
-        if (!cancel && field.value.trim() !== entity.title) this.commit(renameDutyEntity(this.plan, kind, id, field.value), "표시 이름을 수정했습니다. 원문 출처는 보존됩니다.");
-        else this.draw();
+        if (!cancel && field.value.trim() !== entity.title) {
+          if (kind === "checklist") {
+            const next = structuredClone(this.plan), item = next.tasks.find(task => task.id === parentId)?.checklist.find(item => item.id === id);
+            if (!item) throw new Error("이 세부업무를 찾지 못했습니다. 최신 업무분장을 확인해 주세요.");
+            item.title = field.value.trim();
+            this.commit(validateDutyPlan(next), "세부업무 이름을 수정했습니다. 기존 배정·일정·진행 기록은 보존됩니다.");
+          } else this.commit(renameDutyEntity(this.plan, kind, id, field.value), "표시 이름을 수정했습니다. 원문 출처는 보존됩니다.");
+        } else this.draw();
       } catch (error) { this.warning = true; this.notice = storageMessage(error); this.draw(); }
-      this.host?.querySelector<HTMLElement>(`[data-edit-kind="${kind}"][data-edit-id="${id}"]`)?.focus({ preventScroll: true });
+      this.restoreInlineFocus();
     };
-    field.onblur = () => finish();
+    field.addEventListener("compositionstart", () => { composing = true; });
+    field.addEventListener("compositionend", () => { composing = false; if (pendingBlur) { pendingBlur = false; finish(); } });
+    field.onblur = () => { if (composing) pendingBlur = true; else finish(); };
     field.onkeydown = event => {
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === "Escape") { event.preventDefault(); finish(true); }
-      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); finish(); }
+      if (composing || event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Escape") { event.preventDefault(); finish(true, true); }
+      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); finish(false, true); }
     };
   }
   private openDialog(dialog: Dialog) {
@@ -413,7 +460,7 @@ export class StaffDutyWorkspace {
         ${this.scheduleSettings(task)}
         ${task ? this.checklistDefinition(task) : ""}
         ${task ? `<aside class="dp-origin"><strong>${sourceNames[task.origin.kind]}</strong><p>원래 상위 업무: ${esc(task.origin.title)}</p><p>기존 담당 직책 · 현재 명칭: ${esc(normalizeDutyRoleTitle(task.origin.role) || "없음")}</p><p>${esc(task.origin.detail ?? "")}</p></aside>` : '<p class="dp-pool-desc">직접 추가한 업무로 표시됩니다. 직책을 정하지 않으면 기타·미배정 창에 보관됩니다.</p>'}` : '<p>추가한 영역은 이 업무분장표에서만 사용합니다. 사이트의 사이드바 메뉴는 바뀌지 않습니다.</p>'}
-        <div class="dp-dialog-actions">${task ? '<button type="button" id="dp-dialog-unassign">배정 해제</button>' : ""}<button type="button" id="dp-dialog-cancel">취소</button><button type="submit" class="primary">${task ? "수정·배정 적용" : "추가"}</button></div><p id="dp-dialog-error" role="alert"></p>
+        <div class="dp-dialog-actions">${task ? '<button type="button" id="dp-dialog-unassign">기타·미배정으로 되돌리기</button>' : ""}<button type="button" id="dp-dialog-cancel">취소</button><button type="submit" class="primary">${task ? "수정·배정 적용" : "추가"}</button></div><p id="dp-dialog-error" role="alert"></p>
       </form></section></div>`;
   }
   private readTaskChange(taskId: string | null) {
@@ -538,6 +585,7 @@ export class StaffDutyWorkspace {
       button.ondblclick = event => { event.preventDefault(); this.startEdit(button); };
       button.onkeydown = event => { if (event.key === "F2") { event.preventDefault(); this.startEdit(button); } };
     });
+    host.querySelectorAll<HTMLButtonElement>("[data-task-unassign]").forEach(button => button.onclick = () => { const task = this.plan.tasks.find(task => task.id === button.dataset.taskUnassign); if (task) this.move(task.id, task.domainId, null); });
     host.querySelectorAll<HTMLButtonElement>("[data-task-edit]").forEach(button => button.onclick = () => this.openDialog({ kind: "task", id: button.dataset.taskEdit! }));
     host.querySelectorAll<HTMLButtonElement>("[data-new-in]").forEach(button => button.onclick = () => {
       this.openDialog({ kind: "task", id: null }); const field = this.host?.querySelector<HTMLSelectElement>("#dp-dialog-domain"); if (field) field.value = button.dataset.newIn ?? "";
@@ -549,15 +597,26 @@ export class StaffDutyWorkspace {
       card.onclick = event => { if ((event.target as HTMLElement).closest("button,input,textarea,select")) return; this.selected = card.dataset.taskId!; host.querySelectorAll(".is-selected").forEach(item => item.classList.remove("is-selected")); card.classList.add("is-selected"); };
       card.onkeydown = event => { if (event.target !== card) return; if (event.key === "Enter") { event.preventDefault(); this.openDialog({ kind: "task", id: card.dataset.taskId! }); } if (event.key === "F2") { event.preventDefault(); const title = card.querySelector<HTMLButtonElement>('[data-edit-kind="task"]'); if (title) this.startEdit(title); } };
     });
+    host.onpointerdown = event => { if (host === this.host && host.contains(event.target as Node)) this.childDragSource = !!(event.target as HTMLElement).closest("[data-edit-checklist-name],.dp-child-inline-input"); };
+    host.onpointerup = () => { this.childDragSource = false; };
+    host.onpointercancel = () => { this.childDragSource = false; };
     host.ondragstart = event => {
       const target = event.target as HTMLElement; const task = target.closest<HTMLElement>("[data-drag-task]"), domain = target.closest<HTMLElement>("[data-drag-domain]");
-      if (this.saving || this.suspended || this.editing || this.dialog || (!task && !domain)) { event.preventDefault(); return; }
+      if (this.childDragSource || this.saving || this.suspended || this.editing || this.dialog || (!task && !domain)) { event.preventDefault(); return; }
       this.dragging = task ? { kind: "task", id: task.dataset.dragTask! } : { kind: "domain", id: domain!.dataset.dragDomain! };
       event.dataTransfer?.setData("text/plain", this.dragging.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
     };
-    host.ondragover = event => { if (!this.dragging) return; const target = (event.target as HTMLElement).closest("[data-drop-domain],[data-drop-pool],[data-drop-role-header],[data-domain-row]"); if (target) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = "move"; } };
+    host.ondragover = event => {
+      if (!this.dragging) return;
+      const node = event.target as HTMLElement, pool = node.closest<HTMLElement>(".dp-pool[data-drop-pool]");
+      host.querySelectorAll<HTMLElement>(".dp-pool.is-drop-target").forEach(item => { if (item !== pool || this.dragging?.kind !== "task") item.classList.remove("is-drop-target"); });
+      if (pool) { if (this.dragging.kind !== "task") return; event.preventDefault(); pool.classList.add("is-drop-target"); if (event.dataTransfer) event.dataTransfer.dropEffect = "move"; return; }
+      const target = node.closest(this.dragging.kind === "domain" ? "[data-domain-row]" : "[data-drop-domain],[data-drop-role-header]");
+      if (target) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = "move"; }
+    };
+    host.ondragleave = event => { const pool = (event.target as HTMLElement).closest<HTMLElement>(".dp-pool"); if (pool && (!(event.relatedTarget instanceof Node) || !pool.contains(event.relatedTarget))) pool.classList.remove("is-drop-target"); };
     host.ondrop = event => {
-      const drag = this.dragging; this.dragging = null; if (!drag) return; event.preventDefault(); const node = event.target as HTMLElement;
+      const drag = this.dragging; this.dragging = null; host.querySelectorAll(".is-drop-target").forEach(item => item.classList.remove("is-drop-target")); if (!drag) return; event.preventDefault(); const node = event.target as HTMLElement;
       if (drag.kind === "domain") { const target = node.closest<HTMLElement>("[data-domain-row]")?.dataset.domainRow; if (target && target !== drag.id) this.commit(reorderDutyDomain(this.plan, drag.id, target), "업무 영역을 이동했습니다."); return; }
       const task = this.plan.tasks.find(task => task.id === drag.id); if (!task) return;
       const pool = node.closest("[data-drop-pool]"); if (pool) { this.move(task.id, task.domainId, null); return; }
@@ -565,7 +624,7 @@ export class StaffDutyWorkspace {
       if (cell) { const before = node.closest<HTMLElement>("[data-task-id]")?.dataset.taskId; this.move(task.id, cell.dataset.dropDomain || null, cell.dataset.dropRole || null, before !== task.id ? before : undefined); return; }
       const role = node.closest<HTMLElement>("[data-drop-role-header]"); if (role) this.move(task.id, task.domainId, role.dataset.dropRoleHeader || null);
     };
-    host.ondragend = () => { this.dragging = null; };
+    host.ondragend = () => { this.dragging = null; this.childDragSource = false; host.querySelectorAll(".is-drop-target").forEach(item => item.classList.remove("is-drop-target")); };
     on("dp-dialog-close", () => this.closeDialog()); on("dp-dialog-cancel", () => this.closeDialog());
     on("dp-dialog-unassign", () => { if (this.dialog?.kind !== "task" || !this.dialog.id) return; const id = this.dialog.id, task = this.plan.tasks.find(task => task.id === id)!; this.dialog = null; this.dialogChanged = false; this.move(id, task.domainId, null); });
     on("dp-checklist-reset-dates", () => {
