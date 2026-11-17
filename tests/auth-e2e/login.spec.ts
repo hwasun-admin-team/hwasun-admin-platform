@@ -496,8 +496,11 @@ test("mock reviews append after confirmed success but reuse UUID for an uncertai
     "저장은 성공했지만 다시 조회하지 못했습니다",
   );
   expect(api.reviews).toHaveLength(7);
-  await expect(page.locator("#reload-data,#refresh-shared")).toBeFocused();
-  await page.locator("#reload-data,#refresh-shared").click();
+  await expect(page.locator("#notice")).toBeFocused();
+  await expect(page.locator("#pending-observer-page")).toBeVisible();
+  await revealAccount(page);
+  await page.locator("#reload-data").click();
+  await goTo(page, "제안·검수");
   await expect(card.getByText("검수 이력:", { exact: false })).toHaveCount(7);
   await card
     .getByRole("button", { name: "현재 버전 재확인: 수정 필요", exact: true })
@@ -1177,7 +1180,8 @@ for (const mobile of [false, true]) {
     await expect(page.locator('.auth-panel')).toHaveCount(0);
     await expect(page.locator('.account-nav [data-go="프로젝트 권한 안내"]')).toHaveCount(0);
     await page.goto('/?view=permissions');
-    await expect(page.getByRole('heading', { name: '관리자 전용 화면' })).toBeVisible();
+    await expect(page.locator("#pending-observer-page")).toBeVisible();
+    await expect(page.locator("#account-access-workspace, #operator-access-workspace")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
