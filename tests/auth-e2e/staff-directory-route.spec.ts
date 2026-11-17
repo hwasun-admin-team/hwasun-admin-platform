@@ -40,6 +40,7 @@ for (const mobile of [false, true]) {
     await chooseProject(page, projects.first);
     await goTo(page, "직원·업무분장");
     const workspace = page.locator("#staff-directory-workspace");
+    await workspace.getByRole("tab", { name: "직원 명부", exact: true }).click();
     await expect(workspace.getByRole("table", { name: "내부 직원 기본정보" })).toContainText("SYNTHETIC_INTERNAL_STAFF");
     expect(reads.at(-1)).toEqual({ projectId: projects.first, actorId: actors.a });
     await workspace.getByRole("button", { name: "상세·수정", exact: true }).click();
@@ -52,6 +53,7 @@ for (const mobile of [false, true]) {
     expect(record.accountUserId).toBeNull();
     await chooseProject(page, projects.second);
     await goTo(page, "직원·업무분장");
+    await workspace.getByRole("tab", { name: "직원 명부", exact: true }).click();
     await expect(workspace).toContainText("등록된 직원 정보가 없습니다.");
     await expect(workspace).not.toContainText("SYNTHETIC_INTERNAL_STAFF");
     expect(reads.at(-1)).toEqual({ projectId: projects.second, actorId: actors.a });

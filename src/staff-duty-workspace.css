@@ -1,0 +1,276 @@
+/* Local duty planning is visually separate from the authenticated staff list. */
+.staff-workspace-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 16px;
+  margin: 0 0 22px;
+  border-bottom: 1px solid #d6e3dd;
+}
+.staff-workspace-tabs [role="tab"] {
+  min-height: 42px;
+  padding: 9px 17px;
+  border: 1px solid #c5d9d0;
+  border-radius: 8px;
+  background: #fff;
+  color: #365c57;
+  font: inherit;
+  font-weight: 600;
+}
+.staff-workspace-tabs [role="tab"][aria-selected="true"] {
+  border-color: #256b65;
+  background: #256b65;
+  color: #fff;
+}
+.staff-workspace-tabs [role="tab"]:focus-visible,
+.duty-planner :is(button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 3px solid #346d92;
+  outline-offset: 3px;
+}
+
+.duty-planner {
+  --dp-ink: #193b46;
+  --dp-muted: #5d777b;
+  --dp-line: #d4e2dc;
+  --dp-teal: #256b65;
+  --dp-soft: #edf5f0;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--dp-ink);
+  line-height: 1.6;
+}
+.duty-planner *, .duty-planner *::before, .duty-planner *::after { box-sizing: border-box; }
+.duty-planner button, .duty-planner input, .duty-planner select, .duty-planner textarea { font-family: inherit; }
+.duty-planner button { min-height: 38px; font-size: 13px; line-height: 1.5; }
+.duty-planner button:disabled { cursor: not-allowed; opacity: .48; }
+.duty-planner .dp-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.duty-planner .dp-eyebrow { margin: 0 0 7px; color: var(--dp-teal); font-size: 11px; font-weight: 700; letter-spacing: .13em; }
+.duty-planner h1 { margin: 0 0 9px; color: var(--dp-ink); font-size: clamp(24px, 2.4vw, 33px); line-height: 1.35; letter-spacing: -.04em; }
+.duty-planner .dp-heading p:not(.dp-eyebrow) { margin: 5px 0 0; color: var(--dp-muted); font-size: 13px; }
+.duty-planner .dp-heading-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; flex-wrap: wrap; }
+.duty-planner .dp-heading-actions label { display: flex; align-items: center; gap: 7px; color: var(--dp-muted); font-size: 12px; }
+.duty-planner .dp-heading-actions input { width: 88px; min-height: 37px; padding: 7px 9px; border: 1px solid var(--dp-line); border-radius: 7px; background: #fff; font-size: 14px; }
+.duty-planner .dp-local-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 29px; padding: 4px 10px; border: 1px solid #c8ddd2; border-radius: 99px; color: #2f6658; background: #eef7f0; font-size: 11px; white-space: nowrap; }
+.duty-planner .dp-summary { display: flex; flex-wrap: wrap; gap: 0; margin: 0 0 17px; padding: 14px 0; border-block: 1px solid var(--dp-line); }
+.duty-planner .dp-summary-item { display: flex; align-items: baseline; gap: 9px; padding: 0 23px; border-right: 1px solid var(--dp-line); color: var(--dp-muted); font-size: 12px; }
+.duty-planner .dp-summary-item:first-child { padding-left: 0; }
+.duty-planner .dp-summary-item:last-child { border-right: 0; }
+.duty-planner .dp-summary-item strong { color: var(--dp-ink); font-size: 22px; font-weight: 750; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.duty-planner .dp-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; }
+.duty-planner .dp-search { flex: 1 1 220px; max-width: 340px; }
+.duty-planner .dp-toolbar label { gap: 5px; color: #4d6f6b; font-size: 12px; }
+.duty-planner .dp-toolbar input, .duty-planner .dp-toolbar select {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 11px;
+  border: 1px solid #bcd1c7;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--dp-ink);
+  font-size: 13px;
+}
+.duty-planner .dp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.duty-planner .dp-actions button, .duty-planner .dp-heading-actions button, .duty-planner .dp-dialog-actions button {
+  padding: 8px 12px;
+  border: 1px solid #b6cec1;
+  border-radius: 7px;
+  background: #fff;
+  color: #275b53;
+  font-weight: 600;
+}
+.duty-planner button.primary, .duty-planner button.is-primary { background: #256b65; border-color: #256b65; color: #fff; }
+.duty-planner .dp-actions button:hover:not(:disabled), .duty-planner .dp-dialog-actions button:hover:not(:disabled) { border-color: #7ca493; background: #edf5f0; }
+.duty-planner button.primary:hover:not(:disabled), .duty-planner button.is-primary:hover:not(:disabled) { background: #1b5952; color: #fff; }
+.duty-planner .dp-hint { margin: 0 0 16px; color: var(--dp-muted); font-size: 12px; line-height: 1.75; }
+.duty-planner .dp-hint kbd { padding: 1px 4px; border: 1px solid #d4dfd8; border-radius: 3px; background: #fff; font-family: inherit; font-size: 11px; }
+
+.duty-planner .dp-layout { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; align-items: start; min-width: 0; }
+.duty-planner .dp-board { position: relative; min-width: 0; max-width: 100%; max-height: 72vh; overflow: auto; border: 1px solid #c7dcd0; border-radius: 10px; background: #fff; scrollbar-gutter: stable; }
+.duty-planner .dp-table { width: 100%; min-width: 1100px; table-layout: fixed; border-collapse: separate; border-spacing: 0; margin: 0; font-size: 12px; }
+.duty-planner .dp-table caption { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.duty-planner .dp-table th, .duty-planner .dp-table td { padding: 10px; border: 0; border-right: 1px solid #e1eae5; border-bottom: 1px solid #dce7e0; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+.duty-planner .dp-table tr > :last-child { border-right: 0; }
+.duty-planner .dp-table tbody tr:last-child > * { border-bottom: 0; }
+.duty-planner .dp-table thead th { position: sticky; top: 0; z-index: 3; height: 94px; padding: 13px 12px; background: #edf4ef; border-bottom-color: #c8dcd0; }
+.duty-planner .dp-table tr > :first-child { position: sticky; left: 0; width: 145px; z-index: 2; background: #f2f6f2; border-right-color: #cbded2; }
+.duty-planner .dp-table thead tr > :first-child { z-index: 5; background: #e7f0e9; }
+.duty-planner .dp-table thead th:last-child { background: #f7f3e9; }
+.duty-planner .dp-domain-th { font-weight: 600; }
+.duty-planner .dp-domain-th > button, .duty-planner .dp-role-heading > button {
+  display: inline;
+  width: auto;
+  min-height: 30px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #234e46;
+  font-size: 13px;
+  font-weight: 750;
+  text-align: left;
+  line-height: 1.5;
+}
+.duty-planner .dp-domain-th > button:hover, .duty-planner .dp-role-heading > button:hover { background: #dfede3; }
+.duty-planner .dp-domain-handle { display: inline-flex; align-items: center; justify-content: center; width: 24px; min-height: 26px; margin: 0 2px 0 -5px; padding: 0; border: 0; border-radius: 4px; color: #6b8b7b; background: transparent; cursor: grab; font-size: 17px; letter-spacing: -3px; }
+.duty-planner .dp-domain-handle:active { cursor: grabbing; }
+.duty-planner .dp-domain-tools { display: flex; gap: 4px; margin-top: 10px; }
+.duty-planner .dp-domain-tools button { width: 27px; min-height: 27px; padding: 1px; border: 1px solid #cfdfd3; border-radius: 5px; background: #fff; color: #47695c; font-size: 13px; }
+.duty-planner .dp-domain-original { display: block; margin-top: 5px; color: #6a8179; font-size: 10px; font-weight: 400; line-height: 1.55; }
+.duty-planner .dp-role-heading { display: flex; align-items: flex-start; flex-direction: column; gap: 4px; min-width: 0; }
+.duty-planner .dp-role-heading small, .duty-planner .dp-role-count { color: #637c73; font-size: 10px; font-weight: 400; }
+.duty-planner .dp-role-count { display: block; margin-top: 5px; font-variant-numeric: tabular-nums; }
+.duty-planner .dp-cell { min-height: 90px; background: #fff; }
+.duty-planner .dp-dropzone { display: flex; flex-direction: column; gap: 8px; min-height: 70px; height: 100%; padding: 1px; border-radius: 6px; }
+.duty-planner .dp-dropzone.is-drop-target, .duty-planner .dp-pool-drop.is-drop-target { outline: 2px dashed #4d937f; outline-offset: -2px; background: #e5f3e9; }
+.duty-planner .dp-table tr.is-drop-target > th { box-shadow: inset 0 3px #3d8a72; background: #deeee3; }
+.duty-planner .dp-empty { display: flex; justify-content: center; align-items: center; min-height: 65px; margin: 0; padding: 8px; color: #82958b; font-size: 11px; font-weight: 400; text-align: center; }
+.duty-planner .dp-card { position: relative; min-width: 0; padding: 9px 10px 7px; border: 1px solid #d2e0d7; border-left: 3px solid #9bbdab; border-radius: 7px; background: #fff; box-shadow: 0 1px 2px #193b4606; cursor: grab; }
+.duty-planner .dp-card:hover { border-color: #93b7a6; background: #fbfdfb; }
+.duty-planner .dp-card.is-selected { border-color: #397b65; background: #f2f9f2; box-shadow: 0 0 0 1px #397b65; }
+.duty-planner .dp-card.is-dragging { opacity: .45; }
+.duty-planner .dp-card:active { cursor: grabbing; }
+.duty-planner .dp-card-title { display: block; width: 100%; min-height: 30px; margin: 0; padding: 0; border: 0; border-radius: 3px; background: transparent; color: #294b43; font-size: 12px; font-weight: 600; text-align: left; line-height: 1.65; overflow-wrap: anywhere; white-space: normal; cursor: text; }
+.duty-planner .dp-card-title:hover { background: #eef5ef; }
+.duty-planner .dp-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-top: 7px; color: #6b8177; font-size: 10px; }
+.duty-planner .dp-source-tag { display: inline-flex; align-items: center; padding: 2px 5px; border-radius: 4px; font-size: 9px; font-weight: 600; line-height: 1.5; }
+.duty-planner .source-hwp { color: #386d56; background: #eaf3eb; }
+.duty-planner .source-site { color: #88601e; background: #fff4da; }
+.duty-planner .source-manual { color: #61747c; background: #edf1f3; }
+
+
+@media print {
+  /* Named paper avoids unrelated inventory/document @page defaults. */
+  @page staff-duty-plan { size: 297mm 210mm !important; margin: 10mm !important; }
+  body:has(.duty-planner) { page: staff-duty-plan !important; margin: 0 !important; padding: 0 !important; background: #fff; }
+  body:has(.duty-planner) *:has(.dp-print-only),
+  .duty-planner .dp-print-only { page: staff-duty-plan !important; }
+  /* Keep only the print document along its existing workspace ancestors. */
+  body:has(.duty-planner) *:has(.dp-print-only) > *:not(:has(.dp-print-only)):not(.dp-print-only) { display: none !important; }
+  body:has(.duty-planner) .admin-topbar,
+  body:has(.duty-planner) .admin-sidebar,
+  body:has(.duty-planner) .admin-tabs,
+  body:has(.duty-planner) .admin-breadcrumb,
+  body:has(.duty-planner) .admin-environment-note,
+  body:has(.duty-planner) .demo-banner,
+  body:has(.duty-planner) .admin-mobile-picker,
+  body:has(.duty-planner) .admin-mobile-nav,
+  body:has(.duty-planner) .staff-workspace-tabs,
+  body:has(.duty-planner) .admin-sidebar-bottom,
+  body:has(.duty-planner) footer,
+  .duty-planner .dp-heading,
+  .duty-planner .dp-summary,
+  .duty-planner .dp-toolbar,
+  .duty-planner .dp-hint,
+  .duty-planner .dp-layout,
+  .duty-planner .dp-notice,
+  .duty-planner .dp-source-note,
+  .duty-planner .dp-modal-backdrop { display: none !important; }
+  body:has(.duty-planner) .admin-shell { display: block; max-width: none; min-height: 0; }
+  body:has(.duty-planner) .admin-content,
+  body:has(.duty-planner) .admin-page,
+  body:has(.duty-planner) main { width: 100%; max-width: none; margin: 0; padding: 0 !important; background: #fff; }
+  .duty-planner { color: #111; font-size: 9px; line-height: 1.45; }
+  .duty-planner .dp-print-only { display: block !important; margin: 0; padding: 0; }
+  .duty-planner .dp-print-only h1 { margin: 0 0 4mm; color: #111; font-size: 17px; }
+  .duty-planner .dp-print-only p { margin: 0 0 3mm; color: #444; font-size: 8px; }
+  .duty-planner .dp-print-only table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; font-size: 8px; }
+  .duty-planner .dp-print-only th, .duty-planner .dp-print-only td { padding: 2mm; border: 1px solid #9ba99c; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .duty-planner .dp-print-only thead { display: table-header-group; background: #edf3ed; }
+  .duty-planner .dp-print-only tr > :first-child { width: 13%; }
+  .duty-planner .dp-print-only td p, .duty-planner .dp-print-only td li, .duty-planner .dp-print-only td div { margin: 0 0 1.5mm; color: #111; font-size: 8px; line-height: 1.5; }
+  .duty-planner .dp-print-only td ul { margin: 0; padding-left: 3mm; }
+  .duty-planner .dp-print-only tr { break-inside: avoid; }
+  .duty-planner .dp-print-only * { box-shadow: none !important; }
+}
+
+
+/* Multi-day settings and reusable detail checklists. */
+.duty-planner .dp-weekday-options { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; margin:8px 0; }
+.duty-planner .dp-weekday-options label.dp-weekday-option { display:flex; align-items:center; justify-content:center; gap:5px; min-height:40px; padding:5px; border:1px solid #c5d9d0; border-radius:6px; background:#f5f9f6; }
+.duty-planner .dp-weekday-option input[type=checkbox] { width:17px; height:17px; min-height:0; margin:0; accent-color:#256b65; }
+.duty-planner .dp-checklist-definition { padding:14px 0; border-block:1px solid #d4e2dc; }
+.duty-planner .dp-checklist-definition h3 { margin:0; color:#234e46; font-size:15px; }
+.duty-planner .dp-checklist-definition h3 small { color:#647e73; font-size:12px; font-weight:400; }
+.duty-planner .dp-checklist-rows { display:grid; gap:7px; list-style:none; margin:10px 0; padding:0; }
+.duty-planner .dp-checklist-rows li { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:7px; padding:8px; border:1px solid #dce7e0; border-radius:6px; background:#f9fbf9; font-size:12px; overflow-wrap:anywhere; }
+.duty-planner .dp-checklist-rows button { min-height:32px; padding:4px 8px; border:1px solid #b6cec1; border-radius:5px; color:#275b53; background:#fff; }
+.duty-planner .dp-checklist-add { display:flex; align-items:flex-end; gap:8px; }
+.duty-planner .dp-checklist-add label { flex:1; }
+.duty-planner .dp-checklist-add button { min-height:40px; padding:7px 10px; border:1px solid #b6cec1; border-radius:6px; color:#275b53; background:#fff; white-space:nowrap; }
+.duty-planner .dp-checklist-count { color:#476d5a; font-size:10px; }
+.duty-planner .dp-instruction-tag { color:#875c20; background:#fff2dc; padding:1px 5px; border-radius:4px; font-size:10px; }
+.duty-planner .dp-dialog .dp-instruction-message { min-height:85px; }
+/* Reconstructed missing planner layout and dialogs; the preceding board and print rules are recovered fragments. */
+.duty-planner [hidden] { display:none !important; }
+.duty-planner .dp-layout.pool-hidden { grid-template-columns:minmax(0,1fr); }
+.duty-planner th.dp-role-heading { display:table-cell; }
+.duty-planner .dp-role-heading .dp-role-title { display:block; }
+.duty-planner .dp-card-menu { min-height:25px; padding:2px 5px; border:0; border-radius:4px; background:#edf4ee; color:#486e58; font-size:10px; cursor:pointer; }
+.duty-planner .dp-card-meta { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
+.duty-planner .dp-worktype-badge,.duty-planner .dp-schedule-badge { display:inline-block; padding:2px 5px; border-radius:4px; font-size:10px; line-height:1.5; }
+.duty-planner .work-primary { color:#236854; background:#e3f1ec; }
+.duty-planner .work-secondary { color:#705298; background:#f0eafa; }
+.duty-planner .work-unclassified { color:#687b75; background:#edf1f0; }
+.duty-planner .dp-schedule-badge { color:#6b7f70; background:#f3f6ef; }
+.duty-planner .dp-card[data-work-type=primary] { border-left-color:#438d6b; background:#f4faf5; }
+.duty-planner .dp-card[data-work-type=secondary] { border-left-color:#9874b4; background:#fcfaff; }
+.duty-planner .dp-work-legend { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:12px 0; color:#758879; font-size:11px; }
+.duty-planner .dp-role-heading button.dp-role-status { display:block; min-height:24px; margin-top:5px; padding:3px 5px; border:1px solid #cbdfd0; background:#fff; font-size:10px; font-weight:500; }
+.duty-planner .dp-view-tabs { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:20px; padding-bottom:12px; border-bottom:1px solid #d4e2dc; }
+.duty-planner .dp-view-tabs button { min-height:40px; padding:8px 15px; border:1px solid #bdd2c5; border-radius:7px; background:#fff; color:#426956; }
+.duty-planner .dp-view-tabs [aria-selected=true] { color:white; background:#256b65; border-color:#256b65; }
+.duty-planner .dp-pool { min-width:0; border:1px solid #d9dec8; border-radius:9px; background:#fafaf2; overflow:hidden; }
+.duty-planner .dp-pool-header { padding:13px 14px; border-bottom:1px solid #e0e4d3; background:#f3f5e8; }
+.duty-planner .dp-pool-header h2 { margin:0; color:#606e42; font-size:15px; }
+.duty-planner .dp-pool-header span { margin-left:6px; font-size:11px; font-weight:400; }
+.duty-planner .dp-pool-desc { margin:7px 0 0; color:#7e886a; font-size:11px; line-height:1.7; }
+.duty-planner .dp-pool-body { max-height:66vh; overflow:auto; padding:11px; }
+.duty-planner .dp-pool-section { margin-bottom:14px; }
+.duty-planner .dp-pool-section h3 { margin:0 0 7px; color:#71805c; font-size:11px; }
+.duty-planner .dp-pool-drop { display:grid; gap:8px; min-height:55px; padding:4px; border-radius:6px; }
+.duty-planner .dp-notice { min-height:22px; margin:10px 0 14px; color:#577563; font-size:12px; line-height:1.8; }
+.duty-planner .dp-notice.dp-warning { padding:12px; border:1px solid #e7d1af; border-radius:7px; background:#fff6e7; color:#875f2e; }
+.duty-planner .dp-source-note { margin-top:20px; padding:15px 0; border-top:1px solid #d6e3d8; color:#6a7c6b; font-size:12px; line-height:1.8; }
+.duty-planner .dp-source-note summary { color:#496e55; cursor:pointer; }
+.duty-planner .dp-print-only { display:none; }
+.duty-planner .dp-inline-input { width:100%; min-height:38px; padding:6px; border:1px solid #3d7e65; border-radius:4px; background:white; color:#234e46; font:inherit; resize:vertical; }
+.duty-planner .dp-modal-backdrop { position:fixed; inset:0; z-index:1000; display:flex; justify-content:center; align-items:center; padding:20px; background:#183b4690; }
+.duty-planner .dp-dialog { width:min(680px,100%); max-height:calc(100dvh - 40px); overflow:auto; padding:22px; border:1px solid #c5d9ce; border-radius:12px; background:white; box-shadow:0 20px 80px #173c4433; color:#284d43; }
+.duty-planner .dp-dialog-header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:15px; }
+.duty-planner .dp-dialog-header h2 { margin:0; font-size:20px; color:#234e46; }
+.duty-planner .dp-dialog-header button { min-height:32px; padding:5px 9px; border:1px solid #d0ded3; border-radius:5px; background:white; color:#55705e; }
+.duty-planner .dp-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.duty-planner .dp-form label { display:flex; flex-direction:column; min-width:0; gap:6px; margin:0; color:#4d6e58; font-size:12px; }
+.duty-planner .dp-form>label:has(textarea),.duty-planner .dp-origin,.duty-planner .dp-schedule-settings,.duty-planner .dp-dialog-actions,.duty-planner .dp-checklist-definition,.duty-planner .dp-form>p { grid-column:1/-1; }
+.duty-planner .dp-form :is(input,textarea,select) { width:100%; min-height:40px; padding:8px 10px; border:1px solid #bed2c3; border-radius:6px; color:#234e46; background:white; font:inherit; }
+.duty-planner .dp-form textarea { min-height:74px; resize:vertical; }
+.duty-planner .dp-origin { margin:0; padding:10px 12px; border:1px solid #e2e8dc; border-radius:6px; background:#f7f9f1; font-size:11px; line-height:1.8; overflow-wrap:anywhere; }
+.duty-planner .dp-origin p { margin:4px 0; }
+.duty-planner .dp-schedule-settings { display:grid; gap:12px; min-width:0; margin:2px 0; padding:13px; border:1px solid #d4e0d2; border-radius:7px; }
+.duty-planner .dp-schedule-settings legend { padding:0 6px; color:#4c7057; font-size:12px; font-weight:600; }
+.duty-planner .dp-schedule-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.duty-planner .dp-field-hint { margin:5px 0; color:#7c8a77; font-size:11px; line-height:1.7; }
+.duty-planner .dp-schedule-preview { margin:0; padding:9px 11px; border:1px solid #dbe7d5; border-radius:5px; background:#f3f8ef; color:#537547; font-size:11px; line-height:1.7; }
+.duty-planner .dp-schedule-preview.is-error { background:#fff1e6; border-color:#ead2bd; color:#97582f; }
+.duty-planner .dp-daily-weekdays { display:flex !important; flex-direction:row !important; align-items:center; gap:8px !important; }
+.duty-planner .dp-daily-weekdays input { width:18px; height:18px; min-height:0; }
+.duty-planner .dp-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:8px; }
+.duty-planner .dp-dialog-actions .danger { margin-right:auto; border-color:#dec7bc; color:#9a5a40; }
+.duty-planner .dp-toolbar label.dp-compact { display:flex; flex-direction:row; align-items:center; white-space:nowrap; }
+.duty-planner .dp-compact input { width:17px; height:17px; min-height:0; padding:0; }
+@media(max-width:1200px) { .duty-planner .dp-layout { grid-template-columns:minmax(0,1fr) 235px; gap:10px; } }
+@media(max-width:760px) { .duty-planner .dp-layout { grid-template-columns:minmax(0,1fr); }.duty-planner .dp-board { max-height:62vh; }.duty-planner .dp-pool-body { max-height:360px; }.duty-planner .dp-summary-item { padding:7px 12px; }.duty-planner .dp-heading-actions { justify-content:flex-start; }.duty-planner .dp-filters>label { flex:1 1 140px; }.duty-planner .dp-search { max-width:none; }.duty-planner .dp-form { grid-template-columns:minmax(0,1fr); }.duty-planner .dp-modal-backdrop { padding:10px; }.duty-planner .dp-dialog { max-height:calc(100dvh - 20px); padding:16px; }.duty-planner .dp-view-tabs button { padding:7px 11px; font-size:12px; } }
+@media(max-width:600px) {
+ .duty-planner .dp-weekday-options { grid-template-columns:repeat(4,minmax(0,1fr)); }
+ .duty-planner .dp-checklist-add { flex-wrap:wrap; }
+ .duty-planner .dp-checklist-add label { flex-basis:100%; }
+ .duty-planner .dp-checklist-rows li { grid-template-columns:minmax(0,1fr) auto; }
+ .duty-planner .dp-checklist-rows li .dp-worktype-badge { grid-row:2; }
+}

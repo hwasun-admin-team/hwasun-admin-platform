@@ -82,3 +82,33 @@ it("hides a private response when authentication changes after the RPC", async (
   f.getUser.mockResolvedValueOnce({ data: { user: { id: actorId } }, error: null }).mockResolvedValueOnce({ data: { user: { id: recordId } }, error: null });
   await expect(f.repository.command(scope, command(), requestId)).rejects.toMatchObject({ denied: true, uncertain: true });
 });
+
+it("keeps a returned temporary authentication failure distinct from revoked access before reading", async () => {
+  const f = fixture();
+  f.getUser.mockResolvedValueOnce({ data: { user: null }, error: { name: "AuthRetryableFetchError", status: 503 } });
+  await expect(f.repository.read(scope)).rejects.toMatchObject({ denied: false, uncertain: false });
+  expect(f.rpc).not.toHaveBeenCalled();
+});
+
+it("rejects a missing session before sending any private request", async () => {
+  const f = fixture();
+  f.getUser.mockResolvedValueOnce({ data: { user: null }, error: { name: "AuthSessionMissingError", status: 400 } });
+  await expect(f.repository.read(scope)).rejects.toMatchObject({ denied: true, uncertain: false });
+  expect(f.rpc).not.toHaveBeenCalled();
+});
+
+it("retains an uncertain write when authentication recheck is temporarily unavailable", async () => {
+  const f = fixture();
+  f.getUser.mockResolvedValueOnce({ data: { user: { id: actorId } }, error: null })
+    .mockResolvedValueOnce({ data: { user: null }, error: { name: "AuthRetryableFetchError", status: 503 } });
+  await expect(f.repository.command(scope, command(), requestId)).rejects.toMatchObject({ denied: false, uncertain: true });
+  expect(f.rpc).toHaveBeenCalledTimes(1);
+});
+
+it("revokes private access if the session expires after a possible write", async () => {
+  const f = fixture();
+  f.getUser.mockResolvedValueOnce({ data: { user: { id: actorId } }, error: null })
+    .mockResolvedValueOnce({ data: { user: null }, error: { name: "AuthApiError", status: 401 } });
+  await expect(f.repository.command(scope, command(), requestId)).rejects.toMatchObject({ denied: true, uncertain: true });
+  expect(f.rpc).toHaveBeenCalledTimes(1);
+});
