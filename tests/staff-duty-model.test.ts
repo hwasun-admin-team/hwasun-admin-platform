@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyDutyPlan, dutyPlanCsv, moveDutyTask, normalizeDutyRoleTitle, renameDutyEntity, reorderDutyDomain, validateDutyPlan, validateDutySchedule } from "../src/staff-duty-model";
+import { createEmptyDutyPlan, dutyPlanCsv, moveDutyTask, normalizeDutyRoleTitle, removeDutyDomain, renameDutyEntity, reorderDutyDomain, validateDutyPlan, validateDutySchedule } from "../src/staff-duty-model";
+import { issueDutyInstruction } from "../src/staff-duty-calendar-actions";
+import { listDutyOccurrences, toggleDutyOccurrence } from "../src/staff-duty-progress";
 import { dutyFixture } from "./staff-duty-fixture";
 
 describe("duty plan migration and retained identity", () => {
@@ -52,6 +54,27 @@ describe("duty plan migration and retained identity", () => {
   });
 });
 
+it("removes only a category while keeping assigned tasks, source, schedule and history", () => {
+  let plan = dutyFixture(); const task = plan.tasks[0], category = plan.domains[0].id;
+  const occurrence = listDutyOccurrences(plan, "2027-01-01", "2027-12-31")[0];
+  plan = toggleDutyOccurrence(plan, occurrence.key, true, plan.roles[0].id, "2027-01-04T00:00:00Z", "2027-01-04");
+  plan = issueDutyInstruction(plan, task.id, plan.roles[0].id, plan.roles[1].id, "합성 보존 확인", "2027-01-04T01:00:00Z");
+  const before = structuredClone(plan), next = removeDutyDomain(plan, category);
+  expect(next.domains.some(domain => domain.id === category)).toBe(false);
+  expect(next.tasks[0]).toEqual({ ...before.tasks[0], domainId: null });
+  expect(next.progress).toEqual(before.progress); expect(next.instructions).toEqual(before.instructions);
+  expect(plan).toEqual(before);
+});
+
+it("allows removing the last category and exporting the remaining tasks under 기타", () => {
+  const plan = dutyFixture(); plan.domains = [plan.domains[0]];
+  const next = removeDutyDomain(plan, plan.domains[0].id);
+  expect(next.domains).toEqual([]); expect(validateDutyPlan(next)).toEqual(next);
+  expect(next.tasks[0]).toMatchObject({ domainId: null, roleId: plan.tasks[0].roleId });
+  expect(dutyPlanCsv(next)).toContain(next.tasks[0].title);
+  expect(() => removeDutyDomain(next, "missing-domain")).toThrow("찾지 못했습니다");
+});
+
 it.each([
   { kind: "dates", dates: ["2027-02-29"] },
   { kind: "dates", dates: ["2027-01-01", "2027-01-01"] },
@@ -61,7 +84,7 @@ it.each([
 ])("rejects invalid recurrence dates: %j", schedule => expect(() => validateDutySchedule(schedule)).toThrow());
 
 it("rejects dangling checklist schedule kinds and imported task references", () => {
-  const plan = dutyFixture({ checklist: [{ id: "child", title: "합성 세부", workType: null, schedule: { kind: "dates", dates: ["2027-01-01"] } }] });
+  const plan = dutyFixture({ schedule: { kind: "weekly", startDate: "2027-01-01", endDate: null, weekdays: [1] }, checklist: [{ id: "child", title: "합성 세부", workType: null, schedule: { kind: "dates", dates: ["2027-01-01"] } }] });
   expect(() => validateDutyPlan(plan)).toThrow("반복 방식");
   expect(() => validateDutyPlan({ ...dutyFixture(), tasks: [{ ...dutyFixture().tasks[0], roleId: "unlinked" }] })).toThrow();
 });

@@ -17,7 +17,7 @@ type Fixture = {
 };
 type DutyWindow = Window & { dutyFixture: Fixture; dutyPrinted: boolean };
 
-async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean; mismatch?: boolean; richTask?: boolean; subtaskHistory?: boolean; personalWorkflow?: boolean; remainingWeeklyDate?: boolean; agendaExtras?: boolean; childSearchPeer?: boolean; sourceSeed?: boolean; hwpTask?: boolean; mainWidth?: number } = {}) {
+async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean; mismatch?: boolean; richTask?: boolean; subtaskHistory?: boolean; personalWorkflow?: boolean; remainingWeeklyDate?: boolean; agendaExtras?: boolean; childSearchPeer?: boolean; sourceSeed?: boolean; directCalendar?: boolean; directHistory?: boolean; sharedDomain?: boolean; hwpTask?: boolean; mainWidth?: number } = {}) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
   await page.goto("/", { waitUntil: "networkidle" });
   await page.evaluate(async ({ scope, options }) => {
@@ -67,6 +67,29 @@ async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean;
       schedule: structuredClone(plan.tasks[0].schedule),
       checklist: [{ id: "other-role-child", title: "합성 지출 대조", workType: "secondary", schedule: null }],
     }));
+    if (options.sharedDomain) plan.tasks[1].domainId = "finance";
+    if (options.directCalendar) {
+      plan.tasks = [
+        Object.assign(task("direct-none", "합성 일정 없는 업무", "finance", "administration"), { checklist: [
+          { id: "none-target", title: "합성 일정 없는 하위업무", workType: "primary", schedule: null },
+          { id: "none-sibling", title: "합성 별도 지정일 형제업무", workType: "secondary", schedule: { kind: "dates", dates: ["2027-01-08"] } },
+        ] }),
+        Object.assign(task("direct-daily", "합성 매일 반복 업무", "finance", "administration"), {
+          schedule: { kind: "daily", startDate: "2027-01-04", endDate: "2027-01-08", weekdaysOnly: true },
+          checklist: [
+            { id: "daily-target", title: "합성 매일 반복 하위업무", workType: "primary", schedule: null },
+            { id: "daily-sibling", title: "합성 별도 매일 형제업무", workType: "secondary", schedule: { kind: "daily", startDate: "2027-01-04", endDate: "2027-01-06", weekdaysOnly: false } },
+          ],
+        }),
+        Object.assign(task("direct-monthly", "합성 월간 반복 업무", "finance", "administration"), {
+          schedule: { kind: "monthly", startDate: "2027-01-01", endDate: "2027-02-28", days: [5, 20] },
+        }),
+      ];
+      if (options.directHistory) plan.progress = [
+        { id: "old-standing-completion", taskId: "direct-none", roleId: "administration", scheduleVersion: 0, periodKey: "2027:standing", dueDate: null, referenceDate: "2027-01-04", done: true, at: "2027-01-04T03:00:00Z", byRoleId: "administration", taskTitle: "합성 일정 없는 업무", roleTitle: "합성 직책 2", checklistItemId: "none-target", checklistItemTitle: "합성 일정 없는 하위업무" },
+        { id: "old-daily-completion", taskId: "direct-daily", roleId: "administration", scheduleVersion: 0, periodKey: "2027-01-05", dueDate: "2027-01-05", referenceDate: "2027-01-05", done: true, at: "2027-01-05T03:00:00Z", byRoleId: "administration", taskTitle: "합성 매일 반복 업무", roleTitle: "합성 직책 2", checklistItemId: "daily-target", checklistItemTitle: "합성 매일 반복 하위업무" },
+      ];
+    }
     if (options.hwpTask) plan.tasks[0].origin = { kind: "hwp", title: "합성 원문 상위 업무", role: "행정팀장", detail: "합성 원문 출처 설명" };
     const key = dutyStorageKey(scope);
     new DutyPlanStorage(localStorage, scope).save(options.sourceSeed ? createInitialDutyPlan() : plan, null);
@@ -142,6 +165,171 @@ async function openPersonal(page: Page, date = "2027-01-01") {
   await page.locator('[data-ds-role="administration"]').click();
   await page.locator("#ds-date").fill(date);
 }
+
+async function directPlace(page: Page, taskId: string, itemId: string, date: string) {
+  if (page.viewportSize()!.width < 760) {
+    // The mobile keyboard route reaches the same placement action without a drag gesture.
+    await page.locator(`[data-dc-select-task="${taskId}"][data-dc-select-item="${itemId}"]`).press("Enter");
+    await page.locator(`[data-dc-add-date="${date}"]`).press("Enter");
+  } else {
+    // Start Chromium's real drag before scrolling the target, so the palette
+    // cannot move another card under the held pointer before dragstart.
+    const source = page.locator(`.dc-tray [data-dc-drag-task="${taskId}"][data-dc-drag-item="${itemId}"]`), target = page.locator(`[data-dc-day="${date}"]`);
+    await source.scrollIntoViewIfNeeded();
+    const start = await box(source);
+    await page.mouse.move(start.x + 4, start.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 18, start.y + 15, { steps: 4 });
+    await target.scrollIntoViewIfNeeded();
+    const finish = await box(target);
+    await page.mouse.move(finish.x + 20, finish.y + 32, { steps: 12 });
+    await page.mouse.up();
+  }
+}
+
+test("direct calendar parent placement starts an undated category and preserves an existing daily recurrence", async ({ page }) => {
+  await setup(page, { directCalendar: true });
+  const original = await stored(page), undated = original.tasks[0], daily = original.tasks[1];
+  await openPersonal(page, "2027-01-05");
+  await directPlace(page, "direct-none", "", "2027-01-05");
+  await expect.poll(async () => (await stored(page)).tasks[0].schedule).toEqual({ kind: "dates", dates: ["2027-01-05"] });
+  expect((await stored(page)).tasks[0].checklist).toEqual(undated.checklist);
+  const raw = await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key));
+  await directPlace(page, "direct-daily", "", "2027-01-05");
+  expect((await stored(page)).tasks[1]).toEqual(daily);
+  expect(await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key))).toBe(raw);
+  await directPlace(page, "direct-daily", "", "2027-01-09");
+  await expect(page.locator("#dc-notice")).toHaveClass(/is-error/);
+  await expect(page.locator("#dc-notice")).toContainText("설정");
+  expect((await stored(page)).tasks[1]).toEqual(daily);
+  await directPlace(page, "direct-monthly", "", "2027-01-06");
+  await expect.poll(async () => (await stored(page)).tasks[2].schedule).toEqual({ ...original.tasks[2].schedule, days: [5, 6, 20] });
+  await expect(page.locator("#dc-repeat-mode")).toHaveAttribute("data-placement-kind", "monthly");
+  await page.locator('[data-dc-select-date="2027-01-05"]').first().click();
+  await page.locator('#dc-selected-details [data-dc-complete-item="none-target"]').check();
+  await page.locator('#dc-selected-details [data-dc-complete-item="daily-target"]').check();
+  await expect.poll(async () => (await stored(page)).progress.length).toBe(2);
+  expect((await stored(page)).progress.map(event => [event.taskId, event.checklistItemId, event.periodKey])).toEqual([
+    ["direct-none", "none-target", "2027:dates"], ["direct-daily", "daily-target", "2027-01-05"],
+  ]);
+  await expectNoPageOverflow(page);
+});
+
+test("direct calendar child placement preserves parent and sibling dates and survives a title-only settings save", async ({ page }) => {
+  await setup(page, { directCalendar: true, directHistory: true });
+  const before = await stored(page);
+  await openPersonal(page, "2027-01-05");
+  for (const [index, taskId, itemId] of [[0, "direct-none", "none-target"], [1, "direct-daily", "daily-target"]] as const) {
+    await directPlace(page, taskId, itemId, "2027-01-05");
+    await expect.poll(async () => (await stored(page)).tasks[index].checklist[0].schedule).toEqual({ kind: "dates", dates: ["2027-01-05"] });
+    const placed = (await stored(page)).tasks[index];
+    expect(placed.schedule).toEqual(before.tasks[index].schedule);
+    expect(placed.scheduleVersion).toBe(before.tasks[index].scheduleVersion);
+    expect(placed.checklist[1]).toEqual(before.tasks[index].checklist[1]);
+    await page.locator('[data-dc-select-date="2027-01-05"]').first().click();
+    await expect(page.locator(`#dc-selected-details [data-dc-complete-item="${itemId}"]`)).not.toBeChecked();
+    await page.locator("#dp-view-plan").click();
+    await page.locator(`[data-task-edit="${taskId}"]`).click();
+    await page.locator(`[data-edit-checklist="${itemId}"]`).click();
+    await expect(page.locator("#dp-checklist-schedule-summary")).toHaveAttribute("data-schedule-kind", "dates");
+    await expect(page.locator("#dp-checklist-schedule-summary")).toContainText("2027-01-05");
+    await page.locator("#dp-dialog-title").fill(`${placed.checklist[0].title} 수정`);
+    await page.locator('#dp-dialog-form button[type="submit"]').click();
+    await expect.poll(async () => (await stored(page)).tasks[index].checklist[0].title).toBe(`${placed.checklist[0].title} 수정`);
+    const edited = (await stored(page)).tasks[index];
+    expect(edited).toEqual({ ...placed, checklist: [{ ...placed.checklist[0], title: `${placed.checklist[0].title} 수정` }, placed.checklist[1]] });
+    expect((await stored(page)).progress.slice(0, 2)).toEqual(before.progress);
+    await openPersonal(page, "2027-01-05");
+    await page.locator('[data-dc-select-date="2027-01-05"]').first().click();
+    const check = page.locator(`#dc-selected-details [data-dc-complete-item="${itemId}"]`);
+    await expect(check).not.toBeChecked();
+    await check.check();
+    await expect.poll(async () => (await stored(page)).progress.length).toBe(3 + index);
+    expect((await stored(page)).progress.at(-1)).toMatchObject({ taskId, checklistItemId: itemId, periodKey: "2027:dates", done: true });
+  }
+  const sameScopeRaw = await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key));
+  await page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>('.dc-tray [data-dc-drag-task="direct-none"][data-dc-drag-item="none-target"]')!;
+    card.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+  });
+  await page.locator("#ds-date").fill("2027-01-06");
+  await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('[data-dc-day="2027-01-06"]')!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+  expect(await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key))).toBe(sameScopeRaw);
+  const nextScope = { ...scope, userId: otherActor };
+  const nextKey = await page.evaluate(async ({ before, nextScope }) => {
+    const url = "/src/staff-duty-storage.ts", { DutyPlanStorage, dutyStorageKey } = await import(/* @vite-ignore */ url);
+    new DutyPlanStorage(localStorage, nextScope).save(before, null);
+    const card = document.querySelector<HTMLElement>('.dc-tray [data-dc-drag-task="direct-none"][data-dc-drag-item="none-target"]')!;
+    const day = document.querySelector<HTMLElement>('[data-dc-day="2027-01-06"]')!;
+    (window as unknown as { staleCalendar: { card: HTMLElement; day: HTMLElement; start: GlobalEventHandlers["ondragstart"]; drop: GlobalEventHandlers["ondrop"] } }).staleCalendar = { card, day, start: card.ondragstart, drop: day.ondrop };
+    (window as unknown as DutyWindow).dutyFixture.workspace.connect(nextScope);
+    return dutyStorageKey(nextScope);
+  }, { before, nextScope });
+  await openPersonal(page, "2027-01-05");
+  const nextBefore = await page.evaluate(key => localStorage.getItem(key), nextKey);
+  const selectionBefore = await page.locator("#dc-selected-task").textContent();
+  await page.evaluate(async () => {
+    const stale = (window as unknown as { staleCalendar: { card: HTMLElement; day: HTMLElement; start: GlobalEventHandlers["ondragstart"]; drop: GlobalEventHandlers["ondrop"] } }).staleCalendar;
+    const transfer = new DataTransfer();
+    stale.start?.call(stale.card, new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    stale.drop?.call(stale.day, new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+  expect(await page.evaluate(key => localStorage.getItem(key), nextKey)).toBe(nextBefore);
+  await expect(page.locator("#dc-selected-task")).toHaveText(selectionBefore!);
+  expect((await stored(page)).progress).toHaveLength(4);
+  await expectNoPageOverflow(page);
+});
+
+test("planning categories can be added and removed with cancellation and undo while preserving every affected task", async ({ page }) => {
+  await setup(page, { subtaskHistory: true, sharedDomain: true });
+  await expect(page.locator(".dp-table thead th").first().locator("#dp-add-domain")).toHaveCount(1);
+  await page.getByRole("button", { name: "업무 구분 추가", exact: true }).press("Enter");
+  await page.getByLabel("구분명", { exact: true }).fill("합성 추가 구분");
+  await page.locator('#dp-dialog-form button[type="submit"]').click();
+  await expect.poll(async () => (await stored(page)).domains.at(-1)?.title).toBe("합성 추가 구분");
+  const before = await stored(page), originalDomain = before.domains.find(domain => domain.id === "finance")!;
+  await page.locator('[data-delete-domain="finance"]').press("Enter");
+  await expect(page.locator("#dp-domain-delete-impact")).toContainText("업무는 2개");
+  await expect(page.locator("#dp-domain-delete-impact")).toContainText("담당 직책이 있는 1개");
+  await expect(page.locator("#dp-domain-delete-impact")).toContainText("미배정 1개");
+  await page.locator("#dp-dialog-cancel").click();
+  expect(await stored(page)).toEqual(before);
+  await page.locator('[data-delete-domain="finance"]').press("Enter");
+  await page.locator("#dp-domain-delete-confirm").click();
+  const expected = { ...before, domains: before.domains.filter(domain => domain.id !== "finance"), tasks: before.tasks.map(task => ({ ...task, domainId: null })) };
+  await expect.poll(async () => stored(page)).toEqual(expected);
+  await expect(page.locator('[data-domain-row=""] [data-task-id="synthetic-one"]')).toBeVisible();
+  await expect(page.locator('.dp-pool [data-task-id="synthetic-two"]')).toBeVisible();
+  await page.locator("#dp-undo").press("Enter");
+  await expect.poll(async () => stored(page)).toEqual(before);
+  expect((await stored(page)).domains.find(domain => domain.id === "finance")).toEqual(originalDomain);
+  await expectNoPageOverflow(page);
+});
+
+test("lean task cards show child names and accessible primary or secondary borders without metadata or return buttons", async ({ page }) => {
+  await setup(page, { subtaskHistory: true, hwpTask: true });
+  const card = page.locator('[data-task-id="synthetic-one"]'), before = (await stored(page)).tasks[0];
+  await expect(card).toHaveAttribute("aria-description", /부업무/);
+  const secondary = await card.evaluate(node => ({ color: getComputedStyle(node).borderLeftColor, width: getComputedStyle(node).borderLeftWidth }));
+  expect(parseFloat(secondary.width)).toBeGreaterThan(1);
+  await expect(card.locator("[data-edit-checklist-name]")).toHaveText(before.checklist.map(item => item.title));
+  await expect(card.locator(".dp-card-meta,.dp-worktype-badge,.dp-schedule-badge,.dp-source-tag,.dp-card-return,[data-task-unassign]")).toHaveCount(0);
+  await card.locator("[data-task-edit]").click();
+  await page.locator("#dp-dialog-worktype").selectOption("primary");
+  await page.locator('#dp-dialog-form button[type="submit"]').click();
+  await expect.poll(async () => (await stored(page)).tasks[0]).toEqual({ ...before, workType: "primary" });
+  await expect(card).toHaveAttribute("aria-description", /주업무/);
+  expect(await card.evaluate(node => getComputedStyle(node).borderLeftColor)).not.toBe(secondary.color);
+  await expect(card.locator("[data-edit-checklist-name]")).toHaveText(before.checklist.map(item => item.title));
+  await drag(page, '[data-task-id="synthetic-one"]', ".dp-pool-header");
+  await expect.poll(async () => (await stored(page)).tasks.find(task => task.id === "synthetic-one")!.roleId).toBeNull();
+  await expect(page.locator('.dp-pool [data-task-id="synthetic-one"] [data-edit-checklist-name]')).toHaveCount(2);
+  await expectNoPageOverflow(page);
+});
 
 test("work tool UX calendar bars reveal focused details by pointer, Enter and Space without advancing the reference or cycle", async ({ page }) => {
   await setup(page, { personalWorkflow: true });
@@ -305,12 +493,11 @@ test("the whole unassigned sidebar accepts drops on nested content without losin
   }
 });
 
-test("an assigned card also offers a keyboard return to the pool with undo", async ({ page }) => {
+test("task settings offer a keyboard return to the pool with undo", async ({ page }) => {
   await setup(page, { richTask: true });
   const original = (await stored(page)).tasks.find(task => task.id === "synthetic-one")!;
-  const action = page.locator('[data-task-id="synthetic-one"] [data-task-unassign]');
-  await action.focus();
-  await action.press("Enter");
+  await page.locator('[data-task-id="synthetic-one"]').press("Enter");
+  await page.locator("#dp-dialog-unassign").press("Enter");
   await expect.poll(async () => (await stored(page)).tasks.find(task => task.id === original.id)).toEqual({ ...original, roleId: null });
   await page.locator("#dp-undo").click();
   await expect.poll(async () => (await stored(page)).tasks.find(task => task.id === original.id)).toEqual(original);
@@ -541,7 +728,7 @@ test("keyboard task settings retain primary work and multiple weekly dates", asy
   await page.locator('[data-weekday="4"]').check();
   await page.getByRole("button", { name: "수정·배정 적용", exact: true }).click();
   await expect.poll(async () => (await stored(page)).tasks[0]).toMatchObject({ workType: "primary", schedule: { kind: "weekly", weekdays: [1, 4] } });
-  await expect(page.locator('[data-task-id="synthetic-one"]')).toContainText("주업무");
+  await expect(page.locator('[data-task-id="synthetic-one"]')).toHaveAttribute("aria-description", /주업무/);
 });
 
 test("checklist entries and their secondary work remain separate from the parent task", async ({ page }) => {
@@ -564,7 +751,7 @@ test("subtask names stay beneath their parent title inside both the table card a
   await expect(list.getByRole("listitem")).toHaveCount(2);
   await expect(list.locator("[data-edit-checklist-name]")).toHaveText(["합성 증빙 대조", "합성 정산 검토"]);
   await expect(page.locator(".dp-card .work-unclassified")).toHaveCount(0);
-  await expect(card.locator(".work-secondary").first()).toBeVisible();
+  await expect(card).toHaveAttribute("aria-description", /부업무/);
   expect((await stored(page)).tasks.find(task => task.id === "synthetic-two")!.workType).toBeNull();
   const title = await box(card.locator(".dp-card-title")), child = await box(list.locator("[data-edit-checklist-name]").first()), parent = await box(card);
   expect(child.y).toBeGreaterThan(title.y + title.height - 1);
@@ -797,8 +984,8 @@ test("personal workflow adjusts multiple child dates by keyboard or drag while p
   const before = (await stored(page)).tasks[0];
   await openPersonal(page, "2027-01-05");
   await page.locator('[data-dc-select-task="synthetic-one"][data-dc-select-item="weekly-custom"]').click();
-  await expect(page.locator("#dc-repeat-mode")).toHaveValue("weekly");
-  await expect(page.locator("#dc-repeat-mode")).toBeDisabled();
+  await expect(page.locator("#dc-repeat-mode")).toHaveAttribute("data-placement-kind", "weekly");
+  await expect(page.locator("select#dc-repeat-mode")).toHaveCount(0);
   await page.locator('[data-dc-add-date="2027-01-06"]').click();
   await expect.poll(async () => (await stored(page)).tasks[0].checklist[1].schedule).toMatchObject({ kind: "weekly", weekdays: [2, 3, 5] });
   expect((await stored(page)).tasks[0].schedule).toEqual(before.schedule);
@@ -886,7 +1073,6 @@ test("calendar drag scheduling and completion update the same plan and manager s
   await page.locator("#dp-view-personal").click();
   await page.locator('[data-ds-role="administration"]').click();
   await page.locator("#ds-date").fill("2027-01-05");
-  await page.locator("#dc-repeat-mode").selectOption("dates");
   await drag(page, '[data-dc-drag-task="synthetic-one"]', '[data-dc-day="2027-01-05"]');
   await expect.poll(async () => (await stored(page)).tasks[0].schedule).toMatchObject({ kind: "dates", dates: ["2027-01-05"] });
   await page.locator('[data-dc-select-date="2027-01-05"]').click();

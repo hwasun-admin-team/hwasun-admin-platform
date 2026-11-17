@@ -145,6 +145,12 @@ function workType(value: unknown): DutyWorkType {
   return value;
 }
 
+/** A one-off child may be scheduled without rewriting an undated/daily parent. */
+export function dutyChecklistScheduleAllowed(parent: DutySchedule, child: DutySchedule | null): boolean {
+  return child === null || child.kind === parent.kind
+    || child.kind === "dates" && (parent.kind === "none" || parent.kind === "daily");
+}
+
 /** Read explicit supported fields only; imported properties cannot add authority. */
 export function validateDutyPlan(value: unknown): DutyPlan {
   const input = object(value, "업무분장표");
@@ -161,7 +167,6 @@ export function validateDutyPlan(value: unknown): DutyPlan {
     if (menuKey !== null && !menuKeys.has(menuKey)) throw new Error("현재 사이트의 업무 메뉴인지 확인해 주세요.");
     return { id: id(domain.id, "업무 구분 식별자"), title: text(domain.title, "업무 구분명", 100), menuKey };
   });
-  if (!domains.length) throw new Error("업무 구분을 한 개 이상 남겨 주세요.");
   unique(roles, "직책"); unique(domains, "업무 구분");
   const roleIds = new Set(roles.map(role => role.id)), domainIds = new Set(domains.map(domain => domain.id));
   const tasks: DutyTask[] = array(input.tasks, "업무", limits.tasks).map(value => {
@@ -173,7 +178,7 @@ export function validateDutyPlan(value: unknown): DutyPlan {
     const checklist = (input.version === 3 ? array(task.checklist, "세부 업무", 100) : []).map(value => {
       const item = object(value, "세부 업무");
       const ownSchedule = item.schedule === null ? null : validateDutySchedule(item.schedule);
-      if (ownSchedule !== null && ownSchedule.kind !== schedule.kind) throw new Error("세부 업무의 반복 방식은 상위 업무와 같아야 합니다.");
+      if (!dutyChecklistScheduleAllowed(schedule, ownSchedule)) throw new Error("세부 업무는 상위 반복 방식을 따릅니다. 상시·일 단위 업무 아래에서는 이번만 날짜를 따로 지정할 수 있습니다.");
       return { id: id(item.id, "세부 업무 식별자"), title: text(item.title, "세부 업무명", 1000), workType: workType(item.workType), schedule: ownSchedule };
     });
     unique(checklist, "세부 업무");
@@ -267,6 +272,15 @@ export function reorderDutyDomain(plan: DutyPlan, domainId: string, beforeId: st
   const remaining = next.domains.filter(domain => domain.id !== domainId);
   remaining.splice(beforeId === null ? remaining.length : remaining.findIndex(domain => domain.id === beforeId), 0, domain);
   return { ...next, domains: remaining };
+}
+
+/** Remove a planning category, preserving assigned roles and every task record. */
+export function removeDutyDomain(plan: DutyPlan, domainId: string): DutyPlan {
+  const next = validateDutyPlan(plan);
+  if (!next.domains.some(domain => domain.id === domainId)) throw new Error("제거할 업무 구분을 찾지 못했습니다.");
+  next.domains = next.domains.filter(domain => domain.id !== domainId);
+  for (const task of next.tasks) if (task.domainId === domainId) task.domainId = null;
+  return validateDutyPlan(next);
 }
 
 function csvCell(value: string): string {
