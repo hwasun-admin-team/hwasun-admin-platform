@@ -189,6 +189,8 @@ export class DutyCalendarWorkspace {
   }
   private draw() {
     const host = this.host; if (!host) return;
+    // Drag ownership belongs to the rendered cards; replacing them cancels it.
+    this.dragging = null;
     if (this.selected) {
       const selected = this.selected;
       const task = this.tasks().find(task => task.id === selected.taskId);
@@ -232,30 +234,33 @@ export class DutyCalendarWorkspace {
   }
   private bind() {
     const host = this.host; if (!host) return;
-    const on = (id: string, action: () => void) => { const button = host.querySelector<HTMLButtonElement>(`#${id}`); if (button) button.onclick = action; };
+    const current = (node: Node) => host === this.host && host.isConnected && host.contains(node);
+    const on = (id: string, action: () => void) => { const button = host.querySelector<HTMLButtonElement>(`#${id}`); if (button) button.onclick = () => { if (current(button)) action(); }; };
     on("dc-previous", () => this.navigate(-1)); on("dc-next", () => this.navigate(1)); on("dc-today", () => this.changeDate(seoulToday()));
     on("dc-view-month", () => { this.mode = "month"; this.draw(); }); on("dc-view-week", () => { this.mode = "week"; this.draw(); });
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-select-task]").forEach(button => button.onclick = () => { this.selectTask({ taskId: button.dataset.dcSelectTask!, ...(button.dataset.dcSelectItem ? { itemId: button.dataset.dcSelectItem } : {}) }); });
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-select-date]").forEach(button => button.onclick = () => this.showDate(button.dataset.dcSelectDate!));
-    const lookahead = host.querySelector<HTMLSelectElement>("#dc-lookahead"); if (lookahead) lookahead.onchange = () => { const days = Number(lookahead.value); if (days === 7 || days === 14 || days === 30) this.horizonDays = days; this.draw(); this.host?.querySelector<HTMLSelectElement>("#dc-lookahead")?.focus(); };
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-agenda-date]").forEach(button => button.onclick = () => this.showDate(button.dataset.dcAgendaDate!));
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-show-cycle]").forEach(button => button.onclick = () => { this.selectedOccurrence = button.dataset.dcShowCycle!; this.draw(); });
-    host.querySelectorAll<HTMLInputElement>("[data-dc-agenda-complete]").forEach(input => input.onchange = () => this.complete(input.dataset.dcAgendaComplete!, input.checked, input.dataset.dcAgendaChecklist || undefined));
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-add-date]").forEach(button => button.onclick = () => this.place(button.dataset.dcAddDate!));
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-select-task]").forEach(button => button.onclick = () => { if (!current(button)) return; this.selectTask({ taskId: button.dataset.dcSelectTask!, ...(button.dataset.dcSelectItem ? { itemId: button.dataset.dcSelectItem } : {}) }); });
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-select-date]").forEach(button => button.onclick = () => { if (current(button)) this.showDate(button.dataset.dcSelectDate!); });
+    const lookahead = host.querySelector<HTMLSelectElement>("#dc-lookahead"); if (lookahead) lookahead.onchange = () => { if (!current(lookahead)) return; const days = Number(lookahead.value); if (days === 7 || days === 14 || days === 30) this.horizonDays = days; this.draw(); this.host?.querySelector<HTMLSelectElement>("#dc-lookahead")?.focus(); };
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-agenda-date]").forEach(button => button.onclick = () => { if (current(button)) this.showDate(button.dataset.dcAgendaDate!); });
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-show-cycle]").forEach(button => button.onclick = () => { if (!current(button)) return; this.selectedOccurrence = button.dataset.dcShowCycle!; this.draw(); });
+    host.querySelectorAll<HTMLInputElement>("[data-dc-agenda-complete]").forEach(input => input.onchange = () => { if (current(input)) this.complete(input.dataset.dcAgendaComplete!, input.checked, input.dataset.dcAgendaChecklist || undefined); });
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-add-date]").forEach(button => button.onclick = () => { if (current(button)) this.place(button.dataset.dcAddDate!); });
     host.querySelectorAll<HTMLElement>("[data-dc-drag-task]").forEach(card => {
-      card.ondragstart = event => { if (this.blocked() || card.getAttribute("draggable") !== "true") { event.preventDefault(); return; } this.dragging = { taskId: card.dataset.dcDragTask!, ...(card.dataset.dcDragItem ? { itemId: card.dataset.dcDragItem } : {}) }; this.selectTask(this.dragging, false); if (event.dataTransfer) { event.dataTransfer.effectAllowed = "copy"; event.dataTransfer.setData("application/x-staff-duty", JSON.stringify(this.dragging)); } card.classList.add("is-dragging"); };
-      card.ondragend = () => { this.dragging = null; card.classList.remove("is-dragging"); host.querySelectorAll(".is-drop-target").forEach(node => node.classList.remove("is-drop-target")); };
+      // The surrounding planning board owns a different drag namespace and
+      // cancels unknown sources. Keep calendar gestures inside this component.
+      card.ondragstart = event => { event.stopPropagation(); if (!current(card) || this.blocked() || card.getAttribute("draggable") !== "true") { event.preventDefault(); return; } this.dragging = { taskId: card.dataset.dcDragTask!, ...(card.dataset.dcDragItem ? { itemId: card.dataset.dcDragItem } : {}) }; this.selectTask(this.dragging, false); if (event.dataTransfer) { event.dataTransfer.effectAllowed = "copy"; event.dataTransfer.setData("application/x-staff-duty", JSON.stringify(this.dragging)); } card.classList.add("is-dragging"); };
+      card.ondragend = event => { event.stopPropagation(); if (!current(card)) return; this.dragging = null; card.classList.remove("is-dragging"); host.querySelectorAll(".is-drop-target").forEach(node => node.classList.remove("is-drop-target")); };
     });
     host.querySelectorAll<HTMLElement>("[data-dc-day]").forEach(day => {
-      day.ondragover = event => { if (!this.blocked() && this.dragging) { event.preventDefault(); day.classList.add("is-drop-target"); if (event.dataTransfer) event.dataTransfer.dropEffect = "copy"; } };
-      day.ondragleave = event => { if (!day.contains(event.relatedTarget as Node | null)) day.classList.remove("is-drop-target"); };
-      day.ondrop = event => { event.preventDefault(); day.classList.remove("is-drop-target"); const selected = this.dragging; this.dragging = null; if (selected) this.place(day.dataset.dcDay!, selected); };
+      day.ondragover = event => { if (current(day) && !this.blocked() && this.dragging) { event.stopPropagation(); event.preventDefault(); day.classList.add("is-drop-target"); if (event.dataTransfer) event.dataTransfer.dropEffect = "copy"; } };
+      day.ondragleave = event => { if (current(day) && (!(event.relatedTarget instanceof Node) || !day.contains(event.relatedTarget))) day.classList.remove("is-drop-target"); };
+      day.ondrop = event => { event.stopPropagation(); if (!current(day)) return; event.preventDefault(); day.classList.remove("is-drop-target"); const selected = this.dragging; this.dragging = null; if (selected) this.place(day.dataset.dcDay!, selected); };
     });
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-occurrence]").forEach(button => button.onclick = () => { this.selectedOccurrence = button.dataset.dcOccurrence!; this.selectedDate = button.dataset.dcEventDate!; this.draw(); this.revealSelectedDetails(); });
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-edit-task]").forEach(button => button.onclick = () => { if (this.blocked()) return; if (button.dataset.dcEditItem) this.options.editChecklist(button.dataset.dcEditTask!, button.dataset.dcEditItem); else this.options.editTask(button.dataset.dcEditTask!); });
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-add-item]").forEach(button => button.onclick = () => { if (!this.blocked()) this.options.editChecklist(button.dataset.dcAddItem!); });
-    host.querySelectorAll<HTMLButtonElement>("[data-dc-remove-task]").forEach(button => button.onclick = () => { if (this.blocked()) return; try { const next = removeDutyFromDate(this.options.getPlan(), button.dataset.dcRemoveTask!, button.dataset.dcRemoveDate!, button.dataset.dcRemoveItem); this.message = "선택한 날짜를 해당 업무의 반복 요일·날짜에서 제외했습니다."; this.failed = false; this.options.apply(next, this.message); this.draw(); } catch (error) { this.error(error); } });
-    host.querySelectorAll<HTMLInputElement>("[data-dc-complete-task]").forEach(input => input.onchange = () => this.complete(input.dataset.dcCompleteTask!, input.checked));
-    host.querySelectorAll<HTMLInputElement>("[data-dc-complete-item]").forEach(input => input.onchange = () => this.complete(input.dataset.dcOccurrenceKey!, input.checked, input.dataset.dcCompleteItem!));
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-occurrence]").forEach(button => button.onclick = () => { if (!current(button)) return; this.selectedOccurrence = button.dataset.dcOccurrence!; this.selectedDate = button.dataset.dcEventDate!; this.draw(); this.revealSelectedDetails(); });
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-edit-task]").forEach(button => button.onclick = () => { if (!current(button)) return; if (this.blocked()) return; if (button.dataset.dcEditItem) this.options.editChecklist(button.dataset.dcEditTask!, button.dataset.dcEditItem); else this.options.editTask(button.dataset.dcEditTask!); });
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-add-item]").forEach(button => button.onclick = () => { if (!current(button)) return; if (!this.blocked()) this.options.editChecklist(button.dataset.dcAddItem!); });
+    host.querySelectorAll<HTMLButtonElement>("[data-dc-remove-task]").forEach(button => button.onclick = () => { if (!current(button)) return; if (this.blocked()) return; try { const next = removeDutyFromDate(this.options.getPlan(), button.dataset.dcRemoveTask!, button.dataset.dcRemoveDate!, button.dataset.dcRemoveItem); this.message = "선택한 날짜를 해당 업무의 반복 요일·날짜에서 제외했습니다."; this.failed = false; this.options.apply(next, this.message); this.draw(); } catch (error) { this.error(error); } });
+    host.querySelectorAll<HTMLInputElement>("[data-dc-complete-task]").forEach(input => input.onchange = () => { if (current(input)) this.complete(input.dataset.dcCompleteTask!, input.checked); });
+    host.querySelectorAll<HTMLInputElement>("[data-dc-complete-item]").forEach(input => input.onchange = () => { if (current(input)) this.complete(input.dataset.dcOccurrenceKey!, input.checked, input.dataset.dcCompleteItem!); });
   }
 }
