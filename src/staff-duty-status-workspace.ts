@@ -122,7 +122,11 @@ export class DutyStatusWorkspace {
   private checklist(rows: StatusRow[], readonly = false) { return rows.length ? `<ul class="ds-checklist">${rows.map(row => this.rowView(row, readonly)).join("")}</ul>` : '<p class="ds-empty">이 조건에 맞는 업무가 없습니다. 전체 업무나 다른 직책을 확인해 보세요.</p>'; }
   private notifications(_occurrences: DutyOccurrence[]) {
     const agenda = buildDutyAgenda(this.options.getPlan(), { roleId: this.roleId, referenceDate: this.referenceDate, horizonDays: 7 });
-    return `<aside class="ds-alert ds-upcoming-notice" aria-label="반복 업무 사전 안내"><strong>기한 지남 ${agenda.overdue.length}회차 · 다음 7일 예정 ${agenda.upcoming.length}회차</strong><span>기준일 ${fullDate(this.referenceDate)} 다음 7일의 실제 작업일을 미리 확인합니다. 하위업무가 있으면 부모를 중복 집계하지 않습니다.</span><button type="button" id="ds-open-agenda">캘린더에서 예정 날짜·하위업무 보기</button></aside>`;
+    const upcoming = [...new Map([...agenda.upcoming, ...agenda.selected]
+      .filter(item => !item.done && item.upcomingDates.length > 0)
+      .map(item => [item.key, item])).values()]
+      .sort((a, b) => a.upcomingDates[0].localeCompare(b.upcomingDates[0]) || a.title.localeCompare(b.title, "ko-KR") || a.key.localeCompare(b.key));
+    return `<aside class="ds-alert ds-upcoming-notice" aria-label="반복 업무 사전 안내"><strong>기한 지남 ${agenda.overdue.length}회차 · 다음 7일 예정 ${upcoming.length}회차</strong><span>기준일 ${fullDate(this.referenceDate)} 다음 7일의 실제 작업일을 미리 확인합니다. 하위업무가 있으면 부모를 중복 집계하지 않습니다.</span><button type="button" id="ds-open-agenda">캘린더에서 예정 날짜·하위업무 보기</button></aside>`;
   }
   private historyView(plan: DutyPlan, roleId: string | null = this.roleId) {
     const events = plan.progress.filter(event => !roleId || event.roleId === roleId).slice(-30).reverse();
