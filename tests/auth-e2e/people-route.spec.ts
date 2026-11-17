@@ -414,7 +414,9 @@ for (const mobile of [false, true]) {
     );
     await directory(page).locator('[data-go="내 계정"]').click();
     await page.getByRole("button", { name: "로그아웃", exact: true }).click();
-    await goTo(page, "교육생");
+    await expect(page.locator("#login-form")).toBeVisible();
+    await expect(page.locator("#login-form [name=email]")).toBeEnabled();
+    await page.goto("/?view=people-learners", { waitUntil: "networkidle" });
     await expect(
       page.locator("[data-pw-person], #pw-new, .pw-list-heading"),
     ).toHaveCount(0);
