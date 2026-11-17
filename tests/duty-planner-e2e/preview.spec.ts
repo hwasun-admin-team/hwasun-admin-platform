@@ -508,7 +508,8 @@ test("the pool top handle moves with a real pointer, clamps to the viewport and 
   const original = await stored(page), pool = page.locator(".dp-pool"), handle = page.locator("#dp-pool-move-handle");
   await handle.scrollIntoViewIfNeeded();
   const before = await box(pool), viewport = page.viewportSize()!;
-  await pointerMove(page, handle, before.x > viewport.width / 2 ? -80 : 80, before.y > viewport.height / 2 ? -70 : 70);
+  // Move toward the panel's free viewport space, including its full height.
+  await pointerMove(page, handle, before.x > viewport.width / 2 ? -80 : 80, before.y + before.height / 2 > viewport.height / 2 ? -70 : 70);
   const moved = await box(pool);
   expect(Math.abs(moved.x - before.x) + Math.abs(moved.y - before.y)).toBeGreaterThan(20);
   await pointerMove(page, handle, -3000, -3000);
@@ -555,7 +556,7 @@ test("touch dragging the pool handle moves the panel without scrolling the docum
   const start = await box(handle), before = await box(pool), scrollY = await page.evaluate(() => window.scrollY);
   const x = start.x + start.width / 2, y = start.y + start.height / 2;
   const dx = before.x > page.viewportSize()!.width / 2 ? -70 : 70;
-  const dy = before.y > page.viewportSize()!.height / 2 ? -60 : 60;
+  const dy = before.y + before.height / 2 > page.viewportSize()!.height / 2 ? -60 : 60;
   const cdp = await context.newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx, y: y + dy, id: 1 }] });
