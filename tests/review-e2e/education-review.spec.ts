@@ -183,11 +183,13 @@ test('recognition draft and horizontal kiosk keep completion separate from accre
 
 test('education order and instructor payment documents are visible',async({page},info)=>{
  await page.goto('/?view=education-recognition',{waitUntil:'networkidle'});
- await expect(page.locator('.admin-tabs button')).toHaveText(['학사일정','월중행사표','시간표','출결','교육과정','수강배정','교육일지','학력인정']);
+ await expect(page.locator('.admin-tabs button')).toHaveText(['학사일정','월중행사표','시간표','출결','교육과정','수강배정','교육일지','학력인정','급간식 기록']);
  await page.goto('/?view=finance-instructor-pay',{waitUntil:'networkidle'});
  await expect(page.locator('.id-documents article')).toHaveCount(6);
  await expect(page.locator('.id-documents h3')).toHaveText(['강사계약서','개인정보 수집·이용 동의서','신분증 사본','통장사본','주민등록초본','서류 검토 흐름']);
  await expect(page.locator('.id-status')).toHaveCount(5);
+ await expect(page.locator('#instructor-payment-workspace [role=status]')).toContainText('로그인과 강사 업무 권한');
+ await expect(page.locator('.id-documents button:enabled')).toHaveCount(0);
  await expect(page.locator('.id-workspace')).toContainText('실제 출강·교육일지');
  await page.locator('.id-workspace').screenshot({path:'test-results/education-review/payment-documents-'+info.project.name+'.png'});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);

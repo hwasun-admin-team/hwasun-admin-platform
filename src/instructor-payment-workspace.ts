@@ -570,10 +570,19 @@ export class InstructorPaymentWorkspace {
                 r = this.records.find((r) => r.id === id)!;
               if (kind === "open") {
                 void this.action(async (scope) => {
+                  const g = this.generation;
                   const bytes =
                     (r.data as VaultFile).source === "document-library"
                       ? await this.journalBytes(scope, r)
                       : await this.repository!.download(scope, r);
+                  const current = this.context();
+                  if (
+                    g !== this.generation ||
+                    current.key !== this.key ||
+                    current.scope?.userId !== scope.userId ||
+                    current.scope?.projectId !== scope.projectId
+                  )
+                    return;
                   this.download(
                     bytes,
                     (r.data as VaultFile).filename,
