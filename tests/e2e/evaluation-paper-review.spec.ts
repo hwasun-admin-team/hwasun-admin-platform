@@ -100,7 +100,8 @@ test("three score sheets include charts and common tasks for twenty four courses
       ).toContainText("33.3%");
     }
     if (mode === "satisfaction") {
-      await expect(page.locator(".ew-report-preview svg")).toHaveCount(2);
+      await expect(page.locator(".ew-response-total")).toContainText("168건 중 24건 수집 · 14.3%");
+      await expect(page.locator(".ew-report-preview svg")).toHaveCount(4);
       await expect(page.locator(".ew-report-preview")).toContainText(
         "응답 성별",
       );
@@ -109,7 +110,7 @@ test("three score sheets include charts and common tasks for twenty four courses
         "친절도",
       );
       await expect(page.locator(".ew-report-preview thead")).toContainText(
-        "전반적 만족도",
+        "전반적만족도",
       );
     }
     if (test.info().project.name === "desktop") {

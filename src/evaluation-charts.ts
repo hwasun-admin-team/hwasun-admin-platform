@@ -5,7 +5,7 @@ export const satisfactionKeywords = [
   "친절도",
   "이해도",
   "진행속도",
-  "도움도",
+  "수업 도움도",
   "참여도",
   "전반적 만족도",
 ];
