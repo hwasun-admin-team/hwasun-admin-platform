@@ -888,7 +888,7 @@ for (const mobile of [false, true]) {
         name: "같은 요청 결과 다시 확인",
         exact: true,
       }),
-    ).toBeVisible();
+    ).toBeEnabled();
     expect(api.attempts).toHaveLength(1);
     const first = clone(api.attempts[0]);
     expect(first.command).toMatchObject({
