@@ -17,7 +17,7 @@ type Fixture = {
 };
 type DutyWindow = Window & { dutyFixture: Fixture; dutyPrinted: boolean };
 
-async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean; mismatch?: boolean; richTask?: boolean; subtaskHistory?: boolean; personalWorkflow?: boolean; agendaExtras?: boolean; hwpTask?: boolean; mainWidth?: number } = {}) {
+async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean; mismatch?: boolean; richTask?: boolean; subtaskHistory?: boolean; personalWorkflow?: boolean; remainingWeeklyDate?: boolean; agendaExtras?: boolean; hwpTask?: boolean; mainWidth?: number } = {}) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
   await page.goto("/", { waitUntil: "networkidle" });
   await page.evaluate(async ({ scope, options }) => {
@@ -44,7 +44,7 @@ async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean;
       plan.progress = [{ id: "synthetic-child-completed", taskId: "synthetic-one", roleId: "administration", scheduleVersion: 1, periodKey: "2027:dates", dueDate: "2027-01-09", referenceDate: "2027-01-09", done: true, at: "2027-01-09T03:00:00Z", byRoleId: "administration", taskTitle: "합성 영수증 확인", roleTitle: "합성 직책 2", checklistItemId: "synthetic-checklist", checklistItemTitle: "합성 증빙 대조" }];
       plan.instructions = [{ id: "synthetic-child-instruction", taskId: "synthetic-one", byRoleId: "director", byRoleTitle: "합성 직책 1", toRoleId: "administration", at: "2027-01-04T03:00:00Z", message: "합성 검토 지시 기록" }];
     }
-    if (options.personalWorkflow) {
+    if (options.personalWorkflow || options.remainingWeeklyDate) {
       Object.assign(plan.tasks[0], {
         title: "합성 정산 업무", workType: "primary", scheduleVersion: 3,
         schedule: { kind: "weekly", startDate: "2027-01-04", endDate: "2027-02-28", weekdays: [1, 4] },
@@ -53,6 +53,10 @@ async function setup(page: Page, options: { anonymous?: boolean; hold?: boolean;
           { id: "weekly-custom", title: "합성 지출 대조", workType: "secondary", schedule: { kind: "weekly", startDate: "2027-01-04", endDate: "2027-02-28", weekdays: [2, 5] } },
         ],
       });
+    }
+    if (options.remainingWeeklyDate) {
+      plan.tasks[0].schedule.endDate = "2027-01-10";
+      plan.tasks[0].checklist = [plan.tasks[0].checklist[0]];
     }
     if (options.agendaExtras) plan.tasks.push(
       task("synthetic-unscheduled", "합성 일정 미정 정리", "finance", "administration"),
@@ -593,6 +597,44 @@ test("personal workflow lookahead is bounded to the next 7, 14 or 30 days and ex
   await expect(page.locator(".dc-month-nav h3")).toHaveText("2027년 3월");
   await expect(page.locator("#ds-date")).toHaveValue("2027-03-01");
   expect((await stored(page)).progress).toHaveLength(0);
+});
+
+test("personal workflow keeps the remaining weekly workday visible once its cycle has already started", async ({ page }) => {
+  await setup(page, { remainingWeeklyDate: true });
+  await openPersonal(page);
+  const future = page.locator('#dc-upcoming-agenda [data-dc-agenda-item="weekly-inherited"]');
+  await future.locator('[data-dc-agenda-date="2027-01-07"]').click();
+  await expect(page.locator('#dc-selected-details [data-dc-complete-item="weekly-inherited"]')).toBeDisabled();
+  expect((await stored(page)).progress).toHaveLength(0);
+
+  await page.locator("#ds-date").fill("2027-01-05");
+  await expect(page.locator("#dc-selected-details")).toHaveAttribute("data-leaf-total", "0");
+  await expect(future).toHaveCount(1);
+  await expect(future.locator('[data-dc-agenda-date="2027-01-07"]')).toBeVisible();
+  await expect(future.locator('[data-dc-agenda-date="2027-01-04"]')).toHaveCount(0);
+  await expect(page.locator("#dc-agenda-counts")).toHaveAttribute("data-leaf-total", "1");
+  const key = await future.getAttribute("data-dc-agenda-occurrence");
+  expect(JSON.parse(key!)).toEqual(["synthetic-one", "administration", 3, "2027-01-04"]);
+  await page.locator('[data-ds-display="list"]').click();
+  await expect(page.locator(".ds-upcoming-notice strong")).toContainText("다음 7일 예정 1회차");
+  await page.locator("#ds-open-agenda").click();
+  await expect(future).toHaveAttribute("data-dc-agenda-occurrence", key!);
+
+  await page.locator("#ds-date").fill("2027-01-04");
+  await expect(page.locator("#dc-selected-details")).toHaveAttribute("data-leaf-total", "1");
+  await expect(future).toHaveCount(1);
+  await expect(future).toHaveAttribute("data-dc-agenda-occurrence", key!);
+  await expect(future.locator('[data-dc-agenda-date="2027-01-07"]')).toBeVisible();
+  await expect(page.locator("#dc-agenda-counts")).toHaveAttribute("data-leaf-total", "1");
+  await page.locator('#dc-selected-details [data-dc-complete-item="weekly-inherited"]').check();
+  await expect.poll(async () => (await stored(page)).progress.length).toBe(1);
+  expect((await stored(page)).progress[0]).toMatchObject({ periodKey: "2027-01-04", checklistItemId: "weekly-inherited", done: true });
+  await expect(future).toHaveCount(0);
+  await expect(page.locator('#dc-upcoming-agenda [data-dc-agenda-date="2027-01-07"]')).toHaveCount(0);
+  await expect(page.locator("#dc-agenda-counts")).toHaveAttribute("data-leaf-total", "0");
+  await page.locator('[data-ds-display="list"]').click();
+  await expect(page.locator(".ds-upcoming-notice strong")).toContainText("다음 7일 예정 0회차");
+  await expectNoPageOverflow(page);
 });
 
 test("personal workflow child checks feed the same manager totals and reset in the next weekly cycle", async ({ page }) => {

@@ -147,7 +147,13 @@ export class DutyCalendarWorkspace {
   private agenda() {
     if (this.context.readonly) return "";
     const agenda = buildDutyAgenda(this.options.getPlan(), { roleId: this.context.roleId, referenceDate: this.context.referenceDate, horizonDays: this.horizonDays, includeCompleted: true });
-    const overdue = agenda.overdue.filter(item => !item.done), upcoming = agenda.upcoming.filter(item => !item.done);
+    const overdue = agenda.overdue.filter(item => !item.done);
+    // A current cycle can be in progress today and still have real future work
+    // dates. Include that cycle once, without counting each date as another task.
+    const upcoming = [...new Map([...agenda.upcoming, ...agenda.selected]
+      .filter(item => !item.done && item.upcomingDates.length > 0)
+      .map(item => [item.key, item])).values()]
+      .sort((a, b) => a.upcomingDates[0].localeCompare(b.upcomingDates[0]) || a.title.localeCompare(b.title, "ko-KR") || a.key.localeCompare(b.key));
     const units = [...new Map([...overdue, ...upcoming, ...agenda.unscheduled].map(item => [item.key, item])).values()];
     return `<section class="dc-agenda" aria-label="기한이 지난 업무와 앞으로의 예정 업무"><header class="dc-agenda-heading"><div><h3>놓치지 않도록 미리 확인</h3><p>기준일 ${formatDate(this.context.referenceDate)}의 다음 ${this.horizonDays}일 · ${formatDate(agenda.from)} ~ ${formatDate(agenda.to)}</p></div><label>미리 볼 기간<select id="dc-lookahead" aria-label="예정 업무 미리 볼 기간">${([7, 14, 30] as const).map(days => `<option value="${days}" ${days === this.horizonDays ? "selected" : ""}>다음 ${days}일</option>`).join("")}</select></label></header><p id="dc-agenda-counts" class="dc-agenda-counts" data-leaf-total="${units.length}" data-leaf-done="${units.filter(item => item.done).length}">기한 지남 ${overdue.length}회차 · 예정 ${upcoming.length}회차 · 날짜 미정·상시 ${agenda.unscheduled.length}개</p><p class="dc-agenda-note">하위업무가 있으면 하위업무 회차만 셉니다. 같은 회차의 여러 작업일을 중복 업무로 더하지 않습니다. 이 화면의 안내이며 알림을 보내지 않습니다.</p><div class="dc-agenda-grid"><section id="dc-overdue-agenda" class="dc-agenda-section is-overdue"><h4>기한이 지난 업무 <span>${overdue.length}</span></h4>${overdue.length ? `<ul>${overdue.map(item => this.agendaRow(item, "overdue")).join("")}</ul>` : '<p class="dc-agenda-empty">미완료 상태로 기한이 지난 업무가 없습니다.</p>'}</section><section id="dc-upcoming-agenda" class="dc-agenda-section"><h4>미리 보는 예정 업무 <span>${upcoming.length}</span></h4>${upcoming.length ? `<ul>${upcoming.map(item => this.agendaRow(item, "upcoming")).join("")}</ul>` : '<p class="dc-agenda-empty">이 기간에 등록된 예정 업무가 없습니다.</p>'}</section></div><details id="dc-unscheduled-agenda" class="dc-unscheduled"><summary>날짜 미정·상시 업무 ${agenda.unscheduled.length}개</summary><p>아직 작업일을 정하지 않은 하위업무와 상시 업무입니다. 날짜를 추정해 캘린더에 넣지 않습니다.</p>${agenda.unscheduled.length ? `<ul>${agenda.unscheduled.map(item => this.agendaRow(item, "unscheduled")).join("")}</ul>` : '<p class="dc-agenda-empty">날짜 미정·상시 업무가 없습니다.</p>'}</details></section>`;
   }
