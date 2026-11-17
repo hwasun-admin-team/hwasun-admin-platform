@@ -333,11 +333,12 @@ test("mock nonmember account remains signed in with clear denial and logout", as
   await page.goto("/?view=account");
   await login(page, "n@example.invalid");
   await expect(page.locator("#notice")).toContainText("참여 승인 대기");
+  await expect(page.locator("#pending-observer-page")).toBeVisible();
+  await expect(page.locator(".work")).toHaveCount(0);
+  await revealAccount(page);
   await expect(
     page.getByRole("button", { name: "로그아웃", exact: true }),
   ).toBeEnabled();
-  await expect(page.locator(".work")).toHaveCount(0);
-  await revealAccount(page);
   await page.getByRole("button", { name: "로그아웃", exact: true }).click();
   await expect(page.getByLabel("이메일", { exact: true })).toBeEnabled();
   expect(api.unexpected).toEqual([]);
@@ -417,6 +418,8 @@ for (const failure of ["service", "network"] as const)
     await expect(page.locator("body")).not.toContainText(
       "internal-query-detail",
     );
+    await expect(page.locator("#pending-observer-page")).toBeVisible();
+    await revealAccount(page);
     await expect(
       page.getByRole("button", { name: "로그아웃", exact: true }),
     ).toBeEnabled();
@@ -519,7 +522,7 @@ for (const mobile of [false, true]) {
     await page.route(`${origin}/auth/v1/signup**`, async (route) => {
       requests++;
       const body = route.request().postDataJSON();
-      expect(body.data ?? {}).toEqual({});
+      expect(body.data ?? {}).toEqual({ onboarding_profile: { schemaVersion: 1, name: "합성 가입자", phone: "01000000000", kind: "instructor" } });
       expect(
         new URL(route.request().url()).searchParams.get("redirect_to"),
       ).toBe("http://127.0.0.1:4181/");
@@ -546,6 +549,9 @@ for (const mobile of [false, true]) {
       .getByRole("button", { name: "계정 만들기", exact: true })
       .click();
     const fill = async (confirm = "test-password-123") => {
+      await page.locator("#signup-form [name=signupName]").fill("합성 가입자");
+      await page.locator("#signup-form [name=signupPhone]").fill("010-0000-0000");
+      await page.locator("#signup-form [name=signupKind][value=instructor]").check();
       await page
         .getByLabel("이메일", { exact: true })
         .fill("n@example.invalid");
@@ -556,8 +562,10 @@ for (const mobile of [false, true]) {
     };
     await fill("mismatch");
     await page.getByRole("button", { name: "가입 요청", exact: true }).click();
-    await expect(page.locator("#notice")).toContainText("확인 입력과 같아야");
+    await expect(page.locator("#signup-validation-dialog")).toBeVisible();
+    await expect(page.locator("#signup-validation-message")).toContainText("확인 입력이 같아야");
     expect(requests).toBe(0);
+    await page.locator("#signup-validation-close").click();
     for (const failure of ["service", "smtp", "limit", "network"]) {
       outcome = failure;
       await fill();
@@ -612,8 +620,9 @@ for (const mobile of [false, true]) {
       .fill("test-password-123");
     await page.locator("#login-form button[type=submit]").click();
     await expect(page.locator("#notice")).toContainText("참여 승인 대기");
-    await expect(page.locator("#project-select option")).toHaveCount(1);
+    await expect(page.locator("#pending-observer-page")).toBeVisible();
     await revealAccount(page);
+    await expect(page.locator("#project-select option")).toHaveCount(1);
     await page.getByRole("button", { name: "로그아웃", exact: true }).click();
     await expect(page.locator("#login-form")).toBeVisible();
     expect(
@@ -1347,7 +1356,7 @@ for (const mobile of [false, true]) {
     await page.getByRole('button', { name: '로그인', exact: true }).click();
     await expect(page.locator('#notice')).toContainText('참여 승인 대기');
     await expect(page.locator('#login-form')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: '업무 계정 연결 확인', exact: true })).toBeVisible();
+    await expect(page.locator('#pending-observer-page')).toBeVisible();
     await expect(page.locator('.admin-dashboard')).toHaveCount(0);
     await expect(page.locator('.account-state')).toHaveText('프로젝트 확인 필요');
     await expect(page.locator('.work')).toHaveCount(0);

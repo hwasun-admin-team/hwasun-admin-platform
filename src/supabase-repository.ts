@@ -5,6 +5,7 @@ import type { State } from "./model";
 import { resolveBusinessAccess, type BusinessAccess } from "./business-access";
 import { parseAccessEntry } from "./account-access-model";
 import type { AccessProject } from "./account-access-types";
+import { readSignupProfileMetadata, type SignupProfile } from "./signup-profile";
 export class AccessUnavailable extends Error {}
 export class AccessRetryable extends Error {}
 export class AccessRecheckRequired extends Error {}
@@ -44,6 +45,8 @@ export class SupabaseRepository implements PortalRepository {
   role = "";
   userId = "";
   userEmail = "";
+  /** Editable, self-declared contact information. Never used to resolve access. */
+  signupProfile: SignupProfile | null = null;
   projectId = "";
   projects: { id: string; name: string; role: string }[] = [];
   private selectedProject = "";
@@ -56,6 +59,7 @@ export class SupabaseRepository implements PortalRepository {
     this.role = "";
     this.userId = "";
     this.userEmail = "";
+    this.signupProfile = null;
     this.projectId = "";
     this.projects = [];
     this.selectedProject = "";
@@ -84,16 +88,21 @@ export class SupabaseRepository implements PortalRepository {
     try { entry = parseAccessEntry(result.data, actorId); }
     catch { throw new AccessRetryable("업무 계정 응답을 확인하지 못했습니다. 다시 불러와 주세요."); }
     let fresh;
+    this.signupProfile = null;
     try { fresh = await this.client.auth.getUser(); }
     catch { assertCurrent(); throw new AccessRetryable("업무 계정의 로그인 연결을 다시 확인하지 못했습니다. 다시 불러와 주세요."); }
     assertCurrent();
     if (fresh.error && fresh.error.status !== 401 && fresh.error.status !== 403 && fresh.error.name !== "AuthSessionMissingError") throw new AccessRetryable("업무 계정의 로그인 연결을 다시 확인하지 못했습니다. 다시 불러와 주세요.");
-    if (fresh.error || fresh.data.user?.id !== actorId) throw new AccessUnavailable("로그인 계정이 바뀌었습니다. 다시 로그인해 주세요.");
+    if (fresh.error || fresh.data.user?.id !== actorId) {
+      this.invalidate();
+      throw new AccessUnavailable("로그인 계정이 바뀌었습니다. 다시 로그인해 주세요.");
+    }
+    this.signupProfile = readSignupProfileMetadata(fresh.data.user.user_metadata);
     const approved = entry.projects.filter(project => project.mode === "staff" || project.mode === "instructor");
     this.projects = approved.map(project => ({ id: project.id, name: project.label, role: project.mode }));
     if (!approved.length) {
       this.selectedProject = "";
-      throw new AccessUnavailable("참여 승인 대기: 내 계정에서 강사 정보 연결을 신청하고 운영자의 확인을 기다려 주세요. 연결 전에는 내부 업무 자료를 이용할 수 없습니다.");
+      throw new AccessUnavailable("참여 승인 대기: 내 계정에서 연결 상태를 확인하고 기관 관리자의 승인을 기다려 주세요. 승인 전에는 내부 업무 자료를 이용할 수 없습니다.");
     }
     if (this.selectedProject && !approved.some(project => project.id === this.selectedProject)) {
       this.selectedProject = "";
@@ -110,6 +119,7 @@ export class SupabaseRepository implements PortalRepository {
     const generation = ++this.generation;
     this.businessAccess = null;
     this.accountAccess = null;
+    this.signupProfile = null;
     const assertCurrent = () => {
       if (generation !== this.generation)
         throw new Error(
@@ -168,6 +178,7 @@ export class SupabaseRepository implements PortalRepository {
     this.userId = user.id;
     // Only the authenticated user returned by getUser, never membership/profile data.
     this.userEmail = user.email ?? "";
+    this.signupProfile = readSignupProfileMetadata(user.user_metadata);
     const membershipFailure = () => {
       this.projects = [];
       return new AccessRetryable(
