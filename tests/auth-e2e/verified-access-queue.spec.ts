@@ -134,6 +134,10 @@ for (const mobile of [false, true]) {
       await goTo(page, "교육과정");
       await expect(page.locator("#operations-education")).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
       expect(Object.entries(account.permissions).filter(([, value]) => value.read).map(([category]) => category)).toEqual(["programs"]);
+      await page.reload();
+      await expect(page.locator(".account-state")).toHaveText("자원봉사자 업무");
+      await expect(page.locator(".admin-view-state")).toContainText("자원봉사자 업무");
+      await expect(page.locator("#operations-education")).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
       await page.goto("/?view=education-students");
       await expect(page.locator("#people-workspace, [data-pw-person]")).toHaveCount(0);
       await expect(page.locator("body")).not.toContainText("SYNTHETIC_ASSIGNED_LEARNER");
