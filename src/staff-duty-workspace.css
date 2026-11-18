@@ -330,3 +330,20 @@
 @media(max-width:760px) { .duty-planner .dp-filter-summary-bar { align-items:flex-start; flex-wrap:wrap; gap:8px; }.duty-planner #dp-filter-summary { flex-basis:100%; }.duty-planner #dp-filter-reset { margin-left:auto; min-height:36px; } }
 .duty-planner .dp-card-child[data-work-type=primary], .duty-status .ds-child-checklist li[data-work-type=primary] { padding-inline-start:6px; border-inline-start:4px solid #34795b; }
 .duty-planner .dp-card-child[data-work-type=secondary], .duty-status .ds-child-checklist li[data-work-type=secondary] { padding-inline-start:6px; border-inline-start:5px double #78578e; }
+
+@media screen and (min-width: 1000px) {
+  .duty-planner .dp-layout:not(.dp-layout-sized) { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .duty-planner .dp-layout:not(.dp-layout-sized) > .dp-pool:not(.dp-pool-floating) { width: 100%; }
+  .duty-planner .dp-table { min-width: 740px; }
+  .duty-planner .dp-table tr > :first-child { width: 116px; }
+  .duty-planner .dp-table th, .duty-planner .dp-table td { padding: 5px 7px; }
+  .duty-planner .dp-table thead th { height: auto; }
+  .duty-planner .dp-domain-th > button, .duty-planner .dp-role-heading > button { min-height: 23px; word-break: keep-all; }
+  .duty-planner .dp-role-heading { gap: 2px; }
+  .duty-planner .dp-role-count { margin-top: 1px; }
+  .duty-planner .dp-dropzone { gap: 4px; min-height: 42px; }
+  .duty-planner .dp-empty { min-height: 38px; padding: 4px; }
+  .duty-planner .dp-card { padding: 4px 6px; }
+  .duty-planner .dp-card-title { min-height: 21px; line-height: 1.35; }
+  .duty-planner .dp-domain-tools { margin-top: 4px; }
+}
