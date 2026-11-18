@@ -1,3 +1,4 @@
+import { isSheetCategory, ledgerKind } from "./leave-sheet-range";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LeaveApproval, LeaveApprovalRecord, LeaveApprover, LeaveCommand, LeaveGrant, LeaveProfile, LeaveRequest, LeaveRepository, LeaveScope, LeaveSnapshot } from "./leave-types";
 
@@ -61,11 +62,28 @@ function parseApproval(v: unknown, applicantId: string, status: string): LeaveAp
   return { ...a, author, vice, director } as LeaveApproval;
 }
 function parseRequest(v: unknown, hourly: boolean): LeaveRequest {
-  const r = exact(v, ["id", "userId", "applicant", "form", "allocations", "units", "status", "cancellationFrom", "revision", "submittedAt", "decidedBy", "decidedAt", "decisionNote", "createdAt", "updatedAt", ...(hourly ? ["approval"] : [])]);
+  const hasProjection = hourly && record(v) && Object.hasOwn(v, "sheetProjection");
+  const r = exact(v, ["id", "userId", "applicant", "form", "allocations", "units", "status", "cancellationFrom", "revision", "submittedAt", "decidedBy", "decidedAt", "decisionNote", "createdAt", "updatedAt", ...(hourly ? ["approval"] : []), ...(hasProjection ? ["sheetProjection"] : [])]);
   if (![r.id, r.userId].every(uuid) || !quantity(r.units, hourly ? 0.5 : 1, 1464, hourly) || !integer(r.revision, 1, 1000000) || !["draft", "submitted", "approved", "rejected", "cancelRequested", "cancelled", "used"].includes(String(r.status)) || !(r.cancellationFrom === null || ["approved", "used"].includes(String(r.cancellationFrom))) || (r.status === "cancelRequested") !== (r.cancellationFrom !== null) || !(r.submittedAt === null || stamp(r.submittedAt)) || !(r.decidedBy === null || uuid(r.decidedBy)) || !(r.decidedAt === null || stamp(r.decidedAt)) || !text(r.decisionNote, 1000) || !stamp(r.createdAt) || !stamp(r.updatedAt) || !Array.isArray(r.allocations) || r.allocations.length < 1 || r.allocations.length > (hourly ? 2928 : 366)) return fail();
+  if (hasProjection) {
+    const p = exact(r.sheetProjection, ["totalUnits", "remainingUnits", "months"]);
+    if (["draft", "rejected", "cancelled"].includes(String(r.status)) ||
+      !(p.totalUnits === null || quantity(p.totalUnits, 0, 1464, true)) ||
+      !(p.totalUnits === null ? p.remainingUnits === null : quantity(p.remainingUnits, -1464, p.totalUnits as number, true)) ||
+      !Array.isArray(p.months) || ![12,24].includes(p.months.length)) return fail();
+    let previous = 0;
+    for (const value of p.months) {
+      const m = exact(value, ["month", "units"]);
+      if (typeof m.month !== "string" || !date(m.month + "-01") || !quantity(m.units, 0, 100000, true)) return fail();
+      const ordinal = Number(m.month.slice(0,4)) * 12 + Number(m.month.slice(5));
+      if (previous ? ordinal !== previous + 1 : !m.month.endsWith("-01")) return fail();
+      previous = ordinal;
+    }
+  }
   const a = exact(r.applicant, ["displayName", "affiliation", "jobTitle", "hiredOn"]);
   if (!text(a.displayName, 100, true) || !text(a.affiliation, 150, true) || !text(a.jobTitle, 100, true) || !date(a.hiredOn)) return fail();
-  const f = exact(r.form, ["kind", "reason", "contact", "startTime", "endTime", "appliedOn", "grantId"]);
+  const hasSheetRange = hourly && record(r.form) && Object.hasOwn(r.form, "sheetRange");
+  const f = exact(r.form, ["kind", "reason", "contact", "startTime", "endTime", "appliedOn", "grantId", ...(hasSheetRange ? ["sheetRange"] : [])]);
   if (!["annual", "sick", "family", "other"].includes(String(f.kind)) || !text(f.reason, 1000, true) || !text(f.contact, 100) || !date(f.appliedOn) || !(f.grantId === null || uuid(f.grantId)) || f.kind !== "annual" && f.grantId !== null) return fail();
   const time = (t: unknown) => t === "" || typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
   if (!time(f.startTime) || !time(f.endTime) || (f.startTime === "") !== (f.endTime === "")) return fail();
@@ -93,13 +111,26 @@ function parseRequest(v: unknown, hourly: boolean): LeaveRequest {
     dates.set(d.date, prior); units += d.units;
   }
   if (units !== r.units) return fail();
+  if (hasSheetRange) {
+    const range = exact(f.sheetRange, ["category", "start", "end"]);
+    if (!isSheetCategory(range.category) || ledgerKind(range.category) !== f.kind || !date(range.start) || !date(range.end)) return fail();
+    const { start, end } = range;
+    if (end < start || Date.parse(end) - Date.parse(start) >= 366 * 86_400_000 ||
+        [...dates.keys()].some(day => day < start || day > end)) return fail();
+  }
   return { ...r, ...(approval ? { approval } : {}) } as LeaveRequest;
 }
 export function parseLeaveSnapshot(input: unknown, scope: LeaveScope): LeaveSnapshot {
   const hourly = record(input) && input.contractVersion === "leave-2";
-  const v = exact(input, ["contractVersion", "projectId", "actorId", "initialized", "canInitialize", "canManage", "managerIds", "profiles", "grants", "requests", "events", ...(hourly ? ["canReview", "approvers"] : [])]);
+  const directory = hourly && Object.hasOwn(input, "directoryApplicant");
+  const v = exact(input, [...(directory ? ["directoryApplicant"] : []), "contractVersion", "projectId", "actorId", "initialized", "canInitialize", "canManage", "managerIds", "profiles", "grants", "requests", "events", ...(hourly ? ["canReview", "approvers"] : [])]);
   if (!["leave-1", "leave-2"].includes(String(v.contractVersion)) || v.projectId !== scope.projectId || v.actorId !== scope.userId || ["initialized", "canInitialize", "canManage", ...(hourly ? ["canReview"] : [])].some(k => typeof v[k] !== "boolean") || v.initialized && v.canInitialize || !Array.isArray(v.managerIds) || !v.managerIds.every(uuid) || !Array.isArray(v.profiles) || !Array.isArray(v.grants) || !Array.isArray(v.requests) || !Array.isArray(v.events) || hourly && !Array.isArray(v.approvers)) return fail();
   if (v.canManage && (!v.initialized || !v.managerIds.includes(scope.userId)) || !v.canManage && v.managerIds.length !== 0 || new Set(v.managerIds).size !== v.managerIds.length) return fail();
+  if (directory && v.directoryApplicant !== null) {
+    const person = exact(v.directoryApplicant, ["displayName", "affiliation", "jobTitle", "hiredOn"]);
+    if (!text(person.displayName, 120) || !text(person.affiliation, 120) || !text(person.jobTitle, 120)
+        || !(person.hiredOn === "" || date(person.hiredOn))) return fail();
+  }
   const profiles = v.profiles.map(p => parseProfile(p, hourly)), grants = v.grants.map(g => parseGrant(g, hourly)), requests = v.requests.map(r => parseRequest(r, hourly));
   const approvers: LeaveApprover[] | undefined = hourly ? (v.approvers as unknown[]).map(input => {
     const p = exact(input, ["userId", "displayName", "stage"]);
@@ -167,11 +198,21 @@ export class SupabaseLeaveRepository implements LeaveRepository {
     if (["42883", "PGRST202"].includes(code)) throw new LeaveCloudError("unavailable", "연차 저장 기능이 아직 서버에 연결되지 않았습니다. 입력 내용을 유지해 주세요.");
     throw new LeaveCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 결과를 확인하기 전에는 새로 등록하지 마세요." : "연차 기록을 불러오지 못했습니다. 다시 조회해 주세요.", mutation);
   }
-  private async rpc(c: Context, name: "portal_leave_read_v2" | "portal_leave_command_v2", extra: Record<string, unknown>, mutation: boolean): Promise<LeaveSnapshot> {
+  private async rpc(c: Context, name: "portal_leave_read_v3" | "portal_leave_command_v3" | "portal_leave_read_v2" | "portal_leave_command_v2", extra: Record<string, unknown>, mutation: boolean): Promise<LeaveSnapshot> {
     this.current(c); let result;
     try { result = await this.client.rpc(name, { p_project_id: c.projectId, p_expected_actor_id: c.userId, ...extra }); }
     catch { this.current(c, mutation); return this.error(null, mutation); }
     this.current(c, mutation);
+    // Only a missing RPC (which PostgREST rejected before execution) permits
+    // fallback. Never replay a mutation after a transport or server error.
+    if (result.error?.code === "PGRST202" && name === "portal_leave_read_v3") {
+      return this.rpc(c, "portal_leave_read_v2", extra, false);
+    }
+    if (result.error?.code === "PGRST202" && name === "portal_leave_command_v3") {
+      const command = extra.p_command as LeaveCommand;
+      if (command.type !== "saveRequest" || !Object.hasOwn(command.form, "sheetRange"))
+        return this.rpc(c, "portal_leave_command_v2", extra, true);
+    }
     if (result.error) return this.error(result.error, mutation);
     try {
       const snapshot = parseLeaveSnapshot(result.data, c);
@@ -180,7 +221,7 @@ export class SupabaseLeaveRepository implements LeaveRepository {
     }
     catch (e) { if (mutation) throw new LeaveCloudError("contract", (e as Error).message, true); throw e; }
   }
-  async load(scope: LeaveScope) { return this.rpc(await this.context(scope), "portal_leave_read_v2", {}, false); }
+  async load(scope: LeaveScope) { return this.rpc(await this.context(scope), "portal_leave_read_v3", {}, false); }
   async command(scope: LeaveScope, command: LeaveCommand, operationId: string) {
     if (!uuid(operationId)) throw new LeaveCloudError("validation", "저장 요청번호를 확인해 주세요.");
     const copy = structuredClone(command);
@@ -188,6 +229,6 @@ export class SupabaseLeaveRepository implements LeaveRepository {
     const previous = this.signatures.get(operationId);
     if (previous !== undefined && previous !== signature) throw new LeaveCloudError("conflict", "같은 요청번호에 다른 내용을 저장할 수 없습니다.");
     this.signatures.set(operationId, signature);
-    return this.rpc(await this.context(scope), "portal_leave_command_v2", { p_request_id: operationId, p_command: copy }, true);
+    return this.rpc(await this.context(scope), "portal_leave_command_v3", { p_request_id: operationId, p_command: copy }, true);
   }
 }

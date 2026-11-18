@@ -148,3 +148,14 @@
 @media(max-width:640px) { .leave-time-row { padding:12px 9px;gap:9px; }.leave-time-row label { font-size:10px; }.leave-time-row input,.leave-time-row select { padding:8px 6px;font-size:11px; }.leave-time-row .leave-row-actions { gap:4px; }.leave-time-row .leave-row-actions button { font-size:10px;padding:6px; }.leave-row-duration { font-size:10px; }.leave-approval-strip>li { padding:10px 8px; }.leave-approval-strip small { font-size:9px; }.leave-row-toolbar { gap:6px; }.leave-row-toolbar label { width:100%; }.leave-approver-roster code { display:block;margin:4px 0 0; } }
 @media(max-width:1100px) { .leave-editor-grid { grid-template-columns:minmax(0,1fr); }.leave-live { display:grid;grid-template-columns:1fr 1fr;gap:16px; }.leave-columns { grid-template-columns:minmax(0,1fr); }.leave-side-note ol { display:flex;gap:16px; }.leave-side-note li { flex:1; } }
 @media(max-width:640px) { .leave-heading { align-items:flex-start;flex-direction:column;gap:12px; }.leave-heading h1 { font-size:25px; }.leave-metrics { grid-template-columns:repeat(2,minmax(0,1fr));gap:9px; }.leave-metric { padding:13px 15px; }.leave-metric strong { font-size:26px; }.leave-tabs { gap:0; }.leave-tabs button { font-size:11px;padding:9px 10px; }.leave-card { padding:17px 14px; }.leave-live { grid-template-columns:1fr;gap:0; }.leave-fields,.leave-person { grid-template-columns:1fr; }.leave-person { gap:9px; }.leave-inline-actions { align-items:flex-start;flex-direction:column; }.leave-side-note ol { display:block; }.leave-workspace .admin-table { min-width:520px; }.leave-allocations .admin-table { min-width:0; }.leave-connection span { flex-basis:100%; }.leave-card>header { align-items:flex-start;flex-direction:column; }.leave-chart { gap:4px;padding:0; }.leave-chart-month { font-size:9px; }.leave-audit li { display:block; }.leave-audit strong { margin:0 7px; } }
+
+.leave-paper-form, .leave-paper-form + .leave-approver-selection {
+  max-width: 870px;
+  margin-inline: auto;
+}
+.leave-paper-form fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}

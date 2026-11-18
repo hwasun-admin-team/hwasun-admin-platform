@@ -103,13 +103,16 @@ async function mountHarness(page: Page, mode: "normal" | "uncertain" | "conflict
     state.controller.mount(host);
     await state.controller.connect(state.scope);
   }, { snapshot: syntheticSnapshot(), mode });
-  await expect(page.locator("#leave-controller-harness")).toContainText(initialName);
+  const harness = page.locator("#leave-controller-harness");
+  await harness.getByRole("tab", { name: "내 복무", exact: true }).click();
+  await expect(harness).toContainText(initialName);
 }
 
 test("suspending access removes private DOM and exports while same-scope reconnect preserves the unsaved draft", async ({ page }) => {
   await mountHarness(page);
   const host = page.locator("#leave-controller-harness");
   await host.locator("[data-leave-open]").first().click();
+  await host.locator("#leave-template").selectOption("detailed");
   await expect(host.locator("textarea[name=reason]")).toHaveValue(privateReason);
   await expect(host.locator("input[name=contact]")).toHaveValue(privateContact);
   const unsavedReason = "합성 메모리 작성 중 내용";
@@ -132,7 +135,7 @@ test("suspending access removes private DOM and exports while same-scope reconne
   await expect(host.locator("textarea[name=reason]")).toHaveValue(unsavedReason);
   await expect(host.locator("input[name=contact]")).toHaveValue(privateContact);
   await expect(host.locator(".leave-person")).toContainText(initialName);
-  await expect(host.locator('[data-leave-transition="submit"]')).toBeDisabled();
+  await expect(host.locator('[data-leave-action="submit-draft"]')).toBeEnabled();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.calls)).toHaveLength(0);
 });
 
@@ -140,6 +143,7 @@ test("an uncertain save freezes fields and reconciles the identical operation on
   await mountHarness(page, "uncertain");
   const host = page.locator("#leave-controller-harness");
   await host.locator('[data-leave-action="new"]').click();
+  await host.locator("#leave-template").selectOption("detailed");
   if (!await host.locator("[data-row-index]").count()) {
     await host.locator("#leave-add-date").fill("2030-04-08");
     await host.locator('[data-leave-action="add-date"]').click();
@@ -162,7 +166,7 @@ test("an uncertain save freezes fields and reconciles the identical operation on
   await expect(host).not.toContainText("처리 결과 확인 대기");
   await expect(host.locator('textarea[name="reason"]')).toBeEnabled();
   await expect(host.locator('textarea[name="reason"]')).toHaveValue("합성 저장 대상 A");
-  await expect(host.locator('[data-leave-transition="submit"]')).toBeEnabled();
+  await expect(host.locator('[data-leave-action="submit-draft"]')).toBeEnabled();
   const outcome = await page.evaluate(() => {
     const fixture = (window as unknown as FixtureWindow).leaveControllerFixture;
     return { calls: fixture.calls, mutations: fixture.mutations, count: fixture.snapshot.requests.length };
@@ -175,7 +179,7 @@ test("an uncertain save freezes fields and reconciles the identical operation on
   expect(outcome.count).toBe(2); // one pre-existing synthetic draft plus one save
 
   await host.locator('textarea[name="reason"]').fill("합성 편집 B");
-  await expect(host.locator('[data-leave-transition="submit"]')).toBeDisabled();
+  await expect(host.locator('[data-leave-action="submit-draft"]')).toBeEnabled();
   const savedReasons = await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.snapshot.requests.map(request => request.form.reason));
   expect(savedReasons).toContain("합성 저장 대상 A");
   expect(savedReasons).not.toContain("합성 편집 B");
@@ -211,6 +215,7 @@ test("new applications use fixed identity and default contact without carrying a
   await host.locator('[data-leave-action="profile-edit"]').click();
   await host.locator('#leave-profile-form [name="defaultContact"]').fill("synthetic-unsaved-profile@example.invalid");
   await host.locator('[data-leave-action="new"]').click();
+  await host.locator("#leave-template").selectOption("detailed");
   const form = host.locator("#leave-request-form");
   await expect(form.locator(".leave-person")).toContainText(initialName);
   await expect(form.locator(".leave-person")).toContainText("2017-06-01");
@@ -230,6 +235,7 @@ test("new applications use fixed identity and default contact without carrying a
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.snapshot.profiles[0].defaultContact)).toBe(defaultContact);
   page.once("dialog", dialog => dialog.accept());
   await host.locator('[data-leave-action="new"]').click();
+  await host.locator("#leave-template").selectOption("detailed");
   await expect(form.locator('[name="contact"]')).toHaveValue(defaultContact);
   await expect(form.locator('[name="reason"]')).toHaveValue("");
   await expect(form.locator(".leave-person")).toContainText(initialName);
@@ -243,10 +249,11 @@ test("a saved application selects distinct vice/director approvers and displays 
   await mountHarness(page);
   const host = page.locator("#leave-controller-harness");
   await host.locator("[data-leave-open]").first().click();
+  await host.locator("#leave-template").selectOption("detailed");
   await host.locator("#leave-vice-approver").selectOption(otherId);
   await host.locator("#leave-director-approver").selectOption(directorId);
   page.once("dialog", dialog => dialog.accept());
-  await host.locator('[data-leave-transition="submit"]').click();
+  await host.locator('[data-leave-action="submit-draft"]').click();
   await expect(host).toContainText("부원장 결재 대기");
   const outcome = await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.calls);
   expect(outcome).toHaveLength(1);
@@ -275,6 +282,7 @@ test("printing a fully reviewed synthetic application separates three server app
   }, { otherId, directorId });
   const host = page.locator("#leave-controller-harness");
   await host.locator("[data-leave-open]").first().click();
+  await host.locator("#leave-template").selectOption("detailed");
   const popupPromise = page.waitForEvent("popup");
   await host.locator('[data-leave-action="print-draft"]').click();
   const popup = await popupPromise;
@@ -294,6 +302,7 @@ test("an authorized editor cannot save overlapping same-day hour segments", asyn
   await mountHarness(page);
   const host = page.locator("#leave-controller-harness");
   await host.locator('[data-leave-action="new"]').click();
+  await host.locator("#leave-template").selectOption("detailed");
   if (!await host.locator("[data-row-index]").count()) {
     await host.locator("#leave-add-date").fill("2030-04-08");
     await host.locator('[data-leave-action="add-date"]').click();
@@ -315,4 +324,30 @@ test("an authorized editor cannot save overlapping same-day hour segments", asyn
   await expect(host.locator("#leave-status")).toContainText(/겹|중복/);
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.calls)).toHaveLength(0);
   expect(page.context().pages()).toHaveLength(1);
+});
+
+test("one-click submission can recover a lost save response and appears once in approval requests", async ({ page }) => {
+  await mountHarness(page, "uncertain");
+  const host = page.locator("#leave-controller-harness");
+  await host.locator('[data-leave-action="new"]').click();
+  await host.locator('[name="start"]').fill("2030-04-08");
+  await host.locator('[name="end"]').fill("2030-04-08");
+  await host.locator('[name="reason"]').fill("합성 결재 복구");
+  page.once("dialog", dialog => dialog.accept());
+  await host.getByRole("button", { name: "결재 올리기" }).click();
+  await expect(host).toContainText("처리 결과 확인 대기");
+  await expect(host.getByRole("button", { name: "결재 올리기" })).toBeDisabled();
+  await host.locator('[data-leave-action="reconcile"]').click();
+  await expect(host.getByRole("tab", { name: /승인 요청/ })).toHaveAttribute("aria-selected", "true");
+  const outcome = await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).leaveControllerFixture;
+    return { calls: fixture.calls, submitted: fixture.snapshot.requests.filter(r => r.status === "submitted") };
+  });
+  expect(outcome.calls.map(call => call.command.type)).toEqual(["saveRequest", "saveRequest", "transition"]);
+  expect(outcome.calls[0]).toEqual(outcome.calls[1]);
+  expect(outcome.calls[2].operationId).not.toBe(outcome.calls[0].operationId);
+  expect(outcome.submitted).toHaveLength(1);
+  await host.locator(`[data-leave-open="${outcome.submitted[0].id}"]`).first().click();
+  await expect(host.getByRole("button", { name: "결재 올리기" })).toBeDisabled();
+  await expect(host.locator("[data-leave-sheet]")).toContainText("합성 결재 복구");
 });

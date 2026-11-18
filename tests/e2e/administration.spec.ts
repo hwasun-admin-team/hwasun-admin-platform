@@ -142,7 +142,7 @@ test("new screen routes survive reload and history while sibling tabs navigate t
   await page.locator('.admin-tabs [data-go="연차·복무"]').click();
   await expect(page).toHaveURL(/view=people-leave$/);
   await expect(leave.getByRole("heading", { name: "연차·복무", exact: true, level: 1 })).toBeVisible();
-  await expect(leave).toContainText("작성자 → 부원장 → 원장");
+  await expect(leave.locator("#leave-template")).toHaveValue("pdf");
   await expect(trip).toHaveCount(0);
   await expect(page.locator(".admin-screen[data-admin-screen=HR-04]")).toHaveCount(0);
   await page.reload();
