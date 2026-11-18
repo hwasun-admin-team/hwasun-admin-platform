@@ -1,3 +1,5 @@
+import { IndividualPageRoles } from "./individual-page-roles";
+import type { RolePageAccessPort } from "./role-page-access-types";
 import type { SignupKind, SignupProfile } from "./signup-profile";
 import { accessCategories, type AccessAccount, type AccessAdmin, type AccessCategory, type AccessCommand, type AccessPermissions, type AccessPort, type AccessRequest, type AccessState } from "./account-access-types";
 import { isApprovedVolunteer } from "./account-labels";
@@ -169,10 +171,11 @@ function isQuickSignup(row: AdminRequest): row is VerifiedRow {
 }
 type SignupChoice = { fingerprint: string; preset: "" | "education" | "admin"; confirmed: boolean; reason: string };
 type ReviewDraft = { revision: number; instructorId: string; confirmed: boolean; reason: string; fingerprint: string; rejectionOpen: boolean };
-export type AccountAccessWorkspaceOptions = { operations?: Pick<OpsWorkspacePort, "state" | "subscribe" | "refresh">; people?: Pick<PeoplePort, "state" | "subscribe" | "refresh"> };
+export type AccountAccessWorkspaceOptions = { rolePages?: RolePageAccessPort; operations?: Pick<OpsWorkspacePort, "state" | "subscribe" | "refresh">; people?: Pick<PeoplePort, "state" | "subscribe" | "refresh"> };
 
 export class AccountAccessWorkspace extends AccessWorkspaceBase {
   private projectId = "";
+  private readonly pageRoles?: IndividualPageRoles;
   private account: AccountDraft | null = null;
   private institution: InstitutionDraft | null = null;
   private reviews = new Map<string, ReviewDraft>();
@@ -184,11 +187,15 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
   private queueRefreshTimer: number | null = null;
   constructor(port: AccessPort, private readonly options: AccountAccessWorkspaceOptions = {}) {
     super(port);
+    if (options.rolePages) this.pageRoles = new IndividualPageRoles(options.rolePages, () => {
+      const actor = this.port.state().actorId;
+      return this.admin() && actor ? { projectId: this.projectId, userId: actor } : null;
+    }, () => this.paint());
     options.operations?.subscribe(() => this.paint());
     options.people?.subscribe(() => this.paint());
   }
-  protected resetDrafts() { this.account = null; this.institution = null; this.reviews?.clear(); this.signupChoices?.clear(); this.selectedRequestId = ""; this.requestSearch = ""; this.instructorSearch = ""; this.inspectedInstructorId = ""; }
-  protected dirty() { return !!this.signupChoices && [...this.signupChoices.values()].some(draft => draft.confirmed || !!draft.preset || !!draft.reason) || !!this.account && this.account.initial !== this.accountSignature(this.account) || !!this.institution && this.institution.initial !== this.institutionSignature(this.institution) || !!this.reviews && [...this.reviews.values()].some(review => !!review.reason || review.confirmed); }
+  protected resetDrafts() { this.pageRoles?.reset(); this.account = null; this.institution = null; this.reviews?.clear(); this.signupChoices?.clear(); this.selectedRequestId = ""; this.requestSearch = ""; this.instructorSearch = ""; this.inspectedInstructorId = ""; }
+  protected dirty() { return !!this.pageRoles?.dirty || !!this.signupChoices && [...this.signupChoices.values()].some(draft => draft.confirmed || !!draft.preset || !!draft.reason) || !!this.account && this.account.initial !== this.accountSignature(this.account) || !!this.institution && this.institution.initial !== this.institutionSignature(this.institution) || !!this.reviews && [...this.reviews.values()].some(review => !!review.reason || review.confirmed); }
   protected accessChanged(state: AccessState) {
     if (state.entry && this.projectId && !state.entry.projects.some(project => project.id === this.projectId && project.canManage)) this.reset();
   }
@@ -223,6 +230,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     }, 60_000);
   }
   leave() {
+    if (this.pageRoles?.saving) return false;
     if (!super.leave()) return false;
     this.stopQueueRefresh(); return true;
   }
@@ -246,7 +254,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     const notice = !admin && (state.phase === "unavailable" || state.phase === "denied")
       ? `<p id="aa-notice" class="aa-notice" role="status" aria-live="polite">${esc(state.message)}</p>`
       : this.status("aa");
-    const header = `<header class="aa-heading"><div><p class="eyebrow">ACCOUNT ADMINISTRATION</p><h1>계정 및 권한</h1><p>명부 연결과 업무 분류별 허용 범위를 관리합니다.</p></div><button id="aa-refresh" type="button" ${state.busy || this.localBusy || !this.projectId ? "disabled" : ""}>권한 정보 새로고침</button></header>${notice}${this.retry("aa")}`;
+    const header = `<header class="aa-heading"><div><h2>계정 및 권한</h2><p>명부 연결과 업무 분류별 허용 범위를 관리합니다.</p></div><button id="aa-refresh" type="button" ${state.busy || this.localBusy || !this.projectId ? "disabled" : ""}>권한 정보 새로고침</button></header>${notice}${this.retry("aa")}`;
     if (!admin) return header + this.gate("선택한 기관의 전체 관리자가 확인된 뒤 계정 연결과 권한을 관리할 수 있습니다. 조회를 확인하지 못한 목록은 표시하지 않습니다.");
     return header + this.verifiedQueue(admin) + '<p class="aa-scope">기존 전체 운영자의 권한은 유지합니다. 부분 업무 계정은 공동개발 회원 권한과 분리하며, 강사 계정은 명부 연결 승인 전에는 업무 자료를 이용할 수 없습니다.</p><div class="aa-actions"><button type="button" data-go="기관·조직">기관·조직과 강사·프로그램 연결 현황</button></div>' + this.institutionForm(admin) + this.requestCards(admin) + this.accountForm(admin) + this.accountList(admin);
   }
@@ -379,7 +387,9 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
   }
   private accountList(admin: AccessAdmin) {
     const signupKinds = this.approvedSignupKinds(admin);
-    return `<section class="aa-card"><div class="aa-heading"><h2>부분 업무 계정</h2><button id="aa-new-staff" type="button" ${this.frozen() ? "disabled" : ""}>직원 계정 권한 등록</button></div><div class="aa-table-scroll" tabindex="0"><table><caption>명부 연결과 분류별 업무 허용 현황</caption><thead><tr><th>계정</th><th>분류·연결</th><th>허용 범위</th><th>상태·관리</th></tr></thead><tbody>${admin.accounts.map(account => `<tr data-aa-account="${esc(account.userId)}"><th scope="row">${esc(account.name)}<small>${esc(account.email)}</small><code>${esc(account.userId)}</code></th><td>${account.kind === "instructor" ? "강사" : signupKinds.get(account.userId) === "volunteer" ? "자원봉사자" : "직원"}<small>${esc(matchingAccessPreset(account.permissions, account.kind)?.label || "사용자 지정")} 기본·세부 권한</small><small>${account.instructorId ? esc(admin.instructors.find(person => person.id === account.instructorId)?.name || "기존 강사 연결") : "강사 연결 없음"}</small></td><td>${accessCategories.filter(category => account.permissions[category].read).map(category => `${categoryNames[category]}${account.permissions[category].write ? " · 수정" : " · 조회"}${account.permissions[category].delete ? "·삭제" : ""}`).map(esc).join("<br>") || "허용된 업무 없음"}${account.kind === "instructor" ? "<small>담당 프로그램 범위만</small>" : ""}</td><td>${account.status === "active" ? "활성" : account.status === "suspended" ? "이용 정지" : "연결 해제 · 재승인 필요"}<small>권한 버전 ${account.revision}</small><button type="button" data-aa-edit="${esc(account.userId)}" ${this.frozen() || account.status === "revoked" ? "disabled" : ""}>권한 수정</button></td></tr>`).join("") || '<tr><td colspan="4">등록된 부분 업무 계정이 없습니다. 기존 전체 운영자는 이 목록에서 변경하지 않습니다.</td></tr>'}</tbody></table></div></section>`;
+    const snap = this.pageRoles?.snapshot() ?? null;
+    const pageAssignments = new Map(snap?.assignments?.map(row => [row.userId, row]));
+    return `<section class="aa-card"><div class="aa-heading"><h2>부분 업무 계정</h2><button id="aa-new-staff" type="button" ${this.frozen() ? "disabled" : ""}>직원 계정 권한 등록</button></div>${this.pageRoles?.notice() || ""}<div class="aa-table-scroll" tabindex="0"><table><caption>명부 연결과 분류별 업무 허용 현황</caption><thead><tr><th>계정</th><th>분류·연결</th><th>허용 범위</th>${this.pageRoles ? "<th>페이지 역할</th>" : ""}<th>상태·관리</th></tr></thead><tbody>${admin.accounts.map(account => `<tr data-aa-account="${esc(account.userId)}"><th scope="row">${esc(account.name)}<small>${esc(account.email)}</small><code>${esc(account.userId)}</code></th><td>${account.kind === "instructor" ? "강사" : signupKinds.get(account.userId) === "volunteer" ? "자원봉사자" : "직원"}<small>${esc(matchingAccessPreset(account.permissions, account.kind)?.label || "사용자 지정")} 기본·세부 권한</small><small>${account.instructorId ? esc(admin.instructors.find(person => person.id === account.instructorId)?.name || "기존 강사 연결") : "강사 연결 없음"}</small></td><td>${accessCategories.filter(category => account.permissions[category].read).map(category => `${categoryNames[category]}${account.permissions[category].write ? " · 수정" : " · 조회"}${account.permissions[category].delete ? "·삭제" : ""}`).map(esc).join("<br>") || "허용된 업무 없음"}${account.kind === "instructor" ? "<small>담당 프로그램 범위만</small>" : ""}</td>${this.pageRoles ? `<td>${this.pageRoles.cell(account, pageAssignments.get(account.userId), snap)}</td>` : ""}<td>${account.status === "active" ? "활성" : account.status === "suspended" ? "이용 정지" : "연결 해제 · 재승인 필요"}<small>권한 버전 ${account.revision}</small><button type="button" data-aa-edit="${esc(account.userId)}" ${this.frozen() || account.status === "revoked" ? "disabled" : ""}>권한 수정</button></td></tr>`).join("") || `<tr><td colspan="${this.pageRoles ? 5 : 4}">등록된 부분 업무 계정이 없습니다. 기존 전체 운영자는 이 목록에서 변경하지 않습니다.</td></tr>`}</tbody></table></div></section>`;
   }
   private permissionChanged(category: AccessCategory, action: "read" | "write" | "delete", checked: boolean) {
     const d = this.account; if (!d || this.frozen()) return;
@@ -467,8 +477,8 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     }
   }
   protected bind() {
-    this.bindRetry("aa"); const root = this.root!; this.bindSignups(root);
-    root.querySelector<HTMLButtonElement>("#aa-refresh")?.addEventListener("click", () => { void Promise.allSettled([this.port.refresh(), this.options.people?.refresh(), this.options.operations?.refresh()]); });
+    this.bindRetry("aa"); const root = this.root!; this.bindSignups(root); this.pageRoles?.bind(root, this.admin()?.accounts ?? []);
+    root.querySelector<HTMLButtonElement>("#aa-refresh")?.addEventListener("click", () => { void Promise.allSettled([this.port.refresh(), this.options.people?.refresh(), this.options.operations?.refresh(), this.options.rolePages?.refresh()]); });
     root.querySelector<HTMLInputElement>("#aa-request-search")?.addEventListener("input", event => { this.requestSearch = (event.target as HTMLInputElement).value; this.paint(); });
     root.querySelectorAll<HTMLButtonElement>("[data-aa-open-request]").forEach(button => { button.onclick = () => { if (this.frozen()) return; this.selectedRequestId = button.dataset.aaOpenRequest || ""; this.inspectedInstructorId = ""; this.instructorSearch = ""; this.paint(); this.root?.querySelector<HTMLElement>("#aa-request-detail")?.focus({ preventScroll: true }); }; });
     root.querySelector<HTMLInputElement>("#aa-instructor-search")?.addEventListener("input", event => { this.instructorSearch = (event.target as HTMLInputElement).value; this.paint(); });
