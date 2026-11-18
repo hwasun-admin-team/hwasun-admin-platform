@@ -21,7 +21,7 @@ async function mockDocuments(
         Buffer.from(token!.split(".")[1], "base64url").toString(),
       ).sub;
       expect(Object.values(actors)).toContain(actorId);
-      expect(request.postDataJSON()).toEqual({ p_expected_actor_id: actorId });
+      expect(request.postDataJSON()).toEqual({ p_expected_actor_id: actorId, p_include_signups: true });
       // Legacy document membership is not a managed business or operator grant.
       return route.fulfill({
         status: 200,

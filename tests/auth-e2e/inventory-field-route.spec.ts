@@ -239,6 +239,7 @@ async function fieldService(page: Page) {
       const actorId = actor(route);
       expect(route.request().postDataJSON()).toEqual({
         p_expected_actor_id: actorId,
+        p_include_signups: true,
       });
       return ok(route, {
         contractVersion: "account-access-1",

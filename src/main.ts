@@ -558,7 +558,26 @@ operatorAccess.subscribe(() => {
   if (state.phase === "ready" && state.snapshot?.operators.some(row => row.userId === authUserId)) lastFullOperatorScope = scopeKey;
   if (state.phase === "denied" && lastFullOperatorScope === scopeKey && !state.busy && !loadingData && !authBusy) queueAuthorityReload(true);
 });
-window.addEventListener("focus", () => { if (authUserId && !authBusy && !loadingData && !accountAccess.hasPendingWork && !operatorAccess.hasPendingWork) void accountAccess.refresh(); });
+let focusCheckActor = "";
+let focusCheckTimer: number | undefined;
+function scheduleFocusedAccessCheck() {
+  if (!focusCheckActor || focusCheckTimer !== undefined) return;
+  // Run after the current controller promise settles: joining a read that
+  // started before focus could still return the previous operator grant.
+  focusCheckTimer = window.setTimeout(() => {
+    focusCheckTimer = undefined;
+    if (focusCheckActor !== authUserId) { focusCheckActor = ""; return; }
+    if (authBusy || loadingData || accountAccess.selectedActor !== authUserId || accountAccess.state().busy || operatorAccess.state().busy) return;
+    focusCheckActor = "";
+    void accountAccess.refresh();
+  }, 0);
+}
+window.addEventListener("focus", () => {
+  focusCheckActor = authUserId;
+  scheduleFocusedAccessCheck();
+});
+accountAccess.subscribe(scheduleFocusedAccessCheck);
+operatorAccess.subscribe(scheduleFocusedAccessCheck);
 const operationsEducationPages = new Set(["교육과정", "수강배정", "시간표"]);
 let legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") === "browser";
 const isLegacyPlanning = (page = tab) => legacyPlanningTool && ["교육과정", "시간표"].includes(page);
@@ -763,6 +782,7 @@ function refreshDocumentShell(context: AdministrationContext) {
   if (search?.value && document.activeElement === search) search.dispatchEvent(new Event("input", { bubbles: true }));
 }
 function render() {
+  scheduleFocusedAccessCheck();
   dismissSignupValidation();
   const observer = requiresObserver(cloudMode, authUserId, connected, authInitializing);
   const scanLaunch = cloudMode && tab === "구매·물품" && inventoryQuickScanRequested();

@@ -15,7 +15,7 @@ test("main keeps fixed account fields, hourly same-date rows and nominated two-s
     expect(request.method()).toBe("POST");
     expect(token).toBeTruthy();
     expect(JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub).toBe(actors.a);
-    expect(request.postDataJSON()).toEqual({ p_expected_actor_id: actors.a });
+    expect(request.postDataJSON()).toEqual({ p_expected_actor_id: actors.a, p_include_signups: true });
     accountReads.push(actors.a);
     // Collaboration membership grants no managed business account or operator role.
     return route.fulfill({ contentType: "application/json", body: JSON.stringify({

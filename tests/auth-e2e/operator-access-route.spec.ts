@@ -27,8 +27,8 @@ async function applyChange(page: Page, userId: string, action: "appoint" | "demo
 async function freshAccess(page: Page, action: "focus" | "reload") {
   if (action === "reload") await page.reload();
   else {
-    // A real return to the account screen occurs after its initial checks settle;
-    // focus during that initial load is intentionally ignored by the app.
+    // Return to an account screen after its initial controls are available.
+    // The management route also exercises focus during a separate admin read.
     for (const id of ["reload-data", "ae-refresh"]) {
       const control = page.locator(`#${id}`);
       if (await control.count()) await expect(control).toBeEnabled();
@@ -211,8 +211,7 @@ for (const mobile of [false, true]) {
     await expect(page.locator("[data-oa-operator], [data-oa-candidate]")).toHaveCount(0);
     expect(api.legacyRoles.get(operatorRouteIds.legacy)).toBe("developer");
     expect(api.entryResponses.filter(row => row.actorId === operatorRouteIds.legacy).at(-1)?.projects).toEqual([]);
-    // The account RPC's post-response user verification must also finish before
-    // the single focus event; the production guard skips refresh while busy.
+    // Establish the original permission state before the external appointment.
     await expect(page.locator("#ae-refresh")).toBeEnabled();
     api.appointLegacy();
     await freshAccess(page, "focus");
@@ -260,8 +259,15 @@ for (const mobile of [false, true]) {
 
       // An old privileged session must close its current management view after
       // the server's fresh role check, despite its unchanged user metadata.
+      const oldRead = refresh === "focus" ? api.holdNextAdminRead() : null;
+      if (oldRead) {
+        await page.locator("#aa-refresh").click();
+        await oldRead.started;
+      }
       expect(api.revokeOperator(ids.staff)).toBe(true);
       await freshAccess(page, refresh);
+      oldRead?.release();
+      await expect.poll(() => api.entryResponses.filter(row => row.actorId === ids.staff).at(-1)?.projects[0]?.mode).toBe("staff");
       await expect(page.locator("[data-oa-operator], [data-oa-candidate], [data-aa-account]")).toHaveCount(0);
       await expect(page.locator("#app")).not.toContainText("SYNTHETIC_READ_ONLY_STAFF");
       await page.goto("/?view=operations-inventory");
