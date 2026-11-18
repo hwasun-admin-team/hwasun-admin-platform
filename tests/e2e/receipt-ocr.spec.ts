@@ -102,3 +102,37 @@ test("text PDF extraction avoids unnecessary OCR and rejects extra pages without
   expect(result.rejected).toContain("5쪽 이내"); expect(ocrRequests).toEqual([]);
   await expect.poll(()=>page.workers().length).toBe(0);
 });
+
+test("a selected PDF region reads only the visible rectangle on the requested page", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "The same local renderer is used for each viewport.");
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage([400, 400]).drawText("Unrelated first page", { x: 10, y: 250, font, size: 18 });
+  const second = doc.addPage([400, 400]);
+  second.drawText("Outside selection", { x: 15, y: 350, font, size: 18 });
+  second.drawText("Item   Quantity   UnitPrice   Amount", { x: 15, y: 220, font, size: 15 });
+  second.drawText("Pencils     2          500            1000", { x: 15, y: 190, font, size: 15 });
+  const bytes = Array.from(await doc.save());
+  await page.goto("/?view=foundation-data");
+  const result = await page.evaluate(async fileBytes => {
+    const { BrowserReceiptOCR, renderReceiptPreview } = await import("/src/receipt-ocr.ts" as string);
+    const file = new File([new Uint8Array(fileBytes)], "printed-table.pdf", { type: "application/pdf" });
+    const rendered = await renderReceiptPreview(file, 2);
+    const pages = rendered.pageCount;
+    rendered.canvas.width = rendered.canvas.height = 0;
+    const service = new BrowserReceiptOCR();
+    const region = { page: 2, x: .015, y: .38, width: .97, height: .22 };
+    const draft = await service.recognizeRegion(file, region, () => {});
+    const rejected = await Promise.all([{ ...region, page: 3 }, { ...region, width: 2 }].map(async invalid => {
+      try { await service.recognizeRegion(file, invalid, () => {}); return false; }
+      catch { return true; }
+    }));
+    return { pages, raw: draft.rawText, rejected };
+  }, bytes);
+  expect(result.pages).toBe(2);
+  expect(result.raw).toMatch(/Pencils/i);
+  expect(result.raw).not.toMatch(/Outside|Unrelated/i);
+  expect(result.rejected).toEqual([true, true]);
+  await expect.poll(() => page.workers().length).toBe(0);
+});

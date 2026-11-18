@@ -17,8 +17,16 @@ function realDate(year: string, month: string, day: string) {
   const date = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
   return date >= "1900-01-01" && date <= "2200-12-31" && Number.isFinite(Date.parse(date + "T00:00:00Z")) && new Date(date + "T00:00:00Z").toISOString().slice(0, 10) === date ? date : "";
 }
+/** Recognize payment, identity and fiscal lines even when POS OCR splits the Korean label. */
+export function isPosFooter(line: string) {
+  const compact = line.normalize("NFKC").replace(/\s+/gu, "").replace(/^[>•*_=|:〈《]+/u, "");
+  return /^(?:주문합계|할인(?:금액|액)|총할인(?:금액|액)?|합계(?:금액|액)?|결제(?:방법|수단|금액|내역)|(?:신용|체크)카드(?:결제|승인|정보|번호)?|카드(?:결제|승인|정보|번호|종류|사명)|가맹점(?:번호|명)|단말기(?:번호|명)|승인(?:일시|번호|금액)|거래(?:일시|번호)|매입사|발급사|공급가(?:액)?|부가(?:가치)?세|현금(?:결제|영수증)|받을금액|받은금액|거스름돈|총결제금액|사업자(?:등록)?번호|대표자|전화번호|연락처|휴대전화|배송주소|수령인|구매자)(?:[\d#*()[\]:：=+₩￦.,-]|$)/u.test(compact)
+    || /(?:주문합계공급가|공급가(?:액)?(?:부가세|세액))/u.test(compact)
+    || /^<?<?\d+(?:[.,]\d+)?%(?:D\/C|할인)/iu.test(compact);
+}
+
 function metaLine(line: string) {
-  return /^(?:total|subtotal|tax|vat|payment|cash|card|change|merchant|vendor|supplier|receipt|invoice)(?:\s|[:=]|\d|$)/i.test(line)
+  return isPosFooter(line) || /^(?:total|subtotal|tax|vat|payment|cash|card|change|merchant|vendor|supplier|receipt|invoice)(?:\s|[:=]|\d|$)/i.test(line)
     || /^(?:합계(?:\s*금액)?|총액|총\s*합계|총\s*금액|공급가액|공급대가|부가세|부가가치세|과세|면세|세액|결제(?:\s*금액)?|카드(?:\s*승인)?|현금(?:\s*영수증)?|승인(?:\s*번호)?|거스름|받은금액|할인금액|적립|포인트|사업자|등록번호|전화|연락처|주소|대표자|상호|판매자|거래처|거래일|거래일자|발행일|일자|일시|영수증\s*번호|전표\s*번호|거래\s*번호)(?:\s|[:：=]|\d|$)/u.test(line)
     || /^\d{3}-\d{2}-\d{5}(?:\s|$)/.test(line)
     || /^\d{4}[./-]\d{1,2}[./-]\d{1,2}(?:\s|$)/.test(line)
