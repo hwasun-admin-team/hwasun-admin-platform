@@ -39,9 +39,18 @@ export type StockItem = {
   latestPurchase: LatestPurchase | null;
 };
 
+export function latestInventoryInspections(snapshot: InventorySnapshot): Map<string, string> {
+  const inspections = new Map(snapshot.inspections?.map(row => [row.itemId, row.lastCheckedAt]));
+  for (const audit of snapshot.quarterlyAudits ?? []) {
+    const previous = inspections.get(audit.itemId);
+    if (!previous || Date.parse(previous) < Date.parse(audit.at)) inspections.set(audit.itemId, audit.at);
+  }
+  return inspections;
+}
+
 export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
   const categories = new Map(snapshot.itemMetadata.map(row => [row.itemId, row.category]));
-  const inspections = new Map(snapshot.inspections?.map(row => [row.itemId, row.lastCheckedAt]));
+  const inspections = latestInventoryInspections(snapshot);
   const registrations = new Map(snapshot.itemRegistrations?.map(entry => [entry.itemId, entry.registeredAt]));
   const numbers = new Map(snapshot.itemNumbers?.map(entry => [entry.itemId, entry]));
   const items = new Map<string, StockItem>();

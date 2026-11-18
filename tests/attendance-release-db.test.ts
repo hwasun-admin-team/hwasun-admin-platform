@@ -29,7 +29,8 @@ async function save(entity: string, id: string, data: unknown) {
 const program = () => ({ sourceId: null, title: "Synthetic attendance program", category: "Synthetic", academicYear: Number(today.slice(0, 4)), semester: 2, weekday: 3, startTime: "09:00", endTime: "10:00", room: "Synthetic room", active: true, scheduleMode: "specific_dates", sessionDates: [past, today, future], capacity: 10, instructorName: "", notes: "" });
 const learner = () => ({ institutionNumber: "", name: "Synthetic learner", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" });
 const enrollment = (pid = programId, lid = learnerId) => ({ programId: pid, learnerId: lid, assignedFrom: "", assignedTo: "", status: "active", notes: "" });
-async function migration(suffix: string, directory = "supabase/migrations") {
+async function migration(suffix: string) {
+  const directory = "supabase/migrations";
   const names = readdirSync(directory).filter(name => name.endsWith(`_${suffix}.sql`));
   expect(names, suffix).toHaveLength(1);
   await db.exec(readFileSync(`${directory}/${names[0]}`, "utf8"));
@@ -85,8 +86,7 @@ beforeAll(async () => {
   for (const suffix of ["operator_appointments", "operator_leave_actor_compatibility"]) await migration(suffix);
   // The override only supports reviewing immutable PR migrations before they
   // are integrated. Normal CI reads all three from this repository's ledger.
-  for (const suffix of ["attendance_ledger", "attendance_today_count"]) await migration(suffix, process.env.ATTENDANCE_REVIEW_MIGRATION_DIR ?? "supabase/migrations");
-  await migration("attendance_rpc_ownership");
+  for (const suffix of ["attendance_ledger", "attendance_today_count", "attendance_rpc_ownership"]) await migration(suffix);
   await db.exec("reset role");
   ({ today, past, future } = (await db.query<{ today: string; past: string; future: string }>("select (now() at time zone 'Asia/Seoul')::date::text today,((now() at time zone 'Asia/Seoul')::date-1)::text past,((now() at time zone 'Asia/Seoul')::date+1)::text future")).rows[0]);
   await save("program", programId, program());

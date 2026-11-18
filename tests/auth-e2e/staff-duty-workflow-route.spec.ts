@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { dutyFixture } from "../staff-duty-fixture";
 import { dutyStorageKey } from "../../src/staff-duty-storage";
 import type { DutyPlan } from "../../src/staff-duty-model";
-import { chooseProject, goTo, revealAccount } from "../ui-navigation";
+import { chooseProject, goTo } from "../ui-navigation";
 import { mockDocuments } from "./document-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
 
@@ -47,10 +47,15 @@ for (const mobile of [false, true]) {
     await page.evaluate(({ key, scope, plan }) => {
       localStorage.setItem(key, JSON.stringify({ storageVersion: 2, ...scope, revision: "synthetic-initial", plan }));
     }, { key, scope, plan });
-    await revealAccount(page);
+    // The overview also contains a login form; enter the actual account route.
+    await page.locator('.account-nav [data-go="내 계정"]').click();
+    await expect(page).toHaveURL(/[?&]view=account(?:[&#]|$)/);
     await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
     await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-document-fixture-password");
     await page.getByRole("button", { name: "로그인", exact: true }).click();
+    // The login panel remains while sign-in and membership refresh are pending.
+    await expect(page.locator("#account-connection-number")).toHaveText(actors.a);
+    await expect(page.locator("#logout")).toBeEnabled();
     await chooseProject(page, projects.first);
     await goTo(page, "직원·업무분장");
     await role(page, owner);
