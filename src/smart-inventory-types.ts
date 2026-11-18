@@ -8,6 +8,33 @@ export type InventoryTransaction =
   | { entity: "purchase"; record: OpsRecord<"purchase">; voided: boolean; priceKnown: boolean[] }
   | { entity: "movement"; record: OpsRecord<"movement">; voided: boolean };
 export type InventoryAuditEvent = { requestId: string; entity: "item" | "purchase" | "movement" | "recipient"; id: string; revision: number; action: string; actorId: string; at: string; reason: string };
+export type InventoryGroupKind = "category" | "location";
+export type InventoryGroupLevel = "gwan" | "hang" | "mok";
+export type InventoryGroup = { id: string; kind: InventoryGroupKind; value: string; revision: number };
+export type InventoryItemNumber = { itemId: string; serial: number; productCode: string };
+export type InventoryReorderStatus = "planned" | "hold" | "ordered";
+export type InventoryReorderIntent = { itemId: string; status: InventoryReorderStatus; note: string; actorId: string; at: string; revision: number };
+export type InventoryQuarter = 1 | 2 | 3 | 4;
+export type InventoryQuarterlyAudit = {
+  id: string;
+  itemId: string;
+  year: number;
+  quarter: InventoryQuarter;
+  bookQuantity: number;
+  countedQuantity: number;
+  previousLocation: string;
+  location: string;
+  reason: string;
+  actorId: string;
+  at: string;
+};
+type InventoryRevisionGuard = { id: string; expectedInventoryRevision: number };
+export type InventoryCatalogCommand = InventoryRevisionGuard & (
+  | { type: "createGroup"; kind: InventoryGroupKind; value: string }
+  | { type: "renameGroup"; kind: InventoryGroupKind; level: InventoryGroupLevel | null; value: string; newValue: string }
+  | { type: "moveItems"; kind: InventoryGroupKind; value: string; items: { itemId: string; expectedItemRevision: number }[] }
+  | { type: "quarterAudit"; itemId: string; year: number; quarter: InventoryQuarter; expectedItemRevision: number; bookQuantity: number; countedQuantity: number; location: string; reason: string }
+);
 export type InventorySnapshot = {
   contractVersion: typeof inventoryContractVersion;
   projectId: string;
@@ -22,6 +49,13 @@ export type InventorySnapshot = {
   /** Older readers remain compatible; the field RPC always supplies both. */
   labels?: InventoryItemLabel[];
   inspections?: InventoryInspection[];
+  /** These three collections are present together when the server supports groups and quarterly audits. */
+  groups?: InventoryGroup[];
+  quarterlyAudits?: InventoryQuarterlyAudit[];
+  itemRegistrations?: { itemId: string; registeredAt: string | null }[];
+  /** The item numbering and reorder extension supplies both arrays. */
+  itemNumbers?: InventoryItemNumber[];
+  reorderIntents?: InventoryReorderIntent[];
 };
 export type InventoryReceiveLine = {
   itemId: string;
@@ -41,13 +75,15 @@ export type InventoryCommand =
   | { type: "saveMovement"; id: string; expectedRevision: number; data: OpsMovement }
   | { type: "correctQuantity"; entity: "purchase" | "movement"; id: string; expectedRevision: number; lineIndex: number | null; quantity: number; reason: string }
   | { type: "cancel"; entity: "purchase" | "movement"; id: string; expectedRevision: number; reason: string }
-  | InventoryFieldCommand;
+  | InventoryFieldCommand
+  | InventoryCatalogCommand
+  | { type: "saveReorderIntent"; id: string; expectedRevision: number; status: InventoryReorderStatus; note: string };
 export type InventoryReceipt = {
   contractVersion: typeof inventoryContractVersion;
   projectId: string;
   actorId: string;
   requestId: string;
-  entity: "item" | "purchase" | "movement" | "recipient" | "label" | "inspection";
+  entity: "item" | "purchase" | "movement" | "recipient" | "label" | "inspection" | "group" | "bulkMove" | "quarterlyAudit" | "reorderIntent";
   id: string;
   revision: number;
   qrToken: string | null;

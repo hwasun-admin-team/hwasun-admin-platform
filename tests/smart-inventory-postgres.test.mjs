@@ -63,14 +63,14 @@ const item = () => ({name:"SYNTHETIC_INVENTORY_STOCK",spec:"A4",unit:"개",kind:
 const intake = (id,itemId,quantity=1) => ({type:"receive",id,date:"2026-11-12",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"",notes:"",lines:[{itemId,expectedItemRevision:0,item:item(),category:"사무용품",quantity,unitPrice:null}]});
 const dispatch = (id,itemId,token,quantity=1) => ({type:"dispatch",id,date:"2026-11-12",itemId,expectedItemRevision:1,recipientToken:token,quantity,reason:"SYNTHETIC_DISPATCH"});
 async function currentStock(id){return json(await run(auth()+`select public.portal_inventory_resolve_v1('${project}','${owner}','item','${id}');`)).stock;}
-async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,field=false,error="23514"}={}){
+async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,field=false,queuedField=field,error="23514",equalReceipt=true}={}){
  const marker="INVENTORY_READY_"+randomUUID().replaceAll("-", ""),app="inventory-wait-"+randomUUID();
  const holder=psql(undefined);holder.child.stdin.write("begin;"+auth(owner,app+"-holder")+(field?fieldSQL(commandA,requestA):inventorySQL(commandA,requestA))+`select '${marker}';\n`);
  await ready(holder,marker);
- const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):field?fieldSQL(commandB,requestB):inventorySQL(commandB,requestB)));
+ const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):queuedField?fieldSQL(commandB,requestB):inventorySQL(commandB,requestB)));
  await waitLock(app,queued);holder.child.stdin.end("commit;\n");
  const [winner,loser]=await Promise.all([holder.done,queued.done]);assert.equal(winner.code,0,winner.error);
- if(error){assert.equal(loser.code,3,loser.output||loser.error);assert.match(loser.error,new RegExp(error));}else{assert.equal(loser.code,0,loser.error);assert.deepEqual(json(winner.output),json(loser.output));}
+ if(error){assert.equal(loser.code,3,loser.output||loser.error);assert.match(loser.error,new RegExp(error));}else{assert.equal(loser.code,0,loser.error);if(equalReceipt)assert.deepEqual(json(winner.output),json(loser.output));}
  return {winner,loser};
 }
 
@@ -115,6 +115,12 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   const sql=migration("smart_inventory");context.diagnostic("Inventory migration SHA256: "+createHash("sha256").update(sql).digest("hex"));await run(sql,database,runner);
   const freeze=migration("smart_inventory_void_freeze");context.diagnostic("Inventory freeze migration SHA256: "+createHash("sha256").update(freeze).digest("hex"));await run(freeze,database,runner);
   const fields=migration("inventory_field_operations");context.diagnostic("Inventory field migration SHA256: "+createHash("sha256").update(fields).digest("hex"));await run(fields,database,runner);
+  const quarterly=migration("inventory_catalog_quarterly");
+  context.diagnostic("Inventory catalog and quarterly migration SHA256: "+createHash("sha256").update(quarterly).digest("hex"));
+  await run(quarterly,database,runner);
+  const numbering=migration("inventory_item_numbers_reorders");
+  context.diagnostic("Inventory product numbers and reorders migration SHA256: "+createHash("sha256").update(numbering).digest("hex"));
+  await run(numbering,database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -178,7 +184,59 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await race(quickA,quickB,{field:true,error:"40001"});assert.equal(await currentStock(quickItemA),1);
   assert.equal(await run(`select count(*) from public.portal_operations_records where project_id='${project}' and entity='item' and id='${quickItemB}'`),"0");
   assert.equal(await run(`select count(*) from public.portal_inventory_label_codes where project_id='${project}' and value='000SYNTHETIC_QUICK_RACE'`),"1");
-  for(const table of ["labels","label_codes","inspections","field_audit"])await rejects(auth()+`select * from public.portal_inventory_${table};`,"42501");
+  for(const table of ["labels","label_codes","inspections","field_audit","groups","quarterly_audits","catalog_audit","item_numbers","reorder_intents"])await rejects(auth()+`select * from public.portal_inventory_${table};`,"42501");
+
+  // A real dispatch wins while a quarterly count waits. The stale count must
+  // neither restore the dispatched unit nor record a completed inspection.
+  const quarterlyItem=randomUUID();
+  await execute(intake(randomUUID(),quarterlyItem,3));
+  const catalog=async()=>json(await run(auth()+`select public.portal_inventory_field_read_v1('${project}','${owner}',true);`));
+  const period=json(await run("select json_build_object('year',extract(year from now() at time zone 'Asia/Seoul'),'quarter',extract(quarter from now() at time zone 'Asia/Seoul'));"));
+  const beforeCount=await catalog();
+  const count={type:"quarterAudit",id:randomUUID(),itemId:quarterlyItem,...period,bookQuantity:3,countedQuantity:1,
+    location:"SYNTHETIC_AUDIT_SHELF",reason:"SYNTHETIC_RECOUNT",expectedItemRevision:1,expectedInventoryRevision:beforeCount.revision};
+  await race(dispatch(randomUUID(),quarterlyItem,token),count,{queuedField:true,error:"40001"});
+  assert.equal(await currentStock(quarterlyItem),2);
+  const afterDispatch=await catalog();
+  assert.equal(afterDispatch.quarterlyAudits.some(row=>row.id===count.id),false);
+  // Once the count is refreshed, the same request on a second connection can
+  // only replay its receipt. Exactly one adjustment and one audit are committed.
+  const validCount={...count,id:randomUUID(),bookQuantity:2,expectedInventoryRevision:afterDispatch.revision};
+  const countRequest=randomUUID();
+  await race(validCount,validCount,{field:true,requestA:countRequest,requestB:countRequest,error:null});
+  const afterAudit=await catalog();
+  assert.equal(await currentStock(quarterlyItem),1);
+  assert.equal(afterAudit.quarterlyAudits.filter(row=>row.itemId===quarterlyItem).length,1);
+  assert.equal(afterAudit.operations.movements.filter(row=>row.data.itemId===quarterlyItem).length,
+    afterDispatch.operations.movements.filter(row=>row.data.itemId===quarterlyItem).length+1);
+  // Two independent staff edits of the same catalog snapshot cannot split a
+  // selected item between competing locations.
+  const movedItem=afterAudit.operations.items.find(row=>row.id===quarterlyItem);
+  const move={type:"moveItems",id:randomUUID(),kind:"location",value:"SYNTHETIC_SHELF_ONE",expectedInventoryRevision:afterAudit.revision,
+    items:[{itemId:quarterlyItem,expectedItemRevision:movedItem.revision}]};
+  await race(move,{...move,id:randomUUID(),value:"SYNTHETIC_SHELF_TWO"},{field:true,error:"40001"});
+  const afterMoves=await catalog();
+  assert.equal(afterMoves.operations.items.find(row=>row.id===quarterlyItem).data.location,move.value);
+
+  // Independent first registrations receive consecutive permanent numbers.
+  const numA=randomUUID(),numB=randomUUID(),orderA=intake(randomUUID(),numA),orderB=intake(randomUUID(),numB);
+  const beforeNumbers=await catalog();
+  await race(orderA,orderB,{error:null,equalReceipt:false});
+  const numbered=await catalog();
+  const byId=id=>numbered.itemNumbers.find(row=>row.itemId===id);
+  assert.equal(byId(numB).serial,byId(numA).serial+1);
+  assert.notEqual(byId(numB).productCode,byId(numA).productCode);
+  assert.equal(numbered.itemNumbers.length,beforeNumbers.itemNumbers.length+2);
+  // Simultaneously replaying one receipt never consumes two identifiers.
+  const replayNumberItem=randomUUID(),numberRequest=randomUUID(),registerOnce=intake(randomUUID(),replayNumberItem);
+  await race(registerOnce,registerOnce,{error:null,requestA:numberRequest,requestB:numberRequest});
+  const replayedNumbers=await catalog();
+  assert.equal(replayedNumbers.itemNumbers.filter(row=>row.itemId===replayNumberItem).length,1);
+  assert.equal(replayedNumbers.itemNumbers.find(row=>row.itemId===replayNumberItem).serial,byId(numB).serial+1);
+  const reorder={type:"saveReorderIntent",id:numA,expectedRevision:0,status:"planned",note:"SYNTHETIC_BUY_AGAIN"};
+  await race(reorder,{...reorder,status:"hold"},{field:true,error:"40001"});
+  assert.equal((await catalog()).reorderIntents.find(row=>row.itemId===numA).status,"planned");
+  assert.equal(await currentStock(numA),1);
 
   // Authorization is rechecked after waiting for a concurrent account revoke.
   const revoker=psql(undefined),app="inventory-revoked-"+suffix;

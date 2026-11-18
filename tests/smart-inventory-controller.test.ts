@@ -4,7 +4,7 @@ import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "../src/smart-
 import { InventoryCloudError } from "../src/smart-inventory-repository";
 import type { InventoryLiveStatus } from "../src/smart-inventory-repository";
 import type { InventoryCommand, InventoryRepository, InventorySnapshot } from "../src/smart-inventory-types";
-import { actor, command, deferred, dispatch, itemId, itemResolution, projectId, receipt, requestId, scope, snapshot, token } from "./smart-inventory-fixtures";
+import { actor, command, deferred, dispatch, itemId, itemResolution, projectId, receipt, requestId, scope, snapshot, token, itemRecord } from "./smart-inventory-fixtures";
 
 const controllers: SmartInventoryController[] = [];
 afterEach(() => { for (const controller of controllers.splice(0)) controller.disconnect(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -100,4 +100,25 @@ it("coalesces revision events arriving while a mutation is in flight", async () 
   const f = fixture(true); await ready(f); const gate = deferred<ReturnType<typeof receipt>>(); f.commandRpc.mockImplementationOnce(() => gate.promise);
   const save = f.controller.command(command(), requestId); f.changed(); f.changed(); expect(f.read).toHaveBeenCalledOnce();
   gate.resolve(receipt()); expect(await save).toBe(true); await vi.waitFor(() => expect(f.read).toHaveBeenCalledTimes(3));
+});
+
+it("blocks catalog writes against a legacy snapshot and retries a supported bulk move with the original versions and targets", async () => {
+  const f = fixture(), move = { type: "moveItems" as const, id: itemId, kind: "location" as const, value: "수납함", expectedInventoryRevision: 0, items: [{ itemId, expectedItemRevision: 1 }] };
+  await ready(f);
+  expect(await f.controller.command(move)).toBe(false);
+  expect(f.commandRpc).not.toHaveBeenCalled();
+  const upgraded = { ...snapshot(), groups: [], quarterlyAudits: [], itemRegistrations: [{ itemId, registeredAt: null }] };
+  upgraded.operations.items = [itemRecord()];
+  f.read.mockResolvedValue(upgraded);
+  await f.controller.refresh();
+  expect(await f.controller.command({ type: "quarterAudit", id: itemId, itemId, expectedItemRevision: 1, expectedInventoryRevision: 0,
+    year: 2026, quarter: 4, countedQuantity: 0, bookQuantity: 0, location: "", reason: "" })).toBe(false);
+  expect(f.commandRpc).not.toHaveBeenCalled();
+  f.commandRpc.mockRejectedValueOnce(new InventoryCloudError("indeterminate", "원장 응답 미확인", true));
+  const original = structuredClone(move);
+  expect(await f.controller.command(move, requestId)).toBe(false);
+  move.items[0].expectedItemRevision++;
+  expect(await f.controller.command(move, requestId)).toBe(false);
+  expect(await f.controller.retry()).toBe(true);
+  expect(f.commandRpc.mock.calls).toEqual([[scope, requestId, original], [scope, requestId, original]]);
 });

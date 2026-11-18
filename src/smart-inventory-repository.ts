@@ -78,13 +78,17 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     try { result = await this.client.rpc(name, { p_project_id: context.projectId, p_expected_actor_id: context.userId, ...extra }); }
     catch { this.current(context, mutation); this.remoteError(null, mutation); }
     this.current(context, mutation);
+    // An older server has only the two-argument read function.
+    if (name === "portal_inventory_field_read_v1" && extra.p_include_catalog === true && result.error?.code === "PGRST202") {
+      return this.rpc(context, name, {});
+    }
     if (result.error) this.remoteError(result.error, mutation);
     await this.verify(context, mutation);
     return result.data;
   }
   async read(input: InventoryScope): Promise<InventorySnapshot> {
     const context = await this.context({ ...input });
-    const result = await this.rpc(context, "portal_inventory_field_read_v1", {});
+    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true });
     try { return parseInventoryFieldSnapshot(result, context); }
     catch { throw new InventoryCloudError("unavailable", "물품 원장의 응답 형식을 확인하지 못했습니다. 빈 재고로 표시하지 않습니다."); }
   }
@@ -102,7 +106,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     catch (error) { throw new InventoryCloudError("invalid", error instanceof Error ? error.message : "물품 입력을 확인하세요."); }
     // The command is cloned and normalized before the first authentication await.
     const context = await this.context({ ...input });
-    const field = ["inspect", "saveLabel", "revokeLabel", "quickReceive"].includes(command.type);
+    const field = "expectedInventoryRevision" in command || ["inspect", "saveLabel", "revokeLabel", "quickReceive", "saveReorderIntent"].includes(command.type);
     const result = await this.rpc(context, field ? "portal_inventory_field_command_v1" : "portal_inventory_command_v1", { p_request_id: request, p_command: command }, true);
     try { return parseInventoryReceipt(result, context, request, command); }
     catch { throw new InventoryCloudError("indeterminate", "저장 응답과 원래 요청의 연결을 확인하지 못했습니다. 같은 요청으로 다시 확인하세요.", true); }

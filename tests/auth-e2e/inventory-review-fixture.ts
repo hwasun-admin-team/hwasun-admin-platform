@@ -1,0 +1,140 @@
+import { randomUUID } from "node:crypto";
+import { expect, type Page, type Route } from "@playwright/test";
+import type { InventoryCatalogCommand, InventoryCommand, InventoryReceipt, InventorySnapshot } from "../../src/smart-inventory-types";
+import { categoryForSave, parseInventoryCategory } from "../../src/inventory-stock-model";
+import { chooseProject, goTo, revealAccount } from "../ui-navigation";
+import { mockDocuments } from "./document-fixture";
+import { actors, educationOrigin, projects } from "./education-shared-fixture";
+
+export const reviewItems = [1, 2, 3].map(n => `81000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+export const reviewNames = ["합성 가위 A", "합성 종이 B", "합성 보관 C"];
+const clone = <T>(value: T): T => structuredClone(value);
+const stamp = "2026-11-18T02:00:00.000Z";
+type ReviewSnapshot = InventorySnapshot & Required<Pick<InventorySnapshot, "groups" | "quarterlyAudits" | "itemRegistrations" | "labels" | "inspections" | "itemNumbers" | "reorderIntents">>;
+type ReviewCommand = InventoryCatalogCommand | Extract<InventoryCommand, { type: "saveReorderIntent" }>;
+export function reviewStock(state: InventorySnapshot, itemId: string): number {
+  return state.operations.purchases.flatMap(row => row.data.lines).filter(row => row.itemId === itemId).reduce((n, row) => n + row.quantity, 0)
+    + state.operations.movements.filter(row => row.data.itemId === itemId).reduce((n, row) => n + (row.data.kind === "issue" ? -row.data.quantity : row.data.quantity), 0);
+}
+function initial(projectId: string): ReviewSnapshot {
+  const items = reviewItems.map((id, i) => ({ id, revision: 1, updatedAt: stamp, updatedBy: actors.a,
+    data: { name: projectId === projects.first ? reviewNames[i] : `합성 다른 기관 ${i + 1}`, spec: "합성 규격", unit: "개", kind: "consumable" as const,
+      location: i < 2 ? "합성 선반 A" : "", minimumQuantity: 1, active: true, notes: "" } }));
+  const purchase = { id: "84000000-0000-4000-8000-000000000001", revision: 1, updatedAt: stamp, updatedBy: actors.a,
+    data: { date: "2026-11-18", vendor: "합성 공급처", documentType: "manual" as const, evidenceId: null, reference: "", notes: "",
+      lines: items.slice(0, 2).map((item, i) => ({ itemId: item.id, quantity: i ? 8 : 5, unitPrice: 100 })) } };
+  return { contractVersion: "smart-inventory-1", projectId, actorId: actors.a, revision: 1,
+    permissions: { read: true, write: true, recipients: false },
+    operations: { contractVersion: "operations-ledger-1", projectId, role: "operator", programs: [], learners: [], enrollments: [], items, purchases: [purchase], movements: [] },
+    itemMetadata: items.map((item, i) => ({ itemId: item.id, category: i < 2 ? "교육 > 수업 > 소모품" : "행정 > 공통 > 비품" })), recipients: [],
+    transactions: [{ entity: "purchase", record: clone(purchase), voided: false, priceKnown: [true, true] }], events: [], labels: [], inspections: [],
+    groups: [{ id: "87000000-0000-4000-8000-000000000001", kind: "location", value: "합성 새 선반", revision: 1 }], quarterlyAudits: [],
+    itemRegistrations: items.map((item, i) => ({ itemId: item.id, registeredAt: i === 2 ? null : "2026-11-17T16:20:00.000Z" })),
+    itemNumbers: items.map((item, i) => ({ itemId: item.id, serial: 41 + i, productCode: `2611${String(41 + i).padStart(4, "0")}` })), reorderIntents: [] };
+}
+
+/** Generated HTTP responses exercise the real login, routing and repository parser. No operating service is contacted. */
+export async function mockInventoryReview(page: Page, writable = true, shared?: { actorId: string; data: Map<string, ReviewSnapshot> }) {
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (["127.0.0.1", "localhost"].includes(url.hostname) || url.origin === educationOrigin || !["http:", "https:"].includes(url.protocol)) return route.fallback();
+    throw new Error(`Unexpected inventory review destination: ${url.origin}${url.pathname}`);
+  });
+  const documents = await mockDocuments(page);
+  const data = shared?.data ?? new Map([projects.first, projects.second].map(id => [id, initial(id)]));
+  const expectedActor = shared?.actorId ?? actors.a;
+  const reads: string[] = [], attempts: ReviewCommand[] = [];
+  const receipts = new Map<string, { payload: string; receipt: InventoryReceipt }>();
+  let denied = false;
+  const ok = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  const error = (route: Route, code = "42501", status = 403) => ok(route, { code, message: "Synthetic inventory review response" }, status);
+  const actor = (route: Route) => {
+    const token = route.request().headers().authorization?.replace(/^Bearer /i, "");
+    expect(token).toBeTruthy();
+    return JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub as string;
+  };
+  await page.route(`${educationOrigin}/rest/v1/rpc/portal_account_entry`, route => ok(route, {
+    contractVersion: "account-access-1", actorId: actor(route), institutions: [], projects: [], requests: [],
+  }));
+  if (expectedActor !== actors.a) {
+    await page.route(`${educationOrigin}/rest/v1/portal_memberships*`, route => ok(route, [{ project_id: projects.first, role: "coordinator" }]));
+    await page.route(`${educationOrigin}/rest/v1/portal_projects*`, route => ok(route, [{ id: projects.first, name: "교육 DEV 첫 프로젝트" }]));
+  }
+  await page.route(`${educationOrigin}/rest/v1/rpc/portal_inventory_*`, async route => {
+    const body = route.request().postDataJSON(), actorId = actor(route), projectId = body.p_project_id as string;
+    expect(body.p_expected_actor_id).toBe(actorId);
+    if (denied || actorId !== expectedActor || !data.has(projectId)) return error(route);
+    const state = data.get(projectId)!, path = new URL(route.request().url()).pathname;
+    if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
+      expect(body.p_include_catalog).toBe(true); reads.push(projectId);
+      return ok(route, { ...clone(state), actorId, permissions: { ...state.permissions, write: writable } });
+    }
+    expect(path).toMatch(/\/portal_inventory_(field_)?command_v1$/);
+    const command = body.p_command as ReviewCommand;
+    expect(["createGroup", "renameGroup", "moveItems", "quarterAudit", "saveReorderIntent"]).toContain(command.type);
+    attempts.push(clone(command));
+    if (!writable) return error(route);
+    const key = `${actorId}:${projectId}:${body.p_request_id}`, payload = JSON.stringify(command), old = receipts.get(key);
+    if (old) { expect(payload).toBe(old.payload); return ok(route, old.receipt); }
+    if (command.type !== "saveReorderIntent" && command.expectedInventoryRevision !== state.revision) return error(route, "40001", 409);
+    const receipt: InventoryReceipt = { contractVersion: "smart-inventory-1", actorId, projectId, requestId: body.p_request_id,
+      id: command.id, revision: 1, qrToken: null, entity: command.type === "saveReorderIntent" ? "reorderIntent" : command.type === "quarterAudit" ? "quarterlyAudit" : command.type === "moveItems" ? "bulkMove" : "group" };
+    if (command.type === "saveReorderIntent") {
+      const old = state.reorderIntents.find(intent => intent.itemId === command.id);
+      expect(command.expectedRevision).toBe(old?.revision ?? 0);
+      const intent = { itemId: command.id, status: command.status, note: command.note, actorId, at: stamp, revision: command.expectedRevision + 1 };
+      state.reorderIntents = [...state.reorderIntents.filter(row => row.itemId !== command.id), intent]; receipt.revision = intent.revision;
+    } else if (command.type === "createGroup") {
+      expect(state.groups.some(row => row.kind === command.kind && row.value === command.value)).toBe(false);
+      state.groups.push({ id: command.id, kind: command.kind, value: command.value, revision: 1 });
+    } else if (command.type === "renameGroup") {
+      const replace = (value: string) => {
+        if (command.kind === "location") return value === command.value ? command.newValue : value;
+        const before = parseInventoryCategory(command.value), after = parseInventoryCategory(command.newValue), parts = parseInventoryCategory(value);
+        const levels = ["gwan", "hang", "mok"] as const, end = levels.indexOf(command.level!);
+        return levels.slice(0, end + 1).every(level => parts[level] === before[level]) ? categoryForSave({ ...parts, [command.level!]: after[command.level!] }) : value;
+      };
+      for (const group of state.groups) if (group.kind === command.kind) { const value = replace(group.value); if (value !== group.value) { group.value = value; group.revision++; } }
+      for (const item of state.operations.items) {
+        const metadata = state.itemMetadata.find(row => row.itemId === item.id)!;
+        const before = command.kind === "location" ? item.data.location : metadata.category, after = replace(before);
+        if (before !== after) { if (command.kind === "location") item.data.location = after; else metadata.category = after; item.revision++; }
+      }
+    } else if (command.type === "moveItems") {
+      for (const selected of command.items) expect(state.operations.items.find(item => item.id === selected.itemId)?.revision).toBe(selected.expectedItemRevision);
+      for (const selected of command.items) { const item = state.operations.items.find(row => row.id === selected.itemId)!; item.revision++;
+        if (command.kind === "location") item.data.location = command.value; else state.itemMetadata.find(row => row.itemId === item.id)!.category = command.value; }
+    } else {
+      const item = state.operations.items.find(row => row.id === command.itemId)!;
+      expect(item.revision).toBe(command.expectedItemRevision); expect(reviewStock(state, item.id)).toBe(command.bookQuantity);
+      expect(command.countedQuantity).toBeGreaterThanOrEqual(0);
+      const difference = command.countedQuantity - command.bookQuantity;
+      if (difference || item.data.location !== command.location) expect(command.reason.trim()).not.toBe("");
+      state.quarterlyAudits.push({ id: command.id, itemId: item.id, year: command.year, quarter: command.quarter, bookQuantity: command.bookQuantity,
+        countedQuantity: command.countedQuantity, previousLocation: item.data.location, location: command.location, reason: command.reason, actorId,
+        at: new Date(Date.parse(stamp) + state.revision * 1000).toISOString() });
+      item.data.location = command.location; item.revision++;
+      if (difference) { const movement = { id: randomUUID(), revision: 1, updatedAt: stamp, updatedBy: actorId,
+        data: { date: "2026-11-18", itemId: item.id, learnerId: null, kind: "adjust" as const, quantity: difference, reason: command.reason } };
+        state.operations.movements.push(movement); state.transactions.push({ entity: "movement", record: clone(movement), voided: false }); }
+    }
+    state.revision++; receipts.set(key, { payload, receipt: clone(receipt) }); return ok(route, receipt);
+  });
+  await page.routeWebSocket(`${educationOrigin.replace("https:", "wss:")}/realtime/v1/websocket*`, socket => socket.onMessage(message => {
+    const [joinRef, ref, topic, event, payload] = JSON.parse(String(message));
+    if (["phx_join", "phx_leave", "heartbeat"].includes(event)) socket.send(JSON.stringify([joinRef, ref, topic, "phx_reply", {
+      status: "ok", response: event === "phx_join" ? { postgres_changes: [{ id: 1, ...payload.config.postgres_changes[0] }] } : {},
+    }]));
+  }));
+  return { data, reads, attempts, deny: () => { denied = true; }, unexpected: () => [...documents.unexpected, ...documents.portal.unexpected], educationReads: documents.portal.operationsReads };
+}
+
+export async function openInventoryReview(page: Page, account: "a" | "b" = "a") {
+  await page.goto("/?view=account"); await revealAccount(page);
+  await page.getByLabel("이메일", { exact: true }).fill(`${account}@example.invalid`);
+  await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-review-password");
+  await page.getByRole("button", { name: "로그인", exact: true }).click(); await chooseProject(page, projects.first);
+  await expect(page.locator("#ae-refresh")).toBeEnabled(); await goTo(page, "구매·물품");
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".si-stock-browser")).toBeVisible();
+}

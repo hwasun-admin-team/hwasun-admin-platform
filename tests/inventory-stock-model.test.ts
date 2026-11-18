@@ -71,6 +71,15 @@ describe("inventory stock browser", () => {
     expect(ids(sortStockItems(rows, "stock-asc"))).toEqual(["d", "b", "a", "c"]);
     expect(ids(sortStockItems(rows, "stock-desc"))).toEqual(["c", "b", "a", "d"]);
   });
+  it("uses permanent registration numbers for display order and only known registration dates for older ledgers", () => {
+    const s = stockSnapshot();
+    s.itemNumbers = [{ itemId: "c", serial: 41, productCode: "26110041" }, { itemId: "a", serial: 42, productCode: "26110042" }];
+    s.itemRegistrations = [{ itemId: "d", registeredAt: "2026-11-10T01:00:00Z" }];
+    const sorted = sortStockItems(inventoryStockRows(s), "registered");
+    expect(sorted.map(row => row.item.id)).toEqual(["c", "a", "d", "b"]);
+    expect(sorted[0]).toMatchObject({ serial: 41, productCode: "26110041" });
+    expect(sorted[3].registeredAt).toBeUndefined();
+  });
   it("keeps category levels separate and shows unassigned categories after named groups", () => {
     const rows = inventoryStockRows(stockSnapshot());
     const groups = groupStockItems(rows, "gwan");
