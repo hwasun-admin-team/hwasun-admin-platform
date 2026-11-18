@@ -23,4 +23,5 @@ export type DutyProgressEvent = {
   roleTitle: string;
   checklistItemId?: string | null;
   checklistItemTitle?: string;
+  handoffId?: string;
 };

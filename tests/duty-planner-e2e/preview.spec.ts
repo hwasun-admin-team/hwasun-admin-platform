@@ -199,9 +199,9 @@ test("direct calendar parent placement starts an undated category and preserves 
   expect((await stored(page)).tasks[1]).toEqual(daily);
   expect(await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key))).toBe(raw);
   await directPlace(page, "direct-daily", "", "2027-01-09");
-  await expect(page.locator("#dc-notice")).toHaveClass(/is-error/);
-  await expect(page.locator("#dc-notice")).toContainText("설정");
-  expect((await stored(page)).tasks[1]).toEqual(daily);
+  await expect.poll(async () => (await stored(page)).tasks[1]).toEqual({ ...daily, extraDates: ["2027-01-09"] });
+  await page.locator('[data-dc-select-task="direct-monthly"][data-dc-select-item=""]').click();
+  await page.locator("#dc-repeat-mode").selectOption("monthly");
   await directPlace(page, "direct-monthly", "", "2027-01-06");
   await expect.poll(async () => (await stored(page)).tasks[2].schedule).toEqual({ ...original.tasks[2].schedule, days: [5, 6, 20] });
   await expect(page.locator("#dc-repeat-mode")).toHaveAttribute("data-placement-kind", "monthly");
@@ -220,32 +220,35 @@ test("direct calendar child placement preserves parent and sibling dates and sur
   const before = await stored(page);
   await openPersonal(page, "2027-01-05");
   for (const [index, taskId, itemId] of [[0, "direct-none", "none-target"], [1, "direct-daily", "daily-target"]] as const) {
-    await directPlace(page, taskId, itemId, "2027-01-05");
-    await expect.poll(async () => (await stored(page)).tasks[index].checklist[0].schedule).toEqual({ kind: "dates", dates: ["2027-01-05"] });
+    const date = index === 0 ? "2027-01-05" : "2027-01-09";
+    await page.locator("#ds-date").fill(date);
+    await directPlace(page, taskId, itemId, date);
+    const expectedPlacement = index === 0 ? { schedule: { kind: "dates", dates: [date] } } : { schedule: null, extraDates: [date] };
+    await expect.poll(async () => (await stored(page)).tasks[index].checklist[0]).toMatchObject(expectedPlacement);
     const placed = (await stored(page)).tasks[index];
     expect(placed.schedule).toEqual(before.tasks[index].schedule);
     expect(placed.scheduleVersion).toBe(before.tasks[index].scheduleVersion);
     expect(placed.checklist[1]).toEqual(before.tasks[index].checklist[1]);
-    await page.locator('[data-dc-select-date="2027-01-05"]').first().click();
+    await page.locator(`[data-dc-select-date="${date}"]`).first().click();
     await expect(page.locator(`#dc-selected-details [data-dc-complete-item="${itemId}"]`)).not.toBeChecked();
     await page.locator("#dp-view-plan").click();
     await page.locator(`[data-task-edit="${taskId}"]`).click();
     await page.locator(`[data-edit-checklist="${itemId}"]`).click();
-    await expect(page.locator("#dp-checklist-schedule-summary")).toHaveAttribute("data-schedule-kind", "dates");
-    await expect(page.locator("#dp-checklist-schedule-summary")).toContainText("2027-01-05");
+    await expect(page.locator("#dp-checklist-schedule-summary")).toHaveAttribute("data-schedule-kind", index === 0 ? "dates" : "daily");
+    await expect(page.locator("#dp-checklist-schedule-summary")).toContainText(date);
     await page.locator("#dp-dialog-title").fill(`${placed.checklist[0].title} 수정`);
     await page.locator('#dp-dialog-form button[type="submit"]').click();
     await expect.poll(async () => (await stored(page)).tasks[index].checklist[0].title).toBe(`${placed.checklist[0].title} 수정`);
     const edited = (await stored(page)).tasks[index];
     expect(edited).toEqual({ ...placed, checklist: [{ ...placed.checklist[0], title: `${placed.checklist[0].title} 수정` }, placed.checklist[1]] });
     expect((await stored(page)).progress.slice(0, 2)).toEqual(before.progress);
-    await openPersonal(page, "2027-01-05");
-    await page.locator('[data-dc-select-date="2027-01-05"]').first().click();
+    await openPersonal(page, date);
+    await page.locator(`[data-dc-select-date="${date}"]`).first().click();
     const check = page.locator(`#dc-selected-details [data-dc-complete-item="${itemId}"]`);
     await expect(check).not.toBeChecked();
     await check.check();
     await expect.poll(async () => (await stored(page)).progress.length).toBe(3 + index);
-    expect((await stored(page)).progress.at(-1)).toMatchObject({ taskId, checklistItemId: itemId, periodKey: "2027:dates", done: true });
+    expect((await stored(page)).progress.at(-1)).toMatchObject({ taskId, checklistItemId: itemId, periodKey: index === 0 ? "2027:dates" : date, done: true });
   }
   const sameScopeRaw = await page.evaluate(() => localStorage.getItem((window as unknown as DutyWindow).dutyFixture.key));
   await page.evaluate(() => {
@@ -335,20 +338,25 @@ test("work tool UX calendar bars reveal focused details by pointer, Enter and Sp
   await setup(page, { personalWorkflow: true });
   await openPersonal(page);
   const before = await stored(page), details = page.locator("#dc-selected-details");
-  for (const [date, action] of [["2027-01-04", "click"], ["2027-01-07", "Enter"], ["2027-01-04", "Space"]]) {
-    const event = page.locator(`[data-dc-occurrence][data-dc-event-date="${date}"]`).first();
+  const dialog = page.getByRole("dialog");
+  for (const [date, item, title, action] of [
+    ["2027-01-04", "weekly-inherited", "합성 서류 취합", "click"],
+    ["2027-01-05", "weekly-custom", "합성 지출 대조", "Enter"],
+    ["2027-01-07", "weekly-inherited", "합성 서류 취합", "Space"],
+  ]) {
+    const event = page.locator(`[data-dc-event-item="${item}"][data-dc-event-date="${date}"]`);
     const key = await event.getAttribute("data-dc-occurrence");
     if (action === "click") await event.click(); else await event.press(action);
-    await expect(details).toBeFocused();
-    const heading = await box(details.locator("h3"));
-    expect(heading.y).toBeGreaterThanOrEqual(-1);
-    expect(heading.y + heading.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
+    await expect(dialog.getByRole("heading", { name: title })).toBeInViewport();
+    await expect(dialog.locator("[data-popup-close]")).toBeFocused();
+    await expect(dialog.locator("[data-popup-details]")).toContainText("상위 업무 · 합성 정산 업무");
+    await expect(dialog.locator("[data-popup-complete]")).toBeDisabled();
     await expect(details.locator("[data-dc-detail-occurrence]")).toHaveAttribute("data-dc-detail-occurrence", key!);
     expect(JSON.parse(key!)[3]).toBe("2027-01-04");
     await expect(page.locator("#ds-date")).toHaveValue("2027-01-01");
-    await expect(details.locator("[data-dc-complete-item]")).toHaveCount(2);
-    await expect(details.locator("[data-dc-complete-item]").first()).toBeDisabled();
-    await expect(details.locator("[data-dc-complete-item]").last()).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(event).toBeFocused();
   }
   await page.locator("#ds-date").fill("2027-01-02");
   await expect(details).not.toBeFocused();
@@ -364,14 +372,18 @@ test("work tool UX child-name list search keeps parent hierarchy and checks only
   await page.locator("#ds-search").fill("합성 지출 대조");
   const parent = page.locator('.ds-row[data-ds-task-id="synthetic-one"]');
   await expect(parent).toHaveCount(1);
-  await expect(parent.locator(".ds-task-title")).toHaveText("합성 정산 업무");
-  await expect(parent.locator(".ds-child-checklist li")).toHaveCount(2);
+  await expect(parent.locator(".ds-task-title")).toHaveText("합성 지출 대조");
+  await expect(parent).toContainText("상위 업무 · 합성 정산 업무");
   await expect(page.locator('.ds-row[data-ds-task-id="synthetic-child-search-peer"]')).toHaveCount(0);
   await parent.locator('[data-ds-complete-item="weekly-custom"]').check();
   await expect.poll(async () => (await stored(page)).progress.length).toBe(1);
   expect((await stored(page)).progress[0]).toMatchObject({ taskId: "synthetic-one", roleId: "administration", checklistItemId: "weekly-custom", done: true });
-  await expect(parent.locator('[data-ds-complete-item="weekly-inherited"]')).not.toBeChecked();
   await expect(page.locator("#ds-search")).toHaveValue("합성 지출 대조");
+  await page.locator("#ds-search").fill("합성 정산 업무");
+  await expect(parent).toHaveCount(2);
+  await expect(parent.locator('[data-ds-complete-item="weekly-inherited"]')).not.toBeChecked();
+  await expect(parent.locator('[data-ds-complete-item="weekly-custom"]')).toBeChecked();
+  await page.locator("#ds-search").fill("합성 지출 대조");
   await page.locator('[data-ds-role="education"]').click();
   await expect(page.locator('.ds-row[data-ds-task-id="synthetic-child-search-peer"]')).toHaveCount(1);
   await expect(page.locator('.ds-row[data-ds-task-id="synthetic-one"]')).toHaveCount(0);
@@ -963,7 +975,9 @@ test("personal workflow child checks feed the same manager totals and reset in t
   await current.check();
   await expect.poll(async () => (await stored(page)).progress.length).toBe(1);
   expect((await stored(page)).progress[0]).toMatchObject({ taskId: "synthetic-one", checklistItemId: "weekly-custom", periodKey: "2027-01-04", done: true });
-  await expect(page.locator("#dc-selected-details .dc-progress-count")).toContainText("1/2");
+  await page.locator("#dc-selected-details [data-dc-show-cycle]").click();
+  await expect(page.locator("#dc-selected-details [data-dc-complete-item]")).toHaveCount(2);
+  await expect(page.locator("#dc-selected-details [data-dc-complete-item]:checked")).toHaveCount(1);
   await page.locator("#dp-view-admin").click();
   const manager = page.locator('[data-ds-role-summary="administration"]');
   await expect(manager.locator("progress")).toHaveAttribute("value", "1");
@@ -976,7 +990,9 @@ test("personal workflow child checks feed the same manager totals and reset in t
   await expect(page.locator('#dc-selected-details [data-dc-complete-item="weekly-inherited"]')).toHaveCount(0);
   await page.locator('[data-dc-select-date="2027-01-11"]').first().click();
   await expect(page.locator('#dc-selected-details [data-dc-complete-item="weekly-inherited"]')).not.toBeChecked();
-  await expect(page.locator("#dc-selected-details .dc-progress-count")).toContainText("0/2");
+  await page.locator("#dc-selected-details [data-dc-show-cycle]").click();
+  await expect(page.locator("#dc-selected-details [data-dc-complete-item]")).toHaveCount(2);
+  await expect(page.locator("#dc-selected-details [data-dc-complete-item]:checked")).toHaveCount(0);
   expect((await stored(page)).progress).toHaveLength(1);
 });
 
@@ -985,8 +1001,9 @@ test("personal workflow adjusts multiple child dates by keyboard or drag while p
   const before = (await stored(page)).tasks[0];
   await openPersonal(page, "2027-01-05");
   await page.locator('[data-dc-select-task="synthetic-one"][data-dc-select-item="weekly-custom"]').click();
+  await expect(page.locator("#dc-repeat-mode")).toHaveValue("dates");
+  await page.locator("#dc-repeat-mode").selectOption("weekly");
   await expect(page.locator("#dc-repeat-mode")).toHaveAttribute("data-placement-kind", "weekly");
-  await expect(page.locator("select#dc-repeat-mode")).toHaveCount(0);
   await page.locator('[data-dc-add-date="2027-01-06"]').click();
   await expect.poll(async () => (await stored(page)).tasks[0].checklist[1].schedule).toMatchObject({ kind: "weekly", weekdays: [2, 3, 5] });
   expect((await stored(page)).tasks[0].schedule).toEqual(before.schedule);
@@ -1019,12 +1036,17 @@ test("personal workflow manager child checkboxes remain read only even when a ch
   await setup(page, { personalWorkflow: true });
   const before = await stored(page);
   await openPersonal(page, "2027-01-05");
+  await page.locator('[data-ds-display="list"]').click();
+  const staleCheckbox = await page.locator('[data-ds-complete-item="weekly-custom"]').elementHandle();
   await page.locator("#dp-view-admin").click();
-  const items = page.locator(".ds-admin-detail [data-ds-complete-item]");
-  await expect(items).toHaveCount(2);
-  await expect(items.first()).toBeDisabled();
-  await expect(items.last()).toBeDisabled();
-  await items.first().evaluate(node => { (node as HTMLInputElement).checked = true; node.dispatchEvent(new Event("change", { bubbles: true })); });
+  const rows = page.locator(".ds-admin-detail .ds-admin-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.locator(".ds-task-title")).toHaveText(["합성 서류 취합", "합성 지출 대조"]);
+  await expect(rows.getByRole("checkbox")).toHaveCount(0);
+  await staleCheckbox!.evaluate(node => {
+    (node as HTMLInputElement).checked = true;
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   expect(await stored(page)).toEqual(before);
   await expectNoPageOverflow(page);
 });
