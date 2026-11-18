@@ -144,4 +144,29 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     }
     expect(service.commands).toEqual([]); expect(staff.blocked).toEqual([]); expect(staff.unexpected).toEqual([]);
   });
+
+  test("an empty business-page policy preserves mandatory home and account routes without reading business data", async ({ page }) => {
+    const service = rolePageRouteService();
+    service.policies.set("education", []);
+    const staff = await service.attach(page);
+    await loginAccessActor(page, "staff");
+    await expect(page.locator("#account-connection-number")).toHaveText(ids.staff);
+    await goTo(page, "안내");
+    await expect(page.getByRole("heading", { name: "내 업무 공간", exact: true })).toBeVisible();
+    await expect(page.locator('#main [data-go="교육과정"], #main [data-go="시간표"]')).toHaveCount(0);
+    await page.locator('#main [data-go="내 계정"]').click();
+    await expect(page.locator("#account-connection-number")).toHaveText(ids.staff);
+    for (const [view, heading] of [["profile", "내정보"], ["help", "도움말"]]) {
+      await page.goto("/?view=" + view);
+      await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+      await expect(page.locator("#role-page-access-gate")).toHaveCount(0);
+    }
+    await page.locator('#main [data-go="안내"]').click();
+    await expect(page.getByRole("heading", { name: "내 업무 공간", exact: true })).toBeVisible();
+    await expect(page.locator("#operations-education, #people-workspace, #admin-today-lessons, #admin-personal-leave")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+    expect(dataReads(staff)).toBe(0);
+    expect(service.reads.some(read => read.actorId === ids.staff && read.role === "education")).toBe(true);
+    expect(service.commands).toEqual([]); expect(staff.blocked).toEqual([]); expect(staff.unexpected).toEqual([]);
+  });
 });
