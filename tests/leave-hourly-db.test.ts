@@ -35,7 +35,7 @@ beforeAll(async()=>{
  await cmd(owner,grant(),randomUUID(),1);
  for(const [id,date,units]of[[legacyApproved,"2026-11-20",2],[legacyPending,"2026-11-23",1]] as const){const c=request(id);const old={...c,allocations:[{date,units}]};await cmd(author,old,randomUUID(),1);await cmd(author,transition(id,1,"submit"),randomUUID(),1);}
  await cmd(owner,transition(legacyApproved,2,"approve"),randomUUID(),1);
- await db.exec('reset role;set role hourly_migrate;');await db.exec(migration("leave_hourly_approvals"));
+ await db.exec('reset role;set role hourly_migrate;');await db.exec(migration("leave_hourly_approvals"));await db.exec(migration("leave_sheet_range"));
 },30000);
 afterAll(async()=>{await db?.close();});
 describe.sequential("hourly HR migration and nominated staged decisions",()=>{
@@ -63,6 +63,23 @@ describe.sequential("hourly HR migration and nominated staged decisions",()=>{
   for(const allocations of[[{...row(),units:1}],[row("2026-12-01","08:00","09:00")],[{...row(),startTime:"09:30"}],[row(),row()],Array.from({length:9},(_,i)=>row("2026-12-01",`${String(9+i).padStart(2,"0")}:00`,`${String(10+i).padStart(2,"0")}:00`))])await expect(cmd(author,request(randomUUID(),allocations))).rejects.toMatchObject({code:"22023"});
   const tooWide=request(randomUUID(),[row("2026-12-01"),row("2027-12-02")]);tooWide.form.kind="other";tooWide.form.grantId=null as any;await expect(cmd(author,tooWide)).rejects.toMatchObject({code:"22023"});
   const id=randomUUID(),state=await cmd(author,request(id,[row("2026-12-01"),row("2026-12-01","11:00","13:00")]));const saved=state.requests.find((r:any)=>r.id===id);expect(saved.units).toBe(1.5);expect(saved.allocations).toHaveLength(2);expect(saved.form.endTime).toBe("13:00");
+ });
+ it("preserves edited sheet categories and original ranges without changing v2 responses", async () => {
+  const id = randomUUID(), base = request(id), operation = randomUUID();
+  const sheetRange = { category: "half", start: "2026-11-30", end: "2026-12-02" };
+  const command = { ...base, form: { ...base.form, sheetRange } };
+  const saved = await cmd(author, command, operation);
+  expect(saved.requests.find((r:any) => r.id === id).form.sheetRange).toBeUndefined();
+  await cmd(author, command, operation);
+  await expect(cmd(author, { ...command, form: { ...command.form, sheetRange: { ...sheetRange, category: "hourly" } } }, operation)).rejects.toMatchObject({ code: "40001" });
+  for (const wrong of [{ ...sheetRange, category: "sick" }, { ...sheetRange, start: "2026-12-02" }, { ...sheetRange, start: "2025-01-01" }]) {
+    await expect(cmd(author, { ...command, id: randomUUID(), form: { ...command.form, sheetRange: wrong } })).rejects.toMatchObject({ code: "22023" });
+  }
+  // Test the executor-only projection on an already scoped snapshot.
+  await db.exec("reset role;set role portal_leave_executor;");
+  const result = await db.query<{snapshot:any}>("select portal_private.leave_sheet_ranges($1, $2) as snapshot", [project, JSON.stringify(saved)]);
+  const enriched = result.rows[0].snapshot;
+  expect(parseLeaveSnapshot(enriched, { projectId: project, userId: author }).requests.find(r => r.id === id)?.form.sheetRange).toEqual(sheetRange);
  });
  it("requires three distinct nominations and enforces vice then director without manager shortcut",async()=>{
   const id=randomUUID();await cmd(author,request(id,[row("2026-12-02")]));await expect(cmd(author,transition(id,1,"submit"))).rejects.toMatchObject({code:"22023"});await expect(cmd(author,transition(id,1,"submit",{viceApproverId:author,directorApproverId:director}))).rejects.toMatchObject({code:"22023"});

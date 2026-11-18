@@ -17,6 +17,7 @@ async function openBlankForm(page: Page) {
   const workspace = page.locator("#leave-workspace");
   await expect(workspace.locator("h1")).toHaveText("연차·복무");
   await workspace.locator('[data-leave-action="new"]').click();
+  await workspace.locator("#leave-template").selectOption("detailed");
   const form = workspace.locator("#leave-request-form");
   await form.locator('[name="affiliation"]').fill("합성 검증 소속");
   await form.locator('[name="jobTitle"]').fill("합성 검증 직위");
@@ -126,6 +127,7 @@ test("the first generated future range contains only the chosen dates without an
   await page.goto("/?view=people-leave");
   const workspace = page.locator("#leave-workspace");
   await workspace.locator('[data-leave-action="new"]').click();
+  await workspace.locator("#leave-template").selectOption("detailed");
   await workspace.locator('input[name="start"]').fill(scheduleDate);
   await workspace.locator('input[name="end"]').fill("2030-04-09");
   await workspace.locator('[data-leave-action="generate"]').click();
@@ -162,4 +164,31 @@ test("cancelling navigation keeps the unsaved memory form intact", async ({ page
   await page.locator('.account-nav [data-go="내 계정"]').click();
   await expect(page).toHaveURL(/view=people-leave/);
   await expect(reason).toHaveValue("보존할 합성 초안");
+});
+
+test("the default sheet calculates a range, preserves a manual day count, and opens its print page", async ({ page }) => {
+  await page.goto("/?view=people-leave");
+  const workspace = page.locator("#leave-workspace");
+  const form = workspace.locator("[data-leave-sheet]");
+  await expect(workspace.locator("#leave-template")).toHaveValue("pdf");
+  await form.getByRole("radio", { name: "시차(0.125일)", exact: true }).check();
+  // Friday through Monday covers two working dates.
+  await form.locator('[name="start"]').fill("2030-04-05");
+  await form.locator('[name="end"]').fill("2030-04-08");
+  await expect(form.locator('[name="requestedDays"]')).toHaveValue("0.25");
+  await form.locator('[name="requestedDays"]').fill("0.375");
+  await form.locator('[name="reason"]').fill("합성 인쇄 확인");
+  await expect(form.locator('[name="requestedDays"]')).toHaveValue("0.375");
+  await expect(workspace.getByRole("button", { name: "결재 올리기" })).toBeDisabled();
+  const opening = page.waitForEvent("popup");
+  await workspace.getByRole("button", { name: "바로 인쇄" }).click();
+  const popup = await opening;
+  const sheet = popup.locator("[data-leave-sheet]");
+  await expect(sheet).toContainText("0.375");
+  await expect(sheet).toContainText("합성 인쇄 확인");
+  await expect(sheet).toContainText("☑ 시차(0.125일)");
+  await expect(sheet.locator(".leave-sheet-written")).not.toBeEmpty();
+  await expect(sheet.locator("footer")).not.toContainText("신청인");
+  await expect(sheet.locator("input,textarea,button")).toHaveCount(0);
+  await popup.close();
 });

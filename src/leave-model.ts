@@ -214,32 +214,73 @@ export function leaveCsvCell(value: unknown): string {
   if (/^[\s\uFEFF]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
   return '"' + text.replaceAll('"', '""') + '"';
 }
-export function renderLeavePrint(request: LeaveRequest, grant?: LeaveGrant, requests: readonly LeaveRequest[] = []): string {
-  const allocations = validateAllocations(request.allocations), amount = allocationUnits(allocations);
-  const sameGrant = grant && grant.userId === request.userId && (request.form.kind !== "annual" || request.form.grantId === grant.id) ? grant : undefined;
-  const relevantYears = new Set(allocations.map(row => +row.date.slice(0, 4)));
-  if (sameGrant) for (let year = +sameGrant.periodStart.slice(0, 4); year <= +sameGrant.periodEnd.slice(0, 4); year++) relevantYears.add(year);
-  const years = [...relevantYears].sort((a, b) => a - b);
-  const rows = years.flatMap(year => monthlyLeaveStatistics(sameGrant ? [sameGrant] : [], requests, request.userId, year));
-  const ledgerRequests = canonicalRequests(requests);
-  const currentInLedger = ledgerRequests.find(item => item.id === request.id);
-  // Current state supersedes a stale row supplied in a reloaded print view.
-  const printRequests = currentInLedger && currentInLedger.revision <= request.revision ? ledgerRequests.filter(item => item.id !== request.id).concat(request) : ledgerRequests;
-  const currentAccounted = currentInLedger && currentInLedger.revision > request.revision ? accounted(currentInLedger) : accounted(request) && !!currentInLedger;
-  if (currentInLedger && currentInLedger.revision <= request.revision && currentInLedger !== request) {
-    const refreshed = years.flatMap(year => monthlyLeaveStatistics(sameGrant ? [sameGrant] : [], printRequests, request.userId, year));
-    rows.splice(0, rows.length, ...refreshed);
+type LeaveSheetRequest = Pick<LeaveRequest, "id" | "userId" | "status" | "revision" | "allocations" | "sheetProjection"> & {
+  form: Pick<LeaveRequest["form"], "kind" | "grantId" | "appliedOn">;
+};
+
+export function leaveSheetProjection(
+  request: LeaveSheetRequest,
+  grant?: LeaveGrant,
+  requests: readonly LeaveRequest[] = [],
+  grants: readonly LeaveGrant[] = [],
+) {
+  const own = canonicalRequests(requests.filter(item => item.userId === request.userId));
+  const saved = own.find(item => item.id === request.id);
+  const current = saved && saved.revision > request.revision ? saved : request;
+  const frozen = current.sheetProjection ?? (saved?.revision === current.revision ? saved.sheetProjection : undefined);
+  if (frozen && current.status !== "draft" && current.status !== "rejected" && current.status !== "cancelled") {
+    const rows = frozen.months.map(row => ({ month: row.month, annualUnits: row.units }));
+    return {
+      totalUnits: frozen.totalUnits, remainingUnits: frozen.remainingUnits,
+      years: [...new Set(rows.map(row => Number(row.month.slice(0, 4))))],
+      rows, projectedUnits: rows.reduce((sum, row) => sum + row.annualUnits, 0),
+    };
   }
-  // The original form includes the current application once. It is a preview,
-  // never a second posting to confirmed usage or the opening ledger.
-  const addCurrent = request.form.kind === "annual" && !currentAccounted && request.status !== "cancelled";
+  const otherRequests = own.filter(item => item.id !== request.id);
+  const annual = current.form.kind === "annual";
+  const sameGrant = grant?.userId === current.userId && (!annual || !current.form.grantId || current.form.grantId === grant.id)
+    ? grant : undefined;
+
+  // An incomplete edit cannot change the projection until it describes a valid schedule.
+  let allocations: LeaveAllocation[] = [];
+  if (current.allocations.length) {
+    try { allocations = validateAllocations(current.allocations); }
+    catch { /* The editor reports schedule errors beside its date controls. */ }
+  }
+  const relevantYears = new Set(allocations.map(row => Number(row.date.slice(0, 4))));
+  if (sameGrant) {
+    for (let year = Number(sameGrant.periodStart.slice(0, 4)); year <= Number(sameGrant.periodEnd.slice(0, 4)); year++) relevantYears.add(year);
+  }
+  if (!relevantYears.size && isLeaveDate(current.form.appliedOn)) relevantYears.add(Number(current.form.appliedOn.slice(0, 4)));
+  const years = [...relevantYears].sort((a, b) => a - b);
+  const calendarGrants = sameGrant ? [...grants, sameGrant] : grants;
+  const rows = years.flatMap(year => monthlyLeaveStatistics(calendarGrants, otherRequests, current.userId, year))
+    .map(({ month, annualUnits }) => ({ month, annualUnits }));
+
+  // The ledger provides all other uses. The open request is represented exactly once,
+  // including when it is already approved or has subsequently been cancelled.
+  const addCurrent = annual && current.status !== "cancelled" && current.status !== "rejected";
+  let requestedUnits = 0;
   if (addCurrent) for (const allocation of allocations) {
     const row = rows.find(item => item.month === allocation.date.slice(0, 7));
     if (row) row.annualUnits += allocation.units;
+    requestedUnits += allocation.units;
   }
-  const projectedUnits = rows.reduce((sum, row) => sum + row.annualUnits, 0);
-  const balance = sameGrant ? leaveBalance(sameGrant, printRequests) : null;
-  const projectedAvailable = balance ? balance.availableUnits - (addCurrent ? amount : 0) : null;
+  const validPeriod = !annual || allocations.every(row => sameGrant && row.date >= sameGrant.periodStart && row.date <= sameGrant.periodEnd);
+  const balance = leaveBalance(sameGrant, otherRequests);
+  return {
+    totalUnits: balance?.totalUnits ?? null,
+    remainingUnits: balance && validPeriod && allocations.length === current.allocations.length ? balance.availableUnits - requestedUnits : null,
+    years,
+    rows,
+    projectedUnits: rows.reduce((sum, row) => sum + row.annualUnits, 0),
+  };
+}
+
+export function renderLeavePrint(request: LeaveRequest, grant?: LeaveGrant, requests: readonly LeaveRequest[] = [], grants: readonly LeaveGrant[] = []): string {
+  const allocations = validateAllocations(request.allocations), amount = allocationUnits(allocations);
+  const sameGrant = grant && grant.userId === request.userId && (request.form.kind !== "annual" || request.form.grantId === grant.id) ? grant : undefined;
+  const { years, rows, projectedUnits, totalUnits, remainingUnits: projectedAvailable } = leaveSheetProjection(request, sameGrant, requests, grants);
   const labelDays = (value: number | null) => value === null ? "담당자 부여 확인 필요" : `${formatLeaveDays(value)}일`;
   const selected = (kind: LeaveKind) => request.form.kind === kind ? "☑" : "☐";
   const annual = request.form.kind === "annual";
@@ -260,13 +301,13 @@ export function renderLeavePrint(request: LeaveRequest, grant?: LeaveGrant, requ
   const legacyTimes = allocations.some(row => row.startTime === undefined);
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>연차 사용 신청서</title>
-<style>@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{font:12px/1.5 sans-serif;color:#17211f;max-width:186mm;margin:16px auto;padding:0 8px}h1{text-align:center;font-size:25px;letter-spacing:4px;margin:12px 0}h2{font-size:14px;margin:14px 0 6px}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #444;padding:7px;vertical-align:top;overflow-wrap:anywhere}th{background:#f1f4f2}small{font-size:10px}.approvals{width:300px;margin-left:auto}.approvals td{height:54px}.approvals th{width:33.33%}.monthly{table-layout:fixed;font-size:10px}.monthly td,.monthly th{padding:5px 1px;text-align:center}.reason{white-space:pre-wrap;min-height:70px}.signature{text-align:right;margin-top:20px}.notice{border:1px solid #777;padding:8px}.server-approvals{font-size:10px}.server-approvals th{width:20%}@media print{body{margin:0;max-width:none;padding:0}button{display:none}tr{break-inside:avoid}th{print-color-adjust:exact}}</style></head>
+<style>@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{font:12px/1.5 sans-serif;color:#17211f;max-width:186mm;margin:16px auto;padding:0 8px}h1{text-align:center;font-size:25px;letter-spacing:4px;margin:12px 0}h2{font-size:14px;margin:14px 0 6px}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #444;padding:7px;vertical-align:top;overflow-wrap:anywhere}th{background:#f1f4f2}small{font-size:10px}.approvals{width:300px;margin-left:auto}.approvals td{height:54px}.approvals th{width:33.33%}.monthly{table-layout:fixed;font-size:10px}.monthly td,.monthly th{padding:5px 1px;text-align:center}.reason{white-space:pre-wrap;min-height:70px}.signature{text-align:center;margin-top:20px}.notice{border:1px solid #777;padding:8px}.server-approvals{font-size:10px}.server-approvals th{width:20%}@media print{body{margin:0;max-width:none;padding:0}button{display:none}tr{break-inside:avoid}th{print-color-adjust:exact}}</style></head>
 <body><h1>연차 사용 신청서</h1>
 <table class="approvals"><tr><th>작성자</th><th>부원장</th><th>원장</th></tr><tr><td aria-label="작성자 서명란"></td><td aria-label="부원장 결재란"></td><td aria-label="원장 결재란"></td></tr></table>
 <table><tr><th>소속</th><td>${escape(request.applicant.affiliation)}</td><th>직위</th><td>${escape(request.applicant.jobTitle)}</td></tr>
 <tr><th>성명</th><td>${escape(request.applicant.displayName)}</td><th>입사일</th><td>${escape(request.applicant.hiredOn)}</td></tr>
-<tr><th>총 연차</th><td>${labelDays(sameGrant?.totalUnits ?? null)}</td><th>신청 반영 잔여</th><td>${labelDays(projectedAvailable)}</td></tr>
-<tr><th>연차구분</th><td colspan="3">${annual && allocations.some(row => row.units === 4) ? "☑" : "☐"} 연차(1일·8시간)　${annual && allocations.some(row => row.units >= 2 && row.units < 4) ? "☑" : "☐"} 반차(0.5일·4시간)　${annual && allocations.some(row => row.units % 2 >= 1) ? "☑" : "☐"} 반반차(0.25일·2시간)<br>${annual && allocations.some(row => row.units % 1 === 0.5) ? "☑" : "☐"} 시간연차(1시간 단위)　${selected("sick")} 병가　${selected("family")} 경조휴가　${selected("other")} 기타</td></tr>
+<tr><th>총 연차</th><td>${labelDays(totalUnits)}</td><th>신청 반영 잔여</th><td>${labelDays(projectedAvailable)}</td></tr>
+<tr><th>연차구분</th><td colspan="3">${annual && allocations.some(row => row.units === 4) ? "☑" : "☐"} 연차(1일·8시간)　${annual && allocations.some(row => row.units >= 2 && row.units < 4) ? "☑" : "☐"} 반차(0.5일·4시간)　${annual && allocations.some(row => row.units % 2 >= 1) ? "☑" : "☐"} 반반차(0.25일·2시간)<br>${annual && allocations.some(row => row.units % 1 === 0.5) ? "☑" : "☐"} 시차(0.125일·1시간)　${selected("sick")} 병가　${selected("family")} 경조휴가　${selected("other")} 기타</td></tr>
 <tr><th>연차일시</th><td colspan="3">${escape(begin)} ${escape(startTime || "시각 미기재")} ~ ${escape(end)} ${escape(endTime || "시각 미기재")}</td></tr>
 <tr><th>신청일수</th><td colspan="3">${formatLeaveDuration(amount)}</td></tr>
 <tr><th>날짜별 시간대</th><td colspan="3">${segmentLines}${legacyTimes ? "<br><small>과거 내역의 시작·종료 시각은 기록된 값만 표시하며, 없는 시각을 자동으로 채우지 않습니다.</small>" : ""}</td></tr>
@@ -277,5 +318,5 @@ ${monthlyTables}<p data-print-annual-total-units="${projectedUnits}">신청 반�
 <p class="notice">원장 상태: ${escape(leaveApprovalStageLabel(request))} · ${annual && !sameGrant ? "확인된 연차 부여분이 없어 잔여를 확정하지 않았습니다." : ""} 확인된 근무 기준: 09:00~17:00, 1일 8시간, 오전 반차 09:00~13:00·오후 반차 13:00~17:00.</p>
 <h2>앱에 저장된 결재 기록</h2><table class="server-approvals"><tbody>${approvalRecords}</tbody></table>
 <p><small>위 기록은 서버가 반환한 작성·결재 내역입니다. 수기 서명란을 자동으로 채우지 않습니다.${request.approval?.stage === "legacy" || !request.approval ? " 이전 방식의 처리 내역을 부원장·원장의 결재 기록으로 바꾸어 표시하지 않습니다." : ""}</small></p>
-<div class="signature"><p>신청일: ${escape(request.form.appliedOn)}</p><p>신청인: ${escape(request.applicant.displayName)}　(서명:　　　　　　　　　)</p><p>교육원장 귀하</p></div></body></html>`;
+<div class="signature"><p>작성일자 ${escape(request.form.appliedOn)}</p><p>교육원장 귀하</p></div></body></html>`;
 }

@@ -93,7 +93,7 @@ for (const mobile of [false, true]) {
     await page.route(
       `${educationOrigin}/rest/v1/rpc/portal_leave_*`,
       async (route) => {
-        expect(route.request().url()).toContain("portal_leave_read_v2");
+        expect(route.request().url()).toContain("portal_leave_read_v3");
         const body = route.request().postDataJSON();
         expect(body.p_project_id).toBe(projects.first);
         expect(body.p_expected_actor_id).toBe(actors.a);
@@ -158,7 +158,7 @@ for (const mobile of [false, true]) {
     const hourly = page.locator("#leave-workspace"),
       trip = page.locator("#hr-workspace");
     await expect(hourly).toContainText("SYNTHETIC_LEAVE_EMPLOYEE");
-    await expect(hourly).toContainText("작성자 → 부원장 → 원장");
+    await expect(hourly.locator("#leave-template")).toHaveValue("pdf");
     await expect(trip).toHaveCount(0);
     expect(leaveReads.length).toBeGreaterThan(0);
     expect(hrReads).toEqual([]);
@@ -185,9 +185,13 @@ for (const mobile of [false, true]) {
     expect(commands).toEqual([]);
 
     await trip
-      .getByRole("combobox", { name: "직원 선택", exact: true })
+      .getByRole("combobox", { name: "성명", exact: true })
       .selectOption(actors.a);
-    await trip.getByRole("button", { name: "직원 추가", exact: true }).click();
+    const editor = trip.getByRole("region", { name: "출장 신청서 입력 표" });
+    const employeeRow = editor.locator("tbody tr").first();
+    await expect(employeeRow.locator("td").nth(0)).toHaveText(profile.department);
+    await expect(employeeRow.locator("td").nth(1)).toHaveText(profile.position);
+    await employeeRow.getByLabel(/여비 지급 대상 여부/).selectOption("false");
     await trip
       .getByLabel("출장내용", { exact: true })
       .fill("SYNTHETIC_TRIP_CONTENT");
@@ -210,7 +214,7 @@ for (const mobile of [false, true]) {
         name: profile.name,
         department: profile.department,
         position: profile.position,
-        eligible: true,
+        eligible: false,
       },
     ]);
     expect(commands[0].data.destination).toBe("SYNTHETIC_DESTINATION");

@@ -1,0 +1,201 @@
+.leave-sheet-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 auto 16px;
+}
+.leave-sheet-toolbar label {
+  display: grid;
+  gap: 5px;
+  max-width: 100%;
+  color: #344d55;
+  font-size: .85rem;
+  font-weight: 650;
+}
+.leave-sheet-toolbar select {
+  max-width: 100%;
+  min-height: 38px;
+  border: 1px solid #b3c7c5;
+  border-radius: 6px;
+  background: #fff;
+  color: #243d45;
+  padding: 6px 10px;
+  font: inherit;
+}
+.leave-sheet-actions {display: flex; flex-wrap: wrap; gap: 8px;}
+.leave-sheet, .leave-sheet * {box-sizing: border-box;}
+.leave-sheet {
+  width: 100%;
+  max-width: 870px;
+  min-width: 0;
+  margin-inline: auto;
+  padding: clamp(8px, 3.5vw, 42px);
+  background: #fff;
+  border: 1px solid #ccd6d5;
+  color: #171918;
+  font: 14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.leave-sheet-body {border: 1.4px solid #303130;}
+.leave-sheet table {width: 100%; table-layout: fixed; border-collapse: collapse; color: inherit; font: inherit; margin: 0;}
+.leave-sheet table th, .leave-sheet table td {
+  border: 1px solid #616461;
+  padding: 7px 5px;
+  background: #fff;
+  text-align: center;
+  vertical-align: middle;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.leave-sheet table th, .leave-sheet .leave-sheet-monthly td:last-child {background: #dadada;}
+.leave-sheet-body table tr > :first-child {border-left: 0;}
+.leave-sheet-body table tr > :last-child {border-right: 0;}
+.leave-sheet-body table tr:first-child > * {border-top: 0;}
+.leave-sheet-header {
+  display: grid;
+  grid-template-columns: 51% 49%;
+  align-items: stretch;
+  border-bottom: 1px solid #616461;
+}
+.leave-sheet .leave-sheet-header h2 {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 8px;
+  color: #181918;
+  font-size: clamp(19px, 2.6vw, 30px);
+  font-weight: 750;
+  letter-spacing: .07em;
+  text-align: center;
+}
+.leave-sheet .leave-sheet-signoff {height: 99px; border-left: 1px solid #616461;}
+.leave-sheet .leave-sheet-signoff th {font-size: .9em; font-weight: 650; padding: 4px 1px;}
+.leave-sheet-signoff .leave-sheet-seal {width: 10%;}
+.leave-sheet .leave-sheet-signoff td {height: 65px; border-bottom: 0;}
+.leave-sheet .leave-sheet-signoff .leave-sheet-seal {border-bottom: 0;}
+.leave-sheet-main col:nth-child(1) {width: 15.2%;}
+.leave-sheet-main col:nth-child(2) {width: 22%;}
+.leave-sheet-main col:nth-child(3) {width: 13.8%;}
+.leave-sheet-main col:nth-child(4) {width: 18.6%;}
+.leave-sheet-main col:nth-child(5) {width: 12.6%;}
+.leave-sheet-main col:nth-child(6) {width: 17.8%;}
+.leave-sheet-main td {height: 46px;}
+.leave-sheet input:not([type=radio]), .leave-sheet textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid #b5c9c5;
+  border-radius: 3px;
+  background: #fcfefd;
+  color: #213933;
+  font: inherit;
+  text-align: center;
+}
+.leave-sheet input:focus-visible, .leave-sheet textarea:focus-visible, .leave-sheet-toolbar select:focus-visible {
+  outline: 2px solid #1a7064;
+  outline-offset: 1px;
+}
+.leave-sheet .leave-sheet-choices {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  padding: 2px clamp(2px, 1.2vw, 14px);
+  text-align: left;
+}
+.leave-sheet .leave-sheet-choices label {
+  display: inline-flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  min-height: 24px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.leave-sheet .leave-sheet-choices input[type=radio] {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  margin: 0;
+  padding: 0;
+  background: white;
+  border: 1.25px solid #353a38;
+  border-radius: 0;
+}
+.leave-sheet .leave-sheet-choices input:checked {background: #203c34; box-shadow: inset 0 0 0 2px #fff;}
+.leave-sheet .leave-sheet-range {display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px;}
+.leave-sheet .leave-sheet-range label {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  color: inherit;
+  font-size: .88em;
+}
+.leave-sheet input[type=date] {cursor: pointer;}
+.leave-sheet .leave-sheet-range input, .leave-sheet .leave-sheet-written input {width: 10.5em; max-width: 100%; min-height: 32px;}
+.leave-sheet input[name=requestedDays] {width: 6em;}
+.leave-sheet-error {color: #9f3425; font-size: .85em;}
+.leave-sheet-error:empty {display: none;}
+.leave-sheet-reason {white-space: pre-wrap;}
+.leave-sheet-reason textarea {display: block; resize: vertical; min-height: 40px;}
+#leave-sheet-months {max-width: 100%; overflow-x: auto;}
+.leave-sheet .leave-sheet-monthly {min-width: 435px;}
+.leave-sheet .leave-sheet-monthly caption {
+  padding: 7px 4px;
+  background: #dadada;
+  border-bottom: 1px solid #616461;
+  font-weight: 700;
+  text-align: center;
+}
+.leave-sheet-monthly caption small {display: block; font-weight: 400;}
+.leave-sheet .leave-sheet-monthly td, .leave-sheet .leave-sheet-monthly th {padding: 7px 2px; font-size: .86em;}
+.leave-sheet .leave-sheet-monthly th {height: 44px;}
+.leave-sheet .leave-sheet-overall {margin: 0; padding: 7px; text-align: right; border-bottom: 1px solid #616461;}
+.leave-sheet .leave-sheet-contact th {width: 50%;}
+.leave-sheet-contact th small {font-weight: 400;}
+.leave-sheet-footer {padding: 17px 12px 12px; text-align: center;}
+.leave-sheet .leave-sheet-footer p {margin: 0; color: inherit; font: inherit;}
+.leave-sheet-written {margin: 18px 0 21px; text-align: center;}
+.leave-sheet-footer strong {display: block; text-align: left; font-size: 1.12em;}
+.leave-sheet-history h3 {margin: 20px 0 6px; font-size: 1em;}
+.leave-sheet-history table {font-size: .85em;}
+.leave-sheet-print {margin: 0; background: #f4f4f4;}
+.leave-sheet-print .leave-sheet {max-width: 210mm; margin: 0 auto; padding: 17mm; font-size: 10.5pt;}
+.leave-sheet-print .leave-sheet-choices {gap: 1px;}
+@media (max-width: 600px) {
+  .leave-sheet {padding: 6px; font-size: 12px;}
+  .leave-sheet-header {grid-template-columns: 46% 54%;}
+  .leave-sheet .leave-sheet-header h2 {font-size: 18px; letter-spacing: 0;}
+  .leave-sheet .leave-sheet-signoff {height: 65px;}
+  .leave-sheet .leave-sheet-signoff td {height: 42px;}
+  .leave-sheet table th, .leave-sheet table td {padding: 5px 2px;}
+  .leave-sheet input:not([type=radio]), .leave-sheet textarea {padding-inline: 2px;}
+  .leave-sheet input[name=hiredOn] {font-size: .85em;}
+}
+@media print {
+  @page {size: A4 portrait; margin: 17mm;}
+  .leave-sheet-print {background: white;}
+  .leave-sheet-print .leave-sheet {margin: 0; padding: 0; border: 0; max-width: none;}
+  .leave-sheet {print-color-adjust: exact; -webkit-print-color-adjust: exact;}
+  .leave-sheet-header, .leave-sheet tr, .leave-sheet-footer, .leave-sheet-history {break-inside: avoid;}
+  .leave-sheet table th, .leave-sheet table td {padding: 5px;}
+  .leave-sheet td {height: 12mm;}
+  .leave-sheet .leave-sheet-header h2 {font-size: 20pt;}
+  .leave-sheet .leave-sheet-signoff {height: 28mm;}
+  .leave-sheet .leave-sheet-signoff td {height: 20mm;}
+  .leave-sheet .leave-sheet-choices {padding: 3px 12px; line-height: 1.42;}
+  #leave-sheet-months {overflow: visible;}
+  .leave-sheet .leave-sheet-monthly {min-width: 0;}
+  .leave-sheet .leave-sheet-monthly caption {padding: 7px 2px;}
+  .leave-sheet-footer {padding: 8mm 4mm 4mm;}
+  .leave-sheet-written {margin: 9mm 0;}
+}

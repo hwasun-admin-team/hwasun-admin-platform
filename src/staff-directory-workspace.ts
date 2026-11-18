@@ -104,7 +104,7 @@ export class StaffDirectoryWorkspace {
       if (!this.current(generation, scope)) return;
       if (snapshot.projectId !== scope.projectId || snapshot.actorId !== scope.userId) throw new StaffDirectoryError("기관과 계정이 일치하는 응답을 확인하지 못했습니다.", false, true);
       this.snapshot = snapshot;
-      this.failed = false; this.message = pending.command.type === "archiveStaff" ? "직원 명부에서 삭제했습니다. 삭제함에서 이력과 복구를 확인할 수 있습니다." : pending.command.type === "restoreStaff" ? "직원 명부를 복구했습니다. 계정과 업무 권한은 자동 생성되지 않습니다." : "직원 기본정보 저장을 서버에서 확인했습니다.";
+      this.failed = false; this.message = pending.command.type === "archiveStaff" ? "직원 명부에서 삭제했습니다. 삭제함에서 이력과 복구를 확인할 수 있습니다." : pending.command.type === "restoreStaff" ? "직원 명부를 복구했습니다. 계정과 업무 권한은 자동 생성되지 않습니다." : pending.command.type === "linkStaffAccount" ? "직원 명부와 로그인 계정 연결을 확인했습니다." : "직원 기본정보 저장을 서버에서 확인했습니다.";
     } catch (error) {
       if (!this.current(generation, scope)) return;
       if (error instanceof StaffDirectoryError && error.denied) { this.clearPrivate(); this.failed = true; this.message = error.message; }
@@ -143,11 +143,26 @@ export class StaffDirectoryWorkspace {
     const rows = sortDirectoryRows(this.snapshot!.staff.filter(row => !!row.archivedAt === (this.mode === "trash") && (!query || [row.data.name, row.data.employeeNumber, row.data.email, row.data.phone].join(" ").toLocaleLowerCase("ko-KR").includes(query)) && (this.department === "all" || this.department === "unset" && !row.data.department || row.data.department === this.department) && (this.status === "all" || row.data.status === this.status)).map(row => ({ ...row, source: null })), this.order);
     return `<p class="sd-count">현재 기관 ${this.mode === "trash" ? "삭제함" : "직원 명부"} · 조회 결과 ${rows.length}명</p><div class="sd-table-scroll"><table><caption>${this.mode === "trash" ? "삭제한 내부 직원 기본정보" : "내부 직원 기본정보"}</caption><thead><tr><th scope="col">사원번호</th><th scope="col">성명</th><th scope="col">부서</th><th scope="col">직위·직급</th><th scope="col">입사일자</th><th scope="col">재직 상태</th><th scope="col">관리</th></tr></thead><tbody>${rows.length ? rows.map(row => `<tr${this.draft?.id === row.id ? ' class="sd-selected"' : ""}><td>${esc(row.data.employeeNumber)}</td><th scope="row">${esc(row.data.name)}</th><td>${esc(row.data.department || "미입력")}</td><td>${esc(row.data.position || "미입력")}</td><td>${esc(row.data.hireDate || "미입력")}</td><td>${statusNames[row.data.status]}</td><td><button type="button" data-sd-${this.mode === "trash" ? "restore" : "edit"}="${esc(row.id)}" ${this.locked() ? "disabled" : ""}>${this.mode === "trash" ? "복구" : "상세·수정"}</button></td></tr>`).join("") : `<tr><td colspan="7">${query || this.department !== "all" || this.status !== "all" ? "조건에 맞는 직원 정보가 없습니다." : this.mode === "trash" ? "삭제한 직원 명부가 없습니다." : "등록된 직원 정보가 없습니다."}</td></tr>`}</tbody></table></div>`;
   }
+  private accountLink(row: StaffRecord, disabled: boolean) {
+    const accounts = this.snapshot?.accounts;
+    if (row.accountUserId) {
+      const email = accounts?.find(account => account.userId === row.accountUserId)?.email;
+      return `<p>연결 계정 · ${esc(email ?? "현재 이용할 수 없는 계정")}</p>`;
+    }
+    if (!accounts || row.archivedAt || row.data.status === "inactive") return "";
+    const available = accounts.filter(account => !this.snapshot?.staff.some(staff => staff.accountUserId === account.userId));
+    return available.length ? `<form id="sd-link-form"><fieldset ${disabled ? "disabled" : ""}>
+      <legend>로그인 계정 연결</legend>
+      <label>연결할 계정<select name="accountUserId" required><option value="">계정 선택</option>
+      ${available.map(account => `<option value="${esc(account.userId)}">${esc(account.email)}</option>`).join("")}
+      </select></label><button type="submit">선택한 계정 연결</button>
+    </fieldset></form>` : "<p>연결할 수 있는 계정이 없습니다.</p>";
+  }
   private editor() {
     const draft = this.draft; if (!draft || this.pending) return "";
     const row = this.snapshot!.staff.find(item => item.id === draft.id), stale = !!row && row.revision !== draft.revision;
     const input = (key: keyof StaffData, label: string, type = "text", max = 120) => `<label>${label}<input id="sd-${key}" data-sd-field="${key}" type="${type}" value="${esc(draft.data[key] || "")}" maxlength="${max}" ${key === "employeeNumber" || key === "name" ? "required" : ""}></label>`;
-    return `<section class="sd-card sd-editor" aria-label="직원 기본정보 수정"><div class="sd-heading"><h2>${draft.revision ? "직원 기본정보 수정" : "직원 등록"}</h2><button type="button" id="sd-close" ${this.locked() ? "disabled" : ""}>편집 닫기</button></div>${row ? `<p>기록 버전 ${row.revision} · 원본 ${this.recordSource(row)}</p>` : '<p>새 직원 명부입니다. 로그인 계정과 권한은 별도로 관리합니다.</p>'}${stale ? '<p class="sd-warning" role="alert">다른 담당자가 이 정보를 변경했습니다. 작성 내용은 유지했습니다. 최신 저장값을 확인한 뒤 다시 수정하세요.</p>' : ""}<form id="sd-form"><fieldset ${this.locked() ? "disabled" : ""}><legend class="sd-visually-hidden">직원 기본정보</legend><div class="sd-form-grid">${input("employeeNumber", "사원번호", "text", 80)}${input("name", "성명")}${input("department", "부서")}${input("position", "직위·직급")}${input("hireDate", "입사일자", "date")}${input("email", "이메일", "email", 254)}${input("phone", "전화번호", "tel", 80)}<label>재직 상태<select id="sd-data-status" data-sd-field="status">${Object.entries(statusNames).map(([value, label]) => `<option value="${value}" ${draft.data.status === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="sd-wide">업무 메모<textarea id="sd-notes" data-sd-field="notes" maxlength="2000">${esc(draft.data.notes)}</textarea></label></div><p class="sd-help">확인한 기본정보만 입력하세요. 주민등록번호·계좌번호·비밀번호는 입력하지 않습니다. 직원 등록만으로 로그인 계정·결재 직책·접근 권한이 생기지 않습니다.</p><div class="sd-actions"><button type="submit" class="primary" ${stale ? "disabled" : ""}>기본정보 저장</button>${row ? '<button type="button" id="sd-reopen">최신 저장값으로 다시 열기</button><button type="button" id="sd-archive" class="sd-danger">직원 명부에서 삭제</button>' : ""}</div></fieldset></form></section>`;
+    return `<section class="sd-card sd-editor" aria-label="직원 기본정보 수정"><div class="sd-heading"><h2>${draft.revision ? "직원 기본정보 수정" : "직원 등록"}</h2><button type="button" id="sd-close" ${this.locked() ? "disabled" : ""}>편집 닫기</button></div>${row ? `<p>기록 버전 ${row.revision} · 원본 ${this.recordSource(row)}</p>` : '<p>새 직원 명부입니다. 로그인 계정과 권한은 별도로 관리합니다.</p>'}${stale ? '<p class="sd-warning" role="alert">다른 담당자가 이 정보를 변경했습니다. 작성 내용은 유지했습니다. 최신 저장값을 확인한 뒤 다시 수정하세요.</p>' : ""}<form id="sd-form"><fieldset ${this.locked() ? "disabled" : ""}><legend class="sd-visually-hidden">직원 기본정보</legend><div class="sd-form-grid">${input("employeeNumber", "사원번호", "text", 80)}${input("name", "성명")}${input("department", "부서")}${input("position", "직위·직급")}${input("hireDate", "입사일자", "date")}${input("email", "이메일", "email", 254)}${input("phone", "전화번호", "tel", 80)}<label>재직 상태<select id="sd-data-status" data-sd-field="status">${Object.entries(statusNames).map(([value, label]) => `<option value="${value}" ${draft.data.status === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="sd-wide">업무 메모<textarea id="sd-notes" data-sd-field="notes" maxlength="2000">${esc(draft.data.notes)}</textarea></label></div><p class="sd-help">확인한 기본정보만 입력하세요. 주민등록번호·계좌번호·비밀번호는 입력하지 않습니다. 직원 등록만으로 로그인 계정·결재 직책·접근 권한이 생기지 않습니다.</p><div class="sd-actions"><button type="submit" class="primary" ${stale ? "disabled" : ""}>기본정보 저장</button>${row ? '<button type="button" id="sd-reopen">최신 저장값으로 다시 열기</button><button type="button" id="sd-archive" class="sd-danger">직원 명부에서 삭제</button>' : ""}</div></fieldset></form>${row ? this.accountLink(row, stale || this.locked()) : ""}</section>`;
   }
   private lifecycleView() {
     const draft = this.lifecycle; if (!draft || this.pending) return "";
@@ -189,6 +204,16 @@ export class StaffDirectoryWorkspace {
       input.oninput = update; input.onchange = update;
     });
     const form = this.host.querySelector<HTMLFormElement>("#sd-form"); if (form) form.onsubmit = event => { event.preventDefault(); this.save(); };
+    const linkForm = this.host.querySelector<HTMLFormElement>("#sd-link-form");
+    if (linkForm) linkForm.onsubmit = event => {
+      event.preventDefault();
+      if (!this.snapshot || !this.draft || this.locked()) return;
+      const row = this.snapshot.staff.find(item => item.id === this.draft?.id);
+      const account = this.snapshot.accounts?.find(item => item.userId === new FormData(linkForm).get("accountUserId"));
+      if (!row || row.revision !== this.draft.revision || !account) return;
+      if (!window.confirm(`${row.data.name} (${row.data.employeeNumber}) 직원 기록을 ${account.email} 계정에 연결할까요? 연결하면 해당 계정의 연차 신청서에서 직원 정보를 사용합니다. 편집 중인 기본정보는 연결과 함께 저장되지 않습니다.`)) return;
+      void this.execute({ command: { type: "linkStaffAccount", id: row.id, expectedRevision: row.revision, accountUserId: account.userId }, requestId: crypto.randomUUID() });
+    };
     const reason = this.host.querySelector<HTMLInputElement>("#sd-reason"); if (reason) reason.oninput = () => { if (this.lifecycle && !this.busy && !this.pending) { this.lifecycle.reason = reason.value; this.draw(); } };
     const confirm = this.host.querySelector<HTMLInputElement>("#sd-confirm"); if (confirm) confirm.onchange = () => { if (this.lifecycle && !this.busy && !this.pending) { this.lifecycle.confirmed = confirm.checked; this.draw(); this.host?.querySelector<HTMLInputElement>("#sd-confirm")?.focus(); } };
   }
