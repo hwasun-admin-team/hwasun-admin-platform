@@ -40,7 +40,7 @@ import { SmartInventoryWorkspace } from "./smart-inventory-workspace";
 import { SmartInventoryController } from "./smart-inventory-controller";
 import { SupabaseSmartInventoryRepository } from "./smart-inventory-repository";
 import { BrowserReceiptOCR } from "./receipt-ocr";
-import { createInventoryEvidenceReader } from "./inventory-evidence-reader";
+import { createInventoryEvidenceReader, createInventoryRegionReader } from "./inventory-evidence-reader";
 import "./operations-education.css";
 import "./operations-inventory.css";
 import { FoundationIntake } from "./foundation-intake";
@@ -460,6 +460,8 @@ const inventoryOperations = new SmartInventoryWorkspace(operations, {
   accessReady: () => tab === "구매·물품" && connected && !loadingData && !isTeacherAccount() && !!currentPermissions()?.inventory.read,
   ocr: inventoryReceiptOCR,
   readEvidence: createInventoryEvidenceReader(inventoryReceiptOCR),
+  readEvidenceRegion: createInventoryRegionReader(inventoryReceiptOCR),
+  readEvidenceMetadata: (file, region, progress, signal) => inventoryReceiptOCR.recognizeMetadataRegion(file, region, progress, signal),
   permissions: currentPermissions,
   canUploadEvidence: () => !cloud?.accountAccess,
   uploadEvidence: async (file, operationId) => {

@@ -1,99 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { SmartInventoryPort, SmartInventoryWorkspace } from "../../src/smart-inventory-workspace";
-import type { InventoryCommand, InventoryReceipt, InventorySnapshot } from "../../src/smart-inventory-types";
-import type { InventoryReceiptPreview } from "../../src/inventory-receipt";
-import type { InventoryLabelInput } from "../../src/inventory-label-pdf";
-import type { OpsScope, OpsWorkspacePort, ReceiptOCRProgress } from "../../src/operations-types";
+import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
+import { openInventoryEvidence as setup } from "../document-support/open-inventory-evidence";
 import { syntheticStatementPdf, syntheticStatementXlsx } from "../document-support/inventory-evidence-fixtures";
 
 const project = "b1000000-0000-4000-8000-000000000001";
-const actor = "b2000000-0000-4000-8000-000000000001";
 const evidence = "b3000000-0000-4000-8000-000000000001";
 const otherProject = "b1000000-0000-4000-8000-000000000002";
 type Payload = { name: string; mimeType: string; buffer: Buffer };
-type EvidenceHarness = {
-  workspace: SmartInventoryWorkspace; service: SmartInventoryPort;
-  state: ReturnType<SmartInventoryPort["state"]>; snapshot: InventorySnapshot;
-  scope: OpsScope | null; access: boolean;
-  reads: string[]; previews: InventoryReceiptPreview[]; signals: AbortSignal[];
-  calls: { command: InventoryCommand; requestId: string }[];
-  uploads: { name: string; operationId: string; bytes: number[] }[];
-  pdfs: InventoryLabelInput[][]; ocrCalls: string[];
-  flags: { holdReader: boolean; uncertain: boolean; largePreview: boolean };
-  releases: (() => void)[]; emit(): void;
-};
-type EvidenceWindow = Window & { evidenceHarness: EvidenceHarness };
 const csv = (name = "synthetic.csv", item = "SYNTHETIC_CSV_ITEM"): Payload => ({
   name, mimeType: "text/csv",
   buffer: Buffer.from(`분류,물품명,규격,단위,수량,단가,취득일,거래처\n사무용품,${item},A4,개,2,750,2031-04-09,SYNTHETIC_CSV_VENDOR\n`),
 });
 const xlsx = (): Payload => ({ name: "synthetic.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(syntheticStatementXlsx()) });
 const png = (): Payload => ({ name: "synthetic.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3sAAAAASUVORK5CYII=", "base64") });
-
-async function setup(page: Page) {
-  await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
-  await page.route("**/inventory-evidence-harness", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><html lang='ko'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>합성 입고 증빙 검사</title></head><body style='margin:12px'></body></html>" }));
-  await page.goto("/inventory-evidence-harness");
-  await page.evaluate(async ({ project, actor, evidence }) => {
-    const workspacePath = "/src/smart-inventory-workspace.tsx", readerPath = "/src/inventory-evidence-reader.ts";
-    const { SmartInventoryWorkspace } = await import(/* @vite-ignore */ workspacePath);
-    const { createInventoryEvidenceReader } = await import(/* @vite-ignore */ readerPath);
-    const record = <D,>(id: string, data: D) => ({ id, data, revision: 1, updatedAt: "2031-04-09T01:00:00Z", updatedBy: actor });
-    const snapshot: InventorySnapshot = { contractVersion: "smart-inventory-1", projectId: project, actorId: actor, revision: 0, permissions: { read: true, write: true, recipients: false }, operations: { contractVersion: "operations-ledger-1", projectId: project, role: "operator", programs: [], learners: [], enrollments: [], items: [], purchases: [], movements: [] }, itemMetadata: [], recipients: [], transactions: [], events: [] };
-    const state: EvidenceHarness["state"] = { phase: "ready", snapshot: structuredClone(snapshot), busy: false, resolving: false, message: "합성 보호 원장", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null };
-    const fixture = { scope: { userId: actor, projectId: project }, access: true, snapshot, state, reads: [], previews: [], signals: [], calls: [], uploads: [], pdfs: [], ocrCalls: [], flags: { holdReader: false, uncertain: false, largePreview: false }, releases: [] } as unknown as EvidenceHarness;
-    const listeners = new Set<() => void>(), receipts = new Map<string, InventoryReceipt>();
-    let frozen: { command: InventoryCommand; requestId: string } | null = null;
-    const emit = fixture.emit = () => listeners.forEach(listener => listener());
-    const service: SmartInventoryPort = {
-      state: () => structuredClone(state), subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-      connect(scope) { fixture.scope = { ...scope }; snapshot.projectId = scope.projectId; snapshot.operations.projectId = scope.projectId; state.phase = "ready"; state.snapshot = structuredClone(snapshot); emit(); },
-      suspend() { state.phase = "loading"; state.snapshot = null; emit(); },
-      disconnect() { frozen = null; state.phase = "disconnected"; state.snapshot = null; state.pendingRequestId = null; state.mutationOutcome = "none"; emit(); },
-      pause() {}, resume() {}, async refresh() { state.phase = "ready"; state.snapshot = structuredClone(snapshot); emit(); return true; },
-      async resolve() { return null; },
-      async command(command, requestId = crypto.randomUUID()) {
-        fixture.calls.push({ command: structuredClone(command), requestId }); state.busy = true; emit();
-        if (command.type !== "receive") throw new Error("Synthetic intake fixture accepts only receive");
-        if (!receipts.has(requestId)) {
-          for (const line of command.lines) if (line.item) { snapshot.operations.items.push(record(line.itemId, line.item)); snapshot.itemMetadata.push({ itemId: line.itemId, category: line.category }); }
-          const purchase = record(command.id, { date: command.date, vendor: command.vendor, documentType: command.documentType, evidenceId: command.evidenceId, reference: command.reference, notes: command.notes, lines: command.lines.map(line => ({ itemId: line.itemId, quantity: line.quantity, unitPrice: line.unitPrice ?? 0 })) });
-          snapshot.operations.purchases.push(purchase); snapshot.transactions.push({ entity: "purchase", record: purchase, voided: false, priceKnown: command.lines.map(line => line.unitPrice !== null) }); snapshot.revision++;
-          receipts.set(requestId, { contractVersion: "smart-inventory-1", projectId: snapshot.projectId, actorId: actor, requestId, entity: "purchase", id: command.id, revision: 1, qrToken: null });
-        }
-        state.busy = false;
-        if (fixture.flags.uncertain) { fixture.flags.uncertain = false; frozen = { command: structuredClone(command), requestId }; state.phase = "unavailable"; state.snapshot = null; state.pendingRequestId = requestId; state.mutationOutcome = "uncertain"; state.message = "합성 저장 결과 미확인"; emit(); return false; }
-        frozen = null; state.phase = "ready"; state.snapshot = structuredClone(snapshot); state.lastReceipt = receipts.get(requestId)!; state.pendingRequestId = null; state.mutationOutcome = "saved"; emit(); return true;
-      },
-      async retry() { return frozen ? service.command(frozen.command, frozen.requestId) : false; },
-      get hasPendingWork() { return state.busy || !!state.pendingRequestId; },
-    };
-    const ocr = { async recognize(file: File) { fixture.ocrCalls.push(file.name); return { date: "2031-04-09", vendor: "SYNTHETIC_IMAGE_VENDOR", reference: "", rawText: "거래일: 2031-04-09\n상호: SYNTHETIC_IMAGE_VENDOR\n품명\t규격\t단위\t수량\t단가\nSYNTHETIC_IMAGE_ITEM\tA4\t개\t2\t1100", warnings: [], lines: [{ name: "SYNTHETIC_IMAGE_ITEM", spec: "A4", unit: "개", quantity: 2, unitPrice: 1100, raw: "합성 영상 판독 제안" }] }; } };
-    const read = createInventoryEvidenceReader(ocr);
-    const port: OpsWorkspacePort = { state: () => ({ phase: "disconnected", snapshot: null, busy: false, message: "Legacy path unused" }), subscribe: () => () => {}, execute: async () => false, refresh: async () => false };
-    const root = document.createElement("section"); root.id = "operations-inventory"; root.className = "smart-inventory"; document.body.replaceChildren(root);
-    const workspace = new SmartInventoryWorkspace(port, { smart: service, scope: () => fixture.scope, accessReady: () => fixture.access, ocr,
-      readEvidence: async (file: File, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => {
-        fixture.reads.push(file.name); if (signal) fixture.signals.push(signal);
-        let preview: InventoryReceiptPreview = await read(file, progress, signal);
-        if (fixture.flags.largePreview) { fixture.flags.largePreview = false; preview = { ...preview, lines: Array.from({ length: 101 }, (_, i) => ({ ...preview.lines[0], name: `SYNTHETIC_LARGE_${i}` })) }; }
-        fixture.previews.push(structuredClone(preview));
-        if (fixture.flags.holdReader) { fixture.flags.holdReader = false; await new Promise<void>(resolve => fixture.releases.push(resolve)); }
-        return preview;
-      },
-      canUploadEvidence: () => true,
-      uploadEvidence: async (file: File, operationId: string) => { fixture.uploads.push({ name: file.name, operationId, bytes: [...new Uint8Array(await file.arrayBuffer())] }); return evidence; },
-      downloadLabels: async (labels: InventoryLabelInput[]) => { fixture.pdfs.push(structuredClone(labels)); },
-      cameraFactory: () => ({ async start() {}, stop() {} }),
-    });
-    Object.assign(fixture, { workspace, service }); (window as unknown as EvidenceWindow).evidenceHarness = fixture; workspace.mount(root);
-  }, { project, actor, evidence });
-  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-stock");
-  await page.locator("#si-tab-receive").click();
-  await expect(page.locator("#si-evidence-dropzone")).toBeVisible();
-  await expect(page.locator("#oi-purchase-form")).toBeHidden();
-}
 
 async function drop(page: Page, files: Payload[]) {
   return page.evaluate(values => {
@@ -130,11 +49,14 @@ test("automatic preparation proposes editable categories and units while missing
   await waitForEvidence(page);
   const rows = page.locator(".si-receipt-line");
   await expect(rows).toHaveCount(2);
+  await rows.nth(0).locator(".si-receipt-toggle").click();
   await expect(rows.nth(0).getByRole("textbox", { name: "구분(분류)", exact: true })).toHaveValue("위생·청소용품");
+  await rows.nth(1).locator(".si-receipt-toggle").click();
   await expect(rows.nth(1).getByRole("textbox", { name: "구분(분류)", exact: true })).toHaveValue("기타");
   await expect(rows.nth(1).getByRole("textbox", { name: "단위", exact: true })).toHaveValue("개");
   await expect(rows.nth(1).getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("");
   await expect(rows.nth(1).getByRole("spinbutton", { name: "단가(선택)", exact: true })).toHaveValue("");
+  await rows.nth(0).locator(".si-receipt-toggle").click();
   await rows.nth(0).getByRole("textbox", { name: "구분(분류)", exact: true }).fill("기관 확인 분류");
   await expect(rows.nth(0).getByRole("textbox", { name: "구분(분류)", exact: true })).toHaveValue("기관 확인 분류");
   expect(await page.evaluate(() => { const h = (window as unknown as EvidenceWindow).evidenceHarness; return { commands: h.calls, uploads: h.uploads, labels: h.pdfs, originalQuantity: h.previews[0].lines[1].quantity }; })).toEqual({ commands: [], uploads: [], labels: [], originalQuantity: null });
@@ -201,6 +123,7 @@ test("reviewed worksheet preserves its original evidence and freezes one uncerta
   await page.screenshot({ path: test.info().outputPath("evidence-first-empty.png"), fullPage: true });
   const original = xlsx();
   await page.locator("#oi-receipt-file").setInputFiles([original, csv()]); await waitForEvidence(page);
+  await page.locator(".si-receipt-toggle").first().click();
   await bodyField(page, "구분(분류)").fill("사무용품");
   await page.getByRole("spinbutton", { name: "수량", exact: true }).fill("3");
   await page.evaluate(() => { (window as unknown as EvidenceWindow).evidenceHarness.flags.uncertain = true; });
@@ -269,4 +192,45 @@ test("invalid formats, file budgets and oversized proposals produce explicit err
   await waitForEvidence(page); expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.workspace.ui.message)).toMatch(/100/);
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.workspace.ui.receive.lines.some(row => row.name.startsWith("SYNTHETIC_LARGE_")))).toBe(false);
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
+});
+
+test("editable receipt cells compare against the original line amount before stock confirmation", async ({ page }) => {
+  await setup(page);
+  await page.locator("#oi-receipt-file").setInputFiles(xlsx());
+  await waitForEvidence(page);
+  const row = page.locator(".si-receipt-summary-row").first();
+  await expect(page.locator(".si-receipt-expanded-row")).toHaveCount(0);
+  await expect(row.locator(".si-sheet-total small")).toHaveText("원문 2,500원");
+  const quantity = row.getByRole("spinbutton", { name: "수량", exact: true });
+  const price = row.getByRole("spinbutton", { name: "단가(선택)", exact: true });
+  await row.getByRole("textbox", { name: "물품명", exact: true }).fill("수정한 합성 품목");
+  await quantity.fill("3");
+  await expect(row.locator(".si-sheet-total strong")).toHaveText("3,750원");
+  await expect(row.locator(".si-sheet-difference")).toContainText("1,250원");
+  await price.fill("");
+  await expect(row.locator(".si-sheet-total strong")).toHaveText("계산 대기");
+  await price.fill("0");
+  await expect(row.locator(".si-sheet-total strong")).toHaveText("0원");
+  await quantity.fill("0");
+  await expect(quantity).toHaveAttribute("aria-invalid", "true");
+  await expect(row.locator(".si-sheet-total strong")).toHaveText("계산 대기");
+  await quantity.fill("");
+  await expect(row.locator(".si-sheet-total")).toContainText("원문 2,500원");
+  const fits = await page.locator(".si-receipt-table-wrap").evaluate(element => element.scrollWidth <= element.clientWidth + 1);
+  expect(fits).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
+});
+
+test("validation opens the missing category in the correct collapsed row", async ({ page }) => {
+  await setup(page);
+  await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
+  await page.locator("#oi-purchase-date").fill("2031-04-09");
+  await bodyField(page, "물품명").fill("합성 검수 품목");
+  const line = page.locator(".si-receipt-line").first();
+  await expect(line.locator(".si-receipt-toggle")).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "확인할 칸으로" }).click();
+  await expect(line.getByRole("textbox", { name: "구분(분류)", exact: true })).toBeFocused();
+  await line.getByRole("textbox", { name: "구분(분류)", exact: true }).fill("교구");
+  await page.getByRole("button", { name: "확인할 칸으로" }).click();
+  await expect(line.getByLabel("수량", { exact: true })).toBeFocused();
 });
