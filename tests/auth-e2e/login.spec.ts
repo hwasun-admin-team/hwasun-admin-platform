@@ -1,4 +1,5 @@
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
+import { replyRolePageRead } from "../role-page-fixture";
 import { test, expect, type Page } from "@playwright/test";
 import { accessCategories, type AccessAdmin, type AccessEntry, type AccessPermissions } from "../../src/account-access-types";
 const origin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
@@ -6,6 +7,10 @@ const ids = {
   a: "00000000-0000-4000-8000-000000000001",
   b: "00000000-0000-4000-8000-000000000002",
   n: "00000000-0000-4000-8000-000000000003",
+};
+const projects = {
+  a: { one: "10000000-0000-4000-8000-000000000001", two: "10000000-0000-4000-8000-000000000002" },
+  b: { one: "20000000-0000-4000-8000-000000000001", two: "20000000-0000-4000-8000-000000000002" },
 };
 function user(name: keyof typeof ids) {
   return {
@@ -75,6 +80,13 @@ async function mock(
       return ok(session(active));
     }
     if (path === "/auth/v1/user") return ok(user(active));
+    if (path === "/rest/v1/rpc/portal_role_page_read") {
+      const projectId = route.request().postDataJSON().p_project_id;
+      if (active === "n" || !Object.values(projects[active]).includes(projectId)) {
+        return ok({ code: "42501", message: "Project membership required" }, 403);
+      }
+      return replyRolePageRead(route, { actorId: ids[active], projectId });
+    }
     if (path === "/rest/v1/rpc/portal_account_entry") {
       const body = route.request().postDataJSON();
       const token = route.request().headers().authorization?.replace(/^Bearer /i, "");
@@ -102,16 +114,17 @@ async function mock(
         active === "n"
           ? []
           : [
-              { project_id: `${active}-one`, role: "developer" },
-              { project_id: `${active}-two`, role: "reviewer" },
+              { project_id: projects[active].one, role: "developer" },
+              { project_id: projects[active].two, role: "reviewer" },
             ],
       );
     if (path === "/rest/v1/portal_projects") {
       // Match the repository's PostgREST id=in.(membership IDs) filter.
       const requestedIds = (url.searchParams.get("id") || "").slice(4, -1).split(",");
+      if (active === "n") return ok([]);
       return ok([
-        { id: `${active}-one`, name: `${active.toUpperCase()} 첫 프로젝트` },
-        { id: `${active}-two`, name: `${active.toUpperCase()} 둘째 프로젝트` },
+        { id: projects[active].one, name: `${active.toUpperCase()} 첫 프로젝트` },
+        { id: projects[active].two, name: `${active.toUpperCase()} 둘째 프로젝트` },
       ].filter(project => requestedIds.includes(project.id)));
     }
     if (path === "/rest/v1/portal_tasks") {
@@ -124,7 +137,7 @@ async function mock(
       return ok([
         {
           id: `${captured}-task`,
-          title: `${project} 전용 작업`,
+          title: `${captured}-${captured !== "n" && projects[captured].one === project ? "one" : "two"} 전용 작업`,
           phase: "개발",
           owner: ids[captured],
           status: "접수",
@@ -139,7 +152,7 @@ async function mock(
       return ok([
         {
           id: "feedback-fixture",
-          project_id: "a-one",
+          project_id: projects.a.one,
           author_id: ids.a,
           page: "lesson",
           version: "sample-0.2",
@@ -239,6 +252,14 @@ for (const scenario of [
 ] as const) {
   test(`mock verified ${scenario.name} login selects its home and denies other role URLs`, async ({ page }) => {
     const api = await mock(page);
+    // These developer memberships have a dashboard presentation role but no ledger grants.
+    for (const rpc of ["portal_operations_read", "portal_leave_read_v2"]) {
+      await page.route(`${origin}/rest/v1/rpc/${rpc}`, route => {
+        expect(route.request().method()).toBe("POST");
+        expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_project_id: projects.a.one });
+        return route.fulfill({ status: 403, json: { code: "42501", message: "No ledger grant" } });
+      });
+    }
     let verifiedUserReads = 0;
     // The token fixture still has empty app_metadata. Only the intercepted
     // getUser response supplies this synthetic, project-scoped business role.
@@ -248,7 +269,7 @@ for (const scenario of [
         contentType: "application/json",
         body: JSON.stringify({
           ...user("a"),
-          app_metadata: { hwasun_admin_roles: { "a-one": scenario.assignment } },
+          app_metadata: { hwasun_admin_roles: { [projects.a.one]: scenario.assignment } },
         }),
       });
     });
@@ -256,7 +277,7 @@ for (const scenario of [
     // its independent development membership remains developer in all cases.
     await page.route(`${origin}/rest/v1/portal_memberships**`, route => route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify([{ project_id: "a-one", role: "developer" }]),
+      body: JSON.stringify([{ project_id: projects.a.one, role: "developer" }]),
     }));
     await page.goto("/?view=account");
     await login(page, "a@example.invalid");
@@ -284,7 +305,7 @@ for (const scenario of [
 
     await revealAccount(page);
     await expect(page.locator(".auth-panel")).toContainText("현재 프로젝트 역할: 개발 담당자");
-    await expect(page.getByLabel("프로젝트 선택")).toHaveValue("a-one");
+    await expect(page.getByLabel("프로젝트 선택")).toHaveValue(projects.a.one);
     expect(api.unexpected).toEqual([]);
   });
 }
@@ -299,12 +320,12 @@ test("mock login errors, membership-based project switching, logout and account 
   await expect(page.getByLabel("비밀번호", { exact: true })).toHaveValue("");
   await login(page, "a@example.invalid");
   await expect(page.getByLabel("프로젝트 선택")).toBeVisible();
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   await goTo(page, "작업 보드");
   await expect(
     page.getByRole("heading", { name: "a-one 전용 작업" }),
   ).toBeVisible();
-  await chooseProject(page, "a-two");
+  await chooseProject(page, projects.a.two);
   await expect(
     page.getByRole("heading", { name: "a-two 전용 작업" }),
   ).toBeVisible();
@@ -318,7 +339,7 @@ test("mock login errors, membership-based project switching, logout and account 
   await expect(
     page.getByLabel("프로젝트 선택").locator("option"),
   ).not.toContainText(["A 첫 프로젝트"]);
-  await chooseProject(page, "b-one");
+  await chooseProject(page, projects.b.one);
   await goTo(page, "작업 보드");
   await expect(
     page.getByRole("heading", { name: "b-one 전용 작업" }),
@@ -349,7 +370,7 @@ test("mock late query cannot restore old user data after logout", async ({
   const api = await mock(page);
   await page.goto("/?view=account");
   await login(page, "a@example.invalid");
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   await goTo(page, "작업 보드");
   await expect(page.getByText("a-one 전용 작업")).toBeVisible();
   api.hold();
@@ -368,7 +389,7 @@ test("mock logout failure clears rendered data and offers retry", async ({
   const api = await mock(page);
   await page.goto("/?view=account");
   await login(page, "a@example.invalid");
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   await goTo(page, "작업 보드");
   await expect(page.getByText("a-one 전용 작업")).toBeVisible();
   api.failLogout();
@@ -388,7 +409,7 @@ test("mock session ended in another tab removes the first tab data", async ({
   await mock(page);
   await page.goto("/?view=account");
   await login(page, "a@example.invalid");
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   await goTo(page, "작업 보드");
   await expect(page.getByText("a-one 전용 작업")).toBeVisible();
   const second = await context.newPage();
@@ -426,7 +447,7 @@ for (const failure of ["service", "network"] as const)
     await expect(page.locator(".work")).toHaveCount(0);
     api.recoverMembership();
     await page.locator("#reload-data,#refresh-shared").click();
-    await chooseProject(page, "a-one");
+    await chooseProject(page, projects.a.one);
     await goTo(page, "작업 보드");
     await expect(page.getByText("a-one 전용 작업")).toBeVisible();
     expect(api.unexpected).toEqual([]);
@@ -438,7 +459,7 @@ test("mock reviews append after confirmed success but reuse UUID for an uncertai
   const api = await mock(page, undefined, true);
   await page.goto("/?view=account");
   await login(page, "a@example.invalid");
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   await goTo(page, "제안·검수");
   const card = page.locator("article").filter({
     has: page.getByRole("heading", { name: "반복 검수 가상 의견" }),
@@ -530,7 +551,7 @@ for (const mobile of [false, true]) {
       expect(body.data ?? {}).toEqual({ onboarding_profile: { schemaVersion: 1, name: "합성 가입자", phone: "01000000000", kind: "instructor", institutionCode: "hwasun" } });
       expect(
         new URL(route.request().url()).searchParams.get("redirect_to"),
-      ).toBe("http://127.0.0.1:4181/");
+      ).toBe(new URL("/", page.url()).href);
       await new Promise((resolve) => setTimeout(resolve, 100));
       if (outcome === "network") return route.abort();
       return route.fulfill({
@@ -653,7 +674,7 @@ test("mock expired stored session cannot restore private data when refresh fails
   await mock(page);
   await page.goto("/?view=account");
   await login(page, "a@example.invalid");
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   await goTo(page, "작업 보드");
   await expect(
     page.getByRole("heading", { name: "a-one 전용 작업" }),
@@ -691,7 +712,7 @@ test("mock expired stored session cannot restore private data when refresh fails
   );
   await expect(page.locator("#project-select")).toHaveCount(0);
   await login(page, "b@example.invalid");
-  await chooseProject(page, "b-one");
+  await chooseProject(page, projects.b.one);
   await goTo(page, "작업 보드");
   await goTo(page, "작업 보드");
   await expect(
@@ -786,7 +807,7 @@ for (const outcome of [
     await mock(page, undefined, true);
     await page.goto("/?view=account");
     await login(page, "a@example.invalid");
-    await chooseProject(page, "a-one");
+    await chooseProject(page, projects.a.one);
     await goTo(page, "제안·검수");
     await expect(
       page.getByRole("heading", { name: "반복 검수 가상 의견" }),
@@ -804,7 +825,7 @@ for (const outcome of [
       );
     if (outcome === "revoked-current")
       await page.route(`${origin}/rest/v1/portal_memberships**`, (route) =>
-        route.fulfill({ json: [{ project_id: "a-two", role: "developer" }] }),
+        route.fulfill({ json: [{ project_id: projects.a.two, role: "developer" }] }),
       );
     if (outcome === "project-denied")
       await page.route(`${origin}/rest/v1/portal_projects**`, (route) =>
@@ -929,7 +950,7 @@ test("task CAS conflict preserves draft until explicit latest-version review and
   });
   await page.goto("/?view=account");
   await login(page, "a@example.invalid");
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   await goTo(page, "로드맵");
   await page.locator("[data-open-task='a-task']").click();
   const form = page.locator("form[data-task='a-task']");
@@ -1092,7 +1113,7 @@ test("mock shared refresh is visible, single-flight and preserves unsaved task r
   const api = await mock(page);
   await page.goto("/?view=account");
   await login(page, "a@example.invalid");
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   await goTo(page, "로드맵");
   await expect(page.locator(".sync-strip")).toContainText(
     "실시간 자동 동기화가 아닙니다",
@@ -1118,7 +1139,7 @@ test("mock offline refresh quarantines drafts until same account and project rev
   const api = await mock(page);
   await page.goto("/?view=account");
   await login(page, "a@example.invalid");
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   await goTo(page, "로드맵");
   await page.locator('[data-open-task="a-task"]').click();
   await page
@@ -1148,7 +1169,7 @@ test("mock initial delayed cloud route never displays demo tasks", async ({
   const api = await mock(page);
   await page.goto("/?view=account");
   await login(page, "a@example.invalid");
-  await chooseProject(page, "a-one");
+  await chooseProject(page, projects.a.one);
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -1186,7 +1207,7 @@ for (const mobile of [false, true]) {
     await expect(page.getByRole('heading', { name: '관리자 전용 화면' })).toBeVisible();
     await page.goto('/?view=account');
     await login(page, 'a@example.invalid');
-    await chooseProject(page, 'a-one');
+    await chooseProject(page, projects.a.one);
     await goTo(page, '작업 보드');
     await expect(page.locator('.auth-panel')).toHaveCount(0);
     await expect(page.locator('.account-nav [data-go="프로젝트 권한 안내"]')).toHaveCount(0);
@@ -1215,6 +1236,8 @@ test('verified coordinator loads checked account management for its current proj
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ id: projectId, name: 'SCOPED_OPERATOR_PROJECT' }]) });
   });
   await page.route(`${origin}/rest/v1/portal_tasks*`, route => route.fulfill({ contentType: 'application/json', body: '[]' }));
+  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read`, route =>
+    replyRolePageRead(route, { actorId: ids.a, projectId, role: "operator", canManage: true }));
   // Foundation operator status is independently checked, not inferred from a legacy role.
   await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
     expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_include_signups: true });
@@ -1246,7 +1269,7 @@ test('verified coordinator loads checked account management for its current proj
   await login(page, 'a@example.invalid');
   await chooseProject(page, projectId);
   await expect(page.locator('#project-select option')).toHaveCount(2);
-  await expect(page.locator('#project-select option[value="a-two"]')).toHaveCount(0);
+  await expect(page.locator(`#project-select option[value="${projects.a.two}"]`)).toHaveCount(0);
   await page.locator('.account-nav [data-go="프로젝트 권한 안내"]').click();
   await expect(page.getByRole('heading', {name:'계정 및 권한',exact:true})).toBeVisible();
   await expect(page.getByRole('button', {name:'직원 계정 권한 등록',exact:true})).toBeEnabled();
@@ -1262,7 +1285,7 @@ test('mobile destination survives an asynchronous shared-data rerender', async (
   const api = await mock(page);
   await page.goto('/?view=account');
   await login(page, 'a@example.invalid');
-  await chooseProject(page, 'a-one');
+  await chooseProject(page, projects.a.one);
   await goTo(page, '로드맵');
   await expect(page.locator('#refresh-shared')).toBeEnabled();
   api.hold();
@@ -1281,7 +1304,7 @@ test("screen navigation input survives an authenticated project refresh without 
   const api = await mock(page);
   await page.goto('/?view=account');
   await login(page, 'a@example.invalid');
-  await chooseProject(page, 'a-one');
+  await chooseProject(page, projects.a.one);
   await goTo(page, '작업 보드');
   await expect(page.getByRole('heading', {name:'a-one 전용 작업'})).toBeVisible();
   await revealAccount(page);
@@ -1293,7 +1316,7 @@ test("screen navigation input survives an authenticated project refresh without 
   let held = false;
   let accountHeld = false;
   await page.route(`${origin}/rest/v1/portal_tasks**`, async route => {
-    expect(new URL(route.request().url()).searchParams.get('project_id')).toBe('eq.a-one');
+    expect(new URL(route.request().url()).searchParams.get('project_id')).toBe(`eq.${projects.a.one}`);
     held = true;
     await gate;
     await route.fallback();
@@ -1318,7 +1341,7 @@ test("screen navigation input survives an authenticated project refresh without 
     await expect(search).toBeFocused();
     releaseAccount?.();
     await expect(page.locator('#ae-refresh')).toBeEnabled();
-    await expect(page.locator('#project-select')).toHaveValue('a-one');
+    await expect(page.locator('#project-select')).toHaveValue(projects.a.one);
     await expect(search).toHaveValue('작업 보드');
     await expect(search).toBeFocused();
     await expect(page.locator('#admin-search-results [data-search-page]').first()).toHaveAttribute('data-search-page', '작업 보드');
