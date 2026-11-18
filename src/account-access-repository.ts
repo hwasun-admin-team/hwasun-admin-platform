@@ -33,7 +33,7 @@ export async function fetchSignupAwareAccess(client: SupabaseClient, name: Signu
 
 type Context = { userId: string; projectId: string | null; generation: number };
 /** A fresh getUser check surrounds every RPC; no claims or UI role select grant authority. */
-class VerifiedAccessRPC {
+export class VerifiedAccessRPC {
   private generation = 0;
   private selected: { userId: string; projectId: string | null } | null = null;
   private actor: string | null = null;

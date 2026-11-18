@@ -1,0 +1,108 @@
+import type { AccessAccount } from "./account-access-types";
+import { rolePageRoleLabels, type RolePageAccessPort, type RolePageAccessSnapshot, type RolePageAssignment, type StaffPageRole } from "./role-page-access-types";
+
+type Choice = StaffPageRole | null;
+type Draft = { role: Choice; revision: number; accountRevision: number };
+const choices = ["education", "admin", "staff"] as const;
+const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** Edits the menu role for an existing account independently of its data permissions. */
+export class IndividualPageRoles {
+  private drafts = new Map<string, Draft>();
+  private pending: { id: string; userId: string } | null = null;
+  private identity = "";
+
+  constructor(private readonly port: RolePageAccessPort, private readonly scope: () => { userId: string; projectId: string } | null, private readonly repaint: () => void) {
+    const initial = port.state().scope;
+    this.identity = initial ? initial.userId + ":" + initial.projectId : "";
+    port.subscribe(() => {
+      const state = port.state(), current = state.scope ? state.scope.userId + ":" + state.scope.projectId : "";
+      if (current !== this.identity || state.phase === "denied" || state.phase === "disconnected" || state.snapshot && !state.snapshot.canManage) this.reset();
+      this.identity = current;
+      repaint();
+    });
+  }
+  get dirty() { return this.drafts.size > 0 || !!this.pending; }
+  get saving() { return !!this.pending && this.port.state().busy; }
+  reset() { this.drafts.clear(); this.pending = null; }
+  snapshot(): RolePageAccessSnapshot | null {
+    const expected = this.scope(), state = this.port.state(), snap = state.snapshot;
+    return expected && state.phase === "ready" && snap?.canManage && snap.assignments &&
+      state.scope?.projectId === expected.projectId && state.scope?.userId === expected.userId &&
+      snap.projectId === expected.projectId && snap.actorId === expected.userId ? snap : null;
+  }
+  notice() {
+    const state = this.port.state();
+    const retry = this.pending && state.pendingRequestId === this.pending.id && state.mutationOutcome === "uncertain"
+      ? '<button type="button" id="aa-role-retry">같은 배정 요청으로 결과 확인</button>' : "";
+    return `<p id="aa-role-notice" role="status">${escape(state.message)}</p>${retry}`;
+  }
+  cell(account: AccessAccount, row: RolePageAssignment | undefined, snap: RolePageAccessSnapshot | null) {
+    if (!row || !snap) return '<small>페이지 역할 미확인</small>';
+    const title = `<strong>${rolePageRoleLabels[row.role]}</strong><small>${row.source === "assigned" ? "직접 배정" : "기본 역할"}</small>`;
+    if (!row.canAssign || account.kind !== "staff" || account.status !== "active" || row.accountRevision !== account.revision) return title;
+    const original = row.source === "assigned" ? row.role : null;
+    const id = escape(account.userId), name = escape(account.name);
+    const draft = this.drafts.get(account.userId), value = draft ? draft.role : original;
+    const stale = !!draft && (draft.revision !== snap.revision || draft.accountRevision !== row.accountRevision);
+    const state = this.port.state(), locked = state.busy || state.mutationOutcome === "uncertain";
+    const options = choices.map(role => `<option value="${role}" ${role === value ? "selected" : ""}>${rolePageRoleLabels[role]}</option>`).join("");
+    const hint = stale ? "<small>최신 상태가 변경되었습니다. 다시 선택하세요.</small>" : draft ? "<small>저장 전 변경</small>" : "";
+    return `${title}<form class="aa-role-choice" data-aa-role-form="${id}">
+      <label for="aa-role-${id}">배정할 페이지 역할<select id="aa-role-${id}" data-aa-page-role="${id}" aria-label="${name} 페이지 역할" ${locked || stale ? "disabled" : ""}>
+        <option value="" ${value === null ? "selected" : ""}>기본 역할 사용</option>${options}</select></label>
+      ${hint}<button type="submit" data-aa-save-page-role="${id}" ${locked || !draft || stale ? "disabled" : ""}>페이지 역할 저장</button>
+      ${draft ? `<button type="button" data-aa-role-reset="${id}" ${locked ? "disabled" : ""}>변경 취소</button>` : ""}</form>`;
+  }
+  bind(root: HTMLElement, accounts: readonly AccessAccount[]) {
+    const snap = this.snapshot(), rows = new Map(snap?.assignments?.map(row => [row.userId, row]));
+    const activeAccounts = new Map(accounts.filter(a => a.kind === "staff" && a.status === "active").map(a => [a.userId, a.revision]));
+    if (snap) for (const id of this.drafts.keys()) {
+      if (!activeAccounts.has(id) || !rows.get(id)?.canAssign) this.drafts.delete(id);
+    }
+    const editable = (element: HTMLElement, id: string) => {
+      const row = rows.get(id), current = this.snapshot(), state = this.port.state();
+      if (!row?.canAssign || !root.isConnected || !root.contains(element) || !current || current.revision !== snap?.revision || current.actorId !== snap.actorId || current.projectId !== snap.projectId ||
+        current.assignments?.find(person => person.userId === id)?.accountRevision !== row.accountRevision ||
+        activeAccounts.get(id) !== row.accountRevision || state.busy || state.mutationOutcome === "uncertain") return null;
+      return { row, snap: current };
+    };
+    root.querySelectorAll<HTMLSelectElement>("[data-aa-page-role]").forEach(input => {
+      input.onchange = () => {
+        const id = input.dataset.aaPageRole!, info = editable(input, id);
+        if (!info || input.disabled) { this.repaint(); return; }
+        const role = input.value || null;
+        if (role !== null && !choices.some(option => option === role)) return;
+        if (role === (info.row.source === "assigned" ? info.row.role : null)) this.drafts.delete(id);
+        else this.drafts.set(id, { role: role as Choice, revision: info.snap.revision, accountRevision: info.row.accountRevision });
+        this.repaint();
+      };
+    });
+    root.querySelectorAll<HTMLButtonElement>("[data-aa-role-reset]").forEach(button => {
+      button.onclick = () => { if (root.contains(button) && !button.disabled) { this.drafts.delete(button.dataset.aaRoleReset!); this.repaint(); } };
+    });
+    root.querySelectorAll<HTMLFormElement>("[data-aa-role-form]").forEach(form => {
+      form.onsubmit = event => {
+        event.preventDefault();
+        const id = form.dataset.aaRoleForm!, info = editable(form, id), draft = this.drafts.get(id);
+        if (!info || !draft || info.snap.revision !== draft.revision || draft.accountRevision !== info.row.accountRevision || this.pending) return;
+        const request = { id: crypto.randomUUID(), userId: id };
+        this.pending = request;
+        const result = this.port.save({ type: "assignPageRole", userId: id, role: draft.role, expectedRevision: draft.revision, expectedAccountRevision: draft.accountRevision }, request.id);
+        void this.settled(request, result);
+      };
+    });
+    const retry = root.querySelector<HTMLButtonElement>("#aa-role-retry");
+    if (retry) retry.onclick = () => {
+      const req = this.pending, state = this.port.state();
+      if (root.contains(retry) && req && req.id === state.pendingRequestId && state.mutationOutcome === "uncertain" && !state.busy) void this.settled(req, this.port.retry());
+    };
+  }
+  private async settled(request: { id: string; userId: string }, result: Promise<boolean>) {
+    const ok = await result;
+    if (this.pending !== request) return;
+    if (ok) this.drafts.delete(request.userId);
+    if (this.port.state().mutationOutcome !== "uncertain") this.pending = null;
+    this.repaint();
+  }
+}

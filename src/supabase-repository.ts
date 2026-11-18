@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { PortalRepository } from "./repository";
+import { sharedPortalTables, type SharedPortalTable, type PortalRepository } from "./repository";
 import type { Command } from "./commands";
+import type { OpsScope } from "./operations-types";
 import type { State } from "./model";
 import { resolveBusinessAccess, type BusinessAccess } from "./business-access";
 import { fetchSignupAwareAccess } from "./account-access-repository";
@@ -140,7 +141,7 @@ export class SupabaseRepository implements PortalRepository {
     this.businessAccess = project.mode === "instructor" ? { role: "instructor" } : { role: "staff", staffFocus: project.permissions.programs.read || project.permissions.learners.read ? "education" : "finance" };
     return { schemaVersion: 1, tasks: [], feedback: [], decisions: [] };
   }
-  async load(): Promise<State> {
+  async load(projectTables?: (scope: OpsScope) => Promise<readonly SharedPortalTable[]>): Promise<State> {
     const generation = ++this.generation;
     this.businessAccess = null;
     this.accountAccess = null;
@@ -240,7 +241,10 @@ export class SupabaseRepository implements PortalRepository {
     if (membership.error || !Array.isArray(membership.data))
       throw membershipFailure();
     if (membership.data.length === 0) {
-      return this.loadManagedProject(user.id, assertCurrent);
+      const managed = await this.loadManagedProject(user.id, assertCurrent);
+      if (projectTables) await projectTables({ userId: user.id, projectId: this.projectId });
+      assertCurrent();
+      return managed;
     }
     if (
       this.selectedProject &&
@@ -296,22 +300,16 @@ export class SupabaseRepository implements PortalRepository {
       );
     const projectId = this.selectedProject;
     const role = this.projects.find((p) => p.id === projectId)!.role;
-    const names = [
-      "tasks",
-      "feedback",
-      "decisions",
-      "phases",
-      "reviews",
-      "replies",
-    ];
+    const tables = projectTables ? await projectTables({ userId: user.id, projectId }) : sharedPortalTables;
+    assertCurrent();
     const results = await read(
       () =>
         Promise.all(
-          names.map((n) =>
+          sharedPortalTables.map((n) => tables.includes(n) ?
             this.client
               .from(`portal_${n}`)
               .select("*")
-              .eq("project_id", projectId),
+              .eq("project_id", projectId) : Promise.resolve({ data: [], error: null, status: 200 }),
           ),
         ),
       "공용 자료 조회 실패: 연결 상태를 확인하고 다시 불러오세요.",

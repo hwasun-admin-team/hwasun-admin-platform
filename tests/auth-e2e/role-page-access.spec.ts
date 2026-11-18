@@ -1,0 +1,172 @@
+import { expect, test } from "@playwright/test";
+import { catalog } from "../../src/administration-catalog";
+import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
+import { rolePageRouteService } from "../role-page-route-fixture";
+import { goTo } from "../ui-navigation";
+
+test.setTimeout(90000);
+const course = '[data-rp-page="education-programs"]';
+const dataReads = (api: Awaited<ReturnType<ReturnType<typeof rolePageRouteService>["attach"]>>) =>
+  api.calls.filter(call => ["peopleRead", "operationsRead", "inventoryRead", "teacher"].includes(call.kind)).length;
+
+for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop", () => {
+  const viewport = mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 };
+  test.use({ viewport, isMobile: mobile, hasTouch: mobile });
+
+  test("two administration tabs save an assigned role and enforce page visibility before restoring the actual workspace", async ({ page, browser, baseURL }) => {
+    const service = rolePageRouteService("staff"), admin = await service.attach(page);
+    const originalRights = structuredClone(admin.accounts.get(ids.staff)!.permissions);
+    await loginAccessActor(page, "operator");
+    await goTo(page, "사용자·권한");
+    await expect(page.locator("#aa-tab-people")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#aa-panel-people")).toBeVisible();
+    await expect(page.locator("#aa-panel-pages")).not.toBeVisible();
+    await page.locator(`[data-aa-page-role="${ids.staff}"]`).selectOption("education");
+    await page.locator(`[data-aa-save-page-role="${ids.staff}"]`).click();
+    await expect.poll(() => service.revision).toBe(2);
+    await expect(page.locator(`[data-aa-page-role="${ids.staff}"]`)).toBeEnabled();
+    await expect(page.locator(`[data-aa-save-page-role="${ids.staff}"]`)).toBeDisabled();
+    expect(service.commands[0]).toMatchObject({ actorId: ids.operator, projectId: ids.project,
+      command: { type: "assignPageRole", userId: ids.staff, role: "education", expectedRevision: 1, expectedAccountRevision: 1 } });
+    await page.locator("#aa-tab-pages").click();
+    await expect(page.locator("#aa-tab-pages")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#aa-panel-people")).not.toBeVisible();
+    await page.locator("#rp-role").selectOption("education");
+    await expect(page.locator('[data-rp-page="account"]')).toBeChecked();
+    await expect(page.locator('[data-rp-page="account"]')).toBeDisabled();
+    await expect(page.locator(course)).toBeChecked();
+    await page.locator(course).uncheck();
+    await page.locator("#rp-save").click();
+    await expect.poll(() => service.revision).toBe(3);
+    await expect(page.locator("#rp-role")).toBeEnabled();
+    await expect(page.locator("#rp-save")).toBeDisabled();
+    expect(service.revision).toBe(3);
+    expect(service.policies.get("education")).not.toContain("education-programs");
+    expect(service.policies.get("instructor")).toBeNull();
+    expect(service.commands[1]).toMatchObject({ actorId: ids.operator, projectId: ids.project,
+      command: { type: "saveRolePages", role: "education", expectedRevision: 2 } });
+    await page.locator("#aa-tab-people").click();
+    await expect(page.locator(`[data-aa-page-role="${ids.staff}"]`)).toHaveValue("education");
+    expect(admin.accounts.get(ids.staff)!.permissions).toEqual(originalRights);
+
+    const context = await browser.newContext({ baseURL, viewport, isMobile: mobile, hasTouch: mobile });
+    const target = await context.newPage(), staff = await service.attach(target);
+    try {
+      await loginAccessActor(target, "staff");
+      await goTo(target, "시간표");
+      const toggle = target.locator("#admin-menu-toggle");
+      if (mobile) { await toggle.click(); await expect(toggle).toHaveAttribute("aria-expanded", "true"); }
+      await expect(target.locator('#admin-sidebar [data-go="시간표"]').first()).toBeVisible();
+      await expect(target.locator('#admin-sidebar [data-go="교육과정"]')).toHaveCount(0);
+      if (mobile) {
+        await toggle.click();
+        await expect(target.locator('#workspace-route option[value="교육과정"]')).toHaveCount(0);
+        await expect(target.locator('#workspace-route option[value="시간표"]')).toHaveCount(1);
+      } else {
+        await target.locator("#admin-menu-search").fill("교육과정");
+        await expect(target.locator("#admin-menu-search")).toHaveAttribute("aria-expanded", "true");
+        await expect(target.locator('#admin-search-results [data-search-page="교육과정"]')).toHaveCount(0);
+        await target.locator("#admin-menu-search").fill("");
+      }
+      for (const view of ["education-programs", "curriculum"]) {
+        const before = dataReads(staff);
+        await target.goto("/?view=" + view);
+        await expect(target.locator("#role-page-access-gate")).toBeVisible();
+        expect(new URL(target.url()).searchParams.get("view")).toBe(view);
+        await expect(target.locator("#operations-education")).toHaveCount(0);
+        await expect(target.locator("body")).not.toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+        expect(dataReads(staff)).toBe(before);
+      }
+      await page.locator("#aa-tab-pages").click();
+      await page.locator("#rp-role").selectOption("education");
+      await page.locator(course).check();
+      await page.locator("#rp-save").click();
+      await expect.poll(() => service.revision).toBe(4);
+      await expect(page.locator("#rp-role")).toBeEnabled();
+      await expect(page.locator("#rp-save")).toBeDisabled();
+      expect(service.revision).toBe(4);
+      await target.locator("#role-page-retry").click();
+      await expect(target.locator("#role-page-access-gate")).toHaveCount(0);
+      await expect(target.locator("#operations-education")).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+      expect(staff.accounts.get(ids.staff)!.permissions).toEqual(originalRights);
+      expect(service.commands.map(call => call.command.type)).toEqual(["assignPageRole", "saveRolePages", "saveRolePages"]);
+      expect(staff.blocked).toEqual([]); expect(staff.unexpected).toEqual([]);
+    } finally { await context.close(); }
+    expect(admin.blocked).toEqual([]); expect(admin.unexpected).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  });
+
+  test("an education policy preserves another approved role and does not approve an unlinked account", async ({ page, browser, baseURL }) => {
+    const service = rolePageRouteService();
+    service.policies.set("education", catalog.map(screen => screen.view).filter(view => view !== "education-programs"));
+    const teacher = await service.attach(page);
+    await loginAccessActor(page, "teacher");
+    await goTo(page, "교육과정");
+    await expect(page.locator(`[data-tp-program="${ids.program}"]`)).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+    await expect(page.locator(`[data-tp-program="${ids.otherProgram}"]`)).toHaveCount(0);
+    await expect(page.locator("#role-page-access-gate")).toHaveCount(0);
+    expect(service.reads.some(read => read.actorId === ids.teacher && read.role === "instructor")).toBe(true);
+    const context = await browser.newContext({ baseURL, viewport, isMobile: mobile, hasTouch: mobile });
+    const target = await context.newPage(), pending = await service.attach(target);
+    try {
+      await loginAccessActor(target, "applicant");
+      await target.goto("/?view=education-programs");
+      const guidance = target.locator("#auth-guidance-dialog");
+      await expect(guidance).toHaveAttribute("data-stage", "request-needed");
+      await guidance.locator("#auth-guidance-close").click();
+      await expect(target.locator("#pending-observer-page")).toBeVisible();
+      await expect(target.locator("#operations-education, #people-workspace, #role-page-access-workspace")).toHaveCount(0);
+      expect(dataReads(pending)).toBe(0);
+      expect(service.readAttempts.filter(call => call.actorId === ids.applicant)).toEqual([]);
+      expect(pending.accounts.has(ids.applicant)).toBe(false);
+      expect(pending.blocked).toEqual([]); expect(pending.unexpected).toEqual([]);
+    } finally { await context.close(); }
+    expect(service.commands).toEqual([]); expect(teacher.blocked).toEqual([]); expect(teacher.unexpected).toEqual([]);
+  });
+
+  test("a missing or denied page-policy read closes private work and the recovery button reopens it", async ({ page }) => {
+    const service = rolePageRouteService(), staff = await service.attach(page);
+    await loginAccessActor(page, "staff");
+    await goTo(page, "교육과정");
+    await expect(page.locator("#operations-education")).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+    for (const code of ["PGRST202", "42501"]) {
+      service.failRead(ids.staff, code);
+      const before = dataReads(staff);
+      await page.reload();
+      await expect(page.locator("#role-page-access-gate")).toBeVisible();
+      await expect(page.locator("#operations-education, #people-workspace")).toHaveCount(0);
+      await expect(page.locator("body")).not.toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+      expect(dataReads(staff)).toBe(before);
+      service.failRead(ids.staff, null);
+      await page.locator("#role-page-retry").click();
+      await expect(page.locator("#operations-education")).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+      await expect(page.locator("#role-page-access-gate")).toHaveCount(0);
+    }
+    expect(service.commands).toEqual([]); expect(staff.blocked).toEqual([]); expect(staff.unexpected).toEqual([]);
+  });
+
+  test("an empty business-page policy preserves mandatory home and account routes without reading business data", async ({ page }) => {
+    const service = rolePageRouteService();
+    service.policies.set("education", []);
+    const staff = await service.attach(page);
+    await loginAccessActor(page, "staff");
+    await expect(page.locator("#account-connection-number")).toHaveText(ids.staff);
+    await goTo(page, "안내");
+    await expect(page.getByRole("heading", { name: "내 업무 공간", exact: true })).toBeVisible();
+    await expect(page.locator('#main [data-go="교육과정"], #main [data-go="시간표"]')).toHaveCount(0);
+    await page.locator('#main [data-go="내 계정"]').click();
+    await expect(page.locator("#account-connection-number")).toHaveText(ids.staff);
+    for (const [view, heading] of [["profile", "내정보"], ["help", "도움말"]]) {
+      await page.goto("/?view=" + view);
+      await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+      await expect(page.locator("#role-page-access-gate")).toHaveCount(0);
+    }
+    await page.locator('#main [data-go="안내"]').click();
+    await expect(page.getByRole("heading", { name: "내 업무 공간", exact: true })).toBeVisible();
+    await expect(page.locator("#operations-education, #people-workspace, #admin-today-lessons, #admin-personal-leave")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+    expect(dataReads(staff)).toBe(0);
+    expect(service.reads.some(read => read.actorId === ids.staff && read.role === "education")).toBe(true);
+    expect(service.commands).toEqual([]); expect(staff.blocked).toEqual([]); expect(staff.unexpected).toEqual([]);
+  });
+});

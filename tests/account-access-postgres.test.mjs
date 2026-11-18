@@ -147,6 +147,9 @@ test("PostgreSQL 17 account linking, scoped legacy APIs, unchanged People CAS, a
   const authAcl=await run("select nspacl::text from pg_namespace where nspname='auth'");
   const signupSource=migration("verified_signup_queue");
   await run(signupSource,database,runner);
+  const rolePageSource=migration("role_page_access");
+  await run(rolePageSource,database,runner);
+  context.diagnostic("Role-page migration SHA256: "+createHash("sha256").update(rolePageSource).digest("hex"));
   context.diagnostic("Verified signup queue migration SHA256: "+createHash("sha256").update(signupSource).digest("hex"));
   assert.equal(await run("select nspacl::text from pg_namespace where nspname='auth'"),authAcl);
   assert.equal(await run(`select has_schema_privilege('${executor}','auth','usage')`),'f');
@@ -308,6 +311,7 @@ test("PostgreSQL 17 account linking, scoped legacy APIs, unchanged People CAS, a
   await restoreWriter();
   await accountScenarios(context);
   await verifiedSignupRaces(context);
+  await rolePageRaces(context);
  } finally {
   for (const child of children) if (child !== guard.child && child.exitCode === null) child.kill("SIGTERM");
   if (createdDatabase) await run(`drop database if exists ${database} with (force);`, "postgres");
@@ -424,4 +428,59 @@ async function verifiedSignupRaces(context) {
  for(const result of opened) {assert.equal(result.code,0,result.error);assert.equal(json(result.output).requests.length,1);}
  assert.equal(await run(count),"1");
  context.diagnostic("Concurrent verified signup delivery and conflicting approval decisions preserved a single reviewed request.");
+}
+
+async function rolePageRaces(context) {
+  const readPages=() => run(auth(owner)+`select public.portal_role_page_read('${project}','${owner}');`).then(json);
+  const change=(role,pages,revision) => ({type:"saveRolePages",role,allowedPages:pages,expectedRevision:revision});
+  const save=(body,requestId=randomUUID()) => `select public.portal_role_page_command('${project}','${owner}','${requestId}',${q(JSON.stringify(body))}::jsonb);`;
+  assert.equal((await readPages()).revision,0);
+  const request=randomUUID(), body=change("staff",["education-programs"],0);
+  const winner=psql(undefined);
+  winner.child.stdin.write(auth(owner)+"begin;"+save(body,request)+"select 'PAGE_SAVE_READY';\n");
+  await ready(winner,"PAGE_SAVE_READY");
+  const staleApp="page-stale-"+suffix, replayApp="page-replay-"+suffix;
+  const stale=psql(auth(owner,staleApp)+save(change("education",[],0)));
+  const replay=psql(auth(owner,replayApp)+save(body,request));
+  await Promise.all([waitLock(staleApp,stale),waitLock(replayApp,replay)]);
+  winner.child.stdin.end("commit;\n");
+  const [selected,lost,retried]=await Promise.all([winner.done,stale.done,replay.done]);
+  assert.equal(selected.code,0,selected.error);
+  assert.equal(lost.code,3,lost.output); assert.match(lost.error,/40001/);
+  assert.equal(retried.code,0,retried.error);
+  assert.deepEqual(json(retried.output),json(await run(auth(owner)+save(body,request))));
+  const committed=await readPages();
+  assert.equal(committed.revision,1);
+  assert.deepEqual(committed.roles.find(row=>row.role==="staff").allowedPages,["education-programs"]);
+  assert.equal(committed.roles.find(row=>row.role==="education").allowedPages,null);
+
+  const abandoned=psql(undefined);
+  abandoned.child.stdin.write(auth(owner)+"begin;"+save(change("staff",null,1))+"select 'PAGE_ROLLBACK_READY';\n");
+  await ready(abandoned,"PAGE_ROLLBACK_READY");
+  const nextApp="page-after-rollback-"+suffix;
+  const next=psql(auth(owner,nextApp)+save(change("education",[],1)));
+  await waitLock(nextApp,next);
+  abandoned.child.stdin.end("rollback;\n");
+  const [rolledBack,accepted]=await Promise.all([abandoned.done,next.done]);
+  assert.equal(rolledBack.code,0,rolledBack.error); assert.equal(accepted.code,0,accepted.error);
+  const final=await readPages();
+  assert.equal(final.revision,2);
+  assert.deepEqual(final.roles.find(row=>row.role==="staff").allowedPages,["education-programs"]);
+  assert.deepEqual(final.roles.find(row=>row.role==="education").allowedPages,[]);
+  // An already confirmed write cannot be replayed as an administrator after
+  // that account has lost the approving operator grant in another session.
+  const revoker=psql(undefined);
+  revoker.child.stdin.write(`begin;update public.portal_foundation_operators set can_approve=false where project_id='${project}' and user_id='${owner}';select 'PAGE_REVOKE_READY';\n`);
+  await ready(revoker,"PAGE_REVOKE_READY");
+  const revokedApp="page-revoked-"+suffix;
+  const afterRevocation=psql(auth(owner,revokedApp)+save(body,request));
+  await waitLock(revokedApp,afterRevocation);
+  revoker.child.stdin.end("commit;\n");
+  const [committedRevoke,denied]=await Promise.all([revoker.done,afterRevocation.done]);
+  assert.equal(committedRevoke.code,0,committedRevoke.error);
+  assert.equal(denied.code,3,denied.output); assert.match(denied.error,/42501/);
+  const restricted=await readPages();
+  assert.equal(restricted.revision,2); assert.equal(restricted.canManage,false);
+  assert.equal("roles" in restricted,false);
+  context.diagnostic("Verified concurrent role-page saves, same-request retry, conflict, rollback and administrator revocation using independent PostgreSQL sessions.");
 }

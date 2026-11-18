@@ -113,3 +113,30 @@
   .account-access-workspace .aa-signup-row { grid-template-columns: minmax(0, 1fr); }
   .account-access-workspace .aa-signup-actions { justify-items: start; }
 }
+
+#role-page-access-workspace { min-width: 0; }
+#role-page-access-workspace > h1 { margin: 0 0 .8rem; font-size: clamp(1.8rem, 3vw, 2.4rem); }
+#role-page-access-workspace > [role=tabpanel][hidden] { display: none !important; }
+.rp-tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: 1.25rem; border-bottom: 1px solid #c6dad2; }
+.rp-tabs button { min-height: 44px; padding: .55rem .85rem; background: transparent; color: #365957; border: 0; border-radius: 0; border-bottom: 3px solid transparent; cursor: pointer; }
+.rp-tabs button[aria-selected=true] { border-color: #1c6e57; color: #155d4d; font-weight: 700; }
+.rp-tabs button:focus-visible { outline: 3px solid #376e8a; outline-offset: -3px; }
+.rp-editor { padding: clamp(.8rem, 2vw, 1.3rem); background: white; border: 1px solid #d7e5df; border-radius: 8px; }
+.rp-heading, .rp-actions { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .6rem; }
+.rp-actions { justify-content: start; align-items: center; }
+.rp-heading label { min-width: min(100%, 12rem); }
+.rp-change { font-size: .9rem; color: #425a55; }
+.rp-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); align-items: start; gap: .8rem; }
+.rp-editor .rp-group { min-width: 0; margin: 0; padding: .35rem .7rem .6rem; border: 1px solid #d7e5df; }
+.rp-group legend { font-weight: 700; }
+.rp-group label { display: flex; flex-direction: row; align-items: center; min-height: 44px; gap: .7rem; cursor: pointer; }
+.rp-group input[type=checkbox] { flex: 0 0 18px; width: 18px; height: 18px; min-height: 0; margin: 0; }
+.rp-group label small { display: inline; margin-left: .4rem; }
+.aa-role-choice { display: grid; min-width: 9rem; gap: .35rem; }
+.aa-role-choice button { justify-self: start; }
+@media (max-width: 550px) {
+  .rp-tabs button { flex: 1; padding-inline: .4rem; }
+}
+.rp-more { margin-top: 1rem; border-top: 1px solid #d7e5df; }
+.rp-more > summary { padding: .65rem 0; font-weight: 600; cursor: pointer; }
+.rp-more input:disabled + span { color: #536a66; }
