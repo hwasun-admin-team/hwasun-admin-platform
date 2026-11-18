@@ -4,6 +4,7 @@ import type { Command } from "./commands";
 import type { State } from "./model";
 import { resolveBusinessAccess, type BusinessAccess } from "./business-access";
 import { fetchSignupAwareAccess } from "./account-access-repository";
+import { isApprovedVolunteer } from "./account-labels";
 import { parseAccessEntry } from "./account-access-model";
 import type { AccessProject } from "./account-access-types";
 import { readSignupProfileMetadata, type SignupProfile } from "./signup-profile";
@@ -49,6 +50,7 @@ export function configuredClient(url: string, key: string): SupabaseClient {
 export class SupabaseRepository implements PortalRepository {
   businessAccess: BusinessAccess | null = null;
   accountAccess: AccessProject | null = null;
+  approvedVolunteer = false;
   applicationState: "pending" | "unlinked" | "unverified" | null = null;
   role = "";
   userId = "";
@@ -65,6 +67,7 @@ export class SupabaseRepository implements PortalRepository {
     this.applicationState = null;
     this.businessAccess = null;
     this.accountAccess = null;
+    this.approvedVolunteer = false;
     this.role = "";
     this.userId = "";
     this.userEmail = "";
@@ -80,6 +83,7 @@ export class SupabaseRepository implements PortalRepository {
     this.applicationState = null;
     this.businessAccess = null;
     this.accountAccess = null;
+    this.approvedVolunteer = false;
     this.selectedProject = id;
     this.projectId = "";
     this.role = "";
@@ -132,6 +136,7 @@ export class SupabaseRepository implements PortalRepository {
     if (!this.selectedProject) throw new Error("사용할 프로젝트를 선택해 주세요.");
     const project = approved.find(project => project.id === this.selectedProject)!;
     this.projectId = project.id; this.role = project.mode; this.accountAccess = structuredClone(project);
+    this.approvedVolunteer = isApprovedVolunteer(project, entry.requests);
     this.businessAccess = project.mode === "instructor" ? { role: "instructor" } : { role: "staff", staffFocus: project.permissions.programs.read || project.permissions.learners.read ? "education" : "finance" };
     return { schemaVersion: 1, tasks: [], feedback: [], decisions: [] };
   }
@@ -139,6 +144,7 @@ export class SupabaseRepository implements PortalRepository {
     const generation = ++this.generation;
     this.businessAccess = null;
     this.accountAccess = null;
+    this.approvedVolunteer = false;
     this.signupProfile = null;
     const assertCurrent = () => {
       if (generation !== this.generation)

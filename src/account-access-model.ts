@@ -133,8 +133,12 @@ export function parseAccessReceipt(input: unknown, command: AccessCommand, reque
   const v = exact(input, ["contractVersion", "requestId", "id", "revision"]);
   if (v.contractVersion !== "account-access-1" || v.requestId !== uuid(requestId) || !accessUUID(v.id) || !integer(v.revision, 1, 1000000)) fail("계정 저장 응답을 확인하지 못했습니다.");
   const createsRequest = command.type === "requestLink" || command.type === "requestSignup";
-  const id = createsRequest ? null : command.type === "cancelRequest" ? command.id : "requestId" in command ? command.requestId : command.type === "saveAccount" || command.type === "unlinkAccount" ? command.userId : projectId;
-  if (id !== null && uuid(v.id) !== uuid(id) || (!createsRequest ? v.revision !== command.expectedRevision + 1 : command.type === "requestSignup" && v.revision !== 1)) fail("저장 응답이 요청한 대상·버전과 일치하지 않습니다.");
+  if (createsRequest) {
+    if (command.type === "requestSignup" && v.revision !== 1) fail("가입 신청의 접수 버전을 확인할 수 없습니다.");
+  } else {
+    const target = "requestId" in command ? command.requestId : "userId" in command ? command.userId : command.type === "cancelRequest" ? command.id : projectId;
+    if (target === null || uuid(v.id) !== uuid(target) || v.revision !== command.expectedRevision + 1) fail("저장 응답이 요청한 대상·버전과 일치하지 않습니다.");
+  }
   return { contractVersion: "account-access-1", requestId: uuid(v.requestId), id: uuid(v.id), revision: v.revision };
 }
 export function parseLifecycleCommand(input: unknown): LifecycleCommand {

@@ -129,3 +129,23 @@ it("stops before membership and account reads when Auth explicitly returns an un
   expect(f.tables).toEqual([]); expect(f.rpc).not.toHaveBeenCalled();
   expect(f.repository.userId).toBe(""); expect(f.repository.applicationState).toBe("unverified");
 });
+
+it("labels a volunteer only for a current program-read scope and the same project's own approval", async () => {
+  const data = entry();
+  const approval = { id: other, projectId: project, name: "합성 신청인", phone: "01000000000",
+    status: "approved", revision: 2, createdAt: "2026-11-18T00:00:00Z", signupKind: "volunteer", source: "verified_signup" } as const;
+  data.requests = [approval];
+  const f = fixture(data);
+  await f.repository.load();
+  expect(f.repository.approvedVolunteer).toBe(true);
+  data.requests = [{ ...approval, projectId: other }];
+  await f.repository.load();
+  expect(f.repository.approvedVolunteer).toBe(false);
+  data.requests = [{ ...approval, status: "pending" }];
+  await f.repository.load();
+  expect(f.repository.approvedVolunteer).toBe(false);
+  data.requests = [approval];
+  data.projects[0].permissions.learners.read = true;
+  await f.repository.load();
+  expect(f.repository.approvedVolunteer).toBe(false);
+});

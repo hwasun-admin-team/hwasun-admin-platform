@@ -128,7 +128,9 @@ for (const mobile of [false, true]) {
       await expect(page.locator(`[data-tp-program="${ids.program}"]`)).toHaveCount(0);
       await expect(page.locator("#teacher-programs-workspace")).not.toContainText("SYNTHETIC_PRIVATE_GUARDIAN");
     } else {
-      await expect(page.locator(`[data-aa-account="${ids.applicant}"]`)).toHaveCount(0);
+      await expect(page.locator(".account-state")).toHaveText("자원봉사자 업무");
+      await expect(page.locator(".admin-view-state")).toContainText("자원봉사자 업무");
+      await expect(page.locator(".aa-projects")).toContainText("자원봉사자 · 교육과정 조회");
       await goTo(page, "교육과정");
       await expect(page.locator("#operations-education")).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
       expect(Object.entries(account.permissions).filter(([, value]) => value.read).map(([category]) => category)).toEqual(["programs"]);
