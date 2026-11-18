@@ -128,8 +128,7 @@ test("legacy topics retain source-document links and travel exposes its disconne
   await expect(travel.getByRole("textbox", { name: "출장 시작 일시", exact: true })).toBeVisible();
   const employee = travel.getByRole("combobox", { name: "성명", exact: true });
   await expect(employee).toBeDisabled();
-  await expect(employee.locator("option")).toHaveCount(1);
-  await expect(employee.locator("option")).toHaveText("로그인 후 선택");
+  await expect(employee.locator("option")).toHaveText(["로그인 후 선택"]);
   await expect(travel.getByLabel("출장 첨부 PDF 등록", { exact: true })).toBeVisible();
   await expect(travel.getByRole("button", { name: "행정팀에 보내기", exact: true })).toBeDisabled();
   await travel.getByRole("tab", { name: "출장 관리대장", exact: true }).click();
