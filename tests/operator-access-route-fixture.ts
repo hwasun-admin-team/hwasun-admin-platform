@@ -40,6 +40,14 @@ export async function mockOperatorAccessRoutes(page: Page) {
   const commands: { actor: string; projectId: string; requestId: string; command: OperatorCommand }[] = [];
   const reads: { kind: string; actor: string; projectId: string | null }[] = [];
   const entryResponses: AccessEntry[] = [];
+  let pendingAdminResponse: (() => Promise<void>) | undefined;
+  function holdNextAdminRead() {
+    let began!: () => void, release!: () => void;
+    const started = new Promise<void>(resolve => { began = resolve; });
+    const released = new Promise<void>(resolve => { release = resolve; });
+    pendingAdminResponse = () => { began(); return released; };
+    return { started, release };
+  }
   const blocked: string[] = [];
   const authDeletes: string[] = [];
   const receipts = new Map<string, { signature: string; value: OperatorReceipt }>();
@@ -159,7 +167,14 @@ export async function mockOperatorAccessRoutes(page: Page) {
     if (kind === "portal_account_entry") return ok(entry(actor));
     if (projectId !== ids.project) return denied();
     if (kind === "portal_operator_admin") return fullOperators.has(actor) ? ok(admin()) : denied();
-    if (kind === "portal_account_admin") return fullOperators.has(actor) ? ok(accountAdmin()) : denied();
+    if (kind === "portal_account_admin") {
+      if (!fullOperators.has(actor)) return denied();
+      const snapshot = accountAdmin();
+      const hold = pendingAdminResponse;
+      pendingAdminResponse = undefined;
+      if (hold) await hold();
+      return ok(snapshot);
+    }
     if (kind === "portal_operator_command") {
       let command: OperatorCommand;
       try { command = parseOperatorCommand(body.p_command); } catch { return invalid(); }
@@ -230,5 +245,5 @@ export async function mockOperatorAccessRoutes(page: Page) {
     return route.fallback();
   });
 
-  return { ...base, fullOperators, legacyMemberships, legacyRoles, otherProjectMemberships, foundationOperators, authAccounts, archivedAccounts, operatorRevisions, commands, reads, entryResponses, blocked, authDeletes, appointStaff, appointLegacy, revokeOperator };
+  return { ...base, fullOperators, legacyMemberships, legacyRoles, otherProjectMemberships, foundationOperators, authAccounts, archivedAccounts, operatorRevisions, commands, reads, entryResponses, holdNextAdminRead, blocked, authDeletes, appointStaff, appointLegacy, revokeOperator };
 }
