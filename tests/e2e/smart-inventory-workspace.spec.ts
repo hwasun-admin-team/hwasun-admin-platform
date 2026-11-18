@@ -119,7 +119,7 @@ test("smart snapshot renders independently of the legacy port, with keyboard tab
 test("reviewed intake waits for atomic acknowledgement and keeps committed labels when PDF fails", async ({ page }) => {
   await setup(page);
   await page.locator("#si-tab-receive").click();
-  await page.getByText("Excel 표·CSV 붙여 넣기", { exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "입고 자료 붙여넣기" })).toBeVisible();
   await page.locator("#oi-sheet-text").fill("분류,물품명,규격,수량,취득일,단위,단가\n사무용품,SYNTHETIC_가위,20cm,3,2026-11-12,개,\n소모품,SYNTHETIC_테이프,10mm,2,2026-11-12,개,500");
   await page.locator("#oi-apply-sheet").click();
   await expect(page.locator(".si-receipt-line")).toHaveCount(2);
@@ -314,13 +314,14 @@ test("restocking a saved item keeps the original item and never writes until con
   const date = page.locator("#oi-purchase-date");
   const next = page.getByRole("button", { name: "확인할 칸으로", exact: true });
   await expect(line).toHaveCount(1);
+  await expect(quantity).toBeFocused();
+  await line.locator(".si-receipt-toggle").click();
   await expect(line.getByRole("combobox", { name: "등록 물품 연결", exact: true })).toHaveValue(item);
   await expect(line.locator(".si-restock-facts")).toContainText("SYNTHETIC_용지");
   await expect(line.locator(".si-restock-facts")).toContainText("SYNTHETIC_선반");
   await expect(line.getByRole("textbox", { name: "물품명", exact: true })).toHaveCount(0);
   await expect(line.getByLabel("구분(분류)", { exact: true })).toHaveValue("사무용품");
   await expect(line.getByLabel("단가(선택)", { exact: true })).toHaveValue("");
-  await expect(quantity).toBeFocused();
   await expect(quantity).toHaveValue("");
   await expect(date).toHaveValue("");
   await next.click();
@@ -377,8 +378,9 @@ test("restocking asks before extending an unrelated manual draft and preserves i
   await expect(page.locator("#oi-purchase-vendor")).toHaveValue("합성 거래처");
   await expect(lines.first().getByLabel("물품명", { exact: true })).toHaveValue("합성 신규 품목");
   await expect(lines.first().getByLabel("수량", { exact: true })).toHaveValue("7");
-  await expect(lines.last().getByRole("combobox", { name: "등록 물품 연결", exact: true })).toHaveValue(item);
   await expect(lines.last().getByLabel("수량", { exact: true })).toBeFocused();
+  await lines.last().locator(".si-receipt-toggle").click();
+  await expect(lines.last().getByRole("combobox", { name: "등록 물품 연결", exact: true })).toHaveValue(item);
   await expect(lines.last().getByLabel("수량", { exact: true })).toHaveValue("");
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
 });
@@ -396,9 +398,28 @@ test("restocking reuses a blank line in a draft with only its receipt date and v
   await page.getByRole("button", { name: "이 물품 재입고", exact: true }).click();
   const lines = page.locator(".si-receipt-line");
   await expect(lines).toHaveCount(1);
+  await expect(lines.getByRole("spinbutton", { name: "수량", exact: true })).toBeFocused();
+  await lines.locator(".si-receipt-toggle").click();
   await expect(lines.getByRole("combobox", { name: "등록 물품 연결", exact: true })).toHaveValue(item);
   await expect(page.locator("#oi-purchase-date")).toHaveValue("2026-11-18");
   await expect(page.locator("#oi-purchase-vendor")).toHaveValue("합성 납품처");
-  await expect(lines.getByRole("spinbutton", { name: "수량", exact: true })).toBeFocused();
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
+});
+
+test("linked names are edited only after explicitly unlinking from the existing inventory item", async ({ page }) => {
+  await setup(page);
+  await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
+  await page.getByRole("button", { name: "이 물품 재입고", exact: true }).click();
+  const row = page.locator(".si-receipt-line").first();
+  await expect(row.locator(".si-sheet-linked-name")).toHaveText("SYNTHETIC_용지");
+  await row.locator(".si-receipt-toggle").click();
+  await row.getByRole("button", { name: "연결 해제 후 품명 수정", exact: true }).click();
+  const name = row.getByRole("textbox", { name: "물품명", exact: true });
+  await expect(name).toBeFocused(); await name.fill("합성 신규 품목");
+  await expect(row.getByRole("combobox", { name: "등록 물품 연결", exact: true })).toHaveValue("");
+  const snapshot = await page.evaluate(() => {
+    const h = (window as unknown as HarnessWindow).inventoryHarness;
+    return { original: h.snapshot.operations.items[0].data.name, commands: h.calls.length };
+  });
+  expect(snapshot).toEqual({ original: "SYNTHETIC_용지", commands: 0 });
 });

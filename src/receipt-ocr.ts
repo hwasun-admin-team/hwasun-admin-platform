@@ -1,3 +1,4 @@
+import { extractReceiptMetadata } from "./receipt-metadata";
 import type { ReceiptDraft, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { deskewReceiptPhoto, normalizeReceiptPhoto } from "./receipt-image-perspective";
 import { parseReceiptText, receiptTextLimit } from "./receipt-parser";
@@ -160,12 +161,16 @@ type Progress = (progress: ReceiptOCRProgress) => void;
  * otherwise crop and normalize a working copy of the visible page. */
 export class BrowserReceiptOCR implements ReceiptOCRService {
   recognize(file: File, onProgress: Progress, signal?: AbortSignal): Promise<ReceiptDraft> {
-    return this.read(file, undefined, onProgress, signal);
+    return this.readText(file, undefined, onProgress, signal).then(parseReceiptText);
   }
   recognizeRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal): Promise<ReceiptDraft> {
-    return this.read(file, region, onProgress, signal);
+    return this.readText(file, region, onProgress, signal).then(parseReceiptText);
   }
-  private read(file: File, region: ReceiptImageRegion | undefined, onProgress: Progress, signal?: AbortSignal) {
+  async recognizeMetadataRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal) {
+    const raw = await this.readText(file, region, onProgress, signal, true);
+    return extractReceiptMetadata(raw);
+  }
+  private readText(file: File, region: ReceiptImageRegion | undefined, onProgress: Progress, signal?: AbortSignal, metadata = false) {
     return receiptDeadline(signal, async lifetime => {
       let worker: LocalReceiptWorker | undefined;
       let current = 0, total = 1;
@@ -196,9 +201,18 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
           if (!worker) {
             const base = new URL(`${import.meta.env.BASE_URL}receipt-ocr/`, window.location.origin).href;
             worker = new LocalReceiptWorker(base, lifetime, (status, progress) => {
-              report(status === "recognizing text" ? "영수증 문자·품목 행 읽는 중" : "한국어·영어 인식기 준비 중", status === "recognizing text" ? progress * .9 : 0);
+              const statusText = metadata ? "거래일·거래처 읽는 중" : "영수증 문자·품목 행 읽는 중";
+              report(status === "recognizing text" ? statusText : "한국어·영어 인식기 준비 중", status === "recognizing text" ? progress * .9 : 0);
             });
             await worker.initialize(base);
+          }
+          if (metadata) {
+            const text = await worker.recognize(primary, "6");
+            const fields = extractReceiptMetadata(text);
+            if (fields.date && fields.vendor) return text;
+            // Let the extractor compare both readings. Conflicting values must
+            // remain blank, including when only the second pass found a label.
+            return text + "\n---\n" + await worker.recognize(primary, "3");
           }
           const first = evaluateReading(await worker.recognize(primary, rectified ? "3" : "6"));
           if (first.verified >= 3 && first.layout >= 42) return first.text;
@@ -240,9 +254,8 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             } finally { if ("cleanup" in page) page.cleanup(); }
           }
           check(lifetime);
-          const draft = parseReceiptText(raw);
-          onProgress({ status: "확인할 품목 제안을 준비했습니다", progress: 1 });
-          return draft;
+          onProgress({ status: metadata ? "거래정보 판독을 마쳤습니다" : "확인할 품목 제안을 준비했습니다", progress: 1 });
+          return raw;
         });
       } catch (error) {
         check(lifetime);

@@ -35,7 +35,7 @@ async function mount(page: Page, failFirstPass = false) {
   await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
 }
 
-async function chooseImage(page: Page) {
+async function receiptImage(page: Page, name = "receipt-region.png") {
   const encoded = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 240;
@@ -47,9 +47,10 @@ async function chooseImage(page: Page) {
     context.fillText("SYNTHETIC ITEM   2   250", 16, 48);
     return canvas.toDataURL("image/png").split(",")[1];
   });
-  await page.locator("#oi-receipt-file").setInputFiles({
-    name: "receipt-region.png", mimeType: "image/png", buffer: Buffer.from(encoded, "base64"),
-  });
+  return { name, mimeType: "image/png", buffer: Buffer.from(encoded, "base64") };
+}
+async function chooseImage(page: Page) {
+  await page.locator("#oi-receipt-file").setInputFiles(await receiptImage(page));
 }
 
 const result = (page: Page) => page.locator("#si-region-result");
@@ -173,4 +174,54 @@ test("a late crop after an institution switch cannot show or apply the previous 
   await expect(page.locator("body")).not.toContainText("receipt-region.png");
   await expect(result(page)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as RegionWindow).evidenceHarness.calls)).toEqual([]);
+});
+
+test.describe("touch camera intake", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("a camera file opens in the original queue with a full frame and resizable corners", async ({ page }) => {
+    await mount(page);
+    await expect(page.locator("#oi-receipt-file")).toBeVisible();
+    await expect(page.locator("#oi-receipt-camera")).toHaveAttribute("capture", "environment");
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "카메라로 촬영" }).click();
+    await (await chooser).setFiles(await receiptImage(page, "camera-capture"));
+    await expect(page.getByRole("button", { name: "camera-capture.png 문서 선택" })).toBeVisible();
+
+    await openRegion(page);
+    const editor = regionEditor(page);
+    const handles = editor.locator("[data-corner]");
+    await expect(handles).toHaveCount(4);
+    const border = editor.locator(".rre-selection");
+    expect(await border.evaluate(el => [el.style.left, el.style.top, el.style.width, el.style.height])).toEqual(["0%", "0%", "100%", "100%"]);
+    const topLeft = editor.getByRole("button", { name: "왼쪽 위 모서리 조정" });
+    await topLeft.scrollIntoViewIfNeeded();
+    const box = (await topLeft.boundingBox())!;
+    const frame = (await editor.locator(".rre-surface").boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const end = { x: start.x + frame.width * .2, y: start.y + frame.height * .15 };
+    const touch = await page.context().newCDPSession(page);
+    try {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [end] });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally { await touch.detach(); }
+    const left = await border.evaluate(el => parseFloat(el.style.left));
+    const top = await border.evaluate(el => parseFloat(el.style.top));
+    expect(left).toBeCloseTo(20, 0);
+    expect(top).toBeCloseTo(15, 0);
+
+    await editor.getByRole("button", { name: "원본 확대" }).click();
+    await expect(editor.getByRole("button", { name: "원본 확대" })).toHaveAttribute("aria-pressed", "true");
+    const bottomRight = editor.getByRole("button", { name: "오른쪽 아래 모서리 조정" });
+    await bottomRight.press("Shift+ArrowLeft");
+    await bottomRight.press("ArrowUp");
+    await read(page).click();
+    const region = await page.evaluate(() => (window as unknown as RegionWindow).regionProbe.calls.at(-1)!.region);
+    expect(region.page).toBe(1);
+    expect(region.x + region.width).toBeCloseTo(.95);
+    expect(region.y + region.height).toBeCloseTo(.99);
+    await expect(result(page).locator(".receipt-region-excerpt canvas")).toBeVisible();
+  });
 });
