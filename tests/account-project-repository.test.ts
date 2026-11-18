@@ -25,7 +25,7 @@ function signupUser(id = actor, kind: SignupKind = "staff", name = "합성 신�
 }
 it.each(["staff", "instructor"] as const)("loads an approved %s project without membership or collaboration data", async mode => {
   const f = fixture(entry(mode)); expect(await f.repository.load()).toEqual({ schemaVersion: 1, tasks: [], feedback: [], decisions: [] });
-  expect(f.tables).toEqual(["portal_memberships"]); expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor });
+  expect(f.tables).toEqual(["portal_memberships"]); expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor, p_include_signups: true });
   expect(f.repository.accountAccess?.mode).toBe(mode); expect(f.repository.role).toBe(mode); expect(f.repository.projectId).toBe(project);
   expect(f.repository.businessAccess?.role).toBe(mode === "staff" ? "staff" : "instructor");
 });
@@ -66,7 +66,7 @@ it.each(signupKinds)("keeps the self-declared %s profile display separate from a
   expect(f.repository.signupProfile).toEqual({ name: "합성 신청인", phone: "01000000000", kind });
   expect(f.repository.accountAccess).toBeNull(); expect(f.repository.businessAccess).toBeNull(); expect(f.repository.role).toBe(""); expect(f.repository.projectId).toBe("");
   expect(f.tables).toEqual(["portal_memberships"]);
-  expect(f.rpc).toHaveBeenCalledTimes(1); expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor });
+  expect(f.rpc).toHaveBeenCalledTimes(1); expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor, p_include_signups: true });
   f.repository.invalidate(); expect(f.repository.signupProfile).toBeNull();
 });
 
@@ -119,4 +119,13 @@ it("preserves the current actor's profile when an older managed recheck resolves
   release(signupUser(actor)); expect(await pending).toBeInstanceOf(Error);
   expect(f.repository.userId).toBe(other);
   expect(f.repository.signupProfile).toEqual({ name: "현재 합성 이름", phone: "01000000000", kind: "volunteer" });
+});
+
+it("stops before membership and account reads when Auth explicitly returns an unconfirmed email account", async () => {
+  const f = fixture();
+  const user = { id: actor, email: "synthetic@example.invalid", app_metadata: { provider: "email" }, user_metadata: { role: "coordinator" }, email_confirmed_at: null };
+  f.getUser.mockResolvedValueOnce({ data: { user }, error: null });
+  await expect(f.repository.load()).rejects.toThrow("이메일 확인이 필요합니다");
+  expect(f.tables).toEqual([]); expect(f.rpc).not.toHaveBeenCalled();
+  expect(f.repository.userId).toBe(""); expect(f.repository.applicationState).toBe("unverified");
 });

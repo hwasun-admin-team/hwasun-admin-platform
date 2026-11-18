@@ -1,5 +1,5 @@
 import { MIN_PASSWORD_LENGTH } from "./password-policy";
-import type { SignupProfile } from "./signup-profile";
+import { signupInstitution, type SignupProfile } from "./signup-profile";
 import "./signup-onboarding.css";
 
 const esc = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -7,7 +7,7 @@ export const signupKindLabels = { instructor: "외부강사", staff: "직원", v
 
 export function signupProfileFields(disabled: boolean): string {
   const lock = disabled ? "disabled" : "";
-  return `<div class="signup-profile-fields"><label>이름<input id="signup-name" name="signupName" autocomplete="name" required maxlength="120" ${lock}></label>
+  return `<div class="signup-profile-fields"><p class="signup-institution">신청 기관 <strong>${signupInstitution.name}</strong></p><label>이름<input id="signup-name" name="signupName" autocomplete="name" required maxlength="120" ${lock}></label>
     <label>전화번호<input id="signup-phone" name="signupPhone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="80" placeholder="전체 전화번호를 입력하세요" ${lock}></label>
     <fieldset class="signup-kind-options" aria-describedby="signup-kind-help" ${lock}><legend>가입 구분 · 하나 선택</legend>${Object.entries(signupKindLabels).map(([kind, label]) => `<label><input type="radio" name="signupKind" value="${kind}" required><span>${label}</span></label>`).join("")}</fieldset>
     <p id="signup-kind-help">가입 구분은 관리자 검토를 위한 신청 정보입니다. 업무 권한은 승인 후 별도로 부여됩니다. 이름과 전화번호는 본인 확인과 계정 연결에 사용합니다.</p></div>`;
@@ -40,6 +40,60 @@ export function showSignupValidation(message: string, field: HTMLElement): void 
     if (field.isConnected) field.focus();
   }, { once: true });
   dialog.querySelector<HTMLButtonElement>("#signup-validation-close")!.onclick = () => dialog.close();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+export type AuthGuidanceStage = "signup-sent" | "verify-required" | "verification-link" | "approval-pending" | "request-needed";
+
+const guidance: Record<AuthGuidanceStage, { title: string; message: string; button: string }> = {
+  "signup-sent": {
+    title: "확인 메일을 확인해 주세요",
+    message: "Verify(이메일 확인)를 누르기 전에는 로그인할 수 없습니다. 가입한 주소의 받은편지함과 스팸함에서 가장 최근 확인 메일을 열고 Verify를 누르세요. 이후 같은 이메일과 비밀번호로 로그인할 수 있습니다.",
+    button: "로그인 화면으로",
+  },
+  "verify-required": {
+    title: "이메일 확인 후 로그인해 주세요",
+    message: "가입한 주소로 받은 메일에서 Verify(이메일 확인)를 누른 뒤 같은 이메일과 비밀번호로 다시 로그인하세요. 메일이 보이지 않으면 스팸함도 확인해 주세요.",
+    button: "확인",
+  },
+  "verification-link": {
+    title: "로그인으로 확인을 이어가세요",
+    message: "이 브라우저에서는 링크로 로그인할 수 없었습니다. 가입한 이메일과 비밀번호로 로그인해 주세요. 이메일 확인 안내가 다시 나오면 가입한 브라우저에서 가장 최근 확인 메일의 링크를 열어 주세요.",
+    button: "로그인 화면으로",
+  },
+  "approval-pending": {
+    title: "관리자 승인을 기다리고 있습니다",
+    message: "이메일 확인을 마쳤고 기관의 승인 대기 목록에 신청이 접수됐습니다. 관리자가 권한을 부여하기 전에는 내부 업무 자료를 볼 수 없습니다. 내 계정에서 승인 상태를 확인하세요.",
+    button: "확인",
+  },
+  "request-needed": {
+    title: "기관 연결 상태를 확인해 주세요",
+    message: "현재 이용할 수 있는 업무 권한이 없습니다. 내 계정에서 기관을 선택해 연결을 신청하고 담당자의 승인을 기다려 주세요.",
+    button: "확인",
+  },
+};
+
+export function closeAuthGuidance() { document.getElementById("auth-guidance-dialog")?.remove(); }
+
+export function showAuthGuidance(stage: AuthGuidanceStage, focusSelector = "#main"): void {
+  closeAuthGuidance();
+  const info = guidance[stage], dialog = document.createElement("dialog");
+  dialog.id = "auth-guidance-dialog";
+  dialog.dataset.stage = stage;
+  dialog.className = "signup-validation-dialog";
+  dialog.setAttribute("aria-labelledby", "auth-guidance-title");
+  dialog.setAttribute("aria-describedby", "auth-guidance-message");
+  dialog.innerHTML = '<h2 id="auth-guidance-title"></h2><p id="auth-guidance-message"></p><button type="button" id="auth-guidance-close" autofocus></button>';
+  dialog.querySelector("h2")!.textContent = info.title;
+  dialog.querySelector("p")!.textContent = info.message;
+  const button = dialog.querySelector("button")!;
+  button.textContent = info.button;
+  button.onclick = () => dialog.close();
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    document.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
+  }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
 }

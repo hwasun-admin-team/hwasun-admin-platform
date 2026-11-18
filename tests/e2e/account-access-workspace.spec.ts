@@ -344,3 +344,103 @@ test("an unknown preset save retries the original command and never applies a se
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
   expect(calls).toHaveLength(2); expect(calls[0]).toEqual(calls[1]);
 });
+
+test("the visible approval queue discovers new requests and requires a new choice after a concurrent change", async ({ page }) => {
+  await page.clock.install();
+  await setup(page, "admin");
+  const queue = page.locator("#aa-verified-queue");
+  await expect(queue).toContainText("목록을 확인할 수 없습니다");
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.admin.supportsVerifiedSignups = true;
+    f.state.admin = structuredClone(f.admin);
+    f.emit();
+  });
+  await expect(queue.getByRole("link")).toContainText("별도 강사 명부 연결 신청 1건");
+  await expect(queue.locator(".aa-count")).toHaveText("1명");
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.state.admin!.requests = [];
+    f.emit();
+  });
+  await expect(queue).toContainText("현재 가입 승인 대기 중인 계정이 없습니다");
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    Object.assign(f.admin.requests[0], { signupKind: "staff", source: "manual", candidateIds: [] });
+  });
+  await page.clock.fastForward(60_001);
+  const card = queue.locator(`[data-aa-verified-row="${requestId}"]`);
+  const education = card.getByRole("radio", { name: "교육팀" });
+  const approve = card.getByRole("button", { name: "직원 승인" });
+  await expect(approve).toBeDisabled();
+  await education.check();
+  await expect(approve).toBeEnabled();
+  await page.locator("#aa-refresh").click();
+  await expect(education).toBeChecked();
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.flags.conflict = true;
+    f.admin.requests[0].revision++;
+  });
+  await approve.click();
+  await expect(page.locator("#aa-notice")).toContainText("다른 관리자");
+  await expect(education).not.toBeChecked();
+  await expect(approve).toBeDisabled();
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].command).toEqual({ type: "approveSignup", requestId, expectedRevision: 3, preset: "education", instructorId: null, expectedInstructorRevision: null, expectedAccountRevision: 0 });
+  await expectContainedPage(page);
+});
+
+test("verified instructor identity confirmation expires when the reviewed directory record changes", async ({ page }) => {
+  await setup(page, "admin");
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.admin.supportsVerifiedSignups = true;
+    Object.assign(f.admin.requests[0], { signupKind: "instructor", source: "verified_signup" });
+    f.state.admin = structuredClone(f.admin);
+    f.emit();
+  });
+  const card = page.locator(`[data-aa-verified-row="${requestId}"]`);
+  const confirm = card.getByRole("checkbox"), approve = card.getByRole("button", { name: "강사 연결 승인" });
+  await confirm.check();
+  await expect(approve).toBeEnabled();
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    const detachedButton = document.querySelector<HTMLButtonElement>("[data-aa-signup-approve]")!;
+    f.admin.instructors[0].revision++;
+    f.state.admin = structuredClone(f.admin);
+    f.emit();
+    detachedButton.click();
+  });
+  await expect(confirm).not.toBeChecked();
+  await expect(approve).toBeDisabled();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toHaveLength(0);
+});
+
+test("one-click volunteer approval cannot submit a newer applicant record from an older card", async ({ page }) => {
+  await setup(page, "admin");
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.admin.supportsVerifiedSignups = true;
+    Object.assign(f.admin.requests[0], { signupKind: "volunteer", source: "verified_signup", candidateIds: [] });
+    f.state.admin = structuredClone(f.admin);
+    f.emit();
+  });
+  const approve = page.getByRole("button", { name: "교육과정 조회만 승인" });
+  await expect(approve).toBeEnabled();
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.admin.requests[0].name = "SYNTHETIC_UPDATED_VOLUNTEER";
+    f.admin.requests[0].revision++;
+    f.state.admin = structuredClone(f.admin);
+  });
+  await approve.click();
+  await expect(page.locator("#aa-notice")).toContainText("가입 정보가 변경");
+  await expect(page.locator("[data-aa-verified-row]")).toContainText("SYNTHETIC_UPDATED_VOLUNTEER");
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toHaveLength(0);
+  await approve.click();
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].command).toEqual({ type: "approveSignup", requestId, expectedRevision: 4, preset: "volunteer", instructorId: null, expectedInstructorRevision: null, expectedAccountRevision: 0 });
+});

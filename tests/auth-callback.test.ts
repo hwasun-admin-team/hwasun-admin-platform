@@ -40,3 +40,16 @@ it("removes token hashes and duplicate credential entries without retaining valu
   );
   expect(JSON.stringify(context)).not.toContain("private-");
 });
+
+it("distinguishes a signup confirmation from password recovery or a provider callback", () => {
+  const signup = authCallbackContext("https://example.invalid/?type=signup&token_hash=synthetic-hash");
+  expect(signup.signup).toBe(true);
+  expect(signup.cleanHref).toBe("https://example.invalid/");
+  for (const name of ["recovery", "invite", "email_change"]) {
+    const other = authCallbackContext("https://example.invalid/?code=sample&type=" + name);
+    expect(other.otherFlow).toBe(true);
+    expect(other.signup).toBeUndefined();
+  }
+  expect(authCallbackContext("https://example.invalid/?state=synthetic&code=sample").otherFlow).toBe(true);
+  expect(authCallbackContext("https://example.invalid/?code=sample").otherFlow).toBeUndefined();
+});

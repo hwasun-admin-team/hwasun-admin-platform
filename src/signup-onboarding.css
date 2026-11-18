@@ -26,3 +26,4 @@
 .observer-sidebar nav { display: grid; gap: .7rem; }
 .observer-sidebar p { padding: 1rem; color: #49616a; line-height: 1.7; }
 @media(max-width:700px) { .observer-area-list { grid-template-columns: minmax(0,1fr); } }
+.access-entry .auth-panel .signup-institution { display:flex; align-items:baseline; flex-wrap:wrap; gap:.7rem; margin:0; padding:.6rem .8rem; border:1px solid #d1e1d7; border-radius:7px; background:#f3f8f3; }

@@ -120,7 +120,7 @@ export class AccountAccessController implements AccessPort {
     let command: AccessCommand, project: string | null, id: string, signature: string;
     try {
       command = parseAccessCommand(input); if (projectId !== null && !accessUUID(projectId)) throw new AccessValidationError(); project = projectId?.toLowerCase() ?? null;
-      if (!["requestLink", "cancelRequest"].includes(command.type) && project === null) throw new AccessValidationError("관리할 프로젝트를 선택해 주세요.");
+      if (!["requestLink", "requestSignup", "cancelRequest"].includes(command.type) && project === null) throw new AccessValidationError("관리할 프로젝트를 선택해 주세요.");
       id = (requestId ?? this.pending?.id ?? this.newId()).toLowerCase(); if (!accessUUID(id)) throw new AccessValidationError(); signature = stableAccessJSON({ projectId: project, command });
     } catch (error) { if (this.pending) { this.value.message = "이전 저장이 미확인입니다. 원래 요청으로 먼저 확인하세요."; this.value.mutationOutcome = "uncertain"; } else this.failure(error, false); this.emit(); return false; }
     if (this.pending && (this.pending.id !== id || this.pending.signature !== signature)) { this.value.message = "이전 저장 결과가 미확인입니다. 입력·프로젝트를 바꾸지 말고 같은 요청으로 먼저 확인하세요."; this.value.mutationOutcome = "uncertain"; this.emit(); return false; }

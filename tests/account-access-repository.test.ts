@@ -4,9 +4,9 @@ import { accessCommand, accessReceipt, actor, admin, deferred, entry, lifecycleC
 
 it("reads an authenticated own entry without a project membership and verifies identity on both sides", async () => {
   const f = repositoryFixture();
-  expect(await f.account.readEntry(actor)).toEqual(entry());
+  expect(await f.account.readEntry(actor)).toEqual({ ...entry(), supportsVerifiedSignups: true });
   expect(f.getUser).toHaveBeenCalledTimes(2);
-  expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor });
+  expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor, p_include_signups: true });
 });
 it("freezes the exact command and nullable scope before awaiting authentication", async () => {
   const f = repositoryFixture(), gate = deferred<Awaited<ReturnType<typeof f.getUser>>>();
@@ -25,7 +25,7 @@ it("blocks a wrong verified actor before any private query", async () => {
 it("fences an old admin response when a different project is selected", async () => {
   const f = repositoryFixture(), gate = deferred<{ data: unknown; error: null }>(); f.rpc.mockImplementationOnce(() => gate.promise);
   const old = f.account.readAdmin(scope).catch(error => error); await vi.waitFor(() => expect(f.rpc).toHaveBeenCalledTimes(1));
-  expect(await f.account.readAdmin({ userId: actor, projectId: otherProject })).toEqual(admin(otherProject));
+  expect(await f.account.readAdmin({ userId: actor, projectId: otherProject })).toMatchObject({ projectId: otherProject, supportsVerifiedSignups: true, requests: [{ source: "manual", signupKind: "instructor" }] });
   gate.resolve({ data: admin(), error: null }); expect(await old).toMatchObject({ code: "access" });
 });
 it.each(["SIGNED_OUT", "SIGNED_IN"])("fences a programme response on %s identity change", async event => {
@@ -83,4 +83,41 @@ it("fences lifecycle responses through auth events and refuses cancelled actor u
   const old = lifecycle.read(scope).catch(error => error); await vi.waitFor(() => expect(f.rpc).toHaveBeenCalledTimes(1));
   f.change("", "SIGNED_OUT"); gate.resolve({ data: lifecycleSnapshot(), error: null });
   expect(await old).toMatchObject({ code: "access" });
+});
+
+it("falls back to the prior projection only when the exact signup-aware overload is missing", async () => {
+  const f = repositoryFixture();
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  expect(await f.account.readAdmin(scope)).toEqual(admin());
+  expect(f.rpc.mock.calls).toEqual([
+    ["portal_account_admin", { p_expected_actor_id: actor, p_project_id: project, p_include_signups: true }],
+    ["portal_account_admin", { p_expected_actor_id: actor, p_project_id: project }],
+  ]);
+  for (const [code, expected] of [["42501", "access"], ["42883", "unavailable"], ["57014", "unavailable"]]) {
+    f.rpc.mockClear(); f.rpc.mockResolvedValueOnce({ data: null, error: { code } });
+    await expect(f.account.readAdmin(scope)).rejects.toMatchObject({ code: expected });
+    expect(f.rpc).toHaveBeenCalledTimes(1);
+  }
+  f.rpc.mockClear(); f.rpc.mockResolvedValueOnce({ data: admin(), error: null });
+  await expect(f.account.readAdmin(scope)).rejects.toMatchObject({ code: "unavailable" });
+  expect(f.rpc).toHaveBeenCalledTimes(1);
+});
+
+it("stops a legacy retry if the user signs out while the new read is in flight", async () => {
+  const f = repositoryFixture(), gate = deferred<{ data: null; error: { code: string } }>();
+  f.rpc.mockImplementationOnce(() => gate.promise);
+  const pending = f.account.readEntry(actor);
+  await vi.waitFor(() => expect(f.rpc).toHaveBeenCalledTimes(1));
+  f.change("", "SIGNED_OUT"); gate.resolve({ data: null, error: { code: "PGRST202" } });
+  await expect(pending).rejects.toMatchObject({ code: "access" });
+  expect(f.rpc).toHaveBeenCalledTimes(1);
+});
+
+it("allows an unassigned applicant to submit a bounded signup without administrator scope", async () => {
+  const f = repositoryFixture();
+  const command = { type: "requestSignup", kind: "volunteer", institutionCode: "synthetic-institution", name: "합성 봉사자", phone: "01000000000" } as const;
+  expect(await f.account.execute(actor, null, request, command)).toEqual(accessReceipt(command, request, null));
+  expect(f.rpc).toHaveBeenCalledWith("portal_account_command", { p_expected_actor_id: actor, p_project_id: null, p_request_id: request, p_command: command });
+  await expect(f.account.execute(actor, null, request, { type: "rejectSignup", expectedRevision: 1, requestId: request, reason: "합성" })).rejects.toMatchObject({ code: "invalid" });
+  expect(f.rpc).toHaveBeenCalledTimes(1);
 });

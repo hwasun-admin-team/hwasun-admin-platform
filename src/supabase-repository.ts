@@ -3,10 +3,17 @@ import type { PortalRepository } from "./repository";
 import type { Command } from "./commands";
 import type { State } from "./model";
 import { resolveBusinessAccess, type BusinessAccess } from "./business-access";
+import { fetchSignupAwareAccess } from "./account-access-repository";
 import { parseAccessEntry } from "./account-access-model";
 import type { AccessProject } from "./account-access-types";
 import { readSignupProfileMetadata, type SignupProfile } from "./signup-profile";
 export class AccessUnavailable extends Error {}
+export class EmailConfirmationRequired extends AccessUnavailable {
+  constructor() { super("이메일 확인이 필요합니다. 확인 메일에서 Verify(이메일 확인)를 누른 뒤 다시 로그인해 주세요."); }
+}
+function needsEmailConfirmation(user: { email?: string; email_confirmed_at?: string; app_metadata?: { provider?: string } }) {
+  return !!user.email && !user.email_confirmed_at && (Object.hasOwn(user, "email_confirmed_at") || user.app_metadata?.provider === "email");
+}
 export class AccessRetryable extends Error {}
 export class AccessRecheckRequired extends Error {}
 export class RevisionConflict extends AccessRecheckRequired {}
@@ -42,6 +49,7 @@ export function configuredClient(url: string, key: string): SupabaseClient {
 export class SupabaseRepository implements PortalRepository {
   businessAccess: BusinessAccess | null = null;
   accountAccess: AccessProject | null = null;
+  applicationState: "pending" | "unlinked" | "unverified" | null = null;
   role = "";
   userId = "";
   userEmail = "";
@@ -54,6 +62,7 @@ export class SupabaseRepository implements PortalRepository {
   constructor(readonly client: SupabaseClient) {}
   invalidate() {
     this.generation++;
+    this.applicationState = null;
     this.businessAccess = null;
     this.accountAccess = null;
     this.role = "";
@@ -68,6 +77,7 @@ export class SupabaseRepository implements PortalRepository {
     if (!this.projects.some((p) => p.id === id))
       throw new Error("허용되지 않은 프로젝트입니다.");
     this.generation++;
+    this.applicationState = null;
     this.businessAccess = null;
     this.accountAccess = null;
     this.selectedProject = id;
@@ -76,8 +86,11 @@ export class SupabaseRepository implements PortalRepository {
   }
   /** Approved business accounts never inherit the collaboration member's broad data reads. */
   private async loadManagedProject(actorId: string, assertCurrent: () => void): Promise<State> {
-    let result;
-    try { result = await this.client.rpc("portal_account_entry", { p_expected_actor_id: actorId }); }
+    let result, withSignups: boolean;
+    try {
+      const read = await fetchSignupAwareAccess(this.client, "portal_account_entry", { p_expected_actor_id: actorId }, assertCurrent);
+      result = read.response; withSignups = read.withSignups;
+    }
     catch { assertCurrent(); throw new AccessRetryable("업무 계정 연결 상태를 확인하지 못했습니다. 다시 불러와 주세요."); }
     assertCurrent();
     if (result.error) {
@@ -85,7 +98,7 @@ export class SupabaseRepository implements PortalRepository {
       throw new AccessRetryable("업무 계정 연결 상태를 확인하지 못했습니다. 다시 불러와 주세요.");
     }
     let entry;
-    try { entry = parseAccessEntry(result.data, actorId); }
+    try { entry = parseAccessEntry(result.data, actorId, withSignups); }
     catch { throw new AccessRetryable("업무 계정 응답을 확인하지 못했습니다. 다시 불러와 주세요."); }
     let fresh;
     this.signupProfile = null;
@@ -97,12 +110,19 @@ export class SupabaseRepository implements PortalRepository {
       this.invalidate();
       throw new AccessUnavailable("로그인 계정이 바뀌었습니다. 다시 로그인해 주세요.");
     }
+    if (needsEmailConfirmation(fresh.data.user)) {
+      this.invalidate(); this.applicationState = "unverified";
+      throw new EmailConfirmationRequired();
+    }
     this.signupProfile = readSignupProfileMetadata(fresh.data.user.user_metadata);
     const approved = entry.projects.filter(project => project.mode === "staff" || project.mode === "instructor");
     this.projects = approved.map(project => ({ id: project.id, name: project.label, role: project.mode }));
     if (!approved.length) {
       this.selectedProject = "";
-      throw new AccessUnavailable("참여 승인 대기: 내 계정에서 연결 상태를 확인하고 기관 관리자의 승인을 기다려 주세요. 승인 전에는 내부 업무 자료를 이용할 수 없습니다.");
+      this.applicationState = entry.requests.some(request => request.status === "pending") ? "pending" : "unlinked";
+      throw new AccessUnavailable(this.applicationState === "pending"
+        ? "참여 승인 대기 · 기관에 신청이 접수됐습니다. 내 계정에서 승인 상태를 확인해 주세요."
+        : "참여 승인 대기·신청 안내 · 접수 중인 신청이 없습니다. 내 계정에서 기관 연결 상태를 확인해 주세요.");
     }
     if (this.selectedProject && !approved.some(project => project.id === this.selectedProject)) {
       this.selectedProject = "";
@@ -142,6 +162,7 @@ export class SupabaseRepository implements PortalRepository {
         throw new AccessRetryable(message);
       }
     };
+    this.applicationState = null;
     const priorUser = this.userId;
     this.projects = [];
     this.userEmail = "";
@@ -170,6 +191,10 @@ export class SupabaseRepository implements PortalRepository {
       throw new AccessRetryable(
         "로그인 연결을 확인하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.",
       );
+    }
+    if (needsEmailConfirmation(user)) {
+      this.invalidate(); this.applicationState = "unverified";
+      throw new EmailConfirmationRequired();
     }
     if (priorUser !== user.id) {
       this.selectedProject = "";

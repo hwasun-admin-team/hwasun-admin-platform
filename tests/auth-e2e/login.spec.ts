@@ -79,7 +79,7 @@ async function mock(
       const body = route.request().postDataJSON();
       const token = route.request().headers().authorization?.replace(/^Bearer /i, "");
       expect(JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub).toBe(ids[active]);
-      expect(body).toEqual({ p_expected_actor_id: ids[active] });
+      expect(body).toEqual({ p_expected_actor_id: ids[active], p_include_signups: true });
       // Legacy collaboration membership does not grant a managed business account.
       return ok({ contractVersion: "account-access-1", actorId: ids[active], institutions: [], projects: [], requests: [] });
     }
@@ -527,7 +527,7 @@ for (const mobile of [false, true]) {
     await page.route(`${origin}/auth/v1/signup**`, async (route) => {
       requests++;
       const body = route.request().postDataJSON();
-      expect(body.data ?? {}).toEqual({ onboarding_profile: { schemaVersion: 1, name: "합성 가입자", phone: "01000000000", kind: "instructor" } });
+      expect(body.data ?? {}).toEqual({ onboarding_profile: { schemaVersion: 1, name: "합성 가입자", phone: "01000000000", kind: "instructor", institutionCode: "hwasun" } });
       expect(
         new URL(route.request().url()).searchParams.get("redirect_to"),
       ).toBe("http://127.0.0.1:4181/");
@@ -610,6 +610,8 @@ for (const mobile of [false, true]) {
     expect(requests).toBe(before + 1);
     await expect(page.locator("#login-form")).toBeVisible();
     if (mobile) await expect(page.locator("#workspace-route")).toHaveValue("내 계정");
+    await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "signup-sent");
+    await page.locator("#auth-guidance-close").click();
     // Unconfirmed login then confirmed nonmember login; all Auth responses are mocked.
     await page
       .getByLabel("이메일", { exact: true })
@@ -619,6 +621,8 @@ for (const mobile of [false, true]) {
       .fill("test-password-123");
     await page.locator("#login-form button[type=submit]").click();
     await expect(page.locator("#notice")).toContainText("이메일 확인이 필요");
+    await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "verify-required");
+    await page.locator("#auth-guidance-close").click();
     await page.getByLabel("이메일", { exact: true }).fill("n@example.invalid");
     await page
       .getByLabel("비밀번호", { exact: true })
@@ -1213,11 +1217,11 @@ test('verified coordinator loads checked account management for its current proj
   await page.route(`${origin}/rest/v1/portal_tasks*`, route => route.fulfill({ contentType: 'application/json', body: '[]' }));
   // Foundation operator status is independently checked, not inferred from a legacy role.
   await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
-    expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a });
+    expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_include_signups: true });
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(entry) });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_account_admin`, route => {
-    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a });
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a, p_include_signups: true });
     adminReads.push(projectId);
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(admin) });
   });

@@ -5,8 +5,9 @@ export type SignupProfile = { name: string; phone: string; kind: SignupKind };
 export type SignupProfileValidation =
   | { ok: true; profile: SignupProfile }
   | { ok: false; field: keyof SignupProfile; message: string };
+export const signupInstitution = { code: "hwasun", name: "화순장애인평생교육원" } as const;
 export type SignupProfileMetadata = {
-  onboarding_profile: SignupProfile & { schemaVersion: 1 };
+  onboarding_profile: SignupProfile & { schemaVersion: 1; institutionCode: typeof signupInstitution.code };
 };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -43,11 +44,11 @@ export function validateSignupProfile(input: unknown): SignupProfileValidation {
   return { ok: true, profile: { name, phone, kind: value!.kind as SignupKind } };
 }
 
-/** No approval, role, institution or permissions are copied to editable metadata. */
+/** The institution code is an application destination; the server resolves it and decides access. */
 export function signupProfileMetadata(profile: SignupProfile): SignupProfileMetadata {
   const result = validateSignupProfile(profile);
   if (!result.ok) throw new Error(result.message);
-  return { onboarding_profile: { schemaVersion: 1, name: result.profile.name, phone: result.profile.phone, kind: result.profile.kind } };
+  return { onboarding_profile: { schemaVersion: 1, name: result.profile.name, phone: result.profile.phone, kind: result.profile.kind, institutionCode: signupInstitution.code } };
 }
 
 /** Only suitable for an editable contact preview; this is not proof of access. */

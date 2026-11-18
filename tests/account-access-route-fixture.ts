@@ -677,6 +677,9 @@ export async function mockAccountAccessRoutes(
     if (actor !== ids[active]) return denied();
     if (body.p_expected_actor_id !== ids[active]) return denied();
     if (projectId !== null && projectId !== ids.project) return denied();
+    if (body.p_include_signups === true && ["portal_account_entry", "portal_account_admin"].includes(path.split("/").at(-1)!)) {
+      return ok({ code: "PGRST202", message: "Synthetic legacy RPC signature" }, 404);
+    }
     if (path.endsWith("portal_account_entry")) {
       calls.push({ kind: "entry", actor: ids[active], projectId });
       return ok(entry());

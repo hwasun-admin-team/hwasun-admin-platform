@@ -34,7 +34,7 @@ describe("signup contact profile", () => {
 
   it("serializes only declared contact fields, even if the caller supplies privileges", () => {
     const untrusted = { ...profile, role: "operator", approved: true, permissions: { read: true }, institutionId: "synthetic" };
-    expect(signupProfileMetadata(untrusted)).toEqual({ onboarding_profile: { schemaVersion: 1, ...profile } });
+    expect(signupProfileMetadata(untrusted)).toEqual({ onboarding_profile: { schemaVersion: 1, ...profile, institutionCode: "hwasun" } });
     expect(readSignupProfileMetadata({ role: "operator", onboarding_profile: { ...untrusted, schemaVersion: 1 } })).toEqual(profile);
   });
 
