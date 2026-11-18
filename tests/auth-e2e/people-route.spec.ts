@@ -26,7 +26,7 @@ async function expectInventoryRecipient(
 ) {
   await expect(page.locator("#si-tab-scan")).toBeEnabled();
   await page.locator("#si-tab-scan").click();
-  await page.locator(".si-recipient-panel > summary").click();
+  await page.getByText("수령인 QR 발급·인쇄", { exact: true }).click();
   const recipients = page.locator(".si-recipient-list > li");
   await expect(recipients).toHaveCount(1);
   await expect(recipients.locator("strong")).toHaveText(name);
@@ -205,7 +205,7 @@ for (const mobile of [false, true]) {
     api.seedInventoryLoan(learnerId);
     await goTo(page, "구매·물품");
     await expectInventoryRecipient(page, "SYNTHETIC_LEARNER", institutionNumber);
-    await expect(page.locator("#oi-new-movement")).toBeEnabled();
+    await page.getByRole("tab", { name: "최근 입출고" }).click();
     await page.locator("#oi-new-movement").click();
     await page.locator("#oi-movement-form").getByRole("combobox", { name: "물품", exact: true }).selectOption(inventoryLoanItemId);
     await expect(
@@ -271,6 +271,7 @@ for (const mobile of [false, true]) {
       "SYNTHETIC_LEARNER_RENAMED",
       institutionNumber,
     );
+    await page.getByRole("tab", { name: "최근 입출고" }).click();
     await page.locator("#oi-new-movement").click();
     await page.locator("#oi-movement-form").getByRole("combobox", { name: "물품", exact: true }).selectOption(inventoryLoanItemId);
     await expect(
