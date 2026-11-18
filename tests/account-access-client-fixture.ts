@@ -25,7 +25,9 @@ export function teacherPrograms(selected = project): TeacherPrograms {
 }
 export const accessCommand = (): AccessCommand => ({ type: "configureInstitution", expectedRevision: 1, code: "synthetic-institution", label: "합성 기관", enabled: true });
 export function accessReceipt(command: AccessCommand = accessCommand(), id = request, selected: string | null = project): AccessReceipt {
-  return { contractVersion: "account-access-1", requestId: id, id: command.type === "requestLink" ? linkRequest : command.type === "cancelRequest" ? command.id : command.type === "approveLink" || command.type === "rejectLink" ? command.requestId : command.type === "saveAccount" || command.type === "unlinkAccount" ? command.userId : selected, revision: command.type === "requestLink" ? 1 : command.expectedRevision + 1 };
+  const creates = command.type === "requestLink" || command.type === "requestSignup";
+  const targetId = creates ? linkRequest : "requestId" in command ? command.requestId : command.type === "cancelRequest" ? command.id : "userId" in command ? command.userId : selected;
+  return { contractVersion: "account-access-1", requestId: id, id: targetId, revision: creates ? 1 : command.expectedRevision + 1 };
 }
 export const lifecycleCommand = (): LifecycleCommand => ({ type: "delete", id: learner, kind: "learner", expectedRevision: 0, expectedPersonRevision: 1, expectedBaseRevision: 1, reason: "합성 삭제 사유" });
 export const lifecycleSnapshot = (selected = project): LifecycleSnapshot => ({ contractVersion: "people-lifecycle-1", projectId: selected, records: [] });
@@ -38,7 +40,11 @@ export function repositoryFixture() {
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: null | { code: string; message?: string } }> => {
     const selected = String(args.p_project_id || project), user = String(args.p_expected_actor_id);
     if (name === "portal_account_entry") return { data: entry(user), error: null };
-    if (name === "portal_account_admin") return { data: admin(selected), error: null };
+    if (name === "portal_account_admin") {
+      const value = admin(selected);
+      if (args.p_include_signups === true) value.requests.forEach(row => { row.signupKind = "instructor"; row.source = "manual"; });
+      return { data: value, error: null };
+    }
     if (name === "portal_teacher_programs") return { data: teacherPrograms(selected), error: null };
     if (name === "portal_people_lifecycle_read") return { data: lifecycleSnapshot(selected), error: null };
     if (name === "portal_people_lifecycle_command") return { data: lifecycleReceipt(args.p_command as LifecycleCommand, String(args.p_request_id)), error: null };

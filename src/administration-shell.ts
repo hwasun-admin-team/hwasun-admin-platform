@@ -11,6 +11,7 @@ export type AdministrationContext = {
   verified: boolean;
   developmentAccess: boolean;
   accountMode?: AccountKind;
+  approvedVolunteer?: boolean;
   accountPermissions?: AccessPermissions;
 };
 
@@ -68,6 +69,7 @@ const shapes: Record<string, string> = {
 };
 export const adminIcon = (name: string) => `<svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes[["hr","instructors","learners"].includes(name) ? "people" : name] || shapes.documents}</svg>`;
 function screenTitle(screen: AdministrationScreen, context: AdministrationContext): string {
+  if (context.approvedVolunteer && screen.page === businessHomePages.staff) return "내 업무 홈";
   return context.role === "instructor" ? instructorTitles[screen.id] || screen.title : screen.title;
 }
 function groupTitle(key: string, label: string, context: AdministrationContext): string {
@@ -105,7 +107,7 @@ export function administrationTopbar(accountHtml: string, context: Administratio
 export function administrationBreadcrumb(page: string, context: AdministrationContext): string {
   const group = groupForPage(page);
   const screen = findScreen(page);
-  return `<div class="admin-breadcrumb"><button type="button" data-go="안내">업무 홈</button>${page !== "안내" ? `<span aria-hidden="true">/</span><span>${esc(group ? groupTitle(group.key, group.label, context) : "업무 공간")}</span><span aria-hidden="true">/</span><strong>${esc(screen ? screenTitle(screen, context) : page)}</strong>` : `<span aria-hidden="true">/</span><strong>${businessRoleNames[context.role]} 업무</strong>`}<span class="admin-view-state">${context.verified ? `${businessRoleNames[context.role]} 업무 화면` : "업무 화면 미리보기"}</span></div>`;
+  return `<div class="admin-breadcrumb"><button type="button" data-go="안내">업무 홈</button>${page !== "안내" ? `<span aria-hidden="true">/</span><span>${esc(group ? groupTitle(group.key, group.label, context) : "업무 공간")}</span><span aria-hidden="true">/</span><strong>${esc(screen ? screenTitle(screen, context) : page)}</strong>` : `<span aria-hidden="true">/</span><strong>${(context.approvedVolunteer ? "자원봉사자" : businessRoleNames[context.role])} 업무</strong>`}<span class="admin-view-state">${context.verified ? `${(context.approvedVolunteer ? "자원봉사자" : businessRoleNames[context.role])} 업무 화면` : "업무 화면 미리보기"}</span></div>`;
 }
 
 export function administrationTabs(page: string, context: AdministrationContext): string {
@@ -123,11 +125,11 @@ export function administrationMobileNavigation(page: string, context: Administra
   const screens = catalog.filter(screen => administrationVisible(screen, context));
   const picks = context.role === "instructor" ? [["안내", "오늘 수업"], ["출결", "출결"], ["교육일지 작업실", "교육일지"], ["내 계정", "내정보"]] : [["안내", "업무 홈"], ["진행·반려", "내 문서"], ["시간표", "일정"], ["알림", "알림"]];
   const pageOptions = [...new Set(["안내", ...screens.map(screen => screen.page), "내 계정", "계정 생성", ...(context.developmentAccess ? availablePages.filter(destination => !findScreen(destination) || destination === "공동 교육일지 DEV") : [])])];
-  return `<div class="mobile-workspace-nav admin-mobile-picker"><label for="workspace-route">업무 메뉴<select id="workspace-route" aria-label="업무 메뉴">${pageOptions.map(destination => `<option value="${esc(destination)}" ${destination === page ? "selected" : ""}>${esc(destination === "공동 교육일지 DEV" ? "이전 파일 편집·보관" : findScreen(destination)?.title || destination)}</option>`).join("")}</select></label><button type="button" id="workspace-go">이동</button></div><nav class="admin-mobile-nav" aria-label="빠른 업무 메뉴">${picks.map(([destination, label]) => `<button type="button" data-go="${destination}" ${destination === page || (destination === "안내" && !!roleForDashboard(page)) ? 'aria-current="page"' : ""}>${adminIcon(destination === "안내" ? "dashboard" : destination === "시간표" || destination === "출결" ? "education" : "documents")}<span>${label}</span></button>`).join("")}</nav>`;
+  return `<div class="mobile-workspace-nav admin-mobile-picker"><label for="workspace-route">업무 메뉴<select id="workspace-route" aria-label="업무 메뉴">${pageOptions.map(destination => `<option value="${esc(destination)}" ${destination === page ? "selected" : ""}>${esc(destination === "공동 교육일지 DEV" ? "이전 파일 편집·보관" : context.approvedVolunteer && destination === businessHomePages.staff ? "내 업무 홈" : findScreen(destination)?.title || destination)}</option>`).join("")}</select></label><button type="button" id="workspace-go">이동</button></div><nav class="admin-mobile-nav" aria-label="빠른 업무 메뉴">${picks.map(([destination, label]) => `<button type="button" data-go="${destination}" ${destination === page || (destination === "안내" && !!roleForDashboard(page)) ? 'aria-current="page"' : ""}>${adminIcon(destination === "안내" ? "dashboard" : destination === "시간표" || destination === "출결" ? "education" : "documents")}<span>${label}</span></button>`).join("")}</nav>`;
 }
 
 export function administrationAccessNotice(context: AdministrationContext): string {
-  return `<section class="admin-card admin-access-notice"><p class="admin-eyebrow">접근 범위 확인</p><h1>담당 업무에서 이용할 수 있는 화면을 확인해 주세요.</h1><p>현재 확인된 ${businessRoleNames[context.role]} 업무 범위에 포함되지 않는 화면입니다.</p><button class="admin-button is-primary" data-go="${businessHomePages[context.role]}">내 업무 홈</button><button class="admin-button" data-go="내 계정">내 계정 확인</button></section>`;
+  return `<section class="admin-card admin-access-notice"><p class="admin-eyebrow">접근 범위 확인</p><h1>담당 업무에서 이용할 수 있는 화면을 확인해 주세요.</h1><p>현재 확인된 ${(context.approvedVolunteer ? "자원봉사자" : businessRoleNames[context.role])} 업무 범위에 포함되지 않는 화면입니다.</p><button class="admin-button is-primary" data-go="${businessHomePages[context.role]}">내 업무 홈</button><button class="admin-button" data-go="내 계정">내 계정 확인</button></section>`;
 }
 
 export function bindAdministrationShell(root: HTMLElement, context: AdministrationContext, allPages: readonly string[], navigate: (page: string) => void, changeStaffFocus: (focus: StaffFocus) => void): void {

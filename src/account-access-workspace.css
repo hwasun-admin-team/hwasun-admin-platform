@@ -94,3 +94,22 @@
 .account-access-workspace .aa-save-actions { padding:.5rem 0; }
 /* Keep screen-reader-only checkbox labels inside their own table cells. */
 .account-access-workspace .aa-permission-check { position:relative; }
+
+.account-access-workspace .aa-signup-row { display: grid; grid-template-columns: minmax(10rem, .78fr) minmax(14rem, 1.45fr) minmax(9rem, 13rem); align-items: center; gap: .8rem 1.1rem; padding: 1rem 0; border-top: 1px solid var(--aa-line); }
+.account-access-workspace .aa-signup-person, .account-access-workspace .aa-signup-policy { min-width: 0; overflow-wrap: anywhere; }
+.account-access-workspace .aa-signup-person h3, .account-access-workspace .aa-signup-person p, .account-access-workspace .aa-signup-policy p { margin: .15rem 0; }
+.account-access-workspace .aa-signup-person h3 span { margin-left: .35rem; font-weight: 500; font-size: .82rem; color: #536c67; }
+.account-access-workspace .aa-signup-presets { border: 0; margin: 0; padding: 0; }
+.account-access-workspace .aa-signup-presets legend { padding: 0; margin-bottom: .25rem; }
+.account-access-workspace .aa-signup-presets label { display: flex; flex-direction: row; align-items: start; padding: .35rem 0; gap: .45rem; cursor: pointer; }
+.account-access-workspace .aa-signup-presets label small { display: block; font-weight: normal; }
+.account-access-workspace .aa-signup-presets input[type=radio] { flex: 0 0 18px; width: 18px; height: 18px; min-height: 0; margin: .2rem 0 0; padding: 0; accent-color: var(--aa-green); }
+.account-access-workspace .aa-signup-actions { display: grid; gap: .45rem; align-items: start; min-width: 0; }
+.account-access-workspace .aa-signup-actions details { width: 100%; }
+.account-access-workspace .aa-signup-actions summary { cursor: pointer; }
+.account-access-workspace .aa-signup-actions form { display: grid; gap: .5rem; margin-top: .5rem; }
+.account-access-workspace .aa-signup-blocked { color: #7e482a; }
+@media (max-width: 920px) {
+  .account-access-workspace .aa-signup-row { grid-template-columns: minmax(0, 1fr); }
+  .account-access-workspace .aa-signup-actions { justify-items: start; }
+}

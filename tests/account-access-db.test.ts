@@ -21,7 +21,7 @@ beforeAll(async()=>{
  await db.exec(`create role anon;create role authenticated;create role service_role;alter role authenticated set statement_timeout='8s';
  create role ops_fixture_migrator nologin nosuperuser createrole noinherit nobypassrls;
  grant create on database postgres to ops_fixture_migrator;alter schema public owner to ops_fixture_migrator;
- create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean default false);alter table auth.users enable row level security;
+ create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean default false,raw_user_meta_data jsonb);alter table auth.users enable row level security;
  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
  grant usage on schema auth to authenticated;grant usage on schema auth to ops_fixture_migrator with grant option;
  alter table auth.users owner to ops_fixture_migrator;grant references on auth.users to ops_fixture_migrator;grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous) on auth.users to ops_fixture_migrator with grant option;
@@ -93,17 +93,46 @@ beforeAll(async()=>{
  insert into public.portal_projects values('${project}','Synthetic one'),('${other}','Synthetic two');
  insert into public.portal_memberships values('${project}','${owner}','coordinator'),('${project}','${writer}','developer'),('${other}','${owner}','coordinator');
  insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values('${project}','${owner}',true,'${owner}'),('${project}','${writer}',false,'${owner}'),('${other}','${owner}',true,'${owner}');`);
+ // Seed accounts that had already confirmed before deployment. Only a project
+ // whose enabled code matches may see the historical application.
+ await access({type:"configureInstitution",expectedRevision:0,code:"legacy-institute",label:"합성 이전 기관",enabled:true});
+ const legacyMeta={onboarding_profile:{...signupProfile(),institutionCode:"legacy-institute"}};
+ const historic=await seedSignupAuth({metadata:legacyMeta});
+ const pendingMail=await seedSignupAuth({verified:false,metadata:legacyMeta});
+ const missingProfile=await seedSignupAuth({metadata:{}});
+ const previousRejection=await seedSignupAuth({metadata:legacyMeta});
+ const priorRequest=await access({type:"requestLink",institutionCode:"legacy-institute",name:"합성 이전 신청",phone:"01000003727"},previousRejection,null);
+ await access({type:"rejectLink",requestId:priorRequest.id!,expectedRevision:1,reason:"합성 이전 결재"});
+ const suspendedUser=await seedSignupAuth({metadata:legacyMeta});
+ await access({type:"saveAccount",userId:suspendedUser,expectedRevision:0,name:"합성 정지",kind:"staff",status:"suspended",instructorId:null,permissions:none()});
+ await db.exec(`create role signup_fixture_auth_owner nologin nobypassrls;grant usage on schema auth to signup_fixture_auth_owner;alter table auth.users owner to signup_fixture_auth_owner;
+  set role signup_fixture_auth_owner;
+  grant trigger on auth.users to ops_fixture_migrator;
+  grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous,raw_user_meta_data) on auth.users to ops_fixture_migrator with grant option;
+  reset role; set role ops_fixture_migrator`);
+ const signupMigration=readdirSync("supabase/migrations").filter(n=>n.endsWith("_verified_signup_queue.sql"));
+ expect(signupMigration).toHaveLength(1);
+ await db.exec(readFileSync("supabase/migrations/"+signupMigration[0],"utf8"));
+ await db.exec("reset role");
+ const migrated=(await signupAdmin()).requests;
+ expect(migrated.filter(row=>row.userId===historic)).toEqual([expect.objectContaining({status:"pending",signupKind:"staff",source:"verified_signup"})]);
+ expect(migrated.some(row=>row.userId===pendingMail || row.userId===missingProfile)).toBe(false);
+ expect(migrated.filter(row=>row.userId===previousRejection)).toEqual([expect.objectContaining({id:priorRequest.id,status:"rejected",source:"manual"})]);
+ expect(migrated.some(row=>row.userId===suspendedUser)).toBe(false);
+ expect((await signupAdmin(owner,other)).requests).toHaveLength(0);
 },30000);
 beforeEach(async()=>{await db.exec("delete from public.portal_access_audit;delete from public.portal_access_commands;delete from public.portal_access_link_requests;delete from public.portal_access_accounts;delete from public.portal_access_institutions;delete from public.portal_people_audit;delete from public.portal_people_imports;delete from public.portal_people_requests;delete from public.portal_people_assignments;delete from public.portal_people_records;delete from public.portal_people_fields;delete from public.portal_operations_audit;delete from public.portal_operations_requests;delete from public.portal_operations_records;");});
 afterAll(async()=>{await db?.close();});
 
 import type { AccessAdmin, AccessEntry, AccessCommand, AccessPermissions, AccessReceipt, TeacherPrograms } from "../src/account-access-types";
+import { parseAccessAdmin, parseAccessEntry } from "../src/account-access-model";
+import { buildAccessPresetPermissions } from "../src/account-access-presets";
 import { parseOpsSnapshot } from "../src/operations-model";
 import { parsePeopleSnapshot } from "../src/people-model";
 const none=():AccessPermissions=>Object.fromEntries(["programs","learners","enrollments","instructors","inventory","documents"].map(c=>[c,{read:false,write:false,delete:false}])) as AccessPermissions;
 async function access(value:AccessCommand,user=owner,pid:string|null=project,id:string=randomUUID(),expected=user):Promise<AccessReceipt>{return (await actor<{r:AccessReceipt}>(user,"select public.portal_account_command($1::uuid,$2::uuid,$3::uuid,$4::jsonb) r",[pid,expected,id,JSON.stringify(value)])).rows[0].r;}
 async function entry(user=teacher):Promise<AccessEntry>{return(await actor<{r:AccessEntry}>(user,"select public.portal_account_entry($1::uuid) r",[user])).rows[0].r;}
-async function admin(user=owner):Promise<AccessAdmin>{return(await actor<{r:AccessAdmin}>(user,"select public.portal_account_admin($1::uuid,$2::uuid) r",[project,user])).rows[0].r;}
+async function admin(user=owner,pid=project):Promise<AccessAdmin>{return(await actor<{r:AccessAdmin}>(user,"select public.portal_account_admin($1::uuid,$2::uuid) r",[pid,user])).rows[0].r;}
 async function programs(user=teacher):Promise<TeacherPrograms>{return(await actor<{r:TeacherPrograms}>(user,"select public.portal_teacher_programs($1::uuid,$2::uuid) r",[project,user])).rows[0].r;}
 async function institution(){return access({type:"configureInstitution",expectedRevision:0,code:"synthetic-institute",label:"Synthetic institute",enabled:true});}
 async function staff(permissions:AccessPermissions,user=outsider){return access({type:"saveAccount",userId:user,expectedRevision:0,name:"Synthetic staff",kind:"staff",status:"active",instructorId:null,permissions});}
@@ -234,4 +263,173 @@ it("requires a fresh approved request to reactivate a revoked instructor even af
  for(const status of ["active","suspended"] as const) await expect(access({type:"saveAccount",userId:teacher,expectedRevision:2,name:old.name,kind:"instructor",status,instructorId:id,permissions:old.permissions})).rejects.toMatchObject({code:"23514"});
  await expect(access({type:"saveAccount",userId:teacher,expectedRevision:2,name:old.name,kind:"staff",status:"active",instructorId:null,permissions:none()})).rejects.toMatchObject({code:"23514"});
  const next=await teacherLink();await approve(next.id!,id,2);expect((await entry()).projects[0]).toMatchObject({accountRevision:3,instructorId:id,mode:"instructor"});
+});
+
+type SignupTestProfile = {
+  schemaVersion: 1;
+  name: string;
+  phone: string;
+  kind: "instructor" | "staff" | "volunteer";
+};
+const signupProfile = (kind: SignupTestProfile["kind"] = "staff"): SignupTestProfile => ({
+  schemaVersion: 1, name: "합성 가입 신청자", phone: "01012345678", kind,
+});
+async function seedSignupAuth(options: {
+  id?: string; verified?: boolean; metadata?: Record<string, unknown>; banned?: boolean; deleted?: boolean; anonymous?: boolean;
+} = {}) {
+  const id = options.id ?? randomUUID();
+  await db.query(`insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data,banned_until,deleted_at,is_anonymous)
+    values($1,$2,case when $3 then now() end,$4::jsonb,case when $5 then now()+interval '1 day' end,case when $6 then now() end,$7)`,
+    [id,id+"@fixture.invalid",options.verified??true,JSON.stringify(options.metadata??{onboarding_profile:signupProfile()}),
+      options.banned??false,options.deleted??false,options.anonymous??false]);
+  return id;
+}
+
+type SignupRequestInfo = { signupKind: SignupTestProfile["kind"]; source: string };
+type SignupAdmin = Omit<AccessAdmin,"requests"> & { requests: (AccessAdmin["requests"][number] & SignupRequestInfo)[] };
+type SignupEntry = Omit<AccessEntry,"requests"> & { requests: (AccessEntry["requests"][number] & SignupRequestInfo)[] };
+async function signupAdmin(user=owner,pid=project,expected=user) {
+  const raw=(await actor<{r:SignupAdmin}>(user,"select public.portal_account_admin($1::uuid,$2::uuid,true) r",[pid,expected])).rows[0].r;
+  expect(parseAccessAdmin(raw,pid,true)).toMatchObject({...raw,supportsVerifiedSignups:true});
+  return raw;
+}
+async function signupEntry(user:string,expected=user) {
+  const raw=(await actor<{r:SignupEntry}>(user,"select public.portal_account_entry($1::uuid,true) r",[expected])).rows[0].r;
+  expect(parseAccessEntry(raw,expected,true)).toMatchObject({...raw,supportsVerifiedSignups:true});
+  return raw;
+}
+const signupCommand=(body:unknown,user=owner,pid:string|null=project,requestId:string=randomUUID())=>access(body as AccessCommand,user,pid,requestId);
+const decision=(rid:string,preset:string)=>({type:"approveSignup",requestId:rid,expectedRevision:1,preset,instructorId:null,expectedInstructorRevision:null,expectedAccountRevision:0});
+async function configuredProject(pid:string,code:string) {
+  await access({type:"configureInstitution",expectedRevision:0,code,label:"합성 "+code,enabled:true},owner,pid);
+}
+
+it("queues a verified signup once at confirmation, rejects invalid Auth states and keeps the previous RPC shape",async()=>{
+  await institution();
+  const profile=signupProfile();
+  const metadata={onboarding_profile:{...profile,name:" \t"+profile.name+"\n",phone:" "+profile.phone+" ",institutionCode:"synthetic-institute"},role:"director",permissions:{inventory:{write:true}}};
+  const user=await seedSignupAuth({verified:false,metadata});
+  expect((await signupAdmin()).requests.some(row=>row.userId===user)).toBe(false);
+  await expect(signupEntry(user)).rejects.toMatchObject({code:"42501"});
+  // Simulate GoTrue confirming the address without a client login or page visit.
+  await db.query("update auth.users set email_confirmed_at=now() where id=$1",[user]);
+  const request=(await signupAdmin()).requests.find(row=>row.userId===user);
+  expect(request).toMatchObject({name:profile.name,phone:profile.phone,status:"pending",revision:1,signupKind:"staff",source:"verified_signup",candidateIds:[]});
+  expect((await signupAdmin()).accounts.some(row=>row.userId===user)).toBe(false);
+  const own=await signupEntry(user);
+  expect(own.projects).toEqual([]);
+  expect(own.requests.filter(row=>row.id===request!.id)).toHaveLength(1);
+  expect(own.requests[0]).not.toHaveProperty("candidateIds");
+  expect((await entry(user)).requests[0]).not.toHaveProperty("signupKind");
+  expect((await admin()).requests.find(row=>row.id===request!.id)).not.toHaveProperty("source");
+  await db.query("update auth.users set email_confirmed_at=email_confirmed_at,raw_user_meta_data=raw_user_meta_data where id=$1",[user]);
+  await signupEntry(user); await signupEntry(user);
+  expect((await signupAdmin()).requests.filter(row=>row.userId===user)).toHaveLength(1);
+  await expect(signupAdmin(user)).rejects.toMatchObject({code:"42501"});
+  await expect(signupAdmin(owner,project,user)).rejects.toMatchObject({code:"42501"});
+  await expect(signupEntry(user,owner)).rejects.toMatchObject({code:"42501"});
+  await expect(read(user)).rejects.toMatchObject({code:"42501"});
+  const invalid:string[]=[];
+  for(const state of [{banned:true},{deleted:true},{anonymous:true}]) invalid.push(await seedSignupAuth({metadata,...state}));
+  invalid.push(await seedSignupAuth({metadata:{onboarding_profile:{...profile,institutionCode:"missing-institution"}}}),
+    await seedSignupAuth({metadata:{onboarding_profile:{...profile,phone:"123"}}}),
+    await seedSignupAuth({metadata:{onboarding_profile:{...profile,name:"합성\n내부 제어 문자"}}}));
+  expect((await signupAdmin()).requests.some(row=>invalid.includes(row.userId))).toBe(false);
+});
+
+it("routes explicit and legacy signups only to an unambiguous enabled institution, never to the currently viewing administrator",async()=>{
+  await configuredProject(project,"scope-one"); await configuredProject(other,"scope-two");
+  const chosen=await seedSignupAuth({metadata:{onboarding_profile:{...signupProfile("volunteer"),institutionCode:"scope-two"}}});
+  const ambiguous=await seedSignupAuth();
+  const unknown=await seedSignupAuth({metadata:{onboarding_profile:{...signupProfile(),institutionCode:"not-a-project"}}});
+  expect((await signupAdmin()).requests.some(row=>[chosen,ambiguous,unknown].includes(row.userId))).toBe(false);
+  const otherQueue=await signupAdmin(owner,other);
+  expect(otherQueue.requests.filter(row=>row.userId===chosen)).toHaveLength(1);
+  expect(otherQueue.requests.some(row=>[ambiguous,unknown].includes(row.userId))).toBe(false);
+  expect((await signupEntry(ambiguous)).requests).toHaveLength(0);
+  expect((await signupEntry(unknown)).requests).toHaveLength(0);
+  const request={type:"requestSignup",institutionCode:"scope-one",name:signupProfile().name,phone:signupProfile().phone,kind:"staff"};
+  const rid=randomUUID();
+  const submitted=await signupCommand(request,ambiguous,null,rid);
+  expect(await signupCommand(request,ambiguous,null,rid)).toEqual(submitted);
+  expect((await signupAdmin()).requests.filter(row=>row.userId===ambiguous)).toHaveLength(1);
+  expect((await signupAdmin(owner,other)).requests.some(row=>row.userId===ambiguous)).toBe(false);
+  await expect(signupCommand(decision(submitted.id!,"education"),owner,other)).rejects.toThrow();
+  expect((await signupEntry(ambiguous)).projects).toHaveLength(0);
+  await access({type:"configureInstitution",expectedRevision:1,code:"scope-two",label:"합성 비활성",enabled:false},owner,other);
+  const uniqueFallback=await seedSignupAuth();
+  const disabledHint=await seedSignupAuth({metadata:{onboarding_profile:{...signupProfile(),institutionCode:"scope-two"}}});
+  expect((await signupEntry(uniqueFallback)).requests[0]).toMatchObject({projectId:project,source:"verified_signup"});
+  expect((await signupEntry(disabledHint)).requests).toEqual([]);
+});
+
+it("approves staff and volunteer signups only with the matching preset and keeps inactive accounts and rejected cases out of the queue",async()=>{
+  await institution();
+  const signup=async(kind:SignupTestProfile["kind"])=>{
+    const user=await seedSignupAuth({metadata:{onboarding_profile:{...signupProfile(kind),institutionCode:"synthetic-institute"}}});
+    const row=(await signupAdmin()).requests.find(request=>request.userId===user)!;
+    return {user,row};
+  };
+  const staffApplicant=await signup("staff"), otherStaff=await signup("staff"), volunteer=await signup("volunteer"), declined=await signup("staff");
+  await expect(signupCommand(decision(staffApplicant.row.id,"volunteer"))).rejects.toThrow();
+  await expect(signupCommand(decision(volunteer.row.id,"admin"))).rejects.toThrow();
+  await expect(signupCommand(decision(staffApplicant.row.id,"education"),staffApplicant.user)).rejects.toMatchObject({code:"42501"});
+  const approval=decision(staffApplicant.row.id,"education"), rid=randomUUID();
+  const first=await signupCommand(approval,owner,project,rid);
+  expect(await signupCommand(approval,owner,project,rid)).toEqual(first);
+  await signupCommand(decision(otherStaff.row.id,"admin"));
+  await signupCommand(decision(volunteer.row.id,"volunteer"));
+  const accounts=(await signupAdmin()).accounts;
+  for (const [applicant,preset] of [[staffApplicant,"education"],[otherStaff,"admin"]] as const) {
+    expect(accounts.find(row=>row.userId===applicant.user)).toMatchObject({status:"active",kind:"staff",
+      permissions:buildAccessPresetPermissions(preset,"staff")});
+    expect((await signupEntry(applicant.user)).projects).toHaveLength(1);
+  }
+  const volunteerRights=none();volunteerRights.programs.read=true;
+  expect(accounts.find(row=>row.userId===volunteer.user)).toMatchObject({kind:"staff",status:"active",permissions:volunteerRights});
+  expect((await signupEntry(volunteer.user)).requests.find(row=>row.id===volunteer.row.id)).toMatchObject({status:"approved",signupKind:"volunteer"});
+  await access({type:"unlinkAccount",userId:staffApplicant.user,expectedRevision:1});
+  await signupCommand({type:"rejectSignup",requestId:declined.row.id,expectedRevision:1,reason:"합성 반려 사유"});
+  for (const applicant of [staffApplicant,declined]) {
+    await db.query("update auth.users set raw_user_meta_data=raw_user_meta_data where id=$1",[applicant.user]);
+    const own=await signupEntry(applicant.user);
+    expect(own.projects).toEqual([]);
+    expect(own.requests.some(row=>row.status==="pending")).toBe(false);
+    expect((await signupAdmin()).requests.filter(row=>row.userId===applicant.user)).toHaveLength(1);
+    await expect(read(applicant.user)).rejects.toMatchObject({code:"42501"});
+  }
+  expect((await signupAdmin()).accounts.find(row=>row.userId===staffApplicant.user)?.status).toBe("revoked");
+});
+
+it("requires an exact unique instructor match and prevents using the older instructor command on a staff signup",async()=>{
+  await institution();
+  const profile=signupProfile("instructor");
+  const first=await savePerson(person({name:profile.name,phone:profile.phone}));
+  const staffUser=await seedSignupAuth({metadata:{onboarding_profile:{...profile,kind:"staff",institutionCode:"synthetic-institute"}}});
+  const staffRow=(await signupAdmin()).requests.find(row=>row.userId===staffUser)!;
+  await expect(approve(staffRow.id,first)).rejects.toThrow();
+  const user=await seedSignupAuth({metadata:{onboarding_profile:{...profile,institutionCode:"synthetic-institute"}}});
+  const row=(await signupAdmin()).requests.find(request=>request.userId===user)!;
+  const approval={...decision(row.id,"instructor"),instructorId:first,expectedInstructorRevision:1};
+  const duplicate=await savePerson(person({name:profile.name,phone:profile.phone}));
+  await expect(signupCommand(approval)).rejects.toThrow();
+  expect((await signupEntry(user)).projects).toEqual([]);
+  await savePerson(person({name:"다른 합성 이름",phone:profile.phone}),"instructor",duplicate,1,null);
+  await signupCommand(approval);
+  expect((await signupEntry(user)).projects[0]).toMatchObject({mode:"instructor",instructorId:first});
+});
+
+it("retains the original staff membership or manual request when that identity subsequently presents signup metadata",async()=>{
+  await institution();
+  const existingManual=await seedSignupAuth({metadata:{}});
+  const manual=await teacherLink("합성 수기 신청","01000004321",existingManual);
+  const incoming=JSON.stringify({onboarding_profile:{...signupProfile("volunteer"),institutionCode:"synthetic-institute"}});
+  // An existing active membership is authoritative even if the profile now says volunteer.
+  await db.query("update auth.users set raw_user_meta_data=$1::jsonb where id in ($2,$3)",[incoming,existingManual,writer]);
+  const manualRows=(await signupEntry(existingManual)).requests;
+  expect(manualRows).toHaveLength(1);
+  expect(manualRows[0]).toMatchObject({id:manual.id,name:"합성 수기 신청",signupKind:"instructor",source:"manual"});
+  expect((await signupEntry(writer)).requests).toHaveLength(0);
+  expect((await signupAdmin()).requests.some(row=>row.userId===writer)).toBe(false);
+  await db.query("update auth.users set raw_user_meta_data=null where id=$1",[writer]);
 });

@@ -100,7 +100,7 @@ test("PostgreSQL 17 account linking, scoped legacy APIs, unchanged People CAS, a
   assert.equal(await run(`select count(*) from pg_roles where rolname in ('anon','authenticated','service_role','${executor}')`, "postgres"), "0", "Refuse existing fixture roles");
   await run(`begin;create role anon nologin;create role authenticated nologin;alter role authenticated set statement_timeout='8s';create role service_role nologin;create role ${runner} login nosuperuser createrole noinherit nobypassrls;create role ${authOwner} nologin nosuperuser noinherit nobypassrls;commit;`, "postgres"); createdRoles = true;
   await run(`create database ${database} owner ${runner};`, "postgres"); createdDatabase = true;
-  await run(`create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean default false);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;alter schema auth owner to ${authOwner};alter table auth.users owner to ${authOwner};alter table auth.users enable row level security;alter function auth.uid() owner to ${authOwner};grant usage on schema auth to authenticated;grant usage on schema auth to ${runner} with grant option;grant references on auth.users to ${runner};grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous) on auth.users to ${runner} with grant option;create schema storage authorization ${runner};create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text,owner_id text,metadata jsonb,unique(bucket_id,name));alter table storage.buckets owner to ${runner};alter table storage.objects owner to ${runner};alter table storage.objects enable row level security;grant usage on schema storage to authenticated;grant select,insert,update,delete on storage.objects to authenticated;`);
+  await run(`create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean default false,raw_user_meta_data jsonb);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;alter schema auth owner to ${authOwner};alter table auth.users owner to ${authOwner};alter table auth.users enable row level security;alter function auth.uid() owner to ${authOwner};grant usage on schema auth to authenticated;grant usage on schema auth to ${runner} with grant option;grant references on auth.users to ${runner};grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous) on auth.users to ${runner} with grant option;create schema storage authorization ${runner};create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text,owner_id text,metadata jsonb,unique(bucket_id,name));alter table storage.buckets owner to ${runner};alter table storage.objects owner to ${runner};alter table storage.objects enable row level security;grant usage on schema storage to authenticated;grant select,insert,update,delete on storage.objects to authenticated;`);
   await run(`create schema portal_private;grant usage on schema public,portal_private to authenticated;create table public.portal_projects(id uuid primary key,name text);create table public.portal_memberships(project_id uuid references public.portal_projects(id),user_id uuid references auth.users(id),role text,primary key(project_id,user_id));alter table public.portal_memberships enable row level security;grant select on public.portal_memberships to authenticated;create policy self_membership on public.portal_memberships for select to authenticated using(user_id=(select auth.uid()));alter default privileges in schema public,portal_private grant execute on functions to service_role;set createrole_self_grant='';${migration("protected_foundation_library")}`, database, runner);
   // Existing verified-Auth policy is a prerequisite deployed by foundation_member_enrollment.
   // Keep Auth owned by the separate non-login Auth owner throughout the new migration.
@@ -141,6 +141,23 @@ test("PostgreSQL 17 account linking, scoped legacy APIs, unchanged People CAS, a
   assert.equal(await run(`select has_schema_privilege('${executor}','auth','usage');`),'f');
   assert.equal(await run(`select has_schema_privilege('${runner}','auth','usage') and not has_schema_privilege('${runner}','auth','usage with grant option');`),'t');
   await rejects(auth(owner)+`select portal_private.access_auth_lookup('${owner}');`,'42501');
+  // The Auth owner delegates only the extra DDL/column privileges available
+  // to the production migrator. The API executor still has no Auth namespace.
+  await run(`set role ${authOwner};grant trigger on auth.users to ${runner};grant select(raw_user_meta_data) on auth.users to ${runner} with grant option;`);
+  const authAcl=await run("select nspacl::text from pg_namespace where nspname='auth'");
+  const signupSource=migration("verified_signup_queue");
+  await run(signupSource,database,runner);
+  context.diagnostic("Verified signup queue migration SHA256: "+createHash("sha256").update(signupSource).digest("hex"));
+  assert.equal(await run("select nspacl::text from pg_namespace where nspname='auth'"),authAcl);
+  assert.equal(await run(`select has_schema_privilege('${executor}','auth','usage')`),'f');
+  assert.equal(await run(`select has_table_privilege('authenticated','auth.users','select') or has_column_privilege('authenticated','auth.users','raw_user_meta_data','select')`),'f');
+  const triggerAcl=json(await run(`select json_build_object('definer',p.prosecdef,'anon',has_function_privilege('anon',p.oid,'execute'),
+    'authenticated',has_function_privilege('authenticated',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'))
+    from pg_trigger t join pg_proc p on p.oid=t.tgfoid where t.tgrelid='auth.users'::regclass and t.tgname='access_verified_signup_queue'`));
+  assert.deepEqual(triggerAcl,{definer:true,anon:false,authenticated:false,service:false});
+  for(const proc of ["public.portal_account_entry(uuid,boolean)","public.portal_account_admin(uuid,uuid,boolean)"]) {
+    assert.equal(await run(`select has_function_privilege('authenticated','${proc}','execute') and not has_function_privilege('anon','${proc}','execute') and not has_function_privilege('service_role','${proc}','execute')`),"t");
+  }
 
   assert.equal(await run(`select rolcanlogin or rolbypassrls from pg_roles where rolname='${executor}'`), "f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`), "0");
@@ -290,6 +307,7 @@ test("PostgreSQL 17 account linking, scoped legacy APIs, unchanged People CAS, a
   await rejects(auth() + read(), "42501");
   await restoreWriter();
   await accountScenarios(context);
+  await verifiedSignupRaces(context);
  } finally {
   for (const child of children) if (child !== guard.child && child.exitCode === null) child.kill("SIGTERM");
   if (createdDatabase) await run(`drop database if exists ${database} with (force);`, "postgres");
@@ -345,8 +363,65 @@ async function accountScenarios(context){
  await execute(write,writeId,staff);permissions.instructors.write=false;await accessExecute({type:'saveAccount',userId:staff,expectedRevision:1,name:'Synthetic scoped reader',kind:'staff',status:'active',instructorId:null,permissions});
  await rejects(auth(staff)+cmd(write,writeId,staff),'42501');
  const acls=JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'authenticated',has_function_privilege('authenticated',p.oid,'execute'))) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where (n.nspname='portal_private' and (p.proname like 'access_%' or p.proname='ops_apply')) or (n.nspname='public' and p.proname in ('portal_account_entry','portal_account_admin','portal_account_command','portal_teacher_programs'));`));
- const exposed=new Set(['access_entry','access_admin_read','access_command','access_teacher_programs','portal_account_entry','portal_account_admin','portal_account_command','portal_teacher_programs']);
+ const exposed=new Set(['access_signup_entry','access_signup_admin','access_signup_command','access_entry','access_admin_read','access_command','access_teacher_programs','portal_account_entry','portal_account_admin','portal_account_command','portal_teacher_programs']);
  for(const f of acls){assert.equal(f.anon,false,f.name);assert.equal(f.service,false,f.name);assert.equal(f.authenticated,exposed.has(f.name),f.name);}
  assert.equal(await run(`select count(*) from public.portal_access_audit where project_id='${project}' and entity='account' and id='${target}';`),'4');
  context.diagnostic('Approved identity link, private source candidate, scoped legacy API, exact replay, and independent revocation checks passed.');
+}
+
+async function verifiedSignupRaces(context) {
+ const applicant=randomUUID();
+ const metadata=JSON.stringify({onboarding_profile:{schemaVersion:1,kind:"staff",name:"SYNTHETIC VERIFIED SIGNUP",phone:"01000001234",institutionCode:"synthetic-institute"}});
+ await run(`set role ${authOwner};insert into auth.users(id,email,raw_user_meta_data) values('${applicant}','synthetic-queue@example.invalid',${q(metadata)}::jsonb);`);
+ const requests=`select count(*) from public.portal_access_link_requests where user_id='${applicant}';`;
+ assert.equal(await run(requests),"0");
+ // Two independent Auth confirmation writes meet on the same Auth row. Neither
+ // needs an authenticated client callback to create the one pending request.
+ const first=psql(undefined),secondApp="queue-confirm-"+suffix;
+ first.child.stdin.write(`begin;set role ${authOwner};update auth.users set email_confirmed_at=now() where id='${applicant}';select 'SIGNUP_CONFIRM_READY';\n`);
+ await ready(first,"SIGNUP_CONFIRM_READY");
+ const second=psql(`set application_name=${q(secondApp)};set role ${authOwner};update auth.users set email_confirmed_at=email_confirmed_at where id='${applicant}';`);
+ await waitLock(secondApp,second);first.child.stdin.end("commit;\n");
+ for(const result of await Promise.all([first.done,second.done])) assert.equal(result.code,0,result.error);
+ assert.equal(await run(requests),"1");
+ const queue=async()=>json(await run(auth(owner)+`select public.portal_account_admin('${project}','${owner}',true);`));
+ const row=(await queue()).requests.find(request=>request.userId===applicant);
+ assert.ok(row);assert.equal(row.signupKind,"staff");assert.equal(row.status,"pending");
+ const own=()=>run(auth(applicant)+`select public.portal_account_entry('${applicant}',true);`).then(json);
+ assert.deepEqual((await own()).projects,[]);
+ await rejects(auth(applicant)+`select public.portal_account_admin('${project}','${applicant}',true);`,"42501");
+ // Reject wins this decision. An approval on a stale request waits, fails,
+ // and cannot activate the applicant or replace the final decision.
+ const reject={type:"rejectSignup",requestId:row.id,expectedRevision:1,reason:"SYNTHETIC REVIEW"};
+ const approve={type:"approveSignup",requestId:row.id,expectedRevision:1,preset:"education",instructorId:null,expectedInstructorRevision:null,expectedAccountRevision:0};
+ const reviewer=psql(undefined),otherApp="queue-review-"+suffix;
+ reviewer.child.stdin.write(`begin;${auth(owner)}${accessCmd(reject)}select 'SIGNUP_REJECT_READY';\n`);
+ await ready(reviewer,"SIGNUP_REJECT_READY");
+ const queued=psql(auth(owner,otherApp)+accessCmd(approve));
+ await waitLock(otherApp,queued);reviewer.child.stdin.end("commit;\n");
+ const [winner,loser]=await Promise.all([reviewer.done,queued.done]);assert.equal(winner.code,0,winner.error);
+ assert.equal(loser.code,3,loser.output);assert.match(loser.error,/40001|23514/);
+ await run(`set role ${authOwner};update auth.users set raw_user_meta_data=raw_user_meta_data where id='${applicant}';`);
+ const after=await own();assert.equal(after.requests.length,1);assert.equal(after.requests[0].status,"rejected");assert.deepEqual(after.projects,[]);
+ assert.equal((await queue()).accounts.some(account=>account.userId===applicant),false);
+ assert.equal(await run(`select count(*) from public.portal_memberships where user_id='${applicant}'`),"0");
+ // A profile was confirmed while its indicated institution was unavailable.
+ // Two tabs opening the first eligible entry snapshot reconcile the same row.
+ const recovered=randomUUID(), lateCode="synthetic-late";
+ const lateProfile=JSON.stringify({onboarding_profile:{schemaVersion:1,kind:"volunteer",name:"SYNTHETIC RECOVERY",phone:"01000006789",institutionCode:lateCode}});
+ await run(`set role ${authOwner};insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values('${recovered}','synthetic-recovery@example.invalid',now(),${q(lateProfile)}::jsonb);`);
+ const count=`select count(*) from public.portal_access_link_requests where user_id='${recovered}';`;
+ assert.equal(await run(count),"0");
+ const currentRevision=(await queue()).institution.revision;
+ await accessExecute({type:"configureInstitution",expectedRevision:currentRevision,code:lateCode,label:"SYNTHETIC RECOVERY INSTITUTE",enabled:true});
+ const entry=`select public.portal_account_entry('${recovered}',true);`, opener=psql(undefined), refreshApp="queue-entry-"+suffix;
+ opener.child.stdin.write(`begin;${auth(recovered)}${entry}select 'SIGNUP_ENTRY_READY';
+`);
+ await ready(opener,"SIGNUP_ENTRY_READY");
+ const refresh=psql(auth(recovered,refreshApp)+entry);
+ await waitLock(refreshApp,refresh);opener.child.stdin.end("commit;\n");
+ const opened=await Promise.all([opener.done,refresh.done]);
+ for(const result of opened) {assert.equal(result.code,0,result.error);assert.equal(json(result.output).requests.length,1);}
+ assert.equal(await run(count),"1");
+ context.diagnostic("Concurrent verified signup delivery and conflicting approval decisions preserved a single reviewed request.");
 }
