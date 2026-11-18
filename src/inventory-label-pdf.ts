@@ -30,6 +30,10 @@ export type RecipientQrInput = {
 };
 export type InventoryPdfOptions = { fontBytes?: Uint8Array; signal?: AbortSignal };
 
+export type InventoryLabelLayout = "rack" | "detail";
+type InventoryLabelPdfOptions = InventoryPdfOptions & { layout?: InventoryLabelLayout };
+export const rackLabelsPerPage = 10;
+
 const mm = (value: number) => value * 72 / 25.4;
 const pageWidth = mm(210), pageHeight = mm(297);
 const teal = rgb(0.08, 0.29, 0.30), ink = rgb(0.08, 0.12, 0.14), muted = rgb(0.32, 0.37, 0.39);
@@ -80,8 +84,11 @@ function actualDate(input: string | null): string {
     throw new Error("취득일 인쇄 값을 확인하세요.");
   return input.replaceAll("-", ". ");
 }
-function validateItem(input: InventoryLabelInput): InventoryLabelInput {
+function validateItemIds(input: InventoryLabelInput) {
   if (!uuid.test(input.projectId) || !uuid.test(input.itemId)) throw new Error("물품 QR의 기관·물품 번호를 확인하세요.");
+}
+function validateItem(input: InventoryLabelInput): InventoryLabelInput {
+  validateItemIds(input);
   const quantityType = input.quantityType ?? "received";
   if (!["received", "stock"].includes(quantityType) || !Number.isSafeInteger(input.quantity) ||
     input.quantity < (quantityType === "received" ? 1 : 0) || input.quantity > 1_000_000)
@@ -222,10 +229,61 @@ function barcodeItemBlock(page: PDFPage, font: PDFFont, item: InventoryLabelInpu
   textBox(page, font, item.label!.value, mm(15), top - mm(121), mm(180), mm(5), 8, 7.5, ink);
 }
 
-/** One physical A4 page per item, with two identical QR or CODE128 labels. */
-export async function generateInventoryLabelsPDF(inputs: readonly InventoryLabelInput[], options: InventoryPdfOptions = {}): Promise<Uint8Array> {
+/** Shelf labels use the permanent item QR even when the product also has a replaceable supplier code. */
+export function inventoryRackItems(inputs: readonly InventoryLabelInput[]) {
+  const items = new Map<string, InventoryLabelInput>();
+  for (const input of inputs) {
+    validateItemIds(input);
+    const key = encodeInventoryItemQR(input.projectId.toLowerCase(), input.itemId.toLowerCase());
+    if (!items.has(key)) items.set(key, input);
+  }
+  return [...items.values()];
+}
+
+async function rackLabelsPDF(inputs: readonly InventoryLabelInput[], options: InventoryPdfOptions) {
+  const labels = inventoryRackItems(inputs).map(input => {
+    return {
+      qr: encodeInventoryItemQR(input.projectId.toLowerCase(), input.itemId.toLowerCase()),
+      name: value(input.name, 200, "물품명", true).replace(/\s+/gu, " "),
+      spec: value(input.spec, 200, "규격").replace(/\s+/gu, " "),
+      location: value(input.location ?? "", 120, "보관 위치").replace(/\s+/gu, " "),
+    };
+  });
+  const { pdf, font } = await createPdf(options);
+  pdf.setTitle("스피드랙 물품 QR 라벨");
+  const cellWidth = mm(97), cellHeight = mm(55.4), padding = mm(3);
+  const innerWidth = cellWidth - padding * 2, qrSize = mm(31);
+  for (let offset = 0; offset < labels.length; offset += rackLabelsPerPage) {
+    const page = pdf.addPage([pageWidth, pageHeight]);
+    for (const [slot, label] of labels.slice(offset, offset + rackLabelsPerPage).entries()) {
+      live(options);
+      const left = mm(8) + (slot % 2) * cellWidth;
+      const top = pageHeight - mm(10) - Math.floor(slot / 2) * cellHeight;
+      const bottom = top - cellHeight;
+      page.drawRectangle({ x: left, y: bottom, width: cellWidth, height: cellHeight,
+        borderColor: rgb(0.65, 0.72, 0.72), borderWidth: 0.5 });
+      const titleTop = top - padding;
+      const titleHeight = mm(17.5);
+      textBox(page, font, label.name, left + padding, titleTop, innerWidth, titleHeight, 15, 7, ink, 1.12);
+      const details = [label.spec && `규격  ${label.spec}`, label.location && `위치  ${label.location}`].filter(Boolean);
+      if (details.length) {
+        const detailsTop = titleTop - titleHeight - mm(1);
+        textBox(page, font, details.join("\n"), left + padding, detailsTop, innerWidth - qrSize - mm(2),
+          detailsTop - bottom - padding, 10.5, 5.5, muted, 1.12);
+      }
+      const qr = await qrPage(pdf, label.qr);
+      live(options);
+      page.drawPage(qr, { x: left + cellWidth - padding - qrSize, y: bottom + padding, width: qrSize, height: qrSize });
+    }
+  }
+  const bytes = await pdf.save(); live(options); return bytes;
+}
+
+/** Rack sheets hold ten distinct entries. Detailed product sheets retain two copies of the selected code. */
+export async function generateInventoryLabelsPDF(inputs: readonly InventoryLabelInput[], options: InventoryLabelPdfOptions = {}): Promise<Uint8Array> {
   live(options);
-  if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 100) throw new Error("물품 라벨은 한 번에 1~100장까지 만들 수 있습니다.");
+  if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 100) throw new Error("물품 라벨은 한 번에 1~100개까지 만들 수 있습니다.");
+  if (options.layout === "rack") return rackLabelsPDF(inputs, options);
   const items = inputs.map(validateItem), { pdf, font } = await createPdf(options);
   for (const item of items) {
     live(options);
@@ -245,7 +303,7 @@ export async function generateInventoryLabelsPDF(inputs: readonly InventoryLabel
   }
   const bytes = await pdf.save(); live(options); return bytes;
 }
-export function generateInventoryLabelPDF(input: InventoryLabelInput, options: InventoryPdfOptions = {}) { return generateInventoryLabelsPDF([input], options); }
+export function generateInventoryLabelPDF(input: InventoryLabelInput, options: InventoryLabelPdfOptions = {}) { return generateInventoryLabelsPDF([input], options); }
 
 /** The printed name is a label only; the QR payload contains an opaque token. */
 export async function generateRecipientQrPDF(input: RecipientQrInput, options: InventoryPdfOptions = {}): Promise<Uint8Array> {
@@ -269,13 +327,17 @@ function download(bytes: Uint8Array, name: string, options: InventoryPdfOptions)
   try { live(options); document.body.append(anchor); anchor.click(); }
   finally { anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 60_000); }
 }
-export async function downloadInventoryLabelsPDF(inputs: readonly InventoryLabelInput[], options: InventoryPdfOptions = {}): Promise<void> {
+export async function downloadInventoryLabelsPDF(inputs: readonly InventoryLabelInput[], options: InventoryLabelPdfOptions = {}): Promise<void> {
   const bytes = await generateInventoryLabelsPDF(inputs, options);
+  if (options.layout === "rack") {
+    download(bytes, `스피드랙 QR 라벨 ${inventoryRackItems(inputs).length}개.pdf`, options);
+    return;
+  }
   const kinds = new Set(inputs.map(item => item.label?.kind ?? "qr"));
   const caption = kinds.size > 1 ? "QR·바코드" : kinds.has("barcode") ? "바코드" : "QR";
   download(bytes, inputs.length === 1 ? `물품 ${caption} 라벨.pdf` : `물품 ${caption} 라벨 ${inputs.length}장.pdf`, options);
 }
-export function downloadInventoryLabelPDF(input: InventoryLabelInput, options: InventoryPdfOptions = {}) { return downloadInventoryLabelsPDF([input], options); }
+export function downloadInventoryLabelPDF(input: InventoryLabelInput, options: InventoryLabelPdfOptions = {}) { return downloadInventoryLabelsPDF([input], options); }
 export async function downloadRecipientQrPDF(input: RecipientQrInput, options: InventoryPdfOptions = {}): Promise<void> {
   const bytes = await generateRecipientQrPDF(input, options); download(bytes, "물품 배부 수령인 QR.pdf", options);
 }

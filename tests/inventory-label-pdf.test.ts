@@ -35,6 +35,50 @@ async function openedPDF(bytes: Uint8Array) {
 }
 
 describe("physical inventory label PDFs", () => {
+  it("prints ten different shelf QRs per A4, keeps repeated receipt lines on one label and paginates the eleventh", async () => {
+    const labels = Array.from({ length: 11 }, (_, i) => ({
+      ...item, itemId: `92000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      name: `합성 물품 ${i + 1}`, label: { kind: "barcode" as const, value: "EXAMPLE001" },
+    }));
+    const long = labels[0];
+    long.name = "한글품명".repeat(50);
+    long.spec = "합성규격".repeat(50);
+    long.location = "보관위치".repeat(30);
+    const { task, pdf } = await openedPDF(await generateInventoryLabelsPDF([...labels, labels[0]], { fontBytes, layout: "rack" }));
+    try {
+      expect(pdf.numPages).toBe(2);
+      for (let n = 0; n < pdf.numPages; n++) {
+        const page = await pdf.getPage(n + 1), viewport = page.getViewport({ scale: 2 });
+        expect(page.view[2]).toBeCloseTo(mm(210), 3);
+        expect(page.view[3]).toBeCloseTo(mm(297), 3);
+        const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+        await page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport }).promise;
+        const content = (await page.getTextContent()).items.filter(row => "str" in row && row.str.trim());
+        const perPage = labels.slice(n * 10, n * 10 + 10);
+        for (let slot = 0; slot < 10; slot++) {
+          const left = mm(8 + 97 * (slot % 2)), top = mm(10 + 55.4 * Math.floor(slot / 2));
+          const right = left + mm(97), bottom = top + mm(55.4);
+          const rows = content.filter(row => "str" in row && row.transform[4] >= left && row.transform[4] < right
+            && page.view[3] - row.transform[5] >= top && page.view[3] - row.transform[5] < bottom);
+          // The final page contains only the eleventh item. The remaining slots stay blank.
+          if (slot >= perPage.length) { expect(rows).toHaveLength(0); continue; }
+          const label = perPage[slot], words = rows.map(row => "str" in row ? row.str : "").join("").replace(/\s/gu, "");
+          expect(words).toContain(label.name.replace(/\s/gu, ""));
+          expect(words).toContain(label.spec.replace(/\s/gu, ""));
+          expect(words).toContain(label.location!.replace(/\s/gu, ""));
+          for (const row of rows) {
+            if (!("str" in row)) continue;
+            expect(row.transform[4] + row.width).toBeLessThanOrEqual(right - mm(3) + 1);
+            expect(page.view[3] - row.transform[5] - row.height).toBeGreaterThanOrEqual(top);
+          }
+          const crop = createCanvas(Math.round(mm(97) * viewport.scale), Math.round(mm(55.4) * viewport.scale));
+          crop.getContext("2d").drawImage(canvas, -Math.round(left * viewport.scale), -Math.round(top * viewport.scale));
+          expect(new BrowserQRCodeReader().decodeFromCanvas(crop as unknown as HTMLCanvasElement).getText()).toBe(encodeInventoryItemQR(projectId, label.itemId));
+        }
+      }
+    } finally { await task.destroy(); }
+  }, 60_000);
+
   it("renders exactly one A4 with two independently decodable identical item QRs", async () => {
     const bytes = await generateInventoryLabelPDF(item, { fontBytes });
     const { task, pdf } = await openedPDF(bytes);

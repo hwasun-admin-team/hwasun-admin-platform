@@ -8,9 +8,7 @@ import {
 import {
   decodePDFRawStream,
   PDFArray,
-  PDFDict,
   PDFDocument,
-  PDFName,
   PDFRawStream,
 } from "pdf-lib";
 import type { OpsItem, OpsRecord } from "../../src/operations-types";
@@ -397,6 +395,15 @@ async function mockInventory(page: Page) {
           voided: false,
           priceKnown: command.lines.map((line) => line.unitPrice !== null),
         });
+      } else if (command.type === "saveItem") {
+        const item = state.operations.items.find(row => row.id === command.id);
+        if (!item || item.revision !== command.expectedRevision) return error(route, "40001", 409);
+        entity = "item";
+        id = item.id;
+        revision = ++item.revision;
+        item.data = clone(command.data);
+        const metadata = state.itemMetadata.find(row => row.itemId === id)!;
+        metadata.category = command.category;
       } else if (command.type === "dispatch") {
         entity = "movement";
         id = command.id;
@@ -626,7 +633,8 @@ async function openInventory(page: Page) {
   await chooseProject(page, projects.first);
   await expect(page.locator("#ae-refresh")).toBeEnabled();
   await goTo(page, "구매·물품");
-  await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".si-stock-gwan > summary").first()).toBeInViewport();
   await page.locator("#si-tab-items").click();
   await expect(page.locator("#oi-search")).toBeVisible();
 }
@@ -657,7 +665,7 @@ async function expectStock(page: Page, name: string, quantity: number) {
   );
 }
 
-async function expectA4DoubleLabel(bytes: Buffer) {
+async function expectA4RackLabels(bytes: Buffer, labels: number) {
   const pdf = await PDFDocument.load(bytes);
   expect(pdf.getPageCount()).toBe(1);
   const page = pdf.getPage(0);
@@ -678,13 +686,7 @@ async function expectA4DoubleLabel(bytes: Buffer) {
   const drawings = [...operators.matchAll(/\/([\w-]+)\s+Do\b/g)].map(
     (match) => match[1],
   );
-  expect(drawings).toHaveLength(2);
-  const objects = page.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
-  // Both physical labels draw the exact same QR vector form. Independent
-  // decoding and complete Korean text are covered by inventory-label-pdf.test.
-  expect(objects.get(PDFName.of(drawings[0]))?.toString()).toBe(
-    objects.get(PDFName.of(drawings[1]))?.toString(),
-  );
+  expect(drawings).toHaveLength(labels);
 }
 
 function expectNoUnexpected(api: Awaited<ReturnType<typeof mockInventory>>) {
@@ -701,6 +703,9 @@ test("anonymous inventory entry never requests or displays private stock or reci
   const api = await mockInventory(page);
   await page.goto("/?view=operations-inventory");
   await expect(page.locator("#operations-inventory")).toBeVisible();
+  await page.goto("/?view=operations-inventory&inventory=scan");
+  await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
+  await expect(page.locator("#si-tab-scan")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");
   await expect(page.locator("#oi-receipt-file")).toHaveCount(0);
   expect(api.reads).toEqual([]);
@@ -712,6 +717,123 @@ test("anonymous inventory entry never requests or displays private stock or reci
 
 for (const mobile of [false, true]) {
   const viewport = mobile ? "mobile" : "desktop";
+  test(`stock hierarchy can be edited, folded, inspected and sorted without changing balances (${viewport})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockInventory(page);
+    const state = api.data.get(projects.first)!;
+    const secondItem = clone(state.operations.items[0]);
+    secondItem.id = "81000000-0000-4000-8000-000000000022";
+    secondItem.data.name = "SYNTHETIC_연필";
+    state.operations.items.push(secondItem);
+    state.itemMetadata.push({ itemId: secondItem.id, category: "운영 > 사무 > 문구" });
+    const purchase = clone(state.operations.purchases[0]);
+    purchase.id = "84000000-0000-4000-8000-000000000022";
+    purchase.data.date = "2026-11-11";
+    purchase.data.lines = [{ itemId: secondItem.id, quantity: 9, unitPrice: 50 }];
+    state.operations.purchases.push(purchase);
+    state.transactions.push({ entity: "purchase", record: clone(purchase), voided: false, priceKnown: [true] });
+
+    await openInventory(page);
+    const row = page.getByRole("row").filter({ hasText: "SYNTHETIC_PRIVATE_FIRST_ITEM" });
+    await row.getByRole("button", { name: "수정", exact: true }).click();
+    await page.locator("#oi-item-gwan").fill("운영");
+    await page.locator("#oi-item-hang").fill("사무");
+    await page.locator("#oi-item-mok").fill("문구");
+    await page.getByRole("button", { name: "수정 저장", exact: true }).click();
+    await expect.poll(() => api.attempts.length).toBe(1);
+    expect(api.attempts[0].command).toMatchObject({
+      type: "saveItem", id: itemId, expectedRevision: 1, category: "운영 > 사무 > 문구",
+    });
+    await expect(row).toContainText("운영 > 사무 > 문구");
+    await page.locator("#si-tab-stock").click();
+    const gwan = page.locator(".si-stock-gwan > summary").filter({ hasText: "운영" });
+    const hang = page.locator(".si-stock-hang > summary").filter({ hasText: "사무" });
+    const itemSummaries = page.locator(".si-stock-item > summary");
+    if (!(await hang.isVisible())) await gwan.click();
+    if (!(await itemSummaries.first().isVisible())) await hang.click();
+    await expect(itemSummaries).toHaveCount(2);
+    await hang.click();
+    await expect(itemSummaries.first()).toBeHidden();
+    await hang.click();
+    await gwan.click();
+    await expect(hang).toBeHidden();
+    await gwan.click();
+    await expect(hang).toBeVisible();
+    await page.getByRole("button", { name: "전체 목록", exact: true }).click();
+    for (const [order, firstItem] of [
+      ["stock-asc", "SYNTHETIC_PRIVATE_FIRST_ITEM"], ["stock-desc", "SYNTHETIC_연필"],
+      ["price-asc", "SYNTHETIC_연필"], ["price-desc", "SYNTHETIC_PRIVATE_FIRST_ITEM"],
+      ["recent", "SYNTHETIC_PRIVATE_FIRST_ITEM"], ["oldest", "SYNTHETIC_연필"],
+    ]) {
+      await page.locator("#si-stock-order").selectOption(order);
+      await expect(itemSummaries.first()).toContainText(firstItem);
+    }
+    await page.getByRole("button", { name: "분류별", exact: true }).click();
+    await expect(gwan).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("stock-categories.png") });
+    await page.locator("#si-stock-search").fill("연필");
+    await expect(itemSummaries).toHaveCount(1);
+    const pencil = itemSummaries.first();
+    await pencil.focus();
+    await page.keyboard.press("Enter");
+    await expect(pencil.locator("..")).toHaveAttribute("open", "");
+    await expect(pencil.locator("..")).toContainText("시험 선반");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(api.attempts).toHaveLength(1);
+    expect(stock(state)).toBe(5);
+    expect(stock(state, secondItem.id)).toBe(9);
+    await page.locator("#si-tab-items").click();
+    await page.getByRole("checkbox", { name: "SYNTHETIC_PRIVATE_FIRST_ITEM 라벨 선택", exact: true }).check();
+    await page.getByRole("checkbox", { name: "SYNTHETIC_연필 라벨 선택", exact: true }).check();
+    const selectedLabels = page.waitForEvent("download");
+    await page.locator("#oi-print").click();
+    await expectA4RackLabels(await downloadedBytes(await selectedLabels), 2);
+    expect(api.attempts).toHaveLength(1);
+    expectNoUnexpected(api);
+  });
+
+  test(`an authorized QR shortcut and reload open the scanner before requesting the camera (${viewport})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockInventory(page);
+    if (mobile) {
+      // A staff member assigned to one institution can resume directly after each launch.
+      await page.route(`${educationOrigin}/rest/v1/portal_memberships?**`, route =>
+        route.fulfill({ json: [{ project_id: projects.first, role: "coordinator" }] }));
+    }
+    await page.goto("/?view=operations-inventory&inventory=scan");
+    await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
+    await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-inventory-fixture-password");
+    await page.getByRole("button", { name: "로그인", exact: true }).click();
+    if (!mobile) await page.getByLabel("프로젝트 선택").selectOption(projects.first);
+    const scan = page.locator("#si-tab-scan");
+    await expect(scan).toHaveAttribute("aria-selected", "true");
+    const camera = page.getByRole("button", { name: "카메라로 물품 스캔", exact: true });
+    await expect(camera).toBeVisible();
+    await expect(page.locator("#si-dispatch-quantity")).toHaveCount(0);
+    await page.reload();
+    if (!mobile) {
+      await expect(page.locator("#si-tab-scan")).toHaveCount(0);
+      await page.getByLabel("프로젝트 선택").selectOption(projects.first);
+    }
+    await expect(scan).toHaveAttribute("aria-selected", "true");
+    await expect(camera).toBeEnabled();
+    await page.screenshot({ path: test.info().outputPath("direct-scan.png") });
+    const starts = await page.evaluate(() =>
+      (window as unknown as { inventoryCameraProbe: { started: number } }).inventoryCameraProbe.started
+    );
+    expect(starts).toBe(0);
+    await page.locator("#si-tab-stock").click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("inventory")).toBeNull();
+    await goTo(page, "안내");
+    const homeShortcut = page.locator("[data-inventory-quick-scan]");
+    await expect(homeShortcut).toHaveAttribute("href", "?view=operations-inventory&inventory=scan");
+    await homeShortcut.click();
+    await expect(scan).toHaveAttribute("aria-selected", "true");
+    expect(api.attempts).toEqual([]);
+    expect(api.resolves).toEqual([]);
+    expectNoUnexpected(api);
+  });
+
   test(`actual inventory receipt review waits for confirmation and acknowledgement, then downloads A4 labels and preserves correction history (${viewport})`, async ({
     page,
   }) => {
@@ -783,16 +905,20 @@ for (const mobile of [false, true]) {
     expect(stock(api.data.get(projects.first)!, createdItemId)).toBe(4);
     const download = page.waitForEvent("download");
     api.releaseResponse();
-    await expectA4DoubleLabel(await downloadedBytes(await download));
+    await expectA4RackLabels(await downloadedBytes(await download), 1);
     await expect(page.locator("#si-notice")).toContainText(
       "입고 저장과 A4 라벨 PDF",
     );
     await expectStock(page, "SYNTHETIC_REVIEWED_RECEIPT", 4);
+    await page.locator("#si-tab-receive").click();
+    const reprint = page.waitForEvent("download");
+    await page.locator("#si-receipt-rack-pdf").click();
+    await expectA4RackLabels(await downloadedBytes(await reprint), 1);
     await page.screenshot({
       path: `/tmp/smart-inventory-route-${viewport}.png`,
       fullPage: true,
     });
-    expect(downloads).toHaveLength(1);
+    expect(downloads).toHaveLength(2);
     expect(api.attempts).toHaveLength(1);
     await page.locator("#si-tab-history").click();
     const history = page
@@ -837,7 +963,7 @@ for (const mobile of [false, true]) {
     expect(
       api.data.get(projects.first)!.events.map((event) => event.action),
     ).toEqual(["receive", "correctQuantity", "cancel"]);
-    expect(downloads).toHaveLength(1);
+    expect(downloads).toHaveLength(2);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -871,7 +997,7 @@ for (const mobile of [false, true]) {
       .click();
     await expect(
       page.getByRole("heading", {
-        name: "3. 수령인 QR을 스캔하세요",
+        name: "수령인 QR을 스캔하세요",
         exact: true,
       }),
     ).toBeVisible();

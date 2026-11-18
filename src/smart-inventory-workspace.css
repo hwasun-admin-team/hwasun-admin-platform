@@ -95,6 +95,7 @@
 .smart-inventory .si-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:17px}
 .smart-inventory .si-editor .si-help{margin:18px 0 0}
 .smart-inventory .si-saved-label{display:flex;gap:14px;justify-content:space-between;align-items:center;margin-bottom:20px}
+.smart-inventory .si-saved-label .si-actions{margin:0}
 .smart-inventory .si-saved-label button{flex:none;font-size:.8rem}
 .smart-inventory .si-intake{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:25px;align-items:start}
 .smart-inventory .si-upload{background:#f4f8f2;border:1px dashed #88ab91;border-radius:10px;padding:21px;position:relative}
@@ -220,3 +221,10 @@
 .smart-inventory .si-evidence-steps b{display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;height:24px;border-radius:50%;background:var(--si-green);color:white;font-size:.75rem}
 .smart-inventory .si-evidence-empty{padding:18px;border:1px dashed var(--si-line);border-radius:9px;font-size:.88rem;color:var(--si-muted);line-height:1.7}
 @media(max-width:720px){.smart-inventory .si-evidence-steps{display:grid;gap:8px;padding:12px}.smart-inventory .si-evidence-steps li{font-size:.8rem}.smart-inventory .si-summary{padding:10px 12px}}
+
+.smart-inventory .si-category-editor{grid-column:1/-1;min-width:0;margin:0;padding:12px 14px;border:1px solid var(--si-line);border-radius:8px}
+.smart-inventory .si-category-editor legend{padding:0 5px;font-weight:650}
+.smart-inventory .si-category-editor .si-form-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+
+.smart-inventory .si-dispatch .si-scan-card h2 { margin: 0 0 1rem; font-size: 1.35rem; }
+.smart-inventory .si-scan-shortcut a { color: var(--si-green); font-weight: 650; text-decoration: underline; }

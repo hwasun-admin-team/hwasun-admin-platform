@@ -558,7 +558,7 @@ async function openInventory(page: Page) {
   await chooseProject(page, projects.first);
   await expect(page.locator("#ae-refresh")).toBeEnabled();
   await goTo(page, "구매·물품");
-  await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
   await page.locator("#si-tab-items").click();
   await expect(page.locator("#oi-search")).toBeVisible();
 }
@@ -803,7 +803,7 @@ for (const [viewport, mobile] of [
         (
           await PDFDocument.load(await downloadedBytes(await download))
         ).getPageCount(),
-      ).toBe(3);
+      ).toBe(1);
       await expect.poll(() => api.attempts.length).toBe(2);
       expect(api.attempts[1]).toEqual(first);
       const state = api.data.get(projects.first)!;

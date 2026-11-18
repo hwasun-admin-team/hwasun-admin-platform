@@ -51,6 +51,7 @@ export function pageUrl(href: string, page: string): string {
   if (!view) throw new Error("알 수 없는 업무 화면입니다.");
   const url = new URL(authCallbackContext(href).cleanHref);
   url.searchParams.set("view", view);
+  url.searchParams.delete("inventory");
   url.hash = "";
   return url.href;
 }

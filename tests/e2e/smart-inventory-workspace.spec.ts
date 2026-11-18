@@ -94,7 +94,7 @@ async function scan(page: Page, code: string, kind: "물품" | "수령인") {
 
 test("smart snapshot renders independently of the legacy port, with keyboard tabs and contained mobile table", async ({ page }) => {
   await setup(page);
-  await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
   await page.locator("#si-tab-items").click();
   await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
   await page.locator("#si-tab-items").focus();
@@ -102,7 +102,7 @@ test("smart snapshot renders independently of the legacy port, with keyboard tab
   await expect(page.locator("#si-tab-history")).toBeFocused();
   await expect(page.locator("#si-tab-history")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Home");
-  await expect(page.locator("#si-tab-receive")).toBeFocused();
+  await expect(page.locator("#si-tab-stock")).toBeFocused();
   await page.screenshot({ path: "/tmp/smart-inventory-" + test.info().project.name + ".png", fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -126,7 +126,7 @@ test("reviewed intake waits for atomic acknowledgement and keeps committed label
   const call = await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls[0].command);
   expect(call).toMatchObject({ type: "receive", date: "2026-11-12", lines: [{ quantity: 3, unitPrice: null }, { quantity: 2, unitPrice: 500 }] });
   await page.evaluate(() => { (window as unknown as HarnessWindow).inventoryHarness.flags.pdfError = false; });
-  await page.getByRole("button", { name: "방금 입고 라벨 다시 받기" }).click();
+  await page.locator("#si-receipt-rack-pdf").click();
   await expect.poll(() => page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs.length)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls.length)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs[0].map(label => ({ quantity: label.quantity, acquiredOn: label.acquiredOn })))).toEqual([{ quantity: 3, acquiredOn: "2026-11-12" }, { quantity: 2, acquiredOn: "2026-11-12" }]);
@@ -190,6 +190,76 @@ test("off-route permission refresh never resumes inventory and read-only permiss
   expect(await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; return { connects: h.connects, resumes: h.resumes }; })).toEqual(before);
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.stops)).toBeGreaterThan(0);
   await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.snapshot.permissions.write = false; h.state.snapshot = structuredClone(h.snapshot); h.workspace.mount(document.querySelector("#operations-inventory")!); });
-  await expect(page.locator("#oi-new-item")).toBeDisabled();
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#si-tab-scan").click();
   await expect(page.getByRole("button", { name: "카메라로 물품 스캔" })).toBeDisabled();
+  await page.locator("#si-tab-items").click();
+  await expect(page.locator("#oi-new-item")).toBeDisabled();
+});
+
+test("recipient access revoked on the stock tab clears a completed scan and aborts an open recipient PDF", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-scan").click();
+  await scan(page, itemQR, "물품");
+  await page.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+  await scan(page, recipientQR, "수령인");
+  await expect(page.locator(".si-done")).toContainText("SYNTHETIC_수령인");
+  const panel = page.locator("details.si-recipient-panel").filter({ hasText: "수령인 QR 발급·인쇄" });
+  await panel.locator("summary").click();
+  await page.getByLabel("수령인 찾기").fill("SYNTHETIC_수령인");
+  await page.evaluate(() => {
+    const { workspace } = (window as unknown as HarnessWindow).inventoryHarness;
+    workspace.options.downloadRecipient = async (_recipient, options) => {
+      await new Promise<void>(resolve => options?.signal?.addEventListener("abort", () => {
+        document.body.dataset.recipientPdf = "aborted";
+        resolve();
+      }, { once: true }));
+    };
+  });
+  await panel.getByRole("button", { name: "QR 인쇄", exact: true }).click();
+  await page.locator("#si-tab-stock").click();
+  await page.evaluate(() => {
+    const h = (window as unknown as HarnessWindow).inventoryHarness;
+    h.snapshot.permissions.recipients = false;
+    h.snapshot.recipients = [];
+    h.state.snapshot = structuredClone(h.snapshot);
+    h.emit();
+  });
+  await expect(page.locator("body")).toHaveAttribute("data-recipient-pdf", "aborted");
+  await page.locator("#si-tab-scan").click();
+  await expect(page.locator(".si-done")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "카메라로 물품 스캔" })).toBeDisabled();
+  expect(await page.evaluate(() => {
+    const { scan, recipientSearch } = (window as unknown as HarnessWindow).inventoryHarness.workspace.ui;
+    return [scan.recipient, scan.stage, recipientSearch];
+  })).toEqual([null, "item", ""]);
+});
+
+test("a refresh racing recipient resolution invites a rescan without an extra dispatch", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-scan").click();
+  await scan(page, itemQR, "물품");
+  await page.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+  await page.evaluate(() => {
+    const h = (window as unknown as HarnessWindow).inventoryHarness;
+    const resolve = h.service.resolve.bind(h.service);
+    h.service.resolve = async (...args) => {
+      const value = await resolve(...args);
+      h.service.resolve = resolve;
+      h.state.busy = true;
+      h.emit();
+      return value;
+    };
+  });
+  await scan(page, recipientQR, "수령인");
+  await expect(page.locator("#si-notice")).toContainText("같은 QR을 다시 스캔");
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls.length)).toBe(0);
+  await page.evaluate(() => {
+    const h = (window as unknown as HarnessWindow).inventoryHarness;
+    h.state.busy = false;
+    h.emit();
+  });
+  await scan(page, recipientQR, "수령인");
+  await expect(page.locator(".si-done")).toContainText("배부 완료");
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls.length)).toBe(1);
 });
