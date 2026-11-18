@@ -332,8 +332,11 @@
 .duty-planner .dp-card-child[data-work-type=secondary], .duty-status .ds-child-checklist li[data-work-type=secondary] { padding-inline-start:6px; border-inline-start:5px double #78578e; }
 
 @media screen and (min-width: 1000px) {
-  .duty-planner .dp-layout:not(.dp-layout-sized) { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .duty-planner .dp-layout:not(.dp-layout-sized) > .dp-pool:not(.dp-pool-floating) { width: 100%; }
+  /* Dock alongside the five-role table when both fit the available workspace. */
+  .duty-planner .dp-layout:not(.dp-layout-sized) { display: flex; flex-wrap: wrap; gap: 8px; }
+  .duty-planner .dp-layout:not(.dp-layout-sized) > .dp-board-frame { flex: 5 1 790px; }
+  .duty-planner .dp-layout:not(.dp-layout-sized) > .dp-pool:not(.dp-pool-floating),
+  .duty-planner .dp-layout:not(.dp-layout-sized) > .dp-pool-placeholder { flex: 1 1 235px; }
   .duty-planner .dp-table { min-width: 740px; }
   .duty-planner .dp-table tr > :first-child { width: 116px; }
   .duty-planner .dp-table th, .duty-planner .dp-table td { padding: 5px 7px; }
