@@ -302,7 +302,6 @@ test("synthetic account submits leave, reviews it, lists usage, and sends trip w
     w.mount(document.querySelector("#hr-workspace"), "trip");
   });
   await page.locator("[name=person]").selectOption("synthetic-user");
-  await page.getByRole("button", { name: "직원 추가" }).click();
   await page.locator("[name=content]").fill("합성 출장");
   await page.locator("[name=destination]").fill("시험 장소");
   await page.locator("[name=start]").fill("2026-11-13T09:00");

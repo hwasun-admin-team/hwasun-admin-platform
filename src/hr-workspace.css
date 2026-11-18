@@ -256,3 +256,15 @@
     font-size: 13px;
   }
 }
+
+.hr-trip-editor table { min-width: 790px; }
+.hr-trip-editor .hr-trip-detail { width: 17%; }
+.hr-trip-editor .hr-trip-period { width: 23%; }
+.hr-trip-editor th select { margin-top: 6px; }
+.hr-trip-editor td :is(select, textarea, input), .hr-trip-editor th select {
+  width: 100%;
+  min-width: 0;
+}
+.hr-trip-editor textarea { resize: vertical; }
+.hr-trip-editor .hr-range { display: grid; gap: 4px; }
+.hr-trip-editor [data-remove-person] { margin-top: 6px; }

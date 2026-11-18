@@ -6,7 +6,7 @@ import { mockDocuments } from "./document-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
 
 // Synthetic service only: real main -> account/project -> v2 repository -> UI.
-test("main keeps fixed account fields, hourly same-date rows and nominated two-stage pending totals", async ({ page }) => {
+test("main keeps directory fields, monthly totals and one-click approval submission", async ({ page }) => {
   const docs = await mockDocuments(page, "developer");
   const accountReads: string[] = [];
   await page.route(`${educationOrigin}/rest/v1/rpc/portal_account_entry`, route => {
@@ -31,7 +31,7 @@ test("main keeps fixed account fields, hourly same-date rows and nominated two-s
     approval: { stage: "legacy", viceApproverId: null, directorApproverId: null, author: null, vice: null, director: null },
   });
   const state: LeaveSnapshot = {
-    contractVersion: "leave-2", projectId: projects.first, actorId: actors.a, initialized: true, canInitialize: false, canManage: false, canReview: false,
+    contractVersion: "leave-2", directoryApplicant: { ...applicant, jobTitle: "합성 명부 직위" }, projectId: projects.first, actorId: actors.a, initialized: true, canInitialize: false, canManage: false, canReview: false,
     approvers: [{ userId: actors.b, displayName: "합성 부원장", stage: "vice" }, { userId: actors.n, displayName: "합성 원장", stage: "director" }], managerIds: [], profiles: [profile],
     grants: [{ id: grantId, userId: actors.a, periodStart: "2026-01-01", periodEnd: "2026-12-31", totalUnits: 60, openingUsage: [{ month: "2026-09", units: 8 }], note: "합성 출근율 및 기존 원장 대조", confirmedBy: actors.b, confirmedAt: stamp, revision: 1, basis: { asOf: "2026-11-01", attendance80: true, confirmedFullMonths: 10 } }],
     requests: [historical("82000000-0000-4000-8000-000000000001", "2026-10-12", 1, "used"), historical("82000000-0000-4000-8000-000000000002", "2026-11-20", 2, "approved")], events: [],
@@ -43,8 +43,8 @@ test("main keeps fixed account fields, hourly same-date rows and nominated two-s
     const body = route.request().postDataJSON();
     const respond = (value: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
     if (body.p_expected_actor_id !== actors.a || body.p_project_id !== projects.first) return respond({ code: "42501" }, 403);
-    if (new URL(route.request().url()).pathname.endsWith("portal_leave_read_v2")) { reads.push(body); return respond(structuredClone(state)); }
-    expect(route.request().url()).toContain("portal_leave_command_v2");
+    if (new URL(route.request().url()).pathname.endsWith("portal_leave_read_v3")) { reads.push(body); return respond(structuredClone(state)); }
+    expect(route.request().url()).toContain("portal_leave_command_v3");
     const command = structuredClone(body.p_command) as LeaveCommand;
     writes.push({ actor: body.p_expected_actor_id, project: body.p_project_id, operationId: body.p_request_id, command });
     const signature = JSON.stringify(command), previous = receipts.get(body.p_request_id);
@@ -76,34 +76,35 @@ test("main keeps fixed account fields, hourly same-date rows and nominated two-s
   await expect(workspace).toContainText("본인 기록 · 서버 권한 확인");
   await workspace.locator('[data-leave-action="new"]').click();
   const form = workspace.locator("#leave-request-form");
-  await expect(form).toContainText(profile.displayName); await expect(form).toContainText(profile.hiredOn);
+  await expect(form).toContainText(profile.displayName);
+  await expect(form).toContainText("합성 명부 직위");
   await expect(form.locator('[name="displayName"], [name="hiredOn"]')).toHaveCount(0);
   await expect(form.locator('[name="contact"]')).toHaveValue(profile.defaultContact);
-  await form.locator('[name="start"]').fill("2026-12-07"); await form.locator('[name="end"]').fill("2026-12-07");
+  await form.getByRole("radio", { name: "시차(0.125일)", exact: true }).check();
+  await form.locator('[name="start"]').fill("2026-12-07");
+  await form.locator('[name="end"]').fill("2026-12-08");
   await form.locator('[name="reason"]').fill("합성 개인 사유 — 통계 미노출");
   await form.locator('[name="contact"]').fill("010-1111-1111");
-  await workspace.locator('[data-leave-action="generate"]').click();
-  await workspace.locator('[data-row-field="preset"]').first().selectOption("hour");
-  await workspace.locator('[data-row-action="duplicate"]').first().click();
-  const second = workspace.locator('[data-row-index]').nth(1);
-  await second.locator('[data-row-field="startTime"]').fill("15:00");
-  await second.locator('[data-row-field="endTime"]').fill("16:00");
-  await expect(workspace.locator("#leave-live-units")).toContainText("0.25");
-  await expect(workspace.locator("#leave-live-hours")).toContainText("2");
+  await expect(form.locator('[name="requestedDays"]')).toHaveValue("0.25");
+  await expect(form.locator("#leave-sheet-total")).toHaveText("15일");
+  await expect(form.locator("#leave-sheet-remaining")).toHaveText("12일");
+  await expect(form.locator('[data-sheet-month="2026-12"]')).toHaveText("0.25");
+  await expect(form.locator('[data-sheet-year-total="2026"]')).toHaveText("3");
   await expect(workspace.locator("#leave-vice-approver")).toHaveValue(actors.b);
   await expect(workspace.locator("#leave-director-approver")).toHaveValue(actors.n);
-  await form.getByRole("button", { name: "작성본 서버 저장", exact: true }).click();
-  await expect(workspace.locator('[data-leave-transition="submit"]')).toBeEnabled();
-  expect(writes).toHaveLength(1);
+  page.once("dialog", dialog => dialog.accept());
+  await workspace.getByRole("button", { name: "결재 올리기", exact: true }).click();
+  await expect(workspace.getByRole("tab", { name: /승인 요청/ })).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => writes.length).toBe(2);
   const saved = writes[0].command;
   if (saved.type !== "saveRequest") throw new Error("Expected saveRequest");
-  expect(saved.allocations).toEqual([{ date: "2026-12-07", units: 0.5, startTime: "09:00", endTime: "10:00" }, { date: "2026-12-07", units: 0.5, startTime: "15:00", endTime: "16:00" }]);
+  expect(saved.allocations).toEqual([{ date: "2026-12-07", units: 0.5, startTime: "09:00", endTime: "10:00" }, { date: "2026-12-08", units: 0.5, startTime: "09:00", endTime: "10:00" }]);
   expect(saved.form.contact).toBe("010-1111-1111"); expect(state.profiles[0].defaultContact).toBe("010-0000-0000");
-  page.once("dialog", dialog => dialog.accept()); await workspace.locator('[data-leave-transition="submit"]').click();
-  await expect.poll(() => writes.length).toBe(2);
   await expect(workspace).toContainText("부원장");
   expect(state.requests.at(-1)?.status).toBe("submitted"); expect(state.requests.at(-1)?.approval?.stage).toBe("vice");
   await workspace.getByRole("tab", { name: "통계·원장", exact: true }).click();
+  await workspace.locator("#leave-stats-year").fill("2026");
+  await workspace.locator("#leave-stats-year").blur();
   const table = workspace.locator("table").first(), december = table.locator("tbody tr").nth(11);
   await expect(december.locator("td").nth(3)).toContainText("0.25");
   await expect(table).not.toContainText("합성 개인 사유"); await expect(table).not.toContainText("010-1111-1111");
