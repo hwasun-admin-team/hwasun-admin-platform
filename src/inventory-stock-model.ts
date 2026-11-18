@@ -1,0 +1,116 @@
+import type { OpsRecord } from "./operations-types";
+import type { InventorySnapshot } from "./smart-inventory-types";
+
+export type InventoryCategoryPath = { gwan: string; hang: string; mok: string };
+
+export function parseInventoryCategory(value: string): InventoryCategoryPath {
+  const parts = value.split(/[>›]/u).map(part => part.trim());
+  if (parts.length === 2 || parts.length === 3) {
+    return { gwan: parts[0], hang: parts[1], mok: parts[2] ?? "" };
+  }
+  // Preserve the original leaf for legacy or unrecognised category formats.
+  return { gwan: "", hang: "", mok: value.trim() };
+}
+
+export function categoryForSave(parts: InventoryCategoryPath): string {
+  const gwan = parts.gwan.trim(), hang = parts.hang.trim(), mok = parts.mok.trim();
+  if (!gwan && !hang) return mok;
+  // Keep the level of a partially classified item when a middle or leading name is missing.
+  return (mok ? [gwan, hang, mok] : [gwan, hang]).join(" > ").trim();
+}
+
+type LatestPurchase = {
+  date: string;
+  updatedAt: number;
+  id: string;
+  vendor: string;
+  unitPrice: number | null;
+};
+
+export type StockItem = {
+  item: OpsRecord<"item">;
+  category: InventoryCategoryPath;
+  stock: number;
+  lastActivity: string;
+  lastCheckedAt?: string;
+  latestPurchase: LatestPurchase | null;
+};
+
+export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
+  const categories = new Map(snapshot.itemMetadata.map(row => [row.itemId, row.category]));
+  const inspections = new Map(snapshot.inspections?.map(row => [row.itemId, row.lastCheckedAt]));
+  const items = new Map<string, StockItem>();
+  for (const item of snapshot.operations.items) {
+    items.set(item.id, {
+      item, category: parseInventoryCategory(categories.get(item.id) ?? ""),
+      stock: 0, lastActivity: "", lastCheckedAt: inspections.get(item.id), latestPurchase: null,
+    });
+  }
+  // Each active transaction contributes once; voided records remain in the audit trail.
+  for (const transaction of snapshot.transactions) {
+    if (transaction.voided) continue;
+    if (transaction.entity === "movement") {
+      const move = transaction.record.data;
+      const row = items.get(move.itemId);
+      if (row) {
+        row.stock += move.kind === "issue" ? -move.quantity : move.quantity;
+        if (move.date > row.lastActivity) row.lastActivity = move.date;
+      }
+      continue;
+    }
+    const { id, updatedAt, data: purchase } = transaction.record;
+    const updatedTime = Date.parse(updatedAt);
+    purchase.lines.forEach((line, index) => {
+      const row = items.get(line.itemId);
+      if (!row) return;
+      row.stock += line.quantity;
+      if (purchase.date > row.lastActivity) row.lastActivity = purchase.date;
+      const last = row.latestPurchase;
+      if (!last || purchase.date > last.date || (purchase.date === last.date &&
+        (updatedTime > last.updatedAt || (updatedTime === last.updatedAt && id >= last.id)))) {
+        row.latestPurchase = {
+          date: purchase.date, id, updatedAt: updatedTime, vendor: purchase.vendor,
+          unitPrice: transaction.priceKnown[index] ? line.unitPrice : null,
+        };
+      }
+    });
+  }
+  return [...items.values()];
+}
+
+export const stockSortOptions = {
+  name: "물품명순", recent: "입출고 최신순", oldest: "입출고 오래된순",
+  "price-desc": "단가 높은순", "price-asc": "단가 낮은순",
+  "stock-desc": "재고 많은순", "stock-asc": "재고 적은순",
+} as const;
+export type StockSort = keyof typeof stockSortOptions;
+const collator = new Intl.Collator("ko", { numeric: true });
+
+export function sortStockItems(rows: StockItem[], order: StockSort): StockItem[] {
+  return [...rows].sort((a, b) => {
+    let difference = 0;
+    if (order === "recent" || order === "oldest") {
+      if (!!a.lastActivity !== !!b.lastActivity) return a.lastActivity ? -1 : 1;
+      difference = a.lastActivity.localeCompare(b.lastActivity) * (order === "recent" ? -1 : 1);
+    } else if (order === "price-desc" || order === "price-asc") {
+      const priceA = a.latestPurchase?.unitPrice, priceB = b.latestPurchase?.unitPrice;
+      if (priceA == null && priceB != null) return 1;
+      if (priceB == null && priceA != null) return -1;
+      if (priceA != null && priceB != null) difference = (priceA - priceB) * (order === "price-desc" ? -1 : 1);
+    } else if (order === "stock-desc" || order === "stock-asc") {
+      difference = (a.stock - b.stock) * (order === "stock-desc" ? -1 : 1);
+    }
+    return difference || collator.compare(a.item.data.name, b.item.data.name) || a.item.id.localeCompare(b.item.id);
+  });
+}
+
+export function groupStockItems(rows: StockItem[], level: keyof InventoryCategoryPath): [string, StockItem[]][] {
+  const groups = new Map<string, StockItem[]>();
+  for (const row of rows) {
+    const name = row.category[level];
+    const existing = groups.get(name);
+    if (existing) existing.push(row);
+    else groups.set(name, [row]);
+  }
+  return [...groups].sort(([a], [b]) => Number(!a) - Number(!b) || collator.compare(a, b));
+}

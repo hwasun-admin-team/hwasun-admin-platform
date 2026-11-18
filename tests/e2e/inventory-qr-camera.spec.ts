@@ -116,3 +116,22 @@ test("supplier EAN13/EAN8, CODE128 and CODE39 pixels preserve their complete ide
   await page.evaluate(() => (window as any).__inventoryCamera.close());
   expect(uploads).toEqual([]);
 });
+
+test("upright rack QR labels decode even when the first orientation misses their finder patterns", async ({ page }) => {
+  await localCamera(page);
+  const codes = ["000000000012", "000000000013"].map(id =>
+    "hwasun:inventory:v1:item:20000000-0000-4000-8000-000000000001:81000000-0000-4000-8000-" + id
+  );
+  for (const [index, code] of codes.entries()) {
+    const picture = await QRCode.toDataURL(code, { margin: 4, width: 512, errorCorrectionLevel: "M" });
+    await page.evaluate(async url => {
+      const harness = (window as any).__inventoryCamera;
+      await harness.show(url);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await harness.start();
+    }, picture);
+    await expect.poll(() => page.evaluate(() => (window as any).__inventoryCamera.values), { timeout: 4000 }).toEqual(codes.slice(0, index + 1));
+    expect(await page.evaluate(() => (window as any).__inventoryCamera.video.srcObject)).toBeNull();
+  }
+  await page.evaluate(() => (window as any).__inventoryCamera.close());
+});

@@ -31,8 +31,9 @@ for (const mobile of [false, true]) {
     await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-document-fixture-password");
     await page.getByRole("button", { name: "로그인", exact: true }).click();
     await chooseProject(page, projects.first); await goTo(page, "구매·물품");
-    await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-receive");
+    await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-stock");
+    await page.locator("#si-tab-receive").click();
     await page.locator("#oi-receipt-file").setInputFiles({ name: "renamed-synthetic.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(syntheticStatementXlsx()) });
     await expect(page.locator(".si-receipt-line").getByRole("textbox", { name: "물품명", exact: true })).toHaveValue("SYNTHETIC_XLSX_ITEM");
     await expect(page.locator("#oi-purchase-date")).toHaveValue("2031-04-09");

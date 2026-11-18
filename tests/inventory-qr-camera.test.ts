@@ -14,8 +14,8 @@ function media() {
 }
 function fixture(extra: InventoryQrCameraOptions = {}) {
   const source = media();
-  const drawImage = vi.fn();
-  const canvas = { width: 0, height: 0, getContext: () => ({ drawImage }) } as unknown as HTMLCanvasElement;
+  const drawImage = vi.fn(), setTransform = vi.fn();
+  const canvas = { width: 0, height: 0, getContext: () => ({ drawImage, setTransform }) } as unknown as HTMLCanvasElement;
   const video = {
     srcObject: null, isConnected: true, videoWidth: 1920, videoHeight: 1080, readyState: 2,
     muted: false, autoplay: false, playsInline: false, setAttribute: vi.fn(),
@@ -29,7 +29,7 @@ function fixture(extra: InventoryQrCameraOptions = {}) {
     getUserMedia, createCanvas: () => canvas, createDecoder: () => ({ decode, dispose }), ...extra,
   });
   open.push(camera);
-  return { camera, video, canvas, source, decode, dispose, getUserMedia, drawImage };
+  return { camera, video, canvas, source, decode, dispose, getUserMedia, drawImage, setTransform };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -59,6 +59,20 @@ describe("inventory camera lifecycle", () => {
     expect(f.video.srcObject).toBeNull();
     await vi.advanceTimersByTimeAsync(1000);
     expect(f.decode).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries a rotated frame after two misses without cropping or increasing decode frequency", async () => {
+    const f = fixture();
+    await f.camera.start(f.video, vi.fn());
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.decode).toHaveBeenCalledTimes(3);
+    expect(f.setTransform).toHaveBeenLastCalledWith(0, 1, -1, 0, 360, 0);
+    expect([f.canvas.width, f.canvas.height]).toEqual([360, 640]);
+    expect(f.drawImage).toHaveBeenLastCalledWith(f.video, 0, 0, 640, 360);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(f.decode).toHaveBeenCalledTimes(4);
+    expect(f.setTransform).toHaveBeenLastCalledWith(1, 0, 0, 1, 0, 0);
+    expect([f.canvas.width, f.canvas.height]).toEqual([640, 360]);
   });
 
   it("accepts one QR then stops, and requires a new explicit start even for the same QR", async () => {

@@ -88,8 +88,9 @@ async function setup(page: Page) {
     });
     Object.assign(fixture, { workspace, service }); (window as unknown as EvidenceWindow).evidenceHarness = fixture; workspace.mount(root);
   }, { project, actor, evidence });
-  await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-receive");
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-stock");
+  await page.locator("#si-tab-receive").click();
   await expect(page.locator("#si-evidence-dropzone")).toBeVisible();
   await expect(page.locator("#oi-purchase-form")).toBeHidden();
 }

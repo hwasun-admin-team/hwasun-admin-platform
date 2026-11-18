@@ -5,6 +5,8 @@
  * do not manufacture operating totals. `connected` describes the existing
  * collaboration connection, not an education/accounting data connection.
  */
+import { inventoryQuickScanHref } from "./inventory-quick-scan";
+
 export type BusinessRole = "director" | "staff" | "instructor";
 
 type DashboardContext = {
@@ -12,6 +14,7 @@ type DashboardContext = {
   preview: boolean;
   connected: boolean;
   authenticated: boolean;
+  showInventoryScan?: boolean;
 };
 
 const iconPaths = {
@@ -157,13 +160,17 @@ function financePanel(): string {
   );
 }
 
-function directorView(): string {
+function scanShortcut(enabled: boolean | undefined): string {
+  return enabled ? `<a class="admin-button is-secondary" data-inventory-quick-scan href="${inventoryQuickScanHref}">${icon("box")}<span>물품 QR 찍기</span></a>` : "";
+}
+
+function directorView(context: DashboardContext): string {
   const approvals = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th scope="col">문서·담당</th><th scope="col">금액·대상</th><th scope="col">상태</th></tr></thead><tbody><tr><td colspan="3" class="admin-empty-cell">${empty("결재 자료 연결 준비", "결재할 문서가 연결되면 현재 결재 순서와 마감을 함께 확인할 수 있습니다.", "approval", go("결재 화면 보기", "결재할 문서", "approval"), true)}</td></tr></tbody></table></div><div class="admin-card-footer"><span>결재 승인과 실제 집행은 구분하여 기록합니다.</span></div>`;
   return `${heading(
     "오늘의 기관 운영",
     "먼저 확인할 결재와 운영 현황을 한눈에 살펴보세요.",
     "원장 업무 공간",
-    go("기관 일정", "시간표", "calendar") +
+    scanShortcut(context.showInventoryScan) + go("기관 일정", "시간표", "calendar") +
       go("결재할 문서", "결재할 문서", "approval", "primary"),
   )}
   ${dailyStrip("오늘 일정과 마감", "수업·행사·제출 마감이 연결되면 같은 일정에서 확인합니다.", "월중계획·행사")}
@@ -197,7 +204,7 @@ function staffView(focus: "education" | "finance", context: DashboardContext): s
     finance ? "오늘의 행정·회계 업무" : "오늘의 교육 업무",
     "내가 맡은 일과 보완 요청을 확인하고 바로 처리하세요.",
     "직원 업무 공간",
-    go("내가 올린 문서", "진행·반려", "file") +
+    scanShortcut(context.showInventoryScan) + go("내가 올린 문서", "진행·반려", "file") +
       go(finance ? "예산 브라우저 연습" : "교육일지 열기", finance ? "예산 작업실" : "교육일지 작업실", finance ? "finance" : "file", "primary"),
   )}
   ${dailyStrip("담당 업무를 이어서 진행하세요", finance ? "품의·지출·증빙과 예산을 같은 근거로 확인합니다." : "수업 일정부터 출결과 교육일지까지 같은 회차로 연결합니다.", "시간표")}
@@ -256,12 +263,7 @@ function instructorView(context: DashboardContext): string {
 
 export function administrationDashboard(
   role: BusinessRole,
-  context: {
-    staffFocus?: "education" | "finance";
-    preview: boolean;
-    connected: boolean;
-    authenticated: boolean;
-  },
+  context: DashboardContext,
 ): string {
   const date = new Intl.DateTimeFormat("ko-KR", {
     timeZone: "Asia/Seoul",
@@ -271,7 +273,7 @@ export function administrationDashboard(
     weekday: "long",
   }).format(new Date());
   const view = role === "director"
-    ? directorView()
+    ? directorView(context)
     : role === "staff"
       ? staffView(context.staffFocus === "finance" ? "finance" : "education", context)
       : instructorView(context);

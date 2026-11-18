@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
+import type { PDFPageProxy, TextItem } from "pdfjs-dist/types/src/display/api";
 import fontkit from "@pdf-lib/fontkit";
 import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
 import { BarcodeFormat, BrowserMultiFormatReader, BrowserQRCodeReader } from "@zxing/browser";
@@ -17,6 +18,9 @@ const projectId = "91000000-0000-4000-8000-000000000001";
 const itemId = "92000000-0000-4000-8000-000000000001";
 const token = "93000000-0000-4000-8000-000000000001";
 const fontBytes = new Uint8Array(readFileSync("src/assets/inventory/NotoSansKR-Regular.ttf"));
+const institutionLogo = readFileSync("src/assets/institution-logo.png");
+const institutionLogoBytes = new Uint8Array(institutionLogo);
+const logoAspect = institutionLogo.readUInt32BE(16) / institutionLogo.readUInt32BE(20);
 const item: InventoryLabelInput = {
   projectId, itemId, category: "문구류", name: "합성 연필", spec: "시험용 HB · 12개입",
   quantity: 7, unit: "상자", acquiredOn: "2026-11-12", location: "합성 스피드랙 1칸",
@@ -34,9 +38,155 @@ async function openedPDF(bytes: Uint8Array) {
   return { task, pdf: await task.promise };
 }
 
+type Bounds = { x: number; y: number; width: number; height: number };
+
+async function printMarks(page: PDFPageProxy) {
+  const { OPS, Util } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { fnArray, argsArray } = await page.getOperatorList();
+  let matrix = [1, 0, 0, 1, 0, 0];
+  const stack: number[][] = [], codes: Bounds[] = [], logos: Bounds[] = [];
+  // A code is a square vector form, while the institution wordmark is a PNG.
+  // Measure the placed objects independently of the generator's layout constants.
+  const bounds = ([left, bottom, right, top]: readonly number[]) => ({
+    x: matrix[4] + left * matrix[0], y: matrix[5] + bottom * matrix[3],
+    width: (right - left) * matrix[0], height: (top - bottom) * matrix[3],
+  });
+  for (const [index, op] of fnArray.entries()) {
+    const args = argsArray[index];
+    if (op === OPS.save) stack.push(matrix);
+    else if (op === OPS.restore || op === OPS.paintFormXObjectEnd) matrix = stack.pop()!;
+    else if (op === OPS.transform) matrix = Util.transform(matrix, args);
+    else if (op === OPS.paintFormXObjectBegin) {
+      stack.push(matrix);
+      if (args[0]) matrix = Util.transform(matrix, args[0]);
+      codes.push(bounds(args[1]));
+    } else if (op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject) logos.push(bounds([0, 0, 1, 1]));
+  }
+  return { codes, logos };
+}
+
+async function inspectSheet(page: PDFPageProxy) {
+  const viewport = page.getViewport({ scale: 300 / 72 });
+  expect(page.view[2]).toBeCloseTo(mm(210), 3);
+  expect(page.view[3]).toBeCloseTo(mm(297), 3);
+  const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+  await page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport }).promise;
+  const content = await page.getTextContent();
+  const runs = content.items.filter((run): run is TextItem => "str" in run && !!run.str.trim());
+  return {
+    ...await printMarks(page), runs,
+    readCode(code: Bounds) {
+      expect(code.width).toBeCloseTo(mm(17.68), 2);
+      expect(code.height).toBeCloseTo(code.width, 3);
+      const [left, top] = viewport.convertToViewportPoint(code.x, code.y + code.height);
+      const side = Math.ceil(code.width * viewport.scale);
+      const crop = createCanvas(side + 4, side + 4);
+      crop.getContext("2d").drawImage(canvas, 2 - Math.floor(left), 2 - Math.floor(top));
+      return new BrowserQRCodeReader().decodeFromCanvas(crop as unknown as HTMLCanvasElement).getText();
+    },
+  };
+}
+
+const batch = Array.from({ length: 11 }, (_, index) => ({
+  ...item, itemId: `92000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+  name: `합성품목 ${String(index + 1).padStart(2, "0")}`, label: { kind: "barcode" as const, value: "EXAMPLE001" },
+}));
+const compact = (s: string) => s.replace(/\s/gu, "");
+const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
+
 describe("physical inventory label PDFs", () => {
+  it("preserves ten ledger rows, both fixed item QRs and matching detachable serials across pages", async () => {
+    const { task, pdf } = await openedPDF(await generateInventoryLabelsPDF([...batch, batch[0]], { fontBytes, institutionLogoBytes, layout: "rack" }));
+    try {
+      expect(pdf.numPages).toBe(2);
+      for (let index = 0; index < pdf.numPages; index++) {
+        const sheet = await inspectSheet(await pdf.getPage(index + 1));
+        const items = batch.slice(index * 10, index * 10 + 10);
+        expect(sheet.codes).toHaveLength(items.length * 2);
+        expect(sheet.logos).toHaveLength(1);
+        const logo = sheet.logos[0];
+        expect(logo.width / logo.height).toBeCloseTo(logoAspect, 3);
+        expect(logo.x + logo.width / 2).toBeCloseTo(mm(105), 0);
+        const byRow = [...sheet.codes].sort((a, b) => (b.y + b.height / 2) - (a.y + a.height / 2));
+        let previousY = mm(297);
+        for (const [row, entry] of items.entries()) {
+          const [record, detachable] = byRow.slice(2 * row, 2 * row + 2).sort((a, b) => a.x - b.x);
+          const center = record.y + record.height / 2;
+          expect(Math.abs(center - (detachable.y + detachable.height / 2))).toBeLessThan(mm(4));
+          expect(previousY - center).toBeGreaterThan(mm(18));
+          expect(detachable.x).toBeGreaterThan(record.x + record.width);
+          expect(logo.y + logo.height).toBeLessThan(record.y);
+          const serial = String(index * 10 + row + 1);
+          const rowText = sheet.runs.filter(run => Math.abs(run.transform[5] - center) < mm(12));
+          const words = joined(rowText);
+          const quantity = entry.quantity * (index === 0 && row === 0 ? 2 : 1);
+          for (const field of [entry.category, entry.name, entry.spec, entry.location!, quantity + entry.unit, "2026.11.12"]) {
+            expect(words).toContain(compact(field));
+          }
+          expect(rowText.some(run => run.str === serial && run.transform[4] < mm(20))).toBe(true);
+          const tag = sheet.runs.filter(run => run.transform[4] >= detachable.x
+            && run.transform[4] < detachable.x + detachable.width
+            && run.transform[5] >= detachable.y + detachable.height
+            && run.transform[5] < detachable.y + detachable.height + mm(5));
+          expect(joined(tag)).toBe(serial + "번");
+          const expected = encodeInventoryItemQR(projectId, entry.itemId);
+          expect(sheet.readCode(record)).toBe(expected);
+          expect(sheet.readCode(detachable)).toBe(expected);
+          previousY = center;
+        }
+      }
+    } finally { await task.destroy(); }
+  }, 60_000);
+
+  it("lays out ten independent product labels in two columns and five rows, with a QR and wordmark in each used cell", async () => {
+    const { task, pdf } = await openedPDF(await generateInventoryLabelsPDF(batch, { fontBytes, institutionLogoBytes, layout: "product" }));
+    try {
+      expect(pdf.numPages).toBe(2);
+      for (let index = 0; index < pdf.numPages; index++) {
+        const sheet = await inspectSheet(await pdf.getPage(index + 1));
+        const items = batch.slice(index * 10, index * 10 + 10);
+        expect(sheet.codes).toHaveLength(items.length);
+        expect(sheet.logos).toHaveLength(items.length);
+        const byRow = [...sheet.codes].sort((a, b) => Math.abs(a.y - b.y) < mm(2) ? a.x - b.x : b.y - a.y);
+        let firstY = 0;
+        for (const [slot, entry] of items.entries()) {
+          const code = byRow[slot], col = slot % 2, row = Math.floor(slot / 2);
+          const left = mm(col * 105), right = left + mm(105);
+          expect(code.x).toBeGreaterThan(left);
+          expect(code.x + code.width).toBeLessThan(right);
+          if (slot === 0) firstY = code.y;
+          if (col) expect(code.y).toBeCloseTo(byRow[slot - 1].y, 0);
+          if (row) expect((firstY - code.y) / row).toBeGreaterThan(mm(45));
+          const logo = sheet.logos.filter(logo => logo.x >= left && logo.x + logo.width <= right && logo.y < code.y && code.y - logo.y < mm(46));
+          expect(logo).toHaveLength(1);
+          expect(logo[0].width / logo[0].height).toBeCloseTo(logoAspect, 3);
+          const text = sheet.runs.filter(run => run.transform[4] >= left && run.transform[4] < code.x && Math.abs(run.transform[5] - code.y) < mm(26));
+          expect(joined(text)).toContain(compact(entry.name));
+          expect(sheet.readCode(code)).toBe(encodeInventoryItemQR(projectId, entry.itemId));
+        }
+      }
+    } finally { await task.destroy(); }
+  }, 60_000);
+
+  it("prints both empty forms without item identifiers or machine-readable QR codes", async () => {
+    for (const layout of ["rack", "product"] as const) {
+      const { task, pdf } = await openedPDF(await generateInventoryLabelsPDF([], { fontBytes, institutionLogoBytes, layout, blankTemplate: true }));
+      try {
+        expect(pdf.numPages).toBe(1);
+        const page = await pdf.getPage(1);
+        const marks = await printMarks(page);
+        expect(marks.codes).toHaveLength(0);
+        expect(marks.logos).toHaveLength(layout === "rack" ? 1 : 10);
+        const text = (await page.getTextContent()).items.map(run => "str" in run ? run.str : "").join("");
+        expect(compact(text).split("[물품명]").length - 1).toBe(10);
+        expect(text).not.toContain(itemId);
+        expect(text).not.toContain("hwasun:inventory:");
+      } finally { await task.destroy(); }
+    }
+  }, 30_000);
+
   it("renders exactly one A4 with two independently decodable identical item QRs", async () => {
-    const bytes = await generateInventoryLabelPDF(item, { fontBytes });
+    const bytes = await generateInventoryLabelPDF(item, { fontBytes, layout: "detail" });
     const { task, pdf } = await openedPDF(bytes);
     try {
       expect(pdf.numPages).toBe(1);
@@ -93,7 +243,7 @@ describe("physical inventory label PDFs", () => {
   it("keeps complete long reviewed values inside the A4 printable boundaries", async () => {
     const long = { ...item, name: "합성물품".repeat(40), spec: "규격".repeat(100), category: "문구".repeat(40),
       unit: "포장단위".repeat(7), location: "보관함".repeat(40), quantity: 1_000_000 };
-    const { task, pdf } = await openedPDF(await generateInventoryLabelPDF(long, { fontBytes }));
+    const { task, pdf } = await openedPDF(await generateInventoryLabelPDF(long, { fontBytes, layout: "detail" }));
     try {
       const page = await pdf.getPage(1), content = await page.getTextContent();
       const items = content.items.filter(v => "str" in v);
@@ -109,7 +259,7 @@ describe("physical inventory label PDFs", () => {
   }, 30_000);
 
   it("combines receipts as one download document with one A4 page per item", async () => {
-    const bytes = await generateInventoryLabelsPDF([item, { ...item, itemId: "92000000-0000-4000-8000-000000000002", name: "합성 자" }], { fontBytes });
+    const bytes = await generateInventoryLabelsPDF([item, { ...item, itemId: "92000000-0000-4000-8000-000000000002", name: "합성 자" }], { fontBytes, layout: "detail" });
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBe(2);
     for (const page of pdf.getPages()) expect(page.getSize()).toEqual({ width: mm(210), height: mm(297) });
@@ -117,7 +267,7 @@ describe("physical inventory label PDFs", () => {
 
   it("prints two independently decodable CODE128 labels without losing leading zeros or mixed case", async () => {
     const value = "HWI1-00112233445566778899aAbBcCdDeEfF";
-    const bytes = await generateInventoryLabelPDF({ ...item, label: { kind: "barcode", value } }, { fontBytes });
+    const bytes = await generateInventoryLabelPDF({ ...item, label: { kind: "barcode", value } }, { fontBytes, layout: "detail" });
     const { task, pdf } = await openedPDF(bytes);
     try {
       expect(pdf.numPages).toBe(1);
@@ -150,7 +300,7 @@ describe("physical inventory label PDFs", () => {
 
   it("keeps the exact registered supplier code in custom QR labels", async () => {
     const value = "https://example.invalid/synthetic/product?code=00123aB";
-    const { task, pdf } = await openedPDF(await generateInventoryLabelPDF({ ...item, label: { kind: "qr", value } }, { fontBytes }));
+    const { task, pdf } = await openedPDF(await generateInventoryLabelPDF({ ...item, label: { kind: "qr", value } }, { fontBytes, layout: "detail" }));
     try {
       const page = await pdf.getPage(1), view = page.getViewport({ scale: 1.5 });
       const canvas = createCanvas(Math.ceil(view.width), Math.ceil(view.height));
@@ -164,15 +314,15 @@ describe("physical inventory label PDFs", () => {
   }, 30_000);
 
   it("supports a mixed QR/barcode batch and rejects codes that cannot print legibly", async () => {
-    const bytes = await generateInventoryLabelsPDF([item, { ...item, label: { kind: "barcode", value: "00123abc" } }], { fontBytes });
+    const bytes = await generateInventoryLabelsPDF([item, { ...item, label: { kind: "barcode", value: "00123abc" } }], { fontBytes, layout: "detail" });
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(2);
     expect(validateInventoryLabelCode({ kind: "barcode", value: "00123aB" }).value).toBe("00123aB");
     for (const label of [{ kind: "barcode" as const, value: "a".repeat(80) }, { kind: "barcode" as const, value: "한글" }, { kind: "qr" as const, value: "x".repeat(513) }, { kind: "qr" as const, value: "code\nvalue" }])
-      await expect(generateInventoryLabelPDF({ ...item, label }, { fontBytes })).rejects.toThrow();
+      await expect(generateInventoryLabelPDF({ ...item, label }, { fontBytes, layout: "detail" })).rejects.toThrow();
   }, 30_000);
 
   it("distinguishes existing stock and unknown acquisition date from a confirmed receipt", async () => {
-    const { task, pdf } = await openedPDF(await generateInventoryLabelPDF({ ...item, quantity: 0, quantityType: "stock", acquiredOn: null }, { fontBytes }));
+    const { task, pdf } = await openedPDF(await generateInventoryLabelPDF({ ...item, quantity: 0, quantityType: "stock", acquiredOn: null }, { fontBytes, layout: "detail" }));
     try {
       const text = (await (await pdf.getPage(1)).getTextContent()).items.map(v => "str" in v ? v.str : "").join("");
       expect(text).toContain("인쇄 시 재고"); expect(text).toContain("0 상자"); expect(text).toMatch(/취득일\s+미확인/u);
@@ -181,9 +331,9 @@ describe("physical inventory label PDFs", () => {
 
   it("rejects invalid confirmed counts, dates, identifiers and oversized batches", async () => {
     for (const altered of [{ quantity: 0 }, { quantity: -1 }, { quantity: 1.5 }, { acquiredOn: "2026-02-30" }, { itemId: "임의-번호" }])
-      await expect(generateInventoryLabelPDF({ ...item, ...altered }, { fontBytes })).rejects.toThrow();
-    await expect(generateInventoryLabelsPDF([], { fontBytes })).rejects.toThrow();
-    await expect(generateInventoryLabelsPDF(Array.from({ length: 101 }, () => item), { fontBytes })).rejects.toThrow();
+      await expect(generateInventoryLabelPDF({ ...item, ...altered }, { fontBytes, layout: "detail" })).rejects.toThrow();
+    await expect(generateInventoryLabelsPDF([], { fontBytes, layout: "detail" })).rejects.toThrow();
+    await expect(generateInventoryLabelsPDF(Array.from({ length: 101 }, () => item), { fontBytes, layout: "detail" })).rejects.toThrow();
   });
 
   it("aborts before producing bytes if the caller's scope lifetime ends", async () => {
