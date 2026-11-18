@@ -39,6 +39,7 @@ export type InventoryReceiptLine = {
   evidence?: InventoryLineEvidence;
 };
 export type InventoryReceiptPreview = {
+  ocrReview?: string[];
   date: string;
   vendor: string;
   reference: string;

@@ -1,0 +1,223 @@
+import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.mjs?url";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+
+export const receiptOCRLimits = { bytes: 20 * 1024 * 1024, pages: 5, imagePixels: 24_000_000, renderPixels: 6_000_000, edge: 16000, timeoutMs: 120000 } as const;
+export const aborted = () => new DOMException("문서 인식을 취소했습니다.", "AbortError");
+export const check = (signal: AbortSignal) => { if (signal.aborted) throw aborted(); };
+export const friendly = () => new Error("문서를 인식하지 못했습니다. 선명한 PNG·JPG·WebP 또는 5쪽 이내 PDF로 다시 시도하거나 표에 직접 입력하세요.");
+export function pending<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(aborted());
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(aborted()); signal.addEventListener("abort", stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+/** Check dimensions before allocating decoded image memory. No SVG or remote image URL is accepted. */
+export function receiptImageSize(bytes: Uint8Array): { width: number; height: number } {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let width = 0, height = 0;
+  if (bytes.length >= 24 && bytes[0] === 137 && String.fromCharCode(...bytes.subarray(1, 4)) === "PNG" && bytes[12] === 73 && bytes[13] === 72 && bytes[14] === 68 && bytes[15] === 82) {
+    width = view.getUint32(16); height = view.getUint32(20);
+  } else if (bytes.length >= 12 && bytes[0] === 255 && bytes[1] === 216) {
+    let offset = 2, steps = 0;
+    while (offset + 4 < bytes.length && steps++ < 5000) {
+      if (bytes[offset++] !== 255) break;
+      while (bytes[offset] === 255) offset++;
+      const marker = bytes[offset++];
+      if (marker === 0xda || marker === 0xd9) break;
+      if (marker === 0x01 || marker >= 0xd0 && marker <= 0xd7) continue;
+      if (offset + 2 > bytes.length) break;
+      const length = view.getUint16(offset);
+      if (length < 2 || offset + length > bytes.length) break;
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker) && length >= 7) { height = view.getUint16(offset + 3); width = view.getUint16(offset + 5); break; }
+      offset += length;
+    }
+  } else if (bytes.length >= 30 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") {
+    const chunk = String.fromCharCode(...bytes.subarray(12, 16));
+    if (chunk === "VP8X") { width = 1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16); height = 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16); }
+    else if (chunk === "VP8L" && bytes[20] === 47) { width = 1 + bytes[21] + ((bytes[22] & 0x3f) << 8); height = 1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 15) << 10); }
+    else if (chunk === "VP8 " && bytes[23] === 0x9d && bytes[24] === 1 && bytes[25] === 0x2a) { width = view.getUint16(26, true) & 0x3fff; height = view.getUint16(28, true) & 0x3fff; }
+  }
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > receiptOCRLimits.edge || height > receiptOCRLimits.edge || width * height > receiptOCRLimits.imagePixels) throw friendly();
+  return { width, height };
+}
+/** Fractions of the visible upright page. Page numbers start at 1. */
+type Rectangle = { x: number; y: number; width: number; height: number };
+export type ReceiptImageRegion = Rectangle & { page: number };
+export const wholePage: Rectangle = { x: 0, y: 0, width: 1, height: 1 };
+type ReceiptInput = PDFDocumentProxy | ImageBitmap;
+export type ReceiptPage = PDFPageProxy | ImageBitmap;
+const pageCount = (input: ReceiptInput) => "numPages" in input ? input.numPages : 1;
+
+export async function receiptDeadline<T>(signal: AbortSignal | undefined, task: (lifetime: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop, { once: true });
+  if (signal?.aborted) stop();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; stop(); }, receiptOCRLimits.timeoutMs);
+  try {
+    check(controller.signal);
+    return await task(controller.signal);
+  } catch (error) {
+    if (timedOut) throw new Error("문서 읽기가 2분을 넘어 중단됐습니다. 파일을 나누거나 좁은 영역을 선택해 주세요.");
+    check(controller.signal);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+export async function withReceiptInput<T>(file: File, signal: AbortSignal, task: (source: ReceiptInput, pages: number) => Promise<T>): Promise<T> {
+  if (file.size < 1 || file.size > receiptOCRLimits.bytes || !/\.(?:pdf|png|jpe?g|webp)$/i.test(file.name)) throw friendly();
+  const bytes = new Uint8Array(await pending(file.arrayBuffer(), signal));
+  if (bytes.length !== file.size) throw friendly();
+
+  if (!/\.pdf$/i.test(file.name)) {
+    receiptImageSize(bytes);
+    const decoding = createImageBitmap(new Blob([bytes], { type: file.type }));
+    // If cancelled during native decoding, release the eventual result too.
+    void decoding.then(image => { if (signal.aborted) image.close(); }, () => {});
+    const image = await pending(decoding, signal);
+    try { check(signal); return await task(image, 1); }
+    finally { image.close(); }
+  }
+
+  if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw friendly();
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  check(signal);
+  pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+  const assets = `${import.meta.env.BASE_URL}pdfjs-assets/`;
+  const loading = pdfjs.getDocument({ data: bytes, cMapUrl: assets + "cmaps/", cMapPacked: true, standardFontDataUrl: assets + "standard_fonts/", wasmUrl: assets + "wasm/", iccUrl: assets + "iccs/", enableXfa: false, useWorkerFetch: true, verbosity: pdfjs.VerbosityLevel.ERRORS });
+  const stop = () => { void loading.destroy().catch(() => {}); };
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    const pdf = await pending(loading.promise, signal);
+    if (pdf.numPages > receiptOCRLimits.pages) throw new Error("PDF는 5쪽 이내로 나누어 인식하세요. 나머지 쪽을 건너뛰어 등록하지 않습니다.");
+    return await task(pdf, pdf.numPages);
+  } finally {
+    signal.removeEventListener("abort", stop);
+    await loading.destroy().catch(() => {});
+  }
+}
+
+export async function receiptPage(input: ReceiptInput, number: number, signal: AbortSignal): Promise<ReceiptPage> {
+  if (!Number.isInteger(number) || number < 1 || number > pageCount(input)) throw new Error("선택한 쪽을 확인하세요.");
+  return "numPages" in input ? pending(input.getPage(number), signal) : input;
+}
+
+export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, preview: boolean, signal: AbortSignal): Promise<HTMLCanvasElement> {
+  check(signal);
+  const isPdf = "getViewport" in page;
+  const { width, height } = isPdf ? page.getViewport({ scale: 1 }) : page;
+  if (![width, height, region.x, region.y, region.width, region.height].every(Number.isFinite) ||
+      width * region.width < 1 || height * region.height < 1 || region.x < 0 || region.y < 0 ||
+      region.x + region.width > 1.00000001 || region.y + region.height > 1.00000001) throw new Error("쪽 안에서 품목 영역을 다시 선택하세요.");
+  const cropWidth = width * region.width, cropHeight = height * region.height;
+  const pixels = preview ? 1_200_000 : receiptOCRLimits.renderPixels;
+  const edge = preview ? 1400 : 6000;
+  const maxScale = isPdf ? 5 : 1;
+  const scale = Math.min(maxScale, Math.sqrt(pixels / (cropWidth * cropHeight)), edge / Math.max(cropWidth, cropHeight));
+  if (scale < .05 || !Number.isFinite(scale)) throw friendly();
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.floor(cropWidth * scale));
+  canvas.height = Math.max(1, Math.floor(cropHeight * scale));
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw friendly();
+    if (isPdf) {
+      // Render the PDF page (including its clip paths), never a raw embedded JPEG.
+      const render = page.render({ canvas, canvasContext: ctx, viewport: page.getViewport({ scale }), transform: [1, 0, 0, 1, -region.x * width * scale, -region.y * height * scale], background: "white" });
+      const cancelRender = () => render.cancel();
+      signal.addEventListener("abort", cancelRender, { once: true });
+      try { await pending(render.promise, signal); }
+      finally { signal.removeEventListener("abort", cancelRender); }
+    } else {
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(page, region.x * width, region.y * height, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+    }
+    check(signal);
+    return canvas;
+  } catch (error) {
+    canvas.width = canvas.height = 0;
+    throw error;
+  }
+}
+
+export function renderReceiptPreview(file: File, page: number, signal?: AbortSignal, region: Rectangle = wholePage): Promise<{ canvas: HTMLCanvasElement; pageCount: number }> {
+  return receiptDeadline(signal, lifetime => withReceiptInput(file, lifetime, async (input, pages) => {
+    const source = await receiptPage(input, page, lifetime);
+    return { canvas: await renderReceiptPage(source, region, true, lifetime), pageCount: pages };
+  }));
+}
+
+/** Retain every visibly non-white mark with a small safety margin. Only remove
+ * blank outside margins; do not guess at the receipt edge inside a photograph. */
+export function findReceiptContent(canvas: HTMLCanvasElement): Rectangle {
+  const { width, height } = canvas;
+  const context = canvas.getContext("2d")!;
+  const pixels = context.getImageData(0, 0, width, height).data;
+  let left = width, right = -1, top = height, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) >= 248) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (right < left || bottom < top) return wholePage;
+  const margin = Math.max(2, Math.ceil(Math.min(width, height) * .006));
+  left = Math.max(0, left - margin); right = Math.min(width, right + 1 + margin);
+  top = Math.max(0, top - margin); bottom = Math.min(height, bottom + 1 + margin);
+  if ((right - left) * (bottom - top) > .94 * width * height) return wholePage;
+  return { x: left / width, y: top / height, width: (right - left) / width, height: (bottom - top) / height };
+}
+
+/** Locally normalize paper brightness. A coarse grid of bright pixel levels
+ * estimates the paper under text without binarizing the original document. */
+export function normalizeReceiptLighting(canvas: HTMLCanvasElement) {
+  const { width, height } = canvas;
+  const context = canvas.getContext("2d")!;
+  const frame = context.getImageData(0, 0, width, height);
+  const pixels = frame.data;
+  const tile = Math.max(24, Math.round(Math.min(width, height) / 18));
+  const cols = Math.ceil(width / tile), rows = Math.ceil(height / tile);
+  const paper = new Uint8Array(cols * rows);
+  const hist = new Uint32Array(256);
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      hist.fill(0);
+      let n = 0;
+      for (let y = row * tile; y < Math.min(height, (row + 1) * tile); y += 3) {
+        for (let x = col * tile; x < Math.min(width, (col + 1) * tile); x += 3) {
+          const i = (y * width + x) * 4;
+          hist[(pixels[i] * 77 + pixels[i + 1] * 150 + pixels[i + 2] * 29) >> 8]++;
+          n++;
+        }
+      }
+      let level = 0, count = hist[0];
+      while (level < 255 && count < n * .85) count += hist[++level];
+      paper[row * cols + col] = Math.max(32, level);
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    const fy = Math.max(0, Math.min(rows - 1, (y + .5) / tile - .5));
+    const y0 = Math.floor(fy), y1 = Math.min(rows - 1, y0 + 1), dy = fy - y0;
+    for (let x = 0; x < width; x++) {
+      const fx = Math.max(0, Math.min(cols - 1, (x + .5) / tile - .5));
+      const x0 = Math.floor(fx), x1 = Math.min(cols - 1, x0 + 1), dx = fx - x0;
+      const bg = (1 - dy) * ((1 - dx) * paper[y0 * cols + x0] + dx * paper[y0 * cols + x1]) +
+        dy * ((1 - dx) * paper[y1 * cols + x0] + dx * paper[y1 * cols + x1]);
+      const i = (y * width + x) * 4;
+      const gray = (pixels[i] * 77 + pixels[i + 1] * 150 + pixels[i + 2] * 29) >> 8;
+      const out = Math.max(0, Math.min(255, 255 - (bg - gray) * 1.65));
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = out;
+    }
+  }
+  context.putImageData(frame, 0, 0);
+}

@@ -1,48 +1,15 @@
+import { extractReceiptMetadata } from "./receipt-metadata";
 import type { ReceiptDraft, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
+import { deskewReceiptPhoto, normalizeReceiptPhoto } from "./receipt-image-perspective";
 import { parseReceiptText, receiptTextLimit } from "./receipt-parser";
-import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.mjs?url";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import { parseInventoryEvidenceText } from "./inventory-evidence-parser";
+import {
+  check, friendly, pending, receiptDeadline, receiptPage, withReceiptInput,
+  renderReceiptPage, findReceiptContent, normalizeReceiptLighting, wholePage,
+  type ReceiptImageRegion, type ReceiptPage,
+} from "./receipt-image";
+export { receiptOCRLimits, receiptImageSize, renderReceiptPreview, type ReceiptImageRegion } from "./receipt-image";
 
-export const receiptOCRLimits = { bytes: 20 * 1024 * 1024, pages: 5, imagePixels: 24_000_000, renderPixels: 6_000_000, edge: 16000, timeoutMs: 120000 } as const;
-const aborted = () => new DOMException("문서 인식을 취소했습니다.", "AbortError");
-const check = (signal: AbortSignal) => { if (signal.aborted) throw aborted(); };
-const friendly = () => new Error("문서를 인식하지 못했습니다. 선명한 PNG·JPG·WebP 또는 5쪽 이내 PDF로 다시 시도하거나 표에 직접 입력하세요.");
-function pending<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(aborted());
-  return new Promise((resolve, reject) => {
-    const stop = () => reject(aborted()); signal.addEventListener("abort", stop, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
-  });
-}
-/** Check dimensions before allocating decoded image memory. No SVG or remote image URL is accepted. */
-export function receiptImageSize(bytes: Uint8Array): { width: number; height: number } {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let width = 0, height = 0;
-  if (bytes.length >= 24 && bytes[0] === 137 && String.fromCharCode(...bytes.subarray(1, 4)) === "PNG" && bytes[12] === 73 && bytes[13] === 72 && bytes[14] === 68 && bytes[15] === 82) {
-    width = view.getUint32(16); height = view.getUint32(20);
-  } else if (bytes.length >= 12 && bytes[0] === 255 && bytes[1] === 216) {
-    let offset = 2, steps = 0;
-    while (offset + 4 < bytes.length && steps++ < 5000) {
-      if (bytes[offset++] !== 255) break;
-      while (bytes[offset] === 255) offset++;
-      const marker = bytes[offset++];
-      if (marker === 0xda || marker === 0xd9) break;
-      if (marker === 0x01 || marker >= 0xd0 && marker <= 0xd7) continue;
-      if (offset + 2 > bytes.length) break;
-      const length = view.getUint16(offset);
-      if (length < 2 || offset + length > bytes.length) break;
-      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker) && length >= 7) { height = view.getUint16(offset + 3); width = view.getUint16(offset + 5); break; }
-      offset += length;
-    }
-  } else if (bytes.length >= 30 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") {
-    const chunk = String.fromCharCode(...bytes.subarray(12, 16));
-    if (chunk === "VP8X") { width = 1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16); height = 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16); }
-    else if (chunk === "VP8L" && bytes[20] === 47) { width = 1 + bytes[21] + ((bytes[22] & 0x3f) << 8); height = 1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 15) << 10); }
-    else if (chunk === "VP8 " && bytes[23] === 0x9d && bytes[24] === 1 && bytes[25] === 0x2a) { width = view.getUint16(26, true) & 0x3fff; height = view.getUint16(28, true) & 0x3fff; }
-  }
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > receiptOCRLimits.edge || height > receiptOCRLimits.edge || width * height > receiptOCRLimits.imagePixels) throw friendly();
-  return { width, height };
-}
 function pdfText(items: unknown[]): string {
   if (items.length > 20000) throw friendly();
   type Row = { y: number; cells: { x: number; width: number; text: string }[] };
@@ -98,101 +65,206 @@ class LocalReceiptWorker {
     await this.run("initialize", { langs: "kor+eng", oem: 1, config: {} });
     await this.run("setParameters", { params: { tessedit_pageseg_mode: "6", preserve_interword_spaces: "1", user_defined_dpi: "200" } });
   }
-  async recognize(canvas: HTMLCanvasElement): Promise<string> {
+  async recognize(canvas: HTMLCanvasElement, segmentation: "3" | "6"): Promise<string> {
+    await this.run("setParameters", { params: { tessedit_pageseg_mode: segmentation } });
     const blob = await pending(new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(friendly()), "image/png")), this.signal);
     const image = new Uint8Array(await pending(blob.arrayBuffer(), this.signal));
-    const result = await this.run("recognize", { image, options: {}, output: { text: true } });
+    const result = await this.run("recognize", { image, options: {}, output: { text: true, tsv: true } });
     if (!result || typeof result !== "object" || !("text" in result) || typeof result.text !== "string" || result.text.length > receiptTextLimit) throw friendly();
+    if ("tsv" in result && typeof result.tsv === "string") {
+      const rows = alignedWordRows(result.tsv);
+      if (rows && receiptScore(rows) > receiptScore(result.text)) return rows;
+    }
     return result.text;
   }
   terminate() { this.closed = true; this.worker.terminate(); for (const job of this.jobs.values()) job.reject(friendly()); this.jobs.clear(); }
 }
 
-/** Files remain in this browser. Worker, WASM, fonts and language data are all same-origin assets. */
-export class BrowserReceiptOCR implements ReceiptOCRService {
-  async recognize(file: File, onProgress: (progress: ReceiptOCRProgress) => void, signal?: AbortSignal): Promise<ReceiptDraft> {
-    if (file.size < 1 || file.size > receiptOCRLimits.bytes || !/\.(?:pdf|png|jpe?g|webp)$/i.test(file.name)) throw friendly();
-    const lifetime = new AbortController();
-    const stop = () => lifetime.abort(); signal?.addEventListener("abort", stop, { once: true });
-    if (signal?.aborted) lifetime.abort();
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; stop(); }, receiptOCRLimits.timeoutMs);
-    let worker: LocalReceiptWorker | null = null, creating: Promise<void> | null = null, pdf: PDFDocumentProxy | null = null, loading: PDFDocumentLoadingTask | null = null, rendering: RenderTask | null = null;
-    const report = (status: string, progress: number) => { if (!lifetime.signal.aborted) onProgress({ status, progress: Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0 }); };
-    const releaseOnAbort = () => { rendering?.cancel(); if (loading) void loading.destroy().catch(() => {}); if (worker) worker.terminate(); };
-    lifetime.signal.addEventListener("abort", releaseOnAbort);
-    let progressIndex = 0, progressTotal = 1;
-    const recognizeCanvas = async (canvas: HTMLCanvasElement, index: number, total: number) => {
-      check(lifetime.signal); progressIndex = index; progressTotal = total;
-      if (!worker) {
-        const base = new URL(`${import.meta.env.BASE_URL}receipt-ocr/`, window.location.origin).href;
-        worker = new LocalReceiptWorker(base, lifetime.signal, (status, progress) => report(status === "recognizing text" ? `${progressIndex + 1}/${progressTotal}쪽 문자 인식 중` : "한국어·영어 인식기 준비 중", (progressIndex + (status === "recognizing text" ? progress * .9 : 0)) / progressTotal));
-        creating = worker.initialize(base);
-      }
-      await pending(creating!, lifetime.signal);
-      const text = await pending(worker.recognize(canvas), lifetime.signal);
-      check(lifetime.signal);
-      return text;
-    };
-    try {
-      check(lifetime.signal); report("문서 형식 확인 중", 0);
-      const bytes = new Uint8Array(await pending(file.arrayBuffer(), lifetime.signal));
-      if (bytes.length !== file.size) throw friendly();
-      let raw = "";
-      if (/\.pdf$/i.test(file.name)) {
-        if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw friendly();
-        const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs"); check(lifetime.signal);
-        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-        const assets = `${import.meta.env.BASE_URL}pdfjs-assets/`;
-        loading = pdfjs.getDocument({ data: bytes, cMapUrl: assets + "cmaps/", cMapPacked: true, standardFontDataUrl: assets + "standard_fonts/", wasmUrl: assets + "wasm/", iccUrl: assets + "iccs/", enableXfa: false, useWorkerFetch: true, verbosity: pdfjs.VerbosityLevel.ERRORS });
-        pdf = await pending(loading.promise, lifetime.signal);
-        if (pdf.numPages > receiptOCRLimits.pages) throw new Error("PDF는 5쪽 이내로 나누어 인식하세요. 나머지 쪽을 건너뛰어 등록하지 않습니다.");
-        for (let index = 0; index < pdf.numPages; index++) {
-          check(lifetime.signal); report(`${index + 1}/${pdf.numPages}쪽 확인 중`, index / pdf.numPages);
-          const page = await pending(pdf.getPage(index + 1), lifetime.signal);
-          const content = await pending(page.getTextContent(), lifetime.signal);
-          const text = pdfText(content.items);
-          if (text.length >= 80 && (text.match(/[\p{L}]/gu)?.length || 0) >= 20) raw += text + "\n";
-          else {
-            const unscaled = page.getViewport({ scale: 1 });
-            if (!Number.isFinite(unscaled.width * unscaled.height) || unscaled.width < 1 || unscaled.height < 1) throw friendly();
-            const scale = Math.min(2.5, Math.sqrt(receiptOCRLimits.renderPixels / (unscaled.width * unscaled.height)), 6000 / Math.max(unscaled.width, unscaled.height));
-            if (scale < .05) throw friendly();
-            const viewport = page.getViewport({ scale }), canvas = document.createElement("canvas");
-            canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
-            const context = canvas.getContext("2d", { willReadFrequently: true }); if (!context) throw friendly();
-            try { rendering = page.render({ canvas, canvasContext: context, viewport }); await pending(rendering.promise, lifetime.signal); raw += await recognizeCanvas(canvas, index, pdf.numPages) + "\n"; }
-            finally { rendering = null; canvas.width = 0; canvas.height = 0; }
-          }
-          page.cleanup();
-          if (raw.length > receiptTextLimit) throw friendly();
-        }
-      } else {
-        const dimensions = receiptImageSize(bytes);
-        const image = await pending(createImageBitmap(new Blob([bytes], { type: /\.png$/i.test(file.name) ? "image/png" : /\.webp$/i.test(file.name) ? "image/webp" : "image/jpeg" })), lifetime.signal);
-        const canvas = document.createElement("canvas");
-        try {
-          check(lifetime.signal);
-          const scale = Math.min(1, Math.sqrt(receiptOCRLimits.renderPixels / (dimensions.width * dimensions.height)), 6000 / Math.max(dimensions.width, dimensions.height));
-          canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale));
-          const context = canvas.getContext("2d", { willReadFrequently: true }); if (!context) throw friendly();
-          context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); context.drawImage(image, 0, 0, canvas.width, canvas.height);
-          raw = await recognizeCanvas(canvas, 0, 1);
-        } finally { image.close(); canvas.width = 0; canvas.height = 0; }
-      }
-      check(lifetime.signal); report("인식 결과를 표로 정리 중", .98);
-      const draft = parseReceiptText(raw); report("확인할 품목 제안을 준비했습니다", 1); return draft;
-    } catch (error) {
-      if (timedOut) throw new Error("문서 인식이 2분을 넘어 중단했습니다. 파일을 나누거나 작은 이미지로 다시 시도하세요.");
-      if (lifetime.signal.aborted || error instanceof DOMException && error.name === "AbortError") throw aborted();
-      if (error instanceof Error && error.message.startsWith("PDF는 5쪽")) throw error;
-      throw friendly();
-    } finally {
-      clearTimeout(timer); signal?.removeEventListener("abort", stop); lifetime.signal.removeEventListener("abort", releaseOnAbort);
-      const finalRendering = rendering as RenderTask | null, finalWorker = worker as LocalReceiptWorker | null;
-      if (finalRendering) finalRendering.cancel();
-      if (finalWorker) finalWorker.terminate();
-      if (loading) await loading.destroy().catch(() => {});
+type OcrWord = { x: number; y: number; width: number; height: number; text: string };
+/** Some segmenters output the four receipt columns as separate blocks. Restore
+ * visual row order from observed word boxes, never invent text or numbers. */
+function alignedWordRows(tsv: string): string {
+  if (tsv.length > 2_000_000) return "";
+  const words: OcrWord[] = [];
+  for (const line of tsv.split("\n")) {
+    const fields = line.split("\t");
+    if (fields[0] !== "5" || fields.length !== 12 || !fields[11].trim()) continue;
+    const [x, y, width, height] = fields.slice(6, 10).map(Number);
+    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;
+    words.push({ x, y, width, height, text: fields[11].trim() });
+  }
+  if (words.length > 20000) return "";
+  const middle = (w: OcrWord) => w.y + w.height * .5;
+  words.sort((a, b) => middle(a) - middle(b) || a.x - b.x);
+  const rows: OcrWord[][] = [];
+  for (const word of words) {
+    const row = rows.at(-1);
+    if (!row || Math.abs(middle(word) - middle(row[0])) > Math.max(2, Math.max(word.height, row[0].height) * .48)) rows.push([word]);
+    else row.push(word);
+  }
+  const text = rows.map(row => {
+    row.sort((a, b) => a.x - b.x);
+    let result = row[0].text;
+    for (let i = 1; i < row.length; i++) {
+      const previous = row[i - 1], next = row[i];
+      const gap = next.x - previous.x - previous.width;
+      const height = Math.max(previous.height, next.height);
+      const closeHangul = /[가-힣]$/u.test(previous.text) && /^[가-힣]/u.test(next.text);
+      const closeNumber = /[\d,]$/u.test(previous.text) && /^[\d,]/u.test(next.text);
+      const adjacent = (closeHangul || closeNumber) && gap < Math.max(2, height * .25);
+      result += (adjacent ? "" : gap > height * 1.2 ? "\t" : " ") + next.text;
     }
+    return result;
+  }).join("\n");
+  return text.length <= receiptTextLimit ? text : "";
+}
+
+/** Compare readings using explicit receipt headers and arithmetically coherent
+ * printed rows. This only chooses an OCR reading and does not assign columns. */
+function receiptScore(text: string): number {
+  let score = 0;
+  for (const row of text.split("\n")) {
+    const compact = row.replace(/\s+/gu, "");
+    const headers = ["품명", "상품명", "수량", "단가", "금액", "quantity", "price", "amount"].filter(h => compact.toLowerCase().includes(h));
+    if (headers.length >= 2) score += headers.length * 2;
+    const line = row.replace(/(\d),\s+(?=\d{3}(?:\D|$))/gu, "$1,");
+    const numbers = [...line.matchAll(/(?<![\p{L}\d])[\d,]+(?=$|\s|원)/gu)].map(m => Number(m[0].replace(/,/gu, "")));
+    if (!/[\p{L}]/u.test(line) || numbers.length !== 3) continue;
+    const [a, b, amount] = numbers;
+    if (a > 0 && b > 0 && a * b === amount && Number.isSafeInteger(amount)) score += 12;
+  }
+  return score;
+}
+
+// A visually plausible heading can still fail to map its numbers into the
+// inventory columns. Prefer readings that survive the intake form's own parser.
+function evaluateReading(text: string) {
+  let verified = 0;
+  try {
+    const preview = parseInventoryEvidenceText(text, { format: "receipt" });
+    verified = preview.lines.filter(line => line.quantity !== null && line.unitPrice !== null &&
+      line.evidence?.lineAmount != null && line.quantity * line.unitPrice === line.evidence.lineAmount).length;
+  } catch {
+    // An unstructured photo can still contain useful text for manual review.
+  }
+  return { text, verified, layout: receiptScore(text) };
+}
+
+function betterReading(first: ReturnType<typeof evaluateReading>, second: ReturnType<typeof evaluateReading>) {
+  if (first.verified !== second.verified) return first.verified > second.verified ? first : second;
+  return second.layout > first.layout || !first.text.trim() ? second : first;
+}
+
+type Progress = (progress: ReceiptOCRProgress) => void;
+
+/** Files remain in this browser. Read the original text for searchable PDFs,
+ * otherwise crop and normalize a working copy of the visible page. */
+export class BrowserReceiptOCR implements ReceiptOCRService {
+  recognize(file: File, onProgress: Progress, signal?: AbortSignal): Promise<ReceiptDraft> {
+    return this.readText(file, undefined, onProgress, signal).then(parseReceiptText);
+  }
+  recognizeRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal): Promise<ReceiptDraft> {
+    return this.readText(file, region, onProgress, signal).then(parseReceiptText);
+  }
+  async recognizeMetadataRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal) {
+    const raw = await this.readText(file, region, onProgress, signal, true);
+    return extractReceiptMetadata(raw);
+  }
+  private readText(file: File, region: ReceiptImageRegion | undefined, onProgress: Progress, signal?: AbortSignal, metadata = false) {
+    return receiptDeadline(signal, async lifetime => {
+      let worker: LocalReceiptWorker | undefined;
+      let current = 0, total = 1;
+      const report = (status: string, fraction: number) => {
+        if (!lifetime.aborted) onProgress({ status, progress: Math.max(0, Math.min(1, (current + fraction) / total)) });
+      };
+      const stop = () => worker?.terminate();
+      lifetime.addEventListener("abort", stop, { once: true });
+      const recognizePage = async (page: ReceiptPage) => {
+        let bounds: typeof wholePage | undefined = region;
+        if (!bounds) {
+          const sample = await renderReceiptPage(page, wholePage, true, lifetime);
+          try { bounds = findReceiptContent(sample); }
+          finally { sample.width = sample.height = 0; }
+        }
+        const canvas = await renderReceiptPage(page, bounds, false, lifetime);
+        let rectified: HTMLCanvasElement | null = null;
+        let primary = canvas;
+        try {
+          rectified = deskewReceiptPhoto(canvas);
+          if (rectified) {
+            primary = normalizeReceiptPhoto(rectified);
+            rectified.width = rectified.height = 0;
+          } else {
+            normalizeReceiptLighting(canvas);
+          }
+          check(lifetime);
+          if (!worker) {
+            const base = new URL(`${import.meta.env.BASE_URL}receipt-ocr/`, window.location.origin).href;
+            worker = new LocalReceiptWorker(base, lifetime, (status, progress) => {
+              const statusText = metadata ? "거래일·거래처 읽는 중" : "영수증 문자·품목 행 읽는 중";
+              report(status === "recognizing text" ? statusText : "한국어·영어 인식기 준비 중", status === "recognizing text" ? progress * .9 : 0);
+            });
+            await worker.initialize(base);
+          }
+          if (metadata) {
+            const text = await worker.recognize(primary, "6");
+            const fields = extractReceiptMetadata(text);
+            if (fields.date && fields.vendor) return text;
+            // Let the extractor compare both readings. Conflicting values must
+            // remain blank, including when only the second pass found a label.
+            return text + "\n---\n" + await worker.recognize(primary, "3");
+          }
+          const first = evaluateReading(await worker.recognize(primary, rectified ? "3" : "6"));
+          if (first.verified >= 3 && first.layout >= 42) return first.text;
+          if (rectified) normalizeReceiptLighting(canvas);
+          const second = evaluateReading(await worker.recognize(canvas, rectified ? "6" : "3"));
+          let best = betterReading(first, second);
+          if (rectified && best.verified === 0) {
+            // Compare the unwarped layout too when neither reading usable so
+            // far contains a complete, arithmetically consistent item row.
+            best = betterReading(best, evaluateReading(await worker.recognize(canvas, "3")));
+          }
+          return best.text;
+        } finally {
+          canvas.width = canvas.height = 0;
+          if (rectified) rectified.width = rectified.height = 0;
+          if (primary !== canvas) primary.width = primary.height = 0;
+        }
+      };
+      try {
+        report("문서 형식 확인 중", 0);
+        return await withReceiptInput(file, lifetime, async (input, pages) => {
+          const pageNumbers = region ? [region.page] : Array.from({ length: pages }, (_, index) => index + 1);
+          total = pageNumbers.length;
+          let raw = "";
+          for (const pageNumber of pageNumbers) {
+            check(lifetime);
+            report(`${pageNumber}/${pages}쪽 확인 중`, 0);
+            const page = await receiptPage(input, pageNumber, lifetime);
+            try {
+              let text = "";
+              if (!region && "getTextContent" in page) {
+                const content = await pending(page.getTextContent(), lifetime);
+                const native = pdfText(content.items);
+                if (native.length >= 80 && (native.match(/[\p{L}]/gu)?.length || 0) >= 20) text = native;
+              }
+              raw += (text || await recognizePage(page)) + "\n";
+              if (raw.length > receiptTextLimit) throw friendly();
+              current++;
+            } finally { if ("cleanup" in page) page.cleanup(); }
+          }
+          check(lifetime);
+          onProgress({ status: metadata ? "거래정보 판독을 마쳤습니다" : "확인할 품목 제안을 준비했습니다", progress: 1 });
+          return raw;
+        });
+      } catch (error) {
+        check(lifetime);
+        if (error instanceof Error && /^(?:PDF는 5쪽|선택한 쪽|쪽 안에서)/u.test(error.message)) throw error;
+        throw friendly();
+      } finally {
+        lifetime.removeEventListener("abort", stop);
+        stop();
+      }
+    });
   }
 }
