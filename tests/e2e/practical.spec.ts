@@ -143,9 +143,10 @@ test("director home separates unconnected business totals from working developme
   await page.goto("/");
   await expect(page.locator('.admin-dashboard')).toHaveAttribute("data-business-role", "director");
   await expect(page.getByRole("heading", { name: "오늘의 기관 운영", exact: true })).toBeVisible();
-  await expect(page.locator(".admin-metric-value")).toHaveText(["—", "—", "—", "—"]);
+  await expect(page.locator(".admin-attendance-counts strong")).toHaveText(["조회 대기", "조회 대기"]);
+  await expect(page.locator("[data-director-leave] [data-leave-value]")).toHaveText(["—", "—", "—"]);
   await expect(page.locator(".admin-data-caption")).toContainText("업무 화면 미리보기");
-  await expect(page.locator(".admin-metrics")).not.toContainText(/\d+\s*건/);
+  await expect(page.getByRole("link", { name: /오늘의 업무 체크리스트/ })).toHaveAttribute("href", /people-staff&dutyView=personal/);
   await goTo(page, "AI 공동개발 시작");
   await expect(
     page.getByRole("heading", { name: "AI 공동개발 시작", exact: true }),

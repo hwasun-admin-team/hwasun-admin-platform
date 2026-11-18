@@ -273,6 +273,7 @@ async function mockInventory(page: Page) {
       const state = data.get(projectId)!;
       if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
         expect(body).toEqual({
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -662,7 +663,7 @@ async function expectStock(page: Page, name: string, quantity: number) {
   const row = page
     .getByRole("row")
     .filter({ has: page.getByRole("rowheader", { name: new RegExp(name) }) });
-  await expect(row.locator("td").nth(2).locator("strong")).toHaveText(
+  await expect(row.locator(".si-item-stock strong")).toHaveText(
     `${quantity} 개`,
   );
 }

@@ -247,6 +247,24 @@ export class SmartInventoryController implements SmartInventoryPort {
       this.value.message = "현재 물품 수정·수령인 확인 권한을 확인한 뒤 다시 진행하세요.";
       this.emit(); return false;
     }
+    if (!this.pending && command.type === "saveReorderIntent" && !this.value.snapshot?.reorderIntents) {
+      this.value.message = "추가 주문 의향을 지원하는 물품 원장을 먼저 확인하세요.";
+      this.emit(); return false;
+    }
+    if (!this.pending && "expectedInventoryRevision" in command) {
+      const snapshot = this.value.snapshot!;
+      if (!snapshot.groups || !snapshot.quarterlyAudits || !snapshot.itemRegistrations) {
+        this.value.message = "분류·위치 및 분기 실사가 적용된 물품 원장을 먼저 확인하세요.";
+        this.emit(); return false;
+      }
+      if (command.type === "quarterAudit" && !command.reason) {
+        const item = snapshot.operations.items.find(row => row.id === command.itemId);
+        if (item && item.data.location !== command.location) {
+          this.failure(new InventoryValidationError("보관 위치 변경 사유를 입력하세요."), false);
+          this.emit(); return false;
+        }
+      }
+    }
     this.pending ??= { id, signature, command };
     const scope = { ...this.scope }, token = this.generation;
     this.value.busy = true;

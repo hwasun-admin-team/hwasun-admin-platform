@@ -8,6 +8,7 @@ import { OfficialDraftWorkspace } from "./official-draft-workspace";
 import { SupabaseOfficialDraftRepository } from "./official-draft-repository";
 import { SupportPlan } from "./support-plan";
 import { AttendancePlan } from "./attendance-plan";
+import { mountAttendanceSession } from "./attendance-session-panel";
 import { sourcePrograms as journalSourcePrograms } from "./operations-model";
 import { HrWorkspace } from './hr-workspace';
 import { SupabaseHrRepository } from './hr-repository';
@@ -15,7 +16,7 @@ import { StaffWorkspace as StaffDirectoryWorkspace } from "./staff-workspace";
 import { AccountPasswordWorkspace } from "./account-password-workspace";
 import { SupabaseAccountPasswordRepository } from "./account-password-repository";
 import { MIN_PASSWORD_LENGTH, validateNewPassword } from "./password-policy";
-import { signupProfileMetadata, validateSignupProfile } from "./signup-profile";
+import { readSignupProfileMetadata, signupProfileMetadata, validateSignupProfile } from "./signup-profile";
 import { dismissSignupValidation, showSignupValidation, signupProfileFields, signupProfileSummary } from "./signup-form-view";
 import { isAccountEntryPage, pendingObserverNavigation, pendingObserverTopbar, pendingObserverView, requiresObserver } from "./pending-observer";
 import { SupabaseStaffDirectoryRepository } from "./staff-directory-repository";
@@ -48,6 +49,8 @@ import { FoundationLibrary } from "./foundation-library";
 import "./foundation-library.css";
 import { SupabaseFoundationRepository } from "./foundation-cloud-repository";
 import { LeaveWorkspace } from "./leave-workspace";
+import { formatLeaveDays, leaveBalance } from "./leave-model";
+import { seoulToday as dashboardLeaveToday } from "./directory-presentation";
 import { SupabaseLeaveRepository } from "./leave-cloud-repository";
 import "./leave-workspace.css";
 import { foundationContextView } from "./foundation-context";
@@ -221,7 +224,7 @@ let openTaskId = "";
 function intro() {
   if (cloudMode && !authUserId) return accessEntry(false);
   const context = administrationContext();
-  return administrationDashboard(context.role, { staffFocus: context.staffFocus, preview: !context.verified, connected, authenticated: !!authUserId, showInventoryScan: canOpenInventoryScan() });
+  return administrationDashboard(context.role, { staffFocus: context.staffFocus, preview: !context.verified, connected, authenticated: !!authUserId, showInventoryScan: canOpenInventoryScan(), operations: connected && currentPermissions()?.programs.read && operations.state().phase === "ready" ? operations.state().snapshot : null, canReadAttendance: !!currentPermissions()?.learners.read && !!currentPermissions()?.enrollments.read });
 }
 function roadmap() {
   const phaseNames = phases();
@@ -387,7 +390,7 @@ const teacherProgramsWorkspace = new TeacherProgramsWorkspace(accountAccess);
 const operations = new OperationsController(cloud ? new SupabaseOperationsRepository(cloud.client) : null);
 const smartInventory = new SmartInventoryController(cloud ? new SupabaseSmartInventoryRepository(cloud.client) : null);
 operations.subscribe(() => documents.refreshJournalContext());
-const attendancePlan = new AttendancePlan(() => { const state=operations.state(); return state.phase==="ready" && currentPermissions()?.learners.read && currentPermissions()?.enrollments.read ? state.snapshot : null; });
+const attendancePlan = new AttendancePlan(() => { const state=operations.state(); return state.phase==="ready" && currentPermissions()?.learners.read && currentPermissions()?.enrollments.read ? state.snapshot : null; }, (host, snapshot, programId) => mountAttendanceSession(host, snapshot, programId, () => cloud && connected && !isTeacherAccount() && currentPermissions()?.enrollments.read && currentPermissions()?.learners.read ? { client: cloud.client, projectId: cloud.projectId, userId: cloud.userId } : null));
 const people = new PeopleController(cloud ? new SupabasePeopleRepository(cloud.client) : null, async scope => {
   if (!connected || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId || operations.selectedScope?.userId !== scope.userId || operations.selectedScope?.projectId !== scope.projectId) return;
   if (!await operations.refresh()) throw new Error("인물 정보는 저장했습니다. 연결 원장은 새로고침해 다시 확인해 주세요.");
@@ -415,7 +418,21 @@ const officialDraftWorkspace = new OfficialDraftWorkspace(cloud ? new SupabaseOf
   key: `${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`,
   scope: connected && cloud && currentPermissions()?.documents.read && !isTeacherAccount() ? {userId:cloud.userId,projectId:cloud.projectId} : null,
   canWrite: !!currentPermissions()?.documents.write && !isTeacherAccount(),
-}));
+}), async scope => {
+  if (!cloud) return { author: "", staff: [] };
+  const client = cloud.client;
+  const [account, directory] = await Promise.allSettled([
+    client.auth.getUser(),
+    new SupabaseStaffDirectoryRepository(client).read(scope),
+  ]);
+  const staff = directory.status === "fulfilled" ? directory.value.staff
+    .filter(row => !row.archivedAt && row.data.status !== "inactive")
+    .map(row => ({ id: row.id, name: row.data.name, position: row.data.position })) : [];
+  const user = account.status === "fulfilled" ? account.value.data.user : null;
+  const profile = user?.id === scope.userId ? readSignupProfileMetadata(user.user_metadata) : null;
+  const match = staff.filter(row => row.name === profile?.name);
+  return { author: match.length === 1 ? match[0].name : profile?.name ?? "", staff };
+});
 const instructorPaymentWorkspace = new InstructorPaymentWorkspace(cloud ? new InstructorVaultRepository(cloud.client) : null, () => ({
  key: (authUserId || 'anonymous') + ':' + (connected && cloud ? cloud.projectId : 'unconnected'),
  scope: connected && cloud && currentPermissions()?.instructors.read && !isTeacherAccount() ? {userId:cloud.userId,projectId:cloud.projectId} : null,
@@ -464,6 +481,7 @@ operations.subscribe(() => {
   if (tab === "강사비") instructorPaymentWorkspace.refreshContext();
   evaluationWorkspace.refreshContext();
   refreshEducationDraftContext("출결");
+  if ((roleForDashboard(tab) || tab === "안내") && ["ready", "denied"].includes(operations.state().phase) && !operations.state().busy) queueMicrotask(() => { if (roleForDashboard(tab) || tab === "안내") render(); });
 });
 people.subscribe(() => {
   if (people.state().phase === "denied") {
@@ -557,7 +575,7 @@ const isManagementPage = (page = tab) => ["프로젝트 권한 안내", "사용�
 const isOrganizationPage = (page = tab) => ["기관·조직", "기관·기준정보"].includes(page);
 const needsDirectoryContext = () => isOrganizationPage() && connected && cloud?.role === "coordinator";
 const needsReviewDirectoryContext = () => isManagementPage() && connected && cloud?.role === "coordinator" && !cloud.accountAccess;
-const needsDraftLedgerContext = () => tab === "출결" && connected && !!cloud && !cloud.accountAccess;
+const needsDraftLedgerContext = () => (tab === "출결" || !!roleForDashboard(tab) || tab === "안내") && connected && !!cloud && !cloud.accountAccess;
 const needsDraftDirectoryContext = () => tab === "상담·지원" && connected && !!cloud && !cloud.accountAccess;
 const isTeacherAccount = () => cloud?.accountAccess?.mode === "instructor";
 const isManagedDocumentPage = () => !!cloud?.accountAccess && (tab === foundationPage || isDocumentPage(tab));
@@ -699,7 +717,7 @@ function administrationPageView(context: AdministrationContext): string | null {
   const screen = findScreen(tab);
   if (context.verified && screen && !administrationVisible(screen, context)) return administrationAccessNotice(context);
   const dashboardRole = roleForDashboard(tab);
-  if (dashboardRole) return administrationDashboard(dashboardRole, { staffFocus: context.staffFocus, preview: !context.verified, connected, authenticated: !!authUserId, showInventoryScan: canOpenInventoryScan() });
+  if (dashboardRole) return administrationDashboard(dashboardRole, { staffFocus: context.staffFocus, preview: !context.verified, connected, authenticated: !!authUserId, showInventoryScan: canOpenInventoryScan(), operations: connected && currentPermissions()?.programs.read && operations.state().phase === "ready" ? operations.state().snapshot : null, canReadAttendance: !!currentPermissions()?.learners.read && !!currentPermissions()?.enrollments.read });
   if (tab === leavePage) return leaveWorkspace.view();
   if (isHrPage()) return hrWorkspace.view();
   if (isStaffDirectoryPage()) return staffDirectoryWorkspace.view();
@@ -1247,6 +1265,42 @@ function bind() {
   bindReleaseInspector();
   const adminContext = administrationContext();
   bindAdministrationScreen(app);
+  const personalLeave = app.querySelector<HTMLElement>("[data-director-leave]");
+  const leaveStatus = app.querySelector<HTMLElement>("[data-director-leave-status]");
+  if (personalLeave && leaveStatus && cloud && connected && !isTeacherAccount()) {
+    const { projectId, userId, client } = cloud;
+    const current = () => personalLeave.isConnected && connected && cloud?.projectId === projectId && cloud?.userId === userId;
+    leaveStatus.textContent = "연차 확인 중…";
+    void new SupabaseLeaveRepository(client).load({ projectId, userId }).then(snapshot => {
+      if (!current()) return;
+      const today = dashboardLeaveToday();
+      const grant = snapshot.grants.find(row => row.userId === userId && row.periodStart <= today && row.periodEnd >= today);
+      const balance = leaveBalance(grant, snapshot.requests.filter(row => row.userId === userId));
+      if (!balance) {
+        leaveStatus.textContent = "현재 적용되는 연차 부여 내역이 없습니다.";
+        return;
+      }
+      const values = [balance.availableUnits, balance.usedUnits, balance.reservedUnits];
+      personalLeave.querySelectorAll("[data-leave-value]").forEach((el, index) => {
+        el.textContent = `${formatLeaveDays(values[index])}일`;
+      });
+      leaveStatus.textContent = "잔여는 승인된 사용 예정분을 뺀 신청 가능 일수입니다.";
+    }).catch(() => {
+      if (current()) leaveStatus.textContent = "본인 연차 현황을 조회할 수 없습니다.";
+    });
+  }
+  const attendanceCount = app.querySelector<HTMLElement>("[data-director-attendance]");
+  if (attendanceCount && cloud && connected && currentPermissions()?.learners.read
+    && currentPermissions()?.enrollments.read && operations.state().phase === "ready") {
+    const { projectId, userId } = cloud;
+    void cloud.client.rpc("portal_attendance_today_count", { p_project_id: projectId, p_actor_id: userId })
+      .then(({ data, error }) => {
+        if (!attendanceCount.isConnected || !connected || cloud?.userId !== userId || cloud?.projectId !== projectId) return;
+        attendanceCount.textContent = error
+          ? (error.code === "PGRST202" ? "원장 연결 전" : "조회 불가")
+          : typeof data === "number" ? `${data}명` : "확정 기록 없음";
+      });
+  }
   if(tab === "만족도·모니터링"){const host=app.querySelector<HTMLElement>("#evaluation-workspace");if(host)evaluationWorkspace.mount(host);}
   if(tab === "회의 관리"){const host=app.querySelector<HTMLElement>("#meeting-workspace");if(host)meetingWorkspace.mount(host);}
   attendancePlan.bind(app);

@@ -1,14 +1,20 @@
 import { expect, it } from "vitest";
 import { administrationDashboard } from "../../src/administration-home";
 
-it("role homes keep real browser planning and the unfinished development queue reachable", () => {
+it("role homes keep the timetable reachable and omit the duplicate development queue", () => {
   for (const role of ["director", "staff", "instructor"] as const) {
     const html = administrationDashboard(role, { preview: true, connected: false, authenticated: false });
     expect(html).toContain('data-go="시간표"');
     expect(html).not.toContain('data-go="학사일정·시간표"');
-    expect(html).toContain('data-task-queue="unfinished"');
-    expect(html).toContain("기관 운영 자료와 구분된 개발 과제");
-    expect(html.match(/admin-metric-value[^>]*>—</g)).toHaveLength(4);
+    expect(html).not.toContain('data-task-queue="unfinished"');
+
+    if (role === "director") {
+      expect(html.indexOf('id="admin-director-actions"')).toBeLessThan(html.indexOf('id="admin-today-lessons"'));
+      expect(html).toContain('data-director-attendance');
+      expect(html).toContain('data-director-leave');
+    } else {
+      expect(html.match(/admin-metric-value[^>]*>—</g)).toHaveLength(4);
+    }
     expect(html).not.toMatch(/미완료 개발 작업\s*·\s*\d/);
   }
   const pending = administrationDashboard("staff", { preview: true, connected: false, authenticated: true });

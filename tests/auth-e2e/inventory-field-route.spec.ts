@@ -285,6 +285,7 @@ async function fieldService(page: Page) {
         path.endsWith("portal_inventory_read_v1")
       ) {
         expect(body).toEqual({
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });

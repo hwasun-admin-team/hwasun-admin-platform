@@ -1,0 +1,201 @@
+import { expect, test } from "@playwright/test";
+import { actors, projects } from "./education-shared-fixture";
+import { mockInventoryReview, openInventoryReview, reviewItems, reviewNames, reviewStock } from "./inventory-review-fixture";
+
+const modes = [
+  { name: "desktop", viewport: { width: 1440, height: 1000 } },
+  { name: "mobile", viewport: { width: 390, height: 844 } },
+] as const;
+
+for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mode.name}`, () => {
+  test.use({ viewport: mode.viewport });
+
+  test("selects multiple actual rows and moves only their locations", async ({ page }) => {
+    const fixture = await mockInventoryReview(page); await openInventoryReview(page);
+    const stock = page.locator(".si-stock-browser");
+    await stock.getByRole("button", { name: "전체 목록", exact: true }).click();
+    for (const name of reviewNames.slice(0, 2)) {
+      if (mode.name === "desktop") await stock.locator(".si-stock-item > summary").filter({ hasText: name }).click({ modifiers: ["Control"] });
+      else await stock.getByRole("checkbox", { name: name + " 선택", exact: true }).check();
+    }
+    await expect(stock.getByText("선택 2종", { exact: true })).toBeVisible();
+    await expect(stock.getByRole("checkbox", { name: reviewNames[2] + " 선택", exact: true })).not.toBeChecked();
+    await stock.getByRole("combobox", { name: "옮길 보관 위치", exact: true }).selectOption({ label: "합성 새 선반" });
+    await stock.getByRole("button", { name: "위치 이동", exact: true }).click();
+    await expect(stock.locator(".si-stock-bulk")).toHaveCount(0);
+    expect(fixture.attempts).toHaveLength(1);
+    expect(fixture.attempts[0]).toMatchObject({ type: "moveItems", kind: "location", value: "합성 새 선반", expectedInventoryRevision: 1,
+      items: reviewItems.slice(0, 2).map(itemId => ({ itemId, expectedItemRevision: 1 })) });
+    const snapshot = fixture.data.get(projects.first)!;
+    expect(snapshot.operations.items.map(item => item.data.location)).toEqual(["합성 새 선반", "합성 새 선반", ""]);
+    expect(reviewStock(snapshot, reviewItems[0])).toBe(5); expect(reviewStock(snapshot, reviewItems[1])).toBe(8);
+    expect(snapshot.operations.items.map(item => item.revision)).toEqual([2, 2, 1]);
+    await page.locator("#oi-refresh").click();
+    await expect(stock.locator(".si-stock-item > summary").filter({ hasText: reviewNames[0] })).toContainText("합성 새 선반");
+    await expect(stock.locator(".si-stock-item > summary").filter({ hasText: reviewNames[0] })).toContainText("등록일 2026-11-18");
+    await expect(stock.locator(".si-stock-item > summary").filter({ hasText: reviewNames[2] })).toContainText("등록일 미확인");
+    expect(fixture.educationReads).toEqual([]); expect(fixture.unexpected()).toEqual([]);
+  });
+
+  test("creates and renames empty location and category groups without changing stock", async ({ page }) => {
+    const fixture = await mockInventoryReview(page); await openInventoryReview(page);
+    const stock = page.locator(".si-stock-browser");
+    await stock.getByRole("button", { name: "위치 추가", exact: true }).click();
+    await stock.getByLabel("위치 이름", { exact: true }).fill("합성 빈 위치");
+    await stock.getByRole("button", { name: "위치 저장", exact: true }).click();
+    const emptyLocation = stock.locator(".si-stock-location").filter({ has: page.locator("summary strong", { hasText: "합성 빈 위치" }) });
+    await expect(emptyLocation.locator(":scope > summary")).toContainText("0종");
+    await stock.getByRole("button", { name: "위치 이름 수정: 합성 빈 위치", exact: true }).click();
+    await stock.getByLabel("새 이름", { exact: true }).fill("합성 빈 위치 수정");
+    await stock.getByRole("button", { name: "이름 저장", exact: true }).click();
+    await expect(stock.getByRole("button", { name: "위치 이름 수정: 합성 빈 위치 수정", exact: true })).toBeVisible();
+    await stock.getByRole("button", { name: "분류 추가", exact: true }).click();
+    const form = stock.locator(".si-stock-group-editor");
+    await form.getByLabel("관", { exact: true }).fill("합성 빈 관");
+    await form.getByLabel("항", { exact: true }).fill("합성 빈 항");
+    await form.getByLabel("목", { exact: true }).fill("합성 빈 목");
+    await form.getByRole("button", { name: "분류 저장", exact: true }).click();
+    const group = stock.locator(".si-stock-gwan").filter({ has: page.locator(":scope > summary strong", { hasText: "합성 빈 관" }) });
+    await expect(group.locator(":scope > summary")).toContainText("0종");
+    if (mode.name === "desktop") await group.locator(":scope > summary strong").dblclick();
+    else await group.getByRole("button", { name: "관 이름 수정: 합성 빈 관", exact: true }).click();
+    await stock.getByLabel("새 이름", { exact: true }).fill("합성 새 관");
+    await stock.getByRole("button", { name: "이름 저장", exact: true }).click();
+    await expect(stock.getByRole("button", { name: "관 이름 수정: 합성 새 관", exact: true })).toBeVisible();
+    await page.locator("#oi-refresh").click();
+    await expect(stock.getByRole("button", { name: "관 이름 수정: 합성 새 관", exact: true })).toBeVisible();
+    await stock.getByRole("button", { name: "보관 위치별", exact: true }).click();
+    await expect(stock.getByRole("button", { name: "위치 이름 수정: 합성 빈 위치 수정", exact: true })).toBeVisible();
+    expect(fixture.attempts.map(command => command.type)).toEqual(["createGroup", "renameGroup", "createGroup", "renameGroup"]);
+    const snapshot = fixture.data.get(projects.first)!;
+    expect(snapshot.groups.map(group => group.value)).toEqual(["합성 새 선반", "합성 빈 위치 수정", "합성 새 관 > 합성 빈 항 > 합성 빈 목"]);
+    expect(snapshot.operations.items.map(item => item.revision)).toEqual([1, 1, 1]);
+    expect(snapshot.operations.movements).toEqual([]); expect(fixture.unexpected()).toEqual([]);
+  });
+
+  test("records a zero count then a same-quarter recheck as separate adjustments and history", async ({ page }) => {
+    const fixture = await mockInventoryReview(page); await openInventoryReview(page);
+    await page.locator("#si-tab-quarterly").click();
+    const panel = page.locator("#si-quarterly"), row = panel.locator(`[data-quarterly-item="${reviewItems[0]}"]`);
+    const [year, quarter] = (await panel.locator("#si-quarterly-period").inputValue()).split("-Q").map(Number);
+    await row.locator("[data-quarterly-edit]").click();
+    await panel.locator("#si-quarterly-count").fill("0");
+    await expect(panel.locator("#si-quarterly-confirm")).toBeDisabled();
+    await panel.locator("#si-quarterly-location").fill("합성 검수 선반");
+    await panel.locator("#si-quarterly-reason").fill("합성 전수 실사 차이");
+    await panel.locator("#si-quarterly-confirm").click();
+    await expect(row.locator("[data-quarterly-history]")).toContainText("검수 이력 1건");
+    await expect(row).toContainText("0개");
+    await row.locator("[data-quarterly-edit]").click();
+    await panel.locator("#si-quarterly-count").fill("3");
+    await panel.locator("#si-quarterly-reason").fill("합성 재검수 추가 발견");
+    await panel.locator("#si-quarterly-confirm").click();
+    await expect(row.locator("[data-quarterly-history]")).toContainText("검수 이력 2건");
+    const history = row.locator("[data-quarterly-history]");
+    await history.locator("summary").click();
+    await expect(history).toContainText("장부 5개 → 실사 0개");
+    await expect(history).toContainText("장부 0개 → 실사 3개");
+    await expect(history).toContainText("합성 전수 실사 차이");
+    await expect(history).toContainText("합성 재검수 추가 발견");
+    const snapshot = fixture.data.get(projects.first)!;
+    expect(snapshot.quarterlyAudits).toHaveLength(2);
+    expect(snapshot.quarterlyAudits.map(audit => [audit.year, audit.quarter, audit.bookQuantity, audit.countedQuantity])).toEqual([[year, quarter, 5, 0], [year, quarter, 0, 3]]);
+    expect(snapshot.quarterlyAudits[0].id).not.toBe(snapshot.quarterlyAudits[1].id);
+    expect(snapshot.operations.movements.map(movement => movement.data.quantity)).toEqual([-5, 3]);
+    expect(reviewStock(snapshot, reviewItems[0])).toBe(3);
+    expect(snapshot.operations.items[0].data.location).toBe("합성 검수 선반");
+    await page.locator("#oi-refresh").click();
+    await expect(row.locator("[data-quarterly-history]")).toContainText("검수 이력 2건");
+    expect(fixture.attempts).toHaveLength(2); expect(fixture.educationReads).toEqual([]); expect(fixture.unexpected()).toEqual([]);
+  });
+
+  test("keeps stock and quarterly history readable without offering writes", async ({ page }) => {
+    const fixture = await mockInventoryReview(page, false); await openInventoryReview(page);
+    const stock = page.locator(".si-stock-browser");
+    await stock.getByRole("button", { name: "전체 목록", exact: true }).click();
+    await expect(stock.locator(".si-stock-item > summary")).toHaveCount(3);
+    await expect(stock.getByRole("checkbox", { name: reviewNames[0] + " 선택", exact: true })).toHaveCount(0);
+    await expect(stock.getByRole("button", { name: "분류 추가", exact: true })).toHaveCount(0);
+    await expect(stock.getByRole("button", { name: "위치 추가", exact: true })).toHaveCount(0);
+    await page.locator("#si-tab-quarterly").click();
+    await expect(page.locator("#si-quarterly [data-quarterly-item]")).toHaveCount(3);
+    await expect(page.locator("[data-quarterly-edit]")).toHaveCount(0);
+    const [year, quarter] = (await page.locator("#si-quarterly-period").inputValue()).split("-Q").map(Number);
+    const state = fixture.data.get(projects.first)!;
+    state.quarterlyAudits.push({ id: "89000000-0000-4000-8000-000000000001", itemId: reviewItems[0], year, quarter: quarter as 1 | 2 | 3 | 4,
+      bookQuantity: 5, countedQuantity: 5, previousLocation: "합성 선반 A", location: "합성 선반 A", reason: "합성 기존 검수 이력", actorId: actors.b, at: "2026-11-18T02:00:00.000Z" });
+    state.revision++; await page.locator("#oi-refresh").click();
+    const history = page.locator(`[data-quarterly-item="${reviewItems[0]}"] [data-quarterly-history]`);
+    await history.locator("summary").click();
+    await expect(history).toContainText("합성 기존 검수 이력");
+    expect(fixture.attempts).toEqual([]); expect(fixture.unexpected()).toEqual([]);
+  });
+
+  test("shows stable item numbers and shares a saved reorder decision with another read-only account", async ({ page, browser }) => {
+    const fixture = await mockInventoryReview(page); await openInventoryReview(page);
+    const stock = page.locator(".si-stock-browser");
+    await stock.getByRole("button", { name: "전체 목록", exact: true }).click();
+    const item = stock.locator(".si-stock-item").filter({ has: page.locator("summary strong", { hasText: reviewNames[2] }) });
+    await expect(item.locator("summary")).toContainText("연번 43");
+    await expect(item.locator("summary")).toContainText("26110043");
+    await item.locator("summary").click();
+    await expect(item.locator(".si-stock-detail")).toContainText("고유번호");
+    await expect(item.locator(".si-stock-detail")).toContainText("26110043");
+    await stock.locator("#si-stock-search").fill("26110043");
+    await expect(stock.locator(".si-stock-item > summary")).toHaveCount(1);
+    await expect(stock.locator(".si-stock-item > summary")).toContainText(reviewNames[2]);
+    await page.locator("#si-tab-items").click();
+    const tableRow = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: reviewNames[2], exact: false }) });
+    await expect(tableRow.getByRole("cell").nth(0)).toHaveText("43");
+    await expect(tableRow.getByRole("cell").nth(1)).toHaveText("26110043");
+    await page.locator("#si-shortage-toggle").click();
+    const shortage = page.locator("#si-shortage"), row = shortage.locator(`[data-shortage-item="${reviewItems[2]}"]`);
+    await expect(row).toContainText("현재 0개");
+    await expect(row).toContainText("주문 여부 미결정");
+    await row.locator("[data-reorder-edit]").click();
+    await shortage.locator("#si-reorder-status").selectOption("planned");
+    await shortage.locator("#si-reorder-note").fill("합성 공용 주문 검토 메모");
+    await shortage.locator("#si-reorder-save").click();
+    await expect(row).toContainText("주문 예정");
+    await expect(row).toContainText("합성 공용 주문 검토 메모");
+    await page.locator("#oi-refresh").click();
+    await expect(row).toContainText("합성 공용 주문 검토 메모");
+    expect(fixture.attempts).toEqual([{ type: "saveReorderIntent", id: reviewItems[2], expectedRevision: 0, status: "planned", note: "합성 공용 주문 검토 메모" }]);
+    const shared = fixture.data.get(projects.first)!;
+    expect(reviewStock(shared, reviewItems[2])).toBe(0);
+    expect(shared.operations.items[2].revision).toBe(1);
+    expect(shared.operations.movements).toEqual([]);
+    const reviewerPage = await browser.newPage({ baseURL: "http://127.0.0.1:4181", viewport: mode.viewport });
+    try {
+      const reviewer = await mockInventoryReview(reviewerPage, false, { actorId: actors.b, data: fixture.data });
+      await openInventoryReview(reviewerPage, "b");
+      await reviewerPage.locator("#si-tab-items").click();
+      await reviewerPage.locator("#si-shortage-toggle").click();
+      const reviewed = reviewerPage.locator(`[data-shortage-item="${reviewItems[2]}"]`);
+      await expect(reviewed).toContainText("주문 예정");
+      await expect(reviewed).toContainText("합성 공용 주문 검토 메모");
+      await expect(reviewed.locator("[data-reorder-edit], [data-shortage-restock]")).toHaveCount(0);
+      expect(reviewer.attempts).toEqual([]); expect(reviewer.unexpected()).toEqual([]);
+    } finally { await reviewerPage.close(); }
+    expect(fixture.educationReads).toEqual([]); expect(fixture.unexpected()).toEqual([]);
+  });
+
+  test("clears pending private selection and audit draft after permission denial", async ({ page }) => {
+    const fixture = await mockInventoryReview(page); await openInventoryReview(page);
+    const stock = page.locator(".si-stock-browser");
+    await stock.getByRole("button", { name: "전체 목록", exact: true }).click();
+    await stock.getByRole("checkbox", { name: reviewNames[0] + " 선택", exact: true }).check();
+    await expect(stock.locator(".si-stock-bulk")).toBeVisible();
+    await page.locator("#si-tab-quarterly").click();
+    await page.locator(`[data-quarterly-item="${reviewItems[0]}"] [data-quarterly-edit]`).click();
+    await page.locator("#si-quarterly-count").fill("4");
+    await page.locator("#si-quarterly-reason").fill("합성 비공개 미저장 초안");
+    fixture.deny(); await page.locator("#oi-refresh").click();
+    await expect(page.getByRole("heading", { name: "물품 접근 권한을 확인해 주세요", exact: true })).toBeVisible();
+    await expect(page.locator("#si-quarterly")).toHaveCount(0);
+    await expect(page.locator(".si-stock-bulk")).toHaveCount(0);
+    for (const name of reviewNames) await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+    await expect(page.locator('input[value="합성 비공개 미저장 초안"]')).toHaveCount(0);
+    expect(fixture.attempts).toEqual([]); expect(fixture.unexpected()).toEqual([]);
+  });
+});

@@ -32,16 +32,32 @@ export type StockItem = {
   category: InventoryCategoryPath;
   stock: number;
   lastActivity: string;
+  registeredAt?: string | null;
+  serial?: number;
+  productCode?: string;
   lastCheckedAt?: string;
   latestPurchase: LatestPurchase | null;
 };
 
+export function latestInventoryInspections(snapshot: InventorySnapshot): Map<string, string> {
+  const inspections = new Map(snapshot.inspections?.map(row => [row.itemId, row.lastCheckedAt]));
+  for (const audit of snapshot.quarterlyAudits ?? []) {
+    const previous = inspections.get(audit.itemId);
+    if (!previous || Date.parse(previous) < Date.parse(audit.at)) inspections.set(audit.itemId, audit.at);
+  }
+  return inspections;
+}
+
 export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
   const categories = new Map(snapshot.itemMetadata.map(row => [row.itemId, row.category]));
-  const inspections = new Map(snapshot.inspections?.map(row => [row.itemId, row.lastCheckedAt]));
+  const inspections = latestInventoryInspections(snapshot);
+  const registrations = new Map(snapshot.itemRegistrations?.map(entry => [entry.itemId, entry.registeredAt]));
+  const numbers = new Map(snapshot.itemNumbers?.map(entry => [entry.itemId, entry]));
   const items = new Map<string, StockItem>();
   for (const item of snapshot.operations.items) {
+    const number = numbers.get(item.id);
     items.set(item.id, {
+      registeredAt: registrations.get(item.id), serial: number?.serial, productCode: number?.productCode,
       item, category: parseInventoryCategory(categories.get(item.id) ?? ""),
       stock: 0, lastActivity: "", lastCheckedAt: inspections.get(item.id), latestPurchase: null,
     });
@@ -79,17 +95,27 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
 }
 
 export const stockSortOptions = {
-  name: "물품명순", recent: "입출고 최신순", oldest: "입출고 오래된순",
+  registered: "등록순", name: "물품명순", recent: "입출고 최신순", oldest: "입출고 오래된순",
   "price-desc": "단가 높은순", "price-asc": "단가 낮은순",
   "stock-desc": "재고 많은순", "stock-asc": "재고 적은순",
 } as const;
 export type StockSort = keyof typeof stockSortOptions;
 const collator = new Intl.Collator("ko", { numeric: true });
 
+export function compareItemRegistration(
+  a: { serial?: number; registeredAt?: string | null },
+  b: { serial?: number; registeredAt?: string | null },
+) {
+  if (a.serial != null || b.serial != null) return (a.serial ?? Infinity) - (b.serial ?? Infinity);
+  if (a.registeredAt && b.registeredAt) return Date.parse(a.registeredAt) - Date.parse(b.registeredAt);
+  return Number(!!b.registeredAt) - Number(!!a.registeredAt);
+}
+
 export function sortStockItems(rows: StockItem[], order: StockSort): StockItem[] {
   return [...rows].sort((a, b) => {
     let difference = 0;
-    if (order === "recent" || order === "oldest") {
+    if (order === "registered") difference = compareItemRegistration(a, b);
+    else if (order === "recent" || order === "oldest") {
       if (!!a.lastActivity !== !!b.lastActivity) return a.lastActivity ? -1 : 1;
       difference = a.lastActivity.localeCompare(b.lastActivity) * (order === "recent" ? -1 : 1);
     } else if (order === "price-desc" || order === "price-asc") {

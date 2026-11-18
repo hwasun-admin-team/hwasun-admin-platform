@@ -1,0 +1,74 @@
+import { parseInventoryCategory, type InventoryCategoryPath, type StockItem } from "./inventory-stock-model";
+
+export const categoryLevels = ["gwan", "hang", "mok"] as const;
+export type CategoryLevel = (typeof categoryLevels)[number];
+export const levelLabels = { gwan: "관", hang: "항", mok: "목" };
+export const emptyCategory = (): InventoryCategoryPath => ({ gwan: "", hang: "", mok: "" });
+
+export function categoryPrefix(path: InventoryCategoryPath, level: CategoryLevel): InventoryCategoryPath {
+  return {
+    gwan: path.gwan,
+    hang: level === "gwan" ? "" : path.hang,
+    mok: level === "mok" ? path.mok : "",
+  };
+}
+
+export function belongsToCategory(path: InventoryCategoryPath, prefix: InventoryCategoryPath, level: CategoryLevel) {
+  return path.gwan === prefix.gwan && (level === "gwan" || path.hang === prefix.hang)
+    && (level !== "mok" || path.mok === prefix.mok);
+}
+
+const collator = new Intl.Collator("ko", { numeric: true });
+export function sortGroups<T>(groups: Map<string, T>) {
+  return [...groups].sort(([a], [b]) => Number(!a) - Number(!b) || collator.compare(a, b));
+}
+
+export function searchMatches(value: string, query: string) {
+  const text = value.toLocaleLowerCase("ko-KR");
+  return query.split(/\s+/u).every(word => text.includes(word));
+}
+
+type CategoryNode = {
+  count: number;
+  children: Map<string, CategoryNode>;
+  items: StockItem[];
+};
+
+// A saved empty category may stop at 관 or 항. Only actual items need all three levels.
+export function stockCategoryTree(items: StockItem[], savedPaths: string[]) {
+  const roots = new Map<string, CategoryNode>();
+  function insert(path: InventoryCategoryPath, lastLevel: CategoryLevel, item?: StockItem) {
+    let children = roots;
+    for (const level of categoryLevels) {
+      const name = path[level];
+      let node = children.get(name);
+      if (!node) {
+        node = { count: 0, children: new Map(), items: [] };
+        children.set(name, node);
+      }
+      if (item) node.count++;
+      if (level === lastLevel) {
+        if (item) node.items.push(item);
+        break;
+      }
+      children = node.children;
+    }
+  }
+  for (const item of items) insert(item.category, "mok", item);
+  for (const value of savedPaths) {
+    const path = parseInventoryCategory(value);
+    insert(path, path.mok ? "mok" : path.hang ? "hang" : "gwan");
+  }
+  return roots;
+}
+
+export function stockLocationGroups(items: StockItem[], savedLocations: string[]) {
+  const result = new Map<string, StockItem[]>(savedLocations.map(name => [name, []]));
+  for (const row of items) {
+    const name = row.item.data.location.trim();
+    const existing = result.get(name);
+    if (existing) existing.push(row);
+    else result.set(name, [row]);
+  }
+  return sortGroups(result);
+}

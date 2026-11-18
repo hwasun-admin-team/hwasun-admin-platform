@@ -31,6 +31,7 @@ async function setup(page: Page) {
     const stockItem = record(item, { name: "SYNTHETIC_용지", spec: "A4 80g", unit: "권", kind: "consumable" as const, location: "SYNTHETIC_선반", minimumQuantity: 2, active: true, notes: "" });
     const original = record(purchase, { date: "2026-11-11", vendor: "SYNTHETIC_거래처", documentType: "manual" as const, evidenceId: null, reference: "SYNTHETIC_원본", notes: "", lines: [{ itemId: item, quantity: 10, unitPrice: 1000 }] });
     const snapshot: InventorySnapshot = { contractVersion: "smart-inventory-1", projectId: project, actorId: actor, revision: 1, permissions: { read: true, write: true, recipients: true }, itemMetadata: [{ itemId: item, category: "사무용품" }], recipients: [{ id: recipient, name: "SYNTHETIC_수령인", institutionNumber: "HSL-SYNTHETIC-1", qrToken: token, qrRevision: 1 }], transactions: [{ entity: "purchase", record: original, voided: false, priceKnown: [true] }], events: [], operations: { contractVersion: "operations-ledger-1", projectId: project, role: "operator", programs: [], enrollments: [], learners: [record(recipient, { name: "SYNTHETIC_수령인", institutionNumber: "HSL-SYNTHETIC-1", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" })], items: [stockItem], purchases: [original], movements: [] } };
+    snapshot.itemNumbers = [{ itemId: item, serial: 41, productCode: "TEST-000041" }];
     const state: Harness["state"] = { phase: "ready", snapshot: structuredClone(snapshot), busy: false, resolving: false, message: "합성 검증 원장", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null, live: "live" };
     const listeners = new Set<() => void>(), receipts = new Map<string, InventoryReceipt>();
     let frozen: { command: InventoryCommand; requestId: string } | null = null;
@@ -40,7 +41,12 @@ async function setup(page: Page) {
       if (receipts.has(requestId)) return receipts.get(requestId)!;
       let id = "id" in command ? command.id : recipient, entity: InventoryReceipt["entity"] = "item", revision = 1;
       if (command.type === "receive") {
-        for (const line of command.lines) if (line.item) { snapshot.operations.items.push(record(line.itemId, line.item)); snapshot.itemMetadata.push({ itemId: line.itemId, category: line.category }); }
+        for (const line of command.lines) if (line.item) {
+          snapshot.operations.items.push(record(line.itemId, line.item));
+          snapshot.itemMetadata.push({ itemId: line.itemId, category: line.category });
+          const serial = snapshot.itemNumbers!.at(-1)!.serial + 1;
+          snapshot.itemNumbers!.push({ itemId: line.itemId, serial, productCode: "TEST-" + String(serial).padStart(6, "0") });
+        }
         const row = record(command.id, { date: command.date, vendor: command.vendor, documentType: command.documentType, evidenceId: command.evidenceId, reference: command.reference, notes: command.notes, lines: command.lines.map(line => ({ itemId: line.itemId, quantity: line.quantity, unitPrice: line.unitPrice ?? 0 })) });
         snapshot.operations.purchases.push(row); snapshot.transactions.push({ entity: "purchase", record: row, voided: false, priceKnown: command.lines.map(line => line.unitPrice !== null) }); entity = "purchase";
       } else if (command.type === "dispatch") {
@@ -99,6 +105,9 @@ test("smart snapshot renders independently of the legacy port, with keyboard tab
   await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
   await page.locator("#si-tab-items").focus();
   await page.keyboard.press("End");
+  await expect(page.locator("#si-tab-quarterly")).toBeFocused();
+  await expect(page.locator("#si-tab-quarterly")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowLeft");
   await expect(page.locator("#si-tab-history")).toBeFocused();
   await expect(page.locator("#si-tab-history")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Home");
@@ -130,6 +139,15 @@ test("reviewed intake waits for atomic acknowledgement and keeps committed label
   await expect.poll(() => page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs.length)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls.length)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs[0].map(label => ({ quantity: label.quantity, acquiredOn: label.acquiredOn })))).toEqual([{ quantity: 3, acquiredOn: "2026-11-12" }, { quantity: 2, acquiredOn: "2026-11-12" }]);
+  const numbers = () => page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs.at(-1)!.map(label => [label.serial, label.productCode]));
+  expect(await numbers()).toEqual([[42, "TEST-000042"], [43, "TEST-000043"]]);
+  await page.locator("#si-tab-items").click();
+  const row = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: /SYNTHETIC_테이프/ }) });
+  await expect(row.getByRole("cell").nth(0)).toHaveText("43");
+  await expect(row.getByRole("cell").nth(1)).toHaveText("TEST-000043");
+  await row.getByRole("checkbox").check();
+  await page.locator("#si-selected-product-pdf").click();
+  await expect.poll(numbers).toEqual([[43, "TEST-000043"]]);
 });
 
 test("product sheets are optional and a new institution starts with rack-only printing", async ({ page }) => {

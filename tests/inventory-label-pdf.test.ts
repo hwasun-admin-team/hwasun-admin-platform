@@ -89,7 +89,7 @@ async function inspectSheet(page: PDFPageProxy) {
 
 const batch = Array.from({ length: 11 }, (_, index) => ({
   ...item, itemId: `92000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-  name: `합성품목 ${String(index + 1).padStart(2, "0")}`, label: { kind: "barcode" as const, value: "EXAMPLE001" },
+  name: `합성품목 ${String(index + 1).padStart(2, "0")}`, serial: index + 41, productCode: "INV-" + String(index + 41).padStart(6, "0"), label: { kind: "barcode" as const, value: "EXAMPLE001" },
 }));
 const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
@@ -116,11 +116,11 @@ describe("physical inventory label PDFs", () => {
           expect(previousY - center).toBeGreaterThan(mm(18));
           expect(detachable.x).toBeGreaterThan(record.x + record.width);
           expect(logo.y + logo.height).toBeLessThan(record.y);
-          const serial = String(index * 10 + row + 1);
+          const serial = String(entry.serial);
           const rowText = sheet.runs.filter(run => Math.abs(run.transform[5] - center) < mm(12));
           const words = joined(rowText);
           const quantity = entry.quantity * (index === 0 && row === 0 ? 2 : 1);
-          for (const field of [entry.category, entry.name, entry.spec, entry.location!, quantity + entry.unit, "2026.11.12"]) {
+          for (const field of [entry.category, entry.productCode, entry.name, entry.spec, entry.location!, quantity + entry.unit, "2026.11.12"]) {
             expect(words).toContain(compact(field));
           }
           expect(rowText.some(run => run.str === serial && run.transform[4] < mm(20))).toBe(true);
@@ -167,6 +167,28 @@ describe("physical inventory label PDFs", () => {
       }
     } finally { await task.destroy(); }
   }, 60_000);
+
+  it("prints the eleventh item's original serial and code on a stand-alone reprint and states unknown legacy numbers", async () => {
+    const entry = batch[10];
+    for (const [input, expectedSerial, expectedCode] of [
+      [entry, String(entry.serial), entry.productCode],
+      [item, "미확인", "미확인"],
+    ] as const) {
+      const { task, pdf } = await openedPDF(await generateInventoryLabelsPDF([input], { fontBytes, institutionLogoBytes, layout: "rack-product" }));
+      try {
+        expect(pdf.numPages).toBe(2);
+        const sheets = await Promise.all([1, 2].map(async number => {
+          const page = await pdf.getPage(number);
+          const text = await page.getTextContent();
+          return joined(text.items.filter((run): run is TextItem => "str" in run));
+        }));
+        expect(sheets[0]).toContain("고유번호" + expectedCode);
+        expect(sheets[0]).toContain(expectedSerial === "미확인" ? "미확인" : expectedSerial + "번");
+        expect(sheets[1]).toContain("연번" + expectedSerial);
+        expect(sheets[1]).toContain("고유번호" + expectedCode);
+      } finally { await task.destroy(); }
+    }
+  }, 30_000);
 
   it("prints both empty forms without item identifiers or machine-readable QR codes", async () => {
     for (const layout of ["rack", "product"] as const) {
