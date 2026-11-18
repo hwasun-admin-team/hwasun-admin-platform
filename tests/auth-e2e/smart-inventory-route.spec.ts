@@ -859,6 +859,33 @@ for (const mobile of [false, true]) {
   test(`an authorized QR shortcut and reload open the scanner before requesting the camera (${viewport})`, async ({ page }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await mockInventory(page);
+    let authorizedHome = false;
+    const homeReads: string[] = [];
+    const homeResponses = [
+      { rpc: "portal_leave_read_v2", payload: { p_project_id: projects.first, p_expected_actor_id: actors.a }, response: {
+        contractVersion: "leave-2", projectId: projects.first, actorId: actors.a, initialized: true,
+        canInitialize: false, canManage: false, canReview: false, approvers: [], managerIds: [], profiles: [], grants: [], requests: [], events: [],
+      } },
+      { rpc: "portal_attendance_today_count", payload: { p_project_id: projects.first, p_actor_id: actors.a }, response: 0 },
+      { rpc: "portal_operations_read", payload: { p_project_id: projects.first, p_expected_actor_id: actors.a }, response: {
+        contractVersion: "operations-ledger-1", projectId: projects.first, role: "operator",
+        programs: [], learners: [], enrollments: [], items: [], purchases: [], movements: [],
+      } },
+    ];
+    // These reads belong to the authorized director home, never QR inventory.
+    for (const { rpc, payload, response } of homeResponses) {
+      await page.route(`${educationOrigin}/rest/v1/rpc/${rpc}`, route => {
+        expect(authorizedHome, `${rpc} is only allowed during the home visit`).toBe(true);
+        expect(new URL(page.url()).searchParams.get("view")).toBe("home");
+        const request = route.request(), token = request.headers().authorization?.replace(/^Bearer /i, "");
+        expect(request.method()).toBe("POST");
+        expect(token).toBeTruthy();
+        expect(JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub).toBe(actors.a);
+        expect(request.postDataJSON()).toEqual(payload);
+        homeReads.push(rpc);
+        return route.fulfill({ json: response });
+      });
+    }
     if (mobile) {
       // A staff member assigned to one institution can resume directly after each launch.
       await page.route(`${educationOrigin}/rest/v1/portal_memberships?**`, route =>
@@ -888,11 +915,23 @@ for (const mobile of [false, true]) {
     expect(starts).toBe(0);
     await page.locator("#si-tab-stock").click();
     await expect.poll(() => new URL(page.url()).searchParams.get("inventory")).toBeNull();
+    expect(homeReads).toEqual([]);
+    expectNoUnexpected(api);
+    authorizedHome = true;
     await goTo(page, "안내");
     const homeShortcut = page.locator("[data-inventory-quick-scan]");
     await expect(homeShortcut).toHaveAttribute("href", "?view=operations-inventory&inventory=scan");
+    await expect(page.locator("[data-director-leave-status]")).toHaveText("현재 적용되는 연차 부여 내역이 없습니다.");
+    await expect(page.locator("[data-director-attendance]")).toHaveText("0명");
+    expect(new Set(homeReads)).toEqual(new Set(homeResponses.map(row => row.rpc)));
+    const finishedHomeReads = [...homeReads];
     await homeShortcut.click();
     await expect(scan).toHaveAttribute("aria-selected", "true");
+    authorizedHome = false;
+    expect(homeReads).toEqual(finishedHomeReads);
+    expect(await page.evaluate(() =>
+      (window as unknown as { inventoryCameraProbe: { started: number } }).inventoryCameraProbe.started
+    )).toBe(0);
     expect(api.attempts).toEqual([]);
     expect(api.resolves).toEqual([]);
     expectNoUnexpected(api);
