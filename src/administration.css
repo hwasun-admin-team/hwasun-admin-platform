@@ -634,3 +634,79 @@
   .admin-metric { break-inside: avoid; box-shadow: none; }
   .admin-data-caption { font-size: 11px; }
 }
+.admin-mini-month { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; max-width:340px; padding:0 1rem; text-align:center; }
+.admin-mini-month span { min-height:1.45rem; border-radius:4px; }
+.admin-mini-month [aria-current=date] { background:#dbece6; font-weight:700; }
+.admin-mini-month b { color:#176c5b; padding-left:2px; }
+.admin-mini-events { padding-inline-start:2rem; font-size:.87rem; }
+.admin-dashboard[data-business-role=director] { gap:12px; }
+.admin-dashboard[data-business-role=director] .admin-card-header { padding:10px 13px; }
+.admin-dashboard[data-business-role=director] .admin-card-footer { padding:8px 13px; }
+.admin-dashboard[data-business-role=director] .admin-quick-links { padding:8px 12px; }
+.admin-dashboard[data-business-role=director] .admin-finance-values { padding:8px; }
+.admin-director-grid { display:grid; grid-template-columns:1.12fr 1.1fr 1fr; gap:10px; align-items:start; }
+.admin-day-courses { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:0 12px 10px; }
+.admin-day-courses h3 { margin:0 0 4px; font-size:.84rem; }
+.admin-day-courses ul { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); list-style:none; padding:0; margin:0; gap:5px; }
+.admin-day-courses li { padding:5px 7px; border-radius:5px; background:#edf5f1; font-size:.8rem; }
+.admin-day-courses li span { display:block; color:var(--admin-muted); }
+.admin-dashboard[data-business-role=director] .admin-mini-events { margin-block:5px 9px; }
+@media(max-width:850px) { .admin-director-grid { grid-template-columns:1fr; } }
+@media(max-width:550px) { .admin-day-courses ul { grid-template-columns:1fr; } }
+@media(min-width:851px) {
+  .admin-dashboard[data-business-role=director] .admin-heading { margin-bottom:8px; }
+  .admin-dashboard[data-business-role=director] .admin-heading h1 { font-size:23px; }
+  .admin-dashboard[data-business-role=director] .admin-heading-copy > p:empty { display:none; }
+  .admin-dashboard[data-business-role=director] .admin-card-header { padding-block:5px; align-items:center; }
+  .admin-dashboard[data-business-role=director] .admin-card-header .admin-card-description:empty { display:none; }
+  .admin-dashboard[data-business-role=director] .admin-card-description { font-size:12px; margin-top:0; }
+  .admin-dashboard[data-business-role=director] .admin-finance-source { padding-block:5px; }
+  .admin-dashboard[data-business-role=director] .admin-finance-summary { padding-inline:10px; }
+  .admin-dashboard[data-business-role=director] .admin-finance-values { margin-top:4px; padding:4px 6px; }
+  .admin-dashboard[data-business-role=director] .admin-finance-values dd { margin:0; font-size:15px; }
+  .admin-dashboard[data-business-role=director] .admin-quick-links { gap:4px; padding-block:5px; }
+  .admin-dashboard[data-business-role=director] .admin-quick-link { min-height:0; padding:4px 7px; }
+  .admin-dashboard[data-business-role=director] .admin-quick-link small:empty { display:none; }
+  .admin-dashboard[data-business-role=director] .admin-quick-icon { width:24px; height:24px; }
+  .admin-dashboard[data-business-role=director] .admin-mini-month { gap:1px; font-size:12px; line-height:1.35; }
+  .admin-dashboard[data-business-role=director] .admin-mini-month span { min-height:18px; }
+  .admin-day-courses li { padding:3px 6px; line-height:1.35; }
+}
+.admin-director-grid { grid-template-columns:1fr 1fr; }
+.admin-room-scroll { overflow:auto; padding:0 10px 8px; }
+.admin-room-table { width:100%; border-collapse:separate; border-spacing:3px; table-layout:auto; font-size:.81rem; }
+.admin-room-table th,.admin-room-table td { padding:4px 8px; border-radius:4px; text-align:left; }
+.admin-room-table th:first-child { width:18%; background:#eff3f4; white-space:nowrap; }
+.admin-room-table td { min-width:92px; }
+.admin-room-table td strong { display:block; }
+.admin-room-table [data-room-tone="0"] { background:#fbe4e6; color:#8e2532; }
+.admin-room-table [data-room-tone="1"] { background:#e6effc; color:#264f86; }
+.admin-room-table [data-room-tone="2"] { background:#fff1d8; color:#734a17; }
+.admin-card:has(>#admin-director-actions), .admin-card:has(#admin-director-actions) { margin-top:8px; }
+.admin-card:has(#admin-director-actions) .admin-quick-links { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.admin-card:has(#admin-director-actions) .admin-quick-link:nth-child(n+2) { background:#edf4fa; border-color:#caddeb; }
+@media(max-width:850px) { .admin-director-grid { grid-template-columns:1fr; } }
+@media(max-width:550px) { .admin-card:has(#admin-director-actions) .admin-quick-links { grid-template-columns:1fr; } }
+@media(min-width:851px) {
+  .admin-card:has(#admin-director-actions) { display:grid; grid-template-columns:auto 1fr; align-items:center; margin-top:4px; }
+  .admin-card:has(#admin-director-actions) > .admin-card-header { grid-column:1; grid-row:1; }
+  .admin-card:has(#admin-director-actions) > details { grid-column:1/-1; grid-row:2; padding-block:3px; }
+  .admin-card:has(#admin-director-actions) > .admin-quick-links { grid-column:2; grid-row:1; }
+  .admin-card:has(#admin-director-actions) .admin-quick-link { padding:3px 6px; line-height:1.3; }
+  .admin-director-grid .admin-finance-source { padding-block:3px!important; }
+  .admin-director-grid .admin-card-footer { padding-block:4px!important; }
+  .admin-director-grid .admin-card-description { display:none; }
+  .admin-room-table th,.admin-room-table td { padding-block:2px; line-height:1.3; }
+  .admin-dashboard[data-business-role=director] .admin-heading { margin-bottom:4px; }
+  .admin-card:has(#admin-institution-schedule) { display:grid; grid-template-columns:1fr .65fr; align-items:start; }
+  .admin-card:has(#admin-institution-schedule) > .admin-card-header { grid-column:1/-1; }
+  .admin-card:has(#admin-institution-schedule) > ul { margin:0; }
+}
+.admin-attendance-counts { display:flex; flex-wrap:wrap; gap:5px 12px; padding:0 13px 4px; color:var(--admin-muted); font-size:.82rem; }
+.admin-attendance-counts strong { color:var(--admin-ink); }
+.admin-director-calendar { display:grid; gap:8px; min-width:0; }
+.admin-personal-leave { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin:0 10px; }
+.admin-personal-leave div { padding:4px 7px; border-radius:5px; background:#f3f7f5; }
+.admin-personal-leave dt,.admin-personal-leave-status { font-size:12px; color:var(--admin-muted); }
+.admin-personal-leave dd { margin:0; font-size:14px; font-weight:750; }
+.admin-personal-leave-status { margin:4px 10px 7px; }

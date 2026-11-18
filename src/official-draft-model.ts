@@ -153,7 +153,7 @@ export function officialClipboardHTML(
   const text = whole
     ? officialDocumentText(data, number)
     : officialBodyText(data);
-  return `<div style="font-family:'Malgun Gothic',sans-serif;font-size:12pt;line-height:1.8">${text
+  return `<div style="font-family:'함초롬바탕','HCR Batang',Batang,serif;font-size:13pt;line-height:1.8">${text
     .split("\n")
     .map((line) => `<p style="margin:0">${draftEscape(line) || "<br>"}</p>`)
     .join("")}</div>`;

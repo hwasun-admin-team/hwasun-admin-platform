@@ -1,3 +1,25 @@
+import { sourcePrograms } from "./operations-model";
+import { timetableRooms } from "./operations-timetable";
+import { compareEducationPrograms } from "./education-order";
+import type { OpsSnapshot } from "./operations-types";
+import { seoulToday } from "./directory-presentation";
+import { calendarDays, eventsInMonth, eventsOn, LocalScheduleRepository } from "./academic-schedule";
+import { academicScheduleSeed } from "./academic-schedule-seed";
+import { educationProgramTitle } from "./education-order";
+
+function monthPreview(today: string) {
+  const [year, month] = today.split("-").map(Number);
+  try {
+    const data = new LocalScheduleRepository(window.localStorage).load(academicScheduleSeed);
+    const events = eventsInMonth(data.events, year, month);
+    const cells = calendarDays(year, month).map(day => day
+      ? `<span ${day === today ? 'aria-current="date"' : ""} title="${escape(eventsOn(events, day).map(event => event.text).join(" · "))}">${Number(day.slice(-2))}${eventsOn(events, day).length ? '<b aria-label="일정 있음">•</b>' : ""}</span>`
+      : "<span></span>").join("");
+    return `<div class="admin-mini-month" aria-label="${year}년 ${month}월 달력">${["일","월","화","수","목","금","토"].map(day => `<strong>${day}</strong>`).join("")}${cells}</div><ul class="admin-mini-events">${events.slice(0, 5).map(event => `<li>${escape(event.start.slice(5))} · ${escape(event.text)}</li>`).join("") || "<li>등록된 월중행사가 없습니다.</li>"}</ul>`;
+  } catch {
+    return "<p>월중행사표를 불러오지 못했습니다.</p>";
+  }
+}
 /**
  * Administration home layouts.
  *
@@ -15,6 +37,8 @@ type DashboardContext = {
   connected: boolean;
   authenticated: boolean;
   showInventoryScan?: boolean;
+  operations?: OpsSnapshot | null;
+  canReadAttendance?: boolean;
 };
 
 const iconPaths = {
@@ -113,10 +137,11 @@ function metric(
   name: IconName,
   page: string,
   tone = "default",
+  value?: string,
 ): string {
-  return `<button type="button" class="admin-metric is-${escape(tone)}" data-go="${escape(page)}" aria-label="${escape(`${label}: 업무 자료 연결 준비 중. ${page} 보기`)}">
+  return `<button type="button" class="admin-metric is-${escape(tone)}" data-go="${escape(page)}" aria-label="${escape(`${label}: ${value ?? "업무 자료 연결 준비 중"}. ${page} 보기`)}">
     <span class="admin-metric-top"><span>${escape(label)}</span><span class="admin-metric-icon">${icon(name)}</span></span>
-    <span class="admin-metric-value" aria-hidden="true">—</span><span class="admin-sr-only">업무 자료 연결 준비 중</span>
+    <span class="admin-metric-value" aria-hidden="true">${escape(value ?? "—")}</span>
     <span class="admin-metric-foot"><span class="admin-status-dot" aria-hidden="true"></span>${escape(description)}</span>
   </button>`;
 }
@@ -165,28 +190,41 @@ function scanShortcut(enabled: boolean | undefined): string {
 }
 
 function directorView(context: DashboardContext): string {
-  const approvals = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th scope="col">문서·담당</th><th scope="col">금액·대상</th><th scope="col">상태</th></tr></thead><tbody><tr><td colspan="3" class="admin-empty-cell">${empty("결재 자료 연결 준비", "결재할 문서가 연결되면 현재 결재 순서와 마감을 함께 확인할 수 있습니다.", "approval", go("결재 화면 보기", "결재할 문서", "approval"), true)}</td></tr></tbody></table></div><div class="admin-card-footer"><span>결재 승인과 실제 집행은 구분하여 기록합니다.</span></div>`;
-  return `${heading(
-    "오늘의 기관 운영",
-    "먼저 확인할 결재와 운영 현황을 한눈에 살펴보세요.",
-    "원장 업무 공간",
-    scanShortcut(context.showInventoryScan) + go("기관 일정", "시간표", "calendar") +
-      go("결재할 문서", "결재할 문서", "approval", "primary"),
-  )}
-  ${dailyStrip("오늘 일정과 마감", "수업·행사·제출 마감이 연결되면 같은 일정에서 확인합니다.", "월중계획·행사")}
-  <div class="admin-metrics" aria-label="기관 운영 요약">
-    ${metric("결재 대기", "결재 자료 연결 후 표시", "approval", "결재할 문서")}
-    ${metric("오늘 수업", "확정 시간표 연결 후 표시", "education", "시간표")}
-    ${metric("교육일지 미제출", "제출 대상 회차 연결 후 표시", "file", "교육일지 작업실", "warning")}
-    ${metric("확인할 운영 항목", "담당 업무 연결 후 표시", "notification", "알림", "warning")}
-  </div>
-  <div class="admin-dashboard-grid"><div class="admin-stack">
-    ${card("admin-approval-inbox", "결재할 문서", "내 결재 순서인 문서의 근거와 첨부를 확인합니다.", approvals, "결재할 문서")}
-    ${card("admin-institution-schedule", "다가오는 주요 일정", "학사일정과 기관 행사를 함께 확인합니다.", empty("기관 일정 연결 준비", "확정된 일정과 담당자가 연결되면 이곳에 표시됩니다.", "calendar", go("월중계획 보기", "월중계획·행사", "calendar"), true), "월중계획·행사")}
-  </div><div class="admin-stack">
+  const today = seoulToday();
+  const date = new Date(today + "T00:00:00Z");
+  const month = date.getUTCMonth() + 1;
+  const year = date.getUTCFullYear() - (month < 3 ? 1 : 0);
+  const semester = month >= 3 && month <= 8 ? 1 : 2;
+  const source = context.operations?.programs ?? sourcePrograms().map(data => ({ id: data.sourceId ?? "", data }));
+  const courses = source.filter(({ data }) => data.active && data.academicYear === year && data.semester === semester);
+  const scheduled = courses.filter(({ data }) => data.weekday === date.getUTCDay()).sort(compareEducationPrograms);
+  const rooms = ["강의실 1", "강의실 2", "강의실 3"];
+  const extraRooms = [...new Set(scheduled.flatMap(({ data }) => timetableRooms(data.room)))].filter(room => !rooms.includes(room));
+  rooms.push(...extraRooms);
+  const slots = [...new Set(scheduled.map(({ data }) => `${data.startTime}–${data.endTime}`))];
+  const timetable = slots.length ? `<div class="admin-room-scroll"><table class="admin-room-table" aria-label="오늘 수업 시간과 강의실"><thead><tr><th scope="col">시간대</th>${rooms.map((room, i) => `<th scope="col" data-room-tone="${i % 3}">${escape(room)}</th>`).join("")}</tr></thead><tbody>${slots.map(slot => `<tr><th scope="row">${slot < "12:00" ? "오전" : "오후"} <span>${escape(slot)}</span></th>${rooms.map((room, i) => {
+    const classes = scheduled.filter(({ data }) => `${data.startTime}–${data.endTime}` === slot && timetableRooms(data.room).includes(room));
+    return `<td data-room-tone="${i % 3}">${classes.map(({ data }) => `<strong>${escape(educationProgramTitle(data.title))}</strong>`).join("") || "—"}</td>`;
+  }).join("")}</tr>`).join("")}</tbody></table></div>` : '<p class="admin-card-footer">오늘 편성된 수업이 없습니다.</p>';
+  const programIds = new Set(scheduled.map(({ id }) => id));
+  const expected = context.canReadAttendance && context.operations ? new Set(context.operations.enrollments
+    .filter(({ data }) => programIds.has(data.programId) && data.status === "active"
+      && (!data.assignedFrom || data.assignedFrom <= today)
+      && (!data.assignedTo || data.assignedTo >= today))
+    .map(({ data }) => data.learnerId)).size : null;
+  const counts = `<div class="admin-attendance-counts"><span>출석 예정 <strong>${expected === null ? "조회 대기" : `${expected}명`}</strong></span><span>현재 출석 <strong data-director-attendance>${expected === null ? "조회 대기" : "조회 중"}</strong></span></div>`;
+  return `${heading("오늘의 기관 운영", "", "원장 업무 공간",
+    scanShortcut(context.showInventoryScan) + go("시간표", "시간표", "calendar") + go("결재할 문서", "결재할 문서", "approval"))}
+  ${card("admin-director-actions", "바로 이어서 할 수 있는 일", "", `<div class="admin-quick-links"><a class="admin-quick-link" href="?view=people-staff&dutyView=personal"><span class="admin-quick-icon">${icon("list")}</span><span><strong>오늘의 업무 체크리스트</strong><small>개인별 업무 추진현황</small></span></a>${quickLink("확인할 운영 항목", "운영 알림 보기", "알림", "notification")}${quickLink("결재할 문서", "결재함 연결 준비", "결재할 문서", "approval")}</div>`)}
+  ${card("admin-today-lessons", "오늘 수업", context.operations ? "공동 원장 시간표 기준" : "제공 시간표 기준", counts + timetable, "시간표")}
+  <div class="admin-director-grid">
+    <div class="admin-director-calendar">
+      ${card("admin-institution-schedule", "이번 달 월중행사", "", monthPreview(today), "월중계획·행사")}
+      ${card("admin-personal-leave", "개인 연차 현황", "", '<dl class="admin-personal-leave" data-director-leave><div><dt>잔여</dt><dd data-leave-value>—</dd></div><div><dt>사용</dt><dd data-leave-value>—</dd></div><div><dt>사용 예정</dt><dd data-leave-value>—</dd></div></dl><p class="admin-personal-leave-status" data-director-leave-status role="status">로그인 후 본인 연차 확인</p>', "연차·복무")}
+    </div>
     ${financePanel()}
-    ${card("admin-director-actions", "바로 이어서 할 수 있는 일", "현재 제공되는 작업실과 공동개발을 엽니다.", `<div class="admin-quick-links">${quickLink("교육일지 작업실", "문서 열기·편집·수정본 저장", "교육일지 작업실", "file")}${quickLink("예산 브라우저 연습", "가상자료 전용 · 이 브라우저에 저장", "예산 작업실", "finance")}${quickLink("공동개발 로드맵", "과제와 실제 개발 진행 확인", "로드맵", "roadmap")}</div>`)}
-  </div></div>`;
+  </div>
+`;
 }
 
 function staffView(focus: "education" | "finance", context: DashboardContext): string {
@@ -280,7 +318,6 @@ export function administrationDashboard(
 
   return `<section class="admin-dashboard" data-business-role="${role}" aria-label="${role === "director" ? "원장" : role === "staff" ? "직원" : "외부강사"} 업무 대시보드">
     ${view}
-    ${!context.authenticated || context.connected ? card("admin-development-queue", "공동개발 작업", "기관 운영 자료와 구분된 개발 과제를 확인합니다.", '<div class="admin-card-body admin-development-actions"><button type="button" class="admin-button" data-task-queue="unfinished" aria-label="미완료 개발 작업 보기">미완료 개발 작업 보기</button>' + go("공동개발 로드맵", "로드맵", "roadmap") + '</div>') : ""}
     <footer class="admin-data-caption"><span>${icon("info")}${context.preview ? "업무 화면 미리보기 · " : ""}업무 집계가 연결되면 담당 범위의 실제 자료를 표시합니다.</span><time>${escape(date)} · 서울 기준</time></footer>
   </section>`;
 }

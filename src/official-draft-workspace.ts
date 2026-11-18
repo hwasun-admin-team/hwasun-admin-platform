@@ -1,4 +1,4 @@
-import institutionLogo from "./assets/institution-logo.png";
+import institutionLogo from "./assets/official-print-logo.png";
 import {
   copyOfficialDraft,
   draftEscape as esc,
@@ -26,6 +26,10 @@ import {
 import { readOfficialHwp } from "./official-hwp-import";
 import "./official-draft-workspace.css";
 type Context = { key: string; scope: DraftScope | null; canWrite: boolean };
+const officeAddress = "우 58110　전남광주통합특별시 화순군 화순읍 쌍충로 127, 2층 화순장애인평생교육원";
+const officeContact = "전화번호 061-372-8396　 팩스번호 061-372-8397　 /　 hedu8396@naver.com";
+const officialPosition = (position?: string) => position?.trim() === "원장" ? "교육원장" : position?.trim() || "";
+type DraftStaff = { id: string; name: string; position: string };
 type LocalDraft = {
   id: string;
   revision: number;
@@ -45,6 +49,9 @@ export class OfficialDraftWorkspace {
   private snapshot: OfficialSnapshot | null = null;
   private local = new Map<string, LocalDraft>();
   private selected = "";
+  private staff: DraftStaff[] = [];
+  private closeHangulEditor: (() => void) | null = null;
+  private routing = new Map<string, { author: string; approver: string; collaborator: string; approvalDate?: string }>();
   private search = "";
   private team = "";
   private kind = "";
@@ -56,19 +63,24 @@ export class OfficialDraftWorkspace {
   constructor(
     private repo: OfficialDraftRepository | null,
     private getContext: () => Context,
+    private loadStaff?: (scope: DraftScope) => Promise<{ author: string; staff: DraftStaff[] }>,
   ) {}
   get hasPendingWork() {
     return (
+      !!this.closeHangulEditor ||
       this.busy ||
       !!this.pending ||
       Array.from(this.local.values()).some((d) => d.dirty)
     );
   }
   clear() {
+    this.closeHangulEditor?.();
     this.generation++;
     this.repo?.invalidate();
     this.snapshot = null;
     this.local.clear();
+    this.staff = [];
+    this.routing.clear();
     this.selected = "";
     this.search = "";
     this.team = "";
@@ -126,7 +138,7 @@ export class OfficialDraftWorkspace {
   private current() {
     return this.local.get(this.selected);
   }
-  private newDraft(data = newOfficialDraft()) {
+  private newDraft(data = { ...newOfficialDraft(), body: "1. "+String.fromCharCode(10)+"  가. "+String.fromCharCode(10)+"    1) " }) {
     const draft = {
       id: crypto.randomUUID(),
       revision: 0,
@@ -136,10 +148,63 @@ export class OfficialDraftWorkspace {
     };
     this.local.set(draft.id, draft);
     this.selected = draft.id;
+    this.routing.set(draft.id, { author: "", approver: "", collaborator: "" });
+    void this.loadRouting(draft.id);
     this.tab = "body";
     this.message =
       "새 기안입니다. 작성한 내용은 저장 또는 파일로 보관해 주세요.";
     this.paint();
+  }
+  private async loadRouting(id: string) {
+    const scope = this.context.scope;
+    const generation = this.generation;
+    if (!scope || !this.loadStaff) return;
+    try {
+      const result = await this.loadStaff(scope);
+      const route = this.routing.get(id);
+      const active = this.getContext();
+      if (generation !== this.generation || !route || active.scope?.userId !== scope.userId || active.scope?.projectId !== scope.projectId) return;
+      route.author = result.author;
+      this.staff = result.staff;
+      if (this.selected === id) {
+        const footer = this.root?.querySelector(".od-routing");
+        if (footer) {
+          footer.outerHTML = this.routingFooter(id);
+          const picker = this.root?.querySelector<HTMLElement>("[data-od-collaborator-picker]");
+          if (picker) { picker.innerHTML = this.collaboratorPicker(id); this.bindCollaborator(); }
+        }
+      }
+    } catch {
+      // The empty staff selectors stay available with an explicit unavailable label.
+    }
+  }
+  private numberLabel(draft: LocalDraft) {
+    if (draft.number) return draft.number;
+    const { team, year } = draft.data;
+    const counter = this.snapshot?.counters.find(row => row.team === team && row.year === year);
+    const next = (counter?.lastValue ?? 0) + 1;
+    return `${draftTeamNames[team]}${year}-${String(next).padStart(3, "0")}`;
+  }
+  private routingFooter(id: string) {
+    const route = this.routing.get(id);
+    if (!route) return '<div class="od-routing">기안자 · 결재자 · 협조자 확인</div>';
+    const final = this.staff.find(row => row.id === route.approver);
+    const collaborator = this.staff.find(row => row.id === route.collaborator);
+    const date = route.approvalDate?.replace(/-/g, ".") ?? "";
+    return `<div class="od-routing"><span class="od-author">기안자 <strong>${esc(route.author || "직원 계정 확인 필요")}</strong></span><div class="od-final"><span>${esc(officialPosition(final?.position) || "결재자")}</span><span class="od-final-name">${date ? `<time>${esc(date)}</time>` : ""}<strong>${esc(final?.name ?? "")}</strong></span></div>${collaborator ? `<span class="od-collaborator"><span>협조자</span><span>${esc(officialPosition(collaborator.position))}</span><span>${esc(collaborator.name)}</span></span>` : ""}</div>`;
+  }
+  private collaboratorPicker(id: string) {
+    const route = this.routing.get(id);
+    if (!route || !this.staff.length) return "";
+    return `<details class="od-collaborator-picker"><summary>협조자 선택 (선택 사항)</summary><label>협조자<select id="od-collaborator"><option value="">협조자 없음</option>${this.staff.map(row => `<option value="${esc(row.id)}" ${row.id === route.collaborator ? "selected" : ""}>${esc(row.position)} ${esc(row.name)}</option>`).join("")}</select></label></details>`;
+  }
+  private officialFooter(draft: LocalDraft) {
+    const date = draft.data.date.replace(/-/g, ". ") + ".";
+    return `<footer class="od-office-footer">${this.routingFooter(draft.id)}<table aria-label="공문 시행 및 접수 정보"><tbody><tr><th scope="row">시행</th><td>${esc(draft.number || "문서번호 미발급")}　( <span data-od-date>${esc(date)}</span> )</td><th scope="row" class="od-receipt-label">접수</th><td class="od-receipt-space">(　　　　　　)</td></tr><tr><td colspan="4">${esc(officeAddress)} / <span>http://heducation.co.kr</span></td></tr><tr><td colspan="4">${esc(officeContact)}　 /　 <span data-od-disclosure>${draft.data.disclosure === "private" ? "비공개" : "공개"}</span></td></tr></tbody></table></footer>`;
+  }
+  private seal() {
+    return ["localhost", "127.0.0.1"].includes(location.hostname)
+      ? '<img class="od-seal" src="/local-office/seal.png" alt="기관 직인">' : "";
   }
   private select(id: string) {
     const existing = this.local.get(id),
@@ -248,6 +313,13 @@ export class OfficialDraftWorkspace {
             result,
             ...this.snapshot.documents.filter((d) => d.id !== result.id),
           ];
+        if (this.snapshot && result.sequence !== null) {
+          const counter = this.snapshot.counters.find(row => row.team === result.data.team && row.year === result.data.year);
+          if (counter && result.sequence > counter.lastValue) {
+            counter.lastValue = result.sequence;
+            counter.revision++;
+          }
+        }
         this.message =
           intent.command.type === "issue"
             ? `문서번호 ${result.number} 발급을 확인했습니다. 결재·문서24 발송은 별도입니다.`
@@ -338,6 +410,123 @@ export class OfficialDraftWorkspace {
       }
     }
     if (token === this.generation) this.paintStatus();
+  }
+  private async openHangul() {
+    const draft = this.current();
+    if (!draft || this.closeHangulEditor) return;
+    const data = structuredClone(draft.data);
+    const dialog = document.createElement("dialog");
+    dialog.className = "od-hangul-dialog";
+    dialog.setAttribute("aria-label", "공문 한글 편집기");
+    dialog.innerHTML = '<header><strong>공문 한글 편집기</strong><button type="button" data-hwp-save disabled>한글 파일 내려받기</button><button type="button" data-hwp-close>닫기</button></header><p role="status">편집기를 여는 중입니다.</p><div class="od-hangul-host"></div>';
+    document.body.append(dialog);
+    const abort = new AbortController();
+    let editor: import("./document-hangul-engine").HangulEditorHandle | undefined;
+    let edited = false;
+    const close = () => {
+      abort.abort();
+      editor?.destroy();
+      dialog.close();
+      dialog.remove();
+      this.closeHangulEditor = null;
+    };
+    this.closeHangulEditor = close;
+    const status = dialog.querySelector("p")!;
+    const requestClose = () => {
+      if (!edited || window.confirm("내려받지 않은 한글 편집 내용이 있습니다. 닫을까요?")) close();
+    };
+    dialog.querySelector<HTMLButtonElement>("[data-hwp-close]")!.onclick = requestClose;
+    dialog.oncancel = event => { event.preventDefault(); requestClose(); };
+    dialog.showModal();
+    try {
+      const [{ createOfficialHangulDocument }, { mountHangulEditor }] = await Promise.all([
+        import("./official-hangul-core"), import("./document-hangul-engine"),
+      ]);
+      if (abort.signal.aborted) return;
+      const documentModel = await createOfficialHangulDocument();
+      let bytes: Uint8Array;
+      try {
+        const lines = officialDocumentText(data, draft.number).split("\n");
+        const logoResponse = await fetch(institutionLogo, { signal: abort.signal });
+        if (!logoResponse.ok) throw new Error("공문 로고를 읽지 못했습니다.");
+        const logo = new Uint8Array(await logoResponse.arrayBuffer());
+        const sender = lines.lastIndexOf("화순장애인평생교육원장");
+        lines.splice(sender + 1);
+        const route = this.routing.get(draft.id);
+        const staff = (id?: string) => this.staff.find(row => row.id === id);
+        const approver = staff(route?.approver);
+        const author = this.staff.find(row => row.name === route?.author);
+        const formatDate = data.date.replace(/-/g, ". ") + ".";
+        const footerRows = [
+          [`${author?.position || "기안자"}　${route?.author || ""}`, `${officialPosition(approver?.position)}　${route?.approvalDate ? route.approvalDate.replace(/-/g, ".") + "\n" : ""}${approver?.name || ""}`],
+          [staff(route?.collaborator) ? `협조자　${officialPosition(staff(route?.collaborator)?.position)}　${staff(route?.collaborator)?.name}` : "", ""],
+          [`시행　${draft.number || "번호 미발급"}　( ${formatDate} )`, "접수　　　　　　 (　　　　　)"],
+          [`${officeAddress} / http://heducation.co.kr`, ""],
+          [`${officeContact}　 /　 ${data.disclosure === "private" ? "비공개" : "공개"}`, ""],
+        ];
+        const bodyStart = sender - officialBodyText(data).split("\n").length - 1;
+        const bodyFont = documentModel.findOrCreateFontId("함초롬바탕");
+        lines.forEach((line, index) => {
+          if (index) documentModel.splitParagraph(0, index - 1, documentModel.getParagraphLength(0, index - 1));
+          if (line) {
+            documentModel.insertText(0, index, 0, line);
+            if (index >= bodyStart && index < sender - 1) {
+              documentModel.applyCharFormat(0, index, 0, documentModel.getParagraphLength(0, index),
+                JSON.stringify({ fontSize: 1300, ...(bodyFont >= 0 && { fontId: bodyFont }) }));
+            }
+          }
+        });
+        documentModel.insertPicture(0, 0, 0, "[]", logo, 3400, 4437, 590, 770, "png", "화순장애인평생교육원 로고");
+        if (this.seal()) {
+          const seal = await fetch("/local-office/seal.png", { signal: abort.signal });
+          if (!seal.ok) throw new Error("기관 직인을 읽지 못했습니다.");
+
+          documentModel.insertPicture(0, sender, documentModel.getParagraphLength(0, sender), "[]",
+            new Uint8Array(await seal.arrayBuffer()), 5000, 5000, 88, 88, "png", "기관 직인");
+        }
+        const table = JSON.parse(documentModel.createTable(0, sender, documentModel.getParagraphLength(0, sender), footerRows.length, 2));
+        if (!table.ok) throw new Error("공문 하단 표를 생성하지 못했습니다.");
+        for (const row of [4, 3, 1]) documentModel.mergeTableCells(0, table.paraIdx, table.controlIdx, row, 0, row, 1);
+        let cell = 0;
+        for (const [row, values] of footerRows.entries()) {
+          for (const value of [1, 3, 4].includes(row) ? values.slice(0, 1) : values) {
+            if (value) value.split("\n").forEach((line, index, parts) => { if (index) documentModel.splitParagraphInCell(0, table.paraIdx, table.controlIdx, cell, index - 1, parts[index - 1].length); documentModel.insertTextInCell(0, table.paraIdx, table.controlIdx, cell, index, 0, line); });
+            cell++;
+          }
+        }
+        bytes = documentModel.exportHwp();
+      } finally {
+        documentModel.free();
+      }
+      const filename = (data.title.replace(/[\\/:*?"<>|]/g, "").slice(0, 60) || "새 공문") + ".hwp";
+      editor = await mountHangulEditor(dialog.querySelector(".od-hangul-host")!, bytes, filename,
+        () => { edited = true; }, { signal: abort.signal });
+      status.textContent = "편집기에서 표를 삽입하고 수정본을 한글 파일로 내려받으세요.";
+      const save = dialog.querySelector<HTMLButtonElement>("[data-hwp-save]")!;
+      save.disabled = false;
+      save.onclick = async () => {
+        save.disabled = true;
+        try {
+          const result = await editor!.export();
+          if (abort.signal.aborted) return;
+          const url = URL.createObjectURL(new Blob([new Uint8Array(result)]));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = filename;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          await editor!.markSaved();
+          edited = false;
+          status.textContent = "한글 파일로 내려받았습니다.";
+        } catch {
+          status.textContent = "한글 파일을 내려받지 못했습니다. 편집 내용을 확인해 주세요.";
+        } finally {
+          save.disabled = false;
+        }
+      };
+    } catch {
+      if (!abort.signal.aborted) status.textContent = "한글 편집기를 열지 못했습니다. 창을 닫고 다시 시도해 주세요.";
+    }
   }
   private download() {
     const d = this.current();
@@ -451,8 +640,8 @@ export class OfficialDraftWorkspace {
  }
  ${this.tab !== "select" && !d ? '<section class="od-card">문서를 선택하거나 새 기안을 작성해 주세요.</section>' : ""}
  ${d && this.tab === "body" ? this.editablePaper(d, frozen, canSave) : ""}
- ${d && this.tab === "preview" ? `<div class="od-actions"><button type="button" id="od-copy-body">문서24용 본문·붙임 복사</button><button type="button" id="od-copy-whole">공문 전체 복사</button><button type="button" id="od-print">A4 인쇄</button><button type="button" id="od-export">기안 파일로 보관</button></div><p class="od-note">문서24에서 수신기관·제목·붙임파일을 확인해 직접 발송합니다. 이 앱에서 자동 발송하거나 결재·직인을 생성하지 않습니다.</p><article class="od-paper"><header><p>“미래를 함께 그려요”</p><img src="${institutionLogo}" alt="화순장애인평생교육원"><h2>화순장애인평생교육원</h2></header><dl><dt>수신자</dt><dd>${esc(d.data.kind === "internal" ? "내부결재" : d.data.recipient || "수신기관 입력 전")}</dd><dt>(경유)</dt><dd>${esc(d.data.via)}</dd><dt>제목</dt><dd><strong>${esc(d.data.title || "제목 입력 전")}</strong></dd></dl><div class="od-letter-body">${esc(officialBodyText(d.data))}</div><p class="od-sender">화순장애인평생교육원장</p><footer><div>작성 · 검토 · 결재: 별도 확인</div><p>시행　${esc(d.number || "문서번호 미발급")} (${esc(d.data.date)})</p><p>${d.data.disclosure === "private" ? "비공개" : "공개"}</p></footer></article><details class="od-card"><summary>복사용 본문 직접 선택</summary><textarea id="od-copy-text" readonly rows="10">${esc(officialBodyText(d.data))}</textarea></details>` : ""}
- ${d ? `<section class="od-card od-number"><h2>문서번호</h2><p><strong>${esc(d.number || `${draftTeamNames[d.data.team]}${d.data.year}-자동 발급 대기`)}</strong></p><p>팀·연도별로 하나의 문서대장을 사용합니다. 내부결재·외부공문은 같은 팀의 번호를 공유하며 복제 문서는 새 번호를 발급받습니다.</p><button type="button" id="od-issue" ${!canSave || d.dirty || !d.revision || !!d.number || frozen ? "disabled" : ""}>기안 등록·문서번호 발급</button><p class="od-note">먼저 공동 임시저장 후 발급합니다. 최초 사용 시 관리자가 기존 문서대장의 마지막 번호를 확인해야 하며, 발급이 결재 완료나 문서24 발송을 뜻하지 않습니다.</p>${this.snapshot?.canConfigure ? `<details><summary>기존 문서대장 마지막 번호 확인·설정</summary><form id="od-counter-form"><label>${draftTeamNames[d.data.team]} ${d.data.year}년 기존 마지막 번호<input name="lastValue" type="number" min="${this.snapshot.counters.find((c) => c.team === d.data.team && c.year === d.data.year)?.lastValue || 0}" max="999999998" required></label><label>확인 근거<input name="reason" maxlength="500" required></label><label class="od-check"><input name="confirmed" type="checkbox" required>기존 문서대장을 확인했습니다.</label><button type="submit" ${frozen ? "disabled" : ""}>확인한 번호 적용</button></form></details>` : ""}</section>` : ""}${this.pending ? '<button type="button" id="od-retry">같은 요청으로 처리 결과 확인</button>' : ""}`;
+ ${d && this.tab === "preview" ? `<div class="od-actions"><button type="button" id="od-copy-body">문서24용 본문·붙임 복사</button><button type="button" id="od-copy-whole">공문 전체 복사</button><button type="button" id="od-hangul">한글 편집기 · 표 삽입</button><button type="button" id="od-print">A4 인쇄</button><button type="button" id="od-export">기안 파일로 보관</button></div><p class="od-note">문서24에서 수신기관·제목·붙임파일을 확인해 직접 발송합니다. 이 앱에서 발송은 문서24에서 처리합니다.</p><article class="od-paper"><header><p>“미래를 함께 그려요”</p><img class="od-brand" src="${institutionLogo}" alt="화순장애인평생교육원 로고"><h2>화순장애인평생교육원</h2></header><dl><dt>수신자</dt><dd>${esc(d.data.kind === "internal" ? "내부결재" : d.data.recipient || "수신기관 입력 전")}</dd><dt>(경유)</dt><dd>${esc(d.data.via)}</dd><dt>제목</dt><dd><strong>${esc(d.data.title || "제목 입력 전")}</strong></dd></dl><div class="od-letter-body">${esc(officialBodyText(d.data))}</div><p class="od-sender">화순장애인평생교육원장${this.seal()}</p>${this.officialFooter(d)}</article><details class="od-card"><summary>복사용 본문 직접 선택</summary><textarea id="od-copy-text" readonly rows="10">${esc(officialBodyText(d.data))}</textarea></details>` : ""}
+ ${d ? `<section class="od-card od-number"><h2>문서번호</h2><p><strong data-od-next>${esc(this.numberLabel(d))}</strong>${d.number ? "" : this.snapshot?.counters.some(row => row.team === d.data.team && row.year === d.data.year) ? " · 다음 발급 예정" : " · 번호 형식 예시"}</p><p>팀·연도별로 하나의 문서대장을 사용합니다. 내부결재·외부공문은 같은 팀의 번호를 공유하며 복제 문서는 새 번호를 발급받습니다.</p><button type="button" id="od-issue" ${!canSave || d.dirty || !d.revision || !!d.number || frozen ? "disabled" : ""}>기안 등록·문서번호 발급</button><p class="od-note">먼저 공동 임시저장 후 발급합니다. 최초 사용 시 관리자가 기존 문서대장의 마지막 번호를 확인해야 하며, 발급이 결재 완료나 문서24 발송을 뜻하지 않습니다.</p>${this.snapshot?.canConfigure ? `<details><summary>기존 문서대장 마지막 번호 확인·설정</summary><form id="od-counter-form"><label>${draftTeamNames[d.data.team]} ${d.data.year}년 기존 마지막 번호<input name="lastValue" type="number" min="${this.snapshot.counters.find((c) => c.team === d.data.team && c.year === d.data.year)?.lastValue || 0}" max="999999998" required></label><label>확인 근거<input name="reason" maxlength="500" required></label><label class="od-check"><input name="confirmed" type="checkbox" required>기존 문서대장을 확인했습니다.</label><button type="submit" ${frozen ? "disabled" : ""}>확인한 번호 적용</button></form></details>` : ""}</section>` : ""}${this.pending ? '<button type="button" id="od-retry">같은 요청으로 처리 결과 확인</button>' : ""}`;
   }
   private editablePaper(
     d: LocalDraft,
@@ -471,7 +660,7 @@ export class OfficialDraftWorkspace {
       )
       .join(
         "",
-      )}</select></label><label>문서 구분<select name="kind"><option value="internal" ${value.kind === "internal" ? "selected" : ""}>내부결재</option><option value="external" ${value.kind === "external" ? "selected" : ""}>외부 발송 공문 · 문서24</option></select></label><label>작성일<input type="date" name="date" value="${esc(value.date)}" ${d.number ? "readonly" : ""}></label><label>공개 구분<select name="disclosure"><option value="private" ${value.disclosure === "private" ? "selected" : ""}>비공개</option><option value="public" ${value.disclosure === "public" ? "selected" : ""}>공개</option></select></label></section><p class="od-note">아래 A4 문서의 수신자·제목·본문·붙임 위치에 바로 입력하세요. 입력한 내용은 미리보기·복사·기안 보관에 함께 반영됩니다.</p><article class="od-paper od-editable-paper"><header><p>“미래를 함께 그려요”</p><img src="${institutionLogo}" alt="화순장애인평생교육원"><h2>화순장애인평생교육원</h2></header><dl>${field("recipient", "수신자")}${field("via", "(경유)")}${field("title", "제목")}</dl><section class="od-direct-body"><label>본문<textarea name="body" rows="13" maxlength="50000" placeholder="기안 취지와 1. / 가. / 1) 등 세부 내용을 이 위치에 작성하세요.">${esc(value.body)}</textarea></label><label>붙임 목록<textarea name="attachments" rows="3" maxlength="10000" placeholder="1. 세부 계획(안) 1부.">${esc(value.attachments)}</textarea></label><div class="od-edit-print od-letter-body" data-od-print-body>${esc(officialBodyText(value))}</div></section><p class="od-sender">화순장애인평생교육원장</p><footer><div>작성 · 검토 · 결재: 별도 확인</div><p>시행　${esc(d.number || "문서번호 미발급")} (<span data-od-mirror="date">${esc(value.date)}</span>)</p><p data-od-disclosure>${value.disclosure === "private" ? "비공개" : "공개"}</p></footer></article><p class="od-note">붙임 목록은 공문에 적는 제목이며 실제 파일 전송은 아닙니다. 문서24 발송 시 실제 붙임파일을 확인하세요.</p><div class="od-actions"><button type="submit" ${!canSave ? "disabled" : ""}>공동 임시저장</button><button type="button" id="od-copy-body">문서24용 본문·붙임 복사</button><button type="button" id="od-copy-whole">공문 전체 복사</button><button type="button" id="od-print">A4 인쇄</button><button type="button" id="od-export">기안 파일로 보관</button><button type="button" data-od-tab="preview">미리보기·복사</button><button type="button" id="od-duplicate">복제하여 새 기안</button></div></fieldset></form>`;
+      )}</select></label><label>문서 구분<select name="kind"><option value="internal" ${value.kind === "internal" ? "selected" : ""}>내부결재</option><option value="external" ${value.kind === "external" ? "selected" : ""}>외부 발송 공문 · 문서24</option></select></label><label>작성일<input type="date" name="date" value="${esc(value.date)}" ${d.number ? "readonly" : ""}></label><label>공개 구분<select name="disclosure"><option value="private" ${value.disclosure === "private" ? "selected" : ""}>비공개</option><option value="public" ${value.disclosure === "public" ? "selected" : ""}>공개</option></select></label></section><p class="od-note">아래 A4 문서의 수신자·제목·본문·붙임 위치에 바로 입력하세요. 입력한 내용은 미리보기·복사·기안 보관에 함께 반영됩니다.</p><article class="od-paper od-editable-paper"><header><p>“미래를 함께 그려요”</p><img class="od-brand" src="${institutionLogo}" alt="화순장애인평생교육원 로고"><h2>화순장애인평생교육원</h2></header><dl>${field("recipient", "수신자")}${field("via", "(경유)")}${field("title", "제목")}</dl><section class="od-direct-body"><label>본문<textarea name="body" rows="13" maxlength="50000" placeholder="기안 취지와 1. / 가. / 1) 등 세부 내용을 이 위치에 작성하세요.">${esc(value.body)}</textarea></label><label>붙임 목록<textarea name="attachments" rows="3" maxlength="10000" placeholder="1. 세부 계획(안) 1부.">${esc(value.attachments)}</textarea></label><div class="od-edit-print od-letter-body" data-od-print-body>${esc(officialBodyText(value))}</div></section><p class="od-sender">화순장애인평생교육원장${this.seal()}</p>${this.officialFooter(d)}</article><div data-od-collaborator-picker>${this.collaboratorPicker(d.id)}</div><p class="od-note">붙임 목록은 공문에 적는 제목이며 실제 파일 전송은 아닙니다. 문서24 발송 시 실제 붙임파일을 확인하세요.</p><div class="od-actions"><button type="submit" ${!canSave ? "disabled" : ""}>공동 임시저장</button><button type="button" id="od-copy-body">문서24용 본문·붙임 복사</button><button type="button" id="od-copy-whole">공문 전체 복사</button><button type="button" id="od-hangul">한글 편집기 · 표 삽입</button><button type="button" id="od-print">A4 인쇄</button><button type="button" id="od-export">기안 파일로 보관</button><button type="button" data-od-tab="preview">미리보기·복사</button><button type="button" id="od-duplicate">복제하여 새 기안</button></div></fieldset></form>`;
   }
   private paintStatus() {
     const status = this.root?.querySelector<HTMLElement>(".od-status");
@@ -494,8 +683,21 @@ export class OfficialDraftWorkspace {
         input.setSelectionRange(start ?? 0, start ?? 0);
     }
   }
+  private bindCollaborator() {
+    const input = this.root?.querySelector<HTMLSelectElement>("#od-collaborator");
+    if (!input) return;
+    input.onchange = () => {
+      const route = this.routing.get(this.selected);
+      if (!route || (input.value && !this.staff.some(row => row.id === input.value))) return;
+      route.collaborator = input.value;
+      const footer = this.root?.querySelector(".od-routing");
+      if (footer) footer.outerHTML = this.routingFooter(this.selected);
+    };
+  }
   private bind() {
+    this.bindCollaborator();
     const root = this.root!;
+    root.querySelector<HTMLButtonElement>("#od-hangul")?.addEventListener("click", () => void this.openHangul());
     root
       .querySelector<HTMLButtonElement>("#od-new")
       ?.addEventListener("click", () => this.newDraft());
@@ -543,6 +745,22 @@ export class OfficialDraftWorkspace {
       });
     const form = root.querySelector<HTMLFormElement>("#od-form");
     if (form) {
+      const bodyInput = form.querySelector<HTMLTextAreaElement>('textarea[name="body"]');
+      bodyInput?.addEventListener("keydown", event => {
+        if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+        const cursor = bodyInput.selectionStart;
+        if (cursor !== bodyInput.selectionEnd || ![undefined, "\n"].includes(bodyInput.value[cursor])) return;
+        const line = bodyInput.value.slice(0, cursor).split("\n").at(-1) ?? "";
+        const item = /^(\s*)(\d{1,4}|[가나다라마바사아자차카타파하])([.)])\s+\S/.exec(line);
+        if (!item) return;
+        const alphabet = "가나다라마바사아자차카타파하";
+        const next = /^\d+$/.test(item[2]) ? String(Number(item[2]) + 1) : alphabet[alphabet.indexOf(item[2]) + 1];
+        if (!next) return;
+        if (bodyInput.value.length + next.length + item[1].length + 3 > bodyInput.maxLength) return;
+        event.preventDefault();
+        bodyInput.setRangeText(`\n${item[1]}${next}${item[3]} `, cursor, cursor, "end");
+        bodyInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
       form.onsubmit = (e) => {
         e.preventDefault();
         this.save();
@@ -572,8 +790,12 @@ export class OfficialDraftWorkspace {
           const key = el.dataset.odMirror as keyof OfficialDraftData;
           el.textContent = String(d.data[key] ?? "");
         });
+        const nextNumber = root.querySelector<HTMLElement>("[data-od-next]");
+        if (nextNumber) nextNumber.textContent = this.numberLabel(d);
         const body = root.querySelector<HTMLElement>("[data-od-print-body]");
         if (body) body.textContent = officialBodyText(d.data);
+        const dateMirror = root.querySelector<HTMLElement>("[data-od-date]");
+        if (dateMirror) dateMirror.textContent = d.data.date.replace(/-/g, ". ") + ".";
         const disclosure = root.querySelector<HTMLElement>(
           "[data-od-disclosure]",
         );
