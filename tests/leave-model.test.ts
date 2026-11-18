@@ -7,6 +7,7 @@ import {
   formatLeaveDuration,
   isLeaveDate,
   leaveBalance,
+  leaveSheetProjection,
   leaveCsvCell,
   monthlyLeaveStatistics,
   referenceEntitlement,
@@ -290,6 +291,51 @@ describe("ledger-derived balances and statistics", () => {
     const oldGrant = grant();
     const updatedGrant = grant({ revision: 2, openingUsage: [{ month: "2028-01", units: 4 }] });
     expect(monthlyLeaveStatistics([updatedGrant, oldGrant], [], employee, 2028)[0]).toMatchObject({ openingUnits: 4, usedUnits: 4 });
+  });
+});
+
+describe("application sheet projection", () => {
+  it("loads the monthly ledger for an empty form and adds each edited date to its own month", () => {
+    const current = request("current", "draft", { allocations: [] });
+    const previous = request("previous", "used");
+    const before = leaveSheetProjection(current, grant(), [previous]);
+    expect(before).toMatchObject({ years: [2028], totalUnits: 60, remainingUnits: 48, projectedUnits: 12 });
+    const after = leaveSheetProjection({
+      ...current,
+      allocations: [
+        { date: "2028-02-29", units: 0.5 }, { date: "2028-03-01", units: 0.5 },
+      ],
+    }, grant(), [previous, current]);
+    expect(after.rows.slice(0, 3).map(row => row.annualUnits)).toEqual([8, 4.5, 0.5]);
+    expect(after.remainingUnits).toBe(47);
+  });
+
+  it("totals every grant in the calendar year, but charges only the selected grant", () => {
+    const earlier = grant({ id: "earlier", periodEnd: "2028-06-30" });
+    const later = grant({ periodStart: "2028-07-01", openingUsage: [] });
+    const previous = request("earlier-use", "used");
+    previous.form.grantId = earlier.id;
+    const current = request("new", "draft", { allocations: [{ date: "2028-09-01", units: 0.5 }] });
+    const annual = leaveSheetProjection(current, later, [previous], [earlier, later]);
+    expect(annual).toMatchObject({ projectedUnits: 12.5, remainingUnits: 59.5 });
+    const sick = { ...current, form: { ...current.form, kind: "sick" as const, grantId: null } };
+    expect(leaveSheetProjection(sick, later, [previous], [earlier, later])).toMatchObject({ projectedUnits: 12, remainingUnits: 60 });
+  });
+
+  it("respects the latest cancellation and keeps another employee's records outside the projection", () => {
+    const stale = request("current", "approved");
+    const cancelled = { ...stale, status: "cancelled" as const, revision: stale.revision + 1 };
+    const foreign = request("different", "used", { userId: otherEmployee });
+    const result = leaveSheetProjection(stale, grant(), [cancelled, stale, foreign]);
+    expect(result).toMatchObject({ remainingUnits: 52, projectedUnits: 8 });
+    expect(leaveSheetProjection(stale, grant({ userId: otherEmployee }), [foreign]).remainingUnits).toBeNull();
+  });
+
+  it("withholds an unconfirmed balance for an invalid or out-of-period draft", () => {
+    const invalid = request("editing", "draft", { allocations: [{ date: "", units: 0 }] });
+    expect(leaveSheetProjection(invalid, grant(), [])).toMatchObject({ remainingUnits: null, projectedUnits: 8 });
+    const outside = { ...invalid, allocations: [{ date: "2029-01-01", units: 0.5 }] };
+    expect(leaveSheetProjection(outside, grant()).remainingUnits).toBeNull();
   });
 });
 

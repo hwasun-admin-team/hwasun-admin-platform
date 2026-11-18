@@ -78,7 +78,7 @@ export class SupabaseStaffDirectoryRepository implements StaffDirectoryRepositor
           if (!object(r)) return true;
           const record = r;
           if (!uuid(record.id) || !Number.isInteger(record.revision) || Number(record.revision) < 1 || Number(record.revision) > 1000000 ||
-              record.accountUserId !== null || !(record.archivedAt === null || timestamp(record.archivedAt)) || !sourceValid(record.source) ||
+              !(record.accountUserId === null || uuid(record.accountUserId)) || !(record.archivedAt === null || timestamp(record.archivedAt)) || !sourceValid(record.source) ||
               !timestamp(record.updatedAt) || !uuid(record.updatedBy) || !object(record.data)) return true;
           const data = record.data as Record<string, unknown>;
           return Object.keys(data).length !== 9 || ["employeeNumber", "name", "department", "position", "email", "phone", "notes"].some(k => typeof data[k] !== "string") ||
@@ -86,6 +86,9 @@ export class SupabaseStaffDirectoryRepository implements StaffDirectoryRepositor
             !(data.hireDate === null || (typeof data.hireDate === "string" && /^\d{4}-\d\d-\d\d$/.test(data.hireDate))) ||
             !["unknown", "active", "inactive"].includes(String(data.status));
         })) throw new StaffDirectoryError("직원 명부의 응답을 확인하지 못했습니다.");
+    if (value.accounts !== undefined && (!Array.isArray(value.accounts) || value.accounts.some((account: unknown) =>
+      !object(account) || !uuid(account.userId) || typeof account.email !== "string" || !account.email || account.email.length > 254)))
+      throw new StaffDirectoryError("연결 가능한 계정 목록을 확인하지 못했습니다.");
     return value;
   }
 

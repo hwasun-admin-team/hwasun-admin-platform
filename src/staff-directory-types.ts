@@ -24,8 +24,7 @@ export type StaffRecord = {
   revision: number;
   data: StaffData;
   source: StaffSource | null;
-  /** Reserved: importing a roster never links or creates an account. */
-  accountUserId: null;
+  accountUserId: string | null;
   archivedAt: string | null;
   updatedAt: string;
   updatedBy: string;
@@ -35,8 +34,10 @@ export type StaffDirectorySnapshot = {
   projectId: string;
   actorId: string;
   staff: StaffRecord[];
+  accounts?: { userId: string; email: string }[];
 };
 export type StaffDirectoryCommand =
+  | { type: "linkStaffAccount"; id: string; expectedRevision: number; accountUserId: string }
   | { type: "saveStaff"; id: string; expectedRevision: number; data: StaffData }
   | { type: "archiveStaff" | "restoreStaff"; id: string; expectedRevision: number; reason: string }
   | { type: "importStaff"; rows: { id: string; data: StaffData; source: StaffSource }[] };

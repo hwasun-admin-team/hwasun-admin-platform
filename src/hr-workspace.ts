@@ -68,7 +68,7 @@ export class HrWorkspace {
   private files: File[] = [];
   private settingsDrafts: Partial<Record<SettingsForm, SettingsDraft>> = {};
   private profileDraftRevision: number | null = null;
-  private filters = { dept: "", position: "", person: "" };
+  private filters = { dept: "", position: "" };
   private reviewNote = "";
   private pending: { id: string; command: Record<string, unknown> } | null =
     null;
@@ -93,8 +93,7 @@ export class HrWorkspace {
       ) ||
       this.files.length > 0 ||
       Object.keys(this.settingsDrafts).length > 0 ||
-      !!this.reviewNote ||
-      !!this.filters.person
+      !!this.reviewNote
     );
   }
   private newLeave(): LeaveDraft {
@@ -135,7 +134,7 @@ export class HrWorkspace {
     this.employee = "";
     this.settingsDrafts = {};
     this.profileDraftRevision = null;
-    this.filters = { dept: "", position: "", person: "" };
+    this.filters = { dept: "", position: "" };
     this.reviewNote = "";
   }
   suspend() {
@@ -293,7 +292,6 @@ export class HrWorkspace {
     if (command.type === "trip") {
       this.trip = this.newTrip();
       this.files = [];
-      this.filters.person = "";
       this.tab = "출장 관리대장";
     } else if (command.type === "leave") {
       this.leaveDraft = this.newLeave();
@@ -362,8 +360,12 @@ export class HrWorkspace {
       ? esc(value)
       : '<span class="hr-subtitle">인사정보 등록 후 자동 입력</span>';
   }
+  private tripPeriod(start: string, end: string) {
+    const placeholder = `${seoulDate().slice(0, 4)}.00.00.(요일) 00:00`;
+    return [start, end].map(value => formatHrDate(value).replace(/\. /g, ".") || placeholder).join(" ~ ");
+  }
   private range(start: string, end: string, disabled: boolean) {
-    return `<div class="hr-range">${input("start", start, "datetime-local", `aria-label="${this.mode === "leave" ? "연차" : "출장"} 시작 일시" required ${disabled ? "disabled" : ""}`)}<span>~</span>${input("end", end, "datetime-local", `aria-label="${this.mode === "leave" ? "연차" : "출장"} 종료 일시" required ${disabled ? "disabled" : ""}`)}</div><output class="hr-formatted" data-hr-period>${esc(formatHrDate(start))} ~ ${esc(formatHrDate(end))}</output>`;
+    return `<div class="hr-range">${input("start", start, "datetime-local", `aria-label="${this.mode === "leave" ? "연차" : "출장"} 시작 일시" required ${disabled ? "disabled" : ""}`)}<span>~</span>${input("end", end, "datetime-local", `aria-label="${this.mode === "leave" ? "연차" : "출장"} 종료 일시" required ${disabled ? "disabled" : ""}`)}</div><output class="hr-formatted" data-hr-period>${esc(this.mode === "trip" ? this.tripPeriod(start, end) : formatHrDate(start) + " ~ " + formatHrDate(end))}</output>`;
   }
   private leavePaper(item?: Leave) {
     const d = item ?? this.leaveDraft,
@@ -440,19 +442,31 @@ export class HrWorkspace {
   private tripForm() {
     const d = this.trip,
       dir = this.snapshot?.directory ?? [];
-    return `<div class="hr-fields"><label>소속 필터<select name="dept"><option value="">전체 소속</option>${[...new Set(dir.map((p) => p.department))].map((v) => `<option ${v === this.filters.dept ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label><label>직위 필터<select name="position"><option value="">전체 직위</option>${[...new Set(dir.map((p) => p.position))].map((v) => `<option ${v === this.filters.position ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label></div><div data-hr-people>${d.people.map((p, i) => `<div class="hr-person-row"><span>${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</span><label>여비지급 대상<select data-eligible="${i}"><option value="true" ${p.eligible ? "selected" : ""}>예</option><option value="false" ${!p.eligible ? "selected" : ""}>아니오</option></select></label><button type="button" data-remove-person="${i}">제외</button></div>`).join("")}</div><div class="hr-person-row"><label>직원 선택<select name="person"><option value="">직원을 선택하세요</option>${dir
-      .filter(
-        (p) =>
-          (!this.filters.dept || p.department === this.filters.dept) &&
-          (!this.filters.position || p.position === this.filters.position),
-      )
-      .map(
-        (p) =>
-          `<option value="${p.userId}" ${p.userId === this.filters.person ? "selected" : ""}>${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</option>`,
-      )
-      .join(
-        "",
-      )}</select></label><button type="button" data-action="add-person">직원 추가</button></div><div class="hr-fields"><label>출장내용<textarea name="content" required maxlength="2000">${esc(d.content)}</textarea></label><label>출장지<textarea name="destination" required maxlength="1000">${esc(d.destination)}</textarea></label><label>이동사항 및 출장비고<textarea name="notes" maxlength="4000">${esc(d.notes)}</textarea></label></div><label>출장 기간${this.range(d.start, d.end, false)}</label><div class="hr-attachments"><h3>첨부파일</h3><p>PDF 최대 5개 · 개별 10MB · 합계 20MB. 신청서 뒤에 첨부 원본 페이지를 합쳐 내려받습니다.</p><input type="file" name="attachments" accept="application/pdf,.pdf" multiple aria-label="출장 첨부 PDF 등록">${this.files.map((f, i) => `<div class="hr-attachment"><span>${esc(f.name)} (${(f.size / 1024).toFixed(0)}KB)</span><button type="button" data-remove-file="${i}">삭제</button></div>`).join("")}</div>`;
+    const matches = dir.filter(p => (!this.filters.dept || p.department === this.filters.dept) &&
+      (!this.filters.position || p.position === this.filters.position));
+    const filter = (name: "dept" | "position", label: string, values: string[]) =>
+      `<select name="${name}" aria-label="${label} 필터"><option value="">전체 ${label}</option>${[...new Set(values.filter(Boolean))].map(value =>
+        `<option value="${esc(value)}" ${value === this.filters[name] ? "selected" : ""}>${esc(value)}</option>`).join("")}</select>`;
+    const candidates = matches.filter(person => !d.people.some(chosen => chosen.userId === person.userId));
+    const rows = [...d.people, ...(!d.people.length || candidates.length ? [null] : [])];
+    return `<article class="hr-paper hr-trip-editor"><h2>출장 신청서</h2>
+      <div class="hr-table-scroll" tabindex="0" role="region" aria-label="출장 신청서 입력 표"><table>
+        <colgroup><col><col><col><col class="hr-trip-detail"><col class="hr-trip-period"><col class="hr-trip-detail"><col></colgroup>
+        <thead><tr><th scope="col">소속${filter("dept", "소속", dir.map(p => p.department))}</th>
+          <th scope="col">직위${filter("position", "직위", dir.map(p => p.position))}</th>
+          ${["성명", "출장내용", "출장기간", "출장지", "여비 지급 대상 여부"].map(label => `<th scope="col">${label}</th>`).join("")}</tr></thead>
+        <tbody>${rows.map((person, i) => `<tr><td>${esc(person?.department || "—")}</td><td>${esc(person?.position || "—")}</td>
+          <td>${person ? `<span>${esc(person.name)}</span><button type="button" data-remove-person="${i}" aria-label="${esc(person.name)} 제외">제외</button>` :
+            `<select name="person" aria-label="성명" ${candidates.length ? "" : "disabled"}><option value="">${!this.snapshot ? "로그인 후 선택" : candidates.length ? "성명 선택" : "선택 가능 직원 없음"}</option>${candidates.map(p =>
+              `<option value="${esc(p.userId)}">${esc(p.name)} · ${esc(p.department)} · ${esc(p.position)}</option>`).join("")}</select>`}</td>
+          ${i === 0 ? `<td rowspan="${rows.length}"><textarea name="content" aria-label="출장내용" required maxlength="2000">${esc(d.content)}</textarea></td>
+            <td rowspan="${rows.length}">${this.range(d.start, d.end, false)}</td>
+            <td rowspan="${rows.length}"><textarea name="destination" aria-label="출장지" required maxlength="1000">${esc(d.destination)}</textarea></td>` : ""}
+          <td><select aria-label="여비 지급 대상 여부${person ? " · " + esc(person.name) : ""}" ${person ? `data-eligible="${i}"` : "disabled"}>
+            <option value="true" ${person?.eligible ? "selected" : ""}>예</option>
+            <option value="false" ${person?.eligible === false ? "selected" : ""}>아니오</option></select></td></tr>`).join("")}
+          <tr><th scope="row" colspan="2">이동사항 및 출장비고</th><td colspan="5"><textarea name="notes" aria-label="이동사항 및 출장비고" maxlength="4000">${esc(d.notes)}</textarea></td></tr>
+        </tbody></table></div><p class="hr-signature">신청일: ${esc(formatHrDate(seoulDate()))}</p></article><div class="hr-attachments"><h3>첨부파일</h3><p>PDF 최대 5개 · 개별 10MB · 합계 20MB. 신청서 뒤에 첨부 원본 페이지를 합쳐 내려받습니다.</p><input type="file" name="attachments" accept="application/pdf,.pdf" multiple aria-label="출장 첨부 PDF 등록">${this.files.map((f, i) => `<div class="hr-attachment"><span>${esc(f.name)} (${(f.size / 1024).toFixed(0)}KB)</span><button type="button" data-remove-file="${i}">삭제</button></div>`).join("")}</div>`;
   }
   private tripLedger() {
     const trips = this.snapshot?.trips ?? [];
@@ -535,7 +549,7 @@ export class HrWorkspace {
         content += `<section class="hr-attachments"><h3>첨부파일</h3>${trip.attachments.map((f) => `<div class="hr-attachment"><span>${esc(f.name)}</span><button data-download="${f.id}">PDF 내려받기</button></div>`).join("") || "<p>첨부 없음</p>"}</section>`;
       content += `<div class="hr-actions"><button data-action="back">목록으로</button><button data-action="pdf">PDF 인쇄${trip ? " · 첨부 포함" : ""}</button>${item && s?.hr && item.status === "submitted" ? '<button data-action="approve" class="hr-primary">승인</button><button data-action="reject">반려</button>' : ""}</div>${item && s?.hr && item.status === "submitted" ? `<label>처리 의견 (반려 시 필수)<textarea name="reviewNote" maxlength="1000">${esc(this.reviewNote)}</textarea></label>` : ""}`;
     } else if (this.tab === "신청서") {
-      content = `<form data-form="${this.mode}">${this.mode === "leave" ? this.leavePaper() : this.tripForm() + this.tripPaper()}<div class="hr-actions"><button type="button" data-action="pdf">PDF 인쇄${this.mode === "trip" ? " · 첨부 포함" : ""}</button><button type="submit" class="hr-primary" ${!s || !this.profile().userId ? "disabled" : ""}>${this.mode === "leave" ? "결재 올리기" : "행정팀에 보내기"}</button></div></form>`;
+      content = `<form data-form="${this.mode}">${this.mode === "leave" ? this.leavePaper() : this.tripForm()}<div class="hr-actions"><button type="button" data-action="pdf">PDF 인쇄${this.mode === "trip" ? " · 첨부 포함" : ""}</button><button type="submit" class="hr-primary" ${!s || !this.profile().userId ? "disabled" : ""}>${this.mode === "leave" ? "결재 올리기" : "행정팀에 보내기"}</button></div></form>`;
     } else if (this.tab === "신청·결재 목록") content = this.leaveList();
     else if (this.tab === "연차 사용 내역 관리대장")
       content = this.leaveLedger();
@@ -614,19 +628,6 @@ export class HrWorkspace {
               case "pdf":
                 await this.pdf();
                 break;
-              case "add-person": {
-                const id =
-                    host.querySelector<HTMLSelectElement>(
-                      "[name=person]",
-                    )?.value,
-                  p = this.snapshot?.directory.find((p) => p.userId === id);
-                if (p && !this.trip.people.some((v) => v.userId === id)) {
-                  this.trip.people.push({ ...p, eligible: true });
-                  this.filters.person = "";
-                  this.draw();
-                }
-                break;
-              }
               case "approve":
               case "reject": {
                 const l = this.currentLeave();
@@ -765,7 +766,11 @@ export class HrWorkspace {
           });
         if (name === "person")
           field.onchange = () => {
-            this.filters.person = field.value;
+            const person = this.snapshot?.directory.find(p => p.userId === field.value);
+            if (!person || this.trip.people.some(p => p.userId === person.userId)) return;
+            this.trip.people.push({ ...person, eligible: true });
+            this.draw();
+            this.host?.querySelector<HTMLSelectElement>(`[data-eligible="${this.trip.people.length - 1}"]`)?.focus();
           };
         if (
           [
@@ -808,30 +813,9 @@ export class HrWorkspace {
           };
         if (name === "dept" || name === "position")
           field.onchange = () => {
-            const dept =
-                host.querySelector<HTMLSelectElement>("[name=dept]")?.value,
-              pos =
-                host.querySelector<HTMLSelectElement>("[name=position]")?.value,
-              select = host.querySelector<HTMLSelectElement>("[name=person]");
-            this.filters = {
-              dept: dept ?? "",
-              position: pos ?? "",
-              person: "",
-            };
-            if (select)
-              select.innerHTML =
-                '<option value="">직원을 선택하세요</option>' +
-                (this.snapshot?.directory ?? [])
-                  .filter(
-                    (p) =>
-                      (!dept || p.department === dept) &&
-                      (!pos || p.position === pos),
-                  )
-                  .map(
-                    (p) =>
-                      `<option value="${p.userId}">${esc(p.department)} · ${esc(p.position)} · ${esc(p.name)}</option>`,
-                  )
-                  .join("");
+            this.filters[name] = field.value;
+            this.draw();
+            this.host?.querySelector<HTMLSelectElement>(`[name="${name}"]`)?.focus();
           };
         if (name === "attachments")
           field.onchange = () =>
@@ -906,8 +890,8 @@ export class HrWorkspace {
   }
   private updatePreview() {
     if (this.mode === "trip") {
-      const paper = this.host?.querySelector(".hr-paper");
-      if (paper) paper.outerHTML = this.tripPaper();
+      const period = this.host?.querySelector("[data-hr-period]");
+      if (period) period.textContent = this.tripPeriod(this.trip.start, this.trip.end);
       return;
     }
     const d = this.leaveDraft;

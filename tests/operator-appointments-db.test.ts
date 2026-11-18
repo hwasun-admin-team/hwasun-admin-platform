@@ -51,6 +51,13 @@ beforeAll(async()=>{
  await db.exec("reset role;");
  expect((await actor<{r:any}>(owner,"select public.portal_leave_read_v2($1,$2) r",[project,owner])).rows[0].r).toMatchObject({canManage:true});
  await expect(leaveCommand()).resolves.toBeDefined();
+ await db.exec("set role operator_fixture_migrator;");
+ await db.exec(migration("staff_directory"));
+ await db.exec(migration("leave_directory_applicant"));
+ await db.exec(migration("leave_sheet_range"));
+ await db.exec(migration("leave_sheet_totals"));
+ await db.exec(migration("staff_account_link"));
+ await db.exec("reset role;");
 },60000);
 afterAll(async()=>{await db?.close();});
 beforeEach(async()=>{
@@ -183,4 +190,64 @@ it("blocks module-role drift and acknowledges an exact self-revocation replay",a
  await expect(read(owner)).rejects.toMatchObject({code:"42501"});expect(await command(body,owner,id)).toEqual(receipt);
  await expect(command(appoint(owner,1,1),owner)).rejects.toMatchObject({code:"42501"});
  expect((await read(staff)).operators).toHaveLength(1);
+});
+
+it("projects only a unique confirmed staff email and refreshes the same roster record when saving", async () => {
+  const email = "synthetic-writer@example.invalid";
+  const person = { displayName: "Synthetic applicant", affiliation: "Synthetic department", jobTitle: "Synthetic position", hiredOn: "2024-01-02" };
+  const directory = async (number: string, mail: string, pid = project) => {
+    const data = { employeeNumber: number, name: person.displayName, department: person.affiliation,
+      position: person.jobTitle, hireDate: person.hiredOn, email: mail, phone: "", notes: "", status: "unknown" };
+    await db.query("insert into public.portal_staff_directory_records(project_id,id,employee_number,data,updated_by) values($1,$2,$3,$4,$5)",[pid,randomUUID(),number,JSON.stringify(data),owner]);
+  };
+  const get = async (who = writer, pid = project, version = 3) =>
+    (await actor<{r: any}>(who,`select public.portal_leave_read_v${version}($1,$2) r`,[pid,who])).rows[0].r;
+  const id = randomUUID();
+  const save = (expectedRevision: number, op = randomUUID()) => actor<{r: any}>(writer,"select public.portal_leave_command_v3($1,$2,$3,$4) r",
+    [project,writer,op,JSON.stringify({type:"saveRequest",id,expectedRevision,form:{kind:"sick",reason:"Synthetic reason",contact:"",startTime:"09:00",endTime:"10:00",appliedOn:"2026-11-18",grantId:null},
+      allocations:[{date:"2026-12-01",startTime:"09:00",endTime:"10:00",units:0.5}]})]);
+  await directory("001", email.toUpperCase());
+  await directory("002", email, other);
+  expect((await get()).directoryApplicant).toEqual(person);
+  expect((await get()).profiles).toEqual([]);
+  expect((await get(owner)).directoryApplicant).toBe(null);
+  expect(await get(writer,project,2)).not.toHaveProperty("directoryApplicant");
+  await expect(get(writer, other)).rejects.toMatchObject({code:"42501"});
+  await expect(actor(writer,"select * from public.portal_staff_directory_records")).rejects.toMatchObject({code:"42501"});
+  const op = randomUUID(), saved = (await save(0,op)).rows[0].r;
+  expect(saved.requests[0].applicant).toEqual(person);
+  expect(saved.profiles[0].verified).toBe(false);
+  expect((await save(0,op)).rows[0].r.requests[0].revision).toBe(1);
+  await db.query(`update public.portal_staff_directory_records set data=jsonb_set(data,'{department}','"Revised team"') where employee_number='001'`);
+  expect((await get()).directoryApplicant.affiliation).toBe("Revised team");
+  expect((await get()).requests[0].applicant.affiliation).toBe(person.affiliation);
+  expect((await save(1)).rows[0].r.requests[0].applicant.affiliation).toBe("Revised team");
+  await directory("003", email);
+  expect((await get()).directoryApplicant.displayName).toBe("");
+  await expect(save(2)).rejects.toMatchObject({code:"22023"});
+  await db.query("update public.portal_staff_directory_records set archived_at=now() where employee_number='001'");
+  await expect(save(2)).rejects.toMatchObject({code:"22023"}); // Different record with the old email.
+  await db.query("update auth.users set email_confirmed_at=null where id=$1",[writer]);
+  expect((await get()).directoryApplicant.displayName).toBe("");
+});
+
+it("lets HR explicitly connect a verified internal account without matching emails or assigning roles", async () => {
+ await db.query("insert into public.portal_hr_roles values($1,$2,true,true)",[project,owner]);
+ const id = randomUUID(), second = randomUUID(), op = randomUUID();
+ for (const [recordId, number] of [[id, "LINK-1"], [second, "LINK-2"]]) {
+  const data = {employeeNumber:number,name:"Synthetic linked employee",department:"Synthetic team",position:"Synthetic position",hireDate:"2024-01-02",email:"",phone:"",notes:"",status:"active"};
+  await db.query("insert into public.portal_staff_directory_records(project_id,id,employee_number,data,updated_by) values($1,$2,$3,$4,$5)",[project,recordId,number,JSON.stringify(data),owner]);
+ }
+ const link = (who:string, accountUserId:string, requestId = randomUUID(), recordId = id) =>
+  actor(who,"select public.portal_staff_directory_command($1,$2,$3,$4) r",[project,who,requestId,JSON.stringify({type:"linkStaffAccount",id:recordId,expectedRevision:1,accountUserId})]);
+ await expect(link(writer,writer)).rejects.toMatchObject({code:"42501"});
+ await expect(link(owner,outsider)).rejects.toMatchObject({code:"22023"});
+ const saved = await link(owner,writer,op);
+ expect(await link(owner,writer,op)).toEqual(saved);
+ await expect(link(owner,writer,randomUUID(),second)).rejects.toMatchObject({code:"23505"});
+ const roster = (await actor<{r:any}>(owner,"select public.portal_staff_directory_read($1,$2) r",[project,owner])).rows[0].r;
+ expect(roster.staff.find((row:any) => row.id === id)).toMatchObject({accountUserId:writer,revision:2});
+ const sheet = (await actor<{r:any}>(writer,"select public.portal_leave_read_v3($1,$2) r",[project,writer])).rows[0].r;
+ expect(sheet.directoryApplicant).toMatchObject({displayName:"Synthetic linked employee",affiliation:"Synthetic team"});
+ expect(sheet.canManage).toBe(false);
 });
