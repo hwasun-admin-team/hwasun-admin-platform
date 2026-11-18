@@ -1,5 +1,5 @@
 import { validateDutyPlan, type DutyPlan, type DutyWorkType } from "./staff-duty-model";
-import { dutyDateAdd, dutyScheduleLabel, listDutyOccurrences } from "./staff-duty-progress";
+import { dutyDateAdd, dutyWorkDatesLabel, listDutyOccurrences } from "./staff-duty-progress";
 
 export type DutyAgendaDays = 7 | 14 | 30;
 export type DutyAgendaState = "overdue" | "scheduled" | "in-progress" | "upcoming" | "unscheduled";
@@ -103,6 +103,7 @@ export function buildDutyAgenda(input: DutyPlan, options: DutyAgendaOptions): Du
       } else continue;
       const child = unit.itemId === null ? null : task.checklist.find(item => item.id === unit.itemId)!;
       const schedule = child?.schedule ?? task.schedule;
+      const extraDates = child?.schedule ? child.extraDates : [...(task.extraDates ?? []), ...(child?.extraDates ?? [])];
       agenda[group].push({ key: JSON.stringify([occurrence.key, unit.itemId]), occurrenceKey: occurrence.key,
         taskId: task.id, taskTitle: task.title, itemId: unit.itemId, title: unit.title,
         roleId: occurrence.roleId, roleTitle: occurrence.roleTitle, domainId: occurrence.domainId, workType: unit.workType,
@@ -110,7 +111,7 @@ export function buildDutyAgenda(input: DutyPlan, options: DutyAgendaOptions): Du
         nextWorkDate: workDates.find(date => date >= referenceDate) ?? null,
         dueDate: unit.dueDate, cycleDueDate: occurrence.dueDate, visibleFrom: unit.visibleFrom,
         canComplete: unit.visibleFrom <= referenceDate, done: unit.done, changedAt: unit.changedAt,
-        inheritsSchedule: child !== null && child.schedule === null, scheduleLabel: dutyScheduleLabel(schedule),
+        inheritsSchedule: child !== null && child.schedule === null, scheduleLabel: dutyWorkDatesLabel(schedule, workDates, extraDates),
         scheduledOnReferenceDate, state });
     }
   }

@@ -1,0 +1,20 @@
+.dc-duty-popup { box-sizing: border-box; width: min(32rem, calc(100% - 1.5rem)); max-height: min(80dvh, 42rem); padding: 0; border: 1px solid #b4cfc2; border-radius: .8rem; background: #fff; color: #173e3c; overflow: auto; }
+.dc-duty-popup::backdrop { background: rgb(16 40 43 / 46%); }
+.dc-duty-popup > header { display: flex; align-items: start; gap: 1rem; justify-content: space-between; padding: 1rem 1.1rem .7rem; background: #eef6f1; }
+.dc-duty-popup h2 { margin: 0; font-size: 1.18rem; overflow-wrap: anywhere; }
+.dc-duty-popup button, .dc-duty-popup textarea { font: inherit; }
+.dc-duty-popup button { border: 1px solid #a2c4b2; border-radius: .4rem; background: white; color: #165e4d; min-height: 2.5rem; padding: .35rem .7rem; cursor: pointer; }
+.dc-duty-popup button:disabled { opacity: .55; cursor: default; }
+.dc-popup-body { padding: .75rem 1.1rem 1rem; }
+.dc-popup-body h3 { font-size: .95rem; margin: .75rem 0 .4rem; }
+.dc-popup-body p, .dc-popup-body ul { margin: .35rem 0; line-height: 1.55; overflow-wrap: anywhere; }
+.dc-popup-body ul { padding-left: 1.3rem; white-space: pre-wrap; }
+.dc-popup-body [hidden], .dc-popup-body p:empty { display: none; }
+.dc-popup-parent, .dc-popup-meta { color: #48665e; }
+.dc-popup-check { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; font-weight: 650; }
+.dc-popup-check input { width: 1.1rem; height: 1.1rem; }
+.dc-popup-body section { border-top: 1px solid #dce7e1; margin: .7rem 0; }
+.dc-popup-body textarea { display: block; width: 100%; box-sizing: border-box; padding: .5rem; margin: .35rem 0; border: 1px solid #a2c4b2; border-radius: .4rem; }
+.dc-popup-tip-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.dc-popup-body [data-popup-message] { color: #8b3e22; }
+.dc-duty-popup :focus-visible { outline: 2px solid #206f61; outline-offset: 2px; }
