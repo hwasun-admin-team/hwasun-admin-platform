@@ -42,6 +42,7 @@ type Session = {
   startupTimer: ReturnType<typeof setTimeout> | null;
   cleanup: (() => void)[];
   accepted: boolean;
+  missedFrames: number;
 };
 
 const stopTracks = (stream: MediaStream | null) => {
@@ -101,7 +102,7 @@ export class InventoryQrCamera {
     if (this.disposed) throw new InventoryQrCameraError("disposed", "닫힌 카메라입니다. 스캔 화면을 다시 열어 주세요.");
     let cancel!: () => void;
     const cancelled = new Promise<null>(resolve => { cancel = () => resolve(null); });
-    const session: Session = { video, onDecoded, onStatus, cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], accepted: false };
+    const session: Session = { video, onDecoded, onStatus, cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], accepted: false, missedFrames: 0 };
     this.session = session;
     this.notify(session, { phase: "starting", message: "카메라 권한과 연결을 확인합니다." });
     try {
@@ -207,9 +208,17 @@ export class InventoryQrCamera {
       const { video, canvas, context, decoder } = session;
       if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && canvas && context && decoder) {
         const scale = Math.min(1, 640 / video.videoWidth, 480 / video.videoHeight);
-        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const width = Math.max(1, Math.round(video.videoWidth * scale));
+        const height = Math.max(1, Math.round(video.videoHeight * scale));
+        // After two misses, try the next frame a quarter-turn clockwise. Some
+        // rack QRs resolve in this orientation. Keep one decode per timer tick.
+        const rotate = session.missedFrames === 2;
+        const frameWidth = rotate ? height : width, frameHeight = rotate ? width : height;
+        if (canvas.width !== frameWidth) canvas.width = frameWidth;
+        if (canvas.height !== frameHeight) canvas.height = frameHeight;
+        if (rotate) context.setTransform(0, 1, -1, 0, height, 0);
+        else context.setTransform(1, 0, 0, 1, 0, 0);
+        context.drawImage(video, 0, 0, width, height);
         const value = await decoder.decode(canvas);
         if (!this.current(session)) return;
         if (typeof value === "string" && value.trim() && value.length <= 8192 && !session.accepted) {
@@ -219,6 +228,7 @@ export class InventoryQrCamera {
           catch { this.notify(session, { phase: "error", code: "decode", message: "코드 확인 결과를 처리하지 못했습니다. 다시 스캔해 주세요." }); }
           return;
         }
+        session.missedFrames = rotate ? 0 : session.missedFrames + 1;
       }
       if (this.current(session)) {
         const delay = Math.max(200, Math.min(1000, this.options.frameDelayMs ?? 250));
