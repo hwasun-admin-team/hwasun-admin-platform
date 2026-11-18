@@ -1,7 +1,7 @@
 import { seoulToday } from "./directory-presentation";
 import { dutyCycleTiming } from "./staff-duty-card-timing";
 import { isDutyHandoffManager, validateDutyPlan, type DutyHandoff, type DutyPlan } from "./staff-duty-model";
-import { currentHandoffLeaf, dutyDateAdd, dutyHandoffLeaf, listDutyOccurrences } from "./staff-duty-progress";
+import { currentHandoffLeaf, dutyDateAdd, dutyHandoffLeaf, listDutyOccurrences, matchesDutyHandoffDates } from "./staff-duty-progress";
 
 export { isDutyHandoffManager } from "./staff-duty-model";
 export type { DutyHandoff } from "./staff-duty-model";
@@ -65,10 +65,18 @@ export function proposeDutyHandoff(input: DutyPlan, proposal: DutyHandoffProposa
     if (!sameProposal(replay, proposal)) throw new Error("같은 인계 요청 번호에 다른 내용이 있습니다.");
     return plan;
   }
-  if (requests.some(row => !row.assignmentEnded && row.status !== "rejected" && sameProposal(row, proposal))) return plan;
-  activeBeforeEnd(proposal.endDate, at, referenceDate);
   const candidate = listDutyHandoffCandidates(plan, owner.id, proposal.startDate, proposal.endDate)
     .find(unit => unit.occurrenceKey === proposal.occurrenceKey && unit.itemId === proposal.itemId);
+  if (candidate) {
+    // Changes to days within a recurring cycle retain its key. Retire only old
+    // snapshots of this leaf so the owner can propose the updated dates.
+    for (const row of requests) {
+      if (row.status !== "rejected" && row.occurrenceKey === candidate.occurrenceKey && row.itemId === candidate.itemId &&
+        !matchesDutyHandoffDates(row, candidate.workDates, candidate.dueDate)) row.assignmentEnded = true;
+    }
+  }
+  if (requests.some(row => !row.assignmentEnded && row.status !== "rejected" && sameProposal(row, proposal))) return plan;
+  activeBeforeEnd(proposal.endDate, at, referenceDate);
   if (!candidate) throw new Error("휴가 기간과 겹치는 원 담당의 미완료 세부업무나 상시 업무를 선택해 주세요.");
   if (requests.some(row => !row.assignmentEnded && row.status === "approved" && row.occurrenceKey === candidate.occurrenceKey && row.itemId === candidate.itemId &&
     row.startDate <= proposal.endDate && row.endDate >= proposal.startDate)) throw new Error("같은 업무와 기간에 이미 승인된 인계가 있습니다.");

@@ -165,13 +165,17 @@ export function dutyHandoffLeaf(occurrence: DutyOccurrence, itemId: string | nul
   if (unit.workDates.length ? unit.workDates.some(date => date >= start && date <= end) : occurrence.periodKey.endsWith(":standing")) return unit;
 }
 
+export function matchesDutyHandoffDates(row: DutyHandoff, workDates: readonly string[], dueDate: string | null) {
+  return row.dueDate === dueDate && row.workDates.length === workDates.length &&
+    workDates.every((date, index) => date === row.workDates[index]);
+}
+
 export function currentHandoffLeaf(plan: DutyPlan, row: DutyHandoff, occurrence: DutyOccurrence | undefined) {
   const task = plan.tasks.find(task => task.id === row.taskId);
   const unit = !row.assignmentEnded && occurrence?.key === row.occurrenceKey && task?.roleId === row.ownerRoleId
     ? dutyHandoffLeaf(occurrence, row.itemId, row.startDate, row.endDate) : undefined;
   const due = task && unit ? dutyCycleTiming(task, row.itemId, unit.workDates, unit.dueDate)?.dueDate ?? null : null;
-  if (!unit || due !== row.dueDate || unit.workDates.length !== row.workDates.length ||
-    !unit.workDates.every((date, index) => date === row.workDates[index])) throw new Error("담당이나 회차의 작업일이 변경됐습니다. 현재 업무에서 다시 인계를 제안해 주세요.");
+  if (!unit || !matchesDutyHandoffDates(row, unit.workDates, due)) throw new Error("담당이나 회차의 작업일이 변경됐습니다. 현재 업무에서 다시 인계를 제안해 주세요.");
   return unit;
 }
 
