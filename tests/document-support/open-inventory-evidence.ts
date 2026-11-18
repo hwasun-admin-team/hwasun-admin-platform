@@ -1,0 +1,17 @@
+import { expect, type Page } from "@playwright/test";
+
+export async function openInventoryEvidence(page: Page) {
+  await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
+  await page.route("**/inventory-evidence-harness", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><html lang='ko'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>합성 입고 증빙 검사</title></head><body style='margin:12px'></body></html>" }));
+  await page.goto("/inventory-evidence-harness");
+  await page.evaluate(async () => {
+    const path = "/tests/document-support/inventory-evidence-harness.ts";
+    const { mountInventoryEvidenceHarness } = await import(/* @vite-ignore */ path);
+    mountInventoryEvidenceHarness();
+  });
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-stock");
+  await page.locator("#si-tab-receive").click();
+  await expect(page.locator("#si-evidence-dropzone")).toBeVisible();
+  await expect(page.locator("#oi-purchase-form")).toBeHidden();
+}

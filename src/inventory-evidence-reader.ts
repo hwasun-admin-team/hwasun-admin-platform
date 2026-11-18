@@ -1,10 +1,11 @@
 import { inventoryPdfTables, inventoryPdfRows, type EvidencePdfToken, type EvidencePdfPage } from "./inventory-evidence-pdf";
-import type { ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
+import type { ReceiptDraft, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { adaptReceiptDraft, inventoryReceiptLimits, type InventoryReceiptPreview } from "./inventory-receipt";
 import { parseInventoryEvidenceTables, parseInventoryEvidenceText } from "./inventory-evidence-parser";
 import { readInventoryWorkbook } from "./inventory-evidence-workbook";
 import { decodeFoundationText } from "./foundation-csv-preview";
-import { receiptOCRLimits } from "./receipt-ocr";
+import { assessReceiptPreview } from "./receipt-review-quality";
+import { receiptOCRLimits, type BrowserReceiptOCR, type ReceiptImageRegion } from "./receipt-ocr";
 import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.mjs?url";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 
@@ -50,6 +51,25 @@ async function readPdf(file: File, progress: (value: ReceiptOCRProgress) => void
   finally { signal?.removeEventListener("abort", stop); if (loading) await loading.destroy().catch(() => {}); }
 }
 
+function previewFromRecognition(recognized: ReceiptDraft, filename: string, page?: number): InventoryReceiptPreview {
+  const preview = recognized.rawText.trim()
+    ? parseInventoryEvidenceText(recognized.rawText, { filename, page, format: "receipt" })
+    : adaptReceiptDraft(recognized);
+  preview.ocrReview = assessReceiptPreview(preview);
+  return preview;
+}
+
+export type InventoryEvidenceRegionReader = (file: File, region: ReceiptImageRegion, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<InventoryReceiptPreview>;
+export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recognizeRegion">): InventoryEvidenceRegionReader {
+  return async (file, region, progress, signal) => {
+    const recognized = await ocr.recognizeRegion(file, region, progress, signal);
+    check(signal);
+    const preview = previewFromRecognition(recognized, file.name, region.page);
+    if (!preview.lines.length) throw new Error("선택한 영역에서 품목을 찾지 못했습니다. 품명과 숫자 열이 함께 보이도록 범위를 조정하세요.");
+    return preview;
+  };
+}
+
 /** All extraction stays in this window. Parsing is a proposal, never a stock write. */
 export function createInventoryEvidenceReader(ocr: ReceiptOCRService): InventoryEvidenceReader {
   const read: InventoryEvidenceReader = async (file, progress, signal) => {
@@ -68,14 +88,16 @@ export function createInventoryEvidenceReader(ocr: ReceiptOCRService): Inventory
       const document = await readPdf(file, progress, signal); check(signal);
       const tables = inventoryPdfTables(document.pages);
       if (tables) preview = parseInventoryEvidenceTables(tables, { filename: file.name, format: "coupang" });
-      else if (document.pages.every(page => page.tokens.map(t => t.text).join("").length >= 80)) preview = parseInventoryEvidenceText(document.text, { filename: file.name });
-      else {
+      else if (document.pages.every(page => page.tokens.map(t => t.text).join("").length >= 80)) {
+        preview = parseInventoryEvidenceText(document.text, { filename: file.name });
+        if (preview.evidence?.format === "receipt") preview.ocrReview = assessReceiptPreview(preview);
+      } else {
         const recognized = await ocr.recognize(file, progress, signal); check(signal);
-        preview = parseInventoryEvidenceText(recognized.rawText, { filename: file.name, format: "receipt" });
+        preview = previewFromRecognition(recognized, file.name);
       }
     } else if (["png", "jpg", "jpeg", "webp"].includes(extension ?? "")) {
       const recognized = await ocr.recognize(file, progress, signal); check(signal);
-      preview = recognized.rawText.trim() ? parseInventoryEvidenceText(recognized.rawText, { filename: file.name, format: "receipt" }) : adaptReceiptDraft(recognized);
+      preview = previewFromRecognition(recognized, file.name);
     } else if (extension === "tsv") throw new Error("TSV 파일은 표 붙여 넣기를 사용하거나 Excel에서 CSV로 저장한 뒤 올려 주세요.");
     else throw new Error("PDF·XLSX·CSV·JPG·PNG·WebP를 선택하세요. XLS·XLSM은 Excel에서 XLSX로 저장한 뒤 올려 주세요.");
     check(signal);
