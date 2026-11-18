@@ -1,4 +1,4 @@
-import { createReadStream, readdirSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { defineConfig, type Plugin } from "vite";
@@ -50,7 +50,19 @@ function pdfAssets(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [pdfAssets()],
+  plugins: [pdfAssets(), {
+    name: "local-office-assets",
+    configureServer(server) {
+      if (server.config.server.host !== "127.0.0.1") return;
+      const seal = join(server.config.root, "..", ".pdf", "local-official-seal.png");
+      server.middlewares.use("/local-office/seal.png", (request, response, next) => {
+        if (request.method !== "GET" || !existsSync(seal)) return next();
+        response.setHeader("Content-Type", "image/png");
+        response.setHeader("Cache-Control", "no-store");
+        createReadStream(seal).pipe(response);
+      });
+    },
+  }],
   // The document engine/viewer load lazily. Prebundle both matching modules so
   // their first request cannot invalidate an already-served dependency graph.
   optimizeDeps: { include: ["pdfjs-dist/legacy/build/pdf.mjs", "pdfjs-dist/legacy/web/pdf_viewer.mjs"] },
