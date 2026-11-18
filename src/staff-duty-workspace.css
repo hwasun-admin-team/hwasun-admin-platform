@@ -222,12 +222,12 @@
 .duty-planner .work-secondary { color:#705298; background:#f0eafa; }
 .duty-planner .work-unclassified { color:#687b75; background:#edf1f0; }
 .duty-planner .dp-schedule-badge { color:#6b7f70; background:#f3f6ef; }
-.duty-planner .dp-card[data-work-type=primary] { border-left-color:#438d6b; border-left-width:4px; }
-.duty-planner .dp-card[data-work-type=secondary] { border-left-color:#9874b4; border-left-width:4px; }
+.duty-planner .dp-card[data-work-type=primary] { border-left-color:#34795b; border-left-width:4px; }
+.duty-planner .dp-card[data-work-type=secondary] { border-left:5px double #78578e; }
 .duty-planner .dp-work-legend { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:12px 0; color:#758879; font-size:11px; }
 .duty-planner .dp-work-legend-item { padding:2px 6px; border-left:4px solid; border-radius:3px; background:transparent; }
-.duty-planner .dp-work-legend-item.work-primary { border-left-color:#438d6b; }
-.duty-planner .dp-work-legend-item.work-secondary { border-left-color:#9874b4; }
+.duty-planner .dp-work-legend-item.work-primary { border-left-color:#34795b; }
+.duty-planner .dp-work-legend-item.work-secondary { border-left:5px double #78578e; }
 .duty-planner .dp-role-heading button.dp-role-status { display:block; min-height:24px; margin-top:5px; padding:3px 5px; border:1px solid #cbdfd0; background:#fff; font-size:10px; font-weight:500; }
 .duty-planner .dp-view-tabs { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:20px; padding-bottom:12px; border-bottom:1px solid #d4e2dc; }
 .duty-planner .dp-view-tabs button { min-height:40px; padding:8px 15px; border:1px solid #bdd2c5; border-radius:7px; background:#fff; color:#426956; }
@@ -328,3 +328,5 @@
 .duty-planner #dp-filter-reset:disabled { color:#8b9888; border-color:#e0e7dd; background:#f5f8f2; cursor:default; }
 .duty-planner #dp-filter-reset:focus-visible { outline:3px solid #356794; outline-offset:2px; }
 @media(max-width:760px) { .duty-planner .dp-filter-summary-bar { align-items:flex-start; flex-wrap:wrap; gap:8px; }.duty-planner #dp-filter-summary { flex-basis:100%; }.duty-planner #dp-filter-reset { margin-left:auto; min-height:36px; } }
+.duty-planner .dp-card-child[data-work-type=primary], .duty-status .ds-child-checklist li[data-work-type=primary] { padding-inline-start:6px; border-inline-start:4px solid #34795b; }
+.duty-planner .dp-card-child[data-work-type=secondary], .duty-status .ds-child-checklist li[data-work-type=secondary] { padding-inline-start:6px; border-inline-start:5px double #78578e; }

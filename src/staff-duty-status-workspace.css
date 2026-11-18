@@ -119,3 +119,10 @@
 .duty-status .ds-instruction-actions button { font-size:10px; }
 @media(max-width:800px) { .duty-status .ds-instruction-row { grid-template-columns:minmax(0,1fr); gap:10px; }.duty-status .ds-instruction-progress { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }.duty-status .ds-instruction-actions { display:flex; flex-wrap:wrap; } }
 @media(max-width:600px) { .duty-status .ds-heading { align-items:flex-start; flex-direction:column; gap:10px; }.duty-status .ds-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }.duty-status .ds-controls { gap:8px; }.duty-status .ds-role-tabs button { flex:1 1 100px; font-size:11px; }.duty-status .ds-row { grid-template-columns:minmax(0,1fr); }.duty-status .ds-actions { justify-content:flex-end; }.duty-status .ds-toolbar>label { flex-basis:100%; }.duty-status .ds-child-checklist { margin-left:0; } }
+
+.duty-status .ds-row[data-work-type=primary] { border-inline-start:4px solid #34795b; }
+.duty-status .ds-row[data-work-type=secondary] { border-inline-start:5px double #78578e; }
+.ds-instructions h3 small { margin-inline-start:8px; font-size:12px; color:#54675e; }
+.duty-status .ds-inbox-check { display:inline-flex; flex-direction:row; align-items:center; gap:6px; }
+.duty-status .ds-inbox-check input { width:18px; height:18px; min-height:18px; margin:0; }
+.ds-instructions details summary { cursor:pointer; }

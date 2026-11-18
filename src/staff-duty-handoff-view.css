@@ -1,0 +1,43 @@
+.dh-workspace { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--ds-line); border-radius: 9px; background: #fff; }
+.dh-workspace :is(h3,h4,p) { margin: 0; }
+.dh-workspace h3, .dh-workspace > details > summary { font-size: 16px; font-weight: 700; }
+.dh-workspace h3 small { margin-left: 5px; font-size: 12px; font-weight: normal; color: #526e63; }
+.dh-workspace h4 { margin: 14px 0 5px; }
+.dh-workspace summary { cursor: pointer; padding-block: 4px; }
+.dh-workspace .dh-empty, .dh-workspace .dh-hint, .dh-workspace .dh-history, .dh-workspace .dh-record > small { color: #49655b; font-size: 12px; }
+.dh-workspace .dh-hint:empty, .dh-workspace .dh-notice:empty { display: none; }
+.dh-workspace .dh-notice { padding-block: 6px; color: #196248; }
+.dh-workspace .dh-notice.is-error { color: #933728; font-weight: 600; }
+.dh-workspace .dh-bar, .dh-workspace .dh-actions, .dh-workspace .dh-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dh-workspace .dh-bar { justify-content: space-between; margin-bottom: 6px; }
+.dh-workspace .dh-form { margin-block: 10px; }
+.dh-workspace fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid #cfdfd4; border-radius: 7px; background: #f6faf7; }
+.dh-workspace legend { color: #295947; font-size: 14px; font-weight: 700; padding: 0 4px; }
+.dh-workspace .dh-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px 12px; margin-bottom: 10px; }
+.dh-workspace .dh-fields label { display: grid; gap: 3px; min-width: 0; font-size: 13px; }
+.dh-workspace .dh-wide { grid-column: 1 / -1; }
+.dh-workspace :is(select, textarea, input) { min-width: 0; max-width: 100%; min-height: 40px; border: 1px solid #b9cec2; border-radius: 6px; background: white; color: #173f37; font: inherit; }
+.dh-workspace :is(input, select) { padding: 5px 8px; }
+.dh-workspace .dh-fields .dh-tip-choice { display: flex; align-items: center; gap: 7px; min-height: 36px; }
+.dh-workspace .dh-tip-choice input { padding: 0; width: 17px; height: 17px; min-height: 0; flex: none; }
+.dh-workspace textarea { width: 100%; padding: 7px 9px; resize: vertical; }
+.dh-workspace .dh-primary { background: #216a56; color: white; border-color: #216a56; }
+.dh-workspace .dh-primary:hover:not(:disabled) { background: #165440; color: white; }
+.dh-workspace .dh-records { display: grid; gap: 7px; list-style: none; margin: 8px 0 12px; padding: 0; }
+.dh-workspace .dh-record { min-width: 0; padding: 10px 12px; border: 1px solid #d3e1d8; border-radius: 7px; overflow-wrap: anywhere; }
+.dh-workspace .dh-title strong { font-size: 15px; }
+.dh-workspace .dh-state { padding: 1px 6px; border-radius: 4px; background: #f1f4f2; font-size: 11px; }
+.dh-workspace .dh-state[data-state=pending] { background: #fff1d5; color: #6c4c13; }
+.dh-workspace .dh-state[data-state=approved] { background: #e3f3ea; color: #245a42; }
+.dh-workspace .dh-route { margin-top: 5px; font-size: 13px; font-weight: 600; }
+.dh-workspace dl { display: flex; flex-wrap: wrap; gap: 3px 15px; margin: 5px 0; font-size: 12px; }
+.dh-workspace dl div { display: flex; flex-wrap: wrap; gap: 5px; }
+.dh-workspace dt { color: #4f6d5e; }
+.dh-workspace dd { margin: 0; }
+.dh-workspace .dh-instructions { white-space: pre-wrap; font-size: 14px; }
+.dh-workspace .dh-actions, .dh-workspace .dh-history { margin-top: 6px; }
+@media (max-width: 550px) {
+  .dh-workspace { padding: 9px; }
+  .dh-workspace .dh-fields { grid-template-columns: minmax(0,1fr); }
+  .dh-workspace .dh-actions button { min-height: 44px; }
+}
