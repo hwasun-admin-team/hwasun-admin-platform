@@ -61,3 +61,44 @@ it("validates lifecycle three-way versions, explicit reasons and restored state"
   expect(parseLifecycleSnapshot(lifecycleSnapshot(), project).records).toEqual([]);
   expect(() => parseLifecycleSnapshot(lifecycleSnapshot(otherProject), project)).toThrow();
 });
+
+it("distinguishes verified requests, manual instructor links, and legacy projections", () => {
+  const legacy = admin(), manual = { ...legacy.requests[0], signupKind: "instructor", source: "manual" };
+  const staff = { ...manual, id: learner, signupKind: "staff", source: "verified_signup", candidateIds: [] };
+  const wire = { ...legacy, requests: [manual, staff] };
+  const parsed = parseAccessAdmin(wire, project, true);
+  expect(parsed.supportsVerifiedSignups).toBe(true);
+  expect(parsed.requests).toEqual(wire.requests);
+  expect(parseAccessAdmin(legacy, project).supportsVerifiedSignups).toBeUndefined();
+  expect(() => parseAccessAdmin(wire, project)).toThrow();
+  expect(() => parseAccessAdmin(legacy, project, true)).toThrow();
+  expect(() => parseAccessAdmin({ ...wire, requests: [{ ...staff, candidateIds: [person] }] }, project, true)).toThrow();
+  const { userId: _user, email: _email, candidateIds: _candidates, ...own } = staff;
+  expect(parseAccessEntry({ ...entry(), requests: [own] }, actor, true).requests[0]).toEqual(own);
+  for (const row of [{ ...own, signupKind: "operator" }, { ...own, source: "unknown" }, { ...own, email: "" }]) {
+    expect(() => parseAccessEntry({ ...entry(), requests: [row] }, actor, true)).toThrow();
+  }
+});
+
+it("validates explicit signup and binds the original applicant or decision to its receipt", () => {
+  const raw = { type: "requestSignup", institutionCode: "synthetic-institution", name: " 합성 담당 ", phone: "+82 10-0000-0000", kind: "staff" };
+  const apply = parseAccessCommand(raw);
+  expect(apply).toMatchObject({ name: "합성 담당", phone: "01000000000", kind: "staff" });
+  expect(parseAccessReceipt(accessReceipt(apply), apply, request, null)).toMatchObject({ revision: 1 });
+  expect(() => parseAccessReceipt({ ...accessReceipt(apply), revision: 2 }, apply, request, null)).toThrow();
+  for (const invalid of [{ ...raw, permissions: {} }, { ...raw, kind: "operator" }, { ...raw, name: "a\nb" }]) {
+    expect(() => parseAccessCommand(invalid)).toThrow();
+  }
+  const approval = { type: "approveSignup", requestId: learner, expectedRevision: 1, preset: "education", instructorId: null, expectedInstructorRevision: null, expectedAccountRevision: 0 };
+  for (const preset of ["education", "admin", "volunteer"]) expect(parseAccessCommand({ ...approval, preset })).toEqual({ ...approval, preset });
+  const confirmed = parseAccessCommand({ ...approval, preset: "instructor", instructorId: person, expectedInstructorRevision: 5 });
+  expect(parseAccessReceipt(accessReceipt(confirmed), confirmed, request, project)).toMatchObject({ id: learner, revision: 2 });
+  for (const invalid of [{ ...approval, preset: "operator" }, { ...approval, preset: "instructor" }, { ...approval, instructorId: person }, { ...approval, expectedRevision: 0 }, { ...approval, expectedRevision: 1000000 }, { ...approval, permissions: permissions() }]) {
+    expect(() => parseAccessCommand(invalid)).toThrow();
+  }
+  const declined = parseAccessCommand({ type: "rejectSignup", requestId: person, expectedRevision: 1, reason: "합성 검토" });
+  expect(parseAccessReceipt(accessReceipt(declined), declined, request, project)).toMatchObject({ id: person, revision: 2 });
+  expect(() => parseAccessCommand({ ...declined, expectedRevision: 0 })).toThrow();
+  expect(() => parseAccessCommand({ ...declined, reason: "" })).toThrow();
+  expect(() => parseAccessReceipt(accessReceipt(confirmed), declined, request, project)).toThrow();
+});

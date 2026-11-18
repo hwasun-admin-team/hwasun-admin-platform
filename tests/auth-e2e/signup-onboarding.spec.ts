@@ -108,7 +108,7 @@ for (const kind of ["instructor", "staff", "volunteer"] as const) {
     const api = await mockOnboarding(context);
     await page.goto("/?view=signup", { waitUntil: "networkidle" }); await fillSignup(page, kind);
     await submitSignup(page); await expect.poll(() => api.signups.length).toBe(1);
-    expect(api.signups[0].data).toEqual({ onboarding_profile: { ...profile, kind } });
+    expect(api.signups[0].data).toEqual({ onboarding_profile: { ...profile, kind, institutionCode: "hwasun" } });
     expect(api.signups[0]).not.toHaveProperty("app_metadata");
     await expect(page.locator("#login-form")).toBeVisible();
     await expect(page.locator("#notice")).toContainText("메일");
@@ -128,6 +128,8 @@ test("an unapproved applicant sees a static observer page and self-declared role
     await page.goto(`/?view=${view}`, { waitUntil: "networkidle" });
     await expect(page.locator("#pending-observer-page")).toBeVisible();
     await expect(page.locator(".admin-dashboard")).toHaveCount(0);
+    await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "request-needed");
+    await page.locator("#auth-guidance-close").click();
   }
   await page.locator("#pending-observer-page [data-go=\"내 계정\"]").click();
   await expect(page.locator("#account-connection-number")).toHaveText(actorId);
@@ -235,3 +237,35 @@ test("delayed initial Auth callbacks and identity proof keep a saved schedule ou
   expect(await page.evaluate(() => (window as unknown as { observedInitialSchedule: boolean }).observedInitialSchedule)).toBe(false);
   expect(api.blocked).toEqual([]);
 });
+
+for (const kind of ["staff", "volunteer"] as const) {
+  test(`a verified ${kind} applicant can explicitly choose an institution when automatic submission was unavailable`, async ({ page, context }) => {
+    const api = await mockOnboarding(context, { metadata: { onboarding_profile: { ...profile, kind } } });
+    const first = "81000000-0000-4000-8000-000000000001", second = "81000000-0000-4000-8000-000000000002";
+    const requestId = "82000000-0000-4000-8000-000000000001";
+    let submissions = 0;
+    await context.route(authOrigin + "/rest/v1/rpc/portal_account_entry", route => {
+      expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: actorId, p_include_signups: true });
+      return route.fulfill({ json: { contractVersion: "account-access-1", actorId,
+        institutions: [{ projectId: first, label: "합성 기관 1", code: "first" }, { projectId: second, label: "합성 기관 2", code: "second" }],
+        requests: submissions ? [{ id: requestId, projectId: second, name: profile.name, phone: profile.phone,
+          status: "pending", revision: 1, createdAt: "2026-11-18T00:00:00Z", signupKind: kind, source: "manual" }] : [], projects: [] } });
+    });
+    await context.route(authOrigin + "/rest/v1/rpc/portal_account_command", route => {
+      const body = route.request().postDataJSON();
+      expect(body.p_command).toEqual({ type: "requestSignup", institutionCode: "second", name: profile.name, phone: profile.phone, kind });
+      expect(body.p_expected_actor_id).toBe(actorId); submissions++;
+      return route.fulfill({ json: { contractVersion: "account-access-1", requestId: body.p_request_id, id: requestId, revision: 1 } });
+    });
+    await loginPending(page);
+    await page.locator('#pending-observer-page [data-go="내 계정"]').click();
+    await expect(page.locator("#ae-institution")).toHaveValue("");
+    await expect(page.locator("#ae-name")).toHaveValue(profile.name);
+    await expect(page.locator("#ae-phone")).toHaveValue(profile.phone);
+    await page.locator("#ae-institution").selectOption("second");
+    await page.getByRole("button", { name: "기관 연결 신청", exact: true }).click();
+    await expect(page.locator(`[data-ae-request="${requestId}"]`)).toContainText("운영자 확인 대기");
+    await expect(page.locator("#ae-link-form")).toHaveCount(0);
+    expect(submissions).toBe(1); expect(api.blocked).toEqual([]);
+  });
+}

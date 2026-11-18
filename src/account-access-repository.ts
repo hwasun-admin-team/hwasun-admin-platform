@@ -19,6 +19,18 @@ export interface PeopleLifecycleRepository {
   invalidate(): void;
   dispose?(): void;
 }
+type SignupReadRPC = "portal_account_entry" | "portal_account_admin";
+
+/** Only a missing opt-in overload can fall back to the older read projection. */
+export async function fetchSignupAwareAccess(client: SupabaseClient, name: SignupReadRPC, parameters: Record<string, unknown>, checkCurrent: () => void) {
+  const response = await client.rpc(name, { ...parameters, p_include_signups: true });
+  checkCurrent();
+  if (response.error?.code !== "PGRST202") return { response, withSignups: true };
+  const legacy = await client.rpc(name, parameters);
+  checkCurrent();
+  return { response: legacy, withSignups: false };
+}
+
 type Context = { userId: string; projectId: string | null; generation: number };
 /** A fresh getUser check surrounds every RPC; no claims or UI role select grant authority. */
 class VerifiedAccessRPC {
@@ -60,19 +72,33 @@ class VerifiedAccessRPC {
     if (["22023", "22007", "23514", "23503", "23502", "54000"].includes(code)) throw new AccountAccessError("invalid", "입력값·연결 대상·지원하는 권한 범위를 확인해 주세요.");
     throw new AccountAccessError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 원래 입력과 같은 요청으로 먼저 확인해 주세요." : "업무 권한 연결을 확인하지 못했습니다. 빈 상태로 표시하지 않습니다.", mutation);
   }
-  async call(userId: string, projectId: string | null, name: string, args: Record<string, unknown>, mutation = false): Promise<unknown> {
+  async call(userId: string, projectId: string | null, name: string, args: Record<string, unknown>, mutation = false) {
+    return (await this.request(userId, projectId, name, args, mutation)).data;
+  }
+  readSignups(userId: string, projectId: string | null, name: SignupReadRPC, args: Record<string, unknown>) {
+    return this.request(userId, projectId, name, args, false);
+  }
+  private async request(userId: string, projectId: string | null, name: string, args: Record<string, unknown>, mutation: boolean): Promise<{ data: unknown; withSignups: boolean }> {
     if (this.disposed || !accessUUID(userId) || projectId !== null && !accessUUID(projectId)) throw new AccountAccessError("access", "로그인과 대상 프로젝트를 먼저 확인해 주세요.");
     const scope = { userId: userId.toLowerCase(), projectId: projectId?.toLowerCase() ?? null };
     if (this.selected?.userId !== scope.userId || this.selected.projectId !== scope.projectId) { this.invalidate(); this.selected = scope; }
     const context = { ...scope, generation: this.generation };
     await this.verify(context); this.current(context);
     let result;
-    try { result = await this.client.rpc(name, { p_expected_actor_id: context.userId, ...args }); }
+    let withSignups = false;
+    const parameters = { p_expected_actor_id: context.userId, ...args };
+    try {
+      if (name === "portal_account_entry" || name === "portal_account_admin") {
+        const read = await fetchSignupAwareAccess(this.client, name, parameters, () => this.current(context));
+        result = read.response;
+        withSignups = read.withSignups;
+      } else result = await this.client.rpc(name, parameters);
+    }
     catch { this.current(context, mutation); this.failure(null, mutation); }
     this.current(context, mutation);
     if (result.error) this.failure(result.error, mutation);
     await this.verify(context, mutation);
-    return result.data;
+    return { data: result.data, withSignups };
   }
 }
 const validCommand = <T>(parse: (input: unknown) => T, value: unknown, requestId: string): T => {
@@ -87,12 +113,12 @@ export class SupabaseAccountAccessRepository implements AccountAccessRepository 
   invalidate() { this.rpc.invalidate(); }
   dispose() { this.rpc.dispose(); }
   async readEntry(actorId: string): Promise<AccessEntry> {
-    const actor = verifiedActor(actorId), value = await this.rpc.call(actor, null, "portal_account_entry", {});
-    try { return parseAccessEntry(value, actor); } catch { throw new AccountAccessError("unavailable", "본인 연결 상태 응답의 형식을 확인하지 못했습니다."); }
+    const actor = verifiedActor(actorId), value = await this.rpc.readSignups(actor, null, "portal_account_entry", {});
+    try { return parseAccessEntry(value.data, actor, value.withSignups); } catch { throw new AccountAccessError("unavailable", "본인 연결 상태 응답의 형식을 확인하지 못했습니다."); }
   }
   async readAdmin(input: OpsScope): Promise<AccessAdmin> {
-    const scope = verifiedScope(input), value = await this.rpc.call(scope.userId, scope.projectId, "portal_account_admin", { p_project_id: scope.projectId });
-    try { return parseAccessAdmin(value, scope.projectId); } catch { throw new AccountAccessError("unavailable", "계정 관리 응답의 형식을 확인하지 못했습니다."); }
+    const scope = verifiedScope(input), value = await this.rpc.readSignups(scope.userId, scope.projectId, "portal_account_admin", { p_project_id: scope.projectId });
+    try { return parseAccessAdmin(value.data, scope.projectId, value.withSignups); } catch { throw new AccountAccessError("unavailable", "계정 관리 응답의 형식을 확인하지 못했습니다."); }
   }
   async readPrograms(input: OpsScope): Promise<TeacherPrograms> {
     const scope = verifiedScope(input), value = await this.rpc.call(scope.userId, scope.projectId, "portal_teacher_programs", { p_project_id: scope.projectId });
@@ -100,7 +126,7 @@ export class SupabaseAccountAccessRepository implements AccountAccessRepository 
   }
   async execute(actorId: string, projectId: string | null, requestId: string, input: AccessCommand): Promise<AccessReceipt> {
     const command = validCommand(parseAccessCommand, input, requestId), actor = verifiedActor(actorId), project = projectId === null ? null : verifiedScope({ userId: actor, projectId }).projectId, id = requestId.toLowerCase();
-    if (!["requestLink", "cancelRequest"].includes(command.type) && project === null) throw new AccountAccessError("invalid", "계정 관리 대상 프로젝트를 먼저 선택해 주세요.");
+    if (!["requestLink", "requestSignup", "cancelRequest"].includes(command.type) && project === null) throw new AccountAccessError("invalid", "계정 관리 대상 프로젝트를 먼저 선택해 주세요.");
     const value = await this.rpc.call(actor, project, "portal_account_command", { p_project_id: project, p_request_id: id, p_command: command }, true);
     try { return parseAccessReceipt(value, command, id, project); } catch { throw new AccountAccessError("indeterminate", "계정 저장 응답을 확인하지 못했습니다. 같은 요청으로 먼저 확인해 주세요.", true); }
   }

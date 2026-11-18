@@ -1,3 +1,4 @@
+import type { SignupKind } from "./signup-profile";
 import type { OpsProgram } from "./operations-types";
 export const accessCategories = ["programs", "learners", "enrollments", "instructors", "inventory", "documents"] as const;
 export type AccessCategory = typeof accessCategories[number];
@@ -6,12 +7,16 @@ export type AccessPermissions = Record<AccessCategory, AccessActions>;
 export type AccountKind = "staff" | "instructor";
 export type AccessProject = { id: string; label: string; code: string; canManage: boolean; mode: "operator" | AccountKind; permissions: AccessPermissions; accountRevision: number; instructorId: string | null };
 export type AccessInstitution = { projectId: string; label: string; code: string };
-export type AccessRequest = { id: string; projectId: string; name: string; phone: string; status: "pending" | "approved" | "rejected" | "cancelled"; revision: number; createdAt: string };
-export type AccessEntry = { contractVersion: "account-access-1"; actorId: string; institutions: AccessInstitution[]; projects: AccessProject[]; requests: AccessRequest[] };
+export type SignupApprovalPreset = "education" | "admin" | "instructor" | "volunteer";
+export type AccessRequest = { signupKind?: SignupKind; source?: "manual" | "verified_signup"; id: string; projectId: string; name: string; phone: string; status: "pending" | "approved" | "rejected" | "cancelled"; revision: number; createdAt: string };
+export type AccessEntry = { supportsVerifiedSignups?: true; contractVersion: "account-access-1"; actorId: string; institutions: AccessInstitution[]; projects: AccessProject[]; requests: AccessRequest[] };
 export type AccessAccount = { userId: string; email: string; name: string; kind: AccountKind; status: "active" | "suspended" | "revoked"; instructorId: string | null; revision: number; permissions: AccessPermissions };
-export type AccessAdmin = { contractVersion: "account-access-1"; projectId: string; institution: { code: string; label: string; enabled: boolean; revision: number } | null; requests: (AccessRequest & { userId: string; email: string; candidateIds: string[] })[]; accounts: AccessAccount[]; instructors: { id: string; name: string; phone: string; revision: number }[] };
+export type AccessAdmin = { supportsVerifiedSignups?: true; contractVersion: "account-access-1"; projectId: string; institution: { code: string; label: string; enabled: boolean; revision: number } | null; requests: (AccessRequest & { userId: string; email: string; candidateIds: string[] })[]; accounts: AccessAccount[]; instructors: { id: string; name: string; phone: string; revision: number }[] };
 export type TeacherPrograms = { contractVersion: "teacher-programs-1"; projectId: string; instructorId: string; instructorName: string; programs: { id: string; revision: number; data: OpsProgram; learners: { id: string; institutionNumber: string; name: string; status: "active" | "inactive"; enrollmentStatus: "active" | "waitlisted" | "withdrawn" }[] }[] };
 export type AccessCommand =
+ | { type: "requestSignup"; institutionCode: string; name: string; phone: string; kind: SignupKind }
+ | { type: "approveSignup"; requestId: string; expectedRevision: number; preset: SignupApprovalPreset; instructorId: string | null; expectedInstructorRevision: number | null; expectedAccountRevision: number }
+ | { type: "rejectSignup"; requestId: string; expectedRevision: number; reason: string }
  | { type: "requestLink"; institutionCode: string; name: string; phone: string }
  | { type: "cancelRequest"; id: string; expectedRevision: number }
  | { type: "approveLink"; requestId: string; expectedRevision: number; instructorId: string; expectedInstructorRevision: number; expectedAccountRevision: number }
