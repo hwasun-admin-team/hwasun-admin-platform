@@ -71,6 +71,26 @@ describe("inventory stock browser", () => {
     expect(ids(sortStockItems(rows, "stock-asc"))).toEqual(["d", "b", "a", "c"]);
     expect(ids(sortStockItems(rows, "stock-desc"))).toEqual(["c", "b", "a", "d"]);
   });
+  it("uses permanent registration numbers for display order and only known registration dates for older ledgers", () => {
+    const s = stockSnapshot();
+    s.itemNumbers = [{ itemId: "c", serial: 41, productCode: "26110041" }, { itemId: "a", serial: 42, productCode: "26110042" }];
+    s.itemRegistrations = [{ itemId: "d", registeredAt: "2026-11-10T01:00:00Z" }];
+    const sorted = sortStockItems(inventoryStockRows(s), "registered");
+    expect(sorted.map(row => row.item.id)).toEqual(["c", "a", "d", "b"]);
+    expect(sorted[0]).toMatchObject({ serial: 41, productCode: "26110041" });
+    expect(sorted[3].registeredAt).toBeUndefined();
+  });
+  it("shows the most recent actual check across QR checks and quarterly recounts", () => {
+    const s = stockSnapshot();
+    s.inspections = [{ itemId: "a", lastCheckedAt: "2026-10-01T00:00:00Z" }, { itemId: "b", lastCheckedAt: "2026-11-18T00:00:00Z" }];
+    const quarterly = { id: "q", itemId: "a", year: 2026, quarter: 4 as const, bookQuantity: 2, countedQuantity: 2,
+      location: "", previousLocation: "", reason: "", actorId: actor, at: "2026-11-01T09:30:00+09:00" };
+    s.quarterlyAudits = [quarterly, { ...quarterly, id: "earlier", at: "2026-11-01T00:15:00Z" }, { ...quarterly, id: "b-check", itemId: "b" }];
+    const checks = new Map(inventoryStockRows(s).map(row => [row.item.id, row.lastCheckedAt]));
+    expect(checks.get("a")).toBe(quarterly.at);
+    expect(checks.get("b")).toBe(s.inspections[1].lastCheckedAt);
+    expect(checks.get("c")).toBeUndefined();
+  });
   it("keeps category levels separate and shows unassigned categories after named groups", () => {
     const rows = inventoryStockRows(stockSnapshot());
     const groups = groupStockItems(rows, "gwan");

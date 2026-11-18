@@ -21,9 +21,14 @@ test("three role previews open distinct homes without invented operating counts"
     await expect(page).toHaveURL(new RegExp(`view=${route}$`));
     await expect(page.locator(".admin-dashboard")).toHaveAttribute("data-business-role", role);
     await expect(page.getByRole("heading", { name: heading, exact: true, level: 1 })).toBeVisible();
-    await expect(page.locator(".admin-metric-value")).toHaveText(["—", "—", "—", "—"]);
+    if (role === "director") {
+      await expect(page.locator(".admin-attendance-counts strong")).toHaveText(["조회 대기", "조회 대기"]);
+      await expect(page.locator("[data-director-leave] [data-leave-value]")).toHaveText(["—", "—", "—"]);
+    } else {
+      await expect(page.locator(".admin-metric-value")).toHaveText(["—", "—", "—", "—"]);
+      await expect(page.locator(".admin-metrics")).not.toContainText(/\d+\s*(건|명|원|%)/);
+    }
     await expect(page.locator(".admin-data-caption")).toContainText("업무 화면 미리보기");
-    await expect(page.locator(".admin-metrics")).not.toContainText(/\d+\s*(건|명|원|%)/);
     await expect(page.locator(".account-state")).toHaveText("화면 미리보기");
   }
 });

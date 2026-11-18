@@ -7,6 +7,13 @@ import type { InventoryCommand, InventoryReceipt, InventorySnapshot, InventoryRe
 import type { OpsItem, OpsLearner, OpsMovement } from "../src/operations-types";
 
 let db: PGlite;
+const historicNumbering = [
+  {id:"73000000-0000-4000-8000-000000000001", at:"2025-12-31T14:59:00Z", code:"25120001"},
+  {id:"73000000-0000-4000-8000-000000000002", at:"2025-12-31T15:01:00Z", code:"26010001"},
+  {id:"73000000-0000-4000-8000-000000000003", at:"2025-12-31T15:01:00Z", code:"26010002"},
+  {id:"73000000-0000-4000-8000-000000000004", at:"2026-02-01T00:00:00Z", code:"26020003"},
+  {id:"73000000-0000-4000-8000-000000000005", at:"2026-03-01T00:00:00Z", code:"26030004"},
+];
 const project="71000000-0000-4000-8000-000000000001", other="71000000-0000-4000-8000-000000000002";
 const owner="72000000-0000-4000-8000-000000000001", staff="72000000-0000-4000-8000-000000000002", readonly="72000000-0000-4000-8000-000000000003", outsider="72000000-0000-4000-8000-000000000004";
 async function actor<T>(user:string,sql:string,args:unknown[]=[]){
@@ -27,9 +34,9 @@ const learner=(overrides:Partial<OpsLearner>={}):OpsLearner=>({institutionNumber
 async function baseSave(entity:string,id:string,data:unknown,expectedRevision=0){
  return actor(owner,"select public.portal_operations_command($1::uuid,$2::uuid,$3::uuid,$4::jsonb)",[project,owner,randomUUID(),JSON.stringify({type:"save",entity,id,expectedRevision,data})]);
 }
-async function receive(quantity=5,options:{id?:string;itemId?:string;data?:OpsItem|null;revision?:number;price?:number|null}={}){
+async function receive(quantity=5,options:{id?:string;itemId?:string;data?:OpsItem|null;revision?:number;price?:number|null;category?:string}={}){
  const itemId=options.itemId??randomUUID(),id=options.id??randomUUID();
- const result=await command({type:"receive",id,date:"2026-11-12",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"",notes:"",lines:[{itemId,expectedItemRevision:options.revision??0,item:options.data===undefined?item():options.data,category:"소모품",quantity,unitPrice:options.price===undefined?100:options.price}]});
+ const result=await command({type:"receive",id,date:"2026-11-12",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"",notes:"",lines:[{itemId,expectedItemRevision:options.revision??0,item:options.data===undefined?item():options.data,category:options.category??"소모품",quantity,unitPrice:options.price===undefined?100:options.price}]});
  return {itemId,id,result};
 }
 async function recipient(){const id=randomUUID();await baseSave("learner",id,learner());const result=await command({type:"issueRecipientQr",learnerId:id,expectedRevision:0});return {id,token:result.qrToken!};}
@@ -95,6 +102,29 @@ beforeAll(async()=>{
   await db.exec(readFileSync("supabase/migrations/20261112074037_smart_inventory.sql","utf8"));
   const freeze=readdirSync("supabase/migrations").filter(n=>n.endsWith("_smart_inventory_void_freeze.sql"));expect(freeze).toHaveLength(1);await db.exec(readFileSync(`supabase/migrations/${freeze[0]}`,"utf8"));
   await db.exec(readFileSync("supabase/migrations/20261112235811_inventory_field_operations.sql","utf8"));
+  const catalogMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_catalog_quarterly.sql"));
+  expect(catalogMigration).toHaveLength(1);
+  await db.exec(readFileSync(`supabase/migrations/${catalogMigration[0]}`, "utf8"));
+  await db.exec("reset role");
+  // Simulate a pre-migration ledger, including two equal timestamps and a row
+  // from a legacy import without an authenticated creation record.
+  for (const historic of [...historicNumbering].reverse()) {
+    await baseSave("item", historic.id, item({name:"합성 과거 물품 "+historic.id.slice(-1)}));
+    if (historic===historicNumbering[4]) {
+      await baseSave("item",historic.id,item({name:"합성 이력 일부 누락"}),1);
+      await db.query("update public.portal_operations_audit set created_at=$3 where project_id=$1 and entity='item' and id=$2 and revision=2",[project,historic.id,historic.at]);
+    }
+    if (historic===historicNumbering[3] || historic===historicNumbering[4]) {
+      await db.query("delete from public.portal_operations_audit where project_id=$1 and entity='item' and id=$2 and revision=1",[project,historic.id]);
+      if (historic===historicNumbering[3]) await db.query("update public.portal_operations_records set updated_at=$3 where project_id=$1 and entity='item' and id=$2",[project,historic.id,historic.at]);
+    } else {
+      await db.query("update public.portal_operations_audit set created_at=$3 where project_id=$1 and entity='item' and id=$2 and revision=1",[project,historic.id,historic.at]);
+    }
+  }
+  await db.exec("set role ops_fixture_migrator");
+  const numberingMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_item_numbers_reorders.sql"));
+  expect(numberingMigration).toHaveLength(1);
+  await db.exec(readFileSync(`supabase/migrations/${numberingMigration[0]}`, "utf8"));
   await db.exec("reset role");
 },30000);
 afterAll(async()=>{await db?.close();});
@@ -233,4 +263,220 @@ it("matches the strict client parsers for SQL field snapshots, label receipts an
  const receipt=await field(cmd,staff,request);expect(parseInventoryReceipt(receipt,scope,request,cmd as any)).toEqual(receipt);
  const found=await codeResolve("CLIENT-CONTRACT-CODE",staff);expect(parseInventoryCodeResolve(found,scope,"CLIENT-CONTRACT-CODE")).toEqual(found);
  const unknown=await codeResolve("UNREGISTERED-CLIENT-CONTRACT",staff);expect(parseInventoryCodeResolve(unknown,scope,"UNREGISTERED-CLIENT-CONTRACT")).toEqual(unknown);
+});
+
+type CatalogKind = "category" | "location";
+type CatalogAudit = {
+  id: string; itemId: string; year: number; quarter: number; actorId: string; at: string;
+  bookQuantity: number; countedQuantity: number; previousLocation: string; location: string; reason: string;
+};
+type CatalogSnapshot = InventorySnapshot & {
+  groups: { id: string; kind: CatalogKind; value: string; revision: number }[];
+  quarterlyAudits: CatalogAudit[];
+  itemRegistrations: {itemId:string; registeredAt:string|null}[];
+  itemNumbers: {itemId:string; serial:number; productCode:string}[];
+  reorderIntents: {itemId:string; status:string; note:string; actorId:string; at:string; revision:number}[];
+};
+async function catalog(user = owner, pid = project, expected = user) {
+  const result = await actor<{result: CatalogSnapshot}>(user,
+    "select public.portal_inventory_field_read_v1($1::uuid,$2::uuid,true) result", [pid, expected]);
+  const snapshot=result.rows[0].result;
+  expect(parseInventoryFieldSnapshot(snapshot,{userId:expected,projectId:pid})).toEqual(snapshot);
+  return snapshot;
+}
+function catalogItem(snapshot: CatalogSnapshot, id: string) {
+  const record = snapshot.operations.items.find(row => row.id === id);
+  const metadata = snapshot.itemMetadata.find(row => row.itemId === id);
+  if (!record || !metadata) throw new Error("Synthetic catalog item is missing");
+  return { revision: record.revision, name: record.data.name, category: metadata.category, location: record.data.location };
+}
+async function currentAudit(itemId: string, countedQuantity: number, location: string, reason: string) {
+  const period = (await db.query<{year:number; quarter:number}>(
+    "select extract(year from now() at time zone 'Asia/Seoul')::int as year, extract(quarter from now() at time zone 'Asia/Seoul')::int as quarter")).rows[0];
+  const snapshot = await catalog();
+  return { type: "quarterAudit", id: randomUUID(), itemId, ...period, bookQuantity: await stock(itemId),
+    countedQuantity, location, reason, expectedItemRevision: catalogItem(snapshot, itemId).revision, expectedInventoryRevision: snapshot.revision };
+}
+
+it("persists unused category and location groups with project-scoped, authorized, replayable commands", async () => {
+  const before = await catalog();
+  const legacy = await fieldRead();
+  expect(legacy).not.toHaveProperty("groups");
+  expect(legacy).not.toHaveProperty("quarterlyAudits");
+  const emptyGroup = {type:"createGroup", id:randomUUID(), kind:"category", value:"빈 교육 > 준비물", expectedInventoryRevision:before.revision};
+  await expect(field(emptyGroup, readonly)).rejects.toMatchObject({code:"42501"});
+  await expect(field(emptyGroup, outsider)).rejects.toMatchObject({code:"42501"});
+  await expect(field(emptyGroup, staff, randomUUID(), other)).rejects.toMatchObject({code:"42501"});
+  await expect(catalog(staff, other)).rejects.toMatchObject({code:"42501"});
+  await expect(catalog(owner, project, staff)).rejects.toMatchObject({code:"42501"});
+  const request = randomUUID();
+  const receipt = await field(emptyGroup, staff, request);
+  expect(receipt).toMatchObject({id:emptyGroup.id, requestId:request, entity:"group", revision:1});
+  expect(await field(emptyGroup, staff, request)).toEqual(receipt);
+  const next = await catalog(readonly);
+  expect(next.groups.filter(row => row.value===emptyGroup.value)).toHaveLength(1);
+  expect(next.operations.items).toEqual(before.operations.items);
+  await expect(field({...emptyGroup, value:"다른 > 분류"}, staff, request)).rejects.toMatchObject({code:"40001"});
+  await expect(field({...emptyGroup, id:randomUUID(), value:"다른 > 분류"}, staff)).rejects.toMatchObject({code:"40001"});
+  const location = {type:"createGroup", id:randomUUID(), kind:"location", value:"사용 전 합성 보관함", expectedInventoryRevision:next.revision};
+  await field(location, staff);
+  expect((await catalog()).groups).toEqual(expect.arrayContaining([
+    expect.objectContaining({kind:"location", value:location.value}), expect.objectContaining({kind:"category", value:emptyGroup.value})]));
+  expect((await catalog(owner, other)).groups).toEqual([]);
+});
+
+it("renames a full category subtree including filtered-out items and empty descendants but keeps other parents intact", async () => {
+  const prefix = "합성 운영 > 사무";
+  const destination = "합성 운영 > 행정";
+  const first = await receive(2, {category:prefix+" > 복사용지", data:item({name:"화면 검색 업무"})});
+  const second = await receive(3, {category:prefix+" > 파일", data:item({name:"검색 밖의 자료"})});
+  const otherParent = await receive(4, {category:"합성 교육 > 사무 > 파일"});
+  const similar = await receive(1, {category:"합성 운영 > 사무실 > 비품"});
+  await field({type:"createGroup", id:randomUUID(), kind:"category", value:prefix+" > 비어있는 목", expectedInventoryRevision:(await catalog()).revision});
+  const before=await catalog();
+  const rename={type:"renameGroup", id:randomUUID(), kind:"category", level:"hang", value:prefix, newValue:destination, expectedInventoryRevision:before.revision};
+  await field(rename, staff);
+  const after=await catalog();
+  expect(catalogItem(after, first.itemId)).toMatchObject({category:destination+" > 복사용지", revision:2});
+  expect(catalogItem(after, second.itemId)).toMatchObject({category:destination+" > 파일", revision:2});
+  expect(catalogItem(after, otherParent.itemId)).toEqual(catalogItem(before, otherParent.itemId));
+  expect(catalogItem(after, similar.itemId)).toEqual(catalogItem(before, similar.itemId));
+  expect(after.groups.some(row=>row.kind==="category" && row.value===destination+" > 비어있는 목")).toBe(true);
+  expect(after.groups.some(row=>row.kind==="category" && row.value.startsWith(prefix+" >"))).toBe(false);
+  expect(await stock(first.itemId)).toBe(2);
+  expect(await stock(second.itemId)).toBe(3);
+});
+
+it("renames an unspecified category or storage location while preserving named peers and the legacy leaf", async () => {
+  const target = await receive(2, {category:"합성 단일 분류", data:item({location:""})});
+  const named = await receive(1, {category:"기존 관 > 항 > 목", data:item({location:"기존 합성함"})});
+  const before=await catalog();
+  await field({type:"renameGroup", id:randomUUID(), kind:"category", value:"", newValue:"합성 새 관 >", level:"gwan", expectedInventoryRevision:before.revision},staff);
+  const renamed = await catalog();
+  expect(catalogItem(renamed,target.itemId).category).toBe("합성 새 관 >  > 합성 단일 분류");
+  await field({type:"renameGroup", id:randomUUID(), kind:"location", value:"", newValue:"배정된 합성함", level:null, expectedInventoryRevision:renamed.revision},staff);
+  const after = await catalog();
+  expect(catalogItem(after,target.itemId).location).toBe("배정된 합성함");
+  expect(catalogItem(after,named.itemId)).toEqual(catalogItem(before,named.itemId));
+});
+
+it("rolls back a partially stale batch, confines the move to its listed item IDs, and accepts only one replay", async () => {
+  const first=await receive(1), second=await receive(2), untouched=await receive(3);
+  const before=await catalog();
+  const move={type:"moveItems", id:randomUUID(), kind:"location", value:"합성 이동함", expectedInventoryRevision:before.revision,
+    items:[first,second].map(({itemId})=>({itemId,expectedItemRevision:catalogItem(before,itemId).revision}))};
+  await expect(field({...move,items:[move.items[0],{...move.items[1],expectedItemRevision:99}]},staff)).rejects.toMatchObject({code:"40001"});
+  await expect(field(move,readonly)).rejects.toMatchObject({code:"42501"});
+  const rejected=await catalog();
+  expect(rejected.revision).toBe(before.revision);
+  expect(rejected.operations.items).toEqual(before.operations.items);
+  const request=randomUUID(), receipt=await field(move,staff,request);
+  expect(receipt).toMatchObject({entity:"bulkMove",id:move.id,requestId:request});
+  expect(await field(move,staff,request)).toEqual(receipt);
+  const after=await catalog();
+  for(const {itemId} of [first,second]) expect(catalogItem(after,itemId)).toMatchObject({revision:2,location:move.value});
+  expect(catalogItem(after,untouched.itemId)).toEqual(catalogItem(before,untouched.itemId));
+  expect(await stock(second.itemId)).toBe(2);
+  const otherCatalog=await catalog(owner,other);
+  const otherAttempt = {...move,id:randomUUID(),expectedInventoryRevision:otherCatalog.revision,
+    items:[{itemId:first.itemId,expectedItemRevision:catalogItem(after,first.itemId).revision}]};
+  await expect(field(otherAttempt,owner,randomUUID(),other)).rejects.toThrow();
+  expect(await catalog(owner,other)).toEqual(otherCatalog);
+  expect(catalogItem(await catalog(),first.itemId)).toEqual(catalogItem(after,first.itemId));
+  const categoryMove = {...move,id:randomUUID(),kind:"category",value:"합성 이동 > 사무 > 상자",expectedInventoryRevision:after.revision,
+    items:[first,second].map(({itemId})=>({itemId,expectedItemRevision:catalogItem(after,itemId).revision}))};
+  await field(categoryMove,staff);
+  const final=await catalog();
+  for(const {itemId} of [first,second]) expect(catalogItem(final,itemId)).toMatchObject({location:move.value,category:categoryMove.value});
+  expect(final.groups).toEqual(expect.arrayContaining([
+    expect.objectContaining({kind:"location",value:move.value}),expect.objectContaining({kind:"location",value:catalogItem(before,first.itemId).location}),
+    expect.objectContaining({kind:"category",value:categoryMove.value})]));
+  expect(catalogItem(final,untouched.itemId)).toEqual(catalogItem(before,untouched.itemId));
+});
+
+it("records the server inspector, reconciles to zero then upward, and keeps every quarterly recount without duplicate movements", async () => {
+  const current=await receive(5,{data:item({location:"기존 합성 선반"})});
+  const initial=await currentAudit(current.itemId,0,"합성 선반 A","합성 부족 확인");
+  await expect(field({...initial,year:initial.year-1},staff)).rejects.toMatchObject({code:"22023"});
+  await expect(field({...initial,reason:""},staff)).rejects.toMatchObject({code:"22023"});
+  await expect(field({...initial,actorId:owner},staff)).rejects.toMatchObject({code:"22023"});
+  await expect(field({...initial,bookQuantity:initial.bookQuantity+1},staff)).rejects.toMatchObject({code:"40001"});
+  await expect(field({...initial,expectedItemRevision:initial.expectedItemRevision+1},staff)).rejects.toMatchObject({code:"40001"});
+  await expect(field(initial,readonly)).rejects.toMatchObject({code:"42501"});
+  await expect(field(initial,staff,randomUUID(),other)).rejects.toMatchObject({code:"42501"});
+  const request=randomUUID(), receipt=await field(initial,staff,request);
+  expect(receipt).toMatchObject({entity:"quarterlyAudit",id:initial.id,requestId:request});
+  const changed=await catalog();
+  expect(await stock(current.itemId)).toBe(0);
+  expect(catalogItem(changed,current.itemId).location).toBe(initial.location);
+  const zero=changed.quarterlyAudits.find(row=>row.id===initial.id)!;
+  expect(zero).toMatchObject({itemId:current.itemId,year:initial.year,quarter:initial.quarter,bookQuantity:5,countedQuantity:0,
+    previousLocation:"기존 합성 선반",location:initial.location,reason:initial.reason,actorId:staff});
+  expect(Number.isFinite(Date.parse(zero.at))).toBe(true);
+  expect(await field(initial,staff,request)).toEqual(receipt);
+  expect(await catalog()).toEqual(changed);
+  const add=await currentAudit(current.itemId,3,"합성 선반 B","합성 재확인으로 증가");
+  await field(add,staff);
+  expect(await stock(current.itemId)).toBe(3);
+  const matched=await currentAudit(current.itemId,3,"합성 선반 C","합성 위치만 변경");
+  const beforeMatch=await catalog();
+  await field(matched,owner);
+  const final=await catalog();
+  expect(await stock(current.itemId)).toBe(3);
+  expect(final.operations.movements).toEqual(beforeMatch.operations.movements);
+  expect(final.groups).toEqual(expect.arrayContaining([
+    expect.objectContaining({kind:"location",value:add.location}),expect.objectContaining({kind:"location",value:matched.location})]));
+  expect(catalogItem(final,current.itemId).location).toBe(matched.location);
+  const records=final.quarterlyAudits.filter(row=>row.itemId===current.itemId);
+  expect(records).toHaveLength(3);
+  expect(records).toEqual(expect.arrayContaining([zero,expect.objectContaining({id:add.id,bookQuantity:0,countedQuantity:3,previousLocation:initial.location}),
+    expect.objectContaining({id:matched.id,bookQuantity:3,countedQuantity:3,actorId:owner,previousLocation:add.location})]));
+  expect((await catalog(owner,other)).quarterlyAudits).toEqual([]);
+});
+
+it("backfills permanent product numbers by original registration and Seoul calendar year, with stable ID tie breaks", async () => {
+  const snapshot=await catalog();
+  const ordered=historicNumbering.map((historic,index)=>{
+    const registered=snapshot.itemRegistrations.find(row=>row.itemId===historic.id);
+    if(index>=3) expect(registered?.registeredAt).toBeNull();
+    else expect(Date.parse(registered!.registeredAt!)).toBe(Date.parse(historic.at));
+    const number=snapshot.itemNumbers.find(row=>row.itemId===historic.id);
+    expect(number).toMatchObject({itemId:historic.id,productCode:historic.code,serial:index+1});
+    return number!;
+  });
+  await baseSave("item",ordered[0].itemId,item({name:"합성 이름 정정"}),catalogItem(snapshot,ordered[0].itemId).revision);
+  const changed=await catalog();
+  for(const number of ordered) expect(changed.itemNumbers.find(row=>row.itemId===number.itemId)).toEqual(number);
+  expect(changed.itemRegistrations.find(row=>row.itemId===ordered[0].itemId)).toEqual(snapshot.itemRegistrations.find(row=>row.itemId===ordered[0].itemId));
+  const codes=(await db.query<{code:string}>(
+    "select portal_private.inventory_product_code('2027-02-01'::date,n) code from unnest(array[1,9999,10000,19998,19999]::bigint[]) n")).rows;
+  expect(codes.map(row=>row.code)).toEqual(["27020001","27029999","27020001a","27029999a","27020001b"]);
+  await expect(actor(staff,"select * from public.portal_inventory_item_numbers")).rejects.toMatchObject({code:"42501"});
+  expect((await catalog(owner,other)).itemNumbers).toEqual([]);
+});
+
+it("shares a write-authorized reorder decision by item revision, preserves stock, and replays one request exactly once", async () => {
+  const {itemId}=await receive(4);
+  const start=await catalog();
+  const intent={type:"saveReorderIntent",id:itemId,expectedRevision:0,status:"planned",note:"합성 다음 달 주문"};
+  await expect(field(intent,readonly)).rejects.toMatchObject({code:"42501"});
+  await expect(field(intent,staff,randomUUID(),other)).rejects.toMatchObject({code:"42501"});
+  await expect(field({...intent,actorId:owner},staff)).rejects.toMatchObject({code:"22023"});
+  const request=randomUUID(), receipt=await field(intent,staff,request);
+  expect(receipt).toMatchObject({entity:"reorderIntent",id:itemId,revision:1,requestId:request});
+  const first=await catalog(readonly);
+  expect(first.reorderIntents.find(row=>row.itemId===itemId)).toMatchObject({status:"planned",note:intent.note,actorId:staff,revision:1});
+  expect(await field(intent,staff,request)).toEqual(receipt);
+  expect((await catalog(readonly)).reorderIntents).toEqual(first.reorderIntents);
+  await expect(field({...intent,status:"hold"},staff,request)).rejects.toMatchObject({code:"40001"});
+  await expect(field({...intent,status:"hold"},staff)).rejects.toMatchObject({code:"40001"});
+  await field({...intent,status:"hold",expectedRevision:1,note:"합성 보류"},owner);
+  await field({...intent,status:"ordered",expectedRevision:2,note:"합성 주문 확인"},staff);
+  const final=await catalog();
+  expect(final.reorderIntents.filter(row=>row.itemId===itemId)).toHaveLength(1);
+  expect(final.reorderIntents.find(row=>row.itemId===itemId)).toMatchObject({status:"ordered",note:"합성 주문 확인",actorId:staff,revision:3});
+  expect(await stock(itemId)).toBe(4);
+  expect(final.operations.movements).toEqual(start.operations.movements);
+  expect(final.itemNumbers.find(row=>row.itemId===itemId)).toEqual(start.itemNumbers.find(row=>row.itemId===itemId));
+  expect((await catalog(owner,other)).reorderIntents).toEqual([]);
 });

@@ -20,7 +20,7 @@ function fixture() {
 
 it("verifies actor before and after scoped RPCs and accepts only their complete contracts", async () => {
   const f = fixture(); expect(await f.repository.read(scope)).toEqual({ ...snapshot(), labels: [], inspections: [] }); expect(f.getUser).toHaveBeenCalledTimes(2);
-  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
+  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
   expect(await f.repository.command(scope, requestId, command())).toEqual(receipt());
   expect(await f.repository.resolve(scope, "item", itemId)).toEqual(itemResolution());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_resolve_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_kind: "item", p_value: itemId });
@@ -79,4 +79,20 @@ it("cancels subscriptions on actor change, disposal and a stop during authentica
   f.repository.dispose(); await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });
   const g = fixture(), auth = deferred<{ data: { user: { id: string } }; error: null }>(); g.getUser.mockImplementationOnce(() => auth.promise);
   const stop = g.repository.subscribe(scope, changed); stop(); auth.resolve({ data: { user: { id: actor } }, error: null }); await Promise.resolve(); await Promise.resolve(); expect(g.channel).not.toHaveBeenCalled();
+});
+
+it("uses the old read only when the catalog overload is missing and binds catalog writes to field receipts", async () => {
+  const f = fixture();
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  expect(await f.repository.read(scope)).not.toHaveProperty("groups");
+  expect(f.rpc).toHaveBeenNthCalledWith(2, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
+  f.rpc.mockClear();
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
+  await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });
+  expect(f.rpc).toHaveBeenCalledOnce();
+  const create = { type: "createGroup" as const, id: itemId, kind: "location" as const, value: "수납함", expectedInventoryRevision: 0 };
+  f.rpc.mockResolvedValueOnce({ data: { ...receipt(), id: itemId, entity: "group" }, error: null });
+  expect(await f.repository.command(scope, requestId, create)).toMatchObject({ id: itemId, entity: "group" });
+  expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_command_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId, p_command: create });
+  f.repository.dispose();
 });

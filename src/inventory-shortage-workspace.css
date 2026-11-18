@@ -1,0 +1,30 @@
+.smart-inventory .si-shortage{margin:0 0 20px;padding:16px;border:1px solid var(--si-line);border-radius:9px;background:#fff}
+.smart-inventory .si-shortage header p{margin:0;color:var(--si-muted);font-size:.86rem}
+.smart-inventory .si-shortage-filters,.smart-inventory .si-shortage-fields{display:grid;grid-template-columns:1.5fr 1fr;gap:10px;margin:12px 0}
+.smart-inventory .si-shortage-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--si-line)}
+.smart-inventory .si-shortage-list>li{padding:14px 0;border-bottom:1px solid var(--si-line);min-width:0}
+.smart-inventory .si-shortage-line{display:grid;grid-template-columns:minmax(105px,1.4fr) minmax(70px,.65fr) minmax(140px,1fr);gap:14px;align-items:start}
+.smart-inventory .si-shortage-line>div,.smart-inventory .si-shortage-order>div{min-width:0;overflow-wrap:anywhere}
+.smart-inventory .si-shortage-line strong,.smart-inventory .si-shortage-order b{font-size:.9rem}
+.smart-inventory .si-shortage-product .si-badge{margin-left:7px}
+.smart-inventory .si-shortage-qty,.smart-inventory .si-shortage-date{font-variant-numeric:tabular-nums}
+.smart-inventory .si-shortage-order{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px}
+.smart-inventory .si-shortage-order p{margin:2px 0 0;color:var(--si-muted);white-space:pre-wrap;font-size:.83rem}
+.smart-inventory .si-shortage-order>div:last-child,.smart-inventory .si-shortage-editor .si-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.smart-inventory .si-shortage-order button{min-height:38px;padding:6px 10px;font-size:.83rem}
+.smart-inventory .si-shortage-fields{grid-template-columns:minmax(130px,.6fr) minmax(0,1.4fr);align-items:start;margin:0}
+.smart-inventory .si-shortage-editor{padding:12px;margin-top:12px;background:var(--si-pale);border-radius:7px}
+.smart-inventory .si-shortage-editor .si-actions{margin:10px 0 0}
+.smart-inventory .si-shortage-message:not(:empty){padding:6px 0 10px;color:var(--si-green);font-size:.86rem}
+.smart-inventory .si-shortage-stale{padding:10px;margin-bottom:10px;border:1px solid #decc9a;background:#faf4e4;border-radius:6px;color:var(--si-warn)}
+.smart-inventory .si-shortage-stale p{margin:3px 0 8px}
+.smart-inventory button.si-shortage-more{display:block;width:100%;margin-top:10px}
+@media(max-width:700px){
+  .smart-inventory .si-shortage{padding:12px}
+  .smart-inventory .si-shortage-line{grid-template-columns:minmax(0,1fr) auto;gap:4px 9px}
+  .smart-inventory .si-shortage-date{grid-column:1/-1}
+  .smart-inventory .si-shortage-date small{display:inline;margin-left:6px}
+  .smart-inventory .si-shortage-order{align-items:flex-start;flex-wrap:wrap}
+  .smart-inventory .si-shortage-filters{grid-template-columns:1fr}
+  .smart-inventory .si-shortage-fields{grid-template-columns:minmax(0,1fr)}
+}
