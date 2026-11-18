@@ -132,6 +132,25 @@ test("reviewed intake waits for atomic acknowledgement and keeps committed label
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs[0].map(label => ({ quantity: label.quantity, acquiredOn: label.acquiredOn })))).toEqual([{ quantity: 3, acquiredOn: "2026-11-12" }, { quantity: 2, acquiredOn: "2026-11-12" }]);
 });
 
+test("product sheets are optional and a new institution starts with rack-only printing", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-items").click();
+  const option = page.locator("#si-selected-product-option");
+  await expect(option).not.toBeChecked();
+  await option.check();
+  await page.locator("#si-tab-receive").click();
+  await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
+  await expect(page.locator("#si-receive-product-option")).toBeChecked();
+  await page.evaluate(() => {
+    const fixture = (window as unknown as HarnessWindow).inventoryHarness;
+    fixture.scope = { ...fixture.scope!, projectId: "a1000000-0000-4000-8000-000000000002" };
+    fixture.workspace.refreshPermissions();
+  });
+  await page.locator("#si-tab-items").click();
+  await expect(option).not.toBeChecked();
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
+});
+
 test("private OCR draft hides during same-scope recheck, restores, then purges on a real project change", async ({ page }) => {
   await setup(page);
   await page.locator("#si-tab-receive").click();
@@ -262,4 +281,106 @@ test("a refresh racing recipient resolution invites a rescan without an extra di
   await scan(page, recipientQR, "수령인");
   await expect(page.locator(".si-done")).toContainText("배부 완료");
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls.length)).toBe(1);
+});
+
+test("restocking a saved item keeps the original item and never writes until confirmed", async ({ page }) => {
+  await setup(page);
+  const openItem = () => page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
+  const restock = page.getByRole("button", { name: "이 물품 재입고", exact: true });
+  await openItem();
+  await restock.click();
+  await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
+
+  const line = page.locator(".si-receipt-line");
+  const quantity = line.getByLabel("수량", { exact: true });
+  const date = page.locator("#oi-purchase-date");
+  const next = page.getByRole("button", { name: "확인할 칸으로", exact: true });
+  await expect(line).toHaveCount(1);
+  await expect(line.getByRole("combobox", { name: "등록 물품 연결", exact: true })).toHaveValue(item);
+  await expect(line.locator(".si-restock-facts")).toContainText("SYNTHETIC_용지");
+  await expect(line.locator(".si-restock-facts")).toContainText("SYNTHETIC_선반");
+  await expect(line.getByRole("textbox", { name: "물품명", exact: true })).toHaveCount(0);
+  await expect(line.getByLabel("구분(분류)", { exact: true })).toHaveValue("사무용품");
+  await expect(line.getByLabel("단가(선택)", { exact: true })).toHaveValue("");
+  await expect(quantity).toBeFocused();
+  await expect(quantity).toHaveValue("");
+  await expect(date).toHaveValue("");
+  await next.click();
+  await expect(date).toBeFocused();
+  await date.fill("2026-11-18");
+  await next.click();
+  await expect(quantity).toBeFocused();
+  await quantity.fill("4");
+  await expect(next).toHaveCount(0);
+
+  await page.locator("#si-tab-stock").click();
+  await openItem();
+  await restock.click();
+  await expect(line).toHaveCount(1);
+  await expect(quantity).toHaveValue("4");
+  await expect(date).toHaveValue("2026-11-18");
+  await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
+  expect(await page.evaluate(() => {
+    const h = (window as unknown as HarnessWindow).inventoryHarness;
+    return { calls: h.calls.length, items: h.snapshot.operations.items.length, purchases: h.snapshot.operations.purchases.length };
+  })).toEqual({ calls: 0, items: 1, purchases: 1 });
+
+  await page.locator("#oi-purchase-confirm").check();
+  await page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true }).click();
+  await expect(page.locator("#si-tab-items")).toHaveAttribute("aria-selected", "true");
+  const calls = await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].command).toMatchObject({
+    type: "receive", date: "2026-11-18",
+    lines: [{ itemId: item, item: null, expectedItemRevision: 1, quantity: 4, unitPrice: null }],
+  });
+  const saved = page.getByRole("row").filter({ hasText: "SYNTHETIC_용지" });
+  await expect(saved).toHaveCount(1);
+  await expect(saved).toContainText("14 권");
+});
+
+test("restocking asks before extending an unrelated manual draft and preserves its entries", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-receive").click();
+  await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
+  const lines = page.locator(".si-receipt-line");
+  await lines.first().getByLabel("물품명", { exact: true }).fill("합성 신규 품목");
+  await lines.first().getByLabel("수량", { exact: true }).fill("7");
+  await page.locator("#oi-purchase-vendor").fill("합성 거래처");
+  await page.locator("#si-tab-stock").click();
+  await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
+  const restock = page.getByRole("button", { name: "이 물품 재입고", exact: true });
+  page.once("dialog", dialog => dialog.dismiss());
+  await restock.click();
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  page.once("dialog", dialog => dialog.accept());
+  await restock.click();
+  await expect(lines).toHaveCount(2);
+  await expect(page.locator("#oi-purchase-vendor")).toHaveValue("합성 거래처");
+  await expect(lines.first().getByLabel("물품명", { exact: true })).toHaveValue("합성 신규 품목");
+  await expect(lines.first().getByLabel("수량", { exact: true })).toHaveValue("7");
+  await expect(lines.last().getByRole("combobox", { name: "등록 물품 연결", exact: true })).toHaveValue(item);
+  await expect(lines.last().getByLabel("수량", { exact: true })).toBeFocused();
+  await expect(lines.last().getByLabel("수량", { exact: true })).toHaveValue("");
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
+});
+
+
+test("restocking reuses a blank line in a draft with only its receipt date and vendor", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-receive").click();
+  await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
+  await page.locator("#oi-purchase-date").fill("2026-11-18");
+  await page.locator("#oi-purchase-vendor").fill("합성 납품처");
+  await page.locator("#si-tab-stock").click();
+  await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "이 물품 재입고", exact: true }).click();
+  const lines = page.locator(".si-receipt-line");
+  await expect(lines).toHaveCount(1);
+  await expect(lines.getByRole("combobox", { name: "등록 물품 연결", exact: true })).toHaveValue(item);
+  await expect(page.locator("#oi-purchase-date")).toHaveValue("2026-11-18");
+  await expect(page.locator("#oi-purchase-vendor")).toHaveValue("합성 납품처");
+  await expect(lines.getByRole("spinbutton", { name: "수량", exact: true })).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
 });

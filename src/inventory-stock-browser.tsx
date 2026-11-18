@@ -23,10 +23,11 @@ function StockDisclosure({ className, initialOpen = false, summary, children }: 
 
 type StockActions = {
   onEdit: (item: OpsRecord<"item">) => void;
+  onRestock: (id: string) => void;
   canEdit: boolean;
 };
 
-function StockItemRow({ row, onEdit, canEdit }: { row: StockItem } & StockActions) {
+function StockItemRow({ row, onEdit, onRestock, canEdit }: { row: StockItem } & StockActions) {
   const { item: { data }, category, stock, latestPurchase } = row;
   const low = data.active && stock < data.minimumQuantity;
   const detail = [
@@ -46,12 +47,15 @@ function StockItemRow({ row, onEdit, canEdit }: { row: StockItem } & StockAction
   </>}>
     <div className="si-stock-detail"><dl>{detail.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {data.notes && <p>{data.notes}</p>}
-      {canEdit && <button type="button" onClick={() => onEdit(row.item)}>물품 정보 수정</button>}
+      {canEdit && <div className="si-actions">
+        {data.active && <button type="button" className="si-primary" onClick={() => onRestock(row.item.id)}>이 물품 재입고</button>}
+        <button type="button" onClick={() => onEdit(row.item)}>물품 정보 수정</button>
+      </div>}
     </div>
   </StockDisclosure>;
 }
 
-export function InventoryStockBrowser({ snapshot, onEdit, canEdit, onReceive }: {
+export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, onReceive }: {
   snapshot: InventorySnapshot; onReceive: () => void;
 } & StockActions) {
   const [search, setSearch] = useState("");
@@ -68,7 +72,7 @@ export function InventoryStockBrowser({ snapshot, onEdit, canEdit, onReceive }: 
     return query.split(/\s+/u).every(word => text.includes(word));
   }), order), [rows, includeInactive, lowOnly, query, order]);
   const groups = useMemo(() => groupStockItems(filtered, "gwan"), [filtered]);
-  const rowList = (items: StockItem[]) => items.map(row => <StockItemRow key={row.item.id} row={row} canEdit={canEdit} onEdit={onEdit} />);
+  const rowList = (items: StockItem[]) => items.map(row => <StockItemRow key={row.item.id} row={row} canEdit={canEdit} onEdit={onEdit} onRestock={onRestock} />);
 
   return <section className="si-stock-browser" aria-labelledby="si-stock-title">
     <header className="si-stock-heading"><h2 id="si-stock-title">재고 현황</h2><span role="status">{filtered.length.toLocaleString("ko-KR")}종</span></header>

@@ -144,7 +144,7 @@ flowchart TD
   F --> G[검수 확인 후 입고 확정]
   G --> H[권한이 있으면 원본을 보호 보관함에 연결]
   H --> I[서버에서 물품·입고·감사를 원자적으로 저장]
-  I --> J[재고 갱신·스피드랙 QR PDF 생성]
+  I --> J[재고 갱신·스피드랙 물품요약표 PDF 생성]
   J --> K[A4 한 쪽에 최대 10품목 출력]
   I -->|응답 미확인| R[같은 요청 결과 다시 확인]
   R --> I
@@ -152,7 +152,7 @@ flowchart TD
 
 취득일이 다른 행은 날짜별 입고로 나눕니다. 인식의 분류 제안은 표시된 근거와 함께 수정할 수 있으며 자동 저장하지 않습니다. 원본 보호자료 연결은 실제 보관함 업로드 권한과 연결 기능이 있을 때 진행합니다. 이력의 **원본 미연결** 표시는 원본 보관 완료를 의미하지 않습니다.
 
-입고가 확인되면 불변 물품 ID별로 QR 하나를 만들어 A4에 2열 5행으로 배치합니다. 11번째 품목부터 다음 장에 인쇄합니다. **스피드랙 QR PDF 받기**로 같은 라벨을 다시 받을 수 있습니다. 기존 거래의 품목은 재고·라벨 탭에서 선택해 출력합니다.
+입고가 확인되면 스피드랙 물품요약표 PDF를 받습니다. A4 한 장에 기본 최대 10행을 배치하고 각 행에 일련번호와 동일한 물품 QR 두 개를 인쇄합니다. **제품 부착용도 인쇄**를 선택하면 같은 PDF 뒤에 제품 부착용 시트가 붙습니다. 제품용은 2열 5행으로 한 장당 10칸입니다. **스피드랙 물품요약표 PDF 받기**로 다시 받거나 **제품 부착용 PDF만 받기**로 제품용 시트만 받을 수 있습니다. 기존 품목과 빈 양식은 재고·라벨 탭에서 출력합니다. 요약표에서 긴 품명과 규격은 줄바꿈하고 필요한 만큼 행을 늘려 다음 쪽으로 넘깁니다. 고정 폭 제품 라벨에 전체 내용을 담을 수 없는 품목은 안내된 행을 확인하거나 요약표만 받을 수 있습니다.
 
 ### 모바일 QR 바로가기
 
@@ -210,7 +210,7 @@ if (issues.length) showReviewIssues(issues); // 문제가 있으면 입고 확�
 
 이미지/PDF는 20MB·PDF 5쪽, 이미지 2,400만 픽셀 이내이며 처리 제한 시간은 120초입니다. CSV/TSV는 512KB·100품목·20열·셀당 2,000자 이내입니다. 누락·잘못된 수량과 단가는 `null`, 미확인 날짜는 빈칸으로 남깁니다. 수량·취득일은 확인이 필요하고 단가는 미기재임을 보존한 채 저장할 수 있습니다. 분류는 원문을 우선하고 규칙 제안에는 제안임을 표시합니다.
 
-### 스피드랙용 A4 10칸과 제품용 상세 라벨
+### 스피드랙 물품요약표와 제품 부착용 시트
 
 [inventory-label-pdf.ts](../src/inventory-label-pdf.ts)는 `pdf-lib`·`qrcode`와 사이트에 포함한 한글 글꼴을 사용합니다.
 
@@ -224,7 +224,7 @@ await downloadInventoryLabelsPDF([{
 }], { signal: abort.signal, layout: "rack" });
 ```
 
-`generateInventoryLabelsPDF(inputs, options?)`는 `Promise<Uint8Array>`, `downloadInventoryLabelsPDF`는 다운로드까지 수행하는 `Promise<void>`를 반환합니다. 단일 품목용 `generateInventoryLabelPDF`·`downloadInventoryLabelPDF`도 제공합니다. 한 번에 최대 100행을 전달합니다. 스피드랙 양식은 중복 물품을 합쳐 A4 10칸에 배치합니다. 상세 양식은 품목별 A4에 동일 코드 두 장과 절취선을 배치합니다. 한글 글꼴과 라이선스도 PDF에 포함합니다.
+`generateInventoryLabelsPDF(inputs, options?)`는 `Promise<Uint8Array>`, `downloadInventoryLabelsPDF`는 다운로드까지 수행하는 `Promise<void>`를 반환합니다. 단일 품목용 `generateInventoryLabelPDF`·`downloadInventoryLabelPDF`도 제공합니다. 한 번에 최대 100행을 전달합니다. 스피드랙 요약표는 불변 물품 ID가 같은 행을 모아 장당 기본 최대 10행으로 배치합니다. `rack-product`는 요약표 뒤에 제품 부착용 10칸 시트를 추가하고 `product`는 제품용 시트만 생성합니다. 빈 양식은 빈 배열과 `blankTemplate: true`를 전달해 생성합니다. `detail`은 기존 품목별 상세 라벨과 별도로 연결한 QR·바코드 출력에 사용합니다. 한글 글꼴과 라이선스도 PDF에 포함합니다.
 
 물품 QR 내용은 `hwasun:inventory:v1:item:<project UUID>:<item UUID>`입니다. 재고·취득일·이름·연락처·권한을 QR에 넣지 않습니다. 수령인 QR은 `hwasun:inventory:v1:recipient:<project UUID>:<무작위 token UUID>`이며 `generateRecipientQrPDF`·`downloadRecipientQrPDF`로 출력합니다. 수령인 출력물에 표시되는 이름·기관번호는 QR 데이터와 별개인 개인정보이므로 필요한 사람에게만 전달·보관합니다.
 

@@ -8,7 +8,9 @@ import {
 import {
   decodePDFRawStream,
   PDFArray,
+  PDFDict,
   PDFDocument,
+  PDFName,
   PDFRawStream,
 } from "pdf-lib";
 import type { OpsItem, OpsRecord } from "../../src/operations-types";
@@ -282,7 +284,7 @@ async function mockInventory(page: Page) {
             heldRead = resolve;
           });
         }
-        return ok(route, path.endsWith("portal_inventory_field_read_v1") ? { ...captured, labels: [{ id: "87000000-0000-4000-8000-000000000011", itemId, kind: "barcode", value: itemBarcode, active: true, revision: 1, updatedAt: at }], inspections: [] } : captured);
+        return ok(route, path.endsWith("portal_inventory_field_read_v1") ? { ...captured, labels: captured.operations.items.some(row => row.id === itemId) ? [{ id: "87000000-0000-4000-8000-000000000011", itemId, kind: "barcode", value: itemBarcode, active: true, revision: 1, updatedAt: at }] : [], inspections: [] } : captured);
       }
       if (path.endsWith("portal_inventory_code_resolve_v1")) {
         expect(body).toEqual({ p_project_id: projectId, p_expected_actor_id: actorId, p_code: itemBarcode });
@@ -622,7 +624,7 @@ async function mockInventory(page: Page) {
   };
 }
 
-async function openInventory(page: Page) {
+async function openInventory(page: Page, withStock = true) {
   await page.goto("/?view=account");
   await revealAccount(page);
   await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
@@ -634,7 +636,7 @@ async function openInventory(page: Page) {
   await expect(page.locator("#ae-refresh")).toBeEnabled();
   await goTo(page, "구매·물품");
   await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator(".si-stock-gwan > summary").first()).toBeInViewport();
+  if (withStock) await expect(page.locator(".si-stock-gwan > summary").first()).toBeInViewport();
   await page.locator("#si-tab-items").click();
   await expect(page.locator("#oi-search")).toBeVisible();
 }
@@ -665,28 +667,40 @@ async function expectStock(page: Page, name: string, quantity: number) {
   );
 }
 
-async function expectA4RackLabels(bytes: Buffer, labels: number) {
+type ExpectedInventorySheet = { kind: "rack" | "product"; items: number };
+
+async function expectInventorySheets(bytes: Buffer, expected: ExpectedInventorySheet[]) {
   const pdf = await PDFDocument.load(bytes);
-  expect(pdf.getPageCount()).toBe(1);
-  const page = pdf.getPage(0);
-  expect(page.getWidth()).toBeCloseTo((210 * 72) / 25.4, 3);
-  expect(page.getHeight()).toBeCloseTo((297 * 72) / 25.4, 3);
-  const contents = page.node.Contents();
-  const streams =
-    contents instanceof PDFArray
-      ? contents
-          .asArray()
-          .map((value) => pdf.context.lookup(value) as PDFRawStream)
+  expect(pdf.getPageCount()).toBe(expected.length);
+  for (const [index, sheet] of expected.entries()) {
+    const page = pdf.getPage(index);
+    expect(page.getWidth()).toBeCloseTo((210 * 72) / 25.4, 3);
+    expect(page.getHeight()).toBeCloseTo((297 * 72) / 25.4, 3);
+    const contents = page.node.Contents();
+    const streams = contents instanceof PDFArray
+      ? contents.asArray().map(value => pdf.context.lookup(value) as PDFRawStream)
       : [contents as PDFRawStream];
-  const operators = streams
-    .map((stream) =>
-      Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1"),
-    )
-    .join("\n");
-  const drawings = [...operators.matchAll(/\/([\w-]+)\s+Do\b/g)].map(
-    (match) => match[1],
-  );
-  expect(drawings).toHaveLength(labels);
+    const operators = streams.map(stream =>
+      Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1")
+    ).join("\n");
+    const objects = page.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
+    const qrs: string[] = [], logos: string[] = [];
+    for (const match of operators.matchAll(/\/([\w-]+)\s+Do\b/g)) {
+      const name = PDFName.of(match[1]);
+      const object = pdf.context.lookup(objects.get(name));
+      if (!(object instanceof PDFRawStream)) throw new Error("Expected an embedded PDF drawing");
+      const subtype = object.dict.get(PDFName.of("Subtype"))?.toString();
+      const reference = objects.get(name)!.toString();
+      if (subtype === "/Form") qrs.push(reference);
+      if (subtype === "/Image") logos.push(reference);
+    }
+    expect(logos.length, "institution branding should be drawn on every downloaded sheet").toBeGreaterThan(0);
+    expect(qrs).toHaveLength(sheet.items * (sheet.kind === "rack" ? 2 : 1));
+    expect(new Set(qrs).size).toBe(sheet.items);
+    if (sheet.kind === "rack") {
+      for (let row = 0; row < sheet.items; row++) expect(qrs[row * 2]).toBe(qrs[row * 2 + 1]);
+    }
+  }
 }
 
 function expectNoUnexpected(api: Awaited<ReturnType<typeof mockInventory>>) {
@@ -712,6 +726,33 @@ test("anonymous inventory entry never requests or displays private stock or reci
   expect(api.resolves).toEqual([]);
   expect(api.attempts).toEqual([]);
   expect(api.joins).toEqual([]);
+  expectNoUnexpected(api);
+});
+
+test("eleven selected items download as ten plus one in both rack and product sheets", async ({ page }) => {
+  const api = await mockInventory(page);
+  const state = api.data.get(projects.first)!;
+  const seed = state.operations.items[0];
+  seed.data.name = "합성 물품 0";
+  for (let index = 1; index < 11; index++) {
+    const record = clone(seed);
+    record.id = `81000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    record.data.name = `합성 물품 ${index}`;
+    state.operations.items.push(record);
+    state.itemMetadata.push({ itemId: record.id, category: "운영 > 사무 > 문구" });
+  }
+  await openInventory(page);
+  const selected = page.getByRole("checkbox", { name: /라벨 선택$/ });
+  await expect(selected).toHaveCount(11);
+  for (const checkbox of await selected.all()) await checkbox.check();
+  await page.locator("#si-selected-product-option").check();
+  const file = page.waitForEvent("download");
+  await page.locator("#oi-print").click();
+  await expectInventorySheets(await downloadedBytes(await file), [
+    { kind: "rack", items: 10 }, { kind: "rack", items: 1 },
+    { kind: "product", items: 10 }, { kind: "product", items: 1 },
+  ]);
+  expect(api.attempts).toEqual([]);
   expectNoUnexpected(api);
 });
 
@@ -787,8 +828,30 @@ for (const mobile of [false, true]) {
     await page.getByRole("checkbox", { name: "SYNTHETIC_연필 라벨 선택", exact: true }).check();
     const selectedLabels = page.waitForEvent("download");
     await page.locator("#oi-print").click();
-    await expectA4RackLabels(await downloadedBytes(await selectedLabels), 2);
+    await expectInventorySheets(await downloadedBytes(await selectedLabels), [{ kind: "rack", items: 2 }]);
+    const productLabels = page.waitForEvent("download");
+    await page.locator("#si-selected-product-pdf").click();
+    await expectInventorySheets(await downloadedBytes(await productLabels), [{ kind: "product", items: 2 }]);
     expect(api.attempts).toHaveLength(1);
+    expectNoUnexpected(api);
+  });
+
+  test(`blank A4 inventory forms download from an empty ledger without writing stock (${viewport})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockInventory(page);
+    const state = api.data.get(projects.first)!;
+    state.operations.items = [];
+    state.operations.purchases = [];
+    state.itemMetadata = [];
+    state.transactions = [];
+    await openInventory(page, false);
+    for (const kind of ["rack", "product"] as const) {
+      const download = page.waitForEvent("download");
+      await page.locator(`#si-empty-${kind}-pdf`).click();
+      await expectInventorySheets(await downloadedBytes(await download), [{ kind, items: 0 }]);
+    }
+    expect(api.attempts).toEqual([]);
+    expect(state.operations.items).toEqual([]);
     expectNoUnexpected(api);
   });
 
@@ -875,6 +938,9 @@ for (const mobile of [false, true]) {
     expect(api.attempts).toEqual([]);
     expect(downloads).toEqual([]);
     expect(api.documents.commands).toEqual([]);
+    const productOption = page.locator("#si-receive-product-option");
+    await expect(productOption).not.toBeChecked();
+    if (mobile) await productOption.check();
     await page.locator("#oi-purchase-confirm").check();
     api.holdNextResponse();
     await page
@@ -905,15 +971,20 @@ for (const mobile of [false, true]) {
     expect(stock(api.data.get(projects.first)!, createdItemId)).toBe(4);
     const download = page.waitForEvent("download");
     api.releaseResponse();
-    await expectA4RackLabels(await downloadedBytes(await download), 1);
+    const rackSheet = { kind: "rack", items: 1 } as const;
+    const productSheet = { kind: "product", items: 1 } as const;
+    await expectInventorySheets(await downloadedBytes(await download), mobile ? [rackSheet, productSheet] : [rackSheet]);
     await expect(page.locator("#si-notice")).toContainText(
       "입고 저장과 A4 라벨 PDF",
     );
     await expectStock(page, "SYNTHETIC_REVIEWED_RECEIPT", 4);
     await page.locator("#si-tab-receive").click();
+    await page.locator("#si-receipt-product-option").check();
     const reprint = page.waitForEvent("download");
     await page.locator("#si-receipt-rack-pdf").click();
-    await expectA4RackLabels(await downloadedBytes(await reprint), 1);
+    await expectInventorySheets(await downloadedBytes(await reprint), [
+      { kind: "rack", items: 1 }, { kind: "product", items: 1 },
+    ]);
     await page.screenshot({
       path: `/tmp/smart-inventory-route-${viewport}.png`,
       fullPage: true,

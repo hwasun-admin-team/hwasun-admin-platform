@@ -228,3 +228,20 @@
 
 .smart-inventory .si-dispatch .si-scan-card h2 { margin: 0 0 1rem; font-size: 1.35rem; }
 .smart-inventory .si-scan-shortcut a { color: var(--si-green); font-weight: 650; text-decoration: underline; }
+
+.smart-inventory .si-label-downloads { margin: 14px 0 18px; padding: 15px 18px; border: 1px solid var(--si-line); border-radius: 8px; background: #f4f8f2; }
+.smart-inventory .si-label-downloads > header, .smart-inventory .si-blank-labels { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.smart-inventory .si-label-downloads > header span, .smart-inventory .si-blank-labels > span { color: var(--si-muted); font-size: .82rem; }
+.smart-inventory .si-product-print-option { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-size: .88rem; }
+.smart-inventory .si-product-print-option input[type="checkbox"] { flex: 0 0 18px; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; }
+.smart-inventory .si-label-downloads .si-actions { margin: 2px 0 0; }
+.smart-inventory .si-blank-labels { border-top: 1px solid var(--si-line); padding-top: 10px; margin-top: 12px; }
+.smart-inventory .si-blank-labels button { min-height: 36px; font-size: .8rem; padding: 6px 10px; }
+.smart-inventory .si-confirm-block .si-product-print-option { display: flex; width: fit-content; }
+
+.smart-inventory .si-review-next{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;padding:10px 14px;border:1px solid #d7c9a7;border-radius:8px;background:#faf7ed}
+
+.si-restock-facts { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: .7rem 0; }
+.si-restock-facts div { min-width: 4rem; }
+.si-restock-facts dt { font-size: .8rem; color: var(--muted, #536862); }
+.si-restock-facts dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
