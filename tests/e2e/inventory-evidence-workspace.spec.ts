@@ -49,11 +49,14 @@ test("automatic preparation proposes editable categories and units while missing
   await waitForEvidence(page);
   const rows = page.locator(".si-receipt-line");
   await expect(rows).toHaveCount(2);
+  await rows.nth(0).locator(".si-receipt-toggle").click();
   await expect(rows.nth(0).getByRole("textbox", { name: "구분(분류)", exact: true })).toHaveValue("위생·청소용품");
+  await rows.nth(1).locator(".si-receipt-toggle").click();
   await expect(rows.nth(1).getByRole("textbox", { name: "구분(분류)", exact: true })).toHaveValue("기타");
   await expect(rows.nth(1).getByRole("textbox", { name: "단위", exact: true })).toHaveValue("개");
   await expect(rows.nth(1).getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("");
   await expect(rows.nth(1).getByRole("spinbutton", { name: "단가(선택)", exact: true })).toHaveValue("");
+  await rows.nth(0).locator(".si-receipt-toggle").click();
   await rows.nth(0).getByRole("textbox", { name: "구분(분류)", exact: true }).fill("기관 확인 분류");
   await expect(rows.nth(0).getByRole("textbox", { name: "구분(분류)", exact: true })).toHaveValue("기관 확인 분류");
   expect(await page.evaluate(() => { const h = (window as unknown as EvidenceWindow).evidenceHarness; return { commands: h.calls, uploads: h.uploads, labels: h.pdfs, originalQuantity: h.previews[0].lines[1].quantity }; })).toEqual({ commands: [], uploads: [], labels: [], originalQuantity: null });
@@ -120,6 +123,7 @@ test("reviewed worksheet preserves its original evidence and freezes one uncerta
   await page.screenshot({ path: test.info().outputPath("evidence-first-empty.png"), fullPage: true });
   const original = xlsx();
   await page.locator("#oi-receipt-file").setInputFiles([original, csv()]); await waitForEvidence(page);
+  await page.locator(".si-receipt-toggle").first().click();
   await bodyField(page, "구분(분류)").fill("사무용품");
   await page.getByRole("spinbutton", { name: "수량", exact: true }).fill("3");
   await page.evaluate(() => { (window as unknown as EvidenceWindow).evidenceHarness.flags.uncertain = true; });
@@ -188,4 +192,45 @@ test("invalid formats, file budgets and oversized proposals produce explicit err
   await waitForEvidence(page); expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.workspace.ui.message)).toMatch(/100/);
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.workspace.ui.receive.lines.some(row => row.name.startsWith("SYNTHETIC_LARGE_")))).toBe(false);
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
+});
+
+test("editable receipt cells compare against the original line amount before stock confirmation", async ({ page }) => {
+  await setup(page);
+  await page.locator("#oi-receipt-file").setInputFiles(xlsx());
+  await waitForEvidence(page);
+  const row = page.locator(".si-receipt-summary-row").first();
+  await expect(page.locator(".si-receipt-expanded-row")).toHaveCount(0);
+  await expect(row.locator(".si-sheet-total small")).toHaveText("원문 2,500원");
+  const quantity = row.getByRole("spinbutton", { name: "수량", exact: true });
+  const price = row.getByRole("spinbutton", { name: "단가(선택)", exact: true });
+  await row.getByRole("textbox", { name: "물품명", exact: true }).fill("수정한 합성 품목");
+  await quantity.fill("3");
+  await expect(row.locator(".si-sheet-total strong")).toHaveText("3,750원");
+  await expect(row.locator(".si-sheet-difference")).toContainText("1,250원");
+  await price.fill("");
+  await expect(row.locator(".si-sheet-total strong")).toHaveText("계산 대기");
+  await price.fill("0");
+  await expect(row.locator(".si-sheet-total strong")).toHaveText("0원");
+  await quantity.fill("0");
+  await expect(quantity).toHaveAttribute("aria-invalid", "true");
+  await expect(row.locator(".si-sheet-total strong")).toHaveText("계산 대기");
+  await quantity.fill("");
+  await expect(row.locator(".si-sheet-total")).toContainText("원문 2,500원");
+  const fits = await page.locator(".si-receipt-table-wrap").evaluate(element => element.scrollWidth <= element.clientWidth + 1);
+  expect(fits).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
+});
+
+test("validation opens the missing category in the correct collapsed row", async ({ page }) => {
+  await setup(page);
+  await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
+  await page.locator("#oi-purchase-date").fill("2031-04-09");
+  await bodyField(page, "물품명").fill("합성 검수 품목");
+  const line = page.locator(".si-receipt-line").first();
+  await expect(line.locator(".si-receipt-toggle")).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "확인할 칸으로" }).click();
+  await expect(line.getByRole("textbox", { name: "구분(분류)", exact: true })).toBeFocused();
+  await line.getByRole("textbox", { name: "구분(분류)", exact: true }).fill("교구");
+  await page.getByRole("button", { name: "확인할 칸으로" }).click();
+  await expect(line.getByLabel("수량", { exact: true })).toBeFocused();
 });

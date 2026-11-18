@@ -18,6 +18,8 @@ import { prepareInventoryIntakePreview } from "./inventory-intake-proposals";
 import { downloadInventoryLabelsPDF, downloadRecipientQrPDF, validateInventoryLabelCode, inventoryRackItems, rackLabelsPerPage, productLabelsPerPage, type InventoryLabelLayout, type InventoryLabelInput } from "./inventory-label-pdf";
 import { parseInventoryPaste } from "./inventory-paste-intake";
 import { clipboardFailure, evidenceFromPaste, readEvidenceClipboard } from "./inventory-evidence-clipboard";
+import { ReceiptMetadataReview, type ReceiptMetadataReader } from "./receipt-metadata-review";
+import { InventoryReceiptTable } from "./inventory-receipt-table";
 import { ReceiptRegionEditor, ReceiptRegionExcerpt, type ReceiptRegion } from "./receipt-region-editor";
 import type { InventoryEvidenceRegionReader } from "./inventory-evidence-reader";
 import "./smart-inventory-workspace.css";
@@ -59,6 +61,7 @@ export type SmartInventoryWorkspaceOptions = InventoryOptions & {
   downloadLabels?: typeof downloadInventoryLabelsPDF;
   downloadRecipient?: typeof downloadRecipientQrPDF;
   readEvidenceRegion?: InventoryEvidenceRegionReader;
+  readEvidenceMetadata?: ReceiptMetadataReader;
   readEvidence?: (file: File, onProgress: (progress: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<InventoryReceiptPreview>;
 };
 const inventoryTabs = ["stock", "receive", "items", "scan", "history", "quarterly"] as const;
@@ -524,6 +527,9 @@ export class SmartInventoryWorkspace {
     }
     try {
       const draft = this.ui.receive;
+      if (candidate.preview.lines.some(line => line.quantity != null && (!Number.isSafeInteger(line.quantity) || line.quantity < 1 || line.quantity > 1000000)
+        || line.unitPrice != null && (!Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0 || line.unitPrice > 10000000000)))
+        throw new Error("수량은 1~1,000,000, 단가는 0~10,000,000,000 사이의 정수로 입력하세요.");
       const prepared = this.draftFromPreview(candidate.preview, draft, document.file);
       const first = draft.lines[0];
       const hasOnlyPlaceholder = draft.lines.length === 1 && !first.name && !first.spec && !first.quantity &&
@@ -1109,7 +1115,7 @@ function ItemEditor({ w }: { w: SmartInventoryWorkspace }) {
   return <section className="si-editor" aria-label="물품 수정"><h2>{d.revision ? "물품 정보 수정" : "새 물품 등록"}</h2><form id="oi-item-form" onSubmit={e => { e.preventDefault(); void w.saveItem(); }}><fieldset disabled={w.locked() || !w.canWrite()}><div className="si-form-grid">{text("name", "물품명", true)}{text("spec", "규격")}<InventoryCategoryEditor parts={d.editedCategory ?? parseInventoryCategory(d.category)} metadata={w.snapshot()?.itemMetadata ?? []} onChange={parts => w.change(x => { x.item!.editedCategory = parts; })} />{text("unit", "단위", true)}<Field label="물품 구분"><select id="oi-item-kind" value={d.data.kind} onChange={e => w.change(x => { x.item!.data.kind = e.target.value as OpsItem["kind"]; })}><option value="consumable">소모품</option><option value="loan">대여품</option></select></Field>{text("location", "보관 위치")}<Field label="최소 재고"><input id="oi-item-minimumQuantity" type="number" min={0} max={1000000} required value={d.data.minimumQuantity} onChange={e => w.change(x => { x.item!.data.minimumQuantity = Number(e.target.value); })} /></Field><Field label="사용 상태"><select id="oi-item-active" value={String(d.data.active)} onChange={e => w.change(x => { x.item!.data.active = e.target.value === "true"; })}><option value="true">사용</option><option value="false">보관 이력만 유지</option></select></Field>{text("notes", "메모")}</div><p className="si-help">재고는 입고·배부·반납 기록에서 계산합니다. 기존 기록을 지우지 않습니다.</p><div className="si-actions"><button className="si-primary" type="submit">{d.revision ? "수정 저장" : "물품 등록"}</button><button type="button" onClick={() => w.change(x => { x.item = null; })}>작성 닫기</button></div></fieldset></form></section>;
 }
 function EvidenceImportPanel({ w }: { w: SmartInventoryWorkspace }) {
-  const input = useRef<HTMLInputElement>(null), depth = useRef(0);
+  const input = useRef<HTMLInputElement>(null), cameraInput = useRef<HTMLInputElement>(null), depth = useRef(0);
   const d = w.ui, blocked = !w.canPrepareEvidence();
   const status = { queued: "읽기 대기", reading: "읽는 중", ready: "검수 초안", error: "확인 필요", saved: "입고 완료" };
   const active = d.documents.find(row => row.id === d.activeDocumentId);
@@ -1178,6 +1184,18 @@ function EvidenceImportPanel({ w }: { w: SmartInventoryWorkspace }) {
       <span className="si-upload-icon" aria-hidden="true">↥</span>
       <strong className="si-drop-title">명세서·영수증을 여기에 끌어 놓으세요</strong>
       <Field label="영수증·거래명세서 파일"><input ref={input} id="oi-receipt-file" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv" disabled={blocked} onChange={event => { w.chooseFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} /></Field>
+      <input ref={cameraInput} id="oi-receipt-camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden disabled={blocked} aria-label="증빙 촬영 파일"
+        onChange={event => {
+          const photo = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (!photo) return;
+          // Some mobile camera pickers return a MIME type with no filename extension.
+          const suffix = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as Record<string, string>)[photo.type];
+          const file = suffix && !/\.[a-z0-9]+$/iu.test(photo.name)
+            ? new File([photo], (photo.name || "촬영한 영수증") + "." + suffix, { type: photo.type, lastModified: photo.lastModified }) : photo;
+          w.chooseFile(file);
+        }} />
+      <button type="button" id="si-camera-evidence" disabled={blocked} onClick={() => cameraInput.current?.click()}>카메라로 촬영</button>
       <button type="button" id="si-paste-evidence" disabled={blocked || readingClipboard} onClick={pasteFromButton}>{readingClipboard ? "클립보드 읽는 중…" : "클립보드에서 붙여넣기"}</button>
       <p id="si-evidence-help">PDF·Excel XLSX·CSV·JPG·PNG·WebP · 파일당 20MB · 최대 10개, 합계 50MB. 복사한 영수증 이미지·파일·Excel 표는 이 화면에서 Ctrl+V(Mac은 ⌘V)로 붙여 넣으세요.</p>
       <p>{active ? "현재 문서: " + active.file.name : "파일을 올리면 자동으로 읽어 물품 분류와 등록 양식을 준비합니다."}</p>
@@ -1195,7 +1213,7 @@ function EvidenceImportPanel({ w }: { w: SmartInventoryWorkspace }) {
         {row.status === "error" && <p className="si-evidence-error">{row.message}</p>}
       </li>)}</ul>
     </section>
-    <details className="si-sheet" open><summary>영수증·거래명세서·Excel 붙여넣기</summary><fieldset disabled={blocked}><p>복사한 표·영수증 텍스트 또는 이미지를 붙여 넣으면 검수 초안을 만듭니다. 날짜·수량이 없으면 확인 대상으로 남깁니다. 파일별 초안은 그대로 보관합니다.</p><textarea id="oi-sheet-text" aria-label="입고 자료 붙여넣기" rows={5} maxLength={524288} value={d.sheet} onChange={event => w.change(x => { x.sheet = event.target.value; })} /><button id="oi-apply-sheet" type="button" onClick={() => w.activeDocumentSaved() ? w.pasteEvidence([], d.sheet) : w.applySheet()}>자료를 검수표로 정리</button><small>붙여넣기는 아직 입고가 아닙니다. 아래 표를 확인하고 등록하면 공동 원장에 저장합니다. 텍스트만 붙인 자료는 원본 파일이 연결되지 않습니다.</small></fieldset></details>
+    <details className="si-sheet" open={!active || undefined}><summary>영수증·거래명세서·Excel 붙여넣기</summary><fieldset disabled={blocked}><p>복사한 표·영수증 텍스트 또는 이미지를 붙여 넣으면 검수 초안을 만듭니다. 날짜·수량이 없으면 확인 대상으로 남깁니다. 파일별 초안은 그대로 보관합니다.</p><textarea id="oi-sheet-text" aria-label="입고 자료 붙여넣기" rows={5} maxLength={524288} value={d.sheet} onChange={event => w.change(x => { x.sheet = event.target.value; })} /><button id="oi-apply-sheet" type="button" onClick={() => w.activeDocumentSaved() ? w.pasteEvidence([], d.sheet) : w.applySheet()}>자료를 검수표로 정리</button><small>붙여넣기는 아직 입고가 아닙니다. 아래 표를 확인하고 등록하면 공동 원장에 저장합니다. 텍스트만 붙인 자료는 원본 파일이 연결되지 않습니다.</small></fieldset></details>
   </div>;
 }
 function EvidenceAmounts({ draft }: { draft: ReceiveDraft }) {
@@ -1220,6 +1238,18 @@ function EvidenceLineFacts({ evidence }: { evidence?: InventoryLineEvidence }) {
     {evidence.warnings.length > 0 && <ul>{evidence.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
   </aside>;
 }
+function CandidateNumber({ value, field, index, disabled, onChange }: {
+  value: number | null; field: "단가" | "수량"; index: number; disabled: boolean; onChange: (value: number | null) => void;
+}) {
+  return <input type="number" inputMode="numeric" step={1} min={field === "수량" ? 1 : 0}
+    max={field === "수량" ? 1000000 : 10000000000} disabled={disabled} value={value ?? ""}
+    aria-label={String(index + 1) + "행 " + field} placeholder="미확인"
+    onFocus={event => event.currentTarget.select()} onChange={event => {
+      const amount = event.currentTarget.valueAsNumber;
+      onChange(Number.isFinite(amount) ? amount : null);
+    }} />;
+}
+
 function EvidenceRegionReview({ w, document }: { w: SmartInventoryWorkspace; document: EvidenceDocument }) {
   const [open, setOpen] = useState(false);
   const [editingName, setEditingName] = useState<number | null>(null);
@@ -1236,8 +1266,8 @@ function EvidenceRegionReview({ w, document }: { w: SmartInventoryWorkspace; doc
   if (candidate) return <section className="si-review-warnings" id="si-region-result" aria-label="영역 판독 결과">
     <h3>{candidate.region.page}쪽 영역에서 읽은 품목 {candidate.preview.lines.length}행</h3>
     <ReceiptRegionExcerpt file={document.file} region={candidate.region} />
-    <p>잘못 읽은 품명은 눌러서 고치세요. 대조가 끝나면 기존 행을 교체하거나 아래에 추가하세요.</p>
-    <div className="si-table-wrap"><table><thead><tr><th>물품명</th><th>수량</th><th>단가</th><th>기재 금액</th></tr></thead>
+    <p>품명·단가·수량을 원본과 대조해 고치세요. 금액은 입력한 단가와 수량으로 계산합니다.</p>
+    <div className="si-table-wrap si-region-grid"><table><thead><tr><th>품명</th><th>단가</th><th>수량</th><th>금액</th></tr></thead>
       <tbody>{candidate.preview.lines.map((line, index) => <tr key={index}><td>{editingName === index
         ? <input autoFocus aria-label={String(index + 1) + "행 품명 수정"} maxLength={200} disabled={blocked} value={line.name}
             onFocus={event => event.currentTarget.select()}
@@ -1245,7 +1275,12 @@ function EvidenceRegionReview({ w, document }: { w: SmartInventoryWorkspace; doc
             onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur(); }}
             onBlur={() => setEditingName(null)} />
         : <button type="button" className="si-region-name" disabled={blocked} aria-label={String(index + 1) + "행 품명 수정 · " + line.name}
-            onClick={() => setEditingName(index)}>{line.name || "품명 입력"}</button>}</td><td>{line.quantity ?? "확인 필요"}</td><td>{line.unitPrice === null ? "확인 필요" : money(line.unitPrice)}</td><td>{line.evidence?.lineAmount == null ? "미확인" : money(line.evidence.lineAmount)}</td></tr>)}</tbody></table></div>
+            onClick={() => setEditingName(index)}>{line.name || "품명 입력"}</button>}</td>
+        <td><CandidateNumber field="단가" index={index} disabled={blocked} value={line.unitPrice} onChange={value => { line.unitPrice = value; w.notify(); }} /></td>
+        <td><CandidateNumber field="수량" index={index} disabled={blocked} value={line.quantity} onChange={value => { line.quantity = value; w.notify(); }} /></td>
+        <td>{line.quantity != null && line.unitPrice != null && Number.isSafeInteger(line.quantity * line.unitPrice) ? money(line.quantity * line.unitPrice) : "미확인"}
+          {line.evidence?.lineAmount != null && (line.quantity == null || line.unitPrice == null || line.evidence.lineAmount !== line.quantity * line.unitPrice) && <small>원본 {money(line.evidence.lineAmount)}</small>}</td></tr>)}</tbody></table></div>
+    {document.draft.lines.some(line => line.name) && <p>기존 품목 {document.draft.lines.length}개 · 선택한 영역 {candidate.preview.lines.length}개</p>}
     {!!candidate.preview.ocrReview?.length && <ul>{candidate.preview.ocrReview.map(reason => <li key={reason}>{reason}</li>)}</ul>}
     <div className="si-actions"><button type="button" id="si-region-replace" disabled={blocked} onClick={() => finish("replace")}>품목 행 교체</button>
       <button type="button" id="si-region-append" disabled={blocked} onClick={() => finish("append")}>품목 행 추가</button>
@@ -1267,6 +1302,17 @@ function EvidenceRegionReview({ w, document }: { w: SmartInventoryWorkspace; doc
 function ReceivePanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
   const d = w.ui, r = d.receive, locked = !w.canPrepareEvidence() || w.activeDocumentSaved();
   const activeDocument = d.documents.find(row => row.id === d.activeDocumentId);
+  const metadataCurrent = () => w.mounted && w.ui.tab === "receive" && w.ui.activeDocumentId === activeDocument?.id
+    && w.ui.receive === r && w.canPrepareEvidence() && !w.activeDocumentSaved();
+  const metadataReview = activeDocument && supportsRegion(activeDocument.file) && activeDocument.status !== "saved" && w.options.readEvidenceMetadata
+    ? <ReceiptMetadataReview key={activeDocument.id + r.id} file={activeDocument.file} read={w.options.readEvidenceMetadata}
+        current={{ date: r.date, vendor: r.vendor }} blocked={locked} isCurrent={metadataCurrent}
+        apply={patch => {
+          if (!metadataCurrent()) return false;
+          w.change(state => Object.assign(state.receive, patch));
+          return true;
+        }} />
+    : null;
   const draftVisible = activeDocument ? activeDocument.status === "ready" || activeDocument.status === "saved" || receiveHasInput(r) : !!d.manualReceive || receiveHasInput(r);
   if (d.field.quick.open) return <QuickInventoryPanel workspace={w} />;
   const firstIssue = draftVisible && !w.activeDocumentSaved() ? w.receiptIssues()[0] : undefined;
@@ -1274,24 +1320,35 @@ function ReceivePanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapsh
     ? "si-line-" + r.lines[firstIssue.row].key + "-" + (firstIssue.field === "date" ? "acquisitionDate" : firstIssue.field)
     : "oi-purchase-" + firstIssue?.field;
   const issueFocus = () => {
-    const field = document.getElementById(issueTarget);
-    const details = field?.closest("details");
-    if (details) details.open = true;
-    field?.focus();
+    const focus = () => {
+      const field = document.getElementById(issueTarget);
+      const details = field?.closest("details");
+      if (details) details.open = true;
+      field?.focus();
+    };
+    if (document.getElementById(issueTarget) || firstIssue?.row == null) focus();
+    else {
+      document.getElementById("si-line-" + r.lines[firstIssue.row].key + "-details")?.click();
+      requestAnimationFrame(focus);
+    }
   };
   const itemOptions = s.operations.items.filter(item => item.data.active).map(item =>
     <option key={item.id} value={item.id}>{item.data.name} · {item.data.spec || "규격 미입력"}</option>);
   const lineField = (line: ReceiptLine, key: "category" | "name" | "spec" | "unit" | "quantity" | "unitPrice" | "location" | "acquisitionDate", label: string, type = "text") => <Field label={label}><input id={"si-line-" + line.key + "-" + key} type={type} value={line[key]} min={key === "quantity" ? 1 : key === "unitPrice" ? 0 : undefined} step={key === "quantity" || key === "unitPrice" ? 1 : undefined} required={["category", "name", "unit", "quantity"].includes(key)} maxLength={key === "category" ? 80 : key === "unit" ? 30 : key === "location" ? 120 : type === "text" ? 200 : undefined} placeholder={key === "category" ? "관 > 항 > 목 또는 목 이름" : undefined} readOnly={!!line.itemId && ["name", "spec", "unit", "location"].includes(key)} onChange={e => w.change(x => { const row = x.receive.lines.find(row => row.key === line.key)!; row[key] = e.target.value; if (key === "category") row.categorySource = "explicit"; })} /></Field>;
-  return <section className="si-receive"><div className="si-panel-heading"><div><h2>증빙에서 물품 준비</h2><p>파일을 올리면 자동 판독·분류합니다. 필요한 값만 고쳐 등록하세요.</p></div><div className="si-actions"><button type="button" id="si-quick-open" className="si-primary" disabled={locked || !w.canWrite()} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button><span className="si-badge">확정 전에는 재고 변경 없음</span></div></div><ol className="si-evidence-steps" aria-label="증빙 등록 흐름"><li><b>1</b> 증빙 올리기</li><li><b>2</b> 자동 분류·내용 확인</li><li><b>3</b> 등록 · QR 자동 생성</li></ol><SavedRackLabels w={w} labels={activeDocument ? activeDocument.savedLabels : d.savedLabels} caption={activeDocument ? "선택한 증빙의 입고 물품" : "방금 입고한 물품"} /><EvidenceImportPanel w={w} />{activeDocument && <EvidenceRegionReview key={activeDocument.id} w={w} document={activeDocument} />}{!activeDocument && !draftVisible && <p className="si-evidence-empty">영수증이나 거래명세서를 선택하거나 끌어 놓으세요. 물품별 분류·수량·금액을 채운 등록 양식이 여기에 열립니다.</p>}<form hidden={!draftVisible} id="oi-purchase-form" onSubmit={e => { e.preventDefault(); void w.receive(); }}><fieldset disabled={locked}>
+  return <section className="si-receive"><div className="si-panel-heading"><div><h2>증빙에서 물품 준비</h2><p>파일을 올리면 자동 판독·분류합니다. 필요한 값만 고쳐 등록하세요.</p></div><div className="si-actions"><button type="button" id="si-quick-open" className="si-primary" disabled={locked || !w.canWrite()} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button><span className="si-badge">확정 전에는 재고 변경 없음</span></div></div><ol className="si-evidence-steps" aria-label="증빙 등록 흐름"><li><b>1</b> 증빙 올리기</li><li><b>2</b> 자동 분류·내용 확인</li><li><b>3</b> 등록 · QR 자동 생성</li></ol><SavedRackLabels w={w} labels={activeDocument ? activeDocument.savedLabels : d.savedLabels} caption={activeDocument ? "선택한 증빙의 입고 물품" : "방금 입고한 물품"} /><EvidenceImportPanel w={w} />{activeDocument && <EvidenceRegionReview key={activeDocument.id} w={w} document={activeDocument} />}{metadataReview}{!activeDocument && !draftVisible && <p className="si-evidence-empty">영수증이나 거래명세서를 선택하거나 끌어 놓으세요. 물품별 분류·수량·금액을 채운 등록 양식이 여기에 열립니다.</p>}<form hidden={!draftVisible} id="oi-purchase-form" onSubmit={e => { e.preventDefault(); void w.receive(); }}><fieldset disabled={locked}>
     {firstIssue && <div className="si-review-next">
       <span>{firstIssue.row == null ? "" : (firstIssue.row + 1) + "행 · "}{firstIssue.message}</span>
       <button type="button" onClick={issueFocus}>확인할 칸으로</button>
     </div>}
     <div className="si-form-grid si-receive-meta"><Field label="취득일(입고일)" hint="증빙의 날짜를 확인하세요. 입고일을 바꾸면 같은 날짜였던 행에 함께 적용됩니다."><input id="oi-purchase-date" type="date" value={r.date} required onChange={e => w.change(x => { const previous = x.receive.date; x.receive.date = e.target.value; for (const line of x.receive.lines) if (!line.acquisitionDate || line.acquisitionDate === previous) line.acquisitionDate = e.target.value; })} /></Field><Field label="거래처"><input id="oi-purchase-vendor" value={r.vendor} maxLength={200} onChange={e => w.change(x => { x.receive.vendor = e.target.value; })} /></Field><Field label="증빙 구분"><select id="oi-purchase-documentType" value={r.documentType} onChange={e => w.change(x => { x.receive.documentType = e.target.value as ReceiveDraft["documentType"]; })}><option value="receipt">영수증</option><option value="statement">거래명세서</option><option value="manual">직접 입력</option></select></Field><Field label="문서·영수증 번호"><input id="oi-purchase-reference" value={r.reference} maxLength={160} onChange={e => w.change(x => { x.receive.reference = e.target.value; })} /></Field></div>
-    {!!r.warnings.length && <div className="si-review-warnings"><strong>확인할 내용</strong><ul>{r.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div>}
-    <EvidenceAmounts draft={r} />
+    {!!r.warnings.length && <details className="si-review-warnings"><summary>검수 참고사항 {r.warnings.length}건</summary><ul>{r.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
     <div className="si-row-heading"><div><h3>물품 검수 {r.lines.length}행</h3><small>입고일은 문서에 한 번 입력합니다. 품목별로 물품명·분류·실제 수량·단위를 확인하세요.</small></div><button type="button" id="oi-purchase-lines" disabled={r.lines.length >= 100} onClick={() => w.change(x => { x.receive.lines.push(newLine()); })}>＋ 행 추가</button></div>
-    <div className="si-receipt-lines">{r.lines.map((line, index) => <article className="si-receipt-line" key={line.key}>
+    </fieldset>
+    <InventoryReceiptTable key={d.activeDocumentId ?? "manual"} lines={r.lines} locked={locked}
+      onEdit={(key, field, value) => w.change(state => {
+        const row = state.receive.lines.find(line => line.key === key);
+        if (row && !(field === "name" && row.itemId)) row[field] = value;
+      })} onUnlink={key => w.selectReceiptItem(key, "")} renderDetails={(line, index) => <fieldset disabled={locked}>
       <header><strong>{index + 1}행</strong>
         <span className={"si-badge " + (line.categorySource === "suggested" ? "si-warning" : "")}>{line.categorySource === "suggested" ? "분류 제안 · 검수 필요" : line.itemId ? "등록 물품 연결" : "새 물품"}</span>
         <button type="button" disabled={r.lines.length < 2} aria-label={String(index + 1) + "행 삭제"} onClick={() => w.change(x => { x.receive.lines = x.receive.lines.filter(row => row.key !== line.key); })}>행 삭제</button>
@@ -1303,12 +1360,9 @@ function ReceivePanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapsh
         <div><dt>종류</dt><dd>{line.kind === "loan" ? "대여품" : "소모품"}</dd></div>
       </dl>}
       <div className="si-line-grid">
-        {!line.itemId && lineField(line, "name", "물품명")}
-        {lineField(line, "quantity", "수량", "number")}
         {!line.itemId && lineField(line, "unit", "단위")}
         {lineField(line, "category", "구분(분류)")}
         {!line.itemId && lineField(line, "location", "보관 위치(선택)")}
-        {lineField(line, "unitPrice", "단가(선택)", "number")}
       </div>
       <details key={line.itemId || "new"} open={(!line.itemId && !!line.spec) || (!!line.acquisitionDate && line.acquisitionDate !== r.date) || undefined}>
         <summary>{line.itemId ? "행별 취득일" : "규격 · 물품 종류 · 행별 취득일"}</summary>
@@ -1320,8 +1374,9 @@ function ReceivePanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapsh
       <EvidenceLineFacts evidence={line.evidence} />
       {line.raw && <details><summary>이 행의 인식 원문</summary><p className="si-raw">{line.raw}</p></details>}
       <small>증빙에 단가가 없으면 비워 두세요. 무상 입고는 0원을 입력하세요.</small>
-    </article>)}</div>
-    <Field label="입고 메모"><textarea id="oi-purchase-notes" value={r.notes} maxLength={1000} rows={2} onChange={e => w.change(x => { x.receive.notes = e.target.value; })} /></Field>
+    </fieldset>} />
+    <fieldset disabled={locked}><Field label="입고 메모"><textarea id="oi-purchase-notes" value={r.notes} maxLength={1000} rows={2} onChange={e => w.change(x => { x.receive.notes = e.target.value; })} /></Field>
+    {r.evidence && <details className="si-sheet" open={r.evidence.reconciliation === "mismatch" || undefined}><summary>원본 증빙과 금액 대조{r.evidence.reconciliation === "mismatch" ? " · 차이 확인" : ""}</summary><EvidenceAmounts draft={r} /></details>}
     <div className="si-confirm-block"><label className="si-check"><input id="oi-purchase-confirm" type="checkbox" checked={r.confirmed} onChange={e => { r.confirmed = e.target.checked; w.notify(); }} />분류·물품명·규격·수량·취득일과 기존 물품 연결을 확인했습니다.</label><p>입고를 확정하면 스피드랙 물품요약표에 물품별 일련번호와 같은 QR 두 개가 인쇄됩니다. 제품 부착용은 A4 한 장에 2열 5행입니다.</p><ProductLabelOption w={w} id="si-receive-product-option" />{d.file && <small>{w.options.canUploadEvidence?.() !== false && w.options.uploadEvidence ? "확정 시 원본을 보호 보관함에 연결합니다." : "현재 계정에서는 원본 공동 보관 없이 확인한 항목만 등록합니다."}</small>}<button className="si-primary si-large" type="submit" disabled={!r.confirmed || locked || w.locked() || !w.canWrite()}>등록 · QR 라벨 받기</button></div>
   </fieldset></form></section>;
 }
