@@ -950,9 +950,8 @@ for (const mobile of [false, true]) {
     await openInventory(page);
     await page.locator("#oi-new-purchase").click();
     await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
-    await page.locator(".si-sheet summary").click();
     await page
-      .locator("#oi-sheet-text")
+      .getByRole("textbox", { name: "입고 자료 붙여넣기", exact: true })
       .fill(
         "분류,물품명,규격,수량,취득일,단위,단가\n사무용품,SYNTHETIC_RECEIPT_SOURCE,A5,3,2026-11-12,개,",
       );
