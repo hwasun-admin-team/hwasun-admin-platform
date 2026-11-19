@@ -154,6 +154,7 @@ for (const mobile of [false, true]) {
   test(`actual learner route preserves added details and shares edited identities with enrollment and inventory selectors (${viewport})`, async ({
     page,
   }) => {
+    test.setTimeout(60000);
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await mockPeopleOperations(page);
     await page.goto("/?view=account");

@@ -131,7 +131,7 @@ test("new screen routes survive reload and history while sibling tabs navigate t
   const trip = page.locator("#hr-workspace"), leave = page.locator("#leave-workspace");
   await expect(trip.getByRole("heading", { name: "출장 관리", exact: true, level: 1 })).toBeVisible();
   await expect(trip.locator('[data-form="trip"]')).toBeVisible();
-  await expect(trip.getByRole("button", { name: "행정팀에 보내기", exact: true })).toBeDisabled();
+  await expect(trip.getByRole("button", { name: "결재 올리기", exact: true })).toBeDisabled();
   await expect(leave).toHaveCount(0);
   await expect(page.locator(".admin-screen[data-admin-screen=HR-05]")).toHaveCount(0);
   await page.reload();
