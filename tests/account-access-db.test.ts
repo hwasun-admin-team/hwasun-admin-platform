@@ -116,6 +116,9 @@ beforeAll(async()=>{
  const rolePageMigration=readdirSync("supabase/migrations").filter(name=>name.endsWith("_role_page_access.sql"));
  expect(rolePageMigration).toHaveLength(1);
  await db.exec(readFileSync("supabase/migrations/"+rolePageMigration[0],"utf8"));
+ const birthDateMigration=readdirSync("supabase/migrations").filter(name=>name.endsWith("_private_instructor_birth_dates.sql"));
+ expect(birthDateMigration).toHaveLength(1);
+ await db.exec(readFileSync("supabase/migrations/"+birthDateMigration[0],"utf8"));
  await db.exec("reset role");
  const migrated=(await signupAdmin()).requests;
  expect(migrated.filter(row=>row.userId===historic)).toEqual([expect.objectContaining({status:"pending",signupKind:"staff",source:"verified_signup"})]);
@@ -196,6 +199,26 @@ it("applies staff read/write/delete categories on old Ops/People APIs without a 
  await expect(actor(outsider,"select public.portal_operations_command($1,$2,$3,$4)",[project,outsider,randomUUID(),JSON.stringify({type:"save",entity:"program",id:p,expectedRevision:2,data:program()})])).rejects.toMatchObject({code:"42501"});
  const invalid=none();invalid.enrollments.read=true;await expect(access({type:"saveAccount",userId:outsider,expectedRevision:1,name:"Staff",kind:"staff",status:"active",instructorId:null,permissions:invalid})).rejects.toMatchObject({code:"22023"});
  await access({type:"saveAccount",userId:outsider,expectedRevision:1,name:"Staff",kind:"staff",status:"suspended",instructorId:null,permissions});await expect(read(outsider)).rejects.toMatchObject({code:"42501"});
+});
+
+it("withholds instructor birth dates from directory readers while preserving learner, editing and payment data", async () => {
+ const instructorDate = "1971-02-13", learnerDate = "1985-05-15";
+ const instructor = await savePerson(person({ birthDate: instructorDate }));
+ const learner = await savePerson(person({ birthDate: learnerDate }), "learner");
+ const permissions = none();
+ permissions.instructors.read = true;
+ permissions.learners.read = true;
+ await staff(permissions);
+
+ const snapshot = parsePeopleSnapshot(await read(outsider), project);
+ expect(snapshot.people.find(row => row.id === instructor)?.data.birthDate).toBe("");
+ expect(snapshot.people.find(row => row.id === learner)?.data.birthDate).toBe(learnerDate);
+ expect(JSON.stringify(snapshot)).not.toContain(instructorDate);
+ expect((await read(owner)).people.find(row => row.id === instructor)?.data.birthDate).toBe(instructorDate);
+
+ permissions.instructors.write = true;
+ await access({ type: "saveAccount", userId: outsider, expectedRevision: 1, name: "Synthetic editor", kind: "staff", status: "active", instructorId: null, permissions });
+ expect((await read(outsider)).people.find(row => row.id === instructor)?.data.birthDate).toBe(instructorDate);
 });
 
 it("reveals only recipient stubs for inventory writers and referenced stubs for inventory readers",async()=>{

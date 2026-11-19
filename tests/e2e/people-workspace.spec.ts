@@ -328,11 +328,20 @@ test("deleted instructors leave normal search and programme assignment choices w
 
 test("read-only permissions keep details visible and block every edit and deletion surface", async ({ page }) => {
   await setup(page, "ready", { lifecycle: true, rights: "readOnly" });
+  await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).peopleFixture;
+    fixture.state.snapshot!.people.find(person => person.kind === "instructor")!.data.birthDate = "1987-05-06";
+    fixture.emit();
+  });
+  await page.locator(`[data-pw-related="${instructorId}"]`).click();
+  await expect(page.locator(".pw-related")).not.toContainText(/생년월일|만\s*\d+세|1987-05-06/);
   await expect(page.locator("#pw-new")).toBeDisabled();
   await expect(page.locator('[data-pw-mode="fields"]')).toBeDisabled(); await expect(page.locator('[data-pw-mode="import"]')).toBeDisabled();
   await expect(page.locator(`[data-pw-delete="${instructorId}"]`)).toBeDisabled();
   await personRow(page).getByRole("button", { name: "상세보기", exact: true }).click();
   await expect(page.locator("#pw-person-name")).toBeDisabled(); await expect(page.getByRole("button", { name: "수정 저장", exact: true })).toBeDisabled();
+  await expect(page.locator("#pw-person-birthDate")).toHaveCount(0);
+  await expect(page.locator(".pw-editor")).not.toContainText(/생년월일|1987-05-06/);
   await expect(page.locator("#pw-assignment-program")).toBeDisabled();
   await page.locator("#pw-person-form").evaluate(form => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.calls)).toHaveLength(0);
@@ -411,30 +420,35 @@ test("unknown lifecycle acknowledgements retry exact intent and revocation clear
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.workspace.hasPendingWork)).toBe(false);
 });
 
-test("directory sorting combines Korean names, exact birthday ages and filters while keeping unknown dates last", async ({ page }) => {
+test("learner directory sorting combines Korean names, exact birthday ages and filters while keeping unknown dates last", async ({ page }) => {
   await page.clock.install({ time: new Date("2026-11-12T15:05:00Z") });
   await setup(page, "ready", { lifecycle: true, rights: "full" });
+  await show(page, "learner");
   const secondId = "81000000-0000-4000-8000-000000000003", thirdId = "81000000-0000-4000-8000-000000000004";
-  await page.evaluate(({ instructorId, secondId, thirdId }) => {
-    const f = (window as unknown as FixtureWindow).peopleFixture, first = f.snapshot.people.find(p => p.id === instructorId)!;
+  await page.evaluate(({ learnerId, secondId, thirdId }) => {
+    const f = (window as unknown as FixtureWindow).peopleFixture, first = f.snapshot.people.find(p => p.id === learnerId)!;
     first.data.name = "나_합성"; first.data.birthDate = "2000-11-14";
     const second = structuredClone(first); second.id = secondId; second.data.name = "가_합성"; second.data.birthDate = "2010-11-13"; second.data.status = "inactive"; second.updatedAt = "2026-11-13T00:00:00Z"; second.source = { ...second.source!, id: "synthetic-source-second", importedAt: "2026-11-12T00:00:00Z" };
     const third = structuredClone(first); third.id = thirdId; third.data.name = "다_합성"; third.data.birthDate = ""; third.updatedAt = ""; third.source = null;
     f.snapshot.people.push(third, second); f.state.snapshot = structuredClone(f.snapshot); f.emit();
-  }, { instructorId, secondId, thirdId });
+  }, { learnerId, secondId, thirdId });
   await page.locator("#pw-status").selectOption("all");
   const ids = () => page.locator("[data-pw-person]").evaluateAll(rows => rows.map(row => (row as HTMLElement).dataset.pwPerson));
-  expect(await ids()).toEqual([secondId, instructorId, thirdId]);
-  await page.locator("#pw-order").selectOption("name-desc"); expect(await ids()).toEqual([thirdId, instructorId, secondId]);
-  await page.locator("#pw-order").selectOption("age-young"); expect(await ids()).toEqual([secondId, instructorId, thirdId]);
-  await expect(personRow(page, secondId)).toContainText("만 16세"); await expect(personRow(page)).toContainText("만 25세"); await expect(personRow(page, thirdId)).toContainText("생년월일 미입력");
-  await page.locator("#pw-order").selectOption("age-old"); expect(await ids()).toEqual([instructorId, secondId, thirdId]);
+  expect(await ids()).toEqual([secondId, learnerId, thirdId]);
+  await page.locator("#pw-order").selectOption("name-desc"); expect(await ids()).toEqual([thirdId, learnerId, secondId]);
+  await page.locator("#pw-order").selectOption("age-young"); expect(await ids()).toEqual([secondId, learnerId, thirdId]);
+  await expect(personRow(page, secondId)).toContainText("만 16세"); await expect(personRow(page, learnerId)).toContainText("만 25세"); await expect(personRow(page, thirdId)).toContainText("생년월일 미입력");
+  await page.locator("#pw-order").selectOption("age-old"); expect(await ids()).toEqual([learnerId, secondId, thirdId]);
   await page.locator("#pw-status").selectOption("inactive"); expect(await ids()).toEqual([secondId]);
   await page.locator("#pw-search").fill("나_합성"); expect(await ids()).toEqual([]);
-  await page.locator("#pw-status").selectOption("all"); expect(await ids()).toEqual([instructorId]);
-  await page.locator("#pw-search").fill(""); await page.locator("#pw-order").selectOption("updated-new"); expect(await ids()).toEqual([secondId, instructorId, thirdId]);
-  await page.locator("#pw-order").selectOption("imported-new"); expect(await ids()).toEqual([secondId, instructorId, thirdId]);
-  await expect(page.locator(".pw-help")).toContainText("등록일을 추정하지 않으며");
+  await page.locator("#pw-status").selectOption("all"); expect(await ids()).toEqual([learnerId]);
+  await page.locator("#pw-search").fill(""); await page.locator("#pw-order").selectOption("updated-new"); expect(await ids()).toEqual([secondId, learnerId, thirdId]);
+  await page.locator("#pw-order").selectOption("imported-new"); expect(await ids()).toEqual([secondId, learnerId, thirdId]);
+  await expect(page.getByText(/원본 반입일은.*등록일을 추정하지 않으며/)).toBeVisible();
+  await page.locator("#pw-order").selectOption("age-old");
+  await show(page, "instructor");
+  await expect(page.locator("#pw-order")).toHaveValue("name-asc");
+  await expect(page.locator('#pw-order option[value^="age-"]')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });
 
@@ -463,11 +477,13 @@ test("instructor columns keep names together and expertise next to identity", as
  await setup(page);
  await page.evaluate(()=>{const f=(window as unknown as FixtureWindow).peopleFixture;f.state.snapshot!.people.find(p=>p.kind==='instructor')!.data.name='가상강사';f.emit();});
  const table=page.locator('.pw-instructor-table');
- await expect(table.locator('thead th')).toHaveText(['강사명','전문분야·연결 프로그램','생년월일만 나이','연락처','상태','관리']);
- await expect(table.locator('thead th').nth(2).locator('br')).toHaveCount(1);
+ await expect(table.locator('thead th')).toHaveText(['강사명','전문분야·연결 프로그램','연락처','상태','관리']);
+ await expect(table).not.toContainText(/생년월일|만\s*\d+세/);
  await expect(table.locator('tbody tr').first().locator('td').first()).toContainText('전문분야 미입력');
  expect(await table.locator('tbody th').first().evaluate(e=>getComputedStyle(e).whiteSpace)).toBe('nowrap');
  await table.screenshot({path:'test-results/education-review/instructor-'+info.project.name+'.png'});
+ await edit(page);
+ await expect(page.locator('#pw-person-birthDate')).toBeEditable();
  await page.evaluate(()=>{const f=(window as unknown as FixtureWindow).peopleFixture;f.show('learner');});
  await expect(page.locator('.pw-learner-table thead th')).toHaveText(['이름·장애유형','생년월일만 나이','연락처','보호자·첫 등록일','상태','관리']);
 });

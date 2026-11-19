@@ -1,11 +1,11 @@
 import type { StaffData, StaffDirectoryCommand, StaffDirectoryRepository, StaffDirectoryScope, StaffDirectorySnapshot, StaffRecord } from "./staff-directory-types";
 import { StaffDirectoryError } from "./staff-directory-repository";
-import { directorySortOptions, sortDirectoryRows, type DirectorySort } from "./directory-presentation";
+import { staffDirectorySortOptions, sortDirectoryRows, type DirectorySort } from "./directory-presentation";
 import "./staff-directory-workspace.css";
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const statusNames = { unknown: "미확인", active: "재직", inactive: "퇴직·재직 종료" };
-const sortOptions = directorySortOptions.filter(option => !option.value.startsWith("age-") && !option.value.startsWith("imported-"));
+const sortOptions = staffDirectorySortOptions.filter(option => !option.value.startsWith("imported-"));
 const blankData = (): StaffData => ({ employeeNumber: "", name: "", department: "", position: "", hireDate: null, email: "", phone: "", notes: "", status: "unknown" });
 type Draft = { id: string; revision: number; data: StaffData; initial: string; requestId: string };
 type Pending = { command: StaffDirectoryCommand; requestId: string };
