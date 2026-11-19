@@ -186,8 +186,26 @@ test("enrollment choices follow classroom order and show matching colors", async
   const cell = page.locator(".ed-room-grid tbody tr").first();
   await expect(page.locator(".ed-room-grid thead tr").first().locator("th[colspan]")).toHaveCount(5);
   await expect(page.locator(".ed-room-heading")).toHaveCount(15);
-  const fit=await page.locator('.ed-room-grid').evaluate(el=>({width:el.clientWidth,table:el.querySelector('table')!.getBoundingClientRect().width,overflow:Array.from(el.querySelectorAll('button strong')).some(e=>e.scrollWidth>e.clientWidth+1)}));
-  expect(fit.table).toBeLessThanOrEqual(fit.width+2);expect(fit.overflow).toBe(false);
+  const grid = page.locator(".ed-room-grid");
+  const layout = await grid.evaluate(el => ({
+    wide: matchMedia("(min-width: 1200px)").matches,
+    width: el.clientWidth,
+    table: el.querySelector("table")!.getBoundingClientRect().width,
+    overflowX: getComputedStyle(el).overflowX,
+    clippedTitle: Array.from(el.querySelectorAll("button strong")).some(title => title.scrollWidth > title.clientWidth + 1),
+  }));
+  if (layout.wide) {
+    expect(layout.table).toBeLessThanOrEqual(layout.width + 2);
+  } else {
+    expect(layout.table).toBeGreaterThan(layout.width);
+    expect(["auto", "scroll"]).toContain(layout.overflowX);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const lastRoom = grid.locator(".ed-room-heading").last();
+    await lastRoom.scrollIntoViewIfNeeded();
+    await expect(lastRoom).toBeInViewport({ ratio: 0.99 });
+    expect(await grid.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  }
+  expect(layout.clippedTitle).toBe(false);
   const course=page.locator('.ed-course-cell button').first();
   const dimensions=await course.evaluate(el=>({button:el.getBoundingClientRect().height,cell:el.parentElement!.getBoundingClientRect().height,wordBreak:getComputedStyle(el.querySelector('strong')!).wordBreak,overflowWrap:getComputedStyle(el.querySelector('strong')!).overflowWrap}));
   expect(Math.abs(dimensions.button-dimensions.cell)).toBeLessThanOrEqual(2);
