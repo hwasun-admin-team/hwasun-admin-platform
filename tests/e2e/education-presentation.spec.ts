@@ -12,7 +12,7 @@ test("curriculum dashboard, grouping and morning-afternoon labels",async({page})
  expect(await page.locator('.oe-provenance').evaluate(e=>!!(e.compareDocumentPosition(document.querySelector('.oe-program-table')!)&Node.DOCUMENT_POSITION_PRECEDING))).toBe(true);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
 });
-test("journal locks metadata, limits paste, keeps four 80x40 photos and prints A4 variants",async({page})=>{
+test("journal preview locks metadata, limits paste, keeps four 80x40 photos and hides administrator printing",async({page})=>{
  await page.goto('/?view=education-journal',{waitUntil:'networkidle'});
  await expect(page.locator('#structured-journal h1')).toHaveText('교육일지');
  await page.locator('#sj-program').selectOption({index:1});
@@ -23,14 +23,53 @@ test("journal locks metadata, limits paste, keeps four 80x40 photos and prints A
  await expect(page.locator('.sj-meta input')).toHaveCount(0);
  const content=page.locator('[data-sj-field=content]').first();await content.fill('SYNTHETIC JOURNAL');await content.fill('a\nb\nc\nd\ne\nf\ng');await expect(content).toHaveValue('SYNTHETIC JOURNAL');
  await expect(page.getByRole('button',{name:'교육일지 제출 · 서버 연결 준비'})).toBeDisabled();
- await page.evaluate(()=>{window.print=()=>{};});
- const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
- for(const [mode,pages] of [['single',1],['bundle',2],['six',1]] as const){
- await page.locator(`[data-sj-print="${mode}"]`).click();
- await page.emulateMedia({media:"print"});
- const bytes=await page.pdf({preferCSSPageSize:true,printBackground:true});const loading=getDocument({data:new Uint8Array(bytes)});
- try{const pdf=await loading.promise;expect(pdf.numPages).toBe(pages);const first=await pdf.getPage(1);expect(Math.abs(first.view[2]-210*72/25.4)).toBeLessThan(1);expect(Math.abs(first.view[3]-297*72/25.4)).toBeLessThan(1);const texts=[];for(let i=1;i<=pdf.numPages;i++){const data=await(await pdf.getPage(i)).getTextContent();texts.push(data.items.map(x=>'str' in x?x.str:'').join(''));}expect(texts.join('')).toContain('SYNTHETIC JOURNAL');}finally{await loading.destroy();}
- await page.emulateMedia({media:'screen'});
+ await expect(page.locator('[data-sj-print]')).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+});
+
+test("journal administrator prints the selected course in three A4 formats", async ({ page }) => {
+ await page.goto('/?view=education-journal', { waitUntil: 'networkidle' });
+ await page.evaluate(async () => {
+  const { StructuredJournal } = await import(/* @vite-ignore */ String('/src/structured-journal.ts'));
+  const { sourcePrograms } = await import(/* @vite-ignore */ String('/src/operations-model.ts'));
+  const program = { ...sourcePrograms()[0], title: 'SYNTHETIC COURSE', sessionDates: [], notes: '학기 계획 강의 수: 2강' };
+  const journal = new StructuredJournal(() => ({
+   key: 'synthetic-admin-print', preview: false, canPrint: true, canManagePhotos: false,
+   programs: [{ id: 'synthetic-course', data: program }],
+  }));
+  journal.mount(document.querySelector('#structured-journal')!);
+  window.print = () => { document.body.dataset.requestedPrintMode = document.body.dataset.sjPrint; };
+ });
+ await page.getByLabel('1강 교육 내용').fill('SYNTHETIC JOURNAL');
+ const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+ const formats = [
+  { name: '현재 A4 인쇄·PDF 저장', mode: 'single', pages: 1 },
+  { name: '표지·목차 포함 인쇄', mode: 'bundle', pages: 2 },
+  { name: '6쪽 모아찍기', mode: 'six', pages: 1 },
+ ];
+ for (const { name, mode, pages } of formats) {
+  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-requested-print-mode', mode);
+  await page.emulateMedia({ media: 'print' });
+  const bytes = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+  const loading = getDocument({ data: new Uint8Array(bytes) });
+  try {
+   const pdf = await loading.promise;
+   expect(pdf.numPages).toBe(pages);
+   const texts = [];
+   for (let number = 1; number <= pages; number++) {
+    const printedPage = await pdf.getPage(number);
+    expect(Math.abs(printedPage.view[2] - 210 * 72 / 25.4)).toBeLessThan(1);
+    expect(Math.abs(printedPage.view[3] - 297 * 72 / 25.4)).toBeLessThan(1);
+    const text = await printedPage.getTextContent();
+    texts.push(text.items.map(item => 'str' in item ? item.str : '').join(''));
+   }
+   for (const text of texts) expect(text).toContain('SYNTHETIC COURSE');
+   expect(texts.at(-1)).toContain('SYNTHETIC JOURNAL');
+  } finally {
+   await loading.destroy();
+  }
+  await page.emulateMedia({ media: 'screen' });
  }
  expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
 });
