@@ -109,6 +109,12 @@ for (const mobile of [false, true]) {
       ["enrollmentStatus", "id", "institutionNumber", "name", "status"].sort(),
     );
     await page.goto(`/?view=curriculum&program=${ids.otherProgram}`);
+    // Confirm that the deep link has finished checking the signed-in actor
+    // before inspecting its data or navigating away from it.
+    await expect(
+      page.locator(`[data-tp-program="${ids.program}"]`),
+    ).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+    await expect(page.locator("#tp-refresh")).toBeEnabled();
     await expect(page.locator("#app")).not.toContainText(
       "SYNTHETIC_OTHER_PROGRAM",
     );
@@ -116,11 +122,20 @@ for (const mobile of [false, true]) {
       page.locator("#operations-education, #people-workspace"),
     ).toHaveCount(0);
     await goTo(page, "외부강사 대시보드");
+    // The curriculum route also displays the instructor's programmes. Wait
+    // for the dashboard to open before changing the fixture's membership.
+    await expect(page).toHaveURL(/[?&]view=dashboard-instructor(?:[&#]|$)/);
+    const refresh = page.locator("#tp-refresh");
+    await expect(refresh).toBeEnabled();
     await expect(
       page.locator(`[data-tp-program="${ids.program}"]`),
     ).toBeVisible();
+    const entryReads = () =>
+      api.calls.filter(call => call.kind === "entry" && call.actor === ids.teacher).length;
+    const before = entryReads();
     api.revokeTeacher();
-    await page.locator("#tp-refresh").click();
+    await refresh.click();
+    await expect.poll(entryReads).toBeGreaterThan(before);
     await expect(
       page.locator("[data-tp-program], [data-tp-learner]"),
     ).toHaveCount(0);

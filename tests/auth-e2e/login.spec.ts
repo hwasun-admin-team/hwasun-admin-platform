@@ -1280,6 +1280,36 @@ test('verified coordinator loads checked account management for its current proj
   expect(api.unexpected).toEqual([]);
 });
 
+test("a page request survives a concurrent refresh of the same institution", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mock(page);
+  await page.goto("/?view=account");
+  await login(page, "a@example.invalid");
+  await chooseProject(page, projects.a.one);
+  await goTo(page, "로드맵");
+  const refresh = page.locator("#refresh-shared");
+  await expect(refresh).toBeEnabled();
+
+  const policyUrl = origin + "/rest/v1/rpc/portal_role_page_read_v5";
+  let releaseRead!: () => void;
+  const held = new Promise<void>(resolve => { releaseRead = resolve; });
+  await page.route(policyUrl, async route => {
+    await held;
+    await route.fallback();
+  }, { times: 1 });
+  try {
+    const request = page.waitForRequest(policyUrl);
+    await goTo(page, "예산 업무실");
+    await request;
+    await refresh.click();
+    await expect(refresh).toBeDisabled();
+  } finally {
+    releaseRead();
+  }
+  await expect(page.getByRole("heading", { name: "예산·회계", exact: true })).toBeVisible();
+  expect(api.unexpected).toEqual([]);
+});
+
 test('mobile destination survives an asynchronous shared-data rerender', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const api = await mock(page);
