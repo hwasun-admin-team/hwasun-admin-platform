@@ -159,6 +159,11 @@ if (cloudMode)
 const app = document.querySelector<HTMLDivElement>("#app")!;
 app.classList.add("admin-app");
 let routeSearchDraft: string | null = null;
+function rememberRouteSearch(event: Event) {
+  if (event.target instanceof HTMLInputElement && event.target.id === "admin-menu-search") routeSearchDraft = event.target.value;
+}
+app.addEventListener("focusin", rememberRouteSearch);
+app.addEventListener("input", rememberRouteSearch);
 let taskDrafts = new TaskDrafts();
 let opinionDrafts = new OpinionDrafts();
 const draftRecovery = new DraftRecovery<{
@@ -903,7 +908,43 @@ function administrationPageView(context: AdministrationContext): string | null {
   if(tab === "기안하기") return officialDraftWorkspace.view();
   return administrationScreen(tab);
 }
+function routeSearchFocus() {
+  const input = app.querySelector<HTMLInputElement>("#admin-menu-search");
+  const active = document.activeElement;
+  if (!input || !active?.closest(".admin-search")) return null;
+  return {
+    resultPage: active.closest<HTMLElement>("[data-search-page]")?.dataset.searchPage,
+    expanded: input.getAttribute("aria-expanded") === "true",
+    start: input.selectionStart,
+    end: input.selectionEnd,
+  };
+}
+
+function restoreRouteSearch(focus: ReturnType<typeof routeSearchFocus>) {
+  const input = app.querySelector<HTMLInputElement>("#admin-menu-search");
+  const results = app.querySelector<HTMLElement>("#admin-search-results");
+  if (!input || !results) return;
+  input.value = routeSearchDraft ?? "";
+  if (!focus || routeSearchDraft === null) return;
+  // Recompute the matches using this shell's current page permissions.
+  if (document.activeElement === input) input.dispatchEvent(new Event("input"));
+  else input.focus({ preventScroll: true });
+  if (!focus.expanded) {
+    input.setAttribute("aria-expanded", "false");
+    results.hidden = true;
+  }
+  if (focus.start !== null && focus.end !== null) input.setSelectionRange(focus.start, focus.end);
+  if (focus.expanded && focus.resultPage) {
+    const match = Array.from(results.querySelectorAll<HTMLElement>("[data-search-page]")).find(button => button.dataset.searchPage === focus.resultPage);
+    match?.focus({ preventScroll: true });
+  }
+}
+
+function focusNavigationTarget(entry: number, target: HTMLElement | null) {
+  if (entry === navigationSequence && !(routeSearchDraft !== null && document.activeElement?.closest(".admin-search"))) target?.focus();
+}
 function refreshDocumentShell(context: AdministrationContext) {
+  const searchFocus = routeSearchFocus();
   const sidebar = document.querySelector<HTMLElement>("#admin-sidebar");
   if (sidebar) sidebar.outerHTML = administrationNavigation(tab, context);
   const breadcrumb = document.querySelector<HTMLElement>(".admin-content > .admin-breadcrumb");
@@ -926,7 +967,7 @@ function refreshDocumentShell(context: AdministrationContext) {
     button.onclick = event => { event.preventDefault(); void navigateWorkspace(button.dataset.go || "안내"); };
   });
   bindWorkspacePicker();
-  if (search?.value && document.activeElement === search) search.dispatchEvent(new Event("input", { bubbles: true }));
+  restoreRouteSearch(searchFocus);
 }
 function render() {
   scheduleFocusedAccessCheck();
@@ -968,9 +1009,7 @@ function render() {
     pruneRestrictedLinks(app);
     return;
   }
-  const previousRouteSearch = document.querySelector<HTMLInputElement>("#admin-menu-search");
-  const retainRouteFocus = !!previousRouteSearch && document.activeElement === previousRouteSearch;
-  const routeSelection = previousRouteSearch ? [previousRouteSearch.selectionStart, previousRouteSearch.selectionEnd] : [null, null];
+  const searchFocus = routeSearchFocus();
   const localBusiness = tab === "예산 작업실";
   const scheduleBusiness = isSchedulePage(tab);
   const sharedBusiness = isDocumentPage(tab);
@@ -996,16 +1035,7 @@ function render() {
   app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${observer ? pendingObserverTopbar(account) : administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${observer ? pendingObserverNavigation() : administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${observer ? '<div class="admin-breadcrumb"><strong>승인 전 관찰 · 내 계정</strong></div>' : administrationBreadcrumb(tab, context)}<div class="demo-banner admin-environment-note">${banner}</div>${observer ? "" : administrationMobileNavigation(tab, context, workspacePages)}${!observer && cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${observer || cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!observer && !findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${pageContent}</main><footer class="admin-footer">화순장애인평생교육원 · HEDU<br>업무 권한과 개발 참여 권한을 구분합니다.${observer ? "" : releaseInspectorView()}</footer></div></div>`;
   bind();
   pruneRestrictedLinks(app);
-  const routeSearch = document.querySelector<HTMLInputElement>("#admin-menu-search");
-  if (routeSearch && routeSearchDraft !== null) {
-    routeSearch.value = routeSearchDraft;
-    if (retainRouteFocus && routeSearchDraft) routeSearch.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-  if (retainRouteFocus) {
-    const routeSearch = document.querySelector<HTMLInputElement>("#admin-menu-search");
-    routeSearch?.focus({ preventScroll: true });
-    if (routeSearch && routeSelection[0] !== null && routeSelection[1] !== null) routeSearch.setSelectionRange(routeSelection[0], routeSelection[1]);
-  }
+  restoreRouteSearch(searchFocus);
   // Restore the selected mobile tab horizontally without moving the page vertically.
   for (const [strip, selector] of [[".workflow-track", "[aria-selected=true]"], [".area-tabs", "[aria-current=page]"]] as const) {
     const container = document.querySelector<HTMLElement>(strip);
@@ -1170,7 +1200,7 @@ async function save(command: Command, requestKey?: string) {
       recoveryFocus &&
       tab === recoveryFocus.view &&
       viewGeneration === recoveryFocus.generation &&
-      document.activeElement?.id !== "admin-menu-search"
+      !document.activeElement?.closest(".admin-search")
     ) {
       (
         document.querySelector<HTMLButtonElement>(
@@ -1407,6 +1437,7 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
   }
   const entry = ++navigationSequence;
   pendingWorkspacePage = "";
+  routeSearchDraft = null;
   const restricted = restrictedStage();
   if (restricted && page !== "안내" && !isAccountEntryPage(page)) {
     showAuthGuidance(restricted);
@@ -1440,12 +1471,11 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
     if (inventoryScan && page === "구매·물품") destination.searchParams.set("inventory", "scan");
     history.pushState(null, "", destination.href);
   }
-  routeSearchDraft = null;
   legacyPlanningTool = false;
   tab = page;
   if (connected && (!projectWorkspacesReady || needsSharedPageRead(page)) && currentPagePolicy() && canOpenPage(page) && withinBusinessScope(page)) {
     await reload(verified);
-    document.querySelector<HTMLElement>("#main")?.focus();
+    focusNavigationTarget(entry, document.querySelector<HTMLElement>("#main"));
     return;
   }
   if (tab === leavePage && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy && cloud) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
@@ -1455,7 +1485,7 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
       ? sampleTarget
       : "";
   render();
-  document.querySelector<HTMLElement>("#main")!.focus();
+  focusNavigationTarget(entry, document.querySelector<HTMLElement>("#main"));
   if (isDocumentPage(tab) && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 window.addEventListener("beforeunload", (event) => {
@@ -1467,6 +1497,7 @@ window.addEventListener("beforeunload", (event) => {
 window.addEventListener("popstate", async () => {
   const entry = ++navigationSequence;
   pendingWorkspacePage = "";
+  routeSearchDraft = null;
   const destination = pageFromUrl(window.location.href);
   if (["내 계정", "계정 생성"].includes(tab) && (!accountPasswordWorkspace.leave() || !accountEntryWorkspace.leave()) || isManagementPage() && (!pageSettingsWorkspace.leave() || !accountManagementWorkspace.leave() || !operatorWorkspace.leave()) || isTeacherProgramsPage() && !teacherProgramsWorkspace.leave() || isOrganizationPage() && !organizationWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isHrPage() && !hrWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
@@ -1482,7 +1513,6 @@ window.addEventListener("popstate", async () => {
   const verify = connected && cloud && !isAccountEntryPage(destination);
   if (entry !== navigationSequence || verify && !await verifyNavigation(entry)) return;
   const verified = verify ? currentPagePolicy() : null;
-  routeSearchDraft = null;
   legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") === "browser";
   tab = destination;
   if (connected && (!projectWorkspacesReady || needsSharedPageRead(tab)) && currentPagePolicy() && canOpenPage(tab) && withinBusinessScope(tab)) { await reload(verified); return; }
@@ -1492,7 +1522,7 @@ window.addEventListener("popstate", async () => {
   render();
   const start = tab === "사업 설계 · start.md" ? startIdFromHash(window.location.hash) : "";
   const focus = start ? document.querySelector<HTMLElement>(`#start-${start} > summary`) : document.querySelector<HTMLElement>("#main");
-  focus?.focus();
+  focusNavigationTarget(entry, focus);
   if (isDocumentPage(tab) && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 });
 window.addEventListener("hashchange", () => {
@@ -1607,8 +1637,6 @@ function bind() {
     render();
     document.querySelector<HTMLSelectElement>("#admin-staff-focus")?.focus();
   });
-  const routeSearchInput = app.querySelector<HTMLInputElement>("#admin-menu-search");
-  routeSearchInput?.addEventListener("input", () => { routeSearchDraft = routeSearchInput.value; });
   const skip = document.querySelector<HTMLAnchorElement>(".skip");
   if (skip) skip.onclick = event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -1795,7 +1823,7 @@ function bind() {
         if (
           tab === initiatingView &&
           viewGeneration === initiatingGeneration + 1 &&
-          document.activeElement?.id !== "admin-menu-search"
+          !document.activeElement?.closest(".admin-search")
         )
           (
             document.querySelector<HTMLButtonElement>("#refresh-shared") ??
