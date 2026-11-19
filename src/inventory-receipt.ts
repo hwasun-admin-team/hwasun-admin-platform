@@ -1,3 +1,4 @@
+import type { InventoryEvidenceTable } from "./inventory-evidence-parser";
 import type { ReceiptDraft } from "./operations-types";
 
 export const inventoryReceiptLimits = { bytes: 512 * 1024, rows: 100, columns: 20, cell: 2000 } as const;
@@ -39,6 +40,8 @@ export type InventoryReceiptLine = {
   evidence?: InventoryLineEvidence;
 };
 export type InventoryReceiptPreview = {
+  /** Full source cells for local review only; never part of a stock command. */
+  sourceTables?: InventoryEvidenceTable[];
   ocrReview?: string[];
   date: string;
   vendor: string;
@@ -163,13 +166,14 @@ export function adaptReceiptDraft(draft: ReceiptDraft): InventoryReceiptPreview 
 }
 
 type SheetRow = { cells: string[]; raw: string };
-function sheetDelimiter(text: string): "," | "\t" {
-  let quoted = false;
+export function sheetDelimiter(text: string): "," | "\t" {
+  let quoted = false, comma = false;
   for (let index = 0; index < text.length; index++) {
     const character = text[index];
     if (character === '"') { if (quoted && text[index + 1] === '"') index++; else quoted = !quoted; }
     else if (!quoted && character === "\t") return "\t";
-    else if (!quoted && (character === "\n" || character === "\r")) break;
+    else if (!quoted && character === ",") comma = true;
+    else if (!quoted && comma && (character === "\n" || character === "\r")) break;
   }
   return ",";
 }

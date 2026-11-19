@@ -15,6 +15,9 @@
 .smart-inventory .si-sheet-number input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .smart-inventory .si-sheet-number input[aria-invalid=true] { border-color: #a85313; }
 .smart-inventory .si-sheet-linked-name { display: block; overflow-wrap: anywhere; }
+.smart-inventory .si-sheet-spec { display: block; margin-top: 4px; font-weight: normal; }
+.smart-inventory .si-sheet-source-code { display: block; margin-top: 4px; font-weight: normal; overflow-wrap: anywhere; }
+.smart-inventory .si-sheet-spelling { display: block; color: #944112; font-weight: 600; }
 .smart-inventory .si-sheet-total { padding-top: 8px; overflow-wrap: anywhere; }
 .smart-inventory .si-sheet-total strong { display: block; white-space: normal; }
 .smart-inventory .si-sheet-total small, .smart-inventory .si-sheet-number small { font-size: .76rem; line-height: 1.45; }

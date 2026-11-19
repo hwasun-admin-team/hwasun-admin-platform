@@ -1,0 +1,24 @@
+.smart-inventory .si-source-grid { margin: 1rem 0; padding: .8rem 1rem; border: 1px solid #c7d8ce; border-radius: .6rem; background: white; min-width: 0; }
+.smart-inventory .si-source-grid summary { cursor: pointer; font-weight: 700; }
+.smart-inventory .si-source-body { min-width: 0; }
+.smart-inventory .si-source-body p { margin: .65rem 0; }
+.smart-inventory .si-source-controls, .smart-inventory .si-source-apply, .smart-inventory .si-source-pages { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; margin: .65rem 0; }
+.smart-inventory .si-source-grid label { display: inline-flex; align-items: center; gap: .35rem; }
+.smart-inventory .si-source-grid input[type=checkbox] { width: 1.1rem; min-width: 1.1rem; height: 1.1rem; }
+.smart-inventory .si-source-scroll { overflow: auto; max-height: 28rem; max-width: 100%; border: 1px solid #d4dfd7; }
+.smart-inventory table.si-source-table { min-width: 100%; width: max-content; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.smart-inventory .si-source-table :is(th,td) { border: 0; border-right: 1px solid #dbe5de; border-bottom: 1px solid #dbe5de; padding: .35rem .45rem; min-width: 6.5rem; max-width: 24rem; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
+.smart-inventory .si-source-table thead th { position: sticky; top: 0; z-index: 1; background: #eff5f0; }
+.smart-inventory .si-source-table thead label { flex-direction: column; align-items: flex-start; }
+.smart-inventory .si-source-table th:first-child { position: sticky; left: 0; min-width: 5rem; max-width: 8rem; background: #f4f7f4; z-index: 1; }
+.smart-inventory .si-source-table thead th:first-child { z-index: 2; }
+.smart-inventory .si-source-table tr[data-selected=true] td { background: #f1f7f3; }
+.smart-inventory .si-source-table th small { display: block; color: #66594a; }
+.smart-inventory .si-source-table td small { display: block; margin-top: .25rem; color: #486353; }
+.smart-inventory .si-source-table td .si-source-uncertain { color: #86540a; }
+.smart-inventory .si-source-table select { width: auto; max-width: 10rem; }
+.smart-inventory .si-source-table td input { width: 10rem; min-width: 5rem; }
+@media (max-width: 680px) {
+  .smart-inventory .si-source-grid { padding: .7rem; }
+  .smart-inventory .si-source-grid :is(select, input:not([type=checkbox])) { font-size: 1rem; }
+}

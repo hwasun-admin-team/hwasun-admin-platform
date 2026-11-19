@@ -24,11 +24,17 @@ test("local Korean OCR and scanned PDF use same-origin assets and return editabl
     const append = (value: string | Uint8Array) => { const data = typeof value === "string" ? enc.encode(value) : value; parts.push(data); length += data.length; };
     const object = (id: number, body: string | Uint8Array) => { offsets[id] = length; append(`${id} 0 obj\n`); append(body); append("\nendobj\n"); };
     append("%PDF-1.4\n");
-    object(1, "<< /Type /Catalog /Pages 2 0 R >>"); object(2, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>");
+    object(1, "<< /Type /Catalog /Pages 2 0 R >>"); object(2, "<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] >>");
     object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 750 400] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>");
     const content = "q 750 0 0 400 0 0 cm /Im0 Do Q"; object(4, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
     offsets[5] = length; append(`5 0 obj\n<< /Type /XObject /Subtype /Image /Width 1500 /Height 800 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`); append(bytes); append("\nendstream\nendobj\n");
-    const xref = length; append("xref\n0 6\n0000000000 65535 f \n"); for (let i = 1; i <= 5; i++) append(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`); append(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+    // Keep a searchable page alongside the scanned original. Each source must
+    // retain its own text coordinates in the same review, in page order.
+    object(6, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 750 400] /Resources << /Font << /F1 8 0 R >> >> /Contents 7 0 R >>");
+    const note = "BT /F1 10 Tf 15 350 Td (Synthetic reference page for testing mixed image and searchable text receipts in the same review.) Tj ET";
+    object(7, `<< /Length ${note.length} >>\nstream\n${note}\nendstream`);
+    object(8, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    const xref = length; append("xref\n0 9\n0000000000 65535 f \n"); for (let i = 1; i <= 8; i++) append(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`); append(`trailer\n<< /Size 9 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
     const pdf = new Blob(parts as BlobPart[], { type: "application/pdf" });
     const ocr = new BrowserReceiptOCR(), progress: number[] = [];
     const imageDraft = await ocr.recognize(new File([image], "synthetic.png", { type: "image/png" }), (p: { progress: number }) => progress.push(p.progress));
@@ -40,6 +46,19 @@ test("local Korean OCR and scanned PDF use same-origin assets and return editabl
   expect(result.imageDraft.date).toBe("2026-11-11"); expect(result.imageDraft.vendor).toContain("테스트");
   expect(result.imageDraft.lines.find((line: { name: string }) => line.name === "볼펜")).toBeTruthy();
   expect(result.pdfDraft.rawText).toContain("볼펜"); expect(result.pdfDraft.lines.length).toBeGreaterThan(0);
+  expect(result.pdfDraft.layoutPages).toHaveLength(2);
+  for (const draft of [result.pdfDraft, result.imageDraft]) {
+    const scanned = draft.layoutPages[0];
+    expect(scanned.page).toBe(1);
+    expect(scanned.tokens.map((word: { text: string }) => word.text).join("")).toContain("볼펜");
+    expect(scanned.tokens.some((word: { confidence?: number }) =>
+      word.confidence !== undefined && word.confidence >= 0 && word.confidence <= 100)).toBe(true);
+    expect(scanned.tokens.every((word: { x: number; y: number; width: number; height: number }) =>
+      word.x >= 0 && word.y > 0 && word.width > 0 && word.height > 0 &&
+      word.x + word.width <= scanned.width && word.y <= scanned.height)).toBe(true);
+  }
+  expect(result.pdfDraft.layoutPages[1]).toMatchObject({ page: 2, width: 750, height: 400 });
+  expect(result.pdfDraft.layoutPages[1].tokens[0]).toMatchObject({ x: 15, y: 45, height: 10 });
   expect(result.progress.at(-1)).toBe(1); expect(result.imageDraft.warnings.join(" ")).toContain("등록 전 제안");
   expect(external).toEqual([]); expect(assets).toContain("/receipt-ocr/lang/kor.traineddata.gz"); expect(assets).toContain("/receipt-ocr/lang/eng.traineddata.gz");
   expect(assets.some(path => path.startsWith("/receipt-ocr/core/") && path.endsWith(".wasm.js"))).toBe(true);
@@ -128,9 +147,10 @@ test("a selected PDF region reads only the visible rectangle on the requested pa
       try { await service.recognizeRegion(file, invalid, () => {}); return false; }
       catch { return true; }
     }));
-    return { pages, raw: draft.rawText, rejected };
+    return { pages, raw: draft.rawText, regionPage: draft.layoutPages[0].page, rejected };
   }, bytes);
   expect(result.pages).toBe(2);
+  expect(result.regionPage).toBe(2);
   expect(result.raw).toMatch(/Pencils/i);
   expect(result.raw).not.toMatch(/Outside|Unrelated/i);
   expect(result.rejected).toEqual([true, true]);

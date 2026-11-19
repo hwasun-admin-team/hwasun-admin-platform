@@ -34,7 +34,7 @@ function readVendor(value: string): string {
   const name = value.trim().replace(/ +/gu, " ");
   if (!name || name.length > 100 || !/\p{L}/u.test(name)) return "";
   if (/^(?:품명|상품명|품목명|수량|단가|금액|합계|거래명세서|영수증|공급자|판매자|상호명?|가맹점명|merchant|vendor|date)(?:\s|$)/iu.test(name)) return "";
-  if (!/^[\p{L}\p{N} .·&(),’'-]+$/u.test(name) || privateField.test(name.replace(/\s/gu, ""))) return "";
+  if (!/^[\p{L}\p{N} _.·&(),’'-]+$/u.test(name) || privateField.test(name.replace(/\s/gu, ""))) return "";
   // Masked identifiers or split phone/account digits can survive OCR as ordinary text.
   if (/(?:\d[\s.-]*){5}|[xX]{3,}/u.test(name)) return "";
   return name;
