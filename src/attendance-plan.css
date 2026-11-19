@@ -67,3 +67,48 @@ body:not(:has(.ap-kiosk)) .ap-kiosk{position:static;}
 @media print {
   .attendance-session-panel { display: none; }
 }
+
+/* Entry welcome and explicit local camera scanning. */
+.ap-welcome-banner>div{text-align:center;}.ap-welcome-banner p{font-weight:700;text-align:center;}
+.ap-kiosk>section:first-child>h2,.ap-kiosk>section:first-child>p{text-align:center;}
+.ap-turtle{clip-path:polygon(4% 30%,16% 18%,30% 26%,38% 6%,61% 0,80% 9%,89% 38%,99% 60%,100% 72%,85% 82%,43% 82%,31% 74%,22% 68%,13% 65%,7% 57%,4% 51%);}
+.ap-camera{position:relative;overflow:hidden;display:grid;place-content:stretch;}.ap-camera video{width:100%;height:100%;min-height:0;object-fit:cover;}
+.ap-camera>span{position:absolute;bottom:0;left:0;right:0;padding:.6rem;background:#193b36e8;text-align:center;font-size:.85rem;}
+
+/* Center all entry guidance after removing the turtle illustration. */
+#attendance-plan .ap-kiosk>section:first-of-type{text-align:center;}
+#attendance-plan .ap-kiosk>section:first-of-type>h2,#attendance-plan .ap-kiosk>section:first-of-type>p,#attendance-plan .ap-kiosk>section:first-of-type>label{text-align:center;}
+#attendance-plan .ap-welcome-banner{justify-content:center;text-align:center;}
+#attendance-plan .ap-welcome-banner>div{width:100%;text-align:center;}
+#attendance-plan .ap-kiosk>section:first-of-type>img:first-child{justify-self:center;margin-inline:auto;}
+#attendance-plan #ap-qr{text-align:center;}
+
+#attendance-plan .ap-welcome-banner .ap-entry-turtle{display:block;width:180px;height:140px;object-fit:contain;margin:0 auto;}
+/* Compact brand row leaves more space for the QR camera. */
+#attendance-plan .ap-kiosk>section:first-of-type{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;align-items:center;column-gap:1rem;row-gap:.35rem;padding:1rem;
+}
+#attendance-plan .ap-kiosk>section:first-of-type>img:first-child{
+ grid-column:1;grid-row:1;justify-self:start;width:min(210px,100%);height:auto;max-height:52px;object-fit:contain;margin:0;
+}
+#attendance-plan .ap-kiosk .ap-welcome-banner{
+ grid-column:2;grid-row:1;justify-self:end;display:flex;align-items:center;width:112px;height:76px;margin:0;
+}
+#attendance-plan .ap-welcome-banner .ap-entry-turtle{width:112px;height:100%;object-fit:contain;margin:0;}
+#attendance-plan .ap-kiosk>section:first-of-type>h2{
+ grid-column:1/-1;font-size:clamp(1.15rem,1.7vw,1.5rem);line-height:1.35;margin:.15rem 0 0;text-align:center;
+}
+#attendance-plan .ap-kiosk>section:first-of-type>p{grid-column:1/-1;margin:.25rem 0;text-align:center;}
+#attendance-plan .ap-kiosk .ap-camera{grid-column:1/-1;width:100%;height:clamp(260px,38vh,420px);margin:.4rem 0;}
+#attendance-plan .ap-kiosk>section:first-of-type>label{grid-column:1/-1;margin:.15rem 0 0;}
+#attendance-plan .ap-kiosk>section:first-of-type>button{grid-column:1/-1;justify-self:center;min-height:44px;margin:0;}
+#attendance-plan #ap-result{grid-column:1/-1;}
+@media(max-width:500px){
+ #attendance-plan .ap-kiosk>section:first-of-type{padding:.8rem;column-gap:.5rem;}
+ #attendance-plan .ap-kiosk>section:first-of-type>img:first-child{width:min(180px,100%);}
+ #attendance-plan .ap-kiosk .ap-welcome-banner{width:84px;height:62px;}
+ #attendance-plan .ap-welcome-banner .ap-entry-turtle{width:84px;}
+ #attendance-plan .ap-kiosk .ap-camera{height:clamp(240px,36vh,340px);}
+}
+
+.ap-greeting{position:relative;display:inline-block;}

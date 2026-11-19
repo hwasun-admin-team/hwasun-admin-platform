@@ -64,3 +64,8 @@
 .sj-photo{position:relative;overflow:hidden;}.sj-photo img{object-fit:cover;}
 
 .sj-controls label:first-child{flex:0 0 105px;}.sj-controls label:has(#sj-instructor){flex:0 1 150px;}.sj-controls label:has(#sj-grouping){flex:0 0 105px;}.sj-controls label:has(#sj-program){flex:1 1 260px;}
+
+.sj-session-list button[aria-current="step"]{border:2px solid #176c5b;background:#e7f4eb;box-shadow:inset 4px 0 #176c5b;}.sj-current-status{font-weight:700;color:#176c5b;}.sj-session-list>label{display:flex;align-items:center;gap:.7rem;margin:.6rem 0;}.sj-session-list input{width:7rem;}.sj-complete-actions{justify-content:flex-end;padding:1rem;border:1px solid #c9dcd4;border-radius:8px;background:#edf5f0;}.sj-complete-actions button:not(:disabled){background:#176c5b;color:white;font-weight:700;min-height:44px;}
+@media print{.sj-complete-actions{display:none!important;}}
+
+.sj-print-actions{display:flex;justify-content:flex-end;gap:.5rem;flex-wrap:wrap;padding:.75rem;background:#edf5f0;border-radius:8px;margin:0 0 1rem;}

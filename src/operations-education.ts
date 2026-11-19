@@ -1,3 +1,4 @@
+import {plannedProgramSessions,programNotesWithoutPlan,withProgramSessionPlan} from "./program-session-plan";
 import { educationSearchText } from "./education-order";
 import { educationProgramTitle } from "./education-order";
 import { compareEducationPrograms } from "./education-order";
@@ -41,7 +42,7 @@ export class EducationOperationsWorkspace {
   private room = "";
   private active = "all";
   private lastProject = "";
-  constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null; engagement?: () => ReadonlyMap<string, Engagement> | null }) {
+  constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null; canManagePlan?:()=>boolean; engagement?: () => ReadonlyMap<string, Engagement> | null }) {
     port.subscribe(() => {
       const state = port.state();
       if (state.snapshot && this.lastProject && state.snapshot.projectId !== this.lastProject) this.resetPrivate();
@@ -167,10 +168,11 @@ export class EducationOperationsWorkspace {
         + this.input("startTime", "시작 시간", p.startTime, "time", "required") + this.input("endTime", "종료 시간", p.endTime, "time", "required") + this.input("room", "강의실", p.room, "text", 'maxlength="120"')
         + this.input("instructorName", "연결된 담당 강사", p.instructorName, "text", 'readonly placeholder="강사 명부에서 연결"')
         + '<p class="oe-wide oe-footnote">담당 강사는 명부의 고유번호로 연결합니다. 새 프로그램은 먼저 저장한 뒤 연결하세요. <button type="button" data-go="강사·계약">담당 강사 배정·변경</button></p>'
+        + this.input("plannedSessionCount", "학기 계획 강의 수 · 교육일지 연동", plannedProgramSessions(p)??"", "number", `min="1" max="500" step="1" ${this.options?.canManagePlan?.()?"":"readonly"} placeholder="관리자가 최초 학기 계획에서 입력"`)
         + this.input("capacity", `정원 (기본 ${specialProgram(p) ? 21 : 7}명)`, p.capacity ?? (specialProgram(p) ? 21 : defaultClassCapacity), "number", 'min="0" max="1000000" step="1" placeholder="미확정은 비워두기"')
         + `<label>편성 방식<select name="scheduleMode" data-oe-field="scheduleMode"><option value="weekly" ${p.scheduleMode === "weekly" ? "selected" : ""}>요일 편성</option><option value="specific_dates" ${p.scheduleMode === "specific_dates" ? "selected" : ""}>지정 날짜만</option></select></label><label>활성 설정<select name="active" data-oe-field="active"><option value="true" ${p.active ? "selected" : ""}>활성</option><option value="false" ${!p.active ? "selected" : ""}>비활성 이력</option></select></label>`
         + this.textArea("sessionDates", "비정기 수업일 · YYYY-MM-DD를 한 줄에 하나씩", p.sessionDates.join("\n"), 'placeholder="예: 2026-11-20. ‘지정 날짜만’ 선택 시 입력한 날짜에만 운영합니다." maxlength="11000"')
-        + this.textArea("notes", "편성 메모", p.notes, 'maxlength="2000"') + '<p class="oe-wide oe-footnote">매주 수업은 요일 편성, 특강·비정기 수업은 지정 날짜만을 선택합니다. 지정 날짜는 입력한 날에만 수업을 편성하는 기능이며 실제 출석·지급 회차를 자동 생성하지 않습니다.</p>';
+        + this.textArea("notes", "편성 메모", programNotesWithoutPlan(p.notes), 'maxlength="2000"') + '<p class="oe-wide oe-footnote">매주 수업은 요일 편성, 특강·비정기 수업은 지정 날짜만을 선택합니다. 지정 날짜는 입력한 날에만 수업을 편성하는 기능이며 실제 출석·지급 회차를 자동 생성하지 않습니다.</p>';
     } else if (draft.entity === "learner") {
       const l = draft.data;
       fields = `<p class="oe-wide"><strong>기관 번호:</strong> ${escape(l.institutionNumber || "최초 저장 후 자동 부여")}</p>` + this.input("name", "교육생 이름", l.name, "text", 'required maxlength="100" autocomplete="off"')
@@ -212,7 +214,10 @@ export class EducationOperationsWorkspace {
   private updateDraft(form: HTMLFormElement, draft: Draft) {
     const values = new FormData(form), string = (key: string) => String(values.get(key) ?? "");
     if (draft.entity === "program") {
-      draft.data = { ...draft.data, title: string("title"), category: string("category"), academicYear: Number(string("academicYear")), semester: Number(string("semester")) as 1 | 2, weekday: Number(string("weekday")), startTime: string("startTime"), endTime: string("endTime"), room: string("room"), instructorName: string("instructorName"), capacity: string("capacity") === "" ? null : Number(string("capacity")), scheduleMode: string("scheduleMode") as OpsProgram["scheduleMode"], active: string("active") === "true", sessionDates: string("sessionDates").split(/[\n,]/).map(value => value.trim()).filter(Boolean), notes: string("notes") };
+      const rawCount=string("plannedSessionCount"),requestedCount=rawCount===""?null:Number(rawCount);
+      const count=this.options?.canManagePlan?.()?requestedCount:plannedProgramSessions(draft.data);
+      let plannedNotes:string;try{plannedNotes=withProgramSessionPlan(string("notes"),count);}catch(error){this.notice=error instanceof Error?error.message:"계획 강의 수를 확인하세요.";return;}
+      draft.data = { ...draft.data, title: string("title"), category: string("category"), academicYear: Number(string("academicYear")), semester: Number(string("semester")) as 1 | 2, weekday: Number(string("weekday")), startTime: string("startTime"), endTime: string("endTime"), room: string("room"), instructorName: string("instructorName"), capacity: string("capacity") === "" ? null : Number(string("capacity")), scheduleMode: string("scheduleMode") as OpsProgram["scheduleMode"], active: string("active") === "true", sessionDates: string("sessionDates").split(/[\n,]/).map(value => value.trim()).filter(Boolean), notes: plannedNotes };
     } else if (draft.entity === "learner") draft.data = { ...draft.data, name: string("name"), phone: string("phone"), guardianName: string("guardianName"), guardianPhone: string("guardianPhone"), status: string("status") as OpsLearner["status"], notes: string("notes") };
     else draft.data = { ...draft.data, learnerId: string("learnerId"), programId: string("programId"), assignedFrom: string("assignedFrom"), assignedTo: string("assignedTo"), status: string("status") as OpsEnrollment["status"], notes: string("notes") };
   }
