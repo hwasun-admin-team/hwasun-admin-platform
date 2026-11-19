@@ -1,13 +1,13 @@
 import { expect, it } from "vitest";
 import { findScreen } from "../src/administration-catalog";
 import { administrationMobileNavigation, administrationNavigation, administrationTabs, administrationVisible, type AdministrationContext } from "../src/administration-shell";
-import { personallyGrantedPage, policyShowsPage, rolePageView, sharedTablesForPage } from "../src/role-page-navigation";
+import { pageAccessException, personallyGrantedPage, policyShowsPage, rolePageView, sharedTablesForPage } from "../src/role-page-navigation";
 import type { RolePageAccessSnapshot } from "../src/role-page-access-types";
 import { pageFromUrl } from "../src/workspace-route";
 
 const scope: RolePageAccessSnapshot = {
-  contractVersion: "role-page-3", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
-  role: "education", canManage: false, legacyWorkspace: false, personalPages: [], revision: 1, mandatoryPages: ["home", "account", "profile", "help"], allowedPages: ["education-programs"],
+  contractVersion: "role-page-4", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
+  role: "education", canManage: false, legacyWorkspace: false, personalPages: [], roleExceptionPages: [], revision: 1, mandatoryPages: ["home", "account", "profile", "help"], allowedPages: ["education-programs"],
 };
 const context: AdministrationContext = { role: "staff", staffFocus: "education", verified: true, developmentAccess: true, pagePolicy: scope };
 
@@ -71,4 +71,16 @@ it("opens only the current actor's explicit canonical page and does not treat ro
   expect(personallyGrantedPage(adminViewingOther, page)).toBe(false);
   expect(personallyGrantedPage(null, page)).toBe(false);
   expect(personallyGrantedPage(undefined, page)).toBe(false);
+});
+
+it("distinguishes role-wide page exceptions from personal assignments and stops allowing them immediately on removal", () => {
+  const name = findScreen("finance-budgets")!.page;
+  const role = {...scope,allowedPages:["finance-budgets"],roleExceptionPages:["finance-budgets"]};
+  expect(pageAccessException(role,name)).toBe(true);
+  expect(personallyGrantedPage(role,name)).toBe(false);
+  expect(pageAccessException({...role,actorId:"30000000-0000-4000-8000-000000000003"},name)).toBe(true);
+  expect(pageAccessException({...role, roleExceptionPages:[]},name)).toBe(false);
+  expect(pageAccessException({...role, allowedPages:[]},name)).toBe(false);
+  expect(pageAccessException({...role,roleExceptionPages:[],personalPages:["finance-budgets"]},name)).toBe(true);
+  expect(pageAccessException(null,name)).toBe(false);
 });

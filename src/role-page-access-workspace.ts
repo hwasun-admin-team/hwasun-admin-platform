@@ -1,5 +1,5 @@
 import { catalog, type AdministrationScreen } from "./administration-catalog";
-import { rolePageAvailability, rolePageRequirement, type PageAvailability } from "./role-page-presentation";
+import { rolePageAvailability, type PageAvailability } from "./role-page-presentation";
 import { rolePageMandatoryPages } from "./role-page-access-model";
 import { rolePageRoleLabels, rolePageRoles, type RolePageAccessPort, type RolePageAccessRole, type RolePageAccessSnapshot } from "./role-page-access-types";
 import { PersonalPageAccess } from "./personal-page-access";
@@ -8,11 +8,11 @@ import "./account-access-workspace.css";
 
 type Tab = "people" | "pages" | "personal";
 type Policy = string[] | null;
-type Draft = { value: Policy; revision: number };
+type Draft = { value: Policy; exceptions: string[]; revision: number };
 
 const samePolicy = (a: Policy, b: Policy) => a === null || b === null ? a === b : a.length === b.length && a.every(x => b.includes(x));
 const copyPolicy = (value: Policy): Policy => value === null ? null : [...value];
-const tabNames: Record<Tab, string> = { people: "사람별 권한 배분", pages: "권한별 페이지 설정", personal: "개인별 추가 권한" };
+const tabNames: Record<Tab, string> = { people: "사람별 권한 배분", pages: "권한별 페이지 설정", personal: "개인별 페이지 접근 권한 추가" };
 const tabs: Tab[] = ["people", "pages", "personal"];
 
 /** Keep account edits mounted while switching between the three permission workflows. */
@@ -152,17 +152,20 @@ export class RolePageAccessWorkspace {
     if (!stored) return notice + reload;
     const draft = this.drafts.get(this.role);
     const policy = draft ? draft.value : stored.allowedPages;
+    const exceptions = new Set(draft?.exceptions ?? stored.roleExceptionPages);
     const fixed = new Set(rolePageMandatoryPages(this.role, false));
     const stale = !!draft && draft.revision !== snap.revision;
     const selected = new Set(policy ?? stored.defaultPages);
     const options = rolePageRoles.map(role => `<option value="${role}" ${role === this.role ? "selected" : ""}>${esc(rolePageRoleLabels[role])}</option>`).join("");
     const row = (screen: AdministrationScreen) => {
       const availability = rolePageAvailability(this.role, screen);
-      const required = fixed.has(screen.view), possible = availability !== "unavailable";
-      const note = rolePageRequirement(this.role, screen);
-      const checkbox = `<label><input id="rp-page-${esc(screen.view)}" type="checkbox" data-rp-page="${esc(screen.view)}" ${required || possible && selected.has(screen.view) ? "checked" : ""} ${required || !possible || locked || stale ? "disabled" : ""}><span>${esc(screen.title)}${note ? `<small>${note}</small>` : ""}</span></label>`;
-      if (possible) return checkbox;
-      return `<div class="rp-exception-row">${checkbox}<button type="button" data-rp-customize-page="${esc(screen.view)}" aria-label="${esc(screen.title)} 개인 추가 권한 설정" ${locked ? "disabled" : ""}>개인 추가</button></div>`;
+      const required = fixed.has(screen.view), key = esc(screen.view);
+      const checked = selected.has(screen.view), extended = exceptions.has(screen.view);
+      const note = required ? "항상 표시" : !checked ? "" : extended ? "역할 전체" : "업무 권한 기준";
+      const checkbox = `<label><input id="rp-page-${key}" type="checkbox" data-rp-page="${key}" ${required || checked ? "checked" : ""} ${required || locked || stale ? "disabled" : ""}><span>${esc(screen.title)}${note ? `<small>${note}</small>` : ""}</span></label>`;
+      const scopeChange = checked && !required ? `<button type="button" data-rp-extend-page="${key}" aria-label="${esc(screen.title)} ${extended ? "업무 권한 기준으로 적용" : "역할 전체에 허용"}" ${locked || stale ? "disabled" : ""}>${extended ? "업무 권한 기준으로" : "역할 전체에 허용"}</button>` : "";
+      const personal = availability === "unavailable" ? `<button type="button" data-rp-customize-page="${key}" aria-label="${esc(screen.title)} 개인 추가 권한 설정" ${locked ? "disabled" : ""}>개인 추가</button>` : "";
+      return scopeChange || personal ? `<div class="rp-exception-row rp-role-row">${checkbox}<div>${scopeChange}${personal}</div></div>` : checkbox;
     };
     const groupRows = (availability: PageAvailability) => pageGroups(false, screen => rolePageAvailability(this.role, screen) === availability ? row(screen) : "");
     const common = commonWorkSection(pageGroups(true, row));
@@ -170,17 +173,17 @@ export class RolePageAccessWorkspace {
     const more = (["conditional", "unavailable"] as const).map(section => {
       const blocks = groupRows(section);
       if (!blocks) return "";
-      const label = section === "conditional" ? "별도 업무 권한이 필요한 페이지" : "기본 역할에서 제외된 페이지 · 개인 추가 가능";
+      const label = section === "conditional" ? "연관 업무 페이지" : "그 밖의 페이지";
       return `<details class="rp-more" data-rp-section="${section}" ${this.expanded.has(section) ? "open" : ""}><summary>${label}</summary><div class="rp-groups">${blocks}</div></details>`;
     }).join("");
     const changeStatus = stale ? "다른 관리자가 설정을 변경했습니다. 저장된 설정을 다시 불러온 뒤 선택하세요." :
       draft ? "저장할 변경 사항이 있습니다." : policy === null ? "이 역할의 기본 페이지가 적용되어 있습니다." : "선택한 페이지 설정을 사용합니다.";
     return `<div class="rp-heading"><label for="rp-role">설정할 역할<select id="rp-role" ${locked ? "disabled" : ""}>${options}</select></label>${reload}</div>
-      <p>이 역할을 가진 사람에게 기본으로 보일 페이지를 선택하세요. 기본 역할에서 제외된 페이지는 사람을 선택해 개별 추가할 수 있습니다.</p>${notice}
-      <div class="rp-actions"><button id="rp-save" type="button" class="primary" ${!draft || stale || locked ? "disabled" : ""}>페이지 설정 저장</button>
+      <p>새로 체크한 페이지는 이 역할을 가진 모든 사람이 열 수 있습니다. 기존 선택이 ‘업무 권한 기준’이면 ‘역할 전체에 허용’으로 바꿀 수 있습니다. 자료 조회·수정·승인 권한은 각 업무에서 확인합니다.</p>${notice}
+      <div class="rp-actions"><button id="rp-save" type="button" class="primary" ${!draft || stale || locked ? "disabled" : ""}>역할별 페이지 설정 저장</button>
       <button id="rp-revert" type="button" ${!draft || locked ? "disabled" : ""}>저장된 설정으로 되돌리기</button>
       <button id="rp-clear" type="button" ${policy?.length === 0 || stale || locked ? "disabled" : ""}>선택 모두 해제</button>
-      <button id="rp-default" type="button" ${policy === null || stale || locked ? "disabled" : ""}>기본 업무 범위 사용</button>${retry}</div>
+      <button id="rp-default" type="button" ${policy === null || stale || locked ? "disabled" : ""}>역할 기본값 복원</button>${retry}</div>
       <p class="rp-change" role="status">${changeStatus}</p>${common}<h3>역할의 기본 업무 페이지</h3><div class="rp-groups">${rows}</div>${more}`;
   }
   private bindEditor(panel: HTMLElement) {
@@ -196,8 +199,8 @@ export class RolePageAccessWorkspace {
     };
     on("rp-refresh", () => { this.message = ""; void this.port.refresh(); });
     on("rp-revert", () => { this.drafts.delete(this.role); this.message = ""; this.paint(); });
-    on("rp-default", () => this.edit(null));
-    on("rp-clear", () => this.edit([]));
+    on("rp-default", () => this.edit(null, []));
+    on("rp-clear", () => this.edit([], []));
     panel.querySelectorAll<HTMLDetailsElement>("[data-rp-section]").forEach(details => {
       details.ontoggle = () => {
         if (!active(details)) return;
@@ -218,26 +221,36 @@ export class RolePageAccessWorkspace {
         if (personal) this.personal.focusTarget(personal);
       };
     }
-    for (const box of Array.from(panel.querySelectorAll<HTMLInputElement>("[data-rp-page]"))) {
-      box.onchange = () => {
-        const snap = this.snapshot(), key = box.dataset.rpPage!;
-        if (!active(box) || !snap || snap.revision !== displayed?.revision || box.disabled || rolePageMandatoryPages(this.role, false).includes(key)) { this.paint(); return; }
-        const current = snap.roles!.find(x => x.role === this.role)!;
-        const prior = this.drafts.get(this.role);
-        const choices = new Set((prior ? prior.value : current.allowedPages) ?? current.defaultPages);
-        if (box.checked) choices.add(key); else choices.delete(key);
-        const next = [...choices].sort();
-        this.edit(current.allowedPages === null && samePolicy(next, current.defaultPages) ? null : next);
-      };
-    }
+    const change = (element: HTMLInputElement | HTMLButtonElement, key: string, checked: boolean, toggleScope = false) => {
+      const snap = this.snapshot(), current = snap?.roles?.find(rule => rule.role === this.role);
+      if (!active(element) || !snap || !current || snap.revision !== displayed?.revision || element.disabled || rolePageMandatoryPages(this.role, false).includes(key)) return;
+      const prior = this.drafts.get(this.role);
+      const choices = new Set((prior ? prior.value : current.allowedPages) ?? current.defaultPages);
+      const exceptions = new Set(prior?.exceptions ?? current.roleExceptionPages);
+      if (!checked) {
+        choices.delete(key); exceptions.delete(key);
+      } else {
+        choices.add(key);
+        if (toggleScope && exceptions.has(key)) exceptions.delete(key); else exceptions.add(key);
+      }
+      const next = [...choices].sort();
+      const restoreNull = current.allowedPages === null && !exceptions.size && samePolicy(next, current.defaultPages);
+      this.edit(restoreNull ? null : next, [...exceptions].sort());
+    };
+    panel.querySelectorAll<HTMLInputElement>("[data-rp-page]").forEach(box => {
+      box.onchange = () => change(box, box.dataset.rpPage!, box.checked);
+    });
+    panel.querySelectorAll<HTMLButtonElement>("[data-rp-extend-page]").forEach(button => {
+      button.onclick = () => change(button, button.dataset.rpExtendPage!, true, true);
+    });
   }
-  private edit(value: Policy) {
+  private edit(value: Policy, exceptions: string[]) {
     const snap = this.snapshot(), current = snap?.roles?.find(row => row.role === this.role), state = this.port.state();
     if (!snap || !current || state.busy || state.mutationOutcome === "uncertain") return;
     const draft = this.drafts.get(this.role);
     if (draft && draft.revision !== snap.revision) return;
-    if (samePolicy(current.allowedPages, value)) this.drafts.delete(this.role);
-    else this.drafts.set(this.role, { value, revision: snap.revision });
+    if (samePolicy(current.allowedPages, value) && samePolicy(current.roleExceptionPages, exceptions)) this.drafts.delete(this.role);
+    else this.drafts.set(this.role, { value, exceptions, revision: snap.revision });
     this.message = ""; this.paint();
   }
   private async save(retry: boolean) {
@@ -251,7 +264,7 @@ export class RolePageAccessWorkspace {
       const draft = this.drafts.get(this.role), snap = this.snapshot();
       if (!draft || !snap || draft.revision !== snap.revision || state.mutationOutcome === "uncertain") return;
       this.pending = { id: crypto.randomUUID(), role: this.role };
-      ok = await this.port.save({ type: "saveRolePages", role: this.role, allowedPages: copyPolicy(draft.value), expectedRevision: draft.revision }, this.pending.id);
+      ok = await this.port.save({ type: "saveRolePages", role: this.role, allowedPages: copyPolicy(draft.value), roleExceptionPages: [...draft.exceptions], expectedRevision: draft.revision }, this.pending.id);
     }
     if (this.scope() !== scope || !this.pending) return;
     if (ok) { this.drafts.delete(this.pending.role); this.message = this.port.state().message; }

@@ -12,7 +12,7 @@ export function rolePageMandatoryPages(_role: RolePageAccessRole, canManage = fa
 export function inheritedRolePages(person: RolePageAssignment, policy: RolePagePolicy): Set<string> {
   const eligible = new Set(person.eligiblePages);
   const mandatory = rolePageMandatoryPages(person.role, eligible.has("settings-access"));
-  return new Set([...mandatory, ...(policy.allowedPages ?? policy.defaultPages).filter(view => eligible.has(view))]);
+  return new Set([...mandatory, ...policy.roleExceptionPages, ...(policy.allowedPages ?? policy.defaultPages).filter(view => eligible.has(view))]);
 }
 export function rolePageAllowed(snapshot: RolePageAccessSnapshot, view: string): boolean {
   return snapshot.mandatoryPages.includes(view) || snapshot.allowedPages.includes(view);
@@ -61,9 +61,16 @@ function pages(value: unknown, includeHome = false): string[] {
 function customPages(value: unknown): string[] | null {
   return value === null ? null : pages(value);
 }
+function configuredPages(row: Record<string, unknown>) {
+  const allowedPages = customPages(row.allowedPages);
+  const roleExceptionPages = pages(row.roleExceptionPages);
+  const required = new Set<string>(recovery);
+  if (roleExceptionPages.some(view => !allowedPages?.includes(view) || required.has(view))) invalid();
+  return { allowedPages, roleExceptionPages };
+}
 function policy(value: unknown): RolePagePolicy {
-  const row = fields(value, ["role", "allowedPages", "defaultPages"]);
-  return { role: role(row.role), allowedPages: customPages(row.allowedPages), defaultPages: pages(row.defaultPages) };
+  const row = fields(value, ["role", "allowedPages", "defaultPages", "roleExceptionPages"]);
+  return { role: role(row.role), ...configuredPages(row), defaultPages: pages(row.defaultPages) };
 }
 function operatorVersion(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || value.length > 256) invalid();
@@ -86,16 +93,17 @@ function assignment(value: unknown): RolePageAssignment {
 }
 export function parseRolePageSnapshot(input: unknown, scope: OpsScope): RolePageAccessSnapshot {
   const admin = object(input).canManage === true;
-  const row = fields(input, ["contractVersion", "projectId", "actorId", "role", "canManage", "legacyWorkspace", "revision", "allowedPages", "personalPages", "mandatoryPages", ...(admin ? ["roles", "assignments"] : [])]);
-  if (row.contractVersion !== "role-page-3" || uuid(row.projectId) !== uuid(scope.projectId) || uuid(row.actorId) !== uuid(scope.userId) ||
+  const row = fields(input, ["contractVersion", "projectId", "actorId", "role", "canManage", "legacyWorkspace", "revision", "allowedPages", "personalPages", "roleExceptionPages", "mandatoryPages", ...(admin ? ["roles", "assignments"] : [])]);
+  if (row.contractVersion !== "role-page-4" || uuid(row.projectId) !== uuid(scope.projectId) || uuid(row.actorId) !== uuid(scope.userId) ||
     row.canManage !== admin || typeof row.legacyWorkspace !== "boolean") invalid();
   const selected = role(row.role), mandatoryPages = pages(row.mandatoryPages, true);
   const mandatory = rolePageMandatoryPages(selected, admin);
   if (mandatoryPages.length !== mandatory.length || !mandatory.every(id => mandatoryPages.includes(id))) invalid();
-  const allowedPages = pages(row.allowedPages), personalPages = pages(row.personalPages);
-  if (personalPages.some(view => !allowedPages.includes(view) || mandatoryPages.includes(view))) invalid();
-  const result: RolePageAccessSnapshot = { contractVersion: "role-page-3", projectId: uuid(row.projectId), actorId: uuid(row.actorId),
-    role: selected, allowedPages, personalPages, mandatoryPages, revision: revision(row.revision), canManage: admin, legacyWorkspace: row.legacyWorkspace };
+  const allowedPages = pages(row.allowedPages), personalPages = pages(row.personalPages), roleExceptionPages = pages(row.roleExceptionPages);
+  if (personalPages.some(view => roleExceptionPages.includes(view)) ||
+    [...personalPages, ...roleExceptionPages].some(view => !allowedPages.includes(view) || mandatoryPages.includes(view))) invalid();
+  const result: RolePageAccessSnapshot = { contractVersion: "role-page-4", projectId: uuid(row.projectId), actorId: uuid(row.actorId),
+    role: selected, allowedPages, personalPages, roleExceptionPages, mandatoryPages, revision: revision(row.revision), canManage: admin, legacyWorkspace: row.legacyWorkspace };
   if (!admin) return result;
   const rules = array(row.roles, rolePageRoles.length);
   if (selected !== "operator" || rules.length !== rolePageRoles.length) invalid();
@@ -108,8 +116,8 @@ export function parseRolePageSnapshot(input: unknown, scope: OpsScope): RolePage
 export function parseRolePageCommand(input: unknown): RolePageAccessCommand {
   const type = object(input).type;
   if (type === "saveRolePages") {
-    const row = fields(input, ["type", "role", "expectedRevision", "allowedPages"]);
-    return { type, role: role(row.role), allowedPages: customPages(row.allowedPages), expectedRevision: revision(row.expectedRevision) };
+    const row = fields(input, ["type", "role", "expectedRevision", "allowedPages", "roleExceptionPages"]);
+    return { type, role: role(row.role), ...configuredPages(row), expectedRevision: revision(row.expectedRevision) };
   }
   if (type === "assignPageRole") {
     const row = fields(input, ["type", "userId", "role", "expectedRevision", "expectedAccountRevision"]);
@@ -127,10 +135,10 @@ export function parseRolePageCommand(input: unknown): RolePageAccessCommand {
 }
 export function parseRolePageReceipt(input: unknown, scope: OpsScope, requestId: string, command: RolePageAccessCommand): RolePageAccessReceipt {
   const row = fields(input, ["contractVersion", "projectId", "actorId", "requestId", "type", "revision", "role", ...(command.type === "saveRolePages" ? [] : ["userId"])]);
-  if (row.contractVersion !== "role-page-3" || uuid(row.actorId) !== uuid(scope.userId) || uuid(row.projectId) !== uuid(scope.projectId) ||
+  if (row.contractVersion !== "role-page-4" || uuid(row.actorId) !== uuid(scope.userId) || uuid(row.projectId) !== uuid(scope.projectId) ||
     uuid(row.requestId) !== uuid(requestId) || row.type !== command.type || row.revision !== command.expectedRevision + 1 ||
     command.type !== "savePersonPages" && command.role !== null && row.role !== command.role) invalid();
-  const receipt = { contractVersion: "role-page-3" as const, projectId: uuid(row.projectId), actorId: uuid(row.actorId), requestId: uuid(row.requestId), revision: revision(row.revision, 1), role: role(row.role) };
+  const receipt = { contractVersion: "role-page-4" as const, projectId: uuid(row.projectId), actorId: uuid(row.actorId), requestId: uuid(row.requestId), revision: revision(row.revision, 1), role: role(row.role) };
   if (command.type === "saveRolePages") return { ...receipt, type: command.type };
   if (uuid(row.userId) !== command.userId || command.type === "assignPageRole" && !isStaffRole(receipt.role)) invalid();
   return { ...receipt, type: command.type, userId: uuid(row.userId) };

@@ -591,5 +591,52 @@ async function personalPageRaces(context) {
   assert.deepEqual(json(readAfter.output).personalPages,[]);
   assert.ok(!json(readAfter.output).allowedPages.includes("settings-access"));
   context.diagnostic("Verified V3 exceptions are scope-limited, survive older client saves and disappear immediately when revoked. Migration SHA256: "+createHash("sha256").update(exceptions).digest("hex"));
+  await roleExceptionRaces(context,target);
+}
 
+async function roleExceptionRaces(context,target) {
+  const source=migration("role_page_exceptions");
+  await run(source,database,runner);
+  const readV4=`select public.portal_role_page_read_v4('${project}','${target}');`;
+  const revision=json(await run(auth(target)+readV4)).revision;
+  const command=(version,body,id) => `select public.portal_role_page_command_v${version}('${project}','${owner}','${id}',${q(JSON.stringify(body))}::jsonb);`;
+  const grant={type:"saveRolePages",role:"staff",allowedPages:["education-programs","settings-access"],roleExceptionPages:["settings-access"],expectedRevision:revision};
+  const grantKey=randomUUID(), holding=psql(undefined);
+  holding.child.stdin.write(auth(owner)+"begin;"+command(4,grant,grantKey)+"select 'ROLE_EXCEPTION_READY';\n");
+  await ready(holding,"ROLE_EXCEPTION_READY");
+  const retryApp="role-exception-retry-"+suffix, staleApp="role-exception-v3-"+suffix;
+  const retry=psql(auth(owner,retryApp)+command(4,grant,grantKey));
+  const oldChange={type:"saveRolePages",role:"staff",expectedRevision:revision,allowedPages:["education-programs"]};
+  const oldClient=psql(auth(owner,staleApp)+command(3,oldChange,randomUUID()));
+  await Promise.all([waitLock(retryApp,retry),waitLock(staleApp,oldClient)]);
+  holding.child.stdin.end("commit;\n");
+  const [saved,replayed,stale]=await Promise.all([holding.done,retry.done,oldClient.done]);
+  assert.equal(saved.code,0,saved.error);
+  assert.equal(replayed.code,0,replayed.error);
+  assert.deepEqual(json(saved.output),json(replayed.output));
+  assert.equal(stale.code,3,stale.output);
+  assert.match(stale.error,/40001/);
+
+  const legacy=await run(auth(owner)+command(3,{...oldChange,expectedRevision:revision+1},randomUUID()));
+  assert.equal(json(legacy).contractVersion,"role-page-3");
+  const current=json(await run(auth(target)+readV4));
+  assert.equal(current.canManage,false);
+  assert.deepEqual(current.roleExceptionPages,["settings-access"]);
+  assert.ok(current.allowedPages.includes("settings-access"));
+  await rejects(auth(target)+`select public.portal_account_admin('${project}','${target}');`,"42501");
+
+  const remove={...grant,roleExceptionPages:[],allowedPages:["education-programs"],expectedRevision:current.revision};
+  const revoker=psql(undefined), readerApp="role-exception-revoke-"+suffix;
+  revoker.child.stdin.write(auth(owner)+"begin;"+command(4,remove,randomUUID())+"select 'ROLE_EXCEPTION_REVOKE_READY';\n");
+  await ready(revoker,"ROLE_EXCEPTION_REVOKE_READY");
+  const reader=psql(auth(target,readerApp)+readV4);
+  await waitLock(readerApp,reader);
+  revoker.child.stdin.end("commit;\n");
+  const [removed,refreshed]=await Promise.all([revoker.done,reader.done]);
+  assert.equal(removed.code,0,removed.error);
+  assert.equal(refreshed.code,0,refreshed.error);
+  const final=json(refreshed.output);
+  assert.deepEqual(final.roleExceptionPages,[]);
+  assert.deepEqual(final.allowedPages,["education-programs"]);
+  context.diagnostic("Verified role-wide exceptions under concurrent V4 and V3 saves, retries, scoped admin access and revocation. Migration SHA256: "+createHash("sha256").update(source).digest("hex"));
 }

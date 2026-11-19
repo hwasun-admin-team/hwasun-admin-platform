@@ -74,7 +74,7 @@ import { ownerDashboard, feedbackDescription } from "./owner-dashboard";
 import { OpinionDrafts } from "./opinion-drafts";
 import { emptyTaskFilters, filterTasks } from "./task-filter";
 import { TaskDrafts } from "./task-drafts";
-import { personallyGrantedPage, policyShowsPage, sharedTablesForPage } from "./role-page-navigation";
+import { pageAccessException, policyShowsPage, sharedTablesForPage } from "./role-page-navigation";
 import { RolePageAccessController } from "./role-page-access-controller";
 import { SupabaseRolePageAccessRepository } from "./role-page-access-repository";
 import { RolePageAccessWorkspace } from "./role-page-access-workspace";
@@ -407,7 +407,7 @@ function canOpenPage(page: string) {
 function withinBusinessScope(page: string): boolean {
   if (!cloud || !connected) return true;
   const policy = currentPagePolicy();
-  if (personallyGrantedPage(policy, page)) {
+  if (pageAccessException(policy, page)) {
     if ((isManagementPage(page) || isOrganizationPage(page)) && !policy?.canManage) return false;
     if (cloud.accountAccess?.permissions.documents.read) {
       if (page === "공유자료") return true;
@@ -640,7 +640,7 @@ const needsEvaluationData = () => tab === "만족도·모니터링" && connected
   (!cloud.accountAccess || withinBusinessScope(tab) && cloud.accountAccess.permissions.documents.write && cloud.accountAccess.permissions.programs.read) && canOpenPage(tab);
 const isTeacherAccount = () => cloud?.accountAccess?.mode === "instructor";
 const isManagedDocumentPage = () => !!cloud?.accountAccess && (tab === foundationPage || isDocumentPage(tab) ||
-  tab === "공유자료" && personallyGrantedPage(currentPagePolicy(), tab) && cloud.accountAccess.permissions.documents.read);
+  tab === "공유자료" && pageAccessException(currentPagePolicy(), tab) && cloud.accountAccess.permissions.documents.read);
 const isTeacherProgramsPage = () => isTeacherAccount() && !["내 계정", "계정 생성", "프로젝트 권한 안내"].includes(tab) && !isManagedDocumentPage() && accessRouteAllowed(cloud!.accountAccess!, tab);
 const isOperationsPage = (page = tab) => !isTeacherAccount() && (!cloud?.accountAccess || withinBusinessScope(page)) && (isPeoplePage(page) || isOperationsEducation(page) || page === "구매·물품");
 function operatingPageView() {
@@ -701,7 +701,7 @@ function discardRestrictedWorkspaces(preserveFoundationDraft = false, discardDoc
 }
 
 function pageRestrictionNotice() {
-  return `<section id="role-page-access-gate" class="card access-gate"><h1>이 페이지를 열 수 없습니다</h1><p>${currentPagePolicy() ? "업무 홈에서 내 역할의 기본 페이지와 개인에게 추가된 페이지를 확인하세요." : "현재 기관의 페이지 권한을 확인한 뒤 업무를 열 수 있습니다."}</p><button type="button" data-go="안내">업무 홈</button> <button type="button" data-go="내 계정">내 계정</button> <button type="button" id="role-page-retry">페이지 권한 다시 확인</button></section>`;
+  return `<section id="role-page-access-gate" class="card access-gate"><h1>이 페이지를 열 수 없습니다</h1><p>${currentPagePolicy() ? "업무 홈에서 역할에 배정된 페이지와 개인에게 추가된 페이지를 확인하세요." : "현재 기관의 페이지 권한을 확인한 뒤 업무를 열 수 있습니다."}</p><button type="button" data-go="안내">업무 홈</button> <button type="button" data-go="내 계정">내 계정</button> <button type="button" id="role-page-retry">페이지 권한 다시 확인</button></section>`;
 }
 
 function pruneRestrictedLinks(host: Element) {
@@ -728,11 +728,11 @@ new MutationObserver(records => {
 }).observe(app, { childList: true, subtree: true });
 
 function pageOnlyGrant(page: string): boolean {
-  return connected && personallyGrantedPage(currentPagePolicy(), page) && !withinBusinessScope(page);
+  return connected && pageAccessException(currentPagePolicy(), page) && !withinBusinessScope(page);
 }
 
 function policySignature(policy: RolePageAccessSnapshot | null | undefined): string {
-  return policy ? JSON.stringify([policy.projectId, policy.actorId, policy.role, policy.canManage, policy.legacyWorkspace, policy.allowedPages, policy.mandatoryPages, policy.personalPages]) : "";
+  return policy ? JSON.stringify([policy.projectId, policy.actorId, policy.role, policy.canManage, policy.legacyWorkspace, policy.allowedPages, policy.mandatoryPages, policy.roleExceptionPages, policy.personalPages]) : "";
 }
 
 function syncVerifiedPagePolicy() {
@@ -829,7 +829,7 @@ function administrationContext(): AdministrationContext {
     ...(cloud?.accountAccess ? { accountMode: cloud.accountAccess.mode as "staff" | "instructor", accountPermissions: cloud.accountAccess.permissions, approvedVolunteer: cloud.approvedVolunteer } : {}),
   };
 }
-function personalPageContent(page: string, policy: RolePageAccessSnapshot, context: AdministrationContext): string {
+function limitedPageContent(page: string, policy: RolePageAccessSnapshot, context: AdministrationContext): string {
   const screen = findScreen(page) ?? (isManagementPage(page) ? findScreen("settings-access") : undefined);
   if (!screen) return pageRestrictionNotice();
   if (screen.view === "settings-access" || screen.view === "settings-basics") {
@@ -838,7 +838,7 @@ function personalPageContent(page: string, policy: RolePageAccessSnapshot, conte
   }
   const role = roleForDashboard(page);
   if (role) return administrationDashboard(role, { staffFocus: context.staffFocus, preview: false, authenticated: true, connected: true,
-    pageVisible: destination => canOpenPage(destination) && withinBusinessScope(destination), operations: null, canReadAttendance: false, showInventoryScan: false, personalView: true });
+    pageVisible: destination => canOpenPage(destination) && withinBusinessScope(destination), operations: null, canReadAttendance: false, showInventoryScan: false, limitedDataView: true });
   if (screen.view === "operations-meetings") return meetingWorkspace.view(true);
   if (screen.view === "evaluation-feedback") return evaluationWorkspace.view(true);
   return administrationScreen(screen.page, pageDataRequirement(screen))!;
@@ -848,7 +848,7 @@ function administrationPageView(context: AdministrationContext): string | null {
   if (requiresObserver(cloudMode, authUserId, connected, authInitializing) && !isAccountEntryPage(tab)) return pendingObserverView(loadingData || authInitializing);
   const policy = currentPagePolicy();
   if (connected && !canOpenPage(tab)) return pageRestrictionNotice();
-  if (policy && pageOnlyGrant(tab)) return personalPageContent(tab, policy, context);
+  if (policy && pageOnlyGrant(tab)) return limitedPageContent(tab, policy, context);
   const managed = cloud?.accountAccess;
   if (managed && connected && ["내정보", "도움말"].includes(tab) && canOpenPage(tab)) {
     return tab === "내정보" ? `<section class="card"><h1>내정보</h1><p>${escape(ownAccountLabel(cloud!.userId, cloud!.userEmail))}</p><button data-go="내 계정">내 계정 · 기관 연결 확인</button></section>`

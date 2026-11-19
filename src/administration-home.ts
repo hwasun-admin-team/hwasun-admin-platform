@@ -32,8 +32,8 @@ import { inventoryQuickScanHref } from "./inventory-quick-scan";
 export type BusinessRole = "director" | "staff" | "instructor";
 
 type DashboardContext = {
-  /** A personal page exception may open a different dashboard without its underlying datasets. */
-  personalView?: boolean;
+  /** A page exception may open a different dashboard without its underlying datasets. */
+  limitedDataView?: boolean;
   staffFocus?: "education" | "finance";
   preview: boolean;
   connected: boolean;
@@ -199,7 +199,7 @@ function directorView(context: DashboardContext): string {
   const month = date.getUTCMonth() + 1;
   const year = date.getUTCFullYear() - (month < 3 ? 1 : 0);
   const semester = month >= 3 && month <= 8 ? 1 : 2;
-  const source = context.operations?.programs ?? (context.personalView ? [] : sourcePrograms().map(data => ({ id: data.sourceId ?? "", data })));
+  const source = context.operations?.programs ?? (context.limitedDataView ? [] : sourcePrograms().map(data => ({ id: data.sourceId ?? "", data })));
   const courses = source.filter(({ data }) => data.active && data.academicYear === year && data.semester === semester);
   const scheduled = courses.filter(({ data }) => data.weekday === date.getUTCDay()).sort(compareEducationPrograms);
   const rooms = ["강의실 1", "강의실 2", "강의실 3"];
@@ -209,7 +209,7 @@ function directorView(context: DashboardContext): string {
   const timetable = slots.length ? `<div class="admin-room-scroll"><table class="admin-room-table" aria-label="오늘 수업 시간과 강의실"><thead><tr><th scope="col">시간대</th>${rooms.map((room, i) => `<th scope="col" data-room-tone="${i % 3}">${escape(room)}</th>`).join("")}</tr></thead><tbody>${slots.map(slot => `<tr><th scope="row">${slot < "12:00" ? "오전" : "오후"} <span>${escape(slot)}</span></th>${rooms.map((room, i) => {
     const classes = scheduled.filter(({ data }) => `${data.startTime}–${data.endTime}` === slot && timetableRooms(data.room).includes(room));
     return `<td data-room-tone="${i % 3}">${classes.map(({ data }) => `<strong>${escape(educationProgramTitle(data.title))}</strong>`).join("") || "—"}</td>`;
-  }).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="admin-card-footer">${context.personalView && !context.operations ? "시간표에서 조회 권한이 있는 수업을 확인하세요." : "오늘 편성된 수업이 없습니다."}</p>`;
+  }).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="admin-card-footer">${context.limitedDataView && !context.operations ? "시간표에서 조회 권한이 있는 수업을 확인하세요." : "오늘 편성된 수업이 없습니다."}</p>`;
   const programIds = new Set(scheduled.map(({ id }) => id));
   const expected = context.canReadAttendance && context.operations ? new Set(context.operations.enrollments
     .filter(({ data }) => programIds.has(data.programId) && data.status === "active"
@@ -220,10 +220,10 @@ function directorView(context: DashboardContext): string {
   return `${heading("오늘의 기관 운영", "", "원장 업무 공간",
     scanShortcut(context.showInventoryScan) + go("시간표", "시간표", "calendar") + go("결재할 문서", "결재할 문서", "approval"))}
   ${card("admin-director-actions", "바로 이어서 할 수 있는 일", "", `<div class="admin-quick-links"><a class="admin-quick-link" href="?view=people-staff&dutyView=personal"><span class="admin-quick-icon">${icon("list")}</span><span><strong>오늘의 업무 체크리스트</strong><small>개인별 업무 추진현황</small></span></a>${quickLink("확인할 운영 항목", "운영 알림 보기", "알림", "notification")}${quickLink("결재할 문서", "결재함 연결 준비", "결재할 문서", "approval")}</div>`)}
-  ${visible("시간표") ? card("admin-today-lessons", "오늘 수업", context.operations ? "공동 원장 시간표 기준" : context.personalView ? "" : "제공 시간표 기준", (visible("출결") ? counts : "") + timetable, "시간표") : ""}
+  ${visible("시간표") ? card("admin-today-lessons", "오늘 수업", context.operations ? "공동 원장 시간표 기준" : context.limitedDataView ? "" : "제공 시간표 기준", (visible("출결") ? counts : "") + timetable, "시간표") : ""}
   <div class="admin-director-grid">
     <div class="admin-director-calendar">
-      ${!context.personalView && visible("월중행사표") && visible("월중계획·행사") ? card("admin-institution-schedule", "이번 달 월중행사", "", monthPreview(today), "월중계획·행사") : ""}
+      ${!context.limitedDataView && visible("월중행사표") && visible("월중계획·행사") ? card("admin-institution-schedule", "이번 달 월중행사", "", monthPreview(today), "월중계획·행사") : ""}
       ${visible("연차·복무") ? card("admin-personal-leave", "개인 연차 현황", "", '<dl class="admin-personal-leave" data-director-leave><div><dt>잔여</dt><dd data-leave-value>—</dd></div><div><dt>사용</dt><dd data-leave-value>—</dd></div><div><dt>사용 예정</dt><dd data-leave-value>—</dd></div></dl><p class="admin-personal-leave-status" data-director-leave-status role="status">로그인 후 본인 연차 확인</p>', "연차·복무") : ""}
     </div>
     ${visible("예산현황") ? financePanel() : ""}
