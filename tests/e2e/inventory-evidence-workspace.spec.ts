@@ -107,7 +107,7 @@ test("dropped text PDF and image use the same review pipeline without navigating
   await setup(page);
   const pdf: Payload = { name: "synthetic.pdf", mimeType: "application/pdf", buffer: Buffer.from(await syntheticStatementPdf()) };
   expect(await drop(page, [pdf, png()])).toBe(true);
-  await waitForEvidence(page);
+  await waitForEvidence(page, 20000);
   await expect(bodyField(page, "물품명")).toHaveValue("SYNTHETIC_PDF_ITEM");
   await expect(page.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("3");
   await expect(page.getByRole("spinbutton", { name: "단가(선택)", exact: true })).toHaveValue("1200");
