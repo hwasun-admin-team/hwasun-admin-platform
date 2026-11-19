@@ -146,3 +146,9 @@
 .rp-editor .rp-extra-selected small { color: #62338e; font-weight: 700; }
 .rp-editor [data-rp-person-page]:disabled + span { color: #526760; }
 .rp-heading label, .rp-heading select { max-width: 100%; }
+.rp-exception-row, .rp-target-choice { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.rp-exception-row label, .rp-target-choice label { flex: 1; }
+.rp-exception-row button, .rp-target-choice button { flex: none; }
+.rp-exception-prompt { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.rp-exception-prompt p { flex: 1 1 17rem; margin: 0; }
+.rp-group [data-rp-target-page] { outline: 2px solid #7856a2; outline-offset: 2px; border-radius: .25rem; }

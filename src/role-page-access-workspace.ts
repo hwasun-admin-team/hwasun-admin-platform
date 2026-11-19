@@ -1,4 +1,4 @@
-import type { AdministrationScreen } from "./administration-catalog";
+import { catalog, type AdministrationScreen } from "./administration-catalog";
 import { rolePageAvailability, rolePageRequirement, type PageAvailability } from "./role-page-presentation";
 import { rolePageMandatoryPages } from "./role-page-access-model";
 import { rolePageRoleLabels, rolePageRoles, type RolePageAccessPort, type RolePageAccessRole, type RolePageAccessSnapshot } from "./role-page-access-types";
@@ -160,7 +160,9 @@ export class RolePageAccessWorkspace {
       const availability = rolePageAvailability(this.role, screen);
       const required = fixed.has(screen.view), possible = availability !== "unavailable";
       const note = rolePageRequirement(this.role, screen);
-      return `<label><input id="rp-page-${esc(screen.view)}" type="checkbox" data-rp-page="${esc(screen.view)}" ${required || possible && selected.has(screen.view) ? "checked" : ""} ${required || !possible || locked || stale ? "disabled" : ""}><span>${esc(screen.title)}${note ? `<small>${note}</small>` : ""}</span></label>`;
+      const checkbox = `<label><input id="rp-page-${esc(screen.view)}" type="checkbox" data-rp-page="${esc(screen.view)}" ${required || possible && selected.has(screen.view) ? "checked" : ""} ${required || !possible || locked || stale ? "disabled" : ""}><span>${esc(screen.title)}${note ? `<small>${note}</small>` : ""}</span></label>`;
+      if (possible) return checkbox;
+      return `<div class="rp-exception-row">${checkbox}<button type="button" data-rp-customize-page="${esc(screen.view)}" aria-label="${esc(screen.title)} 개인 추가 권한 설정" ${locked ? "disabled" : ""}>개인 추가</button></div>`;
     };
     const groupRows = (availability: PageAvailability) => pageGroups(false, screen => rolePageAvailability(this.role, screen) === availability ? row(screen) : "");
     const common = commonWorkSection(pageGroups(true, row));
@@ -168,13 +170,13 @@ export class RolePageAccessWorkspace {
     const more = (["conditional", "unavailable"] as const).map(section => {
       const blocks = groupRows(section);
       if (!blocks) return "";
-      const label = section === "conditional" ? "별도 업무 권한이 필요한 페이지" : "이 역할에서 열 수 없는 페이지";
+      const label = section === "conditional" ? "별도 업무 권한이 필요한 페이지" : "기본 역할에서 제외된 페이지 · 개인 추가 가능";
       return `<details class="rp-more" data-rp-section="${section}" ${this.expanded.has(section) ? "open" : ""}><summary>${label}</summary><div class="rp-groups">${blocks}</div></details>`;
     }).join("");
     const changeStatus = stale ? "다른 관리자가 설정을 변경했습니다. 저장된 설정을 다시 불러온 뒤 선택하세요." :
       draft ? "저장할 변경 사항이 있습니다." : policy === null ? "이 역할의 기본 페이지가 적용되어 있습니다." : "선택한 페이지 설정을 사용합니다.";
     return `<div class="rp-heading"><label for="rp-role">설정할 역할<select id="rp-role" ${locked ? "disabled" : ""}>${options}</select></label>${reload}</div>
-      <p>이 역할을 가진 사람에게 기본으로 보일 페이지를 선택하세요. 페이지를 열 때는 계정의 업무 권한도 확인합니다.</p>${notice}
+      <p>이 역할을 가진 사람에게 기본으로 보일 페이지를 선택하세요. 기본 역할에서 제외된 페이지는 사람을 선택해 개별 추가할 수 있습니다.</p>${notice}
       <div class="rp-actions"><button id="rp-save" type="button" class="primary" ${!draft || stale || locked ? "disabled" : ""}>페이지 설정 저장</button>
       <button id="rp-revert" type="button" ${!draft || locked ? "disabled" : ""}>저장된 설정으로 되돌리기</button>
       <button id="rp-clear" type="button" ${policy?.length === 0 || stale || locked ? "disabled" : ""}>선택 모두 해제</button>
@@ -206,6 +208,16 @@ export class RolePageAccessWorkspace {
     on("rp-save", () => void this.save(false));
     on("rp-retry", () => void this.save(true));
     const displayed = this.snapshot();
+    for (const button of Array.from(panel.querySelectorAll<HTMLButtonElement>("[data-rp-customize-page]"))) {
+      button.onclick = () => {
+        const snap = this.snapshot(), screen = catalog.find(item => item.view === button.dataset.rpCustomizePage);
+        if (!active(button) || button.disabled || !snap || snap.revision !== displayed?.revision || !screen) return;
+        this.personal.startException(this.role, screen);
+        this.activate("personal");
+        const personal = this.host?.querySelector<HTMLElement>("#aa-panel-personal");
+        if (personal) this.personal.focusTarget(personal);
+      };
+    }
     for (const box of Array.from(panel.querySelectorAll<HTMLInputElement>("[data-rp-page]"))) {
       box.onchange = () => {
         const snap = this.snapshot(), key = box.dataset.rpPage!;

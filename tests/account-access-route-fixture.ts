@@ -678,7 +678,7 @@ export async function mockAccountAccessRoutes(
     if (actor !== ids[active]) return denied();
     if (body.p_expected_actor_id !== ids[active]) return denied();
     if (projectId !== null && projectId !== ids.project) return denied();
-    if (path.endsWith("portal_role_page_read_v2")) {
+    if (path.endsWith("portal_role_page_read_v3")) {
       if (projectId !== ids.project || active !== "operator" && !usable()) return denied();
       const row = account(), role = active === "operator" ? "operator" : row?.kind === "instructor" ? "instructor"
         : row?.permissions.programs.write || row?.permissions.learners.write ? "education" : row?.permissions.inventory.write ? "admin" : "staff";
