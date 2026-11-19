@@ -863,8 +863,8 @@ for (const mobile of [false, true]) {
     let authorizedHome = false;
     const homeReads: string[] = [];
     const homeResponses = [
-      { rpc: "portal_leave_read_v3", payload: { p_project_id: projects.first, p_expected_actor_id: actors.a }, response: {
-        contractVersion: "leave-2", directoryApplicant: null, projectId: projects.first, actorId: actors.a, initialized: true,
+      { rpc: "portal_leave_read_v4", payload: { p_project_id: projects.first, p_expected_actor_id: actors.a }, response: {
+        contractVersion: "leave-2", directoryApplicant: null, directoryContact: null, projectId: projects.first, actorId: actors.a, initialized: true,
         canInitialize: false, canManage: false, canReview: false, approvers: [], managerIds: [], profiles: [], grants: [], requests: [], events: [],
       } },
       { rpc: "portal_attendance_today_count", payload: { p_project_id: projects.first, p_actor_id: actors.a }, response: 0 },

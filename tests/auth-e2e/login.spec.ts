@@ -253,7 +253,7 @@ for (const scenario of [
   test(`mock verified ${scenario.name} login selects its home and denies other role URLs`, async ({ page }) => {
     const api = await mock(page);
     // These developer memberships have a dashboard presentation role but no ledger grants.
-    for (const rpc of ["portal_operations_read", "portal_leave_read_v3"]) {
+    for (const rpc of ["portal_operations_read", "portal_leave_read_v4"]) {
       await page.route(`${origin}/rest/v1/rpc/${rpc}`, route => {
         expect(route.request().method()).toBe("POST");
         expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_project_id: projects.a.one });
