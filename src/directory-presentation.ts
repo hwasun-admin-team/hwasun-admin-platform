@@ -8,6 +8,7 @@ export const directorySortOptions: readonly { value: DirectorySort; label: strin
   { value: "updated-old", label: "수정일 오래된순" }, { value: "imported-new", label: "원본 반입일 최신순" },
   { value: "imported-old", label: "원본 반입일 오래된순" },
 ];
+export const staffDirectorySortOptions = directorySortOptions.filter(option => option.value !== "age-young" && option.value !== "age-old");
 const nameOrder = new Intl.Collator("ko-KR", { numeric: true, sensitivity: "base" });
 const civilDate = (value: string | null | undefined): value is string => typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value) && value >= "1900-01-01" && value <= "2200-12-31" && Number.isFinite(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
 
