@@ -200,10 +200,16 @@ test("travel has four tabs and keeps canonical leave separate", async ({
   await page.getByRole("tab", { name: "여비 신청", exact: true }).click();
   await expect(page.getByRole("heading", { name: "여비정산신청서", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "현지 증빙영수증 사진 넣기", exact: false })).toBeVisible();
-  if (test.info().project.name === "mobile")
+  if (test.info().project.name === "mobile") {
+    const sheet = page.locator(".settlement-scroll");
+    expect(await sheet.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      await page.evaluate(() => innerWidth + 1),
+    );
     await page
       .getByRole("button", { name: "전체 메뉴 열기", exact: true })
       .click();
+  }
   await page
     .locator("#admin-sidebar")
     .getByRole("button", { name: "연차·복무", exact: true })

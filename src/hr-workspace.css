@@ -3,6 +3,9 @@
   margin: 0 auto;
   color: #24334b;
 }
+.hr-workspace > fieldset:has(> .settlement-workspace) {
+  min-inline-size: 0;
+}
 .hr-trip-table-layout {display:flex; align-items:flex-start; gap:10px;}
 .hr-trip-table-layout > .hr-table-scroll {flex:1; min-width:0;}
 .hr-trip-row-controls {display:flex; flex-direction:column; gap:8px; width:105px; flex-shrink:0; padding-top:12px;}
