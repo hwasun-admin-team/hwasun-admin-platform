@@ -7,12 +7,12 @@ import { SupabaseRolePageAccessRepository, type RolePageAccessRepository } from 
 import { rolePageRoles, type RolePageAccessCommand, type RolePageAccessReceipt, type RolePageAccessSnapshot } from "../src/role-page-access-types";
 import { actor, deferred, otherActor, otherProject, project, request, scope, target } from "./account-access-client-fixture";
 
-const staff = (projectId = project): RolePageAccessSnapshot => ({ contractVersion:"role-page-4", actorId:actor, projectId, role:"staff", canManage:false, legacyWorkspace:false, personalPages:[], roleExceptionPages:[], revision:0, allowedPages:["dashboard-staff"], mandatoryPages:rolePageMandatoryPages("staff") });
-const operator = (): RolePageAccessSnapshot => ({ ...staff(), role:"operator", canManage:true, mandatoryPages:rolePageMandatoryPages("operator",true), roles:rolePageRoles.map(role => ({ role, allowedPages:null, roleExceptionPages:[], defaultPages:["dashboard-staff"] })), assignments:[{ userId:target, displayName:"테스트 직원", role:"education", source:"default", canAssign:true, canCustomize:true, accountRevision:3, extraPages:[], eligiblePages:["dashboard-staff","operations-inventory"] }] });
-const savePolicy = (): RolePageAccessCommand => ({ type:"saveRolePages", role:"education", expectedRevision:0, roleExceptionPages:[], allowedPages:["education-programs"] });
+const staff = (projectId = project): RolePageAccessSnapshot => ({ contractVersion:"role-page-5", actorId:actor, projectId, role:"staff", canManage:false, legacyWorkspace:false, personalPages:[], blockedPages:[], roleExceptionPages:[], revision:0, allowedPages:["dashboard-staff"], mandatoryPages:rolePageMandatoryPages("staff") });
+const operator = (): RolePageAccessSnapshot => ({ ...staff(), role:"operator", canManage:true, mandatoryPages:rolePageMandatoryPages("operator",true), roles:rolePageRoles.map(role => ({ role, allowedPages:null, blockedPages:[], roleExceptionPages:[], defaultPages:["dashboard-staff"] })), assignments:[{ userId:target, displayName:"테스트 직원", role:"education", source:"default", canAssign:true, canCustomize:true, accountRevision:3, extraPages:[], eligiblePages:["dashboard-staff","operations-inventory"] }] });
+const savePolicy = (): RolePageAccessCommand => ({ type:"saveRolePages", role:"education", expectedRevision:0, blockedPages:[], roleExceptionPages:[], allowedPages:["education-programs"] });
 const assign = (): RolePageAccessCommand => ({ type:"assignPageRole", userId:target, role:"admin", expectedRevision:0, expectedAccountRevision:3 });
 const receipt = (command: RolePageAccessCommand): RolePageAccessReceipt => {
-  const base = { contractVersion:"role-page-4" as const, actorId:actor, projectId:project, requestId:request, revision:command.expectedRevision + 1, role:command.type === "savePersonPages" ? "education" as const : command.role ?? "staff" };
+  const base = { contractVersion:"role-page-5" as const, actorId:actor, projectId:project, requestId:request, revision:command.expectedRevision + 1, role:command.type === "savePersonPages" ? "education" as const : command.role ?? "staff" };
   return command.type === "saveRolePages" ? { ...base, type:command.type } : { ...base, type:command.type, userId:command.userId };
 };
 function repository() {
@@ -74,7 +74,7 @@ it("checks the actor, project, request, role, target and next revision on a save
 });
 it("reads with verified auth on both sides and refuses a missing migration or a malformed response", async () => {
   const f = repository(); await expect(f.repo.read(scope)).resolves.toMatchObject({projectId:project,role:"staff"});
-  expect(f.getUser).toHaveBeenCalledTimes(2); expect(f.rpc).toHaveBeenCalledWith("portal_role_page_read_v4",{p_project_id:project,p_expected_actor_id:actor});
+  expect(f.getUser).toHaveBeenCalledTimes(2); expect(f.rpc).toHaveBeenCalledWith("portal_role_page_read_v5",{p_project_id:project,p_expected_actor_id:actor});
   f.rpc.mockResolvedValueOnce({error:{code:"PGRST202"},data:null});
   await expect(f.repo.read(scope)).rejects.toMatchObject({code:"unavailable"});
   expect(f.rpc).toHaveBeenCalledTimes(2);
@@ -88,7 +88,7 @@ it("freezes the original save and does not accept a late write acknowledgement a
   const command = savePolicy(); const original = structuredClone(command);
   const result=f.repo.save(scope,request,command); if (command.type === "saveRolePages") command.allowedPages!.splice(0);
   auth.resolve({data:{user:{id:actor}},error:null});
-  await vi.waitFor(() => expect(f.rpc).toHaveBeenCalledWith("portal_role_page_command_v4",{p_project_id:project,p_expected_actor_id:actor,p_request_id:request,p_command:original}));
+  await vi.waitFor(() => expect(f.rpc).toHaveBeenCalledWith("portal_role_page_command_v5",{p_project_id:project,p_expected_actor_id:actor,p_request_id:request,p_command:original}));
   f.signOut(); network.resolve({error:null,data:receipt(original)});
   await expect(result).rejects.toMatchObject({code:"access",mayHaveCommitted:true});
 });
@@ -213,4 +213,33 @@ it("counts a role-wide page as inherited for an individual even when the underly
   expect(await f.port.save({type:"savePersonPages",userId:target,expectedAccountRevision:3,expectedRevision:0,extraPages:["finance-budgets"]})).toBe(false);
   expect(f.port.state().mutationOutcome).toBe("invalid");
   expect(f.save).not.toHaveBeenCalled();
+});
+
+it("validates a role block independently of defaults and keeps it disjoint from grants and recovery", () => {
+  const blocked = {...savePolicy(), allowedPages:null, roleExceptionPages:[], blockedPages:["settings-access", "education-programs"]};
+  expect(parseRolePageCommand(blocked)).toMatchObject({blockedPages:["education-programs","settings-access"]});
+  for (const patch of [
+    {allowedPages:["education-programs"]}, {roleExceptionPages:["education-programs"]}, {blockedPages:["profile"]},
+    {blockedPages:["education-programs","education-programs"]}, {blockedPages:undefined},
+  ]) expect(() => parseRolePageCommand({...blocked,...patch})).toThrow();
+
+  const snapshot = {...staff(), blockedPages:["education-programs"]};
+  expect(parseRolePageSnapshot(snapshot,scope).blockedPages).toEqual(["education-programs"]);
+  for (const patch of [
+    {allowedPages:["education-programs"]}, {personalPages:["education-programs"]}, {roleExceptionPages:["education-programs"]},
+    {blockedPages:["help"]}, {contractVersion:"role-page-4"}, {blockedPages:undefined},
+  ]) expect(() => parseRolePageSnapshot({...snapshot,...patch},scope)).toThrow();
+});
+
+it("prevents a blocked individual addition from being submitted while accepting a separate optional page", async () => {
+  const f = controller(), admin = operator();
+  admin.roles!.find(policy => policy.role === "education")!.blockedPages = ["operations-inventory"];
+  const command: RolePageAccessCommand = {type:"savePersonPages", userId:target, expectedRevision:0, expectedAccountRevision:3, extraPages:["operations-inventory"]};
+  f.read.mockResolvedValueOnce(admin);
+  await f.port.connect(scope);
+  expect(await f.port.save(command)).toBe(false);
+  expect(f.port.state()).toMatchObject({mutationOutcome:"invalid",message:expect.stringContaining("차단")});
+  expect(f.save).not.toHaveBeenCalled();
+  f.read.mockResolvedValueOnce({...admin,revision:1});
+  expect(await f.port.save({...command,extraPages:["finance-budgets"]})).toBe(true);
 });

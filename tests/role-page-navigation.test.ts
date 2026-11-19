@@ -6,8 +6,8 @@ import type { RolePageAccessSnapshot } from "../src/role-page-access-types";
 import { pageFromUrl } from "../src/workspace-route";
 
 const scope: RolePageAccessSnapshot = {
-  contractVersion: "role-page-4", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
-  role: "education", canManage: false, legacyWorkspace: false, personalPages: [], roleExceptionPages: [], revision: 1, mandatoryPages: ["home", "account", "profile", "help"], allowedPages: ["education-programs"],
+  contractVersion: "role-page-5", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
+  role: "education", canManage: false, legacyWorkspace: false, personalPages: [], roleExceptionPages: [], blockedPages: [], revision: 1, mandatoryPages: ["home", "account", "profile", "help"], allowedPages: ["education-programs"],
 };
 const context: AdministrationContext = { role: "staff", staffFocus: "education", verified: true, developmentAccess: true, pagePolicy: scope };
 
@@ -83,4 +83,19 @@ it("distinguishes role-wide page exceptions from personal assignments and stops 
   expect(pageAccessException({...role, allowedPages:[]},name)).toBe(false);
   expect(pageAccessException({...role,roleExceptionPages:[],personalPages:["finance-budgets"]},name)).toBe(true);
   expect(pageAccessException(null,name)).toBe(false);
+});
+
+it("applies a role block to sidebar, mobile, direct aliases and data reads even in the presence of stale personal grants", () => {
+  const blocked = {...scope, allowedPages:["education-journal","tasks"], personalPages:["education-journal"], roleExceptionPages:["tasks"],
+    blockedPages:["education-journal","tasks"], legacyWorkspace:true};
+  const page = pageFromUrl("https://example.invalid/?view=education-shared");
+  expect(policyShowsPage(blocked,page)).toBe(false);
+  expect(personallyGrantedPage(blocked,page)).toBe(false);
+  expect(pageAccessException(blocked,"작업 보드")).toBe(false);
+  expect(sharedTablesForPage(blocked,"작업 보드")).toEqual([]);
+  const testContext = {...context, pagePolicy:blocked};
+  expect(administrationVisible(findScreen("education-journal")!,testContext)).toBe(false);
+  expect(administrationMobileNavigation("안내",testContext,[page])).not.toContain('value="공동 교육일지 DEV"');
+  expect(administrationNavigation("안내",testContext)).not.toContain('data-go="교육일지 작업실"');
+  expect(policyShowsPage({...blocked,role:"operator",canManage:false,blockedPages:["settings-access"]},"사용자·권한")).toBe(false);
 });

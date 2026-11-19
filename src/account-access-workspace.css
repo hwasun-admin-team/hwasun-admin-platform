@@ -126,39 +126,21 @@
 .rp-actions { justify-content: start; align-items: center; }
 .rp-heading label { min-width: min(100%, 12rem); }
 .rp-change { font-size: .9rem; color: #425a55; }
-.rp-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); align-items: start; gap: .8rem; }
-.rp-editor .rp-group { min-width: 0; margin: 0; padding: .35rem .7rem .6rem; border: 1px solid #d7e5df; }
-.rp-group legend { font-weight: 700; }
-.rp-group label { display: flex; flex-direction: row; align-items: center; min-height: 44px; gap: .7rem; cursor: pointer; }
-.rp-group input[type=checkbox] { flex: 0 0 18px; width: 18px; height: 18px; min-height: 0; margin: 0; }
-.rp-group label small { display: inline; margin-left: .4rem; }
 .aa-role-choice { display: grid; min-width: 9rem; gap: .35rem; }
 .aa-role-choice button { justify-self: start; }
 @media (max-width: 550px) {
   .rp-tabs button { flex: 1; padding-inline: .4rem; }
 }
-.rp-more { margin-top: 1rem; border-top: 1px solid #d7e5df; }
-.rp-more > summary { padding: .65rem 0; font-weight: 600; cursor: pointer; }
-.rp-more input:disabled + span { color: #536a66; }
-.rp-editor [data-rp-common] { margin: 1.2rem 0; }
-.rp-editor [data-rp-common] h3 { margin: 0 0 .6rem; }
 .rp-editor .rp-extra-selected input[type=checkbox] { accent-color: #7042a3; }
 .rp-editor .rp-extra-selected small { color: #62338e; font-weight: 700; }
 .rp-editor [data-rp-person-page]:disabled + span { color: #526760; }
 .rp-heading label, .rp-heading select { max-width: 100%; }
-.rp-exception-row, .rp-target-choice { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-.rp-exception-row label, .rp-target-choice label { flex: 1; }
-.rp-exception-row button, .rp-target-choice button { flex: none; }
 .rp-exception-prompt { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
 .rp-exception-prompt p { flex: 1 1 17rem; margin: 0; }
-.rp-group [data-rp-target-page] { outline: 2px solid #7856a2; outline-offset: 2px; border-radius: .25rem; }
 .rp-person-base { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem 1.4rem; margin: .8rem 0; padding: .8rem 1rem; background: #f3f7f5; border-radius: .45rem; }
 .rp-person-base p { align-self: center; margin: 0; }
 .rp-person-base .aa-role-choice { display: flex; align-items: end; flex-wrap: wrap; }
 .rp-person-base small { flex-basis: 100%; }
-.rp-role-row { flex-wrap: wrap; gap: .15rem .5rem; margin: .2rem 0; }
-.rp-role-row > div { display: flex; flex-wrap: wrap; gap: .25rem; }
-.rp-role-row button { padding: .25rem .45rem; min-height: 32px; font-size: .85rem; }
 .rp-tabs button { word-break: keep-all; line-height: 1.4; }
 @media (max-width: 550px) {
   .rp-tabs button { flex: 1 1 0; min-width: 0; }

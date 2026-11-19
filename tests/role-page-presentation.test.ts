@@ -1,46 +1,23 @@
 import { expect, test } from "vitest";
-import { catalog } from "../src/administration-catalog";
-import { categoryForPage } from "../src/account-routing";
-import { rolePageAvailability, rolePageRequirement } from "../src/role-page-presentation";
+import { catalog, isCommonWorkGroup } from "../src/administration-catalog";
+import { permissionPageSections } from "../src/role-page-groups";
 
-const screen = (view: string) => catalog.find(row => row.view === view)!;
-
-test("managed role settings reflect the existing account data categories", () => {
-  for (const role of ["education", "education-lead", "deputy", "admin", "instructor", "volunteer"] as const) {
-    const reachable = catalog.filter(row => rolePageAvailability(role, row) !== "unavailable");
-    for (const row of reachable) {
-      if (row.menu === "dashboard" || ["account", "help", "profile"].includes(row.view)) continue;
-      const category = categoryForPage(row.page);
-      expect(category, role + " " + row.view).toBeTruthy();
-      if (role === "instructor") expect(["programs", "enrollments", "documents"]).toContain(category);
-      if (role === "volunteer") expect(category).toBe("programs");
-    }
-  }
-  expect(rolePageAvailability("education", screen("education-programs"))).toBe("standard");
-  expect(rolePageAvailability("education", screen("operations-inventory"))).toBe("conditional");
-  expect(rolePageAvailability("admin", screen("operations-inventory"))).toBe("standard");
-  for (const view of ["people-staff", "finance-budgets", "people-leave", "roadmap", "dashboard-director"]) {
-    expect(rolePageAvailability("education", screen(view)), view).toBe("unavailable");
-  }
+test("renders each catalog page exactly once with basic and common overlap in the first section", () => {
+  const defaults = ["education-programs", "operations-inventory", "operations-meetings"];
+  const policy = { defaultPages: defaults.slice(0, 2), allowedPages: ["operations-meetings"] };
+  const html = permissionPageSections(policy, (screen, overlap) => `<i data-view="${screen.view}" data-overlap="${overlap}"></i>`);
+  const sections = [...html.matchAll(/data-rp-section="(\w+)"[^>]*>([\s\S]*?)<\/section>/g)];
+  expect(sections.map(s => s[1])).toEqual(["basic", "common", "other"]);
+  const views = sections.map(s => [...s[2].matchAll(/data-view="([^"]+)"/g)].map(item => item[1]));
+  expect(views[0].sort()).toEqual(defaults);
+  expect(sections[0][2]).toContain('data-view="operations-inventory" data-overlap="true"');
+  expect(sections[0][2]).toContain('data-view="operations-meetings" data-overlap="true"');
+  expect(views[1].sort()).toEqual(catalog.filter(screen => !defaults.includes(screen.view) && isCommonWorkGroup(screen.menu)).map(screen => screen.view).sort());
+  expect(views.flat().sort()).toEqual(catalog.map(screen => screen.view).sort());
 });
 
-test("manager recovery and legacy shared membership are distinct page requirements", () => {
-  expect(rolePageRequirement("operator", screen("settings-access"))).toContain("기관 권한 관리자");
-  expect(rolePageRequirement("operator", screen("settings-audit"))).toBe("기관 관리 권한 필요");
-  for (const view of ["roadmap", "tasks", "feedback", "handoff"]) {
-    expect(rolePageRequirement("staff", screen(view))).toBe("공동개발 회원 권한 필요");
-  }
-  expect(rolePageAvailability("staff", screen("finance-budgets"))).toBe("unavailable");
-  expect(rolePageAvailability("instructor", screen("education-students"))).toBe("unavailable");
-  expect(rolePageAvailability("instructor", screen("people-instructors"))).toBe("unavailable");
-});
-
-test("classifies common work by page and keeps restricted common documents out of volunteer and external instructor settings", () => {
-  for (const view of ["operations-meetings", "evaluation-reports", "documents-library"]) {
-    expect(rolePageAvailability("education-lead", screen(view))).toBe("conditional");
-    expect(rolePageAvailability("instructor", screen(view))).toBe("unavailable");
-    expect(rolePageAvailability("volunteer", screen(view))).toBe("unavailable");
-  }
-  expect(rolePageAvailability("deputy", screen("operations-meetings"))).toBe("standard");
-  expect(rolePageAvailability("deputy", screen("settings-access"))).toBe("unavailable");
+test("renders a filtered personal list with counts in the same catalog sections", () => {
+  const html = permissionPageSections({ defaultPages: ["education-programs"], allowedPages: null }, (screen) => screen.view === "documents-library" ? "<i>자료</i>" : "");
+  expect([...html.matchAll(/data-rp-section-count>(\d+)개/g)].map(s => Number(s[1]))).toEqual([0, 1, 0]);
+  expect(html.match(/<i>자료<\/i>/g)).toHaveLength(1);
 });

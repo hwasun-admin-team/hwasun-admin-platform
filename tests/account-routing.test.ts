@@ -45,7 +45,7 @@ it("keeps selected shared-work pages within the account's role and category on d
   expect(accessRouteAllowed(staff, page, true)).toBe(false);
   const context: AdministrationContext = {
     role:"staff", staffFocus:"education", verified:true, developmentAccess:false, accountMode:"staff", accountPermissions:staff.permissions,
-    pagePolicy:{contractVersion:"role-page-4", roleExceptionPages:[], personalPages:[], projectId:staff.id, actorId:"97000000-0000-4000-8000-000000000003",
+    pagePolicy:{contractVersion:"role-page-5", blockedPages:[], roleExceptionPages:[], personalPages:[], projectId:staff.id, actorId:"97000000-0000-4000-8000-000000000003",
       role:"staff", canManage:false, legacyWorkspace:false, revision:1, allowedPages:[screen.view], mandatoryPages:["home", "account", "profile", "help"]},
   };
   expect(administrationNavigation(page, context)).toContain("공통 업무");
@@ -75,9 +75,9 @@ it("provides read-only meeting and evaluation views without opening editors or e
 it("opens an extra dashboard and permission page while preserving the original data and admin boundaries", () => {
   const project = base("instructor"), manager = findScreen("settings-access")!, director = findScreen("dashboard-director")!;
   const policy: RolePageAccessSnapshot = {
-    contractVersion:"role-page-4", projectId:project.id, actorId:"97000000-0000-4000-8000-000000000010",
+    contractVersion:"role-page-5", projectId:project.id, actorId:"97000000-0000-4000-8000-000000000010",
     role:"instructor", canManage:false, legacyWorkspace:false, revision:4,
-    mandatoryPages:["home","account","profile","help"], allowedPages:["dashboard-instructor",director.view,manager.view], roleExceptionPages:[], personalPages:[director.view,manager.view],
+    mandatoryPages:["home","account","profile","help"], allowedPages:["dashboard-instructor",director.view,manager.view], blockedPages:[], roleExceptionPages:[], personalPages:[director.view,manager.view],
   };
   const context: AdministrationContext = {role:"instructor", staffFocus:"education", accountMode:"instructor",
     accountPermissions:project.permissions, verified:true, developmentAccess:false, pagePolicy:policy};

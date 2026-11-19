@@ -29,7 +29,7 @@ async function setup(page: Page, direct: boolean) {
         }
         if (state.snapshot!.revision !== raw.expectedRevision) return false;
         if (raw.type === "saveRolePages") {
-          Object.assign(state.snapshot!.roles!.find(r => r.role === raw.role)!, { allowedPages: raw.allowedPages, roleExceptionPages: raw.roleExceptionPages });
+          Object.assign(state.snapshot!.roles!.find(r => r.role === raw.role)!, { allowedPages: raw.allowedPages, roleExceptionPages: raw.roleExceptionPages, blockedPages: raw.blockedPages });
         } else if (raw.type === "assignPageRole") {
           const person = state.snapshot!.assignments!.find(row => row.userId === raw.userId);
           if (!person?.canAssign || person.accountRevision !== raw.expectedAccountRevision) return false;
@@ -59,23 +59,23 @@ test("permission tabs preserve the person's form and distinguish inherited, cond
   await expect(page).toHaveURL(/permissionTab=pages/);
   await expect(page.locator("#person-input")).not.toBeVisible();
   await expect(page.locator("#rp-role option")).toHaveText(["원장", "부원장", "교육팀장", "교육팀", "행정팀", "자원봉사자", "보조인력", "외부강사"]);
-  const common = page.locator("#aa-panel-pages [data-rp-common]");
-  await expect(common).toBeVisible();
+  await expect(page.locator("#aa-panel-pages [data-rp-section] h3")).toHaveText([/역할의 기본 업무 페이지/, /공통 업무/, /기타 업무/]);
+  const common = page.locator("#aa-panel-pages [data-rp-section=common]");
   for (const label of ["기관운영", "문서·자료", "평가·성과"]) await expect(common).toContainText(label);
-  await expect(common.locator('[data-rp-page="operations-inventory"]')).not.toBeChecked();
-  await common.locator('[data-rp-page="operations-inventory"]').check();
-  const program = page.locator('[data-rp-page="education-programs"]');
-  await expect(program).toBeChecked();
-  await program.uncheck();
+  const inventory = common.locator('[data-rp-page="operations-inventory"][value="all"]');
+  await expect(inventory).not.toBeChecked();
+  await inventory.check();
+  const program = page.locator('[data-rp-page="education-programs"][value="individual"]');
+  await expect(page.locator('[data-rp-page="education-programs"][value="limited"]')).toBeChecked();
+  await program.check();
   await expect(program).toBeFocused();
   await expect(page.locator("#rp-save")).toBeEnabled();
   await page.locator("#rp-role").selectOption("instructor");
-  await page.locator('[data-rp-section="unavailable"] summary').click();
-  const admin = page.locator('[data-rp-page="settings-access"]');
+  const admin = page.locator('[data-rp-page="settings-access"][value="all"]');
   await expect(admin).toBeEnabled();
   await expect(admin).not.toBeChecked();
   await page.locator("#rp-role").selectOption("education");
-  await expect(program).not.toBeChecked();
+  await expect(program).toBeChecked();
   await page.locator("#rp-save").click();
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls);
   expect(calls).toHaveLength(1);
@@ -94,8 +94,8 @@ test("a direct policy link handles zero choices, concurrent updates and manager 
   await setup(page, true);
   await expect(page.getByRole("tab", { name: "권한별 페이지 설정" })).toHaveAttribute("aria-selected", "true");
   await page.locator("#rp-clear").click();
-  await expect(page.locator('[data-rp-page="account"]')).toBeChecked();
-  await expect(page.locator('[data-rp-page="account"]')).toBeDisabled();
+  await expect(page.locator('[data-rp-fixed="account"]')).toHaveText("항상 허용");
+  await expect(page.locator('[data-rp-page="account"]')).toHaveCount(0);
   await page.locator("#rp-save").click();
   await expect(page.locator("#rp-save")).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls[0])).toMatchObject({ allowedPages: [] });
@@ -104,7 +104,7 @@ test("a direct policy link handles zero choices, concurrent updates and manager 
   await expect(page.locator(".rp-change")).toContainText("다른 관리자");
   await expect(page.locator("#rp-save")).toBeDisabled();
   await page.locator("#rp-revert").click();
-  await expect(page.locator('[data-rp-page="education-programs"]')).not.toBeChecked();
+  await expect(page.locator('[data-rp-page="education-programs"][value="individual"]')).toBeChecked();
   await page.locator("#rp-default").click(); await page.locator("#rp-save").click();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls[1])).toMatchObject({ allowedPages: null });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -192,7 +192,7 @@ test("a late policy save cannot restore a previous manager's choices after accou
   });
   await page.locator("#aa-tab-pages").click();
   await expect(page.locator("#rp-notice")).toHaveText("새 관리자 설정");
-  await expect(page.locator("[data-rp-page=education-programs]")).toBeChecked();
+  await expect(page.locator("[data-rp-page=education-programs][value=limited]")).toBeChecked();
   await expect(page.locator("#rp-save")).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls)).toHaveLength(1);
 });
@@ -238,7 +238,6 @@ test("a role-excluded page leads to personal exceptions even when the role has n
     f.emit();
   }, person);
   await page.locator("#rp-role").selectOption("instructor");
-  await page.locator('[data-rp-section="unavailable"] summary').click();
   await page.locator('[data-rp-customize-page="settings-access"]').click();
   const select = page.locator("#rp-person");
   await expect(select).toBeDisabled();
@@ -269,9 +268,8 @@ test("role-wide page grants are explicit and a person's base role can be saved i
       canCustomize: true, accountRevision: 3, source: "default", eligiblePages: ["dashboard-staff"], extraPages: ["operations-inventory"] }];
     f.emit();
   }, person);
-  await page.locator("[data-rp-extend-page=education-programs]").click();
-  await page.locator('[data-rp-section=unavailable] summary').click();
-  await page.locator("[data-rp-page=settings-access]").check();
+  await page.locator("[data-rp-page=education-programs][value=all]").check();
+  await page.locator("[data-rp-page=settings-access][value=all]").check();
   expect(await page.locator("#aa-panel-pages").evaluate(panel => panel.getBoundingClientRect().right <= innerWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
   await page.locator("#rp-save").click();
   await page.getByRole("tab", { name: "개인별 페이지 접근 권한 추가" }).click();
@@ -291,7 +289,7 @@ test("role-wide page grants are explicit and a person's base role can be saved i
   await expect(page.locator("#rp-person-current-role")).toHaveText("교육팀");
   const granted = page.locator("[data-rp-person-page=settings-access]");
   await expect(granted).toBeChecked(); await expect(granted).toBeDisabled();
-  await expect(granted.locator("..")).toContainText("역할 기본");
+  await expect(granted.locator("..")).toContainText("역할 허용");
   const extra = page.locator("[data-rp-person-page=operations-inventory]");
   await extra.uncheck();
   await expect(role).toBeDisabled();
@@ -306,4 +304,128 @@ test("role-wide page grants are explicit and a person's base role can be saved i
   expect(calls[0]).toMatchObject({ type: "saveRolePages", role: "education", roleExceptionPages: ["education-programs", "settings-access"] });
   expect(calls[1]).toEqual({ type: "assignPageRole", role: "deputy", userId: person, expectedRevision: 3, expectedAccountRevision: 3 });
   expect(calls).toHaveLength(2);
+});
+
+test("a saved shared page joins this role's basic pages in both editors", async ({page}) => {
+  await setup(page, true);
+  const member = "a3000000-0000-4000-8000-000000000001";
+  await page.evaluate(member => {
+    const f = (window as unknown as FixtureWindow).rolePageFixture;
+    f.state.snapshot!.assignments = [{ userId: member, displayName: "검증용 교육팀", role: "education", canAssign: true,
+      canCustomize: true, accountRevision: 1, source: "assigned", eligiblePages: ["dashboard-staff"], extraPages: [] }];
+    f.emit();
+  }, member);
+  const row = '[data-rp-row=operations-meetings]';
+  await page.locator(row).getByRole("radio", {name: "회의 관리 모두 허용"}).check();
+  await expect(page.locator(`[data-rp-section=common] ${row}`)).toBeVisible();
+  await page.locator("#rp-save").click();
+  await expect(page.locator(`[data-rp-section=basic] ${row} .rp-overlap-tag`)).toHaveText("기본 · 공통");
+  await expect(page.locator(row)).toHaveCount(1);
+  await page.locator("#aa-tab-personal").click();
+  await page.locator("#rp-person").selectOption(member);
+  const personal = page.locator('[data-rp-person-page=operations-meetings]');
+  await expect(personal).toHaveCount(1);
+  await expect(personal).toBeChecked();
+  const basic = page.locator('#aa-panel-personal [data-rp-section=basic]');
+  await expect(basic.locator('label').filter({has: personal}).locator(".rp-overlap-tag")).toBeVisible();
+});
+
+test("role page choices show overlap once and persist an absolute block distinctly from individual access", async ({ page }) => {
+  await setup(page, true);
+  await page.locator("#rp-role").selectOption("admin");
+  const inventory = page.locator('[data-rp-row="operations-inventory"]');
+  await expect(inventory).toHaveCount(1);
+  await expect(page.locator('[data-rp-section=basic] [data-rp-row="operations-inventory"] .rp-overlap-tag')).toHaveText("기본 · 공통");
+  const block = inventory.getByRole("radio", { name: "구매·물품 차단" });
+  await block.check();
+  await expect(block).toBeFocused();
+  await expect(inventory.getByRole("radio", { checked: true })).toHaveAccessibleName("구매·물품 차단");
+  await expect(inventory.locator("[data-rp-customize-page]")).toHaveCount(0);
+  await page.locator("#rp-save").click();
+  await expect(block).toBeChecked();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls[0])).toMatchObject({ role: "admin", blockedPages: ["operations-inventory"] });
+  await page.locator("#rp-policy-search").fill("구매");
+  await expect(page.locator("#aa-panel-pages [data-rp-row]:visible")).toHaveCount(1);
+  await page.locator("#rp-policy-search").fill("없는페이지999");
+  await expect(page.locator("[data-rp-search-empty]")).toBeVisible();
+  await page.locator("#rp-policy-search").fill("");
+  await page.locator("#rp-clear").click();
+  await expect(block).toBeChecked();
+  await inventory.getByRole("radio", { name: "구매·물품 개별 지정" }).check();
+  await page.locator("#rp-save").click();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls[1])).toMatchObject({ role: "admin", allowedPages: [], blockedPages: [] });
+  await expect(inventory.locator("[data-rp-customize-page]")).toBeEnabled();
+});
+
+test("personal editor lists role blocks once, filters Korean page names and saves additions across filters", async ({ page }) => {
+  await setup(page, false);
+  const person = "a3000000-0000-4000-8000-000000000002";
+  await page.evaluate(person => {
+    const fixture = (window as unknown as FixtureWindow).rolePageFixture;
+    const snap = fixture.state.snapshot!;
+    const admin = snap.roles!.find(policy => policy.role === "admin")!;
+    admin.blockedPages = ["settings-access"];
+    snap.assignments = [{ userId: person, displayName: "검증용 행정 담당자", role: "admin", canAssign: true, canCustomize: true,
+      source: "default", accountRevision: 4, eligiblePages: ["dashboard-staff", "operations-inventory"], extraPages: ["operations-meetings"] }];
+    fixture.emit();
+  }, person);
+  await page.locator("#aa-tab-personal").click();
+  const panel = page.locator("#aa-panel-personal");
+  await panel.getByLabel("이름", { exact: true }).selectOption(person);
+  const sections = panel.locator("[data-rp-section]");
+  expect(await sections.evaluateAll(items => items.map(item => item.getAttribute("data-rp-section")))).toEqual(["basic", "common", "other"]);
+  const inventory = panel.locator("[data-rp-person-page=operations-inventory]");
+  await expect(inventory).toHaveCount(1);
+  await expect(inventory).toBeChecked();
+  await expect(inventory.locator("..")).toContainText("기본·공통");
+  await expect(inventory.locator("..")).toContainText("역할 허용");
+  expect(await inventory.evaluate(box => getComputedStyle(box).outlineColor)).toBe("rgb(180, 90, 28)");
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const filter = panel.getByLabel("접근 상태");
+  const search = panel.getByLabel("페이지 찾기");
+  await filter.selectOption("blocked");
+  const blocked = panel.locator("[data-rp-person-page=settings-access]");
+  await expect(blocked).toBeVisible();
+  await expect(blocked).not.toBeChecked();
+  await expect(blocked).toBeDisabled();
+  await expect(blocked.locator("..")).toContainText("× 역할 차단");
+  await expect(inventory).toBeHidden();
+  await filter.selectOption("personal");
+  await expect(panel.locator("[data-rp-person-page=operations-meetings]")).toBeChecked();
+  await expect(blocked).toBeHidden();
+  await filter.selectOption("available");
+  await search.fill("수강배정");
+  await expect(search).toBeFocused();
+  const enrollments = panel.locator("[data-rp-person-page=education-enrollments]");
+  await expect(enrollments).toBeVisible();
+  await expect(panel.locator("#rp-person-results")).toHaveText("페이지 1개");
+  await enrollments.check();
+  await expect(panel.locator("#rp-person-results")).toContainText("조건에 맞는 페이지가 없습니다");
+  await panel.locator("#rp-person-clear-filters").click();
+  await expect(search).toBeFocused();
+  await expect(enrollments).toBeChecked();
+  await panel.locator("#rp-person-save").click();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls)).toEqual([{
+    type: "savePersonPages", userId: person, expectedRevision: 2, expectedAccountRevision: 4, extraPages: ["education-enrollments", "operations-meetings"],
+  }]);
+  // A saved role block also invalidates a personal draft already open in another session.
+  const pending = panel.locator("[data-rp-person-page=finance-budgets]");
+  await pending.check();
+  await expect(panel.locator("#rp-person-save")).toBeEnabled();
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).rolePageFixture;
+    const snap = f.state.snapshot!;
+    snap.roles!.find(item => item.role === "admin")!.blockedPages.push("finance-budgets");
+    snap.revision++;
+    f.emit();
+  });
+  await expect(pending).not.toBeChecked();
+  await expect(pending).toBeDisabled();
+  await expect(panel.locator("#rp-person-save")).toBeDisabled();
+  await panel.locator("#rp-person-revert").click();
+  await expect(enrollments).toBeChecked();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls)).toHaveLength(1);
+  await panel.getByRole("button", { name: "행정팀 페이지 설정 보기" }).click();
+  await expect(page.locator("#aa-tab-pages")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#rp-role")).toHaveValue("admin");
 });

@@ -93,6 +93,9 @@ export class RolePageAccessController implements RolePageAccessPort {
           if (command.type === "savePersonPages") {
             const policy = snapshot.roles?.find(row => row.role === person.role);
             if (!policy) throw new AccountAccessError("conflict", "대상 계정의 역할 설정을 다시 조회해 주세요.");
+            if (command.extraPages.some(page => policy.blockedPages.includes(page))) {
+              throw new AccountAccessError("invalid", "역할에서 차단한 페이지는 개인에게 추가할 수 없습니다.");
+            }
             const inherited = inheritedRolePages(person, policy);
             if (command.extraPages.some(page => inherited.has(page))) {
               throw new AccountAccessError("invalid", "이미 기본으로 표시되는 페이지입니다.");

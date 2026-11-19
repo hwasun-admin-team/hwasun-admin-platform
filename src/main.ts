@@ -74,7 +74,7 @@ import { ownerDashboard, feedbackDescription } from "./owner-dashboard";
 import { OpinionDrafts } from "./opinion-drafts";
 import { emptyTaskFilters, filterTasks } from "./task-filter";
 import { TaskDrafts } from "./task-drafts";
-import { pageAccessException, policyShowsPage, sharedTablesForPage } from "./role-page-navigation";
+import { pageAccessException, policyShowsPage, rolePageView, sharedTablesForPage } from "./role-page-navigation";
 import { RolePageAccessController } from "./role-page-access-controller";
 import { SupabaseRolePageAccessRepository } from "./role-page-access-repository";
 import { RolePageAccessWorkspace } from "./role-page-access-workspace";
@@ -396,6 +396,8 @@ let projectWorkspacesReady = false;
 let appliedPageSettings = "";
 let loadedTables = "";
 let lastVerifiedPages: RolePageAccessSnapshot | null = null;
+let navigationSequence = 0;
+let checkingNavigation = 0;
 function currentPagePolicy(): RolePageAccessSnapshot | null | undefined {
   if (!cloud || !authUserId || !connected) return undefined;
   const project = cloud.projectId || (loadingData || saving ? verifiedDraftScope.project : "");
@@ -701,7 +703,13 @@ function discardRestrictedWorkspaces(preserveFoundationDraft = false, discardDoc
 }
 
 function pageRestrictionNotice() {
-  return `<section id="role-page-access-gate" class="card access-gate"><h1>이 페이지를 열 수 없습니다</h1><p>${currentPagePolicy() ? "업무 홈에서 역할에 배정된 페이지와 개인에게 추가된 페이지를 확인하세요." : "현재 기관의 페이지 권한을 확인한 뒤 업무를 열 수 있습니다."}</p><button type="button" data-go="안내">업무 홈</button> <button type="button" data-go="내 계정">내 계정</button> <button type="button" id="role-page-retry">페이지 권한 다시 확인</button></section>`;
+  const policy = currentPagePolicy();
+  const view = rolePageView(tab);
+  const blocked = view !== null && policy?.blockedPages.includes(view) && !policy.mandatoryPages.includes(view);
+  const title = blocked ? "역할에서 차단한 페이지입니다" : "이 페이지를 열 수 없습니다";
+  const reason = blocked ? "현재 역할의 차단 설정이 개인 추가 권한보다 먼저 적용됩니다. 업무상 접근이 필요하면 기관 관리자에게 역할 설정 변경을 요청하세요."
+    : policy ? "업무 홈에서 역할에 배정된 페이지와 개인에게 추가된 페이지를 확인하세요." : "현재 기관의 페이지 권한을 확인한 뒤 업무를 열 수 있습니다.";
+  return `<section id="role-page-access-gate" class="card access-gate"><h1>${title}</h1><p>${reason}</p><button type="button" data-go="안내">업무 홈</button> <button type="button" data-go="내 계정">내 계정</button> <button type="button" id="role-page-retry">페이지 권한 다시 확인</button></section>`;
 }
 
 function pruneRestrictedLinks(host: Element) {
@@ -732,7 +740,7 @@ function pageOnlyGrant(page: string): boolean {
 }
 
 function policySignature(policy: RolePageAccessSnapshot | null | undefined): string {
-  return policy ? JSON.stringify([policy.projectId, policy.actorId, policy.role, policy.canManage, policy.legacyWorkspace, policy.allowedPages, policy.mandatoryPages, policy.roleExceptionPages, policy.personalPages]) : "";
+  return policy ? JSON.stringify([policy.projectId, policy.actorId, policy.role, policy.canManage, policy.legacyWorkspace, policy.allowedPages, policy.mandatoryPages, policy.roleExceptionPages, policy.personalPages, policy.blockedPages]) : "";
 }
 
 function syncVerifiedPagePolicy() {
@@ -749,7 +757,7 @@ function syncVerifiedPagePolicy() {
     state = emptyState();
     writable = false;
   } else if (!projectWorkspacesReady || needsSharedPageRead(tab)) {
-    void reload();
+    if (!checkingNavigation) void reload(policy);
     return;
   }
   render();
@@ -766,6 +774,7 @@ function clearPrivateView(preserveFoundationDraft = false) {
   projectWorkspacesReady = false;
   appliedPageSettings = "";
   loadedTables = "";
+  navigationSequence++;
   rolePages.disconnect();
   pageSettingsWorkspace.clearPrivate();
   accountAccess.disconnect();
@@ -1230,12 +1239,13 @@ function needsSharedPageRead(page: string) {
   return !!policy && !cloud?.accountAccess && sharedTablesForPage(policy, page).join(",") !== loadedTables;
 }
 
-async function loadProjectState(generation: number): Promise<State> {
+async function loadProjectState(generation: number, verified?: RolePageAccessSnapshot | null): Promise<State> {
   if (!cloud) return repository.load();
   return cloud.load(async scope => {
-    const same = rolePages.state().scope;
-    if (same?.projectId === scope.projectId && same.userId === scope.userId) await rolePages.refresh();
-    else await rolePages.connect(scope);
+    const status = rolePages.state();
+    if (status.scope?.projectId !== scope.projectId || status.scope.userId !== scope.userId) await rolePages.connect(scope);
+    else if (status.phase !== "ready" || !verified || lastVerifiedPages !== verified ||
+             verified.actorId !== scope.userId || verified.projectId !== scope.projectId) await rolePages.refresh();
     const policy = rolePages.state().snapshot;
     if (generation !== viewGeneration || policy?.actorId !== scope.userId || policy.projectId !== scope.projectId) return [];
     const tables = cloud?.accountAccess ? [] : sharedTablesForPage(policy, tab);
@@ -1243,7 +1253,7 @@ async function loadProjectState(generation: number): Promise<State> {
     return tables;
   });
 }
-async function reload() {
+async function reload(verified?: RolePageAccessSnapshot | null) {
   documents.suspend();
   leaveWorkspace.suspend();
   hrWorkspace.suspend();
@@ -1260,7 +1270,7 @@ async function reload() {
   render();
   try {
     if (connectionError) throw new Error(connectionError);
-    const loaded = await loadProjectState(generation);
+    const loaded = await loadProjectState(generation, verified);
     if (generation !== viewGeneration) return;
     state = loaded;
     lastLoadedAt = Date.now();
@@ -1356,6 +1366,23 @@ function restrictedStage(): AuthGuidanceStage | null {
     return entry.projects.length ? null : entry.requests.some(request => request.status === "pending") ? "approval-pending" : "request-needed";
   return cloud.applicationState === "pending" ? "approval-pending" : "request-needed";
 }
+// Revalidate on navigation even if the destination uses the same data collections.
+// Concurrent clicks share the controller read; only the latest intent may open a page.
+async function verifyNavigation(id: number): Promise<boolean> {
+  const scope = rolePages.state().scope, generation = viewGeneration;
+  if (id !== navigationSequence || !scope || scope.userId !== authUserId) return false;
+  checkingNavigation = id;
+  try {
+    const read = await rolePages.refresh();
+    const state = rolePages.state();
+    const project = cloud?.projectId || (loadingData ? verifiedDraftScope.project : "");
+    return id === navigationSequence && generation === viewGeneration && connected &&
+      scope.userId === authUserId && scope.projectId === project && state.scope?.projectId === project &&
+      (read || !state.busy && !state.snapshot);
+  } finally {
+    if (checkingNavigation === id) checkingNavigation = 0;
+  }
+}
 async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan = false) {
   if (page === "기관·기준정보") page = "기관·조직";
   if (!workspacePages.includes(page)) return;
@@ -1364,6 +1391,7 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
     showNotice();
     return;
   }
+  const entry = ++navigationSequence;
   const restricted = restrictedStage();
   if (restricted && page !== "안내" && !isAccountEntryPage(page)) {
     showAuthGuidance(restricted);
@@ -1388,6 +1416,9 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
     if (!foundationLibrary.leave()) return;
     foundationIntake.leave();
   }
+  const verify = connected && cloud && !isAccountEntryPage(page);
+  if (entry !== navigationSequence || verify && !await verifyNavigation(entry)) return;
+  const verified = verify ? currentPagePolicy() : null;
   if (page !== tab || isLegacyPlanning()) {
     const destination = new URL(pageUrl(window.location.href, page));
     destination.searchParams.delete("tool");
@@ -1398,7 +1429,7 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
   legacyPlanningTool = false;
   tab = page;
   if (connected && (!projectWorkspacesReady || needsSharedPageRead(page)) && currentPagePolicy() && canOpenPage(page) && withinBusinessScope(page)) {
-    await reload();
+    await reload(verified);
     document.querySelector<HTMLElement>("#main")?.focus();
     return;
   }
@@ -1420,6 +1451,8 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 window.addEventListener("popstate", async () => {
+  const entry = ++navigationSequence;
+  const destination = pageFromUrl(window.location.href);
   if (["내 계정", "계정 생성"].includes(tab) && (!accountPasswordWorkspace.leave() || !accountEntryWorkspace.leave()) || isManagementPage() && (!pageSettingsWorkspace.leave() || !accountManagementWorkspace.leave() || !operatorWorkspace.leave()) || isTeacherProgramsPage() && !teacherProgramsWorkspace.leave() || isOrganizationPage() && !organizationWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isHrPage() && !hrWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isStaffDirectoryPage() && !staffDirectoryWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
@@ -1431,10 +1464,13 @@ window.addEventListener("popstate", async () => {
   }
   if (isSchedulePage(tab) && !academicSchedule.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isDocumentPage(tab) && !await documents.leave()) { history.pushState(null, "", activePageUrl()); return; }
+  const verify = connected && cloud && !isAccountEntryPage(destination);
+  if (entry !== navigationSequence || verify && !await verifyNavigation(entry)) return;
+  const verified = verify ? currentPagePolicy() : null;
   routeSearchDraft = null;
   legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") === "browser";
-  tab = pageFromUrl(window.location.href);
-  if (connected && (!projectWorkspacesReady || needsSharedPageRead(tab)) && currentPagePolicy() && canOpenPage(tab) && withinBusinessScope(tab)) { await reload(); return; }
+  tab = destination;
+  if (connected && (!projectWorkspacesReady || needsSharedPageRead(tab)) && currentPagePolicy() && canOpenPage(tab) && withinBusinessScope(tab)) { await reload(verified); return; }
   if (tab === leavePage && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy && cloud) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
   if (!administrationContext().verified) previewBusinessRole = roleForDashboard(tab) || previewBusinessRole;
   pendingWorkspacePage = "";
