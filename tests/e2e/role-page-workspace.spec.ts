@@ -28,8 +28,13 @@ async function setup(page: Page, direct: boolean) {
           return true;
         }
         if (state.snapshot!.revision !== raw.expectedRevision) return false;
-        if (raw.type === "saveRolePages") state.snapshot!.roles!.find(r => r.role === raw.role)!.allowedPages = raw.allowedPages;
-        else if (raw.type === "savePersonPages") {
+        if (raw.type === "saveRolePages") {
+          Object.assign(state.snapshot!.roles!.find(r => r.role === raw.role)!, { allowedPages: raw.allowedPages, roleExceptionPages: raw.roleExceptionPages });
+        } else if (raw.type === "assignPageRole") {
+          const person = state.snapshot!.assignments!.find(row => row.userId === raw.userId);
+          if (!person?.canAssign || person.accountRevision !== raw.expectedAccountRevision) return false;
+          person.role = raw.role ?? "education"; person.source = raw.role ? "assigned" : "default";
+        } else if (raw.type === "savePersonPages") {
           const person = state.snapshot!.assignments!.find(row => row.userId === raw.userId);
           if (!person?.canCustomize || person.operatorVersion !== raw.expectedOperatorVersion || person.accountRevision !== raw.expectedAccountRevision) return false;
           person.extraPages = raw.extraPages;
@@ -67,7 +72,7 @@ test("permission tabs preserve the person's form and distinguish inherited, cond
   await page.locator("#rp-role").selectOption("instructor");
   await page.locator('[data-rp-section="unavailable"] summary').click();
   const admin = page.locator('[data-rp-page="settings-access"]');
-  await expect(admin).toBeDisabled();
+  await expect(admin).toBeEnabled();
   await expect(admin).not.toBeChecked();
   await page.locator("#rp-role").selectOption("education");
   await expect(program).not.toBeChecked();
@@ -79,6 +84,7 @@ test("permission tabs preserve the person's form and distinguish inherited, cond
   if (cmd.type !== "saveRolePages") throw new Error("Unexpected command");
   expect(cmd.allowedPages).not.toContain("education-programs");
   expect(cmd.allowedPages).toContain("operations-inventory");
+  expect(cmd.roleExceptionPages).toEqual(["operations-inventory"]);
   await page.locator("#aa-tab-people").click();
   await expect(page.locator("#person-input")).toHaveValue("SYNTHETIC_DRAFT");
   expect(new URL(page.url()).searchParams.has("permissionTab")).toBe(false);
@@ -252,4 +258,52 @@ test("a role-excluded page leads to personal exceptions even when the role has n
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls);
   expect(calls).toEqual([{ type: "savePersonPages", userId: person, expectedRevision: 2, expectedAccountRevision: 1, extraPages: ["settings-access"] }]);
   await expect(page.locator("#aa-panel-personal")).toContainText("자료 조회·수정·승인");
+});
+
+test("role-wide page grants are explicit and a person's base role can be saved independently of their additional pages", async ({ page }) => {
+  await setup(page, true);
+  const person = "a3000000-0000-4000-8000-000000000001";
+  await page.evaluate(person => {
+    const f = (window as unknown as FixtureWindow).rolePageFixture;
+    f.state.snapshot!.assignments = [{ userId: person, displayName: "검증용 역할 대상", role: "education", canAssign: true,
+      canCustomize: true, accountRevision: 3, source: "default", eligiblePages: ["dashboard-staff"], extraPages: ["operations-inventory"] }];
+    f.emit();
+  }, person);
+  await page.locator("[data-rp-extend-page=education-programs]").click();
+  await page.locator('[data-rp-section=unavailable] summary').click();
+  await page.locator("[data-rp-page=settings-access]").check();
+  expect(await page.locator("#aa-panel-pages").evaluate(panel => panel.getBoundingClientRect().right <= innerWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
+  await page.locator("#rp-save").click();
+  await page.getByRole("tab", { name: "개인별 페이지 접근 권한 추가" }).click();
+  const tabs = page.locator("#role-page-access-workspace .rp-tabs [role=tab]");
+  await expect(tabs).toHaveText(["사람별 권한 배분", "권한별 페이지 설정", "개인별 페이지 접근 권한 추가"]);
+  const tabPositions = await tabs.evaluateAll(controls => controls.map(control => {
+    const box = control.getBoundingClientRect(); return { top: Math.round(box.top), left: box.left, right: box.right };
+  }));
+  expect(new Set(tabPositions.map(box => box.top)).size).toBe(1);
+  expect(tabPositions[1].right).toBeLessThanOrEqual(tabPositions[2].left);
+  await page.locator("#aa-panel-personal").getByLabel("이름", { exact: true }).selectOption(person);
+  expect(await page.locator("#aa-panel-personal").evaluate(panel => Array.from(panel.querySelectorAll("select, input, button")).filter(el => !el.closest("[hidden]")).every(el => {
+    const rect = el.getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth + 1;
+  }))).toBe(true);
+  const role = page.locator("#rp-person-role"), roleSave = page.locator("#rp-person-role-save");
+  await expect(role).toHaveValue("education");
+  await expect(page.locator("#rp-person-current-role")).toHaveText("교육팀");
+  const granted = page.locator("[data-rp-person-page=settings-access]");
+  await expect(granted).toBeChecked(); await expect(granted).toBeDisabled();
+  await expect(granted.locator("..")).toContainText("역할 기본");
+  const extra = page.locator("[data-rp-person-page=operations-inventory]");
+  await extra.uncheck();
+  await expect(role).toBeDisabled();
+  await page.locator("#rp-person-revert").click();
+  await role.selectOption("deputy");
+  await expect(extra).toBeDisabled();
+  await roleSave.click();
+  await expect(page.locator("#rp-person-current-role")).toHaveText("부원장");
+  await expect(extra).toBeChecked(); await expect(extra).toBeEnabled();
+  await expect(granted).not.toBeChecked(); await expect(granted).toBeEnabled();
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls);
+  expect(calls[0]).toMatchObject({ type: "saveRolePages", role: "education", roleExceptionPages: ["education-programs", "settings-access"] });
+  expect(calls[1]).toEqual({ type: "assignPageRole", role: "deputy", userId: person, expectedRevision: 3, expectedAccountRevision: 3 });
+  expect(calls).toHaveLength(2);
 });

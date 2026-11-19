@@ -21,6 +21,13 @@ export function personallyGrantedPage(snapshot: RolePageAccessSnapshot | null | 
   return !!snapshot && view !== null && snapshot.allowedPages.includes(view) && snapshot.personalPages.includes(view);
 }
 
+/** Either explicit page grant permits navigation. Data capabilities are checked separately by the page. */
+export function pageAccessException(snapshot: RolePageAccessSnapshot | null | undefined, page: string): boolean {
+  const view = rolePageView(page);
+  return !!snapshot && view !== null && snapshot.allowedPages.includes(view) &&
+    (snapshot.personalPages.includes(view) || snapshot.roleExceptionPages.includes(view));
+}
+
 /** No signed-in project uses an unsigned preview role to resolve these settings. */
 export function policyShowsPage(snapshot: RolePageAccessSnapshot | null | undefined, page: string): boolean {
   if (snapshot === undefined) return true;

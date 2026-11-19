@@ -167,7 +167,7 @@ export async function mockOperatorAccessRoutes(page: Page) {
     reads.push({ kind, actor, projectId });
     if (kind === "portal_account_entry") return ok(entry(actor));
     if (projectId !== ids.project) return denied();
-    if (kind === "portal_role_page_read_v3") {
+    if (kind === "portal_role_page_read_v4") {
       const account = activeAccount(actor), canManage = fullOperators.has(actor);
       if (!canManage && !account && !legacyMemberships.has(actor)) return denied();
       return replyRolePageRead(route, { actorId: actor, projectId, role: canManage ? "operator" : account?.kind === "instructor" ? "instructor" : "staff", canManage, legacyWorkspace: canManage || !account && legacyMemberships.has(actor),

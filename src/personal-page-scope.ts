@@ -3,21 +3,23 @@ import { rolePageRoleLabels, type RolePageAccessSnapshot } from "./role-page-acc
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]!);
 
-function listPages(views: ReadonlySet<string>) {
+function listPages(views: ReadonlySet<string>, source: "base" | "role" | "personal") {
   const pages = catalog.filter(screen => views.has(screen.view));
-  return pages.length ? `<ul>${pages.map(screen => `<li data-personal-view="${escape(screen.view)}">${escape(screen.title)}</li>`).join("")}</ul>` : "<p>없음</p>";
+  return pages.length ? `<ul>${pages.map(screen => `<li data-personal-view="${escape(screen.view)}" data-page-source="${source}">${escape(screen.title)}</li>`).join("")}</ul>` : "<p>없음</p>";
 }
 
 export function personalSettingsPage(screen: AdministrationScreen, policy: RolePageAccessSnapshot, institution: string): string {
   const fixed = new Set([...policy.mandatoryPages, ...policy.allowedPages]);
-  const extras = new Set(policy.personalPages);
+  const roleExtras = new Set(policy.roleExceptionPages);
+  const extras = new Set(policy.personalPages.filter(view => !roleExtras.has(view)));
+  for (const id of roleExtras) fixed.delete(id);
   for (const id of extras) fixed.delete(id);
   return `<section id="personal-page-scope" class="account-access-workspace"><header><h1>${escape(screen.title)}</h1></header>
     <div class="aa-card"><dl><dt>내 소속 기관</dt><dd>${escape(institution)}</dd><dt>내 페이지 역할</dt><dd>${escape(rolePageRoleLabels[policy.role])}</dd></dl>
-    ${screen.view === "settings-access" ? `<h2>역할 기본 페이지</h2>${listPages(fixed)}<h2>개인 추가 페이지</h2>${listPages(extras)}` : "<h2>기관 연결</h2><p>현재 계정으로 연결된 기관입니다. 기관 전체 직원·강사 명부는 기관 관리 권한으로 확인할 수 있습니다.</p>"}</div></section>`;
+    ${screen.view === "settings-access" ? `<h2>역할 기본 페이지</h2>${listPages(fixed, "base")}<h2>역할 추가 페이지</h2>${listPages(roleExtras, "role")}<h2>개인 추가 페이지</h2>${listPages(extras, "personal")}` : "<h2>기관 연결</h2><p>현재 계정으로 연결된 기관입니다. 기관 전체 직원·강사 명부는 기관 관리 권한으로 확인할 수 있습니다.</p>"}</div></section>`;
 }
 
-/** Explains the real data boundary for an individually granted screen. */
+/** Explains the real data boundary for a page granted outside the account’s normal scope. */
 export function pageDataRequirement(screen: AdministrationScreen): string {
   switch (screen.menu) {
     case "approval": return "결재 문서는 작성자·결재선·문서 열람 권한에 따라 표시됩니다. 결재 처리는 해당 결재자에게 제공됩니다.";
