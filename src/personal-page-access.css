@@ -1,0 +1,61 @@
+.rp-person-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .65rem;
+  margin: 1.15rem 0 .35rem;
+}
+.rp-person-filters label:first-child { flex: 1 1 13rem; }
+.rp-person-filters label { min-width: 0; }
+.rp-person-filters label :is(input, select) { width: 100%; }
+.rp-person-results { margin: .5rem 0; color: #415c57; font-size: .86rem; }
+.rp-person-catalog [hidden] { display: none !important; }
+.rp-person-row {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-width: 0;
+}
+.rp-person-catalog .rp-person-choice {
+  display: flex;
+  flex: 1;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: .6rem;
+  margin: 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: .35rem .45rem;
+  line-height: 1.4;
+}
+.rp-person-choice input[type=checkbox] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: #19664f;
+}
+.rp-person-page-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+  gap: .35rem;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.rp-person-state { flex: none; color: #4c615b; }
+.rp-person-choice.rp-extra-selected .rp-person-state { color: #653494; font-weight: 700; }
+.rp-person-choice.rp-person-blocked .rp-person-state { color: #9c302d; font-weight: 700; }
+.rp-person-state b { font-size: 1.15em; }
+.rp-person-choice.rp-person-overlap input[type=checkbox] { outline: 2px solid #b45a1c; outline-offset: 2px; }
+.rp-person-choice input[type=checkbox]:focus-visible { box-shadow: 0 0 0 5px #cee7f4; outline: 2px solid #1d5c86; }
+.rp-person-state, .rp-person-choice .rp-overlap-tag { margin: 0; }
+.rp-person-catalog .rp-person-row:has([data-rp-target-page]) { box-shadow: inset 3px 0 #7042a3; padding-inline-start: .35rem; }
+@media (max-width: 540px) {
+  .rp-person-filters label:first-child { flex-basis: 100%; }
+  .rp-person-row { flex-wrap: wrap; }
+  .rp-person-row > button { margin: 0 0 .4rem auto; }
+}

@@ -80,7 +80,7 @@ async function mock(
       return ok(session(active));
     }
     if (path === "/auth/v1/user") return ok(user(active));
-    if (path === "/rest/v1/rpc/portal_role_page_read_v4") {
+    if (path === "/rest/v1/rpc/portal_role_page_read_v5") {
       const projectId = route.request().postDataJSON().p_project_id;
       if (active === "n" || !Object.values(projects[active]).includes(projectId)) {
         return ok({ code: "42501", message: "Project membership required" }, 403);
@@ -1236,7 +1236,7 @@ test('verified coordinator loads checked account management for its current proj
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ id: projectId, name: 'SCOPED_OPERATOR_PROJECT' }]) });
   });
   await page.route(`${origin}/rest/v1/portal_tasks*`, route => route.fulfill({ contentType: 'application/json', body: '[]' }));
-  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v4`, route =>
+  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v5`, route =>
     replyRolePageRead(route, { actorId: ids.a, projectId, role: "operator", canManage: true, legacyWorkspace: true }));
   // Foundation operator status is independently checked, not inferred from a legacy role.
   await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
@@ -1308,7 +1308,7 @@ test("screen navigation input survives an authenticated project refresh without 
   await goTo(page, '작업 보드');
   await expect(page.getByRole('heading', {name:'a-one 전용 작업'})).toBeVisible();
   await Promise.all([
-    page.waitForResponse(response => new URL(response.url()).pathname === "/rest/v1/rpc/portal_role_page_read_v4" && response.ok()),
+    page.waitForResponse(response => new URL(response.url()).pathname === "/rest/v1/rpc/portal_role_page_read_v5" && response.ok()),
     revealAccount(page),
   ]);
   await expect(page.locator("#reload-data")).toBeEnabled();
@@ -1319,7 +1319,7 @@ test("screen navigation input survives an authenticated project refresh without 
   const accountGate = new Promise<void>(resolve => { releaseAccount = resolve; });
   let held = false;
   let accountHeld = false;
-  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v4`, async route => {
+  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v5`, async route => {
     expect(route.request().postDataJSON()).toEqual({ p_project_id: projects.a.one, p_expected_actor_id: ids.a });
     held = true;
     await gate;
