@@ -6,7 +6,7 @@ import { rolePageAvailability, rolePageRequirement } from "../src/role-page-pres
 const screen = (view: string) => catalog.find(row => row.view === view)!;
 
 test("managed role settings reflect the existing account data categories", () => {
-  for (const role of ["education", "admin", "instructor", "volunteer"] as const) {
+  for (const role of ["education", "education-lead", "deputy", "admin", "instructor", "volunteer"] as const) {
     const reachable = catalog.filter(row => rolePageAvailability(role, row) !== "unavailable");
     for (const row of reachable) {
       if (row.menu === "dashboard" || ["account", "help", "profile"].includes(row.view)) continue;
@@ -33,4 +33,14 @@ test("manager recovery and legacy shared membership are distinct page requiremen
   expect(rolePageAvailability("staff", screen("finance-budgets"))).toBe("unavailable");
   expect(rolePageAvailability("instructor", screen("education-students"))).toBe("unavailable");
   expect(rolePageAvailability("instructor", screen("people-instructors"))).toBe("unavailable");
+});
+
+test("classifies common work by page and keeps restricted common documents out of volunteer and external instructor settings", () => {
+  for (const view of ["operations-meetings", "evaluation-reports", "documents-library"]) {
+    expect(rolePageAvailability("education-lead", screen(view))).toBe("conditional");
+    expect(rolePageAvailability("instructor", screen(view))).toBe("unavailable");
+    expect(rolePageAvailability("volunteer", screen(view))).toBe("unavailable");
+  }
+  expect(rolePageAvailability("deputy", screen("operations-meetings"))).toBe("standard");
+  expect(rolePageAvailability("deputy", screen("settings-access"))).toBe("unavailable");
 });

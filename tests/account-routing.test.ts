@@ -1,4 +1,8 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { findScreen } from "../src/administration-catalog";
+import { administrationMobileNavigation, administrationNavigation, administrationVisible, type AdministrationContext } from "../src/administration-shell";
+import { MeetingWorkspace } from "../src/meeting-workspace";
+import { EvaluationWorkspace } from "../src/evaluation-workspace";
 import { accessRouteAllowed, categoryForPage } from "../src/account-routing";
 import { emptyAccessPermissions } from "../src/account-access-model";
 import type { AccessProject } from "../src/account-access-types";
@@ -24,4 +28,44 @@ it("keeps unsupported or unapproved areas closed even if a presentation role cha
   const scope = base(); expect(accessRouteAllowed(scope, "교육과정")).toBe(false); expect(accessRouteAllowed(scope, "출결")).toBe(false);
   scope.permissions.programs.read = true; expect(accessRouteAllowed(scope, "출결")).toBe(false);
   expect(accessRouteAllowed(scope, "내 계정")).toBe(true);
+});
+
+it("keeps selected shared-work pages within the account's role and category on desktop, mobile and direct routes", () => {
+  const staff = base(), instructor = base("instructor");
+  const page = "공유자료", screen = findScreen(page)!;
+  for (const name of ["회의 관리", "공유자료", "만족도·모니터링"]) {
+    expect(categoryForPage(name)).toBe("documents");
+    expect(accessRouteAllowed(staff, name)).toBe(false);
+  }
+  staff.permissions.documents.read = instructor.permissions.documents.read = true;
+  expect(accessRouteAllowed(staff, page)).toBe(true);
+  expect(accessRouteAllowed(instructor, page)).toBe(false);
+  expect(accessRouteAllowed(staff, page, true)).toBe(false);
+  const context: AdministrationContext = {
+    role:"staff", staffFocus:"education", verified:true, developmentAccess:false, accountMode:"staff", accountPermissions:staff.permissions,
+    pagePolicy:{contractVersion:"role-page-2", projectId:staff.id, actorId:"97000000-0000-4000-8000-000000000003",
+      role:"staff", canManage:false, legacyWorkspace:false, revision:1, allowedPages:[screen.view], mandatoryPages:["home", "account", "profile", "help"]},
+  };
+  expect(administrationNavigation(page, context)).toContain("공통 업무");
+  expect(administrationNavigation(page, context)).toContain('data-go="공유자료"');
+  expect(administrationMobileNavigation(page, context, [])).toContain('value="공유자료"');
+  expect(administrationVisible(findScreen("회의 관리")!,context)).toBe(false);
+  expect(administrationVisible(screen,{...context, approvedVolunteer:true})).toBe(false);
+  staff.permissions.documents.read = false;
+  expect(administrationVisible(screen,context)).toBe(false);
+  expect(administrationNavigation(page,context)).not.toContain("공통 업무");
+});
+it("provides read-only meeting and evaluation views without opening editors or external admin links", () => {
+  vi.stubGlobal("window",{addEventListener: vi.fn()});
+  try {
+    const meeting = new MeetingWorkspace(() => "fixture");
+    expect(meeting.view(true)).toContain("조회 전용");
+    expect(meeting.view(true)).not.toContain('id="meeting-workspace"');
+    const evaluation = new EvaluationWorkspace(() => ({key:"fixture", programs:null, engagement:null}));
+    const view = evaluation.view(true);
+    expect(view).toContain("원본 문항");
+    expect(view).not.toContain("docs.google.com");
+    expect(view).not.toContain('id="evaluation-workspace"');
+    expect(evaluation.view()).toContain('id="evaluation-workspace"');
+  } finally { vi.unstubAllGlobals(); }
 });

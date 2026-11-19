@@ -116,7 +116,51 @@ beforeAll(async()=>{
  const rolePageMigration=readdirSync("supabase/migrations").filter(name=>name.endsWith("_role_page_access.sql"));
  expect(rolePageMigration).toHaveLength(1);
  await db.exec(readFileSync("supabase/migrations/"+rolePageMigration[0],"utf8"));
+ const birthDateMigration=readdirSync("supabase/migrations").filter(name=>name.endsWith("_private_instructor_birth_dates.sql"));
+ expect(birthDateMigration).toHaveLength(1);
+ await db.exec(readFileSync("supabase/migrations/"+birthDateMigration[0],"utf8"));
  await db.exec("reset role");
+ // Install the new API over a real V1 policy and assignment already saved by an administrator.
+ const importedPermissions=none();
+ importedPermissions.documents.read=true;
+ await staff(importedPermissions);
+ const oldRequest=randomUUID(), oldPolicy=saveRolePages("education",["education-calendar","documents-records"]);
+ const v1 = (body:unknown,pid=project,id:string=randomUUID()) => actor(owner, "select public.portal_role_page_command($1,$2,$3,$4) r",
+   [pid, owner, id, JSON.stringify(body)]);
+ const oldReceipt=await v1(oldPolicy,project,oldRequest);
+ await v1(assignPageRole(outsider, "education", 1));
+ await v1(saveRolePages("operator", ["dashboard-director"]), other);
+ await db.exec("set role ops_fixture_migrator");
+ const personalPages = readdirSync("supabase/migrations").filter(name => name.endsWith("_personal_page_permissions.sql"));
+ expect(personalPages).toHaveLength(1);
+ await db.exec(readFileSync("supabase/migrations/" + personalPages[0], "utf8"));
+ await db.exec("reset role");
+ const migratedPolicy = await pageRoleRead();
+ expect(migratedPolicy.revision).toBe(2);
+ expect(migratedPolicy.roles?.find(row => row.role === "education")?.allowedPages).toContain("education-calendar");
+ expect((await v1(oldPolicy,project,oldRequest)).rows).toEqual(oldReceipt.rows);
+ expect((await pageRoleRead(outsider)).allowedPages).not.toContain("documents-records");
+ expect(migratedPolicy.assignments?.find(row => row.userId === outsider)).toMatchObject({role:"education", source:"assigned", extraPages:[]});
+ const directorPolicy=migratedPolicy.roles?.find(row=>row.role==="operator");
+ expect(directorPolicy?.defaultPages).not.toContain("documents-records");
+ const originalDirector=migratedPolicy.assignments?.find(row=>row.userId===owner);
+ expect(originalDirector?.canCustomize).toBe(true);
+ expect(originalDirector?.extraPages).toContain("documents-records");
+ expect(migratedPolicy.allowedPages).toContain("documents-records");
+ const previouslyRestricted=await pageRoleRead(owner,other);
+ expect(previouslyRestricted.roles?.find(row=>row.role==="operator")?.allowedPages).toEqual(["dashboard-director"]);
+ expect(previouslyRestricted.allowedPages).not.toContain("documents-records");
+ expect(previouslyRestricted.assignments?.find(row=>row.userId===owner)?.extraPages).toEqual([]);
+ const kept=originalDirector!.extraPages.filter(page=>page!=="documents-records");
+ expect(originalDirector?.extrasSource).toBe("legacy_v1");
+ await pageRoleCommand({...savePersonPages(owner,kept,migratedPolicy.revision,originalDirector!.accountRevision),
+   expectedOperatorVersion:originalDirector!.operatorVersion});
+ const changed=await pageRoleRead();
+ expect(changed.allowedPages).not.toContain("documents-records");
+ expect(changed.assignments?.find(row=>row.userId===owner)?.extraPages).toEqual(kept);
+ expect(changed.mandatoryPages).toContain("settings-access");
+ await pageRoleCommand(saveRolePages("education",["education-calendar","documents-records"],changed.revision));
+ expect((await pageRoleRead(outsider)).allowedPages).toContain("documents-records");
  const migrated=(await signupAdmin()).requests;
  expect(migrated.filter(row=>row.userId===historic)).toEqual([expect.objectContaining({status:"pending",signupKind:"staff",source:"verified_signup"})]);
  expect(migrated.some(row=>row.userId===pendingMail || row.userId===missingProfile)).toBe(false);
@@ -124,7 +168,7 @@ beforeAll(async()=>{
  expect(migrated.some(row=>row.userId===suspendedUser)).toBe(false);
  expect((await signupAdmin(owner,other)).requests).toHaveLength(0);
 },30000);
-beforeEach(async()=>{await db.exec("truncate public.portal_role_page_settings, public.portal_role_page_assignments, public.portal_role_page_requests, public.portal_role_page_audit;delete from public.portal_access_audit;delete from public.portal_access_commands;delete from public.portal_access_link_requests;delete from public.portal_access_accounts;delete from public.portal_access_institutions;delete from public.portal_people_audit;delete from public.portal_people_imports;delete from public.portal_people_requests;delete from public.portal_people_assignments;delete from public.portal_people_records;delete from public.portal_people_fields;delete from public.portal_operations_audit;delete from public.portal_operations_requests;delete from public.portal_operations_records;");});
+beforeEach(async()=>{await db.exec("truncate public.portal_role_page_operator_extras, public.portal_role_page_extras, public.portal_role_page_settings, public.portal_role_page_assignments, public.portal_role_page_requests, public.portal_role_page_audit;delete from public.portal_access_audit;delete from public.portal_access_commands;delete from public.portal_access_link_requests;delete from public.portal_access_accounts;delete from public.portal_access_institutions;delete from public.portal_people_audit;delete from public.portal_people_imports;delete from public.portal_people_requests;delete from public.portal_people_assignments;delete from public.portal_people_records;delete from public.portal_people_fields;delete from public.portal_operations_audit;delete from public.portal_operations_requests;delete from public.portal_operations_records;");});
 afterAll(async()=>{await db?.close();});
 
 import type { AccessAdmin, AccessEntry, AccessCommand, AccessPermissions, AccessReceipt, TeacherPrograms } from "../src/account-access-types";
@@ -196,6 +240,26 @@ it("applies staff read/write/delete categories on old Ops/People APIs without a 
  await expect(actor(outsider,"select public.portal_operations_command($1,$2,$3,$4)",[project,outsider,randomUUID(),JSON.stringify({type:"save",entity:"program",id:p,expectedRevision:2,data:program()})])).rejects.toMatchObject({code:"42501"});
  const invalid=none();invalid.enrollments.read=true;await expect(access({type:"saveAccount",userId:outsider,expectedRevision:1,name:"Staff",kind:"staff",status:"active",instructorId:null,permissions:invalid})).rejects.toMatchObject({code:"22023"});
  await access({type:"saveAccount",userId:outsider,expectedRevision:1,name:"Staff",kind:"staff",status:"suspended",instructorId:null,permissions});await expect(read(outsider)).rejects.toMatchObject({code:"42501"});
+});
+
+it("withholds instructor birth dates from directory readers while preserving learner, editing and payment data", async () => {
+ const instructorDate = "1971-02-13", learnerDate = "1985-05-15";
+ const instructor = await savePerson(person({ birthDate: instructorDate }));
+ const learner = await savePerson(person({ birthDate: learnerDate }), "learner");
+ const permissions = none();
+ permissions.instructors.read = true;
+ permissions.learners.read = true;
+ await staff(permissions);
+
+ const snapshot = parsePeopleSnapshot(await read(outsider), project);
+ expect(snapshot.people.find(row => row.id === instructor)?.data.birthDate).toBe("");
+ expect(snapshot.people.find(row => row.id === learner)?.data.birthDate).toBe(learnerDate);
+ expect(JSON.stringify(snapshot)).not.toContain(instructorDate);
+ expect((await read(owner)).people.find(row => row.id === instructor)?.data.birthDate).toBe(instructorDate);
+
+ permissions.instructors.write = true;
+ await access({ type: "saveAccount", userId: outsider, expectedRevision: 1, name: "Synthetic editor", kind: "staff", status: "active", instructorId: null, permissions });
+ expect((await read(outsider)).people.find(row => row.id === instructor)?.data.birthDate).toBe(instructorDate);
 });
 
 it("reveals only recipient stubs for inventory writers and referenced stubs for inventory readers",async()=>{
@@ -443,29 +507,34 @@ import type { RolePageAccessRole as PageRole } from "../src/role-page-access-typ
 import { parseRolePageCommand, parseRolePageReceipt, parseRolePageSnapshot } from "../src/role-page-access-model";
 
 async function pageRoleRead(user=owner, pid=project, expected=user) {
-  const result=await actor<{r:unknown}>(user,"select public.portal_role_page_read($1::uuid,$2::uuid) r",[pid,expected]);
+  const result=await actor<{r:unknown}>(user,"select public.portal_role_page_read_v2($1::uuid,$2::uuid) r",[pid,expected]);
   return parseRolePageSnapshot(result.rows[0].r,{projectId:pid,userId:expected});
 }
 async function pageRoleCommand(body:unknown,user=owner,pid=project,id:string=randomUUID(),expected=user) {
-  const result=await actor<{r:unknown}>(user,"select public.portal_role_page_command($1::uuid,$2::uuid,$3::uuid,$4::jsonb) r",
+  const result=await actor<{r:unknown}>(user,"select public.portal_role_page_command_v2($1::uuid,$2::uuid,$3::uuid,$4::jsonb) r",
     [pid,expected,id,JSON.stringify(body)]);
   return parseRolePageReceipt(result.rows[0].r,{projectId:pid,userId:expected},id,parseRolePageCommand(body));
 }
 const saveRolePages = (role:PageRole,allowedPages:string[]|null,expectedRevision=0) => ({type:"saveRolePages",role,allowedPages,expectedRevision});
 const assignPageRole = (userId:string,role:PageRole|null,expectedRevision=0,expectedAccountRevision=1) => ({type:"assignPageRole",userId,role,expectedRevision,expectedAccountRevision});
 
-it("preserves old defaults and category authority while scoping page policy and administration to the verified institution", async () => {
+it("uses minimum role defaults and preserves category authority within the verified institution", async () => {
   await institution();
   const permissions=none();
   permissions.programs.read=true;
   await staff(permissions);
   const before=await entry(outsider);
   const manager=await pageRoleRead();
-  expect(manager).toMatchObject({contractVersion:"role-page-1",projectId:project,actorId:owner,role:"operator",canManage:true,revision:0,allowedPages:null});
+  expect(manager).toMatchObject({contractVersion:"role-page-2",projectId:project,actorId:owner,role:"operator",canManage:true,revision:0});
   expect(new Set(manager.mandatoryPages)).toEqual(new Set(["home","account","profile","help","settings-access"]));
-  expect(new Set(manager.roles?.map(row=>row.role))).toEqual(new Set(["operator","education","admin","staff","volunteer","instructor"]));
+  expect(new Set(manager.roles?.map(row=>row.role))).toEqual(new Set(["operator","deputy","education-lead","education","admin","staff","volunteer","instructor"]));
+  const oldClient=(await actor<{r:{roles:Array<{role:string;allowedPages:string[]}>;assignments:Array<Record<string,unknown>>}}>(owner,
+    "select public.portal_role_page_read($1,$2) r",[project,owner])).rows[0].r;
+  expect(oldClient.roles.map(row=>row.role).sort()).toEqual(["admin","education","instructor","operator","staff","volunteer"]);
+  expect(Object.keys(oldClient.roles[0]).sort()).toEqual(["allowedPages","role"]);
+  expect(Object.keys(oldClient.assignments[0]).sort()).toEqual(["accountRevision","canAssign","role","source","userId"]);
   const account=await pageRoleRead(outsider);
-  expect(account).toMatchObject({actorId:outsider,role:"staff",canManage:false,allowedPages:null});
+  expect(account).toMatchObject({actorId:outsider,role:"staff",canManage:false,allowedPages:["dashboard-staff"]});
   expect(new Set(account.mandatoryPages)).toEqual(new Set(["home","account","profile","help"]));
   expect(account).not.toHaveProperty("roles");
   expect(account).not.toHaveProperty("assignments");
@@ -478,11 +547,11 @@ it("preserves old defaults and category authority while scoping page policy and 
   const listed=["education-programs","operations-inventory","settings-access"];
   const body=saveRolePages("staff",listed), requestId=randomUUID();
   const first=await pageRoleCommand(body,owner,project,requestId);
-  expect(first).toMatchObject({contractVersion:"role-page-1",requestId,projectId:project,actorId:owner,role:"staff",revision:1,type:"saveRolePages"});
+  expect(first).toMatchObject({contractVersion:"role-page-2",requestId,projectId:project,actorId:owner,role:"staff",revision:1,type:"saveRolePages"});
   expect(await pageRoleCommand(body,owner,project,requestId)).toEqual(first);
   await expect(pageRoleCommand({...body,allowedPages:[]},owner,project,requestId)).rejects.toMatchObject({code:"40001"});
   expect(new Set((await pageRoleRead()).roles?.find(row=>row.role==="staff")?.allowedPages)).toEqual(new Set(listed));
-  expect((await pageRoleRead(owner,other)).roles?.find(row=>row.role==="staff")).toEqual({role:"staff",allowedPages:null});
+  expect((await pageRoleRead(owner,other)).roles?.find(row=>row.role==="staff")).toMatchObject({role:"staff",allowedPages:null,defaultPages:["dashboard-staff"]});
   expect((await pageRoleRead(outsider)).allowedPages).toEqual(["education-programs"]);
   expect(await entry(outsider)).toEqual(before);
   await expect(actor(outsider,"select public.portal_account_admin($1,$2)",[project,outsider])).rejects.toMatchObject({code:"42501"});
@@ -491,7 +560,7 @@ it("preserves old defaults and category authority while scoping page policy and 
   await pageRoleCommand(saveRolePages("staff",[],1));
   expect((await pageRoleRead(outsider)).allowedPages).toEqual([]);
   await pageRoleCommand(saveRolePages("staff",null,2));
-  expect((await pageRoleRead(outsider))).toMatchObject({allowedPages:null,revision:3});
+  expect((await pageRoleRead(outsider))).toMatchObject({allowedPages:["dashboard-staff"],revision:3});
   expect(await entry(outsider)).toEqual(before);
 });
 
@@ -511,7 +580,7 @@ it("rejects unknown or duplicate pages and stale institution or account revision
   }
   await expect(pageRoleCommand(saveRolePages("admin",[],0))).rejects.toMatchObject({code:"40001"});
   await expect(pageRoleCommand(assignPageRole(outsider,"staff",1,2))).rejects.toMatchObject({code:"40001"});
-  await expect(pageRoleCommand(assignPageRole(outsider,"operator",1))).rejects.toThrow();
+  await expect(pageRoleCommand(assignPageRole(outsider,"volunteer",1))).rejects.toThrow();
   await expect(pageRoleCommand(assignPageRole(owner,"staff",1,0))).rejects.toThrow();
   await expect(pageRoleCommand(assignPageRole(outsider,"staff",0),owner,other)).rejects.toThrow();
   expect(await pageRoleRead()).toEqual(unchanged);
@@ -521,6 +590,125 @@ it("rejects unknown or duplicate pages and stale institution or account revision
   await pageRoleCommand(assignPageRole(outsider,null,1,2));
   expect((await pageRoleRead()).assignments?.find(row=>row.userId===outsider)).toMatchObject({role:"admin",source:"default",accountRevision:2});
   expect((await pageRoleRead(owner,other)).revision).toBe(0);
+});
+
+const savePersonPages = (userId:string, extraPages:string[], expectedRevision:number, expectedAccountRevision=1) =>
+  ({type:"savePersonPages", userId, extraPages, expectedRevision, expectedAccountRevision});
+
+it("adds eligible pages to just one person's minimum and removes them again, including for an open V1 client", async () => {
+  await institution();
+  const permissions=none();
+  permissions.programs.read=true;
+  permissions.inventory.read=true;
+  permissions.documents.read=true;
+  const colleague=await seedSignupAuth({metadata:{}});
+  await staff(permissions);
+  await staff(permissions,colleague);
+  const original=await entry(outsider);
+  const originalPages=(await pageRoleRead(outsider)).allowedPages;
+  expect(originalPages).toEqual(["dashboard-staff"]);
+  const legacyPages=async()=> (await actor<{r:{contractVersion:string;allowedPages:string[]}}>(outsider,
+    "select public.portal_role_page_read($1,$2) r",[project,outsider])).rows[0].r;
+  expect(await legacyPages()).toMatchObject({contractVersion:"role-page-1",allowedPages:originalPages});
+  const findAccount=async(id:string) => (await pageRoleRead()).assignments?.find(row=>row.userId===id);
+  const account=await findAccount(outsider);
+  expect(account).toMatchObject({canCustomize:true,canAssign:true,extraPages:[]});
+  expect(account?.eligiblePages).toContain("operations-inventory");
+  expect(account?.eligiblePages).not.toContain("settings-access");
+
+  const extras=["documents-records","operations-inventory"];
+  const change=savePersonPages(outsider,extras,0);
+  const requestId=randomUUID(), receipt=await pageRoleCommand(change,owner,project,requestId);
+  expect(receipt).toMatchObject({contractVersion:"role-page-2",type:"savePersonPages",userId:outsider,revision:1});
+  expect(await pageRoleCommand(change,owner,project,requestId)).toEqual(receipt);
+  expect((await findAccount(outsider))?.extraPages).toEqual(extras);
+  expect((await findAccount(colleague))?.extraPages).toEqual([]);
+  expect((await pageRoleRead(colleague)).allowedPages).toEqual(originalPages);
+  expect((await pageRoleRead(outsider)).allowedPages).toEqual([...originalPages,...extras].sort());
+  expect((await legacyPages()).allowedPages).toEqual((await pageRoleRead(outsider)).allowedPages);
+  expect((await pageRoleRead(owner,other)).assignments?.some(row=>row.userId===outsider)).toBe(false);
+
+  const remove=savePersonPages(outsider,[],1);
+  await expect(pageRoleCommand(remove,outsider)).rejects.toMatchObject({code:"42501"});
+  await expect(pageRoleCommand(remove,owner,project,requestId)).rejects.toMatchObject({code:"40001"});
+  await expect(pageRoleCommand({...remove,expectedRevision:0})).rejects.toMatchObject({code:"40001"});
+  await expect(pageRoleCommand({...remove,expectedAccountRevision:2})).rejects.toMatchObject({code:"40001"});
+  for(const pages of [["settings-access"],["dashboard-staff"],["profile"],["people-instructors"]]){
+    await expect(pageRoleCommand({...remove,extraPages:pages})).rejects.toThrow();
+  }
+  for(const pages of [["operations-inventory","operations-inventory"],["not-a-catalog-view"]]){
+    await expect(pageRoleCommand({...remove,extraPages:pages})).rejects.toMatchObject({code:"22023"});
+  }
+  expect((await pageRoleRead()).revision).toBe(1);
+  await pageRoleCommand(remove);
+  expect((await pageRoleRead(outsider)).allowedPages).toEqual(originalPages);
+  expect((await findAccount(outsider))?.extraPages).toEqual([]);
+  expect((await legacyPages()).allowedPages).toEqual(originalPages);
+  expect(await entry(outsider)).toEqual(original);
+});
+
+it("rechecks eligibility when a person's business permissions change after a personal grant", async () => {
+  await institution();
+  const permissions=none();
+  permissions.inventory.read=true;
+  await staff(permissions);
+  await pageRoleCommand(savePersonPages(outsider,["operations-inventory"],0));
+  expect((await pageRoleRead(outsider)).allowedPages).toContain("operations-inventory");
+  await access({type:"saveAccount",userId:outsider,expectedRevision:1,name:"Synthetic staff",kind:"staff",
+    status:"active",instructorId:null,permissions:none()});
+  expect((await pageRoleRead(outsider)).allowedPages).not.toContain("operations-inventory");
+  await expect(pageRoleCommand(savePersonPages(outsider,["operations-inventory"],1,1))).rejects.toMatchObject({code:"40001"});
+  await expect(pageRoleCommand(savePersonPages(outsider,["operations-inventory"],1,2))).rejects.toThrow();
+  await pageRoleCommand(savePersonPages(outsider,[],1,2));
+  expect((await pageRoleRead()).assignments?.find(row=>row.userId===outsider)?.extraPages).toEqual([]);
+});
+
+it("starts a new operator with the minimum role pages and discards personal overrides when their appointment ends", async () => {
+  const appointee=await seedSignupAuth({metadata:{}});
+  await db.query("insert into public.portal_memberships(project_id,user_id,role) values($1,$2,'reviewer')",[project,appointee]);
+  const appoint=()=>db.query("insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values($1,$2,false,$3)",[project,appointee,owner]);
+  await appoint();
+  const lookup=async()=> (await pageRoleRead()).assignments!.find(row=>row.userId===appointee)!;
+  const appointment=await lookup();
+  expect(appointment).toMatchObject({role:"operator",canAssign:false,canCustomize:true,accountRevision:0,extraPages:[]});
+  expect(appointment.eligiblePages).toContain("documents-records");
+  expect((await pageRoleRead(appointee)).allowedPages).not.toContain("documents-records");
+  const grant={...savePersonPages(appointee,["documents-records"],0,0),expectedOperatorVersion:appointment.operatorVersion};
+  await pageRoleCommand(grant);
+  expect((await pageRoleRead(appointee)).allowedPages).toContain("documents-records");
+  await db.query("delete from public.portal_foundation_operators where project_id=$1 and user_id=$2",[project,appointee]);
+  expect((await pageRoleRead(appointee)).allowedPages).not.toContain("documents-records");
+  await appoint();
+  const next=await lookup();
+  expect(next.extraPages).toEqual([]);
+  expect(next.operatorVersion).not.toBe(appointment.operatorVersion);
+  const revision=(await pageRoleRead()).revision;
+  await expect(pageRoleCommand({...grant,expectedRevision:revision})).rejects.toMatchObject({code:"40001"});
+  expect((await pageRoleRead(appointee)).allowedPages).not.toContain("documents-records");
+});
+
+it("keeps leadership page roles independent of authority to approve, write or grant pages", async () => {
+  await institution();
+  const permissions=none();
+  permissions.programs.read=true;
+  permissions.documents.read=true;
+  await staff(permissions);
+  const accessBefore=await entry(outsider);
+  const leaders=["operator","deputy","education-lead"] as const;
+  for (const [revision,role] of leaders.entries()) {
+    await pageRoleCommand(assignPageRole(outsider,role,revision));
+    const current=await pageRoleRead(outsider);
+    expect(current).toMatchObject({role,canManage:false,legacyWorkspace:false});
+    expect(current.mandatoryPages).not.toContain("settings-access");
+    expect(current.allowedPages).not.toContain("settings-access");
+    expect(current.allowedPages).not.toContain("documents-records");
+    expect((await pageRoleRead()).assignments?.find(row=>row.userId===outsider)?.eligiblePages).toContain("documents-records");
+    expect(current).not.toHaveProperty("assignments");
+    await expect(admin(outsider)).rejects.toMatchObject({code:"42501"});
+    await expect(pageRoleCommand(saveRolePages(role,[],revision+1),outsider)).rejects.toMatchObject({code:"42501"});
+  }
+  expect(await entry(outsider)).toEqual(accessBefore);
+  expect((await entry(outsider)).projects[0].permissions.programs.write).toBe(false);
 });
 
 it("fixes approved volunteer and instructor roles and keeps page policies separate from approval, suspension and underlying data", async () => {
@@ -537,7 +725,7 @@ it("fixes approved volunteer and instructor roles and keeps page policies separa
   expect((await pageRoleRead(teacher)).role).toBe("instructor");
   const manager=await pageRoleRead();
   for (const user of [volunteer,teacher]) {
-    expect(manager.assignments?.find(row=>row.userId===user)?.canAssign).toBe(false);
+    expect(manager.assignments?.find(row=>row.userId===user)).toMatchObject({canAssign:false,canCustomize:true,extraPages:[]});
     await expect(pageRoleCommand(assignPageRole(user,"admin",0))).rejects.toThrow();
     await expect(pageRoleCommand(saveRolePages("operator",[]),user)).rejects.toMatchObject({code:"42501"});
   }
@@ -546,10 +734,18 @@ it("fixes approved volunteer and instructor roles and keeps page policies separa
   expect((await pageRoleRead(outsider)).role).toBe("staff");
   await pageRoleCommand(saveRolePages("volunteer",["operations-inventory","settings-access"]));
   expect((await pageRoleRead(volunteer)).allowedPages).toEqual([]);
+  const roleBefore=(await pageRoleRead(teacher)).role;
+  await pageRoleCommand(savePersonPages(volunteer,["education-programs"],1));
+  expect((await pageRoleRead(volunteer)).allowedPages).toEqual(["education-programs"]);
+  await pageRoleCommand(saveRolePages("instructor",[],2));
+  await pageRoleCommand(savePersonPages(teacher,["education-programs"],3));
+  expect((await pageRoleRead(teacher))).toMatchObject({role:roleBefore,allowedPages:["education-programs"]});
   expect((await entry(volunteer)).projects[0].permissions.inventory).toEqual({read:false,write:false,delete:false});
   await expect(actor(volunteer,"select public.portal_account_admin($1,$2)",[project,volunteer])).rejects.toMatchObject({code:"42501"});
   await access({type:"saveAccount",userId:volunteer,expectedRevision:1,name:"가상 자원봉사",kind:"staff",status:"suspended",instructorId:null,permissions:volunteerPermissions});
   await expect(pageRoleRead(volunteer)).rejects.toMatchObject({code:"42501"});
+  expect((await pageRoleRead()).assignments?.find(row=>row.userId===volunteer)).toBeUndefined();
+  await expect(pageRoleCommand(savePersonPages(volunteer,[],4,2))).rejects.toThrow();
 });
 
 it("limits a legacy membership to its existing project and uses an approved staff preset only while no current exact preset applies", async () => {
@@ -557,7 +753,7 @@ it("limits a legacy membership to its existing project and uses an approved staf
   const legacy=await seedSignupAuth({metadata:{}});
   await db.query("insert into public.portal_memberships(project_id,user_id,role) values($1,$2,'reviewer')",[project,legacy]);
   expect((await pageRoleRead(legacy))).toMatchObject({role:"staff",canManage:false});
-  expect((await pageRoleRead()).assignments?.find(row=>row.userId===legacy)).toMatchObject({canAssign:false,accountRevision:0});
+  expect((await pageRoleRead()).assignments?.find(row=>row.userId===legacy)).toMatchObject({canAssign:false,canCustomize:false,accountRevision:0});
   await expect(pageRoleRead(legacy,other)).rejects.toMatchObject({code:"42501"});
   await expect(pageRoleCommand(assignPageRole(legacy,"education",0,1))).rejects.toThrow();
   await expect(actor(legacy,"select public.portal_account_admin($1,$2)",[project,legacy])).rejects.toMatchObject({code:"42501"});
@@ -594,7 +790,7 @@ it("keeps the SQL validation list in sync with catalog views and protects policy
         where has_table_privilege(role,c.oid,'select,insert,update,delete')) exposed
     from pg_class c join pg_namespace n on n.oid=c.relnamespace
     where n.nspname='public' and c.relkind='r' and c.relname ~ '^portal_role_page_' order by 1`);
-  expect(tables.rows.map(table=>table.table_name)).toHaveLength(4);
+  expect(tables.rows.map(table=>table.table_name)).toEqual(["portal_role_page_assignments","portal_role_page_audit","portal_role_page_extras","portal_role_page_operator_extras","portal_role_page_requests","portal_role_page_settings"]);
   for (const table of tables.rows) expect(table).toMatchObject({rls:true,exposed:false});
   const functions=await db.query<{name:string;authenticated:boolean;guest:boolean;service:boolean;public:boolean;owner:string}>(`
     select p.proname name,has_function_privilege('authenticated',p.oid,'execute') authenticated,
@@ -606,7 +802,7 @@ it("keeps the SQL validation list in sync with catalog views and protects policy
   expect(functions.rows.length).toBeGreaterThan(4);
   for (const fn of functions.rows) {
     expect(fn).toMatchObject({owner:"portal_foundation_executor",guest:false,service:false,public:false});
-    expect(fn.authenticated,fn.name).toBe(["role_page_read","role_page_command","portal_role_page_read","portal_role_page_command"].includes(fn.name));
+    expect(fn.authenticated,fn.name).toBe(["role_page_read","role_page_command","portal_role_page_read","portal_role_page_command","role_page_read_v2","role_page_command_v2","portal_role_page_read_v2","portal_role_page_command_v2"].includes(fn.name));
   }
 });
 

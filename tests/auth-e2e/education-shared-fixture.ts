@@ -92,11 +92,12 @@ export async function mockSharedEducation(page: Page, primaryRole: EducationClou
     }
     if (path === "/rest/v1/portal_phases") return ok([{ name: "개발", sort_order: 1 }]);
     if (["portal_tasks", "portal_feedback", "portal_decisions", "portal_reviews", "portal_replies"].some(table => path === `/rest/v1/${table}`)) return ok([]);
-    if (path === "/rest/v1/rpc/portal_role_page_read") {
+    if (path === "/rest/v1/rpc/portal_role_page_read_v2") {
       const body = request.postDataJSON(), projectId = body.p_project_id;
       if (body.p_expected_actor_id !== actors[active] || !accessible().includes(projectId)) return denied();
       const canManage = roles.get(projectId) === "coordinator";
-      return replyRolePageRead(route, { actorId: actors[active], projectId, role: canManage ? "operator" : "staff", canManage });
+      return replyRolePageRead(route, { actorId: actors[active], projectId, role: canManage ? "operator" : "staff", canManage, legacyWorkspace: true,
+        allowedPages: canManage ? undefined : ["dashboard-staff", "education-journal", "education-programs", "education-calendar", "operations-inventory", "people-leave", "travel", "tasks", "roadmap", "feedback"] });
     }
     if (path === "/rest/v1/rpc/portal_operations_read") {
       const body = request.postDataJSON(), projectId = body.p_project_id, actorId = body.p_expected_actor_id;

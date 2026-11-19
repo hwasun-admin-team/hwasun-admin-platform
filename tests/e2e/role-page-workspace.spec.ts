@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { RolePageAccessCommand, RolePageAccessState, RolePageAccessRole } from "../../src/role-page-access-types";
+import { rolePageFixtureSnapshot } from "../role-page-fixture";
+import type { RolePageAccessCommand, RolePageAccessState } from "../../src/role-page-access-types";
 
 type Fixture = { state: RolePageAccessState; emit(): void; calls: RolePageAccessCommand[]; holdSave?: boolean; releaseSave?: () => void };
 type FixtureWindow = Window & { rolePageFixture: Fixture };
@@ -9,14 +10,12 @@ const userId = "a2000000-0000-4000-8000-000000000001";
 async function setup(page: Page, direct: boolean) {
   await page.route("**/__role_page_test?**", route => route.fulfill({ contentType: "text/html", body: '<meta name="viewport" content="width=device-width, initial-scale=1"><main></main>' }));
   await page.goto("/__role_page_test?view=settings-access" + (direct ? "&permissionTab=pages" : ""));
-  await page.evaluate(async ({ projectId, userId }) => {
+  const snapshot = rolePageFixtureSnapshot({ actorId: userId, projectId, role: "operator", canManage: true, revision: 2 });
+  await page.evaluate(async ({ projectId, userId, snapshot }) => {
     const module = "/src/role-page-access-workspace.ts";
     const { RolePageAccessWorkspace } = await import(/* @vite-ignore */ module);
-    const roles: RolePageAccessRole[] = ["operator", "education", "admin", "staff", "instructor", "volunteer"];
-    const state: RolePageAccessState = { phase: "ready", scope: { projectId, userId }, snapshot: {
-      contractVersion: "role-page-1", actorId: userId, projectId, role: "operator", revision: 2, canManage: true, allowedPages: null,
-      mandatoryPages: ["home", "account", "profile", "help", "settings-access"], roles: roles.map(role => ({ role, allowedPages: null })), assignments: [],
-    }, busy: false, message: "", mutationOutcome: "none" };
+    const state: RolePageAccessState = { phase: "ready", scope: { projectId, userId }, snapshot,
+      busy: false, message: "", mutationOutcome: "none" };
     const calls: RolePageAccessCommand[] = [], listeners = new Set<() => void>();
     const emit = () => listeners.forEach(listener => listener());
     const fixture: Fixture = { state, calls, emit };
@@ -28,8 +27,14 @@ async function setup(page: Page, direct: boolean) {
           await new Promise<void>(resolve => { fixture.releaseSave = resolve; });
           return true;
         }
-        if (raw.type !== "saveRolePages" || state.snapshot!.revision !== raw.expectedRevision) return false;
-        state.snapshot!.roles!.find(r => r.role === raw.role)!.allowedPages = raw.allowedPages;
+        if (state.snapshot!.revision !== raw.expectedRevision) return false;
+        if (raw.type === "saveRolePages") state.snapshot!.roles!.find(r => r.role === raw.role)!.allowedPages = raw.allowedPages;
+        else if (raw.type === "savePersonPages") {
+          const person = state.snapshot!.assignments!.find(row => row.userId === raw.userId);
+          if (!person?.canCustomize || person.operatorVersion !== raw.expectedOperatorVersion || person.accountRevision !== raw.expectedAccountRevision) return false;
+          person.extraPages = raw.extraPages;
+          delete person.extrasSource;
+        } else return false;
         state.snapshot!.revision++;
         state.mutationOutcome = "saved"; state.message = "서버 저장을 확인했습니다."; emit(); return true;
       }, async retry() { return false; } };
@@ -37,7 +42,7 @@ async function setup(page: Page, direct: boolean) {
     document.querySelector("main")!.innerHTML = workspace.view(projectId, '<label>기존 사람별 입력<input id="person-input"></label>');
     workspace.mount(document.querySelector("#role-page-access-workspace"), projectId);
     (window as unknown as FixtureWindow).rolePageFixture = fixture;
-  }, { projectId, userId });
+  }, { projectId, userId, snapshot });
 }
 
 test("permission tabs preserve the person's form and distinguish inherited, conditional and fixed pages", async ({ page }) => {
@@ -48,6 +53,12 @@ test("permission tabs preserve the person's form and distinguish inherited, cond
   await expect(page.locator("#aa-tab-pages")).toBeFocused();
   await expect(page).toHaveURL(/permissionTab=pages/);
   await expect(page.locator("#person-input")).not.toBeVisible();
+  await expect(page.locator("#rp-role option")).toHaveText(["원장", "부원장", "교육팀장", "교육팀", "행정팀", "자원봉사자", "보조인력", "외부강사"]);
+  const common = page.locator("#aa-panel-pages [data-rp-common]");
+  await expect(common).toBeVisible();
+  for (const label of ["기관운영", "문서·자료", "평가·성과"]) await expect(common).toContainText(label);
+  await expect(common.locator('[data-rp-page="operations-inventory"]')).not.toBeChecked();
+  await common.locator('[data-rp-page="operations-inventory"]').check();
   const program = page.locator('[data-rp-page="education-programs"]');
   await expect(program).toBeChecked();
   await program.uncheck();
@@ -106,7 +117,8 @@ test("fixed roles stay locked and restoring an employee's automatic role can ret
     const state = f.state, initial = structuredClone(state.snapshot!);
     const people = [employee, "a3000000-0000-4000-8000-000000000002", "a3000000-0000-4000-8000-000000000003"];
     const roles = ["admin", "volunteer", "instructor"] as const;
-    initial.assignments = people.map((userId, i) => ({ userId, role: roles[i], canAssign: !i, source: i ? "default" : "assigned", accountRevision: 4 }));
+    initial.assignments = people.map((userId, i) => ({ userId, displayName: "SYNTHETIC-" + i, role: roles[i], canAssign: !i, canCustomize: true,
+      extraPages: [], eligiblePages: [], source: i ? "default" : "assigned", accountRevision: 4 }));
     state.snapshot = structuredClone(initial);
     const accounts = people.map((userId, i) => ({ userId, email: "", name: "SYNTHETIC-" + i,
       kind: i === 2 ? "instructor" : "staff", status: "active", revision: 4, instructorId: null, permissions: emptyAccessPermissions() }));
@@ -129,7 +141,7 @@ test("fixed roles stay locked and restoring an employee's automatic role can ret
     const picker = new IndividualPageRoles(port, () => state.scope, repaint);
     function repaint() {
       const snap = picker.snapshot();
-      host.innerHTML = picker.notice() + accounts.map((a, i) => `<section data-person="${i}">${picker.cell(a, snap?.assignments?.find((r: { userId: string }) => r.userId === a.userId), snap)}</section>`).join("");
+      host.innerHTML = picker.notice() + accounts.map((a, i) => `<section data-person="${i}">${picker.cell(a, snap?.assignments?.find((r: { userId: string }) => r.userId === a.userId), snap)}<button type="button" data-aa-edit="${a.userId}">업무 권한 수정</button></section>`).join("");
       picker.bind(host, accounts);
     }
     repaint();
@@ -137,6 +149,12 @@ test("fixed roles stay locked and restoring an employee's automatic role can ret
   await expect(page.locator("[data-person='1']")).toContainText("자원봉사자");
   await expect(page.locator("[data-person='2']")).toContainText("외부강사");
   await expect(page.locator("[data-aa-page-role]")).toHaveCount(1);
+  const volunteer = "a3000000-0000-4000-8000-000000000002";
+  await page.locator(`[data-aa-person-pages="${volunteer}"]`).click();
+  await expect(page.locator("#rp-person")).toHaveValue(volunteer);
+  await expect(page).toHaveURL(/permissionTab=personal/);
+  await page.locator("#rp-person-access").click();
+  await expect(page.locator(`[data-aa-edit="${volunteer}"]`)).toBeFocused();
   const select = page.locator(`[data-aa-page-role="${employee}"]`);
   await select.selectOption("");
   await page.locator("[data-aa-save-page-role]").click();
@@ -171,4 +189,35 @@ test("a late policy save cannot restore a previous manager's choices after accou
   await expect(page.locator("[data-rp-page=education-programs]")).toBeChecked();
   await expect(page.locator("#rp-save")).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls)).toHaveLength(1);
+});
+
+test("a director can revoke migrated additional pages while keeping the manager recovery page", async ({ page }) => {
+  await setup(page, false);
+  const version = "b0000000-0000-4000-8000-000000000001";
+  await page.evaluate(({userId, version}) => {
+    const f = (window as unknown as FixtureWindow).rolePageFixture;
+    const snap = f.state.snapshot!;
+    snap.roles!.find(role => role.role === "operator")!.allowedPages = ["dashboard-director"];
+    snap.assignments = [{ userId, displayName: "검증용 기관장", role: "operator", canAssign: false, canCustomize: true, source: "default",
+      accountRevision: 0, operatorVersion: version, extrasSource: "legacy_v1", eligiblePages: ["settings-access", "dashboard-director", "operations-meetings"],
+      extraPages: ["operations-meetings"] }];
+    f.emit();
+  }, {userId, version});
+  await page.locator("#aa-tab-personal").click();
+  await page.locator("#rp-person").selectOption(userId);
+  const settings = page.locator("[data-rp-person-page=settings-access]");
+  await expect(settings).toBeChecked();
+  await expect(settings).toBeDisabled();
+  await expect(settings.locator("..")).toContainText("항상 표시");
+  await expect(page.locator("#rp-person-access")).toHaveCount(0);
+  const extras = page.locator("[data-rp-person-page=operations-meetings]");
+  await expect(extras).toBeChecked();
+  await expect(page.locator("#aa-panel-personal")).toContainText("종전 관리자 페이지");
+  await extras.uncheck();
+  await page.locator("#rp-person-save").click();
+  await expect(page.locator("#rp-person-save")).toBeDisabled();
+  await expect(settings).toBeChecked();
+  await expect(extras).not.toBeChecked();
+  const commands = await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls);
+  expect(commands).toEqual([{ type: "savePersonPages", userId, expectedRevision: 2, expectedAccountRevision: 0, expectedOperatorVersion: version, extraPages: [] }]);
 });
