@@ -639,4 +639,44 @@ async function roleExceptionRaces(context,target) {
   assert.deepEqual(final.roleExceptionPages,[]);
   assert.deepEqual(final.allowedPages,["education-programs"]);
   context.diagnostic("Verified role-wide exceptions under concurrent V4 and V3 saves, retries, scoped admin access and revocation. Migration SHA256: "+createHash("sha256").update(source).digest("hex"));
+  await roleBlockRaces(context,target,final.revision);
+}
+
+async function roleBlockRaces(context,target,revision) {
+  const source=migration("role_page_blocks");
+  await run(source,database,runner);
+  const page="operations-inventory";
+  const personal={type:"savePersonPages",userId:target,extraPages:[page],expectedAccountRevision:1,expectedRevision:revision};
+  const readV5=`select public.portal_role_page_read_v5('${project}','${target}');`;
+  const write=(v,body,id) => `select public.portal_role_page_command_v${v}('${project}','${owner}','${id}',${q(JSON.stringify(body))}::jsonb);`;
+  await run(auth(owner)+write(5,personal,randomUUID()));
+  assert.ok(json(await run(auth(target)+readV5)).personalPages.includes(page));
+  const deny={type:"saveRolePages",role:"staff",allowedPages:["education-programs"],roleExceptionPages:[],blockedPages:[page],expectedRevision:revision+1};
+  const key=randomUUID(), holding=psql(undefined);
+  holding.child.stdin.write(auth(owner)+"begin;"+write(5,deny,key)+"select 'BLOCK_READY';\n");
+  await ready(holding,"BLOCK_READY");
+
+  // A V4 reader and an old V4 personal draft started while the role change is
+  // uncommitted must see its effect as soon as their project lock is acquired.
+  const retryApp="block-retry-"+suffix, staleApp="block-stale-"+suffix, readerApp="block-v4-reader-"+suffix;
+  const retry=psql(auth(owner,retryApp)+write(5,deny,key));
+  const stale=psql(auth(owner,staleApp)+write(4,{...personal,extraPages:[],expectedRevision:revision+1},randomUUID()));
+  const reader=psql(auth(target,readerApp)+`select public.portal_role_page_read_v4('${project}','${target}');`);
+  await Promise.all([waitLock(retryApp,retry),waitLock(staleApp,stale),waitLock(readerApp,reader)]);
+  holding.child.stdin.end("commit;\n");
+  const [saved,replayed,conflict,refreshed]=await Promise.all([holding.done,retry.done,stale.done,reader.done]);
+  assert.equal(saved.code,0,saved.error);assert.equal(replayed.code,0,replayed.error);
+  assert.deepEqual(json(replayed.output),json(saved.output));
+  assert.equal(conflict.code,3,conflict.error);assert.match(conflict.error,/40001/);
+  assert.equal(refreshed.code,0,refreshed.error);
+  assert.equal(json(refreshed.output).allowedPages.includes(page),false);
+  assert.deepEqual(json(await run(auth(target)+readV5)).blockedPages,[page]);
+
+  // Saving an unrelated personal change under the block retains only the
+  // existing recipient's latent choice, ready for a later explicit unblock.
+  await run(auth(owner)+write(5,{...personal,extraPages:[],expectedRevision:revision+2},randomUUID()));
+  await run(auth(owner)+write(5,{...deny,blockedPages:[],expectedRevision:revision+3},randomUUID()));
+  assert.ok(json(await run(auth(target)+readV5)).personalPages.includes(page));
+  await rejects(auth(target)+`select public.portal_account_admin('${project}','${target}');`,"42501");
+  context.diagnostic("Verified V5 role blocks under concurrent legacy reads, stale personal writes, replay and restoration. Migration SHA256: "+createHash("sha256").update(source).digest("hex"));
 }

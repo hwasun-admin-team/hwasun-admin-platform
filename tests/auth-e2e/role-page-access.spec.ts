@@ -1,11 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { catalog } from "../../src/administration-catalog";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
 import { rolePageRouteService } from "../role-page-route-fixture";
 import { goTo } from "../ui-navigation";
 
 test.setTimeout(90000);
-const course = '[data-rp-page="education-programs"]';
+const roleChoice = (page: Page, view: string, mode: "all" | "limited" | "individual" | "blocked") =>
+  page.locator(`[data-rp-page="${view}"][value="${mode}"]`);
 const dataReads = (api: Awaited<ReturnType<ReturnType<typeof rolePageRouteService>["attach"]>>) =>
   api.calls.filter(call => ["peopleRead", "operationsRead", "inventoryRead", "teacher"].includes(call.kind)).length;
 
@@ -32,10 +33,10 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     await expect(page.locator("#aa-tab-pages")).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#aa-panel-people")).not.toBeVisible();
     await page.locator("#rp-role").selectOption("education");
-    await expect(page.locator('[data-rp-page="account"]')).toBeChecked();
-    await expect(page.locator('[data-rp-page="account"]')).toBeDisabled();
-    await expect(page.locator(course)).toBeChecked();
-    await page.locator(course).uncheck();
+    await expect(page.locator('[data-rp-fixed="account"]')).toContainText("항상 허용");
+    await expect(page.locator('[data-rp-page="account"]')).toHaveCount(0);
+    await expect(roleChoice(page, "education-programs", "limited")).toBeChecked();
+    await roleChoice(page, "education-programs", "individual").check();
     await page.locator("#rp-save").click();
     await expect.poll(() => service.revision).toBe(3);
     await expect(page.locator("#rp-role")).toBeEnabled();
@@ -79,7 +80,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
       }
       await page.locator("#aa-tab-pages").click();
       await page.locator("#rp-role").selectOption("education");
-      await page.locator(course).check();
+      await roleChoice(page, "education-programs", "all").check();
       await page.locator("#rp-save").click();
       await expect.poll(() => service.revision).toBe(4);
       await expect(page.locator("#rp-role")).toBeEnabled();
@@ -107,7 +108,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     await expect(page.locator("#rp-person-current-role")).toContainText("교육팀");
     await expect(page.locator("#rp-person-role")).toHaveValue("education");
     const inherited = page.locator('[data-rp-person-page="education-programs"]');
-    const addition = page.locator('#aa-panel-personal [data-rp-common] [data-rp-person-page="operations-meetings"]');
+    const addition = page.locator('#aa-panel-personal [data-rp-person-page="operations-meetings"]');
     const save = page.locator("#rp-person-save");
     await expect(inherited).toBeChecked();
     await expect(inherited).toBeDisabled();
@@ -164,10 +165,9 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     await goTo(page, "사용자·권한");
     await page.locator("#aa-tab-pages").click();
     await page.locator("#rp-role").selectOption("education");
-    const excluded = page.locator('[data-rp-section="unavailable"]');
-    await excluded.locator("summary").click();
-    await expect(excluded.locator('[data-rp-page="settings-access"]')).toBeEnabled();
-    await excluded.locator('[data-rp-customize-page="settings-access"]').click();
+    const other = page.locator('[data-rp-section="other"]');
+    await expect(roleChoice(page, "settings-access", "individual")).toBeChecked();
+    await other.locator('[data-rp-customize-page="settings-access"]').click();
     await expect(page.locator("#aa-tab-personal")).toHaveAttribute("aria-selected", "true");
     await page.locator("#rp-person").selectOption(ids.staff);
     const addition = page.locator('[data-rp-person-page="settings-access"]');
@@ -229,11 +229,8 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     await goTo(page, "사용자·권한");
     await page.locator("#aa-tab-pages").click();
     await page.locator("#rp-role").selectOption("education");
-    const excluded = page.locator('[data-rp-section="unavailable"]');
-    await excluded.locator("summary").click();
-    const checkbox = excluded.locator('[data-rp-page="settings-access"]');
-    await expect(checkbox).not.toBeChecked();
-    await checkbox.check();
+    await expect(roleChoice(page, "settings-access", "individual")).toBeChecked();
+    await roleChoice(page, "settings-access", "all").check();
     await page.locator("#rp-save").click();
     await expect.poll(() => service.revision).toBe(2);
     await expect(page.locator("#rp-save")).toBeDisabled();
@@ -260,8 +257,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
       await expect(instructor.member.locator("#role-page-access-gate")).toBeVisible();
       await expect(instructor.member.locator('#admin-sidebar [data-go="사용자·권한"]')).toHaveCount(0);
 
-      if (!(await checkbox.isVisible())) await excluded.locator("summary").click();
-      await checkbox.uncheck();
+      await roleChoice(page, "settings-access", "individual").check();
       await page.locator("#rp-save").click();
       await expect.poll(() => service.revision).toBe(3);
       await Promise.all(sessions.map(({ member }) => member.reload()));
@@ -283,6 +279,93 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
       await Promise.all(contexts.map(context => context.close()));
     }
     expect(manager.unexpected).toEqual([]);
+  });
+
+  test("a role block overrides a personal grant and unblocking restores only independent access", async ({ page, browser, baseURL }) => {
+    const view = "settings-access";
+    const service = rolePageRouteService("education", true);
+    service.extras.set(ids.staff, [view]);
+    service.extras.set(ids.teacher, [view]);
+    const admin = await service.attach(page);
+    await loginAccessActor(page, "operator");
+    await goTo(page, "사용자·권한");
+    await page.locator("#aa-tab-pages").click();
+    await page.locator("#rp-role").selectOption("education");
+
+    const accounts = ["staff", "applicant", "teacher"] as const;
+    const contexts = await Promise.all(accounts.map(() => browser.newContext({ baseURL, viewport, isMobile: mobile, hasTouch: mobile })));
+    try {
+      const sessions = await Promise.all(contexts.map(async (context, index) => {
+        const member = await context.newPage();
+        const api = await service.attach(member);
+        await loginAccessActor(member, accounts[index]);
+        await member.goto("/?view=" + view);
+        return { member, api };
+      }));
+      const [individual, peer, instructor] = sessions;
+      const ownGrant = (member: Page) => member.locator('#personal-page-scope [data-page-source="personal"][data-personal-view="settings-access"]');
+      const menu = (member: Page) => member.locator('#admin-sidebar [data-go="사용자·권한"]');
+      await expect(ownGrant(individual.member)).toHaveText("사용자·권한");
+      await expect(peer.member.locator("#role-page-access-gate")).toBeVisible();
+      await expect(ownGrant(instructor.member)).toHaveText("사용자·권한");
+      await individual.member.goto("/?view=profile");
+      await expect(individual.member.getByRole("heading", { name: "내정보", exact: true })).toBeVisible();
+      if (mobile) await individual.member.locator("#admin-menu-toggle").click();
+      const existingMenuItem = menu(individual.member).first();
+      await expect(existingMenuItem).toBeVisible();
+
+      await roleChoice(page, view, "blocked").check();
+      await page.locator("#rp-save").click();
+      await expect.poll(() => service.revision).toBe(2);
+      expect(service.commands[0].command).toMatchObject({ type: "saveRolePages", role: "education", blockedPages: [view] });
+      await page.locator("#aa-tab-personal").click();
+      await page.getByLabel("이름", { exact: true }).selectOption(ids.staff);
+      await page.locator("#rp-person-state").selectOption("blocked");
+      const personPage = page.locator('[data-rp-person-page="settings-access"]');
+      await expect(personPage).toBeVisible();
+      await expect(personPage).toBeDisabled();
+      await expect(personPage).not.toBeChecked();
+      await expect(personPage.locator("xpath=ancestor::label")).toContainText("차단");
+      await expect(page.locator("#rp-person-save")).toBeDisabled();
+
+      // Invoke the already-rendered sidebar item without bringing this browser
+      // to the foreground. A focus refresh must not mask a stale navigation.
+      const before = service.reads.filter(read => read.actorId === ids.staff).length;
+      const priorDataReads = dataReads(individual.api);
+      await existingMenuItem.evaluate((button: HTMLElement) => button.click());
+      await expect(individual.member.locator("#role-page-access-gate")).toBeVisible();
+      expect(service.reads.filter(read => read.actorId === ids.staff).length).toBeGreaterThan(before);
+      expect(dataReads(individual.api)).toBe(priorDataReads);
+      await Promise.all(sessions.map(({ member }) => member.goto("/?view=" + view)));
+      for (const { member } of [individual, peer]) {
+        await expect(member.locator("#role-page-access-gate")).toBeVisible();
+        await expect(menu(member)).toHaveCount(0);
+        await expect(member.locator("#personal-page-scope, #role-page-access-workspace")).toHaveCount(0);
+      }
+      await expect(ownGrant(instructor.member)).toBeVisible();
+      await expect(menu(instructor.member).first()).toBeAttached();
+
+      await page.locator("#rp-person-open-role").click();
+      await expect(page.locator("#aa-tab-pages")).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator("#rp-role")).toHaveValue("education");
+      await expect(roleChoice(page, view, "blocked")).toBeChecked();
+      await roleChoice(page, view, "individual").check();
+      await page.locator("#rp-save").click();
+      await expect.poll(() => service.revision).toBe(3);
+      expect(service.commands[1].command).toMatchObject({ type: "saveRolePages", role: "education", blockedPages: [], roleExceptionPages: [] });
+      await Promise.all(sessions.map(({ member }) => member.reload()));
+      await expect(ownGrant(individual.member)).toBeVisible();
+      await expect(menu(individual.member).first()).toBeAttached();
+      await expect(peer.member.locator("#role-page-access-gate")).toBeVisible();
+      await expect(menu(peer.member)).toHaveCount(0);
+      await expect(ownGrant(instructor.member)).toBeVisible();
+      expect(service.commands).toHaveLength(2);
+      for (const { api } of sessions) {
+        expect(api.calls.filter(call => call.kind === "admin" || call.kind.endsWith("Command"))).toEqual([]);
+        expect(api.unexpected).toEqual([]);
+      }
+    } finally { await Promise.all(contexts.map(context => context.close())); }
+    expect(admin.unexpected).toEqual([]);
   });
 
   test("an education policy preserves another approved role and does not approve an unlinked account", async ({ page, browser, baseURL }) => {

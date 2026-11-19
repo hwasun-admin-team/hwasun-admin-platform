@@ -1,14 +1,21 @@
-import { catalog, type AdministrationScreen } from "./administration-catalog";
-import { rolePageAvailability, type PageAvailability } from "./role-page-presentation";
+import { catalog, groupForPage, type AdministrationScreen } from "./administration-catalog";
 import { rolePageMandatoryPages } from "./role-page-access-model";
 import { rolePageRoleLabels, rolePageRoles, type RolePageAccessPort, type RolePageAccessRole, type RolePageAccessSnapshot } from "./role-page-access-types";
 import { PersonalPageAccess } from "./personal-page-access";
-import { commonWorkSection, pageGroups, escapePageText as esc } from "./role-page-groups";
+import { permissionPageSections, escapePageText as esc } from "./role-page-groups";
 import "./account-access-workspace.css";
+import "./role-page-catalog.css";
 
 type Tab = "people" | "pages" | "personal";
 type Policy = string[] | null;
-type Draft = { value: Policy; exceptions: string[]; revision: number };
+type Draft = { value: Policy; exceptions: string[]; blocked: string[]; revision: number };
+const modes = [
+  { value: "all", label: "모두 허용" },
+  { value: "limited", label: "담당자 허용" },
+  { value: "individual", label: "개별 지정" },
+  { value: "blocked", label: "차단" },
+] as const;
+type PageMode = typeof modes[number]["value"];
 
 const samePolicy = (a: Policy, b: Policy) => a === null || b === null ? a === b : a.length === b.length && a.every(x => b.includes(x));
 const copyPolicy = (value: Policy): Policy => value === null ? null : [...value];
@@ -21,7 +28,7 @@ export class RolePageAccessWorkspace {
   private projectId = "";
   private scopeKey = "";
   private tab: Tab = "people";
-  private expanded = new Set<PageAvailability>();
+  private search = "";
   private role: RolePageAccessRole = "education";
   private drafts = new Map<RolePageAccessRole, Draft>();
   private pending: { id: string; role: RolePageAccessRole } | null = null;
@@ -33,6 +40,10 @@ export class RolePageAccessWorkspace {
       this.activate("people");
       const target = this.host?.querySelector<HTMLElement>(`[data-aa-edit="${CSS.escape(userId)}"]`) ?? this.host?.querySelector<HTMLElement>("#aa-tab-people");
       target?.focus();
+    }, role => {
+      this.role = role; this.search = ""; this.message = "";
+      this.activate("pages");
+      this.host?.querySelector<HTMLElement>("#rp-role")?.focus();
     });
     this.scopeKey = this.scope();
     port.subscribe(() => {
@@ -58,7 +69,7 @@ export class RolePageAccessWorkspace {
   }
   private reset() {
     this.personal.reset();
-    this.role = "education"; this.tab = "people"; this.pending = null; this.drafts.clear(); this.expanded.clear(); this.message = "";
+    this.role = "education"; this.tab = "people"; this.pending = null; this.drafts.clear(); this.search = ""; this.message = "";
   }
   private useProject(projectId: string) {
     if (this.projectId !== projectId) { this.reset(); this.projectId = projectId; }
@@ -153,45 +164,53 @@ export class RolePageAccessWorkspace {
     const draft = this.drafts.get(this.role);
     const policy = draft ? draft.value : stored.allowedPages;
     const exceptions = new Set(draft?.exceptions ?? stored.roleExceptionPages);
+    const blocked = new Set(draft?.blocked ?? stored.blockedPages);
     const fixed = new Set(rolePageMandatoryPages(this.role, false));
     const stale = !!draft && draft.revision !== snap.revision;
     const selected = new Set(policy ?? stored.defaultPages);
+    const roleName = rolePageRoleLabels[this.role];
     const options = rolePageRoles.map(role => `<option value="${role}" ${role === this.role ? "selected" : ""}>${esc(rolePageRoleLabels[role])}</option>`).join("");
-    const row = (screen: AdministrationScreen) => {
-      const availability = rolePageAvailability(this.role, screen);
-      const required = fixed.has(screen.view), key = esc(screen.view);
-      const checked = selected.has(screen.view), extended = exceptions.has(screen.view);
-      const note = required ? "항상 표시" : !checked ? "" : extended ? "역할 전체" : "업무 권한 기준";
-      const checkbox = `<label><input id="rp-page-${key}" type="checkbox" data-rp-page="${key}" ${required || checked ? "checked" : ""} ${required || locked || stale ? "disabled" : ""}><span>${esc(screen.title)}${note ? `<small>${note}</small>` : ""}</span></label>`;
-      const scopeChange = checked && !required ? `<button type="button" data-rp-extend-page="${key}" aria-label="${esc(screen.title)} ${extended ? "업무 권한 기준으로 적용" : "역할 전체에 허용"}" ${locked || stale ? "disabled" : ""}>${extended ? "업무 권한 기준으로" : "역할 전체에 허용"}</button>` : "";
-      const personal = availability === "unavailable" ? `<button type="button" data-rp-customize-page="${key}" aria-label="${esc(screen.title)} 개인 추가 권한 설정" ${locked ? "disabled" : ""}>개인 추가</button>` : "";
-      return scopeChange || personal ? `<div class="rp-exception-row rp-role-row">${checkbox}<div>${scopeChange}${personal}</div></div>` : checkbox;
+    const row = (screen: AdministrationScreen, overlap: boolean) => {
+      const key = esc(screen.view);
+      const mode: PageMode = blocked.has(key) ? "blocked" : exceptions.has(key) ? "all" : selected.has(key) ? "limited" : "individual";
+      const group = groupForPage(screen.page)?.label || "";
+      const meta = overlap ? '<span class="rp-overlap-tag">기본 · 공통</span>' : "";
+      const shortcut = !fixed.has(key) && mode === "individual" ? `<button type="button" class="rp-person-shortcut" data-rp-customize-page="${key}" aria-label="${esc(screen.title)} 개인 추가 권한 설정" ${locked || stale || stored.blockedPages.includes(key) ? "disabled" : ""}>대상 선택</button>` : "";
+      const recovery = this.role === "operator" && key === "settings-access" ? '<small class="rp-recovery-note">기관 권한 관리자는 항상 열 수 있습니다.</small>' : "";
+      const controls = fixed.has(key) ? `<span data-rp-fixed="${key}" class="rp-fixed-setting">항상 허용</span>` :
+        `<div class="rp-mode-options" role="radiogroup" aria-labelledby="rp-name-${key}">${modes.map(({ value, label }) => {
+          const id = `rp-mode-${key}-${value}`;
+          return `<label class="rp-mode-option"><input type="radio" id="${id}" name="rp-mode-${key}" data-rp-page="${key}" value="${value}" aria-label="${esc(screen.title)} ${label}" ${mode === value ? "checked" : ""} ${locked || stale ? "disabled" : ""}><span>${value === "blocked" ? '<b aria-hidden="true">×</b> ' : ""}${label}</span></label>`;
+        }).join("")}</div>`;
+      return `<div class="rp-policy-row" data-rp-row="${key}" data-rp-overlap="${overlap}" data-rp-search-text="${esc(group + " " + screen.title)}">
+        <div class="rp-page-name"><span class="rp-page-group">${esc(group)}</span><div><strong id="rp-name-${key}">${esc(screen.title)}</strong>${meta}${shortcut}</div>${recovery}</div>${controls}</div>`;
     };
-    const groupRows = (availability: PageAvailability) => pageGroups(false, screen => rolePageAvailability(this.role, screen) === availability ? row(screen) : "");
-    const common = commonWorkSection(pageGroups(true, row));
-    const rows = groupRows("standard");
-    const more = (["conditional", "unavailable"] as const).map(section => {
-      const blocks = groupRows(section);
-      if (!blocks) return "";
-      const label = section === "conditional" ? "연관 업무 페이지" : "그 밖의 페이지";
-      return `<details class="rp-more" data-rp-section="${section}" ${this.expanded.has(section) ? "open" : ""}><summary>${label}</summary><div class="rp-groups">${blocks}</div></details>`;
-    }).join("");
     const changeStatus = stale ? "다른 관리자가 설정을 변경했습니다. 저장된 설정을 다시 불러온 뒤 선택하세요." :
-      draft ? "저장할 변경 사항이 있습니다." : policy === null ? "이 역할의 기본 페이지가 적용되어 있습니다." : "선택한 페이지 설정을 사용합니다.";
-    return `<div class="rp-heading"><label for="rp-role">설정할 역할<select id="rp-role" ${locked ? "disabled" : ""}>${options}</select></label>${reload}</div>
-      <p>새로 체크한 페이지는 이 역할을 가진 모든 사람이 열 수 있습니다. 기존 선택이 ‘업무 권한 기준’이면 ‘역할 전체에 허용’으로 바꿀 수 있습니다. 자료 조회·수정·승인 권한은 각 업무에서 확인합니다.</p>${notice}
+      draft ? "저장할 변경 사항이 있습니다." : "";
+    return `<div class="rp-heading rp-policy-filters"><label for="rp-role">설정할 역할<select id="rp-role" ${locked ? "disabled" : ""}>${options}</select></label>
+      <label for="rp-policy-search">페이지 찾기<input type="search" id="rp-policy-search" value="${esc(this.search)}" placeholder="페이지명 또는 메뉴명"></label>${reload}</div>
+      <dl class="rp-mode-guide">
+        <div><dt>모두 허용</dt><dd>${esc(roleName)} 모두 열 수 있습니다.</dd></div>
+        <div><dt>담당자 허용</dt><dd>관련 업무 권한이 있으면 열 수 있습니다.</dd></div>
+        <div><dt>개별 지정</dt><dd>개인 설정에서 허용한 사람만 엽니다.</dd></div>
+        <div class="rp-guide-block"><dt><b aria-hidden="true">×</b> 차단</dt><dd>개인에게 허용해도 열 수 없습니다.</dd></div>
+      </dl>
+      <p class="rp-record-note">자료 조회·수정·승인은 각 업무 권한을 따릅니다.</p>${notice}
       <div class="rp-actions"><button id="rp-save" type="button" class="primary" ${!draft || stale || locked ? "disabled" : ""}>역할별 페이지 설정 저장</button>
-      <button id="rp-revert" type="button" ${!draft || locked ? "disabled" : ""}>저장된 설정으로 되돌리기</button>
-      <button id="rp-clear" type="button" ${policy?.length === 0 || stale || locked ? "disabled" : ""}>선택 모두 해제</button>
-      <button id="rp-default" type="button" ${policy === null || stale || locked ? "disabled" : ""}>역할 기본값 복원</button>${retry}</div>
-      <p class="rp-change" role="status">${changeStatus}</p>${common}<h3>역할의 기본 업무 페이지</h3><div class="rp-groups">${rows}</div>${more}`;
+      <button id="rp-revert" type="button" ${!draft || locked ? "disabled" : ""}>변경 취소</button>
+      <button id="rp-clear" type="button" ${policy?.length === 0 || stale || locked ? "disabled" : ""}>역할 허용 모두 해제</button>
+      <button id="rp-default" type="button" ${policy === null && !blocked.size || stale || locked ? "disabled" : ""}>차단 포함 기본값 복원</button>${retry}</div>
+      <p class="rp-change" role="status">${changeStatus}</p>
+      ${permissionPageSections(stored, row)}
+      <p data-rp-search-empty hidden>찾으시는 페이지가 없습니다.</p>
+      ${draft ? `<div class="rp-end-save"><button id="rp-save-end" type="button" class="primary" ${stale || locked ? "disabled" : ""}>역할별 페이지 설정 저장</button></div>` : ""}`;
   }
   private bindEditor(panel: HTMLElement) {
     const active = (element: Element) => this.mounted && this.host!.contains(panel) && !panel.hidden && panel.contains(element) && this.projectId === this.port.state().scope?.projectId;
     const select = panel.querySelector<HTMLSelectElement>("#rp-role");
     if (select) select.onchange = () => {
       if (!active(select) || !rolePageRoles.includes(select.value as RolePageAccessRole)) return;
-      this.role = select.value as RolePageAccessRole; this.message = ""; this.expanded.clear(); this.paint();
+      this.role = select.value as RolePageAccessRole; this.message = ""; this.search = ""; this.paint();
     };
     const on = (id: string, fn: () => void) => {
       const el = panel.querySelector<HTMLButtonElement>("#" + id);
@@ -199,16 +218,31 @@ export class RolePageAccessWorkspace {
     };
     on("rp-refresh", () => { this.message = ""; void this.port.refresh(); });
     on("rp-revert", () => { this.drafts.delete(this.role); this.message = ""; this.paint(); });
-    on("rp-default", () => this.edit(null, []));
-    on("rp-clear", () => this.edit([], []));
-    panel.querySelectorAll<HTMLDetailsElement>("[data-rp-section]").forEach(details => {
-      details.ontoggle = () => {
-        if (!active(details)) return;
-        const section = details.dataset.rpSection as PageAvailability;
-        if (details.open) this.expanded.add(section); else this.expanded.delete(section);
-      };
+    on("rp-default", () => this.edit(null, [], []));
+    on("rp-clear", () => { const stored = this.snapshot()?.roles?.find(x => x.role === this.role);
+      if (stored) this.edit([], [], this.drafts.get(this.role)?.blocked ?? stored.blockedPages);
     });
+    const search = panel.querySelector<HTMLInputElement>("#rp-policy-search");
+    const filter = () => {
+      const query = this.search.trim().toLocaleLowerCase();
+      let total = 0;
+      panel.querySelectorAll<HTMLElement>("[data-rp-section]").forEach(section => {
+        let matches = 0;
+        section.querySelectorAll<HTMLElement>("[data-rp-search-text]").forEach(row => {
+          row.hidden = !(row.dataset.rpSearchText || "").toLocaleLowerCase().includes(query);
+          if (!row.hidden) matches++;
+        });
+        section.hidden = matches === 0;
+        const count = section.querySelector("[data-rp-section-count]");
+        if (count) count.textContent = matches + "개";
+        total += matches;
+      });
+      const empty = panel.querySelector<HTMLElement>("[data-rp-search-empty]");
+      if (empty) empty.hidden = total > 0;
+    };
+    if (search) { search.oninput = () => { this.search = search.value; filter(); }; filter(); }
     on("rp-save", () => void this.save(false));
+    on("rp-save-end", () => void this.save(false));
     on("rp-retry", () => void this.save(true));
     const displayed = this.snapshot();
     for (const button of Array.from(panel.querySelectorAll<HTMLButtonElement>("[data-rp-customize-page]"))) {
@@ -221,36 +255,33 @@ export class RolePageAccessWorkspace {
         if (personal) this.personal.focusTarget(personal);
       };
     }
-    const change = (element: HTMLInputElement | HTMLButtonElement, key: string, checked: boolean, toggleScope = false) => {
-      const snap = this.snapshot(), current = snap?.roles?.find(rule => rule.role === this.role);
-      if (!active(element) || !snap || !current || snap.revision !== displayed?.revision || element.disabled || rolePageMandatoryPages(this.role, false).includes(key)) return;
-      const prior = this.drafts.get(this.role);
-      const choices = new Set((prior ? prior.value : current.allowedPages) ?? current.defaultPages);
-      const exceptions = new Set(prior?.exceptions ?? current.roleExceptionPages);
-      if (!checked) {
-        choices.delete(key); exceptions.delete(key);
-      } else {
-        choices.add(key);
-        if (toggleScope && exceptions.has(key)) exceptions.delete(key); else exceptions.add(key);
-      }
-      const next = [...choices].sort();
-      const restoreNull = current.allowedPages === null && !exceptions.size && samePolicy(next, current.defaultPages);
-      this.edit(restoreNull ? null : next, [...exceptions].sort());
-    };
-    panel.querySelectorAll<HTMLInputElement>("[data-rp-page]").forEach(box => {
-      box.onchange = () => change(box, box.dataset.rpPage!, box.checked);
-    });
-    panel.querySelectorAll<HTMLButtonElement>("[data-rp-extend-page]").forEach(button => {
-      button.onclick = () => change(button, button.dataset.rpExtendPage!, true, true);
+    panel.querySelectorAll<HTMLInputElement>("[data-rp-page]").forEach(input => {
+      input.onchange = () => {
+        const snap = this.snapshot(), current = snap?.roles?.find(rule => rule.role === this.role);
+        const key = input.dataset.rpPage!, mode = input.value;
+        if (!input.checked || !active(input) || !snap || !current || snap.revision !== displayed?.revision || input.disabled ||
+          rolePageMandatoryPages(this.role, false).includes(key) || !modes.some(option => option.value === mode)) return;
+        const prior = this.drafts.get(this.role);
+        const choices = new Set((prior ? prior.value : current.allowedPages) ?? current.defaultPages);
+        const exceptions = new Set(prior?.exceptions ?? current.roleExceptionPages);
+        const blocked = new Set(prior?.blocked ?? current.blockedPages);
+        choices.delete(key); exceptions.delete(key); blocked.delete(key);
+        if (mode === "all" || mode === "limited") choices.add(key);
+        if (mode === "all") exceptions.add(key);
+        if (mode === "blocked") blocked.add(key);
+        const next = [...choices].sort();
+        const restoreNull = current.allowedPages === null && !exceptions.size && !blocked.size && samePolicy(next, current.defaultPages);
+        this.edit(restoreNull ? null : next, [...exceptions].sort(), [...blocked].sort());
+      };
     });
   }
-  private edit(value: Policy, exceptions: string[]) {
+  private edit(value: Policy, exceptions: string[], blocked: string[]) {
     const snap = this.snapshot(), current = snap?.roles?.find(row => row.role === this.role), state = this.port.state();
     if (!snap || !current || state.busy || state.mutationOutcome === "uncertain") return;
     const draft = this.drafts.get(this.role);
     if (draft && draft.revision !== snap.revision) return;
-    if (samePolicy(current.allowedPages, value) && samePolicy(current.roleExceptionPages, exceptions)) this.drafts.delete(this.role);
-    else this.drafts.set(this.role, { value, exceptions, revision: snap.revision });
+    if (samePolicy(current.allowedPages, value) && samePolicy(current.roleExceptionPages, exceptions) && samePolicy(current.blockedPages, blocked)) this.drafts.delete(this.role);
+    else this.drafts.set(this.role, { value, exceptions, blocked, revision: snap.revision });
     this.message = ""; this.paint();
   }
   private async save(retry: boolean) {
@@ -264,7 +295,7 @@ export class RolePageAccessWorkspace {
       const draft = this.drafts.get(this.role), snap = this.snapshot();
       if (!draft || !snap || draft.revision !== snap.revision || state.mutationOutcome === "uncertain") return;
       this.pending = { id: crypto.randomUUID(), role: this.role };
-      ok = await this.port.save({ type: "saveRolePages", role: this.role, allowedPages: copyPolicy(draft.value), roleExceptionPages: [...draft.exceptions], expectedRevision: draft.revision }, this.pending.id);
+      ok = await this.port.save({ type: "saveRolePages", role: this.role, allowedPages: copyPolicy(draft.value), roleExceptionPages: [...draft.exceptions], blockedPages: [...draft.blocked], expectedRevision: draft.revision }, this.pending.id);
     }
     if (this.scope() !== scope || !this.pending) return;
     if (ok) { this.drafts.delete(this.pending.role); this.message = this.port.state().message; }

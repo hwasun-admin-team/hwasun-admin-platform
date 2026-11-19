@@ -18,13 +18,13 @@ export function rolePageView(page: string): string | null {
 /** Only an explicit grant in the verified actor snapshot can open a personal page exception. */
 export function personallyGrantedPage(snapshot: RolePageAccessSnapshot | null | undefined, page: string): boolean {
   const view = rolePageView(page);
-  return !!snapshot && view !== null && snapshot.allowedPages.includes(view) && snapshot.personalPages.includes(view);
+  return !!snapshot && view !== null && rolePageAllowed(snapshot, view) && snapshot.personalPages.includes(view);
 }
 
 /** Either explicit page grant permits navigation. Data capabilities are checked separately by the page. */
 export function pageAccessException(snapshot: RolePageAccessSnapshot | null | undefined, page: string): boolean {
   const view = rolePageView(page);
-  return !!snapshot && view !== null && snapshot.allowedPages.includes(view) &&
+  return !!snapshot && view !== null && rolePageAllowed(snapshot, view) &&
     (snapshot.personalPages.includes(view) || snapshot.roleExceptionPages.includes(view));
 }
 
