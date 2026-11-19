@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HrSnapshot } from "./hr-model";
+import { SupabaseStaffDirectoryRepository } from "./staff-directory-repository";
 export type HrScope = { userId: string; projectId: string };
 export interface HrRepository {
   read(scope: HrScope): Promise<HrSnapshot>;
@@ -91,6 +92,16 @@ export class SupabaseHrRepository implements HrRepository {
       typeof s.admin !== "boolean"
     )
       throw new Error("인사 원장의 응답을 확인하지 못했습니다.");
+    if (s.hr) {
+      const roster = await new SupabaseStaffDirectoryRepository(this.client).read(scope);
+      const current = await this.client.auth.getUser();
+      if (current.error || current.data.user?.id !== scope.userId) throw new HrCloudError("계정이 변경되어 직원 목록을 닫았습니다.", false, true);
+      const active = roster.staff.filter(row => !row.archivedAt && row.data.status !== "inactive");
+      s.directoryFilters = active.map(row => ({ department: row.data.department, position: row.data.position }));
+      const counts = new Map<string, number>();
+      for (const row of active) if (row.accountUserId) counts.set(row.accountUserId, (counts.get(row.accountUserId) ?? 0) + 1);
+      s.directory = active.filter(row => row.accountUserId && counts.get(row.accountUserId) === 1).map(row => ({ userId: row.accountUserId!, name: row.data.name, department: row.data.department, position: row.data.position }));
+    }
     return s;
   }
   async command(scope: HrScope, id: string, command: Record<string, unknown>) {

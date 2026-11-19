@@ -104,7 +104,7 @@ async function mountHarness(page: Page, mode: "normal" | "uncertain" | "conflict
     await state.controller.connect(state.scope);
   }, { snapshot: syntheticSnapshot(), mode });
   const harness = page.locator("#leave-controller-harness");
-  await harness.getByRole("tab", { name: "내 복무", exact: true }).click();
+  await harness.getByRole("tab", { name: "승인 요청", exact: true }).click();
   await expect(harness).toContainText(initialName);
 }
 
@@ -185,35 +185,9 @@ test("an uncertain save freezes fields and reconciles the identical operation on
   expect(savedReasons).not.toContain("합성 편집 B");
 });
 
-test("reloading a newer profile keeps the dirty form's original CAS revision until an explicit reset", async ({ page }) => {
-  await mountHarness(page, "conflict");
-  const host = page.locator("#leave-controller-harness");
-  await host.locator('[data-leave-action="profile-edit"]').click();
-  const name = host.locator('#leave-profile-form input[name="displayName"]');
-  await name.fill("합성 미저장 직원 수정");
-  await page.evaluate(() => {
-    const profile = (window as unknown as FixtureWindow).leaveControllerFixture.snapshot.profiles[0];
-    profile.displayName = "합성 다른 창의 최신 직원";
-    profile.revision = 3;
-  });
-  await host.locator('[data-leave-action="reload"]').first().click();
-  await expect(host.locator("#leave-status")).toContainText("기록을 불러왔습니다");
-  await expect(name).toHaveValue("합성 미저장 직원 수정");
-  page.once("dialog", dialog => dialog.accept());
-  await host.getByRole("button", { name: "직원 정보 저장·확인 요청", exact: true }).click();
-  await expect(host.locator("#leave-status")).toContainText("newer profile requires reconciliation");
-  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.calls);
-  expect(calls).toHaveLength(1);
-  expect(calls[0].command).toMatchObject({ type: "saveProfile", expectedRevision: 2, profile: { displayName: "합성 미저장 직원 수정" } });
-  await expect(name).toHaveValue("합성 미저장 직원 수정");
-  await expect(host.locator('[data-leave-action="profile-reset"]')).toBeVisible();
-});
-
 test("new applications use fixed identity and default contact without carrying an old schedule or request override", async ({ page }) => {
   await mountHarness(page);
   const host = page.locator("#leave-controller-harness");
-  await host.locator('[data-leave-action="profile-edit"]').click();
-  await host.locator('#leave-profile-form [name="defaultContact"]').fill("synthetic-unsaved-profile@example.invalid");
   await host.locator('[data-leave-action="new"]').click();
   await host.locator("#leave-template").selectOption("detailed");
   const form = host.locator("#leave-request-form");
@@ -227,7 +201,7 @@ test("new applications use fixed identity and default contact without carrying a
   await expect(host.locator("[data-row-index]")).toHaveCount(1);
   await form.locator('[name="contact"]').fill("synthetic-application-only@example.invalid");
   await form.locator('[name="reason"]').fill("합성 재방문 보존 내용");
-  await host.getByRole("tab", { name: "내 복무", exact: true }).click();
+  await host.getByRole("tab", { name: "기관 규칙", exact: true }).click();
   await host.getByRole("tab", { name: "신청서 작성", exact: true }).click();
   await expect(form.locator('[name="contact"]')).toHaveValue("synthetic-application-only@example.invalid");
   await expect(form.locator('[name="reason"]')).toHaveValue("합성 재방문 보존 내용");
@@ -331,7 +305,6 @@ test("one-click submission can recover a lost save response and appears once in 
   const host = page.locator("#leave-controller-harness");
   await host.locator('[data-leave-action="new"]').click();
   await host.locator('[name="start"]').fill("2030-04-08");
-  await host.locator('[name="end"]').fill("2030-04-08");
   await host.locator('[name="reason"]').fill("합성 결재 복구");
   page.once("dialog", dialog => dialog.accept());
   await host.getByRole("button", { name: "결재 올리기" }).click();

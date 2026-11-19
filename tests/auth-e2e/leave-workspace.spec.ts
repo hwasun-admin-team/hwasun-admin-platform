@@ -6,7 +6,8 @@ import { mockDocuments } from "./document-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
 
 // Synthetic service only: real main -> account/project -> v2 repository -> UI.
-test("main keeps directory fields, monthly totals and one-click approval submission", async ({ page }) => {
+for (const contactSource of ["projection", "existing-directory"] as const) {
+test(`main keeps directory fields, monthly totals and one-click approval submission (${contactSource})`, async ({ page }) => {
   const docs = await mockDocuments(page, "developer");
   const accountReads: string[] = [];
   await page.route(`${educationOrigin}/rest/v1/rpc/portal_account_entry`, route => {
@@ -31,18 +32,34 @@ test("main keeps directory fields, monthly totals and one-click approval submiss
     approval: { stage: "legacy", viceApproverId: null, directorApproverId: null, author: null, vice: null, director: null },
   });
   const state: LeaveSnapshot = {
-    contractVersion: "leave-2", directoryApplicant: { ...applicant, jobTitle: "합성 명부 직위" }, projectId: projects.first, actorId: actors.a, initialized: true, canInitialize: false, canManage: false, canReview: false,
-    approvers: [{ userId: actors.b, displayName: "합성 부원장", stage: "vice" }, { userId: actors.n, displayName: "합성 원장", stage: "director" }], managerIds: [], profiles: [profile],
+    contractVersion: "leave-2", ...(contactSource === "projection" ? { directoryContact: "010-2222-2222" } : {}), directoryApplicant: { ...applicant, jobTitle: "합성 명부 직위" }, projectId: projects.first, actorId: actors.a, initialized: true, canInitialize: false, canManage: contactSource === "existing-directory", canReview: false,
+    approvers: [{ userId: actors.b, displayName: "합성 부원장", stage: "vice" }, { userId: actors.n, displayName: "합성 원장", stage: "director" }], managerIds: contactSource === "existing-directory" ? [actors.a] : [], profiles: [profile],
     grants: [{ id: grantId, userId: actors.a, periodStart: "2026-01-01", periodEnd: "2026-12-31", totalUnits: 60, openingUsage: [{ month: "2026-09", units: 8 }], note: "합성 출근율 및 기존 원장 대조", confirmedBy: actors.b, confirmedAt: stamp, revision: 1, basis: { asOf: "2026-11-01", attendance80: true, confirmedFullMonths: 10 } }],
     requests: [historical("82000000-0000-4000-8000-000000000001", "2026-10-12", 1, "used"), historical("82000000-0000-4000-8000-000000000002", "2026-11-20", 2, "approved")], events: [],
   };
   const reads: unknown[] = [], writes: { actor: string; project: string; operationId: string; command: LeaveCommand }[] = [], errors: string[] = [];
+  let directoryReads = 0;
+  await page.route(`${educationOrigin}/rest/v1/rpc/portal_staff_directory_read`, route => {
+    expect(contactSource).toBe("existing-directory");
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projects.first, p_expected_actor_id: actors.a });
+    directoryReads++;
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      contractVersion: "staff-directory-1", projectId: projects.first, actorId: actors.a,
+      staff: [{ id: grantId, revision: 1, accountUserId: actors.a, archivedAt: null, source: null, updatedAt: stamp, updatedBy: actors.a,
+        data: { employeeNumber: "SYNTHETIC-1", name: applicant.displayName, department: applicant.affiliation, position: "합성 명부 직위", hireDate: applicant.hiredOn,
+          email: "synthetic-directory@example.invalid", phone: "010-2222-2222", notes: "", status: "active" } }],
+    }) });
+  });
   const receipts = new Map<string, string>();
   page.on("pageerror", error => errors.push(error.message));
   await page.route(`${educationOrigin}/rest/v1/rpc/portal_leave_*`, async route => {
     const body = route.request().postDataJSON();
     const respond = (value: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
     if (body.p_expected_actor_id !== actors.a || body.p_project_id !== projects.first) return respond({ code: "42501" }, 403);
+    if (new URL(route.request().url()).pathname.endsWith("portal_leave_read_v4")) {
+      if (contactSource === "existing-directory") return respond({ code: "PGRST202" }, 404);
+      reads.push(body); return respond(structuredClone(state));
+    }
     if (new URL(route.request().url()).pathname.endsWith("portal_leave_read_v3")) { reads.push(body); return respond(structuredClone(state)); }
     expect(route.request().url()).toContain("portal_leave_command_v3");
     const command = structuredClone(body.p_command) as LeaveCommand;
@@ -73,15 +90,17 @@ test("main keeps directory fields, monthly totals and one-click approval submiss
   expect(reads).toEqual([]); expect(writes).toEqual([]);
   await goTo(page, "연차·복무");
   const workspace = page.locator("#leave-workspace");
-  await expect(workspace).toContainText("본인 기록 · 서버 권한 확인");
+  await expect(workspace).toContainText(contactSource === "existing-directory" ? "인사 담당자 · 서버 권한 확인" : "본인 기록 · 서버 권한 확인");
   await workspace.locator('[data-leave-action="new"]').click();
   const form = workspace.locator("#leave-request-form");
   await expect(form).toContainText(profile.displayName);
   await expect(form).toContainText("합성 명부 직위");
   await expect(form.locator('[name="displayName"], [name="hiredOn"]')).toHaveCount(0);
-  await expect(form.locator('[name="contact"]')).toHaveValue(profile.defaultContact);
+  await expect(form.locator('[name="contact"]')).toHaveValue("010-2222-2222");
+  await expect(form.locator('[data-sheet-applicant-signature]')).toHaveText(profile.displayName);
   await form.getByRole("radio", { name: "시차(0.125일)", exact: true }).check();
   await form.locator('[name="start"]').fill("2026-12-07");
+  await form.getByRole("button", { name: "＋ 날짜 추가", exact: true }).click();
   await form.locator('[name="end"]').fill("2026-12-08");
   await form.locator('[name="reason"]').fill("합성 개인 사유 — 통계 미노출");
   await form.locator('[name="contact"]').fill("010-1111-1111");
@@ -110,5 +129,7 @@ test("main keeps directory fields, monthly totals and one-click approval submiss
   await expect(table).not.toContainText("합성 개인 사유"); await expect(table).not.toContainText("010-1111-1111");
   expect(new Set(writes.map(row => row.operationId)).size).toBe(2);
   expect(accountReads.length).toBeGreaterThan(0);
+  expect(directoryReads).toBe(contactSource === "existing-directory" ? 1 : 0);
   expect(docs.portal.unexpected).toEqual([]); expect(docs.unexpected).toEqual([]); expect(errors).toEqual([]);
 });
+}

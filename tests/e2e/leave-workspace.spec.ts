@@ -166,7 +166,7 @@ test("cancelling navigation keeps the unsaved memory form intact", async ({ page
   await expect(reason).toHaveValue("보존할 합성 초안");
 });
 
-test("the default sheet calculates a range, preserves a manual day count, and opens its print page", async ({ page }) => {
+test("the default sheet starts with one day, adds an end date, and prints the selected hourly interval", async ({ page }) => {
   await page.goto("/?view=people-leave");
   const workspace = page.locator("#leave-workspace");
   const form = workspace.locator("[data-leave-sheet]");
@@ -174,19 +174,25 @@ test("the default sheet calculates a range, preserves a manual day count, and op
   await form.getByRole("radio", { name: "시차(0.125일)", exact: true }).check();
   // Friday through Monday covers two working dates.
   await form.locator('[name="start"]').fill("2030-04-05");
+  await expect(form.locator('[name="end"]')).toBeHidden();
+  await expect(form.locator('[name="requestedDays"]')).toHaveValue("0.125");
+  await form.getByRole("button", { name: "＋ 날짜 추가", exact: true }).click();
   await form.locator('[name="end"]').fill("2030-04-08");
   await expect(form.locator('[name="requestedDays"]')).toHaveValue("0.25");
-  await form.locator('[name="requestedDays"]').fill("0.375");
+  await form.locator('[name="sheetStartTime"]').selectOption("13:00");
+  await form.locator('[name="sheetEndTime"]').selectOption("15:00");
   await form.locator('[name="reason"]').fill("합성 인쇄 확인");
-  await expect(form.locator('[name="requestedDays"]')).toHaveValue("0.375");
+  await expect(form.locator('[name="requestedDays"]')).toHaveValue("0.5");
+  await expect(form.locator('[name="requestedDays"]')).toHaveAttribute("readonly", "");
   await expect(workspace.getByRole("button", { name: "결재 올리기" })).toBeDisabled();
   const opening = page.waitForEvent("popup");
   await workspace.getByRole("button", { name: "바로 인쇄" }).click();
   const popup = await opening;
   const sheet = popup.locator("[data-leave-sheet]");
-  await expect(sheet).toContainText("0.375");
+  await expect(sheet).toContainText("0.5");
+  await expect(sheet).toContainText("13:00 ~ 15:00");
   await expect(sheet).toContainText("합성 인쇄 확인");
-  await expect(sheet).toContainText("☑ 시차(0.125일)");
+  await expect(sheet).toContainText("☑ 반반차(0.25일)");
   await expect(sheet.locator(".leave-sheet-written")).not.toBeEmpty();
   await expect(sheet.locator("footer")).not.toContainText("신청인");
   await expect(sheet.locator("input,textarea,button")).toHaveCount(0);
