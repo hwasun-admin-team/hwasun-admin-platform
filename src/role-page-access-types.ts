@@ -14,8 +14,8 @@ export type RolePageAssignment = {
   accountRevision: number; extraPages: string[]; eligiblePages: string[]; operatorVersion?: string; extrasSource?: "legacy_v1";
 };
 export type RolePageAccessSnapshot = {
-  contractVersion: "role-page-2"; projectId: string; actorId: string; role: RolePageAccessRole; canManage: boolean; legacyWorkspace: boolean; revision: number;
-  allowedPages: string[]; mandatoryPages: string[]; roles?: RolePagePolicy[]; assignments?: RolePageAssignment[];
+  contractVersion: "role-page-3"; projectId: string; actorId: string; role: RolePageAccessRole; canManage: boolean; legacyWorkspace: boolean; revision: number;
+  allowedPages: string[]; personalPages: string[]; mandatoryPages: string[]; roles?: RolePagePolicy[]; assignments?: RolePageAssignment[];
 };
 type PersonPageChange = { userId: string; expectedRevision: number; expectedAccountRevision: number };
 export type RolePageAccessCommand =
@@ -23,7 +23,7 @@ export type RolePageAccessCommand =
   | ({type: "assignPageRole"; role: StaffPageRole | null} & PersonPageChange)
   | ({type: "savePersonPages"; extraPages: string[]; expectedOperatorVersion?: string} & PersonPageChange);
 export type RolePageAccessReceipt = {
-  contractVersion: "role-page-2"; projectId: string; actorId: string; requestId: string; revision: number; role: RolePageAccessRole;
+  contractVersion: "role-page-3"; projectId: string; actorId: string; requestId: string; revision: number; role: RolePageAccessRole;
 } & ({type: "saveRolePages"} | {type: "assignPageRole" | "savePersonPages"; userId: string});
 export type RolePageAccessState = {
   phase: "disconnected" | "loading" | "ready" | "denied" | "unavailable"; scope: OpsScope | null;

@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { findScreen } from "../src/administration-catalog";
-import { administrationMobileNavigation, administrationNavigation, administrationVisible, type AdministrationContext } from "../src/administration-shell";
+import { administrationMobileNavigation, administrationNavigation, administrationTabs, administrationVisible, type AdministrationContext } from "../src/administration-shell";
+import { personalSettingsPage } from "../src/personal-page-scope";
+import { type RolePageAccessSnapshot } from "../src/role-page-access-types";
 import { MeetingWorkspace } from "../src/meeting-workspace";
 import { EvaluationWorkspace } from "../src/evaluation-workspace";
 import { accessRouteAllowed, categoryForPage } from "../src/account-routing";
@@ -43,7 +45,7 @@ it("keeps selected shared-work pages within the account's role and category on d
   expect(accessRouteAllowed(staff, page, true)).toBe(false);
   const context: AdministrationContext = {
     role:"staff", staffFocus:"education", verified:true, developmentAccess:false, accountMode:"staff", accountPermissions:staff.permissions,
-    pagePolicy:{contractVersion:"role-page-2", projectId:staff.id, actorId:"97000000-0000-4000-8000-000000000003",
+    pagePolicy:{contractVersion:"role-page-3", personalPages:[], projectId:staff.id, actorId:"97000000-0000-4000-8000-000000000003",
       role:"staff", canManage:false, legacyWorkspace:false, revision:1, allowedPages:[screen.view], mandatoryPages:["home", "account", "profile", "help"]},
   };
   expect(administrationNavigation(page, context)).toContain("공통 업무");
@@ -68,4 +70,26 @@ it("provides read-only meeting and evaluation views without opening editors or e
     expect(view).not.toContain('id="evaluation-workspace"');
     expect(evaluation.view()).toContain('id="evaluation-workspace"');
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("opens an extra dashboard and permission page while preserving the original data and admin boundaries", () => {
+  const project = base("instructor"), manager = findScreen("settings-access")!, director = findScreen("dashboard-director")!;
+  const policy: RolePageAccessSnapshot = {
+    contractVersion:"role-page-3", projectId:project.id, actorId:"97000000-0000-4000-8000-000000000010",
+    role:"instructor", canManage:false, legacyWorkspace:false, revision:4,
+    mandatoryPages:["home","account","profile","help"], allowedPages:["dashboard-instructor",director.view,manager.view], personalPages:[director.view,manager.view],
+  };
+  const context: AdministrationContext = {role:"instructor", staffFocus:"education", accountMode:"instructor",
+    accountPermissions:project.permissions, verified:true, developmentAccess:false, pagePolicy:policy};
+  expect(accessRouteAllowed(project,manager.page)).toBe(false);
+  expect(administrationVisible(manager,context)).toBe(true);
+  expect(administrationVisible(director,context)).toBe(true);
+  expect(administrationNavigation(manager.page,context)).toContain('data-go="사용자·권한"');
+  expect(administrationTabs(director.page,context)).toContain('data-go="원장 대시보드"');
+  expect(administrationMobileNavigation(manager.page,context,[])).toContain('value="원장 대시보드"');
+  expect(personalSettingsPage(manager,policy,"<기관>")).toContain('&lt;기관&gt;');
+  expect(personalSettingsPage(manager,policy,"기관")).toContain('data-personal-view="settings-access"');
+  expect(personalSettingsPage(manager,policy,"기관")).not.toContain('id="role-page-access-workspace"');
+  expect(administrationVisible(manager,{...context,pagePolicy:{...policy,personalPages:[]}})).toBe(false);
+  expect(administrationVisible(manager,{...context,pagePolicy:{...policy,allowedPages:[]}})).toBe(false);
 });

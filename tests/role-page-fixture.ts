@@ -14,6 +14,7 @@ export type RolePageFixtureOptions = {
   revision?: number;
   allowedPages?: string[];
   legacyWorkspace?: boolean;
+  personalPages?: string[];
 };
 
 // Explicit synthetic baselines for the policy editor and the two-account tests.
@@ -34,8 +35,8 @@ export function eligibleFixturePages(account: AccessAccount): string[] {
     .map(screen => screen.view);
 }
 
-export function rolePageFixtureSnapshot({ actorId, projectId, role = "staff", canManage = false, revision = 0, allowedPages = fixtureRoleDefaults[role], legacyWorkspace = false }: RolePageFixtureOptions): RolePageAccessSnapshot {
-  return { contractVersion: "role-page-2", actorId, projectId, role, canManage, revision, legacyWorkspace, allowedPages: [...allowedPages],
+export function rolePageFixtureSnapshot({ actorId, projectId, role = "staff", canManage = false, revision = 0, allowedPages = fixtureRoleDefaults[role], legacyWorkspace = false, personalPages = [] }: RolePageFixtureOptions): RolePageAccessSnapshot {
+  return { contractVersion: "role-page-3", actorId, projectId, role, canManage, revision, legacyWorkspace, personalPages: [...personalPages], allowedPages: [...new Set([...allowedPages, ...personalPages])],
     mandatoryPages: ["home", "account", "profile", "help", ...(canManage ? ["settings-access"] : [])],
     ...(canManage ? { roles: fixturePageRoles.map(role => ({ role, allowedPages: null, defaultPages: [...fixtureRoleDefaults[role]] })), assignments: [] } : {}),
   };
@@ -45,7 +46,7 @@ export function rolePageFixtureSnapshot({ actorId, projectId, role = "staff", ca
  * Callers must first check the current actor's membership in projectId. */
 export async function replyRolePageRead(route: Route, scope: RolePageFixtureOptions): Promise<void> {
   const request = route.request();
-  expect(new URL(request.url()).pathname).toBe("/rest/v1/rpc/portal_role_page_read_v2");
+  expect(new URL(request.url()).pathname).toBe("/rest/v1/rpc/portal_role_page_read_v3");
   expect(request.method()).toBe("POST");
   expect(request.postDataJSON()).toEqual({ p_project_id: scope.projectId, p_expected_actor_id: scope.actorId });
   const token = request.headers().authorization?.replace(/^Bearer /i, "");

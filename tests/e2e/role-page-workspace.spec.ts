@@ -221,3 +221,35 @@ test("a director can revoke migrated additional pages while keeping the manager 
   const commands = await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls);
   expect(commands).toEqual([{ type: "savePersonPages", userId, expectedRevision: 2, expectedAccountRevision: 0, expectedOperatorVersion: version, extraPages: [] }]);
 });
+
+test("a role-excluded page leads to personal exceptions even when the role has no active member", async ({ page }) => {
+  await setup(page, true);
+  const person = "a3000000-0000-4000-8000-000000000001";
+  await page.evaluate(person => {
+    const f = (window as unknown as FixtureWindow).rolePageFixture;
+    f.state.snapshot!.assignments = [{ userId: person, displayName: "검증용 직원", role: "education", canAssign: true, canCustomize: true,
+      accountRevision: 1, source: "assigned", eligiblePages: ["dashboard-staff"], extraPages: [] }];
+    f.emit();
+  }, person);
+  await page.locator("#rp-role").selectOption("instructor");
+  await page.locator('[data-rp-section="unavailable"] summary').click();
+  await page.locator('[data-rp-customize-page="settings-access"]').click();
+  const select = page.locator("#rp-person");
+  await expect(select).toBeDisabled();
+  await expect(page.locator("#aa-panel-personal")).toContainText("이 역할에 추가 권한을 설정할 수 있는 활성 계정이 없습니다.");
+  await page.locator("#rp-all-people").click();
+  await select.selectOption(person);
+  const checkbox = page.locator('[data-rp-target-page="settings-access"] input');
+  await expect(checkbox).toBeFocused();
+  await expect(checkbox).not.toBeChecked();
+  await checkbox.check();
+  const program = page.locator('[data-rp-person-page="education-programs"]');
+  await expect(program).not.toBeChecked();
+  await expect(program).toBeEnabled();
+  await page.locator("#rp-target-save").click();
+  await expect(checkbox).toBeChecked();
+  await expect(checkbox.locator("..")).toContainText("개인 추가");
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls);
+  expect(calls).toEqual([{ type: "savePersonPages", userId: person, expectedRevision: 2, expectedAccountRevision: 1, extraPages: ["settings-access"] }]);
+  await expect(page.locator("#aa-panel-personal")).toContainText("자료 조회·수정·승인");
+});

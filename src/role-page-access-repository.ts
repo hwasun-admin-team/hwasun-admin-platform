@@ -21,7 +21,7 @@ export class SupabaseRolePageAccessRepository implements RolePageAccessRepositor
   dispose() { this.rpc.dispose(); }
   async read(input: OpsScope): Promise<RolePageAccessSnapshot> {
     const scope = checkedScope(input);
-    const raw = await this.rpc.call(scope.userId, scope.projectId, "portal_role_page_read_v2", { p_project_id: scope.projectId });
+    const raw = await this.rpc.call(scope.userId, scope.projectId, "portal_role_page_read_v3", { p_project_id: scope.projectId });
     try { return parseRolePageSnapshot(raw, scope); }
     catch { throw new AccountAccessError("unavailable", "현재 계정·기관의 페이지 설정 응답을 확인할 수 없습니다."); }
   }
@@ -32,7 +32,7 @@ export class SupabaseRolePageAccessRepository implements RolePageAccessRepositor
     let parsed: RolePageAccessCommand;
     try { parsed = parseRolePageCommand(command); }
     catch { throw new AccountAccessError("invalid", "저장할 역할·페이지·확인 버전을 확인해 주세요."); }
-    const raw = await this.rpc.call(scope.userId, scope.projectId, "portal_role_page_command_v2", { p_project_id: scope.projectId, p_request_id: id, p_command: parsed }, true);
+    const raw = await this.rpc.call(scope.userId, scope.projectId, "portal_role_page_command_v3", { p_project_id: scope.projectId, p_request_id: id, p_command: parsed }, true);
     try { return parseRolePageReceipt(raw, scope, id, parsed); }
     catch { throw new AccountAccessError("indeterminate", "저장 결과를 확인하지 못했습니다. 같은 요청으로 다시 확인해 주세요.", true); }
   }
