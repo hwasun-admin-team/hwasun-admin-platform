@@ -367,6 +367,7 @@ const documents = new DocumentWorkroom(cloud ? new SupabaseDocumentCloudReposito
   const draftScope = cloudMode && cloud?.userId && cloud.projectId && state.phase !== "denied" && (!connected || canReadJournal) ? `${cloud.userId}:${cloud.projectId}` : "nonpersonal-layout-preview";
   return { key: draftScope, preview: !verified,
     programs: verified ? state.snapshot!.programs : collaborationPreview || !cloudMode ? journalSourcePrograms().map((data, index) => ({ id: data.sourceId || `provided-${index}`, data })) : [],
+    canPrint: verified && accountAccess.state().phase === "ready" && accountAccess.state().actorId === cloud?.userId && !!accountAccess.state().entry?.projects.some(project=>project.id===cloud?.projectId && project.canManage),
     canManagePhotos: collaborationPreview || !cloudMode || verified && !!currentPermissions()?.documents.write && cloud?.role === "coordinator" };
 });
 const hrWorkspace = new HrWorkspace(cloud ? new SupabaseHrRepository(cloud.client) : null);
@@ -487,7 +488,7 @@ const peopleWorkspace = new PeopleWorkspace(people, operations, { lifecycle: peo
 const organizationWorkspace = new OrganizationWorkspace({ account: accountAccess, people, operations, lifecycle: peopleLifecycle });
 const mealsWorkspace = new MealsWorkspace(cloud ? new SupabaseFoundationRepository(cloud.client) : null,()=>({key:(authUserId||'anonymous')+':'+(connected&&cloud?cloud.projectId:'unconnected'),scope:connected&&cloud&&!cloud.accountAccess&&!isTeacherAccount()?{userId:cloud.userId,projectId:cloud.projectId}:null,canSave:!!currentPermissions()?.documents.write&&!isTeacherAccount(),people:currentPermissions()?.learners.read&&people.state().phase==='ready'?people.state().snapshot:null}));
 const operationsEvidence = cloud ? new SupabaseFoundationRepository(cloud.client) : null;
-const educationOperations = new EducationOperationsWorkspace(operations, { permissions: currentPermissions, engagement: () => {
+const educationOperations = new EducationOperationsWorkspace(operations, { permissions: currentPermissions, canManagePlan:()=>connected && accountAccess.state().phase==="ready" && accountAccess.state().actorId===cloud?.userId && !!accountAccess.state().entry?.projects.some(project=>project.id===cloud?.projectId&&project.canManage), engagement: () => {
   const directory = people.state(), ledger = operations.state();
   if (!currentPermissions()?.instructors.read || directory.phase !== "ready" || ledger.phase !== "ready" || !directory.snapshot || directory.snapshot.projectId !== ledger.snapshot?.projectId) return null;
   return new Map(directory.snapshot.assignments.map(link => [link.programId, directory.snapshot!.people.find(person => person.id === link.instructorId && person.kind === "instructor")?.data.engagementType ?? "unspecified"]));

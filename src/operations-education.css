@@ -229,3 +229,71 @@
 .ed-institution{text-align:center;margin:.8rem 0;}
 .ed-institution img{width:240px;max-width:70%;height:auto;object-fit:contain;}
 @media(max-width:550px){.ed-timetable .ed-time-head small{display:block;font-size:.8rem;overflow-wrap:normal;}.ed-confirm h3{font-size:1.35rem;}.ed-confirm table th,.ed-confirm table td{font-size:.9rem;}.ed-signature{gap:.7rem;}}
+
+/* Reduce room timetable subject names by three points. */
+.oe-room-timetable .oe-subject-line{font-size:calc(var(--oe-room-font,19pt) - 3pt);}
+@media print{body.oe-room-print .oe-weekly-program::after,body.oe-room-print .oe-subject-line{font-size:calc(var(--oe-room-font,19pt) - 3pt)!important;}}
+
+.ed-confirm .ed-signature{justify-content:center;text-align:center;}.ed-confirm .ed-addressee{text-align:right;}.ed-confirm .ed-institution{text-align:right;}.ed-confirm .ed-institution img{margin-left:auto;margin-right:0;}
+.operations-education .oe-weekly-table thead th{font-size:calc(clamp(7px,.65vw,12px) + 7pt);}
+@media print{.operations-education .oe-weekly-table thead th{font-size:15pt;}.operations-education .oe-weekly-table thead tr:first-child>th:not(.oe-weekly-period){font-size:18pt;}body.oe-room-print .oe-weekly-table thead th{font-size:13pt;}}
+
+/* Each weekday contains fixed classroom columns across all time bands. */
+.ed-programs.ed-timetable.ed-room-grid{display:block;overflow-x:auto;border:1px solid #bccfc7;border-radius:6px;max-height:none;}
+.ed-room-grid table{width:100%;min-width:1080px;table-layout:fixed;border-collapse:collapse;}
+.ed-room-grid th,.ed-room-grid td{border:1px solid #ccd9d3;padding:3px;text-align:center;vertical-align:middle;}
+.ed-room-grid thead th{background:#e7f0ec;font-size:.9rem;padding:.5rem .15rem;}
+.ed-room-grid thead th:first-child[rowspan]{width:78px;}
+.ed-room-grid .ed-room-heading{font-size:.75rem;white-space:nowrap;}
+.ed-room-grid .ed-room-heading.ed-room-1{background:#f7dfdd;}.ed-room-grid .ed-room-heading.ed-room-2{background:#dcf0f8;}.ed-room-grid .ed-room-heading.ed-room-3{background:#fff0bc;}
+.ed-room-grid .ed-time-head{display:table-cell;width:78px;}.ed-room-grid .ed-time-head>*{display:block;margin:.3rem 0;}
+.ed-room-grid .ed-course-cell{height:112px;}.ed-room-grid button{min-height:100px;margin:0;padding:.4rem .15rem;}
+.ed-room-grid button strong{display:block;font-size:.85rem;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere;}
+.ed-room-grid .ed-empty{color:#81948d;}.ed-room-grid .ed-room-shared button{min-height:70px;background:#fff0bc;}
+@media(max-width:550px){.ed-room-grid table{min-width:1080px;}.ed-room-grid button strong{font-size:.85rem;}.ed-room-grid button span{font-size:1rem;}}
+/* Full-cell course choices with readable, unbroken Korean words. */
+.ed-room-grid table{min-width:1680px;}
+.ed-room-grid td.ed-course-cell{padding:0;height:124px;}
+.ed-room-grid .ed-course-cell>button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.45rem;width:100%;height:124px;min-height:124px;box-sizing:border-box;border:0;border-radius:0;margin:0;padding:.6rem .35rem;}
+.ed-room-grid .ed-course-cell>button strong{font-size:.9rem;line-height:1.55;word-break:keep-all;overflow-wrap:normal;white-space:normal;}
+.ed-room-grid .ed-course-cell>button:focus-visible{outline:3px solid #176c5b;outline-offset:-3px;}
+.ed-room-grid .ed-course-cell>button[aria-checked=true]{box-shadow:inset 0 0 0 3px #176c5b;}
+.ed-room-grid .ed-room-shared{position:relative;background:#fff0bc;}
+.ed-room-grid .ed-room-shared>small{position:absolute;bottom:.4rem;left:0;right:0;pointer-events:none;}
+.ed-room-grid .ed-room-shared>button{height:124px;min-height:124px;padding-bottom:1.8rem;}
+@media(max-width:550px){.ed-room-grid table{min-width:1680px;}.ed-room-grid .ed-course-cell>button strong{font-size:.9rem;}}
+
+/* High contrast classroom selection grid. */
+.ed-room-grid th,.ed-room-grid td{border:1.5px solid #71817b;}
+.ed-room-grid thead tr:first-child th{border-bottom:2px solid #425b50;color:#000;font-weight:800;font-size:1rem;}
+.ed-room-grid .ed-course-cell>button,.ed-room-grid .ed-course-cell>button strong{color:#000;font-weight:800;text-align:center;}
+.ed-room-grid .ed-course-cell>button strong{width:100%;}
+.ed-room-grid .ed-time-head,.ed-room-grid .ed-time-head strong,.ed-room-grid .ed-time-head span,.ed-room-grid .ed-time-head small{color:#000;font-weight:800;opacity:1;}
+.ed-room-grid .ed-time-head small{font-size:.9rem;line-height:1.65;font-variant-numeric:tabular-nums;}
+.ed-room-grid .ed-room-heading{color:#000;font-weight:750;}
+
+/* Smaller classroom labels in the whole B4 timetable only. */
+.operations-education .oe-weekly-table thead tr:nth-child(2)>th{font-size:calc(clamp(7px,.65vw,12px) + 4pt);}
+@media print{body:not(.oe-room-print) .operations-education .oe-weekly-table thead tr:nth-child(2)>th{font-size:12pt;}}
+/* Fit all five days on a wide page while preserving readable mobile columns. */
+.ed-room-grid th,.ed-room-grid td{border:1.5px solid #455c52;}
+.ed-room-grid thead tr:first-child th{border-right:2px solid #304c3f;}
+.ed-room-grid .ed-room-heading:nth-child(3n){border-right:2px solid #304c3f;}
+.ed-room-grid tbody tr>td:nth-of-type(3n){border-right:2px solid #304c3f;}
+.ed-room-grid tbody tr+tr>*{border-top:2px solid #304c3f;}
+@media(min-width:1200px){
+ .ed-programs.ed-timetable.ed-room-grid{overflow-x:visible;}
+ .ed-room-grid table{min-width:0;width:100%;}
+ .ed-room-grid thead th:first-child[rowspan],.ed-room-grid .ed-time-head{width:64px;}
+ .ed-room-grid th,.ed-room-grid td{padding:2px 0;}
+ .ed-room-grid .ed-room-heading{font-size:.65rem;letter-spacing:-.04em;padding:.45rem 0;}
+ .ed-room-grid .ed-course-cell>button{padding:.45rem 1px;height:132px;min-height:132px;}
+ .ed-room-grid td.ed-course-cell{height:132px;}
+ .ed-room-grid .ed-course-cell>button strong{font-size:clamp(11px,.92vw,13px);line-height:1.55;letter-spacing:-.035em;}
+ .ed-room-grid .ed-time-head small{font-size:.8rem;}
+ .ed-room-grid .ed-room-shared>button{padding-bottom:1.8rem;}
+}
+/* Use the same heavy boundary on every classroom, time and empty cell. */
+#operations-education .ed-room-grid table,
+#operations-education .ed-room-grid table th,
+#operations-education .ed-room-grid table td{border:2px solid #263f34;}
