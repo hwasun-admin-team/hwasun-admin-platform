@@ -327,6 +327,7 @@ test("PostgreSQL 17 account linking, scoped legacy APIs, unchanged People CAS, a
   await accountScenarios(context);
   await verifiedSignupRaces(context);
   await rolePageRaces(context);
+  await personalPageRaces(context);
  } finally {
   for (const child of children) if (child !== guard.child && child.exitCode === null) child.kill("SIGTERM");
   if (createdDatabase) await run(`drop database if exists ${database} with (force);`, "postgres");
@@ -504,4 +505,53 @@ async function rolePageRaces(context) {
   assert.equal(restricted.revision,2); assert.equal(restricted.canManage,false);
   assert.equal("roles" in restricted,false);
   context.diagnostic("Verified concurrent role-page saves, same-request retry, conflict, rollback and administrator revocation using independent PostgreSQL sessions.");
+}
+
+async function personalPageRaces(context) {
+  // Upgrade the policy already modified by the two real V1 sessions above.
+  const source=migration("personal_page_permissions");
+  await run(source,database,runner);
+  await run(`update public.portal_foundation_operators set can_approve=true where project_id='${project}' and user_id='${owner}'`);
+  const readPages=user=>run(auth(user)+`select public.portal_role_page_read_v2('${project}','${user}');`).then(json);
+  const upgraded=await readPages(owner);
+  assert.equal(upgraded.roles.length,8);
+  assert.equal(upgraded.revision,2);
+  assert.deepEqual(upgraded.roles.find(row=>row.role==="staff").allowedPages,["education-programs"]);
+  assert.deepEqual(upgraded.roles.find(row=>row.role==="education").allowedPages,[]);
+
+  const target=randomUUID(), permissions=none();
+  permissions.programs.read=true;
+  permissions.inventory.read=true;
+  await run(`insert into auth.users(id,email,email_confirmed_at) values('${target}','synthetic-pages@example.invalid',now())`);
+  await accessExecute({type:"saveAccount",userId:target,expectedRevision:0,name:"Synthetic pages",kind:"staff",status:"active",instructorId:null,permissions});
+  const request=randomUUID();
+  const add={type:"savePersonPages",userId:target,extraPages:["operations-inventory"],expectedRevision:2,expectedAccountRevision:1};
+  const change=(body,id) => `select public.portal_role_page_command_v2('${project}','${owner}','${id}',${q(JSON.stringify(body))}::jsonb);`;
+  const hold=psql(undefined);
+  hold.child.stdin.write(auth(owner)+"begin;"+change(add,request)+"select 'EXTRA_SAVE_READY';\n");
+  await ready(hold,"EXTRA_SAVE_READY");
+  const replayApp="extra-retry-"+suffix, staleApp="extra-stale-"+suffix;
+  const replay=psql(auth(owner,replayApp)+change(add,request));
+  const stale=psql(auth(owner,staleApp)+change({...add,extraPages:[]},randomUUID()));
+  await Promise.all([waitLock(replayApp,replay),waitLock(staleApp,stale)]);
+  hold.child.stdin.end("commit;\n");
+  const [winner,retried,conflict]=await Promise.all([hold.done,replay.done,stale.done]);
+  assert.equal(winner.code,0,winner.error);
+  assert.equal(retried.code,0,retried.error);
+  assert.deepEqual(json(retried.output),json(winner.output));
+  assert.equal(conflict.code,3,conflict.output);
+  assert.match(conflict.error,/40001/);
+  const first=await readPages(target);
+  assert.deepEqual([...first.allowedPages].sort(),["education-programs","operations-inventory"]);
+  const revoking=psql(undefined), waiterApp="extra-read-"+suffix;
+  revoking.child.stdin.write(auth(owner)+"begin;"+change({...add,extraPages:[],expectedRevision:3},randomUUID())+"select 'EXTRA_REVOKE_READY';\n");
+  await ready(revoking,"EXTRA_REVOKE_READY");
+  const reading=psql(auth(target,waiterApp)+`select public.portal_role_page_read_v2('${project}','${target}');`);
+  await waitLock(waiterApp,reading);
+  revoking.child.stdin.end("commit;\n");
+  const [revoked,after]=await Promise.all([revoking.done,reading.done]);
+  assert.equal(revoked.code,0,revoked.error);
+  assert.equal(after.code,0,after.error);
+  assert.deepEqual(json(after.output).allowedPages,["education-programs"]);
+  context.diagnostic("Verified personal pages preserve V1 policies, concurrent write isolation, idempotent retries and immediate revocation.");
 }

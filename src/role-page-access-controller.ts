@@ -84,13 +84,19 @@ export class RolePageAccessController implements RolePageAccessPort {
       if (!prior) {
         if (!snapshot?.canManage || this.value.phase !== "ready") return false;
         if (command.expectedRevision !== snapshot.revision) throw new AccountAccessError("conflict", "페이지 설정이 변경되었습니다. 다시 조회해 주세요.");
-        if (command.type === "assignPageRole") {
+        if (command.type !== "saveRolePages") {
           const userId = command.userId, person = snapshot.assignments?.find(row => row.userId === userId);
-          if (!person?.canAssign || person.accountRevision !== command.expectedAccountRevision) throw new AccountAccessError("conflict", "직원의 현재 계정과 역할을 다시 조회해 주세요.");
+          if (!person || !(command.type === "assignPageRole" ? person.canAssign : person.canCustomize) || person.accountRevision !== command.expectedAccountRevision) throw new AccountAccessError("conflict", "대상 계정의 현재 역할과 권한을 다시 조회해 주세요.");
+          if (command.type === "savePersonPages" && person.operatorVersion !== command.expectedOperatorVersion) {
+            throw new AccountAccessError("conflict", "운영자 권한이 변경되었습니다. 다시 조회해 주세요.");
+          }
+          if (command.type === "savePersonPages" && command.extraPages.some(page => !person.eligiblePages.includes(page))) {
+            throw new AccountAccessError("invalid", "이 계정의 업무 권한에 포함된 페이지만 추가할 수 있습니다.");
+          }
         }
       }
     } catch (error) {
-      this.value.mutationOutcome = prior ? "uncertain" : error instanceof AccountAccessError ? "conflict" : "invalid";
+      this.value.mutationOutcome = prior ? "uncertain" : error instanceof AccountAccessError && error.code === "conflict" ? "conflict" : "invalid";
       this.value.message = prior ? "미확인 저장은 원래 요청으로 다시 확인해 주세요." : error instanceof AccountAccessError ? error.message : "저장할 역할과 페이지를 확인해 주세요.";
       this.emit(); return false;
     }
@@ -107,7 +113,7 @@ export class RolePageAccessController implements RolePageAccessPort {
       const fresh = await repository.read(scope);
       if (token !== this.generation) return false;
       this.accept(fresh);
-      this.value.message = "저장한 역할과 페이지 설정을 확인했습니다.";
+      this.value.message = command.type === "savePersonPages" ? "개인 추가 권한을 저장했습니다." : "저장한 역할과 페이지 설정을 확인했습니다.";
       return true;
     } catch (error) {
       if (token !== this.generation) return false;

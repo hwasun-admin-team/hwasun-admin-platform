@@ -140,3 +140,9 @@
 .rp-more { margin-top: 1rem; border-top: 1px solid #d7e5df; }
 .rp-more > summary { padding: .65rem 0; font-weight: 600; cursor: pointer; }
 .rp-more input:disabled + span { color: #536a66; }
+.rp-editor [data-rp-common] { margin: 1.2rem 0; }
+.rp-editor [data-rp-common] h3 { margin: 0 0 .6rem; }
+.rp-editor .rp-extra-selected input[type=checkbox] { accent-color: #7042a3; }
+.rp-editor .rp-extra-selected small { color: #62338e; font-weight: 700; }
+.rp-editor [data-rp-person-page]:disabled + span { color: #526760; }
+.rp-heading label, .rp-heading select { max-width: 100%; }

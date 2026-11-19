@@ -80,12 +80,12 @@ async function mock(
       return ok(session(active));
     }
     if (path === "/auth/v1/user") return ok(user(active));
-    if (path === "/rest/v1/rpc/portal_role_page_read") {
+    if (path === "/rest/v1/rpc/portal_role_page_read_v2") {
       const projectId = route.request().postDataJSON().p_project_id;
       if (active === "n" || !Object.values(projects[active]).includes(projectId)) {
         return ok({ code: "42501", message: "Project membership required" }, 403);
       }
-      return replyRolePageRead(route, { actorId: ids[active], projectId });
+      return replyRolePageRead(route, { actorId: ids[active], projectId, allowedPages: ["tasks", "roadmap", "feedback", "handoff", "dashboard-staff", "dashboard-director", "dashboard-instructor"], legacyWorkspace: true });
     }
     if (path === "/rest/v1/rpc/portal_account_entry") {
       const body = route.request().postDataJSON();
@@ -1236,8 +1236,8 @@ test('verified coordinator loads checked account management for its current proj
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ id: projectId, name: 'SCOPED_OPERATOR_PROJECT' }]) });
   });
   await page.route(`${origin}/rest/v1/portal_tasks*`, route => route.fulfill({ contentType: 'application/json', body: '[]' }));
-  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read`, route =>
-    replyRolePageRead(route, { actorId: ids.a, projectId, role: "operator", canManage: true }));
+  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v2`, route =>
+    replyRolePageRead(route, { actorId: ids.a, projectId, role: "operator", canManage: true, legacyWorkspace: true }));
   // Foundation operator status is independently checked, not inferred from a legacy role.
   await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
     expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_include_signups: true });
@@ -1307,16 +1307,20 @@ test("screen navigation input survives an authenticated project refresh without 
   await chooseProject(page, projects.a.one);
   await goTo(page, '작업 보드');
   await expect(page.getByRole('heading', {name:'a-one 전용 작업'})).toBeVisible();
-  await revealAccount(page);
-  await expect(page.locator('#ae-refresh')).toBeEnabled();
+  await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === "/rest/v1/rpc/portal_role_page_read_v2" && response.ok()),
+    revealAccount(page),
+  ]);
+  await expect(page.locator("#reload-data")).toBeEnabled();
+  await expect(page.locator("#ae-refresh")).toBeEnabled();
   let release: (() => void) | undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let releaseAccount: (() => void) | undefined;
   const accountGate = new Promise<void>(resolve => { releaseAccount = resolve; });
   let held = false;
   let accountHeld = false;
-  await page.route(`${origin}/rest/v1/portal_tasks**`, async route => {
-    expect(new URL(route.request().url()).searchParams.get('project_id')).toBe(`eq.${projects.a.one}`);
+  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v2`, async route => {
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projects.a.one, p_expected_actor_id: ids.a });
     held = true;
     await gate;
     await route.fallback();

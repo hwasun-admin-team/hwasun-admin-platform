@@ -137,10 +137,15 @@ export class MeetingWorkspace {
   private attachments() {
     return this.files.get(this.selected) || [];
   }
-  view() {
+  view(readOnly = false) {
     const scope = this.getScope();
     if (this.scope && this.scope !== scope) this.clear();
     this.scope = scope;
+    if (readOnly) {
+      return `<section class="mw-card" aria-label="회의 관리"><h1>회의 관리</h1><p>조회 전용 · 현재 창의 회의록 양식과 작성 내용을 확인합니다.</p>${this.records.map(record =>
+        `<details><summary>${esc(record.date)} · ${record.round}차 ${esc(record.purpose)}</summary><p>${esc(record.time)} · ${esc(record.place)}</p><ul>${record.agendas.map(agenda => `<li><strong>${esc(agenda.title)}</strong><p>${esc(agenda.content)}</p><p>${esc(agenda.decision)}</p></li>`).join("")}</ul><p>${esc(record.notes)}</p></details>`
+      ).join("")}</section>`;
+    }
     return '<section id="meeting-workspace"></section>';
   }
   mount(root: HTMLElement) {
