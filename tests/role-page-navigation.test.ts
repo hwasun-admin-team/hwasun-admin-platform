@@ -1,13 +1,13 @@
 import { expect, it } from "vitest";
 import { findScreen } from "../src/administration-catalog";
 import { administrationMobileNavigation, administrationNavigation, administrationTabs, administrationVisible, type AdministrationContext } from "../src/administration-shell";
-import { policyShowsPage, rolePageView, sharedTablesForPage } from "../src/role-page-navigation";
+import { personallyGrantedPage, policyShowsPage, rolePageView, sharedTablesForPage } from "../src/role-page-navigation";
 import type { RolePageAccessSnapshot } from "../src/role-page-access-types";
 import { pageFromUrl } from "../src/workspace-route";
 
 const scope: RolePageAccessSnapshot = {
-  contractVersion: "role-page-2", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
-  role: "education", canManage: false, legacyWorkspace: false, revision: 1, mandatoryPages: ["home", "account", "profile", "help"], allowedPages: ["education-programs"],
+  contractVersion: "role-page-3", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
+  role: "education", canManage: false, legacyWorkspace: false, personalPages: [], revision: 1, mandatoryPages: ["home", "account", "profile", "help"], allowedPages: ["education-programs"],
 };
 const context: AdministrationContext = { role: "staff", staffFocus: "education", verified: true, developmentAccess: true, pagePolicy: scope };
 
@@ -56,4 +56,19 @@ it("selects only the rows used by an allowed collaboration view", () => {
   expect(sharedTablesForPage(formerOperator, "내 계정")).toEqual([]);
   expect(sharedTablesForPage(formerOperator, "작업 보드")).toEqual([]);
   expect(sharedTablesForPage({...scope, legacyWorkspace: true}, "제안·검수")).toEqual([]);
+});
+
+it("opens only the current actor's explicit canonical page and does not treat role flags or other accounts as their own grants", () => {
+  const page = findScreen("finance-budgets")!.page;
+  const delegated = {...scope, allowedPages: ["finance-budgets"], personalPages: ["finance-budgets"]};
+  expect(personallyGrantedPage(delegated, page)).toBe(true);
+  expect(personallyGrantedPage(delegated, "관리 업무실")).toBe(false);
+  expect(personallyGrantedPage({...delegated, allowedPages: []}, page)).toBe(false);
+  const adminViewingOther = { ...delegated, personalPages: [], legacyWorkspace:true, canManage:true, assignments: [{
+    userId:"30000000-0000-4000-8000-000000000003",displayName:"동료",role:"staff" as const,source:"default" as const,
+    canAssign:true,canCustomize:true,accountRevision:2,eligiblePages:[],extraPages:["finance-budgets"]
+  }] };
+  expect(personallyGrantedPage(adminViewingOther, page)).toBe(false);
+  expect(personallyGrantedPage(null, page)).toBe(false);
+  expect(personallyGrantedPage(undefined, page)).toBe(false);
 });

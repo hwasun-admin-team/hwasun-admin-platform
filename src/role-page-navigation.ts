@@ -15,6 +15,12 @@ export function rolePageView(page: string): string | null {
   return findScreen(page)?.view ?? null;
 }
 
+/** Only an explicit grant in the verified actor snapshot can open a personal page exception. */
+export function personallyGrantedPage(snapshot: RolePageAccessSnapshot | null | undefined, page: string): boolean {
+  const view = rolePageView(page);
+  return !!snapshot && view !== null && snapshot.allowedPages.includes(view) && snapshot.personalPages.includes(view);
+}
+
 /** No signed-in project uses an unsigned preview role to resolve these settings. */
 export function policyShowsPage(snapshot: RolePageAccessSnapshot | null | undefined, page: string): boolean {
   if (snapshot === undefined) return true;

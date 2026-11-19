@@ -74,7 +74,7 @@ import { ownerDashboard, feedbackDescription } from "./owner-dashboard";
 import { OpinionDrafts } from "./opinion-drafts";
 import { emptyTaskFilters, filterTasks } from "./task-filter";
 import { TaskDrafts } from "./task-drafts";
-import { policyShowsPage, sharedTablesForPage } from "./role-page-navigation";
+import { personallyGrantedPage, policyShowsPage, sharedTablesForPage } from "./role-page-navigation";
 import { RolePageAccessController } from "./role-page-access-controller";
 import { SupabaseRolePageAccessRepository } from "./role-page-access-repository";
 import { RolePageAccessWorkspace } from "./role-page-access-workspace";
@@ -98,10 +98,11 @@ import { workstreamView, bindWorkstreams } from "./workstream-ui";
 import "./style.css";
 import "./administration.css";
 import { administrationDashboard } from "./administration-home";
+import { personalSettingsPage, pageDataRequirement } from "./personal-page-scope";
 import { administrationScreen, bindAdministrationScreen } from "./administration-screen";
 import { catalog, findScreen, groupForPage } from "./administration-catalog";
 import { administrationNavigation, administrationTopbar, administrationTabs,
-  administrationBreadcrumb, administrationMobileNavigation, administrationVisible,
+  administrationBreadcrumb, administrationMobileNavigation, administrationVisible, administrationBusinessVisible,
   administrationAccessNotice, bindAdministrationShell, businessHomePages,
   businessRoleNames, roleForDashboard, type AdministrationContext } from "./administration-shell";
 import type { BusinessRole, StaffFocus } from "./business-access";
@@ -405,10 +406,18 @@ function canOpenPage(page: string) {
 }
 function withinBusinessScope(page: string): boolean {
   if (!cloud || !connected) return true;
+  const policy = currentPagePolicy();
+  if (personallyGrantedPage(policy, page)) {
+    if ((isManagementPage(page) || isOrganizationPage(page)) && !policy?.canManage) return false;
+    if (cloud.accountAccess?.permissions.documents.read) {
+      if (page === "공유자료") return true;
+      if (page === "기안하기" && cloud.accountAccess.mode === "staff" && policy?.role !== "volunteer" && !cloud.approvedVolunteer) return true;
+    }
+  }
   if (cloud.accountAccess) return accessRouteAllowed(cloud.accountAccess, page, cloud.approvedVolunteer || currentPagePolicy()?.role === "volunteer");
   if (isManagementPage(page) || isOrganizationPage(page)) return cloud.role === "coordinator";
   const screen = findScreen(page);
-  return !screen || !cloud.businessAccess || administrationVisible(screen, administrationContext());
+  return !screen || !cloud.businessAccess || administrationBusinessVisible(screen, administrationContext());
 }
 const accountAccess = new AccountAccessController(cloud ? new SupabaseAccountAccessRepository(cloud.client) : null);
 const accountEntryWorkspace = new AccountEntryWorkspace(accountAccess, () => cloud?.userId && cloud.userId === accountAccess.state().actorId ? cloud.signupProfile : null);
@@ -450,9 +459,9 @@ const officialDraftWorkspace = new OfficialDraftWorkspace(cloud ? new SupabaseOf
   const client = cloud.client;
   const [account, directory] = await Promise.allSettled([
     client.auth.getUser(),
-    new SupabaseStaffDirectoryRepository(client).read(scope),
+    cloud.accountAccess ? Promise.resolve(null) : new SupabaseStaffDirectoryRepository(client).read(scope),
   ]);
-  const staff = directory.status === "fulfilled" ? directory.value.staff
+  const staff = directory.status === "fulfilled" && directory.value ? directory.value.staff
     .filter(row => !row.archivedAt && row.data.status !== "inactive")
     .map(row => ({ id: row.id, name: row.data.name, position: row.data.position })) : [];
   const user = account.status === "fulfilled" ? account.value.data.user : null;
@@ -630,7 +639,8 @@ const needsDraftDirectoryContext = () => tab === "상담·지원" && connected &
 const needsEvaluationData = () => tab === "만족도·모니터링" && connected && !!cloud &&
   (!cloud.accountAccess || withinBusinessScope(tab) && cloud.accountAccess.permissions.documents.write && cloud.accountAccess.permissions.programs.read) && canOpenPage(tab);
 const isTeacherAccount = () => cloud?.accountAccess?.mode === "instructor";
-const isManagedDocumentPage = () => !!cloud?.accountAccess && (tab === foundationPage || isDocumentPage(tab));
+const isManagedDocumentPage = () => !!cloud?.accountAccess && (tab === foundationPage || isDocumentPage(tab) ||
+  tab === "공유자료" && personallyGrantedPage(currentPagePolicy(), tab) && cloud.accountAccess.permissions.documents.read);
 const isTeacherProgramsPage = () => isTeacherAccount() && !["내 계정", "계정 생성", "프로젝트 권한 안내"].includes(tab) && !isManagedDocumentPage() && accessRouteAllowed(cloud!.accountAccess!, tab);
 const isOperationsPage = (page = tab) => !isTeacherAccount() && (!cloud?.accountAccess || withinBusinessScope(page)) && (isPeoplePage(page) || isOperationsEducation(page) || page === "구매·물품");
 function operatingPageView() {
@@ -717,8 +727,12 @@ new MutationObserver(records => {
     if (node instanceof HTMLElement && node.isConnected) pruneRestrictedLinks(node);
 }).observe(app, { childList: true, subtree: true });
 
+function pageOnlyGrant(page: string): boolean {
+  return connected && personallyGrantedPage(currentPagePolicy(), page) && !withinBusinessScope(page);
+}
+
 function policySignature(policy: RolePageAccessSnapshot | null | undefined): string {
-  return policy ? JSON.stringify([policy.projectId, policy.actorId, policy.role, policy.canManage, policy.legacyWorkspace, policy.allowedPages, policy.mandatoryPages]) : "";
+  return policy ? JSON.stringify([policy.projectId, policy.actorId, policy.role, policy.canManage, policy.legacyWorkspace, policy.allowedPages, policy.mandatoryPages, policy.personalPages]) : "";
 }
 
 function syncVerifiedPagePolicy() {
@@ -815,10 +829,26 @@ function administrationContext(): AdministrationContext {
     ...(cloud?.accountAccess ? { accountMode: cloud.accountAccess.mode as "staff" | "instructor", accountPermissions: cloud.accountAccess.permissions, approvedVolunteer: cloud.approvedVolunteer } : {}),
   };
 }
+function personalPageContent(page: string, policy: RolePageAccessSnapshot, context: AdministrationContext): string {
+  const screen = findScreen(page) ?? (isManagementPage(page) ? findScreen("settings-access") : undefined);
+  if (!screen) return pageRestrictionNotice();
+  if (screen.view === "settings-access" || screen.view === "settings-basics") {
+    const institution = cloud?.projects.find(project => project.id === policy.projectId)?.name || cloud?.accountAccess?.label || "현재 기관";
+    return personalSettingsPage(screen, policy, institution);
+  }
+  const role = roleForDashboard(page);
+  if (role) return administrationDashboard(role, { staffFocus: context.staffFocus, preview: false, authenticated: true, connected: true,
+    pageVisible: destination => canOpenPage(destination) && withinBusinessScope(destination), operations: null, canReadAttendance: false, showInventoryScan: false, personalView: true });
+  if (screen.view === "operations-meetings") return meetingWorkspace.view(true);
+  if (screen.view === "evaluation-feedback") return evaluationWorkspace.view(true);
+  return administrationScreen(screen.page, pageDataRequirement(screen))!;
+}
+
 function administrationPageView(context: AdministrationContext): string | null {
   if (requiresObserver(cloudMode, authUserId, connected, authInitializing) && !isAccountEntryPage(tab)) return pendingObserverView(loadingData || authInitializing);
   const policy = currentPagePolicy();
   if (connected && !canOpenPage(tab)) return pageRestrictionNotice();
+  if (policy && pageOnlyGrant(tab)) return personalPageContent(tab, policy, context);
   const managed = cloud?.accountAccess;
   if (managed && connected && ["내정보", "도움말"].includes(tab) && canOpenPage(tab)) {
     return tab === "내정보" ? `<section class="card"><h1>내정보</h1><p>${escape(ownAccountLabel(cloud!.userId, cloud!.userEmail))}</p><button data-go="내 계정">내 계정 · 기관 연결 확인</button></section>`
@@ -831,8 +861,9 @@ function administrationPageView(context: AdministrationContext): string | null {
   if (connected && managed) {
     if (!withinBusinessScope(tab)) return administrationAccessNotice(context);
     if (["내 계정", "계정 생성"].includes(tab)) return null;
-    if (isManagedDocumentPage()) return `<section><h1>권한으로 연결된 업무 자료</h1><p>배정과 열람 권한이 있는 보호자료만 표시합니다. 부분권한 계정의 자료 편집·업로드는 현재 제공하지 않습니다.</p>${foundationLibrary.view()}</section>`;
+    if (isManagedDocumentPage()) return `<section><h1>${tab === "공유자료" ? "공유자료" : "권한으로 연결된 업무 자료"}</h1><p>배정과 열람 권한이 있는 보호자료만 표시합니다. 부분권한 계정의 자료 편집·업로드는 현재 제공하지 않습니다.</p>${foundationLibrary.view()}</section>`;
     if (isTeacherProgramsPage()) return teacherProgramsWorkspace.view(managed.id);
+    if (tab === "기안하기") return officialDraftWorkspace.view();
     if (isCommonDocumentPage(tab)) {
       if (tab === "회의 관리") return meetingWorkspace.view(!managed.permissions.documents.write);
       if (tab === "만족도·모니터링") return evaluationWorkspace.view(!managed.permissions.documents.write);
@@ -954,7 +985,7 @@ function render() {
     : context.verified ? "업무 화면 · 집계와 업무 처리는 연결 상태에 따라 제공됩니다." : "업무 화면 미리보기 · 원장·직원·외부강사 화면 구성을 확인할 수 있습니다. 계정 권한은 바뀌지 않습니다.";
   const account = cloudMode ? accountNavigation() : `<nav class="account-nav" aria-label="계정 메뉴"><span class="account-state">화면 미리보기</span><a href="?view=account" data-go="내 계정">내 계정</a>${developmentPage ? `<label>체험 이름<select id="identity">${["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map(value => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value)}</option>`).join("")}</select></label>` : ""}</nav>`;
   const content = observer && !isAccountEntryPage(tab) ? pendingObserverView(loadingData || authInitializing) : administrationPageView(context) ?? operatingPageView() ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "기초자료 연결": foundationDataView, "학사일정": scheduleWorkspaceView, "월중행사표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
-  const foundationContext = observer || blockedPage || !canOpenPage(foundationPage) ? "" : foundationContextView(tab);
+  const foundationContext = observer || blockedPage || pageOnlyGrant(tab) || !canOpenPage(foundationPage) ? "" : foundationContextView(tab);
   const pageContent = tab === "구매·물품" ? content + foundationContext : foundationContext + content;
   app.classList.remove("admin-menu-open");
   app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${observer ? pendingObserverTopbar(account) : administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${observer ? pendingObserverNavigation() : administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${observer ? '<div class="admin-breadcrumb"><strong>승인 전 관찰 · 내 계정</strong></div>' : administrationBreadcrumb(tab, context)}<div class="demo-banner admin-environment-note">${banner}</div>${observer ? "" : administrationMobileNavigation(tab, context, workspacePages)}${!observer && cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(notice)}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${observer || cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!observer && !findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${pageContent}</main><footer class="admin-footer">화순장애인평생교육원 · HEDU<br>업무 권한과 개발 참여 권한을 구분합니다.${observer ? "" : releaseInspectorView()}</footer></div></div>`;
@@ -1207,7 +1238,7 @@ async function loadProjectState(generation: number): Promise<State> {
     else await rolePages.connect(scope);
     const policy = rolePages.state().snapshot;
     if (generation !== viewGeneration || policy?.actorId !== scope.userId || policy.projectId !== scope.projectId) return [];
-    const tables = sharedTablesForPage(policy, tab);
+    const tables = cloud?.accountAccess ? [] : sharedTablesForPage(policy, tab);
     loadedTables = tables.join(",");
     return tables;
   });
@@ -1265,7 +1296,7 @@ async function reload() {
       if (projectWorkspacesReady) {
         if (!cloud.accountAccess && canOpenPage("교육일지 작업실")) documents.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role);
         else documents.disconnect();
-        if (canOpenPage(foundationPage) && (!cloud.accountAccess || cloud.accountAccess.permissions.documents.read)) foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
+        if ((canOpenPage(foundationPage) || tab === "공유자료" && isManagedDocumentPage()) && (!cloud.accountAccess || cloud.accountAccess.permissions.documents.read)) foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
         else foundationLibrary.disconnect();
         if (!isTeacherAccount()) {
           operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() && tab !== "구매·물품" || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftLedgerContext() || needsEvaluationData());
@@ -1453,6 +1484,7 @@ function bind() {
     return;
   }
   if (connected && (!canOpenPage(tab) || !withinBusinessScope(tab) || !currentPagePolicy() && !isAccountEntryPage(tab))) {
+    if (pageOnlyGrant(tab)) bindAdministrationScreen(app);
     bindAdministrationShell(app, administrationContext(), workspacePages, page => { void navigateWorkspace(page); }, () => {});
     bindOperationsNavigation(app.querySelector<HTMLElement>(".workspace-shell")!);
     const accountNav = app.querySelector<HTMLElement>(".account-nav");
@@ -1628,7 +1660,10 @@ function bind() {
   }
   if (isManagedDocumentPage()) {
     const host = document.querySelector<HTMLElement>("#foundation-library");
-    if (host) foundationLibrary.mount(host);
+    if (host) {
+      if (tab === "공유자료" && cloud && connected) foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId });
+      foundationLibrary.mount(host);
+    }
   }
   if (isHrPage()) { if (cloud && connected) hrWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#hr-workspace"); if (host) hrWorkspace.mount(host, "trip"); }
   if (isStaffDirectoryPage()) { if (cloud && connected) staffDirectoryWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#staff-directory-workspace"); if (host) staffDirectoryWorkspace.mount(host); }

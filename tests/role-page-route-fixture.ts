@@ -10,7 +10,7 @@ const copy = <T>(value: T): T => structuredClone(value);
 
 /** Shared synthetic institution policy, with separate Auth/browser fixtures for
  * administrators and staff. It never sends requests to an operating service. */
-export function rolePageRouteService(initialStaffRole: StaffPageRole = "education") {
+export function rolePageRouteService(initialStaffRole: StaffPageRole = "education", includeStaffPeer = false) {
   const policies = new Map<FixturePageRole, string[] | null>(fixturePageRoles.map(role => [role, null]));
   const extras = new Map<string, string[]>();
   const assignments = new Map<string, StaffPageRole>([[ids.staff, initialStaffRole]]);
@@ -23,7 +23,9 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
 
   async function attach(page: Page) {
     const base = await mockAccountAccessRoutes(page);
-    base.accounts.get(ids.staff)!.permissions = buildAccessPresetPermissions("education", "staff");
+    const staff = base.accounts.get(ids.staff)!;
+    staff.permissions = buildAccessPresetPermissions("education", "staff");
+    if (includeStaffPeer) base.accounts.set(ids.applicant, { ...copy(staff), userId: ids.applicant, name: "SYNTHETIC_STAFF_PEER", email: "applicant@example.invalid" });
     let authenticatedActor = "";
     await page.route(`${origin}/auth/v1/token**`, route => {
       const email = route.request().postDataJSON().email;
@@ -51,7 +53,7 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
       return account?.status === "active" ? eligibleFixturePages(account) : [];
     }
     const respond = (route: Route, body: unknown, status = 200) => route.fulfill({ json: body, status });
-    await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v2`, route => {
+    await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v3`, route => {
       const actorId = actor(route), body = route.request().postDataJSON();
       expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: actorId });
       readAttempts.push({ actorId, projectId: ids.project });
@@ -60,9 +62,8 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
       reads.push({ actorId, projectId: ids.project, role, revision });
       if (errors.has(actorId)) return respond(route, { code: errors.get(actorId), message: "Synthetic page policy failure" }, 403);
       const basePages = policies.get(role) ?? fixtureRoleDefaults[role];
-      const additions = (extras.get(actorId) ?? []).filter(view => eligible(actorId).includes(view));
       const snapshot = rolePageFixtureSnapshot({ actorId, projectId: ids.project, role, canManage, revision,
-        allowedPages: [...new Set([...basePages, ...additions])] });
+        allowedPages: basePages.filter(view => eligible(actorId).includes(view)), personalPages: extras.get(actorId) ?? [] });
       if (canManage) {
         snapshot.roles = fixturePageRoles.map(role => ({ role, defaultPages: [...fixtureRoleDefaults[role]], allowedPages: copy(policies.get(role)!) }));
         snapshot.assignments = [
@@ -74,7 +75,7 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
       }
       return respond(route, snapshot);
     });
-    await page.route(`${origin}/rest/v1/rpc/portal_role_page_command_v2`, route => {
+    await page.route(`${origin}/rest/v1/rpc/portal_role_page_command_v3`, route => {
       const actorId = actor(route), body = route.request().postDataJSON(), command = body.p_command as RolePageAccessCommand;
       expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: actorId, p_request_id: expect.stringMatching(/^[0-9a-f-]{36}$/), p_command: command });
       if (actorId !== ids.operator) return respond(route, { code: "42501" }, 403);
@@ -98,7 +99,7 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
             expect(command.expectedOperatorVersion).toBe("synthetic-operator-v1");
           }
           expect(Object.keys(command).sort()).toEqual(fields.sort());
-          if (command.extraPages.some(page => !eligible(command.userId).includes(page))) return respond(route, { code: "42501" }, 403);
+          if (command.extraPages.some(page => !fixtureRoleDefaults.operator.includes(page) || ["account", "help", "profile"].includes(page))) return respond(route, { code: "22023" }, 400);
           extras.set(command.userId, [...command.extraPages]);
         } else {
           expect(Object.keys(command).sort()).toEqual(["expectedAccountRevision", "expectedRevision", "role", "type", "userId"]);
@@ -109,7 +110,7 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
         role = effectiveRole(command.userId);
       }
       revision++;
-      const common = { contractVersion: "role-page-2" as const, projectId: ids.project, actorId, requestId: body.p_request_id, revision, role };
+      const common = { contractVersion: "role-page-3" as const, projectId: ids.project, actorId, requestId: body.p_request_id, revision, role };
       const receipt: RolePageAccessReceipt = command.type === "saveRolePages" ? { ...common, type: command.type }
         : { ...common, type: command.type, userId: command.userId };
       receipts.set(body.p_request_id, { signature, receipt }); return respond(route, receipt);
