@@ -12,6 +12,9 @@ export type LeaveSheetData = {
   category: string;
   start: string;
   end: string;
+  rangeExpanded?: boolean;
+  startTime?: string;
+  endTime?: string;
   days: string;
   reason: string;
   contact: string;
@@ -32,7 +35,8 @@ const choices = [
   ["hourly", "시차(0.125일)"], ["sick", "병가(진단서 제출)"], ["family", "경조휴가"], ["other", "기타"],
 ] as const;
 const unitsText = (units: number | null, suffix = "") => units === null ? "—" : formatLeaveDays(units) + suffix;
-const displayDate = (date: string) => escape(date.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$1. $2. $3."));
+export const formatLeaveSheetDate = (date: string) => date.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$1. $2. $3.");
+const displayDate = (date: string) => escape(formatLeaveSheetDate(date));
 const disabledUnless = (condition: boolean) => condition ? "" : " disabled";
 
 export function renderLeaveSheetToolbar(template: "pdf" | "detailed", canSubmit: boolean) {
@@ -56,7 +60,7 @@ export function renderLeaveSheetMonths(years: SheetMonths, note = "연차 사용
       <caption>${year}년 월별 연차 사용 현황
         <small>${escape(note)}</small>
       </caption><thead><tr>${months.map((_, i) => `<th scope="col">${i + 1}월</th>`).join("")}
-        <th scope="col">연차<br>사용 합계</th></tr></thead>
+        <th scope="col">연차<br>사용<br>합계</th></tr></thead>
       <tbody><tr>${months.map((units, i) => `<td data-sheet-month="${year}-${String(i + 1).padStart(2, "0")}">${unitsText(units)}</td>`).join("")}
         <td data-sheet-year-total="${year}">${unitsText(sum)}</td></tr></tbody></table>`;
   }).join("");
@@ -88,21 +92,36 @@ function sheetDates(data: LeaveSheetData) {
     if (uniform && coversRange) return `${range}　${timeRange(first)}`;
     return rows.length ? rows.map(row => `${displayDate(row.date)}　${timeRange(row)}`).join("<br>") : range;
   }
+  const expanded = data.rangeExpanded ?? (!!data.end && data.start !== data.end);
+  const hours = (first: number, last: number, selected: string) => Array.from({ length: last - first + 1 }, (_, index) => {
+    const hour = first + index, value = `${String(hour).padStart(2, "0")}:00`;
+    return `<option value="${value}"${value === selected ? " selected" : ""}>${hour}시</option>`;
+  }).join("");
   return `<div class="leave-sheet-range">
-    <label>시작일<input name="start" id="leave-sheet-start" type="date" min="1900-01-01" max="2200-12-31" value="${escape(data.start)}"></label>
-    <span aria-hidden="true">~</span>
-    <label>종료일<input name="end" id="leave-sheet-end" type="date" min="${escape(data.start || "1900-01-01")}" max="2200-12-31" value="${escape(data.end)}"></label>
+    <div class="leave-sheet-dates">
+      <label><span data-sheet-start-label>${expanded ? "시작 날짜" : "날짜"}</span><input name="start" id="leave-sheet-start" type="date" min="1900-01-01" max="2200-12-31" value="${escape(data.start)}"></label>
+      <div class="leave-sheet-end-date"${expanded ? "" : " hidden"}>
+        <span aria-hidden="true">~</span>
+        <label>종료 날짜<input name="end" id="leave-sheet-end" type="date" min="${escape(data.start || "1900-01-01")}" max="2200-12-31" value="${escape(data.end || data.start)}"></label>
+      </div>
+      <button type="button" id="leave-sheet-toggle-range" data-leave-action="toggle-sheet-range" aria-expanded="${expanded}">${expanded ? "하루만 사용" : "＋ 날짜 추가"}</button>
+    </div>
+    <div class="leave-sheet-times"${data.start ? "" : " hidden"}>
+      <label>시작 시간<select id="leave-sheet-start-time" name="sheetStartTime" aria-label="시작 시간">${hours(9, 16, data.startTime || "09:00")}</select></label>
+      <span aria-hidden="true">~</span>
+      <label>종료 시간<select id="leave-sheet-end-time" name="sheetEndTime" aria-label="종료 시간">${hours(10, 17, data.endTime || "17:00")}</select></label>
+    </div>
   </div>`;
 }
 
 const stages = [["author", "신청자"], ["vice", "부원장"], ["director", "교육원장"]] as const;
 
-function sheetHeader() {
+function sheetHeader(data: LeaveSheetData) {
   return `<header class="leave-sheet-header"><h2>연차 사용 신청서</h2>
     <table class="leave-sheet-signoff" aria-label="서명란"><tbody><tr>
       <th rowspan="2" class="leave-sheet-seal">결<br>재</th>
       ${stages.map(([,label]) => `<th scope="col">${label}</th>`).join("")}</tr>
-      <tr>${stages.map(([,label]) => `<td aria-label="${label} 서명란"></td>`).join("")}</tr></tbody></table></header>`;
+      <tr>${stages.map(([stage,label]) => `<td aria-label="${label} 서명란"${stage === "author" ? ' data-sheet-applicant-signature' : ""}>${stage === "author" ? escape(data.approvals?.author?.displayName || data.person.displayName) || "—" : ""}</td>`).join("")}</tr></tbody></table></header>`;
 }
 
 function approvalHistory(approval?: LeaveApproval) {
@@ -125,9 +144,9 @@ export function renderLeaveApplicationSheet(data: LeaveSheetData): string {
     ? `<span>${data.category === value ? "☑" : "☐"} ${label}</span>`
     : `<label><input type="radio" name="sheetCategory" value="${value}"${data.category === value ? " checked" : ""}>${label}</label>`
   ).join("");
-  const requestDays = data.readonly ? escape(data.days) : `<input type="number" name="requestedDays" aria-label="신청일수" min="0.125" step="0.125" value="${escape(data.days)}">`;
+  const requestDays = data.readonly ? escape(data.days) : `<input type="number" name="requestedDays" aria-label="신청일수" min="0.125" step="0.125" readonly title="선택한 날짜와 시간으로 자동 계산합니다." value="${escape(data.days)}">`;
   return `<article class="leave-sheet" data-leave-sheet aria-label="연차 사용 신청서 기본 서식">
-    <div class="leave-sheet-body">${sheetHeader()}
+    <div class="leave-sheet-body">${sheetHeader(data)}
     <table class="leave-sheet-main"><colgroup><col><col><col><col><col><col></colgroup><tbody>
       <tr><th>소속</th><td>${field(data, "affiliation", "소속")}</td><th>직위</th><td>${field(data, "jobTitle", "직위")}</td><th>성명</th><td>${field(data, "displayName", "성명")}</td></tr>
       <tr><th>입사일</th><td>${field(data, "hiredOn", "입사일", "date")}</td><th>총 연차</th><td id="leave-sheet-total">${unitsText(data.totalUnits, "일")}</td><th>잔여 연차</th><td id="leave-sheet-remaining" title="이번 신청 반영 후 잔여 연차">${unitsText(data.remainingUnits, "일")}</td></tr>

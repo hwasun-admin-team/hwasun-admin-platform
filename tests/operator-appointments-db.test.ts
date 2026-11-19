@@ -57,6 +57,7 @@ beforeAll(async()=>{
  await db.exec(migration("leave_sheet_range"));
  await db.exec(migration("leave_sheet_totals"));
  await db.exec(migration("staff_account_link"));
+ await db.exec(migration("leave_directory_contact"));
  await db.exec("reset role;");
 },60000);
 afterAll(async()=>{await db?.close();});
@@ -250,4 +251,23 @@ it("lets HR explicitly connect a verified internal account without matching emai
  const sheet = (await actor<{r:any}>(writer,"select public.portal_leave_read_v3($1,$2) r",[project,writer])).rows[0].r;
  expect(sheet.directoryApplicant).toMatchObject({displayName:"Synthetic linked employee",affiliation:"Synthetic team"});
  expect(sheet.canManage).toBe(false);
+});
+it("projects only the matched employee phone in v4 and keeps v3 unchanged", async () => {
+ const person = {employeeNumber:"CONTACT-1",name:"Synthetic contact owner",department:"Synthetic team",position:"Synthetic staff",hireDate:"2024-01-01",email:"different-directory@example.invalid",phone:"010-0000-0000",notes:"Private fixture note",status:"active"};
+ const id=randomUUID();
+ await db.query("insert into public.portal_staff_directory_records(project_id,id,employee_number,data,updated_by,account_user_id) values($1,$2,$3,$4,$5,$6)",[project,id,person.employeeNumber,JSON.stringify(person),owner,writer]);
+ const otherPerson={...person,employeeNumber:"CONTACT-2",name:"Synthetic unrelated record",email:"synthetic-writer@example.invalid",phone:"010-9999-9999"};
+ await db.query("insert into public.portal_staff_directory_records(project_id,id,employee_number,data,updated_by) values($1,$2,$3,$4,$5)",[project,randomUUID(),otherPerson.employeeNumber,JSON.stringify(otherPerson),owner]);
+ const readContact=async(user=writer,pid=project,expected=user)=>(await actor<{r:any}>(user,"select public.portal_leave_read_v4($1,$2) r",[pid,expected])).rows[0].r;
+ expect((await readContact()).directoryContact).toBe(person.phone);
+ expect((await readContact()).directoryApplicant.displayName).toBe(person.name);
+ expect((await readContact(owner)).directoryContact).toBe(null);
+ const v3=(await actor<{r:any}>(writer,"select public.portal_leave_read_v3($1,$2) r",[project,writer])).rows[0].r;
+ expect(v3).not.toHaveProperty("directoryContact");
+ await expect(readContact(writer,other)).rejects.toMatchObject({code:"42501"});
+ await expect(readContact(writer,project,owner)).rejects.toMatchObject({code:"42501"});
+ await db.query("update public.portal_staff_directory_records set archived_at=now() where id=$1",[id]);
+ expect((await readContact()).directoryContact).toBe("");
+ await db.exec("set role anon");
+ try{await expect(db.query("select public.portal_leave_read_v4($1,$2)",[project,writer])).rejects.toMatchObject({code:"42501"});}finally{await db.exec("reset role");}
 });

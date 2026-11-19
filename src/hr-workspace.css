@@ -3,6 +3,14 @@
   margin: 0 auto;
   color: #24334b;
 }
+.hr-trip-table-layout {display:flex; align-items:flex-start; gap:10px;}
+.hr-trip-table-layout > .hr-table-scroll {flex:1; min-width:0;}
+.hr-trip-row-controls {display:flex; flex-direction:column; gap:8px; width:105px; flex-shrink:0; padding-top:12px;}
+.hr-trip-row-controls button {font-size:12px; overflow-wrap:anywhere;}
+.hr-trip-editor col.hr-trip-control-column {width:94px;}
+.hr-trip-editor th.hr-trip-control-cell, .hr-trip-editor td.hr-trip-control-cell {border:0; background:white; padding:6px 0 6px 10px; vertical-align:middle;}
+.hr-trip-editor .hr-trip-control-cell button {font-size:12px; white-space:nowrap; margin:0; padding:9px 10px;}
+@media(max-width:600px) {.hr-trip-row-controls {width:76px;} .hr-trip-row-controls button {padding:8px 5px;}}
 .hr-workspace h1 {
   margin: 0;
   font-size: 27px;
@@ -21,13 +29,28 @@
   display: flex;
   gap: 7px;
   flex-wrap: wrap;
-  border-bottom: 1px solid #dce3ec;
-  padding-bottom: 12px;
-  margin: 20px 0;
+  border-bottom: 1px solid var(--admin-line, #dfe6e3);
+  margin: 20px 0 12px;
 }
-.hr-tabs button[aria-selected="true"] {
-  background: #244b7c;
-  color: white;
+.hr-workspace .hr-tabs button {
+  min-height: 46px;
+  padding: 9px 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 7px 7px 0 0;
+  background: transparent;
+  color: #62747b;
+  font-size: 13px;
+  font-weight: 600;
+}
+.hr-workspace .hr-tabs button[aria-selected="true"] {
+  color: #256b65;
+  border-bottom-color: #256b65;
+  background: #eaf4f0;
+}
+.hr-workspace .hr-tabs button:focus-visible {
+  outline: 3px solid #356794;
+  outline-offset: 3px;
 }
 .hr-workspace button {
   border: 1px solid #cbd5e1;
@@ -41,6 +64,9 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.hr-request-list, .hr-empty-panel {padding: 20px; border: 1px solid #dce6e0; border-radius: 10px; background: #fff;}
+.hr-request-list h2, .hr-empty-panel h2 {margin: 0 0 8px; color: #244a53; font-size: 20px;}
+.hr-request-list > p, .hr-empty-panel > p {color: #61777f; font-size: 14px;}
 .hr-workspace .hr-primary {
   background: #244b7c;
   color: white;
