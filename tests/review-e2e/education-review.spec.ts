@@ -45,7 +45,7 @@ test("attendance has one A4 page with symbols, legible metadata, and preserved l
     }
   }
 });
-test("enrollment excludes lectures and sorts self help last in each day and time", async ({
+test("enrollment excludes lectures and places each morning class under its classroom heading", async ({
   page,
 }) => {
   await page.goto("/?view=education-enrollments", { waitUntil: "networkidle" });
@@ -53,20 +53,18 @@ test("enrollment excludes lectures and sorts self help last in each day and time
   await expect(
     page.locator(".ed-time-head").filter({ hasText: "오전" }),
   ).toHaveCount(1);
-  await expect(page.locator('.ed-time-head small')).toHaveText(['10:00 ~ 11:30','13:30 ~ 15:00','15:10 ~ 15:50']);
+  await expect(page.locator('.ed-time-head small')).toHaveText(['10:00 ~ 11:30','13:30 ~ 15:00','15:10 ~ 15:50'], { useInnerText: true });
   const timeStyle = await page.locator('.ed-time-head small').first().evaluate(e=>({size:getComputedStyle(e).fontSize,display:getComputedStyle(e).display}));
   expect(parseFloat(timeStyle.size)).toBeGreaterThanOrEqual(12);
   expect(timeStyle.display).not.toBe('none');
-  const cell = page.locator(".ed-course-cell").first();
-  const titles = await cell.locator("button strong").allTextContents();
-  expect(titles.at(-1)).toContain("자조");
-  await expect(cell.locator("button .ed-room-label")).toHaveCount(3);
-  await expect(cell.locator("button .ed-room-label")).toHaveText([
-    "강의실1",
-    "강의실2",
-    "강의실3",
-  ]);
-  await expect(cell.locator("button small:not(.ed-room-label)")).toHaveCount(0);
+  const grid = page.locator(".ed-room-grid");
+  const rooms = ["강의실 1", "강의실 2", "강의실 3"];
+  await expect(grid.locator("thead tr").last().getByRole("columnheader")).toHaveText(Array(5).fill(rooms).flat());
+  const mondayMorning = grid.locator("tbody tr").first().locator("td:nth-of-type(-n+3)");
+  await expect(mondayMorning.locator("button strong")).toHaveText(["컴퓨터 활용", "바리 스타", "자조 모임"]);
+  for (const [index, room] of rooms.entries()) {
+    await expect(mondayMorning.nth(index).getByRole("checkbox")).toHaveAccessibleName(new RegExp(room.replace(" ", "")));
+  }
   await page.getByRole("checkbox", { name: "바리 스타", exact: false }).click();
   await expect(page.locator(".ed-choices")).toContainText("바리 스타");
   expect(
@@ -173,8 +171,10 @@ test('recognition draft and horizontal kiosk keep completion separate from accre
  await page.locator('.ar-workspace').screenshot({path:'test-results/education-review/recognition-'+info.project.name+'.png'});
  await page.goto('/?view=education-attendance',{waitUntil:'networkidle'});
  await page.getByRole('button',{name:'기관 입·퇴실',exact:true}).click();
- await expect(page.locator('.ap-welcome-banner')).toContainText('미래를 함께 그려보아요');
- await expect(page.locator('.ap-turtle')).toHaveCSS('overflow','hidden');
+ const mascot = page.locator('.ap-welcome-banner').getByRole('img', { name: '웃는 거북이' });
+ await expect(mascot).toBeVisible();
+ expect(await mascot.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+ await expect(page.locator('.ap-kiosk').getByRole('heading', { name: '함께 배워요, 반갑습니다' })).toBeVisible();
  await page.locator('.ap-welcome-banner').screenshot({path:'test-results/education-review/kiosk-banner-'+info.project.name+'.png'});
  await page.getByRole('button',{name:'통계 설계',exact:true}).click();
  await expect(page.locator('#attendance-plan')).toContainText('출석률 60% 이상');
