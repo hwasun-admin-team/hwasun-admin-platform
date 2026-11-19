@@ -186,7 +186,7 @@ test("enrollment choices follow classroom order and show matching colors", async
   const cell = page.locator(".ed-room-grid tbody tr").first();
   await expect(page.locator(".ed-room-grid thead tr").first().locator("th[colspan]")).toHaveCount(5);
   await expect(page.locator(".ed-room-heading")).toHaveCount(15);
-  const fit=await page.locator('.ed-room-grid').evaluate(el=>({width:el.clientWidth,table:el.querySelector('table')!.getBoundingClientRect().width,overflow:[...el.querySelectorAll('button strong')].some(e=>e.scrollWidth>e.clientWidth+1)}));
+  const fit=await page.locator('.ed-room-grid').evaluate(el=>({width:el.clientWidth,table:el.querySelector('table')!.getBoundingClientRect().width,overflow:Array.from(el.querySelectorAll('button strong')).some(e=>e.scrollWidth>e.clientWidth+1)}));
   expect(fit.table).toBeLessThanOrEqual(fit.width+2);expect(fit.overflow).toBe(false);
   const course=page.locator('.ed-course-cell button').first();
   const dimensions=await course.evaluate(el=>({button:el.getBoundingClientRect().height,cell:el.parentElement!.getBoundingClientRect().height,wordBreak:getComputedStyle(el.querySelector('strong')!).wordBreak,overflowWrap:getComputedStyle(el.querySelector('strong')!).overflowWrap}));
