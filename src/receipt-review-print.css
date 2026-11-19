@@ -1,0 +1,27 @@
+.receipt-review-print { display: none; }
+
+@media print {
+  @page receipt-review { size: A4 portrait; margin: 12mm; }
+  body:has(> .receipt-review-print) > :not(.receipt-review-print) { display: none !important; }
+  body > .receipt-review-print {
+    display: block !important;
+    page: receipt-review;
+    color: #111;
+    background: white;
+    font: 10pt/1.4 "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+    overflow-wrap: anywhere;
+  }
+  .receipt-review-print h1 { margin: 0; font-size: 17pt; }
+  .receipt-review-print p { margin: 2mm 0; }
+  .receipt-review-print dl { display: grid; grid-template-columns: max-content 1fr; gap: 1mm 4mm; margin: 3mm 0; }
+  .receipt-review-print dd { margin: 0; }
+  .receipt-review-print table { width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed; font-size: 9pt; }
+  .receipt-review-print caption { text-align: left; margin: 2mm 0; }
+  .receipt-review-print thead { display: table-header-group; }
+  .receipt-review-print tr { break-inside: avoid; }
+  .receipt-review-print th, .receipt-review-print td { padding: 1.6mm; border: 1px solid #777; text-align: left; vertical-align: top; }
+  .receipt-review-print th:nth-child(2) { width: 20%; }
+  .receipt-review-print th:nth-child(4) { width: 10%; }
+  .receipt-review-print td:nth-child(n+4) { text-align: right; }
+  .receipt-review-print small { display: block; }
+}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
 import { openInventoryEvidence as setup } from "../document-support/open-inventory-evidence";
 import { syntheticStatementPdf, syntheticStatementXlsx } from "../document-support/inventory-evidence-fixtures";
@@ -24,8 +25,8 @@ async function drop(page: Page, files: Payload[]) {
   }, files.map(file => ({ name: file.name, mimeType: file.mimeType, bytes: [...file.buffer] })));
 }
 const fileButton = (page: Page, filename: string) => page.getByRole("button", { name: filename + " 문서 선택", exact: true });
-const waitForEvidence = async (page: Page) => {
-  await expect.poll(() => page.evaluate(() => { const h = (window as unknown as EvidenceWindow).evidenceHarness; return !h.workspace.ui.localBusy && h.workspace.ui.documents.every(row => row.status !== "queued" && row.status !== "reading"); })).toBe(true);
+const waitForEvidence = async (page: Page, timeout = 5000) => {
+  await expect.poll(() => page.evaluate(() => { const h = (window as unknown as EvidenceWindow).evidenceHarness; return !h.workspace.ui.localBusy && h.workspace.ui.documents.every(row => row.status !== "queued" && row.status !== "reading"); }), { timeout }).toBe(true);
 };
 const bodyField = (page: Page, name: string) => page.locator(".si-receipt-line").getByRole("textbox", { name, exact: true });
 
@@ -143,6 +144,11 @@ test("reviewed worksheet preserves its original evidence and freezes one uncerta
   expect(result.labels[0][0].label).toEqual({ kind: "qr", value: `hwasun:inventory:v1:item:${project}:${first.command.type === "receive" ? first.command.lines[0].itemId : ""}` });
   await page.locator("#si-tab-receive").click(); await fileButton(page, "synthetic.csv").click(); await waitForEvidence(page);
   await expect(bodyField(page, "물품명")).toHaveValue("SYNTHETIC_CSV_ITEM");
+  await page.locator(".si-receipt-toggle").click();
+  await page.getByRole("combobox", { name: "등록 물품 연결", exact: true }).selectOption(result.labels[0][0].itemId);
+  await expect(page.locator(".si-sheet-linked-name")).toHaveText("SYNTHETIC_XLSX_ITEM");
+  await expect(page.locator(".si-sheet-spec")).toHaveText("A4");
+  await expect(page.locator(".si-receipt-line input[id$='-spec']")).toHaveCount(0);
 });
 
 test("cancel and scope revocation discard late reader results and private queued drafts", async ({ page }) => {
@@ -233,4 +239,103 @@ test("validation opens the missing category in the correct collapsed row", async
   await line.getByRole("textbox", { name: "구분(분류)", exact: true }).fill("교구");
   await page.getByRole("button", { name: "확인할 칸으로" }).click();
   await expect(line.getByLabel("수량", { exact: true })).toBeFocused();
+});
+
+test("source sheet recovers unrecognized columns into a guarded draft and protects human edits across file switches", async ({ page }) => {
+  await setup(page);
+  const source: Payload = { name: "unknown-layout.csv", mimeType: "text/csv",
+    buffer: Buffer.from("식별,설명란,형태,청구개수,거래원\nA123,복사용지,A4,2,3000\n합계,,,,3000") };
+  await page.locator("#oi-receipt-file").setInputFiles([source, csv("other-layout.csv")]);
+  await waitForEvidence(page);
+  const raw = page.getByRole("region", { name: "영수증 원문 표" });
+  await expect(raw).toBeVisible();
+  await expect(bodyField(page, "물품명")).toHaveCount(0);
+  for (const [column, role] of [["B", "name"], ["C", "spec"], ["D", "quantity"], ["E", "amount"]])
+    await raw.getByLabel(column + "열 항목").selectOption(role);
+  await raw.getByLabel("2행 품목 선택").check();
+  await expect(raw.getByLabel("3행 품목 선택")).toBeDisabled();
+  await fileButton(page, "other-layout.csv").click();
+  await expect(bodyField(page, "물품명")).toHaveValue("SYNTHETIC_CSV_ITEM");
+  await fileButton(page, "unknown-layout.csv").click();
+  await expect(raw.getByLabel("2행 품목 선택")).toBeChecked();
+  await expect(raw.getByLabel("C열 항목")).toHaveValue("spec");
+  const apply = page.getByRole("button", { name: "선택한 1행 검수표에 적용" });
+  await apply.click();
+  await expect(bodyField(page, "물품명")).toHaveValue("복사용지");
+  await expect(page.locator(".si-receipt-line input[id$='-spec']")).toHaveValue("A4");
+  await expect(page.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("2");
+  await expect(page.locator(".si-sheet-total")).toContainText("원문 3,000원");
+  await bodyField(page, "물품명").fill("복사용지 검수 완료");
+  await page.locator("#oi-purchase-lines").click();
+  await bodyField(page, "물품명").nth(1).fill("직접 추가한 품목");
+  await page.locator("#oi-purchase-confirm").check();
+  page.once("dialog", dialog => dialog.dismiss());
+  await apply.click();
+  await expect(bodyField(page, "물품명").first()).toHaveValue("복사용지 검수 완료");
+  await expect(page.locator("#oi-purchase-confirm")).toBeChecked();
+  page.once("dialog", dialog => dialog.accept());
+  await apply.click();
+  await expect(bodyField(page, "물품명").first()).toHaveValue("복사용지");
+  await expect(bodyField(page, "물품명").nth(1)).toHaveValue("직접 추가한 품목");
+  await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
+  await page.locator("#oi-purchase-confirm").check();
+  await raw.getByLabel("2행 품목 선택").uncheck();
+  await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
+  await page.locator("#oi-purchase-confirm").check();
+  await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "변경 제외하고 현재 검수표 사용" }).click();
+  await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
+  expect(await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    return [h.calls.length, h.uploads.length, h.snapshot.operations.purchases.length];
+  })).toEqual([0, 0, 0]);
+});
+
+test("applying one page of a scanned statement preserves reviewed quantities on the other page", async ({ page }) => {
+  const receipt = await PDFDocument.load(await syntheticStatementPdf()), combined = await PDFDocument.create();
+  for (let index = 0; index < 2; index++) {
+    const [copy] = await combined.copyPages(receipt, [0]);
+    combined.addPage(copy);
+  }
+  await setup(page);
+  await page.locator("#oi-receipt-file").setInputFiles({ name: "two-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(await combined.save()) });
+  await waitForEvidence(page, 20000);
+  const quantities = page.getByRole("spinbutton", { name: "수량", exact: true });
+  await expect(quantities).toHaveCount(2);
+  await quantities.nth(1).fill("9");
+  await page.locator(".si-source-grid > summary").click();
+  await expect(page.getByLabel("원문 표 선택")).toHaveValue("0");
+  await page.getByRole("button", { name: "선택한 1행 검수표에 적용" }).click();
+  await expect(quantities).toHaveCount(2);
+  await expect(quantities.first()).toHaveValue("3");
+  await expect(quantities.nth(1)).toHaveValue("9");
+  expect(await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    return h.workspace.ui.receive.lines.map(row => row.evidence?.source?.page);
+  })).toEqual([1, 2]);
+});
+
+test("a scanned receipt requires an amount and explicit confirmation when its specification is absent", async ({ page }) => {
+  await setup(page);
+  await page.locator("#oi-receipt-file").setInputFiles(png());
+  await waitForEvidence(page);
+  await page.locator(".si-receipt-line input[id$='-spec']").fill("");
+  const price = page.getByRole("spinbutton", { name: "단가(선택)", exact: true });
+  await price.fill("");
+  const confirm = page.locator("#oi-purchase-confirm");
+  const register = page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
+  const missingSpec = page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/ });
+  await confirm.check();
+  await expect(register).toBeDisabled();
+  await missingSpec.check();
+  await expect(confirm).not.toBeChecked();
+  await confirm.check();
+  await expect(register).toBeDisabled();
+  await page.getByRole("button", { name: "단가 입력", exact: true }).click();
+  await expect(price).toBeFocused();
+  await price.fill("0");
+  await expect(confirm).not.toBeChecked();
+  await confirm.check();
+  await expect(register).toBeEnabled();
+  expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
 });

@@ -72,6 +72,18 @@ describe("영수증 OCR의 품목별 금액 대조", () => {
     expect(assessReceiptPreview(result).join(" ")).toMatch(/수량×단가/);
   });
 
+  it("영수증 합계가 일치해도 품명에 깨진 글자가 남으면 원본 확인을 요청한다", () => {
+    const result = read("품명 단가 수량 금액\nA4 용지 1000 2 2000\n합계 2000");
+    expect(result.evidence?.reconciliation).toBe("matched");
+    expect(assessReceiptPreview(result)).toEqual([]);
+    const warnings = result.lines[0].evidence!.warnings;
+    warnings.push("품명 글자 확인 필요. 원본에서 품명과 규격을 대조하세요.");
+    expect(assessReceiptPreview(result)).toEqual(["품목 1행의 이름을 원본에서 확인하세요."]);
+    warnings.pop();
+    result.lines[0].name = "£8 0.7mm";
+    expect(assessReceiptPreview(result)).toEqual(["품목 1행의 이름을 원본에서 확인하세요."]);
+  });
+
   it("단가와 수량의 어느 쪽인지 모르는 숫자를 크기만 보고 구분하지 않는다", () => {
     const result = read("흐릿한 제목\n바인더 3500 3 10500\n총 할인 금액 : 300\n깨진 승인 내역 1 2 3");
     expect(result.lines).toHaveLength(1);

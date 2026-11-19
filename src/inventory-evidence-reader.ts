@@ -1,7 +1,9 @@
-import { inventoryPdfTables, inventoryPdfRows, type EvidencePdfToken, type EvidencePdfPage } from "./inventory-evidence-pdf";
-import type { ReceiptDraft, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
-import { adaptReceiptDraft, inventoryReceiptLimits, type InventoryReceiptPreview } from "./inventory-receipt";
-import { parseInventoryEvidenceTables, parseInventoryEvidenceText } from "./inventory-evidence-parser";
+import { inventoryPdfTables } from "./inventory-evidence-pdf";
+import type { ReceiptDraft, ReceiptLayoutPage, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
+import { adaptReceiptDraft, inventoryReceiptLimits, sheetDelimiter, type InventoryReceiptPreview } from "./inventory-receipt";
+import { InventoryColumnReviewNeeded, delimitedEvidenceRows, inventoryEvidenceColumn, parseInventoryEvidenceTables, parseInventoryEvidenceText, parsePosEvidence, validateEvidenceSource, type InventoryEvidenceTable } from "./inventory-evidence-parser";
+import { positionedReceiptTable, receiptItemTable, receiptTextTable, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
+import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
 import { readInventoryWorkbook } from "./inventory-evidence-workbook";
 import { decodeFoundationText } from "./foundation-csv-preview";
 import { assessReceiptPreview } from "./receipt-review-quality";
@@ -14,7 +16,7 @@ export { inventoryPdfTables } from "./inventory-evidence-pdf";
 const cancel = () => new DOMException("파일 읽기를 취소했습니다.", "AbortError");
 const check = (signal?: AbortSignal) => { if (signal?.aborted) throw cancel(); };
 
-async function readPdf(file: File, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal): Promise<{ pages: EvidencePdfPage[]; text: string }> {
+async function readPdf(file: File, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal): Promise<{ pages: ReceiptLayoutPage[]; text: string }> {
   check(signal);
   const bytes = new Uint8Array(await file.arrayBuffer()); check(signal);
   if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new Error("PDF 확장자와 실제 파일 형식이 다릅니다.");
@@ -28,22 +30,16 @@ async function readPdf(file: File, progress: (value: ReceiptOCRProgress) => void
     loading = api.getDocument({ data: bytes, cMapUrl: assets + "cmaps/", cMapPacked: true, standardFontDataUrl: assets + "standard_fonts/", wasmUrl: assets + "wasm/", iccUrl: assets + "iccs/", enableXfa: false, useWorkerFetch: true, verbosity: api.VerbosityLevel.ERRORS });
     pdf = await loading.promise; check(signal);
     if (pdf.numPages < 1 || pdf.numPages > receiptOCRLimits.pages) throw new Error("PDF는 5쪽 이내로 나누어 읽어 주세요. 초과한 쪽을 건너뛰지 않습니다.");
-    const pages: EvidencePdfPage[] = [], text: string[] = []; let totalText = 0;
+    const pages: ReceiptLayoutPage[] = [], text: string[] = []; let totalText = 0;
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
       progress({ status: `${pageNumber}/${pdf.numPages}쪽 표 구조 읽기`, progress: pageNumber / pdf.numPages * .8 });
       const page = await pdf.getPage(pageNumber); check(signal);
       const view = page.getViewport({ scale: 1 }), content = await page.getTextContent(); check(signal);
-      if (content.items.length > 20000) throw new Error("PDF 문자 항목이 너무 많습니다. 파일을 나누어 주세요.");
-      const tokens: EvidencePdfToken[] = [];
-      for (const item of content.items) {
-        if (!("str" in item) || !item.str.trim()) continue;
-        const x = Number(item.transform[4]), y = view.height - Number(item.transform[5]), width = Number(item.width);
-        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || item.str.length > 2000) throw new Error("PDF 문자 좌표를 확인하지 못했습니다.");
-        totalText += item.str.length; if (totalText > inventoryReceiptLimits.bytes) throw new Error("PDF 문자량이 검수 한도를 넘습니다.");
-        tokens.push({ text: item.str, x, y, width });
-      }
-      pages.push({ page: pageNumber, width: view.width, height: view.height, tokens });
-      text.push(inventoryPdfRows(tokens).map(row => row.tokens.map(t => t.text).join("\t")).join("\n"));
+      const layout = pdfReceiptLayoutPage(content.items, view, pageNumber, inventoryReceiptLimits);
+      totalText += layout.tokens.reduce((count, token) => count + token.text.length, 0);
+      if (totalText > inventoryReceiptLimits.bytes) throw new Error("PDF 문자량이 검수 한도를 넘습니다.");
+      pages.push(layout);
+      text.push(layout.text ?? "");
       page.cleanup();
     }
     return { pages, text: text.join("\n") };
@@ -51,12 +47,80 @@ async function readPdf(file: File, progress: (value: ReceiptOCRProgress) => void
   finally { signal?.removeEventListener("abort", stop); if (loading) await loading.destroy().catch(() => {}); }
 }
 
-function previewFromRecognition(recognized: ReceiptDraft, filename: string, page?: number): InventoryReceiptPreview {
-  const preview = recognized.rawText.trim()
-    ? parseInventoryEvidenceText(recognized.rawText, { filename, page, format: "receipt" })
-    : adaptReceiptDraft(recognized);
-  preview.ocrReview = assessReceiptPreview(preview);
+/** Full source cells stay on the ephemeral preview. They do not enter rawText
+ * (the sanitized inventory payload), even when no column was recognized. */
+function withSource(tables: InventoryEvidenceTable[], extract: () => InventoryReceiptPreview): InventoryReceiptPreview {
+  validateEvidenceSource(tables);
+  try {
+    return { ...extract(), sourceTables: tables };
+  } catch (error) {
+    if (!(error instanceof InventoryColumnReviewNeeded) || !tables.some(table => table.rows.some(row => row.cells.some(Boolean)))) throw error;
+    const metadata = topReceiptMetadata(tables);
+    return { ...metadata, lines: [], rawText: "", sourceTables: tables, warnings: [error.message] };
+  }
+}
+
+/** Thermal POS receipts can wrap a name above its numbers or print discounts
+ * between items. Retain the existing reader when it recovers more evidence. */
+function recoverPosRows(text: string, table: InventoryEvidenceTable, preview: InventoryReceiptPreview, filename: string) {
+  const header = table.rows.find(row => row.row === table.headerRow);
+  const roles = header?.cells.map(inventoryEvidenceColumn) ?? [];
+  const numeric = (result: InventoryReceiptPreview) => result.lines.filter(line => line.quantity !== null && line.unitPrice !== null && line.evidence?.lineAmount != null).length;
+  if (roles[0] !== "name" || roles.some(role => role && !["name", "quantity", "unitPrice", "amount"].includes(role))) return preview;
+  if (preview.evidence?.reconciliation === "matched" && numeric(preview) === preview.lines.length) return preview;
+  try {
+    const alternative = parsePosEvidence(text, { filename, page: table.rows[0]?.page, format: "receipt" }, true);
+    if (alternative && (numeric(alternative) > numeric(preview) ||
+      numeric(alternative) === numeric(preview) && alternative.evidence?.reconciliation === "matched")) return alternative;
+  } catch (error) {
+    if (!(error instanceof InventoryColumnReviewNeeded)) throw error;
+  }
   return preview;
+}
+
+function receiptPreview(text: string, tables: InventoryEvidenceTable[], filename: string, page?: number): InventoryReceiptPreview {
+  const context = { filename, page, format: "receipt" as const };
+  let partialWarning = "";
+  const preview = withSource(tables, () => {
+    if (tables.some(table => table.headerRow !== undefined)) {
+      // A recognized table on page one must not conceal an unread continuation.
+      const recognized = tables.filter(table => table.headerRow !== undefined);
+      const parsed = parseInventoryEvidenceTables(recognized.map(receiptItemTable), context);
+      const unread = tables.filter(table => !parsed.lines.some(line => line.evidence?.source.sheet === table.sheet));
+      if (unread.length) {
+        partialWarning = `일부 쪽에서 품목을 읽지 못했습니다. 원문 표의 ${unread.map(table => table.sheet).join(", ")}을 확인하세요.`;
+        parsed.warnings.push(partialWarning);
+        if (parsed.evidence) {
+          parsed.evidence.warnings.push(partialWarning);
+          parsed.evidence.reconciliation = "unavailable";
+        }
+      }
+      return tables.length === 1 ? recoverPosRows(text, recognized[0], parsed, filename) : parsed;
+    }
+    if (tables.length > 1) throw new InventoryColumnReviewNeeded("쪽마다 품목 열을 확인하세요. 원문 표에 읽은 모든 쪽을 표시했습니다.");
+    return parseInventoryEvidenceText(text, { ...context, page: page ?? tables[0]?.rows[0]?.page });
+  });
+  const metadata = topReceiptMetadata(tables);
+  if (!preview.reference && metadata.reference) preview.reference = metadata.reference;
+  if (!preview.vendor && metadata.vendor) preview.vendor = metadata.vendor;
+  if (!preview.date && metadata.date) {
+    preview.date = metadata.date;
+    for (const line of preview.lines) if (!line.acquisitionDate) line.acquisitionDate = metadata.date;
+  }
+  preview.ocrReview = assessReceiptPreview(preview);
+  if (partialWarning) preview.ocrReview.unshift(partialWarning);
+  return preview;
+}
+
+function previewFromRecognition(recognized: ReceiptDraft, filename: string, page?: number): InventoryReceiptPreview {
+  if (!recognized.rawText.trim() && !recognized.layoutPages?.length) {
+    const preview = adaptReceiptDraft(recognized);
+    preview.ocrReview = assessReceiptPreview(preview);
+    return preview;
+  }
+  const tables = recognized.layoutPages?.length
+    ? recognized.layoutPages.map(positionedReceiptTable) : [receiptTextTable(recognized.rawText, page)];
+  return receiptPreview(recognized.rawText, tables, filename, page);
 }
 
 export type InventoryEvidenceRegionReader = (file: File, region: ReceiptImageRegion, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<InventoryReceiptPreview>;
@@ -79,18 +143,21 @@ export function createInventoryEvidenceReader(ocr: ReceiptOCRService): Inventory
     if (extension === "xlsx") {
       progress({ status: "Excel 시트와 날짜·금액 읽기", progress: .1 });
       const bytes = new Uint8Array(await file.arrayBuffer()); check(signal);
-      preview = parseInventoryEvidenceTables(await readInventoryWorkbook(bytes, signal), { filename: file.name });
+      const tables = (await readInventoryWorkbook(bytes, signal)).map(withReceiptHeader);
+      preview = withSource(tables, () => parseInventoryEvidenceTables(tables, { filename: file.name }));
     } else if (extension === "csv") {
       const decoded = decodeFoundationText(new Uint8Array(await file.arrayBuffer()), inventoryReceiptLimits.bytes); check(signal);
-      preview = parseInventoryEvidenceText(decoded.text, { filename: file.name, format: "table" });
+      // Spreadsheet exports may be tab-separated even with a .csv suffix.
+      const table = withReceiptHeader({ sheet: "", rows: delimitedEvidenceRows(decoded.text, sheetDelimiter(decoded.text)) });
+      preview = withSource([table], () => parseInventoryEvidenceTables([table], { filename: file.name, format: "table" }));
       if (decoded.encoding !== "UTF-8") preview.warnings.push(`${decoded.encoding} 표를 문자 변환해 읽었습니다. 원문과 대조하세요.`);
     } else if (extension === "pdf") {
       const document = await readPdf(file, progress, signal); check(signal);
       const tables = inventoryPdfTables(document.pages);
-      if (tables) preview = parseInventoryEvidenceTables(tables, { filename: file.name, format: "coupang" });
-      else if (document.pages.every(page => page.tokens.map(t => t.text).join("").length >= 80)) {
-        preview = parseInventoryEvidenceText(document.text, { filename: file.name });
-        if (preview.evidence?.format === "receipt") preview.ocrReview = assessReceiptPreview(preview);
+      const source = document.pages.map(positionedReceiptTable);
+      if (tables) preview = withSource(source, () => parseInventoryEvidenceTables(tables, { filename: file.name, format: "coupang" }));
+      else if (document.pages.every((page, index) => page.tokens.length && ((page.text?.length ?? 0) >= 80 || source[index].headerRow !== undefined))) {
+        preview = receiptPreview(document.text, source, file.name);
       } else {
         const recognized = await ocr.recognize(file, progress, signal); check(signal);
         preview = previewFromRecognition(recognized, file.name);
@@ -101,8 +168,8 @@ export function createInventoryEvidenceReader(ocr: ReceiptOCRService): Inventory
     } else if (extension === "tsv") throw new Error("TSV 파일은 표 붙여 넣기를 사용하거나 Excel에서 CSV로 저장한 뒤 올려 주세요.");
     else throw new Error("PDF·XLSX·CSV·JPG·PNG·WebP를 선택하세요. XLS·XLSM은 Excel에서 XLSX로 저장한 뒤 올려 주세요.");
     check(signal);
-    if (!preview.lines.length) throw new Error("품목 표를 확인하지 못했습니다. 원본을 대조해 표를 붙여 넣거나 수기로 검수 행을 추가하세요.");
-    progress({ status: "품목·수량·금액 제안을 준비했습니다", progress: 1 });
+    if (!preview.lines.length && !preview.sourceTables?.some(table => table.rows.length)) throw new Error("품목 표를 확인하지 못했습니다. 원본을 대조해 표를 붙여 넣거나 수기로 검수 행을 추가하세요.");
+    progress({ status: preview.lines.length ? "품목·수량·금액 제안을 준비했습니다" : "읽은 원문에서 품목 열을 지정해 주세요", progress: 1 });
     return preview;
   };
   return async (file, progress, signal) => {
