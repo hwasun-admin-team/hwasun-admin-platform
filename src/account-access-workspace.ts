@@ -25,6 +25,7 @@ type Focus = { id: string; start: number | null; end: number | null };
 
 /** Private drafts stay in this window. Only a verified port response is shown as saved. */
 abstract class AccessWorkspaceBase {
+  protected readonly canLeaveDuringRead: boolean = false;
   protected root: HTMLElement | null = null;
   protected notice = "";
   protected pending: Pending | null = null;
@@ -51,7 +52,7 @@ abstract class AccessWorkspaceBase {
   get hasPendingWork() { return this.localBusy || !!this.pending || this.dirty(); }
   leave(): boolean {
     const { busy, pendingRequestId } = this.port.state();
-    if (this.localBusy || (busy && pendingRequestId)) { this.notice = "진행 중인 요청을 확인한 뒤 화면을 이동해 주세요."; this.paint(); return false; }
+    if (this.localBusy || (busy && (!this.canLeaveDuringRead || pendingRequestId))) { this.notice = "진행 중인 요청을 확인한 뒤 화면을 이동해 주세요."; this.paint(); return false; }
     this.root = null; this.focus = null; return true;
   }
   clearPrivate() { this.reset(); this.actor = ""; this.cleared = true; this.paint(); }
@@ -542,6 +543,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
 }
 
 export class TeacherProgramsWorkspace extends AccessWorkspaceBase {
+  protected override readonly canLeaveDuringRead = true;
   private projectId = "";
   protected resetDrafts() {}
   protected dirty() { return false; }
