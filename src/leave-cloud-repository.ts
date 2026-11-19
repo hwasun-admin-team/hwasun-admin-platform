@@ -1,4 +1,5 @@
 import { isSheetCategory, ledgerKind } from "./leave-sheet-range";
+import { StaffDirectoryError, SupabaseStaffDirectoryRepository } from "./staff-directory-repository";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LeaveApproval, LeaveApprovalRecord, LeaveApprover, LeaveCommand, LeaveGrant, LeaveProfile, LeaveRequest, LeaveRepository, LeaveScope, LeaveSnapshot } from "./leave-types";
 
@@ -123,7 +124,10 @@ function parseRequest(v: unknown, hourly: boolean): LeaveRequest {
 export function parseLeaveSnapshot(input: unknown, scope: LeaveScope): LeaveSnapshot {
   const hourly = record(input) && input.contractVersion === "leave-2";
   const directory = hourly && Object.hasOwn(input, "directoryApplicant");
-  const v = exact(input, [...(directory ? ["directoryApplicant"] : []), "contractVersion", "projectId", "actorId", "initialized", "canInitialize", "canManage", "managerIds", "profiles", "grants", "requests", "events", ...(hourly ? ["canReview", "approvers"] : [])]);
+  const directoryContact = directory && Object.hasOwn(input, "directoryContact");
+  const v = exact(input, [...(directoryContact ? ["directoryContact"] : []), ...(directory ? ["directoryApplicant"] : []), "contractVersion", "projectId", "actorId", "initialized", "canInitialize", "canManage", "managerIds", "profiles", "grants", "requests", "events", ...(hourly ? ["canReview", "approvers"] : [])]);
+  if (directoryContact && v.directoryContact !== null && !text(v.directoryContact, 100)) return fail();
+  if (directoryContact && v.directoryApplicant === null && v.directoryContact !== null) return fail();
   if (!["leave-1", "leave-2"].includes(String(v.contractVersion)) || v.projectId !== scope.projectId || v.actorId !== scope.userId || ["initialized", "canInitialize", "canManage", ...(hourly ? ["canReview"] : [])].some(k => typeof v[k] !== "boolean") || v.initialized && v.canInitialize || !Array.isArray(v.managerIds) || !v.managerIds.every(uuid) || !Array.isArray(v.profiles) || !Array.isArray(v.grants) || !Array.isArray(v.requests) || !Array.isArray(v.events) || hourly && !Array.isArray(v.approvers)) return fail();
   if (v.canManage && (!v.initialized || !v.managerIds.includes(scope.userId)) || !v.canManage && v.managerIds.length !== 0 || new Set(v.managerIds).size !== v.managerIds.length) return fail();
   if (directory && v.directoryApplicant !== null) {
@@ -198,13 +202,16 @@ export class SupabaseLeaveRepository implements LeaveRepository {
     if (["42883", "PGRST202"].includes(code)) throw new LeaveCloudError("unavailable", "연차 저장 기능이 아직 서버에 연결되지 않았습니다. 입력 내용을 유지해 주세요.");
     throw new LeaveCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 결과를 확인하기 전에는 새로 등록하지 마세요." : "연차 기록을 불러오지 못했습니다. 다시 조회해 주세요.", mutation);
   }
-  private async rpc(c: Context, name: "portal_leave_read_v3" | "portal_leave_command_v3" | "portal_leave_read_v2" | "portal_leave_command_v2", extra: Record<string, unknown>, mutation: boolean): Promise<LeaveSnapshot> {
+  private async rpc(c: Context, name: "portal_leave_read_v4" | "portal_leave_read_v3" | "portal_leave_command_v3" | "portal_leave_read_v2" | "portal_leave_command_v2", extra: Record<string, unknown>, mutation: boolean): Promise<LeaveSnapshot> {
     this.current(c); let result;
     try { result = await this.client.rpc(name, { p_project_id: c.projectId, p_expected_actor_id: c.userId, ...extra }); }
     catch { this.current(c, mutation); return this.error(null, mutation); }
     this.current(c, mutation);
     // Only a missing RPC (which PostgREST rejected before execution) permits
     // fallback. Never replay a mutation after a transport or server error.
+    if (result.error?.code === "PGRST202" && name === "portal_leave_read_v4") {
+      return this.rpc(c, "portal_leave_read_v3", extra, false);
+    }
     if (result.error?.code === "PGRST202" && name === "portal_leave_read_v3") {
       return this.rpc(c, "portal_leave_read_v2", extra, false);
     }
@@ -221,7 +228,31 @@ export class SupabaseLeaveRepository implements LeaveRepository {
     }
     catch (e) { if (mutation) throw new LeaveCloudError("contract", (e as Error).message, true); throw e; }
   }
-  async load(scope: LeaveScope) { return this.rpc(await this.context(scope), "portal_leave_read_v3", {}, false); }
+  async load(scope: LeaveScope) {
+    const c = await this.context(scope);
+    const snapshot = await this.rpc(c, "portal_leave_read_v4", {}, false);
+    // HR can reuse the already deployed, checked directory API. Ordinary staff
+    // must never fetch the HR roster just to fill one contact field.
+    if (Object.hasOwn(snapshot, "directoryContact") || !snapshot.canManage || !snapshot.directoryApplicant) return snapshot;
+    if (!snapshot.directoryApplicant.displayName) return { ...snapshot, directoryContact: "" };
+    let directory;
+    try { directory = await new SupabaseStaffDirectoryRepository(this.client).read(c); }
+    catch (error) {
+      this.current(c);
+      if (error instanceof StaffDirectoryError && error.denied)
+        throw new LeaveCloudError("access", "직원 명부의 로그인 계정과 인사관리 권한을 다시 확인해 주세요.");
+      // A legacy/missing directory API must not disable the existing leave form.
+      return snapshot;
+    }
+    this.current(c);
+    const linked = directory.staff.filter(row => row.accountUserId?.toLowerCase() === c.userId.toLowerCase());
+    if (!linked.length) return snapshot;
+    const row = linked[0], applicant = snapshot.directoryApplicant;
+    const valid = linked.length === 1 && !row.archivedAt && row.data.status !== "inactive"
+      && row.data.name === applicant.displayName && row.data.department === applicant.affiliation
+      && row.data.position === applicant.jobTitle && (row.data.hireDate ?? "") === applicant.hiredOn;
+    return { ...snapshot, directoryContact: valid && text(row.data.phone, 100) ? row.data.phone : "" };
+  }
   async command(scope: LeaveScope, command: LeaveCommand, operationId: string) {
     if (!uuid(operationId)) throw new LeaveCloudError("validation", "저장 요청번호를 확인해 주세요.");
     const copy = structuredClone(command);

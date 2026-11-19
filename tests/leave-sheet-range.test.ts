@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sheetAllocations, sheetCategoryFor } from "../src/leave-sheet-range";
+import { sheetAllocations, sheetCategoryFor, sheetDefaultTimes } from "../src/leave-sheet-range";
 import { validateScheduleAllocations } from "../src/leave-model";
 import type { LeaveForm } from "../src/leave-types";
 
@@ -24,5 +24,22 @@ describe("연차 서식의 일수와 원장 시간대", () => {
   });
   it("병가의 기존 달력일 기준을 보존한다", () => {
     expect(sheetAllocations({ ...range, category: "sick" })).toHaveLength(4);
+  });
+  it("선택한 하루의 오후 시간을 원장과 일수에 그대로 반영한다", () => {
+    const times = { startTime: "13:00", endTime: "17:00" };
+    const rows = sheetAllocations({ category: "half", start: "2026-12-07", end: "2026-12-07" }, null, times);
+    expect(rows).toEqual([{ date: "2026-12-07", ...times, units: 2 }]);
+    expect(validateScheduleAllocations(rows)).toEqual(rows);
+    expect(sheetDefaultTimes("quarter")).toEqual({ startTime: "09:00", endTime: "11:00" });
+  });
+  it("기간을 늘려도 선택한 시간대를 모든 근무일에 유지한다", () => {
+    expect(sheetAllocations(range, null, { startTime: "15:00", endTime: "16:00" })).toEqual([
+      { date: range.start, startTime: "15:00", endTime: "16:00", units: .5 },
+      { date: range.end, startTime: "15:00", endTime: "16:00", units: .5 },
+    ]);
+  });
+  it("역전된 시간·근무시간 밖·30분 단위를 거절한다", () => {
+    for (const [startTime, endTime] of [["13:00", "12:00"], ["09:00", "09:00"], ["08:00", "10:00"], ["16:00", "18:00"], ["09:30", "10:00"]])
+      expect(() => sheetAllocations(range, null, { startTime, endTime })).toThrow();
   });
 });

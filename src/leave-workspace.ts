@@ -1,5 +1,5 @@
-import { renderLeaveApplicationSheet, renderLeaveSheetMonths, renderLeaveSheetPrint, renderLeaveSheetToolbar, type LeaveSheetData } from "./leave-application-sheet";
-import { isSheetCategory, ledgerKind, sheetAllocations, sheetCategoryFor } from "./leave-sheet-range";
+import { formatLeaveSheetDate, renderLeaveApplicationSheet, renderLeaveSheetMonths, renderLeaveSheetPrint, renderLeaveSheetToolbar, type LeaveSheetData } from "./leave-application-sheet";
+import { isSheetCategory, ledgerKind, sheetAllocations, sheetCategoryFor, sheetDefaultTimes } from "./leave-sheet-range";
 import type { LeaveSheetCategory } from "./leave-types";
 import type { LeaveAllocation, LeaveCommand, LeaveForm, LeaveGrant, LeaveKind, LeaveProfile, LeaveRepository, LeaveRequest, LeaveScope, LeaveSnapshot, LeaveTransition } from "./leave-types";
 import { allocationUnits, formatLeaveDays, isLeaveDate, kindLabels, leaveBalance, leaveCsvCell, leavePolicyVersion, monthlyLeaveStatistics, referenceEntitlement, leaveSheetProjection, renderLeavePrint, statusLabels, validateAllocations, validateScheduleAllocations, workingAllocations, allocationForPreset, formatLeaveHours, formatLeaveDuration, leaveApprovalStageLabel } from "./leave-model";
@@ -7,7 +7,7 @@ import { allocationUnits, formatLeaveDays, isLeaveDate, kindLabels, leaveBalance
 type Tab = "home" | "form" | "approval" | "ledger" | "policy";
 type SubmitCommand = Extract<LeaveCommand, { type: "transition" }> & { action: "submit" };
 type ProfileFields = Omit<LeaveProfile, "userId" | "verified" | "revision">;
-type RequestDraft = { sheetCategory: LeaveSheetCategory | null; dayInput: string | null; rangeError: string; viceApproverId: string; directorApproverId: string; id: string; revision: number; form: LeaveForm; allocations: LeaveAllocation[]; start: string; end: string; applicant: ProfileFields };
+type RequestDraft = { sheetCategory: LeaveSheetCategory | null; dayInput: string | null; rangeExpanded: boolean; rangeError: string; viceApproverId: string; directorApproverId: string; id: string; revision: number; form: LeaveForm; allocations: LeaveAllocation[]; start: string; end: string; applicant: ProfileFields };
 type GrantDraft = { id: string; revision: number; userId: string; start: string; end: string; days: string; opening: string; note: string; includesCurrent: boolean; asOf: string; attendance80: boolean; confirmedFullMonths: string };
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
 const koreanToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -40,6 +40,7 @@ export class LeaveWorkspace {
   private status = "신청서 항목을 작성하면 일수와 월별 미리보기를 바로 확인할 수 있습니다.";
   private error = false;
   private profile: ProfileFields = emptyProfile();
+  private directoryContact: string | null | undefined;
   private draft = this.newDraft();
   private grant: GrantDraft = this.newGrant();
   private statsYear = Number(koreanToday().slice(0, 4));
@@ -56,7 +57,7 @@ export class LeaveWorkspace {
   get hasPendingWork() { return this.dirty || this.profileDirty || this.grantDirty || this.nominationDirty || this.busy || !!this.pending; }
   view() { return '<section id="leave-workspace" class="leave-workspace" aria-label="연차·복무 작업실"></section>'; }
   private newDraft(): RequestDraft {
-    return { sheetCategory: "annual", dayInput: null, rangeError: "", viceApproverId: "", directorApproverId: "", id: crypto.randomUUID(), revision: 0, form: { kind: "annual", reason: "", contact: this.myProfile()?.defaultContact ?? this.profile.defaultContact ?? "", startTime: "", endTime: "", appliedOn: koreanToday(), grantId: null }, allocations: [], start: "", end: "", applicant: emptyProfile() };
+    return { sheetCategory: "annual", dayInput: null, rangeExpanded: false, rangeError: "", viceApproverId: "", directorApproverId: "", id: crypto.randomUUID(), revision: 0, form: { kind: "annual", reason: "", contact: this.directoryContact ?? this.myProfile()?.defaultContact ?? this.profile.defaultContact ?? "", ...sheetDefaultTimes("annual"), appliedOn: koreanToday(), grantId: null }, allocations: [], start: "", end: "", applicant: emptyProfile() };
   }
   private newGrant(): GrantDraft { return { id: crypto.randomUUID(), revision: 0, userId: "", start: "", end: "", days: "", opening: "", note: "", includesCurrent: false, asOf: koreanToday(), attendance80: false, confirmedFullMonths: "" }; }
   mount(root: HTMLElement) {
@@ -76,6 +77,7 @@ export class LeaveWorkspace {
   suspend() { this.generation++; this.repository?.invalidate(); this.suspended = true; this.busy = false; this.render(); }
   disconnect() { this.generation++; this.repository?.invalidate(); this.clearPrivate(); this.scope = null; this.suspended = false; this.busy = false; this.render(); }
   private clearPrivate() {
+    this.directoryContact = undefined;
     this.snapshot = null; this.profile = emptyProfile(); this.draft = this.newDraft(); this.dirty = false; this.profileDirty = false; this.profileBaseRevision = 0; this.profileEditing = false; this.nominationDirty = false; this.pending = null;
     this.grant = this.newGrant(); this.grantDirty = false;
     this.statsUser = ""; this.referenceHiredOn = ""; this.confirmedMonths = ""; this.attendance = "unknown";
@@ -104,9 +106,11 @@ export class LeaveWorkspace {
   }
   private accept(snapshot: LeaveSnapshot) {
     this.snapshot = snapshot;
+    if (Object.hasOwn(snapshot, "directoryContact")) this.directoryContact = snapshot.directoryContact;
+    else if (snapshot.directoryApplicant && !snapshot.directoryApplicant.displayName) this.directoryContact = "";
     const mine = this.myProfile();
     if (mine && !this.profileDirty) { this.profile = profileFields(mine); this.profileBaseRevision = mine.revision; }
-    if (mine && this.draft.revision === 0 && !this.dirty && !this.draft.form.contact) this.draft.form.contact = mine.defaultContact ?? "";
+    if (this.draft.revision === 0 && !this.dirty) this.draft.form.contact = this.directoryContact ?? mine?.defaultContact ?? "";
     this.selectUniqueApprovers();
     if (!this.statsUser || !snapshot.profiles.some(profile => profile.userId === this.statsUser)) this.statsUser = snapshot.profiles.some(profile => profile.userId === this.scope?.userId) ? this.scope!.userId : snapshot.profiles[0]?.userId ?? this.scope?.userId ?? "";
     if (!this.grant.userId) this.grant.userId = this.scope?.userId ?? "";
@@ -118,6 +122,7 @@ export class LeaveWorkspace {
     try {
       const snapshot = await this.repository.load(scope);
       if (generation !== this.generation) return;
+      this.directoryContact = undefined;
       this.accept(snapshot); this.suspended = false;
       this.message(this.pending ? "최신 원장을 불러왔습니다. 결과가 불명확한 요청은 ‘같은 요청으로 결과 확인’을 눌러 중복 없이 확인하세요." : "본인 계정과 프로젝트 범위의 연차·복무 기록을 불러왔습니다.");
     } catch (error) {
@@ -189,7 +194,7 @@ export class LeaveWorkspace {
       this.root.innerHTML = `${this.heading()}${this.connection()}<section class="admin-card leave-card"><h2>인사 기록 접근을 확인하고 있습니다</h2><p>본인 계정과 프로젝트 권한을 다시 확인하는 동안 이전 직원 정보·신청서·통계를 화면에서 닫습니다. 작성 중인 내용은 메모리에 보존하며 자동 제출하지 않습니다.</p><p id="leave-status" class="leave-status ${this.error ? "is-error" : ""}" role="${this.error ? "alert" : "status"}">${esc(this.status)}</p><button type="button" class="admin-button" data-leave-action="reload" ${this.busy ? "disabled" : ""}>접근·기록 다시 확인</button></section>`;
       this.root.setAttribute("aria-busy", String(this.busy)); this.bind(); return;
     }
-    const tabs: [Tab, string][] = [["home", "내 복무"], ["form", "신청서 작성"], ["approval", "승인 요청"], ["ledger", "통계·원장"], ["policy", "기관 규칙"]];
+    const tabs: [Tab, string][] = [["form", "신청서 작성"], ["approval", "승인 요청"], ["ledger", "통계·원장"], ["policy", "기관 규칙"]];
     this.root.innerHTML = `${this.heading()}${this.connection()}<div class="leave-tabs" role="tablist" aria-label="연차·복무 화면">${tabs.map(([tab, label]) => `<button type="button" id="leave-tab-${tab}" role="tab" aria-selected="${this.tab === tab}" aria-controls="leave-panel" tabindex="${this.tab === tab ? 0 : -1}" data-leave-tab="${tab}">${label}${tab === "approval" && (this.snapshot?.canManage || this.snapshot?.canReview) ? `<span class="leave-count">${this.snapshot.requests.filter(request => ["submitted", "cancelRequested"].includes(request.status)).length}</span>` : ""}</button>`).join("")}</div><p id="leave-status" class="leave-status ${this.error ? "is-error" : ""}" role="${this.error ? "alert" : "status"}" aria-live="polite">${esc(this.status)}</p>${this.pending ? '<div class="leave-warning"><strong>처리 결과 확인 대기</strong><p>동일 요청번호로 서버 기록을 확인하여 이중 등록을 방지합니다.</p><button type="button" class="admin-button" data-leave-action="reconcile">같은 요청으로 결과 확인</button></div>' : ""}<div id="leave-panel" role="tabpanel" aria-labelledby="leave-tab-${this.tab}" class="leave-panel">${this.tab === "home" ? this.homeView() : this.tab === "form" ? this.formView() : this.tab === "approval" ? this.approvalView() : this.tab === "ledger" ? this.ledgerView() : this.policyView()}</div>`;
     this.root.setAttribute("aria-busy", String(this.busy));
     if (this.busy || this.pending) this.root.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement>("input,button,select,textarea").forEach(control => { control.disabled = true; });
@@ -241,7 +246,9 @@ export class LeaveWorkspace {
       person: saved?.applicant ?? this.applicantFor(current),
       localIdentity: !this.scope, readonly,
       category: (saved ? sheetCategoryFor(form, allocations) : draft.sheetCategory) ?? "",
-      start, end, days: saved ? formatLeaveDays(saved.units) : draft.dayInput ?? (allocations.length ? formatLeaveDays(this.draftUnits()) : ""),
+      start, end, rangeExpanded: saved ? start !== end : draft.rangeExpanded,
+      startTime: form.startTime || allocations[0]?.startTime, endTime: form.endTime || allocations.at(-1)?.endTime,
+      days: saved ? formatLeaveDays(saved.units) : draft.dayInput ?? (allocations.length ? formatLeaveDays(this.draftUnits()) : ""),
       reason: form.reason, contact: form.contact, appliedOn: form.appliedOn,
       totalUnits: projection.totalUnits,
       remainingUnits: limitedHistory || (!saved && this.sheetDateError()) ? null : projection.remainingUnits,
@@ -261,7 +268,10 @@ export class LeaveWorkspace {
     const toolbar = renderLeaveSheetToolbar(this.template, this.writable() && !readonly);
     if (this.template === "detailed") return toolbar + this.detailedFormView(current, readonly);
     const sheet = renderLeaveApplicationSheet(this.sheetData());
+    const identityNotice = this.scope && this.active() && !this.applicantFor(current).displayName
+      ? '<p class="leave-caption" role="status">직원 정보가 아직 연결되지 않았습니다. 인사 담당자가 직원 명부에서 본인 계정을 연결한 뒤 ‘기록 새로고침’을 누르면 신청자 정보가 자동으로 표시됩니다.</p>' : "";
     return `${toolbar}
+      ${identityNotice}
       <form id="leave-request-form" class="leave-paper-form">
         <fieldset ${readonly ? "disabled" : ""}><legend class="sr-only">연차 사용 신청 정보</legend>${sheet}</fieldset>
         <p class="leave-caption" id="leave-notice-days">${esc(this.noticeText())}</p>
@@ -276,7 +286,7 @@ export class LeaveWorkspace {
     const mine = this.myProfile();
     const person = this.applicantFor(current);
     const annual = this.draft.form.kind === "annual";
-    const fixed = this.scope ? `<dl class="leave-person">${[["소속", person.affiliation], ["직위", person.jobTitle], ["성명", person.displayName], ["입사일", person.hiredOn]].map(([key,value]) => `<div><dt>${key}</dt><dd>${esc(value || "직원 정보 등록 필요")}</dd></div>`).join("")}</dl><p class="leave-caption">${current ? "이 신청서에 기록된 직원 정보입니다." : mine?.verified ? "확인된 계정 정보가 자동 연결됩니다." : "내 복무에서 정보를 등록하고 담당자 확인을 받아 주세요."} 정보 정정은 내 복무에서 별도로 진행합니다.</p>` : `<div class="leave-fields">${htmlField("소속", "affiliation", this.profile.affiliation, "text", 'maxlength="150"')}${htmlField("직위", "jobTitle", this.profile.jobTitle, "text", 'maxlength="100"')}${htmlField("성명", "displayName", this.profile.displayName, "text", 'maxlength="100"')}${htmlField("입사일", "hiredOn", this.profile.hiredOn, "date")}</div>`;
+    const fixed = this.scope ? `<dl class="leave-person">${[["소속", person.affiliation], ["직위", person.jobTitle], ["성명", person.displayName], ["입사일", person.hiredOn]].map(([key,value]) => `<div><dt>${key}</dt><dd>${esc(value || "직원 정보 등록 필요")}</dd></div>`).join("")}</dl><p class="leave-caption">${current ? "이 신청서에 기록된 직원 정보입니다." : mine?.verified ? "확인된 계정 정보가 자동 연결됩니다." : "인사 담당자에게 직원 명부의 계정 연결과 정보 확인을 요청해 주세요."} 정보 정정은 직원 명부에서 진행합니다.</p>` : `<div class="leave-fields">${htmlField("소속", "affiliation", this.profile.affiliation, "text", 'maxlength="150"')}${htmlField("직위", "jobTitle", this.profile.jobTitle, "text", 'maxlength="100"')}${htmlField("성명", "displayName", this.profile.displayName, "text", 'maxlength="100"')}${htmlField("입사일", "hiredOn", this.profile.hiredOn, "date")}</div>`;
     return `<div class="leave-editor-grid"><section class="admin-card leave-card"><header><div><h2>연차 사용 신청서</h2><p>날짜와 시간대를 선택하면 시간·일수가 함께 계산됩니다.</p></div><span class="leave-badge">${current ? esc(leaveApprovalStageLabel(current)) : "이 창의 미저장 작성"}</span></header>${this.approvalStrip(current)}<form id="leave-request-form" class="leave-form"><fieldset ${readonly ? "disabled" : ""}><legend class="sr-only">신청 정보</legend>${fixed}<div class="leave-fields"><label>연차·복무 구분<select name="kind">${Object.entries(kindLabels).map(([kind,label]) => `<option value="${kind}" ${kind === this.draft.form.kind ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label><label>연차 관리 기간<select name="grantId" ${annual ? "" : "disabled"}><option value="">날짜에 맞는 확정 부여분 연결</option>${this.ownGrants().map(grant => `<option value="${grant.id}" ${this.draft.form.grantId === grant.id ? "selected" : ""}>${esc(grant.periodStart)} ~ ${esc(grant.periodEnd)} (${formatLeaveDuration(grant.totalUnits)})</option>`).join("")}</select></label>${htmlField("기간 시작일", "start", this.draft.start, "date", 'min="1900-01-01" max="2200-12-31"')}${htmlField("기간 종료일", "end", this.draft.end, "date", 'min="1900-01-01" max="2200-12-31"')}</div><div class="leave-inline-actions"><button type="button" class="admin-button is-subtle" data-leave-action="generate">날짜별 일수 만들기</button><span class="leave-caption">선택 기간의 새 날짜만 추가하며 기존 시간대와 일수를 유지합니다. ${annual ? "연차 초안은 주말·1월 26일·5월 1일을 제외합니다. 실제 공휴일도 확인하세요." : "해당 복무의 휴일 포함 기준을 확인하세요."}</span></div><div class="leave-row-toolbar"><label>추가할 날짜<input id="leave-add-date" type="date" value="${esc(this.addDate)}" min="1900-01-01" max="2200-12-31"></label><button type="button" class="admin-button is-subtle" data-leave-action="add-date">날짜 추가</button><button type="button" class="admin-button is-subtle" data-leave-action="add-segment">같은 날짜 시간대 추가</button></div><div id="leave-allocations" class="leave-allocations">${this.allocationView(readonly)}</div><p id="leave-row-error" class="leave-warning-text" role="alert">${esc(this.rowError())}</p><p class="leave-caption">하루 8시간(09:00~17:00), 오전 09:00~13:00, 오후 13:00~17:00입니다. 1시간=0.125일이며 같은 날 시간대는 겹치지 않게 선택합니다.</p><div class="leave-fields"><label class="leave-span">연차·복무 사유<textarea name="reason" maxlength="1000" rows="3" required placeholder="업무에 필요한 범위에서 작성하세요. 상세 건강정보는 적지 마세요.">${esc(this.draft.form.reason)}</textarea></label>${htmlField("긴급 연락처 (이번 신청)", "contact", this.draft.form.contact, "tel", 'maxlength="100" autocomplete="tel"')}${htmlField("신청일", "appliedOn", this.draft.form.appliedOn, "date", "required")}</div><p class="leave-caption">이번 신청의 연락처를 수정해도 계정의 기본 연락처는 바뀌지 않습니다.</p><p id="leave-notice-days" class="leave-warning-text">${this.noticeText()}</p></fieldset><div class="leave-actions"><button type="submit" class="admin-button is-primary" ${this.writable() && !readonly ? "" : "disabled"}>작성본 서버 저장</button><button type="button" class="admin-button is-subtle" data-leave-action="download-draft">작성본 내려받기</button></div><p class="leave-caption">인쇄·내려받기만으로 제출되지 않습니다. 전자 결재는 작성자 제출 → 부원장 확인 → 원장 최종 승인 순서로 기록합니다.</p></form>${this.approverSelection(current, readonly)}</section><aside class="leave-live"><section class="admin-card leave-card"><h2>작성 내용 미리보기</h2><div class="leave-application-days"><span>총 신청 시간</span><strong><span id="leave-live-hours">${formatLeaveHours(this.draftUnits())}</span><small>시간</small></strong><p id="leave-live-units">${formatLeaveDays(this.draftUnits())}일</p></div><p id="leave-live-kind">${esc(kindLabels[this.draft.form.kind])} · ${annual ? "확정 연차와 대조" : "연차와 별도 집계"}</p><div id="leave-live-balance">${this.liveBalance()}</div><p class="leave-caption">월별 합계에는 현재 신청을 한 번만 포함합니다. 대기·승인 예약·사용은 구분합니다.</p></section><section class="admin-card leave-card"><h2>작성과 결재 기준</h2><p>한 날에 여러 시간대를 추가할 수 있습니다. 선택 시간이 겹치면 저장 전에 알려드립니다.</p><p>기존 시각 미기재 기록의 시간은 임의로 채우지 않습니다. 수정할 때 실제 시간대를 확인해 주세요.</p><p>원본 사용 누계는 당일 신청을 포함하므로 이관할 때 현재 신청을 다시 더하지 않습니다.</p></section></aside></div>`;
   }
   private allocationView(readonly = false) {
@@ -353,7 +363,7 @@ export class LeaveWorkspace {
     } catch(error) { this.message(error instanceof Error ? error.message : "날짜·시간대를 확인해 주세요.", true); this.render(); }
   }
   private sheetDateError() { return this.draft.rangeError; }
-  private editSheetRange(target: HTMLInputElement) {
+  private editSheetRange(target: HTMLInputElement | HTMLSelectElement) {
     const { draft } = this;
     const sheet = target.closest("[data-leave-sheet]");
     if (!sheet) return;
@@ -362,15 +372,32 @@ export class LeaveWorkspace {
       const kind = ledgerKind(target.value);
       draft.form.kind = kind;
       if (kind !== "annual") draft.form.grantId = null;
+      Object.assign(draft.form, sheetDefaultTimes(target.value));
     }
-    if (target.name === "start") draft.start = target.value;
+    if (target.name === "start") {
+      draft.start = target.value;
+      if (!draft.rangeExpanded || draft.end < draft.start) draft.end = draft.start;
+    }
     if (target.name === "end") draft.end = target.value;
+    if (target.name === "sheetStartTime") draft.form.startTime = target.value;
+    if (target.name === "sheetEndTime") draft.form.endTime = target.value;
+    if (["sheetStartTime", "sheetEndTime"].includes(target.name) && draft.form.kind === "annual" && draft.form.endTime > draft.form.startTime) {
+      const units = (Number(draft.form.endTime.slice(0, 2)) - Number(draft.form.startTime.slice(0, 2))) / 2;
+      draft.sheetCategory = sheetCategoryFor({ kind: "annual" } as LeaveForm, [{ date: draft.start, units }]) ?? "hourly";
+      sheet.querySelectorAll<HTMLInputElement>('[name="sheetCategory"]').forEach(input => { input.checked = input.value === draft.sheetCategory; });
+    }
     const endInput = sheet.querySelector<HTMLInputElement>('[name="end"]');
     if (endInput) {
       endInput.min = draft.start || "1900-01-01";
-      if (target.name === "start" && draft.start && draft.end < draft.start) endInput.value = draft.end = draft.start;
+      endInput.value = draft.end;
     }
-    draft.dayInput = target.name === "requestedDays" ? target.value : null;
+    const times = sheet.querySelector<HTMLElement>(".leave-sheet-times");
+    if (times) times.hidden = !isLeaveDate(draft.start);
+    for (const [name, value] of [["sheetStartTime", draft.form.startTime], ["sheetEndTime", draft.form.endTime]]) {
+      const input = sheet.querySelector<HTMLSelectElement>(`[name="${name}"]`);
+      if (input) input.value = value;
+    }
+    draft.dayInput = null;
     draft.rangeError = "";
     delete draft.form.sheetRange;
     draft.allocations = [];
@@ -378,14 +405,12 @@ export class LeaveWorkspace {
       if (draft.start || draft.end || draft.dayInput !== null) {
         if (!draft.sheetCategory) throw new Error("연차 구분을 선택해 주세요.");
         const range = { category: draft.sheetCategory, start: draft.start, end: draft.end };
-        draft.allocations = sheetAllocations(range, draft.dayInput);
+        draft.allocations = sheetAllocations(range, null, { startTime: draft.form.startTime, endTime: draft.form.endTime });
         draft.form.sheetRange = range;
       }
     } catch (error) {
       draft.rangeError = error instanceof Error ? error.message : "기간과 신청일수를 확인하세요.";
     }
-    draft.form.startTime = draft.allocations[0]?.startTime ?? "";
-    draft.form.endTime = draft.allocations.at(-1)?.endTime ?? "";
     this.dirty = true;
     const days = sheet.querySelector<HTMLInputElement>('[name="requestedDays"]');
     if (days && target !== days) days.value = draft.allocations.length ? formatLeaveDays(this.draftUnits()) : "";
@@ -467,8 +492,9 @@ export class LeaveWorkspace {
     return management && own && ["submitted","approved","cancelRequested"].includes(request.status) ? '<small>본인 신청은 지정된 다른 결재자가 처리합니다.</small>' : "";
   }
   private approvalView() {
-    if (!this.snapshot?.canManage && !this.snapshot?.canReview) return `<section class="admin-card leave-card"><h2>내 승인 진행 상황</h2><p>작성자 제출 → 부원장 확인 → 원장 최종 승인을 순서대로 기록합니다.</p>${this.requestsTable(this.ownRequests().filter(request => !["draft","cancelled"].includes(request.status)))}</section>`;
-    return `<section class="admin-card leave-card"><header><div><h2>결재·인사 처리</h2><p>현재 단계에 지정된 결재자만 확인할 수 있습니다. 인사 관리 권한이 결재 역할을 대신하지 않습니다.</p></div></header>${this.requestsTable(this.snapshot.requests.filter(request => ["submitted","approved","cancelRequested"].includes(request.status)),true)}</section>${this.snapshot.canManage ? this.managerView() + this.approverManagement() : ""}`;
+    const own = `<section class="admin-card leave-card"><h2>내 신청 내역·승인 진행</h2><p>작성본을 다시 열거나 작성자 제출 → 부원장 확인 → 원장 최종 승인 진행을 확인합니다.</p>${this.requestsTable(this.ownRequests(), !!this.snapshot?.canManage)}</section>`;
+    if (!this.snapshot?.canManage && !this.snapshot?.canReview) return own;
+    return `${own}<section class="admin-card leave-card"><header><div><h2>결재·인사 처리</h2><p>현재 단계에 지정된 결재자만 확인할 수 있습니다. 인사 관리 권한이 결재 역할을 대신하지 않습니다.</p></div></header>${this.requestsTable(this.snapshot.requests.filter(request => request.userId !== this.scope?.userId && ["submitted","approved","cancelRequested"].includes(request.status)),true)}</section>${this.snapshot.canManage ? this.managerView() + this.approverManagement() : ""}`;
   }
   private approverManagement() {
     return `<section class="admin-card leave-card"><h2>부원장·원장 결재자 연결</h2><p>확인된 직원 계정을 각 결재 단계에 연결합니다. 신청자와 두 결재자는 서로 다른 계정이어야 합니다.</p><ul class="leave-approver-roster">${(this.snapshot?.approvers ?? []).map(person => `<li><strong>${person.stage === "vice" ? "부원장" : "원장"}</strong> ${esc(person.displayName)} <code>${esc(person.userId)}</code></li>`).join("") || '<li>아직 지정된 결재자가 없습니다.</li>'}</ul><form id="leave-approver-form" class="leave-form"><div class="leave-fields"><label>기존 직원<select name="userId" required><option value="">선택하세요</option>${(this.snapshot?.profiles ?? []).filter(profile => profile.verified).map(profile => `<option value="${profile.userId}">${esc(profile.displayName)}</option>`).join("")}</select></label><label>결재 역할<select name="stage"><option value="vice">부원장</option><option value="director">원장</option></select></label><label>처리<select name="enabled"><option value="true">결재자로 연결</option><option value="false">결재 역할 해제</option></select></label></div><button type="submit" class="admin-button" ${this.writable() ? "" : "disabled"}>결재자 설정</button></form></section>`;
@@ -497,7 +523,8 @@ export class LeaveWorkspace {
   private captureRequest() {
     const form = this.root?.querySelector<HTMLFormElement>("#leave-request-form"); if (!form || form.querySelector("fieldset")?.disabled) return;
     const data = new FormData(form);
-    this.draft.start = String(data.get("start") || ""); this.draft.end = String(data.get("end") || "");
+    this.draft.start = String(data.get("start") || "");
+    this.draft.end = this.template === "pdf" && !this.draft.rangeExpanded ? this.draft.start : String(data.get("end") || "");
     const kind = (data.get("kind") || this.draft.form.kind) as LeaveKind;
     if (kind !== this.draft.form.kind) {
       delete this.draft.form.sheetRange;
@@ -517,6 +544,8 @@ export class LeaveWorkspace {
       sheet.querySelector("#leave-sheet-total")!.textContent = format(data.totalUnits);
       sheet.querySelector("#leave-sheet-remaining")!.textContent = format(data.remainingUnits);
       sheet.querySelector("#leave-sheet-months")!.innerHTML = renderLeaveSheetMonths(data.months, data.monthNote);
+      const signature = sheet.querySelector("[data-sheet-applicant-signature]");
+      if (signature) signature.textContent = data.approvals?.author?.displayName || data.person.displayName || "—";
     }
     const units = this.root?.querySelector("#leave-live-units"); if (units) units.textContent = `${formatLeaveDays(this.draftUnits())}일`;
     const hours = this.root?.querySelector("#leave-live-hours"); if (hours) hours.textContent = formatLeaveHours(this.draftUnits());
@@ -592,7 +621,8 @@ export class LeaveWorkspace {
     if (request.userId !== this.scope?.userId) {
       this.print(request); this.message("열람 권한이 확인된 신청서를 인쇄용 화면으로 열었습니다."); return;
     }
-    this.draft = { sheetCategory: sheetCategoryFor(request.form, request.allocations), dayInput: null, rangeError: "", viceApproverId: request.approval?.viceApproverId ?? "", directorApproverId: request.approval?.directorApproverId ?? "", id: request.id, revision: request.revision, form: structuredClone(request.form), allocations: structuredClone(request.allocations), start: request.form.sheetRange?.start ?? request.allocations[0]?.date ?? "", end: request.form.sheetRange?.end ?? request.allocations.at(-1)?.date ?? "", applicant: profileFields(request.applicant) };
+    const start = request.form.sheetRange?.start ?? request.allocations[0]?.date ?? "", end = request.form.sheetRange?.end ?? request.allocations.at(-1)?.date ?? "";
+    this.draft = { sheetCategory: sheetCategoryFor(request.form, request.allocations), dayInput: null, rangeExpanded: start !== end, rangeError: "", viceApproverId: request.approval?.viceApproverId ?? "", directorApproverId: request.approval?.directorApproverId ?? "", id: request.id, revision: request.revision, form: structuredClone(request.form), allocations: structuredClone(request.allocations), start, end, applicant: profileFields(request.applicant) };
     this.dirty = false; this.nominationDirty = false; this.selectUniqueApprovers(); this.tab = "form"; this.render();
   }
   private saveDraftCommand(): Extract<LeaveCommand, { type: "saveRequest" }> {
@@ -669,9 +699,15 @@ export class LeaveWorkspace {
   private bind() {
     if (!this.root || !this.abort) return;
     const signal = this.abort.signal;
+    this.root.addEventListener("copy", event => {
+      const input = document.activeElement;
+      if (!(input instanceof HTMLInputElement) || input.name !== "appliedOn" || !this.root?.contains(input) || !isLeaveDate(input.value) || !event.clipboardData) return;
+      event.clipboardData.setData("text/plain", formatLeaveSheetDate(input.value));
+      event.preventDefault();
+    }, { signal });
     this.root.addEventListener("input", event => {
       const target = event.target as HTMLElement;
-      if (target instanceof HTMLInputElement && target.closest("[data-leave-sheet]") && ["start", "end", "requestedDays", "sheetCategory"].includes(target.name)) {
+      if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && target.closest("[data-leave-sheet]") && ["start", "end", "sheetStartTime", "sheetEndTime", "sheetCategory"].includes(target.name)) {
         this.editSheetRange(target);
         return;
       }
@@ -688,7 +724,7 @@ export class LeaveWorkspace {
         this.render();
         return;
       }
-      if (target.closest("[data-leave-sheet]") && ["start", "end", "requestedDays", "sheetCategory"].includes(target.name)) return;
+      if (target.closest("[data-leave-sheet]") && ["start", "end", "sheetStartTime", "sheetEndTime", "sheetCategory"].includes(target.name)) return;
       if (target.dataset.rowField) { this.editRow(target); if (["startTime","endTime"].includes(target.dataset.rowField)) this.render(); return; }
       if (target.id === "leave-add-date") { this.addDate = target.value; return; }
       if (target.id === "leave-vice-approver" || target.id === "leave-director-approver") {
@@ -748,6 +784,18 @@ export class LeaveWorkspace {
       if (button.dataset.leaveTransition && button.dataset.request) { void this.transition(button.dataset.request, button.dataset.leaveTransition as LeaveTransition); return; }
       if (button.dataset.leaveVerify) { const profile = this.snapshot?.profiles.find(item => item.userId === button.dataset.leaveVerify); if (profile && window.confirm("성명·입사일과 직원 정보를 원장 근거로 확인했나요?")) void this.send({ type: "verifyProfile", userId: profile.userId, expectedRevision: profile.revision }); return; }
       switch (button.dataset.leaveAction) {
+        case "toggle-sheet-range": {
+          this.captureRequest();
+          this.draft.rangeExpanded = !this.draft.rangeExpanded;
+          if (!this.draft.rangeExpanded) {
+            this.draft.end = this.draft.start;
+            const startInput = this.root?.querySelector<HTMLInputElement>("#leave-sheet-start");
+            if (startInput) this.editSheetRange(startInput);
+          }
+          this.dirty = true; this.render();
+          this.root?.querySelector<HTMLButtonElement>("#leave-sheet-toggle-range")?.focus();
+          break;
+        }
         case "new": if ((this.dirty || this.nominationDirty) && !window.confirm("미저장 작성 내용을 닫고 새 신청서를 작성할까요?")) return; this.draft = this.newDraft(); this.dirty = false; this.nominationDirty = false; this.addDate = koreanToday(); this.selectUniqueApprovers(); this.tab = "form"; this.render(); break;
         case "profile-edit": this.profileEditing = true; this.render(); break;
         case "profile-reset": if (this.profileDirty && !window.confirm("미저장 직원정보를 닫고 최신 조회본으로 다시 시작할까요?")) return; this.profile = this.myProfile() ? profileFields(this.myProfile()!) : emptyProfile(); this.profileBaseRevision = this.myProfile()?.revision ?? 0; this.profileDirty = false; this.profileEditing = false; this.render(); break;

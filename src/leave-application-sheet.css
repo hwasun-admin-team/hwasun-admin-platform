@@ -82,7 +82,7 @@
 .leave-sheet-main col:nth-child(5) {width: 12.6%;}
 .leave-sheet-main col:nth-child(6) {width: 17.8%;}
 .leave-sheet-main td {height: 46px;}
-.leave-sheet input:not([type=radio]), .leave-sheet textarea {
+.leave-sheet input:not([type=radio]), .leave-sheet textarea, .leave-sheet select {
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -121,6 +121,11 @@
   appearance: none;
   width: 14px;
   height: 14px;
+  min-height: 14px;
+  max-height: 14px;
+  min-width: 14px;
+  max-width: 14px;
+  aspect-ratio: 1;
   flex: 0 0 14px;
   margin: 0;
   padding: 0;
@@ -129,7 +134,13 @@
   border-radius: 0;
 }
 .leave-sheet .leave-sheet-choices input:checked {background: #203c34; box-shadow: inset 0 0 0 2px #fff;}
-.leave-sheet .leave-sheet-range {display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px;}
+.leave-sheet .leave-sheet-range {display: grid; gap: 9px;}
+.leave-sheet .leave-sheet-dates, .leave-sheet .leave-sheet-times, .leave-sheet .leave-sheet-end-date {display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px;}
+.leave-sheet .leave-sheet-range [hidden] {display: none;}
+.leave-sheet .leave-sheet-dates {justify-content: flex-start;}
+.leave-sheet .leave-sheet-dates > button {margin-left: auto; min-height: 34px; padding: 5px 8px; border: 1px solid #b5c9c5; border-radius: 4px; background: #f0f7f4; color: #21594f; font: inherit; cursor: pointer;}
+.leave-sheet .leave-sheet-times {justify-content: flex-start;}
+.leave-sheet .leave-sheet-range select {width: 5.4em; min-height: 34px; padding: 4px;}
 .leave-sheet .leave-sheet-range label {
   display: flex;
   flex-flow: row wrap;

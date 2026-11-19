@@ -1,0 +1,64 @@
+.settlement-workspace {color: #263d45;}
+.settlement-workspace-header {display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 20px 0; flex-wrap: wrap;}
+.settlement-workspace-header h2 {margin: 0 0 6px; font-size: 22px;}
+.settlement-workspace-header p {margin: 0; color: #637a80; font-size: 13px;}
+.settlement-picker {display: flex; gap: 16px; flex-wrap: wrap; margin: 16px 0;}
+.settlement-picker label {flex: 1; min-width: 180px; display: grid; gap: 6px;}
+.settlement-draft-notice {border: 1px solid #d0e4dd; border-radius: 8px; padding: 12px 16px; background: #eef7f3; font-size: 13px;}
+.settlement-scroll {overflow-x: auto;}
+.settlement-page {background: white; color: #151515; border: 1px solid #cad8d3; padding: 28px; margin: 20px 0;}
+.settlement-page[data-settlement-page] {min-width: 850px;}
+.settlement-page h2 {font-size: 26px; color: #111; text-align: center; margin: 8px 0 28px;}
+.settlement-grid {border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 13px;}
+.settlement-grid th, .settlement-grid td {border: 1px solid #444; padding: 5px; text-align: center; vertical-align: middle; overflow-wrap: anywhere;}
+.settlement-grid th {background: #e2e2e2; font-weight: 600;}
+.settlement-grid td {height: 36px;}
+.hr-workspace .settlement-grid input, .hr-workspace .settlement-grid select, .hr-workspace .settlement-grid textarea {width: 100%; min-width: 0; min-height: 32px; border: 1px solid #cadbd5; border-radius: 3px; padding: 5px; font: inherit; background: #f8fcfa;}
+.hr-workspace .settlement-grid input[type=number] {text-align: right;}
+.hr-workspace .settlement-grid textarea {resize: vertical;}
+.settlement-grand-total th, .settlement-grand-total td {background: #edf2e3; font-size: 15px; font-weight: 700;}
+.settlement-declaration {font-size: 13px; line-height: 1.7; margin: 24px 0;}
+.settlement-attachment-list {font-size: 12px; line-height: 1.6;}
+.settlement-page footer {text-align: center; padding-top: 20px; line-height: 2;}
+.settlement-page footer input {max-width: 170px;}
+.settlement-value {white-space: pre-wrap;}
+.settlement-report-content {height: 140px !important; text-align: left !important; white-space: pre-wrap;}
+.settlement-photos {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;}
+.settlement-photos figure {margin: 0; min-width: 0;}
+.hr-workspace .settlement-photos figure > button {display: block; width: 100%; padding: 0; border: 1px solid #d4e0dc; border-radius: 6px; overflow: hidden; background: #f6f9f7;}
+.settlement-photos img {width: 100%; height: 260px; display: block; object-fit: contain;}
+.settlement-photos figcaption {display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; overflow-wrap: anywhere; padding-top: 8px;}
+.hr-workspace .settlement-photo-add {border: 2px dashed #8db6ab; border-radius: 8px; min-height: 220px; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; color: #256b65; background: #f5faf7;}
+.settlement-photo-add > span {font-size: 30px;}
+.settlement-photo-add small {font-size: 12px; color: #627c76; font-weight: 400;}
+.settlement-photo-add:focus-visible {outline: 3px solid #356794; outline-offset: 3px;}
+.settlement-error {color: #a33428; min-height: 20px; font-size: 13px;}
+.settlement-print {margin: 0; background: #edf0ee; font-family: "Malgun Gothic", sans-serif;}
+.settlement-print .settlement-page {box-sizing: border-box; width: 210mm; min-width: 0; min-height: 297mm; margin: 20px auto; padding: 16mm 12mm;}
+.settlement-print .settlement-landscape {width: 297mm; min-height: 210mm;}
+.settlement-print .settlement-grid {font-size: 10px;}
+.settlement-print .settlement-grid td {height: 24px;}
+.settlement-print .settlement-grid th, .settlement-print .settlement-grid td {padding: 4px;}
+.settlement-print .settlement-page h2 {font-size: 24px; margin: 5px 0 25px;}
+.settlement-print .settlement-page[data-settlement-page=main] {font-size: 11px;}
+.settlement-print .settlement-declaration {font-size: 11px; margin: 18px 0;}
+.settlement-print .settlement-attachment-list {font-size: 10px;}
+.settlement-print .settlement-page footer {font-size: 12px; padding-top: 8px;}
+.settlement-print .settlement-photos {display: block;}
+.settlement-print .settlement-photos img {height: auto; max-height: 230mm; object-fit: contain;}
+.settlement-print .settlement-landscape img {max-height: 145mm;}
+.settlement-print-control {display: block; margin: 20px auto; padding: 12px 24px; cursor: pointer;}
+@page settlement-portrait {size: A4 portrait; margin: 0;}
+@page settlement-landscape {size: A4 landscape; margin: 0;}
+@media print {
+  .settlement-print {background: white;}
+  .settlement-print .settlement-page {page: settlement-portrait; margin: 0; border: 0; break-after: page; min-height: 0;}
+  .settlement-print .settlement-landscape {page: settlement-landscape;}
+  .settlement-print .settlement-page:last-child {break-after: auto;}
+  .settlement-print-control {display: none;}
+  .settlement-grid {print-color-adjust: exact; -webkit-print-color-adjust: exact;}
+}
+@media (max-width: 600px) {
+  .settlement-photos {grid-template-columns: 1fr;}
+  .settlement-page {padding: 18px;}
+}

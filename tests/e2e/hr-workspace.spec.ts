@@ -53,7 +53,7 @@ async function lifecycleHarness(page: Page) {
   });
   await expect(page.locator("[name=person]")).toContainText("합성 이전직원");
 }
-test("trip and settings drafts survive revalidation and block accidental navigation", async ({
+test("trip and legacy HR settings drafts survive revalidation and block accidental navigation", async ({
   page,
 }) => {
   await lifecycleHarness(page);
@@ -63,13 +63,11 @@ test("trip and settings drafts survive revalidation and block accidental navigat
       () => (window as any).__hrLifecycle.workspace.hasPendingWork,
     ),
   ).toBe(true);
+  await page.evaluate(() => (window as any).__hrLifecycle.workspace.mount(document.querySelector("#hr-workspace"), "leave"));
   await page.getByRole("tab", { name: "인사 설정" }).click();
   await expect(
     page.getByRole("heading", { name: "계정별 인사정보" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "총 연차 확정" })).toHaveCount(
-    0,
-  );
   await page
     .locator('[data-form="profile"] [name="phone"]')
     .fill("합성 미저장 연락처");
@@ -77,7 +75,7 @@ test("trip and settings drafts survive revalidation and block accidental navigat
     .locator('[data-form="role"] [name="userId"]')
     .fill("합성 담당 계정");
   await page.locator('[data-form="role"] [name="admin"]').check();
-  await page.getByRole("tab", { name: "신청서", exact: true }).click();
+  await page.evaluate(() => (window as any).__hrLifecycle.workspace.mount(document.querySelector("#hr-workspace"), "trip"));
   await expect(page.locator("[name=destination]")).toHaveValue(
     "합성 미저장 출장지",
   );
@@ -99,6 +97,7 @@ test("trip and settings drafts survive revalidation and block accidental navigat
   await expect(page.locator("[name=destination]")).toHaveValue(
     "합성 미저장 출장지",
   );
+  await page.evaluate(() => (window as any).__hrLifecycle.workspace.mount(document.querySelector("#hr-workspace"), "leave"));
   await page.getByRole("tab", { name: "인사 설정" }).click();
   await expect(
     page.locator('[data-form="profile"] [name="phone"]'),
@@ -115,6 +114,7 @@ test("trip and settings drafts survive revalidation and block accidental navigat
       () => (window as any).__hrLifecycle.workspace.hasPendingWork,
     ),
   ).toBe(false);
+  await page.evaluate(() => (window as any).__hrLifecycle.workspace.mount(document.querySelector("#hr-workspace"), "trip"));
   await expect(page.locator("[name=destination]")).toHaveValue("");
   await expect(page.locator("#hr-workspace")).not.toContainText(
     "합성 이전직원",
@@ -181,7 +181,7 @@ test("late HR reads cannot restore a suspended or changed account", async ({
     "합성 신규직원",
   );
 });
-test("local menu keeps trip settings separate from canonical leave", async ({
+test("travel has four tabs and keeps canonical leave separate", async ({
   page,
 }) => {
   await page.goto("/?view=travel");
@@ -190,20 +190,26 @@ test("local menu keeps trip settings separate from canonical leave", async ({
   ).toBeVisible();
   await expect(page.getByLabel("출장 첨부 PDF 등록")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "행정팀에 보내기", exact: true }),
+    page.getByRole("button", { name: "결재 올리기", exact: true }),
   ).toBeDisabled();
   await page.getByRole("tab", { name: "출장 관리대장" }).click();
-  await expect(
-    page.getByRole("columnheader", { name: "근태일자" }),
-  ).toBeVisible();
-  await page.getByRole("tab", { name: "인사 설정" }).click();
-  await expect(page.getByRole("button", { name: "총 연차 확정" })).toHaveCount(
-    0,
-  );
-  if (test.info().project.name === "mobile")
+  await expect(page.getByText("행정 담당자의 권한을 확인한 뒤", { exact: false })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "인사 설정" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "결재요청", exact: true }).click();
+  await expect(page.getByText("제출한 출장 신청서가 없습니다.", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "여비 신청", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "여비정산신청서", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "현지 증빙영수증 사진 넣기", exact: false })).toBeVisible();
+  if (test.info().project.name === "mobile") {
+    const sheet = page.locator(".settlement-scroll");
+    expect(await sheet.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      await page.evaluate(() => innerWidth + 1),
+    );
     await page
       .getByRole("button", { name: "전체 메뉴 열기", exact: true })
       .click();
+  }
   await page
     .locator("#admin-sidebar")
     .getByRole("button", { name: "연차·복무", exact: true })
@@ -314,10 +320,11 @@ test("synthetic account submits leave, reviews it, lists usage, and sends trip w
     buffer: Buffer.from(await pdf.save()),
   });
   await page
-    .getByRole("button", { name: "행정팀에 보내기", exact: true })
+    .getByRole("button", { name: "결재 올리기", exact: true })
     .click();
-  await expect(page.locator(".hr-ledger")).toContainText("합성 출장");
-  await page.getByRole("button", { name: "열기", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "결재요청", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".hr-request-list")).toContainText("합성 출장");
+  await page.getByRole("button", { name: "신청서 보기", exact: true }).click();
   await expect(page.locator(".hr-attachments")).toContainText("synthetic.pdf");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "PDF 인쇄 · 첨부 포함" }).click();

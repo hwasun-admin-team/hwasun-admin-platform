@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HrSnapshot } from "./hr-model";
+import { SupabaseStaffDirectoryRepository } from "./staff-directory-repository";
 export type HrScope = { userId: string; projectId: string };
 export interface HrRepository {
   read(scope: HrScope): Promise<HrSnapshot>;
@@ -91,7 +92,36 @@ export class SupabaseHrRepository implements HrRepository {
       typeof s.admin !== "boolean"
     )
       throw new Error("인사 원장의 응답을 확인하지 못했습니다.");
-    return s;
+    const snapshot: HrSnapshot = s;
+    if (snapshot.hr) {
+      const roster = await new SupabaseStaffDirectoryRepository(this.client).read(scope);
+      const current = await this.client.auth.getUser();
+      if (current.error || current.data.user?.id !== scope.userId) throw new HrCloudError("계정이 변경되어 직원 목록을 닫았습니다.", false, true);
+      const active = roster.staff.filter(row => !row.archivedAt && row.data.status !== "inactive");
+      const counts = new Map<string, number>();
+      for (const row of active) if (row.accountUserId) counts.set(row.accountUserId, (counts.get(row.accountUserId) ?? 0) + 1);
+      // portal_hr_command saves each traveller's identity from these HR profiles.
+      const profiles = new Map(snapshot.directory.map(person => [person.userId, person]));
+      const candidates: HrSnapshot["directory"] = [];
+      const notices = new Set<string>();
+      for (const row of active) {
+        if (!row.accountUserId || counts.get(row.accountUserId) !== 1) {
+          notices.add("계정 연결이 없거나 중복된 직원은 선택할 수 없습니다. 직원 명부에서 계정 연결을 확인하세요.");
+          continue;
+        }
+        const person = profiles.get(row.accountUserId);
+        if (!person) {
+          notices.add("직원 명부에만 등록된 직원은 출장 인사정보에 같은 계정을 등록해야 선택할 수 있습니다.");
+          continue;
+        }
+        if (person.name !== row.data.name || person.department !== row.data.department || person.position !== row.data.position)
+          notices.add("직원 명부와 다른 성명·소속·직위는 출장 인사정보의 값으로 표시·저장합니다.");
+        candidates.push(person);
+      }
+      snapshot.directory = candidates;
+      snapshot.tripDirectoryNotices = [...notices];
+    }
+    return snapshot;
   }
   async command(scope: HrScope, id: string, command: Record<string, unknown>) {
     const receipt = await this.rpc(scope, "portal_hr_command", {

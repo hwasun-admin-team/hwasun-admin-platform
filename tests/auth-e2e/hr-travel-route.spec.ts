@@ -90,10 +90,20 @@ for (const mobile of [false, true]) {
           }),
         }),
     );
+    await page.route(`${educationOrigin}/rest/v1/rpc/portal_staff_directory_read`, route => {
+      expect(route.request().postDataJSON()).toMatchObject({ p_project_id: projects.first, p_expected_actor_id: actors.a });
+      const staff = [actors.a, actors.b].map((userId, i) => ({
+        id: i === 0 ? "b3000000-0000-4000-8000-000000000001" : "b3000000-0000-4000-8000-000000000002",
+        accountUserId: userId, revision: 1, source: null, archivedAt: null, updatedAt: "2026-11-12T00:00:00Z", updatedBy: actors.a,
+        data: { employeeNumber: `SYNTHETIC-${i}`, name: `ROSTER_ONLY_NAME_${i}`, department: "ROSTER_TEAM", position: "ROSTER_POSITION", status: "active",
+          email: "", phone: "", notes: "", hireDate: null },
+      }));
+      return route.fulfill({ json: { contractVersion: "staff-directory-1", projectId: projects.first, actorId: actors.a, staff } });
+    });
     await page.route(
       `${educationOrigin}/rest/v1/rpc/portal_leave_*`,
       async (route) => {
-        expect(route.request().url()).toContain("portal_leave_read_v3");
+        expect(route.request().url()).toMatch(/portal_leave_read_v[34]/);
         const body = route.request().postDataJSON();
         expect(body.p_project_id).toBe(projects.first);
         expect(body.p_expected_actor_id).toBe(actors.a);
@@ -168,10 +178,24 @@ for (const mobile of [false, true]) {
       trip.getByRole("heading", { name: "출장 신청서", exact: true }),
     ).toBeVisible();
     await expect(trip.locator('[name="person"]')).toContainText(profile.name);
+    await expect(trip.locator('[name="person"] option')).toHaveCount(2);
+    await expect(trip.locator('[name="person"]')).not.toContainText("ROSTER_ONLY_NAME");
+    await expect(trip).toContainText("직원 명부에만 등록된 직원");
+    await trip.getByRole("button", { name: "출장 인사정보 관리" }).click();
+    await expect(trip.getByRole("heading", { name: "계정별 인사정보" })).toBeVisible();
+    await trip.getByRole("tab", { name: "신청서", exact: true }).click();
     await expect(
       trip.getByRole("tab", { name: "인사 설정", exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
+    await expect(trip.getByRole("tab")).toHaveText(["신청서", "결재요청", "출장 관리대장", "여비 신청"]);
     await expect(hourly).toHaveCount(0);
+    hr.profiles = [];
+    await trip.getByRole("button", { name: "새로고침", exact: true }).click();
+    await expect(trip).toContainText("본인 계정의 출장 인사정보를 등록해야");
+    await expect(trip.getByRole("button", { name: "결재 올리기" })).toBeDisabled();
+    hr.profiles = [profile];
+    await trip.getByRole("button", { name: "새로고침", exact: true }).click();
+    await expect(trip.getByRole("button", { name: "결재 올리기" })).toBeEnabled();
     await trip
       .getByLabel("출장지", { exact: true })
       .fill("SYNTHETIC_DESTINATION");
@@ -202,9 +226,10 @@ for (const mobile of [false, true]) {
       .getByLabel("출장 종료 일시", { exact: true })
       .fill("2026-11-12T17:00");
     await trip
-      .getByRole("button", { name: "행정팀에 보내기", exact: true })
+      .getByRole("button", { name: "결재 올리기", exact: true })
       .click();
-    await expect(trip.locator(".hr-ledger")).toContainText(
+    await expect(trip.getByRole("tab", { name: "결재요청", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(trip.locator(".hr-request-list")).toContainText(
       "SYNTHETIC_TRIP_CONTENT",
     );
     expect(commands).toHaveLength(1);
