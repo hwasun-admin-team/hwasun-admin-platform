@@ -1,9 +1,8 @@
 import type { AccessAccount } from "./account-access-types";
-import { rolePageRoleLabels, type RolePageAccessPort, type RolePageAccessSnapshot, type RolePageAssignment, type StaffPageRole } from "./role-page-access-types";
+import { staffAssignablePageRoles, rolePageRoleLabels, type RolePageAccessPort, type RolePageAccessSnapshot, type RolePageAssignment, type StaffPageRole } from "./role-page-access-types";
 
 type Choice = StaffPageRole | null;
 type Draft = { role: Choice; revision: number; accountRevision: number };
-const choices = ["education", "admin", "staff"] as const;
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Edits the menu role for an existing account independently of its data permissions. */
@@ -39,20 +38,22 @@ export class IndividualPageRoles {
   }
   cell(account: AccessAccount, row: RolePageAssignment | undefined, snap: RolePageAccessSnapshot | null) {
     if (!row || !snap) return '<small>페이지 역할 미확인</small>';
+    const state = this.port.state(), locked = state.busy || state.mutationOutcome === "uncertain";
+    const customize = row.canCustomize && account.status === "active" && row.accountRevision === account.revision
+      ? `<button type="button" data-aa-person-pages="${escape(row.userId)}" aria-label="${escape(account.name)} 개인별 추가 권한 설정" ${locked ? "disabled" : ""}>개인별 추가 권한${row.extraPages.length ? " · " + row.extraPages.length + "개" : ""}</button>` : "";
     const title = `<strong>${rolePageRoleLabels[row.role]}</strong><small>${row.source === "assigned" ? "직접 배정" : "기본 역할"}</small>`;
-    if (!row.canAssign || account.kind !== "staff" || account.status !== "active" || row.accountRevision !== account.revision) return title;
+    if (!row.canAssign || account.kind !== "staff" || account.status !== "active" || row.accountRevision !== account.revision) return title + customize;
     const original = row.source === "assigned" ? row.role : null;
     const id = escape(account.userId), name = escape(account.name);
     const draft = this.drafts.get(account.userId), value = draft ? draft.role : original;
     const stale = !!draft && (draft.revision !== snap.revision || draft.accountRevision !== row.accountRevision);
-    const state = this.port.state(), locked = state.busy || state.mutationOutcome === "uncertain";
-    const options = choices.map(role => `<option value="${role}" ${role === value ? "selected" : ""}>${rolePageRoleLabels[role]}</option>`).join("");
+    const options = staffAssignablePageRoles.map(role => `<option value="${role}" ${role === value ? "selected" : ""}>${rolePageRoleLabels[role]}</option>`).join("");
     const hint = stale ? "<small>최신 상태가 변경되었습니다. 다시 선택하세요.</small>" : draft ? "<small>저장 전 변경</small>" : "";
     return `${title}<form class="aa-role-choice" data-aa-role-form="${id}">
       <label for="aa-role-${id}">배정할 페이지 역할<select id="aa-role-${id}" data-aa-page-role="${id}" aria-label="${name} 페이지 역할" ${locked || stale ? "disabled" : ""}>
         <option value="" ${value === null ? "selected" : ""}>기본 역할 사용</option>${options}</select></label>
       ${hint}<button type="submit" data-aa-save-page-role="${id}" ${locked || !draft || stale ? "disabled" : ""}>페이지 역할 저장</button>
-      ${draft ? `<button type="button" data-aa-role-reset="${id}" ${locked ? "disabled" : ""}>변경 취소</button>` : ""}</form>`;
+      ${draft ? `<button type="button" data-aa-role-reset="${id}" ${locked ? "disabled" : ""}>변경 취소</button>` : ""}</form>${customize}`;
   }
   bind(root: HTMLElement, accounts: readonly AccessAccount[]) {
     const snap = this.snapshot(), rows = new Map(snap?.assignments?.map(row => [row.userId, row]));
@@ -72,7 +73,7 @@ export class IndividualPageRoles {
         const id = input.dataset.aaPageRole!, info = editable(input, id);
         if (!info || input.disabled) { this.repaint(); return; }
         const role = input.value || null;
-        if (role !== null && !choices.some(option => option === role)) return;
+        if (role !== null && !staffAssignablePageRoles.some(option => option === role)) return;
         if (role === (info.row.source === "assigned" ? info.row.role : null)) this.drafts.delete(id);
         else this.drafts.set(id, { role: role as Choice, revision: info.snap.revision, accountRevision: info.row.accountRevision });
         this.repaint();

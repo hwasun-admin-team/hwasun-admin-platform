@@ -1,6 +1,6 @@
 import { type AdministrationScreen } from "./administration-catalog";
 import { businessHomePages } from "./administration-shell";
-import { categoryForPage } from "./account-routing";
+import { categoryForPage, isCommonDocumentPage } from "./account-routing";
 import { buildAccessPresetPermissions } from "./account-access-presets";
 import { rolePageMandatoryPages } from "./role-page-access-model";
 import type { RolePageAccessRole } from "./role-page-access-types";
@@ -16,19 +16,31 @@ export type PageAvailability = "standard" | "conditional" | "unavailable";
 export function rolePageAvailability(role: RolePageAccessRole, screen: AdministrationScreen): PageAvailability {
   if (rolePageMandatoryPages(role).includes(screen.view)) return "standard";
   const baseRole = role === "operator" ? "director" : role === "instructor" ? "instructor" : "staff";
-  if (screen.menu === "dashboard") return screen.page === businessHomePages[baseRole] ? "standard" : "unavailable";
+  if (screen.menu === "dashboard") {
+    if (screen.page === businessHomePages[baseRole]) return "standard";
+    return role === "operator" && screen.page === businessHomePages.staff ? "conditional" : "unavailable";
+  }
   if (screen.menu === "settings") return role === "operator" ? "conditional" : "unavailable";
   if (role === "operator") return screen.menu === "development" ? "conditional" : "standard";
+  if (isCommonDocumentPage(screen.page)) {
+    if (role === "volunteer" || role === "instructor") return "unavailable";
+    return role === "deputy" && screen.view === "operations-meetings" ? "standard" : "conditional";
+  }
   const category = categoryForPage(screen.page);
   if (role === "volunteer") return category === "programs" ? "standard" : "unavailable";
-  if (category && role !== "staff" && teamAccess[role][category].read) return "standard";
-  if (category && role !== "instructor") return "conditional";
+  if (category) {
+    if (role === "deputy") return category === "programs" ? "standard" : "conditional";
+    const team = role === "education-lead" ? "education" : role;
+    if (team !== "staff" && teamAccess[team][category].read) return "standard";
+    if (role !== "instructor") return "conditional";
+  }
   if (role === "staff" && ["roadmap", "tasks", "feedback", "handoff"].includes(screen.view)) return "conditional";
   return "unavailable";
 }
 
 export function rolePageRequirement(role: RolePageAccessRole, screen: AdministrationScreen): string {
-  if (rolePageMandatoryPages(role).includes(screen.view)) return screen.view === "settings-access" ? "기관 권한 관리자에게 항상 표시" : "항상 표시";
+  if (rolePageMandatoryPages(role).includes(screen.view)) return "항상 표시";
+  if (role === "operator" && screen.view === "settings-access") return "기관 권한 관리자에게 항상 표시";
   const availability = rolePageAvailability(role, screen);
   if (availability === "unavailable") return "이 역할에서 열 수 없음";
   if (availability === "standard") return "";

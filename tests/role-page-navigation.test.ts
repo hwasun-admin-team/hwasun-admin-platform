@@ -6,8 +6,8 @@ import type { RolePageAccessSnapshot } from "../src/role-page-access-types";
 import { pageFromUrl } from "../src/workspace-route";
 
 const scope: RolePageAccessSnapshot = {
-  contractVersion: "role-page-1", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
-  role: "education", canManage: false, revision: 1, mandatoryPages: ["home", "account", "profile", "help"], allowedPages: ["education-programs"],
+  contractVersion: "role-page-2", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
+  role: "education", canManage: false, legacyWorkspace: false, revision: 1, mandatoryPages: ["home", "account", "profile", "help"], allowedPages: ["education-programs"],
 };
 const context: AdministrationContext = { role: "staff", staffFocus: "education", verified: true, developmentAccess: true, pagePolicy: scope };
 
@@ -20,11 +20,14 @@ it("resolves existing journal, course, calendar and permission URLs to their sha
   expect(policyShowsPage(scope, "교육과정")).toBe(true);
 });
 
-it("preserves default legacy pages and keeps only recovery routes before a new policy has been verified", () => {
+it("keeps only recovery routes before a new policy has been verified", () => {
   for (const page of ["내 계정", "계정 생성", "안내", "도움말", "내정보"]) expect(policyShowsPage(null, page)).toBe(true);
   expect(policyShowsPage(null, "구매·물품")).toBe(false);
   expect(policyShowsPage(scope, "관리 업무실")).toBe(false);
-  expect(policyShowsPage({ ...scope, allowedPages: null }, "관리 업무실")).toBe(true);
+  const historic = { ...scope, legacyWorkspace: true };
+  expect(policyShowsPage(historic, "관리 업무실")).toBe(true);
+  expect(policyShowsPage(historic, "존재하지 않는 경로")).toBe(false);
+  expect(policyShowsPage(historic, "구매·물품")).toBe(false);
   expect(policyShowsPage(undefined, "구매·물품")).toBe(true);
 });
 
@@ -45,5 +48,12 @@ it("selects only the rows used by an allowed collaboration view", () => {
   expect(sharedTablesForPage(limited, "결정사항")).toEqual([]);
   expect(sharedTablesForPage(limited, "안내")).toEqual([]);
   expect(sharedTablesForPage(null, "작업 보드")).toEqual([]);
-  expect(sharedTablesForPage({ ...scope, allowedPages: null }, "안내")).toHaveLength(6);
+  const formerOperator = {...scope, role:"operator" as const, legacyWorkspace: true, allowedPages: ["handoff", "roadmap", "finance-budgets"]};
+  expect(sharedTablesForPage(formerOperator, "결정사항")).toEqual(["decisions"]);
+  expect(sharedTablesForPage(formerOperator, "책임자 대시보드")).toEqual(["tasks","phases","decisions"]);
+  expect(sharedTablesForPage(formerOperator, findScreen("finance-budgets")!.page)).toEqual([]);
+  expect(sharedTablesForPage(formerOperator, "안내")).toEqual([]);
+  expect(sharedTablesForPage(formerOperator, "내 계정")).toEqual([]);
+  expect(sharedTablesForPage(formerOperator, "작업 보드")).toEqual([]);
+  expect(sharedTablesForPage({...scope, legacyWorkspace: true}, "제안·검수")).toEqual([]);
 });
