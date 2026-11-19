@@ -42,7 +42,7 @@ export function rolePageRequirement(role: RolePageAccessRole, screen: Administra
   if (rolePageMandatoryPages(role).includes(screen.view)) return "항상 표시";
   if (role === "operator" && screen.view === "settings-access") return "기관 권한 관리자에게 항상 표시";
   const availability = rolePageAvailability(role, screen);
-  if (availability === "unavailable") return "기본 역할 제외 · 개인별 추가 가능";
+  if (availability === "unavailable") return "역할 기본값에서 제외됨";
   if (availability === "standard") return "";
   if (screen.menu === "settings") return "기관 관리 권한 필요";
   if (screen.menu === "development" || ["roadmap", "tasks", "feedback", "handoff"].includes(screen.view)) return "공동개발 회원 권한 필요";

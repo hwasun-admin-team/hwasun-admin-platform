@@ -30,6 +30,8 @@ for (const mobile of [false, true]) {
     test.setTimeout(60000);
     await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1108, height: 891 });
     const docs = await mockDocuments(page, "coordinator");
+    // This actor can open the HR workspace in both institutions.
+    docs.portal.setPersonalPages(actors.a, projects.second, ["people-staff"]);
     const errors: string[] = [], reads: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route(`${educationOrigin}/rest/v1/rpc/portal_account_entry`, route => route.fulfill({

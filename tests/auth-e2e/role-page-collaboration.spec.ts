@@ -14,7 +14,7 @@ test("checked collaboration pages read only the current page's collections when 
     expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: actors.a, p_include_signups: true });
     return route.fulfill({ json: { contractVersion: "account-access-1", actorId: actors.a, projects: [], requests: [], institutions: [] } });
   });
-  await page.route(educationOrigin + "/rest/v1/rpc/portal_role_page_read_v3", route => replyRolePageRead(route, {
+  await page.route(educationOrigin + "/rest/v1/rpc/portal_role_page_read_v4", route => replyRolePageRead(route, {
     actorId: actors.a, projectId: projects.first, role: "staff", allowedPages: ["tasks", "feedback", "roadmap"],
   }));
   await page.goto("/?view=account");
