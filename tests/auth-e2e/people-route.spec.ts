@@ -424,3 +424,43 @@ for (const mobile of [false, true]) {
     expect(api.unexpected).toEqual([]);
   });
 }
+
+test("mobile preserves a new menu choice while Back is checking the timetable's page policy", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mockPeopleOperations(page);
+  await page.goto("/?view=account");
+  await login(page);
+  await goTo(page, "강사·계약");
+  const name = "SYNTHETIC_BACK_SELECTED_INSTRUCTOR";
+  await registerPerson(page, name);
+  await goTo(page, "시간표");
+  await expect(page.getByRole("heading", { level: 1, name: "시간표", exact: true })).toBeVisible();
+  await revealAccount(page);
+  await expect(page.locator("#project-select")).toHaveValue(projects.a);
+  await expect(page.locator("#ae-refresh")).toBeEnabled();
+
+  // The history URL can change before the authorized destination is rendered.
+  let started!: () => void, release!: () => void;
+  const checking = new Promise<void>(resolve => { started = resolve; });
+  const response = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/rest/v1/rpc/portal_role_page_read_v5", async route => {
+    started();
+    await response;
+    await route.fallback();
+  }, { times: 1 });
+
+  const back = page.goBack();
+  const choice = page.locator("#workspace-route");
+  try {
+    await checking;
+    await choice.selectOption("강사·계약");
+  } finally { release(); }
+  await back;
+  await expect(page.getByRole("heading", { level: 1, name: "시간표", exact: true })).toBeVisible();
+  await expect(choice).toHaveValue("강사·계약");
+  await page.locator("#workspace-go").click();
+  await expect(page).toHaveURL(/[?&]view=people-instructors(?:[&#]|$)/);
+  await expect(page.locator("[data-pw-person]").filter({ hasText: name })).toHaveCount(1);
+  expect(api.peopleCalls.every(call => call.projectId === projects.a)).toBe(true);
+  expect(api.unexpected).toEqual([]);
+});

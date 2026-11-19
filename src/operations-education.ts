@@ -56,7 +56,8 @@ export class EducationOperationsWorkspace {
   get mounted(): boolean { return !!this.root?.isConnected; }
   get hasPendingWork(): boolean { return this.saving || [...this.drafts.values()].some(draft => JSON.stringify(draft.data) !== draft.initial || !!draft.submitted); }
   leave(): boolean {
-    if (this.saving || this.port.state().busy) { this.notice = "저장 결과를 확인한 뒤 화면을 이동해 주세요."; this.paint(); return false; }
+    const { busy, pendingRequestId } = this.port.state();
+    if (this.saving || (busy && pendingRequestId)) { this.notice = "저장 결과를 확인한 뒤 화면을 이동해 주세요."; this.paint(); return false; }
     this.root = null; this.focusMemory = null;
     return true;
   }

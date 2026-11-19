@@ -398,6 +398,7 @@ let loadedTables = "";
 let lastVerifiedPages: RolePageAccessSnapshot | null = null;
 let navigationSequence = 0;
 let checkingNavigation = 0;
+let activeProjectReload: Promise<void> | null = null;
 function currentPagePolicy(): RolePageAccessSnapshot | null | undefined {
   if (!cloud || !authUserId || !connected) return undefined;
   const project = cloud.projectId || (loadingData || saving ? verifiedDraftScope.project : "");
@@ -775,6 +776,8 @@ function clearPrivateView(preserveFoundationDraft = false) {
   appliedPageSettings = "";
   loadedTables = "";
   navigationSequence++;
+  pendingWorkspacePage = "";
+  routeSearchDraft = null;
   rolePages.disconnect();
   pageSettingsWorkspace.clearPrivate();
   accountAccess.disconnect();
@@ -922,14 +925,7 @@ function refreshDocumentShell(context: AdministrationContext) {
   app.querySelectorAll<HTMLElement>(".admin-sidebar [data-go],.admin-breadcrumb [data-go],.admin-tabs [data-go],.admin-mobile-nav [data-go]").forEach(button => {
     button.onclick = event => { event.preventDefault(); void navigateWorkspace(button.dataset.go || "안내"); };
   });
-  const select = app.querySelector<HTMLSelectElement>("#workspace-route");
-  const go = app.querySelector<HTMLButtonElement>("#workspace-go");
-  if (select && go) {
-    if (pendingWorkspacePage && Array.from(select.options).some(option => option.value === pendingWorkspacePage)) select.value = pendingWorkspacePage;
-    else if (pendingWorkspacePage) pendingWorkspacePage = "";
-    select.onchange = () => { pendingWorkspacePage = select.value; };
-    go.onclick = () => { void navigateWorkspace(select.value); };
-  }
+  bindWorkspacePicker();
   if (search?.value && document.activeElement === search) search.dispatchEvent(new Event("input", { bubbles: true }));
 }
 function render() {
@@ -1253,7 +1249,14 @@ async function loadProjectState(generation: number, verified?: RolePageAccessSna
     return tables;
   });
 }
-async function reload(verified?: RolePageAccessSnapshot | null) {
+function reload(verified?: RolePageAccessSnapshot | null): Promise<void> {
+  const loading = reloadProject(verified).finally(() => {
+    if (activeProjectReload === loading) activeProjectReload = null;
+  });
+  activeProjectReload = loading;
+  return loading;
+}
+async function reloadProject(verified?: RolePageAccessSnapshot | null) {
   documents.suspend();
   leaveWorkspace.suspend();
   hrWorkspace.suspend();
@@ -1369,16 +1372,27 @@ function restrictedStage(): AuthGuidanceStage | null {
 // Revalidate on navigation even if the destination uses the same data collections.
 // Concurrent clicks share the controller read; only the latest intent may open a page.
 async function verifyNavigation(id: number): Promise<boolean> {
-  const scope = rolePages.state().scope, generation = viewGeneration;
-  if (id !== navigationSequence || !scope || scope.userId !== authUserId) return false;
+  const scope = rolePages.state().scope;
+  if (!scope || scope.userId !== authUserId) return false;
   checkingNavigation = id;
   try {
-    const read = await rolePages.refresh();
-    const state = rolePages.state();
-    const project = cloud?.projectId || (loadingData ? verifiedDraftScope.project : "");
-    return id === navigationSequence && generation === viewGeneration && connected &&
-      scope.userId === authUserId && scope.projectId === project && state.scope?.projectId === project &&
-      (read || !state.busy && !state.snapshot);
+    while (id === navigationSequence && connected && scope.userId === authUserId) {
+      // Reload temporarily clears project/role details. Wait for the selected
+      // institution before reading its policy or mounting destination readers.
+      if (activeProjectReload) {
+        await activeProjectReload;
+        continue;
+      }
+      if (cloud?.projectId !== scope.projectId) return false;
+      const generation = viewGeneration;
+      const read = await rolePages.refresh();
+      if (generation !== viewGeneration) continue;
+      const state = rolePages.state();
+      return id === navigationSequence && connected && scope.userId === authUserId &&
+        cloud.projectId === scope.projectId && state.scope?.userId === scope.userId &&
+        state.scope.projectId === scope.projectId && (read || !state.busy && !state.snapshot);
+    }
+    return false;
   } finally {
     if (checkingNavigation === id) checkingNavigation = 0;
   }
@@ -1392,6 +1406,7 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
     return;
   }
   const entry = ++navigationSequence;
+  pendingWorkspacePage = "";
   const restricted = restrictedStage();
   if (restricted && page !== "안내" && !isAccountEntryPage(page)) {
     showAuthGuidance(restricted);
@@ -1435,7 +1450,6 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
   }
   if (tab === leavePage && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy && cloud) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
   if (!administrationContext().verified) previewBusinessRole = roleForDashboard(page) || previewBusinessRole;
-  pendingWorkspacePage = "";
   selected =
     page === "샘플 검토" && Object.hasOwn(targets, sampleTarget)
       ? sampleTarget
@@ -1452,6 +1466,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 window.addEventListener("popstate", async () => {
   const entry = ++navigationSequence;
+  pendingWorkspacePage = "";
   const destination = pageFromUrl(window.location.href);
   if (["내 계정", "계정 생성"].includes(tab) && (!accountPasswordWorkspace.leave() || !accountEntryWorkspace.leave()) || isManagementPage() && (!pageSettingsWorkspace.leave() || !accountManagementWorkspace.leave() || !operatorWorkspace.leave()) || isTeacherProgramsPage() && !teacherProgramsWorkspace.leave() || isOrganizationPage() && !organizationWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isHrPage() && !hrWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
@@ -1473,7 +1488,6 @@ window.addEventListener("popstate", async () => {
   if (connected && (!projectWorkspacesReady || needsSharedPageRead(tab)) && currentPagePolicy() && canOpenPage(tab) && withinBusinessScope(tab)) { await reload(verified); return; }
   if (tab === leavePage && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy && cloud) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
   if (!administrationContext().verified) previewBusinessRole = roleForDashboard(tab) || previewBusinessRole;
-  pendingWorkspacePage = "";
   selected = "";
   render();
   const start = tab === "사업 설계 · start.md" ? startIdFromHash(window.location.hash) : "";
@@ -1495,6 +1509,17 @@ window.addEventListener("hashchange", () => {
     detail.querySelector("summary")?.focus();
   }
 });
+function bindWorkspacePicker() {
+  const picker = app.querySelector<HTMLSelectElement>("#workspace-route");
+  const go = app.querySelector<HTMLButtonElement>("#workspace-go");
+  if (!picker || !go) return;
+  if (pendingWorkspacePage) {
+    if (Array.from(picker.options).some(option => option.value === pendingWorkspacePage)) picker.value = pendingWorkspacePage;
+    else pendingWorkspacePage = "";
+  }
+  picker.onchange = () => { pendingWorkspacePage = picker.value; };
+  go.onclick = () => { void navigateWorkspace(picker.value); };
+}
 function bindOperationsNavigation(host: HTMLElement) {
   if (host.dataset.navigationBound === "true") return;
   host.dataset.navigationBound = "true";
@@ -1525,9 +1550,7 @@ function bind() {
     bindOperationsNavigation(app.querySelector<HTMLElement>(".workspace-shell")!);
     const accountNav = app.querySelector<HTMLElement>(".account-nav");
     if (accountNav) bindOperationsNavigation(accountNav);
-    const picker = app.querySelector<HTMLSelectElement>("#workspace-route");
-    const go = app.querySelector<HTMLButtonElement>("#workspace-go");
-    if (picker && go) go.onclick = () => { void navigateWorkspace(picker.value); };
+    bindWorkspacePicker();
     const retry = app.querySelector<HTMLButtonElement>("#role-page-retry");
     if (retry) retry.onclick = () => { void reload(); };
     return;
@@ -1735,15 +1758,7 @@ function bind() {
       if (tab === foundationPage) foundationIntake.setBundle(bundle);
     };
   });
-  const routeSelect =
-    document.querySelector<HTMLSelectElement>("#workspace-route");
-  const routeGo = document.querySelector<HTMLButtonElement>("#workspace-go");
-  if (routeSelect && routeGo) {
-    if (pendingWorkspacePage && Array.from(routeSelect.options).some(option => option.value === pendingWorkspacePage)) routeSelect.value = pendingWorkspacePage;
-    else if (pendingWorkspacePage) pendingWorkspacePage = "";
-    routeSelect.onchange = () => { pendingWorkspacePage = routeSelect.value; };
-    routeGo.onclick = () => navigateWorkspace(routeSelect.value);
-  }
+  bindWorkspacePicker();
   app.querySelectorAll<HTMLAnchorElement>("[data-inventory-quick-scan]").forEach(link => {
     link.onclick = event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
