@@ -204,6 +204,19 @@ export class HrWorkspace {
     this.draw();
     if (this.scope && !this.snapshot && !this.busy) void this.refresh();
   }
+  private acceptSnapshot(snapshot: HrSnapshot, message: string) {
+    this.snapshot = snapshot;
+    this.message = message;
+    const selected = this.trip.people;
+    this.trip.people = selected.flatMap(person => {
+      const current = snapshot.directory.find(candidate => candidate.userId === person.userId);
+      return current ? [{ ...current, eligible: person.eligible }] : [];
+    });
+    if (this.trip.people.length !== selected.length) {
+      this.tripExtraRow = true;
+      this.message += " 선택할 수 없게 된 출장 직원이 있습니다. 제출 전 명단을 다시 확인하세요.";
+    }
+  }
   private async refresh() {
     if (!this.scope || !this.repository || this.busy) return;
     const token = ++this.generation,
@@ -215,14 +228,13 @@ export class HrWorkspace {
     try {
       const s = await this.repository.read(scope);
       if (token !== this.generation) return;
-      this.snapshot = s;
+      this.acceptSnapshot(s, "현재 계정의 업무 자료를 불러왔습니다.");
       this.suspended = false;
       if (!s.hr) {
         this.settingsDrafts = {};
         this.profileDraftRevision = null;
       }
       this.error = false;
-      this.message = "현재 계정의 업무 자료를 불러왔습니다.";
     } catch (e) {
       if (token !== this.generation) return;
       this.snapshot = null;
@@ -274,8 +286,7 @@ export class HrWorkspace {
       this.savedDraft(command);
       const snapshot = await this.repository.read(scope);
       if (token !== this.generation) return false;
-      this.snapshot = snapshot;
-      this.message = "저장했습니다.";
+      this.acceptSnapshot(snapshot, "저장했습니다.");
       this.error = false;
       return true;
     } catch (e) {
@@ -457,8 +468,15 @@ export class HrWorkspace {
     const d = this.trip,
       dir = this.snapshot?.directory ?? [];
     const candidates = dir.filter(person => !d.people.some(chosen => chosen.userId === person.userId));
+    const notices = [...(this.snapshot?.tripDirectoryNotices ?? [])];
+    if (this.snapshot && !dir.length && !notices.length)
+      notices.push(this.snapshot.hr ? "선택할 직원이 없습니다. 직원 명부의 재직 상태·계정 연결과 출장 인사정보 등록을 확인하세요." : "선택할 직원이 없습니다. 인사 담당자에게 출장 인사정보 등록을 요청하세요.");
+    if (this.snapshot && !this.profile().userId)
+      notices.push("본인 계정의 출장 인사정보를 등록해야 결재를 올릴 수 있습니다. 인사 담당자에게 등록을 요청하세요.");
     const rows = [...d.people, ...(!d.people.length || this.tripExtraRow ? [null] : [])];
     return `<article class="hr-paper hr-trip-editor"><h2>출장 신청서</h2>
+      ${notices.map(notice => `<p class="hr-subtitle">${esc(notice)}</p>`).join("")}
+      ${this.snapshot?.hr || this.snapshot?.coordinator ? '<button type="button" data-tab="인사 설정">출장 인사정보 관리</button>' : ""}
       <div class="hr-trip-table-layout"><div class="hr-table-scroll" tabindex="0" role="region" aria-label="출장 신청서 입력 표"><table>
         <colgroup><col><col><col><col class="hr-trip-detail"><col class="hr-trip-period"><col class="hr-trip-detail"><col><col class="hr-trip-control-column"></colgroup>
         <thead><tr><th scope="col">소속</th><th scope="col">직위</th>
@@ -801,6 +819,7 @@ export class HrWorkspace {
                 this.draw();
               }
             } else if (type === "trip") {
+              if (!this.profile().userId) throw new Error("본인 계정의 출장 인사정보 등록을 요청하세요.");
               this.draftTrip();
               const token = this.generation;
               this.busy = true;

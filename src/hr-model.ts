@@ -58,7 +58,7 @@ export type HrSnapshot = {
   coordinator: boolean;
   profiles: Profile[];
   directory: DirectoryPerson[];
-  directoryFilters?: { department: string; position: string }[];
+  tripDirectoryNotices?: string[];
   grants: Grant[];
   leaves: Leave[];
   trips: Trip[];
