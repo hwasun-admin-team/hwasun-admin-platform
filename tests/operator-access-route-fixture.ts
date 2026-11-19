@@ -1,4 +1,5 @@
 import { expect, type Page, type Request } from "@playwright/test";
+import { replyRolePageRead } from "./role-page-fixture";
 import { inventoryFieldFixtureProjection, inventoryFixtureProjection } from "./inventory-fixture-projection";
 import type { AccessAccount, AccessAdmin, AccessEntry, AccessPermissions } from "../src/account-access-types";
 import { parseOperatorCommand } from "../src/operator-access-model";
@@ -166,6 +167,11 @@ export async function mockOperatorAccessRoutes(page: Page) {
     reads.push({ kind, actor, projectId });
     if (kind === "portal_account_entry") return ok(entry(actor));
     if (projectId !== ids.project) return denied();
+    if (kind === "portal_role_page_read") {
+      const account = activeAccount(actor), canManage = fullOperators.has(actor);
+      if (!canManage && !account && !legacyMemberships.has(actor)) return denied();
+      return replyRolePageRead(route, { actorId: actor, projectId, role: canManage ? "operator" : account?.kind === "instructor" ? "instructor" : "staff", canManage });
+    }
     if (kind === "portal_operator_admin") return fullOperators.has(actor) ? ok(admin()) : denied();
     if (kind === "portal_account_admin") {
       if (!fullOperators.has(actor)) return denied();

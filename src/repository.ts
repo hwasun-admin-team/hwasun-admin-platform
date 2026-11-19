@@ -1,6 +1,8 @@
 import { isPortalState } from "./state-validation";
 import type { Command } from "./commands";
 import { seed, type State } from "./model";
+export const sharedPortalTables = ["tasks", "feedback", "decisions", "phases", "reviews", "replies"] as const;
+export type SharedPortalTable = typeof sharedPortalTables[number];
 export interface PortalRepository {
   load(): Promise<State>;
   execute(command: Command): Promise<void>;

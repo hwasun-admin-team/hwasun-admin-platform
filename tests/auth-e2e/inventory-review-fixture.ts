@@ -3,6 +3,7 @@ import { expect, type Page, type Route } from "@playwright/test";
 import type { InventoryCatalogCommand, InventoryCommand, InventoryReceipt, InventorySnapshot } from "../../src/smart-inventory-types";
 import { categoryForSave, parseInventoryCategory } from "../../src/inventory-stock-model";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
+import { replyRolePageRead } from "../role-page-fixture";
 import { mockDocuments } from "./document-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
 
@@ -56,14 +57,23 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
   await page.route(`${educationOrigin}/rest/v1/rpc/portal_account_entry`, route => ok(route, {
     contractVersion: "account-access-1", actorId: actor(route), institutions: [], projects: [], requests: [],
   }));
+  const canReadProject = (actorId: string, projectId: string) => actorId === expectedActor && data.has(projectId) &&
+    (expectedActor === actors.a || projectId === projects.first);
   if (expectedActor !== actors.a) {
+    // This inventory-only reader belongs to the writer's first project here.
+    // The shared education scenario assigns the same synthetic identity elsewhere.
+    await page.route(`${educationOrigin}/rest/v1/rpc/portal_role_page_read`, route => {
+      const body = route.request().postDataJSON(), actorId = actor(route);
+      if (body.p_expected_actor_id !== actorId || !canReadProject(actorId, body.p_project_id)) return error(route);
+      return replyRolePageRead(route, { actorId, projectId: body.p_project_id, role: "staff", canManage: false });
+    });
     await page.route(`${educationOrigin}/rest/v1/portal_memberships*`, route => ok(route, [{ project_id: projects.first, role: "coordinator" }]));
     await page.route(`${educationOrigin}/rest/v1/portal_projects*`, route => ok(route, [{ id: projects.first, name: "교육 DEV 첫 프로젝트" }]));
   }
   await page.route(`${educationOrigin}/rest/v1/rpc/portal_inventory_*`, async route => {
     const body = route.request().postDataJSON(), actorId = actor(route), projectId = body.p_project_id as string;
     expect(body.p_expected_actor_id).toBe(actorId);
-    if (denied || actorId !== expectedActor || !data.has(projectId)) return error(route);
+    if (denied || !canReadProject(actorId, projectId)) return error(route);
     const state = data.get(projectId)!, path = new URL(route.request().url()).pathname;
     if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
       expect(body.p_include_catalog).toBe(true); reads.push(projectId);
