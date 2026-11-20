@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { encodeInventoryOrder, inventoryOrderReceiptTarget, inventoryOrderRows, lockOrderForReceipt, readInventoryOrder } from "../../src/inventory-orders";
-import { actors, projects } from "./education-shared-fixture";
+import { actors, educationOrigin, projects } from "./education-shared-fixture";
 import { mockInventoryReview, openInventoryReview, reviewItems } from "./inventory-review-fixture";
 
 const order = {
@@ -106,4 +106,26 @@ test("closing an undelivered order preserves its terms and reason after the same
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("종결 사유 합성 공급 중단");
   await expect(detail.getByRole("button", { name: "입고 검수", exact: true })).toHaveCount(0);
   expect(fixture.unexpected()).toEqual([]);
+});
+
+test("a rejected close keeps the entered reason and shows the ledger conflict inside its dialog", async ({ page }) => {
+  const fixture = await mockInventoryReview(page);
+  const state = fixture.data.get(projects.first)!;
+  state.closedOrders = [];
+  state.reorderIntents.push({ itemId: order.itemId, revision: 1, at: "2026-11-19T08:12:00Z", actorId: actors.a,
+    status: "ordered", note: encodeInventoryOrder(order) });
+  await page.route(educationOrigin + "/rest/v1/rpc/portal_inventory_field_command_v1", async route => {
+    if (!route.request().postDataJSON().p_command.note.startsWith("HEDU-POX1 ")) return route.fallback();
+    await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ code: "40001", message: "order receipt balance changed" }) });
+  });
+  await openInventoryReview(page);
+  await page.getByRole("tab", { name: "발주 관리", exact: true }).click();
+  await page.getByRole("tabpanel", { name: "발주 관리" }).getByRole("button", { name: "상세", exact: true }).click();
+  await page.getByRole("button", { name: "미입고 잔량 종결", exact: true }).click();
+  const closing = page.getByRole("dialog", { name: "미입고 잔량 종결", exact: true });
+  await closing.getByLabel("종결 사유").fill("공급 중단");
+  await closing.getByRole("button", { name: "잔량 종결 확정", exact: true }).click();
+  await expect(closing.getByRole("alert")).toHaveText(/입고 수량이 변경됐습니다/);
+  await expect(closing.getByLabel("종결 사유")).toHaveValue("공급 중단");
+  expect(state.closedOrders).toHaveLength(0);
 });
