@@ -221,7 +221,12 @@ for (const mobile of [false, true]) {
     existingPerson.data.endDate = "2026-12-31";
     await page.reload();
     await chooseProject(page, projects.a);
+    // Returning from the project picker restores inventory before its ledger read finishes.
+    await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#oi-refresh")).toBeEnabled();
     await goTo(page, "교육생");
+    await expect(page).toHaveURL(url => url.searchParams.get("view") === "education-students");
+    await expect(person(page, learnerId)).toContainText("SYNTHETIC_LEARNER");
     await page.locator(`[data-pw-edit="${learnerId}"]`).click();
     await expect(page.locator("#pw-person-email")).toHaveCount(0);
     await expect(page.locator("#pw-person-endDate")).toHaveCount(0);
