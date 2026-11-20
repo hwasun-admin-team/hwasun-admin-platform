@@ -13,5 +13,6 @@ export async function openInventoryEvidence(page: Page) {
   await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-stock");
   await page.locator("#si-tab-receive").click();
   await expect(page.locator("#si-evidence-dropzone")).toBeVisible();
-  await expect(page.locator("#oi-purchase-form")).toBeHidden();
+  await expect(page.locator("#oi-purchase-form")).toBeVisible();
+  await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true })).toBeDisabled();
 }

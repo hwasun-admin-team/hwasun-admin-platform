@@ -1,3 +1,4 @@
+import { overlappingReceiptWarning } from "./receipt-pos-sections";
 import { posReviewWarning } from "./inventory-evidence-parser";
 import type { InventoryReceiptPreview } from "./inventory-receipt";
 
@@ -14,7 +15,8 @@ export function receiptSpecNeedsReview(warnings: readonly string[] = []) {
 /** Structural checks for OCR proposals. A reconciled amount cannot verify a spelling. */
 export function assessReceiptPreview(preview: InventoryReceiptPreview): string[] {
   const reasons: string[] = [];
-  if (!preview.lines.length) return ["품목 행을 읽지 못했습니다. 품명과 금액 열이 함께 보이게 영역을 선택하세요."];
+  if (preview.warnings.includes(overlappingReceiptWarning)) reasons.push(overlappingReceiptWarning);
+  if (!preview.lines.length) return [...reasons, "품목 행을 읽지 못했습니다. 품명과 금액 열이 함께 보이게 영역을 선택하세요."];
   const unnamed = preview.lines.filter(line => receiptNameNeedsReview(line.name, line.evidence?.warnings));
   if (unnamed.length) reasons.push(`품목 ${unnamed.length}행의 이름을 원본에서 확인하세요.`);
   const uncertainSpecs = preview.lines.filter(line => receiptSpecNeedsReview(line.evidence?.warnings));

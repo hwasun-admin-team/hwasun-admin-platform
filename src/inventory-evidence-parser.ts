@@ -1,6 +1,8 @@
 import { isPosFooter, parseReceiptText } from "./receipt-parser";
+import { isPosTaxSummary, isReceiptPaymentSection, overlappingReceiptWarning, posPromotionAmount, readPosTaxAmounts, type PosTaxAmounts } from "./receipt-pos-sections";
+import { numberedPosTable } from "./inventory-numbered-pos";
 import {
-  adaptReceiptDraft, inventoryCategorySuggestion, inventoryReceiptLimits,
+  adaptReceiptDraft, inventoryCategorySuggestion, inventoryReceiptLimits, inventorySheetImportHeadings,
   type InventoryDocumentEvidence, type InventoryEvidenceSource,
   type InventoryLineEvidence, type InventoryReceiptLine, type InventoryReceiptPreview,
 } from "./inventory-receipt";
@@ -13,6 +15,8 @@ export type InventoryEvidenceTableRow = {
   uncertainCells?: number[];
   /** Optional isolated word reread suggestions; cells retain the first OCR text. */
   rereadCells?: Record<number, string>;
+  /** A recognized register detail line whose preceding product name could not be read. */
+  unreadableName?: true;
   /** Formula text is data only. The reader leaves its ordinary cell empty. */
   formulaCells?: Record<number, { expression: string; cachedValue: string }>;
 };
@@ -24,21 +28,21 @@ export type InventoryEvidenceContext = {
   format?: InventoryDocumentEvidence["format"];
 };
 
-type Column = "code" | "name" | "spec" | "unit" | "quantity" | "unitPrice" | "amount" | "supply" | "tax" | "date" | "vendor" | "reference" | "category";
+type Column = keyof typeof inventorySheetImportHeadings | "name" | "spec" | "unit" | "quantity" | "unitPrice" | "supply" | "tax" | "date" | "vendor" | "reference";
 const headers: Record<Column, string[]> = {
-  code: ["코드", "상품코드", "품목코드", "순번", "번호"],
-  name: ["품명및규격", "품명/규격", "품명(규격)", "품명·규격", "품명", "상품명", "물품명", "제품명", "품목명", "상품명옵션", "상품명(옵션)", "name", "item", "product", "description"],
+  ...inventorySheetImportHeadings,
+  code: [...inventorySheetImportHeadings.code, "순번", "번호"],
+  name: ["품명및규격", "품명/규격", "품명(규격)", "품명·규격", "품명", "상품명", "물품명", "제품명", "품목명", "메뉴명", "상품명옵션", "상품명(옵션)", "name", "item", "product", "description"],
   spec: ["규격", "물품규격", "옵션", "spec", "specification"],
   unit: ["단위", "unit"],
   quantity: ["수량", "주문수량", "구매수량", "개수", "물품개수", "qty", "quantity"],
   unitPrice: ["단가", "판매단가", "공급단가", "단가(원)", "unitprice", "unitprice(krw)", "price"],
-  amount: ["금액", "거래액", "거래액(vat포함원화)", "거래액(vat포함)", "거래액(원)", "합계금액", "상품금액", "구매금액", "amount", "total"],
+  amount: [...inventorySheetImportHeadings.amount, "거래액(vat포함원화)", "거래액(vat포함)", "거래액(원)"],
   supply: ["공급가액", "공급금액", "공급가", "supplyamount"],
   tax: ["세액", "부가세", "부가가치세", "vat", "tax"],
   date: ["거래일시", "거래일자", "거래일", "구매일자", "구매일", "주문일자", "주문일", "입고일자", "입고일", "취득일자", "취득일", "작성일자", "작성일", "일자", "날짜", "date"],
   vendor: ["상호명", "거래처", "상호", "판매자", "공급처", "공급자상호", "공급자", "vendor", "supplier", "merchant"],
   reference: ["증빙번호", "영수증번호", "전표번호", "거래번호", "주문번호", "문서번호", "reference", "invoicenumber"],
-  category: ["구분", "카테고리", "분류", "category"],
 };
 const normalized = (value: string) => value.normalize("NFKC").replace(/[\s₩￦]/gu, "").toLowerCase().replace(/[：:]$/u, "");
 export const inventoryEvidenceColumn = (value: string): Column | undefined => {
@@ -51,7 +55,7 @@ const control = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const moneyMaximum = 10_000_000_000;
 function money(value: string, discount = false): number | null {
   let text = value.trim().normalize("NFKC").replace(/^[₩￦]\s*/u, "").replace(/\s*원$/u, "").trim();
-  if (discount) text = text.replace(/^[-−]\s*/u, "");
+  if (discount) text = text.replace(/^[-−]\s*/u, "").replace(/^[₩￦]\s*/u, "");
   if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/u.test(text)) return null;
   const n = Number(text.replace(/,/gu, ""));
   return Number.isSafeInteger(n) && n >= 0 && n <= moneyMaximum ? n : null;
@@ -75,7 +79,7 @@ const summaryKey = (value: string): "documentAmount" | "itemAmount" | "taxAmount
   if (/^(?:총거래액합계|상품금액합계|물품금액합계|상품합계|subtotal)$/u.test(key)) return "itemAmount";
   if (/^(?:실제총결제금액|총결제금액|결제금액|합계금액|합계액|금액|총금액|총액|총합계|합계|청구금액|grandtotal|total)$/u.test(key)) return "documentAmount";
   if (/^(?:배송비합계|배송비|배송료|운임|추가배송비|shipping|shippingfee)$/u.test(key)) return "shippingAmount";
-  if (/^(?:할인금액|할인액|총할인금액|할인|discount)$/u.test(key)) return "discountAmount";
+  if (/^(?:할인금액|할인액|총할인(?:금액|액)?|할인|discount)$/u.test(key)) return "discountAmount";
   if (/^(?:부가세|부가가치세|세액|세액합계|vat|tax)$/u.test(key)) return "taxAmount";
   return null;
 };
@@ -180,7 +184,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       // combined field is unambiguous. Other options stay attached to the name.
       const split = combinedName ? nameCell.match(/^(.+?)\s+((?:[AB][0-8]|\d+(?:[.,]\d+)?(?:\s*[×xX]\s*\d+(?:[.,]\d+)?){0,2}\s*(?:mm|cm|m|km|mg|g|kg|ml|l|㎜|㎝|㎖)))$/iu) : null;
       const name = split?.[1] ?? nameCell, spec = split?.[2] ?? get("spec").trim();
-      if (!name || isFooter(name)) { metadata(row, columns); continue; }
+      if ((!name && !row.unreadableName) || isFooter(name)) { metadata(row, columns); continue; }
       if (/^(?:작성자|담당자|수령인|주소|연락처|대표자)(?:\s|[:：])/u.test(name)) continue;
       const q = row.formulaCells?.[columns.indexOf("quantity")] ? null : quantity(get("quantity"));
       let price = row.formulaCells?.[columns.indexOf("unitPrice")] ? null : money(get("unitPrice"));
@@ -208,7 +212,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       let basis: InventoryLineEvidence["amountBasis"] = headerBasis;
       if (amount === null && supply !== null) { amount = supply; basis = "tax-excluded"; if (tax !== null && Number.isSafeInteger(supply + tax) && supply + tax <= moneyMaximum) { amount += tax; basis = "tax-included"; lineWarnings.push("원문의 공급가액과 세액을 더해 거래액을 계산했습니다."); } }
       let priceSource: InventoryLineEvidence["unitPriceSource"] = price === null ? "missing" : "explicit";
-      if (price === null && !row.formulaCells?.[columns.indexOf("unitPrice")] && q !== null && amount !== null && amount % q === 0) {
+      if (price === null && !get("unitPrice").trim() && !row.formulaCells?.[columns.indexOf("unitPrice")] && q !== null && amount !== null && amount % q === 0) {
         price = amount / q; priceSource = "derived"; lineWarnings.push("단가는 원문 거래액÷수량으로 계산한 제안입니다.");
       }
       if (product !== null && amount !== null && product !== amount && product !== supply) { arithmeticMismatch = true; lineWarnings.push("원문 단가×수량과 거래액이 다릅니다. 할인·세금과 금액을 확인하세요."); }
@@ -217,8 +221,10 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       const lineDate = date(get("date")); if (lineDate) dates.add(lineDate);
       const category = get("category").trim(), suggestion = category ? { value: category, source: "explicit" as const, reason: "원문의 분류 열" } : inventoryCategorySuggestion(name);
       const code = get("code").trim();
-      const raw = [get("date"), code, name, spec, get("unit"), get("quantity"), get("unitPrice"), amount === null ? "" : String(amount)].join("\t");
+      const location = get("location").trim();
+      const raw = [get("date"), code, name, spec, get("unit"), get("quantity"), get("unitPrice"), amount === null ? "" : String(amount), location, category].join("\t").trimEnd();
       output.push({ category: suggestion.value, categorySource: suggestion.source, categoryReason: suggestion.reason, name, spec, unit: get("unit").trim(), quantity: q, unitPrice: price, acquisitionDate: lineDate, raw,
+        ...(location ? { location } : {}),
         evidence: { source: source(row, table, context), ...(code ? { productCode: code } : {}), lineAmount: amount, supplyAmount: supply, taxAmount: tax, amountBasis: basis, unitPriceSource: priceSource, warnings: lineWarnings } });
       if (get("vendor")) add(vendors, get("vendor"), 200);
       if (get("reference")) add(references, get("reference"), 160);
@@ -295,10 +301,20 @@ function posHeading(value: string, imageOcr = false): PosHeading | null {
   return { fields: known.slice(1), unlabelledAmount: unknown >= 0 };
 }
 
-/** Tabs/CSV and consistently spaced tables keep their existing structured reader.
- * POS copy/paste and PDF text layers often collapse only some column boundaries. */
+function joinedPosHeadings(line: string) {
+  const words = line.trim().split(/\s+/u);
+  if (words.length < 4 || column(words[0]) !== "name") return false;
+  const fields = words.map(column);
+  return fields.filter(field => field === "name").length > 1
+    && fields.includes("quantity") && fields.includes("unitPrice");
+}
+
+/** PDF text layers and POS clipboard exports can have collapsing boundaries
+ * or a second horizontal fiscal header below the product block. */
 export function hasLoosePosColumns(text: string): boolean {
   const lines = text.split(/\r?\n/u);
+  if (lines.some(joinedPosHeadings)) return true;
+  if (lines.some(isPosTaxSummary) && lines.some(line => posHeading(line.trim().normalize("NFKC")))) return true;
   const header = lines.find(line => !line.includes("\t") && posHeading(line.trim().normalize("NFKC")));
   if (!header) return false;
   const cleanColumns = header.trim().split(/ {2,}/u).map(column);
@@ -306,7 +322,7 @@ export function hasLoosePosColumns(text: string): boolean {
     || cleanColumns.includes(undefined) || lines.some(line => /\d,\s+\d|\d (?:[_|] )?\d/u.test(line));
 }
 
-export const posReviewWarning = "품목 영역에 열을 구분하지 못한 줄이 있습니다. 원본과 대조해 누락·중복을 확인하세요.";
+export const posReviewWarning = "품목 영역에 열을 구분하지 못한 줄이 있습니다. 원본에서 한 전표의 품목 영역만 선택해 누락·중복을 확인하세요.";
 const posNumber = /^(?:[₩￦]?\d[\d,]*(?:원|개|권|장|세트|박스|봉|대|통|병)?)$/u;
 const posPrivate = /^(?:수령인|수신인|수취인|받는\s*분|구매자|구매인|주문자|배송지|배송\s*주소|공급\s*받는\s*자|전화(?:번호)?|연락처|휴대전화|주소|대표자|이메일|신용카드|카드번호|승인번호|가맹점번호)(?:\s*[:：]\s*|\s+)/iu;
 
@@ -314,17 +330,21 @@ const posPrivate = /^(?:수령인|수신인|수취인|받는\s*분|구매자|구
 export function parsePosEvidence(input: string, context: InventoryEvidenceContext, imageOcr: boolean): InventoryReceiptPreview | null {
   const lines = input.replace(/\r\n?/gu, "\n").split("\n").map(raw => raw.normalize("NFKC").trim()
     .replace(/(\d),\s+(?=\d{3}(?:\D|$))/gu, "$1,").replace(/(?:^|\s)[_|]+(?=\s|$)/gu, " ").trim());
+  if (lines.some(joinedPosHeadings)) throw new InventoryColumnReviewNeeded(overlappingReceiptWarning);
   if (!lines.some(value => posHeading(value, imageOcr))) return null;
   const rows: InventoryEvidenceTableRow[] = [];
   const headingRow = ["품명", "수량", "단가", "금액", "단위"];
   const discounts: InventoryEvidenceTableRow[] = [];
-  let lastProductRow = 0, hasDiscountTotal = false;
+  let lastProductRow = 0, hasDiscountTotal = false, inPayment = false, possibleCopy = false;
+  let fiscal: PosTaxAmounts | null | undefined;
   let heading: PosHeading | null = null;
   let pendingName = "", pendingRow = 0, unclear = false, seenHeading = false;
   for (const [index, line] of lines.entries()) {
     if (!line) continue;
     const row = index + 1, nextHeading = posHeading(line, imageOcr);
     if (nextHeading) {
+      // A new item block after the totals or card section may be a receipt copy.
+      if (lastProductRow && !heading) { possibleCopy = true; break; }
       if (pendingName) unclear = true;
       heading = nextHeading; seenHeading = true; rows.push({ row, cells: headingRow }); pendingName = ""; continue;
     }
@@ -336,6 +356,28 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
       else if (date(line)) rows.push({ row, cells: ["거래일자", line] });
       continue;
     }
+    if (isReceiptPaymentSection(line)) { inPayment = true; heading = null; pendingName = ""; }
+    if (inPayment) continue;
+    if (isPosTaxSummary(line)) {
+      heading = null; pendingName = "";
+      const summary = readPosTaxAmounts(lines, index, token => money(token));
+      if (!summary) {
+        fiscal = null; unclear = true;
+      } else {
+        const { order, supply, tax } = summary.amounts;
+        if (fiscal === undefined) fiscal = summary.amounts;
+        else if (fiscal?.order !== order || fiscal.supply !== supply || fiscal.tax !== tax) { fiscal = null; unclear = true; }
+        rows.push({ row: summary.row, cells: ["부가세", String(tax)] });
+      }
+      continue;
+    }
+    // Promotions between menu lines do not end the item block. Prefer a
+    // separately printed total discount when present, instead of counting both.
+    const promotion = posPromotionAmount(line);
+    if (promotion && (heading || /D\s*\/\s*C|%/iu.test(line))) {
+      discounts.push({ row, cells: ["할인금액", promotion] });
+      pendingName = ""; continue;
+    }
     const summary = line.match(/^([^\d:：=₩￦-]{1,30})\s*[:：=]?\s*([-−]?[₩￦]?\d[\d,]*(?:\s*원)?)$/u);
     const summaryType = summary && summaryKey(summary[1]);
     if (summary && summaryType) {
@@ -344,12 +386,11 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
       rows.push({ row, cells: [summary[1].trim(), summary[2]] });
       heading = null; pendingName = ""; continue;
     }
-    const discount = line.match(/^<?<?\s*\d+(?:[.,]\d+)?\s*%\s*(?:D\/C|할인)\s*>?>?\s*[:：]?\s*([-−]\s*\d[\d,]*(?:\s*원)?)$/iu);
-    if (discount) {
-      // It may be an item-level promotion. Never subtract it a second time
-      // when the receipt prints a labelled document discount below.
-      discounts.push({ row, cells: ["할인금액", discount[1]] });
-      pendingName = ""; continue;
+    // A neighbouring copy or another monetary column may follow this number.
+    // The label alone cannot identify which amount was actually charged.
+    const mixedTotal = line.match(/^([^\d:：=₩￦−-]{1,30})[\s:：=]+[-−]?[₩￦]?\d[\d,]*(?:\s*원)?\s+\S/u);
+    if (mixedTotal && summaryKey(mixedTotal[1])) {
+      unclear = true; heading = null; pendingName = ""; continue;
     }
     if (isPosFooter(line) || posPrivate.test(line)) {
       if (pendingName) unclear = true;
@@ -367,8 +408,14 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
       pendingRow = row; continue;
     }
     parts = parts.slice(0, -numericCount);
-    // Extra numeric fragments can shift every field, e.g. a malformed thousands
-    // separator. Keep the row unparsed rather than including a price in the name.
+    // A complete price/quantity/amount triple followed by another name in
+    // the same visual row is evidence of adjacent slips, not part of a name.
+    if (parts.some((word, i) => {
+      if (i < 1 || i + 3 >= parts.length || !/\p{L}/u.test(parts[i + 3])) return false;
+      const first = money(word), second = money(parts[i + 1]), third = money(parts[i + 2]);
+      return first !== null && second !== null && third !== null && first * second === third;
+    })) { possibleCopy = true; pendingName = ""; continue; }
+    // A broken thousands separator must not become part of the product name.
     const lastNameToken = parts[parts.length - 1] ?? "";
     if (/^[-₩￦]?[\d,.]+$/u.test(lastNameToken)) { unclear = true; pendingName = ""; continue; }
     const name = parts.join(" ") || (pendingRow === row - 1 ? pendingName : "");
@@ -392,11 +439,61 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
     if (discounts.length === 1 && discounts[0].row > lastProductRow) rows.push(discounts[0]);
     else unclear = true;
   }
+  if (possibleCopy && !lastProductRow) throw new InventoryColumnReviewNeeded(overlappingReceiptWarning);
+  if (unclear && !lastProductRow) throw new Error("품목 줄의 열 경계를 확인하지 못했습니다. 원본에서 한 전표의 품명·수량·금액 열만 선택해 다시 읽으세요.");
   const preview = parseInventoryEvidenceTables([{ sheet: "", rows }], context);
-  if (unclear || pendingName) {
+  const evidence = preview.evidence!;
+  if (fiscal !== undefined) {
+    evidence.orderAmount = fiscal?.order ?? null;
+    evidence.supplyAmount = fiscal?.supply ?? null;
+    if (!fiscal) {
+      if (evidence.reconciliation === "matched") evidence.reconciliation = "unavailable";
+    } else if (fiscal.order !== fiscal.supply + fiscal.tax || (evidence.documentAmount !== null && fiscal.order !== evidence.documentAmount)) {
+      evidence.reconciliation = "mismatch";
+      const warning = "주문합계·공급가·부가세와 결제 합계의 대조값이 다릅니다. 추가 비용이나 누락된 금액을 확인하세요.";
+      preview.warnings.push(warning); evidence.warnings.push(warning);
+    }
+  }
+  if (possibleCopy) {
+    if (evidence.reconciliation === "matched") evidence.reconciliation = "unavailable";
+    preview.warnings.push(overlappingReceiptWarning); evidence.warnings.push(overlappingReceiptWarning);
+  }
+  if (possibleCopy || unclear || pendingName) {
     preview.warnings.push(posReviewWarning);
     preview.evidence?.warnings.push(posReviewWarning);
   }
+  return preview;
+}
+
+export function parseNumberedInventoryReceipt(text: string, context: InventoryEvidenceContext = {}): InventoryReceiptPreview | null {
+  const table = numberedPosTable(text);
+  if (!table) return null;
+  const preview = parseInventoryEvidenceTables([{ sheet: "", rows: table.rows }], { ...context, format: "receipt" });
+  const evidence = preview.evidence!;
+  const { supplyAmount, exemptAmount, taxAmount } = table.fiscal;
+  evidence.supplyAmount = distinctValue(supplyAmount);
+  evidence.exemptAmount = distinctValue(exemptAmount);
+  evidence.taxAmount = distinctValue(taxAmount);
+  const warnings: string[] = [];
+  if (table.unclear) warnings.push(posReviewWarning);
+  preview.lines.forEach((line, index) => {
+    if (/\(\s*\d+\s*\)$/u.test(line.spec)) {
+      const warning = `${index + 1}행 규격의 괄호 숫자에 묶음 표시가 있는지 원본과 대조하세요.`;
+      warnings.push(warning);
+      line.evidence?.warnings.push(warning);
+    }
+  });
+  const ambiguous = Object.values(table.fiscal).some(values => values.size > 1);
+  if (ambiguous) {
+    evidence.reconciliation = "unavailable";
+    warnings.push("세금 소계에 서로 다른 원문 값이 있습니다. 과세·부가세·면세 금액을 확인하세요.");
+  } else if (evidence.documentAmount !== null && evidence.supplyAmount !== null && evidence.taxAmount !== null &&
+      evidence.supplyAmount + evidence.taxAmount + (evidence.exemptAmount ?? 0) !== evidence.documentAmount) {
+    evidence.reconciliation = "mismatch";
+    warnings.push("과세금액·부가세·면세금액의 합과 전표 총액을 대조하세요.");
+  }
+  preview.warnings.push(...warnings);
+  evidence.warnings.push(...warnings);
   return preview;
 }
 
@@ -404,6 +501,10 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
 export function parseInventoryEvidenceText(text: string, context: InventoryEvidenceContext = {}): InventoryReceiptPreview {
   if (typeof text !== "string" || new TextEncoder().encode(text).byteLength > inventoryReceiptLimits.bytes || control.test(text)) throw new Error("인식 문자는 512KB 이내의 일반 텍스트로 준비하세요.");
   const input = text.replace(/^\uFEFF/u, "");
+  if (context.format !== "table") {
+    const numbered = parseNumberedInventoryReceipt(input, context);
+    if (numbered) return numbered;
+  }
   if (context.format === "receipt" || !context.format && hasLoosePosColumns(input)) {
     const pos = parsePosEvidence(input, { ...context, format: "receipt" }, context.format === "receipt");
     if (pos) return pos;
@@ -423,6 +524,7 @@ export function parseInventoryEvidenceText(text: string, context: InventoryEvide
     // section so a misread card approval or tax line cannot become a product.
     if (footerReached) return false;
     const compact = normalized(raw);
+    if (probableItems && isReceiptPaymentSection(raw)) { footerReached = true; return false; }
     if (probableItems && isPosFooter(raw) && /(?:합계|할인|결제|부가세|승인번호|카드정보|카드번호|거스름돈|d\/c)/iu.test(compact)) {
       footerReached = true; return false;
     }

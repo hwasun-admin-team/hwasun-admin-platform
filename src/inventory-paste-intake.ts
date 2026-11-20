@@ -1,5 +1,6 @@
-import { hasLoosePosColumns, parseInventoryEvidenceTables, parseInventoryEvidenceText, type InventoryEvidenceTableRow } from "./inventory-evidence-parser";
+import { hasLoosePosColumns, parseInventoryEvidenceTables, parseInventoryEvidenceText, parseNumberedInventoryReceipt, type InventoryEvidenceTableRow } from "./inventory-evidence-parser";
 import { inventoryReceiptLimits, type InventoryDocumentEvidence, type InventoryReceiptPreview } from "./inventory-receipt";
+import { isPosTaxSummary } from "./receipt-pos-sections";
 
 const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const normalize = (value: string) => value.normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
@@ -85,8 +86,11 @@ export function parseInventoryPaste(text: string): InventoryReceiptPreview {
   if (typeof text !== "string" || !text.trim() || controls.test(text) || new TextEncoder().encode(text).byteLength > inventoryReceiptLimits.bytes)
     throw new Error("영수증·명세서 원문이나 Excel 표를 512KB 이내의 일반 텍스트로 붙여 넣으세요.");
   const input = text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
+  const numbered = parseNumberedInventoryReceipt(input);
+  if (numbered) return numbered;
   const lines = input.split("\n");
   const delimiter = (["\t", ","] as const).find(value => lines.some(line => hasHeader(line.split(value).map(cell => cell.trim().replace(/^"|"$/gu, "")))));
+  if (delimiter === "\t" && lines.some(isPosTaxSummary) && hasLoosePosColumns(input)) return parseInventoryEvidenceText(input);
   // Once a table is recognized, malformed rows must remain a table error.
   // Falling back to a looser receipt parser could silently change its quantities.
   if (delimiter) return parseInventoryEvidenceTables([{ sheet: "", rows: delimitedRows(input, delimiter) }]);

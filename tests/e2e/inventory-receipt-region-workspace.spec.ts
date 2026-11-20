@@ -146,7 +146,7 @@ test("a failed automatic read of a two-page PDF can be recovered from a chosen p
   const calls = await page.evaluate(() => (window as unknown as RegionWindow).regionProbe.calls.map(({ file, region }) => ({ file, region })));
   expect(calls).toEqual([{ file: "two-pages.pdf", region: { page: 2, x: 0.1, y: 0.2, width: 0.9, height: 0.55 } }]);
   await expect(result(page)).toContainText("영역 판독 품목");
-  await expect(itemNames(page).filter({ visible: true })).toHaveCount(0);
+  await expect(itemNames(page)).toHaveValue("");
   await page.locator("#si-region-replace").click();
   await expect(rows(page)).toHaveCount(1);
   await expect(itemNames(page)).toHaveValue("영역 판독 품목");
@@ -170,7 +170,8 @@ test("a late crop after an institution switch cannot show or apply the previous 
   expect(aborted).toBe(true);
   await page.locator("#si-tab-receive").click();
   await expect(page.locator("#si-evidence-dropzone")).toBeVisible();
-  await expect(page.locator("#oi-purchase-form")).toBeHidden();
+  await expect(page.locator("#oi-purchase-form")).toBeVisible();
+  await expect(itemNames(page)).toHaveValue("");
   await expect(page.locator("body")).not.toContainText("receipt-region.png");
   await expect(result(page)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as RegionWindow).evidenceHarness.calls)).toEqual([]);

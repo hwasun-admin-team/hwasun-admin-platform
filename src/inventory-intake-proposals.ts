@@ -9,7 +9,7 @@ const additionalCategories = [
   { value: "비품·가구", pattern: /책상|의자|책장|수납장|캐비닛|접이식테이블|접이식 테이블|서랍장/u },
 ] as const;
 
-function categoryProposal(name: string, raw: string): InventoryCategoryProposal {
+export function categoryProposal(name: string, raw: string): InventoryCategoryProposal {
   const existing = inventoryCategorySuggestion(name, raw);
   if (existing.source !== "missing") return existing;
   const normalizedName = name.normalize("NFKC");

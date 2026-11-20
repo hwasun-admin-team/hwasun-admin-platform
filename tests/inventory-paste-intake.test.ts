@@ -3,6 +3,18 @@ import { parseInventoryPaste } from "../src/inventory-paste-intake";
 import { inventoryReceiptLimits, validateInventoryReceiptPreview } from "../src/inventory-receipt";
 
 describe("reviewable inventory clipboard intake", () => {
+  it.each([",", "\t"])("maps the shared inventory sheet when pasted with %j separators", (delimiter) => {
+    const paste = [
+      ["연번", "고유번호", "물품명", "규격", "수량", "단가", "금액", "보관위치", "구분 (물품분류)"],
+      ["51", "00110051a", "색연필", "12색", "2", "130", "200", "보관실 1", "교육 > 수업 재료"],
+    ].map(row => row.join(delimiter)).join("\n");
+    const result = parseInventoryPaste(paste);
+    expect(result.lines[0]).toMatchObject({ name: "색연필", location: "보관실 1", category: "교육 > 수업 재료", categorySource: "explicit", quantity: 2, unitPrice: 130, evidence: { productCode: "00110051a", lineAmount: 200 } });
+    expect(result.lines[0]).not.toHaveProperty("serial");
+    expect(result.lines[0]).not.toHaveProperty("productCode");
+    expect(result.evidence?.reconciliation).toBe("mismatch");
+  });
+
   it("reads an Excel clipboard table with metadata, quoted tabs/newlines and original physical row references", () => {
     const result = parseInventoryPaste('거래일자\t2031-04-09\n거래처\tSYNTHETIC_VENDOR\n주소\tSYNTHETIC_PRIVATE_ADDRESS\n구분\t품명\t규격\t수량\t단위\t단가\t금액\n교육\t"SYNTHETIC\nITEM"\t"A4\t""투명"""\t2\t개\t3000\t6000\n교육\tSYNTHETIC_SECOND\t\t1\t개\t0\t0\n합계\t6000');
     expect(result).toMatchObject({ date: "2031-04-09", vendor: "SYNTHETIC_VENDOR" });

@@ -143,9 +143,12 @@ test("reviewed intake waits for atomic acknowledgement and keeps committed label
   expect(await numbers()).toEqual([[42, "TEST-000042"], [43, "TEST-000043"]]);
   await page.locator("#si-tab-items").click();
   const row = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: /SYNTHETIC_테이프/ }) });
-  await expect(row.getByRole("cell").nth(0)).toHaveText("43");
-  await expect(row.getByRole("cell").nth(1)).toHaveText("TEST-000043");
-  await row.getByRole("checkbox").check();
+  await expect(row.locator('[data-sheet-column="serial"]')).toHaveText("43");
+  await expect(row.locator('[data-sheet-column="productCode"]')).toHaveCount(0);
+  await page.locator("#si-items-columns").click();
+  await expect(row.locator('[data-sheet-column="productCode"]')).toHaveText("TEST-000043");
+  await expect(row.getByRole("checkbox")).toBeChecked();
+  await page.getByRole("checkbox", { name: "SYNTHETIC_가위 라벨 선택" }).uncheck();
   await page.locator("#si-selected-product-pdf").click();
   await expect.poll(numbers).toEqual([[43, "TEST-000043"]]);
 });
@@ -303,7 +306,10 @@ test("a refresh racing recipient resolution invites a rescan without an extra di
 
 test("restocking a saved item keeps the original item and never writes until confirmed", async ({ page }) => {
   await setup(page);
-  const openItem = () => page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
+  const openItem = async () => {
+    await page.getByRole("button", { name: "페이지 수정", exact: true }).click();
+    await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
+  };
   const restock = page.getByRole("button", { name: "이 물품 재입고", exact: true });
   await openItem();
   await restock.click();
@@ -320,6 +326,7 @@ test("restocking a saved item keeps the original item and never writes until con
   await expect(line.locator(".si-restock-facts")).toContainText("SYNTHETIC_용지");
   await expect(line.locator(".si-restock-facts")).toContainText("SYNTHETIC_선반");
   await expect(line.getByRole("textbox", { name: "물품명", exact: true })).toHaveCount(0);
+  await page.locator("#si-receipt-columns").click();
   await expect(line.getByLabel("구분(분류)", { exact: true })).toHaveValue("사무용품");
   await expect(line.getByLabel("단가(선택)", { exact: true })).toHaveValue("");
   await expect(quantity).toHaveValue("");
@@ -367,6 +374,7 @@ test("restocking asks before extending an unrelated manual draft and preserves i
   await lines.first().getByLabel("수량", { exact: true }).fill("7");
   await page.locator("#oi-purchase-vendor").fill("합성 거래처");
   await page.locator("#si-tab-stock").click();
+  await page.getByRole("button", { name: "페이지 수정", exact: true }).click();
   await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
   const restock = page.getByRole("button", { name: "이 물품 재입고", exact: true });
   page.once("dialog", dialog => dialog.dismiss());
@@ -393,6 +401,7 @@ test("restocking reuses a blank line in a draft with only its receipt date and v
   await page.locator("#oi-purchase-date").fill("2026-11-18");
   await page.locator("#oi-purchase-vendor").fill("합성 납품처");
   await page.locator("#si-tab-stock").click();
+  await page.getByRole("button", { name: "페이지 수정", exact: true }).click();
   await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "이 물품 재입고", exact: true }).click();
@@ -408,10 +417,14 @@ test("restocking reuses a blank line in a draft with only its receipt date and v
 
 test("linked names are edited only after explicitly unlinking from the existing inventory item", async ({ page }) => {
   await setup(page);
+  await page.getByRole("button", { name: "페이지 수정", exact: true }).click();
   await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
   await page.getByRole("button", { name: "이 물품 재입고", exact: true }).click();
   const row = page.locator(".si-receipt-line").first();
-  await expect(row.locator(".si-sheet-linked-name")).toHaveText("SYNTHETIC_용지");
+  const linkedName = row.getByRole("rowheader");
+  await expect(linkedName.locator(".si-sheet-linked-name")).toHaveText("SYNTHETIC_용지");
+  await expect(linkedName.getByRole("textbox")).toHaveCount(0);
+  await expect(linkedName.getByRole("button", { name: "1번 물품명 스캔" })).toBeDisabled();
   await row.locator(".si-receipt-toggle").click();
   await row.getByRole("button", { name: "연결 해제 후 품명 수정", exact: true }).click();
   const name = row.getByRole("textbox", { name: "물품명", exact: true });

@@ -1,4 +1,4 @@
-import { parseInventoryCategory, type InventoryCategoryPath, type StockItem } from "./inventory-stock-model";
+import { categoryForSave, parseInventoryCategory, type InventoryCategoryPath, type StockItem } from "./inventory-stock-model";
 
 export const categoryLevels = ["gwan", "hang", "mok"] as const;
 export type CategoryLevel = (typeof categoryLevels)[number];
@@ -71,4 +71,18 @@ export function stockLocationGroups(items: StockItem[], savedLocations: string[]
     else result.set(name, [row]);
   }
   return sortGroups(result);
+}
+
+/** Include each ancestor as a possible destination, even when it has no directly assigned items. */
+export function stockCategoryDestinations(items: StockItem[], saved: string[]): Map<string, string> {
+  const destinations = new Map([["", "미지정 분류"]]);
+  const paths = [...items.map(row => row.category), ...saved.map(parseInventoryCategory)];
+  for (const path of paths) {
+    const labels: string[] = [];
+    for (const level of categoryLevels) {
+      labels.push(path[level] || levelLabels[level] + " 미지정");
+      if (path[level]) destinations.set(categoryForSave(categoryPrefix(path, level)), labels.join(" › "));
+    }
+  }
+  return destinations;
 }

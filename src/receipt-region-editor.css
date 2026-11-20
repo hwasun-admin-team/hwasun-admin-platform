@@ -44,6 +44,11 @@
 .receipt-region-editor .rre-view-tools { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 6px; }
 .receipt-region-editor .rre-view-tools span { color: var(--si-muted); font-size: .85rem; }
 .receipt-region-editor .rre-view[data-enlarged="true"] .rre-surface { touch-action: pan-x pan-y pinch-zoom; }
+.receipt-region-editor .rre-view[data-touch-draw="true"] .rre-surface { touch-action: pinch-zoom; }
+.receipt-region-editor .rre-touch-tool { display: none; }
+@media (any-pointer: coarse) {
+  .receipt-region-editor .rre-touch-tool { display: inline-block; }
+}
 .receipt-region-editor button.rre-corner,
 .receipt-region-editor button.rre-corner:hover:not(:disabled) {
   position: absolute;
@@ -130,3 +135,106 @@
   #si-region-result .si-region-grid input { padding-inline: 3px; font-size: 16px; }
   #si-region-result .si-region-grid th:first-child { width: 35%; }
 }
+
+.receipt-cell-scan {
+  margin-block: 1rem;
+  min-width: 0;
+}
+.receipt-cell-scan .rre-file { overflow-wrap: anywhere; }
+.receipt-cell-scan .rre-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+.receipt-cell-scan .rre-targets label,
+.receipt-cell-scan .rre-review label {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+}
+.receipt-cell-scan .rre-targets select { max-width: 100%; }
+.receipt-cell-scan .rre-targets label:first-child { flex: 1 1 14rem; }
+.receipt-cell-scan .rre-review {
+  display: grid;
+  gap: .5rem;
+  padding: 1rem;
+  border: 1px solid var(--si-line);
+  border-radius: 8px;
+  background: var(--si-paper);
+}
+.receipt-cell-scan .rre-review p { margin: 0; }
+.receipt-cell-scan .rre-review button { justify-self: start; }
+.receipt-cell-scan .rre-annotation {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px dashed #31587d;
+  background: rgb(66 116 169 / 8%);
+}
+.receipt-cell-scan .rre-cell-selection { z-index: 1; box-shadow: 0 0 0 100vmax rgb(26 49 43 / 12%); }
+.receipt-cell-scan button.rre-box-body,
+.receipt-cell-scan button.rre-box-body:hover:not(:disabled) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.receipt-cell-scan .rre-cell-selection .rre-box-body { cursor: crosshair; }
+.receipt-cell-scan .rre-box-body:focus-visible { outline: 3px solid #173f76; outline-offset: -3px; }
+.receipt-cell-scan .rre-edge {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.receipt-cell-scan .rre-edge:is([data-edge="top"],[data-edge="bottom"]) {
+  inset-inline: 0;
+  height: 12px;
+}
+.receipt-cell-scan .rre-edge:is([data-edge="left"],[data-edge="right"]) {
+  inset-block: 0;
+  width: 12px;
+}
+.receipt-cell-scan .rre-edge[data-edge="top"] { top: -7px; }
+.receipt-cell-scan .rre-edge[data-edge="bottom"] { bottom: -7px; }
+.receipt-cell-scan .rre-edge[data-edge="left"] { left: -7px; }
+.receipt-cell-scan .rre-edge[data-edge="right"] { right: -7px; }
+.receipt-cell-scan button.rre-corner,
+.receipt-cell-scan button.rre-corner:hover:not(:disabled) {
+  width: min(32px, 24%);
+  height: min(32px, 24%);
+}
+.receipt-region-editor [data-moving="true"] { visibility: hidden; }
+.receipt-region-editor .rre-drag-preview {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 2px solid #12664d;
+  outline: 1px solid white;
+  outline-offset: -3px;
+  pointer-events: none;
+}
+.receipt-cell-scan .rre-caption {
+  position: absolute;
+  inset: auto auto 100% -2px;
+  color: white;
+  background: #31587d;
+  border-radius: 3px;
+  padding: .08rem .3rem;
+  font-size: .8rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.receipt-cell-scan .rre-cell-selection .rre-caption { background: #075947; }
+.receipt-cell-scan [data-region-key] > .rre-caption { pointer-events: auto; touch-action: none; cursor: grab; }
+.receipt-cell-scan .rre-caption[data-inside="true"] { top: 0; bottom: auto; }
+.receipt-cell-scan .rre-caption[data-align-end="true"] { right: -2px; left: auto; }

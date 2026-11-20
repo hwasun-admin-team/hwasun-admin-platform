@@ -11,6 +11,11 @@ for (const viewport of [{ width: 1108, height: 891 }, { width: 390, height: 844 
     await page.locator("#si-tab-quarterly").click();
     const panel = page.locator("#si-quarterly"), state = fixture.data.get(projects.first)!;
     const row = panel.locator(`[data-quarterly-item="${reviewItems[0]}"]`);
+    await expect(row.locator('[data-sheet-column="unitPrice"]')).toHaveText("100원");
+    await expect(row.locator('[data-sheet-column="amount"]')).toHaveText("500원");
+    await expect(row.locator('[data-sheet-column="location"]')).toHaveCount(0);
+    await panel.locator("#si-quarterly-columns").click();
+    await expect(row.locator('[data-sheet-column="location"]')).toHaveText("합성 선반 A");
     await row.locator("[data-quarterly-edit]").click();
     await panel.locator("#si-quarterly-count").fill("2");
     await panel.locator("#si-quarterly-reason").fill("합성 현장 확인");
@@ -50,6 +55,9 @@ for (const viewport of [{ width: 1108, height: 891 }, { width: 390, height: 844 
     await expect(panel.locator("[data-quarterly-item]")).toHaveCount(1);
     await expect(panel.locator(".si-quarterly-ledger")).toContainText("검수 당시 장부6개");
     await expect(panel.locator(".si-quarterly-state")).toContainText("실사 5개 · 차이 -1개");
+    await expect(panel.locator('tbody td[data-sheet-column="amount"]')).toHaveText("미기록");
+    await panel.locator("#si-quarterly-columns").click();
+    await expect(panel.locator('tbody td[data-sheet-column="location"]')).toHaveText("합성 지난 선반");
     await panel.locator("[data-quarterly-history] summary").click();
     await expect(panel.locator("[data-quarterly-history]")).toContainText(actors.b);
     await expect(panel.locator("[data-quarterly-history]")).toContainText("합성 종전 선반 → 합성 지난 선반");

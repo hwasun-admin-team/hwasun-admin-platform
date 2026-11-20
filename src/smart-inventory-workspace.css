@@ -249,3 +249,14 @@
 .si-restock-facts div { min-width: 4rem; }
 .si-restock-facts dt { font-size: .8rem; color: var(--muted, #536862); }
 .si-restock-facts dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
+
+.si-evidence-prompt {
+  margin-block: 1rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--si-line, #d4e2db);
+  border-radius: .55rem;
+  background: white;
+  scroll-margin-block: 1rem;
+}
+.si-evidence-prompt > p,
+.si-label-downloads > p { margin: .35rem 0; }

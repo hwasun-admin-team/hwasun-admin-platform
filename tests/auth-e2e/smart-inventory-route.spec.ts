@@ -787,7 +787,8 @@ for (const mobile of [false, true]) {
     expect(api.attempts[0].command).toMatchObject({
       type: "saveItem", id: itemId, expectedRevision: 1, category: "운영 > 사무 > 문구",
     });
-    await expect(row).toContainText("운영 > 사무 > 문구");
+    await page.locator("#si-items-columns").click();
+    await expect(row.locator('[data-sheet-column="category"]')).toHaveText("운영 > 사무 > 문구");
     await page.locator("#si-tab-stock").click();
     const gwan = page.locator(".si-stock-gwan > summary").filter({ hasText: "운영" });
     const hang = page.locator(".si-stock-hang > summary").filter({ hasText: "사무" });
@@ -1272,10 +1273,10 @@ for (const mobile of [false, true]) {
     await expect(page.locator("#oi-receipt-file")).toHaveCount(0);
     expect(api.attempts).toEqual([]);
     expect(api.documents.commands).toEqual([]);
+    const retryAccess = page.getByRole("button", { name: "접근·기록 다시 확인", exact: true });
+    await expect(retryAccess).toBeEnabled();
     api.deny(false);
-    await page
-      .getByRole("button", { name: "접근·기록 다시 확인", exact: true })
-      .click();
+    await retryAccess.click();
     await page.locator("#si-tab-items").click();
     await expect(page.locator("#oi-search")).toBeVisible();
     await page.locator("#oi-new-purchase").click();

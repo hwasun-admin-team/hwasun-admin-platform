@@ -29,7 +29,7 @@ test("original receipt rows can be checked, edited and applied once while preser
   await page.getByRole("button", { name: "선택한 1행 검수표에 적용" }).click();
   const review = page.getByRole("region", { name: "증빙 품목 검수표" });
   await expect(review.getByLabel("물품명", { exact: true })).toHaveValue("바인더");
-  await expect(review.getByLabel("규격", { exact: true })).toHaveValue("청색 A4");
+  await expect(review.getByLabel("규격(선택)", { exact: true })).toHaveValue("청색 A4");
   await expect(review.getByText("코드 00018")).toBeVisible();
   await expect(review.getByLabel("수량", { exact: true })).toHaveValue("3");
   await page.getByRole("button", { name: "선택한 1행 검수표에 적용" }).click();
@@ -63,7 +63,7 @@ test("a one-column receipt can be split manually, and in-progress edits survive 
   await expect(grid.getByLabel("2행 B열 수정")).toHaveValue("검정색");
   await page.getByRole("button", { name: "선택한 1행 검수표에 적용" }).click();
   const review = page.getByRole("region", { name: "증빙 품목 검수표" });
-  await expect(review.getByLabel("규격", { exact: true })).toHaveValue("검정색");
+  await expect(review.getByLabel("규격(선택)", { exact: true })).toHaveValue("검정색");
   await expect(review.getByLabel("단가(선택)", { exact: true })).toHaveValue("200");
   expect(await page.evaluate(() => {
     const fixture = (window as unknown as EvidenceWindow).evidenceHarness;
@@ -93,6 +93,6 @@ test("a supplier layout is remembered by choice and reads fresh values from the 
   const review = page.getByRole("region", { name: "증빙 품목 검수표" });
   await expect(review.getByLabel("물품명", { exact: true })).toHaveValue("도화지");
   await expect(review.getByLabel("수량", { exact: true })).toHaveValue("5");
-  await expect(review.getByLabel("규격", { exact: true })).toHaveValue("A4");
+  await expect(review.getByLabel("규격(선택)", { exact: true })).toHaveValue("A4");
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
 });
