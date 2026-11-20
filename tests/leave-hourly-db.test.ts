@@ -135,6 +135,9 @@ describe.sequential("hourly HR migration and nominated staged decisions",()=>{
   ]);
   const command = { ...base, form: { ...base.form, grantId: ownGrant, sheetRange } };
   await cmd(other, command);
+  await expect(cmd(other, { ...command, id: randomUUID(), allocations: [
+    { ...command.allocations[0], category: null }, command.allocations[1],
+  ] })).rejects.toMatchObject({ code: "22023" });
   for (const invalid of [
     { ...sheetRange, categories: ["annual", "annual"] },
     { ...sheetRange, category: "sick" },

@@ -48,7 +48,7 @@ begin
      or exists(select 1 from jsonb_array_elements(selected) c where jsonb_typeof(c)<>'string'
         or c#>>'{}' not in ('annual','half','quarter','hourly','sick','family','other'))
      or (selected ?| array['annual','half','quarter','hourly']) and p_form->>'kind'<>'annual'
-     or exists(select 1 from jsonb_array_elements(p_rows) d where not (d ? 'category') or not (selected ? (d->>'category'))) then
+     or exists(select 1 from jsonb_array_elements(p_rows) d where jsonb_typeof(d->'category') is distinct from 'string' or not (selected ? (d->>'category'))) then
    raise exception using errcode='22023',message='invalid selected or row category';
   end if;
  elsif exists(select 1 from jsonb_array_elements(p_rows) d where d ? 'category') then
