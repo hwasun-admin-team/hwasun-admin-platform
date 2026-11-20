@@ -92,7 +92,9 @@ function parseRequest(v: unknown, hourly: boolean): LeaveRequest {
   const dates = new Map<string, { units: number; intervals: [number, number][]; untimed: boolean }>(); let units = 0;
   for (const input of r.allocations) {
     const timed = hourly && record(input) && Object.hasOwn(input, "startTime");
-    const d = exact(input, ["date", "units", ...(timed ? ["startTime", "endTime"] : [])]);
+    const categorized = hourly && record(input) && Object.hasOwn(input, "category");
+    const d = exact(input, ["date", "units", ...(timed ? ["startTime", "endTime"] : []), ...(categorized ? ["category"] : [])]);
+    if (categorized && (!timed || !isSheetCategory(d.category))) return fail();
     if (!date(d.date) || !quantity(d.units, hourly ? 0.5 : 1, 4, hourly)) return fail();
     const prior = dates.get(d.date) ?? { units: 0, intervals: [], untimed: false };
     if (!hourly && dates.has(d.date)) return fail();
@@ -113,12 +115,20 @@ function parseRequest(v: unknown, hourly: boolean): LeaveRequest {
   }
   if (units !== r.units) return fail();
   if (hasSheetRange) {
-    const range = exact(f.sheetRange, ["category", "start", "end"]);
+    const multiple = record(f.sheetRange) && Object.hasOwn(f.sheetRange, "categories");
+    const range = exact(f.sheetRange, ["category", "start", "end", ...(multiple ? ["categories"] : [])]);
     if (!isSheetCategory(range.category) || ledgerKind(range.category) !== f.kind || !date(range.start) || !date(range.end)) return fail();
+    if (multiple) {
+      const selected = range.categories;
+      if (!Array.isArray(selected) || selected.length < 2 || selected.length > 7 || !selected.every(isSheetCategory) || new Set(selected).size !== selected.length || !selected.includes(range.category)) return fail();
+      if (selected.some(category => ledgerKind(category) === "annual") && f.kind !== "annual") return fail();
+      if (r.allocations.some((row: any) => !selected.includes(row.category))) return fail();
+    } else if (r.allocations.some((row: any) => row.category !== undefined)) return fail();
     const { start, end } = range;
     if (end < start || Date.parse(end) - Date.parse(start) >= 366 * 86_400_000 ||
         [...dates.keys()].some(day => day < start || day > end)) return fail();
   }
+  else if (r.allocations.some((row: any) => row.category !== undefined)) return fail();
   return { ...r, ...(approval ? { approval } : {}) } as LeaveRequest;
 }
 export function parseLeaveSnapshot(input: unknown, scope: LeaveScope): LeaveSnapshot {
@@ -202,11 +212,13 @@ export class SupabaseLeaveRepository implements LeaveRepository {
     if (["42883", "PGRST202"].includes(code)) throw new LeaveCloudError("unavailable", "연차 저장 기능이 아직 서버에 연결되지 않았습니다. 입력 내용을 유지해 주세요.");
     throw new LeaveCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 결과를 확인하기 전에는 새로 등록하지 마세요." : "연차 기록을 불러오지 못했습니다. 다시 조회해 주세요.", mutation);
   }
-  private async rpc(c: Context, name: "portal_leave_read_v4" | "portal_leave_read_v3" | "portal_leave_command_v3" | "portal_leave_read_v2" | "portal_leave_command_v2", extra: Record<string, unknown>, mutation: boolean): Promise<LeaveSnapshot> {
+  private async rpc(c: Context, name: "portal_leave_read_v4" | "portal_leave_read_v3" | "portal_leave_command_v4" | "portal_leave_command_v3" | "portal_leave_read_v2" | "portal_leave_command_v2", extra: Record<string, unknown>, mutation: boolean): Promise<LeaveSnapshot> {
     this.current(c); let result;
     try { result = await this.client.rpc(name, { p_project_id: c.projectId, p_expected_actor_id: c.userId, ...extra }); }
     catch { this.current(c, mutation); return this.error(null, mutation); }
     this.current(c, mutation);
+    if (result.error?.code === "PGRST202" && name === "portal_leave_command_v4")
+      throw new LeaveCloudError("unavailable", "복수 구분의 서버 저장은 서버 업데이트 후 사용할 수 있습니다. 현재 작성 내용은 유지되며 인쇄·내려받기를 이용할 수 있습니다.");
     // Only a missing RPC (which PostgREST rejected before execution) permits
     // fallback. Never replay a mutation after a transport or server error.
     if (result.error?.code === "PGRST202" && name === "portal_leave_read_v4") {
@@ -260,6 +272,7 @@ export class SupabaseLeaveRepository implements LeaveRepository {
     const previous = this.signatures.get(operationId);
     if (previous !== undefined && previous !== signature) throw new LeaveCloudError("conflict", "같은 요청번호에 다른 내용을 저장할 수 없습니다.");
     this.signatures.set(operationId, signature);
-    return this.rpc(await this.context(scope), "portal_leave_command_v3", { p_request_id: operationId, p_command: copy }, true);
+    const multiple = copy.type === "saveRequest" && !!copy.form.sheetRange?.categories;
+    return this.rpc(await this.context(scope), multiple ? "portal_leave_command_v4" : "portal_leave_command_v3", { p_request_id: operationId, p_command: copy }, true);
   }
 }

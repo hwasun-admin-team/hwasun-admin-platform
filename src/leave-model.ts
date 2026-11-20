@@ -1,4 +1,4 @@
-import type { LeaveAllocation, LeaveGrant, LeaveKind, LeaveRequest, LeaveStatus } from "./leave-types";
+import type { LeaveAllocation, LeaveForm, LeaveGrant, LeaveKind, LeaveRequest, LeaveStatus } from "./leave-types";
 
 /** Attached employment rules, article 19 and its embedded tenure table. */
 export const leavePolicyVersion = "employment-rules-2026-article19-hourly-confirmed";
@@ -11,6 +11,10 @@ export const leavePolicyTiers = [
   { minimumYears: 6, maximumYears: null, days: 21, label: "7년차 이상 · 6년 이상" },
 ] as const;
 export const kindLabels: Readonly<Record<LeaveKind, string>> = { annual: "연차", sick: "병가", family: "경조휴가", other: "기타 복무" };
+export function allocationKind(form: Pick<LeaveForm, "kind">, row: LeaveAllocation): LeaveKind {
+  const category = row.category ?? form.kind;
+  return category === "half" || category === "quarter" || category === "hourly" ? "annual" : category;
+}
 export const statusLabels: Readonly<Record<LeaveStatus, string>> = { draft: "작성 중", submitted: "승인 요청", approved: "승인 · 사용 예정", rejected: "반려", cancelRequested: "취소 검토 중", cancelled: "취소", used: "사용 확정" };
 export const leaveCalendarNotice = "주말·창립기념일(1/26)·근로자의 날(5/1)을 제외한 초안입니다. 관공서·대체공휴일과 실제 근무일은 제출 전에 확인하세요.";
 export const leaveRuleNotice = "취업규칙 제19조의 참고 계산입니다. 출근율·월 개근, 적용 기간, 법령과의 관계를 담당자가 확인한 부여분만 잔여 연차에 반영합니다.";
@@ -79,6 +83,10 @@ export function validateAllocations(value: readonly LeaveAllocation[]): LeaveAll
     if (!item || !isLeaveDate(item.date) || !Number.isSafeInteger(item.units * 2) || item.units < 0.5 || item.units > 4) throw new Error("휴가 날짜와 일수(1시간~8시간)를 확인해 주세요.");
     const timed = item.startTime !== undefined || item.endTime !== undefined;
     let row: LeaveAllocation = { date: item.date, units: item.units };
+    if (item.category !== undefined) {
+      if (!["annual", "half", "quarter", "hourly", "sick", "family", "other"].includes(item.category)) throw new Error("날짜별 사용 구분을 확인해 주세요.");
+      row.category = item.category;
+    }
     if (timed) {
       if (typeof item.startTime !== "string" || typeof item.endTime !== "string" || !workTime.test(item.startTime) || !workTime.test(item.endTime)) throw new Error("시작·종료 시각은 09:00~17:00 사이의 정시로 입력해 주세요.");
       const start = timeMinutes(item.startTime), end = timeMinutes(item.endTime);
@@ -172,7 +180,7 @@ export function leaveBalance(grant: LeaveGrant | undefined | null, requests: rea
   let usedUnits = openingUsedUnits, reservedUnits = 0, pendingUnits = 0;
   for (const request of canonicalRequests(requests).filter(request => annualForGrant(request, grant))) {
     // Allocation dates, rather than a client-supplied aggregate, are the source of each sum.
-    const amount = validateAllocations(request.allocations).filter(item => item.date >= grant.periodStart && item.date <= grant.periodEnd).reduce((sum, item) => sum + item.units, 0);
+    const amount = validateAllocations(request.allocations).filter(item => allocationKind(request.form, item) === "annual" && item.date >= grant.periodStart && item.date <= grant.periodEnd).reduce((sum, item) => sum + item.units, 0);
     if (used(request)) usedUnits += amount;
     else if (reserved(request)) reservedUnits += amount;
     else if (request.status === "submitted") pendingUnits += amount;
@@ -194,10 +202,11 @@ export function monthlyLeaveStatistics(grants: readonly LeaveGrant[], requests: 
     const grant = ownGrants.find(item => item.id === request.form.grantId);
     for (const allocation of validateAllocations(request.allocations)) {
       const row = months.find(month => month.month === allocation.date.slice(0, 7));
-      if (!row || request.form.kind === "annual" && (!grant || allocation.date < grant.periodStart || allocation.date > grant.periodEnd)) continue;
-      if (request.status === "submitted") { if (request.form.kind === "annual") row.pendingUnits += allocation.units; continue; }
-      row.byKind[request.form.kind] += allocation.units;
-      if (request.form.kind === "annual") {
+      const kind = allocationKind(request.form, allocation);
+      if (!row || kind === "annual" && (!grant || allocation.date < grant.periodStart || allocation.date > grant.periodEnd)) continue;
+      if (request.status === "submitted") { if (kind === "annual") row.pendingUnits += allocation.units; continue; }
+      row.byKind[kind] += allocation.units;
+      if (kind === "annual") {
         row.annualUnits += allocation.units;
         if (used(request)) row.usedUnits += allocation.units;
         else row.reservedUnits += allocation.units;
@@ -262,11 +271,12 @@ export function leaveSheetProjection(
   const addCurrent = annual && current.status !== "cancelled" && current.status !== "rejected";
   let requestedUnits = 0;
   if (addCurrent) for (const allocation of allocations) {
+    if (allocationKind(current.form, allocation) !== "annual") continue;
     const row = rows.find(item => item.month === allocation.date.slice(0, 7));
     if (row) row.annualUnits += allocation.units;
     requestedUnits += allocation.units;
   }
-  const validPeriod = !annual || allocations.every(row => sameGrant && row.date >= sameGrant.periodStart && row.date <= sameGrant.periodEnd);
+  const validPeriod = !annual || allocations.filter(row => allocationKind(current.form, row) === "annual").every(row => sameGrant && row.date >= sameGrant.periodStart && row.date <= sameGrant.periodEnd);
   const balance = leaveBalance(sameGrant, otherRequests);
   return {
     totalUnits: balance?.totalUnits ?? null,
@@ -282,7 +292,10 @@ export function renderLeavePrint(request: LeaveRequest, grant?: LeaveGrant, requ
   const sameGrant = grant && grant.userId === request.userId && (request.form.kind !== "annual" || request.form.grantId === grant.id) ? grant : undefined;
   const { years, rows, projectedUnits, totalUnits, remainingUnits: projectedAvailable } = leaveSheetProjection(request, sameGrant, requests, grants);
   const labelDays = (value: number | null) => value === null ? "담당자 부여 확인 필요" : `${formatLeaveDays(value)}일`;
-  const selected = (kind: LeaveKind) => request.form.kind === kind ? "☑" : "☐";
+  const categories = request.form.sheetRange?.categories;
+  const selected = (kind: LeaveKind) => (categories ? categories.includes(kind) : request.form.kind === kind) ? "☑" : "☐";
+  const annualRows = allocations.filter(row => allocationKind(request.form, row) === "annual");
+  const checked = (category: "annual" | "half" | "quarter" | "hourly", inferred: boolean) => (categories ? categories.includes(category) : inferred) ? "☑" : "☐";
   const annual = request.form.kind === "annual";
   const begin = allocations[0].date, end = allocations.at(-1)!.date;
   const startTime = allocations[0].startTime ?? request.form.startTime;
@@ -297,7 +310,7 @@ export function renderLeavePrint(request: LeaveRequest, grant?: LeaveGrant, requ
     const record = request.approval?.[stage.key];
     return `<tr${record ? ` data-approval-stage="${stage.key}"` : ""}><th scope="row">${stage.label}</th><td>${record ? `<strong>${escape(record.displayName)}</strong><br><time datetime="${escape(record.at)}">${escape(record.at)}</time>${record.note ? `<br>${escape(record.note)}` : ""}` : "기록 없음"}</td></tr>`;
   }).join("");
-  const segmentLines = allocations.map(row => `${escape(row.date)} ${row.startTime !== undefined ? `${escape(row.startTime)}~${escape(row.endTime)}` : "시각 미기록"} · ${formatLeaveDuration(row.units)}`).join("<br>");
+  const segmentLines = allocations.map(row => `${escape(row.date)} ${row.startTime !== undefined ? `${escape(row.startTime)}~${escape(row.endTime)}` : "시각 미기록"} · ${formatLeaveDuration(row.units)}${categories ? ` · ${kindLabels[allocationKind(request.form,row)]}` : ""}`).join("<br>");
   const legacyTimes = allocations.some(row => row.startTime === undefined);
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>연차 사용 신청서</title>
@@ -307,7 +320,7 @@ export function renderLeavePrint(request: LeaveRequest, grant?: LeaveGrant, requ
 <table><tr><th>소속</th><td>${escape(request.applicant.affiliation)}</td><th>직위</th><td>${escape(request.applicant.jobTitle)}</td></tr>
 <tr><th>성명</th><td>${escape(request.applicant.displayName)}</td><th>입사일</th><td>${escape(request.applicant.hiredOn)}</td></tr>
 <tr><th>총 연차</th><td>${labelDays(totalUnits)}</td><th>신청 반영 잔여</th><td>${labelDays(projectedAvailable)}</td></tr>
-<tr><th>연차구분</th><td colspan="3">${annual && allocations.some(row => row.units === 4) ? "☑" : "☐"} 연차(1일·8시간)　${annual && allocations.some(row => row.units >= 2 && row.units < 4) ? "☑" : "☐"} 반차(0.5일·4시간)　${annual && allocations.some(row => row.units % 2 >= 1) ? "☑" : "☐"} 반반차(0.25일·2시간)<br>${annual && allocations.some(row => row.units % 1 === 0.5) ? "☑" : "☐"} 시차(0.125일·1시간)　${selected("sick")} 병가　${selected("family")} 경조휴가　${selected("other")} 기타</td></tr>
+<tr><th>연차구분</th><td colspan="3">${checked("annual", annual && annualRows.some(row => row.units === 4))} 연차(1일·8시간)　${checked("half", annual && annualRows.some(row => row.units >= 2 && row.units < 4))} 반차(0.5일·4시간)　${checked("quarter", annual && annualRows.some(row => row.units % 2 >= 1))} 반반차(0.25일·2시간)<br>${checked("hourly", annual && annualRows.some(row => row.units % 1 === 0.5))} 시차(0.125일·1시간)　${selected("sick")} 병가　${selected("family")} 경조휴가　${selected("other")} 기타</td></tr>
 <tr><th>연차일시</th><td colspan="3">${escape(begin)} ${escape(startTime || "시각 미기재")} ~ ${escape(end)} ${escape(endTime || "시각 미기재")}</td></tr>
 <tr><th>신청일수</th><td colspan="3">${formatLeaveDuration(amount)}</td></tr>
 <tr><th>날짜별 시간대</th><td colspan="3">${segmentLines}${legacyTimes ? "<br><small>과거 내역의 시작·종료 시각은 기록된 값만 표시하며, 없는 시각을 자동으로 채우지 않습니다.</small>" : ""}</td></tr>

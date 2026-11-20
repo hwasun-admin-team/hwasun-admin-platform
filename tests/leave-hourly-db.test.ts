@@ -35,7 +35,7 @@ beforeAll(async()=>{
  await cmd(owner,grant(),randomUUID(),1);
  for(const [id,date,units]of[[legacyApproved,"2026-11-20",2],[legacyPending,"2026-11-23",1]] as const){const c=request(id);const old={...c,allocations:[{date,units}]};await cmd(author,old,randomUUID(),1);await cmd(author,transition(id,1,"submit"),randomUUID(),1);}
  await cmd(owner,transition(legacyApproved,2,"approve"),randomUUID(),1);
- await db.exec('reset role;set role hourly_migrate;');await db.exec(migration("leave_hourly_approvals"));await db.exec(migration("leave_sheet_range"));
+ await db.exec('reset role;set role hourly_migrate;');await db.exec(migration("leave_hourly_approvals"));await db.exec(migration("leave_sheet_range"));await db.exec(migration("leave_sheet_totals"));await db.exec(migration("leave_sheet_categories"));
 },30000);
 afterAll(async()=>{await db?.close();});
 describe.sequential("hourly HR migration and nominated staged decisions",()=>{
@@ -119,4 +119,43 @@ describe.sequential("hourly HR migration and nominated staged decisions",()=>{
   await db.exec(`reset role;set role hourly_migrate;delete from public.portal_memberships where project_id='${project}' and user_id='${vice}';`);await expect(read(vice)).rejects.toMatchObject({code:"42501"});expect((await read(author)).approvers.some((ap:any)=>ap.userId===vice)).toBe(false);
   await db.exec('reset role;set role anon;');await expect(db.query('select public.portal_leave_read_v2($1,$2)',[project,author])).rejects.toMatchObject({code:"42501"});
  });
+ it("stores a sick day plus annual hours together and reserves only the annual part", async () => {
+  await db.exec("reset role;set role hourly_migrate;");
+  await db.query("insert into public.portal_memberships values($1,$2,'reviewer')", [project,vice]);
+  const state = await read(director), person = state.profiles.find((p:any) => p.userId === director);
+  await cmd(owner, { type:"verifyProfile",userId:director,expectedRevision:person.revision });
+  await cmd(owner, { type:"setApprover",userId:vice,stage:"vice",enabled:true });
+  await cmd(owner, { type:"setApprover",userId:director,stage:"director",enabled:true });
+  const ownGrant = randomUUID(), id = randomUUID();
+  await cmd(owner, { ...grant(84, [{ month: "2026-10", units: 83.5 }]), id: ownGrant, userId: other });
+  const sheetRange = { category: "annual", categories: ["annual", "sick"], start: "2026-12-18", end: "2026-12-21" };
+  const base = request(id, [
+    { ...row("2026-12-18", "09:00", "17:00"), category: "sick" } as any,
+    { ...row("2026-12-21"), category: "annual" } as any,
+  ]);
+  const command = { ...base, form: { ...base.form, grantId: ownGrant, sheetRange } };
+  await cmd(other, command);
+  for (const invalid of [
+    { ...sheetRange, categories: ["annual", "annual"] },
+    { ...sheetRange, category: "sick" },
+    { ...sheetRange, categories: ["annual", "family"] },
+  ]) await expect(cmd(other, { ...command, id: randomUUID(), form: { ...command.form, sheetRange: invalid } })).rejects.toMatchObject({ code: "22023" });
+  await cmd(other, submit(id));
+  await cmd(vice, transition(id, 2, "approve"));
+  const approved = await cmd(director, transition(id, 3, "approve"));
+  expect(approved.requests.find((r:any) => r.id === id).units).toBe(4.5);
+  await db.exec("reset role;set role portal_leave_executor;");
+  const frozen = await db.query<{ sheet_projection:any }>("select sheet_projection from public.portal_leave_requests where project_id=$1 and id=$2", [project,id]);
+  expect(frozen.rows[0].sheet_projection.remainingUnits).toBe(0);
+  expect(frozen.rows[0].sheet_projection.months.find((m:any) => m.month === "2026-12").units).toBe(.5);
+  const result = await as(other, "select public.portal_leave_read_v2($1,$2) as snapshot", [project,other]);
+  const own = (result.rows[0] as { snapshot:any }).snapshot;
+  await db.exec("reset role;set role portal_leave_executor;");
+  const enriched = await db.query<{ snapshot:any }>("select portal_private.leave_sheet_ranges($1,$2) as snapshot", [project,JSON.stringify(own)]);
+  const saved = parseLeaveSnapshot(enriched.rows[0].snapshot, { projectId:project,userId:other }).requests.find(r => r.id === id)!;
+  expect(saved.form.sheetRange).toEqual(sheetRange);
+  expect(saved.allocations.map(r => r.category)).toEqual(["sick","annual"]);
+  await expect(cmd(owner, { ...grant(83.5, [{ month:"2026-10",units:83.5 }], 1), id:ownGrant,userId:other })).rejects.toMatchObject({ code:"22023" });
+ });
+
 });

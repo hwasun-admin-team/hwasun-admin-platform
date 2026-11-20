@@ -1,13 +1,15 @@
-import { formatLeaveSheetDate, renderLeaveApplicationSheet, renderLeaveSheetMonths, renderLeaveSheetPrint, renderLeaveSheetToolbar, type LeaveSheetData } from "./leave-application-sheet";
+import { formatLeaveSheetDate, leaveSheetWeekday, renderLeaveApplicationSheet, renderLeaveSheetAllocationCategories, renderLeaveSheetMonths, renderLeaveSheetPrint, renderLeaveSheetToolbar, type LeaveSheetData } from "./leave-application-sheet";
 import { isSheetCategory, ledgerKind, sheetAllocations, sheetCategoryFor, sheetDefaultTimes } from "./leave-sheet-range";
 import type { LeaveSheetCategory } from "./leave-types";
+import { allocationKind } from "./leave-model";
+import { parseLeaveSheetDate } from "./leave-application-sheet";
 import type { LeaveAllocation, LeaveCommand, LeaveForm, LeaveGrant, LeaveKind, LeaveProfile, LeaveRepository, LeaveRequest, LeaveScope, LeaveSnapshot, LeaveTransition } from "./leave-types";
 import { allocationUnits, formatLeaveDays, isLeaveDate, kindLabels, leaveBalance, leaveCsvCell, leavePolicyVersion, monthlyLeaveStatistics, referenceEntitlement, leaveSheetProjection, renderLeavePrint, statusLabels, validateAllocations, validateScheduleAllocations, workingAllocations, allocationForPreset, formatLeaveHours, formatLeaveDuration, leaveApprovalStageLabel } from "./leave-model";
 
 type Tab = "home" | "form" | "approval" | "ledger" | "policy";
 type SubmitCommand = Extract<LeaveCommand, { type: "transition" }> & { action: "submit" };
 type ProfileFields = Omit<LeaveProfile, "userId" | "verified" | "revision">;
-type RequestDraft = { sheetCategory: LeaveSheetCategory | null; dayInput: string | null; rangeExpanded: boolean; rangeError: string; viceApproverId: string; directorApproverId: string; id: string; revision: number; form: LeaveForm; allocations: LeaveAllocation[]; start: string; end: string; applicant: ProfileFields };
+type RequestDraft = { sheetCategory: LeaveSheetCategory | null; sheetCategories: LeaveSheetCategory[]; dayInput: string | null; rangeExpanded: boolean; rangeError: string; viceApproverId: string; directorApproverId: string; id: string; revision: number; form: LeaveForm; allocations: LeaveAllocation[]; start: string; end: string; applicant: ProfileFields };
 type GrantDraft = { id: string; revision: number; userId: string; start: string; end: string; days: string; opening: string; note: string; includesCurrent: boolean; asOf: string; attendance80: boolean; confirmedFullMonths: string };
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
 const koreanToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -57,7 +59,7 @@ export class LeaveWorkspace {
   get hasPendingWork() { return this.dirty || this.profileDirty || this.grantDirty || this.nominationDirty || this.busy || !!this.pending; }
   view() { return '<section id="leave-workspace" class="leave-workspace" aria-label="연차·복무 작업실"></section>'; }
   private newDraft(): RequestDraft {
-    return { sheetCategory: "annual", dayInput: null, rangeExpanded: false, rangeError: "", viceApproverId: "", directorApproverId: "", id: crypto.randomUUID(), revision: 0, form: { kind: "annual", reason: "", contact: this.directoryContact ?? this.myProfile()?.defaultContact ?? this.profile.defaultContact ?? "", ...sheetDefaultTimes("annual"), appliedOn: koreanToday(), grantId: null }, allocations: [], start: "", end: "", applicant: emptyProfile() };
+    return { sheetCategory: "annual", sheetCategories: ["annual"], dayInput: null, rangeExpanded: false, rangeError: "", viceApproverId: "", directorApproverId: "", id: crypto.randomUUID(), revision: 0, form: { kind: "annual", reason: "개인사유", contact: this.directoryContact ?? this.myProfile()?.defaultContact ?? this.profile.defaultContact ?? "", ...sheetDefaultTimes("annual"), appliedOn: koreanToday(), grantId: null }, allocations: [], start: "", end: "", applicant: emptyProfile() };
   }
   private newGrant(): GrantDraft { return { id: crypto.randomUUID(), revision: 0, userId: "", start: "", end: "", days: "", opening: "", note: "", includesCurrent: false, asOf: koreanToday(), attendance80: false, confirmedFullMonths: "" }; }
   mount(root: HTMLElement) {
@@ -97,7 +99,8 @@ export class LeaveWorkspace {
   private ownGrants() { return this.snapshot?.grants.filter(grant => grant.userId === this.scope?.userId) ?? []; }
   private selectedGrant(): LeaveGrant | undefined {
     const own = this.ownGrants();
-    return own.find(grant => grant.id === this.draft.form.grantId) ?? own.find(grant => grant.periodStart <= (this.draft.start || koreanToday()) && grant.periodEnd >= (this.draft.end || this.draft.start || koreanToday()));
+    const annualDates = this.draft.allocations.filter(row => allocationKind(this.draft.form, row) === "annual").map(row => row.date).sort();
+    return own.find(grant => grant.id === this.draft.form.grantId) ?? own.find(grant => grant.periodStart <= (annualDates[0] || this.draft.start || koreanToday()) && grant.periodEnd >= (annualDates.at(-1) || this.draft.end || this.draft.start || koreanToday()));
   }
   private message(text: string, error = false) {
     this.status = text; this.error = error;
@@ -246,6 +249,7 @@ export class LeaveWorkspace {
       person: saved?.applicant ?? this.applicantFor(current),
       localIdentity: !this.scope, readonly,
       category: (saved ? sheetCategoryFor(form, allocations) : draft.sheetCategory) ?? "",
+      categories: saved ? form.sheetRange?.categories ?? [sheetCategoryFor(form, allocations) ?? ""] : draft.sheetCategories,
       start, end, rangeExpanded: saved ? start !== end : draft.rangeExpanded,
       startTime: form.startTime || allocations[0]?.startTime, endTime: form.endTime || allocations.at(-1)?.endTime,
       days: saved ? formatLeaveDays(saved.units) : draft.dayInput ?? (allocations.length ? formatLeaveDays(this.draftUnits()) : ""),
@@ -313,12 +317,17 @@ export class LeaveWorkspace {
       delete this.draft.form.sheetRange;
       this.draft.dayInput = null;
       this.draft.rangeError = "";
-      this.draft.sheetCategory = sheetCategoryFor(this.draft.form, this.draft.allocations);
+      if (this.draft.sheetCategories.length < 2) this.draft.sheetCategory = sheetCategoryFor(this.draft.form, this.draft.allocations);
+      if (this.draft.sheetCategories.length < 2) this.draft.sheetCategories = this.draft.sheetCategory ? [this.draft.sheetCategory] : [];
     }
     const dates = this.draft.allocations.map(row => row.date).filter(isLeaveDate).sort();
     if (dates.length && !this.draft.form.sheetRange) { this.draft.start = dates[0]; this.draft.end = dates.at(-1)!; }
     const times = this.draft.allocations.filter(row => row.startTime && row.endTime).slice().sort((a,b) => a.date.localeCompare(b.date) || a.startTime!.localeCompare(b.startTime!));
     this.draft.form.startTime = times[0]?.startTime ?? ""; this.draft.form.endTime = times.at(-1)?.endTime ?? "";
+    if (this.draft.sheetCategories.length > 1 && this.draft.sheetCategory && dates.length) {
+      this.draft.form.sheetRange = { category: this.draft.sheetCategory, categories: [...this.draft.sheetCategories], start: this.draft.start, end: this.draft.end };
+      this.draft.allocations.forEach(row => { if (!row.category) row.category = this.draft.sheetCategory!; });
+    }
   }
   private freeSegment(date: string, hours = 1, after = 9): LeaveAllocation | null {
     if (!isLeaveDate(date)) throw new Error("추가할 날짜를 먼저 선택해 주세요.");
@@ -345,6 +354,7 @@ export class LeaveWorkspace {
     const host = target.closest<HTMLElement>("[data-row-index]"); if (!host) return;
     const index = Number(host.dataset.rowIndex), row = this.draft.allocations[index]; if (!row) return;
     const field = target.dataset.rowField;
+    const category = row.category;
     try {
       if (field === "preset") {
         if (target.value !== "custom" && target.value !== "legacy") this.draft.allocations[index] = allocationForPreset(row.date, target.value as "full"|"morning"|"afternoon"|"quarter"|"hour", ["quarter","hour"].includes(target.value) && row.startTime ? row.startTime : undefined);
@@ -356,6 +366,7 @@ export class LeaveWorkspace {
           if (row.startTime && row.endTime && /^\d{2}:00$/.test(row.startTime) && /^\d{2}:00$/.test(row.endTime)) row.units = Math.max(0, (Number(row.endTime.slice(0,2))-Number(row.startTime.slice(0,2)))/2);
         }
       }
+      if (category) this.draft.allocations[index].category = category;
       this.dirty = true; this.syncRange(); this.updateLive();
       const duration = host.querySelector("[data-row-duration]"); if (duration) duration.textContent = Number.isFinite(row.units) && row.units >= 0 ? formatLeaveDuration(row.units) : "시간 확인 필요";
       const error = this.root?.querySelector("#leave-row-error"); if (error) error.textContent = this.rowError();
@@ -368,28 +379,30 @@ export class LeaveWorkspace {
     const sheet = target.closest("[data-leave-sheet]");
     if (!sheet) return;
     if (target.name === "sheetCategory" && isSheetCategory(target.value)) {
-      draft.sheetCategory = target.value;
-      const kind = ledgerKind(target.value);
+      draft.sheetCategories = Array.from(sheet.querySelectorAll<HTMLInputElement>('[name="sheetCategory"]:checked')).map(input => input.value).filter(isSheetCategory);
+      draft.sheetCategory = draft.sheetCategories.find(category => ledgerKind(category) === "annual") ?? draft.sheetCategories[0] ?? null;
+      const kind = draft.sheetCategory ? ledgerKind(draft.sheetCategory) : draft.form.kind;
       draft.form.kind = kind;
       if (kind !== "annual") draft.form.grantId = null;
-      Object.assign(draft.form, sheetDefaultTimes(target.value));
+      if (draft.sheetCategories.length === 1) Object.assign(draft.form, sheetDefaultTimes(draft.sheetCategories[0]));
     }
     if (target.name === "start") {
-      draft.start = target.value;
+      draft.start = parseLeaveSheetDate(target.value);
       if (!draft.rangeExpanded || draft.end < draft.start) draft.end = draft.start;
     }
-    if (target.name === "end") draft.end = target.value;
+    if (target.name === "end") draft.end = parseLeaveSheetDate(target.value);
     if (target.name === "sheetStartTime") draft.form.startTime = target.value;
     if (target.name === "sheetEndTime") draft.form.endTime = target.value;
-    if (["sheetStartTime", "sheetEndTime"].includes(target.name) && draft.form.kind === "annual" && draft.form.endTime > draft.form.startTime) {
+    if (["sheetStartTime", "sheetEndTime"].includes(target.name) && draft.sheetCategories.length === 1 && draft.form.kind === "annual" && draft.form.endTime > draft.form.startTime) {
       const units = (Number(draft.form.endTime.slice(0, 2)) - Number(draft.form.startTime.slice(0, 2))) / 2;
       draft.sheetCategory = sheetCategoryFor({ kind: "annual" } as LeaveForm, [{ date: draft.start, units }]) ?? "hourly";
+      draft.sheetCategories = [draft.sheetCategory];
       sheet.querySelectorAll<HTMLInputElement>('[name="sheetCategory"]').forEach(input => { input.checked = input.value === draft.sheetCategory; });
     }
     const endInput = sheet.querySelector<HTMLInputElement>('[name="end"]');
     if (endInput) {
       endInput.min = draft.start || "1900-01-01";
-      endInput.value = draft.end;
+      if (target !== endInput) endInput.value = formatLeaveSheetDate(draft.end);
     }
     const times = sheet.querySelector<HTMLElement>(".leave-sheet-times");
     if (times) times.hidden = !isLeaveDate(draft.start);
@@ -397,25 +410,53 @@ export class LeaveWorkspace {
       const input = sheet.querySelector<HTMLSelectElement>(`[name="${name}"]`);
       if (input) input.value = value;
     }
-    draft.dayInput = null;
+    draft.dayInput = target.name === "requestedDays" && target.value !== "" ? target.value : null;
     draft.rangeError = "";
     delete draft.form.sheetRange;
+    const previousRows = draft.allocations;
     draft.allocations = [];
     try {
       if (draft.start || draft.end || draft.dayInput !== null) {
         if (!draft.sheetCategory) throw new Error("연차 구분을 선택해 주세요.");
-        const range = { category: draft.sheetCategory, start: draft.start, end: draft.end };
-        draft.allocations = sheetAllocations(range, null, { startTime: draft.form.startTime, endTime: draft.form.endTime });
+        const range = { category: draft.sheetCategory, ...(draft.sheetCategories.length > 1 ? { categories: [...draft.sheetCategories] } : {}), start: draft.start, end: draft.end };
+        draft.allocations = sheetAllocations(range, draft.dayInput, draft.dayInput === null ? { startTime: draft.form.startTime, endTime: draft.form.endTime } : undefined);
+        if (draft.sheetCategories.length > 1) draft.allocations = draft.allocations.map(row => {
+          const previous = previousRows.find(old => old.date === row.date && old.startTime === row.startTime);
+          const category = previous?.category && draft.sheetCategories.includes(previous.category) ? previous.category : draft.sheetCategory!;
+          return { ...row, category };
+        });
+        if (draft.dayInput !== null && draft.allocations.length) {
+          draft.form.startTime = draft.allocations[0].startTime!;
+          draft.form.endTime = draft.allocations.at(-1)!.endTime!;
+          for (const [name, value] of [["sheetStartTime", draft.form.startTime], ["sheetEndTime", draft.form.endTime]]) {
+            const input = sheet.querySelector<HTMLSelectElement>(`[name="${name}"]`);
+            if (input) input.value = value;
+          }
+        }
         draft.form.sheetRange = range;
       }
     } catch (error) {
       draft.rangeError = error instanceof Error ? error.message : "기간과 신청일수를 확인하세요.";
     }
     this.dirty = true;
+    for (const name of ["start", "end"] as const) {
+      const weekday = sheet.querySelector(`[data-sheet-weekday="${name}"]`);
+      const text = leaveSheetWeekday(draft[name]);
+      if (weekday) weekday.textContent = text ? `(${text})` : "";
+    }
     const days = sheet.querySelector<HTMLInputElement>('[name="requestedDays"]');
-    if (days && target !== days) days.value = draft.allocations.length ? formatLeaveDays(this.draftUnits()) : "";
+    if (days && (target !== days || target.value === "")) days.value = draft.allocations.length ? formatLeaveDays(this.draftUnits()) : "";
     const feedback = sheet.querySelector("[data-sheet-date-error]");
     if (feedback) feedback.textContent = draft.rangeError;
+    const rowCategories = sheet.querySelector("[data-sheet-allocation-categories]");
+    if (rowCategories) rowCategories.innerHTML = renderLeaveSheetAllocationCategories(draft.allocations, draft.sheetCategories);
+    this.updateLive();
+  }
+  private editSheetAllocationCategory(target: HTMLSelectElement) {
+    const row = this.draft.allocations[Number(target.dataset.sheetAllocationCategory)];
+    if (!row || !isSheetCategory(target.value) || !this.draft.sheetCategories.includes(target.value)) return;
+    row.category = target.value;
+    this.dirty = true;
     this.updateLive();
   }
   private generateAllocations(): LeaveAllocation[] {
@@ -438,8 +479,9 @@ export class LeaveWorkspace {
     if (!grant) return '<p class="leave-warning-text">확정 부여분이 없어 잔여 연차를 확정하지 않습니다.</p>';
     const existing = this.snapshot?.requests.find(request => request.id === this.draft.id);
     const balance = leaveBalance(grant, this.snapshot?.requests ?? []);
-    const counted = existing && existing.form.kind === "annual" && existing.form.grantId === grant.id && ["approved", "used", "cancelRequested"].includes(existing.status) ? existing.units : 0;
-    const projected = balance.availableUnits + counted - (this.draft.form.kind === "annual" ? this.draftUnits() : 0);
+    const counted = existing && existing.form.kind === "annual" && existing.form.grantId === grant.id && ["approved", "used", "cancelRequested"].includes(existing.status) ? existing.allocations.filter(row => allocationKind(existing.form, row) === "annual").reduce((sum,row) => sum + row.units,0) : 0;
+    const annualUnits = this.draft.allocations.filter(row => allocationKind(this.draft.form, row) === "annual").reduce((sum,row) => sum + row.units,0);
+    const projected = balance.availableUnits + counted - annualUnits;
     return `<dl class="leave-preview-numbers"><div><dt>현재 신청 가능</dt><dd>${formatLeaveDuration(balance.availableUnits)}</dd></div><div><dt>작성분 반영 후 참고</dt><dd class="${projected < 0 ? "is-negative" : ""}">${formatLeaveDuration(projected)}</dd></div></dl><p class="leave-caption">미제출 작성분은 실제 원장에서 차감되지 않습니다.</p>`;
   }
   private eligibleApprovers(stage: "vice" | "director") {
@@ -523,16 +565,18 @@ export class LeaveWorkspace {
   private captureRequest() {
     const form = this.root?.querySelector<HTMLFormElement>("#leave-request-form"); if (!form || form.querySelector("fieldset")?.disabled) return;
     const data = new FormData(form);
-    this.draft.start = String(data.get("start") || "");
-    this.draft.end = this.template === "pdf" && !this.draft.rangeExpanded ? this.draft.start : String(data.get("end") || "");
+    this.draft.start = parseLeaveSheetDate(String(data.get("start") || ""));
+    this.draft.end = this.template === "pdf" && !this.draft.rangeExpanded ? this.draft.start : parseLeaveSheetDate(String(data.get("end") || ""));
     const kind = (data.get("kind") || this.draft.form.kind) as LeaveKind;
     if (kind !== this.draft.form.kind) {
       delete this.draft.form.sheetRange;
       this.draft.sheetCategory = sheetCategoryFor({ ...this.draft.form, kind }, this.draft.allocations);
+      this.draft.sheetCategories = this.draft.sheetCategory ? [this.draft.sheetCategory] : [];
+      this.draft.allocations.forEach(row => { delete row.category; });
       this.draft.rangeError = "";
       this.draft.dayInput = null;
     }
-    this.draft.form = { ...this.draft.form, kind, reason: String(data.get("reason") || ""), contact: String(data.get("contact") || ""), appliedOn: String(data.get("appliedOn") || ""), grantId: kind === "annual" ? (data.has("grantId") ? String(data.get("grantId") || "") || null : this.draft.form.grantId) : null };
+    this.draft.form = { ...this.draft.form, kind, reason: String(data.get("reason") || ""), contact: String(data.get("contact") || ""), appliedOn: parseLeaveSheetDate(String(data.get("appliedOn") || "")), grantId: kind === "annual" ? (data.has("grantId") ? String(data.get("grantId") || "") || null : this.draft.form.grantId) : null };
     if (!this.scope) this.profile = { ...this.profile, displayName: String(data.get("displayName") || ""), affiliation: String(data.get("affiliation") || ""), jobTitle: String(data.get("jobTitle") || ""), hiredOn: String(data.get("hiredOn") || "") };
     this.dirty = true; this.updateLive();
   }
@@ -546,6 +590,11 @@ export class LeaveWorkspace {
       sheet.querySelector("#leave-sheet-months")!.innerHTML = renderLeaveSheetMonths(data.months, data.monthNote);
       const signature = sheet.querySelector("[data-sheet-applicant-signature]");
       if (signature) signature.textContent = data.approvals?.author?.displayName || data.person.displayName || "—";
+      sheet.querySelectorAll<HTMLInputElement>("[data-sheet-date-picker]").forEach(picker => {
+        const name = picker.dataset.sheetDatePicker as "start" | "end" | "appliedOn";
+        picker.value = isLeaveDate(data[name]) ? data[name] : "";
+        if (name === "end") picker.min = isLeaveDate(data.start) ? data.start : "1900-01-01";
+      });
     }
     const units = this.root?.querySelector("#leave-live-units"); if (units) units.textContent = `${formatLeaveDays(this.draftUnits())}일`;
     const hours = this.root?.querySelector("#leave-live-hours"); if (hours) hours.textContent = formatLeaveHours(this.draftUnits());
@@ -622,7 +671,8 @@ export class LeaveWorkspace {
       this.print(request); this.message("열람 권한이 확인된 신청서를 인쇄용 화면으로 열었습니다."); return;
     }
     const start = request.form.sheetRange?.start ?? request.allocations[0]?.date ?? "", end = request.form.sheetRange?.end ?? request.allocations.at(-1)?.date ?? "";
-    this.draft = { sheetCategory: sheetCategoryFor(request.form, request.allocations), dayInput: null, rangeExpanded: start !== end, rangeError: "", viceApproverId: request.approval?.viceApproverId ?? "", directorApproverId: request.approval?.directorApproverId ?? "", id: request.id, revision: request.revision, form: structuredClone(request.form), allocations: structuredClone(request.allocations), start, end, applicant: profileFields(request.applicant) };
+    const category = sheetCategoryFor(request.form, request.allocations);
+    this.draft = { sheetCategory: category, sheetCategories: [...request.form.sheetRange?.categories ?? (category ? [category] : [])], dayInput: null, rangeExpanded: start !== end, rangeError: "", viceApproverId: request.approval?.viceApproverId ?? "", directorApproverId: request.approval?.directorApproverId ?? "", id: request.id, revision: request.revision, form: structuredClone(request.form), allocations: structuredClone(request.allocations), start, end, applicant: profileFields(request.applicant) };
     this.dirty = false; this.nominationDirty = false; this.selectUniqueApprovers(); this.tab = "form"; this.render();
   }
   private saveDraftCommand(): Extract<LeaveCommand, { type: "saveRequest" }> {
@@ -707,7 +757,17 @@ export class LeaveWorkspace {
     }, { signal });
     this.root.addEventListener("input", event => {
       const target = event.target as HTMLElement;
-      if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && target.closest("[data-leave-sheet]") && ["start", "end", "sheetStartTime", "sheetEndTime", "sheetCategory"].includes(target.name)) {
+      if (target instanceof HTMLInputElement && target.hasAttribute("data-sheet-date-picker")) {
+        const name = target.dataset.sheetDatePicker!;
+        const input = this.root?.querySelector<HTMLInputElement>(`[name="${name}"]`);
+        if (input) {
+          input.value = formatLeaveSheetDate(target.value);
+          if (name === "appliedOn") this.captureRequest(); else this.editSheetRange(input);
+        }
+        return;
+      }
+      if (target instanceof HTMLSelectElement && target.hasAttribute("data-sheet-allocation-category")) { this.editSheetAllocationCategory(target); return; }
+      if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && target.closest("[data-leave-sheet]") && ["start", "end", "sheetStartTime", "sheetEndTime", "sheetCategory", "requestedDays"].includes(target.name)) {
         this.editSheetRange(target);
         return;
       }
@@ -719,12 +779,14 @@ export class LeaveWorkspace {
     }, { signal });
     this.root.addEventListener("change", event => {
       const target = event.target as HTMLInputElement | HTMLSelectElement;
+      if (target.hasAttribute("data-sheet-date-picker")) return;
+      if (target.hasAttribute("data-sheet-allocation-category")) return;
       if (target.id === "leave-template") {
         this.template = target.value === "detailed" ? "detailed" : "pdf";
         this.render();
         return;
       }
-      if (target.closest("[data-leave-sheet]") && ["start", "end", "sheetStartTime", "sheetEndTime", "sheetCategory"].includes(target.name)) return;
+      if (target.closest("[data-leave-sheet]") && ["start", "end", "sheetStartTime", "sheetEndTime", "sheetCategory", "requestedDays"].includes(target.name)) return;
       if (target.dataset.rowField) { this.editRow(target); if (["startTime","endTime"].includes(target.dataset.rowField)) this.render(); return; }
       if (target.id === "leave-add-date") { this.addDate = target.value; return; }
       if (target.id === "leave-vice-approver" || target.id === "leave-director-approver") {
