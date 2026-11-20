@@ -15,9 +15,17 @@ function inModelNumber(text: string, start: number, part: string): boolean {
   return /(?:^|[^A-Za-z0-9])[A-Z]{1,3}$/u.test(text.slice(0, start)) && /^\d+[a-z]+$/iu.test(part);
 }
 
+// The gram value following a paper size describes the sheet, not the package weight.
+const paperSizeAtEnd = /(?:^|\s)([AB](?:10|[0-9]))\s*$/iu;
+const startsWithGrammage = /^\d+(?:[.,]\d+)?\s*(?:g|그램)(?![a-z])/iu;
+
 export function splitInventoryPrintedTitle(title: string) {
   const match = printedSpec.exec(title);
   const prefix = match ? title.slice(0, match.index).trim() : "";
+  if (match && startsWithGrammage.test(match[1])) {
+    const paper = paperSizeAtEnd.exec(prefix);
+    if (paper && prefix.slice(0, paper.index).trim()) return { name: prefix.slice(0, paper.index).trim(), spec: paper[1] + " " + match[1] };
+  }
   if (match && /\p{L}/u.test(prefix) && !inModelNumber(title, match.index, match[1])) return { name: prefix, spec: match[1] };
   return { name: title, spec: "" };
 }
@@ -50,6 +58,7 @@ function packageTokens(text: string) {
     // "3개월", model numbers and unrelated words are not source package counts.
     if (/^\p{L}/u.test(next) && !/^[xX]\s*\d/u.test(next)) return [];
     if (inModelNumber(text, start, raw)) return [];
+    if (startsWithGrammage.test(raw) && paperSizeAtEnd.test(text.slice(0, start))) return [];
     if (/^[xX]/u.test(raw) && /[A-Za-z]/u.test(text[start - 1] ?? "") &&
         !/\d\s*(?:mg|kg|ml|g|l)$/iu.test(text.slice(0, start))) return [];
     const value = comparison(raw);

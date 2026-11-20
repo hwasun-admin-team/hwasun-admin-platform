@@ -371,6 +371,8 @@ test("deleting the row being scanned releases registration and discards its late
   const confirmed = page.locator("#oi-purchase-confirm");
   const register = page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
   await expect(nameIn(first)).toHaveValue("remove-row.pdf 첫 품목");
+  await page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/u }).check();
+  await page.getByRole("checkbox", { name: /2행.*원본에도 규격 미기재/u }).check();
   await confirmed.check();
   await expect(register).toBeEnabled();
   await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
