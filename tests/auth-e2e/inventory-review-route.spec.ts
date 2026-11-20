@@ -142,6 +142,8 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     for (const name of reviewNames.slice(0, 2)) await stock.getByRole("checkbox", { name: name + " 선택", exact: true }).check();
     const target = stock.locator(".si-stock-gwan > summary").filter({ hasText: "행정" });
     if (mode.name === "desktop") {
+      // Chromium must see pointer movement before scrolling moves the pressed source away.
+      await target.scrollIntoViewIfNeeded();
       await stock.locator(".si-stock-item > summary").filter({ hasText: reviewNames[0] }).dragTo(target);
     } else {
       await stock.getByRole("combobox", { name: "이동 기준", exact: true }).selectOption("category");
