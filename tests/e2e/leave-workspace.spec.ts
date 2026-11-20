@@ -171,7 +171,8 @@ test("the default sheet starts with one day, adds an end date, and prints the se
   const workspace = page.locator("#leave-workspace");
   const form = workspace.locator("[data-leave-sheet]");
   await expect(workspace.locator("#leave-template")).toHaveValue("pdf");
-  await form.getByRole("radio", { name: "시차(0.125일)", exact: true }).check();
+  await form.getByRole("checkbox", { name: "연차(1일)", exact: true }).uncheck();
+  await form.getByRole("checkbox", { name: "시차(0.125일)", exact: true }).check();
   // Friday through Monday covers two working dates.
   await form.locator('[name="start"]').fill("2030-04-05");
   await expect(form.locator('[name="end"]')).toBeHidden();
@@ -183,7 +184,7 @@ test("the default sheet starts with one day, adds an end date, and prints the se
   await form.locator('[name="sheetEndTime"]').selectOption("15:00");
   await form.locator('[name="reason"]').fill("합성 인쇄 확인");
   await expect(form.locator('[name="requestedDays"]')).toHaveValue("0.5");
-  await expect(form.locator('[name="requestedDays"]')).toHaveAttribute("readonly", "");
+  await expect(form.locator('[name="requestedDays"]')).toBeEditable();
   await expect(workspace.getByRole("button", { name: "결재 올리기" })).toBeDisabled();
   const opening = page.waitForEvent("popup");
   await workspace.getByRole("button", { name: "바로 인쇄" }).click();
@@ -197,4 +198,40 @@ test("the default sheet starts with one day, adds an end date, and prints the se
   await expect(sheet.locator("footer")).not.toContainText("신청인");
   await expect(sheet.locator("input,textarea,button")).toHaveCount(0);
   await popup.close();
+});
+
+test("mixed categories preserve editable totals, weekdays and printed borders", async ({ page }, testInfo) => {
+  await page.context().addInitScript(() => { window.print = () => {}; });
+  await page.goto("/?view=people-leave");
+  const workspace = page.locator("#leave-workspace"), form = workspace.locator("[data-leave-sheet]");
+  await expect(form.getByLabel("연차·복무 사유", { exact:true })).toHaveValue("개인사유");
+  for (const label of ["반차(0.5일)","반반차(0.25일)","시차(0.125일)","병가(진단서 제출)","경조휴가","기타"]) await form.getByRole("checkbox", { name:label,exact:true }).check();
+  await expect(form.locator('[name="sheetCategory"]:checked')).toHaveCount(7);
+  for (const label of ["반차(0.5일)","반반차(0.25일)","시차(0.125일)","경조휴가","기타"]) await form.getByRole("checkbox", { name:label,exact:true }).uncheck();
+  await form.locator('[name="start"]').fill("2026-12-07");
+  await form.getByRole("button", { name:"＋ 날짜 추가",exact:true }).click();
+  await form.locator('[name="end"]').fill("2026-12-08");
+  await expect(form.locator('[data-sheet-weekday="start"]')).toHaveText("(월)");
+  await expect(form.locator('[data-sheet-weekday="end"]')).toHaveText("(화)");
+  await expect(form.getByLabel("신청일수", { exact:true })).toHaveValue("2");
+  await form.getByLabel("신청일수", { exact:true }).fill("1.5");
+  await form.getByLabel("2026-12-07 09:00 사용 구분", { exact:true }).selectOption("sick");
+  await expect(form.locator('[data-sheet-month="2026-12"]')).toHaveText("0.75");
+  await form.getByLabel("연차·복무 사유", { exact:true }).fill("합성 수정 사유");
+  await expect(form.getByLabel("신청일수", { exact:true })).toHaveValue("1.5");
+  await expect(form.getByLabel("작성일자", { exact:true })).toHaveAttribute("type","text");
+  const opening = page.waitForEvent("popup");
+  await workspace.getByRole("button", { name:"바로 인쇄",exact:true }).click();
+  const popup = await opening;
+  await expect(popup.locator("[data-leave-sheet]")).toContainText("☑ 연차(1일)");
+  await expect(popup.locator("[data-leave-sheet]")).toContainText("☑ 병가(진단서 제출)");
+  await expect(popup.locator("[data-leave-sheet]")).toContainText("2026. 12. 07.(월)　09:00 ~ 15:00　병가");
+  await expect(popup.locator("[data-leave-sheet]")).toContainText("2026. 12. 08.(화)　09:00 ~ 15:00　연차");
+  await expect(popup.locator(".leave-sheet-written")).not.toContainText(/[()]/);
+  await popup.emulateMedia({ media:"print" });
+  expect(await popup.locator(".leave-sheet-signoff td").first().evaluate(el => parseFloat(getComputedStyle(el).borderBottomWidth))).toBeGreaterThan(0);
+  expect(await popup.locator(".leave-sheet-main tr").first().locator("td").last().evaluate(el => parseFloat(getComputedStyle(el).borderRightWidth))).toBeGreaterThan(0);
+  if (testInfo.project.name === "desktop") await popup.pdf({ path:testInfo.outputPath("leave-mixed-print.pdf"),format:"A4",printBackground:true });
+  await popup.close();
+  await form.screenshot({ path:testInfo.outputPath("leave-mixed-form.png") });
 });
