@@ -109,6 +109,36 @@ async function mountHarness(page: Page, mode: "normal" | "uncertain" | "conflict
   await expect(harness.getByRole("row", { name: new RegExp(initialName) }).first()).toBeVisible();
 }
 
+test("mixed leave uses the first annual date for notice and only annual hours for opening usage", async ({ page }) => {
+  await mountHarness(page);
+  const host = page.locator("#leave-controller-harness");
+  await host.locator('[data-leave-action="new"]').click();
+  const sheet = host.locator("#leave-request-form");
+  await sheet.getByRole("checkbox", { name: "병가(진단서 제출)", exact: true }).check();
+  await sheet.locator('[name="start"]').fill("2030-03-04");
+  await sheet.getByRole("button", { name: "＋ 날짜 추가", exact: true }).click();
+  await sheet.locator('[name="end"]').fill("2030-03-05");
+  await sheet.locator('[name="appliedOn"]').fill("2030-02-19");
+  await expect(host.locator("#leave-notice-days")).toContainText("충족하지 않는");
+  await sheet.getByLabel("2030-03-04 09:00 사용 구분", { exact: true }).selectOption("sick");
+  await expect(host.locator("#leave-notice-days")).not.toContainText("충족하지 않는");
+
+  await host.getByRole("tab", { name: /^승인 요청/ }).click();
+  const grant = host.locator("#leave-grant-form");
+  await grant.locator('[name="start"]').fill("2030-03-05");
+  await grant.locator('[name="end"]').fill("2030-12-31");
+  await grant.locator('[name="days"]').fill("21");
+  await grant.locator('[name="asOf"]').fill("2030-03-05");
+  await grant.locator('[name="confirmedFullMonths"]').fill("0");
+  await grant.locator('[name="opening"]').fill("2030-03=2");
+  await grant.locator('[name="includesCurrent"]').check();
+  await grant.locator('[name="note"]').fill("합성 이관 검증");
+  page.once("dialog", dialog => dialog.accept());
+  await grant.getByRole("button", { name: "부여·이관 확정", exact: true }).click();
+  const calls = await page.evaluate(() => (window as unknown as FixtureWindow).leaveControllerFixture.calls);
+  expect(calls.at(-1)?.command).toMatchObject({ type: "grant", openingUsage: [{ month: "2030-03", units: 4 }] });
+});
+
 test("suspending access removes private DOM and exports while same-scope reconnect preserves the unsaved draft", async ({ page }) => {
   await mountHarness(page);
   const host = page.locator("#leave-controller-harness");
@@ -212,7 +242,7 @@ test("new applications use fixed identity and default contact without carrying a
   await host.locator('[data-leave-action="new"]').click();
   await host.locator("#leave-template").selectOption("detailed");
   await expect(form.locator('[name="contact"]')).toHaveValue(defaultContact);
-  await expect(form.locator('[name="reason"]')).toHaveValue("");
+  await expect(form.locator('[name="reason"]')).toHaveValue("개인사유");
   await expect(form.locator(".leave-person")).toContainText(initialName);
   await expect(host.locator("[data-row-index]")).toHaveCount(0);
   await expect(host.locator('input[name="start"]')).toHaveValue("");

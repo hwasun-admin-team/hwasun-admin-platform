@@ -38,7 +38,7 @@
   font: 14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",sans-serif;
   font-variant-numeric: tabular-nums;
 }
-.leave-sheet-body {border: 1.4px solid #303130;}
+.leave-sheet-body {border: 1.4px solid #303130; min-width: 0;}
 .leave-sheet table {width: 100%; table-layout: fixed; border-collapse: collapse; color: inherit; font: inherit; margin: 0;}
 .leave-sheet table th, .leave-sheet table td {
   border: 1px solid #616461;
@@ -82,7 +82,7 @@
 .leave-sheet-main col:nth-child(5) {width: 12.6%;}
 .leave-sheet-main col:nth-child(6) {width: 17.8%;}
 .leave-sheet-main td {height: 46px;}
-.leave-sheet input:not([type=radio]), .leave-sheet textarea, .leave-sheet select {
+.leave-sheet input:not([type=radio]):not([type=checkbox]), .leave-sheet textarea, .leave-sheet select {
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -117,7 +117,7 @@
   color: inherit;
   cursor: pointer;
 }
-.leave-sheet .leave-sheet-choices input[type=radio] {
+.leave-sheet .leave-sheet-choices input[type=checkbox] {
   appearance: none;
   width: 14px;
   height: 14px;
@@ -140,6 +140,10 @@
 .leave-sheet .leave-sheet-dates {justify-content: flex-start;}
 .leave-sheet .leave-sheet-dates > button {margin-left: auto; min-height: 34px; padding: 5px 8px; border: 1px solid #b5c9c5; border-radius: 4px; background: #f0f7f4; color: #21594f; font: inherit; cursor: pointer;}
 .leave-sheet .leave-sheet-times {justify-content: flex-start;}
+.leave-sheet-allocation-categories {display: grid; gap: 6px; text-align: left;}
+.leave-sheet-allocation-categories:empty, [data-sheet-allocation-categories]:empty {display: none;}
+.leave-sheet .leave-sheet-allocation-categories label {justify-content: flex-start;}
+.leave-sheet .leave-sheet-allocation-categories select {width: auto; flex: 0 1 12em; min-height: 34px;}
 .leave-sheet .leave-sheet-range select {width: 5.4em; min-height: 34px; padding: 4px;}
 .leave-sheet .leave-sheet-range label {
   display: flex;
@@ -153,7 +157,12 @@
 }
 .leave-sheet input[type=date] {cursor: pointer;}
 .leave-sheet .leave-sheet-range input, .leave-sheet .leave-sheet-written input {width: 10.5em; max-width: 100%; min-height: 32px;}
-.leave-sheet input[name=requestedDays] {width: 6em;}
+.leave-workspace .leave-sheet input[name=requestedDays] {width: 6em; display: inline-block;}
+.leave-sheet-date-control {position: relative; display: inline-flex; width: 12em; max-width: 100%; align-items: center;}
+.leave-sheet .leave-sheet-date-control > input[type=text] {width: 100%; padding-right: 30px;}
+.leave-sheet-calendar {position: absolute; right: 8px; pointer-events: none; font: 20px/1 sans-serif;}
+.leave-sheet .leave-sheet-date-control > input[type=date] {position: absolute; right: 0; width: 30px; height: 100%; padding: 0; opacity: 0; cursor: pointer;}
+.leave-sheet-date-control:focus-within {outline: 2px solid #1a7064; outline-offset: 1px;}
 .leave-sheet-error {color: #9f3425; font-size: .85em;}
 .leave-sheet-error:empty {display: none;}
 .leave-sheet-reason {white-space: pre-wrap;}
@@ -189,7 +198,7 @@
   .leave-sheet .leave-sheet-signoff {height: 65px;}
   .leave-sheet .leave-sheet-signoff td {height: 42px;}
   .leave-sheet table th, .leave-sheet table td {padding: 5px 2px;}
-  .leave-sheet input:not([type=radio]), .leave-sheet textarea {padding-inline: 2px;}
+  .leave-sheet input:not([type=radio]):not([type=checkbox]), .leave-sheet textarea {padding-inline: 2px;}
   .leave-sheet input[name=hiredOn] {font-size: .85em;}
 }
 @media print {
@@ -203,6 +212,13 @@
   .leave-sheet .leave-sheet-header h2 {font-size: 20pt;}
   .leave-sheet .leave-sheet-signoff {height: 28mm;}
   .leave-sheet .leave-sheet-signoff td {height: 20mm;}
+  /* Give collapsed tables their own printed edges, independent of the grid
+     header and outer frame; fractional screen borders can disappear in PDF. */
+  .leave-sheet-body {border: 1pt solid #303130;}
+  .leave-sheet .leave-sheet-header {grid-template-columns: minmax(0, 51fr) minmax(0, 49fr); border-bottom: 1pt solid #616461;}
+  .leave-sheet .leave-sheet-signoff {min-width: 0; border-right: 1pt solid #616461; border-bottom: 1pt solid #616461;}
+  .leave-sheet .leave-sheet-signoff td, .leave-sheet .leave-sheet-signoff .leave-sheet-seal {border-bottom: 1pt solid #616461;}
+  .leave-sheet-body table tr > :last-child {border-right: 1pt solid #616461;}
   .leave-sheet .leave-sheet-choices {padding: 3px 12px; line-height: 1.42;}
   #leave-sheet-months {overflow: visible;}
   .leave-sheet .leave-sheet-monthly {min-width: 0;}

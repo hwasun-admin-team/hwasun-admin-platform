@@ -98,7 +98,8 @@ test(`main keeps directory fields, monthly totals and one-click approval submiss
   await expect(form.locator('[name="displayName"], [name="hiredOn"]')).toHaveCount(0);
   await expect(form.locator('[name="contact"]')).toHaveValue("010-2222-2222");
   await expect(form.locator('[data-sheet-applicant-signature]')).toHaveText(profile.displayName);
-  await form.getByRole("radio", { name: "시차(0.125일)", exact: true }).check();
+  await form.getByRole("checkbox", { name: "연차(1일)", exact: true }).uncheck();
+  await form.getByRole("checkbox", { name: "시차(0.125일)", exact: true }).check();
   await form.locator('[name="start"]').fill("2026-12-07");
   await form.getByRole("button", { name: "＋ 날짜 추가", exact: true }).click();
   await form.locator('[name="end"]').fill("2026-12-08");

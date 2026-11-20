@@ -1,4 +1,4 @@
-import type { LeaveAllocation, LeaveApproval, LeaveProfile } from "./leave-types";
+import type { LeaveAllocation, LeaveApproval, LeaveProfile, LeaveSheetCategory } from "./leave-types";
 import { formatLeaveDays } from "./leave-model";
 import sheetStyles from "./leave-application-sheet.css?inline";
 import "./leave-application-sheet.css";
@@ -10,6 +10,7 @@ export type LeaveSheetData = {
   localIdentity: boolean;
   readonly: boolean;
   category: string;
+  categories?: readonly string[];
   start: string;
   end: string;
   rangeExpanded?: boolean;
@@ -30,14 +31,40 @@ export type LeaveSheetData = {
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char]!);
-const choices = [
+export const leaveSheetChoices = [
   ["annual", "연차(1일)"], ["half", "반차(0.5일)"], ["quarter", "반반차(0.25일)"],
   ["hourly", "시차(0.125일)"], ["sick", "병가(진단서 제출)"], ["family", "경조휴가"], ["other", "기타"],
 ] as const;
 const unitsText = (units: number | null, suffix = "") => units === null ? "—" : formatLeaveDays(units) + suffix;
 export const formatLeaveSheetDate = (date: string) => date.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$1. $2. $3.");
+export const parseLeaveSheetDate = (value: string) => {
+  const match = /^(\d{4})\s*[.\/-]\s*(\d{1,2})\s*[.\/-]\s*(\d{1,2})\s*\.?$/.exec(value.trim());
+  return match ? `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}` : value.trim();
+};
 const displayDate = (date: string) => escape(formatLeaveSheetDate(date));
+export function leaveSheetWeekday(date: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  const value = new Date(`${date}T00:00:00Z`);
+  return Number.isNaN(value.getTime()) || value.toISOString().slice(0, 10) !== date
+    ? "" : ["일", "월", "화", "수", "목", "금", "토"][value.getUTCDay()];
+}
+const displayLeaveDate = (date: string) => {
+  const weekday = leaveSheetWeekday(date);
+  return displayDate(date) + (weekday ? `(${weekday})` : "");
+};
 const disabledUnless = (condition: boolean) => condition ? "" : " disabled";
+function dateInput(name: string, label: string, value: string, id = "", min = "1900-01-01", required = false) {
+  return `<span class="leave-sheet-date-control"><input type="text" inputmode="numeric" name="${name}"${id ? ` id="${id}"` : ""} aria-label="${label}" value="${displayDate(value)}" placeholder="연도. 월. 일."${required ? " required" : ""}>
+    <span class="leave-sheet-calendar" aria-hidden="true">▦</span><input type="date" data-sheet-date-picker="${name}" aria-label="${label} 달력에서 선택" min="${escape(min)}" max="2200-12-31" value="${escape(value)}"></span>`;
+}
+const categoryLabel = (category: LeaveSheetCategory) => leaveSheetChoices.find(([value]) => value === category)?.[1] ?? "";
+
+export function renderLeaveSheetAllocationCategories(rows: readonly LeaveAllocation[], categories: readonly string[]) {
+  if (categories.length < 2 || !rows.length) return "";
+  return `<div class="leave-sheet-allocation-categories"><span>날짜별 사용 구분</span>${rows.map((row, index) =>
+    `<label>${displayLeaveDate(row.date)} ${escape(row.startTime ?? "")} ~ ${escape(row.endTime ?? "")}<select data-sheet-allocation-category="${index}" aria-label="${escape(row.date)} ${escape(row.startTime ?? "")} 사용 구분">${leaveSheetChoices.filter(([value]) => categories.includes(value)).map(([value, label]) => `<option value="${value}"${value === row.category ? " selected" : ""}>${label}</option>`).join("")}</select></label>`
+  ).join("")}</div>`;
+}
 
 export function renderLeaveSheetToolbar(template: "pdf" | "detailed", canSubmit: boolean) {
   return `<div class="leave-sheet-toolbar">
@@ -80,17 +107,18 @@ function field(data: LeaveSheetData, key: keyof Applicant, label: string, type =
 
 function sheetDates(data: LeaveSheetData) {
   if (data.readonly) {
-    const range = [data.start, data.end === data.start ? "" : data.end].filter(Boolean).map(displayDate).join(" ~ ");
+    const range = [data.start, data.end === data.start ? "" : data.end].filter(Boolean).map(displayLeaveDate).join(" ~ ");
     // When saved time segments differ, show each one with its date, including split shifts.
     const rows = data.allocations ?? [];
     const first = rows[0];
-    const uniform = first && rows.every((row, index) =>
+    const uniform = first && rows.every((row, index) => row.category === first.category &&
       row.startTime === first.startTime && row.endTime === first.endTime &&
       (index === 0 || Date.parse(row.date) - Date.parse(rows[index - 1].date) === 86_400_000));
     const coversRange = first && first.date === data.start && rows.at(-1)?.date === data.end;
     const timeRange = (row: LeaveAllocation) => row.startTime && row.endTime ? `${escape(row.startTime)} ~ ${escape(row.endTime)}` : "시각 미기재";
-    if (uniform && coversRange) return `${range}　${timeRange(first)}`;
-    return rows.length ? rows.map(row => `${displayDate(row.date)}　${timeRange(row)}`).join("<br>") : range;
+    const category = (row: LeaveAllocation) => (data.categories?.length ?? 0) > 1 && row.category ? `　${categoryLabel(row.category)}` : "";
+    if (uniform && coversRange) return `${range}　${timeRange(first)}${category(first)}`;
+    return rows.length ? rows.map(row => `${displayLeaveDate(row.date)}　${timeRange(row)}${category(row)}`).join("<br>") : range;
   }
   const expanded = data.rangeExpanded ?? (!!data.end && data.start !== data.end);
   const hours = (first: number, last: number, selected: string) => Array.from({ length: last - first + 1 }, (_, index) => {
@@ -99,10 +127,12 @@ function sheetDates(data: LeaveSheetData) {
   }).join("");
   return `<div class="leave-sheet-range">
     <div class="leave-sheet-dates">
-      <label><span data-sheet-start-label>${expanded ? "시작 날짜" : "날짜"}</span><input name="start" id="leave-sheet-start" type="date" min="1900-01-01" max="2200-12-31" value="${escape(data.start)}"></label>
+      <label><span data-sheet-start-label>${expanded ? "시작 날짜" : "날짜"}</span>${dateInput("start", expanded ? "시작 날짜" : "날짜", data.start, "leave-sheet-start")}</label>
+      <span data-sheet-weekday="start" aria-live="polite">${leaveSheetWeekday(data.start) ? `(${leaveSheetWeekday(data.start)})` : ""}</span>
       <div class="leave-sheet-end-date"${expanded ? "" : " hidden"}>
         <span aria-hidden="true">~</span>
-        <label>종료 날짜<input name="end" id="leave-sheet-end" type="date" min="${escape(data.start || "1900-01-01")}" max="2200-12-31" value="${escape(data.end || data.start)}"></label>
+        <label>종료 날짜${dateInput("end", "종료 날짜", data.end || data.start, "leave-sheet-end", data.start || "1900-01-01")}</label>
+        <span data-sheet-weekday="end" aria-live="polite">${leaveSheetWeekday(data.end || data.start) ? `(${leaveSheetWeekday(data.end || data.start)})` : ""}</span>
       </div>
       <button type="button" id="leave-sheet-toggle-range" data-leave-action="toggle-sheet-range" aria-expanded="${expanded}">${expanded ? "하루만 사용" : "＋ 날짜 추가"}</button>
     </div>
@@ -111,6 +141,7 @@ function sheetDates(data: LeaveSheetData) {
       <span aria-hidden="true">~</span>
       <label>종료 시간<select id="leave-sheet-end-time" name="sheetEndTime" aria-label="종료 시간">${hours(10, 17, data.endTime || "17:00")}</select></label>
     </div>
+    <div data-sheet-allocation-categories>${renderLeaveSheetAllocationCategories(data.allocations ?? [], data.categories ?? [data.category])}</div>
   </div>`;
 }
 
@@ -140,11 +171,12 @@ function approvalHistory(approval?: LeaveApproval) {
 }
 
 export function renderLeaveApplicationSheet(data: LeaveSheetData): string {
-  const typeChoices = choices.map(([value, label]) => data.readonly
-    ? `<span>${data.category === value ? "☑" : "☐"} ${label}</span>`
-    : `<label><input type="radio" name="sheetCategory" value="${value}"${data.category === value ? " checked" : ""}>${label}</label>`
+  const selected = data.categories ?? [data.category];
+  const typeChoices = leaveSheetChoices.map(([value, label]) => data.readonly
+    ? `<span>${selected.includes(value) ? "☑" : "☐"} ${label}</span>`
+    : `<label><input type="checkbox" name="sheetCategory" value="${value}"${selected.includes(value) ? " checked" : ""}>${label}</label>`
   ).join("");
-  const requestDays = data.readonly ? escape(data.days) : `<input type="number" name="requestedDays" aria-label="신청일수" min="0.125" step="0.125" readonly title="선택한 날짜와 시간으로 자동 계산합니다." value="${escape(data.days)}">`;
+  const requestDays = data.readonly ? escape(data.days) : `<input type="number" name="requestedDays" aria-label="신청일수" min="0.125" step="0.125" title="날짜와 시간으로 자동 계산하며 직접 수정할 수 있습니다. 비우면 자동 계산합니다." value="${escape(data.days)}">`;
   return `<article class="leave-sheet" data-leave-sheet aria-label="연차 사용 신청서 기본 서식">
     <div class="leave-sheet-body">${sheetHeader(data)}
     <table class="leave-sheet-main"><colgroup><col><col><col><col><col><col></colgroup><tbody>
@@ -159,7 +191,7 @@ export function renderLeaveApplicationSheet(data: LeaveSheetData): string {
     <table class="leave-sheet-contact"><tbody><tr><th scope="row">긴급 연락처<br><small>(본인 휴대폰)</small></th>
       <td>${data.readonly ? escape(data.contact) : `<input name="contact" aria-label="긴급 연락처 (이번 신청)" type="tel" maxlength="100" value="${escape(data.contact)}">`}</td></tr></tbody></table>
     <footer class="leave-sheet-footer"><p>위와 같이 연차를 신청합니다.</p>
-      <div class="leave-sheet-written">${data.readonly ? displayDate(data.appliedOn) : `<input type="date" aria-label="작성일자" name="appliedOn" value="${escape(data.appliedOn)}" required>`}</div>
+      <div class="leave-sheet-written">${data.readonly ? displayDate(data.appliedOn) : dateInput("appliedOn", "작성일자", data.appliedOn, "", "1900-01-01", true)}</div>
       <strong>화순장애인평생교육원장 귀하</strong></footer>
     </div>${approvalHistory(data.approvals)}
   </article>`;

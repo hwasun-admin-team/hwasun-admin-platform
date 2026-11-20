@@ -15,6 +15,19 @@ function fake() {
  return{client,getUser,rpc,unsubscribe,auth:(id:string|null)=>onAuth(id?"SIGNED_IN":"SIGNED_OUT",id?{user:{id}}:null)};
 }
 describe("leave repository trust and retry boundaries",()=>{
+ it("never downgrades mixed-category saves to a server that would lose their accounting",async()=>{
+  const f=fake(),r=new SupabaseLeaveRepository(f.client);
+  const command:LeaveCommand={type:"saveRequest",id:other,expectedRevision:0,
+   form:{kind:"annual",reason:"합성 사유",contact:"",startTime:"09:00",endTime:"17:00",appliedOn:"2026-11-20",grantId:null,
+    sheetRange:{category:"annual",categories:["annual","sick"],start:"2026-12-07",end:"2026-12-08"}},
+   allocations:[{date:"2026-12-07",units:4,startTime:"09:00",endTime:"17:00",category:"sick"},
+    {date:"2026-12-08",units:4,startTime:"09:00",endTime:"17:00",category:"annual"}]};
+  f.rpc.mockResolvedValueOnce({data:null,error:{code:"PGRST202"}});
+  await expect(r.command(scope,command,op)).rejects.toMatchObject({code:"unavailable",mayHaveCommitted:false});
+  expect(f.rpc.mock.calls.map(call=>call[0])).toEqual(["portal_leave_command_v4"]);
+  expect((f.rpc.mock.calls[0][1] as any).p_command).toEqual(command);
+  r.dispose();
+ });
  it("verifies actual Auth user and sends fixed project/actor to RPC",async()=>{const f=fake(),r=new SupabaseLeaveRepository(f.client);await r.load(scope);expect(f.rpc).toHaveBeenCalledWith("portal_leave_read_v4",{p_project_id:project,p_expected_actor_id:actor});r.dispose();expect(f.unsubscribe).toHaveBeenCalledOnce();});
  it("falls back only for an absent contact projection without replaying an unavailable request",async()=>{
   const f=fake(),r=new SupabaseLeaveRepository(f.client);

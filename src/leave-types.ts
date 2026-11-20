@@ -2,9 +2,9 @@
 export type LeaveScope = { userId: string; projectId: string };
 export type LeaveKind = "annual" | "sick" | "family" | "other";
 export type LeaveSheetCategory = LeaveKind | "half" | "quarter" | "hourly";
-export type LeaveSheetRange = { category: LeaveSheetCategory; start: string; end: string };
+export type LeaveSheetRange = { category: LeaveSheetCategory; categories?: LeaveSheetCategory[]; start: string; end: string };
 export type LeaveStatus = "draft" | "submitted" | "approved" | "rejected" | "cancelRequested" | "cancelled" | "used";
-export type LeaveAllocation = { date: string; units: number; startTime?: string; endTime?: string };
+export type LeaveAllocation = { date: string; units: number; startTime?: string; endTime?: string; category?: LeaveSheetCategory };
 export type LeaveProfile = { userId: string; displayName: string; affiliation: string; jobTitle: string; hiredOn: string; defaultContact?: string; verified: boolean; revision: number };
 export type LeaveGrant = { revision: number; basis: { asOf: string; attendance80: boolean; confirmedFullMonths: number }; id: string; userId: string; periodStart: string; periodEnd: string; totalUnits: number; openingUsage: { month: string; units: number }[]; note: string; confirmedBy: string; confirmedAt: string };
 export type LeaveForm = { sheetRange?: LeaveSheetRange; kind: LeaveKind; reason: string; contact: string; startTime: string; endTime: string; appliedOn: string; grantId: string | null };

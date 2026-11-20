@@ -37,7 +37,7 @@ export function sheetAllocations(range: LeaveSheetRange, requestedDays: string |
   if (!isLeaveDate(start) || !isLeaveDate(end) || end < start || Date.parse(end) - Date.parse(start) >= 366 * dayMs) {
     throw new Error("시작일과 종료일을 366일 이내로 선택하세요.");
   }
-  const days = ledgerKind(category) === "annual"
+  const days = ledgerKind(category) === "annual" && !(range.categories ?? []).some(value => ledgerKind(value) !== "annual")
     ? workingAllocations(start, end).map(row => row.date)
     : Array.from({ length: (Date.parse(end) - Date.parse(start)) / dayMs + 1 },
         (_, index) => new Date(Date.parse(start) + index * dayMs).toISOString().slice(0, 10));
