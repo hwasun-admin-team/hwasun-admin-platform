@@ -78,7 +78,7 @@ describe.sequential("private HR workspace SQL", () => {
  it("rechecks balance and overlap on approval; self manager cannot approve own request", async () => {
   const id=randomUUID();await cmd(staff,application(id,grantId,[{date:"2026-12-03",units:2}]));
   await cmd(staff,transition(id,1,"submit"));await expect(cmd(staff,transition(id,2,"approve"))).rejects.toMatchObject({code:"42501"});
-  await cmd(owner,transition(id,2,"approve"));
+  await cmd(owner,transition(id,2,"approve","합성 잔여·중복 검증 승인 근거"));
   await expect(cmd(owner,grant(grantId,{expectedRevision:3,totalUnits:39,openingUsage:[{month:"2026-09",units:38}]}))).rejects.toMatchObject({code:"22023"});
   const sameTime=randomUUID();await cmd(staff,application(sameTime,grantId,[{date:"2026-12-03",units:1}]));await expect(cmd(staff,transition(sameTime,1,"submit"))).rejects.toMatchObject({code:"22023"});
   const missingTime=randomUUID();const incomplete=application(missingTime,grantId,[{date:"2026-12-20",units:2}]);incomplete.form.startTime="";incomplete.form.endTime="";await cmd(staff,incomplete);await expect(cmd(staff,transition(missingTime,1,"submit"))).rejects.toMatchObject({code:"22023"});
@@ -107,8 +107,9 @@ describe.sequential("private HR workspace SQL", () => {
   const a=randomUUID(),b=randomUUID();const days=(start:number)=>Array.from({length:10},(_,i)=>({date:`2026-12-${String(start+i).padStart(2,"0")}`,units:4}));
   await cmd(staff,application(a,grantId,days(7)));await cmd(staff,transition(a,1,"submit"));
   await cmd(staff,application(b,grantId,days(17)));await cmd(staff,transition(b,1,"submit"));
-  await cmd(owner,transition(a,2,"approve"));await expect(cmd(owner,transition(b,2,"approve"))).rejects.toMatchObject({code:"22023"});
-  await cmd(staff,transition(a,3,"requestCancel"));await cmd(owner,transition(a,4,"confirmCancel","합성 취소 승인"));await cmd(owner,transition(b,2,"approve"));
+  const approve = (id: string) => cmd(owner, transition(id,2,"approve","합성 잔여 확인 근거"));
+  await approve(a);await expect(approve(b)).rejects.toMatchObject({code:"22023",message:"annual leave balance is insufficient"});
+  await cmd(staff,transition(a,3,"requestCancel"));await cmd(owner,transition(a,4,"confirmCancel","합성 취소 승인"));await approve(b);
  });
  it("matches month-end and leap-day anniversary accrual without PostgreSQL age drift",async()=>{
   await cmd(monthEnd,profile("합성 월말 직원","2025-01-31"));await cmd(owner,{type:"verifyProfile",userId:monthEnd,expectedRevision:1});
