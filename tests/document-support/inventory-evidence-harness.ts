@@ -23,7 +23,7 @@ export type EvidenceWindow = Window & { evidenceHarness: EvidenceHarness };
 
 export function mountInventoryEvidenceHarness() {
   const record = <D,>(id: string, data: D) => ({ id, data, revision: 1, updatedAt: "2031-04-09T01:00:00Z", updatedBy: actor });
-  const snapshot: InventorySnapshot = { contractVersion: "smart-inventory-1", projectId: project, actorId: actor, revision: 0, permissions: { read: true, write: true, recipients: false }, operations: { contractVersion: "operations-ledger-1", projectId: project, role: "operator", programs: [], learners: [], enrollments: [], items: [], purchases: [], movements: [] }, itemMetadata: [], recipients: [], transactions: [], events: [] };
+  const snapshot: InventorySnapshot = { contractVersion: "smart-inventory-1", projectId: project, actorId: actor, revision: 0, permissions: { read: true, write: true, recipients: false }, operations: { contractVersion: "operations-ledger-1", projectId: project, role: "operator", programs: [], learners: [], enrollments: [], items: [], purchases: [], movements: [] }, itemMetadata: [], itemNumbers: [], quarterlyAudits: [], recipients: [], transactions: [], events: [] };
   const state: EvidenceHarness["state"] = { phase: "ready", snapshot: structuredClone(snapshot), busy: false, resolving: false, message: "합성 보호 원장", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null };
   const fixture = { scope: { userId: actor, projectId: project }, access: true, snapshot, state, reads: [], previews: [], signals: [], calls: [], uploads: [], pdfs: [], ocrCalls: [], flags: { holdReader: false, uncertain: false, largePreview: false }, releases: [] } as unknown as EvidenceHarness;
   const listeners = new Set<() => void>(), receipts = new Map<string, InventoryReceipt>();
@@ -40,7 +40,13 @@ export function mountInventoryEvidenceHarness() {
       fixture.calls.push({ command: structuredClone(command), requestId }); state.busy = true; emit();
       if (command.type !== "receive") throw new Error("Synthetic intake fixture accepts only receive");
       if (!receipts.has(requestId)) {
-        for (const line of command.lines) if (line.item) { snapshot.operations.items.push(record(line.itemId, line.item)); snapshot.itemMetadata.push({ itemId: line.itemId, category: line.category }); }
+        for (const line of command.lines) {
+          if (!line.item) continue;
+          snapshot.operations.items.push(record(line.itemId, line.item));
+          snapshot.itemMetadata.push({ itemId: line.itemId, category: line.category });
+          const serial = snapshot.operations.items.length;
+          snapshot.itemNumbers!.push({ itemId: line.itemId, serial, productCode: "3104" + String(serial).padStart(4, "0") });
+        }
         const purchase = record(command.id, { date: command.date, vendor: command.vendor, documentType: command.documentType, evidenceId: command.evidenceId, reference: command.reference, notes: command.notes, lines: command.lines.map(line => ({ itemId: line.itemId, quantity: line.quantity, unitPrice: line.unitPrice ?? 0 })) });
         snapshot.operations.purchases.push(purchase); snapshot.transactions.push({ entity: "purchase", record: purchase, voided: false, priceKnown: command.lines.map(line => line.unitPrice !== null) }); snapshot.revision++;
         receipts.set(requestId, { contractVersion: "smart-inventory-1", projectId: snapshot.projectId, actorId: actor, requestId, entity: "purchase", id: command.id, revision: 1, qrToken: null });

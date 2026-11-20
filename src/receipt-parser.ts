@@ -1,4 +1,5 @@
 import type { ReceiptDraft, ReceiptDraftLine } from "./operations-types";
+import { isReceiptPaymentSection } from "./receipt-pos-sections";
 
 export const receiptTextLimit = 100_000;
 export const receiptLineLimit = 200;
@@ -19,6 +20,7 @@ function realDate(year: string, month: string, day: string) {
 }
 /** Recognize payment, identity and fiscal lines even when POS OCR splits the Korean label. */
 export function isPosFooter(line: string) {
+  if (isReceiptPaymentSection(line)) return true;
   const compact = line.normalize("NFKC").replace(/\s+/gu, "").replace(/^[>•*_=|:〈《]+/u, "");
   return /^(?:주문합계|할인(?:금액|액)|총할인(?:금액|액)?|합계(?:금액|액)?|결제(?:방법|수단|금액|내역)|(?:신용|체크)카드(?:결제|승인|정보|번호)?|카드(?:결제|승인|정보|번호|종류|사명)|가맹점(?:번호|명)|단말기(?:번호|명)|승인(?:일시|번호|금액)|거래(?:일시|번호)|매입사|발급사|공급가(?:액)?|부가(?:가치)?세|현금(?:결제|영수증)|받을금액|받은금액|거스름돈|총결제금액|사업자(?:등록)?번호|대표자|전화번호|연락처|휴대전화|배송주소|수령인|구매자)(?:[\d#*()[\]:：=+₩￦.,-]|$)/u.test(compact)
     || /(?:주문합계공급가|공급가(?:액)?(?:부가세|세액))/u.test(compact)

@@ -9,16 +9,10 @@
 .smart-inventory .si-quarterly-progress>span{color:var(--si-muted)}
 .smart-inventory .si-quarterly-progress b{color:var(--si-ink)}
 .smart-inventory .si-quarterly-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,190px);gap:12px;align-items:end;margin:16px 0}
-.smart-inventory .si-quarterly-items,.smart-inventory .si-quarterly-history ol{list-style:none;margin:0;padding:0}
-.smart-inventory .si-quarterly-items{border:1px solid var(--si-line);border-radius:8px;background:white;overflow:hidden}
-.smart-inventory .si-quarterly-items>li{min-width:0;padding:12px 15px;border-bottom:1px solid var(--si-line)}
-.smart-inventory .si-quarterly-items>li:last-child{border-bottom:0}
-.smart-inventory .si-quarterly-items>li.is-editing{background:#f6faf5}
-.smart-inventory .si-quarterly-row{display:grid;grid-template-columns:minmax(120px,2fr) minmax(70px,.75fr) minmax(114px,1.05fr) auto;gap:10px;align-items:center}
-.smart-inventory .si-quarterly-row>div,.smart-inventory .si-quarterly-history li,.smart-inventory .si-quarterly-header>div{overflow-wrap:anywhere;min-width:0}
-.smart-inventory .si-quarterly-row>button{justify-self:end}
-.smart-inventory .si-quarterly-row strong{font-size:.94rem;font-variant-numeric:tabular-nums}
-.smart-inventory .si-quarterly-form{border-top:1px solid var(--si-line);margin-top:12px;padding-top:12px}
+.smart-inventory .si-quarterly-history ol{list-style:none;margin:0;padding:0}
+.smart-inventory .si-quarterly-history li,.smart-inventory .si-quarterly-header>div{overflow-wrap:anywhere;min-width:0}
+.smart-inventory .si-quarterly-form{border:1px solid var(--si-line);border-radius:8px;background:#f6faf5;margin:12px 0;padding:14px}
+.smart-inventory .si-quarterly-form legend{font-weight:700;margin-bottom:10px}
 .smart-inventory .si-quarterly-inputs{display:grid;grid-template-columns:minmax(90px,.7fr) minmax(120px,1fr) minmax(150px,1.5fr);gap:10px}
 .smart-inventory .si-quarterly-comparison,.smart-inventory .si-quarterly-form-actions,.smart-inventory .si-quarterly-form-actions>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .smart-inventory .si-quarterly-comparison{font-size:.86rem;gap:8px 16px;margin:12px 0;color:var(--si-muted);font-variant-numeric:tabular-nums}
@@ -44,11 +38,6 @@
   .smart-inventory .si-quarterly-progress{gap:4px 16px;padding:10px 12px}
   .smart-inventory .si-quarterly-progress>div{width:100%}
   .smart-inventory .si-quarterly-filters{grid-template-columns:minmax(0,1fr) minmax(93px,.62fr);gap:8px}
-  .smart-inventory .si-quarterly-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 9px}
-  .smart-inventory .si-quarterly-name{grid-column:1}
-  .smart-inventory .si-quarterly-ledger{grid-column:2;text-align:right}
-  .smart-inventory .si-quarterly-state{grid-column:1}
-  .smart-inventory .si-quarterly-items>li{padding:11px 12px}
   .smart-inventory .si-quarterly-inputs{grid-template-columns:minmax(0,.75fr) minmax(0,1fr)}
 }
 .smart-inventory button.si-quarterly-more{display:block;width:100%;margin-top:10px}

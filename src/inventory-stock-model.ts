@@ -1,3 +1,4 @@
+import { inventoryPackageName } from "./inventory-package-name";
 import type { OpsRecord } from "./operations-types";
 import type { InventorySnapshot } from "./smart-inventory-types";
 
@@ -27,8 +28,14 @@ type LatestPurchase = {
   unitPrice: number | null;
 };
 
+function isLatestPurchase(date: string, updatedAt: number, id: string, previous: LatestPurchase | null): boolean {
+  return !previous || date > previous.date || (date === previous.date &&
+    (updatedAt > previous.updatedAt || (updatedAt === previous.updatedAt && id >= previous.id)));
+}
+
 export type StockItem = {
   item: OpsRecord<"item">;
+  displayName: string;
   category: InventoryCategoryPath;
   stock: number;
   lastActivity: string;
@@ -37,6 +44,7 @@ export type StockItem = {
   productCode?: string;
   lastCheckedAt?: string;
   latestPurchase: LatestPurchase | null;
+  latestPricedPurchase: (LatestPurchase & { unitPrice: number }) | null;
 };
 
 export function latestInventoryInspections(snapshot: InventorySnapshot): Map<string, string> {
@@ -58,8 +66,8 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
     const number = numbers.get(item.id);
     items.set(item.id, {
       registeredAt: registrations.get(item.id), serial: number?.serial, productCode: number?.productCode,
-      item, category: parseInventoryCategory(categories.get(item.id) ?? ""),
-      stock: 0, lastActivity: "", lastCheckedAt: inspections.get(item.id), latestPurchase: null,
+      item, displayName: inventoryPackageName(item.data.name, item.data.spec), category: parseInventoryCategory(categories.get(item.id) ?? ""),
+      stock: 0, lastActivity: "", lastCheckedAt: inspections.get(item.id), latestPurchase: null, latestPricedPurchase: null,
     });
   }
   // Each active transaction contributes once; voided records remain in the audit trail.
@@ -81,13 +89,13 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
       if (!row) return;
       row.stock += line.quantity;
       if (purchase.date > row.lastActivity) row.lastActivity = purchase.date;
-      const last = row.latestPurchase;
-      if (!last || purchase.date > last.date || (purchase.date === last.date &&
-        (updatedTime > last.updatedAt || (updatedTime === last.updatedAt && id >= last.id)))) {
-        row.latestPurchase = {
-          date: purchase.date, id, updatedAt: updatedTime, vendor: purchase.vendor,
-          unitPrice: transaction.priceKnown[index] ? line.unitPrice : null,
-        };
+      const source = { date: purchase.date, id, updatedAt: updatedTime, vendor: purchase.vendor };
+      const known = transaction.priceKnown[index];
+      if (isLatestPurchase(purchase.date, updatedTime, id, row.latestPurchase)) {
+        row.latestPurchase = { ...source, unitPrice: known ? line.unitPrice : null };
+      }
+      if (known && isLatestPurchase(purchase.date, updatedTime, id, row.latestPricedPurchase)) {
+        row.latestPricedPurchase = { ...source, unitPrice: line.unitPrice };
       }
     });
   }
@@ -126,7 +134,7 @@ export function sortStockItems(rows: StockItem[], order: StockSort): StockItem[]
     } else if (order === "stock-desc" || order === "stock-asc") {
       difference = (a.stock - b.stock) * (order === "stock-desc" ? -1 : 1);
     }
-    return difference || collator.compare(a.item.data.name, b.item.data.name) || a.item.id.localeCompare(b.item.id);
+    return difference || collator.compare(a.displayName, b.displayName) || a.item.id.localeCompare(b.item.id);
   });
 }
 

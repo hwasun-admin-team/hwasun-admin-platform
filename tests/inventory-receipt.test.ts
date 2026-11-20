@@ -7,6 +7,18 @@ import {
 } from "../src/inventory-receipt";
 
 describe("reviewable inventory receipt proposals", () => {
+  it("reads the nine inventory columns without using source identifiers as ledger numbers", () => {
+    const header = "연번,고유번호,물품명,규격,수량,단가,금액,보관 위치,구분(물품분류)";
+    const preview = parseInventoryReceiptSheet(header + '\n21,00110021a,색연필,"파랑\n노랑",2,300,550,선반 2,교육 > 문구\n22,,서류철,,1,,,,');
+    expect(preview.lines[0]).toMatchObject({ name: "색연필", location: "선반 2", category: "교육 > 문구", categorySource: "explicit", quantity: 2, unitPrice: 300, evidence: { productCode: "00110021a", lineAmount: 550, source: { row: 2 } } });
+    expect(preview.lines[1]).toMatchObject({ unitPrice: null, evidence: { lineAmount: null, source: { row: 4 } } });
+    expect(preview.lines[0]).not.toHaveProperty("serial");
+    expect(preview.lines[0]).not.toHaveProperty("productCode");
+    expect(preview.lines[1].evidence).not.toHaveProperty("productCode");
+    preview.lines[0].location = "가".repeat(121);
+    expect(validateInventoryReceiptPreview(preview)).toContainEqual(expect.objectContaining({ row: 0, field: "location" }));
+  });
+
   it("maps the institution's Korean headings without changing literal source fields", () => {
     const text = "구분\t물품명\t물품 규격\t개수\t취득일\t단위\t단가\t거래처\n교육재료\t합성 색연필\t12색\t1,000\t2026년 11월 12일\t세트\t2,500\t합성 공급처";
     const result = parseInventoryReceiptSheet(text);

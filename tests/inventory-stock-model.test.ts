@@ -58,6 +58,10 @@ describe("inventory stock browser", () => {
     for (const row of rows) expect(row.stock).toBe(stockQuantity(s.operations, row.item.id));
     expect(rows[0]).toMatchObject({ stock: 2, lastActivity: "2026-11-07", latestPurchase: { unitPrice: 0, date: "2026-11-04" } });
     expect(rows[1].latestPurchase?.unitPrice).toBeNull();
+    expect(rows[1].latestPricedPurchase).toMatchObject({ date: "2026-11-04", unitPrice: 200 });
+    expect(rows[0].latestPricedPurchase?.unitPrice).toBe(0);
+    expect(rows[2].latestPricedPurchase?.unitPrice).toBe(125);
+    expect(rows[3].latestPricedPurchase).toBeNull();
     expect(rows[2]).toMatchObject({ stock: 6, lastActivity: "2026-11-01", latestPurchase: { unitPrice: 125 } });
     expect(rows[3]).toMatchObject({ stock: 0, lastActivity: "", latestPurchase: null });
   });

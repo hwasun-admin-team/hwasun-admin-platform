@@ -14,6 +14,10 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     const fixture = await mockInventoryReview(page); await openInventoryReview(page);
     const stock = page.locator(".si-stock-browser");
     await stock.getByRole("button", { name: "전체 목록", exact: true }).click();
+    await expect(stock.locator('[draggable="true"], .si-stock-rename, .si-stock-select')).toHaveCount(0);
+    await stock.locator(".si-stock-item > summary").first().click();
+    await expect(stock.getByRole("button", { name: "물품 정보 수정" })).toHaveCount(0);
+    await stock.getByRole("button", { name: "페이지 수정", exact: true }).click();
     for (const name of reviewNames.slice(0, 2)) {
       if (mode.name === "desktop") await stock.locator(".si-stock-item > summary").filter({ hasText: name }).click({ modifiers: ["Control"] });
       else await stock.getByRole("checkbox", { name: name + " 선택", exact: true }).check();
@@ -40,6 +44,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
   test("creates and renames empty location and category groups without changing stock", async ({ page }) => {
     const fixture = await mockInventoryReview(page); await openInventoryReview(page);
     const stock = page.locator(".si-stock-browser");
+    await stock.getByRole("button", { name: "페이지 수정", exact: true }).click();
     await stock.getByRole("button", { name: "위치 추가", exact: true }).click();
     await stock.getByLabel("위치 이름", { exact: true }).fill("합성 빈 위치");
     await stock.getByRole("button", { name: "위치 저장", exact: true }).click();
@@ -49,11 +54,15 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await stock.getByLabel("새 이름", { exact: true }).fill("합성 빈 위치 수정");
     await stock.getByRole("button", { name: "이름 저장", exact: true }).click();
     await expect(stock.getByRole("button", { name: "위치 이름 수정: 합성 빈 위치 수정", exact: true })).toBeVisible();
-    await stock.getByRole("button", { name: "분류 추가", exact: true }).click();
+    await stock.getByRole("button", { name: "관 추가", exact: true }).click();
     const form = stock.locator(".si-stock-group-editor");
-    await form.getByLabel("관", { exact: true }).fill("합성 빈 관");
-    await form.getByLabel("항", { exact: true }).fill("합성 빈 항");
-    await form.getByLabel("목", { exact: true }).fill("합성 빈 목");
+    await form.getByLabel("관 이름", { exact: true }).fill("합성 빈 관");
+    await form.getByRole("button", { name: "분류 저장", exact: true }).click();
+    await stock.getByRole("button", { name: "합성 빈 관 하위 항 추가" }).click();
+    await form.getByLabel("항 이름", { exact: true }).fill("합성 빈 항");
+    await form.getByRole("button", { name: "분류 저장", exact: true }).click();
+    await stock.getByRole("button", { name: "합성 빈 항 하위 목 추가" }).click();
+    await form.getByLabel("목 이름", { exact: true }).fill("합성 빈 목");
     await form.getByRole("button", { name: "분류 저장", exact: true }).click();
     const group = stock.locator(".si-stock-gwan").filter({ has: page.locator(":scope > summary strong", { hasText: "합성 빈 관" }) });
     await expect(group.locator(":scope > summary")).toContainText("0종");
@@ -66,11 +75,35 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await expect(stock.getByRole("button", { name: "관 이름 수정: 합성 새 관", exact: true })).toBeVisible();
     await stock.getByRole("button", { name: "보관 위치별", exact: true }).click();
     await expect(stock.getByRole("button", { name: "위치 이름 수정: 합성 빈 위치 수정", exact: true })).toBeVisible();
-    expect(fixture.attempts.map(command => command.type)).toEqual(["createGroup", "renameGroup", "createGroup", "renameGroup"]);
+    expect(fixture.attempts.map(command => command.type)).toEqual(["createGroup", "renameGroup", "createGroup", "createGroup", "createGroup", "renameGroup"]);
     const snapshot = fixture.data.get(projects.first)!;
-    expect(snapshot.groups.map(group => group.value)).toEqual(["합성 새 선반", "합성 빈 위치 수정", "합성 새 관 > 합성 빈 항 > 합성 빈 목"]);
+    expect(snapshot.groups.map(group => group.value)).toEqual(["합성 새 선반", "합성 빈 위치 수정", "합성 새 관 >", "합성 새 관 > 합성 빈 항", "합성 새 관 > 합성 빈 항 > 합성 빈 목"]);
     expect(snapshot.operations.items.map(item => item.revision)).toEqual([1, 1, 1]);
     expect(snapshot.operations.movements).toEqual([]); expect(fixture.unexpected()).toEqual([]);
+  });
+
+  test("moves selected stock to a category without changing location, and closes the editor", async ({ page }) => {
+    const fixture = await mockInventoryReview(page); await openInventoryReview(page);
+    const stock = page.locator(".si-stock-browser");
+    await stock.getByRole("button", { name: "페이지 수정", exact: true }).click();
+    for (const name of reviewNames.slice(0, 2)) await stock.getByRole("checkbox", { name: name + " 선택", exact: true }).check();
+    const target = stock.locator(".si-stock-gwan > summary").filter({ hasText: "행정" });
+    if (mode.name === "desktop") {
+      await stock.locator(".si-stock-item > summary").filter({ hasText: reviewNames[0] }).dragTo(target);
+    } else {
+      await stock.getByRole("combobox", { name: "이동 기준", exact: true }).selectOption("category");
+      await stock.getByRole("combobox", { name: "옮길 분류", exact: true }).selectOption({ label: "행정" });
+      await stock.getByRole("button", { name: "분류 이동", exact: true }).click();
+    }
+    await expect.poll(() => fixture.attempts.length).toBe(1);
+    expect(fixture.attempts[0]).toMatchObject({ type: "moveItems", kind: "category", value: "행정 >",
+      items: reviewItems.slice(0, 2).map(itemId => ({ itemId, expectedItemRevision: 1 })) });
+    const snapshot = fixture.data.get(projects.first)!;
+    expect(snapshot.operations.items.map(row => row.data.location)).toEqual(["합성 선반 A", "합성 선반 A", ""]);
+    expect(snapshot.itemMetadata.map(row => row.category)).toEqual(["행정 >", "행정 >", "행정 > 공통 > 비품"]);
+    await stock.getByRole("button", { name: "재고 현황으로", exact: true }).click();
+    await expect(stock.getByRole("button", { name: "페이지 수정", exact: true })).toBeVisible();
+    await expect(stock.locator('[draggable="true"], .si-stock-rename, .si-stock-select')).toHaveCount(0);
   });
 
   test("records a zero count then a same-quarter recheck as separate adjustments and history", async ({ page }) => {
@@ -115,7 +148,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await stock.getByRole("button", { name: "전체 목록", exact: true }).click();
     await expect(stock.locator(".si-stock-item > summary")).toHaveCount(3);
     await expect(stock.getByRole("checkbox", { name: reviewNames[0] + " 선택", exact: true })).toHaveCount(0);
-    await expect(stock.getByRole("button", { name: "분류 추가", exact: true })).toHaveCount(0);
+    await expect(stock.getByRole("button", { name: "페이지 수정", exact: true })).toHaveCount(0);
     await expect(stock.getByRole("button", { name: "위치 추가", exact: true })).toHaveCount(0);
     await page.locator("#si-tab-quarterly").click();
     await expect(page.locator("#si-quarterly [data-quarterly-item]")).toHaveCount(3);
@@ -137,7 +170,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await stock.getByRole("button", { name: "전체 목록", exact: true }).click();
     const item = stock.locator(".si-stock-item").filter({ has: page.locator("summary strong", { hasText: reviewNames[2] }) });
     await expect(item.locator("summary")).toContainText("연번 43");
-    await expect(item.locator("summary")).toContainText("26110043");
+    await expect(item.locator("summary")).not.toContainText("26110043");
     await item.locator("summary").click();
     await expect(item.locator(".si-stock-detail")).toContainText("고유번호");
     await expect(item.locator(".si-stock-detail")).toContainText("26110043");
@@ -146,8 +179,10 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await expect(stock.locator(".si-stock-item > summary")).toContainText(reviewNames[2]);
     await page.locator("#si-tab-items").click();
     const tableRow = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: reviewNames[2], exact: false }) });
-    await expect(tableRow.getByRole("cell").nth(0)).toHaveText("43");
-    await expect(tableRow.getByRole("cell").nth(1)).toHaveText("26110043");
+    await expect(tableRow.locator('[data-sheet-column="serial"]')).toHaveText("43");
+    await expect(tableRow.locator('[data-sheet-column="productCode"]')).toHaveCount(0);
+    await page.locator("#si-items-columns").click();
+    await expect(tableRow.locator('[data-sheet-column="productCode"]')).toHaveText("26110043");
     await page.locator("#si-shortage-toggle").click();
     const shortage = page.locator("#si-shortage"), row = shortage.locator(`[data-shortage-item="${reviewItems[2]}"]`);
     await expect(row).toContainText("현재 0개");
@@ -183,6 +218,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
   test("clears pending private selection and audit draft after permission denial", async ({ page }) => {
     const fixture = await mockInventoryReview(page); await openInventoryReview(page);
     const stock = page.locator(".si-stock-browser");
+    await stock.getByRole("button", { name: "페이지 수정", exact: true }).click();
     await stock.getByRole("button", { name: "전체 목록", exact: true }).click();
     await stock.getByRole("checkbox", { name: reviewNames[0] + " 선택", exact: true }).check();
     await expect(stock.locator(".si-stock-bulk")).toBeVisible();

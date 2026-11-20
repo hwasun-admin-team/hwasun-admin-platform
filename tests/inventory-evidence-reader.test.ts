@@ -62,3 +62,54 @@ test("pre-cancelled reads, false PDF extensions and legacy spreadsheets fail bef
   await expect(reader(new File(["x"], "synthetic.tsv"), () => {})).rejects.toThrow("표 붙여 넣기");
   expect(ocr.recognize).not.toHaveBeenCalled();
 });
+
+async function readPositionedReceipt(rows: string[][], uncertainNameRow = -1, rawText = rows.map(row => row.filter(Boolean).join("  ")).join("\n")) {
+  const tokens = rows.flatMap((row, i) => row.flatMap((text, col) => text ? [{
+    text, x: 20 + col * 110, y: 20 + i * 24, width: Math.min(96, text.length * 7),
+    height: 10, confidence: i === uncertainNameRow && col === 0 ? 50 : 98,
+  }] : []));
+  const recognize = vi.fn(async () => ({
+    rawText, date: "", vendor: "", reference: "", lines: [], warnings: [],
+    layoutPages: [{ page: 1, width: 640, height: 600, text: rawText, tokens }],
+  }));
+  return createInventoryEvidenceReader({ recognize })(new File(["photo"], "synthetic.jpg"), () => {});
+}
+
+test("a recognized retail grid keeps numbered two-line products, orphan quantities and the original code rows", async () => {
+  const result = await readPositionedReceipt([
+    ["코드", "품명및 규격", "수량", "단가", "금액"],
+    ["1", "합성 연필 12개"], ["7300000000101", "", "2", "450", "900"],
+    ["", "ER"], ["03", "", "3", "200", "600"], ["받을금액", "1500"],
+  ]);
+  expect(result.sourceTables?.[0].headerRow).toBe(1);
+  expect(result.sourceTables?.[0].rows.some(row => row.cells.includes("7300000000101"))).toBe(true);
+  expect(result.lines).toHaveLength(2);
+  expect(result.lines[0]).toMatchObject({ name: "합성 연필 12개입", spec: "12개", quantity: 2, evidence: { productCode: "7300000000101", source: { page: 1 } } });
+  expect(result.lines[1]).toMatchObject({ name: "", unitPrice: 200, quantity: 3, evidence: { lineAmount: 600 } });
+  expect(result.ocrReview?.join(" ")).toContain("이름을 원본에서");
+});
+
+test("a restaurant's horizontal fiscal block and uncertain grid spelling survive the same photo intake", async () => {
+  const result = await readPositionedReceipt([
+    ["품명", "단가", "수량", "금액"], ["합성 정식", "5500", "2", "11000"], ["합성 차", "1500", "1", "1500"],
+    ["<<2% D/C>>", "-180"], ["주문합계", "공급가", "부가세"], ["12320", "11200", "1120"],
+    ["총할인금액", ": 180"], ["합계 금액", ": 12320"], ["카드승인내역"], ["승인번호", "PRIVATE_CODE"],
+  ], 1);
+  expect(result.sourceTables?.[0].headerRow).toBe(1);
+  expect(result.sourceTables?.[0].rows[1].uncertainCells).toContain(0);
+  expect(result.lines.map(line => line.name)).toEqual(["합성 정식", "합성 차"]);
+  expect(result.ocrReview?.join(" ")).toContain("이름을 원본에서");
+  expect(result.evidence).toMatchObject({ itemAmount: 12500, documentAmount: 12320, discountAmount: 180, orderAmount: 12320, supplyAmount: 11200, taxAmount: 1120, reconciliation: "matched" });
+  expect(result.rawText).not.toContain("PRIVATE_CODE");
+});
+
+test("an unresolved adjacent slip retains both original readings without assigning its total to the item rows", async () => {
+  const result = await readPositionedReceipt([
+    ["품명", "단가", "수량", "금액"], ["합성 정식", "5500", "2", "11000"],
+    ["상품합계", "", "", "11000"], ["할인금액", "", "", "손상"], ["결제금액", "", "", "10800"],
+  ], -1, "품명 단가 수량 금액\n합성 정식 5500 2 11000\n합성 정식\n상품합계 11000\n할인금액 -200 단편\n결제금액 10800 단편");
+  expect(result.lines[0]).toMatchObject({ name: "합성 정식", quantity: 2, unitPrice: 5500 });
+  expect(result.sourceTables?.[0].rows.at(-1)?.cells).toContain("10800");
+  expect(result.evidence).toMatchObject({ documentAmount: null, discountAmount: null, reconciliation: "unavailable" });
+  expect(result.ocrReview?.join(" ")).toContain("한 전표의 품목 영역");
+});
