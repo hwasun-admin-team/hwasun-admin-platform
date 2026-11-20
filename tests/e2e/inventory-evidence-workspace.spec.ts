@@ -65,6 +65,50 @@ test("nine-column receipt keeps same-name stock in the stated location and uses 
   await expect(page.locator(".si-review-warnings")).toContainText("1행에 이름과 규격이 같은 등록 물품");
 });
 
+test("correcting a package specification updates the reviewed name and blocks conflicting sizes before receipt", async ({ page }) => {
+  await setup(page);
+  const source = [
+    "분류,물품명,규격,단위,수량,단가,취득일,거래처",
+    "급간식,합성 커피,280개,개,3,4200,2031-04-09,합성 거래처",
+    "급간식,합성 코코아 80개입,50개,개,1,2500,2031-04-09,합성 거래처",
+  ].join("\n");
+  await page.locator("#oi-receipt-file").setInputFiles({ name: "pack-correction.csv", mimeType: "text/csv", buffer: Buffer.from(source) });
+  await waitForEvidence(page);
+  const rows = page.locator(".si-receipt-line");
+  const name = rows.first().getByRole("textbox", { name: "물품명", exact: true });
+  const spec = rows.first().getByRole("textbox", { name: "규격(선택)", exact: true });
+  const submit = page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
+  await expect(name).toHaveValue("합성 커피 280개입");
+  await expect(page.locator(".si-review-next")).toContainText("2행");
+  await expect(page.locator(".si-review-next")).toContainText("포장 수 또는 용량");
+  await expect(submit).toBeDisabled();
+  await spec.fill("100개");
+  await expect(name).toHaveValue("합성 커피 280개입");
+  await spec.press("Tab");
+  await expect(name).toHaveValue("합성 커피 100개입");
+  await spec.fill("");
+  await spec.press("Tab");
+  await expect(name).toHaveValue("합성 커피");
+  await spec.fill("100개");
+  await spec.press("Tab");
+  await name.fill("합성 커피 200개입");
+  await name.press("Tab");
+  await expect(page.locator(".si-review-next")).toContainText("1행");
+  await expect(name).toHaveValue("합성 커피 200개입");
+  await expect(submit).toBeDisabled();
+  await name.fill("합성 커피");
+  await name.press("Tab");
+  await rows.nth(1).getByRole("textbox", { name: "규격(선택)", exact: true }).fill("80개");
+  await page.locator("#oi-purchase-confirm").check();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  const calls = () => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls);
+  await expect.poll(calls).toMatchObject([{ command: { type: "receive", lines: [
+    { item: { name: "합성 커피 100개입", spec: "100개" }, quantity: 3, unitPrice: 4200 },
+    { item: { name: "합성 코코아 80개입", spec: "80개" }, quantity: 1, unitPrice: 2500 },
+  ] } }]);
+});
+
 test("read-only inventory access can prepare and edit evidence but cannot register stock or create saved QR labels", async ({ page }) => {
   await setup(page);
   await page.evaluate(() => { const h = (window as unknown as EvidenceWindow).evidenceHarness; h.snapshot.permissions.write = false; h.state.snapshot!.permissions.write = false; h.emit(); });

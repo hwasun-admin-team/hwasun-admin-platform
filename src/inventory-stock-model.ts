@@ -1,3 +1,4 @@
+import { inventoryPackageName } from "./inventory-package-name";
 import type { OpsRecord } from "./operations-types";
 import type { InventorySnapshot } from "./smart-inventory-types";
 
@@ -34,6 +35,7 @@ function isLatestPurchase(date: string, updatedAt: number, id: string, previous:
 
 export type StockItem = {
   item: OpsRecord<"item">;
+  displayName: string;
   category: InventoryCategoryPath;
   stock: number;
   lastActivity: string;
@@ -64,7 +66,7 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
     const number = numbers.get(item.id);
     items.set(item.id, {
       registeredAt: registrations.get(item.id), serial: number?.serial, productCode: number?.productCode,
-      item, category: parseInventoryCategory(categories.get(item.id) ?? ""),
+      item, displayName: inventoryPackageName(item.data.name, item.data.spec), category: parseInventoryCategory(categories.get(item.id) ?? ""),
       stock: 0, lastActivity: "", lastCheckedAt: inspections.get(item.id), latestPurchase: null, latestPricedPurchase: null,
     });
   }
@@ -132,7 +134,7 @@ export function sortStockItems(rows: StockItem[], order: StockSort): StockItem[]
     } else if (order === "stock-desc" || order === "stock-asc") {
       difference = (a.stock - b.stock) * (order === "stock-desc" ? -1 : 1);
     }
-    return difference || collator.compare(a.item.data.name, b.item.data.name) || a.item.id.localeCompare(b.item.id);
+    return difference || collator.compare(a.displayName, b.displayName) || a.item.id.localeCompare(b.item.id);
   });
 }
 

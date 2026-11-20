@@ -1,6 +1,7 @@
 import { isPosFooter, parseReceiptText } from "./receipt-parser";
 import { isPosTaxSummary, isReceiptPaymentSection, overlappingReceiptWarning, posPromotionAmount, readPosTaxAmounts, type PosTaxAmounts } from "./receipt-pos-sections";
 import { numberedPosTable } from "./inventory-numbered-pos";
+import { inventoryPackageName } from "./inventory-package-name";
 import {
   adaptReceiptDraft, inventoryCategorySuggestion, inventoryReceiptLimits, inventorySheetImportHeadings,
   type InventoryDocumentEvidence, type InventoryEvidenceSource,
@@ -223,7 +224,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       const code = get("code").trim();
       const location = get("location").trim();
       const raw = [get("date"), code, name, spec, get("unit"), get("quantity"), get("unitPrice"), amount === null ? "" : String(amount), location, category].join("\t").trimEnd();
-      output.push({ category: suggestion.value, categorySource: suggestion.source, categoryReason: suggestion.reason, name, spec, unit: get("unit").trim(), quantity: q, unitPrice: price, acquisitionDate: lineDate, raw,
+      output.push({ category: suggestion.value, categorySource: suggestion.source, categoryReason: suggestion.reason, name: inventoryPackageName(name, spec), spec, unit: get("unit").trim(), quantity: q, unitPrice: price, acquisitionDate: lineDate, raw,
         ...(location ? { location } : {}),
         evidence: { source: source(row, table, context), ...(code ? { productCode: code } : {}), lineAmount: amount, supplyAmount: supply, taxAmount: tax, amountBasis: basis, unitPriceSource: priceSource, warnings: lineWarnings } });
       if (get("vendor")) add(vendors, get("vendor"), 200);

@@ -19,8 +19,8 @@ describe("번호가 있는 두 줄 매장 전표", () => {
   it.each([parse, parseInventoryPaste])("상품행과 코드행을 결합하고 포장 규격, 면세 품목, 결제 근거를 따로 보존한다", read => {
     const preview = read(twoItems.join("\n"));
     expect(preview.lines).toHaveLength(2);
-    expect(preview.lines[0]).toMatchObject({ name: "[합성] 학습 카드", spec: "280개 x5", quantity: 3, unitPrice: 12000, evidence: { lineAmount: 36000, productCode: "7000000000111", source: { row: 5 } } });
-    expect(preview.lines[1]).toMatchObject({ name: "합성 보관팩", spec: "50L 10장(x10)", quantity: 4, unitPrice: 1100, evidence: { lineAmount: 4400, productCode: "0200000000222", source: { row: 7 } } });
+    expect(preview.lines[0]).toMatchObject({ name: "[합성] 학습 카드 280개입 x5", spec: "280개 x5", quantity: 3, unitPrice: 12000, evidence: { lineAmount: 36000, productCode: "7000000000111", source: { row: 5 } } });
+    expect(preview.lines[1]).toMatchObject({ name: "합성 보관팩 50L 10장(x10)", spec: "50L 10장(x10)", quantity: 4, unitPrice: 1100, evidence: { lineAmount: 4400, productCode: "0200000000222", source: { row: 7 } } });
     expect(preview.evidence).toMatchObject({ itemAmount: 40400, documentAmount: 40400, supplyAmount: 32727, taxAmount: 3273, exemptAmount: 4400, reconciliation: "matched" });
     expect(preview.rawText).not.toMatch(/SYNTHETIC_PRIVATE|거스름돈|꼬리말/);
     expect(assessReceiptPreview(preview)).toEqual([]);
@@ -43,7 +43,7 @@ describe("번호가 있는 두 줄 매장 전표", () => {
   it("읽을 수 없는 이름은 구매 수치를 보존하며 다른 행의 이름이나 수량을 빌리지 않는다", () => {
     const preview = parse([header, "1 이름을 읽은 품목", "03 2 500 1,000", "ER", "03 4 200 800", "3 가격 손상 품목 80개", "03 2 ? 600", "4 숫자줄 누락 품목 40장", "합계 2,400"].join("\n"));
     expect(preview.lines.map(line => [line.name, line.quantity, line.unitPrice, line.evidence?.lineAmount])).toEqual([
-      ["이름을 읽은 품목", 2, 500, 1000], ["", 4, 200, 800], ["가격 손상 품목", 2, null, 600], ["숫자줄 누락 품목", null, null, null],
+      ["이름을 읽은 품목", 2, 500, 1000], ["", 4, 200, 800], ["가격 손상 품목 80개입", 2, null, 600], ["숫자줄 누락 품목 40장", null, null, null],
     ]);
     expect(validateInventoryReceiptPreview(preview)).toContainEqual(expect.objectContaining({ row: 1, field: "name" }));
     expect(assessReceiptPreview(preview).join(" ")).toContain("구분하지 못한 줄");
@@ -57,7 +57,7 @@ describe("번호가 있는 두 줄 매장 전표", () => {
 
   it("묶음 기호가 식별되지 않은 인쇄 규격의 괄호 값은 보이는 대로 두고 재검수를 안내한다", () => {
     const preview = parse([header, "1 합성 봉투 20장(5)", "03 3 500 1500", "받을금액 1500"].join("\n"));
-    expect(preview.lines[0]).toMatchObject({ name: "합성 봉투", spec: "20장(5)", quantity: 3 });
+    expect(preview.lines[0]).toMatchObject({ name: "합성 봉투 20장(5)", spec: "20장(5)", quantity: 3 });
     expect(preview.lines[0].evidence?.warnings).toContainEqual(expect.stringContaining("괄호 숫자"));
   });
 

@@ -1,3 +1,4 @@
+import { inventoryPackageName, inventoryPackageSuffix } from "./inventory-package-name";
 import { inventoryCategorySuggestion, type InventoryCategoryProposal, type InventoryReceiptPreview } from "./inventory-receipt";
 
 const additionalCategories = [
@@ -20,11 +21,57 @@ export function categoryProposal(name: string, raw: string): InventoryCategoryPr
   return { value: "기타", source: "suggested", reason: "원문 분류를 확인하지 못해 ‘기타’를 기본 분류로 제안 · 수정 가능" };
 }
 
+type ReceiptSku = Pick<InventoryReceiptPreview["lines"][number], "name" | "spec" | "unit">;
+
+function packKey(pack: string): string {
+  return inventoryPackageName(pack).normalize("NFKC").toLowerCase()
+    .replace(/[\s()[\]]/gu, "").replace(/[×*]/gu, "x");
+}
+
+/** Keep the product part while the user edits the specification in the review table.
+ * Strip only the previously displayed size, never digits from a larger pack or model. */
+export function receiptNameBeforeSpecEdit(name: string, spec: string): string {
+  const previous = inventoryPackageSuffix(spec), current = inventoryPackageSuffix(name);
+  if (!previous || !current) return name;
+  const previousKey = packKey(previous);
+  // Whole-size equality also covers a parenthesised package at the end of the name.
+  const sizes = [inventoryPackageName(previous), previous];
+  if (packKey(current) === previousKey) sizes.unshift(current);
+  for (const size of sizes) {
+    for (const ending of [size, `(${size})`, `[${size}]`]) {
+      if (!name.endsWith(ending)) continue;
+      const prefix = name.slice(0, -ending.length).trimEnd();
+      if (prefix && !(/^\d/u.test(ending) && /[\d.,]$/u.test(name.slice(0, -ending.length)))) return prefix;
+    }
+  }
+  return name;
+}
+
+function receiptPackageSize({ name, spec }: Pick<ReceiptSku, "name" | "spec">): string {
+  return inventoryPackageSuffix(inventoryPackageName(name, spec));
+}
+
+/** Old catalogues can hold the same package in the specification instead of the name.
+ * Other specification text, the unit and any conflicting package sizes still distinguish SKUs. */
+export function receiptSkuKey({ name, spec, unit }: ReceiptSku): string {
+  const title = inventoryPackageName(name, spec).trim(), pack = inventoryPackageSuffix(title);
+  const specPack = inventoryPackageSuffix(spec);
+  const redundant = !!specPack && packKey(spec) === packKey(specPack) && packKey(specPack) === packKey(pack);
+  const base = pack && title.endsWith(pack) ? title.slice(0, -pack.length).trimEnd() : title;
+  return JSON.stringify([base, packKey(pack), redundant ? "" : spec.trim(), unit.trim()]);
+}
+
+export function receiptPackageDiffers(source: ReceiptSku, target: ReceiptSku): boolean {
+  const sourcePack = receiptPackageSize(source);
+  return !!sourcePack && (packKey(sourcePack) !== packKey(receiptPackageSize(target)) || source.unit !== target.unit);
+}
+
 /** Prepare editable defaults without turning them into original document facts. */
 export function prepareInventoryIntakePreview(preview: InventoryReceiptPreview): InventoryReceiptPreview {
   const prepared = structuredClone(preview);
   let defaultUnits = 0, fallbackCategories = 0;
   for (const line of prepared.lines) {
+    line.name = inventoryPackageName(line.name, line.spec);
     if (!line.category.trim()) {
       const category = categoryProposal(line.name, line.raw);
       line.category = category.value;

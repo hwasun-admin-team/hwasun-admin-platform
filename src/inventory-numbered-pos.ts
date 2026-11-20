@@ -1,5 +1,6 @@
 import type { InventoryEvidenceTableRow } from "./inventory-evidence-parser";
 import { inventoryReceiptLimits } from "./inventory-receipt";
+import { splitInventoryPrintedTitle } from "./inventory-package-name";
 import { extractReceiptMetadata } from "./receipt-metadata";
 import { isPosFooter } from "./receipt-parser";
 
@@ -8,8 +9,6 @@ const isHeading = (line: string) => /^(?:번호|순번)?(?:상품|품목)?코드
 const separator = /^[-=―─—*·_\s]+$/u;
 const number = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/u;
 const code = /^\d{1,14}$/u;
-const pack = String.raw`\d+(?:[.,]\d+)?\s*(?:개입|매입|kg|mg|ml|mm|cm|g|l|m|개|매|장|입|권|롤|봉|병|팩|통|세트)`;
-const specification = new RegExp(String.raw`(?:규격\s*[:：]?\s*)?(${pack}(?:\s*${pack})*(?:\s*(?:\(?\s*[x×*]\s*\d+(?:\s*(?:개|매|장|입|팩))?\s*\)?|\(\s*\d+\s*\)))?)$`, "iu");
 const endOfItems = (line: string) => isPosFooter(line) || /^(?:합계|총합계|상품합계|상품금액합계|물품금액합계|총판매금액|판매합계|과세(?:물품|상품|금액|매출)|면세(?:물품|상품|금액|매출|합계)|부가(?:가치)?세액?|세액|받을금액|받은금액|거스름돈)/u.test(compact(line));
 const privateLine = /^(?:주소|연락처|전화|휴대전화|사업자번호|등록번호|카드번호|승인번호|수령인|구매자|주문자|배송지|공급받는자|대표자)(?:\s|[:：]|$)/u;
 
@@ -21,10 +20,7 @@ function itemTitle(line: string) {
   if (!/\p{L}/u.test(name) || privateLine.test(name) || endOfItems(name)) return null;
   // A complete single-line table already has its own reader.
   if (/(?:\s+[\d,]+){3}$/u.test(name)) return null;
-  const spec = specification.exec(name);
-  const prefix = spec ? name.slice(0, spec.index).trim() : "";
-  if (spec && /\p{L}/u.test(prefix)) return { ordinal: Number(match[1]), name: prefix, spec: spec[1] };
-  return { ordinal: Number(match[1]), name, spec: "" };
+  return { ordinal: Number(match[1]), ...splitInventoryPrintedTitle(name) };
 }
 
 function itemNumbers(line: string) {

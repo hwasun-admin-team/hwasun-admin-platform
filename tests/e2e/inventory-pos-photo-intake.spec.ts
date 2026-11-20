@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
+import { downloadedBytes } from "../document-support/files";
 import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
 
 type Product = { name: string; price: number; quantity: number; code?: string; spec?: string };
@@ -16,9 +17,13 @@ const restaurant: Receipt = {
 const packs: Receipt = {
   kind: "retail", filename: "합성-포장용품.jpg",
   products: [
-    { name: "종이컵", spec: "180개", code: "8851234500017", price: 4200, quantity: 3 },
+    { name: "커피믹스", spec: "280개", code: "8851234500017", price: 4200, quantity: 3 },
     { name: "위생봉투", spec: "20장(x5)", code: "8851234500024", price: 3600, quantity: 4 },
   ],
+};
+const singlePack: Receipt = {
+  ...packs, filename: "합성-포장용품-한묶음.jpg",
+  products: [{ ...packs.products[0], quantity: 1 }, packs.products[1]],
 };
 const office: Receipt = {
   kind: "retail", filename: "합성-문구.jpg",
@@ -138,8 +143,57 @@ async function readCell(page: Page, index: number, label: string, bounds: number
   return panel;
 }
 
-for (const receipt of [restaurant, packs, office]) {
-  test(`full receipt photo yields reviewed item amounts without writing stock · ${receipt.filename}`, async ({ page }) => {
+async function verifyPackReceipt(page: Page, quantity: number) {
+  const name = "커피믹스 280개입";
+  const draft = page.locator(".si-receipt-line").first();
+  await expect(draft.getByRole("textbox", { name: "물품명", exact: true })).toHaveValue(name);
+  await expect(draft.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue(String(quantity));
+
+  // Use the real download implemented by the workspace instead of the fixture's label callback.
+  await page.evaluate(() => { delete (window as unknown as PhotoWindow).evidenceHarness.workspace.options.downloadLabels; });
+  await page.locator("#oi-purchase-confirm").check();
+  await page.locator("#si-receive-product-option").check();
+  const register = page.getByRole("button", { name: "등록 · QR 라벨 받기" });
+  await expect(register).toBeEnabled();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), register.click()]);
+  const bytes = await downloadedBytes(download);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, disableFontFace: true });
+  try {
+    const pdf = await task.promise;
+    expect(pdf.numPages).toBe(2);
+    for (const [index, quantityText] of [quantity + "개확정입고수량", "확정입고수량" + quantity + "개"].entries()) {
+      const sheet = await pdf.getPage(index + 1);
+      const { items } = await sheet.getTextContent();
+      const text = items.map(item => "str" in item ? item.str : "").join("").replace(/\s/gu, "");
+      expect(text).toContain("커피믹스280개입");
+      expect(text).toContain(quantityText);
+    }
+  } finally {
+    await task.destroy();
+  }
+  const recorded = await page.evaluate(() => {
+    const { calls, uploads } = (window as unknown as PhotoWindow).evidenceHarness;
+    return { commands: calls.map(call => call.command), uploads: uploads.length };
+  });
+  expect(recorded.commands).toHaveLength(1);
+  expect(recorded.uploads).toBe(1);
+  expect(recorded.commands[0]).toMatchObject({ type: "receive", lines: [
+    { item: { name, spec: "280개" }, quantity, unitPrice: 4200 },
+    { quantity: 4, unitPrice: 3600 },
+  ] });
+  const labels = page.locator("#si-panel-items");
+  const row = labels.getByRole("row").filter({ has: page.getByRole("checkbox", { name: name + " 라벨 선택" }) });
+  await expect(row.getByRole("checkbox")).toBeChecked();
+  await expect(row.locator('[data-sheet-column="quantity"]')).toContainText(new RegExp("^" + quantity + "\\s*개", "u"));
+  await page.locator("#si-tab-stock").click();
+  const stock = page.locator(".si-stock-item > summary").filter({ has: page.getByText(name, { exact: true }) });
+  await expect(stock.locator(".si-stock-item-qty strong")).toHaveText(quantity + " 개");
+}
+
+for (const receipt of [restaurant, packs, singlePack, office]) {
+  const packaged = receipt === packs || receipt === singlePack;
+  test(`full receipt photo review and ${packaged ? "packaged-stock registration" : "read-only correction"} · ${receipt.filename}`, async ({ page }) => {
     test.setTimeout(150000);
     await mountReader(page);
     const { file, boxes } = await thermalPhoto(page, receipt);
@@ -191,7 +245,7 @@ for (const receipt of [restaurant, packs, office]) {
     }
     const rows = page.locator(".si-receipt-line");
     await expect(rows).toHaveCount(receipt.products.length);
-    const index = receipt === restaurant ? 0 : receipt === packs ? 1 : 12;
+    const index = receipt === restaurant ? 0 : packaged ? 1 : 12;
     const item = receipt.products[index];
     const name = rows.nth(index).getByRole("textbox", { name: "물품명", exact: true });
     await expect(rows.nth(index).getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue(String(item.quantity));
@@ -212,18 +266,20 @@ for (const receipt of [restaurant, packs, office]) {
     await expect(name).toHaveValue(before);
     await panel.getByRole("button", { name: "표에 반영", exact: true }).click();
     expect((await name.inputValue()).replace(/\s+/gu, "")).toBe(item.name.replace(/\s+/gu, ""));
-    if (receipt === packs) {
-      expect(scan.preview!.lines[0].spec.replace(/\s+/gu, "")).toBe("180개");
+    if (packaged) {
+      expect(scan.preview!.lines[0], scan.text).toMatchObject({ name: "커피믹스 280개입", spec: "280개", quantity: receipt.products[0].quantity });
       const specPanel = await readCell(page, index, "규격", boxes[index].spec);
       await specPanel.getByLabel("판독값 수정").fill(item.spec!);
       await specPanel.getByRole("button", { name: "표에 반영", exact: true }).click();
       await expect(rows.nth(index).getByRole("textbox", { name: "규격(선택)" })).toHaveValue(item.spec!);
       await expect(rows.nth(index).getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("4");
+      await specPanel.getByRole("button", { name: "셀 스캔 닫기" }).click();
     }
     const writes = await page.evaluate(() => {
       const { calls, uploads } = (window as unknown as PhotoWindow).evidenceHarness;
       return { commands: calls.length, uploads: uploads.length };
     });
     expect(writes).toEqual({ commands: 0, uploads: 0 });
+    if (packaged) await verifyPackReceipt(page, receipt.products[0].quantity);
   });
 }

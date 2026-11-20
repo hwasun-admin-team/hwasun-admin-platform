@@ -16,6 +16,7 @@ type Props<T extends ReceiptRow> = {
   lines: readonly T[];
   locked: boolean;
   onEdit: (key: string, field: EditableField, value: string) => void;
+  onFinishIdentity: (key: string) => void;
   onUnlink: (key: string) => void;
   numberFor?: (line: T) => { serial: number; productCode: string } | undefined;
   onScanCell?: (key: string, field: InventoryScanField) => void;
@@ -65,14 +66,14 @@ const fieldPlaceholders: Record<EditableField, string> = {
 };
 
 export function InventoryReceiptTable<T extends ReceiptRow>({
-  lines, locked, onEdit, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan, renderDetails,
+  lines, locked, onEdit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan, renderDetails,
 }: Props<T>) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const columns = inventorySheetColumns(showDetails);
   return <>
     <div className="si-receipt-table-tools">
-      <span>원본 확인 · 물품명, 수량</span>
+      <span>포장 규격은 물품명에 표시합니다. 10개입 상품을 2팩 샀다면 수량은 2, 단가는 1팩 가격입니다.</span>
       <InventorySheetColumnToggle id="si-receipt-columns" expanded={showDetails} onChange={setShowDetails} />
     </div>
     <div className="si-table-wrap si-receipt-table-wrap" role="region" aria-label="증빙 품목 검수표" tabIndex={0}>
@@ -111,6 +112,7 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                   aria-invalid={numeric && line[field] !== "" && receiptNumber(line, field) === null || undefined}
                   required={field === "name" || field === "quantity" || field === "category"}
                   disabled={locked} placeholder={fieldPlaceholders[field]} value={line[field]}
+                  onBlur={field === "name" || field === "spec" ? () => onFinishIdentity(line.key) : undefined}
                   onChange={event => onEdit(line.key, field, event.target.value)} />}
               {field === "name" && line.evidence?.productCode && <small className="si-sheet-source-code">코드 {line.evidence.productCode}</small>}
               {field === "name" && !line.itemId && line.evidence && (receiptNameNeedsReview(line.name, line.evidence.warnings) || receiptSpecNeedsReview(line.evidence.warnings)) &&

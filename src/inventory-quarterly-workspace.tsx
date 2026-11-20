@@ -101,7 +101,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
   const visible = scopeRows.filter(row => {
     const audit = history.get(row.item.id)?.[0], data = row.item.data;
     if (filter === "pending" && audit || filter === "complete" && !audit || filter === "difference" && (!audit || !hasDifference(audit))) return false;
-    const haystack = [row.serial, row.productCode, data.name, data.spec, current ? data.location : audit?.location, row.category.gwan, row.category.hang, row.category.mok].join(" ");
+    const haystack = [row.serial, row.productCode, row.displayName, data.name, data.spec, current ? data.location : audit?.location, row.category.gwan, row.category.hang, row.category.mok].join(" ");
     return searchMatches(haystack, query);
   });
   const displayed = visible.slice(0, visibleCount);
@@ -139,7 +139,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
       });
       if (ok) {
         close(key);
-        setMessage(row.item.data.name + " 검수를 기록했습니다.");
+        setMessage(row.displayName + " 검수를 기록했습니다.");
         requestAnimationFrame(() => status.current?.focus({ preventScroll: true }));
       } else { setFailed(true); setMessage("검수 결과를 확인한 뒤 최신 원장과 입력값을 다시 확인하세요."); }
     } catch {
@@ -152,9 +152,9 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
     const reasonRequired = difference !== null && difference !== 0 || draft.location.trim() !== draft.oldLocation;
     const oversized = difference !== null && Math.abs(difference) > maxAdjustment;
     const stale = draft.itemRevision !== row.item.revision || draft.ledgerRevision !== snapshot.revision || draft.book !== row.stock;
-    return <form className="si-quarterly-form" aria-label={row.item.data.name + " 실사 입력"} onSubmit={event => void submit(event, row, key, draft)}>
+    return <form className="si-quarterly-form" aria-label={row.displayName + " 실사 입력"} onSubmit={event => void submit(event, row, key, draft)}>
       <fieldset disabled={locked || !canWrite || !row.item.data.active}>
-        <legend>{row.item.data.name} 실사 입력</legend>
+        <legend>{row.displayName} 실사 입력</legend>
         {stale && <div className="si-quarterly-stale" role="alert"><strong>입력 중 원장이 바뀌었습니다.</strong>
           <p>최신 장부 {amount(row.stock)}{unit} · 보관 위치 {location || otherLocation}. 입력한 실사 수량과 대조하세요.</p>
           <button type="button" id="si-quarterly-rebase" onClick={() => change(key, {

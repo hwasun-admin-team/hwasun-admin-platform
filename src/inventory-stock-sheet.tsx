@@ -24,7 +24,7 @@ export function StockSheetCells({ columns, row, quantity, nameNote, historical }
   const cells: Record<InventorySheetColumnKey, ReactNode> = {
     serial: row.serial ?? "미확인",
     productCode: row.productCode ?? "미확인",
-    name: <>{data.name}{nameNote && <small>{nameNote}</small>}</>,
+    name: <>{row.displayName}{nameNote && <small>{nameNote}</small>}</>,
     spec: data.spec || "—",
     quantity,
     unitPrice: priced ? <span title={price.date + " 확인 입고 단가"}>{price.unitPrice.toLocaleString("ko-KR")}원</span> : missingPrice,

@@ -52,11 +52,11 @@ function StockItemRow({ row, onEdit, onRestock, canEdit, select, checked, select
   ];
   return <div className={"si-stock-row" + (select ? " is-selectable" : "") + (checked ? " is-selected" : "")}>
     {select && <label className="si-stock-select"><input type="checkbox" checked={checked} onChange={select}
-      disabled={selectionDisabled} aria-label={data.name + " 선택"} /></label>}
+      disabled={selectionDisabled} aria-label={row.displayName + " 선택"} /></label>}
     <StockDisclosure className="si-stock-item" summaryProps={drag} onSummaryClick={event => {
       if (select && !selectionDisabled && (event.ctrlKey || event.metaKey)) { event.preventDefault(); select(); }
     }} summary={<>
-      <span className="si-stock-item-name"><small className="si-stock-identifiers">연번 {row.serial ?? "미확인"}</small><strong>{data.name}</strong><small>{[data.spec, location].filter(Boolean).join(" · ")}</small></span>
+      <span className="si-stock-item-name"><small className="si-stock-identifiers">연번 {row.serial ?? "미확인"}</small><strong>{row.displayName}</strong><small>{[data.spec, location].filter(Boolean).join(" · ")}</small></span>
       <span className="si-stock-item-metric">{formatPrice(latestPurchase?.unitPrice)}<small>등록일 {registered}</small></span>
       <span className={low ? "si-stock-item-qty is-low" : "si-stock-item-qty"}><strong>{stock.toLocaleString("ko-KR")} {data.unit}</strong>
         {low && <small>{stock === 0 ? "품절" : "최소 재고 미만"}</small>}{!data.active && <small>보관 이력</small>}</span>
@@ -108,7 +108,7 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, on
   const filtered = useMemo(() => sortStockItems(rows.filter(row => {
     const { data } = row.item;
     if (!includeInactive && !data.active || lowOnly && (!data.active || (row.stock > 0 && row.stock >= data.minimumQuantity))) return false;
-    return searchMatches([data.name, String(row.serial ?? ""), row.productCode || "", data.spec, data.location.trim() || "기타 위치", row.category.gwan || "관 미지정",
+    return searchMatches([row.displayName, data.name, String(row.serial ?? ""), row.productCode || "", data.spec, data.location.trim() || "기타 위치", row.category.gwan || "관 미지정",
       row.category.hang || "항 미지정", row.category.mok || "목 미지정"].join(" "), query);
   }), order), [rows, includeInactive, lowOnly, query, order]);
   const categoryTree = useMemo(() => stockCategoryTree(filtered, lowOnly ? [] : (snapshot.groups ?? [])

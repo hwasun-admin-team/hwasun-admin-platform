@@ -1,5 +1,6 @@
 import type { InventoryEvidenceTable } from "./inventory-evidence-parser";
 import type { ReceiptDraft } from "./operations-types";
+import { inventoryPackageName } from "./inventory-package-name";
 
 export const inventoryReceiptLimits = { bytes: 512 * 1024, rows: 100, columns: 20, cell: 2000 } as const;
 export type InventoryCategorySource = "explicit" | "suggested" | "missing";
@@ -132,7 +133,7 @@ function lineProposal(input: Omit<InventoryReceiptLine, "category" | "categorySo
     ? { value: explicitCategory.trim(), source: "explicit" as const, reason: "원문의 구분 열" }
     : globalCategory ? { value: globalCategory, source: "explicit" as const, reason: "원문의 공통 구분 표기" }
       : inventoryCategorySuggestion(input.name, input.raw);
-  return { ...input, category: proposal.value, categorySource: proposal.source, categoryReason: proposal.reason };
+  return { ...input, name: inventoryPackageName(input.name, input.spec), category: proposal.value, categorySource: proposal.source, categoryReason: proposal.reason };
 }
 
 function warningsFor(lines: InventoryReceiptLine[], existing: readonly string[] = []): string[] {
