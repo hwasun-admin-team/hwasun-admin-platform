@@ -244,7 +244,8 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, on
       <label><input type="checkbox" checked={lowOnly} onChange={event => setLowOnly(event.target.checked)} /> 재고 부족만</label>
       <label><input type="checkbox" checked={includeInactive} onChange={event => setIncludeInactive(event.target.checked)} /> 보관 이력 포함</label>
     </div>
-    {editing && editor && <StockGroupEditor key={JSON.stringify(editor)} target={editor} snapshot={snapshot} disabled={!writable} onClose={() => setEditor(null)}
+    {editing && editor && <StockGroupEditor key={JSON.stringify(editor)} target={editor} snapshot={snapshot} disabled={!writable}
+      onClose={() => setEditor(current => current === editor ? null : current)}
       onSave={async command => {
         const saved = await onOrganize(command);
         if (saved && (command.type === "createGroup" || command.type === "renameGroup")) {
