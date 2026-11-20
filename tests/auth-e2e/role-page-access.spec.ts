@@ -55,6 +55,8 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     try {
       await loginAccessActor(target, "staff");
       await goTo(target, "시간표");
+      // Navigation checks the staff policy asynchronously before mounting the permitted ledger.
+      await expect(target.getByRole("region", { name: "시간표 공동 원장" }).locator(".oe-scope-note")).toBeVisible();
       const toggle = target.locator("#admin-menu-toggle");
       if (mobile) { await toggle.click(); await expect(toggle).toHaveAttribute("aria-expanded", "true"); }
       await expect(target.locator('#admin-sidebar [data-go="시간표"]').first()).toBeVisible();
