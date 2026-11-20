@@ -1,0 +1,43 @@
+.smart-inventory .si-intake-stages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .6rem;
+  list-style: none;
+  margin: 0 0 1.25rem;
+  padding: 0;
+}
+.smart-inventory .si-intake-stages button {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  width: 100%;
+  min-height: 3.8rem;
+  padding: .65rem .75rem;
+  text-align: left;
+}
+.smart-inventory .si-intake-stages [aria-current="step"] {
+  border-color: var(--si-green);
+  background: #edf5f0;
+}
+.smart-inventory .si-intake-stage-number {
+  display: grid;
+  flex: 0 0 1.5rem;
+  place-items: center;
+  height: 1.5rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.smart-inventory .si-intake-stages small,
+.smart-inventory .si-posting-summary small {
+  display: block;
+  margin-top: .15rem;
+  font-weight: normal;
+}
+.smart-inventory .si-posting-summary .si-table-wrap { margin: .75rem 0; }
+.smart-inventory .si-posting-summary table { width: 100%; min-width: 35rem; }
+.smart-inventory .si-posting-summary tr > :nth-last-child(-n + 3) { text-align: right; }
+.smart-inventory .si-intake-modal-actions { margin: 1rem 0 .25rem; }
+@media (max-width: 560px) {
+  .smart-inventory .si-intake-stages { gap: .35rem; }
+  .smart-inventory .si-intake-stages button { flex-direction: column; align-items: flex-start; height: 100%; padding: .5rem; }
+}

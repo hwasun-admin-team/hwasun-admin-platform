@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type Route } from "@playwright/test";
 import type { InventoryCatalogCommand, InventoryCommand, InventoryReceipt, InventorySnapshot } from "../../src/smart-inventory-types";
+import { inventoryOrderRows, readOrderClosureNote } from "../../src/inventory-orders";
 import { categoryForSave, parseInventoryCategory } from "../../src/inventory-stock-model";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { replyRolePageRead } from "../role-page-fixture";
@@ -91,7 +92,15 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
       id: command.id, revision: 1, qrToken: null, entity: command.type === "saveReorderIntent" ? "reorderIntent" : command.type === "quarterAudit" ? "quarterlyAudit" : command.type === "moveItems" ? "bulkMove" : "group" };
     if (command.type === "saveReorderIntent") {
       const old = state.reorderIntents.find(intent => intent.itemId === command.id);
-      expect(command.expectedRevision).toBe(old?.revision ?? 0);
+      if (command.expectedRevision !== (old?.revision ?? 0)) return error(route, "40001", 409);
+      const closure = readOrderClosureNote(command.note);
+      if (closure) {
+        const current = inventoryOrderRows(state).find(row => row.current && row.order.id === closure.id);
+        if (!state.closedOrders || !current || !current.remaining || current.received !== closure.receivedQuantity || !old)
+          return error(route, "40001", 409);
+        state.closedOrders.push({ orderId: closure.id, itemId: command.id, orderNote: old.note.replace("HEDU-PO!1 ", "HEDU-PO/1 "),
+          reason: closure.reason, actorId, closedAt: stamp, receivedQuantity: closure.receivedQuantity });
+      }
       const intent = { itemId: command.id, status: command.status, note: command.note, actorId, at: stamp, revision: command.expectedRevision + 1 };
       state.reorderIntents = [...state.reorderIntents.filter(row => row.itemId !== command.id), intent]; receipt.revision = intent.revision;
     } else if (command.type === "createGroup") {

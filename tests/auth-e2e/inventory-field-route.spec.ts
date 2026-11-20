@@ -286,7 +286,7 @@ async function fieldService(page: Page) {
         path.endsWith("portal_inventory_read_v1")
       ) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -616,7 +616,7 @@ for (const [viewport, mobile] of [
       await fieldScan(page, unknownCode);
       expect(api.attempts).toHaveLength(1);
       expect(api.data.get(projects.first)!.operations).toEqual(before);
-      await page.locator("#si-tab-items").click();
+      await page.getByRole("button", { name: "재고검수 닫기", exact: true }).click();
       const row = page
         .getByRole("row")
         .filter({ hasText: "SYNTHETIC_FIRST_STOCK" });
@@ -678,6 +678,7 @@ for (const [viewport, mobile] of [
         expectedRevision: 1,
         value: "SYNTHETIC-REPLACED-00001",
       });
+      await page.getByRole("button", { name: "라벨 추가/수정 닫기", exact: true }).click();
       await page.locator("#si-inspect-open").click();
       await fieldScan(page, retiredValue);
       await expect(page.locator("#si-notice")).toHaveClass(/si-error/);
@@ -894,6 +895,7 @@ for (const [viewport, mobile] of [
       await page
         .locator("#si-label-value")
         .fill("SYNTHETIC_PRIVATE_UNSAVED_LABEL");
+      await page.getByRole("button", { name: "라벨 추가/수정 닫기", exact: true }).click();
       page.once("dialog", (dialog) => dialog.accept());
       await chooseProject(page, projects.second);
       // Confirm the selected institution's inventory is mounted before checking
@@ -914,6 +916,7 @@ for (const [viewport, mobile] of [
       await page.locator("#si-label-item").selectOption(itemId);
       await page.locator("#si-label-generate").uncheck();
       await expect(page.locator("#si-label-value")).toHaveValue("");
+      await page.getByRole("button", { name: "라벨 추가/수정 닫기", exact: true }).click();
       page.once("dialog", (dialog) => dialog.accept());
       await revealAccount(page);
       await expect(page.locator("#logout")).toBeEnabled();

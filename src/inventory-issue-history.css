@@ -1,0 +1,102 @@
+.smart-inventory .si-ledger-steps {
+  display: flex;
+  gap: .4rem 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: .65rem .9rem;
+  border: 1px solid var(--si-line);
+  border-radius: .6rem;
+  background: var(--si-paper);
+  color: var(--si-muted);
+}
+.si-ledger-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  font-size: .88rem;
+}
+.si-ledger-steps li:not(:last-child)::after {
+  content: "";
+  width: .65rem;
+  border-top: 1px solid #b3c6bd;
+  margin-inline-start: .3rem;
+}
+.si-ledger-steps li[aria-current=step] {
+  color: var(--si-green);
+  font-weight: 700;
+}
+.si-step-number {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.45rem;
+  height: 1.45rem;
+  border: 1px solid #bacac2;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.si-ledger-steps [aria-current=step] .si-step-number {
+  border-color: var(--si-green);
+  background: var(--si-green);
+  color: white;
+}
+.smart-inventory .si-ledger-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(7rem, 1fr);
+  gap: .8rem;
+  align-items: end;
+}
+.smart-inventory .si-ledger-table table {
+  min-width: 0;
+}
+.smart-inventory .si-ledger-table th, .smart-inventory .si-ledger-table td {
+  padding: .7rem;
+  overflow-wrap: anywhere;
+}
+.smart-inventory .si-ledger-table td:last-child button {
+  min-height: 2.6rem;
+}
+.si-quantity-step [role=status] {
+  text-align: center;
+  color: var(--si-green);
+  font-weight: 650;
+}
+.si-transaction > form, .si-transaction > .si-cancel {
+  margin-top: 1rem;
+}
+@media (max-width: 620px) {
+  .smart-inventory .si-ledger-steps {
+    gap: .4rem .65rem;
+    padding: .55rem .6rem;
+  }
+  .si-ledger-steps li { font-size: .8rem; }
+  .si-ledger-steps li:not(:last-child)::after { display: none; }
+  .smart-inventory .si-ledger-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .smart-inventory .si-ledger-table :is(table, tbody, caption) { display: block; }
+  .smart-inventory .si-ledger-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "date action" "item action" "party state";
+    align-items: center;
+    gap: .18rem .5rem;
+    padding: .75rem;
+    border-bottom: 1px solid var(--si-line);
+  }
+  .smart-inventory .si-ledger-table tr > * { padding: 0; border: 0; }
+  .si-ledger-table td:nth-child(1) { grid-area: date; }
+  .si-ledger-table td:nth-child(1) small, .si-ledger-table td:nth-child(4) small {
+    display: inline;
+    margin-inline-start: .4em;
+  }
+  .si-ledger-table th[scope=row] { grid-area: item; }
+  .si-ledger-table td:nth-child(3) { grid-area: party; }
+  .si-ledger-table td:nth-child(4) { grid-area: state; }
+  .si-ledger-table td:last-child { grid-area: action; justify-self: end; }
+}

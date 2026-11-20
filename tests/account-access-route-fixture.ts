@@ -760,7 +760,7 @@ export async function mockAccountAccessRoutes(
     }
     if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
       expect(request.method()).toBe("POST");
-      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true } : {}), p_project_id: ids.project, p_expected_actor_id: ids[active] });
+      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true } : {}), p_project_id: ids.project, p_expected_actor_id: ids[active] });
       calls.push({ kind: "inventoryRead", actor: ids[active], projectId });
       return projectId === ids.project && allows("inventory", "read")
         ? ok((path.endsWith("portal_inventory_field_read_v1") ? inventoryFieldFixtureProjection : inventoryFixtureProjection)(operations, ids[active], { write: allows("inventory", "write"), recipients: allows("inventory", "write") && allows("learners", "read") }, deleted))

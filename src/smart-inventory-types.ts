@@ -14,6 +14,10 @@ export type InventoryGroup = { id: string; kind: InventoryGroupKind; value: stri
 export type InventoryItemNumber = { itemId: string; serial: number; productCode: string };
 export type InventoryReorderStatus = "planned" | "hold" | "ordered";
 export type InventoryReorderIntent = { itemId: string; status: InventoryReorderStatus; note: string; actorId: string; at: string; revision: number };
+export type InventoryClosedOrder = {
+  orderId: string; itemId: string; orderNote: string; reason: string;
+  closedAt: string; actorId: string; receivedQuantity: number;
+};
 export type InventoryQuarter = 1 | 2 | 3 | 4;
 export type InventoryQuarterlyAudit = {
   id: string;
@@ -56,6 +60,7 @@ export type InventorySnapshot = {
   /** The item numbering and reorder extension supplies both arrays. */
   itemNumbers?: InventoryItemNumber[];
   reorderIntents?: InventoryReorderIntent[];
+  closedOrders?: InventoryClosedOrder[];
 };
 export type InventoryReceiveLine = {
   itemId: string;

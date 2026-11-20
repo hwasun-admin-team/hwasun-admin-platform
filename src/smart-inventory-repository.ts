@@ -13,6 +13,22 @@ export type InventoryLiveStatus = "connecting" | "live" | "polling" | "unavailab
 type Context = InventoryScope & { generation: number };
 const same = (left: InventoryScope | null, right: InventoryScope) => !!left && left.userId === right.userId && left.projectId === right.projectId;
 
+// Match the SQLSTATE and the complete server message. Other backend details stay private.
+const orderErrors = new Map<string, string>([
+  ["23514:inventory order receipt exceeds ordered quantity", "입고 수량이 발주 잔량을 초과합니다. 발주 상세에서 입고 내역과 남은 수량을 확인하세요."],
+  ["23514:inventory order packaging or unit mismatch", "현재 물품의 포장 규격이나 단위가 발주 당시와 다릅니다. 발주 상세에서 규격과 단위를 대조하세요."],
+  ["23514:inventory order receipt identity or item mismatch", "입고 전표와 발주 물품이 일치하지 않습니다. 발주 상세에서 입고할 물품을 다시 선택하세요."],
+  ["23514:inventory order receipt terms are immutable", "이미 입고한 전표의 발주 정보는 보존됩니다. 수량은 최근 입출고에서 정정하세요."],
+  ["40001:inventory order is not current and sealed", "발주 상태가 변경됐습니다. 발주 목록을 새로고침한 뒤 입고할 발주를 다시 선택하세요."],
+  ["40001:order receipt balance changed", "입고 수량이 변경됐습니다. 발주 상세에서 최신 잔량을 확인한 뒤 종결하세요."],
+  ["40001:close the outstanding order first", "이 물품에 미입고 잔량이 있습니다. 기존 발주의 입고를 마치거나 잔량을 종결한 뒤 새 발주를 등록하세요."],
+  ["40001:order no longer current", "처리 대상 발주가 변경됐습니다. 발주 목록을 새로고침하고 현재 발주를 확인하세요."],
+  ["40001:only current order terms can be sealed", "발주 내용이 변경됐습니다. 발주 상세에서 최신 물품과 수량을 확인하고 입고를 다시 시작하세요."],
+  ["40001:sealed order cannot be edited", "입고를 시작한 발주의 내용은 확정됐습니다. 추가 발주가 필요하면 기존 발주의 입고를 마치거나 잔량을 종결하세요."],
+  ["40001:closed order cannot be reused", "이미 종결한 발주입니다. 추가 주문은 새 발주로 등록하세요."],
+  ["40001:received order cannot be edited or reused", "입고 이력이 있는 발주입니다. 전표 수량은 최근 입출고에서 정정하고 추가 주문은 새 발주로 등록하세요."],
+]);
+
 /** Private rows are obtained only through actor-verified, project-scoped RPCs. */
 export class SupabaseSmartInventoryRepository implements InventoryRepository {
   private generation = 0;
@@ -68,6 +84,8 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
     const code = String(value.code ?? value.status ?? value.statusCode ?? "");
     if (["42501", "PGRST301", "PGRST302", "PGRST303", "401", "403"].includes(code)) throw new InventoryCloudError("access", "이 프로젝트의 물품·수령인 업무 권한을 다시 확인하세요.");
+    const orderMessage = mutation && typeof value.message === "string" && orderErrors.get(code + ":" + value.message);
+    if (orderMessage) throw new InventoryCloudError(code === "40001" ? "conflict" : "invalid", orderMessage);
     if (["40001", "23505", "409"].includes(code)) throw new InventoryCloudError("conflict", "다른 작업자가 변경했습니다. 최신 수량과 처리 이력을 확인한 뒤 다시 진행하세요.");
     if (["22023", "22007", "22P02", "23514", "23503", "23502", "P0002"].includes(code)) throw new InventoryCloudError("invalid", "입력값·재고·수령인 상태와 QR을 확인하세요. 이미 취소됐거나 사용할 수 없는 자료일 수 있습니다.");
     throw new InventoryCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 처리 여부를 다시 확인하세요." : "물품 자료를 조회하지 못했습니다. 조회 실패를 빈 재고로 표시하지 않습니다.", mutation);
@@ -78,9 +96,8 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     try { result = await this.client.rpc(name, { p_project_id: context.projectId, p_expected_actor_id: context.userId, ...extra }); }
     catch { this.current(context, mutation); this.remoteError(null, mutation); }
     this.current(context, mutation);
-    // An older server has only the two-argument read function.
     if (name === "portal_inventory_field_read_v1" && extra.p_include_catalog === true && result.error?.code === "PGRST202") {
-      return this.rpc(context, name, {});
+      return this.rpc(context, name, extra.p_include_closed_orders ? { p_include_catalog: true } : {});
     }
     if (result.error) this.remoteError(result.error, mutation);
     await this.verify(context, mutation);
@@ -88,7 +105,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   }
   async read(input: InventoryScope): Promise<InventorySnapshot> {
     const context = await this.context({ ...input });
-    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true });
+    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true });
     try { return parseInventoryFieldSnapshot(result, context); }
     catch { throw new InventoryCloudError("unavailable", "물품 원장의 응답 형식을 확인하지 못했습니다. 빈 재고로 표시하지 않습니다."); }
   }

@@ -274,7 +274,7 @@ async function mockInventory(page: Page) {
       const state = data.get(projectId)!;
       if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -326,7 +326,8 @@ async function mockInventory(page: Page) {
           ? ok(route, { ...bound, kind: "recipient", recipient })
           : error(route, "22023", 400);
       }
-      expect(path).toBe("/rest/v1/rpc/portal_inventory_command_v1");
+      const reorder = body.p_command?.type === "saveReorderIntent";
+      expect(path).toBe(reorder ? "/rest/v1/rpc/portal_inventory_field_command_v1" : "/rest/v1/rpc/portal_inventory_command_v1");
       expect(body).toEqual({
         p_project_id: projectId,
         p_expected_actor_id: actorId,
@@ -347,7 +348,18 @@ async function mockInventory(page: Page) {
       let entity: InventoryReceipt["entity"],
         id: string,
         revision = 1;
-      if (command.type === "receive") {
+      if (command.type === "saveReorderIntent") {
+        if (!state.reorderIntents) throw new Error("Reorder extension was not enabled for this fixture");
+        const previous = state.reorderIntents.find(row => row.itemId === command.id);
+        if ((previous?.revision ?? 0) !== command.expectedRevision) return error(route, "40001", 409);
+        id = command.id;
+        entity = "reorderIntent";
+        revision = command.expectedRevision + 1;
+        state.reorderIntents = [
+          ...state.reorderIntents.filter(row => row.itemId !== id),
+          { itemId: id, status: command.status, note: command.note, actorId, at, revision },
+        ];
+      } else if (command.type === "receive") {
         entity = "purchase";
         id = command.id;
         expect(state.transactions.some((row) => row.record.id === id)).toBe(
@@ -486,7 +498,8 @@ async function mockInventory(page: Page) {
         expect(stock(state)).toBeGreaterThanOrEqual(0);
       } else throw new Error(`Unexpected inventory command: ${command.type}`);
       state.revision++;
-      state.events.push({
+      // The inventory read RPC projects only core item, purchase, movement and recipient audit events.
+      if (entity !== "reorderIntent") state.events.push({
         requestId,
         entity,
         id,
@@ -1033,11 +1046,12 @@ for (const mobile of [false, true]) {
     expect(downloads).toHaveLength(2);
     expect(api.attempts).toHaveLength(1);
     await page.locator("#si-tab-history").click();
-    const history = page
-      .locator(".si-transaction")
-      .filter({ hasText: "SYNTHETIC_REVIEW_VENDOR" });
-    await expect(history).toContainText("단가 미기재");
-    await history
+    const history = page.getByRole("row").filter({ hasText: "SYNTHETIC_REVIEW_VENDOR" });
+    await page.getByLabel("입출고 전표 찾기").fill("SYNTHETIC_REVIEW_VENDOR");
+    await history.getByRole("button", { name: "전표 보기" }).click();
+    const detail = page.getByRole("dialog", { name: "입출고 전표 상세" });
+    await expect(detail).toContainText("단가 미기재");
+    await detail
       .getByRole("button", { name: "수량 수정", exact: true })
       .click();
     await page.getByLabel("수정 수량", { exact: true }).fill("6");
@@ -1058,17 +1072,22 @@ for (const mobile of [false, true]) {
     });
     await expectStock(page, "SYNTHETIC_REVIEWED_RECEIPT", 6);
     await page.locator("#si-tab-history").click();
-    await history
-      .getByRole("button", { name: "입고 건 전체 취소·원복", exact: true })
-      .click();
+    await history.getByRole("button", { name: "전표 보기" }).click();
+    await detail.getByRole("button", { name: "입고 건 전체 취소·원복", exact: true }).click();
+    const cancel = page.getByRole("dialog", { name: "전표 취소 확인" });
+    await expect(cancel.getByRole("button", { name: "취소·원복 확정" })).toBeDisabled();
+    expect(api.attempts).toHaveLength(2);
+    await cancel.getByRole("textbox", { name: "취소 사유" }).fill("SYNTHETIC_REVERSE_RECEIPT");
+    await cancel.getByRole("button", { name: "취소·원복 확정" }).click();
+    await expect(detail).toContainText("취소됨");
+    await expect(detail.getByRole("button", { name: "수량 수정", exact: true })).toBeDisabled();
+    await page.keyboard.press("Escape");
     await expect(history).toContainText("취소됨");
     await expect(history).toContainText("버전 3");
-    await expect(
-      history.getByRole("button", { name: "수량 수정", exact: true }),
-    ).toBeDisabled();
     expect(api.attempts[2].command).toMatchObject({
       type: "cancel",
       entity: "purchase",
+      reason: "SYNTHETIC_REVERSE_RECEIPT",
       expectedRevision: 2,
     });
     await expectStock(page, "SYNTHETIC_REVIEWED_RECEIPT", 0);
@@ -1103,7 +1122,11 @@ for (const mobile of [false, true]) {
     await manualScan(page, itemBarcode, "item");
     await expect(page.locator(".si-live-stock strong")).toHaveText("5개");
     expect(api.resolves.at(-1)).toEqual({ projectId: projects.first, kind: "item", value: itemBarcode });
-    await page.locator("#si-dispatch-quantity").fill("2");
+    const quantityDialog = page.getByRole("dialog", { name: "불출 수량 확인" });
+    await quantityDialog.getByLabel("배부할 수량").fill("6");
+    await expect(quantityDialog.getByRole("button", { name: "수령인 QR 스캔 →" })).toBeDisabled();
+    await quantityDialog.getByLabel("배부할 수량").fill("2");
+    await expect(quantityDialog).toContainText("배부 후 예상 재고 3 개");
     await page
       .getByRole("button", { name: "수령인 QR 스캔 →", exact: true })
       .click();
@@ -1191,9 +1214,9 @@ for (const mobile of [false, true]) {
       .toBeGreaterThan(beforeInvalidation);
     await expectStock(page, "SYNTHETIC_PRIVATE_FIRST_ITEM", 7);
     await page.locator("#si-tab-history").click();
-    const canceled = page
-      .locator(".si-transaction")
-      .filter({ hasText: "물품 QR·수령인 QR 확인 배부" });
+    await page.getByRole("combobox", { name: "입출고 구분", exact: true }).selectOption("voided");
+    await page.getByLabel("입출고 전표 찾기", { exact: true }).fill("물품 QR·수령인 QR 확인 배부");
+    const canceled = page.locator(".si-journal-row");
     await expect(canceled).toContainText("취소됨");
     await expect(canceled).toContainText("버전 2");
     expectNoUnexpected(api);
@@ -1315,6 +1338,123 @@ for (const mobile of [false, true]) {
       true,
     );
     expect(api.attempts).toEqual([]);
+    expectNoUnexpected(api);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`order through partial receipt and QR issue keeps stock, outstanding quantities and read-only access separate (${width}px)`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width, height: 950 });
+    const api = await mockInventory(page);
+    const state = api.data.get(projects.first)!;
+    state.groups = [];
+    state.quarterlyAudits = [];
+    state.itemRegistrations = [{ itemId, registeredAt: at }];
+    state.itemNumbers = [{ itemId, serial: 11, productCode: "26110011" }];
+    state.reorderIntents = [];
+    const item = state.operations.items[0];
+    const name = item.data.name;
+    const vendor = "SYNTHETIC_ORDER_SUPPLIER";
+    await openInventory(page, false);
+    const orders = page.getByRole("tab", { name: "발주 관리", exact: true });
+    await page.getByRole("button", { name: "업무 흐름도", exact: true }).click();
+    const flowMap = page.getByRole("dialog", { name: "구매·물품 업무 흐름도" });
+    await expect(flowMap.locator("ol strong")).toHaveText(["발주", "입고 검수", "재고 등록·라벨", "불출", "입출고 이력"]);
+    await flowMap.getByRole("button", { name: /^발주/ }).click();
+    await expect(orders).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "발주 등록", exact: true }).click();
+    const form = page.getByRole("dialog", { name: "발주 등록", exact: true });
+    await form.getByRole("combobox", { name: "물품", exact: true }).selectOption(itemId);
+    await form.getByLabel("거래처", { exact: true }).fill(vendor);
+    await form.getByLabel("발주 수량", { exact: true }).fill("10");
+    await form.getByRole("button", { name: "발주 저장", exact: true }).click();
+    const row = page.locator(".si-purchase-orders").getByRole("row").filter({ hasText: vendor });
+    await expect(row).toContainText(name);
+    expect(stock(state)).toBe(5);
+    expect(api.attempts.map(write => write.command.type)).toEqual(["saveReorderIntent"]);
+
+    await row.getByRole("button", { name: "입고 검수", exact: true }).click();
+    const receipt = page.getByRole("dialog", { name: "발주 입고 검수", exact: true });
+    await expect(page.locator("#si-tab-orders")).toHaveAttribute("aria-selected", "true");
+    const delivered = receipt.getByLabel("실수령 수량", { exact: true });
+    const receive = receipt.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
+    await expect(delivered).toHaveValue("10");
+    await expect(receive).toBeDisabled();
+    await delivered.fill("11");
+    await expect(receipt.getByRole("alert")).toContainText("발주 잔량을 초과");
+    await expect(receive).toBeDisabled();
+    await delivered.fill("6");
+    await receipt.getByLabel("구매 단가", { exact: true }).fill("1200");
+    await receipt.getByLabel("증빙번호", { exact: true }).fill("SYNTHETIC-DELIVERY");
+    await receipt.locator("#oi-purchase-confirm").check();
+    if (width === 390) {
+      api.loseNextResponse();
+      await receive.click();
+      const retry = page.locator(".si-gate").getByRole("button", { name: "같은 요청 결과 다시 확인", exact: true });
+      await expect(retry).toBeVisible();
+      expect(api.attempts).toHaveLength(2);
+      expect(stock(state)).toBe(5);
+      await retry.click();
+      await expect(delivered).toHaveValue("6");
+      await expect(retry).toHaveCount(0);
+      expect(api.attempts[2]).toEqual(api.attempts[1]);
+      expect(stock(state)).toBe(5);
+      await expect(receipt.getByLabel("구매 단가", { exact: true })).toHaveValue("1200");
+      await expect(receipt.getByLabel("증빙번호", { exact: true })).toHaveValue("SYNTHETIC-DELIVERY");
+      await receipt.locator("#oi-purchase-confirm").check();
+    }
+    const labels = page.waitForEvent("download");
+    await receive.click();
+    await expectInventorySheets(await downloadedBytes(await labels), [{ kind: "rack", items: 1 }]);
+    await expect(receipt).toHaveCount(0);
+    await expect(orders).toHaveAttribute("aria-selected", "true");
+    expect(stock(state)).toBe(11);
+    const receipts = api.attempts.filter(write => write.command.type === "receive");
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0].command).toMatchObject({
+      type: "receive", vendor, reference: "SYNTHETIC-DELIVERY",
+      lines: [{ itemId, item: null, quantity: 6, unitPrice: 1200 }],
+    });
+    await row.getByRole("button", { name: "입고 검수", exact: true }).click();
+    await expect(receipt.getByLabel("실수령 수량", { exact: true })).toHaveValue("4");
+    await receipt.press("Escape");
+    await expect(receipt).toHaveCount(0);
+
+    await page.locator("#si-tab-scan").click();
+    await manualScan(page, itemQr(), "item");
+    await expect(page.locator(".si-live-stock strong")).toHaveText("11개");
+    await page.locator("#si-dispatch-quantity").fill("2");
+    await page.getByRole("button", { name: /수령인 QR 스캔/ }).click();
+    await manualScan(page, recipientQr(), "recipient");
+    await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
+    expect(stock(state)).toBe(9);
+    await page.locator("#si-tab-history").click();
+    await expect(page.locator("#si-panel-history")).toContainText(vendor);
+    await expect(page.locator("#si-panel-history")).toContainText(name);
+
+    state.permissions = { read: true, write: false, recipients: false };
+    state.recipients = [];
+    for (const learner of state.operations.learners) {
+      learner.data.name = "수령인";
+      learner.data.institutionNumber = "";
+    }
+    await page.locator("#oi-refresh").click();
+    await orders.click();
+    await expect(row).toContainText(vendor);
+    await expect(page.getByRole("button", { name: "발주 등록", exact: true })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "입고 검수", exact: true })).toHaveCount(0);
+    await row.getByRole("button", { name: "상세", exact: true }).click();
+    const detail = page.getByRole("dialog", { name: "발주 상세", exact: true });
+    await expect(detail).toContainText(name);
+    await expect(detail.getByRole("button", { name: "입고 검수", exact: true })).toHaveCount(0);
+    expect(api.attempts[1].command).toMatchObject({
+      type: "saveReorderIntent", id: itemId, status: "ordered", expectedRevision: 1,
+      note: expect.stringMatching(/^HEDU-PO!1 /),
+    });
+    const confirmed = [...new Map(api.attempts.map(write => [write.requestId, write.command])).values()];
+    expect(confirmed.map(command => command.type)).toEqual(["saveReorderIntent", "saveReorderIntent", "receive", "dispatch"]);
+    expect(api.attempts).toHaveLength(width === 390 ? 5 : 4);
     expectNoUnexpected(api);
   });
 }

@@ -59,7 +59,7 @@ export function InventoryFieldPanel({ workspace: w }: { workspace: SmartInventor
   const f = w.ui.field, s = w.snapshot(), locked = w.locked() || !w.canWrite();
   if (!f.panel || !s) return null;
   if (f.panel === "inspect") return <section className="si-editor si-field-panel" aria-label="실물 재고검수">
-    <div className="si-panel-heading"><div><p className="si-eyebrow">실물 확인</p><h3>재고검수</h3><p>실제로 있는 물품을 스캔하면 검수일만 기록합니다. 장부 수량과 입출고 기록은 바꾸지 않습니다.</p></div><button type="button" disabled={locked} onClick={() => w.closeFieldPanel()}>검수 닫기</button></div>
+    <p>실물의 QR·바코드를 스캔해 마지막 검수일을 기록하세요. 수량 차이는 분기별 재고파악에서 확인합니다.</p>
     <FieldCamera w={w} mode="inspect" /><CodeInput w={w} mode="inspect" />
     <div className="si-check-summary"><strong>이번에 확인한 품목 {f.checked.length}종</strong><span>스캔 횟수는 물리적인 물품 개수가 아닙니다.</span></div>
     {!!f.checked.length && <ul className="si-inspection-list">{f.checked.map(row => <li key={row.itemId}><strong>{row.name}</strong><span>검수일 {inspectionDate(row.checkedAt)}</span></li>)}</ul>}
@@ -68,7 +68,7 @@ export function InventoryFieldPanel({ workspace: w }: { workspace: SmartInventor
   const d = f.label, labels = (s.labels ?? []).filter(row => row.itemId === d.itemId);
   const selected = labels.find(row => row.id === d.id);
   return <section className="si-editor si-field-panel" aria-label="상품 라벨 추가·수정">
-    <div className="si-panel-heading"><div><p className="si-eyebrow">같은 물품에 여러 코드 연결</p><h3>라벨 추가/수정</h3><p>상품을 선택한 뒤 QR 또는 바코드를 추가하세요. 기존 코드 교체는 이전 코드를 사용 중지하고 이력을 남깁니다.</p></div><button type="button" disabled={locked} onClick={() => w.closeFieldPanel()}>라벨 닫기</button></div>
+    <p>물품을 선택하고 QR·바코드를 연결하세요. 기존 코드를 교체하면 이전 코드는 사용 중지됩니다.</p>
     <fieldset disabled={locked}><div className="si-form-grid">
       <Field label="라벨을 연결할 상품"><select id="si-label-item" value={d.itemId} onChange={event => w.selectLabelItem(event.target.value)}><option value="">상품 선택</option>{s.operations.items.filter(item => item.data.active).map(item => <option key={item.id} value={item.id}>{item.data.name} · {item.data.spec || "규격 미기재"}</option>)}</select></Field>
       <Field label="수정할 라벨"><select id="si-label-existing" value={selected ? d.id : ""} onChange={event => w.selectSavedLabel(event.target.value)}><option value="">＋ 새 라벨 추가</option>{labels.map(row => <option key={row.id} value={row.id}>{row.kind === "qr" ? "QR" : "바코드"} · {row.active ? "사용 중" : "사용 중지"} · {row.value}</option>)}</select></Field>
