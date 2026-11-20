@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { verifyOrderReceipts } from "./inventory-order-receipts-postgres.mjs";
 
 if (process.env.HWASUN_INVENTORY_PG_TEST !== "1") throw new Error("Explicit synthetic-only HWASUN_INVENTORY_PG_TEST=1 is required");
 const container = "hwasun-inventory-pg", taskLabel = "smart-inventory-qr";
@@ -34,7 +35,7 @@ async function run(sql, db = database, user = "postgres") {
 }
 const q = value => "'" + value.replaceAll("'", "''") + "'";
 const auth = (actor = owner, app = "inventory-fixture") => `set role authenticated;select set_config('request.jwt.claim.sub',${q(actor)},false);set application_name=${q(app)};`;
-const rpc = (name, command, request = randomUUID(), actor = owner) => `select public.${name}('${project}','${actor}','${request}',${q(JSON.stringify(command))}::jsonb);`;
+const rpc = (name, command, request = randomUUID(), actor = owner, projectId = project) => `select public.${name}('${projectId}','${actor}','${request}',${q(JSON.stringify(command))}::jsonb);`;
 const inventorySQL = (command, request = randomUUID(), actor = owner) => rpc("portal_inventory_command_v1", command, request, actor);
 const fieldSQL = (command, request = randomUUID(), actor = owner) => rpc("portal_inventory_field_command_v1", command, request, actor);
 async function executeField(command,request=randomUUID(),actor=owner){return json(await run(auth(actor)+fieldSQL(command,request,actor)));}
@@ -105,6 +106,8 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   assert.equal(await run(`select has_schema_privilege('${executor}','auth','usage')`),"f");
   assert.equal(await run(`select has_column_privilege('${executor}','auth.users','encrypted_password','select')`),"f");
   await run(`insert into auth.users(id,email,email_confirmed_at) values('${owner}','synthetic-owner@example.invalid',statement_timestamp()),('${manager}','synthetic-manager@example.invalid',statement_timestamp()),('${viewer}','synthetic-viewer@example.invalid',statement_timestamp());insert into public.portal_projects values('${project}','SYNTHETIC_INVENTORY_PROJECT');insert into public.portal_memberships values('${project}','${owner}','coordinator');insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values('${project}','${owner}',true,'${owner}');insert into public.portal_access_accounts(project_id,user_id,name,kind,status,instructor_id,permissions,revision,updated_by) values('${project}','${manager}','SYNTHETIC_INVENTORY_MANAGER','staff','active',null,jsonb_set(jsonb_set(portal_private.access_none(),'{inventory}','{"read":true,"write":true,"delete":false}'),'{learners,read}','true'),1,'${owner}');`);
+  const secondProject=randomUUID();
+  await run(`insert into public.portal_projects values('${secondProject}','SYNTHETIC_SECOND_WAREHOUSE');insert into public.portal_memberships values('${secondProject}','${owner}','coordinator');insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values('${secondProject}','${owner}',true,'${owner}');`);
   // Read-only compatibility fixture from independently applied operator PR SQL.
   for(const name of ["operator_appointments","operator_leave_actor_compatibility"]){
    const canonical=readdirSync(new URL("../supabase/migrations/",import.meta.url)).filter(n=>n.endsWith(`_${name}.sql`));
@@ -121,6 +124,8 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   const numbering=migration("inventory_item_numbers_reorders");
   context.diagnostic("Inventory product numbers and reorders migration SHA256: "+createHash("sha256").update(numbering).digest("hex"));
   await run(numbering,database,runner);
+  await run(migration("inventory_order_receipt_guard"),database,runner);
+  await run(migration("inventory_order_closures"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -237,6 +242,15 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await race(reorder,{...reorder,status:"hold"},{field:true,error:"40001"});
   assert.equal((await catalog()).reorderIntents.find(row=>row.itemId===numA).status,"planned");
   assert.equal(await currentStock(numA),1);
+
+  const otherProjectSQL=command=>auth()+rpc("portal_inventory_command_v1",command,randomUUID(),owner,secondProject);
+  const orderCatalog=async()=>json(await run(auth()+`select public.portal_inventory_field_read_v1('${project}','${owner}',true,true);`));
+  await verifyOrderReceipts({item, execute, executeField, race, currentStock, catalog:orderCatalog,
+    rejectField: (command,state)=>rejects(auth()+fieldSQL(command),state),
+    reject: (command,state)=>rejects(auth()+inventorySQL(command),state),
+    rejectLegacy: (command,state)=>rejects(auth()+opsSQL(command),state),
+    otherProjectExecute: command=>run(otherProjectSQL(command)),
+    otherProjectReject: (command,state)=>rejects(otherProjectSQL(command),state)});
 
   // Authorization is rechecked after waiting for a concurrent account revoke.
   const revoker=psql(undefined),app="inventory-revoked-"+suffix;

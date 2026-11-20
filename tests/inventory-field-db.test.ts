@@ -125,6 +125,11 @@ beforeAll(async()=>{
   const numberingMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_item_numbers_reorders.sql"));
   expect(numberingMigration).toHaveLength(1);
   await db.exec(readFileSync(`supabase/migrations/${numberingMigration[0]}`, "utf8"));
+  for (const suffix of ["inventory_order_receipt_guard", "inventory_order_closures"]) {
+    const paths = readdirSync("supabase/migrations").filter(name => name.endsWith("_" + suffix + ".sql"));
+    expect(paths).toHaveLength(1);
+    await db.exec(readFileSync(`supabase/migrations/${paths[0]}`, "utf8"));
+  }
   await db.exec("reset role");
 },30000);
 afterAll(async()=>{await db?.close();});
@@ -479,4 +484,44 @@ it("shares a write-authorized reorder decision by item revision, preserves stock
   expect(final.operations.movements).toEqual(start.operations.movements);
   expect(final.itemNumbers.find(row=>row.itemId===itemId)).toEqual(start.itemNumbers.find(row=>row.itemId===itemId));
   expect((await catalog(owner,other)).reorderIntents).toEqual([]);
+});
+
+it("atomically archives unreceived terms and preserves the closed order across its successor", async () => {
+  const orderId = randomUUID(), itemId = randomUUID(), anotherItem = randomUUID();
+  await baseSave("item", itemId, item({ name: "합성 포장물" }));
+  await baseSave("item", anotherItem, item({ name: "합성 용기" }));
+  const terms = { id: orderId, itemId, vendor: "합성 거래처", orderedOn: "2026-11-20", dueOn: "", quantity: 3, memo: "합성 발주" };
+  const encode = (data: typeof terms) => "HEDU-PO/1 " + JSON.stringify(data);
+  const save = (expectedRevision: number, note: string, status = "ordered", id = itemId) =>
+    ({ type: "saveReorderIntent", id, expectedRevision, note, status });
+  const archive = (receivedQuantity: number) => "HEDU-POX1 " + JSON.stringify({ id: orderId, reason: "공급 중단", receivedQuantity });
+  const closures = async (user = owner, pid = project) => (await actor<{result: InventorySnapshot}>(user,
+    "select public.portal_inventory_field_read_v1($1::uuid,$2::uuid,true,true) result", [pid,user])).rows[0].result;
+  await field(save(0, encode(terms)));
+  await expect(field(save(0,encode({ ...terms, itemId: anotherItem }),"ordered",anotherItem))).rejects.toThrow();
+  const successor = encode({ ...terms, id: randomUUID() });
+  await expect(field(save(1,successor))).rejects.toThrow();
+  await expect(field(save(1,"다른 업무 메모","hold"))).rejects.toThrow();
+  await expect(field(save(1,archive(1),"hold"))).rejects.toThrow();
+  await expect(field(save(1,archive(0),"hold"),readonly)).rejects.toThrow();
+  expect((await closures()).closedOrders).toEqual([]);
+  const request = randomUUID(), close = save(1,archive(0),"hold");
+  const receipt = await field(close,staff,request);
+  expect(await field(close,staff,request)).toEqual(receipt);
+  await expect(field(close)).rejects.toThrow();
+  await expect(field(save(2,encode(terms)))).rejects.toThrow();
+  await field(save(2,successor));
+  const result = await closures(readonly);
+  const parsed = parseInventoryFieldSnapshot(result,{userId:readonly,projectId:project});
+  const closed = parsed.closedOrders!.find(row => row.orderId===orderId)!;
+  expect(closed).toMatchObject({itemId,orderNote:encode(terms),reason:"공급 중단",actorId:staff,receivedQuantity:0});
+  expect(Number.isFinite(Date.parse(closed.closedAt))).toBe(true);
+  expect(result.reorderIntents?.find(row=>row.itemId===itemId)?.note).toBe(successor);
+  expect(await catalog()).not.toHaveProperty("closedOrders");
+  expect((await closures(owner,other)).closedOrders).toEqual([]);
+  await expect(closures(outsider)).rejects.toThrow();
+  await expect(actor(owner,"select order_id from public.portal_inventory_closed_orders")).rejects.toThrow();
+  for(const bad of [{...closed, itemId:anotherItem}, {...closed, receivedQuantity:3},{...closed,orderId:"wrong"}]) {
+    expect(() => parseInventoryFieldSnapshot({...result,closedOrders:[bad]},{userId:readonly,projectId:project})).toThrow();
+  }
 });

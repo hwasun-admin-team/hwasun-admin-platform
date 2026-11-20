@@ -1,0 +1,43 @@
+.smart-inventory .si-label-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: .35rem;
+  margin: .75rem 0 1rem;
+  padding: .35rem;
+  list-style: none;
+  background: #eaf3ef;
+  border-radius: .65rem;
+}
+.smart-inventory .si-label-steps li { flex: 1 1 9rem; }
+.smart-inventory .si-label-steps button {
+  width: 100%;
+  justify-content: flex-start;
+  background: transparent;
+  border-color: transparent;
+  color: var(--si-green);
+}
+.smart-inventory .si-label-steps button:enabled:hover { background: white; }
+.smart-inventory .si-label-steps b {
+  display: grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 50%;
+  background: #d7e9de;
+  font-variant-numeric: tabular-nums;
+}
+.smart-inventory .si-label-steps span { font-size: .85rem; }
+.smart-inventory .si-label-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem .8rem;
+}
+.smart-inventory .si-label-selection span,
+.smart-inventory .si-label-review small {
+  display: block;
+  color: var(--si-muted);
+  font-size: .85rem;
+}
+.smart-inventory .si-label-review table { min-width: 30rem; }
