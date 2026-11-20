@@ -225,8 +225,8 @@ test("reviewed worksheet preserves its original evidence and freezes one uncerta
   await expect(bodyField(page, "물품명")).toHaveValue("SYNTHETIC_CSV_ITEM");
   await page.locator(".si-receipt-toggle").click();
   await page.getByRole("combobox", { name: "등록 물품 연결", exact: true }).selectOption(result.labels[0][0].itemId);
-  await expect(page.locator(".si-sheet-linked-name")).toHaveText("SYNTHETIC_XLSX_ITEM");
-  await expect(page.locator(".si-sheet-spec")).toHaveText("A4");
+  await expect(page.locator('[data-field="name"] .si-sheet-linked-name')).toHaveText("SYNTHETIC_XLSX_ITEM");
+  await expect(page.locator('.si-receipt-summary-row [data-field="spec"]')).toHaveText("A4");
   await expect(page.locator(".si-receipt-line input[id$='-spec']")).toHaveCount(0);
 });
 

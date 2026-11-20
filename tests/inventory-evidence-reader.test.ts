@@ -84,7 +84,7 @@ test("a recognized retail grid keeps numbered two-line products, orphan quantiti
   expect(result.sourceTables?.[0].headerRow).toBe(1);
   expect(result.sourceTables?.[0].rows.some(row => row.cells.includes("7300000000101"))).toBe(true);
   expect(result.lines).toHaveLength(2);
-  expect(result.lines[0]).toMatchObject({ name: "합성 연필", spec: "12개", quantity: 2, evidence: { productCode: "7300000000101", source: { page: 1 } } });
+  expect(result.lines[0]).toMatchObject({ name: "합성 연필 12개입", spec: "12개", quantity: 2, evidence: { productCode: "7300000000101", source: { page: 1 } } });
   expect(result.lines[1]).toMatchObject({ name: "", unitPrice: 200, quantity: 3, evidence: { lineAmount: 600 } });
   expect(result.ocrReview?.join(" ")).toContain("이름을 원본에서");
 });
