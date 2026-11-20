@@ -17,7 +17,7 @@ type Props<T extends ReceiptRow> = {
   locked: boolean;
   onEdit: (key: string, field: EditableField, value: string) => void;
   onFinishIdentity: (key: string) => void;
-  onUnlink: (key: string) => void;
+  onUnlink?: (key: string) => void;
   numberFor?: (line: T) => { serial: number; productCode: string } | undefined;
   onScanCell?: (key: string, field: InventoryScanField) => void;
   scanDisabledReason?: string;
@@ -139,7 +139,7 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
               })}
             </tr>
             {expanded && <tr className="si-receipt-expanded-row"><td colSpan={columns.length} id={prefix + "panel"}>
-              {line.itemId && !locked && <button type="button" onClick={() => {
+              {line.itemId && !locked && onUnlink && <button type="button" onClick={() => {
                 onUnlink(line.key);
                 requestAnimationFrame(() => document.getElementById(prefix + "name")?.focus());
               }}>연결 해제 후 품명 수정</button>}

@@ -92,6 +92,20 @@ export function inventoryPackageConflict(name: string, spec: string): boolean {
   });
 }
 
+/** Package measures may move between the product title and specification.
+ * Keep specification options (paper size, colour, model) in the comparison too. */
+export function inventoryPackSpecKey(name: string, spec: string): string {
+  const printedSpec = spec.normalize("NFKC");
+  const specTokens = packageTokens(printedSpec);
+  const measures = [...packageTokens(name.normalize("NFKC")), ...specTokens]
+    .map(token => token.dimension + "=" + token.size);
+  let options = printedSpec;
+  for (const { start, end } of specTokens.slice().reverse()) {
+    options = options.slice(0, start) + options.slice(end);
+  }
+  return JSON.stringify([comparison(options), [...new Set(measures)].sort()]);
+}
+
 /** Keep a printed purchase size in the inventory name while preserving the
  * original specification for review. Applying this to a reviewed import is idempotent. */
 export function inventoryPackageName(name: string, spec = ""): string {

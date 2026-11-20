@@ -10,6 +10,57 @@ const modes = [
 for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mode.name}`, () => {
   test.use({ viewport: mode.viewport });
 
+  test("stock dashboard counts active item types and opens matching stock without writes", async ({ page }) => {
+    const fixture = await mockInventoryReview(page, false);
+    const snapshot = fixture.data.get(projects.first)!;
+    snapshot.operations.items[0].data.minimumQuantity = 6;
+    snapshot.operations.items[1].data.unit = "상자";
+    const archived = structuredClone(snapshot.operations.items[2]);
+    archived.id = "81000000-0000-4000-8000-000000000004";
+    archived.data = { ...archived.data, name: "합성 보관 종료", active: false };
+    snapshot.operations.items.push(archived);
+    snapshot.itemRegistrations.push({ itemId: archived.id, registeredAt: null });
+    snapshot.itemNumbers.push({ itemId: archived.id, serial: 44, productCode: "26110044" });
+    snapshot.itemMetadata.push({ itemId: archived.id, category: "" });
+
+    await openInventoryReview(page);
+    const stock = page.locator(".si-stock-browser");
+    const dashboard = stock.getByRole("group", { name: "재고 요약 · 사용 중인 물품 기준" });
+    const rows = stock.locator(".si-stock-item > summary");
+    await expect(dashboard.locator("button strong")).toHaveText(["3종", "1종", "1종", "1종"]);
+    await dashboard.getByRole("button", { name: /잔량 부족/ }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText(reviewNames[0]);
+    await dashboard.getByRole("button", { name: /품절/ }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText(reviewNames[2]);
+    await dashboard.getByRole("button", { name: /위치 미지정/ }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("기타 위치");
+
+    const locationsButton = stock.getByRole("button", { name: "보관 위치 요약" });
+    await locationsButton.click();
+    const locations = page.getByRole("dialog", { name: "보관 위치별 재고 요약" });
+    const shelf = locations.getByRole("row", { name: /합성 선반 A/ });
+    await expect(shelf.getByRole("cell")).toHaveText(["2종", "0종", "1종"]);
+    await page.keyboard.press("Escape");
+    await expect(locations).toHaveCount(0);
+    await expect(locationsButton).toBeFocused();
+    await locationsButton.click();
+    await locations.getByRole("button", { name: "합성 선반 A 물품 보기" }).click();
+    await expect(locations).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    await expect(stock.locator(".si-stock-applied")).toContainText("합성 선반 A");
+    await stock.getByRole("button", { name: "조건 해제" }).click();
+    await expect(rows).toHaveCount(3);
+    await stock.getByRole("checkbox", { name: "보관 이력 포함" }).check();
+    await expect(rows).toHaveCount(4);
+    await expect(dashboard.locator("button strong")).toHaveText(["3종", "1종", "1종", "1종"]);
+    await expect(stock.getByRole("button", { name: "페이지 수정" })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(fixture.attempts).toHaveLength(0);
+  });
+
   test("selects multiple actual rows and moves only their locations", async ({ page }) => {
     const fixture = await mockInventoryReview(page); await openInventoryReview(page);
     const stock = page.locator(".si-stock-browser");

@@ -20,7 +20,7 @@ function fixture() {
 
 it("verifies actor before and after scoped RPCs and accepts only their complete contracts", async () => {
   const f = fixture(); expect(await f.repository.read(scope)).toEqual({ ...snapshot(), labels: [], inspections: [] }); expect(f.getUser).toHaveBeenCalledTimes(2);
-  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
+  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true });
   expect(await f.repository.command(scope, requestId, command())).toEqual(receipt());
   expect(await f.repository.resolve(scope, "item", itemId)).toEqual(itemResolution());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_resolve_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_kind: "item", p_value: itemId });
@@ -84,8 +84,10 @@ it("cancels subscriptions on actor change, disposal and a stop during authentica
 it("uses the old read only when the catalog overload is missing and binds catalog writes to field receipts", async () => {
   const f = fixture();
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   expect(await f.repository.read(scope)).not.toHaveProperty("groups");
-  expect(f.rpc).toHaveBeenNthCalledWith(2, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
+  expect(f.rpc).toHaveBeenNthCalledWith(2, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(3, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
   f.rpc.mockClear();
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
   await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });
@@ -95,4 +97,21 @@ it("uses the old read only when the catalog overload is missing and binds catalo
   expect(await f.repository.command(scope, requestId, create)).toMatchObject({ id: itemId, entity: "group" });
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_command_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId, p_command: create });
   f.repository.dispose();
+});
+
+it.each([
+  ["23514", "inventory order receipt exceeds ordered quantity", "invalid", "발주 잔량을 초과"],
+  ["23514", "inventory order packaging or unit mismatch", "invalid", "포장 규격"],
+  ["40001", "inventory order is not current and sealed", "conflict", "발주 상태가 변경"],
+  ["40001", "order receipt balance changed", "conflict", "최신 잔량"],
+  ["40001", "close the outstanding order first", "conflict", "잔량을 종결한 뒤 새 발주"],
+  ["40001", "order no longer current", "conflict", "현재 발주"],
+  ["40001", "inventory order receipt exceeds ordered quantity", "conflict", "다른 작업자"],
+  ["23514", "inventory order receipt exceeds ordered quantity: PRIVATE", "invalid", "입력값·재고"],
+])("renders a safe inventory order message for %s %s", async (code, message, expectedCode, expectedText) => {
+  const f = fixture();
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code, message } });
+  await expect(f.repository.command(scope, requestId, command())).rejects.toMatchObject({
+    code: expectedCode, mayHaveCommitted: false, message: expect.stringContaining(expectedText),
+  });
 });

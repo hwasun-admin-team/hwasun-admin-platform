@@ -153,6 +153,33 @@ test("reviewed intake waits for atomic acknowledgement and keeps committed label
   await expect.poll(numbers).toEqual([[43, "TEST-000043"]]);
 });
 
+test("label review keeps selected items across filters and issues the matching PDF without changing stock", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-items").click();
+  const review = page.getByRole("button", { name: /출력 대상 확인/ });
+  await expect(review).toBeDisabled();
+  await page.getByRole("button", { name: "검색 결과 모두 선택" }).click();
+  await page.locator("#oi-search").fill("다른 물품");
+  await review.click();
+  const dialog = page.getByRole("dialog", { name: "라벨 출력 대상 확인" });
+  const row = dialog.getByRole("row").filter({ hasText: "SYNTHETIC_용지" });
+  await expect(row).toContainText("41");
+  await expect(row).toContainText("10 권");
+  await dialog.locator("#oi-print").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.pdfs.length)).toBe(1);
+  const result = await page.evaluate(() => {
+    const h = (window as unknown as HarnessWindow).inventoryHarness;
+    return { ids: h.pdfs[0].map(label => label.itemId), writes: h.calls.length };
+  });
+  expect(result).toEqual({ ids: [item], writes: 0 });
+  await row.getByRole("button", { name: /출력에서 제외/ }).click();
+  await expect(dialog.locator("#oi-print")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("#oi-search")).toBeFocused();
+  await expect(review).toBeDisabled();
+});
+
 test("product sheets are optional and a new institution starts with rack-only printing", async ({ page }) => {
   await setup(page);
   await page.locator("#si-tab-items").click();

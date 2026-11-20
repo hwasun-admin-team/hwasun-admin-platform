@@ -65,6 +65,7 @@ export const inventoryProductLabelLayout = {
   fontSizesPt: [8.5, 11, 8.5, 8.5, 8.5, 8.5], headingGapMm: 1.2, cellGapMm: 1,
   footerHeightMm: 4.5, footerBottomMm: 1,
 } as const;
+export const maxInventoryPrintItems = 100;
 export const rackLabelsPerPage = inventoryQrTablePageCapacity();
 export const productLabelsPerPage = inventoryProductLabelLayout.columns * inventoryProductLabelLayout.rows;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -533,7 +534,7 @@ export async function generateInventoryLabelsPDF(inputs: readonly InventoryLabel
     if (!Array.isArray(inputs) || inputs.length || options.layout === "detail") throw new Error("빈 양식은 물품을 선택하지 않고 스피드랙 또는 제품 부착용으로 출력하세요.");
     return compactLabelsPDF([], { ...options, layout: options.layout ?? "rack" });
   }
-  if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 100) throw new Error("물품 라벨은 한 번에 1~100개까지 만들 수 있습니다.");
+  if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > maxInventoryPrintItems) throw new Error(`물품 라벨은 한 번에 1~${maxInventoryPrintItems}개까지 만들 수 있습니다.`);
   if (options.layout && options.layout !== "detail") return compactLabelsPDF(inputs, options);
   const items = inputs.map(validateItem), { pdf, font } = await createPdf(options);
   for (const item of items) {

@@ -2,6 +2,8 @@ import { opsDate, opsUUID, parseOpsData, parseOpsSnapshot } from "./operations-m
 import type { OpsEntity, OpsRecord } from "./operations-types";
 import type { InventoryCodeResolve, InventoryFieldSnapshot, InventoryInspection, InventoryItemLabel, InventoryLabelKind } from "./inventory-field-types";
 import { parseInventoryCategory } from "./inventory-stock-model";
+import { readInventoryOrder } from "./inventory-orders";
+import type { InventoryClosedOrder } from "./smart-inventory-types";
 import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
 import { inventoryContractVersion, type InventoryAuditEvent, type InventoryCommand, type InventoryCatalogCommand, type InventoryGroup, type InventoryGroupKind, type InventoryGroupLevel, type InventoryQuarterlyAudit, type InventoryQuarter, type InventoryReorderStatus, type InventoryItemNumber, type InventoryReorderIntent, type InventoryReceipt, type InventoryRecipient, type InventoryResolve, type InventoryScope, type InventorySnapshot, type InventoryTransaction } from "./smart-inventory-types";
 
@@ -151,13 +153,25 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
   const withFields = object(value) && (Object.hasOwn(value, "labels") || Object.hasOwn(value, "inspections"));
   const withCatalog = object(value) && ["groups", "quarterlyAudits", "itemRegistrations"].some(key => Object.hasOwn(value, key));
   const withNumbers = object(value) && ["itemNumbers", "reorderIntents"].some(key => Object.hasOwn(value, key));
-  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withFields ? ["labels", "inspections"] : []), ...(withCatalog ? ["groups", "quarterlyAudits", "itemRegistrations"] : []), ...(withNumbers ? ["itemNumbers", "reorderIntents"] : [])]);
+  const withClosures = object(value) && Object.hasOwn(value, "closedOrders");
+  if (withClosures && !withNumbers) fail("발주 종결 이력과 재주문 원장을 함께 확인하세요.");
+  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withFields ? ["labels", "inspections"] : []), ...(withCatalog ? ["groups", "quarterlyAudits", "itemRegistrations"] : []), ...(withNumbers ? ["itemNumbers", "reorderIntents"] : []), ...(withClosures ? ["closedOrders"] : [])]);
   bound(row, scope);
   if (!integer(row.revision)) fail();
   const permissions = exact(row.permissions, ["read", "write", "recipients"]);
   if (permissions.read !== true || typeof permissions.write !== "boolean" || typeof permissions.recipients !== "boolean") fail();
   const operations = inventoryOperations(row.operations, scope.projectId.toLowerCase(), permissions.recipients);
   const itemIds = new Set(operations.items.map(item => item.id));
+  const closedOrders = withClosures ? array(row.closedOrders, 100000).map((value): InventoryClosedOrder => {
+    const entry = exact(value, ["orderId", "itemId", "orderNote", "reason", "closedAt", "actorId", "receivedQuantity"]);
+    const itemId = uuid(entry.itemId), orderId = uuid(entry.orderId);
+    if (!itemIds.has(itemId) || !text(entry.orderNote, 1000) || !entry.orderNote.startsWith("HEDU-PO/1 ") || entry.orderNote.includes("\n")
+        || !stamp(entry.closedAt) || !text(entry.reason, 500, true)) fail("발주 종결 이력을 확인하세요.");
+    const order = readInventoryOrder(entry.orderNote);
+    if (!order || order.itemId !== itemId || order.id !== orderId || !integer(entry.receivedQuantity, 0, order.quantity - 1)) fail("종결된 발주와 실수령 수량을 확인하세요.");
+    return { orderId, itemId, orderNote: entry.orderNote, reason: entry.reason, closedAt: entry.closedAt, actorId: uuid(entry.actorId), receivedQuantity: entry.receivedQuantity };
+  }) : undefined;
+  if (closedOrders) unique(closedOrders.map(order => order.orderId));
   const itemMetadata = array(row.itemMetadata).map(value => { const item = exact(value, ["itemId", "category"]); const itemId = uuid(item.itemId); if (!itemIds.has(itemId)) fail(); return { itemId, category: category(item.category) }; });
   unique(itemMetadata.map(item => item.itemId));
   const recipients = array(row.recipients).map(recipient);
@@ -206,7 +220,7 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
     });
     unique(inspections.map(inspection => inspection.itemId)); fields = { labels, inspections };
   }
-  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: true, write: permissions.write, recipients: permissions.recipients }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(withCatalog ? parseCatalog(row, itemIds) : {}), ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}) };
+  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: true, write: permissions.write, recipients: permissions.recipients }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(withCatalog ? parseCatalog(row, itemIds) : {}), ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}), ...(closedOrders ? { closedOrders } : {}) };
 }
 
 /** A new client must not mistake a missing migration for an empty label list. */

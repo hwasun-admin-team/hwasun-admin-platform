@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { inspectionDate } from "./inventory-field-workspace";
-import { categoryForSave, inventoryStockRows, parseInventoryCategory, sortStockItems, stockSortOptions, type InventoryCategoryPath, type StockItem, type StockSort } from "./inventory-stock-model";
+import { categoryForSave, inventoryStockBand, inventoryStockRows, parseInventoryCategory, sortStockItems, stockSortOptions, type InventoryCategoryPath, type StockItem, type StockSort } from "./inventory-stock-model";
 import { belongsToCategory, categoryPrefix, emptyCategory, levelLabels, searchMatches, sortGroups, stockCategoryDestinations, stockCategoryTree, stockLocationGroups, type CategoryLevel } from "./inventory-stock-groups";
+import { matchesStockScope, StockDashboard, stockScopeLabels, type StockScope } from "./inventory-stock-dashboard";
+import { inventoryOrderRows } from "./inventory-orders";
 import { StockGroupEditor, type StockGroupEditorTarget, type StockOrganize } from "./inventory-stock-group-editor";
 import type { OpsRecord } from "./operations-types";
 import type { InventorySnapshot } from "./smart-inventory-types";
@@ -33,11 +35,13 @@ type StockActions = {
   canEdit: boolean;
 };
 
-function StockItemRow({ row, onEdit, onRestock, canEdit, select, checked, selectionDisabled, drag }: {
+function StockItemRow({ row, onEdit, onRestock, canEdit, onOrder, openOrder, select, checked, selectionDisabled, drag }: {
   row: StockItem; select?: () => void; checked: boolean; selectionDisabled: boolean; drag?: HTMLAttributes<HTMLElement>;
+  onOrder?: (itemId: string) => void; openOrder: boolean;
 } & StockActions) {
   const { item: { data }, category, stock, latestPurchase } = row;
-  const low = data.active && (stock === 0 || stock < data.minimumQuantity);
+  const band = inventoryStockBand(stock, data.minimumQuantity);
+  const low = data.active && band !== "sufficient";
   const location = data.location.trim() || "기타 위치";
   const registered = row.registeredAt ? registrationDate.format(new Date(row.registeredAt)) : "미확인";
   const detail = [
@@ -56,10 +60,13 @@ function StockItemRow({ row, onEdit, onRestock, canEdit, select, checked, select
     <StockDisclosure className="si-stock-item" summaryProps={drag} onSummaryClick={event => {
       if (select && !selectionDisabled && (event.ctrlKey || event.metaKey)) { event.preventDefault(); select(); }
     }} summary={<>
-      <span className="si-stock-item-name"><small className="si-stock-identifiers">연번 {row.serial ?? "미확인"}</small><strong>{row.displayName}</strong><small>{[data.spec, location].filter(Boolean).join(" · ")}</small></span>
+      <span className="si-stock-item-name"><small className="si-stock-identifiers">연번 {row.serial ?? "미확인"}</small><strong>{row.displayName}</strong><small>{[data.spec, location].filter(Boolean).join(" · ")}</small>
+        {low && onOrder && <button type="button" className="si-stock-order-shortcut" aria-haspopup="dialog" onClick={event => {
+          event.preventDefault(); event.stopPropagation(); onOrder(row.item.id);
+        }}>{openOrder ? "진행 중 발주 보기" : "발주 작성"}</button>}</span>
       <span className="si-stock-item-metric">{formatPrice(latestPurchase?.unitPrice)}<small>등록일 {registered}</small></span>
       <span className={low ? "si-stock-item-qty is-low" : "si-stock-item-qty"}><strong>{stock.toLocaleString("ko-KR")} {data.unit}</strong>
-        {low && <small>{stock === 0 ? "품절" : "최소 재고 미만"}</small>}{!data.active && <small>보관 이력</small>}</span>
+        {low && <small>{band === "out" ? "품절" : "최소 재고 미만"}</small>}{!data.active && <small>보관 이력</small>}</span>
     </>}>
       <div className="si-stock-detail"><dl>{detail.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {data.notes && <p>{data.notes}</p>}
@@ -83,14 +90,18 @@ const views = { category: "분류별", location: "보관 위치별", all: "전�
 type DestinationKind = "category" | "location";
 type Selection = { revision: number; items: Map<string, number> };
 
-export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, onReceive, onOrganize, editing, onEditingChange }: {
+export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, onOrder, onReceive, onOrganize, editing, onEditingChange }: {
   snapshot: InventorySnapshot; onReceive: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
+  onOrder?: (itemId: string) => void;
 } & StockActions) {
   const [search, setSearch] = useState("");
   const [order, setOrder] = useState<StockSort>("registered");
   const [view, setView] = useState<StockView>("category");
   const [includeInactive, setIncludeInactive] = useState(false);
-  const [lowOnly, setLowOnly] = useState(false);
+  const [scope, setScope] = useState<StockScope>("all");
+  const [locationFilter, setLocationFilter] = useState<string | null>(null);
+  const [showLocations, setShowLocations] = useState(false);
+  const scoped = scope !== "all" || locationFilter !== null;
   const [revealed, setRevealed] = useState<{ id: string; kind: DestinationKind; value: string } | null>(null);
   const [editor, setEditor] = useState<StockGroupEditorTarget | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -104,17 +115,20 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, on
   const supported = snapshot.groups != null && snapshot.quarterlyAudits != null;
   const writable = editing && supported && snapshot.permissions.write && canEdit;
   const rows = useMemo(() => inventoryStockRows(snapshot), [snapshot]);
+  const openOrders = useMemo(() => new Set(inventoryOrderRows(snapshot)
+    .filter(row => row.current && row.remaining > 0).map(row => row.order.itemId)), [snapshot]);
   const query = search.trim().toLocaleLowerCase("ko-KR");
   const filtered = useMemo(() => sortStockItems(rows.filter(row => {
     const { data } = row.item;
-    if (!includeInactive && !data.active || lowOnly && (!data.active || (row.stock > 0 && row.stock >= data.minimumQuantity))) return false;
+    if (!includeInactive && !data.active || !matchesStockScope(row, scope)) return false;
+    if (locationFilter !== null && data.location.trim() !== locationFilter) return false;
     return searchMatches([row.displayName, data.name, String(row.serial ?? ""), row.productCode || "", data.spec, data.location.trim() || "기타 위치", row.category.gwan || "관 미지정",
       row.category.hang || "항 미지정", row.category.mok || "목 미지정"].join(" "), query);
-  }), order), [rows, includeInactive, lowOnly, query, order]);
-  const categoryTree = useMemo(() => stockCategoryTree(filtered, lowOnly ? [] : (snapshot.groups ?? [])
-    .filter(group => group.kind === "category" && searchMatches(group.value, query)).map(group => group.value)), [filtered, lowOnly, query, snapshot.groups]);
-  const locations = useMemo(() => stockLocationGroups(filtered, lowOnly ? [] : (snapshot.groups ?? [])
-    .filter(group => group.kind === "location" && searchMatches(group.value, query)).map(group => group.value)), [filtered, lowOnly, query, snapshot.groups]);
+  }), order), [rows, includeInactive, scope, locationFilter, query, order]);
+  const categoryTree = useMemo(() => stockCategoryTree(filtered, scoped ? [] : (snapshot.groups ?? [])
+    .filter(group => group.kind === "category" && searchMatches(group.value, query)).map(group => group.value)), [filtered, scoped, query, snapshot.groups]);
+  const locations = useMemo(() => stockLocationGroups(filtered, scoped ? [] : (snapshot.groups ?? [])
+    .filter(group => group.kind === "location" && searchMatches(group.value, query)).map(group => group.value)), [filtered, scoped, query, snapshot.groups]);
   const locationNames = useMemo(() => [...new Set([...rows.map(row => row.item.data.location.trim()), ...(snapshot.groups ?? [])
     .filter(group => group.kind === "location").map(group => group.value)])].filter(Boolean).sort((a, b) => a.localeCompare(b, "ko", { numeric: true })), [rows, snapshot.groups]);
   const categories = useMemo(() => stockCategoryDestinations(rows, (snapshot.groups ?? []).filter(group => group.kind === "category").map(group => group.value)), [rows, snapshot.groups]);
@@ -146,6 +160,10 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, on
   }
   function chooseView(next: StockView) {
     setView(next); setMoveKind(next === "category" ? "category" : "location"); setDestination(null);
+  }
+  function showDashboardItems(next: StockScope, location: string | null = null) {
+    setSearch(""); setIncludeInactive(false); setScope(next); setLocationFilter(location);
+    chooseView("all"); setShowLocations(false);
   }
   async function move(source: Selection, kind: DestinationKind, value: string) {
     if (!writable || moving.current) return;
@@ -201,6 +219,8 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, on
   }
   const rowList = (items: StockItem[]) => items.map(row => <StockItemRow key={row.item.id} row={row}
     canEdit={editing && canEdit} onEdit={onEdit} onRestock={onRestock}
+    openOrder={openOrders.has(row.item.id)}
+    onOrder={!editing && (openOrders.has(row.item.id) || canEdit && snapshot.reorderIntents && snapshot.itemNumbers) ? onOrder : undefined}
     select={editing && supported && snapshot.permissions.write ? () => select(row) : undefined}
     selectionDisabled={!writable || busy || stale}
     checked={editing && (selection?.items.has(row.item.id) ?? false)}
@@ -223,6 +243,7 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, on
   return <section className="si-stock-browser" aria-labelledby="si-stock-title">
     <header className="si-stock-heading"><h2 id="si-stock-title" tabIndex={-1}>{editing ? "재고 현황 수정" : "재고 현황"}</h2><span role="status">{filtered.length.toLocaleString("ko-KR")}종</span>
       <div className="si-stock-group-actions">
+        {!editing && <button type="button" aria-haspopup="dialog" onClick={() => setShowLocations(true)}>보관 위치 요약</button>}
         {!editing && canEdit && <button id="si-edit-stock" className="si-primary" type="button" onClick={() => changeScreen(true)}>페이지 수정</button>}
         {writable && <>
         <button type="button" onClick={() => setEditor({ action: "create", kind: "category", level: "gwan", path: emptyCategory(), revision: snapshot.revision })}>관 추가</button>
@@ -230,6 +251,9 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, on
         {editing && <button type="button" disabled={busy || !canEdit} onClick={() => changeScreen(false)}>재고 현황으로</button>}
       </div>
     </header>
+    {!editing && <StockDashboard rows={rows} selected={includeInactive || locationFilter !== null ? null : scope}
+      onMetric={next => showDashboardItems(next)} showLocations={showLocations} onCloseLocations={() => setShowLocations(false)}
+      onLocation={location => showDashboardItems("all", location)} />}
     {editing && supported && <p className="si-stock-edit-help">물품을 분류나 위치의 제목 위에 끌어 놓으세요. 여러 물품은 체크하거나 Ctrl·⌘를 누르고 선택한 뒤 함께 옮길 수 있습니다.</p>}
     <div className="si-stock-filters">
       <label className="si-field"><span>물품 찾기</span><input id="si-stock-search" type="search" placeholder="물품명·고유번호·규격·분류·위치" value={search} onChange={event => setSearch(event.target.value)} /></label>
@@ -241,15 +265,19 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, on
       <div className="si-stock-views" role="group" aria-label="재고 보기 방식">
         {(Object.keys(views) as StockView[]).map(key => <button type="button" key={key} aria-pressed={view === key} onClick={() => chooseView(key)}>{views[key]}</button>)}
       </div>
-      <label><input type="checkbox" checked={lowOnly} onChange={event => setLowOnly(event.target.checked)} /> 재고 부족만</label>
-      <label><input type="checkbox" checked={includeInactive} onChange={event => setIncludeInactive(event.target.checked)} /> 보관 이력 포함</label>
+      <label><input type="checkbox" checked={scope === "shortage"} onChange={event => setScope(event.target.checked ? "shortage" : "all")} /> 재고 부족만</label>
+      <label><input type="checkbox" checked={scope === "all" && includeInactive} disabled={scope !== "all"} onChange={event => setIncludeInactive(event.target.checked)} /> 보관 이력 포함</label>
     </div>
+    {scoped && <div className="si-stock-applied">
+      <span>{[scope !== "all" ? stockScopeLabels[scope] : "", locationFilter === null ? "" : "보관 위치 · " + (locationFilter || "기타 위치")].filter(Boolean).join(" · ")}</span>
+      <button type="button" onClick={() => { setScope("all"); setLocationFilter(null); }}>조건 해제</button>
+    </div>}
     {editing && editor && <StockGroupEditor key={JSON.stringify(editor)} target={editor} snapshot={snapshot} disabled={!writable}
       onClose={() => setEditor(current => current === editor ? null : current)}
       onSave={async command => {
         const saved = await onOrganize(command);
         if (saved && (command.type === "createGroup" || command.type === "renameGroup")) {
-          chooseView(command.kind); setSearch(""); setLowOnly(false);
+          chooseView(command.kind); setSearch(""); setScope("all"); setLocationFilter(null);
           setRevealed({ id: command.id, kind: command.kind, value: command.type === "createGroup" ? command.value : command.newValue });
         }
         return saved;
@@ -301,7 +329,7 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, canEdit, on
     {!filtered.length && (!hasGroups || !rows.length) && <div className="si-empty">
       <strong>{rows.length ? "조건에 맞는 물품이 없습니다." : "등록된 물품이 없습니다."}</strong>
       {rows.length > 0
-        ? <button type="button" onClick={() => { setSearch(""); setLowOnly(false); setIncludeInactive(true); }}>전체 물품 보기</button>
+        ? <button type="button" onClick={() => { setSearch(""); setScope("all"); setLocationFilter(null); setIncludeInactive(true); }}>전체 물품 보기</button>
         : editing && canEdit && <button type="button" onClick={onReceive}>첫 입고 등록</button>}
     </div>}
   </section>;

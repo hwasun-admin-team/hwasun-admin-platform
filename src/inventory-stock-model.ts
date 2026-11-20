@@ -47,6 +47,11 @@ export type StockItem = {
   latestPricedPurchase: (LatestPurchase & { unitPrice: number }) | null;
 };
 
+export function inventoryStockBand(stock: number, minimum: number): "out" | "low" | "sufficient" {
+  if (stock <= 0) return "out";
+  return stock < minimum ? "low" : "sufficient";
+}
+
 export function latestInventoryInspections(snapshot: InventorySnapshot): Map<string, string> {
   const inspections = new Map(snapshot.inspections?.map(row => [row.itemId, row.lastCheckedAt]));
   for (const audit of snapshot.quarterlyAudits ?? []) {

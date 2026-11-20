@@ -15,7 +15,7 @@ type Line = {
 };
 type Props = {
   file: File; lines: readonly Line[]; target: ReceiptCellTarget; marks: readonly ReceiptCellMark[];
-  read: ReceiptCellReader; disabled: boolean;
+  read: ReceiptCellReader; disabled: boolean; fixedItem?: boolean;
   onTargetChange: (target: ReceiptCellTarget) => void;
   onAddLine: () => string | null;
   onMarkChange: (mark: ReceiptCellMark) => boolean;
@@ -82,7 +82,7 @@ function cellValue(field: ReceiptCellField, raw: string): string | null {
   return String(n);
 }
 
-export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabled, onTargetChange, onMarkChange, onAddLine, onApply, onClose }: Props) {
+export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabled, fixedItem = false, onTargetChange, onMarkChange, onAddLine, onApply, onClose }: Props) {
   const key = keyOf(target);
   const [candidate, setCandidate] = useState<Candidate | null>(null);
   const [reading, setReading] = useState(false);
@@ -180,7 +180,7 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
   const stale = !!candidate && candidate.previous !== presentValue;
   const unlinkName = !!row.itemId && target.field === "name" && proposed !== null && proposed !== row.name;
   function apply() {
-    if (!editable || !candidate || proposed === null || stale) return;
+    if (!editable || !candidate || proposed === null || stale || (unlinkName && fixedItem)) return;
     if (onApply({ ...target, region: candidate.region }, proposed, unlinkName)) {
       setCandidate(null);
       setMessage(label + "에 반영했습니다.");
@@ -193,8 +193,8 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
     <div className="rcs-box-list">
       <div className="rcs-box-heading">
         <h3>물품명 박스</h3>
-        <button type="button" className="rcs-add" disabled={disabled || lines.length >= 100}
-          title={lines.length >= 100 ? "한 입고 건에는 최대 100개 행을 추가할 수 있습니다." : "새 물품 행과 이름을 읽을 박스를 함께 추가"}
+        <button type="button" className="rcs-add" disabled={disabled || fixedItem || lines.length >= 100}
+          title={fixedItem ? "발주에 연결된 입고는 같은 물품만 등록합니다." : lines.length >= 100 ? "한 입고 건에는 최대 100개 행을 추가할 수 있습니다." : "새 물품 행과 이름을 읽을 박스를 함께 추가"}
           onClick={() => {
             const lineKey = onAddLine();
             if (lineKey) onTargetChange({ lineKey, field: "name" });
@@ -262,9 +262,9 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
       <small id={prefix + "-hint"}>{stale ? "검수표 값이 바뀌었습니다. 최신 값과 대조해 영역을 다시 읽으세요."
         : candidate.value && proposed === null ? (target.field === "quantity" ? "1~1,000,000 사이의 정수 수량을 입력하세요." : target.field === "unitPrice" || target.field === "amount" ? "해당 칸의 금액 하나를 원 단위로 입력하세요." : "셀에 들어갈 글자의 길이를 확인하세요.")
         : "원본과 대조한 뒤 이 셀에 반영하세요."}</small>
-      {unlinkName && <p className="rcs-unlink-note">반영하면 이 입고 행을 새 물품으로 등록할 수 있습니다. 원장에 있는 ‘{row.name}’의 기록은 그대로 유지됩니다.</p>}
-      <button type="button" className="si-primary" disabled={!editable || proposed === null || stale} onClick={apply}>
-        {unlinkName ? "연결 해제 후 표에 반영" : "표에 반영"}
+      {unlinkName && <p className="rcs-unlink-note">{fixedItem ? "발주에 연결된 물품명은 유지됩니다. 원본과 일치하는 값을 확인하세요." : <>반영하면 이 입고 행을 새 물품으로 등록할 수 있습니다. 원장에 있는 ‘{row.name}’의 기록은 그대로 유지됩니다.</>}</p>}
+      <button type="button" className="si-primary" disabled={!editable || proposed === null || stale || (fixedItem && unlinkName)} onClick={apply}>
+        {unlinkName && !fixedItem ? "연결 해제 후 표에 반영" : "표에 반영"}
       </button>
     </div>}
     {message && <p role="status" className="rre-status">{message}</p>}
