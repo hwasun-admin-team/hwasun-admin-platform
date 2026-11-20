@@ -63,8 +63,10 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await form.getByRole("button", { name: "분류 저장", exact: true }).click();
     await stock.getByRole("button", { name: "합성 빈 항 하위 목 추가" }).click();
     await form.getByLabel("목 이름", { exact: true }).fill("합성 빈 목");
-    await form.getByRole("button", { name: "분류 저장", exact: true }).click();
+    await form.getByRole("button", { name: "분류 저장", exact: true }).dblclick();
     const group = stock.locator(".si-stock-gwan").filter({ has: page.locator(":scope > summary strong", { hasText: "합성 빈 관" }) });
+    await expect(form).toBeHidden();
+    await expect(group.getByRole("button", { name: "목 이름 수정: 합성 빈 목", exact: true })).toBeVisible();
     await expect(group.locator(":scope > summary")).toContainText("0종");
     if (mode.name === "desktop") await group.locator(":scope > summary strong").dblclick();
     else await group.getByRole("button", { name: "관 이름 수정: 합성 빈 관", exact: true }).click();
