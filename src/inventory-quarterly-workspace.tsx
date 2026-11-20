@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { seoulToday } from "./directory-presentation";
 import { inventoryStockRows, sortStockItems, type StockItem } from "./inventory-stock-model";
+import { inventorySheetColumns, InventorySheetColumnToggle } from "./inventory-sheet-columns";
+import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
 import { searchMatches } from "./inventory-stock-groups";
 import type { InventoryCommand, InventoryQuarterlyAudit, InventorySnapshot } from "./smart-inventory-types";
 import "./inventory-quarterly-workspace.css";
@@ -58,6 +60,8 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const [editing, setEditing] = useState("");
+  const [showDetails, setShowDetails] = useState(false);
+  const columns = inventorySheetColumns(showDetails);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -97,9 +101,12 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
   const visible = scopeRows.filter(row => {
     const audit = history.get(row.item.id)?.[0], data = row.item.data;
     if (filter === "pending" && audit || filter === "complete" && !audit || filter === "difference" && (!audit || !hasDifference(audit))) return false;
-    const haystack = [data.name, data.spec, data.location, audit?.location, row.category.gwan, row.category.hang, row.category.mok].join(" ");
+    const haystack = [row.serial, row.productCode, row.displayName, data.name, data.spec, current ? data.location : audit?.location, row.category.gwan, row.category.hang, row.category.mok].join(" ");
     return searchMatches(haystack, query);
   });
+  const displayed = visible.slice(0, visibleCount);
+  const editingRow = displayed.find(row => row.item.id === editing);
+  const editingKey = period + ":" + editing;
   const locations = useMemo(() => [...new Set([
     ...rows.map(row => row.item.data.location), ...(snapshot.groups ?? []).filter(group => group.kind === "location").map(group => group.value),
   ].filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko-KR")), [rows, snapshot.groups]);
@@ -132,7 +139,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
       });
       if (ok) {
         close(key);
-        setMessage(row.item.data.name + " 검수를 기록했습니다.");
+        setMessage(row.displayName + " 검수를 기록했습니다.");
         requestAnimationFrame(() => status.current?.focus({ preventScroll: true }));
       } else { setFailed(true); setMessage("검수 결과를 확인한 뒤 최신 원장과 입력값을 다시 확인하세요."); }
     } catch {
@@ -145,8 +152,9 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
     const reasonRequired = difference !== null && difference !== 0 || draft.location.trim() !== draft.oldLocation;
     const oversized = difference !== null && Math.abs(difference) > maxAdjustment;
     const stale = draft.itemRevision !== row.item.revision || draft.ledgerRevision !== snapshot.revision || draft.book !== row.stock;
-    return <form className="si-quarterly-form" aria-label={row.item.data.name + " 실사 입력"} onSubmit={event => void submit(event, row, key, draft)}>
+    return <form className="si-quarterly-form" aria-label={row.displayName + " 실사 입력"} onSubmit={event => void submit(event, row, key, draft)}>
       <fieldset disabled={locked || !canWrite || !row.item.data.active}>
+        <legend>{row.displayName} 실사 입력</legend>
         {stale && <div className="si-quarterly-stale" role="alert"><strong>입력 중 원장이 바뀌었습니다.</strong>
           <p>최신 장부 {amount(row.stock)}{unit} · 보관 위치 {location || otherLocation}. 입력한 실사 수량과 대조하세요.</p>
           <button type="button" id="si-quarterly-rebase" onClick={() => change(key, {
@@ -186,7 +194,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
         <span>차이·위치 변경 <b>{amount(completeWithDifference)}종</b></span>
       </div>
       <div className="si-quarterly-filters">
-        <label className="si-field"><span>물품 찾기</span><input type="search" id="si-quarterly-search" placeholder="물품명·규격·분류·위치"
+        <label className="si-field"><span>물품 찾기</span><input type="search" id="si-quarterly-search" placeholder="물품명·연번·고유번호·규격·분류·위치"
           value={search} onChange={e => { setSearch(e.target.value); setVisibleCount(pageSize); }} /></label>
         <label className="si-field"><span>검수 상태</span><select id="si-quarterly-filter" value={filter} onChange={e => { setFilter(e.target.value as Filter); setVisibleCount(pageSize); }}>
           <option value="all">전체</option>{current && <option value="pending">미검수</option>}<option value="complete">검수 완료</option><option value="difference">차이·위치 변경</option></select></label>
@@ -194,23 +202,38 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
       <p className="si-quarterly-message" ref={status} tabIndex={-1} role="status">{message}
         {message && failed && <button type="button" disabled={locked} onClick={() => void onRefresh()}>최신 원장 확인</button>}</p>
       <datalist id="si-quarterly-locations">{locations.map(value => <option key={value} value={value} />)}</datalist>
-      {visible.length ? <ul className="si-quarterly-items">{visible.slice(0, visibleCount).map(row => {
-        const { item } = row, { name, unit, spec, location } = item.data;
-        const records = history.get(item.id) ?? [], last = records[0], key = period + ":" + item.id, draft = drafts[key];
-        return <li key={item.id} data-quarterly-item={item.id} className={editing === item.id ? "is-editing" : ""}>
-          <div className="si-quarterly-row"><div className="si-quarterly-name"><strong>{name}</strong>
-            <small>{[spec, (current ? location : last?.location) || otherLocation, row.category.mok].filter(Boolean).join(" · ")}</small></div>
-            <div className="si-quarterly-ledger"><small>{current ? "현재 장부" : "검수 당시 장부"}</small><strong>{amount(current ? row.stock : last.bookQuantity)}{unit}</strong></div>
-            <div className="si-quarterly-state"><span className={"si-badge " + (last ? hasDifference(last) ? "si-warning" : "" : "si-muted")}>
-              {last ? "검수 완료" : "미검수"}</span>{last && <small>실사 {amount(last.countedQuantity)}{unit} · 차이 {signed(last.countedQuantity - last.bookQuantity)}{unit}</small>}</div>
-            {current && canWrite && item.data.active && <button type="button" data-quarterly-edit disabled={locked} aria-expanded={editing === item.id}
-              onClick={() => start(row)}>{draft && editing !== item.id ? "이어서 입력" : last ? "재검수" : "검수 입력"}</button>}
-          </div>
-          {editing === item.id && draft && current && canWrite && item.data.active && form(row, key, draft)}
-          {records.length > 0 && <History records={records} actorId={snapshot.actorId} unit={unit} />}
-        </li>;
-      })}</ul> : <div className="si-empty"><strong>{!scopeRows.length ? current ? "검수할 물품이 없습니다." : "이 분기에 기록한 검수가 없습니다." : "조건에 맞는 물품이 없습니다."}</strong>
-        {!!scopeRows.length && <button type="button" onClick={() => { setFilter("all"); setSearch(""); }}>전체 물품 보기</button>}</div>}
+      {current && canWrite && editingRow?.item.data.active && drafts[editingKey] && form(editingRow, editingKey, drafts[editingKey])}
+      <div className="si-sheet-options">
+        <small>{current ? "금액은 현재 장부 수량에 최근 확인한 입고 단가를 곱한 값입니다." : "지난 분기는 검수 당시의 장부 수량과 보관 위치를 표시합니다. 단가·금액은 당시 검수 기록에 없습니다."}
+          {showDetails && !current && " 규격과 분류는 현재 등록 정보입니다."}</small>
+        <InventorySheetColumnToggle expanded={showDetails} onChange={setShowDetails} id="si-quarterly-columns" />
+      </div>
+      <div className="si-table-wrap" role="region" aria-label="분기별 검수 표" tabIndex={0}>
+        <table className="si-stock-sheet"><caption>{periodName(period)} 재고파악 {visible.length}종</caption>
+          <thead><tr><StockSheetHeadings columns={columns} /><th scope="col">검수 상태</th></tr></thead>
+          {displayed.map(row => {
+            const { item } = row, { unit } = item.data;
+            const records = history.get(item.id) ?? [], last = records[0], draft = drafts[period + ":" + item.id];
+            return <tbody key={item.id} data-quarterly-item={item.id}>
+              <tr><StockSheetCells columns={columns} row={row} historical={current ? undefined : last}
+                quantity={<div className="si-quarterly-ledger"><small>{current ? "현재 장부" : "검수 당시 장부"}</small>
+                  <strong>{amount(current ? row.stock : last.bookQuantity)}{unit}</strong></div>} />
+                <td className="si-quarterly-state"><span className={"si-badge " + (last ? hasDifference(last) ? "si-warning" : "" : "si-muted")}>
+                  {last ? "검수 완료" : "미검수"}</span>
+                  {current && canWrite && item.data.active && <button type="button" data-quarterly-edit disabled={locked} aria-expanded={editing === item.id}
+                    onClick={() => start(row)}>{draft && editing !== item.id ? "이어서 입력" : last ? "재검수" : "검수 입력"}</button>}
+                  {last && <small>실사 {amount(last.countedQuantity)}{unit} · 차이 {signed(last.countedQuantity - last.bookQuantity)}{unit}</small>}
+                </td>
+              </tr>
+              {records.length > 0 && <tr><td colSpan={columns.length + 1} className="si-quarterly-details"><History records={records} actorId={snapshot.actorId} unit={unit} /></td></tr>}
+            </tbody>;
+          })}
+          {!visible.length && <tbody><tr><td colSpan={columns.length + 1}><div className="si-empty">
+            <strong>{!scopeRows.length ? current ? "검수할 물품이 없습니다." : "이 분기에 기록한 검수가 없습니다." : "조건에 맞는 물품이 없습니다."}</strong>
+            {!!scopeRows.length && <button type="button" onClick={() => { setFilter("all"); setSearch(""); }}>전체 물품 보기</button>}
+          </div></td></tr></tbody>}
+        </table>
+      </div>
       {visibleCount < visible.length && <button className="si-quarterly-more" type="button" onClick={() => setVisibleCount(n => n + pageSize)}>
         물품 더 보기 ({visibleCount}/{visible.length}종)</button>}
     </>}

@@ -107,7 +107,7 @@ export async function receiptPage(input: ReceiptInput, number: number, signal: A
   return "numPages" in input ? pending(input.getPage(number), signal) : input;
 }
 
-export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, preview: boolean, signal: AbortSignal): Promise<HTMLCanvasElement> {
+export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, preview: boolean, signal: AbortSignal, pdfScale = 5): Promise<HTMLCanvasElement> {
   check(signal);
   const isPdf = "getViewport" in page;
   const { width, height } = isPdf ? page.getViewport({ scale: 1 }) : page;
@@ -117,7 +117,7 @@ export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, pr
   const cropWidth = width * region.width, cropHeight = height * region.height;
   const pixels = preview ? 1_200_000 : receiptOCRLimits.renderPixels;
   const edge = preview ? 1400 : 6000;
-  const maxScale = isPdf ? 5 : 1;
+  const maxScale = isPdf ? pdfScale : 1;
   const scale = Math.min(maxScale, Math.sqrt(pixels / (cropWidth * cropHeight)), edge / Math.max(cropWidth, cropHeight));
   if (scale < .05 || !Number.isFinite(scale)) throw friendly();
   const canvas = document.createElement("canvas");

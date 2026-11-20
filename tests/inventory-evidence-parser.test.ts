@@ -7,6 +7,15 @@ const table = (rows: InventoryEvidenceTableRow[], sheet = "합성 명세서"): I
 const context = { filename: "synthetic-statement.xlsx", format: "barozon" as const };
 
 describe("bounded reviewable evidence normalization", () => {
+  it("imports inventory CSV headers and preserves missing or zero source amounts distinctly", () => {
+    const result = parseInventoryEvidenceText("연번,고유번호,물품명,규격,수량,단가,금액,보관 위치,구분(물품분류)\n12,00110012a,실습 교구,,2,,,교무실,교육 > 특화\n13,,무상 양식,,1,0,0,,", { format: "table", filename: "inventory.csv" });
+    expect(result.lines[0]).toMatchObject({ location: "교무실", category: "교육 > 특화", categorySource: "explicit", unitPrice: null,
+      evidence: { source: { filename: "inventory.csv", row: 2 }, productCode: "00110012a", lineAmount: null } });
+    expect(result.lines[1]).toMatchObject({ unitPrice: 0, evidence: { lineAmount: 0 } });
+    expect(result.lines[1].evidence).not.toHaveProperty("productCode");
+    expect(result.date).toBe("");
+  });
+
   it("reassembles page tables, preserves VAT-included source totals and deduplicates repeated document summaries", () => {
     const columns = ["거래일시", "상품명", "수량", "거래액(VAT포함 원화)", "비고"];
     const totals = [row(20, ["총 거래액 합계", "20,000"]), row(21, ["배송비 합계", "2,500"]), row(22, ["할인금액", "1,000"]), row(23, ["실제 총 결제 금액", "21,500"])];

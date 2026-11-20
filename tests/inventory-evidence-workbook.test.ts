@@ -44,6 +44,21 @@ function parts(sheets = [sheet('<row r="1">' + cell("A1", "합성 품목") + "</
 const styles = '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="165" formatCode="000000"/><numFmt numFmtId="166" formatCode="yyyy-mm-dd"/></numFmts><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="165"/><xf numFmtId="166"/></cellXfs></styleSheet>';
 
 describe("bounded inventory evidence workbook", () => {
+  it("maps the inventory template through the workbook reader to reviewable source facts", async () => {
+    const headers = ["연번", "고유번호", "물품명", "규격", "수량", "단가", "금액", "보관 위치", "구분(물품분류)"];
+    const values = ["41", "00110041a", "색연필", "12색", "3", "150", "450", "교육실 1", "교육 > 수업 재료"];
+    const xml = sheet([headers, values].map((fields, index) => {
+      const row = index + 1;
+      return '<row r="' + row + '">' + fields.map((value, col) => cell(String.fromCharCode(65 + col) + row, value)).join("") + "</row>";
+    }).join(""));
+    const preview = parseInventoryEvidenceTables(await readInventoryWorkbook(zip(parts([xml]))));
+    expect(preview.lines[0]).toMatchObject({ name: "색연필", spec: "12색", quantity: 3, unitPrice: 150,
+      category: "교육 > 수업 재료", categorySource: "explicit", location: "교육실 1",
+      evidence: { source: { sheet: "합성 표 1", row: 2 }, productCode: "00110041a", lineAmount: 450 } });
+    expect(preview.lines[0]).not.toHaveProperty("serial");
+    expect(preview.lines[0]).not.toHaveProperty("productCode");
+  });
+
   it.each([false, true])("reads every source sheet and preserves sparse coordinates (deflate=%s)", async deflate => {
     const first = sheet('<row r="3">' + cell("A3", "품명") + cell("C3", "수량") + '</row><row r="11"><c r="A11" t="s"><v>0</v></c><c r="C11"><v>2</v></c><c r="F11"><v>500</v></c><c r="G11"><f>SUM(C11*F11)</f><v>1000</v></c></row>');
     const second = sheet('<row r="10000">' + cell("B10000", "다른 합성 품목") + "</row>");

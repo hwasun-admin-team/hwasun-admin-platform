@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prepareInventoryIntakePreview } from "../src/inventory-intake-proposals";
+import { prepareInventoryIntakePreview, receiptPackageDiffers, receiptSkuKey } from "../src/inventory-intake-proposals";
 import type { InventoryReceiptLine, InventoryReceiptPreview } from "../src/inventory-receipt";
 
 const line = (changes: Partial<InventoryReceiptLine> = {}): InventoryReceiptLine => ({
@@ -55,5 +55,36 @@ describe("editable intake defaults", () => {
     result.lines[0].evidence!.warnings.push("편집 시험");
     result.evidence!.shippingAmount = 999;
     expect(input).toEqual(original);
+  });
+});
+
+describe("receipt package identity", () => {
+  const sku = (name: string, spec = "", unit = "개") => ({ name, spec, unit });
+
+  it("keeps the number of purchased packs and its price through review without changing the original", () => {
+    const original = preview(line({ name: "합성 커피", spec: "280개", quantity: 3, unitPrice: 4200 }));
+    const prepared = prepareInventoryIntakePreview(original);
+    expect(prepared.lines[0]).toMatchObject({ name: "합성 커피 280개입", spec: "280개", quantity: 3, unitPrice: 4200 });
+    expect(original.lines[0].name).toBe("합성 커피");
+    expect(prepareInventoryIntakePreview(prepared).lines).toEqual(prepared.lines);
+  });
+
+  it("matches the same printed size in a legacy spec or title and keeps sizes and units distinct", () => {
+    const draft = sku("합성 커피 280개입");
+    expect(receiptSkuKey(sku("합성 커피", "280개"))).toBe(receiptSkuKey(draft));
+    expect(receiptSkuKey(sku("합성 봉투", "50L 10장(x10)"))).toBe(receiptSkuKey(sku("합성 봉투 50L 10장×10")));
+    for (const other of [sku("합성 커피"), sku("합성 커피", "28개"), sku("합성 커피", "1280개"), sku("합성 커피", "280개", "통")]) {
+      expect(receiptSkuKey(draft)).not.toBe(receiptSkuKey(other));
+      expect(receiptPackageDiffers(draft, other)).toBe(true);
+    }
+    expect(receiptPackageDiffers(draft, sku("합성 커피", "280개"))).toBe(false);
+    expect(receiptPackageDiffers(sku(""), draft)).toBe(false);
+  });
+
+  it("requires any model, colour or additional specification as well as the package size to match", () => {
+    const withModel = sku("합성 봉투", "빨강 AB100 20장");
+    expect(receiptSkuKey(withModel)).not.toBe(receiptSkuKey(sku("합성 봉투 20장")));
+    expect(receiptSkuKey(withModel)).not.toBe(receiptSkuKey(sku("합성 봉투", "파랑 AB100 20장")));
+    expect(receiptSkuKey(sku("합성 봉투", "A4"))).not.toBe(receiptSkuKey(sku("합성 봉투", "A5")));
   });
 });

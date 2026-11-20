@@ -4,7 +4,7 @@ import { receiptDescriptionWords } from "./receipt-layout-table";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptLayoutToken, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { deskewReceiptPhoto, normalizeReceiptPhoto } from "./receipt-image-perspective";
 import { parseReceiptText, receiptTextLimit } from "./receipt-parser";
-import { parseInventoryEvidenceText } from "./inventory-evidence-parser";
+import { parseInventoryEvidenceText, posReviewWarning } from "./inventory-evidence-parser";
 import {
   check, friendly, pending, receiptDeadline, receiptPage, withReceiptInput,
   renderReceiptPage, findReceiptContent, normalizeReceiptLighting, wholePage,
@@ -51,7 +51,7 @@ class LocalReceiptWorker {
     await this.run("initialize", { langs: "kor+eng", oem: 1, config: {} });
     await this.run("setParameters", { params: { tessedit_pageseg_mode: "6", preserve_interword_spaces: "1", user_defined_dpi: "200" } });
   }
-  async recognize(canvas: HTMLCanvasElement, segmentation: "3" | "6" | "7", page: number): Promise<PageReading> {
+  async recognize(canvas: HTMLCanvasElement, segmentation: "3" | "6" | "7", page: number, compareItems = false): Promise<PageReading> {
     await this.run("setParameters", { params: { tessedit_pageseg_mode: segmentation } });
     const blob = await pending(new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(friendly()), "image/png")), this.signal);
     const image = new Uint8Array(await pending(blob.arrayBuffer(), this.signal));
@@ -59,7 +59,12 @@ class LocalReceiptWorker {
     if (!result || typeof result !== "object" || !("text" in result) || typeof result.text !== "string" || result.text.length > receiptTextLimit) throw friendly();
     const tokens = "tsv" in result && typeof result.tsv === "string" ? parseWordBoxes(result.tsv) : [];
     const aligned = alignedWordRows(tokens);
-    const text = aligned && receiptScore(aligned) > receiptScore(result.text) ? aligned : result.text;
+    let text = result.text;
+    if (aligned && aligned !== text.trim()) {
+      text = compareItems
+        ? betterReading(evaluateReading(text), evaluateReading(aligned)).text
+        : receiptScore(aligned) > receiptScore(text) ? aligned : text;
+    }
     return { page, width: canvas.width, height: canvas.height, text, tokens };
   }
   /** Read a few uncertain description words in isolation. Keep the original
@@ -162,22 +167,30 @@ function receiptScore(text: string): number {
 
 // A visually plausible heading can still fail to map its numbers into the
 // inventory columns. Prefer readings that survive the intake form's own parser.
-function evaluateReading(reading: PageReading) {
-  const { text } = reading;
-  let verified = 0;
+function evaluateReading(text: string) {
+  let verified = 0, named = 0;
+  let completeRows = false, balanced = false, mismatch = false;
   try {
     const preview = parseInventoryEvidenceText(text, { format: "receipt" });
-    verified = preview.lines.filter(line => line.quantity !== null && line.unitPrice !== null &&
-      line.evidence?.lineAmount != null && line.quantity * line.unitPrice === line.evidence.lineAmount).length;
+    const verifiedRows = preview.lines.filter(line => line.quantity !== null && line.unitPrice !== null &&
+      line.evidence?.lineAmount != null && line.quantity * line.unitPrice === line.evidence.lineAmount);
+    verified = verifiedRows.length;
+    named = verifiedRows.filter(line => /\p{L}/u.test(line.name) && !line.name.includes("\uFFFD")).length;
+    completeRows = named > 0 && named === preview.lines.length && !preview.warnings.includes(posReviewWarning);
+    balanced = completeRows && preview.evidence?.reconciliation === "matched";
+    mismatch = preview.evidence?.reconciliation === "mismatch";
   } catch {
     // An unstructured photo can still contain useful text for manual review.
   }
-  return { reading, verified, layout: receiptScore(text) };
+  return { text, verified, named, completeRows, balanced, mismatch, layout: receiptScore(text) };
 }
 
 function betterReading(first: ReturnType<typeof evaluateReading>, second: ReturnType<typeof evaluateReading>) {
+  // An extra copy can add arithmetically valid rows while breaking the receipt total.
+  if (first.balanced !== second.balanced) return first.balanced ? first : second;
   if (first.verified !== second.verified) return first.verified > second.verified ? first : second;
-  return second.layout > first.layout || !first.reading.text.trim() ? second : first;
+  if (first.named !== second.named) return first.named > second.named ? first : second;
+  return second.layout > first.layout || !first.text.trim() ? second : first;
 }
 
 type Progress = (progress: ReceiptOCRProgress) => void;
@@ -191,14 +204,18 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
   recognizeRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal): Promise<ReceiptDraft> {
     return this.readPages(file, region, onProgress, signal).then(pages => this.draft(pages));
   }
+  async recognizeCellRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal): Promise<string> {
+    const pages = await this.readPages(file, region, onProgress, signal, "cell");
+    return pages[0].text.trim();
+  }
   async recognizeMetadataRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal) {
-    const pages = await this.readPages(file, region, onProgress, signal, true);
+    const pages = await this.readPages(file, region, onProgress, signal, "metadata");
     return extractReceiptMetadata(pages[0].text);
   }
   private draft(pages: PageReading[]): ReceiptDraft {
     return { ...parseReceiptText(pages.map(page => page.text).join("\n")), layoutPages: pages };
   }
-  private readPages(file: File, region: ReceiptImageRegion | undefined, onProgress: Progress, signal?: AbortSignal, metadata = false) {
+  private readPages(file: File, region: ReceiptImageRegion | undefined, onProgress: Progress, signal?: AbortSignal, purpose: "items" | "metadata" | "cell" = "items") {
     return receiptDeadline(signal, async lifetime => {
       let worker: LocalReceiptWorker | undefined;
       let current = 0, total = 1;
@@ -214,11 +231,12 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
           try { bounds = findReceiptContent(sample); }
           finally { sample.width = sample.height = 0; }
         }
-        const canvas = await renderReceiptPage(page, bounds, false, lifetime);
+        // Render a single PDF field at the worker's 200 dpi to retain legible strokes.
+        const canvas = await renderReceiptPage(page, bounds, false, lifetime, purpose === "cell" ? 200 / 72 : undefined);
         let rectified: HTMLCanvasElement | null = null;
         let primary = canvas;
         try {
-          rectified = deskewReceiptPhoto(canvas);
+          rectified = purpose === "cell" ? null : deskewReceiptPhoto(canvas);
           if (rectified) {
             primary = normalizeReceiptPhoto(rectified);
             rectified.width = rectified.height = 0;
@@ -229,12 +247,16 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
           if (!worker) {
             const base = new URL(`${import.meta.env.BASE_URL}receipt-ocr/`, window.location.origin).href;
             worker = new LocalReceiptWorker(base, lifetime, (status, progress) => {
-              const statusText = metadata ? "거래일·거래처 읽는 중" : "영수증 문자·품목 행 읽는 중";
+              const statusText = purpose === "cell" ? "선택한 글자 읽는 중" : purpose === "metadata" ? "거래일·거래처 읽는 중" : "영수증 문자·품목 행 읽는 중";
               report(status === "recognizing text" ? statusText : "한국어·영어 인식기 준비 중", status === "recognizing text" ? progress * .9 : 0);
             });
             await worker.initialize(base);
           }
-          if (metadata) {
+          if (purpose === "cell") {
+            const singleLine = await worker.recognize(primary, "7", pageNumber);
+            return singleLine.text.trim() ? singleLine : worker.recognize(primary, "6", pageNumber);
+          }
+          if (purpose === "metadata") {
             const first = await worker.recognize(primary, "6", pageNumber);
             const fields = extractReceiptMetadata(first.text);
             if (fields.date && fields.vendor) return first;
@@ -243,19 +265,24 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             const second = await worker.recognize(primary, "3", pageNumber);
             return { ...first, text: first.text + "\n---\n" + second.text };
           }
-          const first = evaluateReading(await worker.recognize(primary, rectified ? "3" : "6", pageNumber));
-          let best = first;
-          if (first.verified < 3 || first.layout < 42) {
+          const readItems = async (pixels: HTMLCanvasElement, segmentation: "3" | "6") => {
+            const reading = await worker!.recognize(pixels, segmentation, pageNumber, true);
+            return { reading, pixels, score: evaluateReading(reading.text) };
+          };
+          let best = await readItems(primary, rectified ? "3" : "6");
+          const first = best.score;
+          const usable = first.verified >= 3 &&
+            (first.balanced || (region && first.completeRows && !first.mismatch && first.layout >= 42));
+          if (!usable) {
             if (rectified) normalizeReceiptLighting(canvas);
-            const second = evaluateReading(await worker.recognize(canvas, rectified ? "6" : "3", pageNumber));
-            best = betterReading(first, second);
-            if (rectified && best.verified === 0) {
-              // Compare the unwarped layout too when neither reading usable so
-              // far contains a complete, arithmetically consistent item row.
-              best = betterReading(best, evaluateReading(await worker.recognize(canvas, "3", pageNumber)));
+            const other = await readItems(canvas, rectified ? "6" : "3");
+            if (betterReading(best.score, other.score) === other.score) best = other;
+            if (rectified && best.score.verified === 0) {
+              const unwarped = await readItems(canvas, "3");
+              if (betterReading(best.score, unwarped.score) === unwarped.score) best = unwarped;
             }
           }
-          await worker.rereadDescriptions(best === first ? primary : canvas, best.reading);
+          await worker.rereadDescriptions(best.pixels, best.reading);
           return best.reading;
         } finally {
           canvas.width = canvas.height = 0;
@@ -289,7 +316,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             } finally { if ("cleanup" in page) page.cleanup(); }
           }
           check(lifetime);
-          onProgress({ status: metadata ? "거래정보 판독을 마쳤습니다" : "확인할 품목 제안을 준비했습니다", progress: 1 });
+          onProgress({ status: purpose === "cell" ? "선택한 글자를 확인하세요" : purpose === "metadata" ? "거래정보 판독을 마쳤습니다" : "확인할 품목 제안을 준비했습니다", progress: 1 });
           return readings;
         });
       } catch (error) {

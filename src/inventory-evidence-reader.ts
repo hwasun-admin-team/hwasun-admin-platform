@@ -1,11 +1,12 @@
 import { inventoryPdfTables } from "./inventory-evidence-pdf";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { adaptReceiptDraft, inventoryReceiptLimits, sheetDelimiter, type InventoryReceiptPreview } from "./inventory-receipt";
-import { InventoryColumnReviewNeeded, delimitedEvidenceRows, inventoryEvidenceColumn, parseInventoryEvidenceTables, parseInventoryEvidenceText, parsePosEvidence, validateEvidenceSource, type InventoryEvidenceTable } from "./inventory-evidence-parser";
+import { InventoryColumnReviewNeeded, delimitedEvidenceRows, inventoryEvidenceColumn, parseInventoryEvidenceTables, parseInventoryEvidenceText, parseNumberedInventoryReceipt, parsePosEvidence, posReviewWarning, validateEvidenceSource, type InventoryEvidenceTable } from "./inventory-evidence-parser";
 import { positionedReceiptTable, receiptItemTable, receiptTextTable, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
 import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
 import { readInventoryWorkbook } from "./inventory-evidence-workbook";
 import { decodeFoundationText } from "./foundation-csv-preview";
+import { overlappingReceiptWarning } from "./receipt-pos-sections";
 import { assessReceiptPreview } from "./receipt-review-quality";
 import { receiptOCRLimits, type BrowserReceiptOCR, type ReceiptImageRegion } from "./receipt-ocr";
 import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.mjs?url";
@@ -60,28 +61,59 @@ function withSource(tables: InventoryEvidenceTable[], extract: () => InventoryRe
   }
 }
 
-/** Thermal POS receipts can wrap a name above its numbers or print discounts
- * between items. Retain the existing reader when it recovers more evidence. */
-function recoverPosRows(text: string, table: InventoryEvidenceTable, preview: InventoryReceiptPreview, filename: string) {
+/** Compare a positioned table with the printed POS lines from the same page.
+ * Two-line retail slips and restaurant payment blocks have distinct semantics. */
+function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filename: string, page?: number) {
+  const context = { filename, page: page ?? table.rows[0]?.page, format: "receipt" as const };
+  if (table.headerRow === undefined) return parseInventoryEvidenceText(text, context);
+  const numbered = parseNumberedInventoryReceipt(text, context);
+  if (numbered) return numbered;
+
   const header = table.rows.find(row => row.row === table.headerRow);
   const roles = header?.cells.map(inventoryEvidenceColumn) ?? [];
-  const numeric = (result: InventoryReceiptPreview) => result.lines.filter(line => line.quantity !== null && line.unitPrice !== null && line.evidence?.lineAmount != null).length;
-  if (roles[0] !== "name" || roles.some(role => role && !["name", "quantity", "unitPrice", "amount"].includes(role))) return preview;
-  if (preview.evidence?.reconciliation === "matched" && numeric(preview) === preview.lines.length) return preview;
-  try {
-    const alternative = parsePosEvidence(text, { filename, page: table.rows[0]?.page, format: "receipt" }, true);
-    if (alternative && (numeric(alternative) > numeric(preview) ||
-      numeric(alternative) === numeric(preview) && alternative.evidence?.reconciliation === "matched")) return alternative;
-  } catch (error) {
-    if (!(error instanceof InventoryColumnReviewNeeded)) throw error;
+  let alternative: InventoryReceiptPreview | null = null;
+  if (roles[0] === "name" && roles.every(role => !role || ["name", "quantity", "unitPrice", "amount"].includes(role))) {
+    try { alternative = parsePosEvidence(text, context, true); }
+    catch (error) {
+      if (!(error instanceof InventoryColumnReviewNeeded) || error.message === overlappingReceiptWarning) throw error;
+    }
   }
-  return preview;
+  if (alternative?.warnings.includes(overlappingReceiptWarning)) return alternative;
+  let grid: InventoryReceiptPreview;
+  try { grid = parseInventoryEvidenceTables([receiptItemTable(table)], context); }
+  catch (error) {
+    if (alternative && error instanceof InventoryColumnReviewNeeded) return alternative;
+    throw error;
+  }
+  if (!alternative?.evidence) return grid;
+
+  const sameAmounts = alternative.lines.length === grid.lines.length && alternative.lines.every((line, index) => {
+    const other = grid.lines[index];
+    return line.quantity === other.quantity && line.unitPrice === other.unitPrice && line.evidence?.lineAmount === other.evidence?.lineAmount;
+  });
+  // On a cropped copy, the grid may assign a total to one slip while the
+  // original OCR line still spans both. Leave that unreconciled total for review.
+  const ambiguousFooter = alternative.warnings.includes(posReviewWarning) &&
+    alternative.evidence.documentAmount === null && grid.evidence?.reconciliation === "unavailable";
+  if (sameAmounts && (ambiguousFooter || "orderAmount" in alternative.evidence ||
+      alternative.evidence.discountAmount != null && alternative.evidence.documentAmount != null)) {
+    // Keep positioned names, isolated rereads and their confidence warnings.
+    // The POS footer also reads a horizontal block of tax and discount amounts.
+    const warnings = [...new Set([...alternative.warnings, ...grid.lines.flatMap(line => line.evidence?.warnings ?? [])])];
+    return { ...grid, evidence: { ...alternative.evidence, warnings }, warnings };
+  }
+  const numeric = (result: InventoryReceiptPreview) => result.lines.filter(line => line.quantity !== null && line.unitPrice !== null && line.evidence?.lineAmount != null).length;
+  const complete = numeric(grid);
+  if (grid.evidence?.reconciliation === "matched" && complete === grid.lines.length) return grid;
+  const recovered = numeric(alternative);
+  return recovered > complete || recovered === complete && alternative.evidence.reconciliation === "matched" ? alternative : grid;
 }
 
 function receiptPreview(text: string, tables: InventoryEvidenceTable[], filename: string, page?: number): InventoryReceiptPreview {
   const context = { filename, page, format: "receipt" as const };
   let partialWarning = "";
   const preview = withSource(tables, () => {
+    if (tables.length === 1) return singleReceiptPreview(text, tables[0], filename, page);
     if (tables.some(table => table.headerRow !== undefined)) {
       // A recognized table on page one must not conceal an unread continuation.
       const recognized = tables.filter(table => table.headerRow !== undefined);
@@ -95,7 +127,7 @@ function receiptPreview(text: string, tables: InventoryEvidenceTable[], filename
           parsed.evidence.reconciliation = "unavailable";
         }
       }
-      return tables.length === 1 ? recoverPosRows(text, recognized[0], parsed, filename) : parsed;
+      return parsed;
     }
     if (tables.length > 1) throw new InventoryColumnReviewNeeded("쪽마다 품목 열을 확인하세요. 원문 표에 읽은 모든 쪽을 표시했습니다.");
     return parseInventoryEvidenceText(text, { ...context, page: page ?? tables[0]?.rows[0]?.page });

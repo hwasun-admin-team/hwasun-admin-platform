@@ -1,0 +1,10 @@
+.smart-inventory .si-sheet-options{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 16px;margin:12px 0 8px}
+.smart-inventory .si-sheet-options small{color:var(--si-muted);font-size:.82rem}
+.smart-inventory table.si-stock-sheet{min-width:48rem;font-variant-numeric:tabular-nums}
+.smart-inventory .si-stock-sheet th,.smart-inventory .si-stock-sheet td{padding:.65rem .75rem}
+.smart-inventory .si-stock-sheet [data-sheet-column="name"]{min-width:9rem;overflow-wrap:anywhere}
+.smart-inventory .si-stock-sheet [data-sheet-column="spec"]{min-width:4.5rem;overflow-wrap:anywhere}
+.smart-inventory .si-stock-sheet :is([data-sheet-column="serial"],[data-sheet-column="quantity"],[data-sheet-column="unitPrice"],[data-sheet-column="amount"]){text-align:right;white-space:nowrap}
+.smart-inventory .si-stock-sheet .si-quarterly-state small,.smart-inventory .si-stock-sheet .si-quarterly-ledger small,.smart-inventory .si-stock-sheet td small,.smart-inventory .si-stock-sheet th small{display:block}
+.smart-inventory .si-stock-sheet tbody + tbody{border-top:1px solid var(--si-line)}
+.smart-inventory .si-stock-sheet .si-quarterly-details{white-space:normal;background:#f8faf7}

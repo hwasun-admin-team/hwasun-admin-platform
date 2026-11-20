@@ -505,6 +505,7 @@ const inventoryOperations = new SmartInventoryWorkspace(operations, {
   ocr: inventoryReceiptOCR,
   readEvidence: createInventoryEvidenceReader(inventoryReceiptOCR),
   readEvidenceRegion: createInventoryRegionReader(inventoryReceiptOCR),
+  readEvidenceCell: (file, region, progress, signal) => inventoryReceiptOCR.recognizeCellRegion(file, region, progress, signal),
   readEvidenceMetadata: (file, region, progress, signal) => inventoryReceiptOCR.recognizeMetadataRegion(file, region, progress, signal),
   permissions: currentPermissions,
   canUploadEvidence: () => !cloud?.accountAccess,
