@@ -14,9 +14,13 @@ test("checked collaboration pages read only the current page's collections when 
     expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: actors.a, p_include_signups: true });
     return route.fulfill({ json: { contractVersion: "account-access-1", actorId: actors.a, projects: [], requests: [], institutions: [] } });
   });
-  await page.route(educationOrigin + "/rest/v1/rpc/portal_role_page_read", route => replyRolePageRead(route, {
-    actorId: actors.a, projectId: projects.first, role: "staff", allowedPages: ["tasks", "feedback", "roadmap"],
-  }));
+  let policyReads = 0;
+  await page.route(educationOrigin + "/rest/v1/rpc/portal_role_page_read_v5", route => {
+    policyReads++;
+    return replyRolePageRead(route, {
+      actorId: actors.a, projectId: projects.first, role: "staff", allowedPages: ["tasks", "feedback", "roadmap"],
+    });
+  });
   await page.goto("/?view=account");
   await page.locator("#login-form [name=email]").fill("a@example.invalid");
   await page.locator("#auth-password").fill("synthetic-document-fixture-password");
@@ -28,9 +32,11 @@ test("checked collaboration pages read only the current page's collections when 
   await expect(page.locator("#task-filters")).toBeVisible();
   await expect.poll(() => [...reads]).toEqual(["tasks"]);
   reads.length = 0;
+  const beforeFeedback = policyReads;
   await goTo(page, "제안·검수");
   await expect(page.locator("#feedback-count")).toBeVisible();
   await expect.poll(() => [...reads].sort()).toEqual(["feedback", "replies", "reviews"]);
+  expect(policyReads - beforeFeedback).toBe(1);
   reads.length = 0;
   await goTo(page, "로드맵");
   await expect(page.getByRole("heading", { name: "프로젝트 나무 · 작업 로드맵" })).toBeVisible();

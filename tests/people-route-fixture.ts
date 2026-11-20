@@ -184,11 +184,11 @@ export async function mockPeopleOperations(page: Page) {
       ].some((table) => path === `/rest/v1/${table}`)
     )
       return ok([]);
-    if (path === "/rest/v1/rpc/portal_role_page_read") {
+    if (path === "/rest/v1/rpc/portal_role_page_read_v5") {
       const body = request.postDataJSON(), projectId = String(body.p_project_id);
       const visible = active === "a" ? [projects.a, projects.other] : [projects.b];
       if (denied || body.p_expected_actor_id !== actors[active] || !visible.includes(projectId)) return ok({ code: "42501" }, 403);
-      return replyRolePageRead(route, { actorId: actors[active], projectId, role: "operator", canManage: true });
+      return replyRolePageRead(route, { actorId: actors[active], projectId, role: "operator", canManage: true, legacyWorkspace: true });
     }
     if (path === "/rest/v1/rpc/portal_account_entry") {
       const body = request.postDataJSON();

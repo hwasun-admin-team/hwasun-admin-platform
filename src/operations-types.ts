@@ -21,6 +21,13 @@ export interface OpsWorkspacePort {
  refresh(): Promise<boolean>;
 }
 export type ReceiptDraftLine = { name: string; spec: string; unit: string; quantity: number | null; unitPrice: number | null; raw: string };
-export type ReceiptDraft = { date: string; vendor: string; reference: string; lines: ReceiptDraftLine[]; rawText: string; warnings: string[] };
+/** Left edge x and vertical center y from the top of the upright page or rectified OCR canvas. */
+export type ReceiptLayoutToken = {
+  text: string; x: number; y: number; width: number; height?: number;
+  /** Tesseract word score (0–100) and a stronger isolated reading for optional review. */
+  confidence?: number; reread?: string;
+};
+export type ReceiptLayoutPage = { page: number; width: number; height: number; tokens: ReceiptLayoutToken[]; text?: string };
+export type ReceiptDraft = { layoutPages?: ReceiptLayoutPage[]; date: string; vendor: string; reference: string; lines: ReceiptDraftLine[]; rawText: string; warnings: string[] };
 export type ReceiptOCRProgress = { status: string; progress: number };
 export interface ReceiptOCRService { recognize(file: File, onProgress: (progress: ReceiptOCRProgress) => void, signal?: AbortSignal): Promise<ReceiptDraft>; }

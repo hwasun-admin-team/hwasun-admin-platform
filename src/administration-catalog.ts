@@ -3009,6 +3009,10 @@ export const groups: readonly AdministrationGroup[] = groupDefinitions.map((grou
   return { ...group, id: group.key, home: pages[0], children: pages.slice(1), pages };
 });
 
+export function isCommonWorkGroup(key: string): boolean {
+  return key === "operations" || key === "documents" || key === "evaluation";
+}
+
 /** Previous development/workflow pages remain discoverable in their related group. */
 export const administrationLegacyGroups: Readonly<Record<string, string>> = {
   "안내": "dashboard",

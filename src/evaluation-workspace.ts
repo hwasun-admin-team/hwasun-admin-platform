@@ -100,10 +100,16 @@ export class EvaluationWorkspace {
     }
     return s;
   }
-  view() {
+  view(readOnly = false) {
     const key = this.getContext().key;
     if (this.key && this.key !== key) this.clear();
     this.key = key;
+    if (readOnly) {
+      const term = this.terms.get(this.term);
+      return `<section aria-label="만족도·모니터링"><h1>만족도·모니터링</h1><p>조회 전용 · 현재 계정이 이 창에서 연 평가 자료를 확인합니다.</p>
+        <h2>${esc(this.term)}학기 응답 현황</h2><p>만족도 ${term?.satisfaction?.rows.length ?? 0}건 · 모니터링 ${term?.monitoring?.rows.length ?? 0}건</p>
+        ${this.questions("satisfaction", false)}${this.questions("monitoring", false)}</section>`;
+    }
     return '<section id="evaluation-workspace"></section>';
   }
   refreshContext() {
@@ -113,7 +119,7 @@ export class EvaluationWorkspace {
     this.root = root;
     this.render();
   }
-  private questions(kind: EvaluationKind) {
+  private questions(kind: EvaluationKind, showSource = true) {
     const headers =
       kind === "satisfaction" ? satisfactionHeaders : monitoringHeaders;
     return `<details class="ew-card"><summary>원본 문항 확인 · ${kind === "satisfaction" ? "6개 5점 문항 + 재수강 의향 + 선택 의견" : "10개 10점 문항 + 환경 개선 + 서술 의견"}</summary><ol>${headers
@@ -121,7 +127,7 @@ export class EvaluationWorkspace {
       .map((h) => `<li>${esc(h.replace(/^\d+\.\s*/, ""))}</li>`)
       .join(
         "",
-      )}</ol><a href="${sources[kind]}" target="_blank" rel="noopener noreferrer">Google Forms 관리자 원본 열기</a></details>`;
+      )}</ol>${showSource ? `<a href="${sources[kind]}" target="_blank" rel="noopener noreferrer">Google Forms 관리자 원본 열기</a>` : ""}</details>`;
   }
   private importPanel(kind: EvaluationKind) {
     const data = this.state()[kind];

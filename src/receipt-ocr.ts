@@ -1,5 +1,7 @@
 import { extractReceiptMetadata } from "./receipt-metadata";
-import type { ReceiptDraft, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
+import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
+import { receiptDescriptionWords } from "./receipt-layout-table";
+import type { ReceiptDraft, ReceiptLayoutPage, ReceiptLayoutToken, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { deskewReceiptPhoto, normalizeReceiptPhoto } from "./receipt-image-perspective";
 import { parseReceiptText, receiptTextLimit } from "./receipt-parser";
 import { parseInventoryEvidenceText } from "./inventory-evidence-parser";
@@ -10,23 +12,7 @@ import {
 } from "./receipt-image";
 export { receiptOCRLimits, receiptImageSize, renderReceiptPreview, type ReceiptImageRegion } from "./receipt-image";
 
-function pdfText(items: unknown[]): string {
-  if (items.length > 20000) throw friendly();
-  type Row = { y: number; cells: { x: number; width: number; text: string }[] };
-  const rows: Row[] = [], rowMap = new Map<number, Row>();
-  for (const item of items) {
-    if (!item || typeof item !== "object" || !("str" in item) || !("transform" in item) || !Array.isArray(item.transform) || typeof item.str !== "string") continue;
-    const x = Number(item.transform[4]), y = Number(item.transform[5]); if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    const bucket = Math.round(y / 2.5);
-    let row = [bucket, bucket - 1, bucket + 1].map(key => rowMap.get(key)).find(candidate => candidate && Math.abs(candidate.y - y) < 2.5);
-    if (!row) { row = { y, cells: [] }; rows.push(row); rowMap.set(bucket, row); }
-    row.cells.push({ x, width: "width" in item ? Number(item.width) || 0 : 0, text: item.str });
-  }
-  return rows.sort((a, b) => b.y - a.y).map(row => {
-    const cells = row.cells.sort((a, b) => a.x - b.x);
-    return cells.map((cell, index) => (index && cell.x - (cells[index - 1].x + cells[index - 1].width) > 12 ? "  " : " ") + cell.text).join("").trim();
-  }).join("\n");
-}
+type PageReading = ReceiptLayoutPage & { text: string };
 
 /** Version-pinned Tesseract 7 worker protocol. Owning the Worker from its first
  * instruction allows cancellation even while WASM/language initialization fails. */
@@ -65,41 +51,79 @@ class LocalReceiptWorker {
     await this.run("initialize", { langs: "kor+eng", oem: 1, config: {} });
     await this.run("setParameters", { params: { tessedit_pageseg_mode: "6", preserve_interword_spaces: "1", user_defined_dpi: "200" } });
   }
-  async recognize(canvas: HTMLCanvasElement, segmentation: "3" | "6"): Promise<string> {
+  async recognize(canvas: HTMLCanvasElement, segmentation: "3" | "6" | "7", page: number): Promise<PageReading> {
     await this.run("setParameters", { params: { tessedit_pageseg_mode: segmentation } });
     const blob = await pending(new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(friendly()), "image/png")), this.signal);
     const image = new Uint8Array(await pending(blob.arrayBuffer(), this.signal));
     const result = await this.run("recognize", { image, options: {}, output: { text: true, tsv: true } });
     if (!result || typeof result !== "object" || !("text" in result) || typeof result.text !== "string" || result.text.length > receiptTextLimit) throw friendly();
-    if ("tsv" in result && typeof result.tsv === "string") {
-      const rows = alignedWordRows(result.tsv);
-      if (rows && receiptScore(rows) > receiptScore(result.text)) return rows;
+    const tokens = "tsv" in result && typeof result.tsv === "string" ? parseWordBoxes(result.tsv) : [];
+    const aligned = alignedWordRows(tokens);
+    const text = aligned && receiptScore(aligned) > receiptScore(result.text) ? aligned : result.text;
+    return { page, width: canvas.width, height: canvas.height, text, tokens };
+  }
+  /** Read a few uncertain description words in isolation. Keep the original
+   * OCR for the source grid and expose a stronger reading only as a proposal. */
+  async rereadDescriptions(source: HTMLCanvasElement, page: PageReading): Promise<void> {
+    const words = receiptDescriptionWords(page).filter(word => word.confidence !== undefined && word.confidence < 75 &&
+      word.width >= 4 && word.width <= 512 && (word.height ?? 0) >= 5 && (word.height ?? 0) <= 160)
+      .sort((a, b) => a.confidence! - b.confidence!).slice(0, 4);
+    if (!words.length) return;
+    const crop = document.createElement("canvas");
+    try {
+      for (const word of words) {
+        const h = word.height!, w = word.width;
+        crop.width = Math.ceil(w) + 30;
+        crop.height = Math.ceil(h) + 30;
+        const ctx = crop.getContext("2d");
+        if (!ctx) return;
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, crop.width, crop.height);
+        ctx.drawImage(source, word.x - 1, word.y - h / 2 - 1, w + 2, h + 2, 14, 14, w + 2, h + 2);
+        const isolated = await this.recognize(crop, "7", page.page);
+        const [candidate] = isolated.tokens;
+        if (isolated.tokens.length !== 1 || candidate.confidence === undefined ||
+          candidate.confidence < 92 || candidate.confidence - word.confidence! < 15 ||
+          candidate.text === word.text || !/\p{L}/u.test(candidate.text) ||
+          !/^[\p{L}\p{N}./-]{1,64}$/u.test(candidate.text) ||
+          isolated.text.trim() !== candidate.text) continue;
+        word.reread = candidate.text;
+      }
+    } catch {
+      // An optional reread must not discard the full-page result. Cancellation
+      // still ends the enclosing operation, including when a worker is stopped.
+      check(this.signal);
+    } finally {
+      crop.width = crop.height = 0;
     }
-    return result.text;
   }
   terminate() { this.closed = true; this.worker.terminate(); for (const job of this.jobs.values()) job.reject(friendly()); this.jobs.clear(); }
 }
 
-type OcrWord = { x: number; y: number; width: number; height: number; text: string };
-/** Some segmenters output the four receipt columns as separate blocks. Restore
- * visual row order from observed word boxes, never invent text or numbers. */
-function alignedWordRows(tsv: string): string {
-  if (tsv.length > 2_000_000) return "";
+type OcrWord = ReceiptLayoutToken & { height: number };
+function parseWordBoxes(tsv: string): OcrWord[] {
+  if (tsv.length > 2_000_000) return [];
   const words: OcrWord[] = [];
   for (const line of tsv.split("\n")) {
     const fields = line.split("\t");
     if (fields[0] !== "5" || fields.length !== 12 || !fields[11].trim()) continue;
     const [x, y, width, height] = fields.slice(6, 10).map(Number);
     if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;
-    words.push({ x, y, width, height, text: fields[11].trim() });
+    const confidence = Number.parseFloat(fields[10]);
+    const word: OcrWord = { x, y: y + height / 2, width, height, text: fields[11].trim() };
+    if (Number.isFinite(confidence) && confidence >= 0 && confidence <= 100) word.confidence = confidence;
+    words.push(word);
+    if (words.length > 20000) return [];
   }
-  if (words.length > 20000) return "";
-  const middle = (w: OcrWord) => w.y + w.height * .5;
-  words.sort((a, b) => middle(a) - middle(b) || a.x - b.x);
+  return words.sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+/** OCR may split a single printed row across several text blocks. */
+function alignedWordRows(words: OcrWord[]): string {
   const rows: OcrWord[][] = [];
   for (const word of words) {
     const row = rows.at(-1);
-    if (!row || Math.abs(middle(word) - middle(row[0])) > Math.max(2, Math.max(word.height, row[0].height) * .48)) rows.push([word]);
+    if (!row || Math.abs(word.y - row[0].y) > Math.max(2, Math.max(word.height, row[0].height) * .48)) rows.push([word]);
     else row.push(word);
   }
   const text = rows.map(row => {
@@ -138,7 +162,8 @@ function receiptScore(text: string): number {
 
 // A visually plausible heading can still fail to map its numbers into the
 // inventory columns. Prefer readings that survive the intake form's own parser.
-function evaluateReading(text: string) {
+function evaluateReading(reading: PageReading) {
+  const { text } = reading;
   let verified = 0;
   try {
     const preview = parseInventoryEvidenceText(text, { format: "receipt" });
@@ -147,12 +172,12 @@ function evaluateReading(text: string) {
   } catch {
     // An unstructured photo can still contain useful text for manual review.
   }
-  return { text, verified, layout: receiptScore(text) };
+  return { reading, verified, layout: receiptScore(text) };
 }
 
 function betterReading(first: ReturnType<typeof evaluateReading>, second: ReturnType<typeof evaluateReading>) {
   if (first.verified !== second.verified) return first.verified > second.verified ? first : second;
-  return second.layout > first.layout || !first.text.trim() ? second : first;
+  return second.layout > first.layout || !first.reading.text.trim() ? second : first;
 }
 
 type Progress = (progress: ReceiptOCRProgress) => void;
@@ -161,16 +186,19 @@ type Progress = (progress: ReceiptOCRProgress) => void;
  * otherwise crop and normalize a working copy of the visible page. */
 export class BrowserReceiptOCR implements ReceiptOCRService {
   recognize(file: File, onProgress: Progress, signal?: AbortSignal): Promise<ReceiptDraft> {
-    return this.readText(file, undefined, onProgress, signal).then(parseReceiptText);
+    return this.readPages(file, undefined, onProgress, signal).then(pages => this.draft(pages));
   }
   recognizeRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal): Promise<ReceiptDraft> {
-    return this.readText(file, region, onProgress, signal).then(parseReceiptText);
+    return this.readPages(file, region, onProgress, signal).then(pages => this.draft(pages));
   }
   async recognizeMetadataRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal) {
-    const raw = await this.readText(file, region, onProgress, signal, true);
-    return extractReceiptMetadata(raw);
+    const pages = await this.readPages(file, region, onProgress, signal, true);
+    return extractReceiptMetadata(pages[0].text);
   }
-  private readText(file: File, region: ReceiptImageRegion | undefined, onProgress: Progress, signal?: AbortSignal, metadata = false) {
+  private draft(pages: PageReading[]): ReceiptDraft {
+    return { ...parseReceiptText(pages.map(page => page.text).join("\n")), layoutPages: pages };
+  }
+  private readPages(file: File, region: ReceiptImageRegion | undefined, onProgress: Progress, signal?: AbortSignal, metadata = false) {
     return receiptDeadline(signal, async lifetime => {
       let worker: LocalReceiptWorker | undefined;
       let current = 0, total = 1;
@@ -179,7 +207,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
       };
       const stop = () => worker?.terminate();
       lifetime.addEventListener("abort", stop, { once: true });
-      const recognizePage = async (page: ReceiptPage) => {
+      const recognizePage = async (page: ReceiptPage, pageNumber: number) => {
         let bounds: typeof wholePage | undefined = region;
         if (!bounds) {
           const sample = await renderReceiptPage(page, wholePage, true, lifetime);
@@ -207,24 +235,28 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             await worker.initialize(base);
           }
           if (metadata) {
-            const text = await worker.recognize(primary, "6");
-            const fields = extractReceiptMetadata(text);
-            if (fields.date && fields.vendor) return text;
+            const first = await worker.recognize(primary, "6", pageNumber);
+            const fields = extractReceiptMetadata(first.text);
+            if (fields.date && fields.vendor) return first;
             // Let the extractor compare both readings. Conflicting values must
             // remain blank, including when only the second pass found a label.
-            return text + "\n---\n" + await worker.recognize(primary, "3");
+            const second = await worker.recognize(primary, "3", pageNumber);
+            return { ...first, text: first.text + "\n---\n" + second.text };
           }
-          const first = evaluateReading(await worker.recognize(primary, rectified ? "3" : "6"));
-          if (first.verified >= 3 && first.layout >= 42) return first.text;
-          if (rectified) normalizeReceiptLighting(canvas);
-          const second = evaluateReading(await worker.recognize(canvas, rectified ? "6" : "3"));
-          let best = betterReading(first, second);
-          if (rectified && best.verified === 0) {
-            // Compare the unwarped layout too when neither reading usable so
-            // far contains a complete, arithmetically consistent item row.
-            best = betterReading(best, evaluateReading(await worker.recognize(canvas, "3")));
+          const first = evaluateReading(await worker.recognize(primary, rectified ? "3" : "6", pageNumber));
+          let best = first;
+          if (first.verified < 3 || first.layout < 42) {
+            if (rectified) normalizeReceiptLighting(canvas);
+            const second = evaluateReading(await worker.recognize(canvas, rectified ? "6" : "3", pageNumber));
+            best = betterReading(first, second);
+            if (rectified && best.verified === 0) {
+              // Compare the unwarped layout too when neither reading usable so
+              // far contains a complete, arithmetically consistent item row.
+              best = betterReading(best, evaluateReading(await worker.recognize(canvas, "3", pageNumber)));
+            }
           }
-          return best.text;
+          await worker.rereadDescriptions(best === first ? primary : canvas, best.reading);
+          return best.reading;
         } finally {
           canvas.width = canvas.height = 0;
           if (rectified) rectified.width = rectified.height = 0;
@@ -236,26 +268,29 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
         return await withReceiptInput(file, lifetime, async (input, pages) => {
           const pageNumbers = region ? [region.page] : Array.from({ length: pages }, (_, index) => index + 1);
           total = pageNumbers.length;
-          let raw = "";
+          const readings: PageReading[] = [];
+          let characters = 0;
           for (const pageNumber of pageNumbers) {
             check(lifetime);
             report(`${pageNumber}/${pages}쪽 확인 중`, 0);
             const page = await receiptPage(input, pageNumber, lifetime);
             try {
-              let text = "";
+              let reading: PageReading | undefined;
               if (!region && "getTextContent" in page) {
                 const content = await pending(page.getTextContent(), lifetime);
-                const native = pdfText(content.items);
-                if (native.length >= 80 && (native.match(/[\p{L}]/gu)?.length || 0) >= 20) text = native;
+                const native = pdfReceiptLayoutPage(content.items, page.getViewport({ scale: 1 }), pageNumber);
+                if (native.text.length >= 80 && (native.text.match(/[\p{L}]/gu)?.length || 0) >= 20) reading = native;
               }
-              raw += (text || await recognizePage(page)) + "\n";
-              if (raw.length > receiptTextLimit) throw friendly();
+              reading ??= await recognizePage(page, pageNumber);
+              characters += reading.text.length + 1;
+              if (characters > receiptTextLimit) throw friendly();
+              readings.push(reading);
               current++;
             } finally { if ("cleanup" in page) page.cleanup(); }
           }
           check(lifetime);
           onProgress({ status: metadata ? "거래정보 판독을 마쳤습니다" : "확인할 품목 제안을 준비했습니다", progress: 1 });
-          return raw;
+          return readings;
         });
       } catch (error) {
         check(lifetime);

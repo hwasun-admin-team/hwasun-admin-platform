@@ -1,12 +1,24 @@
 import { posReviewWarning } from "./inventory-evidence-parser";
 import type { InventoryReceiptPreview } from "./inventory-receipt";
 
+export function receiptNameNeedsReview(name: string, warnings: readonly string[] = []) {
+  return warnings.some(message => message.startsWith("품명 글자 확인 필요")) ||
+    !/\p{L}/u.test(name) || /\uFFFD|[£€₩￦$]\s*\d/u.test(name) ||
+    /(?:^|\s)(?:[가-힣]\s+){2}[가-힣]/u.test(name);
+}
+
+export function receiptSpecNeedsReview(warnings: readonly string[] = []) {
+  return warnings.some(message => message.startsWith("규격 글자 확인 필요"));
+}
+
 /** Structural checks for OCR proposals. A reconciled amount cannot verify a spelling. */
 export function assessReceiptPreview(preview: InventoryReceiptPreview): string[] {
   const reasons: string[] = [];
   if (!preview.lines.length) return ["품목 행을 읽지 못했습니다. 품명과 금액 열이 함께 보이게 영역을 선택하세요."];
-  const unnamed = preview.lines.filter(line => !/[\p{L}]/u.test(line.name) || /\uFFFD/u.test(line.name));
+  const unnamed = preview.lines.filter(line => receiptNameNeedsReview(line.name, line.evidence?.warnings));
   if (unnamed.length) reasons.push(`품목 ${unnamed.length}행의 이름을 원본에서 확인하세요.`);
+  const uncertainSpecs = preview.lines.filter(line => receiptSpecNeedsReview(line.evidence?.warnings));
+  if (uncertainSpecs.length) reasons.push(`품목 ${uncertainSpecs.length}행의 규격을 원본에서 확인하세요.`);
   const incomplete = preview.lines.filter(line => !Number.isSafeInteger(line.quantity) || (line.quantity ?? 0) < 1
     || !Number.isSafeInteger(line.unitPrice) || (line.unitPrice ?? -1) < 0 || line.evidence?.lineAmount == null);
   if (incomplete.length) reasons.push(`품목 ${incomplete.length}행의 수량·단가·금액을 모두 대조할 수 없습니다.`);

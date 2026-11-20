@@ -10,6 +10,8 @@ for (const mobile of [false, true]) {
   test(`internal staff basics use the selected authenticated institution through the real menu (${mobile ? "mobile" : "desktop"})`, async ({ page }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const docs = await mockDocuments(page, "coordinator");
+    // This actor can open the HR workspace in both institutions.
+    docs.portal.setPersonalPages(actors.a, projects.second, ["people-staff"]);
     const values: StaffData = { employeeNumber: "SYNTHETIC-STAFF-001", name: "SYNTHETIC_INTERNAL_STAFF", department: "SYNTHETIC_EDUCATION_TEAM", position: "", hireDate: "2024-02-29", email: "staff@example.invalid", phone: "", notes: "", status: "unknown" };
     const record: StaffRecord = { id: "b3000000-0000-4000-8000-000000000001", revision: 1, data: values, source: null, accountUserId: null, archivedAt: null, updatedAt: "2026-11-13T00:00:00Z", updatedBy: actors.a };
     const reads: { projectId: string; actorId: string }[] = [], commands: { projectId: string; actorId: string; command: StaffDirectoryCommand }[] = [], errors: string[] = [];

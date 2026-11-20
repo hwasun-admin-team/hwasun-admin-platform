@@ -104,8 +104,9 @@ async function mountHarness(page: Page, mode: "normal" | "uncertain" | "conflict
     await state.controller.connect(state.scope);
   }, { snapshot: syntheticSnapshot(), mode });
   const harness = page.locator("#leave-controller-harness");
-  await harness.getByRole("tab", { name: "승인 요청", exact: true }).click();
-  await expect(harness).toContainText(initialName);
+  await harness.getByRole("tab", { name: /^승인 요청/ }).click();
+  await expect(harness.getByRole("heading", { name: "내 신청 내역·승인 진행" })).toBeVisible();
+  await expect(harness.getByRole("row", { name: new RegExp(initialName) }).first()).toBeVisible();
 }
 
 test("suspending access removes private DOM and exports while same-scope reconnect preserves the unsaved draft", async ({ page }) => {

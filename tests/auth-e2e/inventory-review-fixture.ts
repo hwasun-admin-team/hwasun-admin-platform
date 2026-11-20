@@ -62,10 +62,10 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
   if (expectedActor !== actors.a) {
     // This inventory-only reader belongs to the writer's first project here.
     // The shared education scenario assigns the same synthetic identity elsewhere.
-    await page.route(`${educationOrigin}/rest/v1/rpc/portal_role_page_read`, route => {
+    await page.route(`${educationOrigin}/rest/v1/rpc/portal_role_page_read_v5`, route => {
       const body = route.request().postDataJSON(), actorId = actor(route);
       if (body.p_expected_actor_id !== actorId || !canReadProject(actorId, body.p_project_id)) return error(route);
-      return replyRolePageRead(route, { actorId, projectId: body.p_project_id, role: "staff", canManage: false });
+      return replyRolePageRead(route, { actorId, projectId: body.p_project_id, role: "staff", canManage: false, allowedPages: ["dashboard-staff", "operations-inventory"] });
     });
     await page.route(`${educationOrigin}/rest/v1/portal_memberships*`, route => ok(route, [{ project_id: projects.first, role: "coordinator" }]));
     await page.route(`${educationOrigin}/rest/v1/portal_projects*`, route => ok(route, [{ id: projects.first, name: "교육 DEV 첫 프로젝트" }]));

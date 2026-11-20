@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SupabaseHrRepository, HrCloudError } from "../src/hr-repository";
+import { SupabaseStaffDirectoryRepository } from "../src/staff-directory-repository";
+import type { StaffRecord } from "../src/staff-directory-types";
 const scope = { userId: "synthetic-user", projectId: "synthetic-project" };
 function fixture() {
   const getUser = vi
@@ -49,4 +51,33 @@ it("blocks account mismatch and preserves uncertain mutation results for retry",
   await expect(f.repo.command(scope, "request", {})).rejects.toBeInstanceOf(
     HrCloudError,
   );
+});
+
+it("offers unique active roster accounts with a travel profile and uses the identity saved by the HR command", async () => {
+  const f = fixture(), stamp = "2026-01-01T00:00:00Z";
+  const person = (userId: string) => ({ userId, name: "인사 성명", position: "인사 직위", department: "인사 부서" });
+  const directory = ["linked", "duplicate", "former", "archived", "profile-only"].map(person);
+  const read = () => ({ data: { ...scope, actorId: scope.userId, hr: true, admin: true, coordinator: false,
+    profiles: [], directory, grants: [], leaves: [], trips: [], roles: [] }, error: null });
+  const row = (userId: string | null, status: StaffRecord["data"]["status"] = "active", archivedAt: string | null = null): StaffRecord => ({
+    id: "synthetic-record", accountUserId: userId, revision: 1, source: null, archivedAt,
+    updatedAt: stamp, updatedBy: scope.userId, data: { employeeNumber: "SYNTHETIC", name: "명부 성명", position: "명부 직위", department: "명부 부서", email: "", hireDate: null, phone: "", notes: "", status },
+  });
+  const list = vi.spyOn(SupabaseStaffDirectoryRepository.prototype, "read").mockResolvedValueOnce({
+    contractVersion: "staff-directory-1", projectId: scope.projectId, actorId: scope.userId,
+    staff: [row("linked"), row("roster-only"), row(null), row("duplicate"), row("duplicate"), row("former", "inactive"), row("archived", "active", stamp)],
+  });
+  try {
+    f.rpc.mockResolvedValueOnce(read());
+    const result = await f.repo.read(scope);
+    expect(result.directory).toEqual([person("linked")]);
+    expect(result.tripDirectoryNotices?.join(" ")).toMatch(/직원 명부에만/);
+    expect(result.tripDirectoryNotices?.join(" ")).toMatch(/직원 명부와 다른/);
+    expect(result.tripDirectoryNotices?.join(" ")).toMatch(/계정 연결이 없거나 중복/);
+    const ordinary = read();
+    ordinary.data.hr = false;
+    f.rpc.mockResolvedValueOnce(ordinary);
+    expect((await f.repo.read(scope)).directory).toEqual(directory);
+    expect(list).toHaveBeenCalledTimes(1);
+  } finally { list.mockRestore(); }
 });

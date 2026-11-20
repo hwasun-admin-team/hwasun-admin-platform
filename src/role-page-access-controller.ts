@@ -1,7 +1,7 @@
 import { accessUUID } from "./account-access-model";
 import { AccountAccessError } from "./account-access-repository";
 import type { OpsScope } from "./operations-types";
-import { parseRolePageCommand } from "./role-page-access-model";
+import { inheritedRolePages, parseRolePageCommand } from "./role-page-access-model";
 import type { RolePageAccessRepository } from "./role-page-access-repository";
 import type { RolePageAccessCommand, RolePageAccessPort, RolePageAccessState, RolePageAccessSnapshot } from "./role-page-access-types";
 
@@ -84,13 +84,27 @@ export class RolePageAccessController implements RolePageAccessPort {
       if (!prior) {
         if (!snapshot?.canManage || this.value.phase !== "ready") return false;
         if (command.expectedRevision !== snapshot.revision) throw new AccountAccessError("conflict", "페이지 설정이 변경되었습니다. 다시 조회해 주세요.");
-        if (command.type === "assignPageRole") {
+        if (command.type !== "saveRolePages") {
           const userId = command.userId, person = snapshot.assignments?.find(row => row.userId === userId);
-          if (!person?.canAssign || person.accountRevision !== command.expectedAccountRevision) throw new AccountAccessError("conflict", "직원의 현재 계정과 역할을 다시 조회해 주세요.");
+          if (!person || !(command.type === "assignPageRole" ? person.canAssign : person.canCustomize) || person.accountRevision !== command.expectedAccountRevision) throw new AccountAccessError("conflict", "대상 계정의 현재 역할과 권한을 다시 조회해 주세요.");
+          if (command.type === "savePersonPages" && person.operatorVersion !== command.expectedOperatorVersion) {
+            throw new AccountAccessError("conflict", "운영자 권한이 변경되었습니다. 다시 조회해 주세요.");
+          }
+          if (command.type === "savePersonPages") {
+            const policy = snapshot.roles?.find(row => row.role === person.role);
+            if (!policy) throw new AccountAccessError("conflict", "대상 계정의 역할 설정을 다시 조회해 주세요.");
+            if (command.extraPages.some(page => policy.blockedPages.includes(page))) {
+              throw new AccountAccessError("invalid", "역할에서 차단한 페이지는 개인에게 추가할 수 없습니다.");
+            }
+            const inherited = inheritedRolePages(person, policy);
+            if (command.extraPages.some(page => inherited.has(page))) {
+              throw new AccountAccessError("invalid", "이미 기본으로 표시되는 페이지입니다.");
+            }
+          }
         }
       }
     } catch (error) {
-      this.value.mutationOutcome = prior ? "uncertain" : error instanceof AccountAccessError ? "conflict" : "invalid";
+      this.value.mutationOutcome = prior ? "uncertain" : error instanceof AccountAccessError && error.code === "conflict" ? "conflict" : "invalid";
       this.value.message = prior ? "미확인 저장은 원래 요청으로 다시 확인해 주세요." : error instanceof AccountAccessError ? error.message : "저장할 역할과 페이지를 확인해 주세요.";
       this.emit(); return false;
     }
@@ -107,7 +121,7 @@ export class RolePageAccessController implements RolePageAccessPort {
       const fresh = await repository.read(scope);
       if (token !== this.generation) return false;
       this.accept(fresh);
-      this.value.message = "저장한 역할과 페이지 설정을 확인했습니다.";
+      this.value.message = command.type === "savePersonPages" ? "개인 추가 권한을 저장했습니다." : "저장한 역할과 페이지 설정을 확인했습니다.";
       return true;
     } catch (error) {
       if (token !== this.generation) return false;

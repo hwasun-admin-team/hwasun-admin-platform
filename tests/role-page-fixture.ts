@@ -1,7 +1,10 @@
 import { expect, type Route } from "@playwright/test";
-import type { RolePageAccessSnapshot } from "../src/role-page-access-types";
+import type { AccessAccount } from "../src/account-access-types";
+import { accessRouteAllowed } from "../src/account-routing";
+import { catalog } from "../src/administration-catalog";
+import { rolePageRoles, type RolePageAccessSnapshot } from "../src/role-page-access-types";
 
-export const fixturePageRoles = ["operator", "education", "admin", "staff", "volunteer", "instructor"] as const;
+export const fixturePageRoles = rolePageRoles;
 export type FixturePageRole = typeof fixturePageRoles[number];
 export type RolePageFixtureOptions = {
   actorId: string;
@@ -9,14 +12,40 @@ export type RolePageFixtureOptions = {
   role?: FixturePageRole;
   canManage?: boolean;
   revision?: number;
-  allowedPages?: string[] | null;
+  allowedPages?: string[];
+  legacyWorkspace?: boolean;
+  personalPages?: string[];
+  roleExceptionPages?: string[];
+  blockedPages?: string[];
 };
 
-/** A missing policy preserves the existing page defaults; it grants no data rights. */
-export function rolePageFixtureSnapshot({ actorId, projectId, role = "staff", canManage = false, revision = 0, allowedPages = null }: RolePageFixtureOptions): RolePageAccessSnapshot {
-  return { contractVersion: "role-page-1" as const, actorId, projectId, role, canManage, revision, allowedPages,
-    mandatoryPages: ["home", "account", "profile", "help", ...(canManage ? ["settings-access"] : [])],
-    ...(canManage ? { roles: fixturePageRoles.map(role => ({ role, allowedPages: null as string[] | null })), assignments: [] } : {}),
+// Explicit synthetic baselines for the policy editor and the two-account tests.
+export const fixtureRoleDefaults: Record<FixturePageRole, string[]> = {
+  operator: catalog.map(screen => screen.view),
+  deputy: ["dashboard-staff", "operations-meetings"],
+  "education-lead": ["dashboard-staff", "education-calendar", "education-programs", "education-enrollments"],
+  education: ["dashboard-staff", "education-calendar", "education-programs", "education-enrollments"],
+  admin: ["dashboard-staff", "operations-inventory"],
+  staff: ["dashboard-staff"],
+  volunteer: ["dashboard-staff"],
+  instructor: ["dashboard-instructor", "education-programs", "education-calendar"],
+};
+
+/** Independent business fixtures can supply a configured menu matching the synthetic account's data rights. */
+export function eligibleFixturePages(account: AccessAccount): string[] {
+  return catalog.filter(screen => accessRouteAllowed({ mode: account.kind, permissions: account.permissions }, screen.page))
+    .map(screen => screen.view);
+}
+
+export function rolePageFixtureSnapshot({ actorId, projectId, role = "staff", canManage = false, revision = 0, allowedPages = fixtureRoleDefaults[role], legacyWorkspace = false, personalPages = [], roleExceptionPages = [], blockedPages = [] }: RolePageFixtureOptions): RolePageAccessSnapshot {
+  const mandatoryPages = ["home", "account", "profile", "help", ...(canManage ? ["settings-access"] : [])];
+  const effectiveBlocks = blockedPages.filter(view => !mandatoryPages.includes(view));
+  const optional = (view: string) => !mandatoryPages.includes(view) && !effectiveBlocks.includes(view);
+  const roleGrants = roleExceptionPages.filter(optional);
+  const personGrants = personalPages.filter(view => optional(view) && !roleGrants.includes(view));
+  return { contractVersion: "role-page-5", actorId, projectId, role, canManage, revision, legacyWorkspace,
+    personalPages: [...personGrants], roleExceptionPages: [...roleGrants], allowedPages: [...new Set([...allowedPages.filter(view => !effectiveBlocks.includes(view)), ...personGrants, ...roleGrants])], mandatoryPages, blockedPages: effectiveBlocks,
+    ...(canManage ? { roles: fixturePageRoles.map(role => ({ role, allowedPages: null, roleExceptionPages: [], blockedPages: [], defaultPages: [...fixtureRoleDefaults[role]] })), assignments: [] } : {}),
   };
 }
 
@@ -24,7 +53,7 @@ export function rolePageFixtureSnapshot({ actorId, projectId, role = "staff", ca
  * Callers must first check the current actor's membership in projectId. */
 export async function replyRolePageRead(route: Route, scope: RolePageFixtureOptions): Promise<void> {
   const request = route.request();
-  expect(new URL(request.url()).pathname).toBe("/rest/v1/rpc/portal_role_page_read");
+  expect(new URL(request.url()).pathname).toBe("/rest/v1/rpc/portal_role_page_read_v5");
   expect(request.method()).toBe("POST");
   expect(request.postDataJSON()).toEqual({ p_project_id: scope.projectId, p_expected_actor_id: scope.actorId });
   const token = request.headers().authorization?.replace(/^Bearer /i, "");

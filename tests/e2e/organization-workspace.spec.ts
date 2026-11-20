@@ -7,6 +7,7 @@ import type { OrganizationWorkspace } from "../../src/organization-workspace";
 const project = "a1000000-0000-4000-8000-000000000001", actor = "a2000000-0000-4000-8000-000000000001";
 const instructorA = "a3000000-0000-4000-8000-000000000001", instructorB = "a3000000-0000-4000-8000-000000000002", instructorC = "a3000000-0000-4000-8000-000000000003";
 const programA = "a4000000-0000-4000-8000-000000000001", programB = "a4000000-0000-4000-8000-000000000002", accountId = "a5000000-0000-4000-8000-000000000001";
+const privateAge = /나이|생년월일|만\s*\d+\s*세|(?:1980|2000)-01-01/;
 type Fixture = { workspace: OrganizationWorkspace; account: AccessState; people: PeopleState; operations: OpsViewState; lifecycle: { phase: "ready"; snapshot: LifecycleSnapshot; busy: boolean; message: string; mutationOutcome: "none" }; refreshes: string[]; emit(): void };
 type FixtureWindow = Window & { organizationFixture: Fixture };
 
@@ -43,20 +44,25 @@ async function setup(page: Page) {
   }, { project, actor, instructorA, instructorB, instructorC, programA, programB, accountId });
 }
 
-test("role chart uses four roles while live relationship cards follow IDs and shared age sorting", async ({ page }, testInfo) => {
+test("organization lists and linked details keep instructor ages private while preserving name sorting and relationships", async ({ page }, testInfo) => {
   await setup(page);
   for (const role of ["교육원장", "행정팀", "교육팀", "외부강사"]) await expect(page.getByRole("heading", { name: role, exact: true })).toBeVisible();
   await expect(page.getByText("실제 부서·담당자 배치 자료 미설정")).toHaveCount(2);
-  await expect(page.locator("[data-org-instructor-row]")).toHaveCount(3);
-  await page.locator("#org-instructor-sort").selectOption("age-old");
-  await expect(page.locator("[data-org-instructor-row]").first()).toHaveAttribute("data-org-instructor-row", instructorB);
-  await expect(page.locator("[data-org-instructor-row]").last()).toHaveAttribute("data-org-instructor-row", instructorC);
+  const instructors = page.getByRole("table", { name: /실제 강사 명부/ });
+  await expect(instructors.getByRole("rowheader")).toHaveText(["가나다 합성강사", "나나다 합성강사", "다나다 합성강사"]);
+  await expect(instructors).not.toContainText(privateAge);
+  const sort = page.getByRole("combobox", { name: "강사 정렬" });
+  await expect(sort.locator("option[value^='age-']")).toHaveCount(0);
+  await sort.selectOption("name-desc");
+  await expect(instructors.getByRole("rowheader")).toHaveText(["다나다 합성강사", "나나다 합성강사", "가나다 합성강사"]);
   await page.locator("#org-instructor-search").fill("SYNTHETIC_PROGRAM_A");
   await expect(page.locator("[data-org-instructor-row]")).toHaveCount(1);
   await page.locator(`[data-org-instructor="${instructorA}"]`).click();
   await expect(page.locator("#org-related-detail")).toContainText(instructorA); await expect(page.locator("#org-related-detail")).toContainText(accountId);
+  await expect(page.locator("#org-related-detail")).not.toContainText(privateAge);
   await page.locator(`#org-related-detail [data-org-program="${programA}"]`).click();
   await expect(page.locator("#org-related-detail")).toContainText(programA); await expect(page.locator("#org-related-detail")).toContainText("SYNTHETIC_LOGIN_NAME");
+  await expect(page.locator("#org-related-detail")).not.toContainText(privateAge);
   await page.locator("#org-detail-close").click();
   await page.locator(`[data-org-program="${programB}"]`).click();
   await expect(page.locator("#org-related-detail")).toContainText("명부 ID 연결 없음");
@@ -70,6 +76,7 @@ test("organization data refreshes each checked source and closes after deletion 
   const refreshes = await page.evaluate(() => (window as unknown as FixtureWindow).organizationFixture.refreshes);
   expect(refreshes.sort()).toEqual(["account", "lifecycle", "operations", "people"]);
   await page.locator(`[data-org-instructor="${instructorC}"]`).click(); await expect(page.locator("#org-related-detail")).toBeVisible();
+  await expect(page.locator("#org-related-detail")).not.toContainText(privateAge);
   await page.evaluate(({ instructorC, actor }) => { const f = (window as unknown as FixtureWindow).organizationFixture; f.lifecycle.snapshot.records.push({ id: instructorC, kind: "instructor", revision: 1, deleted: true, previousStatus: "active", reason: "SYNTHETIC_DELETE_REASON", changedBy: actor, changedAt: "2026-11-12T00:01:00Z" }); f.emit(); }, { instructorC, actor });
   await expect(page.locator("#org-related-detail")).toHaveCount(0); await expect(page.locator(`[data-org-instructor-row="${instructorC}"]`)).toHaveCount(0);
   await page.evaluate(() => { const f = (window as unknown as FixtureWindow).organizationFixture; f.account.entry!.projects = []; f.emit(); });

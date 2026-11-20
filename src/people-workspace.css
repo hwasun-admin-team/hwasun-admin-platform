@@ -65,6 +65,5 @@
 /* Instructor directory: keep identity readable and expertise near the name. */
 .people-workspace .pw-instructor-table th:first-child{min-width:6.5rem;width:7rem;white-space:nowrap;overflow-wrap:normal;}
 .people-workspace .pw-instructor-table th:nth-child(2){width:19%;min-width:10rem;}
-.people-workspace .pw-instructor-table th:nth-child(3){min-width:7.5rem;white-space:nowrap;}
-.people-workspace .pw-instructor-table th:nth-child(4){width:21%;}
-.people-workspace .pw-instructor-table th:nth-child(5){min-width:6rem;}
+.people-workspace .pw-instructor-table th:nth-child(3){width:21%;}
+.people-workspace .pw-instructor-table th:nth-child(4){min-width:6rem;}

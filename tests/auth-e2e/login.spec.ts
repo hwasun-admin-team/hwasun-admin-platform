@@ -80,12 +80,12 @@ async function mock(
       return ok(session(active));
     }
     if (path === "/auth/v1/user") return ok(user(active));
-    if (path === "/rest/v1/rpc/portal_role_page_read") {
+    if (path === "/rest/v1/rpc/portal_role_page_read_v5") {
       const projectId = route.request().postDataJSON().p_project_id;
       if (active === "n" || !Object.values(projects[active]).includes(projectId)) {
         return ok({ code: "42501", message: "Project membership required" }, 403);
       }
-      return replyRolePageRead(route, { actorId: ids[active], projectId });
+      return replyRolePageRead(route, { actorId: ids[active], projectId, allowedPages: ["tasks", "roadmap", "feedback", "handoff", "dashboard-staff", "dashboard-director", "dashboard-instructor"], legacyWorkspace: true });
     }
     if (path === "/rest/v1/rpc/portal_account_entry") {
       const body = route.request().postDataJSON();
@@ -253,7 +253,7 @@ for (const scenario of [
   test(`mock verified ${scenario.name} login selects its home and denies other role URLs`, async ({ page }) => {
     const api = await mock(page);
     // These developer memberships have a dashboard presentation role but no ledger grants.
-    for (const rpc of ["portal_operations_read", "portal_leave_read_v3"]) {
+    for (const rpc of ["portal_operations_read", "portal_leave_read_v4"]) {
       await page.route(`${origin}/rest/v1/rpc/${rpc}`, route => {
         expect(route.request().method()).toBe("POST");
         expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_project_id: projects.a.one });
@@ -1236,8 +1236,8 @@ test('verified coordinator loads checked account management for its current proj
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ id: projectId, name: 'SCOPED_OPERATOR_PROJECT' }]) });
   });
   await page.route(`${origin}/rest/v1/portal_tasks*`, route => route.fulfill({ contentType: 'application/json', body: '[]' }));
-  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read`, route =>
-    replyRolePageRead(route, { actorId: ids.a, projectId, role: "operator", canManage: true }));
+  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v5`, route =>
+    replyRolePageRead(route, { actorId: ids.a, projectId, role: "operator", canManage: true, legacyWorkspace: true }));
   // Foundation operator status is independently checked, not inferred from a legacy role.
   await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
     expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_include_signups: true });
@@ -1280,6 +1280,36 @@ test('verified coordinator loads checked account management for its current proj
   expect(api.unexpected).toEqual([]);
 });
 
+test("a page request survives a concurrent refresh of the same institution", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mock(page);
+  await page.goto("/?view=account");
+  await login(page, "a@example.invalid");
+  await chooseProject(page, projects.a.one);
+  await goTo(page, "로드맵");
+  const refresh = page.locator("#refresh-shared");
+  await expect(refresh).toBeEnabled();
+
+  const policyUrl = origin + "/rest/v1/rpc/portal_role_page_read_v5";
+  let releaseRead!: () => void;
+  const held = new Promise<void>(resolve => { releaseRead = resolve; });
+  await page.route(policyUrl, async route => {
+    await held;
+    await route.fallback();
+  }, { times: 1 });
+  try {
+    const request = page.waitForRequest(policyUrl);
+    await goTo(page, "예산 업무실");
+    await request;
+    await refresh.click();
+    await expect(refresh).toBeDisabled();
+  } finally {
+    releaseRead();
+  }
+  await expect(page.getByRole("heading", { name: "예산·회계", exact: true })).toBeVisible();
+  expect(api.unexpected).toEqual([]);
+});
+
 test('mobile destination survives an asynchronous shared-data rerender', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const api = await mock(page);
@@ -1307,16 +1337,20 @@ test("screen navigation input survives an authenticated project refresh without 
   await chooseProject(page, projects.a.one);
   await goTo(page, '작업 보드');
   await expect(page.getByRole('heading', {name:'a-one 전용 작업'})).toBeVisible();
-  await revealAccount(page);
-  await expect(page.locator('#ae-refresh')).toBeEnabled();
+  await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === "/rest/v1/rpc/portal_role_page_read_v5" && response.ok()),
+    revealAccount(page),
+  ]);
+  await expect(page.locator("#reload-data")).toBeEnabled();
+  await expect(page.locator("#ae-refresh")).toBeEnabled();
   let release: (() => void) | undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let releaseAccount: (() => void) | undefined;
   const accountGate = new Promise<void>(resolve => { releaseAccount = resolve; });
   let held = false;
   let accountHeld = false;
-  await page.route(`${origin}/rest/v1/portal_tasks**`, async route => {
-    expect(new URL(route.request().url()).searchParams.get('project_id')).toBe(`eq.${projects.a.one}`);
+  await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v5`, async route => {
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projects.a.one, p_expected_actor_id: ids.a });
     held = true;
     await gate;
     await route.fallback();

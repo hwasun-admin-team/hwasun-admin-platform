@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { emptyPeopleData } from "../../src/people-model";
 import { actors, firstProgramId, login, mockPeopleOperations, projects } from "../people-route-fixture";
+import { replyRolePageRead } from "../role-page-fixture";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 
 const learnerId = "84000000-0000-4000-8000-000000000001";
@@ -100,6 +101,63 @@ for (const mobile of [false, true]) {
     await expect(page.locator(`#sp-person option[value="${learnerId}"]`)).toHaveCount(0);
     expect(api.calls).toEqual([]);
     expect(api.peopleCalls).toEqual([]);
+    expect(api.unexpected).toEqual([]);
+  });
+}
+
+for (const mode of ["searchbox", "selected result", "revoked result"]) {
+  test(`desktop attendance search rechecks the ${mode} during Back after switching institutions`, async ({ page }) => {
+    const api = await draftService(page);
+    await openDirect(page, "education-attendance");
+    await expect(page.locator(`#ap-program option[value="${firstProgramId}"]`)).toHaveCount(1);
+    await revealAccount(page);
+    await expect(page.locator("#project-select")).toBeVisible();
+    await chooseProject(page, projects.other);
+
+    const policy = "**/rest/v1/rpc/portal_role_page_read_v5";
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const revoked = mode === "revoked result";
+    await page.route(policy, async route => {
+      await held;
+      if (revoked) {
+        await replyRolePageRead(route, { actorId: actors.a, projectId: projects.other,
+          role: "operator", canManage: true, legacyWorkspace: true, blockedPages: ["education-attendance"] });
+      } else await route.fallback();
+    }, { times: 1 });
+    const verifying = page.waitForRequest(policy);
+    const back = page.goBack();
+    const search = page.getByRole("searchbox");
+    const result = page.locator('#admin-search-results [data-search-page="출결"]');
+    const focused = mode === "searchbox" ? search : result;
+    try {
+      await verifying;
+      await search.fill("출결");
+      await expect(result).toBeVisible();
+      if (mode !== "searchbox") await search.press("ArrowDown");
+      await expect(focused).toBeFocused();
+    } finally { release(); }
+    await back;
+    if (revoked) {
+      await expect(page.locator("#role-page-access-gate")).toBeVisible();
+      await expect(search).toHaveValue("출결");
+      await expect(search).toBeFocused();
+      await expect(result).toHaveCount(0);
+      await expect(page.locator("#attendance-plan")).toHaveCount(0);
+      expect(api.unexpected).toEqual([]);
+      return;
+    }
+    await expect(page.locator("#attendance-plan")).toBeVisible();
+    await expect(search).toHaveValue("출결");
+    await expect(result).toBeVisible();
+    await expect(focused).toBeFocused();
+    const rechecking = page.waitForRequest(policy);
+    await result.click();
+    await rechecking;
+    await expect(page).toHaveURL(/[?&]view=education-attendance(?:[&#]|$)/);
+    await expect(page.locator("#ap-program option")).toHaveCount(1);
+    await expect(page.locator("#main")).not.toContainText(learnerName);
+    await expect(page.locator("#main")).not.toContainText(programName);
     expect(api.unexpected).toEqual([]);
   });
 }
