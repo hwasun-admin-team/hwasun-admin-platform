@@ -36,7 +36,11 @@ export type RecipientQrInput = {
 export type InventoryPdfOptions = { fontBytes?: Uint8Array; institutionLogoBytes?: Uint8Array; signal?: AbortSignal };
 
 export type InventoryLabelLayout = "rack" | "product" | "rack-product" | "detail";
-type InventoryLabelPdfOptions = InventoryPdfOptions & { layout?: InventoryLabelLayout; blankTemplate?: boolean };
+type InventoryLabelPdfOptions = InventoryPdfOptions & {
+  layout?: InventoryLabelLayout;
+  blankTemplate?: boolean;
+  productCopies?: ReadonlyMap<string, number>;
+};
 
 const mm = (value: number) => value * 72 / 25.4;
 const pageWidth = mm(210), pageHeight = mm(297);
@@ -66,6 +70,16 @@ export const inventoryProductLabelLayout = {
   footerHeightMm: 4.5, footerBottomMm: 1,
 } as const;
 export const maxInventoryPrintItems = 100;
+/** Each product sticker uses one slot in the existing bounded print batch. */
+export function productLabelTotal(copies: Iterable<number>): number | null {
+  let total = 0;
+  for (const count of copies) {
+    if (!Number.isSafeInteger(count) || count < 1) return null;
+    total += count;
+    if (total > maxInventoryPrintItems) return null;
+  }
+  return total;
+}
 export const rackLabelsPerPage = inventoryQrTablePageCapacity();
 export const productLabelsPerPage = inventoryProductLabelLayout.columns * inventoryProductLabelLayout.rows;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -488,8 +502,13 @@ function productLabelPages(pdf: PDFDocument, font: PDFFont, items: readonly Prin
 }
 
 async function compactLabelsPDF(inputs: readonly InventoryLabelInput[], options: InventoryLabelPdfOptions) {
-  const { pdf, font } = await createPdf(options);
   const rack = options.layout !== "product", product = options.layout !== "rack";
+  const items = inventoryRackItems(inputs.map(item => validateItem({ ...item, label: undefined })));
+  const copies = items.map(item => options.productCopies?.get(item.itemId) ?? 1);
+  if (product && productLabelTotal(copies) === null) {
+    throw new Error(`제품 부착용 매수는 품목마다 1매 이상, 합계 ${maxInventoryPrintItems}매 이내로 입력하세요.`);
+  }
+  const { pdf, font } = await createPdf(options);
   pdf.setTitle(rack ? "스피드랙 물품요약표" : "제품 부착용 물품 라벨");
   const logo = await institutionPrintLogo(pdf, options);
   if (options.blankTemplate) {
@@ -512,7 +531,6 @@ async function compactLabelsPDF(inputs: readonly InventoryLabelInput[], options:
       for (let slot = 0; slot < capacity; slot++) drawProductLabel(page, font, { serial: "—", cells: productCells(null), qr: null }, slot, logo);
     }
   } else {
-    const items = inventoryRackItems(inputs.map(item => validateItem({ ...item, label: undefined })));
     const printed: PrintedItem[] = [];
     for (const item of items) {
       live(options);
@@ -521,7 +539,11 @@ async function compactLabelsPDF(inputs: readonly InventoryLabelInput[], options:
     }
     live(options);
     if (rack) qrTablePages(pdf, font, printed, logo);
-    if (product) productLabelPages(pdf, font, printed, logo);
+    if (product) {
+      // Copies reuse the same physical item QR. Rack rows and stock quantities stay independent.
+      const slots = printed.flatMap((entry, index) => Array<PrintedItem>(copies[index]).fill(entry));
+      productLabelPages(pdf, font, slots, logo);
+    }
   }
   live(options);
   const bytes = await pdf.save(); live(options); return bytes;

@@ -2,6 +2,7 @@ import { extractReceiptMetadata, extractSelectedReceiptMetadata, type ReceiptMet
 import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
 import { numberedReceiptTitleRegions, preservesTitleAnchors, receiptDescriptionWords } from "./receipt-layout-table";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptLayoutToken, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
+import { alignReceiptText } from "./receipt-text-rotation";
 import { deskewReceiptPhoto, normalizeReceiptPhoto, receiptPaperPerspective } from "./receipt-image-perspective";
 import { parseReceiptText, receiptTextLimit } from "./receipt-parser";
 import { parseInventoryEvidenceText, posReviewWarning } from "./inventory-evidence-parser";
@@ -298,6 +299,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
         // Render a single PDF field at the worker's 200 dpi to retain legible strokes.
         const { canvas, sourceRegion } = await renderReceiptPage(page, bounds, false, lifetime, purpose === "cell" ? 200 / 72 : undefined, !!region);
         let rectified: HTMLCanvasElement | null = null;
+        let rotated: ReturnType<typeof alignReceiptText> = null;
         let primary = canvas;
         try {
           rectified = purpose === "cell" ? null : deskewReceiptPhoto(canvas);
@@ -305,7 +307,9 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             primary = normalizeReceiptPhoto(rectified);
             rectified.width = rectified.height = 0;
           } else {
-            normalizeReceiptLighting(canvas);
+            if (purpose === "items" && !("getViewport" in page)) rotated = alignReceiptText(canvas);
+            primary = rotated?.canvas ?? canvas;
+            normalizeReceiptLighting(primary);
           }
           check(lifetime);
           if (region) {
@@ -349,7 +353,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
           const usable = first.verified >= 3 &&
             (first.balanced || (region && first.completeRows && !first.mismatch && first.layout >= 42));
           if (!usable) {
-            if (rectified) normalizeReceiptLighting(canvas);
+            if (rectified || rotated) normalizeReceiptLighting(canvas);
             const other = await readItems(canvas, rectified ? "6" : "3");
             if (betterReading(best.score, other.score) === other.score) best = other;
             if (rectified && best.score.verified === 0) {
@@ -364,6 +368,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
           await worker.rereadDescriptions(best.pixels, best.reading);
           best.reading.sourceFrame = sourceRegion;
           if (rectified && best.pixels !== canvas) best.reading.perspective = receiptPaperPerspective(rectified);
+          if (rotated && best.pixels === rotated.canvas) best.reading.toSource = rotated.toSource;
           return best.reading;
         } finally {
           canvas.width = canvas.height = 0;

@@ -17,8 +17,12 @@ function nameReviewReason(value: string, code?: string, warnings: readonly strin
   if (/\uFFFD|[£€₩￦$]\s*\d|(?:^|\s)[=|~_]\s*[A-Za-z가-힣]|[=|_~]{2,}|\d\s*%\s*\(?[x×*]\s*\d/iu.test(title) ||
       /(?:^|\s)(?:[가-힣]\s+){2}[가-힣]/u.test(stem))
     return "품명에 기호나 분리된 글자가 있습니다. 원본 철자와 포장 규격을 확인하세요.";
-  return warnings.some(message => message.startsWith("품명 글자 확인 필요"))
-    ? "원본에서 품명 글자가 흐리게 읽혔습니다." : null;
+  if (warnings.some(message => message.startsWith("품명 글자 확인 필요"))) {
+    if (/(?:^|\s)[A-Za-z][sSoOlI](?=\s|$)/u.test(stem))
+      return "영문과 숫자를 구별하기 어려운 모델 표기입니다. 원본의 같은 행에서 글자를 확인하세요.";
+    return "원본에서 품명 글자가 흐리게 읽혔습니다.";
+  }
+  return null;
 }
 
 export function receiptNameNeedsReview(name: string, warnings: readonly string[] = [], code?: string) {

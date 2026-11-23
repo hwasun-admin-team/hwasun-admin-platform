@@ -36,7 +36,8 @@ export type ReceiptTitleRead = {
 export type ReceiptPaperPerspective = {
   leftTop: number; leftBottom: number; rightTop: number; rightBottom: number; start: number; span: number;
 };
-export type ReceiptLayoutPage = { sourceFrame?: { x: number; y: number; width: number; height: number }; perspective?: ReceiptPaperPerspective; page: number; width: number; height: number; tokens: ReceiptLayoutToken[]; text?: string; titleReads?: ReceiptTitleRead[] };
+export type ReceiptSourceTransform = [number, number, number, number, number, number];
+export type ReceiptLayoutPage = { toSource?: ReceiptSourceTransform; sourceFrame?: { x: number; y: number; width: number; height: number }; perspective?: ReceiptPaperPerspective; page: number; width: number; height: number; tokens: ReceiptLayoutToken[]; text?: string; titleReads?: ReceiptTitleRead[] };
 export type ReceiptDraft = { layoutPages?: ReceiptLayoutPage[]; date: string; vendor: string; reference: string; lines: ReceiptDraftLine[]; rawText: string; warnings: string[] };
 export type ReceiptOCRProgress = { status: string; progress: number };
 export interface ReceiptOCRService { recognize(file: File, onProgress: (progress: ReceiptOCRProgress) => void, signal?: AbortSignal): Promise<ReceiptDraft>; }

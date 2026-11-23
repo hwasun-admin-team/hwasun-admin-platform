@@ -250,6 +250,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
     string,
     { payload: string; receipt: InventoryReceipt }
   >();
+  const dispatchLookups: string[] = [];
   const activeTopics = new Map<string, WebSocketRoute>();
   const joins: { projectId: string; filter: unknown }[] = [];
   let denied = false,
@@ -307,7 +308,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
       const state = data.get(projectId)!;
       if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -326,6 +327,13 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
         resolves.push({ projectId, kind: "item", value: body.p_code });
         const item = state.operations.items.find(row => row.id === itemId && row.data.active);
         return item ? ok(route, { contractVersion, projectId, actorId, kind: "item", item, category: state.itemMetadata.find(row => row.itemId === itemId)?.category ?? "", stock: stock(state), code: body.p_code }) : error(route, "22023", 400);
+      }
+      if (path.endsWith("portal_inventory_dispatch_lookup_v1")) {
+        expect(body).toEqual({ p_project_id: projectId, p_expected_actor_id: actorId, p_request_id: expect.stringMatching(uuid) });
+        if (!state.permissions.read || !state.permissions.write || !state.permissions.recipients) return error(route);
+        dispatchLookups.push(body.p_request_id);
+        const event = state.events.find(row => row.requestId === body.p_request_id && row.actorId === actorId && row.action === "dispatch");
+        return ok(route, { projectId, actorId, requestId: body.p_request_id, movementId: event?.id ?? null });
       }
       if (path.endsWith("portal_inventory_resolve_v1")) {
         expect(body).toEqual({
@@ -622,6 +630,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
     deny: (value = true) => {
       denied = value;
     },
+    dispatchLookups,
     loseNextResponse: () => {
       loseResponse = true;
     },
@@ -714,7 +723,7 @@ async function expectStock(page: Page, name: string, quantity: number) {
   );
 }
 
-type ExpectedInventorySheet = { kind: "rack" | "product"; items: number };
+type ExpectedInventorySheet = { kind: "rack" | "product"; items: number; distinctItems?: number };
 
 async function expectInventorySheets(bytes: Buffer, expected: ExpectedInventorySheet[]) {
   const pdf = await PDFDocument.load(bytes);
@@ -743,7 +752,7 @@ async function expectInventorySheets(bytes: Buffer, expected: ExpectedInventoryS
     }
     expect(logos.length, "institution branding should be drawn on every downloaded sheet").toBeGreaterThan(0);
     expect(qrs).toHaveLength(sheet.items * (sheet.kind === "rack" ? 2 : 1));
-    expect(new Set(qrs).size).toBe(sheet.items);
+    expect(new Set(qrs).size).toBe(sheet.distinctItems ?? sheet.items);
     if (sheet.kind === "rack") {
       for (let row = 0; row < sheet.items; row++) expect(qrs[row * 2]).toBe(qrs[row * 2 + 1]);
     }
@@ -757,6 +766,29 @@ function expectNoUnexpected(api: Awaited<ReturnType<typeof mockInventory>>) {
   // education/learner/contact operations ledger.
   expect(api.documents.portal.operationsReads).toEqual([]);
 }
+
+test("reads once on inventory entry and once on a stale return without listening or polling while open", async ({ page }) => {
+  const api = await mockInventory(page);
+  await openInventory(page);
+  await expect(page.locator(".si-checked-at")).toContainText("마지막 확인");
+  expect(api.reads).toHaveLength(1);
+  expect(api.activeTopics.size).toBe(0);
+  await page.clock.install();
+  await page.clock.fastForward(16 * 60_000);
+  expect(api.reads).toHaveLength(1);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => api.reads.length).toBe(2);
+  await expect(page.locator("#oi-refresh")).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.locator("#oi-refresh").click();
+  await expect.poll(() => api.reads.length).toBe(3);
+  await expect(page.locator("#oi-refresh")).toBeEnabled();
+  expect(api.activeTopics.size).toBe(0);
+  expectNoUnexpected(api);
+});
 
 test("anonymous inventory entry never requests or displays private stock or recipients", async ({
   page,
@@ -773,6 +805,20 @@ test("anonymous inventory entry never requests or displays private stock or reci
   expect(api.resolves).toEqual([]);
   expect(api.attempts).toEqual([]);
   expect(api.joins).toEqual([]);
+  expectNoUnexpected(api);
+});
+
+test("a bookmarked history tab returns to the same workspace after login and project selection", async ({ page }) => {
+  const api = await mockInventory(page);
+  await page.goto("/?view=operations-inventory&inventory=history&release=62");
+  await expect(page.getByText("계정과 프로젝트 확인 후 최근 입출고 화면을 엽니다.")).toBeVisible();
+  await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
+  await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-inventory-fixture-password");
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await page.getByLabel("프로젝트 선택").selectOption(projects.first);
+  await expect(page.locator("#si-tab-history")).toHaveAttribute("aria-selected", "true");
+  expect(new URL(page.url()).searchParams.get("inventory")).toBe("history");
+  expect(api.attempts).toEqual([]);
   expectNoUnexpected(api);
 });
 
@@ -891,12 +937,24 @@ for (const mobile of [false, true]) {
     await page.getByRole("checkbox", { name: "SYNTHETIC_PRIVATE_FIRST_ITEM 라벨 선택", exact: true }).check();
     await page.getByRole("checkbox", { name: "SYNTHETIC_연필 라벨 선택", exact: true }).check();
     await page.getByRole("button", { name: /출력 대상 확인/ }).click();
+    const copies = page.getByRole("spinbutton", { name: "SYNTHETIC_PRIVATE_FIRST_ITEM 부착용 매수" });
+    await copies.fill("100");
+    await expect(page.getByRole("alert")).toContainText("합계 100매");
+    await expect(page.locator("#si-selected-product-pdf")).toBeDisabled();
+    await expect(page.locator("#oi-print")).toBeEnabled();
+    await page.locator("#si-selected-product-option").check();
+    await expect(page.locator("#oi-print")).toBeDisabled();
+    await page.locator("#si-selected-product-option").uncheck();
+    await copies.fill("10");
+    await expect(page.getByText("제품 부착용 11매 · A4 2쪽")).toBeVisible();
     const selectedLabels = page.waitForEvent("download");
     await page.locator("#oi-print").click();
     await expectInventorySheets(await downloadedBytes(await selectedLabels), [{ kind: "rack", items: 2 }]);
     const productLabels = page.waitForEvent("download");
     await page.locator("#si-selected-product-pdf").click();
-    await expectInventorySheets(await downloadedBytes(await productLabels), [{ kind: "product", items: 2 }]);
+    await expectInventorySheets(await downloadedBytes(await productLabels), [
+      { kind: "product", items: 10, distinctItems: 1 }, { kind: "product", items: 1 },
+    ]);
     expect(api.attempts).toHaveLength(0);
     expect(stock(state)).toBe(5);
     expect(stock(state, secondItem.id)).toBe(9);
@@ -1192,7 +1250,7 @@ for (const mobile of [false, true]) {
     await quantity.getByRole("button", { name: "수량 늘리기" }).click();
     await expect(quantity.getByLabel("배부할 수량")).toHaveValue("2");
     expect(api.attempts).toEqual([]);
-    await quantity.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+    await quantity.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
     await expect.poll(async () => (await cameraState(page)).active).toBe(1);
     await showCameraCode(page, recipientQr());
     await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
@@ -1224,11 +1282,11 @@ for (const mobile of [false, true]) {
     expect(api.resolves.at(-1)).toEqual({ projectId: projects.first, kind: "item", value: itemBarcode });
     const quantityDialog = page.getByRole("dialog", { name: "불출 수량 확인" });
     await quantityDialog.getByLabel("배부할 수량").fill("6");
-    await expect(quantityDialog.getByRole("button", { name: "수령인 QR 스캔 →" })).toBeDisabled();
+    await expect(quantityDialog.getByRole("button", { name: "수령인 스캔으로 배부 확정" })).toBeDisabled();
     await quantityDialog.getByLabel("배부할 수량").fill("2");
     await expect(quantityDialog).toContainText("배부 후 예상 재고 3 개");
     await page
-      .getByRole("button", { name: "수령인 QR 스캔 →", exact: true })
+      .getByRole("button", { name: "수령인 스캔으로 배부 확정", exact: true })
       .click();
     await expect(
       page.getByRole("heading", {
@@ -1298,7 +1356,8 @@ for (const mobile of [false, true]) {
     ).toHaveCount(0);
     expect(stock(api.data.get(projects.first)!)).toBe(5);
     await expectStock(page, "SYNTHETIC_PRIVATE_FIRST_ITEM", 5);
-    await expect.poll(() => api.activeTopics.size).toBe(1);
+    await expect(page.locator(".si-checked-at")).toContainText("마지막 확인");
+    expect(api.activeTopics.size).toBe(0);
     const beforeInvalidation = api.reads.length,
       state = api.data.get(projects.first)!;
     const changedPurchase = state.operations.purchases[0];
@@ -1311,9 +1370,11 @@ for (const mobile of [false, true]) {
     changedTransaction.record = clone(changedPurchase);
     state.revision++;
     api.invalidate();
-    await expect
-      .poll(() => api.reads.length)
-      .toBeGreaterThan(beforeInvalidation);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expectStock(page, "SYNTHETIC_PRIVATE_FIRST_ITEM", 5);
+    expect(api.reads).toHaveLength(beforeInvalidation);
+    await page.locator("#oi-refresh").click();
+    await expect.poll(() => api.reads.length).toBeGreaterThan(beforeInvalidation);
     await expectStock(page, "SYNTHETIC_PRIVATE_FIRST_ITEM", 7);
     await page.locator("#si-tab-history").click();
     await page.getByRole("combobox", { name: "입출고 구분", exact: true }).selectOption("voided");
@@ -1446,7 +1507,7 @@ for (const width of [1440, 390]) {
     const orders = page.getByRole("tab", { name: "발주 관리", exact: true });
     await page.getByRole("button", { name: "업무 흐름도", exact: true }).click();
     const flowMap = page.getByRole("dialog", { name: "물품관리 업무 흐름도" });
-    await expect(flowMap.locator("ol strong")).toHaveText(["발주", "재고 등록", "재고 인쇄(라벨링)", "불출", "입출고 이력"]);
+    await expect(flowMap.locator("ol strong")).toHaveText(["발주 관리", "재고 등록", "재고 인쇄(라벨링)", "QR 배부", "최근 입출고"]);
     await flowMap.getByRole("button", { name: /^발주/ }).click();
     await expect(orders).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "발주 등록", exact: true }).click();
@@ -1600,4 +1661,88 @@ test("an acknowledged order with a lost network response resumes the remaining c
   expect(stock(state, first.id)).toBe(5);
   expect(stock(state, second.id)).toBe(0);
   expectNoUnexpected(api);
+});
+
+test("a slow mobile dispatch has one pending state and recovers one exact voucher after restart in the same account and project", async ({ page, browser, context }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mockInventory(page, "NotFoundError");
+  await openInventory(page);
+  await page.locator("#si-tab-scan").click();
+  await manualScan(page, itemQr(), "item");
+  await page.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
+  await expect(page.getByText(/수령인 QR을 읽으면 즉시 배부가 확정됩니다/)).toBeVisible();
+  api.holdNextResponse(); api.loseNextResponse();
+  await manualScan(page, recipientQr(), "recipient");
+  await expect.poll(api.responseHeld).toBe(true);
+  await expect(page.getByRole("heading", { name: "배부 결과를 확인하고 있습니다" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "같은 요청 결과 다시 확인" })).toHaveCount(0);
+  const checkpoint = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("hwasun.dispatch.v1.")));
+  expect(checkpoint).toEqual([[expect.stringMatching(/^hwasun\.dispatch\.v1\.[a-f0-9]{64}\.[0-9a-f-]{36}$/), "1"]]);
+  expect(checkpoint[0][0].endsWith(api.attempts[0].requestId)).toBe(true);
+  api.releaseResponse();
+  await expect(page.getByRole("button", { name: "같은 요청 결과 다시 확인" })).toBeEnabled();
+  expect(api.attempts).toHaveLength(1);
+  const browserState = await context.storageState();
+  await page.close();
+  const restarted = await browser.newContext({ storageState: browserState, viewport: { width: 390, height: 844 } });
+  try {
+    const next = await restarted.newPage();
+    const resumed = await mockInventory(next, "NotFoundError");
+    resumed.data.set(projects.first, clone(api.data.get(projects.first)!));
+    await next.goto("/?view=operations-inventory&inventory=scan");
+    await next.getByLabel("프로젝트 선택").selectOption(projects.second);
+    await expect(next.locator("#si-tab-scan")).toBeVisible();
+    await expect(next.getByRole("region", { name: "이전 QR 배부 확인" })).toHaveCount(0);
+    expect(resumed.dispatchLookups).toEqual([]);
+    await chooseProject(next, projects.first);
+    await goTo(next, "구매·물품");
+    const recovery = next.getByRole("region", { name: "이전 QR 배부 확인" });
+    await expect(recovery).toBeVisible();
+    resumed.deny();
+    await recovery.getByRole("button", { name: "원래 배부 조회" }).click();
+    await expect(next.getByRole("heading", { name: "물품 접근 권한을 확인해 주세요" })).toBeVisible();
+    await expect(recovery).toHaveCount(0);
+    resumed.deny(false);
+    await next.getByRole("button", { name: "접근·기록 다시 확인" }).click();
+    await recovery.getByRole("button", { name: "원래 배부 조회" }).click();
+    await recovery.getByRole("button", { name: "원래 출고 전표 열기" }).click();
+    const voucher = next.getByRole("dialog", { name: "입출고 전표 상세" });
+    await expect(voucher).toBeVisible();
+    await expect(voucher).toContainText("SYNTHETIC_PRIVATE_FIRST_ITEM");
+    const movement = api.data.get(projects.first)!.operations.movements[0];
+    await expect(voucher).toContainText(movement.id);
+    await expect(recovery).toHaveCount(0);
+    expect(stock(resumed.data.get(projects.first)!)).toBe(4);
+    expect(resumed.attempts).toHaveLength(0);
+    expect(resumed.dispatchLookups).toEqual([api.attempts[0].requestId]);
+  } finally { await restarted.close(); }
+});
+
+test("an interrupted dispatch without a matching voucher cannot be mistaken for a completed issue or resubmitted on lookup", async ({ page }) => {
+  const api = await mockInventory(page, "NotFoundError");
+  await openInventory(page);
+  await page.locator("#si-tab-scan").click();
+  await manualScan(page, itemQr(), "item");
+  await page.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
+  await page.route(educationOrigin + "/rest/v1/rpc/portal_inventory_command_v1", route => route.abort("internetdisconnected"), { times: 1 });
+  await manualScan(page, recipientQr(), "recipient");
+  await expect(page.getByRole("button", { name: "같은 요청 결과 다시 확인" })).toBeEnabled();
+  expect(api.attempts).toHaveLength(0);
+  page.once("dialog", dialog => dialog.accept());
+  await page.reload();
+  await page.getByLabel("프로젝트 선택").selectOption(projects.first);
+  const recovery = page.getByRole("region", { name: "이전 QR 배부 확인" });
+  await recovery.getByRole("button", { name: "원래 배부 조회" }).click();
+  await expect(recovery).toContainText("아직 일치하는 전표가 보이지 않습니다");
+  await expect(page.getByRole("heading", { name: "배부 완료" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "스캐너·직접 입력" })).toBeDisabled();
+  await recovery.getByRole("button", { name: "최근 입출고 대조" }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await recovery.getByRole("button", { name: "전표 대조 완료" }).click();
+  await expect(recovery).toHaveCount(0);
+  await page.locator("#si-tab-scan").click();
+  await expect(page.getByRole("button", { name: "스캐너·직접 입력" })).toBeEnabled();
+  expect(api.attempts).toHaveLength(0);
+  expect(stock(api.data.get(projects.first)!)).toBe(5);
 });
