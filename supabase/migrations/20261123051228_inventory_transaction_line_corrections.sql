@@ -66,8 +66,10 @@ begin
          case when body->>'kind'='adjust' then -1000000 else 1 end,1000000) and (p_command->>'quantity')::numeric<>0
          and (p_command->'learnerId'='null'::jsonb or portal_private.ops_uuid(p_command->'learnerId')),false) then
       raise exception using errcode='22023',message='invalid corrected movement'; end if;
-    if body->>'kind'='adjust' and p_command->'learnerId'<>'null'::jsonb then
-      raise exception using errcode='22023',message='stock adjustment has no recipient'; end if;
+    if body->>'kind'='adjust' and p_command->'learnerId' is distinct from body->'learnerId' then
+      raise exception using errcode='23514',message='adjustment recipient cannot be changed'; end if;
+    if body->>'kind' in ('issue','return') and p_command->'learnerId'='null'::jsonb then
+      raise exception using errcode='23514',message='movement recipient required'; end if;
     if p_command->'learnerId'<>'null'::jsonb and p_command->'learnerId' is distinct from original.data->'learnerId'
        and portal_private.inventory_recipient(p_project,(p_command->>'learnerId')::uuid) is null then
       raise exception using errcode='23514',message='inventory recipient unavailable'; end if;
