@@ -124,3 +124,17 @@
   background: #e2f0e9;
   border-color: var(--si-green, #19664e);
 }
+
+.si-cell-exceptions {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid #d9bc88;
+  border-radius: .5rem;
+  background: #fffcf5;
+}
+.si-cell-exceptions h3, .si-cell-exceptions p { margin: 0; }
+.si-cell-exceptions ul { list-style: none; padding: 0; margin: .5rem 0 0; }
+.si-cell-exceptions li { display: grid; gap: .35rem; padding-block: .65rem; }
+.si-cell-exceptions li + li { border-top: 1px solid #e6d8bc; }
+.si-cell-read-value { margin-inline-start: .75rem; overflow-wrap: anywhere; }
+.si-cell-exceptions .si-actions { margin: .25rem 0 0; flex-wrap: wrap; }

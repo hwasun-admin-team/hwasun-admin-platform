@@ -1,5 +1,5 @@
 import { inventoryPdfTables } from "./inventory-evidence-pdf";
-import type { ReceiptDraft, ReceiptLayoutPage, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
+import type { ReceiptDraft, ReceiptLayoutPage, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { adaptReceiptDraft, inventoryReceiptLimits, sheetDelimiter, type InventoryReceiptPreview } from "./inventory-receipt";
 import { InventoryColumnReviewNeeded, delimitedEvidenceRows, inventoryEvidenceColumn, parseInventoryEvidenceTables, parseInventoryEvidenceText, parseNumberedInventoryReceipt, parsePosEvidence, posReviewWarning, validateEvidenceSource, type InventoryEvidenceTable } from "./inventory-evidence-parser";
 import { positionedReceiptTable, receiptItemTable, receiptTextTable, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
@@ -63,11 +63,11 @@ function withSource(tables: InventoryEvidenceTable[], extract: () => InventoryRe
 
 /** Compare a positioned table with the printed POS lines from the same page.
  * Two-line retail slips and restaurant payment blocks have distinct semantics. */
-function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filename: string, page?: number) {
+function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filename: string, page?: number, titleReads?: ReceiptTitleRead[]) {
   const context = { filename, page: page ?? table.rows[0]?.page, format: "receipt" as const };
-  if (table.headerRow === undefined) return parseInventoryEvidenceText(text, context);
-  const numbered = parseNumberedInventoryReceipt(text, context);
+  const numbered = parseNumberedInventoryReceipt(text, context, titleReads);
   if (numbered) return numbered;
+  if (table.headerRow === undefined) return parseInventoryEvidenceText(text, context);
 
   const header = table.rows.find(row => row.row === table.headerRow);
   const roles = header?.cells.map(inventoryEvidenceColumn) ?? [];
@@ -109,11 +109,11 @@ function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filen
   return recovered > complete || recovered === complete && alternative.evidence.reconciliation === "matched" ? alternative : grid;
 }
 
-function receiptPreview(text: string, tables: InventoryEvidenceTable[], filename: string, page?: number): InventoryReceiptPreview {
+function receiptPreview(text: string, tables: InventoryEvidenceTable[], filename: string, page?: number, titleReads?: ReceiptTitleRead[]): InventoryReceiptPreview {
   const context = { filename, page, format: "receipt" as const };
   let partialWarning = "";
   const preview = withSource(tables, () => {
-    if (tables.length === 1) return singleReceiptPreview(text, tables[0], filename, page);
+    if (tables.length === 1) return singleReceiptPreview(text, tables[0], filename, page, titleReads);
     if (tables.some(table => table.headerRow !== undefined)) {
       // A recognized table on page one must not conceal an unread continuation.
       const recognized = tables.filter(table => table.headerRow !== undefined);
@@ -152,7 +152,10 @@ function previewFromRecognition(recognized: ReceiptDraft, filename: string, page
   }
   const tables = recognized.layoutPages?.length
     ? recognized.layoutPages.map(positionedReceiptTable) : [receiptTextTable(recognized.rawText, page)];
-  return receiptPreview(recognized.rawText, tables, filename, page);
+  const singlePage = recognized.layoutPages?.length === 1 ? recognized.layoutPages[0] : undefined;
+  // Source row numbers in titleReads refer to the original page, including
+  // leading blank lines. The generic receipt draft trims its text.
+  return receiptPreview(singlePage?.text ?? recognized.rawText, tables, filename, page, singlePage?.titleReads);
 }
 
 export type InventoryEvidenceRegionReader = (file: File, region: ReceiptImageRegion, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<InventoryReceiptPreview>;

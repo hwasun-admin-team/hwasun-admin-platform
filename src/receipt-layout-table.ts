@@ -1,5 +1,6 @@
 import type { ReceiptLayoutPage, ReceiptLayoutToken } from "./operations-types";
 import { inventoryEvidenceColumn, isEvidenceFooterLabel, type InventoryEvidenceTable, type InventoryEvidenceTableRow } from "./inventory-evidence-parser";
+import { numberedPosTable } from "./inventory-numbered-pos";
 import { extractReceiptMetadata } from "./receipt-metadata";
 import { isPosFooter } from "./receipt-parser";
 
@@ -78,6 +79,60 @@ function alignedGroups(words: Word[], anchors: Word[]): Word[][] {
     groups[index].push(word);
   }
   return groups;
+}
+
+/** A title on a separate POS line can run across several columns. Match the
+ * parser's source row to the same printed glyphs, keeping model and pack text
+ * together and excluding its adjacent code, quantity, prices and footers. */
+export function numberedReceiptTitleRegions(page: ReceiptLayoutPage) {
+  if (!page.text || !page.tokens.some(word => word.confidence !== undefined)) return [];
+  const table = numberedPosTable(page.text);
+  if (!table) return [];
+  const printed = page.text.split(/\r?\n/u);
+  const physical = visualRows(page.tokens);
+  const key = (text: string) => compact(text.normalize("NFKC"));
+  const rowKeys = physical.map(words => key(words.map(word => word.text).join("")));
+  let cursor = 0;
+  return table.itemRows.flatMap(row => {
+    if (!row.cells[5] || !row.cells[0] || row.unreadableName) return [];
+    const title = (printed[row.row - 1] ?? "").trim();
+    const index = rowKeys.indexOf(key(title), cursor);
+    if (index < 0) return [];
+    cursor = index + 1;
+    const glyphs = physical[index];
+    const ordinal = /^(\d{1,3})[.)]?(?:\s+|$)/u.exec(title);
+    const words = ordinal && /^\d{1,3}[.)]?$/u.test(glyphs[0].text) ? glyphs.slice(1) : glyphs;
+    // Some stores print the amount columns on the title line, with only
+    // the code below. Without a separate printed title box, keep that row
+    // for the ordinary parser rather than rereading its financial columns.
+    const numberCell = /^[₩￦]?[\d,.]+(?:원|개|팩|박스)?$/u;
+    if (!words.length || words.slice(-3).filter(word => numberCell.test(word.text)).length >= 2 ||
+      words.some((word, i) => i > 0 && word.x - end(words[i - 1]) > height(word) * 1.8 && numberCell.test(word.text))) return [];
+    const low = words.some(w => w.confidence !== undefined && (w.confidence < 70 ||
+      w.confidence < 85 && (/^[A-Z]{1,2}$/u.test(w.text) || /[=％%\uFFFDㄱ-ㅎㅏ-ㅣ]/u.test(w.text))));
+    if (!low) return [];
+    const left = words[0].x, top = Math.min(...words.map(w => w.y - height(w) / 2));
+    const right = Math.max(...words.map(end)), bottom = Math.max(...words.map(w => w.y + height(w) / 2));
+    return [{ row: row.row, words, original: title.replace(ordinal?.[0] ?? "", ""),
+      left, top, width: right - left, height: bottom - top }];
+  });
+}
+
+/** Cropping can improve a neighbouring glyph while losing a model, quantity
+ * or unit that was legible on the full page. Require those anchors to agree. */
+export function preservesTitleAnchors(words: Word[], candidate: string): boolean {
+  const key = (value: string) => compact(value.normalize("NFKC")).toUpperCase();
+  const confident = words.filter(word => (word.confidence ?? 0) >= 87);
+  const stable = confident.filter(word => /^(?:[A-Z\d]*[A-Z][A-Z\d._/-]*|[가-힣]{2,})$/iu.test(word.text));
+  if (stable.some(word => !key(candidate).includes(key(word.text)))) return false;
+  const amount = /\d+(?:[.,]\d+)*/gu;
+  const digits = new Set(candidate.match(amount) ?? []);
+  if (confident.some(word => [...word.text.matchAll(amount)].some(match => !digits.has(match[0])))) return false;
+  // OCR often splits a pack size across the two boxes "280" and "개".
+  const countUnit = /\d+(?:[.,]\d+)?\s*(?:개입|매입|장입|개|입|매|장|팩|박스|세트|묶음|봉|병|롤|권|kg|mg|ml|g|l)/giu;
+  const units = key(candidate);
+  const observed = words.map(word => (word.confidence ?? 0) >= 87 ? word.text.normalize("NFKC") : "|").join(" ");
+  return ![...observed.matchAll(countUnit)].some(match => !units.includes(key(match[0])));
 }
 
 /** If the OCR engine supplied plain text as well as word boxes, take spacing

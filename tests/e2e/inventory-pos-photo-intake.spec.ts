@@ -211,6 +211,18 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
     const expected = receipt.products.map(p => [p.quantity, p.price, p.quantity * p.price]);
     const facts = scan.preview?.lines.map(p => [p.quantity, p.unitPrice, p.evidence?.lineAmount]);
     expect(facts, scan.text).toEqual(expected);
+    if (receipt === packs) {
+      expect(scan.preview?.lines[1].name.replace(/\s|×/gu, match => match === "×" ? "x" : "")).toBe("위생봉투20장(x5)");
+      expect(scan.preview?.lines[1].evidence?.warnings).toEqual(expect.arrayContaining([expect.stringContaining("품명 글자 확인 필요")]));
+    }
+    if (receipt === office) {
+      expect(scan.preview?.lines[1].name).toBe("검정 볼펜");
+      // The isolated copy is still reviewable if the short title cannot be read.
+      const shortTitle = scan.preview!.lines[12];
+      expect(shortTitle.name === "붓" || shortTitle.name === "").toBe(true);
+      if (!shortTitle.name) expect(scan.preview!.ocrReview?.join(" ")).toContain("이름");
+      expect(shortTitle.evidence?.productCode).toBe(receipt.products[12].code);
+    }
     const total = expected.reduce((sum, line) => sum + line[2], 0);
     let evidence = scan.preview!.evidence;
     if (receipt === restaurant) {
@@ -251,6 +263,8 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
     await expect(rows.nth(index).getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue(String(item.quantity));
     if (receipt === restaurant) await name.fill("원본 대조 전");
     const before = await name.inputValue();
+    const spec = rows.nth(index).getByRole("textbox", { name: "규격(선택)", exact: true });
+    const initialSpec = await spec.inputValue();
     if (!before) {
       await page.locator("#oi-purchase-confirm").check();
       await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기" })).toBeDisabled();
@@ -265,12 +279,16 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
     }
     await expect(name).toHaveValue(before);
     await panel.getByRole("button", { name: "표에 반영", exact: true }).click();
-    expect((await name.inputValue()).replace(/\s+/gu, "")).toBe(item.name.replace(/\s+/gu, ""));
+    const expectedTitle = packaged && initialSpec === item.spec ? item.name + " " + item.spec : item.name;
+    expect((await name.inputValue()).replace(/\s+/gu, "")).toBe(expectedTitle.replace(/\s+/gu, ""));
+    await expect(spec).toHaveValue(initialSpec);
+    await expect(rows.nth(index).getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue(String(item.quantity));
     if (packaged) {
       expect(scan.preview!.lines[0], scan.text).toMatchObject({ name: "커피믹스 280개입", spec: "280개", quantity: receipt.products[0].quantity });
       const specPanel = await readCell(page, index, "규격", boxes[index].spec);
       await specPanel.getByLabel("판독값 수정").fill(item.spec!);
       await specPanel.getByRole("button", { name: "표에 반영", exact: true }).click();
+      await expect(name).toHaveValue(item.name + " " + item.spec);
       await expect(rows.nth(index).getByRole("textbox", { name: "규격(선택)" })).toHaveValue(item.spec!);
       await expect(rows.nth(index).getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("4");
       await specPanel.getByRole("button", { name: "셀 스캔 닫기" }).click();
@@ -283,3 +301,35 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
     if (packaged) await verifyPackReceipt(page, receipt.products[0].quantity);
   });
 }
+
+test("keeps mixed store codes separate from names and quantities on the first local photo reading", async ({ page }) => {
+  test.setTimeout(125000);
+  await mountReader(page);
+  const products = [
+    { name: "3M WP-5700 펜", code: "PEN-X510", price: 2500, quantity: 3 },
+    { name: "A4 복사용지", spec: "500매", code: "A4-75G-B", price: 4500, quantity: 2 },
+    { name: "라벨 테이프", code: "TAPE24Y", price: 3900, quantity: 4 },
+  ];
+  const { file } = await thermalPhoto(page, { kind: "retail", filename: "합성-혼합코드.jpg", products });
+  await page.locator("#oi-receipt-file").setInputFiles(file);
+  await expect.poll(() => page.evaluate(() => (window as unknown as PhotoWindow).evidenceHarness.previews.length),
+    { timeout: 105000 }).toBe(1);
+  const scan = await page.evaluate(() => {
+    const { previews, calls, uploads } = (window as unknown as PhotoWindow).evidenceHarness;
+    return { first: previews[0], commands: calls.length, uploads: uploads.length };
+  });
+  expect([scan.commands, scan.uploads]).toEqual([0, 0]);
+  expect(scan.first.evidence?.documentAmount).toBe(32100);
+  expect(scan.first.lines.map(line => [line.evidence?.productCode, line.quantity, line.unitPrice, line.evidence?.lineAmount]))
+    .toEqual(products.map(item => [item.code, item.quantity, item.price, item.quantity * item.price]));
+  const first = scan.first.lines[0];
+  expect(first.name).toContain("3M WP-5700");
+  if (first.name.replace(/\s/gu, "") !== "3MWP-5700펜") {
+    expect(first.evidence?.warnings).toEqual(expect.arrayContaining([expect.stringContaining("품명 글자 확인 필요")]));
+  }
+  expect(scan.first.lines[2].name.replace(/\s/gu, "")).toBe("라벨테이프");
+  if (scan.first.lines[1].name.replace(/\s/gu, "") !== "A4복사용지500매") {
+    expect(scan.first.lines[1].evidence?.warnings).toEqual(expect.arrayContaining([expect.stringContaining("품명 글자 확인 필요")]));
+  }
+  for (const line of scan.first.lines) expect(line.name).not.toContain(line.evidence!.productCode!);
+});

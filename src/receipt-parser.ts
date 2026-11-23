@@ -1,5 +1,9 @@
 import type { ReceiptDraft, ReceiptDraftLine } from "./operations-types";
-import { isReceiptPaymentSection } from "./receipt-pos-sections";
+import { isPosFooter } from "./receipt-pos-sections";
+import { numberedPosTable } from "./inventory-numbered-pos";
+import { inventoryPackageName } from "./inventory-package-name";
+
+export { isPosFooter } from "./receipt-pos-sections";
 
 export const receiptTextLimit = 100_000;
 export const receiptLineLimit = 200;
@@ -18,15 +22,6 @@ function realDate(year: string, month: string, day: string) {
   const date = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
   return date >= "1900-01-01" && date <= "2200-12-31" && Number.isFinite(Date.parse(date + "T00:00:00Z")) && new Date(date + "T00:00:00Z").toISOString().slice(0, 10) === date ? date : "";
 }
-/** Recognize payment, identity and fiscal lines even when POS OCR splits the Korean label. */
-export function isPosFooter(line: string) {
-  if (isReceiptPaymentSection(line)) return true;
-  const compact = line.normalize("NFKC").replace(/\s+/gu, "").replace(/^[>•*_=|:〈《]+/u, "");
-  return /^(?:주문합계|할인(?:금액|액)|총할인(?:금액|액)?|합계(?:금액|액)?|결제(?:방법|수단|금액|내역)|(?:신용|체크)카드(?:결제|승인|정보|번호)?|카드(?:결제|승인|정보|번호|종류|사명)|가맹점(?:번호|명)|단말기(?:번호|명)|승인(?:일시|번호|금액)|거래(?:일시|번호)|매입사|발급사|공급가(?:액)?|부가(?:가치)?세|현금(?:결제|영수증)|받을금액|받은금액|거스름돈|총결제금액|사업자(?:등록)?번호|대표자|전화번호|연락처|휴대전화|배송주소|수령인|구매자)(?:[\d#*()[\]:：=+₩￦.,-]|$)/u.test(compact)
-    || /(?:주문합계공급가|공급가(?:액)?(?:부가세|세액))/u.test(compact)
-    || /^<?<?\d+(?:[.,]\d+)?%(?:D\/C|할인)/iu.test(compact);
-}
-
 function metaLine(line: string) {
   return isPosFooter(line) || /^(?:total|subtotal|tax|vat|payment|cash|card|change|merchant|vendor|supplier|receipt|invoice)(?:\s|[:=]|\d|$)/i.test(line)
     || /^(?:합계(?:\s*금액)?|총액|총\s*합계|총\s*금액|공급가액|공급대가|부가세|부가가치세|과세|면세|세액|결제(?:\s*금액)?|카드(?:\s*승인)?|현금(?:\s*영수증)?|승인(?:\s*번호)?|거스름|받은금액|할인금액|적립|포인트|사업자|등록번호|전화|연락처|주소|대표자|상호|판매자|거래처|거래일|거래일자|발행일|일자|일시|영수증\s*번호|전표\s*번호|거래\s*번호)(?:\s|[:：=]|\d|$)/u.test(line)
@@ -53,6 +48,22 @@ export function parseReceiptText(raw: string): ReceiptDraft {
   if (!date) warnings.add("거래 날짜를 확인해 입력하세요.");
   if (!vendor) warnings.add("상호를 확인해 입력하세요.");
   const result: ReceiptDraftLine[] = [];
+  // The legacy OCR entry point also returns editable receipt lines directly.
+  // Use the same title/detail pairs as inventory intake, including missing names.
+  const wrapped = numberedPosTable(rawText);
+  if (wrapped) {
+    const source = rawText.split("\n");
+    for (const row of wrapped.itemRows.slice(0, receiptLineLimit)) {
+      const [name, spec, qty, price, amount] = row.cells;
+      const q = quantity(qty), p = numeric(price), value = numeric(amount);
+      const mismatch = q !== null && p !== null && value !== null && q * p !== value;
+      if (mismatch) warnings.add("수량×단가와 금액이 다른 행이 있습니다. 할인·세금·단가를 직접 확인하세요.");
+      result.push({ name: inventoryPackageName(name, spec), spec, unit: "", quantity: q, unitPrice: mismatch ? null : p, raw: source[row.row - 1] });
+    }
+    if (wrapped.itemRows.length > receiptLineLimit) warnings.add("최대 200개 품목까지만 제안했습니다. 나머지 행은 원문에서 확인하세요.");
+    if (wrapped.unclear || wrapped.unheaded) warnings.add("확인할 품명이나 숫자 열이 있습니다. 원본 전표와 대조하세요.");
+    return { date, vendor, reference, lines: result, rawText, warnings: [...warnings] };
+  }
   let columns: string[] | null = null;
   for (const line of lines) {
     const cells = tokens(line);

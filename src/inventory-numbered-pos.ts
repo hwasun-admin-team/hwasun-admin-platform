@@ -2,52 +2,121 @@ import type { InventoryEvidenceTableRow } from "./inventory-evidence-parser";
 import { inventoryReceiptLimits } from "./inventory-receipt";
 import { splitInventoryPrintedTitle } from "./inventory-package-name";
 import { extractReceiptMetadata } from "./receipt-metadata";
-import { isPosFooter } from "./receipt-parser";
+import { isPosFooter, isReceiptIdentityLine } from "./receipt-pos-sections";
 
 const compact = (value: string) => value.replace(/\s+/gu, "");
-const isHeading = (line: string) => /^(?:번호|순번)?(?:상품|품목)?코드(?:품명|상품명|물품명)(?:및|[/·])?규격수량단가금액$/u.test(compact(line));
+// A plain item heading also establishes the number order when the shop wraps the
+// SKU under the name. It does not, by itself, establish that there is a SKU.
+function headingOrder(line: string) {
+  const normalized = compact(line).replace(/[|_=]/gu, "");
+  const match = /^(?:번호|순번)?(?:(?:상품|품목)?(?:코드|번호)|바코드|품번|SKU)?(?:품명|품목명|상품명|물품명|제품명)(?:(?:및|[/·])?규격)?(수량단가|단가수량)금액$/iu.exec(normalized);
+  return match ? { priceFirst: match[1] === "단가수량", hasCode: /코드|품번|바코드|SKU|^(?:상품|품목)번호/iu.test(normalized) } : null;
+}
 const separator = /^[-=―─—*·_\s]+$/u;
 const number = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/u;
-const code = /^\d{1,14}$/u;
+const skuLabel = /^(?:상품\s*코드|품목\s*코드|제품\s*코드|매장\s*코드|바코드|품번|코드|SKU|barcode|code)(?:\s*[:：#=]\s*|\s+)(?=\S)/iu;
+// A SKU is an opaque identifier, not a quantity and not an inventory ID.
+function printedCode(raw: string) {
+  const value = raw.trim().replace(/^[*＊]\s*/u, "").replace(skuLabel, "").replace(/^[*＊]\s*/u, "");
+  if (!/^#?[A-Za-z0-9][A-Za-z0-9._/#:+*-]{0,127}$/u.test(value) || isReceiptIdentityLine(value)) return null;
+  return value;
+}
 const endOfItems = (line: string) => isPosFooter(line) || /^(?:합계|총합계|상품합계|상품금액합계|물품금액합계|총판매금액|판매합계|과세(?:물품|상품|금액|매출)|면세(?:물품|상품|금액|매출|합계)|부가(?:가치)?세액?|세액|받을금액|받은금액|거스름돈)/u.test(compact(line));
-const privateLine = /^(?:주소|연락처|전화|휴대전화|사업자번호|등록번호|카드번호|승인번호|수령인|구매자|주문자|배송지|공급받는자|대표자)(?:\s|[:：]|$)/u;
-
 function itemTitle(line: string) {
+  if (!line || separator.test(line) || headingOrder(line) || isReceiptIdentityLine(line) || endOfItems(line)) return null;
+  // Structured exports may have additional columns or non-POS header aliases.
+  // Never pair the table heading with the first item, even if its name looks like a code.
+  if (/(?:품명|품목명|상품명|물품명|제품명|\b(?:item|product|name|description)\b)/iu.test(line) &&
+    /(?:수량|\b(?:quantity|qty)\b)/iu.test(line)) return null;
   const match = /^(\d{1,3})(?:[.)]\s*|\s+)(.+)$/u.exec(line);
-  if (!match || !Number(match[1])) return null;
-  const name = match[2].trim();
+  const name = (match?.[2] ?? line).trim();
   if (name.length > inventoryReceiptLimits.cell) throw new Error("전표의 품목 줄은 2,000자 이내로 나누어 준비하세요.");
-  if (!/\p{L}/u.test(name) || privateLine.test(name) || endOfItems(name)) return null;
+  if (!/\p{L}/u.test(name) || isReceiptIdentityLine(name) || endOfItems(name) || skuLabel.test(name)) return null;
   // A complete single-line table already has its own reader.
   if (/(?:\s+[\d,]+){3}$/u.test(name)) return null;
-  return { ordinal: Number(match[1]), ...splitInventoryPrintedTitle(name) };
+  return { ordinal: match ? Number(match[1]) : 0, ...splitInventoryPrintedTitle(name) };
 }
 
-function itemNumbers(line: string) {
-  const tokens = line.replace(/^[*＊]\s*/u, "").split(/\s+/u);
-  if (!code.test(tokens[0]) || tokens.length !== 4) return null;
-  const [productCode, qty, price, amount] = tokens;
-  const values = [qty, price, amount].map(value => value.replace(/^[₩￦]|원$/gu, ""));
+function numbers(cells: string[], priceFirst: boolean) {
+  if (cells.length !== 3) return null;
+  const values = cells.map(cell => cell.replace(/^[₩￦]|원$/gu, ""));
   if (!values.every(value => /^[\d,.?*|IlOㅇㅣ-]+$/u.test(value)) || values.filter(value => number.test(value)).length < 2) return null;
-  return { productCode, values };
+  return priceFirst ? [values[1], values[0], values[2]] : values;
 }
 
-/** A numbered product title is followed by a separate code, ordered quantity,
- * unit price and amount. A printed code is evidence only, never a grouping key. */
+function itemDetails(lines: string[], index: number, priceFirst: boolean, codeColumn: boolean) {
+  const line = lines[index] ?? "";
+  const cells = line.split(/\s+/u);
+  const code = printedCode(cells.slice(0, -3).join(" "));
+  const inline = code && numbers(cells.slice(-3), priceFirst);
+  if (inline) return { productCode: code, values: inline, last: index };
+  // Some terminals wrap the store code alone, then print the three numeric cells.
+  const separateCode = printedCode(line);
+  const next = lines[index + 1];
+  const wrapped = separateCode && next && numbers(next.split(/\s+/u), priceFirst);
+  if (wrapped) return { productCode: separateCode, values: wrapped, last: index + 1 };
+  // Without cell boundaries two printed numbers do not say which of the three
+  // columns is missing. Preserve the code and request the figures from source.
+  if (codeColumn || skuLabel.test(line)) {
+    const partial = /^(.*?)\s+([\d,?]+(?:\s+[\d,?]+)?)$/u.exec(line);
+    const partialCode = partial && printedCode(partial[1]);
+    if (partialCode) return { productCode: partialCode, values: ["", "", ""], last: index };
+  }
+  return null;
+}
+
+/** Pair the printed title and retail detail rows by position. Repeated codes are
+ * independent purchases, and an orphan detail retains only its own values. */
 export function numberedPosTable(text: string) {
-  if (!/^\s*[*＊]?\s*\d{1,14}[.)\s]/mu.test(text)) return null;
   const lines = text.replace(/\r\n?/gu, "\n").split("\n").map(line =>
     line.normalize("NFKC").trim().replace(/(\d),\s+(?=\d{3}(?:\D|$))/gu, "$1,"));
-  const heading = lines.findIndex(isHeading);
+  const heading = lines.findIndex(line => headingOrder(line));
+  const order = headingOrder(lines[heading] ?? "");
   const body = heading < 0 ? 0 : heading + 1;
+  // A genuine delimited export with both an explicit code and a populated name
+  // cell already describes their relationship; leave it to the table reader.
+  if (order?.hasCode && lines[heading].includes("\t")) {
+    const fields = lines[heading].split("\t").map(compact);
+    const nameColumn = fields.findIndex(field => /^(?:품명|품목명|상품명|물품명|제품명)/u.test(field));
+    if (lines.slice(body).some(line => {
+      const cells = line.split("\t");
+      return cells.length === fields.length && Boolean(cells[nameColumn]?.trim());
+    })) return null;
+  }
+  const details = lines.map((_, index) => itemDetails(lines, index, order?.priceFirst ?? false, !!order?.hasCode));
+
+  const nextContent = (index: number) => {
+    while (index < lines.length && !lines[index]) index++;
+    return index;
+  };
+  const paired = lines.map((line, index) => {
+    const next = nextContent(index + 1);
+    const detail = details[next];
+    if (detail && !details[index]) {
+      const title = itemTitle(line);
+      if (title) return { title, detail };
+    }
+    // Some tills print a complete item and put only its code underneath.
+    // Do not take the next title if it has its own numeric detail below.
+    const following = lines[next] ?? "";
+    const code = printedCode(following);
+    if (!code || details[next] || details[nextContent(next + 1)]) return null;
+    const cells = line.split(/\s+/u);
+    const values = numbers(cells.slice(-3), order?.priceFirst ?? false);
+    const title = values && itemTitle(cells.slice(0, -3).join(" "));
+    return title && values ? { title, detail: { productCode: code, values, last: next } } : null;
+  });
+  // A lone, single-line product with an English name or model is not evidence
+  // of a SKU. It needs a separate detail line or a printed code column.
+  if (!paired.some(Boolean) && !(order?.hasCode && details.some(Boolean))) return null;
   const rows: InventoryEvidenceTableRow[] = [];
   const fiscal = { supplyAmount: new Set<number>(), exemptAmount: new Set<number>(), taxAmount: new Set<number>() };
-  let firstTitle = -1, previousOrdinal = 0, closed = false, unclear = false, verifiedPairs = 0, longCode = false;
+  let firstTitle = -1, previousOrdinal = 0, closed = false, unclear = false;
   for (let index = body; index < lines.length; index++) {
     const line = lines[index];
     if (!line || separator.test(line)) continue;
     if (/^코드앞에[*＊]/u.test(compact(line))) continue;
-    if (isHeading(line)) {
+    if (headingOrder(line)) {
       if (closed) throw new Error("한 문서에 여러 전표가 있습니다. 한 전표의 품목 영역씩 선택해 읽으세요.");
       continue;
     }
@@ -64,38 +133,61 @@ export function numberedPosTable(text: string) {
       else if (/^(?:부가(?:가치)?세(?:액)?|세액)$/u.test(label)) fiscal.taxAmount.add(amount);
       continue;
     }
-    const orphan = itemNumbers(line);
-    if (orphan && (heading >= 0 || firstTitle >= 0)) {
+    const pair = paired[index];
+    const orphan = !pair && details[index];
+    if (orphan) {
       if (firstTitle < 0) firstTitle = index;
-      rows.push({ row: index + 1, cells: ["", "", ...orphan.values, orphan.productCode], unreadableName: true });
+      // Under a name heading an isolated token such as "A4", "3M" or "PEN"
+      // may be the actual item in a mixed-format slip. Keep it for comparison.
+      const possibleName = !order?.hasCode && orphan.last === index && /[a-z]/iu.test(orphan.productCode) &&
+        line.split(/\s+/u)[0] === orphan.productCode;
+      rows.push(possibleName
+        ? { row: index + 1, cells: [orphan.productCode, "", ...orphan.values, ""], uncertainCells: [0] }
+        : { row: index + 1, cells: ["", "", ...orphan.values, orphan.productCode], unreadableName: true });
+      unclear = true;
+      index = orphan.last;
+      continue;
+    }
+    const data = pair?.detail;
+    const item = pair?.title ?? itemTitle(line);
+    if (!item) {
+      // Mixed slips may print some rows in full without a separate SKU.
+      const cells = line.split(/\s+/u);
+      const values = numbers(cells.slice(-3), order?.priceFirst ?? false);
+      const complete = values && itemTitle(cells.slice(0, -3).join(" "));
+      if (complete && values) {
+        if (firstTitle < 0) firstTitle = index;
+        rows.push({ row: index + 1, cells: [complete.name, complete.spec, ...values, ""] });
+      } else if (firstTitle >= 0) unclear = true;
+      continue;
+    }
+    if (!data && (!item.ordinal || heading < 0 && firstTitle < 0)) {
+      if (firstTitle >= 0) unclear = true;
+      continue;
+    }
+    // In an otherwise numbered list a stray OCR glyph or echoed code cannot
+    // replace the missing numbered title. Its detail row will still be retained.
+    if (data && (line === data.productCode || !item.ordinal && previousOrdinal && /^[A-Z\d._/+:-]{1,3}$/u.test(line))) {
       unclear = true;
       continue;
     }
-    const item = itemTitle(line);
-    if (!item) { if (firstTitle >= 0) unclear = true; continue; }
-    const data = itemNumbers(lines[index + 1] ?? "");
-    if (heading < 0 && firstTitle < 0 && !data) continue;
     if (firstTitle < 0) firstTitle = index;
-    if (previousOrdinal && item.ordinal !== previousOrdinal + 1) unclear = true;
-    previousOrdinal = item.ordinal;
+    if (item.ordinal) {
+      if (previousOrdinal && item.ordinal !== previousOrdinal + 1) unclear = true;
+      previousOrdinal = item.ordinal;
+    }
     const [qty, price, amount] = data?.values ?? ["", "", ""];
     rows.push({ row: index + 1, cells: [item.name, item.spec, qty, price, amount, data?.productCode ?? ""] });
     if (!data || ![qty, price, amount].every(value => number.test(value))) unclear = true;
-    if (data) {
-      const digits = (value: string) => Number(value.replace(/,/gu, ""));
-      if ([qty, price, amount].every(value => number.test(value)) && digits(qty) > 0 && digits(qty) * digits(price) === digits(amount)) {
-        verifiedPairs++;
-        if (data.productCode.length >= 8) longCode = true;
-      }
-      index++;
-    }
+    if (data) index = data.last;
   }
-  if (firstTitle < 0 || (heading < 0 && !(verifiedPairs >= 2 || longCode))) return null;
-  const headerRow = { row: (heading >= 0 ? heading : firstTitle) + 1, cells: ["품명", "규격", "수량", "단가", "금액", "상품코드"] };
+  if (firstTitle < 0) return null;
+  const headerRow: InventoryEvidenceTableRow = { row: (heading >= 0 ? heading : firstTitle) + 1, cells: ["품명", "규격", "수량", "단가", "금액", "상품코드"] };
   const preamble = lines.slice(0, heading >= 0 ? heading : firstTitle);
   const metadata = extractReceiptMetadata(preamble.join("\n"));
   const prefix: InventoryEvidenceTableRow[] = [];
   if (metadata.date) prefix.push({ row: 1, cells: ["거래일자", metadata.date] });
   if (metadata.vendor) prefix.push({ row: 1, cells: ["거래처", metadata.vendor] });
-  return { rows: [...prefix, headerRow, ...rows], unclear, fiscal };
+  const itemRows = rows.filter(row => row.cells.length === headerRow.cells.length);
+  return { rows: [...prefix, headerRow, ...rows], itemRows, unclear, fiscal, unheaded: !order };
 }
