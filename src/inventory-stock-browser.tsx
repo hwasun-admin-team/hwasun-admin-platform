@@ -4,7 +4,7 @@ import { categoryForSave, inventoryStockBand, inventoryStockRows, parseInventory
 import { belongsToCategory, categoryPrefix, categoryRowsInDisplayOrder, emptyCategory, levelLabels, searchMatches, sortGroups, stockCategoryDestinations, stockCategoryTree, stockLocationGroups, type CategoryLevel } from "./inventory-stock-groups";
 import { stockDate, stockExportRows } from "./inventory-stock-export";
 import { downloadInventoryCsv } from "./inventory-csv";
-import { matchesStockScope, StockDashboard, stockScopeLabels, type StockScope } from "./inventory-stock-dashboard";
+import { matchesStockScope, StockActivityDialog, StockDashboard, stockScopeLabels, type StockScope } from "./inventory-stock-dashboard";
 import { inventoryOrderRows } from "./inventory-orders";
 import { StockGroupEditor, type StockGroupEditorTarget, type StockOrganize } from "./inventory-stock-group-editor";
 import type { OpsRecord } from "./operations-types";
@@ -106,7 +106,7 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, onHistory, 
   const [includeInactive, setIncludeInactive] = useState(false);
   const [scope, setScope] = useState<StockScope>("all");
   const [locationFilter, setLocationFilter] = useState<string | null>(null);
-  const [showLocations, setShowLocations] = useState(false);
+  const [report, setReport] = useState<"locations" | "activity" | null>(null);
   const scoped = scope !== "all" || locationFilter !== null;
   const [revealed, setRevealed] = useState<{ id: string; kind: DestinationKind; value: string } | null>(null);
   const [editor, setEditor] = useState<StockGroupEditorTarget | null>(null);
@@ -178,7 +178,7 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, onHistory, 
   }
   function showDashboardItems(next: StockScope, location: string | null = null) {
     setSearch(""); setIncludeInactive(false); setScope(next); setLocationFilter(location);
-    chooseView("all"); setShowLocations(false);
+    chooseView("all"); setReport(null);
   }
   async function move(source: Selection, kind: DestinationKind, value: string) {
     if (!writable || moving.current) return;
@@ -266,7 +266,8 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, onHistory, 
     <header className="si-stock-heading"><h2 id="si-stock-title" tabIndex={-1}>{editing ? "재고 현황 수정" : "재고 현황"}</h2><span role="status">{filtered.length.toLocaleString("ko-KR")}종</span>
       <div className="si-stock-group-actions">
         {!editing && <button type="button" disabled={!filtered.length} onClick={exportStock}>재고 목록 CSV</button>}
-        {!editing && <button type="button" aria-haspopup="dialog" onClick={() => setShowLocations(true)}>보관 위치 요약</button>}
+        {!editing && <button type="button" aria-haspopup="dialog" onClick={() => setReport("locations")}>보관 위치 요약</button>}
+        {!editing && <button type="button" aria-haspopup="dialog" onClick={() => setReport("activity")}>입출고 추이</button>}
         {!editing && canEdit && <button id="si-edit-stock" className="si-primary" type="button" onClick={() => changeScreen(true)}>페이지 수정</button>}
         {writable && <>
         <button type="button" onClick={() => setEditor({ action: "create", kind: "category", level: "gwan", path: emptyCategory(), revision: snapshot.revision })}>관 추가</button>
@@ -274,8 +275,10 @@ export function InventoryStockBrowser({ snapshot, onEdit, onRestock, onHistory, 
         {editing && <button type="button" disabled={busy || !canEdit} onClick={() => changeScreen(false)}>재고 현황으로</button>}
       </div>
     </header>
-    {!editing && <StockDashboard rows={rows} transactions={snapshot.transactions} onViewHistory={onViewHistory} selected={includeInactive || locationFilter !== null ? null : scope}
-      onMetric={next => showDashboardItems(next)} showLocations={showLocations} onCloseLocations={() => setShowLocations(false)}
+    {!editing && report === "activity" && <StockActivityDialog transactions={snapshot.transactions} onClose={() => setReport(null)}
+      onViewHistory={(from, to) => { setReport(null); onViewHistory(from, to); }} />}
+    {!editing && <StockDashboard rows={rows} selected={includeInactive || locationFilter !== null ? null : scope}
+      onMetric={next => showDashboardItems(next)} showLocations={report === "locations"} onCloseLocations={() => setReport(null)}
       onLocation={location => showDashboardItems("all", location)} />}
     {editing && supported && <p className="si-stock-edit-help">물품을 분류나 위치의 제목 위에 끌어 놓으세요. 여러 물품은 체크하거나 Ctrl·⌘를 누르고 선택한 뒤 함께 옮길 수 있습니다.</p>}
     <div className="si-stock-filters">
