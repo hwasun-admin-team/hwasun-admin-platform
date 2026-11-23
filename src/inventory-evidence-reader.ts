@@ -1,3 +1,4 @@
+import { attachReceiptRowRegions } from "./receipt-row-regions";
 import { inventoryPdfTables } from "./inventory-evidence-pdf";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { adaptReceiptDraft, InventoryReceiptItemLimitError, inventoryReceiptLimits, sheetDelimiter, type InventoryReceiptPreview } from "./inventory-receipt";
@@ -158,7 +159,7 @@ function previewFromRecognition(recognized: ReceiptDraft, filename: string, page
   const singlePage = recognized.layoutPages?.length === 1 ? recognized.layoutPages[0] : undefined;
   // Source row numbers in titleReads refer to the original page, including
   // leading blank lines. The generic receipt draft trims its text.
-  return receiptPreview(singlePage?.text ?? recognized.rawText, tables, filename, page, singlePage?.titleReads);
+  return attachReceiptRowRegions(receiptPreview(singlePage?.text ?? recognized.rawText, tables, filename, page, singlePage?.titleReads), recognized.layoutPages ?? []);
 }
 
 export type InventoryEvidenceRegionReader = (file: File, region: ReceiptImageRegion, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<InventoryReceiptPreview>;
@@ -201,7 +202,7 @@ export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recogn
         preview.sourceTables = [printed];
       }
     }
-    return preview;
+    return attachReceiptRowRegions(preview, pages);
   };
 }
 
@@ -216,26 +217,33 @@ export function createInventoryEvidenceReader(ocr: ReceiptOCRService): Inventory
       const bytes = new Uint8Array(await file.arrayBuffer()); check(signal);
       const tables = (await readInventoryWorkbook(bytes, signal)).map(withReceiptHeader);
       preview = withSource(tables, () => parseInventoryEvidenceTables(tables, { filename: file.name }));
+      preview.sourceReading = "spreadsheet";
     } else if (extension === "csv") {
       const decoded = decodeFoundationText(new Uint8Array(await file.arrayBuffer()), inventoryReceiptLimits.bytes); check(signal);
       // Spreadsheet exports may be tab-separated even with a .csv suffix.
       const table = withReceiptHeader({ sheet: "", rows: delimitedEvidenceRows(decoded.text, sheetDelimiter(decoded.text)) });
       preview = withSource([table], () => parseInventoryEvidenceTables([table], { filename: file.name, format: "table" }));
+      preview.sourceReading = "spreadsheet";
       if (decoded.encoding !== "UTF-8") preview.warnings.push(`${decoded.encoding} 표를 문자 변환해 읽었습니다. 원문과 대조하세요.`);
     } else if (extension === "pdf") {
       const document = await readPdf(file, progress, signal); check(signal);
       const tables = inventoryPdfTables(document.pages);
       const source = document.pages.map(positionedReceiptTable);
-      if (tables) preview = withSource(source, () => parseInventoryEvidenceTables(tables, { filename: file.name, format: "coupang" }));
-      else if (document.pages.every((page, index) => page.tokens.length && ((page.text?.length ?? 0) >= 80 || source[index].headerRow !== undefined))) {
-        preview = receiptPreview(document.text, source, file.name);
+      if (tables) {
+        preview = withSource(source, () => parseInventoryEvidenceTables(tables, { filename: file.name, format: "coupang" }));
+        preview.sourceReading = "pdf-text";
+      } else if (document.pages.every((page, index) => page.tokens.length && ((page.text?.length ?? 0) >= 80 || source[index].headerRow !== undefined))) {
+        preview = attachReceiptRowRegions(receiptPreview(document.text, source, file.name), document.pages);
+        preview.sourceReading = "pdf-text";
       } else {
         const recognized = await ocr.recognize(file, progress, signal); check(signal);
         preview = previewFromRecognition(recognized, file.name);
+        preview.sourceReading = "ocr";
       }
     } else if (["png", "jpg", "jpeg", "webp"].includes(extension ?? "")) {
       const recognized = await ocr.recognize(file, progress, signal); check(signal);
       preview = previewFromRecognition(recognized, file.name);
+      preview.sourceReading = "ocr";
     } else if (extension === "tsv") throw new Error("TSV 파일은 표 붙여 넣기를 사용하거나 Excel에서 CSV로 저장한 뒤 올려 주세요.");
     else throw new Error("PDF·XLSX·CSV·JPG·PNG·WebP를 선택하세요. XLS·XLSM은 Excel에서 XLSX로 저장한 뒤 올려 주세요.");
     check(signal);

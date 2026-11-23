@@ -7,7 +7,7 @@ export const inventoryReceiptLimits = { bytes: 512 * 1024, rows: 100, columns: 2
 export class InventoryReceiptItemLimitError extends Error {}
 export type InventoryCategorySource = "explicit" | "suggested" | "missing";
 export type InventoryCategoryProposal = { value: string; source: InventoryCategorySource; reason: string };
-export type InventoryEvidenceSource = { filename?: string; sheet?: string; page?: number; row: number };
+export type InventoryEvidenceSource = { region?: import("./receipt-image").ReceiptImageRegion; filename?: string; sheet?: string; page?: number; row: number };
 /** Original financial facts remain separate from the editable inventory proposal. */
 export type InventoryLineEvidence = {
   source: InventoryEvidenceSource;
@@ -49,6 +49,8 @@ export type InventoryReceiptLine = {
 export type InventoryReceiptPreview = {
   /** Full source cells for local review only; never part of a stock command. */
   sourceTables?: InventoryEvidenceTable[];
+  /** How the full original was read. Manual mappings and legacy previews may omit it. */
+  sourceReading?: "spreadsheet" | "pdf-text" | "ocr";
   ocrReview?: string[];
   date: string;
   vendor: string;

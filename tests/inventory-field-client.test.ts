@@ -17,7 +17,7 @@ const inspect = (): Extract<InventoryCommand, { type: "inspect" }> => ({ type: "
 const saveLabel = (): Extract<InventoryCommand, { type: "saveLabel" }> => ({ type: "saveLabel", id: labelId, itemId, expectedRevision: 0, expectedItemRevision: 1, kind: "qr", value: null });
 const unknown = (value = code): InventoryCodeResolve => ({ contractVersion: "smart-inventory-1", projectId, actorId: actor, kind: "unregistered", code: value });
 const resolved = (value = code): InventoryCodeResolve => { const row = itemResolution(); if (row.kind !== "item") throw new Error("Synthetic item resolution required"); return { ...row, code: value }; };
-const acknowledgement = (value: InventoryCommand, id = requestId): InventoryReceipt => ({ contractVersion: "smart-inventory-1", projectId, actorId: actor, requestId: id, id: "learnerId" in value ? value.learnerId : value.id, revision: "expectedRevision" in value ? value.expectedRevision + 1 : 1, entity: value.type === "saveLabel" || value.type === "revokeLabel" ? "label" : value.type === "inspect" ? "inspection" : value.type === "saveItem" ? "item" : "purchase", qrToken: null });
+const acknowledgement = (value: InventoryCommand, id = requestId): InventoryReceipt => ({ contractVersion: "smart-inventory-1", projectId, actorId: actor, requestId: id, id: "id" in value ? value.id : value.learnerId, revision: "expectedRevision" in value ? value.expectedRevision + 1 : 1, entity: value.type === "saveLabel" || value.type === "revokeLabel" ? "label" : value.type === "inspect" ? "inspection" : value.type === "saveItem" ? "item" : "purchase", qrToken: null });
 
 it("preserves external code identity while distinguishing reserved person and cross-project QR values", () => {
   expect(parseInventoryCode("  0000AbC  ")).toBe("0000AbC");
@@ -81,7 +81,7 @@ function remote() {
 it("uses the field RPC only for new commands, verifies actor twice and keeps exact raw code in lookup requests", async () => {
   const f = remote();
   expect(await f.repository.read(scope)).toEqual(fieldSnapshot());
-  expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true });
+  expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true });
   await f.repository.command(scope, requestId, inspect());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_command_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId, p_command: inspect() });
   await f.repository.command(scope, requestId, command());

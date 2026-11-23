@@ -1,0 +1,29 @@
+.si-request-sheet { color: #183b35; }
+.si-request-sheet header h3 { font-size: 1.45rem; margin: 0; }
+.si-request-sheet header p { margin: .2rem 0 .85rem; }
+.si-request-sheet dl { display: flex; flex-wrap: wrap; gap: .6rem 1.6rem; }
+.si-request-sheet dl div { min-width: 0; }
+.si-request-sheet dt { font-weight: 700; }
+.si-request-sheet dd { margin: .15rem 0; overflow-wrap: anywhere; }
+.si-request-sheet-scroll { max-width: 100%; overflow-x: auto; margin-bottom: 1rem; }
+.si-request-sheet table { width: 100%; min-width: 48rem; border-collapse: collapse; }
+.si-request-sheet caption { text-align: left; padding-block: .5rem; }
+.si-request-sheet th, .si-request-sheet td { padding: .45rem; border: 1px solid #c8d5d1; text-align: start; }
+.si-request-sheet thead, .si-request-sheet tfoot { background: #edf4f1; }
+.si-request-print { display: none; }
+@media print {
+  @page purchase-request { size: A4 landscape; margin: 12mm; }
+  body:has(> .si-request-print) > :not(.si-request-print),
+  body:has(> .si-request-print) dialog { display: none !important; }
+  body:has(> .si-request-print) dialog::backdrop { background: transparent; }
+  body > .si-request-print { page: purchase-request; display: block !important; background: white; }
+  .si-request-print .si-request-sheet { color: black; font: 10pt/1.4 "Malgun Gothic", sans-serif; }
+  .si-request-print .si-request-sheet-scroll { overflow: visible; }
+  .si-request-print table { min-width: 0; width: 100%; table-layout: fixed; }
+  .si-request-print th, .si-request-print td { padding: 1.6mm; border-color: #666; overflow-wrap: anywhere; }
+  .si-request-print thead th:nth-child(1) { width: 4%; }
+  .si-request-print thead th:nth-child(2) { width: 19%; }
+  .si-request-print thead th:nth-child(4) { width: 6%; }
+  .si-request-print tr { break-inside: avoid; }
+  .si-request-print tfoot { display: table-row-group; }
+}

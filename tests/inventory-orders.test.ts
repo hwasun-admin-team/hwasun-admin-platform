@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { closeInventoryOrder, composeOrderReceiptNote, encodeInventoryOrder, inventoryOrderReceiptTarget, inventoryOrderRows, lockOrderForReceipt, readInventoryOrder, readOrderClosureNote,
-  validateOrderReceipt, type InventoryOrder, type InventoryOrderReceiptTarget } from "../src/inventory-orders";
+import { closeInventoryOrder, composeOrderReceiptNote, encodeInventoryOrder, inventoryOrderReceiptTarget, inventoryOrderRows, lockOrderForReceipt, preparePurchaseOrders, readInventoryOrder, readOrderClosureNote,
+  validateOrderReceipt, type InventoryOrder, type InventoryOrderReceiptTarget, type PurchaseOrderDraftLine } from "../src/inventory-orders";
 import { actor, at, itemId, itemRecord, snapshot } from "./smart-inventory-fixtures";
 import type { InventorySnapshot, InventoryTransaction } from "../src/smart-inventory-types";
 
@@ -170,5 +170,68 @@ describe("shared purchase order receipt slots", () => {
     for (const extra of [{ quantity: 0 }, { orderedOn: "2026-02-31" }, { dueOn: "2026-01-01" }, { vendor: " " }, { memo: "가".repeat(1000) }]) {
       expect(() => encodeInventoryOrder(makeOrder(extra))).toThrow();
     }
+  });
+});
+
+describe("office checklist and purchase request orders", () => {
+  const today = "2026-11-23";
+  function ledger() {
+    const source = snapshot();
+    source.itemNumbers = []; source.reorderIntents = []; source.operations.items = [itemRecord()];
+    return source;
+  }
+  function draft(extra: Partial<PurchaseOrderDraftLine> = {}): PurchaseOrderDraftLine {
+    return { orderId: makeOrder().id, revision: 0, itemId, vendor: "시험 거래처", quantity: 3, ...extra };
+  }
+  function application(): NonNullable<PurchaseOrderDraftLine["request"]> {
+    return { id: crypto.randomUUID(), category: "비품", requester: "시험 신청자", requestedOn: today,
+      unitPrice: 1200, remarks: "교체용", lineNo: 1, lineCount: 1 };
+  }
+
+  it("requires a requisition for an off-register purchase, including a forged checklist entry", () => {
+    const source = ledger();
+    expect(() => preparePurchaseOrders(source, [draft()], today)).toThrow("구입신청서");
+    expect(() => preparePurchaseOrders(source, [draft({ checklistNo: 1 })], today)).toThrow("구입신청서");
+    source.operations.items[0].data.name = "맥심 커피믹스 280개입";
+    const command = preparePurchaseOrders(source, [draft({ checklistNo: 1 })], today)[0].command!;
+    expect(command).toMatchObject({ type: "saveReorderIntent", expectedRevision: 0, status: "ordered" });
+    expect(readInventoryOrder(command.note)).toMatchObject({ checklistNo: 1, quantity: 3, itemName: "맥심 커피믹스 280개입" });
+    expect(source.transactions).toEqual([]);
+  });
+
+  it("retains the original signed-off request quantity and vendor through subsequent amendments and receipt linkage", () => {
+    const source = ledger(), request = application();
+    const command = preparePurchaseOrders(source, [draft({ request })], today)[0].command!;
+    const original = readInventoryOrder(command.note)!;
+    const amended = { ...original, vendor: "발주 거래처", quantity: 2 };
+    const snapshotWithOrder = makeSnapshot(amended);
+    const target = inventoryOrderReceiptTarget(inventoryOrderRows(snapshotWithOrder)[0])!;
+    receive(snapshotWithOrder, target, 2);
+    snapshotWithOrder.reorderIntents = [];
+    const history = inventoryOrderRows(snapshotWithOrder)[0];
+    expect(history.order).toMatchObject({ quantity: 2, vendor: "발주 거래처", request: { ...request, quantity: 3, vendor: "시험 거래처" } });
+    expect(readInventoryOrder(target.orderNote)).toEqual(amended);
+    expect(command.note.length).toBeLessThanOrEqual(1000);
+  });
+
+  it("reconciles a saved line by its original order ID on retry while enforcing item revisions and the original group", () => {
+    const source = ledger(), first = draft({ request: { ...application(), lineCount: 2 } });
+    const nextItem = { ...itemRecord(), id: crypto.randomUUID() }; source.operations.items.push(nextItem);
+    const second = draft({ orderId: crypto.randomUUID(), itemId: nextItem.id, request: { ...first.request!, lineNo: 2 } });
+    const planned = preparePurchaseOrders(source, [first, second], today);
+    const saved = planned[0].command!;
+    source.reorderIntents!.push({ itemId, revision: 1, actorId: actor, at, note: saved.note, status: "ordered" });
+    expect(preparePurchaseOrders(source, [first, second], today)).toEqual([{ orderId: first.orderId, command: null }, planned[1]]);
+    expect(() => preparePurchaseOrders(source, [{ ...second, request: { ...second.request!, lineNo: 1 } }], today)).toThrow("행 번호");
+    expect(() => preparePurchaseOrders(source, [{ ...second, revision: 1 }], today)).toThrow("발주 상태");
+    expect(() => preparePurchaseOrders(source, [{ ...first, orderId: crypto.randomUUID(), revision: 1 }], today)).toThrow("발주 상태");
+  });
+
+  it("preflights quantities, amounts, original terms and shared storage size before any lines are written", () => {
+    const source = ledger(), request = application();
+    expect(() => preparePurchaseOrders(source, [draft({ request: { ...request, unitPrice: Number.MAX_SAFE_INTEGER } })], today)).toThrow("단가");
+    expect(() => preparePurchaseOrders(source, [draft({ request: { ...request, requester: "   " } })], today)).toThrow("신청자");
+    expect(() => preparePurchaseOrders(source, [draft({ request, memo: "글".repeat(950) })], today)).toThrow("저장 길이");
+    expect(source.reorderIntents).toEqual([]);
   });
 });

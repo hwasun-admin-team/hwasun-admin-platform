@@ -217,3 +217,43 @@ test("a rotated PDF crop box reads the selected page's visible quantity without 
   expect(result.cell).toBe("47");
   expect(result.rows).toEqual([{ page: 2, row: 1, cells: ["47"] }]);
 });
+
+test("photo framing and row excerpts reuse their own file while preserving original crop pixels", async ({ page }) => {
+  await page.goto("/?view=foundation-data");
+  const readings = await page.evaluate(async () => {
+    const { renderReceiptPreview, retainReceiptPreview } = await import("/src/receipt-image.ts" as string);
+    const { receiptPhotoFrame } = await import("/src/receipt-photo-frame.ts" as string);
+    async function photo(ink: string) {
+      const source = document.createElement("canvas");
+      source.width = 400; source.height = 400;
+      const ctx = source.getContext("2d")!;
+      ctx.fillStyle = "#886634"; ctx.fillRect(0, 0, 400, 400);
+      ctx.fillStyle = "#f6f4ef"; ctx.fillRect(80, 30, 240, 340);
+      ctx.fillStyle = ink; ctx.fillRect(120, 100, 40, 12);
+      const blob = await new Promise<Blob>(resolve => source.toBlob(value => resolve(value!)));
+      const file = new File([blob], "upload.png", { type: "image/png" });
+      let decodes = 0;
+      file.arrayBuffer = () => { decodes++; return blob.arrayBuffer(); };
+      const release = retainReceiptPreview(file);
+      try {
+        const [preview, row] = await Promise.all([
+          renderReceiptPreview(file, 1), renderReceiptPreview(file, 1, undefined, { x: .3, y: .25, width: .1, height: .03 }),
+        ]);
+        const frame = receiptPhotoFrame(preview.canvas);
+        const read = Array.from(row.canvas.getContext("2d")!.getImageData(10, 5, 1, 1).data);
+        preview.canvas.width = row.canvas.width = 0;
+        return { frame, read, decodes };
+      } finally { release(); }
+    }
+    // Both files have the same filename and pixel dimensions.
+    return Promise.all([photo("#151515"), photo("#2233cc")]);
+  });
+  for (const { frame, decodes } of readings) {
+    expect(decodes).toBe(1);
+    expect(frame.x).toBeGreaterThan(.12);
+    expect(frame.x).toBeLessThan(.20);
+    expect(frame.x + frame.width).toBeGreaterThan(.80);
+    expect(frame.height).toBeLessThan(1);
+  }
+  expect(readings.map(r => r.read)).toEqual([[21, 21, 21, 255], [34, 51, 204, 255]]);
+});

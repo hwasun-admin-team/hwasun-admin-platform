@@ -237,7 +237,7 @@ export async function mockOperatorAccessRoutes(page: Page) {
     }
     if (kind === "portal_inventory_read_v1" || kind === "portal_inventory_field_read_v1") {
       expect(request.method()).toBe("POST");
-      expect(body).toEqual({ ...(kind === "portal_inventory_field_read_v1" ? { p_include_catalog: true, p_include_closed_orders: true } : {}), p_project_id: ids.project, p_expected_actor_id: actor });
+      expect(body).toEqual({ ...(kind === "portal_inventory_field_read_v1" ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true } : {}), p_project_id: ids.project, p_expected_actor_id: actor });
       // The wrapper owns current grants: an externally revoked operator must
       // never fall back to the base fixture's original operator authority.
       if (!permits(actor, "inventory", "read")) return denied();

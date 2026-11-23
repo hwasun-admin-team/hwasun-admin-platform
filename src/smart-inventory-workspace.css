@@ -260,3 +260,10 @@
 }
 .si-evidence-prompt > p,
 .si-label-downloads > p { margin: .35rem 0; }
+.smart-inventory .si-dispatch .si-camera { max-height: min(48dvh, 25rem); margin: .7rem auto; }
+.smart-inventory .si-dispatch-tools { margin-top: .85rem; }
+.smart-inventory .si-quantity-controls { display: grid; grid-template-columns: 3rem minmax(4rem, 1fr) 3rem; gap: .45rem; align-items: stretch; margin: .35rem 0 .65rem; }
+.smart-inventory .si-quantity-controls button { min-height: 48px; font-size: 1.4rem; }
+.smart-inventory .si-quantity-controls input[type=number] { text-align: center; font-size: 1.25rem; }
+.smart-inventory .si-manual-qr { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
+.smart-inventory .si-manual-qr .si-field { flex: 1 1 15rem; }

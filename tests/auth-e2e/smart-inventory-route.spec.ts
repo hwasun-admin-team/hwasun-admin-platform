@@ -13,6 +13,7 @@ import {
   PDFName,
   PDFRawStream,
 } from "pdf-lib";
+import QRCode from "qrcode";
 import type { OpsItem, OpsRecord } from "../../src/operations-types";
 import type {
   InventoryCommand,
@@ -22,6 +23,7 @@ import type {
   InventoryTransaction,
 } from "../../src/smart-inventory-types";
 import { downloadedBytes } from "../document-support/files";
+import { goToReceiptConfirmation, pasteInventoryEvidence } from "../document-support/open-inventory-evidence";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { mockDocuments } from "./document-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
@@ -157,28 +159,59 @@ function stock(snapshot: InventorySnapshot, id = itemId): number {
   );
 }
 
+type CameraFailure = "NotAllowedError" | "NotFoundError";
+type CameraProbe = {
+  attempts: number; started: number; stopped: number; active: number;
+  failure: CameraFailure | null; showFrame: (url: string) => Promise<void>;
+};
+type CameraWindow = Window & { inventoryCameraProbe: CameraProbe };
+
+function cameraState(page: Page) {
+  return page.evaluate(() => {
+    const { attempts, started, stopped, active } = (window as unknown as CameraWindow).inventoryCameraProbe;
+    return { attempts, started, stopped, active };
+  });
+}
+
+async function showCameraCode(page: Page, text: string) {
+  const code = await QRCode.toDataURL(text, { width: 384, margin: 4 });
+  await page.evaluate(url => (window as unknown as CameraWindow).inventoryCameraProbe.showFrame(url), code);
+}
+
 /** Strict synthetic service for the real application entry point; no remote service is contacted. */
-async function mockInventory(page: Page) {
-  await page.addInitScript(() => {
-    const probe = { started: 0, stopped: 0, active: 0 };
+async function mockInventory(page: Page, initialFailure: CameraFailure | null = null) {
+  await page.addInitScript((failure: CameraFailure | null) => {
+    const probe: CameraProbe = { attempts: 0, started: 0, stopped: 0, active: 0, failure, async showFrame() {} };
     Object.defineProperty(window, "inventoryCameraProbe", { value: probe });
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
       value: async () => {
+        probe.attempts++;
+        if (probe.failure) throw new DOMException("Synthetic camera failure", probe.failure);
         const canvas = document.createElement("canvas");
         canvas.width = 640;
         canvas.height = 480;
         const context = canvas.getContext("2d")!;
         context.fillStyle = "white";
         context.fillRect(0, 0, 640, 480);
-        // Real browser MediaStream tracks, with no QR. Decoder behavior has its own
-        // canvas→video→ZXing regression; this probe observes main-route lifetime.
-        const stream = canvas.captureStream(4);
+        const stream = canvas.captureStream(8);
+        let frame = 0;
+        probe.showFrame = async (url: string) => {
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          const draw = () => {
+            context.drawImage(image, 128, 48, 384, 384);
+            frame = requestAnimationFrame(draw);
+          };
+          draw();
+        };
         for (const track of stream.getTracks()) {
           const stop = track.stop.bind(track);
           let stopped = false;
           track.stop = () => {
             if (!stopped) {
               stopped = true;
+              cancelAnimationFrame(frame);
               probe.stopped++;
               probe.active--;
             }
@@ -190,7 +223,7 @@ async function mockInventory(page: Page) {
         return stream;
       },
     });
-  });
+  }, initialFailure);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (
@@ -274,7 +307,7 @@ async function mockInventory(page: Page) {
       const state = data.get(projectId)!;
       if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -665,14 +698,9 @@ async function manualScan(
   value: string,
   kind: "item" | "recipient",
 ) {
-  const details = page.locator(".si-manual-qr");
-  if ((await details.getAttribute("open")) === null)
-    await details.locator("summary").click();
-  await page
-    .getByLabel(kind === "item" ? "물품 QR 내용" : "수령인 QR 내용", {
-      exact: true,
-    })
-    .fill(value);
+  const input = page.getByLabel(kind === "item" ? "물품 QR 내용" : "수령인 QR 내용", { exact: true });
+  if (!await input.isVisible()) await page.getByRole("button", { name: "QR 직접 입력", exact: true }).click();
+  await input.fill(value);
   await page.getByRole("button", { name: "QR 내용 확인", exact: true }).click();
 }
 
@@ -775,23 +803,28 @@ test("eleven selected items download as ten plus one in both rack and product sh
   expectNoUnexpected(api);
 });
 
+function addPencilStock(state: InventorySnapshot) {
+  const secondItem = clone(state.operations.items[0]);
+  secondItem.id = "81000000-0000-4000-8000-000000000022";
+  secondItem.data.name = "SYNTHETIC_연필";
+  state.operations.items.push(secondItem);
+  state.itemMetadata.push({ itemId: secondItem.id, category: "운영 > 사무 > 문구" });
+  const purchase = clone(state.operations.purchases[0]);
+  purchase.id = "84000000-0000-4000-8000-000000000022";
+  purchase.data.date = "2026-11-11";
+  purchase.data.lines = [{ itemId: secondItem.id, quantity: 9, unitPrice: 50 }];
+  state.operations.purchases.push(purchase);
+  state.transactions.push({ entity: "purchase", record: clone(purchase), voided: false, priceKnown: [true] });
+  return secondItem;
+}
+
 for (const mobile of [false, true]) {
   const viewport = mobile ? "mobile" : "desktop";
   test(`stock hierarchy can be edited, folded, inspected and sorted without changing balances (${viewport})`, async ({ page }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await mockInventory(page);
     const state = api.data.get(projects.first)!;
-    const secondItem = clone(state.operations.items[0]);
-    secondItem.id = "81000000-0000-4000-8000-000000000022";
-    secondItem.data.name = "SYNTHETIC_연필";
-    state.operations.items.push(secondItem);
-    state.itemMetadata.push({ itemId: secondItem.id, category: "운영 > 사무 > 문구" });
-    const purchase = clone(state.operations.purchases[0]);
-    purchase.id = "84000000-0000-4000-8000-000000000022";
-    purchase.data.date = "2026-11-11";
-    purchase.data.lines = [{ itemId: secondItem.id, quantity: 9, unitPrice: 50 }];
-    state.operations.purchases.push(purchase);
-    state.transactions.push({ entity: "purchase", record: clone(purchase), voided: false, priceKnown: [true] });
+    const secondItem = addPencilStock(state);
 
     await openInventory(page);
     const row = page.getByRole("row").filter({ hasText: "SYNTHETIC_PRIVATE_FIRST_ITEM" });
@@ -838,12 +871,22 @@ for (const mobile of [false, true]) {
     await pencil.focus();
     await page.keyboard.press("Enter");
     await expect(pencil.locator("..")).toHaveAttribute("open", "");
-    await expect(pencil.locator("..")).toContainText("시험 선반");
+    const detail = page.locator(`tbody.si-stock-row[data-item-id="${secondItem.id}"] .si-stock-detail`);
+    await expect(detail).toBeVisible();
+    await expect(detail).toContainText("시험 선반");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(api.attempts).toHaveLength(1);
     expect(stock(state)).toBe(5);
     expect(stock(state, secondItem.id)).toBe(9);
-    await page.locator("#si-tab-items").click();
+    expectNoUnexpected(api);
+  });
+
+  test(`the rack and product PDF actions print only the two chosen items without changing stock (${viewport})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockInventory(page);
+    const state = api.data.get(projects.first)!;
+    const secondItem = addPencilStock(state);
+    await openInventory(page, false);
     await page.getByRole("checkbox", { name: "SYNTHETIC_PRIVATE_FIRST_ITEM 라벨 선택", exact: true }).check();
     await page.getByRole("checkbox", { name: "SYNTHETIC_연필 라벨 선택", exact: true }).check();
     const selectedLabels = page.waitForEvent("download");
@@ -852,7 +895,9 @@ for (const mobile of [false, true]) {
     const productLabels = page.waitForEvent("download");
     await page.locator("#si-selected-product-pdf").click();
     await expectInventorySheets(await downloadedBytes(await productLabels), [{ kind: "product", items: 2 }]);
-    expect(api.attempts).toHaveLength(1);
+    expect(api.attempts).toHaveLength(0);
+    expect(stock(state)).toBe(5);
+    expect(stock(state, secondItem.id)).toBe(9);
     expectNoUnexpected(api);
   });
 
@@ -875,7 +920,7 @@ for (const mobile of [false, true]) {
     expectNoUnexpected(api);
   });
 
-  test(`an authorized QR shortcut and reload open the scanner before requesting the camera (${viewport})`, async ({ page }) => {
+  test(`an authorized QR shortcut and reload automatically open one camera and release it on exit (${viewport})`, async ({ page }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await mockInventory(page);
     let authorizedHome = false;
@@ -917,8 +962,9 @@ for (const mobile of [false, true]) {
     if (!mobile) await page.getByLabel("프로젝트 선택").selectOption(projects.first);
     const scan = page.locator("#si-tab-scan");
     await expect(scan).toHaveAttribute("aria-selected", "true");
-    const camera = page.getByRole("button", { name: "카메라로 물품 스캔", exact: true });
+    const camera = page.locator("#smart-inventory-camera");
     await expect(camera).toBeVisible();
+    await expect.poll(() => cameraState(page)).toEqual({ attempts: 1, started: 1, stopped: 0, active: 1 });
     await expect(page.locator("#si-dispatch-quantity")).toHaveCount(0);
     await page.reload();
     if (!mobile) {
@@ -926,13 +972,24 @@ for (const mobile of [false, true]) {
       await page.getByLabel("프로젝트 선택").selectOption(projects.first);
     }
     await expect(scan).toHaveAttribute("aria-selected", "true");
-    await expect(camera).toBeEnabled();
+    await expect(camera).toBeVisible();
+    await expect.poll(() => cameraState(page)).toEqual({ attempts: 1, started: 1, stopped: 0, active: 1 });
     await page.screenshot({ path: test.info().outputPath("direct-scan.png") });
-    const starts = await page.evaluate(() =>
-      (window as unknown as { inventoryCameraProbe: { started: number } }).inventoryCameraProbe.started
-    );
-    expect(starts).toBe(0);
+    await page.getByRole("button", { name: "휴대폰 바로가기", exact: true }).click();
+    const shortcut = page.getByRole("dialog", { name: "휴대폰 바로가기", exact: true });
+    await expect(shortcut.getByRole("link")).toHaveAttribute("href", "?view=operations-inventory&inventory=scan");
+    await expect.poll(async () => (await cameraState(page)).active).toBe(0);
+    await shortcut.press("Escape");
+    await expect(shortcut).toHaveCount(0);
+    await expect.poll(() => cameraState(page)).toEqual({ attempts: 2, started: 2, stopped: 1, active: 1 });
+    await page.getByRole("button", { name: "카메라 닫기", exact: true }).click();
+    await page.getByRole("button", { name: "수령인 QR 발급·인쇄", exact: true }).click();
+    const recipients = page.getByRole("dialog", { name: "수령인 QR 발급·인쇄", exact: true });
+    await expect(recipients.getByLabel("수령인 찾기")).toBeVisible();
+    await recipients.press("Escape");
+    await expect(recipients).toHaveCount(0);
     await page.locator("#si-tab-stock").click();
+    await expect.poll(() => cameraState(page)).toEqual({ attempts: 2, started: 2, stopped: 2, active: 0 });
     await expect.poll(() => new URL(page.url()).searchParams.get("inventory")).toBeNull();
     expect(homeReads).toEqual([]);
     expectNoUnexpected(api);
@@ -948,9 +1005,7 @@ for (const mobile of [false, true]) {
     await expect(scan).toHaveAttribute("aria-selected", "true");
     authorizedHome = false;
     expect(homeReads).toEqual(finishedHomeReads);
-    expect(await page.evaluate(() =>
-      (window as unknown as { inventoryCameraProbe: { started: number } }).inventoryCameraProbe.started
-    )).toBe(0);
+    await expect.poll(() => cameraState(page)).toEqual({ attempts: 3, started: 3, stopped: 2, active: 1 });
     expect(api.attempts).toEqual([]);
     expect(api.resolves).toEqual([]);
     expectNoUnexpected(api);
@@ -967,13 +1022,12 @@ for (const mobile of [false, true]) {
     });
     await openInventory(page);
     await page.locator("#oi-new-purchase").click();
-    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
-    const sheet = page.getByRole("textbox", { name: "입고 자료 붙여넣기", exact: true });
-    await expect(sheet).toBeEditable();
-    await sheet.fill(
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+    await pasteInventoryEvidence(page,
       "분류,물품명,규격,수량,취득일,단위,단가\n사무용품,SYNTHETIC_RECEIPT_SOURCE,A5,3,2026-11-12,개,",
     );
-    await page.locator("#oi-apply-sheet").click();
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "review");
+    await expect(page.locator("#oi-purchase-confirm")).not.toBeVisible();
     await expect(page.getByLabel("물품명", { exact: true })).toHaveValue(
       "SYNTHETIC_RECEIPT_SOURCE",
     );
@@ -984,15 +1038,14 @@ for (const mobile of [false, true]) {
       .getByLabel("물품명", { exact: true })
       .fill("SYNTHETIC_REVIEWED_RECEIPT");
     await page.locator("#oi-purchase-vendor").fill("SYNTHETIC_REVIEW_VENDOR");
+    await goToReceiptConfirmation(page);
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "confirm");
     await page.locator("#oi-purchase-confirm").check();
+    await page.getByRole("button", { name: "검수표 수정", exact: true }).click();
     await page.getByLabel("수량", { exact: true }).fill("4");
+    await goToReceiptConfirmation(page);
     await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
-    await expect(
-      page.getByRole("button", {
-        name: "등록 · QR 라벨 받기",
-        exact: true,
-      }),
-    ).toBeDisabled();
+    await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true })).toBeDisabled();
     expect(api.attempts).toEqual([]);
     expect(downloads).toEqual([]);
     expect(api.documents.commands).toEqual([]);
@@ -1036,7 +1089,6 @@ for (const mobile of [false, true]) {
       "입고 저장과 A4 라벨 PDF",
     );
     await expectStock(page, "SYNTHETIC_REVIEWED_RECEIPT", 4);
-    await page.locator("#si-tab-receive").click();
     await page.locator("#si-receipt-product-option").check();
     const reprint = page.waitForEvent("download");
     await page.locator("#si-receipt-rack-pdf").click();
@@ -1107,6 +1159,45 @@ for (const mobile of [false, true]) {
     expectNoUnexpected(api);
   });
 
+  test(`QR camera fallback, retry and real QR frames complete exactly one dispatch (${viewport})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockInventory(page, mobile ? "NotFoundError" : "NotAllowedError");
+    await openInventory(page);
+    await page.locator("#si-tab-scan").click();
+    const retry = page.getByRole("button", { name: "카메라 다시 시도", exact: true });
+    await expect(retry).toBeVisible();
+    await expect(page.getByLabel("물품 QR 내용", { exact: true })).toBeVisible();
+    api.holdNextRead();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(api.readHeld).toBe(true);
+    api.releaseRead();
+    await expect(retry).toBeEnabled();
+    await manualScan(page, itemQr(projects.second), "item");
+    await expect(page.locator("#si-notice")).toContainText("다른 프로젝트");
+    expect(await cameraState(page)).toEqual({ attempts: 1, started: 0, stopped: 0, active: 0 });
+    expect(api.attempts).toEqual([]);
+    await page.evaluate(() => { (window as unknown as CameraWindow).inventoryCameraProbe.failure = null; });
+    await retry.click();
+    await expect.poll(async () => (await cameraState(page)).active).toBe(1);
+    await showCameraCode(page, itemQr());
+    const quantity = page.getByRole("dialog", { name: "불출 수량 확인", exact: true });
+    await expect(quantity).toBeVisible();
+    await expect.poll(async () => (await cameraState(page)).active).toBe(0);
+    await expect(quantity.getByRole("button", { name: "수량 줄이기" })).toBeDisabled();
+    await quantity.getByRole("button", { name: "수량 늘리기" }).click();
+    await expect(quantity.getByLabel("배부할 수량")).toHaveValue("2");
+    expect(api.attempts).toEqual([]);
+    await quantity.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+    await expect.poll(async () => (await cameraState(page)).active).toBe(1);
+    await showCameraCode(page, recipientQr());
+    await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
+    expect(await cameraState(page)).toEqual({ attempts: 3, started: 2, stopped: 2, active: 0 });
+    expect(api.resolves.map(row => row.kind)).toEqual(["item", "recipient"]);
+    expect(api.attempts.map(row => row.command.type)).toEqual(["dispatch"]);
+    expect(stock(api.data.get(projects.first)!)).toBe(3);
+    expectNoUnexpected(api);
+  });
+
   test(`actual two-step QR dispatch rejects wrong scope and kind, retries one immutable uncertain request and cancels once (${viewport})`, async ({
     page,
   }) => {
@@ -1136,7 +1227,7 @@ for (const mobile of [false, true]) {
       .click();
     await expect(
       page.getByRole("heading", {
-        name: "수령인 QR을 스캔하세요",
+        name: "수령인 QR 스캔",
         exact: true,
       }),
     ).toBeVisible();
@@ -1233,19 +1324,14 @@ for (const mobile of [false, true]) {
     const api = await mockInventory(page);
     await openInventory(page);
     await page.locator("#oi-new-purchase").click();
-    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
-    await page
-      .getByLabel("물품명", { exact: true })
-      .fill("SYNTHETIC_PRIVATE_UNSAVED_RECEIPT");
-    await page
-      .locator("#oi-receipt-file")
-      .setInputFiles({
-        name: "synthetic-private-unprocessed.png",
-        mimeType: "image/png",
-        buffer: Buffer.from("SYNTHETIC_LOCAL_ONLY"),
-      });
-    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
-    await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("SYNTHETIC_PRIVATE_UNSAVED_RECEIPT");
+    await page.locator("#oi-receipt-file").setInputFiles({
+      name: "synthetic-private-draft.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("물품명,수량\n합성 테스트 물품,2\n"),
+    });
+    const privateName = page.getByLabel("물품명", { exact: true });
+    await expect(privateName).toHaveValue("합성 테스트 물품");
+    await privateName.fill("SYNTHETIC_PRIVATE_UNSAVED_RECEIPT");
     page.once("dialog", (dialog) => dialog.accept());
     await revealAccount(page);
     await expect(page.locator("#ae-refresh")).toBeEnabled();
@@ -1265,24 +1351,12 @@ for (const mobile of [false, true]) {
       "SYNTHETIC_PRIVATE_UNSAVED_RECEIPT",
     );
     await expect(page.locator("#operations-inventory")).toContainText(
-      "synthetic-private-unprocessed.png",
+      "synthetic-private-draft.csv",
     );
     expect(api.attempts).toEqual([]);
     expect(api.documents.commands).toEqual([]);
     await page.locator("#si-tab-scan").click();
-    await page
-      .getByRole("button", { name: "카메라로 물품 스캔", exact: true })
-      .click();
-    const camera = () =>
-      page.evaluate(
-        () =>
-          (
-            window as unknown as {
-              inventoryCameraProbe: { active: number; stopped: number };
-            }
-          ).inventoryCameraProbe,
-      );
-    await expect.poll(async () => (await camera()).active).toBe(1);
+    await expect.poll(async () => (await cameraState(page)).active).toBe(1);
     api.deny();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(
@@ -1291,11 +1365,11 @@ for (const mobile of [false, true]) {
         exact: true,
       }),
     ).toBeVisible();
-    await expect.poll(async () => (await camera()).active).toBe(0);
-    expect((await camera()).stopped).toBeGreaterThan(0);
+    await expect.poll(async () => (await cameraState(page)).active).toBe(0);
+    expect((await cameraState(page)).stopped).toBeGreaterThan(0);
     await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");
     await expect(page.locator("body")).not.toContainText(
-      "synthetic-private-unprocessed",
+      "synthetic-private-draft",
     );
     await expect(page.locator("#oi-receipt-file")).toHaveCount(0);
     expect(api.attempts).toEqual([]);
@@ -1307,9 +1381,9 @@ for (const mobile of [false, true]) {
     await page.locator("#si-tab-items").click();
     await expect(page.locator("#oi-search")).toBeVisible();
     await page.locator("#oi-new-purchase").click();
-    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
-    await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("");
-    await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+    await expect(page.locator("#oi-purchase-form")).not.toBeVisible();
+    await expect(page.locator("#oi-purchase-confirm")).not.toBeVisible();
     await page.locator("#si-tab-items").click();
     await page.locator("#oi-search").fill("SYNTHETIC_PRIVATE_FIRST_ITEM");
     await chooseProject(page, projects.second);
@@ -1323,8 +1397,8 @@ for (const mobile of [false, true]) {
       "SYNTHETIC_PRIVATE_FIRST_ITEM",
     );
     await page.locator("#oi-new-purchase").click();
-    await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
-    await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("");
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+    await expect(page.locator("#oi-purchase-form")).not.toBeVisible();
     await revealAccount(page);
     await page.locator("#logout").click();
     await expect(
@@ -1358,6 +1432,7 @@ for (const width of [1440, 390]) {
     state.itemNumbers = [{ itemId, serial: 11, productCode: "26110011" }];
     state.reorderIntents = [];
     const item = state.operations.items[0];
+    item.data.name = "A4 복사용지";
     const name = item.data.name;
     const vendor = "SYNTHETIC_ORDER_SUPPLIER";
     await openInventory(page, false);
@@ -1369,11 +1444,14 @@ for (const width of [1440, 390]) {
     await expect(orders).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "발주 등록", exact: true }).click();
     const form = page.getByRole("dialog", { name: "발주 등록", exact: true });
-    await form.getByRole("combobox", { name: "물품", exact: true }).selectOption(itemId);
-    await form.getByLabel("거래처", { exact: true }).fill(vendor);
-    await form.getByLabel("발주 수량", { exact: true }).fill("10");
-    await form.getByRole("button", { name: "발주 저장", exact: true }).click();
-    const row = page.locator(".si-purchase-orders").getByRole("row").filter({ hasText: vendor });
+    await form.getByRole("checkbox", { name: "A4 용지 발주 선택", exact: true }).check();
+    await form.getByLabel("A4 용지 구입처", { exact: true }).fill(vendor);
+    await form.getByLabel("A4 용지 발주 수량", { exact: true }).fill("10");
+    await form.getByRole("button", { name: "발주 내용 확인", exact: true }).click();
+    expect(api.attempts).toHaveLength(0);
+    await form.getByRole("button", { name: "발주 등록 확정", exact: true }).click();
+    await expect(form).toHaveCount(0);
+    const row = page.getByRole("region", { name: "발주 목록", exact: true }).getByRole("row").filter({ hasText: vendor });
     await expect(row).toContainText(name);
     expect(stock(state)).toBe(5);
     expect(api.attempts.map(write => write.command.type)).toEqual(["saveReorderIntent"]);
@@ -1422,7 +1500,22 @@ for (const width of [1440, 390]) {
     });
     await row.getByRole("button", { name: "입고 검수", exact: true }).click();
     await expect(receipt.getByLabel("실수령 수량", { exact: true })).toHaveValue("4");
-    await receipt.press("Escape");
+    if (width === 1440) {
+      await receipt.getByRole("button", { name: "증빙 파일로 검수", exact: true }).click();
+      const intake = page.getByRole("tabpanel", { name: "재고 등록", exact: true });
+      await expect(intake.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+      await expect(intake.locator("#oi-purchase-form")).toHaveCount(0);
+      const statement = ["분류,물품명,규격,단위,수량,단가,취득일,거래처", ["사무용품", name, "A4", "개", 4, 1200, "2026-11-19", vendor].join(",")].join("\n");
+      await intake.locator("#oi-receipt-file").setInputFiles({ name: "remaining-order.csv", mimeType: "text/csv", buffer: Buffer.from(statement) });
+      await expect(intake.locator(".si-receive")).toHaveAttribute("data-intake-stage", "review");
+      await intake.getByRole("button", { name: "발주 연결", exact: true }).click();
+      const link = page.getByRole("dialog", { name: "검수표에 발주 연결", exact: true });
+      await link.getByRole("button", { name: new RegExp(vendor) }).click();
+      await expect(intake.getByRole("button", { name: "발주 연결 해제", exact: true })).toBeVisible();
+      expect(stock(state)).toBe(11);
+    } else {
+      await receipt.press("Escape");
+    }
     await expect(receipt).toHaveCount(0);
 
     await page.locator("#si-tab-scan").click();
@@ -1462,3 +1555,42 @@ for (const width of [1440, 390]) {
     expectNoUnexpected(api);
   });
 }
+
+test("an acknowledged order with a lost network response resumes the remaining checklist without a duplicate", async ({ page }) => {
+  const api = await mockInventory(page);
+  const state = api.data.get(projects.first)!;
+  const first = state.operations.items[0];
+  first.data.name = "종이컵";
+  const second = clone(first);
+  second.id = "81000000-0000-4000-8000-000000000022";
+  second.data.name = "비닐장갑";
+  state.operations.items.push(second);
+  state.itemMetadata.push({ itemId: second.id, category: "소모품" });
+  state.reorderIntents = [];
+  state.itemNumbers = [first, second].map((item, index) => ({ itemId: item.id, serial: index + 1, productCode: "2611000" + (index + 1) }));
+  await openInventory(page, false);
+  await page.getByRole("tab", { name: "발주 관리", exact: true }).click();
+  await page.getByRole("button", { name: "발주 등록", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "발주 등록", exact: true });
+  await form.getByLabel("기본 구입처", { exact: true }).fill("합성 공급처");
+  for (const name of [first.data.name, second.data.name]) {
+    await form.getByRole("checkbox", { name: name + " 발주 선택", exact: true }).check();
+    await form.getByLabel(name + " 발주 수량", { exact: true }).fill("2");
+  }
+  await form.getByRole("button", { name: "발주 내용 확인", exact: true }).click();
+  api.loseNextResponse();
+  await form.getByRole("button", { name: "발주 등록 확정", exact: true }).click();
+  const retry = page.locator(".si-gate").getByRole("button", { name: "같은 요청 결과 다시 확인", exact: true });
+  await expect(retry).toBeVisible();
+  expect(state.reorderIntents).toHaveLength(1);
+  await retry.click();
+  await page.getByRole("button", { name: "남은 발주 확인·저장", exact: true }).click();
+  await expect.poll(() => state.reorderIntents?.length).toBe(2);
+  await expect(page.getByRole("button", { name: "남은 발주 확인·저장", exact: true })).toHaveCount(0);
+  expect(api.attempts).toHaveLength(3);
+  expect(api.attempts[1]).toEqual(api.attempts[0]);
+  expect(api.attempts[2].command).toMatchObject({ type: "saveReorderIntent", id: second.id, expectedRevision: 0 });
+  expect(stock(state, first.id)).toBe(5);
+  expect(stock(state, second.id)).toBe(0);
+  expectNoUnexpected(api);
+});

@@ -122,12 +122,14 @@ export function validateEvidenceSource(tables: readonly InventoryEvidenceTable[]
     }
   }
 }
+export const inventoryProposalNotice = "자동으로 읽은 값은 입고 전 제안입니다. 원본의 물품·수량·규격·단위·날짜·금액을 확인하고 수정하세요.";
+
 export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceTable[], context: InventoryEvidenceContext = {}): InventoryReceiptPreview {
   validateEvidenceSource(tables);
   const supplierTable = (tables as readonly InventoryEvidenceTable[]).some((table: InventoryEvidenceTable) => table.rows.some((row: InventoryEvidenceTableRow) => row.cells.some((value: string, index: number) => index >= 2 && normalized(value) === "공급자")) &&
     table.rows.some((row: InventoryEvidenceTableRow) => { const fields = row.cells.map(column); return ["code", "name", "spec", "unit", "quantity", "unitPrice", "amount"].every(field => fields.includes(field as Column)); }));
   const format = context.format && context.format !== "table" ? context.format : supplierTable || /바로존|barozon/iu.test(context.filename ?? "") ? "barozon" : "table";
-  const warnings = new Set<string>(["자동으로 읽은 값은 입고 전 제안입니다. 원본의 물품·수량·규격·단위·날짜·금액을 확인하고 수정하세요."]);
+  const warnings = new Set<string>([inventoryProposalNotice]);
   const vendors = new Set<string>(), references = new Set<string>(), dates = new Set<string>();
   const totals = Object.fromEntries(["documentAmount", "itemAmount", "taxAmount", "shippingAmount", "discountAmount"].map(key => [key, new Set<number>()])) as Record<"documentAmount" | "itemAmount" | "taxAmount" | "shippingAmount" | "discountAmount", Set<number>>;
   const output: InventoryReceiptLine[] = [];

@@ -126,6 +126,8 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(numbering,database,runner);
   await run(migration("inventory_order_receipt_guard"),database,runner);
   await run(migration("inventory_order_closures"),database,runner);
+  await run(migration("inventory_transaction_line_corrections"),database,runner);
+  await run(migration("inventory_category_group_moves"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -222,6 +224,16 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await race(move,{...move,id:randomUUID(),value:"SYNTHETIC_SHELF_TWO"},{field:true,error:"40001"});
   const afterMoves=await catalog();
   assert.equal(afterMoves.operations.items.find(row=>row.id===quarterlyItem).data.location,move.value);
+
+  // A competing reparent of the same branch waits for the project writer,
+  // then sees a revision conflict. Empty descendants keep their group IDs.
+  const emptyCategory = randomUUID();
+  for (const [value,id] of [["A > F > empty", emptyCategory], ["B >", randomUUID()], ["C >", randomUUID()]]) {
+    await executeField({type:"createGroup",id,kind:"category",value,expectedInventoryRevision:(await catalog()).revision});
+  }
+  const reparent = {type:"moveCategoryGroup",id:randomUUID(),level:"hang",value:"A > F",newValue:"B > F",expectedInventoryRevision:(await catalog()).revision};
+  await race(reparent,{...reparent,id:randomUUID(),newValue:"C > F"},{field:true,error:"40001"});
+  assert.equal((await catalog()).groups.find(group=>group.id===emptyCategory).value,"B > F > empty");
 
   // Independent first registrations receive consecutive permanent numbers.
   const numA=randomUUID(),numB=randomUUID(),orderA=intake(randomUUID(),numA),orderB=intake(randomUUID(),numB);

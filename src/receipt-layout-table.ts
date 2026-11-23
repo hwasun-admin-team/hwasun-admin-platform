@@ -10,7 +10,7 @@ const end = (word: Word) => word.x + word.width;
 const height = (word: Word) => word.height || 6;
 const compact = (value: string) => value.replace(/\s/gu, "");
 
-function visualRows(words: readonly Word[]): Word[][] {
+export function receiptVisualRows(words: readonly Word[]): Word[][] {
   const rows: Word[][] = [];
   for (const word of [...words].sort((a, b) => a.y - b.y || a.x - b.x)) {
     const row = rows.at(-1);
@@ -89,7 +89,7 @@ export function numberedReceiptTitleRegions(page: ReceiptLayoutPage) {
   const table = numberedPosTable(page.text);
   if (!table) return [];
   const printed = page.text.split(/\r?\n/u);
-  const physical = visualRows(page.tokens);
+  const physical = receiptVisualRows(page.tokens);
   const key = (text: string) => compact(text.normalize("NFKC"));
   const rowKeys = physical.map(words => key(words.map(word => word.text).join("")));
   let cursor = 0;
@@ -190,7 +190,7 @@ function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[]): Invent
   let anchors: Word[] | null = null;
   let headerRow: number | undefined, inItems = false;
   let fields: ReturnType<typeof inventoryEvidenceColumn>[] = [];
-  const rows = visualRows(page.tokens).map((words, index) => {
+  const rows = receiptVisualRows(page.tokens).map((words, index) => {
     const row = index + 1, detected = heading(words);
     if (detected) {
       anchors = detected;

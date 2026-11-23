@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { syntheticStatementPdf } from "../document-support/inventory-evidence-fixtures";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { goToReceiptConfirmation, openInventoryEvidence, openReceiptSourceTools } from "../document-support/open-inventory-evidence";
 
 test("one set of receipt tools survives recognition progress and edits beside the original table", async ({ page }) => {
   const duplicateKeys: string[] = [];
@@ -26,8 +26,8 @@ test("one set of receipt tools survives recognition progress and edits beside th
 
   const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3sAAAAASUVORK5CYII=", "base64");
   await page.locator("#oi-receipt-file").setInputFiles({ name: "합성.png", mimeType: "image/png", buffer: image });
-  const pdf = page.getByRole("button", { name: "영수증 사진 PDF 저장" });
-  const metadata = page.getByRole("button", { name: "원본에서 거래일·거래처 읽기" });
+  const pdf = page.locator("button").filter({ hasText: /^영수증 사진 PDF 저장$/ });
+  const metadata = page.locator("#si-metadata-open");
   const region = page.getByRole("button", { name: "원본에서 품목 영역 선택" });
   const source = page.getByText("영수증 원문 표 · 열 직접 지정", { exact: true });
   for (const percent of [25, 75]) {
@@ -38,8 +38,8 @@ test("one set of receipt tools survives recognition progress and edits beside th
     await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.releases.shift()!());
   }
 
+  await openReceiptSourceTools(page);
   await expect(region).toBeEnabled();
-  await page.getByRole("button", { name: "2단계 품목 검수" }).click();
   await source.click();
   const grid = page.getByRole("region", { name: "영수증 원문 표", exact: true });
   await expect(grid).toBeVisible();
@@ -54,7 +54,7 @@ test("one set of receipt tools survives recognition progress and edits beside th
     await expect(grid).toBeVisible();
   }
 
-  await page.getByRole("button", { name: "입고 확정 단계로" }).click();
+  await goToReceiptConfirmation(page);
   await expect(pdf).toHaveCount(0);
   await expect(metadata).toHaveCount(0);
   await page.getByRole("button", { name: "검수표 수정" }).click();
@@ -77,6 +77,7 @@ test("replacing the original rows with a crop clears the previous source grid's 
   await page.locator("#oi-receipt-file").setInputFiles({
     name: "합성.pdf", mimeType: "application/pdf", buffer: Buffer.from(await syntheticStatementPdf()),
   });
+  await openReceiptSourceTools(page);
   const summary = page.getByText("영수증 원문 표 · 열 직접 지정", { exact: true });
   const source = page.getByRole("region", { name: "영수증 원문 표", exact: true });
   const apply = page.getByRole("button", { name: "선택한 1행 검수표에 적용" });
@@ -87,6 +88,7 @@ test("replacing the original rows with a crop clears the previous source grid's 
   await apply.click();
   await expect(item).toHaveValue("기존 표에서 수정한 이름");
 
+  await openReceiptSourceTools(page);
   await page.getByRole("button", { name: "원본에서 품목 영역 선택" }).click();
   const region = page.getByRole("region", { name: "품목 영역 선택", exact: true });
   await region.locator(".rre-coordinates summary").click();
@@ -96,6 +98,7 @@ test("replacing the original rows with a crop clears the previous source grid's 
   await region.getByRole("button", { name: "선택 영역 다시 읽기" }).click();
   await page.getByRole("button", { name: "품목 행 교체" }).click();
   await expect(item).toHaveValue("다른 영역 품목");
+  await openReceiptSourceTools(page);
   if (!await source.isVisible()) await summary.click();
   await expect(source.getByText("다른 영역 품목", { exact: true })).toBeVisible();
   await apply.click();
