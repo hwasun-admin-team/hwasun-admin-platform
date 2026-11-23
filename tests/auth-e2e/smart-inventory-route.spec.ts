@@ -767,6 +767,29 @@ function expectNoUnexpected(api: Awaited<ReturnType<typeof mockInventory>>) {
   expect(api.documents.portal.operationsReads).toEqual([]);
 }
 
+test("reads once on inventory entry and once on a stale return without listening or polling while open", async ({ page }) => {
+  const api = await mockInventory(page);
+  await openInventory(page);
+  await expect(page.locator(".si-checked-at")).toContainText("마지막 확인");
+  expect(api.reads).toHaveLength(1);
+  expect(api.activeTopics.size).toBe(0);
+  await page.clock.install();
+  await page.clock.fastForward(16 * 60_000);
+  expect(api.reads).toHaveLength(1);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => api.reads.length).toBe(2);
+  await expect(page.locator("#oi-refresh")).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.locator("#oi-refresh").click();
+  await expect.poll(() => api.reads.length).toBe(3);
+  await expect(page.locator("#oi-refresh")).toBeEnabled();
+  expect(api.activeTopics.size).toBe(0);
+  expectNoUnexpected(api);
+});
+
 test("anonymous inventory entry never requests or displays private stock or recipients", async ({
   page,
 }) => {
@@ -1333,7 +1356,8 @@ for (const mobile of [false, true]) {
     ).toHaveCount(0);
     expect(stock(api.data.get(projects.first)!)).toBe(5);
     await expectStock(page, "SYNTHETIC_PRIVATE_FIRST_ITEM", 5);
-    await expect.poll(() => api.activeTopics.size).toBe(1);
+    await expect(page.locator(".si-checked-at")).toContainText("마지막 확인");
+    expect(api.activeTopics.size).toBe(0);
     const beforeInvalidation = api.reads.length,
       state = api.data.get(projects.first)!;
     const changedPurchase = state.operations.purchases[0];
@@ -1346,9 +1370,11 @@ for (const mobile of [false, true]) {
     changedTransaction.record = clone(changedPurchase);
     state.revision++;
     api.invalidate();
-    await expect
-      .poll(() => api.reads.length)
-      .toBeGreaterThan(beforeInvalidation);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expectStock(page, "SYNTHETIC_PRIVATE_FIRST_ITEM", 5);
+    expect(api.reads).toHaveLength(beforeInvalidation);
+    await page.locator("#oi-refresh").click();
+    await expect.poll(() => api.reads.length).toBeGreaterThan(beforeInvalidation);
     await expectStock(page, "SYNTHETIC_PRIVATE_FIRST_ITEM", 7);
     await page.locator("#si-tab-history").click();
     await page.getByRole("combobox", { name: "입출고 구분", exact: true }).selectOption("voided");

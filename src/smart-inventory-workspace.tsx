@@ -74,10 +74,12 @@ type SmartState = {
   dispatchRecovery?: DispatchRecovery;
   recoveryStorageUnavailable?: boolean;
   lastReceipt?: InventoryReceipt | null;
-  live?: string;
+  lastCheckedAt?: number | null;
 };
 export interface SmartInventoryPort {
   state(): SmartState;
+  readViewState?(): Readonly<SmartState>;
+  readonly selectedScope?: OpsScope | null;
   subscribe(listener: () => void): () => void;
   connect(scope: OpsScope, loadNow?: boolean): void;
   suspend(): void;
@@ -221,6 +223,12 @@ export class SmartInventoryWorkspace {
     this.camera = options.cameraFactory?.() ?? new InventoryQrCamera();
   }
   get mounted() { return !!this.host?.isConnected; }
+  get needsFocusAccessCheck(): boolean {
+    if (!this.mounted) return false;
+    const { tab, documents, file, movement, field } = this.ui;
+    return tab === "scan" || tab === "history" || !!movement || tab === "receive" && (!!file || documents.length > 0 || field.quick.open)
+      || !!this.host?.querySelector("video");
+  }
   get hasPendingWork() {
     const d = this.ui;
     const label = d.field.label, saved = this.snapshot()?.labels?.find(row => row.id === label.id);
@@ -230,15 +238,16 @@ export class SmartInventoryWorkspace {
     return d.localBusy || !!d.receivingOrder || d.documents.some(row => row.status !== "saved") || d.field.quick.lines.length > 0 || labelDirty || !!this.options.smart?.hasPendingWork || !!d.item || !!d.movement || !!d.correction || !!d.scan.item && d.scan.stage !== "done" || receiveDirty || manualDirty;
   }
   state() { return this.options.smart?.state() ?? fallbackState(); }
-  snapshot() { return this.state().snapshot; }
-  ready(s = this.state()) { return this.options.accessReady?.() !== false && s.phase === "ready" && !!s.snapshot?.permissions.read && this.options.permissions?.()?.inventory.read !== false; }
-  locked(s = this.state()) { return !this.ready(s) || s.busy || !!s.resolving || this.ui.localBusy || s.mutationOutcome === "uncertain" || !!s.pendingRequestId; }
+  viewState() { return this.options.smart?.readViewState?.() ?? this.state(); }
+  snapshot() { return this.viewState().snapshot; }
+  ready(s = this.viewState()) { return this.options.accessReady?.() !== false && s.phase === "ready" && !!s.snapshot?.permissions.read && this.options.permissions?.()?.inventory.read !== false; }
+  locked(s = this.viewState()) { return !this.ready(s) || s.busy || !!s.resolving || this.ui.localBusy || s.mutationOutcome === "uncertain" || !!s.pendingRequestId; }
   canWrite() { return !!this.snapshot()?.permissions.write && this.options.permissions?.()?.inventory.write !== false; }
   canReadRecipients() {
     return !!this.snapshot()?.permissions.recipients && this.options.permissions?.()?.learners.read !== false;
   }
   canDispatch() { return this.canWrite() && this.canReadRecipients(); }
-  recoveringDispatch() { return !!this.state().dispatchRecovery && this.canDispatch(); }
+  recoveringDispatch() { return !!this.viewState().dispatchRecovery && this.canDispatch(); }
   private clearRecipientAccess() {
     if (this.ui.tab === "scan" || !this.canWrite()) this.stopCamera(false);
     this.ui.scan = newScan();
@@ -251,7 +260,7 @@ export class SmartInventoryWorkspace {
     this.recipientPdfAbort?.abort();
   }
   evidenceBlockReason(): string {
-    const s = this.state();
+    const s = this.viewState();
     if (s.pendingRequestId || s.mutationOutcome === "uncertain" || this.pendingAction) return "이전 저장 결과를 확인하고 있습니다. 같은 요청 결과를 확인한 뒤 파일을 추가하세요.";
     if (this.ui.localBusy) return "증빙을 읽고 있습니다. 완료를 기다리거나 읽기를 취소한 뒤 파일을 추가하세요.";
     if (s.resolving) return "스캔한 코드의 확인이 끝난 뒤 파일을 추가하세요.";
@@ -260,19 +269,19 @@ export class SmartInventoryWorkspace {
     return "";
   }
   canPrepareEvidence() { return !this.evidenceBlockReason(); }
-  activeInventoryScope(state = this.state()) {
+  activeInventoryScope(state = this.viewState()) {
     const scope = this.options.scope(), snapshot = state.snapshot;
     return scope && this.ready(state) && scopeKey(scope) === this.key &&
       snapshot?.actorId === scope.userId && snapshot.projectId === scope.projectId ? scope : null;
   }
   canExportSnapshot(snapshot: InventorySnapshot) {
-    const state = this.state(), current = state.snapshot;
+    const state = this.viewState(), current = state.snapshot;
     return !!current && !!this.activeInventoryScope(state) && current.projectId === snapshot.projectId &&
       current.actorId === snapshot.actorId && current.revision === snapshot.revision &&
       current.permissions.recipients === snapshot.permissions.recipients;
   }
   private canQueueDuringRecheck() {
-    const s = this.state();
+    const s = this.viewState();
     return !!this.key && this.evidenceReadScope === this.key && this.key === scopeKey(this.options.scope())
       && (s.phase === "loading" || s.phase === "ready" && this.options.accessReady?.() === false)
       && !this.ui.localBusy && !s.resolving && !s.pendingRequestId && s.mutationOutcome !== "uncertain" && !this.pendingAction;
@@ -292,10 +301,10 @@ export class SmartInventoryWorkspace {
     document.removeEventListener("drop", this.preventFileNavigation);
     document.addEventListener("dragover", this.preventFileNavigation);
     document.addEventListener("drop", this.preventFileNavigation);
-    this.synchronize(newlyMounted);
+    this.synchronize();
     if (newlyMounted && new URLSearchParams(window.location.search).get("view") === "operations-inventory") {
       this.focusScanOnOpen = inventoryQuickScanRequested();
-      this.ui.tab = requestedInventoryTab(window.location.search) ?? "home";
+      this.ui.tab = requestedInventoryTab(window.location.search) ?? this.ui.tab;
       this.revealStockOnOpen = this.ui.tab === "stock";
     }
     this.react?.render(<InventoryApp workspace={this} />);
@@ -318,19 +327,21 @@ export class SmartInventoryWorkspace {
     element.focus({ preventScroll: true });
     (element.closest(".si-dispatch") ?? element).scrollIntoView({ block: "start" });
   }
-  private synchronize(resume = false) {
+  private synchronize() {
     const scope = this.options.scope(), nextKey = scopeKey(scope);
-    if (this.key !== nextKey) { this.resetPrivate(); this.key = nextKey; this.options.smart?.disconnect(); }
+    if (this.key !== nextKey) {
+      this.resetPrivate();
+      this.key = nextKey;
+      if (scope && scopeKey(this.options.smart?.selectedScope ?? null) !== nextKey) this.options.smart?.disconnect();
+    }
     if (!scope) { this.options.smart?.disconnect(); return; }
     if (!this.mounted) return;
     if (this.options.accessReady?.() === false) {
       this.stopCamera(false); this.cancelRecognition(false); this.abortPdfs();
-      if (this.state().phase === "ready") this.options.smart?.suspend();
+      if (this.viewState().phase === "ready") this.options.smart?.suspend();
       return;
     }
-    const before = this.state();
     this.options.smart?.connect(scope, true);
-    if (resume && before.phase === "ready" && !before.busy) this.options.smart?.resume();
   }
   refreshPermissions() {
     this.synchronize();
@@ -346,7 +357,7 @@ export class SmartInventoryWorkspace {
     this.notify();
   }
   private onSmart() {
-    const s = this.state();
+    const s = this.viewState();
     if (s.phase === "ready" && !this.canWrite()) { this.ui.stockEditing = false; delete this.ui.receivingOrder; delete this.ui.pendingOrderBatch; }
     if (s.phase === "denied" || s.phase === "disconnected" || s.phase === "ready" && (!s.snapshot?.permissions.read || this.options.permissions?.()?.inventory.read === false)) this.resetPrivate();
     if (s.phase !== "ready") { this.stopCamera(false); this.abortPdfs(); this.cancelRecognition(false); }
@@ -365,7 +376,7 @@ export class SmartInventoryWorkspace {
   clearPrivate() { this.resetPrivate(); this.key = ""; this.options.smart?.disconnect(); this.notify(); }
   leave(): boolean {
     this.stopCamera();
-    const state = this.state();
+    const state = this.viewState();
     if (this.ui.localBusy || state.busy || state.resolving) { this.say("진행 중인 확인이 끝난 뒤 이동해 주세요.", true); return false; }
     const keepDraft = this.hasPendingWork;
     if (keepDraft && !window.confirm("작성 중인 물품 입력을 이 창에 보관하고 다른 화면으로 이동할까요?")) return false;
@@ -1304,11 +1315,11 @@ export class SmartInventoryWorkspace {
       const success = await service.command(command);
       if (!this.current(token)) return false;
       if (success) await this.confirmed(token);
-      else if (!service.state().pendingRequestId) this.pendingAction = null;
+      else if (!this.viewState().pendingRequestId) this.pendingAction = null;
       return success;
     } catch (error) {
       if (this.current(token)) {
-        if (!service.state().pendingRequestId) this.pendingAction = null;
+        if (!this.viewState().pendingRequestId) this.pendingAction = null;
         this.say((error as Error).message, true);
       }
       return false;
@@ -1322,7 +1333,7 @@ export class SmartInventoryWorkspace {
     this.notify();
   }
   private async confirmed(token: number) {
-    const receipt = this.state().lastReceipt, pending = this.pendingAction;
+    const receipt = this.viewState().lastReceipt, pending = this.pendingAction;
     if (!receipt || !pending || this.completed.has(receipt.requestId) || !this.current(token)) return;
     this.completed.add(receipt.requestId); this.pendingAction = null;
     const context = pending.context;
@@ -1492,7 +1503,7 @@ export class SmartInventoryWorkspace {
     const service = this.options.smart, s = this.snapshot(), stage = this.ui.scan.stage;
     if (this.ui.tab !== "scan" || !service || !s || this.recoveringDispatch() || !this.canDispatch() || !["item", "recipient"].includes(stage)) return;
     if (this.locked()) {
-      if (this.ready() && this.state().busy && !this.pendingAction) this.say("원장 조회 중입니다. 조회가 끝나면 같은 QR을 다시 스캔해 주세요.");
+      if (this.ready() && this.viewState().busy && !this.pendingAction) this.say("원장 조회 중입니다. 조회가 끝나면 같은 QR을 다시 스캔해 주세요.");
       return;
     }
     this.stopCamera(false); const token = this.generation, cameraToken = this.fieldCameraGeneration;
@@ -1512,7 +1523,7 @@ export class SmartInventoryWorkspace {
         const quantity = whole(this.ui.scan.quantity);
         this.ui.scan.recipient = result.recipient; this.ui.scan.stage = "posting"; this.ui.scan.raw = ""; this.notify();
         await this.perform({ type: "dispatch", id: crypto.randomUUID(), date: seoulToday(), itemId: this.ui.scan.item.item.id, expectedItemRevision: this.ui.scan.item.item.revision, recipientToken: result.recipient.qrToken!, quantity, reason: "물품 QR·수령인 QR 확인 배부" }, { kind: "dispatch" });
-        if (this.current(token) && this.ui.scan.stage === "posting" && !this.state().pendingRequestId) this.ui.scan.stage = "recipient";
+        if (this.current(token) && this.ui.scan.stage === "posting" && !this.viewState().pendingRequestId) this.ui.scan.stage = "recipient";
       }
     } catch (error) { if (this.current(token) && cameraToken === this.fieldCameraGeneration) this.say((error as Error).message, true); }
     finally { if (this.current(token)) this.notify(); }
@@ -1627,7 +1638,7 @@ export class SmartInventoryWorkspace {
       if (!service.lookupCode) throw new Error("상품 코드 기능을 사용할 수 없습니다. 최신 앱과 원장 연결을 확인하세요.");
       const result = await service.lookupCode(code);
       if (!this.current(token) || this.ui.tab !== (mode === "inspect" ? "items" : "receive") || mode === "inspect" && f.panel !== "inspect" || mode === "quick" && !f.quick.open) return;
-      if (!result) { this.say(service.state().message || "코드를 확인하지 못했습니다. 현재 원장과 코드 사용 상태를 다시 확인하세요.", true); return; }
+      if (!result) { this.say(this.viewState().message || "코드를 확인하지 못했습니다. 현재 원장과 코드 사용 상태를 다시 확인하세요.", true); return; }
       if (mode === "inspect") {
         if (result.kind !== "item") { this.say("등록되지 않은 코드입니다. 입고 검수의 신규상품 간단추가에서 확인하세요.", true); return; }
         if (f.checked.some(row => row.itemId === result.item.id)) { f.seenCodes.add(code); this.say("이번에 이미 확인한 품목입니다. 다른 라벨을 읽어도 수량은 바꾸지 않습니다."); this.restartFieldCamera("inspect"); return; }
@@ -1696,18 +1707,22 @@ export class SmartInventoryWorkspace {
 }
 
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) { return <label className="si-field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>; }
+const checkedTime = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
 function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) {
   const [, redraw] = useReducer((value: number) => value + 1, 0);
   useEffect(() => w.subscribe(redraw), [w]);
-  const d = w.ui, s = w.state(), snapshot = s.snapshot, ready = w.ready(s), locked = w.locked(s);
+  const d = w.ui, s = w.viewState(), snapshot = s.snapshot, ready = w.ready(s), locked = w.locked(s);
   useEffect(() => {
     if (ready && d.tab === "stock") w.revealStockEntry();
   }, [w, ready, d.tab]);
-  const status = s.live === "live" ? "실시간 연결" : s.live === "polling" ? "자동 새로고침" : s.live === "connecting" ? "연결 확인 중" : "공동 원장";
+  const status = ready && s.lastCheckedAt != null ? <time dateTime={new Date(s.lastCheckedAt).toISOString()}>
+    마지막 확인 {checkedTime.format(s.lastCheckedAt)}</time> : s.phase === "loading" ? "원장 확인 중" : "";
   const notice = d.message || s.message;
   const workflow = <div className="si-workflow-bar"><button id="oi-new-purchase" className="si-primary" disabled={locked || !w.canWrite()} onClick={() => w.tab("receive")}>＋ 증빙·표로 입고 등록</button><button id="oi-new-item" disabled={locked || !w.canWrite()} onClick={() => w.newItem()}>물품 등록</button><button id="oi-new-movement" disabled={locked || !w.canWrite()} onClick={() => w.newMovement()}>반납·재고 정정</button><button id="oi-export" disabled={locked} onClick={() => w.exportCSV()}>입고 내역 Excel CSV</button></div>;
   return <div className="si-app">
-    <header className="si-header"><div><h1>물품관리</h1></div><div className="si-header-actions"><span className="si-live" data-live={s.live}>{status}</span>{ready && <InventoryFlowMap key={snapshot?.actorId + ":" + snapshot?.projectId} active={d.tab} writable={w.canWrite()} dispatch={w.canDispatch()} approve={!!snapshot?.auditPolicy?.manualApproval} onSelect={tab => w.tab(tab)} />}<button type="button" id="oi-refresh" onClick={() => void w.refresh()} disabled={s.busy || d.localBusy}>공동 원장 새로고침</button></div></header>
+    <header className="si-header"><div><h1>물품관리</h1></div><div className="si-header-actions">{status && <span className="si-checked-at">{status}</span>}{ready && <InventoryFlowMap key={snapshot?.actorId + ":" + snapshot?.projectId} active={d.tab} writable={w.canWrite()} dispatch={w.canDispatch()} approve={!!snapshot?.auditPolicy?.manualApproval} onSelect={tab => w.tab(tab)} />}<button type="button" id="oi-refresh" onClick={() => void w.refresh()} disabled={s.busy || d.localBusy}>공동 원장 새로고침</button></div></header>
     {!ready ? <section className="si-gate" aria-busy={s.busy}>
       <span className="si-gate-icon" aria-hidden="true">↻</span>
       <h2>{s.phase === "unavailable" && s.pendingRequestId ? (s.busy ? "원래 저장 요청을 확인하고 있습니다" : "저장 결과를 확인해 주세요") :
@@ -1744,7 +1759,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             pendingBatch={d.pendingOrderBatch} onPendingBatchChange={lines => { d.pendingOrderBatch = lines; }}
             getCurrentSnapshot={() => w.snapshot()} onRetryPending={() => w.retry()}
             stockItemId={d.stockOrderItemId} onStockItemOpened={() => { delete d.stockOrderItemId; }}
-            getSaveState={() => ({ message: w.state().message, pending: !!w.state().pendingRequestId })}
+            getSaveState={() => ({ message: w.viewState().message, pending: !!w.viewState().pendingRequestId })}
             itemEditorOpen={!!d.item} onCreateItem={(initialName?: string) => w.newItem(undefined, initialName)} canWrite={w.canWrite()} busy={locked}
             onConfirm={cmd => w.saveCatalogChange(cmd, snapshot)} onReceive={target => {
               if (!w.canWrite() || w.locked()) return;
@@ -1851,7 +1866,8 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
   const allVisibleSelected = items.length > 0 && additional === 0;
   const tooMany = selected.length + additional > maxInventoryPrintItems;
   const locked = w.locked();
-  const mutating = w.state();
+  const writable = w.canWrite();
+  const mutating = w.viewState();
   const showDialog = !mutating.pendingRequestId && mutating.mutationOutcome !== "uncertain";
   const copies = new Map(selected.map(({ item }) => [item.id, Number(d.productLabelCopies.get(item.id) ?? 1)]));
   const productTotal = productLabelTotal(copies.values());
@@ -1870,8 +1886,8 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
   }
   return <>
     <div className="si-panel-heading"><div><h2>{inventoryTabNames.items}</h2></div><div className="si-actions">
-      <button type="button" id="si-inspect-open" disabled={locked || !w.canWrite()} onClick={() => w.openFieldPanel("inspect")}>간편 실물 확인</button>
-      <button type="button" id="si-label-open" disabled={locked || !w.canWrite()} onClick={() => w.openFieldPanel("label")}>라벨 추가/수정</button>
+      <button type="button" id="si-inspect-open" disabled={locked || !writable} onClick={() => w.openFieldPanel("inspect")}>간편 실물 확인</button>
+      <button type="button" id="si-label-open" disabled={locked || !writable} onClick={() => w.openFieldPanel("label")}>라벨 추가/수정</button>
     </div></div>
     {showDialog && !d.item && d.field.panel && <InventoryDialog title={d.field.panel === "inspect" ? "간편 실물 확인" : "라벨 추가/수정"} wide
       closeDisabled={locked} onClose={() => w.closeFieldPanel()}>
@@ -1951,11 +1967,11 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
               <small>최소 {data.minimumQuantity}{data.kind === "loan" ? " · 미반납 " + itemLoanBalance(s.operations, item.id) : ""}</small></div>} />
           <td className="si-inspection-date si-label-inspection">{inspectionDate(row.lastCheckedAt)}</td>
           <td className="si-label-record"><span className={"si-badge " + (!data.active ? "si-muted" : low ? "si-warning" : "")}>{!data.active ? "보관 이력" : low ? "재고 부족" : "사용"}</span>
-            <button disabled={w.locked() || !w.canWrite()} onClick={() => w.newItem(item)}>수정</button></td>
+            <button disabled={w.locked() || !writable} onClick={() => w.newItem(item)}>수정</button></td>
         </tr>;
       })}{!items.length && <tr><td colSpan={columns.length + 3}><div className="si-empty"><strong>조건에 맞는 물품이 없습니다.</strong>
         {query || d.category ? <button type="button" onClick={() => w.change(state => { state.search = ""; state.category = ""; })}>검색 조건 지우기</button>
-          : <button type="button" disabled={w.locked() || !w.canWrite()} onClick={() => w.tab("receive")}>재고 등록 열기</button>}
+          : <button type="button" disabled={w.locked() || !writable} onClick={() => w.tab("receive")}>재고 등록 열기</button>}
       </div></td></tr>}</tbody></table>
     </div>
     <details className="si-label-templates">
@@ -1973,7 +1989,7 @@ function InventoryItemDialog({ w }: { w: SmartInventoryWorkspace }) {
   return <InventoryDialog title={w.ui.item?.revision ? "물품 정보 수정" : "새 물품 등록"} wide closeDisabled={w.locked()}
     onClose={() => w.change(state => { state.item = null; })}>
     <ItemEditor w={w} />
-    {(w.ui.error || ["invalid", "conflict", "rejected"].includes(w.state().mutationOutcome ?? "")) && <p role="alert" className="si-notice si-error">{w.ui.message || w.state().message}</p>}
+    {(w.ui.error || ["invalid", "conflict", "rejected"].includes(w.viewState().mutationOutcome ?? "")) && <p role="alert" className="si-notice si-error">{w.ui.message || w.viewState().message}</p>}
   </InventoryDialog>;
 }
 function ItemEditor({ w }: { w: SmartInventoryWorkspace }) {
@@ -2323,8 +2339,12 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   );
   const namedLines = r.lines.filter(line => line.name.trim()).length;
   const evidenceInput = <EvidenceImportPanel w={w} stage={stage} />;
+  const photographic = activeDocument && supportsRegion(activeDocument.file) ? activeDocument : undefined;
+  const rowSource = photographic ? (line: Pick<ReceiptLine, "key" | "raw" | "evidence">, defaultExpanded = false) =>
+    <ReceiptRowSource file={photographic.file} lineKey={line.key} marks={photographic.cellMarks ?? []} defaultExpanded={defaultExpanded}
+      sourceRegion={line.evidence?.source.region} sourcePage={line.evidence?.source.page} sourceRow={line.evidence?.source.row} raw={line.raw} /> : undefined;
   const exceptionsQueue = <>
-    {!scanning && !w.activeDocumentSaved() && <ReceiptExceptionQueue entries={exceptions} disabled={locked}
+    {!scanning && !w.activeDocumentSaved() && <ReceiptExceptionQueue entries={exceptions} disabled={locked} renderSource={rowSource}
       onEdit={(line, field) => {
         const prefix = "si-line-" + line.key + "-";
         if (line.itemId && (field === "name" || field === "spec")) {
@@ -2338,7 +2358,6 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       onAcknowledge={(line, issue) => w.acknowledgeReceiptCell(line.key, issue.field, issue.fingerprint)} />}
     {!scanning && r.linkedOrder && <p>발주와 연결된 물품의 수량·단가를 검수하세요. 품목을 바꾸려면 발주 연결을 해제하세요.</p>}
   </>;
-  const photographic = activeDocument && supportsRegion(activeDocument.file) ? activeDocument : undefined;
   const firstUnreadQuantity = photographic && photographic.status !== "saved" && !scanning && !locked &&
     r.lines.length && r.lines.every(line => !line.quantity.trim()) ? r.lines[0] : undefined;
   const reviewTools = <>
@@ -2419,8 +2438,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     <InventoryReceiptTable key={`table:${d.activeDocumentId ?? "manual"}`} lines={r.lines} locked={locked}
       pendingReview={new Set(exceptions.map(({ line, issue }) => line.key + "/" + issue.field))}
       numberFor={line => itemNumbers.get(line.itemId || line.newId)}
-      renderSource={photographic ? (line, index) => <ReceiptRowSource file={photographic.file} lineKey={line.key}
-        marks={photographic.cellMarks ?? []} defaultExpanded={index === 0} sourceRegion={line.evidence?.source.region} sourcePage={line.evidence?.source.page} sourceRow={line.evidence?.source.row} raw={line.raw} /> : undefined}
+      renderSource={rowSource && ((line, index) => rowSource(line, index === 0))}
       onEdit={(key, field, value) => w.editReceiptCell(key, field, value)} onFinishIdentity={key => w.finishReceiptIdentity(key)}
       activeScan={scanning ? scanTarget : null} scanDisabledReason={scanDisabledReason}
       onScanCell={(lineKey, field) => openScan({ lineKey, field })} onUnlink={r.linkedOrder ? undefined : key => w.selectReceiptItem(key, "")} renderDetails={(line, index) => <fieldset disabled={locked}>
@@ -2534,7 +2552,7 @@ function LedgerSteps({ label, steps, current }: { label: string; steps: string[]
 }
 
 function DispatchRecoveryNotice({ w, recovery }: { w: SmartInventoryWorkspace; recovery: DispatchRecovery }) {
-  const busy = w.state().busy || !!w.state().resolving;
+  const busy = w.viewState().busy || !!w.viewState().resolving;
   const transaction = w.snapshot()?.transactions.find(row =>
     row.entity === "movement" && row.record.id === recovery.movementId);
   const found = recovery.status === "found";
@@ -2679,7 +2697,7 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
           <button className="si-text-button" disabled={locked} onClick={() => w.resetScan()}>물품 다시 스캔</button>
         </div>
       </InventoryDialog>}
-      {d.stage === "posting" && w.state().mutationOutcome !== "uncertain" && <div className="si-posting" role="status"><span className="si-spinner" aria-hidden="true" /><h3>배부 결과를 확인하고 있습니다</h3><p>중복 스캔을 멈췄습니다. 결과가 확인될 때까지 기다려 주세요.</p></div>}
+      {d.stage === "posting" && w.viewState().mutationOutcome !== "uncertain" && <div className="si-posting" role="status"><span className="si-spinner" aria-hidden="true" /><h3>배부 결과를 확인하고 있습니다</h3><p>중복 스캔을 멈췄습니다. 결과가 확인될 때까지 기다려 주세요.</p></div>}
       {d.stage === "done" && d.item && <div className="si-done"><span className="si-done-icon" aria-hidden="true">✓</span><h3>{d.doneCanceled ? "배부 취소·재고 원복 완료" : "배부 완료"}</h3><p><b>{d.recipient?.name}</b> · {inventoryPackageName(d.item.item.data.name, d.item.item.data.spec)}</p><strong>{d.quantity} {d.item.item.data.unit}</strong><p>현재 원장 재고 {stockQuantity(s.operations, d.item.item.id).toLocaleString("ko-KR")} {d.item.item.data.unit}</p><div className="si-actions"><button className="si-primary si-large" onClick={() => w.resetScan()} disabled={locked}>다음 물품 스캔</button>{!d.doneCanceled && <button disabled={locked || !w.canWrite()} onClick={() => w.cancelLastDispatch()}>방금 배부 취소·재고 원복</button>}</div></div>}
     </div>
     <div className="si-actions si-dispatch-tools">
@@ -2690,8 +2708,8 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
       <a href={inventoryQuickScanHref}>물품 QR 배부 바로가기</a>
       <p>iPhone은 Safari의 공유 메뉴, Android는 브라우저 메뉴에서 ‘홈 화면에 추가’를 선택하세요.</p>
     </InventoryDialog>}
-    {utility === "recipient" && permission && <InventoryDialog title="수령인 QR 발급·인쇄" onClose={closeUtility} closeDisabled={locked && !w.recipientPrintPending() && !w.state().pendingRequestId}>
-      {w.state().pendingRequestId && w.state().mutationOutcome === "uncertain" && !w.state().busy && <button type="button" disabled={w.state().busy} onClick={() => void w.retry()}>같은 요청 결과 다시 확인</button>}
+    {utility === "recipient" && permission && <InventoryDialog title="수령인 QR 발급·인쇄" onClose={closeUtility} closeDisabled={locked && !w.recipientPrintPending() && !w.viewState().pendingRequestId}>
+      {w.viewState().pendingRequestId && w.viewState().mutationOutcome === "uncertain" && !w.viewState().busy && <button type="button" disabled={w.viewState().busy} onClick={() => void w.retry()}>같은 요청 결과 다시 확인</button>}
       {w.ui.error && w.ui.message && <p role="alert">{w.ui.message}</p>}
       <Field label="수령인 찾기"><input type="search" value={w.ui.recipientSearch} placeholder="성명·기관번호" onChange={e => w.change(x => { x.recipientSearch = e.target.value; })} /></Field><p>현재 조회 범위 {recipients.length}명</p><ul className="si-recipient-list">{recipients.map(row => <li key={row.id}><div><strong>{row.name}</strong><small>기관번호 {row.institutionNumber}</small></div><span className={"si-badge " + (!row.qrToken ? "si-muted" : "")}>{row.qrToken ? "QR 발급됨" : "미발급"}</span><div className="si-actions"><button disabled={locked || !w.canWrite()} onClick={() => w.issueRecipient(row)}>{row.qrToken ? "QR 재발급" : "QR 발급·PDF 받기"}</button>{row.qrToken && <><button disabled={locked} onClick={() => void w.printRecipient(row)}>QR 인쇄</button><button disabled={locked || !w.canWrite()} onClick={() => w.issueRecipient(row, true)}>기존 QR 무효화</button></>}</div></li>)}</ul>{!recipients.length && <p className="si-empty">확인 가능한 활성 수령인이 없습니다. 교육생 명부와 열람 권한을 확인해 주세요.</p>}
     </InventoryDialog>}
@@ -2707,7 +2725,7 @@ function JournalDirection({ entry }: { entry: ReturnType<typeof inventoryJournal
 function HistoryPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
   const writable = w.canWrite();
   return <HistoryJournal key={s.projectId + ":" + s.actorId + ":" + writable} w={w} s={s}
-    writable={writable} locked={w.locked()} readRecipients={w.canReadRecipients()} state={w.state()} />;
+    writable={writable} locked={w.locked()} readRecipients={w.canReadRecipients()} state={w.viewState()} />;
 }
 
 function HistoryJournal({ w, s, writable, locked, readRecipients, state }: {

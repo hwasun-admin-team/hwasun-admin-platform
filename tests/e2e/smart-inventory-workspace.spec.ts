@@ -33,7 +33,7 @@ async function setup(page: Page) {
     const original = record(purchase, { date: "2026-11-11", vendor: "SYNTHETIC_거래처", documentType: "manual" as const, evidenceId: null, reference: "SYNTHETIC_원본", notes: "", lines: [{ itemId: item, quantity: 10, unitPrice: 1000 }] });
     const snapshot: InventorySnapshot = { contractVersion: "smart-inventory-1", projectId: project, actorId: actor, revision: 1, permissions: { read: true, write: true, recipients: true }, itemMetadata: [{ itemId: item, category: "사무용품" }], recipients: [{ id: recipient, name: "SYNTHETIC_수령인", institutionNumber: "HSL-SYNTHETIC-1", qrToken: token, qrRevision: 1 }], transactions: [{ entity: "purchase", record: original, voided: false, priceKnown: [true] }], events: [], operations: { contractVersion: "operations-ledger-1", projectId: project, role: "operator", programs: [], enrollments: [], learners: [record(recipient, { name: "SYNTHETIC_수령인", institutionNumber: "HSL-SYNTHETIC-1", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" })], items: [stockItem], purchases: [original], movements: [] } };
     snapshot.itemNumbers = [{ itemId: item, serial: 41, productCode: "TEST-000041" }];
-    const state: Harness["state"] = { phase: "ready", snapshot: structuredClone(snapshot), busy: false, resolving: false, message: "합성 검증 원장", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null, live: "live" };
+    const state: Harness["state"] = { phase: "ready", snapshot: structuredClone(snapshot), busy: false, resolving: false, message: "합성 검증 원장", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null, lastCheckedAt: Date.now() };
     const listeners = new Set<() => void>(), receipts = new Map<string, InventoryReceipt>();
     let frozen: { command: InventoryCommand; requestId: string } | null = null;
     const fixture = { snapshot, state, scope: { userId: actor, projectId: project }, access: true, calls: [], pdfs: [], flags: { hold: false, uncertain: false, pdfError: false }, connects: 0, resumes: 0, starts: 0, stops: 0 } as unknown as Harness;
@@ -70,10 +70,10 @@ async function setup(page: Page) {
     }
     const service: SmartInventoryPort = {
       state: () => structuredClone(state), subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-      connect(scope) { fixture.connects++; fixture.scope = scope; snapshot.projectId = scope.projectId; snapshot.operations.projectId = scope.projectId; state.phase = "ready"; state.snapshot = structuredClone(snapshot); state.live = "live"; emit(); },
-      suspend() { state.phase = "loading"; state.snapshot = null; state.live = "paused"; emit(); },
+      connect(scope) { fixture.connects++; fixture.scope = scope; snapshot.projectId = scope.projectId; snapshot.operations.projectId = scope.projectId; state.phase = "ready"; state.snapshot = structuredClone(snapshot); state.lastCheckedAt = Date.now(); emit(); },
+      suspend() { state.phase = "loading"; state.snapshot = null; state.lastCheckedAt = null; emit(); },
       disconnect() { frozen = null; state.phase = "disconnected"; state.snapshot = null; state.pendingRequestId = null; state.mutationOutcome = "none"; emit(); },
-      pause() { state.live = "paused"; emit(); }, resume() { fixture.resumes++; state.live = "live"; },
+      pause() { state.lastCheckedAt = null; emit(); }, resume() { fixture.resumes++; state.lastCheckedAt = Date.now(); },
       async refresh() { state.phase = "ready"; state.snapshot = structuredClone(snapshot); emit(); return true; },
       async command(command, requestId = crypto.randomUUID()) {
         fixture.calls.push({ command: structuredClone(command), requestId }); state.busy = true; emit();

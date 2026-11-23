@@ -120,5 +120,4 @@ export interface InventoryRepository {
   lookupDispatch?(scope: InventoryScope, requestId: string): Promise<{ requestId: string; movementId: string | null }>;
   lookupCode?(scope: InventoryScope, value: string): Promise<InventoryCodeResolve>;
   invalidate(): void;
-  subscribe?(scope: InventoryScope, changed: () => void, status?: (state: "connecting" | "live" | "polling" | "unavailable") => void): () => void;
 }

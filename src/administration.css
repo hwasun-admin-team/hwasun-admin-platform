@@ -615,7 +615,14 @@
 }
 
 @media screen and (max-width: 23rem) {
-  .admin-app:has(#operations-inventory) .admin-topbar { gap: .25rem; padding-inline: .625rem; }
+  .admin-app:has(#operations-inventory) .admin-topbar {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) max-content;
+    gap: .25rem;
+    padding-inline: .625rem;
+  }
+  .admin-app:has(#operations-inventory) .admin-brand { width: 100%; min-width: 0; }
+  .admin-app:has(#operations-inventory) .admin-topbar-actions { width: max-content; }
   .admin-app:has(#operations-inventory) .admin-menu-toggle { min-width: 44px; min-height: 44px; }
 }
 @media screen and (max-width: 23rem) and (max-height: 40rem) {

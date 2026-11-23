@@ -6,16 +6,13 @@ import { actor, command, deferred, itemId, itemResolution, projectId, receipt, r
 function fixture() {
   let active = actor;
   let authCallback: (event: string, session: { user: { id: string } } | null) => void = () => {};
-  let payloadCallback: (value: { new: Record<string, unknown> }) => void = () => {};
-  let statusCallback: (value: string) => void = () => {};
   const unsubscribe = vi.fn();
   const getUser = vi.fn(async () => ({ data: { user: { id: active } }, error: null }));
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => ({ data: name === "portal_inventory_field_read_v1" ? { ...snapshot(), labels: [], inspections: [] } : name === "portal_inventory_command_v1" ? receipt(args.p_command as ReturnType<typeof command>, args.p_request_id as string) : itemResolution(), error: null }));
-  const realtime = { on: vi.fn((_type, _filter, callback: typeof payloadCallback) => { payloadCallback = callback; return realtime; }), subscribe: vi.fn((callback: typeof statusCallback) => { statusCallback = callback; return realtime; }) };
-  const channel = vi.fn(() => realtime), removeChannel = vi.fn(async () => "ok");
-  const client = { auth: { getUser, onAuthStateChange: (callback: typeof authCallback) => { authCallback = callback; return { data: { subscription: { unsubscribe } } }; } }, rpc, channel, removeChannel } as unknown as SupabaseClient;
+  const channel = vi.fn();
+  const client = { auth: { getUser, onAuthStateChange: (callback: typeof authCallback) => { authCallback = callback; return { data: { subscription: { unsubscribe } } }; } }, rpc, channel } as unknown as SupabaseClient;
   const repository = new SupabaseSmartInventoryRepository(client);
-  return { repository, getUser, rpc, channel, realtime, removeChannel, unsubscribe, payload: (value: Record<string, unknown>) => payloadCallback({ new: value }), status: (value: string) => statusCallback(value), change: (next: string) => { active = next; authCallback(next ? "SIGNED_IN" : "SIGNED_OUT", next ? { user: { id: next } } : null); } };
+  return { repository, getUser, rpc, channel, unsubscribe, change: (next: string) => { active = next; authCallback(next ? "SIGNED_IN" : "SIGNED_OUT", next ? { user: { id: next } } : null); } };
 }
 
 it("verifies actor before and after scoped RPCs and accepts only their complete contracts", async () => {
@@ -60,25 +57,13 @@ it("distinguishes known rejection from missing or malformed mutation acknowledge
   f.rpc.mockResolvedValueOnce({ data: { ...snapshot(), privatePayload: [] }, error: null }); await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "unavailable" });
 });
 
-it("starts a revision-only subscription after verified authentication and reports actual connection state", async () => {
-  const f = fixture(), auth = deferred<{ data: { user: { id: string } }; error: null }>(); f.getUser.mockImplementationOnce(() => auth.promise);
-  const changed = vi.fn(), status = vi.fn(), stop = f.repository.subscribe(scope, changed, status);
-  expect(status).toHaveBeenCalledWith("connecting"); expect(f.channel).not.toHaveBeenCalled();
-  auth.resolve({ data: { user: { id: actor } }, error: null }); await vi.waitFor(() => expect(f.channel).toHaveBeenCalledOnce());
-  expect(f.realtime.on).toHaveBeenCalledWith("postgres_changes", { event: "*", schema: "public", table: "portal_inventory_revisions", filter: `project_id=eq.${projectId}` }, expect.any(Function));
-  expect(status).not.toHaveBeenCalledWith("live"); f.status("SUBSCRIBED"); expect(status).toHaveBeenLastCalledWith("live");
-  f.payload({ project_id: itemId, revision: 2 }); f.payload({ project_id: projectId, revision: "bad" }); expect(changed).not.toHaveBeenCalled();
-  f.payload({ project_id: projectId, revision: 2 }); expect(changed).toHaveBeenCalledOnce();
-  f.status("CHANNEL_ERROR"); expect(status).toHaveBeenLastCalledWith("polling");
-  stop(); expect(f.removeChannel).toHaveBeenCalledOnce(); f.payload({ project_id: projectId, revision: 3 }); f.status("SUBSCRIBED"); expect(changed).toHaveBeenCalledOnce(); expect(status).toHaveBeenLastCalledWith("polling");
-});
-
-it("cancels subscriptions on actor change, disposal and a stop during authentication", async () => {
-  const f = fixture(), changed = vi.fn(); f.repository.subscribe(scope, changed); await vi.waitFor(() => expect(f.channel).toHaveBeenCalledOnce());
-  f.change(itemId); expect(f.removeChannel).toHaveBeenCalledOnce(); f.payload({ project_id: projectId, revision: 3 }); expect(changed).not.toHaveBeenCalled();
+it("reads by request without opening a realtime channel and still fences disposed or switched identities", async () => {
+  const f = fixture();
+  await f.repository.read(scope);
+  expect(f.channel).not.toHaveBeenCalled();
+  f.change(itemId); await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });
   f.repository.dispose(); await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });
-  const g = fixture(), auth = deferred<{ data: { user: { id: string } }; error: null }>(); g.getUser.mockImplementationOnce(() => auth.promise);
-  const stop = g.repository.subscribe(scope, changed); stop(); auth.resolve({ data: { user: { id: actor } }, error: null }); await Promise.resolve(); await Promise.resolve(); expect(g.channel).not.toHaveBeenCalled();
+  expect(f.unsubscribe).toHaveBeenCalledOnce();
 });
 
 it("uses the old read only when the catalog overload is missing and binds catalog writes to field receipts", async () => {

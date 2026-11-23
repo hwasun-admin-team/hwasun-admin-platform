@@ -905,9 +905,8 @@ for (const [viewport, mobile] of [
       await page.getByRole("button", { name: "라벨 추가/수정 닫기", exact: true }).click();
       page.once("dialog", (dialog) => dialog.accept());
       await chooseProject(page, projects.second);
-      await expect(page.getByRole("tab", { name: "작업 홈" })).toHaveAttribute("aria-selected", "true");
-      await page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true }).click();
-      // Confirm the selected institution's inventory is mounted before checking
+      await expect(page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true })).toHaveAttribute("aria-selected", "true");
+      // Back preserves the label screen. Confirm the selected institution's inventory is mounted before checking
       // that the previous institution's data and unsaved label were cleared.
       await expect(page.locator("#operations-inventory")).toContainText(
         "SYNTHETIC_SECOND_STOCK",

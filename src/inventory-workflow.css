@@ -60,7 +60,7 @@ html:has(.si-dialog[open]) { overflow: hidden; }
   }
   .smart-inventory .si-header h1 { margin: 0; }
   .smart-inventory .si-header-actions { display: contents; }
-  .smart-inventory .si-header-actions .si-live { justify-self: end; }
+  .smart-inventory .si-header-actions .si-checked-at { justify-self: end; }
   .smart-inventory .si-header-actions > button { justify-self: start; }
   .smart-inventory .si-header-actions > #oi-refresh { grid-column: 2; justify-self: end; }
 }

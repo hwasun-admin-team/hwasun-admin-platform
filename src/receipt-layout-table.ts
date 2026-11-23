@@ -1,5 +1,5 @@
 import type { ReceiptLayoutPage, ReceiptLayoutToken } from "./operations-types";
-import { inventoryEvidenceColumn, isEvidenceFooterLabel, type InventoryEvidenceTable, type InventoryEvidenceTableRow } from "./inventory-evidence-parser";
+import { inventoryEvidenceColumn, isEvidenceFooterLabel, printedReceiptTotal, type InventoryEvidenceTable, type InventoryEvidenceTableRow } from "./inventory-evidence-parser";
 import { numberedPosTable } from "./inventory-numbered-pos";
 import { extractReceiptMetadata } from "./receipt-metadata";
 import { isPosFooter } from "./receipt-parser";
@@ -181,7 +181,9 @@ export function receiptTextTable(text: string, page = 1): InventoryEvidenceTable
 
 function endsItemSection(cells: string[]) {
   const visible = cells.filter(Boolean), first = visible[0] ?? "", text = visible.join(" ");
-  return isEvidenceFooterLabel(first) || isPosFooter(text) || /^(?:카드번호|승인번호|수령인|구매자|주소|사업자등록번호)[:：]/u.test(compact(text));
+  // A mixed name such as "합계 2024" may precede a real quantity/price grid.
+  const totalInNameOnly = visible.length > 1 && !!printedReceiptTotal([first]);
+  return isEvidenceFooterLabel(first) || !totalInNameOnly && isPosFooter(text) || /^(?:카드번호|승인번호|수령인|구매자|주소|사업자등록번호)[:：]/u.test(compact(text));
 }
 
 function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[]): InventoryEvidenceTable {
@@ -201,7 +203,8 @@ function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[]): Invent
     }
     const groups = anchors ? alignedGroups(words, anchors) : undefined;
     const cells = printedSpacing(groups ? groups.map(joined) : observedCells(words), printed?.[index]);
-    if (endsItemSection(cells)) inItems = false;
+    const total = printedReceiptTotal(cells);
+    if (total ? total.key !== "section" : endsItemSection(cells)) inItems = false;
     const rereadCells: Record<number, string> = {};
     if (inItems && groups && cells[fields.indexOf("quantity")]?.match(/\d/u)) {
       for (const [index, group] of groups.entries()) {
@@ -212,7 +215,8 @@ function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[]): Invent
     }
     const uncertainCells = groups?.flatMap((group, i) => {
       const uncertain = group.some(word => word.confidence !== undefined && (word.confidence < 70 ||
-        fields[i] === "spec" && word.confidence < 85 && /^[a-z]{1,3}$/iu.test(word.text)));
+        fields[i] === "spec" && word.confidence < 85 && /^[a-z]{1,3}$/iu.test(word.text) ||
+        fields[i] === "name" && word.confidence < 85 && /^[A-Za-z][sSoOlI]$/u.test(word.text)));
       return uncertain ? [i] : [];
     });
     return { row, page: page.page, cells, ...(Object.keys(rereadCells).length ? { rereadCells } : {}), ...(uncertainCells?.length ? { uncertainCells } : {}) };
@@ -248,6 +252,12 @@ export function receiptItemTable(table: InventoryEvidenceTable): InventoryEviden
     if (table.headerRow === undefined || row.row <= table.headerRow) continue;
     const visible = row.cells.filter(Boolean), first = visible[0] ?? "";
     if (!first) continue;
+    const total = printedReceiptTotal(row.cells);
+    if (total) {
+      if (total.key !== "section") inItems = false;
+      rows.push(row);
+      continue;
+    }
     if (endsItemSection(row.cells)) {
       inItems = false;
       // Avoid feeding identity fields into the document metadata parser.

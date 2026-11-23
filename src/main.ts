@@ -436,7 +436,9 @@ const accountEntryWorkspace = new AccountEntryWorkspace(accountAccess, () => clo
 const supportPlan = new SupportPlan(() => { const state=people.state(); return state.phase==="ready" && currentPermissions()?.learners.read ? state.snapshot : null; });
 const teacherProgramsWorkspace = new TeacherProgramsWorkspace(accountAccess);
 const operations = new OperationsController(cloud ? new SupabaseOperationsRepository(cloud.client) : null);
-const smartInventory = new SmartInventoryController(cloud ? new SupabaseSmartInventoryRepository(cloud.client) : null);
+const smartInventory: SmartInventoryController = new SmartInventoryController(
+  cloud ? new SupabaseSmartInventoryRepository(cloud.client) : null, undefined, () => inventoryOperations.needsFocusAccessCheck,
+);
 operations.subscribe(() => documents.refreshJournalContext());
 const attendancePlan = new AttendancePlan(() => { const state=operations.state(); return state.phase==="ready" && currentPermissions()?.learners.read && currentPermissions()?.enrollments.read ? state.snapshot : null; }, (host, snapshot, programId) => mountAttendanceSession(host, snapshot, programId, () => cloud && connected && !isTeacherAccount() && currentPermissions()?.enrollments.read && currentPermissions()?.learners.read ? { client: cloud.client, projectId: cloud.projectId, userId: cloud.userId } : null));
 const people = new PeopleController(cloud ? new SupabasePeopleRepository(cloud.client) : null, async scope => {
@@ -514,7 +516,7 @@ const inventoryOperations = new SmartInventoryWorkspace(operations, {
   canUploadEvidence: () => !cloud?.accountAccess,
   uploadEvidence: async (file, operationId) => {
     const scope = smartInventory.selectedScope;
-    if (!operationsEvidence || !scope || !connected || smartInventory.state().phase !== "ready" || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId) throw new Error("로그인과 현재 프로젝트의 운영 권한을 확인해 주세요.");
+    if (!operationsEvidence || !scope || !connected || smartInventory.readViewState().phase !== "ready" || cloud?.userId !== scope.userId || cloud.projectId !== scope.projectId) throw new Error("로그인과 현재 프로젝트의 운영 권한을 확인해 주세요.");
     const item = await operationsEvidence.uploadNew(scope, file, { bundleId: "operations", title: file.name, documentKind: "evidence", visibility: "operators" }, operationId);
     if (cloud.userId !== scope.userId || cloud.projectId !== scope.projectId || smartInventory.selectedScope?.userId !== scope.userId || smartInventory.selectedScope?.projectId !== scope.projectId) throw new Error("계정이나 프로젝트가 변경돼 문서 연결을 닫았습니다.");
     return item.id;

@@ -1,4 +1,4 @@
-import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsUUID } from "./operations-model";
 import { InventoryValidationError, parseInventoryCodeResolve, parseInventoryCommand, parseInventoryFieldSnapshot, parseInventoryReceipt, parseInventoryResolve, usesStockExpiries } from "./smart-inventory-model";
 import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
@@ -9,7 +9,6 @@ export type InventoryCloudErrorCode = "access" | "conflict" | "invalid" | "unava
 export class InventoryCloudError extends Error {
   constructor(readonly code: InventoryCloudErrorCode, message: string, readonly mayHaveCommitted = false) { super(message); this.name = "InventoryCloudError"; }
 }
-export type InventoryLiveStatus = "connecting" | "live" | "polling" | "unavailable";
 type Context = InventoryScope & { generation: number };
 const same = (left: InventoryScope | null, right: InventoryScope) => !!left && left.userId === right.userId && left.projectId === right.projectId;
 
@@ -38,7 +37,6 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   private selected: InventoryScope | null = null;
   private actor: string | null = null;
   private disposed = false;
-  private stopChannel: (() => void) | null = null;
   private readonly unsubscribeAuth: () => void;
 
   constructor(private readonly client: SupabaseClient) {
@@ -52,8 +50,6 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   invalidate() {
     this.generation++;
     this.selected = null;
-    this.stopChannel?.();
-    this.stopChannel = null;
   }
   dispose() { if (!this.disposed) { this.invalidate(); this.disposed = true; this.unsubscribeAuth(); } }
   private current(context: Context, mayHaveCommitted = false) {
@@ -179,46 +175,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     try { return parseInventoryCodeResolve(result, context, code); }
     catch { throw new InventoryCloudError("unavailable", "코드와 조회한 물품 정보가 일치하지 않습니다. 다시 확인하세요."); }
   }
-  subscribe(scope: InventoryScope, changed: () => void, status?: (state: InventoryLiveStatus) => void): () => void {
-    this.stopChannel?.();
-    let context: Context;
-    try { context = this.select({ ...scope }); }
-    catch { status?.("unavailable"); return () => {}; }
-    let stopped = false, channel: RealtimeChannel | null = null;
-    const stop = () => {
-      if (stopped) return;
-      stopped = true;
-      if (channel) { try { void Promise.resolve(this.client.removeChannel(channel)).catch(() => {}); } catch { /* No private data is carried by this channel. */ } }
-      if (this.stopChannel === stop) this.stopChannel = null;
-    };
-    this.stopChannel = stop;
-    status?.("connecting");
-    void (async () => {
-      try {
-        await this.verify(context);
-        if (stopped) return;
-        if (typeof this.client.channel !== "function") { status?.("polling"); return; }
-        channel = this.client.channel(`inventory-revision:${context.projectId}:${context.userId}`, { config: { broadcast: { self: false } } });
-        channel.on("postgres_changes", { event: "*", schema: "public", table: "portal_inventory_revisions", filter: `project_id=eq.${context.projectId}` }, payload => {
-          if (stopped) return;
-          try { this.current(context); } catch { return; }
-          const row = payload.new as Record<string, unknown>;
-          // An invalidation contains no names, quantities, tokens or receipt rows.
-          if (row?.project_id !== context.projectId || !(typeof row.revision === "number" && Number.isSafeInteger(row.revision) && row.revision >= 0 || typeof row.revision === "string" && /^\d{1,20}$/.test(row.revision))) return;
-          changed();
-        });
-        channel.subscribe(state => {
-          if (stopped) return;
-          try { this.current(context); } catch { return; }
-          if (state === "SUBSCRIBED") status?.("live");
-          else if (state === "CHANNEL_ERROR" || state === "TIMED_OUT" || state === "CLOSED") status?.("polling");
-        });
-      } catch {
-        if (!stopped) { stop(); status?.("unavailable"); }
-      }
-    })();
-    return stop;
-  }
+
 }
 
 export { SupabaseSmartInventoryRepository as SupabaseInventoryRepository };

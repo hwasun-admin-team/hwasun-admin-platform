@@ -2,22 +2,19 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SmartInventoryController } from "../src/smart-inventory-controller";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "../src/smart-inventory-model";
 import { InventoryCloudError } from "../src/smart-inventory-repository";
-import type { InventoryLiveStatus } from "../src/smart-inventory-repository";
 import type { InventoryCommand, InventoryRepository, InventorySnapshot } from "../src/smart-inventory-types";
 import { actor, command, deferred, dispatch, itemId, itemResolution, projectId, receipt, requestId, scope, snapshot, token, itemRecord } from "./smart-inventory-fixtures";
 
 const controllers: SmartInventoryController[] = [];
 afterEach(() => { for (const controller of controllers.splice(0)) controller.disconnect(); vi.useRealTimers(); vi.unstubAllGlobals(); });
-function fixture(watch = false) {
-  let changed: () => void = () => {}, status: (state: InventoryLiveStatus) => void = () => {};
+function fixture(sensitive = false) {
   const read = vi.fn(async () => snapshot());
   const commandRpc = vi.fn(async (_scope, request: string, value: InventoryCommand) => receipt(value, request));
   const resolve = vi.fn(async () => itemResolution());
-  const invalidate = vi.fn(), stop = vi.fn();
-  const subscribe = vi.fn((_scope, onChange, onStatus) => { changed = onChange; status = onStatus; return stop; });
-  const repository: InventoryRepository = { read, command: commandRpc, resolve, invalidate, ...(watch ? { subscribe } : {}) };
-  const newId = vi.fn(() => requestId), controller = new SmartInventoryController(repository, newId, { pollIntervalMs: 5000 }); controllers.push(controller);
-  return { controller, read, commandRpc, resolve, invalidate, stop, subscribe, changed: () => changed(), status: (next: InventoryLiveStatus) => status(next), newId };
+  const invalidate = vi.fn();
+  const repository: InventoryRepository = { read, command: commandRpc, resolve, invalidate };
+  const newId = vi.fn(() => requestId), controller = new SmartInventoryController(repository, newId, () => sensitive); controllers.push(controller);
+  return { controller, read, commandRpc, resolve, invalidate, newId };
 }
 async function ready(f: ReturnType<typeof fixture>) { f.controller.connect(scope); await f.controller.refresh(); expect(f.controller.state().phase).toBe("ready"); }
 
@@ -27,6 +24,31 @@ it("single-flights scoped loads, clones public state and defers reads until the 
   f.controller.connect(scope); const a = f.controller.refresh(), b = f.controller.refresh(); expect(a).toBe(b);
   gate.resolve(snapshot()); expect(await a).toBe(true); expect(f.read).toHaveBeenCalledOnce();
   const value = f.controller.state(); value.snapshot!.permissions.write = false; expect(f.controller.state().snapshot!.permissions.write).toBe(true);
+});
+
+it("shares only the owned immutable ledger view until the next verified read", async () => {
+  const f = fixture(), response = snapshot();
+  f.read.mockResolvedValue(response);
+  await ready(f);
+  const first = f.controller.readViewState().snapshot!;
+  expect(f.controller.readViewState().snapshot).toBe(first);
+  expect(first).not.toBe(response);
+  expect(Object.isFrozen(first.operations.items)).toBe(true);
+  expect(() => { first.permissions.write = false; }).toThrow(TypeError);
+
+  response.permissions.write = false;
+  expect(first.permissions.write).toBe(true);
+  const editablePublicCopy = f.controller.state();
+  editablePublicCopy.snapshot!.permissions.recipients = false;
+  expect(f.controller.readViewState().snapshot!.permissions.recipients).toBe(true);
+  await f.controller.refresh();
+  expect(f.controller.readViewState().snapshot).not.toBe(first);
+  expect(f.controller.readViewState().snapshot!.permissions.write).toBe(false);
+  expect(first.permissions.write).toBe(true);
+
+  f.read.mockRejectedValueOnce(new InventoryCloudError("access", "denied"));
+  await f.controller.refresh();
+  expect(f.controller.readViewState()).toMatchObject({ phase: "denied", snapshot: null });
 });
 
 it("freezes an uncertain two-scan dispatch and retries the exact request without generating another UUID", async () => {
@@ -83,23 +105,38 @@ it("requires read/write/recipient authority and correct scan order before callin
   expect(await f.controller.resolve(encodeInventoryItemQR(projectId, itemId), "item")).toEqual(itemResolution()); expect(f.resolve).toHaveBeenCalledWith(scope, "item", itemId);
 });
 
-it("uses realtime only as an invalidation, falls back to bounded polling and cleans up on navigation or visibility", async () => {
-  vi.useFakeTimers(); const windowTarget = new EventTarget(), documentTarget = Object.assign(new EventTarget(), { visibilityState: "visible" }); vi.stubGlobal("window", windowTarget); vi.stubGlobal("document", documentTarget);
-  const f = fixture(true); await ready(f); expect(f.controller.state().live).toBe("connecting");
-  f.status("live"); expect(f.controller.state().live).toBe("live"); f.changed(); await f.controller.refresh(); expect(f.read).toHaveBeenCalledTimes(2);
-  f.status("polling"); await vi.advanceTimersByTimeAsync(5000); expect(f.read).toHaveBeenCalledTimes(3); expect(f.controller.state().live).toBe("polling");
-  f.controller.pause(); expect(f.stop).toHaveBeenCalledOnce(); const count = f.read.mock.calls.length;
-  windowTarget.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(15000); expect(f.read).toHaveBeenCalledTimes(count);
-  f.controller.resume(); await f.controller.refresh(); expect(f.subscribe).toHaveBeenCalledTimes(2);
-  documentTarget.visibilityState = "hidden"; documentTarget.dispatchEvent(new Event("visibilitychange")); expect(f.stop).toHaveBeenCalledTimes(2);
-  await vi.advanceTimersByTimeAsync(10000); expect(f.read).toHaveBeenCalledTimes(count + 1);
-  documentTarget.visibilityState = "visible"; documentTarget.dispatchEvent(new Event("visibilitychange")); await f.controller.refresh(); expect(f.subscribe).toHaveBeenCalledTimes(3); expect(f.read).toHaveBeenCalledTimes(count + 2);
+it("reads once on entry, never polls or subscribes, and rechecks once when returning after fifteen minutes", async () => {
+  vi.useFakeTimers();
+  const windowTarget = new EventTarget(), documentTarget = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  vi.stubGlobal("window", windowTarget); vi.stubGlobal("document", documentTarget);
+  const f = fixture(); await ready(f);
+  const first = f.controller.state().lastCheckedAt;
+  await vi.advanceTimersByTimeAsync(14 * 60_000); windowTarget.dispatchEvent(new Event("focus"));
+  expect(f.read).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(5 * 60_000); expect(f.read).toHaveBeenCalledTimes(1);
+  windowTarget.dispatchEvent(new Event("focus")); documentTarget.dispatchEvent(new Event("visibilitychange"));
+  expect(f.read).toHaveBeenCalledTimes(2); await vi.advanceTimersByTimeAsync(0);
+  expect(f.controller.state().lastCheckedAt).toBeGreaterThan(first!);
+  windowTarget.dispatchEvent(new Event("focus")); expect(f.read).toHaveBeenCalledTimes(2);
+  documentTarget.visibilityState = "hidden";
+  await vi.advanceTimersByTimeAsync(60 * 60_000); windowTarget.dispatchEvent(new Event("online")); expect(f.read).toHaveBeenCalledTimes(2);
+  documentTarget.visibilityState = "visible"; documentTarget.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(0); expect(f.read).toHaveBeenCalledTimes(3);
+  windowTarget.dispatchEvent(new Event("online")); await vi.advanceTimersByTimeAsync(0); expect(f.read).toHaveBeenCalledTimes(4);
+  f.controller.pause(); windowTarget.dispatchEvent(new Event("online")); await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(f.read).toHaveBeenCalledTimes(4);
+  f.controller.resume(); await f.controller.refresh(); expect(f.read).toHaveBeenCalledTimes(5);
 });
 
-it("coalesces revision events arriving while a mutation is in flight", async () => {
+it("checks sensitive access on return, coalesces focus during a save with the post-commit read and clears on denial", async () => {
+  const browser = new EventTarget(); vi.stubGlobal("window", browser);
   const f = fixture(true); await ready(f); const gate = deferred<ReturnType<typeof receipt>>(); f.commandRpc.mockImplementationOnce(() => gate.promise);
-  const save = f.controller.command(command(), requestId); f.changed(); f.changed(); expect(f.read).toHaveBeenCalledOnce();
-  gate.resolve(receipt()); expect(await save).toBe(true); await vi.waitFor(() => expect(f.read).toHaveBeenCalledTimes(3));
+  const save = f.controller.command(command(), requestId);
+  browser.dispatchEvent(new Event("focus")); browser.dispatchEvent(new Event("focus")); expect(f.read).toHaveBeenCalledTimes(1);
+  gate.resolve(receipt()); expect(await save).toBe(true); expect(f.read).toHaveBeenCalledTimes(2);
+  f.read.mockRejectedValueOnce(new InventoryCloudError("access", "denied")); browser.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(f.controller.state()).toMatchObject({ phase: "denied", snapshot: null, lastCheckedAt: null }));
+  browser.dispatchEvent(new Event("online")); expect(f.read).toHaveBeenCalledTimes(3);
 });
 
 it("blocks catalog writes against a legacy snapshot and retries a supported bulk move with the original versions and targets", async () => {

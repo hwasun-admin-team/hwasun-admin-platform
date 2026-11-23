@@ -32,9 +32,7 @@
 .smart-inventory .si-header p:last-child{font-size:.95rem;margin-bottom:0;color:var(--si-muted)}
 .smart-inventory .si-eyebrow{color:var(--si-green);font-size:.75rem;font-weight:800;letter-spacing:.14em;margin-bottom:12px}
 .smart-inventory .si-header-actions{display:flex;align-items:flex-end;flex-direction:column;gap:9px;flex:none}
-.smart-inventory .si-live{font-size:.76rem;color:var(--si-muted);display:flex;align-items:center;gap:6px}
-.smart-inventory .si-live::before{content:"";width:7px;height:7px;background:#a5b4aa;border-radius:50%}
-.smart-inventory .si-live[data-live=live]::before,.smart-inventory .si-live[data-live=polling]::before{background:#34835e}
+.smart-inventory .si-checked-at{font-size:.8rem;color:var(--si-muted);font-variant-numeric:tabular-nums}
 .smart-inventory .si-workflow-bar{display:flex;flex-wrap:wrap;gap:9px;margin:4px 0 25px}
 .smart-inventory .si-tabs{margin-bottom:23px;border-bottom:1px solid var(--si-line);overflow-x:auto;scrollbar-width:thin}
 .smart-inventory .si-tabs [role=tablist]{display:flex;min-width:max-content;gap:7px}
