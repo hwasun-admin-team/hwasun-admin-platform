@@ -41,3 +41,54 @@
   .smart-inventory .si-quarterly-inputs{grid-template-columns:minmax(0,.75fr) minmax(0,1fr)}
 }
 .smart-inventory button.si-quarterly-more{display:block;width:100%;margin-top:10px}
+
+.smart-inventory .si-audit-periods,
+.smart-inventory .si-audit-scan-actions,
+.smart-inventory .si-audit-read-area form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .5rem .8rem;
+}
+.smart-inventory .si-audit-periods .si-field { min-width: 7rem; }
+.smart-inventory .si-quarterly-filters:has(select:not([id])) {
+  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(8rem, 11rem));
+}
+.smart-inventory .si-audit-scan { margin-block: .9rem; }
+.smart-inventory .si-audit-scan-actions { align-items: center; }
+.smart-inventory .si-audit-scan-actions label.si-check {
+  display: inline-flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: .5rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.smart-inventory .si-audit-scan-actions .si-check input[type="checkbox"] {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+.smart-inventory .si-audit-read-area { margin-block-start: .6rem; }
+.smart-inventory .si-audit-read-area video:not([hidden]) {
+  display: block;
+  width: min(100%, 30rem);
+  max-height: 38vh;
+  object-fit: contain;
+  background: #162b2e;
+  border-radius: .5rem;
+}
+.smart-inventory .si-audit-read-area p { margin-block: .4rem; }
+.smart-inventory .si-audit-method { font-weight: 650; white-space: nowrap; }
+.smart-inventory .si-audit-method[data-method=scan] { color: #146549; }
+.smart-inventory .si-audit-method[data-method=manual] { color: #4c458a; }
+@media (max-width: 640px) {
+  .smart-inventory .si-audit-periods { display: grid; width: 100%; grid-template-columns: 1fr 1fr; }
+  .smart-inventory .si-audit-periods .si-field { min-width: 0; }
+  .smart-inventory .si-quarterly-filters:has(select:not([id])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .smart-inventory .si-quarterly-filters:has(select:not([id])) .si-field:first-child { grid-column: 1/-1; }
+  .smart-inventory .si-audit-read-area form .si-field { flex: 1; min-width: 6rem; }
+}

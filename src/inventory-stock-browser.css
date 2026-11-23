@@ -168,12 +168,59 @@
 .smart-inventory .si-ledger-sheet .si-stock-item > summary strong { overflow-wrap: anywhere; }
 .smart-inventory .si-ledger-sheet tbody.is-selected { background: #e8f4ee; }
 .smart-inventory .si-ledger-sheet [draggable=true] { cursor: grab; }
-.smart-inventory .si-ledger-sheet tbody > tr > td > input[type=checkbox] { width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; }
+.smart-inventory .si-ledger-sheet .si-stock-pick input[type=checkbox] { width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; }
 .smart-inventory .si-ledger-sheet .si-stock-detail { white-space: normal; }
 .smart-inventory .si-ledger-sheet .si-stock-detail dl { text-align: left; }
 .smart-inventory .si-ledger-sheet th small, .smart-inventory .si-stock-item-qty small { display: block; font-size: .78rem; font-weight: 500; }
 .smart-inventory .si-stock-item-qty.is-low { color: #8b400c; }
 
-.smart-inventory .si-stock-list .is-drop-target { outline: 2px dashed var(--si-green); outline-offset: -2px; background-color: #dfefe8; }
+.smart-inventory .si-stock-pick { display: flex; align-items: center; gap: .4rem; }
+.smart-inventory .si-stock-pick .si-stock-grip {
+  display: grid; place-items: center; min-height: 40px; width: 28px; flex: none;
+  padding: 0; border: 0; border-radius: .35rem; color: #536e64;
+  background: transparent; touch-action: none; user-select: none; cursor: grab;
+}
+.smart-inventory .si-stock-grip:hover, .smart-inventory .si-stock-grip:focus-visible { color: #155646; background: #e3efe8; }
+.smart-inventory .si-stock-grip:active { cursor: grabbing; }
+.smart-inventory .si-stock-drag-preview:not([hidden]) {
+  position: fixed; left: 0; top: 0; z-index: 1500; pointer-events: none;
+  display: flex; align-items: center; gap: .65rem; max-width: min(19rem, 76vw); white-space: nowrap;
+  padding: .6rem .9rem; border: 1px solid #60867b; border-radius: .55rem;
+  background: #193f36; color: #fff; box-shadow: 0 5px 14px #153d3729;
+  font-size: .9rem; line-height: 1.35; font-weight: 650;
+}
+.smart-inventory .si-stock-drag-preview > span { overflow: hidden; text-overflow: ellipsis; }
+.smart-inventory .si-stock-drag-preview[data-count]::after {
+  content: attr(data-count); flex: none; padding-inline-start: .65rem; border-inline-start: 1px solid #79998c;
+}
+.smart-inventory .si-stock-row.is-drag-source > tr:first-child > :is(td, th) {
+  background-color: #edf2ef; color: #50635b;
+}
+.smart-inventory .si-stock-list [data-stock-drop-kind] > summary {
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+.smart-inventory .si-stock-list .is-drop-target > summary {
+  color: #fff; background: #245e50; box-shadow: inset 0 0 0 1px #174b40;
+}
+.smart-inventory .si-stock-list .is-drop-target > summary > button { opacity: 0; pointer-events: none; }
+.smart-inventory .si-stock-list .is-drop-target > summary > span::before {
+  content: "여기에 놓기"; font-weight: 700; margin-inline-end: .65rem; white-space: nowrap;
+}
+.smart-inventory .si-stock-move-message {
+  color: #184a3c; background: #e8f3ed; border-radius: .4rem; padding: .55rem .75rem; font-size: .9rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .smart-inventory .si-stock-row[data-move-arrived] > tr:first-child > :is(td, th) { animation: si-stock-arrive 900ms ease-out; }
+  @keyframes si-stock-arrive {
+    0%, 25% { background-color: #c8e8d7; }
+    to { background-color: transparent; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .smart-inventory .si-stock-list [data-stock-drop-kind] > summary { transition: none; }
+}
+@media (pointer: coarse) {
+  .smart-inventory .si-stock-pick .si-stock-grip { width: 44px; min-height: 44px; }
+}
 
 .smart-inventory .si-stock-expiry-form > fieldset { display: grid; }

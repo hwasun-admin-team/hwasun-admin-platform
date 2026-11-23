@@ -127,7 +127,7 @@ test("an older inventory read can still register ordinary receipts without showi
   const api = await mockInventoryReview(page);
   expect(api.data.get(projects.first)?.stockExpiries).toBeUndefined();
   await openInventoryWorkbench(page);
-  await expect(page.getByRole("region", { name: "소비기한 임박", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "소비기한 임박", exact: true })).toContainText("소비기한 정보를 확인할 수 없습니다.");
   await page.getByRole("tab", { name: "재고 등록", exact: true }).click();
   await pasteInventoryEvidence(page, data);
   await page.getByRole("button", { name: "1행 상세 보기" }).click();

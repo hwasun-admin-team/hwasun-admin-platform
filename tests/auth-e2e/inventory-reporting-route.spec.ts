@@ -65,9 +65,12 @@ for (const [device, width] of [["desktop", 1440], ["mobile", 390]] as const) tes
     const history = page.locator("#si-panel-history");
     await expect(history.getByLabel("시작일")).toHaveValue(date);
     await expect(history.getByLabel("종료일")).toHaveValue(date);
-    await expect(history.getByLabel("확정 전표만")).toBeChecked();
+    await expect(history.getByLabel("취소된 전표 제외")).toBeChecked();
     await expect(history.getByRole("table", { name: "입출고 전표" }).locator("tbody tr")).toHaveCount(4);
-    const [, ...confirmed] = await downloadCsv(history.getByRole("button", { name: "조회 결과 CSV 받기" }));
+    await expect(history.locator('.si-journal-direction[data-flow="out"]')).toHaveText("출고 · 배부·대여");
+    await expect(history.locator('.si-journal-direction[data-flow="in"]')).toHaveCount(3);
+    await expect(page.locator("#si-notice, .si-stats, .si-amount")).toHaveCount(0);
+    const [, ...confirmed] = await downloadCsv(history.getByRole("button", { name: "검색 결과 저장 (CSV)" }));
     expect(confirmed).toHaveLength(4);
     expect(confirmed.join("\n")).toContain("수령인 확인 범위 밖");
     expect(confirmed.join("\n")).not.toContain(learnerId);
@@ -102,7 +105,7 @@ for (const [device, width] of [["desktop", 1440], ["mobile", 390]] as const) tes
     const history = page.locator("#si-panel-history");
     await expect(history.getByRole("table", { name: "입출고 전표" }).locator("tbody tr")).toHaveCount(1);
     await expect(history).not.toContainText("동명 물품 전용");
-    const [, ...selectedLines] = await downloadCsv(history.getByRole("button", { name: "조회 결과 CSV 받기" }));
+    const [, ...selectedLines] = await downloadCsv(history.getByRole("button", { name: "검색 결과 저장 (CSV)" }));
     expect(selectedLines).toHaveLength(1);
     expect(selectedLines[0]).toContain("26110041");
     expect(selectedLines[0]).not.toContain("26110042");
@@ -127,7 +130,7 @@ for (const [device, width] of [["desktop", 1440], ["mobile", 390]] as const) tes
     await search.fill("합성 내보내기");
     const tableRows = history.getByRole("table", { name: "입출고 전표" }).locator("tbody tr");
     await expect(tableRows).toHaveCount(50);
-    const exportButton = history.getByRole("button", { name: "조회 결과 CSV 받기" });
+    const exportButton = history.getByRole("button", { name: "검색 결과 저장 (CSV)" });
     const [header, ...rows] = await downloadCsv(exportButton);
     expect(header).toContain("거래처·수령인");
     expect(rows).toHaveLength(53);

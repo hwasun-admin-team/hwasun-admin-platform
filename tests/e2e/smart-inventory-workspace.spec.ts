@@ -94,10 +94,10 @@ async function setup(page: Page) {
   await expect(page.locator("#si-tab-receive")).toBeVisible();
 }
 async function scan(page: Page, code: string, kind: "물품" | "수령인") {
-  const input = page.getByLabel(`${kind} QR 내용`, { exact: true });
-  if (!await input.isVisible()) await page.getByRole("button", { name: "QR 직접 입력", exact: true }).click();
+  const input = page.getByLabel(kind === "물품" ? "물품 QR·바코드" : "수령인 카드 QR", { exact: true });
+  if (!await input.isVisible()) await page.getByRole("button", { name: "스캐너·직접 입력", exact: true }).click();
   await input.fill(code);
-  await page.getByRole("button", { name: "QR 내용 확인", exact: true }).click();
+  await page.getByRole("button", { name: kind === "물품" ? "물품 확인" : "배부 확정", exact: true }).click();
 }
 
 test("smart snapshot renders independently of the legacy port, with keyboard tabs and contained mobile table", async ({ page }) => {
@@ -126,8 +126,9 @@ test("the workbench opens each named task and labels remain reachable from the s
   await setup(page);
   const home = page.getByRole("tab", { name: "작업 홈", exact: true });
   await expect(home).toHaveAttribute("aria-selected", "true");
-  const actions = page.getByRole("region", { name: "빠른 작업" });
-  const shortcuts = ["재고 등록", "QR 배부", "재고 인쇄(라벨링)", "분기별 재고파악"];
+  const actions = page.getByRole("region", { name: "작업 바로가기" });
+  await expect(page.getByRole("heading", { name: "빠른 작업", exact: true })).toHaveCount(0);
+  const shortcuts = ["재고 등록", "QR 배부", "재고대장(현황)", "분기별 재고파악"];
   await expect(actions.getByRole("button").locator("strong")).toHaveText(shortcuts);
   const changes = page.getByRole("region", { name: "최근 변화" });
   await expect(changes.getByRole("region", { name: "입고 요약" })).toContainText("SYNTHETIC_용지");
@@ -181,6 +182,7 @@ test("reviewed intake waits for atomic acknowledgement and keeps committed label
   await expect(row.locator('[data-sheet-column="productCode"]')).toHaveText("TEST-000043");
   await expect(row.getByRole("checkbox")).toBeChecked();
   await page.getByRole("checkbox", { name: "SYNTHETIC_가위 라벨 선택" }).uncheck();
+  await page.getByRole("button", { name: /출력 대상 확인/ }).click();
   await page.locator("#si-selected-product-pdf").click();
   await expect.poll(numbers).toEqual([[43, "TEST-000043"]]);
 });
@@ -190,6 +192,16 @@ test("label review keeps selected items across filters and issues the matching P
   await page.locator("#si-tab-items").click();
   const review = page.getByRole("button", { name: /출력 대상 확인/ });
   await expect(review).toBeDisabled();
+  const panel = page.locator("#si-panel-items");
+  const filters = panel.getByRole("button", { name: /필터·정렬/ });
+  await filters.click();
+  await panel.getByRole("combobox", { name: "정렬", exact: true }).selectOption("name-asc");
+  await filters.click();
+  await expect(filters).toContainText("적용 중");
+  await panel.getByRole("rowheader", { name: "SYNTHETIC_용지" }).locator("label").click();
+  const selectedItem = panel.getByRole("checkbox", { name: "SYNTHETIC_용지 라벨 선택" });
+  await expect(selectedItem).toBeChecked();
+  await selectedItem.uncheck();
   await page.getByRole("button", { name: "검색 결과 모두 선택" }).click();
   await page.locator("#oi-search").fill("다른 물품");
   await review.click();
@@ -216,8 +228,13 @@ test("product sheets are optional and a new institution starts with rack-only pr
   await setup(page);
   await page.locator("#si-tab-items").click();
   const option = page.locator("#si-selected-product-option");
+  const review = page.getByRole("button", { name: /출력 대상 확인/ });
+  const pick = page.getByRole("checkbox", { name: /라벨 선택$/ }).first();
+  await pick.check();
+  await review.click();
   await expect(option).not.toBeChecked();
   await option.check();
+  await page.keyboard.press("Escape");
   await page.locator("#si-tab-receive").click();
   await pasteInventoryEvidence(page, "분류,물품명,규격,수량,취득일,단위,단가\n사무용품,합성 가위,20cm,3,2026-11-12,개,500");
   await goToReceiptConfirmation(page);
@@ -228,6 +245,8 @@ test("product sheets are optional and a new institution starts with rack-only pr
     fixture.workspace.refreshPermissions();
   });
   await page.locator("#si-tab-items").click();
+  await pick.check();
+  await review.click();
   await expect(option).not.toBeChecked();
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
 });
