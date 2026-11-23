@@ -898,6 +898,8 @@ for (const [viewport, mobile] of [
       await page.getByRole("button", { name: "라벨 추가/수정 닫기", exact: true }).click();
       page.once("dialog", (dialog) => dialog.accept());
       await chooseProject(page, projects.second);
+      await expect(page.getByRole("tab", { name: "작업 홈" })).toHaveAttribute("aria-selected", "true");
+      await page.getByRole("tab", { name: "재고 현황(라벨링)", exact: true }).click();
       // Confirm the selected institution's inventory is mounted before checking
       // that the previous institution's data and unsaved label were cleared.
       await expect(page.locator("#operations-inventory")).toContainText(
@@ -911,7 +913,6 @@ for (const [viewport, mobile] of [
       );
       await expect(page.locator("#si-label-value")).toHaveCount(0);
       await expect.poll(async () => (await camera()).active).toBe(0);
-      await page.locator("#si-tab-items").click();
       await page.locator("#si-label-open").click();
       await page.locator("#si-label-item").selectOption(itemId);
       await page.locator("#si-label-generate").uncheck();
