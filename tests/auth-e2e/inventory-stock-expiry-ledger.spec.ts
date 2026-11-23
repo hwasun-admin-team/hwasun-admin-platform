@@ -44,6 +44,7 @@ test("ledger expiry editing distinguishes two receipts and blocks a stale draft 
   await date.fill("2026-12-08");
   state.stockExpiries[1].expiresOn = "2026-12-01";
   state.revision++;
+  await page.clock.setFixedTime(new Date(await page.evaluate(() => Date.now()) + 16 * 60_000));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(dialog.getByRole("alert")).toContainText("공동 원장이 갱신되었습니다");
   await expect(dialog.getByRole("button", { name: "소비기한 저장" })).toBeDisabled();

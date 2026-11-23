@@ -1,5 +1,5 @@
 import {
-  inventoryEvidenceColumn, isEvidenceFooterLabel, parseInventoryEvidenceTables,
+  inventoryEvidenceColumn, isEvidenceFooterLabel, parseInventoryEvidenceTables, printedReceiptTotal,
   type InventoryEvidenceTable, type InventoryEvidenceTableRow,
 } from "./inventory-evidence-parser";
 import { inventoryReceiptLimits, type InventoryReceiptLine } from "./inventory-receipt";
@@ -82,7 +82,11 @@ export function sourceRowIsProtected(row: InventoryEvidenceTableRow, header: Inv
   const first = row.cells[firstCol] ?? "";
   const name = row.cells[mapping.indexOf("name")] ?? "";
   const dateColumn = inventoryEvidenceColumn(header?.cells[firstCol] ?? "") === "date";
-  return !!header && row.row <= header.row || isHeader(row) || isDocumentLabel(first, dateColumn) || isDocumentLabel(name) || isPosFooter(row.cells.join(" "));
+  if (header && row.row <= header.row || isHeader(row) || printedReceiptTotal(row.cells)) return true;
+  // A number printed in a title is distinct from the populated quantity column.
+  if (printedReceiptTotal([name]) && /^\d[\d,]*$/u.test(row.cells[mapping.indexOf("quantity")]?.trim() ?? ""))
+    return first !== name && isDocumentLabel(first, dateColumn);
+  return isDocumentLabel(first, dateColumn) || isDocumentLabel(name) || isPosFooter(row.cells.join(" "));
 }
 
 export function suggestedReceiptRows(table: InventoryEvidenceTable, mapping: readonly (ReceiptLayoutField | undefined)[], header = receiptSourceHeader(table)): number[] {
@@ -94,6 +98,7 @@ export function suggestedReceiptRows(table: InventoryEvidenceTable, mapping: rea
       if (!sameHeader(header, row)) break;
       continue;
     }
+    if (printedReceiptTotal(row.cells)?.key === "section") continue;
     if (sourceRowIsProtected(row, header, mapping)) break;
     const name = row.cells[mapping.indexOf("name")]?.trim();
     const quantity = row.cells[mapping.indexOf("quantity")]?.trim();

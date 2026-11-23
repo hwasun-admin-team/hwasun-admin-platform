@@ -57,18 +57,6 @@
 }
 .smart-inventory .si-dispatch .si-manual-qr input { font-size: 1rem; }
 
-@container inventory-desk (max-width: 63.99rem) {
-  .smart-inventory .si-desk-layout > .si-tabs:has(#si-tab-scan[aria-selected=true]) {
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-    scrollbar-width: thin;
-  }
-  .smart-inventory .si-desk-layout > .si-tabs:has(#si-tab-scan[aria-selected=true]) [role=tablist] {
-    display: flex;
-    flex-wrap: nowrap;
-    width: max-content;
-  }
-}
 @media (max-width: 720px) {
   .smart-inventory .si-dispatch > .si-ledger-steps {
     display: grid;

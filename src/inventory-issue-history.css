@@ -108,7 +108,7 @@
   overflow-wrap: anywhere;
 }
 .smart-inventory .si-ledger-table td:last-child button {
-  min-height: 2.6rem;
+  min-height: 44px;
 }
 .si-quantity-step [role=status] {
   text-align: center;
@@ -183,3 +183,13 @@
 .si-journal-events ol { margin: 0; padding-inline-start: 1.25rem; }
 .si-journal-events li { margin: .5rem 0; }
 .si-journal-events p { margin: .25rem 0; overflow-wrap: anywhere; }
+
+.smart-inventory .si-actor-label { font-size: .85rem; overflow-wrap: anywhere; }
+.smart-inventory .si-actor-label > summary { width: fit-content; cursor: pointer; }
+.smart-inventory .si-loan-balances { margin-block: .75rem; padding: .65rem .85rem; border: 1px solid var(--si-line); border-radius: .5rem; }
+.smart-inventory .si-loan-balances summary { min-height: 44px; padding-block: .25rem; cursor: pointer; font-weight: 650; }
+.smart-inventory .si-loan-balances ul { padding: 0; margin: .5rem 0; list-style: none; }
+.smart-inventory .si-loan-balances li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--si-line); }
+.smart-inventory .si-loan-balances li span { min-width: 0; overflow-wrap: anywhere; }
+.smart-inventory .si-loan-balances small { display: block; }
+.smart-inventory .si-loan-balances li button { flex-shrink: 0; min-height: 44px; }

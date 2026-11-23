@@ -35,3 +35,14 @@ export function methodName(audit: InventoryQuarterlyAudit) {
   if (audit.method === "manual") return "관리자 수동 승인";
   return "확인 방법 미기록";
 }
+
+// Records are ordered newest first. A later presence check cannot replace a physical count.
+export function auditFinding(records: readonly InventoryQuarterlyAudit[]) {
+  const latest = records[0];
+  const count = records.find(record => !record.presenceOnly);
+  const presence = !latest ? "unknown" : latest.presenceOnly || latest.countedQuantity > 0 ? "present" : "absent";
+  const changed = records.some(record => record.bookQuantity !== record.countedQuantity || record.location !== record.previousLocation);
+  return { latest, count, presence, changed } as const;
+}
+
+export const presenceNames = { unknown: "실물 미확인", present: "실물 존재 확인", absent: "실물 없음" } as const;

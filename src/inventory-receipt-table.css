@@ -45,7 +45,7 @@
 }
 .smart-inventory .si-sheet-total .si-sheet-difference { font-weight: 650; color: #944112; }
 .smart-inventory button.si-receipt-toggle, .smart-inventory button.si-cell-scan {
-  min-height: 28px;
+  min-height: 44px;
   margin-top: 3px;
   padding: 1px 5px;
   font-size: .8rem;

@@ -3,8 +3,10 @@ import { seoulToday } from "./directory-presentation";
 import { inventoryStockRows, sortStockItems, type StockItem } from "./inventory-stock-model";
 import { inventorySheetColumns, InventorySheetColumnToggle } from "./inventory-sheet-columns";
 import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
+import { InventoryAuditReport } from "./inventory-audit-report";
+import { InventoryActorLabel } from "./inventory-actor-label";
 import { InventoryAuditScanner } from "./inventory-audit-scanner";
-import { auditPeriod, auditScopes, methodName, periodName, recordPeriod, type AuditScope } from "./inventory-audit-period";
+import { auditFinding, auditPeriod, auditScopes, methodName, periodName, presenceNames, recordPeriod, type AuditScope } from "./inventory-audit-period";
 import { parseInventoryScan } from "./inventory-field-model";
 import { searchMatches } from "./inventory-stock-groups";
 import type { InventoryCommand, InventoryQuarterlyAudit, InventorySnapshot } from "./smart-inventory-types";
@@ -12,13 +14,18 @@ import "./inventory-quarterly-workspace.css";
 
 type Audit = InventoryQuarterlyAudit;
 type Confirm = Extract<InventoryCommand, { type: "quarterAudit" }>;
-type Filter = "all" | "pending" | "complete" | "difference";
+const statusLabels = {
+  all: "모든 상태", present: "실물 존재 확인", absent: "실물 없음", pending: "실물 미확인",
+  counted: "수량 실사 완료", uncounted: "수량 미실사", difference: "차이·위치 변경",
+} as const;
+type Filter = keyof typeof statusLabels;
+const methodLabels = { all: "모든 방법", scan: "QR·바코드 확인", manual: "관리자 수동 승인", legacy: "확인 방법 미기록" } as const;
 type Draft = {
   itemRevision: number; ledgerRevision: number; book: number; oldLocation: string;
   quantity: string; location: string; reason: string; code?: string;
 };
 type Props = {
-  snapshot: InventorySnapshot; canWrite: boolean; busy: boolean;
+  snapshot: InventorySnapshot; canWrite: boolean; canExport: () => boolean; busy: boolean;
   onConfirm: (command: Confirm) => Promise<boolean>;
   onRefresh: () => Promise<unknown> | void;
 };
@@ -32,18 +39,17 @@ const readQuantity = (value: string) => /^\d+$/.test(value) && Number.isSafeInte
 const maxAdjustment = 1_000_000;
 const pageSize = 40;
 const otherLocation = "기타 위치";
-const hasDifference = (audit: Audit) => audit.bookQuantity !== audit.countedQuantity || audit.location !== audit.previousLocation;
 const emptyDraft = (row: StockItem, revision: number): Draft => ({
   itemRevision: row.item.revision, ledgerRevision: revision, book: row.stock, oldLocation: row.item.data.location,
   quantity: "", location: row.item.data.location, reason: "",
 });
 
-function History({ records, unit, actorId }: { records: Audit[]; unit: string; actorId: string }) {
+function History({ records, unit, snapshot }: { records: Audit[]; unit: string; snapshot: InventorySnapshot }) {
   return <details className="si-quarterly-history" data-quarterly-history>
     <summary>검수 이력 {records.length}건</summary>
     <ol>{records.map(audit => <li key={audit.id}>
-      <p><time dateTime={audit.at}>{checkedTime.format(new Date(audit.at))}</time>
-        <span title={audit.actorId}>검수자 {audit.actorId === actorId ? "내 계정" : audit.actorId}</span></p>
+      <p><time dateTime={audit.at}>{checkedTime.format(new Date(audit.at))}</time></p>
+      <div className="si-audit-actor">검수자 <InventoryActorLabel snapshot={snapshot} actorId={audit.actorId} /></div>
       <p>{methodName(audit)}</p>
       {audit.presenceOnly ? <p>실물 확인 · 수량 미실사</p> : <p>장부 {amount(audit.bookQuantity)}{unit} → 실사 {amount(audit.countedQuantity)}{unit}
         <strong>차이 {signed(audit.countedQuantity - audit.bookQuantity)}{unit}</strong></p>}
@@ -54,14 +60,15 @@ function History({ records, unit, actorId }: { records: Audit[]; unit: string; a
   </details>;
 }
 
-export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfirm, onRefresh }: Props) {
+export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, busy, onConfirm, onRefresh }: Props) {
   const today = seoulToday(), thisYear = Number(today.slice(0, 4));
   const thisQuarter = Math.ceil(Number(today.slice(5, 7)) / 3) as Audit["quarter"];
   const [scope, setScope] = useState<AuditScope>("quarter");
   const thisPeriod = auditPeriod(scope, thisYear, thisQuarter, today);
   const [pastPeriod, setPastPeriod] = useState("");
   const period = pastPeriod || thisPeriod;
-  const [method, setMethod] = useState("all");
+  const [method, setMethod] = useState<keyof typeof methodLabels>("all");
+  const [locationScope, setLocationScope] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(pageSize);
@@ -100,22 +107,34 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
   }, [snapshot.quarterlyAudits, scope, thisYear, today, thisPeriod, period]);
   const current = thisPeriod === period;
   const scopeRows = rows.filter(row => current && row.item.data.active || history.has(row.item.id));
-  const completed = scopeRows.filter(row => history.has(row.item.id)).length;
-  const completeWithDifference = scopeRows.filter(row => {
-    const last = history.get(row.item.id)?.[0];
-    return last && hasDifference(last);
-  }).length;
-  const recordsFor = (itemId: string) => {
-    const records = history.get(itemId) ?? [];
-    return method === "all" ? records : records.filter(audit => (audit.method ?? "legacy") === method);
-  };
+  const itemLocation = (row: StockItem) => current ? row.item.data.location : history.get(row.item.id)?.[0]?.location ?? "";
+  const scopeLocations = [...new Set([
+    ...scopeRows.map(itemLocation),
+    ...(current ? (snapshot.groups ?? []).filter(group => group.kind === "location").map(group => group.value) : []),
+    ...(locationScope ? [locationScope.slice("location:".length)] : []),
+  ])].sort((a, b) => a.localeCompare(b, "ko-KR"));
+  const locationRows = locationScope ? scopeRows.filter(row => "location:" + itemLocation(row) === locationScope) : scopeRows;
+  const targets = current ? locationRows.filter(row => row.item.data.active) : locationRows;
+  const findings = new Map(scopeRows.map(row => [row.item.id, auditFinding(history.get(row.item.id) ?? [])]));
+  const totals = { present: 0, absent: 0, counted: 0, changed: 0 };
+  for (const row of targets) {
+    const result = findings.get(row.item.id)!;
+    if (result.presence !== "unknown") totals[result.presence]++;
+    if (result.count) totals.counted++;
+    if (result.changed) totals.changed++;
+  }
+  const locationTitle = locationScope ? locationScope.slice("location:".length) || otherLocation : "전체 위치";
+  const targetTitle = current ? locationTitle + " · 현재 사용 중 " + targets.length + "종" :
+    locationTitle + " · 검수 기록 " + targets.length + "종 · 당시 전체 대상 미기록";
+  const reportSummary = targetTitle + " · 실물 존재 확인 " + totals.present + "종 · 실물 없음 " + totals.absent + "종 · 수량 실사 완료 " + totals.counted + "종";
   const query = search.trim().toLocaleLowerCase("ko-KR");
-  const visible = scopeRows.filter(row => {
-    const audit = recordsFor(row.item.id)[0], data = row.item.data;
-    if (method !== "all" && !audit) return false;
-    if (filter === "pending" && audit || filter === "complete" && !audit || filter === "difference" && (!audit || !hasDifference(audit))) return false;
-    const haystack = [row.serial, row.productCode, row.displayName, data.name, data.spec, current ? data.location : audit?.location, row.category.gwan, row.category.hang, row.category.mok].join(" ");
-    return searchMatches(haystack, query);
+  const visible = locationRows.filter(row => {
+    const records = history.get(row.item.id) ?? [], finding = findings.get(row.item.id)!, data = row.item.data;
+    if (method !== "all" && !records.some(record => (record.method ?? "legacy") === method)) return false;
+    const matches = { all: true, present: finding.presence === "present", absent: finding.presence === "absent",
+      pending: finding.presence === "unknown", counted: !!finding.count, uncounted: !finding.count, difference: finding.changed };
+    const haystack = [row.serial, row.productCode, row.displayName, data.name, data.spec, itemLocation(row), row.category.gwan, row.category.hang, row.category.mok].join(" ");
+    return matches[filter] && searchMatches(haystack, query);
   });
   const displayed = visible.slice(0, visibleCount);
   const editingRow = scopeRows.find(row => row.item.id === editing);
@@ -174,14 +193,16 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
       const row = rows.find(entry => entry.item.id === id && entry.item.data.active);
       if (!row) throw new Error("등록된 물품 라벨을 찾지 못했습니다. 최신 원장과 라벨을 확인하세요.");
       setFailed(false);
-      if (!review && history.get(row.item.id)?.some(audit => audit.method === "scan")) {
+      const differentLocation = !!locationScope && "location:" + row.item.data.location !== locationScope;
+      if (!review && !differentLocation && history.get(row.item.id)?.[0]?.method === "scan") {
         setMessage(row.displayName + " · 이 기간에 이미 스캔했습니다. 변경이 있으면 ‘스캔 후 위치·수량 확인’을 선택하세요.");
         return true;
       }
       const key = draftKey(row.item.id), draft = { ...emptyDraft(row, snapshot.revision), code };
-      if (review || row.stock === 0) {
+      if (review || row.stock === 0 || differentLocation) {
+        if (differentLocation) draft.location = locationScope.slice("location:".length);
         setDrafts(prev => ({ ...prev, [key]: draft }));
-        setEditing(row.item.id); setMessage(row.stock === 0 ? "장부 수량이 0입니다. 실물과 수량을 확인하세요." : "");
+        setEditing(row.item.id); setMessage(differentLocation ? "선택한 위치가 장부와 다릅니다. 실물 위치를 확인하고 변경 사유를 입력하세요." : row.stock === 0 ? "장부 수량이 0입니다. 실물과 수량을 확인하세요." : "");
         requestAnimationFrame(() => document.getElementById("si-quarterly-location")?.focus());
         return true;
       }
@@ -226,7 +247,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
   }
 
   function resetView() {
-    setEditing(""); setMessage(""); setFilter("all"); setMethod("all"); setVisibleCount(pageSize);
+    setEditing(""); setMessage(""); setFilter("all"); setMethod("all"); setLocationScope(""); setVisibleCount(pageSize);
   }
   return <section id="si-quarterly" className="si-quarterly" aria-labelledby="si-quarterly-title">
     <header className="si-quarterly-header"><h2 id="si-quarterly-title">{snapshot.auditPolicy ? "재고 검수" : "분기별 재고파악"}</h2>
@@ -243,20 +264,25 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
       </div></header>
     {!available ? <p className="si-notice" role="status">재고 검수 원장을 연결한 후 이용할 수 있습니다.</p> : <>
       <div className="si-quarterly-progress" aria-label={auditScopes[scope] + " 현황"}>
-        {current ? <><div><strong>검수 완료 {amount(completed)} / {amount(scopeRows.length)}종</strong>
-          <progress aria-label={auditScopes[scope] + " 진행"} value={completed} max={scopeRows.length || 1} /></div>
-          <span>미검수 <b>{amount(scopeRows.length - completed)}종</b></span></> :
-          <strong>이 기간의 검수 물품 {amount(completed)}종</strong>}
-        <span>차이·위치 변경 <b>{amount(completeWithDifference)}종</b></span>
+        <p className="si-audit-target">{targetTitle}</p>
+        {([["실물 존재 확인", totals.present], ["수량 실사 완료", totals.counted]] as const).map(([label, value]) =>
+          <div className="si-audit-metric" key={label}><span>{label}</span><strong>{amount(value)}{current && " / " + amount(targets.length)}종</strong>
+            {current && <progress aria-label={label} value={value} max={targets.length || 1} />}</div>)}
+        <p className="si-audit-other">실물 없음 {amount(totals.absent)}종 · 차이·위치 변경 {amount(totals.changed)}종</p>
       </div>
       {current && canWrite && snapshot.auditPolicy && <InventoryAuditScanner key={scope + ":" + period} busy={locked} paused={!!editingRow} onRead={scan} />}
       <div className="si-quarterly-filters">
         <label className="si-field"><span>물품 찾기</span><input type="search" id="si-quarterly-search" placeholder="물품명·연번·고유번호·규격·분류·위치"
           value={search} onChange={e => { setSearch(e.target.value); setVisibleCount(pageSize); }} /></label>
         <label className="si-field"><span>검수 상태</span><select id="si-quarterly-filter" value={filter} onChange={e => { setFilter(e.target.value as Filter); setVisibleCount(pageSize); }}>
-          <option value="all">전체</option>{current && <option value="pending">미검수</option>}<option value="complete">검수 완료</option><option value="difference">차이·위치 변경</option></select></label>
-        {snapshot.auditPolicy && <label className="si-field"><span>확인 방법</span><select value={method} onChange={e => { setMethod(e.target.value); setVisibleCount(pageSize); }}>
-          <option value="all">모든 방법</option><option value="scan">QR·바코드 확인</option><option value="manual">관리자 수동 승인</option><option value="legacy">확인 방법 미기록</option>
+          {Object.entries(statusLabels).filter(([key]) => current || key !== "pending").map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+        <label className="si-field"><span>보관 위치</span><select id="si-quarterly-place" value={locationScope} disabled={locked}
+          onChange={e => { setLocationScope(e.target.value); setVisibleCount(pageSize); setEditing(""); setMessage(""); }}>
+          <option value="">전체 위치</option>
+          {scopeLocations.map(value => <option key={value} value={"location:" + value}>{value || otherLocation}</option>)}
+        </select></label>
+        {snapshot.auditPolicy && <label className="si-field"><span>확인 방법</span><select id="si-quarterly-method" value={method} onChange={e => { setMethod(e.target.value as keyof typeof methodLabels); setVisibleCount(pageSize); }}>
+          {Object.entries(methodLabels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
         </select></label>}
       </div>
       <p className="si-quarterly-message" ref={status} tabIndex={-1} role="status">{message}
@@ -265,32 +291,37 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, busy, onConfir
       {current && canWrite && editingRow?.item.data.active && drafts[editingKey] && (manualAllowed || drafts[editingKey].code) && form(editingRow, editingKey, drafts[editingKey])}
       <div className="si-sheet-options">
         {!current && <small>장부 수량과 위치는 검수 당시 기록입니다.{showDetails && " 규격과 분류는 현재 등록 정보입니다."}</small>}
+        <InventoryAuditReport snapshot={snapshot} canExport={canExport} rows={visible} history={history} current={current}
+          title={periodName(period) + " " + auditScopes[scope] + " 결과"} filters={[locationTitle, statusLabels[filter], methodLabels[method], search.trim() && ("검색어 " + search.trim())].filter(Boolean).join(" · ")}
+          summary={reportSummary} />
         <InventorySheetColumnToggle expanded={showDetails} onChange={setShowDetails} id="si-quarterly-columns" />
       </div>
       <div className="si-table-wrap" role="region" aria-label={scope === "quarter" ? "분기별 검수 표" : auditScopes[scope] + " 표"} tabIndex={0}>
-        <table className="si-stock-sheet"><caption>{periodName(period)} 재고파악 {visible.length}종</caption>
+        <table className="si-stock-sheet si-audit-sheet" data-details={showDetails}><caption>{periodName(period)} 재고파악 {visible.length}종</caption>
           <thead><tr><StockSheetHeadings columns={columns} /><th scope="col">검수 상태</th></tr></thead>
           {displayed.map(row => {
             const { item } = row, { unit } = item.data;
-            const records = recordsFor(item.id), last = records[0], draft = drafts[draftKey(item.id)];
+            const records = history.get(item.id) ?? [], { latest: last, presence, count } = findings.get(item.id)!, draft = drafts[draftKey(item.id)];
             return <tbody key={item.id} data-quarterly-item={item.id}>
               <tr><StockSheetCells columns={columns} row={row} historical={current ? undefined : last}
                 quantity={<div className="si-quarterly-ledger"><small>{current ? "현재 장부" : "검수 당시 장부"}</small>
                   <strong>{amount(current ? row.stock : last.bookQuantity)}{unit}</strong></div>} />
-                <td className="si-quarterly-state"><span className={"si-badge " + (last ? hasDifference(last) ? "si-warning" : "" : "si-muted")}>
-                  {last ? "검수 완료" : "미검수"}</span>
+                <td className="si-quarterly-state">
+                  <span className={"si-badge " + (presence === "unknown" ? "si-muted" : presence === "absent" ? "si-warning" : "")}>{presenceNames[presence]}</span>
                   {last && <small className="si-audit-method" data-method={last.method}>{methodName(last)}</small>}
+                  <small className="si-audit-count">{count ? "실사 " + amount(count.countedQuantity) + unit + " · 차이 " + signed(count.countedQuantity - count.bookQuantity) + unit : "수량 미실사"}</small>
+                  {count && last !== count && <small>{methodName(count)} · {checkedTime.format(new Date(count.at))}</small>}
+                  {!item.data.active && current && <small>보관 이력 · 현재 대상 제외</small>}
                   {current && canWrite && manualAllowed && item.data.active && <button type="button" data-quarterly-edit disabled={locked} aria-expanded={editing === item.id}
                     onClick={() => start(row)}>{draft && !draft.code && editing !== item.id ? "이어서 입력" : snapshot.auditPolicy ? "수동 승인" : last ? "재검수" : "검수 입력"}</button>}
-                  {last && (last.presenceOnly ? <small>실물 확인 · 수량 미실사</small> : <small>실사 {amount(last.countedQuantity)}{unit} · 차이 {signed(last.countedQuantity - last.bookQuantity)}{unit}</small>)}
                 </td>
               </tr>
-              {records.length > 0 && <tr><td colSpan={columns.length + 1} className="si-quarterly-details"><History records={records} actorId={snapshot.actorId} unit={unit} /></td></tr>}
+              {records.length > 0 && <tr><td colSpan={columns.length + 1} className="si-quarterly-details"><History records={records} snapshot={snapshot} unit={unit} /></td></tr>}
             </tbody>;
           })}
           {!visible.length && <tbody><tr><td colSpan={columns.length + 1}><div className="si-empty">
             <strong>{!scopeRows.length ? current ? "검수할 물품이 없습니다." : "이 기간에 기록한 검수가 없습니다." : "조건에 맞는 물품이 없습니다."}</strong>
-            {!!scopeRows.length && <button type="button" onClick={() => { setFilter("all"); setMethod("all"); setSearch(""); }}>전체 물품 보기</button>}
+            {!!scopeRows.length && <button type="button" onClick={() => { setFilter("all"); setMethod("all"); setLocationScope(""); setSearch(""); }}>전체 물품 보기</button>}
           </div></td></tr></tbody>}
         </table>
       </div>

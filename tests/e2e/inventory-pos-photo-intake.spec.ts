@@ -336,3 +336,61 @@ test("keeps mixed store codes separate from names and quantities on the first lo
   }
   for (const line of scan.first.lines) expect(line.name).not.toContain(line.evidence!.productCode!);
 });
+
+for (const angle of [3.5, -4]) {
+  test("deskews faint receipt rows and links their original pixels at " + angle + " degrees", async ({ page }) => {
+    test.setTimeout(75000);
+    await mountReader(page);
+    const products = angle > 0 ? ["볼펜", "노트", "색종이"] : ["물감", "연필", "지우개"];
+    const bytes = await page.evaluate(async ({ products, angle }) => {
+      const font = await new FontFace("RotatedReceipt", "url(/vendor/rhwp/rhwp-studio/public/fonts/NotoSansKR-Regular.woff2)").load();
+      (document.fonts as FontFaceSet & { add(f: FontFace): void }).add(font);
+      const sheet = document.createElement("canvas");
+      sheet.width = 1350; sheet.height = 820;
+      const ctx = sheet.getContext("2d")!;
+      ctx.fillStyle = "white"; ctx.fillRect(0, 0, sheet.width, sheet.height);
+      ctx.fillStyle = "#888"; ctx.font = "43px RotatedReceipt";
+      ["거래명세서", "상호: 검수문구", "2026-11-18"].forEach((s, i) => ctx.fillText(s, 70, 75 + i * 70));
+      const rows = [["품명", "수량", "단가", "금액"], [products[0], "3", "1200", "3600"],
+        [products[1], "2", "2500", "5000"], [products[2], "4", "800", "3200"]];
+      rows.forEach((row, i) => row.forEach((s, j) => ctx.fillText(s, [70, 580, 790, 1040][j], 305 + i * 95)));
+      ctx.fillText("합계 11800", 710, 720);
+      const image = document.createElement("canvas");
+      image.width = 675; image.height = 410;
+      const c = image.getContext("2d")!;
+      c.fillStyle = "white"; c.fillRect(0, 0, 675, 410);
+      c.translate(337.5, 205); c.rotate(angle * Math.PI / 180); c.drawImage(sheet, -337.5, -205, 675, 410);
+      const blob = await new Promise<Blob>(r => image.toBlob(b => r(b!), "image/jpeg", .7));
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    }, { products, angle });
+    await page.locator("#oi-receipt-file").setInputFiles({ name: "합성-회전.jpg", mimeType: "image/jpeg", buffer: Buffer.from(bytes) });
+    const next = page.getByRole("button", { name: "입고 확정 단계로" });
+    await expect(page.locator('[id^="si-not-printed-"]')).toHaveCount(3, { timeout: 60000 });
+    const read = await page.evaluate(() => (window as unknown as PhotoWindow).evidenceHarness.previews[0].lines);
+    expect(read.map(l => [l.name, l.quantity, l.unitPrice])).toEqual([[products[0], 3, 1200], [products[1], 2, 2500], [products[2], 4, 800]]);
+    const radians = angle * Math.PI / 180;
+    // The first word and the last printed amount belong to the same rotated row.
+    for (const [index, line] of read.entries()) {
+      const rect = line.evidence!.source.region!;
+      const center = 383 + index * 95 - 410;
+      const previous = (410 + (center - 95) * Math.cos(radians)) / 820;
+      const following = (410 + (center + 95) * Math.cos(radians)) / 820;
+      expect(rect.y).toBeGreaterThan(previous);
+      expect(rect.y + rect.height).toBeLessThan(following);
+      for (const x of [94, 1066]) {
+        const dx = x - 675, dy = 383 + index * 95 - 410;
+        const origX = (675 + dx * Math.cos(radians) - dy * Math.sin(radians)) / 1350;
+        const origY = (410 + dx * Math.sin(radians) + dy * Math.cos(radians)) / 820;
+        expect(origX).toBeGreaterThan(rect.x); expect(origX).toBeLessThan(rect.x + rect.width);
+        expect(origY).toBeGreaterThan(rect.y); expect(origY).toBeLessThan(rect.y + rect.height);
+      }
+    }
+    const bulk = page.getByRole("checkbox", { name: /원본에 규격 열 없음/ });
+    await expect(next).toBeDisabled(); await bulk.check(); await expect(next).toBeEnabled();
+    const first = page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/ });
+    await first.uncheck(); await expect(next).toBeDisabled(); await expect(bulk).not.toBeChecked();
+    await page.getByLabel("규격(선택)", { exact: true }).first().fill("1상자");
+    await expect(first).toHaveCount(0); await expect(next).toBeEnabled();
+    expect(await page.evaluate(() => (window as unknown as PhotoWindow).evidenceHarness.calls.length)).toBe(0);
+  });
+}

@@ -125,6 +125,11 @@ test("opens the source PDF on the flagged price and applies only its selected pr
     name: "합성-단가-원본.pdf", mimeType: "application/pdf", buffer: Buffer.from(await syntheticStatementPdf()),
   });
   const queue = page.getByRole("region", { name: "원본 대조가 필요한 셀" });
+  const original = queue.locator(".si-row-source").first();
+  await original.locator("summary").click();
+  await expect(original.locator("canvas")).toBeVisible();
+  await expect(original).toContainText("합성-단가-원본.pdf");
+  await original.locator("summary").click();
   await queue.getByRole("button", { name: "단가 영역 읽기" }).click();
   await useEntireReceiptPage(page);
   const scan = page.getByRole("region", { name: "표 셀 원본 스캔" });

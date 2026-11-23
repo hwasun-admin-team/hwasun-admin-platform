@@ -139,6 +139,8 @@ test("a failed automatic read of a two-page PDF can be recovered from a chosen p
     name: "two-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(await document.save()),
   });
   await expect(page.locator("#si-notice")).toContainText("자동 판독 실패");
+  await page.getByRole("button", { name: "첫 수량 입력" }).click();
+  await expect(page.getByRole("spinbutton", { name: "수량", exact: true })).toBeFocused();
   await openRegion(page);
   await regionEditor(page).getByLabel("문서 페이지").selectOption("2");
   await expect(page.getByRole("group", { name: "2쪽 원본과 품목 선택 범위" }).locator("canvas")).toBeVisible();
@@ -270,6 +272,21 @@ test.describe("desktop receipt webcam", () => {
     await page.evaluate(() => (window as unknown as WebcamWindow).cameraTest.release!());
     await expect.poll(() => page.evaluate(() => (window as unknown as WebcamWindow).cameraTest.stream!.getTracks()[0].readyState)).toBe("ended");
     await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+  });
+
+  test("reopens the camera in place after access is restored", async ({ page }) => {
+    await openInventoryEvidence(page);
+    await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true,
+      value: async () => { throw new DOMException("Synthetic permission", "NotAllowedError"); } }));
+    await page.getByRole("button", { name: "사진 찍기", exact: true }).click();
+    const dialog = captureDialog(page);
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await useSyntheticWebcam(page);
+    await dialog.getByRole("button", { name: "카메라 다시 열기" }).click();
+    await expect(dialog.getByRole("button", { name: "촬영해서 가져오기" })).toBeEnabled();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => page.evaluate(() => (window as unknown as WebcamWindow).cameraTest.stream!.getTracks()[0].readyState)).toBe("ended");
   });
 
   for (const failure of ["NotAllowedError", "NotFoundError"]) {

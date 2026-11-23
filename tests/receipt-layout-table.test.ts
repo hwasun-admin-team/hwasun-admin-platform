@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createInventoryEvidenceReader } from "../src/inventory-evidence-reader";
 import { numberedReceiptTitleRegions, positionedReceiptTable, preservesTitleAnchors, receiptDescriptionWords } from "../src/receipt-layout-table";
+import { receiptCellReview } from "../src/receipt-review-quality";
+import { suggestedReceiptRows } from "../src/receipt-source-selection";
 import type { ReceiptLayoutPage, ReceiptLayoutToken } from "../src/operations-types";
 
 const word = (text: string, x: number, y: number, width = 14): ReceiptLayoutToken => ({ text, x, y, width, height: 10 });
@@ -25,6 +27,39 @@ function separate(): ReceiptLayoutPage {
   return { page: 1, width: 450, height: 190, text, tokens };
 }
 describe("borderless receipt evidence", () => {
+  it("separates a merged total, continues after a subtotal and preserves real titles with summary words or amounts", async () => {
+    const cells = [
+      ["품명", "수량", "단가", "금액"], ["합계 2024", "1", "100", "100"],
+      ["소 계 100원"], ["합계표 노트", "2", "150", "300"],
+      ["연습장 3,000", "3", "200", "600"], ["합 계 1,000원"],
+    ];
+    const xs = [10, 250, 340, 420];
+    const page = { page: 1, width: 540, height: 200, tokens: cells.flatMap((row, i) =>
+      row.map((text, j) => word(text, xs[j], 10 + i * 25, Math.min(140, text.length * 7)))) };
+    const preview = await read([page]);
+    expect(preview.lines.map(line => [line.name, line.quantity])).toEqual([["합계 2024", 1], ["합계표 노트", 2], ["연습장 3,000", 3]]);
+    expect(preview.evidence).toMatchObject({ documentAmount: 1000, itemAmount: 1000, reconciliation: "matched" });
+    expect(suggestedReceiptRows(preview.sourceTables![0], ["name", "quantity", "unitPrice", "amount"])).toEqual([1, 3, 4]);
+  });
+
+  it("keeps uncertain Latin model glyphs unchanged and directs the reviewer to the original row", async () => {
+    const page = separate();
+    const name = page.tokens.find(t => t.x === 60 && t.y === 80)!;
+    name.text = "As"; name.confidence = 74;
+    const title = page.tokens.find(t => t.x === 84 && t.y === 80)!;
+    title.text = "수첩";
+    page.tokens = page.tokens.filter(t => t.x !== 72 || t.y !== 80);
+    page.text = undefined;
+    page.sourceFrame = { x: 0, y: 0, width: 1, height: 1 };
+    const preview = await read([page]);
+    const line = preview.lines[0];
+    expect(line.name).toBe("As 수첩");
+    expect(line.evidence?.source.region?.page).toBe(1);
+    expect(receiptCellReview(line).find(issue => issue.field === "name")?.reason).toContain("원본의 같은 행");
+    expect(receiptCellReview({ ...line, name: "A5 수첩", reviewOriginal: { name: line.name, spec: line.spec } })).not.toContainEqual(expect.objectContaining({ field: "name" }));
+    expect(receiptCellReview(preview.lines[1])).not.toContainEqual(expect.objectContaining({ field: "name" }));
+  });
+
   it("keeps the complete source grid, aligns missing specifications, and uses only the merchant and date above the table", async () => {
     const result = await read([separate()]);
     expect(result).toMatchObject({ date: "2031-04-09", vendor: "합성문구", evidence: { documentAmount: 3400, reconciliation: "matched" } });

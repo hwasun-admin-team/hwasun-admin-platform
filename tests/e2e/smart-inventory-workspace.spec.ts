@@ -33,7 +33,7 @@ async function setup(page: Page) {
     const original = record(purchase, { date: "2026-11-11", vendor: "SYNTHETIC_거래처", documentType: "manual" as const, evidenceId: null, reference: "SYNTHETIC_원본", notes: "", lines: [{ itemId: item, quantity: 10, unitPrice: 1000 }] });
     const snapshot: InventorySnapshot = { contractVersion: "smart-inventory-1", projectId: project, actorId: actor, revision: 1, permissions: { read: true, write: true, recipients: true }, itemMetadata: [{ itemId: item, category: "사무용품" }], recipients: [{ id: recipient, name: "SYNTHETIC_수령인", institutionNumber: "HSL-SYNTHETIC-1", qrToken: token, qrRevision: 1 }], transactions: [{ entity: "purchase", record: original, voided: false, priceKnown: [true] }], events: [], operations: { contractVersion: "operations-ledger-1", projectId: project, role: "operator", programs: [], enrollments: [], learners: [record(recipient, { name: "SYNTHETIC_수령인", institutionNumber: "HSL-SYNTHETIC-1", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" })], items: [stockItem], purchases: [original], movements: [] } };
     snapshot.itemNumbers = [{ itemId: item, serial: 41, productCode: "TEST-000041" }];
-    const state: Harness["state"] = { phase: "ready", snapshot: structuredClone(snapshot), busy: false, resolving: false, message: "합성 검증 원장", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null, live: "live" };
+    const state: Harness["state"] = { phase: "ready", snapshot: structuredClone(snapshot), busy: false, resolving: false, message: "합성 검증 원장", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null, lastCheckedAt: Date.now() };
     const listeners = new Set<() => void>(), receipts = new Map<string, InventoryReceipt>();
     let frozen: { command: InventoryCommand; requestId: string } | null = null;
     const fixture = { snapshot, state, scope: { userId: actor, projectId: project }, access: true, calls: [], pdfs: [], flags: { hold: false, uncertain: false, pdfError: false }, connects: 0, resumes: 0, starts: 0, stops: 0 } as unknown as Harness;
@@ -70,10 +70,10 @@ async function setup(page: Page) {
     }
     const service: SmartInventoryPort = {
       state: () => structuredClone(state), subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-      connect(scope) { fixture.connects++; fixture.scope = scope; snapshot.projectId = scope.projectId; snapshot.operations.projectId = scope.projectId; state.phase = "ready"; state.snapshot = structuredClone(snapshot); state.live = "live"; emit(); },
-      suspend() { state.phase = "loading"; state.snapshot = null; state.live = "paused"; emit(); },
+      connect(scope) { fixture.connects++; fixture.scope = scope; snapshot.projectId = scope.projectId; snapshot.operations.projectId = scope.projectId; state.phase = "ready"; state.snapshot = structuredClone(snapshot); state.lastCheckedAt = Date.now(); emit(); },
+      suspend() { state.phase = "loading"; state.snapshot = null; state.lastCheckedAt = null; emit(); },
       disconnect() { frozen = null; state.phase = "disconnected"; state.snapshot = null; state.pendingRequestId = null; state.mutationOutcome = "none"; emit(); },
-      pause() { state.live = "paused"; emit(); }, resume() { fixture.resumes++; state.live = "live"; },
+      pause() { state.lastCheckedAt = null; emit(); }, resume() { fixture.resumes++; state.lastCheckedAt = Date.now(); },
       async refresh() { state.phase = "ready"; state.snapshot = structuredClone(snapshot); emit(); return true; },
       async command(command, requestId = crypto.randomUUID()) {
         fixture.calls.push({ command: structuredClone(command), requestId }); state.busy = true; emit();
@@ -104,7 +104,7 @@ test("smart snapshot renders independently of the legacy port, with keyboard tab
   await setup(page);
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tablist", { name: "물품 업무", exact: true }).getByRole("tab")).toHaveText([
-    "작업 홈", "재고 등록", "재고대장(현황)", "재고 인쇄(라벨링)", "QR 배부", "최근 입출고", "분기별 재고파악", "발주 관리",
+    "작업 홈", "재고 등록", "재고대장(현황)", "재고 인쇄(라벨링)", "QR 배부", "최근 입출고", "재고 검수", "발주 관리",
   ]);
   await page.locator("#si-tab-items").click();
   await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
@@ -128,7 +128,7 @@ test("the workbench opens each named task and labels remain reachable from the s
   await expect(home).toHaveAttribute("aria-selected", "true");
   const actions = page.getByRole("region", { name: "작업 바로가기" });
   await expect(page.getByRole("heading", { name: "빠른 작업", exact: true })).toHaveCount(0);
-  const shortcuts = ["재고 등록", "QR 배부", "재고대장(현황)", "분기별 재고파악"];
+  const shortcuts = ["재고 등록", "QR 배부", "재고대장(현황)", "재고 검수"];
   await expect(actions.getByRole("button").locator("strong")).toHaveText(shortcuts);
   const changes = page.getByRole("region", { name: "최근 변화" });
   await expect(changes.getByRole("region", { name: "입고 요약" })).toContainText("SYNTHETIC_용지");
@@ -281,7 +281,7 @@ test("item-to-recipient scan freezes one uncertain dispatch through recheck and 
   await scan(page, itemQR, "물품");
   await expect(page.locator(".si-live-stock")).toContainText("10");
   await page.locator("#si-dispatch-quantity").fill("3");
-  await page.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+  await page.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
   await page.evaluate(() => { (window as unknown as HarnessWindow).inventoryHarness.flags.uncertain = true; });
   await scan(page, recipientQR, "수령인");
   await expect(page.locator(".si-gate")).toBeVisible();
@@ -335,7 +335,7 @@ test("recipient access revoked on the stock tab clears a completed scan and abor
   await setup(page);
   await page.locator("#si-tab-scan").click();
   await scan(page, itemQR, "물품");
-  await page.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+  await page.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
   await scan(page, recipientQR, "수령인");
   await expect(page.locator(".si-done")).toContainText("SYNTHETIC_수령인");
   await page.getByRole("button", { name: "수령인 QR 발급·인쇄", exact: true }).click();
@@ -378,7 +378,7 @@ test("a refresh racing recipient resolution invites a rescan without an extra di
   await setup(page);
   await page.locator("#si-tab-scan").click();
   await scan(page, itemQR, "물품");
-  await page.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+  await page.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
   await page.evaluate(() => {
     const h = (window as unknown as HarnessWindow).inventoryHarness;
     const resolve = h.service.resolve.bind(h.service);
