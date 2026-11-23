@@ -10,7 +10,7 @@ const fileTypes: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/webp": "webp",
 };
-const keyboardHint = "증빙 등록 화면에서 Ctrl+V(Mac은 ⌘V)를 누르거나 파일을 선택하세요.";
+const keyboardHint = "재고 등록 화면에서 Ctrl+V(Mac은 ⌘V)를 누르거나 파일을 선택하세요.";
 const textLimitMessage = "붙여넣을 표나 영수증 텍스트를 512KB 이내로 나누어 주세요.";
 
 function clipboardFile(blob: Blob, type: string): File {
