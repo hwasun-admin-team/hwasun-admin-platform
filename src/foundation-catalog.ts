@@ -66,7 +66,7 @@ export const foundationBundles: readonly FoundationBundle[] = [
     id: "operations", title: "운영 지원", summary: "물품·급식·출장·시설 등 기존 양식을 같은 업무 근거에 연결합니다.",
     documents: ["비품·교구 관리대장", "급식 신청·제공 양식", "출장·여비·결과보고 양식", "시설·안전·외부활동 양식"],
     fields: ["사업·프로그램·회차 ID", "요청·승인·실제 처리 상태", "품목·수량·입고·배부·반납", "제공일·실제 식수", "출장·활동 기간과 결과", "담당자·근거 문서", "접근·보존 기준"],
-    pages: [{ page: "구매·물품", label: "구매·물품" }, { page: "급간식", label: "급간식" }, { page: "출장·복무", label: "출장·여비" }, { page: "시설·안전", label: "시설·안전" }, { page: "월중계획·행사", label: "월중계획·행사" }],
+    pages: [{ page: "구매·물품", label: "물품관리" }, { page: "급간식", label: "급간식" }, { page: "출장·복무", label: "출장·여비" }, { page: "시설·안전", label: "시설·안전" }, { page: "월중계획·행사", label: "월중계획·행사" }],
     sensitivity: "restricted", accessNote: "개인별 배부·급식·출장·안전 지원 원문이 포함될 수 있습니다. 내용을 확인한 뒤 필요한 담당자에게만 연결합니다.",
     completionCondition: "핵심 프로그램·회차·사업과 연결 범위와 책임자를 정합니다. 요청이나 계획만으로 입고·제공·배부·정산 완료를 표시하지 않습니다.",
   },

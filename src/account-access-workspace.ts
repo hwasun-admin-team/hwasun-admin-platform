@@ -13,7 +13,7 @@ import "./account-access-workspace.css";
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const date = (value: string) => { const d = new Date(value); return Number.isFinite(d.getTime()) ? d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : value; };
 const requestStatus: Record<AccessRequest["status"], string> = { pending: "운영자 확인 대기", approved: "연결 승인", rejected: "반려 · 정보 확인 후 재신청", cancelled: "신청 취소" };
-const categoryNames: Record<AccessCategory, string> = { programs: "교육과정·시간표", learners: "교육생", enrollments: "수강배정", instructors: "강사·계약", inventory: "구매·물품", documents: "기초자료·교육일지 자료" };
+const categoryNames: Record<AccessCategory, string> = { programs: "교육과정·시간표", learners: "교육생", enrollments: "수강배정", instructors: "강사·계약", inventory: "물품관리", documents: "기초자료·교육일지 자료" };
 const categoryGroups: { label: string; categories: AccessCategory[] }[] = [
   { label: "교육운영", categories: ["programs", "learners", "enrollments"] },
   { label: "인사·강사", categories: ["instructors"] },
