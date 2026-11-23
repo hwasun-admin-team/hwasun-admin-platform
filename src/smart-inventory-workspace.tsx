@@ -812,8 +812,8 @@ export class SmartInventoryWorkspace {
       this.say("이 표를 반영하면 100행을 넘습니다. 입고할 행을 나누어 선택하세요.", true);
       return false;
     }
-    const edited = JSON.stringify(existing) !== group.baseline;
-    if (edited && !window.confirm("이 표에서 가져온 품목의 수정 내용을 선택한 행으로 바꿀까요? 다른 표의 품목과 직접 추가한 행은 유지됩니다.")) return false;
+    const edited = JSON.stringify(existing) !== group.baseline || document.pendingCells?.some(cell => group.keys.has(cell.lineKey));
+    if (edited && !window.confirm("이 표에서 가져온 품목의 수정 내용과 미반영 판독값을 선택한 행으로 바꿀까요? 다른 표의 품목과 직접 추가한 행은 유지됩니다.")) return false;
     try {
       const prepared = this.draftFromPreview({ ...this.receiptPreview(), lines }, draft, document.file);
       document.cellMarks = document.cellMarks?.filter(mark => !group.keys.has(mark.lineKey));
@@ -961,6 +961,8 @@ export class SmartInventoryWorkspace {
         (!first.acquisitionDate || first.acquisitionDate === draft.date) && first.unit === "개" && first.kind === "consumable";
       const currentRows = action === "append" && !hasOnlyPlaceholder ? draft.lines : [];
       if (currentRows.length + prepared.lines.length > 100) throw new Error("추가하면 100행을 넘습니다. 이번 입고에 포함할 행을 먼저 정리하세요.");
+      if (document.pendingCells?.some(cell => !currentRows.some(line => line.key === cell.lineKey)) &&
+          !window.confirm("교체할 행에 미반영 판독값이 있습니다. 기존 행과 대기값을 선택 영역의 품목으로 바꿀까요?")) return;
       if (!receiveHasInput(draft)) {
         draft.date = prepared.date;
         draft.vendor = prepared.vendor;
