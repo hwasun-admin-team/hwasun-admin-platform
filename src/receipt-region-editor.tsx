@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { renderReceiptPreview, type ReceiptImageRegion } from "./receipt-ocr";
 import {
-  containsReceiptRegion, drawBounds, moveBounds, regionBounds, resizeCorner, selectionRegion,
+  containsReceiptRegion, drawBounds, moveBounds, regionBounds, regionRelativeToFrame, resizeCorner, selectionRegion,
   type Bounds, type Corner, type Edge, type EditableBounds, type Point,
 } from "./receipt-region-geometry";
 import "./receipt-region-editor.css";
@@ -44,9 +44,12 @@ const wholePage = (page: number): ReceiptRegion => ({ page, x: 0, y: 0, width: 1
 type Preview = Awaited<ReturnType<typeof renderReceiptPreview>>;
 type PreviewResult = { file: File; area: string; attempt: number } & ({ preview: Preview } | { error: string });
 
-function pointerPoint(event: PointerEvent<HTMLDivElement>): Point {
+type Rectangle = Pick<ReceiptRegion, "x" | "y" | "width" | "height">;
+
+function pointerPoint(event: PointerEvent<HTMLDivElement>, displayed: Rectangle): Point {
   const rect = event.currentTarget.getBoundingClientRect();
-  return { x: 100 * (event.clientX - rect.left) / rect.width, y: 100 * (event.clientY - rect.top) / rect.height };
+  return { x: 100 * (displayed.x + displayed.width * (event.clientX - rect.left) / rect.width),
+    y: 100 * (displayed.y + displayed.height * (event.clientY - rect.top) / rect.height) };
 }
 
 function draggedBounds(drag: Drag, point: Point, minSpan: number) {
@@ -56,11 +59,11 @@ function draggedBounds(drag: Drag, point: Point, minSpan: number) {
   return drawBounds(drag.origin, point, drag.limit);
 }
 
-function position(region: ReceiptRegion) {
+function position(region: Rectangle) {
   return { left: region.x * 100 + "%", top: region.y * 100 + "%", width: region.width * 100 + "%", height: region.height * 100 + "%" };
 }
 
-function revealRegion(viewport: HTMLDivElement, region: ReceiptRegion, onlyIfOutside: boolean) {
+function revealRegion(viewport: HTMLDivElement, region: Rectangle, onlyIfOutside: boolean) {
   function offset(start: number, span: number, total: number, visible: number, current: number) {
     const first = start * total, last = (start + span) * total;
     if (onlyIfOutside && first >= current && last <= current + visible) return current;
@@ -147,11 +150,11 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
     }
   }, [file, target, activation, page, sameTarget, cell, onPageChange]);
   const [attempt, setAttempt] = useState(0);
-  const { current, pageCount } = useReceiptPreview(file, page, attempt);
   const requestedLimit = limitForPage ? limitForPage(page) : limitRegion;
   const validLimit = requestedLimit && containsReceiptRegion(wholePage(page), requestedLimit) ? requestedLimit : undefined;
   const missingLimit = (!!limitForPage || !!limitRegion) && !validLimit;
   const limit = validLimit ?? wholePage(page);
+  const { current, pageCount } = useReceiptPreview(file, page, attempt, validLimit);
   const frame = regionBounds(limit);
   const boundary = [page, frame.left, frame.top, frame.right, frame.bottom, missingLimit].join("/");
   const prior = cell ? activeMark?.region : regionForPage?.(page) ?? initialRegion;
@@ -164,7 +167,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
   const drag = useRef<Drag | null>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const view = useRef<HTMLDivElement>(null);
-  const zoomRegion = useRef<ReceiptRegion | null>(null);
+  const zoomRegion = useRef<Rectangle | null>(null);
   const canvasActivation = useRef<string | undefined>(undefined);
   const revealed = useRef<{ file: File; key?: string; activation?: object } | null>(null);
   const [enlarged, setEnlarged] = useState(false);
@@ -172,6 +175,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
   const subject = cell?.label ?? subjectLabel ?? (purpose === "metadata" ? "거래일·거래처" : purpose === "table" ? "품목표" : "품목");
   const isMetadata = purpose === "metadata";
   const preview = current && "preview" in current ? current.preview : null;
+  const displayed = preview?.sourceRegion ?? limit;
   // A digit on a long receipt may occupy much less than one percent of the page.
   const minSpan = cell ? .05 : 1;
   const region = missingLimit ? null : selectionRegion(page, bounds, minSpan, limit);
@@ -207,8 +211,8 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
     revealed.current = { file, key: target, activation };
     const viaCanvas = canvasActivation.current === target;
     canvasActivation.current = undefined;
-    if (!viaCanvas && enlarged && view.current && storedRegion) revealRegion(view.current, storedRegion, true);
-  }, [file, target, activation, preview, enlarged, storedRegion]);
+    if (!viaCanvas && enlarged && view.current && storedRegion) revealRegion(view.current, regionRelativeToFrame(storedRegion, displayed), true);
+  }, [file, target, activation, preview, enlarged, storedRegion, displayed]);
 
   function activateOnCanvas(key: string) {
     if (!cell || key === target) return;
@@ -246,7 +250,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
       if (mode === "draw") return; // Click the interior to select, or drag a border to move.
     }
     if (enlarged && event.pointerType === "touch" && mode === "draw" && !touchDraw) return;
-    const origin = pointerPoint(event);
+    const origin = pointerPoint(event, displayed);
     const outside = mode === "draw" && (origin.x < frame.left || origin.x > frame.right || origin.y < frame.top || origin.y > frame.bottom);
     const priorRegion = mark?.region ?? region;
     if (mode !== "draw" && (!priorRegion || !containsReceiptRegion(limit, priorRegion))) return;
@@ -265,7 +269,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
   function move(event: PointerEvent<HTMLDivElement>) {
     const d = drag.current;
     if (!d || d.outside || locked || d.pointerId !== event.pointerId) return;
-    d.next = draggedBounds(d, pointerPoint(event), minSpan);
+    d.next = draggedBounds(d, pointerPoint(event, displayed), minSpan);
     if (d.frame !== undefined) return;
     // A pointer can send many events per frame. Move only a preview element until release.
     d.frame = requestAnimationFrame(() => {
@@ -274,19 +278,19 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
       const next = selectionRegion(d.page, d.next, minSpan, limit);
       ghost.current.hidden = !next;
       if (!next) { d.box?.removeAttribute("data-moving"); return; }
-      Object.assign(ghost.current.style, position(next));
+      Object.assign(ghost.current.style, position(regionRelativeToFrame(next, displayed)));
       d.box?.setAttribute("data-moving", "true");
     });
   }
   function finish(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
     const d = drag.current;
     if (!d || d.pointerId !== event.pointerId) return;
-    const point = pointerPoint(event);
+    const point = pointerPoint(event, displayed);
     const next = draggedBounds(d, point, minSpan);
     const rect = d.surface.getBoundingClientRect();
     const minPixels = event.pointerType === "touch" ? 5 : 2;
-    const tinyStroke = d.mode === "draw" && (Math.abs(point.x - d.origin.x) * rect.width / 100 < minPixels ||
-      Math.abs(point.y - d.origin.y) * rect.height / 100 < minPixels);
+    const tinyStroke = d.mode === "draw" && (Math.abs(point.x - d.origin.x) * rect.width / (100 * displayed.width) < minPixels ||
+      Math.abs(point.y - d.origin.y) * rect.height / (100 * displayed.height) < minPixels);
     clearDrag();
     if (!cancelled && !locked && d.page === page && d.file === file && d.key === target && d.boundary === boundary) {
       update(tinyStroke || d.outside ? emptyBounds : next, d.key);
@@ -317,7 +321,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
       </div>
       <button type="button" onClick={onClose}>{cell ? "셀 스캔 닫기" : "닫기"}</button>
     </header>
-    <p id={`${uid}-help`}>{cell ? "읽을 글자를 네모로 감싸세요. 테두리를 끌면 이동하고 모서리로 크기를 조정합니다." : (isMetadata ? subject : "품명·수량·단가·금액") + "이 보이도록 원본 위를 드래그하세요. 모서리로 크기를 조정할 수 있습니다."}</p>
+    <p id={`${uid}-help`}>{cell ? "확정한 품목표 안에서 읽을 글자를 네모로 감싸세요. 테두리를 끌면 이동하고 모서리로 크기를 조정합니다." : (isMetadata ? subject : "품명·수량·단가·금액") + "이 보이도록 원본 위를 드래그하세요. 모서리로 크기를 조정할 수 있습니다."}</p>
     {pageCount > 1 && <label className="rre-pages">문서 페이지
       <select value={page} disabled={disabled} onChange={event => {
         const nextPage = Number(event.target.value);
@@ -334,7 +338,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
     {preview && missingLimit && <p role="status">이 쪽에서 먼저 품목표 범위를 지정하세요.</p>}
     {preview && !missingLimit && <>
       <div className="rre-view-tools"><button type="button" aria-pressed={enlarged}
-        onClick={() => { zoomRegion.current = region; setEnlarged(value => !value); }}>원본 확대</button>
+        onClick={() => { zoomRegion.current = region && regionRelativeToFrame(region, displayed); setEnlarged(value => !value); }}>원본 확대</button>
         {enlarged && <button type="button" className="rre-touch-tool" aria-pressed={touchDraw}
           onClick={() => setTouchDraw(value => !value)}>터치로 영역 그리기</button>}
         {enlarged && <span>{touchDraw ? "원본을 끌어 범위를 그리세요." : "화면을 밀어 이동하고 모서리를 끌어 조정하세요."}</span>}
@@ -344,23 +348,23 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
           onPointerDown={start} onPointerMove={move} onPointerUp={event => finish(event, false)} onPointerCancel={event => finish(event, true)}
           onLostPointerCapture={event => { if (event.pointerId === drag.current?.pointerId) clearDrag(); }}>
           <PreviewCanvas canvas={preview.canvas} />
-          {validLimit && <div className="rre-table-bound" style={position(validLimit)} aria-hidden="true" />}
           {cell ? cell.annotations.filter(mark => containsReceiptRegion(limit, mark.region) && (mark.key !== target || !!region)).map(mark => {
             const active = mark.key === target;
             const inactive = locked || mark.disabled;
             const framing = regionBounds(mark.region);
+            const visibleBox = regionRelativeToFrame(mark.region, displayed);
             return <div key={mark.key} data-region-key={mark.key} data-active={active}
-              className={active ? "rre-selection rre-cell-selection" : "rre-annotation"} style={position(mark.region)}>
+              className={active ? "rre-selection rre-cell-selection" : "rre-annotation"} style={position(visibleBox)}>
               <button type="button" className="rre-box-body" aria-pressed={active} disabled={inactive}
                 aria-label={mark.label + " 영역 선택 및 이동"} aria-describedby={uid + "-keyboard"}
                 aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
                 onClick={() => activateOnCanvas(mark.key)}
                 onKeyDown={event => nudge(event, framing, mark.key)} />
               {edges.map(edge => <span key={edge} className="rre-edge" data-edge={edge} aria-hidden="true" />)}
-              <span className="rre-caption" data-inside={mark.region.y < .08} data-align-end={mark.region.x > .65}>{mark.label}</span>
+              <span className="rre-caption" data-inside={visibleBox.y < .08} data-align-end={visibleBox.x > .65}>{mark.label}</span>
               {active && !mark.disabled && cornerControls(framing)}
             </div>;
-          }) : region && <div className="rre-selection" style={position(region)}>{cornerControls(regionBounds(region))}</div>}
+          }) : region && <div className="rre-selection" style={position(regionRelativeToFrame(region, displayed))}>{cornerControls(regionBounds(region))}</div>}
           <div ref={ghost} className="rre-drag-preview" aria-hidden="true" hidden>
             {cell && <span className="rre-caption">{cell.label}</span>}
           </div>

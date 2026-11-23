@@ -30,8 +30,8 @@ import { clipboardFailure, evidenceFromPaste } from "./inventory-evidence-clipbo
 import { ReceiptRowSource, ReceiptSourcePreview } from "./receipt-row-source";
 import { canSimplifyIntakeReview, matchesRecordedIntake } from "./inventory-intake-readiness";
 import { ReceiptMetadataReview, type ReceiptMetadataReader } from "./receipt-metadata-review";
-import { ReceiptCellScanEditor, type ReceiptCellReader, type ReceiptCellMark, type ReceiptCellTarget, type ReceiptCellField, type ReceiptPendingCell } from "./receipt-cell-scan";
-import { containsReceiptRegion } from "./receipt-region-geometry";
+import { ReceiptCellScanEditor, receiptCandidateIsStale, type ReceiptCellReader, type ReceiptCellMark, type ReceiptCellTarget, type ReceiptCellField, type ReceiptPendingCell } from "./receipt-cell-scan";
+import { containsReceiptRegion, sameReceiptRegion } from "./receipt-region-geometry";
 import { receiptCellReview, reviewedReceiptSpelling, type ReceiptReviewField } from "./receipt-review-quality";
 import { ReceiptExceptionQueue } from "./receipt-exception-queue";
 import { InventoryReceiptTable } from "./inventory-receipt-table";
@@ -160,11 +160,6 @@ type UIState = {
 type ConfirmedVendorLinks = { vendor: string; codes: (string | undefined)[]; choices: { source: ReceiptVendorLine; itemId: string }[] };
 type ActionContext = { kind: "receive" | "quickReceive" | "orderReceive"; labels: InventoryLabelInput[]; vendorLinks?: ConfirmedVendorLinks } | { kind: "inspection"; itemId: string; name: string; code: string } | { kind: "label"; labelId: string } | { kind: "revokeLabel"; itemId: string } | { kind: "dispatch" } | { kind: "item" } | { kind: "movement" } | { kind: "correction" } | { kind: "catalog" } | { kind: "cancel"; scan?: boolean } | { kind: "recipient"; learnerId: string; print: boolean };
 const emptyItem = (): OpsItem => ({ name: "", spec: "", unit: "개", kind: "consumable", location: "", minimumQuantity: 0, active: true, notes: "" });
-function sameCellRegion(a: ReceiptRegion, b: ReceiptRegion) {
-  // Percentage controls round-trip through normalized page coordinates.
-  return a.page === b.page && Math.abs(a.x - b.x) < 1e-7 && Math.abs(a.y - b.y) < 1e-7 &&
-    Math.abs(a.width - b.width) < 1e-7 && Math.abs(a.height - b.height) < 1e-7;
-}
 const newLine = (): ReceiptLine => ({ key: crypto.randomUUID(), newId: crypto.randomUUID(), itemId: "", expectedRevision: 0, name: "", spec: "", unit: "개", category: "", categorySource: "missing", kind: "consumable", location: "", quantity: "", unitPrice: "", acquisitionDate: "", raw: "" });
 const newReceive = (): ReceiveDraft => ({ id: crypto.randomUUID(), date: "", vendor: "", documentType: "manual", reference: "", notes: "", evidenceId: null, evidenceOperationId: crypto.randomUUID(), lines: [newLine()], confirmed: false, warnings: [], rawText: "" });
 const receiveHasInput = (draft: ReceiveDraft | null) => !!draft && (!!draft.date || !!draft.vendor || !!draft.reference || !!draft.notes || !!draft.rawText || draft.lines.some(line => !!line.name || !!line.spec || !!line.quantity || !!line.unitPrice || !!line.category || !!line.location));
@@ -575,7 +570,7 @@ export class SmartInventoryWorkspace {
     if (!doc || this.ui.receive.id !== draftId || !Number.isSafeInteger(region.page) || region.page < 1 ||
         !containsReceiptRegion({ page: region.page, x: 0, y: 0, width: 1, height: 1 }, region)) return false;
     const prior = doc.tableRegions?.[region.page];
-    if (prior && sameCellRegion(prior, region)) return true;
+    if (prior && sameReceiptRegion(prior, region)) return true;
     const outside = (mark: ReceiptCellMark) => mark.region.page === region.page && !containsReceiptRegion(region, mark.region);
     const pendingOutside = doc.pendingCells?.some(outside);
     const replacing = doc.regionResult?.region.page === region.page;
@@ -600,7 +595,7 @@ export class SmartInventoryWorkspace {
     const mark = doc?.cellMarks?.find(box => box.lineKey === cell.lineKey && box.field === cell.field);
     const bound = doc?.tableRegions?.[cell.region.page];
     if (!doc || draft.id !== draftId || !bound || !containsReceiptRegion(bound, cell.region) || !mark ||
-        !sameCellRegion(mark.region, cell.region) || !draft.lines.some(line => line.key === cell.lineKey)) return false;
+        !sameReceiptRegion(mark.region, cell.region) || !draft.lines.some(line => line.key === cell.lineKey)) return false;
     const cells = (doc.pendingCells ?? []).slice();
     const index = cells.findIndex(other => other.lineKey === cell.lineKey && other.field === cell.field);
     cells[index < 0 ? cells.length : index] = cell;
@@ -623,7 +618,7 @@ export class SmartInventoryWorkspace {
     if (line.itemId && (mark.field === "spec" || mark.field === "location")) return false;
     const previous = document.cellMarks ?? [];
     const index = previous.findIndex(old => old.lineKey === mark.lineKey && old.field === mark.field);
-    if (index >= 0 && sameCellRegion(previous[index].region, mark.region)) {
+    if (index >= 0 && sameReceiptRegion(previous[index].region, mark.region)) {
       if (previous[index].suggested && !mark.suggested) {
         document.cellMarks = previous.map((old, at) => at === index ? mark : old);
         this.notify();
@@ -642,15 +637,16 @@ export class SmartInventoryWorkspace {
     this.notify();
     return true;
   }
-  applyReceiptCell(id: string, draftId: string, mark: ReceiptCellMark, value: string, unlinkName = false) {
+  applyReceiptCell(id: string, draftId: string, mark: ReceiptPendingCell, value: string, unlinkName = false) {
     const document = this.selectedEvidence(id);
     const draft = this.ui.receive;
     const index = draft.lines.findIndex(line => line.key === mark.lineKey);
     const bound = document?.tableRegions?.[mark.region.page];
     if (!document || draft.id !== draftId || index < 0 || !value.trim() || !bound || !containsReceiptRegion(bound, mark.region)) return false;
     const currentMark = document.cellMarks?.find(box => box.lineKey === mark.lineKey && box.field === mark.field);
-    if (!currentMark || !sameCellRegion(currentMark.region, mark.region)) return false;
+    if (!currentMark || !sameReceiptRegion(currentMark.region, mark.region)) return false;
     const line = draft.lines[index];
+    if (!document.pendingCells?.includes(mark) || receiptCandidateIsStale(mark, line)) return false;
     if (mark.field === "amount") {
       const amount = Number(value);
       if (!Number.isSafeInteger(amount) || amount < 0) return false;
@@ -975,7 +971,7 @@ export class SmartInventoryWorkspace {
     const document = this.selectedEvidence(id);
     if (!document || !this.options.readEvidenceRegion || !supportsRegion(document.file)) return;
     const previous = document.regionResult;
-    if (previous && (previous.region.page !== region.page || sameCellRegion(previous.region, region)) &&
+    if (previous && (previous.region.page !== region.page || sameReceiptRegion(previous.region, region)) &&
         !window.confirm("현재 영역의 임시표를 새로 판독한 결과로 바꿀까요?")) return;
     if (!this.setReceiptTableRegion(id, document.draft.id, region)) return;
     await this.readDocument(document, region);
@@ -1071,7 +1067,7 @@ export class SmartInventoryWorkspace {
       if (document && region) {
         if (this.ui.activeDocumentId !== document.id) return;
         const bound = document.tableRegions?.[region.page];
-        if (!bound || !sameCellRegion(bound, region)) return;
+        if (!bound || !sameReceiptRegion(bound, region)) return;
         if (!preview.lines.length && !preview.sourceTables?.some(table => table.rows.some(row => row.cells.some(cell => cell.trim()))))
           throw new Error("선택한 범위에서 글자를 찾지 못했습니다. 표 테두리를 조정하세요.");
         document.status = document.resumeStatus ?? "ready";

@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReceiptOCRProgress } from "./operations-types";
 import { inventorySheetLabels, type InventoryScanField } from "./inventory-sheet-columns";
 import { ReceiptRegionEditor, ReceiptRegionExcerpt, type ReceiptRegion } from "./receipt-region-editor";
-import { containsReceiptRegion, regionWithinReceiptBound } from "./receipt-region-geometry";
+import { containsReceiptRegion, regionRelativeToFrame, regionWithinReceiptBound, sameReceiptRegion } from "./receipt-region-geometry";
 import "./receipt-cell-scan.css";
 
 export type ReceiptCellField = InventoryScanField;
@@ -13,7 +13,7 @@ export type ReceiptCellReader = (file: File, region: ReceiptRegion, progress: (v
 
 type Line = {
   key: string; itemId: string; name: string; spec: string; quantity: string; unitPrice: string;
-  location: string; category: string; reviewOriginal?: Partial<Record<ReceiptCellField, string>>; evidence?: { lineAmount: number | null; source?: { page?: number } };
+  location: string; category: string; reviewOriginal?: Partial<Record<ReceiptCellField, string>>; evidence?: { lineAmount: number | null; source?: { page?: number; region?: ReceiptRegion } };
 };
 type Props = {
   file: File; lines: readonly Line[]; target: ReceiptCellTarget; marks: readonly ReceiptCellMark[];
@@ -27,7 +27,7 @@ type Props = {
   onTargetChange: (target: ReceiptCellTarget) => void;
   onAddLine: () => string | null;
   onMarkChange: (mark: ReceiptCellMark) => boolean;
-  onApply: (mark: ReceiptCellMark, value: string, unlinkName?: boolean) => boolean;
+  onApply: (cell: ReceiptPendingCell, value: string, unlinkName?: boolean) => boolean;
   onClose: () => void;
 };
 const fields: readonly ReceiptCellField[] = ["name", "spec", "quantity", "unitPrice", "amount", "location", "category"];
@@ -37,25 +37,25 @@ const defaultColumnBounds: Record<ReceiptCellField, readonly [number, number]> =
   amount: [.83, .14], location: [.44, .24], category: [.70, .23],
 };
 
-function startingRegion(target: ReceiptCellTarget, marks: readonly ReceiptCellMark[], table: ReceiptRegion) {
+function startingRegion(target: ReceiptCellTarget, marks: readonly ReceiptCellMark[], table: ReceiptRegion, rowRegion?: ReceiptRegion) {
   const pageMarks = marks.filter(mark => containsReceiptRegion(table, mark.region)).map(mark => ({
-    ...mark, region: {
-      x: (mark.region.x - table.x) / table.width, y: (mark.region.y - table.y) / table.height,
-      width: mark.region.width / table.width, height: mark.region.height / table.height,
-    },
+    ...mark, region: regionRelativeToFrame(mark.region, table),
   }));
   const sameRow = pageMarks.find(mark => mark.lineKey === target.lineKey);
   const sameField = pageMarks.filter(mark => mark.field === target.field);
   const previous = sameField.at(-1)?.region;
   const [x, width] = previous ? [previous.x, previous.width] : defaultColumnBounds[target.field];
-  const height = Math.min(previous?.height ?? .05, .16);
+  // Only anchor a suggestion to OCR evidence if that complete row is inside the chosen table.
+  // A row box can span a product name and a second code line, so the operator still chooses the cell.
+  const verifiedRow = rowRegion && containsReceiptRegion(table, rowRegion) ? regionRelativeToFrame(rowRegion, table) : undefined;
+  const height = Math.min(previous?.height ?? verifiedRow?.height ?? .05, verifiedRow?.height ?? 1, .16);
   const step = height + .015;
-  const start = sameRow?.region.y ?? (previous ? previous.y + previous.height + .015 : .28);
+  const start = sameRow?.region.y ?? verifiedRow?.y ?? (previous ? previous.y + previous.height + .015 : .28);
   const overlaps = (y: number) => pageMarks.some(({ region: box }) =>
     box.x < x + width && box.x + box.width > x && box.y < y + height && box.y + box.height > y);
   const maxY = 1 - height;
   let y = Math.min(start, maxY);
-  if (overlaps(y)) {
+  if (!verifiedRow && overlaps(y)) {
     // A crowded page can run out of empty rows. Offset new boxes so their
     // borders remain reachable even before the reviewer positions them.
     y = (sameField.length * .037) % maxY;
@@ -73,7 +73,7 @@ function canEdit(line: Line, field: ReceiptCellField) {
 function currentValue(line: Line, field: ReceiptCellField) {
   return field === "amount" ? String(line.evidence?.lineAmount ?? "") : line[field];
 }
-function candidateIsStale(cell: ReceiptPendingCell, line: Line) {
+export function receiptCandidateIsStale(cell: ReceiptPendingCell, line: Line) {
   return cell.previous !== currentValue(line, cell.field) || cell.previousItemId !== line.itemId;
 }
 
@@ -122,10 +122,11 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
     marks.at(-1)?.region.page ?? 1;
   const table = tableRegions[page];
   const choosingTable = !table || (editingTable?.file === file && editingTable.page === page);
-  const newMark = !choosingTable && !activeMark && editable ? { ...target, suggested: true, region: startingRegion(target, marks, table) } : null;
+  const newMark = !choosingTable && !activeMark && editable ? { ...target, suggested: true, region: startingRegion(target, marks, table, row?.evidence?.source?.region) } : null;
   const region = activeMark?.region ?? newMark?.region;
   const currentInvalid = invalidSelection?.file === file && invalidSelection.target === target && invalidSelection.page === page;
-  const candidate = !currentInvalid ? pendingCells.find(cell => keyOf(cell) === key && cell.region.page === page) : undefined;
+  const selectedRegion = !choosingTable && !currentInvalid && region && containsReceiptRegion(table, region) ? region : undefined;
+  const candidate = selectedRegion ? pendingCells.find(cell => keyOf(cell) === key && sameReceiptRegion(cell.region, selectedRegion)) : undefined;
   const tableKey = table && [page, table.x, table.y, table.width, table.height].join("/");
 
   useLayoutEffect(() => {
@@ -181,8 +182,9 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
     setPageChoice({ file, target, page: bound.page });
     setEditingTable(null);
   }
-  async function readBox(region: ReceiptRegion) {
-    if (!editable || currentInvalid || job.current || choosingTable || !table || !containsReceiptRegion(table, region)) return;
+  async function readBox(requested: ReceiptRegion) {
+    const region = selectedRegion;
+    if (!editable || job.current || !region || !sameReceiptRegion(region, requested)) return;
     if (!onMarkChange({ ...target, region })) {
       setMessage("현재 문서의 행과 선택 영역을 다시 확인하세요.");
       return;
@@ -220,13 +222,12 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
   const comparisonKey = (value: string) => cellValue(target.field, value.normalize("NFKC").replace(/\s+/gu, " ").trim());
   const initialKey = initialValue ? comparisonKey(initialValue) : null;
   const readKey = candidate?.raw ? comparisonKey(candidate.raw) : null;
-  const stale = !!candidate && candidateIsStale(candidate, row);
+  const stale = !!candidate && receiptCandidateIsStale(candidate, row);
   const unlinkName = !!row.itemId && target.field === "name" && proposed !== null && proposed !== row.name;
   function apply() {
     if (!editable || reading || !candidate || proposed === null || stale || choosingTable || !table ||
         !containsReceiptRegion(table, candidate.region) || (unlinkName && fixedItem)) return;
-    if (onApply({ ...target, region: candidate.region }, proposed, unlinkName)) {
-      onPendingRemove(target);
+    if (onApply(candidate, proposed, unlinkName)) {
       setMessage(label + "에 반영했습니다.");
     } else {
       setMessage("현재 문서에서 적용할 행과 입력값을 다시 확인하세요.");
@@ -308,11 +309,11 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
     }}
       onRead={region => void readBox(region)} onClose={() => { cancel(); onClose(); }} />
     {reading && <button type="button" onClick={() => { cancel(); setMessage("글자 읽기를 취소했습니다."); }}>글자 읽기 취소</button>}
-    {candidate && <div className="rre-review" role="group" aria-labelledby={prefix + "-review"}>
-      <strong id={prefix + "-review"}>{candidate.region.page}쪽 · {label} 판독 결과</strong>
+    {selectedRegion && <div className="rre-review" role="group" aria-labelledby={prefix + "-review"}>
+      <strong id={prefix + "-review"}>{selectedRegion.page}쪽 · {label} {candidate ? "판독 결과" : (activeMark ?? newMark)?.suggested ? "제안 영역" : "판독할 영역"}</strong>
       <div className="rcs-compare">
-        <ReceiptRegionExcerpt file={file} region={candidate.region} />
-        <div className="rcs-compare-value">
+        <ReceiptRegionExcerpt file={file} region={selectedRegion} />
+        {candidate && <div className="rcs-compare-value">
           <p aria-label="자동 추출값 대조"><strong>{initialKey === null ? "자동 추출값 미확인" : readKey === null ? "영역 판독값 미확인" :
             initialKey === readKey ? "자동 추출값과 일치" : "자동 추출값과 다름"}</strong>
             {initialValue && <> · 최초 {initialValue}</>}{candidate.raw && <> · 재판독 {candidate.raw}</>}</p>
@@ -326,12 +327,12 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
           <small id={prefix + "-hint"}>{stale ? "검수표 값이 바뀌었습니다. 최신 값과 대조해 영역을 다시 읽으세요."
             : candidate.value && proposed === null ? (target.field === "quantity" ? "1~1,000,000 사이의 정수 수량을 입력하세요." : target.field === "unitPrice" || target.field === "amount" ? "해당 칸의 금액 하나를 원 단위로 입력하세요." : "셀에 들어갈 글자의 길이를 확인하세요.")
             : "원본과 대조한 뒤 이 셀에 반영하세요."}</small>
-        </div>
+        </div>}
       </div>
       {unlinkName && <p className="rcs-unlink-note">{fixedItem ? "발주에 연결된 물품명은 유지됩니다. 원본과 일치하는 값을 확인하세요." : <>반영하면 이 입고 행을 새 물품으로 등록할 수 있습니다. 원장에 있는 ‘{row.name}’의 기록은 그대로 유지됩니다.</>}</p>}
-      <button type="button" className="si-primary" disabled={!editable || reading || proposed === null || stale || (fixedItem && unlinkName)} onClick={apply}>
+      {candidate && <button type="button" className="si-primary" disabled={!editable || reading || proposed === null || stale || (fixedItem && unlinkName)} onClick={apply}>
         {unlinkName && !fixedItem ? "연결 해제 후 표에 반영" : "표에 반영"}
-      </button>
+      </button>}
     </div>}
     </>}
     {!!pendingCells.length && <div className="rcs-pending">
@@ -347,7 +348,7 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
             <td><input aria-label={cellLabel + " 대기값"} value={cell.value} disabled={disabled || !canEdit(line, cell.field) || reading && current}
               onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
               onChange={event => onPendingChange({ ...cell, value: event.target.value })} />
-              {candidateIsStale(cell, line) && <small>검수표 값 변경 · 다시 읽기 필요</small>}
+              {receiptCandidateIsStale(cell, line) && <small>검수표 값 변경 · 다시 읽기 필요</small>}
             </td>
             <td><button type="button" disabled={disabled} onClick={() => {
               cancel(); setEditingTable(null); setInvalidSelection(null);

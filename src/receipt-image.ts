@@ -107,14 +107,24 @@ export async function receiptPage(input: ReceiptInput, number: number, signal: A
   return "numPages" in input ? pending(input.getPage(number), signal) : input;
 }
 
-export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, preview: boolean, signal: AbortSignal, pdfScale = 5, explicitSelection = false): Promise<HTMLCanvasElement> {
+export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, preview: boolean, signal: AbortSignal, pdfScale = 5, explicitSelection = false) {
   check(signal);
   const isPdf = "getViewport" in page;
   const { width, height } = isPdf ? page.getViewport({ scale: 1 }) : page;
   if (![width, height, region.x, region.y, region.width, region.height].every(Number.isFinite) ||
       width * region.width < 1 || height * region.height < 1 || region.x < 0 || region.y < 0 ||
       region.x + region.width > 1.00000001 || region.y + region.height > 1.00000001) throw new Error("쪽 안에서 품목 영역을 다시 선택하세요.");
-  const cropWidth = width * region.width, cropHeight = height * region.height;
+  const selectedPhoto = !isPdf && explicitSelection && (region.x !== 0 || region.y !== 0 || region.width !== 1 || region.height !== 1);
+  let left = region.x * width, top = region.y * height, cropWidth = region.width * width, cropHeight = region.height * height;
+  let sourceRegion: Rectangle = { x: region.x, y: region.y, width: region.width, height: region.height };
+  if (selectedPhoto) {
+    // Only pixels fully enclosed by the selection may be used for a crop.
+    const right = Math.floor((region.x + region.width) * width + 1e-7), bottom = Math.floor((region.y + region.height) * height + 1e-7);
+    left = Math.ceil(left - 1e-7); top = Math.ceil(top - 1e-7);
+    cropWidth = right - left; cropHeight = bottom - top;
+    if (cropWidth < 1 || cropHeight < 1) throw new Error("쪽 안에서 글자 영역을 조금 더 크게 지정하세요.");
+    sourceRegion = { x: left / width, y: top / height, width: cropWidth / width, height: cropHeight / height };
+  }
   const pixels = preview ? 1_200_000 : receiptOCRLimits.renderPixels;
   const edge = preview ? 1400 : 6000;
   const maxScale = isPdf ? pdfScale : 1;
@@ -140,22 +150,32 @@ export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, pr
     } else {
       ctx.fillStyle = "white";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      if (!explicitSelection || region.x === 0 && region.y === 0 && region.width === 1 && region.height === 1) {
-        ctx.drawImage(page, region.x * width, region.y * height, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+      if (!selectedPhoto) {
+        ctx.drawImage(page, left, top, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
       } else {
-        // Materialize the enclosed source pixels before resampling. Canvas
-        // interpolation of a source rectangle may include adjacent pixels.
-        const left = Math.ceil(region.x * width - 1e-7), top = Math.ceil(region.y * height - 1e-7);
-        const right = Math.floor((region.x + region.width) * width + 1e-7), bottom = Math.floor((region.y + region.height) * height + 1e-7);
-        if (right <= left || bottom <= top) throw new Error("쪽 안에서 글자 영역을 조금 더 크게 지정하세요.");
-        const crop = await createImageBitmap(page, left, top, right - left, bottom - top,
-          { resizeWidth: canvas.width, resizeHeight: canvas.height, resizeQuality: "high" });
-        try { check(signal); ctx.drawImage(crop, 0, 0); }
-        finally { crop.close(); }
+        // Draw the upright bitmap just as the full-page preview does. Cropping
+        // an EXIF-oriented ImageBitmap with createImageBitmap can place a
+        // portrait camera selection on a different part of the stored JPEG.
+        if (cropWidth === canvas.width && cropHeight === canvas.height) {
+          ctx.drawImage(page, -left, -top);
+        } else {
+          // Isolate original pixels before downsampling so the resampling
+          // filter cannot blend in a neighboring field.
+          const crop = document.createElement("canvas");
+          crop.width = cropWidth;
+          crop.height = cropHeight;
+          try {
+            const cropContext = crop.getContext("2d");
+            if (!cropContext) throw friendly();
+            cropContext.drawImage(page, -left, -top);
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(crop, 0, 0, canvas.width, canvas.height);
+          } finally { crop.width = crop.height = 0; }
+        }
       }
     }
     check(signal);
-    return canvas;
+    return { canvas, sourceRegion };
   } catch (error) {
     canvas.width = canvas.height = 0;
     throw error;
@@ -214,13 +234,13 @@ async function previewPage(file: File, page: number, region: Rectangle, signal: 
   try {
     const { input, pages } = await pending(shared.source, signal);
     const source = await receiptPage(input, page, signal);
-    return { canvas: await renderReceiptPage(source, region, true, signal, undefined, region !== wholePage), pageCount: pages };
+    return { ...await renderReceiptPage(source, region, true, signal, undefined, region !== wholePage), pageCount: pages };
   } finally {
     releasePreview(file, shared);
   }
 }
 
-export function renderReceiptPreview(file: File, page: number, signal?: AbortSignal, region: Rectangle = wholePage): Promise<{ canvas: HTMLCanvasElement; pageCount: number }> {
+export function renderReceiptPreview(file: File, page: number, signal?: AbortSignal, region: Rectangle = wholePage) {
   return receiptDeadline(signal, lifetime => previewPage(file, page, region, lifetime));
 }
 

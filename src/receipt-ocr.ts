@@ -291,12 +291,12 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
       const recognizePage = async (page: ReceiptPage, pageNumber: number) => {
         let bounds: typeof wholePage | undefined = region;
         if (!bounds) {
-          const sample = await renderReceiptPage(page, wholePage, true, lifetime);
+          const { canvas: sample } = await renderReceiptPage(page, wholePage, true, lifetime);
           try { bounds = findReceiptContent(sample); }
           finally { sample.width = sample.height = 0; }
         }
         // Render a single PDF field at the worker's 200 dpi to retain legible strokes.
-        const canvas = await renderReceiptPage(page, bounds, false, lifetime, purpose === "cell" ? 200 / 72 : undefined, !!region);
+        const { canvas, sourceRegion } = await renderReceiptPage(page, bounds, false, lifetime, purpose === "cell" ? 200 / 72 : undefined, !!region);
         let rectified: HTMLCanvasElement | null = null;
         let primary = canvas;
         try {
@@ -362,7 +362,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             await worker.rereadNumberedTitles(best.pixels, best.reading, original);
           }
           await worker.rereadDescriptions(best.pixels, best.reading);
-          best.reading.sourceFrame = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+          best.reading.sourceFrame = sourceRegion;
           if (rectified && best.pixels !== canvas) best.reading.perspective = receiptPaperPerspective(rectified);
           return best.reading;
         } finally {
