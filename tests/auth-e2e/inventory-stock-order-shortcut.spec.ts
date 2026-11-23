@@ -170,7 +170,14 @@ test("two off-template purchases print as one original requisition after an orde
   await expect(page.locator("body > :not(.si-request-print):visible")).toHaveCount(0);
   await expect(printSheet.locator("tbody tr")).toHaveCount(2);
   await expect(printSheet.locator("tfoot")).toContainText("8,000 원");
-  expect((await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }))).getPageCount()).toBe(1);
+  const pdf = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }));
+  expect(pdf.getPageCount()).toBe(1);
+  const sheet = pdf.getPage(0).getSize();
+  expect(sheet.width).toBeCloseTo(842, 0);
+  expect(sheet.height).toBeCloseTo(595, 0);
+  await page.emulateMedia({ media: "screen" });
+  await expect(printSheet).toHaveCount(0);
+  await expect(original.getByRole("table", { name: "2개 품목 · 금액 단위 원" })).toBeVisible();
   expect(api.unexpected()).toEqual([]);
 });
 
