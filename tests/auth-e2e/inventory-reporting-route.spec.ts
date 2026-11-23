@@ -48,7 +48,15 @@ for (const [device, width] of [["desktop", 1440], ["mobile", 390]] as const) tes
       state.transactions.push({ entity: "movement", record, voided: false });
     }
     await openInventoryReview(page);
-    const trend = page.getByRole("region", { name: "최근 14일 입출고" });
+    const openTrend = page.getByRole("button", { name: "입출고 추이", exact: true });
+    await openTrend.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(openTrend).toBeFocused();
+    await openTrend.click();
+    const trend = page.getByRole("dialog");
     await trend.getByText("날짜별 건수", { exact: true }).click();
     const days = trend.getByRole("table").locator("tbody tr");
     await expect(days).toHaveCount(14);

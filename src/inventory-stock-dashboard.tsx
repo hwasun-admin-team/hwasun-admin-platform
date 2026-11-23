@@ -42,8 +42,6 @@ function stockOverview(rows: StockItem[]) {
 
 type DashboardProps = {
   rows: StockItem[];
-  transactions: InventoryTransaction[];
-  onViewHistory: (from: string, to: string) => void;
   selected: StockScope | null;
   onMetric: (scope: Metric) => void;
   showLocations: boolean;
@@ -51,7 +49,7 @@ type DashboardProps = {
   onLocation: (name: string) => void;
 };
 
-export function StockDashboard({ rows, transactions, onViewHistory, selected, onMetric, showLocations, onCloseLocations, onLocation }: DashboardProps) {
+export function StockDashboard({ rows, selected, onMetric, showLocations, onCloseLocations, onLocation }: DashboardProps) {
   const { counts, locations } = useMemo(() => stockOverview(rows), [rows]);
   return <>
     <div className="si-stock-metrics" role="group" aria-label="재고 요약 · 사용 중인 물품 기준">
@@ -61,7 +59,6 @@ export function StockDashboard({ rows, transactions, onViewHistory, selected, on
         <strong>{counts[key].toLocaleString("ko-KR")}<small>종</small></strong>
       </button>)}
     </div>
-    <StockActivity transactions={transactions} onViewHistory={onViewHistory} />
     {showLocations && <InventoryDialog title="보관 위치별 재고 요약" onClose={onCloseLocations}>
       <p className="si-help">사용 중인 물품을 위치별로 집계합니다. 잔량 부족은 수량이 있지만 최소 재고에 못 미치는 품목입니다.</p>
       {locations.length > 0 ? <div className="si-table-wrap si-stock-location-summary"><table>
@@ -75,13 +72,17 @@ export function StockDashboard({ rows, transactions, onViewHistory, selected, on
   </>;
 }
 
-function StockActivity({ transactions, onViewHistory }: Pick<DashboardProps, "transactions" | "onViewHistory">) {
+export function StockActivityDialog({ transactions, onViewHistory, onClose }: {
+  transactions: InventoryTransaction[];
+  onViewHistory: (from: string, to: string) => void;
+  onClose: () => void;
+}) {
   const today = seoulToday();
   const { days, totals, peak } = useMemo(() => inventoryActivityTrend(transactions, today), [transactions, today]);
   const from = days[0].date;
-  return <section className="si-stock-activity" aria-labelledby="si-stock-activity-title">
+  return <InventoryDialog title="최근 14일 입출고" onClose={onClose}><div className="si-stock-activity">
     <header>
-      <h3 id="si-stock-activity-title">최근 14일 입출고</h3>
+      <strong><time dateTime={from}>{from}</time> ~ <time dateTime={today}>{today}</time></strong>
       <button type="button" onClick={() => onViewHistory(from, today)}>기간 전표 보기</button>
       <p>프로젝트 전체 · 전표 처리일 기준 · 취소 제외</p>
     </header>
@@ -116,5 +117,5 @@ function StockActivity({ transactions, onViewHistory }: Pick<DashboardProps, "tr
         </tr>)}</tbody>
       </table>
     </details>
-  </section>;
+  </div></InventoryDialog>;
 }

@@ -1,9 +1,4 @@
 .smart-inventory .si-stock-activity {
-  margin: 0 0 16px;
-  padding: 14px 16px 6px;
-  border: 1px solid var(--si-line);
-  border-radius: 8px;
-  background: white;
   font-variant-numeric: tabular-nums;
 }
 .smart-inventory .si-stock-activity header {
@@ -20,7 +15,7 @@
   flex-wrap: wrap;
   gap: 8px 20px;
 }
-.smart-inventory .si-stock-activity h3 { margin: 0; font-size: 1rem; }
+.smart-inventory .si-stock-activity header time { white-space: nowrap; }
 .smart-inventory .si-stock-activity header p,
 .smart-inventory .si-activity-empty { margin: 3px 0 0; color: var(--si-muted); font-size: .875rem; }
 .smart-inventory .si-stock-activity header button { padding: 6px 10px; min-height: 36px; font-size: .875rem; }
@@ -58,6 +53,5 @@
 .smart-inventory .si-activity-days th:first-child { text-align: left; }
 .smart-inventory .si-activity-days th button { padding: 3px 0; min-height: 32px; background: none; border: none; color: var(--si-green); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
 @media (max-width: 600px) {
-  .smart-inventory .si-stock-activity { padding: 12px 10px 4px; }
   .smart-inventory .si-activity-chart { flex-basis: 100%; max-width: none; }
 }
