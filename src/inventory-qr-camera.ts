@@ -30,7 +30,9 @@ export type InventoryQrCameraOptions = {
 
 type Session = {
   video: HTMLVideoElement;
-  onDecoded: (value: string) => void;
+  onDecoded: (value: string) => void | Promise<void>;
+  continuous: boolean;
+  lastCode: string;
   onStatus?: (status: InventoryQrCameraStatus) => void;
   cancelled: Promise<null>;
   cancel(): void;
@@ -41,7 +43,6 @@ type Session = {
   timer: ReturnType<typeof setTimeout> | null;
   startupTimer: ReturnType<typeof setTimeout> | null;
   cleanup: (() => void)[];
-  accepted: boolean;
   missedFrames: number;
 };
 
@@ -85,11 +86,8 @@ function cameraError(error: unknown): InventoryQrCameraError {
   return new InventoryQrCameraError("video", "카메라를 시작하지 못했습니다. 연결과 권한을 확인한 뒤 다시 스캔하거나 QR·바코드 내용을 직접 입력해 주세요.");
 }
 
-/**
- * One explicitly started scan accepts one code, then releases the camera.
- * Each wizard stage/rescan must call start again. Decoded text is a lookup value,
- * never an authorization grant; the caller must verify its project and type.
- */
+/** Dispatch scans release the camera after one label. Physical inventory sessions
+ * can keep it open until the operator pauses, closes, or leaves the scanner. */
 export class InventoryQrCamera {
   private session: Session | null = null;
   private disposed = false;
@@ -97,12 +95,20 @@ export class InventoryQrCamera {
   constructor(private readonly options: InventoryQrCameraOptions = {}) {}
   get status(): InventoryQrCameraStatus { return { ...this.value }; }
 
-  async start(video: HTMLVideoElement, onDecoded: (value: string) => void, onStatus?: (status: InventoryQrCameraStatus) => void): Promise<void> {
+  start(video: HTMLVideoElement, onDecoded: (value: string) => void, onStatus?: Session["onStatus"]) {
+    return this.open(video, onDecoded, onStatus, false);
+  }
+
+  startContinuous(video: HTMLVideoElement, onDecoded: (value: string) => Promise<void>, onStatus?: Session["onStatus"]) {
+    return this.open(video, onDecoded, onStatus, true);
+  }
+
+  private async open(video: HTMLVideoElement, onDecoded: Session["onDecoded"], onStatus: Session["onStatus"], continuous: boolean): Promise<void> {
     this.stop();
     if (this.disposed) throw new InventoryQrCameraError("disposed", "닫힌 카메라입니다. 스캔 화면을 다시 열어 주세요.");
     let cancel!: () => void;
     const cancelled = new Promise<null>(resolve => { cancel = () => resolve(null); });
-    const session: Session = { video, onDecoded, onStatus, cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], accepted: false, missedFrames: 0 };
+    const session: Session = { video, onDecoded, onStatus, continuous, lastCode: "", cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], missedFrames: 0 };
     this.session = session;
     this.notify(session, { phase: "starting", message: "카메라 권한과 연결을 확인합니다." });
     try {
@@ -221,14 +227,25 @@ export class InventoryQrCamera {
         context.drawImage(video, 0, 0, width, height);
         const value = await decoder.decode(canvas);
         if (!this.current(session)) return;
-        if (typeof value === "string" && value.trim() && value.length <= 8192 && !session.accepted) {
-          session.accepted = true;
-          this.finish(session, { phase: "idle", message: "코드를 확인하고 카메라를 껐습니다." });
-          try { session.onDecoded(value.trim()); }
-          catch { this.notify(session, { phase: "error", code: "decode", message: "코드 확인 결과를 처리하지 못했습니다. 다시 스캔해 주세요." }); }
-          return;
+        const code = typeof value === "string" && value.length <= 8192 ? value.trim() : "";
+        if (code) {
+          if (!session.continuous) {
+            this.finish(session, { phase: "idle", message: "코드를 확인하고 카메라를 껐습니다." });
+            try { await session.onDecoded(code); }
+            catch { this.notify(session, { phase: "error", code: "decode", message: "코드 확인 결과를 처리하지 못했습니다. 다시 스캔해 주세요." }); }
+            return;
+          }
+          session.missedFrames = 0;
+          if (code !== session.lastCode) {
+            session.lastCode = code;
+            await session.onDecoded(code);
+          }
+        } else {
+          // A label may briefly blur. Re-arm the same label after three
+          // consecutive misses, or immediately when a different label appears.
+          if (rotate) session.lastCode = "";
+          session.missedFrames = rotate ? 0 : session.missedFrames + 1;
         }
-        session.missedFrames = rotate ? 0 : session.missedFrames + 1;
       }
       if (this.current(session)) {
         const delay = Math.max(200, Math.min(1000, this.options.frameDelayMs ?? 250));

@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { InventoryOptions } from "./operations-inventory";
 import type { OpsItem, OpsMovement, OpsRecord, OpsScope, OpsWorkspacePort, ReceiptOCRProgress } from "./operations-types";
 import type { InventoryCatalogCommand, InventoryCommand, InventoryReceipt, InventoryRecipient, InventoryResolve, InventorySnapshot, InventoryTransaction } from "./smart-inventory-types";
-import { inventoryKnownAmount, encodeInventoryItemQR, parseInventoryQR } from "./smart-inventory-model";
+import { encodeInventoryItemQR, parseInventoryQR } from "./smart-inventory-model";
 import type { InventoryCodeResolve, InventoryItemLabel, InventoryLabelKind } from "./inventory-field-types";
 import { parseInventoryCode, parseInventoryScan, findInventoryDraftCode } from "./inventory-field-model";
 import { InventoryFieldPanel, QuickInventoryPanel, ProductLabelOption, initialInventoryFieldUI, emptyInventoryLabel, inspectionDate, type InventoryFieldUI, type QuickInventoryLine } from "./inventory-field-workspace";
@@ -43,6 +43,7 @@ import { canCorrectJournalLine, draftJournalCorrection, inspectCorrection, Journ
 import { filterInventoryJournal, inventoryJournal, journalCsvRows, journalDates, journalKinds, type JournalPeriod } from "./inventory-journal";
 import { downloadInventoryCsv } from "./inventory-csv";
 import "./inventory-issue-history.css";
+import "./inventory-dispatch.css";
 import { InventoryDialog } from "./inventory-dialog";
 import { EvidencePhotoCamera, usesNativePhotoCamera } from "./evidence-photo-camera";
 import { InventoryWorkbenchHome } from "./inventory-workbench-home";
@@ -304,7 +305,7 @@ export class SmartInventoryWorkspace {
     if (!this.focusScanOnOpen || !element) return;
     this.focusScanOnOpen = false;
     element.focus({ preventScroll: true });
-    element.scrollIntoView({ block: "center" });
+    (element.closest(".si-dispatch") ?? element).scrollIntoView({ block: "start" });
   }
   private synchronize(resume = false) {
     const scope = this.options.scope(), nextKey = scopeKey(scope);
@@ -1347,7 +1348,7 @@ export class SmartInventoryWorkspace {
         } else this.ui.message = this.ui.tab === "orders" ? "공동 원장에 발주를 저장했습니다." : "추가 주문 의견을 저장했습니다.";
       }
       if (command.type === "saveStockExpiry") this.ui.message = command.expiresOn ? "소비기한을 저장했습니다." : "소비기한을 해제했습니다.";
-      if (command.type === "quarterAudit") this.ui.message = "분기 검수 결과를 저장했습니다.";
+      if (command.type === "quarterAudit") this.ui.message = "재고 검수 결과를 저장했습니다.";
       if (command.type === "moveItems") this.ui.message = command.items.length + "종의 물품을 이동했습니다.";
       if (command.type === "moveCategoryGroup") this.ui.message = "상위 분류 변경을 저장했습니다.";
       if (command.type === "createGroup") this.ui.message = command.kind === "location" ? "보관 위치를 추가했습니다." : "분류를 추가했습니다.";
@@ -1674,15 +1675,13 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
     if (ready && d.tab === "stock") w.revealStockEntry();
   }, [w, ready, d.tab]);
   const status = s.live === "live" ? "실시간 연결" : s.live === "polling" ? "자동 새로고침" : s.live === "connecting" ? "연결 확인 중" : "공동 원장";
-  const notice = d.message || (d.tab === "home" && s.message === "현재 프로젝트의 물품 원장을 확인했습니다." ? "" : s.message);
+  const notice = d.message || s.message;
   const workflow = <div className="si-workflow-bar"><button id="oi-new-purchase" className="si-primary" disabled={locked || !w.canWrite()} onClick={() => w.tab("receive")}>＋ 증빙·표로 입고 등록</button><button id="oi-new-item" disabled={locked || !w.canWrite()} onClick={() => w.newItem()}>물품 등록</button><button id="oi-new-movement" disabled={locked || !w.canWrite()} onClick={() => w.newMovement()}>반납·재고 정정</button><button id="oi-export" disabled={locked} onClick={() => w.exportCSV()}>입고 내역 Excel CSV</button></div>;
   return <div className="si-app">
     <header className="si-header"><div><h1>물품관리</h1></div><div className="si-header-actions"><span className="si-live" data-live={s.live}>{status}</span>{ready && <InventoryFlowMap key={snapshot?.actorId + ":" + snapshot?.projectId} active={d.tab} onSelect={tab => w.tab(tab)} />}<button type="button" id="oi-refresh" onClick={() => void w.refresh()} disabled={s.busy || d.localBusy}>공동 원장 새로고침</button></div></header>
     {!ready ? <section className="si-gate" aria-busy={s.busy}><span className="si-gate-icon" aria-hidden="true">↻</span><h2>{s.phase === "denied" ? "물품 접근 권한을 확인해 주세요" : s.phase === "loading" ? "공동 재고를 확인하고 있습니다" : s.phase === "unavailable" ? "공동 재고를 불러오지 못했습니다" : "로그인 후 공동 재고를 확인합니다"}</h2><p role="status">{s.message}</p><p>계정과 프로젝트를 확인하는 동안 재고·수령인·작성 중인 내용을 화면에서 닫습니다.</p>{s.pendingRequestId ? <button className="si-primary" onClick={() => void w.retry()} disabled={s.busy}>같은 요청 결과 다시 확인</button> : <button onClick={() => void w.refresh()} disabled={s.busy}>접근·기록 다시 확인</button>}</section> : snapshot && <div className="si-desk-layout">
       <InventoryWorkspaceTabs active={d.tab} onSelect={tab => w.tab(tab)} />
       <div className="si-work-area">
-        {(d.tab === "items" || d.tab === "history") && <Summary key={snapshot.actorId + ":" + snapshot.projectId + ":" + w.canWrite()} w={w} snapshot={snapshot} />}
-        {(d.tab === "items" || d.tab === "history") && workflow}
         {notice && (d.tab !== "receive" || d.error || d.intakeStage !== "upload" && d.message) && <p id="si-notice" role="status" className={"si-notice " + (d.error ? "si-error" : "")}>{notice}</p>}
         {d.localBusy && <p className="si-progress" role="status">{d.progress || "처리 결과를 확인합니다."}</p>}
         {s.pendingRequestId && <section className="si-pending"><h2>저장 결과를 다시 확인해야 합니다</h2><p>입력을 바꾸거나 새 요청을 보내지 않고 원래 요청으로 확인합니다.</p><button className="si-primary" disabled={s.busy} onClick={() => void w.retry()}>같은 요청 결과 다시 확인</button></section>}
@@ -1720,6 +1719,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
               d.suggestedOrderId = d.receivingOrder?.orderId; w.tab("receive");
               w.say("증빙 파일을 올려 검수하고 발주 연결에서 해당 발주를 선택하세요.");
             }} onSubmit={delivery => { if (d.receivingOrder) void w.receiveOrder(d.receivingOrder, delivery); }} />}
+          {d.tab === "orders" && <ShortageOrders key={snapshot.actorId + ":" + snapshot.projectId} w={w} snapshot={snapshot} />}
           {d.tab === "orders" && <SavedRackLabels w={w} labels={d.savedLabels} caption="방금 입고한 물품" />}
           {d.tab === "items" && <ItemsPanel w={w} s={snapshot} />}
           {d.tab === "receive" && <ReceivePanel key={snapshot.actorId + ":" + snapshot.projectId} w={w} s={snapshot}
@@ -1734,32 +1734,25 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             <MovementEditor w={w} s={snapshot} />
             {(d.error || ["invalid", "conflict", "rejected"].includes(s.mutationOutcome ?? "")) && <p role="alert">{d.message || s.message}</p>}
           </InventoryDialog>}
-          {d.tab === "quarterly" && <InventoryQuarterlyWorkspace key={snapshot.actorId + ":" + snapshot.projectId + ":" + w.canWrite()}
+          {d.tab === "quarterly" && <InventoryQuarterlyWorkspace key={[snapshot.actorId, snapshot.projectId, w.canWrite(), snapshot.auditPolicy?.manualApproval].join(":")}
             snapshot={snapshot} canWrite={w.canWrite()} busy={locked} onRefresh={() => w.refresh()}
             onConfirm={command => w.saveCatalogChange(command, snapshot)} />}
+          {(d.tab === "items" || d.tab === "history") && workflow}
         </section>
       </div>
     </div>}
   </div>;
 }
-function Summary({ w, snapshot: s }: { w: SmartInventoryWorkspace; snapshot: InventorySnapshot }) {
-  const [showShortages, setShowShortages] = useState(false);
-  const low = useMemo(() => inventoryStockRows(s).filter(({ item, stock }) =>
-    item.data.active && (stock === 0 || stock < item.data.minimumQuantity)).length, [s]);
-  const incoming = s.transactions.filter(t => t.entity === "purchase" && !t.voided).length, issues = s.transactions.filter(t => t.entity === "movement" && !t.voided && t.record.data.kind === "issue").length;
-  const amount = inventoryKnownAmount(s);
-  return <>
-    <div className="si-stats">
-      <article><span>등록 물품</span><strong>{s.operations.items.length}<small>종</small></strong></article>
-      <button type="button" id="si-shortage-toggle" data-alert={low > 0} aria-expanded={showShortages} aria-controls="si-shortage-panel"
-        onClick={() => setShowShortages(!showShortages)}><span>품절·최소 재고 미만</span><strong>{low}<small>종</small></strong></button>
-      <article><span>확정 입고</span><strong>{incoming}<small>건</small></strong></article>
-      <article><span>배부 완료</span><strong>{issues}<small>건</small></strong></article>
-    </div>
-    <p className="si-amount">확인된 입고 금액 <b>{money(amount.amount)}</b>{amount.unknownLines > 0 && <span> · 단가 미기재 {amount.unknownLines}행은 금액에서 제외</span>}</p>
-    <div id="si-shortage-panel" hidden={!showShortages}>{showShortages && <InventoryShortageWorkspace snapshot={s} onOrder={id => { if (w.canWrite() && !w.locked()) w.tab("orders", id); }}
-      canWrite={w.canWrite()} busy={w.locked()} onConfirm={command => w.saveCatalogChange(command, s)} onRestock={id => w.restockItem(id)} />}</div>
-  </>;
+function ShortageOrders({ w, snapshot }: { w: SmartInventoryWorkspace; snapshot: InventorySnapshot }) {
+  const [open, setOpen] = useState(false);
+  return <details className="si-shortage-orders" open={open}
+    onToggle={event => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
+    <summary>부족 재고와 추가 주문</summary>
+    {open && <InventoryShortageWorkspace snapshot={snapshot}
+      onOrder={id => { if (w.canWrite() && !w.locked()) w.tab("orders", id); }}
+      canWrite={w.canWrite()} busy={w.locked()}
+      onConfirm={command => w.saveCatalogChange(command, snapshot)} onRestock={id => w.restockItem(id)} />}
+  </details>;
 }
 function LabelDownloads({ w, count, caption, source, print }: {
   w: SmartInventoryWorkspace; count: number; caption: string; source: "selected" | "receipt";
@@ -1775,13 +1768,6 @@ function LabelDownloads({ w, count, caption, source, print }: {
       <button type="button" id={"si-" + source + "-product-pdf"} disabled={disabled}
         onClick={() => print("product")}>제품 부착용 PDF만 받기</button>
     </div>
-    {source === "selected" && <div className="si-blank-labels">
-      <span>빈 양식 PDF</span>
-      <button type="button" id="si-empty-rack-pdf" disabled={w.locked()}
-        onClick={() => void w.printLabels([], { layout: "rack", blankTemplate: true })}>스피드랙 요약표 빈 양식</button>
-      <button type="button" id="si-empty-product-pdf" disabled={w.locked()}
-        onClick={() => void w.printLabels([], { layout: "product", blankTemplate: true })}>제품 부착용 빈 양식 ({productLabelsPerPage}칸)</button>
-    </div>}
   </section>;
 }
 
@@ -1793,6 +1779,7 @@ function SavedRackLabels({ w, labels, caption }: { w: SmartInventoryWorkspace; l
 function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
   const d = w.ui;
   const [showDetails, setShowDetails] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [reviewLabels, setReviewLabels] = useState(false);
   const columns = inventorySheetColumns(showDetails);
   const rows = useMemo(() => inventoryStockRows(s), [s]);
@@ -1833,19 +1820,14 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
   }
   return <>
     <div className="si-panel-heading"><div><h2>{inventoryTabNames.items}</h2></div><div className="si-actions">
-      <button type="button" id="si-inspect-open" disabled={locked || !w.canWrite()} onClick={() => w.openFieldPanel("inspect")}>재고검수</button>
+      <button type="button" id="si-inspect-open" disabled={locked || !w.canWrite()} onClick={() => w.openFieldPanel("inspect")}>간편 실물 확인</button>
       <button type="button" id="si-label-open" disabled={locked || !w.canWrite()} onClick={() => w.openFieldPanel("label")}>라벨 추가/수정</button>
     </div></div>
-    {showDialog && !d.item && d.field.panel && <InventoryDialog title={d.field.panel === "inspect" ? "재고검수" : "라벨 추가/수정"} wide
+    {showDialog && !d.item && d.field.panel && <InventoryDialog title={d.field.panel === "inspect" ? "간편 실물 확인" : "라벨 추가/수정"} wide
       closeDisabled={locked} onClose={() => w.closeFieldPanel()}>
       <InventoryFieldPanel workspace={w} />
       {feedback && <p role="status" className={"si-notice" + (d.error ? " si-error" : "")}>{feedback}</p>}
     </InventoryDialog>}
-    <ol className="si-label-steps" aria-label="라벨 출력 흐름">
-      <li><button type="button" onClick={() => document.getElementById("oi-search")?.focus()}><b aria-hidden="true">1</b>물품 선택</button></li>
-      <li><button type="button" aria-haspopup="dialog" disabled={!selected.length || locked} onClick={() => setReviewLabels(true)}><b aria-hidden="true">2</b>출력 대상 확인 <span>{selected.length}종</span></button></li>
-      <li><button type="button" disabled={!selected.length || locked} onClick={() => w.manualLabels()}><b aria-hidden="true">3</b>PDF 받기</button></li>
-    </ol>
     {showDialog && !d.item && !d.field.panel && reviewLabels && <InventoryDialog title="라벨 출력 대상 확인" wide
       closeDisabled={locked} onClose={() => {
         setReviewLabels(false);
@@ -1864,36 +1846,72 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
       {feedback && <p role="status" className={"si-notice" + (d.error ? " si-error" : "")}>{feedback}</p>}
     </InventoryDialog>}
     <SavedRackLabels w={w} labels={d.savedLabels} caption="방금 입고한 물품" />
-    <div className="si-filters"><Field label="물품 찾기"><input id="oi-search" type="search" placeholder="물품명·고유번호·규격·보관 위치" value={d.search} onChange={e => w.change(x => { x.search = e.target.value; })} /></Field><Field label="분류"><select value={d.category} onChange={e => w.change(x => { x.category = e.target.value; })}><option value="">전체 분류</option>{categories.map(category => <option key={category}>{category}</option>)}</select></Field><Field label="정렬"><select value={d.order} onChange={e => w.change(x => { x.order = e.target.value as UIState["order"]; })}><option value="registered">등록순</option><option value="name-asc">가나다순</option><option value="name-desc">가나다 역순</option><option value="updated-new">수정일 최신순</option><option value="updated-old">수정일 오래된순</option><option value="status">상태순</option></select></Field><label className="si-check"><input type="checkbox" checked={d.showInactive} onChange={e => w.change(x => { x.showInactive = e.target.checked; })} />보관 이력 포함</label></div>
-    <div className="si-label-selection">
-      <button type="button" disabled={locked || !items.length || !allVisibleSelected && tooMany}
-        onClick={selectVisible}>{allVisibleSelected ? "검색 결과 선택 해제" : "검색 결과 모두 선택"}</button>
-      <span role="status">{tooMany ? "한 번에 " + maxInventoryPrintItems + "종까지 출력합니다. 검색 범위를 좁혀 주세요." : "검색 결과 " + items.length + "종 중 " + (items.length - additional) + "종 선택"}</span>
+    <div className="si-label-search">
+      <Field label="물품 찾기"><input id="oi-search" type="search" placeholder="물품명·고유번호·규격·보관 위치"
+        value={d.search} onChange={e => w.change(state => { state.search = e.target.value; })} /></Field>
+      <button type="button" aria-expanded={filtersOpen} aria-controls="si-label-filter-options" onClick={() => setFiltersOpen(!filtersOpen)}>
+        필터·정렬{(d.category || d.showInactive || d.order !== "registered") && " · 적용 중"}
+      </button>
     </div>
-    <div className="si-sheet-options"><small>금액은 현재 재고 수량에 최근 확인한 입고 단가를 곱한 값입니다.</small>
-      <InventorySheetColumnToggle expanded={showDetails} onChange={setShowDetails} id="si-items-columns" /></div>
-    <div className="si-table-wrap" role="region" aria-label={inventoryTabNames.items + " 표"} tabIndex={0}>
-      <table className="si-stock-sheet"><caption>재고·물품 {items.length}종</caption><thead><tr>
-        <StockSheetHeadings columns={columns} /><th scope="col">라벨 선택</th><th scope="col">마지막 검수일</th><th scope="col">상태·수정</th>
+    <div id="si-label-filter-options" className="si-label-filters" hidden={!filtersOpen}>
+      <Field label="분류"><select value={d.category} onChange={e => w.change(state => { state.category = e.target.value; })}>
+        <option value="">전체 분류</option>{categories.map(category => <option key={category}>{category}</option>)}
+      </select></Field>
+      <Field label="정렬"><select value={d.order} onChange={e => w.change(state => { state.order = e.target.value as UIState["order"]; })}>
+        <option value="registered">등록순</option><option value="name-asc">가나다순</option><option value="name-desc">가나다 역순</option>
+        <option value="updated-new">수정일 최신순</option><option value="updated-old">수정일 오래된순</option><option value="status">상태순</option>
+      </select></Field>
+      <label className="si-check"><input type="checkbox" checked={d.showInactive}
+        onChange={e => w.change(state => { state.showInactive = e.target.checked; })} />보관 이력 포함</label>
+    </div>
+    <div className="si-label-selection">
+      <div className="si-label-selection-tools">
+        <button type="button" disabled={locked || !items.length || !allVisibleSelected && tooMany}
+          onClick={selectVisible}>{allVisibleSelected ? "검색 결과 선택 해제" : "검색 결과 모두 선택"}</button>
+        <InventorySheetColumnToggle expanded={showDetails} onChange={setShowDetails} id="si-items-columns" />
+      </div>
+      <button type="button" className="si-primary si-label-review-action" aria-haspopup="dialog"
+        disabled={!selected.length || locked} onClick={() => setReviewLabels(true)}>
+        출력 대상 확인 <span>{selected.length}종</span>
+      </button>
+    </div>
+    {tooMany && <p role="status" className="si-help">한 번에 {maxInventoryPrintItems}종까지 출력합니다. 검색 범위를 좁혀 주세요.</p>}
+    <div className="si-table-wrap si-label-catalog" data-expanded={showDetails} role="region" aria-label={inventoryTabNames.items + " 표"} tabIndex={0}>
+      <table className="si-stock-sheet"><caption>검색 결과 {items.length}종</caption><thead><tr>
+        <th scope="col" className="si-label-choice">선택</th><StockSheetHeadings columns={columns} />
+        <th scope="col" className="si-label-inspection">마지막 검수일</th><th scope="col" className="si-label-record">상태·수정</th>
       </tr></thead><tbody>{items.map(row => {
         const { item, stock } = row, { data } = item;
         const low = data.active && stock < data.minimumQuantity;
-        return <tr key={item.id}>
-          <StockSheetCells row={row} columns={columns} nameNote={data.kind === "loan" ? "대여품" : "소모품"}
+        const checked = d.labels.has(item.id);
+        const disabled = locked || !checked && selected.length >= maxInventoryPrintItems;
+        const checkboxId = "si-print-item-" + item.id;
+        return <tr key={item.id} data-selected={checked}>
+          <td className="si-label-choice"><label><input id={checkboxId} type="checkbox" aria-label={row.displayName + " 라벨 선택"}
+            checked={checked} disabled={disabled} onChange={e => selectItem(item.id, e.target.checked)} /></label></td>
+          <StockSheetCells row={row} columns={columns} nameContent={<label htmlFor={checkboxId} className="si-label-item-name">{row.displayName}
+              <small>{data.kind === "loan" ? "대여품" : "소모품"}{data.spec && <span className="si-label-mobile-spec"> · {data.spec}</span>}</small>
+            </label>}
             quantity={<div className="si-item-stock"><strong className={low ? "si-stock-low" : ""}>{stock.toLocaleString("ko-KR")} {data.unit}</strong>
               <small>최소 {data.minimumQuantity}{data.kind === "loan" ? " · 미반납 " + itemLoanBalance(s.operations, item.id) : ""}</small></div>} />
-          <td><input type="checkbox" aria-label={row.displayName + " 라벨 선택"} checked={d.labels.has(item.id)}
-            disabled={locked || !d.labels.has(item.id) && selected.length >= maxInventoryPrintItems}
-            onChange={e => selectItem(item.id, e.target.checked)} /></td>
-          <td className="si-inspection-date">{inspectionDate(row.lastCheckedAt)}</td>
-          <td><span className={"si-badge " + (!data.active ? "si-muted" : low ? "si-warning" : "")}>{!data.active ? "보관 이력" : low ? "재고 부족" : "사용"}</span>
+          <td className="si-inspection-date si-label-inspection">{inspectionDate(row.lastCheckedAt)}</td>
+          <td className="si-label-record"><span className={"si-badge " + (!data.active ? "si-muted" : low ? "si-warning" : "")}>{!data.active ? "보관 이력" : low ? "재고 부족" : "사용"}</span>
             <button disabled={w.locked() || !w.canWrite()} onClick={() => w.newItem(item)}>수정</button></td>
         </tr>;
       })}{!items.length && <tr><td colSpan={columns.length + 3}><div className="si-empty"><strong>조건에 맞는 물품이 없습니다.</strong>
-        <p>실제 구매 증빙을 확인해 첫 입고를 등록하세요.</p><button className="si-primary" disabled={w.locked() || !w.canWrite()} onClick={() => w.tab("receive")}>입고 검수 시작</button>
+        {query || d.category ? <button type="button" onClick={() => w.change(state => { state.search = ""; state.category = ""; })}>검색 조건 지우기</button>
+          : <button type="button" disabled={w.locked() || !w.canWrite()} onClick={() => w.tab("receive")}>재고 등록 열기</button>}
       </div></td></tr>}</tbody></table>
     </div>
-    {!reviewLabels && downloads}
+    <details className="si-label-templates">
+      <summary>빈 양식 PDF</summary>
+      <div className="si-actions">
+        <button type="button" id="si-empty-rack-pdf" disabled={w.locked()}
+          onClick={() => void w.printLabels([], { layout: "rack", blankTemplate: true })}>스피드랙 요약표 빈 양식</button>
+        <button type="button" id="si-empty-product-pdf" disabled={w.locked()}
+          onClick={() => void w.printLabels([], { layout: "product", blankTemplate: true })}>제품 부착용 빈 양식 ({productLabelsPerPage}칸)</button>
+      </div>
+    </details>
   </>;
 }
 function InventoryItemDialog({ w }: { w: SmartInventoryWorkspace }) {
@@ -2444,24 +2462,39 @@ function LedgerSteps({ label, steps, current }: { label: string; steps: string[]
 function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
   const permission = w.canDispatch(), d = permission ? w.ui.scan : newScan(), locked = w.locked();
   const scanEntry = useRef<HTMLHeadingElement>(null);
+  const alignedScanner = useRef(false);
   const manualInput = useRef<HTMLInputElement>(null);
-  const [manualStage, setManualStage] = useState<ScanState["stage"] | null>(null);
+  const [manual, setManual] = useState(false);
   const [utility, setUtility] = useState<"recipient" | "shortcut" | null>(null);
   const resumeAfterUtility = useRef(false);
-  const manual = manualStage === d.stage || d.cameraFailed;
   useEffect(() => {
     const previous = document.title;
     document.title = "물품 QR 배부 · 화순장애인평생교육원";
+    const tab = document.getElementById("si-tab-scan");
+    const strip = tab?.closest<HTMLElement>(".si-tabs");
+    if (tab && strip && strip.scrollWidth > strip.clientWidth) {
+      strip.scrollLeft += tab.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - tab.offsetWidth) / 2;
+    }
     w.focusScanEntry(scanEntry.current);
     return () => { document.title = previous; w.stopCamera(false); };
   }, [w]);
   useEffect(() => {
-    if (!permission || d.stage === "quantity") {
-      setManualStage(null);
-      if (!permission && utility === "recipient") setUtility(null);
+    if (alignedScanner.current || (!d.cameraActive && !d.cameraFailed)) return;
+    alignedScanner.current = true;
+    const tabs = document.getElementById("si-tab-scan")?.closest<HTMLElement>(".si-tabs");
+    const panel = scanEntry.current?.closest(".si-dispatch");
+    if (tabs && panel && tabs.scrollWidth > tabs.clientWidth && panel.getBoundingClientRect().top > window.innerHeight / 4) {
+      tabs.scrollIntoView({ block: "start" });
+    }
+  }, [d.cameraActive, d.cameraFailed]);
+  useEffect(() => {
+    if (!permission) {
+      setManual(false);
+      if (utility === "recipient") setUtility(null);
       return;
     }
-    if (locked || utility || (d.stage !== "item" && d.stage !== "recipient") || d.autoCameraStage === d.stage) return;
+    if (manual && !locked && !utility && (d.stage === "item" || d.stage === "recipient")) manualInput.current?.focus();
+    if (manual || locked || utility || (d.stage !== "item" && d.stage !== "recipient") || d.autoCameraStage === d.stage) return;
     function startWhenVisible() {
       if (document.visibilityState === "hidden" || (d.stage !== "item" && d.stage !== "recipient") || d.autoCameraStage === d.stage) return;
       // Keep the attempt with the workflow across temporary auth or backend re-checks.
@@ -2471,7 +2504,7 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
     startWhenVisible();
     document.addEventListener("visibilitychange", startWhenVisible);
     return () => document.removeEventListener("visibilitychange", startWhenVisible);
-  }, [w, permission, d, d.stage, locked, utility]);
+  }, [w, permission, d, d.stage, locked, utility, manual]);
   function openUtility(which: "recipient" | "shortcut") {
     resumeAfterUtility.current = d.cameraActive;
     w.stopCamera(false); setUtility(which);
@@ -2485,11 +2518,11 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
     }
   }
   function typeCode() {
-    w.stopCamera(false); setManualStage(d.stage);
-    requestAnimationFrame(() => manualInput.current?.focus());
+    w.stopCamera(false);
+    setManual(!manual);
   }
   function retryCamera() {
-    setManualStage(null); void w.startCamera();
+    setManual(false); void w.startCamera();
   }
   const count = Number(d.quantity);
   const validCount = d.item && Number.isSafeInteger(count) && count > 0 && count <= d.item.stock;
@@ -2503,24 +2536,27 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
       <h2 ref={scanEntry} tabIndex={-1}>{d.stage === "recipient" ? "수령인 QR 스캔" : "물품 QR 배부"}</h2>
       <div className="si-camera" hidden={!d.cameraActive}>
         <video id="smart-inventory-camera" muted playsInline aria-label={d.stage === "recipient" ? "수령인 QR 카메라" : "물품 QR 카메라"} />
-        <div className="si-camera-guide" aria-hidden="true" /><p>QR을 네모 안에 맞춰 주세요</p>
+        <div className="si-camera-guide" aria-hidden="true" />
       </div>
       {(d.stage === "item" || d.stage === "recipient") && <>
         {d.stage === "recipient" && d.item && <div className="si-scan-mini"><b>{inventoryPackageName(d.item.item.data.name, d.item.item.data.spec)}</b>
           <span>{d.quantity} {d.item.item.data.unit} · 수령인 QR 확인 시 배부</span></div>}
-        {d.camera && <p className="si-help" role="status">{d.camera}</p>}
-        <div className="si-actions">
+        {d.camera && !manual && <p className="si-camera-status" role="status">{d.camera}</p>}
+        <div className="si-actions si-scan-actions">
           {d.cameraActive ? <button type="button" onClick={() => w.stopCamera()}>카메라 닫기</button> :
             <button type="button" className="si-primary" disabled={locked} onClick={retryCamera}>{d.cameraFailed ? "카메라 다시 시도" : "카메라 열기"}</button>}
-          {!manual && <button type="button" id="si-manual-qr-open" disabled={locked} onClick={typeCode}>QR 직접 입력</button>}
+          <button type="button" id="si-manual-qr-open" disabled={locked} aria-expanded={manual} aria-controls="si-dispatch-code-entry"
+            onClick={typeCode}>스캐너·직접 입력</button>
         </div>
-        {manual && <form className="si-manual-qr" onSubmit={event => { event.preventDefault(); if (d.raw.trim() && !locked) void w.acceptScan(d.raw); }}>
-          <Field label={d.stage === "item" ? "물품 QR 내용" : "수령인 QR 내용"}>
-            <input ref={manualInput} value={d.raw} maxLength={512} autoComplete="off" disabled={locked}
+        <form id="si-dispatch-code-entry" hidden={!manual} className="si-manual-qr" onSubmit={event => { event.preventDefault(); if (manual && d.raw.trim() && !locked) void w.acceptScan(d.raw); }}>
+          <Field label={d.stage === "item" ? "물품 QR·바코드" : "수령인 카드 QR"}>
+            <input ref={manualInput} value={d.raw} maxLength={512} autoComplete="off" autoCapitalize="none" spellCheck={false}
+              aria-describedby="si-dispatch-code-help" enterKeyHint="done" disabled={!manual || locked}
               onChange={e => { d.raw = e.target.value; w.notify(); }} />
           </Field>
-          <button type="submit" disabled={locked || !d.raw.trim()}>QR 내용 확인</button>
-        </form>}
+          <button type="submit" className="si-primary" disabled={!manual || locked || !d.raw.trim()}>{d.stage === "item" ? "물품 확인" : "배부 확정"}</button>
+          <small id="si-dispatch-code-help">{d.stage === "item" ? "외장 스캐너로 물품 라벨을 읽거나 등록된 바코드 번호를 입력하세요." : "수령인 카드의 QR을 스캐너로 읽거나 복사한 코드를 붙여 넣으세요."}</small>
+        </form>
         {d.stage === "recipient" && <button className="si-text-button" disabled={locked} onClick={() => { w.stopCamera(false); d.stage = "quantity"; d.raw = ""; w.notify(); }}>← 수량으로 돌아가기</button>}
       </>}
       {d.stage === "quantity" && d.item && <InventoryDialog title="불출 수량 확인" closeDisabled={locked}
@@ -2564,6 +2600,13 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
     </InventoryDialog>}
   </section>;
 }
+function JournalDirection({ entry }: { entry: ReturnType<typeof inventoryJournal>[number] }) {
+  const outgoing = entry.kind === "issue" || (entry.kind === "adjust" && entry.products[0]?.quantity < 0);
+  return <span className="si-journal-direction" data-flow={outgoing ? "out" : "in"}>
+    {outgoing ? "출고" : "입고"}{entry.kind !== "purchase" && " · " + ({ issue: "배부·대여", return: "반납", adjust: "재고 정정" })[entry.kind]}
+  </span>;
+}
+
 function HistoryPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
   const writable = w.canWrite();
   return <HistoryJournal key={s.projectId + ":" + s.actorId + ":" + writable} w={w} s={s}
@@ -2624,17 +2667,17 @@ function HistoryJournal({ w, s, writable, locked, readRecipients, state }: {
   const dashboardRows = useMemo(() => filterInventoryJournal(journal, { ...filters, from, to, kind: "all", itemId: scopeItemId }),
     [journal, filters, from, to, scopeItemId]);
   const shortcuts = [
-    { kind: "purchase", label: "입고 전표", count: dashboardRows.filter(row => row.kind === "purchase").length },
-    { kind: "issue", label: "배부·대여 전표", count: dashboardRows.filter(row => row.kind === "issue").length },
+    { kind: "purchase", label: "구매 입고 전표", count: dashboardRows.filter(row => row.kind === "purchase").length },
+    { kind: "issue", label: "배부·대여 출고 전표", count: dashboardRows.filter(row => row.kind === "issue").length },
     { kind: "missingEvidence", label: "원본 미연결 입고", count: dashboardRows.filter(row => row.missingEvidence).length },
     { kind: "corrected", label: "정정 이력 있는 전표", count: dashboardRows.filter(row => row.corrected).length },
   ];
   const kinds = journalKinds;
   return <>
-    <div className="si-panel-heading"><div><h2>최근 입출고</h2><p>전표를 찾아 품목과 수령인을 대조하고, 잘못 기록한 내용을 정정하세요.</p></div>
+    <div className="si-panel-heading"><div><h2>최근 입출고</h2></div>
       <button disabled={locked || !writable} onClick={() => { closeDetail(); w.newMovement(); }}>반납·재고 정정 등록</button></div>
     <div className="si-journal-dashboard" role="group" aria-label="전표 빠른 조회">
-      {shortcuts.map(card => <button type="button" key={card.kind} aria-pressed={filters.kind === card.kind}
+      {shortcuts.map(card => <button type="button" key={card.kind} data-kind={card.kind} aria-pressed={filters.kind === card.kind}
         onClick={() => updateFilters({ kind: filters.kind === card.kind ? "all" : card.kind })}>
         <span>{card.label}</span><strong>{card.count.toLocaleString("ko-KR")}건</strong></button>)}
     </div>
@@ -2655,20 +2698,20 @@ function HistoryJournal({ w, s, writable, locked, readRecipients, state }: {
         <Field label="종료일"><input type="date" value={filters.to} min={filters.from || undefined} aria-invalid={invalidRange}
           onChange={e => updateFilters({ to: e.target.value })} /></Field>
       </div>}
+      <label className="si-journal-exclude"><input type="checkbox" checked={filters.confirmedOnly} disabled={filters.kind === "voided"}
+        onChange={e => updateFilters({ confirmedOnly: e.target.checked })} />취소된 전표 제외</label>
     </div>
     {invalidRange && <p className="si-error" role="alert">종료일을 시작일과 같거나 이후로 지정하세요.</p>}
     <div className="si-journal-toolbar">
-      <p className="si-result-count" role="status">입출고 {rows.length.toLocaleString("ko-KR")}건 · 최근 처리일순{rows.length > limit && " · " + limit + "건 표시"}</p>
-      <label><input type="checkbox" checked={filters.confirmedOnly} disabled={filters.kind === "voided"}
-        onChange={e => updateFilters({ confirmedOnly: e.target.checked })} />확정 전표만</label>
-      <button type="button" disabled={!rows.length || invalidRange} onClick={exportResults}>조회 결과 CSV 받기</button>
+      <p className="si-result-count" role="status">검색 결과 <strong>{rows.length.toLocaleString("ko-KR")}건</strong>{rows.length > limit && " · " + limit + "건 표시"}</p>
+      <button type="button" disabled={!rows.length || invalidRange} onClick={exportResults}>검색 결과 저장 (CSV)</button>
     </div>
     {rows.length > 0 ? <div className="si-table-wrap si-ledger-table"><table>
       <caption>입출고 전표</caption><thead><tr><th scope="col">처리일·구분</th><th scope="col">물품·수량</th><th scope="col">거래처·수령인</th><th scope="col">상태</th><th scope="col">상세</th></tr></thead>
       <tbody>{rows.slice(0, limit).map(row => {
         const tx = row.transaction, first = row.products[0];
         return <tr className="si-journal-row" key={row.key}>
-          <td><time>{tx.record.data.date}</time><small>{kinds[row.kind]}</small></td>
+          <td><time dateTime={tx.record.data.date}>{tx.record.data.date}</time><JournalDirection entry={row} /></td>
           <th scope="row">{first?.name || "물품 확인 필요"}{row.products.length > 1 && " 외 " + (row.products.length - 1) + "행"}
             {first && <small>{first.quantity.toLocaleString("ko-KR")} {first.unit}</small>}</th>
           <td>{row.party}</td><td>{tx.voided ? "취소됨" : row.corrected ? "정정됨" : "확정"}<small>버전 {tx.record.revision}</small></td>
@@ -2682,7 +2725,7 @@ function HistoryJournal({ w, s, writable, locked, readRecipients, state }: {
       onClose={closeDetail} closeDisabled={locked}>
       {steps}
       <article className={"si-transaction" + (transaction.voided ? " si-voided" : "")}>
-        <header><div><span className="si-badge">{kinds[entry.kind]}</span><time>{transaction.record.data.date}</time><b>{transaction.voided ? "취소됨" : entry.corrected ? "정정됨" : "확정"}</b></div></header>
+        <header><div><JournalDirection entry={entry} /><time>{transaction.record.data.date}</time><b>{transaction.voided ? "취소됨" : entry.corrected ? "정정됨" : "확정"}</b></div></header>
         <h3>{entry.party}</h3>
         <p className="si-journal-reference">전표번호 {transaction.record.id}</p>
         <ul className="si-transaction-lines">{entry.products.map((line, index) => <li key={index}>

@@ -71,8 +71,34 @@
 .si-journal-scope strong { margin-inline-start: .5rem; }
 .si-journal-toolbar { margin: .75rem 0; }
 .smart-inventory .si-journal-toolbar .si-result-count { margin: 0 auto 0 0; }
-.si-journal-toolbar label { display: inline-flex; align-items: center; gap: .35rem; }
-.si-journal-toolbar input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
+.smart-inventory .si-journal-exclude {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: .5rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.smart-inventory .si-journal-exclude input[type=checkbox] { width: 1.1rem; height: 1.1rem; margin: 0; }
+.smart-inventory .si-journal-direction {
+  display: inline-block;
+  width: fit-content;
+  margin: .25rem 0;
+  padding: .15rem .45rem;
+  border-radius: .3rem;
+  font-size: .81rem;
+  font-weight: 700;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.smart-inventory .si-journal-direction[data-flow=in] { background: #e9f3fb; color: #155486; }
+.smart-inventory .si-journal-direction[data-flow=out] { background: #faeded; color: #9a3437; }
+.smart-inventory .si-journal-row time { display: block; font-variant-numeric: tabular-nums; }
+.smart-inventory .si-journal-dashboard button[data-kind=purchase] > span { color: #155486; }
+.smart-inventory .si-journal-dashboard button[data-kind=issue] > span { color: #9a3437; }
+.smart-inventory .si-shortage-orders { margin-block: .85rem; padding: .4rem .9rem; background: white; border: 1px solid var(--si-line); border-radius: .55rem; }
+.smart-inventory .si-shortage-orders > summary { cursor: pointer; padding-block: .65rem; font-weight: 650; }
 .smart-inventory .si-journal-more { display: block; margin: .75rem auto; }
 .smart-inventory .si-ledger-table table {
   min-width: 0;

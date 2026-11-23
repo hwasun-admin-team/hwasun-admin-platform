@@ -2,7 +2,7 @@ import { linkedOrderForPurchase, orderReference } from "./inventory-orders";
 import { inventoryPackageName } from "./inventory-package-name";
 import type { InventoryAuditEvent, InventorySnapshot } from "./smart-inventory-types";
 
-export const journalKinds = { purchase: "입고", issue: "배부·대여", return: "반납", adjust: "재고 정정" } as const;
+export const journalKinds = { purchase: "입고", issue: "출고 · 배부·대여", return: "입고 · 반납", adjust: "재고 정정" } as const;
 type JournalEntry = ReturnType<typeof inventoryJournal>[number];
 export type JournalPeriod = "all" | "fortnight" | "month" | "custom";
 export type JournalDates = { from: string; to: string };

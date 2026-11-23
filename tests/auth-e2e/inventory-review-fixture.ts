@@ -134,6 +134,7 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
       const difference = command.countedQuantity - command.bookQuantity;
       if (difference || item.data.location !== command.location) expect(command.reason.trim()).not.toBe("");
       state.quarterlyAudits.push({ id: command.id, itemId: item.id, year: command.year, quarter: command.quarter, bookQuantity: command.bookQuantity,
+        ...(command.method && { method: command.method, auditScope: command.auditScope, presenceOnly: command.presenceOnly }),
         countedQuantity: command.countedQuantity, previousLocation: item.data.location, location: command.location, reason: command.reason, actorId,
         at: new Date(Date.parse(stamp) + state.revision * 1000).toISOString() });
       item.data.location = command.location; item.revision++;

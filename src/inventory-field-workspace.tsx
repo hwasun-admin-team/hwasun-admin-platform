@@ -59,8 +59,13 @@ function CodeInput({ w, mode }: { w: SmartInventoryWorkspace; mode: "inspect" | 
 export function InventoryFieldPanel({ workspace: w }: { workspace: SmartInventoryWorkspace }) {
   const f = w.ui.field, s = w.snapshot(), locked = w.locked() || !w.canWrite();
   if (!f.panel || !s) return null;
-  if (f.panel === "inspect") return <section className="si-editor si-field-panel" aria-label="실물 재고검수">
-    <p>실물의 QR·바코드를 스캔해 마지막 검수일을 기록하세요. 수량 차이는 분기별 재고파악에서 확인합니다.</p>
+  if (f.panel === "inspect") return <section className="si-editor si-field-panel" aria-label="실물 확인 기록">
+    <p>실물의 QR·바코드를 읽으면 마지막 확인일이 기록됩니다.</p>
+    <button type="button" disabled={locked} onClick={() => {
+      w.closeFieldPanel();
+      w.tab("quarterly");
+      requestAnimationFrame(() => document.getElementById("si-tab-quarterly")?.focus());
+    }}>연간·수시 재고 검수 열기</button>
     <FieldCamera w={w} mode="inspect" /><CodeInput w={w} mode="inspect" />
     <div className="si-check-summary"><strong>이번에 확인한 품목 {f.checked.length}종</strong><span>스캔 횟수는 물리적인 물품 개수가 아닙니다.</span></div>
     {!!f.checked.length && <ul className="si-inspection-list">{f.checked.map(row => <li key={row.itemId}><strong>{row.name}</strong><span>검수일 {inspectionDate(row.checkedAt)}</span></li>)}</ul>}

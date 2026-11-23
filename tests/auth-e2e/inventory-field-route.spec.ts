@@ -288,7 +288,7 @@ async function fieldService(page: Page) {
         path.endsWith("portal_inventory_read_v1")
       ) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -622,7 +622,7 @@ for (const [viewport, mobile] of [
       await fieldScan(page, unknownCode);
       expect(api.attempts).toHaveLength(1);
       expect(api.data.get(projects.first)!.operations).toEqual(before);
-      await page.getByRole("button", { name: "재고검수 닫기", exact: true }).click();
+      await page.getByRole("button", { name: "간편 실물 확인 닫기", exact: true }).click();
       const row = page
         .getByRole("row")
         .filter({ hasText: "SYNTHETIC_FIRST_STOCK" });
@@ -632,6 +632,10 @@ for (const [viewport, mobile] of [
         path: `/tmp/inventory-field-inspection-${viewport}.png`,
         fullPage: true,
       });
+      await page.getByRole("button", { name: "간편 실물 확인", exact: true }).click();
+      await page.getByRole("button", { name: "연간·수시 재고 검수 열기", exact: true }).click();
+      await expect(page.locator("#si-tab-quarterly")).toHaveAttribute("aria-selected", "true");
+      expect(api.attempts).toHaveLength(1);
       api.noUnexpected();
     });
 

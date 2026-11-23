@@ -307,7 +307,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
       const state = data.get(projectId)!;
       if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -684,7 +684,7 @@ async function openInventory(page: Page, withStock = true) {
   await expect(page.locator("#ae-refresh")).toBeEnabled();
   await goTo(page, "구매·물품");
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("heading", { name: "빠른 작업", exact: true })).toBeInViewport();
+  await expect(page.getByRole("region", { name: "작업 바로가기", exact: true })).toBeInViewport();
   if (withStock) {
     await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
     await expect(page.locator(".si-stock-gwan > summary").first()).toBeVisible();
@@ -698,10 +698,10 @@ async function manualScan(
   value: string,
   kind: "item" | "recipient",
 ) {
-  const input = page.getByLabel(kind === "item" ? "물품 QR 내용" : "수령인 QR 내용", { exact: true });
-  if (!await input.isVisible()) await page.getByRole("button", { name: "QR 직접 입력", exact: true }).click();
+  const input = page.getByLabel(kind === "item" ? "물품 QR·바코드" : "수령인 카드 QR", { exact: true });
+  if (!await input.isVisible()) await page.getByRole("button", { name: "스캐너·직접 입력", exact: true }).click();
   await input.fill(value);
-  await page.getByRole("button", { name: "QR 내용 확인", exact: true }).click();
+  await input.press("Enter");
 }
 
 async function expectStock(page: Page, name: string, quantity: number) {
@@ -792,6 +792,7 @@ test("eleven selected items download as ten plus one in both rack and product sh
   const selected = page.getByRole("checkbox", { name: /라벨 선택$/ });
   await expect(selected).toHaveCount(11);
   for (const checkbox of await selected.all()) await checkbox.check();
+  await page.getByRole("button", { name: /출력 대상 확인/ }).click();
   await page.locator("#si-selected-product-option").check();
   const file = page.waitForEvent("download");
   await page.locator("#oi-print").click();
@@ -889,6 +890,7 @@ for (const mobile of [false, true]) {
     await openInventory(page, false);
     await page.getByRole("checkbox", { name: "SYNTHETIC_PRIVATE_FIRST_ITEM 라벨 선택", exact: true }).check();
     await page.getByRole("checkbox", { name: "SYNTHETIC_연필 라벨 선택", exact: true }).check();
+    await page.getByRole("button", { name: /출력 대상 확인/ }).click();
     const selectedLabels = page.waitForEvent("download");
     await page.locator("#oi-print").click();
     await expectInventorySheets(await downloadedBytes(await selectedLabels), [{ kind: "rack", items: 2 }]);
@@ -910,6 +912,7 @@ for (const mobile of [false, true]) {
     state.itemMetadata = [];
     state.transactions = [];
     await openInventory(page, false);
+    await page.getByText("빈 양식 PDF", { exact: true }).click();
     for (const kind of ["rack", "product"] as const) {
       const download = page.waitForEvent("download");
       await page.locator(`#si-empty-${kind}-pdf`).click();
@@ -974,6 +977,7 @@ for (const mobile of [false, true]) {
     await expect(scan).toHaveAttribute("aria-selected", "true");
     await expect(camera).toBeVisible();
     await expect.poll(() => cameraState(page)).toEqual({ attempts: 1, started: 1, stopped: 0, active: 1 });
+    if (mobile) await expect(page.getByRole("button", { name: "스캐너·직접 입력" })).toBeInViewport();
     await page.screenshot({ path: test.info().outputPath("direct-scan.png") });
     await page.getByRole("button", { name: "휴대폰 바로가기", exact: true }).click();
     const shortcut = page.getByRole("dialog", { name: "휴대폰 바로가기", exact: true });
@@ -1166,7 +1170,8 @@ for (const mobile of [false, true]) {
     await page.locator("#si-tab-scan").click();
     const retry = page.getByRole("button", { name: "카메라 다시 시도", exact: true });
     await expect(retry).toBeVisible();
-    await expect(page.getByLabel("물품 QR 내용", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("물품 QR·바코드", { exact: true })).toBeHidden();
+    await expect(page.getByRole("button", { name: "스캐너·직접 입력" })).toHaveAttribute("aria-expanded", "false");
     api.holdNextRead();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect.poll(api.readHeld).toBe(true);
@@ -1231,6 +1236,8 @@ for (const mobile of [false, true]) {
         exact: true,
       }),
     ).toBeVisible();
+    await expect(page.getByLabel("수령인 카드 QR", { exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "스캐너·직접 입력", exact: true })).toHaveAttribute("aria-expanded", "true");
     await manualScan(page, itemQr(), "recipient");
     await expect(page.locator("#si-notice")).toContainText("수령인 QR을 스캔");
     await manualScan(page, recipientQr(projects.second), "recipient");
@@ -1266,7 +1273,7 @@ for (const mobile of [false, true]) {
     expect(api.attempts[1]).toEqual(first);
     expect(api.data.get(projects.first)!.operations.movements).toHaveLength(1);
     await expect(
-      page.getByRole("button", { name: "QR 내용 확인", exact: true }),
+      page.getByRole("button", { name: "배부 확정", exact: true }),
     ).toHaveCount(0);
     await page
       .getByRole("button", { name: "방금 배부 취소·재고 원복", exact: true })

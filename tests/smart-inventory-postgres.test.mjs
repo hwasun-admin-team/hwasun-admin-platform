@@ -130,6 +130,7 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(migration("inventory_transaction_line_corrections"),database,runner);
   await run(migration("inventory_category_group_moves"),database,runner);
   await run(migration("inventory_stock_expiries"),database,runner);
+  await run(migration("inventory_audit_methods"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -203,6 +204,7 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   const period=json(await run("select json_build_object('year',extract(year from now() at time zone 'Asia/Seoul'),'quarter',extract(quarter from now() at time zone 'Asia/Seoul'));"));
   const beforeCount=await catalog();
   const count={type:"quarterAudit",id:randomUUID(),itemId:quarterlyItem,...period,bookQuantity:3,countedQuantity:1,
+    auditScope:"quarter",method:"scan",presenceOnly:false,code:"hwasun:inventory:v1:item:"+project+":"+quarterlyItem,
     location:"SYNTHETIC_AUDIT_SHELF",reason:"SYNTHETIC_RECOUNT",expectedItemRevision:1,expectedInventoryRevision:beforeCount.revision};
   await race(dispatch(randomUUID(),quarterlyItem,token),count,{queuedField:true,error:"40001"});
   assert.equal(await currentStock(quarterlyItem),2);

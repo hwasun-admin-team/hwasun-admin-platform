@@ -20,7 +20,10 @@ export type InventoryClosedOrder = {
 };
 export type InventoryStockExpiry = { itemId: string; purchaseId: string | null; lineIndex: number | null; expiresOn: string };
 export type InventoryQuarter = 1 | 2 | 3 | 4;
-export type InventoryQuarterlyAudit = {
+export type InventoryAuditScope = "annual" | "semester" | "quarter" | "spot";
+export type InventoryAuditMethod = "scan" | "manual";
+type InventoryAuditEvidence = { auditScope?: InventoryAuditScope; method?: InventoryAuditMethod; presenceOnly?: boolean };
+export type InventoryQuarterlyAudit = InventoryAuditEvidence & {
   id: string;
   itemId: string;
   year: number;
@@ -39,7 +42,7 @@ export type InventoryCatalogCommand = InventoryRevisionGuard & (
   | { type: "moveCategoryGroup"; level: "hang" | "mok"; value: string; newValue: string }
   | { type: "renameGroup"; kind: InventoryGroupKind; level: InventoryGroupLevel | null; value: string; newValue: string }
   | { type: "moveItems"; kind: InventoryGroupKind; value: string; items: { itemId: string; expectedItemRevision: number }[] }
-  | { type: "quarterAudit"; itemId: string; year: number; quarter: InventoryQuarter; expectedItemRevision: number; bookQuantity: number; countedQuantity: number; location: string; reason: string }
+  | (InventoryAuditEvidence & { code?: string; type: "quarterAudit"; itemId: string; year: number; quarter: InventoryQuarter; expectedItemRevision: number; bookQuantity: number; countedQuantity: number; location: string; reason: string })
 );
 export type InventorySnapshot = {
   contractVersion: typeof inventoryContractVersion;
@@ -58,6 +61,7 @@ export type InventorySnapshot = {
   /** These three collections are present together when the server supports groups and quarterly audits. */
   groups?: InventoryGroup[];
   quarterlyAudits?: InventoryQuarterlyAudit[];
+  auditPolicy?: { manualApproval: boolean };
   itemRegistrations?: { itemId: string; registeredAt: string | null }[];
   /** The item numbering and reorder extension supplies both arrays. */
   itemNumbers?: InventoryItemNumber[];
