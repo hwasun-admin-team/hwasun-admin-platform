@@ -18,9 +18,12 @@ async function openJournal(page: Page, options: { recipients?: boolean; write?: 
     state.recipients = recipients.map((id, index) => ({ id, name: "합성 수령 " + (index + 1), institutionNumber: "TEST-" + index, qrToken: null, qrRevision: 0 }));
     state.operations.learners = state.recipients.map(row => ({ id: row.id, revision: 1, updatedAt: stamp, updatedBy: actors.a,
       data: { institutionNumber: row.institutionNumber, name: row.name, phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" } }));
+  } else {
+    state.operations.learners = [{ id: recipients[0], revision: 1, updatedAt: stamp, updatedBy: actors.a, data: {
+      name: "수령인", institutionNumber: "", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" } }];
   }
   const movement = { id: movementId, revision: 1, updatedAt: stamp, updatedBy: actors.a,
-    data: { itemId: reviewItems[0], date: "2026-11-19", kind: "issue" as const, quantity: 2, learnerId: options.recipients ? recipients[0] : null, reason: "합성 배부" } };
+    data: { itemId: reviewItems[0], date: "2026-11-19", kind: "issue" as const, quantity: 2, learnerId: recipients[0], reason: "합성 배부" } };
   state.operations.movements.push(structuredClone(movement));
   state.transactions.push({ entity: "movement", record: movement, voided: false });
   const commands: Correction[] = [];

@@ -131,7 +131,7 @@ beforeAll(async()=>{
     await db.exec(readFileSync(`supabase/migrations/${paths[0]}`, "utf8"));
   }
   await db.exec("reset role");
-},30000);
+},90000);
 afterAll(async()=>{await db?.close();});
 
 

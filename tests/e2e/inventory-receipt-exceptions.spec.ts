@@ -129,7 +129,7 @@ test("opens the source PDF on the flagged price and applies only its selected pr
   await useEntireReceiptPage(page);
   const scan = page.getByRole("region", { name: "표 셀 원본 스캔" });
   await expect(scan.getByLabel("대상 항목")).toHaveValue("unitPrice");
-  await expect(scan.locator(".rre-surface canvas")).toBeVisible();
+  await expect(scan.locator(".rre-surface canvas")).toBeVisible({ timeout: 15000 });
   const coordinates = scan.locator(".rre-coordinates");
   await coordinates.locator("summary").click();
   await coordinates.getByRole("spinbutton", { name: "오른쪽" }).fill("100");

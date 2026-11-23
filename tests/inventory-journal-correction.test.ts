@@ -59,4 +59,6 @@ it("preserves the legacy quantity command and correctly projects negative stock 
   expect(result.stock).toMatchObject([{ before: 3, after: 1 }]);
   expect(result.command).toEqual({ type: "correctQuantity", id: movementId, expectedRevision: 2, entity: "movement", lineIndex: null, quantity: -4, reason: draft.reason });
   expect(inspectCorrection(s, tx, { ...draft, quantity: "-6" }, false).command).toBeNull();
+  tx.record.data.learnerId = learnerId;
+  expect(inspectCorrection(s, tx, draft, false).command).toBeNull();
 });

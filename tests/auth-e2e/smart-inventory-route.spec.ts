@@ -803,23 +803,28 @@ test("eleven selected items download as ten plus one in both rack and product sh
   expectNoUnexpected(api);
 });
 
+function addPencilStock(state: InventorySnapshot) {
+  const secondItem = clone(state.operations.items[0]);
+  secondItem.id = "81000000-0000-4000-8000-000000000022";
+  secondItem.data.name = "SYNTHETIC_연필";
+  state.operations.items.push(secondItem);
+  state.itemMetadata.push({ itemId: secondItem.id, category: "운영 > 사무 > 문구" });
+  const purchase = clone(state.operations.purchases[0]);
+  purchase.id = "84000000-0000-4000-8000-000000000022";
+  purchase.data.date = "2026-11-11";
+  purchase.data.lines = [{ itemId: secondItem.id, quantity: 9, unitPrice: 50 }];
+  state.operations.purchases.push(purchase);
+  state.transactions.push({ entity: "purchase", record: clone(purchase), voided: false, priceKnown: [true] });
+  return secondItem;
+}
+
 for (const mobile of [false, true]) {
   const viewport = mobile ? "mobile" : "desktop";
   test(`stock hierarchy can be edited, folded, inspected and sorted without changing balances (${viewport})`, async ({ page }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await mockInventory(page);
     const state = api.data.get(projects.first)!;
-    const secondItem = clone(state.operations.items[0]);
-    secondItem.id = "81000000-0000-4000-8000-000000000022";
-    secondItem.data.name = "SYNTHETIC_연필";
-    state.operations.items.push(secondItem);
-    state.itemMetadata.push({ itemId: secondItem.id, category: "운영 > 사무 > 문구" });
-    const purchase = clone(state.operations.purchases[0]);
-    purchase.id = "84000000-0000-4000-8000-000000000022";
-    purchase.data.date = "2026-11-11";
-    purchase.data.lines = [{ itemId: secondItem.id, quantity: 9, unitPrice: 50 }];
-    state.operations.purchases.push(purchase);
-    state.transactions.push({ entity: "purchase", record: clone(purchase), voided: false, priceKnown: [true] });
+    const secondItem = addPencilStock(state);
 
     await openInventory(page);
     const row = page.getByRole("row").filter({ hasText: "SYNTHETIC_PRIVATE_FIRST_ITEM" });
@@ -873,7 +878,15 @@ for (const mobile of [false, true]) {
     expect(api.attempts).toHaveLength(1);
     expect(stock(state)).toBe(5);
     expect(stock(state, secondItem.id)).toBe(9);
-    await page.locator("#si-tab-items").click();
+    expectNoUnexpected(api);
+  });
+
+  test(`the rack and product PDF actions print only the two chosen items without changing stock (${viewport})`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const api = await mockInventory(page);
+    const state = api.data.get(projects.first)!;
+    const secondItem = addPencilStock(state);
+    await openInventory(page, false);
     await page.getByRole("checkbox", { name: "SYNTHETIC_PRIVATE_FIRST_ITEM 라벨 선택", exact: true }).check();
     await page.getByRole("checkbox", { name: "SYNTHETIC_연필 라벨 선택", exact: true }).check();
     const selectedLabels = page.waitForEvent("download");
@@ -882,7 +895,9 @@ for (const mobile of [false, true]) {
     const productLabels = page.waitForEvent("download");
     await page.locator("#si-selected-product-pdf").click();
     await expectInventorySheets(await downloadedBytes(await productLabels), [{ kind: "product", items: 2 }]);
-    expect(api.attempts).toHaveLength(1);
+    expect(api.attempts).toHaveLength(0);
+    expect(stock(state)).toBe(5);
+    expect(stock(state, secondItem.id)).toBe(9);
     expectNoUnexpected(api);
   });
 

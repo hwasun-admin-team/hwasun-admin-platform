@@ -283,7 +283,7 @@ export function InventoryStockBrowser({ snapshot, initialItemId, onLabels, onEdi
         onClick={event => { event.preventDefault(); event.stopPropagation(); setEditor({
           action: "create", kind: "category", level: child, path: categoryPrefix(path, level), revision: snapshot.revision }); }}>
         {levelLabels[child]} 추가</button>}
-      {writable && snapshot.canMoveCategoryGroup && level !== "gwan" && path.gwan && path.hang && path[level] &&
+      {writable && snapshot.canMoveCategoryGroup && level !== "gwan" && path[level] &&
         <button type="button" className="si-stock-rename" aria-label={path[level] + " 상위 분류 변경"} onClick={event => {
           event.preventDefault(); event.stopPropagation();
           setParentMove({ level, path: categoryPrefix(path, level), revision: snapshot.revision,

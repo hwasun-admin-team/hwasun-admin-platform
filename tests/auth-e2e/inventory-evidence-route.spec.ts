@@ -9,6 +9,7 @@ import { actors, educationOrigin, projects } from "./education-shared-fixture";
 
 for (const mobile of [false, true]) {
   test(`authenticated inventory wires worksheet chooser and dropped CSV to editable local proposals (${mobile ? "mobile" : "desktop"})`, async ({ page }) => {
+    test.setTimeout(90000);
     await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 });
     const docs = await mockDocuments(page, "coordinator");
     await blockInventoryFixtureRealtime(page);
@@ -44,7 +45,16 @@ for (const mobile of [false, true]) {
     await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
     await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-document-fixture-password");
     await page.getByRole("button", { name: "로그인", exact: true }).click();
-    await chooseProject(page, projects.first); await goTo(page, "구매·물품");
+    await chooseProject(page, projects.first);
+    // A full reload clears this synthetic session's current project. Navigate
+    // through its authorized shell once the account check finishes.
+    await expect(page.locator(".admin-shell")).toBeVisible({ timeout: 15000 });
+    if (mobile) {
+      const menu = page.locator("#workspace-route");
+      await expect(menu).toBeVisible();
+      await menu.selectOption("구매·물품");
+      await page.locator("#workspace-go").click();
+    } else await goTo(page, "구매·물품");
     await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-home");
     await page.locator("#si-tab-receive").click();

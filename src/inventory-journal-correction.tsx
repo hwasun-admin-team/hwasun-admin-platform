@@ -19,7 +19,7 @@ function originalLine(tx: InventoryTransaction, index: number | null) {
 }
 
 export function canCorrectJournalLine(tx: InventoryTransaction, readRecipients: boolean) {
-  return !tx.voided && (tx.entity === "purchase" || tx.record.data.kind === "adjust" || readRecipients);
+  return !tx.voided && (tx.entity === "purchase" || (tx.record.data.kind === "adjust" && !tx.record.data.learnerId) || readRecipients);
 }
 
 export function draftJournalCorrection(tx: InventoryTransaction, index: number | null, extended: boolean): JournalCorrection | null {
@@ -47,6 +47,8 @@ export function inspectCorrection(s: InventorySnapshot, tx: InventoryTransaction
     return { id, name: data?.name ?? "물품 확인 필요", unit: data?.unit ?? "", before, after: before + change };
   });
   const linkedOrder = tx.entity === "purchase" && linkedOrderForPurchase(tx.record);
+  const amount = tx.entity === "purchase" ? tx.record.data.lines.reduce((total, line, index) => total +
+    (index === draft.lineIndex ? quantity * (price ?? 0) : line.quantity * line.unitPrice), 0) : 0;
   let problem = "";
   if (!s.permissions.write || !canCorrectJournalLine(tx, readRecipients) || (draft.extended && !s.lineCorrections))
     problem = "현재 이 전표를 정정할 권한이 없습니다.";
@@ -57,7 +59,7 @@ export function inspectCorrection(s: InventorySnapshot, tx: InventoryTransaction
   else if (!Number.isSafeInteger(quantity) || !quantity || Math.abs(quantity) > 1_000_000 || (quantity < 0 && (tx.entity !== "movement" || tx.record.data.kind !== "adjust")))
     problem = "수량을 허용 범위의 정수로 입력하세요.";
   else if (price !== null && (!Number.isSafeInteger(price) || price < 0 || price > 10_000_000_000)) problem = "단가는 0~100억 원 사이의 정수로 입력하세요.";
-  else if (price !== null && !Number.isSafeInteger(price * quantity)) problem = "정정 금액이 원장에서 처리할 수 있는 범위를 초과합니다.";
+  else if (!Number.isSafeInteger(amount)) problem = "정정 금액이 원장에서 처리할 수 있는 범위를 초과합니다.";
   else if (linkedOrder && quantity > previous.quantity && inventoryOrderRows(s).some(row => row.order.id === linkedOrder.order.id && row.received - previous.quantity + quantity > row.order.quantity))
     problem = "연결된 발주의 주문 수량보다 입고 수량이 많아집니다.";
   else if (stock.some(line => line.after < 0)) problem = "정정 후 재고가 음수가 되는 물품이 있습니다.";
@@ -67,7 +69,7 @@ export function inspectCorrection(s: InventorySnapshot, tx: InventoryTransaction
     const newLearner = draft.learnerId || null;
     const sameLoan = oldLearner === newLearner && previous.itemId === draft.itemId;
     if (kind === "return" && item.data.kind !== "loan") problem = "반납 전표에는 대여품을 선택하세요.";
-    else if (!newLearner && item.data.kind === "loan") problem = "대여·반납 전표의 수령인을 선택하세요.";
+    else if (!newLearner) problem = "배부·대여·반납 전표의 수령인을 선택하세요.";
     else if (newLearner !== oldLearner && newLearner && !s.recipients.some(row => row.id === newLearner))
       problem = "현재 조회할 수 있는 수령인을 선택하세요.";
     else if (oldLearner && oldItem?.data.kind === "loan" && kind === "issue" &&
@@ -120,9 +122,9 @@ export function JournalCorrectionDialog({ snapshot, transaction, draft, readReci
               aria-label="수정 단가(원)" value={draft.unitPrice} onChange={e => onChange({ unitPrice: e.target.value })}/><small>기존 단가 · {previous.unitPrice === null ? "미기재" : number(previous.unitPrice) + "원"}</small></label>}
             {draft.extended && !purchase && !signed && readRecipients && <label className="si-field"><span>정정할 수령인</span>
               <select aria-label="정정할 수령인" value={draft.learnerId} onChange={e => onChange({ learnerId: e.target.value })}>
-                <option value="">{transaction.entity === "movement" && transaction.record.data.kind === "return" ? "수령인 선택" : "공용 배부"}</option>{previous.learnerId && !recipients.some(row => row.id === previous.learnerId) && <option value={previous.learnerId}>기존 수령인</option>}
+                <option value="">수령인 선택</option>{previous.learnerId && !recipients.some(row => row.id === previous.learnerId) && <option value={previous.learnerId}>기존 수령인</option>}
                 {recipients.map(row => <option key={row.id} value={row.id}>{[row.name, row.institutionNumber].filter(Boolean).join(" · ")}</option>)}</select>
-              <small>기존 수령인 · {previous.learnerId ? recipients.find(row => row.id === previous.learnerId)?.name ?? "기존 수령인" : "공용 배부"}</small></label>}
+              <small>기존 수령인 · {previous.learnerId ? recipients.find(row => row.id === previous.learnerId)?.name ?? "기존 수령인" : "미지정"}</small></label>}
           </div>
           <section className="si-correction-impact" aria-label="정정 후 재고"><h3>현재 재고 → 정정 후</h3>
             {view.stock.map(row => <p key={row.id}><strong>{row.name}</strong><span>{number(row.before)} → {number(row.after)} {row.unit}</span></p>)}

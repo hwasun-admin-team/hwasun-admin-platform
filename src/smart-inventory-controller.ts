@@ -254,6 +254,11 @@ export class SmartInventoryController implements SmartInventoryPort {
         this.value.message = "최신 원장에서 정정할 입출고 전표를 다시 선택하세요.";
         this.emit(); return false;
       }
+      if (transaction.entity === "movement" && command.entity === "movement" &&
+          (transaction.record.data.kind === "adjust" ? command.learnerId !== transaction.record.data.learnerId : !command.learnerId || command.quantity < 1)) {
+        this.value.message = "기존 이동 구분에 맞는 수량과 수령인을 확인하세요.";
+        this.emit(); return false;
+      }
       if (transaction.entity === "movement" && command.entity === "movement" && !snapshot.permissions.recipients &&
           (transaction.record.data.kind !== "adjust" || transaction.record.data.learnerId !== null || command.learnerId !== null)) {
         this.value.message = "이 출고·반납 내역을 정정하려면 수령인 조회 권한이 필요합니다.";

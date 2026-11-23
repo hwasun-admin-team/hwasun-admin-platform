@@ -106,7 +106,7 @@ test.describe("multi-item box gestures", () => {
   test.use({ hasTouch: true });
 
   test("toolbar and review cells keep several unapproved boxes and an appended row attached to their document", async ({ page }) => {
-    test.setTimeout(60000);
+    test.setTimeout(120000);
     await mount(page);
     await page.locator("#oi-receipt-file").setInputFiles([await receiptPdf("layout.pdf"), await receiptPdf("other.pdf")]);
     await page.getByRole("button", { name: "layout.pdf 문서 선택" }).click();

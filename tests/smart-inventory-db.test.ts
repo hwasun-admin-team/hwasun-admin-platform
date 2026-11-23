@@ -94,7 +94,9 @@ beforeAll(async()=>{
   }
   await db.exec(readFileSync("supabase/migrations/20261112074037_smart_inventory.sql","utf8"));
   const freeze=readdirSync("supabase/migrations").filter(n=>n.endsWith("_smart_inventory_void_freeze.sql"));expect(freeze).toHaveLength(1);await db.exec(readFileSync(`supabase/migrations/${freeze[0]}`,"utf8"));
-  await db.exec(readFileSync("supabase/migrations/20261123051228_inventory_transaction_line_corrections.sql","utf8"));
+  const corrections = readdirSync("supabase/migrations").filter(n => n.endsWith("_inventory_transaction_line_corrections.sql"));
+  expect(corrections).toHaveLength(1);
+  await db.exec(readFileSync(`supabase/migrations/${corrections[0]}`,"utf8"));
   await db.exec("reset role");
 },30000);
 afterAll(async()=>{await db?.close();});

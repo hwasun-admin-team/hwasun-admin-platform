@@ -190,6 +190,14 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     expect(api.attempts[0]).toMatchObject({ type: "moveCategoryGroup", level: "hang", value: "교육 > 수업", newValue: "행정 > 수업", expectedInventoryRevision: 1 });
     expect(state.groups.map(group => group.value)).toContain("행정 > 수업 > 수업교재");
     expect(state.itemMetadata.map(item => item.category)).toEqual(["행정 > 수업 > 소모품", "행정 > 수업 > 소모품", "행정 > 공통 > 비품"]);
+    await stock.getByRole("searchbox", { name: "물품 찾기" }).fill("소모품");
+    await stock.getByRole("button", { name: "소모품 상위 분류 변경", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "옮길 상위 항", exact: true }).selectOption({ label: "행정 › 공통" });
+    await dialog.getByRole("button", { name: "분류 이동 저장", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(api.attempts[1]).toMatchObject({ type: "moveCategoryGroup", level: "mok", value: "행정 > 수업 > 소모품", newValue: "행정 > 공통 > 소모품" });
+    expect(state.itemMetadata.map(item => item.category)).toEqual(["행정 > 공통 > 소모품", "행정 > 공통 > 소모품", "행정 > 공통 > 비품"]);
+    expect(state.groups.map(group => group.value)).toContain("행정 > 수업 > 수업교재");
     expect(reviewItems.map(id => reviewStock(state, id))).toEqual(balances);
     expect(state.operations.purchases.length).toBe(purchaseCount);
     expect(state.operations.movements).toHaveLength(0);

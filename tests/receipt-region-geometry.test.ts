@@ -45,6 +45,6 @@ describe("원본 페이지 기준의 품목표·셀 선택 범위", () => {
     expect(drawBounds({ x: 72, y: 65 }, { x: -100, y: 5 }, frame)).toEqual({ left: 20, right: 72, top: 25, bottom: 65 });
     const first = { x: 42, y: 54 };
     expect(selectionRegion(2, drawBounds(first, { x: 68, y: 54 }, frame), .05, table)).toBeNull();
-    expect(selectionRegion(2, drawBounds(first, first, frame, 3), .05, table)).toBeNull();
+    expect(selectionRegion(2, drawBounds(first, first, frame), .05, table)).toBeNull();
   });
 });
