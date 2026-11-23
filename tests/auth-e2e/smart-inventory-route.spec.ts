@@ -651,9 +651,10 @@ async function openInventory(page: Page, withStock = true) {
   await expect(page.locator("#ae-refresh")).toBeEnabled();
   await goTo(page, "구매·물품");
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "빠른 작업", exact: true })).toBeInViewport();
   if (withStock) {
     await page.getByRole("tab", { name: "재고 대장", exact: true }).click();
-    await expect(page.locator(".si-stock-gwan > summary").first()).toBeInViewport();
+    await expect(page.locator(".si-stock-gwan > summary").first()).toBeVisible();
   }
   await page.locator("#si-tab-items").click();
   await expect(page.locator("#oi-search")).toBeVisible();

@@ -86,7 +86,8 @@ function StockItemRow({ row, initiallyFocused, onEdit, onRestock, onHistory, onL
 }
 
 function GroupName({ name, level, edit }: { name: string; level: string; edit?: () => void }) {
-  return <><strong title={edit ? "더블클릭하여 이름 수정" : undefined} onDoubleClick={edit ? event => { event.preventDefault(); edit(); } : undefined}>{name}</strong>
+  return <><strong title={edit ? "더블클릭하여 이름 수정" : undefined}
+    onClick={edit ? event => event.preventDefault() : undefined} onDoubleClick={edit ? event => { event.preventDefault(); edit(); } : undefined}>{name}</strong>
     {edit && <button type="button" className="si-stock-rename" aria-label={level + " 이름 수정: " + name}
       title="이름 수정" onClick={event => { event.preventDefault(); event.stopPropagation(); edit(); }}>수정</button>}</>;
 }
