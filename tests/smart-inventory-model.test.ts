@@ -101,3 +101,22 @@ it("validates correction fields and binds both purchase and movement acknowledge
  }
  expect(()=>parseInventoryCommand({...movement,lineIndex:0})).toThrow();
 });
+
+it("keeps expiry dates bound to the active purchase line or the specified item", () => {
+  const ledger = snapshot();
+  ledger.operations.items.push(itemRecord());
+  const received = { id: purchaseId, revision: 1, updatedAt: at, updatedBy: actor, data: {
+    date: "2026-11-12", vendor: "", documentType: "manual" as const, evidenceId: null,
+    reference: "", notes: "", lines: [{ itemId, quantity: 2, unitPrice: 0 }],
+  } };
+  ledger.operations.purchases.push(received);
+  ledger.transactions.push({ entity: "purchase", record: received, priceKnown: [false], voided: false });
+  const dated = { itemId, purchaseId, lineIndex: 0, expiresOn: "2028-02-29" };
+  const existing = { ...dated, purchaseId: null, lineIndex: null };
+  expect(parseInventorySnapshot(ledger, scope)).not.toHaveProperty("stockExpiries");
+  expect(parseInventorySnapshot({ ...ledger, stockExpiries: [dated, existing] }, scope).stockExpiries).toEqual([dated, existing]);
+  for (const invalid of [{ ...dated, expiresOn: "2027-02-29" }, { ...dated, lineIndex: 1 }, { ...dated, purchaseId: null }, { ...dated, itemId: learnerId }]) {
+    expect(() => parseInventorySnapshot({ ...ledger, stockExpiries: [invalid] }, scope)).toThrow();
+  }
+  expect(() => parseInventorySnapshot({ ...ledger, stockExpiries: [dated, dated] }, scope)).toThrow();
+});

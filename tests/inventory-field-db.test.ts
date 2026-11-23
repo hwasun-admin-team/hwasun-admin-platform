@@ -125,7 +125,7 @@ beforeAll(async()=>{
   const numberingMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_item_numbers_reorders.sql"));
   expect(numberingMigration).toHaveLength(1);
   await db.exec(readFileSync(`supabase/migrations/${numberingMigration[0]}`, "utf8"));
-  for (const suffix of ["inventory_order_receipt_guard", "inventory_order_closures", "inventory_transaction_line_corrections", "inventory_category_group_moves"]) {
+  for (const suffix of ["inventory_order_receipt_guard", "inventory_order_closures", "inventory_transaction_line_corrections", "inventory_category_group_moves", "inventory_stock_expiries"]) {
     const paths = readdirSync("supabase/migrations").filter(name => name.endsWith("_" + suffix + ".sql"));
     expect(paths).toHaveLength(1);
     await db.exec(readFileSync(`supabase/migrations/${paths[0]}`, "utf8"));
@@ -603,3 +603,61 @@ it("rolls back the entire group move on an overlong descendant and only advertis
     expect(role.rows[0]).toEqual({ anon: false, service: false, authenticated: !signature.includes("reparent_path") });
   }
 }, 60000);
+
+it("keeps optional dates on separate receipt rows, protects edits and clears dates when a receipt item is replaced", async () => {
+  async function expiryRead(user=owner, pid=project) {
+    const result = await actor<{result: InventorySnapshot}>(user,
+      "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true) result", [pid,user]);
+    return result.rows[0].result;
+  }
+  async function expiryWrite(value: unknown, id: string=randomUUID(), user=owner, pid=project) {
+    const result = await actor<{result: InventoryReceipt}>(user,
+      "select public.portal_inventory_expiry_command_v1($1,$2,$3,$4) result", [pid,user,id,JSON.stringify(value)]);
+    return result.rows[0].result;
+  }
+  const legacy = await receive(2);
+  const purchase = randomUUID(), request = randomUUID();
+  const line = {itemId:legacy.itemId,expectedItemRevision:1,item:null,category:"소모품",quantity:4,unitPrice:800,expiresOn:"2027-02-28"};
+  const intake = {type:"receive",id:purchase,date:"2026-11-23",vendor:"",documentType:"manual",evidenceId:null,reference:"",notes:"",lines:[line]};
+  const receipt = await expiryWrite(intake, request);
+  expect(receipt.id).toBe(purchase);
+  expect(await expiryWrite(intake,request)).toEqual(receipt);
+  expect(await stock(legacy.itemId)).toBe(6);
+  await expect(expiryWrite({...intake,lines:[{...line,expiresOn:"2027-03-01"}]},request)).rejects.toMatchObject({code:"40001"});
+  await expect(expiryWrite({...intake,id:randomUUID(),lines:[{...line,expiresOn:"2027-02-29"}]})).rejects.toMatchObject({code:"22023"});
+  expect(await stock(legacy.itemId)).toBe(6);
+  const before = await expiryRead();
+  const expected = {itemId:legacy.itemId,purchaseId:purchase,lineIndex:0,expiresOn:line.expiresOn};
+  expect(parseInventoryFieldSnapshot(before, {projectId:project,userId:owner}).stockExpiries).toContainEqual(expected);
+  expect((await read()).stockExpiries).toBeUndefined();
+  const edit = {type:"saveStockExpiry",id:legacy.itemId,purchaseId:legacy.id,lineIndex:0,expiresOn:"2026-12-05",expectedInventoryRevision:before.revision};
+  const editRequest = randomUUID();
+  await expect(expiryWrite(edit,randomUUID(),readonly)).rejects.toMatchObject({code:"42501"});
+  await expect(expiryRead(outsider)).rejects.toMatchObject({code:"42501"});
+  await expect(expiryWrite({...edit,purchaseId:randomUUID()})).rejects.toMatchObject({code:"40001"});
+  const saved = await expiryWrite(edit,editRequest);
+  expect(saved.revision).toBe(before.revision+1);
+  expect(await expiryWrite(edit,editRequest)).toEqual(saved);
+  await expect(expiryWrite(edit)).rejects.toMatchObject({code:"40001"});
+  expect((await expiryRead()).stockExpiries).toEqual(expect.arrayContaining([
+    expected,{...expected,purchaseId:legacy.id,expiresOn:edit.expiresOn}]));
+  await expiryWrite({...edit,expiresOn:null,expectedInventoryRevision:saved.revision});
+  const after = await expiryRead();
+  expect(after.stockExpiries).toContainEqual(expected);
+  expect(after.stockExpiries?.some(row=>row.purchaseId===legacy.id)).toBe(false);
+  await expiryWrite({...edit,purchaseId:null,lineIndex:null,expectedInventoryRevision:after.revision});
+  expect((await expiryRead()).stockExpiries).toContainEqual({...expected,purchaseId:null,lineIndex:null,expiresOn:edit.expiresOn});
+
+  const substitute = await receive(1);
+  const correction = {type:"correctTransactionLine",entity:"purchase",id:purchase,expectedRevision:1,
+    lineIndex:0,itemId:substitute.itemId,quantity:4,unitPrice:800,reason:"품목 확인"};
+  await command(correction);
+  await command({...correction,expectedRevision:2,itemId:legacy.itemId});
+  expect((await expiryRead()).stockExpiries?.some(row=>row.purchaseId===purchase)).toBe(false);
+
+  const quick = {type:"quickReceive",id:randomUUID(),date:intake.date,notes:"",lines:[{...line,kind:"barcode",code:"EXPIRY-QUICK-1"}]};
+  const quickReceipt = await expiryWrite(quick);
+  expect((await expiryRead()).stockExpiries).toContainEqual({...expected,purchaseId:quickReceipt.id});
+  await command({type:"cancel",entity:"purchase",id:quickReceipt.id,expectedRevision:1,reason:"영수증 취소"});
+  expect((await expiryRead()).stockExpiries?.some(row=>row.purchaseId===quick.id)).toBe(false);
+});

@@ -41,6 +41,22 @@
   text-align: center;
 }
 .smart-inventory .si-intake-start input[type=file] { width: min(100%,22rem); }
+.smart-inventory .si-upload .si-evidence-source-launch { display: none; margin: 0; }
+@media (any-pointer: coarse) {
+  .smart-inventory .si-upload > #oi-receipt-file, .smart-inventory .si-upload .si-drag-prompt { display: none; }
+  .smart-inventory .si-upload .si-evidence-source-launch { display: inline-flex; justify-content: center; }
+}
+.smart-inventory .si-evidence-sources { display: grid; gap: .65rem; }
+.smart-inventory .si-evidence-sources label {
+  position: relative; display: grid; place-items: center; min-height: 3rem;
+  overflow: hidden; border: 1px solid var(--si-line); border-radius: .5rem;
+  color: var(--si-green); font-weight: 650; background: white; cursor: pointer;
+}
+.smart-inventory .si-evidence-sources label:first-child { background: var(--si-green); color: white; }
+.smart-inventory .si-evidence-sources label:focus-within { outline: 3px solid #dbad52; outline-offset: 2px; }
+.smart-inventory .si-evidence-sources input[type=file] {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+}
 .smart-inventory #si-evidence-help { font-size: .84rem; color: #49675a; }
 .smart-inventory .si-evidence-manager, .smart-inventory .si-review-tools {
   margin: .6rem 0 .85rem;
@@ -57,4 +73,11 @@
 .smart-inventory .si-posting-summary tr > :nth-last-child(-n + 3) { text-align: right; }
 @media (max-width: 560px) {
   .smart-inventory .si-intake-stages li { gap: .3rem; padding: .45rem 0; font-size: .85rem; }
+}
+
+.smart-inventory .si-expiry-option { margin-block: .6rem; }
+.smart-inventory .si-expiry-option > summary { width: fit-content; cursor: pointer; }
+.smart-inventory .si-expiry-option > label { margin-block-start: .5rem; max-width: 16rem; }
+@media (pointer: coarse), (max-width: 700px) {
+  .smart-inventory .si-expiry-option > summary { min-height: 44px; padding-block: .5rem; scroll-margin-block-end: 5rem; }
 }

@@ -38,6 +38,7 @@ const auth = (actor = owner, app = "inventory-fixture") => `set role authenticat
 const rpc = (name, command, request = randomUUID(), actor = owner, projectId = project) => `select public.${name}('${projectId}','${actor}','${request}',${q(JSON.stringify(command))}::jsonb);`;
 const inventorySQL = (command, request = randomUUID(), actor = owner) => rpc("portal_inventory_command_v1", command, request, actor);
 const fieldSQL = (command, request = randomUUID(), actor = owner) => rpc("portal_inventory_field_command_v1", command, request, actor);
+const expirySQL = (command,request) => rpc("portal_inventory_expiry_command_v1",command,request);
 async function executeField(command,request=randomUUID(),actor=owner){return json(await run(auth(actor)+fieldSQL(command,request,actor)));}
 const opsSQL = command => rpc("portal_operations_command", command);
 const json = output => JSON.parse(output.split("\n").find(line => line.startsWith("{")));
@@ -64,11 +65,11 @@ const item = () => ({name:"SYNTHETIC_INVENTORY_STOCK",spec:"A4",unit:"개",kind:
 const intake = (id,itemId,quantity=1) => ({type:"receive",id,date:"2026-11-12",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"",notes:"",lines:[{itemId,expectedItemRevision:0,item:item(),category:"사무용품",quantity,unitPrice:null}]});
 const dispatch = (id,itemId,token,quantity=1) => ({type:"dispatch",id,date:"2026-11-12",itemId,expectedItemRevision:1,recipientToken:token,quantity,reason:"SYNTHETIC_DISPATCH"});
 async function currentStock(id){return json(await run(auth()+`select public.portal_inventory_resolve_v1('${project}','${owner}','item','${id}');`)).stock;}
-async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,field=false,queuedField=field,error="23514",equalReceipt=true}={}){
+async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,field=false,queuedField=field,expiry=false,error="23514",equalReceipt=true}={}){
  const marker="INVENTORY_READY_"+randomUUID().replaceAll("-", ""),app="inventory-wait-"+randomUUID();
- const holder=psql(undefined);holder.child.stdin.write("begin;"+auth(owner,app+"-holder")+(field?fieldSQL(commandA,requestA):inventorySQL(commandA,requestA))+`select '${marker}';\n`);
+ const holder=psql(undefined);holder.child.stdin.write("begin;"+auth(owner,app+"-holder")+((expiry?expirySQL:field?fieldSQL:inventorySQL)(commandA,requestA))+`select '${marker}';\n`);
  await ready(holder,marker);
- const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):queuedField?fieldSQL(commandB,requestB):inventorySQL(commandB,requestB)));
+ const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):(expiry?expirySQL:queuedField?fieldSQL:inventorySQL)(commandB,requestB)));
  await waitLock(app,queued);holder.child.stdin.end("commit;\n");
  const [winner,loser]=await Promise.all([holder.done,queued.done]);assert.equal(winner.code,0,winner.error);
  if(error){assert.equal(loser.code,3,loser.output||loser.error);assert.match(loser.error,new RegExp(error));}else{assert.equal(loser.code,0,loser.error);if(equalReceipt)assert.deepEqual(json(winner.output),json(loser.output));}
@@ -128,10 +129,11 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(migration("inventory_order_closures"),database,runner);
   await run(migration("inventory_transaction_line_corrections"),database,runner);
   await run(migration("inventory_category_group_moves"),database,runner);
+  await run(migration("inventory_stock_expiries"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
-  const acl=JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'public',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0),'grantable',has_function_privilege('authenticated',p.oid,'execute with grant option'))) from pg_proc p where left(p.proname,10)='inventory_' or p.proname in ('portal_inventory_read_v1','portal_inventory_command_v1','portal_inventory_resolve_v1','portal_inventory_field_read_v1','portal_inventory_field_command_v1','portal_inventory_code_resolve_v1')`));
+  const acl=JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'public',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0),'grantable',has_function_privilege('authenticated',p.oid,'execute with grant option'))) from pg_proc p where left(p.proname,10)='inventory_' or p.proname in ('portal_inventory_read_v1','portal_inventory_command_v1','portal_inventory_resolve_v1','portal_inventory_field_read_v1','portal_inventory_field_command_v1','portal_inventory_code_resolve_v1','portal_inventory_expiry_command_v1')`));
   for(const fn of acl){assert.equal(fn.anon,false,fn.name);assert.equal(fn.service,false,fn.name);assert.equal(fn.public,false,fn.name);assert.equal(fn.grantable,false,fn.name);}
   await rejects(auth(viewer)+`select public.portal_inventory_read_v1('${project}','${viewer}');`,"42501");
   await rejects(auth()+`select * from public.portal_inventory_recipient_qr;`,"42501");
@@ -235,6 +237,15 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await race(reparent,{...reparent,id:randomUUID(),newValue:"C > F"},{field:true,error:"40001"});
   assert.equal((await catalog()).groups.find(group=>group.id===emptyCategory).value,"B > F > empty");
 
+  const datedItem=randomUUID(), datedPurchase=randomUUID(), datedIntake=intake(datedPurchase,datedItem,2), datedRequest=randomUUID();
+  datedIntake.lines[0].expiresOn="2027-04-02";
+  await race(datedIntake,datedIntake,{expiry:true,error:null,requestA:datedRequest,requestB:datedRequest});
+  assert.equal(await currentStock(datedItem),2);
+  const datedSnapshot=()=>run(auth()+`select public.portal_inventory_field_read_v1('${project}','${owner}',true,true,true,true);`).then(json);
+  const datedState=await datedSnapshot();
+  const dateEdit={type:"saveStockExpiry",id:datedItem,purchaseId:datedPurchase,lineIndex:0,expectedInventoryRevision:datedState.revision,expiresOn:"2027-04-03"};
+  await race(dateEdit,{...dateEdit,expiresOn:null},{expiry:true,error:"40001"});
+  assert.equal((await datedSnapshot()).stockExpiries.find(row=>row.purchaseId===datedPurchase).expiresOn,dateEdit.expiresOn);
   // Independent first registrations receive consecutive permanent numbers.
   const numA=randomUUID(),numB=randomUUID(),orderA=intake(randomUUID(),numA),orderB=intake(randomUUID(),numB);
   const beforeNumbers=await catalog();

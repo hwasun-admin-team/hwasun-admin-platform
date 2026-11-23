@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ReceiptExpiryDate } from "./inventory-intake-flow";
 import type { OpsItem } from "./operations-types";
 import type { SmartInventoryWorkspace } from "./smart-inventory-workspace";
 import type { InventoryLabelKind } from "./inventory-field-types";
@@ -7,7 +8,7 @@ export type QuickInventoryLine = {
   key: string; newId: string; itemId: string; expectedRevision: number;
   code: string; labelKind: InventoryLabelKind;
   name: string; spec: string; unit: string; category: string; kind: OpsItem["kind"];
-  location: string; quantity: string; unitPrice: string;
+  location: string; quantity: string; unitPrice: string; expiresOn: string;
 };
 export type InventoryFieldUI = {
   panel: "inspect" | "label" | null;
@@ -95,7 +96,11 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
     {q.waitingKey && <div className="si-quick-prompt" role="status"><p>아래 강조된 품목의 구분을 확인하세요.</p><button id="si-quick-category-next" className="si-primary" type="button" onClick={() => w.completeQuickCategory()}>구분 확인·다음 스캔</button></div>}
     <div className="si-form-grid si-receive-meta"><Field label="간단추가 입고일"><input id="si-quick-date" type="date" value={q.date} onChange={event => { q.date = event.target.value; q.confirmed = false; w.notify(); }} /></Field><Field label="간단추가 메모"><input id="si-quick-notes" maxLength={1000} value={q.notes} onChange={event => { q.notes = event.target.value; q.confirmed = false; w.notify(); }} /></Field></div>
     <div className="si-row-heading"><h3>확정 대기 {q.lines.length}품목</h3><small>입고 수량은 실제 개수를 확인해 수정하세요.</small></div>
-    <div className="si-receipt-lines">{q.lines.map((line, index) => <article className="si-receipt-line si-quick-line" key={line.key} data-quick-code={line.code} data-awaiting-category={line.key === q.waitingKey}><header><strong>{index + 1}행</strong><span className="si-badge">{line.itemId ? "등록 물품 연결" : "품명 미확인 · 검수 필요"}</span><button type="button" aria-label={String(index + 1) + "행 간단추가 삭제"} onClick={() => { q.lines = q.lines.filter(row => row.key !== line.key); if (q.waitingKey === line.key) q.waitingKey = null; q.confirmed = false; w.notify(); }}>행 삭제</button></header><div className="si-quick-code-value"><span>{line.labelKind === "qr" ? "QR" : "바코드"}</span><code>{line.code}</code></div><div className="si-line-grid">{edit(line, "category", "구분(분류)")}{edit(line, "name", "물품명")}{edit(line, "spec", "규격(미기재 가능)")}{edit(line, "quantity", "입고 수량", "number")}{edit(line, "unit", "단위")}{edit(line, "unitPrice", "단가(선택)", "number")}{edit(line, "location", "보관 위치")}<Field label="라벨 종류"><select value={line.labelKind} onChange={event => { line.labelKind = event.target.value as InventoryLabelKind; q.confirmed = false; w.notify(); }}><option value="barcode">바코드</option><option value="qr">QR</option></select></Field></div></article>)}</div>
+    <div className="si-receipt-lines">{q.lines.map((line, index) => <article className="si-receipt-line si-quick-line" key={line.key} data-quick-code={line.code} data-awaiting-category={line.key === q.waitingKey}><header><strong>{index + 1}행</strong><span className="si-badge">{line.itemId ? "등록 물품 연결" : "품명 미확인 · 검수 필요"}</span><button type="button" aria-label={String(index + 1) + "행 간단추가 삭제"} onClick={() => { q.lines = q.lines.filter(row => row.key !== line.key); if (q.waitingKey === line.key) q.waitingKey = null; q.confirmed = false; w.notify(); }}>행 삭제</button></header><div className="si-quick-code-value"><span>{line.labelKind === "qr" ? "QR" : "바코드"}</span><code>{line.code}</code></div><div className="si-line-grid">{edit(line, "category", "구분(분류)")}{edit(line, "name", "물품명")}{edit(line, "spec", "규격(미기재 가능)")}{edit(line, "quantity", "입고 수량", "number")}{edit(line, "unit", "단위")}{edit(line, "unitPrice", "단가(선택)", "number")}{edit(line, "location", "보관 위치")}<Field label="라벨 종류"><select value={line.labelKind} onChange={event => { line.labelKind = event.target.value as InventoryLabelKind; q.confirmed = false; w.notify(); }}><option value="barcode">바코드</option><option value="qr">QR</option></select></Field></div>
+      {w.snapshot()?.stockExpiries && <ReceiptExpiryDate value={line.expiresOn} collapsible onChange={value => {
+        line.expiresOn = value; q.confirmed = false; w.notify();
+      }} />}
+    </article>)}</div>
     {!q.lines.length && <p className="si-empty">상품 QR 또는 바코드를 스캔하세요. 미등록 코드는 기타·수량 1·단가 미기재로 제안하며, 확정 전에는 저장하지 않습니다.</p>}
     <div className="si-confirm-block"><label className="si-check"><input id="si-quick-confirm" type="checkbox" checked={q.confirmed} onChange={event => { q.confirmed = event.target.checked; w.notify(); }} />코드·입고일·품목과 실제 수량을 확인했습니다. 미확인 품명과 규격은 이후 물품 수정에서 보완합니다.</label><p>확정하면 물품·입고·코드 연결을 함께 저장합니다. 같은 바코드만으로 개별 제품 수량을 추정하지 않습니다.</p><ProductLabelOption w={w} id="si-quick-product-option" /><button id="si-quick-save" className="si-primary si-large" type="button" disabled={!q.confirmed || !q.lines.length || !!q.waitingKey} onClick={() => void w.saveQuickReceive()}>간단 입고 확정 · 라벨 받기</button></div>
     </fieldset>

@@ -9,6 +9,7 @@ import { inventoryOrderRows } from "./inventory-orders";
 import { inventorySheetColumns, InventorySheetColumnToggle } from "./inventory-sheet-columns";
 import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
 import { StockGroupEditor, StockParentEditor, type ParentMoveTarget, type StockGroupEditorTarget, type StockOrganize } from "./inventory-stock-group-editor";
+import { StockExpiry, type SaveStockExpiry } from "./inventory-stock-expiry";
 import type { OpsRecord } from "./operations-types";
 import type { InventorySnapshot } from "./smart-inventory-types";
 import "./inventory-stock-browser.css";
@@ -40,8 +41,8 @@ type StockActions = {
   canEdit: boolean;
 };
 
-function StockItemRow({ row, columns, initiallyFocused, onEdit, onRestock, onHistory, onLabels, canEdit, onOrder, openOrder, select, checked, selectionDisabled, drag }: {
-  row: StockItem; columns: ReturnType<typeof inventorySheetColumns>; initiallyFocused: boolean; select?: () => void; checked: boolean; selectionDisabled: boolean; drag?: HTMLAttributes<HTMLElement>;
+function StockItemRow({ row, snapshot, editing, onSaveExpiry, columns, initiallyFocused, onEdit, onRestock, onHistory, onLabels, canEdit, onOrder, openOrder, select, checked, selectionDisabled, drag }: {
+  row: StockItem; snapshot: InventorySnapshot; editing: boolean; onSaveExpiry: SaveStockExpiry; columns: ReturnType<typeof inventorySheetColumns>; initiallyFocused: boolean; select?: () => void; checked: boolean; selectionDisabled: boolean; drag?: HTMLAttributes<HTMLElement>;
   onOrder?: (itemId: string) => void; openOrder: boolean;
 } & StockActions) {
   const { item: { data }, category, stock, latestPurchase } = row;
@@ -82,6 +83,8 @@ function StockItemRow({ row, columns, initiallyFocused, onEdit, onRestock, onHis
     {expanded && <tr id={detailId}><td colSpan={columns.length + Number(!!select)}>
       <div className="si-stock-detail"><dl>{detail.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {data.notes && <p>{data.notes}</p>}
+        {snapshot.stockExpiries && (editing || snapshot.stockExpiries.some(date => date.itemId === row.item.id)) && <StockExpiry snapshot={snapshot} itemId={row.item.id} name={row.displayName} unit={data.unit}
+          editing={editing && data.active && snapshot.permissions.write} disabled={!canEdit} onSave={onSaveExpiry} />}
         {(onHistory || onLabels || canEdit) && <div className="si-actions">
           {onLabels && <button type="button" onClick={() => onLabels(row.item.id)}>라벨 출력 목록에 추가</button>}
           {onHistory && <button type="button" onClick={() => onHistory(row.item.id)}>이 물품 입출고 이력</button>}
@@ -262,7 +265,7 @@ export function InventoryStockBrowser({ snapshot, initialItemId, onLabels, onEdi
     <table className="si-stock-sheet si-ledger-sheet"><thead><tr>
       {editing && supported && snapshot.permissions.write && <th scope="col">선택</th>}
       <StockSheetHeadings columns={columns} />
-    </tr></thead>{items.map(row => <StockItemRow key={row.item.id} row={row} columns={columns}
+    </tr></thead>{items.map(row => <StockItemRow key={row.item.id} row={row} snapshot={snapshot} editing={editing} onSaveExpiry={onOrganize} columns={columns}
     initiallyFocused={row.item.id === focusedItemId} onLabels={editing ? undefined : onLabels}
     canEdit={editing && canEdit} onEdit={onEdit} onRestock={onRestock} onHistory={editing ? undefined : onHistory}
     openOrder={openOrders.has(row.item.id)}

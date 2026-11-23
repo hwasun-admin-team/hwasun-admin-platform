@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { seoulToday } from "./directory-presentation";
+import { expiryReminderDays, inventoryExpiryReminders } from "./inventory-expiry-reminders";
 import { inventoryJournal, journalKinds } from "./inventory-journal";
 import { inventoryStockBand, inventoryStockRows, isWorkbenchSupplyCategory } from "./inventory-stock-model";
 import { inventoryTabNames } from "./inventory-workflow";
@@ -50,10 +52,19 @@ export function InventoryWorkbenchHome({ snapshot, onNavigate, onStockItem, busy
       outgoing: journal.filter(entry => entry.kind === "issue").slice(0, recentLimit),
     };
   }, [snapshot]);
-  const shortages = useMemo(() => inventoryStockRows(snapshot)
+  const stockRows = useMemo(() => inventoryStockRows(snapshot), [snapshot]);
+  const shortages = useMemo(() => stockRows
     .filter(({ item, stock, category }) => item.data.active && isWorkbenchSupplyCategory(category) && inventoryStockBand(stock, item.data.minimumQuantity) !== "sufficient")
-    .sort((a, b) => a.stock - b.stock || a.displayName.localeCompare(b.displayName, "ko", { numeric: true })), [snapshot]);
+    .sort((a, b) => a.stock - b.stock || a.displayName.localeCompare(b.displayName, "ko", { numeric: true })), [stockRows]);
   const [shortageLimit, setShortageLimit] = useState(previewCount);
+  const [expiryLimit, setExpiryLimit] = useState(previewCount);
+  const [today, setToday] = useState(seoulToday);
+  useEffect(() => {
+    const midnight = Date.parse(today + "T00:00:00+09:00") + 86_400_000;
+    const timer = window.setTimeout(() => setToday(seoulToday()), Math.max(1, midnight - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [today]);
+  const expiryReminders = useMemo(() => inventoryExpiryReminders(snapshot, stockRows, today), [snapshot, stockRows, today]);
   return <div className="si-workbench">
     <section aria-labelledby="si-workbench-actions">
       <h2 id="si-workbench-actions">빠른 작업</h2>
@@ -89,6 +100,21 @@ export function InventoryWorkbenchHome({ snapshot, onNavigate, onStockItem, busy
             onClick={() => setShortageLimit(shortageLimit + previewCount)}>부족 품목 더 보기 ({shortageLimit}/{shortages.length})</button>}
         </>}
       </section>
+      {expiryReminders.length > 0 && <section className="si-workbench-panel si-workbench-expiries" aria-labelledby="si-workbench-expiries">
+        <header><h2 id="si-workbench-expiries">소비기한 임박</h2>
+          <span className="si-workbench-badge">{expiryReminders.length.toLocaleString("ko-KR")}건</span></header>
+        <p className="si-workbench-scope">재고가 있는 물품 · 기한 경과 및 {expiryReminderDays}일 이내</p>
+        <ul>{expiryReminders.slice(0, expiryLimit).map(({ row, expiresOn, daysLeft }) =>
+          <li key={row.item.id + "/" + expiresOn}><button type="button" className="si-workbench-row" disabled={busy} onClick={() => onStockItem(row.item.id)}>
+            <span className="si-workbench-product"><strong>{row.displayName}</strong>
+              <small><time dateTime={expiresOn}>{expiresOn}</time>{row.item.data.location.trim() && " · " + row.item.data.location.trim()}</small></span>
+            <span className="si-workbench-badge" data-expired={daysLeft < 0} data-attention={daysLeft === 0}>
+              {daysLeft < 0 ? `${-daysLeft}일 경과` : daysLeft === 0 ? "오늘까지" : `${daysLeft}일 남음`}
+            </span>
+          </button></li>)}</ul>
+        {expiryLimit < expiryReminders.length && <button className="si-workbench-more" type="button" onClick={() => setExpiryLimit(expiryLimit + previewCount)}>
+          소비기한 더 보기 ({expiryLimit}/{expiryReminders.length})</button>}
+      </section>}
     </div>
   </div>;
 }
