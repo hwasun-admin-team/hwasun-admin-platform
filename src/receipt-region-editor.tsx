@@ -22,7 +22,7 @@ type Props = {
   limitRegion?: ReceiptRegion; limitForPage?: (page: number) => ReceiptRegion | undefined;
   initialPage?: number; initialRegion?: ReceiptRegion; regionForPage?: (page: number) => ReceiptRegion | undefined;
   onPageChange?: (page: number) => void; actionLabel?: string; fullPageAction?: (region: ReceiptRegion) => void;
-  underline?: boolean; requireSelection?: boolean;
+  subjectLabel?: string; requireSelection?: boolean;
 };
 const edges = ["left", "top", "right", "bottom"] as const;
 const cornerNames = {
@@ -33,7 +33,7 @@ const corners = Object.keys(cornerNames) as Corner[];
 type Drag = {
   pointerId: number; file: File; page: number; key?: string; origin: Point; previous: Bounds;
   mode: "draw" | "move" | "resize"; corner?: Corner; box: HTMLElement | null; surface: HTMLDivElement;
-  limit: Bounds; boundary: string; outside: boolean; bandHeight?: number;
+  limit: Bounds; boundary: string; outside: boolean;
   next?: Bounds; frame?: number; keys: AbortController;
 };
 
@@ -53,7 +53,7 @@ function draggedBounds(drag: Drag, point: Point, minSpan: number) {
   const dx = point.x - drag.origin.x, dy = point.y - drag.origin.y;
   if (drag.corner) return resizeCorner(drag.previous, drag.corner, dx, dy, minSpan, drag.limit);
   if (drag.mode === "move") return moveBounds(drag.previous, dx, dy, drag.limit);
-  return drawBounds(drag.origin, point, drag.limit, drag.bandHeight);
+  return drawBounds(drag.origin, point, drag.limit);
 }
 
 function position(region: ReceiptRegion) {
@@ -70,7 +70,7 @@ function revealRegion(viewport: HTMLDivElement, region: ReceiptRegion, onlyIfOut
   viewport.scrollTop = offset(region.y, region.height, viewport.scrollHeight, viewport.clientHeight, viewport.scrollTop);
 }
 
-function PreviewCanvas({ canvas }: { canvas: HTMLCanvasElement }) {
+export function PreviewCanvas({ canvas }: { canvas: HTMLCanvasElement }) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     host.current?.replaceChildren(canvas);
@@ -79,7 +79,7 @@ function PreviewCanvas({ canvas }: { canvas: HTMLCanvasElement }) {
   return <div ref={host} className="rre-image" aria-hidden="true" />;
 }
 
-function useReceiptPreview(file: File, page: number, attempt: number, region?: ReceiptRegion) {
+export function useReceiptPreview(file: File, page: number, attempt: number, region?: ReceiptRegion) {
   const { x = 0, y = 0, width = 1, height = 1 } = region ?? {};
   const area = [page, x, y, width, height].join("/");
   const [result, setResult] = useState<PreviewResult | null>(null);
@@ -128,7 +128,7 @@ export function ReceiptRegionExcerpt({ file, region }: { file: File; region: Rec
 
 export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, purpose = "items", cell,
   limitRegion, limitForPage, initialPage, initialRegion, regionForPage, onPageChange, actionLabel, fullPageAction,
-  underline = false, requireSelection = false }: Props) {
+  subjectLabel, requireSelection = false }: Props) {
   const uid = useId();
   const target = cell?.key;
   const activation = cell?.activation;
@@ -169,17 +169,12 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
   const revealed = useRef<{ file: File; key?: string; activation?: object } | null>(null);
   const [enlarged, setEnlarged] = useState(false);
   const [touchDraw, setTouchDraw] = useState(false);
-  const [selectionTool, setSelectionTool] = useState<"box" | "underline">("box");
-  const [bandPercent, setBandPercent] = useState("5");
-  const lineTool = !!cell && underline && selectionTool === "underline";
-  const bandHeight = (frame.bottom - frame.top) * Number(bandPercent) / 100;
-  const validHeight = Number.isFinite(bandHeight) && Number(bandPercent) >= .1 && Number(bandPercent) <= 100;
-  const subject = cell?.label ?? (purpose === "metadata" ? "거래일·거래처" : purpose === "table" ? "품목표" : "품목");
+  const subject = cell?.label ?? subjectLabel ?? (purpose === "metadata" ? "거래일·거래처" : purpose === "table" ? "품목표" : "품목");
   const isMetadata = purpose === "metadata";
   const preview = current && "preview" in current ? current.preview : null;
   // A digit on a long receipt may occupy much less than one percent of the page.
   const minSpan = cell ? .05 : 1;
-  const region = missingLimit || lineTool && !validHeight ? null : selectionRegion(page, bounds, minSpan, limit);
+  const region = missingLimit ? null : selectionRegion(page, bounds, minSpan, limit);
   const locked = disabled || !preview || missingLimit;
   const clearDrag = useCallback(() => {
     const d = drag.current;
@@ -259,7 +254,6 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
     const keys = new AbortController();
     drag.current = {
       pointerId: event.pointerId, file, page, key, origin, mode, corner, keys, limit: frame, boundary, outside,
-      bandHeight: mode === "draw" && lineTool ? bandHeight : undefined,
       previous: priorRegion ? regionBounds(priorRegion) : frame,
       box: wrapper ?? surface.querySelector(".rre-selection"), surface,
     };
@@ -292,7 +286,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
     const rect = d.surface.getBoundingClientRect();
     const minPixels = event.pointerType === "touch" ? 5 : 2;
     const tinyStroke = d.mode === "draw" && (Math.abs(point.x - d.origin.x) * rect.width / 100 < minPixels ||
-      d.bandHeight === undefined && Math.abs(point.y - d.origin.y) * rect.height / 100 < minPixels);
+      Math.abs(point.y - d.origin.y) * rect.height / 100 < minPixels);
     clearDrag();
     if (!cancelled && !locked && d.page === page && d.file === file && d.key === target && d.boundary === boundary) {
       update(tinyStroke || d.outside ? emptyBounds : next, d.key);
@@ -323,7 +317,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
       </div>
       <button type="button" onClick={onClose}>{cell ? "셀 스캔 닫기" : "닫기"}</button>
     </header>
-    <p id={`${uid}-help`}>{cell ? (lineTool ? "읽을 글자 바로 아래를 한쪽 끝에서 반대쪽 끝까지 그으세요. 표시된 띠 안의 글자를 읽습니다." : "읽을 글자를 네모로 감싸세요. 테두리를 끌면 이동하고 모서리로 크기를 조정합니다.") : (isMetadata ? "거래일·거래처가 보이게" : "품명·수량·단가·금액이 함께 보이게") + " 네 모서리를 움직이세요. 원본 위를 드래그하면 새 범위를 그릴 수 있습니다."}</p>
+    <p id={`${uid}-help`}>{cell ? "읽을 글자를 네모로 감싸세요. 테두리를 끌면 이동하고 모서리로 크기를 조정합니다." : (isMetadata ? subject : "품명·수량·단가·금액") + "이 보이도록 원본 위를 드래그하세요. 모서리로 크기를 조정할 수 있습니다."}</p>
     {pageCount > 1 && <label className="rre-pages">문서 페이지
       <select value={page} disabled={disabled} onChange={event => {
         const nextPage = Number(event.target.value);
@@ -339,19 +333,6 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
     </div>}
     {preview && missingLimit && <p role="status">이 쪽에서 먼저 품목표 범위를 지정하세요.</p>}
     {preview && !missingLimit && <>
-      {cell && underline && <div className="rre-drawing-tools" role="group" aria-label="셀 영역 그리기 방식">
-        <button type="button" disabled={locked} aria-pressed={!lineTool} onClick={() => { clearDrag(); setSelectionTool("box"); if (enlarged) setTouchDraw(true); }}>정밀 박스</button>
-        <button type="button" disabled={locked} aria-pressed={lineTool} onClick={() => { clearDrag(); setSelectionTool("underline"); if (enlarged) setTouchDraw(true); }}>밑줄 선택</button>
-        {lineTool && <label>글자 띠 높이 (%) <input type="number" min=".1" max="100" step=".1" value={bandPercent} disabled={locked}
-          onChange={event => {
-            const value = event.target.value;
-            setBandPercent(value);
-            if (region && Number(value) >= .1 && Number(value) <= 100) {
-              const box = regionBounds(region);
-              update({ ...box, top: Math.max(frame.top, box.bottom - (frame.bottom - frame.top) * Number(value) / 100) });
-            } else if (!Number.isFinite(Number(value)) || Number(value) < .1 || Number(value) > 100) update(emptyBounds);
-          }} /></label>}
-      </div>}
       <div className="rre-view-tools"><button type="button" aria-pressed={enlarged}
         onClick={() => { zoomRegion.current = region; setEnlarged(value => !value); }}>원본 확대</button>
         {enlarged && <button type="button" className="rre-touch-tool" aria-pressed={touchDraw}
@@ -368,7 +349,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
             const active = mark.key === target;
             const inactive = locked || mark.disabled;
             const framing = regionBounds(mark.region);
-            return <div key={mark.key} data-region-key={mark.key} data-active={active} data-underline={active && lineTool}
+            return <div key={mark.key} data-region-key={mark.key} data-active={active}
               className={active ? "rre-selection rre-cell-selection" : "rre-annotation"} style={position(mark.region)}>
               <button type="button" className="rre-box-body" aria-pressed={active} disabled={inactive}
                 aria-label={mark.label + " 영역 선택 및 이동"} aria-describedby={uid + "-keyboard"}
@@ -380,7 +361,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
               {active && !mark.disabled && cornerControls(framing)}
             </div>;
           }) : region && <div className="rre-selection" style={position(region)}>{cornerControls(regionBounds(region))}</div>}
-          <div ref={ghost} className="rre-drag-preview" data-underline={lineTool} aria-hidden="true" hidden>
+          <div ref={ghost} className="rre-drag-preview" aria-hidden="true" hidden>
             {cell && <span className="rre-caption">{cell.label}</span>}
           </div>
         </div>

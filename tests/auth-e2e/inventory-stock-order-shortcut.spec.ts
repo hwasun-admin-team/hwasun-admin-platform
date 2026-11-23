@@ -248,7 +248,7 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await page.getByRole("tab", { name: "작업 홈", exact: true }).click();
   await shortages.getByRole("button", { name: new RegExp(reviewNames[0]) }).click();
   const stock = page.getByRole("tabpanel", { name: "재고 대장" });
-  const item = stock.locator(".si-stock-item").filter({ has: page.locator("summary strong", { hasText: reviewNames[0] }) });
+  const item = stock.locator(`tbody.si-stock-row[data-item-id="${reviewItems[0]}"]`);
   await expect(item.locator(".si-stock-detail")).toBeVisible();
   await item.getByRole("button", { name: "라벨 출력 목록에 추가" }).click();
   await expect(labels.getByRole("checkbox", { name: reviewNames[1] + " 라벨 선택" })).toBeChecked();

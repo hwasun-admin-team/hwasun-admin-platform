@@ -1,5 +1,10 @@
 import { receiptOCRLimits } from "./receipt-image";
 
+import type { ReceiptPaperPerspective } from "./operations-types";
+
+const perspectiveByCanvas = new WeakMap<HTMLCanvasElement, ReceiptPaperPerspective>();
+export const receiptPaperPerspective = (canvas: HTMLCanvasElement) => perspectiveByCanvas.get(canvas);
+
 type Edge = { x: number; slope: number };
 
 /** Estimate a straight, light paper edge from repeated color transitions in a small thumbnail.
@@ -96,6 +101,10 @@ export function deskewReceiptPhoto(canvas: HTMLCanvasElement): HTMLCanvasElement
     ctx.drawImage(canvas, 0, row * height / result.height, width, height / result.height,
       x, row, width * scaleAt(y) * scaleX, 1);
   }
+  perspectiveByCanvas.set(result, {
+    leftTop: at(left, 0) / width, leftBottom: at(left, 1) / width, rightTop: at(right, 0) / width,
+    rightBottom: at(right, 1) / width, start: xmin / paperWidth, span: expandedWidth / paperWidth,
+  });
   return result;
 }
 

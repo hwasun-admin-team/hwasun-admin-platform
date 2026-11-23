@@ -35,6 +35,7 @@ export type InventoryQuarterlyAudit = {
 type InventoryRevisionGuard = { id: string; expectedInventoryRevision: number };
 export type InventoryCatalogCommand = InventoryRevisionGuard & (
   | { type: "createGroup"; kind: InventoryGroupKind; value: string }
+  | { type: "moveCategoryGroup"; level: "hang" | "mok"; value: string; newValue: string }
   | { type: "renameGroup"; kind: InventoryGroupKind; level: InventoryGroupLevel | null; value: string; newValue: string }
   | { type: "moveItems"; kind: InventoryGroupKind; value: string; items: { itemId: string; expectedItemRevision: number }[] }
   | { type: "quarterAudit"; itemId: string; year: number; quarter: InventoryQuarter; expectedItemRevision: number; bookQuantity: number; countedQuantity: number; location: string; reason: string }
@@ -61,6 +62,9 @@ export type InventorySnapshot = {
   itemNumbers?: InventoryItemNumber[];
   reorderIntents?: InventoryReorderIntent[];
   closedOrders?: InventoryClosedOrder[];
+  /** Opt-in projection of servers with an atomic subtree move. */
+  canMoveCategoryGroup?: true;
+  lineCorrections?: true;
 };
 export type InventoryReceiveLine = {
   itemId: string;
@@ -78,6 +82,8 @@ export type InventoryCommand =
   | { type: "issueRecipientQr" | "revokeRecipientQr"; learnerId: string; expectedRevision: number }
   | { type: "dispatch"; id: string; date: string; itemId: string; expectedItemRevision: number; recipientToken: string; quantity: number; reason: string }
   | { type: "saveMovement"; id: string; expectedRevision: number; data: OpsMovement }
+  | { type: "correctTransactionLine"; entity: "purchase"; id: string; expectedRevision: number; lineIndex: number; itemId: string; quantity: number; unitPrice: number | null; reason: string }
+  | { type: "correctTransactionLine"; entity: "movement"; id: string; expectedRevision: number; lineIndex: null; itemId: string; quantity: number; learnerId: string | null; reason: string }
   | { type: "correctQuantity"; entity: "purchase" | "movement"; id: string; expectedRevision: number; lineIndex: number | null; quantity: number; reason: string }
   | { type: "cancel"; entity: "purchase" | "movement"; id: string; expectedRevision: number; reason: string }
   | InventoryFieldCommand

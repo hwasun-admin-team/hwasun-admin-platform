@@ -34,14 +34,11 @@ describe("원본 페이지 기준의 품목표·셀 선택 범위", () => {
     expect(resizeCorner(box, "bottom-left", 400, -400, .05, frame)).toEqual({ ...box, bottom: 38.05, left: 41.95 });
   });
 
-  it("양방향 드래그에서 동일한 밑줄 위의 실제 OCR 띠를 만들고 이웃 행까지 걸친 제스처는 거절한다", () => {
-    const first = { x: 30, y: 55 }, last = { x: 60, y: 55.5 };
-    expect(drawBounds(first, last, frame, 4)).toEqual({ left: 30, right: 60, top: 51, bottom: 55.5 });
-    expect(drawBounds(last, first, frame, 4)).toEqual(drawBounds(first, last, frame, 4));
-    const excessive = drawBounds(first, { x: 44, y: 70 }, frame, 4);
-    expect(selectionRegion(2, excessive, .05, table)).toBeNull();
-    const topEdge = drawBounds({ x: 25, y: 26 }, { x: 91, y: 26 }, frame, 8);
-    expect(topEdge).toEqual({ left: 25, right: 80, top: 25, bottom: 26 });
+  it("양방향 네모 드래그에 같은 영역을 주고 가로선만 그린 경우에는 판독하지 않는다", () => {
+    const first = { x: 30, y: 50 }, last = { x: 60, y: 55 };
+    expect(drawBounds(first, last, frame)).toEqual({ left: 30, right: 60, top: 50, bottom: 55 });
+    expect(drawBounds(last, first, frame)).toEqual(drawBounds(first, last, frame));
+    expect(selectionRegion(2, drawBounds(first, { x: 64, y: 50 }, frame), .05, table)).toBeNull();
   });
 
   it("일반 박스 드래그는 테두리에서 멈추고 수평선이나 클릭은 영역으로 만들지 않는다", () => {

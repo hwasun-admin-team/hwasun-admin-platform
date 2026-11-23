@@ -94,6 +94,7 @@ beforeAll(async()=>{
   }
   await db.exec(readFileSync("supabase/migrations/20261112074037_smart_inventory.sql","utf8"));
   const freeze=readdirSync("supabase/migrations").filter(n=>n.endsWith("_smart_inventory_void_freeze.sql"));expect(freeze).toHaveLength(1);await db.exec(readFileSync(`supabase/migrations/${freeze[0]}`,"utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261123051228_inventory_transaction_line_corrections.sql","utf8"));
   await db.exec("reset role");
 },30000);
 afterAll(async()=>{await db?.close();});
@@ -240,4 +241,59 @@ it("keeps cancelled bodies immutable through legacy writers and reconciles actua
  const before=await counts();await expect(baseSave("purchase",receipt.id,{...original.record.data,notes:"Cannot rewrite cancelled history"},4)).rejects.toMatchObject({code:"23514"});expect(await counts()).toEqual(before);
  expect((await read()).transactions.find(t=>t.record.id===receipt.id)).toMatchObject({voided:true,record:{revision:4,data:{notes:""}}});
  await expect(baseSave("purchase",receipt.id,{...original.record.data,lines:[{itemId:receipt.itemId,quantity:3,unitPrice:120}]},4)).rejects.toMatchObject({code:"23514"});
+});
+
+it("corrects one receipt line, preserves sibling lines, and replays a lost response without a second stock change", async () => {
+ const first = await receive(4), second = await receive(4), replacement = await receive(1);
+ const id = randomUUID(), request = randomUUID();
+ await command({type:"receive",id,date:"2026-11-12",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"fixture",notes:"",lines:
+  [first,second].map(row=>({itemId:row.itemId,expectedItemRevision:1,item:null,category:"소모품",quantity:2,unitPrice:null}))});
+ const edit = {type:"correctTransactionLine",entity:"purchase",id,lineIndex:1,expectedRevision:1,itemId:replacement.itemId,quantity:3,unitPrice:0,reason:"검수 시 확인한 물품으로 정정"};
+ await expect(command(edit, readonly)).rejects.toMatchObject({code:"42501"});
+ await expect(command(edit, owner, randomUUID(), other)).rejects.toMatchObject({code:"40001"});
+ const saved = await command(edit,owner,request);
+ expect(saved).toMatchObject({id,revision:2});
+ expect(await command(edit,owner,request)).toEqual(saved);
+ await expect(command({...edit,reason:"다른 요청"},owner,request)).rejects.toMatchObject({code:"40001"});
+ await expect(command(edit)).rejects.toMatchObject({code:"40001"});
+ expect([await stock(first.itemId),await stock(second.itemId),await stock(replacement.itemId)]).toEqual([6,4,4]);
+ const transaction = (await read()).transactions.find(row=>row.record.id===id);
+ expect(transaction).toMatchObject({entity:"purchase",priceKnown:[false,true],record:{data:{reference:"fixture",lines:[
+  {itemId:first.itemId,quantity:2,unitPrice:0},{itemId:replacement.itemId,quantity:3,unitPrice:0}]}}});
+ const flags = await command({...edit,expectedRevision:2,unitPrice:null});
+ expect(flags.revision).toBe(3);
+ expect((await read()).transactions.find(row=>row.record.id===id)).toMatchObject({priceKnown:[false,false]});
+ const audit = (await db.query<{oldItem:string;newItem:string;actor:string;reason:string}>(
+  "select before_data->'data'->'lines'->1->>'itemId' as \"oldItem\",after_data->'data'->'lines'->1->>'itemId' as \"newItem\", actor_id as actor,reason from public.portal_inventory_audit where request_id=$1",[request])).rows;
+ expect(audit).toEqual([{oldItem:second.itemId,newItem:replacement.itemId,actor:owner,reason:edit.reason}]);
+ await command({type:"saveItem",id:second.itemId,expectedRevision:1,data:item({active:false}),category:"소모품"});
+ const unchanged = await counts();
+ await expect(command({...edit,expectedRevision:3,itemId:second.itemId})).rejects.toMatchObject({code:"23514"});
+ await expect(command({...edit,expectedRevision:3,lineIndex:2})).rejects.toMatchObject({code:"22023"});
+ await expect(command({...edit,expectedRevision:3,unitPrice:null})).rejects.toMatchObject({code:"22023"});
+ expect(await counts()).toEqual(unchanged);
+});
+
+it("moves an incorrect issue to the right borrower and item while preserving subsequent returns and stock",async()=>{
+ const a = await receive(3,{data:item({kind:"loan"})}), b=await receive(4,{data:item({kind:"loan"})});
+ const first=await recipient(),second=await recipient(),issue=await dispatch(a.itemId,first.token,2);
+ const correction={type:"correctTransactionLine",entity:"movement",id:issue,lineIndex:null,expectedRevision:1,itemId:b.itemId,quantity:3,learnerId:second.id,reason:"실제 대여자와 물품으로 정정"};
+ await command(correction);
+ expect([await stock(a.itemId),await stock(b.itemId)]).toEqual([3,1]);
+ const returned=randomUUID();
+ await command({type:"saveMovement",id:returned,expectedRevision:0,data:{date:"2026-11-12",itemId:b.itemId,learnerId:second.id,kind:"return",quantity:2,reason:"합성 반납"}});
+ const before=await counts();
+ for(const fields of [{learnerId:first.id},{quantity:1},{quantity:8},{learnerId:null}]) {
+  await expect(command({...correction,expectedRevision:2,...fields})).rejects.toMatchObject({code:"23514"});
+ }
+ await expect(command({...correction,id:returned,expectedRevision:1,quantity:3,learnerId:first.id})).rejects.toMatchObject({code:"23514"});
+ expect(await counts()).toEqual(before);
+ expect((await read()).operations.movements.find(row=>row.id===issue)).toMatchObject({revision:2,data:{itemId:b.itemId,learnerId:second.id,kind:"issue",reason:"Synthetic dispatch",date:"2026-11-12",quantity:3}});
+ await command({type:"cancel",entity:"movement",id:returned,expectedRevision:1,reason:"실제 반납 없음"});
+ await expect(command({...correction,id:returned,expectedRevision:2})).rejects.toMatchObject({code:"40001"});
+ const noAccessUser=randomUUID();
+ await db.exec(`insert into auth.users(id,email,email_confirmed_at) values('${noAccessUser}','inventory@fixture.invalid',now());
+ insert into public.portal_access_accounts(project_id,user_id,name,kind,status,instructor_id,permissions,revision,updated_by)
+ values('${project}','${noAccessUser}','Inventory only','staff','active',null,jsonb_set(portal_private.access_none(),'{inventory}','{"read":true,"write":true,"delete":false}'),1,'${owner}');`);
+ await expect(command({...correction,expectedRevision:2,learnerId:first.id},noAccessUser)).rejects.toMatchObject({code:"42501"});
 });

@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import type { ReceiptRegion } from "../../src/receipt-region-editor";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
+import { goToReceiptConfirmation, openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
 
 type ScanProbe = {
   outcome: "read" | "fail" | "hold";
@@ -203,6 +203,7 @@ test.describe("multi-item box gestures", () => {
     await expect(panel.locator("[data-region-key]")).toHaveCount(1);
     await page.getByRole("button", { name: "layout.pdf 문서 선택" }).click();
     await row(page, 1).getByRole("button", { name: "2번 수량 스캔" }).click();
+    await expect(panel.locator(".rre-surface canvas")).toBeVisible({ timeout: 20000 });
     await expect(panel.locator("[data-region-key]")).toHaveCount(4);
     expect(await geometry(regionFor(panel, "2번 수량"))).toEqual(quantityBounds);
     expect(await geometry(first)).toEqual(resized);
@@ -246,11 +247,46 @@ test("two crops on a PDF retain their distinct line and field and change the dra
   await expect(quantityIn(first)).toHaveValue("2");
   await expect(nameIn(second)).toHaveValue("two-items.pdf 둘째 품목");
 
+  await editor(page).getByRole("button", { name: "셀 스캔 닫기" }).click();
+  for (const [sourceRow, expectedRatio] of [[first, .54 / .12], [second, .18 / .12]] as const) {
+    const original = sourceRow.locator(".si-row-source");
+    if (!await original.evaluate(node => (node as HTMLDetailsElement).open)) await original.locator("summary").click();
+    const crop = original.getByRole("figure", { name: "2쪽에서 선택한 원본 영역" }).locator("canvas");
+    await expect(crop).toBeVisible();
+    const ratio = await crop.evaluate(node => (node as HTMLCanvasElement).width / (node as HTMLCanvasElement).height);
+    expect(ratio).toBeCloseTo(expectedRatio, 1);
+  }
   const reads = await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls.map(call => [call.file, call.region]));
   expect(reads).toEqual([
     ["two-items.pdf", { page: 2, x: .08, y: .20, width: .54, height: .12 }],
     ["two-items.pdf", { page: 2, x: .74, y: .48, width: .18, height: .12 }],
   ]);
+  expect(await page.evaluate(() => (window as unknown as CellWindow).evidenceHarness.calls)).toEqual([]);
+});
+
+test("compares the crop to the initial receipt value even after a reviewer edited that cell", async ({ page }) => {
+  await mount(page);
+  await page.locator("#oi-receipt-file").setInputFiles(await receiptPdf("compare.pdf"));
+  const line = row(page, 1), quantity = quantityIn(line);
+  await expect(quantity).toHaveValue("3");
+  await quantity.fill("5");
+  await line.getByRole("button", { name: "2번 수량 스캔" }).click();
+  await useEntireReceiptPage(page);
+  await selectRegion(page, [74, 48, 92, 60]);
+  const comparison = editor(page).getByLabel("자동 추출값 대조");
+  await page.evaluate(() => { (window as unknown as CellWindow).cellProbe.text = "3"; });
+  await readButton(page).click();
+  await expect(comparison).toContainText("자동 추출값과 일치 · 최초 3 · 재판독 3");
+  await expect(quantity).toHaveValue("5");
+  await editor(page).getByLabel("판독값 수정").fill("4");
+  await expect(comparison).toContainText("자동 추출값과 일치 · 최초 3 · 재판독 3");
+  await page.evaluate(() => { (window as unknown as CellWindow).cellProbe.text = "7"; });
+  await readButton(page).click();
+  await expect(comparison).toContainText("자동 추출값과 다름 · 최초 3 · 재판독 7");
+  await expect(quantity).toHaveValue("5");
+  await editor(page).getByRole("button", { name: "표에 반영", exact: true }).click();
+  await expect(quantity).toHaveValue("7");
+  await expect(quantityIn(row(page, 0))).toHaveValue("2");
   expect(await page.evaluate(() => (window as unknown as CellWindow).evidenceHarness.calls)).toEqual([]);
 });
 
@@ -354,6 +390,7 @@ test("a corrected linked name splits only the approved receipt row and preserves
   await expect(quantityIn(second)).toHaveValue("3");
   expect(await page.evaluate(() => (window as unknown as CellWindow).evidenceHarness.calls)).toEqual([]);
   await panel.getByRole("button", { name: "셀 스캔 닫기" }).click();
+  await goToReceiptConfirmation(page);
   await page.locator("#oi-purchase-confirm").check();
   await page.getByRole("button", { name: "등록 · QR 라벨 받기" }).click();
   await expect(page.locator("#si-tab-items")).toHaveAttribute("aria-selected", "true");
@@ -380,8 +417,10 @@ test("deleting the row being scanned releases registration and discards its late
   await expect(nameIn(first)).toHaveValue("remove-row.pdf 첫 품목");
   await page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/u }).check();
   await page.getByRole("checkbox", { name: /2행.*원본에도 규격 미기재/u }).check();
+  await goToReceiptConfirmation(page);
   await confirmed.check();
   await expect(register).toBeEnabled();
+  await page.getByRole("button", { name: "검수표 수정", exact: true }).click();
   await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
   await useEntireReceiptPage(page);
   await selectRegion(page, [8, 20, 62, 32]);
@@ -392,11 +431,13 @@ test("deleting the row being scanned releases registration and discards its late
   });
   await readButton(page).click();
   await expect.poll(() => page.evaluate(() => !!(window as unknown as CellWindow).cellProbe.release)).toBe(true);
-  await expect(register).toBeDisabled();
+  await expect(page.getByRole("button", { name: "입고 확정 단계로", exact: true })).toBeDisabled();
   await first.getByRole("button", { name: "1행 상세 보기" }).click();
   await page.getByRole("button", { name: "1행 삭제", exact: true }).click();
   await expect(editor(page)).toHaveCount(0);
   await expect(page.locator(".si-receipt-line")).toHaveCount(1);
+  await expect(nameIn(first)).toHaveValue("remove-row.pdf 둘째 품목");
+  await goToReceiptConfirmation(page);
   await expect(confirmed).not.toBeChecked();
   await confirmed.check();
   await expect(register).toBeEnabled();
@@ -406,7 +447,6 @@ test("deleting the row being scanned releases registration and discards its late
     return probe.calls.at(-1)!.signal?.aborted;
   });
   expect(aborted).toBe(true);
-  await expect(nameIn(first)).toHaveValue("remove-row.pdf 둘째 품목");
   await register.click();
   await expect(page.locator("#si-tab-items")).toHaveAttribute("aria-selected", "true");
   const writes = await page.evaluate(() => (window as unknown as CellWindow).evidenceHarness.calls.map(call => call.command));
@@ -577,7 +617,7 @@ test.describe("printed table boundaries and pending cell readings", () => {
     await drawOnReceipt(page, outer, [.502, .55], [.969, .89]);
     await outer.getByRole("button", { name: "표 범위 확정", exact: true }).click();
     const read = readButton(page);
-    await expect(panel.getByRole("button", { name: "정밀 박스", exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "밑줄 선택", exact: true })).toHaveCount(0);
     // A flat box and a drag wholly outside the selected table must never fall back to the page.
     await drawOnReceipt(page, panel, [.61, .84], [.72, .84]);
     await expect(read).toBeDisabled();
@@ -607,9 +647,7 @@ test.describe("printed table boundaries and pending cell readings", () => {
 
     await first.getByRole("button", { name: "1번 수량 스캔" }).click();
     await panel.getByRole("button", { name: "원본 확대" }).click();
-    await panel.getByRole("button", { name: "밑줄 선택", exact: true }).click();
-    await panel.getByLabel("글자 띠 높이 (%)").fill("12");
-    await drawOnReceipt(page, panel, [.88, .714], [.929, .714]);
+    await drawOnReceipt(page, panel, [.88, .668], [.929, .722]);
     await read.click();
     await expect(candidate).toHaveValue("18", { timeout: 35000 });
     const quantityRead = await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls.at(-1)!.region);

@@ -97,7 +97,7 @@ for (const [device, width] of [["desktop", 1440], ["mobile", 390]] as const) tes
     await stock.getByRole("searchbox").fill("합성 미등록 물품");
     await expect(exportButton).toBeDisabled();
     await stock.getByRole("searchbox").fill("26110041");
-    await stock.locator(".si-stock-item > summary").click();
+    await stock.locator(`tbody.si-stock-row[data-item-id="${reviewItems[0]}"] summary`).click();
     await stock.getByRole("button", { name: "이 물품 입출고 이력" }).click();
     const history = page.locator("#si-panel-history");
     await expect(history.getByRole("table", { name: "입출고 전표" }).locator("tbody tr")).toHaveCount(1);

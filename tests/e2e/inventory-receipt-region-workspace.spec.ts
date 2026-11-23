@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import type { ReceiptRegion } from "../../src/receipt-region-editor";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { openEvidenceFileManager, openInventoryEvidence, openReceiptSourceTools } from "../document-support/open-inventory-evidence";
 
 type RegionWindow = EvidenceWindow & {
   regionProbe: {
@@ -60,6 +60,7 @@ const read = (page: Page) => page.getByRole("button", { name: "선택 영역 다
 const regionEditor = (page: Page) => page.getByRole("region", { name: "품목 영역 선택", exact: true });
 
 async function openRegion(page: Page) {
+  await openReceiptSourceTools(page);
   await page.locator("#si-region-open").click();
   await expect(regionEditor(page).locator("canvas")).toBeVisible();
 }
@@ -175,8 +176,8 @@ test("a late crop after an institution switch cannot show or apply the previous 
   expect(aborted).toBe(true);
   await page.locator("#si-tab-receive").click();
   await expect(page.locator("#si-evidence-dropzone")).toBeVisible();
-  await expect(page.locator("#oi-purchase-form")).toBeVisible();
-  await expect(itemNames(page)).toHaveValue("");
+  await expect(page.locator("#oi-purchase-form")).not.toBeVisible();
+  await expect(itemNames(page)).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("receipt-region.png");
   await expect(result(page)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as RegionWindow).evidenceHarness.calls)).toEqual([]);
@@ -188,10 +189,8 @@ test.describe("touch camera intake", () => {
   test("a camera file opens in the original queue and its whole frame can be selected and resized", async ({ page }) => {
     await mount(page);
     await expect(page.locator("#oi-receipt-file")).toBeVisible();
-    await expect(page.locator("#oi-receipt-camera")).toHaveAttribute("capture", "environment");
-    const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "카메라로 촬영" }).click();
-    await (await chooser).setFiles(await receiptImage(page, "camera-capture"));
+    await page.locator("#oi-receipt-file").setInputFiles(await receiptImage(page, "camera-capture"));
+    await openEvidenceFileManager(page);
     await expect(page.getByRole("button", { name: "camera-capture.png 문서 선택" })).toBeVisible();
 
     await openRegion(page);
@@ -236,7 +235,11 @@ test.describe("touch camera intake", () => {
 
 test("keeps unmapped crop cells, exports only that crop and stages corrections before adding to the receipt", async ({ page }) => {
   await mount(page);
-  await chooseImage(page);
+  await page.locator("#oi-receipt-file").setInputFiles([
+    await receiptImage(page), await receiptImage(page, "another.png"),
+  ]);
+  await openEvidenceFileManager(page);
+  await page.getByRole("button", { name: "receipt-region.png 문서 선택", exact: true }).click();
   await expect(itemNames(page)).toHaveValue("첫 판독 품목");
   await page.evaluate(() => {
     const { workspace } = (window as unknown as RegionWindow).evidenceHarness;
@@ -262,9 +265,10 @@ test("keeps unmapped crop cells, exports only that crop and stages corrections b
   await raw.getByLabel("1쪽 4행 B열 수정").fill("4");
   await raw.getByLabel("1쪽 4행 D열 수정").fill("2000");
   await expect(raw).toContainText("인식값 1500");
-  await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
+  await page.getByRole("button", { name: "another.png 문서 선택", exact: true }).click();
   await expect(panel).toHaveCount(0);
   await page.getByRole("button", { name: "receipt-region.png 문서 선택", exact: true }).click();
+  await openReceiptSourceTools(page);
   await expect(raw.getByLabel("1쪽 4행 D열 수정")).toHaveValue("2000");
   await expect(panel.locator("#si-region-append")).toBeDisabled();
   const download = page.waitForEvent("download");

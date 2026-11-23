@@ -26,14 +26,17 @@ async function expectInventoryRecipient(
 ) {
   await expect(page.locator("#si-tab-scan")).toBeEnabled();
   await page.locator("#si-tab-scan").click();
-  await page.getByText("수령인 QR 발급·인쇄", { exact: true }).click();
-  const recipients = page.locator(".si-recipient-list > li");
+  await page.getByRole("button", { name: "수령인 QR 발급·인쇄", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "수령인 QR 발급·인쇄", exact: true });
+  const recipients = dialog.locator(".si-recipient-list > li");
   await expect(recipients).toHaveCount(1);
   await expect(recipients.locator("strong")).toHaveText(name);
   await expect(recipients.locator("small")).toHaveText(
     `기관번호 ${institutionNumber}`,
   );
   await expect(recipients).toContainText("미발급");
+  await dialog.getByRole("button", { name: "수령인 QR 발급·인쇄 닫기", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 }
 async function expectLearnerEnrollment(
   page: Page,

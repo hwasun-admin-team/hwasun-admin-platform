@@ -49,5 +49,5 @@ export function pdfReceiptLayoutPage(
       return (previous && cell.x - previous.x - previous.width > 12 * view.scale ? "  " : " ") + cell.text;
     }).join("").trim();
   }).join("\n");
-  return { page, width: view.width, height: view.height, tokens, text };
+  return { page, width: view.width, height: view.height, tokens, text, sourceFrame: { x: 0, y: 0, width: 1, height: 1 } };
 }

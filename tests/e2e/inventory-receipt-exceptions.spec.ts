@@ -1,12 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
 import { syntheticStatementPdf } from "../document-support/inventory-evidence-fixtures";
-import { openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
-
-async function pasteReceipt(page: Page, text: string) {
-  await page.getByLabel("입고 자료 붙여넣기").fill(text);
-  await page.getByRole("button", { name: "자료를 검수표로 정리" }).click();
-}
+import { openInventoryEvidence, useEntireReceiptPage, pasteInventoryEvidence, goToReceiptConfirmation } from "../document-support/open-inventory-evidence";
 
 function ledger(page: Page) {
   return page.evaluate(() => {
@@ -22,7 +17,7 @@ function ledger(page: Page) {
 
 test("keeps title and printed SKU separate, preserves code-only rows for repair, and stocks the confirmed lines once", async ({ page }) => {
   await openInventoryEvidence(page);
-  await pasteReceipt(page, [
+  await pasteInventoryEvidence(page, [
     "거래일자: 2031-04-09", "거래처: 합성 예문구", "코드 품명및 규격 수량 단가 금액",
     "1 A4 복사용지", "0000715 2 2500 5000",
     "2 3M 테이프", "PEN 3 600 1800",
@@ -47,6 +42,7 @@ test("keeps title and printed SKU separate, preserves code-only rows for repair,
   await emptyName.press("Tab");
   await expect(review).toHaveCount(0);
   expect(await ledger(page)).toMatchObject({ writes: 0, items: [], receipts: [] });
+  await goToReceiptConfirmation(page);
   await page.locator("#oi-purchase-confirm").check();
   expect(await ledger(page)).toMatchObject({ writes: 0, items: [], receipts: [] });
   await page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true }).click();
@@ -59,7 +55,7 @@ test("keeps title and printed SKU separate, preserves code-only rows for repair,
 
 test("requires separate cell confirmation even when swapped quantity and price give the printed total", async ({ page }) => {
   await openInventoryEvidence(page);
-  await pasteReceipt(page, [
+  await pasteInventoryEvidence(page, [
     "취득일\t거래처\t물품명\t규격\t수량\t단가\t금액",
     "2031-04-09\t합성 예문구\t00987654\t중형\t2\t500\t1000",
     "2031-04-09\t합성 예문구\tA4\t백색\t52600\t3\t157800",
@@ -72,7 +68,7 @@ test("requires separate cell confirmation even when swapped quantity and price g
   await expect(queue).not.toContainText("2행 물품명");
   await expect(queue).not.toContainText("3행 물품명");
   const register = page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
-  await expect(register).toBeDisabled();
+  await expect(register).not.toBeVisible();
   const qty = fields.nth(1).getByLabel("수량", { exact: true });
   const price = fields.nth(1).getByLabel("단가(선택)", { exact: true });
   await expect(qty).toHaveValue("52600");
@@ -97,11 +93,12 @@ test("requires separate cell confirmation even when swapped quantity and price g
   await name.fill("00981111");
   await name.press("Tab");
   await expect(queue).toContainText("1행 물품명");
-  await expect(register).toBeDisabled();
+  await expect(register).not.toBeVisible();
   await name.fill("합성 클립");
   await name.press("Tab");
   await expect(queue).toHaveCount(0);
   expect(await ledger(page)).toMatchObject({ writes: 0, items: [], receipts: [] });
+  await goToReceiptConfirmation(page);
   await page.locator("#oi-purchase-confirm").check();
   await register.click();
   await expect(page.locator("#si-tab-items")).toHaveAttribute("aria-selected", "true");

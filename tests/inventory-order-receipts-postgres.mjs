@@ -55,6 +55,12 @@ export async function verifyOrderReceipts({
   assert.equal(await currentStock(itemId), 4);
   const saved = (await catalog()).operations.purchases.find(row => row.id === partial.id);
   assert.ok(saved);
+  const edit = (record, expectedRevision, changes = {}) => ({
+    type: "correctTransactionLine", entity: "purchase", id: record.id, expectedRevision, lineIndex: 0,
+    itemId, quantity: 4, unitPrice: 90, reason: "SYNTHETIC RECEIPT REVIEW", ...changes,
+  });
+  await reject(edit(partial, 1, { itemId: differentItemId }), "23514");
+  assert.equal(await currentStock(differentItemId), 0);
   for (const notes of ["SYNTHETIC REPLACEMENT", "HEDU-PO/1 " + JSON.stringify({ ...order, id: randomUUID() })]) {
     await rejectLegacy({ type: "save", entity: "purchase", id: saved.id, expectedRevision: saved.revision,
       data: { ...saved.data, notes } }, "23514");
@@ -71,6 +77,14 @@ export async function verifyOrderReceipts({
   assert.equal(await currentStock(itemId), 10);
   await execute(correction(third, 1, 3));
   assert.equal(await currentStock(itemId), 7);
+
+  // Two reviewers editing the same existing receipt must observe one ledger revision.
+  await race(edit(third, 2, { quantity: 3 }), edit(third, 2, { quantity: 2 }), { error: "40001" });
+  const replayChange = edit(third, 3, { quantity: 3, unitPrice: null });
+  const replayRequest = randomUUID();
+  await race(replayChange, replayChange, { requestA: replayRequest, requestB: replayRequest, error: null });
+  assert.equal(await currentStock(itemId), 7);
+  assert.deepEqual((await catalog()).transactions.find(row => row.record.id === third.id).priceKnown, [false]);
 
   const closure = { id: order.id, reason: "SYNTHETIC END OF DELIVERIES", receivedQuantity: 7 };
   const close = facts => intent(2, "hold", "HEDU-POX1 " + JSON.stringify(facts));

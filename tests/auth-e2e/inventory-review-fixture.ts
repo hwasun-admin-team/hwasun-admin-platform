@@ -82,7 +82,7 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
     }
     expect(path).toMatch(/\/portal_inventory_(field_)?command_v1$/);
     const command = body.p_command as ReviewCommand;
-    expect(["createGroup", "renameGroup", "moveItems", "quarterAudit", "saveReorderIntent"]).toContain(command.type);
+    expect(["createGroup", "renameGroup", "moveCategoryGroup", "moveItems", "quarterAudit", "saveReorderIntent"]).toContain(command.type);
     attempts.push(clone(command));
     if (!writable) return error(route);
     const key = `${actorId}:${projectId}:${body.p_request_id}`, payload = JSON.stringify(command), old = receipts.get(key);
@@ -106,18 +106,22 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
     } else if (command.type === "createGroup") {
       expect(state.groups.some(row => row.kind === command.kind && row.value === command.value)).toBe(false);
       state.groups.push({ id: command.id, kind: command.kind, value: command.value, revision: 1 });
-    } else if (command.type === "renameGroup") {
+    } else if (command.type === "renameGroup" || command.type === "moveCategoryGroup") {
+      const kind = command.type === "moveCategoryGroup" ? "category" : command.kind;
       const replace = (value: string) => {
-        if (command.kind === "location") return value === command.value ? command.newValue : value;
+        if (kind === "location") return value === command.value ? command.newValue : value;
         const before = parseInventoryCategory(command.value), after = parseInventoryCategory(command.newValue), parts = parseInventoryCategory(value);
         const levels = ["gwan", "hang", "mok"] as const, end = levels.indexOf(command.level!);
-        return levels.slice(0, end + 1).every(level => parts[level] === before[level]) ? categoryForSave({ ...parts, [command.level!]: after[command.level!] }) : value;
+        const prefix = levels.slice(0, end + 1);
+        if (!prefix.every(level => parts[level] === before[level])) return value;
+        for (const level of prefix) parts[level] = after[level];
+        return categoryForSave(parts);
       };
-      for (const group of state.groups) if (group.kind === command.kind) { const value = replace(group.value); if (value !== group.value) { group.value = value; group.revision++; } }
+      for (const group of state.groups) if (group.kind === kind) { const value = replace(group.value); if (value !== group.value) { group.value = value; group.revision++; } }
       for (const item of state.operations.items) {
         const metadata = state.itemMetadata.find(row => row.itemId === item.id)!;
-        const before = command.kind === "location" ? item.data.location : metadata.category, after = replace(before);
-        if (before !== after) { if (command.kind === "location") item.data.location = after; else metadata.category = after; item.revision++; }
+        const before = kind === "location" ? item.data.location : metadata.category, after = replace(before);
+        if (before !== after) { if (kind === "location") item.data.location = after; else metadata.category = after; item.revision++; }
       }
     } else if (command.type === "moveItems") {
       for (const selected of command.items) expect(state.operations.items.find(item => item.id === selected.itemId)?.revision).toBe(selected.expectedItemRevision);

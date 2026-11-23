@@ -14,6 +14,7 @@ import type {
   InventoryItemLabel,
 } from "../../src/inventory-field-types";
 import { downloadedBytes } from "../document-support/files";
+import { openEvidenceFileManager } from "../document-support/open-inventory-evidence";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { blockInventoryFixtureRealtime } from "../inventory-fixture-projection";
 import { mockDocuments } from "./document-fixture";
@@ -286,7 +287,7 @@ async function fieldService(page: Page) {
         path.endsWith("portal_inventory_read_v1")
       ) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -701,19 +702,16 @@ for (const [viewport, mobile] of [
       const api = await fieldService(page);
       await openInventory(page);
       await page.locator("#si-tab-receive").click();
-      await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
-      await page
-        .getByLabel("물품명", { exact: true })
-        .fill("SYNTHETIC_ORIGINAL_OCR_DRAFT");
-      await page
-        .locator("#oi-receipt-file")
-        .setInputFiles({
-          name: "synthetic-unprocessed-receipt.png",
-          mimeType: "image/png",
-          buffer: Buffer.from("SYNTHETIC_LOCAL_UNPROCESSED"),
-        });
-      await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
-      await openQuick(page);
+      await page.locator("#oi-receipt-file").setInputFiles({
+        name: "synthetic-unconfirmed-receipt.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from("물품명,수량\n합성 원본 물품,2\n"),
+      });
+      const name = page.getByLabel("물품명", { exact: true });
+      await expect(name).toHaveValue("합성 원본 물품");
+      await name.fill("SYNTHETIC_ORIGINAL_OCR_DRAFT");
+      await openEvidenceFileManager(page);
+      await page.locator("#si-quick-open").click();
       const toggle = page.locator("#si-quick-category-toggle");
       if (mobile) await expect(toggle).toBeChecked();
       else await expect(toggle).not.toBeChecked();
@@ -821,7 +819,7 @@ for (const [viewport, mobile] of [
         "SYNTHETIC_ORIGINAL_OCR_DRAFT",
       );
       await expect(page.locator("#operations-inventory")).toContainText(
-        "synthetic-unprocessed-receipt.png",
+        "synthetic-unconfirmed-receipt.csv",
       );
       expect(api.documents.commands).toEqual([]);
       await page.locator("#si-tab-items").click();

@@ -8,23 +8,13 @@ export const intakeStageTitles: Record<IntakeStage, string> = {
   confirm: "입고 확정",
 };
 
-export function IntakeSteps({ documents, namedLines, issueCount, saved, disabled, onOpen }: {
-  documents: number; namedLines: number; issueCount: number; saved: boolean; disabled: boolean;
-  onOpen: (stage: IntakeStage) => void;
-}) {
-  const current: IntakeStage = saved || (namedLines && !issueCount) ? "confirm" : documents || namedLines ? "review" : "upload";
-  const statuses: Record<IntakeStage, string> = {
-    upload: documents ? `문서 ${documents}개` : "파일·촬영·직접 입력",
-    review: namedLines ? `${namedLines}행 · ${issueCount ? `확인 ${issueCount}건` : "검수 가능"}` : "물품명·수량 확인",
-    confirm: saved ? "등록 완료" : "실수령 등록 · QR 라벨",
-  };
+export function IntakeSteps({ stage }: { stage: IntakeStage }) {
   return <ol className="si-intake-stages" aria-label="재고 등록 흐름">
-    {(["upload", "review", "confirm"] as const).map((stage, index) =>
-      <li key={stage}><button id={"si-intake-step-" + stage} type="button" aria-haspopup="dialog" aria-current={current === stage ? "step" : undefined}
-        aria-label={`${index + 1}단계 ${intakeStageTitles[stage]}`} disabled={disabled} onClick={() => onOpen(stage)}>
+    {(["upload", "review", "confirm"] as const).map((name, index) =>
+      <li key={name} id={"si-intake-step-" + name} tabIndex={-1} aria-current={name === stage ? "step" : undefined}>
         <span aria-hidden="true" className="si-intake-stage-number">{index + 1}</span>
-        <span><strong>{intakeStageTitles[stage]}</strong><small>{statuses[stage]}</small></span>
-      </button></li>)}
+        <strong>{intakeStageTitles[name]}</strong>
+      </li>)}
   </ol>;
 }
 

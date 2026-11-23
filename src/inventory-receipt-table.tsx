@@ -22,6 +22,7 @@ type Props<T extends ReceiptRow> = {
   onScanCell?: (key: string, field: InventoryScanField) => void;
   scanDisabledReason?: string;
   activeScan?: { lineKey: string; field: InventoryScanField } | null;
+  renderSource?: (line: T, index: number) => ReactNode;
   renderDetails: (line: T, index: number) => ReactNode;
 };
 
@@ -66,14 +67,13 @@ const fieldPlaceholders: Record<EditableField, string> = {
 };
 
 export function InventoryReceiptTable<T extends ReceiptRow>({
-  lines, locked, pendingReview, onEdit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan, renderDetails,
+  lines, locked, pendingReview, onEdit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan, renderDetails, renderSource,
 }: Props<T>) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const columns = inventorySheetColumns(showDetails);
   return <>
     <div className="si-receipt-table-tools">
-      <span>포장 규격은 물품명에 표시합니다. 10개입 상품을 2팩 샀다면 수량은 2, 단가는 1팩 가격입니다.</span>
       <InventorySheetColumnToggle id="si-receipt-columns" expanded={showDetails} onChange={setShowDetails} />
     </div>
     <div className="si-table-wrap si-receipt-table-wrap" role="region" aria-label="증빙 품목 검수표" tabIndex={0}>
@@ -118,11 +118,11 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
               {pendingReview.has(line.key + "/" + field) &&
                 <small className="si-sheet-spelling">원본 대조 필요</small>}
               {field === "quantity" && line.unit && <small>{line.unit}</small>}
-              <button type="button" className="si-cell-scan" data-scan-field={field} aria-label={scanLabel}
+              {!scanDisabledReason && onScanCell && <button type="button" className="si-cell-scan" data-scan-field={field} aria-label={scanLabel}
                 aria-controls="si-receipt-region-workspace" aria-pressed={activeScan?.lineKey === line.key && activeScan.field === field}
-                title={scanDisabledReason || (onScanCell ? scanLabel : "이미지 또는 PDF 원본을 먼저 선택하세요.")}
-                disabled={locked || !onScanCell || !!scanDisabledReason}
-                onClick={() => onScanCell?.(line.key, field)}>스캔</button>
+                title={scanLabel}
+                disabled={locked}
+                onClick={() => onScanCell?.(line.key, field)}>영역</button>}
             </>;
           }
 
@@ -138,6 +138,9 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                   className={key === "quantity" || key === "unitPrice" ? "si-sheet-number" : undefined}>{cell(key)}</Tag>;
               })}
             </tr>
+            {renderSource && <tr className="si-receipt-line-source"><td colSpan={columns.length}>
+              {renderSource(line, index)}
+            </td></tr>}
             {expanded && <tr className="si-receipt-expanded-row"><td colSpan={columns.length} id={prefix + "panel"}>
               {line.itemId && !locked && onUnlink && <button type="button" onClick={() => {
                 onUnlink(line.key);

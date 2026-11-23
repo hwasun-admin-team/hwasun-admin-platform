@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
 import { downloadedBytes } from "../document-support/files";
-import { openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
+import { goToReceiptConfirmation, openInventoryEvidence, openReceiptSourceTools, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
 
 type Product = { name: string; price: number; quantity: number; code?: string; spec?: string };
 type Receipt = { kind: "restaurant" | "retail"; filename: string; products: Product[]; discount?: number };
@@ -152,6 +152,7 @@ async function verifyPackReceipt(page: Page, quantity: number) {
 
   // Use the real download implemented by the workspace instead of the fixture's label callback.
   await page.evaluate(() => { delete (window as unknown as PhotoWindow).evidenceHarness.workspace.options.downloadLabels; });
+  await goToReceiptConfirmation(page);
   await page.locator("#oi-purchase-confirm").check();
   await page.locator("#si-receive-product-option").check();
   const register = page.getByRole("button", { name: "등록 · QR 라벨 받기" });
@@ -188,8 +189,8 @@ async function verifyPackReceipt(page: Page, quantity: number) {
   await expect(row.getByRole("checkbox")).toBeChecked();
   await expect(row.locator('[data-sheet-column="quantity"]')).toContainText(new RegExp("^" + quantity + "\\s*개", "u"));
   await page.locator("#si-tab-stock").click();
-  const stock = page.locator(".si-stock-item > summary").filter({ has: page.getByText(name, { exact: true }) });
-  await expect(stock.locator(".si-stock-item-qty strong")).toHaveText(quantity + " 개");
+  const stock = page.locator("tbody.si-stock-row").filter({ has: page.getByText(name, { exact: true }) });
+  await expect(stock.locator('[data-sheet-column="quantity"]')).toContainText(new RegExp("^" + quantity + "\\s*개", "u"));
 }
 
 for (const receipt of [restaurant, packs, singlePack, office]) {
@@ -231,6 +232,7 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
       // the full receipt rather than inferring a payment from the line total.
       if (evidence?.reconciliation === "matched") expect(evidence.documentAmount).toBe(total - receipt.discount!);
       else expect(evidence?.documentAmount).toBeNull();
+      await openReceiptSourceTools(page);
       await page.locator("#si-region-open").click();
       const selection = page.getByRole("region", { name: "품목 영역 선택", exact: true });
       await expect(selection.locator(".rre-surface canvas")).toBeVisible({ timeout: 20000 });
@@ -267,8 +269,8 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
     const spec = rows.nth(index).getByRole("textbox", { name: "규격(선택)", exact: true });
     const initialSpec = await spec.inputValue();
     if (!before) {
-      await page.locator("#oi-purchase-confirm").check();
-      await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기" })).toHaveCount(0);
     }
     const panel = await readCell(page, index, "물품명", boxes[index].name);
     const candidate = panel.getByLabel("판독값 수정");

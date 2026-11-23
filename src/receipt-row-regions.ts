@@ -1,0 +1,55 @@
+import type { InventoryReceiptPreview } from "./inventory-receipt";
+import type { ReceiptLayoutPage } from "./operations-types";
+import { receiptVisualRows } from "./receipt-layout-table";
+import type { ReceiptImageRegion } from "./receipt-image";
+
+const printKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/gu, "").replace(/(\d)개입/gu, "$1개");
+
+/** Invert the preview/OCR scaling and optional horizontal paper rectification.
+ * OCR rectangles are normalized to the chosen candidate image; results always
+ * use the upright original file, as the manual region editor does. */
+function originalRegion(page: ReceiptLayoutPage, x1: number, x2: number, y1: number, y2: number): ReceiptImageRegion | undefined {
+  const frame = page.sourceFrame;
+  if (!frame || page.width <= 0 || page.height <= 0) return;
+  const top = Math.max(0, y1 / page.height), bottom = Math.min(1, y2 / page.height);
+  const inverseX = (x: number, y: number) => {
+    const p = page.perspective;
+    if (!p) return x;
+    const left = p.leftTop + y * (p.leftBottom - p.leftTop), right = p.rightTop + y * (p.rightBottom - p.rightTop);
+    return left + (p.start + x * p.span) * (right - left);
+  };
+  const ends = [x1, x2].flatMap(x => [top, bottom].map(y => inverseX(x / page.width, y)));
+  const left = Math.max(0, Math.min(...ends)), right = Math.min(1, Math.max(...ends));
+  if (!(left < right && top < bottom)) return;
+  return { page: page.page, x: frame.x + left * frame.width, y: frame.y + top * frame.height,
+    width: (right - left) * frame.width, height: (bottom - top) * frame.height };
+}
+
+/** Attach a verified visual row. The printed name must match consecutive complete
+ * tokens on exactly one row. For two-line POS layouts include the next line only
+ * when its leading product code matches the independently extracted purchase line. */
+export function attachReceiptRowRegions(preview: InventoryReceiptPreview, pages: readonly ReceiptLayoutPage[]) {
+  const rows = pages.filter(page => !!page.sourceFrame).flatMap(page =>
+    receiptVisualRows(page.tokens).map(words => ({ page, words, keys: words.map(w => printKey(w.text)) })));
+  for (const line of preview.lines) {
+    const evidence = line.evidence;
+    const name = printKey(line.name);
+    if (!evidence || !name || !/\p{L}/u.test(name)) continue;
+    const found = rows.filter(row => (!evidence.source.page || evidence.source.page === row.page.page) && row.keys.some((first, index) => {
+      if (!first || !name.startsWith(first)) return false;
+      let phrase = first;
+      for (let i = index + 1; phrase.length < name.length && i < row.keys.length; i++) phrase += row.keys[i];
+      return phrase === name;
+    }));
+    if (found.length !== 1) continue;
+    const match = found[0], following = rows[rows.indexOf(match) + 1];
+    const code = evidence.productCode && printKey(evidence.productCode).replace(/^\*/u, "");
+    const twoLines = code && following?.page === match.page && following.keys[0]?.replace(/^\*/u, "") === code;
+    const words = twoLines ? [...match.words, ...following.words] : match.words;
+    const pad = Math.max(1, Math.min(...words.map(w => w.height || 1)) * .16);
+    const region = originalRegion(match.page, Math.min(...words.map(w => w.x)) - pad, Math.max(...words.map(w => w.x + w.width)) + pad,
+      Math.min(...words.map(w => w.y - (w.height || 1) / 2)) - pad, Math.max(...words.map(w => w.y + (w.height || 1) / 2)) + pad);
+    if (region) evidence.source = { ...evidence.source, page: region.page, region };
+  }
+  return preview;
+}

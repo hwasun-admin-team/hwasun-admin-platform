@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, useEntireReceiptPage, pasteInventoryEvidence, goToReceiptConfirmation } from "../document-support/open-inventory-evidence";
 
 async function sourceReceipt() {
   const pdf = await PDFDocument.create();
@@ -35,14 +35,13 @@ const field = (row: Locator, column: string) => row.locator('[data-sheet-column=
 test("reviewed source cells carry one issued number, quantity and value through receipt, selected labels and quarterly stock", async ({ page }) => {
   test.setTimeout(60000);
   await openInventoryEvidence(page);
-  await expect(page.getByText("입고 후 QR 라벨", { exact: true })).toBeVisible();
+  await expect(page.locator("#oi-purchase-confirm")).toHaveCount(0);
   const draft = page.locator(".si-receipt-line");
   const name = draft.getByRole("textbox", { name: "물품명", exact: true });
   const quantity = draft.getByRole("spinbutton", { name: "수량", exact: true });
   const register = page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
-  await expect(name).toHaveValue("");
-  await expect(page.locator("#si-open-cell-regions")).toBeDisabled();
-  await expect(draft.getByRole("button", { name: "1번 물품명 스캔" })).toBeDisabled();
+  await expect(draft).toHaveCount(0);
+  await expect(page.locator("#si-open-cell-regions")).not.toBeVisible();
 
   await page.evaluate(async () => {
     const h = (window as unknown as EvidenceWindow).evidenceHarness;
@@ -66,14 +65,13 @@ test("reviewed source cells carry one issued number, quantity and value through 
   await page.locator("#oi-receipt-file").setInputFiles(await sourceReceipt());
   await expect(name).toHaveValue("잘못 판독된 이름");
   await expect(quantity).toHaveValue("");
-  await page.locator("#oi-purchase-confirm").check();
-  await expect(register).toBeDisabled();
+  await expect(register).not.toBeVisible();
   await quantity.fill("0");
   await expect(quantity).toHaveAttribute("aria-invalid", "true");
-  await expect(register).toBeDisabled();
+  await expect(register).not.toBeVisible();
   await name.fill("");
   await quantity.fill("1");
-  await expect(register).toBeDisabled();
+  await expect(register).not.toBeVisible();
   await quantity.fill("");
 
   const nameEditor = await readCell(page, "1번 물품명", [5, 17, 49, 29]);
@@ -91,6 +89,7 @@ test("reviewed source cells carry one issued number, quantity and value through 
   await quantityEditor.getByRole("button", { name: "셀 스캔 닫기" }).click();
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
 
+  await goToReceiptConfirmation(page);
   await page.locator("#oi-purchase-confirm").check();
   await register.click();
   await expect(page.locator("#si-tab-items")).toHaveAttribute("aria-selected", "true");
@@ -125,17 +124,17 @@ test("reviewed source cells carry one issued number, quantity and value through 
 
 test("pasted nine-column sheet keeps its storage and classification while the institution issues its own number", async ({ page }) => {
   await openInventoryEvidence(page);
-  await page.locator("#oi-sheet-text").fill([
+  await pasteInventoryEvidence(page, [
     "연번\t고유번호\t물품명\t규격\t수량\t단가\t금액\t보관 위치\t구분(물품분류)",
     "51\t00110051a\t합성 색연필\t12색\t2\t1300\t2600\t교재실 1단\t교육 > 수업 재료 > 미술용품",
   ].join("\n"));
-  await page.locator("#oi-apply-sheet").click();
   const draft = page.locator(".si-receipt-line");
   await expect(draft.getByRole("textbox", { name: "물품명", exact: true })).toHaveValue("합성 색연필");
   await page.locator("#si-receipt-columns").click();
   await expect(draft.getByRole("textbox", { name: "보관 위치(선택)" })).toHaveValue("교재실 1단");
   await expect(draft.getByRole("textbox", { name: "구분(분류)" })).toHaveValue("교육 > 수업 재료 > 미술용품");
   await page.locator("#oi-purchase-date").fill("2031-04-09");
+  await goToReceiptConfirmation(page);
   await page.locator("#oi-purchase-confirm").check();
   await page.getByRole("button", { name: "등록 · QR 라벨 받기" }).click();
   const items = page.locator("#si-panel-items");

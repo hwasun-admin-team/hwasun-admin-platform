@@ -13,11 +13,36 @@ export async function openInventoryEvidence(page: Page) {
   await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-home");
   await page.locator("#si-tab-receive").click();
   await expect(page.locator("#si-evidence-dropzone")).toBeVisible();
-  await expect(page.locator("#oi-purchase-form")).toBeVisible();
-  await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "신규상품 간단추가", exact: true })).toBeVisible();
+  await expect(page.locator("#oi-purchase-form")).not.toBeVisible();
 }
 
 export async function useEntireReceiptPage(page: Page) {
   const table = page.getByRole("region", { name: "표 범위 지정", exact: true });
   await table.getByRole("button", { name: "현재 쪽 전체를 품목표로 사용", exact: true }).click();
+}
+
+export async function pasteInventoryEvidence(page: Page, text: string) {
+  await page.locator("#si-panel-receive").evaluate((panel, value) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", value);
+    panel.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, text);
+}
+
+export async function goToReceiptConfirmation(page: Page) {
+  await page.getByRole("button", { name: "입고 확정 단계로", exact: true }).click();
+  await expect(page.locator("#oi-purchase-confirm")).toBeVisible();
+}
+
+export async function openReceiptSourceTools(page: Page) {
+  const summary = page.locator("summary").filter({ hasText: /^원문 표와 판독 도구$/u });
+  await expect(summary).toBeVisible();
+  if (!await summary.evaluate(node => (node.parentElement as HTMLDetailsElement).open)) await summary.click();
+}
+
+export async function openEvidenceFileManager(page: Page) {
+  const summary = page.locator("summary").filter({ hasText: /^증빙 파일 관리(?:$| ·)/u });
+  await expect(summary).toBeVisible();
+  if (!await summary.evaluate(node => (node.parentElement as HTMLDetailsElement).open)) await summary.click();
 }

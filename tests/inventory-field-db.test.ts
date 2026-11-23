@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync, readdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { parseInventorySnapshot, parseInventoryFieldSnapshot, parseInventoryCodeResolve, parseInventoryReceipt } from "../src/smart-inventory-model";
+import { parseInventoryCommand, parseInventorySnapshot, parseInventoryFieldSnapshot, parseInventoryCodeResolve, parseInventoryReceipt } from "../src/smart-inventory-model";
 import type { InventoryCommand, InventoryReceipt, InventorySnapshot, InventoryResolve } from "../src/smart-inventory-types";
 import type { OpsItem, OpsLearner, OpsMovement } from "../src/operations-types";
 
@@ -125,7 +125,7 @@ beforeAll(async()=>{
   const numberingMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_item_numbers_reorders.sql"));
   expect(numberingMigration).toHaveLength(1);
   await db.exec(readFileSync(`supabase/migrations/${numberingMigration[0]}`, "utf8"));
-  for (const suffix of ["inventory_order_receipt_guard", "inventory_order_closures"]) {
+  for (const suffix of ["inventory_order_receipt_guard", "inventory_order_closures", "inventory_transaction_line_corrections", "inventory_category_group_moves"]) {
     const paths = readdirSync("supabase/migrations").filter(name => name.endsWith("_" + suffix + ".sql"));
     expect(paths).toHaveLength(1);
     await db.exec(readFileSync(`supabase/migrations/${paths[0]}`, "utf8"));
@@ -525,3 +525,81 @@ it("atomically archives unreceived terms and preserves the closed order across i
     expect(() => parseInventoryFieldSnapshot({...result,closedOrders:[bad]},{userId:readonly,projectId:project})).toThrow();
   }
 });
+
+it("moves category subtrees, including empty groups, atomically within the authorized project", async () => {
+  const from = "원본 관 > 서류", to = "목적 관 > 서류";
+  const first = await receive(3, { category: from + " > 종이" });
+  const sister = await receive(5, { category: "원본 관 > 서류철 > 보관" });
+  async function group(value: string, pid = project) {
+    const cmd = { type: "createGroup", id: randomUUID(), kind: "category", value, expectedInventoryRevision: (await catalog(owner, pid)).revision };
+    await field(cmd, owner, randomUUID(), pid);
+    return cmd.id;
+  }
+  const empty = await group(from + " > 빈 목");
+  await group("목적 관 >");
+  await group(from + " > 다른 테넌트", other);
+  const old = await catalog();
+  const cmd = { type: "moveCategoryGroup", id: randomUUID(), level: "hang", value: from, newValue: to, expectedInventoryRevision: old.revision };
+  const request = randomUUID();
+  expect(parseInventoryCommand(cmd)).toEqual(cmd);
+  for (const patch of [{ level: "gwan" }, { newValue: from }, { newValue: to + " > 목" }, { newValue: "목적 관 > 변경" },
+    { newValue: "목적 관›서류" }, { value: " > 서류 > 셋 > 넷" }]) {
+    expect(() => parseInventoryCommand({ ...cmd, ...patch })).toThrow();
+    await expect(field({ ...cmd, ...patch })).rejects.toMatchObject({ code: "22023" });
+  }
+  await expect(field(cmd, readonly)).rejects.toMatchObject({ code: "42501" });
+  await expect(field(cmd, outsider)).rejects.toMatchObject({ code: "42501" });
+  await expect(field(cmd, staff, request, project, owner)).rejects.toMatchObject({ code: "42501" });
+  await expect(field({ ...cmd, newValue: "사라진 관 > 서류" })).rejects.toMatchObject({ code: "22023" });
+  expect((await catalog()).revision).toBe(old.revision);
+  const result = await field(cmd, staff, request);
+  expect(parseInventoryReceipt(result, { projectId: project, userId: staff }, request, parseInventoryCommand(cmd))).toEqual(result);
+  const moved = await catalog();
+  expect(moved.groups).toContainEqual(expect.objectContaining({ id: empty, value: to + " > 빈 목", revision: 2 }));
+  expect(moved.groups.some(row => row.value === to)).toBe(true);
+  expect(moved.groups.some(row => row.value.startsWith(from + " >"))).toBe(false);
+  expect(catalogItem(moved, first.itemId).category).toBe(to + " > 종이");
+  expect(catalogItem(moved, sister.itemId)).toEqual(catalogItem(old, sister.itemId));
+  expect(await stock(first.itemId)).toBe(3);
+  expect((await catalog(owner, other)).groups.some(row => row.value === from + " > 다른 테넌트")).toBe(true);
+  expect(await field(cmd, staff, request)).toEqual(result);
+  await expect(field({ ...cmd, id: randomUUID() }, staff, request)).rejects.toMatchObject({ code: "40001" });
+  await expect(field(cmd, owner, request, other)).rejects.toMatchObject({ code: "40001" });
+  await expect(field({ ...cmd, id: randomUUID() }, staff)).rejects.toMatchObject({ code: "40001" });
+  expect((await catalog()).revision).toBe(moved.revision);
+  const otherLeaf = "원본 관 > 서류철 > 빈 목";
+  await group(otherLeaf);
+  const leafMove = { ...cmd, id: randomUUID(), level: "mok", value: to + " > 빈 목", newValue: otherLeaf, expectedInventoryRevision: (await catalog()).revision };
+  await expect(field(leafMove)).rejects.toMatchObject({ code: "40001" });
+  const emptyDestination = await group("독립 관 > 비어있는 항");
+  await field({ ...leafMove, newValue: "독립 관 > 비어있는 항 > 빈 목", expectedInventoryRevision: (await catalog()).revision });
+  const end = await catalog();
+  expect(end.groups).toContainEqual(expect.objectContaining({ id: empty, value: "독립 관 > 비어있는 항 > 빈 목", revision: 3 }));
+  expect(end.groups).toContainEqual(expect.objectContaining({ id: emptyDestination, value: "독립 관 > 비어있는 항" }));
+}, 60000);
+
+it("rolls back the entire group move on an overlong descendant and only advertises it to new readers", async () => {
+  const existing = await receive(1, { category: "한 > 새 항 > 짧음" });
+  const longParent = "새".repeat(57), longLeaf = "목".repeat(30);
+  const empty = { type: "createGroup", id: randomUUID(), kind: "category", value: "한 > 새 항 > " + longLeaf, expectedInventoryRevision: (await catalog()).revision };
+  await field(empty);
+  await field({ ...empty, id: randomUUID(), value: longParent + " >", expectedInventoryRevision: (await catalog()).revision });
+  const before = await catalog();
+  const cmd = { type: "moveCategoryGroup", id: randomUUID(), level: "hang", value: "한 > 새 항", newValue: longParent + " > 새 항", expectedInventoryRevision: before.revision };
+  await expect(field(cmd)).rejects.toMatchObject({ code: "22023" });
+  expect(await catalog()).toEqual(before);
+  expect(catalogItem(before, existing.itemId).category).toBe("한 > 새 항 > 짧음");
+  expect(before).not.toHaveProperty("canMoveCategoryGroup");
+  expect(before).not.toHaveProperty("lineCorrections");
+  const select = "select public.portal_inventory_field_read_v1($1::uuid,$2::uuid,true,true,true) result";
+  const advertised = (await actor<{result: InventorySnapshot}>(owner, select, [project, owner])).rows[0].result;
+  expect(parseInventoryFieldSnapshot(advertised, { projectId: project, userId: owner })).toMatchObject({canMoveCategoryGroup:true,lineCorrections:true});
+  await expect(actor(outsider, select, [project, outsider])).rejects.toMatchObject({ code: "42501" });
+  for (const signature of ["public.portal_inventory_field_read_v1(uuid,uuid,boolean,boolean,boolean)",
+      "portal_private.inventory_move_category_group(uuid,uuid,uuid,jsonb)", "portal_private.inventory_reparent_path(text,text[],integer)"]) {
+    const role = await db.query<{ anon: boolean; service: boolean; authenticated: boolean }>(
+      "select has_function_privilege('anon',$1,'execute') anon,has_function_privilege('service_role',$1,'execute') service,has_function_privilege('authenticated',$1,'execute') authenticated",
+      [signature]);
+    expect(role.rows[0]).toEqual({ anon: false, service: false, authenticated: !signature.includes("reparent_path") });
+  }
+}, 60000);
