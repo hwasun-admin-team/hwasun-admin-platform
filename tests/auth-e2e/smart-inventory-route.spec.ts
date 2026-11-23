@@ -1358,6 +1358,7 @@ for (const width of [1440, 390]) {
     state.itemNumbers = [{ itemId, serial: 11, productCode: "26110011" }];
     state.reorderIntents = [];
     const item = state.operations.items[0];
+    item.data.name = "A4 복사용지";
     const name = item.data.name;
     const vendor = "SYNTHETIC_ORDER_SUPPLIER";
     await openInventory(page, false);
@@ -1369,11 +1370,14 @@ for (const width of [1440, 390]) {
     await expect(orders).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "발주 등록", exact: true }).click();
     const form = page.getByRole("dialog", { name: "발주 등록", exact: true });
-    await form.getByRole("combobox", { name: "물품", exact: true }).selectOption(itemId);
-    await form.getByLabel("거래처", { exact: true }).fill(vendor);
-    await form.getByLabel("발주 수량", { exact: true }).fill("10");
-    await form.getByRole("button", { name: "발주 저장", exact: true }).click();
-    const row = page.locator(".si-purchase-orders").getByRole("row").filter({ hasText: vendor });
+    await form.getByRole("checkbox", { name: "A4 용지 발주 선택", exact: true }).check();
+    await form.getByLabel("A4 용지 구입처", { exact: true }).fill(vendor);
+    await form.getByLabel("A4 용지 발주 수량", { exact: true }).fill("10");
+    await form.getByRole("button", { name: "발주 내용 확인", exact: true }).click();
+    expect(api.attempts).toHaveLength(0);
+    await form.getByRole("button", { name: "발주 등록 확정", exact: true }).click();
+    await expect(form).toHaveCount(0);
+    const row = page.getByRole("region", { name: "발주 목록", exact: true }).getByRole("row").filter({ hasText: vendor });
     await expect(row).toContainText(name);
     expect(stock(state)).toBe(5);
     expect(api.attempts.map(write => write.command.type)).toEqual(["saveReorderIntent"]);
@@ -1462,3 +1466,42 @@ for (const width of [1440, 390]) {
     expectNoUnexpected(api);
   });
 }
+
+test("an acknowledged order with a lost network response resumes the remaining checklist without a duplicate", async ({ page }) => {
+  const api = await mockInventory(page);
+  const state = api.data.get(projects.first)!;
+  const first = state.operations.items[0];
+  first.data.name = "종이컵";
+  const second = clone(first);
+  second.id = "81000000-0000-4000-8000-000000000022";
+  second.data.name = "비닐장갑";
+  state.operations.items.push(second);
+  state.itemMetadata.push({ itemId: second.id, category: "소모품" });
+  state.reorderIntents = [];
+  state.itemNumbers = [first, second].map((item, index) => ({ itemId: item.id, serial: index + 1, productCode: "2611000" + (index + 1) }));
+  await openInventory(page, false);
+  await page.getByRole("tab", { name: "발주 관리", exact: true }).click();
+  await page.getByRole("button", { name: "발주 등록", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "발주 등록", exact: true });
+  await form.getByLabel("기본 구입처", { exact: true }).fill("합성 공급처");
+  for (const name of [first.data.name, second.data.name]) {
+    await form.getByRole("checkbox", { name: name + " 발주 선택", exact: true }).check();
+    await form.getByLabel(name + " 발주 수량", { exact: true }).fill("2");
+  }
+  await form.getByRole("button", { name: "발주 내용 확인", exact: true }).click();
+  api.loseNextResponse();
+  await form.getByRole("button", { name: "발주 등록 확정", exact: true }).click();
+  const retry = page.locator(".si-gate").getByRole("button", { name: "같은 요청 결과 다시 확인", exact: true });
+  await expect(retry).toBeVisible();
+  expect(state.reorderIntents).toHaveLength(1);
+  await retry.click();
+  await page.getByRole("button", { name: "남은 발주 확인·저장", exact: true }).click();
+  await expect.poll(() => state.reorderIntents?.length).toBe(2);
+  await expect(page.getByRole("button", { name: "남은 발주 확인·저장", exact: true })).toHaveCount(0);
+  expect(api.attempts).toHaveLength(3);
+  expect(api.attempts[1]).toEqual(api.attempts[0]);
+  expect(api.attempts[2].command).toMatchObject({ type: "saveReorderIntent", id: second.id, expectedRevision: 0 });
+  expect(stock(state, first.id)).toBe(5);
+  expect(stock(state, second.id)).toBe(0);
+  expectNoUnexpected(api);
+});

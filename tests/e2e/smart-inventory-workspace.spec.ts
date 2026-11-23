@@ -101,16 +101,19 @@ async function scan(page: Page, code: string, kind: "물품" | "수령인") {
 test("smart snapshot renders independently of the legacy port, with keyboard tabs and contained mobile table", async ({ page }) => {
   await setup(page);
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tablist").getByRole("tab")).toHaveText([
+    "작업 홈", "재고 등록", "재고 대장", "재고 현황(라벨링)", "QR 배부", "최근 입출고", "분기별 재고파악", "발주 관리",
+  ]);
   await page.locator("#si-tab-items").click();
   await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
   await page.locator("#si-tab-items").focus();
   await page.keyboard.press("End");
-  await expect(page.locator("#si-tab-quarterly")).toBeFocused();
-  await expect(page.locator("#si-tab-quarterly")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#si-tab-orders")).toBeFocused();
+  await expect(page.locator("#si-tab-orders")).toHaveAttribute("aria-selected", "true");
   const orientation = await page.getByRole("tablist").getAttribute("aria-orientation");
   await page.keyboard.press(orientation === "vertical" ? "ArrowUp" : "ArrowLeft");
-  await expect(page.locator("#si-tab-history")).toBeFocused();
-  await expect(page.locator("#si-tab-history")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#si-tab-quarterly")).toBeFocused();
+  await expect(page.locator("#si-tab-quarterly")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Home");
   await expect(page.locator("#si-tab-home")).toBeFocused();
   await page.screenshot({ path: "/tmp/smart-inventory-" + test.info().project.name + ".png", fullPage: true });

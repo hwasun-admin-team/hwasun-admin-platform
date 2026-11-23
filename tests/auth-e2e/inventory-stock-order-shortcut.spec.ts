@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
 import { encodeInventoryOrder, readInventoryOrder } from "../../src/inventory-orders";
 import type { OpsRecord } from "../../src/operations-types";
 import { goTo } from "../ui-navigation";
-import { actors, projects } from "./education-shared-fixture";
-import { mockInventoryReview, openInventoryReview, openInventoryWorkbench, reviewItems, reviewNames } from "./inventory-review-fixture";
+import { actors, educationOrigin, projects } from "./education-shared-fixture";
+import { mockInventoryReview, openInventoryReview, openInventoryWorkbench, reviewItems, reviewNames, reviewStock } from "./inventory-review-fixture";
 
 test("a shortage opens a preselected order and subsequently its existing order detail", async ({ page }) => {
   const fixture = await mockInventoryReview(page);
@@ -16,22 +17,161 @@ test("a shortage opens a preselected order and subsequently its existing order d
   await dashboard.getByRole("button", { name: /잔량 부족/ }).click();
   await page.getByRole("button", { name: "발주 작성", exact: true }).click();
   const draft = page.getByRole("dialog", { name: "발주 등록", exact: true });
-  await expect(draft.getByRole("combobox", { name: "물품", exact: true })).toHaveValue(reviewItems[0]);
-  await expect(draft.getByLabel("발주 메모")).toHaveValue("다음 수업 준비");
+  await expect(draft.getByRole("combobox", { name: "1번 품명", exact: true })).toHaveValue(reviewItems[0]);
+  await expect(draft.getByLabel("1번 발주 메모", { exact: true })).toHaveValue("다음 수업 준비");
+  await draft.getByLabel("1번 구입처", { exact: true }).fill("합성 문구점");
+  await draft.getByLabel("1번 신청 수량", { exact: true }).fill("3");
+  await draft.getByLabel("1번 단가", { exact: true }).fill("1700");
+  await draft.getByRole("button", { name: "발주 내용 확인", exact: true }).click();
+  await expect(draft.getByRole("alert")).toContainText("신청자");
+  await expect(draft.getByRole("button", { name: "발주 등록 확정", exact: true })).toHaveCount(0);
+  await draft.getByLabel("신청일자", { exact: true }).fill("2026-11-23");
+  await draft.getByLabel("신청자", { exact: true }).fill("합성 신청자");
+  await draft.getByRole("combobox", { name: "구분", exact: true }).selectOption({ label: "비품" });
+  await draft.getByLabel("1번 비고", { exact: true }).fill("합성 비고");
+  await draft.getByRole("button", { name: "발주 내용 확인", exact: true }).click();
+  await expect(draft).toContainText("5,100");
   expect(fixture.attempts).toHaveLength(0);
-  await draft.getByLabel("거래처", { exact: true }).fill("합성 문구점");
-  await draft.getByLabel("발주 수량").fill("3");
-  await draft.getByRole("button", { name: "발주 저장" }).click();
+  await draft.getByRole("button", { name: "발주 등록 확정", exact: true }).click();
   await expect(draft).toHaveCount(0);
-  expect(readInventoryOrder(state.reorderIntents[0].note)).toMatchObject({ itemId: reviewItems[0], quantity: 3 });
+  expect(readInventoryOrder(state.reorderIntents[0].note)).toMatchObject({
+    itemId: reviewItems[0], quantity: 3, memo: "다음 수업 준비",
+    request: { category: "비품", requester: "합성 신청자", requestedOn: "2026-11-23", lineNo: 1, quantity: 3, unitPrice: 1700, vendor: "합성 문구점", remarks: "합성 비고" },
+  });
   await page.getByRole("tab", { name: "재고 대장", exact: true }).click();
   await dashboard.getByRole("button", { name: /잔량 부족/ }).click();
   await page.getByRole("button", { name: "진행 중 발주 보기", exact: true }).click();
   const detail = page.getByRole("dialog", { name: "발주 상세", exact: true });
   await expect(detail.getByRole("heading", { name: reviewNames[0] })).toBeVisible();
-  await expect(detail.getByText(/합성 문구점/)).toBeVisible();
+  await expect(detail).toContainText("합성 문구점");
+  await detail.getByRole("button", { name: "구입신청서 보기", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "구입신청서 보기", exact: true });
+  await expect(sheet).toContainText("합성 신청자");
+  await expect(sheet).toContainText("합성 비고");
   expect(fixture.attempts).toHaveLength(1);
   expect(fixture.unexpected()).toEqual([]);
+});
+
+test("a checklist keeps the saved order when the second row fails and retries the outstanding row", async ({ page }) => {
+  const api = await mockInventoryReview(page);
+  const state = api.data.get(projects.first)!;
+  state.operations.items[0].data.name = "[합성] 커피믹스 280개입";
+  state.operations.items[1].data.name = "종이컵";
+  const before = reviewItems.map(id => reviewStock(state, id));
+  const writes: string[] = [];
+  await page.route(educationOrigin + "/rest/v1/rpc/portal_inventory_field_command_v1", async route => {
+    const command = route.request().postDataJSON().p_command;
+    if (command.type !== "saveReorderIntent") return route.fallback();
+    writes.push(command.id);
+    if (writes.length === 2) {
+      await route.fulfill({ status: 409, contentType: "application/json", json: { code: "40001", message: "Synthetic order conflict" } });
+      return;
+    }
+    await route.fallback();
+  });
+  await openInventoryWorkbench(page);
+  await page.getByRole("tab", { name: "발주 관리", exact: true }).click();
+  await page.getByRole("button", { name: "발주 등록", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "발주 등록", exact: true });
+  await expect(form.getByRole("checkbox", { name: /발주 선택$/ })).toHaveCount(24);
+  await form.getByRole("checkbox", { name: "믹스 커피 발주 선택", exact: true }).check();
+  await form.getByRole("checkbox", { name: "종이컵 발주 선택", exact: true }).check();
+  await form.getByLabel("믹스 커피 구입처", { exact: true }).fill("합성 납품처 A");
+  await form.getByLabel("종이컵 구입처", { exact: true }).fill("합성 납품처 B");
+  await form.getByLabel("믹스 커피 발주 수량", { exact: true }).fill("3");
+  await form.getByLabel("종이컵 발주 수량", { exact: true }).fill("2");
+  await form.getByRole("button", { name: "발주 내용 확인", exact: true }).click();
+  expect(writes).toHaveLength(0);
+  await form.getByRole("button", { name: "발주 등록 확정", exact: true }).click();
+  await expect.poll(() => writes.length).toBe(2);
+  await expect(form).toBeVisible();
+  expect(state.reorderIntents).toHaveLength(1);
+  const confirmed = state.reorderIntents[0];
+  expect(reviewItems.map(id => reviewStock(state, id))).toEqual(before);
+  await form.getByRole("button", { name: "발주 등록 확정", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(writes).toHaveLength(3);
+  expect(writes[2]).toBe(writes[1]);
+  expect(state.reorderIntents).toHaveLength(2);
+  expect(state.reorderIntents).toContainEqual(confirmed);
+  expect(state.reorderIntents.map(row => readInventoryOrder(row.note))).toEqual(expect.arrayContaining([
+    expect.objectContaining({ itemId: reviewItems[0], quantity: 3, vendor: "합성 납품처 A" }),
+    expect.objectContaining({ itemId: reviewItems[1], quantity: 2, vendor: "합성 납품처 B" }),
+  ]));
+  expect(reviewItems.map(id => reviewStock(state, id))).toEqual(before);
+  expect(api.unexpected()).toEqual([]);
+});
+
+test("two off-template purchases print as one original requisition after an order amendment", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mockInventoryReview(page);
+  const state = api.data.get(projects.first)!;
+  await openInventoryWorkbench(page);
+  await page.getByRole("tab", { name: "발주 관리", exact: true }).click();
+  await page.getByRole("button", { name: "발주 등록", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "발주 등록", exact: true });
+  await form.getByRole("button", { name: "서식 외 구입신청서", exact: true }).click();
+  await form.getByLabel("신청자", { exact: true }).fill("합성 담당자");
+  await form.getByRole("combobox", { name: "구분", exact: true }).selectOption({ label: "사무용품" });
+  await form.getByRole("button", { name: "품목 추가", exact: true }).click();
+  for (const index of [0, 1]) {
+    const line = String(index + 1) + "번 ";
+    await form.getByLabel(line + "품명", { exact: true }).selectOption(reviewItems[index]);
+    await form.getByLabel(line + "신청 수량", { exact: true }).fill(String(index + 2));
+    await form.getByLabel(line + "단가", { exact: true }).fill(String((index + 1) * 1000));
+    await form.getByLabel(line + "구입처", { exact: true }).fill("합성 공급처 " + String(index + 1));
+  }
+  await form.getByRole("button", { name: "발주 내용 확인", exact: true }).click();
+  await expect(form).toContainText("8,000");
+  await form.getByRole("button", { name: "발주 등록 확정", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(api.attempts.map(row => row.type)).toEqual(["saveReorderIntent", "saveReorderIntent"]);
+  const requests = state.reorderIntents.map(intent => readInventoryOrder(intent.note)?.request).sort((a, b) => a!.lineNo - b!.lineNo);
+  expect(requests[0]).toMatchObject({ lineNo: 1, quantity: 2, unitPrice: 1000 });
+  expect(requests[1]).toMatchObject({ id: requests[0]?.id, lineNo: 2, quantity: 3, unitPrice: 2000 });
+  await page.locator("#oi-refresh").click();
+  const panel = page.getByRole("tabpanel", { name: "발주 관리", exact: true });
+  const secondOrder = panel.getByRole("row").filter({ hasText: reviewNames[1] });
+  await secondOrder.getByRole("button", { name: "상세", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "발주 상세", exact: true });
+  await detail.getByRole("button", { name: "발주 수정", exact: true }).click();
+  const amendment = page.getByRole("dialog", { name: "발주 수정", exact: true });
+  await amendment.getByLabel("거래처", { exact: true }).fill("변경된 공급처");
+  await amendment.getByLabel("발주 수량", { exact: true }).fill("8");
+  await amendment.getByRole("button", { name: "수정 저장", exact: true }).click();
+  await expect(amendment).toHaveCount(0);
+  state.operations.items[1].data.name = "이후 변경된 원장 품명";
+  state.operations.items[1].data.unit = "상자";
+  await page.locator("#oi-refresh").click();
+  await secondOrder.getByRole("button", { name: "상세", exact: true }).click();
+  await expect(detail).toContainText("변경된 공급처");
+  await detail.getByRole("button", { name: "구입신청서 보기", exact: true }).click();
+  const original = page.getByRole("dialog", { name: "구입신청서 보기", exact: true });
+  const scrollRegion = original.getByRole("region", { name: "구입신청서 품목" });
+  const bodyRows = scrollRegion.locator("tbody tr");
+  await expect(bodyRows).toHaveCount(2);
+  await expect(bodyRows.nth(0)).toContainText(reviewNames[0]);
+  await expect(bodyRows.nth(1)).toContainText(reviewNames[1]);
+  await expect(bodyRows.nth(1).locator("td")).toHaveText(["2", "2,000", "3 개", "6,000", "합성 공급처 2", requests[1]!.requestedOn, "합성 담당자", "—"]);
+  await expect(scrollRegion.locator("tfoot")).toContainText("8,000 원");
+  const metrics = await scrollRegion.evaluate(node => {
+    node.scrollLeft = node.scrollWidth;
+    return { left: node.scrollLeft, width: document.documentElement.scrollWidth, viewport: window.innerWidth };
+  });
+  expect(metrics.left).toBeGreaterThan(0);
+  expect(metrics.width).toBeLessThanOrEqual(metrics.viewport + 1);
+
+  // Keep the browser's print media active long enough to inspect the actual PDF.
+  await page.evaluate(() => { window.print = () => {}; });
+  await original.getByRole("button", { name: "구입신청서 인쇄·PDF", exact: true }).click();
+  await page.emulateMedia({ media: "print" });
+  const printSheet = page.locator("body > .si-request-print");
+  await expect(printSheet).toBeVisible();
+  await expect(page.locator("body > :not(.si-request-print):visible")).toHaveCount(0);
+  await expect(printSheet.locator("tbody tr")).toHaveCount(2);
+  await expect(printSheet.locator("tfoot")).toContainText("8,000 원");
+  expect((await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }))).getPageCount()).toBe(1);
+  expect(api.unexpected()).toEqual([]);
 });
 
 test("a reader can open the existing stockout order but cannot start an order from a shortage", async ({ page }) => {

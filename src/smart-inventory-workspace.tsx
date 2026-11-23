@@ -44,7 +44,7 @@ import { InventoryDialog } from "./inventory-dialog";
 import { InventoryWorkbenchHome } from "./inventory-workbench-home";
 import { InventoryFlowMap, InventoryWorkspaceTabs, type InventoryTab as Tab } from "./inventory-workflow";
 import { InventoryOrdersWorkspace } from "./inventory-orders-workspace";
-import { composeOrderReceiptNote, lockOrderForReceipt, validateOrderReceipt, type InventoryOrderReceiptTarget } from "./inventory-orders";
+import { composeOrderReceiptNote, lockOrderForReceipt, validateOrderReceipt, type PurchaseOrderDraftLine, type InventoryOrderReceiptTarget } from "./inventory-orders";
 import { OrderDeliveryDialog, OrderLinkPicker, newOrderDeliveryFields, type OrderDelivery, type OrderDeliveryFields } from "./inventory-order-intake";
 import { InventoryStockBrowser } from "./inventory-stock-browser";
 import { InventoryShortageWorkspace } from "./inventory-shortage-workspace";
@@ -142,6 +142,7 @@ type ScanState = {
   camera: string; cameraActive: boolean; done: InventoryReceipt | null; doneCanceled: boolean;
 };
 type UIState = {
+  pendingOrderBatch?: PurchaseOrderDraftLine[];
   receivingOrder?: InventoryOrderReceiptTarget & { fields: OrderDeliveryFields }; suggestedOrderId?: string; stockOrderItemId?: string;
   stockDetailItemId?: string;
   journalItemId: string | null; journalPeriod: { from: string; to: string } | null;
@@ -321,7 +322,10 @@ export class SmartInventoryWorkspace {
   }
   refreshPermissions() {
     this.synchronize();
-    if (!this.canWrite()) this.ui.stockEditing = false;
+    if (!this.canWrite()) {
+      this.ui.stockEditing = false;
+      if (this.ready()) delete this.ui.pendingOrderBatch;
+    }
     if (!this.ready()) this.cancelRecognition(false);
     else {
       if (!this.canDispatch()) this.clearRecipientAccess();
@@ -331,7 +335,7 @@ export class SmartInventoryWorkspace {
   }
   private onSmart() {
     const s = this.state();
-    if (s.phase === "ready" && !this.canWrite()) { this.ui.stockEditing = false; delete this.ui.receivingOrder; }
+    if (s.phase === "ready" && !this.canWrite()) { this.ui.stockEditing = false; delete this.ui.receivingOrder; delete this.ui.pendingOrderBatch; }
     if (s.phase === "denied" || s.phase === "disconnected" || s.phase === "ready" && (!s.snapshot?.permissions.read || this.options.permissions?.()?.inventory.read === false)) this.resetPrivate();
     if (s.phase !== "ready") { this.stopCamera(false); this.abortPdfs(); this.cancelRecognition(false); }
     else {
@@ -409,9 +413,9 @@ export class SmartInventoryWorkspace {
     this.notify();
   }
   async refresh() { this.stopCamera(); await this.options.smart?.refresh(); }
-  newItem(item?: OpsRecord<"item">) {
+  newItem(item?: OpsRecord<"item">, initialName = "") {
     if (this.locked() || !this.canWrite()) return;
-    this.ui.item = item ? { id: item.id, revision: item.revision, data: structuredClone(item.data), category: this.categoryOf(item.id) } : { id: crypto.randomUUID(), revision: 0, data: emptyItem(), category: "" };
+    this.ui.item = item ? { id: item.id, revision: item.revision, data: structuredClone(item.data), category: this.categoryOf(item.id) } : { id: crypto.randomUUID(), revision: 0, data: { ...emptyItem(), name: initialName }, category: "" };
     this.notify();
     requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#oi-item-name")?.focus());
     return this.ui.item.id;
@@ -1198,7 +1202,7 @@ export class SmartInventoryWorkspace {
     const scope = this.options.scope(), snapshot = this.snapshot();
     if (scope?.userId !== source.actorId || scope.projectId !== source.projectId ||
         snapshot?.actorId !== source.actorId || snapshot.projectId !== source.projectId ||
-        !snapshot.groups || !snapshot.quarterlyAudits || (command.type === "saveReorderIntent" && !snapshot.reorderIntents)) return false;
+        (command.type === "saveReorderIntent" ? !snapshot.reorderIntents : !snapshot.groups || !snapshot.quarterlyAudits)) return false;
     return this.perform(command, { kind: "catalog" });
   }
   async perform(command: InventoryCommand, context: ActionContext): Promise<boolean> {
@@ -1608,9 +1612,11 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             onOrder={locked ? undefined : itemId => { if (!w.locked()) w.tab("orders", itemId); }}
             onEdit={item => w.newItem(item)} onRestock={id => w.restockItem(id)} onReceive={() => w.tab("receive")} />}
           {d.tab === "orders" && <InventoryOrdersWorkspace key={snapshot.actorId + ":" + snapshot.projectId + ":" + w.canWrite()} snapshot={snapshot}
+            pendingBatch={d.pendingOrderBatch} onPendingBatchChange={lines => { d.pendingOrderBatch = lines; }}
+            getCurrentSnapshot={() => w.snapshot()} onRetryPending={() => w.retry()}
             stockItemId={d.stockOrderItemId} onStockItemOpened={() => { delete d.stockOrderItemId; }}
             getSaveState={() => ({ message: w.state().message, pending: !!w.state().pendingRequestId })}
-            itemEditorOpen={!!d.item} onCreateItem={() => w.newItem()} canWrite={w.canWrite()} busy={locked}
+            itemEditorOpen={!!d.item} onCreateItem={(initialName?: string) => w.newItem(undefined, initialName)} canWrite={w.canWrite()} busy={locked}
             onConfirm={cmd => w.saveCatalogChange(cmd, snapshot)} onReceive={target => {
               if (!w.canWrite() || w.locked()) return;
               d.receivingOrder = { ...target, fields: newOrderDeliveryFields(target.remaining, w.categoryOf(target.itemId)) }; d.message = ""; d.error = false; w.notify();
@@ -1662,7 +1668,7 @@ function Summary({ w, snapshot: s }: { w: SmartInventoryWorkspace; snapshot: Inv
       <article><span>배부 완료</span><strong>{issues}<small>건</small></strong></article>
     </div>
     <p className="si-amount">확인된 입고 금액 <b>{money(amount.amount)}</b>{amount.unknownLines > 0 && <span> · 단가 미기재 {amount.unknownLines}행은 금액에서 제외</span>}</p>
-    <div id="si-shortage-panel" hidden={!showShortages}>{showShortages && <InventoryShortageWorkspace snapshot={s}
+    <div id="si-shortage-panel" hidden={!showShortages}>{showShortages && <InventoryShortageWorkspace snapshot={s} onOrder={id => { if (w.canWrite() && !w.locked()) w.tab("orders", id); }}
       canWrite={w.canWrite()} busy={w.locked()} onConfirm={command => w.saveCatalogChange(command, s)} onRestock={id => w.restockItem(id)} />}</div>
   </>;
 }

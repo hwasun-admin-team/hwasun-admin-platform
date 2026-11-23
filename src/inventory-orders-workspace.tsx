@@ -1,21 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seoulToday } from "./directory-presentation";
 import { InventoryDialog } from "./inventory-dialog";
-import { inventoryPackageName } from "./inventory-package-name";
-import { closeInventoryOrder, encodeInventoryOrder, inventoryOrderReceiptTarget, inventoryOrderRows, orderReference, readInventoryOrder, readOrderClosureNote,
-  type InventoryOrder, type InventoryOrderReceiptTarget, type InventoryOrderRow } from "./inventory-orders";
+import { OfficePurchaseForm } from "./inventory-office-purchase-form";
+import { InventoryPurchaseRequestDetail } from "./inventory-purchase-request-detail";
+import { closeInventoryOrder, encodeInventoryOrder, inventoryOrderReceiptTarget, inventoryOrderRows, orderReference, readInventoryOrder, preparePurchaseOrders,
+  type InventoryOrder, type InventoryOrderReceiptTarget, type InventoryOrderRow, type PurchaseOrderDraftLine, type PurchaseBatchResult } from "./inventory-orders";
 import type { InventoryCommand, InventorySnapshot } from "./smart-inventory-types";
 import "./inventory-orders-workspace.css";
 
 type Props = {
   snapshot: InventorySnapshot; canWrite: boolean; busy: boolean;
   onConfirm: (command: Extract<InventoryCommand, {type: "saveReorderIntent"}>) => Promise<boolean>;
+  pendingBatch?: PurchaseOrderDraftLine[]; onPendingBatchChange?: (lines?: PurchaseOrderDraftLine[]) => void;
   onReceive: (target: InventoryOrderReceiptTarget) => void;
+  getCurrentSnapshot?: () => InventorySnapshot | null | undefined; onRetryPending?: () => Promise<void>;
   getSaveState?: () => { message: string; pending: boolean };
-  onCreateItem?: () => string | void; itemEditorOpen?: boolean;
+  onCreateItem?: (initialName?: string) => string | void; itemEditorOpen?: boolean;
   stockItemId?: string; onStockItemOpened?: () => void;
 };
-type Form = { order: InventoryOrder; revision: number; quantity: string; editing?: boolean };
+type Form = { order: InventoryOrder; revision: number; quantity: string };
 type Filter = "all" | "open" | "complete" | "closed";
 const statusName = { open: "입고 대기", partial: "부분 입고", complete: "입고 완료", over: "초과 입고", closed: "잔량 종결", archived: "과거 발주 · 수량 정정" };
 const count = (n: number, unit: string) => n.toLocaleString("ko-KR") + (unit ? " " + unit : "");
@@ -30,39 +33,24 @@ function slip(row: InventoryOrderRow) {
     row.closure && "종결 사유 " + row.closure.reason].filter(Boolean).join("\n");
 }
 
-function orderItemDefaults(snapshot: InventorySnapshot, itemId: string) {
-  const intent = snapshot.reorderIntents?.find(entry => entry.itemId === itemId);
-  const memo = intent && !readInventoryOrder(intent.note) && !readOrderClosureNote(intent.note) ? intent.note : "";
-  return { revision: intent?.revision ?? 0, memo };
-}
-
-function newOrderForm(snapshot: InventorySnapshot, itemId = ""): Form {
-  const { revision, memo } = orderItemDefaults(snapshot, itemId);
-  return { order: { id: crypto.randomUUID(), itemId, orderedOn: seoulToday(), dueOn: "", vendor: "", quantity: 0, memo },
-    quantity: "", revision };
-}
-
-function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveState, onCreateItem, itemEditorOpen, stockItemId, onStockItemOpened }: Props) {
+function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveState, getCurrentSnapshot, onRetryPending, pendingBatch, onPendingBatchChange, onCreateItem, itemEditorOpen, stockItemId, onStockItemOpened }: Props) {
   const rows = useMemo(() => inventoryOrderRows(snapshot), [snapshot]);
-  const openItems = new Set(rows.filter(row => row.current && row.remaining > 0).map(row => row.order.itemId));
   const writable = canWrite && !!snapshot.reorderIntents && !!snapshot.itemNumbers;
-  const requestedItem = !busy && stockItemId && snapshot.operations.items.find(item => item.id === stockItemId && item.data.active);
-  const requestedOrder = requestedItem && rows.find(row => row.current && row.remaining > 0 && row.order.itemId === requestedItem.id);
-  const createForItem = requestedItem && writable && !requestedOrder ? requestedItem.id : "";
-  const [dialog, setDialog] = useState<string | null>(() => requestedOrder ? requestedOrder.order.id : createForItem ? "create" : null);
-  const [form, setForm] = useState<Form | null>(() => createForItem ? newOrderForm(snapshot, createForItem) : null);
-  useEffect(() => { if (stockItemId) onStockItemOpened?.(); }, [stockItemId, onStockItemOpened]);
+  const [dialog, setDialog] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [initialItemId, setInitialItemId] = useState("");
+  const [form, setForm] = useState<Form | null>(null);
   const [closing, setClosing] = useState<{id: string; revision: number; received: number; reason: string} | null>(null);
-  const [awaitingItem, setAwaitingItem] = useState("");
-  const items = snapshot.operations.items.filter(item => item.data.active &&
-    (!openItems.has(item.id) || form?.editing && form.order.itemId === item.id))
-    .sort((a, b) => a.data.name.localeCompare(b.data.name, "ko"));
   useEffect(() => {
-    if (awaitingItem && snapshot.operations.items.some(item => item.id === awaitingItem && item.data.active)) {
-      setForm(old => old ? { ...old, revision: 0, order: { ...old.order, id: crypto.randomUUID(), itemId: awaitingItem } } : old);
-      setAwaitingItem("");
-    }
-  }, [awaitingItem, snapshot]);
+    if (!stockItemId || busy) return;
+    const item = snapshot.operations.items.find(entry => entry.id === stockItemId && entry.data.active);
+    const current = rows.find(row => row.current && row.remaining > 0 && row.order.itemId === stockItemId);
+    if (current) setDialog(current.order.id);
+    else if (writable && item && !pendingBatch?.length) { setInitialItemId(item.id); setDialog("intake"); }
+    onStockItemOpened?.();
+  }, [stockItemId, busy, writable, snapshot, rows, pendingBatch, onStockItemOpened]);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState(""), [message, setMessage] = useState("");
@@ -79,9 +67,9 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
   const locked = busy || saving;
   const selected = rows.find(row => row.order.id === dialog);
   const intent = snapshot.reorderIntents?.find(value => value.itemId === form?.order.itemId);
-  const activeItem = items.find(item => item.id === form?.order.itemId);
-  const stale = !!form?.order.itemId && (!activeItem || (intent?.revision ?? 0) !== form.revision ||
-    form.editing && !rows.some(row => row.order.id === form.order.id && row.editableRevision === form.revision));
+  const activeItem = snapshot.operations.items.find(item => item.id === form?.order.itemId);
+  const stale = !!form?.order.itemId && (!activeItem?.data.active || (intent?.revision ?? 0) !== form.revision ||
+    !rows.some(row => row.order.id === form.order.id && row.editableRevision === form.revision));
   const closingRow = selected && closing?.id === selected.order.id && !selected.closure ? selected : null;
   const closingStale = !!closingRow && (closingRow.closeRevision !== closing?.revision || closingRow.received !== closing?.received || !closingRow.remaining);
   const totalClosed = rows.filter(row => row.status === "closed").length;
@@ -92,23 +80,61 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
     [row.itemName, row.order.vendor, orderReference(row.order)].some(text => text.toLocaleLowerCase("ko-KR").includes(search)));
 
   function openForm() {
-    if (!writable || locked) return;
-    setError(""); setMessage(""); setDialog("create");
-    if (!form || form.editing) setForm(newOrderForm(snapshot));
+    if (locked || writable && pendingBatch?.length) return;
+    setError(""); setMessage(""); setInitialItemId(""); setDialog("intake");
+  }
+  async function submitPurchase(lines: PurchaseOrderDraftLine[]): Promise<PurchaseBatchResult> {
+    const savedIds: string[] = [];
+    if (!writable || locked || posting.current) return { savedIds, error: "현재 발주를 저장할 수 없습니다. 원장 상태를 확인하세요." };
+    const getSource = () => {
+      const source = getCurrentSnapshot ? getCurrentSnapshot() : snapshot;
+      if (!mounted.current || !source?.permissions.write || source.projectId !== snapshot.projectId || source.actorId !== snapshot.actorId)
+        throw Error("접속 계정 또는 프로젝트가 변경되었습니다. 원장을 다시 확인하세요.");
+      return source;
+    };
+    posting.current = true; setSaving(true); setError("");
+    let attemptedId: string | undefined;
+    try {
+      const source = getSource();
+      const recorded = new Map(inventoryOrderRows(source).map(row => [row.order.id, row.order.itemId]));
+      for (const line of lines) if (recorded.get(line.orderId) === line.itemId) savedIds.push(line.orderId);
+      const day = seoulToday();
+      const orders = preparePurchaseOrders(source, lines, day);
+      onPendingBatchChange?.(lines);
+      for (const [index, { orderId, command }] of orders.entries()) {
+        if (!command) continue;
+        const latest = getSource();
+        if (latest !== source) {
+          const line = lines[index];
+          const verified = preparePurchaseOrders(latest, [{ ...line, request: line.request && { ...line.request,
+            lineNo: line.request.lineNo ?? index + 1, lineCount: line.request.lineCount ?? lines.length } }], day)[0];
+          if (!verified.command) { savedIds.push(orderId); continue; }
+          if (verified.command.note !== command.note) throw Error("물품 정보가 변경되었습니다. 발주 내용을 다시 확인하세요.");
+        }
+        attemptedId = orderId;
+        if (!await onConfirm(command)) {
+          const state = getSaveState?.();
+          return { savedIds, uncertainIds: state?.pending ? [orderId] : [],
+            error: state?.message || "저장을 확인하지 못했습니다. 원장 상태와 남은 품목을 확인하세요." };
+        }
+        savedIds.push(orderId); attemptedId = undefined;
+      }
+      if (mounted.current) {
+        onPendingBatchChange?.(undefined); setRecoveryError("");
+        setDialog(null); setForm(null); setQuery(""); setFilter("open"); setMessage("발주 " + savedIds.length + "건을 원장에서 확인했습니다.");
+      }
+      return { savedIds };
+    } catch (reason) {
+      return { savedIds, uncertainIds: attemptedId ? [attemptedId] : [], error: (reason as Error).message || "발주 원장을 확인하세요." };
+    } finally { posting.current = false; if (mounted.current) setSaving(false); }
   }
   function editForm(row: InventoryOrderRow) {
     if (!writable || locked || row.editableRevision === null || !row.active) return;
-    setForm({ order: { ...row.order }, revision: row.editableRevision, quantity: String(row.order.quantity), editing: true });
-    setError(""); setMessage(""); setDialog("create");
+    setForm({ order: { ...row.order }, revision: row.editableRevision, quantity: String(row.order.quantity) });
+    setError(""); setMessage(""); setDialog("edit");
   }
   function update(patch: Partial<InventoryOrder>) {
     setForm(value => value ? { ...value, order: { ...value.order, ...patch } } : null);
-  }
-  function selectItem(id: string) {
-    if (!form) return;
-    const { revision, memo } = orderItemDefaults(snapshot, id);
-    setForm({ ...form, revision, order: { ...form.order, id: crypto.randomUUID(), itemId: id, memo } });
-    setError("");
   }
   async function save() {
     if (!form || !activeItem || !writable || locked || posting.current || stale) return;
@@ -173,7 +199,7 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
   return <section className="si-purchase-orders" aria-labelledby="si-order-title">
     <div className="si-panel-heading"><div><h2 id="si-order-title">발주 관리</h2><p>거래처에 요청할 포장 수량을 등록하고, 실제 받은 수량만 입고 처리합니다.</p></div></div>
     <ol className="si-order-flow" aria-label="발주 업무 흐름">
-      <li>{writable ? <button type="button" className="si-primary" disabled={locked} onClick={openForm} aria-haspopup="dialog">발주 등록</button> : <span>발주 등록</span>}</li>
+      <li><button type="button" className="si-primary" disabled={locked || writable && !!pendingBatch?.length} onClick={openForm} aria-haspopup="dialog">{writable ? "발주 등록" : "주간 발주표 조회"}</button></li>
       <li><button type="button" aria-pressed={filter === "open"} onClick={() => setFilter("open")}>입고 대기 <b>{pending}건</b></button></li>
       <li><button type="button" aria-pressed={filter === "complete"} onClick={() => setFilter("complete")}>입고 완료 <b>{totalComplete}건</b></button></li>
     </ol>
@@ -182,8 +208,19 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
       <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>전체 발주 {rows.length}건</button>
       {totalClosed > 0 && <button type="button" aria-pressed={filter === "closed"} onClick={() => setFilter("closed")}>잔량 종결 {totalClosed}건</button>}
     </div>
+    {writable && !dialog && pendingBatch?.length ? <section className="si-pending">
+      <h3>이어서 확인할 발주</h3>
+      <ul>{pendingBatch.map(line => <li key={line.orderId}>
+        {snapshot.operations.items.find(item => item.id === line.itemId)?.data.name ?? "물품 확인 필요"} · {line.vendor} · {line.quantity.toLocaleString("ko-KR")} · {rows.some(row => row.order.id === line.orderId) ? "저장 완료" : "저장 확인 필요"}
+      </li>)}</ul>
+      {recoveryError && <p role="alert">{recoveryError}</p>}
+      <div className="si-actions"><button type="button" disabled={locked} onClick={() => {
+        void submitPurchase(pendingBatch).then(result => { if (mounted.current) setRecoveryError(result.error ?? ""); });
+      }}>남은 발주 확인·저장</button>
+        <button type="button" disabled={locked} onClick={() => { onPendingBatchChange?.(undefined); setRecoveryError(""); setMessage("이어쓰기 목록을 닫았습니다. 저장된 발주는 아래 목록에서 확인하세요."); }}>이어쓰기 종료</button></div>
+    </section> : null}
     {message && !selected && <p role="status">{message}</p>}
-    {uncertain && form && writable && !dialog && <button type="button" disabled={locked} onClick={() => { setError(""); setDialog("create"); }}>
+    {uncertain && form && writable && !dialog && <button type="button" disabled={locked} onClick={() => { setError(""); setDialog("edit"); }}>
       저장 요청한 입력값 확인</button>}
     <div className="si-table-wrap" role="region" tabIndex={0} aria-label="발주 목록"><table>
       <thead><tr>{["물품·거래처", "발주일·납품 예정", "발주 수량", "입고", "미입고", "처리"].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
@@ -196,28 +233,25 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
           {writable && row.current && row.remaining > 0 && row.active && <button type="button" disabled={locked} onClick={() => startReceipt(row)}>입고 검수</button>}</div></td>
       </tr>)}</tbody></table></div>
     {!visible.length && <p className="si-empty">{rows.length ? "조건에 맞는 발주가 없습니다." : "등록된 발주가 없습니다."}</p>}
-    {dialog === "create" && form && writable && !itemEditorOpen && <InventoryDialog title={form.editing ? "발주 수정" : "발주 등록"} closeDisabled={saving} onClose={() => setDialog(null)}>
+    {dialog === "intake" && <OfficePurchaseForm snapshot={snapshot} busy={locked} readOnly={!writable} initialItemId={initialItemId}
+      itemEditorOpen={itemEditorOpen} onCreateItem={writable ? onCreateItem : undefined} onSubmit={submitPurchase}
+      onClose={() => setDialog(null)} pending={!!getSaveState?.().pending} onRetryPending={onRetryPending} />}
+    {dialog === "edit" && form && writable && <InventoryDialog title="발주 수정" closeDisabled={saving} onClose={() => setDialog(null)}>
       <form className="si-order-form" onSubmit={e => { e.preventDefault(); void save(); }}>
         <fieldset disabled={locked}><div className="si-form-grid">
-          <label className="si-field"><span>물품</span><select required disabled={form.editing} value={form.order.itemId} onChange={e => selectItem(e.target.value)}>
-            <option value="">물품 선택</option>{stale && !activeItem && <option value={form.order.itemId}>발주 가능 상태가 바뀐 물품</option>}
-            {items.map(item => <option key={item.id} value={item.id}>{inventoryPackageName(item.data.name, item.data.spec)}{item.data.spec && !inventoryPackageName(item.data.name, item.data.spec).includes(item.data.spec) && " · " + item.data.spec}{item.data.location && " · " + item.data.location}</option>)}</select></label>
+          <label className="si-field"><span>물품</span><select disabled value={form.order.itemId}>
+            <option value={form.order.itemId}>{form.order.itemName ?? activeItem?.data.name ?? "발주 물품"}</option></select></label>
           <label className="si-field"><span>거래처</span><input required maxLength={200} value={form.order.vendor} onChange={e => update({ vendor: e.target.value })}/></label>
           <label className="si-field"><span>발주 수량</span><input required type="number" inputMode="numeric" min={1} max={1000000} step={1} value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/></label>
-          <label className="si-field"><span>발주일</span><input required type="date" disabled={form.editing} value={form.order.orderedOn} onChange={e => update({ orderedOn: e.target.value })}/></label>
+          <label className="si-field"><span>발주일</span><input required type="date" disabled value={form.order.orderedOn} onChange={e => update({ orderedOn: e.target.value })}/></label>
           <label className="si-field"><span>납품 예정일</span><input type="date" value={form.order.dueOn} min={form.order.orderedOn} onChange={e => update({ dueOn: e.target.value })}/></label>
           <label className="si-field"><span>발주 메모</span><textarea maxLength={1000} value={form.order.memo} onChange={e => update({ memo: e.target.value })}/></label>
         </div>
-        {!form.editing && onCreateItem && <button type="button" onClick={() => {
-          const newItemId = onCreateItem();
-          if (typeof newItemId === "string") setAwaitingItem(newItemId);
-        }}>신규 물품 등록</button>}
-        {!items.length && <p role="status">발주할 수 있는 물품이 없습니다. 신규 물품을 등록하거나 진행 중인 발주를 확인하세요.</p>}
         {stale && <div role="alert">다른 담당자가 주문 기록을 변경했습니다. 최신 목록에서 물품을 다시 선택하세요.
           <button type="button" onClick={() => { setForm(null); setDialog(null); }}>최신 발주 목록</button></div>}
         {error && <p role="alert">{error}</p>}
         <p className="si-help">저장한 발주서는 상세에서 복사해 거래처에 전달하세요. 재고는 입고 확정 시 반영됩니다.</p>
-        <div className="si-actions"><button type="submit" className="si-primary" disabled={stale || !activeItem}>{form.editing ? "수정 저장" : "발주 저장"}</button></div>
+        <div className="si-actions"><button type="submit" className="si-primary" disabled={stale || !activeItem}>수정 저장</button></div>
         </fieldset>
       </form></InventoryDialog>}
     {closingRow && closing && writable && <InventoryDialog title="미입고 잔량 종결" onClose={() => setClosing(null)} closeDisabled={saving}>
@@ -243,6 +277,7 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
         <p>{seoulToday(new Date(selected.closure.closedAt))} · 당시 입고 {count(selected.closure.receivedQuantity, selected.unit)}
           {" · 종결 수량 "}{count(selected.order.quantity - selected.closure.receivedQuantity, selected.unit)}</p>
         <p className="si-order-memo">종결 사유 · {selected.closure.reason}</p></div>}
+      {selected.order.request && <InventoryPurchaseRequestDetail row={selected} rows={rows} />}
       {selected.order.memo && <p className="si-order-memo">{selected.order.memo}</p>}
       {selected.receipts.length > 0 && <details><summary>연결된 입고 {selected.receipts.length}건</summary>
         <ul>{selected.receipts.map((r,i) => <li key={i}>{r.date} · {count(r.quantity, selected.unit)}{r.voided && " · 취소됨"}</li>)}</ul></details>}

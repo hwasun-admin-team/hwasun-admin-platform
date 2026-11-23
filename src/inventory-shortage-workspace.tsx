@@ -11,7 +11,7 @@ type ShortageRow = {
   row: StockItem; band: Band; current: boolean; transitionDate: string; lastChange: number; code: string; intent?: InventoryReorderIntent;
 };
 type ReorderCommand = Extract<InventoryCommand, { type: "saveReorderIntent" }>;
-type Props = { snapshot: InventorySnapshot; canWrite: boolean; busy: boolean; onConfirm: (command: ReorderCommand) => Promise<boolean>; onRestock: (id: string) => void };
+type Props = { snapshot: InventorySnapshot; canWrite: boolean; busy: boolean; onConfirm: (command: ReorderCommand) => Promise<boolean>; onRestock: (id: string) => void; onOrder?: (id: string) => void };
 const statusName: Record<InventoryReorderStatus, string> = { planned: "주문 예정", hold: "보류", ordered: "주문 완료" };
 const number = (value: number) => value.toLocaleString("ko-KR");
 const signed = (value: number) => (value > 0 ? "+" : "") + number(value);
@@ -60,7 +60,7 @@ const draftFor = ({ row, intent }: ShortageRow): Draft => ({
   note: intent && !readOrderClosureNote(intent.note) ? intent.note : "",
 });
 
-export function InventoryShortageWorkspace({ snapshot, canWrite, busy, onConfirm, onRestock }: Props) {
+export function InventoryShortageWorkspace({ snapshot, canWrite, busy, onConfirm, onRestock, onOrder }: Props) {
   const [view, setView] = useState<"current" | "saved">("current");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(changesPerPage);
@@ -75,7 +75,7 @@ export function InventoryShortageWorkspace({ snapshot, canWrite, busy, onConfirm
     const { data } = entry.row.item;
     return searchMatches([data.name, data.spec, data.location, entry.code, entry.intent && (readInventoryOrder(entry.intent.note)?.memo ?? readOrderClosureNote(entry.intent.note)?.reason ?? entry.intent.note)].join(" "), query.trim().toLocaleLowerCase("ko-KR"));
   });
-  const writable = canWrite && snapshot.reorderIntents !== undefined && snapshot.itemNumbers !== undefined;
+  const writable = canWrite && !!snapshot.reorderIntents && !!snapshot.itemNumbers;
   const locked = busy || saving;
   const edit = (entry: ShortageRow) => {
     setDraft(draftFor(entry)); setMessage("");
@@ -83,7 +83,12 @@ export function InventoryShortageWorkspace({ snapshot, canWrite, busy, onConfirm
   };
   async function save(entry: ShortageRow) {
     if (!draft || draft.id !== entry.row.item.id || !draft.status || draft.revision !== (entry.intent?.revision ?? 0) ||
+      draft.status === "ordered" && entry.intent?.status !== "ordered" ||
       !entry.row.item.data.active || !writable || locked || inFlight.current || (entry.intent && readInventoryOrder(entry.intent.note))) return;
+    if (readInventoryOrder(draft.note.trim()) || readOrderClosureNote(draft.note.trim())) {
+      setMessage("발주 등록과 잔량 종결은 발주 관리에서 처리하세요.");
+      return;
+    }
     inFlight.current = true; setSaving(true); setMessage("");
     try {
       const ok = await onConfirm({ type: "saveReorderIntent", id: draft.id, expectedRevision: draft.revision, status: draft.status, note: draft.note.trim() });
@@ -122,6 +127,7 @@ export function InventoryShortageWorkspace({ snapshot, canWrite, busy, onConfirm
           <div className="si-shortage-order"><div><b>{order ? "발주 등록 · " + orderReference(order) : closure ? "발주 잔량 종결" : intent ? statusName[intent.status] : "주문 여부 미결정"}</b>
             {order ? <p>{order.vendor} · {number(order.quantity)}{unit} 발주{order.memo && " · " + order.memo}</p> : closure ? <p>종결 사유 · {closure.reason}</p> : intent?.note && <p>{intent.note}</p>}</div>
             <div>{writable && data.active && !order && <button type="button" data-reorder-edit disabled={locked || editing} onClick={() => edit(entry)}>{intent ? "주문 기록 수정" : "주문 여부 기록"}</button>}
+              {writable && data.active && !order && onOrder && <button type="button" disabled={locked} onClick={() => onOrder(id)}>발주 등록</button>}
               {order && <small>연결된 발주의 입고는 발주 관리에서 진행하세요.</small>}{!order && canWrite && data.active && <button type="button" data-shortage-restock disabled={locked} onClick={() => onRestock(id)}>재입고</button>}</div></div>
           {editing && <form className="si-shortage-editor" onSubmit={e => { e.preventDefault(); void save(entry); }}>
             <fieldset disabled={locked || !data.active}>
@@ -130,7 +136,7 @@ export function InventoryShortageWorkspace({ snapshot, canWrite, busy, onConfirm
                 <button type="button" onClick={() => setDraft({ ...draft, revision: intent?.revision ?? 0 })}>최신 기록 확인 · 내 입력 유지</button></div>}
               <div className="si-shortage-fields"><label className="si-field"><span>추가 주문 여부</span>
                 <select required id="si-reorder-status" value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value as Draft["status"] })}>
-                  <option value="">선택하세요</option>{Object.entries(statusName).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+                  <option value="">선택하세요</option>{Object.entries(statusName).filter(([value]) => value !== "ordered" || intent?.status === "ordered").map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
                 <label className="si-field"><span>추가 주문 메모</span><textarea id="si-reorder-note" rows={2} maxLength={1000} value={draft.note}
                   onChange={e => setDraft({ ...draft, note: e.target.value })} /></label></div>
               <div className="si-actions"><button type="button" onClick={() => setDraft(null)}>취소</button>
