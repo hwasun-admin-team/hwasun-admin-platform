@@ -223,10 +223,12 @@ for (const mobile of [false, true]) {
     existingPerson.data.email = "learner@example.invalid";
     existingPerson.data.endDate = "2026-12-31";
     await page.reload();
-    await chooseProject(page, projects.a);
-    // Returning from the project picker restores inventory before its ledger read finishes.
-    await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator("#oi-refresh")).toBeEnabled();
+    await expect(page).toHaveURL(url => url.searchParams.get("view") === "account" && url.searchParams.get("inventory") === "history");
+    await expect(page.locator("body")).not.toContainText("SYNTHETIC_LEARNER");
+    await page.getByRole("combobox", { name: "프로젝트 선택", exact: true }).selectOption(projects.a);
+    await expect(page).toHaveURL(url => url.searchParams.get("view") === "operations-inventory" && url.searchParams.get("inventory") === "history");
+    await expect(page.locator("#si-tab-history")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#si-panel-history")).toContainText("SYNTHETIC_LEARNER");
     await goTo(page, "교육생");
     await expect(page).toHaveURL(url => url.searchParams.get("view") === "education-students");
     await expect(person(page, learnerId)).toContainText("SYNTHETIC_LEARNER");
