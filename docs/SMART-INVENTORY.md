@@ -26,6 +26,15 @@
 
 발주 선택과 부분 입고 절차를 설계할 때 참고한 ECOUNT 공개 자료입니다. [초급 재고 실습교재](https://download.ecounterp.com/doc_Ecount_beginner_Inventory.pdf) · [부분 입고 안내](https://www.ecount.com/kr/ecount/service/faq-view?page=415&record_sid=7WCJERN7PU71GN1) · [중급 재고 교육의 발주·구매 구간](https://www.youtube.com/watch?v=eamhZNGD_4M&t=6712s)
 
+### 재고와 입출고 전표 대조
+
+- **재고 현황**에서 부족한 물품, 보관 위치, 검색어와 정렬을 선택한 뒤 재고 CSV를 받습니다. 현재 재고·최소 재고·부족분을 물품의 단위로 대조할 수 있습니다.
+- 물품을 펼쳐 **이 물품 입출고 이력**을 열면 이름이 같은 물품도 고유한 물품 ID로 구별합니다. 여러 물품이 한 전표에 있어도 이 조건으로 받은 CSV에는 선택한 물품의 행만 들어갑니다.
+- 재고 현황의 **입출고 추이**를 열면 한국 날짜와 전표 처리일 기준으로 최근 14일을 확인할 수 있습니다. 여러 물품을 함께 받은 입고 전표는 한 건입니다. 취소한 전표는 제외하며 반납과 재고 정정은 별도로 셉니다. 날짜를 선택하면 그날의 확정 전표를 확인할 수 있습니다.
+- **최근 입출고**에서 기간·유형·검색 조건을 조합해 전표를 찾고, 해당 결과 전체를 품목별 CSV로 받습니다. 수령인 이름은 현재 계정의 열람 범위를 따릅니다.
+
+현재 결과를 내보내는 방식과 날짜별 입출고 추이는 LOT-IMS의 재고·이력 화면과 리포트를 참고해 교육원 원장에 맞게 구현했습니다. [참고한 화면 코드](https://github.com/hljihun98/Inventory_Management_System/blob/52679899785ba599c3ab7c61ce151675e71c61f1/js/app-core.js) · [참고한 리포트 코드](https://github.com/hljihun98/Inventory_Management_System/blob/52679899785ba599c3ab7c61ce151675e71c61f1/Code.gs)
+
 ## 1. 데이터베이스 테이블 설계와 SQL
 
 ### 기존 원장을 확장하는 이유

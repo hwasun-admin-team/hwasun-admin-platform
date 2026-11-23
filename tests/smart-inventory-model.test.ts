@@ -62,3 +62,26 @@ it("preserves multiple audit entries in one receipt request but rejects duplicat
   expect(parseInventorySnapshot(result, scope).events).toHaveLength(2);
   result.events.push(event); expect(() => parseInventorySnapshot(result, scope)).toThrow("중복");
 });
+
+it("pairs active and canceled transactions by entity as well as ID and detects unmatched records", () => {
+  const result = snapshot();
+  result.operations.items.push(itemRecord());
+  result.itemMetadata.push({ itemId, category: "" });
+  const common = { id: purchaseId, revision: 1, updatedAt: at, updatedBy: actor };
+  const purchase = { ...common, data: { date: "2026-11-12", vendor: "", documentType: "manual" as const, evidenceId: null,
+    reference: "", notes: "", lines: [{ itemId, quantity: 2, unitPrice: 100 }] } };
+  const movement = { ...common, data: { date: "2026-11-12", itemId, learnerId: null, kind: "adjust" as const, quantity: -1, reason: "합성 정정" } };
+  result.operations.purchases.push(purchase);
+  result.operations.movements.push(movement);
+  const inbound = { entity: "purchase" as const, record: purchase, voided: false, priceKnown: [true] };
+  const correction = { entity: "movement" as const, record: movement, voided: false };
+  result.transactions = [correction, inbound];
+  expect(parseInventorySnapshot(result, scope).transactions).toHaveLength(2);
+  expect(() => parseInventorySnapshot({ ...result, transactions: [inbound] }, scope)).toThrow("배부 상태 정보");
+  expect(() => parseInventorySnapshot({ ...result, transactions: [correction] }, scope)).toThrow("입고 상태 정보");
+  expect(() => parseInventorySnapshot({ ...result, transactions: [inbound, inbound, correction] }, scope)).toThrow("중복");
+  expect(() => parseInventorySnapshot({ ...result, transactions: [inbound, { ...correction, record: { ...movement, revision: 2 } }] }, scope)).toThrow("취소 상태");
+  result.operations.movements = [];
+  result.transactions = [{ ...correction, voided: true }, inbound];
+  expect(parseInventorySnapshot(result, scope).transactions[0].voided).toBe(true);
+});
