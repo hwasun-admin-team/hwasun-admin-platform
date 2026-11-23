@@ -94,7 +94,7 @@ export class InventoryOperationsWorkspace {
   constructor(private port: OpsWorkspacePort, private options: InventoryOptions) {}
   get mounted() { return !!this.root?.isConnected; }
   get hasPendingWork() { return this.localBusy || this.port.state().busy || !!this.item || !!this.purchase || !!this.movement || !!this.file || !!this.sheetText; }
-  view() { return '<section id="operations-inventory" class="operations-inventory" aria-label="구매·물품 공동 원장">' + this.content() + "</section>"; }
+  view() { return '<section id="operations-inventory" class="operations-inventory" aria-label="물품관리 공동 원장">' + this.content() + "</section>"; }
   mount(host: HTMLElement) { this.root = host; this.unsubscribe?.(); this.unsubscribe = this.port.subscribe(() => { const state = this.port.state(); if (state.phase === "denied" || state.phase === "disconnected" || state.mutationOutcome === "access") this.clearPrivate(); else { if (state.phase !== "ready") this.stopCamera(); this.paint(); } }); document.removeEventListener("visibilitychange", this.onVisibility); document.addEventListener("visibilitychange", this.onVisibility); this.paint(); }
   leave(): boolean {
     this.stopCamera();
@@ -125,8 +125,8 @@ export class InventoryOperationsWorkspace {
   private input(id: string, label: string, value: unknown, type = "text", maxLength = 300, extra = "") { return '<label for="' + id + '">' + label + '<input id="' + id + '" type="' + type + '" value="' + esc(value) + '" maxlength="' + maxLength + '" ' + extra + (this.locked() ? " disabled" : "") + "></label>"; }
   private content(): string {
     const state = this.port.state(), snapshot = state.phase === "ready" ? state.snapshot : null;
-    const header = '<header class="oi-heading"><div><p class="eyebrow">OPERATIONS LEDGER</p><h1>구매·물품</h1><p>증빙과 표를 확인해 입고하고, 실제 배부·반납과 재고를 같은 원장에서 관리합니다.</p></div><button id="oi-refresh" ' + (this.busy() ? "disabled" : "") + '>공동 원장 새로고침</button></header><p class="oi-status" role="status">' + esc(this.message || state.message) + "</p>" + (this.pendingIntent ? '<button id="oi-retry-pending" ' + (this.busy() ? "disabled" : "") + '>같은 저장 요청 결과 다시 확인</button>' : "");
-    if (!snapshot) return header + '<div class="oi-gate"><h2>로그인과 운영 권한을 확인해 주세요</h2><p>구매·물품 원장은 승인된 운영자만 조회·수정합니다. 조회되지 않은 재고를 0개로 표시하지 않습니다.</p><button data-go="내 계정">내 계정 확인</button></div>';
+    const header = '<header class="oi-heading"><div><p class="eyebrow">OPERATIONS LEDGER</p><h1>물품관리</h1><p>증빙과 표를 확인해 입고하고, 실제 배부·반납과 재고를 같은 원장에서 관리합니다.</p></div><button id="oi-refresh" ' + (this.busy() ? "disabled" : "") + '>공동 원장 새로고침</button></header><p class="oi-status" role="status">' + esc(this.message || state.message) + "</p>" + (this.pendingIntent ? '<button id="oi-retry-pending" ' + (this.busy() ? "disabled" : "") + '>같은 저장 요청 결과 다시 확인</button>' : "");
+    if (!snapshot) return header + '<div class="oi-gate"><h2>로그인과 운영 권한을 확인해 주세요</h2><p>물품관리 원장은 승인된 운영자만 조회·수정합니다. 조회되지 않은 재고를 0개로 표시하지 않습니다.</p><button data-go="내 계정">내 계정 확인</button></div>';
     const amount = snapshot.purchases.reduce((sum, purchase) => sum + purchase.data.lines.reduce((subtotal, line) => subtotal + line.quantity * line.unitPrice, 0), 0);
     const totalStock = snapshot.items.reduce((sum, item) => sum + stockQuantity(snapshot, item.id), 0);
     const outstanding = snapshot.items.filter(item => item.data.kind === "loan").reduce((sum, item) => sum + itemLoanBalance(snapshot, item.id), 0);

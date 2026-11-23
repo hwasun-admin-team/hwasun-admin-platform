@@ -23,13 +23,13 @@ export const accessPermissionPresets: readonly AccessPermissionPreset[] = Object
     label: "교육팀",
     kind: "staff" as const,
     summary: "교육과정·교육생·수강배정 작성",
-    scopeNote: "강사·교육자료는 열람합니다. 명부 삭제와 구매·물품 권한은 필요한 경우 별도로 선택하세요.",
+    scopeNote: "강사·교육자료는 열람합니다. 명부 삭제와 물품관리 권한은 필요한 경우 별도로 선택하세요.",
   }),
   Object.freeze({
     id: "admin" as const,
     label: "행정팀",
     kind: "staff" as const,
-    summary: "구매·물품 작성과 강사·교육자료 열람",
+    summary: "물품관리 작성과 강사·교육자료 열람",
     scopeNote: "교육생 전체 명부·수강배정·명부 삭제 권한은 포함하지 않습니다. 예산·회계나 결재 권한과는 별개입니다.",
   }),
   Object.freeze({

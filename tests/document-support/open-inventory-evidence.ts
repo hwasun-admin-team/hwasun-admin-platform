@@ -9,8 +9,8 @@ export async function openInventoryEvidence(page: Page) {
     const { mountInventoryEvidenceHarness } = await import(/* @vite-ignore */ path);
     mountInventoryEvidenceHarness();
   });
-  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-stock");
+  await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-home");
   await page.locator("#si-tab-receive").click();
   await expect(page.locator("#si-evidence-dropzone")).toBeVisible();
   await expect(page.locator("#oi-purchase-form")).toBeVisible();

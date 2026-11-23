@@ -148,12 +148,17 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
   return { data, reads, attempts, deny: () => { denied = true; }, unexpected: () => [...documents.unexpected, ...documents.portal.unexpected], educationReads: documents.portal.operationsReads };
 }
 
-export async function openInventoryReview(page: Page, account: "a" | "b" = "a") {
+export async function openInventoryWorkbench(page: Page, account: "a" | "b" = "a") {
   await page.goto("/?view=account"); await revealAccount(page);
   await page.getByLabel("이메일", { exact: true }).fill(`${account}@example.invalid`);
   await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-review-password");
   await page.getByRole("button", { name: "로그인", exact: true }).click(); await chooseProject(page, projects.first);
   await expect(page.locator("#ae-refresh")).toBeEnabled(); await goTo(page, "구매·물품");
-  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
+}
+
+export async function openInventoryReview(page: Page, account: "a" | "b" = "a") {
+  await openInventoryWorkbench(page, account);
+  await page.getByRole("tab", { name: "재고 대장", exact: true }).click();
   await expect(page.locator(".si-stock-browser")).toBeVisible();
 }

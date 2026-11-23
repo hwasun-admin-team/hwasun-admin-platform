@@ -295,7 +295,7 @@ function instructorView(context: DashboardContext): string {
   </div>
   <div class="admin-dashboard-grid"><div class="admin-stack">
     ${card("admin-instructor-classes", "수업 준비와 기록", "내 수업의 일정·출결·교육일지를 이어서 확인합니다.", preparation)}
-    ${card("admin-instructor-materials", "수업에 필요한 자료", "본인 수업에 공유된 자료를 확인합니다.", `<div class="admin-quick-links">${quickLink("교육일지 작업실", "문서 열기·편집·수정본 저장", "교육일지 작업실", "file")}${quickLink("수업 자료", "공유자료 화면 보기", "공유자료", "folder")}${quickLink("교재·교구 신청", "구매·물품 화면 보기", "구매·물품", "box")}</div>`)}
+    ${card("admin-instructor-materials", "수업에 필요한 자료", "본인 수업에 공유된 자료를 확인합니다.", `<div class="admin-quick-links">${quickLink("교육일지 작업실", "문서 열기·편집·수정본 저장", "교육일지 작업실", "file")}${quickLink("수업 자료", "공유자료 화면 보기", "공유자료", "folder")}${quickLink("교재·교구 신청", "물품관리 화면 보기", "구매·물품", "box")}</div>`)}
   </div><div class="admin-stack">
     ${card("admin-instructor-submissions", "확인하고 제출하기", "본인에게 요청된 보완과 제출 항목을 확인합니다.", empty("제출 현황 연결 준비", "일지·계약 서류의 제출 기록과 보완 요청이 연결되면 표시됩니다.", "edit", go("내 문서 진행 보기", "진행·반려", "approval"), true), "진행·반려")}
     ${card("admin-instructor-pay", "내 강사비", "본인의 출강 근거와 지급 상태를 확인합니다.", `<dl class="admin-detail-list"><div><dt>산정 기간</dt><dd>연결 후 표시</dd></div><div><dt>확정 출강</dt><dd>—</dd></div><div><dt>검토 상태</dt><dd>${badge("자료 연결 준비")}</dd></div><div><dt>실제 지급</dt><dd>지급 기록 연결 후 표시</dd></div></dl><div class="admin-card-footer"><span>결재와 실제 지급 확인은 별도입니다.</span></div>`, "강사비", "내역 보기")}

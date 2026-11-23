@@ -560,7 +560,7 @@ async function openInventory(page: Page) {
   await chooseProject(page, projects.first);
   await expect(page.locator("#ae-refresh")).toBeEnabled();
   await goTo(page, "구매·물품");
-  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await page.locator("#si-tab-items").click();
   await expect(page.locator("#oi-search")).toBeVisible();
 }

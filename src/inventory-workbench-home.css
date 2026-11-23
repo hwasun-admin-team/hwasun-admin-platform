@@ -1,0 +1,137 @@
+.si-workbench {
+  --desk-line: #dbe6e4;
+  --desk-ink: #142e32;
+  --desk-muted: #51666a;
+  --desk-green: #006758;
+  --desk-tint: #e5f3ed;
+  container-type: inline-size;
+  color: var(--desk-ink);
+}
+.smart-inventory .si-workbench h2 {
+  margin: 0;
+  color: inherit;
+  font-size: 1.375rem;
+  line-height: 1.35;
+  letter-spacing: -.045em;
+}
+.si-workbench-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .6875rem;
+  margin-top: .625rem;
+}
+.smart-inventory .si-workbench-shortcut {
+  display: grid;
+  justify-content: start;
+  align-content: start;
+  gap: .25rem;
+  padding: .875rem .75rem;
+  min-height: 6.5625rem;
+  border: 1px solid var(--desk-line);
+  border-radius: .9375rem;
+  background: #fff;
+  color: var(--desk-ink);
+  font-size: 1rem;
+  text-align: start;
+  word-break: keep-all;
+}
+.si-workbench-shortcut svg {
+  box-sizing: border-box;
+  width: 2.125rem;
+  height: 2.125rem;
+  padding: .4375rem;
+  background: var(--desk-tint);
+  color: var(--desk-green);
+  border-radius: .5rem;
+}
+.si-workbench-shortcut strong, .si-workbench-product strong { line-height: 1.45; }
+.si-workbench .si-workbench-shortcut small, .si-workbench .si-workbench-product small {
+  display: block;
+  color: var(--desk-muted);
+  font-size: .875rem;
+  line-height: 1.4;
+  font-weight: 400;
+}
+.si-workbench-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(15.625rem, 1fr);
+  gap: .875rem;
+  margin-top: 1.5rem;
+  align-items: start;
+}
+.si-workbench-panel {
+  min-width: 0;
+  padding: 1rem;
+  background: white;
+  border: 1px solid var(--desk-line);
+  border-radius: 1rem;
+}
+.si-workbench-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  min-height: 2.75rem;
+}
+.si-workbench-panel > header button {
+  min-height: 2.75rem;
+  border-color: var(--desk-line);
+  color: var(--desk-ink);
+}
+.si-workbench-panel ul {
+  display: grid;
+  gap: .4375rem;
+  margin: .75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.si-workbench .si-workbench-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .625rem;
+  width: 100%;
+  min-height: 3.5625rem;
+  padding: .625rem .75rem;
+  background: #fff;
+  border: 1px solid var(--desk-line);
+  border-radius: .625rem;
+  color: var(--desk-ink);
+  font-size: 1rem;
+  text-align: start;
+}
+.si-workbench-product {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.si-workbench-product strong { display: block; }
+.si-workbench-badge {
+  padding: .25rem .5625rem;
+  border-radius: 999px;
+  background: var(--desk-tint);
+  color: var(--desk-green);
+  font-size: .8125rem;
+  line-height: 1.4;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.si-workbench-badge[data-attention="true"] {
+  background: #fff0d6;
+  color: #7b4208;
+}
+.si-workbench-empty {
+  margin: .625rem 0 0;
+  padding: 1rem .25rem;
+  color: var(--desk-muted);
+}
+.smart-inventory .si-workbench-more { width: 100%; margin-top: .75rem; }
+.si-workbench button:focus-visible { outline: 3px solid #2477b9; outline-offset: 2px; }
+@container (max-width: 46rem) {
+  .si-workbench-panels { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 34rem) {
+  .si-workbench-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .si-workbench-panel { padding: .75rem; }
+}

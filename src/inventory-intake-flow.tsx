@@ -18,7 +18,7 @@ export function IntakeSteps({ documents, namedLines, issueCount, saved, disabled
     review: namedLines ? `${namedLines}행 · ${issueCount ? `확인 ${issueCount}건` : "검수 가능"}` : "물품명·수량 확인",
     confirm: saved ? "등록 완료" : "실수령 등록 · QR 라벨",
   };
-  return <ol className="si-intake-stages" aria-label="증빙 등록 흐름">
+  return <ol className="si-intake-stages" aria-label="재고 등록 흐름">
     {(["upload", "review", "confirm"] as const).map((stage, index) =>
       <li key={stage}><button id={"si-intake-step-" + stage} type="button" aria-haspopup="dialog" aria-current={current === stage ? "step" : undefined}
         aria-label={`${index + 1}단계 ${intakeStageTitles[stage]}`} disabled={disabled} onClick={() => onOpen(stage)}>

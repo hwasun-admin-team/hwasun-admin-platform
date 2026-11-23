@@ -1614,7 +1614,7 @@ const definitions: readonly ScreenDefinition[] = [
   {
     "id": "OPS-03",
     "menu": "operations",
-    "title": "구매·물품",
+    "title": "물품관리",
     "route": "?view=operations-inventory",
     "purpose": "구매요청부터 검수·입고·배부·반납·폐기까지 추적한다.",
     "tabs": [
@@ -2836,6 +2836,7 @@ const existingPages: Readonly<Record<string, string>> = {
   "EDU-03": "교육과정",
   "EDU-06": "교육일지 작업실",
   "HR-05": "출장·복무",
+  "OPS-03": "구매·물품",
   "DEV-01": "로드맵",
   "DEV-02": "작업 보드",
   "DEV-03": "제안·검수",

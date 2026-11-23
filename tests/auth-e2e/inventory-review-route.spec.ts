@@ -156,7 +156,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     const snapshot = fixture.data.get(projects.first)!;
     expect(snapshot.operations.items.map(row => row.data.location)).toEqual(["합성 선반 A", "합성 선반 A", ""]);
     expect(snapshot.itemMetadata.map(row => row.category)).toEqual(["행정 >", "행정 >", "행정 > 공통 > 비품"]);
-    await stock.getByRole("button", { name: "재고 현황으로", exact: true }).click();
+    await stock.getByRole("button", { name: "재고 대장으로", exact: true }).click();
     await expect(stock.getByRole("button", { name: "페이지 수정", exact: true })).toBeVisible();
     await expect(stock.locator('[draggable="true"], .si-stock-rename, .si-stock-select')).toHaveCount(0);
   });

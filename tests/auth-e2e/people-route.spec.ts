@@ -222,7 +222,7 @@ for (const mobile of [false, true]) {
     await page.reload();
     await chooseProject(page, projects.a);
     // Returning from the project picker restores inventory before its ledger read finishes.
-    await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#oi-refresh")).toBeEnabled();
     await goTo(page, "교육생");
     await expect(page).toHaveURL(url => url.searchParams.get("view") === "education-students");
