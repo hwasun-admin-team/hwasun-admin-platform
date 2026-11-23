@@ -15,6 +15,12 @@ export function regionBounds(region: Rectangle): Bounds {
   return { left: percent(region.x), top: percent(region.y), right: percent(region.x + region.width), bottom: percent(region.y + region.height) };
 }
 
+/** Percentage inputs round-trip through normalized page coordinates. */
+export function sameReceiptRegion(a: ReceiptImageRegion, b: ReceiptImageRegion): boolean {
+  return a.page === b.page && Math.abs(a.x - b.x) < 1e-7 && Math.abs(a.y - b.y) < 1e-7 &&
+    Math.abs(a.width - b.width) < 1e-7 && Math.abs(a.height - b.height) < 1e-7;
+}
+
 function usable(region: ReceiptImageRegion) {
   return Number.isSafeInteger(region.page) && region.page >= 1 && [region.x, region.y, region.width, region.height].every(Number.isFinite)
     && region.width > 0 && region.height > 0 && region.x >= 0 && region.y >= 0
@@ -32,6 +38,12 @@ export function containsReceiptRegion(bound: ReceiptImageRegion, candidate: Rece
 export function regionWithinReceiptBound(bound: ReceiptImageRegion, relative: Rectangle): ReceiptImageRegion {
   return { page: bound.page, x: bound.x + relative.x * bound.width, y: bound.y + relative.y * bound.height,
     width: relative.width * bound.width, height: relative.height * bound.height };
+}
+
+/** Position a page selection on the actual pixels shown by the cropped editor. */
+export function regionRelativeToFrame(region: Rectangle, frame: Rectangle): Rectangle {
+  return { x: (region.x - frame.x) / frame.width, y: (region.y - frame.y) / frame.height,
+    width: region.width / frame.width, height: region.height / frame.height };
 }
 
 export function selectionRegion(page: number, bounds: EditableBounds, minSpan: number, limit: ReceiptImageRegion): ReceiptImageRegion | null {
