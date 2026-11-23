@@ -211,7 +211,7 @@ export class SmartInventoryController implements SmartInventoryPort {
       try {
         const snapshot = await this.repository!.read(scope);
         if (!this.current(scope, token)) return false;
-        this.value = { ...this.value, phase: "ready", snapshot, message: this.pending ? "최신 원장을 확인했습니다. 결과 미확인 요청은 같은 입력으로 처리 여부를 확인하세요." : "현재 프로젝트의 물품 원장을 확인했습니다.", pendingRequestId: this.pending?.id ?? null };
+        this.value = { ...this.value, phase: "ready", snapshot, message: this.pending ? "최신 원장을 확인했습니다. 결과 미확인 요청은 같은 입력으로 처리 여부를 확인하세요." : "", pendingRequestId: this.pending?.id ?? null };
         this.startConnections();
         return true;
       } catch (error) { if (this.current(scope, token)) this.failure(error, false); return false; }
@@ -277,6 +277,11 @@ export class SmartInventoryController implements SmartInventoryPort {
       const snapshot = this.value.snapshot!;
       if (!snapshot.groups || !snapshot.quarterlyAudits || !snapshot.itemRegistrations) {
         this.value.message = "분류·위치 및 분기 실사가 적용된 물품 원장을 먼저 확인하세요.";
+        this.emit(); return false;
+      }
+      if (command.type === "quarterAudit" && (command.method && !snapshot.auditPolicy ||
+          snapshot.auditPolicy && command.method !== "scan" && !snapshot.auditPolicy.manualApproval)) {
+        this.value.message = "관리자 수동 승인 권한 또는 QR·바코드 검수 연결을 확인하세요.";
         this.emit(); return false;
       }
       if (command.type === "quarterAudit" && !command.reason) {

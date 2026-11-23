@@ -93,7 +93,7 @@ test("a receipt correction selects the exact line, previews both item balances a
 test("an issue correction changes the recipient and item while guarding the destination stock", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { state, commands, shortcuts } = await openJournal(page, { recipients: true });
-  await shortcuts.getByRole("button", { name: /배부·대여 전표/ }).click();
+  await shortcuts.getByRole("button", { name: /출고 전표/ }).click();
   await page.getByRole("button", { name: "전표 보기" }).click();
   await page.getByRole("button", { name: "내용 정정" }).click();
   const edit = page.getByRole("dialog", { name: "전표 내용 정정" });
@@ -133,7 +133,7 @@ test("a stale receipt revision cannot overwrite the current transaction", async 
 
 test("recipient-limited writers cannot amend protected journal entries", async ({ page }) => {
   const { commands, shortcuts } = await openJournal(page);
-  await shortcuts.getByRole("button", { name: /배부·대여 전표/ }).click();
+  await shortcuts.getByRole("button", { name: /출고 전표/ }).click();
   await page.getByRole("button", { name: "전표 보기" }).click();
   await expect(page.getByRole("button", { name: "내용 정정" })).toBeDisabled();
   expect(commands).toHaveLength(0);

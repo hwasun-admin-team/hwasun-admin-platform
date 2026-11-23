@@ -42,6 +42,14 @@ function validateCount(book: unknown, counted: unknown) {
   if (!integer(book) || !integer(counted) || Math.abs(counted - book) > 1_000_000) fail("실제 수량과 장부 수량 또는 차이를 확인하세요.");
   return { bookQuantity: book, countedQuantity: counted };
 }
+function auditEvidence(row: ObjectValue) {
+  const { auditScope, method, presenceOnly } = row;
+  if (auditScope !== "annual" && auditScope !== "semester" && auditScope !== "quarter" && auditScope !== "spot"
+    || method !== "manual" && method !== "scan" || typeof presenceOnly !== "boolean"
+    || presenceOnly && (method !== "scan" || row.bookQuantity !== row.countedQuantity || row.bookQuantity === 0)) fail("검수 주기·방법과 수량을 확인하세요.");
+  return { auditScope, method, presenceOnly } as const;
+}
+const auditEvidenceKeys = ["auditScope", "method", "presenceOnly"];
 function parseCatalog(value: ObjectValue, itemIds: Set<string>) {
   const groups = array(value.groups).map((input): InventoryGroup => {
     const row = exact(input, ["id", "kind", "value", "revision"]), kind = groupKind(row.kind);
@@ -51,12 +59,14 @@ function parseCatalog(value: ObjectValue, itemIds: Set<string>) {
   unique(groups.map(group => group.id));
   unique(groups.map(group => JSON.stringify([group.kind, group.value])));
   const quarterlyAudits = array(value.quarterlyAudits, 100000).map((input): InventoryQuarterlyAudit => {
-    const row = exact(input, ["id", "itemId", "year", "quarter", "bookQuantity", "countedQuantity", "previousLocation", "location", "reason", "actorId", "at"]);
+    const evidence = object(input) && auditEvidenceKeys.some(key => Object.hasOwn(input, key));
+    if (evidence && !value.auditPolicy) fail();
+    const row = exact(input, ["id", "itemId", "year", "quarter", "bookQuantity", "countedQuantity", "previousLocation", "location", "reason", "actorId", "at", ...(evidence ? auditEvidenceKeys : [])]);
     const itemId = uuid(row.itemId);
     const counts = validateCount(row.bookQuantity, row.countedQuantity);
     if (!itemIds.has(itemId) || !integer(row.year, 2000, 9999) || !stamp(row.at) || !text(row.previousLocation, 120) || !text(row.location, 120)
       || !text(row.reason, 1000, counts.countedQuantity !== counts.bookQuantity || row.previousLocation !== row.location)) fail("분기 실사 이력을 확인하세요.");
-    return { id: uuid(row.id), itemId, year: row.year, quarter: quarter(row.quarter), ...counts, previousLocation: row.previousLocation, location: row.location, reason: row.reason, actorId: uuid(row.actorId), at: row.at };
+    return { ...(evidence ? auditEvidence(row) : {}), id: uuid(row.id), itemId, year: row.year, quarter: quarter(row.quarter), ...counts, previousLocation: row.previousLocation, location: row.location, reason: row.reason, actorId: uuid(row.actorId), at: row.at };
   });
   unique(quarterlyAudits.map(audit => audit.id));
   const itemRegistrations = array(value.itemRegistrations).map(input => {
@@ -183,13 +193,16 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
   const withCatalog = object(value) && ["groups", "quarterlyAudits", "itemRegistrations"].some(key => Object.hasOwn(value, key));
   const withNumbers = object(value) && ["itemNumbers", "reorderIntents"].some(key => Object.hasOwn(value, key));
   const withClosures = object(value) && Object.hasOwn(value, "closedOrders");
+  const withAuditMethods = object(value) && Object.hasOwn(value, "auditPolicy");
+  const auditPolicy = withAuditMethods ? exact(value.auditPolicy, ["manualApproval"]) : null;
+  if (auditPolicy && (!withCatalog || typeof auditPolicy.manualApproval !== "boolean")) fail();
   const withExpiries = object(value) && Object.hasOwn(value, "stockExpiries");
   const withCorrections = object(value) && Object.hasOwn(value, "lineCorrections");
   if (withCorrections && value.lineCorrections !== true) fail();
   const withCategoryMoves = object(value) && Object.hasOwn(value, "canMoveCategoryGroup");
   if (withCategoryMoves && (!withClosures || !withCatalog || value.canMoveCategoryGroup !== true)) fail();
   if (withClosures && !withNumbers) fail("발주 종결 이력과 재주문 원장을 함께 확인하세요.");
-  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withFields ? ["labels", "inspections"] : []), ...(withCatalog ? ["groups", "quarterlyAudits", "itemRegistrations"] : []), ...(withNumbers ? ["itemNumbers", "reorderIntents"] : []), ...(withClosures ? ["closedOrders"] : []), ...(withCategoryMoves ? ["canMoveCategoryGroup"] : []), ...(withCorrections ? ["lineCorrections"] : []), ...(withExpiries ? ["stockExpiries"] : [])]);
+  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withAuditMethods ? ["auditPolicy"] : []), ...(withFields ? ["labels", "inspections"] : []), ...(withCatalog ? ["groups", "quarterlyAudits", "itemRegistrations"] : []), ...(withNumbers ? ["itemNumbers", "reorderIntents"] : []), ...(withClosures ? ["closedOrders"] : []), ...(withCategoryMoves ? ["canMoveCategoryGroup"] : []), ...(withCorrections ? ["lineCorrections"] : []), ...(withExpiries ? ["stockExpiries"] : [])]);
   bound(row, scope);
   if (!integer(row.revision)) fail();
   const permissions = exact(row.permissions, ["read", "write", "recipients"]);
@@ -260,7 +273,7 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
     });
     unique(inspections.map(inspection => inspection.itemId)); fields = { labels, inspections };
   }
-  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: true, write: permissions.write, recipients: permissions.recipients }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(withCatalog ? parseCatalog(row, itemIds) : {}), ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}), ...(closedOrders ? { closedOrders } : {}), ...(withCategoryMoves ? { canMoveCategoryGroup: true } : {}), ...(withCorrections ? { lineCorrections: true } : {}), ...(withExpiries ? { stockExpiries: parseStockExpiries(row.stockExpiries, itemIds, operations.purchases) } : {}) };
+  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: true, write: permissions.write, recipients: permissions.recipients }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(auditPolicy ? { auditPolicy: { manualApproval: auditPolicy.manualApproval === true } } : {}), ...(withCatalog ? parseCatalog(row, itemIds) : {}), ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}), ...(closedOrders ? { closedOrders } : {}), ...(withCategoryMoves ? { canMoveCategoryGroup: true } : {}), ...(withCorrections ? { lineCorrections: true } : {}), ...(withExpiries ? { stockExpiries: parseStockExpiries(row.stockExpiries, itemIds, operations.purchases) } : {}) };
 }
 
 /** A new client must not mistake a missing migration for an empty label list. */
@@ -274,10 +287,14 @@ function parseCatalogCommand(input: ObjectValue): InventoryCatalogCommand {
   if (!integer(input.expectedInventoryRevision)) fail("원장을 새로 고친 뒤 다시 확인하세요.");
   const guard = { id: uuid(input.id), expectedInventoryRevision: input.expectedInventoryRevision };
   if (input.type === "quarterAudit") {
-    const row = exact(input, [...common, "itemId", "year", "quarter", "expectedItemRevision", "bookQuantity", "countedQuantity", "location", "reason"]);
+    const extended = auditEvidenceKeys.some(key => Object.hasOwn(input, key)) || Object.hasOwn(input, "code");
+    const details = extended ? auditEvidence(input) : undefined;
+    const code = details?.method === "scan" ? parseInventoryCode(input.code) : undefined;
+    const row = exact(input, [...common, "itemId", "year", "quarter", "expectedItemRevision", "bookQuantity", "countedQuantity", "location", "reason",
+      ...(extended ? auditEvidenceKeys : []), ...(code ? ["code"] : [])]);
     const counts = validateCount(row.bookQuantity, row.countedQuantity);
     if (!revision(row.expectedItemRevision) || !integer(row.year, 2000, 9999) || !text(row.reason, 1000, counts.countedQuantity !== counts.bookQuantity)) fail("검수 대상과 차이 사유를 확인하세요.");
-    return { type: "quarterAudit", ...guard, itemId: uuid(row.itemId), expectedItemRevision: row.expectedItemRevision, year: row.year, quarter: quarter(row.quarter), ...counts, location: groupValue(row.location, "location", true), reason: row.reason.trim() };
+    return { type: "quarterAudit", ...details, ...(code ? { code } : {}), ...guard, itemId: uuid(row.itemId), expectedItemRevision: row.expectedItemRevision, year: row.year, quarter: quarter(row.quarter), ...counts, location: groupValue(row.location, "location", true), reason: row.reason.trim() };
   }
   if (input.type === "moveCategoryGroup") {
     const row = exact(input, [...common, "level", "value", "newValue"]);

@@ -256,7 +256,7 @@ export async function mockPeopleOperations(page: Page) {
       if (denied || actor !== actors[active] || body.p_expected_actor_id !== actor || !(active === "a" ? [projects.a, projects.other] : [projects.b]).includes(projectId))
         return ok({ code: "42501", message: "synthetic inventory access denied" }, 403);
       expect(request.method()).toBe("POST");
-      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true } : {}), p_project_id: projectId, p_expected_actor_id: actor });
+      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true } : {}), p_project_id: projectId, p_expected_actor_id: actor });
       reads.push({ kind: "inventory", projectId });
       const result = (path.endsWith("portal_inventory_field_read_v1") ? inventoryFieldFixtureProjection : inventoryFixtureProjection)(snapshots.get(projectId)!, actor!, { write: true, recipients: true });
       inventoryReads.push({

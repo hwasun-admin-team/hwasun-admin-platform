@@ -206,6 +206,7 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await page.setViewportSize({ width, height: 901 });
   const api = await mockInventoryReview(page, false);
   const state = api.data.get(projects.first)!;
+  state.stockExpiries = [];
   const learnerId = "86000000-0000-4000-8000-000000000001";
   const audit = { revision: 1, updatedAt: "2026-11-19T08:12:00Z", updatedBy: actors.a };
   state.operations.learners.push({ ...audit, id: learnerId, data: {
@@ -231,6 +232,8 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await expect(page.locator(".foundation-context, .admin-footer, .admin-breadcrumb")).toHaveCount(0);
   await expect(page.getByText("로그인한 계정의 회원 권한을 확인합니다.", { exact: true })).toHaveCount(0);
   const changes = page.getByRole("region", { name: "최근 변화", exact: true });
+  await expect(changes).not.toContainText("구분별 최근");
+  await expect(page.getByRole("region", { name: "소비기한 임박" })).toContainText("소비기한이 임박한 품목이 없습니다.");
   const incoming = changes.getByRole("region", { name: "입고 요약", exact: true });
   const outgoing = changes.getByRole("region", { name: "출고 요약", exact: true });
   await expect(incoming.locator("time")).toHaveText(["2026-11-19", "2026-11-18"]);

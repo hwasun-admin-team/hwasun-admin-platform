@@ -81,7 +81,7 @@ function remote() {
 it("uses the field RPC only for new commands, verifies actor twice and keeps exact raw code in lookup requests", async () => {
   const f = remote();
   expect(await f.repository.read(scope)).toEqual(fieldSnapshot());
-  expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true });
+  expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true });
   await f.repository.command(scope, requestId, inspect());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_command_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId, p_command: inspect() });
   await f.repository.command(scope, requestId, command());

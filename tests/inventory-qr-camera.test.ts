@@ -90,6 +90,29 @@ describe("inventory camera lifecycle", () => {
     expect(decoded).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps one stream for successive inventory labels and waits for each save", async () => {
+    const f = fixture(), saving = deferred<void>();
+    const read = vi.fn(async (_code: string) => {}).mockImplementationOnce(() => saving.promise);
+    f.decode.mockReturnValue("A");
+    await f.camera.startContinuous(f.video, read);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.decode).toHaveBeenCalledTimes(1);
+    saving.resolve();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(read.mock.calls).toEqual([["A"]]);
+    f.decode.mockReturnValue("B");
+    await vi.advanceTimersByTimeAsync(500);
+    f.decode.mockReturnValue(null);
+    await vi.advanceTimersByTimeAsync(1000);
+    f.decode.mockReturnValue("B");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(read.mock.calls).toEqual([["A"], ["B"], ["B"]]);
+    expect(f.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(f.source.track.readyState).toBe("live");
+    f.camera.stop();
+    expect(f.source.track.readyState).toBe("ended");
+  });
+
   it("settles a stopped pending permission request and stops a stream granted later", async () => {
     const pending = deferred<MediaStream>();
     const f = fixture({ getUserMedia: () => pending.promise });

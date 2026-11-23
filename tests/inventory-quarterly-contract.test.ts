@@ -82,3 +82,21 @@ it("accepts numbered stock and reorder intent revisions without changing older s
     expect(() => parseInventoryCommand({ ...save, ...change })).toThrow();
   }
 });
+
+it("keeps unclassified legacy checks readable and rejects incomplete method or scan evidence", () => {
+  const scan = { ...audit, method:"scan", auditScope:"annual", presenceOnly:true, countedQuantity:2, code:"00108" };
+  const manual = { ...audit, method:"manual", auditScope:"spot", presenceOnly:false };
+  expect(parseInventoryCommand(scan)).toEqual(scan);
+  expect(parseInventoryCommand(manual)).toEqual(manual);
+  for (const invalid of [
+    {...scan, code:""}, {...scan, countedQuantity:1}, {...scan, bookQuantity:0, countedQuantity:0},
+    {...manual, code:"00108"}, {...manual, presenceOnly:true}, {...audit, auditScope:"quarter"},
+    {...scan, auditScope:"unknown"}, {...scan, method:"guessed"},
+  ]) expect(() => parseInventoryCommand(invalid)).toThrow();
+  const data = { ...snapshot(), labels:[], inspections:[], groups:[], quarterlyAudits:[history],
+    itemRegistrations:[{itemId,registeredAt:null}], auditPolicy:{manualApproval:false} };
+  data.operations.items = [itemRecord()];
+  expect(parseInventoryFieldSnapshot(data, scope).quarterlyAudits?.[0]).not.toHaveProperty("method");
+  const partial = {...history, method:"manual"};
+  expect(() => parseInventoryFieldSnapshot({...data,quarterlyAudits:[partial]},scope)).toThrow();
+});

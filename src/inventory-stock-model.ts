@@ -67,6 +67,10 @@ export function latestInventoryInspections(snapshot: InventorySnapshot): Map<str
   const inspections = new Map(snapshot.inspections?.map(row => [row.itemId, row.lastCheckedAt]));
   for (const audit of snapshot.quarterlyAudits ?? []) {
     const previous = inspections.get(audit.itemId);
+    if (!previous || Date.parse(audit.at) > Date.parse(previous)) inspections.set(audit.itemId, audit.at);
+  }
+  for (const audit of snapshot.quarterlyAudits ?? []) {
+    const previous = inspections.get(audit.itemId);
     if (!previous || Date.parse(previous) < Date.parse(audit.at)) inspections.set(audit.itemId, audit.at);
   }
   return inspections;

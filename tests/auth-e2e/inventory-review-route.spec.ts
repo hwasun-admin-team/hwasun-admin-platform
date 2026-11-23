@@ -321,7 +321,8 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await expect(tableRow.locator('[data-sheet-column="productCode"]')).toHaveCount(0);
     await page.locator("#si-items-columns").click();
     await expect(tableRow.locator('[data-sheet-column="productCode"]')).toHaveText("26110043");
-    await page.locator("#si-shortage-toggle").click();
+    await page.locator("#si-tab-orders").click();
+    await page.locator(".si-shortage-orders > summary").click();
     const shortage = page.locator("#si-shortage"), row = shortage.locator(`[data-shortage-item="${reviewItems[2]}"]`);
     await expect(row).toContainText("현재 0개");
     await expect(row).toContainText("주문 여부 미결정");
@@ -342,8 +343,8 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     try {
       const reviewer = await mockInventoryReview(reviewerPage, false, { actorId: actors.b, data: fixture.data });
       await openInventoryReview(reviewerPage, "b");
-      await reviewerPage.locator("#si-tab-items").click();
-      await reviewerPage.locator("#si-shortage-toggle").click();
+      await reviewerPage.locator("#si-tab-orders").click();
+      await reviewerPage.locator(".si-shortage-orders > summary").click();
       const reviewed = reviewerPage.locator(`[data-shortage-item="${reviewItems[2]}"]`);
       await expect(reviewed).toContainText("주문 예정");
       await expect(reviewed).toContainText("합성 공용 주문 검토 메모");

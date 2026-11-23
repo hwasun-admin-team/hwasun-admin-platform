@@ -125,7 +125,7 @@ beforeAll(async()=>{
   const numberingMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_item_numbers_reorders.sql"));
   expect(numberingMigration).toHaveLength(1);
   await db.exec(readFileSync(`supabase/migrations/${numberingMigration[0]}`, "utf8"));
-  for (const suffix of ["inventory_order_receipt_guard", "inventory_order_closures", "inventory_transaction_line_corrections", "inventory_category_group_moves", "inventory_stock_expiries"]) {
+  for (const suffix of ["inventory_order_receipt_guard", "inventory_order_closures", "inventory_transaction_line_corrections", "inventory_category_group_moves", "inventory_stock_expiries", "inventory_audit_methods"]) {
     const paths = readdirSync("supabase/migrations").filter(name => name.endsWith("_" + suffix + ".sql"));
     expect(paths).toHaveLength(1);
     await db.exec(readFileSync(`supabase/migrations/${paths[0]}`, "utf8"));
@@ -401,7 +401,8 @@ it("rolls back a partially stale batch, confines the move to its listed item IDs
 
 it("records the server inspector, reconciles to zero then upward, and keeps every quarterly recount without duplicate movements", async () => {
   const current=await receive(5,{data:item({location:"기존 합성 선반"})});
-  const initial=await currentAudit(current.itemId,0,"합성 선반 A","합성 부족 확인");
+  const scan = { auditScope:"quarter", method:"scan", presenceOnly:false, code:"hwasun:inventory:v1:item:" + project + ":" + current.itemId };
+  const initial={...await currentAudit(current.itemId,0,"합성 선반 A","합성 부족 확인"),...scan};
   await expect(field({...initial,year:initial.year-1},staff)).rejects.toMatchObject({code:"22023"});
   await expect(field({...initial,reason:""},staff)).rejects.toMatchObject({code:"22023"});
   await expect(field({...initial,actorId:owner},staff)).rejects.toMatchObject({code:"22023"});
@@ -420,7 +421,7 @@ it("records the server inspector, reconciles to zero then upward, and keeps ever
   expect(Number.isFinite(Date.parse(zero.at))).toBe(true);
   expect(await field(initial,staff,request)).toEqual(receipt);
   expect(await catalog()).toEqual(changed);
-  const add=await currentAudit(current.itemId,3,"합성 선반 B","합성 재확인으로 증가");
+  const add={...await currentAudit(current.itemId,3,"합성 선반 B","합성 재확인으로 증가"),...scan};
   await field(add,staff);
   expect(await stock(current.itemId)).toBe(3);
   const matched=await currentAudit(current.itemId,3,"합성 선반 C","합성 위치만 변경");
@@ -660,4 +661,51 @@ it("keeps optional dates on separate receipt rows, protects edits and clears dat
   expect((await expiryRead()).stockExpiries).toContainEqual({...expected,purchaseId:quickReceipt.id});
   await command({type:"cancel",entity:"purchase",id:quickReceipt.id,expectedRevision:1,reason:"영수증 취소"});
   expect((await expiryRead()).stockExpiries?.some(row=>row.purchaseId===quick.id)).toBe(false);
+});
+
+it("binds scan presence to an active project label; keeps annual, interim and manual confirmations distinct", async () => {
+  const {itemId} = await receive(4, {data:item({location:"합성 선반 A"})});
+  const label = randomUUID(), code = "FIELD-" + label;
+  await field({type:"saveLabel",id:label,itemId,expectedRevision:0,expectedItemRevision:1,kind:"barcode",value:code});
+  const readAudits = async (user: string) => {
+    const {rows} = await actor<{result: InventorySnapshot}>(user,
+      "select public.portal_inventory_field_read_v1($1::uuid,$2::uuid,true,true,true,true,true) result", [project,user]);
+    return parseInventoryFieldSnapshot(rows[0].result,{projectId:project,userId:user});
+  };
+  expect((await readAudits(staff)).auditPolicy).toEqual({manualApproval:false});
+  expect((await readAudits(owner)).auditPolicy).toEqual({manualApproval:true});
+  const base = await currentAudit(itemId,4,"합성 선반 B","실제 선반 변경");
+  const scan = {...base,auditScope:"annual",method:"scan",code,presenceOnly:true};
+  const manual = {...base,auditScope:"annual",method:"manual",presenceOnly:false};
+  await expect(field(manual,staff)).rejects.toMatchObject({code:"42501"});
+  await expect(field(base,staff)).rejects.toMatchObject({code:"42501"});
+  await expect(field(scan,readonly)).rejects.toMatchObject({code:"42501"});
+  await expect(field({...scan,code:"unknown"},staff)).rejects.toMatchObject({code:"22023"});
+  const second = await receive(1);
+  await expect(field({...scan,code:"hwasun:inventory:v1:item:"+project+":"+second.itemId},staff)).rejects.toMatchObject({code:"22023"});
+  await expect(field({...scan,countedQuantity:5},staff)).rejects.toMatchObject({code:"22023"});
+  await expect(field({...scan,auditScope:"unregistered cycle"},staff)).rejects.toMatchObject({code:"22023"});
+  await expect(actor(staff, "select portal_private.inventory_catalog_apply($1,$2,$3,$4)", [project,staff,randomUUID(),base])).rejects.toMatchObject({code:"42501"});
+  const freshScan = {...scan,expectedInventoryRevision:(await catalog()).revision}, requestId=randomUUID();
+  const receipt = await field(freshScan,staff,requestId);
+  const first = await readAudits(staff);
+  expect(await stock(itemId)).toBe(4);
+  expect(first.operations.items.find(r=>r.id===itemId)?.data.location).toBe("합성 선반 B");
+  expect(first.quarterlyAudits?.find(r=>r.id===base.id)).toMatchObject({method:"scan",presenceOnly:true,auditScope:"annual",actorId:staff,previousLocation:"합성 선반 A",location:"합성 선반 B"});
+  expect(await field(freshScan,staff,requestId)).toEqual(receipt);
+  expect((await readAudits(staff)).revision).toBe(first.revision);
+  await expect(field({...freshScan,auditScope:"spot"},staff,requestId)).rejects.toMatchObject({code:"40001"});
+  await field({type:"revokeLabel",id:label,expectedRevision:1});
+  const afterRetirement = await currentAudit(itemId,4,"합성 선반 B","");
+  await expect(field({...afterRetirement,method:"scan",code,presenceOnly:true,auditScope:"semester"},staff)).rejects.toMatchObject({code:"22023"});
+  for (const auditScope of ["quarter","semester","spot","spot","annual"]) {
+    await field({...await currentAudit(itemId,4,"합성 선반 B",""),auditScope,method:"manual",presenceOnly:false},owner);
+  }
+  const all = (await readAudits(owner)).quarterlyAudits!.filter(row=>row.itemId===itemId);
+  expect(all.filter(row=>row.auditScope==="annual").map(row=>row.method).sort()).toEqual(["manual","scan"]);
+  expect(all.filter(row=>row.auditScope==="spot")).toHaveLength(2);
+  expect(all.filter(row=>row.method==="manual").every(row=>row.actorId===owner && row.presenceOnly===false)).toBe(true);
+  const legacy = (await catalog()).quarterlyAudits.find(row=>row.id===scan.id)!;
+  expect(legacy).not.toHaveProperty("method");
+  expect(await stock(itemId)).toBe(4);
 });

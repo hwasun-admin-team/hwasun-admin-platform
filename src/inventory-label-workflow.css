@@ -1,43 +1,94 @@
-.smart-inventory .si-label-steps {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: .35rem;
-  margin: .75rem 0 1rem;
-  padding: .35rem;
-  list-style: none;
-  background: #eaf3ef;
-  border-radius: .65rem;
+.smart-inventory #si-panel-items {
+  container: inventory-print / inline-size;
 }
-.smart-inventory .si-label-steps li { flex: 1 1 9rem; }
-.smart-inventory .si-label-steps button {
-  width: 100%;
-  justify-content: flex-start;
-  background: transparent;
-  border-color: transparent;
-  color: var(--si-green);
-}
-.smart-inventory .si-label-steps button:enabled:hover { background: white; }
-.smart-inventory .si-label-steps b {
+.smart-inventory .si-label-search,
+.smart-inventory .si-label-filters:not([hidden]) {
   display: grid;
-  place-items: center;
-  width: 1.45rem;
-  height: 1.45rem;
-  border-radius: 50%;
-  background: #d7e9de;
-  font-variant-numeric: tabular-nums;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .75rem;
 }
-.smart-inventory .si-label-steps span { font-size: .85rem; }
-.smart-inventory .si-label-selection {
+.smart-inventory .si-label-filters:not([hidden]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  padding-block: .6rem;
+}
+.smart-inventory .si-label-filters > .si-check {
+  grid-column: auto;
+  align-self: end;
+  min-height: 44px;
+}
+.smart-inventory .si-label-selection,
+.smart-inventory .si-label-selection-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: .45rem .8rem;
+  gap: .5rem;
 }
-.smart-inventory .si-label-selection span,
-.smart-inventory .si-label-review small {
+.smart-inventory .si-label-selection {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  justify-content: space-between;
+  padding-block: .5rem;
+  margin: .25rem 0;
+  background: #f4f7f5;
+}
+.smart-inventory .si-label-review-action span {
+  padding: .1rem .45rem;
+  border-radius: .35rem;
+  background: #fff;
+  color: #13543f;
+  font-variant-numeric: tabular-nums;
+}
+.smart-inventory .si-label-catalog .si-label-choice {
+  width: 2.8rem;
+  padding: .25rem;
+  text-align: center;
+}
+.smart-inventory .si-label-choice label {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.smart-inventory .si-label-item-name {
   display: block;
-  color: var(--si-muted);
-  font-size: .85rem;
+  padding-block: .3rem;
+  cursor: pointer;
+  line-height: 1.5;
 }
+.smart-inventory .si-label-catalog tbody tr[data-selected=true] > * {
+  background: #e8f3ed;
+}
+.smart-inventory .si-label-mobile-spec { display: none; }
+.smart-inventory .si-label-templates { margin-top: .5rem; }
+.smart-inventory .si-label-templates > summary {
+  width: fit-content;
+  padding: .55rem .2rem;
+  color: var(--si-green);
+}
+.smart-inventory .si-label-templates .si-actions { margin: .25rem 0 .75rem; }
 .smart-inventory .si-label-review table { min-width: 30rem; }
+.smart-inventory .si-label-review small { display: block; color: var(--si-muted); }
+@container inventory-print (max-width: 48rem) {
+  .smart-inventory .si-label-filters:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .smart-inventory .si-label-filters > .si-check { grid-column: 1/-1; min-height: 2.25rem; }
+  .smart-inventory .si-label-catalog[data-expanded=false] table { min-width: 0; }
+  .smart-inventory .si-label-catalog[data-expanded=false] :is([data-sheet-column=serial], [data-sheet-column=spec],
+    [data-sheet-column=unitPrice], [data-sheet-column=amount], .si-label-inspection, .si-label-record .si-badge) {
+    display: none;
+  }
+  .smart-inventory .si-label-catalog[data-expanded=false] :is(th, td) { padding: .35rem; }
+  .smart-inventory .si-label-catalog[data-expanded=false] [data-sheet-column=name] { min-width: 0; }
+  .smart-inventory .si-label-catalog[data-expanded=false] .si-label-mobile-spec { display: inline; }
+  .smart-inventory .si-label-catalog[data-expanded=false] .si-label-record { text-align: center; }
+  .smart-inventory .si-label-review table { min-width: 0; }
+  .smart-inventory .si-label-review :is(th, td) { padding: .45rem .25rem; overflow-wrap: anywhere; }
+  .smart-inventory .si-label-review thead th { white-space: nowrap; }
+  .smart-inventory .si-label-review td { word-break: keep-all; }
+}
+@container inventory-print (max-width: 29rem) {
+  .smart-inventory .si-label-selection { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .smart-inventory .si-label-selection-tools { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .smart-inventory .si-label-selection button { min-height: 44px; padding: .4rem .55rem; }
+}
