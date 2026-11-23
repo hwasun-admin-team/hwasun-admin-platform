@@ -1052,7 +1052,8 @@ for (const mobile of [false, true]) {
     await expect(recipients).toHaveCount(0);
     await page.locator("#si-tab-stock").click();
     await expect.poll(() => cameraState(page)).toEqual({ attempts: 2, started: 2, stopped: 2, active: 0 });
-    await expect.poll(() => new URL(page.url()).searchParams.get("inventory")).toBeNull();
+    await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => new URL(page.url()).searchParams.get("inventory")).toBe("stock");
     expect(homeReads).toEqual([]);
     expectNoUnexpected(api);
     authorizedHome = true;
@@ -1590,7 +1591,10 @@ for (const width of [1440, 390]) {
     await manualScan(page, itemQr(), "item");
     await expect(page.locator(".si-live-stock strong")).toHaveText("11개");
     await page.locator("#si-dispatch-quantity").fill("2");
-    await page.getByRole("button", { name: /수령인 QR 스캔/ }).click();
+    const quantityDialog = page.getByRole("dialog", { name: "불출 수량 확인", exact: true });
+    await expect(quantityDialog).toContainText("배부 후 예상 재고 9 개");
+    expect(api.attempts.filter(write => write.command.type === "dispatch")).toHaveLength(0);
+    await quantityDialog.getByRole("button", { name: "수령인 스캔으로 배부 확정", exact: true }).click();
     await manualScan(page, recipientQr(), "recipient");
     await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
     expect(stock(state)).toBe(9);
