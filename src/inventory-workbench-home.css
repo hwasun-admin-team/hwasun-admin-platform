@@ -197,3 +197,12 @@
   .smart-inventory .si-workbench-shortcut { gap: .25rem; padding-inline: .25rem; font-size: .875rem; }
   .si-workbench-shortcut-icon { font-size: 1.125rem; }
 }
+
+.smart-inventory .si-workbench-vouchers button.si-voucher-open {
+  display: block; width: 100%; min-height: 44px; padding: .3rem .2rem;
+  background: transparent; color: inherit; border: 0; border-radius: .3rem;
+  font: inherit; text-align: start;
+}
+.smart-inventory .si-voucher-open:hover, .smart-inventory .si-voucher-open:focus-visible {
+  background: var(--desk-tint);
+}

@@ -15,13 +15,15 @@
 .smart-inventory .si-order-detail dt { color: var(--si-muted); font-size: .875rem; }
 .smart-inventory .si-order-detail dd { margin: .2rem 0 0; font-weight: 700; }
 .smart-inventory .si-order-memo { white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 40rem) {
+@container inventory-desk (max-width: 40rem) {
   .smart-inventory .si-order-flow { gap: .3rem; }
   .smart-inventory .si-order-flow li { gap: .3rem; }
   .smart-inventory .si-order-flow button { padding-inline: .6rem; }
 }
-@media (max-width: 34rem) {
-  .smart-inventory .si-purchase-orders .si-table-wrap table { width: 100%; min-width: 0; }
+@container inventory-desk (max-width: 46.25rem) {
+  .smart-inventory .si-purchase-orders .si-table-wrap table { min-width: 0; }
+}
+@container inventory-desk (max-width: 36rem) {
   .smart-inventory .si-purchase-orders .si-table-wrap tr > :nth-child(2),
   .smart-inventory .si-purchase-orders .si-table-wrap tr > :nth-child(3),
   .smart-inventory .si-purchase-orders .si-table-wrap tr > :nth-child(4) { display: none; }

@@ -62,6 +62,7 @@ export type InventorySnapshot = {
   groups?: InventoryGroup[];
   quarterlyAudits?: InventoryQuarterlyAudit[];
   auditPolicy?: { manualApproval: boolean };
+  actorLabels?: { actorId: string; name: string | null; role: string | null }[];
   itemRegistrations?: { itemId: string; registeredAt: string | null }[];
   /** The item numbering and reorder extension supplies both arrays. */
   itemNumbers?: InventoryItemNumber[];
@@ -116,6 +117,7 @@ export interface InventoryRepository {
   read(scope: InventoryScope): Promise<InventorySnapshot>;
   command(scope: InventoryScope, requestId: string, command: InventoryCommand): Promise<InventoryReceipt>;
   resolve(scope: InventoryScope, kind: "item" | "recipient", value: string): Promise<InventoryResolve>;
+  lookupDispatch?(scope: InventoryScope, requestId: string): Promise<{ requestId: string; movementId: string | null }>;
   lookupCode?(scope: InventoryScope, value: string): Promise<InventoryCodeResolve>;
   invalidate(): void;
   subscribe?(scope: InventoryScope, changed: () => void, status?: (state: "connecting" | "live" | "polling" | "unavailable") => void): () => void;

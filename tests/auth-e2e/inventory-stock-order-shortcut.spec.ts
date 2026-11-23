@@ -250,6 +250,12 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await expect(shortages.getByRole("button", { name: new RegExp(reviewNames[0]) })).toBeVisible();
   await expect(shortages.getByRole("button", { name: new RegExp(reviewNames[1]) })).toBeVisible();
   await expect(shortages).not.toContainText(reviewNames[2]);
+  await latestReceipt.getByRole("button", { name: /입고 전표 보기/ }).click();
+  const detail = page.getByRole("dialog", { name: "입출고 전표 상세", exact: true });
+  await expect(detail).toContainText(reviewNames[1]);
+  await expect(detail).toContainText("반납");
+  await detail.press("Escape");
+  await page.getByRole("tab", { name: "작업 홈", exact: true }).click();
   await changes.getByRole("button", { name: "전체 전표" }).click();
   await expect(page.getByRole("tab", { name: "최근 입출고", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true }).click();

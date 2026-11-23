@@ -288,7 +288,7 @@ async function fieldService(page: Page) {
         path.endsWith("portal_inventory_read_v1")
       ) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });

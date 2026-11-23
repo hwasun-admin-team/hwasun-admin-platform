@@ -193,6 +193,7 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
   const withCatalog = object(value) && ["groups", "quarterlyAudits", "itemRegistrations"].some(key => Object.hasOwn(value, key));
   const withNumbers = object(value) && ["itemNumbers", "reorderIntents"].some(key => Object.hasOwn(value, key));
   const withClosures = object(value) && Object.hasOwn(value, "closedOrders");
+  const withActorLabels = object(value) && Object.hasOwn(value, "actorLabels");
   const withAuditMethods = object(value) && Object.hasOwn(value, "auditPolicy");
   const auditPolicy = withAuditMethods ? exact(value.auditPolicy, ["manualApproval"]) : null;
   if (auditPolicy && (!withCatalog || typeof auditPolicy.manualApproval !== "boolean")) fail();
@@ -202,7 +203,7 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
   const withCategoryMoves = object(value) && Object.hasOwn(value, "canMoveCategoryGroup");
   if (withCategoryMoves && (!withClosures || !withCatalog || value.canMoveCategoryGroup !== true)) fail();
   if (withClosures && !withNumbers) fail("발주 종결 이력과 재주문 원장을 함께 확인하세요.");
-  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withAuditMethods ? ["auditPolicy"] : []), ...(withFields ? ["labels", "inspections"] : []), ...(withCatalog ? ["groups", "quarterlyAudits", "itemRegistrations"] : []), ...(withNumbers ? ["itemNumbers", "reorderIntents"] : []), ...(withClosures ? ["closedOrders"] : []), ...(withCategoryMoves ? ["canMoveCategoryGroup"] : []), ...(withCorrections ? ["lineCorrections"] : []), ...(withExpiries ? ["stockExpiries"] : [])]);
+  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withAuditMethods ? ["auditPolicy"] : []), ...(withActorLabels ? ["actorLabels"] : []), ...(withFields ? ["labels", "inspections"] : []), ...(withCatalog ? ["groups", "quarterlyAudits", "itemRegistrations"] : []), ...(withNumbers ? ["itemNumbers", "reorderIntents"] : []), ...(withClosures ? ["closedOrders"] : []), ...(withCategoryMoves ? ["canMoveCategoryGroup"] : []), ...(withCorrections ? ["lineCorrections"] : []), ...(withExpiries ? ["stockExpiries"] : [])]);
   bound(row, scope);
   if (!integer(row.revision)) fail();
   const permissions = exact(row.permissions, ["read", "write", "recipients"]);
@@ -273,7 +274,19 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
     });
     unique(inspections.map(inspection => inspection.itemId)); fields = { labels, inspections };
   }
-  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: true, write: permissions.write, recipients: permissions.recipients }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(auditPolicy ? { auditPolicy: { manualApproval: auditPolicy.manualApproval === true } } : {}), ...(withCatalog ? parseCatalog(row, itemIds) : {}), ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}), ...(closedOrders ? { closedOrders } : {}), ...(withCategoryMoves ? { canMoveCategoryGroup: true } : {}), ...(withCorrections ? { lineCorrections: true } : {}), ...(withExpiries ? { stockExpiries: parseStockExpiries(row.stockExpiries, itemIds, operations.purchases) } : {}) };
+  const catalog = withCatalog ? parseCatalog(row, itemIds) : undefined;
+  let actorLabels: InventorySnapshot["actorLabels"];
+  if (withActorLabels) {
+    const visible = new Set([...events.map(event => event.actorId), ...transactions.map(tx => tx.record.updatedBy), ...(catalog?.quarterlyAudits.map(check => check.actorId) ?? [])]);
+    actorLabels = array(row.actorLabels).map(input => {
+      const entry = exact(input, ["actorId", "name", "role"]), actorId = uuid(entry.actorId);
+      if (!visible.has(actorId) || !(entry.name === null || text(entry.name, 120, true)) ||
+          !(entry.role === null || text(entry.role, 80, true))) fail("담당자 표시 정보를 확인하세요.");
+      return { actorId, name: entry.name as string | null, role: entry.role as string | null };
+    });
+    unique(actorLabels.map(label => label.actorId));
+  }
+  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: true, write: permissions.write, recipients: permissions.recipients }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(actorLabels ? { actorLabels } : {}), ...(auditPolicy ? { auditPolicy: { manualApproval: auditPolicy.manualApproval === true } } : {}), ...catalog, ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}), ...(closedOrders ? { closedOrders } : {}), ...(withCategoryMoves ? { canMoveCategoryGroup: true } : {}), ...(withCorrections ? { lineCorrections: true } : {}), ...(withExpiries ? { stockExpiries: parseStockExpiries(row.stockExpiries, itemIds, operations.purchases) } : {}) };
 }
 
 /** A new client must not mistake a missing migration for an empty label list. */

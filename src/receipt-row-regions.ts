@@ -11,15 +11,20 @@ const printKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g
 function originalRegion(page: ReceiptLayoutPage, x1: number, x2: number, y1: number, y2: number): ReceiptImageRegion | undefined {
   const frame = page.sourceFrame;
   if (!frame || page.width <= 0 || page.height <= 0) return;
-  const top = Math.max(0, y1 / page.height), bottom = Math.min(1, y2 / page.height);
-  const inverseX = (x: number, y: number) => {
+  const inverse = (x: number, y: number) => {
+    if (page.toSource) {
+      const [a, b, c, d, e, f] = page.toSource;
+      return { x: a * x + c * y + e, y: b * x + d * y + f };
+    }
     const p = page.perspective;
-    if (!p) return x;
+    if (!p) return { x, y };
     const left = p.leftTop + y * (p.leftBottom - p.leftTop), right = p.rightTop + y * (p.rightBottom - p.rightTop);
-    return left + (p.start + x * p.span) * (right - left);
+    return { x: left + (p.start + x * p.span) * (right - left), y };
   };
-  const ends = [x1, x2].flatMap(x => [top, bottom].map(y => inverseX(x / page.width, y)));
-  const left = Math.max(0, Math.min(...ends)), right = Math.min(1, Math.max(...ends));
+  const corners = [x1, x2].flatMap(x => [y1, y2].map(y => inverse(x / page.width, y / page.height)));
+  const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
+  const left = Math.max(0, Math.min(...xs)), right = Math.min(1, Math.max(...xs));
+  const top = Math.max(0, Math.min(...ys)), bottom = Math.min(1, Math.max(...ys));
   if (!(left < right && top < bottom)) return;
   return { page: page.page, x: frame.x + left * frame.width, y: frame.y + top * frame.height,
     width: (right - left) * frame.width, height: (bottom - top) * frame.height };

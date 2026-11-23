@@ -91,7 +91,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     if (detailMessage) throw new InventoryCloudError(code === "40001" ? "conflict" : "invalid", detailMessage);
     if (["40001", "23505", "409"].includes(code)) throw new InventoryCloudError("conflict", "다른 작업자가 변경했습니다. 최신 수량과 처리 이력을 확인한 뒤 다시 진행하세요.");
     if (["22023", "22007", "22P02", "23514", "23503", "23502", "P0002"].includes(code)) throw new InventoryCloudError("invalid", "입력값·재고·수령인 상태와 QR을 확인하세요. 이미 취소됐거나 사용할 수 없는 자료일 수 있습니다.");
-    throw new InventoryCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 처리 여부를 다시 확인하세요." : "물품 자료를 조회하지 못했습니다. 조회 실패를 빈 재고로 표시하지 않습니다.", mutation);
+    throw new InventoryCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 처리 여부를 다시 확인하세요." : "공동 재고 원장을 불러오지 못했습니다. 연결을 확인한 뒤 다시 조회하세요.", mutation);
   }
   private async rpc(context: Context, name: string, extra: Record<string, unknown>, mutation = false): Promise<unknown> {
     this.current(context);
@@ -100,6 +100,10 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     catch { this.current(context, mutation); this.remoteError(null, mutation); }
     this.current(context, mutation);
     if (name === "portal_inventory_field_read_v1" && extra.p_include_catalog === true && result.error?.code === "PGRST202") {
+      if (extra.p_include_actor_labels) {
+        const { p_include_actor_labels: _, ...priorProjection } = extra;
+        return this.rpc(context, name, priorProjection);
+      }
       if (extra.p_include_audit_methods) return this.rpc(context, name, { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true });
       if (extra.p_include_stock_expiries) return this.rpc(context, name, { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true });
       if (extra.p_include_category_moves) return this.rpc(context, name, { p_include_catalog: true, p_include_closed_orders: true });
@@ -111,9 +115,21 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   }
   async read(input: InventoryScope): Promise<InventorySnapshot> {
     const context = await this.context({ ...input });
-    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true });
+    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true });
     try { return parseInventoryFieldSnapshot(result, context); }
-    catch { throw new InventoryCloudError("unavailable", "물품 원장의 응답 형식을 확인하지 못했습니다. 빈 재고로 표시하지 않습니다."); }
+    catch { throw new InventoryCloudError("unavailable", "공동 재고 원장의 응답을 확인하지 못했습니다. 다시 조회하세요."); }
+  }
+  async lookupDispatch(input: InventoryScope, requestId: string) {
+    if (!opsUUID(requestId)) throw new InventoryCloudError("invalid", "배부 요청 번호를 확인하세요.");
+    const request = requestId.toLowerCase(), context = await this.context({ ...input });
+    const raw = await this.rpc(context, "portal_inventory_dispatch_lookup_v1", { p_request_id: request });
+    const result = raw as Record<string, unknown> | null;
+    if (!result || typeof result !== "object" || Object.keys(result).length !== 4 ||
+        result.projectId !== context.projectId || result.actorId !== context.userId || result.requestId !== request ||
+        !(result.movementId === null || opsUUID(result.movementId))) {
+      throw new InventoryCloudError("unavailable", "이 계정의 배부 요청과 조회 결과가 일치하지 않습니다.");
+    }
+    return { requestId: request, movementId: result.movementId };
   }
   async command(input: InventoryScope, requestId: string, value: InventoryCommand): Promise<InventoryReceipt> {
     let command: InventoryCommand, request: string;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { administrationDashboard } from "../src/administration-home";
 import { inventoryQuickScanHref, inventoryQuickScanRequested, inventoryScanLoginHref, inventoryScanLoginRequested } from "../src/inventory-quick-scan";
+import { inventoryAddress, inventoryTabs, requestedInventoryTab } from "../src/inventory-navigation";
 import { pageFromUrl, pageUrl } from "../src/workspace-route";
 
 describe("inventory quick scan", () => {
@@ -13,6 +14,17 @@ describe("inventory quick scan", () => {
     expect(inventoryQuickScanRequested("?view=operations-inventory&inventory=receive")).toBe(false);
     expect(inventoryQuickScanRequested("?view=people-staff&inventory=scan")).toBe(false);
     expect(inventoryScanLoginRequested("?view=account&inventory=https://example.invalid")).toBe(false);
+  });
+
+  it("round trips each workspace tab through the project choice and preserves the release selector", () => {
+    for (const tab of inventoryTabs) {
+      const login = inventoryAddress("https://example.invalid/?release=62", "account", tab);
+      expect(requestedInventoryTab(login.search, "account")).toBe(tab);
+      const ready = inventoryAddress(login.href, "operations-inventory", tab);
+      expect(requestedInventoryTab(ready.search) ?? "home").toBe(tab);
+      expect(ready.searchParams.get("release")).toBe("62");
+    }
+    expect(requestedInventoryTab("?view=account&inventory=https://example.invalid/", "account")).toBeUndefined();
   });
 
   it("removes the shortcut selection on ordinary navigation, including normal inventory entry", () => {

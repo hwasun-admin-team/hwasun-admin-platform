@@ -17,6 +17,7 @@ const shortcuts = [
 type Props = {
   snapshot: InventorySnapshot;
   onNavigate: (tab: typeof shortcuts[number]["tab"] | "history") => void;
+  onVoucher: (key: string) => void;
   onStockItem: (itemId: string) => void;
   busy?: boolean;
 };
@@ -26,25 +27,25 @@ const quantity = (value: number, unit: string) => [value.toLocaleString("ko-KR")
 
 const recentLimit = 3;
 
-function RecentVouchers({ direction, entries }: { direction: "입고" | "출고"; entries: ReturnType<typeof inventoryJournal> }) {
+function RecentVouchers({ direction, entries, onVoucher, busy }: { direction: "입고" | "출고"; entries: ReturnType<typeof inventoryJournal>; onVoucher: Props["onVoucher"]; busy: boolean }) {
   const headingId = direction === "입고" ? "si-workbench-incoming" : "si-workbench-outgoing";
   return <section className="si-workbench-vouchers" data-flow={direction === "입고" ? "in" : "out"} aria-labelledby={headingId}>
     <h3 id={headingId}>{direction} 요약</h3>
     {entries.length === 0 ? <p className="si-workbench-empty">{direction} 기록이 없습니다.</p> :
       <ul>{entries.map(({ key, kind, transaction, products }) => {
         const date = transaction.record.data.date;
-        return <li key={key}>
-          <div className="si-workbench-voucher-heading"><time dateTime={date}>{date}</time><span>{kind === "purchase" ? "구매 입고" : journalKinds[kind]}</span></div>
-          {products.slice(0, 2).map((product, index) => <div className="si-workbench-voucher-line" key={index}>
+        return <li key={key}><button type="button" className="si-voucher-open" disabled={busy} onClick={() => onVoucher(key)} aria-label={date + " " + direction + " 전표 보기 · " + (products[0]?.name ?? "품목 미기재")}>
+          <span className="si-workbench-voucher-heading"><time dateTime={date}>{date}</time><span>{kind === "purchase" ? "구매 입고" : journalKinds[kind]}</span></span>
+          {products.slice(0, 2).map((product, index) => <span className="si-workbench-voucher-line" key={index}>
             <span>{product.name}</span><strong>{quantity(product.quantity, product.unit)}</strong>
-          </div>)}
+          </span>)}
           {products.length > 2 && <small>외 {products.length - 2}줄</small>}
-        </li>;
+        </button></li>;
       })}</ul>}
   </section>;
 }
 
-export function InventoryWorkbenchHome({ snapshot, onNavigate, onStockItem, busy = false }: Props) {
+export function InventoryWorkbenchHome({ snapshot, onNavigate, onVoucher, onStockItem, busy = false }: Props) {
   const recent = useMemo(() => {
     const journal = inventoryJournal(snapshot, false).filter(entry => !entry.transaction.voided);
     return {
@@ -78,15 +79,15 @@ export function InventoryWorkbenchHome({ snapshot, onNavigate, onStockItem, busy
         <header><h2 id="si-workbench-recent">최근 변화</h2>
           <button type="button" onClick={() => onNavigate("history")}>전체 전표</button></header>
         <div className="si-workbench-activity">
-          <RecentVouchers direction="입고" entries={recent.incoming} />
-          <RecentVouchers direction="출고" entries={recent.outgoing} />
+          <RecentVouchers direction="입고" entries={recent.incoming} onVoucher={onVoucher} busy={busy} />
+          <RecentVouchers direction="출고" entries={recent.outgoing} onVoucher={onVoucher} busy={busy} />
         </div>
       </section>
       <div className="si-workbench-alerts">
         <section className="si-workbench-panel" aria-labelledby="si-workbench-shortages">
-          <header><h2 id="si-workbench-shortages">재고 부족</h2>
+          <header><h2 id="si-workbench-shortages">사무·소모품 재고 부족</h2>
             <span className="si-workbench-badge" data-attention={shortages.length > 0}>{shortages.length.toLocaleString("ko-KR")}품목</span></header>
-          <p className="si-workbench-scope">사무용품·소모품</p>
+
           {shortages.length === 0 ? <p className="si-workbench-empty">부족한 품목이 없습니다.</p> : <>
             <ul>{shortages.slice(0, shortageLimit).map(({ item, displayName, stock, productCode }) =>
               <li key={item.id}><button type="button" className="si-workbench-row" disabled={busy} onClick={() => onStockItem(item.id)}>

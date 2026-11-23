@@ -125,7 +125,7 @@ beforeAll(async()=>{
   const numberingMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_item_numbers_reorders.sql"));
   expect(numberingMigration).toHaveLength(1);
   await db.exec(readFileSync(`supabase/migrations/${numberingMigration[0]}`, "utf8"));
-  for (const suffix of ["inventory_order_receipt_guard", "inventory_order_closures", "inventory_transaction_line_corrections", "inventory_category_group_moves", "inventory_stock_expiries", "inventory_audit_methods"]) {
+  for (const suffix of ["inventory_order_receipt_guard", "inventory_order_closures", "inventory_transaction_line_corrections", "inventory_category_group_moves", "inventory_stock_expiries", "inventory_audit_methods", "inventory_dispatch_review", "inventory_project_read_plans"]) {
     const paths = readdirSync("supabase/migrations").filter(name => name.endsWith("_" + suffix + ".sql"));
     expect(paths).toHaveLength(1);
     await db.exec(readFileSync(`supabase/migrations/${paths[0]}`, "utf8"));
@@ -708,4 +708,36 @@ it("binds scan presence to an active project label; keeps annual, interim and ma
   const legacy = (await catalog()).quarterlyAudits.find(row=>row.id===scan.id)!;
   expect(legacy).not.toHaveProperty("method");
   expect(await stock(itemId)).toBe(4);
+});
+
+it("returns only the caller's scoped dispatch reference and display labels of visible inventory actors", {timeout: 30000}, async () => {
+  const {itemId,result:purchaseReceipt}=await receive(8), card=await recipient(), movement=randomUUID(), request=randomUUID();
+  const dispatch={type:"dispatch",id:movement,date:"2026-11-13",itemId,expectedItemRevision:1,recipientToken:card.token,quantity:1,reason:"합성 배부"};
+  const lookup=async(user:string,ref:string,pid=project,claim=user)=>
+    (await actor<{result:unknown}>(user,"select public.portal_inventory_dispatch_lookup_v1($1,$2,$3) result",[pid,claim,ref])).rows[0].result;
+  const expectedResult={projectId:project,actorId:staff,requestId:request,movementId:movement};
+  await command(dispatch,staff,request);
+  expect(await lookup(staff,request)).toEqual(expectedResult);
+  expect(await lookup(staff,request)).toEqual(expectedResult);
+  expect(await stock(itemId)).toBe(7);
+  expect(await lookup(owner,request)).toEqual({...expectedResult,actorId:owner,movementId:null});
+  expect(await lookup(owner,request,other)).toEqual({...expectedResult,projectId:other,actorId:owner,movementId:null});
+  expect(await lookup(staff,randomUUID())).toMatchObject({movementId:null});
+  expect(await lookup(owner,purchaseReceipt.requestId)).toMatchObject({movementId:null});
+  await expect(lookup(readonly,request)).rejects.toMatchObject({code:"42501"});
+  await expect(lookup(staff,request,other)).rejects.toMatchObject({code:"42501"});
+  await expect(lookup(owner,request,project,staff)).rejects.toMatchObject({code:"42501"});
+  const labels=async(user:string,pid=project)=>
+    parseInventoryFieldSnapshot((await actor<{result:unknown}>(user,"select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true) result",[pid,user])).rows[0].result,{projectId:pid,userId:user}).actorLabels!;
+  expect(await labels(owner)).toContainEqual({actorId:staff,name:"Synthetic staff",role:"직원"});
+  expect((await labels(owner)).some(label=>label.actorId===readonly||label.actorId===outsider)).toBe(false);
+  expect(await labels(owner,other)).toEqual([]);
+  await db.query("update public.portal_access_accounts set name='synthetic-contact@example.invalid' where project_id=$1 and user_id=$2",[project,staff]);
+  try { expect(await labels(owner)).toContainEqual({actorId:staff,name:null,role:"직원"}); }
+  finally { await db.query("update public.portal_access_accounts set name='Synthetic staff' where project_id=$1 and user_id=$2",[project,staff]); }
+  await db.query("update public.portal_access_accounts set status='suspended' where project_id=$1 and user_id=$2",[project,staff]);
+  try { await expect(lookup(staff,request)).rejects.toMatchObject({code:"42501"}); }
+  finally { await db.query("update public.portal_access_accounts set status='active' where project_id=$1 and user_id=$2",[project,staff]); }
+  const acl=(await db.query<{allowed:boolean}>("select has_function_privilege('anon','public.portal_inventory_dispatch_lookup_v1(uuid,uuid,uuid)','EXECUTE') allowed")).rows[0];
+  expect(acl.allowed).toBe(false);
 });

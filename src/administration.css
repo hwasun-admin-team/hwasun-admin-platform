@@ -540,6 +540,22 @@
   .admin-mobile-picker > label { flex: 1 1 auto; min-width: 0; color: var(--admin-muted); font-size: 12px; font-weight: 500; }
   .admin-mobile-picker select { min-height: 42px; width: 100%; min-width: 0; max-width: 100%; border-color: #cbd9d2; font-size: 16px; }
   .admin-mobile-picker > button { flex: 0 0 auto; min-height: 42px; padding: 8px 13px; border-color: #ccdad2; color: var(--admin-teal); font-size: 13px; }
+  .admin-app .admin-content:has(#operations-inventory) > .admin-mobile-picker {
+    align-items: center;
+    margin: .5rem 15px 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+  .admin-content:has(#operations-inventory) > .admin-mobile-picker label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: .5rem;
+    white-space: nowrap;
+  }
+  .admin-content:has(#operations-inventory) > .admin-mobile-picker :is(select, button) { min-height: 44px; }
+  .admin-page:has(#operations-inventory) > .admin-tabs { display: none; }
   .admin-heading { margin-bottom: 20px; gap: 14px; }
   .admin-heading h1 { font-size: 27px; }
   .admin-description { font-size: 14px; }
@@ -598,6 +614,13 @@
   .admin-mobile-nav .admin-icon { width: 20px; height: 20px; }
 }
 
+@media screen and (max-width: 23rem) {
+  .admin-app:has(#operations-inventory) .admin-topbar { gap: .25rem; padding-inline: .625rem; }
+  .admin-app:has(#operations-inventory) .admin-menu-toggle { min-width: 44px; min-height: 44px; }
+}
+@media screen and (max-width: 23rem) and (max-height: 40rem) {
+  .admin-app:not(.admin-menu-open) .admin-content:has(#operations-inventory) > .admin-mobile-picker { display: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .admin-button,
   .admin-metric,

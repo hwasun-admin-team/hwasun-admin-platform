@@ -25,6 +25,7 @@ export function EvidencePhotoCamera({ onPhoto, onAlbum, onClose }: {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [capturing, setCapturing] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const video = preview.current!;
     let active = true;
@@ -76,7 +77,7 @@ export function EvidencePhotoCamera({ onPhoto, onAlbum, onClose }: {
       window.removeEventListener("pagehide", leaving);
       stop();
     };
-  }, []);
+  }, [attempt]);
 
   function capture() {
     const video = preview.current;
@@ -105,11 +106,13 @@ export function EvidencePhotoCamera({ onPhoto, onAlbum, onClose }: {
   }
   return <InventoryDialog title="사진 찍기" onClose={onClose}>
     <video className="si-evidence-camera-preview" ref={preview} aria-label="카메라 미리보기" autoPlay playsInline muted hidden={!!error && !ready} />
-    {error ? <p role="alert">{error}</p> : !ready && <p role="status">카메라를 여는 중입니다.</p>}
+    {error ? <p role="alert">{error}</p> : ready ? <p>영수증의 글줄을 수평으로 맞추고 금액이 선명하게 보일 때 촬영하세요.</p> : <p role="status">카메라를 여는 중입니다.</p>}
     <div className="si-actions">
-      <button type="button" className="si-primary" disabled={!ready || capturing} onClick={capture}>
+      {error && !ready && typeof navigator.mediaDevices?.getUserMedia === "function" ? <button type="button" className="si-primary"
+        onClick={() => { setError(""); setAttempt(n => n + 1); }}>카메라 다시 열기</button> :
+        <button type="button" className="si-primary" disabled={!ready || capturing} onClick={capture}>
         <span aria-hidden="true">📷</span> 촬영해서 가져오기
-      </button>
+      </button>}
       <button type="button" onClick={onAlbum}><span aria-hidden="true">🖼️</span> 앨범에서 가져오기</button>
     </div>
   </InventoryDialog>;

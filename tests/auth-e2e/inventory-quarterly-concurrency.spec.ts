@@ -58,7 +58,9 @@ for (const viewport of [{ width: 1108, height: 891 }, { width: 390, height: 844 
     await expect(panel.locator('tbody td[data-sheet-column="amount"]')).toHaveText("미기록");
     await panel.locator("#si-quarterly-columns").click();
     await expect(panel.locator('tbody td[data-sheet-column="location"]')).toHaveText("합성 지난 선반");
-    await panel.locator("[data-quarterly-history] summary").click();
+    await expect(panel.locator(".si-quarterly-progress")).toContainText("당시 전체 대상 미기록");
+    await expect(panel.getByRole("progressbar")).toHaveCount(0);
+    await panel.locator("[data-quarterly-history] > summary").click();
     await expect(panel.locator("[data-quarterly-history]")).toContainText(actors.b);
     await expect(panel.locator("[data-quarterly-history]")).toContainText("합성 종전 선반 → 합성 지난 선반");
     await expect(panel.locator("[data-quarterly-edit]")).toHaveCount(0);

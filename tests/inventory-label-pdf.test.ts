@@ -9,6 +9,7 @@ import {
   generateInventoryLabelPDF,
   generateInventoryLabelsPDF,
   generateRecipientQrPDF,
+  productLabelTotal,
   validateInventoryLabelCode,
   type InventoryLabelInput,
 } from "../src/inventory-label-pdf";
@@ -137,6 +138,35 @@ describe("physical inventory label PDFs", () => {
       }
     } finally { await task.destroy(); }
   }, 60_000);
+
+  it("repeats the same product QR across A4 pages and keeps one rack row per item", async () => {
+    const pair = batch.slice(0, 2).map(entry => ({ ...entry, quantityType: "stock" as const }));
+    const productCopies = new Map([[pair[0].itemId, 9], [pair[1].itemId, 3]]);
+    const { task, pdf } = await openedPDF(await generateInventoryLabelsPDF(pair, { fontBytes, institutionLogoBytes, layout: "rack-product", productCopies }));
+    try {
+      expect(pdf.numPages).toBe(3);
+      const rack = await inspectSheet(await pdf.getPage(1));
+      expect(rack.codes).toHaveLength(4);
+      expect(joined(rack.runs)).toContain("7상자");
+      const productCodes = [];
+      for (const pageNumber of [2, 3]) {
+        const page = await inspectSheet(await pdf.getPage(pageNumber));
+        const ordered = [...page.codes].sort((a, b) => Math.abs(a.y - b.y) < mm(2) ? a.x - b.x : b.y - a.y);
+        expect(ordered).toHaveLength(pageNumber === 2 ? 10 : 2);
+        productCodes.push(...ordered.map(code => page.readCode(code)));
+      }
+      expect(productCodes).toEqual([
+        ...Array(9).fill(encodeInventoryItemQR(projectId, pair[0].itemId)),
+        ...Array(3).fill(encodeInventoryItemQR(projectId, pair[1].itemId)),
+      ]);
+    } finally { await task.destroy(); }
+  }, 60_000);
+
+  it("bounds individual sticker counts and the batch before rendering", async () => {
+    expect(productLabelTotal([99, 1])).toBe(100);
+    for (const copies of [[0], [-1], [1.5], [NaN], [99, 2]]) expect(productLabelTotal(copies)).toBeNull();
+    await expect(generateInventoryLabelsPDF([item], { layout: "product", productCopies: new Map([[itemId, 101]]) })).rejects.toThrow("합계 100매");
+  });
 
   it("lays out ten independent product labels in two columns and five rows, with a QR and wordmark in each used cell", async () => {
     const { task, pdf } = await openedPDF(await generateInventoryLabelsPDF(batch, { fontBytes, institutionLogoBytes, layout: "product" }));

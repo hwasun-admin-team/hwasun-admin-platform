@@ -80,7 +80,8 @@ import { SupabaseRolePageAccessRepository } from "./role-page-access-repository"
 import { RolePageAccessWorkspace } from "./role-page-access-workspace";
 import type { RolePageAccessSnapshot } from "./role-page-access-types";
 import { pageFromUrl, pageUrl } from "./workspace-route";
-import { inventoryQuickScanHref, inventoryQuickScanRequested, inventoryScanLoginHref, inventoryScanLoginRequested } from "./inventory-quick-scan";
+import { requestedInventoryTab, inventoryAddress, inventoryTabNames } from "./inventory-navigation";
+import { inventoryQuickScanHref } from "./inventory-quick-scan";
 import {
   departmentWorkspace,
   departmentFor,
@@ -634,7 +635,7 @@ let legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") 
 const isLegacyPlanning = (page = tab) => legacyPlanningTool && ["교육과정", "시간표"].includes(page);
 function activePageUrl() {
   const url = new URL(pageUrl(window.location.href, tab));
-  if (tab === "구매·물품" && inventoryOperations.ui.tab === "scan") url.searchParams.set("inventory", "scan");
+  if (tab === "구매·물품" && inventoryOperations.ui.tab !== "home") url.searchParams.set("inventory", inventoryOperations.ui.tab);
   if (isLegacyPlanning()) url.searchParams.set("tool", "browser");
   else url.searchParams.delete("tool");
   return url.href;
@@ -672,7 +673,11 @@ function authPanel() {
   const authSubmit = `<button type="submit" class="primary" ${authBusy ? "disabled" : ""}>${authBusy ? "요청 확인 중…" : signupMode ? "가입 요청" : "로그인"}</button>`;
   if (!cloud)
     return `<aside class="callout">개발 DB 설정을 확인해 주세요.</aside>`;
-  return `<aside class="card auth-panel">${inventoryScanLoginRequested(window.location.search) ? (authUserId ? "<p>물품을 배부할 프로젝트를 선택하세요.</p>" : "<p>로그인 후 물품 QR 배부를 엽니다.</p>") : ""}<h2>${authUserId ? "계정 · 프로젝트" : signupMode ? "계정 만들기" : "로그인"}</h2><p>외부강사·직원·자원봉사자 계정으로 로그인하세요. 교육생 계정은 만들지 않습니다.</p>${
+  const returnTab = requestedInventoryTab(window.location.search, "account");
+  const hint = returnTab === "scan"
+    ? (authUserId ? "물품을 배부할 프로젝트를 선택하세요." : "로그인 후 물품 QR 배부를 엽니다.")
+    : returnTab ? "계정과 프로젝트 확인 후 " + inventoryTabNames[returnTab] + " 화면을 엽니다." : "";
+  return `<aside class="card auth-panel">${hint ? "<p>" + hint + "</p>" : ""}<h2>${authUserId ? "계정 · 프로젝트" : signupMode ? "계정 만들기" : "로그인"}</h2><p>외부강사·직원·자원봉사자 계정으로 로그인하세요. 교육생 계정은 만들지 않습니다.</p>${
     authUserId || cloud.userId || logoutFailed
       ? `<p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 현재 프로젝트 역할: ${escape(cloud.approvedVolunteer ? "자원봉사자 · 교육과정 조회" : roleLabel(cloud.role))}</p>${signupProfileSummary(cloud.signupProfile)}${!connected ? '<p>관리자 승인 후 업무를 이용할 수 있습니다. 시간이 소요될 수 있습니다.</p><button type="button" data-go="안내">승인 전 관찰 페이지</button>' : ""}${cloud.role === "coordinator" ? "<p>전체 관리자는 현재 선택한 프로젝트의 관리 역할입니다. 다른 프로젝트·서비스 전체의 관리 권한은 아닙니다.</p>" : ""}<p class="account-connection">권한 연결용 계정번호 <code id="account-connection-number">${escape(authUserId || cloud.userId)}</code><button type="button" id="copy-account-connection">계정번호 복사</button></p><label>프로젝트 선택<select id="project-select" ${authBusy || loadingData || logoutFailed ? "disabled" : ""}><option value="">프로젝트를 선택하세요</option>${cloud.projects.map((p) => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}</select></label><button id="reload-data" ${authBusy || loadingData || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button> <button id="logout" ${authBusy ? "disabled" : ""}>로그아웃</button>`
       : `<div class="row"><button id="show-login" ${authBusy ? "disabled" : ""} aria-pressed="${!signupMode}">로그인 화면</button><button id="show-signup" ${authBusy ? "disabled" : ""} aria-pressed="${signupMode}">계정 만들기</button></div><form id="${signupMode ? "signup-form" : "login-form"}" ${signupMode ? "novalidate" : ""}>${signupMode ? signupProfileFields(authBusy) : ""}<label>이메일<input name="email" type="email" value="${escape(authEmail)}" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254" ${authBusy ? "disabled" : ""}></label><label>비밀번호<input id="auth-password" name="password" type="password" autocomplete="${signupMode ? "new-password" : "current-password"}" ${signupMode ? `minlength="${MIN_PASSWORD_LENGTH}"` : ""} required ${authBusy ? "disabled" : ""}></label><button type="button" id="toggle-password" aria-controls="auth-password" aria-pressed="false" ${authBusy ? "disabled" : ""}>비밀번호 보기</button>${!signupMode ? authSubmit : ""}${!signupMode ? `<label class="remember-email"><input id="remember-email" type="checkbox" ${rememberEmail ? "checked" : ""} ${authBusy ? "disabled" : ""}> 이 기기에 이메일 저장 (선택)</label><button type="button" id="forget-email" ${authBusy ? "disabled" : ""}>저장한 이메일 지우기</button><p>공용 컴퓨터에서는 이메일을 저장하지 마세요. 사용 후 로그아웃하고 창을 닫으세요. 이메일 저장은 자동 로그인 설정이 아닙니다.</p>` : ""}${signupMode ? `<label>비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required ${authBusy ? "disabled" : ""}></label><p>${MIN_PASSWORD_LENGTH}자 이상 입력하세요. 이메일 확인 후 로그인하고 관리자의 참여 승인과 역할 지정을 기다려 주세요. 승인까지 시간이 소요될 수 있습니다. 가입만으로 내부 자료를 볼 수 없습니다.</p>` : ""}${signupMode ? authSubmit : ""}</form><p>이 앱의 계정은 ChatGPT·GitHub 계정과 별개입니다. ${signupMode ? "가입 요청이 접수되면 확인 메일을 안내합니다. 메일이 도착하면 가입한 같은 브라우저에서 확인 링크를 열어 주세요. 관리자 승인 전에는 제한된 관찰 페이지를 이용할 수 있습니다." : "가입·이메일 확인 후 로그인해 주세요. 관리자가 가입 정보와 업무 범위를 확인·승인한 뒤 업무를 이용할 수 있습니다. 외부강사는 내 계정에서 기존 강사 명부 연결을 신청할 수 있습니다."}</p>`
@@ -977,11 +982,11 @@ function render() {
   scheduleFocusedAccessCheck();
   dismissSignupValidation();
   const observer = requiresObserver(cloudMode, authUserId, connected, authInitializing);
-  const scanLaunch = cloudMode && tab === "구매·물품" && inventoryQuickScanRequested();
+  const inventoryLaunch = cloudMode && tab === "구매·물품" && requestedInventoryTab(window.location.search);
   const chooseScanProject = !!authUserId && !connected && !loadingData && !!cloud && cloud.projects.length > 1 && !cloud.projectId;
-  if (scanLaunch && !authInitializing && (!authUserId || chooseScanProject) || requiresLoginEntry(releaseStage, cloudMode, !!authUserId, tab)) {
+  if (inventoryLaunch && !authInitializing && (!authUserId || chooseScanProject) || requiresLoginEntry(releaseStage, cloudMode, !!authUserId, tab)) {
     tab = "내 계정";
-    history.replaceState(null, "", scanLaunch ? inventoryScanLoginHref : pageUrl(window.location.href, tab));
+    history.replaceState(null, "", inventoryLaunch ? inventoryAddress(window.location.href, "account", inventoryLaunch).href : pageUrl(window.location.href, tab));
   }
   app.classList.toggle("admin-entry-page", cloudMode && !authUserId && ["안내", "내 계정", "계정 생성"].includes(tab));
   const context = administrationContext();
@@ -1340,9 +1345,10 @@ async function reloadProject(verified?: RolePageAccessSnapshot | null) {
       authUserId = cloud.userId;
       connected = true;
       if (notice === "프로젝트 자료를 불러오는 중입니다.") notice = confirmedMembershipNotice;
-      if (tab === "내 계정" && inventoryScanLoginRequested(window.location.search)) {
+      const inventoryReturn = requestedInventoryTab(window.location.search, "account");
+      if (tab === "내 계정" && inventoryReturn) {
         tab = "구매·물품";
-        history.replaceState(history.state, "", inventoryQuickScanHref);
+        history.replaceState(history.state, "", inventoryAddress(window.location.href, "operations-inventory", inventoryReturn));
       } else if (cloud.businessAccess && (tab === "안내" || ((tab === "내 계정" || tab === "계정 생성") && authBusy)) && canOpenPage(businessHomePages[cloud.businessAccess.role])) {
         tab = businessHomePages[cloud.businessAccess.role];
         history.replaceState(history.state, "", pageUrl(window.location.href, tab));

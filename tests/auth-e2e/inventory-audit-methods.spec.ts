@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import QRCode from "qrcode";
+import { readFile } from "node:fs/promises";
+import { PDFDocument } from "pdf-lib";
 import { randomUUID } from "node:crypto";
 import { actors, projects } from "./education-shared-fixture";
 import { mockInventoryReview, openInventoryReview, reviewItems, reviewStock } from "./inventory-review-fixture";
@@ -40,11 +42,12 @@ test("continuous scan on a tablet records two physical labels using one camera a
   await expect(panel.locator(".si-quarterly-progress")).toContainText("1 / 3종");
   await page.evaluate(() => { (window as unknown as { auditCamera: { shown: number } }).auditCamera.shown = 1; });
   await expect.poll(() => fixture.attempts.length).toBe(2);
-  await expect(panel.locator(".si-quarterly-progress")).toContainText("2 / 3종");
+  await expect(panel.getByRole("progressbar", { name: "실물 존재 확인" })).toHaveAttribute("value", "2");
+  await expect(panel.getByRole("progressbar", { name: "수량 실사 완료" })).toHaveAttribute("value", "0");
   expect(fixture.attempts).toMatchObject([0, 1].map(n => ({ auditScope: "annual", method: "scan", code: code(n), presenceOnly: true })));
   expect(reviewStock(state, reviewItems[0])).toBe(5);
   expect(reviewStock(state, reviewItems[1])).toBe(8);
-  await expect(panel.locator('[data-quarterly-item="' + reviewItems[0] + '"] .si-quarterly-state')).toContainText("실물 확인 · 수량 미실사");
+  await expect(panel.locator('[data-quarterly-item="' + reviewItems[0] + '"] .si-quarterly-state')).toContainText("수량 미실사");
   const streams = () => page.evaluate(() => (window as unknown as { auditCamera: { streams: MediaStream[] } }).auditCamera.streams.map(s => s.getVideoTracks()[0].readyState));
   await expect.poll(streams).toEqual(["live"]);
   await page.locator("#si-tab-home").click();
@@ -79,7 +82,7 @@ test("manager manual approval, scanner location correction and historical unknow
   await panel.getByRole("combobox", { name: "확인 방법", exact: true }).selectOption("scan");
   await expect(panel.locator("[data-quarterly-item]")).toHaveCount(1);
   const second = panel.locator('[data-quarterly-item="' + reviewItems[1] + '"]');
-  await second.locator("summary").click();
+  await second.locator("[data-quarterly-history] > summary").click();
   await expect(second).toContainText("합성 선반 A → 합성 새 선반");
   expect(fixture.attempts).toMatchObject([{ method: "manual", auditScope: "semester", presenceOnly: false },
     { method: "scan", auditScope: "semester", presenceOnly: true, code: code(1), location: "합성 새 선반", countedQuantity: 8 }]);
@@ -93,4 +96,65 @@ test("manager manual approval, scanner location correction and historical unknow
   await panel.getByRole("button", { name: "저장하고 다음 스캔" }).click();
   await expect(panel.locator(".si-quarterly-progress")).toContainText("1 / 3종");
   expect(fixture.attempts.at(-1)).toMatchObject({ method: "scan", auditScope: "spot", presenceOnly: false, bookQuantity: 0, countedQuantity: 1 });
+});
+
+test("preserves an earlier count, distinguishes zero from presence and exports the full filtered location", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { state, panel } = await openAudit(page, true);
+  const base = { year: 2026, quarter: 4 as const, auditScope: "quarter" as const,
+    bookQuantity: 5, previousLocation: "합성 선반 A", location: "합성 선반 A", reason: "", actorId: actors.b };
+  state.actorLabels = [{ actorId: actors.b, name: "합성 검수자", role: "담당" }];
+  state.quarterlyAudits.push(
+    { ...base, id: randomUUID(), itemId: reviewItems[0], countedQuantity: 5, method: "manual", presenceOnly: false, at: "2026-11-17T01:00:00Z" },
+    { ...base, id: randomUUID(), itemId: reviewItems[0], countedQuantity: 5, method: "scan", presenceOnly: true, at: "2026-11-17T02:00:00Z" },
+    { ...base, id: randomUUID(), itemId: reviewItems[1], bookQuantity: 8, countedQuantity: 0, reason: "실물 없음", method: "manual", presenceOnly: false, at: "2026-11-17T03:00:00Z" },
+  );
+  for (let i = 0; i < 41; i++) {
+    const item = structuredClone(state.operations.items[0]);
+    item.id = randomUUID(); item.data.name = "합성 추가 " + i; state.operations.items.push(item);
+    state.itemRegistrations.push({ itemId: item.id, registeredAt: null }); state.itemMetadata.push({ itemId: item.id, category: "" });
+    state.itemNumbers.push({ itemId: item.id, serial: 101 + i, productCode: "2611" + String(101 + i).padStart(4, "0") });
+  }
+  state.revision++;
+  await page.locator("#oi-refresh").click();
+  const progress = panel.locator(".si-quarterly-progress");
+  await expect(progress).toContainText("현재 사용 중 44종");
+  await expect(progress).toContainText("실물 존재 확인1 / 44종");
+  await expect(progress).toContainText("수량 실사 완료2 / 44종");
+  await expect(progress).toContainText("실물 없음 1종");
+  const row = panel.locator('[data-quarterly-item="' + reviewItems[0] + '"]');
+  await expect(row.locator(".si-quarterly-state")).toContainText("실사 5개");
+  await expect(row.locator(".si-quarterly-state")).toContainText("QR·바코드 확인");
+  await expect(row.locator(".si-quarterly-state")).toContainText("관리자 수동 승인");
+  const view = await row.evaluate(el => {
+    const item = el.querySelector('[data-sheet-column="name"]')!.getBoundingClientRect(), book = el.querySelector('[data-sheet-column="quantity"]')!.getBoundingClientRect();
+    return { left: item.left, right: book.right, sameRow: Math.abs(item.y-book.y) < 8, width: innerWidth };
+  });
+  expect(view.left).toBeGreaterThanOrEqual(0); expect(view.right).toBeLessThanOrEqual(view.width); expect(view.sameRow).toBe(true);
+  await panel.locator("#si-quarterly-filter").selectOption("absent");
+  await expect(panel.locator("[data-quarterly-item]")).toHaveCount(1);
+  await expect(panel.locator(".si-quarterly-state")).toContainText("실물 없음");
+  await expect(panel.locator(".si-quarterly-state")).toContainText("실사 0개");
+  await panel.locator("#si-quarterly-filter").selectOption("all");
+  await panel.locator("#si-quarterly-place").selectOption({ label: "합성 선반 A" });
+  await expect(progress).toContainText("현재 사용 중 43종");
+  await expect(panel.locator("[data-quarterly-item]")).toHaveCount(40);
+  const got = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "검색 결과 CSV" }).click();
+  const csv = await readFile((await (await got).path())!, "utf8");
+  expect(csv).toContain("현재 사용 중 43종"); expect(csv).toContain("합성 검수자"); expect(csv).toContain("실사 당시 장부");
+  expect(csv.split("\r\n").length).toBe(48);
+  await page.evaluate(() => { window.print = () => {}; });
+  await panel.getByRole("button", { name: "인쇄·PDF" }).click();
+  const print = page.locator("body > .si-audit-print");
+  await expect(print.locator("tbody tr")).toHaveCount(43);
+  await expect(print).toContainText("실물 없음"); await expect(print).toContainText("관리자 수동 승인");
+  await page.emulateMedia({ media: "print" });
+  await expect(print).toBeVisible();
+  const pdf = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }));
+  expect(pdf.getPageCount()).toBeGreaterThan(1);
+  expect(pdf.getPage(0).getWidth()).toBeGreaterThan(pdf.getPage(0).getHeight());
+  await page.emulateMedia({ media: "screen" });
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(print).toHaveCount(0);
 });

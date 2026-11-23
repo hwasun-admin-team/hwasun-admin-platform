@@ -104,7 +104,7 @@ test("smart snapshot renders independently of the legacy port, with keyboard tab
   await setup(page);
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tablist", { name: "물품 업무", exact: true }).getByRole("tab")).toHaveText([
-    "작업 홈", "재고 등록", "재고대장(현황)", "재고 인쇄(라벨링)", "QR 배부", "최근 입출고", "분기별 재고파악", "발주 관리",
+    "작업 홈", "재고 등록", "재고대장(현황)", "재고 인쇄(라벨링)", "QR 배부", "최근 입출고", "재고 검수", "발주 관리",
   ]);
   await page.locator("#si-tab-items").click();
   await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
@@ -128,7 +128,7 @@ test("the workbench opens each named task and labels remain reachable from the s
   await expect(home).toHaveAttribute("aria-selected", "true");
   const actions = page.getByRole("region", { name: "작업 바로가기" });
   await expect(page.getByRole("heading", { name: "빠른 작업", exact: true })).toHaveCount(0);
-  const shortcuts = ["재고 등록", "QR 배부", "재고대장(현황)", "분기별 재고파악"];
+  const shortcuts = ["재고 등록", "QR 배부", "재고대장(현황)", "재고 검수"];
   await expect(actions.getByRole("button").locator("strong")).toHaveText(shortcuts);
   const changes = page.getByRole("region", { name: "최근 변화" });
   await expect(changes.getByRole("region", { name: "입고 요약" })).toContainText("SYNTHETIC_용지");
@@ -281,7 +281,7 @@ test("item-to-recipient scan freezes one uncertain dispatch through recheck and 
   await scan(page, itemQR, "물품");
   await expect(page.locator(".si-live-stock")).toContainText("10");
   await page.locator("#si-dispatch-quantity").fill("3");
-  await page.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+  await page.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
   await page.evaluate(() => { (window as unknown as HarnessWindow).inventoryHarness.flags.uncertain = true; });
   await scan(page, recipientQR, "수령인");
   await expect(page.locator(".si-gate")).toBeVisible();
@@ -335,7 +335,7 @@ test("recipient access revoked on the stock tab clears a completed scan and abor
   await setup(page);
   await page.locator("#si-tab-scan").click();
   await scan(page, itemQR, "물품");
-  await page.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+  await page.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
   await scan(page, recipientQR, "수령인");
   await expect(page.locator(".si-done")).toContainText("SYNTHETIC_수령인");
   await page.getByRole("button", { name: "수령인 QR 발급·인쇄", exact: true }).click();
@@ -378,7 +378,7 @@ test("a refresh racing recipient resolution invites a rescan without an extra di
   await setup(page);
   await page.locator("#si-tab-scan").click();
   await scan(page, itemQR, "물품");
-  await page.getByRole("button", { name: "수령인 QR 스캔 →" }).click();
+  await page.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
   await page.evaluate(() => {
     const h = (window as unknown as HarnessWindow).inventoryHarness;
     const resolve = h.service.resolve.bind(h.service);
