@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryForSave, groupStockItems, inventoryStockRows, parseInventoryCategory, sortStockItems } from "../src/inventory-stock-model";
+import { categoryForSave, groupStockItems, inventoryStockRows, isWorkbenchSupplyCategory, parseInventoryCategory, sortStockItems } from "../src/inventory-stock-model";
 import { categoryRowsInDisplayOrder, stockCategoryTree } from "../src/inventory-stock-groups";
 import { stockExportRows } from "../src/inventory-stock-export";
 import { stockQuantity } from "../src/operations-model";
@@ -47,6 +47,18 @@ function stockSnapshot(): InventorySnapshot {
 }
 
 describe("inventory stock browser", () => {
+  it("selects workbench supplies by their saved classification at any level", () => {
+    for (const category of [
+      "문구·사무용품", "문구/사무", "행정 > 사무 용품 > 복사용지", "소모품 › 인쇄 › 라벨",
+      "공통 > 운영 > 소모성 용품", "위생소모품", "생활 > > 일회용품", "운영 > 소모용품",
+    ]) {
+      expect(isWorkbenchSupplyCategory(parseInventoryCategory(category)), category).toBe(true);
+    }
+    for (const category of ["", "기타", "도서", "도서 > 교양 > 문학", "비소모품", "비소모성 용품", "사무 > 비품 > 책상"]) {
+      expect(isWorkbenchSupplyCategory(parseInventoryCategory(category)), category).toBe(false);
+    }
+  });
+
   it("keeps flat, partial and unfamiliar category values intact", () => {
     expect(parseInventoryCategory("  문구/사무  ")).toEqual({ gwan: "", hang: "", mok: "문구/사무" });
     expect(parseInventoryCategory("교육  › 미술> 필기구")).toEqual({ gwan: "교육", hang: "미술", mok: "필기구" });
