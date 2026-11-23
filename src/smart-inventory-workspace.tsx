@@ -1595,7 +1595,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
         {s.pendingRequestId && <section className="si-pending"><h2>저장 결과를 다시 확인해야 합니다</h2><p>입력을 바꾸거나 새 요청을 보내지 않고 원래 요청으로 확인합니다.</p><button className="si-primary" disabled={s.busy} onClick={() => void w.retry()}>같은 요청 결과 다시 확인</button></section>}
         <section id={"si-panel-" + d.tab} role="tabpanel" tabIndex={-1} aria-labelledby={"si-tab-" + d.tab}>
           {d.tab === "home" && <InventoryWorkbenchHome key={snapshot.actorId + ":" + snapshot.projectId} snapshot={snapshot} busy={locked}
-            onNavigate={tab => w.openWorkspaceTab(tab)} onOrder={itemId => w.tab("orders", itemId)}
+            onNavigate={tab => w.openWorkspaceTab(tab)}
             onStockItem={itemId => w.tab("stock", itemId)} />}
           {d.tab === "stock" && <InventoryStockBrowser key={snapshot.actorId + ":" + snapshot.projectId + ":" + w.canWrite()} snapshot={snapshot}
             initialItemId={d.stockDetailItemId} onLabels={locked ? undefined : itemId => w.openLabels(itemId)}

@@ -52,6 +52,17 @@ export function inventoryStockBand(stock: number, minimum: number): "out" | "low
   return stock < minimum ? "low" : "sufficient";
 }
 
+const officeSupplyCategories = new Set(["문구", "문구류", "문구용품", "사무용품"]);
+
+export function isWorkbenchSupplyCategory(category: InventoryCategoryPath): boolean {
+  return [category.gwan, category.hang, category.mok].some(level =>
+    level.normalize("NFKC").split(/[·ᆞ・/,>&›()]|\s+및\s+/u).some(part => {
+      const name = part.replace(/\s+/gu, "");
+      if (officeSupplyCategories.has(name) || name === "일회용품") return true;
+      return !name.includes("비소모") && /소모(?:품|용품|물품|성용품|성물품|성자재)$/u.test(name);
+    }));
+}
+
 export function latestInventoryInspections(snapshot: InventorySnapshot): Map<string, string> {
   const inspections = new Map(snapshot.inspections?.map(row => [row.itemId, row.lastCheckedAt]));
   for (const audit of snapshot.quarterlyAudits ?? []) {

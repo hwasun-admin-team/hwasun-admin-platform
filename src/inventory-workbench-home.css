@@ -135,3 +135,40 @@
   .si-workbench-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .si-workbench-panel { padding: .75rem; }
 }
+.si-workbench .si-workbench-scope {
+  margin: .25rem 0 0;
+  color: var(--desk-muted);
+  font-size: .875rem;
+}
+.si-workbench-activity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.si-workbench-vouchers { min-width: 0; }
+.si-workbench .si-workbench-vouchers h3 {
+  margin: 0;
+  color: var(--desk-ink);
+  font-size: 1rem;
+}
+.si-workbench-vouchers ul { margin-top: .5rem; }
+.si-workbench-vouchers li {
+  border-top: 1px solid var(--desk-line);
+  padding: .5rem 0;
+}
+.si-workbench-vouchers small {
+  color: var(--desk-muted);
+  font-size: .8125rem;
+}
+.si-workbench-vouchers .si-workbench-empty { padding: .5rem 0; }
+.si-workbench-voucher-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .5rem;
+  margin-top: .25rem;
+  font-size: .9375rem;
+  overflow-wrap: anywhere;
+}
+.si-workbench-voucher-line strong { max-width: 50%; flex-shrink: 0; text-align: end; font-variant-numeric: tabular-nums; }

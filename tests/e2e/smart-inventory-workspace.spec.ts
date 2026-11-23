@@ -122,10 +122,13 @@ test("the workbench opens each named task and the stock register links to label 
   const home = page.getByRole("tab", { name: "작업 홈", exact: true });
   await expect(home).toHaveAttribute("aria-selected", "true");
   const actions = page.getByRole("region", { name: "빠른 작업" });
-  await expect(actions.getByRole("button")).toHaveCount(4);
-  await expect(page.getByRole("region", { name: "미입고·부분 입고" })).toBeVisible();
+  const shortcuts = ["재고 등록", "QR 배부", "재고 현황(라벨링)", "분기별 재고파악"];
+  await expect(actions.getByRole("button").locator("strong")).toHaveText(shortcuts);
+  const changes = page.getByRole("region", { name: "최근 변화" });
+  await expect(changes.getByRole("region", { name: "입고 요약" })).toContainText("SYNTHETIC_용지");
+  await expect(changes.getByRole("region", { name: "출고 요약" })).toContainText("출고 기록이 없습니다.");
   await expect(page.getByRole("region", { name: "재고 부족" })).toBeVisible();
-  for (const name of ["발주 관리", "재고 등록", "QR 배부", "재고 현황(라벨링)"]) {
+  for (const name of shortcuts) {
     await actions.getByRole("button", { name }).click();
     await expect(page.getByRole("tab", { name, exact: true })).toHaveAttribute("aria-selected", "true");
     await home.click();
