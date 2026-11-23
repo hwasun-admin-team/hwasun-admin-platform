@@ -633,6 +633,8 @@ for (const mobile of [false, true]) {
     if (mobile) await expect(page.locator("#workspace-route")).toHaveValue("내 계정");
     await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "signup-sent");
     await page.locator("#auth-guidance-close").click();
+    await expect(page.locator("#auth-guidance-dialog")).toHaveCount(0);
+    await expect(page.locator("#login-form [name=email]")).toBeFocused();
     // Unconfirmed login then confirmed nonmember login; all Auth responses are mocked.
     await page
       .getByLabel("이메일", { exact: true })
@@ -644,6 +646,8 @@ for (const mobile of [false, true]) {
     await expect(page.locator("#notice")).toContainText("이메일 확인이 필요");
     await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "verify-required");
     await page.locator("#auth-guidance-close").click();
+    await expect(page.locator("#auth-guidance-dialog")).toHaveCount(0);
+    await expect(page.locator("#auth-password")).toBeFocused();
     await page.getByLabel("이메일", { exact: true }).fill("n@example.invalid");
     await page
       .getByLabel("비밀번호", { exact: true })
