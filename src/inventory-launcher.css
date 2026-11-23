@@ -1,0 +1,17 @@
+.inventory-launcher{box-sizing:border-box;max-width:45rem;margin:0 auto;padding:clamp(1rem,4vw,2rem);color:#17283a;overflow-wrap:anywhere}
+.inventory-launcher-header{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.4rem 0 1.2rem;border-bottom:1px solid #cbd8e0}
+.inventory-launcher-header p,.inventory-launcher-header h1{margin:0}.inventory-launcher-header p{font-size:.9rem;color:#405a68}.inventory-launcher-header h1{margin-top:.25rem;font-size:clamp(1.45rem,6vw,2.15rem)}
+.inventory-launcher-account,.inventory-launcher-submenu a{display:inline-flex;min-height:44px;align-items:center;justify-content:center;padding:.25rem .75rem;border:1px solid #87a1b2;border-radius:.75rem;color:#143f57;text-decoration:none;font-weight:700}
+.inventory-launcher-account{flex:none}.inventory-launcher-intro{margin:1.25rem 0 .8rem}
+.inventory-launcher-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(.55rem,3vw,1rem);align-items:start}
+.inventory-launcher-tile{box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:.35rem;min-height:6.5rem;padding:clamp(.55rem,3vw,1.2rem);background:#edf7f6;border:1px solid #b1cdcc;border-radius:1rem;color:#123d48;text-decoration:none;cursor:pointer}
+.inventory-launcher-tile strong{font-size:clamp(1rem,4vw,1.3rem)}.inventory-launcher-tile small{color:#36545a;line-height:1.35}
+.inventory-launcher-grid > :first-child .inventory-launcher-tile,.inventory-launcher-grid > a:first-child{background:#123e55;border-color:#123e55;color:#fff}.inventory-launcher-grid > a:first-child small{color:#e2f2fc}
+.inventory-launcher-tile:hover,.inventory-launcher-submenu a:hover,.inventory-launcher-account:hover{box-shadow:inset 0 0 0 2px currentColor}
+.inventory-launcher :focus-visible{outline:3px solid #15678f;outline-offset:3px}
+.inventory-launcher-options summary::-webkit-details-marker{display:none}.inventory-launcher-options summary::marker{content:""}
+.inventory-launcher-submenu{display:flex;flex-direction:column;gap:.35rem;margin-top:.45rem}
+.inventory-launcher #notice{margin-top:1.2rem;color:#405a68}.inventory-launcher-footer{margin-top:2.1rem;padding:1.2rem 0;border-top:1px solid #cbd8e0;text-align:center}
+.inventory-launcher-footer img{display:inline-block;width:min(100%,15rem);height:auto;object-fit:contain}
+
+.inventory-launcher-footer p{margin:.55rem 0 0;color:#405a68;font-size:.875rem;font-weight:600}
