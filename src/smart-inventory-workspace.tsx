@@ -12,7 +12,7 @@ import { categoryForSave, compareItemRegistration, inventoryStockRows, parseInve
 import { stockQuantity, itemLoanBalance, opsDate } from "./operations-model";
 import { seoulToday, sortDirectoryRows, type DirectorySort } from "./directory-presentation";
 import { InventoryQrCamera } from "./inventory-qr-camera";
-import { inventoryQuickScanHref, inventoryQuickScanRequested, updateInventoryScanAddress } from "./inventory-quick-scan";
+import { inventoryLauncherHref, inventoryQuickScanHref, inventoryQuickScanRequested, inventoryWorkspaceEntry, updateInventoryScanAddress } from "./inventory-quick-scan";
 import { adaptReceiptDraft, validateInventoryReceiptPreview, type InventoryReceiptPreview, type InventoryReceiptIssue, type InventoryReceiptLine, type InventoryLineEvidence, type InventoryDocumentEvidence } from "./inventory-receipt";
 import type { InventoryEvidenceTable } from "./inventory-evidence-parser";
 import { applyKnownReceiptLayout } from "./receipt-layout-reuse";
@@ -280,8 +280,9 @@ export class SmartInventoryWorkspace {
     document.addEventListener("drop", this.preventFileNavigation);
     this.synchronize(newlyMounted);
     if (newlyMounted && new URLSearchParams(window.location.search).get("view") === "operations-inventory") {
-      this.focusScanOnOpen = inventoryQuickScanRequested();
-      if (this.focusScanOnOpen) this.ui.tab = "scan";
+      const entry = inventoryWorkspaceEntry();
+      this.focusScanOnOpen = entry === "scan";
+      if (entry) this.ui.tab = entry;
       else if (this.ui.tab === "scan") this.ui.tab = "home";
       this.revealStockOnOpen = this.ui.tab === "stock";
     }
@@ -1676,7 +1677,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
   const notice = d.message || (d.tab === "home" && s.message === "현재 프로젝트의 물품 원장을 확인했습니다." ? "" : s.message);
   const workflow = <div className="si-workflow-bar"><button id="oi-new-purchase" className="si-primary" disabled={locked || !w.canWrite()} onClick={() => w.tab("receive")}>＋ 증빙·표로 입고 등록</button><button id="oi-new-item" disabled={locked || !w.canWrite()} onClick={() => w.newItem()}>물품 등록</button><button id="oi-new-movement" disabled={locked || !w.canWrite()} onClick={() => w.newMovement()}>반납·재고 정정</button><button id="oi-export" disabled={locked} onClick={() => w.exportCSV()}>입고 내역 Excel CSV</button></div>;
   return <div className="si-app">
-    <header className="si-header"><div><h1>물품관리</h1></div><div className="si-header-actions"><span className="si-live" data-live={s.live}>{status}</span>{ready && <InventoryFlowMap key={snapshot?.actorId + ":" + snapshot?.projectId} active={d.tab} onSelect={tab => w.tab(tab)} />}<button type="button" id="oi-refresh" onClick={() => void w.refresh()} disabled={s.busy || d.localBusy}>공동 원장 새로고침</button></div></header>
+    <header className="si-header"><div><h1>물품관리</h1></div><div className="si-header-actions"><a className="admin-button" href={inventoryLauncherHref}>물품관리 앱</a><span className="si-live" data-live={s.live}>{status}</span>{ready && <InventoryFlowMap key={snapshot?.actorId + ":" + snapshot?.projectId} active={d.tab} onSelect={tab => w.tab(tab)} />}<button type="button" id="oi-refresh" onClick={() => void w.refresh()} disabled={s.busy || d.localBusy}>공동 원장 새로고침</button></div></header>
     {!ready ? <section className="si-gate" aria-busy={s.busy}><span className="si-gate-icon" aria-hidden="true">↻</span><h2>{s.phase === "denied" ? "물품 접근 권한을 확인해 주세요" : s.phase === "loading" ? "공동 재고를 확인하고 있습니다" : s.phase === "unavailable" ? "공동 재고를 불러오지 못했습니다" : "로그인 후 공동 재고를 확인합니다"}</h2><p role="status">{s.message}</p><p>계정과 프로젝트를 확인하는 동안 재고·수령인·작성 중인 내용을 화면에서 닫습니다.</p>{s.pendingRequestId ? <button className="si-primary" onClick={() => void w.retry()} disabled={s.busy}>같은 요청 결과 다시 확인</button> : <button onClick={() => void w.refresh()} disabled={s.busy}>접근·기록 다시 확인</button>}</section> : snapshot && <div className="si-desk-layout">
       <InventoryWorkspaceTabs active={d.tab} onSelect={tab => w.tab(tab)} />
       <div className="si-work-area">

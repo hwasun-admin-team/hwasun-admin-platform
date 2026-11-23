@@ -80,7 +80,8 @@ import { SupabaseRolePageAccessRepository } from "./role-page-access-repository"
 import { RolePageAccessWorkspace } from "./role-page-access-workspace";
 import type { RolePageAccessSnapshot } from "./role-page-access-types";
 import { pageFromUrl, pageUrl } from "./workspace-route";
-import { inventoryQuickScanHref, inventoryQuickScanRequested, inventoryScanLoginHref, inventoryScanLoginRequested } from "./inventory-quick-scan";
+import { inventoryAppSource, inventoryHrefFor, inventoryLauncherRequested, inventoryLoginHrefFor, inventoryLoginTarget, inventoryQuickScanHref, inventoryScanLoginRequested, inventoryWorkspaceEntry } from "./inventory-quick-scan";
+import { inventoryLauncherView, updateInventoryManifest } from "./inventory-launcher";
 import {
   departmentWorkspace,
   departmentFor,
@@ -349,7 +350,7 @@ const emailStorage = {
   removeItem: (key: string) => window.localStorage.removeItem(key),
 };
 let authEmail = readRememberedEmail(emailStorage);
-let rememberEmail = !!authEmail;
+let rememberEmail = !!authEmail || inventoryAppSource(window.location.search);
 let signupMode = tab === "계정 생성";
 let logoutFailed = false;
 let authBusy = false,
@@ -977,11 +978,19 @@ function render() {
   scheduleFocusedAccessCheck();
   dismissSignupValidation();
   const observer = requiresObserver(cloudMode, authUserId, connected, authInitializing);
-  const scanLaunch = cloudMode && tab === "구매·물품" && inventoryQuickScanRequested();
-  const chooseScanProject = !!authUserId && !connected && !loadingData && !!cloud && cloud.projects.length > 1 && !cloud.projectId;
-  if (scanLaunch && !authInitializing && (!authUserId || chooseScanProject) || requiresLoginEntry(releaseStage, cloudMode, !!authUserId, tab)) {
+  const search = window.location.search;
+  const launcher = inventoryLauncherRequested(search);
+  updateInventoryManifest(launcher);
+  if (launcher) {
+    app.classList.remove("admin-menu-open", "admin-entry-page");
+    app.innerHTML = inventoryLauncherView(!!authUserId && !logoutFailed, authInitializing || authBusy);
+    return;
+  }
+  const inventoryEntry = cloudMode && tab === "구매·물품" ? inventoryWorkspaceEntry(search) : null;
+  const chooseInventoryProject = !!authUserId && !connected && !loadingData && !!cloud && cloud.projects.length > 1 && !cloud.projectId;
+  if ((inventoryEntry && !authInitializing && (!authUserId || chooseInventoryProject)) || requiresLoginEntry(releaseStage, cloudMode, !!authUserId, tab)) {
     tab = "내 계정";
-    history.replaceState(null, "", scanLaunch ? inventoryScanLoginHref : pageUrl(window.location.href, tab));
+    history.replaceState(null, "", inventoryEntry ? inventoryLoginHrefFor(inventoryEntry, inventoryAppSource(search)) : pageUrl(window.location.href, tab));
   }
   app.classList.toggle("admin-entry-page", cloudMode && !authUserId && ["안내", "내 계정", "계정 생성"].includes(tab));
   const context = administrationContext();
@@ -1340,10 +1349,11 @@ async function reloadProject(verified?: RolePageAccessSnapshot | null) {
       authUserId = cloud.userId;
       connected = true;
       if (notice === "프로젝트 자료를 불러오는 중입니다.") notice = confirmedMembershipNotice;
-      if (tab === "내 계정" && inventoryScanLoginRequested(window.location.search)) {
-        tab = "구매·물품";
-        history.replaceState(history.state, "", inventoryQuickScanHref);
-      } else if (cloud.businessAccess && (tab === "안내" || ((tab === "내 계정" || tab === "계정 생성") && authBusy)) && canOpenPage(businessHomePages[cloud.businessAccess.role])) {
+      const inventoryTarget = tab === "내 계정" ? inventoryLoginTarget(window.location.search) : null;
+      if (inventoryTarget) {
+        tab = inventoryTarget === "launcher" ? "안내" : "구매·물품";
+        history.replaceState(history.state, "", inventoryHrefFor(inventoryTarget));
+      } else if (!inventoryLauncherRequested(window.location.search) && cloud.businessAccess && (tab === "안내" || ((tab === "내 계정" || tab === "계정 생성") && authBusy)) && canOpenPage(businessHomePages[cloud.businessAccess.role])) {
         tab = businessHomePages[cloud.businessAccess.role];
         history.replaceState(history.state, "", pageUrl(window.location.href, tab));
       }
@@ -2013,10 +2023,7 @@ function bind() {
         .querySelector<HTMLInputElement>("[name=email]")!
         .value.trim();
       authEmail = email;
-      const saved = saveRememberedEmail(emailStorage, email, rememberEmail);
-      const storageWarning = saved
-        ? ""
-        : " 이 기기의 이메일 저장 설정을 적용하지 못했습니다. 브라우저의 사이트 데이터 설정을 확인해 주세요.";
+      let storageWarning = "";
       const field = login.querySelector<HTMLInputElement>("[name=password]")!;
       authBusy = true;
       cloud.invalidate();
@@ -2041,6 +2048,9 @@ function bind() {
           authUserId = "";
         } else {
           authUserId = data.user.id;
+          if (!saveRememberedEmail(emailStorage, email, rememberEmail)) {
+            storageWarning = " 이 기기의 이메일 저장 설정을 적용하지 못했습니다. 브라우저의 사이트 데이터 설정을 확인해 주세요.";
+          }
           notice = "";
           await reload();
           if (cloud.applicationState === "unverified") loginGuidance = "verify-required";
