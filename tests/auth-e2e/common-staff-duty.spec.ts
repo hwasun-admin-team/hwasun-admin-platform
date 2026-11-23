@@ -35,3 +35,18 @@ test("outsiders cannot use the direct common duties address", async ({ page }) =
   await expect(page.getByText("현재 기관에서 승인된 내부직원 계정만 이용할 수 있습니다.")).toBeVisible();
   await expect(page.locator("#staff-duty-workspace")).toHaveCount(0);
 });
+
+test("verified director opens the personal checklist from home without reading personnel data", async ({ page }) => {
+  const service = rolePageRouteService();
+  await service.attach(page);
+  let rosterReads = 0;
+  page.on("request", request => { if (request.url().includes("/rpc/portal_staff_directory_")) rosterReads++; });
+  await loginAccessActor(page, "operator");
+  await page.goto("/");
+  const checklist = page.getByRole("link", { name: /오늘의 업무 체크리스트/ });
+  await expect(checklist).toHaveAttribute("href", `?view=${staffDutyView}&dutyView=personal`);
+  await checklist.click();
+  await expect(page).toHaveURL(new RegExp(`view=${staffDutyView}&dutyView=personal`));
+  await expect(page.getByRole("region", { name: "공통업무 통합 업무분장" })).toBeVisible();
+  expect(rosterReads).toBe(0);
+});
