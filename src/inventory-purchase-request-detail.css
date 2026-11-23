@@ -7,12 +7,12 @@
 .si-request-sheet dd { margin: .15rem 0; overflow-wrap: anywhere; }
 .si-request-sheet-scroll { max-width: 100%; overflow-x: auto; margin-bottom: 1rem; }
 .si-request-sheet table { width: 100%; min-width: 48rem; border-collapse: collapse; }
-.si-request-sheet caption { text-align: left; padding-block: .5rem; }
+.si-request-caption { margin: 0; padding-block: .5rem; }
 .si-request-sheet th, .si-request-sheet td { padding: .45rem; border: 1px solid #c8d5d1; text-align: start; }
 .si-request-sheet thead, .si-request-sheet tfoot { background: #edf4f1; }
 .si-request-print { display: none; }
+@page purchase-request { size: A4 landscape !important; margin: 12mm !important; }
 @media print {
-  @page purchase-request { size: A4 landscape; margin: 12mm; }
   body:has(> .si-request-print) > :not(.si-request-print),
   body:has(> .si-request-print) dialog { display: none !important; }
   body:has(> .si-request-print) dialog::backdrop { background: transparent; }

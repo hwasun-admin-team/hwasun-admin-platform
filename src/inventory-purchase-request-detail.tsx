@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { InventoryDialog } from "./inventory-dialog";
 import type { InventoryOrderRow } from "./inventory-orders";
@@ -11,6 +11,7 @@ function RequestSheet({ lines, request }: {
   lines: { name: string; unit: string; request: RequestLine }[];
   request: RequestLine;
 }) {
+  const captionId = useId();
   const complete = lines.length === request.lineCount;
   const total = lines.reduce((sum, line) => sum + BigInt(line.request.quantity) * BigInt(line.request.unitPrice), 0n);
   const categories = [...new Set(lines.map(line => line.request.category))];
@@ -19,7 +20,8 @@ function RequestSheet({ lines, request }: {
     <dl><div><dt>신청 구분</dt><dd>{categories.join(" · ")}</dd></div>
       <div><dt>신청번호</dt><dd>{request.id}</dd></div></dl>
     <div className="si-request-sheet-scroll" role="region" aria-label="구입신청서 품목" tabIndex={0}>
-      <table><caption>{complete ? lines.length + "개 품목" : "등록된 " + lines.length + "/" + request.lineCount + "행"} · 금액 단위 원</caption>
+      <p className="si-request-caption" id={captionId}>{complete ? lines.length + "개 품목" : "등록된 " + lines.length + "/" + request.lineCount + "행"} · 금액 단위 원</p>
+      <table aria-labelledby={captionId}>
         <thead><tr>{["연번", "품명", "단가", "수량", "예상금액", "구입처", "신청일자", "신청자", "비고"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{lines.map(({ name, unit, request: r }) => <tr key={r.lineNo}>
           <td>{r.lineNo}</td><th scope="row">{name}</th><td>{won.format(r.unitPrice)}</td><td>{won.format(r.quantity)} {unit}</td>
