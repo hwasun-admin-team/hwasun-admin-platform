@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { InventoryDialog } from "./inventory-dialog";
 
-export const inventoryTabs = ["home", "orders", "receive", "stock", "items", "scan", "history", "quarterly"] as const;
+export const inventoryTabs = ["home", "receive", "stock", "items", "scan", "history", "quarterly", "orders"] as const;
 export type InventoryTab = (typeof inventoryTabs)[number];
 export const inventoryTabNames: Record<InventoryTab, string> = {
   home: "작업 홈", orders: "발주 관리", receive: "재고 등록", stock: "재고 대장", items: "재고 현황(라벨링)",

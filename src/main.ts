@@ -199,6 +199,7 @@ let state: State = cloudMode ? emptyState() : structuredClone(seed),
   writable = !cloudMode,
   busy = false;
 const checkingMembershipNotice = "로그인한 계정의 회원 권한을 확인합니다.";
+const confirmedMembershipNotice = "현재 프로젝트의 접근 권한을 확인했습니다.";
 let pendingWorkspacePage = "";
 let previewBusinessRole: BusinessRole = roleForDashboard(tab) || "director";
 let previewStaffFocus: StaffFocus = "education";
@@ -507,7 +508,7 @@ const inventoryOperations = new SmartInventoryWorkspace(operations, {
   readEvidence: createInventoryEvidenceReader(inventoryReceiptOCR),
   readEvidenceRegion: createInventoryRegionReader(inventoryReceiptOCR),
   readEvidenceCell: (file, region, progress, signal) => inventoryReceiptOCR.recognizeCellRegion(file, region, progress, signal),
-  readEvidenceMetadata: (file, region, progress, signal) => inventoryReceiptOCR.recognizeMetadataRegion(file, region, progress, signal),
+  readEvidenceMetadata: (file, region, progress, signal, field) => inventoryReceiptOCR.recognizeMetadataRegion(file, region, progress, signal, field),
   permissions: currentPermissions,
   canUploadEvidence: () => !cloud?.accountAccess,
   uploadEvidence: async (file, operationId) => {
@@ -1238,7 +1239,7 @@ function focusFeedbackAction(
   (control ?? card).focus();
 }
 function visibleShellNotice() {
-  if (tab === "구매·물품" && notice === checkingMembershipNotice &&
+  if (tab === "구매·물품" && (notice === checkingMembershipNotice || notice === confirmedMembershipNotice) &&
       !requiresObserver(cloudMode, authUserId, connected, authInitializing)) return "";
   return notice;
 }
@@ -1338,7 +1339,7 @@ async function reloadProject(verified?: RolePageAccessSnapshot | null) {
       identity = cloud.userId;
       authUserId = cloud.userId;
       connected = true;
-      if (notice === "프로젝트 자료를 불러오는 중입니다.") notice = "현재 프로젝트의 접근 권한을 확인했습니다.";
+      if (notice === "프로젝트 자료를 불러오는 중입니다.") notice = confirmedMembershipNotice;
       if (tab === "내 계정" && inventoryScanLoginRequested(window.location.search)) {
         tab = "구매·물품";
         history.replaceState(history.state, "", inventoryQuickScanHref);

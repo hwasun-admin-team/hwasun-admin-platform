@@ -246,25 +246,17 @@
   border: 2px dashed #704b20;
   box-shadow: 0 0 0 120vmax rgb(16 28 24 / 48%);
 }
-.receipt-region-editor .rre-drawing-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .4rem;
-  margin-bottom: .5rem;
-}
-.receipt-region-editor .rre-drawing-tools [aria-pressed="true"] {
-  border-color: var(--si-green, #195c50);
-  background: var(--si-green, #195c50);
-  color: white;
-}
-.receipt-region-editor .rre-drawing-tools label {
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-}
-.receipt-region-editor .rre-drawing-tools input { width: 5rem; }
-.receipt-region-editor [data-underline="true"] {
-  background: rgb(0 115 91 / 12%);
-  border-bottom: 3px solid #075947;
-}
+
+
+.si-source-photo { min-width: 0; margin: .75rem 0; }
+.si-source-photo figcaption { font-weight: 650; overflow-wrap: anywhere; margin-bottom: .45rem; }
+.si-source-photo-stage { display: flex; justify-content: center; background: #eef2f0; border-radius: .45rem; overflow: hidden; }
+.si-source-photo-frame { position: relative; width: 100%; overflow: hidden; }
+.si-source-photo-frame > div { position: absolute; left: 0; top: 0; width: 100%; }
+.si-source-photo-frame canvas { width: 100%; height: auto; display: block; }
+.si-source-photo > button { margin-top: .4rem; }
+.si-row-source { min-width: 0; }
+.si-row-source summary { cursor: pointer; }
+.si-row-source-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.si-source-photo-stage[data-zoomed="true"] { display: block; max-height: 65vh; overflow: auto; }

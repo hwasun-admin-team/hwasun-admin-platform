@@ -56,6 +56,13 @@ test("an inventory reader can inspect an order while create, amend and receive a
   const panel = page.getByRole("tabpanel", { name: "발주 관리", exact: true });
   await expect(panel.getByRole("button", { name: "발주 등록", exact: true })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "입고 검수", exact: true })).toHaveCount(0);
+  await panel.getByRole("button", { name: "주간 발주표 조회", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "발주 서식 조회", exact: true });
+  await expect(preview.getByRole("checkbox", { name: "A4 용지 발주 선택", exact: true })).toBeDisabled();
+  await preview.getByRole("button", { name: "서식 외 구입신청서", exact: true }).click();
+  await expect(preview.getByLabel("1번 품명", { exact: true })).toBeDisabled();
+  await expect(preview.getByRole("button", { name: "발주 내용 확인", exact: true })).toHaveCount(0);
+  await preview.press("Escape");
   await panel.getByRole("button", { name: "상세", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "발주 상세", exact: true });
   await expect(dialog.getByText(order.memo)).toBeVisible();
@@ -69,6 +76,7 @@ test("an inventory reader can inspect an order while create, amend and receive a
 test("closing an undelivered order preserves its terms and reason after the same product is ordered again", async ({ page }) => {
   const fixture = await mockInventoryReview(page);
   const state = fixture.data.get(projects.first)!;
+  state.operations.items[0].data.name = "종이컵";
   state.closedOrders = [];
   state.reorderIntents.push({ itemId: order.itemId, revision: 1, at: "2026-11-19T08:12:00Z", actorId: actors.a,
     status: "ordered", note: encodeInventoryOrder(order) });
@@ -88,10 +96,11 @@ test("closing an undelivered order preserves its terms and reason after the same
   await expect(panel.getByRole("button", { name: "입고 검수", exact: true })).toHaveCount(0);
   await panel.getByRole("button", { name: "발주 등록", exact: true }).click();
   const create = page.getByRole("dialog", { name: "발주 등록", exact: true });
-  await create.getByRole("combobox", { name: "물품", exact: true }).selectOption(order.itemId);
-  await create.getByLabel("거래처", { exact: true }).fill("합성 대체 공급처");
-  await create.getByLabel("발주 수량", { exact: true }).fill("7");
-  await create.getByRole("button", { name: "발주 저장", exact: true }).click();
+  await create.getByRole("checkbox", { name: "종이컵 발주 선택", exact: true }).check();
+  await create.getByLabel("종이컵 구입처", { exact: true }).fill("합성 대체 공급처");
+  await create.getByLabel("종이컵 발주 수량", { exact: true }).fill("7");
+  await create.getByRole("button", { name: "발주 내용 확인", exact: true }).click();
+  await create.getByRole("button", { name: "발주 등록 확정", exact: true }).click();
   await expect(create).toHaveCount(0);
   expect(state.operations.purchases.length).toBe(purchases);
   expect(state.closedOrders?.[0]).toMatchObject({ orderId: order.id, reason: "합성 공급 중단", receivedQuantity: 0 });

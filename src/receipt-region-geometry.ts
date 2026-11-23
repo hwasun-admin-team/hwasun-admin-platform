@@ -45,16 +45,9 @@ export function boundPoint(point: Point, limit: Bounds): Point {
   return { x: clamp(point.x, limit.left, limit.right), y: clamp(point.y, limit.top, limit.bottom) };
 }
 
-export function drawBounds(first: Point, last: Point, limit: Bounds, bandHeight?: number): Bounds {
+export function drawBounds(first: Point, last: Point, limit: Bounds): Bounds {
   const end = boundPoint(last, limit);
   const left = Math.min(first.x, end.x), right = Math.max(first.x, end.x);
-  if (bandHeight !== undefined) {
-    // Enclose the full line on a slightly tilted receipt, in either direction.
-    // A near-vertical stroke crosses text lines and cannot identify one cell.
-    const baseline = Math.max(first.y, end.y);
-    const top = Math.abs(first.y - end.y) > bandHeight ? baseline : Math.max(limit.top, Math.min(first.y, end.y) - bandHeight);
-    return { left, right, top, bottom: baseline };
-  }
   return { left, right, top: Math.min(first.y, end.y), bottom: Math.max(first.y, end.y) };
 }
 

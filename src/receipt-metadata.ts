@@ -72,3 +72,14 @@ export function extractReceiptMetadata(text: string): ReceiptMetadata {
   }
   return { date: unique(labeledDateSeen ? dates : standalone), vendor: unique(vendors) };
 }
+
+
+/** The operator explicitly selected this field. Permit one unlabeled value
+ * while applying the same date and merchant validation as the document parser. */
+export function extractSelectedReceiptMetadata(text: string, field: keyof ReceiptMetadata): ReceiptMetadata {
+  const known = extractReceiptMetadata(text)[field];
+  const lines = text.split(/\r?\n/u).map(line => line.normalize("NFKC").trim()).filter(Boolean);
+  const raw = lines.length === 1 ? lines[0] : "";
+  const value = known || (field === "date" ? readDate(raw, true) : readVendor(raw));
+  return field === "date" ? { date: value, vendor: "" } : { date: "", vendor: value };
+}

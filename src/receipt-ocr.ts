@@ -1,8 +1,8 @@
-import { extractReceiptMetadata } from "./receipt-metadata";
+import { extractReceiptMetadata, extractSelectedReceiptMetadata, type ReceiptMetadata } from "./receipt-metadata";
 import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
 import { numberedReceiptTitleRegions, preservesTitleAnchors, receiptDescriptionWords } from "./receipt-layout-table";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptLayoutToken, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
-import { deskewReceiptPhoto, normalizeReceiptPhoto } from "./receipt-image-perspective";
+import { deskewReceiptPhoto, normalizeReceiptPhoto, receiptPaperPerspective } from "./receipt-image-perspective";
 import { parseReceiptText, receiptTextLimit } from "./receipt-parser";
 import { parseInventoryEvidenceText, posReviewWarning } from "./inventory-evidence-parser";
 import {
@@ -271,7 +271,8 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
     const pages = await this.readPages(file, { ...region }, onProgress, signal, "cell");
     return pages[0].text.trim();
   }
-  async recognizeMetadataRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal) {
+  async recognizeMetadataRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal, field?: keyof ReceiptMetadata) {
+    if (field) return extractSelectedReceiptMetadata(await this.recognizeCellRegion(file, region, onProgress, signal), field);
     const pages = await this.readPages(file, { ...region }, onProgress, signal, "metadata");
     return extractReceiptMetadata(pages[0].text);
   }
@@ -361,6 +362,8 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             await worker.rereadNumberedTitles(best.pixels, best.reading, original);
           }
           await worker.rereadDescriptions(best.pixels, best.reading);
+          best.reading.sourceFrame = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+          if (rectified && best.pixels !== canvas) best.reading.perspective = receiptPaperPerspective(rectified);
           return best.reading;
         } finally {
           canvas.width = canvas.height = 0;

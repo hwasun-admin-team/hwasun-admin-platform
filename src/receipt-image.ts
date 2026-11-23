@@ -162,11 +162,66 @@ export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, pr
   }
 }
 
+// The page preview and visible row excerpts can render together. They share a
+// decoded original but own their small canvases and individual abort signals.
+type OpenPreview = {
+  source: Promise<{ input: ReceiptInput; pages: number }>;
+  release: () => void; users: number; idle?: ReturnType<typeof setTimeout>;
+};
+const previewInputs = new WeakMap<File, OpenPreview>();
+
+function openPreview(file: File): OpenPreview {
+  const controller = new AbortController();
+  let finish!: () => void;
+  const released = new Promise<void>(resolve => { finish = resolve; });
+  const source = new Promise<{ input: ReceiptInput; pages: number }>((resolve, reject) => {
+    void withReceiptInput(file, controller.signal, (input, pages) => {
+      resolve({ input, pages });
+      return released;
+    }).catch(reject);
+  });
+  return { source, users: 0, release: () => { finish(); controller.abort(); } };
+}
+
+function acquirePreview(file: File) {
+  const shared = previewInputs.get(file) ?? openPreview(file);
+  if (!previewInputs.has(file)) {
+    previewInputs.set(file, shared);
+    void shared.source.catch(() => { if (previewInputs.get(file) === shared) previewInputs.delete(file); });
+  }
+  clearTimeout(shared.idle);
+  shared.users++;
+  return shared;
+}
+
+function releasePreview(file: File, shared: OpenPreview) {
+  if (--shared.users === 0) shared.idle = setTimeout(() => {
+    if (previewInputs.get(file) === shared) previewInputs.delete(file);
+    shared.release();
+  }, 250);
+}
+
+/** Keep the current document available while a reviewer compares several rows. */
+export function retainReceiptPreview(file: File): () => void {
+  const shared = acquirePreview(file);
+  // The visible preview handles the same parse error and provides its retry action.
+  void shared.source.catch(() => {});
+  return () => releasePreview(file, shared);
+}
+
+async function previewPage(file: File, page: number, region: Rectangle, signal: AbortSignal) {
+  const shared = acquirePreview(file);
+  try {
+    const { input, pages } = await pending(shared.source, signal);
+    const source = await receiptPage(input, page, signal);
+    return { canvas: await renderReceiptPage(source, region, true, signal, undefined, region !== wholePage), pageCount: pages };
+  } finally {
+    releasePreview(file, shared);
+  }
+}
+
 export function renderReceiptPreview(file: File, page: number, signal?: AbortSignal, region: Rectangle = wholePage): Promise<{ canvas: HTMLCanvasElement; pageCount: number }> {
-  return receiptDeadline(signal, lifetime => withReceiptInput(file, lifetime, async (input, pages) => {
-    const source = await receiptPage(input, page, lifetime);
-    return { canvas: await renderReceiptPage(source, region, true, lifetime, undefined, region !== wholePage), pageCount: pages };
-  }));
+  return receiptDeadline(signal, lifetime => previewPage(file, page, region, lifetime));
 }
 
 /** Retain every visibly non-white mark with a small safety margin. Only remove

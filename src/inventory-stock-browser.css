@@ -88,7 +88,6 @@
 .smart-inventory .si-stock-edit-help { margin: 0 0 14px; color: var(--si-muted); font-size: .85rem; }
 .smart-inventory .si-stock-list summary[draggable="true"] { cursor: grab; }
 .smart-inventory .si-stock-list summary[draggable="true"]:active { cursor: grabbing; }
-.smart-inventory .si-stock-list .is-drop-target { outline: 3px solid var(--si-green); outline-offset: -3px; background: #e0f2e6; }
 
 .smart-inventory .si-stock-metrics {
   display: grid;
@@ -136,3 +135,42 @@
   .smart-inventory .si-stock-group-actions { flex-wrap: wrap; }
   .smart-inventory .si-stock-location-summary :is(th, td) { padding: 6px; }
 }
+
+.smart-inventory .si-ledger-tabs { display: flex; gap: .2rem; margin: .4rem 0 1rem; border-bottom: 1px solid var(--si-line); }
+.smart-inventory .si-ledger-tabs button { min-height: 42px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: .5rem 1.25rem; font-size: .94rem; background: transparent; }
+.smart-inventory .si-ledger-tabs [aria-selected=true] { border-bottom-color: var(--si-green); color: var(--si-green); font-weight: 700; }
+.smart-inventory .si-stock-list { --tree-indent: clamp(.5rem,1.25vw,1.25rem); }
+.smart-inventory .si-stock-gwan > summary, .smart-inventory .si-stock-hang > summary, .smart-inventory .si-stock-leaf > h3,
+.smart-inventory .si-stock-location > summary { margin: 0; padding: .5rem .75rem; min-height: 42px; font-size: .94rem; gap: .55rem; align-items: center; }
+.smart-inventory .si-stock-gwan > summary { background: #e2efea; color: #155744; }
+.smart-inventory .si-stock-hang > summary { background: #edf2f7; color: #274e77; }
+.smart-inventory .si-stock-leaf > h3 { background: #f4f0f6; color: #654674; }
+.smart-inventory .si-stock-gwan > summary small, .smart-inventory .si-stock-hang > summary small,
+.smart-inventory .si-stock-leaf > h3 small, .smart-inventory .si-stock-location > summary small {
+  color: inherit; border: 1px solid currentColor; border-radius: .3rem; padding: .06rem .3rem; font-size: .78rem; font-weight: 650;
+}
+.smart-inventory .si-stock-gwan > .si-stock-hang, .smart-inventory .si-stock-hang > .si-stock-leaf,
+.smart-inventory .si-stock-leaf > .si-ledger-sheet-scroll, .smart-inventory .si-stock-location > .si-ledger-sheet-scroll {
+  position: relative; margin-left: var(--tree-indent); border-inline-start: 2px solid #b7cbc3;
+}
+.smart-inventory .si-stock-hang > summary::after, .smart-inventory .si-stock-leaf > h3::before {
+  content: ""; position: absolute; left: 0; width: .45rem; height: 2px; background: #8ca69b;
+}
+.smart-inventory .si-ledger-sheet-scroll { max-width: 100%; overflow-x: auto; }
+.smart-inventory .si-ledger-sheet { width: 100%; min-width: 33rem; border-collapse: collapse; font-size: .9rem; }
+.smart-inventory .si-ledger-sheet:has([data-sheet-column=productCode]) { min-width: 58rem; }
+.smart-inventory .si-ledger-sheet :is(td,th) { padding: .55rem .65rem; vertical-align: middle; text-align: start; }
+.smart-inventory .si-ledger-sheet thead { color: #39524d; background: #f8faf9; }
+.smart-inventory .si-ledger-sheet :is([data-sheet-column=amount],[data-sheet-column=unitPrice],[data-sheet-column=quantity]) { text-align: end; font-variant-numeric: tabular-nums; }
+.smart-inventory .si-ledger-sheet tbody [data-sheet-column=name] { min-width: 9rem; }
+.smart-inventory .si-ledger-sheet .si-stock-item > summary { display: flex; gap: .45rem; padding: .2rem 0; min-height: 2rem; border: 0; background: transparent; font-size: .94rem; text-align: start; }
+.smart-inventory .si-ledger-sheet .si-stock-item > summary strong { overflow-wrap: anywhere; }
+.smart-inventory .si-ledger-sheet tbody.is-selected { background: #e8f4ee; }
+.smart-inventory .si-ledger-sheet [draggable=true] { cursor: grab; }
+.smart-inventory .si-ledger-sheet tbody > tr > td > input[type=checkbox] { width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; }
+.smart-inventory .si-ledger-sheet .si-stock-detail { white-space: normal; }
+.smart-inventory .si-ledger-sheet .si-stock-detail dl { text-align: left; }
+.smart-inventory .si-ledger-sheet th small, .smart-inventory .si-stock-item-qty small { display: block; font-size: .78rem; font-weight: 500; }
+.smart-inventory .si-stock-item-qty.is-low { color: #8b400c; }
+
+.smart-inventory .si-stock-list .is-drop-target { outline: 2px dashed var(--si-green); outline-offset: -2px; background-color: #dfefe8; }

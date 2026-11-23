@@ -122,3 +122,29 @@ it("blocks catalog writes against a legacy snapshot and retries a supported bulk
   expect(await f.controller.retry()).toBe(true);
   expect(f.commandRpc.mock.calls).toEqual([[scope, requestId, original], [scope, requestId, original]]);
 });
+
+it("requires advertised corrections, the same receipt revision and current recipient access before amending an issue",async()=>{
+  const f=fixture();
+  const txId="a8000000-0000-4000-8000-000000000001", newRecipient="a5000000-0000-4000-8000-000000000001";
+  const view=snapshot();
+  const movement={id:txId,revision:1,updatedAt:"2026-11-12T08:00:00Z",updatedBy:actor,
+    data:{date:"2026-11-12",itemId,learnerId:newRecipient,kind:"issue" as const,quantity:1,reason:"합성 배부"}};
+  view.operations.movements=[movement];
+  view.transactions=[{entity:"movement",record:movement,voided:false}];
+  f.read.mockImplementation(async()=>structuredClone(view));
+  await ready(f);
+  const edit: InventoryCommand={type:"correctTransactionLine",entity:"movement",id:txId,itemId,lineIndex:null,learnerId:newRecipient,
+    expectedRevision:1,quantity:2,reason:"배부 수량 확인"};
+  expect(await f.controller.command(edit)).toBe(false);
+  view.lineCorrections=true;
+  view.permissions.recipients=false;
+  await f.controller.refresh();
+  expect(await f.controller.command(edit)).toBe(false);
+  view.permissions.recipients=true;
+  await f.controller.refresh();
+  expect(await f.controller.command({...edit,expectedRevision:2})).toBe(false);
+  expect(await f.controller.command({...edit,learnerId:null})).toBe(false);
+  expect(f.commandRpc).not.toHaveBeenCalled();
+  expect(await f.controller.command(edit)).toBe(true);
+  expect(f.commandRpc).toHaveBeenCalledTimes(1);
+});

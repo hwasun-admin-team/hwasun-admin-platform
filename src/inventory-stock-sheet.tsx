@@ -9,6 +9,7 @@ type Props = {
   row: StockItem;
   quantity: ReactNode;
   nameNote?: string;
+  nameContent?: ReactNode;
   historical?: { location: string };
 };
 
@@ -16,7 +17,7 @@ export function StockSheetHeadings({ columns }: { columns: Columns }) {
   return <>{columns.map(column => <th key={column.key} scope="col" data-sheet-column={column.key}>{column.label}</th>)}</>;
 }
 
-export function StockSheetCells({ columns, row, quantity, nameNote, historical }: Props) {
+export function StockSheetCells({ columns, row, quantity, nameNote, nameContent, historical }: Props) {
   const { data } = row.item;
   const price = row.latestPricedPurchase;
   const missingPrice = historical ? "미기록" : "미기재";
@@ -24,7 +25,7 @@ export function StockSheetCells({ columns, row, quantity, nameNote, historical }
   const cells: Record<InventorySheetColumnKey, ReactNode> = {
     serial: row.serial ?? "미확인",
     productCode: row.productCode ?? "미확인",
-    name: <>{row.displayName}{nameNote && <small>{nameNote}</small>}</>,
+    name: nameContent ?? <>{row.displayName}{nameNote && <small>{nameNote}</small>}</>,
     spec: data.spec || "—",
     quantity,
     unitPrice: priced ? <span title={price.date + " 확인 입고 단가"}>{price.unitPrice.toLocaleString("ko-KR")}원</span> : missingPrice,
@@ -33,6 +34,6 @@ export function StockSheetCells({ columns, row, quantity, nameNote, historical }
     category: categoryForSave(row.category) || "미분류",
   };
   return <>{columns.map(({ key }) => key === "name"
-    ? <th key={key} scope="row" data-sheet-column={key}>{cells[key]}</th>
+    ? <th key={key} scope="row" aria-label={row.displayName} data-sheet-column={key}>{cells[key]}</th>
     : <td key={key} data-sheet-column={key}>{cells[key]}</td>)}</>;
 }

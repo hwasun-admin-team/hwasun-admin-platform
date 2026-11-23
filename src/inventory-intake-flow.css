@@ -1,43 +1,60 @@
 .smart-inventory .si-intake-stages {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .6rem;
+  grid-template-columns: repeat(3,minmax(0,1fr));
   list-style: none;
-  margin: 0 0 1.25rem;
+  gap: .35rem;
+  margin: .7rem 0 1rem;
   padding: 0;
 }
-.smart-inventory .si-intake-stages button {
+.smart-inventory .si-intake-stages li {
   display: flex;
   align-items: center;
-  gap: .6rem;
-  width: 100%;
-  min-height: 3.8rem;
-  padding: .65rem .75rem;
-  text-align: left;
+  gap: .55rem;
+  padding: .65rem .35rem;
+  color: #52675f;
+  border-bottom: 2px solid var(--si-line);
 }
-.smart-inventory .si-intake-stages [aria-current="step"] {
-  border-color: var(--si-green);
-  background: #edf5f0;
+.smart-inventory .si-intake-stages li[aria-current=step] {
+  color: var(--si-green);
+  border-color: currentColor;
 }
 .smart-inventory .si-intake-stage-number {
-  display: grid;
-  flex: 0 0 1.5rem;
+  display: inline-grid;
   place-items: center;
-  height: 1.5rem;
-  border: 1px solid currentColor;
+  flex: none;
+  width: 1.45rem;
+  height: 1.45rem;
   border-radius: 50%;
+  background: #e7ede8;
+  font-size: .8rem;
 }
-.smart-inventory .si-intake-stages small,
-.smart-inventory .si-posting-summary small {
-  display: block;
-  margin-top: .15rem;
-  font-weight: normal;
+.smart-inventory .si-intake-stages [aria-current=step] .si-intake-stage-number {
+  color: white; background: var(--si-green);
 }
+.smart-inventory .si-intake-start { display: grid; gap: .9rem; }
+.smart-inventory .si-intake-start > button { justify-self: end; }
+.smart-inventory .si-receive .si-upload { display: grid; gap: .6rem; }
+.smart-inventory .si-intake-start .si-upload {
+  padding: clamp(1.25rem, 4vw, 3.5rem) 1rem;
+  background: #f2f7f3;
+  justify-items: center;
+  text-align: center;
+}
+.smart-inventory .si-intake-start input[type=file] { width: min(100%,22rem); }
+.smart-inventory #si-evidence-help { font-size: .84rem; color: #49675a; }
+.smart-inventory .si-evidence-manager, .smart-inventory .si-review-tools {
+  margin: .6rem 0 .85rem;
+  padding: .2rem .75rem;
+  border: 1px solid var(--si-line);
+  background: white;
+  border-radius: .5rem;
+}
+.smart-inventory .si-evidence-manager .si-evidence-queue { border: 0; padding-inline: 0; }
+.smart-inventory .si-receipt-line-source td { white-space: normal; padding: .35rem .75rem .75rem; }
+.smart-inventory .si-posting-summary small { display: block; margin-top: .15rem; font-weight: normal; }
 .smart-inventory .si-posting-summary .si-table-wrap { margin: .75rem 0; }
 .smart-inventory .si-posting-summary table { width: 100%; min-width: 35rem; }
 .smart-inventory .si-posting-summary tr > :nth-last-child(-n + 3) { text-align: right; }
-.smart-inventory .si-intake-modal-actions { margin: 1rem 0 .25rem; }
 @media (max-width: 560px) {
-  .smart-inventory .si-intake-stages { gap: .35rem; }
-  .smart-inventory .si-intake-stages button { flex-direction: column; align-items: flex-start; height: 100%; padding: .5rem; }
+  .smart-inventory .si-intake-stages li { gap: .3rem; padding: .45rem 0; font-size: .85rem; }
 }

@@ -85,3 +85,19 @@ it("pairs active and canceled transactions by entity as well as ID and detects u
   result.transactions = [{ ...correction, voided: true }, inbound];
   expect(parseInventorySnapshot(result, scope).transactions[0].voided).toBe(true);
 });
+
+it("validates correction fields and binds both purchase and movement acknowledgements to the original transaction",()=>{
+ const movement={type:"correctTransactionLine",entity:"movement",id:movementId,expectedRevision:1,lineIndex:null,itemId,learnerId,quantity:3,reason:"  합성 증빙 확인  "};
+ const purchase={type:"correctTransactionLine",entity:"purchase",id:purchaseId,expectedRevision:1,lineIndex:0,itemId,quantity:1,unitPrice:null,reason:"합성 가격 정정"};
+ for(const value of [movement,purchase]){
+  const checked=parseInventoryCommand(value);
+  expect(checked).toMatchObject({reason:value.reason.trim()});
+  const result=receipt(checked);
+  expect(parseInventoryReceipt(result,scope,requestId,checked).id).toBe(value.id);
+  expect(()=>parseInventoryReceipt({...result,id:learnerId},scope,requestId,checked)).toThrow();
+ }
+ for(const fields of [{unitPrice:-5},{lineIndex:-1},{quantity:0},{unitPrice:10000000000,quantity:1000000},{reason:"   "},{learnerId}]){
+  expect(()=>parseInventoryCommand({...purchase,...fields})).toThrow();
+ }
+ expect(()=>parseInventoryCommand({...movement,lineIndex:0})).toThrow();
+});

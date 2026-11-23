@@ -7,13 +7,13 @@ import "./receipt-cell-scan.css";
 
 export type ReceiptCellField = InventoryScanField;
 export type ReceiptCellTarget = { lineKey: string; field: ReceiptCellField };
-export type ReceiptCellMark = ReceiptCellTarget & { region: ReceiptRegion };
+export type ReceiptCellMark = ReceiptCellTarget & { region: ReceiptRegion; suggested?: boolean };
 export type ReceiptPendingCell = ReceiptCellMark & { raw: string; value: string; previous: string; previousItemId: string };
 export type ReceiptCellReader = (file: File, region: ReceiptRegion, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<string>;
 
 type Line = {
   key: string; itemId: string; name: string; spec: string; quantity: string; unitPrice: string;
-  location: string; category: string; evidence?: { lineAmount: number | null; source?: { page?: number } };
+  location: string; category: string; reviewOriginal?: Partial<Record<ReceiptCellField, string>>; evidence?: { lineAmount: number | null; source?: { page?: number } };
 };
 type Props = {
   file: File; lines: readonly Line[]; target: ReceiptCellTarget; marks: readonly ReceiptCellMark[];
@@ -122,7 +122,7 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
     marks.at(-1)?.region.page ?? 1;
   const table = tableRegions[page];
   const choosingTable = !table || (editingTable?.file === file && editingTable.page === page);
-  const newMark = !choosingTable && !activeMark && editable ? { ...target, region: startingRegion(target, marks, table) } : null;
+  const newMark = !choosingTable && !activeMark && editable ? { ...target, suggested: true, region: startingRegion(target, marks, table) } : null;
   const region = activeMark?.region ?? newMark?.region;
   const currentInvalid = invalidSelection?.file === file && invalidSelection.target === target && invalidSelection.page === page;
   const candidate = !currentInvalid ? pendingCells.find(cell => keyOf(cell) === key && cell.region.page === page) : undefined;
@@ -216,6 +216,10 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
     }
   }
   const proposed = candidate ? cellValue(target.field, candidate.value) : null;
+  const initialValue = row.reviewOriginal?.[target.field];
+  const comparisonKey = (value: string) => cellValue(target.field, value.normalize("NFKC").replace(/\s+/gu, " ").trim());
+  const initialKey = initialValue ? comparisonKey(initialValue) : null;
+  const readKey = candidate?.raw ? comparisonKey(candidate.raw) : null;
   const stale = !!candidate && candidateIsStale(candidate, row);
   const unlinkName = !!row.itemId && target.field === "name" && proposed !== null && proposed !== row.name;
   function apply() {
@@ -279,8 +283,14 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
         </select>
       </label>
     </div>
+    <div className="rcs-row-buttons" role="group" aria-label={(rowIndex + 1) + "번 재판독할 항목"}>
+      {fields.slice(0, 5).map(field => <button key={field} type="button" aria-pressed={target.field === field}
+        disabled={disabled || !canEdit(row, field)} onClick={() => onTargetChange({ lineKey: row.key, field })}>
+        {inventorySheetLabels[field]} 영역
+      </button>)}
+    </div>
     <ReceiptRegionEditor file={file} initialPage={page} limitRegion={table} limitForPage={next => tableRegions[next]}
-      underline disabled={!editable || reading} cell={{
+      disabled={!editable || reading} cell={{
       key, label, annotations, activation: target,
       onActivate: nextKey => {
         const mark = editableMark(nextKey);
@@ -288,7 +298,7 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
       },
       onRegionChange: (nextKey, nextRegion) => {
         const mark = editableMark(nextKey);
-        if (mark) onMarkChange({ ...mark, region: nextRegion });
+        if (mark) onMarkChange({ lineKey: mark.lineKey, field: mark.field, region: nextRegion });
       },
       onSelectionInvalid: () => {
         cancel(); setInvalidSelection({ file, target, page }); setMessage("");
@@ -303,6 +313,9 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
       <div className="rcs-compare">
         <ReceiptRegionExcerpt file={file} region={candidate.region} />
         <div className="rcs-compare-value">
+          <p aria-label="자동 추출값 대조"><strong>{initialKey === null ? "자동 추출값 미확인" : readKey === null ? "영역 판독값 미확인" :
+            initialKey === readKey ? "자동 추출값과 일치" : "자동 추출값과 다름"}</strong>
+            {initialValue && <> · 최초 {initialValue}</>}{candidate.raw && <> · 재판독 {candidate.raw}</>}</p>
           <p>현재 검수표 · {presentValue || "미입력"}</p>
           <label>판독값 수정
             <input ref={previewInput} value={candidate.value} disabled={!editable || reading} autoComplete="off"

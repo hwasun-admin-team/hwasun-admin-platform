@@ -1,3 +1,4 @@
+import { officeChecklistItems, officeChecklistMatches } from "./inventory-office-checklist";
 import { inventoryPackageName, inventoryPackSpecKey } from "./inventory-package-name";
 import type { InventoryClosedOrder, InventoryCommand, InventorySnapshot, InventoryTransaction } from "./smart-inventory-types";
 
@@ -9,9 +10,22 @@ const closureMarker = "HEDU-POX1 ";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const validDay = (s: string) => /^\d{4}-\d\d-\d\d$/u.test(s) && Number.isFinite(Date.parse(s)) && new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s;
 
+export const purchaseRequestCategories = ["소모성물품", "사무용품", "비품", "기타"] as const;
+export type PurchaseRequestCategory = typeof purchaseRequestCategories[number];
+type DraftRequest = {
+  id: string; category: PurchaseRequestCategory; requestedOn: string; requester: string; unitPrice: number; remarks: string;
+  lineNo?: number; lineCount?: number;
+};
+export type InventoryPurchaseRequest = DraftRequest & { lineNo: number; lineCount: number; quantity: number; vendor: string };
+export type PurchaseOrderDraftLine = {
+  orderId: string; itemId: string; revision: number; vendor: string; quantity: number;
+  orderedOn?: string; dueOn?: string; memo?: string; checklistNo?: number; request?: DraftRequest;
+};
+export type PurchaseBatchResult = { savedIds: string[]; error?: string; uncertainIds?: string[] };
+
 export type InventoryOrder = {
   id: string; itemId: string; vendor: string; quantity: number; orderedOn: string; dueOn: string; memo: string;
-  itemName?: string; spec?: string; unit?: string;
+  itemName?: string; spec?: string; unit?: string; checklistNo?: number; request?: InventoryPurchaseRequest;
 };
 export type InventoryOrderRow = {
   order: InventoryOrder; itemName: string; spec: string; unit: string; active: boolean; current: boolean; received: number; remaining: number;
@@ -27,8 +41,21 @@ export function orderReference(order: InventoryOrder) {
   return "PO-" + order.orderedOn.replaceAll("-", "") + "-" + order.id.slice(0, 8).toUpperCase();
 }
 
+function validRequest(request: InventoryPurchaseRequest): boolean {
+  return !!request && uuid.test(request.id) && purchaseRequestCategories.includes(request.category) &&
+    validDay(request.requestedOn) && typeof request.requester === "string" && !!request.requester.trim() && request.requester.length <= 100 &&
+    Number.isSafeInteger(request.unitPrice) && request.unitPrice >= 0 &&
+    typeof request.remarks === "string" && request.remarks.length <= 500 &&
+    Number.isSafeInteger(request.lineNo) && request.lineNo >= 1 && Number.isSafeInteger(request.lineCount) && request.lineCount >= request.lineNo &&
+    Number.isSafeInteger(request.quantity) && request.quantity > 0 && request.quantity <= 1_000_000 &&
+    Number.isSafeInteger(request.unitPrice * request.quantity) &&
+    typeof request.vendor === "string" && !!request.vendor.trim() && request.vendor.length <= 200;
+}
+
 function validOrder(order: InventoryOrder): boolean {
-  return uuid.test(order.id) && uuid.test(order.itemId) && typeof order.vendor === "string" &&
+  return (order.request === undefined || validRequest(order.request)) &&
+    (order.checklistNo === undefined || Number.isSafeInteger(order.checklistNo) && order.checklistNo >= 1) &&
+    uuid.test(order.id) && uuid.test(order.itemId) && typeof order.vendor === "string" &&
     !!order.vendor.trim() && order.vendor.length <= 200 && Number.isSafeInteger(order.quantity) && order.quantity > 0 && order.quantity <= 1_000_000 &&
     validDay(order.orderedOn) && (order.dueOn === "" || validDay(order.dueOn) && order.dueOn >= order.orderedOn) &&
     typeof order.memo === "string" && order.memo.length <= 1000 &&
@@ -40,8 +67,9 @@ function validOrder(order: InventoryOrder): boolean {
 export function encodeInventoryOrder(order: InventoryOrder): string {
   if (!validOrder(order)) throw Error("물품, 거래처, 발주일, 납품 예정일과 발주 수량을 확인하세요.");
   const encoded = marker + JSON.stringify({ id: order.id, itemId: order.itemId, vendor: order.vendor, quantity: order.quantity,
-    orderedOn: order.orderedOn, dueOn: order.dueOn, memo: order.memo, itemName: order.itemName, spec: order.spec, unit: order.unit });
-  if (encoded.length > 1000) throw Error("발주 메모와 거래처명이 너무 깁니다. 내용을 줄여 주세요.");
+    orderedOn: order.orderedOn, dueOn: order.dueOn, memo: order.memo, itemName: order.itemName, spec: order.spec, unit: order.unit,
+    checklistNo: order.checklistNo, request: order.request });
+  if (encoded.length > 1000) throw Error("발주 정보가 공동 원장의 저장 길이를 초과합니다. 거래처명·비고·메모를 줄여 주세요.");
   return encoded;
 }
 
@@ -53,6 +81,67 @@ export function readInventoryOrder(note: string): InventoryOrder | null {
     const order = JSON.parse(line.slice(marker.length));
     return order && validOrder(order) ? order : null;
   } catch { return null; }
+}
+
+export function orderItemDefaults(snapshot: InventorySnapshot, itemId: string) {
+  const intent = snapshot.reorderIntents?.find(entry => entry.itemId === itemId);
+  const memo = intent && !readInventoryOrder(intent.note) && !readOrderClosureNote(intent.note) ? intent.note : "";
+  return { revision: intent?.revision ?? 0, memo };
+}
+
+// Each item has one revisioned reorder slot. Preflight the entire selection before the
+// first write; use the same UUID and observed revision when resuming an interrupted batch.
+export function preparePurchaseOrders(snapshot: InventorySnapshot, lines: PurchaseOrderDraftLine[], today: string) {
+  if (!snapshot.reorderIntents || !snapshot.itemNumbers) throw Error("발주 원장을 다시 불러오세요.");
+  if (!lines.length) throw Error("발주할 물품을 선택하세요.");
+  if (new Set(lines.map(line => line.itemId)).size !== lines.length || new Set(lines.map(line => line.orderId)).size !== lines.length)
+    throw Error("같은 물품은 한 줄에 수량을 합쳐 입력하세요.");
+  const rows = inventoryOrderRows(snapshot);
+  const existing = new Map(rows.map(row => [row.order.id, row.order]));
+  const openItems = new Set(rows.filter(row => row.current && row.remaining > 0).map(row => row.order.itemId));
+  const items = new Map(snapshot.operations.items.map(item => [item.id, item]));
+  const intents = new Map(snapshot.reorderIntents.map(intent => [intent.itemId, intent]));
+  const groupIds = new Set(lines.flatMap(line => line.request ? [line.request.id] : []));
+  const groups = new Map<string, { first: InventoryPurchaseRequest; numbers: Set<number>; total: number }>();
+  function checkRequest(request: InventoryPurchaseRequest) {
+    const group = groups.get(request.id) ?? { first: request, numbers: new Set<number>(), total: 0 };
+    const first = group.first;
+    if (first.requester !== request.requester || first.category !== request.category ||
+        first.requestedOn !== request.requestedOn || first.lineCount !== request.lineCount || group.numbers.has(request.lineNo))
+      throw Error("같은 구입신청서의 신청자, 구분, 신청일자와 행 번호를 확인하세요.");
+    group.total += request.unitPrice * request.quantity;
+    if (!Number.isSafeInteger(group.total)) throw Error("구입신청서의 예상금액 합계를 확인하세요.");
+    group.numbers.add(request.lineNo); groups.set(request.id, group);
+  }
+  for (const { order } of rows) if (order.request && groupIds.has(order.request.id)) checkRequest(order.request);
+  return lines.map((line, index) => {
+    const saved = existing.get(line.orderId);
+    if (saved) {
+      if (saved.itemId !== line.itemId) throw Error("발주 번호가 다른 물품에 사용되었습니다. 원장을 다시 확인하세요.");
+      return { orderId: line.orderId, command: null };
+    }
+    const item = items.get(line.itemId);
+    if (!item?.data.active) throw Error("등록된 사용 중 물품을 선택하세요.");
+    if ((intents.get(item.id)?.revision ?? 0) !== line.revision || openItems.has(item.id))
+      throw Error(item.data.name + "의 발주 상태가 변경되었습니다. 최신 발주를 확인하세요.");
+    if (line.checklistNo !== undefined) {
+      const entry = officeChecklistItems[line.checklistNo - 1];
+      if (!entry || !officeChecklistMatches(entry, [item]).length)
+        throw Error(item.data.name + "은 선택한 주간 대장의 품목과 일치하지 않습니다. 구입신청서를 작성하세요.");
+    } else if (!line.request) throw Error("주간 대장 외 품목은 구입신청서를 작성하세요.");
+    const vendor = line.vendor.trim();
+    const request = line.request && { ...line.request, requester: line.request.requester.trim(), remarks: line.request.remarks.trim(),
+      lineNo: line.request.lineNo ?? index + 1, lineCount: line.request.lineCount ?? lines.length, quantity: line.quantity, vendor };
+    if (request) {
+      if (!validRequest(request)) throw Error("구입신청서의 구분, 신청일자, 신청자, 수량, 단가와 구입처를 확인하세요.");
+      checkRequest(request);
+    }
+    const note = encodeInventoryOrder({ id: line.orderId, itemId: line.itemId, quantity: line.quantity, vendor,
+      orderedOn: line.orderedOn ?? today, dueOn: line.dueOn ?? "", memo: line.memo?.trim() ?? "",
+      itemName: item.data.name, spec: item.data.spec, unit: item.data.unit, checklistNo: line.checklistNo, request });
+    return { orderId: line.orderId, command: { type: "saveReorderIntent", status: "ordered", id: item.id,
+      expectedRevision: line.revision, note } as const };
+  });
 }
 
 // A receipt slot has one purchase ID for every operator. The existing create-only
