@@ -189,13 +189,19 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
     return { entity: "movement", record: record(transaction.record, "movement"), voided: transaction.voided };
   });
   unique(transactions.map(transaction => `${transaction.entity}:${transaction.record.id}`));
+  // An active record must match exactly one transaction of the same entity.
+  const unmatched = {
+    purchase: new Map(operations.purchases.map(purchase => [purchase.id, purchase])),
+    movement: new Map(operations.movements.map(movement => [movement.id, movement])),
+  };
   for (const transaction of transactions) {
-    const rows = transaction.entity === "purchase" ? operations.purchases : operations.movements;
-    const current = rows.find(record => record.id === transaction.record.id);
+    const records = unmatched[transaction.entity];
+    const current = records.get(transaction.record.id);
     if (transaction.voided ? !!current : !current || stableInventoryJSON(current) !== stableInventoryJSON(transaction.record)) fail("취소 상태와 현재 물품 원장이 일치하지 않습니다.");
+    records.delete(transaction.record.id);
   }
-  for (const purchase of operations.purchases) if (!transactions.some(t => t.entity === "purchase" && t.record.id === purchase.id && !t.voided)) fail("입고 상태 정보가 없는 응답입니다.");
-  for (const movement of operations.movements) if (!transactions.some(t => t.entity === "movement" && t.record.id === movement.id && !t.voided)) fail("배부 상태 정보가 없는 응답입니다.");
+  if (unmatched.purchase.size) fail("입고 상태 정보가 없는 응답입니다.");
+  if (unmatched.movement.size) fail("배부 상태 정보가 없는 응답입니다.");
   const events = array(row.events, 100000).map((value): InventoryAuditEvent => {
     const event = exact(value, ["requestId", "entity", "id", "revision", "action", "actorId", "at", "reason"]);
     if (!["item", "purchase", "movement", "recipient"].includes(String(event.entity)) || !integer(event.revision, 1, 1000000) || !text(event.action, 80, true) || !stamp(event.at) || !text(event.reason, 1000)) fail();

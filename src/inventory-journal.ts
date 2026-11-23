@@ -2,6 +2,27 @@ import { linkedOrderForPurchase, orderReference } from "./inventory-orders";
 import { inventoryPackageName } from "./inventory-package-name";
 import type { InventorySnapshot } from "./smart-inventory-types";
 
+export const journalKinds = { purchase: "입고", issue: "배부·대여", return: "반납", adjust: "재고 정정" } as const;
+type JournalEntry = ReturnType<typeof inventoryJournal>[number];
+export type JournalPeriod = "all" | "fortnight" | "month" | "custom";
+export type JournalDates = { from: string; to: string };
+
+export function journalDates(period: JournalPeriod, today: string, custom: JournalDates): JournalDates {
+  if (period === "custom") return custom;
+  if (period === "all") return { from: "", to: "" };
+  const day = new Date(today + "T00:00:00Z");
+  if (period === "month") {
+    day.setUTCMonth(day.getUTCMonth() + 1, 0);
+    return { from: today.slice(0, 8) + "01", to: day.toISOString().slice(0, 10) };
+  }
+  day.setUTCDate(day.getUTCDate() - 13);
+  return { from: day.toISOString().slice(0, 10), to: today };
+}
+
+function productTerms(products: { name: string; spec: string; code: string }[]) {
+  return products.flatMap(item => [item.name, item.spec, item.code]).join(" ");
+}
+
 export function inventoryJournal(snapshot: InventorySnapshot, readRecipients = snapshot.permissions.recipients) {
   const items = new Map(snapshot.operations.items.map(item => [item.id, item.data]));
   const codes = new Map(snapshot.itemNumbers?.map(number => [number.itemId, number.productCode]));
@@ -23,8 +44,48 @@ export function inventoryJournal(snapshot: InventorySnapshot, readRecipients = s
       : transaction.record.data.learnerId ? recipients.get(transaction.record.data.learnerId) || "수령인 확인 범위 밖" : "공용 재고 처리";
     const reference = transaction.entity === "purchase" ? transaction.record.data.reference : transaction.record.data.reason;
     const kind = transaction.entity === "purchase" ? "purchase" : transaction.record.data.kind;
-    return { key: transaction.entity + ":" + record.id, transaction, kind, party, reference, purchaseOrder, products,
-      search: [party, reference, purchaseOrder, record.data.date, ...products.flatMap(item => [item.name, item.spec, item.code])].join(" ").toLocaleLowerCase("ko-KR") } as const;
+    const documentTerms = [party, reference, purchaseOrder, record.data.date].join(" ").toLocaleLowerCase("ko-KR");
+    return { key: transaction.entity + ":" + record.id, transaction, kind, party, reference, purchaseOrder, products, documentTerms,
+      search: documentTerms + " " + productTerms(products).toLocaleLowerCase("ko-KR") } as const;
   }).sort((a, b) => b.transaction.record.data.date.localeCompare(a.transaction.record.data.date)
     || b.transaction.record.updatedAt.localeCompare(a.transaction.record.updatedAt) || a.key.localeCompare(b.key));
+}
+
+export function filterInventoryJournal(journal: JournalEntry[], filters: JournalDates & {
+  kind: string; search: string; confirmedOnly: boolean; itemId: string | null;
+}): JournalEntry[] {
+  const query = filters.search.trim().toLocaleLowerCase("ko-KR");
+  const result: JournalEntry[] = [];
+  for (const entry of journal) {
+    const { voided, record } = entry.transaction;
+    if ((filters.from && record.data.date < filters.from) || (filters.to && record.data.date > filters.to)) continue;
+    if (filters.confirmedOnly && voided) continue;
+    if (filters.kind === "voided" ? !voided : filters.kind !== "all" && entry.kind !== filters.kind) continue;
+    if (!entry.search.includes(query)) continue;
+    if (filters.itemId === null) {
+      result.push(entry);
+      continue;
+    }
+    const products = entry.products.filter(product => product.itemId === filters.itemId);
+    if (products.length && (!query || (entry.documentTerms + " " + productTerms(products).toLocaleLowerCase("ko-KR")).includes(query))) {
+      result.push({ ...entry, products });
+    }
+  }
+  return result;
+}
+
+export function journalCsvRows(entries: JournalEntry[]) {
+  const rows: (string | number | null)[][] = [[
+    "처리일", "구분", "전표 상태", "전표번호", "버전", "고유번호", "물품명", "규격", "수량", "단위", "단가", "금액", "거래처·수령인", "증빙번호·사유", "발주번호",
+  ]];
+  for (const entry of entries) {
+    const { transaction } = entry;
+    for (const product of entry.products) {
+      const amount = product.price === null ? null : (BigInt(product.quantity) * BigInt(product.price)).toString();
+      rows.push([transaction.record.data.date, journalKinds[entry.kind], transaction.voided ? "취소됨" : "확정",
+        transaction.record.id, transaction.record.revision, product.code, product.name, product.spec, product.quantity,
+        product.unit, product.price, amount, entry.party, entry.reference, entry.purchaseOrder]);
+    }
+  }
+  return rows;
 }

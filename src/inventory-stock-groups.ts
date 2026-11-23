@@ -62,6 +62,19 @@ export function stockCategoryTree(items: StockItem[], savedPaths: string[]) {
   return roots;
 }
 
+/** Walk the same group order as the browser, including collapsed groups. */
+export function categoryRowsInDisplayOrder(tree: Map<string, CategoryNode>): StockItem[] {
+  const rows: StockItem[] = [];
+  function visit(groups: Map<string, CategoryNode>) {
+    for (const [, group] of sortGroups(groups)) {
+      for (const row of group.items) rows.push(row);
+      if (group.children.size) visit(group.children);
+    }
+  }
+  visit(tree);
+  return rows;
+}
+
 export function stockLocationGroups(items: StockItem[], savedLocations: string[]) {
   const result = new Map<string, StockItem[]>(savedLocations.map(name => [name, []]));
   for (const row of items) {
