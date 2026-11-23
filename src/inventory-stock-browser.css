@@ -20,9 +20,8 @@
 .smart-inventory .si-stock-list summary:focus-visible { outline: 3px solid #ae7e14; outline-offset: -3px; }
 .smart-inventory .si-stock-gwan > summary { background: #e7f1eb; padding: 12px 16px; color: #1b5946; }
 .smart-inventory .si-stock-hang > summary { background: #f4f7f3; padding: 10px 16px 10px 30px; }
-.smart-inventory .si-stock-gwan > summary > span, .smart-inventory .si-stock-hang > summary > span { margin-left: auto; font-size: .78rem; }
-.smart-inventory .si-stock-gwan > summary > small, .smart-inventory .si-stock-hang > summary > small, .smart-inventory .si-stock-leaf > h3 small { color: var(--si-muted); font-size: .72rem; font-weight: 500; }
-.smart-inventory .si-stock-leaf > h3 { margin: 0; padding: 8px 16px 6px 42px; display: flex; align-items: baseline; gap: 8px; font-size: .8rem; color: #406355; background: #fafbf8; }
+.smart-inventory :is(.si-stock-gwan, .si-stock-hang, .si-stock-leaf) > summary > span { margin-left: auto; font-size: .78rem; white-space: nowrap; }
+.smart-inventory .si-stock-gwan > summary > small, .smart-inventory .si-stock-hang > summary > small, .smart-inventory .si-stock-leaf > summary small { color: var(--si-muted); font-size: .72rem; font-weight: 500; }
 .smart-inventory .si-stock-item > summary, .smart-inventory .si-stock-list-head { display: grid; grid-template-columns: 8px minmax(0, 1fr) minmax(90px, .5fr) minmax(70px, .35fr); gap: 10px; align-items: center; padding: 12px 16px; }
 .smart-inventory .si-stock-item > summary { border-top: 1px solid #e4ece6; font-size: .9rem; }
 .smart-inventory .si-stock-item > summary:hover { background: #f4f9f4; }
@@ -55,7 +54,6 @@
   .smart-inventory .si-stock-detail dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .smart-inventory .si-stock-gwan > summary { padding-left: 12px; }
   .smart-inventory .si-stock-hang > summary { padding-left: 20px; }
-  .smart-inventory .si-stock-leaf > h3 { padding-left: 28px; }
 }
 
 .smart-inventory .si-stock-group-actions { display: flex; gap: 6px; margin-left: auto; }
@@ -81,7 +79,6 @@
 .smart-inventory .si-stock-select input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; }
 .smart-inventory .is-selectable > .si-stock-item > summary { padding-left: 40px; }
 .smart-inventory .si-stock-row.is-selected > .si-stock-item > summary { background: #e6f3ea; }
-.smart-inventory .si-stock-leaf > h3 { align-items: center; }
 @media (max-width:720px) {
   .smart-inventory .si-stock-group-actions { gap: 4px; }
   .smart-inventory .si-stock-views button { padding: 4px 8px; }
@@ -144,20 +141,20 @@
 .smart-inventory .si-ledger-tabs button { min-height: 42px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: .5rem 1.25rem; font-size: .94rem; background: transparent; }
 .smart-inventory .si-ledger-tabs [aria-selected=true] { border-bottom-color: var(--si-green); color: var(--si-green); font-weight: 700; }
 .smart-inventory .si-stock-list { --tree-indent: clamp(.5rem,1.25vw,1.25rem); }
-.smart-inventory .si-stock-gwan > summary, .smart-inventory .si-stock-hang > summary, .smart-inventory .si-stock-leaf > h3,
+.smart-inventory .si-stock-gwan > summary, .smart-inventory .si-stock-hang > summary, .smart-inventory .si-stock-leaf > summary,
 .smart-inventory .si-stock-location > summary { margin: 0; padding: .5rem .75rem; min-height: 42px; font-size: .94rem; gap: .55rem; align-items: center; }
 .smart-inventory .si-stock-gwan > summary { background: #e2efea; color: #155744; }
 .smart-inventory .si-stock-hang > summary { background: #edf2f7; color: #274e77; }
-.smart-inventory .si-stock-leaf > h3 { background: #f4f0f6; color: #654674; }
+.smart-inventory .si-stock-leaf > summary { background: #f4f0f6; color: #654674; }
 .smart-inventory .si-stock-gwan > summary small, .smart-inventory .si-stock-hang > summary small,
-.smart-inventory .si-stock-leaf > h3 small, .smart-inventory .si-stock-location > summary small {
+.smart-inventory .si-stock-leaf > summary small, .smart-inventory .si-stock-location > summary small {
   color: inherit; border: 1px solid currentColor; border-radius: .3rem; padding: .06rem .3rem; font-size: .78rem; font-weight: 650;
 }
 .smart-inventory .si-stock-gwan > .si-stock-hang, .smart-inventory .si-stock-hang > .si-stock-leaf,
 .smart-inventory .si-stock-leaf > .si-ledger-sheet-scroll, .smart-inventory .si-stock-location > .si-ledger-sheet-scroll {
   position: relative; margin-left: var(--tree-indent); border-inline-start: 2px solid #b7cbc3;
 }
-.smart-inventory .si-stock-hang > summary::after, .smart-inventory .si-stock-leaf > h3::before {
+.smart-inventory .si-stock-hang > summary::after, .smart-inventory .si-stock-leaf > summary::after {
   content: ""; position: absolute; left: 0; width: .45rem; height: 2px; background: #8ca69b;
 }
 .smart-inventory .si-ledger-sheet-scroll { max-width: 100%; overflow-x: auto; }

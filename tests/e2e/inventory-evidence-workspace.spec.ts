@@ -256,7 +256,7 @@ test("cancel and scope revocation discard late reader results and private queued
   await page.locator("#oi-run-ocr").click(); await expect.poll(() => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.releases.length)).toBe(1);
   await page.evaluate(otherProject => { const h = (window as unknown as EvidenceWindow).evidenceHarness; h.scope = { userId: h.scope!.userId, projectId: otherProject }; h.workspace.refreshPermissions(); h.releases.shift()?.(); }, otherProject);
   await page.locator("#si-tab-receive").click();
-  await expect(page.locator("#oi-receipt-file")).toBeVisible();
+  await expect(page.getByRole("button", { name: "문서 파일 선택", exact: true })).toBeVisible();
   await expect(bodyField(page, "물품명")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.workspace.ui.documents)).toEqual([]);
   await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");

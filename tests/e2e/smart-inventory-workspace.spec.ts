@@ -104,7 +104,7 @@ test("smart snapshot renders independently of the legacy port, with keyboard tab
   await setup(page);
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tablist", { name: "물품 업무", exact: true }).getByRole("tab")).toHaveText([
-    "작업 홈", "재고 등록", "재고 대장", "재고 현황(라벨링)", "QR 배부", "최근 입출고", "분기별 재고파악", "발주 관리",
+    "작업 홈", "재고 등록", "재고대장(현황)", "재고 인쇄(라벨링)", "QR 배부", "최근 입출고", "분기별 재고파악", "발주 관리",
   ]);
   await page.locator("#si-tab-items").click();
   await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
@@ -127,7 +127,7 @@ test("the workbench opens each named task and labels remain reachable from the s
   const home = page.getByRole("tab", { name: "작업 홈", exact: true });
   await expect(home).toHaveAttribute("aria-selected", "true");
   const actions = page.getByRole("region", { name: "빠른 작업" });
-  const shortcuts = ["재고 등록", "QR 배부", "재고 현황(라벨링)", "분기별 재고파악"];
+  const shortcuts = ["재고 등록", "QR 배부", "재고 인쇄(라벨링)", "분기별 재고파악"];
   await expect(actions.getByRole("button").locator("strong")).toHaveText(shortcuts);
   const changes = page.getByRole("region", { name: "최근 변화" });
   await expect(changes.getByRole("region", { name: "입고 요약" })).toContainText("SYNTHETIC_용지");
@@ -138,10 +138,10 @@ test("the workbench opens each named task and labels remain reachable from the s
     await expect(page.getByRole("tab", { name, exact: true })).toHaveAttribute("aria-selected", "true");
     await home.click();
   }
-  await page.getByRole("tab", { name: "재고 대장", exact: true }).click();
+  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
   await expect(page.getByRole("tab", { name: "조회", exact: true })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("tab", { name: "재고 현황(라벨링)", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "재고 현황(라벨링)", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("checkbox", { name: "SYNTHETIC_용지 라벨 선택" })).not.toBeChecked();
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
 });
@@ -149,7 +149,7 @@ test("the workbench opens each named task and labels remain reachable from the s
 test("reviewed intake waits for atomic acknowledgement and keeps committed labels when PDF fails", async ({ page }) => {
   await setup(page);
   await page.locator("#si-tab-receive").click();
-  await expect(page.locator("#oi-receipt-file")).toBeVisible();
+  await expect(page.getByRole("button", { name: "문서 파일 선택", exact: true })).toBeVisible();
   await expect(page.locator("#oi-purchase-form")).toHaveCount(0);
   await pasteInventoryEvidence(page, "분류,물품명,규격,수량,취득일,단위,단가\n사무용품,SYNTHETIC_가위,20cm,3,2026-11-12,개,\n소모품,SYNTHETIC_테이프,10mm,2,2026-11-12,개,500");
 
@@ -249,7 +249,7 @@ test("private OCR draft hides during same-scope recheck, restores, then purges o
   await expect(page.locator("#si-panel-receive")).toContainText("SYNTHETIC_PRIVATE_RECEIPT.png");
   await page.evaluate(() => { const h = (window as unknown as HarnessWindow).inventoryHarness; h.scope = { ...h.scope!, projectId: "a1000000-0000-4000-8000-000000000002" }; h.workspace.refreshPermissions(); });
   await page.locator("#si-tab-receive").click();
-  await expect(page.locator("#oi-receipt-file")).toBeVisible();
+  await expect(page.getByRole("button", { name: "문서 파일 선택", exact: true })).toBeVisible();
   await expect(page.getByLabel("물품명", { exact: true })).toHaveCount(0);
   expect(await page.locator("body").innerText()).not.toContain("SYNTHETIC_PRIVATE");
 });
@@ -386,7 +386,7 @@ test("a refresh racing recipient resolution invites a rescan without an extra di
 
 test("restocking a saved item keeps the original item and never writes until confirmed", async ({ page }) => {
   await setup(page);
-  await page.getByRole("tab", { name: "재고 대장", exact: true }).click();
+  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
   const openItem = async () => {
     await page.getByRole("tab", { name: "수정", exact: true }).click();
     await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
@@ -502,7 +502,7 @@ test("restocking reuses a blank line in a draft with only its receipt date and v
 
 test("linked names are edited only after explicitly unlinking from the existing inventory item", async ({ page }) => {
   await setup(page);
-  await page.getByRole("tab", { name: "재고 대장", exact: true }).click();
+  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
   await page.getByRole("tab", { name: "수정", exact: true }).click();
   await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
   await page.getByRole("button", { name: "이 물품 재입고", exact: true }).click();
