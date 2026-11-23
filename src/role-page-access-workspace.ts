@@ -2,6 +2,7 @@ import { catalog, groupForPage, type AdministrationScreen } from "./administrati
 import { rolePageMandatoryPages } from "./role-page-access-model";
 import { rolePageRoleLabels, rolePageRoles, type RolePageAccessPort, type RolePageAccessRole, type RolePageAccessSnapshot } from "./role-page-access-types";
 import { PersonalPageAccess } from "./personal-page-access";
+import { staffDutyView } from "./staff-duty-access";
 import { permissionPageSections, escapePageText as esc } from "./role-page-groups";
 import "./account-access-workspace.css";
 import "./role-page-catalog.css";
@@ -171,6 +172,8 @@ export class RolePageAccessWorkspace {
     const roleName = rolePageRoleLabels[this.role];
     const options = rolePageRoles.map(role => `<option value="${role}" ${role === this.role ? "selected" : ""}>${esc(rolePageRoleLabels[role])}</option>`).join("");
     const row = (screen: AdministrationScreen, overlap: boolean) => {
+      // Pilot admission is fixed by confirmed internal membership, not a configurable page grant.
+      if (screen.view === staffDutyView) return "";
       const key = esc(screen.view);
       const mode: PageMode = blocked.has(key) ? "blocked" : exceptions.has(key) ? "all" : selected.has(key) ? "limited" : "individual";
       const group = groupForPage(screen.page)?.label || "";

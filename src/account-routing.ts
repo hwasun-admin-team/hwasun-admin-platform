@@ -1,3 +1,4 @@
+import { staffDutyPage } from "./staff-duty-access";
 import type { AccessCategory, AccessPermissions, AccessProject } from "./account-access-types";
 import { findScreen, isCommonWorkGroup } from "./administration-catalog";
 
@@ -10,7 +11,7 @@ const existingCategories: Readonly<Record<string, AccessCategory>> = {
 /** Shared internal work pages, excluding inventory and foundation which have dedicated access paths. */
 export function isCommonDocumentPage(page: string): boolean {
   const screen = findScreen(page);
-  return !!screen && isCommonWorkGroup(screen.menu) && screen.view !== "operations-inventory" && screen.view !== "foundation-data";
+  return page !== staffDutyPage && !!screen && isCommonWorkGroup(screen.menu) && screen.view !== "operations-inventory" && screen.view !== "foundation-data";
 }
 
 export function categoryForPage(page: string): AccessCategory | null {
