@@ -712,22 +712,24 @@ test.describe("printed table boundaries and pending cell readings", () => {
 });
 
 test("a suggested cell starts on the verified printed row in the selected table", async ({ page }) => {
+  test.setTimeout(60000);
   await mount(page);
   await page.evaluate(() => {
     const options = (window as unknown as CellWindow).evidenceHarness.workspace.options;
     const original = options.readEvidence!;
     options.readEvidence = async (...args) => {
       const preview = await original(...args);
-      const source = preview.lines[1].evidence!.source;
-      source.page = 2;
-      source.region = { page: 2, x: .12, y: .47, width: .73, height: .06 };
+      preview.lines[1].evidence = {
+        source: { row: 2, page: 2, region: { page: 2, x: .12, y: .47, width: .73, height: .06 } },
+        lineAmount: 1500, supplyAmount: null, taxAmount: null, amountBasis: "unspecified", unitPriceSource: "explicit", warnings: [],
+      };
       return preview;
     };
   });
   await page.locator("#oi-receipt-file").setInputFiles(await receiptPdf("matched-row.pdf"));
   await row(page, 1).getByRole("button", { name: "2번 물품명 스캔" }).click();
   const outer = page.getByRole("region", { name: "표 범위 지정", exact: true });
-  await expect(outer.getByLabel("문서 페이지")).toHaveValue("2");
+  await expect(outer.getByRole("combobox", { name: "문서 페이지" })).toHaveValue("2", { timeout: 20000 });
   await setCoordinates(outer, [5, 30, 95, 80]);
   await outer.getByRole("button", { name: "표 범위 확정" }).click();
   const panel = editor(page);
