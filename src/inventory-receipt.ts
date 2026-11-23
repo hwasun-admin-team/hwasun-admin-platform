@@ -63,7 +63,7 @@ export type InventoryReceiptPreview = {
 export type InventoryReceiptIssue = {
   /** Zero-based row; null identifies a document-wide issue. */
   row: number | null;
-  field: "lines" | "date" | "vendor" | "reference" | "category" | "location" | "name" | "spec" | "unit" | "quantity" | "unitPrice";
+  field: "lines" | "date" | "expiresOn" | "vendor" | "reference" | "category" | "location" | "name" | "spec" | "unit" | "quantity" | "unitPrice";
   message: string;
 };
 

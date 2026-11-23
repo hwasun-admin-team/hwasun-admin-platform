@@ -183,13 +183,53 @@ test("a late crop after an institution switch cannot show or apply the previous 
   expect(await page.evaluate(() => (window as unknown as RegionWindow).evidenceHarness.calls)).toEqual([]);
 });
 
+test.describe("tablet receipt picker", () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
+
+  test("album and document pickers return to the same evidence queue and cancellation leaves it empty", async ({ page }) => {
+    await mount(page);
+    const launch = page.getByRole("button", { name: "증빙 가져오기", exact: true });
+    const dialog = page.getByRole("dialog", { name: "증빙 가져오기" });
+    await launch.tap();
+    await dialog.getByRole("button", { name: "증빙 가져오기 닫기" }).tap();
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+
+    await launch.tap();
+    const [picker] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByLabel("앨범에서 선택").tap()]);
+    expect(picker.isMultiple()).toBe(true);
+    expect(await picker.element().getAttribute("capture")).toBeNull();
+    const photo = await receiptImage(page, "album.png");
+    await picker.setFiles([]);
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+    if (!(await dialog.isVisible())) await launch.tap();
+    const [album] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByLabel("앨범에서 선택").tap()]);
+    await album.setFiles([photo, await receiptImage(page, "second.png")]);
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "album.png 문서 선택" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "second.png 문서 선택" })).toBeVisible();
+    await launch.tap();
+    const [documents] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByLabel("문서 파일 선택").tap()]);
+    expect(await documents.element().getAttribute("accept")).toContain(".xlsx");
+    await documents.setFiles({ name: "statement.csv", mimeType: "text/csv", buffer: Buffer.from("물품명,수량\n사인펜,2") });
+    await expect(page.getByRole("button", { name: "statement.csv 문서 선택" })).toBeVisible();
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "review");
+  });
+});
+
 test.describe("touch camera intake", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
   test("a camera file opens in the original queue and its whole frame can be selected and resized", async ({ page }) => {
     await mount(page);
-    await expect(page.locator("#oi-receipt-file")).toBeVisible();
-    await page.locator("#oi-receipt-file").setInputFiles(await receiptImage(page, "camera-capture"));
+    const launch = page.getByRole("button", { name: "증빙 가져오기", exact: true });
+    await expect(page.locator("#oi-receipt-file")).toBeHidden();
+    await launch.tap();
+    const dialog = page.getByRole("dialog", { name: "증빙 가져오기" });
+    const [camera] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByLabel("사진 촬영").tap()]);
+    expect(camera.isMultiple()).toBe(false);
+    expect(await camera.element().getAttribute("capture")).toBe("environment");
+    await camera.setFiles(await receiptImage(page, "camera-capture"));
+    await expect(dialog).toHaveCount(0);
     await openEvidenceFileManager(page);
     await expect(page.getByRole("button", { name: "camera-capture.png 문서 선택" })).toBeVisible();
 

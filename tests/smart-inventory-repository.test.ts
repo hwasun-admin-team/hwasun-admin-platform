@@ -20,7 +20,7 @@ function fixture() {
 
 it("verifies actor before and after scoped RPCs and accepts only their complete contracts", async () => {
   const f = fixture(); expect(await f.repository.read(scope)).toEqual({ ...snapshot(), labels: [], inspections: [] }); expect(f.getUser).toHaveBeenCalledTimes(2);
-  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true });
+  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true });
   expect(await f.repository.command(scope, requestId, command())).toEqual(receipt());
   expect(await f.repository.resolve(scope, "item", itemId)).toEqual(itemResolution());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_resolve_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_kind: "item", p_value: itemId });
@@ -86,10 +86,12 @@ it("uses the old read only when the catalog overload is missing and binds catalo
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   expect(await f.repository.read(scope)).not.toHaveProperty("groups");
-  expect(f.rpc).toHaveBeenNthCalledWith(2, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(3, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(4, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
+  expect(f.rpc).toHaveBeenNthCalledWith(2, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(3, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(4, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(5, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
   f.rpc.mockClear();
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
   await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });
@@ -116,4 +118,16 @@ it.each([
   await expect(f.repository.command(scope, requestId, command())).rejects.toMatchObject({
     code: expectedCode, mayHaveCommitted: false, message: expect.stringContaining(expectedText),
   });
+});
+
+it("sends dated edits only to the expiry RPC, binds the revision, and never retries an edit as an undated write", async () => {
+  const f = fixture();
+  const edit = { type: "saveStockExpiry" as const, id: itemId, expectedInventoryRevision: 8, purchaseId: null, lineIndex: null, expiresOn: null };
+  f.rpc.mockResolvedValueOnce({ data: { ...receipt(), entity: "item", revision: 9 }, error: null });
+  expect(await f.repository.command(scope, requestId, edit)).toMatchObject({ id: itemId, revision: 9 });
+  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_expiry_command_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId, p_command: edit });
+  f.rpc.mockClear();
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  await expect(f.repository.command(scope, requestId, { ...edit, expiresOn: "2027-01-01" })).rejects.toThrow();
+  expect(f.rpc).toHaveBeenCalledOnce();
 });

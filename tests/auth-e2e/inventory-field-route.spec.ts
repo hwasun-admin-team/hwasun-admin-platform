@@ -109,6 +109,7 @@ function initial(projectId: string): InventoryFieldSnapshot {
       },
     ],
     events: [],
+    stockExpiries: [],
     labels: [
       {
         id: labelId,
@@ -287,7 +288,7 @@ async function fieldService(page: Page) {
         path.endsWith("portal_inventory_read_v1")
       ) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -335,7 +336,6 @@ async function fieldService(page: Page) {
           ? ok(route, resolved(body.p_value))
           : error(route, "22023", 400);
       }
-      expect(path).toBe("/rest/v1/rpc/portal_inventory_field_command_v1");
       expect(body).toEqual({
         p_project_id: projectId,
         p_expected_actor_id: actorId,
@@ -344,6 +344,8 @@ async function fieldService(page: Page) {
       });
       const command = clone(body.p_command) as InventoryFieldCommand,
         requestId = String(body.p_request_id);
+      const datedQuickReceipt = command.type === "quickReceive" && command.lines.some(line => line.expiresOn);
+      expect(path).toBe(datedQuickReceipt ? "/rest/v1/rpc/portal_inventory_expiry_command_v1" : "/rest/v1/rpc/portal_inventory_field_command_v1");
       attempts.push({ projectId, actorId, requestId, command });
       if (!state.permissions.write) return error(route);
       const key = `${actorId}:${projectId}:${requestId}`,
@@ -496,6 +498,9 @@ async function fieldService(page: Page) {
           },
         };
         state.operations.purchases.push(record);
+        command.lines.forEach((line, lineIndex) => {
+          if (line.expiresOn) state.stockExpiries!.push({ itemId: line.itemId, purchaseId: id, lineIndex, expiresOn: line.expiresOn });
+        });
         state.transactions.push({
           entity: "purchase",
           record: clone(record),
@@ -752,6 +757,8 @@ for (const [viewport, mobile] of [
         .getByLabel("규격(미기재 가능)", { exact: true })
         .fill("합성 1호");
       await unknown.getByLabel("입고 수량", { exact: true }).fill("2");
+      await unknown.getByText("소비기한 추가", { exact: true }).click();
+      await unknown.getByLabel("소비기한(선택)", { exact: true }).fill("2026-12-20");
       await page.locator("#si-quick-date").fill("2026-11-13");
       await page.locator("#si-quick-confirm").check();
       await page.screenshot({
@@ -776,16 +783,13 @@ for (const [viewport, mobile] of [
         }),
       ).toBeEnabled();
       const first = clone(api.attempts[0]);
-      expect(first.command.type).toBe("quickReceive");
-      const lines = (
-        first.command as Extract<
-          InventoryFieldCommand,
-          { type: "quickReceive" }
-        >
-      ).lines;
+      if (first.command.type !== "quickReceive") throw new Error("Expected a quick receipt");
+      const lines = first.command.lines;
       expect(lines).toHaveLength(3);
+      expect(lines.find(line => line.code === otherUnknownCode)).not.toHaveProperty("expiresOn");
       expect(lines.find((line) => line.code === unknownCode)).toMatchObject({
         category: "주방용품",
+        expiresOn: "2026-12-20",
         quantity: 2,
         unitPrice: null,
       });
@@ -810,6 +814,7 @@ for (const [viewport, mobile] of [
       const state = api.data.get(projects.first)!;
       expect(state.operations.items).toHaveLength(4);
       expect(state.operations.purchases).toHaveLength(2);
+      expect(state.stockExpiries).toMatchObject([{ purchaseId: first.command.id, expiresOn: "2026-12-20" }]);
       expect(stock(state)).toBe(6);
       expect(
         state.labels.filter((label) => label.value === unknownCode),

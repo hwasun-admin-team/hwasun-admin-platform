@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { InventoryOptions } from "./operations-inventory";
 import type { OpsItem, OpsMovement, OpsRecord, OpsScope, OpsWorkspacePort, ReceiptOCRProgress } from "./operations-types";
@@ -9,7 +9,7 @@ import { parseInventoryCode, parseInventoryScan, findInventoryDraftCode } from "
 import { InventoryFieldPanel, QuickInventoryPanel, ProductLabelOption, initialInventoryFieldUI, emptyInventoryLabel, inspectionDate, type InventoryFieldUI, type QuickInventoryLine } from "./inventory-field-workspace";
 import { InventoryCategoryEditor } from "./inventory-category-editor";
 import { categoryForSave, compareItemRegistration, inventoryStockRows, parseInventoryCategory, type InventoryCategoryPath } from "./inventory-stock-model";
-import { stockQuantity, itemLoanBalance } from "./operations-model";
+import { stockQuantity, itemLoanBalance, opsDate } from "./operations-model";
 import { seoulToday, sortDirectoryRows, type DirectorySort } from "./directory-presentation";
 import { InventoryQrCamera } from "./inventory-qr-camera";
 import { inventoryQuickScanHref, inventoryQuickScanRequested, updateInventoryScanAddress } from "./inventory-quick-scan";
@@ -54,7 +54,7 @@ import { InventoryShortageWorkspace } from "./inventory-shortage-workspace";
 import { inventorySheetColumns, InventorySheetColumnToggle } from "./inventory-sheet-columns";
 import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
 import { InventoryQuarterlyWorkspace } from "./inventory-quarterly-workspace";
-import { IntakeSteps, ReceiptPostingSummary, receiptReviewTotal, type IntakeStage } from "./inventory-intake-flow";
+import { IntakeSteps, ReceiptExpiryDate, ReceiptPostingSummary, receiptReviewTotal, type IntakeStage } from "./inventory-intake-flow";
 
 type SmartState = {
   phase: "disconnected" | "loading" | "ready" | "denied" | "unavailable";
@@ -99,7 +99,7 @@ type ReceiptLine = {
   key: string; itemId: string; newId: string; expectedRevision: number;
   name: string; spec: string; unit: string; category: string; categorySource: string;
   kind: OpsItem["kind"]; location: string; quantity: string; unitPrice: string;
-  acquisitionDate: string; raw: string; specNotPrinted?: boolean;
+  acquisitionDate: string; expiresOn: string; raw: string; specNotPrinted?: boolean;
   nameBeforeSpecEdit?: string;
   vendorSource?: ReceiptVendorLine;
   rememberLink?: { vendor: string; itemId: string };
@@ -160,9 +160,9 @@ type UIState = {
 type ConfirmedVendorLinks = { vendor: string; codes: (string | undefined)[]; choices: { source: ReceiptVendorLine; itemId: string }[] };
 type ActionContext = { kind: "receive" | "quickReceive" | "orderReceive"; labels: InventoryLabelInput[]; vendorLinks?: ConfirmedVendorLinks } | { kind: "inspection"; itemId: string; name: string; code: string } | { kind: "label"; labelId: string } | { kind: "revokeLabel"; itemId: string } | { kind: "dispatch" } | { kind: "item" } | { kind: "movement" } | { kind: "correction" } | { kind: "catalog" } | { kind: "cancel"; scan?: boolean } | { kind: "recipient"; learnerId: string; print: boolean };
 const emptyItem = (): OpsItem => ({ name: "", spec: "", unit: "개", kind: "consumable", location: "", minimumQuantity: 0, active: true, notes: "" });
-const newLine = (): ReceiptLine => ({ key: crypto.randomUUID(), newId: crypto.randomUUID(), itemId: "", expectedRevision: 0, name: "", spec: "", unit: "개", category: "", categorySource: "missing", kind: "consumable", location: "", quantity: "", unitPrice: "", acquisitionDate: "", raw: "" });
+const newLine = (): ReceiptLine => ({ key: crypto.randomUUID(), newId: crypto.randomUUID(), itemId: "", expectedRevision: 0, name: "", spec: "", unit: "개", category: "", categorySource: "missing", kind: "consumable", location: "", quantity: "", unitPrice: "", acquisitionDate: "", expiresOn: "", raw: "" });
 const newReceive = (): ReceiveDraft => ({ id: crypto.randomUUID(), date: "", vendor: "", documentType: "manual", reference: "", notes: "", evidenceId: null, evidenceOperationId: crypto.randomUUID(), lines: [newLine()], confirmed: false, warnings: [], rawText: "" });
-const receiveHasInput = (draft: ReceiveDraft | null) => !!draft && (!!draft.date || !!draft.vendor || !!draft.reference || !!draft.notes || !!draft.rawText || draft.lines.some(line => !!line.name || !!line.spec || !!line.quantity || !!line.unitPrice || !!line.category || !!line.location));
+const receiveHasInput = (draft: ReceiveDraft | null) => !!draft && (!!draft.date || !!draft.vendor || !!draft.reference || !!draft.notes || !!draft.rawText || draft.lines.some(line => !!line.name || !!line.spec || !!line.quantity || !!line.unitPrice || !!line.category || !!line.location || !!line.expiresOn));
 const newScan = (): ScanState => ({ stage: "item", item: null, recipient: null, quantity: "1", raw: "", camera: "", cameraActive: false, done: null, doneCanceled: false });
 const initial = (): UIState => ({ tab: inventoryQuickScanRequested() ? "scan" : "home", stockEditing: false, journalItemId: null, journalPeriod: null, search: "", category: "", order: "registered", showInactive: false, intakeStage: "upload", receive: newReceive(), file: null, sheet: "", localBusy: false, progress: "", documents: [], activeDocumentId: null, readingDocumentId: null, dragActive: false, manualReceive: null, manualSheet: "", item: null, movement: null, correction: null, labels: new Set(), includeProductLabels: false, recipientSearch: "", message: "", error: false, scan: newScan(), savedLabels: [], field: initialInventoryFieldUI() });
 const fallbackState = (): SmartState => ({ phase: "disconnected", snapshot: null, busy: false, message: "로그인과 프로젝트의 물품 권한을 확인하면 공동 재고를 불러옵니다." });
@@ -441,7 +441,7 @@ export class SmartInventoryWorkspace {
     const manual = this.ui.activeDocumentId ? this.ui.manualReceive : this.ui.receive;
     const existing = manual?.lines.find(line => line.itemId === id);
     const spare = manual?.lines.find(line => !line.itemId && !line.name && !line.spec && !line.quantity && !line.unitPrice &&
-      !line.category && !line.location && !line.raw && !line.evidence && line.unit === "개" && line.kind === "consumable" &&
+      !line.category && !line.location && !line.expiresOn && !line.raw && !line.evidence && line.unit === "개" && line.kind === "consumable" &&
       (!line.acquisitionDate || line.acquisitionDate === manual.date));
     if (!existing && !spare && manual && manual.lines.length >= 100) {
       this.say("작성 중인 수기 입고가 100행입니다. 해당 입고를 먼저 마쳐 주세요.", true); return;
@@ -511,6 +511,9 @@ export class SmartInventoryWorkspace {
   }
   receiptIssues(sourceChecks = this.scannedReceiptChecks(), snapshot = this.snapshot(), exceptions = this.receiptExceptions(snapshot)) {
     const issues: InventoryReceiptIssue[] = validateInventoryReceiptPreview(this.receiptPreview());
+    this.ui.receive.lines.forEach((line, row) => {
+      if (line.expiresOn && !opsDate(line.expiresOn)) issues.push({ row, field: "expiresOn", message: "소비기한을 1900년부터 2200년 사이의 날짜로 입력하세요." });
+    });
     for (const { row, issue } of exceptions) {
       if (!issues.some(existing => existing.row === row && existing.field === issue.field))
         issues.push({ row, field: issue.field, message: issue.reason });
@@ -1143,7 +1146,7 @@ export class SmartInventoryWorkspace {
     Object.assign(draft, { date: delivery.date, vendor: target.vendor, reference: delivery.reference, linkedOrder: target });
     Object.assign(draft.lines[0], { itemId: item.id, expectedRevision: item.revision, name: inventoryPackageName(item.data.name, item.data.spec),
       spec: item.data.spec, unit: item.data.unit, kind: item.data.kind, location: item.data.location, category: delivery.category,
-      quantity: String(delivery.quantity), unitPrice: delivery.unitPrice === null ? "" : String(delivery.unitPrice) });
+      expiresOn: delivery.expiresOn || "", quantity: String(delivery.quantity), unitPrice: delivery.unitPrice === null ? "" : String(delivery.unitPrice) });
     try {
       const issues = validateInventoryReceiptPreview(this.receiptPreview(draft));
       if (issues.length) throw Error(issues[0].message);
@@ -1209,6 +1212,7 @@ export class SmartInventoryWorkspace {
         item: line.itemId ? null : { name: line.name, spec: line.spec, unit: line.unit, kind: line.kind,
           location: line.location, minimumQuantity: 0, active: true, notes: "" },
         category: line.category, quantity: whole(line.quantity), unitPrice: line.unitPrice === "" ? null : Number(line.unitPrice),
+        ...(line.expiresOn ? { expiresOn: line.expiresOn } : {}),
       })),
     };
     const projectId = snapshot.projectId;
@@ -1223,12 +1227,16 @@ export class SmartInventoryWorkspace {
     const vendorLinks = choices.length ? { vendor: d.vendor, codes: d.lines.map(line => line.evidence?.productCode), choices } : undefined;
     await this.perform(command, { kind, labels, vendorLinks });
   }
-  async saveCatalogChange(command: InventoryCatalogCommand | Extract<InventoryCommand, { type: "saveReorderIntent" }>, source: InventorySnapshot) {
-    if (["createGroup", "moveItems", "renameGroup", "moveCategoryGroup"].includes(command.type) && (this.ui.tab !== "stock" || !this.ui.stockEditing)) return false;
+  async saveCatalogChange(command: InventoryCatalogCommand | Extract<InventoryCommand, { type: "saveReorderIntent" | "saveStockExpiry" }>, source: InventorySnapshot) {
+    if (["createGroup", "moveItems", "renameGroup", "moveCategoryGroup", "saveStockExpiry"].includes(command.type) && (this.ui.tab !== "stock" || !this.ui.stockEditing)) return false;
     const scope = this.options.scope(), snapshot = this.snapshot();
     if (scope?.userId !== source.actorId || scope.projectId !== source.projectId ||
-        snapshot?.actorId !== source.actorId || snapshot.projectId !== source.projectId ||
-        (command.type === "saveReorderIntent" ? !snapshot.reorderIntents : !snapshot.groups || !snapshot.quarterlyAudits)) return false;
+        snapshot?.actorId !== source.actorId || snapshot.projectId !== source.projectId) return false;
+    if (command.type === "saveStockExpiry") {
+      if (!snapshot.stockExpiries) return false;
+    } else if (command.type === "saveReorderIntent") {
+      if (!snapshot.reorderIntents) return false;
+    } else if (!snapshot.groups || !snapshot.quarterlyAudits) return false;
     return this.perform(command, { kind: "catalog" });
   }
   async perform(command: InventoryCommand, context: ActionContext): Promise<boolean> {
@@ -1306,6 +1314,7 @@ export class SmartInventoryWorkspace {
           this.ui.message = "발주 수량을 확인했습니다. 실수령 수량을 확인하고 입고를 마치세요.";
         } else this.ui.message = this.ui.tab === "orders" ? "공동 원장에 발주를 저장했습니다." : "추가 주문 의견을 저장했습니다.";
       }
+      if (command.type === "saveStockExpiry") this.ui.message = command.expiresOn ? "소비기한을 저장했습니다." : "소비기한을 해제했습니다.";
       if (command.type === "quarterAudit") this.ui.message = "분기 검수 결과를 저장했습니다.";
       if (command.type === "moveItems") this.ui.message = command.items.length + "종의 물품을 이동했습니다.";
       if (command.type === "moveCategoryGroup") this.ui.message = "상위 분류 변경을 저장했습니다.";
@@ -1569,7 +1578,7 @@ export class SmartInventoryWorkspace {
         const item = result.kind === "item" ? result.item : null;
         const row: QuickInventoryLine = { key: crypto.randomUUID(), newId: crypto.randomUUID(), itemId: item?.id ?? "", expectedRevision: item?.revision ?? 0, code,
           labelKind: /[^\x20-\x7e]/.test(code) || code.length > 80 || /^(?:https?:|hwasun:)/i.test(code) ? "qr" : "barcode",
-          name: item?.data.name ?? "미확인 품목 · " + (code.length > 24 ? code.slice(0, 21) + "…" : code), spec: item?.data.spec ?? "", unit: item?.data.unit ?? "개", category: result.kind === "item" ? result.category || "기타" : "기타", kind: item?.data.kind ?? "consumable", location: item?.data.location ?? "", quantity: "1", unitPrice: "" };
+          name: item?.data.name ?? "미확인 품목 · " + (code.length > 24 ? code.slice(0, 21) + "…" : code), spec: item?.data.spec ?? "", unit: item?.data.unit ?? "개", category: result.kind === "item" ? result.category || "기타" : "기타", kind: item?.data.kind ?? "consumable", location: item?.data.location ?? "", quantity: "1", unitPrice: "", expiresOn: "" };
         q.lines.push(row); q.raw = ""; q.confirmed = false; q.cameraFlow = fromCamera;
         q.waitingKey = q.eachCategory ? row.key : null;
         this.say(result.kind === "item" ? "등록된 상품을 검수 목록에 연결했습니다." : "미등록 코드를 기타로 모았습니다. 확정 전 품목과 실제 수량을 확인하세요.");
@@ -1597,12 +1606,13 @@ export class SmartInventoryWorkspace {
         if (!line.name.trim() || line.name.length > 200 || !line.category.trim() || line.category.length > 80 || !line.unit.trim()) throw new Error("품명·구분·단위를 확인하세요. 미확인 품명은 표시된 임시 명칭으로 저장한 뒤 수정할 수 있습니다.");
         whole(line.quantity);
         if (line.unitPrice !== "" && (!Number.isSafeInteger(Number(line.unitPrice)) || Number(line.unitPrice) < 0 || Number(line.unitPrice) > 10000000000)) throw new Error("단가를 확인하세요. 미기재이면 비워 두세요.");
+        if (line.expiresOn && !opsDate(line.expiresOn)) throw new Error("소비기한을 1900년부터 2200년 사이의 날짜로 입력하세요.");
         parseInventoryCode(line.code, line.labelKind);
         validateInventoryLabelCode({ kind: line.labelKind, value: line.code });
       }
       this.stopCamera(false);
       const labels: InventoryLabelInput[] = q.lines.map(line => ({ projectId: snapshot.projectId, itemId: line.itemId || line.newId, category: line.category, name: line.name, spec: line.spec, quantity: whole(line.quantity), unit: line.unit, acquiredOn: q.date, location: line.location, label: { kind: line.labelKind, value: line.code } }));
-      await this.perform({ type: "quickReceive", id: q.id, date: q.date, notes: q.notes, lines: q.lines.map(line => ({ itemId: line.itemId || line.newId, expectedItemRevision: line.expectedRevision, item: line.itemId ? null : { name: line.name, spec: line.spec, unit: line.unit, kind: line.kind, location: line.location, minimumQuantity: 0, active: true, notes: "" }, category: line.category, quantity: whole(line.quantity), unitPrice: line.unitPrice === "" ? null : Number(line.unitPrice), code: line.code, kind: line.labelKind })) }, { kind: "quickReceive", labels });
+      await this.perform({ type: "quickReceive", id: q.id, date: q.date, notes: q.notes, lines: q.lines.map(line => ({ itemId: line.itemId || line.newId, expectedItemRevision: line.expectedRevision, item: line.itemId ? null : { name: line.name, spec: line.spec, unit: line.unit, kind: line.kind, location: line.location, minimumQuantity: 0, active: true, notes: "" }, category: line.category, quantity: whole(line.quantity), unitPrice: line.unitPrice === "" ? null : Number(line.unitPrice), ...(line.expiresOn ? { expiresOn: line.expiresOn } : {}), code: line.code, kind: line.labelKind })) }, { kind: "quickReceive", labels });
     } catch (error) { this.say((error as Error).message, true); }
   }
   exportCSV() {
@@ -1868,11 +1878,18 @@ function ItemEditor({ w }: { w: SmartInventoryWorkspace }) {
 }
 function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: IntakeStage }) {
   const input = useRef<HTMLInputElement>(null), depth = useRef(0);
+  const [choosingSource, setChoosingSource] = useState(false);
   const d = w.ui, blocked = !w.canPrepareEvidence();
+  function selectFiles(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    setChoosingSource(false);
+    if (files.length) w.chooseFiles(files);
+  }
   const status = { queued: "읽기 대기", reading: "읽는 중", ready: "검수 초안", error: "확인 필요", saved: "입고 완료" };
   const active = d.documents.find(row => row.id === d.activeDocumentId);
   useEffect(() => {
-    if (blocked) return;
+    if (blocked) { setChoosingSource(false); return; }
     const paste = (event: ClipboardEvent) => {
       if (!event.clipboardData || event.defaultPrevented || !w.canPrepareEvidence()) return;
       const target = event.target instanceof Element ? event.target : document.activeElement;
@@ -1899,17 +1916,31 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
   }, [w, d, blocked]);
 
   const upload = (
-    <div id="si-evidence-dropzone" role="group" aria-label="증빙 파일 끌어 놓기" aria-describedby="si-evidence-help" tabIndex={blocked ? -1 : 0} className="si-upload" data-upload-disabled={blocked} data-drag-active={d.dragActive}
-      onKeyDown={event => { if (event.target === event.currentTarget && ["Enter", " "].includes(event.key) && !blocked) { event.preventDefault(); input.current?.click(); } }}
+    <div id="si-evidence-dropzone" role="group" aria-labelledby="si-evidence-heading" aria-describedby="si-evidence-help" tabIndex={blocked ? -1 : 0} className="si-upload" data-upload-disabled={blocked} data-drag-active={d.dragActive}
+      onKeyDown={event => {
+        if (event.target !== event.currentTarget || !["Enter", " "].includes(event.key) || blocked) return;
+        event.preventDefault();
+        if (window.matchMedia("(any-pointer: coarse)").matches) setChoosingSource(true);
+        else input.current?.click();
+      }}
       onDragEnter={event => { event.preventDefault(); if (event.dataTransfer.types.includes("Files") && !blocked) { depth.current++; d.dragActive = true; w.notify(); } }}
       onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = blocked ? "none" : "copy"; }}
       onDragLeave={event => { event.preventDefault(); depth.current = Math.max(0, depth.current - 1); if (!depth.current) { d.dragActive = false; w.notify(); } }}
       onDrop={event => { event.preventDefault(); event.stopPropagation(); depth.current = 0; d.dragActive = false; const files = Array.from(event.dataTransfer.files); if (!files.length) w.say("웹 주소 대신 실제 파일을 끌어 놓아 주세요.", true); else w.chooseFiles(files); }}>
 
-      <strong>{stage === "upload" ? "영수증·거래명세서를 끌어 놓으세요" : "증빙 파일 추가"}</strong>
+      <strong id="si-evidence-heading">{stage === "upload" ? <>영수증·거래명세서<span className="si-drag-prompt">를 끌어 놓으세요</span></> : "증빙 파일 추가"}</strong>
       <span id="si-evidence-help">PDF 영수증·거래명세서, JPG·PNG 사진, Excel(.xlsx)·CSV, WebP</span>
       <input ref={input} id="oi-receipt-file" type="file" multiple aria-label="영수증·거래명세서 파일" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv,.webp"
-        disabled={blocked} onChange={e => { w.chooseFiles(Array.from(e.currentTarget.files ?? [])); e.currentTarget.value = ""; }} />
+        disabled={blocked} onChange={selectFiles} />
+      <button type="button" className="si-evidence-source-launch si-primary" aria-haspopup="dialog" disabled={blocked}
+        onClick={() => setChoosingSource(true)}>증빙 가져오기</button>
+      {choosingSource && !blocked && <InventoryDialog title="증빙 가져오기" onClose={() => setChoosingSource(false)}>
+        <div className="si-evidence-sources">
+          <label>사진 촬영<input type="file" aria-label="사진 촬영" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={selectFiles} /></label>
+          <label>앨범에서 선택<input type="file" aria-label="앨범에서 선택" accept="image/jpeg,image/png,image/webp" multiple onChange={selectFiles} /></label>
+          <label>문서 파일 선택<input type="file" aria-label="문서 파일 선택" accept=".pdf,.xlsx,.csv" multiple onChange={selectFiles} /></label>
+        </div>
+      </InventoryDialog>}
     </div>
   );
   if (stage === "upload") return upload;
@@ -2282,7 +2313,11 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
         <div><dt>규격</dt><dd>{line.spec || "미기재"}</dd></div><div><dt>보관 위치</dt><dd>{line.location || "미지정"}</dd></div>
         <div><dt>종류</dt><dd>{line.kind === "loan" ? "대여품" : "소모품"}</dd></div>
       </dl>}
-      {!line.itemId && <div className="si-line-grid">{lineField(line, "unit", "단위")}</div>}
+      {(!line.itemId || s.stockExpiries) && <div className="si-line-grid">
+        {!line.itemId && lineField(line, "unit", "단위")}
+        {s.stockExpiries && <ReceiptExpiryDate id={"si-line-" + line.key + "-expiresOn"} value={line.expiresOn}
+          onChange={value => w.change(() => { line.expiresOn = value; })} />}
+      </div>}
       <details key={line.itemId || "new"} open={(!!line.acquisitionDate && line.acquisitionDate !== r.date) || undefined}>
         <summary>{line.itemId ? "행별 취득일" : "물품 종류 · 행별 취득일"}</summary>
         <div className="si-line-grid">

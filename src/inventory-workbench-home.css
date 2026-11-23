@@ -66,6 +66,8 @@
   border: 1px solid var(--desk-line);
   border-radius: 1rem;
 }
+.si-workbench-expiries { grid-column: 1 / -1; }
+.si-workbench-badge[data-expired="true"] { background: #ffebe7; color: #8a3027; }
 .si-workbench-panel > header {
   display: flex;
   align-items: center;

@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
 import { seoulToday } from "./directory-presentation";
 import { inventoryPackageName } from "./inventory-package-name";
+import { ReceiptExpiryDate } from "./inventory-intake-flow";
 import { InventoryDialog } from "./inventory-dialog";
 import { inventoryOrderReceiptTarget, inventoryOrderRows, readInventoryOrder, validateOrderReceipt, type InventoryOrderReceiptTarget } from "./inventory-orders";
 import type { InventorySnapshot } from "./smart-inventory-types";
 
-export type OrderDelivery = { date: string; quantity: number; unitPrice: number | null; reference: string; category: string };
+export type OrderDelivery = { date: string; expiresOn?: string; quantity: number; unitPrice: number | null; reference: string; category: string };
 
 export function newOrderDeliveryFields(remaining: number, category: string) {
-  return { date: seoulToday(), quantity: String(remaining), price: "", reference: "", category, confirmed: false };
+  return { date: seoulToday(), expiresOn: "", quantity: String(remaining), price: "", reference: "", category, confirmed: false };
 }
 export type OrderDeliveryFields = ReturnType<typeof newOrderDeliveryFields>;
 
@@ -30,7 +31,7 @@ export function OrderDeliveryDialog({ snapshot, target, category, fields, onChan
     <form onSubmit={event => {
         event.preventDefault();
         if (!confirmed || busy || pending || problem) return;
-        onSubmit({ date, quantity: Number(quantity), unitPrice: price ? Number(price) : null, reference: reference.trim(), category: group.trim() });
+        onSubmit({ date, ...(fields.expiresOn ? { expiresOn: fields.expiresOn } : {}), quantity: Number(quantity), unitPrice: price ? Number(price) : null, reference: reference.trim(), category: group.trim() });
       }}>
       <fieldset disabled={busy || pending} className="si-order-form">
         <div className="si-form-grid">
@@ -40,6 +41,8 @@ export function OrderDeliveryDialog({ snapshot, target, category, fields, onChan
           <label className="si-field"><span>증빙번호</span><input maxLength={160} value={reference} onChange={e => onChange({ reference: e.target.value, confirmed: false })} /></label>
           {!category && <label className="si-field"><span>물품 구분</span><input required maxLength={80} value={group} onChange={e => onChange({ category: e.target.value, confirmed: false })} /></label>}
         </div>
+        {snapshot.stockExpiries && <ReceiptExpiryDate value={fields.expiresOn} collapsible
+          onChange={value => onChange({ expiresOn: value, confirmed: false })} />}
         {problem ? <p role="alert" className="si-error">{problem}</p> : <p>이번 입고 후 발주 잔량 <strong>{(target.remaining - Number(quantity)).toLocaleString("ko-KR")}{unit}</strong></p>}
         <label className="si-check"><input id="oi-purchase-confirm" type="checkbox" checked={confirmed} onChange={e => onChange({ confirmed: e.target.checked })} />실제로 받은 물품과 수량을 확인했습니다.</label>
         <div className="si-actions"><button type="submit" className="si-primary" disabled={!confirmed || !!problem}>등록 · QR 라벨 받기</button>

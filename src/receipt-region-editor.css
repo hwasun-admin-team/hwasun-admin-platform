@@ -87,12 +87,6 @@
 .receipt-region-editor .rre-corner[data-corner="top-left"], .receipt-region-editor .rre-corner[data-corner="bottom-right"] { cursor: nwse-resize; }
 .receipt-region-editor .rre-corner[data-corner="top-right"], .receipt-region-editor .rre-corner[data-corner="bottom-left"] { cursor: nesw-resize; }
 .receipt-region-editor .rre-corner:focus-visible { outline: 3px solid #173f76; outline-offset: -3px; }
-@media (hover: hover) and (pointer: fine) {
-  .smart-inventory #si-camera-evidence { display: none; }
-}
-@media (any-pointer: coarse) {
-  .smart-inventory #si-camera-evidence { display: inline-flex; }
-}
 .receipt-region-editor .rre-coordinates { margin: 8px 0; }
 .receipt-region-editor .rre-coordinates fieldset { padding: 6px 0 10px; }
 .receipt-region-editor .rre-coordinates fieldset > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: 8px; }

@@ -18,7 +18,18 @@ export function IntakeSteps({ stage }: { stage: IntakeStage }) {
   </ol>;
 }
 
-type SummaryLine = { key: string; itemId: string; newId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string };
+export function ReceiptExpiryDate({ value, onChange, id, collapsible }: {
+  value: string; onChange: (value: string) => void; id?: string; collapsible?: boolean;
+}) {
+  const field = <label className="si-field"><span>소비기한(선택)</span>
+    <input id={id} type="date" min="1900-01-01" max="2200-12-31" value={value} onChange={event => onChange(event.target.value)} />
+  </label>;
+  return collapsible ? <details className="si-expiry-option">
+    <summary>{value ? `소비기한 · ${value}` : "소비기한 추가"}</summary>{field}
+  </details> : field;
+}
+
+type SummaryLine = { key: string; itemId: string; newId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string; expiresOn?: string };
 
 function receiptLineAmount(line: Pick<SummaryLine, "quantity" | "unitPrice">) {
   if (!line.quantity.trim() || !line.unitPrice.trim()) return null;
@@ -51,7 +62,7 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
         const serial = serialFor(line.itemId || line.newId);
         const price = Number(line.unitPrice);
         return <tr key={line.key}><td>{serial ?? (line.itemId ? "원장 확인 필요" : "등록 시 부여")}</td>
-          <th scope="row">{line.name || "물품명 미입력"}</th><td>{line.spec || "미기재"}</td>
+          <th scope="row">{line.name || "물품명 미입력"}{line.expiresOn && <small>소비기한 {line.expiresOn}</small>}</th><td>{line.spec || "미기재"}</td>
           <td>{line.quantity || "미입력"} {line.unit}</td><td>{line.unitPrice.trim() && Number.isSafeInteger(price) && price >= 0 ? won(price) : "미기재"}</td>
           <td>{amount === null ? "미확인" : won(amount)}</td></tr>;
       })}</tbody>
