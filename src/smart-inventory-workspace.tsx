@@ -712,11 +712,38 @@ export class SmartInventoryWorkspace {
   chooseFile(file: File | undefined) {
     if (file) this.chooseFiles([file]);
   }
-  chooseFiles(files: readonly File[]) {
+  async choosePhotoFiles(files: readonly File[]) {
+    const token = this.generation;
+    const photos: File[] = [], issues: string[] = [];
+    for (const file of files) {
+      if (!/\.hei[cf]$/iu.test(file.name) && !/^image\/hei[cf](?:-sequence)?$/iu.test(file.type)) {
+        photos.push(file);
+        continue;
+      }
+      if (!file.size || file.size > inventoryEvidenceQueueLimits.fileBytes) {
+        issues.push(file.name + ": 파일당 20MB 이내로 추가하세요.");
+        continue;
+      }
+      // Some native pickers export JPEG bytes under the original HEIC filename.
+      // Keep those exact bytes for both OCR and the protected evidence attachment.
+      try {
+        const header = new Uint8Array(await file.slice(0, 3).arrayBuffer());
+        if (!this.current(token) || this.ui.tab !== "receive") return;
+        if (header[0] === 255 && header[1] === 216 && header[2] === 255) {
+          const name = file.name.replace(/\.[^./]+$/u, "") || "영수증";
+          photos.push(new File([file], name + ".jpg", { type: "image/jpeg", lastModified: file.lastModified }));
+          continue;
+        }
+      } catch { /* Return actionable feedback for an unreadable selection. */ }
+      issues.push(file.name + ": HEIC·HEIF 사진은 앨범에서 JPG로 내보낸 뒤 선택하거나 ‘사진 촬영’을 이용하세요.");
+    }
+    if (this.current(token) && this.ui.tab === "receive") this.chooseFiles(photos, issues);
+  }
+  chooseFiles(files: readonly File[], issues: string[] = []) {
     const reason = this.evidenceBlockReason(), rechecking = this.canQueueDuringRecheck();
     if (reason && !rechecking) { this.say(reason, true); return; }
-    if (!files.length) return;
-    const accepted: File[] = [], issues: string[] = [];
+    if (!files.length) { if (issues.length) this.say(issues.join(" / "), true); return; }
+    const accepted: File[] = [];
     const identity = (file: File) => file.name + "\u0000" + file.size + "\u0000" + file.lastModified;
     const known = new Set(this.ui.documents.map(row => identity(row.file)));
     for (const supplied of files) {
@@ -1884,7 +1911,10 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
     setChoosingSource(false);
-    if (files.length) w.chooseFiles(files);
+    if (files.length) {
+      if (event.currentTarget.accept.startsWith("image/")) void w.choosePhotoFiles(files);
+      else w.chooseFiles(files);
+    }
   }
   const status = { queued: "읽기 대기", reading: "읽는 중", ready: "검수 초안", error: "확인 필요", saved: "입고 완료" };
   const active = d.documents.find(row => row.id === d.activeDocumentId);

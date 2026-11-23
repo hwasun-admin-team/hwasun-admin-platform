@@ -35,8 +35,8 @@ async function mount(page: Page, failFirstPass = false) {
   await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
 }
 
-async function receiptImage(page: Page, name = "receipt-region.png") {
-  const encoded = await page.evaluate(() => {
+async function receiptImage(page: Page, name = "receipt-region.png", mimeType = "image/png") {
+  const encoded = await page.evaluate(type => {
     const canvas = document.createElement("canvas");
     canvas.width = 240;
     canvas.height = 120;
@@ -45,9 +45,9 @@ async function receiptImage(page: Page, name = "receipt-region.png") {
     context.fillRect(0, 0, 240, 120);
     context.fillStyle = "black";
     context.fillText("SYNTHETIC ITEM   2   250", 16, 48);
-    return canvas.toDataURL("image/png").split(",")[1];
-  });
-  return { name, mimeType: "image/png", buffer: Buffer.from(encoded, "base64") };
+    return canvas.toDataURL(type).split(",")[1];
+  }, mimeType);
+  return { name, mimeType, buffer: Buffer.from(encoded, "base64") };
 }
 async function chooseImage(page: Page) {
   await page.locator("#oi-receipt-file").setInputFiles(await receiptImage(page));
@@ -198,14 +198,24 @@ test.describe("tablet receipt picker", () => {
     const [picker] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByLabel("앨범에서 선택").tap()]);
     expect(picker.isMultiple()).toBe(true);
     expect(await picker.element().getAttribute("capture")).toBeNull();
-    const photo = await receiptImage(page, "album.png");
+    const photo = await receiptImage(page, "album.HEIC", "image/jpeg");
     await picker.setFiles([]);
     await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
     if (!(await dialog.isVisible())) await launch.tap();
+    const raw = dialog.getByLabel("앨범에서 선택");
+    await raw.setInputFiles({ name: "original.heif", mimeType: "image/heif", buffer: Buffer.from("00000018667479706865696300000000686569636d696631", "hex") });
+    await expect(page.getByText(/앨범에서 JPG로 내보낸 뒤/)).toBeVisible();
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+    await launch.tap();
     const [album] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByLabel("앨범에서 선택").tap()]);
     await album.setFiles([photo, await receiptImage(page, "second.png")]);
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "album.png 문서 선택" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "album.jpg 문서 선택" })).toBeVisible();
+    const queuedBytes = await page.evaluate(async () => {
+      const file = (window as unknown as EvidenceWindow).evidenceHarness.workspace.ui.documents[0].file;
+      return Array.from(new Uint8Array(await file.arrayBuffer()));
+    });
+    expect(Buffer.from(queuedBytes)).toEqual(photo.buffer);
     await expect(page.getByRole("button", { name: "second.png 문서 선택" })).toBeVisible();
     await launch.tap();
     const [documents] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByLabel("문서 파일 선택").tap()]);

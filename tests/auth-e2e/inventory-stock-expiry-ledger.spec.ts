@@ -7,6 +7,7 @@ test("ledger expiry editing distinguishes two receipts and blocks a stale draft 
   const api = await mockInventoryReview(page), state = api.data.get(projects.first)!;
   const first = state.operations.purchases[0];
   first.data.reference = "합성 납품";
+  state.transactions[0] = { entity: "purchase", record: structuredClone(first), priceKnown: [true, true], voided: false };
   const second = structuredClone(first);
   second.id = randomUUID();
   state.operations.purchases.push(second);
