@@ -18,6 +18,7 @@ export type InventoryClosedOrder = {
   orderId: string; itemId: string; orderNote: string; reason: string;
   closedAt: string; actorId: string; receivedQuantity: number;
 };
+export type InventoryStockExpiry = { itemId: string; purchaseId: string | null; lineIndex: number | null; expiresOn: string };
 export type InventoryQuarter = 1 | 2 | 3 | 4;
 export type InventoryQuarterlyAudit = {
   id: string;
@@ -65,10 +66,13 @@ export type InventorySnapshot = {
   /** Opt-in projection of servers with an atomic subtree move. */
   canMoveCategoryGroup?: true;
   lineCorrections?: true;
+  /** Dated receipt rows and item-level dates for stock without an identifiable receipt. */
+  stockExpiries?: InventoryStockExpiry[];
 };
 export type InventoryReceiveLine = {
   itemId: string;
   expectedItemRevision: number;
+  expiresOn?: string;
   /** null selects a saved item; a new item requires expectedItemRevision=0. */
   item: OpsItem | null;
   category: string;
@@ -77,6 +81,7 @@ export type InventoryReceiveLine = {
   unitPrice: number | null;
 };
 export type InventoryCommand =
+  | { type: "saveStockExpiry"; id: string; purchaseId: string | null; lineIndex: number | null; expiresOn: string | null; expectedInventoryRevision: number }
   | { type: "saveItem"; id: string; expectedRevision: number; data: OpsItem; category: string }
   | { type: "receive"; id: string; date: string; vendor: string; documentType: OpsPurchase["documentType"]; evidenceId: string | null; reference: string; notes: string; lines: InventoryReceiveLine[] }
   | { type: "issueRecipientQr" | "revokeRecipientQr"; learnerId: string; expectedRevision: number }

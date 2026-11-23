@@ -34,6 +34,10 @@
 .smart-inventory .si-stock-item-name .si-stock-order-shortcut { margin-top: 5px; min-height: 32px; padding: 3px 9px; font-size: .78rem; }
 .smart-inventory .si-stock-item-qty.is-low, .smart-inventory .si-stock-item-qty.is-low small { color: var(--si-warn); }
 .smart-inventory .si-stock-detail { padding: 12px 18px 16px 34px; background: #f7faf6; border-top: 1px solid var(--si-line); }
+.smart-inventory .si-stock-expiries { margin: .75rem 0; }
+.smart-inventory .si-stock-expiries ul { margin: .25rem 0; padding-inline-start: 1.25rem; }
+.smart-inventory .si-stock-expiries time { font-variant-numeric: tabular-nums; }
+.smart-inventory .si-stock-expiry-form select { min-width: 0; width: 100%; }
 .smart-inventory .si-stock-detail dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
 .smart-inventory .si-stock-detail dl > div:first-child { grid-column: 1 / -1; }
 .smart-inventory .si-stock-detail dt { font-size: .74rem; color: var(--si-muted); }
@@ -174,3 +178,5 @@
 .smart-inventory .si-stock-item-qty.is-low { color: #8b400c; }
 
 .smart-inventory .si-stock-list .is-drop-target { outline: 2px dashed var(--si-green); outline-offset: -2px; background-color: #dfefe8; }
+
+.smart-inventory .si-stock-expiry-form > fieldset { display: grid; }
