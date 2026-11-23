@@ -1,7 +1,7 @@
 import { extractReceiptMetadata } from "./receipt-metadata";
 import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
-import { receiptDescriptionWords } from "./receipt-layout-table";
-import type { ReceiptDraft, ReceiptLayoutPage, ReceiptLayoutToken, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
+import { numberedReceiptTitleRegions, preservesTitleAnchors, receiptDescriptionWords } from "./receipt-layout-table";
+import type { ReceiptDraft, ReceiptLayoutPage, ReceiptLayoutToken, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { deskewReceiptPhoto, normalizeReceiptPhoto } from "./receipt-image-perspective";
 import { parseReceiptText, receiptTextLimit } from "./receipt-parser";
 import { parseInventoryEvidenceText, posReviewWarning } from "./inventory-evidence-parser";
@@ -66,6 +66,69 @@ class LocalReceiptWorker {
         : receiptScore(aligned) > receiptScore(text) ? aligned : text;
     }
     return { page, width: canvas.width, height: canvas.height, text, tokens };
+  }
+  /** Re-read only the title line paired by the POS parser, from the same
+   * canvas as its word boxes. A different spelling needs positive pixel
+   * evidence; numeric agreement says nothing about product identity. */
+  async rereadNumberedTitles(source: HTMLCanvasElement, page: PageReading,
+    original?: { image: ImageBitmap; bounds: Pick<ReceiptImageRegion, "x" | "y" | "width" | "height"> }) {
+    const crop = document.createElement("canvas");
+    try {
+      const regions = numberedReceiptTitleRegions(page);
+      if (!regions.length) return;
+      const readings: ReceiptTitleRead[] = regions.map(({ row, left, top, width, height }) =>
+        ({ row, left, top, width, height, uncertain: true }));
+      page.titleReads = readings;
+      for (const [index, region] of regions.slice(0, 8).entries()) {
+        const { left, top, width, height } = region;
+        const reading = readings[index];
+        if (width < 4 || height < 5 || height > 160 || width > 1800) continue;
+        const pad = Math.max(3, Math.round(height * .23));
+        const x = Math.max(0, left - pad), y = Math.max(0, top - pad);
+        const w = Math.min(source.width, left + width + pad) - x, h = Math.min(source.height, top + height + pad) - y;
+        const scale = Math.min(2, 2200 / w, 160 / h);
+        crop.width = Math.ceil(w * scale) + 32;
+        crop.height = Math.ceil(h * scale) + 32;
+        const ctx = crop.getContext("2d");
+        if (!ctx) return;
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, crop.width, crop.height);
+        if (original) {
+          // Restore the original anti-aliased strokes for a weak title after
+          // lighting normalization. A rectified page stays on its own canvas.
+          const { image, bounds } = original;
+          const sx = image.width * bounds.width / source.width, sy = image.height * bounds.height / source.height;
+          ctx.drawImage(image, bounds.x * image.width + x * sx, bounds.y * image.height + y * sy,
+            w * sx, h * sy, 16, 16, w * scale, h * scale);
+        } else {
+          ctx.drawImage(source, x, y, w, h, 16, 16, w * scale, h * scale);
+        }
+        const isolated = await this.recognize(crop, "7", page.page);
+        const text = isolated.text.trim();
+        if (!text || text.includes("\n") || text.length > 400 || !/\p{L}/u.test(text)) continue;
+        const confidence = isolated.tokens.map(t => t.confidence ?? 0);
+        if (!confidence.length || Math.min(...confidence) < 55 ||
+          confidence.reduce((sum, score) => sum + score, 0) / confidence.length < 84) continue;
+        const key = (value: string) => value.normalize("NFKC").replace(/\s/gu, "").toUpperCase();
+        if (key(text) === key(region.original)) {
+          reading.uncertain = Math.min(...confidence) < 80;
+          continue;
+        }
+        // Keep legible model numbers, product names and printed bundle counts.
+        // A new high average must not erase a clear word next to a weak glyph.
+        if (!preservesTitleAnchors(region.words, text)) continue;
+        const multipliers = [...region.original.matchAll(/[x×]\s*(\d+)/giu)];
+        if (multipliers.some(match => !key(text).replace(/×/gu, "X").includes("X" + match[1]))) continue;
+        reading.candidate = text.replace(/([x×])(\s*\d+)/giu, (value, _sign, count: string) =>
+          multipliers.find(match => match[1] === count.trim())?.[0] ?? value);
+        // A changed reading is a proposal. The original is still available
+        // even when every word in the new crop scored highly.
+      }
+    } catch {
+      check(this.signal);
+    } finally {
+      crop.width = crop.height = 0;
+    }
   }
   /** Read a few uncertain description words in isolation. Keep the original
    * OCR for the source grid and expose a stronger reading only as a proposal. */
@@ -281,6 +344,10 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
               const unwarped = await readItems(canvas, "3");
               if (betterReading(best.score, unwarped.score) === unwarped.score) best = unwarped;
             }
+          }
+          if (total === 1) {
+            const original = best.pixels === canvas && !("getViewport" in page) ? { image: page, bounds } : undefined;
+            await worker.rereadNumberedTitles(best.pixels, best.reading, original);
           }
           await worker.rereadDescriptions(best.pixels, best.reading);
           return best.reading;

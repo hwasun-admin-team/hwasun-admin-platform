@@ -15,6 +15,12 @@ describe("receipt recognition proposals", () => {
     const result = parseReceiptText("Merchant: Synthetic shop\nItem  Quantity  UnitPrice  Amount\nPencils  2  1000  2000\nTotal 2000\nTax 182");
     expect(result.vendor).toBe("Synthetic shop"); expect(result.lines).toHaveLength(1); expect(result.lines[0].quantity).toBe(2); expect(result.lines[0].unitPrice).toBe(1000);
   });
+  it("uses the printed product names and pack size in the direct OCR draft", () => {
+    const result = parseReceiptText("코드 품명 수량 단가 금액\n1 합성 커피믹스 280개\nALPHA 3 1200 3600\n2 A4 복사용지\n00AA/X 2 500 1000\n합계 4600");
+    expect(result.lines.map(line => [line.name, line.quantity, line.unitPrice])).toEqual([
+      ["합성 커피믹스 280개입", 3, 1200], ["A4 복사용지", 2, 500],
+    ]);
+  });
   it("never assumes quantity one or ambiguous numeric suffix order", () => {
     const result = parseReceiptText("볼펜 1000 2 2000\n노트 3500\n스케치북 2.5 1000 2500");
     expect(result.lines).toHaveLength(3);

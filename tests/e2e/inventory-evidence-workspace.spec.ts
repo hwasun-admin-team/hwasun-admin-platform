@@ -434,3 +434,44 @@ test("a scanned receipt requires an amount and explicit confirmation when its sp
   await expect(register).toBeEnabled();
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
 });
+
+test("a merchant code suggests the reviewed item only after the intake is acknowledged", async ({ page }) => {
+  await setup(page);
+  const itemId = "b4000000-0000-4000-8000-000000000065";
+  await page.evaluate(async id => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    h.snapshot.operations.items.push({ id, revision: 1, updatedAt: "2031-04-09T00:00:00Z", updatedBy: h.snapshot.actorId,
+      data: { name: "원장 커피믹스 280개입", spec: "280개", unit: "개", kind: "consumable", active: true, minimumQuantity: 0, location: "식품 창고", notes: "" } });
+    await h.service.refresh();
+  }, itemId);
+  const upload = async (filename: string) => {
+    const csv = "품목코드,물품명,규격,단위,수량,단가,거래처,취득일,분류\nCAFE314,행사용 커피믹스,280개,개,3,52600,합성 상점,2031-04-09,급간식";
+    await page.locator("#oi-receipt-file").setInputFiles({ name: filename, mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await waitForEvidence(page);
+    await fileButton(page, filename).click();
+    await page.getByRole("button", { name: "1행 상세 보기", exact: true }).click();
+  };
+  await upload("first-order.csv");
+  const select = page.getByRole("combobox", { name: "등록 물품 연결", exact: true });
+  await select.selectOption(itemId);
+  await page.getByRole("checkbox", { name: /이 기기에서 거래처 코드 CAFE314/ }).check();
+  await page.locator("#si-receipt-columns").click();
+  await bodyField(page, "구분(분류)").fill("급간식");
+  const remembered = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("hwasun.receipt.vendor-item.")));
+  expect(await remembered()).toEqual([]);
+  await page.evaluate(() => { (window as unknown as EvidenceWindow).evidenceHarness.flags.uncertain = true; });
+  await page.locator("#oi-purchase-confirm").check();
+  await page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true }).click();
+  const retry = page.getByRole("button", { name: "같은 요청 결과 다시 확인" });
+  await expect(retry).toBeEnabled();
+  expect(await remembered()).toEqual([]);
+  await retry.click();
+  await expect(page.locator("#si-tab-items")).toHaveAttribute("aria-selected", "true");
+  await expect.poll(remembered).not.toEqual([]);
+  await page.locator("#si-tab-receive").click();
+  await upload("next-order.csv");
+  await expect(select).toHaveValue("");
+  await page.getByRole("button", { name: "이 물품 연결" }).click();
+  await expect(select).toHaveValue(itemId);
+  expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.snapshot.operations.purchases.length)).toBe(1);
+});

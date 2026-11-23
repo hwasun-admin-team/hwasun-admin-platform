@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseInventoryEvidenceText } from "../src/inventory-evidence-parser";
-import { assessReceiptPreview } from "../src/receipt-review-quality";
+import { assessReceiptPreview, receiptCellReview, receiptNameNeedsReview, reviewedReceiptSpelling } from "../src/receipt-review-quality";
 
 const read = (text: string) => parseInventoryEvidenceText(text, { format: "receipt", filename: "검사.pdf" });
 
@@ -89,5 +89,58 @@ describe("영수증 OCR의 품목별 금액 대조", () => {
     expect(result.lines).toHaveLength(1);
     expect(result.lines[0]).toMatchObject({ name: "바인더", quantity: null, unitPrice: null });
     expect(assessReceiptPreview(result).length).toBeGreaterThan(0);
+  });
+});
+
+
+describe("증빙 검수의 필수 셀 대조", () => {
+  const original = (name: string) => ({
+    name, spec: "", quantity: "3", unitPrice: "52600", reviewOriginal: { name, spec: "" },
+    evidence: { source: { row: 3 }, lineAmount: 157800, supplyAmount: null, taxAmount: null,
+      amountBasis: "unspecified" as const, unitPriceSource: "explicit" as const, warnings: [] as string[] },
+  });
+
+  it("숫자와 상품코드, 포장 규격으로 가려진 코드, 기호 오독을 품명에서 확인한다", () => {
+    for (const name of ["00345678", "QZ-007", "00987654 280개입", "AMEE 20% (x5)", "검정 =H", "€8 0.7mm"])
+      expect(receiptCellReview(original(name)), name).toMatchObject([{ field: "name", requiresEntry: false }]);
+    expect(receiptNameNeedsReview("PEN", [], "PEN")).toBe(true);
+    expect(receiptCellReview(original(""))).toMatchObject([{ field: "name", requiresEntry: true }]);
+    for (const name of ["A4", "A4 복사용지 75g", "3M", "3M 테이프", "비타민 B12", "커피믹스 280개입", "위생봉투 20장(x5)", "70% 알코올"])
+      expect(receiptCellReview(original(name)), name).toEqual([]);
+  });
+
+  it("곱이 같더라도 수량과 단가의 순서가 의심스러우면 두 칸을 함께 확인한다", () => {
+    const line = original("볼펜");
+    expect(receiptCellReview(line)).toEqual([]);
+    expect(receiptCellReview({ ...line, quantity: "52600", unitPrice: "3" })).toMatchObject([{ field: "quantity", requiresEntry: false }]);
+    expect(receiptCellReview({ ...line, quantity: "300", unitPrice: "30" }, { remaining: 30 })).toHaveLength(1);
+    expect(receiptCellReview({ ...line, quantity: "150", unitPrice: "4" }, { recentUnitPrice: 150 })).toHaveLength(1);
+    expect(receiptCellReview({ ...line, quantity: "", unitPrice: "0" })).toMatchObject([{ field: "quantity", requiresEntry: true }]);
+    line.evidence.warnings.push("수량·단가 열 순서 확인 필요. 열 제목이 없습니다.");
+    expect(receiptCellReview(line)).toMatchObject([{ field: "quantity" }]);
+    const preview = read("품명 단가 수량 금액\n볼펜 1000 3 3000\n합계 3000");
+    preview.lines[0].evidence!.warnings = line.evidence.warnings;
+    expect(assessReceiptPreview(preview).join(" ")).toContain("수량·단가 순서");
+    expect(receiptCellReview({ ...line, unitPrice: "53000" })[0].fingerprint).not.toBe(receiptCellReview(line)[0].fingerprint);
+  });
+
+  it("영역을 확인해 반영한 품명·규격은 해당 값만 확인하고 코드·수량 열은 계속 확인한다", () => {
+    const line = { ...original("위생봉투 20장(x5)"), quantity: "52600", unitPrice: "3", spec: "20장(x5)" };
+    line.reviewOriginal.spec = line.spec;
+    line.evidence.warnings.push("품명 글자 확인 필요", "규격 글자 확인 필요");
+    const issues = receiptCellReview(line);
+    expect(issues.map(issue => issue.field)).toEqual(["name", "spec", "quantity"]);
+    expect(reviewedReceiptSpelling(line, "name")).toBe(issues[0].fingerprint);
+    expect(reviewedReceiptSpelling(line, "spec")).toBe(issues[1].fingerprint);
+    expect(reviewedReceiptSpelling({ ...line, name: "00987654" }, "name")).toBeUndefined();
+    expect(reviewedReceiptSpelling({ ...line, name: "" }, "name")).toBeUndefined();
+  });
+
+  it("최초 인식 경고는 원본 값에만 적용하고 직접 입력한 일반 행을 재검수하지 않는다", () => {
+    const line = original("형광팬");
+    line.evidence.warnings.push("품명 글자 확인 필요. 원본과 대조하세요.");
+    expect(receiptCellReview(line)).toMatchObject([{ field: "name" }]);
+    expect(receiptCellReview({ ...line, name: "형광펜" })).toEqual([]);
+    expect(receiptCellReview({ name: "00987654", spec: "", quantity: "2", unitPrice: "" })).toEqual([]);
   });
 });

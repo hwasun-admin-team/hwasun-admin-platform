@@ -27,7 +27,13 @@ export type ReceiptLayoutToken = {
   /** Tesseract word score (0–100) and a stronger isolated reading for optional review. */
   confidence?: number; reread?: string;
 };
-export type ReceiptLayoutPage = { page: number; width: number; height: number; tokens: ReceiptLayoutToken[]; text?: string };
+/** Ephemeral comparison of an uncertain printed title with the same pixels in
+ * the upright OCR canvas. The first reading stays in the original page text. */
+export type ReceiptTitleRead = {
+  row: number; uncertain: boolean; candidate?: string;
+  left: number; top: number; width: number; height: number;
+};
+export type ReceiptLayoutPage = { page: number; width: number; height: number; tokens: ReceiptLayoutToken[]; text?: string; titleReads?: ReceiptTitleRead[] };
 export type ReceiptDraft = { layoutPages?: ReceiptLayoutPage[]; date: string; vendor: string; reference: string; lines: ReceiptDraftLine[]; rawText: string; warnings: string[] };
 export type ReceiptOCRProgress = { status: string; progress: number };
 export interface ReceiptOCRService { recognize(file: File, onProgress: (progress: ReceiptOCRProgress) => void, signal?: AbortSignal): Promise<ReceiptDraft>; }

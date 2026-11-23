@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import type { InventoryLineEvidence } from "./inventory-receipt";
-import { receiptNameNeedsReview, receiptSpecNeedsReview } from "./receipt-review-quality";
 import {
   inventorySheetColumns, inventorySheetLabels, InventorySheetColumnToggle,
   type InventoryScanField, type InventorySheetColumnKey,
@@ -15,6 +14,7 @@ type EditableField = Exclude<InventoryScanField, "amount">;
 type Props<T extends ReceiptRow> = {
   lines: readonly T[];
   locked: boolean;
+  pendingReview: ReadonlySet<string>;
   onEdit: (key: string, field: EditableField, value: string) => void;
   onFinishIdentity: (key: string) => void;
   onUnlink?: (key: string) => void;
@@ -66,7 +66,7 @@ const fieldPlaceholders: Record<EditableField, string> = {
 };
 
 export function InventoryReceiptTable<T extends ReceiptRow>({
-  lines, locked, onEdit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan, renderDetails,
+  lines, locked, pendingReview, onEdit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan, renderDetails,
 }: Props<T>) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
@@ -114,9 +114,9 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                   disabled={locked} placeholder={fieldPlaceholders[field]} value={line[field]}
                   onBlur={field === "name" || field === "spec" ? () => onFinishIdentity(line.key) : undefined}
                   onChange={event => onEdit(line.key, field, event.target.value)} />}
-              {field === "name" && line.evidence?.productCode && <small className="si-sheet-source-code">코드 {line.evidence.productCode}</small>}
-              {field === "name" && !line.itemId && line.evidence && (receiptNameNeedsReview(line.name, line.evidence.warnings) || receiptSpecNeedsReview(line.evidence.warnings)) &&
-                <small className="si-sheet-spelling">품명·규격을 원본과 대조하세요</small>}
+              {field === "name" && line.evidence?.productCode && <small className="si-sheet-source-code">매장 상품코드 {line.evidence.productCode}</small>}
+              {pendingReview.has(line.key + "/" + field) &&
+                <small className="si-sheet-spelling">원본 대조 필요</small>}
               {field === "quantity" && line.unit && <small>{line.unit}</small>}
               <button type="button" className="si-cell-scan" data-scan-field={field} aria-label={scanLabel}
                 aria-controls="si-receipt-region-workspace" aria-pressed={activeScan?.lineKey === line.key && activeScan.field === field}

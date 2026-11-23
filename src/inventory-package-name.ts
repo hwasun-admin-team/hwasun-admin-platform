@@ -22,6 +22,9 @@ const startsWithGrammage = /^\d+(?:[.,]\d+)?\s*(?:g|그램)(?![a-z])/iu;
 export function splitInventoryPrintedTitle(title: string) {
   const match = printedSpec.exec(title);
   const prefix = match ? title.slice(0, match.index).trim() : "";
+  // A capitalized 3M is also a brand. A name-only receipt cannot distinguish
+  // that from three metres, so preserve the printed title.
+  if (match?.[1] === "3M") return { name: title, spec: "" };
   if (match && startsWithGrammage.test(match[1])) {
     const paper = paperSizeAtEnd.exec(prefix);
     if (paper && prefix.slice(0, paper.index).trim()) return { name: prefix.slice(0, paper.index).trim(), spec: paper[1] + " " + match[1] };
@@ -58,6 +61,8 @@ function packageTokens(text: string) {
     // "3개월", model numbers and unrelated words are not source package counts.
     if (/^\p{L}/u.test(next) && !/^[xX]\s*\d/u.test(next)) return [];
     if (inModelNumber(text, start, raw)) return [];
+    // X7-30 (or X7/B) identifies a model, not a pack of seven.
+    if (/^[xX]/u.test(raw) && /^[-/_.][A-Za-z0-9]/u.test(next)) return [];
     if (startsWithGrammage.test(raw) && paperSizeAtEnd.test(text.slice(0, start))) return [];
     if (/^[xX]/u.test(raw) && /[A-Za-z]/u.test(text[start - 1] ?? "") &&
         !/\d\s*(?:mg|kg|ml|g|l)$/iu.test(text.slice(0, start))) return [];

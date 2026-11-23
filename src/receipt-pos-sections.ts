@@ -27,3 +27,22 @@ export function posPromotionAmount(line: string): string | undefined {
 }
 
 export const overlappingReceiptWarning = "여러 전표의 품목이 겹쳤을 수 있습니다. 원본에서 한 장의 품목 영역만 선택해 다시 읽으세요.";
+
+/** A transaction or identity field cannot supply a product title even when
+ * a wrapped SKU and otherwise plausible numbers follow it. */
+export function isReceiptIdentityLine(raw: string): boolean {
+  const line = raw.normalize("NFKC").trim();
+  return /^(?:[12]\d{3}[-./]\d{1,2}[-./]\d{1,2}(?:[ T]|$)|\d{3}-\d{2}-\d{5}(?:\s|$)|(?:0\d{1,2}-)?\d{3,4}-\d{4}$)/u.test(line)
+    || /^(?:영수증|거래명세서|전표)(?:\s*[#:=：\d]|$)/u.test(line)
+    || /^(?:주소|연락처|전화(?:번호)?|휴대전화|사업자(?:등록)?번호|등록번호|카드번호|승인번호|수령인|구매자|주문자|담당자?|배송지|공급받는자|대표자?|거래처|상호|거래(?:일시|일자|일|번호)|발행(?:일시|일자|일)|구매일자|매장명|일시|포스(?:\s*ID)?|테이블|공급자|판매자|합계|결제|카드승인|total|subtotal|tax|vat|merchant|vendor|supplier|receipt|invoice|date|card|approval|payment|phone|address)(?:\s|[:：=#]|$)/iu.test(line)
+    || isReceiptPaymentSection(line);
+}
+
+/** Recognize payment, identity and fiscal lines even when POS OCR splits the Korean label. */
+export function isPosFooter(line: string) {
+  if (isReceiptPaymentSection(line)) return true;
+  const compact = line.normalize("NFKC").replace(/\s+/gu, "").replace(/^[>•*_=|:〈《]+/u, "");
+  return /^(?:주문합계|할인(?:금액|액)|총할인(?:금액|액)?|합계(?:금액|액)?|결제(?:방법|수단|금액|내역)|(?:신용|체크)카드(?:결제|승인|정보|번호)?|카드(?:결제|승인|정보|번호|종류|사명)|가맹점(?:번호|명)|단말기(?:번호|명)|승인(?:일시|번호|금액)|거래(?:일시|번호)|매입사|발급사|공급가(?:액)?|부가(?:가치)?세|현금(?:결제|영수증)|받을금액|받은금액|거스름돈|총결제금액|사업자(?:등록)?번호|대표자|전화번호|연락처|휴대전화|배송주소|수령인|구매자)(?:[\d#*()[\]:：=+₩￦.,-]|$)/u.test(compact)
+    || /(?:주문합계공급가|공급가(?:액)?(?:부가세|세액))/u.test(compact)
+    || /^<?<?\d+(?:[.,]\d+)?%(?:D\/C|할인)/iu.test(compact);
+}
