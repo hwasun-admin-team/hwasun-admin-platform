@@ -686,7 +686,7 @@ async function openInventory(page: Page, withStock = true) {
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "빠른 작업", exact: true })).toBeInViewport();
   if (withStock) {
-    await page.getByRole("tab", { name: "재고 대장", exact: true }).click();
+    await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
     await expect(page.locator(".si-stock-gwan > summary").first()).toBeVisible();
   }
   await page.locator("#si-tab-items").click();
@@ -1439,7 +1439,7 @@ for (const width of [1440, 390]) {
     const orders = page.getByRole("tab", { name: "발주 관리", exact: true });
     await page.getByRole("button", { name: "업무 흐름도", exact: true }).click();
     const flowMap = page.getByRole("dialog", { name: "물품관리 업무 흐름도" });
-    await expect(flowMap.locator("ol strong")).toHaveText(["발주", "재고 등록", "재고 현황(라벨링)", "불출", "입출고 이력"]);
+    await expect(flowMap.locator("ol strong")).toHaveText(["발주", "재고 등록", "재고 인쇄(라벨링)", "불출", "입출고 이력"]);
     await flowMap.getByRole("button", { name: /^발주/ }).click();
     await expect(orders).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "발주 등록", exact: true }).click();

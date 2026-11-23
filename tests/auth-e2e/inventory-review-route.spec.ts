@@ -61,6 +61,45 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     expect(fixture.attempts).toHaveLength(0);
   });
 
+  test("folds each 목 independently and shows its matching item count throughout review and edit", async ({ page }) => {
+    const fixture = await mockInventoryReview(page);
+    const state = fixture.data.get(projects.first)!;
+    state.itemMetadata[2].category = "교육 > 수업 > 비품";
+    await openInventoryReview(page);
+    const stock = page.locator(".si-stock-browser");
+    const leaf = stock.locator(".si-stock-leaf").filter({ has: page.locator(":scope > summary strong", { hasText: "소모품" }) });
+    const title = leaf.locator(":scope > summary");
+    const other = stock.locator(".si-stock-leaf").filter({ has: page.locator(":scope > summary strong", { hasText: "비품" }) });
+    await expect(title.locator("span")).toHaveText("2종");
+    await expect(other.locator(":scope > summary > span")).toHaveText("1종");
+    await expect(leaf.getByRole("table").getByText(reviewNames[0])).toBeVisible();
+    await title.focus();
+    await page.keyboard.press("Enter");
+    await expect(leaf).not.toHaveAttribute("open", "");
+    await expect(title.locator("span")).toBeVisible();
+    await expect(leaf.getByRole("table")).toHaveCount(0);
+    await expect(other.getByRole("table").getByText(reviewNames[2])).toBeVisible();
+    const parent = stock.locator(".si-stock-hang > summary").filter({ hasText: "수업" });
+    await parent.click();
+    await parent.click();
+    await expect(title).toBeVisible();
+    await expect(leaf).not.toHaveAttribute("open", "");
+    const search = stock.getByRole("searchbox", { name: "물품 찾기" });
+    await search.fill(reviewNames[0]);
+    await expect(title.locator("span")).toHaveText("1종");
+    await expect(leaf.getByRole("table").getByText(reviewNames[0])).toBeVisible();
+    await search.fill("");
+    await expect(title.locator("span")).toHaveText("2종");
+    await expect(leaf).not.toHaveAttribute("open", "");
+    await stock.getByRole("tab", { name: "수정", exact: true }).click();
+    await other.getByRole("checkbox", { name: reviewNames[2] + " 선택", exact: true }).check();
+    await stock.getByRole("combobox", { name: "옮길 분류", exact: true }).selectOption({ label: "교육 › 수업 › 소모품" });
+    await stock.getByRole("button", { name: "분류 이동", exact: true }).click();
+    await expect(title.locator("span")).toHaveText("3종");
+    await expect(leaf.getByRole("table").getByText(reviewNames[2])).toBeVisible();
+    expect(fixture.attempts).toHaveLength(1);
+  });
+
   test("selects multiple actual rows and moves only their locations", async ({ page }) => {
     const fixture = await mockInventoryReview(page); await openInventoryReview(page);
     const stock = page.locator(".si-stock-browser");
@@ -123,6 +162,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await expect(form).toBeHidden();
     await expect(group.getByRole("button", { name: "목 이름 수정: 합성 빈 목", exact: true })).toBeVisible();
     await expect(group.locator(":scope > summary")).toContainText("0종");
+    await expect(group.locator(".si-stock-leaf > summary > span")).toHaveText("0종");
     if (mode.name === "desktop") await group.locator(":scope > summary strong").dblclick();
     else await group.getByRole("button", { name: "관 이름 수정: 합성 빈 관", exact: true }).click();
     await stock.getByLabel("새 이름", { exact: true }).fill("합성 새 관");
