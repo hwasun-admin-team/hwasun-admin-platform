@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { inventoryPdfTables, type EvidencePdfPage, type EvidencePdfToken } from "../src/inventory-evidence-pdf";
 import { parseInventoryEvidenceTables } from "../src/inventory-evidence-parser";
-import { createInventoryEvidenceReader } from "../src/inventory-evidence-reader";
+import { createInventoryEvidenceReader, createInventoryRegionReader } from "../src/inventory-evidence-reader";
 
 const token = (text: string, x: number, y: number, width = 20): EvidencePdfToken => ({ text, x, y, width });
 function page(number: number, name: string, quantity: string, amount: string): EvidencePdfPage {
@@ -112,4 +112,68 @@ test("an unresolved adjacent slip retains both original readings without assigni
   expect(result.sourceTables?.[0].rows.at(-1)?.cells).toContain("10800");
   expect(result.evidence).toMatchObject({ documentAmount: null, discountAmount: null, reconciliation: "unavailable" });
   expect(result.ocrReview?.join(" ")).toContain("한 전표의 품목 영역");
+});
+
+test("a selected unclassified region retains its cells and page for manual review, but an empty area cannot become a draft", async () => {
+  const crop = { page: 2, x: .2, y: .4, width: .5, height: .1 };
+  const file = new File(["pixels"], "scan.pdf");
+  const draft = { date: "", vendor: "", reference: "", rawText: "", warnings: [], lines: [] };
+  async function read(text: string, page = 2) {
+    return createInventoryRegionReader({ recognizeRegion: async () => ({ ...draft, rawText: "OUTSIDE WHOLE PAGE",
+      layoutPages: [{ page, width: 100, height: 30, text, tokens: [] }] }) })(file, crop, () => {});
+  }
+  const preview = await read("미분류 후보\nAX-9");
+  expect(preview.lines).toHaveLength(0);
+  expect(preview.rawText).toBe("");
+  expect(preview.sourceTables?.[0].rows).toEqual([
+    { row: 1, page: 2, cells: ["미분류", "후보"] }, { row: 2, page: 2, cells: ["AX-9"] },
+  ]);
+  const damaged = await read("품명 수량 단가 금액\n합성펜 3 판독불명");
+  expect(damaged.lines).toEqual([]);
+  expect(damaged.sourceTables?.[0].rows.at(-1)?.cells).toEqual(["합성펜", "3", "판독불명"]);
+  await expect(read("  \n ")).rejects.toThrow("읽을 글자");
+  await expect(read("---")).rejects.toThrow("읽을 글자");
+  await expect(read("잘못된 쪽", 1)).rejects.toThrow("선택한 쪽");
+  const emptyLayout = { page: 2, width: 80, height: 20, tokens: [] };
+  const blankReader = createInventoryRegionReader({ recognizeRegion: async () => ({
+    ...draft, rawText: "이전 전체 페이지의 텍스트", layoutPages: [emptyLayout],
+  }) });
+  await expect(blankReader(file, crop, () => {})).rejects.toThrow("읽을 글자");
+
+});
+
+test("manual mapping of an unheaded POS crop links the item to its real printed row even after initial blank lines", async () => {
+  const text = "\n\n01 합성 펜\nSKU-09 3 100 300";
+  const tokens = [
+    token("01", 5, 10), token("합성", 41, 10), token("펜", 75, 10),
+    token("SKU-09", 5, 33), token("3", 91, 33), token("100", 137, 33), token("300", 179, 33),
+  ];
+  const preview = await createInventoryRegionReader({ recognizeRegion: async () => ({
+    date: "", vendor: "", reference: "", rawText: text.trim(), warnings: [], lines: [],
+    layoutPages: [{ page: 2, width: 210, height: 60, text, tokens }],
+  }) })(new File(["pixels"], "scan.pdf"), { page: 2, x: .1, y: .4, width: .5, height: .1 }, () => {});
+  const item = preview.lines[0];
+  expect(item.evidence?.source).toMatchObject({ page: 2, row: 3 });
+  expect(preview.sourceTables?.[0].rows.find(row => row.row === item.evidence!.source.row)?.cells.join(" ")).toBe("01 합성 펜");
+});
+
+test("region review retains all 101–999 item rows for subset selection while the full import and raw source keep their own limits", async () => {
+  const file = new File(["pixels"], "large-receipt.png");
+  const region = { page: 1, x: .1, y: .02, width: .83, height: .95 };
+  function draft(items: number) {
+    const content = ["품명\t수량\t단가\t금액", ...Array.from({ length: items }, (_, i) => "소모품 " + (i + 1) + "\t1\t100\t100")].join("\n");
+    return { rawText: content, date: "", vendor: "", reference: "", lines: [], warnings: [],
+      layoutPages: [{ page: 1, width: 200, height: 2000, text: content, tokens: [] }] };
+  }
+  const read = (n: number) => createInventoryRegionReader({ recognizeRegion: async () => draft(n) })(file, region, () => {});
+  for (const count of [101, 999]) {
+    const manual = await read(count);
+    expect(manual.lines).toEqual([]);
+    expect(manual.sourceTables?.[0].rows).toHaveLength(count + 1);
+    expect(manual.sourceTables?.[0].rows.at(-1)?.cells[0]).toBe("소모품 " + count);
+    expect(manual.warnings.join(" ")).toContain("100행");
+  }
+  expect((await read(100)).lines).toHaveLength(100);
+  await expect(read(1000)).rejects.toThrow("1,000행");
+  await expect(createInventoryEvidenceReader({ recognize: async () => draft(101) })(file, () => {})).rejects.toThrow("100행");
 });

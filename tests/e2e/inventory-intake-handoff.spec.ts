@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
 
 async function sourceReceipt() {
   const pdf = await PDFDocument.create();
@@ -15,6 +15,7 @@ async function sourceReceipt() {
 async function readCell(page: Page, label: string, range: [number, number, number, number]) {
   const trigger = page.getByRole("button", { name: label + " 스캔", exact: true });
   await trigger.click();
+  if (await page.getByRole("region", { name: "표 범위 지정", exact: true }).count()) await useEntireReceiptPage(page);
   await expect(trigger).toHaveAttribute("aria-pressed", "true");
   const editor = page.getByRole("region", { name: "표 셀 원본 스캔" });
   await expect(editor.locator(".rre-surface canvas")).toBeVisible({ timeout: 15000 });

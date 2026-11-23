@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
 import { syntheticStatementPdf } from "../document-support/inventory-evidence-fixtures";
-import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
 
 async function pasteReceipt(page: Page, text: string) {
   await page.getByLabel("입고 자료 붙여넣기").fill(text);
@@ -129,6 +129,7 @@ test("opens the source PDF on the flagged price and applies only its selected pr
   });
   const queue = page.getByRole("region", { name: "원본 대조가 필요한 셀" });
   await queue.getByRole("button", { name: "단가 영역 읽기" }).click();
+  await useEntireReceiptPage(page);
   const scan = page.getByRole("region", { name: "표 셀 원본 스캔" });
   await expect(scan.getByLabel("대상 항목")).toHaveValue("unitPrice");
   await expect(scan.locator(".rre-surface canvas")).toBeVisible();

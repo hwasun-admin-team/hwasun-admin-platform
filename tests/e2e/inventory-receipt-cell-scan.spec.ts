@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import type { ReceiptRegion } from "../../src/receipt-region-editor";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
 
 type ScanProbe = {
   outcome: "read" | "fail" | "hold";
@@ -78,6 +78,7 @@ async function setCoordinates(panel: Locator, values: [number, number, number, n
 async function selectRegion(page: Page, values: [number, number, number, number]) {
   const panel = editor(page);
   await panel.getByLabel("문서 페이지").selectOption("2");
+  if (await page.getByRole("region", { name: "표 범위 지정", exact: true }).count()) await useEntireReceiptPage(page);
   await setCoordinates(panel, values);
 }
 
@@ -110,6 +111,7 @@ test.describe("multi-item box gestures", () => {
     await page.locator("#oi-receipt-file").setInputFiles([await receiptPdf("layout.pdf"), await receiptPdf("other.pdf")]);
     await page.getByRole("button", { name: "layout.pdf 문서 선택" }).click();
     await page.locator("#si-open-cell-regions").click();
+    await useEntireReceiptPage(page);
     const panel = editor(page);
     const first = regionFor(panel, "1번 물품명");
     const second = regionFor(panel, "2번 물품명");
@@ -120,6 +122,7 @@ test.describe("multi-item box gestures", () => {
     await expect(first).toBeVisible({ timeout: 20000 });
     const pageOneBounds = await geometry(first);
     await panel.getByLabel("문서 페이지").selectOption("2");
+    await useEntireReceiptPage(page);
     await expect(first).toHaveCount(0);
     await firstShortcut.click();
     await expect(panel.getByLabel("문서 페이지")).toHaveValue("1");
@@ -195,6 +198,7 @@ test.describe("multi-item box gestures", () => {
 
     await page.getByRole("button", { name: "other.pdf 문서 선택" }).click();
     await page.locator("#si-open-cell-regions").click();
+    await useEntireReceiptPage(page);
     await expect(page.locator(".si-receipt-line")).toHaveCount(2);
     await expect(panel.locator("[data-region-key]")).toHaveCount(1);
     await page.getByRole("button", { name: "layout.pdf 문서 선택" }).click();
@@ -213,6 +217,7 @@ test("two crops on a PDF retain their distinct line and field and change the dra
   await page.locator("#oi-receipt-file").setInputFiles(await receiptPdf("two-items.pdf"));
   const first = row(page, 0), second = row(page, 1);
   await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await useEntireReceiptPage(page);
   await selectRegion(page, [8, 20, 62, 32]);
   await expect(editor(page).locator(".rre-cell-selection .rre-caption")).toHaveText("1번 물품명");
   await readButton(page).click();
@@ -256,6 +261,7 @@ test("failed and late field reads cannot overwrite reviewed values or cross to a
   const firstName = nameIn(row(page, 0));
   await firstName.fill("먼저 검수한 품목");
   await row(page, 0).getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await useEntireReceiptPage(page);
   await selectRegion(page, [8, 20, 62, 32]);
   await page.evaluate(() => { (window as unknown as CellWindow).cellProbe.outcome = "fail"; });
   await readButton(page).click();
@@ -323,6 +329,7 @@ test("a corrected linked name splits only the approved receipt row and preserves
   const first = row(page, 0), second = row(page, 1);
   const linkedName = (line: Locator) => line.locator('[data-field="name"]').getByText("원장 연필", { exact: true });
   await page.locator("#si-open-cell-regions").click();
+  await useEntireReceiptPage(page);
   await expect(first.getByRole("button", { name: "1번 물품명 스캔" })).toHaveAttribute("aria-pressed", "true");
   await selectRegion(page, [8, 20, 62, 32]);
   await readButton(page).click();
@@ -376,6 +383,7 @@ test("deleting the row being scanned releases registration and discards its late
   await confirmed.check();
   await expect(register).toBeEnabled();
   await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await useEntireReceiptPage(page);
   await selectRegion(page, [8, 20, 62, 32]);
   await page.evaluate(() => {
     const probe = (window as unknown as CellWindow).cellProbe;
@@ -439,6 +447,7 @@ for (const format of ["png", "pdf"] as const) test(`two named boxes read the cor
   await page.locator("#oi-receipt-file").setInputFiles({ name, mimeType: format === "pdf" ? "application/pdf" : "image/png", buffer });
   const first = row(page, 0);
   await page.locator("#si-open-cell-regions").click();
+  await useEntireReceiptPage(page);
   const panel = editor(page);
   await setCoordinates(panel, [70, 8, 91, 16]);
   const surface = panel.locator(".rre-surface");
@@ -485,6 +494,7 @@ test("the second PDF page yields the printed quantity without the adjacent numbe
   await page.locator("#oi-receipt-file").setInputFiles(await receiptPdf("printed-quantities.pdf"));
   const second = row(page, 1);
   await second.getByRole("button", { name: "2번 수량 스캔" }).click();
+  await useEntireReceiptPage(page);
   await selectRegion(page, [74, 48, 92, 60]);
   await readButton(page).click();
   const panel = editor(page);
@@ -494,4 +504,192 @@ test("the second PDF page yields the printed quantity without the adjacent numbe
   await expect(quantityIn(second)).toHaveValue("7");
   await expect(quantityIn(row(page, 0))).toHaveValue("2");
   await expect.poll(() => page.workers().length).toBe(0);
+});
+
+type FractionalPoint = [number, number];
+
+async function drawOnReceipt(page: Page, panel: Locator, from: FractionalPoint, to: FractionalPoint) {
+  const view = panel.locator(".rre-view");
+  const mobile = test.info().project.name === "mobile";
+  const zoomed = await view.getAttribute("data-enlarged") === "true";
+  if (mobile && zoomed) {
+    const draw = panel.getByRole("button", { name: "터치로 영역 그리기" });
+    if (await draw.getAttribute("aria-pressed") !== "true") await draw.click();
+  }
+  await view.scrollIntoViewIfNeeded();
+  if (zoomed) {
+    await view.evaluate((el, center) => {
+      const surface = el.querySelector(".rre-surface")!.getBoundingClientRect();
+      el.scrollLeft = surface.width * center[0] - el.clientWidth / 2;
+      el.scrollTop = surface.height * center[1] - el.clientHeight / 2;
+    }, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]);
+  }
+  const surface = await panel.locator(".rre-surface").boundingBox();
+  if (!surface) throw new Error("The printed page is unavailable.");
+  const point = ([x, y]: FractionalPoint) => ({ x: surface.x + x * surface.width, y: surface.y + y * surface.height });
+  const start = point(from), end = point(to);
+  if (mobile) await touchDrag(page, start, end);
+  else {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 5 });
+    await page.mouse.up();
+  }
+}
+
+async function offCenterReceipt(page: Page) {
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1500;
+    canvas.height = 1000;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, 1500, 1000);
+    ctx.fillStyle = "black";
+    ctx.font = "36px Arial";
+    const lines = [
+      ["OUTSIDE 804", 640, 480], ["OTHER COPY 92", 290, 710],
+      ["CODE", 770, 625], ["ITEM", 940, 625], ["PRICE", 1185, 625], ["QTY", 1330, 625],
+      ["777", 770, 710], ["BLUE PEN", 940, 710], ["650", 1185, 710], ["18", 1330, 710],
+      ["888", 770, 805], ["RED PEN", 940, 805], ["730", 1185, 805], ["52", 1330, 805],
+      ["OUTSIDE 909", 940, 940],
+    ] as const;
+    for (const [word, x, y] of lines) ctx.fillText(word, x, y);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  return { name: "bounded-item-table.png", mimeType: "image/png", buffer: Buffer.from(image, "base64") };
+}
+
+test.describe("printed table boundaries and pending cell readings", () => {
+  test.use({ hasTouch: true });
+
+  test("confines exact OCR to a chosen table and keeps two reviewed cells until each is explicitly applied", async ({ page }) => {
+    test.setTimeout(90000);
+    await mount(page);
+    await useLocalOcr(page);
+    const source = await offCenterReceipt(page);
+    await page.locator("#oi-receipt-file").setInputFiles(source);
+    const first = row(page, 0), second = row(page, 1);
+    await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+    const panel = editor(page), outer = page.getByRole("region", { name: "표 범위 지정", exact: true });
+    await expect(outer.locator(".rre-surface canvas")).toBeVisible();
+    await expect(readButton(page)).toHaveCount(0);
+    await drawOnReceipt(page, outer, [.502, .55], [.969, .89]);
+    await outer.getByRole("button", { name: "표 범위 확정", exact: true }).click();
+    const read = readButton(page);
+    await expect(panel.getByRole("button", { name: "정밀 박스", exact: true })).toBeVisible();
+    // A flat box and a drag wholly outside the selected table must never fall back to the page.
+    await drawOnReceipt(page, panel, [.61, .84], [.72, .84]);
+    await expect(read).toBeDisabled();
+    await drawOnReceipt(page, panel, [.22, .24], [.32, .32]);
+    await expect(read).toBeDisabled();
+    expect(await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls)).toEqual([]);
+
+    const candidate = panel.getByLabel("판독값 수정");
+    await drawOnReceipt(page, panel, [.617, .66], [.755, .724]);
+    await read.click();
+    await expect(candidate).toHaveValue(/^BLUE\s+PEN$/, { timeout: 35000 });
+    const firstRead = await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls.at(-1)!.region);
+    expect(firstRead.x).toBeCloseTo(.617, 2);
+    expect(firstRead.y).toBeCloseTo(.66, 2);
+    expect(firstRead.width).toBeCloseTo(.138, 2);
+    expect(firstRead.height).toBeCloseTo(.064, 2);
+    const crop = panel.getByRole("figure", { name: "1쪽에서 선택한 원본 영역" }).locator("canvas");
+    await expect(crop).toBeVisible();
+    const cropSize = await crop.evaluate(el => {
+      const canvas = el as HTMLCanvasElement;
+      return [canvas.width, canvas.height];
+    });
+    expect(cropSize[0]).toBeCloseTo(Math.floor(firstRead.width * 1500), 0);
+    expect(cropSize[1]).toBeCloseTo(Math.floor(firstRead.height * 1000), 0);
+    await candidate.fill("BLUE PEN (검수)");
+    await expect(nameIn(first)).toHaveValue(source.name + " 첫 품목");
+
+    await first.getByRole("button", { name: "1번 수량 스캔" }).click();
+    await panel.getByRole("button", { name: "원본 확대" }).click();
+    await panel.getByRole("button", { name: "밑줄 선택", exact: true }).click();
+    await panel.getByLabel("글자 띠 높이 (%)").fill("12");
+    await drawOnReceipt(page, panel, [.88, .714], [.929, .714]);
+    await read.click();
+    await expect(candidate).toHaveValue("18", { timeout: 35000 });
+    const quantityRead = await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls.at(-1)!.region);
+    expect(quantityRead.page).toBe(1);
+    expect(quantityRead.x).toBeGreaterThan(.84);
+    expect(quantityRead.x + quantityRead.width).toBeLessThan(.969);
+    expect(quantityRead.y).toBeLessThan(.70);
+    expect(quantityRead.y + quantityRead.height).toBeGreaterThan(.71);
+    expect(quantityRead.y + quantityRead.height).toBeLessThan(.76);
+
+    await expect(quantityIn(first)).toHaveValue("2");
+    await panel.getByRole("button", { name: "셀 스캔 닫기" }).click();
+    await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+    await expect(candidate).toHaveValue("BLUE PEN (검수)");
+    const pending = panel.getByRole("table", { name: "판독 대기 셀", exact: true });
+    const bufferedName = pending.getByRole("row", { name: /1번 물품명/ });
+    await expect(bufferedName.getByRole("cell", { name: /^BLUE\s+PEN$/ })).toBeVisible();
+    await expect(bufferedName.getByRole("textbox", { name: "1번 물품명 대기값" })).toHaveValue("BLUE PEN (검수)");
+    const bufferedQty = pending.getByRole("row", { name: /1번 수량/ });
+    await expect(bufferedQty.getByRole("textbox", { name: "1번 수량 대기값" })).toHaveValue("18");
+    await bufferedQty.getByRole("button", { name: "원본 대조" }).click();
+    await expect(candidate).toHaveValue("18");
+    await bufferedName.getByRole("button", { name: "원본 대조" }).click();
+    await expect(candidate).toHaveValue("BLUE PEN (검수)");
+    await panel.getByRole("button", { name: "표에 반영", exact: true }).click();
+    await expect(nameIn(first)).toHaveValue("BLUE PEN (검수)");
+    await expect(quantityIn(first)).toHaveValue("2");
+    await first.getByRole("button", { name: "1번 수량 스캔" }).click();
+    await expect(candidate).toHaveValue("18");
+    await panel.getByRole("button", { name: "표에 반영", exact: true }).click();
+    await expect(quantityIn(first)).toHaveValue("18");
+    await expect(nameIn(second)).toHaveValue(source.name + " 둘째 품목");
+    await expect(quantityIn(second)).toHaveValue("3");
+    expect(await page.evaluate(() => {
+      const h = (window as unknown as CellWindow).evidenceHarness;
+      return [h.calls.length, h.uploads.length, h.snapshot.operations.items.length, h.snapshot.operations.purchases.length];
+    })).toEqual([0, 0, 0, 0]);
+  });
+});
+
+test("narrowing a table discards only outside pending cells after approval and keeps each receipt isolated", async ({ page }) => {
+  await mount(page);
+  await page.locator("#oi-receipt-file").setInputFiles([await receiptPdf("review.pdf"), await receiptPdf("another.pdf")]);
+  const chooseDocument = (name: string) => page.getByRole("button", { name: name + " 문서 선택" });
+  await chooseDocument("review.pdf").click();
+  const first = row(page, 0), second = row(page, 1), panel = editor(page);
+  await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await useEntireReceiptPage(page);
+  await setCoordinates(panel, [10, 15, 50, 27]);
+  await readButton(page).click();
+  await panel.getByLabel("판독값 수정").fill("첫 표 보류값");
+  await second.getByRole("button", { name: "2번 물품명 스캔" }).click();
+  await setCoordinates(panel, [10, 60, 50, 72]);
+  await readButton(page).click();
+  await panel.getByLabel("판독값 수정").fill("둘째 표 보류값");
+  const pending = panel.getByRole("table", { name: "판독 대기 셀" });
+  const firstValue = pending.getByLabel("1번 물품명 대기값"), secondValue = pending.getByLabel("2번 물품명 대기값");
+
+  await chooseDocument("another.pdf").click();
+  await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await useEntireReceiptPage(page);
+  await expect(pending).toHaveCount(0);
+  await chooseDocument("review.pdf").click();
+  await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await expect(firstValue).toHaveValue("첫 표 보류값");
+  await expect(secondValue).toHaveValue("둘째 표 보류값");
+
+  await panel.getByRole("button", { name: "표 범위 변경" }).click();
+  const outer = panel.getByRole("region", { name: "표 범위 지정", exact: true });
+  await setCoordinates(outer, [5, 5, 80, 45]);
+  page.once("dialog", dialog => dialog.dismiss());
+  await outer.getByRole("button", { name: "표 범위 확정" }).click();
+  await expect(firstValue).toHaveValue("첫 표 보류값");
+  await expect(secondValue).toHaveValue("둘째 표 보류값");
+  page.once("dialog", dialog => dialog.accept());
+  await outer.getByRole("button", { name: "표 범위 확정" }).click();
+  await expect(outer).toHaveCount(0);
+  await expect(firstValue).toHaveValue("첫 표 보류값");
+  await expect(secondValue).toHaveCount(0);
+  await expect(nameIn(first)).toHaveValue("review.pdf 첫 품목");
+  await expect(nameIn(second)).toHaveValue("review.pdf 둘째 품목");
+  expect(await page.evaluate(() => (window as unknown as CellWindow).evidenceHarness.calls)).toEqual([]);
 });

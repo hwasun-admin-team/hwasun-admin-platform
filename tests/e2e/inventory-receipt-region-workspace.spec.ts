@@ -83,6 +83,7 @@ test("failed and discarded crops preserve reviewed values; append changes only t
   await name.fill("담당자가 고친 품목");
   await page.locator("#oi-purchase-vendor").fill("담당자가 고친 거래처");
   await openRegion(page);
+  await regionEditor(page).getByRole("button", { name: "전체 영역 선택", exact: true }).click();
   await setOutcome(page, "fail");
   await read(page).click();
   await expect(page.locator("#si-notice")).toContainText("영역에 품목이 없습니다");
@@ -101,6 +102,7 @@ test("failed and discarded crops preserve reviewed values; append changes only t
   await expect(regionEditor(page)).toHaveCount(0);
   await expect(name).toHaveValue("담당자가 고친 품목");
   await openRegion(page);
+  await regionEditor(page).getByRole("button", { name: "전체 영역 선택", exact: true }).click();
   await setOutcome(page, "success");
   await read(page).click();
   await expect(result(page)).toContainText("영역 판독 품목");
@@ -112,6 +114,7 @@ test("failed and discarded crops preserve reviewed values; append changes only t
   await expect(result(page)).toHaveCount(0);
   await expect(name).toHaveValue("담당자가 고친 품목");
   if (!await regionEditor(page).isVisible()) await openRegion(page);
+  await regionEditor(page).getByRole("button", { name: "전체 영역 선택", exact: true }).click();
   await read(page).click();
   await expect(result(page)).toContainText("영역 판독 품목");
   await correctCandidateName(page, "원본 대조 후 고친 품명");
@@ -141,6 +144,7 @@ test("a failed automatic read of a two-page PDF can be recovered from a chosen p
   await regionEditor(page).getByText("선택 범위 조정 (%)", { exact: true }).click();
   await regionEditor(page).getByRole("spinbutton", { name: "왼쪽" }).fill("10");
   await regionEditor(page).getByRole("spinbutton", { name: "위쪽" }).fill("20");
+  await regionEditor(page).getByRole("spinbutton", { name: "오른쪽" }).fill("100");
   await regionEditor(page).getByRole("spinbutton", { name: "아래쪽" }).fill("75");
   await read(page).click();
   const calls = await page.evaluate(() => (window as unknown as RegionWindow).regionProbe.calls.map(({ file, region }) => ({ file, region })));
@@ -157,6 +161,7 @@ test("a late crop after an institution switch cannot show or apply the previous 
   await mount(page);
   await chooseImage(page);
   await openRegion(page);
+  await regionEditor(page).getByRole("button", { name: "전체 영역 선택", exact: true }).click();
   await setOutcome(page, "hold");
   await read(page).click();
   await expect.poll(() => page.evaluate(() => !!(window as unknown as RegionWindow).regionProbe.release)).toBe(true);
@@ -180,7 +185,7 @@ test("a late crop after an institution switch cannot show or apply the previous 
 test.describe("touch camera intake", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-  test("a camera file opens in the original queue with a full frame and resizable corners", async ({ page }) => {
+  test("a camera file opens in the original queue and its whole frame can be selected and resized", async ({ page }) => {
     await mount(page);
     await expect(page.locator("#oi-receipt-file")).toBeVisible();
     await expect(page.locator("#oi-receipt-camera")).toHaveAttribute("capture", "environment");
@@ -191,6 +196,8 @@ test.describe("touch camera intake", () => {
 
     await openRegion(page);
     const editor = regionEditor(page);
+    await expect(read(page)).toBeDisabled();
+    await editor.getByRole("button", { name: "전체 영역 선택", exact: true }).click();
     const handles = editor.locator("[data-corner]");
     await expect(handles).toHaveCount(4);
     const border = editor.locator(".rre-selection");
@@ -225,4 +232,58 @@ test.describe("touch camera intake", () => {
     expect(region.y + region.height).toBeCloseTo(.99);
     await expect(result(page).locator(".receipt-region-excerpt canvas")).toBeVisible();
   });
+});
+
+test("keeps unmapped crop cells, exports only that crop and stages corrections before adding to the receipt", async ({ page }) => {
+  await mount(page);
+  await chooseImage(page);
+  await expect(itemNames(page)).toHaveValue("첫 판독 품목");
+  await page.evaluate(() => {
+    const { workspace } = (window as unknown as RegionWindow).evidenceHarness;
+    workspace.options.readEvidenceRegion = async () => ({
+      date: "2031-04-09", vendor: "", reference: "", rawText: "", warnings: [], lines: [],
+      sourceTables: [{ sheet: "1쪽", rows: [
+        { page: 1, row: 4, cells: ["교육용 연필", "3", "500", "1500", "8개", "=TEST()"] },
+      ] }],
+    });
+  });
+  await openRegion(page);
+  await regionEditor(page).getByRole("button", { name: "전체 영역 선택", exact: true }).click();
+  await read(page).click();
+  const panel = result(page);
+  const raw = panel.getByRole("region", { name: "선택 영역 원문 셀" });
+  await expect(raw).toContainText("교육용 연필");
+  await expect(panel.locator("#si-region-append")).toBeDisabled();
+  for (const [letter, field] of [["A", "name"], ["B", "quantity"], ["C", "unitPrice"], ["D", "amount"], ["E", "spec"]]) {
+    await raw.getByLabel(letter + "열 항목").selectOption(field);
+  }
+  await raw.getByLabel("1쪽 4행 품목 선택").check();
+  await panel.getByRole("button", { name: "셀 수정", exact: true }).click();
+  await raw.getByLabel("1쪽 4행 B열 수정").fill("4");
+  await raw.getByLabel("1쪽 4행 D열 수정").fill("2000");
+  await expect(raw).toContainText("인식값 1500");
+  await page.getByRole("button", { name: "수기 입력 초안", exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("button", { name: "receipt-region.png 문서 선택", exact: true }).click();
+  await expect(raw.getByLabel("1쪽 4행 D열 수정")).toHaveValue("2000");
+  await expect(panel.locator("#si-region-append")).toBeDisabled();
+  const download = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "이 영역 표 CSV 받기" }).click();
+  const stream = await (await download).createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+  const csv = Buffer.concat(chunks).toString("utf8");
+  expect(csv).toContain('"교육용 연필","4","500","2000","8개","\'=TEST()"');
+  expect(csv).not.toContain("첫 판독 품목");
+  await panel.getByRole("button", { name: "선택한 1행 임시 품목표에 적용" }).click();
+  await expect(panel.getByRole("spinbutton", { name: "1행 수량", exact: true })).toHaveValue("4");
+  await expect(itemNames(page)).toHaveValue("첫 판독 품목");
+  await expect(panel.locator("#si-region-append")).toBeEnabled();
+  await raw.getByLabel("1쪽 4행 B열 수정").fill("6");
+  await expect(panel.locator("#si-region-append")).toBeDisabled();
+  await panel.getByRole("button", { name: "원문 표 수정 취소" }).click();
+  await expect(panel.getByRole("spinbutton", { name: "1행 수량", exact: true })).toHaveValue("4");
+  await panel.locator("#si-region-append").click();
+  await expect(itemNames(page).nth(0)).toHaveValue("첫 판독 품목");
+  await expect(itemNames(page).nth(1)).toHaveValue("교육용 연필 8개입");
 });

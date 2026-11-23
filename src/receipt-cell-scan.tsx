@@ -1,38 +1,49 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReceiptOCRProgress } from "./operations-types";
 import { inventorySheetLabels, type InventoryScanField } from "./inventory-sheet-columns";
-import { ReceiptRegionEditor, type ReceiptRegion } from "./receipt-region-editor";
+import { ReceiptRegionEditor, ReceiptRegionExcerpt, type ReceiptRegion } from "./receipt-region-editor";
+import { containsReceiptRegion, regionWithinReceiptBound } from "./receipt-region-geometry";
 import "./receipt-cell-scan.css";
 
 export type ReceiptCellField = InventoryScanField;
 export type ReceiptCellTarget = { lineKey: string; field: ReceiptCellField };
 export type ReceiptCellMark = ReceiptCellTarget & { region: ReceiptRegion };
+export type ReceiptPendingCell = ReceiptCellMark & { raw: string; value: string; previous: string; previousItemId: string };
 export type ReceiptCellReader = (file: File, region: ReceiptRegion, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<string>;
 
 type Line = {
   key: string; itemId: string; name: string; spec: string; quantity: string; unitPrice: string;
-  location: string; category: string; evidence?: { lineAmount: number | null };
+  location: string; category: string; evidence?: { lineAmount: number | null; source?: { page?: number } };
 };
 type Props = {
   file: File; lines: readonly Line[]; target: ReceiptCellTarget; marks: readonly ReceiptCellMark[];
   read: ReceiptCellReader; disabled: boolean; fixedItem?: boolean;
+  tableRegions: Readonly<Record<number, ReceiptRegion>>;
+  onTableChange: (region: ReceiptRegion) => boolean;
+  onReadTable: (region: ReceiptRegion) => void;
+  pendingCells: readonly ReceiptPendingCell[];
+  onPendingChange: (cell: ReceiptPendingCell) => boolean;
+  onPendingRemove: (target: ReceiptCellTarget) => void;
   onTargetChange: (target: ReceiptCellTarget) => void;
   onAddLine: () => string | null;
   onMarkChange: (mark: ReceiptCellMark) => boolean;
   onApply: (mark: ReceiptCellMark, value: string, unlinkName?: boolean) => boolean;
   onClose: () => void;
 };
-type Candidate = { region: ReceiptRegion; value: string; previous: string };
 const fields: readonly ReceiptCellField[] = ["name", "spec", "quantity", "unitPrice", "amount", "location", "category"];
 const keyOf = ({ lineKey, field }: ReceiptCellTarget) => lineKey + ":" + field;
-const lastViewedPage = new WeakMap<File, number>();
 const defaultColumnBounds: Record<ReceiptCellField, readonly [number, number]> = {
   name: [.09, .34], spec: [.44, .14], quantity: [.59, .07], unitPrice: [.68, .13],
   amount: [.83, .14], location: [.44, .24], category: [.70, .23],
 };
 
-function startingRegion(target: ReceiptCellTarget, marks: readonly ReceiptCellMark[], page: number) {
-  const pageMarks = marks.filter(mark => mark.region.page === page);
+function startingRegion(target: ReceiptCellTarget, marks: readonly ReceiptCellMark[], table: ReceiptRegion) {
+  const pageMarks = marks.filter(mark => containsReceiptRegion(table, mark.region)).map(mark => ({
+    ...mark, region: {
+      x: (mark.region.x - table.x) / table.width, y: (mark.region.y - table.y) / table.height,
+      width: mark.region.width / table.width, height: mark.region.height / table.height,
+    },
+  }));
   const sameRow = pageMarks.find(mark => mark.lineKey === target.lineKey);
   const sameField = pageMarks.filter(mark => mark.field === target.field);
   const previous = sameField.at(-1)?.region;
@@ -52,7 +63,7 @@ function startingRegion(target: ReceiptCellTarget, marks: readonly ReceiptCellMa
       if (!overlaps(next)) { y = next; break; }
     }
   }
-  return { page, x, y: Math.min(maxY, Math.round(y * 1000) / 1000), width, height };
+  return regionWithinReceiptBound(table, { x, y: Math.min(maxY, Math.round(y * 1000) / 1000), width, height });
 }
 
 function canEdit(line: Line, field: ReceiptCellField) {
@@ -61,6 +72,9 @@ function canEdit(line: Line, field: ReceiptCellField) {
 
 function currentValue(line: Line, field: ReceiptCellField) {
   return field === "amount" ? String(line.evidence?.lineAmount ?? "") : line[field];
+}
+function candidateIsStale(cell: ReceiptPendingCell, line: Line) {
+  return cell.previous !== currentValue(line, cell.field) || cell.previousItemId !== line.itemId;
 }
 
 // Accept only a complete number. Two adjacent amounts or broken thousands separators
@@ -82,9 +96,13 @@ function cellValue(field: ReceiptCellField, raw: string): string | null {
   return String(n);
 }
 
-export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabled, fixedItem = false, onTargetChange, onMarkChange, onAddLine, onApply, onClose }: Props) {
+export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabled, fixedItem = false,
+  tableRegions, onTableChange, onReadTable, pendingCells, onPendingChange, onPendingRemove,
+  onTargetChange, onMarkChange, onAddLine, onApply, onClose }: Props) {
   const key = keyOf(target);
-  const [candidate, setCandidate] = useState<Candidate | null>(null);
+  const [pageChoice, setPageChoice] = useState<{ file: File; target: ReceiptCellTarget; page: number } | null>(null);
+  const [editingTable, setEditingTable] = useState<{ file: File; page: number } | null>(null);
+  const [invalidSelection, setInvalidSelection] = useState<{ file: File; target: ReceiptCellTarget; page: number } | null>(null);
   const [reading, setReading] = useState(false);
   const [message, setMessage] = useState("");
   const job = useRef<AbortController | null>(null);
@@ -99,9 +117,16 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
   const prefix = useId();
   const marksByKey = new Map(marks.map(mark => [keyOf(mark), mark]));
   const activeMark = marksByKey.get(key);
-  const initialPage = lastViewedPage.get(file) ?? marks.at(-1)?.region.page ?? 1;
-  const newMark = !activeMark && editable ? { ...target, region: startingRegion(target, marks, initialPage) } : null;
+  const page = pageChoice?.file === file && pageChoice.target === target ? pageChoice.page :
+    activeMark?.region.page ?? row?.evidence?.source?.page ?? (pageChoice?.file === file ? pageChoice.page : undefined) ??
+    marks.at(-1)?.region.page ?? 1;
+  const table = tableRegions[page];
+  const choosingTable = !table || (editingTable?.file === file && editingTable.page === page);
+  const newMark = !choosingTable && !activeMark && editable ? { ...target, region: startingRegion(target, marks, table) } : null;
   const region = activeMark?.region ?? newMark?.region;
+  const currentInvalid = invalidSelection?.file === file && invalidSelection.target === target && invalidSelection.page === page;
+  const candidate = !currentInvalid ? pendingCells.find(cell => keyOf(cell) === key && cell.region.page === page) : undefined;
+  const tableKey = table && [page, table.x, table.y, table.width, table.height].join("/");
 
   useLayoutEffect(() => {
     if (newMark) onMarkChange(newMark);
@@ -109,16 +134,13 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
 
   useLayoutEffect(() => {
     setReading(false);
-    setCandidate(null);
     setMessage("");
     return () => {
       job.current?.abort();
       job.current = null;
     };
-  }, [file, key, editable, row?.itemId, region?.page, region?.x, region?.y, region?.width, region?.height]);
+  }, [file, key, editable, row?.itemId, page, choosingTable, tableKey, region?.page, region?.x, region?.y, region?.width, region?.height]);
 
-  const candidateRegion = candidate?.region;
-  useLayoutEffect(() => { if (candidateRegion) previewInput.current?.focus(); }, [candidateRegion]);
   useLayoutEffect(() => {
     const list = buttonList.current, button = rowShortcut.current;
     if (!list || !button || list.scrollHeight <= list.clientHeight) return;
@@ -132,7 +154,7 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
   if (newMark) marksByKey.set(key, newMark);
   const annotations = Array.from(marksByKey.values()).flatMap(mark => {
     const position = rowPositions.get(mark.lineKey);
-    return position === undefined ? [] : [{
+    return position === undefined || !table || !containsReceiptRegion(table, mark.region) ? [] : [{
       key: keyOf(mark), label: (position + 1) + "번 " + inventorySheetLabels[mark.field], region: mark.region,
       disabled: !canEdit(lines[position], mark.field),
     }];
@@ -148,16 +170,27 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
     return !disabled && mark && position !== undefined && canEdit(lines[position], mark.field) ? mark : undefined;
   }
 
+  function showPage(next: number) {
+    if (page === next) return;
+    cancel();
+    setPageChoice({ file, target, page: next });
+    setEditingTable(null);
+  }
+  function confirmTable(bound: ReceiptRegion) {
+    if (disabled || bound.page !== page || !onTableChange(bound)) return;
+    setPageChoice({ file, target, page: bound.page });
+    setEditingTable(null);
+  }
   async function readBox(region: ReceiptRegion) {
-    if (!editable || job.current) return;
+    if (!editable || currentInvalid || job.current || choosingTable || !table || !containsReceiptRegion(table, region)) return;
     if (!onMarkChange({ ...target, region })) {
       setMessage("현재 문서의 행과 선택 영역을 다시 확인하세요.");
       return;
     }
     const controller = new AbortController();
+    const previousItemId = row.itemId;
     job.current = controller;
     setReading(true);
-    setCandidate(null);
     setMessage(label + " 읽는 중");
     try {
       const raw = await read(file, region, value => {
@@ -165,11 +198,17 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
       }, controller.signal);
       if (controller.signal.aborted) return;
       const text = raw.trim().replace(/\s+/gu, " ");
-      setCandidate({ region, previous: presentValue, value: text });
+      if (!text && candidate?.value.trim()) {
+        setMessage("다시 읽은 글자가 없어 기존 판독 대기값을 유지했습니다.");
+        return;
+      }
+      const stored = onPendingChange({ ...target, region, previous: presentValue, previousItemId, raw, value: text });
+      if (!stored) { setMessage("원본이나 셀이 변경되었습니다. 영역을 다시 읽으세요."); return; }
       setMessage(text ? "" : "읽은 글자가 없습니다. 영역을 조정하거나 원본을 보고 값을 입력하세요.");
+      requestAnimationFrame(() => { if (!controller.signal.aborted) previewInput.current?.focus(); });
     } catch (error) {
       if (!controller.signal.aborted) {
-        setCandidate({ region, previous: presentValue, value: "" });
+        if (!candidate) onPendingChange({ ...target, region, previous: presentValue, previousItemId, raw: "", value: "" });
         setMessage((error instanceof Error ? error.message + " " : "") + "영역을 다시 읽거나 원본을 보고 값을 입력하세요.");
       }
     } finally {
@@ -177,19 +216,29 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
     }
   }
   const proposed = candidate ? cellValue(target.field, candidate.value) : null;
-  const stale = !!candidate && candidate.previous !== presentValue;
+  const stale = !!candidate && candidateIsStale(candidate, row);
   const unlinkName = !!row.itemId && target.field === "name" && proposed !== null && proposed !== row.name;
   function apply() {
-    if (!editable || !candidate || proposed === null || stale || (unlinkName && fixedItem)) return;
+    if (!editable || reading || !candidate || proposed === null || stale || choosingTable || !table ||
+        !containsReceiptRegion(table, candidate.region) || (unlinkName && fixedItem)) return;
     if (onApply({ ...target, region: candidate.region }, proposed, unlinkName)) {
-      setCandidate(null);
+      onPendingRemove(target);
       setMessage(label + "에 반영했습니다.");
     } else {
       setMessage("현재 문서에서 적용할 행과 입력값을 다시 확인하세요.");
     }
   }
 
+  const boundaryEditor = <ReceiptRegionEditor key={"table-" + page} file={file} disabled={disabled}
+    purpose="table" initialPage={page} initialRegion={table} regionForPage={next => tableRegions[next]}
+    requireSelection onPageChange={showPage} actionLabel="표 범위 확정" fullPageAction={confirmTable}
+    onRead={confirmTable} onClose={() => { if (table) setEditingTable(null); else onClose(); }} />;
   return <section className="receipt-cell-scan" aria-label="표 셀 원본 스캔">
+    {choosingTable ? boundaryEditor : <>
+    <div className="rcs-table-tools"><strong>{page}쪽 품목표</strong>
+      <button type="button" disabled={disabled} onClick={() => { cancel(); setEditingTable({ file, page }); }}>표 범위 변경</button>
+      <button type="button" disabled={disabled || reading} onClick={() => onReadTable(table)}>표 전체 품목 읽기</button>
+    </div>
     <div className="rcs-box-list">
       <div className="rcs-box-heading">
         <h3>물품명 박스</h3>
@@ -230,7 +279,8 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
         </select>
       </label>
     </div>
-    <ReceiptRegionEditor file={file} disabled={!editable || reading} cell={{
+    <ReceiptRegionEditor file={file} initialPage={page} limitRegion={table} limitForPage={next => tableRegions[next]}
+      underline disabled={!editable || reading} cell={{
       key, label, annotations, activation: target,
       onActivate: nextKey => {
         const mark = editableMark(nextKey);
@@ -240,32 +290,65 @@ export function ReceiptCellScanEditor({ file, lines, target, marks, read, disabl
         const mark = editableMark(nextKey);
         if (mark) onMarkChange({ ...mark, region: nextRegion });
       },
-      onSelectionInvalid: () => { cancel(); setCandidate(null); setMessage(""); },
-      onPageChange: page => {
-        if (lastViewedPage.get(file) !== page) {
-          lastViewedPage.set(file, page);
-          cancel(); setCandidate(null); setMessage("");
-        }
+      onSelectionInvalid: () => {
+        cancel(); setInvalidSelection({ file, target, page }); setMessage("");
       },
+      onSelectionValid: () => setInvalidSelection(null),
+      onPageChange: showPage,
     }}
       onRead={region => void readBox(region)} onClose={() => { cancel(); onClose(); }} />
     {reading && <button type="button" onClick={() => { cancel(); setMessage("글자 읽기를 취소했습니다."); }}>글자 읽기 취소</button>}
     {candidate && <div className="rre-review" role="group" aria-labelledby={prefix + "-review"}>
       <strong id={prefix + "-review"}>{candidate.region.page}쪽 · {label} 판독 결과</strong>
-      <p>현재 값 · {presentValue || "미입력"}</p>
-      <label>판독값 수정
-        <input ref={previewInput} value={candidate.value} disabled={!editable} autoComplete="off"
-          aria-invalid={!!candidate.value && proposed === null} aria-describedby={prefix + "-hint"}
-          onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
-          onChange={event => setCandidate({ ...candidate, value: event.target.value })} />
-      </label>
-      <small id={prefix + "-hint"}>{stale ? "검수표 값이 바뀌었습니다. 최신 값과 대조해 영역을 다시 읽으세요."
-        : candidate.value && proposed === null ? (target.field === "quantity" ? "1~1,000,000 사이의 정수 수량을 입력하세요." : target.field === "unitPrice" || target.field === "amount" ? "해당 칸의 금액 하나를 원 단위로 입력하세요." : "셀에 들어갈 글자의 길이를 확인하세요.")
-        : "원본과 대조한 뒤 이 셀에 반영하세요."}</small>
+      <div className="rcs-compare">
+        <ReceiptRegionExcerpt file={file} region={candidate.region} />
+        <div className="rcs-compare-value">
+          <p>현재 검수표 · {presentValue || "미입력"}</p>
+          <label>판독값 수정
+            <input ref={previewInput} value={candidate.value} disabled={!editable || reading} autoComplete="off"
+              aria-invalid={!!candidate.value && proposed === null} aria-describedby={prefix + "-hint"}
+              onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
+              onChange={event => onPendingChange({ ...candidate, value: event.target.value })} />
+          </label>
+          <small id={prefix + "-hint"}>{stale ? "검수표 값이 바뀌었습니다. 최신 값과 대조해 영역을 다시 읽으세요."
+            : candidate.value && proposed === null ? (target.field === "quantity" ? "1~1,000,000 사이의 정수 수량을 입력하세요." : target.field === "unitPrice" || target.field === "amount" ? "해당 칸의 금액 하나를 원 단위로 입력하세요." : "셀에 들어갈 글자의 길이를 확인하세요.")
+            : "원본과 대조한 뒤 이 셀에 반영하세요."}</small>
+        </div>
+      </div>
       {unlinkName && <p className="rcs-unlink-note">{fixedItem ? "발주에 연결된 물품명은 유지됩니다. 원본과 일치하는 값을 확인하세요." : <>반영하면 이 입고 행을 새 물품으로 등록할 수 있습니다. 원장에 있는 ‘{row.name}’의 기록은 그대로 유지됩니다.</>}</p>}
-      <button type="button" className="si-primary" disabled={!editable || proposed === null || stale || (fixedItem && unlinkName)} onClick={apply}>
+      <button type="button" className="si-primary" disabled={!editable || reading || proposed === null || stale || (fixedItem && unlinkName)} onClick={apply}>
         {unlinkName && !fixedItem ? "연결 해제 후 표에 반영" : "표에 반영"}
       </button>
+    </div>}
+    </>}
+    {!!pendingCells.length && <div className="rcs-pending">
+      <table aria-label="판독 대기 셀"><caption>판독 대기 셀 {pendingCells.length}개</caption>
+        <thead><tr><th scope="col">행 · 항목</th><th scope="col">판독 원문</th><th scope="col">검수 값</th><th scope="col">처리</th></tr></thead>
+        <tbody>{pendingCells.map(cell => {
+          const position = rowPositions.get(cell.lineKey);
+          if (position === undefined) return null;
+          const line = lines[position], cellLabel = (position + 1) + "번 " + inventorySheetLabels[cell.field];
+          const current = keyOf(cell) === key && !choosingTable && cell.region.page === page;
+          return <tr key={keyOf(cell)}><th scope="row">{cellLabel}<small>{cell.region.page}쪽</small></th>
+            <td>{cell.raw || "판독되지 않음"}</td>
+            <td><input aria-label={cellLabel + " 대기값"} value={cell.value} disabled={disabled || !canEdit(line, cell.field) || reading && current}
+              onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
+              onChange={event => onPendingChange({ ...cell, value: event.target.value })} />
+              {candidateIsStale(cell, line) && <small>검수표 값 변경 · 다시 읽기 필요</small>}
+            </td>
+            <td><button type="button" disabled={disabled} onClick={() => {
+              cancel(); setEditingTable(null); setInvalidSelection(null);
+              const next = { lineKey: cell.lineKey, field: cell.field };
+              setPageChoice({ file, target: next, page: cell.region.page }); onTargetChange(next);
+              requestAnimationFrame(() => previewInput.current?.focus());
+            }}>원본 대조</button>
+            <button type="button" disabled={disabled} aria-label={cellLabel + " 판독값 제외"} onClick={() => {
+              if (current) cancel();
+              onPendingRemove(cell);
+            }}>제외</button></td>
+          </tr>;
+        })}</tbody>
+      </table>
     </div>}
     {message && <p role="status" className="rre-status">{message}</p>}
   </section>;

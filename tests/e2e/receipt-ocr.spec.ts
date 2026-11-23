@@ -156,3 +156,64 @@ test("a selected PDF region reads only the visible rectangle on the requested pa
   expect(result.rejected).toEqual([true, true]);
   await expect.poll(() => page.workers().length).toBe(0);
 });
+
+test("a tight PNG selection excludes the adjoining text, second price and blank field", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "Uses the same local worker on mobile.");
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const { BrowserReceiptOCR } = await import("/src/receipt-ocr.ts" as string);
+    const { createInventoryRegionReader } = await import("/src/inventory-evidence-reader.ts" as string);
+    const canvas = document.createElement("canvas");
+    canvas.width = 640; canvas.height = 190;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white"; ctx.fillRect(0, 0, 640, 190);
+    ctx.fillStyle = "black"; ctx.font = "bold 36px sans-serif";
+    const x = 60, right = Math.ceil(x + ctx.measureText("INSIDE").width) + 2;
+    ctx.fillText("INSIDE", x, 58); ctx.fillText("EXTERNAL", right + 1, 58);
+    ctx.fillText("47", x, 110); ctx.fillText("982", 116, 110);
+    const file = new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!)))], "tiny-gap.png", {type: "image/png"});
+    const crop = (l: number, t: number, r: number, b: number) => ({ page: 1, x: l / 640, y: t / 190, width: (r - l) / 640, height: (b - t) / 190 });
+    const ocr = new BrowserReceiptOCR();
+    const word = await ocr.recognizeCellRegion(file, crop(58, 25, right, 61), () => {});
+    const qty = await ocr.recognizeCellRegion(file, crop(58, 78, 113, 114), () => {});
+    const read = createInventoryRegionReader(ocr);
+    const raw = await read(file, crop(58, 25, right, 62), () => {});
+    const blank = crop(94, 127, 214, 155);
+    const emptyText = await ocr.recognizeCellRegion(file, blank, () => {});
+    let emptyError = "";
+    try { await read(file, blank, () => {}); } catch (error) { emptyError = (error as Error).message; }
+    return { word, qty, raw: raw.sourceTables?.[0].rows, count: raw.lines.length, emptyText, emptyError };
+  });
+  expect(result.word).toBe("INSIDE");
+  expect(result.qty).toBe("47");
+  expect(result.raw).toEqual([{ row: 1, page: 1, cells: ["INSIDE"] }]);
+  expect(result.count).toBe(0);
+  expect(result.emptyText).toBe("");
+  expect(result.emptyError).toContain("읽을 글자");
+});
+
+test("a rotated PDF crop box reads the selected page's visible quantity without the neighboring value or invisible text", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "Uses the same local PDF renderer on mobile.");
+  const { PDFDocument, StandardFonts, degrees } = await import("pdf-lib");
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.HelveticaBold);
+  doc.addPage([460, 300]).drawText("FIRST99", { x: 90, y: 170, size: 26, font });
+  const second = doc.addPage([460, 300]);
+  second.setCropBox(10, 20, 440, 260); second.setRotation(degrees(90));
+  second.drawText("47", { x: 190, y: 120, size: 24, font, rotate: degrees(90) });
+  second.drawText("982", { x: 190, y: 152, size: 24, font, rotate: degrees(90) });
+  second.drawText("GHOST", { x: 190, y: 120, size: 20, font, rotate: degrees(90), opacity: 0 });
+  await page.goto("/");
+  const result = await page.evaluate(async bytes => {
+    const { BrowserReceiptOCR } = await import("/src/receipt-ocr.ts" as string);
+    const { createInventoryRegionReader } = await import("/src/inventory-evidence-reader.ts" as string);
+    const file = new File([new Uint8Array(bytes)], "rotated-crop.pdf", { type: "application/pdf" });
+    const region = { page: 2, x: 98/260, y: 156/440, width: 32/260, height: 30/440 };
+    const ocr = new BrowserReceiptOCR();
+    const cell = await ocr.recognizeCellRegion(file, region, () => {});
+    const printed = await createInventoryRegionReader(ocr)(file, region, () => {});
+    return { cell, rows: printed.sourceTables?.[0].rows };
+  }, Array.from(await doc.save()));
+  expect(result.cell).toBe("47");
+  expect(result.rows).toEqual([{ page: 2, row: 1, cells: ["47"] }]);
+});

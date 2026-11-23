@@ -238,3 +238,33 @@
 .receipt-cell-scan [data-region-key] > .rre-caption { pointer-events: auto; touch-action: none; cursor: grab; }
 .receipt-cell-scan .rre-caption[data-inside="true"] { top: 0; bottom: auto; }
 .receipt-cell-scan .rre-caption[data-align-end="true"] { right: -2px; left: auto; }
+
+.receipt-region-editor .rre-table-bound {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px dashed #704b20;
+  box-shadow: 0 0 0 120vmax rgb(16 28 24 / 48%);
+}
+.receipt-region-editor .rre-drawing-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  margin-bottom: .5rem;
+}
+.receipt-region-editor .rre-drawing-tools [aria-pressed="true"] {
+  border-color: var(--si-green, #195c50);
+  background: var(--si-green, #195c50);
+  color: white;
+}
+.receipt-region-editor .rre-drawing-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.receipt-region-editor .rre-drawing-tools input { width: 5rem; }
+.receipt-region-editor [data-underline="true"] {
+  background: rgb(0 115 91 / 12%);
+  border-bottom: 3px solid #075947;
+}
