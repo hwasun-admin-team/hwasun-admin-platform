@@ -714,6 +714,7 @@ export class SmartInventoryWorkspace {
   }
   async choosePhotoFiles(files: readonly File[]) {
     const token = this.generation;
+    const selectingPhotos = () => this.current(token) && this.host?.isConnected && this.ui.tab === "receive";
     const photos: File[] = [], issues: string[] = [];
     for (const file of files) {
       if (!/\.hei[cf]$/iu.test(file.name) && !/^image\/hei[cf](?:-sequence)?$/iu.test(file.type)) {
@@ -728,7 +729,7 @@ export class SmartInventoryWorkspace {
       // Keep those exact bytes for both OCR and the protected evidence attachment.
       try {
         const header = new Uint8Array(await file.slice(0, 3).arrayBuffer());
-        if (!this.current(token) || this.ui.tab !== "receive") return;
+        if (!selectingPhotos()) return;
         if (header[0] === 255 && header[1] === 216 && header[2] === 255) {
           const name = file.name.replace(/\.[^./]+$/u, "") || "영수증";
           photos.push(new File([file], name + ".jpg", { type: "image/jpeg", lastModified: file.lastModified }));
@@ -737,12 +738,15 @@ export class SmartInventoryWorkspace {
       } catch { /* Return actionable feedback for an unreadable selection. */ }
       issues.push(file.name + ": HEIC·HEIF 사진은 앨범에서 JPG로 내보낸 뒤 선택하거나 ‘사진 촬영’을 이용하세요.");
     }
-    if (this.current(token) && this.ui.tab === "receive") this.chooseFiles(photos, issues);
+    if (selectingPhotos()) this.chooseFiles(photos, issues);
   }
   chooseFiles(files: readonly File[], issues: string[] = []) {
     const reason = this.evidenceBlockReason(), rechecking = this.canQueueDuringRecheck();
     if (reason && !rechecking) { this.say(reason, true); return; }
-    if (!files.length) { if (issues.length) this.say(issues.join(" / "), true); return; }
+    if (!files.length) {
+      if (issues.length) this.say(issues.join(" / "), true);
+      return;
+    }
     const accepted: File[] = [];
     const identity = (file: File) => file.name + "\u0000" + file.size + "\u0000" + file.lastModified;
     const known = new Set(this.ui.documents.map(row => identity(row.file)));
