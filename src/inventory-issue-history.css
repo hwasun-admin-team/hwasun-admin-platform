@@ -43,10 +43,37 @@
 }
 .smart-inventory .si-ledger-filters {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(7rem, 1fr);
+  grid-template-columns: minmax(9rem, 2fr) repeat(2, minmax(7rem, 1fr));
   gap: .8rem;
   align-items: end;
 }
+.si-ledger-dates {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 12rem));
+  gap: .8rem;
+}
+.smart-inventory .si-ledger-dates input { min-width: 0; }
+.si-journal-scope, .si-journal-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+.si-journal-scope {
+  justify-content: space-between;
+  margin-bottom: .75rem;
+  padding: .5rem .8rem;
+  border-inline-start: .2rem solid var(--si-green);
+  background: var(--si-paper);
+  overflow-wrap: anywhere;
+}
+.si-journal-scope strong { margin-inline-start: .5rem; }
+.si-journal-toolbar { margin: .75rem 0; }
+.smart-inventory .si-journal-toolbar .si-result-count { margin: 0 auto 0 0; }
+.si-journal-toolbar label { display: inline-flex; align-items: center; gap: .35rem; }
+.si-journal-toolbar input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
+.smart-inventory .si-journal-more { display: block; margin: .75rem auto; }
 .smart-inventory .si-ledger-table table {
   min-width: 0;
 }
@@ -66,6 +93,9 @@
   margin-top: 1rem;
 }
 @media (max-width: 620px) {
+  .smart-inventory .si-ledger-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .si-ledger-filters > .si-field:first-child { grid-column: 1 / -1; }
+  .si-ledger-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .smart-inventory .si-ledger-steps {
     gap: .4rem .65rem;
     padding: .55rem .6rem;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { categoryForSave, groupStockItems, inventoryStockRows, parseInventoryCategory, sortStockItems } from "../src/inventory-stock-model";
+import { categoryRowsInDisplayOrder, stockCategoryTree } from "../src/inventory-stock-groups";
+import { stockExportRows } from "../src/inventory-stock-export";
 import { stockQuantity } from "../src/operations-model";
 import type { OpsMovement, OpsRecord } from "../src/operations-types";
 import type { InventorySnapshot } from "../src/smart-inventory-types";
@@ -101,6 +103,30 @@ describe("inventory stock browser", () => {
     expect(groups.map(([name, members]) => [name, members.length])).toEqual([["교육", 2], ["", 2]]);
     expect(groupStockItems(groups[0][1], "hang").map(([name]) => name)).toEqual(["미술"]);
     expect(groupStockItems(groups[1][1], "mok").map(([name]) => name)).toEqual(["문구·사무용품", ""]);
+  });
+  it("exports just the matched items in group order, including collapsed groups and permanent numbers", () => {
+    const s = stockSnapshot();
+    s.itemNumbers = [{ itemId: "a", serial: 11, productCode: "26110011" }];
+    s.itemRegistrations = [{ itemId: "a", registeredAt: "2026-11-01T17:00:00Z" }];
+    const rows = inventoryStockRows(s).filter(row => row.item.id !== "d");
+    const ordered = categoryRowsInDisplayOrder(stockCategoryTree(rows, ["비어 있는 관 > 새 항"]));
+    expect(ordered.map(row => row.item.id)).toEqual(["b", "a", "c"]);
+    const [header, ...lines] = stockExportRows(ordered);
+    const products = lines.map(line => Object.fromEntries(header.map((name, i) => [name, line[i]])));
+    expect(products.map(product => product.물품명)).toEqual(["가위", "색연필", "종이"]);
+    expect(products[0]["최근 입고 단가"]).toBeNull();
+    expect(products[1]).toMatchObject({ 연번: 11, 고유번호: "26110011", 등록일: "2026-11-02", "최근 입고 단가": 0,
+      "현재 재고": 2, "최소 재고": 3, "최소 재고 부족분": 1 });
+    expect(products[2]).toMatchObject({ 관: "", 항: "", 목: "문구·사무용품" });
+  });
+  it("includes an archived item's balance when requested without treating it as a reorder candidate", () => {
+    const row = inventoryStockRows(stockSnapshot())[0];
+    row.item.data.active = false;
+    row.item.data.notes = "합성 내부 메모";
+    const [header, line] = stockExportRows([row]);
+    expect(line[header.indexOf("사용 상태")]).toBe("보관 이력");
+    expect(line[header.indexOf("최소 재고 부족분")]).toBeNull();
+    expect(line).not.toContain(row.item.data.notes);
   });
 });
 

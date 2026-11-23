@@ -45,8 +45,19 @@ html:has(.si-dialog[open]) { overflow: hidden; }
 .smart-inventory .si-order-options button { width: 100%; text-align: start; margin-bottom: .45rem; }
 .smart-inventory .si-order-options small { display:block; margin-top:.25rem; }
 .smart-inventory .si-order-form { border: 0; margin: 0; padding: 0; }
-.smart-inventory .si-tabs [role=tablist] { gap: .15rem; align-items: stretch; }
-.smart-inventory .si-tabs [role=tab] { display: inline-flex; gap: .35rem; align-items: center; padding-inline: .7rem; }
+.smart-inventory .si-tabs [role=tablist] { min-width: 0; flex-wrap: wrap; gap: .15rem; align-items: stretch; }
+.smart-inventory .si-tabs [role=tab] { display: inline-flex; justify-content: center; gap: .35rem; align-items: center; min-height: 44px; padding-inline: .55rem; white-space: nowrap; }
 .smart-inventory .si-tab-phase { display: inline-grid; place-items:center; width:1.25rem; height:1.25rem; border-radius:50%; color:#3c665b; background:#e7ede9; font:600 .75rem/1 system-ui,sans-serif; }
 .smart-inventory .si-tabs [aria-selected=true] .si-tab-phase { background:#17664f; color:white; }
-.smart-inventory .si-header-actions { flex-wrap: wrap; }
+.smart-inventory .si-header { align-items: center; }
+.smart-inventory .si-header-actions { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+@media (max-width: 720px) {
+  .smart-inventory .si-header-actions { justify-content: flex-start; margin-top: .6rem; }
+  .smart-inventory .si-tabs [role=tab] { font-size: .875rem; padding: .5rem; }
+}
+@media (max-width: 480px) {
+  .smart-inventory .si-tabs [role=tablist] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .smart-inventory .si-tabs [role=tab] { white-space: normal; word-break: keep-all; padding-inline: .15rem; }
+  .smart-inventory .si-tabs [role=tab]:last-child { grid-column: span 2; }
+  .smart-inventory .si-tab-phase { display: none; }
+}
