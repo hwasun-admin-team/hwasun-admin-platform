@@ -56,7 +56,7 @@ async function mockExpiryWrites(page: Page, state: InventorySnapshot) {
 }
 
 async function showExpiryEditor(page: Page, itemId: string) {
-  await page.getByRole("tab", { name: "재고 대장", exact: true }).click();
+  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
   await page.locator("#si-edit-stock").click();
   await page.getByRole("button", { name: "전체 목록", exact: true }).click();
   const row = page.locator('tbody.si-stock-row[data-item-id="' + itemId + '"]');

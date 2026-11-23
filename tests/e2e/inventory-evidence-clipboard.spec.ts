@@ -99,7 +99,7 @@ test("pasted HTML table keeps cell columns ahead of its image representation wit
 
 test("an inventory tab outside intake ignores pasted receipts", async ({ page }) => {
   await setup(page);
-  const stock = page.getByRole("tab", { name: "재고 대장", exact: true });
+  const stock = page.getByRole("tab", { name: "재고대장(현황)", exact: true });
   await stock.click();
   const accepted = await stock.evaluate(tab => {
     const clipboardData = new DataTransfer();
@@ -108,7 +108,7 @@ test("an inventory tab outside intake ignores pasted receipts", async ({ page })
   });
   expect(accepted).toBe(true);
   await page.getByRole("tab", { name: "재고 등록", exact: true }).click();
-  await expect(page.locator("#oi-receipt-file")).toBeVisible();
+  await expect(page.getByRole("button", { name: "문서 파일 선택", exact: true })).toBeVisible();
   await expect(page.locator(".si-evidence-select")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.reads)).toEqual([]);
   expect(await commands(page)).toEqual([]);

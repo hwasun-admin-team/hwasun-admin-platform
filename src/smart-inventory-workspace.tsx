@@ -44,8 +44,9 @@ import { filterInventoryJournal, inventoryJournal, journalCsvRows, journalDates,
 import { downloadInventoryCsv } from "./inventory-csv";
 import "./inventory-issue-history.css";
 import { InventoryDialog } from "./inventory-dialog";
+import { EvidencePhotoCamera, usesNativePhotoCamera } from "./evidence-photo-camera";
 import { InventoryWorkbenchHome } from "./inventory-workbench-home";
-import { InventoryFlowMap, InventoryWorkspaceTabs, type InventoryTab as Tab } from "./inventory-workflow";
+import { InventoryFlowMap, inventoryTabNames, InventoryWorkspaceTabs, type InventoryTab as Tab } from "./inventory-workflow";
 import { InventoryOrdersWorkspace } from "./inventory-orders-workspace";
 import { composeOrderReceiptNote, lockOrderForReceipt, validateOrderReceipt, type PurchaseOrderDraftLine, type InventoryOrderReceiptTarget } from "./inventory-orders";
 import { OrderDeliveryDialog, OrderLinkPicker, newOrderDeliveryFields, type OrderDelivery, type OrderDeliveryFields } from "./inventory-order-intake";
@@ -736,7 +737,7 @@ export class SmartInventoryWorkspace {
           continue;
         }
       } catch { /* Return actionable feedback for an unreadable selection. */ }
-      issues.push(file.name + ": HEIC·HEIF 사진은 앨범에서 JPG로 내보낸 뒤 선택하거나 ‘사진 촬영’을 이용하세요.");
+      issues.push(file.name + ": HEIC·HEIF 사진은 앨범에서 JPG로 내보낸 뒤 선택하거나 ‘사진 찍기’를 이용하세요.");
     }
     if (selectingPhotos()) this.chooseFiles(photos, issues);
   }
@@ -1831,7 +1832,7 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
     w.notify();
   }
   return <>
-    <div className="si-panel-heading"><div><h2>재고 현황(라벨링)</h2></div><div className="si-actions">
+    <div className="si-panel-heading"><div><h2>{inventoryTabNames.items}</h2></div><div className="si-actions">
       <button type="button" id="si-inspect-open" disabled={locked || !w.canWrite()} onClick={() => w.openFieldPanel("inspect")}>재고검수</button>
       <button type="button" id="si-label-open" disabled={locked || !w.canWrite()} onClick={() => w.openFieldPanel("label")}>라벨 추가/수정</button>
     </div></div>
@@ -1871,7 +1872,7 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
     </div>
     <div className="si-sheet-options"><small>금액은 현재 재고 수량에 최근 확인한 입고 단가를 곱한 값입니다.</small>
       <InventorySheetColumnToggle expanded={showDetails} onChange={setShowDetails} id="si-items-columns" /></div>
-    <div className="si-table-wrap" role="region" aria-label="재고 현황(라벨링) 표" tabIndex={0}>
+    <div className="si-table-wrap" role="region" aria-label={inventoryTabNames.items + " 표"} tabIndex={0}>
       <table className="si-stock-sheet"><caption>재고·물품 {items.length}종</caption><thead><tr>
         <StockSheetHeadings columns={columns} /><th scope="col">라벨 선택</th><th scope="col">마지막 검수일</th><th scope="col">상태·수정</th>
       </tr></thead><tbody>{items.map(row => {
@@ -1909,12 +1910,12 @@ function ItemEditor({ w }: { w: SmartInventoryWorkspace }) {
 }
 function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: IntakeStage }) {
   const input = useRef<HTMLInputElement>(null), depth = useRef(0);
-  const [choosingSource, setChoosingSource] = useState(false);
+  const cameraInput = useRef<HTMLInputElement>(null), albumInput = useRef<HTMLInputElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const d = w.ui, blocked = !w.canPrepareEvidence();
   function selectFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    setChoosingSource(false);
     if (files.length) {
       if (event.currentTarget.accept.startsWith("image/")) void w.choosePhotoFiles(files);
       else w.chooseFiles(files);
@@ -1923,7 +1924,7 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
   const status = { queued: "읽기 대기", reading: "읽는 중", ready: "검수 초안", error: "확인 필요", saved: "입고 완료" };
   const active = d.documents.find(row => row.id === d.activeDocumentId);
   useEffect(() => {
-    if (blocked) { setChoosingSource(false); return; }
+    if (blocked) { setCameraOpen(false); return; }
     const paste = (event: ClipboardEvent) => {
       if (!event.clipboardData || event.defaultPrevented || !w.canPrepareEvidence()) return;
       const target = event.target instanceof Element ? event.target : document.activeElement;
@@ -1950,31 +1951,40 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
   }, [w, d, blocked]);
 
   const upload = (
-    <div id="si-evidence-dropzone" role="group" aria-labelledby="si-evidence-heading" aria-describedby="si-evidence-help" tabIndex={blocked ? -1 : 0} className="si-upload" data-upload-disabled={blocked} data-drag-active={d.dragActive}
+    <div id="si-evidence-dropzone" role="group" aria-label="증빙 파일 끌어 놓기" aria-describedby="si-evidence-help" tabIndex={blocked ? -1 : 0} className="si-upload" data-upload-disabled={blocked} data-drag-active={d.dragActive}
       onKeyDown={event => {
         if (event.target !== event.currentTarget || !["Enter", " "].includes(event.key) || blocked) return;
         event.preventDefault();
-        if (window.matchMedia("(any-pointer: coarse)").matches) setChoosingSource(true);
-        else input.current?.click();
+        input.current?.click();
       }}
       onDragEnter={event => { event.preventDefault(); if (event.dataTransfer.types.includes("Files") && !blocked) { depth.current++; d.dragActive = true; w.notify(); } }}
       onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = blocked ? "none" : "copy"; }}
       onDragLeave={event => { event.preventDefault(); depth.current = Math.max(0, depth.current - 1); if (!depth.current) { d.dragActive = false; w.notify(); } }}
       onDrop={event => { event.preventDefault(); event.stopPropagation(); depth.current = 0; d.dragActive = false; const files = Array.from(event.dataTransfer.files); if (!files.length) w.say("웹 주소 대신 실제 파일을 끌어 놓아 주세요.", true); else w.chooseFiles(files); }}>
 
-      <strong id="si-evidence-heading">{stage === "upload" ? <>영수증·거래명세서<span className="si-drag-prompt">를 끌어 놓으세요</span></> : "증빙 파일 추가"}</strong>
-      <span id="si-evidence-help">PDF 영수증·거래명세서, JPG·PNG 사진, Excel(.xlsx)·CSV, WebP</span>
-      <input ref={input} id="oi-receipt-file" type="file" multiple aria-label="영수증·거래명세서 파일" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv,.webp"
+      <strong id="si-evidence-heading">{stage === "upload" ? "증빙 가져오기" : "증빙 파일 추가"}</strong>
+      <div className="si-evidence-sources" role="group" aria-label="증빙 가져오기">
+        <button className="si-evidence-source-action si-primary" type="button" disabled={blocked}
+          onClick={() => { if (usesNativePhotoCamera()) cameraInput.current?.click(); else setCameraOpen(true); }}>
+          <span aria-hidden="true">📷</span> 사진 찍기
+        </button>
+        <button className="si-evidence-source-action" type="button" disabled={blocked} onClick={() => albumInput.current?.click()}>
+          <span aria-hidden="true">🖼️</span> 앨범에서 가져오기
+        </button>
+        <button className="si-evidence-source-action" type="button" disabled={blocked} onClick={() => input.current?.click()}>
+          <span aria-hidden="true">📁</span> 문서 파일 선택
+        </button>
+      </div>
+      <span id="si-evidence-help">영수증·거래명세서를 여기에 끌어 놓으세요. PDF, JPG·PNG, Excel(.xlsx)·CSV, WebP</span>
+      <input ref={cameraInput} id="si-evidence-camera-file" hidden type="file" aria-label="촬영한 사진 파일"
+        accept="image/*" capture="environment" disabled={blocked} onChange={selectFiles} />
+      <input ref={albumInput} id="si-evidence-album-file" hidden type="file" multiple aria-label="앨범 사진 파일"
+        accept="image/jpeg,image/png,image/webp" disabled={blocked} onChange={selectFiles} />
+      <input ref={input} id="oi-receipt-file" hidden type="file" multiple aria-label="영수증·거래명세서 파일" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv,.webp"
         disabled={blocked} onChange={selectFiles} />
-      <button type="button" className="si-evidence-source-launch si-primary" aria-haspopup="dialog" disabled={blocked}
-        onClick={() => setChoosingSource(true)}>증빙 가져오기</button>
-      {choosingSource && !blocked && <InventoryDialog title="증빙 가져오기" onClose={() => setChoosingSource(false)}>
-        <div className="si-evidence-sources">
-          <label>사진 촬영<input type="file" aria-label="사진 촬영" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={selectFiles} /></label>
-          <label>앨범에서 선택<input type="file" aria-label="앨범에서 선택" accept="image/jpeg,image/png,image/webp" multiple onChange={selectFiles} /></label>
-          <label>문서 파일 선택<input type="file" aria-label="문서 파일 선택" accept=".pdf,.xlsx,.csv" multiple onChange={selectFiles} /></label>
-        </div>
-      </InventoryDialog>}
+      {cameraOpen && !blocked && <EvidencePhotoCamera onClose={() => setCameraOpen(false)}
+        onAlbum={() => { setCameraOpen(false); albumInput.current?.click(); }}
+        onPhoto={photo => { setCameraOpen(false); void w.choosePhotoFiles([photo]); }} />}
     </div>
   );
   if (stage === "upload") return upload;

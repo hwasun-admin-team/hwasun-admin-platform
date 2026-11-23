@@ -4,13 +4,13 @@ import { InventoryDialog } from "./inventory-dialog";
 export const inventoryTabs = ["home", "receive", "stock", "items", "scan", "history", "quarterly", "orders"] as const;
 export type InventoryTab = (typeof inventoryTabs)[number];
 export const inventoryTabNames: Record<InventoryTab, string> = {
-  home: "작업 홈", orders: "발주 관리", receive: "재고 등록", stock: "재고 대장", items: "재고 현황(라벨링)",
+  home: "작업 홈", orders: "발주 관리", receive: "재고 등록", stock: "재고대장(현황)", items: "재고 인쇄(라벨링)",
   scan: "QR 배부", history: "최근 입출고", quarterly: "분기별 재고파악",
 };
 const stages = [
   { tab: "orders", title: "발주", detail: "거래처와 주문 수량을 기록하고 미입고 잔량을 확인합니다." },
   { tab: "receive", title: "재고 등록", detail: "발주나 영수증을 불러와 실수령 수량을 확인합니다. 입고를 확정하면 재고가 늘어납니다." },
-  { tab: "items", title: "재고 현황(라벨링)", detail: "등록된 물품의 보관 위치를 확인하고 선반·제품용 QR 라벨을 출력합니다." },
+  { tab: "items", title: inventoryTabNames.items, detail: "등록된 물품의 보관 위치를 확인하고 선반·제품용 QR 라벨을 출력합니다." },
   { tab: "scan", title: "불출", detail: "물품 QR을 읽고 배부 수량과 수령인을 확인하면 재고가 줄어듭니다." },
   { tab: "history", title: "입출고 이력", detail: "확정한 전표에서 수량과 처리 내역을 대조하고 반납·정정을 기록합니다." },
 ] as const;
@@ -67,7 +67,7 @@ export function InventoryFlowMap({ active, onSelect }: NavigationProps) {
           <span className="si-flow-number" aria-hidden="true">{index + 1}</span><span><strong>{stage.title}</strong><small>{stage.detail}</small></span>
         </button></li>)}</ol>
       <div className="si-flow-alternatives"><button type="button" onClick={() => go("receive")}>현장 구매 · 증빙에서 바로 입고</button>
-        <button type="button" onClick={() => go("stock")}>현재 재고 확인</button></div>
+        <button type="button" onClick={() => go("stock")}>{inventoryTabNames.stock} 열기</button></div>
     </InventoryDialog>}
   </>;
 }

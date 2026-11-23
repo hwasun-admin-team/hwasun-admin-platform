@@ -902,7 +902,7 @@ for (const [viewport, mobile] of [
       page.once("dialog", (dialog) => dialog.accept());
       await chooseProject(page, projects.second);
       await expect(page.getByRole("tab", { name: "작업 홈" })).toHaveAttribute("aria-selected", "true");
-      await page.getByRole("tab", { name: "재고 현황(라벨링)", exact: true }).click();
+      await page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true }).click();
       // Confirm the selected institution's inventory is mounted before checking
       // that the previous institution's data and unsaved label were cleared.
       await expect(page.locator("#operations-inventory")).toContainText(

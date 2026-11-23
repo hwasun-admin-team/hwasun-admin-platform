@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttribut
 import { inspectionDate } from "./inventory-field-workspace";
 import { categoryForSave, inventoryStockBand, inventoryStockRows, parseInventoryCategory, sortStockItems, stockSortOptions, type InventoryCategoryPath, type StockItem, type StockSort } from "./inventory-stock-model";
 import { belongsToCategory, categoryPrefix, categoryRowsInDisplayOrder, emptyCategory, levelLabels, searchMatches, sortGroups, stockCategoryDestinations, stockCategoryTree, stockLocationGroups, type CategoryLevel } from "./inventory-stock-groups";
+import { inventoryTabNames } from "./inventory-workflow";
 import { stockDate, stockExportRows } from "./inventory-stock-export";
 import { downloadInventoryCsv } from "./inventory-csv";
 import { matchesStockScope, StockActivityDialog, StockDashboard, stockScopeLabels, type StockScope } from "./inventory-stock-dashboard";
@@ -20,13 +21,15 @@ function formatPrice(value: number | null | undefined): string {
   return value == null ? "미기재" : value.toLocaleString("ko-KR") + "원";
 }
 
-function StockDisclosure({ className, initialOpen = false, summary, children, onSummaryClick, containerProps, reveal }: {
-  className: string; initialOpen?: boolean; reveal?: string; summary: ReactNode; children: ReactNode | (() => ReactNode); containerProps?: HTMLAttributes<HTMLElement>; onSummaryClick?: (event: MouseEvent<HTMLElement>) => void;
+function StockDisclosure({ className, initialOpen = false, summary, children, onSummaryClick, onOpenChange, containerProps, reveal }: {
+  className: string; initialOpen?: boolean; reveal?: string; onOpenChange?: (open: boolean) => void; summary: ReactNode; children: ReactNode | (() => ReactNode); containerProps?: HTMLAttributes<HTMLElement>; onSummaryClick?: (event: MouseEvent<HTMLElement>) => void;
 }) {
   const [open, setOpen] = useState(initialOpen);
   useEffect(() => { if (reveal) setOpen(true); }, [reveal]);
   return <details {...containerProps} className={className} open={open} onToggle={event => {
-    if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
+    if (event.target !== event.currentTarget) return;
+    setOpen(event.currentTarget.open);
+    onOpenChange?.(event.currentTarget.open);
   }}>
     <summary onClick={onSummaryClick}>{summary}</summary>
     {open && (typeof children === "function" ? children() : children)}
@@ -123,6 +126,7 @@ export function InventoryStockBrowser({ snapshot, initialItemId, onLabels, onEdi
   const [extraColumns, setExtraColumns] = useState(false);
   const columns = inventorySheetColumns(extraColumns);
   const [search, setSearch] = useState("");
+  const closedLeaves = useRef(new Set<string>());
   const [order, setOrder] = useState<StockSort>("registered");
   const [view, setView] = useState<StockView>(initialItemId ? "all" : "category");
   const [includeInactive, setIncludeInactive] = useState(false);
@@ -261,7 +265,7 @@ export function InventoryStockBrowser({ snapshot, initialItemId, onLabels, onEdi
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-inventory-stock-move", "move");
   }
-  const rowList = (items: StockItem[]) => <div className="si-ledger-sheet-scroll" role="region" aria-label="재고 대장 표" tabIndex={0}>
+  const rowList = (items: StockItem[]) => <div className="si-ledger-sheet-scroll" role="region" aria-label={inventoryTabNames.stock + " 표"} tabIndex={0}>
     <table className="si-stock-sheet si-ledger-sheet"><thead><tr>
       {editing && supported && snapshot.permissions.write && <th scope="col">선택</th>}
       <StockSheetHeadings columns={columns} />
@@ -300,10 +304,10 @@ export function InventoryStockBrowser({ snapshot, initialItemId, onLabels, onEdi
     let items = filtered;
     if (categoryTree) items = categoryRowsInDisplayOrder(categoryTree);
     else if (view === "location") items = locations.flatMap(([, members]) => members);
-    downloadInventoryCsv("재고현황_" + stockDate.format(new Date()) + ".csv", stockExportRows(items));
+    downloadInventoryCsv(inventoryTabNames.stock + "_" + stockDate.format(new Date()) + ".csv", stockExportRows(items));
   }
   return <section className="si-stock-browser" aria-labelledby="si-stock-title">
-    <header className="si-stock-heading"><h2 id="si-stock-title" tabIndex={-1}>{editing ? "재고 대장 수정" : "재고 대장"}</h2><span role="status">{filtered.length.toLocaleString("ko-KR")}종</span>
+    <header className="si-stock-heading"><h2 id="si-stock-title" tabIndex={-1}>{inventoryTabNames.stock}{editing && " 수정"}</h2><span role="status">{filtered.length.toLocaleString("ko-KR")}종</span>
       <div className="si-stock-group-actions">
 
         {!editing && <button type="button" disabled={!filtered.length} onClick={exportStock}>재고 목록 CSV</button>}
@@ -316,7 +320,7 @@ export function InventoryStockBrowser({ snapshot, initialItemId, onLabels, onEdi
 
       </div>
     </header>
-    <div className="si-ledger-tabs" role="tablist" aria-label="재고 대장 모드">
+    <div className="si-ledger-tabs" role="tablist" aria-label={inventoryTabNames.stock + " 모드"}>
       {([false, true] as const).filter(edit => !edit || snapshot.permissions.write).map(edit =>
         <button key={String(edit)} type="button" role="tab" id={edit ? "si-edit-stock" : "si-read-stock"}
           aria-selected={editing === edit} aria-controls="si-stock-mode-panel" tabIndex={editing === edit ? 0 : -1}
@@ -407,10 +411,24 @@ export function InventoryStockBrowser({ snapshot, initialItemId, onLabels, onEdi
             <StockDisclosure className="si-stock-hang" reveal={revealedPath?.gwan === gwan && revealedPath.hang === hang ? revealed?.id : undefined} key={hang} containerProps={dropProps("category", categoryForSave({ gwan, hang, mok: "" }))} initialOpen={!!query || index === 0}
               summary={<><small>항</small>{categoryName({ gwan, hang, mok: "" }, "hang")}<span>{h.count}종</span></>}>
               {() => !h.children.size ? <p className="si-stock-empty-group">분류된 물품이 없습니다.</p> :
-              sortGroups(h.children).map(([mok, m]) => <section key={mok} className="si-stock-leaf" {...dropProps("category", categoryForSave({ gwan, hang, mok }))}>
-                <h3><small>목</small>{categoryName({ gwan, hang, mok }, "mok")}</h3>
-                {m.items.length ? rowList(m.items) : <p className="si-stock-empty-group">분류된 물품이 없습니다.</p>}
-              </section>)}
+              sortGroups(h.children).map(([mok, m]) => {
+                const path = { gwan, hang, mok };
+                const value = categoryForSave(path);
+                const showDestination = revealed?.kind === "category" && revealed.value === value;
+                return <StockDisclosure key={mok} className="si-stock-leaf" initialOpen={!!query || !closedLeaves.current.has(value)}
+                  reveal={showDestination ? revealed.id : undefined} containerProps={dropProps("category", value)}
+                  onOpenChange={open => {
+                    if (query) return;
+                    if (open) closedLeaves.current.delete(value);
+                    else {
+                      closedLeaves.current.add(value);
+                      if (showDestination) setRevealed(null);
+                    }
+                  }}
+                  summary={<><small>목</small>{categoryName(path, "mok")}<span>{m.count}종</span></>}>
+                  {() => m.items.length ? rowList(m.items) : <p className="si-stock-empty-group">분류된 물품이 없습니다.</p>}
+                </StockDisclosure>;
+              })}
             </StockDisclosure>)}
         </StockDisclosure>)}
     </div>}
