@@ -3,6 +3,8 @@ import type { ReceiptDraft } from "./operations-types";
 import { inventoryPackageName } from "./inventory-package-name";
 
 export const inventoryReceiptLimits = { bytes: 512 * 1024, rows: 100, columns: 20, cell: 2000 } as const;
+/** Source grids may exceed the number of items permitted in one intake. */
+export class InventoryReceiptItemLimitError extends Error {}
 export type InventoryCategorySource = "explicit" | "suggested" | "missing";
 export type InventoryCategoryProposal = { value: string; source: InventoryCategorySource; reason: string };
 export type InventoryEvidenceSource = { filename?: string; sheet?: string; page?: number; row: number };
@@ -151,8 +153,9 @@ function warningsFor(lines: InventoryReceiptLine[], existing: readonly string[] 
 /** Preserve the browser OCR result; enrich only editable, visibly labelled proposals. */
 export function adaptReceiptDraft(draft: ReceiptDraft): InventoryReceiptPreview {
   boundedRaw(draft.rawText);
-  if (!Array.isArray(draft.lines) || draft.lines.length > inventoryReceiptLimits.rows)
-    throw new Error("입고 품목은 한 번에 100행까지 확인할 수 있습니다. 문서를 나누어 등록하세요.");
+  if (!Array.isArray(draft.lines)) throw new Error("입고 품목의 행 구성을 확인하세요.");
+  if (draft.lines.length > inventoryReceiptLimits.rows)
+    throw new InventoryReceiptItemLimitError("입고 품목은 한 번에 100행까지 확인할 수 있습니다. 문서를 나누어 등록하세요.");
   const date = normalizeDate(draft.date);
   const categories = new Map<string, string>();
   let columns: (Column | undefined)[] | null = null;

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
 import { downloadedBytes } from "../document-support/files";
-import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
 
 type Product = { name: string; price: number; quantity: number; code?: string; spec?: string };
 type Receipt = { kind: "restaurant" | "retail"; filename: string; products: Product[]; discount?: number };
@@ -129,6 +129,7 @@ async function thermalPhoto(page: Page, receipt: Receipt) {
 
 async function readCell(page: Page, index: number, label: string, bounds: number[]) {
   await page.locator(".si-receipt-line").nth(index).getByRole("button", { name: (index + 1) + "번 " + label + " 스캔" }).click();
+  if (await page.getByRole("region", { name: "표 범위 지정", exact: true }).count()) await useEntireReceiptPage(page);
   const panel = page.getByRole("region", { name: "표 셀 원본 스캔" });
   await expect(panel.locator(".rre-surface canvas")).toBeVisible({ timeout: 20000 });
   const coordinates = panel.locator(".rre-coordinates");

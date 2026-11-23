@@ -107,7 +107,7 @@ export async function receiptPage(input: ReceiptInput, number: number, signal: A
   return "numPages" in input ? pending(input.getPage(number), signal) : input;
 }
 
-export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, preview: boolean, signal: AbortSignal, pdfScale = 5): Promise<HTMLCanvasElement> {
+export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, preview: boolean, signal: AbortSignal, pdfScale = 5, explicitSelection = false): Promise<HTMLCanvasElement> {
   check(signal);
   const isPdf = "getViewport" in page;
   const { width, height } = isPdf ? page.getViewport({ scale: 1 }) : page;
@@ -128,7 +128,11 @@ export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, pr
     if (!ctx) throw friendly();
     if (isPdf) {
       // Render the PDF page (including its clip paths), never a raw embedded JPEG.
-      const render = page.render({ canvas, canvasContext: ctx, viewport: page.getViewport({ scale }), transform: [1, 0, 0, 1, -region.x * width * scale, -region.y * height * scale], background: "white" });
+      const scaleX = explicitSelection ? canvas.width / cropWidth : scale, scaleY = explicitSelection ? canvas.height / cropHeight : scale;
+      // Map both fractional edges to the actual canvas edges. PDF crop boxes
+      // and page rotation are already accounted for by the PDF.js viewport.
+      const transform = [scaleX / scale, 0, 0, scaleY / scale, -region.x * width * scaleX, -region.y * height * scaleY];
+      const render = page.render({ canvas, canvasContext: ctx, viewport: page.getViewport({ scale }), transform, background: "white" });
       const cancelRender = () => render.cancel();
       signal.addEventListener("abort", cancelRender, { once: true });
       try { await pending(render.promise, signal); }
@@ -136,7 +140,19 @@ export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, pr
     } else {
       ctx.fillStyle = "white";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(page, region.x * width, region.y * height, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+      if (!explicitSelection || region.x === 0 && region.y === 0 && region.width === 1 && region.height === 1) {
+        ctx.drawImage(page, region.x * width, region.y * height, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+      } else {
+        // Materialize the enclosed source pixels before resampling. Canvas
+        // interpolation of a source rectangle may include adjacent pixels.
+        const left = Math.ceil(region.x * width - 1e-7), top = Math.ceil(region.y * height - 1e-7);
+        const right = Math.floor((region.x + region.width) * width + 1e-7), bottom = Math.floor((region.y + region.height) * height + 1e-7);
+        if (right <= left || bottom <= top) throw new Error("쪽 안에서 글자 영역을 조금 더 크게 지정하세요.");
+        const crop = await createImageBitmap(page, left, top, right - left, bottom - top,
+          { resizeWidth: canvas.width, resizeHeight: canvas.height, resizeQuality: "high" });
+        try { check(signal); ctx.drawImage(crop, 0, 0); }
+        finally { crop.close(); }
+      }
     }
     check(signal);
     return canvas;
@@ -149,7 +165,7 @@ export async function renderReceiptPage(page: ReceiptPage, region: Rectangle, pr
 export function renderReceiptPreview(file: File, page: number, signal?: AbortSignal, region: Rectangle = wholePage): Promise<{ canvas: HTMLCanvasElement; pageCount: number }> {
   return receiptDeadline(signal, lifetime => withReceiptInput(file, lifetime, async (input, pages) => {
     const source = await receiptPage(input, page, lifetime);
-    return { canvas: await renderReceiptPage(source, region, true, lifetime), pageCount: pages };
+    return { canvas: await renderReceiptPage(source, region, true, lifetime, undefined, region !== wholePage), pageCount: pages };
   }));
 }
 
