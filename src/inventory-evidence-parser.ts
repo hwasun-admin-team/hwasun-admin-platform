@@ -4,7 +4,7 @@ import { numberedPosTable } from "./inventory-numbered-pos";
 import type { ReceiptTitleRead } from "./operations-types";
 import { inventoryPackageName, splitInventoryPrintedTitle } from "./inventory-package-name";
 import {
-  adaptReceiptDraft, inventoryCategorySuggestion, inventoryReceiptLimits, inventorySheetImportHeadings,
+  adaptReceiptDraft, InventoryReceiptItemLimitError, inventoryCategorySuggestion, inventoryReceiptLimits, inventorySheetImportHeadings,
   type InventoryDocumentEvidence, type InventoryEvidenceSource,
   type InventoryLineEvidence, type InventoryReceiptLine, type InventoryReceiptPreview,
 } from "./inventory-receipt";
@@ -24,6 +24,7 @@ export type InventoryEvidenceTableRow = {
 };
 export type InventoryEvidenceTable = { sheet: string; rows: InventoryEvidenceTableRow[]; headerRow?: number };
 export class InventoryColumnReviewNeeded extends Error {}
+export class InventoryPosBoundaryError extends Error {}
 export type InventoryEvidenceContext = {
   filename?: string;
   page?: number;
@@ -230,7 +231,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
         evidence: { source: source(row, table, context), ...(code ? { productCode: code } : {}), lineAmount: amount, supplyAmount: supply, taxAmount: tax, amountBasis: basis, unitPriceSource: priceSource, warnings: lineWarnings } });
       if (get("vendor")) add(vendors, get("vendor"), 200);
       if (get("reference")) add(references, get("reference"), 160);
-      if (output.length > inventoryReceiptLimits.rows) throw new Error("입고 품목은 한 번에 100행까지 검수합니다. 문서를 나누어 등록하세요. 일부 행만 잘라 가져오지 않습니다.");
+      if (output.length > inventoryReceiptLimits.rows) throw new InventoryReceiptItemLimitError("입고 품목은 한 번에 100행까지 검수합니다. 문서를 나누어 등록하세요. 일부 행만 잘라 가져오지 않습니다.");
     }
   }
   if (!output.length) throw new InventoryColumnReviewNeeded("명세서의 상품명·수량 열과 품목 행을 확인하지 못했습니다. 원문을 대조해 표로 입력하세요.");
@@ -442,7 +443,7 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
     else unclear = true;
   }
   if (possibleCopy && !lastProductRow) throw new InventoryColumnReviewNeeded(overlappingReceiptWarning);
-  if (unclear && !lastProductRow) throw new Error("품목 줄의 열 경계를 확인하지 못했습니다. 원본에서 한 전표의 품명·수량·금액 열만 선택해 다시 읽으세요.");
+  if (unclear && !lastProductRow) throw new InventoryPosBoundaryError("품목 줄의 열 경계를 확인하지 못했습니다. 원본에서 한 전표의 품명·수량·금액 열만 선택해 다시 읽으세요.");
   const preview = parseInventoryEvidenceTables([{ sheet: "", rows }], context);
   const evidence = preview.evidence!;
   if (fiscal !== undefined) {

@@ -1,7 +1,7 @@
 import { inventoryPdfTables } from "./inventory-evidence-pdf";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
-import { adaptReceiptDraft, inventoryReceiptLimits, sheetDelimiter, type InventoryReceiptPreview } from "./inventory-receipt";
-import { InventoryColumnReviewNeeded, delimitedEvidenceRows, inventoryEvidenceColumn, parseInventoryEvidenceTables, parseInventoryEvidenceText, parseNumberedInventoryReceipt, parsePosEvidence, posReviewWarning, validateEvidenceSource, type InventoryEvidenceTable } from "./inventory-evidence-parser";
+import { adaptReceiptDraft, InventoryReceiptItemLimitError, inventoryReceiptLimits, sheetDelimiter, type InventoryReceiptPreview } from "./inventory-receipt";
+import { InventoryColumnReviewNeeded, InventoryPosBoundaryError, delimitedEvidenceRows, inventoryEvidenceColumn, parseInventoryEvidenceTables, parseInventoryEvidenceText, parseNumberedInventoryReceipt, parsePosEvidence, posReviewWarning, validateEvidenceSource, type InventoryEvidenceTable } from "./inventory-evidence-parser";
 import { positionedReceiptTable, receiptItemTable, receiptTextTable, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
 import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
 import { readInventoryWorkbook } from "./inventory-evidence-workbook";
@@ -75,7 +75,10 @@ function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filen
   if (roles[0] === "name" && roles.every(role => !role || ["name", "quantity", "unitPrice", "amount"].includes(role))) {
     try { alternative = parsePosEvidence(text, context, true); }
     catch (error) {
-      if (!(error instanceof InventoryColumnReviewNeeded) || error.message === overlappingReceiptWarning) throw error;
+      // A usable column grid can still describe an item ending in a number.
+      // Keep the adjacent-receipt guard when both readings are ambiguous.
+      if (!(error instanceof InventoryColumnReviewNeeded || error instanceof InventoryPosBoundaryError) ||
+        error.message === overlappingReceiptWarning) throw error;
     }
   }
   if (alternative?.warnings.includes(overlappingReceiptWarning)) return alternative;
@@ -163,8 +166,41 @@ export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recogn
   return async (file, region, progress, signal) => {
     const recognized = await ocr.recognizeRegion(file, region, progress, signal);
     check(signal);
-    const preview = previewFromRecognition(recognized, file.name, region.page);
-    if (!preview.lines.length) throw new Error("선택한 영역에서 품목을 찾지 못했습니다. 품명과 숫자 열이 함께 보이도록 범위를 조정하세요.");
+    const pages = recognized.layoutPages ?? [];
+    const layout = pages[0];
+    if (pages.length > 1 || layout && layout.page !== region.page) throw new Error("선택한 쪽과 판독한 쪽이 다릅니다. 범위를 다시 선택하세요.");
+    const positioned = layout?.tokens.length ? positionedReceiptTable(layout) : undefined;
+    const text = layout ? layout.text ?? positioned?.rows.map(row => row.cells.join("\t")).join("\n") ?? "" : recognized.rawText;
+    const printed = receiptTextTable(text, region.page);
+    const hasText = (source: InventoryEvidenceTable) => source.rows.some(row => row.cells.some(cell => /[\p{L}\p{N}]/u.test(cell)));
+    const table = positioned && hasText(positioned) ? positioned : printed;
+    if (!hasText(table)) {
+      throw new Error("선택한 영역에서 읽을 글자를 찾지 못했습니다. 원본에서 범위를 다시 지정하세요.");
+    }
+    let preview: InventoryReceiptPreview;
+    try {
+      preview = receiptPreview(text, [table], file.name, region.page, layout?.titleReads);
+    } catch (error) {
+      // withSource has validated the full crop. Unclassified cells and
+      // excess item rows stay available for explicit subset selection.
+      if (!(error instanceof InventoryReceiptItemLimitError || error instanceof InventoryPosBoundaryError)) throw error;
+      const message = error instanceof InventoryReceiptItemLimitError
+        ? "선택 영역의 품목이 100행을 넘습니다. 원문 표에서 이번에 입고할 행을 선택하세요."
+        : "선택 영역의 열을 구분하지 못했습니다. 원문 표에서 품명과 수량이 있는 행·열을 지정하세요.";
+      return { ...topReceiptMetadata([table]), lines: [], rawText: "", sourceTables: [table], warnings: [message], ocrReview: [message] };
+    }
+    // Text-based POS parsers count printed lines (including blank lines).
+    // If a row was split/merged by the position grid, show its true source
+    // on the same numbered text row rather than linking the next item.
+    const textRows = preview.lines.flatMap(line => line.evidence && !line.evidence.source.sheet ? [line.evidence.source.row] : []);
+    if (layout?.tokens.length && textRows.length) {
+      const cells = (source: InventoryEvidenceTable, row: number) =>
+        source.rows.find(entry => entry.row === row)?.cells.join("").normalize("NFKC").replace(/\s/gu, "");
+      if (textRows.some(row => cells(printed, row) !== cells(table, row))) {
+        validateEvidenceSource([printed]);
+        preview.sourceTables = [printed];
+      }
+    }
     return preview;
   };
 }

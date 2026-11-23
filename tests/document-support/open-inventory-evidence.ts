@@ -16,3 +16,8 @@ export async function openInventoryEvidence(page: Page) {
   await expect(page.locator("#oi-purchase-form")).toBeVisible();
   await expect(page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true })).toBeDisabled();
 }
+
+export async function useEntireReceiptPage(page: Page) {
+  const table = page.getByRole("region", { name: "표 범위 지정", exact: true });
+  await table.getByRole("button", { name: "현재 쪽 전체를 품목표로 사용", exact: true }).click();
+}

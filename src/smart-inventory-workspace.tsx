@@ -18,6 +18,7 @@ import type { InventoryEvidenceTable } from "./inventory-evidence-parser";
 import { applyKnownReceiptLayout } from "./receipt-layout-reuse";
 import { isDistinctReceiptVendorCode, receiptVendorCandidate, receiptVendorCanRemember, rememberReceiptVendorItem, type ReceiptVendorLine } from "./receipt-vendor-item-memory";
 import { ReceiptSourceGrid, type ReceiptSourceGridDraft } from "./receipt-source-review";
+import { ReceiptRegionSourceSheet } from "./receipt-region-source-sheet";
 import { ReceiptScanPdfButton } from "./receipt-scan-pdf-button";
 import { ReceiptReviewPrintButton } from "./receipt-review-print";
 import { splitReceiptSourceTables } from "./receipt-source-selection";
@@ -27,7 +28,8 @@ import { downloadInventoryLabelsPDF, downloadRecipientQrPDF, validateInventoryLa
 import { parseInventoryPaste } from "./inventory-paste-intake";
 import { clipboardFailure, evidenceFromPaste, readEvidenceClipboard } from "./inventory-evidence-clipboard";
 import { ReceiptMetadataReview, type ReceiptMetadataReader } from "./receipt-metadata-review";
-import { ReceiptCellScanEditor, type ReceiptCellReader, type ReceiptCellMark, type ReceiptCellTarget, type ReceiptCellField } from "./receipt-cell-scan";
+import { ReceiptCellScanEditor, type ReceiptCellReader, type ReceiptCellMark, type ReceiptCellTarget, type ReceiptCellField, type ReceiptPendingCell } from "./receipt-cell-scan";
+import { containsReceiptRegion } from "./receipt-region-geometry";
 import { receiptCellReview, reviewedReceiptSpelling, type ReceiptReviewField } from "./receipt-review-quality";
 import { ReceiptExceptionQueue } from "./receipt-exception-queue";
 import { InventoryReceiptTable } from "./inventory-receipt-table";
@@ -112,14 +114,17 @@ type EvidenceStatus = "queued" | "reading" | "ready" | "error" | "saved";
 type EvidenceDocument = {
   savedLabels?: InventoryLabelInput[];
   cellMarks?: ReceiptCellMark[];
+  tableRegions?: Record<number, ReceiptRegion>;
+  pendingCells?: ReceiptPendingCell[];
   ocrReview?: string[];
   sourceGrid?: {
+    id: string;
     tables: InventoryEvidenceTable[];
     groups: { keys: Set<string>; baseline: string; pending?: boolean }[];
     unmatchedKeys: Set<string>;
     editorDraft?: ReceiptSourceGridDraft;
   };
-  regionResult?: { preview: InventoryReceiptPreview; region: ReceiptRegion };
+  regionResult?: { preview: InventoryReceiptPreview; region: ReceiptRegion; sourceDraft?: ReceiptSourceGridDraft; sourcePending?: boolean };
   resumeStatus?: EvidenceStatus;
   readingRegion?: boolean;
   id: string; file: File; status: EvidenceStatus; draft: ReceiveDraft; sheet: string; baseline: string; message: string };
@@ -534,11 +539,56 @@ export class SmartInventoryWorkspace {
     this.notify();
     return true;
   }
+  setReceiptTableRegion(id: string, draftId: string, region: ReceiptRegion): boolean {
+    const doc = this.selectedEvidence(id);
+    if (!doc || this.ui.receive.id !== draftId || !Number.isSafeInteger(region.page) || region.page < 1 ||
+        !containsReceiptRegion({ page: region.page, x: 0, y: 0, width: 1, height: 1 }, region)) return false;
+    const prior = doc.tableRegions?.[region.page];
+    if (prior && sameCellRegion(prior, region)) return true;
+    const outside = (mark: ReceiptCellMark) => mark.region.page === region.page && !containsReceiptRegion(region, mark.region);
+    const pendingOutside = doc.pendingCells?.some(outside);
+    const replacing = doc.regionResult?.region.page === region.page;
+    if ((pendingOutside || replacing) && !window.confirm("표 범위를 바꾸면 이전 범위의 미반영 판독값이 사라집니다. 새 범위를 사용할까요?")) return false;
+    doc.tableRegions = { ...doc.tableRegions, [region.page]: { ...region } };
+    for (const mark of doc.cellMarks?.filter(outside) ?? []) {
+      const line = doc.draft.lines.find(row => row.key === mark.lineKey);
+      const field = mark.field === "amount" || mark.field === "unitPrice" ? "quantity" : mark.field;
+      if (line?.checkedCells && (field === "name" || field === "spec" || field === "quantity")) {
+        delete line.checkedCells[field];
+      }
+    }
+    doc.cellMarks = doc.cellMarks?.filter(mark => !outside(mark));
+    doc.pendingCells = doc.pendingCells?.filter(cell => !outside(cell));
+    if (replacing) delete doc.regionResult;
+    this.ui.receive.confirmed = false;
+    this.notify();
+    return true;
+  }
+  setPendingReceiptCell(id: string, draftId: string, cell: ReceiptPendingCell): boolean {
+    const doc = this.selectedEvidence(id), draft = this.ui.receive;
+    const mark = doc?.cellMarks?.find(box => box.lineKey === cell.lineKey && box.field === cell.field);
+    const bound = doc?.tableRegions?.[cell.region.page];
+    if (!doc || draft.id !== draftId || !bound || !containsReceiptRegion(bound, cell.region) || !mark ||
+        !sameCellRegion(mark.region, cell.region) || !draft.lines.some(line => line.key === cell.lineKey)) return false;
+    const cells = (doc.pendingCells ?? []).slice();
+    const index = cells.findIndex(other => other.lineKey === cell.lineKey && other.field === cell.field);
+    cells[index < 0 ? cells.length : index] = cell;
+    doc.pendingCells = cells;
+    this.notify();
+    return true;
+  }
+  removePendingReceiptCell(id: string, draftId: string, target: ReceiptCellTarget) {
+    const doc = this.selectedEvidence(id);
+    if (!doc?.pendingCells?.length || this.ui.receive.id !== draftId) return;
+    doc.pendingCells = doc.pendingCells.filter(cell => cell.lineKey !== target.lineKey || cell.field !== target.field);
+    this.notify();
+  }
   setReceiptCellRegion(id: string, draftId: string, mark: ReceiptCellMark): boolean {
     const document = this.selectedEvidence(id);
     const draft = this.ui.receive;
     const line = draft.lines.find(row => row.key === mark.lineKey);
-    if (!document || draft.id !== draftId || !line) return false;
+    const bound = document?.tableRegions?.[mark.region.page];
+    if (!document || draft.id !== draftId || !line || !bound || !containsReceiptRegion(bound, mark.region)) return false;
     if (line.itemId && (mark.field === "spec" || mark.field === "location")) return false;
     const previous = document.cellMarks ?? [];
     const index = previous.findIndex(old => old.lineKey === mark.lineKey && old.field === mark.field);
@@ -551,6 +601,7 @@ export class SmartInventoryWorkspace {
     const next = previous.slice();
     next[index < 0 ? next.length : index] = mark;
     document.cellMarks = next;
+    document.pendingCells = document.pendingCells?.filter(cell => cell.lineKey !== mark.lineKey || cell.field !== mark.field);
     this.notify();
     return true;
   }
@@ -558,7 +609,8 @@ export class SmartInventoryWorkspace {
     const document = this.selectedEvidence(id);
     const draft = this.ui.receive;
     const index = draft.lines.findIndex(line => line.key === mark.lineKey);
-    if (!document || draft.id !== draftId || index < 0 || !value.trim()) return false;
+    const bound = document?.tableRegions?.[mark.region.page];
+    if (!document || draft.id !== draftId || index < 0 || !value.trim() || !bound || !containsReceiptRegion(bound, mark.region)) return false;
     const currentMark = document.cellMarks?.find(box => box.lineKey === mark.lineKey && box.field === mark.field);
     if (!currentMark || !sameCellRegion(currentMark.region, mark.region)) return false;
     const line = draft.lines[index];
@@ -600,6 +652,7 @@ export class SmartInventoryWorkspace {
     if (mark.field === "unitPrice" && line.evidence) line.evidence.unitPriceSource = "explicit";
     document.draft = draft;
     document.status = "ready";
+    document.pendingCells = document.pendingCells?.filter(cell => cell.lineKey !== mark.lineKey || cell.field !== mark.field);
     document.message = `${index + 1}행에 원본에서 확인한 값을 반영했습니다.`;
     draft.confirmed = false;
     this.say(document.message);
@@ -744,7 +797,7 @@ export class SmartInventoryWorkspace {
       if (index < 0) unmatchedKeys.add(line.key);
       else groupLines[index].push(line);
     }
-    return { tables, unmatchedKeys, groups: groupLines.map(rows => ({ keys: new Set(rows.map(row => row.key)), baseline: JSON.stringify(rows) })) };
+    return { id: crypto.randomUUID(), tables, unmatchedKeys, groups: groupLines.map(rows => ({ keys: new Set(rows.map(row => row.key)), baseline: JSON.stringify(rows) })) };
   }
 
   applySourceRows(id: string, table: InventoryEvidenceTable, lines: InventoryReceiptLine[]): boolean {
@@ -759,11 +812,12 @@ export class SmartInventoryWorkspace {
       this.say("이 표를 반영하면 100행을 넘습니다. 입고할 행을 나누어 선택하세요.", true);
       return false;
     }
-    const edited = JSON.stringify(existing) !== group.baseline;
-    if (edited && !window.confirm("이 표에서 가져온 품목의 수정 내용을 선택한 행으로 바꿀까요? 다른 표의 품목과 직접 추가한 행은 유지됩니다.")) return false;
+    const edited = JSON.stringify(existing) !== group.baseline || document.pendingCells?.some(cell => group.keys.has(cell.lineKey));
+    if (edited && !window.confirm("이 표에서 가져온 품목의 수정 내용과 미반영 판독값을 선택한 행으로 바꿀까요? 다른 표의 품목과 직접 추가한 행은 유지됩니다.")) return false;
     try {
       const prepared = this.draftFromPreview({ ...this.receiptPreview(), lines }, draft, document.file);
       document.cellMarks = document.cellMarks?.filter(mark => !group.keys.has(mark.lineKey));
+      document.pendingCells = document.pendingCells?.filter(cell => !group.keys.has(cell.lineKey));
       const first = draft.lines.findIndex(owned);
       const insertion = first < 0 ? draft.lines.length : first;
       draft.lines = [...draft.lines.slice(0, insertion), ...prepared.lines, ...draft.lines.slice(insertion).filter(row => !owned(row))];
@@ -793,6 +847,7 @@ export class SmartInventoryWorkspace {
     if (document) {
       delete document.regionResult;
       delete document.cellMarks;
+      delete document.pendingCells;
       if (document.sourceGrid) {
         document.sourceGrid.groups.forEach(group => { group.keys.clear(); group.baseline = "[]"; });
         document.sourceGrid.unmatchedKeys = new Set(this.ui.receive.lines.map(row => row.key));
@@ -861,7 +916,7 @@ export class SmartInventoryWorkspace {
     if (!this.ui.file || !this.canPrepareEvidence() || this.activeDocumentSaved()) return;
     const document = this.ui.documents.find(row => row.id === this.ui.activeDocumentId);
     const edited = document && (document.sourceGrid?.groups.some(group => group.pending) || receiveHasInput(this.ui.receive) && (document.status !== "ready" || JSON.stringify(this.ui.receive) !== document.baseline));
-    if ((edited || document?.cellMarks?.length) && !window.confirm("검수 초안, 원문 표의 선택 및 영역 박스를 지우고 원본을 다시 읽을까요?")) return;
+    if ((edited || document?.cellMarks?.length || document?.regionResult || Object.keys(document?.tableRegions ?? {}).length) && !window.confirm("검수 초안, 원문 표의 선택 및 영역 박스를 지우고 원본을 다시 읽을까요?")) return;
     this.autoReadPaused = false;
     await this.readDocument(document ?? null);
     void this.readQueuedDocuments();
@@ -874,6 +929,10 @@ export class SmartInventoryWorkspace {
   async recognizeDocumentRegion(id: string, region: ReceiptRegion) {
     const document = this.selectedEvidence(id);
     if (!document || !this.options.readEvidenceRegion || !supportsRegion(document.file)) return;
+    const previous = document.regionResult;
+    if (previous && (previous.region.page !== region.page || sameCellRegion(previous.region, region)) &&
+        !window.confirm("현재 영역의 임시표를 새로 판독한 결과로 바꿀까요?")) return;
+    if (!this.setReceiptTableRegion(id, document.draft.id, region)) return;
     await this.readDocument(document, region);
   }
 
@@ -881,6 +940,10 @@ export class SmartInventoryWorkspace {
     const document = this.selectedEvidence(id);
     const candidate = document?.regionResult;
     if (!document || !candidate) return;
+    if (action !== "discard" && (candidate.sourcePending || !candidate.preview.lines.length)) {
+      this.say("임시표에서 입고할 품목 행과 열을 확인해 반영하세요.", true);
+      return;
+    }
     if (action === "discard") {
       delete document.regionResult;
       this.say("영역 판독 결과를 닫았습니다. 기존 검수 초안을 계속 편집할 수 있습니다.");
@@ -898,6 +961,8 @@ export class SmartInventoryWorkspace {
         (!first.acquisitionDate || first.acquisitionDate === draft.date) && first.unit === "개" && first.kind === "consumable";
       const currentRows = action === "append" && !hasOnlyPlaceholder ? draft.lines : [];
       if (currentRows.length + prepared.lines.length > 100) throw new Error("추가하면 100행을 넘습니다. 이번 입고에 포함할 행을 먼저 정리하세요.");
+      if (document.pendingCells?.some(cell => !currentRows.some(line => line.key === cell.lineKey)) &&
+          !window.confirm("교체할 행에 미반영 판독값이 있습니다. 기존 행과 대기값을 선택 영역의 품목으로 바꿀까요?")) return;
       if (!receiveHasInput(draft)) {
         draft.date = prepared.date;
         draft.vendor = prepared.vendor;
@@ -905,20 +970,31 @@ export class SmartInventoryWorkspace {
       }
       for (const line of prepared.lines) line.acquisitionDate ||= draft.date;
       draft.lines = [...currentRows, ...prepared.lines];
-      const grid = document.sourceGrid;
-      if (grid) {
+      const croppedGrid = this.sourceGrid(candidate.preview.sourceTables, prepared.lines);
+      if (!currentRows.length) document.sourceGrid = croppedGrid;
+      else if (croppedGrid) {
+        const old = document.sourceGrid;
+        document.sourceGrid = old ? {
+          id: croppedGrid.id, tables: [...old.tables, ...croppedGrid.tables], groups: [...old.groups, ...croppedGrid.groups],
+          unmatchedKeys: new Set([...old.unmatchedKeys, ...croppedGrid.unmatchedKeys]), editorDraft: old.editorDraft,
+        } : croppedGrid;
+      } else if (document.sourceGrid) {
+        const grid = document.sourceGrid;
         const owners = this.sourceGrid(grid.tables, prepared.lines);
         owners?.groups.forEach((group, index) => group.keys.forEach(key => grid.groups[index].keys.add(key)));
         owners?.unmatchedKeys.forEach(key => grid.unmatchedKeys.add(key));
       }
       document.cellMarks = document.cellMarks?.filter(mark => currentRows.some(line => line.key === mark.lineKey));
       draft.confirmed = false;
-      draft.rawText ||= prepared.rawText;
-      // The cropped table cannot reconcile the complete document after manual row changes.
+      document.pendingCells = document.pendingCells?.filter(cell => currentRows.some(line => line.key === cell.lineKey));
+      draft.rawText = currentRows.length ? [draft.rawText, prepared.rawText].filter(Boolean).join("\n") : prepared.rawText;
+      // Replacing the entire table also replaces its source amounts and warnings.
+      // Appended rows may span separate crops, with no common printed total.
+      if (!currentRows.length) draft.evidence = prepared.evidence;
       if (draft.evidence) {
         draft.evidence = { ...draft.evidence, reconciliation: "unavailable", warnings: [...new Set([...draft.evidence.warnings, "영역에서 반영한 품목과 원본 합계를 다시 대조하세요."])] };
       }
-      draft.warnings = [...new Set([...draft.warnings, ...prepared.warnings, ...(candidate.preview.ocrReview ?? []), "영역에서 읽은 품명·수량·단가를 원본과 대조하세요."])];
+      draft.warnings = [...new Set([...(currentRows.length ? draft.warnings : []), ...prepared.warnings, ...(candidate.preview.ocrReview ?? []), "영역에서 읽은 품명·수량·단가를 원본과 대조하세요."])];
       document.draft = draft;
       document.status = "ready";
       document.message = "선택한 영역의 품목을 초안에 반영했습니다.";
@@ -949,7 +1025,10 @@ export class SmartInventoryWorkspace {
       if (!this.current(token) || abort.signal.aborted || this.ocrAbort !== abort || !this.ready()) return;
       if (document && region) {
         if (this.ui.activeDocumentId !== document.id) return;
-        if (!preview.lines.length || preview.lines.length > 100) throw new Error("품목을 1~100행 포함하도록 영역을 조정하세요.");
+        const bound = document.tableRegions?.[region.page];
+        if (!bound || !sameCellRegion(bound, region)) return;
+        if (!preview.lines.length && !preview.sourceTables?.some(table => table.rows.some(row => row.cells.some(cell => cell.trim()))))
+          throw new Error("선택한 범위에서 글자를 찾지 못했습니다. 표 테두리를 조정하세요.");
         document.status = document.resumeStatus ?? "ready";
         document.regionResult = { preview, region };
         this.say("영역 판독을 마쳤습니다. 품목을 대조한 뒤 초안에 반영하세요.");
@@ -959,6 +1038,8 @@ export class SmartInventoryWorkspace {
         document.draft = this.draftFromPreview(preview, document.draft, file); document.status = "ready";
         document.sourceGrid = this.sourceGrid(preview.sourceTables, document.draft.lines);
         delete document.cellMarks;
+        delete document.pendingCells;
+        delete document.tableRegions;
         document.baseline = JSON.stringify(document.draft);
         document.message = !preview.lines.length
           ? "원문을 읽었습니다. 아래 원문 표에서 품목 열과 행을 확인해 입고 초안을 만드세요."
@@ -1025,6 +1106,9 @@ export class SmartInventoryWorkspace {
     const document = this.ui.documents.find(row => row.id === this.ui.activeDocumentId);
     if (document?.sourceGrid?.groups.some(group => group.pending)) {
       this.say("원문 표의 변경을 검수표에 적용하거나 현재 검수표 사용을 선택하세요.", true); return;
+    }
+    if (document?.pendingCells?.length) {
+      this.say("영역 임시표의 판독값을 검수표에 반영하거나 제외한 뒤 입고하세요.", true); return;
     }
     if (document?.regionResult) {
       this.say("영역에서 읽은 품목을 반영하거나 결과를 닫은 뒤 등록하세요.", true); return;
@@ -1883,6 +1967,8 @@ function EvidenceRegionReview({ w, document }: { w: SmartInventoryWorkspace; doc
   if (!w.options.readEvidenceRegion || document.status === "saved" || !supportsRegion(document.file)) return null;
   const candidate = document.regionResult;
   const blocked = !w.canPrepareEvidence();
+  const current = () => w.mounted && w.ui.tab === "receive" && w.ui.activeDocumentId === document.id &&
+    w.ui.documents.includes(document) && document.regionResult === candidate && w.canPrepareEvidence();
   const finish = (action: "replace" | "append" | "discard") => {
     w.finishRegion(document.id, action);
     if (!document.regionResult) {
@@ -1893,20 +1979,30 @@ function EvidenceRegionReview({ w, document }: { w: SmartInventoryWorkspace; doc
   if (candidate) return <section className="si-review-warnings" id="si-region-result" aria-label="영역 판독 결과">
     <h3>{candidate.region.page}쪽 영역에서 읽은 품목 {candidate.preview.lines.length}행</h3>
     <ReceiptRegionExcerpt file={document.file} region={candidate.region} />
-    <p>품명·단가·수량을 원본과 대조해 고치세요. 금액은 입력한 단가와 수량으로 계산합니다.</p>
-    <div className="si-table-wrap si-region-grid"><table><thead><tr><th>품명</th><th>단가</th><th>수량</th><th>금액</th></tr></thead>
+    <ReceiptRegionSourceSheet candidate={candidate} page={candidate.region.page} filename={document.file.name}
+      date={candidate.preview.date || document.draft.date} disabled={blocked} current={current} notify={() => w.notify()} />
+    {candidate.preview.lines.length > 0 && <div className="si-table-wrap si-region-grid"><table><caption>임시 품목표</caption>
+      <thead><tr><th>품명·규격</th><th>단가</th><th>수량</th><th>계산 금액</th></tr></thead>
       <tbody>{candidate.preview.lines.map((line, index) => <tr key={index}><td>{editingName === index
-        ? <input autoFocus aria-label={String(index + 1) + "행 품명 수정"} maxLength={200} disabled={blocked} value={line.name}
+        ? <input autoFocus aria-label={String(index + 1) + "행 품명 수정"} maxLength={200} disabled={blocked || !!candidate.sourcePending} value={line.name}
             onFocus={event => event.currentTarget.select()}
             onChange={event => { line.name = event.target.value; w.notify(); }}
             onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur(); }}
             onBlur={() => setEditingName(null)} />
-        : <button type="button" className="si-region-name" disabled={blocked} aria-label={String(index + 1) + "행 품명 수정 · " + line.name}
-            onClick={() => setEditingName(index)}>{line.name || "품명 입력"}</button>}</td>
-        <td><CandidateNumber field="단가" index={index} disabled={blocked} value={line.unitPrice} onChange={value => { line.unitPrice = value; w.notify(); }} /></td>
-        <td><CandidateNumber field="수량" index={index} disabled={blocked} value={line.quantity} onChange={value => { line.quantity = value; w.notify(); }} /></td>
+        : <button type="button" className="si-region-name" disabled={blocked || !!candidate.sourcePending} aria-label={String(index + 1) + "행 품명 수정 · " + line.name}
+            onClick={() => setEditingName(index)}>{line.name || "품명 입력"}</button>}
+          <input type="text" aria-label={String(index + 1) + "행 규격 수정"} placeholder="규격" maxLength={200}
+            disabled={blocked || !!candidate.sourcePending} value={line.spec} onChange={event => {
+              const name = receiptNameBeforeSpecEdit(line.name, line.spec);
+              line.spec = event.target.value;
+              line.name = inventoryPackageName(name, line.spec);
+              w.notify();
+            }} />
+          {line.evidence && <small>원문 {line.evidence.source.row}행{line.evidence.productCode && " · 코드 " + line.evidence.productCode}</small>}</td>
+        <td><CandidateNumber field="단가" index={index} disabled={blocked || !!candidate.sourcePending} value={line.unitPrice} onChange={value => { line.unitPrice = value; w.notify(); }} /></td>
+        <td><CandidateNumber field="수량" index={index} disabled={blocked || !!candidate.sourcePending} value={line.quantity} onChange={value => { line.quantity = value; w.notify(); }} /></td>
         <td>{line.quantity != null && line.unitPrice != null && Number.isSafeInteger(line.quantity * line.unitPrice) ? money(line.quantity * line.unitPrice) : "미확인"}
-          {line.evidence?.lineAmount != null && (line.quantity == null || line.unitPrice == null || line.evidence.lineAmount !== line.quantity * line.unitPrice) && <small>원본 {money(line.evidence.lineAmount)}</small>}</td></tr>)}</tbody></table></div>
+          {line.evidence?.lineAmount != null && <small>원본 {money(line.evidence.lineAmount)}</small>}</td></tr>)}</tbody></table></div>}
     {candidate.preview.evidence && (candidate.preview.evidence.documentAmount != null || candidate.preview.evidence.discountAmount != null) &&
       <p aria-label="선택 영역 원문 금액"><strong>선택 영역에서 읽은 금액</strong>
         {candidate.preview.evidence.discountAmount != null && <> · 할인 {money(candidate.preview.evidence.discountAmount)}</>}
@@ -1914,11 +2010,12 @@ function EvidenceRegionReview({ w, document }: { w: SmartInventoryWorkspace; doc
       </p>}
     {document.draft.lines.some(line => line.name) && <p>기존 품목 {document.draft.lines.length}개 · 선택한 영역 {candidate.preview.lines.length}개</p>}
     {!!candidate.preview.ocrReview?.length && <ul>{candidate.preview.ocrReview.map(reason => <li key={reason}>{reason}</li>)}</ul>}
-    <div className="si-actions"><button type="button" id="si-region-replace" disabled={blocked || !!w.ui.receive.linkedOrder} onClick={() => finish("replace")}>품목 행 교체</button>
-      <button type="button" id="si-region-append" disabled={blocked || !!w.ui.receive.linkedOrder} onClick={() => finish("append")}>품목 행 추가</button>
+    <div className="si-actions"><button type="button" id="si-region-replace" disabled={blocked || !!candidate.sourcePending || !candidate.preview.lines.length || !!w.ui.receive.linkedOrder} onClick={() => finish("replace")}>품목 행 교체</button>
+      <button type="button" id="si-region-append" disabled={blocked || !!candidate.sourcePending || !candidate.preview.lines.length || !!w.ui.receive.linkedOrder} onClick={() => finish("append")}>품목 행 추가</button>
       <button type="button" id="si-region-discard" disabled={blocked} onClick={() => finish("discard")}>결과 닫기</button></div>
   </section>;
-  if (open) return <ReceiptRegionEditor file={document.file} disabled={blocked} onRead={region => void w.recognizeDocumentRegion(document.id, region)} onClose={() => {
+  if (open) return <ReceiptRegionEditor file={document.file} disabled={blocked} requireSelection
+    regionForPage={page => document.tableRegions?.[page]} onRead={region => void w.recognizeDocumentRegion(document.id, region)} onClose={() => {
     if (document.readingRegion && w.ui.readingDocumentId === document.id) w.cancelRecognition();
     setOpen(false);
   }} />;
@@ -1945,7 +2042,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   const metadataCurrent = () => w.mounted && w.ui.tab === "receive" && w.ui.activeDocumentId === activeDocument?.id
     && w.ui.receive === r && w.canPrepareEvidence() && !w.activeDocumentSaved();
   const metadataReview = activeDocument && supportsRegion(activeDocument.file) && activeDocument.status !== "saved" && w.options.readEvidenceMetadata
-    ? <ReceiptMetadataReview key={activeDocument.id + r.id} file={activeDocument.file} read={w.options.readEvidenceMetadata}
+    ? <ReceiptMetadataReview key={`metadata:${activeDocument.id}:${r.id}`} file={activeDocument.file} read={w.options.readEvidenceMetadata}
         current={{ date: r.date, vendor: r.vendor }} blocked={locked} isCurrent={metadataCurrent}
         apply={patch => {
           if (!metadataCurrent()) return false;
@@ -1954,7 +2051,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
         }} />
     : null;
   const grid = activeDocument?.sourceGrid;
-  const sourceReview = activeDocument && grid && <ReceiptSourceGrid key={activeDocument.id + r.id}
+  const sourceReview = activeDocument && grid && <ReceiptSourceGrid key={`source-grid:${grid.id}`}
     tables={grid.tables} filename={activeDocument.file.name} date={r.date} vendor={r.vendor}
     scope={w.activeInventoryScope()} disabled={locked || !!activeDocument.regionResult || !!r.linkedOrder}
     initiallyOpen={!r.lines.length} initialDraft={grid.editorDraft}
@@ -1990,7 +2087,16 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       (trigger?.isConnected ? trigger : document.getElementById("si-open-cell-regions"))?.focus();
     });
   }
-  const entryTarget: ReceiptCellTarget | undefined = r.lines[0] && { lineKey: r.lines[0].key, field: "name" };
+  function openRegionWorkspace() {
+    let line = r.lines[0];
+    if (!line) {
+      if (locked || scanDisabledReason || r.linkedOrder) return;
+      line = newLine();
+      w.change(() => r.lines.push(line));
+    }
+    const pending = activeDocument?.pendingCells?.[0];
+    openScan(pending ? { lineKey: pending.lineKey, field: pending.field } : { lineKey: line.key, field: "name" });
+  }
   if (d.field.quick.open) return <QuickInventoryPanel workspace={w} />;
   const pendingSource = grid?.groups.some(group => group.pending);
   const sourceChecks = w.scannedReceiptChecks();
@@ -2039,8 +2145,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       onScan={scanDisabledReason ? undefined : (line, field) => openScan({ lineKey: line.key, field })}
       onAcknowledge={(line, issue) => w.acknowledgeReceiptCell(line.key, issue.field, issue.fingerprint)} />}
     {!scanning && r.linkedOrder && <p>발주와 연결된 물품의 수량·단가를 검수하세요. 품목을 바꾸려면 발주 연결을 해제하세요.</p>}
-    {!scanning && activeDocument && <ReceiptScanPdfButton key={activeDocument.id} file={activeDocument.file} disabled={!w.canPrepareEvidence()} />}
-    {activeDocument && !scanning && <EvidenceRegionReview key={activeDocument.id} w={w} document={activeDocument} />}
+    {!scanning && activeDocument && <ReceiptScanPdfButton key={`pdf:${activeDocument.id}`} file={activeDocument.file} disabled={!w.canPrepareEvidence()} />}
+    {activeDocument && !scanning && <EvidenceRegionReview key={`region:${activeDocument.id}`} w={w} document={activeDocument} />}
     {!activeDocument && <div className="si-evidence-prompt">
       <strong>원본에서 품목 행 읽기</strong>
       <p>사진이나 PDF를 올린 뒤 품목 여러 줄을 한 번에 다시 읽어 검수표에 추가하거나 교체할 수 있습니다.</p>
@@ -2057,7 +2163,17 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       </header>}
       {scanning && activeDocument && w.options.readEvidenceCell && scanTarget
         ? <ReceiptCellScanEditor file={activeDocument.file} lines={r.lines} fixedItem={!!r.linkedOrder} target={scanTarget} marks={activeDocument.cellMarks ?? []}
-            read={w.options.readEvidenceCell} disabled={locked} onTargetChange={setScanTarget}
+            tableRegions={activeDocument.tableRegions ?? {}} pendingCells={activeDocument.pendingCells ?? []}
+            onTableChange={region => w.setReceiptTableRegion(activeDocument.id, r.id, region)}
+            onReadTable={region => { closeScan(); void w.recognizeDocumentRegion(activeDocument.id, region); }}
+            onPendingChange={cell => w.setPendingReceiptCell(activeDocument.id, r.id, cell)}
+            onPendingRemove={target => w.removePendingReceiptCell(activeDocument.id, r.id, target)}
+            read={(file, region, progress, signal) => {
+              const bound = activeDocument.tableRegions?.[region.page];
+              if (!metadataCurrent() || !bound || !containsReceiptRegion(bound, region))
+                return Promise.reject(new Error("지정한 품목표 안에서 읽을 글자를 선택하세요."));
+              return w.options.readEvidenceCell!(file, region, progress, signal);
+            }} disabled={locked} onTargetChange={setScanTarget}
             onMarkChange={mark => w.setReceiptCellRegion(activeDocument.id, r.id, mark)}
             onAddLine={() => {
               if (!metadataCurrent() || r.linkedOrder || r.lines.length >= 100) return null;
@@ -2067,9 +2183,9 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
             }}
             onApply={(mark, value, unlinkName) => !(r.linkedOrder && unlinkName) && w.applyReceiptCell(activeDocument.id, r.id, mark, value, unlinkName)} onClose={closeScan} />
         : <div className="si-region-entry"><div><h3>영수증 영역 선택</h3>
-          <p>{scanDisabledReason ?? "원본에 물품별 박스를 놓고 판독한 값을 아래 검수표에 반영하세요."}</p></div>
-          <button type="button" id="si-open-cell-regions" className="si-primary" disabled={locked || !!scanDisabledReason || !entryTarget}
-            onClick={() => entryTarget && openScan(entryTarget)}>영역 선택</button></div>}
+          <p>{scanDisabledReason ?? (activeDocument?.pendingCells?.length ? `임시표에 미반영 판독값 ${activeDocument.pendingCells.length}건이 있습니다.` : "품목표 범위를 먼저 지정하고, 그 안에서 물품명이나 숫자를 골라 읽으세요.")}</p></div>
+          <button type="button" id="si-open-cell-regions" className="si-primary" disabled={locked || !!scanDisabledReason}
+            onClick={openRegionWorkspace}>영역 선택</button></div>}
     </div>
   </>;
   const reviewForm = <form id="oi-purchase-form" onSubmit={event => {
@@ -2092,9 +2208,9 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     <div className="si-row-heading"><div><h3>물품 검수 {r.lines.length}행</h3><small>물품명과 수량을 확인하세요. 고유번호·보관위치·구분은 상세 열에서 볼 수 있습니다.</small></div><button type="button" id="oi-purchase-lines" disabled={!!r.linkedOrder || r.lines.length >= 100} onClick={() => w.change(x => { x.receive.lines.push(newLine()); })}>＋ 행 추가</button></div>
     </fieldset>
     {!scanning && activeDocument && r.lines.some(line => line.name.trim()) && <ReceiptReviewPrintButton
-      key={activeDocument.id} filename={activeDocument.file.name} date={r.date} vendor={r.vendor} reference={r.reference}
+      key={`print:${activeDocument.id}`} filename={activeDocument.file.name} date={r.date} vendor={r.vendor} reference={r.reference}
       lines={r.lines} saved={activeDocument.status === "saved"} disabled={!w.canPrepareEvidence() || !!pendingSource || !!activeDocument.regionResult} />}
-    <InventoryReceiptTable key={d.activeDocumentId ?? "manual"} lines={r.lines} locked={locked}
+    <InventoryReceiptTable key={`table:${d.activeDocumentId ?? "manual"}`} lines={r.lines} locked={locked}
       pendingReview={new Set(exceptions.map(({ line, issue }) => line.key + "/" + issue.field))}
       numberFor={line => itemNumbers.get(line.itemId || line.newId)}
       onEdit={(key, field, value) => w.editReceiptCell(key, field, value)} onFinishIdentity={key => w.finishReceiptIdentity(key)}
@@ -2107,6 +2223,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
           w.change(x => {
             x.receive.lines = x.receive.lines.filter(row => row.key !== line.key);
             if (activeDocument?.cellMarks) activeDocument.cellMarks = activeDocument.cellMarks.filter(mark => mark.lineKey !== line.key);
+            if (activeDocument?.pendingCells) activeDocument.pendingCells = activeDocument.pendingCells.filter(cell => cell.lineKey !== line.key);
             x.receive.confirmed = false;
           });
         }}>행 삭제</button>
@@ -2166,7 +2283,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
         <ProductLabelOption w={w} id="si-receive-product-option" />
         {d.file && <small>{w.options.canUploadEvidence?.() !== false && w.options.uploadEvidence ? "확정 시 원본을 보호 보관함에 연결합니다." : "현재 계정에서는 원본 공동 보관 없이 확인한 항목만 등록합니다."}</small>}
         <button className="si-primary si-large" type="submit"
-          disabled={!r.confirmed || pendingSource || !!issues.length || scanning || !!activeDocument?.regionResult || locked || w.locked() || !w.canWrite()}>
+          disabled={!r.confirmed || pendingSource || !!issues.length || scanning || !!activeDocument?.pendingCells?.length || !!activeDocument?.regionResult || locked || w.locked() || !w.canWrite()}>
           등록 · QR 라벨 받기
         </button>
       </>}

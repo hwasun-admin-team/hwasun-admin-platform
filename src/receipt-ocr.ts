@@ -265,14 +265,14 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
     return this.readPages(file, undefined, onProgress, signal).then(pages => this.draft(pages));
   }
   recognizeRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal): Promise<ReceiptDraft> {
-    return this.readPages(file, region, onProgress, signal).then(pages => this.draft(pages));
+    return this.readPages(file, { ...region }, onProgress, signal).then(pages => this.draft(pages));
   }
   async recognizeCellRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal): Promise<string> {
-    const pages = await this.readPages(file, region, onProgress, signal, "cell");
+    const pages = await this.readPages(file, { ...region }, onProgress, signal, "cell");
     return pages[0].text.trim();
   }
   async recognizeMetadataRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal) {
-    const pages = await this.readPages(file, region, onProgress, signal, "metadata");
+    const pages = await this.readPages(file, { ...region }, onProgress, signal, "metadata");
     return extractReceiptMetadata(pages[0].text);
   }
   private draft(pages: PageReading[]): ReceiptDraft {
@@ -295,7 +295,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
           finally { sample.width = sample.height = 0; }
         }
         // Render a single PDF field at the worker's 200 dpi to retain legible strokes.
-        const canvas = await renderReceiptPage(page, bounds, false, lifetime, purpose === "cell" ? 200 / 72 : undefined);
+        const canvas = await renderReceiptPage(page, bounds, false, lifetime, purpose === "cell" ? 200 / 72 : undefined, !!region);
         let rectified: HTMLCanvasElement | null = null;
         let primary = canvas;
         try {
@@ -307,6 +307,17 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             normalizeReceiptLighting(canvas);
           }
           check(lifetime);
+          if (region) {
+            // Empty fields can produce a spurious single letter in line OCR.
+            // Test the selected pixels before passing them to either reading.
+            const pixels = primary.getContext("2d")!.getImageData(0, 0, primary.width, primary.height).data;
+            let dark = 255, light = 0;
+            for (let i = 0; i < pixels.length && light - dark < 6; i += 4) {
+              const gray = (pixels[i] + 2 * pixels[i + 1] + pixels[i + 2]) / 4;
+              dark = Math.min(dark, gray); light = Math.max(light, gray);
+            }
+            if (light - dark < 6) return { page: pageNumber, width: primary.width, height: primary.height, text: "", tokens: [] };
+          }
           if (!worker) {
             const base = new URL(`${import.meta.env.BASE_URL}receipt-ocr/`, window.location.origin).href;
             worker = new LocalReceiptWorker(base, lifetime, (status, progress) => {
@@ -346,7 +357,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             }
           }
           if (total === 1) {
-            const original = best.pixels === canvas && !("getViewport" in page) ? { image: page, bounds } : undefined;
+            const original = !region && best.pixels === canvas && !("getViewport" in page) ? { image: page, bounds } : undefined;
             await worker.rereadNumberedTitles(best.pixels, best.reading, original);
           }
           await worker.rereadDescriptions(best.pixels, best.reading);

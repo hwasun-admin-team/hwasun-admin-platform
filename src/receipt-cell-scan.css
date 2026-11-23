@@ -70,3 +70,15 @@
     min-height: 44px;
   }
 }
+
+.rcs-table-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.rcs-table-tools strong { margin-inline-end: auto; }
+.rcs-pending { max-width: 100%; overflow-x: auto; margin-block: .75rem; }
+.rcs-pending table { border-collapse: collapse; width: 100%; }
+.rcs-pending th, .rcs-pending td { text-align: start; padding: .5rem; border-bottom: 1px solid var(--si-line); overflow-wrap: anywhere; }
+.rcs-pending input { min-width: 6rem; width: 100%; }
+.rcs-pending small { display: block; color: var(--si-muted); }
+.rcs-pending td:last-child { min-width: 7rem; }
+.rcs-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); align-items: start; gap: .75rem; }
+.rcs-compare .receipt-region-excerpt { margin: 0; }
+.rcs-compare-value { display: grid; gap: .5rem; min-width: 0; }
