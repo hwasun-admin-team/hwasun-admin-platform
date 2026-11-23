@@ -14,7 +14,7 @@ export function receiptScanPdf(file: File, signal?: AbortSignal): Promise<Blob> 
 
     return withReceiptInput(file, lifetime, async input => {
       const source = await receiptPage(input, 1, lifetime);
-      const canvas = await renderReceiptPage(source, wholePage, false, lifetime);
+      const { canvas } = await renderReceiptPage(source, wholePage, false, lifetime);
       try {
         const png = /\.png$/i.test(file.name);
         const scan = await new Promise<Blob>((resolve, reject) => canvas.toBlob(

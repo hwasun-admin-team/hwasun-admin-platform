@@ -318,6 +318,15 @@ test("failed and late field reads cannot overwrite reviewed values or cross to a
   await firstName.fill("직접 고친 최종 품목명");
   await expect(editor(page).getByRole("button", { name: "표에 반영" })).toBeDisabled();
   await expect(editor(page)).toContainText("검수표 값이 바뀌었습니다.");
+  // Even an Apply callback queued before this edit cannot write the old read.
+  expect(await page.evaluate(() => {
+    const workspace = (window as unknown as CellWindow).evidenceHarness.workspace;
+    const doc = workspace.ui.documents.find(entry => entry.id === workspace.ui.activeDocumentId)!;
+    const oldResult = doc.pendingCells![0];
+    return workspace.applyReceiptCell(doc.id, doc.draft.id, oldResult, oldResult.value);
+  })).toBe(false);
+  await expect(firstName).toHaveValue("직접 고친 최종 품목명");
+
 
   await page.evaluate(() => {
     const probe = (window as unknown as CellWindow).cellProbe;
@@ -614,19 +623,32 @@ test.describe("printed table boundaries and pending cell readings", () => {
     const panel = editor(page), outer = page.getByRole("region", { name: "표 범위 지정", exact: true });
     await expect(outer.locator(".rre-surface canvas")).toBeVisible();
     await expect(readButton(page)).toHaveCount(0);
-    await drawOnReceipt(page, outer, [.502, .55], [.969, .89]);
+    const left = .502, top = .55, right = .969, bottom = .89;
+    const tablePoint = (x: number, y: number): FractionalPoint => [(x - left) / (right - left), (y - top) / (bottom - top)];
+    await drawOnReceipt(page, outer, [left, top], [right, bottom]);
     await outer.getByRole("button", { name: "표 범위 확정", exact: true }).click();
     const read = readButton(page);
     await expect(panel.getByRole("button", { name: "밑줄 선택", exact: true })).toHaveCount(0);
-    // A flat box and a drag wholly outside the selected table must never fall back to the page.
-    await drawOnReceipt(page, panel, [.61, .84], [.72, .84]);
+    // Stage two displays only the table. A flat gesture or an absolute numeric
+    // coordinate outside that table cannot be passed to the reader.
+    await drawOnReceipt(page, panel, tablePoint(.61, .84), tablePoint(.72, .84));
     await expect(read).toBeDisabled();
-    await drawOnReceipt(page, panel, [.22, .24], [.32, .32]);
+    await setCoordinates(panel, [22, 24, 32, 32]);
     await expect(read).toBeDisabled();
     expect(await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls)).toEqual([]);
 
+    // A drag crossing the visible table's right edge stops at its original-page boundary.
+    await drawOnReceipt(page, panel, [.80, .85], [1.02, .92]);
+    await expect(read).toBeEnabled();
+    const coordinates = panel.locator(".rre-coordinates");
+    const rightEdge = coordinates.getByRole("spinbutton", { name: "오른쪽" });
+    const clampedRight = await rightEdge.inputValue();
+    expect(Number(clampedRight)).toBeCloseTo(right * 100, 0);
+    await regionFor(panel, "1번 물품명").locator('[data-corner="bottom-right"]').press("Shift+ArrowRight");
+    await expect(rightEdge).toHaveValue(clampedRight);
+
     const candidate = panel.getByLabel("판독값 수정");
-    await drawOnReceipt(page, panel, [.617, .66], [.755, .724]);
+    await drawOnReceipt(page, panel, tablePoint(.617, .66), tablePoint(.755, .724));
     await read.click();
     await expect(candidate).toHaveValue(/^BLUE\s+PEN$/, { timeout: 35000 });
     const firstRead = await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls.at(-1)!.region);
@@ -640,14 +662,15 @@ test.describe("printed table boundaries and pending cell readings", () => {
       const canvas = el as HTMLCanvasElement;
       return [canvas.width, canvas.height];
     });
-    expect(cropSize[0]).toBeCloseTo(Math.floor(firstRead.width * 1500), 0);
-    expect(cropSize[1]).toBeCloseTo(Math.floor(firstRead.height * 1000), 0);
+    const enclosedWidth = Math.floor((firstRead.x + firstRead.width) * 1500 + 1e-7) - Math.ceil(firstRead.x * 1500 - 1e-7);
+    const enclosedHeight = Math.floor((firstRead.y + firstRead.height) * 1000 + 1e-7) - Math.ceil(firstRead.y * 1000 - 1e-7);
+    expect(cropSize).toEqual([enclosedWidth, enclosedHeight]);
     await candidate.fill("BLUE PEN (검수)");
     await expect(nameIn(first)).toHaveValue(source.name + " 첫 품목");
 
     await first.getByRole("button", { name: "1번 수량 스캔" }).click();
     await panel.getByRole("button", { name: "원본 확대" }).click();
-    await drawOnReceipt(page, panel, [.88, .668], [.929, .722]);
+    await drawOnReceipt(page, panel, tablePoint(.88, .668), tablePoint(.929, .722));
     await read.click();
     await expect(candidate).toHaveValue("18", { timeout: 35000 });
     const quantityRead = await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls.at(-1)!.region);
@@ -686,6 +709,35 @@ test.describe("printed table boundaries and pending cell readings", () => {
       return [h.calls.length, h.uploads.length, h.snapshot.operations.items.length, h.snapshot.operations.purchases.length];
     })).toEqual([0, 0, 0, 0]);
   });
+});
+
+test("a suggested cell starts on the verified printed row in the selected table", async ({ page }) => {
+  test.setTimeout(60000);
+  await mount(page);
+  await page.evaluate(() => {
+    const options = (window as unknown as CellWindow).evidenceHarness.workspace.options;
+    const original = options.readEvidence!;
+    options.readEvidence = async (...args) => {
+      const preview = await original(...args);
+      preview.lines[1].evidence = {
+        source: { row: 2, page: 2, region: { page: 2, x: .12, y: .47, width: .73, height: .06 } },
+        lineAmount: 1500, supplyAmount: null, taxAmount: null, amountBasis: "unspecified", unitPriceSource: "explicit", warnings: [],
+      };
+      return preview;
+    };
+  });
+  await page.locator("#oi-receipt-file").setInputFiles(await receiptPdf("matched-row.pdf"));
+  await row(page, 1).getByRole("button", { name: "2번 물품명 스캔" }).click();
+  const outer = page.getByRole("region", { name: "표 범위 지정", exact: true });
+  await expect(outer.getByRole("combobox", { name: "문서 페이지" })).toHaveValue("2", { timeout: 20000 });
+  await setCoordinates(outer, [5, 30, 95, 80]);
+  await outer.getByRole("button", { name: "표 범위 확정" }).click();
+  const panel = editor(page);
+  await panel.getByText("선택 범위 조정 (%)", { exact: true }).click();
+  expect(Number(await panel.getByRole("spinbutton", { name: "위쪽" }).inputValue())).toBeCloseTo(47, 4);
+  expect(Number(await panel.getByRole("spinbutton", { name: "아래쪽" }).inputValue())).toBeCloseTo(53, 4);
+  await expect(panel.getByRole("group", { name: "2쪽 · 2번 물품명 제안 영역" }).locator("canvas")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls)).toHaveLength(0);
 });
 
 test("narrowing a table discards only outside pending cells after approval and keeps each receipt isolated", async ({ page }) => {

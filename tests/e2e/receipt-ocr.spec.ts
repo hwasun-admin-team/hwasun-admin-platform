@@ -257,3 +257,51 @@ test("photo framing and row excerpts reuse their own file while preserving origi
   }
   expect(readings.map(r => r.read)).toEqual([[21, 21, 21, 255], [34, 51, 204, 255]]);
 });
+
+test("phone JPEG selections match the displayed page in every EXIF orientation and OCR reads the chosen item", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "Exercises the shared browser image decoder and OCR worker.");
+  test.setTimeout(60000);
+  await page.goto("/?view=foundation-data");
+  const result = await page.evaluate(async () => {
+    const { BrowserReceiptOCR, renderReceiptPreview } = await import("/src/receipt-ocr.ts" as string);
+    const upright = document.createElement("canvas");
+    upright.width = 320; upright.height = 640;
+    const ctx = upright.getContext("2d")!;
+    const background = ctx.createLinearGradient(0, 0, upright.width, upright.height);
+    background.addColorStop(0, "#aaccee"); background.addColorStop(1, "#ffaa88");
+    ctx.fillStyle = background; ctx.fillRect(0, 0, upright.width, upright.height);
+    ctx.fillStyle = "white"; ctx.fillRect(15, 90, 280, 110);
+    ctx.fillStyle = "#111"; ctx.font = "32px Arial";
+    ctx.fillText("PENCIL", 26, 148);
+    ctx.fillText("TOTAL 5800", 30, 458);
+    // Store the sensor image sideways. Orientation 6 displays it upright again.
+    const sensor = document.createElement("canvas");
+    sensor.width = upright.height; sensor.height = upright.width;
+    const sensorCtx = sensor.getContext("2d")!;
+    sensorCtx.translate(0, sensor.height); sensorCtx.rotate(-Math.PI / 2);
+    sensorCtx.drawImage(upright, 0, 0);
+    const jpeg = await new Promise<Blob>(resolve => sensor.toBlob(value => resolve(value!), "image/jpeg", 1));
+    const mismatches: number[] = [];
+    let text = "";
+    for (let orientation = 1; orientation <= 8; orientation++) {
+      const exif = new Uint8Array([
+        0xff, 0xe1, 0, 34, 69, 120, 105, 102, 0, 0, 73, 73, 42, 0, 8, 0, 0, 0,
+        1, 0, 18, 1, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0,
+      ]);
+      const file = new File([jpeg.slice(0, 2), exif, jpeg.slice(2)], "camera.jpg", { type: "image/jpeg" });
+      const { canvas: full } = await renderReceiptPreview(file, 1);
+      const region = { page: 1, x: 19.75 / full.width, y: 113.75 / full.height, width: 175.5 / full.width, height: 46.5 / full.height };
+      const { canvas: crop, sourceRegion } = await renderReceiptPreview(file, 1, undefined, region);
+      const expected = full.getContext("2d")!.getImageData(20, 114, 175, 46).data;
+      const actual = crop.getContext("2d")!.getImageData(0, 0, crop.width, crop.height).data;
+      if (sourceRegion.x !== 20 / full.width || sourceRegion.y !== 114 / full.height ||
+          sourceRegion.width !== 175 / full.width || sourceRegion.height !== 46 / full.height ||
+          actual.length !== expected.length || actual.some((value: number, i: number) => value !== expected[i])) mismatches.push(orientation);
+      if (orientation === 6) text = await new BrowserReceiptOCR().recognizeCellRegion(file, region, () => {});
+      full.width = crop.width = 0;
+    }
+    return { mismatches, text };
+  });
+  expect(result.mismatches).toEqual([]);
+  expect(result.text).toBe("PENCIL");
+});
