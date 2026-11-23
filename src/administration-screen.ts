@@ -87,7 +87,7 @@ function shortcuts(screen: AdministrationScreen): string {
 /** Renders new business pages only. A null result leaves existing controllers untouched. */
 export function administrationScreen(page: string, dataRequirement?: string): string | null {
   const screen = findScreen(page);
-  if (!screen || !dataRequirement && (existingScreenIds.has(screen.id) || screen.menu === "dashboard")) return null;
+  if (!screen || screen.accessPolicy === "application" || !dataRequirement && (existingScreenIds.has(screen.id) || screen.menu === "dashboard")) return null;
   const group = groupForPage(page)!;
   const noteId = `admin-connection-${screen.id}`;
   const panelId = `admin-panel-${screen.id}`;

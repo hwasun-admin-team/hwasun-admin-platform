@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { catalog } from "../../src/administration-catalog";
+import { staffDutyPage } from "../../src/staff-duty-access";
 import { administrationScreen } from "../../src/administration-screen";
 
 it("leaves existing document, auth, collaboration, and dashboard controllers intact", () => {
@@ -9,6 +10,11 @@ it("leaves existing document, auth, collaboration, and dashboard controllers int
     "로드맵", "작업 보드", "제안·검수", "책임자 대시보드",
     "원장 대시보드", "직원 대시보드", "외부강사 대시보드", "unknown",
   ]) expect(administrationScreen(page)).toBeNull();
+});
+
+it("does not render the internally gated app through the generic prepared page", () => {
+  expect(administrationScreen(staffDutyPage)).toBeNull();
+  expect(administrationScreen(staffDutyPage, "개별 부여")).toBeNull();
 });
 
 it("prepared pages expose no invented records, totals or successful write actions", () => {

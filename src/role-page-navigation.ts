@@ -12,7 +12,8 @@ export function rolePageView(page: string): string | null {
   if (page === "안내") return "home";
   if (page === "계정 생성") return "account";
   if (page === "프로젝트 권한 안내") return "settings-access";
-  return findScreen(page)?.view ?? null;
+  const screen = findScreen(page);
+  return screen?.accessPolicy === "application" ? null : screen?.view ?? null;
 }
 
 /** Only an explicit grant in the verified actor snapshot can open a personal page exception. */
@@ -30,6 +31,7 @@ export function pageAccessException(snapshot: RolePageAccessSnapshot | null | un
 
 /** No signed-in project uses an unsigned preview role to resolve these settings. */
 export function policyShowsPage(snapshot: RolePageAccessSnapshot | null | undefined, page: string): boolean {
+  if (findScreen(page)?.accessPolicy === "application") return false;
   if (snapshot === undefined) return true;
   const view = rolePageView(page);
   if (!snapshot) return view === "account" || view === "home" || view === "profile" || view === "help";

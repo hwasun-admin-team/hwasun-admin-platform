@@ -102,7 +102,7 @@ import "./administration.css";
 import { administrationDashboard } from "./administration-home";
 import { personalSettingsPage, pageDataRequirement } from "./personal-page-scope";
 import { administrationScreen, bindAdministrationScreen } from "./administration-screen";
-import { catalog, findScreen, groupForPage } from "./administration-catalog";
+import { navigationCatalog, findScreen, groupForPage } from "./administration-catalog";
 import { administrationNavigation, administrationTopbar, administrationTabs,
   administrationBreadcrumb, administrationMobileNavigation, administrationVisible, administrationBusinessVisible,
   administrationAccessNotice, bindAdministrationShell, businessHomePages,
@@ -894,7 +894,7 @@ function administrationPageView(context: AdministrationContext): string | null {
       : '<section class="card"><h1>도움말</h1><p>업무 홈에서 담당 업무를 열 수 있습니다. 내 계정에서 소속 기관과 연결 상태를 확인하세요.</p><button data-go="안내">업무 홈</button> <button data-go="내 계정">내 계정</button></section>';
   }
   if (connected && tab === "안내" && policy !== undefined && (!policy || !canOpenPage(businessHomePages[context.role]))) {
-    const screens = catalog.filter(screen => !!policy && !["auth", "personal", "dashboard"].includes(screen.menu) && administrationVisible(screen, context));
+    const screens = navigationCatalog.filter(screen => !!policy && !["auth", "personal", "dashboard"].includes(screen.menu) && administrationVisible(screen, context));
     return `<section class="card"><h1>내 업무 공간</h1><div class="row">${screens.map(screen => `<button data-go="${escape(screen.page)}">${escape(screen.title)}</button>`).join("")}<button data-go="내 계정">내 계정</button></div></section>`;
   }
   if (connected && managed) {

@@ -23,6 +23,8 @@ export interface AdministrationScreen {
   roles: Readonly<Record<AdministrationBusinessRole, string>>;
   scope: string;
   phase: string;
+  /** Application-owned screens are never configurable SQL role-policy entries. */
+  accessPolicy?: "application";
 }
 
 export interface AdministrationGroup {
@@ -38,7 +40,7 @@ export interface AdministrationGroup {
 
 type ScreenDefinition = Omit<AdministrationScreen, "page" | "view">;
 const definitions: readonly ScreenDefinition[] = [
-  { id: "DUTY-01", menu: "duty", title: staffDutyPage, route: `?view=${staffDutyView}`,
+  { id: "DUTY-01", menu: "duty", accessPolicy: "application", title: staffDutyPage, route: `?view=${staffDutyView}`,
     purpose: "내부직원이 반복 일정과 나의 업무를 확인하고 업무분장을 시험한다.",
     tabs: ["업무분장표", "나의 업무", "진행 현황"], columns: [], filters: [], actions: [],
     states: ["이 브라우저에만 저장", "공동 저장 연결 전"], roles: { director: "현재 기관의 직원 업무 계획", staff: "현재 기관의 직원 업무 계획", instructor: "이용 불가" },
@@ -2850,14 +2852,17 @@ const existingPages: Readonly<Record<string, string>> = {
   "DEV-03": "제안·검수",
 };
 
-export const catalog: readonly AdministrationScreen[] = definitions.map((screen) => ({
+export const navigationCatalog: readonly AdministrationScreen[] = definitions.map((screen) => ({
   ...screen,
   page: existingPages[screen.id] ?? screen.title,
   view: screen.route.replace(/^\?view=/, ""),
 }));
 
+/** Server-configurable screens stay in exact parity with the SQL catalog. */
+export const catalog: readonly AdministrationScreen[] = navigationCatalog.filter(screen => screen.accessPolicy !== "application");
+
 export const administrationRoutes: Record<string, string> = Object.fromEntries(
-  catalog.map((screen) => [screen.view, screen.page]),
+  navigationCatalog.map((screen) => [screen.view, screen.page]),
 );
 
 const groupDefinitions: readonly {
@@ -3014,10 +3019,12 @@ const groupDefinitions: readonly {
   }
 ];
 
-export const groups: readonly AdministrationGroup[] = groupDefinitions.map((group) => {
-  const pages = group.screenIds.map((id) => catalog.find((screen) => screen.id === id)!.page);
+export const navigationGroups: readonly AdministrationGroup[] = groupDefinitions.map((group) => {
+  const pages = group.screenIds.map((id) => navigationCatalog.find((screen) => screen.id === id)!.page);
   return { ...group, id: group.key, home: pages[0], children: pages.slice(1), pages };
 });
+/** Application shortcuts are not new duty-plan domains. */
+export const groups: readonly AdministrationGroup[] = navigationGroups.filter(group => catalog.some(screen => screen.menu === group.key));
 
 export function isCommonWorkGroup(key: string): boolean {
   return key === "duty" || key === "operations" || key === "documents" || key === "evaluation";
@@ -3053,7 +3060,7 @@ export const administrationLegacyGroups: Readonly<Record<string, string>> = {
 };
 
 const screenIndex = new Map<string, AdministrationScreen>();
-for (const screen of catalog) {
+for (const screen of navigationCatalog) {
   for (const key of [screen.id, screen.page, screen.title, screen.view, screen.route]) {
     screenIndex.set(key, screen);
   }
@@ -3072,5 +3079,5 @@ export function findScreen(page: string): AdministrationScreen | undefined {
 
 export function groupForPage(page: string): AdministrationGroup | undefined {
   const key = findScreen(page)?.menu ?? administrationLegacyGroups[page];
-  return groups.find((group) => group.key === key);
+  return navigationGroups.find((group) => group.key === key);
 }
