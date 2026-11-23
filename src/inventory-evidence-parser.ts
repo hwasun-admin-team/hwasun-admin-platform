@@ -1,7 +1,8 @@
 import { isPosFooter, parseReceiptText } from "./receipt-parser";
 import { isPosTaxSummary, isReceiptPaymentSection, overlappingReceiptWarning, posPromotionAmount, readPosTaxAmounts, type PosTaxAmounts } from "./receipt-pos-sections";
 import { numberedPosTable } from "./inventory-numbered-pos";
-import { inventoryPackageName } from "./inventory-package-name";
+import type { ReceiptTitleRead } from "./operations-types";
+import { inventoryPackageName, splitInventoryPrintedTitle } from "./inventory-package-name";
 import {
   adaptReceiptDraft, inventoryCategorySuggestion, inventoryReceiptLimits, inventorySheetImportHeadings,
   type InventoryDocumentEvidence, type InventoryEvidenceSource,
@@ -466,9 +467,23 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
   return preview;
 }
 
-export function parseNumberedInventoryReceipt(text: string, context: InventoryEvidenceContext = {}): InventoryReceiptPreview | null {
+export function parseNumberedInventoryReceipt(text: string, context: InventoryEvidenceContext = {}, titleReads?: ReceiptTitleRead[]): InventoryReceiptPreview | null {
   const table = numberedPosTable(text);
   if (!table) return null;
+  if (titleReads?.length) {
+    const readings = new Map(titleReads.map(read => [read.row, read]));
+    for (const row of table.itemRows) {
+      const read = readings.get(row.row);
+      if (!read || !row.cells[5] || !row.cells[0] || row.unreadableName) continue;
+      if (read.candidate) {
+        const { name, spec } = splitInventoryPrintedTitle(read.candidate);
+        row.cells[0] = name;
+        row.cells[1] = spec;
+        row.rereadCells = { 0: name };
+      }
+      if (read.uncertain) row.uncertainCells = row.cells[1] ? [0, 1] : [0];
+    }
+  }
   const preview = parseInventoryEvidenceTables([{ sheet: "", rows: table.rows }], { ...context, format: "receipt" });
   const evidence = preview.evidence!;
   const { supplyAmount, exemptAmount, taxAmount } = table.fiscal;
@@ -478,6 +493,7 @@ export function parseNumberedInventoryReceipt(text: string, context: InventoryEv
   const warnings: string[] = [];
   if (table.unclear) warnings.push(posReviewWarning);
   preview.lines.forEach((line, index) => {
+    if (table.unheaded) line.evidence?.warnings.push("수량·단가 열 순서 확인 필요. 열 제목이 없어 원본에서 수량과 단가의 위치를 대조하세요.");
     if (/\(\s*\d+\s*\)$/u.test(line.spec)) {
       const warning = `${index + 1}행 규격의 괄호 숫자에 묶음 표시가 있는지 원본과 대조하세요.`;
       warnings.push(warning);

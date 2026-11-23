@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createInventoryEvidenceReader } from "../src/inventory-evidence-reader";
-import { positionedReceiptTable, receiptDescriptionWords } from "../src/receipt-layout-table";
+import { numberedReceiptTitleRegions, positionedReceiptTable, preservesTitleAnchors, receiptDescriptionWords } from "../src/receipt-layout-table";
 import type { ReceiptLayoutPage, ReceiptLayoutToken } from "../src/operations-types";
 
 const word = (text: string, x: number, y: number, width = 14): ReceiptLayoutToken => ({ text, x, y, width, height: 10 });
 function read(pages: ReceiptLayoutPage[]) {
   const reader = createInventoryEvidenceReader({ recognize: async () => ({
-    rawText: pages.map(page => page.text ?? page.tokens.map(w => w.text).join(" ")).join("\n"),
+    rawText: pages.map(page => page.text ?? page.tokens.map(w => w.text).join(" ")).join("\n").trim(),
     layoutPages: pages, date: "", vendor: "", reference: "", lines: [], warnings: [],
   }) });
   return reader(new File(["pixels"], "receipt.png"), () => {});
@@ -83,6 +83,54 @@ describe("borderless receipt evidence", () => {
     expect(result.lines).toHaveLength(1);
     expect(result.lines[0]).toMatchObject({ name: "연필 한 상자", quantity: 2, unitPrice: 1100, evidence: { lineAmount: 2200 } });
     expect(result.sourceTables?.[0].rows).toHaveLength(4);
+  });
+
+  it("locates weak POS titles on their own source rows without taking codes or numbers from the next line", async () => {
+    const text = [
+      "",
+      "번호 코드 품명 및 규격 수량 단가 금액",
+      "01 BRAND X7-30 =H 20장(x5)",
+      "AB12-9 3 1,000 3,000",
+      "02 BRAND X7-30 펜",
+      "AB12-9 4 1,000 4,000",
+      "상품합계 7,000",
+    ].join("\n");
+    const tokens = text.split("\n").flatMap((line, i) => line.split(" ").map((part, j) => ({
+      ...word(part, j * 75, 15 + i * 25, 40), confidence: part === "=H" ? 79 : 96,
+    }))).filter(token => token.text);
+    const page: ReceiptLayoutPage = { page: 1, width: 500, height: 200, text, tokens };
+    const regions = numberedReceiptTitleRegions(page);
+    expect(regions).toHaveLength(1);
+    expect(regions[0]).toMatchObject({ row: 3, original: "BRAND X7-30 =H 20장(x5)", left: 75, top: 60, height: 10 });
+    expect(regions[0].words.map(w => w.text)).toEqual(["BRAND", "X7-30", "=H", "20장(x5)"]);
+    const { row, left, top, width, height } = regions[0];
+    page.titleReads = [{ row, left, top, width, height, uncertain: true, candidate: "BRAND X7-30 펜 20장(x5)" }];
+    const result = await read([page]);
+    expect(result.lines.map(line => [line.name, line.quantity, line.unitPrice])).toEqual([
+      ["BRAND X7-30 펜 20장(x5)", 3, 1000], ["BRAND X7-30 펜", 4, 1000],
+    ]);
+    expect(result.lines[0].evidence).toMatchObject({ productCode: "AB12-9", source: { row: 3 }, lineAmount: 3000 });
+    expect(result.lines[0].evidence?.warnings.join(" ")).toContain("품명 글자 확인 필요");
+    expect(result.lines[1].evidence?.warnings.join(" ")).not.toContain("품명 글자 확인 필요");
+    expect(result.sourceTables?.[0].rows.flatMap(row => row.cells).join(" ")).toContain("=H");
+  });
+
+  it("preserves high-confidence model codes, pack counts and units when judging a new reading", () => {
+    const words = ["WP-5700", "280", "개", "500매"].map((part, index) => ({
+      ...word(part, 5 + index * 30, 30), confidence: 95,
+    }));
+    expect(preservesTitleAnchors(words, "WP-5700 펜 280개입 500매")).toBe(true);
+    for (const changed of ["WP-570 펜 280개 500매", "WP-5700 펜 28개 500매", "WP-5700 펜 280매 500매", "WP-5700 펜 280개 5매"]) {
+      expect(preservesTitleAnchors(words, changed)).toBe(false);
+    }
+  });
+
+  it("excludes the price columns when a till prints amounts on a title line and only a store code below it", () => {
+    const text = "코드 품명 수량 단가 금액\n01 펜 =H 2 1,200 2,400\nAB-6\n결제금액 2,400";
+    const tokens = text.split("\n").flatMap((line, y) => line.split(" ").map((part, x) => ({
+      ...word(part, x * 45, 15 + y * 25), confidence: 55,
+    })));
+    expect(numberedReceiptTitleRegions({ page: 1, width: 400, height: 150, text, tokens })).toEqual([]);
   });
 
   it("keeps unknown quoted CSV headers and bounded record contents available for manual review", async () => {
