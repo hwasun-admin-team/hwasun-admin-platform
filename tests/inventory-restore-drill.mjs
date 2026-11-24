@@ -36,6 +36,16 @@ export async function verifyInventoryRestore({ database, container, project, own
     return Promise.all(list.books.map(book => queryLibrary({kind:"book",id:book.id})));
   };
   const books = await readBooks(database);
+  const retiredBookAudit = db => run(`
+    select b.id,b.serial,b.deleted_at,
+      (select jsonb_agg(to_jsonb(r) order by r.created_at,r.request_id) from portal_private.library_requests r
+       where r.project_id=b.project_id and r.book_id=b.id),
+      (select jsonb_agg(to_jsonb(l) order by l.loaned_at,l.id) from portal_private.library_loans l
+       where l.project_id=b.project_id and l.book_id=b.id)
+      from portal_private.library_books b where b.project_id=${q(project)} and b.deleted_at is not null order by b.serial;`,db);
+  const retired = await retiredBookAudit(database);
+  assert.match(retired,/"operation": "delete"/);
+  assert.match(retired,/"returned_at": "/);
   const manifestsSQL = "select v.path,v.sha256 from public.portal_operations_records r join public.portal_foundation_versions v on v.project_id=r.project_id and v.item_id=(r.data->>'evidenceId')::uuid join storage.objects o on o.name=v.path and o.bucket_id='hwasun-foundation' where r.project_id=" + q(project) + " and r.entity='purchase' and r.id=" + q(purchase);
   let clone = false;
   try {
@@ -58,6 +68,7 @@ export async function verifyInventoryRestore({ database, container, project, own
     assert.equal(digest(await readFile(recovered)), digest(bytes));
     assert.deepEqual(await readLedger(restored), ledger);
     assert.deepEqual(await readBooks(restored),books);
+    assert.equal(await retiredBookAudit(restored),retired);
     assert.equal(await run("select has_table_privilege('authenticated','public.portal_inventory_requests','SELECT')", restored), "f");
     assert.equal(await run("select has_function_privilege('anon','public.portal_inventory_dispatch_lookup_v1(uuid,uuid,uuid)','EXECUTE')", restored), "f");
     context.diagnostic("Synthetic restore: full ledger, receipt link, object metadata, file SHA-256, and access grants matched in " +
