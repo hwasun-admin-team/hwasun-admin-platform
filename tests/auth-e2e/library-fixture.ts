@@ -127,7 +127,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
   await page.route(`${origin}/rest/v1/rpc/portal_library_command_v1`, async route => {
     const body = scope(route), cmd = body.p_command;
     expect(body.p_request_id).toMatch(/^[a-f0-9-]{36}$/);
-    if (!canWrite()) return deny(route);
+    if (!canWrite() || (cmd.op === "delete" && actor !== "operator" && !inventory()?.delete)) return deny(route);
     commands.push(cmd);
     if (cmd.op === "create") {
       const serial = Math.max(0, ...books.map(b => b.serial), ...Array.from(deleted.values(), b => b.serial)) + 1;

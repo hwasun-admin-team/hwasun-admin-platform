@@ -15,6 +15,9 @@ it("only accepts an inventory read/write project for a stock tester", () => {
   permissions.inventory = { read: true, write: true, delete: false };
   data.projects[0] = { ...data.projects[0], workScope: "library-inventory", permissions };
   expect(parseAccessEntry(data, actor).projects[0]).toEqual(data.projects[0]);
+  permissions.inventory.delete = true;
+  expect(() => parseAccessEntry(data, actor)).toThrow(AccessValidationError);
+  permissions.inventory.delete = false;
   permissions.learners.read = true;
   expect(() => parseAccessEntry(data, actor)).toThrow(AccessValidationError);
 });
