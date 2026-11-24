@@ -490,17 +490,25 @@ export function parseInventoryCommand(input: unknown): InventoryCommand {
     case "quickReceive": {
       value = exact(input, ["type", "id", "date", "notes", "lines"]);
       const source = array(value.lines, 100).map(value => {
-        const line = exact(value, ["itemId", "expectedItemRevision", "item", "category", "quantity", "unitPrice", "code", "kind", ...(object(value) && Object.hasOwn(value, "expiresOn") ? ["expiresOn"] : [])]);
+        const line = exact(value, ["itemId", "expectedItemRevision", "item", "category", "quantity", "unitPrice", "code", "kind",
+          ...(object(value) && Object.hasOwn(value, "expiresOn") ? ["expiresOn"] : []),
+          ...(object(value) && Object.hasOwn(value, "correctedName") ? ["correctedName"] : [])]);
         if (!["qr", "barcode"].includes(String(line.kind))) fail();
-        return { ...line, code: parseInventoryCode(line.code, line.kind as InventoryLabelKind), kind: line.kind as InventoryLabelKind };
+        const { code: rawCode, kind, correctedName, ...receiptLine } = line;
+        const code = parseInventoryCode(rawCode, kind as InventoryLabelKind);
+        if (Object.hasOwn(line, "correctedName") && (line.item !== null || !text(correctedName, 200, true) || !isQuickReceiveItemName(correctedName, code))) {
+          return fail("변경할 실제 물품명을 입력하세요.");
+        }
+        return { receiptLine, code, kind: kind as InventoryLabelKind, correctedName: typeof correctedName === "string" ? correctedName.trim() : undefined };
       });
       unique(source.map(line => line.code));
-      const base = parseInventoryCommand({ type: "receive", id: value.id, date: value.date, vendor: "", documentType: "manual", evidenceId: null, reference: "", notes: value.notes, lines: source.map(({ code: _code, kind: _kind, ...line }) => line) });
+      const base = parseInventoryCommand({ type: "receive", id: value.id, date: value.date, vendor: "", documentType: "manual", evidenceId: null, reference: "", notes: value.notes, lines: source.map(line => line.receiptLine) });
       if (base.type !== "receive") return fail();
-      if (base.lines.some((line, index) => line.item && !isQuickReceiveItemName(line.item.name, source[index].code))) {
-        return fail("신규 물품의 실제 물품명을 입력하세요.");
-      }
-      return { type: "quickReceive", id: base.id, date: base.date, notes: base.notes, lines: base.lines.map((line, index) => ({ ...line, code: source[index].code, kind: source[index].kind })) };
+      return { type: "quickReceive", id: base.id, date: base.date, notes: base.notes, lines: base.lines.map((line, index) => {
+        const { code, kind, correctedName } = source[index];
+        if (line.item && !isQuickReceiveItemName(line.item.name, code)) return fail("신규 물품의 실제 물품명을 입력하세요.");
+        return { ...line, code, kind, ...(correctedName === undefined ? {} : { correctedName }) };
+      }) };
     }
     default: return fail();
   }

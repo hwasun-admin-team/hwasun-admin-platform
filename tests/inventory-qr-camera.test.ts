@@ -95,6 +95,14 @@ describe("inventory camera lifecycle", () => {
     expect(f.source.track.readyState).toBe("live");
   });
 
+  it("reports the physical barcode or QR format even when both contain plain text", async () => {
+    const f = fixture(), read = vi.fn();
+    f.decode.mockReturnValueOnce({ text: "CAT-01", kind: "qr" }).mockReturnValueOnce({ text: "CAT-02", kind: "barcode" });
+    await f.camera.start(f.video, read, undefined, { continuous: true, productCodes: true });
+    await vi.advanceTimersByTimeAsync(110);
+    expect(read.mock.calls).toEqual([["CAT-01", "qr"], ["CAT-02", "barcode"]]);
+  });
+
   it("accepts one QR then stops, and requires a new explicit start even for the same QR", async () => {
     const f = fixture();
     f.decode.mockReturnValue("  hwasun:item:synthetic  ");

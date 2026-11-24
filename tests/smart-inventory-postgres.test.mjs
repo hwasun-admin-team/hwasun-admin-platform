@@ -139,6 +139,7 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(migration("inventory_quick_receive_names"),database,runner);
   await run(migration("inventory_item_purposes"),database,runner);
   await run(migration("inventory_dispatch_roster"),database,runner);
+  await run(migration("inventory_quick_item_rename"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -211,6 +212,16 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   assert.equal(await run(`select count(*) from public.portal_operations_records where project_id='${project}' and entity='item' and id='${quickItemB}'`),"0");
   assert.equal(await run(`select count(*) from public.portal_inventory_label_codes where project_id='${project}' and value='000SYNTHETIC_QUICK_RACE'`),"1");
   for(const table of ["labels","label_codes","inspections","field_audit","groups","quarterly_audits","catalog_audit","item_numbers","reorder_intents","purpose_groups","item_purposes"])await rejects(auth()+`select * from public.portal_inventory_${table};`,"42501");
+  // Two operators can review the same product name on separate devices. The
+  // second stale receipt must roll back its quantity as well as its rename.
+  const restockLine={...quickA.lines[0],item:null,expectedItemRevision:1,correctedName:"SYNTHETIC_REVIEWED_ONE"};
+  const restock={...quickA,id:randomUUID(),lines:[restockLine]};
+  const competing={...restock,id:randomUUID(),lines:[{...restockLine,correctedName:"SYNTHETIC_REVIEWED_TWO"}]};
+  const renameRequest=randomUUID();
+  await race(restock,competing,{field:true,requestA:renameRequest,error:"40001"});
+  await executeField(restock,renameRequest);
+  assert.equal(await currentStock(quickItemA),quickA.lines[0].quantity+restockLine.quantity);
+  assert.equal(await run(`select data->>'name' from public.portal_operations_records where project_id='${project}' and entity='item' and id='${quickItemA}';`),restockLine.correctedName);
   const formalize = {type:"formalizeQuickItem",id:quickItemA,expectedInventoryRevision:(await snapshot()).revision};
   const purposeSQL = (value,request) => rpc("portal_inventory_purpose_command_v1",value,request);
   await race(formalize,formalize,{commandSQL:purposeSQL,error:"40001"});
