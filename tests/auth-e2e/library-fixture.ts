@@ -20,8 +20,17 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
   staff.permissions.learners.read = false;
   const books = copyIds.map((id, index) => ({ id, serial: index + 1, title: bookTitle, author: "합성 작가", publisher: "", note: "",
     barcode: index === 0 ? isbn : null, verified: index === 0, loaned: false, revision: 1 }));
+  const quickIds = new Set<string>();
+  const catalogQueries: { search: string; status: string; sort: string; needsInfo: boolean; offset: number; limit: number }[] = [];
+  function presented(book: typeof books[number]) {
+    const needsInfo = !book.author.trim() || !book.publisher.trim();
+    return { ...book, quick: quickIds.has(book.id) && needsInfo, needsInfo };
+  }
   const history = new Map<string, History[]>();
   const commands: Record<string, unknown>[] = [], reads: string[] = [];
+  const walks: { after: number; request: string | null; command: Record<string, unknown> | null }[] = [];
+  const confirmed = new Map<string, string>();
+  const network = { dropNextCommittedResponse: false };
   function scope(route: Route) {
     const req = route.request(), body = req.postDataJSON();
     expect(req.method()).toBe("POST");
@@ -32,24 +41,33 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
     return body;
   }
   const deny = (route: Route) => route.fulfill({ status: 403, json: { code: "42501", message: "library access denied" } });
+  await page.route(`${origin}/rest/v1/rpc/portal_library_catalog_v1`, async route => {
+    const q = scope(route).p_query;
+    reads.push("list"); catalogQueries.push(q);
+    expect(["serial","status"]).toContain(q.sort);
+    if (actor === "staff" && !staff.permissions.inventory.read) return deny(route);
+    const all = books.map(presented);
+    const counts = { all: all.length, unverified: all.filter(b => !b.verified).length,
+      available: all.filter(b => b.verified && !b.loaned).length, loaned: all.filter(b => b.loaned).length,
+      needsInfo: all.filter(b => b.needsInfo).length };
+    const results = all.filter(b => [b.title, b.serial.toString(), b.author, b.barcode ?? ""].some(t => t.includes(q.search)) &&
+      (!q.needsInfo || b.needsInfo) && (q.status === "all" || (q.status === "verified" && b.verified) ||
+      (q.status === "unverified" && !b.verified) || (q.status === "loaned" && b.loaned) ||
+      (q.status === "available" && b.verified && !b.loaned)));
+    const rank = (b: typeof all[number]) => !b.verified ? 0 : b.loaned ? 2 : 1;
+    results.sort((a,b) => (q.sort === "status" ? rank(a) - rank(b) : 0) || a.serial - b.serial);
+    return route.fulfill({ json: { counts, total: results.length, books: results.slice(q.offset, q.offset + q.limit) } });
+  });
   await page.route(`${origin}/rest/v1/rpc/portal_library_read_v1`, async route => {
     const q = scope(route).p_query;
     reads.push(q.kind);
     if (actor === "staff" && !staff.permissions.inventory.read) return deny(route);
-    if (q.kind === "list") {
-      const counts = { all: books.length, unverified: books.filter(b => !b.verified).length,
-        available: books.filter(b => b.verified && !b.loaned).length, loaned: books.filter(b => b.loaned).length };
-      const results = books.filter(b => [b.title, b.serial.toString(), b.author, b.barcode ?? ""].some(t => t.includes(q.search)) &&
-        (q.status === "all" || (q.status === "verified" && b.verified) || (q.status === "unverified" && !b.verified) ||
-         (q.status === "loaned" && b.loaned) || (q.status === "available" && b.verified && !b.loaned)));
-      return route.fulfill({ json: { counts, total: results.length, books: results.slice(q.offset, q.offset + q.limit) } });
-    }
     if (q.kind === "labels") {
-      return route.fulfill({ json: { books: books.filter(b => b.verified && q.ids.includes(b.id)) } });
+      return route.fulfill({ json: { books: books.filter(b => b.verified && q.ids.includes(b.id)).map(presented) } });
     }
     if (q.kind === "barcode") {
       const matches = books.filter(b => b.barcode === q.barcode);
-      return route.fulfill({ json: { books: matches, total: matches.length } });
+      return route.fulfill({ json: { books: matches.map(presented), total: matches.length } });
     }
     if (q.kind === "borrowers") {
       if (actor === "staff") return deny(route);
@@ -59,7 +77,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
     expect(q.kind).toBe("book");
     const book = books.find(b => b.id === q.id);
     expect(book).toBeDefined();
-    return route.fulfill({ json: { book, history: history.get(q.id) ?? [] } });
+    return route.fulfill({ json: { book: presented(book!), history: history.get(q.id) ?? [] } });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_inventory_resolve_v1`, async route => {
     const body = scope(route);
@@ -68,6 +86,38 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
     return route.fulfill({ json: { contractVersion: "smart-inventory-1", projectId: ids.project, actorId: ids[actor], kind: "recipient",
       recipient: { ...borrower, qrToken: recipientToken, qrRevision: 1 } } });
   });
+  await page.route(`${origin}/rest/v1/rpc/portal_library_walk_v1`, async route => {
+    const { p_after_serial: after, p_request_id: request, p_command: cmd } = scope(route);
+    walks.push({ after, request, command: cmd });
+    if (actor === "staff" && (!staff.permissions.inventory.read || cmd)) return deny(route);
+    if (cmd) {
+      expect(cmd.op).toBe("verify");
+      expect(request).toMatch(/^[a-f0-9-]{36}$/);
+      const copy = books.find(book => book.serial === after && book.id === cmd.id)!;
+      expect(copy).toBeDefined();
+      const key = JSON.stringify(cmd);
+      if (confirmed.has(request)) {
+        expect(confirmed.get(request)).toBe(key);
+      } else {
+        if (copy.verified || copy.revision !== cmd.revision)
+          return route.fulfill({ status: 409, json: { code: "40001", message: "library_revision_conflict" } });
+        if (books.some(book => book.barcode === cmd.barcode) && !cmd.allowShared)
+          return route.fulfill({ status: 400, json: { code: "23514", message: "library_shared_barcode" } });
+        Object.assign(copy, { barcode: cmd.barcode, verified: true, revision: copy.revision + 1 });
+        confirmed.set(request, key);
+        commands.push(cmd);
+        if (network.dropNextCommittedResponse) {
+          network.dropNextCommittedResponse = false;
+          return route.abort("connectionreset");
+        }
+      }
+    } else {
+      expect(cmd).toBeNull();
+      expect(request).toBeNull();
+    }
+    const next = books.filter(book => !book.verified && book.serial > after).sort((a,b) => a.serial - b.serial)[0];
+    return route.fulfill({ json: { book: next ? presented(next) : null } });
+  });
   await page.route(`${origin}/rest/v1/rpc/portal_library_command_v1`, async route => {
     const body = scope(route), cmd = body.p_command;
     expect(body.p_request_id).toMatch(/^[a-f0-9-]{36}$/);
@@ -75,15 +125,12 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
     if (actor === "staff") return deny(route);
     if (cmd.op === "create") {
       const book = { ...books[0], serial: books.length + 1, id: randomUUID(), title: cmd.title, author: "", barcode: cmd.barcode, revision: 1 };
-      books.push(book);
+      quickIds.add(book.id); books.push(book);
       return route.fulfill({ json: { id: book.id } });
     }
     const book = books.find(b => b.id === cmd.id)!;
     expect(cmd.revision).toBe(book.revision);
-    if (cmd.op === "verify") {
-      expect(cmd.allowShared).toBe(true);
-      book.barcode = cmd.barcode; book.verified = true;
-    } else if (cmd.op === "unverify") {
+    if (cmd.op === "unverify") {
       expect(book.verified && !book.loaned).toBe(true);
       book.verified = false; book.barcode = null;
     } else if (cmd.op === "edit") {
@@ -101,5 +148,5 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
     book.revision++;
     return route.fulfill({ json: { id: book.id } });
   });
-  return { books, commands, reads, history, staff };
+  return { books, commands, reads, history, staff, walks, network, catalogQueries };
 }

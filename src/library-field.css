@@ -24,3 +24,6 @@
 .lib-circ-history { border-top: 1px solid #d6e3dc; }.lib-circ-history summary { cursor: pointer; padding-block: .8rem; }.lib-circ-history ul { list-style: none; padding: 0; margin: 0; }
 .lib-circ-history li { display: flex; flex-wrap: wrap; gap: .35rem .85rem; border-bottom: 1px solid #e4ebe7; padding: .55rem 0; }
 @media (max-width: 32rem) { .lib-field-input-row { flex-wrap: wrap; }.lib-field-input-row input { flex-basis: 9rem; }.lib-field-input-row button { flex-grow: 1; }.lib-field-paging { flex-wrap: wrap; }.lib-circ-heading { flex-wrap: wrap; } }
+.lb-title-voice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.lb-title-voice > [role=status] { flex-basis: 100%; color: var(--lb-muted); font-size: .88rem; }
+.lb-title-voice > [role=status]:empty { display: none; }
