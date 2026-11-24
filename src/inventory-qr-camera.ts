@@ -1,3 +1,5 @@
+import type { InventoryLabelKind } from "./inventory-field-types";
+
 export type InventoryQrCameraPhase = "idle" | "starting" | "scanning" | "error";
 export type InventoryQrCameraErrorCode = "insecure" | "unsupported" | "permission" | "missing" | "busy" | "video" | "decode" | "disposed";
 export type InventoryQrCameraStatus = { phase: InventoryQrCameraPhase; message: string; code?: InventoryQrCameraErrorCode };
@@ -9,9 +11,11 @@ export class InventoryQrCameraError extends Error {
   }
 }
 
+type DecodedFrame = string | { text: string; kind: InventoryLabelKind } | null;
+
 /** A frame decoder receives local pixels only. It never owns the camera or uploads them. */
 export interface InventoryQrFrameDecoder {
-  decode(canvas: HTMLCanvasElement): string | null | Promise<string | null>;
+  decode(canvas: HTMLCanvasElement): DecodedFrame | Promise<DecodedFrame>;
   dispose?(): void;
 }
 
@@ -30,7 +34,7 @@ export type InventoryQrCameraOptions = {
 
 type Session = {
   video: HTMLVideoElement;
-  onDecoded: (value: string) => void | Promise<void>;
+  onDecoded: (value: string, kind?: InventoryLabelKind) => void | Promise<void>;
   continuous: boolean;
   productCodes: boolean;
   lastCode: string;
@@ -61,7 +65,10 @@ async function browserDecoder(): Promise<InventoryQrFrameDecoder> {
   reader.possibleFormats = [BarcodeFormat.QR_CODE, BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.CODE_128, BarcodeFormat.CODE_39];
   return {
     decode(canvas) {
-      try { return reader.decodeFromCanvas(canvas).getText(); }
+      try {
+        const result = reader.decodeFromCanvas(canvas);
+        return { text: result.getText(), kind: result.getBarcodeFormat() === BarcodeFormat.QR_CODE ? "qr" : "barcode" };
+      }
       catch (error) {
         // An absent/partial code in this frame is normal; other failures stop it.
         const kind = error && typeof error === "object" && "getKind" in error && typeof error.getKind === "function" ? String(error.getKind()) : "";
@@ -234,20 +241,24 @@ export class InventoryQrCamera {
         else context.setTransform(1, 0, 0, 1, 0, 0);
         if (guided) context.drawImage(video, (video.videoWidth - sourceWidth) / 2, (video.videoHeight - sourceHeight) / 2, sourceWidth, sourceHeight, 0, 0, width, height);
         else context.drawImage(video, 0, 0, width, height);
-        const value = await decoder.decode(canvas);
+        const frame = await decoder.decode(canvas);
         if (!this.current(session)) return;
+        const value = typeof frame === "string" ? frame : frame?.text;
+
         const code = typeof value === "string" && value.length <= 8192 ? value.trim() : "";
         if (code) {
+          const kind = session.productCodes && frame && typeof frame === "object" ? frame.kind : undefined;
+          const scanned: [string, InventoryLabelKind?] = kind ? [code, kind] : [code];
           if (!session.continuous) {
             this.finish(session, { phase: "idle", message: "코드를 확인하고 카메라를 껐습니다." });
-            try { await session.onDecoded(code); }
+            try { await session.onDecoded(...scanned); }
             catch { this.notify(session, { phase: "error", code: "decode", message: "코드 확인 결과를 처리하지 못했습니다. 다시 스캔해 주세요." }); }
             return;
           }
           session.missedFrames = 0;
           if (code !== session.lastCode) {
             session.lastCode = code;
-            await session.onDecoded(code);
+            await session.onDecoded(...scanned);
           }
         } else {
           // Re-arm a held label only after a full cycle of missed views. A

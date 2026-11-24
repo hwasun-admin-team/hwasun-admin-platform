@@ -2,6 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import JsBarcode from "jsbarcode";
+import { installInventoryVoiceProbe, speechEvent, speechStats } from "../inventory-voice-fixture";
 import type { OpsItem, OpsRecord } from "../../src/operations-types";
 import type {
   InventoryCommand,
@@ -461,7 +462,13 @@ async function fieldService(page: Page) {
             return error(route, "40001", 409);
         }
         for (const line of command.lines) {
-          if (!state.operations.items.some((item) => item.id === line.itemId)) {
+          const existing = state.operations.items.find((item) => item.id === line.itemId);
+          if (existing && line.correctedName !== undefined) {
+            expect(line.item).toBeNull();
+            existing.data.name = line.correctedName;
+            existing.revision++;
+          }
+          if (!existing) {
             expect(line.item).not.toBeNull();
             state.operations.items.push({
               id: line.itemId,
@@ -842,8 +849,11 @@ for (const [viewport, mobile] of [
       await expect(page.locator("[data-quick-code]")).toHaveCount(3);
       expect(api.attempts).toEqual([]);
       const knownName = page.locator(`[data-quick-code="${barcode}"] [data-quick-name]`);
-      await expect(knownName).toHaveAttribute("readonly", "");
+      await expect(knownName).toBeEditable();
       await expect(knownName).toHaveValue("SYNTHETIC_FIRST_STOCK");
+      await knownName.fill("합성 필기 연습장");
+      expect(api.data.get(projects.first)!.operations.items.find(item => item.id === itemId)?.data.name)
+        .toBe("SYNTHETIC_FIRST_STOCK");
       const confirm = page.locator("#si-quick-confirm");
       const save = page.locator("#si-quick-save");
       for (const invalidName of ["   ", unknownCode, "미확인 품명"]) {
@@ -904,6 +914,7 @@ for (const [viewport, mobile] of [
         itemId,
         expectedItemRevision: 1,
         item: null,
+        correctedName: "합성 필기 연습장",
         quantity: 1,
       });
       await expect(page.locator("#si-quick-code")).toHaveCount(0);
@@ -920,6 +931,9 @@ for (const [viewport, mobile] of [
       expect(api.attempts[1]).toEqual(first);
       const state = api.data.get(projects.first)!;
       expect(state.operations.items).toHaveLength(4);
+      expect(state.operations.items.find(item => item.id === itemId)).toMatchObject({
+        revision: 2, data: { name: "합성 필기 연습장", spec: "A4", location: "합성 선반 1칸" },
+      });
       expect(state.operations.purchases).toHaveLength(2);
       expect(state.stockExpiries).toMatchObject([{ purchaseId: first.command.id, expiresOn: "2026-12-20" }]);
       expect(stock(state)).toBe(6);
@@ -944,6 +958,131 @@ for (const [viewport, mobile] of [
         path: `/tmp/inventory-field-quick-${viewport}.png`,
         fullPage: true,
       });
+      api.noUnexpected();
+    });
+
+    test(`camera dictation follows the accepted barcode row and protects typed names (${viewport})`, async ({ page }) => {
+      const api = await fieldService(page);
+      await installInventoryVoiceProbe(page);
+      await openInventory(page);
+      await openQuick(page);
+      const voice = page.getByRole("switch", { name: "물품명 음성 입력", exact: true });
+      const name = (code: string) => page.locator(`[data-quick-code="${code}"] [data-quick-name]`);
+      await expect(voice).not.toBeChecked();
+      await quickScan(page, unknownCode);
+      await expect(name(unknownCode)).toBeEditable();
+      await voice.check();
+      expect(await speechStats(page)).toMatchObject({ starts: 0, tones: 0 });
+      const release = api.holdLookup(barcode);
+      await page.locator("#si-field-camera-start").click();
+      await name(unknownCode).focus();
+      try {
+        await showCameraBarcode(page, barcode);
+        await expect.poll(() => api.lookups).toEqual([unknownCode, barcode]);
+        expect(await speechStats(page)).toMatchObject({ starts: 0, tones: 0 });
+        // The first row must stay editable and focused during the second lookup.
+        await expect(name(unknownCode)).toBeFocused();
+        await name(unknownCode).fill("직접 입력한 종이");
+      } finally { release(); }
+      await expect(name(barcode)).toBeEditable();
+      await expect.poll(() => speechStats(page)).toMatchObject({ starts: 1, tones: 0, languages: ["ko-KR"] });
+      await speechEvent(page, 0, "start");
+      await expect.poll(async () => (await speechStats(page)).tones).toBeGreaterThan(0);
+      await showCameraBarcode(page, otherUnknownCode);
+      await speechEvent(page, 0, "result", "노란색 공책");
+      await speechEvent(page, 0, "end");
+      await expect(name(barcode)).toHaveValue("노란색 공책");
+      await expect.poll(async () => (await speechStats(page)).starts).toBe(2);
+      await speechEvent(page, 1, "start");
+      await name(otherUnknownCode).fill("직접 입력한 연필");
+      await speechEvent(page, 1, "result", "늦게 도착한 말");
+      await speechEvent(page, 1, "end");
+      await expect(name(otherUnknownCode)).toHaveValue("직접 입력한 연필");
+      await expect(name(unknownCode)).toHaveValue("직접 입력한 종이");
+      await page.locator("#si-field-camera-stop").click();
+      await quickScan(page, barcode);
+      await expect(page.locator("[data-quick-code]")).toHaveCount(3);
+      // An item QR can add a row without activating barcode dictation.
+      await quickScan(page, canonical(projects.first, secondItemId));
+      await expect(name(canonical(projects.first, secondItemId))).toHaveValue("SYNTHETIC_FIRST_OTHER");
+      expect((await speechStats(page)).starts).toBe(2);
+      await page.locator("#si-quick-confirm").check();
+      const download = page.waitForEvent("download");
+      await page.locator("#si-quick-save").click();
+      await download;
+      const receipt = api.attempts[0]?.command;
+      if (receipt?.type !== "quickReceive") throw new Error("Expected a quick receipt");
+      expect(receipt.lines.find(row => row.itemId === itemId)).toMatchObject({ item: null, correctedName: "노란색 공책" });
+      expect(receipt.lines.find(row => row.itemId === secondItemId)).not.toHaveProperty("correctedName");
+      expect(api.attempts).toHaveLength(1);
+      api.noUnexpected();
+    });
+
+    test(`keyboard scanner dictation cancels on switch off and permits typing after denial (${viewport})`, async ({ page }) => {
+      const api = await fieldService(page);
+      await installInventoryVoiceProbe(page);
+      await openInventory(page);
+      await openQuick(page);
+      const voice = page.getByRole("switch", { name: "물품명 음성 입력", exact: true });
+      const name = (code: string) => page.locator(`[data-quick-code="${code}"] [data-quick-name]`);
+      await voice.check();
+      await quickScan(page, unknownCode);
+      await expect.poll(async () => (await speechStats(page)).starts).toBe(1);
+      await speechEvent(page, 0, "start");
+      await speechEvent(page, 0, "result", "말로 입력한 물감");
+      await expect(name(unknownCode)).toHaveValue("말로 입력한 물감");
+      await expect(page.locator("#si-quick-code")).toBeFocused();
+      // A hardware scanner sends these keys to the current focused input.
+      await page.keyboard.type(barcode);
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await speechStats(page)).starts).toBe(2);
+      await speechEvent(page, 1, "start");
+      const aborts = (await speechStats(page)).aborts;
+      await voice.uncheck();
+      await expect.poll(async () => (await speechStats(page)).aborts).toBeGreaterThan(aborts);
+      await speechEvent(page, 1, "result", "취소된 음성");
+      await speechEvent(page, 1, "end");
+      await expect(name(barcode)).toHaveValue("SYNTHETIC_FIRST_STOCK");
+      await voice.check();
+      await quickScan(page, otherUnknownCode);
+      await expect.poll(async () => (await speechStats(page)).starts).toBe(3);
+      const tonesBeforeDenial = (await speechStats(page)).tones;
+      await speechEvent(page, 2, "error", "not-allowed");
+      await speechEvent(page, 2, "end");
+      await expect(name(otherUnknownCode)).toBeEditable();
+      await name(otherUnknownCode).fill("직접 입력한 가위");
+      await expect(name(otherUnknownCode)).toHaveValue("직접 입력한 가위");
+      expect((await speechStats(page)).tones).toBe(tonesBeforeDenial);
+      expect(api.attempts).toEqual([]);
+      api.noUnexpected();
+    });
+
+    test(`changing voice preference during lookup cannot activate a prior scan (${viewport})`, async ({ page }) => {
+      const api = await fieldService(page);
+      await installInventoryVoiceProbe(page);
+      await openInventory(page);
+      await openQuick(page);
+      const voice = page.getByRole("switch", { name: "물품명 음성 입력", exact: true });
+      for (const code of [unknownCode, barcode]) {
+        const release = api.holdLookup(code);
+        try {
+          await quickScan(page, code);
+          await expect.poll(() => api.lookups.includes(code)).toBe(true);
+          if (code === barcode) await voice.uncheck();
+          await voice.check();
+        } finally { release(); }
+        await expect(page.locator(`[data-quick-code="${code}"]`)).toBeVisible();
+        expect((await speechStats(page)).starts).toBe(0);
+      }
+      // Only the third scan has a continuously enabled preference.
+      await quickScan(page, otherUnknownCode);
+      await expect.poll(async () => (await speechStats(page)).starts).toBe(1);
+      await speechEvent(page, 0, "start");
+      await page.getByRole("button", { name: "3행 간단추가 삭제" }).click();
+      await speechEvent(page, 0, "result", "삭제된 행의 음성");
+      await expect(page.locator("[data-quick-code]")).toHaveCount(2);
+      await expect(page.locator(`[data-quick-code="${barcode}"] [data-quick-name]`)).toHaveValue("SYNTHETIC_FIRST_STOCK");
+      expect(api.attempts).toEqual([]);
       api.noUnexpected();
     });
 

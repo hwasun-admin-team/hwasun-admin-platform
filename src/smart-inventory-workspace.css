@@ -248,8 +248,9 @@
 .smart-inventory .si-manual-qr { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
 .smart-inventory .si-manual-qr .si-field { flex: 1 1 15rem; }
 
-.smart-inventory .si-quick-toolbar { margin-block: 12px 8px; }
-.smart-inventory .si-quick-toolbar + .si-field-scanner { margin-top: 8px; }
+.smart-inventory .si-quick-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px 8px; }
+.smart-inventory .si-quick-voice-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; color: var(--si-ink); font-size: .88rem; }
+.smart-inventory .si-quick-voice-feedback + .si-field-scanner { margin-top: 8px; }
 .smart-inventory .si-quick-confirmation {
   display: flex;
   flex-wrap: wrap;

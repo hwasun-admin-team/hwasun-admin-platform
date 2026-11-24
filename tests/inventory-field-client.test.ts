@@ -62,6 +62,14 @@ it("validates exact field commands and binds every acknowledgement to its entity
   for (const name of ["", "\t", code, "미확인 품명", "미확인 품목 · " + code]) {
     expect(() => parseInventoryCommand({ ...batch, lines: [{ ...line, item: { ...line.item, name } }] })).toThrow();
   }
+  const known = { ...line, item: null, expectedItemRevision: 4 };
+  expect(parseInventoryCommand({ ...batch, lines: [known] })).toMatchObject({ lines: [known] });
+  const renamed = { ...known, correctedName: "흰 우유 200mL", expiresOn: "2026-12-01" };
+  expect(parseInventoryCommand({ ...batch, lines: [{ ...renamed, correctedName: "  흰 우유 200mL " }] })).toMatchObject({ lines: [renamed] });
+  for (const correctedName of ["", "　", code, "미확인 품목 · " + code, "a".repeat(201), null]) {
+    expect(() => parseInventoryCommand({ ...batch, lines: [{ ...known, correctedName }] })).toThrow();
+  }
+  expect(() => parseInventoryCommand({ ...batch, lines: [{ ...line, correctedName: "겹친 이름" }] })).toThrow();
   const named = { ...line, item: { ...line.item, name: "흰 우유 200mL" }, expiresOn: "2026-12-01" };
   expect(parseInventoryCommand({ ...batch, lines: [named] })).toMatchObject({ lines: [named] });
   for (const lines of [[], [line, line], [{ ...line, quantity: 0 }], Array.from({ length: 101 }, (_, i) => ({ ...line, code: String(i) }))]) expect(() => parseInventoryCommand({ ...batch, lines })).toThrow();

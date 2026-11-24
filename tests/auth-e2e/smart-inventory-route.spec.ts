@@ -1508,10 +1508,8 @@ for (const width of [1440, 390]) {
     const vendor = "SYNTHETIC_ORDER_SUPPLIER";
     await openInventory(page, false);
     const orders = page.getByRole("tab", { name: "발주 관리", exact: true });
-    await page.getByRole("button", { name: "업무 흐름도", exact: true }).click();
-    const flowMap = page.getByRole("dialog", { name: "물품관리 업무 흐름도" });
-    await expect(flowMap.locator("ol strong")).toHaveText(["발주 관리", "재고 등록", "재고 인쇄(라벨링)", "QR 배부", "최근 입출고"]);
-    await flowMap.getByRole("button", { name: /^발주/ }).click();
+    await expect(page.getByRole("button", { name: "업무 흐름도", exact: true })).toHaveCount(0);
+    await orders.click();
     await expect(orders).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "발주 등록", exact: true }).click();
     const form = page.getByRole("dialog", { name: "발주 등록", exact: true });
