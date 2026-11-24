@@ -6,7 +6,7 @@ export type LibraryStatus = "all" | "unverified" | "available" | "loaned" | "ver
 export type LibrarySort = "serial" | "status";
 export type LibraryBook = {
   id: string; serial: number; title: string; author: string; publisher: string; note: string;
-  barcode: string | null; verified: boolean; loaned: boolean; revision: number; quick: boolean; needsInfo: boolean;
+  barcode: string | null; verified: boolean; loaned: boolean; revision: number; quick: boolean; needsInfo: boolean; manuallyAdded: boolean;
 };
 export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null };
 export type LibraryBorrower = { id: string; name: string; institutionNumber: string };
@@ -19,7 +19,7 @@ export type LibraryCommand =
   | { op: "create"; title: string; barcode: string; allowShared: boolean }
   | { op: "edit"; title: string; author: string; publisher: string; note: string } & Target
   | { op: "loan" } & Target & ({ borrowerId: string; recipientToken?: never } | { recipientToken: string; borrowerId?: never })
-  | { op: "return" | "unverify" } & Target;
+  | { op: "return" | "unverify" | "delete" } & Target;
 export interface LibraryApi {
   list(search: string, status: LibraryStatus, offset: number, limit?: number, options?: {sort?: LibrarySort; needsInfo?: boolean}): Promise<LibraryList>;
   labelBooks(ids: string[]): Promise<LibraryBook[]>;
@@ -43,6 +43,8 @@ const libraryErrors = new Map<string, [LibraryError["code"], string]>([
   ["library_borrower_permission_required", ["access", "대출자 명부를 보려면 교육생 열람 권한이 필요합니다."]],
   ["library_labels_unavailable", ["conflict", "선택한 책의 실물 확인 상태가 바뀌었습니다. 목록을 갱신한 뒤 다시 선택해 주세요."]],
   ["library_book_unavailable", ["invalid", "현재 도서대장에서 이 책을 찾을 수 없습니다."]],
+  ["library_original_book", ["invalid", "기존 대장에서 가져온 도서는 삭제할 수 없습니다."]],
+  ["library_delete_permission_required", ["access", "추가한 도서를 삭제하려면 물품 삭제 권한이 필요합니다."]],
   ["library_revision_conflict", ["conflict", "다른 담당자가 도서 정보를 변경했습니다. 최신 상태를 확인해 주세요."]],
   ["library_walk_target_changed", ["conflict", "선택한 연번과 도서 정보가 일치하지 않습니다. 대장에서 다시 선택해 주세요."]],
 ]);
@@ -59,7 +61,7 @@ function bool(input: unknown) { return typeof input === "boolean" ? input : malf
 function rows<T>(input: unknown, parse: (item: unknown) => T): T[] { return Array.isArray(input) ? input.map(parse) : malformed(); }
 function parseBook(input: unknown): LibraryBook {
   const b = row(input);
-  return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo) };
+  return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded) };
 }
 function timestamp(input: unknown) {
   const value = text(input);

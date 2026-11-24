@@ -24,11 +24,13 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
   const roster = actor === "operator" ? [borrower] : (testerBorrowers ?? []);
   const books = copyIds.map((id, index) => ({ id, serial: index + 1, title: bookTitle, author: "합성 작가", publisher: "", note: "",
     barcode: index === 0 ? isbn : null, verified: index === 0, loaned: false, revision: 1 }));
-  const quickIds = new Set<string>();
+  const addedIds = new Set<string>();
+  const deleted = new Map<string, typeof books[number]>();
   const catalogQueries: { search: string; status: string; sort: string; needsInfo: boolean; offset: number; limit: number }[] = [];
   function presented(book: typeof books[number]) {
     const needsInfo = !book.author.trim() || !book.publisher.trim();
-    return { ...book, quick: quickIds.has(book.id) && needsInfo, needsInfo };
+    const manuallyAdded = addedIds.has(book.id);
+    return { ...book, manuallyAdded, quick: manuallyAdded && needsInfo, needsInfo };
   }
   const history = new Map<string, History[]>();
   const commands: Record<string, unknown>[] = [], reads: string[] = [];
@@ -80,8 +82,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     }
     expect(q.kind).toBe("book");
     const book = books.find(b => b.id === q.id);
-    expect(book).toBeDefined();
-    return route.fulfill({ json: { book: presented(book!), history: history.get(q.id) ?? [] } });
+    if (!book) return route.fulfill({ status: 400, json: { code: "22023", message: "library_book_unavailable" } });
+    return route.fulfill({ json: { book: presented(book), history: history.get(q.id) ?? [] } });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_inventory_resolve_v1`, async route => {
     const body = scope(route);
@@ -128,13 +130,21 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     if (!canWrite()) return deny(route);
     commands.push(cmd);
     if (cmd.op === "create") {
-      const book = { ...books[0], serial: books.length + 1, id: randomUUID(), title: cmd.title, author: "", barcode: cmd.barcode, revision: 1 };
-      quickIds.add(book.id); books.push(book);
+      const serial = Math.max(0, ...books.map(b => b.serial), ...Array.from(deleted.values(), b => b.serial)) + 1;
+      const book = { serial, id: randomUUID(), title: cmd.title, author: "", publisher: "", note: "",
+        barcode: cmd.barcode, verified: true, loaned: false, revision: 1 };
+      addedIds.add(book.id);
+      books.push(book);
       return route.fulfill({ json: { id: book.id } });
     }
-    const book = books.find(b => b.id === cmd.id)!;
+    const book = books.find(b => b.id === cmd.id);
+    if (!book) return route.fulfill({ status: 400, json: { code: "22023", message: "library_book_unavailable" } });
     expect(cmd.revision).toBe(book.revision);
-    if (cmd.op === "unverify") {
+    if (cmd.op === "delete") {
+      if (!addedIds.has(book.id) || book.loaned) return deny(route);
+      deleted.set(book.id, book);
+      books.splice(books.indexOf(book), 1);
+    } else if (cmd.op === "unverify") {
       expect(book.verified && !book.loaned).toBe(true);
       book.verified = false; book.barcode = null;
     } else if (cmd.op === "edit") {
@@ -153,5 +163,5 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     book.revision++;
     return route.fulfill({ json: { id: book.id } });
   });
-  return { books, commands, reads, history, staff, walks, network, catalogQueries, accounts };
+  return { books, commands, reads, history, staff, walks, network, catalogQueries, accounts, addedIds };
 }
