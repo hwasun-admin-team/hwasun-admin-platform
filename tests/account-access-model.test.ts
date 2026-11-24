@@ -9,6 +9,19 @@ it("accepts an unlinked authenticated entry without granting a project or exposi
   input.requests.push({ ...admin().requests[0], candidateIds: [person] } as never);
   expect(() => parseAccessEntry(input, actor)).toThrow(AccessValidationError);
 });
+it("only accepts an inventory read/write project for a stock tester", () => {
+  const data = entry(actor, project, "staff");
+  const permissions = emptyAccessPermissions();
+  permissions.inventory = { read: true, write: true, delete: false };
+  data.projects[0] = { ...data.projects[0], workScope: "library-inventory", permissions };
+  expect(parseAccessEntry(data, actor).projects[0]).toEqual(data.projects[0]);
+  permissions.inventory.delete = true;
+  expect(() => parseAccessEntry(data, actor)).toThrow(AccessValidationError);
+  permissions.inventory.delete = false;
+  permissions.learners.read = true;
+  expect(() => parseAccessEntry(data, actor)).toThrow(AccessValidationError);
+});
+
 it("bounds staff permissions, dependencies, unsupported deletion and the narrower instructor scope", () => {
   const value = emptyAccessPermissions(); value.learners.write = true;
   expect(() => parseAccessPermissions(value)).toThrow(); value.learners.read = true;

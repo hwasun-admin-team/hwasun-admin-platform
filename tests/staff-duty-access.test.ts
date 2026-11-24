@@ -22,6 +22,7 @@ describe("통합 업무분장 internal pilot access", () => {
     expect(staffDutyScope({ ...actor, legacyRole: "coordinator" }, snapshot("staff"))).toBeNull();
   });
   it("denies outsiders and never substitutes an explicit page grant", () => {
+    expect(staffDutyScope({ ...actor, mode: "staff" }, snapshot("staff", { workScope: "library-inventory" }))).toBeNull();
     expect(staffDutyScope({ ...actor, mode: "staff", approvedVolunteer: true }, snapshot("staff"))).toBeNull();
     expect(staffDutyScope({ ...actor, mode: "staff" }, snapshot("volunteer"))).toBeNull();
     expect(staffDutyScope({ ...actor, mode: "instructor" }, snapshot("instructor", { personalPages: [staffDutyView], allowedPages: [staffDutyView] }))).toBeNull();

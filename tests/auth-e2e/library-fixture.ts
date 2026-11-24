@@ -13,11 +13,15 @@ export const bookQR = (id: string, project: string = ids.project) => `hwasun:lib
 type History = { id: string; borrowerName: string; loanedAt: string; returnedAt: string | null };
 
 /** Fictional server responses for the scoped browser flow. Database invariants run separately in PostgreSQL. */
-export async function libraryFixture(page: Page, actor: "operator" | "staff" = "operator") {
+export async function libraryFixture(page: Page, actor: "operator" | "staff" | "applicant" = "operator", testerBorrowers?: (typeof borrower)[]) {
   const accounts = await mockAccountAccessRoutes(page);
   const staff = accounts.accounts.get(ids.staff)!;
   staff.permissions.inventory.read = true;
   staff.permissions.learners.read = false;
+  const inventory = () => accounts.accounts.get(ids[actor])?.permissions.inventory;
+  const canRead = () => actor === "operator" || !!inventory()?.read;
+  const canWrite = () => actor === "operator" || !!inventory()?.write;
+  const roster = actor === "operator" ? [borrower] : (testerBorrowers ?? []);
   const books = copyIds.map((id, index) => ({ id, serial: index + 1, title: bookTitle, author: "합성 작가", publisher: "", note: "",
     barcode: index === 0 ? isbn : null, verified: index === 0, loaned: false, revision: 1 }));
   const addedIds = new Set<string>();
@@ -47,7 +51,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
     const q = scope(route).p_query;
     reads.push("list"); catalogQueries.push(q);
     expect(["serial","status"]).toContain(q.sort);
-    if (actor === "staff" && !staff.permissions.inventory.read) return deny(route);
+    if (!canRead()) return deny(route);
     const all = books.map(presented);
     const counts = { all: all.length, unverified: all.filter(b => !b.verified).length,
       available: all.filter(b => b.verified && !b.loaned).length, loaned: all.filter(b => b.loaned).length,
@@ -63,7 +67,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
   await page.route(`${origin}/rest/v1/rpc/portal_library_read_v1`, async route => {
     const q = scope(route).p_query;
     reads.push(q.kind);
-    if (actor === "staff" && !staff.permissions.inventory.read) return deny(route);
+    if (!canRead()) return deny(route);
     if (q.kind === "labels") {
       return route.fulfill({ json: { books: books.filter(b => b.verified && q.ids.includes(b.id)).map(presented) } });
     }
@@ -72,8 +76,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
       return route.fulfill({ json: { books: matches.map(presented), total: matches.length } });
     }
     if (q.kind === "borrowers") {
-      if (actor === "staff") return deny(route);
-      const matches = [borrower].filter(b => [b.name, b.institutionNumber].some(t => t.includes(q.search)));
+      if (!canWrite() || !roster.length) return deny(route);
+      const matches = roster.filter(b => [b.name, b.institutionNumber].some(t => t.includes(q.search)));
       return route.fulfill({ json: { borrowers: matches, total: matches.length } });
     }
     expect(q.kind).toBe("book");
@@ -84,14 +88,14 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
   await page.route(`${origin}/rest/v1/rpc/portal_inventory_resolve_v1`, async route => {
     const body = scope(route);
     expect(body).toMatchObject({ p_kind: "recipient", p_value: recipientToken });
-    if (actor === "staff") return deny(route);
+    if (!canWrite() || !roster.length) return deny(route);
     return route.fulfill({ json: { contractVersion: "smart-inventory-1", projectId: ids.project, actorId: ids[actor], kind: "recipient",
-      recipient: { ...borrower, qrToken: recipientToken, qrRevision: 1 } } });
+      recipient: { ...roster[0], qrToken: recipientToken, qrRevision: 1 } } });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_library_walk_v1`, async route => {
     const { p_after_serial: after, p_request_id: request, p_command: cmd } = scope(route);
     walks.push({ after, request, command: cmd });
-    if (actor === "staff" && (!staff.permissions.inventory.read || cmd)) return deny(route);
+    if (!canRead() || (cmd && !canWrite())) return deny(route);
     if (cmd) {
       expect(cmd.op).toBe("verify");
       expect(request).toMatch(/^[a-f0-9-]{36}$/);
@@ -123,8 +127,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
   await page.route(`${origin}/rest/v1/rpc/portal_library_command_v1`, async route => {
     const body = scope(route), cmd = body.p_command;
     expect(body.p_request_id).toMatch(/^[a-f0-9-]{36}$/);
+    if (!canWrite() || (cmd.op === "delete" && actor !== "operator" && !inventory()?.delete)) return deny(route);
     commands.push(cmd);
-    if (actor === "staff") return deny(route);
     if (cmd.op === "create") {
       const serial = Math.max(0, ...books.map(b => b.serial), ...Array.from(deleted.values(), b => b.serial)) + 1;
       const book = { serial, id: randomUUID(), title: cmd.title, author: "", publisher: "", note: "",
@@ -147,9 +151,10 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
       Object.assign(book, { title: cmd.title, author: cmd.author, publisher: cmd.publisher, note: cmd.note });
     } else if (cmd.op === "loan") {
       expect(book.verified && !book.loaned).toBe(true);
-      expect(cmd.borrowerId === borrower.id || cmd.recipientToken === recipientToken).toBe(true);
+      const holder = cmd.recipientToken === recipientToken ? roster[0] : roster.find(person => person.id === cmd.borrowerId);
+      if (!holder) return deny(route);
       book.loaned = true;
-      history.set(book.id, [{ id: randomUUID(), loanedAt: new Date().toISOString(), returnedAt: null, borrowerName: borrower.name }, ...(history.get(book.id) ?? [])]);
+      history.set(book.id, [{ id: randomUUID(), loanedAt: new Date().toISOString(), returnedAt: null, borrowerName: holder.name }, ...(history.get(book.id) ?? [])]);
     } else {
       expect(cmd.op).toBe("return");
       expect(book.loaned).toBe(true);
@@ -158,5 +163,5 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" = "
     book.revision++;
     return route.fulfill({ json: { id: book.id } });
   });
-  return { books, commands, reads, history, staff, walks, network, catalogQueries, addedIds };
+  return { books, commands, reads, history, staff, walks, network, catalogQueries, accounts, addedIds };
 }

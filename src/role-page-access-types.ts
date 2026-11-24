@@ -15,6 +15,7 @@ export type RolePageAssignment = {
 };
 export type RolePageAccessSnapshot = {
   contractVersion: "role-page-5"; projectId: string; actorId: string; role: RolePageAccessRole; canManage: boolean; legacyWorkspace: boolean; revision: number;
+  workScope?: "library-inventory";
   allowedPages: string[]; personalPages: string[]; roleExceptionPages: string[]; blockedPages: string[]; mandatoryPages: string[]; roles?: RolePagePolicy[]; assignments?: RolePageAssignment[];
 };
 type PersonPageChange = { userId: string; expectedRevision: number; expectedAccountRevision: number };
