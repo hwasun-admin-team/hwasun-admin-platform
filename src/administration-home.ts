@@ -1,3 +1,4 @@
+import { staffDutyPage, staffDutyView } from "./staff-duty-access";
 import { sourcePrograms } from "./operations-model";
 import { timetableRooms } from "./operations-timetable";
 import { compareEducationPrograms } from "./education-order";
@@ -219,7 +220,7 @@ function directorView(context: DashboardContext): string {
   const counts = `<div class="admin-attendance-counts"><span>출석 예정 <strong>${expected === null ? "조회 대기" : `${expected}명`}</strong></span><span>현재 출석 <strong data-director-attendance>${expected === null ? "조회 대기" : "조회 중"}</strong></span></div>`;
   return `${heading("오늘의 기관 운영", "", "원장 업무 공간",
     scanShortcut(context.showInventoryScan) + go("시간표", "시간표", "calendar") + go("결재할 문서", "결재할 문서", "approval"))}
-  ${card("admin-director-actions", "바로 이어서 할 수 있는 일", "", `<div class="admin-quick-links"><a class="admin-quick-link" href="?view=people-staff&dutyView=personal"><span class="admin-quick-icon">${icon("list")}</span><span><strong>오늘의 업무 체크리스트</strong><small>개인별 업무 추진현황</small></span></a>${quickLink("확인할 운영 항목", "운영 알림 보기", "알림", "notification")}${quickLink("결재할 문서", "결재함 연결 준비", "결재할 문서", "approval")}</div>`)}
+  ${card("admin-director-actions", "바로 이어서 할 수 있는 일", "", `<div class="admin-quick-links">${visible(staffDutyPage) ? `<a class="admin-quick-link" href="?view=${staffDutyView}&dutyView=personal"><span class="admin-quick-icon">${icon("list")}</span><span><strong>오늘의 업무 체크리스트</strong><small>개인별 업무 추진현황</small></span></a>` : ""}${quickLink("확인할 운영 항목", "운영 알림 보기", "알림", "notification")}${quickLink("결재할 문서", "결재함 연결 준비", "결재할 문서", "approval")}</div>`)}
   ${visible("시간표") ? card("admin-today-lessons", "오늘 수업", context.operations ? "공동 원장 시간표 기준" : context.limitedDataView ? "" : "제공 시간표 기준", (visible("출결") ? counts : "") + timetable, "시간표") : ""}
   <div class="admin-director-grid">
     <div class="admin-director-calendar">

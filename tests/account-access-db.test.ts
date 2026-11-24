@@ -539,6 +539,7 @@ it("retains the original staff membership or manual request when that identity s
 });
 
 import { catalog } from "../src/administration-catalog";
+import { staffDutyView } from "../src/staff-duty-access";
 import { accessRouteAllowed } from "../src/account-routing";
 import type { RolePageAccessRole as PageRole, RolePageAccessSnapshot, RolePageAccessReceipt } from "../src/role-page-access-types";
 import { parseRolePageCommand, parseRolePageReceipt, parseRolePageSnapshot } from "../src/role-page-access-model";
@@ -1202,6 +1203,8 @@ it("keeps the SQL validation list in sync with catalog views and protects policy
   const allViews=[...new Set(catalog.map(page=>page.view))].sort();
   const databaseViews=(await db.query<{view:string}>("select unnest(portal_private.role_page_catalog()) view order by 1")).rows.map(row=>row.view);
   expect(databaseViews).toEqual(allViews);
+  expect(databaseViews).not.toContain(staffDutyView);
+  await expect(pageRoleCommand(saveRolePages("operator",[staffDutyView]))).rejects.toMatchObject({code:"22023"});
   await pageRoleCommand(saveRolePages("operator",allViews));
   const stored=(await pageRoleRead()).roles?.find(row=>row.role==="operator");
   expect(stored?.allowedPages).toEqual(allViews);

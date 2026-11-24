@@ -1,3 +1,4 @@
+import { staffDutyPage } from "./staff-duty-access";
 import type { AccessCategory, AccessPermissions, AccessProject } from "./account-access-types";
 import { findScreen, isCommonWorkGroup } from "./administration-catalog";
 
@@ -10,7 +11,7 @@ const existingCategories: Readonly<Record<string, AccessCategory>> = {
 /** Shared internal work pages, excluding inventory and foundation which have dedicated access paths. */
 export function isCommonDocumentPage(page: string): boolean {
   const screen = findScreen(page);
-  return !!screen && isCommonWorkGroup(screen.menu) && screen.view !== "operations-inventory" && screen.view !== "foundation-data";
+  return page !== staffDutyPage && !!screen && isCommonWorkGroup(screen.menu) && screen.view !== "operations-inventory" && screen.view !== "foundation-data";
 }
 
 export function categoryForPage(page: string): AccessCategory | null {
@@ -21,6 +22,7 @@ export function categoryForPage(page: string): AccessCategory | null {
 type PageAccessScope = { mode: AccessProject["mode"]; permissions?: AccessPermissions };
 
 export function accessRouteAllowed(project: PageAccessScope, page: string, approvedVolunteer = false): boolean {
+  if (page === staffDutyPage) return false; // Separately gated by the verified staff workspace.
   if (["안내", "내 계정", "계정 생성", "내정보", "도움말"].includes(page)) return true;
   if (project.mode === "operator") return true;
   if (page === (project.mode === "instructor" ? "외부강사 대시보드" : "직원 대시보드")) return true;
