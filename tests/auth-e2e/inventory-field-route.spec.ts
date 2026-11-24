@@ -613,45 +613,52 @@ async function openQuick(page: Page) {
   await page.locator("#si-tab-receive").click();
   await page.locator("#si-quick-open").click();
 }
-test("quick intake confirmation controls support touch and keyboard at field widths", async ({ page }) => {
-  const api = await fieldService(page);
-  await openInventory(page);
-  await openQuick(page);
-  const mode = page.getByRole("switch", { name: "연속 스캔", exact: true });
-  const receipt = page.getByRole("checkbox", { name: "코드·입고일·품명·실제 수량 확인" });
-  const print = page.getByRole("checkbox", { name: "제품 부착용 라벨도 인쇄" });
-  const submit = page.locator("#si-quick-save");
-  await expect(receipt).toBeDisabled();
-  await expect(submit).toBeDisabled();
+test.describe("field controls", () => {
+  test.use({ hasTouch: true });
+  test("quick intake confirmation controls support touch and keyboard at field widths", async ({ page }) => {
+    const api = await fieldService(page);
+    await openInventory(page);
+    await openQuick(page);
+    const mode = page.getByRole("switch", { name: "연속 스캔", exact: true });
+    const receipt = page.getByRole("checkbox", { name: "코드·입고일·품명·실제 수량 확인" });
+    const print = page.getByRole("checkbox", { name: "제품 부착용 라벨도 인쇄" });
+    const submit = page.locator("#si-quick-save");
+    await expect(receipt).toBeDisabled();
+    await expect(submit).toBeDisabled();
 
-  await mode.focus();
-  await page.keyboard.press("Space");
-  await expect(mode).not.toBeChecked();
-  await expect(mode.locator("..")).toHaveCSS("outline-style", "solid");
-  await page.keyboard.press("Space");
-  await expect(mode).toBeChecked();
+    await mode.focus();
+    await page.keyboard.press("Space");
+    await expect(mode).not.toBeChecked();
+    await expect(mode.locator("..")).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("Space");
+    await expect(mode).toBeChecked();
 
-  await quickScan(page, barcode);
-  await expect(receipt).toBeEnabled();
-  await receipt.focus();
-  await page.keyboard.press("Space");
-  await expect(receipt).toBeChecked();
-  await expect(submit).toBeEnabled();
-  await page.keyboard.press("Tab");
-  await expect(print).toBeFocused();
-  await page.keyboard.press("Space");
-  await expect(print).toBeChecked();
-  for (const width of [320, 390, 768, 1109]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const control of [mode, receipt, print]) {
-      const target = await control.locator("..").boundingBox();
-      expect(target).not.toBeNull();
-      expect(target!.height).toBeGreaterThanOrEqual(44);
-      expect(target!.x).toBeGreaterThanOrEqual(0);
-      expect(target!.x + target!.width).toBeLessThanOrEqual(width);
+    await quickScan(page, barcode);
+    await expect(receipt).toBeEnabled();
+    await receipt.focus();
+    await page.keyboard.press("Space");
+    await expect(receipt).toBeChecked();
+    await expect(submit).toBeEnabled();
+    await page.keyboard.press("Tab");
+    await expect(print).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(print).toBeChecked();
+    for (const width of [320, 390, 768, 1109]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const control of [mode, receipt, print]) {
+        const target = await control.locator("..").boundingBox();
+        expect(target).not.toBeNull();
+        expect(target!.height).toBeGreaterThanOrEqual(44);
+        expect(target!.x).toBeGreaterThanOrEqual(0);
+        expect(target!.x + target!.width).toBeLessThanOrEqual(width);
+      }
     }
-  }
-  expect(api.attempts).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await receipt.locator("..").tap({ position: { x: 48, y: 23 } });
+    await expect(receipt).not.toBeChecked();
+    await expect(submit).toBeDisabled();
+    expect(api.attempts).toEqual([]);
+  });
 });
 
 for (const [viewport, mobile] of [
