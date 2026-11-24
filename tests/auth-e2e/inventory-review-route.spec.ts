@@ -16,7 +16,7 @@ test("mobile workbench puts its first action above mid-screen and reveals any ta
   await expect(firstAction).toBeVisible();
   expect(await firstAction.evaluate(el => el.getBoundingClientRect().top + scrollY)).toBeLessThan(422);
   await picker.selectOption("stock");
-  const groups = page.getByRole("button", { name: "분류별", exact: true });
+  const groups = page.getByRole("button", { name: "지출분류별", exact: true });
   await expect(groups).toBeVisible();
   const size = await groups.boundingBox();
   expect(Math.min(size!.width, size!.height)).toBeGreaterThanOrEqual(44);
@@ -42,6 +42,74 @@ test("mobile workbench puts its first action above mid-screen and reveals any ta
 
 for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mode.name}`, () => {
   test.use({ viewport: mode.viewport });
+
+  test("keeps spending and purpose independent and formalizes quick stock without another receipt", async ({ page }) => {
+    const api = await mockInventoryReview(page);
+    const state = api.data.get(projects.first)!;
+    const originalOperations = structuredClone(state.operations);
+    const originalSpending = structuredClone(state.itemMetadata);
+    state.itemPurposes.push({ itemId: reviewItems[0], purposeId: null, quickPurchaseId: state.operations.purchases[0].id, formalizedAt: null });
+    await openInventoryReview(page);
+    const ledger = page.locator(".si-stock-browser");
+    const spending = ledger.getByRole("button", { name: "지출분류별", exact: true });
+    const purpose = ledger.getByRole("button", { name: "용도분류별", exact: true });
+    const quick = ledger.getByRole("checkbox", { name: "간단 등록만", exact: true });
+    const first = ledger.locator(`tbody[data-item-id="${reviewItems[0]}"]`);
+    await spending.click();
+    await expect(ledger.locator(".si-stock-gwan > summary")).toContainText(["교육", "행정"]);
+    await purpose.click();
+    const unassigned = ledger.locator("details").filter({ has: page.locator(":scope > summary", { hasText: "기타(용도지정없음)" }) });
+    await expect(unassigned).toHaveCount(1);
+    await expect(unassigned.locator("tbody[data-item-id]")).toHaveCount(3);
+    await expect(first.locator(".si-stock-quick-badge")).toHaveText("간단");
+    await quick.check();
+    await expect(ledger.locator("tbody[data-item-id]")).toHaveCount(1);
+    await quick.uncheck();
+    await ledger.getByRole("tab", { name: "수정", exact: true }).click();
+    await ledger.getByRole("button", { name: "용도분류 추가", exact: true }).click();
+    const form = page.getByRole("dialog", { name: "용도분류 추가", exact: true });
+    await form.getByLabel("용도분류 이름", { exact: true }).fill("합성 미술수업");
+    await form.getByRole("button", { name: "용도분류 저장", exact: true }).click();
+    await expect(form).toBeHidden();
+    await purpose.click();
+    await ledger.getByRole("checkbox", { name: reviewNames[0] + " 선택", exact: true }).check();
+    await ledger.getByRole("combobox", { name: "이동 기준", exact: true }).selectOption("purpose");
+    await ledger.getByRole("combobox", { name: "지정할 용도분류", exact: true }).selectOption({ label: "합성 미술수업" });
+    await ledger.getByRole("button", { name: "용도 지정", exact: true }).click();
+    const assigned = ledger.locator("details").filter({ has: page.locator(":scope > summary", { hasText: "합성 미술수업" }) });
+    await expect(assigned.locator("tbody[data-item-id]")).toHaveCount(1);
+    await expect(assigned).toContainText(reviewNames[0]);
+    await expect(unassigned.locator("tbody[data-item-id]")).toHaveCount(2);
+    await quick.check();
+    await first.locator("summary").click();
+    await first.getByRole("button", { name: "정식 등록", exact: true }).click();
+    const review = page.getByRole("dialog", { name: "정식 등록", exact: true });
+    await expect(review).toContainText(reviewNames[0]);
+    await review.getByRole("button", { name: "정식 등록 확정", exact: true }).click();
+    await expect(review).toBeHidden();
+    await expect(ledger.locator("tbody[data-item-id]")).toHaveCount(0);
+    expect(api.attempts.map(row => row.type)).toEqual(["createPurposeGroup", "assignItemPurpose", "formalizeQuickItem"]);
+    expect(state.itemPurposes[0].formalizedAt).toBeTruthy();
+    expect(state.itemPurposes[0].quickPurchaseId).toBe(state.operations.purchases[0].id);
+
+    await page.reload();
+    await page.getByLabel("프로젝트 선택").selectOption(projects.first);
+    await expect(ledger).toBeVisible();
+    await purpose.click();
+    await expect(assigned.locator(":scope > summary")).toContainText("1종");
+    if (await assigned.getAttribute("open") === null) await assigned.locator(":scope > summary").click();
+    await expect(assigned).toContainText(reviewNames[0]);
+    await expect(first.locator(".si-stock-quick-badge")).toHaveCount(0);
+    await quick.check();
+    await expect(ledger.locator("tbody[data-item-id]")).toHaveCount(0);
+    await quick.uncheck();
+    await spending.click();
+    await expect(ledger.locator(".si-stock-gwan").filter({ has: page.locator(":scope > summary", { hasText: "교육" }) })).toContainText(reviewNames[0]);
+    expect(state.operations).toEqual(originalOperations);
+    expect(state.itemMetadata).toEqual(originalSpending);
+    expect(state.operations.items.map(row => reviewStock(state, row.id))).toEqual([5, 8, 0]);
+    expect(api.unexpected()).toEqual([]);
+  });
 
   test("stock dashboard counts active item types and opens matching stock without writes", async ({ page }) => {
     const fixture = await mockInventoryReview(page, false);
@@ -253,7 +321,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     const visibleFields = (await table.getByRole("columnheader").allTextContents()).filter(text => text !== "선택");
     await stock.getByRole("tab", { name: "수정", exact: true }).click();
     expect((await table.getByRole("columnheader").allTextContents()).filter(text => text !== "선택")).toEqual(visibleFields);
-    await stock.getByRole("button", { name: "분류별", exact: true }).click();
+    await stock.getByRole("button", { name: "지출분류별", exact: true }).click();
     await stock.getByRole("button", { name: "수업 상위 분류 변경", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "상위 분류 변경", exact: true });
     await dialog.getByRole("combobox", { name: "옮길 상위 관", exact: true }).selectOption({ label: "행정" });

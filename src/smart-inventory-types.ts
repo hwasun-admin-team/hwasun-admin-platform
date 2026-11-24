@@ -37,7 +37,16 @@ export type InventoryQuarterlyAudit = InventoryAuditEvidence & {
   at: string;
 };
 type InventoryRevisionGuard = { id: string; expectedInventoryRevision: number };
-export type InventoryCatalogCommand = InventoryRevisionGuard & (
+export type InventoryPurposeGroup = { id: string; name: string };
+export type InventoryItemPurpose = {
+  itemId: string; purposeId: string | null; quickPurchaseId: string | null; formalizedAt: string | null;
+};
+export type InventoryPurposeCommand = InventoryRevisionGuard & (
+  | { type: "createPurposeGroup"; name: string }
+  | { type: "assignItemPurpose"; purposeId: string | null; itemIds: string[] }
+  | { type: "formalizeQuickItem" }
+);
+export type InventoryCatalogCommand = InventoryPurposeCommand | InventoryRevisionGuard & (
   | { type: "createGroup"; kind: InventoryGroupKind; value: string }
   | { type: "moveCategoryGroup"; level: "hang" | "mok"; value: string; newValue: string }
   | { type: "renameGroup"; kind: InventoryGroupKind; level: InventoryGroupLevel | null; value: string; newValue: string }
@@ -73,6 +82,9 @@ export type InventorySnapshot = {
   lineCorrections?: true;
   /** Dated receipt rows and item-level dates for stock without an identifiable receipt. */
   stockExpiries?: InventoryStockExpiry[];
+  /** A sparse per-item projection. Missing rows have no purpose or quick-receipt origin. */
+  purposeGroups?: InventoryPurposeGroup[];
+  itemPurposes?: InventoryItemPurpose[];
 };
 export type InventoryReceiveLine = {
   itemId: string;
@@ -90,7 +102,8 @@ export type InventoryCommand =
   | { type: "saveItem"; id: string; expectedRevision: number; data: OpsItem; category: string }
   | { type: "receive"; id: string; date: string; vendor: string; documentType: OpsPurchase["documentType"]; evidenceId: string | null; reference: string; notes: string; lines: InventoryReceiveLine[] }
   | { type: "issueRecipientQr" | "revokeRecipientQr"; learnerId: string; expectedRevision: number }
-  | { type: "dispatch"; id: string; date: string; itemId: string; expectedItemRevision: number; recipientToken: string; quantity: number; reason: string }
+  | ({ type: "dispatch"; id: string; date: string; itemId: string; expectedItemRevision: number; quantity: number; reason: string }
+      & ({ recipientToken: string; recipientId?: never } | { recipientId: string; recipientToken?: never }))
   | { type: "saveMovement"; id: string; expectedRevision: number; data: OpsMovement }
   | { type: "correctTransactionLine"; entity: "purchase"; id: string; expectedRevision: number; lineIndex: number; itemId: string; quantity: number; unitPrice: number | null; reason: string }
   | { type: "correctTransactionLine"; entity: "movement"; id: string; expectedRevision: number; lineIndex: null; itemId: string; quantity: number; learnerId: string | null; reason: string }

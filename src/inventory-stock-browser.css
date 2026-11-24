@@ -238,3 +238,38 @@
   .smart-inventory .si-ledger-pages { justify-content: flex-start; }
   .smart-inventory .si-ledger-pages > span { flex-basis: 100%; }
 }
+
+.smart-inventory .si-stock-item > summary .si-stock-quick-badge {
+  display: inline-block;
+  flex: none;
+  margin-inline-start: .35rem;
+  border: 1px solid #d4b56e;
+  border-radius: 4px;
+  padding: .06rem .35rem;
+  background: #fcf2d8;
+  color: #714b0a;
+  font-size: .73rem;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.smart-inventory .si-stock-purpose > summary { min-height: 44px; }
+.smart-inventory .si-stock-formal-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .65rem 1rem;
+  margin: .75rem 0;
+  padding: .75rem 0;
+  border-block: 1px solid var(--si-line);
+}
+.smart-inventory .si-stock-formal-facts dt { color: var(--si-muted); font-size: .8rem; }
+.smart-inventory .si-stock-formal-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .smart-inventory .si-stock-views {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .smart-inventory .si-stock-viewbar label { min-height: 44px; }
+}

@@ -12,8 +12,8 @@ export const reviewItems = [1, 2, 3].map(n => `81000000-0000-4000-8000-${String(
 export const reviewNames = ["합성 가위 A", "합성 종이 B", "합성 보관 C"];
 const clone = <T>(value: T): T => structuredClone(value);
 const stamp = "2026-11-18T02:00:00.000Z";
-type ReviewSnapshot = InventorySnapshot & Required<Pick<InventorySnapshot, "groups" | "quarterlyAudits" | "itemRegistrations" | "labels" | "inspections" | "itemNumbers" | "reorderIntents">>;
-type ReviewCommand = InventoryCatalogCommand | Extract<InventoryCommand, { type: "saveReorderIntent" }>;
+type ReviewSnapshot = InventorySnapshot & Required<Pick<InventorySnapshot, "groups" | "quarterlyAudits" | "itemRegistrations" | "labels" | "inspections" | "itemNumbers" | "reorderIntents" | "purposeGroups" | "itemPurposes">>;
+type ReviewCommand = InventoryCatalogCommand | Extract<InventoryCommand, { type: "saveReorderIntent" | "createPurposeGroup" | "assignItemPurpose" | "formalizeQuickItem" }>;
 export function reviewStock(state: InventorySnapshot, itemId: string): number {
   return state.operations.purchases.flatMap(row => row.data.lines).filter(row => row.itemId === itemId).reduce((n, row) => n + row.quantity, 0)
     + state.operations.movements.filter(row => row.data.itemId === itemId).reduce((n, row) => n + (row.data.kind === "issue" ? -row.data.quantity : row.data.quantity), 0);
@@ -30,6 +30,7 @@ function initial(projectId: string): ReviewSnapshot {
     operations: { contractVersion: "operations-ledger-1", projectId, role: "operator", programs: [], learners: [], enrollments: [], items, purchases: [purchase], movements: [] },
     itemMetadata: items.map((item, i) => ({ itemId: item.id, category: i < 2 ? "교육 > 수업 > 소모품" : "행정 > 공통 > 비품" })), recipients: [],
     transactions: [{ entity: "purchase", record: clone(purchase), voided: false, priceKnown: [true, true] }], events: [], labels: [], inspections: [],
+    purposeGroups: [], itemPurposes: [],
     groups: [{ id: "87000000-0000-4000-8000-000000000001", kind: "location", value: "합성 새 선반", revision: 1 }], quarterlyAudits: [],
     itemRegistrations: items.map((item, i) => ({ itemId: item.id, registeredAt: i === 2 ? null : "2026-11-17T16:20:00.000Z" })),
     itemNumbers: items.map((item, i) => ({ itemId: item.id, serial: 41 + i, productCode: `2611${String(41 + i).padStart(4, "0")}` })), reorderIntents: [] };
@@ -80,9 +81,11 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
       expect(body.p_include_catalog).toBe(true); reads.push(projectId);
       return ok(route, { ...clone(state), actorId, permissions: { ...state.permissions, write: writable } });
     }
-    expect(path).toMatch(/\/portal_inventory_(field_)?command_v1$/);
     const command = body.p_command as ReviewCommand;
-    expect(["createGroup", "renameGroup", "moveCategoryGroup", "moveItems", "quarterAudit", "saveReorderIntent"]).toContain(command.type);
+    const purposeCommands = ["createPurposeGroup", "assignItemPurpose", "formalizeQuickItem"];
+    if (purposeCommands.includes(command.type)) expect(path).toBe("/rest/v1/rpc/portal_inventory_purpose_command_v1");
+    else expect(path).toMatch(/\/portal_inventory_(field_)?command_v1$/);
+    expect(["createGroup", "renameGroup", "moveCategoryGroup", "moveItems", "quarterAudit", "saveReorderIntent", ...purposeCommands]).toContain(command.type);
     attempts.push(clone(command));
     if (!writable) return error(route);
     const key = `${actorId}:${projectId}:${body.p_request_id}`, payload = JSON.stringify(command), old = receipts.get(key);
@@ -103,6 +106,28 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
       }
       const intent = { itemId: command.id, status: command.status, note: command.note, actorId, at: stamp, revision: command.expectedRevision + 1 };
       state.reorderIntents = [...state.reorderIntents.filter(row => row.itemId !== command.id), intent]; receipt.revision = intent.revision;
+    } else if (command.type === "createPurposeGroup") {
+      expect(state.purposeGroups.some(group => group.name === command.name)).toBe(false);
+      state.purposeGroups.push({ id: command.id, name: command.name });
+      receipt.revision = state.revision + 1;
+    } else if (command.type === "assignItemPurpose") {
+      expect(command.purposeId === null || state.purposeGroups.some(group => group.id === command.purposeId)).toBe(true);
+      for (const itemId of command.itemIds) {
+        expect(state.operations.items.some(item => item.id === itemId)).toBe(true);
+        const previous = state.itemPurposes.find(row => row.itemId === itemId);
+        if (previous && command.purposeId === null && !previous.quickPurchaseId) {
+          state.itemPurposes = state.itemPurposes.filter(row => row !== previous);
+        } else if (previous) previous.purposeId = command.purposeId;
+        else if (command.purposeId !== null) state.itemPurposes.push({ itemId, purposeId: command.purposeId, quickPurchaseId: null, formalizedAt: null });
+      }
+      receipt.entity = "bulkMove";
+      receipt.revision = state.revision + 1;
+    } else if (command.type === "formalizeQuickItem") {
+      const row = state.itemPurposes.find(row => row.itemId === command.id);
+      if (!row?.quickPurchaseId || row.formalizedAt) return error(route, "40001", 409);
+      row.formalizedAt = stamp;
+      receipt.entity = "item";
+      receipt.revision = state.revision + 1;
     } else if (command.type === "createGroup") {
       expect(state.groups.some(row => row.kind === command.kind && row.value === command.value)).toBe(false);
       state.groups.push({ id: command.id, kind: command.kind, value: command.value, revision: 1 });
