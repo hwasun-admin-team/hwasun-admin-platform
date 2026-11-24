@@ -403,27 +403,6 @@
   gap: 0.7rem;
   margin: 1rem 0;
 }
-.ip-workspace .ip-check-card {
-  display: flex !important;
-  flex-direction: row !important;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 0.6rem;
-  border: 1px solid #c7dbd2;
-  border-radius: 8px;
-  padding: 0.8rem;
-  margin: 0;
-  line-height: 1.5;
-  font-size: 0.85rem;
-}
-.ip-workspace .ip-check-card input {
-  flex: 0 0 20px !important;
-  width: 20px !important;
-  min-width: 20px !important;
-  min-height: 20px !important;
-  height: 20px;
-  margin: 0.15rem 0 0;
-}
 .ip-output-actions {
   display: flex;
   gap: 0.5rem;

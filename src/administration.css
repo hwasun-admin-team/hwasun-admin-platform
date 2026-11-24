@@ -740,3 +740,105 @@
 .admin-personal-leave dt,.admin-personal-leave-status { font-size:12px; color:var(--admin-muted); }
 .admin-personal-leave dd { margin:0; font-size:14px; font-weight:750; }
 .admin-personal-leave-status { margin:4px 10px 7px; }
+
+/* Native checkboxes remain label-, keyboard-, form- and screen reader-operable. */
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-check-action,
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .65rem;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 46px;
+  max-width: 100%;
+  margin: 0;
+  padding: .6rem .85rem;
+  border: 1px solid #798e88;
+  border-radius: 8px;
+  background: var(--admin-paper, #fff);
+  color: var(--admin-ink, #193b46);
+  text-align: start;
+  font-size: .9rem;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-check-action > input[type=checkbox],
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action > input[type=checkbox] {
+  flex: none;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--admin-teal, #256b65);
+  cursor: inherit;
+}
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-check-action > input[type=checkbox] { appearance: auto; }
+:is(.admin-app, .smart-inventory, .ip-workspace) :is(.admin-check-action, .admin-switch-action):has(> input:checked) {
+  border-color: var(--admin-teal, #256b65);
+  background: var(--admin-teal-soft, #e8f2ef);
+}
+@media (hover: hover) {
+  :is(.admin-app, .smart-inventory, .ip-workspace) :is(.admin-check-action, .admin-switch-action):hover:has(> input:enabled) {
+    border-color: var(--admin-teal, #256b65);
+    background: #f1f7f5;
+  }
+}
+:is(.admin-app, .smart-inventory, .ip-workspace) :is(.admin-check-action, .admin-switch-action):has(> input:focus-visible) {
+  outline: 3px solid var(--admin-blue, #356794);
+  outline-offset: 2px;
+}
+:is(.admin-check-action, .admin-switch-action):has(> input:focus-visible) > input:focus-visible {
+  /* Move the shell's keyboard focus ring to the whole clickable label. */
+  outline: none;
+  box-shadow: none !important;
+}
+:is(.admin-app, .smart-inventory, .ip-workspace) :is(.admin-check-action, .admin-switch-action):has(> input:disabled) {
+  border-color: var(--admin-line, #dfe6e3);
+  background: var(--admin-bg, #f4f6f5);
+  color: #536761;
+  cursor: default;
+}
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action > strong {
+  margin-inline-start: auto;
+  color: #47635c;
+  font-size: .8rem;
+  font-weight: 600;
+}
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action > input[type=checkbox] {
+  position: relative;
+  appearance: none;
+  width: 38px;
+  height: 24px;
+  border: 1px solid #657d76;
+  border-radius: 20px;
+  background: #657d76;
+}
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action > input::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 150ms ease-out;
+}
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action > input[type=checkbox]:checked {
+  border-color: var(--admin-teal, #256b65);
+  background: var(--admin-teal, #256b65);
+}
+:is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action > input:checked::before { transform: translateX(14px); }
+@media (prefers-reduced-motion: reduce) {
+  :is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action > input::before { transition: none; }
+}
+@media (forced-colors: active) {
+  :is(.admin-app, .smart-inventory, .ip-workspace) :is(.admin-check-action, .admin-switch-action):has(> input:focus-visible) { outline-color: Highlight; }
+  :is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action > input[type=checkbox] { appearance: auto; width: 20px; height: 20px; }
+  :is(.admin-app, .smart-inventory, .ip-workspace) label.admin-switch-action > input::before { content: none; }
+}
