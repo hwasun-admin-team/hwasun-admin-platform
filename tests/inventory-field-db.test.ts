@@ -136,6 +136,17 @@ beforeAll(async()=>{
   await db.exec("set role ops_fixture_migrator");
   await db.exec(readFileSync("supabase/migrations/20261124005639_inventory_quick_receive_names.sql","utf8"));
   await db.exec("reset role");
+  prePurposeRegular = (await receive()).itemId;
+  const previousRestock = quick(["PURPOSE-EXISTING"]);
+  await field({...previousRestock, lines:[{...previousRestock.lines[0], itemId:prePurposeRegular, item:null, expectedItemRevision:1}]});
+  await db.exec("set role ops_fixture_migrator");
+  const purposeMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_item_purposes.sql"));
+  expect(purposeMigration).toHaveLength(1);
+  await db.exec(readFileSync("supabase/migrations/" + purposeMigration[0],"utf8"));
+  const rosterMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_dispatch_roster.sql"));
+  expect(rosterMigration).toHaveLength(1);
+  await db.exec(readFileSync("supabase/migrations/" + rosterMigration[0], "utf8"));
+  await db.exec("reset role");
 },90000);
 afterAll(async()=>{await db?.close();});
 
@@ -153,6 +164,7 @@ const labelCommand=(itemId:string,value:string|null=null,kind="qr",options:{id?:
 const quick=(codes:string[],options:{itemIds?:string[];quantity?:number}={})=>({type:"quickReceive",id:randomUUID(),date:"2026-11-13",notes:"Synthetic quick intake",lines:codes.map((code,i)=>({itemId:options.itemIds?.[i]??randomUUID(),expectedItemRevision:0,item:item({name:`Synthetic ${i}`,spec:""}),category:"기타",quantity:options.quantity??1,unitPrice:null,code,kind:"barcode"}))});
 const legacyQuick = quick(["QUICK-V62"]), legacyRequest = randomUUID();
 let legacyReceipt: InventoryReceipt;
+let prePurposeRegular: string;
 async function expiryWrite(value: unknown, id: string=randomUUID(), user=owner, pid=project) {
   const result = await actor<{result: InventoryReceipt}>(user,
     "select public.portal_inventory_expiry_command_v1($1,$2,$3,$4) result", [pid,user,id,JSON.stringify(value)]);
@@ -749,6 +761,37 @@ it("binds scan presence to an active project label; keeps annual, interim and ma
   expect(await stock(itemId)).toBe(4);
 });
 
+it("dispatches once to an active roster recipient without issuing a QR and rechecks access on replay", async () => {
+  const { itemId } = await receive(3);
+  const recipientId = randomUUID(), foreignId = randomUUID(), request = randomUUID();
+  await baseSave("learner", recipientId, learner());
+  await actor(owner, "select public.portal_operations_command($1,$2,$3,$4)", [other,owner,randomUUID(),
+    JSON.stringify({ type: "save", entity: "learner", id: foreignId, expectedRevision: 0, data: learner() })]);
+  const selected = (await read(staff)).recipients.find(row => row.id === recipientId)!;
+  expect(selected.qrToken).toBeNull();
+  const movement = { type: "dispatch", id: randomUUID(), date: "2026-11-24", itemId, expectedItemRevision: 1, recipientId, quantity: 1, reason: "명단에서 선택" };
+  const receipt = await command(movement,staff,request);
+  expect(receipt).toMatchObject({ entity: "movement", id: movement.id, requestId: request });
+  expect((await read(staff)).operations.movements.find(row => row.id === movement.id)?.data.learnerId).toBe(recipientId);
+  expect((await actor<{result:{movementId:string}}>(staff,"select public.portal_inventory_dispatch_lookup_v1($1,$2,$3) result",[project,staff,request])).rows[0].result.movementId).toBe(movement.id);
+  await expect(command({...movement, recipientId:foreignId},staff,request)).rejects.toMatchObject({code:"40001"});
+  await expect(command({...movement, id:randomUUID(), recipientId:foreignId},staff)).rejects.toMatchObject({code:"23514"});
+  await expect(command({...movement, id:randomUUID(), recipientToken:randomUUID()},staff)).rejects.toMatchObject({code:"22023"});
+  await expect(command({...movement, id:randomUUID(), expectedItemRevision:2},staff)).rejects.toMatchObject({code:"40001"});
+  await expect(command({...movement, id:randomUUID(), quantity:4},staff)).rejects.toMatchObject({code:"23514"});
+  await baseSave("learner",recipientId,learner({ institutionNumber:selected.institutionNumber, status:"inactive" }),1);
+  await expect(command({...movement, id:randomUUID()},staff)).rejects.toMatchObject({code:"23514"});
+  expect(await command(movement,staff,request)).toEqual(receipt);
+  await db.query("update public.portal_access_accounts set permissions=jsonb_set(permissions,'{learners,read}','false') where project_id=$1 and user_id=$2",[project,staff]);
+  try {
+    await expect(command(movement,staff,request)).rejects.toMatchObject({code:"42501"});
+  } finally {
+    await db.query("update public.portal_access_accounts set permissions=jsonb_set(permissions,'{learners,read}','true') where project_id=$1 and user_id=$2",[project,staff]);
+  }
+  expect(await stock(itemId)).toBe(2);
+  expect((await db.query("select 1 from public.portal_inventory_recipient_qr where project_id=$1 and learner_id=$2",[project,recipientId])).rows).toHaveLength(0);
+});
+
 it("returns only the caller's scoped dispatch reference and display labels of visible inventory actors", {timeout: 30000}, async () => {
   const {itemId,result:purchaseReceipt}=await receive(8), card=await recipient(), movement=randomUUID(), request=randomUUID();
   const dispatch={type:"dispatch",id:movement,date:"2026-11-13",itemId,expectedItemRevision:1,recipientToken:card.token,quantity:1,reason:"합성 배부"};
@@ -779,4 +822,89 @@ it("returns only the caller's scoped dispatch reference and display labels of vi
   finally { await db.query("update public.portal_access_accounts set status='active' where project_id=$1 and user_id=$2",[project,staff]); }
   const acl=(await db.query<{allowed:boolean}>("select has_function_privilege('anon','public.portal_inventory_dispatch_lookup_v1(uuid,uuid,uuid)','EXECUTE') allowed")).rows[0];
   expect(acl.allowed).toBe(false);
+});
+
+it("separates project purposes from spending categories and formalizes only items first created by quick intake", async () => {
+  type Projection = {
+    revision:number;
+    purposeGroups:{id:string;name:string}[];
+    itemPurposes:{itemId:string;purposeId:string|null;quickPurchaseId:string|null;formalizedAt:string|null}[];
+  };
+  async function projection(user=owner, pid=project) {
+    const records = await actor<{result:Projection}>(user,
+      "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true,true) result", [pid,user]);
+    parseInventoryFieldSnapshot(records.rows[0].result, {projectId:pid,userId:user});
+    return records.rows[0].result;
+  }
+  async function write(value:unknown, user=staff, request:string=randomUUID(), pid=project) {
+    const records = await actor<{result:InventoryReceipt}>(user,
+      "select public.portal_inventory_purpose_command_v1($1,$2,$3,$4) result", [pid,user,request,JSON.stringify(value)]);
+    return records.rows[0].result;
+  }
+  const original = await projection(readonly);
+  expect(original.itemPurposes).toContainEqual({
+    itemId:legacyQuick.lines[0].itemId,purposeId:null,quickPurchaseId:legacyQuick.id,formalizedAt:null,
+  });
+  expect(original.itemPurposes.some(row => row.itemId===prePurposeRegular)).toBe(false);
+  expect(await fieldRead()).not.toHaveProperty("itemPurposes");
+  await expect(projection(outsider)).rejects.toMatchObject({code:"42501"});
+  for(const suffix of ["item_purposes","purpose_groups"]) {
+    await expect(actor(staff, "select * from public.portal_inventory_" + suffix)).rejects.toMatchObject({code:"42501"});
+  }
+  const create = {type:"createPurposeGroup",id:randomUUID(),name:"보석십자수",expectedInventoryRevision:original.revision};
+  const request = randomUUID();
+  await expect(write(create,readonly)).rejects.toMatchObject({code:"42501"});
+  for (const name of ["\t", "교구\u0085목록", " 보석십자수", "기타 (용도 지정 없음)", "a".repeat(81)]) {
+    await expect(write({...create,name})).rejects.toMatchObject({code:"22023"});
+  }
+  const created = await write(create,staff,request);
+  expect(created).toMatchObject({id:create.id,entity:"group",revision:original.revision+1});
+  expect(await write(create,staff,request)).toEqual(created);
+  await expect(write({...create,name:"교구"},staff,request)).rejects.toMatchObject({code:"40001"});
+  const empty = await projection();
+  expect(empty.purposeGroups).toContainEqual({id:create.id,name:"보석십자수"});
+  expect(empty.itemPurposes.some(row => row.purposeId===create.id)).toBe(false);
+  expect((await projection(owner,other)).purposeGroups).toEqual([]);
+  await expect(write({...create,id:randomUUID(),expectedInventoryRevision:empty.revision})).rejects.toMatchObject({code:"40001"});
+
+  const intake = quick(["PURPOSE-NEW-DATED"]);
+  const line = {...intake.lines[0],expiresOn:"2027-03-06"};
+  await expiryWrite({...intake,lines:[line]});
+  const before = await projection();
+  const itemBefore = await codeResolve(line.code);
+  const lotBefore = (await actor<{result:InventorySnapshot}>(owner,
+    "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true) result",[project,owner])).rows[0].result.stockExpiries;
+  expect(before.itemPurposes.filter(row => row.itemId===line.itemId)).toEqual([
+    {itemId:line.itemId,purposeId:null,quickPurchaseId:intake.id,formalizedAt:null},
+  ]);
+  const assign = {type:"assignItemPurpose",id:randomUUID(),purposeId:create.id,itemIds:[line.itemId,prePurposeRegular],expectedInventoryRevision:before.revision};
+  await expect(write({...assign,itemIds:[line.itemId,randomUUID()]})).rejects.toMatchObject({code:"40001"});
+  await expect(write({...assign,itemIds:[line.itemId,line.itemId]})).rejects.toMatchObject({code:"22023"});
+  await expect(write({...assign,purposeId:randomUUID()})).rejects.toMatchObject({code:"40001"});
+  expect(await projection()).toEqual(before);
+  const assigned = await write(assign);
+  const members = await projection();
+  expect(assigned).toMatchObject({entity:"bulkMove",revision:before.revision+1});
+  expect(members.itemPurposes.filter(row=>row.purposeId===create.id).map(row=>row.itemId).sort()).toEqual([...assign.itemIds].sort());
+  expect(members.itemPurposes.find(row=>row.itemId===prePurposeRegular)?.quickPurchaseId).toBeNull();
+  const promote = {type:"formalizeQuickItem",id:line.itemId,expectedInventoryRevision:members.revision};
+  await expect(write({...promote,expectedInventoryRevision:before.revision})).rejects.toMatchObject({code:"40001"});
+  await expect(write({...promote,id:prePurposeRegular})).rejects.toMatchObject({code:"40001"});
+  const promoteRequest=randomUUID(),receipt=await write(promote,staff,promoteRequest);
+  expect(receipt).toMatchObject({id:line.itemId,entity:"item",revision:members.revision+1});
+  expect(await write(promote,staff,promoteRequest)).toEqual(receipt);
+  const next=await projection();
+  const promoted = next.itemPurposes.find(row=>row.itemId===line.itemId)!;
+  expect(promoted).toMatchObject({purposeId:create.id,quickPurchaseId:intake.id,formalizedAt:expect.any(String)});
+  await expect(write({...promote,expectedInventoryRevision:next.revision})).rejects.toMatchObject({code:"40001"});
+  expect(await codeResolve(line.code)).toEqual(itemBefore);
+  const lotAfter=(await actor<{result:InventorySnapshot}>(owner,
+    "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true) result",[project,owner])).rows[0].result.stockExpiries;
+  expect(lotAfter).toEqual(lotBefore);
+  await field({...intake,id:randomUUID(),lines:[{...intake.lines[0],item:null,expectedItemRevision:1}]});
+  expect((await projection()).itemPurposes.find(row=>row.itemId===line.itemId)).toEqual(promoted);
+  await write({...assign,id:randomUUID(),purposeId:null,expectedInventoryRevision:(await projection()).revision});
+  const cleared=await projection();
+  expect(cleared.itemPurposes.find(row=>row.itemId===line.itemId)).toEqual({...promoted,purposeId:null});
+  expect(cleared.itemPurposes.some(row=>row.itemId===prePurposeRegular)).toBe(false);
 });

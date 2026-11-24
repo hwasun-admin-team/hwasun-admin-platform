@@ -66,11 +66,13 @@ const item = () => ({name:"SYNTHETIC_INVENTORY_STOCK",spec:"A4",unit:"개",kind:
 const intake = (id,itemId,quantity=1) => ({type:"receive",id,date:"2026-11-12",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"",notes:"",lines:[{itemId,expectedItemRevision:0,item:item(),category:"사무용품",quantity,unitPrice:null}]});
 const dispatch = (id,itemId,token,quantity=1) => ({type:"dispatch",id,date:"2026-11-12",itemId,expectedItemRevision:1,recipientToken:token,quantity,reason:"SYNTHETIC_DISPATCH"});
 async function currentStock(id){return json(await run(auth()+`select public.portal_inventory_resolve_v1('${project}','${owner}','item','${id}');`)).stock;}
-async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,field=false,queuedField=field,expiry=false,error="23514",equalReceipt=true}={}){
+async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,field=false,queuedField=field,expiry=false,error="23514",equalReceipt=true,commandSQL}={}){
  const marker="INVENTORY_READY_"+randomUUID().replaceAll("-", ""),app="inventory-wait-"+randomUUID();
- const holder=psql(undefined);holder.child.stdin.write("begin;"+auth(owner,app+"-holder")+((expiry?expirySQL:field?fieldSQL:inventorySQL)(commandA,requestA))+`select '${marker}';\n`);
+ const holderSQL=commandSQL??(expiry?expirySQL:field?fieldSQL:inventorySQL);
+ const holder=psql(undefined);holder.child.stdin.write("begin;"+auth(owner,app+"-holder")+holderSQL(commandA,requestA)+`select '${marker}';\n`);
  await ready(holder,marker);
- const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):(expiry?expirySQL:queuedField?fieldSQL:inventorySQL)(commandB,requestB)));
+ const queuedSQL=commandSQL??(expiry?expirySQL:queuedField?fieldSQL:inventorySQL);
+ const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):queuedSQL(commandB,requestB)));
  await waitLock(app,queued);holder.child.stdin.end("commit;\n");
  const [winner,loser]=await Promise.all([holder.done,queued.done]);assert.equal(winner.code,0,winner.error);
  if(error){assert.equal(loser.code,3,loser.output||loser.error);assert.match(loser.error,new RegExp(error));}else{assert.equal(loser.code,0,loser.error);if(equalReceipt)assert.deepEqual(json(winner.output),json(loser.output));}
@@ -135,6 +137,8 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(migration("inventory_dispatch_review"),database,runner);
   await run(migration("inventory_project_read_plans"),database,runner);
   await run(migration("inventory_quick_receive_names"),database,runner);
+  await run(migration("inventory_item_purposes"),database,runner);
+  await run(migration("inventory_dispatch_roster"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -150,6 +154,14 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   const itemId=randomUUID(),purchaseId=randomUUID();await execute(intake(purchaseId,itemId));
   const issueId=randomUUID();await race(dispatch(issueId,itemId,token),dispatch(randomUUID(),itemId,token));assert.equal(await currentStock(itemId),0);
   assert.equal(await run(`select count(*) from public.portal_operations_records where project_id='${project}' and entity='movement' and data->>'itemId'='${itemId}'`),"1");
+
+  // A roster selection and a QR scan share the same balance check and project lock.
+  const mixedItem = randomUUID();
+  await execute(intake(randomUUID(),mixedItem));
+  const rosterDispatch = {type:"dispatch",id:randomUUID(),date:"2026-11-12",itemId:mixedItem,
+    expectedItemRevision:1,recipientId:learner,quantity:1,reason:"SYNTHETIC_ROSTER"};
+  await race(rosterDispatch,dispatch(randomUUID(),mixedItem,token));
+  assert.equal(await currentStock(mixedItem),0);
 
   // Same request arriving on another connection returns the original receipt,
   // including unknown price metadata, without writing another intake or audit.
@@ -198,7 +210,12 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await race(quickA,quickB,{field:true,error:"40001"});assert.equal(await currentStock(quickItemA),1);
   assert.equal(await run(`select count(*) from public.portal_operations_records where project_id='${project}' and entity='item' and id='${quickItemB}'`),"0");
   assert.equal(await run(`select count(*) from public.portal_inventory_label_codes where project_id='${project}' and value='000SYNTHETIC_QUICK_RACE'`),"1");
-  for(const table of ["labels","label_codes","inspections","field_audit","groups","quarterly_audits","catalog_audit","item_numbers","reorder_intents"])await rejects(auth()+`select * from public.portal_inventory_${table};`,"42501");
+  for(const table of ["labels","label_codes","inspections","field_audit","groups","quarterly_audits","catalog_audit","item_numbers","reorder_intents","purpose_groups","item_purposes"])await rejects(auth()+`select * from public.portal_inventory_${table};`,"42501");
+  const formalize = {type:"formalizeQuickItem",id:quickItemA,expectedInventoryRevision:(await snapshot()).revision};
+  const purposeSQL = (value,request) => rpc("portal_inventory_purpose_command_v1",value,request);
+  await race(formalize,formalize,{commandSQL:purposeSQL,error:"40001"});
+  const origin = await run(`select quick_purchase_id::text from public.portal_inventory_item_purposes where project_id='${project}' and item_id='${quickItemA}' and formalized_at is not null;`);
+  assert.equal(origin,quickA.id);
 
   // A real dispatch wins while a quarterly count waits. The stale count must
   // neither restore the dispatched unit nor record a completed inspection.

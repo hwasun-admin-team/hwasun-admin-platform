@@ -23,10 +23,12 @@ export function sortGroups<T>(groups: Map<string, T>) {
   return [...groups].sort(([a], [b]) => Number(!a) - Number(!b) || collator.compare(a, b));
 }
 
-export function stockSearchText({ item: { data }, displayName, serial, productCode, category }: StockItem) {
+export const unassignedPurposeLabel = "기타(용도지정없음)";
+
+export function stockSearchText({ item: { data }, displayName, serial, productCode, category, purposeName }: StockItem) {
   return [displayName, data.name, serial, productCode, data.spec, data.location.trim() || "기타 위치",
     category.gwan || "관 미지정", category.hang || "항 미지정", category.mok || "목 미지정",
-    categoryForSave(category) || "미분류"].join(" ").toLocaleLowerCase("ko-KR");
+    categoryForSave(category) || "미분류", purposeName || unassignedPurposeLabel].join(" ").toLocaleLowerCase("ko-KR");
 }
 
 export function stockSearchWords(query: string) {
@@ -112,4 +114,18 @@ export function stockCategoryDestinations(items: StockItem[], saved: string[]): 
     }
   }
   return destinations;
+}
+
+export function stockPurposeGroups(items: StockItem[], directory: { id: string; name: string }[], showEmpty: boolean, query: string) {
+  const members = new Map<string, StockItem[]>();
+  for (const row of items) {
+    const id = row.purposeId ?? "";
+    const group = members.get(id);
+    if (group) group.push(row);
+    else members.set(id, [row]);
+  }
+  const groups = [...directory].sort((a, b) => collator.compare(a.name, b.name));
+  return [{ id: "", name: unassignedPurposeLabel }, ...groups]
+    .map((group): [string, { name: string; items: StockItem[] }] => [group.id, { name: group.name, items: members.get(group.id) ?? [] }])
+    .filter(([, group]) => group.items.length > 0 || showEmpty && searchMatches(group.name, query));
 }

@@ -77,3 +77,35 @@
   }
   .smart-inventory .si-dispatch .si-camera { aspect-ratio: 4 / 3; }
 }
+
+.smart-inventory .si-quantity-step .si-roster-option { width: 100%; margin-top: .45rem; }
+.smart-inventory .si-roster,
+.smart-inventory .si-roster-review { display: grid; gap: .85rem; }
+.smart-inventory .si-roster .si-scan-mini { margin: 0; }
+.smart-inventory .si-roster input[type=search] { font-size: 1rem; }
+.smart-inventory .si-roster-picker { min-width: 0; padding: 0; border: 0; }
+.smart-inventory .si-roster-picker legend { font-weight: 700; }
+.smart-inventory .si-roster-picker > span { font-size: .875rem; color: var(--si-muted); }
+.smart-inventory .si-roster-options {
+  display: grid; max-height: min(44dvh, 21rem); overflow: auto;
+  margin-top: .5rem; border: 1px solid var(--si-line); border-radius: .55rem;
+}
+.smart-inventory .si-roster-options > label {
+  display: flex; align-items: center; gap: .7rem; padding: .6rem .8rem;
+  min-height: 3rem; cursor: pointer; border-bottom: 1px solid var(--si-line);
+}
+.smart-inventory .si-roster-options > label:last-child { border-bottom: 0; }
+.smart-inventory .si-roster-options > label:has(:checked) { background: var(--si-soft, #eaf4ef); }
+.smart-inventory .si-roster-options input[type=radio] {
+  width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; flex: none; accent-color: var(--si-primary, #126553);
+}
+.smart-inventory .si-roster-options span { display: grid; }
+.smart-inventory .si-roster-options small,
+.smart-inventory .si-roster-review small { display: block; color: var(--si-muted); overflow-wrap: anywhere; }
+.smart-inventory .si-roster-review dl { margin: 0; }
+.smart-inventory .si-roster-review dl > div {
+  display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .5rem;
+  padding: .75rem 0; border-bottom: 1px solid var(--si-line);
+}
+.smart-inventory .si-roster-review dt { color: var(--si-muted); }
+.smart-inventory .si-roster-review dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }

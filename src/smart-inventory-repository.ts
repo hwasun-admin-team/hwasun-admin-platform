@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsUUID } from "./operations-model";
-import { InventoryValidationError, parseInventoryCodeResolve, parseInventoryCommand, parseInventoryFieldSnapshot, parseInventoryReceipt, parseInventoryResolve, usesStockExpiries } from "./smart-inventory-model";
+import { InventoryValidationError, isPurposeCommand, parseInventoryCodeResolve, parseInventoryCommand, parseInventoryFieldSnapshot, parseInventoryReceipt, parseInventoryResolve, usesStockExpiries } from "./smart-inventory-model";
 import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
 import type { InventoryCodeResolve } from "./inventory-field-types";
 import type { InventoryCommand, InventoryReceipt, InventoryRepository, InventoryResolve, InventoryScope, InventorySnapshot } from "./smart-inventory-types";
@@ -14,6 +14,10 @@ const same = (left: InventoryScope | null, right: InventoryScope) => !!left && l
 
 // Match the SQLSTATE and the complete server message. Other backend details stay private.
 const inventoryErrors = new Map<string, string>([
+  ["40001:inventory purpose identity conflict", "이미 등록된 용도인지 확인하고 다른 이름을 입력하세요."],
+  ["40001:inventory purpose selection changed", "선택한 용도 또는 물품 상태가 변경됐습니다. 목록을 새로고침하고 다시 선택하세요."],
+  ["40001:inventory quick item unavailable", "간단 등록 상태가 변경됐습니다. 목록을 새로고침하고 정식 등록 여부를 확인하세요."],
+  ["23514:inventory roster recipient unavailable", "수령인 명단이 변경됐습니다. 원장을 새로고침하고 현재 명단에서 수령인을 다시 선택하세요."],
   ["23514:correction item unavailable", "정정할 물품이 보관 처리되었거나 이 원장에 없습니다. 사용 중인 물품을 선택하세요."],
   ["22023:inventory correction has no changes", "기존 전표와 변경 내용이 같습니다. 물품·수량·단가 또는 수령인을 확인하세요."],
   ["23514:invalid stock or loan balance", "변경 후 재고가 음수가 되거나 해당 수령인의 대여·반납 수량이 맞지 않습니다. 연결된 입출고 기록을 확인하세요."],
@@ -102,6 +106,10 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     catch { this.current(context, mutation); this.remoteError(null, mutation); }
     this.current(context, mutation);
     if (name === "portal_inventory_field_read_v1" && extra.p_include_catalog === true && result.error?.code === "PGRST202") {
+      if (extra.p_include_item_purposes) {
+        const { p_include_item_purposes: _, ...priorProjection } = extra;
+        return this.rpc(context, name, priorProjection);
+      }
       if (extra.p_include_actor_labels) {
         const { p_include_actor_labels: _, ...priorProjection } = extra;
         return this.rpc(context, name, priorProjection);
@@ -117,7 +125,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   }
   async read(input: InventoryScope): Promise<InventorySnapshot> {
     const context = await this.context({ ...input });
-    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true });
+    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true });
     try { return parseInventoryFieldSnapshot(result, context); }
     catch { throw new InventoryCloudError("unavailable", "공동 재고 원장의 응답을 확인하지 못했습니다. 다시 조회하세요."); }
   }
@@ -148,7 +156,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     // The command is cloned and normalized before the first authentication await.
     const context = await this.context({ ...input });
     const field = "expectedInventoryRevision" in command || ["inspect", "saveLabel", "revokeLabel", "quickReceive", "saveReorderIntent"].includes(command.type);
-    const rpcName = usesStockExpiries(command) ? "portal_inventory_expiry_command_v1" : field ? "portal_inventory_field_command_v1" : "portal_inventory_command_v1";
+    const rpcName = isPurposeCommand(command) ? "portal_inventory_purpose_command_v1" : usesStockExpiries(command) ? "portal_inventory_expiry_command_v1" : field ? "portal_inventory_field_command_v1" : "portal_inventory_command_v1";
     const result = await this.rpc(context, rpcName, { p_request_id: request, p_command: command }, true);
     try { return parseInventoryReceipt(result, context, request, command); }
     catch { throw new InventoryCloudError("indeterminate", "저장 응답과 원래 요청의 연결을 확인하지 못했습니다. 같은 요청으로 다시 확인하세요.", true); }
