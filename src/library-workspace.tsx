@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { LibraryApi, LibraryBook, LibraryCommand, LibraryList, LibraryStatus } from "./library-api";
 import { LibraryScanner, downloadLibraryLabels, physicalBarcodeError } from "./library-field";
 import { LibraryCirculation } from "./library-circulation";
@@ -7,7 +7,7 @@ import { LibraryLabelPreview } from "./library-label-preview";
 import { useLibraryTitleDictation } from "./library-title-dictation";
 import "./library-workspace.css";
 
-type WorkspaceProps = { api: LibraryApi; projectId: string; canWrite: boolean; canBorrow: boolean };
+type WorkspaceProps = { api: LibraryApi; projectId: string; canWrite: boolean; canDelete: boolean; canBorrow: boolean };
 type Stage = "ledger" | "labels" | "circulation";
 type Target = { book: LibraryBook | null; edit?: boolean };
 const pageSize = 20;
@@ -61,11 +61,69 @@ function BookDialog({ title, children, close, busy, dirty }: {
   </dialog>;
 }
 
-function BookEditor({ api, book, canWrite, edit = false, onClose, onSaved }: {
-  api: LibraryApi; book: LibraryBook | null; canWrite: boolean; edit?: boolean; onClose: (stale: boolean) => void; onSaved: (message: string) => void;
+function DeleteBookDialog({ api, book, onCancel, onReload, onDeleted }: {
+  api: LibraryApi; book: LibraryBook; onCancel: () => void; onReload: () => void; onDeleted: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  const [requestId] = useState(() => crypto.randomUUID());
+  const [phase, setPhase] = useState<"confirm" | "saving" | "retry" | "reload">("confirm");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    mounted.current = true;
+    const element = dialog.current;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    element?.showModal();
+    cancelButton.current?.focus();
+    return () => {
+      mounted.current = false;
+      element?.close();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, []);
+  function dismiss() {
+    if (pending.current) return;
+    if (phase === "confirm") onCancel();
+    else onReload();
+  }
+  async function remove() {
+    if (pending.current || phase === "reload") return;
+    pending.current = true; setPhase("saving"); setError("");
+    try {
+      const result = await api.command({ op: "delete", id: book.id, revision: book.revision }, requestId);
+      if (result.id !== book.id) throw new Error("삭제 결과를 확인하지 못했습니다. 같은 요청으로 다시 시도해 주세요.");
+      if (mounted.current) onDeleted();
+    } catch (reason) {
+      if (!mounted.current) return;
+      const code = reason && typeof reason === "object" && "code" in reason ? reason.code : undefined;
+      setPhase(code === "conflict" || code === "invalid" || code === "access" ? "reload" : "retry");
+      setError(messageOf(reason));
+    } finally { pending.current = false; }
+  }
+  return <dialog ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby="lb-delete-title" aria-describedby="lb-delete-book lb-delete-prompt"
+    className="lb-dialog lb-delete-dialog" onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}>
+    <h3 id="lb-delete-title">도서 삭제 확인</h3>
+    <p id="lb-delete-book"><strong>연번 {book.serial} · {book.title}</strong></p>
+    <p id="lb-delete-prompt">이 책을 도서대장에서 삭제할까요? 삭제하면 이 책의 QR로 대출할 수 없습니다.</p>
+    {error && <p role="alert" className="lb-error">{error}</p>}
+    <div className="lb-form-actions">
+      <button ref={cancelButton} type="button" disabled={phase === "saving"} onClick={dismiss}>{phase === "retry" || phase === "reload" ? "X 목록에서 확인" : "X 삭제 취소"}</button>
+      <button type="button" className="lb-danger" disabled={phase === "saving" || phase === "reload"} onClick={() => void remove()}>
+        {phase === "saving" ? "삭제 중…" : phase === "retry" ? "O 삭제 재시도" : "O 삭제 확정"}
+      </button>
+    </div>
+  </dialog>;
+}
+
+function BookEditor({ api, book, canWrite, canDelete, edit = false, onClose, onSaved, onDeleted }: {
+  api: LibraryApi; book: LibraryBook | null; canWrite: boolean; canDelete: boolean; edit?: boolean;
+  onClose: (stale: boolean) => void; onSaved: (message: string) => void; onDeleted: (book: LibraryBook) => void;
 }) {
   const [editing, setEditing] = useState(edit);
   const [undo, setUndo] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [title, setTitle] = useState(book?.title ?? "");
   const voice = useLibraryTitleDictation(setTitle);
   const [author, setAuthor] = useState(book?.author ?? "");
@@ -175,11 +233,17 @@ function BookEditor({ api, book, canWrite, edit = false, onClose, onSaved }: {
           <label><input type="checkbox" checked={allowShared} onChange={e => setAllowShared(e.target.checked)} disabled={saving} />같은 바코드를 사용하는 다른 실물 도서임을 확인했습니다.</label>
         </div>}
         {error && <p role="alert" className="lb-error">{error}</p>}
-        <div className="lb-form-actions"><button className="lb-primary" disabled={saving || stale || voice.listening || !title.trim() || (!editing && (check !== "ready" || (shared.total > 0 && !allowShared)))}>
+        <div className="lb-form-actions">
+          {editing && canDelete && book?.manuallyAdded && <button type="button" className="lb-delete-trigger"
+            disabled={saving || stale || book.loaned} aria-describedby={book.loaned ? "lb-delete-reason" : undefined} onClick={() => setConfirmDelete(true)}>도서 삭제</button>}
+          <button className="lb-primary" disabled={saving || stale || voice.listening || !title.trim() || (!editing && (check !== "ready" || (shared.total > 0 && !allowShared)))}>
           {saving ? "저장 중…" : editing ? "변경 저장" : "도서 등록"}
         </button></div>
+        {editing && canDelete && book?.manuallyAdded && book.loaned && <p id="lb-delete-reason">대출 중인 책은 반납한 뒤 삭제할 수 있습니다.</p>}
       </form>
     </div>}
+    {confirmDelete && canDelete && book?.manuallyAdded && !book.loaned &&
+      <DeleteBookDialog api={api} book={book} onCancel={() => setConfirmDelete(false)} onReload={() => onClose(true)} onDeleted={() => onDeleted(book)} />}
   </BookDialog>;
 }
 
@@ -293,8 +357,30 @@ function ShelfCheck({ api, first, onClose, onEdit }: {
   </BookDialog>;
 }
 
-function Catalog({ api, projectId, canWrite, labels, refresh, onRefresh }: {
-  api: LibraryApi; projectId: string; canWrite: boolean; labels: boolean; refresh: number; onRefresh: () => void;
+type PageControl = "previous" | "current" | "next";
+
+function BookPages({ page, total, navRef, onChange }: {
+  page: number; total: number; navRef: RefObject<HTMLElement | null>; onChange: (page: number, focus: PageControl | null) => void;
+}) {
+  function change(target: number, control: PageControl, click: React.MouseEvent) {
+    if (target !== page) onChange(target, click.detail === 0 ? control : null);
+  }
+  const count = Math.min(5, total);
+  const first = Math.max(1, Math.min(page - 2, total - count + 1));
+  const numbers = Array.from({ length: count }, (_, index) => first + index);
+  return <nav className="lb-pages" aria-label="도서 목록 페이지" ref={navRef}>
+    <span className="lb-page-count">{page} / {total}쪽</span>
+    <div className="lb-page-controls">
+      <button type="button" data-page-control="previous" disabled={page === 1} onClick={e => change(page - 1, "previous", e)}>이전</button>
+      {numbers.map(number => <button key={number} type="button" aria-label={`${number}쪽`}
+        aria-current={number === page ? "page" : undefined} onClick={e => change(number, "current", e)}>{number}</button>)}
+      <button type="button" data-page-control="next" disabled={page === total} onClick={e => change(page + 1, "next", e)}>다음</button>
+    </div>
+  </nav>;
+}
+
+function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefresh }: {
+  api: LibraryApi; projectId: string; canWrite: boolean; canDelete: boolean; labels: boolean; refresh: number; onRefresh: () => void;
 }) {
   const [status, setStatus] = useState<LibraryStatus>(labels ? "verified" : "all");
   const [sort, setSort] = useState<"serial" | "status">("serial");
@@ -306,6 +392,19 @@ function Catalog({ api, projectId, canWrite, labels, refresh, onRefresh }: {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [target, setTarget] = useState<Target | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusAfterDeletion = useRef(false);
+  const pager = useRef<HTMLElement>(null);
+  const pageFocus = useRef<PageControl | null>(null);
+  useEffect(() => {
+    const control = pageFocus.current;
+    if ((!list && !error) || !control) return;
+    pageFocus.current = null;
+    if (document.activeElement !== document.body && !pager.current?.contains(document.activeElement)) return;
+    const requested = pager.current?.querySelector<HTMLButtonElement>(`[data-page-control="${control}"]:enabled`);
+    const current = pager.current?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+    (requested ?? current ?? heading.current)?.focus();
+  }, [list, error]);
   const [selected, setSelected] = useState<Map<string,LibraryBook>>(new Map());
   const [printing, setPrinting] = useState(false);
   const printRequest = useRef<AbortController | null>(null);
@@ -321,6 +420,11 @@ function Catalog({ api, projectId, canWrite, labels, refresh, onRefresh }: {
     }).catch(e => { if (current) setError(messageOf(e)); });
     return () => { current = false; };
   }, [api,search,status,offset,sort,needsInfo,refresh]);
+  useEffect(() => {
+    if (!focusAfterDeletion.current || target || (!list && !error)) return;
+    focusAfterDeletion.current = false;
+    heading.current?.focus({ preventScroll: true });
+  }, [target, list, error]);
 
   function changeSelected(books: LibraryBook[], checked: boolean) {
     const updated = new Map(selected);
@@ -359,7 +463,7 @@ function Catalog({ api, projectId, canWrite, labels, refresh, onRefresh }: {
     e.preventDefault(); setSearch(input.trim()); setOffset(0);
   }
   return <section className="lb-catalog" aria-label={labels ? "도서 QR 라벨" : "도서대장"}>
-    <div className="lb-section-head"><div><h2>{labels ? "도서 QR 라벨" : "도서대장"}</h2>
+    <div className="lb-section-head"><div><h2 ref={heading} tabIndex={-1}>{labels ? "도서 QR 라벨" : "도서대장"}</h2>
       <p>{labels ? "실물을 확인한 책을 선택해 개별 QR을 출력하세요." : "연번이나 도서명으로 책을 찾고, 실물 바코드를 연결하세요."}</p>
     </div>{!labels && canWrite && <button type="button" className="lb-primary" onClick={() => setTarget({book:null})}>새 도서 간단 등록</button>}</div>
     {!labels && <div className="lb-filters" role="group" aria-label="도서 상태">{filters.map(([value,label]) =>
@@ -398,21 +502,24 @@ function Catalog({ api, projectId, canWrite, labels, refresh, onRefresh }: {
             <input type="checkbox" aria-label={`연번 ${book.serial} ${book.title} 라벨 선택`} checked={selected.has(book.id)} disabled={!book.verified || printing} onChange={e => changeSelected([book],e.target.checked)} />{text}
           </label> : <button type="button" className="lb-book-row" aria-label={`연번 ${book.serial} ${book.title}`} aria-description={book.quick ? "간단 등록, 정보 추가 필요" : undefined} onClick={() => setTarget({ book })}>{text}</button>}</li>;
         })}</ul>}
-      {list.total > pageSize && <nav className="lb-pages" aria-label="도서 목록 페이지">
-        <button type="button" disabled={!offset} onClick={() => setOffset(Math.max(0,offset-pageSize))}>이전</button>
-        <span>{Math.floor(offset/pageSize)+1} / {Math.ceil(list.total/pageSize)}쪽</span>
-        <button type="button" disabled={offset+pageSize >= list.total} onClick={() => setOffset(offset+pageSize)}>다음</button>
-      </nav>}
+      {list.total > pageSize && <BookPages page={Math.floor(offset / pageSize) + 1} total={Math.ceil(list.total / pageSize)} navRef={pager}
+        onChange={(page, focus) => { pageFocus.current = focus; setOffset((page - 1) * pageSize); }} />}
     </div>}
     {target && (canWrite && target.book && !target.book.verified && !target.edit ?
       <ShelfCheck api={api} first={target.book} onEdit={book => setTarget({ book, edit: true })} onClose={() => { setTarget(null); onRefresh(); }} /> :
-      <BookEditor key={(target.book?.id ?? "new") + canWrite} api={api} book={target.book} canWrite={canWrite} edit={target.edit}
+      <BookEditor key={(target.book?.id ?? "new") + canWrite} api={api} book={target.book} canWrite={canWrite} canDelete={canDelete} edit={target.edit}
         onClose={stale => { setTarget(null); if (stale || target.edit) onRefresh(); }}
+        onDeleted={book => {
+          focusAfterDeletion.current = true;
+          setTarget(null);
+          setFeedback(`연번 ${book.serial} ‘${book.title}’을 도서대장에서 삭제했습니다.`);
+          onRefresh();
+        }}
         onSaved={message => {setTarget(null); setFeedback(message); onRefresh();}} />)}
   </section>;
 }
 
-function LibrarySession({ api, canWrite, canBorrow, projectId }: WorkspaceProps) {
+function LibrarySession({ api, canWrite, canDelete, canBorrow, projectId }: WorkspaceProps) {
   const [stage, setStage] = useState<Stage>("ledger");
   const [preview, setPreview] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -425,7 +532,7 @@ function LibrarySession({ api, canWrite, canBorrow, projectId }: WorkspaceProps)
       <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>양식 미리보기</button>
     </div>}
     {stage === "circulation" ? <LibraryCirculation api={api} projectId={projectId} canWrite={canWrite} canBorrow={canBorrow} onChange={reload} /> :
-      <div hidden={stage === "labels" && preview}><Catalog key={stage} api={api} projectId={projectId} canWrite={canWrite} labels={stage === "labels"} refresh={refresh} onRefresh={reload} /></div>}
+      <div hidden={stage === "labels" && preview}><Catalog key={stage} api={api} projectId={projectId} canWrite={canWrite} canDelete={canDelete} labels={stage === "labels"} refresh={refresh} onRefresh={reload} /></div>}
     {stage === "labels" && preview && <LibraryLabelPreview />}
   </div>;
 }

@@ -481,10 +481,11 @@ function libraryAccess() {
       verifiedDraftScope.user !== authUserId || verifiedDraftScope.project !== cloud.projectId ||
       isTeacherAccount() || !permissions?.inventory.read || !canOpenPage(libraryPage) || !withinBusinessScope(libraryPage)) return null;
   const canWrite = permissions.inventory.write;
+  const canDelete = canWrite && permissions.inventory.delete;
   const canBorrow = canWrite && permissions.learners.read;
   // Include learner visibility even on read-only accounts; old loan history must not survive a revocation.
-  return { projectId: cloud.projectId, userId: authUserId, canWrite, canBorrow,
-    key: [cloud.projectId, authUserId, canWrite, permissions.learners.read].join(":") };
+  return { projectId: cloud.projectId, userId: authUserId, canWrite, canDelete, canBorrow,
+    key: [cloud.projectId, authUserId, canWrite, canDelete, permissions.learners.read].join(":") };
 }
 function closeLibrary() {
   const session = librarySession;
@@ -507,7 +508,8 @@ function mountLibrary(host: HTMLElement) {
     host.textContent = "도서대장 열람 권한이 변경됐습니다. 내 계정에서 소속과 권한을 확인해 주세요.";
   });
   void import("./library-workspace").then(({ LibraryWorkspace }) => {
-    if (active()) session.root.render(createElement(LibraryWorkspace, { api, projectId: access.projectId, canWrite: access.canWrite, canBorrow: access.canBorrow }));
+    if (active()) session.root.render(createElement(LibraryWorkspace, { api, projectId: access.projectId, canWrite: access.canWrite,
+      canDelete: access.canDelete, canBorrow: access.canBorrow }));
   }).catch(() => {
     if (active()) host.textContent = "도서관리 화면을 불러오지 못했습니다. 새로고침해 주세요.";
   });
