@@ -52,6 +52,7 @@ export function pageUrl(href: string, page: string): string {
   const url = new URL(authCallbackContext(href).cleanHref);
   url.searchParams.set("view", view);
   url.searchParams.delete("inventory");
+  url.searchParams.delete("returnPage");
   url.hash = "";
   return url.href;
 }

@@ -12,6 +12,7 @@ const base = (mode: "staff" | "instructor" = "staff"): AccessProject => ({ id: "
 it("maps sidebar destinations to the actual data permission categories", () => {
   expect(categoryForPage("교육과정")).toBe("programs"); expect(categoryForPage("시간표")).toBe("programs");
   expect(categoryForPage("강사·계약")).toBe("instructors"); expect(categoryForPage("기초자료 연결")).toBe("documents");
+  expect(categoryForPage("도서관리")).toBe("inventory");
   expect(categoryForPage("사용자·권한")).toBeNull();
 });
 it("lets staff open only granted categories and their own dashboard", () => {
