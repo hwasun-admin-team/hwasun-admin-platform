@@ -4,14 +4,14 @@ import { findScreen, isCommonWorkGroup } from "./administration-catalog";
 
 const existingCategories: Readonly<Record<string, AccessCategory>> = {
   "교육과정": "programs", "시간표": "programs", "교육생": "learners", "수강배정": "enrollments",
-  "강사·계약": "instructors", "구매·물품": "inventory", "기초자료 연결": "documents",
+  "강사·계약": "instructors", "구매·물품": "inventory", "도서관리": "inventory", "기초자료 연결": "documents",
   "교육일지 작업실": "documents", "공동 교육일지 DEV": "documents",
 };
 
 /** Shared internal work pages, excluding inventory and foundation which have dedicated access paths. */
 export function isCommonDocumentPage(page: string): boolean {
   const screen = findScreen(page);
-  return page !== staffDutyPage && !!screen && isCommonWorkGroup(screen.menu) && screen.view !== "operations-inventory" && screen.view !== "foundation-data";
+  return page !== staffDutyPage && !!screen && isCommonWorkGroup(screen.menu) && screen.view !== "operations-inventory" && screen.policyView !== "operations-inventory" && screen.view !== "foundation-data";
 }
 
 export function categoryForPage(page: string): AccessCategory | null {

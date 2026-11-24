@@ -25,6 +25,8 @@ export interface AdministrationScreen {
   phase: string;
   /** Application-owned screens are never configurable SQL role-policy entries. */
   accessPolicy?: "application";
+  /** Another configurable screen governs visibility for this companion workspace. */
+  policyView?: string;
 }
 
 export interface AdministrationGroup {
@@ -1679,6 +1681,15 @@ const definitions: readonly ScreenDefinition[] = [
     "phase": "P2"
   },
   {
+    id: "OPS-07", menu: "operations", title: "도서관리", route: "?view=operations-library", policyView: "operations-inventory",
+    purpose: "도서실 대장을 실물과 대조하고 책마다 QR 라벨을 붙여 대출과 반납을 기록한다.",
+    tabs: ["도서대장", "QR 라벨", "대출·반납"], columns: ["연번", "도서명", "저자", "출판사", "상태"],
+    filters: ["실물 미확인", "대출 가능", "대출 중"], actions: ["도서 간단 등록", "바코드 대조", "QR 출력", "대출", "반납"],
+    states: ["실물 미확인", "대출 가능", "대출 중"],
+    roles: { director: "도서 현황과 대출 이력 조회", staff: "권한에 따라 실물 확인·대출·반납", instructor: "이용 불가" },
+    scope: "프로젝트의 물품 권한과 대출자의 교육생 열람 권한.", phase: "P1"
+  },
+  {
     "id": "OPS-04",
     "menu": "operations",
     "title": "시설·안전",
@@ -2859,7 +2870,7 @@ export const navigationCatalog: readonly AdministrationScreen[] = definitions.ma
 }));
 
 /** Server-configurable screens stay in exact parity with the SQL catalog. */
-export const catalog: readonly AdministrationScreen[] = navigationCatalog.filter(screen => screen.accessPolicy !== "application");
+export const catalog: readonly AdministrationScreen[] = navigationCatalog.filter(screen => screen.accessPolicy !== "application" && !screen.policyView);
 
 export const administrationRoutes: Record<string, string> = Object.fromEntries(
   navigationCatalog.map((screen) => [screen.view, screen.page]),
@@ -2949,6 +2960,7 @@ const groupDefinitions: readonly {
       "OPS-01",
       "OPS-02",
       "OPS-03",
+      "OPS-07",
       "OPS-04",
       "OPS-05"
     ],
@@ -3019,12 +3031,17 @@ const groupDefinitions: readonly {
   }
 ];
 
-export const navigationGroups: readonly AdministrationGroup[] = groupDefinitions.map((group) => {
-  const pages = group.screenIds.map((id) => navigationCatalog.find((screen) => screen.id === id)!.page);
-  return { ...group, id: group.key, home: pages[0], children: pages.slice(1), pages };
+function buildGroup(group: (typeof groupDefinitions)[number], screenIds: readonly string[]): AdministrationGroup {
+  const pages = screenIds.map(id => navigationCatalog.find(screen => screen.id === id)!.page);
+  return { ...group, screenIds, id: group.key, home: pages[0], children: pages.slice(1), pages };
+}
+export const navigationGroups = groupDefinitions.map(group => buildGroup(group, group.screenIds));
+/** The duty-plan domains and role editor use only canonical, configurable screens. */
+const policyScreenIds = new Set(catalog.map(screen => screen.id));
+export const groups = groupDefinitions.flatMap(group => {
+  const screenIds = group.screenIds.filter(id => policyScreenIds.has(id));
+  return screenIds.length ? [buildGroup(group, screenIds)] : [];
 });
-/** Application shortcuts are not new duty-plan domains. */
-export const groups: readonly AdministrationGroup[] = navigationGroups.filter(group => catalog.some(screen => screen.menu === group.key));
 
 export function isCommonWorkGroup(key: string): boolean {
   return key === "duty" || key === "operations" || key === "documents" || key === "evaluation";

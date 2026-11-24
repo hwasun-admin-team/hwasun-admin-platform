@@ -1,0 +1,26 @@
+.lib-field-scanner, .lib-field-roster, .lib-circulation, .lib-circ-card { display: grid; gap: .85rem; min-width: 0; }
+.lib-field-scanner input:not([type=radio]), .lib-field-roster input[type=search] { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; border: 1px solid #a3bdb5; border-radius: .45rem; padding: .55rem .7rem; background: white; color: #163836; font: inherit; }
+.lib-field-scanner button, .lib-circulation button { min-height: 44px; border-radius: .45rem; border: 1px solid #9fb9b0; background: white; padding: .45rem .85rem; color: #16443b; font: inherit; font-weight: 600; cursor: pointer; }
+.lib-field-scanner button:disabled, .lib-circulation button:disabled { opacity: .55; cursor: default; }
+.lib-field-scanner-tools, .lib-field-input-row, .lib-field-paging, .lib-circ-heading { display: flex; align-items: center; justify-content: space-between; gap: .55rem; }
+.lib-field-scanner-tools label, .lib-field-roster > label, .lib-field-options legend { color: #244944; font-weight: 650; }
+.lib-field-input-row input { flex: 1; } .lib-field-input-row button { flex: 0 0 auto; }
+.lib-field-video:not([hidden]) { display: grid; align-items: center; justify-items: center; position: relative; border-radius: .6rem; overflow: hidden; background: #102e32; max-width: 32rem; }
+.lib-field-video video { width: 100%; max-height: 16rem; object-fit: cover; }
+.lib-field-video span { width: 80%; height: 60%; border: 2px solid white; position: absolute; border-radius: .4rem; box-shadow: 0 0 0 30rem #05232233; }
+.lib-field-error, .lib-circ-alert { color: #882f1a; } .lib-field-hint, .lib-field-paging span { color: #4f6660; }
+.lib-circulation { max-width: 60rem; } .lib-circ-card { border: 1px solid #d1dfd8; border-radius: .85rem; background: white; padding: clamp(.85rem, 3vw, 1.4rem); }
+.lib-circ-card :is(h3,h4,p), .lib-circ-alert p, .lib-field-scanner p, .lib-circ-success { margin: 0; }
+.lib-circ-heading { align-items: flex-start; padding-bottom: .75rem; border-bottom: 1px solid #d6e3dc; }
+.lib-circ-heading h3 { overflow-wrap: anywhere; margin-top: .25rem; font-size: 1.2rem; }.lib-circ-heading span { color: #526c63; }
+.lib-circ-status { flex: none; padding: .25rem .55rem; border-radius: .4rem; background: #e7f2ec; color: #17523f; }
+.lib-field-methods { display: flex; flex-wrap: wrap; gap: .5rem; }.lib-field-methods [aria-pressed=true] { background: #e5f2ec; border-color: #186751; color: #124536; }
+.lib-field-roster > label { display: grid; gap: .4rem; }.lib-field-options { border: 0; padding: 0; margin: 0; display: grid; gap: .35rem; }
+.lib-field-options legend { margin-bottom: .4rem; }.lib-field-options label { display: flex; align-items: center; gap: .65rem; min-height: 44px; border: 1px solid #d2ded7; border-radius: .5rem; padding: .5rem .7rem; cursor: pointer; }
+.lib-field-options label:has(:checked) { background: #e5f2ec; border-color: #186751; }.lib-field-options label input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: #15654e; }
+.lib-field-options small { color: #456457; margin-left: auto; }.lib-circulation .lib-field-primary { justify-self: start; color: white; border-color: #176451; background: #176451; }
+.lib-circ-success, .lib-circ-choice, .lib-circ-alert { border-radius: .5rem; padding: .8rem 1rem; background: #e5f2ec; }.lib-circ-alert { background: #fff3ec; }.lib-circ-alert button { margin-top: .45rem; }
+.lib-circ-current { display: flex; flex-wrap: wrap; gap: .55rem 1.25rem; margin: 0; }.lib-circ-current div { display: grid; gap: .2rem; }.lib-circ-current dt { color: #526c63; }.lib-circ-current dd { margin: 0; font-weight: 600; }
+.lib-circ-history { border-top: 1px solid #d6e3dc; }.lib-circ-history summary { cursor: pointer; padding-block: .8rem; }.lib-circ-history ul { list-style: none; padding: 0; margin: 0; }
+.lib-circ-history li { display: flex; flex-wrap: wrap; gap: .35rem .85rem; border-bottom: 1px solid #e4ebe7; padding: .55rem 0; }
+@media (max-width: 32rem) { .lib-field-input-row { flex-wrap: wrap; }.lib-field-input-row input { flex-basis: 9rem; }.lib-field-input-row button { flex-grow: 1; }.lib-field-paging { flex-wrap: wrap; }.lib-circ-heading { flex-wrap: wrap; } }

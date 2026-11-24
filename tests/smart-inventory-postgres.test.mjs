@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { verifyInventoryRestore } from "./inventory-restore-drill.mjs";
 import { verifyOrderReceipts } from "./inventory-order-receipts-postgres.mjs";
+import { verifyLibraryCirculation } from "./library-circulation-postgres.mjs";
 
 if (process.env.HWASUN_INVENTORY_PG_TEST !== "1") throw new Error("Explicit synthetic-only HWASUN_INVENTORY_PG_TEST=1 is required");
 const container = "hwasun-inventory-pg", taskLabel = "smart-inventory-qr";
@@ -140,6 +141,8 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(migration("inventory_item_purposes"),database,runner);
   await run(migration("inventory_dispatch_roster"),database,runner);
   await run(migration("inventory_quick_item_rename"),database,runner);
+  await run(migration("library_circulation"),database,runner);
+  await run(migration("library_barcode_scope"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -149,6 +152,8 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await rejects(auth()+`select * from public.portal_inventory_recipient_qr;`,"42501");
   const learner=randomUUID();await run(auth()+opsSQL({type:"save",entity:"learner",id:learner,expectedRevision:0,data:{institutionNumber:"",name:"SYNTHETIC_RECIPIENT",phone:"",guardianName:"",guardianPhone:"",status:"active",notes:""}}));
   const token=(await execute({type:"issueRecipientQr",learnerId:learner,expectedRevision:0})).qrToken;
+  await verifyLibraryCirculation({ context, project, secondProject, owner, manager, viewer, learner, token,
+    auth, rpc, q, run, json, rejects, race });
 
   // Two real sessions contend for one remaining unit. Observe the wait before
   // releasing the holder; a second accepted dispatch would make stock negative.

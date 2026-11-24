@@ -3,7 +3,7 @@ import { findScreen } from "../src/administration-catalog";
 import { administrationMobileNavigation, administrationNavigation, administrationTabs, administrationVisible, type AdministrationContext } from "../src/administration-shell";
 import { pageAccessException, personallyGrantedPage, policyShowsPage, rolePageView, sharedTablesForPage } from "../src/role-page-navigation";
 import type { RolePageAccessSnapshot } from "../src/role-page-access-types";
-import { pageFromUrl } from "../src/workspace-route";
+import { pageFromUrl, pageUrl } from "../src/workspace-route";
 
 const scope: RolePageAccessSnapshot = {
   contractVersion: "role-page-5", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
@@ -98,4 +98,20 @@ it("applies a role block to sidebar, mobile, direct aliases and data reads even 
   expect(administrationMobileNavigation("안내",testContext,[page])).not.toContain('value="공동 교육일지 DEV"');
   expect(administrationNavigation("안내",testContext)).not.toContain('data-go="교육일지 작업실"');
   expect(policyShowsPage({...blocked,role:"operator",canManage:false,blockedPages:["settings-access"]},"사용자·권한")).toBe(false);
+});
+
+it("gives library staff their own address and inherits inventory visibility, blocks and grants", () => {
+  const library = pageFromUrl("https://example.invalid/?view=operations-library");
+  expect(library).toBe("도서관리");
+  expect(rolePageView(library)).toBe("operations-inventory");
+  expect(policyShowsPage(scope, library)).toBe(false);
+  const granted = { ...scope, allowedPages: ["operations-inventory"], personalPages: ["operations-inventory"] };
+  expect(policyShowsPage(granted, library)).toBe(true);
+  expect(personallyGrantedPage(granted, library)).toBe(true);
+  const staff = { ...context, pagePolicy: granted };
+  expect(administrationNavigation(library, staff)).toContain('data-go="도서관리"');
+  expect(administrationTabs("구매·물품", staff)).toContain('data-go="도서관리"');
+  expect(administrationMobileNavigation(library, staff, [library])).toContain('value="도서관리"');
+  expect(policyShowsPage({ ...granted, blockedPages: ["operations-inventory"] }, library)).toBe(false);
+  expect(new URL(pageUrl("https://example.invalid/?view=account&returnPage=operations-library", library)).search).toBe("?view=operations-library");
 });
