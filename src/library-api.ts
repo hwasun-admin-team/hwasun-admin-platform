@@ -3,15 +3,17 @@ import { opsUUID } from "./operations-model";
 import { parseInventoryResolve } from "./smart-inventory-model";
 
 export type LibraryStatus = "all" | "unverified" | "available" | "loaned" | "verified";
+export type LibrarySort = "serial" | "status";
 export type LibraryBook = {
   id: string; serial: number; title: string; author: string; publisher: string; note: string;
-  barcode: string | null; verified: boolean; loaned: boolean; revision: number;
+  barcode: string | null; verified: boolean; loaned: boolean; revision: number; quick: boolean; needsInfo: boolean;
 };
 export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null };
 export type LibraryBorrower = { id: string; name: string; institutionNumber: string };
-export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned", number>;
+export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number>;
 export type LibraryList = { books: LibraryBook[]; total: number; counts: LibraryCounts };
 type Target = { id: string; revision: number };
+export type LibraryVerification = Target & { barcode: string; allowShared: boolean; requestId: string };
 export type LibraryCommand =
   | { op: "verify"; barcode: string; allowShared: boolean } & Target
   | { op: "create"; title: string; barcode: string; allowShared: boolean }
@@ -19,10 +21,11 @@ export type LibraryCommand =
   | { op: "loan" } & Target & ({ borrowerId: string; recipientToken?: never } | { recipientToken: string; borrowerId?: never })
   | { op: "return" | "unverify" } & Target;
 export interface LibraryApi {
-  list(search: string, status: LibraryStatus, offset: number, limit?: number): Promise<LibraryList>;
+  list(search: string, status: LibraryStatus, offset: number, limit?: number, options?: {sort?: LibrarySort; needsInfo?: boolean}): Promise<LibraryList>;
   labelBooks(ids: string[]): Promise<LibraryBook[]>;
   book(id: string): Promise<{ book: LibraryBook; history: LibraryHistory[] }>;
   shared(barcode: string): Promise<{ books: LibraryBook[]; total: number }>;
+  walk(afterSerial: number, verification?: LibraryVerification): Promise<LibraryBook | null>;
   borrowers(search: string, offset: number, limit?: number): Promise<{ borrowers: LibraryBorrower[]; total: number }>;
   resolveRecipient(token: string): Promise<LibraryBorrower>;
   command(command: LibraryCommand, requestId?: string): Promise<{ id: string }>;
@@ -41,6 +44,7 @@ const libraryErrors = new Map<string, [LibraryError["code"], string]>([
   ["library_labels_unavailable", ["conflict", "선택한 책의 실물 확인 상태가 바뀌었습니다. 목록을 갱신한 뒤 다시 선택해 주세요."]],
   ["library_book_unavailable", ["invalid", "현재 도서대장에서 이 책을 찾을 수 없습니다."]],
   ["library_revision_conflict", ["conflict", "다른 담당자가 도서 정보를 변경했습니다. 최신 상태를 확인해 주세요."]],
+  ["library_walk_target_changed", ["conflict", "선택한 연번과 도서 정보가 일치하지 않습니다. 대장에서 다시 선택해 주세요."]],
 ]);
 function malformed(): never { throw new LibraryError("unavailable", "도서 원장 응답을 확인하지 못했습니다. 다시 조회해 주세요."); }
 function row(input: unknown): Record<string, unknown> {
@@ -55,7 +59,7 @@ function bool(input: unknown) { return typeof input === "boolean" ? input : malf
 function rows<T>(input: unknown, parse: (item: unknown) => T): T[] { return Array.isArray(input) ? input.map(parse) : malformed(); }
 function parseBook(input: unknown): LibraryBook {
   const b = row(input);
-  return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision) };
+  return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo) };
 }
 function timestamp(input: unknown) {
   const value = text(input);
@@ -78,32 +82,31 @@ export function createLibraryApi(client: SupabaseClient, scope: { projectId: str
   const checkScope = () => {
     if (!active()) throw new LibraryError("access", "계정 또는 프로젝트가 변경됐습니다. 현재 원장을 다시 열어 주세요.");
   };
-  async function call(name: string, args: Record<string, unknown>) {
+  async function call(name: string, args: Record<string, unknown>, requiresOnlyRead = false) {
     checkScope();
     const { data, error } = await client.rpc(name, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
     checkScope();
     if (error) {
       const known = libraryErrors.get(error.message);
       if (known) throw new LibraryError(known[0], known[1]);
-      if (error.code === "42501" || error.code === "28000") throw new LibraryError("access", "현재 기관의 도서 업무 권한과 로그인 상태를 확인해 주세요.");
+      if (error.code === "42501" || error.code === "28000") {
+        if (requiresOnlyRead) onReadDenied?.();
+        throw new LibraryError("access", "현재 기관의 도서 업무 권한과 로그인 상태를 확인해 주세요.");
+      }
       if (error.code === "40001" || error.code === "23505") throw new LibraryError("conflict", "도서 상태가 바뀌었습니다. 최신 상태를 확인해 주세요.");
       if (error.code === "22023" || error.code === "23514" || error.code === "P0002") throw new LibraryError("invalid", "입력한 내용과 도서·대출자의 현재 상태를 다시 확인해 주세요.");
       throw new LibraryError("unavailable", "서버 응답을 확인하지 못했습니다. 같은 요청으로 다시 시도해 주세요.");
     }
     return row(data);
   }
-  const read = async (query: Record<string, unknown>) => {
-    try { return await call("portal_library_read_v1", { p_query: query }); }
-    catch (error) {
-      if (query.kind !== "borrowers" && error instanceof LibraryError && error.code === "access" && active()) onReadDenied?.();
-      throw error;
-    }
-  };
+  const read = (query: Record<string, unknown>) => call("portal_library_read_v1", { p_query: query }, query.kind !== "borrowers");
   return {
-    async list(search, status, offset, limit = 30) {
-      const r = await read({ kind: "list", search, status, offset, limit });
+    async list(search, status, offset, limit = 30, options = {}) {
+      const r = await call("portal_library_catalog_v1", { p_query: {
+        search, status, offset, limit, sort: options.sort ?? "serial", needsInfo: options.needsInfo ?? false,
+      } }, true);
       const counts = row(r.counts);
-      return { ...parseBooks(r), counts: { all: integer(counts.all), unverified: integer(counts.unverified), available: integer(counts.available), loaned: integer(counts.loaned) } };
+      return { ...parseBooks(r), counts: { all: integer(counts.all), unverified: integer(counts.unverified), available: integer(counts.available), loaned: integer(counts.loaned), needsInfo: integer(counts.needsInfo) } };
     },
     async labelBooks(ids) {
       const wanted = new Set(ids);
@@ -124,6 +127,17 @@ export function createLibraryApi(client: SupabaseClient, scope: { projectId: str
       return { book, history: rows(r.history, parseHistory) };
     },
     async shared(barcode) { return parseBooks(await read({ kind: "barcode", barcode })); },
+    async walk(afterSerial, verification) {
+      const r = await call("portal_library_walk_v1", {
+        p_after_serial: afterSerial, p_request_id: verification?.requestId ?? null,
+        p_command: verification ? { op: "verify", id: verification.id, revision: verification.revision,
+          barcode: verification.barcode, allowShared: verification.allowShared } : null,
+      }, !verification);
+      if (r.book === null) return null;
+      const next = parseBook(r.book);
+      if (next.serial <= afterSerial || next.verified || next.loaned || next.barcode !== null) return malformed();
+      return next;
+    },
     async borrowers(search, offset, limit = 20) {
       const r = await read({ kind: "borrowers", search, offset, limit });
       return { borrowers: rows(r.borrowers, parseBorrower), total: integer(r.total) };

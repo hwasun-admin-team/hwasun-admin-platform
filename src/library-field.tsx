@@ -1,9 +1,15 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { InventoryQrCamera, type InventoryQrCameraStatus } from "./inventory-qr-camera";
 import { opsUUID } from "./operations-model";
 import "./library-field.css";
 
 const prefix = "hwasun:library:v1:book";
+
+export function physicalBarcodeError(value: string): string {
+  if (/^(hwasun:|hwi1-)/i.test(value)) return "책에 인쇄된 출판사 바코드 또는 실물 바코드를 읽어 주세요.";
+  if (!value || value.length > 160 || /[\u0000-\u001f\u007f]/.test(value)) return "바코드를 한 줄로 160자 이내로 입력하세요.";
+  return "";
+}
 
 export function encodeLibraryQR(projectId: string, bookId: string): string {
   if (!opsUUID(projectId) || !opsUUID(bookId)) throw new Error("도서 QR의 기관과 도서 번호를 확인하세요.");
@@ -29,22 +35,60 @@ export async function downloadLibraryLabels(projectId: string, books: readonly L
 type ScannerProps = {
   label?: string;
   disabled?: boolean;
+  continuous?: boolean;
+  paused?: boolean;
+  targetKey?: string;
   onScan: (value: string) => void | Promise<void>;
 };
 
-export function LibraryScanner({ label = "바코드", disabled = false, onScan }: ScannerProps) {
+export function LibraryScanner({ label = "바코드", disabled = false, continuous = false, paused = false, targetKey, onScan }: ScannerProps) {
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const camera = useRef<InventoryQrCamera | null>(null);
   const mounted = useRef(false);
   const pending = useRef(false);
-  const latest = useRef({ onScan, disabled });
-  latest.current = { onScan, disabled };
+  const latest = useRef({ onScan, disabled, paused, targetKey });
+  useLayoutEffect(() => { latest.current = { onScan, disabled, paused, targetKey }; });
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState<InventoryQrCameraStatus>({ phase: "idle", message: "" });
   const running = status.phase === "starting" || status.phase === "scanning";
+  const blocked = disabled || paused || busy;
+
+  useLayoutEffect(() => { setRaw(""); setError(""); }, [targetKey]);
+  useEffect(() => {
+    if (continuous && !blocked && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
+  }, [continuous, blocked, targetKey]);
+
+  useEffect(() => {
+    const field = inputRef.current;
+    if (!continuous || !field) return;
+    const doc = field.ownerDocument;
+    const dialog = field.closest("dialog");
+    let interrupted = false;
+    // A keyboard scanner sends a series of keystrokes ending in Enter. Its first
+    // characters may reach the body while the focused field is disabled for a save.
+    function guardBurst(event: KeyboardEvent) {
+      if (event.target !== field && event.target !== doc.body && event.target !== dialog) return;
+      if (event.key === "Tab" || event.key === "Escape") { interrupted = false; return; }
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key.length !== 1 && event.key !== "Enter") return;
+      const { disabled, paused } = latest.current;
+      if ((pending.current || paused || disabled) && event.key !== "Enter") interrupted = true;
+      if (!interrupted) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Enter") {
+        interrupted = false;
+        setRaw("");
+        setError("처리 중에 읽은 바코드입니다. 현재 책을 다시 스캔하세요.");
+      }
+    }
+    doc.addEventListener("keydown", guardBurst, true);
+    return () => doc.removeEventListener("keydown", guardBurst, true);
+  }, [continuous]);
 
   useEffect(() => {
     mounted.current = true;
@@ -56,10 +100,13 @@ export function LibraryScanner({ label = "바코드", disabled = false, onScan }
 
   async function accept(input: string) {
     const value = input.trim();
-    if (!value || pending.current || latest.current.disabled || !mounted.current) return;
+    if (!value || pending.current || latest.current.disabled || latest.current.paused || !mounted.current) return;
     pending.current = true;
-    camera.current?.stop();
-    setBusy(true); setError(""); setStatus({ phase: "idle", message: "" });
+    if (!continuous) {
+      camera.current?.stop();
+      setStatus({ phase: "idle", message: "" });
+    }
+    setBusy(true); setError("");
     try {
       await latest.current.onScan(value);
       if (mounted.current) setRaw("");
@@ -71,25 +118,31 @@ export function LibraryScanner({ label = "바코드", disabled = false, onScan }
     }
   }
   async function start() {
-    if (!camera.current || !video.current || latest.current.disabled || pending.current) return;
+    if (!camera.current || !video.current || latest.current.disabled || latest.current.paused || pending.current) return;
     setError("");
     try {
-      await camera.current.start(video.current, accept, next => { if (mounted.current) setStatus(next); }, { productCodes: true });
+      await camera.current.start(video.current, accept, next => { if (mounted.current) setStatus(next); }, {
+        continuous, productCodes: true,
+        frameTarget: continuous ? () => {
+          const current = latest.current;
+          return current.disabled || current.paused || pending.current ? null : current.targetKey ?? "";
+        } : undefined,
+      });
     } catch (reason) {
       if (mounted.current) setError(reason instanceof Error ? reason.message : "카메라를 다시 연결하거나 스캐너로 입력하세요.");
     }
   }
   return <div className="lib-field-scanner">
     <div className="lib-field-scanner-tools"><label htmlFor={inputId}>{label}</label>
-      <button type="button" disabled={disabled || busy} onClick={() => running ? camera.current?.stop() : void start()}>
+      <button type="button" disabled={disabled || (!running && blocked)} onClick={() => running ? camera.current?.stop() : void start()}>
         {running ? "카메라 끄기" : "카메라로 스캔"}</button></div>
     <div className="lib-field-video" hidden={!running}>
       <video ref={video} muted playsInline aria-label={`${label} 스캔 화면`} /><span aria-hidden="true" />
     </div>
-    <div className="lib-field-input-row"><input id={inputId} autoComplete="off" spellCheck={false} maxLength={512}
-      disabled={disabled || busy} value={raw} placeholder="스캐너 또는 직접 입력" onChange={e => { setRaw(e.target.value); setError(""); }}
+    <div className="lib-field-input-row"><input ref={inputRef} id={inputId} autoComplete="off" spellCheck={false} maxLength={512}
+      disabled={blocked} value={raw} placeholder="스캐너 또는 직접 입력" onChange={e => { setRaw(e.target.value); setError(""); }}
       onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void accept(raw); } }} />
-      <button type="button" disabled={disabled || busy || !raw.trim()} onClick={() => void accept(raw)}>{label} 확인</button></div>
+      <button type="button" disabled={blocked || !raw.trim()} onClick={() => void accept(raw)}>{label} 확인</button></div>
     {(error || status.phase === "error") && <p className="lib-field-error" role="alert">{error || status.message}</p>}
     {running && <p className="lib-field-hint" role="status">{status.message}</p>}
   </div>;

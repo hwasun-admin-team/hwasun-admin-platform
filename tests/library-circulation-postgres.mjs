@@ -196,4 +196,153 @@ export async function verifyLibraryCirculation({
     assert.deepEqual(fixed.history,before.history);
     assert.equal(await inventoryState(),originalInventory);
   });
+
+  const shelf = Array.from({length: 5}, () => randomUUID());
+  const foreignCopy = randomUUID();
+  const walkSql = ({after, command}, request = null, actor = owner, scope = project) =>
+    `select public.portal_library_walk_v1('${scope}','${actor}',${after},
+      ${request ? q(request) : "null"},${command ? q(JSON.stringify(command)) + "::jsonb" : "null"});`;
+  const walk = async (after, command, request, actor = owner, scope = project) =>
+    json(await run(auth(actor) + walkSql({after,command},request,actor,scope)));
+  const verify = (id,barcode) => ({op:"verify",id,revision:1,barcode,allowShared:false});
+  const requestCount = () => run(`select count(*) from portal_private.library_requests where project_id='${project}';`);
+
+  await context.test("the shelf cursor skips missing and verified copies without mutating or crossing projects", async () => {
+    const serials = [40,60,66,90,99];
+    const fixture = serials.map((serial,i) => `('${project}','${shelf[i]}',${serial},'SYNTHETIC SHELF ${serial}')`);
+    fixture.push(`('${secondProject}','${foreignCopy}',65,'SYNTHETIC FOREIGN SHELF')`);
+    await run(`insert into portal_private.library_books(project_id,id,serial,title) values ${fixture.join(",")};`);
+    await save(verify(shelf[2],"SHELF-66"));
+    await run(`update public.portal_access_accounts set permissions=jsonb_set(permissions,'{inventory,write}','false'),
+      revision=revision+1 where project_id='${project}' and user_id='${staffReader}';`);
+
+    assert.equal(await run("select has_function_privilege('anon','public.portal_library_walk_v1(uuid,uuid,integer,uuid,jsonb)','execute');"),"f");
+    await rejects(auth(viewer) + walkSql({after:40},null,viewer),"42501");
+    await rejects(auth(manager) + walkSql({after:40},null,owner),"42501");
+    await rejects(auth(manager) + walkSql({after:40},null,manager,secondProject),"42501");
+    const before = (await detail(shelf[0])).book;
+    const count = await requestCount();
+    assert.deepEqual((await walk(23,null,null,staffReader)).book,before);
+    assert.deepEqual((await walk(40)).book,(await detail(shelf[1])).book);
+    assert.deepEqual((await walk(60)).book,(await detail(shelf[3])).book);
+    assert.deepEqual((await walk(60,null,null,owner,secondProject)).book.id,foreignCopy);
+    assert.deepEqual(await walk(99),{book:null});
+    await rejects(auth(staffReader) + walkSql({after:40,command:verify(shelf[0],"READER-40")},randomUUID(),staffReader),"42501");
+    await rejects(auth() + walkSql({after:40,command:verify(shelf[0],"NO-REQUEST")}),"22023");
+    await rejects(auth() + walkSql({after:40},randomUUID()),"22023");
+    await rejects(auth() + walkSql({after:60,command:verify(shelf[0],"WRONG-ROW")},randomUUID()),"library_walk_target_changed");
+    await rejects(auth() + walkSql({after:65,command:verify(foreignCopy,"WRONG-PROJECT")},randomUUID()),"22023|40001");
+    await rejects(auth() + walkSql({after:40,command:{op:"unverify",id:shelf[0],revision:1}},randomUUID()),"22023");
+    assert.deepEqual((await detail(shelf[0])).book,before);
+    assert.equal(await requestCount(),count);
+  });
+
+  await context.test("atomic shelf verification returns the next copy, safely replays, and never moves a competing barcode", async () => {
+    const command = verify(shelf[1],"SHELF-60");
+    const request = randomUUID();
+    const startCount = Number(await requestCount());
+    const next = await walk(60,command,request);
+    assert.deepEqual(next.book,(await detail(shelf[3])).book);
+    assert.deepEqual(await walk(60,command,request),next);
+    await rejects(auth() + walkSql({after:60,command:{...command,barcode:"CHANGED"}},request),"40001");
+    assert.equal((await detail(shelf[1])).book.revision,2);
+    assert.equal(Number(await requestCount()),startCount+1);
+
+    const pending = verify(shelf[3],"SHELF-60");
+    await rejects(auth() + walkSql({after:90,command:pending},randomUUID()),"library_shared_barcode");
+    assert.equal((await detail(shelf[3])).book.verified,false);
+    const ok = {after:90,command:{...pending,allowShared:true}};
+    const competing = {after:90,command:{...pending,barcode:"SHELF-COMPETING"}};
+    const outcome = await race(ok,competing,{commandSQL:walkSql,actorB:manager,error:"40001"});
+    assert.deepEqual(json(outcome.winner.output).book,(await detail(shelf[4])).book);
+    assert.equal((await detail(shelf[3])).book.barcode,"SHELF-60");
+    assert.equal((await detail(shelf[4])).book.barcode,null);
+    assert.equal((await detail(shelf[0])).book.verified,false);
+    assert.equal(Number(await requestCount()),startCount+2);
+
+    const finalRequest = randomUUID(), last = verify(shelf[4],"SHELF-99");
+    assert.deepEqual(await walk(99,last,finalRequest),{book:null});
+    assert.deepEqual(await walk(99,last,finalRequest),{book:null});
+    assert.equal((await detail(shelf[4])).book.revision,2);
+    assert.equal(Number(await requestCount()),startCount+3);
+    assert.equal((await walk(23)).book.id,shelf[0]);
+    assert.equal(await inventoryState(),originalInventory);
+  });
+}
+
+export async function verifyLibraryCatalog({context,project,secondProject,owner,manager,viewer,learner,auth,rpc,q,run,json,rejects}) {
+  const catalogSql = (query,actor = owner,scope = project) =>
+    `select public.portal_library_catalog_v1('${scope}','${actor}',${q(JSON.stringify(query))}::jsonb);`;
+  const catalog = async (options = {}, actor = owner, scope = project) => {
+    const query = {search:"",status:"all",offset:0,limit:100,sort:"serial",needsInfo:false,...options};
+    return json(await run(auth(actor) + catalogSql(query,actor,scope)));
+  };
+  const legacy = async query => json(await run(auth() +
+    `select public.portal_library_read_v1('${project}','${owner}',${q(JSON.stringify(query))}::jsonb);`));
+  const save = async cmd => json(await run(auth() + rpc("portal_library_command_v1",cmd)));
+  const serials = page => page.books.map(b => b.serial);
+  await context.test("catalogue upgrade derives quick flags from creation history and includes incomplete imported copies", async () => {
+    const source = await catalog();
+    const imported = source.books.find(b => b.serial === 40);
+    const completed = source.books.find(b => b.serial === 22);
+    const quick = source.books.find(b => b.serial === 23);
+    assert.deepEqual([imported.quick,imported.needsInfo], [false,true]);
+    assert.deepEqual([completed.quick,completed.needsInfo], [false,false]);
+    assert.deepEqual([quick.quick,quick.needsInfo], [true,true]);
+    assert.ok(imported.serial > quick.serial);
+    const missing = await catalog({needsInfo:true});
+    assert.equal(missing.total,source.counts.needsInfo);
+    assert.ok(missing.books.every(b => b.needsInfo));
+    assert.ok(missing.books.some(b => b.id === imported.id));
+    assert.ok(missing.books.some(b => b.id === quick.id));
+
+    const edit = {op:"edit",id:quick.id,revision:quick.revision,title:quick.title,author:"SYNTHETIC AUTHOR",publisher:"",note:""};
+    await save(edit);
+    const partial = (await legacy({kind:"book",id:quick.id})).book;
+    assert.deepEqual([partial.quick,partial.needsInfo],[true,true]);
+    await save({...edit,revision:partial.revision,publisher:"SYNTHETIC PRESS"});
+    const full = (await legacy({kind:"book",id:quick.id})).book;
+    assert.deepEqual([full.quick,full.needsInfo],[false,false]);
+    const after = await catalog({needsInfo:true});
+    assert.equal(after.total,missing.total-1);
+    assert.equal(after.counts.needsInfo,source.counts.needsInfo-1);
+    assert.ok(after.books.every(b => b.id !== quick.id));
+    assert.deepEqual(serials(await legacy({kind:"list",status:"all",limit:100})),serials(source));
+  });
+
+  await context.test("status order, search and metadata filters apply to the complete scoped catalogue before pagination", async () => {
+    const titles = "SYNTHETIC SORT FIXTURE";
+    const records = [
+      {serial:105,author:"",publisher:"PRESS",verified:true},
+      {serial:108,author:"AUTHOR",publisher:"",verified:false},
+      {serial:114,author:"AUTHOR",publisher:"PRESS",verified:true},
+      {serial:118,author:"",publisher:"",verified:true},
+      {serial:122,author:"AUTHOR",publisher:"PRESS",verified:false},
+    ].map(r => ({...r,id:randomUUID()}));
+    const rows = records.map(r => `('${project}','${r.id}',${r.serial},${q(titles)},${q(r.author)},${q(r.publisher)},
+      ${r.verified ? `'SORT-${r.serial}',now()` : "null,null"})`);
+    await run(`insert into portal_private.library_books(project_id,id,serial,title,author,publisher,barcode,verified_at)
+      values ${rows.join(",")};`);
+    await save({op:"loan",id:records[0].id,revision:1,borrowerId:learner});
+
+    const filters = {search:titles,sort:"status"};
+    const page1 = await catalog({...filters,limit:2});
+    const page2 = await catalog({...filters,limit:2,offset:2});
+    const page3 = await catalog({...filters,limit:2,offset:4});
+    assert.deepEqual([page1.total,page2.total,page3.total],[5,5,5]);
+    assert.deepEqual([...serials(page1),...serials(page2),...serials(page3)],[108,122,114,118,105]);
+    assert.deepEqual(serials(await catalog({...filters,sort:"serial"})),[105,108,114,118,122]);
+    assert.deepEqual(serials(await catalog({...filters,needsInfo:true})),[108,118,105]);
+    const available = await catalog({...filters,status:"available",needsInfo:true});
+    assert.equal(available.total,1);
+    assert.deepEqual(serials(available),[118]);
+    assert.deepEqual(available.counts,page1.counts);
+
+    assert.equal((await catalog(filters,owner,secondProject)).total,0);
+    await rejects(auth(manager) + catalogSql(filters,owner),"42501");
+    await rejects(auth(manager) + catalogSql(filters,manager,secondProject),"42501");
+    await rejects(auth(viewer) + catalogSql(filters,viewer),"42501");
+    assert.equal(await run("select has_function_privilege('anon','public.portal_library_catalog_v1(uuid,uuid,jsonb)','execute');"),"f");
+    await rejects(auth() + "select title from portal_private.library_books limit 1;","42501");
+  });
 }

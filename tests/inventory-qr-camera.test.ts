@@ -156,6 +156,44 @@ describe("inventory camera lifecycle", () => {
     expect(decoded).not.toHaveBeenCalled();
   });
 
+  it("drops a delayed shelf decode across a skip and holds that label until replaced or removed", async () => {
+    const f = fixture(), oldFrame = deferred<string | null>(), read = vi.fn();
+    let target = "book-1";
+    f.decode.mockReturnValue("A").mockReturnValueOnce(oldFrame.promise);
+    await f.camera.start(f.video, read, undefined, { continuous: true, productCodes: true, frameTarget: () => target });
+    await vi.advanceTimersByTimeAsync(0);
+    target = "book-2";
+    oldFrame.resolve("A");
+    await vi.advanceTimersByTimeAsync(550);
+    expect(read).not.toHaveBeenCalled();
+    f.decode.mockReturnValue("B");
+    await vi.advanceTimersByTimeAsync(220);
+    target = "book-3";
+    await vi.advanceTimersByTimeAsync(550);
+    expect(read.mock.calls).toEqual([["B"]]);
+    f.decode.mockReturnValue(null);
+    await vi.advanceTimersByTimeAsync(550);
+    f.decode.mockReturnValue("B");
+    await vi.advanceTimersByTimeAsync(220);
+    expect(read.mock.calls).toEqual([["B"], ["B"]]);
+    expect(f.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(f.source.track.readyState).toBe("live");
+  });
+
+  it("never delivers a label already visible while awaiting a shelf decision", async () => {
+    const f = fixture(), read = vi.fn();
+    let target: string | null = null;
+    f.decode.mockReturnValue("waiting-label");
+    await f.camera.start(f.video, read, undefined, { continuous: true, productCodes: true, frameTarget: () => target });
+    await vi.advanceTimersByTimeAsync(220);
+    target = "next-book";
+    await vi.advanceTimersByTimeAsync(550);
+    expect(read).not.toHaveBeenCalled();
+    f.decode.mockReturnValue("next-label");
+    await vi.advanceTimersByTimeAsync(220);
+    expect(read).toHaveBeenCalledExactlyOnceWith("next-label");
+  });
+
   it("disposes a late frame decoder after navigation without reviving video", async () => {
     const pending = deferred<InventoryQrFrameDecoder>();
     const f = fixture({ createDecoder: () => pending.promise });

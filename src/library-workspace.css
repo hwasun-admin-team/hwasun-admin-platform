@@ -120,3 +120,15 @@
   .lb-two-fields { grid-template-columns: 1fr; }
   .lb-form-actions .lb-primary { width: 100%; }
 }
+.lb-shelf-check { display: grid; gap: 12px; }
+.lb-shelf-check .lb-feedback { margin-bottom: 10px; }
+.lb-shelf-hint { color: var(--lb-muted); font-size: .9375rem; line-height: 1.5; }
+.lb-shelf-end { padding: 12px 0; font-weight: 650; }
+.lb-shelf-actions { display: flex; justify-content: space-between; gap: 8px; }
+.lb-shelf-check .lb-shared p { margin-top: 6px; overflow-wrap: anywhere; }
+.lb-catalog-options { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.lb-catalog-options label { display: inline-flex; align-items: center; gap: 8px; color: var(--lb-muted); font-size: .9375rem; white-space: nowrap; }
+.lb-workspace .lb-catalog-options select { width: auto; }
+.lb-catalog-options button strong { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.lb-workspace .lb-catalog-options button[aria-pressed=true] { background: var(--lb-pale); border-color: var(--lb-green); box-shadow: inset 0 0 0 1px var(--lb-green); }
+.lb-quick-mark { display: inline-block; margin-left: 3px; padding: 1px 6px; color: #69501a; background: #faf1d9; border: 1px solid #e6d19d; border-radius: 4px; font-size: .8125rem; line-height: 1.45; vertical-align: .08em; white-space: nowrap; }

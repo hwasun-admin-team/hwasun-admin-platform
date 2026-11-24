@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { verifyInventoryRestore } from "./inventory-restore-drill.mjs";
 import { verifyOrderReceipts } from "./inventory-order-receipts-postgres.mjs";
-import { verifyLibraryCirculation } from "./library-circulation-postgres.mjs";
+import { verifyLibraryCatalog, verifyLibraryCirculation } from "./library-circulation-postgres.mjs";
 
 if (process.env.HWASUN_INVENTORY_PG_TEST !== "1") throw new Error("Explicit synthetic-only HWASUN_INVENTORY_PG_TEST=1 is required");
 const container = "hwasun-inventory-pg", taskLabel = "smart-inventory-qr";
@@ -67,13 +67,13 @@ const item = () => ({name:"SYNTHETIC_INVENTORY_STOCK",spec:"A4",unit:"개",kind:
 const intake = (id,itemId,quantity=1) => ({type:"receive",id,date:"2026-11-12",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"",notes:"",lines:[{itemId,expectedItemRevision:0,item:item(),category:"사무용품",quantity,unitPrice:null}]});
 const dispatch = (id,itemId,token,quantity=1) => ({type:"dispatch",id,date:"2026-11-12",itemId,expectedItemRevision:1,recipientToken:token,quantity,reason:"SYNTHETIC_DISPATCH"});
 async function currentStock(id){return json(await run(auth()+`select public.portal_inventory_resolve_v1('${project}','${owner}','item','${id}');`)).stock;}
-async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),legacy=false,field=false,queuedField=field,expiry=false,error="23514",equalReceipt=true,commandSQL}={}){
+async function race(commandA,commandB,{requestA=randomUUID(),requestB=randomUUID(),actorB=owner,legacy=false,field=false,queuedField=field,expiry=false,error="23514",equalReceipt=true,commandSQL}={}){
  const marker="INVENTORY_READY_"+randomUUID().replaceAll("-", ""),app="inventory-wait-"+randomUUID();
  const holderSQL=commandSQL??(expiry?expirySQL:field?fieldSQL:inventorySQL);
  const holder=psql(undefined);holder.child.stdin.write("begin;"+auth(owner,app+"-holder")+holderSQL(commandA,requestA)+`select '${marker}';\n`);
  await ready(holder,marker);
  const queuedSQL=commandSQL??(expiry?expirySQL:queuedField?fieldSQL:inventorySQL);
- const queued=psql(auth(owner,app)+(legacy?opsSQL(commandB):queuedSQL(commandB,requestB)));
+ const queued=psql(auth(actorB,app)+(legacy?opsSQL(commandB):queuedSQL(commandB,requestB,actorB)));
  await waitLock(app,queued);holder.child.stdin.end("commit;\n");
  const [winner,loser]=await Promise.all([holder.done,queued.done]);assert.equal(winner.code,0,winner.error);
  if(error){assert.equal(loser.code,3,loser.output||loser.error);assert.match(loser.error,new RegExp(error));}else{assert.equal(loser.code,0,loser.error);if(equalReceipt)assert.deepEqual(json(winner.output),json(loser.output));}
@@ -143,6 +143,7 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(migration("inventory_quick_item_rename"),database,runner);
   await run(migration("library_circulation"),database,runner);
   await run(migration("library_barcode_scope"),database,runner);
+  await run(migration("library_shelf_walk"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -154,6 +155,9 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   const token=(await execute({type:"issueRecipientQr",learnerId:learner,expectedRevision:0})).qrToken;
   await verifyLibraryCirculation({ context, project, secondProject, owner, manager, viewer, learner, token,
     auth, rpc, q, run, json, rejects, race });
+  // Upgrade with real pre-existing quick and imported copies in the synthetic catalogue.
+  await run(migration("library_catalog_sort_info"),database,runner);
+  await verifyLibraryCatalog({context, project, secondProject, owner, manager, viewer, learner, auth, rpc, q, run, json, rejects});
 
   // Two real sessions contend for one remaining unit. Observe the wait before
   // releasing the holder; a second accepted dispatch would make stock negative.

@@ -37,6 +37,7 @@ type Session = {
   onDecoded: (value: string, kind?: InventoryLabelKind) => void | Promise<void>;
   continuous: boolean;
   productCodes: boolean;
+  frameTarget?: () => string | null;
   lastCode: string;
   onStatus?: (status: InventoryQrCameraStatus) => void;
   cancelled: Promise<null>;
@@ -111,13 +112,13 @@ export class InventoryQrCamera {
     video: HTMLVideoElement,
     onDecoded: Session["onDecoded"],
     onStatus?: Session["onStatus"],
-    { continuous = false, productCodes = false }: { continuous?: boolean; productCodes?: boolean } = {},
+    { continuous = false, productCodes = false, frameTarget }: { continuous?: boolean; productCodes?: boolean; frameTarget?: () => string | null } = {},
   ): Promise<void> {
     this.stop();
     if (this.disposed) throw new InventoryQrCameraError("disposed", "닫힌 카메라입니다. 스캔 화면을 다시 열어 주세요.");
     let cancel!: () => void;
     const cancelled = new Promise<null>(resolve => { cancel = () => resolve(null); });
-    const session: Session = { video, onDecoded, onStatus, continuous, productCodes, lastCode: "", cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], missedFrames: 0 };
+    const session: Session = { video, onDecoded, onStatus, continuous, productCodes, frameTarget, lastCode: "", cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], missedFrames: 0 };
     this.session = session;
     this.notify(session, { phase: "starting", message: "카메라 권한과 연결을 확인합니다." });
     try {
@@ -222,6 +223,7 @@ export class InventoryQrCamera {
     try {
       const { video, canvas, context, decoder } = session;
       if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && canvas && context && decoder) {
+        const target = session.frameTarget?.();
         const rotate = session.missedFrames === (session.productCodes ? 3 : 2);
         // In receiving, preserve the thin bars under the visible guide before
         // trying the entire frame. The camera preview uses object-fit: cover.
@@ -258,7 +260,9 @@ export class InventoryQrCamera {
           session.missedFrames = 0;
           if (code !== session.lastCode) {
             session.lastCode = code;
-            await session.onDecoded(...scanned);
+            // A frame captured before a skip, or while the desk is paused,
+            // still latches the visible code so it cannot affect the next book.
+            if (target !== null && target === session.frameTarget?.()) await session.onDecoded(...scanned);
           }
         } else {
           // Re-arm a held label only after a full cycle of missed views. A

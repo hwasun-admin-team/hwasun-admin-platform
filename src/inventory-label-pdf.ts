@@ -3,6 +3,7 @@ import fontkit from "@pdf-lib/fontkit";
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "./smart-inventory-model";
+import { librarySheet } from "./library-label-layout";
 import inventoryFontUrl from "./assets/inventory/NotoSansKR-Regular.ttf?url";
 import inventoryFontLicense from "./assets/inventory/NotoSansKR-OFL.txt?raw";
 
@@ -620,24 +621,49 @@ export async function downloadRecipientQrPDF(input: RecipientQrInput, options: I
 type LibraryLabel = { serial: number; title: string; payload: string };
 
 export async function generateLibraryLabelSheets(labels: readonly LibraryLabel[], options: InventoryPdfOptions = {}) {
+  return libraryPdf(labels, options, false);
+}
+
+export function generateLibraryLabelPreview(options: InventoryPdfOptions = {}) {
+  return libraryPdf([{
+    serial: 1, title: "우리 동네 도서관 이야기",
+    payload: "hwasun:library:preview:v1:sample:00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-000000000001",
+  }], options, true);
+}
+
+async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdfOptions, preview: boolean) {
   if (!labels.length || labels.length > maxInventoryPrintItems) throw new Error(`한 번에 1~${maxInventoryPrintItems}권을 선택하세요.`);
   if (new Set(labels.map(label => label.payload)).size !== labels.length) throw new Error("같은 책이 두 번 선택되었습니다.");
   const { pdf, font } = await createPdf(options);
   const { scanTestedLibraryQR } = await import("./library-print-qr");
-  pdf.setTitle("도서 QR 라벨");
+  pdf.setTitle(preview ? "도서 QR 라벨 양식 미리보기" : "도서 QR 라벨");
   let page: PDFPage;
-  // Two columns of five cut-out labels. A 30 mm vector QR includes a four-module quiet zone.
+  const { width, height, left, top, columns, rows, cellWidth, cellHeight } = librarySheet;
+  const capacity = columns * rows;
   for (const [index, label] of labels.entries()) {
     live(options);
     if (!Number.isSafeInteger(label.serial) || label.serial < 1 || !label.title.trim()) throw new Error("도서 연번과 제목을 확인하세요.");
-    const slot = index % 10;
-    if (slot === 0) page = pdf.addPage([pageWidth, pageHeight]);
-    const x = mm(10 + (slot % 2) * 95), top = mm(284 - Math.floor(slot / 2) * 54);
-    page!.drawRectangle({ x, y: top - mm(54), width: mm(95), height: mm(54), borderWidth: 0.45, borderColor: muted });
-    textBox(page!, font, `도서실  ·  연번 ${label.serial}`, x + mm(4), top - mm(4), mm(87), mm(8), 12, 10, teal);
+    const slot = index % capacity;
+    if (slot === 0) {
+      page = pdf.addPage([mm(width), mm(height)]);
+      // Draw each shared cut edge once, including unfilled slots in the final sheet.
+      for (let col = 0; col <= columns; col++) {
+        const x = mm(left + col * cellWidth);
+        page.drawLine({ start: { x, y: mm(height - top) }, end: { x, y: mm(height - top - rows * cellHeight) }, color: muted, thickness: 0.9 });
+      }
+      for (let row = 0; row <= rows; row++) {
+        const y = mm(height - top - row * cellHeight);
+        page.drawLine({ start: { x: mm(left), y }, end: { x: mm(left + columns * cellWidth), y }, color: muted, thickness: 0.9 });
+      }
+      if (preview) textBox(page, font, "도서 QR 라벨 양식 미리보기", mm(left), mm(height - 4), mm(95), mm(7), 10, 10, teal);
+    }
+    const x = mm(left + (slot % columns) * cellWidth);
+    const cellTop = mm(height - top - Math.floor(slot / columns) * cellHeight);
+    const heading = `도서실  ·  연번 ${label.serial}${preview ? "  ·  예시" : ""}`;
+    textBox(page!, font, heading, x + mm(4), cellTop - mm(4), mm(87), mm(8), 12, 10, teal);
     const qr = await qrPage(pdf, label.payload, scanTestedLibraryQR(label.payload));
-    page!.drawPage(qr, { x: x + mm(4), y: top - mm(46), width: mm(30), height: mm(30) });
-    textBox(page!, font, label.title.replace(/\s+/gu, " ").trim(), x + mm(37), top - mm(15), mm(54), mm(36), 11, 6, ink, 1.15);
+    page!.drawPage(qr, { x: x + mm(4), y: cellTop - mm(46), width: mm(30), height: mm(30) });
+    textBox(page!, font, label.title.replace(/\s+/gu, " ").trim(), x + mm(37), cellTop - mm(15), mm(54), mm(36), 11, 6, ink, 1.15);
   }
   const bytes = await pdf.save(); live(options); return bytes;
 }

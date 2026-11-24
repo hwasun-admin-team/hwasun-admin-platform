@@ -7,6 +7,7 @@ import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
 import { BarcodeFormat, BrowserMultiFormatReader, BrowserQRCodeReader } from "@zxing/browser";
 import {
   generateInventoryLabelPDF,
+  generateLibraryLabelPreview,
   generateLibraryLabelSheets,
   generateInventoryLabelsPDF,
   generateRecipientQrPDF,
@@ -78,6 +79,11 @@ async function inspectSheet(page: PDFPageProxy) {
   const runs = content.items.filter((run): run is TextItem => "str" in run && !!run.str.trim());
   return {
     ...await printMarks(page), runs,
+    hasInk(xMm: number, yFromTopMm: number) {
+      const x = Math.round(mm(xMm) * viewport.scale), y = Math.round(mm(yFromTopMm) * viewport.scale);
+      const pixels = canvas.getContext("2d").getImageData(x - 2, y - 2, 5, 5).data;
+      return pixels.some((value, index) => index % 4 === 0 && value < 180);
+    },
     readCode(code: Bounds, widthMm = 17.68, shrinkAndRotate = false) {
       expect(code.width).toBeCloseTo(mm(widthMm), 2);
       expect(code.height).toBeCloseTo(code.width, 3);
@@ -105,6 +111,25 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
+  it("prints ten cut positions in the library design proof and marks its single example QR as a sample", async () => {
+    const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes }));
+    try {
+      expect(pdf.numPages).toBe(1);
+      const sheet = await inspectSheet(await pdf.getPage(1));
+      for (const x of [10, 105, 200])
+        for (const y of [40, 94, 148, 202, 256]) expect(sheet.hasInk(x,y)).toBe(true);
+      for (const y of [13, 67, 121, 175, 229, 283])
+        for (const x of [57.5, 152.5]) expect(sheet.hasInk(x,y)).toBe(true);
+      const text = joined(sheet.runs);
+      expect(text).toContain("도서QR라벨양식미리보기");
+      expect(text).toContain("예시");
+      expect(text).toContain("우리동네도서관이야기");
+      expect(sheet.codes).toHaveLength(1);
+      const value = sheet.readCode(sheet.codes[0],30);
+      expect(value).toMatch(/^hwasun:library:preview:/);
+      expect(() => parseLibraryQR(value,projectId)).toThrow();
+    } finally { await task.destroy(); }
+  });
   it("decodes each library copy at 55% scale and 3.5-degree rotation, including duplicate titles", async () => {
     const libraryProject = "c6b1c3e7-a829-490a-b6db-43eabf533ca0";
     const ids = batch.map((entry, index) => index === 0 ? "fa4f3e90-3df0-4c80-9c3b-54d2ba94d852" : entry.itemId);
