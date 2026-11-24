@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { inventoryStockRows } from "../src/inventory-stock-model";
 import { stockQuantity } from "../src/operations-model";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR, inventoryKnownAmount, parseInventoryCommand, parseInventoryQR, parseInventoryReceipt, parseInventoryResolve, parseInventorySnapshot } from "../src/smart-inventory-model";
 import { actor, at, command, item, itemId, itemRecord, itemResolution, learnerId, movementId, projectId, purchaseId, receipt, requestId, scope, snapshot, token } from "./smart-inventory-fixtures";
@@ -21,6 +22,16 @@ it("clones exact commands, rejects authority injection and unsafe quantities, an
   expect(parseInventoryCommand(receive)).toMatchObject({ lines: [{ unitPrice: null, category: "" }] });
   for (const quantity of [0, 1.5, 1000001, Number.MAX_SAFE_INTEGER]) expect(() => parseInventoryCommand({ ...receive, lines: [{ ...receive.lines[0], quantity }] })).toThrow();
   expect(() => parseInventoryCommand({ ...receive, lines: [{ ...receive.lines[0], quantity: 1000000, unitPrice: 10000000000 }] })).toThrow();
+});
+
+it("binds a dispatch to exactly one roster recipient or QR token", () => {
+  const base = { type: "dispatch", id: movementId, date: "2026-11-24", itemId, expectedItemRevision: 1, quantity: 1, reason: "Synthetic dispatch" };
+  for (const target of [{ recipientId: learnerId }, { recipientToken: token }]) {
+    expect(parseInventoryCommand({ ...base, ...target })).toEqual({ ...base, ...target });
+  }
+  for (const target of [{}, { recipientId: "이름" }, { recipientId: learnerId, recipientToken: token }]) {
+    expect(() => parseInventoryCommand({ ...base, ...target })).toThrow();
+  }
 });
 
 it("binds snapshot, resolution and acknowledgement actor/project/target/revision instead of trusting lookalike replies", () => {
@@ -119,4 +130,43 @@ it("keeps expiry dates bound to the active purchase line or the specified item",
     expect(() => parseInventorySnapshot({ ...ledger, stockExpiries: [invalid] }, scope)).toThrow();
   }
   expect(() => parseInventorySnapshot({ ...ledger, stockExpiries: [dated, dated] }, scope)).toThrow();
+});
+
+it("preserves quick origins after receipt cancellation and distinguishes formalized items from missing legacy metadata", () => {
+  const base = snapshot();
+  base.operations.items = [itemRecord()];
+  const purchase = { id: purchaseId, revision: 1, updatedAt: at, updatedBy: actor, data: {
+    date: "2026-11-12", vendor: "", documentType: "manual" as const, evidenceId: null, reference: "", notes: "",
+    lines: [{ itemId, quantity: 2, unitPrice: 0 }],
+  } };
+  base.transactions = [{ entity: "purchase", record: purchase, voided: true, priceKnown: [false] }];
+  const purpose = { id: requestId, name: "보석십자수" };
+  const origin = { itemId, purposeId: purpose.id, quickPurchaseId: purchaseId, formalizedAt: null };
+  const extended = { ...base, purposeGroups: [purpose], itemPurposes: [origin] };
+  expect(inventoryStockRows(parseInventorySnapshot(extended, scope))[0]).toMatchObject({ purposeName: purpose.name, quick: true, stock: 0 });
+  for (const input of [base, { ...extended, itemPurposes: [] },
+    { ...extended, itemPurposes: [{ ...origin, purposeId: null, formalizedAt: at }] }]) {
+    expect(inventoryStockRows(parseInventorySnapshot(input, scope))[0]).toMatchObject({ purposeId: null, quick: false });
+  }
+  for (const invalid of [
+    { ...base, purposeGroups: [] }, { ...base, itemPurposes: [] },
+    { ...extended, purposeGroups: [purpose, purpose] }, { ...extended, itemPurposes: [origin, origin] },
+    { ...extended, itemPurposes: [{ ...origin, itemId: requestId }] },
+    { ...extended, itemPurposes: [{ ...origin, purposeId: itemId }] },
+    { ...extended, itemPurposes: [{ ...origin, quickPurchaseId: itemId }] },
+    { ...extended, itemPurposes: [{ ...origin, quickPurchaseId: null, formalizedAt: at }] },
+    { ...extended, itemPurposes: [{ ...origin, quickPurchaseId: null, purposeId: null }] },
+  ]) expect(() => parseInventorySnapshot(invalid, scope)).toThrow();
+});
+it("normalizes purpose names and accepts bulk unassignment only for a bounded distinct selection", () => {
+  const guard = { id: requestId, expectedInventoryRevision: 3 };
+  const create = { type: "createPurposeGroup", ...guard, name: " 보석십자수 " };
+  expect(parseInventoryCommand(create)).toEqual({ ...create, name: "보석십자수" });
+  for (const name of ["", "기타 (용도 지정 없음)", "줄\n바꿈", "가".repeat(81)])
+    expect(() => parseInventoryCommand({ ...create, name })).toThrow();
+  const assign = { type: "assignItemPurpose", purposeId: null, itemIds: [itemId], ...guard };
+  expect(parseInventoryCommand(assign)).toEqual(assign);
+  for (const itemIds of [[], [itemId, itemId], [false], Array(501).fill(itemId)])
+    expect(() => parseInventoryCommand({ ...assign, itemIds })).toThrow();
+  expect(() => parseInventoryCommand({ type: "formalizeQuickItem", ...guard, formalizedAt: at })).toThrow();
 });

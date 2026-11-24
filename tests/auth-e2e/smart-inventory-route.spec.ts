@@ -308,7 +308,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
       const state = data.get(projectId)!;
       if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -467,13 +467,15 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
         const item = state.operations.items.find(
             (row) => row.id === command.itemId,
           ),
-          recipient = state.recipients.find(
-            (row) => row.qrToken === command.recipientToken,
-          );
+          recipient = state.recipients.find(row => "recipientId" in command
+            ? row.id === command.recipientId
+            : row.qrToken === command.recipientToken);
+        expect(Object.hasOwn(command, "recipientId")).toBe(!Object.hasOwn(command, "recipientToken"));
         if (
           !item ||
           item.revision !== command.expectedItemRevision ||
-          !recipient ||
+          !state.permissions.recipients || !recipient ||
+          !state.operations.learners.some(row => row.id === recipient.id && row.data.status === "active") ||
           command.quantity > stock(state, item.id)
         )
           return error(route, "22023", 400);
@@ -909,7 +911,7 @@ for (const mobile of [false, true]) {
       await page.locator("#si-stock-order").selectOption(order);
       await expect(itemSummaries.first()).toContainText(firstItem);
     }
-    await page.getByRole("button", { name: "분류별", exact: true }).click();
+    await page.getByRole("button", { name: "지출분류별", exact: true }).click();
     await expect(gwan).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("stock-categories.png") });
     await page.locator("#si-stock-search").fill("연필");
@@ -1664,6 +1666,79 @@ test("an acknowledged order with a lost network response resumes the remaining c
   expect(api.attempts[2].command).toMatchObject({ type: "saveReorderIntent", id: second.id, expectedRevision: 0 });
   expect(stock(state, first.id)).toBe(5);
   expect(stock(state, second.id)).toBe(0);
+  expectNoUnexpected(api);
+});
+
+for (const width of [390, 1440]) {
+  test(`dispatches by roster with duplicate names and no QR, then retries the same voucher (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const api = await mockInventory(page, "NotFoundError");
+    const state = api.data.get(projects.first)!;
+    const withoutCard = { ...state.recipients[0], id: "85000000-0000-4000-8000-000000000022", name: "합성 동명이인", institutionNumber: "SYN-22", qrToken: null, qrRevision: 0 };
+    state.recipients[0].name = withoutCard.name;
+    state.operations.learners[0].data.name = withoutCard.name;
+    state.recipients.push(withoutCard);
+    const learner = clone(state.operations.learners[0]);
+    learner.id = withoutCard.id;
+    learner.data.institutionNumber = withoutCard.institutionNumber;
+    state.operations.learners.push(learner);
+    // An inactive learner is deliberately absent from the authorized recipient projection.
+    state.operations.learners.push({ ...clone(learner), id: "85000000-0000-4000-8000-000000000023", data: { ...learner.data, name: "합성 퇴소자", institutionNumber: "SYN-23", status: "inactive" } });
+    await openInventory(page, false);
+    await page.locator("#si-tab-scan").click();
+    await manualScan(page, itemQr(), "item");
+    const quantity = page.getByRole("dialog", { name: "불출 수량 확인", exact: true });
+    await quantity.getByLabel("배부할 수량").fill("2");
+    await quantity.getByRole("button", { name: "명부에서 수령인 선택", exact: true }).click();
+    const search = page.getByLabel("이름·기관번호 검색", { exact: true });
+    await expect(search).toBeVisible();
+    await search.fill("합성 퇴소자");
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await search.fill(withoutCard.name);
+    await expect(page.getByRole("radio")).toHaveCount(2);
+    await expect(page.getByRole("radio", { name: /TEST-ONLY-11/ })).toBeVisible();
+    await search.fill("SYN-22");
+    const target = page.getByRole("radio", { name: /합성 동명이인.*SYN-22/ });
+    await expect(target).toBeVisible();
+    await target.check();
+    await page.getByRole("button", { name: "배부 내용 확인", exact: true }).click();
+    await expect(page.locator("#si-panel-scan")).toContainText("SYN-22");
+    expect(api.attempts).toEqual([]);
+    api.loseNextResponse();
+    await page.getByRole("button", { name: "배부 확정", exact: true }).click();
+    await page.getByRole("button", { name: "같은 요청 결과 다시 확인", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
+    expect(api.attempts).toHaveLength(2);
+    expect(api.attempts[1]).toEqual(api.attempts[0]);
+    expect(api.attempts[0].command).toMatchObject({ type: "dispatch", recipientId: withoutCard.id, itemId, quantity: 2 });
+    expect(api.attempts[0].command).not.toHaveProperty("recipientToken");
+    expect(api.resolves.filter(row => row.kind === "recipient")).toEqual([]);
+    expect(state.operations.movements).toHaveLength(1);
+    expect(state.operations.movements[0].data.learnerId).toBe(withoutCard.id);
+    expect(stock(state)).toBe(3);
+    expect(withoutCard.qrToken).toBeNull();
+    expectNoUnexpected(api);
+  });
+}
+
+test("changing projects clears the roster selection before final dispatch", async ({ page }) => {
+  const api = await mockInventory(page, "NotFoundError");
+  await openInventory(page, false);
+  await page.locator("#si-tab-scan").click();
+  await manualScan(page, itemQr(), "item");
+  await page.getByRole("button", { name: "명부에서 수령인 선택", exact: true }).click();
+  await page.getByRole("radio", { name: /TEST-ONLY-11/ }).check();
+  await page.getByRole("button", { name: "배부 내용 확인", exact: true }).click();
+  await expect(page.getByRole("button", { name: "배부 확정", exact: true })).toBeEnabled();
+  page.once("dialog", dialog => dialog.accept());
+  await chooseProject(page, projects.second);
+  await expect(page.locator("#si-tab-scan")).toBeVisible();
+  await page.locator("#si-tab-scan").click();
+  await expect(page.getByRole("button", { name: "배부 확정", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await manualScan(page, itemQr(projects.second), "item");
+  await expect(page.getByRole("dialog", { name: "불출 수량 확인", exact: true })).toContainText("SYNTHETIC_PRIVATE_SECOND_ITEM");
+  expect(api.attempts).toEqual([]);
   expectNoUnexpected(api);
 });
 

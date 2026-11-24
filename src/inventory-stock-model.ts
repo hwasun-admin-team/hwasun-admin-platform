@@ -36,6 +36,9 @@ function isLatestPurchase(date: string, updatedAt: number, id: string, previous:
 export type StockItem = {
   item: OpsRecord<"item">;
   displayName: string;
+  purposeId?: string | null;
+  purposeName?: string;
+  quick?: boolean;
   category: InventoryCategoryPath;
   stock: number;
   lastActivity: string;
@@ -69,10 +72,6 @@ export function latestInventoryInspections(snapshot: InventorySnapshot): Map<str
     const previous = inspections.get(audit.itemId);
     if (!previous || Date.parse(audit.at) > Date.parse(previous)) inspections.set(audit.itemId, audit.at);
   }
-  for (const audit of snapshot.quarterlyAudits ?? []) {
-    const previous = inspections.get(audit.itemId);
-    if (!previous || Date.parse(previous) < Date.parse(audit.at)) inspections.set(audit.itemId, audit.at);
-  }
   return inspections;
 }
 
@@ -85,10 +84,19 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
   for (const item of snapshot.operations.items) {
     const number = numbers.get(item.id);
     items.set(item.id, {
+      purposeId: null, purposeName: undefined, quick: false,
       registeredAt: registrations.get(item.id), serial: number?.serial, productCode: number?.productCode,
       item, displayName: inventoryPackageName(item.data.name, item.data.spec), category: parseInventoryCategory(categories.get(item.id) ?? ""),
       stock: 0, lastActivity: "", lastCheckedAt: inspections.get(item.id), latestPurchase: null, latestPricedPurchase: null,
     });
+  }
+  const purposes = new Map(snapshot.purposeGroups?.map(group => [group.id, group.name]));
+  for (const origin of snapshot.itemPurposes ?? []) {
+    const row = items.get(origin.itemId);
+    if (!row) continue;
+    row.purposeId = origin.purposeId;
+    row.purposeName = origin.purposeId ? purposes.get(origin.purposeId) : undefined;
+    row.quick = !!origin.quickPurchaseId && !origin.formalizedAt;
   }
   // Each active transaction contributes once; voided records remain in the audit trail.
   for (const transaction of snapshot.transactions) {

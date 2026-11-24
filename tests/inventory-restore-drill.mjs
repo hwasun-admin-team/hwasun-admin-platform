@@ -26,7 +26,7 @@ export async function verifyInventoryRestore({ database, container, project, own
     const result = await launch(["exec", container, ...args]).done;
     assert.equal(result.code, 0, result.error);
   };
-  const load = "select public.portal_inventory_field_read_v1('" + project + "','" + owner + "',true,true,true,true,true,true)";
+  const load = "select public.portal_inventory_field_read_v1('" + project + "','" + owner + "',true,true,true,true,true,true,true)";
   const readLedger = async db => json(await run(auth() + load, db));
   const ledger = await readLedger(database);
   const manifestsSQL = "select v.path,v.sha256 from public.portal_operations_records r join public.portal_foundation_versions v on v.project_id=r.project_id and v.item_id=(r.data->>'evidenceId')::uuid join storage.objects o on o.name=v.path and o.bucket_id='hwasun-foundation' where r.project_id=" + q(project) + " and r.entity='purchase' and r.id=" + q(purchase);

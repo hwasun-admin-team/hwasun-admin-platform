@@ -1,7 +1,7 @@
 import { useEffect, useRef, type DragEvent, type HTMLAttributes, type PointerEvent } from "react";
 import type { StockItem } from "./inventory-stock-model";
 
-export type StockMoveKind = "category" | "location";
+export type StockMoveKind = "category" | "location" | "purpose";
 export type StockSelection = { revision: number; items: Map<string, number> };
 
 type Gesture = {

@@ -4,7 +4,7 @@ import { categoryForSave, parseInventoryCategory, type InventoryCategoryPath } f
 import { belongsToCategory, categoryLevels, categoryPrefix, levelLabels, type CategoryLevel } from "./inventory-stock-groups";
 import type { InventoryCommand, InventorySnapshot } from "./smart-inventory-types";
 
-export type StockOrganizeCommand = Extract<InventoryCommand, { type: "createGroup" | "renameGroup" | "moveItems" | "moveCategoryGroup" | "saveStockExpiry" }>;
+export type StockOrganizeCommand = Extract<InventoryCommand, { type: "createGroup" | "renameGroup" | "moveItems" | "moveCategoryGroup" | "saveStockExpiry" | "createPurposeGroup" | "assignItemPurpose" | "formalizeQuickItem" }>;
 export type StockOrganize = (command: StockOrganizeCommand) => Promise<boolean>;
 export type StockGroupEditorTarget = (
   | { kind: "category"; level: CategoryLevel; path: InventoryCategoryPath }

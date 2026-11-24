@@ -1,6 +1,6 @@
 import { dispatchStoragePrefix, firstOutstandingDispatch, forgetDispatch, rememberDispatch, type DispatchRecovery } from "./inventory-dispatch-recovery";
 import { opsUUID } from "./operations-model";
-import { InventoryValidationError, parseInventoryCommand, stableInventoryJSON, usesStockExpiries } from "./smart-inventory-model";
+import { InventoryValidationError, isPurposeCommand, parseInventoryCommand, stableInventoryJSON, usesStockExpiries } from "./smart-inventory-model";
 import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
 import type { InventoryCodeResolve } from "./inventory-field-types";
 import { InventoryCloudError } from "./smart-inventory-repository";
@@ -273,7 +273,11 @@ export class SmartInventoryController implements SmartInventoryPort {
       this.value.message = "소비기한을 지원하는 물품 원장을 먼저 확인하세요.";
       this.emit(); return false;
     }
-    if (!this.pending && "expectedInventoryRevision" in command && command.type !== "saveStockExpiry") {
+    if (!this.pending && isPurposeCommand(command) && (!this.value.snapshot?.purposeGroups || !this.value.snapshot.itemPurposes)) {
+      this.value.message = "용도 분류를 지원하는 물품 원장을 먼저 확인하세요.";
+      this.emit(); return false;
+    }
+    if (!this.pending && "expectedInventoryRevision" in command && command.type !== "saveStockExpiry" && !isPurposeCommand(command)) {
       const snapshot = this.value.snapshot!;
       if (!snapshot.groups || !snapshot.quarterlyAudits || !snapshot.itemRegistrations) {
         this.value.message = "분류·위치 및 분기 실사가 적용된 물품 원장을 먼저 확인하세요.";

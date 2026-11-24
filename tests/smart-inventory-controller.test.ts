@@ -185,3 +185,19 @@ it("requires advertised corrections, the same receipt revision and current recip
   expect(await f.controller.command(edit)).toBe(true);
   expect(f.commandRpc).toHaveBeenCalledTimes(1);
 });
+
+it("blocks purpose writes on legacy projections and preserves the exact selection when retrying", async () => {
+  const f = fixture();
+  await ready(f);
+  const assign = { type: "assignItemPurpose" as const, id: requestId, expectedInventoryRevision: 0, purposeId: null, itemIds: [itemId] };
+  expect(await f.controller.command(assign)).toBe(false);
+  expect(f.commandRpc).not.toHaveBeenCalled();
+  f.read.mockResolvedValue({ ...snapshot(), purposeGroups: [], itemPurposes: [] });
+  await f.controller.refresh();
+  f.commandRpc.mockRejectedValueOnce(new InventoryCloudError("indeterminate", "응답 미확인", true));
+  expect(await f.controller.command(assign, requestId)).toBe(false);
+  const original = structuredClone(assign);
+  assign.itemIds.length = 0;
+  expect(await f.controller.retry()).toBe(true);
+  expect(f.commandRpc).toHaveBeenLastCalledWith(scope, requestId, original);
+});
