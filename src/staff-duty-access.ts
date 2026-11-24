@@ -16,7 +16,7 @@ type VerifiedStaffProject = {
 /** Use verified current-project membership, never self-reported signup metadata or a page grant. */
 export function staffDutyScope(actor: VerifiedStaffProject, policy: RolePageAccessSnapshot | null | undefined) {
   if (!policy || !actor.userId || !actor.projectId || policy.actorId !== actor.userId || policy.projectId !== actor.projectId ||
-      actor.approvedVolunteer || actor.businessRole === "instructor" || policy.blockedPages.includes(staffDutyView) || !internalRoles.has(policy.role)) return null;
+      policy.workScope || actor.approvedVolunteer || actor.businessRole === "instructor" || policy.blockedPages.includes(staffDutyView) || !internalRoles.has(policy.role)) return null;
   const managedStaff = actor.mode === "staff";
   const verifiedOperator = policy.canManage && (actor.mode === "operator" || !actor.mode && actor.legacyRole === "coordinator");
   const verifiedLegacyStaff = !actor.mode && (actor.businessRole === "director" || actor.businessRole === "staff");

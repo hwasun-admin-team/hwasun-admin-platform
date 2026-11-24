@@ -42,9 +42,17 @@ export function parseAccessPermissions(value: unknown, mode: "operator" | Accoun
   return result;
 }
 function parseProject(input: unknown): AccessProject {
-  const v = exact(input, ["id", "label", "code", "canManage", "mode", "permissions", "accountRevision", "instructorId"]);
+  const hasWorkScope = object(input) && Object.hasOwn(input, "workScope");
+  const v = exact(input, ["id", "label", "code", "canManage", "mode", "permissions", "accountRevision", "instructorId", ...(hasWorkScope ? ["workScope"] : [])]);
   if (!text(v.label, 160, true) || !(v.code === "" || code(v.code)) || typeof v.canManage !== "boolean" || !(v.mode === "operator" || kind(v.mode)) || !integer(v.accountRevision, v.mode === "operator" ? 0 : 1, 1000000) || !(v.instructorId === null || accessUUID(v.instructorId)) || v.mode === "instructor" && v.instructorId === null || v.mode !== "instructor" && v.instructorId !== null || v.mode !== "operator" && v.canManage) fail();
-  return { id: uuid(v.id), label: v.label, code: v.code, canManage: v.canManage, mode: v.mode, permissions: parseAccessPermissions(v.permissions, v.mode), accountRevision: v.accountRevision, instructorId: v.instructorId === null ? null : uuid(v.instructorId) };
+  const permissions = parseAccessPermissions(v.permissions, v.mode);
+  const project: AccessProject = { id: uuid(v.id), label: v.label, code: v.code, canManage: v.canManage, mode: v.mode, permissions, accountRevision: v.accountRevision, instructorId: v.instructorId === null ? null : uuid(v.instructorId) };
+  if (hasWorkScope) {
+    if (v.workScope !== "library-inventory" || v.mode !== "staff" || !permissions.inventory.write ||
+        accessCategories.some(category => category !== "inventory" && permissions[category].read)) fail();
+    project.workScope = v.workScope;
+  }
+  return project;
 }
 function parseRequest(input: unknown, admin = false, withSignups = false): AccessRequest | (AccessRequest & { userId: string; email: string; candidateIds: string[] }) {
   const v = exact(input, ["id", "projectId", "name", "phone", "status", "revision", "createdAt", ...(admin ? ["userId", "email", "candidateIds"] : []), ...(withSignups ? ["signupKind", "source"] : [])]);
