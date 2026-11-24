@@ -44,7 +44,7 @@ export function OrderDeliveryDialog({ snapshot, target, category, fields, onChan
         {snapshot.stockExpiries && <ReceiptExpiryDate value={fields.expiresOn} collapsible
           onChange={value => onChange({ expiresOn: value, confirmed: false })} />}
         {problem ? <p role="alert" className="si-error">{problem}</p> : <p>이번 입고 후 발주 잔량 <strong>{(target.remaining - Number(quantity)).toLocaleString("ko-KR")}{unit}</strong></p>}
-        <label className="si-check"><input id="oi-purchase-confirm" type="checkbox" checked={confirmed} onChange={e => onChange({ confirmed: e.target.checked })} />실제로 받은 물품과 수량을 확인했습니다.</label>
+        <label className="admin-check-action"><input id="oi-purchase-confirm" type="checkbox" checked={confirmed} onChange={e => onChange({ confirmed: e.target.checked })} />실제로 받은 물품과 수량을 확인했습니다.</label>
         <div className="si-actions"><button type="submit" className="si-primary" disabled={!confirmed || !!problem}>등록 · QR 라벨 받기</button>
           <button type="button" onClick={onEvidence}>증빙 파일로 검수</button></div>
       </fieldset>

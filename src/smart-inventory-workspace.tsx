@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { InventoryOptions } from "./operations-inventory";
 import type { OpsItem, OpsMovement, OpsRecord, OpsScope, OpsWorkspacePort, ReceiptOCRProgress } from "./operations-types";
 import type { InventoryCatalogCommand, InventoryCommand, InventoryReceipt, InventoryRecipient, InventoryResolve, InventorySnapshot, InventoryTransaction } from "./smart-inventory-types";
-import { encodeInventoryItemQR, parseInventoryQR } from "./smart-inventory-model";
+import { encodeInventoryItemQR, isQuickReceiveItemName, parseInventoryQR } from "./smart-inventory-model";
 import type { InventoryCodeResolve, InventoryItemLabel, InventoryLabelKind } from "./inventory-field-types";
 import { parseInventoryCode, parseInventoryScan, findInventoryDraftCode } from "./inventory-field-model";
 import { InventoryFieldPanel, QuickInventoryPanel, ProductLabelOption, initialInventoryFieldUI, emptyInventoryLabel, inspectionDate, type InventoryFieldUI, type QuickInventoryLine } from "./inventory-field-workspace";
@@ -1372,7 +1372,7 @@ export class SmartInventoryWorkspace {
       this.ui.field.seenCodes.add(context.code);
       if (checkedAt && !this.ui.field.checked.some(row => row.itemId === context.itemId)) this.ui.field.checked.push({ itemId: context.itemId, name: context.name, checkedAt });
       this.ui.message = checkedAt ? context.name + " · 검수일 " + inspectionDate(checkedAt) + " 확인" : "실물 검수를 저장했습니다. 최신 원장을 다시 확인하면 검수일이 표시됩니다.";
-      this.restartFieldCamera("inspect");
+      this.restartInspectionCamera();
     } else if (context.kind === "label") {
       const label = this.snapshot()?.labels?.find(row => row.id === context.labelId && row.active);
       if (label) { this.selectSavedLabel(label.id); await this.printFieldLabel(label.id); }
@@ -1458,12 +1458,14 @@ export class SmartInventoryWorkspace {
   }
   stopCamera(notify = true) {
     this.fieldCameraGeneration++;
+    this.ui.field.quick.pendingCode = "";
+    this.ui.field.quick.cameraFlow = false;
     if (this.fieldRestartTimer !== null) clearTimeout(this.fieldRestartTimer);
     this.fieldRestartTimer = null;
     this.camera.stop();
     if (this.ui.scan.cameraActive) this.ui.scan.camera = "";
     this.ui.scan.cameraActive = false;
-    this.ui.field.cameraActive = false; this.ui.field.continuous = false; this.ui.field.capture = null;
+    this.ui.field.camera = ""; this.ui.field.cameraActive = false; this.ui.field.continuous = false; this.ui.field.capture = null;
     if (notify) this.notify();
   }
   async startCamera() {
@@ -1598,85 +1600,124 @@ export class SmartInventoryWorkspace {
     const q = this.ui.field.quick;
     q.open = true;
     if (!q.date) q.date = seoulToday();
-    if (q.eachCategory === null) q.eachCategory = typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches && (window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0);
-    this.notify(); requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#si-quick-code")?.focus());
+    this.notify();
+    if (!window.matchMedia("(pointer: coarse)").matches) this.focusQuickInput();
   }
   closeQuickReceive() { if (this.locked()) return; this.stopCamera(false); this.ui.field.quick.open = false; this.notify(); }
   async startFieldCamera(mode: "inspect" | "label" | "quick", continuous?: boolean) {
-    if (this.locked() || !this.canWrite() || mode === "quick" && !!this.ui.field.quick.waitingKey) return;
-    const video = this.host?.querySelector<HTMLVideoElement>("#si-field-camera"); if (!video) return;
+    const f = this.ui.field;
+    const visible = mode === "quick"
+      ? this.ui.tab === "receive" && f.quick.open && !f.quick.waitingKey
+      : this.ui.tab === "items" && f.panel === mode;
+    if (!visible || this.locked() || !this.canWrite() || document.visibilityState === "hidden") return;
+    const video = this.host?.querySelector<HTMLVideoElement>("#si-field-camera"); if (!video?.isConnected) return;
     this.stopCamera(false);
-    const token = this.generation, cameraToken = this.fieldCameraGeneration, f = this.ui.field;
+    const token = this.generation, cameraToken = this.fieldCameraGeneration;
     f.capture = mode; f.continuous = continuous ?? (mode === "inspect" || mode === "quick" && !f.quick.eachCategory); f.cameraActive = true;
     this.notify();
     try {
-      await this.camera.start(video, value => { if (this.current(token) && cameraToken === this.fieldCameraGeneration) { f.cameraActive = false; void this.acceptFieldCode(value, mode, true); } }, status => { if (this.current(token) && cameraToken === this.fieldCameraGeneration) { f.camera = status.message; f.cameraActive = status.phase === "starting" || status.phase === "scanning"; this.notify(); } });
+      const active = () => this.current(token) && cameraToken === this.fieldCameraGeneration;
+      await this.camera.start(video, async value => {
+        if (active()) await this.acceptFieldCode(value, mode, true);
+      }, status => {
+        if (!active()) return;
+        f.camera = status.phase === "idle" ? "" : status.message;
+        f.cameraActive = status.phase === "starting" || status.phase === "scanning";
+        this.notify();
+      }, { continuous: mode === "quick" && f.continuous, productCodes: mode === "quick" });
     } catch (error) { if (this.current(token) && cameraToken === this.fieldCameraGeneration) { f.cameraActive = false; f.continuous = false; this.say((error as Error).message, true); } }
   }
-  private restartFieldCamera(mode: "inspect" | "quick", delay = 700) {
+  private restartInspectionCamera() {
     const f = this.ui.field, token = this.generation, cameraToken = this.fieldCameraGeneration;
-    if (!f.continuous || f.capture !== mode) return;
+    if (!f.continuous || f.capture !== "inspect") return;
     if (this.fieldRestartTimer !== null) clearTimeout(this.fieldRestartTimer);
     this.fieldRestartTimer = setTimeout(() => {
       this.fieldRestartTimer = null;
-      if (!this.current(token) || cameraToken !== this.fieldCameraGeneration || this.locked() || document.visibilityState === "hidden" || this.ui.tab !== (mode === "inspect" ? "items" : "receive") || mode === "inspect" && f.panel !== "inspect" || mode === "quick" && (!f.quick.open || f.quick.waitingKey)) return;
-      void this.startFieldCamera(mode, true);
-    }, delay);
+      if (!this.current(token) || cameraToken !== this.fieldCameraGeneration || this.locked() || document.visibilityState === "hidden" || this.ui.tab !== "items" || f.panel !== "inspect") return;
+      void this.startFieldCamera("inspect", true);
+    }, 700);
   }
   async acceptFieldCode(input: string, mode: "inspect" | "label" | "quick", fromCamera = false) {
     const service = this.options.smart, s = this.snapshot(), f = this.ui.field;
-    if (!service || !s || this.locked() || !this.canWrite() || mode === "quick" && !!f.quick.waitingKey) return;
-    this.camera.stop(); f.cameraActive = false;
-    const token = this.generation;
+    if (!service || !s || this.locked() || !this.canWrite() || mode === "quick" && (f.quick.waitingKey || f.quick.pendingCode)) return;
+    if (mode === "quick" && !fromCamera) this.stopCamera(false);
+    else if (mode !== "quick" || !f.continuous) { this.camera.stop(); f.cameraActive = false; }
+    const token = this.generation, cameraToken = this.fieldCameraGeneration;
     this.ui.message = ""; this.ui.error = false; this.notify();
     try {
       const code = parseInventoryCode(input);
       parseInventoryScan(code, s.projectId, "item");
       if (mode === "label") { f.label.value = code; f.label.generate = false; f.raw = ""; this.say("코드 내용을 읽었습니다. 상품과 라벨 종류를 확인하고 저장하세요."); return; }
-      if (mode === "inspect" && f.seenCodes.has(code)) { this.say("이번 검수에서 이미 확인한 코드입니다. 수량은 바꾸지 않았습니다."); this.restartFieldCamera("inspect"); return; }
-      if (mode === "quick" && findInventoryDraftCode(f.quick.lines, code) >= 0) { this.say("이미 추가된 코드입니다. 입고 수량을 늘리지 않았습니다."); f.quick.raw = ""; this.restartFieldCamera("quick"); this.focusQuickInput(); return; }
+      if (mode === "inspect" && f.seenCodes.has(code)) { this.say("이번 검수에서 이미 확인한 코드입니다. 수량은 바꾸지 않았습니다."); this.restartInspectionCamera(); return; }
+      if (mode === "quick" && findInventoryDraftCode(f.quick.lines, code) >= 0) { this.say("이미 추가된 코드입니다. 입고 수량을 늘리지 않았습니다."); f.quick.raw = ""; if (!fromCamera) this.focusQuickInput(); return; }
       if (!service.lookupCode) throw new Error("상품 코드 기능을 사용할 수 없습니다. 최신 앱과 원장 연결을 확인하세요.");
+      if (mode === "quick") {
+        f.quick.pendingCode = code;
+        this.notify();
+      }
       const result = await service.lookupCode(code);
-      if (!this.current(token) || this.ui.tab !== (mode === "inspect" ? "items" : "receive") || mode === "inspect" && f.panel !== "inspect" || mode === "quick" && !f.quick.open) return;
+      if (!this.current(token) || (fromCamera || mode === "quick") && cameraToken !== this.fieldCameraGeneration || !this.canWrite() || this.ui.tab !== (mode === "inspect" ? "items" : "receive") || mode === "inspect" && f.panel !== "inspect" || mode === "quick" && !f.quick.open) return;
       if (!result) { this.say(this.viewState().message || "코드를 확인하지 못했습니다. 현재 원장과 코드 사용 상태를 다시 확인하세요.", true); return; }
       if (mode === "inspect") {
         if (result.kind !== "item") { this.say("등록되지 않은 코드입니다. 입고 검수의 신규상품 간단추가에서 확인하세요.", true); return; }
-        if (f.checked.some(row => row.itemId === result.item.id)) { f.seenCodes.add(code); this.say("이번에 이미 확인한 품목입니다. 다른 라벨을 읽어도 수량은 바꾸지 않습니다."); this.restartFieldCamera("inspect"); return; }
+        if (f.checked.some(row => row.itemId === result.item.id)) { f.seenCodes.add(code); this.say("이번에 이미 확인한 품목입니다. 다른 라벨을 읽어도 수량은 바꾸지 않습니다."); this.restartInspectionCamera(); return; }
         await this.perform({ type: "inspect", id: crypto.randomUUID(), itemId: result.item.id, expectedItemRevision: result.item.revision }, { kind: "inspection", itemId: result.item.id, name: result.item.data.name, code });
         f.raw = "";
       } else {
         const q = f.quick;
         if (q.lines.length >= 100) throw new Error("한 번에 100품목까지 검수할 수 있습니다. 현재 목록을 확정한 뒤 이어서 등록하세요.");
-        if (result.kind === "item" && q.lines.some(row => row.itemId === result.item.id)) { q.raw = ""; this.say("이미 목록에 있는 상품의 다른 라벨입니다. 입고 수량을 늘리지 않았습니다."); this.restartFieldCamera("quick"); this.focusQuickInput(); return; }
+        if (result.kind === "item" && q.lines.some(row => row.itemId === result.item.id)) { q.raw = ""; this.say("이미 목록에 있는 상품의 다른 라벨입니다. 입고 수량을 늘리지 않았습니다."); if (!fromCamera) this.focusQuickInput(); return; }
         const item = result.kind === "item" ? result.item : null;
         const row: QuickInventoryLine = { key: crypto.randomUUID(), newId: crypto.randomUUID(), itemId: item?.id ?? "", expectedRevision: item?.revision ?? 0, code,
           labelKind: /[^\x20-\x7e]/.test(code) || code.length > 80 || /^(?:https?:|hwasun:)/i.test(code) ? "qr" : "barcode",
-          name: item?.data.name ?? "미확인 품목 · " + (code.length > 24 ? code.slice(0, 21) + "…" : code), spec: item?.data.spec ?? "", unit: item?.data.unit ?? "개", category: result.kind === "item" ? result.category || "기타" : "기타", kind: item?.data.kind ?? "consumable", location: item?.data.location ?? "", quantity: "1", unitPrice: "", expiresOn: "" };
+          name: item?.data.name ?? "", spec: item?.data.spec ?? "", unit: item?.data.unit ?? "개", category: result.kind === "item" ? result.category || "기타" : "기타", kind: item?.data.kind ?? "consumable", location: item?.data.location ?? "", quantity: "1", unitPrice: "", expiresOn: "" };
         q.lines.push(row); q.raw = ""; q.confirmed = false; q.cameraFlow = fromCamera;
         q.waitingKey = q.eachCategory ? row.key : null;
-        this.say(result.kind === "item" ? "등록된 상품을 검수 목록에 연결했습니다." : "미등록 코드를 기타로 모았습니다. 확정 전 품목과 실제 수량을 확인하세요.");
-        if (q.waitingKey) requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>('[data-quick-category="' + row.key + '"]')?.focus());
-        else { this.restartFieldCamera("quick"); this.focusQuickInput(); }
+        this.say(result.kind === "item" ? "등록된 상품을 검수 목록에 연결했습니다." : "신규 코드를 추가했습니다. 입고 확정 전에 물품명을 입력하세요.");
+        if (q.waitingKey) requestAnimationFrame(() => {
+          const selector = row.itemId ? '[data-quick-category="' + row.key + '"]' : "#si-quick-name-" + row.key;
+          this.host?.querySelector<HTMLInputElement>(selector)?.focus();
+        });
+        else if (!fromCamera) this.focusQuickInput();
       }
-    } catch (error) { if (this.current(token)) this.say((error as Error).message, true); }
-    finally { if (this.current(token)) this.notify(); }
+    } catch (error) {
+      if (this.current(token) && cameraToken === this.fieldCameraGeneration) this.say((error as Error).message, true);
+    } finally {
+      if (this.current(token) && cameraToken === this.fieldCameraGeneration) {
+        if (mode === "quick") f.quick.pendingCode = "";
+        this.notify();
+      }
+    }
   }
   private focusQuickInput() { requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#si-quick-code")?.focus()); }
+  private checkQuickItemName(line: QuickInventoryLine) {
+    if (line.itemId || isQuickReceiveItemName(line.name, line.code)) return true;
+    line.nameReviewed = true;
+    this.say("입고할 신규 물품의 이름을 입력하세요.", true);
+    requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#si-quick-name-" + line.key)?.focus());
+    return false;
+  }
   completeQuickCategory() {
     const q = this.ui.field.quick, row = q.lines.find(line => line.key === q.waitingKey);
-    if (this.locked() || !row) return;
+    if (this.locked() || !row || !this.checkQuickItemName(row)) return;
     if (!row.category.trim() || row.category.length > 80) { this.say("구분을 80자 이내로 입력하세요.", true); return; }
-    q.waitingKey = null; q.confirmed = false; this.notify(); this.focusQuickInput();
-    if (q.cameraFlow) requestAnimationFrame(() => void this.startFieldCamera("quick", false));
+    q.waitingKey = null; q.confirmed = false; this.notify();
+    if (q.cameraFlow) {
+      const session = this.fieldCameraGeneration;
+      requestAnimationFrame(() => {
+        if (session === this.fieldCameraGeneration) void this.startFieldCamera("quick", false);
+      });
+    } else this.focusQuickInput();
   }
   async saveQuickReceive() {
     const q = this.ui.field.quick, snapshot = this.snapshot();
-    if (!snapshot || this.locked() || !this.canWrite()) return;
+    if (!snapshot || this.locked() || !this.canWrite() || q.pendingCode) return;
     try {
       if (!q.confirmed || !q.lines.length || q.waitingKey) throw new Error("코드·입고일·품목과 실제 수량을 검수하고 확인을 선택하세요.");
       if (!/^\d{4}-\d\d-\d\d$/.test(q.date) || new Date(q.date + "T00:00:00Z").toISOString().slice(0, 10) !== q.date) throw new Error("유효한 입고일을 확인하세요.");
       for (const line of q.lines) {
-        if (!line.name.trim() || line.name.length > 200 || !line.category.trim() || line.category.length > 80 || !line.unit.trim()) throw new Error("품명·구분·단위를 확인하세요. 미확인 품명은 표시된 임시 명칭으로 저장한 뒤 수정할 수 있습니다.");
+        if (!this.checkQuickItemName(line)) return;
+        if (!line.category.trim() || line.category.length > 80 || !line.unit.trim()) throw new Error("구분과 단위를 확인하세요.");
         whole(line.quantity);
         if (line.unitPrice !== "" && (!Number.isSafeInteger(Number(line.unitPrice)) || Number(line.unitPrice) < 0 || Number(line.unitPrice) > 10000000000)) throw new Error("단가를 확인하세요. 미기재이면 비워 두세요.");
         if (line.expiresOn && !opsDate(line.expiresOn)) throw new Error("소비기한을 1900년부터 2200년 사이의 날짜로 입력하세요.");
@@ -1684,8 +1725,8 @@ export class SmartInventoryWorkspace {
         validateInventoryLabelCode({ kind: line.labelKind, value: line.code });
       }
       this.stopCamera(false);
-      const labels: InventoryLabelInput[] = q.lines.map(line => ({ projectId: snapshot.projectId, itemId: line.itemId || line.newId, category: line.category, name: line.name, spec: line.spec, quantity: whole(line.quantity), unit: line.unit, acquiredOn: q.date, location: line.location, label: { kind: line.labelKind, value: line.code } }));
-      await this.perform({ type: "quickReceive", id: q.id, date: q.date, notes: q.notes, lines: q.lines.map(line => ({ itemId: line.itemId || line.newId, expectedItemRevision: line.expectedRevision, item: line.itemId ? null : { name: line.name, spec: line.spec, unit: line.unit, kind: line.kind, location: line.location, minimumQuantity: 0, active: true, notes: "" }, category: line.category, quantity: whole(line.quantity), unitPrice: line.unitPrice === "" ? null : Number(line.unitPrice), ...(line.expiresOn ? { expiresOn: line.expiresOn } : {}), code: line.code, kind: line.labelKind })) }, { kind: "quickReceive", labels });
+      const labels: InventoryLabelInput[] = q.lines.map(line => ({ projectId: snapshot.projectId, itemId: line.itemId || line.newId, category: line.category, name: line.name.trim(), spec: line.spec, quantity: whole(line.quantity), unit: line.unit, acquiredOn: q.date, location: line.location, label: { kind: line.labelKind, value: line.code } }));
+      await this.perform({ type: "quickReceive", id: q.id, date: q.date, notes: q.notes, lines: q.lines.map(line => ({ itemId: line.itemId || line.newId, expectedItemRevision: line.expectedRevision, item: line.itemId ? null : { name: line.name.trim(), spec: line.spec, unit: line.unit, kind: line.kind, location: line.location, minimumQuantity: 0, active: true, notes: "" }, category: line.category, quantity: whole(line.quantity), unitPrice: line.unitPrice === "" ? null : Number(line.unitPrice), ...(line.expiresOn ? { expiresOn: line.expiresOn } : {}), code: line.code, kind: line.labelKind })) }, { kind: "quickReceive", labels });
     } catch (error) { this.say((error as Error).message, true); }
   }
   exportCSV() {
@@ -2514,7 +2555,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
           {firstIssue.row != null && `${firstIssue.row + 1}행 · `}{firstIssue.message}{" "}
           <button type="button" onClick={() => setStage("review")}>품목 검수로</button>
         </p>}
-        <label className="si-check"><input id="oi-purchase-confirm" type="checkbox" checked={r.confirmed}
+        <label className="admin-check-action"><input id="oi-purchase-confirm" type="checkbox" checked={r.confirmed}
           onChange={e => { r.confirmed = e.target.checked; w.notify(); }} />실제로 받은 품목·수량과 증빙 금액을 확인했습니다.</label>
         <ProductLabelOption w={w} id="si-receive-product-option" />
         {d.file && <small>{w.options.canUploadEvidence?.() !== false && w.options.uploadEvidence ? "확정 시 원본을 보호 보관함에 연결합니다." : "현재 계정에서는 원본 공동 보관 없이 확인한 항목만 등록합니다."}</small>}

@@ -134,6 +134,7 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(migration("inventory_audit_methods"),database,runner);
   await run(migration("inventory_dispatch_review"),database,runner);
   await run(migration("inventory_project_read_plans"),database,runner);
+  await run(migration("inventory_quick_receive_names"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");

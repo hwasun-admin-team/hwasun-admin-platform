@@ -14,23 +14,31 @@ function barcodeImage(value: string, format: "EAN13" | "EAN8" | "CODE128" | "COD
   return "data:image/svg+xml;base64," + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="460" viewBox="0 0 ${width} 460"><rect width="${width}" height="460" fill="white"/><g fill="black">${bars}</g></svg>`).toString("base64");
 }
 
-async function localCamera(page: Page) {
+async function localCamera(page: Page, size = { width: 512, height: 512 }) {
   // A plain local document isolates camera decoding from unrelated app/HMR work.
   await page.route("**/inventory-camera-harness", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><html lang='ko'><head><meta charset='utf-8'><title>합성 QR 카메라 검사</title></head><body></body></html>" }));
   await page.goto("/inventory-camera-harness");
-  await page.evaluate(async () => {
+  await page.evaluate(async size => {
     const path = "/src/inventory-qr-camera.ts";
     const { InventoryQrCamera } = await import(/* @vite-ignore */ path);
     const root = document.createElement("section");
     const source = document.createElement("canvas");
-    source.width = 512; source.height = 512; source.style.width = "128px";
+    source.width = size.width; source.height = size.height; source.style.width = "128px";
     const video = document.createElement("video"); video.style.width = "256px";
     root.append(source, video); document.body.replaceChildren(root);
     const context = source.getContext("2d")!;
     let picture: HTMLImageElement | null = null, frame = 0;
+    let smallSupplierLabel = false;
     const draw = () => {
-      context.fillStyle = "white"; context.fillRect(0, 0, 512, 512);
-      if (picture) context.drawImage(picture, 0, 0, 512, 512);
+      context.fillStyle = "white"; context.fillRect(0, 0, source.width, source.height);
+      if (picture && smallSupplierLabel) {
+        const width = picture.naturalWidth * (1.65 / 3);
+        context.save();
+        context.translate(source.width / 2, source.height / 2);
+        context.rotate(3.5 * Math.PI / 180);
+        context.drawImage(picture, -width / 2, -65, width, 130);
+        context.restore();
+      } else if (picture) context.drawImage(picture, 0, 0, source.width, source.height);
       frame = requestAnimationFrame(draw);
     };
     draw();
@@ -42,14 +50,15 @@ async function localCamera(page: Page) {
     } });
     (window as any).__inventoryCamera = {
       camera, video, streams, values, phases,
-      async show(url: string | null) {
-        picture = null;
+      async show(url: string | null, smallLabel = false) {
+        picture = null; smallSupplierLabel = smallLabel;
         if (url) { const image = new Image(); image.src = url; await image.decode(); picture = image; }
       },
+      startReceiving: () => camera.start(video, (value: string) => { values.push(value); }, undefined, { productCodes: true, continuous: true }),
       start: () => camera.start(video, (value: string) => values.push(value), (status: { phase: string }) => phases.push(status.phase)),
       close() { camera.dispose(); cancelAnimationFrame(frame); },
     };
-  });
+  }, size);
 }
 
 test("real QR pixels pass through local video and ZXing once per explicitly started stage", async ({ page }) => {
@@ -133,5 +142,20 @@ test("upright rack QR labels decode even when the first orientation misses their
     await expect.poll(() => page.evaluate(() => (window as any).__inventoryCamera.values), { timeout: 4000 }).toEqual(codes.slice(0, index + 1));
     expect(await page.evaluate(() => (window as any).__inventoryCamera.video.srcObject)).toBeNull();
   }
+  await page.evaluate(() => (window as any).__inventoryCamera.close());
+});
+
+test("receiving reads narrow angled EAN13 and CODE128 labels in one live camera session", async ({ page }) => {
+  await localCamera(page, { width: 1280, height: 720 });
+  await page.evaluate(() => (window as any).__inventoryCamera.startReceiving());
+  const codes = [["0123456789012", "EAN13"], ["HW-042xB7-61", "CODE128"]] as const;
+  for (const [value, format] of codes) {
+    await page.evaluate(url => (window as any).__inventoryCamera.show(url, true), barcodeImage(value, format));
+    await expect.poll(() => page.evaluate(() => (window as any).__inventoryCamera.values.at(-1)), { timeout: 2000 }).toBe(value);
+  }
+  expect(await page.evaluate(() => {
+    const { streams, values } = (window as any).__inventoryCamera;
+    return [streams.length, streams[0].getVideoTracks()[0].readyState, values];
+  })).toEqual([1, "live", codes.map(([value]) => value)]);
   await page.evaluate(() => (window as any).__inventoryCamera.close());
 });

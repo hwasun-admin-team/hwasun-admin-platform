@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
+import JsBarcode from "jsbarcode";
 import type { OpsItem, OpsRecord } from "../../src/operations-types";
 import type {
   InventoryCommand,
@@ -149,7 +150,7 @@ function stock(state: InventorySnapshot, id = itemId) {
 /** Strict actor/project-bound synthetic service for the production main route. */
 async function fieldService(page: Page) {
   await page.addInitScript(() => {
-    const probe = { active: 0, stopped: 0 };
+    const probe = { active: 0, stopped: 0, barcodeBits: "" };
     Object.defineProperty(window, "inventoryFieldCameraProbe", {
       value: probe,
     });
@@ -159,9 +160,19 @@ async function fieldService(page: Page) {
         canvas.width = 640;
         canvas.height = 480;
         const context = canvas.getContext("2d")!;
-        context.fillStyle = "white";
-        context.fillRect(0, 0, 640, 480);
-        const stream = canvas.captureStream(4);
+        const draw = () => {
+          context.fillStyle = "white";
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          const { barcodeBits } = probe;
+          const left = Math.floor((canvas.width - barcodeBits.length * 3) / 2);
+          context.fillStyle = "black";
+          for (let index = 0; index < barcodeBits.length; index++) {
+            if (barcodeBits[index] === "1") context.fillRect(left + index * 3, 155, 3, 170);
+          }
+        };
+        draw();
+        const timer = window.setInterval(draw, 80);
+        const stream = canvas.captureStream(12);
         for (const track of stream.getTracks()) {
           const stop = track.stop.bind(track);
           let stopped = false;
@@ -171,6 +182,7 @@ async function fieldService(page: Page) {
               stopped = true;
               probe.active--;
               probe.stopped++;
+              window.clearInterval(timer);
             }
             stop();
           };
@@ -212,6 +224,7 @@ async function fieldService(page: Page) {
     string,
     { payload: string; receipt: FieldReceipt }
   >();
+  const heldLookups = new Map<string, Promise<void>>();
   let denied = false,
     loseResponse = false;
   const ok = (route: Route, body: unknown, status = 200) =>
@@ -254,7 +267,7 @@ async function fieldService(page: Page) {
   );
   await page.route(
     `${educationOrigin}/rest/v1/rpc/portal_inventory_*`,
-    (route) => {
+    async (route) => {
       const actorId = actor(route),
         path = new URL(route.request().url()).pathname,
         body = route.request().postDataJSON();
@@ -312,6 +325,8 @@ async function fieldService(page: Page) {
         const code = String(body.p_code);
         expect(code).toBe(code.trim());
         lookups.push(code);
+        const held = heldLookups.get(code);
+        if (held) await held;
         const target = bindings.get(projectId)!.get(code);
         if (target)
           return target.active
@@ -544,6 +559,14 @@ async function fieldService(page: Page) {
     deny: (value = true) => {
       denied = value;
     },
+    holdLookup(code: string) {
+      let release!: () => void;
+      heldLookups.set(code, new Promise<void>(resolve => { release = resolve; }));
+      return () => {
+        heldLookups.delete(code);
+        release();
+      };
+    },
     loseNextResponse: () => {
       loseResponse = true;
     },
@@ -578,10 +601,66 @@ async function quickScan(page: Page, code: string) {
   await page.locator("#si-quick-code").fill(code);
   await page.locator("#si-quick-code").press("Enter");
 }
+async function showCameraBarcode(page: Page, code: string) {
+  const barcode: { encodings?: { data: string }[] } = {};
+  JsBarcode(barcode as unknown as SVGElement, code, { format: "CODE128", displayValue: false });
+  const bits = barcode.encodings!.map(row => row.data).join("");
+  await page.evaluate(bits => {
+    (window as unknown as { inventoryFieldCameraProbe: { barcodeBits: string } }).inventoryFieldCameraProbe.barcodeBits = bits;
+  }, bits);
+}
 async function openQuick(page: Page) {
   await page.locator("#si-tab-receive").click();
   await page.locator("#si-quick-open").click();
 }
+test.describe("field controls", () => {
+  test.use({ hasTouch: true });
+  test("quick intake confirmation controls support touch and keyboard at field widths", async ({ page }) => {
+    const api = await fieldService(page);
+    await openInventory(page);
+    await openQuick(page);
+    const mode = page.getByRole("switch", { name: "연속 스캔", exact: true });
+    const receipt = page.getByRole("checkbox", { name: "코드·입고일·품명·실제 수량 확인" });
+    const print = page.getByRole("checkbox", { name: "제품 부착용 라벨도 인쇄" });
+    const submit = page.locator("#si-quick-save");
+    await expect(receipt).toBeDisabled();
+    await expect(submit).toBeDisabled();
+
+    await mode.focus();
+    await page.keyboard.press("Space");
+    await expect(mode).not.toBeChecked();
+    await expect(mode.locator("..")).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("Space");
+    await expect(mode).toBeChecked();
+
+    await quickScan(page, barcode);
+    await expect(receipt).toBeEnabled();
+    await receipt.focus();
+    await page.keyboard.press("Space");
+    await expect(receipt).toBeChecked();
+    await expect(submit).toBeEnabled();
+    await page.keyboard.press("Tab");
+    await expect(print).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(print).toBeChecked();
+    for (const width of [320, 390, 768, 1109]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const control of [mode, receipt, print]) {
+        const target = await control.locator("..").boundingBox();
+        expect(target).not.toBeNull();
+        expect(target!.height).toBeGreaterThanOrEqual(44);
+        expect(target!.x).toBeGreaterThanOrEqual(0);
+        expect(target!.x + target!.width).toBeLessThanOrEqual(width);
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await receipt.locator("..").tap({ position: { x: 48, y: 23 } });
+    await expect(receipt).not.toBeChecked();
+    await expect(submit).toBeDisabled();
+    expect(api.attempts).toEqual([]);
+  });
+});
+
 for (const [viewport, mobile] of [
   ["desktop", false],
   ["mobile", true],
@@ -704,10 +783,11 @@ for (const [viewport, mobile] of [
       api.noUnexpected();
     });
 
-    test(`quick scan deduplicates codes, reviews category ON/OFF and confirms one atomic immutable intake (${viewport})`, async ({
+    test(`quick scan requires a reviewed name, handles optional expiry and replays a confirmed receipt once (${viewport})`, async ({
       page,
     }) => {
       if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+      await page.clock.setFixedTime(new Date("2026-11-24T03:00:00Z"));
       const api = await fieldService(page);
       await openInventory(page);
       await page.locator("#si-tab-receive").click();
@@ -721,18 +801,28 @@ for (const [viewport, mobile] of [
       await name.fill("SYNTHETIC_ORIGINAL_OCR_DRAFT");
       await openEvidenceFileManager(page);
       await page.locator("#si-quick-open").click();
-      const toggle = page.locator("#si-quick-category-toggle");
-      if (mobile) await expect(toggle).toBeChecked();
-      else await expect(toggle).not.toBeChecked();
-      if (!mobile) await toggle.click();
+      const toggle = page.getByRole("switch", { name: "연속 스캔", exact: true });
+      await expect(toggle).toBeChecked();
+      await expect(page.locator(".si-field-scanner")).not.toContainText("카메라는 직접 시작하며");
+      await toggle.click();
+      await expect(toggle).not.toBeChecked();
       await quickScan(page, unknownCode);
       const unknown = page
         .locator("[data-quick-code]")
         .filter({ hasText: unknownCode });
       await expect(unknown).toHaveCount(1);
+      await expect(unknown.locator("[data-quick-name]")).toHaveValue("");
+      await expect(unknown.locator("[data-quick-name]")).toHaveAttribute("required", "");
+      await expect(page.locator("#si-quick-code")).toBeDisabled();
       await unknown.getByLabel("구분(분류)", { exact: true }).fill("주방용품");
       await page.locator("#si-quick-category-next").click();
+      await expect(unknown.locator("[data-quick-name]")).toBeFocused();
+      await expect(unknown.locator("[data-quick-name]")).toHaveAttribute("aria-invalid", "true");
+      await expect(page.locator("#si-quick-code")).toBeDisabled();
+      await unknown.locator("[data-quick-name]").fill("SYNTHETIC_REVIEWED_QUICK_ITEM");
+      await page.locator("#si-quick-category-next").click();
       await toggle.click();
+      await expect(toggle).toBeChecked();
       await quickScan(page, unknownCode);
       await expect(unknown).toHaveCount(1);
       await quickScan(page, otherUnknownCode);
@@ -743,7 +833,7 @@ for (const [viewport, mobile] of [
         "기타",
       );
       await other
-        .getByLabel("물품명", { exact: true })
+        .locator("[data-quick-name]")
         .fill("SYNTHETIC_OTHER_QUICK_ITEM");
       await other
         .getByLabel("규격(미기재 가능)", { exact: true })
@@ -751,17 +841,29 @@ for (const [viewport, mobile] of [
       await quickScan(page, barcode);
       await expect(page.locator("[data-quick-code]")).toHaveCount(3);
       expect(api.attempts).toEqual([]);
+      const knownName = page.locator(`[data-quick-code="${barcode}"] [data-quick-name]`);
+      await expect(knownName).toHaveAttribute("readonly", "");
+      await expect(knownName).toHaveValue("SYNTHETIC_FIRST_STOCK");
+      const confirm = page.locator("#si-quick-confirm");
+      const save = page.locator("#si-quick-save");
+      for (const invalidName of ["   ", unknownCode, "미확인 품명"]) {
+        await unknown.locator("[data-quick-name]").fill(invalidName);
+        await confirm.check();
+        await save.click();
+        await expect(unknown.locator("[data-quick-name]")).toHaveAttribute("aria-invalid", "true");
+        await expect(unknown.locator("[data-quick-name]")).toBeFocused();
+        expect(api.attempts).toEqual([]);
+      }
       await expect(
         unknown.getByLabel("입고 수량", { exact: true }),
       ).toHaveValue("1");
       await unknown
-        .getByLabel("물품명", { exact: true })
+        .locator("[data-quick-name]")
         .fill("SYNTHETIC_REVIEWED_QUICK_ITEM");
       await unknown
         .getByLabel("규격(미기재 가능)", { exact: true })
         .fill("합성 1호");
       await unknown.getByLabel("입고 수량", { exact: true }).fill("2");
-      await unknown.getByText("소비기한 추가", { exact: true }).click();
       await unknown.getByLabel("소비기한(선택)", { exact: true }).fill("2026-12-20");
       await page.locator("#si-quick-date").fill("2026-11-13");
       await page.locator("#si-quick-confirm").check();
@@ -792,6 +894,7 @@ for (const [viewport, mobile] of [
       expect(lines).toHaveLength(3);
       expect(lines.find(line => line.code === otherUnknownCode)).not.toHaveProperty("expiresOn");
       expect(lines.find((line) => line.code === unknownCode)).toMatchObject({
+        item: { name: "SYNTHETIC_REVIEWED_QUICK_ITEM" },
         category: "주방용품",
         expiresOn: "2026-12-20",
         quantity: 2,
@@ -823,6 +926,11 @@ for (const [viewport, mobile] of [
       expect(
         state.labels.filter((label) => label.value === unknownCode),
       ).toHaveLength(1);
+      await page.locator("#si-tab-home").click();
+      const reminders = page.getByRole("region", { name: "소비기한 임박", exact: true });
+      await expect(reminders.locator("time")).toHaveText(["2026-12-20"]);
+      await expect(reminders).toContainText("SYNTHETIC_REVIEWED_QUICK_ITEM");
+      await expect(reminders).not.toContainText("SYNTHETIC_OTHER_QUICK_ITEM");
       await page.locator("#si-tab-receive").click();
       await expect(page.getByLabel("물품명", { exact: true })).toHaveValue(
         "SYNTHETIC_ORIGINAL_OCR_DRAFT",
@@ -836,6 +944,78 @@ for (const [viewport, mobile] of [
         path: `/tmp/inventory-field-quick-${viewport}.png`,
         fullPage: true,
       });
+      api.noUnexpected();
+    });
+
+    test(`continuous camera keeps one video stream through two barcode lookups and keyboard rescans deduplicate (${viewport})`, async ({ page }) => {
+      const api = await fieldService(page);
+      const release = api.holdLookup(unknownCode);
+      await openInventory(page);
+      await openQuick(page);
+      const readsBeforeScan = api.reads.length;
+      const authReads: string[] = [];
+      page.on("request", request => {
+        if (new URL(request.url()).pathname === "/auth/v1/user") authReads.push(request.method());
+      });
+      await page.locator("#si-field-camera-start").click();
+      await showCameraBarcode(page, unknownCode);
+      try {
+        await expect.poll(() => api.lookups).toEqual([unknownCode]);
+        const status = page.locator(".si-quick-read-status");
+        await expect(status).toContainText("코드 확인 중");
+        await expect(status.locator("code")).toHaveText(unknownCode);
+        await expect(page.locator("#si-field-camera-stop")).toBeEnabled();
+        await showCameraBarcode(page, otherUnknownCode);
+        await expect(page.locator("[data-quick-code]")).toHaveCount(0);
+      } finally {
+        release();
+      }
+      await expect(page.locator("[data-quick-code]")).toHaveCount(2);
+      expect(api.lookups).toEqual([unknownCode, otherUnknownCode]);
+      const camera = await page.evaluate(() => {
+        const { active, stopped } = (window as unknown as {
+          inventoryFieldCameraProbe: { active: number; stopped: number };
+        }).inventoryFieldCameraProbe;
+        return { active, stopped };
+      });
+      expect(camera).toEqual({ active: 1, stopped: 0 });
+      await page.locator("#si-field-camera-stop").click();
+      await quickScan(page, unknownCode);
+      await expect(page.locator("#si-quick-code")).toHaveValue("");
+      await expect(page.locator("[data-quick-code]")).toHaveCount(2);
+      for (const quantity of await page.getByLabel("입고 수량", { exact: true }).all())
+        await expect(quantity).toHaveValue("1");
+      expect(api.lookups).toEqual([unknownCode, otherUnknownCode]);
+      expect(api.reads).toHaveLength(readsBeforeScan);
+      expect(authReads).toEqual([]);
+      expect(api.attempts).toEqual([]);
+
+      // Stopping during a lookup invalidates the late result, including on a touch device.
+      const releaseStopped = api.holdLookup(barcode);
+      await showCameraBarcode(page, barcode);
+      await page.locator("#si-field-camera-start").click();
+      try {
+        await expect(page.locator(".si-quick-read-status code")).toHaveText(barcode);
+        await page.locator("#si-field-camera-stop").click();
+        await expect(page.locator(".si-quick-read-status code")).toHaveCount(0);
+      } finally {
+        releaseStopped();
+      }
+      await expect(page.locator("#si-field-camera-start")).toBeEnabled();
+      await expect(page.locator("[data-quick-code]")).toHaveCount(2);
+
+      // An all-undated batch uses the regular atomic field receipt endpoint.
+      await page.locator(`[data-quick-code="${unknownCode}"] [data-quick-name]`).fill("합성 파일 철");
+      await page.locator(`[data-quick-code="${otherUnknownCode}"] [data-quick-name]`).fill("합성 파일 표지");
+      await page.locator("#si-quick-confirm").check();
+      const download = page.waitForEvent("download");
+      await page.locator("#si-quick-save").click();
+      await download;
+      const receipt = api.attempts[0]?.command;
+      if (receipt?.type !== "quickReceive") throw new Error("Expected one undated receipt");
+      expect(receipt.lines.every(line => !("expiresOn" in line))).toBe(true);
+      expect(api.attempts).toHaveLength(1);
+      expect(api.data.get(projects.first)!.stockExpiries).toEqual([]);
       api.noUnexpected();
     });
 

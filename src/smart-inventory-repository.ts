@@ -9,7 +9,7 @@ export type InventoryCloudErrorCode = "access" | "conflict" | "invalid" | "unava
 export class InventoryCloudError extends Error {
   constructor(readonly code: InventoryCloudErrorCode, message: string, readonly mayHaveCommitted = false) { super(message); this.name = "InventoryCloudError"; }
 }
-type Context = InventoryScope & { generation: number };
+type Context = InventoryScope & { generation: number; actorCheck: "server" | "scan-session" };
 const same = (left: InventoryScope | null, right: InventoryScope) => !!left && left.userId === right.userId && left.projectId === right.projectId;
 
 // Match the SQLSTATE and the complete server message. Other backend details stay private.
@@ -58,7 +58,16 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   private async verify(context: Context, mayHaveCommitted = false) {
     this.current(context, mayHaveCommitted);
     let result;
-    try { result = await this.client.auth.getUser(); }
+    try {
+      if (context.actorCheck === "scan-session") {
+        // The resolver authorizes the signed request in SQL. Check the local session
+        // around it to discard a scan if the browser switches accounts in flight.
+        const { data, error } = await this.client.auth.getSession();
+        result = { data: { user: data.session?.user }, error };
+      } else {
+        result = await this.client.auth.getUser();
+      }
+    }
     catch { this.current(context, mayHaveCommitted); throw new InventoryCloudError(mayHaveCommitted ? "indeterminate" : "unavailable", "로그인 상태를 확인하지 못했습니다. 입력은 유지했습니다.", mayHaveCommitted); }
     this.current(context, mayHaveCommitted);
     if (result.error || !result.data.user || result.data.user.id.toLowerCase() !== context.userId) {
@@ -68,14 +77,11 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     }
     this.actor = context.userId;
   }
-  private select(input: InventoryScope): Context {
+  private async context(input: InventoryScope, actorCheck: Context["actorCheck"] = "server"): Promise<Context> {
     if (this.disposed || !input || !opsUUID(input.userId) || !opsUUID(input.projectId)) throw new InventoryCloudError("access", "로그인과 프로젝트 참여를 먼저 확인하세요.");
     const scope = { userId: input.userId.toLowerCase(), projectId: input.projectId.toLowerCase() };
     if (!same(this.selected, scope)) { this.invalidate(); this.selected = scope; }
-    return { ...scope, generation: this.generation };
-  }
-  private async context(input: InventoryScope): Promise<Context> {
-    const context = this.select(input);
+    const context = { ...scope, generation: this.generation, actorCheck };
     await this.verify(context);
     return context;
   }
@@ -170,7 +176,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     let code: string;
     try { code = parseInventoryCode(value); parseInventoryScan(code, input.projectId, "item"); }
     catch (error) { throw new InventoryCloudError("invalid", error instanceof Error ? error.message : "물품 코드를 확인하세요."); }
-    const context = await this.context({ ...input });
+    const context = await this.context({ ...input }, "scan-session");
     const result = await this.rpc(context, "portal_inventory_code_resolve_v1", { p_code: code });
     try { return parseInventoryCodeResolve(result, context, code); }
     catch { throw new InventoryCloudError("unavailable", "코드와 조회한 물품 정보가 일치하지 않습니다. 다시 확인하세요."); }

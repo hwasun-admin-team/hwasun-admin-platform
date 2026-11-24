@@ -75,6 +75,26 @@ describe("inventory camera lifecycle", () => {
     expect([f.canvas.width, f.canvas.height]).toEqual([640, 360]);
   });
 
+  it("retains fine supplier bars in the visible guide and falls back to both full-frame orientations", async () => {
+    const f = fixture(), read = vi.fn(async () => {});
+    Object.assign(f.video, { videoWidth: 720, videoHeight: 1280, clientWidth: 360, clientHeight: 180 });
+    await f.camera.start(f.video, read, undefined, { continuous: true, productCodes: true });
+    expect(f.getUserMedia).toHaveBeenCalledWith({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 15, max: 15 } } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.canvas.width).toBe(662);
+    expect(f.canvas.height).toBe(259);
+    expect(f.drawImage.mock.lastCall?.[2]).toBeCloseTo(510.4);
+    await vi.advanceTimersByTimeAsync(110);
+    expect(f.drawImage).toHaveBeenLastCalledWith(f.video, 0, 0, 270, 480);
+    await vi.advanceTimersByTimeAsync(220);
+    expect(f.setTransform).toHaveBeenLastCalledWith(0, 1, -1, 0, 480, 0);
+    f.decode.mockReturnValue("0123456789012");
+    await vi.advanceTimersByTimeAsync(550);
+    expect(read).toHaveBeenCalledExactlyOnceWith("0123456789012");
+    expect(f.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(f.source.track.readyState).toBe("live");
+  });
+
   it("accepts one QR then stops, and requires a new explicit start even for the same QR", async () => {
     const f = fixture();
     f.decode.mockReturnValue("  hwasun:item:synthetic  ");

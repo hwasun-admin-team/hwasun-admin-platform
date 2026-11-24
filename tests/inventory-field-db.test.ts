@@ -131,6 +131,11 @@ beforeAll(async()=>{
     await db.exec(readFileSync(`supabase/migrations/${paths[0]}`, "utf8"));
   }
   await db.exec("reset role");
+  legacyQuick.lines[0].item.name = "미확인 품목 · " + legacyQuick.lines[0].code;
+  legacyReceipt = await field(legacyQuick, staff, legacyRequest);
+  await db.exec("set role ops_fixture_migrator");
+  await db.exec(readFileSync("supabase/migrations/20261124005639_inventory_quick_receive_names.sql","utf8"));
+  await db.exec("reset role");
 },90000);
 afterAll(async()=>{await db?.close();});
 
@@ -146,6 +151,13 @@ async function codeResolve(code:string,user=owner,pid=project,expected=user):Pro
 }
 const labelCommand=(itemId:string,value:string|null=null,kind="qr",options:{id?:string;revision?:number;itemRevision?:number}={})=>({type:"saveLabel",id:options.id??randomUUID(),itemId,expectedRevision:options.revision??0,expectedItemRevision:options.itemRevision??1,kind,value});
 const quick=(codes:string[],options:{itemIds?:string[];quantity?:number}={})=>({type:"quickReceive",id:randomUUID(),date:"2026-11-13",notes:"Synthetic quick intake",lines:codes.map((code,i)=>({itemId:options.itemIds?.[i]??randomUUID(),expectedItemRevision:0,item:item({name:`Synthetic ${i}`,spec:""}),category:"기타",quantity:options.quantity??1,unitPrice:null,code,kind:"barcode"}))});
+const legacyQuick = quick(["QUICK-V62"]), legacyRequest = randomUUID();
+let legacyReceipt: InventoryReceipt;
+async function expiryWrite(value: unknown, id: string=randomUUID(), user=owner, pid=project) {
+  const result = await actor<{result: InventoryReceipt}>(user,
+    "select public.portal_inventory_expiry_command_v1($1,$2,$3,$4) result", [pid,user,id,JSON.stringify(value)]);
+  return result.rows[0].result;
+}
 async function fieldCounts(){return (await db.query<any>("select (select count(*)::int from public.portal_inventory_labels) labels,(select count(*)::int from public.portal_inventory_label_codes) codes,(select count(*)::int from public.portal_inventory_inspections) inspections,(select count(*)::int from public.portal_inventory_field_audit) audit")).rows[0];}
 
 it("keeps field RPCs invoker-only with current authenticated project rights and private tables",async()=>{
@@ -224,6 +236,38 @@ it("atomically receives reviewed unknown codes with unknown prices and exact req
  expect(snapshot.labels.filter((l:any)=>cmd.lines.some(x=>x.itemId===l.itemId))).toHaveLength(2);
  const cancel=await command({type:"cancel",entity:"purchase",id:cmd.id,expectedRevision:1,reason:"Synthetic intake correction"});expect(cancel.revision).toBe(2);
  expect(await stock(cmd.lines[0].itemId)).toBe(0);expect(await codeResolve(cmd.lines[0].code)).toMatchObject({kind:"item",stock:0});
+});
+
+it("keeps committed legacy receipts replayable and requires product names on new scanned items", async () => {
+  expect(await field(legacyQuick, staff, legacyRequest)).toEqual(legacyReceipt);
+  const before = await counts(), beforeLabels = await fieldCounts();
+  const intake = quick(["QUICK-NAME-A", "QUICK-NAME-B"]);
+  const code = intake.lines[1].code;
+  for (const name of ["\u3000\t", code, "미확인 품명", "미확인 품목 · " + code]) {
+    intake.lines[1].item.name = name;
+    const dated = { ...intake, lines: intake.lines.map(line => ({ ...line, expiresOn: "2027-01-08" })) };
+    await expect(field(intake)).rejects.toMatchObject({ code:"22023" });
+    await expect(expiryWrite(dated)).rejects.toMatchObject({ code:"22023" });
+  }
+  expect(await counts()).toEqual(before);
+  expect(await fieldCounts()).toEqual(beforeLabels);
+  expect(await codeResolve(intake.lines[0].code)).toMatchObject({ kind:"unregistered" });
+
+  intake.lines[1].item.name = "흰 우유 200mL";
+  const datedLine = { ...intake.lines[1], expiresOn:"2027-01-08" };
+  const reviewed = { ...intake, lines:[intake.lines[0], datedLine] };
+  const request = randomUUID(), receipt = await expiryWrite(reviewed, request);
+  expect(await expiryWrite(reviewed, request)).toEqual(receipt);
+  await expect(expiryWrite({ ...reviewed, lines:[intake.lines[0], { ...datedLine, expiresOn:"2027-01-09" }] }, request)).rejects.toMatchObject({ code:"40001" });
+  const restock = { ...datedLine, item:null, expectedItemRevision:1 };
+  const { expiresOn: _date, ...undated } = restock;
+  await field({ ...intake, id:randomUUID(), lines:[undated] });
+  expect(await codeResolve(code)).toMatchObject({ item:{ data:{ name:datedLine.item.name } }, stock:2 });
+  const { rows } = await actor<{result: InventorySnapshot}>(staff,
+    "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true) result", [project,staff]);
+  expect(rows[0].result.stockExpiries?.filter(row => row.itemId === datedLine.itemId)).toEqual([
+    { itemId:datedLine.itemId, purchaseId:reviewed.id, lineIndex:1, expiresOn:datedLine.expiresOn },
+  ]);
 });
 
 it("rejects duplicate, retired, mismatched and stale quick-intake codes with no partial rows",async()=>{
@@ -609,11 +653,6 @@ it("keeps optional dates on separate receipt rows, protects edits and clears dat
   async function expiryRead(user=owner, pid=project) {
     const result = await actor<{result: InventorySnapshot}>(user,
       "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true) result", [pid,user]);
-    return result.rows[0].result;
-  }
-  async function expiryWrite(value: unknown, id: string=randomUUID(), user=owner, pid=project) {
-    const result = await actor<{result: InventoryReceipt}>(user,
-      "select public.portal_inventory_expiry_command_v1($1,$2,$3,$4) result", [pid,user,id,JSON.stringify(value)]);
     return result.rows[0].result;
   }
   const legacy = await receive(2);
