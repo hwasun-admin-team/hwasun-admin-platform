@@ -27,7 +27,9 @@ export function pageDataRequirement(screen: AdministrationScreen): string {
     case "finance": return "금액·증빙 상세는 해당 기관·사업의 회계 자료 열람 범위에서 확인할 수 있습니다.";
     case "settings": return "기관 전체 설정·감사 자료는 기관 관리 권한이 필요합니다.";
     case "development": return "개발 작업과 검토 기록은 해당 프로젝트의 공동개발 참여 권한이 필요합니다.";
-    case "operations": return screen.view === "operations-inventory" ? "재고 수량과 입출고 내역은 기관의 물품 원장 조회 권한이 필요합니다." : "기관 운영 기록은 해당 업무 자료의 열람 권한이 필요합니다.";
+    case "operations":
+      if (screen.view === "operations-library") return "도서대장은 기관의 물품 열람 권한이 필요합니다. 대출자 조회에는 교육생 열람 권한도 필요합니다.";
+      return screen.view === "operations-inventory" ? "재고 수량과 입출고 내역은 기관의 물품 원장 조회 권한이 필요합니다." : "기관 운영 기록은 해당 업무 자료의 열람 권한이 필요합니다.";
     case "documents": return "보호 문서의 본문과 파일은 자료별 배정·열람 권한이 필요합니다.";
     case "education": return "교육 운영 기록은 담당 프로그램과 해당 업무 자료의 조회 권한이 필요합니다.";
     case "learners": return "교육생 정보는 해당 기관에서 승인받은 교육생 명부 조회 범위에서 확인할 수 있습니다.";

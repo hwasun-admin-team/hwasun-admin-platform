@@ -7,12 +7,14 @@ import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
 import { BarcodeFormat, BrowserMultiFormatReader, BrowserQRCodeReader } from "@zxing/browser";
 import {
   generateInventoryLabelPDF,
+  generateLibraryLabelSheets,
   generateInventoryLabelsPDF,
   generateRecipientQrPDF,
   productLabelTotal,
   validateInventoryLabelCode,
   type InventoryLabelInput,
 } from "../src/inventory-label-pdf";
+import { encodeLibraryQR, parseLibraryQR } from "../src/library-field";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "../src/smart-inventory-model";
 
 const projectId = "91000000-0000-4000-8000-000000000001";
@@ -76,14 +78,21 @@ async function inspectSheet(page: PDFPageProxy) {
   const runs = content.items.filter((run): run is TextItem => "str" in run && !!run.str.trim());
   return {
     ...await printMarks(page), runs,
-    readCode(code: Bounds) {
-      expect(code.width).toBeCloseTo(mm(17.68), 2);
+    readCode(code: Bounds, widthMm = 17.68, shrinkAndRotate = false) {
+      expect(code.width).toBeCloseTo(mm(widthMm), 2);
       expect(code.height).toBeCloseTo(code.width, 3);
       const [left, top] = viewport.convertToViewportPoint(code.x, code.y + code.height);
       const side = Math.ceil(code.width * viewport.scale);
       const crop = createCanvas(side + 4, side + 4);
       crop.getContext("2d").drawImage(canvas, 2 - Math.floor(left), 2 - Math.floor(top));
-      return new BrowserQRCodeReader().decodeFromCanvas(crop as unknown as HTMLCanvasElement).getText();
+      const sample = shrinkAndRotate ? createCanvas(Math.ceil(side * .65), Math.ceil(side * .65)) : crop;
+      if (shrinkAndRotate) {
+        const ctx = sample.getContext("2d");
+        ctx.fillStyle = "white"; ctx.fillRect(0, 0, sample.width, sample.height);
+        ctx.translate(sample.width / 2, sample.height / 2); ctx.rotate(3.5 * Math.PI / 180);
+        ctx.scale(.55, .55); ctx.drawImage(crop, -crop.width/2, -crop.height/2);
+      }
+      return new BrowserQRCodeReader().decodeFromCanvas(sample as unknown as HTMLCanvasElement).getText();
     },
   };
 }
@@ -96,6 +105,29 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
+  it("decodes each library copy at 55% scale and 3.5-degree rotation, including duplicate titles", async () => {
+    const libraryProject = "c6b1c3e7-a829-490a-b6db-43eabf533ca0";
+    const ids = batch.map((entry, index) => index === 0 ? "fa4f3e90-3df0-4c80-9c3b-54d2ba94d852" : entry.itemId);
+    const labels = batch.map((entry, index) => ({ serial: entry.serial, title: index === 0 ? "한".repeat(300) : "같은 제목의 책", payload: encodeLibraryQR(libraryProject, ids[index]) }));
+    const { task, pdf } = await openedPDF(await generateLibraryLabelSheets(labels, { fontBytes }));
+    try {
+      expect(pdf.numPages).toBe(2);
+      for (let page = 1; page <= pdf.numPages; page++) {
+        const sheet = await inspectSheet(await pdf.getPage(page));
+        const group = labels.slice((page-1)*10, page*10);
+        expect(sheet.codes).toHaveLength(group.length);
+        for (const [index, code] of sheet.codes.entries()) {
+          const scanned = sheet.readCode(code, 30, true);
+          expect(scanned).toBe(group[index].payload);
+          expect(parseLibraryQR(scanned, libraryProject)).toBe(ids[(page-1)*10+index]);
+          expect(() => parseLibraryQR(scanned, token)).toThrow("현재 프로젝트");
+          expect(joined(sheet.runs)).toContain(`연번${group[index].serial}`);
+        }
+      }
+      expect(() => parseLibraryQR(encodeInventoryItemQR(projectId,itemId),projectId)).toThrow("도서 QR");
+    } finally { await task.destroy(); }
+  }, 60_000);
+
   it("preserves ten ledger rows, both fixed item QRs and matching detachable serials across pages", async () => {
     const { task, pdf } = await openedPDF(await generateInventoryLabelsPDF([...batch, batch[0]], { fontBytes, institutionLogoBytes, layout: "rack" }));
     try {

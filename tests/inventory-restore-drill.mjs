@@ -29,6 +29,13 @@ export async function verifyInventoryRestore({ database, container, project, own
   const load = "select public.portal_inventory_field_read_v1('" + project + "','" + owner + "',true,true,true,true,true,true,true)";
   const readLedger = async db => json(await run(auth() + load, db));
   const ledger = await readLedger(database);
+  const readBooks = async db => {
+    const queryLibrary = async query => json(await run(auth() + `select public.portal_library_read_v1('${project}','${owner}',${q(JSON.stringify(query))}::jsonb);`, db));
+    const list = await queryLibrary({kind:"list",status:"all",limit:100});
+    assert.equal(list.total,list.books.length);
+    return Promise.all(list.books.map(book => queryLibrary({kind:"book",id:book.id})));
+  };
+  const books = await readBooks(database);
   const manifestsSQL = "select v.path,v.sha256 from public.portal_operations_records r join public.portal_foundation_versions v on v.project_id=r.project_id and v.item_id=(r.data->>'evidenceId')::uuid join storage.objects o on o.name=v.path and o.bucket_id='hwasun-foundation' where r.project_id=" + q(project) + " and r.entity='purchase' and r.id=" + q(purchase);
   let clone = false;
   try {
@@ -50,6 +57,7 @@ export async function verifyInventoryRestore({ database, container, project, own
     assert.equal(await run(manifestsSQL, restored), manifest);
     assert.equal(digest(await readFile(recovered)), digest(bytes));
     assert.deepEqual(await readLedger(restored), ledger);
+    assert.deepEqual(await readBooks(restored),books);
     assert.equal(await run("select has_table_privilege('authenticated','public.portal_inventory_requests','SELECT')", restored), "f");
     assert.equal(await run("select has_function_privilege('anon','public.portal_inventory_dispatch_lookup_v1(uuid,uuid,uuid)','EXECUTE')", restored), "f");
     context.diagnostic("Synthetic restore: full ledger, receipt link, object metadata, file SHA-256, and access grants matched in " +

@@ -13,7 +13,7 @@ export function rolePageView(page: string): string | null {
   if (page === "계정 생성") return "account";
   if (page === "프로젝트 권한 안내") return "settings-access";
   const screen = findScreen(page);
-  return screen?.accessPolicy === "application" ? null : screen?.view ?? null;
+  return screen?.accessPolicy === "application" ? null : screen?.policyView ?? screen?.view ?? null;
 }
 
 /** Only an explicit grant in the verified actor snapshot can open a personal page exception. */

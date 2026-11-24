@@ -29,10 +29,15 @@ describe("administration route catalogue", () => {
     }
   });
 
-  it("adds one application-owned common-work route without an SQL policy entry or planner domain", () => {
+  it("exposes duty and inventory companion routes while preserving the canonical SQL policy entries and planner domains", () => {
     const duty = findScreen(staffDutyPage);
     expect(duty).toMatchObject({ id: "DUTY-01", view: staffDutyView, accessPolicy: "application" });
-    expect(navigationCatalog.filter(screen => !catalog.includes(screen))).toEqual([duty]);
+    const library = findScreen("도서관리");
+    expect(library).toMatchObject({ id: "OPS-07", view: "operations-library", policyView: "operations-inventory" });
+    expect(navigationCatalog.filter(screen => !catalog.includes(screen))).toEqual([duty, library]);
+    expect(groupForPage("도서관리")?.key).toBe("operations");
+    expect(groups.flatMap(group => group.screenIds)).not.toContain(library!.id);
+    expect(pageFromUrl(pageUrl("https://example.invalid/", "도서관리"))).toBe("도서관리");
     expect(navigationGroups.flatMap(group => group.screenIds).sort()).toEqual(navigationCatalog.map(screen => screen.id).sort());
     expect(groups.some(group => group.key === duty?.menu)).toBe(false);
     expect(groupForPage(staffDutyPage)?.key).toBe(duty?.menu);
