@@ -1,9 +1,12 @@
 import { expect, test, type Download, type Locator, type Page } from "@playwright/test";
 import { createCanvas } from "@napi-rs/canvas";
 import { BrowserQRCodeReader } from "@zxing/browser";
+import JsBarcode from "jsbarcode";
+import QRCode from "qrcode";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
 import { downloadedBytes } from "../document-support/files";
 import { goTo } from "../ui-navigation";
+import { installInventoryVoiceProbe, speechEvent, speechStats } from "../inventory-voice-fixture";
 import { bookQR, bookTitle, borrower, copyIds, isbn, libraryFixture, recipientToken } from "./library-fixture";
 
 async function decodePrintedLabel(download: Download) {
@@ -28,25 +31,30 @@ async function scan(form: Page | Locator, label: string, value: string) {
   await input.press("Enter");
 }
 
-async function scanPrintedLabelByCamera(page: Page, png: string) {
-  // Only the camera source is synthetic. Use the real page camera button and barcode decoder.
-  await page.evaluate(async source => {
-    const image = new Image();
-    image.src = source;
-    await image.decode();
+declare global {
+  interface Window { shelfCameraProbe: { frame: number; paints: number; starts: number; stops: number } }
+}
+
+async function installCameraFrames(page: Page, sources: string[]) {
+  // Only the camera source is synthetic. Every frame passes through the real application decoder.
+  await page.evaluate(async sources => {
+    const images = await Promise.all(sources.map(async src => {
+      const image = new Image(); image.src = src; await image.decode(); return image;
+    }));
+    const probe = window.shelfCameraProbe = { frame: 0, paints: 0, starts: 0, stops: 0 };
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async () => {
+      probe.starts++;
       const canvas = document.createElement("canvas");
-      canvas.width = image.width; canvas.height = image.height;
-      const draw = () => canvas.getContext("2d")!.drawImage(image, 0, 0);
+      canvas.width = images[0].width; canvas.height = images[0].height;
+      const draw = () => { canvas.getContext("2d")!.drawImage(images[probe.frame], 0, 0); probe.paints++; };
       draw();
       const stream = canvas.captureStream(12);
       const timer = window.setInterval(draw, 80);
       const track = stream.getVideoTracks()[0], stop = track.stop.bind(track);
-      track.stop = () => { clearInterval(timer); stop(); };
+      track.stop = () => { clearInterval(timer); probe.stops++; stop(); };
       return stream;
     } });
-  }, png);
-  await page.getByRole("button", { name: "카메라로 스캔" }).click();
+  }, sources);
 }
 
 async function noHorizontalScroll(page: Page) {
@@ -82,6 +90,8 @@ for (const width of [1440, 390]) {
     await confirm.click();
     await expect.poll(() => service.books[1].verified).toBe(true);
     expect(service.commands[0]).toMatchObject({ op: "verify", id: copyIds[1], barcode: isbn, allowShared: true });
+    await expect(detail).toContainText("이후 미확인 도서가 없습니다.");
+    await detail.getByRole("button", { name: "닫기" }).click();
     await expect(detail).toBeHidden();
     await noHorizontalScroll(page);
 
@@ -99,7 +109,10 @@ for (const width of [1440, 390]) {
     const reads = service.reads.length;
     await scan(page, "도서 QR", bookQR(copyIds[1], ids.otherProject));
     expect(service.reads).toHaveLength(reads);
-    if (width === 390) await scanPrintedLabelByCamera(page, printed.png);
+    if (width === 390) {
+      await installCameraFrames(page, [printed.png]);
+      await page.getByRole("button", { name: "카메라로 스캔" }).click();
+    }
     else await scan(page, "도서 QR", printed.value);
     if (width === 1440) {
       await page.getByRole("button", { name: "명부에서 선택" }).click();
@@ -139,7 +152,9 @@ test("a book missing from the ledger can be registered from its barcode and comp
   await add.getByLabel("도서명", { exact: true }).fill(title);
   await save.click();
   await expect(add).toBeHidden();
-  await page.getByRole("button", { name: `연번 3 ${title}`, exact: true }).click();
+  const quickRow = page.getByRole("button", { name: `연번 3 ${title}`, exact: true });
+  await expect(quickRow.getByText("간단", { exact:true })).toBeVisible();
+  await quickRow.click();
   const details = page.getByRole("dialog");
   await details.getByRole("button", { name: "도서 정보 수정" }).click();
   await details.getByLabel("저자", { exact: true }).fill("합성 글쓴이");
@@ -147,7 +162,201 @@ test("a book missing from the ledger can be registered from its barcode and comp
   await details.getByRole("button", { name: "변경 저장" }).click();
   await expect.poll(() => service.books[2]?.author).toBe("합성 글쓴이");
   expect(service.books[2]).toMatchObject({ serial: 3, title, barcode, publisher: "합성 출판사", verified: true });
+  await expect(quickRow.getByText("간단", { exact:true })).toHaveCount(0);
   expect(service.commands.map(c => c.op)).toEqual(["create", "edit"]);
+});
+
+test("optional dictation fills a quick title after a supplier QR and preserves subsequent keyboard edits", async ({ page }) => {
+  await installInventoryVoiceProbe(page);
+  const service = await libraryFixture(page);
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  await page.getByRole("button", { name:"새 도서 간단 등록" }).click();
+  const dialog = page.getByRole("dialog");
+  const title = dialog.getByRole("textbox", { name:"도서명", exact:true });
+  const voice = dialog.getByRole("switch", { name:"도서명 음성 입력" });
+  await expect(voice).not.toBeChecked();
+  await voice.check();
+  expect((await speechStats(page)).starts).toBe(0);
+  const supplier = "https://publisher.example.test/books/345";
+  await installCameraFrames(page,[await QRCode.toDataURL(supplier, { width:400, margin:6 })]);
+  await dialog.getByRole("button", { name:"카메라로 스캔" }).click();
+  await expect.poll(async () => (await speechStats(page)).starts).toBe(1);
+  await speechEvent(page,0,"start");
+  await speechEvent(page,0,"result","말로 입력한 도서명");
+  await speechEvent(page,0,"end");
+  await expect(title).toHaveValue("말로 입력한 도서명");
+  await scan(dialog,"실물 바코드","9788920000080");
+  await expect(dialog.getByText("9788920000080", { exact:true })).toBeVisible();
+  expect((await speechStats(page)).starts).toBe(1);
+  await expect(title).toHaveValue("말로 입력한 도서명");
+  await title.fill("");
+  await scan(dialog,"실물 바코드","9788920000081");
+  await expect.poll(async () => (await speechStats(page)).starts).toBe(2);
+  await speechEvent(page,1,"start");
+  await title.fill("직접 고친 도서명");
+  await speechEvent(page,1,"result","늦게 도착한 다른 이름");
+  await speechEvent(page,1,"end");
+  await expect(title).toHaveValue("직접 고친 도서명");
+  expect(service.commands).toHaveLength(0);
+  await dialog.getByRole("button", { name:"도서 등록", exact:true }).click();
+  await expect(dialog).toBeHidden();
+  expect(service.books[2]).toMatchObject({ title:"직접 고친 도서명", barcode:"9788920000081" });
+});
+
+test("catalog status sorting and incomplete metadata filtering cover all pages", async ({ page }) => {
+  const service = await libraryFixture(page);
+  addShelfCopies(service, 26);
+  for (const book of service.books) {
+    book.verified = book.serial !== 26;
+    book.loaned = book.serial === 1;
+    book.publisher = book.serial === 24 || book.serial === 26 ? "" : "합성 출판사";
+  }
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  const rows = page.locator(".lb-book-row");
+  await expect(rows.first()).toContainText("연번 1");
+  await page.getByRole("combobox", { name:"도서 정렬" }).selectOption("status");
+  await expect(rows.first()).toContainText("연번 26");
+  await page.getByRole("button", { name: /정보 추가 필요/ }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("연번 24");
+  expect(service.catalogQueries.at(-1)).toMatchObject({ sort:"status", needsInfo:true, offset:0 });
+  await page.getByRole("combobox", { name:"도서 정렬" }).selectOption("serial");
+  await expect(rows.first()).toContainText("연번 24");
+});
+
+test("the A4 label template previews and downloads before any copy is verified", async ({ page }) => {
+  const service = await libraryFixture(page);
+  Object.assign(service.books[0], { barcode:null, verified:false });
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  await page.getByRole("button", { name:"QR 라벨", exact:true }).click();
+  await page.getByRole("button", { name:"양식 미리보기", exact:true }).click();
+  const preview = page.locator("canvas[aria-label='A4 도서 QR 라벨 양식 미리보기']");
+  // Rendering the cold PDF.js worker and embedded Korean font can outlast an ordinary UI transition.
+  await expect(preview).toBeVisible({ timeout: 20_000 });
+  const file = page.waitForEvent("download");
+  await page.getByRole("link", { name:"미리보기 PDF 받기" }).click();
+  const sample = await file;
+  expect(sample.suggestedFilename()).toBe("도서 QR 라벨 양식 미리보기.pdf");
+  const printed = await decodePrintedLabel(sample);
+  expect(printed.value).not.toMatch(/^hwasun:library:v1:book:/i);
+  await page.getByRole("button", { name:"대출·반납", exact:true }).click();
+  const count = service.reads.length;
+  await scan(page,"도서 QR",printed.value);
+  await expect(page.getByRole("alert")).toContainText("도서 QR");
+  expect(service.reads).toHaveLength(count);
+  expect(service.commands).toHaveLength(0);
+});
+
+function addShelfCopies(service: Awaited<ReturnType<typeof libraryFixture>>, last: number) {
+  for (let serial = 3; serial <= last; serial++) {
+    service.books.push({ ...service.books[1], serial, id: `77000000-0000-4000-8000-${String(serial).padStart(12, "0")}`,
+      title: `합성 서가의 책 ${serial}` });
+  }
+}
+
+test("keyboard shelf check advances past the displayed page and search, skips without writing, and stops at the end", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const service = await libraryFixture(page);
+  addShelfCopies(service, 23);
+  Object.assign(service.books[20], { verified: true, barcode: "ALREADY-21" });
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  const search = page.getByRole("searchbox", { name: "도서 찾기" });
+  await search.fill(service.books[19].title);
+  await page.getByRole("button", { name: "검색", exact: true }).click();
+  await page.getByRole("button", { name: `연번 20 ${service.books[19].title}`, exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const reads = service.reads.length;
+  let started!: () => void, release!: () => void;
+  const saving = new Promise<void>(resolve => { started = resolve; });
+  const response = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/rpc/portal_library_walk_v1", async route => {
+    if (route.request().postDataJSON().p_after_serial === 20) { started(); await response; }
+    await route.fallback();
+  });
+  await scan(dialog, "실물 바코드", "SHELF20");
+  await saving;
+  await page.keyboard.type("EARLY-");
+  release();
+  await expect(dialog.getByText(service.books[21].title, { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "실물 바코드" })).toBeFocused();
+  // An interrupted scanner burst must not attach its trailing characters to the next copy.
+  await page.keyboard.type("BOOK22");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("다시 스캔");
+  expect(service.walks).toHaveLength(1);
+  await dialog.getByRole("button", { name: "건너뛰기", exact: true }).click();
+  await expect(dialog.getByText(service.books[22].title, { exact: true })).toBeVisible();
+  const input = dialog.getByRole("textbox", { name: "실물 바코드" });
+  await expect(input).toBeFocused();
+  // Hardware scanners send key events to the current focus without clicking the input.
+  await page.keyboard.type("SHELF23");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toContainText("이후 미확인 도서가 없습니다.");
+  expect(service.walks.map(w => [w.after, w.command?.op ?? null])).toEqual([[20,"verify"],[22,null],[23,"verify"]]);
+  expect(service.commands.map(c => c.barcode)).toEqual(["SHELF20","SHELF23"]);
+  expect(service.books[21]).toMatchObject({ verified: false, barcode: null, revision: 1 });
+  expect(service.books[1].verified).toBe(false);
+  expect(service.reads.slice(reads)).not.toContain("list");
+  await dialog.getByRole("button", { name: "닫기" }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => service.reads.slice(reads).includes("list")).toBe(true);
+});
+
+test("one mobile camera stream verifies two physical barcodes without reusing the label held over the next row", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const service = await libraryFixture(page);
+  addShelfCopies(service, 3);
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  await page.getByRole("button", { name: `연번 2 ${bookTitle}`, exact: true }).click();
+  const pictures = ["SHELF-C00002","SHELF-C00003"].map(code => {
+    const barcode = createCanvas(1,1);
+    JsBarcode(barcode as unknown as HTMLCanvasElement, code, { format:"CODE128", displayValue:false, width:3, height:140 });
+    const frame = createCanvas(640,480), ctx = frame.getContext("2d");
+    ctx.fillStyle = "white"; ctx.fillRect(0,0,640,480);
+    ctx.drawImage(barcode,(640-barcode.width)/2,(480-barcode.height)/2);
+    return frame.toDataURL("image/png");
+  });
+  await installCameraFrames(page,pictures);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "카메라로 스캔" }).click();
+  await expect(dialog.getByText(service.books[2].title, { exact: true })).toBeVisible();
+  const first = await page.evaluate(() => ({ ...window.shelfCameraProbe }));
+  expect(first.starts).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.shelfCameraProbe.paints)).toBeGreaterThan(first.paints + 12);
+  expect(service.walks).toHaveLength(1);
+  await page.evaluate(() => { window.shelfCameraProbe.frame = 1; });
+  await expect(dialog).toContainText("이후 미확인 도서가 없습니다.");
+  expect(service.walks.map(w => [w.after, w.command?.barcode])).toEqual([[2,"SHELF-C00002"],[3,"SHELF-C00003"]]);
+  await expect.poll(() => page.evaluate(() => [window.shelfCameraProbe.starts, window.shelfCameraProbe.stops])).toEqual([1,1]);
+  await noHorizontalScroll(page);
+});
+
+test("a lost response replays the same verification before another book can be scanned or skipped", async ({ page }) => {
+  const service = await libraryFixture(page);
+  addShelfCopies(service, 3);
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  await page.getByRole("button", { name: `연번 2 ${bookTitle}`, exact: true }).click();
+  service.network.dropNextCommittedResponse = true;
+  const dialog = page.getByRole("dialog");
+  await scan(dialog,"실물 바코드","SHELF-RETRY");
+  const retry = dialog.getByRole("button", { name:"같은 요청 다시 보내기" });
+  await expect(retry).toBeVisible();
+  expect(service.books[1]).toMatchObject({ verified:true, revision:2 });
+  await expect(dialog.getByRole("button", { name:"건너뛰기", exact:true })).toBeDisabled();
+  await expect(dialog.getByRole("textbox", { name:"실물 바코드" })).toBeDisabled();
+  await retry.click();
+  await expect(dialog.getByText(service.books[2].title, { exact:true })).toBeVisible();
+  expect(service.commands).toHaveLength(1);
+  expect(service.walks).toHaveLength(2);
+  expect(service.walks[1]).toEqual(service.walks[0]);
+  await dialog.getByRole("button", { name:"닫기" }).click();
+  await expect(dialog).toBeHidden();
 });
 
 test("a mistaken match can be withdrawn before lending, and an unverified copy cannot be labelled", async ({ page }) => {
