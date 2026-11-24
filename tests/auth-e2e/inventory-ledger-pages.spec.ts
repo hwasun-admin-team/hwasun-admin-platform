@@ -27,8 +27,8 @@ test("searches all ledger pages, prints a selection across pages and exports the
   const summary = group.locator(".si-stock-item > summary").first();
   await expect(summary).not.toHaveAttribute("aria-controls");
   await summary.click();
+  await expect(summary).toHaveAttribute("aria-controls", /^si-stock-detail-/);
   const id = await summary.getAttribute("aria-controls");
-  expect(id).toBeTruthy();
   await expect(page.locator("#" + id)).toBeVisible();
   await ledger.getByRole("button", { name: "라벨 선택", exact: true }).click();
   await rows.first().getByRole("checkbox").check();

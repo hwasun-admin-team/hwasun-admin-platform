@@ -9,6 +9,7 @@ import test from "node:test";
 import { verifyInventoryRestore } from "./inventory-restore-drill.mjs";
 import { verifyOrderReceipts } from "./inventory-order-receipts-postgres.mjs";
 import { verifyLibraryCatalog, verifyLibraryCirculation } from "./library-circulation-postgres.mjs";
+import { verifyAddedBookDeletion } from "./library-added-book-delete-postgres.mjs";
 
 if (process.env.HWASUN_INVENTORY_PG_TEST !== "1") throw new Error("Explicit synthetic-only HWASUN_INVENTORY_PG_TEST=1 is required");
 const container = "hwasun-inventory-pg", taskLabel = "smart-inventory-qr";
@@ -158,6 +159,8 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   // Upgrade with real pre-existing quick and imported copies in the synthetic catalogue.
   await run(migration("library_catalog_sort_info"),database,runner);
   await verifyLibraryCatalog({context, project, secondProject, owner, manager, viewer, learner, auth, rpc, q, run, json, rejects});
+  await run(migration("library_added_book_delete"),database,runner);
+  await verifyAddedBookDeletion({context,project,secondProject,owner,manager,viewer,learner,auth,rpc,q,run,json,rejects,race});
 
   // Two real sessions contend for one remaining unit. Observe the wait before
   // releasing the holder; a second accepted dispatch would make stock negative.
