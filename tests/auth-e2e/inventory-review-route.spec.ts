@@ -1,11 +1,44 @@
 import { expect, test } from "@playwright/test";
 import { actors, projects } from "./education-shared-fixture";
-import { mockInventoryReview, openInventoryReview, reviewItems, reviewNames, reviewStock } from "./inventory-review-fixture";
+import { mockInventoryReview, openInventoryReview, openInventoryWorkbench, reviewItems, reviewNames, reviewStock } from "./inventory-review-fixture";
 
 const modes = [
   { name: "desktop", viewport: { width: 1440, height: 1000 } },
   { name: "mobile", viewport: { width: 390, height: 844 } },
 ] as const;
+
+test("mobile workbench puts its first action above mid-screen and reveals any tab from the picker", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockInventoryReview(page);
+  await openInventoryWorkbench(page);
+  const firstAction = page.getByRole("region", { name: "작업 바로가기" }).getByRole("button").first();
+  const picker = page.getByRole("combobox", { name: "물품 업무 전체 목록" });
+  await expect(firstAction).toBeVisible();
+  expect(await firstAction.evaluate(el => el.getBoundingClientRect().top + scrollY)).toBeLessThan(422);
+  await picker.selectOption("stock");
+  const groups = page.getByRole("button", { name: "분류별", exact: true });
+  await expect(groups).toBeVisible();
+  const size = await groups.boundingBox();
+  expect(Math.min(size!.width, size!.height)).toBeGreaterThanOrEqual(44);
+  await picker.selectOption("orders");
+  const last = page.locator("#si-tab-orders");
+  await expect(last).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#si-panel-orders")).toBeVisible();
+  await expect.poll(() => last.evaluate(tab => {
+    const target = tab.getBoundingClientRect(), strip = tab.parentElement!.getBoundingClientRect();
+    return target.left >= strip.left - 1 && target.right <= strip.right + 1;
+  })).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByRole("tablist", { name: "물품 업무" })).toHaveAttribute("aria-orientation", "vertical");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await picker.selectOption("home");
+  await expect(firstAction).toBeVisible();
+  expect(await firstAction.evaluate(el => el.getBoundingClientRect().top + scrollY)).toBeLessThan(284);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.getByRole("button", { name: "전체 메뉴 열기" }).click();
+  await expect(page.locator("#workspace-route")).toBeVisible();
+});
 
 for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mode.name}`, () => {
   test.use({ viewport: mode.viewport });
@@ -263,7 +296,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await panel.locator("#si-quarterly-confirm").click();
     await expect(row.locator("[data-quarterly-history]")).toContainText("검수 이력 2건");
     const history = row.locator("[data-quarterly-history]");
-    await history.locator("summary").click();
+    await history.locator(":scope > summary").click();
     await expect(history).toContainText("장부 5개 → 실사 0개");
     await expect(history).toContainText("장부 0개 → 실사 3개");
     await expect(history).toContainText("합성 전수 실사 차이");
@@ -297,7 +330,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
       bookQuantity: 5, countedQuantity: 5, previousLocation: "합성 선반 A", location: "합성 선반 A", reason: "합성 기존 검수 이력", actorId: actors.b, at: "2026-11-18T02:00:00.000Z" });
     state.revision++; await page.locator("#oi-refresh").click();
     const history = page.locator(`[data-quarterly-item="${reviewItems[0]}"] [data-quarterly-history]`);
-    await history.locator("summary").click();
+    await history.locator(":scope > summary").click();
     await expect(history).toContainText("합성 기존 검수 이력");
     expect(fixture.attempts).toEqual([]); expect(fixture.unexpected()).toEqual([]);
   });

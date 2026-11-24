@@ -23,9 +23,23 @@ export function sortGroups<T>(groups: Map<string, T>) {
   return [...groups].sort(([a], [b]) => Number(!a) - Number(!b) || collator.compare(a, b));
 }
 
+export function stockSearchText({ item: { data }, displayName, serial, productCode, category }: StockItem) {
+  return [displayName, data.name, serial, productCode, data.spec, data.location.trim() || "기타 위치",
+    category.gwan || "관 미지정", category.hang || "항 미지정", category.mok || "목 미지정",
+    categoryForSave(category) || "미분류"].join(" ").toLocaleLowerCase("ko-KR");
+}
+
+export function stockSearchWords(query: string) {
+  return query.trim().toLocaleLowerCase("ko-KR").split(/\s+/u).filter(Boolean);
+}
+
+export function stockMatchesWords(text: string, words: readonly string[]) {
+  return words.every(word => text.includes(word));
+}
+
 export function searchMatches(value: string, query: string) {
   const text = value.toLocaleLowerCase("ko-KR");
-  return query.split(/\s+/u).every(word => text.includes(word));
+  return stockMatchesWords(text, stockSearchWords(query));
 }
 
 type CategoryNode = {

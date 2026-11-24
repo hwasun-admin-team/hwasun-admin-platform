@@ -86,6 +86,19 @@ const summaryKey = (value: string): "documentAmount" | "itemAmount" | "taxAmount
   if (/^(?:부가세|부가가치세|세액|세액합계|vat|tax)$/u.test(key)) return "taxAmount";
   return null;
 };
+/** OCR can place a summary caption and its sole amount inside the name column.
+ * Require the entire printed row to have that shape so a product/model name and
+ * its independent quantity or price are never swallowed as a summary. */
+export function printedReceiptTotal(cells: readonly string[]): { key: "section" | "documentAmount" | "itemAmount"; amount: number } | null {
+  const text = cells.map(cell => cell.trim()).filter(Boolean).join(" ").normalize("NFKC");
+  const match = /^([^0-9₩￦:：=]{1,30}?)\s*[:：=]?\s*([₩￦]?\s*\d[\d,]*(?:\s*원)?)$/u.exec(text);
+  if (!match) return null;
+  const label = normalized(match[1]);
+  const key = label === "소계" ? "section" : summaryKey(label);
+  if (key !== "section" && key !== "documentAmount" && key !== "itemAmount") return null;
+  const amount = money(match[2]);
+  return amount === null ? null : { key, amount };
+}
 const isFooter = (value: string) => !!summaryKey(value) || !!summaryKey(value.match(/^([^:：]{1,40})\s*[:：]/u)?.[1] ?? "") || /^(?:공급가액합계|총수량|총수량합계|면세합계|과세합계|결제수단|승인번호|사업자등록번호|등록번호|대표자|전화번호|연락처|주소|배송지|수령인|구매자|공급받는자|합계수량)$/u.test(normalized(value));
 export const isEvidenceFooterLabel = isFooter;
 function source(row: InventoryEvidenceTableRow, table: InventoryEvidenceTable, context: InventoryEvidenceContext): InventoryEvidenceSource {
@@ -182,6 +195,12 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
         continue;
       }
       const first = row.cells.find(value => value.trim()) ?? "";
+      const total = printedReceiptTotal(row.cells);
+      if (total && !Object.keys(row.formulaCells ?? {}).length) {
+        // A section subtotal cannot certify that the whole document reconciles.
+        if (total.key !== "section") totals[total.key].add(total.amount);
+        continue;
+      }
       if (!columns || isFooter(first)) { metadata(row, columns); continue; }
       const get = (field: Column) => row.cells[columns!.indexOf(field)] ?? "";
       const nameCell = get("name").replace(/\s*\n\s*/gu, " ").trim();
@@ -384,6 +403,10 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
       pendingName = ""; continue;
     }
     const summary = line.match(/^([^\d:：=₩￦-]{1,30})\s*[:：=]?\s*([-−]?[₩￦]?\d[\d,]*(?:\s*원)?)$/u);
+    if (summary && normalized(summary[1]) === "소계") {
+      if (pendingName) unclear = true;
+      pendingName = ""; continue;
+    }
     const summaryType = summary && summaryKey(summary[1]);
     if (summary && summaryType) {
       if (pendingName) unclear = true;

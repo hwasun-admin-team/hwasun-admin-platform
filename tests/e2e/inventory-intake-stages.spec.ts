@@ -79,3 +79,31 @@ test("an inspector can link an order inside review and keep its item when adjust
   await expect(review.getByRole("button", { name: "＋ 행 추가" })).toBeEnabled();
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toHaveLength(0);
 });
+
+test("save without labels preserves the receipt on retry and prints only on a later request", async ({ page }) => {
+  await openInventoryEvidence(page);
+  await page.locator("#oi-receipt-file").setInputFiles({ name: "합성-인쇄선택.csv", mimeType: "text/csv",
+    buffer: Buffer.from("분류,물품명,규격,단위,수량,단가,취득일,거래처\n문구,합성 연필,B,자루,3,500,2031-04-09,합성 문구점") });
+  await page.getByRole("button", { name: "입고 확정 단계로" }).click();
+  const save = page.getByRole("button", { name: "라벨 없이 입고 확정" });
+  await expect(save).toBeDisabled();
+  await page.locator("#oi-purchase-confirm").check();
+  await page.evaluate(() => { (window as unknown as EvidenceWindow).evidenceHarness.flags.uncertain = true; });
+  await save.click();
+  await page.getByRole("button", { name: "같은 요청 결과 다시 확인" }).click();
+  await expect(page.locator("#si-notice")).toContainText("입고를 확정했습니다.");
+  await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
+  const posted = await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    return { attempts: h.calls, purchases: h.snapshot.operations.purchases, uploads: h.uploads.length, pdfs: h.pdfs.length };
+  });
+  expect(posted.attempts).toHaveLength(2);
+  expect(posted.attempts[0]).toEqual(posted.attempts[1]);
+  expect(posted.purchases).toHaveLength(1);
+  expect(posted.purchases[0].data.lines[0].quantity).toBe(3);
+  expect(posted.uploads).toBe(1); expect(posted.pdfs).toBe(0);
+  await page.locator("#si-tab-items").click();
+  await page.locator("#si-receipt-rack-pdf").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.pdfs.length)).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls.length)).toBe(2);
+});

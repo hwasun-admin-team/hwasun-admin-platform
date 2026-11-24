@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { verifyInventoryRestore } from "./inventory-restore-drill.mjs";
 import { verifyOrderReceipts } from "./inventory-order-receipts-postgres.mjs";
 
 if (process.env.HWASUN_INVENTORY_PG_TEST !== "1") throw new Error("Explicit synthetic-only HWASUN_INVENTORY_PG_TEST=1 is required");
@@ -131,6 +132,8 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(migration("inventory_category_group_moves"),database,runner);
   await run(migration("inventory_stock_expiries"),database,runner);
   await run(migration("inventory_audit_methods"),database,runner);
+  await run(migration("inventory_dispatch_review"),database,runner);
+  await run(migration("inventory_project_read_plans"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
@@ -276,6 +279,14 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
     rejectLegacy: (command,state)=>rejects(auth()+opsSQL(command),state),
     otherProjectExecute: command=>run(otherProjectSQL(command)),
     otherProjectReject: (command,state)=>rejects(otherProjectSQL(command),state)});
+
+  const recoveryItem=randomUUID(), recoveryRequest=randomUUID(), recoveryMovement=randomUUID();
+  await execute(intake(randomUUID(),recoveryItem,2));
+  await execute(dispatch(recoveryMovement,recoveryItem,token),recoveryRequest);
+  const lookupSQL=actor=>`select public.portal_inventory_dispatch_lookup_v1('${project}','${actor}','${recoveryRequest}');`;
+  assert.deepEqual(json(await run(auth()+lookupSQL(owner))),{projectId:project,actorId:owner,requestId:recoveryRequest,movementId:recoveryMovement});
+  assert.equal(json(await run(auth(manager)+lookupSQL(manager))).movementId,null);
+  await verifyInventoryRestore({ database, container, project, owner, run, launch, auth, rpc, json, q, intake, execute, context });
 
   // Authorization is rechecked after waiting for a concurrent account revoke.
   const revoker=psql(undefined),app="inventory-revoked-"+suffix;

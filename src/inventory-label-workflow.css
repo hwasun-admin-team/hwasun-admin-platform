@@ -92,3 +92,10 @@
   .smart-inventory .si-label-selection-tools { display: grid; grid-template-columns: auto minmax(0, 1fr); }
   .smart-inventory .si-label-selection button { min-height: 44px; padding: .4rem .55rem; }
 }
+.smart-inventory .si-label-review .si-product-copies { width: 4rem; min-height: 44px; padding-inline: .4rem; }
+.smart-inventory .si-label-review .si-label-review-mobile { display: none; }
+.smart-inventory .si-product-copy-total { margin-block: .25rem; font-variant-numeric: tabular-nums; }
+@container inventory-print (max-width: 36rem) {
+  .smart-inventory .si-label-review :is(.si-label-review-stock, .si-label-review-location) { display: none; }
+  .smart-inventory .si-label-review .si-label-review-mobile { display: block; }
+}

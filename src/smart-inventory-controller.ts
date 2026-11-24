@@ -1,8 +1,9 @@
+import { dispatchStoragePrefix, firstOutstandingDispatch, forgetDispatch, rememberDispatch, type DispatchRecovery } from "./inventory-dispatch-recovery";
 import { opsUUID } from "./operations-model";
 import { InventoryValidationError, parseInventoryCommand, stableInventoryJSON, usesStockExpiries } from "./smart-inventory-model";
 import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
 import type { InventoryCodeResolve } from "./inventory-field-types";
-import { InventoryCloudError, type InventoryLiveStatus } from "./smart-inventory-repository";
+import { InventoryCloudError } from "./smart-inventory-repository";
 import type { InventoryCommand, InventoryReceipt, InventoryRepository, InventoryResolve, InventoryScope, InventorySnapshot } from "./smart-inventory-types";
 
 export type SmartInventoryState = {
@@ -14,7 +15,9 @@ export type SmartInventoryState = {
   mutationOutcome: "none" | "saved" | "conflict" | "invalid" | "uncertain" | "access";
   pendingRequestId: string | null;
   lastReceipt: InventoryReceipt | null;
-  live: InventoryLiveStatus | "paused";
+  dispatchRecovery?: DispatchRecovery;
+  recoveryStorageUnavailable?: boolean;
+  lastCheckedAt: number | null;
 };
 export interface SmartInventoryPort {
   state(): SmartInventoryState;
@@ -25,6 +28,8 @@ export interface SmartInventoryPort {
   refresh(): Promise<boolean>;
   command(command: InventoryCommand, requestId?: string): Promise<boolean>;
   retry(): Promise<boolean>;
+  checkDispatch(): Promise<void>;
+  dismissDispatch(requestId: string): void;
   resolve(qr: string, kind?: "item" | "recipient"): Promise<InventoryResolve | null>;
   lookupCode(value: string): Promise<InventoryCodeResolve | null>;
   pause(): void;
@@ -33,34 +38,45 @@ export interface SmartInventoryPort {
 }
 type Pending = { id: string; signature: string; command: InventoryCommand };
 const same = (left: InventoryScope | null, right: InventoryScope) => !!left && left.userId === right.userId && left.projectId === right.projectId;
-const empty = (): SmartInventoryState => ({ phase: "disconnected", snapshot: null, busy: false, resolving: false, message: "로그인과 프로젝트의 물품 업무 권한을 확인해 주세요.", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null, live: "paused" });
+const empty = (): SmartInventoryState => ({ phase: "disconnected", snapshot: null, busy: false, resolving: false, message: "로그인과 프로젝트의 물품 업무 권한을 확인해 주세요.", mutationOutcome: "none", pendingRequestId: null, lastReceipt: null, lastCheckedAt: null });
+
+// The repository may retain its response. Keep an owned, immutable copy for all UI reads.
+function immutableInventorySnapshot(source: InventorySnapshot): InventorySnapshot {
+  const snapshot = structuredClone(source);
+  function freeze(value: unknown) {
+    if (value === null || typeof value !== "object" || Object.isFrozen(value)) return;
+    Object.freeze(value);
+    for (const child of Object.values(value)) freeze(child);
+  }
+  freeze(snapshot);
+  return snapshot;
+}
 
 /** One scope and one immutable pending mutation; components own their unsaved forms. */
 export class SmartInventoryController implements SmartInventoryPort {
   private value = empty();
   private scope: InventoryScope | null = null;
   private generation = 0;
+  private dispatchPrefix: string | null = null;
   private listeners = new Set<() => void>();
   private pending: Pending | null = null;
   private refreshPromise: Promise<boolean> | null = null;
-  private stopSubscription: (() => void) | null = null;
-  private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private active = false;
   private observing = false;
   private refreshQueued = false;
-  private readonly pollInterval: number;
-  private readonly onFocus = () => { if (this.active && !this.hidden()) this.invalidateView(); };
-  private readonly onVisibility = () => {
-    if (!this.active) return;
-    if (this.hidden()) { this.stopConnections(); this.value.live = "paused"; this.emit(); }
-    else { this.startConnections(); this.invalidateView(); }
-  };
+  private returnRead: Promise<boolean> | null = null;
+  private readonly onFocus = () => this.checkOnReturn(false);
+  private readonly onOnline = () => this.checkOnReturn(true);
+  private readonly onVisibility = () => { if (!this.hidden()) this.onFocus(); };
 
-  constructor(private readonly repository: InventoryRepository | null, private readonly newId: () => string = () => crypto.randomUUID(), options: { pollIntervalMs?: number } = {}) {
-    const interval = options.pollIntervalMs ?? 30000;
-    this.pollInterval = Number.isFinite(interval) ? Math.min(300000, Math.max(5000, interval)) : 30000;
-  }
+  constructor(private readonly repository: InventoryRepository | null, private readonly newId: () => string = () => crypto.randomUUID(),
+    private readonly checkSensitiveOnReturn: () => boolean = () => false) {}
   state(): SmartInventoryState { return structuredClone(this.value); }
+  readViewState(): Readonly<SmartInventoryState> {
+    const { lastReceipt, dispatchRecovery } = this.value;
+    return { ...this.value, lastReceipt: lastReceipt ? { ...lastReceipt } : null,
+      dispatchRecovery: dispatchRecovery ? { ...dispatchRecovery } : undefined };
+  }
   get selectedScope(): InventoryScope | null { return this.scope ? { ...this.scope } : null; }
   get hasPendingWork() { return this.value.busy || this.value.resolving || this.pending !== null; }
   pendingCommand(): InventoryCommand | null { return this.pending ? structuredClone(this.pending.command) : null; }
@@ -78,12 +94,15 @@ export class SmartInventoryController implements SmartInventoryPort {
       this.value = { ...empty(), phase: "loading", message: "현재 프로젝트의 물품 원장을 확인합니다." };
       this.emit();
     }
+    const entering = loadNow && !this.active;
     this.active = loadNow;
     if (loadNow) {
       this.attachListeners();
-      if (!this.value.snapshot && !this.value.busy) void this.refresh();
-      else this.startConnections();
-    } else { this.stopConnections(); this.detachListeners(); this.value.live = "paused"; }
+      if ((entering || this.value.phase === "loading") && this.value.phase !== "denied" && !this.value.busy) void this.refresh();
+    } else {
+      this.detachListeners();
+      this.refreshQueued = false;
+    }
   }
   suspend() {
     this.generation++;
@@ -91,102 +110,77 @@ export class SmartInventoryController implements SmartInventoryPort {
     this.detachListeners();
     this.repository?.invalidate();
     this.refreshPromise = null;
+    this.returnRead = null;
     this.refreshQueued = false;
-    this.stopConnections();
-    this.value = { ...this.value, phase: "loading", snapshot: null, busy: false, resolving: false, lastReceipt: null, live: "paused", mutationOutcome: this.pending ? "uncertain" : "none", pendingRequestId: this.pending?.id ?? null, message: "현재 계정과 프로젝트 권한을 다시 확인합니다. 미저장 입력은 이 창에 보존합니다." };
+    this.value = { ...this.value, phase: "loading", snapshot: null, dispatchRecovery: undefined, busy: false, resolving: false, lastReceipt: null, lastCheckedAt: null, mutationOutcome: this.pending ? "uncertain" : "none", pendingRequestId: this.pending?.id ?? null, message: "현재 계정과 프로젝트 권한을 다시 확인합니다. 미저장 입력은 이 창에 보존합니다." };
     this.emit();
   }
   disconnect() {
     this.generation++;
     this.active = false;
-    this.stopConnections();
     this.detachListeners();
     this.repository?.invalidate();
     this.scope = null;
+    this.dispatchPrefix = null;
     this.pending = null;
     this.refreshPromise = null;
+    this.returnRead = null;
     this.refreshQueued = false;
     this.value = empty();
     this.emit();
   }
   pause() {
     this.active = false;
-    this.stopConnections();
+    this.refreshQueued = false;
     this.detachListeners();
-    this.value.live = "paused";
     this.emit();
   }
   resume() {
     if (!this.scope) return;
     this.active = true;
     this.attachListeners();
-    this.startConnections();
     if (!this.value.busy && !this.value.resolving) void this.refresh();
   }
   private attachListeners() {
     if (this.observing) return;
     this.observing = true;
-    if (typeof window !== "undefined") window.addEventListener("focus", this.onFocus);
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", this.onFocus);
+      window.addEventListener("online", this.onOnline);
+    }
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibility);
   }
   private detachListeners() {
     if (!this.observing) return;
     this.observing = false;
-    if (typeof window !== "undefined") window.removeEventListener("focus", this.onFocus);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("focus", this.onFocus);
+      window.removeEventListener("online", this.onOnline);
+    }
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibility);
   }
-  private stopConnections() {
-    this.stopSubscription?.();
-    this.stopSubscription = null;
-    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
-    this.pollTimer = null;
-  }
-  private startConnections() {
-    if (!this.active || !this.scope || !this.repository || this.hidden() || this.value.phase !== "ready") return;
-    const scope = { ...this.scope }, token = this.generation;
-    if (!this.stopSubscription) {
-      this.value.live = this.repository.subscribe ? "connecting" : "polling";
-      this.stopSubscription = this.repository.subscribe?.(scope, () => {
-        if (this.current(scope, token) && this.active && !this.hidden()) this.invalidateView();
-      }, status => {
-        if (!this.current(scope, token) || !this.active || this.hidden()) return;
-        this.value.live = status;
-        this.emit();
-      }) ?? (() => {});
-    }
-    this.schedulePoll();
-  }
-  private schedulePoll() {
-    if (this.pollTimer !== null || !this.active || !this.scope || this.hidden()) return;
-    const scope = { ...this.scope }, token = this.generation;
-    this.pollTimer = setTimeout(() => {
-      this.pollTimer = null;
-      if (!this.current(scope, token) || !this.active || this.hidden()) return;
-      this.invalidateView();
-      this.schedulePoll();
-    }, this.pollInterval);
-    if (typeof this.pollTimer === "object" && "unref" in this.pollTimer) this.pollTimer.unref();
-  }
-  private invalidateView() {
-    if (!this.scope || !this.active || this.hidden()) return;
+  private checkOnReturn(force: boolean) {
+    if (!this.active || !this.scope || this.hidden() || this.value.phase === "denied" || this.returnRead) return;
+    const checked = this.value.lastCheckedAt;
+    if (!force && checked !== null && Date.now() - checked < 15 * 60_000 && !this.checkSensitiveOnReturn()) return;
     if (this.value.busy || this.value.resolving) { this.refreshQueued = true; return; }
-    void this.refresh();
+    this.refreshQueued = false;
+    const read = this.refresh();
+    this.returnRead = read;
+    void read.finally(() => { if (this.returnRead === read) this.returnRead = null; });
   }
   private drainInvalidation() {
-    if (!this.refreshQueued || !this.active || this.value.busy || this.value.resolving || this.hidden()) return;
-    this.refreshQueued = false;
-    void this.refresh();
+    if (this.refreshQueued && this.active && !this.value.busy && !this.value.resolving && !this.hidden()) this.checkOnReturn(true);
   }
   private failure(error: unknown, mutation: boolean) {
     if (error instanceof InventoryCloudError && error.code === "access") {
       this.pending = null;
-      this.active = false;
-      this.detachListeners();
-      this.stopConnections();
-      this.value = { ...empty(), phase: "denied", message: error.message, mutationOutcome: "access", live: "unavailable" };
+      this.refreshQueued = false;
+      this.value = { ...empty(), phase: "denied", message: error.message, mutationOutcome: "access" };
       return;
     }
     if (error instanceof InventoryValidationError || error instanceof InventoryCloudError && ["invalid", "conflict"].includes(error.code)) {
+      if (mutation && this.pending?.command.type === "dispatch") forgetDispatch(this.dispatchPrefix, this.pending.id);
       this.pending = null;
       this.value.busy = false;
       this.value.resolving = false;
@@ -196,14 +190,14 @@ export class SmartInventoryController implements SmartInventoryPort {
       return;
     }
     const uncertain = mutation && this.pending !== null;
-    this.value = { ...this.value, phase: "unavailable", snapshot: null, busy: false, resolving: false, live: "unavailable", mutationOutcome: uncertain ? "uncertain" : this.value.mutationOutcome, pendingRequestId: this.pending?.id ?? null, message: error instanceof InventoryCloudError ? error.message : uncertain ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 먼저 확인하세요." : "물품 자료를 확인하지 못했습니다. 빈 재고로 표시하지 않습니다." };
-    this.schedulePoll();
+    this.value = { ...this.value, phase: "unavailable", snapshot: null, dispatchRecovery: undefined, busy: false, resolving: false, lastCheckedAt: null, mutationOutcome: uncertain ? "uncertain" : this.value.mutationOutcome, pendingRequestId: this.pending?.id ?? null, message: error instanceof InventoryCloudError ? error.message : uncertain ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 먼저 확인하세요." : "물품 자료를 확인하지 못했습니다. 빈 재고로 표시하지 않습니다." };
   }
 
   refresh(): Promise<boolean> {
     if (this.refreshPromise) return this.refreshPromise;
     if (!this.repository || !this.scope || this.value.busy || this.value.resolving) return Promise.resolve(false);
     const scope = { ...this.scope }, token = this.generation;
+    this.refreshQueued = false;
     this.value.busy = true;
     this.emit();
     let promise!: Promise<boolean>;
@@ -211,8 +205,14 @@ export class SmartInventoryController implements SmartInventoryPort {
       try {
         const snapshot = await this.repository!.read(scope);
         if (!this.current(scope, token)) return false;
-        this.value = { ...this.value, phase: "ready", snapshot, message: this.pending ? "최신 원장을 확인했습니다. 결과 미확인 요청은 같은 입력으로 처리 여부를 확인하세요." : "", pendingRequestId: this.pending?.id ?? null };
-        this.startConnections();
+        const allowed = snapshot.permissions.read && snapshot.permissions.write && snapshot.permissions.recipients && !!this.repository?.lookupDispatch;
+        const prefix = allowed ? this.dispatchPrefix ?? await dispatchStoragePrefix(scope) : null;
+        if (!this.current(scope, token)) return false;
+        this.dispatchPrefix = prefix;
+        const recoveredId = firstOutstandingDispatch(prefix, this.pending?.id);
+        const dispatchRecovery = recoveredId ? this.value.dispatchRecovery?.requestId === recoveredId
+          ? this.value.dispatchRecovery : { requestId: recoveredId, status: "pending" as const } : undefined;
+        this.value = { ...this.value, phase: "ready", snapshot: immutableInventorySnapshot(snapshot), lastCheckedAt: Date.now(), dispatchRecovery, message: this.pending ? "최신 원장을 확인했습니다. 결과 미확인 요청은 같은 입력으로 처리 여부를 확인하세요." : "", pendingRequestId: this.pending?.id ?? null };
         return true;
       } catch (error) { if (this.current(scope, token)) this.failure(error, false); return false; }
       finally {
@@ -292,6 +292,10 @@ export class SmartInventoryController implements SmartInventoryPort {
         }
       }
     }
+    if (command.type === "dispatch" && !this.pending) {
+      if (this.value.dispatchRecovery) return false;
+      this.value.recoveryStorageUnavailable = !!this.repository.lookupDispatch && !rememberDispatch(this.dispatchPrefix, id);
+    }
     this.pending ??= { id, signature, command };
     const scope = { ...this.scope }, token = this.generation;
     this.value.busy = true;
@@ -303,15 +307,16 @@ export class SmartInventoryController implements SmartInventoryPort {
       const receipt = await this.repository.command(scope, id, this.pending.command);
       if (!this.current(scope, token)) return false;
       committed = true;
+      if (command.type === "dispatch") { forgetDispatch(this.dispatchPrefix, id); this.value.recoveryStorageUnavailable = false; }
       this.pending = null;
       this.value.pendingRequestId = null;
       this.value.lastReceipt = receipt;
       this.value.mutationOutcome = "saved";
       try {
+        this.refreshQueued = false;
         const snapshot = await this.repository.read(scope);
         if (!this.current(scope, token)) return false;
-        this.value = { ...this.value, phase: "ready", snapshot, message: "처리 결과를 서버와 최신 원장에서 확인했습니다." };
-        this.startConnections();
+        this.value = { ...this.value, phase: "ready", snapshot: immutableInventorySnapshot(snapshot), lastCheckedAt: Date.now(), message: "처리 결과를 서버와 최신 원장에서 확인했습니다." };
       } catch (error) {
         if (!this.current(scope, token)) return false;
         this.failure(error, false);
@@ -324,6 +329,43 @@ export class SmartInventoryController implements SmartInventoryPort {
     finally { if (this.current(scope, token)) { this.value.busy = false; this.emit(); } this.drainInvalidation(); }
   }
   retry(): Promise<boolean> { return this.pending ? this.command(this.pending.command, this.pending.id) : Promise.resolve(false); }
+  async checkDispatch() {
+    const recovery = this.value.dispatchRecovery;
+    const permissions = this.value.snapshot?.permissions;
+    if (!this.repository?.lookupDispatch || !this.scope || !recovery || this.value.busy || this.value.resolving ||
+      !permissions?.read || !permissions.write || !permissions.recipients) return;
+    const scope = { ...this.scope }, token = this.generation;
+    this.value.busy = true;
+    this.emit();
+    try {
+      const result = await this.repository.lookupDispatch(scope, recovery.requestId);
+      if (!this.current(scope, token)) return;
+      if (result.movementId) {
+        const snapshot = await this.repository.read(scope);
+        if (!this.current(scope, token)) return;
+        this.value.snapshot = immutableInventorySnapshot(snapshot);
+        this.value.lastCheckedAt = Date.now();
+        this.value.dispatchRecovery = snapshot.permissions.read && snapshot.permissions.write && snapshot.permissions.recipients
+          ? { requestId: recovery.requestId, movementId: result.movementId, status: "found" } : undefined;
+      } else this.value.dispatchRecovery = { requestId: recovery.requestId, status: "missing" };
+    } catch (error) {
+      if (!this.current(scope, token)) return;
+      if (error instanceof InventoryCloudError && error.code === "access") this.failure(error, false);
+      else this.value.dispatchRecovery = { requestId: recovery.requestId, status: "unavailable" };
+    } finally {
+      if (this.current(scope, token)) { this.value.busy = false; this.emit(); this.drainInvalidation(); }
+    }
+  }
+  dismissDispatch(requestId: string) {
+    const recovery = this.value.dispatchRecovery;
+    if (recovery?.requestId !== requestId || this.value.busy || this.value.resolving ||
+      !this.value.snapshot?.permissions.recipients || !this.value.snapshot.permissions.read || !this.value.snapshot.permissions.write ||
+      (recovery.status !== "found" && recovery.status !== "missing")) return;
+    forgetDispatch(this.dispatchPrefix, requestId);
+    const next = firstOutstandingDispatch(this.dispatchPrefix, this.pending?.id);
+    this.value.dispatchRecovery = next ? { requestId: next, status: "pending" } : undefined;
+    this.emit();
+  }
   async resolve(value: string, expectedKind?: "item" | "recipient"): Promise<InventoryResolve | null> {
     if (!this.repository || !this.scope || this.value.busy || this.value.resolving || this.pending) return null;
     let qr;

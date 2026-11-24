@@ -11,7 +11,7 @@
 .smart-inventory .si-shortage-order{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px}
 .smart-inventory .si-shortage-order p{margin:2px 0 0;color:var(--si-muted);white-space:pre-wrap;font-size:.83rem}
 .smart-inventory .si-shortage-order>div:last-child,.smart-inventory .si-shortage-editor .si-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap}
-.smart-inventory .si-shortage-order button{min-height:38px;padding:6px 10px;font-size:.83rem}
+.smart-inventory .si-shortage-order button{min-height: 44px;padding:6px 10px;font-size:.83rem}
 .smart-inventory .si-shortage-fields{grid-template-columns:minmax(130px,.6fr) minmax(0,1.4fr);align-items:start;margin:0}
 .smart-inventory .si-shortage-editor{padding:12px;margin-top:12px;background:var(--si-pale);border-radius:7px}
 .smart-inventory .si-shortage-editor .si-actions{margin:10px 0 0}
