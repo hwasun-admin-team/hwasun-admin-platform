@@ -24,6 +24,12 @@ URL, 미리보기 버튼, 브라우저 저장값, 사용자가 수정할 수 있
 
 세부 탭 선택, 메뉴 검색, 조건 입력·초기화, 키보드 탐색, 직접 URL·브라우저 기록 탐색은 구현되어 있다. 실제 운영 자료의 조회·저장·결재·지급은 각 업무 API와 서버 권한을 연결한 뒤 별도로 검증해야 한다.
 
+## 확인·선택 조작
+
+입고의 실수량 확인과 강사비의 출강·산정 확인에는 `label.admin-check-action` 안에 실제 `input[type=checkbox]`와 확인 내용을 둔다. 선택 출력도 같은 형식으로 제공한다. 체크 표시와 테두리로 상태를 구분하고, 라벨 전체를 46px 이상의 터치 영역으로 사용한다. 필수 업무 확인과 선택 출력은 각각 조작할 수 있어야 한다.
+
+연속 스캔처럼 즉시 적용되는 설정에는 `label.admin-switch-action`을 쓴다. 설정 이름, 눈에 보이는 켜짐·꺼짐 상태, `input[type=checkbox][role=switch]` 순서로 배치한다. 상태 문구는 `aria-hidden="true"`로 두어 보조기기가 설정 이름과 현재 상태를 한 번씩 읽게 한다. 두 유형 모두 Tab으로 이동하고 Space로 전환하며, 비활성 상태는 네이티브 `disabled` 또는 상위 `fieldset[disabled]`로 설정한다.
+
 ## 검증 및 인계
 
 통합 브랜치: `collab/wngk1149-spec/platform-prototype-integration`.

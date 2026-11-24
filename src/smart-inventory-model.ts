@@ -348,6 +348,12 @@ function parseCatalogCommand(input: ObjectValue): InventoryCatalogCommand {
   return { type: "moveItems", ...guard, kind, value: groupValue(row.value, kind, true), items };
 }
 
+export function isQuickReceiveItemName(name: string, code: string): boolean {
+  const value = name.trim();
+  return value.length > 0 && value.length <= 200 && value !== code &&
+    !/^미확인 (?:품목|품명)(?:$| · )/.test(value);
+}
+
 export function parseInventoryCommand(input: unknown): InventoryCommand {
   if (!object(input) || new TextEncoder().encode(JSON.stringify(input)).byteLength > 524288) fail("입고 요청의 크기를 확인하세요.");
   let value: ObjectValue;
@@ -433,6 +439,9 @@ export function parseInventoryCommand(input: unknown): InventoryCommand {
       unique(source.map(line => line.code));
       const base = parseInventoryCommand({ type: "receive", id: value.id, date: value.date, vendor: "", documentType: "manual", evidenceId: null, reference: "", notes: value.notes, lines: source.map(({ code: _code, kind: _kind, ...line }) => line) });
       if (base.type !== "receive") return fail();
+      if (base.lines.some((line, index) => line.item && !isQuickReceiveItemName(line.item.name, source[index].code))) {
+        return fail("신규 물품의 실제 물품명을 입력하세요.");
+      }
       return { type: "quickReceive", id: base.id, date: base.date, notes: base.notes, lines: base.lines.map((line, index) => ({ ...line, code: source[index].code, kind: source[index].kind })) };
     }
     default: return fail();

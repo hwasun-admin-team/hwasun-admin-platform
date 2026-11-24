@@ -287,7 +287,7 @@ export class InstructorPaymentWorkspace {
          )
          .join(
            "",
-         )}</select></label></div><label class="ip-inline"><input name="confirmed" type="checkbox" required>시간표 예정이 아닌 실제 출강과 교육일지를 확인했습니다.</label><button type="submit">출강 서버 저장</button><button type="button" data-ip-discard>미저장 입력 취소</button></form><p>같은 강사·과목·날짜는 중복 등록하지 않습니다. 정정할 항목을 선택해 저장하면 버전이 증가합니다.</p><table><thead><tr><th>과목</th><th>출강일</th><th>인정시간</th><th>정정</th></tr></thead><tbody>${sessions
+         )}</select></label></div><label class="admin-check-action"><input name="confirmed" type="checkbox" required>시간표 예정이 아닌 실제 출강과 교육일지를 확인했습니다.</label><button type="submit">출강 서버 저장</button><button type="button" data-ip-discard>미저장 입력 취소</button></form><p>같은 강사·과목·날짜는 중복 등록하지 않습니다. 정정할 항목을 선택해 저장하면 버전이 증가합니다.</p><table><thead><tr><th>과목</th><th>출강일</th><th>인정시간</th><th>정정</th></tr></thead><tbody>${sessions
          .map((r) => {
            const d = r.data as Session;
            return `<tr><td>${esc(educationProgramTitle(programs.find((p) => p.id === d.programId)?.data.title || "연결 확인 필요"))}</td><td>${d.date}</td><td>${d.minutes}분</td><td><button type="button" data-ip-edit="${r.id}">정정</button></td></tr>`;
@@ -295,7 +295,7 @@ export class InstructorPaymentWorkspace {
          .join("")}</tbody></table>`
      : ""
  }
- ${this.tab === "print" ? `<div class="ip-grid">${this.field("지급 대상 시작일", "from", this.from, "date")}${this.field("지급 대상 종료일", "to", this.to, "date")}${this.field("지급 차수/제목", "label", this.label)}</div><div class="ip-output-options"><label class="ip-inline ip-check-card"><input id="ip-basis" type="checkbox" ${this.acknowledged ? "checked" : ""}>계약과 대조해 회차별 최초 60분·초과시간의 분 단위 비례 계산, 금액별 원 단위 반올림, 선택한 소득 유형의 자동 공제 또는 수동 확인 세액 적용을 확인했습니다.</label><label class="ip-inline ip-check-card"><input id="ip-all" type="checkbox" ${this.allInstructors ? "checked" : ""}>이번 학기 담당 수업이 연결된 전체 강사의 서류를 일괄 생성</label></div><div class="ip-output-actions"><button id="ip-preview" type="button">지급자료 미리보기</button><button id="ip-course-pdf" type="button">과목별 A4 한 장씩 받기</button><button id="ip-pdf" type="button">검토 후 A4 합본 PDF 생성</button></div><div id="ip-preview-result"></div><p>집행요청 공문 초안 → 전체 지급내역 → 강좌별 지급내역서·강의확인서 → 강사출강부 → 확인된 교육일지 원본 순으로 만듭니다. 서명란은 비워 둡니다. 민감증빙 5종은 합본에 자동 포함하지 않습니다.</p><p>기지급 원장 연결 전입니다. 중복 지급 여부와 결재를 별도 확인한 뒤 집행하세요.</p>` : ""}</fieldset></section>`;
+ ${this.tab === "print" ? `<div class="ip-grid">${this.field("지급 대상 시작일", "from", this.from, "date")}${this.field("지급 대상 종료일", "to", this.to, "date")}${this.field("지급 차수/제목", "label", this.label)}</div><div class="ip-output-options"><label class="admin-check-action"><input id="ip-basis" type="checkbox" ${this.acknowledged ? "checked" : ""}>계약과 대조해 회차별 최초 60분·초과시간의 분 단위 비례 계산, 금액별 원 단위 반올림, 선택한 소득 유형의 자동 공제 또는 수동 확인 세액 적용을 확인했습니다.</label><label class="admin-check-action"><input id="ip-all" type="checkbox" ${this.allInstructors ? "checked" : ""}>이번 학기 담당 수업이 연결된 전체 강사의 서류를 일괄 생성</label></div><div class="ip-output-actions"><button id="ip-preview" type="button">지급자료 미리보기</button><button id="ip-course-pdf" type="button">과목별 A4 한 장씩 받기</button><button id="ip-pdf" type="button">검토 후 A4 합본 PDF 생성</button></div><div id="ip-preview-result"></div><p>집행요청 공문 초안 → 전체 지급내역 → 강좌별 지급내역서·강의확인서 → 강사출강부 → 확인된 교육일지 원본 순으로 만듭니다. 서명란은 비워 둡니다. 민감증빙 5종은 합본에 자동 포함하지 않습니다.</p><p>기지급 원장 연결 전입니다. 중복 지급 여부와 결재를 별도 확인한 뒤 집행하세요.</p>` : ""}</fieldset></section>`;
     this.bind();
   }
   private journalPanel(programs: OpsSnapshot["programs"]): string {

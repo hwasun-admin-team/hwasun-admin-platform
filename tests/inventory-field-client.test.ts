@@ -59,6 +59,11 @@ it("validates exact field commands and binds every acknowledgement to its entity
   const line = { itemId, expectedItemRevision: 0, item: item(), category: "기타", quantity: 1, unitPrice: null, code, kind: "barcode" as const };
   const batch: InventoryCommand = { type: "quickReceive", id: purchaseId, date: "2026-11-13", notes: "사용자가 검수한 합성 자료", lines: [line] };
   expect(parseInventoryCommand(batch)).toEqual(batch);
+  for (const name of ["", "\t", code, "미확인 품명", "미확인 품목 · " + code]) {
+    expect(() => parseInventoryCommand({ ...batch, lines: [{ ...line, item: { ...line.item, name } }] })).toThrow();
+  }
+  const named = { ...line, item: { ...line.item, name: "흰 우유 200mL" }, expiresOn: "2026-12-01" };
+  expect(parseInventoryCommand({ ...batch, lines: [named] })).toMatchObject({ lines: [named] });
   for (const lines of [[], [line, line], [{ ...line, quantity: 0 }], Array.from({ length: 101 }, (_, i) => ({ ...line, code: String(i) }))]) expect(() => parseInventoryCommand({ ...batch, lines })).toThrow();
 });
 
@@ -72,13 +77,14 @@ it("separates explicit unknown codes from retired/error responses and rejects mi
 function remote() {
   let active = actor;
   const getUser = vi.fn(async () => ({ data: { user: { id: active } }, error: null }));
+  const getSession = vi.fn(async () => ({ data: { session: active ? { user: { id: active } } : null }, error: null }));
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => ({ data: name === "portal_inventory_field_read_v1" ? fieldSnapshot() : name === "portal_inventory_code_resolve_v1" ? unknown(args.p_code as string) : acknowledgement(args.p_command as InventoryCommand, args.p_request_id as string), error: null }));
-  const client = { auth: { getUser, onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) }, rpc } as unknown as SupabaseClient;
+  const client = { auth: { getUser, getSession, onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) }, rpc } as unknown as SupabaseClient;
   const repository = new SupabaseSmartInventoryRepository(client);
-  return { repository, getUser, rpc, actor: (value: string) => { active = value; } };
+  return { repository, getUser, getSession, rpc, actor: (value: string) => { active = value; } };
 }
 
-it("uses the field RPC only for new commands, verifies actor twice and keeps exact raw code in lookup requests", async () => {
+it("keeps server identity checks for reads and writes, and makes one network request per scanned code", async () => {
   const f = remote();
   expect(await f.repository.read(scope)).toEqual(fieldSnapshot());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true });
@@ -86,14 +92,51 @@ it("uses the field RPC only for new commands, verifies actor twice and keeps exa
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_command_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId, p_command: inspect() });
   await f.repository.command(scope, requestId, command());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_command_v1", expect.any(Object));
+  expect(f.getUser).toHaveBeenCalledTimes(6);
+  f.getUser.mockClear(); f.rpc.mockClear();
   expect(await f.repository.lookupCode(scope, " " + code + " ")).toEqual(unknown());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_code_resolve_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_code: code });
-  expect(f.getUser).toHaveBeenCalledTimes(8);
+  expect(f.getSession).toHaveBeenCalledTimes(2);
+  expect(f.getUser).not.toHaveBeenCalled();
+  expect(f.rpc).toHaveBeenCalledOnce();
   const canonical = encodeInventoryItemQR(projectId, itemId);
   f.rpc.mockResolvedValueOnce({ data: resolved(canonical), error: null });
   expect(await f.repository.lookupCode(scope, canonical)).toEqual(resolved(canonical));
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_code_resolve_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_code: canonical });
+  expect(f.getSession).toHaveBeenCalledTimes(4);
+  expect(f.getUser).not.toHaveBeenCalled();
+  expect(f.rpc).toHaveBeenCalledTimes(2);
   f.repository.dispose();
+});
+
+it("discards code lookups across session or project changes and honors server access revocation", async () => {
+  const f = remote();
+  f.actor("");
+  await expect(f.repository.lookupCode(scope, code)).rejects.toMatchObject({ code: "access" });
+  expect(f.rpc).not.toHaveBeenCalled();
+  f.actor(actor);
+  const gate = deferred<{ data: unknown; error: null }>();
+  f.rpc.mockImplementationOnce(() => gate.promise);
+  const late = f.repository.lookupCode(scope, code);
+  await vi.waitFor(() => expect(f.rpc).toHaveBeenCalledOnce());
+  f.actor(itemId);
+  gate.resolve({ data: unknown(), error: null });
+  await expect(late).rejects.toMatchObject({ code: "access" });
+
+  const g = remote();
+  const pending = deferred<{ data: unknown; error: null }>();
+  g.rpc.mockImplementationOnce(() => pending.promise);
+  const oldScope = g.repository.lookupCode(scope, code);
+  await vi.waitFor(() => expect(g.rpc).toHaveBeenCalledOnce());
+  g.repository.invalidate();
+  pending.resolve({ data: unknown(), error: null });
+  await expect(oldScope).rejects.toMatchObject({ code: "access" });
+  for (const denied of ["42501", "PGRST301"]) {
+    g.rpc.mockResolvedValueOnce({ data: null, error: { code: denied } });
+    await expect(g.repository.lookupCode(scope, code)).rejects.toMatchObject({ code: "access" });
+  }
+  f.repository.dispose();
+  g.repository.dispose();
 });
 
 it("does not retry a missing field migration as an empty list and rejects reserved foreign codes before sending", async () => {

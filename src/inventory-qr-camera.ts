@@ -32,6 +32,7 @@ type Session = {
   video: HTMLVideoElement;
   onDecoded: (value: string) => void | Promise<void>;
   continuous: boolean;
+  productCodes: boolean;
   lastCode: string;
   onStatus?: (status: InventoryQrCameraStatus) => void;
   cancelled: Promise<null>;
@@ -95,20 +96,21 @@ export class InventoryQrCamera {
   constructor(private readonly options: InventoryQrCameraOptions = {}) {}
   get status(): InventoryQrCameraStatus { return { ...this.value }; }
 
-  start(video: HTMLVideoElement, onDecoded: (value: string) => void, onStatus?: Session["onStatus"]) {
-    return this.open(video, onDecoded, onStatus, false);
-  }
-
   startContinuous(video: HTMLVideoElement, onDecoded: (value: string) => Promise<void>, onStatus?: Session["onStatus"]) {
-    return this.open(video, onDecoded, onStatus, true);
+    return this.start(video, onDecoded, onStatus, { continuous: true });
   }
 
-  private async open(video: HTMLVideoElement, onDecoded: Session["onDecoded"], onStatus: Session["onStatus"], continuous: boolean): Promise<void> {
+  async start(
+    video: HTMLVideoElement,
+    onDecoded: Session["onDecoded"],
+    onStatus?: Session["onStatus"],
+    { continuous = false, productCodes = false }: { continuous?: boolean; productCodes?: boolean } = {},
+  ): Promise<void> {
     this.stop();
     if (this.disposed) throw new InventoryQrCameraError("disposed", "닫힌 카메라입니다. 스캔 화면을 다시 열어 주세요.");
     let cancel!: () => void;
     const cancelled = new Promise<null>(resolve => { cancel = () => resolve(null); });
-    const session: Session = { video, onDecoded, onStatus, continuous, lastCode: "", cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], missedFrames: 0 };
+    const session: Session = { video, onDecoded, onStatus, continuous, productCodes, lastCode: "", cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], missedFrames: 0 };
     this.session = session;
     this.notify(session, { phase: "starting", message: "카메라 권한과 연결을 확인합니다." });
     try {
@@ -123,7 +125,7 @@ export class InventoryQrCamera {
           throw new InventoryQrCameraError("unsupported", "이 브라우저에서 카메라를 사용할 수 없습니다. 다른 브라우저를 사용하거나 QR·바코드 내용을 직접 입력해 주세요.");
         return navigator.mediaDevices.getUserMedia(constraints);
       });
-      const acquisition = Promise.resolve(acquire({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 10, max: 15 } } }));
+      const acquisition = Promise.resolve(acquire({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: productCodes ? 1280 : 640 }, height: { ideal: productCodes ? 720 : 480 }, frameRate: { ideal: productCodes ? 15 : 10, max: 15 } } }));
       // Permission prompts cannot be cancelled by the page. A late granted stream
       // must still be stopped after navigation, stop(), or a newer start().
       void acquisition.then(stream => { if (!this.current(session)) stopTracks(stream); }, () => {});
@@ -213,18 +215,25 @@ export class InventoryQrCamera {
     try {
       const { video, canvas, context, decoder } = session;
       if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && canvas && context && decoder) {
-        const scale = Math.min(1, 640 / video.videoWidth, 480 / video.videoHeight);
-        const width = Math.max(1, Math.round(video.videoWidth * scale));
-        const height = Math.max(1, Math.round(video.videoHeight * scale));
-        // After two misses, try the next frame a quarter-turn clockwise. Some
-        // rack QRs resolve in this orientation. Keep one decode per timer tick.
-        const rotate = session.missedFrames === 2;
+        const rotate = session.missedFrames === (session.productCodes ? 3 : 2);
+        // In receiving, preserve the thin bars under the visible guide before
+        // trying the entire frame. The camera preview uses object-fit: cover.
+        const guided = session.productCodes && session.missedFrames % 2 === 0;
+        let sourceWidth = video.videoWidth, sourceHeight = video.videoHeight;
+        if (guided) {
+          const previewAspect = video.clientWidth && video.clientHeight ? video.clientWidth / video.clientHeight : sourceWidth / sourceHeight;
+          sourceWidth = Math.min(video.videoWidth, video.videoHeight * previewAspect) * 0.92;
+          sourceHeight = Math.min(video.videoHeight, video.videoWidth / previewAspect) * 0.72;
+        }
+        const scale = Math.min(1, (guided ? 1280 : 640) / sourceWidth, (guided ? 720 : 480) / sourceHeight);
+        const width = Math.max(1, Math.round(sourceWidth * scale)), height = Math.max(1, Math.round(sourceHeight * scale));
         const frameWidth = rotate ? height : width, frameHeight = rotate ? width : height;
         if (canvas.width !== frameWidth) canvas.width = frameWidth;
         if (canvas.height !== frameHeight) canvas.height = frameHeight;
         if (rotate) context.setTransform(0, 1, -1, 0, height, 0);
         else context.setTransform(1, 0, 0, 1, 0, 0);
-        context.drawImage(video, 0, 0, width, height);
+        if (guided) context.drawImage(video, (video.videoWidth - sourceWidth) / 2, (video.videoHeight - sourceHeight) / 2, sourceWidth, sourceHeight, 0, 0, width, height);
+        else context.drawImage(video, 0, 0, width, height);
         const value = await decoder.decode(canvas);
         if (!this.current(session)) return;
         const code = typeof value === "string" && value.length <= 8192 ? value.trim() : "";
@@ -241,14 +250,14 @@ export class InventoryQrCamera {
             await session.onDecoded(code);
           }
         } else {
-          // A label may briefly blur. Re-arm the same label after three
-          // consecutive misses, or immediately when a different label appears.
+          // Re-arm a held label only after a full cycle of missed views. A
+          // different label can be accepted on the immediately following frame.
           if (rotate) session.lastCode = "";
           session.missedFrames = rotate ? 0 : session.missedFrames + 1;
         }
       }
       if (this.current(session)) {
-        const delay = Math.max(200, Math.min(1000, this.options.frameDelayMs ?? 250));
+        const delay = Math.max(session.productCodes ? 110 : 200, Math.min(1000, this.options.frameDelayMs ?? (session.productCodes ? 110 : 250)));
         session.timer = setTimeout(() => { void this.scanFrame(session); }, delay);
       }
     } catch {
