@@ -5,7 +5,13 @@ import {
   findScreen,
   groupForPage,
   groups,
+  isCommonWorkGroup,
+  navigationCatalog,
+  navigationGroups,
 } from "../../src/administration-catalog";
+
+import { staffDutyPage, staffDutyView } from "../../src/staff-duty-access";
+import { pageFromUrl, pageUrl } from "../../src/workspace-route";
 
 describe("administration route catalogue", () => {
   it("covers the design, calendar, and foundation intake screens once with a reversible page and view mapping", () => {
@@ -21,6 +27,21 @@ describe("administration route catalogue", () => {
       expect(findScreen(screen.route)?.id).toBe(screen.id);
       expect(groupForPage(screen.page)?.key).toBe(screen.menu);
     }
+  });
+
+  it("adds one application-owned common-work route without an SQL policy entry or planner domain", () => {
+    const duty = findScreen(staffDutyPage);
+    expect(duty).toMatchObject({ id: "DUTY-01", view: staffDutyView, accessPolicy: "application" });
+    expect(navigationCatalog.filter(screen => !catalog.includes(screen))).toEqual([duty]);
+    expect(navigationGroups.flatMap(group => group.screenIds).sort()).toEqual(navigationCatalog.map(screen => screen.id).sort());
+    expect(groups.some(group => group.key === duty?.menu)).toBe(false);
+    expect(groupForPage(staffDutyPage)?.key).toBe(duty?.menu);
+    expect(isCommonWorkGroup(duty!.menu)).toBe(true);
+    expect(administrationRoutes[staffDutyView]).toBe(staffDutyPage);
+    const url = pageUrl("https://example.invalid/?view=people-staff", staffDutyPage);
+    expect(pageFromUrl(url)).toBe(staffDutyPage);
+    expect(new URL(url).searchParams.get("view")).toBe(staffDutyView);
+    expect(administrationRoutes["people-staff"]).toBe("직원·업무분장");
   });
 
   it("keeps working document, account, and collaborative routes stable", () => {

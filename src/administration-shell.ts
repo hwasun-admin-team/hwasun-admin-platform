@@ -1,7 +1,8 @@
+import { staffDutyPage } from "./staff-duty-access";
 import { pageAccessException, policyShowsPage } from "./role-page-navigation";
 import type { RolePageAccessSnapshot } from "./role-page-access-types";
 import { institutionLogoUrl } from "./institution-brand";
-import { catalog, groups, findScreen, groupForPage, isCommonWorkGroup, type AdministrationScreen } from "./administration-catalog";
+import { navigationCatalog, navigationGroups, findScreen, groupForPage, isCommonWorkGroup, type AdministrationScreen } from "./administration-catalog";
 import { practicalAreas } from "./practical-workspace";
 import type { BusinessRole, StaffFocus } from "./business-access";
 import { accessRouteAllowed } from "./account-routing";
@@ -11,6 +12,7 @@ export type AdministrationContext = {
   role: BusinessRole;
   staffFocus: StaffFocus;
   verified: boolean;
+  staffDutyAccess?: boolean;
   developmentAccess: boolean;
   pagePolicy?: RolePageAccessSnapshot | null;
   accountMode?: AccountKind;
@@ -30,12 +32,14 @@ export function roleForDashboard(page: string): BusinessRole | null {
 const instructorScreens = new Set(["AUTH-01", "DASH-03", "EDU-01", "EDU-03", "EDU-05", "EDU-06", "EDU-08", "EDU-09", "APR-01", "APR-03", "APR-04", "APR-05", "FIN-05", "HR-02", "HR-03", "OPS-03", "DOC-01", "DOC-03", "DOC-05", "MY-01", "MY-02", "MY-03"]);
 /** Presentation visibility only. This never grants database, file or mutation access. */
 export function administrationVisible(screen: AdministrationScreen, context: AdministrationContext): boolean {
+  if (screen.page === staffDutyPage) return context.staffDutyAccess === true;
   if (!policyShowsPage(context.pagePolicy, screen.page)) return false;
   return pageAccessException(context.pagePolicy, screen.page) || administrationBusinessVisible(screen, context);
 }
 
 /** Account scope for the underlying workspace. A personal menu exception does not extend it. */
 export function administrationBusinessVisible(screen: AdministrationScreen, context: AdministrationContext): boolean {
+  if (screen.page === staffDutyPage) return context.staffDutyAccess === true;
   if (context.accountMode) {
     return accessRouteAllowed({ mode: context.accountMode, permissions: context.accountPermissions }, screen.page, context.approvedVolunteer || context.pagePolicy?.role === "volunteer");
   }
@@ -83,7 +87,7 @@ function groupTitle(key: string, label: string, context: AdministrationContext):
   return context.role === "instructor" ? instructorGroups[key] || label : label;
 }
 function groupScreens(key: string, context: AdministrationContext): AdministrationScreen[] {
-  return (groups.find(group=>group.key===key)?.screenIds || []).map(id=>catalog.find(screen=>screen.id===id)!).filter(screen=>administrationVisible(screen,context));
+  return (navigationGroups.find(group=>group.key===key)?.screenIds || []).map(id=>navigationCatalog.find(screen=>screen.id===id)!).filter(screen=>administrationVisible(screen,context));
 }
 function currentGroup(page: string) {
   const found = groupForPage(page);
@@ -96,14 +100,14 @@ function currentGroup(page: string) {
 export function administrationNavigation(page: string, context: AdministrationContext): string {
   const active = currentGroup(page);
   let commonHeadingShown = false;
-  const menu = (section: "work" | "extra") => groups.filter(group => !["personal", "auth"].includes(group.key) && (section === "work" ? !["development", "settings"].includes(group.key) : ["development", "settings"].includes(group.key))).map(group => {
+  const menu = (section: "work" | "extra") => navigationGroups.filter(group => !["personal", "auth"].includes(group.key) && (section === "work" ? !["development", "settings"].includes(group.key) : ["development", "settings"].includes(group.key))).map(group => {
     const screens = groupScreens(group.key, context);
     if (!screens.length) return "";
     const commonHeading = isCommonWorkGroup(group.key) && !commonHeadingShown;
     if (commonHeading) commonHeadingShown = true;
     const extraDashboards = group.key === "dashboard" && screens.some(screen => pageAccessException(context.pagePolicy, screen.page));
     const destination = group.key === "dashboard" && !extraDashboards ? "안내" : screens[0].page;
-    const children = (group.key !== "dashboard" || extraDashboards) && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
+    const children = (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
     return `${group.key === "education" ? '<p class="admin-nav-caption">교육팀 업무</p>' : group.key === "hr" ? '<p class="admin-nav-caption">행정팀 업무</p>' : commonHeading ? '<p class="admin-nav-caption">공통 업무</p>' : ""}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
   }).join("");
   const legacyLink = (destination: string, label: string) => policyShowsPage(context.pagePolicy, destination)
@@ -143,9 +147,9 @@ export function administrationTabs(page: string, context: AdministrationContext)
 }
 
 export function administrationMobileNavigation(page: string, context: AdministrationContext, availablePages: readonly string[]): string {
-  const screens = catalog.filter(screen => administrationVisible(screen, context));
+  const screens = navigationCatalog.filter(screen => administrationVisible(screen, context));
   const picks = context.role === "instructor" ? [["안내", "오늘 수업"], ["출결", "출결"], ["교육일지 작업실", "교육일지"], ["내 계정", "내정보"]] : [["안내", "업무 홈"], ["진행·반려", "내 문서"], ["시간표", "일정"], ["알림", "알림"]];
-  const pageOptions = [...new Set(["안내", ...screens.map(screen => screen.page), "내 계정", "계정 생성", ...(context.developmentAccess ? availablePages.filter(destination => !findScreen(destination) || destination === "공동 교육일지 DEV") : [])])].filter(destination => policyShowsPage(context.pagePolicy, destination));
+  const pageOptions = [...new Set(["안내", ...screens.map(screen => screen.page), "내 계정", "계정 생성", ...(context.developmentAccess ? availablePages.filter(destination => !findScreen(destination) || destination === "공동 교육일지 DEV") : [])])].filter(destination => destination === staffDutyPage ? context.staffDutyAccess : policyShowsPage(context.pagePolicy, destination));
   return `<div class="mobile-workspace-nav admin-mobile-picker"><label for="workspace-route">업무 메뉴<select id="workspace-route" aria-label="업무 메뉴">${pageOptions.map(destination => `<option value="${esc(destination)}" ${destination === page ? "selected" : ""}>${esc(destination === "공동 교육일지 DEV" ? "이전 파일 편집·보관" : context.approvedVolunteer && destination === businessHomePages.staff ? "내 업무 홈" : findScreen(destination)?.title || destination)}</option>`).join("")}</select></label><button type="button" id="workspace-go">이동</button></div><nav class="admin-mobile-nav" aria-label="빠른 업무 메뉴">${picks.filter(([destination]) => policyShowsPage(context.pagePolicy, destination)).map(([destination, label]) => `<button type="button" data-go="${destination}" ${destination === page || (destination === "안내" && !!roleForDashboard(page)) ? 'aria-current="page"' : ""}>${adminIcon(destination === "안내" ? "dashboard" : destination === "시간표" || destination === "출결" ? "education" : "documents")}<span>${label}</span></button>`).join("")}</nav>`;
 }
 
@@ -158,7 +162,7 @@ export function bindAdministrationShell(root: HTMLElement, context: Administrati
   const result = root.querySelector<HTMLElement>("#admin-search-results");
   if (input && result) {
     const close = () => { result.hidden = true; input.setAttribute("aria-expanded", "false"); };
-    const candidates = catalog.filter(screen => administrationVisible(screen, context)).map(screen => ({ page: screen.page, label: screenTitle(screen, context), detail: groups.find(group => group.key === screen.menu)?.label || "", keywords: screen.purpose }));
+    const candidates = navigationCatalog.filter(screen => administrationVisible(screen, context)).map(screen => ({ page: screen.page, label: screenTitle(screen, context), detail: navigationGroups.find(group => group.key === screen.menu)?.label || "", keywords: screen.purpose }));
     if (context.developmentAccess) for (const page of allPages) if (policyShowsPage(context.pagePolicy, page) && !findScreen(page) && !candidates.some(candidate => candidate.page === page)) candidates.push({ page, label: page, detail: "업무 흐름·개발 도구", keywords: "" });
     const search = () => {
       const query = input.value.trim().toLocaleLowerCase("ko-KR");

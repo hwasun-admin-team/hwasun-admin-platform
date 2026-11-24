@@ -151,7 +151,8 @@ test("director home separates unconnected business totals from working developme
   await expect(page.locator(".admin-attendance-counts strong")).toHaveText(["조회 대기", "조회 대기"]);
   await expect(page.locator("[data-director-leave] [data-leave-value]")).toHaveText(["—", "—", "—"]);
   await expect(page.locator(".admin-data-caption")).toContainText("업무 화면 미리보기");
-  await expect(page.getByRole("link", { name: /오늘의 업무 체크리스트/ })).toHaveAttribute("href", /people-staff&dutyView=personal/);
+  // A demo director label is not a verified current-institution staff membership.
+  await expect(page.getByRole("link", { name: /오늘의 업무 체크리스트/ })).toHaveCount(0);
   await goTo(page, "AI 공동개발 시작");
   await expect(
     page.getByRole("heading", { name: "AI 공동개발 시작", exact: true }),
