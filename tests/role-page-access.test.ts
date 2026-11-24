@@ -29,6 +29,15 @@ function controller() {
   return { read, save, port };
 }
 
+it("only accepts the stock tester scope on an inventory-only page snapshot", () => {
+  const tester = { ...staff(), workScope: "library-inventory", allowedPages: ["operations-inventory"] };
+  expect(parseRolePageSnapshot(tester, scope).workScope).toBe("library-inventory");
+  for (const change of [
+    { workScope: "unknown" }, { role: "operator" }, { legacyWorkspace: true },
+    { allowedPages: ["operations-inventory", "education-learners"] }, { personalPages: ["operations-inventory"] },
+  ]) expect(() => parseRolePageSnapshot({ ...tester, ...change }, scope)).toThrow();
+});
+
 it("uses only effective pages and keeps only the four recovery pages mandatory for non-managing director titles", () => {
   const ordinary = parseRolePageSnapshot(staff(), scope);
   expect(rolePageAllowed(ordinary, "dashboard-staff")).toBe(true);

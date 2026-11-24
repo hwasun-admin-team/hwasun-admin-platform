@@ -101,6 +101,7 @@ export type SmartInventoryWorkspaceOptions = InventoryOptions & {
   smart: SmartInventoryPort | null;
   scope: () => OpsScope | null;
   accessReady?: () => boolean;
+  testRecipients?: () => boolean;
   cameraFactory?: () => Pick<InventoryQrCamera, "start" | "stop">;
   downloadLabels?: typeof downloadInventoryLabelsPDF;
   downloadRecipient?: typeof downloadRecipientQrPDF;
@@ -251,7 +252,8 @@ export class SmartInventoryWorkspace {
   locked(s = this.viewState()) { return this.draftLocked(s) || !!s.resolving; }
   canWrite() { return !!this.snapshot()?.permissions.write && this.options.permissions?.()?.inventory.write !== false; }
   canReadRecipients() {
-    return !!this.snapshot()?.permissions.recipients && this.options.permissions?.()?.learners.read !== false;
+    return !!this.snapshot()?.permissions.recipients &&
+      (this.options.permissions?.()?.learners.read !== false || this.options.testRecipients?.() === true);
   }
   canDispatch() { return this.canWrite() && this.canReadRecipients(); }
   recoveringDispatch() { return !!this.viewState().dispatchRecovery && this.canDispatch(); }

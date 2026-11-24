@@ -96,8 +96,10 @@ function assignment(value: unknown): RolePageAssignment {
     ...(nativeOperator ? { operatorVersion: operatorVersion(row.operatorVersion) } : {}), ...(inherited ? { extrasSource: "legacy_v1" as const } : {}) };
 }
 export function parseRolePageSnapshot(input: unknown, scope: OpsScope): RolePageAccessSnapshot {
-  const admin = object(input).canManage === true;
-  const row = fields(input, ["contractVersion", "projectId", "actorId", "role", "canManage", "legacyWorkspace", "revision", "allowedPages", "personalPages", "roleExceptionPages", "blockedPages", "mandatoryPages", ...(admin ? ["roles", "assignments"] : [])]);
+  const raw = object(input);
+  const admin = raw.canManage === true;
+  const hasWorkScope = Object.hasOwn(raw, "workScope");
+  const row = fields(raw, ["contractVersion", "projectId", "actorId", "role", "canManage", "legacyWorkspace", "revision", "allowedPages", "personalPages", "roleExceptionPages", "blockedPages", "mandatoryPages", ...(admin ? ["roles", "assignments"] : []), ...(hasWorkScope ? ["workScope"] : [])]);
   if (row.contractVersion !== "role-page-5" || uuid(row.projectId) !== uuid(scope.projectId) || uuid(row.actorId) !== uuid(scope.userId) ||
     row.canManage !== admin || typeof row.legacyWorkspace !== "boolean") invalid();
   const selected = role(row.role), mandatoryPages = pages(row.mandatoryPages, true);
@@ -110,6 +112,11 @@ export function parseRolePageSnapshot(input: unknown, scope: OpsScope): RolePage
     [...personalPages, ...roleExceptionPages].some(view => !allowedPages.includes(view) || mandatoryPages.includes(view))) invalid();
   const result: RolePageAccessSnapshot = { contractVersion: "role-page-5", projectId: uuid(row.projectId), actorId: uuid(row.actorId),
     role: selected, allowedPages, personalPages, roleExceptionPages, blockedPages, mandatoryPages, revision: revision(row.revision), canManage: admin, legacyWorkspace: row.legacyWorkspace };
+  if (hasWorkScope) {
+    if (row.workScope !== "library-inventory" || admin || row.legacyWorkspace || selected !== "staff" ||
+        allowedPages.length !== 1 || allowedPages[0] !== "operations-inventory" || personalPages.length || roleExceptionPages.length) invalid();
+    result.workScope = row.workScope;
+  }
   if (!admin) return result;
   const rules = array(row.roles, rolePageRoles.length);
   if (selected !== "operator" || rules.length !== rolePageRoles.length) invalid();

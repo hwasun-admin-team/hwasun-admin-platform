@@ -418,7 +418,8 @@ let activeProjectReload: Promise<void> | null = null;
 function currentPagePolicy(): RolePageAccessSnapshot | null | undefined {
   if (!cloud || !authUserId || !connected) return undefined;
   const project = cloud.projectId || (loadingData || saving ? verifiedDraftScope.project : "");
-  return lastVerifiedPages?.actorId === authUserId && lastVerifiedPages.projectId === project ? lastVerifiedPages : null;
+  return lastVerifiedPages?.actorId === authUserId && lastVerifiedPages.projectId === project &&
+    lastVerifiedPages.workScope === cloud.accountAccess?.workScope ? lastVerifiedPages : null;
 }
 function currentStaffDutyScope() {
   return connected && cloud && authUserId === cloud.userId ? staffDutyScope({
@@ -482,10 +483,11 @@ function libraryAccess() {
       isTeacherAccount() || !permissions?.inventory.read || !canOpenPage(libraryPage) || !withinBusinessScope(libraryPage)) return null;
   const canWrite = permissions.inventory.write;
   const canDelete = canWrite && permissions.inventory.delete;
-  const canBorrow = canWrite && permissions.learners.read;
-  // Include learner visibility even on read-only accounts; old loan history must not survive a revocation.
+  const canReadBorrowers = permissions.learners.read || currentPagePolicy()?.workScope === "library-inventory";
+  const canBorrow = canWrite && canReadBorrowers;
+  // Include borrower visibility so loan history is cleared when access changes.
   return { projectId: cloud.projectId, userId: authUserId, canWrite, canDelete, canBorrow,
-    key: [cloud.projectId, authUserId, canWrite, canDelete, permissions.learners.read].join(":") };
+    key: [cloud.projectId, authUserId, canWrite, canDelete, canReadBorrowers].join(":") };
 }
 function closeLibrary() {
   const session = librarySession;
@@ -516,7 +518,8 @@ function mountLibrary(host: HTMLElement) {
 }
 function canOpenInventoryScan(): boolean {
   const permissions = currentPermissions();
-  return canOpenPage("구매·물품") && !isTeacherAccount() && !!permissions?.inventory.read && permissions.inventory.write && permissions.learners.read;
+  return canOpenPage("구매·물품") && !isTeacherAccount() && !!permissions?.inventory.read && permissions.inventory.write &&
+    (permissions.learners.read || currentPagePolicy()?.workScope === "library-inventory");
 }
 const meetingWorkspace = new MeetingWorkspace(()=>`${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`);
 const officialDraftWorkspace = new OfficialDraftWorkspace(cloud ? new SupabaseOfficialDraftRepository(cloud.client) : null, () => ({
@@ -558,6 +561,7 @@ const evaluationWorkspace = new EvaluationWorkspace(()=>{const op=operations.sta
 const inventoryReceiptOCR = new BrowserReceiptOCR();
 const inventoryOperations = new SmartInventoryWorkspace(operations, {
   smart: smartInventory,
+  testRecipients: () => currentPagePolicy()?.workScope === "library-inventory",
   // The repository temporarily clears projectId while authenticating a reload.
   // Keep the verified draft owner stable; accessReady hides it until reverified.
   scope: () => verifiedDraftScope.user && verifiedDraftScope.project && authUserId === verifiedDraftScope.user ? { userId: verifiedDraftScope.user, projectId: verifiedDraftScope.project } : null,
@@ -816,7 +820,7 @@ function pageOnlyGrant(page: string): boolean {
 }
 
 function policySignature(policy: RolePageAccessSnapshot | null | undefined): string {
-  return policy ? JSON.stringify([policy.projectId, policy.actorId, policy.role, policy.canManage, policy.legacyWorkspace, policy.allowedPages, policy.mandatoryPages, policy.roleExceptionPages, policy.personalPages, policy.blockedPages]) : "";
+  return policy ? JSON.stringify([policy.projectId, policy.actorId, policy.role, policy.workScope, policy.canManage, policy.legacyWorkspace, policy.allowedPages, policy.mandatoryPages, policy.roleExceptionPages, policy.personalPages, policy.blockedPages]) : "";
 }
 
 function syncVerifiedPagePolicy() {
@@ -1445,6 +1449,9 @@ async function reloadProject(verified?: RolePageAccessSnapshot | null) {
       } else if (tab === "내 계정" && inventoryReturn) {
         tab = "구매·물품";
         history.replaceState(history.state, "", inventoryAddress(window.location.href, "operations-inventory", inventoryReturn));
+      } else if (currentPagePolicy()?.workScope === "library-inventory" && ["내 계정", "계정 생성"].includes(tab) && authBusy) {
+        tab = "안내";
+        history.replaceState(history.state, "", pageUrl(window.location.href, tab));
       } else if (cloud.businessAccess && (tab === "안내" || ((tab === "내 계정" || tab === "계정 생성") && authBusy)) && canOpenPage(businessHomePages[cloud.businessAccess.role])) {
         tab = businessHomePages[cloud.businessAccess.role];
         history.replaceState(history.state, "", pageUrl(window.location.href, tab));
