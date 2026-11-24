@@ -15,7 +15,7 @@ export type InventoryFieldSnapshot = InventorySnapshot & {
   labels: InventoryItemLabel[];
   inspections: InventoryInspection[];
 };
-export type InventoryQuickReceiveLine = InventoryReceiveLine & { code: string; kind: InventoryLabelKind };
+export type InventoryQuickReceiveLine = InventoryReceiveLine & { code: string; kind: InventoryLabelKind; correctedName?: string };
 export type InventoryFieldCommand =
   | { type: "inspect"; id: string; itemId: string; expectedItemRevision: number }
   | { type: "saveLabel"; id: string; itemId: string; expectedRevision: number; expectedItemRevision: number; kind: InventoryLabelKind; value: string | null }

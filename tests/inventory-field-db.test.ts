@@ -146,6 +146,9 @@ beforeAll(async()=>{
   const rosterMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_dispatch_roster.sql"));
   expect(rosterMigration).toHaveLength(1);
   await db.exec(readFileSync("supabase/migrations/" + rosterMigration[0], "utf8"));
+  const renameMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_quick_item_rename.sql"));
+  expect(renameMigration).toHaveLength(1);
+  await db.exec(readFileSync("supabase/migrations/" + renameMigration[0], "utf8"));
   await db.exec("reset role");
 },90000);
 afterAll(async()=>{await db?.close();});
@@ -280,6 +283,39 @@ it("keeps committed legacy receipts replayable and requires product names on new
   expect(rows[0].result.stockExpiries?.filter(row => row.itemId === datedLine.itemId)).toEqual([
     { itemId:datedLine.itemId, purchaseId:reviewed.id, lineIndex:1, expiresOn:datedLine.expiresOn },
   ]);
+});
+
+it("saves only reviewed name changes in a mixed quick receipt, guarding the scanned version and replaying once", async () => {
+  const original = quick(["EDIT-EXISTING-ONE", "EDIT-EXISTING-TWO"]);
+  const originalReceipt = await field(original);
+  const newLine = quick(["EDIT-FRESH"]).lines[0];
+  const [first, second] = original.lines.map(line => ({...line, item:null, expectedItemRevision:1}));
+  const request = randomUUID();
+  const changed = {...second, correctedName:"수정한 물품명", expiresOn:"2027-06-30", quantity:3};
+  const receipt = {...original, id:randomUUID(), lines:[first, changed, newLine]};
+  const before = await counts(), beforeLabels = await fieldCounts();
+  for (const correctedName of ["", "　", second.code, "미확인 품명", "🙂".repeat(101), null]) {
+    await expect(expiryWrite({...receipt, lines:[first, {...changed,correctedName}, newLine]})).rejects.toMatchObject({code:"22023"});
+  }
+  await expect(field({...receipt, lines:[{...newLine, correctedName:"잘못 지정한 이름"}]})).rejects.toMatchObject({code:"22023"});
+  await expect(field({...receipt, lines:[{...first, code:"EDIT-UNBOUND", correctedName:"다른 물품"}]})).rejects.toMatchObject({code:"22023"});
+  await expect(expiryWrite({...receipt, lines:[first, {...changed, expectedItemRevision:3}, newLine]})).rejects.toMatchObject({code:"40001"});
+  expect(await counts()).toEqual(before);
+  expect(await fieldCounts()).toEqual(beforeLabels);
+  expect(await codeResolve(newLine.code)).toMatchObject({kind:"unregistered"});
+  const committed = await expiryWrite(receipt,request);
+  expect(await expiryWrite(receipt,request)).toEqual(committed);
+  await expect(expiryWrite({...receipt, lines:[first,{...changed,correctedName:"다른 이름"},newLine]},request)).rejects.toMatchObject({code:"40001"});
+  expect(await codeResolve(first.code)).toMatchObject({item:{id:first.itemId,revision:1,data:original.lines[0].item},stock:2});
+  expect(await codeResolve(second.code)).toMatchObject({item:{id:second.itemId,revision:2,data:{...original.lines[1].item,name:changed.correctedName}},stock:4});
+  expect(await codeResolve(newLine.code)).toMatchObject({item:{id:newLine.itemId,revision:1},stock:1});
+  expect((await fieldCounts()).labels).toBe(beforeLabels.labels+1);
+  const dates = await db.query<{expiry:string}>("select inventory_expiries->>'1' expiry from public.portal_operations_records where project_id=$1 and entity='purchase' and id=$2", [project, receipt.id]);
+  expect(dates.rows).toEqual([{expiry:changed.expiresOn}]);
+  const origin = await db.query<{quick_purchase_id:string}>("select quick_purchase_id from public.portal_inventory_item_purposes where project_id=$1 and item_id=$2", [project,second.itemId]);
+  expect(origin.rows).toEqual([{quick_purchase_id:originalReceipt.id}]);
+  await expect(field({...receipt,id:randomUUID(),lines:[{...second,correctedName:"이전 버전"}]})).rejects.toMatchObject({code:"40001"});
+  expect(await codeResolve(second.code)).toMatchObject({item:{revision:2,data:{name:changed.correctedName}},stock:4});
 });
 
 it("rejects duplicate, retired, mismatched and stale quick-intake codes with no partial rows",async()=>{
