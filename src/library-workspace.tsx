@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import type { LibraryApi, LibraryBook, LibraryCommand, LibraryList, LibraryStatus } from "./library-api";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createLibraryApi, createLibraryReferenceApi, loadLibraryCatalogSource } from "./library-api";
+import type { LibraryApi, LibraryBook, LibraryCatalogApi, LibraryCommand, LibraryList, LibraryStatus } from "./library-api";
 import { LibraryScanner, downloadLibraryLabels, physicalBarcodeError } from "./library-field";
 import { LibraryCirculation } from "./library-circulation";
 import { LibraryLabelPreview } from "./library-label-preview";
 import { useLibraryTitleDictation } from "./library-title-dictation";
 import "./library-workspace.css";
 
-type WorkspaceProps = { api: LibraryApi; projectId: string; canWrite: boolean; canDelete: boolean; canBorrow: boolean };
+type LibraryPermissions = { projectId: string; canWrite: boolean; canDelete: boolean; canBorrow: boolean };
+type WorkspaceProps = LibraryPermissions & { client: SupabaseClient; userId: string; scopedTester: boolean; active: () => boolean; onReadDenied: () => void };
 type Stage = "ledger" | "labels" | "circulation";
 type Target = { book: LibraryBook | null; edit?: boolean };
 const pageSize = 20;
@@ -27,13 +30,32 @@ function QuickMark() {
   return <span className="lb-quick-mark" title="저자 또는 출판사 입력이 필요한 간단 등록 도서">간단</span>;
 }
 
-function BookSummary({ book, showDetails = true }: {book: LibraryBook; showDetails?: boolean}) {
+function BookSummary({ book, showDetails = true, reference = false }: {book: LibraryBook; showDetails?: boolean; reference?: boolean}) {
   return <div className="lb-detail">
       <div className="lb-detail-meta"><strong>연번 {book.serial}</strong><Status book={book} /></div>
       <h3>{book.title} {book.quick && <QuickMark />}</h3>
-      {showDetails && <dl>{([["저자", book.author], ["출판사", book.publisher], ["비고", book.note], ["실물 바코드", book.barcode]] as const)
+      {showDetails && <dl>{([["저자", book.author], ["출판사", book.publisher], ["비고", reference ? null : book.note], ["실물 바코드", book.barcode]] as const)
         .filter(([,value]) => !!value).map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
   </div>;
+}
+
+function ReferenceBook({ api, id, close }: { api: LibraryCatalogApi; id: string; close: () => void }) {
+  const [book, setBook] = useState<LibraryBook | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    void api.book(id).then(result => {
+      if (current) setBook(result.book);
+    }, reason => { if (current) setError(messageOf(reason)); });
+    return () => { current = false; };
+  }, [api, id, attempt]);
+  return <BookDialog title="도서 확인" close={close} busy={false} dirty={false}>
+    {book ? <BookSummary book={book} reference /> : error ? <>
+      <p role="alert" className="lb-error">{error}</p>
+      <button type="button" onClick={() => { setError(""); setAttempt(value => value + 1); }}>도서 다시 조회</button>
+    </> : <p role="status">도서 정보를 조회하고 있습니다.</p>}
+  </BookDialog>;
 }
 
 function BookDialog({ title, children, close, busy, dirty }: {
@@ -379,9 +401,11 @@ function BookPages({ page, total, navRef, onChange }: {
   </nav>;
 }
 
-function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefresh }: {
-  api: LibraryApi; projectId: string; canWrite: boolean; canDelete: boolean; labels: boolean; refresh: number; onRefresh: () => void;
-}) {
+type CatalogProps =
+  | { reference: true; api: LibraryCatalogApi; recheck: () => Promise<boolean>; refresh?: never; onRefresh?: never; projectId?: never; canWrite?: never; canDelete?: never; labels?: never }
+  | { reference?: false; api: LibraryApi; projectId: string; canWrite: boolean; canDelete: boolean; labels: boolean; refresh: number; onRefresh: () => void; recheck?: never };
+
+function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefresh, recheck, reference }: CatalogProps) {
   const [status, setStatus] = useState<LibraryStatus>(labels ? "verified" : "all");
   const [sort, setSort] = useState<"serial" | "status">("serial");
   const [needsInfo, setNeedsInfo] = useState(false);
@@ -392,6 +416,8 @@ function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefre
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [target, setTarget] = useState<Target | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkPending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusAfterDeletion = useRef(false);
   const pager = useRef<HTMLElement>(null);
@@ -411,6 +437,7 @@ function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefre
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; printRequest.current?.abort(); }; }, []);
   useEffect(() => {
+    if (checking) return;
     let current = true;
     setList(null); setError("");
     api.list(search,status,offset,pageSize,{sort,needsInfo}).then(result => {
@@ -419,7 +446,21 @@ function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefre
       setList(result);
     }).catch(e => { if (current) setError(messageOf(e)); });
     return () => { current = false; };
-  }, [api,search,status,offset,sort,needsInfo,refresh]);
+  }, [api,search,status,offset,sort,needsInfo,refresh,checking]);
+  async function refreshCatalog() {
+    if (!recheck) { onRefresh(); return; }
+    if (checkPending.current) return;
+    checkPending.current = true;
+    setChecking(true); setList(null); setTarget(null); setError("");
+    const allowed = await recheck();
+    if (allowed && mounted.current) { checkPending.current = false; setChecking(false); }
+  }
+  useEffect(() => {
+    if (!recheck) return;
+    const onFocus = () => { void refreshCatalog(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [recheck]);
   useEffect(() => {
     if (!focusAfterDeletion.current || target || (!list && !error)) return;
     focusAfterDeletion.current = false;
@@ -438,7 +479,7 @@ function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefre
     setSelected(updated); setFeedback("");
   }
   async function print() {
-    if (printRequest.current || !selected.size) return;
+    if (reference || printRequest.current || !selected.size) return;
     const controller = new AbortController();
     printRequest.current = controller; setPrinting(true); setFeedback("");
     try {
@@ -462,9 +503,11 @@ function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefre
   function submittedSearch(e: React.FormEvent) {
     e.preventDefault(); setSearch(input.trim()); setOffset(0);
   }
+  if (checking) return <p role="status">도서대장 접근 권한을 확인하고 있습니다.</p>;
   return <section className="lb-catalog" aria-label={labels ? "도서 QR 라벨" : "도서대장"}>
     <div className="lb-section-head"><div><h2 ref={heading} tabIndex={-1}>{labels ? "도서 QR 라벨" : "도서대장"}</h2>
-      <p>{labels ? "실물을 확인한 책을 선택해 개별 QR을 출력하세요." : "연번이나 도서명으로 책을 찾고, 실물 바코드를 연결하세요."}</p>
+      <p>{reference ? "운영 도서대장은 읽기 전용입니다. 책을 선택하면 서지 정보와 현재 대출 상태를 확인할 수 있습니다." :
+        labels ? "실물을 확인한 책을 선택해 개별 QR을 출력하세요." : "연번이나 도서명으로 책을 찾고, 실물 바코드를 연결하세요."}</p>
     </div>{!labels && canWrite && <button type="button" className="lb-primary" onClick={() => setTarget({book:null})}>새 도서 간단 등록</button>}</div>
     {!labels && <div className="lb-filters" role="group" aria-label="도서 상태">{filters.map(([value,label]) =>
       <button key={value} type="button" aria-pressed={status === value} onClick={() => { setStatus(value); setOffset(0); }}>
@@ -474,7 +517,7 @@ function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefre
       <label className="lb-field"><span>도서 찾기</span><input type="search" maxLength={160} placeholder="연번·도서명·저자·출판사·바코드" value={input} onChange={e => {
         setInput(e.target.value); if (!e.target.value) { setSearch(""); setOffset(0); }
       }} /></label><button type="submit">검색</button>
-    </form><button type="button" onClick={onRefresh}>새로고침</button></div>
+    </form><button type="button" onClick={() => void refreshCatalog()}>새로고침</button></div>
     {!labels && <div className="lb-catalog-options">
       <button type="button" aria-label="정보 추가 필요" aria-pressed={needsInfo} title="저자 또는 출판사가 비어 있는 도서"
         onClick={() => { setNeedsInfo(!needsInfo); setOffset(0); }}>정보 추가 필요 <strong>{list?.counts.needsInfo?.toLocaleString("ko-KR") ?? "—"}권</strong></button>
@@ -505,7 +548,8 @@ function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefre
       {list.total > pageSize && <BookPages page={Math.floor(offset / pageSize) + 1} total={Math.ceil(list.total / pageSize)} navRef={pager}
         onChange={(page, focus) => { pageFocus.current = focus; setOffset((page - 1) * pageSize); }} />}
     </div>}
-    {target && (canWrite && target.book && !target.book.verified && !target.edit ?
+    {target && reference && target.book && <ReferenceBook key={target.book.id} api={api} id={target.book.id} close={() => setTarget(null)} />}
+    {target && !reference && (canWrite && target.book && !target.book.verified && !target.edit ?
       <ShelfCheck api={api} first={target.book} onEdit={book => setTarget({ book, edit: true })} onClose={() => { setTarget(null); onRefresh(); }} /> :
       <BookEditor key={(target.book?.id ?? "new") + canWrite} api={api} book={target.book} canWrite={canWrite} canDelete={canDelete} edit={target.edit}
         onClose={stale => { setTarget(null); if (stale || target.edit) onRefresh(); }}
@@ -519,12 +563,12 @@ function Catalog({ api, projectId, canWrite, canDelete, labels, refresh, onRefre
   </section>;
 }
 
-function LibrarySession({ api, canWrite, canDelete, canBorrow, projectId }: WorkspaceProps) {
+function LibrarySession({ api, canWrite, canDelete, canBorrow, projectId }: LibraryPermissions & { api: LibraryApi }) {
   const [stage, setStage] = useState<Stage>("ledger");
   const [preview, setPreview] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const reload = () => setRefresh(value => value + 1);
-  return <div className="lb-workspace"><header className="lb-page-head"><h1>도서관리</h1></header>
+  return <>
     <nav className="lb-stages" aria-label="도서 업무">{stages.map(([value,name]) =>
       <button type="button" key={value} aria-current={stage === value ? "page" : undefined} onClick={() => setStage(value)}>{name}</button>)}</nav>
     {stage === "labels" && <div className="lb-proof-switch" role="group" aria-label="QR 라벨 작업">
@@ -534,9 +578,94 @@ function LibrarySession({ api, canWrite, canDelete, canBorrow, projectId }: Work
     {stage === "circulation" ? <LibraryCirculation api={api} projectId={projectId} canWrite={canWrite} canBorrow={canBorrow} onChange={reload} /> :
       <div hidden={stage === "labels" && preview}><Catalog key={stage} api={api} projectId={projectId} canWrite={canWrite} canDelete={canDelete} labels={stage === "labels"} refresh={refresh} onRefresh={reload} /></div>}
     {stage === "labels" && preview && <LibraryLabelPreview />}
+  </>;
+}
+
+type CatalogSource = "reference" | "practice";
+type CatalogAccess =
+  | { state: "checking" }
+  | { state: "error"; message: string }
+  | { state: "reference"; api: LibraryCatalogApi; recheck: () => Promise<boolean> }
+  | { state: "practice"; api: LibraryApi; canSelect: boolean };
+
+function ScopedLibrary(props: WorkspaceProps) {
+  const { client, active } = props;
+  const [access, setAccess] = useState<CatalogAccess>({ state: "checking" });
+  const requested = useRef<CatalogSource | null>(null);
+  const generation = useRef(0);
+  const destination = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
+  function select(source: CatalogSource | null, focus = false) {
+    requested.current = source;
+    restoreFocus.current = focus;
+    const turn = ++generation.current;
+    const current = () => turn === generation.current && active();
+    const fail = (message: string) => {
+      if (!current()) return;
+      ++generation.current;
+      setAccess({ state: "error", message });
+    };
+    setAccess({ state: "checking" });
+    const discover = () => loadLibraryCatalogSource(client, props, current);
+    const denied = () => {
+      if (!current()) return;
+      requested.current = null;
+      fail("도서대장 열람 권한이 변경됐습니다. 현재 권한을 다시 확인해 주세요.");
+    };
+    void discover().then(({ enabled }) => {
+      if (!current()) return;
+      if (source === "reference" && !enabled) {
+        denied();
+        return;
+      }
+      if (enabled && source !== "practice") {
+        requested.current = "reference";
+        const recheck = async () => {
+          try {
+            const result = await discover();
+            if (!result.enabled) denied();
+            return current() && result.enabled;
+          } catch (reason) { fail(messageOf(reason)); return false; }
+        };
+        setAccess({ state: "reference", api: createLibraryReferenceApi(client, props, current, denied), recheck });
+      } else {
+        setAccess({ state: "practice", api: createLibraryApi(client, props, current, denied), canSelect: enabled });
+      }
+    }, reason => fail(messageOf(reason)));
+  }
+  useEffect(() => {
+    select(null);
+    return () => { ++generation.current; };
+  }, [client, props.projectId, props.userId, active]);
+  useEffect(() => {
+    if (access.state === "checking" || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    if (document.activeElement === document.body) destination.current?.querySelector<HTMLButtonElement>(
+      ".lb-sources [aria-pressed=true], .lb-stages [aria-current=page], [data-library-retry]"
+    )?.focus();
+  }, [access]);
+  if (access.state === "checking") return <p role="status">도서대장 접근 권한을 확인하고 있습니다.</p>;
+  if (access.state === "error") return <div ref={destination}>
+    <p role="alert" className="lb-error">{access.message}</p>
+    <button type="button" data-library-retry onClick={() => select(requested.current, true)}>도서대장 권한 다시 확인</button>
+  </div>;
+  return <div ref={destination}>
+    {(access.state === "reference" || access.canSelect) && <div className="lb-sources" role="group" aria-label="도서대장 선택">
+      <button type="button" aria-pressed={access.state === "reference"} onClick={() => { if (access.state !== "reference") select("reference", true); }}>운영 도서대장</button>
+      <button type="button" aria-pressed={access.state === "practice"} onClick={() => { if (access.state !== "practice") select("practice", true); }}>연습 도서대장</button>
+    </div>}
+    {access.state === "reference" ? <Catalog reference api={access.api} recheck={access.recheck} /> :
+      <LibrarySession {...props} api={access.api} />}
   </div>;
 }
 
+function ProjectLibrary(props: WorkspaceProps) {
+  const [api] = useState(() => createLibraryApi(props.client, props, props.active, props.onReadDenied));
+  return <LibrarySession {...props} api={api} />;
+}
+
 export function LibraryWorkspace(props: WorkspaceProps) {
-  return <LibrarySession key={props.projectId} {...props} />;
+  return <div className="lb-workspace"><header className="lb-page-head"><h1>도서관리</h1></header>
+    {props.scopedTester ? <ScopedLibrary {...props} /> : <ProjectLibrary {...props} />}
+  </div>;
 }
