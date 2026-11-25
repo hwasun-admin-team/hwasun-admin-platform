@@ -45,7 +45,7 @@ beforeAll(async () => {
     "inventory_project_read_plans", "inventory_quick_receive_names", "inventory_item_purposes", "inventory_dispatch_roster",
     "inventory_quick_item_rename", "library_circulation", "library_barcode_scope", "library_shelf_walk",
     "library_catalog_sort_info", "library_added_book_delete", "inventory_tester_scope", "inventory_tester_recipients",
-    "library_catalog_reference",
+    "library_catalog_reference", "library_catalog_qr_inspection",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -131,4 +131,46 @@ it("retains the second tester's practice inventory and allows a practice copy to
   await asActor(peer, "select public.portal_library_command_v1($1,$2,$3,$4) result", [sandbox, peer, randomUUID(), JSON.stringify(create)]);
   expect((await asActor<{ total: number }>(peer, query, [sandbox, peer])).total).toBe(2);
   expect((await reference<{ total: number }>({ kind: "list", search: "PRACTICE-ONLY" })).total).toBe(0);
+});
+
+it("confirms only a granted shelf's scanned copy, retains its first audit and publishes its new status", async () => {
+  const { rows: [copy] } = await db.query<{ id: string; title: string }>(
+    "select id,title from portal_private.library_books where project_id=$1 and serial=3", [source]);
+  const qr = (project: string, id: string) => `hwasun:library:v1:book:${project}:${id}`;
+  const inspect = (raw: string, actor=tester, expected=actor, project=sandbox) => asActor(actor,
+    "select public.portal_library_inspect_qr_v1($1,$2,$3) result", [project, expected, raw]);
+  const discovery = (actor: string) => asActor(actor, "select public.portal_library_catalog_source_v1($1,$2) result", [sandbox, actor]);
+  const raw = qr(source,copy.id);
+  expect(await discovery(tester)).toEqual({ enabled:true, canInspect:false, inspectionProjectId:null });
+  expect(await discovery(peer)).toEqual({ enabled:false, canInspect:false, inspectionProjectId:null });
+  await expect(inspect(raw)).rejects.toMatchObject({code:"42501"});
+  await db.query("update portal_private.library_catalog_reference_grants set can_inspect=true where user_id=$1", [tester]);
+  try {
+    expect(await discovery(tester)).toEqual({ enabled:true, canInspect:true, inspectionProjectId:source });
+    for (const scan of [qr(unrelated,copy.id),qr(source,"wrong-id"),"9780000000002",qr(source,copy.id)+":extra"]) {
+      await expect(inspect(scan)).rejects.toMatchObject({code:"22023",message:"library_invalid_inspection_qr"});
+    }
+    const { rows: [deleted] } = await db.query<{ id: string }>(
+      "select id from portal_private.library_books where project_id=$1 and deleted_at is not null", [source]);
+    for (const id of [deleted.id,unrelatedBook,practiceBook]) {
+      await expect(inspect(qr(source,id))).rejects.toMatchObject({code:"22023",message:"library_book_unavailable"});
+    }
+    for (const [actor, expected, project] of [[peer,peer,sandbox],[tester,peer,sandbox],[tester,tester,source]] as const) {
+      await expect(inspect(raw,actor,expected,project)).rejects.toMatchObject({code:"42501"});
+    }
+    expect(await inspect(raw)).toEqual({id:copy.id,title:copy.title,serial:3,alreadyVerified:false});
+    expect(await inspect(raw)).toEqual({id:copy.id,title:copy.title,serial:3,alreadyVerified:true});
+    expect(await reference({kind:"book",id:copy.id})).toMatchObject({book:{id:copy.id,verified:true,barcode:null,revision:2}});
+    const audit = await db.query("select actor_id,operation from portal_private.library_requests where project_id=$1 and book_id=$2",[source,copy.id]);
+    expect(audit.rows).toEqual([{actor_id:tester,operation:"verify"}]);
+    const results = await reference<{books: {id: string}[]}>({kind:"list",status:"unverified",search:"Synthetic title 3"});
+    expect(results.books.map(book=>book.id)).not.toContain(copy.id);
+    const { rows:[existing] } = await db.query<{ id: string }>(
+      "select id from portal_private.library_books where project_id=$1 and serial=1", [source]);
+    expect(await inspect(qr(source,existing.id))).toMatchObject({alreadyVerified:true});
+    expect(await reference({kind:"book",id:existing.id})).toMatchObject({book:{verified:true,barcode:"CODE-SHARED",revision:1,loaned:true}});
+  } finally {
+    await db.query("update portal_private.library_catalog_reference_grants set can_inspect=false where user_id=$1", [tester]);
+  }
+  await expect(inspect(raw)).rejects.toMatchObject({code:"42501"});
 });
