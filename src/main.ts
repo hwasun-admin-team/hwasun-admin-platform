@@ -40,7 +40,6 @@ import { SupabaseOperationsRepository } from "./operations-repository";
 import { EducationOperationsWorkspace } from "./operations-education";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { createLibraryApi } from "./library-api";
 import { SmartInventoryWorkspace } from "./smart-inventory-workspace";
 import { SmartInventoryController } from "./smart-inventory-controller";
 import { SupabaseSmartInventoryRepository } from "./smart-inventory-repository";
@@ -483,11 +482,12 @@ function libraryAccess() {
       isTeacherAccount() || !permissions?.inventory.read || !canOpenPage(libraryPage) || !withinBusinessScope(libraryPage)) return null;
   const canWrite = permissions.inventory.write;
   const canDelete = canWrite && permissions.inventory.delete;
-  const canReadBorrowers = permissions.learners.read || currentPagePolicy()?.workScope === "library-inventory";
+  const scopedTester = currentPagePolicy()?.workScope === "library-inventory";
+  const canReadBorrowers = permissions.learners.read || scopedTester;
   const canBorrow = canWrite && canReadBorrowers;
   // Include borrower visibility so loan history is cleared when access changes.
-  return { projectId: cloud.projectId, userId: authUserId, canWrite, canDelete, canBorrow,
-    key: [cloud.projectId, authUserId, canWrite, canDelete, canReadBorrowers].join(":") };
+  return { projectId: cloud.projectId, userId: authUserId, canWrite, canDelete, canBorrow, scopedTester,
+    key: [cloud.projectId, authUserId, canWrite, canDelete, canReadBorrowers, scopedTester].join(":") };
 }
 function closeLibrary() {
   const session = librarySession;
@@ -504,14 +504,14 @@ function mountLibrary(host: HTMLElement) {
   const session = { key: access.key, host, root: createRoot(host) };
   librarySession = session;
   const active = () => librarySession === session && host.isConnected && libraryAccess()?.key === access.key;
-  const api = createLibraryApi(cloud.client, access, active, () => {
+  const client = cloud.client;
+  const onReadDenied = () => {
     if (!active()) return;
     closeLibrary();
     host.textContent = "도서대장 열람 권한이 변경됐습니다. 내 계정에서 소속과 권한을 확인해 주세요.";
-  });
+  };
   void import("./library-workspace").then(({ LibraryWorkspace }) => {
-    if (active()) session.root.render(createElement(LibraryWorkspace, { api, projectId: access.projectId, canWrite: access.canWrite,
-      canDelete: access.canDelete, canBorrow: access.canBorrow }));
+    if (active()) session.root.render(createElement(LibraryWorkspace, { ...access, client, active, onReadDenied }));
   }).catch(() => {
     if (active()) host.textContent = "도서관리 화면을 불러오지 못했습니다. 새로고침해 주세요.";
   });

@@ -133,6 +133,8 @@ for (const width of [1440, 390]) {
     await expect.poll(() => service.books[1].loaned).toBe(false);
     expect(service.history.get(copyIds[1])![0].returnedAt).toBeTruthy();
     expect(service.commands.map(c => c.op)).toEqual(["verify", "loan", "return"]);
+    expect(service.reference.discoveries).toBe(0);
+    expect(service.reference.queries).toEqual([]);
   });
 }
 
@@ -503,6 +505,8 @@ test("inventory-only staff can see book titles and lose access after their read 
   expect(await register.count() === 0 || await register.isDisabled()).toBe(true);
   expect(service.reads).not.toContain("borrowers");
   expect(service.commands).toHaveLength(0);
+  expect(service.reference.discoveries).toBe(0);
+  expect(service.reference.queries).toEqual([]);
   service.staff.permissions.inventory.read = false;
   service.staff.revision++;
   const previous = service.reads.length;
