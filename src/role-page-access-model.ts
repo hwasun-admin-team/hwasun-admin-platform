@@ -1,5 +1,6 @@
 import { accessUUID, AccessValidationError } from "./account-access-model";
 import { catalog } from "./administration-catalog";
+import { staffDutyView } from "./staff-duty-access";
 import type { OpsScope } from "./operations-types";
 import { rolePageRoles, staffAssignablePageRoles, type RolePageAccessCommand, type RolePageAccessReceipt, type RolePageAccessRole, type RolePageAccessSnapshot, type RolePageAssignment, type RolePagePolicy, type StaffPageRole } from "./role-page-access-types";
 
@@ -51,10 +52,10 @@ function array(value: unknown, limit?: number): unknown[] {
   }
   return result;
 }
-function pages(value: unknown, includeHome = false): string[] {
-  const list = array(value, canonicalViews.size + Number(includeHome));
+function pages(value: unknown, additionalView?: "home" | typeof staffDutyView): string[] {
+  const list = array(value, canonicalViews.size + Number(additionalView !== undefined));
   const result = list.map(item => {
-    if (typeof item !== "string" || !canonicalViews.has(item) && !(includeHome && item === "home")) invalid();
+    if (typeof item !== "string" || (!canonicalViews.has(item) && item !== additionalView)) invalid();
     return item;
   });
   if (new Set(result).size !== result.length) invalid();
@@ -102,11 +103,11 @@ export function parseRolePageSnapshot(input: unknown, scope: OpsScope): RolePage
   const row = fields(raw, ["contractVersion", "projectId", "actorId", "role", "canManage", "legacyWorkspace", "revision", "allowedPages", "personalPages", "roleExceptionPages", "blockedPages", "mandatoryPages", ...(admin ? ["roles", "assignments"] : []), ...(hasWorkScope ? ["workScope"] : [])]);
   if (row.contractVersion !== "role-page-5" || uuid(row.projectId) !== uuid(scope.projectId) || uuid(row.actorId) !== uuid(scope.userId) ||
     row.canManage !== admin || typeof row.legacyWorkspace !== "boolean") invalid();
-  const selected = role(row.role), mandatoryPages = pages(row.mandatoryPages, true);
+  const selected = role(row.role), mandatoryPages = pages(row.mandatoryPages, "home");
   const mandatory = rolePageMandatoryPages(selected, admin);
   if (mandatoryPages.length !== mandatory.length || !mandatory.every(id => mandatoryPages.includes(id))) invalid();
   const allowedPages = pages(row.allowedPages), personalPages = pages(row.personalPages), roleExceptionPages = pages(row.roleExceptionPages);
-  const blockedPages = pages(row.blockedPages);
+  const blockedPages = pages(row.blockedPages, staffDutyView);
   if (blockedPages.some(view => allowedPages.includes(view) || mandatoryPages.includes(view)) ||
     personalPages.some(view => roleExceptionPages.includes(view)) ||
     [...personalPages, ...roleExceptionPages].some(view => !allowedPages.includes(view) || mandatoryPages.includes(view))) invalid();
