@@ -30,7 +30,10 @@ export interface LibraryApi {
   resolveRecipient(token: string): Promise<LibraryBorrower>;
   command(command: LibraryCommand, requestId?: string): Promise<{ id: string }>;
 }
-export type LibraryCatalogApi = Pick<LibraryApi, "list" | "book">;
+type LibraryInspection = { id: string; serial: number; title: string; alreadyVerified: boolean };
+export type LibraryCatalogApi = Pick<LibraryApi, "list" | "book"> & {
+  inspectQR(qr: string, bookId: string): Promise<LibraryInspection>;
+};
 type LibraryScope = { projectId: string; userId: string };
 export class LibraryError extends Error {
   constructor(readonly code: "shared_barcode" | "conflict" | "access" | "invalid" | "unavailable", message: string) { super(message); }
@@ -116,10 +119,12 @@ function catalogList(query: (args: Record<string, unknown>) => Promise<Record<st
   };
 }
 
-export async function loadLibraryCatalogSource(client: SupabaseClient, scope: LibraryScope, active: () => boolean, onReadDenied?: () => void): Promise<{ enabled: boolean }> {
+export async function loadLibraryCatalogSource(client: SupabaseClient, scope: LibraryScope, active: () => boolean, onReadDenied?: () => void) {
   const call = scopedLibraryCall(client, scope, active, onReadDenied);
   const result = await call("portal_library_catalog_source_v1", {}, true);
-  return { enabled: bool(result.enabled) };
+  const enabled = bool(result.enabled);
+  const inspectionProjectId = enabled && result.canInspect === true ? id(result.inspectionProjectId) : null;
+  return { enabled, inspectionProjectId };
 }
 
 export function createLibraryReferenceApi(client: SupabaseClient, scope: LibraryScope, active: () => boolean, onReadDenied?: () => void): LibraryCatalogApi {
@@ -133,6 +138,11 @@ export function createLibraryReferenceApi(client: SupabaseClient, scope: Library
       const book = referenceBook(result.book);
       if (book.id !== bookId) return malformed();
       return { book, history: [] };
+    },
+    async inspectQR(qr, bookId) {
+      const result = await call("portal_library_inspect_qr_v1", { p_qr: qr }, true);
+      if (result.id !== bookId) return malformed();
+      return { id: bookId, serial: integer(result.serial), title: text(result.title), alreadyVerified: bool(result.alreadyVerified) };
     },
   };
 }
