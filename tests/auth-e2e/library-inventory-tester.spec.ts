@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { decodePrintedLabel, installCameraFrames } from "./library-camera-fixture";
 import { accessFixtureIds as ids, accessFixturePermissions, loginAccessActor } from "../account-access-route-fixture";
 import { rolePageFixtureSnapshot } from "../role-page-fixture";
 import { inventoryFieldFixtureProjection } from "../inventory-fixture-projection";
@@ -7,7 +8,7 @@ import { bookQR, bookTitle, libraryFixture } from "./library-fixture";
 
 async function checkReferenceCatalog(page: Page, service: Awaited<ReturnType<typeof libraryFixture>>) {
   await expect(page.getByText("검색 결과 506권", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "운영 도서대장", exact: true, pressed: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "운영 도서대장", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /새 도서 간단 등록|^QR 라벨$|^대출·반납$/ })).toHaveCount(0);
   await expect(page.getByText(bookTitle)).toHaveCount(0);
   const listQuery = { kind: "list", search: "", status: "all", offset: 0, limit: 20, sort: "serial", needsInfo: false };
@@ -28,17 +29,68 @@ async function checkReferenceCatalog(page: Page, service: Awaited<ReturnType<typ
   const detail = page.getByRole("dialog", { name: "도서 확인" });
   await expect(detail.getByRole("heading", { name: title })).toBeVisible();
   await expect(detail.getByText("합성 출판사", { exact: true })).toBeVisible();
-  await expect(detail.getByRole("button", { name: /도서 정보 수정|실물 확인|도서 삭제|대출|반납/ })).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: /도서 정보 수정|실물 확인 취소|도서 삭제|대출|반납/ })).toHaveCount(0);
   await expect(detail.getByRole("textbox")).toHaveCount(0);
   expect(service.reference.queries).toContainEqual({ kind: "book", id: "78000000-0000-4000-8000-000000000506" });
+  const download = page.waitForEvent("download");
+  await detail.getByRole("button", { name: "검수용 QR 라벨 받기" }).click();
+  const printed = await decodePrintedLabel(await download);
   await detail.getByRole("button", { name: "닫기" }).click();
   expect(service.reads).toEqual([]);
   expect(service.commands).toEqual([]);
   expect(service.walks).toEqual([]);
+  return printed;
+}
+
+async function checkQrInspection(page: Page, service: Awaited<ReturnType<typeof libraryFixture>>, printed: Awaited<ReturnType<typeof decodePrintedLabel>>) {
+  const book = service.reference.books[505];
+  const code = bookQR(book.id, ids.otherProject);
+  expect(printed.value).toBe(code);
+  const row = page.getByRole("button", { name: `연번 ${book.serial} ${book.title}`, exact: true });
+  await expect(row).toContainText("실물 미확인");
+  const open = page.getByRole("button", { name: "QR 실물 검수", exact: true });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "QR 실물 검수" });
+  const input = dialog.getByRole("textbox", { name: "도서 QR", exact: true });
+
+  // The practice project and operating project have different labels, even for the same book ID.
+  await input.fill(bookQR(book.id, ids.project));
+  await input.press("Enter");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  expect(service.reference.scans).toEqual([]);
+
+  await installCameraFrames(page, [printed.png]);
+  await dialog.getByRole("button", { name: "카메라로 스캔" }).click();
+  await expect(dialog).toContainText(book.title);
+  await expect(dialog).toContainText("실물 확인");
+  expect(service.reference.scans).toEqual([code]);
+  expect(book.verified).toBe(true);
+  const revision = book.revision;
+  await input.fill(code);
+  await input.press("Enter");
+  await expect(dialog).toContainText("이미");
+  expect(service.reference.scans).toEqual([code, code]);
+  expect(book.revision).toBe(revision);
+  await dialog.getByRole("button", { name: "닫기" }).click();
+  await expect(row).toContainText("실물 확인");
+  await page.reload();
+  const search = page.getByRole("searchbox", { name: "도서 찾기" });
+  await search.fill(book.title);
+  await search.press("Enter");
+  await expect(row).toContainText("실물 확인");
+  expect(service.commands).toEqual([]);
+  expect(service.walks).toEqual([]);
+  expect(service.reads).toEqual([]);
+
+  // Read-only grantees can still browse, but do not see the scanner after reloading permissions.
+  service.reference.canInspect = false;
+  await page.reload();
+  await expect(page.getByText("검색 결과 506권", { exact: true })).toBeVisible();
+  await expect(open).toHaveCount(0);
 }
 
 for (const [actor, width, scenario] of [
-  ["staff", 1440, "can browse the read-only operating catalog and write in practice"],
+  ["staff", 1440, "can inspect real books by QR in the operating catalog"],
   ["applicant", 390, "can use the practice catalog without reading the operating catalog"],
 ] as const) {
   test(`library and inventory tester ${scenario}`, async ({ page }) => {
@@ -49,6 +101,7 @@ for (const [actor, width, scenario] of [
     }));
     const service = await libraryFixture(page, actor, recipients);
     service.reference.enabled = actor === "staff";
+    service.reference.canInspect = actor === "staff";
     service.accounts.accounts.delete(ids[actor]);
     const permissions = accessFixturePermissions();
     permissions.inventory = { read: true, write: true, delete: false };
@@ -92,58 +145,12 @@ for (const [actor, width, scenario] of [
     await expect(recipientPicker.locator("li strong")).toHaveText(recipients.map(person => person.name));
     await recipientPicker.press("Escape");
     await page.goto("/?view=operations-library");
-    const operatingCatalog = page.getByRole("button", { name: "운영 도서대장", exact: true });
-    const practiceCatalog = page.getByRole("button", { name: "연습 도서대장", exact: true });
+    const operatingCatalog = page.getByRole("heading", { name: "운영 도서대장", exact: true });
+    await expect(page.getByRole("button", { name: "연습 도서대장", exact: true })).toHaveCount(0);
     if (service.reference.enabled) {
-      await checkReferenceCatalog(page, service);
-      await practiceCatalog.click();
-    }
-    await expect(page.getByText("검색 결과 2권", { exact: true })).toBeVisible();
-    expect(service.reference.discoveries).toBeGreaterThan(0);
-    const referenceReads = service.reference.queries.length;
-    if (!service.reference.enabled) {
-      await expect(operatingCatalog).toHaveCount(0);
-      expect(referenceReads).toBe(0);
-    }
-    await page.getByRole("button", { name: "새 도서 간단 등록", exact: true }).click();
-    const add = page.getByRole("dialog", { name: "새 도서 간단 등록" });
-    const barcode = add.getByRole("textbox", { name: "실물 바코드", exact: true });
-    await barcode.fill("9788977777771");
-    await barcode.press("Enter");
-    await add.getByLabel("도서명", { exact: true }).fill("합성 권한 시험 도서");
-    await add.getByRole("button", { name: "도서 등록", exact: true }).click();
-    await expect(page.getByRole("button", { name: "연번 3 합성 권한 시험 도서", exact: true })).toBeVisible();
-    expect(service.commands).toHaveLength(1);
-    expect(service.reference.queries).toHaveLength(referenceReads);
-    await page.reload();
-    if (service.reference.enabled) {
-      await expect(page.getByText("검색 결과 506권", { exact: true })).toBeVisible();
-      await practiceCatalog.click();
-    }
-    await expect(page.getByRole("button", { name: "연번 3 합성 권한 시험 도서", exact: true })).toBeVisible();
-
-    await page.getByRole("button", { name: "대출·반납", exact: true }).click();
-    const book = service.books[2];
-    const bookCode = page.getByRole("textbox", { name: "도서 QR", exact: true });
-    await bookCode.fill(bookQR(book.id));
-    await bookCode.press("Enter");
-    await page.getByRole("button", { name: "명부에서 선택" }).click();
-    await page.getByLabel("이름·기관번호 검색").fill("연습");
-    await expect(page.getByRole("radio")).toHaveCount(2);
-    await page.getByRole("radio", { name: new RegExp(recipients[0].name) }).check();
-    await page.getByRole("button", { name: "대출 확정" }).click();
-    await expect.poll(() => book.loaned).toBe(true);
-    expect(service.commands[1]).toMatchObject({ op: "loan", id: book.id, borrowerId: recipients[0].id });
-    await bookCode.fill(bookQR(book.id));
-    await bookCode.press("Enter");
-    await page.getByRole("button", { name: "반납 확정" }).click();
-    await expect.poll(() => book.loaned).toBe(false);
-    expect(service.history.get(book.id)?.[0].returnedAt).toBeTruthy();
-
-    if (service.reference.enabled) {
-      await operatingCatalog.click();
-      await expect(page.getByText("검색 결과 506권", { exact: true })).toBeVisible();
-      await expect(page.getByText("합성 권한 시험 도서", { exact: true })).toHaveCount(0);
+      const printed = await checkReferenceCatalog(page, service);
+      await checkQrInspection(page, service, printed);
+      await expect(page.getByRole("button", { name: "연습 도서대장", exact: true })).toHaveCount(0);
       const beforeRevoke = service.reference.queries.length;
       const beforePractice = service.reads.length;
       service.reference.enabled = false;
@@ -154,11 +161,45 @@ for (const [actor, width, scenario] of [
       expect(service.reference.queries).toHaveLength(beforeRevoke);
       expect(service.reads).toHaveLength(beforePractice);
       await page.getByRole("button", { name: "도서대장 권한 다시 확인", exact: true }).click();
-      await expect(page.getByText("검색 결과 3권", { exact: true })).toBeVisible();
-      await expect(operatingCatalog).toHaveCount(0);
+      await expect(page.getByText("검색 결과 2권", { exact: true })).toBeVisible();
     } else {
+      await expect(page.getByText("검색 결과 2권", { exact: true })).toBeVisible();
+      await expect(operatingCatalog).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "QR 실물 검수" })).toHaveCount(0);
+      await page.getByRole("button", { name: "새 도서 간단 등록", exact: true }).click();
+      const add = page.getByRole("dialog", { name: "새 도서 간단 등록" });
+      const barcode = add.getByRole("textbox", { name: "실물 바코드", exact: true });
+      await barcode.fill("9788977777771");
+      await barcode.press("Enter");
+      await add.getByLabel("도서명", { exact: true }).fill("합성 권한 시험 도서");
+      await add.getByRole("button", { name: "도서 등록", exact: true }).click();
+      await expect(page.getByRole("button", { name: "연번 3 합성 권한 시험 도서", exact: true })).toBeVisible();
+      expect(service.commands).toHaveLength(1);
+      await page.reload();
+      await expect(page.getByRole("button", { name: "연번 3 합성 권한 시험 도서", exact: true })).toBeVisible();
+
+      await page.getByRole("button", { name: "대출·반납", exact: true }).click();
+      const book = service.books[2];
+      const bookCode = page.getByRole("textbox", { name: "도서 QR", exact: true });
+      await bookCode.fill(bookQR(book.id));
+      await bookCode.press("Enter");
+      await page.getByRole("button", { name: "명부에서 선택" }).click();
+      await page.getByLabel("이름·기관번호 검색").fill("연습");
+      await expect(page.getByRole("radio")).toHaveCount(2);
+      await page.getByRole("radio", { name: new RegExp(recipients[0].name) }).check();
+      await page.getByRole("button", { name: "대출 확정" }).click();
+      await expect.poll(() => book.loaned).toBe(true);
+      expect(service.commands[1]).toMatchObject({ op: "loan", id: book.id, borrowerId: recipients[0].id });
+      await bookCode.fill(bookQR(book.id));
+      await bookCode.press("Enter");
+      await page.getByRole("button", { name: "반납 확정" }).click();
+      await expect.poll(() => book.loaned).toBe(false);
+      expect(service.history.get(book.id)?.[0].returnedAt).toBeTruthy();
+
       expect(service.reference.queries).toEqual([]);
+      expect(service.reference.scans).toEqual([]);
     }
+    expect(service.reference.discoveries).toBeGreaterThan(0);
     for (const view of ["common-staff-duties", "people-leave", "education-students", "settings-access"]) {
       const before = policyReads;
       await page.goto(`/?view=${view}`);

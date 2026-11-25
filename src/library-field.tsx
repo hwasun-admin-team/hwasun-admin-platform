@@ -28,6 +28,14 @@ export function parseLibraryQR(raw: string, projectId: string): string {
 type LabelBook = { id: string; title: string; serial: number; verified: boolean };
 export async function downloadLibraryLabels(projectId: string, books: readonly LabelBook[], signal?: AbortSignal): Promise<void> {
   if (books.some(book => !book.verified)) throw new Error("실물을 확인한 책을 선택하세요.");
+  return printBookLabels(projectId, books, signal);
+}
+
+export function downloadLibraryInspectionLabel(projectId: string, book: LabelBook, signal?: AbortSignal): Promise<void> {
+  return printBookLabels(projectId, [book], signal);
+}
+
+async function printBookLabels(projectId: string, books: readonly LabelBook[], signal?: AbortSignal): Promise<void> {
   const { downloadLibraryLabelSheets } = await import("./inventory-label-pdf");
   await downloadLibraryLabelSheets(books.map(book => ({ serial: book.serial, title: book.title, payload: encodeLibraryQR(projectId, book.id) })), { signal });
 }

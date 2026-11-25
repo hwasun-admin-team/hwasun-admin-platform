@@ -54,7 +54,10 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
   const addedIds = new Set<string>();
   const deleted = new Map<string, typeof books[number]>();
   const catalogQueries: CatalogQuery[] = [];
-  const reference = { enabled: false, discoveries: 0, queries: [] as ReferenceQuery[] };
+  const reference = {
+    enabled: false, canInspect: false, discoveries: 0, queries: [] as ReferenceQuery[],
+    books: Array.from({ length: 506 }, (_, i) => referenceBook(i + 1)), scans: [] as string[],
+  };
   function presented(book: typeof books[number]) {
     const needsInfo = !book.author.trim() || !book.publisher.trim();
     const manuallyAdded = addedIds.has(book.id);
@@ -78,18 +81,29 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
   await page.route(`${origin}/rest/v1/rpc/portal_library_catalog_source_v1`, route => {
     expect(scope(route)).toEqual({ p_project_id: ids.project, p_expected_actor_id: ids[actor] });
     reference.discoveries++;
-    return route.fulfill({ json: { enabled: reference.enabled } });
+    return route.fulfill({ json: { enabled: reference.enabled, canInspect: reference.enabled && reference.canInspect,
+      inspectionProjectId: reference.enabled && reference.canInspect ? ids.otherProject : null } });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_library_reference_v1`, route => {
     const q: ReferenceQuery = scope(route).p_query;
     reference.queries.push(q);
     if (!reference.enabled) return deny(route);
-    const books = Array.from({ length: 506 }, (_, i) => referenceBook(i + 1));
+    const books = reference.books;
     if (q.kind === "list") return route.fulfill({ json: catalogPage(books, q) });
     expect(q.kind).toBe("book");
     const book = books.find(b => b.id === q.id);
     if (!book) return route.fulfill({ status: 400, json: { code: "22023", message: "library_book_unavailable" } });
     return route.fulfill({ json: { book, history: [] } });
+  });
+  await page.route(`${origin}/rest/v1/rpc/portal_library_inspect_qr_v1`, route => {
+    const { p_qr: qr } = scope(route);
+    reference.scans.push(qr);
+    if (!reference.enabled || !reference.canInspect) return deny(route);
+    const book = reference.books.find(book => bookQR(book.id, ids.otherProject) === qr);
+    if (!book) return route.fulfill({ status: 400, json: { code: "22023", message: "library_book_unavailable" } });
+    const alreadyVerified = book.verified;
+    if (!alreadyVerified) { book.verified = true; book.revision++; }
+    return route.fulfill({ json: { id: book.id, serial: book.serial, title: book.title, alreadyVerified } });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_library_catalog_v1`, async route => {
     const q = scope(route).p_query;

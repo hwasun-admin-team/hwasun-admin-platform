@@ -34,7 +34,7 @@ begin
   set local role authenticated;
   perform set_config('request.jwt.claim.sub',tester::text,true);
   perform set_config('request.jwt.claims',jsonb_build_object('sub',tester,'role','authenticated')::text,true);
-  if public.portal_library_catalog_source_v1(sandbox_id,tester) is distinct from '{"enabled":true}'::jsonb then
+  if (public.portal_library_catalog_source_v1(sandbox_id,tester)->'enabled') is distinct from 'true'::jsonb then
     raise exception 'assigned catalog source is unavailable'; end if;
   loop
     page := public.portal_library_reference_v1(sandbox_id,tester,jsonb_build_object(
@@ -104,7 +104,7 @@ begin
   end loop;
   perform set_config('request.jwt.claim.sub',peer::text,true);
   perform set_config('request.jwt.claims',jsonb_build_object('sub',peer,'role','authenticated')::text,true);
-  if public.portal_library_catalog_source_v1(other_sandbox,peer) is distinct from '{"enabled":false}'::jsonb then
+  if (public.portal_library_catalog_source_v1(other_sandbox,peer)->'enabled') is distinct from 'false'::jsonb then
     raise exception 'second practice account unexpectedly received a source'; end if;
   begin
     perform public.portal_library_reference_v1(other_sandbox,peer,'{"kind":"list"}');
