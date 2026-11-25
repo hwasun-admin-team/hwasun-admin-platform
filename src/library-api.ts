@@ -30,6 +30,8 @@ export interface LibraryApi {
   resolveRecipient(token: string): Promise<LibraryBorrower>;
   command(command: LibraryCommand, requestId?: string): Promise<{ id: string }>;
 }
+export type LibraryCatalogApi = Pick<LibraryApi, "list" | "book">;
+type LibraryScope = { projectId: string; userId: string };
 export class LibraryError extends Error {
   constructor(readonly code: "shared_barcode" | "conflict" | "access" | "invalid" | "unavailable", message: string) { super(message); }
 }
@@ -80,11 +82,11 @@ function parseBooks(result: Record<string, unknown>) {
   return { books: rows(result.books, parseBook), total: integer(result.total) };
 }
 
-export function createLibraryApi(client: SupabaseClient, scope: { projectId: string; userId: string }, active: () => boolean, onReadDenied?: () => void): LibraryApi {
+function scopedLibraryCall(client: SupabaseClient, scope: LibraryScope, active: () => boolean, onReadDenied?: () => void) {
   const checkScope = () => {
     if (!active()) throw new LibraryError("access", "계정 또는 프로젝트가 변경됐습니다. 현재 원장을 다시 열어 주세요.");
   };
-  async function call(name: string, args: Record<string, unknown>, requiresOnlyRead = false) {
+  return async function call(name: string, args: Record<string, unknown>, requiresOnlyRead = false) {
     checkScope();
     const { data, error } = await client.rpc(name, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
     checkScope();
@@ -100,16 +102,46 @@ export function createLibraryApi(client: SupabaseClient, scope: { projectId: str
       throw new LibraryError("unavailable", "서버 응답을 확인하지 못했습니다. 같은 요청으로 다시 시도해 주세요.");
     }
     return row(data);
-  }
+  };
+}
+
+function catalogList(query: (args: Record<string, unknown>) => Promise<Record<string, unknown>>, book = parseBook): LibraryApi["list"] {
+  return async (search, status, offset, limit = 30, options = {}) => {
+    const result = await query({ search, status, offset, limit, sort: options.sort ?? "serial", needsInfo: options.needsInfo ?? false });
+    const counts = row(result.counts);
+    return {
+      books: rows(result.books, book), total: integer(result.total),
+      counts: { all: integer(counts.all), unverified: integer(counts.unverified), available: integer(counts.available), loaned: integer(counts.loaned), needsInfo: integer(counts.needsInfo) },
+    };
+  };
+}
+
+export async function loadLibraryCatalogSource(client: SupabaseClient, scope: LibraryScope, active: () => boolean, onReadDenied?: () => void): Promise<{ enabled: boolean }> {
+  const call = scopedLibraryCall(client, scope, active, onReadDenied);
+  const result = await call("portal_library_catalog_source_v1", {}, true);
+  return { enabled: bool(result.enabled) };
+}
+
+export function createLibraryReferenceApi(client: SupabaseClient, scope: LibraryScope, active: () => boolean, onReadDenied?: () => void): LibraryCatalogApi {
+  const call = scopedLibraryCall(client, scope, active, onReadDenied);
+  const read = (query: Record<string, unknown>) => call("portal_library_reference_v1", { p_query: query }, true);
+  const referenceBook = (input: unknown) => parseBook({ ...row(input), note: "" });
+  return {
+    list: catalogList(query => read({ kind: "list", ...query }), referenceBook),
+    async book(bookId) {
+      const result = await read({ kind: "book", id: bookId });
+      const book = referenceBook(result.book);
+      if (book.id !== bookId) return malformed();
+      return { book, history: [] };
+    },
+  };
+}
+
+export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, active: () => boolean, onReadDenied?: () => void): LibraryApi {
+  const call = scopedLibraryCall(client, scope, active, onReadDenied);
   const read = (query: Record<string, unknown>) => call("portal_library_read_v1", { p_query: query }, query.kind !== "borrowers");
   return {
-    async list(search, status, offset, limit = 30, options = {}) {
-      const r = await call("portal_library_catalog_v1", { p_query: {
-        search, status, offset, limit, sort: options.sort ?? "serial", needsInfo: options.needsInfo ?? false,
-      } }, true);
-      const counts = row(r.counts);
-      return { ...parseBooks(r), counts: { all: integer(counts.all), unverified: integer(counts.unverified), available: integer(counts.available), loaned: integer(counts.loaned), needsInfo: integer(counts.needsInfo) } };
-    },
+    list: catalogList(query => call("portal_library_catalog_v1", { p_query: query }, true)),
     async labelBooks(ids) {
       const wanted = new Set(ids);
       if (!ids.length || ids.length > 100 || wanted.size !== ids.length || ids.some(value => !opsUUID(value))) {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type Route } from "@playwright/test";
 import { accessFixtureIds as ids, mockAccountAccessRoutes } from "../account-access-route-fixture";
+import type { LibraryBook, LibraryList, LibrarySort, LibraryStatus } from "../../src/library-api";
 
 const origin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
 export const copyIds = ["77000000-0000-4000-8000-000000000001", "77000000-0000-4000-8000-000000000002"];
@@ -11,6 +12,31 @@ export const recipientToken = "77000000-0000-4000-8000-000000000009";
 export const bookQR = (id: string, project: string = ids.project) => `hwasun:library:v1:book:${project}:${id}`;
 
 type History = { id: string; borrowerName: string; loanedAt: string; returnedAt: string | null };
+type CatalogQuery = { search: string; status: LibraryStatus; sort: LibrarySort; needsInfo: boolean; offset: number; limit: number };
+type ReferenceQuery = ({ kind: "list" } & CatalogQuery) | { kind: "book"; id: string };
+
+function catalogPage(books: LibraryBook[], q: CatalogQuery): LibraryList {
+  const counts = {
+    all: books.length, unverified: books.filter(b => !b.verified).length, available: books.filter(b => b.verified && !b.loaned).length,
+    loaned: books.filter(b => b.loaned).length, needsInfo: books.filter(b => b.needsInfo).length,
+  };
+  const results = books.filter(b =>
+    [b.title, String(b.serial), b.author, b.publisher, b.barcode ?? ""].some(t => t.includes(q.search)) &&
+    (!q.needsInfo || b.needsInfo) && (q.status === "all" || (q.status === "verified" && b.verified) ||
+      (q.status === "unverified" && !b.verified) || (q.status === "loaned" && b.loaned) ||
+      (q.status === "available" && b.verified && !b.loaned)));
+  const rank = (b: LibraryBook) => !b.verified ? 0 : b.loaned ? 2 : 1;
+  results.sort((a,b) => (q.sort === "status" ? rank(a) - rank(b) : 0) || a.serial - b.serial);
+  return { counts, total: results.length, books: results.slice(q.offset, q.offset + q.limit) };
+}
+
+function referenceBook(serial: number): LibraryBook {
+  return {
+    id: `78000000-0000-4000-8000-${String(serial).padStart(12, "0")}`, serial, title: `합성 운영 도서 ${serial}`,
+    author: "합성 글쓴이", publisher: "합성 출판사", note: "", barcode: null, revision: 1,
+    verified: false, loaned: false, quick: false, needsInfo: false, manuallyAdded: false,
+  };
+}
 
 /** Fictional server responses for the scoped browser flow. Database invariants run separately in PostgreSQL. */
 export async function libraryFixture(page: Page, actor: "operator" | "staff" | "applicant" = "operator", testerBorrowers?: (typeof borrower)[]) {
@@ -19,14 +45,16 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
   staff.permissions.inventory.read = true;
   staff.permissions.learners.read = false;
   const inventory = () => accounts.accounts.get(ids[actor])?.permissions.inventory;
-  const canRead = () => actor === "operator" || !!inventory()?.read;
-  const canWrite = () => actor === "operator" || !!inventory()?.write;
+  const scopedTester = testerBorrowers !== undefined;
+  const canRead = () => scopedTester || actor === "operator" || !!inventory()?.read;
+  const canWrite = () => scopedTester || actor === "operator" || !!inventory()?.write;
   const roster = actor === "operator" ? [borrower] : (testerBorrowers ?? []);
   const books = copyIds.map((id, index) => ({ id, serial: index + 1, title: bookTitle, author: "합성 작가", publisher: "", note: "",
     barcode: index === 0 ? isbn : null, verified: index === 0, loaned: false, revision: 1 }));
   const addedIds = new Set<string>();
   const deleted = new Map<string, typeof books[number]>();
-  const catalogQueries: { search: string; status: string; sort: string; needsInfo: boolean; offset: number; limit: number }[] = [];
+  const catalogQueries: CatalogQuery[] = [];
+  const reference = { enabled: false, discoveries: 0, queries: [] as ReferenceQuery[] };
   function presented(book: typeof books[number]) {
     const needsInfo = !book.author.trim() || !book.publisher.trim();
     const manuallyAdded = addedIds.has(book.id);
@@ -47,22 +75,28 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     return body;
   }
   const deny = (route: Route) => route.fulfill({ status: 403, json: { code: "42501", message: "library access denied" } });
+  await page.route(`${origin}/rest/v1/rpc/portal_library_catalog_source_v1`, route => {
+    expect(scope(route)).toEqual({ p_project_id: ids.project, p_expected_actor_id: ids[actor] });
+    reference.discoveries++;
+    return route.fulfill({ json: { enabled: reference.enabled } });
+  });
+  await page.route(`${origin}/rest/v1/rpc/portal_library_reference_v1`, route => {
+    const q: ReferenceQuery = scope(route).p_query;
+    reference.queries.push(q);
+    if (!reference.enabled) return deny(route);
+    const books = Array.from({ length: 506 }, (_, i) => referenceBook(i + 1));
+    if (q.kind === "list") return route.fulfill({ json: catalogPage(books, q) });
+    expect(q.kind).toBe("book");
+    const book = books.find(b => b.id === q.id);
+    if (!book) return route.fulfill({ status: 400, json: { code: "22023", message: "library_book_unavailable" } });
+    return route.fulfill({ json: { book, history: [] } });
+  });
   await page.route(`${origin}/rest/v1/rpc/portal_library_catalog_v1`, async route => {
     const q = scope(route).p_query;
     reads.push("list"); catalogQueries.push(q);
     expect(["serial","status"]).toContain(q.sort);
     if (!canRead()) return deny(route);
-    const all = books.map(presented);
-    const counts = { all: all.length, unverified: all.filter(b => !b.verified).length,
-      available: all.filter(b => b.verified && !b.loaned).length, loaned: all.filter(b => b.loaned).length,
-      needsInfo: all.filter(b => b.needsInfo).length };
-    const results = all.filter(b => [b.title, b.serial.toString(), b.author, b.barcode ?? ""].some(t => t.includes(q.search)) &&
-      (!q.needsInfo || b.needsInfo) && (q.status === "all" || (q.status === "verified" && b.verified) ||
-      (q.status === "unverified" && !b.verified) || (q.status === "loaned" && b.loaned) ||
-      (q.status === "available" && b.verified && !b.loaned)));
-    const rank = (b: typeof all[number]) => !b.verified ? 0 : b.loaned ? 2 : 1;
-    results.sort((a,b) => (q.sort === "status" ? rank(a) - rank(b) : 0) || a.serial - b.serial);
-    return route.fulfill({ json: { counts, total: results.length, books: results.slice(q.offset, q.offset + q.limit) } });
+    return route.fulfill({ json: catalogPage(books.map(presented), q) });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_library_read_v1`, async route => {
     const q = scope(route).p_query;
@@ -163,5 +197,5 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     book.revision++;
     return route.fulfill({ json: { id: book.id } });
   });
-  return { books, commands, reads, history, staff, walks, network, catalogQueries, accounts, addedIds };
+  return { books, commands, reads, history, staff, walks, network, catalogQueries, accounts, addedIds, reference };
 }

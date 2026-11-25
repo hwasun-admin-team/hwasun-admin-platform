@@ -1,24 +1,60 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { accessFixtureIds as ids, accessFixturePermissions, loginAccessActor } from "../account-access-route-fixture";
 import { rolePageFixtureSnapshot } from "../role-page-fixture";
 import { inventoryFieldFixtureProjection } from "../inventory-fixture-projection";
 import { goTo } from "../ui-navigation";
-import { bookQR, libraryFixture } from "./library-fixture";
+import { bookQR, bookTitle, libraryFixture } from "./library-fixture";
 
-for (const [actor, width] of [["staff", 1440], ["applicant", 390]] as const) {
-  test(`library and inventory tester ${actor} can save books and cannot open other business routes`, async ({ page }) => {
+async function checkReferenceCatalog(page: Page, service: Awaited<ReturnType<typeof libraryFixture>>) {
+  await expect(page.getByText("검색 결과 506권", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "운영 도서대장", exact: true, pressed: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /새 도서 간단 등록|^QR 라벨$|^대출·반납$/ })).toHaveCount(0);
+  await expect(page.getByText(bookTitle)).toHaveCount(0);
+  const listQuery = { kind: "list", search: "", status: "all", offset: 0, limit: 20, sort: "serial", needsInfo: false };
+  expect(service.reference.queries).toContainEqual(listQuery);
+
+  const pager = page.getByRole("navigation", { name: "도서 목록 페이지" });
+  await pager.getByRole("button", { name: "다음" }).click();
+  await expect(page.getByRole("button", { name: "연번 21 합성 운영 도서 21", exact: true })).toBeVisible();
+  expect(service.reference.queries).toContainEqual({ ...listQuery, offset: 20 });
+
+  const title = "합성 운영 도서 506";
+  const search = page.getByRole("searchbox", { name: "도서 찾기" });
+  await search.fill(title);
+  await search.press("Enter");
+  await expect(page.getByText("검색 결과 1권", { exact: true })).toBeVisible();
+  expect(service.reference.queries).toContainEqual({ ...listQuery, search: title });
+  await page.getByRole("button", { name: `연번 506 ${title}`, exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "도서 확인" });
+  await expect(detail.getByRole("heading", { name: title })).toBeVisible();
+  await expect(detail.getByText("합성 출판사", { exact: true })).toBeVisible();
+  await expect(detail.getByRole("button", { name: /도서 정보 수정|실물 확인|도서 삭제|대출|반납/ })).toHaveCount(0);
+  await expect(detail.getByRole("textbox")).toHaveCount(0);
+  expect(service.reference.queries).toContainEqual({ kind: "book", id: "78000000-0000-4000-8000-000000000506" });
+  await detail.getByRole("button", { name: "닫기" }).click();
+  expect(service.reads).toEqual([]);
+  expect(service.commands).toEqual([]);
+  expect(service.walks).toEqual([]);
+}
+
+for (const [actor, width, scenario] of [
+  ["staff", 1440, "can browse the read-only operating catalog and write in practice"],
+  ["applicant", 390, "can use the practice catalog without reading the operating catalog"],
+] as const) {
+  test(`library and inventory tester ${scenario}`, async ({ page }) => {
     test.setTimeout(60_000);
     await page.setViewportSize({ width, height: 900});
     const recipients = ["77000000-0000-4000-8000-000000000041", "77000000-0000-4000-8000-000000000042"].map((id, i) => ({
       id, name: `연습 수령인 ${i + 1}`, institutionNumber: `TEST-${i + 1}`,
     }));
     const service = await libraryFixture(page, actor, recipients);
-    const account = { ...service.staff, userId: ids[actor], permissions: accessFixturePermissions() };
-    account.permissions.inventory = { read: true, write: true, delete: false };
-    service.accounts.accounts.set(ids[actor], account);
+    service.reference.enabled = actor === "staff";
+    service.accounts.accounts.delete(ids[actor]);
+    const permissions = accessFixturePermissions();
+    permissions.inventory = { read: true, write: true, delete: false };
     const project = {
-      id: ids.project, label: "합성 테스터 기관", code: "stock-tester", mode: "staff", canManage: false,
-      accountRevision: 1, instructorId: null, permissions: account.permissions, workScope: "library-inventory",
+      id: ids.project, label: "합성 테스터 기관", code: "", mode: "staff", canManage: false,
+      accountRevision: 1, instructorId: null, permissions, workScope: "library-inventory",
     };
     let readProject = ids.project;
     let policyReads = 0;
@@ -55,7 +91,20 @@ for (const [actor, width] of [["staff", 1440], ["applicant", 390]] as const) {
     const recipientPicker = page.getByRole("dialog", { name: "수령인 QR 발급·인쇄" });
     await expect(recipientPicker.locator("li strong")).toHaveText(recipients.map(person => person.name));
     await recipientPicker.press("Escape");
-    await goTo(page, "도서관리");
+    await page.goto("/?view=operations-library");
+    const operatingCatalog = page.getByRole("button", { name: "운영 도서대장", exact: true });
+    const practiceCatalog = page.getByRole("button", { name: "연습 도서대장", exact: true });
+    if (service.reference.enabled) {
+      await checkReferenceCatalog(page, service);
+      await practiceCatalog.click();
+    }
+    await expect(page.getByText("검색 결과 2권", { exact: true })).toBeVisible();
+    expect(service.reference.discoveries).toBeGreaterThan(0);
+    const referenceReads = service.reference.queries.length;
+    if (!service.reference.enabled) {
+      await expect(operatingCatalog).toHaveCount(0);
+      expect(referenceReads).toBe(0);
+    }
     await page.getByRole("button", { name: "새 도서 간단 등록", exact: true }).click();
     const add = page.getByRole("dialog", { name: "새 도서 간단 등록" });
     const barcode = add.getByRole("textbox", { name: "실물 바코드", exact: true });
@@ -65,7 +114,12 @@ for (const [actor, width] of [["staff", 1440], ["applicant", 390]] as const) {
     await add.getByRole("button", { name: "도서 등록", exact: true }).click();
     await expect(page.getByRole("button", { name: "연번 3 합성 권한 시험 도서", exact: true })).toBeVisible();
     expect(service.commands).toHaveLength(1);
+    expect(service.reference.queries).toHaveLength(referenceReads);
     await page.reload();
+    if (service.reference.enabled) {
+      await expect(page.getByText("검색 결과 506권", { exact: true })).toBeVisible();
+      await practiceCatalog.click();
+    }
     await expect(page.getByRole("button", { name: "연번 3 합성 권한 시험 도서", exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "대출·반납", exact: true }).click();
@@ -86,6 +140,25 @@ for (const [actor, width] of [["staff", 1440], ["applicant", 390]] as const) {
     await expect.poll(() => book.loaned).toBe(false);
     expect(service.history.get(book.id)?.[0].returnedAt).toBeTruthy();
 
+    if (service.reference.enabled) {
+      await operatingCatalog.click();
+      await expect(page.getByText("검색 결과 506권", { exact: true })).toBeVisible();
+      await expect(page.getByText("합성 권한 시험 도서", { exact: true })).toHaveCount(0);
+      const beforeRevoke = service.reference.queries.length;
+      const beforePractice = service.reads.length;
+      service.reference.enabled = false;
+      await page.getByRole("button", { name: "새로고침", exact: true }).click();
+      await expect(page.getByRole("alert")).toContainText("권한이 변경");
+      await expect(operatingCatalog).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /합성 운영 도서/ })).toHaveCount(0);
+      expect(service.reference.queries).toHaveLength(beforeRevoke);
+      expect(service.reads).toHaveLength(beforePractice);
+      await page.getByRole("button", { name: "도서대장 권한 다시 확인", exact: true }).click();
+      await expect(page.getByText("검색 결과 3권", { exact: true })).toBeVisible();
+      await expect(operatingCatalog).toHaveCount(0);
+    } else {
+      expect(service.reference.queries).toEqual([]);
+    }
     for (const view of ["common-staff-duties", "people-leave", "education-students", "settings-access"]) {
       const before = policyReads;
       await page.goto(`/?view=${view}`);
@@ -98,9 +171,13 @@ for (const [actor, width] of [["staff", 1440], ["applicant", 390]] as const) {
     // A policy for another institution cannot reopen either stock workspace, even after a previously valid read.
     readProject = ids.otherProject;
     const before = service.reads.length;
+    const beforeDiscovery = service.reference.discoveries;
+    const beforeReference = service.reference.queries.length;
     await page.goto("/?view=operations-library");
     await expect(page.locator("#role-page-access-gate")).toBeVisible();
     await expect(page.getByRole("button", { name: "새 도서 간단 등록", exact: true })).toHaveCount(0);
     expect(service.reads).toHaveLength(before);
+    expect(service.reference.discoveries).toBe(beforeDiscovery);
+    expect(service.reference.queries).toHaveLength(beforeReference);
   });
 }
