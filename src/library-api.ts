@@ -1,14 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsUUID } from "./operations-model";
 import { parseInventoryResolve } from "./smart-inventory-model";
+import { validLibraryClassification } from "./library-label-layout";
 
 export type LibraryStatus = "all" | "unverified" | "available" | "loaned" | "verified";
 export type LibrarySort = "serial" | "status";
 export type LibraryBook = {
   id: string; serial: number; title: string; author: string; publisher: string; note: string;
   barcode: string | null; verified: boolean; loaned: boolean; revision: number; quick: boolean; needsInfo: boolean; manuallyAdded: boolean;
+  classificationCode?: number | null;
 };
-export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null };
+type BookSelection = "qr" | "ledger";
+export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null; bookSelection: BookSelection | null };
 export type LibraryBorrower = { id: string; name: string; institutionNumber: string };
 export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number>;
 export type LibraryList = { books: LibraryBook[]; total: number; counts: LibraryCounts };
@@ -17,8 +20,8 @@ export type LibraryVerification = Target & { barcode: string; allowShared: boole
 export type LibraryCommand =
   | { op: "verify"; barcode: string; allowShared: boolean } & Target
   | { op: "create"; title: string; barcode: string; allowShared: boolean }
-  | { op: "edit"; title: string; author: string; publisher: string; note: string } & Target
-  | { op: "loan" } & Target & ({ borrowerId: string; recipientToken?: never } | { recipientToken: string; borrowerId?: never })
+  | { op: "edit"; title: string; author: string; publisher: string; note: string; classificationCode?: number | null } & Target
+  | { op: "loan"; bookSelection: BookSelection } & Target & ({ borrowerId: string; recipientToken?: never } | { recipientToken: string; borrowerId?: never })
   | { op: "return" | "unverify" | "delete" } & Target;
 export interface LibraryApi {
   list(search: string, status: LibraryStatus, offset: number, limit?: number, options?: {sort?: LibrarySort; needsInfo?: boolean}): Promise<LibraryList>;
@@ -39,6 +42,7 @@ export class LibraryError extends Error {
   constructor(readonly code: "shared_barcode" | "conflict" | "access" | "invalid" | "unavailable", message: string) { super(message); }
 }
 const libraryErrors = new Map<string, [LibraryError["code"], string]>([
+  ["library_invalid_classification", ["invalid", "도서 분류번호를 확인해 주세요."]],
   ["library_shared_barcode", ["shared_barcode", "같은 바코드를 쓰는 책이 있습니다. 복본인지 확인해 주세요."]],
   ["library_book_already_verified", ["conflict", "이미 실물 확인을 마친 책입니다. 도서대장을 갱신해 주세요."]],
   ["library_book_unverified", ["invalid", "실물 미확인 도서입니다. 도서대장에서 먼저 바코드를 대조해 주세요."]],
@@ -66,7 +70,9 @@ function bool(input: unknown) { return typeof input === "boolean" ? input : malf
 function rows<T>(input: unknown, parse: (item: unknown) => T): T[] { return Array.isArray(input) ? input.map(parse) : malformed(); }
 function parseBook(input: unknown): LibraryBook {
   const b = row(input);
-  return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded) };
+  const code = b.classificationCode;
+  if (code != null && !validLibraryClassification(code)) return malformed();
+  return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null };
 }
 function timestamp(input: unknown) {
   const value = text(input);
@@ -75,7 +81,10 @@ function timestamp(input: unknown) {
 }
 function parseHistory(input: unknown): LibraryHistory {
   const h = row(input);
-  return { id: id(h.id), borrowerName: optional(h.borrowerName), loanedAt: timestamp(h.loanedAt), returnedAt: h.returnedAt === null ? null : timestamp(h.returnedAt) };
+  const bookSelection = h.bookSelection ?? null;
+  if (bookSelection !== null && bookSelection !== "qr" && bookSelection !== "ledger") return malformed();
+  return { id: id(h.id), borrowerName: optional(h.borrowerName), loanedAt: timestamp(h.loanedAt),
+    returnedAt: h.returnedAt === null ? null : timestamp(h.returnedAt), bookSelection };
 }
 function parseBorrower(input: unknown): LibraryBorrower {
   const b = row(input);

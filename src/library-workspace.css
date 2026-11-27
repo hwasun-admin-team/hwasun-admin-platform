@@ -129,7 +129,15 @@
   .lb-two-fields { grid-template-columns: 1fr; }
   .lb-form-actions .lb-primary { width: 100%; }
 }
-.lb-shelf-check { display: grid; gap: 12px; }
+.lb-shelf-check { display: grid; gap: 12px; position: relative; }
+.lb-scan-notice { position: absolute; inset-block-start: 4px; inset-inline: 8px; z-index: 1; pointer-events: none; }
+.lb-scan-success { display: flex; align-items: center; gap: 10px; width: fit-content; max-width: 100%;
+  margin-inline: auto; padding: 10px 14px; border-radius: 8px; color: white; background: #135d4c;
+  box-shadow: 0 5px 16px #0d302b40; animation: lb-scan-in .18s ease-out both; }
+.lb-scan-success > span { font-size: 1.5rem; }
+.lb-scan-success strong, .lb-scan-success small { display: block; }
+@keyframes lb-scan-in { from { opacity: 0; transform: translateY(-5px) scale(.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lb-scan-success { animation: none; } }
 .lb-shelf-check .lb-feedback { margin-bottom: 10px; }
 .lb-shelf-hint { color: var(--lb-muted); font-size: .9375rem; line-height: 1.5; }
 .lb-shelf-end { padding: 12px 0; font-weight: 650; }

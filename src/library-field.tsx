@@ -25,7 +25,7 @@ export function parseLibraryQR(raw: string, projectId: string): string {
   return parts[5];
 }
 
-type LabelBook = { id: string; title: string; serial: number; verified: boolean };
+type LabelBook = { id: string; title: string; serial: number; verified: boolean; author?: string; publisher?: string; classificationCode?: number | null };
 export async function downloadLibraryLabels(projectId: string, books: readonly LabelBook[], signal?: AbortSignal): Promise<void> {
   if (books.some(book => !book.verified)) throw new Error("실물을 확인한 책을 선택하세요.");
   return printBookLabels(projectId, books, signal);
@@ -37,7 +37,8 @@ export function downloadLibraryInspectionLabel(projectId: string, book: LabelBoo
 
 async function printBookLabels(projectId: string, books: readonly LabelBook[], signal?: AbortSignal): Promise<void> {
   const { downloadLibraryLabelSheets } = await import("./inventory-label-pdf");
-  await downloadLibraryLabelSheets(books.map(book => ({ serial: book.serial, title: book.title, payload: encodeLibraryQR(projectId, book.id) })), { signal });
+  await downloadLibraryLabelSheets(books.map(({ id, serial, title, author, publisher, classificationCode }) =>
+    ({ serial, title, author, publisher, classificationCode, payload: encodeLibraryQR(projectId, id) })), { signal });
 }
 
 type ScannerProps = {
@@ -130,7 +131,7 @@ export function LibraryScanner({ label = "바코드", disabled = false, continuo
     setError("");
     try {
       await camera.current.start(video.current, accept, next => { if (mounted.current) setStatus(next); }, {
-        continuous, productCodes: true,
+        continuous, productCodes: true, highDetail: true,
         frameTarget: continuous ? () => {
           const current = latest.current;
           return current.disabled || current.paused || pending.current ? null : current.targetKey ?? "";
