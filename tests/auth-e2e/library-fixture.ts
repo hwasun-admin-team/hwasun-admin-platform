@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type Route } from "@playwright/test";
 import { accessFixtureIds as ids, mockAccountAccessRoutes } from "../account-access-route-fixture";
-import type { LibraryBook, LibraryList, LibrarySort, LibraryStatus } from "../../src/library-api";
+import type { LibraryBook, LibraryHistory, LibraryList, LibrarySort, LibraryStatus } from "../../src/library-api";
 
 const origin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
 export const copyIds = ["77000000-0000-4000-8000-000000000001", "77000000-0000-4000-8000-000000000002"];
@@ -11,7 +11,6 @@ export const borrower = { id: ids.learner, name: "합성 독자", institutionNum
 export const recipientToken = "77000000-0000-4000-8000-000000000009";
 export const bookQR = (id: string, project: string = ids.project) => `hwasun:library:v1:book:${project}:${id}`;
 
-type History = { id: string; borrowerName: string; loanedAt: string; returnedAt: string | null };
 type CatalogQuery = { search: string; status: LibraryStatus; sort: LibrarySort; needsInfo: boolean; offset: number; limit: number };
 type ReferenceQuery = ({ kind: "list" } & CatalogQuery) | { kind: "book"; id: string };
 
@@ -63,7 +62,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     const manuallyAdded = addedIds.has(book.id);
     return { ...book, manuallyAdded, quick: manuallyAdded && needsInfo, needsInfo };
   }
-  const history = new Map<string, History[]>();
+  const history = new Map<string, LibraryHistory[]>();
   const commands: Record<string, unknown>[] = [], reads: string[] = [];
   const walks: { after: number; request: string | null; command: Record<string, unknown> | null }[] = [];
   const confirmed = new Map<string, string>();
@@ -202,7 +201,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       const holder = cmd.recipientToken === recipientToken ? roster[0] : roster.find(person => person.id === cmd.borrowerId);
       if (!holder) return deny(route);
       book.loaned = true;
-      history.set(book.id, [{ id: randomUUID(), loanedAt: new Date().toISOString(), returnedAt: null, borrowerName: holder.name }, ...(history.get(book.id) ?? [])]);
+      history.set(book.id, [{ id: randomUUID(), loanedAt: new Date().toISOString(), returnedAt: null, borrowerName: holder.name,
+        bookSelection: cmd.bookSelection ?? null }, ...(history.get(book.id) ?? [])]);
     } else {
       expect(cmd.op).toBe("return");
       expect(book.loaned).toBe(true);

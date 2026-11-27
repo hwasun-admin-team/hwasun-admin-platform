@@ -111,8 +111,8 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
-  it("prints ten cut positions in the library design proof and marks its single example QR as a sample", async () => {
-    const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes }));
+  it("prints ten classified examples and cut positions in the A4 library label proof", async () => {
+    const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes }));
     try {
       expect(pdf.numPages).toBe(1);
       const sheet = await inspectSheet(await pdf.getPage(1));
@@ -123,30 +123,49 @@ describe("physical inventory label PDFs", () => {
       const text = joined(sheet.runs);
       expect(text).toContain("도서QR라벨양식미리보기");
       expect(text).toContain("예시");
-      expect(text).toContain("우리동네도서관이야기");
-      expect(sheet.codes).toHaveLength(1);
-      const value = sheet.readCode(sheet.codes[0],30);
-      expect(value).toMatch(/^hwasun:library:preview:/);
-      expect(() => parseLibraryQR(value,projectId)).toThrow();
+      expect(text).toContain("비가그친뒤의우체국");
+      expect(text).toContain("등록번호0504");
+      expect(text).toContain("지은이서다은출판사온기문고");
+      expect(text.match(/301국내소설/gu)).toHaveLength(2);
+      expect(text.match(/스테디/gu)).toHaveLength(6);
+      expect(sheet.hasInk(28.2, 57.7)).toBe(true); // Printed stars in the two orange bands.
+      expect(sheet.hasInk(75.7, 57.7)).toBe(true);
+      expect(sheet.hasInk(123.2, 57.7)).toBe(false); // The adjacent non-steady sample.
+      expect(sheet.logos).toHaveLength(10);
+      expect(sheet.codes).toHaveLength(10);
+      const codes = new Set(sheet.codes.map(code => sheet.readCode(code,30)));
+      expect(codes.size).toBe(10);
+      for (const value of codes) {
+        expect(value).toMatch(/^hwasun:library:preview:/);
+        expect(() => parseLibraryQR(value,projectId)).toThrow();
+      }
     } finally { await task.destroy(); }
   });
   it("decodes each library copy at 55% scale and 3.5-degree rotation, including duplicate titles", async () => {
     const libraryProject = "c6b1c3e7-a829-490a-b6db-43eabf533ca0";
     const ids = batch.map((entry, index) => index === 0 ? "fa4f3e90-3df0-4c80-9c3b-54d2ba94d852" : entry.itemId);
-    const labels = batch.map((entry, index) => ({ serial: entry.serial, title: index === 0 ? "한".repeat(300) : "같은 제목의 책", payload: encodeLibraryQR(libraryProject, ids[index]) }));
-    const { task, pdf } = await openedPDF(await generateLibraryLabelSheets(labels, { fontBytes }));
+    const labels = batch.map((entry, index) => ({ serial: entry.serial, title: index === 0 ? "한".repeat(300) : "같은 제목의 책",
+      classificationCode: index === 0 ? 301 : index === 1 ? 220 : null, payload: encodeLibraryQR(libraryProject, ids[index]) }));
+    const { task, pdf } = await openedPDF(await generateLibraryLabelSheets(labels, { fontBytes, institutionLogoBytes }));
     try {
       expect(pdf.numPages).toBe(2);
       for (let page = 1; page <= pdf.numPages; page++) {
         const sheet = await inspectSheet(await pdf.getPage(page));
         const group = labels.slice((page-1)*10, page*10);
         expect(sheet.codes).toHaveLength(group.length);
+        const text = joined(sheet.runs);
+        if (page === 1) {
+          expect(text.match(/301국내소설/gu)).toHaveLength(2);
+          expect(text.match(/220자기계발/gu)).toHaveLength(2);
+          expect(text.match(/스테디/gu)).toHaveLength(2);
+        }
+        expect(text).toContain("분류미지정");
         for (const [index, code] of sheet.codes.entries()) {
           const scanned = sheet.readCode(code, 30, true);
           expect(scanned).toBe(group[index].payload);
           expect(parseLibraryQR(scanned, libraryProject)).toBe(ids[(page-1)*10+index]);
           expect(() => parseLibraryQR(scanned, token)).toThrow("현재 프로젝트");
-          expect(joined(sheet.runs)).toContain(`연번${group[index].serial}`);
+          expect(text).toContain(`등록번호${String(group[index].serial).padStart(4,"0")}`);
         }
       }
       expect(() => parseLibraryQR(encodeInventoryItemQR(projectId,itemId),projectId)).toThrow("도서 QR");

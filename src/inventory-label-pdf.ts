@@ -3,7 +3,7 @@ import fontkit from "@pdf-lib/fontkit";
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "./smart-inventory-model";
-import { librarySheet } from "./library-label-layout";
+import { libraryClassification, librarySheet, validLibraryClassification } from "./library-label-layout";
 import inventoryFontUrl from "./assets/inventory/NotoSansKR-Regular.ttf?url";
 import inventoryFontLicense from "./assets/inventory/NotoSansKR-OFL.txt?raw";
 
@@ -618,52 +618,139 @@ export async function downloadRecipientQrPDF(input: RecipientQrInput, options: I
   const bytes = await generateRecipientQrPDF(input, options); download(bytes, "물품 배부 수령인 QR.pdf", options);
 }
 
-type LibraryLabel = { serial: number; title: string; payload: string };
+type LibraryLabel = {
+  serial: number;
+  title: string;
+  author?: string;
+  publisher?: string;
+  classificationCode?: number | null;
+  payload: string;
+};
 
 export async function generateLibraryLabelSheets(labels: readonly LibraryLabel[], options: InventoryPdfOptions = {}) {
   return libraryPdf(labels, options, false);
 }
 
+const sampleLabels = [
+  [504, "비가 그친 뒤의 우체국", "서다은", "온기문고", 301],
+  [24, "바람이 지나간 자리", "이서윤", "들길출판", 100],
+  [172, "우리 골목의 여름", "정하늘", "느린숲", 111],
+  [501, "하루를 정리하는 연습", "한지우", "작은걸음", 200],
+  [502, "그림으로 익히는 작은 습관", "박온유", "모아책방", 221],
+  [503, "느티나무 아래 약속", "김나루", "다정한책", 300],
+  [42, "구름이 남긴 지도", "고하랑", "들길출판", 120],
+  [505, "연필로 시작하는 하루", "진소라", "온기문고", 210],
+  [506, "비 오는 날의 식탁", "최나무", "다정한책", 310],
+  [507, "일요일의 편지", "송아름", "느린숲", 320],
+] as const;
+
 export function generateLibraryLabelPreview(options: InventoryPdfOptions = {}) {
-  return libraryPdf([{
-    serial: 1, title: "우리 동네 도서관 이야기",
-    payload: "hwasun:library:preview:v1:sample:00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-000000000001",
-  }], options, true);
+  return libraryPdf(sampleLabels.map(([serial,title,author,publisher,classificationCode]) => ({
+    serial, title, author, publisher, classificationCode,
+    payload: `hwasun:library:preview:v1:sample:00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-${String(serial).padStart(12, "0")}`,
+  })), options, true);
+}
+
+// Preserve the fixed print size. A very long value gets a visible ellipsis
+// while the full, current book details remain available by its QR.
+function libraryText(page: PDFPage, font: PDFFont, raw: string, x: number, y: number, width: number, size: number, maxLines = 1, color = ink) {
+  const measure = (value: string) => font.widthOfTextAtSize(value, size);
+  const lines = wrap(raw.replace(/\s+/gu, " ").trim(), font, size, width);
+  const output = lines.slice(0, maxLines);
+  if (lines.length > maxLines) {
+    const last = Array.from(output[maxLines - 1]);
+    while (last.length && measure(last.join("") + "…") > width) last.pop();
+    output[maxLines - 1] = last.join("") + "…";
+  }
+  textBox(page, font, output.join("\n"), x, y, width, size * maxLines * 1.1, size, size, color, 1.1);
+}
+
+function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: LibraryLabel, x: number, top: number) {
+  const { cellWidth, cellHeight } = librarySheet;
+  const right = x + mm(cellWidth - 3.5);
+  const logoWidth = mm(32), logoHeight = logoWidth * logo.height / logo.width;
+  page.drawImage(logo, { x: x + mm(3.3), y: top - mm(2.1) - logoHeight, width: logoWidth, height: logoHeight });
+  const registration = `등록번호 ${String(label.serial).padStart(4, "0")}`;
+  const size = 8.1;
+  const registrationWidth = renderedTextWidth(registration,font,size);
+  textBox(page,font,registration,right-registrationWidth,top-mm(3.4),registrationWidth+2,mm(5),size,size,muted);
+  page.drawLine({ start: { x: x + mm(3.3), y: top - mm(9) }, end: { x: right, y: top - mm(9) }, color: rgb(0.80,0.85,0.85), thickness: 0.4 });
+  const bodyX = x + mm(35.4);
+  libraryText(page,font,label.title,bodyX,top-mm(12.3),right-bodyX,10.5,2);
+  for (const [offset, key, field] of [[23, "지은이", label.author], [29, "출판사", label.publisher]] as const) {
+    libraryText(page,font,key,bodyX,top-mm(offset),mm(11),7.4,1,muted);
+    libraryText(page,font,field?.trim() || "미기재",bodyX+mm(12),top-mm(offset),right-bodyX-mm(12),8.2);
+  }
+  const classification = libraryClassification(label.classificationCode);
+  libraryText(page,font,classification?.format ?? "분류 미지정",bodyX,top-mm(36),right-bodyX,8,1,muted);
+  const bottom = top - mm(cellHeight), half = mm(cellWidth / 2);
+  const upperHeight = mm(5.3), lowerHeight = mm(6.7), bandTop = bottom + lowerHeight + upperHeight;
+  const [red, green, blue] = classification?.category.color ?? [0.30,0.36,0.38];
+  const categoryColor = rgb(red, green, blue);
+  const orange = rgb(1,0.67,0.28), warmInk = rgb(0.27,0.14,0.03), white = rgb(1,1,1);
+  page.drawRectangle({ x, y: bottom, width: half * 2, height: lowerHeight, color: categoryColor });
+  if (classification?.steady) page.drawRectangle({ x, y: bottom + lowerHeight, width: half * 2, height: upperHeight, color: orange });
+  for (const left of [x, x + half]) {
+    if (classification) {
+      const number = String(label.classificationCode), numberSize = 12.5, categorySize = 8.5;
+      const numberWidth = renderedTextWidth(number,font,numberSize), gap = mm(2);
+      const nameWidth = renderedTextWidth(classification.category.name,font,categorySize);
+      const numberX = left + (half - numberWidth - gap - nameWidth) / 2;
+      centeredCellText(page,font,number,numberX,bottom+lowerHeight,numberWidth,lowerHeight,numberSize,white);
+      centeredCellText(page,font,classification.category.name,numberX+numberWidth+gap,bottom+lowerHeight,nameWidth,lowerHeight,categorySize,white);
+    } else {
+      centeredCellText(page,font,"분류 미지정",left,bottom+lowerHeight,half,lowerHeight,9,white);
+    }
+    if (classification?.steady) {
+      const caption = "스테디", captionSize = 9, starSide = mm(2.9), gap = mm(2.3);
+      const captionWidth = renderedTextWidth(caption,font,captionSize);
+      const starX = left + (half - starSide - gap - captionWidth) / 2;
+      // Draw the mark as a vector so it prints in viewers that lack the star glyph.
+      page.drawSvgPath("M 5 0 L 6.5 3.2 L 10 3.7 L 7.5 6.2 L 8.1 9.6 L 5 8 L 1.9 9.6 L 2.5 6.2 L 0 3.7 L 3.5 3.2 Z", {
+        x: starX, y: bandTop - (upperHeight - starSide) / 2, scale: starSide / 10, color: warmInk,
+      });
+      centeredCellText(page,font,caption,starX+starSide+gap,bandTop,captionWidth,upperHeight,captionSize,warmInk);
+    }
+  }
+  page.drawLine({ start:{ x:x+half, y:bottom+lowerHeight }, end:{ x:x+half, y:bottom },
+    color:white, thickness:0.55, dashArray:[2,2] });
+  page.drawLine({ start:{ x:right+mm(3.5), y:bandTop }, end:{ x:x+half, y:bandTop },
+    color:muted, thickness:0.55, dashArray:[2,2] });
+  page.drawLine({ start:{ x:x+half, y:bandTop }, end:{ x:x+half, y:bottom+lowerHeight },
+    color:muted, thickness:0.55, dashArray:[2,2] });
 }
 
 async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdfOptions, preview: boolean) {
   if (!labels.length || labels.length > maxInventoryPrintItems) throw new Error(`한 번에 1~${maxInventoryPrintItems}권을 선택하세요.`);
   if (new Set(labels.map(label => label.payload)).size !== labels.length) throw new Error("같은 책이 두 번 선택되었습니다.");
   const { pdf, font } = await createPdf(options);
+  const logo = await institutionPrintLogo(pdf, options);
   const { scanTestedLibraryQR } = await import("./library-print-qr");
   pdf.setTitle(preview ? "도서 QR 라벨 양식 미리보기" : "도서 QR 라벨");
-  let page: PDFPage;
   const { width, height, left, top, columns, rows, cellWidth, cellHeight } = librarySheet;
   const capacity = columns * rows;
-  for (const [index, label] of labels.entries()) {
-    live(options);
-    if (!Number.isSafeInteger(label.serial) || label.serial < 1 || !label.title.trim()) throw new Error("도서 연번과 제목을 확인하세요.");
-    const slot = index % capacity;
-    if (slot === 0) {
-      page = pdf.addPage([mm(width), mm(height)]);
-      // Draw each shared cut edge once, including unfilled slots in the final sheet.
-      for (let col = 0; col <= columns; col++) {
-        const x = mm(left + col * cellWidth);
-        page.drawLine({ start: { x, y: mm(height - top) }, end: { x, y: mm(height - top - rows * cellHeight) }, color: muted, thickness: 0.9 });
-      }
-      for (let row = 0; row <= rows; row++) {
-        const y = mm(height - top - row * cellHeight);
-        page.drawLine({ start: { x: mm(left), y }, end: { x: mm(left + columns * cellWidth), y }, color: muted, thickness: 0.9 });
-      }
-      if (preview) textBox(page, font, "도서 QR 라벨 양식 미리보기", mm(left), mm(height - 4), mm(95), mm(7), 10, 10, teal);
+  for (let index = 0; index < labels.length; index += capacity) {
+    const page = pdf.addPage([mm(width), mm(height)]);
+    if (preview) textBox(page, font, "도서 QR 라벨 양식 미리보기 · 예시", mm(left), mm(height - 4), mm(160), mm(7), 10, 10, teal);
+    for (const [slot, label] of labels.slice(index,index+capacity).entries()) {
+      live(options);
+      if (!Number.isSafeInteger(label.serial) || label.serial < 1 || !label.title.trim()) throw new Error("도서 연번과 제목을 확인하세요.");
+      if (label.classificationCode != null && !validLibraryClassification(label.classificationCode)) throw new Error("도서 분류번호를 확인하세요.");
+      const x = mm(left + (slot % columns) * cellWidth);
+      const cellTop = mm(height - top - Math.floor(slot / columns) * cellHeight);
+      drawBookFields(page, font, logo, label, x, cellTop);
+      const qr = await qrPage(pdf, label.payload, scanTestedLibraryQR(label.payload));
+      page.drawPage(qr, { x: x + mm(2.5), y: cellTop - mm(40.8), width: mm(30), height: mm(30) });
     }
-    const x = mm(left + (slot % columns) * cellWidth);
-    const cellTop = mm(height - top - Math.floor(slot / columns) * cellHeight);
-    const heading = `도서실  ·  연번 ${label.serial}${preview ? "  ·  예시" : ""}`;
-    textBox(page!, font, heading, x + mm(4), cellTop - mm(4), mm(87), mm(8), 12, 10, teal);
-    const qr = await qrPage(pdf, label.payload, scanTestedLibraryQR(label.payload));
-    page!.drawPage(qr, { x: x + mm(4), y: cellTop - mm(46), width: mm(30), height: mm(30) });
-    textBox(page!, font, label.title.replace(/\s+/gu, " ").trim(), x + mm(37), cellTop - mm(15), mm(54), mm(36), 11, 6, ink, 1.15);
+    // Draw each shared cut edge once, including unfilled slots in the final sheet.
+    for (let col = 0; col <= columns; col++) {
+      const x = mm(left + col * cellWidth);
+      page.drawLine({ start: { x, y: mm(height - top) }, end: { x, y: mm(height - top - rows * cellHeight) }, color: muted, thickness: 0.9 });
+    }
+    for (let row = 0; row <= rows; row++) {
+      const y = mm(height - top - row * cellHeight);
+      page.drawLine({ start: { x: mm(left), y }, end: { x: mm(left + columns * cellWidth), y }, color: muted, thickness: 0.9 });
+    }
   }
   const bytes = await pdf.save(); live(options); return bytes;
 }
