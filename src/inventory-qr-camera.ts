@@ -37,6 +37,8 @@ type Session = {
   onDecoded: (value: string, kind?: InventoryLabelKind) => void | Promise<void>;
   continuous: boolean;
   productCodes: boolean;
+  highDetail: boolean;
+  refocus: (() => void) | null;
   frameTarget?: () => string | null;
   lastCode: string;
   onStatus?: (status: InventoryQrCameraStatus) => void;
@@ -57,6 +59,35 @@ const stopTracks = (stream: MediaStream | null) => {
     try { track.stop(); } catch { /* A disconnected device may already be stopped. */ }
   }
 };
+
+function startAutofocus(stream: MediaStream): (() => void) | null {
+  const track = stream.getVideoTracks?.()[0];
+  if (!track?.getCapabilities || !track.applyConstraints) return null;
+  try {
+    // Focus support is an Image Capture extension and varies by lens/browser.
+    type FocusMode = "continuous" | "single-shot";
+    const { focusMode } = track.getCapabilities() as MediaTrackCapabilities & { focusMode?: string[] };
+    const mode: FocusMode | undefined = focusMode?.includes("continuous") ? "continuous" :
+      focusMode?.includes("single-shot") ? "single-shot" : undefined;
+    if (!mode) return null;
+    const focus: MediaTrackConstraintSet & { focusMode: FocusMode } = { focusMode: mode };
+    const constraints = track.getConstraints?.() ?? {};
+    const settings = { ...constraints, advanced: [...(constraints.advanced ?? []), focus] };
+    let lastFocus = -Infinity, pending = false, unsupported = false;
+    const refocus = () => {
+      if (pending || unsupported || track.readyState !== "live" || Date.now() - lastFocus < 3000) return;
+      lastFocus = Date.now();
+      pending = true;
+      try {
+        void track.applyConstraints(settings).catch(() => { unsupported = true; }).finally(() => { pending = false; });
+      } catch { unsupported = true; }
+    };
+    refocus();
+    return mode === "single-shot" ? refocus : null;
+  } catch {
+    return null;
+  }
+}
 
 async function browserDecoder(): Promise<InventoryQrFrameDecoder> {
   const { BarcodeFormat, BrowserMultiFormatReader } = await import("@zxing/browser");
@@ -112,13 +143,15 @@ export class InventoryQrCamera {
     video: HTMLVideoElement,
     onDecoded: Session["onDecoded"],
     onStatus?: Session["onStatus"],
-    { continuous = false, productCodes = false, frameTarget }: { continuous?: boolean; productCodes?: boolean; frameTarget?: () => string | null } = {},
+    { continuous = false, productCodes = false, highDetail = false, frameTarget }: {
+      continuous?: boolean; productCodes?: boolean; highDetail?: boolean; frameTarget?: () => string | null;
+    } = {},
   ): Promise<void> {
     this.stop();
     if (this.disposed) throw new InventoryQrCameraError("disposed", "닫힌 카메라입니다. 스캔 화면을 다시 열어 주세요.");
     let cancel!: () => void;
     const cancelled = new Promise<null>(resolve => { cancel = () => resolve(null); });
-    const session: Session = { video, onDecoded, onStatus, continuous, productCodes, frameTarget, lastCode: "", cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], missedFrames: 0 };
+    const session: Session = { video, onDecoded, onStatus, continuous, productCodes, highDetail, refocus: null, frameTarget, lastCode: "", cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], missedFrames: 0 };
     this.session = session;
     this.notify(session, { phase: "starting", message: "카메라 권한과 연결을 확인합니다." });
     try {
@@ -133,7 +166,15 @@ export class InventoryQrCamera {
           throw new InventoryQrCameraError("unsupported", "이 브라우저에서 카메라를 사용할 수 없습니다. 다른 브라우저를 사용하거나 QR·바코드 내용을 직접 입력해 주세요.");
         return navigator.mediaDevices.getUserMedia(constraints);
       });
-      const acquisition = Promise.resolve(acquire({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: productCodes ? 1280 : 640 }, height: { ideal: productCodes ? 720 : 480 }, frameRate: { ideal: productCodes ? 15 : 10, max: 15 } } }));
+      const facingMode = { ideal: "environment" };
+      const standardVideo = { facingMode, width: { ideal: productCodes ? 1280 : 640 }, height: { ideal: productCodes ? 720 : 480 }, frameRate: { ideal: productCodes ? 15 : 10, max: 15 } };
+      const detailVideo = { facingMode, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24 } };
+      const acquisition = Promise.resolve(acquire({ audio: false, video: highDetail ? detailVideo : standardVideo })).catch(error => {
+        // Older drivers can reject even a preferred size. Retry without a
+        // size preference while keeping permission and device errors intact.
+        if (!highDetail || !this.current(session) || !["OverconstrainedError", "ConstraintNotSatisfiedError"].includes(error?.name)) throw error;
+        return acquire({ audio: false, video: { facingMode } });
+      });
       // Permission prompts cannot be cancelled by the page. A late granted stream
       // must still be stopped after navigation, stop(), or a newer start().
       void acquisition.then(stream => { if (!this.current(session)) stopTracks(stream); }, () => {});
@@ -144,6 +185,7 @@ export class InventoryQrCamera {
       video.muted = true; video.autoplay = true; video.playsInline = true;
       video.setAttribute("playsinline", "");
       video.srcObject = stream;
+      if (highDetail) session.refocus = startAutofocus(stream);
       const factory = Promise.resolve((this.options.createDecoder ?? browserDecoder)());
       void factory.then(decoder => { if (!this.current(session)) decoder.dispose?.(); }, () => {});
       const decoder = await Promise.race([factory, cancelled]);
@@ -234,7 +276,9 @@ export class InventoryQrCamera {
           sourceWidth = Math.min(video.videoWidth, video.videoHeight * previewAspect) * 0.92;
           sourceHeight = Math.min(video.videoHeight, video.videoWidth / previewAspect) * 0.72;
         }
-        const scale = Math.min(1, (guided ? 1280 : 640) / sourceWidth, (guided ? 720 : 480) / sourceHeight);
+        const scale = session.highDetail
+          ? Math.min(1, (guided ? 1920 : 1280) / Math.max(sourceWidth, sourceHeight), (guided ? 1080 : 960) / Math.min(sourceWidth, sourceHeight))
+          : Math.min(1, (guided ? 1280 : 640) / sourceWidth, (guided ? 720 : 480) / sourceHeight);
         const width = Math.max(1, Math.round(sourceWidth * scale)), height = Math.max(1, Math.round(sourceHeight * scale));
         const frameWidth = rotate ? height : width, frameHeight = rotate ? width : height;
         if (canvas.width !== frameWidth) canvas.width = frameWidth;
@@ -269,10 +313,12 @@ export class InventoryQrCamera {
           // different label can be accepted on the immediately following frame.
           if (rotate) session.lastCode = "";
           session.missedFrames = rotate ? 0 : session.missedFrames + 1;
+          if (rotate && target !== null) session.refocus?.();
         }
       }
       if (this.current(session)) {
-        const delay = Math.max(session.productCodes ? 110 : 200, Math.min(1000, this.options.frameDelayMs ?? (session.productCodes ? 110 : 250)));
+        const delay = session.highDetail ? 160 :
+          Math.max(session.productCodes ? 110 : 200, Math.min(1000, this.options.frameDelayMs ?? (session.productCodes ? 110 : 250)));
         session.timer = setTimeout(() => { void this.scanFrame(session); }, delay);
       }
     } catch {

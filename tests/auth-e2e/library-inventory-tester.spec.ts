@@ -15,7 +15,7 @@ async function checkReferenceCatalog(page: Page, service: Awaited<ReturnType<typ
   expect(service.reference.queries).toContainEqual(listQuery);
 
   const pager = page.getByRole("navigation", { name: "도서 목록 페이지" });
-  await pager.getByRole("button", { name: "다음" }).click();
+  await pager.getByRole("button", { name: "2쪽", exact: true }).click();
   await expect(page.getByRole("button", { name: "연번 21 합성 운영 도서 21", exact: true })).toBeVisible();
   expect(service.reference.queries).toContainEqual({ ...listQuery, offset: 20 });
 

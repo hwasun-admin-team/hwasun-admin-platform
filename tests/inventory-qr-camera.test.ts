@@ -10,7 +10,7 @@ function deferred<T>() {
 }
 function media() {
   const track = { readyState: "live", stop: vi.fn(() => { track.readyState = "ended"; }) };
-  return { track, stream: { getTracks: () => [track] } as unknown as MediaStream };
+  return { track, stream: { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream };
 }
 function fixture(extra: InventoryQrCameraOptions = {}) {
   const source = media();
@@ -101,6 +101,66 @@ describe("inventory camera lifecycle", () => {
     await f.camera.start(f.video, read, undefined, { continuous: true, productCodes: true });
     await vi.advanceTimersByTimeAsync(110);
     expect(read.mock.calls).toEqual([["CAT-01", "qr"], ["CAT-02", "barcode"]]);
+  });
+
+  it("requests a sharp library preview, keeps guide pixels, and enables supported continuous autofocus", async () => {
+    const f = fixture();
+    const applyConstraints = vi.fn(async () => {});
+    Object.assign(f.source.track, {
+      getCapabilities: () => ({ focusMode: ["single-shot", "continuous"] }),
+      getConstraints: () => ({ width: { ideal: 1920 }, height: { ideal: 1080 } }),
+      applyConstraints,
+    });
+    await f.camera.start(f.video, vi.fn(), undefined, { productCodes: true, highDetail: true });
+    expect(f.getUserMedia).toHaveBeenCalledExactlyOnceWith({
+      audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24 } },
+    });
+    expect(applyConstraints).toHaveBeenCalledExactlyOnceWith({
+      width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: "continuous" }],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect([f.canvas.width, f.canvas.height]).toEqual([1766, 778]);
+    await vi.advanceTimersByTimeAsync(160);
+    expect([f.canvas.width, f.canvas.height]).toEqual([1280, 720]);
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(applyConstraints).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries single-shot focus only after misses and stops refocusing when the camera closes", async () => {
+    const f = fixture();
+    const applyConstraints = vi.fn(async () => {});
+    Object.assign(f.source.track, { getCapabilities: () => ({ focusMode: ["single-shot"] }), applyConstraints });
+    await f.camera.start(f.video, vi.fn(), undefined, { productCodes: true, highDetail: true, continuous: true });
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(applyConstraints).toHaveBeenCalledExactlyOnceWith({ advanced: [{ focusMode: "single-shot" }] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(applyConstraints).toHaveBeenCalledTimes(2);
+    f.camera.stop();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(applyConstraints).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to the device-selected rear camera size when the high-detail preference is rejected", async () => {
+    const f = fixture();
+    f.getUserMedia.mockRejectedValueOnce(new DOMException("width", "OverconstrainedError"));
+    const read = vi.fn();
+    await f.camera.start(f.video, read, undefined, { productCodes: true, highDetail: true });
+    expect(f.getUserMedia).toHaveBeenNthCalledWith(2, { audio: false, video: { facingMode: { ideal: "environment" } } });
+    f.decode.mockReturnValue("0123456789012");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledExactlyOnceWith("0123456789012");
+  });
+
+  it("scans normally when a camera advertises focus controls that fail", async () => {
+    const f = fixture(), read = vi.fn();
+    const applyConstraints = vi.fn(async () => { throw new DOMException("focusMode", "OverconstrainedError"); });
+    Object.assign(f.source.track, { getCapabilities: () => ({ focusMode: ["single-shot"] }), applyConstraints });
+    await f.camera.start(f.video, read, undefined, { productCodes: true, highDetail: true });
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(applyConstraints).toHaveBeenCalledTimes(1);
+    f.decode.mockReturnValue("9788999999810");
+    await vi.advanceTimersByTimeAsync(160);
+    expect(read).toHaveBeenCalledExactlyOnceWith("9788999999810");
   });
 
   it("accepts one QR then stops, and requires a new explicit start even for the same QR", async () => {
