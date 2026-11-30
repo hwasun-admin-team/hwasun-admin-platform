@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { seoulToday } from "./directory-presentation";
 import { dutyDateAdd, dutyWeekRange } from "./staff-duty-progress";
 import {
   createSharedDutyApi, SharedDutyError, type SharedDuty, type SharedDutyCommand,
-  type SharedDutyList, type SharedDutyScope, type SharedDutyView,
+  type SharedDutyList, type SharedDutyScope, type SharedDutyStructure,
 } from "./shared-staff-duty-api";
 import { reserveSharedDutyRequest } from "./shared-duty-request-key";
 import "./shared-staff-duty.css";
@@ -12,18 +12,51 @@ import "./shared-staff-duty.css";
 type Props = {
   client: SupabaseClient;
   scope: SharedDutyScope;
-  view: SharedDutyView;
+  canManage: boolean;
   active: () => boolean;
   onPendingChange?: (pending: boolean) => void;
+  templates?: SharedDutyTemplate[];
 };
+export type SharedDutyTemplate = { id: string; title: string; structure: SharedDutyStructure; roleTitle?: string };
 type Submission = { command: SharedDutyCommand; title: string };
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>;
-type Draft = { title: string; assigneeId: string; dueOn: string; shared: boolean };
-const emptyDraft: Draft = { title: "", assigneeId: "", dueOn: "", shared: false };
+type WorkType = SharedDutyStructure["workType"];
+type DraftChild = SharedDutyStructure["checklist"][number] & { key: string };
+type Draft = {
+  title: string; assigneeId: string; dueOn: string; shared: boolean;
+  templateId: string; section: string; workType: WorkType; checklist: DraftChild[];
+};
+const emptyDraft: Draft = {
+  title: "", assigneeId: "", dueOn: "", shared: false, templateId: "", section: "", workType: null, checklist: [],
+};
+const noTemplates: SharedDutyTemplate[] = [];
+const workTypeNames = { primary: "주업무", secondary: "부업무" } as const;
+const structureLimits = { section: 100, title: 1000, checklist: 100 } as const;
 const headings = ["오늘", "이번 주", "기한 지남·누락", "마감 미정", "이후 마감", "완료한 업무"] as const;
 const seoulTimestamp = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
+
+function fromTemplate(draft: Draft, template: SharedDutyTemplate): Draft {
+  const { section, workType, checklist } = template.structure;
+  return { ...draft, templateId: template.id, title: template.title, section, workType,
+    checklist: checklist.map(child => ({ ...child, key: crypto.randomUUID() })) };
+}
+
+function WorkTypeSelect({ label, value, change }: { label: string; value: WorkType; change: (value: WorkType) => void }) {
+  return <label>{label}<select value={value ?? ""} onChange={event => {
+    const chosen = event.target.value;
+    change(chosen === "primary" || chosen === "secondary" ? chosen : null);
+  }}>
+    <option value="">구분 미지정</option>
+    <option value="primary">주업무</option>
+    <option value="secondary">부업무</option>
+  </select></label>;
+}
+
+function WorkTypeBadge({ value }: { value: WorkType }) {
+  return value && <span className="shared-duty-work-type" data-work-type={value}>{workTypeNames[value]}</span>;
+}
 
 function buckets(tasks: SharedDuty[], today: string) {
   const weekEnd = dutyWeekRange(today).to;
@@ -64,15 +97,35 @@ function useSeoulDay() {
   return day;
 }
 
-function TaskList({ tasks, actorId, blocked, complete }: {
+type DutyRowsProps = {
   tasks: SharedDuty[]; actorId: string; blocked: boolean; complete: (task: SharedDuty) => void;
-}) {
+};
+
+function TaskList({ tasks, actorId, blocked, complete }: DutyRowsProps) {
   if (tasks.length === 0) return <p className="shared-duty-empty">업무 없음</p>;
+  if (!tasks.some(task => task.structure)) {
+    return <DutyRows tasks={tasks} actorId={actorId} blocked={blocked} complete={complete} />;
+  }
+  const sections = new Map<string | null, SharedDuty[]>();
+  for (const task of tasks) {
+    const section = task.structure?.section ?? null;
+    const group = sections.get(section);
+    if (group) group.push(task);
+    else sections.set(section, [task]);
+  }
+  return <div className="shared-duty-sections">{Array.from(sections, ([section, rows]) => <section key={section ?? ""}>
+    <h4>{section ?? "분류 미지정"}</h4>
+    <DutyRows tasks={rows} actorId={actorId} blocked={blocked} complete={complete} />
+  </section>)}</div>;
+}
+
+function DutyRows({ tasks, actorId, blocked, complete }: DutyRowsProps) {
   return <ul className="shared-duty-list">{tasks.map(task => <li key={task.id} className="shared-duty-task">
     <div className="shared-duty-task-line">
-      <strong className="shared-duty-task-title">{task.title}
+      <div className="shared-duty-task-title"><strong>{task.title}</strong>
+        {task.structure && <WorkTypeBadge value={task.structure.workType} />}
         {task.visibility === "team" && <span className="shared-duty-sharing">팀 공유</span>}
-      </strong>
+      </div>
       <span className="shared-duty-assignee">{task.assigneeName}</span>
       {task.dueOn ? <time className="shared-duty-deadline" dateTime={task.dueOn}>{task.dueOn}</time> : <span className="shared-duty-deadline">마감 미정</span>}
       {!task.completedAt && task.assigneeId === actorId &&
@@ -80,6 +133,10 @@ function TaskList({ tasks, actorId, blocked, complete }: {
           disabled={blocked} onClick={() => complete(task)}>완료</button>}
       {task.completedAt && <span className="shared-duty-completed">완료</span>}
     </div>
+    {!!task.structure?.checklist.length && <ul className="shared-duty-checklist" aria-label={`${task.title} 하위업무`}>
+      {task.structure.checklist.map((child, index) =>
+        <li key={index}>{child.title}<WorkTypeBadge value={child.workType} /></li>)}
+    </ul>}
     <details className="shared-duty-audit">
       <summary aria-label={`${task.completedAt ? "완료 기록" : "배정 기록"} · ${task.title}`}>
         {task.completedAt ? "완료 기록" : "배정 기록"}
@@ -94,10 +151,10 @@ function TaskList({ tasks, actorId, blocked, complete }: {
   </li>)}</ul>;
 }
 
-export function SharedStaffDuty({ client, scope, view, active, onPendingChange }: Props) {
+export function SharedStaffDuty({ client, scope, canManage, active, onPendingChange, templates = noTemplates }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createSharedDutyApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
-  const institution = view === "institution";
+  const view = canManage ? "institution" : "mine";
   const today = useSeoulDay();
   const [snapshot, setSnapshot] = useState<SharedDutyList | null>(null);
   const [loading, setLoading] = useState(true);
@@ -105,19 +162,32 @@ export function SharedStaffDuty({ client, scope, view, active, onPendingChange }
   const [writeError, setWriteError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [revision, setRevision] = useState(0);
+  const [range, setRange] = useState<"mine" | "institution">("mine");
   const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [saving, setSaving] = useState(false);
   const mounted = useRef(false);
   const writing = useRef(false);
-  const nameInput = useRef<HTMLInputElement>(null);
+  const nameInput = useRef<HTMLTextAreaElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
   const completedPanel = useRef<HTMLDetailsElement>(null);
-  const staff = institution ? snapshot?.assignees.find(a => a.id === draft.assigneeId) : null;
-  const team = institution ? staff?.team : snapshot?.actorTeam;
+  const groupsId = useId();
+  const manager = canManage && !!snapshot?.canManage;
+  const staff = manager ? snapshot?.assignees.find(a => a.id === draft.assigneeId) : null;
+  const team = manager ? staff?.team : snapshot?.actorTeam;
+  const hasStructure = !!(draft.templateId || draft.section.trim() || draft.workType || draft.checklist.length);
+  const titleLimit = hasStructure ? structureLimits.title : 200;
   const refresh = () => setRevision(n => n + 1);
+
+  const templateSections = new Map<string, SharedDutyTemplate[]>();
+  for (const template of templates) {
+    const section = template.structure.section;
+    const group = templateSections.get(section);
+    if (group) group.push(template);
+    else templateSections.set(section, [template]);
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -170,9 +240,11 @@ export function SharedStaffDuty({ client, scope, view, active, onPendingChange }
       if (!mounted.current || !active()) return;
       request.release();
       setAttempt(null);
-      if (request.command.op === "create") dismissForm();
-      setFeedback(request.command.op === "complete" ? `‘${request.title}’ 업무를 완료했습니다.` :
-        `‘${request.title}’ 업무를 ${institution ? "배정" : "등록"}했습니다.`);
+      if (request.command.op === "create") {
+        dismissForm();
+        if (request.command.assigneeId !== userId) setRange("institution");
+        setFeedback(`‘${request.title}’ 업무를 ${request.command.assigneeId === userId ? "등록" : "배정"}했습니다.`);
+      } else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
       refresh();
       requestAnimationFrame(() => result.current?.focus());
     } catch (error) {
@@ -199,11 +271,19 @@ export function SharedStaffDuty({ client, scope, view, active, onPendingChange }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!snapshot || loading || saving || attempt || !draft.title.trim() || (institution && !staff)) return;
+    if (!snapshot || loading || saving || attempt || !draft.title.trim() || (manager && !staff)) return;
     const title = draft.title.trim();
+    const section = draft.section.trim() || "기타";
+    const checklist = draft.checklist.map(({ title, workType }) => ({ title: title.trim(), workType }));
+    if (title.length > titleLimit || section.length > structureLimits.section || checklist.length > structureLimits.checklist
+        || checklist.some(child => !child.title || child.title.length > structureLimits.title)) {
+      setWriteError("업무명과 업무 분류, 하위업무의 길이와 개수를 확인해 주세요.");
+      return;
+    }
     void send({ title, command: {
       op: "create", title, assigneeId: staff?.id ?? userId, dueOn: draft.dueOn || null,
       visibility: draft.shared && team ? "team" : "private",
+      ...(hasStructure ? { structure: { section, workType: draft.workType, checklist } } : {}),
     } });
   }
 
@@ -217,48 +297,89 @@ export function SharedStaffDuty({ client, scope, view, active, onPendingChange }
     panel.open = true;
     panel.querySelector("summary")?.focus();
   }
-  const grouped = snapshot && buckets(snapshot.tasks, today);
-  return <section className="shared-duty-workspace" aria-label={institution ? "기관 업무 배정" : "나의 업무"}>
+  function chooseTemplate(id: string) {
+    const template = templates.find(item => item.id === id);
+    setDraft(current => template ? fromTemplate(current, template) :
+      { ...current, templateId: "", title: "", section: "", workType: null, checklist: [] });
+  }
+  function changeChild(key: string, changes: Partial<Pick<DraftChild, "title" | "workType">>) {
+    setDraft(current => ({ ...current, checklist: current.checklist.map(child => child.key === key ? { ...child, ...changes } : child) }));
+  }
+  const grouped = snapshot && buckets(manager && range === "mine"
+    ? snapshot.tasks.filter(task => task.assigneeId === userId) : snapshot.tasks, today);
+  return <section className="shared-duty-workspace" aria-label="업무 배정·진행">
     <header className="shared-duty-heading">
-      <h2>{institution ? "기관 업무 배정" : "나의 업무"}</h2>
+      <h2>업무 배정·진행</h2>
       <div className="shared-duty-actions">
-        {institution && !!grouped?.[5].length && <button type="button" onClick={showCompleted}>완료 기록 {grouped[5].length}건</button>}
+        {!!grouped?.[5].length && <button type="button" onClick={showCompleted}>완료 기록 {grouped[5].length}건</button>}
         <button type="button" disabled={loading || saving || !!attempt} onClick={refresh}>새로고침</button>
         <button type="button" ref={openButton} className="shared-duty-primary" aria-expanded={formOpen}
-          disabled={!snapshot || loading || saving || !!attempt || (institution && !snapshot.assignees.length)}
+          disabled={!snapshot || loading || saving || !!attempt || (manager && !snapshot.assignees.length)}
           onClick={() => { if (formOpen) dismissForm(); else { setFeedback(""); setFormOpen(true); } }}>
-          {institution ? "업무 배정" : "내 업무 등록"}
+          {manager ? "업무 배정" : "내 업무 등록"}
         </button>
       </div>
     </header>
+    {manager && <div className="shared-duty-range" role="group" aria-label="업무 범위">
+      <button type="button" aria-controls={groupsId} aria-pressed={range === "mine"} onClick={() => setRange("mine")}>내 업무</button>
+      <button type="button" aria-controls={groupsId} aria-pressed={range === "institution"} onClick={() => setRange("institution")}>전체 업무</button>
+    </div>}
     <p role="status" tabIndex={-1} ref={result} className="shared-duty-feedback">{feedback}</p>
     {(readError || writeError) && <p role="alert" className="shared-duty-error">{writeError || readError}</p>}
     {attempt && !saving && <button type="button" onClick={() => void send(attempt, attempt)}>같은 요청 다시 보내기</button>}
     {formOpen && snapshot && <form className="shared-duty-form" onSubmit={submit}>
       <fieldset disabled={loading || saving || !!attempt}>
-        <legend>{institution ? "새 업무 배정" : "새 업무 등록"}</legend>
-        <label className="shared-duty-form-title">업무명<input ref={nameInput} required maxLength={200}
+        <legend>{manager ? "새 업무 배정" : "새 업무 등록"}</legend>
+        {!!templates.length && <label className="shared-duty-form-title">분장표에서 불러오기<select value={draft.templateId}
+          onChange={event => chooseTemplate(event.target.value)}>
+          <option value="">직접 입력</option>
+          {Array.from(templateSections, ([section, group]) => <optgroup key={section} label={section}>
+            {group.map(template => <option key={template.id} value={template.id}>
+              {template.title}{template.roleTitle ? ` · ${template.roleTitle}` : ""}
+            </option>)}
+          </optgroup>)}
+        </select></label>}
+        <label className="shared-duty-form-title">업무명<textarea ref={nameInput} rows={1} required maxLength={titleLimit}
           value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
-        {institution && <label>담당자<select required value={draft.assigneeId}
+        {manager && <label>담당자<select required value={draft.assigneeId}
           onChange={e => setDraft({ ...draft, assigneeId: e.target.value, shared: false })}>
           <option value="">담당자 선택</option>
-          {snapshot.assignees.map(person => <option key={person.id} value={person.id}>{person.name}{person.team ? ` · ${person.team}` : ""}</option>)}
+          {snapshot.assignees.map(person => <option key={person.id} value={person.id}>
+            {person.name}{person.id === userId ? " · 본인" : person.team ? ` · ${person.team}` : ""}
+          </option>)}
         </select></label>}
         <label>마감일<input type="date" value={draft.dueOn} min="1900-01-01" max="2200-12-31"
           onChange={e => setDraft({ ...draft, dueOn: e.target.value })} /></label>
+        <label>업무 분류<textarea rows={1} maxLength={structureLimits.section} value={draft.section}
+          onChange={event => setDraft({ ...draft, section: event.target.value })} /></label>
+        <WorkTypeSelect label="주·부 구분" value={draft.workType} change={workType => setDraft({ ...draft, workType })} />
+        <div className="shared-duty-form-children">
+          {!!draft.checklist.length && <ol>{draft.checklist.map((child, index) => <li key={child.key}>
+            <label>하위업무 {index + 1}<textarea rows={1} required maxLength={structureLimits.title} value={child.title}
+              onChange={event => changeChild(child.key, { title: event.target.value })} /></label>
+            <WorkTypeSelect label={`하위업무 ${index + 1} 주·부 구분`} value={child.workType}
+              change={workType => changeChild(child.key, { workType })} />
+            <button type="button" aria-label={`하위업무 ${index + 1} 제거`}
+              onClick={() => setDraft(current => ({ ...current, checklist: current.checklist.filter(item => item.key !== child.key) }))}>제거</button>
+          </li>)}</ol>}
+          <button type="button" disabled={draft.checklist.length >= structureLimits.checklist}
+            onClick={() => setDraft(current => ({ ...current,
+              checklist: [...current.checklist, { key: crypto.randomUUID(), title: "", workType: null }],
+            }))}>하위업무 추가</button>
+        </div>
         {team && <label className="shared-duty-share"><input type="checkbox" checked={draft.shared}
           onChange={e => setDraft({ ...draft, shared: e.target.checked })} />같은 팀에 공유 <span aria-hidden="true">({team})</span></label>}
         <div className="shared-duty-actions">
           <button type="button" onClick={dismissForm}>취소</button>
-          <button type="submit" className="shared-duty-primary" disabled={!draft.title.trim() || (institution && !staff)}>
-            {institution ? "배정 저장" : "등록 저장"}
+          <button type="submit" className="shared-duty-primary" disabled={!draft.title.trim() || (manager && !staff)}>
+            {manager ? "배정 저장" : "등록 저장"}
           </button>
         </div>
       </fieldset>
     </form>}
     {saving && <p role="status" className="shared-duty-empty">저장 중…</p>}
     {loading && !snapshot && <p role="status" className="shared-duty-empty">업무를 불러오는 중입니다.</p>}
-    {grouped && <div className="shared-duty-groups" aria-busy={loading}>
+    {grouped && <div id={groupsId} className="shared-duty-groups" aria-busy={loading}>
       {headings.slice(0, 4).map((heading, index) => <section key={heading} className="shared-duty-group" aria-label={heading}>
         <header><h3>{heading}</h3><span aria-label={`${grouped[index].length}건`}>{grouped[index].length}</span></header>
         <TaskList tasks={grouped[index]} actorId={userId} blocked={!!attempt || loading || saving} complete={complete} />

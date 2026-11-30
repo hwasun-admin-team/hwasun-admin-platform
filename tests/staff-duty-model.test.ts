@@ -54,21 +54,23 @@ describe("duty plan migration and retained identity", () => {
   });
 });
 
-it("removes only a category while keeping assigned tasks, source, schedule and history", () => {
-  let plan = dutyFixture(); const task = plan.tasks[0], category = plan.domains[0].id;
+it("blocks category removal while assigned or unassigned tasks remain in it", () => {
+  let plan = dutyFixture({}, { roleId: null }); const task = plan.tasks[0], category = plan.domains[0].id;
   const occurrence = listDutyOccurrences(plan, "2027-01-01", "2027-12-31")[0];
   plan = toggleDutyOccurrence(plan, occurrence.key, true, plan.roles[0].id, "2027-01-04T00:00:00Z", "2027-01-04");
   plan = issueDutyInstruction(plan, task.id, plan.roles[0].id, plan.roles[1].id, "합성 보존 확인", "2027-01-04T01:00:00Z");
-  const before = structuredClone(plan), next = removeDutyDomain(plan, category);
-  expect(next.domains.some(domain => domain.id === category)).toBe(false);
-  expect(next.tasks[0]).toEqual({ ...before.tasks[0], domainId: null });
-  expect(next.progress).toEqual(before.progress); expect(next.instructions).toEqual(before.instructions);
+  const before = structuredClone(plan);
+  expect(() => removeDutyDomain(plan, category)).toThrow("다른 구분으로 옮긴 뒤");
   expect(plan).toEqual(before);
+  const unassignedOnly = moveDutyTask(plan, task.id, { domainId: null, roleId: task.roleId });
+  expect(() => removeDutyDomain(unassignedOnly, category)).toThrow("다른 구분으로 옮긴 뒤");
 });
 
-it("allows removing the last category and exporting the remaining tasks under 기타", () => {
+it("allows removing the last category after moving its tasks and still exports them under 기타", () => {
   const plan = dutyFixture(); plan.domains = [plan.domains[0]];
-  const next = removeDutyDomain(plan, plan.domains[0].id);
+  const task = plan.tasks[0];
+  const moved = moveDutyTask(plan, task.id, { domainId: null, roleId: task.roleId });
+  const next = removeDutyDomain(moved, plan.domains[0].id);
   expect(next.domains).toEqual([]); expect(validateDutyPlan(next)).toEqual(next);
   expect(next.tasks[0]).toMatchObject({ domainId: null, roleId: plan.tasks[0].roleId });
   expect(dutyPlanCsv(next)).toContain(next.tasks[0].title);

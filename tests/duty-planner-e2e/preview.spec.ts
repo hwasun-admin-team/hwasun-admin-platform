@@ -287,29 +287,29 @@ test("direct calendar child placement preserves parent and sibling dates and sur
   await expectNoPageOverflow(page);
 });
 
-test("planning categories can be added and removed with cancellation and undo while preserving every affected task", async ({ page }) => {
+test("only empty planning categories can be deleted, with cancellation and undo", async ({ page }) => {
   await setup(page, { subtaskHistory: true, sharedDomain: true });
   await expect(page.locator(".dp-table thead th").first().locator("#dp-add-domain")).toHaveCount(1);
   await page.getByRole("button", { name: "업무 구분 추가", exact: true }).press("Enter");
   await page.getByLabel("구분명", { exact: true }).fill("합성 추가 구분");
   await page.locator('#dp-dialog-form button[type="submit"]').click();
   await expect.poll(async () => (await stored(page)).domains.at(-1)?.title).toBe("합성 추가 구분");
-  const before = await stored(page), originalDomain = before.domains.find(domain => domain.id === "finance")!;
-  await page.locator('[data-delete-domain="finance"]').press("Enter");
-  await expect(page.locator("#dp-domain-delete-impact")).toContainText("업무는 2개");
-  await expect(page.locator("#dp-domain-delete-impact")).toContainText("담당 직책이 있는 1개");
-  await expect(page.locator("#dp-domain-delete-impact")).toContainText("미배정 1개");
+  const before = await stored(page), added = before.domains.at(-1)!;
+  await page.locator("#dp-search").fill("화면에서 보이지 않는 검색어");
+  await expect(page.locator('[data-delete-domain="finance"]')).toBeDisabled();
+  await page.locator("#dp-search").clear();
+  const remove = page.locator(`[data-delete-domain="${added.id}"]`);
+  await remove.press("Enter");
   await page.locator("#dp-dialog-cancel").click();
   expect(await stored(page)).toEqual(before);
-  await page.locator('[data-delete-domain="finance"]').press("Enter");
+  await remove.press("Enter");
   await page.locator("#dp-domain-delete-confirm").click();
-  const expected = { ...before, domains: before.domains.filter(domain => domain.id !== "finance"), tasks: before.tasks.map(task => ({ ...task, domainId: null })) };
+  const expected = { ...before, domains: before.domains.filter(domain => domain.id !== added.id) };
   await expect.poll(async () => stored(page)).toEqual(expected);
-  await expect(page.locator('[data-domain-row=""] [data-task-id="synthetic-one"]')).toBeVisible();
+  await expect(page.locator('[data-domain-row="finance"] [data-task-id="synthetic-one"]')).toBeVisible();
   await expect(page.locator('.dp-pool [data-task-id="synthetic-two"]')).toBeVisible();
   await page.locator("#dp-undo").press("Enter");
   await expect.poll(async () => stored(page)).toEqual(before);
-  expect((await stored(page)).domains.find(domain => domain.id === "finance")).toEqual(originalDomain);
   await expectNoPageOverflow(page);
 });
 
