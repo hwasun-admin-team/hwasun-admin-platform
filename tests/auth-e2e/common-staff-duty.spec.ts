@@ -1,8 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import type { SharedDuty, SharedDutyCommand } from "../../src/shared-staff-duty-api";
 import { staffDutyPage, staffDutyView } from "../../src/staff-duty-access";
 import type { DutyPlan } from "../../src/staff-duty-model";
+import { dutyDateAdd } from "../../src/staff-duty-progress";
 import { dutyStorageKey } from "../../src/staff-duty-storage";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
 import { rolePageRouteService } from "../role-page-route-fixture";
@@ -11,15 +12,17 @@ import { goTo } from "../ui-navigation";
 
 const dutiesUrl = "https://gbqmrsyjxdoyusfcjlna.supabase.co/rest/v1/rpc/portal_staff_duty_";
 const staffName = "합성 직원", managerName = "합성 관리자";
+const teammate = { id: "91000000-0000-4000-8000-000000000010", name: "합성 교육팀 동료", team: "교육팀" };
 const taskId = "98000000-0000-4000-8000-000000000001";
 const now = "2026-11-30T02:01:00Z";
 
-function sharedDutiesFixture() {
-  const tasks: SharedDuty[] = [];
+function sharedDutiesFixture(initialTasks: SharedDuty[] = []) {
+  const tasks = [...initialTasks];
   const commands: SharedDutyCommand[] = [];
   const people = [
     { id: ids.operator, name: managerName, team: null },
     { id: ids.staff, name: staffName, team: "교육팀" },
+    ...(initialTasks.some(task => task.assigneeId === teammate.id) ? [teammate] : []),
   ];
   return {
     commands,
@@ -71,6 +74,15 @@ async function putBoard(page: Page, plan: DutyPlan) {
   }, { key, plan, scope });
 }
 
+function calendar(panel: Locator) {
+  return panel.getByRole("region", { name: "업무 캘린더", exact: true });
+}
+
+async function openWorkList(panel: Locator) {
+  await panel.getByRole("button", { name: "목록·완료 체크", exact: true }).click();
+  await expect(panel.getByRole("heading", { name: "오늘", exact: true })).toBeVisible();
+}
+
 for (const mobile of [false, true]) test(`approved staff open common duties without reading personnel data (${mobile ? "mobile" : "desktop"})`, async ({ page }) => {
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
   const service = rolePageRouteService("education");
@@ -83,15 +95,11 @@ for (const mobile of [false, true]) test(`approved staff open common duties with
   await goTo(page, staffDutyPage);
   await expect(page).toHaveURL(new RegExp(`view=${staffDutyView}`));
   const workspace = page.getByRole("region", { name: "공통업무 통합 업무분장" });
-  await expect(workspace.getByRole("heading", { name: "오늘", exact: true })).toBeVisible();
+  await expect(calendar(workspace)).toBeVisible();
   await expect(workspace.getByRole("button", { name: "내 업무 등록" })).toBeEnabled();
-  await expect(workspace.getByRole("heading", { name: "기관 업무 배정", exact: true })).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
-  await expect(page.locator("#staff-duty-workspace")).toBeHidden();
-  await workspace.locator("[data-common-duty-draft] > summary").click();
-  await expect(page.locator("#staff-duty-workspace")).toContainText("브라우저 초안");
-  await expect(workspace.getByRole("heading", { name: "오늘", exact: true })).toBeVisible();
-  await expect(workspace.getByRole("tab", { name: "직책별 미리보기" })).toHaveCount(0);
+  await expect(workspace.locator("[data-common-duty-draft], #staff-duty-workspace")).toHaveCount(0);
+  await openWorkList(workspace);
   await expect(page.locator("#staff-directory-workspace")).toHaveCount(0);
   expect(rosterReads).toBe(0);
 
@@ -112,7 +120,7 @@ test("outsiders cannot use the direct common duties address", async ({ page }) =
   await expect(page.locator("#staff-duty-workspace")).toHaveCount(0);
 });
 
-test("verified director opens the personal checklist from home without reading personnel data", async ({ page }) => {
+test("verified director opens the personal calendar from home without reading personnel data", async ({ page }) => {
   const service = rolePageRouteService();
   await service.attach(page);
   await sharedDutiesFixture().attach(page, true);
@@ -120,13 +128,100 @@ test("verified director opens the personal checklist from home without reading p
   page.on("request", request => { if (request.url().includes("/rpc/portal_staff_directory_")) rosterReads++; });
   await loginAccessActor(page, "operator");
   await page.goto("/");
-  const checklist = page.getByRole("link", { name: /오늘의 업무 체크리스트/ });
-  await expect(checklist).toHaveAttribute("href", `?view=${staffDutyView}&dutyView=personal`);
-  await checklist.click();
+  const entry = page.getByRole("link", { name: /나의 업무 캘린더/ });
+  await expect(entry).toHaveAttribute("href", `?view=${staffDutyView}&dutyView=personal`);
+  await entry.click();
   await expect(page).toHaveURL(new RegExp(`view=${staffDutyView}&dutyView=personal`));
-  await expect(page.getByRole("region", { name: "공통업무 통합 업무분장" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "오늘", exact: true })).toBeVisible();
+  await expect(calendar(page.getByRole("region", { name: "공통업무 통합 업무분장" }))).toBeVisible();
   expect(rosterReads).toBe(0);
+});
+
+test("personal calendar opens first and uses the signed-in assignee while administrators can filter all", async ({ browser }) => {
+  const managerContext = await browser.newContext({ viewport: { width: 1109, height: 900 } });
+  const staffContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const manager = await managerContext.newPage(), staff = await staffContext.newPage();
+  const today = seoulToday(), tomorrow = dutyDateAdd(today, 1);
+  const selfTitle = "합성 직원 오늘 업무", nextTitle = "합성 직원 다음 날 업무";
+  const teamTitle = "합성 동료의 팀 공유 업무", managerTitle = "합성 관리자 내부 업무";
+  const seed = [
+    { title: selfTitle, assigneeId: ids.staff, assigneeName: staffName, dueOn: today, visibility: "private" },
+    { title: nextTitle, assigneeId: ids.staff, assigneeName: staffName, dueOn: tomorrow, visibility: "private" },
+    { title: teamTitle, assigneeId: teammate.id, assigneeName: teammate.name, dueOn: today, visibility: "team" },
+    { title: managerTitle, assigneeId: ids.operator, assigneeName: managerName, dueOn: today, visibility: "private" },
+  ] as const;
+  const fixture = sharedDutiesFixture(seed.map((task, index) => ({
+    ...task, id: `98000000-0000-4000-8000-00000000000${index + 2}`,
+    assignedByName: managerName, assignedAt: now, structure: null, completedByName: null, completedAt: null,
+  })));
+  const personalRoute = `/?view=${staffDutyView}&dutyView=personal`;
+  const adminPanel = manager.locator(".common-duty-shared"), staffPanel = staff.locator(".common-duty-shared");
+  const managerCalendar = calendar(adminPanel), staffCalendar = calendar(staffPanel);
+  const managerAgenda = managerCalendar.locator(".shared-duty-calendar-agenda");
+  const staffAgenda = staffCalendar.locator(".shared-duty-calendar-agenda");
+  const day = (panel: Locator, date: string) => panel.locator(`[data-shared-calendar-date="${date}"]`);
+  try {
+    await Promise.all([
+      rolePageRouteService().attach(manager), rolePageRouteService("education").attach(staff),
+    ]);
+    await Promise.all([fixture.attach(manager, true), fixture.attach(staff, false)]);
+    await Promise.all([loginAccessActor(manager, "operator"), loginAccessActor(staff, "staff")]);
+    await Promise.all([manager.goto(personalRoute), staff.goto(personalRoute)]);
+    for (const [panel, workCalendar] of [[adminPanel, managerCalendar], [staffPanel, staffCalendar]]) {
+      await expect(panel.getByRole("heading", { name: "나의 업무", exact: true })).toBeVisible();
+      await expect(panel.getByRole("button", { name: "캘린더", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(workCalendar).toBeVisible();
+      await expect(day(workCalendar, today)).toHaveAttribute("aria-current", "date");
+      await expect(panel.getByRole("heading", { name: "오늘", exact: true })).toHaveCount(0);
+    }
+    await expect(staffAgenda.getByText(selfTitle, { exact: true })).toBeVisible();
+    await expect(day(staffCalendar, today)).toHaveAccessibleName(/업무 1건/);
+    expect(await staffCalendar.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await staff.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    const touchTarget = await day(staffCalendar, today).boundingBox();
+    expect(touchTarget?.width).toBeGreaterThanOrEqual(40);
+    expect(touchTarget?.height).toBeGreaterThanOrEqual(44);
+    await expect(staffPanel.getByText(teamTitle, { exact: true })).toHaveCount(0);
+    await expect(staffPanel.getByText(managerTitle, { exact: true })).toHaveCount(0);
+    await expect(staffPanel.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
+    await expect(staffPanel.getByRole("combobox", { name: "담당자별 보기", exact: true })).toHaveCount(0);
+    await day(staffCalendar, today).press("ArrowRight");
+    await expect(day(staffCalendar, tomorrow)).toHaveAttribute("aria-pressed", "true");
+    await expect(day(staffCalendar, tomorrow)).toBeFocused();
+    await expect(staffAgenda.getByText(nextTitle, { exact: true })).toBeVisible();
+    await expect(staffAgenda.getByText(selfTitle, { exact: true })).toHaveCount(0);
+    await day(staffCalendar, today).tap();
+    await expect(staffAgenda.getByText(selfTitle, { exact: true })).toBeVisible();
+
+    await expect(managerAgenda.getByText(managerTitle, { exact: true })).toBeVisible();
+    await expect(managerCalendar.getByText(selfTitle, { exact: true })).toHaveCount(0);
+    await adminPanel.getByRole("button", { name: "전체 업무", exact: true }).click();
+    await expect(day(managerCalendar, today)).toHaveAccessibleName(/업무 3건/);
+    for (const title of [managerTitle, selfTitle, teamTitle]) {
+      await expect(managerAgenda.getByText(title, { exact: true })).toBeVisible();
+    }
+    await adminPanel.getByRole("combobox", { name: "담당자별 보기", exact: true }).selectOption(ids.staff);
+    await expect(managerAgenda.getByText(selfTitle, { exact: true })).toBeVisible();
+    await expect(managerCalendar.getByText(managerTitle, { exact: true })).toHaveCount(0);
+    await expect(managerCalendar.getByText(teamTitle, { exact: true })).toHaveCount(0);
+
+    await openWorkList(staffPanel);
+    const todayList = staffPanel.getByRole("region", { name: "오늘", exact: true });
+    await expect(todayList.getByText(selfTitle, { exact: true })).toBeVisible();
+    await expect(todayList.getByText(teamTitle, { exact: true })).toHaveCount(0);
+    await expect(staffPanel.getByText(teamTitle, { exact: true })).toBeHidden();
+    await staffPanel.getByText(/팀에서 공유한 업무/).click();
+    await expect(staffPanel.getByText(teamTitle, { exact: true })).toBeVisible();
+    await expect(staffPanel.getByRole("button", { name: `완료 · ${teamTitle}`, exact: true })).toHaveCount(0);
+
+    await staff.goto(`/?view=${staffDutyView}&dutyView=admin&dutyRole=director`);
+    await expect(staffAgenda.getByText(selfTitle, { exact: true })).toBeVisible();
+    await expect(staff.locator("[data-common-duty-draft], #staff-duty-workspace")).toHaveCount(0);
+    await expect(staffPanel.getByText(managerTitle, { exact: true })).toHaveCount(0);
+    await expect(staff).not.toHaveURL(/dutyView=admin|dutyRole=/);
+    expect(fixture.commands).toEqual([]);
+  } finally {
+    await Promise.all([staffContext.close(), managerContext.close()]);
+  }
 });
 
 test("one shared workspace copies a saved board task and its children only on explicit assignment", async ({ browser }) => {
@@ -155,8 +250,9 @@ test("one shared workspace copies a saved board task and its children only on ex
     await goTo(staff, staffDutyPage);
     const adminPanel = manager.locator(".common-duty-shared");
     const staffPanel = staff.locator(".common-duty-shared");
-    await expect(adminPanel.getByRole("heading", { name: "오늘", exact: true })).toBeVisible();
-    await expect(staffPanel.getByRole("heading", { name: "오늘", exact: true })).toBeVisible();
+    const adminList = adminPanel.locator(".shared-duty-groups");
+    await openWorkList(adminPanel);
+    await openWorkList(staffPanel);
     await expect(manager.locator("#staff-duty-workspace")).toBeVisible();
     await expect(staffPanel.getByText(title, { exact: true })).toHaveCount(0);
     await expect(staffPanel.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
@@ -177,9 +273,9 @@ test("one shared workspace copies a saved board task and its children only on ex
     await expect(adminPanel.getByRole("list", { name: `${title} 하위업무` }).getByRole("listitem")).toHaveText(checklist.map(item => new RegExp(item.title)));
     await expect(adminPanel.getByText(section.title, { exact: true })).toBeVisible();
     await adminPanel.getByRole("button", { name: "내 업무", exact: true }).click();
-    await expect(adminPanel.getByText(title, { exact: true })).toHaveCount(0);
+    await expect(adminList.getByText(title, { exact: true })).toHaveCount(0);
     await adminPanel.getByRole("button", { name: "전체 업무", exact: true }).click();
-    await expect(adminPanel.getByText(title, { exact: true })).toBeVisible();
+    await expect(adminList.getByText(title, { exact: true })).toBeVisible();
     await expect(adminPanel.getByRole("button", { name: `완료 · ${title}`, exact: true })).toHaveCount(0);
 
     await staffPanel.getByRole("button", { name: "새로고침", exact: true }).click();
@@ -190,6 +286,7 @@ test("one shared workspace copies a saved board task and its children only on ex
     await expect.poll(() => fixture.commands.at(-1)).toEqual({ op: "complete", id: taskId });
     await manager.reload();
     await adminPanel.getByRole("button", { name: "전체 업무", exact: true }).click();
+    await openWorkList(adminPanel);
     await adminPanel.getByRole("button", { name: "완료 기록 1건", exact: true }).click();
     await adminPanel.getByLabel(`완료 기록 · ${title}`, { exact: true }).click();
     await expect(adminPanel.getByText(staffName, { exact: false }).last()).toBeVisible();

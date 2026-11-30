@@ -44,8 +44,58 @@
 .shared-duty-workspace :is(.shared-duty-primary,.shared-duty-complete):not(:disabled):hover { color: #fff; background: #104a3f; }
 .shared-duty-workspace :is(button,summary,input,select,textarea):focus-visible { outline: 3px solid #277d6e; outline-offset: 2px; }
 .shared-duty-workspace button:disabled { opacity: .55; cursor: default; }
+
+.staff-workflow-setup-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 18px;
+  border: 1px solid #9cb9b0;
+  border-radius: 12px;
+  background: #fff;
+  color: #173c3e;
+}
+.staff-workflow-setup-dialog::backdrop { background: #122e37a6; }
+.staff-workflow-setup-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.staff-workflow-setup-dialog h2 { margin: 0; font-size: 1.22rem; }
+.staff-workflow-setup-context { display: grid; gap: 4px; margin-top: 12px; padding: 10px; border-radius: 7px; background: #edf5f0; }
+.staff-workflow-setup-context span, .staff-workflow-setup-dialog time { color: #526869; font-size: .85rem; }
+.staff-workflow-setup-dialog button.staff-workflow-setup-primary { background: #145e4f; border-color: #145e4f; color: #fff; }
+.staff-workflow-setup-dialog h3 { font-size: 1rem; margin: 14px 0 5px; }
+.staff-workflow-setup-dialog ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.staff-workflow-setup-dialog li button { display: flex; align-items: center; width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; text-align: start; }
+.staff-workflow-setup-error { color: #8b3b29; }
 .shared-duty-range { display: flex; flex-wrap: wrap; gap: 6px; }
 .shared-duty-range button { min-width: 6rem; }
+
+.shared-duty-view-controls,
+.shared-duty-scope-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.shared-duty-content { min-width: 0; }
+.shared-duty-workspace .shared-duty-workflow-link { margin-block: 4px; color: var(--shared-duty-green); }
+.shared-duty-assignee-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: .875rem;
+  font-weight: 650;
+}
+.shared-duty-assignee-filter select {
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 9px;
+  color: var(--shared-duty-ink);
+  background: #fff;
+  border: 1px solid #97b6ac;
+  border-radius: 8px;
+  font: inherit;
+}
+
 .shared-duty-range button[aria-pressed="true"] {
   color: var(--shared-duty-green);
   background: var(--shared-duty-pale);
@@ -75,6 +125,9 @@
 .shared-duty-form legend { padding: 0 0 10px; font-weight: 700; }
 .shared-duty-form label { display: grid; gap: 4px; min-width: 0; font-size: .9rem; font-weight: 620; }
 .shared-duty-form-title, .shared-duty-form-children, .shared-duty-form .shared-duty-actions, .shared-duty-form .shared-duty-share { grid-column: 1 / -1; }
+.shared-duty-form-basics { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.shared-duty-form-name { grid-column: 1 / -1; }
+.shared-duty-form-self { display: none; }
 .shared-duty-form :is(input:not([type=checkbox]),select,textarea) {
   box-sizing: border-box;
   width: 100%;
@@ -89,6 +142,18 @@
   font-size: 1rem;
 }
 .shared-duty-form textarea { resize: vertical; }
+.shared-duty-form-calendar {
+  grid-column: 1 / -1;
+  border: 1px solid var(--shared-duty-line);
+  border-radius: 8px;
+  padding: 0 12px;
+}
+.shared-duty-form-calendar[open] { padding-block-end: 12px; }
+.shared-duty-form-calendar > summary {
+  cursor: pointer;
+  padding-block: 10px;
+  font-weight: 650;
+}
 .shared-duty-form-children { display: grid; gap: 8px; justify-items: start; }
 .shared-duty-form-children ol {
   display: grid;
@@ -111,6 +176,28 @@
 .shared-duty-share input { appearance: auto; width: 18px; height: 18px; margin: 0; accent-color: var(--shared-duty-green); }
 .shared-duty-share span { color: var(--shared-duty-muted); font-weight: 450; }
 .shared-duty-form .shared-duty-actions { justify-content: flex-end; }
+
+@container shared-duties (min-width: 48rem) {
+  .shared-duty-form { padding: 16px; }
+  .shared-duty-form-template { max-inline-size: 32rem; }
+  .shared-duty-form-basics { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(10rem, .8fr); align-items: start; }
+  .shared-duty-form-name { grid-column: auto; }
+  .shared-duty-form-self { display: grid; gap: 4px; min-width: 0; font-size: .9rem; font-weight: 620; }
+  .shared-duty-form-self strong {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--shared-duty-line);
+    border-radius: 7px;
+    color: var(--shared-duty-ink);
+    background: var(--shared-duty-pale);
+    font-size: 1rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+}
 
 .shared-duty-groups { display: grid; gap: 10px; min-width: 0; }
 .shared-duty-group { min-width: 0; border: 1px solid var(--shared-duty-line); border-radius: 9px; background: #fff; }
@@ -205,6 +292,8 @@
 .shared-duty-audit dt { font-weight: 650; }
 
 @container shared-duties (max-width: 34rem) {
+  .shared-duty-view-controls { align-items: stretch; flex-direction: column; }
+  .shared-duty-display > button { flex: 1; min-inline-size: max-content; }
   .shared-duty-form-children li { grid-template-columns: minmax(0, 1fr) max-content; }
   .shared-duty-form-children li > label:first-child { grid-column: 1 / -1; }
   .shared-duty-task-line {
@@ -214,7 +303,7 @@
 }
 
 @container shared-duties (max-width: 20rem) {
-  .shared-duty-form fieldset { grid-template-columns: minmax(0, 1fr); }
+  .shared-duty-form fieldset, .shared-duty-form-basics { grid-template-columns: minmax(0, 1fr); }
   .shared-duty-heading { column-gap: 4px; }
   .shared-duty-workspace button { padding-inline: 9px; }
   .shared-duty-task { padding-inline: 8px; }
