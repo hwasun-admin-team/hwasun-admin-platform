@@ -6,7 +6,6 @@ import type { LibraryApi, LibraryBook, LibraryCatalogApi, LibraryCommand, Librar
 import { LibraryScanner, downloadLibraryInspectionLabel, downloadLibraryLabels, encodeLibraryQR, parseLibraryQR, physicalBarcodeError } from "./library-field";
 import { LibraryCirculation } from "./library-circulation";
 import { LibraryLabelPreview } from "./library-label-preview";
-import { LibraryNumberReview } from "./library-number-review";
 import { LibraryShelfAudit } from "./library-shelf-audit";
 import { libraryBookFormats, libraryClassification, libraryShelfCategories } from "./library-label-layout";
 import { useLibraryTitleDictation } from "./library-title-dictation";
@@ -683,7 +682,7 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
         reference ? "책을 선택하면 서지 정보와 현재 대출 상태를 확인할 수 있습니다." :
         labels ? "선택한 실물 도서의 QR만 출력합니다. 인쇄 설정에서 실제 크기 100%를 선택하세요." : "소장번호·도서명·저자·ISBN으로 책을 찾을 수 있습니다."}</p>
     </div>{inspectionProjectId && <button type="button" className="lb-primary" onClick={openInspector}>QR 실물 검수</button>}
-      {!reference && !labels && canWrite && <div className="lb-form-actions"><LibraryNumberReview api={api} />
+      {!reference && !labels && canWrite && <div className="lb-form-actions">
         <button type="button" className="lb-primary" onClick={() => setTarget({book:null})}>새 도서 간단 등록</button>
       </div>}</div>
     {!labels && <div className="lb-filters" role="group" aria-label="도서 상태">{filters.map(([value,label]) =>
