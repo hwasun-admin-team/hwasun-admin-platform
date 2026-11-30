@@ -11,6 +11,13 @@ export function physicalBarcodeError(value: string): string {
   return "";
 }
 
+export function isbnFromBookBarcode(barcode: string): string {
+  if (!/^(978|979)[0-9]{10}$/.test(barcode)) return "";
+  const checksum = Array.from(barcode, (digit, index) => Number(digit) * (index % 2 === 0 ? 1 : 3))
+    .reduce((total, digit) => total + digit, 0);
+  return checksum % 10 === 0 ? barcode : "";
+}
+
 export function encodeLibraryQR(projectId: string, bookId: string): string {
   if (!opsUUID(projectId) || !opsUUID(bookId)) throw new Error("도서 QR의 기관과 도서 번호를 확인하세요.");
   return `${prefix}:${projectId.toLowerCase()}:${bookId.toLowerCase()}`;
@@ -43,6 +50,7 @@ async function printBookLabels(projectId: string, books: readonly LabelBook[], s
 
 type ScannerProps = {
   label?: string;
+  cameraLabel?: string;
   disabled?: boolean;
   continuous?: boolean;
   paused?: boolean;
@@ -50,7 +58,7 @@ type ScannerProps = {
   onScan: (value: string) => void | Promise<void>;
 };
 
-export function LibraryScanner({ label = "바코드", disabled = false, continuous = false, paused = false, targetKey, onScan }: ScannerProps) {
+export function LibraryScanner({ label = "바코드", cameraLabel = "카메라로 스캔", disabled = false, continuous = false, paused = false, targetKey, onScan }: ScannerProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -144,7 +152,7 @@ export function LibraryScanner({ label = "바코드", disabled = false, continuo
   return <div className="lib-field-scanner">
     <div className="lib-field-scanner-tools"><label htmlFor={inputId}>{label}</label>
       <button type="button" disabled={disabled || (!running && blocked)} onClick={() => running ? camera.current?.stop() : void start()}>
-        {running ? "카메라 끄기" : "카메라로 스캔"}</button></div>
+        {running ? "카메라 끄기" : cameraLabel}</button></div>
     <div className="lib-field-video" hidden={!running}>
       <video ref={video} muted playsInline aria-label={`${label} 스캔 화면`} /><span aria-hidden="true" />
     </div>
