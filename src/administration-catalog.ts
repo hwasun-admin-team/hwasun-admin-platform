@@ -1682,12 +1682,12 @@ const definitions: readonly ScreenDefinition[] = [
   },
   {
     id: "OPS-07", menu: "operations", title: "도서관리", route: "?view=operations-library", policyView: "operations-inventory",
-    purpose: "도서실 대장을 실물과 대조하고 책마다 QR 라벨을 붙여 대출과 반납을 기록한다.",
-    tabs: ["도서대장", "QR 라벨", "대출·반납"], columns: ["연번", "도서명", "저자", "출판사", "상태"],
-    filters: ["실물 미확인", "대출 가능", "대출 중"], actions: ["도서 간단 등록", "바코드 대조", "QR 출력", "대출", "반납"],
-    states: ["실물 미확인", "대출 가능", "대출 중"],
-    roles: { director: "도서 현황과 대출 이력 조회", staff: "권한에 따라 실물 확인·대출·반납", instructor: "이용 불가" },
-    scope: "프로젝트의 물품 권한과 대출자의 교육생 열람 권한.", phase: "P1"
+    purpose: "도서실 대장을 실물과 대조하고 책마다 QR 라벨을 붙여 대여와 반납을 기록한다.",
+    tabs: ["도서대장", "QR 라벨", "대여·반납"], columns: ["도서 번호", "도서명", "저자", "출판사", "상태"],
+    filters: ["실물 미확인", "대여 가능", "대여 중"], actions: ["도서 간단 등록", "바코드 대조", "QR 출력", "대여", "반납"],
+    states: ["실물 미확인", "대여 가능", "대여 중"],
+    roles: { director: "도서 현황과 대여 이력 조회", staff: "권한에 따라 실물 확인·대여·반납", instructor: "이용 불가" },
+    scope: "프로젝트의 물품 권한과 교육생 명부 열람 권한.", phase: "P1"
   },
   {
     "id": "OPS-04",

@@ -34,13 +34,13 @@ test("a shared barcode can confirm a distinct copy and resetting a held barcode 
 
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
-  await page.getByRole("button", { name: `연번 2 ${bookTitle}`, exact: true }).click();
+  await page.getByRole("button", { name: `도서 번호 2 ${bookTitle}`, exact: true }).click();
   await installCameraFrames(page, [publisherBarcodeFrame(sharedBarcode), publisherBarcodeFrame(nextBarcode)]);
   const shelf = page.getByRole("dialog", { name: "도서 확인", exact: true });
   await shelf.getByRole("button", { name: "카메라로 스캔", exact: true }).click();
 
   const warning = page.getByRole("alertdialog", { name: "같은 바코드가 읽혔습니다", exact: true });
-  await expect(warning).toContainText(/(?:연번|소장번호)\s*2\b/);
+  await expect(warning).toContainText(/도서 번호\s*2\b/);
   const approve = warning.getByRole("button", { name: "실물 확인 저장", exact: true });
   await expect(approve).toBeDisabled();
   expect(service.walks).toMatchObject([{ after: 2, command: { id: copyIds[1], barcode: sharedBarcode, allowShared: false } }]);
@@ -48,7 +48,7 @@ test("a shared barcode can confirm a distinct copy and resetting a held barcode 
 
   await warning.getByRole("checkbox", { name: "같은 바코드를 사용하는 다른 실물 도서임을 확인했습니다.", exact: true }).check();
   await approve.click();
-  await expect(warning).toContainText(/(?:연번|소장번호)\s*3\b/);
+  await expect(warning).toContainText(/도서 번호\s*3\b/);
   await expect(approve).toBeDisabled();
   expect(service.walks).toHaveLength(2);
   expect(service.walks[1].request).not.toBe(service.walks[0].request);

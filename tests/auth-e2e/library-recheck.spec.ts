@@ -11,8 +11,8 @@ test("a staff member can flag and clear a recheck from the book editor", async (
 
   const filters = page.getByRole("group", { name: "도서 상태" });
   const rechecks = filters.getByRole("button", { name: /재확인 필요/ });
-  const book = page.getByRole("button", { name: `연번 1 ${bookTitle}`, exact: true });
-  const sibling = page.getByRole("button", { name: `연번 2 ${bookTitle}`, exact: true });
+  const book = page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true });
+  const sibling = page.getByRole("button", { name: `도서 번호 2 ${bookTitle}`, exact: true });
   const dialog = page.getByRole("dialog", { name: "도서 확인" });
 
   await book.click();
@@ -47,7 +47,7 @@ test("a staff member can flag and clear a recheck from the book editor", async (
   await expect(rechecks).toContainText("0");
   await expect(book).toHaveCount(0);
   await filters.getByRole("button", { name: /전체 도서/ }).click();
-  await expect(book.getByText("대출 가능", { exact: true })).toBeVisible();
+  await expect(book.getByText("대여 가능", { exact: true })).toBeVisible();
 
   expect(service.commands).toEqual([
     { op: "recheck", id: copyIds[0], revision: 1, reason: "other", note: "표지에 적힌 권차 확인" },

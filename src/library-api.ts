@@ -21,7 +21,9 @@ export type LibraryBook = {
 };
 export type BookSelection = "qr" | "ledger" | "serial";
 export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null;
-  bookSelection: BookSelection | null; returnSelection?: "qr" | "serial" | null; cancelled?: boolean };
+  bookSelection: BookSelection | null; returnSelection?: "qr" | "serial" | null; cancelled?: boolean;
+  rentalKind?: "qr" | "manual" | null; approverName?: string | null;
+  dueDate?: string | null; extendedAt?: string | null; extendedByName?: string | null };
 export type LibraryCopyEvent = { id: string; actorId: string; when: string; action: "condition" | "correct_loan" | "correct_return";
   reason: string; loanId: string | null; priorReturnedAt: string | null };
 export type LibraryBorrower = { id: string; name: string; institutionNumber: string };
@@ -38,10 +40,11 @@ export type LibraryCommand =
   | { op: "copy"; count: number } & Target
   | { op: "condition"; condition: LibraryCopyCondition; reason: string } & Target
   | { op: "correct_loan" | "correct_return"; loanId: string; reason: string } & Target
-  | { op: "loan"; bookSelection: BookSelection } & Target & ({ borrowerId: string; recipientToken?: never } | { recipientToken: string; borrowerId?: never })
+  | { op: "renew"; loanId: string } & Target
+  | { op: "loan"; bookSelection: BookSelection; approverName?: string } & Target & ({ borrowerId: string; recipientToken?: never } | { recipientToken: string; borrowerId?: never })
   | { op: "return"; bookSelection?: "qr" | "serial" } & Target
   | { op: "unverify" | "delete" } & Target;
-export type LibraryCirculationOperation = "loan" | "return" | "correct_loan" | "correct_return";
+export type LibraryCirculationOperation = "loan" | "return" | "correct_loan" | "correct_return" | "renew";
 export type LibraryCirculationReceipt = { id: string; operation: LibraryCirculationOperation };
 type LibraryDetail = { book: LibraryBook; history: LibraryHistory[]; events?: LibraryCopyEvent[] };
 export interface LibraryApi {
@@ -69,23 +72,27 @@ const libraryErrors = new Map<string, [LibraryError["code"], string]>([
   ["library_invalid_barcode", ["invalid", "책에 인쇄된 바코드인지 확인한 뒤 다시 스캔해 주세요."]],
   ["library_invalid_recheck_reason", ["invalid", "재확인 항목과 기타 내용을 확인해 주세요."]],
   ["library_invalid_isbn", ["invalid", "ISBN 10자리 또는 13자리를 확인해 주세요."]],
-  ["library_condition_blocks_loan", ["invalid", "분실 의심 또는 훼손으로 대출이 보류된 도서입니다."]],
-  ["library_correction_target_changed", ["conflict", "최신 대출·반납 기록이 바뀌었습니다. 다시 조회해 주세요."]],
+  ["library_manual_approver_required", ["invalid", "임의대여를 승인한 담당자의 이름을 입력해 주세요."]],
+  ["library_invalid_approver_name", ["invalid", "승인자 이름을 한 줄로 입력해 주세요."]],
+  ["library_renew_target_changed", ["conflict", "현재 대여 기록이 바뀌었습니다. 도서를 다시 조회해 주세요."]],
+  ["library_loan_already_extended", ["conflict", "이미 반납 기한을 한 번 연장했습니다. 최신 기한을 다시 조회해 주세요."]],
+  ["library_condition_blocks_loan", ["invalid", "분실 의심 또는 훼손으로 대여가 보류된 도서입니다."]],
+  ["library_correction_target_changed", ["conflict", "최신 대여·반납 기록이 바뀌었습니다. 다시 조회해 주세요."]],
   ["library_copy_condition_unchanged", ["invalid", "현재 상태와 다른 상태를 선택해 주세요."]],
   ["library_invalid_classification", ["invalid", "도서 분류번호를 확인해 주세요."]],
   ["library_shared_barcode", ["shared_barcode", "같은 바코드를 쓰는 책이 있습니다. 복본인지 확인해 주세요."]],
   ["library_book_already_verified", ["conflict", "이미 실물 확인을 마친 책입니다. 도서대장을 갱신해 주세요."]],
   ["library_book_unverified", ["invalid", "실물 미확인 도서입니다. 도서대장에서 먼저 바코드를 대조해 주세요."]],
-  ["library_book_on_loan", ["conflict", "현재 대출 중인 도서입니다. 반납한 뒤 다시 진행해 주세요."]],
-  ["library_no_open_loan", ["conflict", "현재 반납할 대출 기록이 없습니다. 도서 상태를 다시 확인해 주세요."]],
-  ["library_borrower_unavailable", ["invalid", "현재 명부에서 대출자를 확인할 수 없습니다. 이름을 다시 찾거나 수령인 QR을 다시 읽어 주세요."]],
-  ["library_borrower_permission_required", ["access", "대출자 명부를 보려면 교육생 열람 권한이 필요합니다."]],
+  ["library_book_on_loan", ["conflict", "현재 대여 중인 도서입니다. 반납한 뒤 다시 진행해 주세요."]],
+  ["library_no_open_loan", ["conflict", "현재 반납할 대여 기록이 없습니다. 도서 상태를 다시 확인해 주세요."]],
+  ["library_borrower_unavailable", ["invalid", "현재 명부에서 대여자를 확인할 수 없습니다. 이름을 다시 찾거나 대여자 QR을 다시 읽어 주세요."]],
+  ["library_borrower_permission_required", ["access", "대여자 명부를 보려면 교육생 열람 권한이 필요합니다."]],
   ["library_labels_unavailable", ["conflict", "선택한 책의 실물 확인 상태가 바뀌었습니다. 목록을 갱신한 뒤 다시 선택해 주세요."]],
   ["library_book_unavailable", ["invalid", "현재 도서대장에서 이 책을 찾을 수 없습니다."]],
   ["library_original_book", ["invalid", "기존 대장에서 가져온 도서는 삭제할 수 없습니다."]],
   ["library_delete_permission_required", ["access", "추가한 도서를 삭제하려면 물품 삭제 권한이 필요합니다."]],
   ["library_revision_conflict", ["conflict", "다른 담당자가 도서 정보를 변경했습니다. 최신 상태를 확인해 주세요."]],
-  ["library_walk_target_changed", ["conflict", "선택한 연번과 도서 정보가 일치하지 않습니다. 대장에서 다시 선택해 주세요."]],
+  ["library_walk_target_changed", ["conflict", "선택한 도서 번호와 도서 정보가 일치하지 않습니다. 대장에서 다시 선택해 주세요."]],
 ]);
 function malformed(): never { throw new LibraryError("unavailable", "도서 원장 응답을 확인하지 못했습니다. 다시 조회해 주세요."); }
 function row(input: unknown): Record<string, unknown> {
@@ -121,8 +128,15 @@ function parseHistory(input: unknown): LibraryHistory {
   if (bookSelection !== null && bookSelection !== "qr" && bookSelection !== "ledger" && bookSelection !== "serial") return malformed();
   const returnSelection = h.returnSelection ?? null;
   if (returnSelection !== null && returnSelection !== "qr" && returnSelection !== "serial") return malformed();
+  const rentalKind = h.rentalKind ?? null;
+  if (rentalKind !== null && rentalKind !== "qr" && rentalKind !== "manual") return malformed();
+  const dueDate = optional(h.dueDate ?? null);
+  if (dueDate !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || !Number.isFinite(Date.parse(dueDate)) ||
+      new Date(dueDate).toISOString().slice(0, 10) !== dueDate)) return malformed();
   return { id: id(h.id), borrowerName: optional(h.borrowerName), loanedAt: timestamp(h.loanedAt),
-    returnedAt: h.returnedAt === null ? null : timestamp(h.returnedAt), bookSelection, returnSelection, cancelled: bool(h.cancelled ?? false) };
+    returnedAt: h.returnedAt === null ? null : timestamp(h.returnedAt), bookSelection, returnSelection, cancelled: bool(h.cancelled ?? false),
+    rentalKind, dueDate, approverName: optional(h.approverName ?? null), extendedByName: optional(h.extendedByName ?? null),
+    extendedAt: h.extendedAt == null ? null : timestamp(h.extendedAt) };
 }
 function parseCopyEvent(input: unknown): LibraryCopyEvent {
   const e = row(input), action = e.action;
@@ -157,7 +171,7 @@ function scopedLibraryCall(client: SupabaseClient, scope: LibraryScope, active: 
         throw new LibraryError("access", "현재 기관의 도서 업무 권한과 로그인 상태를 확인해 주세요.");
       }
       if (error.code === "40001" || error.code === "23505") throw new LibraryError("conflict", "도서 상태가 바뀌었습니다. 최신 상태를 확인해 주세요.");
-      if (error.code === "22023" || error.code === "23514" || error.code === "P0002") throw new LibraryError("invalid", "입력한 내용과 도서·대출자의 현재 상태를 다시 확인해 주세요.");
+      if (error.code === "22023" || error.code === "23514" || error.code === "P0002") throw new LibraryError("invalid", "입력한 내용과 도서·대여자의 현재 상태를 다시 확인해 주세요.");
       throw new LibraryError("unavailable", "서버 응답을 확인하지 못했습니다. 같은 요청으로 다시 시도해 주세요.");
     }
     return row(data);
@@ -229,7 +243,7 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
     },
     async bySerial(serial) {
       if (!Number.isSafeInteger(serial) || serial < 1 || serial > 2147483647)
-        throw new LibraryError("invalid", "소장번호를 확인해 주세요.");
+        throw new LibraryError("invalid", "도서 번호를 확인해 주세요.");
       const result = parseDetail(await read({ kind: "serial", serial }));
       if (result.book.serial !== serial) return malformed();
       return result;
@@ -238,7 +252,7 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
       const wanted = new Set(serials);
       if (!serials.length || serials.length > 1000 || wanted.size !== serials.length ||
           serials.some(number => !Number.isSafeInteger(number) || number < 1 || number > 2147483647)) {
-        throw new LibraryError("invalid", "대조할 소장번호를 확인해 주세요.");
+        throw new LibraryError("invalid", "대조할 도서 번호를 확인해 주세요.");
       }
       const result = await call("portal_library_copy_number_review_v1", { p_serials: serials }, true);
       return rows(result.copies, value => {
@@ -264,7 +278,7 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
       return { borrowers: rows(r.borrowers, parseBorrower), total: integer(r.total) };
     },
     async resolveRecipient(token) {
-      if (!opsUUID(token)) throw new LibraryError("invalid", "수령인 QR을 다시 읽어 주세요.");
+      if (!opsUUID(token)) throw new LibraryError("invalid", "대여자 QR을 다시 읽어 주세요.");
       const r = await call("portal_inventory_resolve_v1", { p_kind: "recipient", p_value: token });
       const resolved = parseInventoryResolve(r, scope, { kind: "recipient", projectId: scope.projectId, value: token, legacy: false });
       return resolved.kind === "recipient" ? parseBorrower(resolved.recipient) : malformed();
@@ -274,13 +288,13 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
       return { id: id(r.id) };
     },
     async circulationReceipt(requestId) {
-      if (!opsUUID(requestId)) throw new LibraryError("invalid", "확인할 대출·반납 처리 번호가 올바르지 않습니다.");
+      if (!opsUUID(requestId)) throw new LibraryError("invalid", "확인할 대여·반납 처리 번호가 올바르지 않습니다.");
       const r = await call("portal_library_circulation_lookup_v1", { p_request_id: requestId });
       if (r.projectId !== scope.projectId.toLowerCase() || r.actorId !== scope.userId.toLowerCase() ||
           r.requestId !== requestId.toLowerCase()) return malformed();
       if (r.id === null && r.operation === null) return null;
       const operation = r.operation;
-      if (operation !== "loan" && operation !== "return" && operation !== "correct_loan" && operation !== "correct_return") {
+      if (operation !== "loan" && operation !== "return" && operation !== "correct_loan" && operation !== "correct_return" && operation !== "renew") {
         return malformed();
       }
       return { id: id(r.id), operation };

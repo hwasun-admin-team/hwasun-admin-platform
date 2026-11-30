@@ -9,14 +9,14 @@ import { bookQR, bookTitle, libraryFixture } from "./library-fixture";
 async function checkReferenceCatalog(page: Page, service: Awaited<ReturnType<typeof libraryFixture>>) {
   await expect(page.getByText("검색 결과 506권", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "운영 도서대장", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /새 도서 간단 등록|^QR 라벨$|^대출·반납$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /새 도서 간단 등록|^QR 라벨$|^대여·반납$/ })).toHaveCount(0);
   await expect(page.getByText(bookTitle)).toHaveCount(0);
   const listQuery = { kind: "list", search: "", status: "all", offset: 0, limit: 20, sort: "serial", needsInfo: false };
   expect(service.reference.queries).toContainEqual(listQuery);
 
   const pager = page.getByRole("navigation", { name: "도서 목록 페이지" });
   await pager.getByRole("button", { name: "2쪽", exact: true }).click();
-  await expect(page.getByRole("button", { name: "연번 21 합성 운영 도서 21", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "도서 번호 21 합성 운영 도서 21", exact: true })).toBeVisible();
   expect(service.reference.queries).toContainEqual({ ...listQuery, offset: 20 });
 
   const title = "합성 운영 도서 506";
@@ -25,11 +25,11 @@ async function checkReferenceCatalog(page: Page, service: Awaited<ReturnType<typ
   await search.press("Enter");
   await expect(page.getByText("검색 결과 1권", { exact: true })).toBeVisible();
   expect(service.reference.queries).toContainEqual({ ...listQuery, search: title });
-  await page.getByRole("button", { name: `연번 506 ${title}`, exact: true }).click();
+  await page.getByRole("button", { name: `도서 번호 506 ${title}`, exact: true }).click();
   const detail = page.getByRole("dialog", { name: "도서 확인" });
   await expect(detail.getByRole("heading", { name: title })).toBeVisible();
   await expect(detail.getByText("합성 출판사", { exact: true })).toBeVisible();
-  await expect(detail.getByRole("button", { name: /도서 정보 수정|실물 확인 취소|도서 삭제|대출|반납/ })).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: /도서 정보 수정|실물 확인 취소|도서 삭제|대여|반납/ })).toHaveCount(0);
   await expect(detail.getByRole("textbox")).toHaveCount(0);
   expect(service.reference.queries).toContainEqual({ kind: "book", id: "78000000-0000-4000-8000-000000000506" });
   const download = page.waitForEvent("download");
@@ -46,7 +46,7 @@ async function checkQrInspection(page: Page, service: Awaited<ReturnType<typeof 
   const book = service.reference.books[505];
   const code = bookQR(book.id, ids.otherProject);
   expect(printed.value).toBe(code);
-  const row = page.getByRole("button", { name: `연번 ${book.serial} ${book.title}`, exact: true });
+  const row = page.getByRole("button", { name: `도서 번호 ${book.serial} ${book.title}`, exact: true });
   await expect(row).toContainText("실물 미확인");
   const open = page.getByRole("button", { name: "QR 실물 검수", exact: true });
   await open.click();
@@ -173,12 +173,12 @@ for (const [actor, width, scenario] of [
       await barcode.press("Enter");
       await add.getByLabel("도서명", { exact: true }).fill("합성 권한 시험 도서");
       await add.getByRole("button", { name: "도서 등록", exact: true }).click();
-      await expect(page.getByRole("button", { name: "연번 3 합성 권한 시험 도서", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "도서 번호 3 합성 권한 시험 도서", exact: true })).toBeVisible();
       expect(service.commands).toHaveLength(1);
       await page.reload();
-      await expect(page.getByRole("button", { name: "연번 3 합성 권한 시험 도서", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "도서 번호 3 합성 권한 시험 도서", exact: true })).toBeVisible();
 
-      await page.getByRole("button", { name: "대출·반납", exact: true }).click();
+      await page.getByRole("button", { name: "대여·반납", exact: true }).click();
       const book = service.books[2];
       const bookCode = page.getByRole("textbox", { name: "도서 QR", exact: true });
       await bookCode.fill(bookQR(book.id));
@@ -187,9 +187,10 @@ for (const [actor, width, scenario] of [
       await page.getByLabel("이름·기관번호 검색").fill("연습");
       await expect(page.getByRole("radio")).toHaveCount(2);
       await page.getByRole("radio", { name: new RegExp(recipients[0].name) }).check();
-      await page.getByRole("button", { name: "대출 확정" }).click();
+      await page.getByLabel("승인자 이름", { exact: true }).fill("가상 승인자");
+      await page.getByRole("button", { name: "대여 확정" }).click();
       await expect.poll(() => book.loaned).toBe(true);
-      expect(service.commands[1]).toMatchObject({ op: "loan", id: book.id, borrowerId: recipients[0].id });
+      expect(service.commands[1]).toMatchObject({ op: "loan", id: book.id, borrowerId: recipients[0].id, approverName: "가상 승인자" });
       await bookCode.fill(bookQR(book.id));
       await bookCode.press("Enter");
       await page.getByRole("button", { name: "반납 확정" }).click();
