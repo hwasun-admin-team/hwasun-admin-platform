@@ -1,17 +1,17 @@
 .lb-audit { display: grid; gap: 14px; padding-top: 22px; }
 .lb-audit-controls, .lb-audit-scan { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; align-items: end; }
 .lb-audit-controls, .lb-audit-scan { padding: 14px; background: var(--lb-paper); border: 1px solid var(--lb-line); border-radius: 8px; }
-.lb-audit .lb-detail { background: var(--lb-pale); }
+.lb-audit .lb-detail { color: var(--lb-sage-ink); background: var(--lb-sage-paper); border-color: var(--lb-sage-border); }
 .lb-audit-controls p { margin: 5px 0 0; color: var(--lb-muted); }
-.lb-audit-copies { margin: 0; padding: 0; list-style: none; overflow: hidden; border: 1px solid var(--lb-line);
-  border-bottom: 4px solid #b59a7c; border-radius: 8px; background: var(--lb-paper); }
+.lb-audit-copies { margin: 0; padding: 0; list-style: none; overflow: hidden; border: 1px solid var(--lb-sage-border);
+  border-bottom: 4px solid var(--lb-sage-border); border-radius: 8px; background: var(--lb-paper); }
 .library-workspace .lb-audit-copy-row { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
   gap: 10px; padding: 10px 12px; border: 0; border-radius: 0; text-align: left; }
 .library-workspace .lb-audit-copy-row:focus-visible { outline-offset: -3px; }
-.lb-audit-copies li + li { border-top: 1px solid var(--lb-line); }
+.lb-audit-copies li + li { border-top: 1px solid var(--lb-sage-border); }
 .lb-audit-copies li strong, .lb-audit-copies li small { display: block; overflow-wrap: anywhere; }
 .lb-audit-copies li small { margin-top: 4px; color: var(--lb-muted); }
-.library-workspace .lb-audit button[aria-pressed=true] { border-color: var(--lb-wood); background: var(--lb-pale); }
+.library-workspace .lb-audit button[aria-pressed=true] { color: var(--lb-sage-ink); border-color: var(--lb-sage-line); background: var(--lb-sage-selected); }
 .lb-audit-barcode-entry p { margin-top: 5px; color: var(--lb-muted); font-size: .875rem; }
 @container library-page (max-width: 38rem) {
   .lb-audit-controls, .lb-audit-scan { grid-template-columns: minmax(0,1fr); }
