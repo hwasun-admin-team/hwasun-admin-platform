@@ -7,6 +7,7 @@ import {
   type SharedDutyList, type SharedDutyScope, type SharedDutyStructure,
 } from "./shared-staff-duty-api";
 import { reserveSharedDutyRequest } from "./shared-duty-request-key";
+import { SharedDutyCalendar } from "./shared-duty-calendar";
 import "./shared-staff-duty.css";
 
 type Props = {
@@ -163,6 +164,8 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const [feedback, setFeedback] = useState("");
   const [revision, setRevision] = useState(0);
   const [range, setRange] = useState<"mine" | "institution">("mine");
+  const [display, setDisplay] = useState<"calendar" | "list">("calendar");
+  const [selectedAssignee, setSelectedAssignee] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -173,8 +176,18 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const openButton = useRef<HTMLButtonElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
   const completedPanel = useRef<HTMLDetailsElement>(null);
+  const openCompletedOnList = useRef(false);
   const groupsId = useId();
   const manager = canManage && !!snapshot?.canManage;
+  const institution = manager && range === "institution";
+  const assigneeFilter = institution ? snapshot?.assignees.find(person => person.id === selectedAssignee)?.id ?? "" : "";
+  const visibleTasks = useMemo(() => snapshot?.tasks.filter(task =>
+    institution ? !assigneeFilter || task.assigneeId === assigneeFilter : task.assigneeId === userId
+  ) ?? [], [snapshot, institution, assigneeFilter, userId]);
+  const teamTasks = !manager && display === "list"
+    ? snapshot?.tasks.filter(task => task.assigneeId !== userId && task.visibility === "team") ?? [] : [];
+  const grouped = useMemo(() => buckets(visibleTasks, today), [visibleTasks, today]);
+  const blocked = !!attempt || loading || saving;
   const staff = manager ? snapshot?.assignees.find(a => a.id === draft.assigneeId) : null;
   const team = manager ? staff?.team : snapshot?.actorTeam;
   const hasStructure = !!(draft.templateId || draft.section.trim() || draft.workType || draft.checklist.length);
@@ -216,6 +229,12 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   useEffect(() => {
     if (formOpen) nameInput.current?.focus();
   }, [formOpen]);
+  useEffect(() => {
+    if (display === "list" && openCompletedOnList.current && completedPanel.current) {
+      openCompletedOnList.current = false;
+      revealCompleted();
+    }
+  }, [display, snapshot]);
 
   function dismissForm() {
     setFormOpen(false);
@@ -242,7 +261,11 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       setAttempt(null);
       if (request.command.op === "create") {
         dismissForm();
-        if (request.command.assigneeId !== userId) setRange("institution");
+        setDisplay("list");
+        if (request.command.assigneeId !== userId) {
+          setRange("institution");
+          setSelectedAssignee("");
+        }
         setFeedback(`‘${request.title}’ 업무를 ${request.command.assigneeId === userId ? "등록" : "배정"}했습니다.`);
       } else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
       refresh();
@@ -288,14 +311,23 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   }
 
   function complete(task: SharedDuty) {
-    if (!attempt && !loading && !saving) void send({ title: task.title, command: { op: "complete", id: task.id } });
+    if (!blocked && !task.completedAt && task.assigneeId === userId) {
+      void send({ title: task.title, command: { op: "complete", id: task.id } });
+    }
   }
 
-  function showCompleted() {
+  function revealCompleted() {
     const panel = completedPanel.current;
     if (!panel) return;
     panel.open = true;
     panel.querySelector("summary")?.focus();
+  }
+  function showCompleted() {
+    if (display === "list") revealCompleted();
+    else {
+      openCompletedOnList.current = true;
+      setDisplay("list");
+    }
   }
   function chooseTemplate(id: string) {
     const template = templates.find(item => item.id === id);
@@ -305,13 +337,11 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   function changeChild(key: string, changes: Partial<Pick<DraftChild, "title" | "workType">>) {
     setDraft(current => ({ ...current, checklist: current.checklist.map(child => child.key === key ? { ...child, ...changes } : child) }));
   }
-  const grouped = snapshot && buckets(manager && range === "mine"
-    ? snapshot.tasks.filter(task => task.assigneeId === userId) : snapshot.tasks, today);
-  return <section className="shared-duty-workspace" aria-label="업무 배정·진행">
+  return <section className="shared-duty-workspace" aria-label="나의 업무">
     <header className="shared-duty-heading">
-      <h2>업무 배정·진행</h2>
+      <h2>나의 업무</h2>
       <div className="shared-duty-actions">
-        {!!grouped?.[5].length && <button type="button" onClick={showCompleted}>완료 기록 {grouped[5].length}건</button>}
+        {!!grouped[5].length && <button type="button" onClick={showCompleted}>완료 기록 {grouped[5].length}건</button>}
         <button type="button" disabled={loading || saving || !!attempt} onClick={refresh}>새로고침</button>
         <button type="button" ref={openButton} className="shared-duty-primary" aria-expanded={formOpen}
           disabled={!snapshot || loading || saving || !!attempt || (manager && !snapshot.assignees.length)}
@@ -320,10 +350,26 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
         </button>
       </div>
     </header>
-    {manager && <div className="shared-duty-range" role="group" aria-label="업무 범위">
-      <button type="button" aria-controls={groupsId} aria-pressed={range === "mine"} onClick={() => setRange("mine")}>내 업무</button>
-      <button type="button" aria-controls={groupsId} aria-pressed={range === "institution"} onClick={() => setRange("institution")}>전체 업무</button>
-    </div>}
+    <div className="shared-duty-view-controls">
+      <div className="shared-duty-range shared-duty-display" role="group" aria-label="업무 표시 방식">
+        <button type="button" aria-controls={groupsId} aria-pressed={display === "calendar"} onClick={() => setDisplay("calendar")}>캘린더</button>
+        <button type="button" aria-controls={groupsId} aria-pressed={display === "list"} onClick={() => setDisplay("list")}>목록·완료 체크</button>
+      </div>
+      {manager && <div className="shared-duty-scope-controls">
+        <div className="shared-duty-range" role="group" aria-label="업무 범위">
+          <button type="button" aria-controls={groupsId} aria-pressed={!institution} onClick={() => setRange("mine")}>내 업무</button>
+          <button type="button" aria-controls={groupsId} aria-pressed={institution} onClick={() => setRange("institution")}>전체 업무</button>
+        </div>
+        {institution && <label className="shared-duty-assignee-filter">담당자별 보기
+          <select value={assigneeFilter} aria-controls={groupsId} onChange={event => setSelectedAssignee(event.target.value)}>
+            <option value="">모든 담당자</option>
+            {snapshot?.assignees.map(person => <option key={person.id} value={person.id}>
+              {person.name}{person.id === userId ? " · 본인" : person.team ? ` · ${person.team}` : ""}
+            </option>)}
+          </select>
+        </label>}
+      </div>}
+    </div>
     <p role="status" tabIndex={-1} ref={result} className="shared-duty-feedback">{feedback}</p>
     {(readError || writeError) && <p role="alert" className="shared-duty-error">{writeError || readError}</p>}
     {attempt && !saving && <button type="button" onClick={() => void send(attempt, attempt)}>같은 요청 다시 보내기</button>}
@@ -379,16 +425,25 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     </form>}
     {saving && <p role="status" className="shared-duty-empty">저장 중…</p>}
     {loading && !snapshot && <p role="status" className="shared-duty-empty">업무를 불러오는 중입니다.</p>}
-    {grouped && <div id={groupsId} className="shared-duty-groups" aria-busy={loading}>
-      {headings.slice(0, 4).map((heading, index) => <section key={heading} className="shared-duty-group" aria-label={heading}>
-        <header><h3>{heading}</h3><span aria-label={`${grouped[index].length}건`}>{grouped[index].length}</span></header>
-        <TaskList tasks={grouped[index]} actorId={userId} blocked={!!attempt || loading || saving} complete={complete} />
-      </section>)}
-      {[4,5].filter(index => index === 5 || grouped[index].length > 0).map(index => <details key={index}
-        ref={index === 5 ? completedPanel : undefined} className="shared-duty-group shared-duty-extra">
-        <summary>{headings[index]}<span aria-hidden="true">{grouped[index].length}</span></summary>
-        <TaskList tasks={grouped[index]} actorId={userId} blocked={!!attempt || loading || saving} complete={complete} />
-      </details>)}
-    </div>}
+    <div id={groupsId} className="shared-duty-content" aria-busy={loading}>
+      {snapshot && <div hidden={display !== "calendar"}>
+        <SharedDutyCalendar tasks={visibleTasks} today={today} actorId={userId} busy={blocked} onComplete={complete} />
+      </div>}
+      {snapshot && display === "list" && <div className="shared-duty-groups">
+        {headings.slice(0, 4).map((heading, index) => <section key={heading} className="shared-duty-group" aria-label={heading}>
+          <header><h3>{heading}</h3><span aria-label={`${grouped[index].length}건`}>{grouped[index].length}</span></header>
+          <TaskList tasks={grouped[index]} actorId={userId} blocked={blocked} complete={complete} />
+        </section>)}
+        {[4,5].filter(index => index === 5 || grouped[index].length > 0).map(index => <details key={index}
+          ref={index === 5 ? completedPanel : undefined} className="shared-duty-group shared-duty-extra">
+          <summary>{headings[index]}<span aria-hidden="true">{grouped[index].length}</span></summary>
+          <TaskList tasks={grouped[index]} actorId={userId} blocked={blocked} complete={complete} />
+        </details>)}
+        {!!teamTasks.length && <details className="shared-duty-group shared-duty-extra">
+          <summary>팀에서 공유한 업무<span aria-hidden="true">{teamTasks.length}</span></summary>
+          <TaskList tasks={teamTasks} actorId={userId} blocked={blocked} complete={complete} />
+        </details>}
+      </div>}
+    </div>
   </section>;
 }

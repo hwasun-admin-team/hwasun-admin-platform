@@ -8,6 +8,7 @@ import type { SharedDutyTemplate } from "./shared-staff-duty";
 import "./common-staff-duty-workspace.css";
 
 type WorkspaceScope = DutyStorageScope & { canManage: boolean };
+const isDraftView = (value: string | null) => value === "plan" || value === "admin";
 
 function boardTemplates(plan: DutyPlan): SharedDutyTemplate[] {
   const domains = new Map(plan.domains.map(domain => [domain.id, domain.title]));
@@ -40,48 +41,69 @@ export class CommonStaffDutyWorkspace {
   get mounted() { return !!this.host?.isConnected; }
   get hasPendingWork() { return this.pending || this.duties.hasPendingWork; }
   view() {
-    const requested = new URLSearchParams(window.location.search).get("dutyView");
-    const open = requested === "plan" || requested === "admin" && this.scope?.canManage;
     return `<section id="common-staff-duty-workspace" aria-label="공통업무 통합 업무분장">
       <p class="common-duty-notice" data-common-duty-notice role="status" hidden></p>
       <div class="common-duty-shared"><p role="status">계정·기관을 확인하고 있습니다.</p></div>
-      <details class="common-duty-board" data-common-duty-draft${open ? " open" : ""}>
-        <summary>업무분장표</summary>
-        ${this.duties.view()}
-      </details>
     </section>`;
   }
   connect(scope: WorkspaceScope) {
     const sameActor = this.scope?.userId === scope.userId && this.scope.projectId === scope.projectId;
+    if (!scope.canManage) this.clearDraftAddress();
     if (sameActor && !this.suspended && this.scope?.canManage === scope.canManage) return;
+    const lostManagement = sameActor && this.scope?.canManage && !scope.canManage;
     if (!sameActor) this.clearPrivate();
     this.scope = { ...scope };
     this.suspended = false;
-    this.duties.setRolePreview(scope.canManage);
-    this.duties.setScope(scope);
+    if (scope.canManage) this.duties.setScope(scope);
+    if (lostManagement) this.clearDraft();
+    this.syncDraft();
     this.mountShared();
   }
   mount(host: HTMLElement) {
     if (!this.scope || this.suspended || this.host === host) return;
     this.host = host;
-    const draft = host.querySelector<HTMLDetailsElement>("[data-common-duty-draft]");
-    if (draft) {
-      draft.ontoggle = () => {
-        if (this.host !== host || !host.isConnected || this.suspended) return;
-        if (draft.open) this.mountDraft();
-        const url = new URL(window.location.href);
-        const requested = url.searchParams.get("dutyView");
-        if (draft.open && requested !== "plan") url.searchParams.set("dutyView", "plan");
-        else if (!draft.open && (requested === "plan" || requested === "admin")) url.searchParams.delete("dutyView");
-        else return;
-        window.history.replaceState(window.history.state, "", url);
-      };
-      if (draft.open) this.mountDraft();
-    }
+    this.syncDraft();
     this.mountShared();
   }
+  private clearDraftAddress() {
+    const url = new URL(window.location.href);
+    const linked = isDraftView(url.searchParams.get("dutyView"));
+    if (!linked && !url.searchParams.has("dutyRole")) return;
+    if (linked) url.searchParams.delete("dutyView");
+    url.searchParams.delete("dutyRole");
+    window.history.replaceState(window.history.state, "", url);
+  }
+  private syncDraft() {
+    const host = this.host;
+    if (!host) return;
+    const existing = host.querySelector<HTMLDetailsElement>("[data-common-duty-draft]");
+    if (!this.scope?.canManage) { existing?.remove(); return; }
+    if (this.suspended) return;
+    if (existing) {
+      existing.hidden = false;
+      if (existing.open) this.mountDraft();
+      return;
+    }
+    const draft = document.createElement("details");
+    draft.className = "common-duty-board";
+    draft.setAttribute("data-common-duty-draft", "");
+    draft.open = isDraftView(new URLSearchParams(window.location.search).get("dutyView"));
+    draft.innerHTML = `<summary>업무분장표 초안</summary>${this.duties.view()}`;
+    host.append(draft);
+    draft.ontoggle = () => {
+      if (!this.scope?.canManage || this.host !== host || !draft.isConnected || this.suspended) return;
+      if (draft.open) this.mountDraft();
+      const url = new URL(window.location.href);
+      const linked = isDraftView(url.searchParams.get("dutyView"));
+      if (draft.open && !linked) url.searchParams.set("dutyView", "plan");
+      else if (!draft.open && linked) url.searchParams.delete("dutyView");
+      else return;
+      window.history.replaceState(window.history.state, "", url);
+    };
+    if (draft.open) this.mountDraft();
+  }
   private mountDraft() {
-    if (this.suspended || this.duties.mounted) return;
+    if (!this.scope?.canManage || this.suspended || this.duties.mounted) return;
     const host = this.host?.querySelector<HTMLElement>("#staff-duty-workspace");
     if (host) this.duties.mount(host);
   }
@@ -133,12 +155,19 @@ export class CommonStaffDutyWorkspace {
       notice.textContent = "계정·기관 접근을 다시 확인하고 있습니다.";
       notice.hidden = false;
     }
-    this.duties.suspend();
+    if (this.scope.canManage) {
+      this.duties.suspend();
+      const draft = this.host?.querySelector<HTMLDetailsElement>("[data-common-duty-draft]");
+      if (draft) draft.hidden = true;
+    }
+  }
+  private clearDraft() {
+    this.duties.unmount();
+    this.duties.clearPrivate();
   }
   clearPrivate() {
     this.resetShared();
-    this.duties.unmount();
-    this.duties.clearPrivate();
+    this.clearDraft();
     this.host?.replaceChildren();
     this.host = null;
     this.scope = null;
@@ -153,7 +182,7 @@ export class CommonStaffDutyWorkspace {
       }
       return false;
     }
-    if (!this.duties.leave()) return false;
+    if (this.scope?.canManage && !this.duties.leave()) return false;
     this.clearPrivate();
     return true;
   }
