@@ -51,6 +51,30 @@ it("keeps independent identities, institutions, and edited commands from reusing
   expect(new Set(reservations.map(({ id }) => id)).size).toBe(reservations.length);
 });
 
+it("retains a retry only for the same category and ordered checklist", async () => {
+  const values = useSession();
+  const structure = {
+    section: "교육운영", workType: "primary",
+    checklist: [{ title: "자료 준비", workType: "primary" }, { title: "장비 확인", workType: "secondary" }],
+  } as const;
+  const structured = { ...create, structure: { ...structure, checklist: [...structure.checklist] } };
+  const original = await reserveSharedDutyRequest(scope, structured);
+  useSession(values);
+  const same = await reserveSharedDutyRequest(scope, {
+    ...structured, structure: { ...structured.structure, checklist: structured.structure.checklist.map(child => ({ ...child })) },
+  });
+  expect(same.id).toBe(original.id);
+  const alternatives: SharedDutyCommand[] = [
+    create,
+    { ...create, structure: { ...structured.structure, section: "시설·안전" } },
+    { ...create, structure: { ...structured.structure, workType: "secondary" } },
+    { ...create, structure: { ...structured.structure, checklist: [...structure.checklist].reverse() } },
+    { ...create, structure: { ...structured.structure, checklist: [{ ...structure.checklist[0], workType: null }, structure.checklist[1]] } },
+  ];
+  const changed = await Promise.all(alternatives.map(command => reserveSharedDutyRequest(scope, command)));
+  expect(new Set([original.id, ...changed.map(({ id }) => id)]).size).toBe(1 + changed.length);
+});
+
 it("can still reserve an in-page request when saved state is malformed or storage is blocked", async () => {
   const values = useSession();
   const before = await reserveSharedDutyRequest(scope, create);
