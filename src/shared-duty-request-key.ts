@@ -1,0 +1,34 @@
+import { opsUUID } from "./operations-model";
+import type { SharedDutyCommand, SharedDutyScope } from "./shared-staff-duty-api";
+
+type Reservation = { id: string; release: () => void };
+
+/** Keep the request number across reloads without saving any of the entered fields. */
+export async function reserveSharedDutyRequest(
+  scope: SharedDutyScope, command: SharedDutyCommand,
+): Promise<Reservation> {
+  const fresh = crypto.randomUUID();
+  try {
+    const fields = command.op === "create"
+      ? [command.op, command.title, command.assigneeId, command.dueOn, command.visibility]
+      : [command.op, command.id];
+    const bytes = new TextEncoder().encode(JSON.stringify([scope.projectId, scope.userId, fields]));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    const key = "hwasun.shared-duty-request.v1." + fingerprint;
+    const storage = window.sessionStorage;
+    const pending = storage.getItem(key);
+    const id = opsUUID(pending) ? pending : fresh;
+    if (id !== pending) storage.setItem(key, id);
+    return {
+      id,
+      release: () => {
+        try {
+          if (storage.getItem(key) === id) storage.removeItem(key);
+        } catch { /* The confirmed request remains safe to replay. */ }
+      },
+    };
+  } catch {
+    return { id: fresh, release: () => {} };
+  }
+}
