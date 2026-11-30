@@ -12,6 +12,7 @@ export class InventoryQrCameraError extends Error {
 }
 
 type DecodedFrame = string | { text: string; kind: InventoryLabelKind } | null;
+const heldCodeNoticeDelayMs = 1500;
 
 /** A frame decoder receives local pixels only. It never owns the camera or uploads them. */
 export interface InventoryQrFrameDecoder {
@@ -41,6 +42,12 @@ type Session = {
   refocus: (() => void) | null;
   frameTarget?: () => string | null;
   lastCode: string;
+  onRepeatedCode?: (value: string) => void;
+  heldRepeat: {
+    deliveredTarget: string;
+    candidate: { target: string; since: number } | null;
+    reportedTargets: Set<string>;
+  } | null;
   onStatus?: (status: InventoryQrCameraStatus) => void;
   cancelled: Promise<null>;
   cancel(): void;
@@ -143,15 +150,20 @@ export class InventoryQrCamera {
     video: HTMLVideoElement,
     onDecoded: Session["onDecoded"],
     onStatus?: Session["onStatus"],
-    { continuous = false, productCodes = false, highDetail = false, frameTarget }: {
+    { continuous = false, productCodes = false, highDetail = false, frameTarget, onRepeatedCode, discardedCode }: {
       continuous?: boolean; productCodes?: boolean; highDetail?: boolean; frameTarget?: () => string | null;
+      onRepeatedCode?: (value: string) => void; discardedCode?: string;
     } = {},
   ): Promise<void> {
     this.stop();
     if (this.disposed) throw new InventoryQrCameraError("disposed", "닫힌 카메라입니다. 스캔 화면을 다시 열어 주세요.");
     let cancel!: () => void;
     const cancelled = new Promise<null>(resolve => { cancel = () => resolve(null); });
-    const session: Session = { video, onDecoded, onStatus, continuous, productCodes, highDetail, refocus: null, frameTarget, lastCode: "", cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], missedFrames: 0 };
+    const session: Session = {
+      video, onDecoded, onStatus, continuous, productCodes, highDetail, refocus: null, frameTarget, onRepeatedCode,
+      lastCode: continuous ? discardedCode?.trim() ?? "" : "", heldRepeat: null,
+      cancelled, cancel, stream: null, decoder: null, canvas: null, context: null, timer: null, startupTimer: null, cleanup: [], missedFrames: 0,
+    };
     this.session = session;
     this.notify(session, { phase: "starting", message: "카메라 권한과 연결을 확인합니다." });
     try {
@@ -304,14 +316,27 @@ export class InventoryQrCamera {
           session.missedFrames = 0;
           if (code !== session.lastCode) {
             session.lastCode = code;
+            session.heldRepeat = null;
             // A frame captured before a skip, or while the desk is paused,
             // still latches the visible code so it cannot affect the next book.
-            if (target !== null && target === session.frameTarget?.()) await session.onDecoded(...scanned);
+            if (target !== null && target === session.frameTarget?.()) {
+              if (target && session.onRepeatedCode) {
+                session.heldRepeat = { deliveredTarget: target, candidate: null, reportedTargets: new Set() };
+              }
+              await session.onDecoded(...scanned);
+            }
+          } else {
+            this.reportHeldCode(session, target);
           }
         } else {
           // Re-arm a held label only after a full cycle of missed views. A
           // different label can be accepted on the immediately following frame.
-          if (rotate) session.lastCode = "";
+          if (rotate) {
+            session.lastCode = "";
+            session.heldRepeat = null;
+          } else if (session.heldRepeat?.candidate && target !== session.heldRepeat.candidate.target) {
+            session.heldRepeat.candidate = null;
+          }
           session.missedFrames = rotate ? 0 : session.missedFrames + 1;
           if (rotate && target !== null) session.refocus?.();
         }
@@ -324,5 +349,24 @@ export class InventoryQrCamera {
     } catch {
       if (this.current(session)) this.fail(session, new InventoryQrCameraError("decode", "QR·바코드 화면을 읽지 못했습니다. 카메라를 다시 열거나 QR·바코드 내용을 직접 입력해 주세요."));
     }
+  }
+
+  private reportHeldCode(session: Session, target: string | null | undefined): void {
+    const repeat = session.heldRepeat;
+    if (!repeat) return;
+    if (!target || target === repeat.deliveredTarget || target !== session.frameTarget?.()) {
+      repeat.candidate = null;
+      return;
+    }
+    if (repeat.reportedTargets.has(target)) return;
+    if (repeat.candidate?.target !== target) {
+      repeat.candidate = { target, since: Date.now() };
+      return;
+    }
+    if (Date.now() - repeat.candidate.since < heldCodeNoticeDelayMs) return;
+    repeat.reportedTargets.add(target);
+    // A newer book may carry the same printed code. Only the operator can
+    // decide whether this is a second copy or the last label still in view.
+    session.onRepeatedCode?.(session.lastCode);
   }
 }

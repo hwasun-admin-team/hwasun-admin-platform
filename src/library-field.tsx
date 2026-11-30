@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { InventoryQrCamera, type InventoryQrCameraStatus } from "./inventory-qr-camera";
 import { opsUUID } from "./operations-model";
 import "./library-field.css";
@@ -48,6 +48,8 @@ async function printBookLabels(projectId: string, books: readonly LabelBook[], s
     ({ serial, title, author, publisher, classificationCode, payload: encodeLibraryQR(projectId, id) })), { signal });
 }
 
+export type LibraryScannerHandle = { restartForRescan(discardedCode: string): void };
+
 type ScannerProps = {
   label?: string;
   cameraLabel?: string;
@@ -55,18 +57,23 @@ type ScannerProps = {
   continuous?: boolean;
   paused?: boolean;
   targetKey?: string;
+  controllerRef?: Ref<LibraryScannerHandle>;
+  onRepeatedCameraCode?: (value: string) => void;
   onScan: (value: string) => void | Promise<void>;
 };
 
-export function LibraryScanner({ label = "바코드", cameraLabel = "카메라로 스캔", disabled = false, continuous = false, paused = false, targetKey, onScan }: ScannerProps) {
+export function LibraryScanner({
+  label = "바코드", cameraLabel = "카메라로 스캔", disabled = false, continuous = false, paused = false, targetKey,
+  controllerRef, onRepeatedCameraCode, onScan,
+}: ScannerProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const camera = useRef<InventoryQrCamera | null>(null);
   const mounted = useRef(false);
   const pending = useRef(false);
-  const latest = useRef({ onScan, disabled, paused, targetKey });
-  useLayoutEffect(() => { latest.current = { onScan, disabled, paused, targetKey }; });
+  const latest = useRef({ onScan, onRepeatedCameraCode, disabled, paused, targetKey });
+  useLayoutEffect(() => { latest.current = { onScan, onRepeatedCameraCode, disabled, paused, targetKey }; });
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -134,12 +141,14 @@ export function LibraryScanner({ label = "바코드", cameraLabel = "카메라�
       if (mounted.current) setBusy(false);
     }
   }
-  async function start() {
-    if (!camera.current || !video.current || latest.current.disabled || latest.current.paused || pending.current) return;
+  async function start(discardedCode?: string) {
+    if (!camera.current || !video.current || latest.current.disabled || (latest.current.paused && discardedCode === undefined) || pending.current) return;
     setError("");
     try {
       await camera.current.start(video.current, accept, next => { if (mounted.current) setStatus(next); }, {
-        continuous, productCodes: true, highDetail: true,
+        continuous, productCodes: true, highDetail: true, discardedCode,
+        onRepeatedCode: continuous && latest.current.onRepeatedCameraCode
+          ? value => latest.current.onRepeatedCameraCode?.(value) : undefined,
         frameTarget: continuous ? () => {
           const current = latest.current;
           return current.disabled || current.paused || pending.current ? null : current.targetKey ?? "";
@@ -149,6 +158,16 @@ export function LibraryScanner({ label = "바코드", cameraLabel = "카메라�
       if (mounted.current) setError(reason instanceof Error ? reason.message : "카메라를 다시 연결하거나 스캐너로 입력하세요.");
     }
   }
+
+  useImperativeHandle(controllerRef, () => ({
+    restartForRescan(discardedCode) {
+      setRaw(""); setError("");
+      const phase = camera.current?.status.phase;
+      if (phase === "starting" || phase === "scanning") void start(discardedCode);
+      else setStatus({ phase: "idle", message: "" });
+    },
+  }));
+
   return <div className="lib-field-scanner">
     <div className="lib-field-scanner-tools"><label htmlFor={inputId}>{label}</label>
       <button type="button" disabled={disabled || (!running && blocked)} onClick={() => running ? camera.current?.stop() : void start()}>
