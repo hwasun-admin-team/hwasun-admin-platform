@@ -1,10 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsDate, opsUUID } from "./operations-model";
+import type { DutyWorkType } from "./staff-duty-progress-types";
 
 export type SharedDutyScope = { userId: string; projectId: string };
 export type SharedDutyView = "mine" | "institution";
 export type SharedDutyVisibility = "private" | "team";
 type Assignee = { id: string; name: string; team: string | null };
+
+export type SharedDutyStructure = {
+  section: string;
+  workType: DutyWorkType;
+  checklist: { title: string; workType: DutyWorkType }[];
+};
 
 export type SharedDuty = {
   id: string;
@@ -17,6 +24,7 @@ export type SharedDuty = {
   visibility: SharedDutyVisibility;
   completedByName: string | null;
   completedAt: string | null;
+  structure: SharedDutyStructure | null;
 };
 
 export type SharedDutyList = {
@@ -28,7 +36,8 @@ export type SharedDutyList = {
 };
 
 export type SharedDutyCommand =
-  | { op: "create"; title: string; assigneeId: string; dueOn: string | null; visibility: SharedDutyVisibility }
+  | { op: "create"; title: string; assigneeId: string; dueOn: string | null;
+      visibility: SharedDutyVisibility; structure?: SharedDutyStructure }
   | { op: "complete"; id: string };
 
 export class SharedDutyError extends Error {
@@ -60,6 +69,24 @@ function parseAssignee(input: unknown): Assignee {
   return { id: uuid(a.id), name: string(a.name), team: nullableString(a.team) };
 }
 
+function parseWorkType(input: unknown): DutyWorkType {
+  if (input === null || input === "primary" || input === "secondary") return input;
+  return malformed();
+}
+
+function parseStructure(input: unknown): SharedDutyStructure | null {
+  if (input === undefined || input === null) return null;
+  const snapshot = row(input);
+  if (!Array.isArray(snapshot.checklist) || snapshot.checklist.length > 100) return malformed();
+  return {
+    section: string(snapshot.section), workType: parseWorkType(snapshot.workType),
+    checklist: snapshot.checklist.map(input => {
+      const item = row(input);
+      return { title: string(item.title), workType: parseWorkType(item.workType) };
+    }),
+  };
+}
+
 function parseTask(input: unknown): SharedDuty {
   const task = row(input);
   const visibility = task.visibility;
@@ -70,6 +97,7 @@ function parseTask(input: unknown): SharedDuty {
     assignedByName: string(task.assignedByName), assignedAt: timestamp(task.assignedAt),
     dueOn: task.dueOn === null ? null : civilDate(task.dueOn), visibility,
     completedByName: nullableString(task.completedByName), completedAt: task.completedAt === null ? null : timestamp(task.completedAt),
+    structure: parseStructure(task.structure),
   };
 }
 
@@ -87,6 +115,9 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       }
       if (error.message === "staff_duty_team_unavailable") {
         throw new SharedDutyError("invalid", "현재 담당자의 팀을 확인하지 못했습니다. 담당자를 다시 선택해 주세요.");
+      }
+      if (error.message === "staff_duty_invalid_structure") {
+        throw new SharedDutyError("invalid", "업무분장표의 구분과 세부업무를 확인해 주세요.");
       }
       if (error.code === "42501" || error.code === "28000" || error.code === "PGRST301") {
         throw new SharedDutyError("access", "현재 기관에서 이 업무를 처리할 권한이 없습니다.");

@@ -410,12 +410,12 @@ export function reorderDutyDomain(plan: DutyPlan, domainId: string, beforeId: st
   return { ...next, domains: remaining };
 }
 
-/** Remove a planning category, preserving assigned roles and every task record. */
+/** Remove a planning category only after all of its tasks have been moved. */
 export function removeDutyDomain(plan: DutyPlan, domainId: string): DutyPlan {
   const next = validateDutyPlan(plan);
   if (!next.domains.some(domain => domain.id === domainId)) throw new Error("제거할 업무 구분을 찾지 못했습니다.");
+  if (next.tasks.some(task => task.domainId === domainId)) throw new Error("이 구분의 업무를 다른 구분으로 옮긴 뒤 삭제해 주세요.");
   next.domains = next.domains.filter(domain => domain.id !== domainId);
-  for (const task of next.tasks) if (task.domainId === domainId) task.domainId = null;
   return validateDutyPlan(next);
 }
 
