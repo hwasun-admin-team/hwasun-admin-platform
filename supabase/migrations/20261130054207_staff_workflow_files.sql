@@ -40,6 +40,9 @@ values ('hwasun-staff-workflow','hwasun-staff-workflow',false,20971520,
 
 grant portal_foundation_executor to current_user with inherit false, set true;
 grant create on schema public,portal_private to portal_foundation_executor;
+-- The executor already has SELECT on objects. The commit RPC needs schema
+-- usage to resolve that relation under the reservation-scoped policy.
+grant usage on schema storage to portal_foundation_executor;
 grant trigger on portal_private.staff_workflow_cases to portal_foundation_executor;
 set local role portal_foundation_executor;
 
@@ -205,12 +208,20 @@ revoke trigger on portal_private.staff_workflow_cases from portal_foundation_exe
 revoke create on schema public,portal_private from portal_foundation_executor;
 grant portal_foundation_executor to current_user with inherit false,set false;
 
--- The existing vault INSERT policy is also evaluated on other buckets. Its
--- private actor helper is auth.uid() and has no authenticated EXECUTE grant.
--- Keep the same subject and vault reservation check without granting the helper.
-alter policy instructor_vault_object_insert on storage.objects with check (
-  owner_id=(select auth.uid())::text and portal_private.instructor_vault_storage(bucket_id,name,'insert')
-);
+-- If the optional instructor vault is installed, PostgreSQL can evaluate its
+-- INSERT policy for other buckets too. Use its identical subject check without
+-- requiring authenticated clients to execute the private actor helper.
+do $legacy_vault$
+begin
+  if exists (select from pg_policy where polrelid='storage.objects'::regclass
+             and polname='instructor_vault_object_insert') then
+    alter policy instructor_vault_object_insert on storage.objects with check (
+      bucket_id='hwasun-instructor-vault' and owner_id=(select auth.uid())::text
+      and portal_private.instructor_vault_storage(bucket_id,name,'insert')
+    );
+  end if;
+end;
+$legacy_vault$;
 
 -- The executor can verify object metadata for this caller's own reservations only.
 create policy workflow_object_confirm on storage.objects for select to portal_foundation_executor using (
@@ -218,10 +229,11 @@ create policy workflow_object_confirm on storage.objects for select to portal_fo
     where f.object_path=name and f.uploader=portal_private.foundation_actor())
 );
 create policy workflow_object_read on storage.objects for select to authenticated using (
-  portal_private.staff_workflow_object_allowed(bucket_id,name,false)
+  bucket_id='hwasun-staff-workflow' and portal_private.staff_workflow_object_allowed(bucket_id,name,false)
 );
 create policy workflow_object_insert on storage.objects for insert to authenticated with check (
-  owner_id=(select auth.uid())::text and portal_private.staff_workflow_object_allowed(bucket_id,name,true)
+  bucket_id='hwasun-staff-workflow' and owner_id=(select auth.uid())::text
+  and portal_private.staff_workflow_object_allowed(bucket_id,name,true)
 );
 -- Retain these boundaries when another storage module later adds permissive policies.
 create policy workflow_object_read_guard on storage.objects as restrictive for select to authenticated using (
