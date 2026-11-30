@@ -1,14 +1,16 @@
-.lb-proof { display: grid; gap: 1rem; padding-block: 1.25rem; min-width: 0; }
+.lb-proof { display: grid; gap: 1rem; margin-top: 14px; padding: clamp(.85rem, 3cqi, 1.4rem); min-width: 0;
+  border: 1px solid var(--lb-line); border-radius: 10px; background: var(--lb-paper); }
 .lb-proof-head, .lb-proof-tools, .lb-proof-switch { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem 1rem; }
 .lb-proof-head, .lb-proof-tools { justify-content: space-between; }
-.lb-proof-head h2 { font-size: 1.25rem; }
+.lb-proof-head h2 { font-size: clamp(1.25rem, 2.25cqi, 1.65rem); letter-spacing: -.025em; }
 .lb-proof-head p, .lb-proof-tools p { color: var(--lb-muted); font-size: .9375rem; }
 .lb-proof-head p { margin-top: .25rem; }
-.lb-proof-download { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: .5rem .85rem; border-radius: 8px; background: var(--lb-green); color: white; font-weight: 650; text-decoration: none; }
-.lb-proof-download:focus-visible { outline: 3px solid #27897c; outline-offset: 2px; }
+.lb-proof-download { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: .5rem .85rem; border-radius: 8px; background: var(--lb-wood); color: #fffaf3; font-weight: 650; text-decoration: none; }
+.lb-proof-download:hover { background: var(--lb-wood-dark); color: #fffaf3; }
+.lb-proof-download:focus-visible { outline: 3px solid var(--lb-focus); outline-offset: 2px; }
 .lb-proof-tools [role=group] { display: flex; gap: .3rem; }
-.lb-proof-tools [aria-pressed=true], .lb-proof-switch [aria-pressed=true] { background: var(--lb-pale); border-color: var(--lb-green); color: #155448; box-shadow: inset 0 0 0 1px var(--lb-green); }
+.library-workspace :is(.lb-proof-tools, .lb-proof-switch) [aria-pressed=true] { background: var(--lb-pale); border-color: var(--lb-wood); color: var(--lb-wood-dark); box-shadow: inset 0 0 0 1px var(--lb-wood); }
 .lb-proof-switch { margin-top: 1rem; gap: .4rem; }
-.lb-proof-sheet { position: relative; width: min(100%, 43rem); overflow: hidden; justify-self: center; background: white; box-shadow: 0 0 0 1px #b9c9c5, 0 3px 12px #16352e13; }
+.lb-proof-sheet { position: relative; width: min(100%, 43rem); overflow: hidden; justify-self: center; background: white; box-shadow: 0 0 0 1px var(--lb-line), 0 5px 14px #452b171f; }
 .lb-proof-sheet canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .lb-proof-error { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }

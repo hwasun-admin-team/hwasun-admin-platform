@@ -670,7 +670,7 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
   const right = x + mm(cellWidth - 3.5);
   const logoWidth = mm(32), logoHeight = logoWidth * logo.height / logo.width;
   page.drawImage(logo, { x: x + mm(3.3), y: top - mm(2.1) - logoHeight, width: logoWidth, height: logoHeight });
-  const registration = `등록번호 ${String(label.serial).padStart(4, "0")}`;
+  const registration = `도서 번호 ${String(label.serial).padStart(4, "0")}`;
   const size = 8.1;
   const registrationWidth = renderedTextWidth(registration,font,size);
   textBox(page,font,registration,right-registrationWidth,top-mm(3.4),registrationWidth+2,mm(5),size,size,muted);
@@ -735,7 +735,7 @@ async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdf
     if (preview) textBox(page, font, "도서 QR 라벨 양식 미리보기 · 예시", mm(left), mm(height - 4), mm(160), mm(7), 10, 10, teal);
     for (const [slot, label] of labels.slice(index,index+capacity).entries()) {
       live(options);
-      if (!Number.isSafeInteger(label.serial) || label.serial < 1 || !label.title.trim()) throw new Error("도서 연번과 제목을 확인하세요.");
+      if (!Number.isSafeInteger(label.serial) || label.serial < 1 || !label.title.trim()) throw new Error("도서 번호와 제목을 확인하세요.");
       if (label.classificationCode != null && !validLibraryClassification(label.classificationCode)) throw new Error("도서 분류번호를 확인하세요.");
       const x = mm(left + (slot % columns) * cellWidth);
       const cellTop = mm(height - top - Math.floor(slot / columns) * cellHeight);

@@ -13,7 +13,7 @@ test("an interrupted checkout is reconciled from its own receipt after reloading
     const body = route.request().postDataJSON();
     expect(body).toMatchObject({
       p_project_id: ids.project, p_expected_actor_id: ids.operator,
-      p_command: { op: "loan", id: copyIds[0], borrowerId: borrower.id, bookSelection: "serial" },
+      p_command: { op: "loan", id: copyIds[0], borrowerId: borrower.id, bookSelection: "serial", approverName: "가상 승인자" },
     });
     writes++;
     requestId = body.p_request_id;
@@ -35,15 +35,16 @@ test("an interrupted checkout is reconciled from its own receipt after reloading
 
   await loginAccessActor(page, "operator");
   await page.goto("/?view=operations-library");
-  const desk = page.getByRole("button", { name: "대출·반납", exact: true });
+  const desk = page.getByRole("button", { name: "대여·반납", exact: true });
   await desk.click();
-  const field = page.getByRole("textbox", { name: "소장번호로 찾기" });
-  const search = page.getByRole("button", { name: "소장번호 조회" });
+  const field = page.getByRole("textbox", { name: "도서 번호로 찾기" });
+  const search = page.getByRole("button", { name: "도서 번호 조회" });
   await field.fill("1");
   await search.click();
   await expect(page.getByRole("heading", { name: bookTitle })).toBeVisible();
   await page.getByRole("radio", { name: new RegExp(borrower.name) }).check();
-  await page.getByRole("button", { name: "대출 확정", exact: true }).click();
+  await page.getByLabel("승인자 이름", { exact: true }).fill("가상 승인자");
+  await page.getByRole("button", { name: "대여 확정", exact: true }).click();
   const check = page.getByRole("button", { name: "이전 요청 결과 조회" });
   await expect(check).toBeVisible();
   await expect(page.locator(".lib-circ-success")).toHaveCount(0);
@@ -63,8 +64,8 @@ test("an interrupted checkout is reconciled from its own receipt after reloading
   await expect(page.getByRole("button", { name: "반납 확정", exact: true })).toBeDisabled();
   expect(writes).toBe(1);
   await check.click();
-  await expect(page.getByText("이전 대출 요청이 공동 원장에 저장됐습니다.", { exact: true })).toBeVisible();
-  await expect(page.locator(".lib-circ-success")).toContainText("소장번호 1");
+  await expect(page.getByText("이전 대여 요청이 공동 원장에 저장됐습니다.", { exact: true })).toBeVisible();
+  await expect(page.locator(".lib-circ-success")).toContainText("도서 번호 1");
   await expect(check).toHaveCount(0);
   expect(await markers()).toEqual([]);
   expect(reads).toBe(1);

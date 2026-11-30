@@ -1,0 +1,64 @@
+.lib-rental-receipt { display: none; }
+
+@page library-rental-receipt { size: A4 portrait; margin: 12mm; }
+
+@media print {
+  body:has(> .lib-rental-receipt) { margin: 0; padding: 0; }
+  body:has(> .lib-rental-receipt) > :not(.lib-rental-receipt) { display: none !important; }
+  body:has(> .lib-rental-receipt) dialog::backdrop { background: transparent; }
+
+  body > .lib-rental-receipt {
+    display: grid !important;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    position: relative;
+    page: library-rental-receipt;
+    height: 272mm;
+    margin: 0;
+    background: white;
+    color: #141414;
+    font: 10pt/1.3 "Noto Sans CJK KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    break-inside: avoid;
+  }
+
+  .lib-rental-receipt-copy { padding: 9mm 7mm 4mm; }
+  .lib-rental-receipt-copy header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4mm;
+    border-bottom: 0.3mm solid #333;
+    padding-bottom: 2.5mm;
+  }
+  .lib-rental-receipt-copy header img { width: 54mm; height: auto; }
+  .lib-rental-receipt-holder { font-size: 10pt; font-weight: 700; }
+  .lib-rental-receipt-copy h1 { margin: 5mm 0 3mm; color: inherit; font-size: 17pt; line-height: 1.25; }
+  .lib-rental-receipt-copy dl {
+    display: grid;
+    grid-template-columns: 29mm minmax(0, 1fr);
+    margin: 0;
+    border-top: 0.25mm solid #777;
+  }
+  .lib-rental-receipt-copy dt, .lib-rental-receipt-copy dd {
+    margin: 0;
+    padding: 1.35mm 2mm;
+    border-bottom: 0.25mm solid #777;
+  }
+  .lib-rental-receipt-copy dt { font-weight: 700; }
+  .lib-rental-receipt-copy dd { overflow-wrap: anywhere; }
+  .lib-rental-receipt-copy time { font-variant-numeric: tabular-nums; }
+  .lib-rental-receipt-cut {
+    position: absolute;
+    inset: calc(50% + 0.5mm) 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 3mm;
+    transform: translateY(-50%);
+    color: #3f3f3f;
+    font-size: 8pt;
+  }
+  .lib-rental-receipt-cut::before, .lib-rental-receipt-cut::after {
+    flex: 1;
+    border-top: 0.3mm dashed currentColor;
+    content: "";
+  }
+}

@@ -48,7 +48,7 @@ beforeAll(async () => {
     "library_catalog_reference", "library_catalog_qr_inspection", "library_loan_book_selection", "library_book_classification",
     "library_edit_barcode",
     "library_copy_workflow", "library_shelf_audit", "library_copy_number_review", "library_circulation_lookup",
-    "library_copy_recheck",
+    "library_copy_recheck", "library_shelf_audit_continuity", "library_rental_terms",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -214,7 +214,7 @@ it("stores direct and QR selections on normal loan history without widening loan
     "select public.portal_library_command_v1($1,$2,$3,$4) result", [source, actor, request, JSON.stringify(op)]);
   const detail = () => asActor<{ history: { bookSelection: string | null; returnedAt: string | null }[] }>(owner,
     "select public.portal_library_read_v1($1,$2,$3) result", [source, owner, JSON.stringify({ kind: "book", id: copy.id })]);
-  const loan = { op: "loan", id: copy.id, revision: copy.revision, borrowerId: borrower };
+  const loan = { op: "loan", id: copy.id, revision: copy.revision, borrowerId: borrower, approverName: "Synthetic approver" };
   await expect(command({ ...loan, bookSelection: "ledger" }, randomUUID(), peer)).rejects.toMatchObject({ code: "42501" });
   await expect(command({ ...loan, bookSelection: "other" })).rejects.toMatchObject({ code: "22023" });
   const request = randomUUID();
@@ -326,7 +326,7 @@ it("keeps physical copies separate across ISBN reuse, serial circulation and aud
   const artifact = process.env.HWASUN_LIBRARY_PILOT_PDF;
   if (artifact) writeFileSync(artifact,file);
 
-  const loan = { op:"loan", id:first, revision:2, borrowerId:borrower, bookSelection:"serial" };
+  const loan = { op:"loan", id:first, revision:2, borrowerId:borrower, bookSelection:"serial", approverName:"Synthetic approver" };
   const request = randomUUID();
   await expect(command(loan,randomUUID(),reader)).rejects.toMatchObject({ code:"42501" });
   expect(await command(loan,request)).toEqual({id:first});
@@ -378,7 +378,7 @@ it("returns one of two same-title books while leaving the other loan active", as
   const loanedCopies = [];
   for (const suffix of ["A","B"]) {
     const { id } = await command({op:"create",title:"Synthetic same-title loan",barcode:"COPY-"+suffix,allowShared:false});
-    await command({op:"loan",id,revision:1,borrowerId:borrower,bookSelection:"qr"});
+    await command({op:"loan",id,revision:1,borrowerId:borrower,bookSelection:"qr",approverName:"Synthetic approver"});
     loanedCopies.push(id);
   }
   const returned = {op:"return",id:loanedCopies[0],revision:2,bookSelection:"serial"};
@@ -420,7 +420,7 @@ it("rechecks ambiguous circulation without exposing another operator's receipt",
   expect(await lookup(loanId)).toEqual(receipt(loanId,null,null));
   const { id } = await command({op:"create",title:"Receipt fixture",barcode:"RECEIPT-FIXTURE",allowShared:false},createId);
   expect(await lookup(createId)).toEqual(receipt(createId,null,null));
-  await command({op:"loan",id,revision:1,borrowerId:borrower,bookSelection:"serial"},loanId);
+  await command({op:"loan",id,revision:1,borrowerId:borrower,bookSelection:"serial",approverName:"Synthetic approver"},loanId);
   expect(await lookup(loanId)).toEqual(receipt(loanId,id,"loan"));
   expect(await lookup(loanId,colleague)).toEqual(receipt(loanId,null,null,colleague));
   await expect(lookup(loanId,colleague,staff)).rejects.toMatchObject({code:"42501"});
@@ -437,6 +437,76 @@ it("rechecks ambiguous circulation without exposing another operator's receipt",
   expect(await lookup(loanId)).toEqual(receipt(loanId,id,"loan"));
   await db.query("update public.portal_access_accounts set status='revoked' where project_id=$1 and user_id=$2",[source,staff]);
   await expect(lookup(returnId)).rejects.toMatchObject({code:"42501"});
+});
+
+it("records manual approvals and one seven-day rental extension in Seoul calendar dates", async () => {
+  const staff = randomUUID(), reader = randomUUID(), token = randomUUID();
+  await db.query(`insert into auth.users(id,email,email_confirmed_at) values
+    ($1,'rental-staff@fixture.invalid',now()),($2,'rental-reader@fixture.invalid',now())`, [staff, reader]);
+  await db.query(`insert into public.portal_access_accounts(project_id,user_id,name,kind,status,permissions,revision,updated_by)
+    select $1,actor,display_name,'staff','active',
+      jsonb_set(jsonb_set(portal_private.access_none(),'{inventory}',
+        jsonb_build_object('read',true,'write',actor=$2,'delete',false)),'{learners,read}',to_jsonb(actor=$2)),1,$2
+    from (values ($2::uuid,'Synthetic rental clerk'),($3::uuid,'Synthetic inventory reader')) a(actor,display_name)`,
+    [source, staff, reader]);
+  await db.query(`update public.portal_operations_records set data=data||'{"status":"active"}'::jsonb
+    where project_id=$1 and entity='learner' and id=$2`, [source, borrower]);
+  await db.query(`insert into public.portal_inventory_recipient_qr(project_id,learner_id,token,revision,active,updated_by)
+    values ($1,$2,$3,1,true,$4)`, [source, borrower, token, staff]);
+
+  const command = (op: object, request = randomUUID(), actor = staff) => asActor<{ id: string }>(actor,
+    "select public.portal_library_command_v1($1,$2,$3,$4) result", [source, actor, request, JSON.stringify(op)]);
+  type History = { id: string; loanedAt: string; dueDate: string; returnedAt: string | null; rentalKind: string | null;
+    approverName: string | null; extendedAt: string | null; extendedByName: string | null };
+  const detail = (id: string, actor = staff) => asActor<{ book: { revision: number }; history: History[] }>(actor,
+    "select public.portal_library_read_v1($1,$2,$3) result", [source, actor, JSON.stringify({ kind: "book", id })]);
+  const create = async (label: string) => (await command({ op: "create", title: `Synthetic rental ${label}`,
+    barcode: `RENTAL-FIXTURE-${label}`, allowShared: false })).id;
+  const manual = await create("MANUAL"), qr = await create("QR"), legacy = await create("LEGACY");
+  const manualLoan = { op: "loan", id: manual, revision: 1, borrowerId: borrower, bookSelection: "qr" };
+  await expect(command(manualLoan)).rejects.toMatchObject({ message: "library_manual_approver_required" });
+  await expect(command({ ...manualLoan, approverName: "   " })).rejects.toMatchObject({ code: "22023" });
+  await expect(command({ op: "loan", id: manual, revision: 1, recipientToken: token, bookSelection: "ledger" }))
+    .rejects.toMatchObject({ message: "library_manual_approver_required" });
+  expect((await detail(manual)).history).toEqual([]);
+  const rental = { ...manualLoan, approverName: "  Synthetic approving clerk  " }, loanRequest = randomUUID();
+  expect(await command(rental, loanRequest)).toEqual({ id: manual });
+  expect(await command(rental, loanRequest)).toEqual({ id: manual });
+  const { history: [entry] } = await detail(manual);
+  const seoulDue = (date: string, days: number) =>
+    new Date(Date.parse(date) + (9 + days * 24) * 3_600_000).toISOString().slice(0, 10);
+  expect(entry).toMatchObject({ rentalKind: "manual", approverName: "Synthetic approving clerk",
+    dueDate: seoulDue(entry.loanedAt, 7), extendedAt: null, extendedByName: null });
+
+  await command({ op: "loan", id: qr, revision: 1, recipientToken: token, bookSelection: "qr" });
+  const { history: [qrEntry] } = await detail(qr);
+  expect(qrEntry).toMatchObject({ rentalKind: "qr", approverName: null, dueDate: seoulDue(qrEntry.loanedAt, 7) });
+  await db.query(`insert into portal_private.library_loans(project_id,book_id,borrower_id,loaned_at)
+    values ($1,$2,$3,'2026-11-29T15:05:00Z')`, [source, legacy, borrower]);
+  expect((await detail(legacy)).history).toMatchObject([{ rentalKind: null, approverName: null, dueDate: "2026-12-07" }]);
+
+  const renewRequest = randomUUID(), renewal = { op: "renew", id: manual, revision: 2, loanId: entry.id };
+  await expect(command(renewal, randomUUID(), reader)).rejects.toMatchObject({ code: "42501" });
+  await expect(command({ ...renewal, loanId: qrEntry.id })).rejects.toMatchObject({ message: "library_renew_target_changed" });
+  expect(await command(renewal, renewRequest)).toEqual({ id: manual });
+  expect(await command(renewal, renewRequest)).toEqual({ id: manual });
+  expect(await asActor(staff, "select public.portal_library_circulation_lookup_v1($1,$2,$3) result",
+    [source, staff, renewRequest])).toMatchObject({ id: manual, operation: "renew" });
+  const renewed = await detail(manual);
+  expect(renewed.book.revision).toBe(3);
+  expect(renewed.history).toMatchObject([{ ...entry, dueDate: seoulDue(entry.loanedAt, 14),
+    extendedAt: expect.any(String), extendedByName: "Synthetic rental clerk" }]);
+  const { rows: [actors] } = await db.query(
+    "select loaned_by, extended_by from portal_private.library_loans where project_id=$1 and id=$2", [source, entry.id]);
+  expect(actors).toEqual({ loaned_by: staff, extended_by: staff });
+  expect((await detail(manual, reader)).history).toMatchObject([{ approverName: null, extendedByName: null }]);
+  await expect(command({ ...renewal, revision: 3 })).rejects.toMatchObject({ message: "library_loan_already_extended" });
+  expect(await detail(manual)).toEqual(renewed);
+  expect((await detail(qr)).history).toEqual([qrEntry]);
+
+  await command({ op: "return", id: manual, revision: 3, bookSelection: "serial" });
+  expect((await detail(manual)).history).toMatchObject([{ ...renewed.history[0], returnedAt: expect.any(String), returnSelection: "serial" }]);
+  await expect(command({ ...renewal, revision: 4 })).rejects.toMatchObject({ message: "library_renew_target_changed" });
 });
 
 it("restores a separate immutable shelf audit, distinguishing two copies, mismatch, and absence", async () => {
@@ -470,7 +540,11 @@ it("restores a separate immutable shelf audit, distinguishing two copies, mismat
   expect(await call("scan", audit, second, "Shelf A")).toEqual(mismatch);
   await expect(call("scan", audit, unrelatedBook, "Shelf B")).rejects.toMatchObject({ code: "P0002" });
 
-  const finished = await call<{ startedAt: string; closedAt: string; copies: unknown[] }>("finish", audit);
+  await expect(call("finish", audit)).rejects.toThrow();
+  // Reproduce a historical v1 closure so its evidence and backup stay readable after upgrade.
+  await db.query(`update portal_private.library_shelf_audits set closed_at=clock_timestamp(),closed_by=$3
+    where project_id=$1 and id=$2`, [sandbox, audit, tester]);
+  const finished = await call<{ startedAt: string; closedAt: string; copies: unknown[] }>("detail", audit);
   expect(finished.closedAt).toBeTruthy();
   expect(finished.copies).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: neverScanned, status: "unverified", observed: null }),
@@ -616,3 +690,119 @@ it("saves a rescanned barcode with edits without resetting the copy's verificati
   expect(await getCopy(other)).toMatchObject({ barcode: command.barcode, revision: 1 });
   await expect(edit({ allowShared: true })).rejects.toMatchObject({ message: "library_revision_conflict" });
 });
+
+it("continues a shelf audit across staff, preserving its observations and requiring operator approval", async () => {
+  const project = randomUUID(), audit = randomUUID();
+  const first = randomUUID(), second = randomUUID(), manager = randomUUID();
+  const copy = randomUUID(), otherCopy = randomUUID(), unseen = randomUUID();
+  await db.transaction(async tx => {
+    await tx.query("insert into public.portal_projects(id,name) values ($1,'Synthetic shelf institution')", [project]);
+    await tx.query(`insert into auth.users(id,email,email_confirmed_at) values
+      ($1,'audit-first@fixture.invalid',now()),($2,'audit-second@fixture.invalid',now()),($3,'audit-manager@fixture.invalid',now())`,
+      [first, second, manager]);
+    await tx.query(`insert into public.portal_access_institutions(project_id,code,label,enabled,revision,updated_by)
+      values ($1,'shelf-audit','Shelf audit institution',true,1,$2)`, [project, manager]);
+    await tx.query(`insert into public.portal_access_accounts(project_id,user_id,name,kind,status,permissions,revision,updated_by)
+      select $1,actor,display_name,'staff','active',
+        jsonb_set(portal_private.access_none(),'{inventory}','{"read":true,"write":true,"delete":false}'),1,$4
+      from (values ($2::uuid,'First inspector'),($3::uuid,'Second inspector')) a(actor,display_name)`,
+      [project, first, second, manager]);
+    await tx.query(`insert into public.portal_operator_records(project_id,user_id,name,status,revision,updated_by)
+      values ($1,$2,'audit-manager@fixture.invalid','active',1,$2)`, [project, manager]);
+    await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [manager]);
+    await tx.query("insert into public.portal_memberships(project_id,user_id,role) values ($1,$2,'coordinator')", [project, manager]);
+    await tx.query(`insert into public.portal_hr_profiles(project_id,user_id,data) values ($1,$2,'{"name":"Shelf manager"}')`,
+      [project, manager]);
+    await tx.query(`insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by)
+      values ($1,$2,true,$2)`, [project, manager]);
+    await tx.query(`insert into portal_private.library_books(project_id,id,serial,title,storage_location,note,barcode,verified_at)
+      values ($1,$2,1,'Snapshot title','Shelf A','Original catalog note',null,null),
+             ($1,$3,2,'Same ISBN, another copy','Shelf A','','SHARED-SHELF-ISBN',now()),
+             ($1,$4,3,'Unvisited copy','Shelf B','',null,null)`, [project, copy, otherCopy, unseen]);
+  });
+
+  const call = (actor: string, action: string, book: string | null = null, location: string | null = null, payload: object = {}) =>
+    asActor(actor, "select public.portal_library_shelf_audit_v2($1,$2,$3,$4,$5,$6,$7::jsonb) result",
+      [project, actor, action, action === "list" ? null : audit, book, location, JSON.stringify(payload)]);
+  const legacy = (action: string, book: string | null = null, location: string | null = null) => asActor(first,
+    "select public.portal_library_shelf_audit_v1($1,$2,$3,$4,$5,$6) result", [project, first, action, audit, book, location]);
+  const live = async (book: string) => (await db.query(`select title,storage_location,note,barcode,revision,copy_condition,
+    verified_at is not null as verified from portal_private.library_books where project_id=$1 and id=$2`, [project, book])).rows[0];
+
+  const started = await call(first, "start");
+  expect(started).toMatchObject({ id: audit, startedByName: "First inspector", canApprove: false, closedAt: null,
+    pausedAt: null, submittedAt: null, approvedAt: null, copies: expect.arrayContaining([
+      expect.objectContaining({ id: copy, title: "Snapshot title", expected: "Shelf A", status: "unverified" }),
+    ]) });
+  expect(await call(first, "start")).toEqual(started);
+  await expect(legacy("finish")).rejects.toThrow();
+  await expect(call(manager, "approve")).rejects.toThrow();
+  await expect(call(tester, "detail")).rejects.toMatchObject({ code: "42501" });
+  await expect(asActor(first, "select public.portal_library_shelf_audit_v2($1,$2,'detail',$3) result",
+    [project, manager, audit])).rejects.toMatchObject({ code: "42501" });
+
+  const scan = { requestId: randomUUID(), barcode: "SHARED-SHELF-ISBN", allowShared: false };
+  await expect(call(first, "scan", copy, "Shelf A", scan)).rejects.toMatchObject({ message: "library_shared_barcode" });
+  expect(await live(copy)).toMatchObject({ barcode: null, verified: false, revision: 1 });
+  await expect(call(first, "scan", otherCopy, "Shelf A", { ...scan, barcode: "WRONG-LABEL" }))
+    .rejects.toMatchObject({ code: "23514", message: "library_shelf_barcode_mismatch" });
+  const confirmed = await call(first, "scan", copy, "Shelf A", { ...scan, allowShared: true });
+  expect(confirmed).toMatchObject({ id: copy, serial: 1, observed: "Shelf A", observedByName: "First inspector", status: "confirmed" });
+  expect(await call(first, "scan", copy, "Shelf A", { ...scan, allowShared: true })).toEqual(confirmed);
+  expect(await live(copy)).toMatchObject({ barcode: scan.barcode, verified: true, revision: 2 });
+  expect(await live(otherCopy)).toMatchObject({ barcode: scan.barcode, revision: 1 });
+
+  const note = { requestId: randomUUID(), note: "Binding needs inspection" };
+  await call(first, "edit", copy, null, note);
+  await call(first, "edit", copy, null, note);
+  await expect(call(first, "edit", copy, null, { ...note, note: "Conflicting replay" })).rejects.toMatchObject({ code: "40001" });
+  const paused = await call(first, "pause", null, "Last cart");
+  expect(paused).toMatchObject({ pausedAt: expect.any(String), lastLocation: "Last cart", closedAt: null });
+  expect(await call(second, "list")).toMatchObject({ sessions: expect.arrayContaining([
+    expect.objectContaining({ id: audit, lastLocation: "Last cart", pausedAt: expect.any(String) }),
+  ]) });
+  await expect(call(second, "scan", unseen, "Shelf B")).rejects.toThrow();
+  await expect(call(second, "edit", copy, null, { ...note, requestId: randomUUID() })).rejects.toThrow();
+  await expect(legacy("scan", unseen, "Shelf B")).rejects.toThrow();
+  await expect(legacy("finish")).rejects.toThrow();
+  const resumed = await call(second, "resume");
+  expect(resumed).toMatchObject({ id: audit, pausedAt: null, copies: expect.arrayContaining([
+    expect.objectContaining({ id: copy, note: note.note, noteByName: "First inspector", noteAt: expect.any(String) }),
+  ]) });
+
+  const cmd = { op: "edit", id: copy, revision: 2, title: "Corrected title", author: "Test author", publisher: "Test press",
+    note: "Original catalog note", storageLocation: "Shelf C" };
+  const edit = { requestId: randomUUID(), note: "Moved after inspection", command: cmd };
+  await expect(call(second, "edit", copy, null, { ...edit, command: { ...cmd, id: otherCopy } })).rejects.toThrow();
+  await expect(call(second, "edit", copy, null, { ...edit, command: { ...cmd, revision: 1 } })).rejects.toMatchObject({ code: "40001" });
+  await call(second, "edit", copy, null, edit);
+  await call(second, "edit", copy, null, edit);
+  expect(await live(copy)).toMatchObject({ title: cmd.title, storage_location: "Shelf C", revision: 3, note: cmd.note });
+  const condition = { requestId: randomUUID(), note: "", command: { op: "condition", id: copy,
+    revision: 3, condition: "damaged", reason: "Synthetic binding damage" } };
+  expect(await call(second, "edit", copy, null, condition)).toMatchObject({ id: copy, note: edit.note, noteByName: "Second inspector" });
+  expect(await live(copy)).toMatchObject({ copy_condition: "damaged", revision: 4, note: cmd.note });
+  expect(await call(second, "scan", otherCopy, "Shelf B")).toMatchObject({ id: otherCopy, status: "mismatch", observedByName: "Second inspector" });
+  const submitted = await call(second, "submit");
+  expect(submitted).toMatchObject({ submittedAt: expect.any(String), submittedByName: "Second inspector", closedAt: null,
+    inspectorNames: expect.arrayContaining(["First inspector", "Second inspector"]), copies: expect.arrayContaining([
+      expect.objectContaining({ id: copy, expected: "Shelf A", title: "Snapshot title", note: edit.note,
+        noteByName: "Second inspector", observedByName: "First inspector" }),
+      expect.objectContaining({ id: unseen, status: "unverified" }),
+    ]) });
+  await expect(call(first, "approve")).rejects.toMatchObject({ code: "42501" });
+  await expect(call(first, "edit", copy, null, { ...note, requestId: randomUUID() })).rejects.toThrow();
+  await expect(legacy("finish")).rejects.toThrow();
+  expect(await call(manager, "detail")).toMatchObject({ canApprove: true, closedAt: null });
+  const approved = await call(manager, "approve");
+  expect(approved).toMatchObject({ closedAt: expect.any(String), approvedAt: expect.any(String), approvedByName: "Shelf manager" });
+  expect(JSON.stringify(approved)).not.toContain("audit-manager@fixture.invalid");
+  expect(await call(manager, "approve")).toEqual(approved);
+  await expect(call(second, "scan", unseen, "Shelf B")).rejects.toThrow();
+  expect(await live(unseen)).toMatchObject({ verified: false, copy_condition: "ok", revision: 1 });
+  const notes = await db.query(`select actor_name,note from portal_private.library_shelf_audit_events
+    where project_id=$1 and audit_id=$2 and book_id=$3 and note is not null order by recorded_at`, [project, audit, copy]);
+  expect(notes.rows).toEqual([{ actor_name: "First inspector", note: note.note }, { actor_name: "Second inspector", note: edit.note }]);
+  await expect(asActor(first, "select count(*) result from portal_private.library_shelf_audit_events", []))
+    .rejects.toMatchObject({ code: "42501" });
+}, 30_000);

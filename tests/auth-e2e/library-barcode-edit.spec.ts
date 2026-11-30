@@ -22,7 +22,7 @@ test("an existing book can rescan its barcode without discarding unsaved edits",
   });
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
-  const book = page.getByRole("button", { name: `연번 1 ${bookTitle}`, exact: true });
+  const book = page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true });
   const detail = page.getByRole("dialog", { name: "도서 확인" });
   await book.click();
   await detail.getByRole("button", { name: "도서 정보 수정" }).click();

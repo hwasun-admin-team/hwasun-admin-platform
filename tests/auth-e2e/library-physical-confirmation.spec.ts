@@ -9,7 +9,7 @@ test("initial physical confirmation is available directly from the book ledger",
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
 
-  const book = page.getByRole("button", { name: `연번 2 ${bookTitle}`, exact: true });
+  const book = page.getByRole("button", { name: `도서 번호 2 ${bookTitle}`, exact: true });
   await expect(book).toBeVisible();
   await expect(page.getByRole("button", { name: "기존 번호표 대조" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "새 도서 간단 등록" })).toBeVisible();
