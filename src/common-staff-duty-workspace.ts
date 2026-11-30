@@ -17,6 +17,7 @@ function boardTemplates(plan: DutyPlan): SharedDutyTemplate[] {
   return plan.tasks.map(task => ({
     id: task.id,
     domainKey: task.domainId ?? undefined,
+    recurring: task.schedule.kind === "daily" || task.schedule.kind === "weekly" || task.schedule.kind === "monthly",
     title: task.title,
     roleTitle: roles.get(task.roleId ?? ""),
     structure: {

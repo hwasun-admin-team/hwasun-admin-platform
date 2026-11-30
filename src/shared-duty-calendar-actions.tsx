@@ -1,12 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import type { SharedDuty } from "./shared-staff-duty-api";
+import { defaultSharedDutyCalendar, validSharedDutyColor, type SharedDuty, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+import { SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 
-export type CalendarTaskAction = "complete" | "edit" | "delete";
+export type CalendarTaskAction = "complete" | "edit" | "delete" | "settings";
 export type CalendarTaskChanges = { title: string; dueOn: string | null };
 export type CalendarHistoryItem = { id: string; title: string; completedOn: string };
-const dialogTitles = { complete: "업무 완료", edit: "업무 수정", delete: "이 업무를 삭제하시겠습니까?" } as const;
-const submitLabels = { complete: "완료 저장", edit: "수정 저장", delete: "O 삭제" } as const;
+const dialogTitles = { complete: "업무 완료", edit: "업무 수정", delete: "이 업무를 삭제하시겠습니까?", settings: "업무 색·표시 설정" } as const;
+const submitLabels = { complete: "완료 저장", edit: "수정 저장", delete: "O 삭제", settings: "표시 설정 저장" } as const;
 
 function placePanel(panel: HTMLDivElement, anchor: HTMLButtonElement) {
   const trigger = anchor.getBoundingClientRect();
@@ -53,7 +54,11 @@ export function CalendarTaskContext({ id, task, category, child, anchor, history
       {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
       {category && <div><dt>상위 분류</dt><dd>{category}</dd></div>}
       <div><dt>담당자</dt><dd>{task.assigneeName}</dd></div>
+      {task.calendar?.startOn && <div><dt>시작</dt><dd>{task.calendar.startOn}</dd></div>}
       <div><dt>마감</dt><dd>{task.dueOn ?? "미정"}</dd></div>
+      {task.calendar && task.calendar.importance !== "normal" &&
+        <div><dt>중요도</dt><dd>{task.calendar.importance === "high" ? "높음" : "낮음"}</dd></div>}
+      {task.calendar?.recurring && <div><dt>반복</dt><dd>반복 업무</dd></div>}
     </dl>
     {category && <section aria-label="같은 분류의 최근 업무">
       <strong>같은 분류의 최근 업무</strong>
@@ -135,6 +140,8 @@ export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, o
       <button type="button" className="shared-calendar-action-danger" aria-haspopup="dialog" disabled={busy || !allowed.delete}
         onClick={() => onChoose("delete")}>삭제</button>
     </div>
+    {allowed.settings && <button type="button" className="shared-calendar-menu-settings" disabled={busy}
+      aria-haspopup="dialog" onClick={() => onChoose("settings")}>색·표시</button>}
     {onOpenArchive && <button type="button" className="shared-calendar-action-archive" disabled={busy} aria-haspopup="dialog"
       onClick={onOpenArchive}>업무 보관함</button>}
   </div>, document.body);
@@ -144,6 +151,7 @@ type ActionHandlers = {
   complete: () => Promise<boolean | void> | void;
   edit: (changes: CalendarTaskChanges) => Promise<boolean> | undefined;
   delete: () => Promise<boolean> | undefined;
+  settings?: (value: SharedDutyCalendarSettings) => Promise<boolean> | undefined;
 };
 
 export function CalendarTaskDialog({ task, targetTitle, child, action, busy, saving: parentSaving, actionError, allowed, stale, handlers, onClose }: {
@@ -166,20 +174,28 @@ export function CalendarTaskDialog({ task, targetTitle, child, action, busy, sav
   const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState(targetTitle);
   const [dueOn, setDueOn] = useState(task.dueOn ?? "");
+  const original = task.calendar ?? defaultSharedDutyCalendar;
+  const [calendar, setCalendar] = useState<SharedDutyCalendarSettings>(original);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const trimmedTitle = title.trim();
   const locked = busy || saving;
   const canDismiss = !parentSaving && !saving;
   const unchanged = trimmedTitle === targetTitle && (child || (dueOn || null) === task.dueOn);
-  const canSubmit = allowed && !stale && !locked && (action !== "edit" || !!trimmedTitle && !unchanged);
+  const settingsChanged = calendar.startOn !== original.startOn || calendar.recurring !== original.recurring
+    || calendar.importance !== original.importance || calendar.color?.toLowerCase() !== original.color?.toLowerCase();
+  const settingsValid = (!calendar.color || validSharedDutyColor(calendar.color))
+    && (!calendar.startOn || !task.dueOn || calendar.startOn <= task.dueOn);
+  const canSubmit = allowed && !stale && !locked && (action !== "edit" || !!trimmedTitle && !unchanged)
+    && (action !== "settings" || !!handlers.settings && settingsChanged && settingsValid);
   const titleLimit = child || task.structure ? 1000 : 200;
 
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!node) return;
     node.showModal();
-    node.querySelector<HTMLElement>("[data-task-dialog-initial]")?.focus();
+    const initial = node.querySelector<HTMLElement>("[data-task-dialog-initial]") ?? node.querySelector<HTMLElement>(".shared-calendar-settings select");
+    initial?.focus();
     return () => { if (node.open) node.close(); };
   }, []);
 
@@ -193,7 +209,7 @@ export function CalendarTaskDialog({ task, targetTitle, child, action, busy, sav
     try {
       const result = action === "complete" ? await handlers.complete()
         : action === "edit" ? await handlers.edit({ title: trimmedTitle, dueOn: child ? task.dueOn : dueOn || null })
-        : await handlers.delete();
+        : action === "settings" ? await handlers.settings?.(calendar) : await handlers.delete();
       if (result === false) setError("저장 결과를 확인해 주세요. 내용을 확인한 뒤 다시 시도할 수 있습니다.");
       else onClose();
     } catch (problem) {
@@ -219,6 +235,10 @@ export function CalendarTaskDialog({ task, targetTitle, child, action, busy, sav
     </div>
     <form onSubmit={event => void submit(event)}>
       {action === "complete" && <p>이 업무의 완료 기록을 저장할까요?</p>}
+      {action === "settings" && <>
+        {child && <p>상위 업무와 하위업무가 같은 표시 설정을 사용합니다.</p>}
+        <SharedDutyCalendarFields value={calendar} onChange={setCalendar} dueOn={task.dueOn} disabled={locked || !allowed || stale} />
+      </>}
       {action === "edit" && <label>{child ? "하위업무명" : "업무명"}
         <textarea data-task-dialog-initial rows={2} required maxLength={titleLimit} value={title} disabled={locked || !allowed}
           onChange={event => setTitle(event.currentTarget.value)} />
@@ -230,7 +250,7 @@ export function CalendarTaskDialog({ task, targetTitle, child, action, busy, sav
         {submitted && (actionError || error) || "업무가 변경됐습니다. 팝업을 닫고 최신 내용을 다시 확인해 주세요."}
       </p>}
       <footer>
-        <button type="button" disabled={!canDismiss} data-task-dialog-initial={action !== "edit" ? "" : undefined}
+        <button type="button" disabled={!canDismiss} data-task-dialog-initial={action === "complete" || action === "delete" ? "" : undefined}
           onClick={onClose}>{action === "delete" ? "X 취소" : "취소"}</button>
         <button type="submit" className={action === "delete" ? "shared-calendar-action-danger" : "shared-calendar-action-primary"}
           disabled={!canSubmit}>{submitLabels[action]}</button>

@@ -4,11 +4,13 @@ import { seoulToday } from "./directory-presentation";
 import { opsDate, opsUUID } from "./operations-model";
 import { dutyDateAdd, dutyWeekRange } from "./staff-duty-progress";
 import {
-  createSharedDutyApi, SharedDutyError, type SharedDuty, type SharedDutyCommand,
+  createSharedDutyApi, defaultSharedDutyCalendar, validSharedDutyColor, SharedDutyError,
+  type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyCommand,
   type SharedDutyList, type SharedDutyScope, type SharedDutyStructure,
 } from "./shared-staff-duty-api";
 import { reserveSharedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyCalendar } from "./shared-duty-calendar";
+import { SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
 import { StaffWorkflowSetupDialog } from "./staff-workflow-setup-dialog";
@@ -30,7 +32,7 @@ type Props = {
   templates?: SharedDutyTemplate[];
   procedureReloadToken?: number;
 };
-export type SharedDutyTemplate = { id: string; title: string; structure: SharedDutyStructure; roleTitle?: string; domainKey?: string };
+export type SharedDutyTemplate = { id: string; title: string; structure: SharedDutyStructure; roleTitle?: string; domainKey?: string; recurring?: boolean };
 type Submission = { command: SharedDutyCommand | WorkflowCreate | WorkflowAttach; title: string };
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>;
 type WorkType = SharedDutyStructure["workType"];
@@ -40,9 +42,11 @@ type DraftChild = SharedDutyStructure["checklist"][number] & { key: string };
 type Draft = {
   title: string; assigneeId: string; dueOn: string; shared: boolean;
   templateId: string; section: string; workType: WorkType; checklist: DraftChild[];
+  calendar: SharedDutyCalendarSettings;
 };
 const emptyDraft: Draft = {
   title: "", assigneeId: "", dueOn: "", shared: false, templateId: "", section: "", workType: null, checklist: [],
+  calendar: defaultSharedDutyCalendar,
 };
 const noTemplates: SharedDutyTemplate[] = [];
 const workTypeNames = { primary: "주업무", secondary: "부업무" } as const;
@@ -58,6 +62,18 @@ function isWorkflowSubmission(command: Submission["command"]): command is Workfl
 
 function pendingChildren(task: SharedDuty) {
   return (task.structure?.checklist.length ?? 0) > (task.completedSubtasks?.length ?? 0);
+}
+
+function calendarSettingsError(calendar: SharedDutyCalendarSettings, dueOn: string | null) {
+  if (calendar.startOn && dueOn && calendar.startOn > dueOn) return "시작일은 마감일과 같거나 그보다 앞서야 합니다.";
+  if (calendar.startOn && !opsDate(calendar.startOn) || calendar.color !== null && !validSharedDutyColor(calendar.color)) {
+    return "시작일과 표시 색을 확인해 주세요.";
+  }
+  return "";
+}
+
+function hasCalendarSettings(calendar: SharedDutyCalendarSettings) {
+  return !!calendar.startOn || calendar.importance !== "normal" || !!calendar.color || calendar.recurring;
 }
 
 function dutySection(task: SharedDuty, entry?: WorkflowCaseSummary) {
@@ -77,7 +93,8 @@ function initialDutyDisplay() {
 function fromTemplate(draft: Draft, template: SharedDutyTemplate): Draft {
   const { section, workType, checklist } = template.structure;
   return { ...draft, templateId: template.id, title: template.title, section, workType,
-    checklist: checklist.map(child => ({ ...child, key: crypto.randomUUID() })) };
+    checklist: checklist.map(child => ({ ...child, key: crypto.randomUUID() })),
+    calendar: { ...draft.calendar, recurring: !!template.recurring } };
 }
 
 function WorkTypeSelect({ label, value, change }: { label: string; value: WorkType; change: (value: WorkType) => void }) {
@@ -404,6 +421,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       } else if (command.op === "attach" && createdWorkflow) {
         setInlineWorkflow(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
       } else if (command.op === "edit" || command.op === "renameSubtask") setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
+      else if (command.op === "setCalendar") setFeedback(`‘${request.title}’의 캘린더 표시를 저장했습니다.`);
       else if (command.op === "delete") setFeedback(`‘${request.title}’ 업무를 삭제했습니다.`);
       else if (command.op === "addSubtask") setFeedback(`‘${request.title}’의 세부업무를 추가했습니다.`);
       else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
@@ -438,6 +456,8 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     if (!snapshot || blocked || !workflowReady || !draft.title.trim() || (manager && !staff)) return;
     const title = draft.title.trim();
     const section = activeProcedure?.section ?? (draft.section.trim() || "기타");
+    const calendarError = calendarSettingsError(draft.calendar, draft.dueOn || null);
+    if (calendarError) { setWriteError(calendarError); return; }
     const checklist = draft.checklist.map(({ title, workType }) => ({ title: title.trim(), workType }));
     if (title.length > titleLimit || section.length > structureLimits.section || checklist.length > structureLimits.checklist
         || checklist.some(child => !child.title || child.title.length > structureLimits.title)) {
@@ -448,6 +468,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       op: "create", title, assigneeId: staff?.id ?? userId, dueOn: draft.dueOn || null,
       visibility: draft.shared && team ? "team" : "private",
       ...(hasStructure ? { structure: { section, workType: draft.workType, checklist } } : {}),
+      ...(hasCalendarSettings(draft.calendar) ? { calendar: draft.calendar } : {}),
     };
     const command = workflowDraft ? { ...workflowDraft, task, op: "create" as const,
       steps: workflowDraft.steps.map(step => ({ ...step, title: step.title.trim() })) } : task;
@@ -479,6 +500,10 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       setWriteError(childIndex === undefined ? "업무명과 마감일을 확인해 주세요." : "하위업무 이름을 확인해 주세요.");
       return Promise.resolve(false);
     }
+    if (childIndex === undefined && task.calendar) {
+      const error = calendarSettingsError(task.calendar, changes.dueOn);
+      if (error) { setWriteError(error); return Promise.resolve(false); }
+    }
     const row = { id: task.id, title, expectedRevision: task.revision ?? 1 };
     return send({ title, command: childIndex === undefined
       ? { ...row, op: "edit", dueOn: changes.dueOn } : { ...row, op: "renameSubtask", childIndex } });
@@ -488,6 +513,13 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     if (blocked || !canEditTask(task, childIndex)) return Promise.resolve(false);
     const title = childIndex === undefined ? task.title : task.structure!.checklist[childIndex].title;
     return send({ title, command: { op: "delete", id: task.id, childIndex: childIndex ?? null, expectedRevision: task.revision ?? 1 } });
+  }
+
+  function editCalendar(task: SharedDuty, calendar: SharedDutyCalendarSettings) {
+    if (blocked || !canEditTask(task)) return Promise.resolve(false);
+    const error = calendarSettingsError(calendar, task.dueOn);
+    if (error) { setWriteError(error); return Promise.resolve(false); }
+    return send({ title: task.title, command: { op: "setCalendar", id: task.id, calendar, expectedRevision: task.revision ?? 1 } });
   }
 
   function setCaseUrl(id: string | null, archive: boolean) {
@@ -560,7 +592,8 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   function chooseTemplate(id: string) {
     const template = templates.find(item => item.id === id);
     setDraft(current => template ? fromTemplate(current, template) :
-      { ...current, templateId: "", title: "", section: "", workType: null, checklist: [] });
+      { ...current, templateId: "", title: "", section: "", workType: null, checklist: [],
+        calendar: current.templateId ? { ...current.calendar, recurring: false } : current.calendar });
     const procedure = template?.domainKey ? procedures.find(item => item.domainKey === template.domainKey) : undefined;
     setWorkflowDraft(current => procedure ? startFromWorkflowProcedure(procedure, draft.dueOn || today) :
       current?.mode === "template" ? null : current);
@@ -632,6 +665,11 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           <label>마감일<input type="date" value={draft.dueOn} min="1900-01-01" max="2200-12-31"
             onChange={e => setDraft({ ...draft, dueOn: e.target.value })} /></label>
         </div>
+        <details className="shared-duty-form-calendar" onInvalidCapture={event => { event.currentTarget.open = true; }}>
+          <summary>캘린더 시작일·중요도·색</summary>
+          <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null}
+            onChange={calendar => setDraft(current => ({ ...current, calendar }))} />
+        </details>
         <StaffWorkflowComposer value={workflowDraft} onChange={setWorkflowDraft} title={draft.title}
           today={today} date={draft.dueOn || today} cases={workflowCases} loading={workflowLoading} error={workflowError}
           procedures={procedures} proceduresLoading={proceduresLoading} proceduresError={proceduresError}
@@ -669,6 +707,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       {snapshot && <div hidden={display !== "calendar"}>
         <SharedDutyCalendar tasks={visibleTasks} today={today} actorId={userId} busy={blocked} onComplete={complete}
           saving={saving} actionError={writeError} canEditTask={canEditTask} canDeleteTask={canEditTask} onEditTask={editTask} onDeleteTask={deleteTask}
+          onEditCalendar={editCalendar}
           categoryByDuty={categoryByDuty} categoryHistory={categoryHistory}
           workflowDutyIds={workflows} onOpenWorkflow={openTaskWorkflow}
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
