@@ -127,10 +127,10 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       const matches = roster.filter(b => [b.name, b.institutionNumber].some(t => t.includes(q.search)));
       return route.fulfill({ json: { borrowers: matches, total: matches.length } });
     }
-    expect(q.kind).toBe("book");
-    const book = books.find(b => b.id === q.id);
+    expect(["book", "serial"]).toContain(q.kind);
+    const book = books.find(b => q.kind === "serial" ? b.serial === q.serial : b.id === q.id);
     if (!book) return route.fulfill({ status: 400, json: { code: "22023", message: "library_book_unavailable" } });
-    return route.fulfill({ json: { book: presented(book), history: history.get(q.id) ?? [] } });
+    return route.fulfill({ json: { book: presented(book), history: history.get(book.id) ?? [] } });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_inventory_resolve_v1`, async route => {
     const body = scope(route);

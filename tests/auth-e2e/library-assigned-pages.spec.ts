@@ -17,7 +17,7 @@ test("an individually assigned stock worker uses the standard mobile shelf check
   await loginAccessActor(page, "staff");
   await page.goto("/?view=operations-library");
   const stages = page.getByRole("navigation", { name: "도서 업무" });
-  await expect(stages.getByRole("button")).toHaveText(["도서대장", "QR 라벨", "대출·반납"]);
+  await expect(stages.getByRole("button")).toHaveText(["도서대장", "QR 라벨", "대출·반납", "서가 점검"]);
   await page.getByRole("button", { name: `연번 2 ${bookTitle}`, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "도서 확인" });
   for (const name of ["도서 정보 수정", "건너뛰기", "카메라로 스캔"]) {

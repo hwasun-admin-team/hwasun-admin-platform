@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PrintScaling } from "pdf-lib";
 import type { PDFPageProxy, TextItem } from "pdfjs-dist/types/src/display/api";
 import fontkit from "@pdf-lib/fontkit";
 import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
@@ -30,6 +30,18 @@ const item: InventoryLabelInput = {
   quantity: 7, unit: "상자", acquiredOn: "2026-11-12", location: "합성 스피드랙 1칸",
 };
 const mm = (n: number) => n * 72 / 25.4;
+
+it("requests actual-size printing for selected book labels and the preview", async () => {
+  const options = { fontBytes, institutionLogoBytes };
+  const selected = await generateLibraryLabelSheets([{
+    serial: 1, title: "합성 검수책", payload: encodeLibraryQR(projectId, itemId),
+  }], options);
+  const preview = await generateLibraryLabelPreview(options);
+  for (const bytes of [selected, preview]) {
+    const document = await PDFDocument.load(bytes);
+    expect(document.catalog.getOrCreateViewerPreferences().getPrintScaling()).toBe(PrintScaling.None);
+  }
+});
 
 vi.stubGlobal("DOMMatrix", DOMMatrix);
 vi.stubGlobal("ImageData", ImageData);

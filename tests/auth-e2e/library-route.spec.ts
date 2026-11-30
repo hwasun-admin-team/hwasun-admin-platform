@@ -201,15 +201,15 @@ test("catalog status sorting and incomplete metadata filtering cover all pages",
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
   const rows = page.locator(".lb-book-row");
-  await expect(rows.first()).toContainText("연번 1");
+  await expect(rows.first()).toContainText("소장번호 1");
   await page.getByRole("combobox", { name:"도서 정렬" }).selectOption("status");
-  await expect(rows.first()).toContainText("연번 26");
+  await expect(rows.first()).toContainText("소장번호 26");
   await page.getByRole("button", { name: /정보 추가 필요/ }).click();
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(1)).toContainText("연번 24");
+  await expect(rows.nth(1)).toContainText("소장번호 24");
   expect(service.catalogQueries.at(-1)).toMatchObject({ sort:"status", needsInfo:true, offset:0 });
   await page.getByRole("combobox", { name:"도서 정렬" }).selectOption("serial");
-  await expect(rows.first()).toContainText("연번 24");
+  await expect(rows.first()).toContainText("소장번호 24");
 });
 
 test("the A4 label template previews and downloads before any copy is verified", async ({ page }) => {

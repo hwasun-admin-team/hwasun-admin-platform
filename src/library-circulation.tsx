@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LibraryApi, LibraryBorrower, LibraryCommand } from "./library-api";
+import { LibraryError } from "./library-api";
+import type { BookSelection, LibraryApi, LibraryBorrower, LibraryCommand } from "./library-api";
 import { parseInventoryQR } from "./smart-inventory-model";
 import { LibraryScanner, parseLibraryQR } from "./library-field";
+import { dispatchStoragePrefix, firstOutstandingDispatch, forgetDispatch, rememberDispatch } from "./inventory-dispatch-recovery";
 
 type Props = {
-  api: LibraryApi; projectId: string; canWrite: boolean; canBorrow: boolean; onChange: () => void;
+  api: LibraryApi; projectId: string; userId: string; canWrite: boolean; canBorrow: boolean; onChange: () => void;
   selectedBookId?: string; historyOnly?: boolean; onSaving?: (saving: boolean) => void;
 };
 type Detail = Awaited<ReturnType<LibraryApi["book"]>>;
 type Roster = Awaited<ReturnType<LibraryApi["borrowers"]>>;
 type Choice = { borrower: LibraryBorrower; token?: string };
+type Recovery = { id: string; status: "pending" | "missing" | "unavailable" };
 const pageSize = 12;
 const timeFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Seoul" });
 const message = (error: unknown) => error instanceof Error ? error.message : "연결을 확인하고 다시 시도하세요.";
@@ -49,48 +52,81 @@ function BorrowerSearch({ api, disabled, chosen, onSelect }: {
 }
 
 export function LibraryCirculation(props: Props) {
-  return <CirculationPanel key={`${props.projectId}/${props.canWrite}/${props.canBorrow}/${props.selectedBookId ?? "qr"}`} {...props} />;
+  return <CirculationPanel key={`${props.projectId}/${props.userId}/${props.canWrite}/${props.canBorrow}/${props.selectedBookId ?? "qr"}`} {...props} />;
 }
 
-function CirculationPanel({ api, projectId, canWrite, canBorrow, onChange, selectedBookId, historyOnly, onSaving }: Props) {
+function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChange, selectedBookId, historyOnly, onSaving }: Props) {
   const epoch = useRef(0);
   const saving = useRef(false);
   const intent = useRef<{ signature: string; id: string } | null>(null);
+  const storagePrefix = useRef<string | null>(null);
+  const [recoveryReady, setRecoveryReady] = useState(!canWrite);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const [recovered, setRecovered] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [method, setMethod] = useState<"roster" | "qr">("roster");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
-  const readBook = useCallback(async (id: string) => {
+  const [serial, setSerial] = useState("");
+  const [bookSelection, setBookSelection] = useState<BookSelection>(selectedBookId ? "ledger" : "qr");
+  const [correctionReason, setCorrectionReason] = useState("");
+  useEffect(() => {
+    if (!canWrite) return;
+    let active = true;
+    function update() {
+      if (!active || saving.current || intent.current) return;
+      const prior = firstOutstandingDispatch(storagePrefix.current);
+      setRecovery(current => prior ? current?.id === prior ? current : { id: prior, status: "pending" } : null);
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.key === null || storagePrefix.current && event.key.startsWith(storagePrefix.current)) update();
+    }
+    void dispatchStoragePrefix({ projectId, userId }).then(prefix => {
+      if (!active) return;
+      storagePrefix.current = prefix?.replace("hwasun.dispatch.v1.", "hwasun.library-circulation.v1.") ?? null;
+      update();
+      setRecoveryReady(true);
+    });
+    window.addEventListener("storage", onStorage);
+    return () => { active = false; window.removeEventListener("storage", onStorage); };
+  }, [canWrite, projectId, userId]);
+
+  const localRetry = !!recovery && intent.current?.id === recovery.id;
+  const entryLocked = busy || !recoveryReady || localRetry;
+  const newWriteLocked = busy || !recoveryReady || (!!recovery && !localRetry);
+
+  const readBook = useCallback(async (identifier: string | number, selection: BookSelection) => {
     if (saving.current) return;
     const turn = ++epoch.current;
     setDetail(null); setChoice(null); setDone(""); setError(""); setMethod("roster"); setBusy(true); intent.current = null;
+    setCorrectionReason(""); setBookSelection(selection);
     try {
-      const result = await api.book(id);
+      const result = typeof identifier === "number" ? await api.bySerial(identifier) : await api.book(identifier);
       if (epoch.current === turn) setDetail(result);
     } catch (reason) { if (epoch.current === turn) setError(message(reason)); }
     finally { if (epoch.current === turn) setBusy(false); }
   }, [api]);
   useEffect(() => {
-    if (selectedBookId) void readBook(selectedBookId);
+    if (selectedBookId) void readBook(selectedBookId, "ledger");
     return () => { ++epoch.current; };
   }, [readBook, selectedBookId]);
   async function scanBook(raw: string) {
-    if (saving.current) return;
+    if (saving.current || entryLocked) return;
     let id: string;
     try { id = parseLibraryQR(raw, projectId); }
     catch (reason) {
       ++epoch.current; setDetail(null); setChoice(null); setDone(""); setBusy(false); setError(message(reason)); return;
     }
-    await readBook(id);
+    await readBook(id, "qr");
   }
   function pickMethod(next: typeof method) {
-    if (busy || saving.current || method === next) return;
+    if (entryLocked || saving.current || method === next) return;
     setMethod(next); setChoice(null); setError(""); intent.current = null;
   }
   async function scanBorrower(raw: string) {
-    if (saving.current || !canBorrow) return;
+    if (saving.current || entryLocked || !canBorrow) return;
     const turn = ++epoch.current;
     setChoice(null); setBusy(true); setError(""); intent.current = null;
     try {
@@ -101,30 +137,93 @@ function CirculationPanel({ api, projectId, canWrite, canBorrow, onChange, selec
     finally { if (epoch.current === turn) setBusy(false); }
   }
   async function commit() {
-    if (saving.current || busy || done || historyOnly || !detail?.book.verified || !canWrite) return;
+    if (saving.current || newWriteLocked || done || historyOnly || !detail?.book.verified || !canWrite) return;
     const { book } = detail;
     let command: LibraryCommand;
     if (book.loaned) {
       if (selectedBookId) return;
-      command = { op: "return", id: book.id, revision: book.revision };
+      command = { op: "return", id: book.id, revision: book.revision, bookSelection: bookSelection === "serial" ? "serial" : "qr" };
     } else {
       if (!canBorrow || !choice) return;
-      command = { op: "loan", id: book.id, revision: book.revision, bookSelection: selectedBookId ? "ledger" : "qr",
+      command = { op: "loan", id: book.id, revision: book.revision, bookSelection,
         ...(choice.token ? { recipientToken: choice.token } : { borrowerId: choice.borrower.id }) };
     }
+    await save(command, `소장번호 ${book.serial} 『${book.title}』 ${book.loaned ? "반납" : "대출"}을 기록했습니다.`);
+  }
+  function finishRecovery(requestId: string) {
+    forgetDispatch(storagePrefix.current, requestId);
+    intent.current = null;
+    const next = firstOutstandingDispatch(storagePrefix.current);
+    setRecovery(next ? { id: next, status: "pending" } : null);
+  }
+
+  async function save(command: LibraryCommand, completed: string) {
+    if (saving.current || newWriteLocked || !canWrite || !detail) return;
+    if (navigator.onLine === false) { setError("연결이 끊겼습니다. 요청을 보내지 않았습니다."); return; }
+    const { book } = detail;
     const signature = JSON.stringify(command);
-    if (intent.current?.signature !== signature) intent.current = { signature, id: crypto.randomUUID() };
+    if (localRetry && intent.current?.signature !== signature) return;
+    const prior = firstOutstandingDispatch(storagePrefix.current, intent.current?.id);
+    if (prior) { setRecovery({ id: prior, status: "pending" }); return; }
+    const attempt = intent.current ?? { signature, id: crypto.randomUUID() };
+    intent.current = attempt;
+    const durable = rememberDispatch(storagePrefix.current, attempt.id);
     const turn = ++epoch.current;
-    saving.current = true; setBusy(true); setError(""); onSaving?.(true);
+    saving.current = true; setBusy(true); setError(""); setRecovered(""); onSaving?.(true);
     try {
-      await api.command(command, intent.current.id);
+      try {
+        const receipt = await api.command(command, attempt.id);
+        if (receipt.id !== book.id) throw new LibraryError("unavailable", "저장 응답에서 대상 도서를 확인하지 못했습니다.");
+      } catch (reason) {
+        if (epoch.current !== turn) return;
+        setError(message(reason));
+        if (reason instanceof LibraryError && (reason.code === "invalid" || reason.code === "conflict")) {
+          finishRecovery(attempt.id);
+        } else {
+          setRecovery({ id: attempt.id, status: "pending" });
+          if (!durable) setRecovered("브라우저 저장소를 사용할 수 없습니다. 현재 창에서 같은 요청의 결과를 확인하세요.");
+        }
+        return;
+      }
       if (epoch.current !== turn) return;
-      setDone(`${book.serial}번 『${book.title}』 ${book.loaned ? "반납" : "대출"}을 기록했습니다.`); setChoice(null);
-      setDetail(null); intent.current = null; onChange();
+      finishRecovery(attempt.id);
+      setDone(completed); setChoice(null); setCorrectionReason("");
+      setDetail(null); onChange();
       const latest = await api.book(book.id);
       if (epoch.current === turn) setDetail(latest);
-    } catch (reason) { if (epoch.current === turn) setError(message(reason)); }
+    } catch {
+      if (epoch.current === turn) setError("저장은 확인했습니다. 최신 도서 상태를 다시 조회해 주세요.");
+    }
     finally {
+      saving.current = false;
+      if (epoch.current === turn) { setBusy(false); onSaving?.(false); }
+    }
+  }
+  async function verifyRecovery() {
+    if (!recovery || saving.current || busy || !canWrite) return;
+    const { id } = recovery;
+    const turn = ++epoch.current;
+    saving.current = true; setBusy(true); onSaving?.(true);
+    try {
+      const receipt = await api.circulationReceipt(id);
+      if (epoch.current !== turn) return;
+      if (!receipt) { setRecovery({ id, status: "missing" }); return; }
+      finishRecovery(id);
+      setError(""); setChoice(null); setCorrectionReason("");
+      const type = receipt.operation === "loan" ? "대출" : receipt.operation === "return" ? "반납" : "정정";
+      setRecovered(`이전 ${type} 요청이 공동 원장에 저장됐습니다.`);
+      onChange();
+      const viewing = detail?.book.id ?? selectedBookId;
+      if (viewing === receipt.id || !viewing) {
+        setDetail(null);
+        const latest = await api.book(receipt.id).catch(() => null);
+        if (epoch.current !== turn) return;
+        setDetail(latest);
+        setDone(latest ? `소장번호 ${latest.book.serial} 『${latest.book.title}』의 ${type} 기록을 확인했습니다.` : "처리 기록을 확인했습니다. 도서는 다시 조회해 주세요.");
+      }
+    } catch {
+      if (epoch.current === turn) setRecovery({ id, status: "unavailable" });
+    } finally {
       saving.current = false;
       if (epoch.current === turn) { setBusy(false); onSaving?.(false); }
     }
@@ -132,41 +231,92 @@ function CirculationPanel({ api, projectId, canWrite, canBorrow, onChange, selec
   const book = detail?.book;
   const currentBookId = book?.id ?? selectedBookId;
   const activeLoan = detail?.history.find(row => row.returnedAt === null);
+  const latest = detail?.history[0];
+  const correction = latest && !latest.cancelled ? latest.returnedAt === null ? "correct_loan" : "correct_return" : null;
+  const loanBlocked = book?.condition === "missing" || book?.condition === "damaged";
+  const selectionName: Record<BookSelection, string> = { ledger: "목록에서 직접 선택", qr: "도서 QR 스캔", serial: "소장번호로 조회" };
   return <section className="lib-circulation" aria-label="도서 대출·반납">
+    {recovery && <section className="lib-circ-alert" aria-label="이전 도서 처리 결과">
+      <h3>이전 요청의 저장 결과를 확인해 주세요</h3>
+      <p role="status">{recovery.status === "missing"
+        ? "현재 원장에 일치하는 처리 기록이 없습니다. 도서와 처리 이력을 대조해 주세요."
+        : recovery.status === "unavailable" ? "원장을 조회하지 못했습니다. 연결 후 이전 요청부터 다시 확인하세요."
+          : "이전 대출·반납 또는 정정 요청이 기록됐는지 원장을 조회할 수 있습니다."}</p>
+      <button type="button" disabled={busy} onClick={() => void verifyRecovery()}>이전 요청 결과 조회</button>
+      {recovery.status === "missing" && <button type="button" disabled={busy} onClick={() => {
+        if (!window.confirm("도서 상태와 처리 이력을 대조했습니까? 확인을 마치면 새 요청을 시작합니다.")) return;
+        finishRecovery(recovery.id); setError(""); setRecovered("");
+      }}>처리 이력과 실물 대조 완료</button>}
+    </section>}
+    {recovered && <p className="lib-circ-choice" role="status">{recovered}</p>}
     {!selectedBookId && <div className="lib-circ-card"><h3>도서 QR 스캔</h3>
-      <LibraryScanner label="도서 QR" disabled={busy} onScan={scanBook} />
+      <LibraryScanner label="도서 QR" disabled={entryLocked} onScan={scanBook} />
+      <form className="lib-field-input-row" onSubmit={event => {
+        event.preventDefault();
+        if (entryLocked) return;
+        if (!/^[0-9]{1,10}$/.test(serial.trim()) || Number(serial) < 1 || Number(serial) > 2147483647) {
+          ++epoch.current; setDetail(null); setChoice(null); setDone(""); setCorrectionReason(""); intent.current = null;
+          setError("책 번호표의 숫자를 입력해 주세요.");
+          return;
+        }
+        void readBook(Number(serial), "serial");
+      }}>
+        <label className="lb-field">소장번호로 찾기<input type="text" inputMode="numeric" value={serial} maxLength={10}
+          disabled={entryLocked} onChange={event => setSerial(event.target.value)} /></label>
+        <button type="submit" disabled={!serial.trim() || entryLocked}>소장번호 조회</button>
+      </form>
     </div>}
     {selectedBookId && busy && !book && !done && <p role="status">도서 상태를 확인하고 있습니다.</p>}
     {done && <p className="lib-circ-success" role="status">{done}</p>}
     {error && <div role="alert" className="lib-circ-alert"><p>{error}</p>
-      {currentBookId && !busy && <button type="button" onClick={() => void readBook(currentBookId)}>현재 상태 다시 확인</button>}</div>}
+      {currentBookId && !entryLocked && <button type="button" onClick={() => void readBook(currentBookId, bookSelection)}>현재 상태 다시 확인</button>}</div>}
     {book && <div className="lib-circ-card lib-circ-record">
-      <div className="lib-circ-heading"><div><span>연번 {book.serial}</span><h3>{book.title}</h3></div>
-        <strong className="lib-circ-status">{!book.verified ? "실물 미확인" : book.loaned ? "대출 중" : "대출 가능"}</strong></div>
+      <div className="lib-circ-heading"><div><span>소장번호 {book.serial}</span><h3>{book.title}</h3></div>
+        <strong className="lib-circ-status">{book.loaned ? "대출 중" : loanBlocked ? "대출 보류" : !book.verified ? "실물 미확인" : "대출 가능"}</strong></div>
       {book.loaned && activeLoan && <dl className="lib-circ-current">
         {activeLoan.borrowerName && <div><dt>대출자</dt><dd>{activeLoan.borrowerName}</dd></div>}
         <div><dt>대출 일시</dt><dd>{timeFormat.format(new Date(activeLoan.loanedAt))}</dd></div>
-        {activeLoan.bookSelection && <div><dt>도서 선택 방식</dt><dd>{activeLoan.bookSelection === "ledger" ? "목록에서 직접 선택" : "도서 QR 스캔"}</dd></div>}
+        {activeLoan.bookSelection && <div><dt>도서 선택 방식</dt><dd>{selectionName[activeLoan.bookSelection]}</dd></div>}
       </dl>}
       {!done && !historyOnly && (!book.verified ? <p>도서대장에서 먼저 실물을 확인하세요.</p> : !canWrite ? <p>대출·반납 기록에는 물품 수정 권한이 필요합니다.</p> :
-        book.loaned ? !selectedBookId && <button type="button" className="lib-field-primary" disabled={busy} onClick={() => void commit()}>반납 확정</button> :
+        book.loaned ? !selectedBookId && <button type="button" className="lib-field-primary" disabled={newWriteLocked} onClick={() => void commit()}>반납 확정</button> :
+        loanBlocked ? <p>분실 의심 또는 훼손으로 대출이 보류된 도서입니다.</p> :
         !canBorrow ? <p>대출자를 선택하려면 교육생 열람 권한이 필요합니다.</p> : <>
           <h4>대출자 선택</h4>
           {selectedBookId && <p>도서대장에서 직접 선택한 대출로 기록됩니다.</p>}
           <div className="lib-field-methods" role="group" aria-label="대출자 확인 방식">
-            <button type="button" aria-pressed={method === "roster"} disabled={busy} onClick={() => pickMethod("roster")}>명부에서 선택</button>
-            <button type="button" aria-pressed={method === "qr"} disabled={busy} onClick={() => pickMethod("qr")}>수령인 QR로 선택</button></div>
-          {method === "roster" ? <BorrowerSearch key={book.id} api={api} disabled={busy} chosen={choice?.borrower ?? null}
+            <button type="button" aria-pressed={method === "roster"} disabled={entryLocked} onClick={() => pickMethod("roster")}>명부에서 선택</button>
+            <button type="button" aria-pressed={method === "qr"} disabled={entryLocked} onClick={() => pickMethod("qr")}>수령인 QR로 선택</button></div>
+          {method === "roster" ? <BorrowerSearch key={book.id} api={api} disabled={entryLocked} chosen={choice?.borrower ?? null}
             onSelect={borrower => { setChoice(borrower ? { borrower } : null); setError(""); intent.current = null; }} /> :
-            <LibraryScanner label="수령인 QR" disabled={busy} onScan={scanBorrower} />}
+            <LibraryScanner label="수령인 QR" disabled={entryLocked} onScan={scanBorrower} />}
           {choice && <p className="lib-circ-choice">대출자 <strong>{choice.borrower.name}</strong> {choice.borrower.institutionNumber}</p>}
-          <button type="button" className="lib-field-primary" disabled={busy || !choice} onClick={() => void commit()}>대출 확정</button>
+          <button type="button" className="lib-field-primary" disabled={newWriteLocked || !choice} onClick={() => void commit()}>대출 확정</button>
         </>)}
       {detail && detail.history.length > 0 && <details className="lib-circ-history"><summary>최근 대출 이력</summary><ul>
-        {detail.history.map(row => <li key={row.id}><strong>{row.returnedAt ? "반납 완료" : "대출 중"}</strong>{row.borrowerName && <span>{row.borrowerName}</span>}
+        {detail.history.map(row => <li key={row.id}><strong>{row.cancelled ? "대출 정정됨" : row.returnedAt ? "반납 완료" : "대출 중"}</strong>{row.borrowerName && <span>{row.borrowerName}</span>}
           <span>대출 {timeFormat.format(new Date(row.loanedAt))}</span>
-          {row.bookSelection && <span>{row.bookSelection === "ledger" ? "목록에서 직접 선택" : "도서 QR 스캔"}</span>}
-          {row.returnedAt && <span>반납 {timeFormat.format(new Date(row.returnedAt))}</span>}</li>)}
+          {row.bookSelection && <span>{selectionName[row.bookSelection]}</span>}
+          {row.returnedAt && !row.cancelled && <span>반납 {timeFormat.format(new Date(row.returnedAt))}{row.returnSelection ? ` · ${selectionName[row.returnSelection]}` : ""}</span>}</li>)}
+      </ul></details>}
+      {canWrite && latest && correction && !done && <details className="lib-circ-history">
+        <summary>{correction === "correct_loan" ? "잘못된 대출 정정" : "잘못된 반납 정정"}</summary>
+        <form onSubmit={event => {
+          event.preventDefault();
+          if (correctionReason.trim()) void save({ op: correction, id: book.id, revision: book.revision, loanId: latest.id, reason: correctionReason.trim() },
+            "정정 사유와 처리 기록을 저장했습니다.");
+        }}>
+          <label className="lb-field">정정 사유<input value={correctionReason} onChange={event => setCorrectionReason(event.target.value)}
+            required maxLength={300} disabled={entryLocked} /></label>
+          <button type="submit" disabled={newWriteLocked || !correctionReason.trim()}>정정 확정</button>
+        </form>
+      </details>}
+      {!!detail?.events?.length && <details className="lib-circ-history"><summary>실물 상태·정정 기록</summary><ul>
+        {detail.events.map(event => <li key={event.id}>
+          <strong>{event.action === "condition" ? "실물 상태 변경" : event.action === "correct_loan" ? "대출 정정" : "반납 정정"}</strong>
+          <span>{event.reason}</span><span>{timeFormat.format(new Date(event.when))} · 처리자 {event.actorId}</span>
+          {event.priorReturnedAt && <span>기존 반납 시각 {timeFormat.format(new Date(event.priorReturnedAt))}</span>}
+        </li>)}
       </ul></details>}
     </div>}
   </section>;

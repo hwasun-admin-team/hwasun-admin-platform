@@ -45,3 +45,21 @@ export function scanTestedLibraryQR(payload: string) {
   }
   throw new Error("도서 QR을 인쇄하기 전에 판독 가능한 라벨을 만들지 못했습니다.");
 }
+
+export function libraryQrProof(payload: string) {
+  const { modules } = scanTestedLibraryQR(payload);
+  const pitch = 4;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = (modules.size + 2 * quietModules) * pitch;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("이 브라우저에서 QR 미리보기를 열지 못했습니다.");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#000";
+  for (let row = 0; row < modules.size; row++) {
+    for (let column = 0; column < modules.size; column++) {
+      if (modules.get(row, column)) context.fillRect((column + quietModules) * pitch, (row + quietModules) * pitch, pitch, pitch);
+    }
+  }
+  return canvas.toDataURL();
+}
