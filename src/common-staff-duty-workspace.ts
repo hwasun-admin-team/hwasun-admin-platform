@@ -48,7 +48,7 @@ export class CommonStaffDutyWorkspace {
   mount(host: HTMLElement) {
     if (!this.scope || this.suspended || this.host === host) return;
     this.host = host;
-    for (const button of host.querySelectorAll<HTMLButtonElement>("[data-common-duty-view]")) {
+    host.querySelectorAll<HTMLButtonElement>("[data-common-duty-view]").forEach(button => {
       button.onclick = () => {
         const view = button.dataset.commonDutyView as View;
         if (view === this.currentView || this.suspended || !this.canLeaveShared() || !this.duties.leave()) return;
@@ -59,7 +59,7 @@ export class CommonStaffDutyWorkspace {
         this.mountShared();
         if (view === "plan") this.mountDraft();
       };
-    }
+    });
     this.mountShared();
     if (this.currentView === "plan") this.mountDraft();
   }
@@ -87,10 +87,10 @@ export class CommonStaffDutyWorkspace {
     if (!scope || !host || this.suspended) return;
     this.resetShared();
     const view = this.currentView;
-    for (const button of host.querySelectorAll<HTMLButtonElement>("[data-common-duty-view]")) {
+    host.querySelectorAll<HTMLButtonElement>("[data-common-duty-view]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.commonDutyView === view));
       button.disabled = false;
-    }
+    });
     const notice = host.querySelector<HTMLElement>("[data-common-duty-notice]");
     if (notice) notice.hidden = true;
     const draft = host.querySelector<HTMLElement>("[data-common-duty-draft]");
@@ -127,7 +127,9 @@ export class CommonStaffDutyWorkspace {
       notice.textContent = "계정·기관 접근을 다시 확인하고 있습니다.";
       notice.hidden = false;
     }
-    for (const button of this.host?.querySelectorAll<HTMLButtonElement>("[data-common-duty-view]") ?? []) button.disabled = true;
+    this.host?.querySelectorAll<HTMLButtonElement>("[data-common-duty-view]").forEach(button => {
+      button.disabled = true;
+    });
     this.duties.suspend();
   }
   clearPrivate() {
