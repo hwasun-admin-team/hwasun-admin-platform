@@ -4,14 +4,20 @@ import { parseInventoryResolve } from "./smart-inventory-model";
 import { validLibraryClassification } from "./library-label-layout";
 import type { NumberReviewCopy } from "./library-number-review-model";
 
-export type LibraryStatus = "all" | "unverified" | "available" | "loaned" | "verified" | "location-needed";
+export type LibraryStatus = "all" | "unverified" | "available" | "loaned" | "verified" | "location-needed" | "recheck";
 export type LibrarySort = "serial" | "status";
 export type LibraryCopyCondition = "ok" | "missing" | "damaged";
+export const libraryRecheckReasons = {
+  barcode: "바코드·ISBN", title: "도서명", author: "저자", publisher: "출판사",
+  classification: "도서 분류번호", location: "보관 위치", physical: "실물 상태", other: "기타",
+} as const;
+export type LibraryRecheckReason = keyof typeof libraryRecheckReasons;
 export type LibraryBook = {
   id: string; serial: number; title: string; author: string; publisher: string; note: string;
   barcode: string | null; verified: boolean; loaned: boolean; revision: number; quick: boolean; needsInfo: boolean; manuallyAdded: boolean;
   classificationCode?: number | null;
   storageLocation?: string; isbn?: string | null; condition?: LibraryCopyCondition;
+  recheckReason?: LibraryRecheckReason | null; recheckNote?: string | null;
 };
 export type BookSelection = "qr" | "ledger" | "serial";
 export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null;
@@ -19,7 +25,7 @@ export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt
 export type LibraryCopyEvent = { id: string; actorId: string; when: string; action: "condition" | "correct_loan" | "correct_return";
   reason: string; loanId: string | null; priorReturnedAt: string | null };
 export type LibraryBorrower = { id: string; name: string; institutionNumber: string };
-export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number> & { locationNeeded?: number };
+export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number> & { locationNeeded?: number; recheck?: number };
 export type LibraryList = { books: LibraryBook[]; total: number; counts: LibraryCounts };
 type Target = { id: string; revision: number };
 export type LibraryVerification = Target & { barcode: string; allowShared: boolean; requestId: string };
@@ -27,7 +33,8 @@ export type LibraryCommand =
   | { op: "verify"; barcode: string; allowShared: boolean } & Target
   | { op: "create"; title: string; barcode: string; allowShared: boolean; storageLocation?: string; isbn?: string | null }
   | { op: "edit"; title: string; author: string; publisher: string; note: string; classificationCode?: number | null;
-      storageLocation?: string; isbn?: string | null } & Target
+      storageLocation?: string; isbn?: string | null; barcode?: string; allowShared?: boolean } & Target
+  | { op: "recheck"; reason: LibraryRecheckReason | null; note?: string } & Target
   | { op: "copy"; count: number } & Target
   | { op: "condition"; condition: LibraryCopyCondition; reason: string } & Target
   | { op: "correct_loan" | "correct_return"; loanId: string; reason: string } & Target
@@ -59,6 +66,8 @@ export class LibraryError extends Error {
   constructor(readonly code: "shared_barcode" | "conflict" | "access" | "invalid" | "unavailable", message: string) { super(message); }
 }
 const libraryErrors = new Map<string, [LibraryError["code"], string]>([
+  ["library_invalid_barcode", ["invalid", "책에 인쇄된 바코드인지 확인한 뒤 다시 스캔해 주세요."]],
+  ["library_invalid_recheck_reason", ["invalid", "재확인 항목과 기타 내용을 확인해 주세요."]],
   ["library_invalid_isbn", ["invalid", "ISBN 10자리 또는 13자리를 확인해 주세요."]],
   ["library_condition_blocks_loan", ["invalid", "분실 의심 또는 훼손으로 대출이 보류된 도서입니다."]],
   ["library_correction_target_changed", ["conflict", "최신 대출·반납 기록이 바뀌었습니다. 다시 조회해 주세요."]],
@@ -95,8 +104,11 @@ function parseBook(input: unknown): LibraryBook {
   if (code != null && !validLibraryClassification(code)) return malformed();
   const condition = b.condition ?? "ok";
   if (condition !== "ok" && condition !== "missing" && condition !== "damaged") return malformed();
+  const reason = b.recheckReason ?? null;
+  if (reason !== null && (typeof reason !== "string" || !Object.hasOwn(libraryRecheckReasons, reason))) return malformed();
   return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null,
-    condition, storageLocation: text(b.storageLocation ?? ""), isbn: optional(b.isbn ?? null) };
+    condition, storageLocation: text(b.storageLocation ?? ""), isbn: optional(b.isbn ?? null),
+    recheckReason: reason as LibraryRecheckReason | null, recheckNote: reason === "other" ? optional(b.recheckNote ?? null) : null };
 }
 function timestamp(input: unknown) {
   const value = text(input);
@@ -159,7 +171,8 @@ function catalogList(query: (args: Record<string, unknown>) => Promise<Record<st
     return {
       books: rows(result.books, book), total: integer(result.total),
       counts: { all: integer(counts.all), unverified: integer(counts.unverified), available: integer(counts.available), loaned: integer(counts.loaned), needsInfo: integer(counts.needsInfo),
-        locationNeeded: counts.locationNeeded == null ? undefined : integer(counts.locationNeeded) },
+        locationNeeded: counts.locationNeeded == null ? undefined : integer(counts.locationNeeded),
+        recheck: counts.recheck == null ? undefined : integer(counts.recheck) },
     };
   };
 }
@@ -175,7 +188,7 @@ export async function loadLibraryCatalogSource(client: SupabaseClient, scope: Li
 export function createLibraryReferenceApi(client: SupabaseClient, scope: LibraryScope, active: () => boolean, onReadDenied?: () => void): LibraryCatalogApi {
   const call = scopedLibraryCall(client, scope, active, onReadDenied);
   const read = (query: Record<string, unknown>) => call("portal_library_reference_v1", { p_query: query }, true);
-  const referenceBook = (input: unknown) => parseBook({ ...row(input), note: "" });
+  const referenceBook = (input: unknown) => parseBook({ ...row(input), note: "", recheckReason: null, recheckNote: null });
   return {
     list: catalogList(query => read({ kind: "list", ...query }), referenceBook),
     async book(bookId) {

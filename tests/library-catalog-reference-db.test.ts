@@ -46,7 +46,9 @@ beforeAll(async () => {
     "inventory_quick_item_rename", "library_circulation", "library_barcode_scope", "library_shelf_walk",
     "library_catalog_sort_info", "library_added_book_delete", "inventory_tester_scope", "inventory_tester_recipients",
     "library_catalog_reference", "library_catalog_qr_inspection", "library_loan_book_selection", "library_book_classification",
+    "library_edit_barcode",
     "library_copy_workflow", "library_shelf_audit", "library_copy_number_review", "library_circulation_lookup",
+    "library_copy_recheck",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -508,3 +510,109 @@ it("restores a separate immutable shelf audit, distinguishing two copies, mismat
     expect(report).toEqual(finished);
   } finally { await restored.close(); }
 }, 30_000);
+
+it("saves and clears copy recheck reasons across catalogue pages without changing circulation", async () => {
+  const staff = randomUUID(), reader = randomUUID();
+  await db.query(`insert into auth.users(id,email,email_confirmed_at) values
+    ($1,'copy-recheck-staff@fixture.invalid',now()),($2,'copy-recheck-reader@fixture.invalid',now())`, [staff, reader]);
+  await db.query(`insert into public.portal_access_accounts(project_id,user_id,name,kind,status,permissions,revision,updated_by)
+    select $1,id,'Recheck fixture','staff','active',
+      jsonb_set(portal_private.access_none(),'{inventory}',jsonb_build_object('read',true,'write',id=$2,'delete',false)),1,$4
+    from unnest(array[$2::uuid,$3::uuid]) id`, [source, staff, reader, owner]);
+
+  type Copy = { id: string; serial: number; revision: number; verified: boolean; loaned: boolean };
+  type Catalog = { counts: Record<string, number>; book?: Copy; books: Copy[]; total: number };
+  const { rows: [first, last] } = await db.query<Copy>(
+    "select id,serial,revision from portal_private.library_books where project_id=$1 and serial in (1,204) order by serial", [source]);
+  const list = (query: object) => asActor<Catalog>(staff, "select public.portal_library_catalog_v1($1,$2,$3) result",
+    [source, staff, JSON.stringify(query)]);
+  const read = (query: object) => asActor<Catalog>(staff, "select public.portal_library_read_v1($1,$2,$3) result",
+    [source, staff, JSON.stringify(query)]);
+  const command = (cmd: object, req = randomUUID(), actor = staff, project = source, expectedActor = actor) =>
+    asActor(actor, "select public.portal_library_command_v1($1,$2,$3,$4) result",
+      [project, expectedActor, req, JSON.stringify(cmd)]);
+  const selected = await read({ kind: "book", id: first.id });
+  expect(selected.book).toMatchObject({ recheckReason: null, recheckNote: null, verified: true, loaned: true });
+  const originalCounts = (await list({})).counts;
+  const other = { op: "recheck", id: first.id, revision: first.revision, reason: "other" };
+  for (const invalid of [other, { ...other, note: "   " }, { ...other, note: "x".repeat(121) },
+    { ...other, note: "two\nlines" }, { ...other, reason: "bad-category" }, { ...other, reason: "title", note: "extra" }]) {
+    await expect(command(invalid)).rejects.toMatchObject({ code: "22023", message: "library_invalid_recheck_reason" });
+  }
+  await expect(command(other, randomUUID(), reader)).rejects.toMatchObject({ code: "42501" });
+  await expect(command(other, randomUUID(), staff, sandbox)).rejects.toMatchObject({ code: "42501" });
+  await expect(command(other, randomUUID(), staff, source, reader)).rejects.toMatchObject({ code: "42501" });
+  await expect(command({ ...other, id: unrelatedBook, reason: "title" })).rejects.toMatchObject({
+    code: "22023", message: "library_book_unavailable",
+  });
+  const request = randomUUID();
+  expect(await command({ ...other, note: "  Check the inside cover  " }, request)).toEqual({ id: first.id });
+  expect(await command({ ...other, note: "  Check the inside cover  " }, request)).toEqual({ id: first.id });
+  await expect(command({ ...other, note: "A different note" }, request)).rejects.toMatchObject({ code: "40001" });
+  await expect(command({ ...other, reason: "title" })).rejects.toMatchObject({
+    code: "40001", message: "library_revision_conflict",
+  });
+  await command({ op: "recheck", id: last.id, revision: last.revision, reason: "barcode" });
+  expect(await list({ status: "recheck", limit: 1 })).toMatchObject({
+    counts: { ...originalCounts, recheck: 2 }, total: 2, books: [{
+      id: first.id, revision: first.revision + 1, verified: true, loaned: true,
+      recheckReason: "other", recheckNote: "Check the inside cover",
+    }],
+  });
+  expect(await list({ status: "recheck", offset: 1, limit: 1 })).toMatchObject({
+    counts: { recheck: 2 }, total: 2, books: [{ id: last.id, verified: false, recheckReason: "barcode", recheckNote: null }],
+  });
+  expect(await list({ status: "recheck", search: String(last.serial) })).toMatchObject({ total: 1, books: [{ id: last.id }] });
+  expect(await read({ kind: "list", status: "recheck", offset: 1, limit: 1 })).toMatchObject({
+    counts: { recheck: 2 }, total: 2, books: [{ id: last.id, recheckReason: "barcode" }],
+  });
+  const projected = await reference<Catalog>({ kind: "book", id: first.id });
+  expect(projected.book).not.toHaveProperty("recheckReason");
+  expect(projected.book).not.toHaveProperty("recheckNote");
+  await expect(reference({ kind: "list", status: "recheck" })).rejects.toMatchObject({ code: "22023" });
+
+  await command({ ...other, revision: first.revision + 1, reason: null });
+  await command({ op: "recheck", id: last.id, revision: last.revision + 1, reason: null });
+  expect(await read({ kind: "book", id: first.id })).toMatchObject({
+    book: { recheckReason: null, recheckNote: null, verified: true, loaned: true },
+  });
+  expect(await list({ status: "recheck" })).toMatchObject({ counts: originalCounts, total: 0, books: [] });
+});
+
+it("saves a rescanned barcode with edits without resetting the copy's verification", async () => {
+  const original = randomUUID(), other = randomUUID(), unverified = randomUUID(), loaned = randomUUID();
+  await db.query(`insert into portal_private.library_books(project_id,id,serial,title,barcode,verified_at)
+    values ($1,$2,141,'Rescan original','OLD-LABEL','2026-11-29T08:00:00Z'),
+           ($1,$3,142,'Rescan duplicate','9780306406157','2026-11-29T08:00:00Z'),
+           ($1,$4,143,'Rescan unverified',null,null),
+           ($1,$5,144,'Rescan loaned','LOANED-LABEL','2026-11-29T08:00:00Z')`,
+    [sandbox, original, other, unverified, loaned]);
+  await db.query(`insert into public.portal_operations_records(project_id,entity,id,data,revision,updated_by)
+    values ($1,'learner',$2,'{"name":"Synthetic barcode borrower"}',1,$3)`, [sandbox, borrower, owner]);
+  await db.query("insert into portal_private.library_loans(project_id,book_id,borrower_id) values ($1,$2,$3)", [sandbox, loaned, borrower]);
+
+  const command = { op: "edit", id: original, revision: 1, barcode: "9780306406157", allowShared: false,
+    title: "Updated title", author: "Updated author", publisher: "Updated publisher", note: "Brief note", isbn: "9780306406157" };
+  const edit = (changes: Partial<typeof command>, request = randomUUID(), actor = tester, project = sandbox) =>
+    asActor(actor, "select public.portal_library_command_v1($1,$2,$3,$4::jsonb) result",
+      [project, actor, request, JSON.stringify({ ...command, ...changes })]);
+  const getCopy = async (id: string) => (await db.query(`select title,barcode,isbn,revision,verified_at::text
+    from portal_private.library_books where project_id=$1 and id=$2`, [sandbox, id])).rows[0];
+  const before = await getCopy(original);
+  await expect(edit({})).rejects.toMatchObject({ message: "library_shared_barcode" });
+  await expect(edit({ barcode: "hwasun:library:v1:invalid" })).rejects.toMatchObject({ message: "library_invalid_barcode" });
+  await expect(edit({ id: unverified, barcode: "NEW-LABEL" })).rejects.toMatchObject({ message: "library_book_unverified" });
+  await expect(edit({ id: loaned, barcode: "NEW-LABEL" })).rejects.toMatchObject({ message: "library_book_on_loan" });
+  await expect(edit({}, randomUUID(), tester, source)).rejects.toMatchObject({ code: "42501" });
+  expect(await getCopy(original)).toEqual(before);
+  expect(await getCopy(unverified)).toMatchObject({ barcode: null, verified_at: null, revision: 1 });
+  expect(await getCopy(loaned)).toMatchObject({ barcode: "LOANED-LABEL", revision: 1 });
+
+  const request = randomUUID();
+  expect(await edit({ allowShared: true }, request)).toEqual({ id: original });
+  expect(await edit({ allowShared: true }, request)).toEqual({ id: original });
+  expect(await getCopy(original)).toMatchObject({ title: "Updated title", barcode: command.barcode,
+    isbn: command.isbn, revision: 2, verified_at: (before as { verified_at: string }).verified_at });
+  expect(await getCopy(other)).toMatchObject({ barcode: command.barcode, revision: 1 });
+  await expect(edit({ allowShared: true })).rejects.toMatchObject({ message: "library_revision_conflict" });
+});

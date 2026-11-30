@@ -18,12 +18,13 @@ function catalogPage(books: LibraryBook[], q: CatalogQuery): LibraryList {
   const counts = {
     all: books.length, unverified: books.filter(b => !b.verified).length, available: books.filter(b => b.verified && !b.loaned).length,
     loaned: books.filter(b => b.loaned).length, needsInfo: books.filter(b => b.needsInfo).length,
+    recheck: books.filter(b => b.recheckReason).length,
   };
   const results = books.filter(b =>
     [b.title, String(b.serial), b.author, b.publisher, b.barcode ?? ""].some(t => t.includes(q.search)) &&
     (!q.needsInfo || b.needsInfo) && (q.status === "all" || (q.status === "verified" && b.verified) ||
       (q.status === "unverified" && !b.verified) || (q.status === "loaned" && b.loaned) ||
-      (q.status === "available" && b.verified && !b.loaned)));
+      (q.status === "available" && b.verified && !b.loaned) || (q.status === "recheck" && !!b.recheckReason)));
   const rank = (b: LibraryBook) => !b.verified ? 0 : b.loaned ? 2 : 1;
   results.sort((a,b) => (q.sort === "status" ? rank(a) - rank(b) : 0) || a.serial - b.serial);
   return { counts, total: results.length, books: results.slice(q.offset, q.offset + q.limit) };
@@ -48,7 +49,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
   const canRead = () => scopedTester || actor === "operator" || !!inventory()?.read;
   const canWrite = () => scopedTester || actor === "operator" || !!inventory()?.write;
   const roster = actor === "operator" ? [borrower] : (testerBorrowers ?? []);
-  const books = copyIds.map((id, index) => ({ id, serial: index + 1, title: bookTitle, author: "합성 작가", publisher: "", note: "",
+  const books: Omit<LibraryBook, "manuallyAdded" | "quick" | "needsInfo">[] = copyIds.map((id, index) => ({ id, serial: index + 1, title: bookTitle, author: "합성 작가", publisher: "", note: "",
     barcode: index === 0 ? isbn : null, verified: index === 0, loaned: false, revision: 1 }));
   const addedIds = new Set<string>();
   const deleted = new Map<string, typeof books[number]>();
@@ -196,6 +197,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       book.verified = false; book.barcode = null;
     } else if (cmd.op === "edit") {
       Object.assign(book, { title: cmd.title, author: cmd.author, publisher: cmd.publisher, note: cmd.note });
+    } else if (cmd.op === "recheck") {
+      Object.assign(book, { recheckReason: cmd.reason, recheckNote: cmd.note ?? null });
     } else if (cmd.op === "loan") {
       expect(book.verified && !book.loaned).toBe(true);
       const holder = cmd.recipientToken === recipientToken ? roster[0] : roster.find(person => person.id === cmd.borrowerId);
