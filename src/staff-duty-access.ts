@@ -2,6 +2,7 @@ import type { RolePageAccessSnapshot } from "./role-page-access-types";
 
 export const staffDutyPage = "통합 업무분장";
 export const staffDutyView = "common-staff-duties";
+export const staffDutyArchiveHref = "?view=" + staffDutyView + "&dutyPanel=archive";
 const internalRoles = new Set(["operator", "deputy", "education-lead", "education", "admin", "staff"]);
 
 type VerifiedStaffProject = {

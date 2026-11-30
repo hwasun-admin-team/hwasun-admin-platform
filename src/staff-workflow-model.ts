@@ -1,0 +1,146 @@
+import type { SharedDutyCommand } from "./shared-staff-duty-api";
+
+export const workflowCategoryLabels = {
+  inspection: "납품 물품검수",
+  event: "행사 운영",
+  general: "일반 업무",
+} as const;
+
+export const workflowModeLabels = {
+  repeat: "같은 업무 반복",
+  adapt: "비슷한 업무에서 시작",
+  new: "새 업무로 시작",
+  template: "업무분장표 절차 사용",
+} as const;
+
+export const workflowRequirementLabels = { required: "필수", conditional: "조건부", optional: "선택" } as const;
+export const workflowStatusLabels = {
+  pending: "진행 전", active: "진행 중", waiting: "자료 대기", done: "완료",
+  not_applicable: "해당 없음", skipped: "이번 회차만 생략",
+} as const;
+export const workflowStepLimit = 30;
+export const workflowStepTitleLimit = 200;
+export const workflowHintLimit = 500;
+
+export type WorkflowCategory = keyof typeof workflowCategoryLabels;
+export type WorkflowMode = keyof typeof workflowModeLabels;
+export type WorkflowRequirement = keyof typeof workflowRequirementLabels;
+export type WorkflowStepStatus = keyof typeof workflowStatusLabels;
+export type WorkflowStepDefinition = { key: string; title: string; requirement: WorkflowRequirement; hint?: string };
+export type WorkflowStep = WorkflowStepDefinition & { status: WorkflowStepStatus; note: string; followUpOn: string | null };
+
+export type WorkflowProcedureTemplate = {
+  id: string; domainKey: string; section: string; category: WorkflowCategory;
+  revision: number; steps: WorkflowStepDefinition[];
+};
+
+type WorkflowProcedure = { version: string; section: string; steps: readonly WorkflowStepDefinition[] };
+export const workflowProcedures: Record<WorkflowCategory, WorkflowProcedure> = {
+  inspection: {
+    version: "inspection-v1", section: "구매·검수",
+    steps: [
+      { key: "prepare", title: "발주·납품자료 준비", requirement: "required" },
+      { key: "inspect", title: "수량·규격·상태 확인", requirement: "required" },
+      { key: "exceptions", title: "미납·파손 등 차이와 조치 기록", requirement: "conditional" },
+      { key: "evidence", title: "검수 결과와 최종 증빙 정리", requirement: "required" },
+    ],
+  },
+  event: {
+    version: "event-v1", section: "행사·홍보",
+    steps: [
+      { key: "plan", title: "행사 계획과 역할 확인", requirement: "required" },
+      { key: "notify", title: "안내·신청 또는 참가자 확인", requirement: "conditional" },
+      { key: "prepare", title: "장소·자료·운영 준비", requirement: "required" },
+      { key: "run", title: "행사 운영과 현장 기록", requirement: "required" },
+      { key: "publicity", title: "추가 홍보 자료 정리", requirement: "optional" },
+      { key: "evidence", title: "결과와 필요한 증빙 정리", requirement: "required" },
+    ],
+  },
+  general: {
+    version: "general-v1", section: "공통 업무",
+    steps: [
+      { key: "prepare", title: "이번 업무의 기준과 준비 자료 확인", requirement: "required" },
+      { key: "run", title: "업무 진행과 중간 기록 저장", requirement: "required" },
+      { key: "evidence", title: "결과와 필요한 자료 정리", requirement: "required" },
+    ],
+  },
+};
+
+export type WorkflowCaseSummary = {
+  id: string; dutyId: string; title: string; assigneeId: string; assigneeName: string; dueOn: string | null;
+  category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string; sourceCaseId: string | null;
+  status: "open" | "closed"; revision: number;
+  templateId?: string; templateRevision?: number; templateSection?: string;
+  section?: string; completedAt?: string;
+};
+export type WorkflowDetails = {
+  case: WorkflowCaseSummary & { steps: WorkflowStep[]; outcome: string };
+  history: {
+    action: string; actorName: string; recordedAt: string; stepKey: string | null; note: string;
+    previousStatus: WorkflowStepStatus | null; resultingStatus: WorkflowStepStatus | null;
+  }[];
+  canEdit: boolean; canManage: boolean; workCompletedAt: string | null;
+};
+
+export type WorkflowStart = {
+  category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string;
+  sourceCaseId: string | null; steps: WorkflowStepDefinition[];
+  templateId?: string; templateRevision?: number;
+};
+export type WorkflowCreate = WorkflowStart & { op: "create"; task: Extract<SharedDutyCommand, { op: "create" }> };
+export type WorkflowAttach = { op: "attach"; dutyId: string; category: WorkflowCategory; year: number };
+type WorkflowUpdate = { id: string; expectedRevision: number };
+export type WorkflowCommand = WorkflowCreate | WorkflowAttach
+  | (WorkflowUpdate & { op: "step"; stepKey: string; status: WorkflowStepStatus; note: string; followUpOn: string | null })
+  | (WorkflowUpdate & { op: "approveSkip"; stepKey: string; note: string })
+  | (WorkflowUpdate & { op: "finish"; outcome: string });
+
+export function workflowStoragePath(category: WorkflowCategory, title: string, year: number, section?: string) {
+  return ["공유 업무 보관함", section || workflowProcedures[category].section, year + "년", title.trim() || workflowCategoryLabels[category]];
+}
+
+export function workflowCategoryForTitle(title: string): WorkflowCategory {
+  if (/납품|물품\s*검수|교구\s*검수/u.test(title)) return "inspection";
+  if (/행사|발표회|전시회|공개수업/u.test(title)) return "event";
+  return "general";
+}
+
+export function workflowCaseSection(entry: Pick<WorkflowCaseSummary, "section" | "templateSection" | "category">) {
+  return entry.section || entry.templateSection || workflowProcedures[entry.category].section;
+}
+
+export function workflowSectionKey(section: string) {
+  return section.trim().normalize("NFKC").toLocaleLowerCase("ko-KR");
+}
+
+export function startFromWorkflowProcedure(procedure: WorkflowProcedureTemplate, date: string): WorkflowStart {
+  return {
+    category: procedure.category, mode: "template", year: Number(date.slice(0, 4)), basisVersion: "board-v1",
+    sourceCaseId: null, templateId: procedure.id, templateRevision: procedure.revision,
+    steps: procedure.steps.map(step => ({ ...step })),
+  };
+}
+
+export function workflowVersionLabel(version: string) {
+  const builtIn = /^(inspection|event|general)-v(\d+)$/.exec(version);
+  return builtIn ? builtIn[2] + "판" : version;
+}
+
+export function workflowCaseProcedureLabel(entry: Pick<WorkflowCaseSummary, "mode" | "basisVersion" | "templateRevision">) {
+  return entry.mode === "template" && entry.templateRevision
+    ? `업무분장표 ${entry.templateRevision}판` : workflowVersionLabel(entry.basisVersion);
+}
+
+/** Always take the current standard wording. A prior occurrence supplies sequence and custom steps only. */
+export function stepsFromWorkflowCase(category: WorkflowCategory, source?: WorkflowDetails["case"]): WorkflowStepDefinition[] {
+  const defaults = workflowProcedures[category].steps;
+  if (!source) return defaults.map(step => ({ ...step }));
+  const definitions = new Map(defaults.map(step => [step.key, step]));
+  const steps = source.steps.map(({ key, title, requirement }) => {
+    const current = definitions.get(key);
+    return current ? { ...current, requirement: requirement === "required" ? requirement : current.requirement }
+      : { key, title, requirement };
+  });
+  const included = new Set(steps.map(step => step.key));
+  return [...steps, ...defaults.filter(step => !included.has(step.key))];
+}
