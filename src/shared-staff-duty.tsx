@@ -472,7 +472,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     {formOpen && snapshot && <form className="shared-duty-form" onSubmit={submit}>
       <fieldset disabled={blocked}>
         <legend>{manager ? "새 업무 배정" : "새 업무 등록"}</legend>
-        {!!templates.length && <label className="shared-duty-form-title">분장표에서 불러오기<select value={draft.templateId}
+        {!!templates.length && <label className="shared-duty-form-title shared-duty-form-template">분장표에서 불러오기<select value={draft.templateId}
           onChange={event => chooseTemplate(event.target.value)}>
           <option value="">직접 입력</option>
           {Array.from(templateSections, ([section, group]) => <optgroup key={section} label={section}>
@@ -481,20 +481,24 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
             </option>)}
           </optgroup>)}
         </select></label>}
-        <label className="shared-duty-form-title">업무명<textarea ref={nameInput} rows={1} required maxLength={titleLimit}
-          value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
+        <div className="shared-duty-form-basics">
+          <label className="shared-duty-form-name">업무명<textarea ref={nameInput} rows={1} required maxLength={titleLimit}
+            value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
+          {manager ? <label>담당자<select required value={draft.assigneeId}
+            onChange={e => setDraft({ ...draft, assigneeId: e.target.value, shared: false })}>
+            <option value="">담당자 선택</option>
+            {snapshot.assignees.map(person => <option key={person.id} value={person.id}>
+              {person.name}{person.id === userId ? " · 본인" : person.team ? ` · ${person.team}` : ""}
+            </option>)}
+          </select></label> : <div className="shared-duty-form-self">
+            <span>담당자</span><strong>{snapshot.actorName}</strong>
+          </div>}
+          <label>마감일<input type="date" value={draft.dueOn} min="1900-01-01" max="2200-12-31"
+            onChange={e => setDraft({ ...draft, dueOn: e.target.value })} /></label>
+        </div>
         <StaffWorkflowComposer value={workflowDraft} onChange={setWorkflowDraft} title={draft.title}
           today={today} cases={workflowCases} loading={workflowLoading} error={workflowError}
           loadCase={workflowApi.get} onRefresh={refreshWorkflows} />
-        {manager && <label>담당자<select required value={draft.assigneeId}
-          onChange={e => setDraft({ ...draft, assigneeId: e.target.value, shared: false })}>
-          <option value="">담당자 선택</option>
-          {snapshot.assignees.map(person => <option key={person.id} value={person.id}>
-            {person.name}{person.id === userId ? " · 본인" : person.team ? ` · ${person.team}` : ""}
-          </option>)}
-        </select></label>}
-        <label>마감일<input type="date" value={draft.dueOn} min="1900-01-01" max="2200-12-31"
-          onChange={e => setDraft({ ...draft, dueOn: e.target.value })} /></label>
         <label>업무 분류<textarea rows={1} maxLength={structureLimits.section} value={draft.section}
           onChange={event => setDraft({ ...draft, section: event.target.value })} /></label>
         <WorkTypeSelect label="주·부 구분" value={draft.workType} change={workType => setDraft({ ...draft, workType })} />

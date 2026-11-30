@@ -37,7 +37,9 @@
 }
 .sw-composer-modes span,
 .sw-composer-source p,
+.sw-composer-prior p,
 .sw-composer-path span { color: #486357; font-size: .83rem; font-weight: 460; }
+.sw-composer-controls, .sw-composer-body { display: grid; gap: .8rem; min-inline-size: 0; }
 .sw-composer-fields {
   display: grid;
   gap: .5rem;
@@ -62,7 +64,7 @@
 .sw-composer-steps li { padding: .3rem .5rem .3rem .15rem; overflow-wrap: anywhere; }
 .sw-composer-steps li + li { border-top: 1px solid #dfebe2; }
 .sw-composer-step-title { font-weight: 580; }
-.sw-composer-steps li > button { margin-inline-start: .4rem; min-height: 36px; padding-inline: .45rem; }
+.sw-composer-step-line > button { margin-inline-start: .4rem; min-height: 36px; padding-inline: .45rem; }
 .sw-composer-requirement {
   padding: .16rem .4rem;
   display: inline-block;
@@ -82,3 +84,38 @@
   overflow-wrap: anywhere;
 }
 .sw-composer-path p { margin: .15rem 0; color: #234c39; }
+
+@container shared-duties (min-width: 48rem) {
+  .sw-composer { gap: .9rem; padding: 1rem; }
+  .sw-composer-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sw-composer-controls { align-items: start; }
+  .sw-composer-controls:has(.sw-composer-source) { grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr); }
+  .sw-composer-controls:not(:has(.sw-composer-source)) .sw-composer-fields { max-inline-size: 32rem; }
+
+  .sw-composer-body:has(.sw-composer-steps) {
+    grid-template-columns: minmax(0, 1.55fr) minmax(12rem, 1fr);
+    grid-template-areas: "steps path";
+    align-items: start;
+  }
+  .sw-composer-body:has(.sw-composer-steps):has(.sw-composer-prior) {
+    grid-template-areas: "steps prior" "steps path";
+    grid-template-rows: max-content 1fr;
+  }
+  .sw-composer-steps { grid-area: steps; }
+  .sw-composer-body:has(.sw-composer-steps) > .sw-composer-prior { grid-area: prior; }
+  .sw-composer-body:has(.sw-composer-steps) > .sw-composer-path { grid-area: path; }
+  .sw-composer-prior { border: 1px solid #d2dfd5; }
+  .sw-composer-path { background: #fff; border-radius: .35rem; }
+  .sw-composer-step-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: .4rem;
+  }
+  .sw-composer-step-line[data-custom="true"] {
+    grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 6rem) max-content;
+    align-items: end;
+  }
+  .sw-composer .sw-composer-custom { margin: 0; }
+  .sw-composer-step-line > :is(button, .sw-composer-requirement) { margin-inline-start: 0; }
+}

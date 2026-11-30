@@ -104,6 +104,9 @@
 .shared-duty-form legend { padding: 0 0 10px; font-weight: 700; }
 .shared-duty-form label { display: grid; gap: 4px; min-width: 0; font-size: .9rem; font-weight: 620; }
 .shared-duty-form-title, .shared-duty-form-children, .shared-duty-form .shared-duty-actions, .shared-duty-form .shared-duty-share { grid-column: 1 / -1; }
+.shared-duty-form-basics { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.shared-duty-form-name { grid-column: 1 / -1; }
+.shared-duty-form-self { display: none; }
 .shared-duty-form :is(input:not([type=checkbox]),select,textarea) {
   box-sizing: border-box;
   width: 100%;
@@ -140,6 +143,28 @@
 .shared-duty-share input { appearance: auto; width: 18px; height: 18px; margin: 0; accent-color: var(--shared-duty-green); }
 .shared-duty-share span { color: var(--shared-duty-muted); font-weight: 450; }
 .shared-duty-form .shared-duty-actions { justify-content: flex-end; }
+
+@container shared-duties (min-width: 48rem) {
+  .shared-duty-form { padding: 16px; }
+  .shared-duty-form-template { max-inline-size: 32rem; }
+  .shared-duty-form-basics { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(10rem, .8fr); align-items: start; }
+  .shared-duty-form-name { grid-column: auto; }
+  .shared-duty-form-self { display: grid; gap: 4px; min-width: 0; font-size: .9rem; font-weight: 620; }
+  .shared-duty-form-self strong {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--shared-duty-line);
+    border-radius: 7px;
+    color: var(--shared-duty-ink);
+    background: var(--shared-duty-pale);
+    font-size: 1rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+}
 
 .shared-duty-groups { display: grid; gap: 10px; min-width: 0; }
 .shared-duty-group { min-width: 0; border: 1px solid var(--shared-duty-line); border-radius: 9px; background: #fff; }
@@ -245,7 +270,7 @@
 }
 
 @container shared-duties (max-width: 20rem) {
-  .shared-duty-form fieldset { grid-template-columns: minmax(0, 1fr); }
+  .shared-duty-form fieldset, .shared-duty-form-basics { grid-template-columns: minmax(0, 1fr); }
   .shared-duty-heading { column-gap: 4px; }
   .shared-duty-workspace button { padding-inline: 9px; }
   .shared-duty-task { padding-inline: 8px; }
