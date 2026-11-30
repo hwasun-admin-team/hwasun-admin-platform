@@ -13,6 +13,21 @@ export type SharedDutyStructure = {
   checklist: { title: string; workType: DutyWorkType }[];
 };
 
+export type SharedDutyCalendarSettings = {
+  startOn: string | null;
+  importance: "normal" | "high" | "low";
+  color: string | null;
+  recurring: boolean;
+};
+
+export const defaultSharedDutyCalendar: SharedDutyCalendarSettings = {
+  startOn: null, importance: "normal", color: null, recurring: false,
+};
+
+export function validSharedDutyColor(value: unknown): value is string {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+}
+
 export type SharedDuty = {
   id: string;
   title: string;
@@ -25,6 +40,9 @@ export type SharedDuty = {
   completedByName: string | null;
   completedAt: string | null;
   structure: SharedDutyStructure | null;
+  calendar?: SharedDutyCalendarSettings;
+  revision?: number;
+  completedSubtasks?: { index: number; completedAt: string; completedByName: string }[];
 };
 
 export type SharedDutyList = {
@@ -37,8 +55,14 @@ export type SharedDutyList = {
 
 export type SharedDutyCommand =
   | { op: "create"; title: string; assigneeId: string; dueOn: string | null;
-      visibility: SharedDutyVisibility; structure?: SharedDutyStructure }
-  | { op: "complete"; id: string };
+      visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings }
+  | { op: "complete"; id: string }
+  | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
+  | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; expectedRevision: number }
+  | { op: "renameSubtask"; id: string; childIndex: number; title: string; expectedRevision: number }
+  | { op: "delete"; id: string; childIndex: number | null; expectedRevision: number }
+  | { op: "completeSubtask"; id: string; childIndex: number; expectedRevision: number }
+  | { op: "setCalendar"; id: string; calendar: SharedDutyCalendarSettings; expectedRevision: number };
 
 export class SharedDutyError extends Error {
   constructor(readonly code: "access" | "invalid" | "unavailable", message: string) { super(message); }
@@ -64,6 +88,10 @@ function timestamp(input: unknown): string {
 
 function civilDate(input: unknown): string { return opsDate(input) ? input : malformed(); }
 
+function revision(input: unknown): number {
+  return typeof input === "number" && Number.isSafeInteger(input) && input > 0 ? input : malformed();
+}
+
 function parseAssignee(input: unknown): Assignee {
   const a = row(input);
   return { id: uuid(a.id), name: string(a.name), team: nullableString(a.team) };
@@ -87,17 +115,41 @@ function parseStructure(input: unknown): SharedDutyStructure | null {
   };
 }
 
+function parseCalendar(input: unknown, dueOn: string | null): SharedDutyCalendarSettings {
+  const { startOn, importance, color, recurring } = row(input);
+  if ((startOn !== null && !opsDate(startOn)) || (startOn && dueOn && startOn > dueOn) ||
+      (importance !== "normal" && importance !== "high" && importance !== "low") ||
+      (color !== null && !validSharedDutyColor(color)) || typeof recurring !== "boolean") return malformed();
+  return { startOn, importance, color, recurring };
+}
+
 function parseTask(input: unknown): SharedDuty {
   const task = row(input);
   const visibility = task.visibility;
   if (visibility !== "private" && visibility !== "team") return malformed();
   if ((task.completedAt === null) !== (task.completedByName === null)) return malformed();
+  const structure = parseStructure(task.structure);
+  const dueOn = task.dueOn === null ? null : civilDate(task.dueOn);
+  let completedSubtasks: SharedDuty["completedSubtasks"];
+  if (task.completedSubtasks != null) {
+    if (!Array.isArray(task.completedSubtasks) || task.completedSubtasks.length > (structure?.checklist.length ?? 0)) return malformed();
+    completedSubtasks = task.completedSubtasks.map(value => {
+      const child = row(value);
+      const index = child.index;
+      if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0 || index >= (structure?.checklist.length ?? 0)) return malformed();
+      return { index, completedAt: timestamp(child.completedAt), completedByName: string(child.completedByName) };
+    });
+    if (new Set(completedSubtasks.map(child => child.index)).size !== completedSubtasks.length) return malformed();
+  }
   return {
     id: uuid(task.id), title: string(task.title), assigneeId: uuid(task.assigneeId), assigneeName: string(task.assigneeName),
     assignedByName: string(task.assignedByName), assignedAt: timestamp(task.assignedAt),
-    dueOn: task.dueOn === null ? null : civilDate(task.dueOn), visibility,
+    dueOn, visibility,
     completedByName: nullableString(task.completedByName), completedAt: task.completedAt === null ? null : timestamp(task.completedAt),
-    structure: parseStructure(task.structure),
+    structure,
+    ...(task.calendar == null ? {} : { calendar: parseCalendar(task.calendar, dueOn) }),
+    ...(completedSubtasks ? { completedSubtasks } : {}),
+    ...(task.revision === undefined ? {} : { revision: revision(task.revision) }),
   };
 }
 
@@ -119,6 +171,27 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       if (error.message === "staff_duty_invalid_structure") {
         throw new SharedDutyError("invalid", "업무분장표의 구분과 세부업무를 확인해 주세요.");
       }
+      if (error.message === "staff_duty_revision_conflict") {
+        throw new SharedDutyError("invalid", "다른 창이나 직원이 먼저 저장했습니다. 최신 업무를 확인한 뒤 다시 수정해 주세요.");
+      }
+      if (error.message === "staff_duty_already_completed") {
+        throw new SharedDutyError("invalid", "완료된 업무에는 현재 내용을 수정하거나 세부업무를 추가할 수 없습니다.");
+      }
+      if (error.message === "staff_duty_checklist_full") {
+        throw new SharedDutyError("invalid", "세부업무는 한 업무에 최대 100개까지 추가할 수 있습니다.");
+      }
+      if (error.message === "staff_duty_subtasks_required") {
+        throw new SharedDutyError("invalid", "달력에서 남은 하위업무를 먼저 완료해 주세요.");
+      }
+      if (error.message === "staff_duty_subtask_completed") {
+        throw new SharedDutyError("invalid", "완료한 하위업무는 수정하거나 삭제할 수 없습니다.");
+      }
+      if (error.message === "staff_duty_calendar_range_invalid") {
+        throw new SharedDutyError("invalid", "시작일은 마감일과 같거나 그보다 앞서야 합니다.");
+      }
+      if (error.message === "staff_duty_invalid_calendar") {
+        throw new SharedDutyError("invalid", "시작일·중요도·표시 색을 확인해 주세요.");
+      }
       if (error.code === "42501" || error.code === "28000" || error.code === "PGRST301") {
         throw new SharedDutyError("access", "현재 기관에서 이 업무를 처리할 권한이 없습니다.");
       }
@@ -139,7 +212,8 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
     async command(command: SharedDutyCommand, requestId: string): Promise<void> {
       const data = await call("portal_staff_duty_command_v1", { p_request_id: requestId, p_command: command });
       const resultId = uuid(data.id);
-      if (command.op === "complete" && command.id !== resultId) return malformed();
+      if (command.op !== "create" && command.id !== resultId) return malformed();
+      if ("expectedRevision" in command) revision(data.revision);
     },
   };
 }

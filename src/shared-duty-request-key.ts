@@ -7,18 +7,23 @@ type Reservation = { id: string; release: () => void };
 export async function reserveSharedDutyRequest(
   scope: SharedDutyScope, command: SharedDutyCommand,
 ): Promise<Reservation> {
-  const fresh = crypto.randomUUID();
+  const fields = command.op === "create"
+    ? [command.op, command.title, command.assigneeId, command.dueOn, command.visibility]
+    : [command.op, command.id];
+  const structure = command.op === "create" ? command.structure : undefined;
+  const payload = structure ? [...fields, structure.section, structure.workType,
+    structure.checklist.map(item => [item.title, item.workType])] : fields;
+  return reserveScopedDutyRequest(scope, "hwasun.shared-duty-request.v1.", payload);
+}
+
+export async function reserveScopedDutyRequest(
+  scope: SharedDutyScope, prefix: string, payload: unknown, fresh: string = crypto.randomUUID(),
+): Promise<Reservation> {
   try {
-    const fields = command.op === "create"
-      ? [command.op, command.title, command.assigneeId, command.dueOn, command.visibility]
-      : [command.op, command.id];
-    const structure = command.op === "create" ? command.structure : undefined;
-    const payload = structure ? [...fields, structure.section, structure.workType,
-      structure.checklist.map(item => [item.title, item.workType])] : fields;
     const bytes = new TextEncoder().encode(JSON.stringify([scope.projectId, scope.userId, payload]));
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-    const key = "hwasun.shared-duty-request.v1." + fingerprint;
+    const key = prefix + fingerprint;
     const storage = window.sessionStorage;
     const pending = storage.getItem(key);
     const id = opsUUID(pending) ? pending : fresh;

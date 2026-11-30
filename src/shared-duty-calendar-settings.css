@@ -1,0 +1,58 @@
+.shared-duty-form .shared-calendar-settings,
+.shared-calendar-task-dialog .shared-calendar-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid #cedfd6;
+  border-radius: 8px;
+}
+.shared-calendar-settings legend,
+.shared-calendar-colors > strong { color: #214a3e; font-size: .89rem; font-weight: 650; }
+.shared-calendar-settings legend { padding-inline: 4px; }
+.shared-calendar-settings-row, .shared-calendar-custom-colors {
+  display: grid;
+  gap: 8px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+}
+.shared-calendar-settings :is(input, select, label) { min-width: 0; }
+.shared-duty-form .shared-calendar-repeat, .shared-calendar-task-dialog .shared-calendar-repeat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  min-height: 38px;
+}
+.shared-calendar-repeat input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 0; }
+.shared-calendar-colors { display: grid; gap: 6px; }
+.shared-calendar-presets { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.shared-calendar-settings .shared-calendar-presets button {
+  min-height: 40px;
+  min-width: 36px;
+  width: auto;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  background: transparent;
+  color: #214a3e;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.shared-calendar-settings .shared-calendar-presets .shared-calendar-default-color { padding-inline: 8px; border-color: #afc5b9; }
+.shared-calendar-settings .shared-calendar-presets button[aria-pressed="true"] { border-color: #315f4e; box-shadow: inset 0 0 0 1px #315f4e; }
+.shared-calendar-swatch span {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border-radius: 50%;
+  color: white;
+  font-size: .86rem;
+  font-weight: 750;
+}
+.shared-calendar-custom-colors input[type="color"] { width: 100%; min-height: 43px; padding: 4px 8px; cursor: pointer; }
+.shared-calendar-custom-colors input[type="text"] { font-variant-numeric: tabular-nums; }
+.shared-calendar-settings input:user-invalid { outline: 2px solid #a84134; outline-offset: 1px; }
+.shared-calendar-action-menu .shared-calendar-menu-settings { width: 100%; text-align: start; }
