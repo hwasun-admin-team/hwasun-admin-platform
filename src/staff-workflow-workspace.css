@@ -445,3 +445,39 @@
   .workflow-step-editor fieldset { grid-template-columns: minmax(0, 1fr); }
   .workflow-tabs button { min-width: 0; }
 }
+
+.workflow-case-dialog {
+  box-sizing: border-box;
+  width: min(62rem, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #abc6bb;
+  border-radius: 12px;
+  margin: auto;
+  padding: 0 14px 14px;
+  background: #f7faf8;
+  color: #173c3e;
+}
+
+.workflow-case-dialog::backdrop { background: rgb(17 40 34 / 52%); }
+.workflow-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--workflow-line);
+  background: #f7faf8;
+}
+.workflow-dialog-heading h2, .workflow-outcome h4, .workflow-evidence-grid h4 { margin: 0; }
+.workflow-dialog-heading h2 { font-size: 1.12rem; }
+.workflow-evidence-grid { grid-template-columns: minmax(0, 1fr); }
+.workflow-evidence-selected > li { padding-inline-start: 0; }
+.workflow-evidence-selected > li::before, .workflow-evidence-selected > li::after { display: none; }
+.workflow-outcome { display: grid; gap: 4px; }
+.workflow-outcome time { color: var(--workflow-muted); font-size: .8rem; }

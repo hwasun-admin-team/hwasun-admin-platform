@@ -58,6 +58,8 @@ function summary(input: unknown): WorkflowCaseSummary {
     ...(v.templateId == null ? {} : { templateId: uuid(v.templateId) }),
     ...(v.templateRevision == null ? {} : { templateRevision: integer(v.templateRevision, 1, Number.MAX_SAFE_INTEGER) }),
     ...(v.templateSection == null ? {} : { templateSection: string(v.templateSection) }),
+    ...(v.section == null ? {} : { section: string(v.section) }),
+    ...(v.completedAt == null ? {} : { completedAt: timestamp(v.completedAt) }),
   };
 }
 function step(input: unknown): WorkflowStep {
@@ -120,7 +122,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     async command(command: WorkflowCommand, requestId: string) {
       const result = await call("portal_staff_workflow_command_v1", { p_request_id: requestId, p_command: command });
       const id = uuid(result.id);
-      if (command.op !== "create" && id !== command.id) return malformed();
+      if (command.op !== "create" && id !== (command.op === "attach" ? command.dutyId : command.id)) return malformed();
       return { id, revision: integer(result.revision, 1, Number.MAX_SAFE_INTEGER) };
     },
   };

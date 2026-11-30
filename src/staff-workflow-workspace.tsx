@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import {
-  workflowCaseProcedureLabel, workflowCategoryLabels, workflowModeLabels, workflowProcedures,
+  workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryLabels, workflowModeLabels, workflowProcedures,
   workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowVersionLabel,
   type WorkflowCaseSummary, type WorkflowDetails,
@@ -27,12 +28,20 @@ type Props = {
   onCompleteWork?: (dutyId: string) => Promise<void>;
   reloadToken?: number;
 };
+type DialogMode = "evidence" | "archive";
+type DialogProps = Pick<Props, "cases" | "client" | "scope" | "active" | "canManage" | "onChanged" | "onPendingChange" | "onCompleteWork" | "reloadToken"> & {
+  id: string;
+  mode: DialogMode;
+  onClose: () => void;
+  relatedCases?: WorkflowCaseSummary[];
+  initialStepTitle?: string;
+};
 type View = "open" | "closed" | "standards";
 type CaseStep = WorkflowDetails["case"]["steps"][number];
 type StepStatus = CaseStep["status"];
 type WorkflowApi = ReturnType<typeof createStaffWorkflowApi>;
 type FilesApi = ReturnType<typeof createStaffWorkflowFilesApi>;
-type Command = Exclude<Parameters<WorkflowApi["command"]>[0], { op: "create" }>;
+type Command = Exclude<Parameters<WorkflowApi["command"]>[0], { op: "create" | "attach" }>;
 type FileKind = StaffWorkflowFile["kind"];
 type Mutation =
   | { kind: "case"; command: Command; reservation?: Awaited<ReturnType<typeof reserveStaffWorkflowRequest>> }
@@ -86,7 +95,7 @@ function CaseComparison({ entry, previous, locked, onOpen }: {
   return <div className="workflow-comparison">
     <section className="workflow-comparison-card" aria-label="이번 회차 적용 절차">
       <h3>이번 회차 적용 절차</h3>
-      <p>{entry.templateSection ?? workflowCategoryLabels[entry.category]} · 적용 절차 {workflowCaseProcedureLabel(entry)}</p>
+      <p>{workflowCaseSection(entry)} · 적용 절차 {workflowCaseProcedureLabel(entry)}</p>
       <p>{workflowModeLabels[entry.mode]}</p>
       {entry.mode !== "template" && current.version !== entry.basisVersion && <p className="workflow-subtle">현재 제공 절차 {workflowVersionLabel(current.version)}</p>}
     </section>
@@ -207,7 +216,7 @@ function CaseHistory({ details }: { details: WorkflowDetails }) {
 }
 
 function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen,
-  onPendingChange, onCompleteWork, reloadToken }: {
+  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle }: {
   id: string;
   cases: WorkflowCaseSummary[];
   api: WorkflowApi;
@@ -222,6 +231,8 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
   onPendingChange: Props["onPendingChange"];
   onCompleteWork: Props["onCompleteWork"];
   reloadToken: number;
+  dialogMode?: DialogMode;
+  initialStepTitle?: string;
 }) {
   const [details, setDetails] = useState<WorkflowDetails | null>(null);
   const [files, setFiles] = useState<StaffWorkflowFile[]>([]);
@@ -239,6 +250,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
   const [outcomeRevision, setOutcomeRevision] = useState<number | null>(null);
   const [fileDraft, setFileDraft] = useState<{ intent: string; file: File } | null>(null);
   const [resetFile, setResetFile] = useState(0);
+  const [selectedStep, setSelectedStep] = useState("");
   const inFlight = useRef(false);
   const mounted = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -255,7 +267,17 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     setLoading(true);
     setReadError("");
     void api.get(id).then(result => {
-      if (current) setDetails(result);
+      if (!current) return;
+      setDetails(result);
+      if (dialogMode === "evidence") {
+        const steps = result.case.steps;
+        const preferred = initialStepTitle?.trim().normalize("NFKC");
+        const matches = preferred ? steps.filter(step => step.title.trim().normalize("NFKC") === preferred) : [];
+        setSelectedStep(key => steps.find(step => step.key === key)?.key ??
+          (matches.length === 1 ? matches[0].key : undefined) ??
+          steps.find(step => step.status === "active" || step.status === "waiting")?.key ??
+          steps.find(step => step.status === "pending")?.key ?? steps[0]?.key ?? "");
+      }
     }).catch(error => {
       if (current) {
         setDetails(null);
@@ -263,7 +285,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
       }
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [api, id, reload, reloadToken]);
+  }, [api, id, reload, reloadToken, dialogMode, initialStepTitle]);
 
   useEffect(() => {
     let current = true;
@@ -386,6 +408,10 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     && (snapshot?.category !== "inspection" || !filesLoading && !filesError);
   const previous = snapshot?.sourceCaseId ? cases.find(entry => entry.id === snapshot.sourceCaseId && entry.status === "closed") : undefined;
 
+  const evidence = dialogMode === "evidence";
+  const evidenceStep = snapshot?.steps.find(step => step.key === selectedStep);
+  const shownSteps = evidence ? (evidenceStep ? [evidenceStep] : []) : snapshot?.steps ?? [];
+
   function fileUploader(kind: FileKind, stepKey: string | null, label: string, action: string) {
     const intent = kind + ":" + (stepKey ?? "");
     const chosen = fileDraft?.intent === intent ? fileDraft.file : null;
@@ -403,7 +429,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
         {snapshot && <CaseSummary entry={snapshot} />}</div>
       <div className="workflow-controls">
         <button type="button" disabled={locked} onClick={refresh}>다시 조회</button>
-        <button type="button" disabled={keepsDraft} onClick={onClose}>{closeLabel}</button>
+        {!dialogMode && <button type="button" disabled={keepsDraft} onClick={onClose}>{closeLabel}</button>}
       </div>
     </header>
     {loading && !snapshot && <p role="status">업무 진행 정보를 불러오고 있습니다.</p>}
@@ -419,13 +445,34 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
         setFeedback("같은 파일을 같은 위치에서 다시 선택하면 먼저 보낸 요청의 결과를 확인합니다.");
       }}>나중에 파일 다시 확인</button>}
     </div>}
+    {dialogMode && !busy && !retry && (!snapshot || !open) && (editing || fileDraft || outcome.trim()) &&
+      <button type="button" onClick={() => {
+        setEditing(null); setFileDraft(null); setResetFile(value => value + 1); setOutcome(""); setOutcomeRevision(null);
+      }}>미저장 입력 취소</button>}
     {!!snapshot && !!details && <>
-      <CaseComparison entry={snapshot} previous={previous} locked={locked || !!editing || !!fileDraft || !!outcome.trim()} onOpen={onOpen} />
-      <div className="workflow-detail-grid">
-        <section className="workflow-panel" aria-label="진행 타임라인">
-          <div className="workflow-panel-heading"><h3>진행 타임라인</h3>
+      {!evidence && <CaseComparison entry={snapshot} previous={previous} locked={locked || keepsDraft} onOpen={onOpen} />}
+      <div className={"workflow-detail-grid" + (evidence ? " workflow-evidence-grid" : "")}>
+        <section className="workflow-panel" aria-label={evidence ? "단계별 진행 자료" : "진행 타임라인"}>
+          <div className="workflow-panel-heading"><h3>{evidence ? "단계별 진행 자료" : "진행 타임라인"}</h3>
             <span>완료 {snapshot.steps.filter(step => step.status === "done").length}/{snapshot.steps.length}단계</span></div>
-          <ol className="workflow-timeline">{snapshot.steps.map(step => <li key={step.key} data-workflow-step={step.key}>
+          {evidence && <>
+            {snapshot.steps.length > 0 && <label>자료를 연결할 단계
+              <select aria-label="자료를 연결할 단계" value={evidenceStep?.key ?? ""} disabled={locked || keepsDraft}
+                onChange={event => setSelectedStep(event.currentTarget.value)}>
+                {snapshot.steps.map((step, index) => <option key={step.key} value={step.key}>
+                  {index + 1}단계 · {step.title} · {workflowStatusLabels[step.status]}
+                </option>)}
+              </select>
+            </label>}
+            {!edit && <p className="workflow-subtle">{open ? "이 업무의 진행 자료를 열람할 수 있습니다." : "완료한 업무의 진행 자료입니다."}</p>}
+            {filesError && <p className="workflow-error" role="alert">{filesError}</p>}
+            {!snapshot.steps.length && <div className="workflow-timeline-card">
+              <h4>업무 공통 자료</h4>
+              <CaseFiles files={files.filter(file => file.kind === "material" && file.stepKey === null)} busy={busy} download={file => void download(file)} />
+              {edit && fileUploader("material", null, "업무 공통 자료 파일", "진행 자료 저장")}
+            </div>}
+          </>}
+          <ol className={"workflow-timeline" + (evidence ? " workflow-evidence-selected" : "")}>{shownSteps.map(step => <li key={step.key} data-workflow-step={step.key}>
             <section className="workflow-timeline-card">
               <div className="workflow-step-heading">
                 <h4>{step.title}</h4>
@@ -451,18 +498,21 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
                     <button type="button" disabled={locked || !!editing}
                       onClick={() => setEditing({ key: step.key, approve: true, revision: snapshot.revision })}>예외 승인</button>}
                 </div>}
-              {edit && <details className="workflow-add-file">
+              {evidence && !filesLoading && !filesError && !files.some(file => file.kind === "material" && file.stepKey === step.key) &&
+                <p className="workflow-subtle">이 단계에 저장된 자료가 없습니다.</p>}
+              {edit && evidence && fileUploader("material", step.key, step.title + " 진행 자료 파일", "진행 자료 저장")}
+              {edit && !evidence && <details className="workflow-add-file">
                 <summary>진행 자료 추가</summary>
                 {fileUploader("material", step.key, "진행 자료 파일", "진행 자료 저장")}
               </details>}
             </section>
           </li>)}</ol>
         </section>
-        <div className="workflow-detail-reference">
+        {!evidence && <div className="workflow-detail-reference">
           <section className="workflow-panel" aria-label="업무 자료">
             <div className="workflow-panel-heading"><h3>업무 자료</h3>
               <span>{filesLoading ? "자료 조회 중" : files.length + "개 파일"}</span></div>
-            <p className="workflow-subtle">보관 위치 · {workflowStoragePath(snapshot.category, snapshot.title, snapshot.year, snapshot.templateSection).join(" / ")}</p>
+            <p className="workflow-subtle">보관 위치 · {workflowStoragePath(snapshot.category, snapshot.title, snapshot.year, workflowCaseSection(snapshot)).join(" / ")}</p>
             {filesError && <p className="workflow-error" role="alert">{filesError}</p>}
             <div className="workflow-resource-grid">
               <section className="workflow-comparison-card" aria-label="진행 자료">
@@ -492,7 +542,9 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
                   await onCompleteWork(snapshot.dutyId);
                   if (mounted.current && active()) refresh();
                 })}>업무 수행 완료</button>}
-            {snapshot.outcome && <p className="workflow-step-note">{snapshot.outcome}</p>}
+            {snapshot.outcome && <div className="workflow-outcome"><h4>마무리 내용</h4><p className="workflow-step-note">{snapshot.outcome}</p>
+              {snapshot.completedAt && <time dateTime={snapshot.completedAt}>정리 완료 · {formatTimestamp(snapshot.completedAt)}</time>}
+            </div>}
             {edit && <form className="workflow-final-form" onSubmit={(event: FormEvent) => {
               event.preventDefault();
               if (canFinish && outcome.trim() && outcomeRevision !== null && !outcomeStale && !locked && !editing) {
@@ -523,11 +575,74 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
                 disabled={!canFinish || !outcome.trim() || outcomeStale || locked || !!editing}>증빙 정리 완료</button>
             </form>}
           </section>
-        </div>
+        </div>}
       </div>
-      <CaseHistory details={details} />
+      {!evidence && <CaseHistory details={details} />}
     </>}
   </section>;
+}
+
+export function StaffWorkflowCaseDialog({ id, mode, cases, relatedCases, initialStepTitle, client, scope, active, canManage,
+  onClose, onChanged, onPendingChange, onCompleteWork, reloadToken = 0 }: DialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const headingId = useId();
+  const [trail, setTrail] = useState<string[]>([]);
+  const [pending, setPending] = useState(false);
+  const currentId = trail.at(-1) ?? id;
+  const currentMode = trail.length ? "archive" : mode;
+  const { projectId, userId } = scope;
+  const api = useMemo(() => createStaffWorkflowApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
+  const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
+  const available = useMemo(() => [...new Map([...cases, ...(relatedCases ?? [])].map(entry => [entry.id, entry])).values()], [cases, relatedCases]);
+  const original = available.find(entry => entry.id === id);
+  const priorCases = (relatedCases ?? available.filter(entry => original && workflowCaseSection(entry) === workflowCaseSection(original)))
+    .filter(entry => entry.status === "closed" && entry.id !== id && entry.id !== original?.sourceCaseId)
+    .slice().sort((a, b) => (b.completedAt ?? b.dueOn ?? "").localeCompare(a.completedAt ?? a.dueOn ?? "") || b.year - a.year || a.title.localeCompare(b.title, "ko"));
+  const pendingChanged = useCallback((value: boolean) => { setPending(value); onPendingChange?.(value); }, [onPendingChange]);
+
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    const opener = document.activeElement;
+    node.showModal();
+    return () => {
+      if (node.open) node.close();
+      if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+
+  function openPrior(next: string) {
+    if (!pending && next !== currentId) setTrail(value => [...value, next]);
+  }
+
+  return createPortal(<dialog ref={dialog} className="workflow-case-dialog" aria-modal="true" aria-labelledby={headingId}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!pending) onClose(); }}>
+    <div className="staff-workflow-workspace">
+      <header className="workflow-dialog-heading">
+        <h2 id={headingId}>{currentMode === "evidence" ? "단계별 자료 추가" : "업무 보관함"}</h2>
+        <div className="workflow-controls">
+          {!!trail.length && <button type="button" disabled={pending} onClick={() => setTrail(value => value.slice(0, -1))}>이전 회차로</button>}
+          <button type="button" disabled={pending} onClick={onClose}>닫기</button>
+        </div>
+      </header>
+      <WorkflowCaseDetail key={currentId} id={currentId} cases={available} api={api} fileApi={fileApi} scope={scope} active={active}
+        dialogMode={currentMode} initialStepTitle={trail.length ? undefined : initialStepTitle} canManage={canManage} onChanged={onChanged} onClose={onClose} closeLabel="닫기" onOpen={openPrior}
+        onPendingChange={pendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
+      {currentMode === "archive" && !trail.length && priorCases.length > 0 &&
+        <section className="workflow-panel" aria-label="같은 업무 영역의 완료 사례">
+          <div className="workflow-panel-heading"><h3>같은 업무 영역의 완료 사례</h3><span>{priorCases.length}건</span></div>
+          <ul className="workflow-case-list">{priorCases.map(entry => <li key={entry.id}>
+            <button type="button" disabled={pending} onClick={() => openPrior(entry.id)}>
+              <strong>{entry.title}</strong>
+              <span className="workflow-case-meta">
+                {entry.completedAt ? <time dateTime={entry.completedAt}>정리 완료 · {formatTimestamp(entry.completedAt)}</time> : <span>{entry.year}년</span>}
+                <span>{entry.assigneeName}</span>
+              </span>
+            </button>
+          </li>)}</ul>
+        </section>}
+    </div>
+  </dialog>, document.body);
 }
 
 export function StaffWorkflowArchive({ cases, loading, loadError, client, scope, active, canManage, onChanged,

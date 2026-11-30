@@ -143,11 +143,8 @@
   overflow-wrap: anywhere;
 }
 .shared-duty-calendar button.shared-duty-calendar-task-trigger:not(:disabled):hover { border-color: #cbded1; background: #eef5ef; }
-.shared-duty-calendar-task-line > span:not([class]),
-.shared-duty-calendar-structure { color: #526869; font-size: .82rem; overflow-wrap: anywhere; }
+.shared-duty-calendar-task-line > span:not([class]) { color: #526869; font-size: .82rem; overflow-wrap: anywhere; }
 .shared-duty-calendar-task-line time { white-space: nowrap; }
-.shared-duty-calendar-structure { margin-block-start: 4px; }
-.shared-duty-calendar-structure .shared-duty-checklist { margin-block: 3px; }
 
 @container shared-duties (max-width: 540px) {
   .shared-duty-calendar-cell { min-height: 44px; grid-template-rows: 1fr; padding: 2px 1px; }
@@ -167,7 +164,7 @@
   .shared-duty-calendar-task-line > span:nth-child(3) { grid-column: 1; }
 }
 
-.shared-calendar-action-menu, .shared-calendar-task-dialog {
+.shared-calendar-action-menu, .shared-calendar-task-dialog, .shared-calendar-task-context {
   --calendar-action-ink: #173c3e;
   --calendar-action-green: #145e4f;
   --calendar-action-pale: #edf5f0;
@@ -188,6 +185,32 @@
   gap: 5px;
 }
 
+.shared-calendar-task-context {
+  position: fixed;
+  z-index: 1099;
+  pointer-events: none;
+  width: min(23rem, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: .84rem;
+  overflow-wrap: anywhere;
+}
+
+.shared-calendar-task-context[hidden] { display: none; }
+.shared-calendar-task-context :is(dl, dd, ul, p) { margin: 0; }
+.shared-calendar-task-context dl { display: grid; gap: 3px; }
+.shared-calendar-task-context dl > div { display: grid; grid-template-columns: 4.8rem minmax(0, 1fr); gap: 4px 8px; }
+.shared-calendar-task-context dt { color: #526869; }
+.shared-calendar-task-context dd { font-weight: 620; white-space: pre-line; }
+.shared-calendar-task-context section { display: grid; gap: 4px; padding-block-start: 7px; border-block-start: 1px solid #d1dfda; }
+.shared-calendar-task-context section p { color: #526869; }
+.shared-calendar-task-context ul { display: grid; gap: 3px; padding: 0; list-style: none; }
+.shared-calendar-task-context li { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 4px 8px; }
+.shared-calendar-task-context time { color: #526869; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
 .shared-calendar-action-menu header, .shared-calendar-task-dialog header, .shared-calendar-task-dialog footer {
   display: flex;
   align-items: center;
@@ -204,7 +227,7 @@
   font-size: .85rem;
 }
 
-.shared-calendar-action-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.shared-calendar-action-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 
 :is(.shared-calendar-action-menu, .shared-calendar-task-dialog) button {
   min-height: 44px;
@@ -219,6 +242,12 @@
 
 :is(.shared-calendar-action-menu, .shared-calendar-task-dialog) button:not(:disabled):hover { background: var(--calendar-action-pale); }
 :is(.shared-calendar-action-menu, .shared-calendar-task-dialog) button:disabled { opacity: .55; }
+:is(.shared-calendar-action-menu, .shared-calendar-task-dialog) .shared-calendar-action-danger {
+  border-color: #a43d34;
+  background: #fff;
+  color: #90372f;
+}
+:is(.shared-calendar-action-menu, .shared-calendar-task-dialog) .shared-calendar-action-danger:not(:disabled):hover { background: #fff2ef; }
 :is(.shared-calendar-action-menu, .shared-calendar-task-dialog) :is(button, input, textarea, select):focus-visible {
   outline: 3px solid #277d6e;
   outline-offset: 2px;

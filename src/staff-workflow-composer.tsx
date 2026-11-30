@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
-  startFromWorkflowProcedure, stepsFromWorkflowCase, workflowCaseProcedureLabel, workflowCategoryLabels, workflowModeLabels, workflowProcedures,
+  startFromWorkflowProcedure, stepsFromWorkflowCase, workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryForTitle,
+  workflowCategoryLabels, workflowModeLabels, workflowProcedures,
   workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowStepLimit, workflowStepTitleLimit, workflowVersionLabel,
   type WorkflowCaseSummary, type WorkflowCategory, type WorkflowDetails,
@@ -31,12 +32,6 @@ const modeDescriptions: Record<ManualMode, string> = {
   new: "업무 종류의 기본 단계에서 시작",
 };
 
-function categoryForTitle(title: string): WorkflowCategory {
-  if (/납품|물품\s*검수|교구\s*검수/u.test(title)) return "inspection";
-  if (/행사|발표회|전시회/u.test(title)) return "event";
-  return "general";
-}
-
 export function StaffWorkflowComposer({
   value, onChange, title, today, date, cases, loading, error,
   procedures, proceduresLoading, proceduresError, loadCase, onRefresh,
@@ -58,7 +53,7 @@ export function StaffWorkflowComposer({
 
   function chooseMode(mode: ManualMode) {
     resetSource();
-    const category = value?.category ?? categoryForTitle(title);
+    const category = value?.category ?? workflowCategoryForTitle(title);
     onChange({
       mode, category, year: value?.year || Number(today.slice(0, 4)),
       basisVersion: workflowProcedures[category].version, sourceCaseId: null,
@@ -170,7 +165,7 @@ export function StaffWorkflowComposer({
           <p>당시 적용 절차 · {workflowCaseProcedureLabel(prior)}</p>
           <p>{prior.year}년 · {prior.title} · 담당 {prior.assigneeName}
             {prior.dueOn && <> · 마감 <time dateTime={prior.dueOn}>{prior.dueOn}</time></>}</p>
-          <p>{workflowStoragePath(prior.category, prior.title, prior.year, prior.templateSection).join(" / ")}</p>
+          <p>{workflowStoragePath(prior.category, prior.title, prior.year, workflowCaseSection(prior)).join(" / ")}</p>
           <ol>{prior.steps.map(step => <li key={step.key}>{step.title} · {workflowStatusLabels[step.status]}</li>)}</ol>
         </details>}
         {!!value.steps.length && <section className="sw-composer-steps" aria-label="진행 순서">

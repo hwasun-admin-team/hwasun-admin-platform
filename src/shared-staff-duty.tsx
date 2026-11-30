@@ -10,11 +10,13 @@ import {
 import { reserveSharedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyCalendar } from "./shared-duty-calendar";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
-import { StaffWorkflowArchive } from "./staff-workflow-workspace";
+import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
+import { StaffWorkflowSetupDialog } from "./staff-workflow-setup-dialog";
 import { StaffWorkflowComposer } from "./staff-workflow-composer";
 import { createStaffWorkflowProceduresApi } from "./staff-workflow-procedures-api";
 import {
-  startFromWorkflowProcedure, workflowStepLimit, type WorkflowCaseSummary, type WorkflowCreate,
+  startFromWorkflowProcedure, workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey,
+  workflowStepLimit, type WorkflowAttach, type WorkflowCaseSummary, type WorkflowCreate,
   type WorkflowProcedureTemplate, type WorkflowStart,
 } from "./staff-workflow-model";
 import "./shared-staff-duty.css";
@@ -29,9 +31,11 @@ type Props = {
   procedureReloadToken?: number;
 };
 export type SharedDutyTemplate = { id: string; title: string; structure: SharedDutyStructure; roleTitle?: string; domainKey?: string };
-type Submission = { command: SharedDutyCommand | WorkflowCreate; title: string };
+type Submission = { command: SharedDutyCommand | WorkflowCreate | WorkflowAttach; title: string };
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>;
 type WorkType = SharedDutyStructure["workType"];
+type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
+type CategoryHistoryEntry = { id: string; title: string; completedOn: string };
 type DraftChild = SharedDutyStructure["checklist"][number] & { key: string };
 type Draft = {
   title: string; assigneeId: string; dueOn: string; shared: boolean;
@@ -47,6 +51,19 @@ const headings = ["오늘", "이번 주", "기한 지남·누락", "마감 미�
 const seoulTimestamp = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
+
+function isWorkflowSubmission(command: Submission["command"]): command is WorkflowCreate | WorkflowAttach {
+  return command.op === "attach" || "task" in command;
+}
+
+function pendingChildren(task: SharedDuty) {
+  return (task.structure?.checklist.length ?? 0) > (task.completedSubtasks?.length ?? 0);
+}
+
+function dutySection(task: SharedDuty, entry?: WorkflowCaseSummary) {
+  return task.structure?.section || (entry
+    ? workflowCaseSection(entry) : workflowProcedures[workflowCategoryForTitle(task.title)].section);
+}
 
 function linkedWorkflowCase() {
   const id = new URLSearchParams(window.location.search).get("dutyCase");
@@ -118,7 +135,7 @@ function useSeoulDay() {
 }
 
 type DutyRowsProps = {
-  tasks: SharedDuty[]; actorId: string; blocked: boolean; complete: (task: SharedDuty) => void;
+  tasks: SharedDuty[]; actorId: string; blocked: boolean; complete: (task: SharedDuty, childIndex?: number) => void;
   workflows: ReadonlyMap<string, WorkflowCaseSummary>; openWorkflow: (id: string) => void;
 };
 
@@ -150,14 +167,20 @@ function DutyRows({ tasks, actorId, blocked, complete, workflows, openWorkflow }
       </div>
       <span className="shared-duty-assignee">{task.assigneeName}</span>
       {task.dueOn ? <time className="shared-duty-deadline" dateTime={task.dueOn}>{task.dueOn}</time> : <span className="shared-duty-deadline">마감 미정</span>}
-      {!task.completedAt && task.assigneeId === actorId &&
+      {!task.completedAt && !pendingChildren(task) && task.assigneeId === actorId &&
         <button type="button" className="shared-duty-complete" aria-label={`완료 · ${task.title}`}
           disabled={blocked} onClick={() => complete(task)}>완료</button>}
       {task.completedAt && <span className="shared-duty-completed">완료</span>}
     </div>
     {!!task.structure?.checklist.length && <ul className="shared-duty-checklist" aria-label={`${task.title} 하위업무`}>
-      {task.structure.checklist.map((child, index) =>
-        <li key={index}>{child.title}<WorkTypeBadge value={child.workType} /></li>)}
+      {task.structure.checklist.map((child, index) => {
+        const finished = !!task.completedAt || task.completedSubtasks?.some(entry => entry.index === index);
+        return <li key={index}>{child.title}<WorkTypeBadge value={child.workType} />
+          {finished ? <span className="shared-duty-completed">완료</span> : task.assigneeId === actorId &&
+            <button type="button" disabled={blocked} aria-label={`완료 · ${child.title}`}
+              onClick={() => complete(task, index)}>완료</button>}
+        </li>;
+      })}
     </ul>}
     {workflows.has(task.id) && <button type="button" className="shared-duty-workflow-link" disabled={blocked}
       aria-label={`업무 보관함 · ${task.title}`} onClick={() => openWorkflow(workflows.get(task.id)!.id)}>업무 보관함</button>}
@@ -191,6 +214,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const [range, setRange] = useState<"mine" | "institution">("mine");
   const [display, setDisplay] = useState<"calendar" | "list" | "archive">(initialDutyDisplay);
   const [requestedCase, setRequestedCase] = useState(linkedWorkflowCase);
+  const [inlineWorkflow, setInlineWorkflow] = useState<InlineWorkflow | null>(null);
   const [workflowDraft, setWorkflowDraft] = useState<WorkflowStart | null>(null);
   const [workflowCases, setWorkflowCases] = useState<WorkflowCaseSummary[]>([]);
   const [workflowLoading, setWorkflowLoading] = useState(true);
@@ -211,6 +235,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const nameInput = useRef<HTMLTextAreaElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
+  const inlineOpener = useRef<HTMLButtonElement | null>(null);
   const completedPanel = useRef<HTMLDetailsElement>(null);
   const openCompletedOnList = useRef(false);
   const groupsId = useId();
@@ -225,6 +250,34 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const grouped = useMemo(() => buckets(visibleTasks, today), [visibleTasks, today]);
   const blocked = !!attempt || loading || saving || archiveBusy;
   const workflows = useMemo(() => new Map(workflowCases.map(item => [item.dutyId, item])), [workflowCases]);
+  const { categoryByDuty, categoryHistory } = useMemo(() => {
+    const categories = new Map<string, string>();
+    const history = new Map<string, CategoryHistoryEntry[]>();
+    const recorded = new Set<string>();
+    const add = (section: string, id: string, title: string, value: string) => {
+      const key = workflowSectionKey(section);
+      const entry = { id, title, completedOn: seoulToday(new Date(value)) };
+      const group = history.get(key);
+      if (group) group.push(entry);
+      else history.set(key, [entry]);
+      recorded.add(id);
+    };
+    for (const entry of workflowCases) {
+      if (entry.status === "closed" && entry.completedAt) add(workflowCaseSection(entry), entry.dutyId, entry.title, entry.completedAt);
+    }
+    for (const task of snapshot?.tasks ?? []) {
+      const section = dutySection(task, workflows.get(task.id));
+      categories.set(task.id, section);
+      if (task.completedAt && !recorded.has(task.id)) add(section, task.id, task.title, task.completedAt);
+    }
+    for (const entries of history.values()) entries.sort((a, b) => b.completedOn.localeCompare(a.completedOn));
+    return { categoryByDuty: categories, categoryHistory: history };
+  }, [snapshot, workflows, workflowCases]);
+  const inlineTask = inlineWorkflow && snapshot?.tasks.find(task => task.id === inlineWorkflow.taskId);
+  const inlineCaseId = inlineWorkflow?.caseId ?? (inlineTask ? workflows.get(inlineTask.id)?.id : undefined);
+  const relatedCases = inlineTask ? workflowCases.filter(entry => entry.status === "closed" &&
+    entry.id !== inlineCaseId && workflowSectionKey(workflowCaseSection(entry)) === workflowSectionKey(dutySection(inlineTask, workflows.get(inlineTask.id))))
+      .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? "")) : [];
   const activeProcedure = workflowDraft?.mode === "template"
     ? procedures.find(procedure => procedure.id === workflowDraft.templateId && procedure.revision === workflowDraft.templateRevision)
     : undefined;
@@ -328,13 +381,13 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     setFeedback("");
     let request = previous;
     try {
-      request ??= { ...submission, ...await ("task" in submission.command
+      request ??= { ...submission, ...await (isWorkflowSubmission(submission.command)
         ? reserveStaffWorkflowRequest(scope, submission.command) : reserveSharedDutyRequest(scope, submission.command)) };
       if (!mounted.current || !active()) return false;
       setAttempt(request);
       const command = request.command;
-      const createdWorkflow = "task" in command ? await workflowApi.command(command, request.id) : null;
-      if (!("task" in command)) await api.command(command, request.id);
+      const createdWorkflow = isWorkflowSubmission(command) ? await workflowApi.command(command, request.id) : null;
+      if (!isWorkflowSubmission(command)) await api.command(command, request.id);
       if (!mounted.current || !active()) return false;
       request.release();
       setAttempt(null);
@@ -348,11 +401,14 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           setSelectedAssignee("");
         }
         setFeedback(`‘${request.title}’ 업무를 ${task.assigneeId === userId ? "등록" : "배정"}했습니다.`);
-      } else if (command.op === "edit") setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
+      } else if (command.op === "attach" && createdWorkflow) {
+        setInlineWorkflow(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
+      } else if (command.op === "edit" || command.op === "renameSubtask") setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
+      else if (command.op === "delete") setFeedback(`‘${request.title}’ 업무를 삭제했습니다.`);
       else if (command.op === "addSubtask") setFeedback(`‘${request.title}’의 세부업무를 추가했습니다.`);
       else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
       refresh();
-      requestAnimationFrame(() => result.current?.focus());
+      if (command.op !== "attach") requestAnimationFrame(() => result.current?.focus());
       return true;
     } catch (error) {
       if (!mounted.current || !active()) return false;
@@ -398,36 +454,40 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     void send({ title, command });
   }
 
-  async function complete(task: SharedDuty) {
+  async function complete(task: SharedDuty, childIndex?: number) {
     if (blocked || task.completedAt || task.assigneeId !== userId) return false;
+    if (childIndex !== undefined) {
+      const child = task.structure?.checklist[childIndex];
+      if (!child || task.completedSubtasks?.some(entry => entry.index === childIndex)) return false;
+      return send({ title: child.title, command: { op: "completeSubtask", id: task.id, childIndex, expectedRevision: task.revision ?? 1 } });
+    }
+    if (pendingChildren(task)) return false;
     return send({ title: task.title, command: { op: "complete", id: task.id } });
   }
 
-  function canEditTask(task: SharedDuty) {
-    return !task.completedAt && (task.assigneeId === userId || manager);
+  function canEditTask(task: SharedDuty, childIndex?: number) {
+    return !task.completedAt && (task.assigneeId === userId || manager) &&
+      (childIndex === undefined || !!task.structure?.checklist[childIndex] &&
+        !task.completedSubtasks?.some(entry => entry.index === childIndex));
   }
 
-  function editTask(task: SharedDuty, changes: { title: string; dueOn: string | null }) {
+  function editTask(task: SharedDuty, changes: { title: string; dueOn: string | null }, childIndex?: number) {
     const title = changes.title.trim();
-    if (blocked || !canEditTask(task)) return Promise.resolve(false);
+    if (blocked || !canEditTask(task, childIndex)) return Promise.resolve(false);
     if (!title || title.length > (task.structure ? structureLimits.title : 200) ||
-        changes.dueOn !== null && !opsDate(changes.dueOn)) {
-      setWriteError("업무명과 마감일을 확인해 주세요.");
+        childIndex === undefined && changes.dueOn !== null && !opsDate(changes.dueOn)) {
+      setWriteError(childIndex === undefined ? "업무명과 마감일을 확인해 주세요." : "하위업무 이름을 확인해 주세요.");
       return Promise.resolve(false);
     }
-    return send({ title, command: { op: "edit", id: task.id, title, dueOn: changes.dueOn,
-      expectedRevision: task.revision ?? 1 } });
+    const row = { id: task.id, title, expectedRevision: task.revision ?? 1 };
+    return send({ title, command: childIndex === undefined
+      ? { ...row, op: "edit", dueOn: changes.dueOn } : { ...row, op: "renameSubtask", childIndex } });
   }
 
-  function addSubtask(task: SharedDuty, child: { title: string; workType: WorkType }) {
-    const title = child.title.trim();
-    if (blocked || !canEditTask(task)) return Promise.resolve(false);
-    if (!title || title.length > structureLimits.title || (task.structure?.checklist.length ?? 0) >= structureLimits.checklist) {
-      setWriteError("세부업무 이름과 개수를 확인해 주세요.");
-      return Promise.resolve(false);
-    }
-    return send({ title: task.title, command: { op: "addSubtask", id: task.id, title, workType: child.workType,
-      expectedRevision: task.revision ?? 1 } });
+  function deleteTask(task: SharedDuty, childIndex?: number) {
+    if (blocked || !canEditTask(task, childIndex)) return Promise.resolve(false);
+    const title = childIndex === undefined ? task.title : task.structure!.checklist[childIndex].title;
+    return send({ title, command: { op: "delete", id: task.id, childIndex: childIndex ?? null, expectedRevision: task.revision ?? 1 } });
   }
 
   function setCaseUrl(id: string | null, archive: boolean) {
@@ -451,10 +511,30 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     updateCaseAddress(id, true);
     setDisplay("archive");
   }
-  const openTaskWorkflow = (taskId: string) => {
-    const workflow = workflows.get(taskId);
-    if (workflow) openWorkflow(workflow.id);
-  };
+  function openTaskWorkflow(taskId: string, mode: InlineWorkflow["mode"], childIndex?: number, opener?: HTMLButtonElement) {
+    const task = snapshot?.tasks.find(item => item.id === taskId);
+    if (blocked || !task || !workflows.has(taskId) && task.assigneeId !== userId) return;
+    inlineOpener.current = opener ?? null;
+    setWriteError("");
+    setInlineWorkflow({ taskId, mode, childTitle: childIndex === undefined ? undefined : task.structure?.checklist[childIndex]?.title });
+  }
+
+  function closeInlineWorkflow() {
+    const opener = inlineOpener.current;
+    inlineOpener.current = null;
+    setInlineWorkflow(null);
+    requestAnimationFrame(() => { if (opener?.isConnected && !opener.disabled) opener.focus({ preventScroll: true }); });
+  }
+
+  async function completeArchivedWork(dutyId: string) {
+    const task = snapshot?.tasks.find(item => item.id === dutyId);
+    if (!task || task.assigneeId !== userId || saving || attempt) throw new Error("담당 업무를 다시 확인해 주세요.");
+    if (task.completedAt) return;
+    if (pendingChildren(task)) throw new Error("캘린더에서 남은 하위업무를 먼저 완료해 주세요.");
+    if (!await send({ title: task.title, command: { op: "complete", id: dutyId } }, undefined, true)) {
+      throw new Error("업무 수행 완료 결과를 확인하지 못했습니다.");
+    }
+  }
   function startFromCalendar(dueOn: string) {
     setDraft(current => ({ ...current, dueOn }));
     setWriteError("");
@@ -588,7 +668,8 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     <div id={groupsId} className="shared-duty-content" aria-busy={loading}>
       {snapshot && <div hidden={display !== "calendar"}>
         <SharedDutyCalendar tasks={visibleTasks} today={today} actorId={userId} busy={blocked} onComplete={complete}
-          saving={saving} actionError={writeError} canEditTask={canEditTask} onEditTask={editTask} onAddSubtask={addSubtask}
+          saving={saving} actionError={writeError} canEditTask={canEditTask} canDeleteTask={canEditTask} onEditTask={editTask} onDeleteTask={deleteTask}
+          categoryByDuty={categoryByDuty} categoryHistory={categoryHistory}
           workflowDutyIds={workflows} onOpenWorkflow={openTaskWorkflow}
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
       </div>}
@@ -597,14 +678,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           active={active} canManage={manager} onChanged={refreshWorkflows} requestedCaseId={requestedCase}
           reloadToken={revision} onPendingChange={archivePending} onCloseCase={() => updateCaseAddress(null, true)}
           onCaseAddressChange={id => setCaseUrl(id, true)}
-          onCompleteWork={async dutyId => {
-            const task = snapshot?.tasks.find(item => item.id === dutyId);
-            if (!task || task.assigneeId !== userId || saving || attempt) throw new Error("담당 업무를 다시 확인해 주세요.");
-            if (task.completedAt) return;
-            if (!await send({ title: task.title, command: { op: "complete", id: dutyId } }, undefined, true)) {
-              throw new Error("업무 수행 완료 결과를 확인하지 못했습니다.");
-            }
-          }} />
+          onCompleteWork={completeArchivedWork} />
       </>}
       {snapshot && display === "list" && <div className="shared-duty-groups">
         {headings.slice(0, 4).map((heading, index) => <section key={heading} className="shared-duty-group" aria-label={heading}>
@@ -622,5 +696,22 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
         </details>}
       </div>}
     </div>
+    {inlineWorkflow && inlineTask && (inlineCaseId
+      ? <StaffWorkflowCaseDialog key={inlineCaseId} id={inlineCaseId} mode={inlineWorkflow.mode} cases={workflowCases}
+        relatedCases={relatedCases} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}
+        reloadToken={revision} onChanged={refreshWorkflows} onPendingChange={archivePending} onCompleteWork={completeArchivedWork}
+        onClose={closeInlineWorkflow} />
+      : <StaffWorkflowSetupDialog task={inlineTask} section={dutySection(inlineTask)} mode={inlineWorkflow.mode} childTitle={inlineWorkflow.childTitle}
+        relatedCases={relatedCases} loading={workflowLoading} saving={saving} error={writeError || workflowError} retry={!!attempt}
+        onClose={closeInlineWorkflow}
+        onOpenPast={caseId => setInlineWorkflow(current => current && { ...current, caseId, mode: "archive" })}
+        onPrepare={() => {
+          if (attempt) { void send(attempt, attempt); return; }
+          if (blocked || inlineTask.assigneeId !== userId) return;
+          void send({ title: inlineTask.title, command: {
+            op: "attach", dutyId: inlineTask.id, category: workflowCategoryForTitle(inlineTask.title),
+            year: Number((inlineTask.dueOn ?? today).slice(0, 4)),
+          } });
+        }} />)}
   </section>;
 }

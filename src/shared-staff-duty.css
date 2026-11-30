@@ -44,6 +44,27 @@
 .shared-duty-workspace :is(.shared-duty-primary,.shared-duty-complete):not(:disabled):hover { color: #fff; background: #104a3f; }
 .shared-duty-workspace :is(button,summary,input,select,textarea):focus-visible { outline: 3px solid #277d6e; outline-offset: 2px; }
 .shared-duty-workspace button:disabled { opacity: .55; cursor: default; }
+
+.staff-workflow-setup-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 18px;
+  border: 1px solid #9cb9b0;
+  border-radius: 12px;
+  background: #fff;
+  color: #173c3e;
+}
+.staff-workflow-setup-dialog::backdrop { background: #122e37a6; }
+.staff-workflow-setup-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.staff-workflow-setup-dialog h2 { margin: 0; font-size: 1.22rem; }
+.staff-workflow-setup-context { display: grid; gap: 4px; margin-top: 12px; padding: 10px; border-radius: 7px; background: #edf5f0; }
+.staff-workflow-setup-context span, .staff-workflow-setup-dialog time { color: #526869; font-size: .85rem; }
+.staff-workflow-setup-dialog button.staff-workflow-setup-primary { background: #145e4f; border-color: #145e4f; color: #fff; }
+.staff-workflow-setup-dialog h3 { font-size: 1rem; margin: 14px 0 5px; }
+.staff-workflow-setup-dialog ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.staff-workflow-setup-dialog li button { display: flex; align-items: center; width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; text-align: start; }
+.staff-workflow-setup-error { color: #8b3b29; }
 .shared-duty-range { display: flex; flex-wrap: wrap; gap: 6px; }
 .shared-duty-range button { min-width: 6rem; }
 

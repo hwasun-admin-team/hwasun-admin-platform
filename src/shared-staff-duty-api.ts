@@ -26,6 +26,7 @@ export type SharedDuty = {
   completedAt: string | null;
   structure: SharedDutyStructure | null;
   revision?: number;
+  completedSubtasks?: { index: number; completedAt: string; completedByName: string }[];
 };
 
 export type SharedDutyList = {
@@ -41,7 +42,10 @@ export type SharedDutyCommand =
       visibility: SharedDutyVisibility; structure?: SharedDutyStructure }
   | { op: "complete"; id: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
-  | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; expectedRevision: number };
+  | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; expectedRevision: number }
+  | { op: "renameSubtask"; id: string; childIndex: number; title: string; expectedRevision: number }
+  | { op: "delete"; id: string; childIndex: number | null; expectedRevision: number }
+  | { op: "completeSubtask"; id: string; childIndex: number; expectedRevision: number };
 
 export class SharedDutyError extends Error {
   constructor(readonly code: "access" | "invalid" | "unavailable", message: string) { super(message); }
@@ -99,12 +103,25 @@ function parseTask(input: unknown): SharedDuty {
   const visibility = task.visibility;
   if (visibility !== "private" && visibility !== "team") return malformed();
   if ((task.completedAt === null) !== (task.completedByName === null)) return malformed();
+  const structure = parseStructure(task.structure);
+  let completedSubtasks: SharedDuty["completedSubtasks"];
+  if (task.completedSubtasks != null) {
+    if (!Array.isArray(task.completedSubtasks) || task.completedSubtasks.length > (structure?.checklist.length ?? 0)) return malformed();
+    completedSubtasks = task.completedSubtasks.map(value => {
+      const child = row(value);
+      const index = child.index;
+      if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0 || index >= (structure?.checklist.length ?? 0)) return malformed();
+      return { index, completedAt: timestamp(child.completedAt), completedByName: string(child.completedByName) };
+    });
+    if (new Set(completedSubtasks.map(child => child.index)).size !== completedSubtasks.length) return malformed();
+  }
   return {
     id: uuid(task.id), title: string(task.title), assigneeId: uuid(task.assigneeId), assigneeName: string(task.assigneeName),
     assignedByName: string(task.assignedByName), assignedAt: timestamp(task.assignedAt),
     dueOn: task.dueOn === null ? null : civilDate(task.dueOn), visibility,
     completedByName: nullableString(task.completedByName), completedAt: task.completedAt === null ? null : timestamp(task.completedAt),
-    structure: parseStructure(task.structure),
+    structure,
+    ...(completedSubtasks ? { completedSubtasks } : {}),
     ...(task.revision === undefined ? {} : { revision: revision(task.revision) }),
   };
 }
@@ -136,6 +153,12 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       if (error.message === "staff_duty_checklist_full") {
         throw new SharedDutyError("invalid", "세부업무는 한 업무에 최대 100개까지 추가할 수 있습니다.");
       }
+      if (error.message === "staff_duty_subtasks_required") {
+        throw new SharedDutyError("invalid", "달력에서 남은 하위업무를 먼저 완료해 주세요.");
+      }
+      if (error.message === "staff_duty_subtask_completed") {
+        throw new SharedDutyError("invalid", "완료한 하위업무는 수정하거나 삭제할 수 없습니다.");
+      }
       if (error.code === "42501" || error.code === "28000" || error.code === "PGRST301") {
         throw new SharedDutyError("access", "현재 기관에서 이 업무를 처리할 권한이 없습니다.");
       }
@@ -157,7 +180,7 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       const data = await call("portal_staff_duty_command_v1", { p_request_id: requestId, p_command: command });
       const resultId = uuid(data.id);
       if (command.op !== "create" && command.id !== resultId) return malformed();
-      if (command.op === "edit" || command.op === "addSubtask") revision(data.revision);
+      if ("expectedRevision" in command) revision(data.revision);
     },
   };
 }

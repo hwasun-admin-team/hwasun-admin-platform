@@ -71,6 +71,7 @@ export type WorkflowCaseSummary = {
   category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string; sourceCaseId: string | null;
   status: "open" | "closed"; revision: number;
   templateId?: string; templateRevision?: number; templateSection?: string;
+  section?: string; completedAt?: string;
 };
 export type WorkflowDetails = {
   case: WorkflowCaseSummary & { steps: WorkflowStep[]; outcome: string };
@@ -87,14 +88,29 @@ export type WorkflowStart = {
   templateId?: string; templateRevision?: number;
 };
 export type WorkflowCreate = WorkflowStart & { op: "create"; task: Extract<SharedDutyCommand, { op: "create" }> };
+export type WorkflowAttach = { op: "attach"; dutyId: string; category: WorkflowCategory; year: number };
 type WorkflowUpdate = { id: string; expectedRevision: number };
-export type WorkflowCommand = WorkflowCreate
+export type WorkflowCommand = WorkflowCreate | WorkflowAttach
   | (WorkflowUpdate & { op: "step"; stepKey: string; status: WorkflowStepStatus; note: string; followUpOn: string | null })
   | (WorkflowUpdate & { op: "approveSkip"; stepKey: string; note: string })
   | (WorkflowUpdate & { op: "finish"; outcome: string });
 
 export function workflowStoragePath(category: WorkflowCategory, title: string, year: number, section?: string) {
   return ["공유 업무 보관함", section || workflowProcedures[category].section, year + "년", title.trim() || workflowCategoryLabels[category]];
+}
+
+export function workflowCategoryForTitle(title: string): WorkflowCategory {
+  if (/납품|물품\s*검수|교구\s*검수/u.test(title)) return "inspection";
+  if (/행사|발표회|전시회|공개수업/u.test(title)) return "event";
+  return "general";
+}
+
+export function workflowCaseSection(entry: Pick<WorkflowCaseSummary, "section" | "templateSection" | "category">) {
+  return entry.section || entry.templateSection || workflowProcedures[entry.category].section;
+}
+
+export function workflowSectionKey(section: string) {
+  return section.trim().normalize("NFKC").toLocaleLowerCase("ko-KR");
 }
 
 export function startFromWorkflowProcedure(procedure: WorkflowProcedureTemplate, date: string): WorkflowStart {
