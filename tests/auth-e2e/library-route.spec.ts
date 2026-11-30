@@ -38,9 +38,10 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: rowName, exact: true }).click();
     const detail = page.getByRole("dialog", { name: "도서 확인" });
     await scan(detail, "실물 바코드", isbn);
-    const consent = detail.getByRole("checkbox", { name: /같은 바코드.*실물 도서/ });
+    const duplicate = page.getByRole("alertdialog", { name: "같은 바코드가 읽혔습니다" });
+    const consent = duplicate.getByRole("checkbox", { name: /같은 바코드.*실물 도서/ });
     await expect(consent).toBeVisible();
-    const confirm = detail.getByRole("button", { name: "실물 확인 저장" });
+    const confirm = duplicate.getByRole("button", { name: "실물 확인 저장" });
     await expect(confirm).toBeDisabled();
     expect(service.commands).toHaveLength(0);
     await consent.check();
