@@ -1,0 +1,169 @@
+.shared-duty-workspace {
+  --shared-duty-ink: #173c3e;
+  --shared-duty-muted: #526869;
+  --shared-duty-line: #d1dfda;
+  --shared-duty-green: #145e4f;
+  --shared-duty-pale: #edf5f0;
+  color: var(--shared-duty-ink);
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  container: shared-duties / inline-size;
+}
+
+.shared-duty-heading,
+.shared-duty-actions,
+.shared-duty-group > header,
+.shared-duty-extra > summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.shared-duty-heading,
+.shared-duty-group > header { justify-content: space-between; }
+.shared-duty-heading,
+.shared-duty-actions { flex-wrap: wrap; }
+.shared-duty-heading h2 { margin: 0; font-size: clamp(1.25rem, 2.8vw, 1.55rem); letter-spacing: -.035em; }
+.shared-duty-workspace button {
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid #97b6ac;
+  border-radius: 8px;
+  color: var(--shared-duty-ink);
+  background: #fff;
+  font: inherit;
+  font-weight: 650;
+}
+.shared-duty-workspace button:not(:disabled):hover { border-color: var(--shared-duty-green); background: var(--shared-duty-pale); }
+.shared-duty-workspace .shared-duty-primary,
+.shared-duty-workspace .shared-duty-complete {
+  color: #fff;
+  border-color: var(--shared-duty-green);
+  background: var(--shared-duty-green);
+}
+.shared-duty-workspace :is(.shared-duty-primary,.shared-duty-complete):not(:disabled):hover { color: #fff; background: #104a3f; }
+.shared-duty-workspace :is(button,summary,input,select):focus-visible { outline: 3px solid #277d6e; outline-offset: 2px; }
+.shared-duty-workspace button:disabled { opacity: .55; cursor: default; }
+.shared-duty-feedback:empty { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); }
+.shared-duty-feedback, .shared-duty-error {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: var(--shared-duty-pale);
+  font-size: .94rem;
+}
+.shared-duty-error { color: #8a372a; background: #fff2eb; }
+
+.shared-duty-form { background: #fff; border: 1px solid var(--shared-duty-line); border-radius: 10px; padding: 12px; }
+.shared-duty-form fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.shared-duty-form legend { padding: 0 0 10px; font-weight: 700; }
+.shared-duty-form label { display: grid; gap: 4px; min-width: 0; font-size: .9rem; font-weight: 620; }
+.shared-duty-form-title, .shared-duty-form .shared-duty-actions, .shared-duty-form .shared-duty-share { grid-column: 1 / -1; }
+.shared-duty-form :is(input:not([type=checkbox]),select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid #9cb9b0;
+  border-radius: 7px;
+  padding: 8px 10px;
+  color: var(--shared-duty-ink);
+  background: #fff;
+  font: inherit;
+  font-size: 1rem;
+}
+.shared-duty-form .shared-duty-share { display: flex; align-items: center; min-height: 44px; gap: 8px; }
+.shared-duty-share input { appearance: auto; width: 18px; height: 18px; margin: 0; accent-color: var(--shared-duty-green); }
+.shared-duty-share span { color: var(--shared-duty-muted); font-weight: 450; }
+.shared-duty-form .shared-duty-actions { justify-content: flex-end; }
+
+.shared-duty-groups { display: grid; gap: 10px; min-width: 0; }
+.shared-duty-group { min-width: 0; border: 1px solid var(--shared-duty-line); border-radius: 9px; background: #fff; }
+.shared-duty-group > header,
+.shared-duty-extra > summary {
+  min-height: 42px;
+  padding: 6px 12px;
+  background: var(--shared-duty-pale);
+  border-radius: 8px 8px 0 0;
+}
+.shared-duty-extra > summary { min-height: 44px; cursor: pointer; font-weight: 650; }
+.shared-duty-extra:not([open]) > summary { border-radius: 8px; }
+.shared-duty-extra > summary::before {
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  content: "";
+}
+.shared-duty-extra[open] > summary::before { transform: rotate(45deg); }
+.shared-duty-group h3 { margin: 0; font-size: 1rem; letter-spacing: -.02em; }
+.shared-duty-group > :is(header,summary) span { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.shared-duty-empty { margin: 0; padding: 7px 12px; color: var(--shared-duty-muted); font-size: .875rem; }
+.shared-duty-list { list-style: none; padding: 0; margin: 0; }
+.shared-duty-task { padding: 7px 12px; }
+.shared-duty-task + .shared-duty-task { border-top: 1px solid var(--shared-duty-line); }
+.shared-duty-task-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, 9rem) minmax(6rem, 8rem) max-content;
+  align-items: center;
+  gap: 7px 12px;
+  min-height: 32px;
+  font-size: .94rem;
+}
+.shared-duty-task-title,
+.shared-duty-assignee { min-width: 0; overflow-wrap: anywhere; }
+.shared-duty-assignee,
+.shared-duty-deadline { color: var(--shared-duty-muted); font-size: .875rem; }
+.shared-duty-deadline { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.shared-duty-completed { color: var(--shared-duty-green); text-align: end; font-size: .875rem; font-weight: 700; }
+.shared-duty-sharing {
+  display: inline-block;
+  vertical-align: .07em;
+  margin-inline-start: 6px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: #235e57;
+  background: #edf6f4;
+  font-size: .75rem;
+  white-space: nowrap;
+}
+.shared-duty-audit { width: fit-content; max-width: 100%; }
+.shared-duty-audit summary { padding: 4px 1px; color: var(--shared-duty-muted); cursor: pointer; font-size: .8125rem; }
+.shared-duty-audit dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0,1fr);
+  gap: 4px 8px;
+  margin: 2px 0 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--shared-duty-pale);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+.shared-duty-audit dd { margin: 0; }
+.shared-duty-audit dt { font-weight: 650; }
+
+@container shared-duties (max-width: 34rem) {
+  .shared-duty-task-line {
+    grid-template-columns: minmax(0, 1fr) minmax(3ch, .56fr) max-content max-content;
+    column-gap: 7px;
+  }
+}
+
+@container shared-duties (max-width: 20rem) {
+  .shared-duty-form fieldset { grid-template-columns: minmax(0, 1fr); }
+  .shared-duty-heading { column-gap: 4px; }
+  .shared-duty-workspace button { padding-inline: 9px; }
+  .shared-duty-task { padding-inline: 8px; }
+  .shared-duty-task-line { column-gap: 5px; }
+  .shared-duty-assignee, .shared-duty-deadline { font-size: .8125rem; }
+}

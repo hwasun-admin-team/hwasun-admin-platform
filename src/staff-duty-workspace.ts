@@ -20,6 +20,13 @@ const planningContent = (plan: DutyPlan) => JSON.stringify({ ...plan, version: u
 
 /** A browser-only planning document. Never reads employee records or grants permissions. */
 export class StaffDutyWorkspace {
+  constructor(private readonly sharedPage = false) {}
+  private rolePreview = true;
+  setRolePreview(allowed: boolean) {
+    if (allowed === this.rolePreview) return;
+    this.rolePreview = allowed;
+    if (!allowed && this.mode !== "plan") { this.mode = "plan"; this.draw(); }
+  }
   private host: HTMLElement | null = null;
   private plan = createInitialDutyPlan();
   private storage: DutyPlanStorage | null = null;
@@ -125,7 +132,7 @@ export class StaffDutyWorkspace {
       if (this.mode !== "plan") { const statusHost = host.querySelector<HTMLElement>("#staff-duty-status-workspace"); if (statusHost) this.statusWorkspace.mount(statusHost, this.mode); }
       if (this.dialogChanged || this.dialog) return;
     }
-    if (!this.loaded) {
+    if (!this.loaded && !this.sharedPage) {
       const view = new URLSearchParams(window.location.search).get("dutyView");
       if (view === "personal" || view === "admin") this.mode = view;
     }
@@ -226,12 +233,20 @@ export class StaffDutyWorkspace {
     return 1 + Math.max(0, ...snapshots.flatMap(plan => plan.tasks.filter(task => task.id === taskId).map(task => task.scheduleVersion)), ...this.plan.progress.filter(event => event.taskId === taskId).map(event => event.scheduleVersion));
   }
   private viewTabs() {
-    return `<nav class="dp-view-tabs" role="tablist" aria-label="업무분장과 진행 현황">${([["plan", "업무분장표"], ["personal", "나의 업무"], ["admin", "관리자 현황"]] as const).map(([mode, title]) => `<button type="button" role="tab" id="dp-view-${mode}" aria-selected="${this.mode === mode}" aria-controls="dp-current-view" tabindex="${this.mode === mode ? "0" : "-1"}" data-duty-view="${mode}">${title}</button>`).join("")}</nav>`;
+    const tabs: Array<[DutyView, string]> = [["plan", this.sharedPage ? "분장표 초안" : "업무분장표"]];
+    if (this.rolePreview) {
+      tabs.push(["personal", this.sharedPage ? "직책별 미리보기" : "나의 업무"]);
+      tabs.push(["admin", this.sharedPage ? "초안 현황" : "관리자 현황"]);
+    }
+    return `<nav class="dp-view-tabs" role="tablist" aria-label="업무분장과 진행 현황">${tabs.map(([mode, title]) => `<button type="button" role="tab" id="dp-view-${mode}" aria-selected="${this.mode === mode}" aria-controls="dp-current-view" tabindex="${this.mode === mode ? "0" : "-1"}" data-duty-view="${mode}">${title}</button>`).join("")}</nav>`;
   }
   private selectView(mode: DutyView) {
+    if (mode !== "plan" && !this.rolePreview) return;
     if (!this.finishInlineForNavigation()) return;
     this.mode = mode;
-    const url = new URL(window.location.href); url.searchParams.set("dutyView", mode); window.history.replaceState(null, "", url);
+    if (!this.sharedPage) {
+      const url = new URL(window.location.href); url.searchParams.set("dutyView", mode); window.history.replaceState(null, "", url);
+    }
     this.draw();
     this.host?.querySelector<HTMLElement>(`#dp-view-${mode}`)?.focus({ preventScroll: true });
   }
@@ -290,7 +305,7 @@ export class StaffDutyWorkspace {
       const original = groups.find(group => group.key === domain.menuKey)?.label;
       return `<tr data-domain-row="${esc(domain.id ?? "")}"><th scope="row" class="dp-domain-th">${domain.id ? `<div class="dp-domain-handle" draggable="true" data-drag-domain="${esc(domain.id)}" title="이 손잡이를 끌어 영역 순서를 바꿉니다"><span aria-hidden="true">⠿</span> ${this.editable("domain", domain.id, domain.title, "dp-domain-title")}</div>` : '<strong>기타</strong>'}${original ? `<span class="dp-domain-original">사이트: ${esc(original)}</span>` : '<span class="dp-domain-original">분류 검토 중</span>'}<div class="dp-domain-tools">${domain.id ? `<button type="button" data-domain-up="${esc(domain.id)}" aria-label="${esc(domain.title)} 영역 위로" ${this.plan.domains[0].id === domain.id ? "disabled" : ""}>↑</button><button type="button" data-domain-down="${esc(domain.id)}" aria-label="${esc(domain.title)} 영역 아래로" ${this.plan.domains.at(-1)?.id === domain.id ? "disabled" : ""}>↓</button><button type="button" id="dp-delete-domain-${esc(domain.id)}" class="dp-domain-action dp-domain-remove" data-delete-domain="${esc(domain.id)}" aria-label="${esc(domain.title)} 업무 구분 제거">− 구분</button>` : ""}<button type="button" class="dp-domain-action" data-new-in="${esc(domain.id ?? "")}" aria-label="${esc(domain.title)} 구분에 업무 추가">＋ 업무</button></div></th>${this.plan.roles.map(role => `<td class="dp-cell">${this.dropzone(domain.id, role.id, this.plan.tasks.filter(task => task.domainId === domain.id && task.roleId === role.id && this.matches(task)), `${domain.title} · ${role.title} 배정 칸`)}</td>`).join("")}</tr>`;
     }).join("");
-    return `<div class="dp-board" role="region" aria-label="업무분장표 가로·세로 스크롤" tabindex="0"><table class="dp-table" aria-label="5인 통합 업무분장표"><caption class="sd-visually-hidden">${this.plan.year}년 업무 영역별 5개 직책의 통합 업무분장표. 업무를 다른 칸으로 끌어 분류와 담당을 변경할 수 있습니다.</caption><colgroup><col style="width:145px">${this.plan.roles.map(() => '<col>').join("")}</colgroup><thead><tr><th scope="col" class="dp-domain-heading"><span>업무 구분</span><span class="dp-domain-original">사이드바 기준</span><button type="button" id="dp-add-domain" class="dp-domain-action" aria-label="업무 구분 추가">＋ 구분</button></th>${this.plan.roles.map(role => `<th scope="col" class="dp-role-heading${role.id === "new-role" ? " dp-new-role" : ""}" data-drop-role-header="${esc(role.id)}">${this.editable("role", role.id, role.title, "dp-role-title")}<span class="dp-role-count">${this.plan.tasks.filter(task => task.roleId === role.id).length}개 업무${role.id === "new-role" ? " · 증원" : ""}</span><button type="button" class="dp-role-status" data-role-status="${esc(role.id)}" aria-label="${esc(role.title)} 업무현황">업무현황 →</button></th>`).join("")}</tr></thead><tbody>${body || `<tr><td colspan="6" class="dp-empty">조건에 맞는 배정 업무가 없습니다. 검색·필터를 확인하거나 빈 영역 숨기기를 해제하세요.</td></tr>`}</tbody></table></div>`;
+    return `<div class="dp-board" role="region" aria-label="업무분장표 가로·세로 스크롤" tabindex="0"><table class="dp-table" aria-label="5인 통합 업무분장표"><caption class="sd-visually-hidden">${this.plan.year}년 업무 영역별 5개 직책의 통합 업무분장표. 업무를 다른 칸으로 끌어 분류와 담당을 변경할 수 있습니다.</caption><colgroup><col style="width:145px">${this.plan.roles.map(() => '<col>').join("")}</colgroup><thead><tr><th scope="col" class="dp-domain-heading"><span>업무 구분</span><span class="dp-domain-original">사이드바 기준</span><button type="button" id="dp-add-domain" class="dp-domain-action" aria-label="업무 구분 추가">＋ 구분</button></th>${this.plan.roles.map(role => `<th scope="col" class="dp-role-heading${role.id === "new-role" ? " dp-new-role" : ""}" data-drop-role-header="${esc(role.id)}">${this.editable("role", role.id, role.title, "dp-role-title")}<span class="dp-role-count">${this.plan.tasks.filter(task => task.roleId === role.id).length}개 업무${role.id === "new-role" ? " · 증원" : ""}</span>${this.rolePreview ? `<button type="button" class="dp-role-status" data-role-status="${esc(role.id)}" aria-label="${esc(role.title)} 업무현황">업무현황 →</button>` : ""}</th>`).join("")}</tr></thead><tbody>${body || `<tr><td colspan="6" class="dp-empty">조건에 맞는 배정 업무가 없습니다. 검색·필터를 확인하거나 빈 영역 숨기기를 해제하세요.</td></tr>`}</tbody></table></div>`;
   }
   private pool() {
     const unassigned = this.plan.tasks.filter(task => !task.roleId && this.matches(task));
