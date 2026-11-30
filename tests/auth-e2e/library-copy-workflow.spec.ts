@@ -1,0 +1,50 @@
+import { expect, test } from "@playwright/test";
+import { loginAccessActor } from "../account-access-route-fixture";
+import { goTo } from "../ui-navigation";
+import { borrower, bookTitle, copyIds, libraryFixture } from "./library-fixture";
+
+test("reviews a selected QR and handles an unreadable label by exact copy number without a false save", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const service = await libraryFixture(page);
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  await page.getByRole("button", { name: "QR 라벨", exact: true }).click();
+  await page.getByRole("checkbox", { name: `연번 1 ${bookTitle} 라벨 선택` }).check();
+  const review = page.getByRole("region", { name: "실제 도서 인쇄 대조" });
+  await expect(review).toContainText(`소장번호 1 · ${bookTitle}`);
+  await review.getByRole("button", { name: "연결 QR 확인" }).click();
+  await expect(review.getByRole("img", { name: "소장번호 1에 연결된 실제 도서 QR" })).toHaveAttribute("src", /^data:image\/png/);
+  await expect(review).not.toContainText("소장번호 2");
+  expect(service.commands).toHaveLength(0);
+
+  await page.getByRole("button", { name: "대출·반납", exact: true }).click();
+  const search = page.getByRole("textbox", { name: "소장번호로 찾기" });
+  const lookup = page.getByRole("button", { name: "소장번호 조회" });
+  await search.fill("0001");
+  await lookup.click();
+  await expect(page.getByRole("heading", { name: bookTitle })).toBeVisible();
+  await page.getByRole("radio", { name: new RegExp(borrower.name) }).check();
+  let offline = true;
+  await page.route("**/rpc/portal_library_command_v1", route => offline ? route.abort("internetdisconnected") : route.fallback());
+  const checkout = page.getByRole("button", { name: "대출 확정", exact: true });
+  await checkout.click();
+  await expect(page.getByRole("alert")).toContainText("서버 응답을 확인하지 못했습니다.");
+  await expect(page.locator(".lib-circ-success")).toHaveCount(0);
+  expect(service.commands).toHaveLength(0);
+  offline = false;
+  await checkout.click();
+  await expect(page.locator(".lib-circ-success")).toContainText("대출을 기록했습니다.");
+  expect(service.commands).toEqual([expect.objectContaining({op:"loan",id:copyIds[0],bookSelection:"serial"})]);
+  expect(service.books[1].loaned).toBe(false);
+
+  await page.reload();
+  await page.getByRole("button", { name: "대출·반납", exact: true }).click();
+  await search.fill("1");
+  await lookup.click();
+  await page.getByRole("button", { name: "반납 확정", exact: true }).click();
+  await expect(page.locator(".lib-circ-success")).toContainText("반납을 기록했습니다.");
+  expect(service.commands.at(-1)).toMatchObject({op:"return",id:copyIds[0],bookSelection:"serial"});
+  expect(service.history.get(copyIds[0])).toHaveLength(1);
+  expect(service.history.get(copyIds[0])?.[0].returnedAt).toBeTruthy();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});

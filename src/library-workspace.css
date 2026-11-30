@@ -151,6 +151,12 @@
 .lb-quick-mark { display: inline-block; margin-left: 3px; padding: 1px 6px; color: #69501a; background: #faf1d9; border: 1px solid #e6d19d; border-radius: 4px; font-size: .8125rem; line-height: 1.45; vertical-align: .08em; white-space: nowrap; }
 .lb-workspace .lb-delete-trigger { color: #92332d; border-color: #bd908b; margin-inline-end: auto; }
 .lb-workspace .lb-delete-trigger:not(:disabled):hover { color: #792a24; border-color: #92332d; background: #fff2ee; }
+.lb-copy-actions, .lb-label-proof { margin-block: 12px; padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
+.lb-copy-actions form { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--lb-line); }
+.lb-copy-actions form button { justify-self: start; }
+.lb-label-proof ul { display: grid; gap: 8px; list-style: none; padding: 0; }
+.lb-label-proof li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.lb-label-proof img { flex-basis: 178px; border: 1px solid var(--lb-line); image-rendering: pixelated; }
 .lb-delete-dialog { width: min(28rem,calc(100vw - 24px)); }
 .lb-delete-dialog h3 { margin: 0 0 12px; }
 .lb-delete-dialog p { margin: 0 0 12px; line-height: 1.5; overflow-wrap: anywhere; }
