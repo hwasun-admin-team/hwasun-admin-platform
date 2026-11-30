@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createLibraryApi, createLibraryReferenceApi, libraryRecheckReasons, loadLibraryCatalogSource } from "./library-api";
 import type { LibraryApi, LibraryBook, LibraryCatalogApi, LibraryCommand, LibraryCopyCondition, LibraryList, LibraryStatus } from "./library-api";
 import { LibraryScanner, downloadLibraryInspectionLabel, downloadLibraryLabels, encodeLibraryQR, isbnFromBookBarcode, parseLibraryQR, physicalBarcodeError } from "./library-field";
+import type { LibraryScannerHandle } from "./library-field";
 import { LibraryCirculation } from "./library-circulation";
 import { LibraryLabelPreview } from "./library-label-preview";
 import { LibraryRecheckControl } from "./library-recheck";
@@ -433,22 +434,61 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
 
 type ShelfVerification = NonNullable<Parameters<LibraryApi["walk"]>[1]>;
 type ShelfGate =
-  | { kind: "shared"; attempt: ShelfVerification; matches: { books: LibraryBook[]; total: number } | null }
+  | { kind: "shared"; held: boolean; attempt: ShelfVerification; matches: { books: LibraryBook[]; total: number } | null }
   | { kind: "retry"; attempt: ShelfVerification }
   | { kind: "conflict" | "invalid" | "access" };
+
+function SharedBarcodeDialog({ book, gate, working, rescan, confirm }: {
+  book: LibraryBook; gate: Extract<ShelfGate, { kind: "shared" }>; working: boolean;
+  rescan: () => void; confirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const reset = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const [consent, setConsent] = useState(false);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    reset.current?.focus();
+    return () => element?.close();
+  }, []);
+  return <dialog ref={dialog} className="lb-dialog lb-duplicate-barcode" role="alertdialog" aria-modal="true"
+    aria-labelledby={`${id}-title`} aria-describedby={`${id}-book ${id}-prompt`} onCancel={event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!working) rescan();
+    }}>
+    <header className="lb-dialog-head"><h2 id={`${id}-title`}>같은 바코드가 읽혔습니다</h2></header>
+    <p id={`${id}-book`}><strong>소장번호 {book.serial}</strong> · {book.title}</p>
+    <div className="lb-shared">
+      <p id={`${id}-prompt`}>이미 등록된 바코드입니다. 이전 바코드를 카메라에서 치운 뒤 현재 책을 다시 스캔하세요.</p>
+      <p className="lb-code">{gate.attempt.barcode}</p>
+      {!!gate.matches?.books.length && <ul aria-label="이 바코드가 등록된 도서">
+        {gate.matches.books.slice(0, 4).map(other => <li key={other.id}>소장번호 {other.serial} · {other.title}</li>)}
+      </ul>}
+      <label><input type="checkbox" checked={consent} disabled={working} onChange={e => setConsent(e.target.checked)} />같은 바코드를 사용하는 다른 실물 도서임을 확인했습니다.</label>
+      <div className="lb-form-actions">
+        <button ref={reset} type="button" disabled={working} onClick={rescan}>초기화하고 다시 스캔</button>
+        <button type="button" disabled={!consent || working} className="lb-primary" onClick={confirm}>실물 확인 저장</button>
+      </div>
+    </div>
+  </dialog>;
+}
 
 function ShelfCheck({ api, first, onClose, onEdit }: {
   api: LibraryApi; first: LibraryBook; onClose: () => void; onEdit: (book: LibraryBook) => void;
 }) {
   const [book, setBook] = useState<LibraryBook | null>(first);
   const [gate, setGate] = useState<ShelfGate | null>(null);
-  const [consent, setConsent] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [scanNotice, setScanNotice] = useState<{ serial: number } | null>(null);
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
   const inFlight = useRef(false);
   const active = useRef(true);
+  const scanner = useRef<LibraryScannerHandle>(null);
+  const lastVerified = useRef<{ id: string; barcode: string } | null>(null);
+  const heldGate = gate?.kind === "shared" && gate.held ? gate : null;
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => {
     if (!scanNotice) return;
@@ -457,7 +497,14 @@ function ShelfCheck({ api, first, onClose, onEdit }: {
   }, [scanNotice]);
 
   function display(next: LibraryBook | null, message: string) {
-    setBook(next); setGate(null); setConsent(false); setError(""); setFeedback(message);
+    setBook(next); setGate(null); setError(""); setFeedback(message);
+  }
+  function showSharedBarcode(attempt: ShelfVerification, held = false) {
+    setGate({ kind: "shared", held, attempt, matches: null });
+    void api.shared(attempt.barcode).then(matches => {
+      if (active.current) setGate(current => current?.kind === "shared" &&
+        current.attempt.requestId === attempt.requestId ? { ...current, matches } : current);
+    }).catch(() => {});
   }
   async function advance(verification?: ShelfVerification) {
     if (!book || inFlight.current) return;
@@ -466,19 +513,16 @@ function ShelfCheck({ api, first, onClose, onEdit }: {
       const next = await api.walk(book.serial, verification);
       if (active.current) {
         display(next, verification ? "" : `연번 ${book.serial}을 건너뛰었습니다.`);
-        if (verification) setScanNotice({ serial: book.serial });
+        if (verification) {
+          lastVerified.current = { id: book.id, barcode: verification.barcode };
+          setScanNotice({ serial: book.serial });
+        }
       }
     } catch (reason) {
       if (!active.current) return;
       const code = reason && typeof reason === "object" && "code" in reason ? reason.code : undefined;
       if (verification && code === "shared_barcode") {
-        setConsent(false);
-        setGate({ kind: "shared", attempt: verification, matches: null });
-        // The write already identified the duplicate. Show the other copies when their lookup completes.
-        void api.shared(verification.barcode).then(matches => {
-          if (active.current) setGate(current => current?.kind === "shared" &&
-            current.attempt.requestId === verification.requestId ? { ...current, matches } : current);
-        }).catch(() => {});
+        showSharedBarcode(verification);
       } else {
         setError(messageOf(reason));
         if (code === "access") setGate({ kind: "access" });
@@ -491,10 +535,19 @@ function ShelfCheck({ api, first, onClose, onEdit }: {
     }
   }
   async function scan(raw: string) {
-    if (!book || gate || inFlight.current) return;
+    if (!book || inFlight.current || (gate && !heldGate)) return;
     const barcode = raw.trim(), invalid = physicalBarcodeError(barcode);
-    if (invalid) { setError(invalid); return; }
+    if (barcode === heldGate?.attempt.barcode) return;
+    if (invalid) { if (!heldGate) setError(invalid); return; }
+    // A held label prompted the operator before any write. Moving to a different
+    // readable label can resume the ordinary verification for this same book.
+    if (heldGate) setGate(null);
     await advance({ id: book.id, revision: book.revision, barcode, allowShared: false, requestId: crypto.randomUUID() });
+  }
+  function heldBarcode(barcode: string) {
+    const previous = lastVerified.current;
+    if (!book || gate || inFlight.current || previous?.barcode !== barcode || previous.id === book.id) return;
+    showSharedBarcode({ id: book.id, revision: book.revision, barcode, allowShared: false, requestId: crypto.randomUUID() }, true);
   }
   async function reloadBook() {
     if (!book || inFlight.current) return;
@@ -514,7 +567,11 @@ function ShelfCheck({ api, first, onClose, onEdit }: {
       if (active.current) setWorking(false);
     }
   }
-  function rescan() { setGate(null); setError(""); setConsent(false); }
+  function rescan() {
+    if (inFlight.current) return;
+    if (gate?.kind === "shared") scanner.current?.restartForRescan(gate.attempt.barcode);
+    setGate(null); setError("");
+  }
   const attemptUncertain = gate?.kind === "retry";
   return <BookDialog title="도서 확인" busy={working} dirty={attemptUncertain && "저장 결과를 아직 받지 못했습니다. 이 창을 닫고 대장에서 확인할까요?"} close={onClose}>
     <div className="lb-shelf-check">
@@ -534,19 +591,11 @@ function ShelfCheck({ api, first, onClose, onEdit }: {
           <button type="button" disabled={working || attemptUncertain || gate?.kind === "access"} onClick={() => void advance()}>건너뛰기</button>
         </div>
         <p className="lb-shelf-hint">바코드를 읽으면 저장 후 다음 미확인 연번으로 이동합니다.</p>
-        <LibraryScanner label="실물 바코드" continuous paused={working || !!gate} targetKey={book.id} onScan={scan} />
+        <LibraryScanner label="실물 바코드" continuous paused={working || (!!gate && !heldGate)} targetKey={book.id}
+          controllerRef={scanner} onScan={scan} onRepeatedCameraCode={heldBarcode} />
         {working && <p role="status">처리 중…</p>}
-        {gate?.kind === "shared" && <div className="lb-shared">
-          <strong>{gate.matches?.total ? `같은 바코드의 도서 ${gate.matches.total}권` : "같은 바코드의 도서가 있습니다."}</strong>
-          <p>{gate.attempt.barcode}</p>
-          {gate.matches && <ul>{gate.matches.books.slice(0,4).map(other => <li key={other.id}>연번 {other.serial} · {other.title}</li>)}</ul>}
-          <label><input type="checkbox" checked={consent} disabled={working} onChange={e => setConsent(e.target.checked)} />같은 바코드를 사용하는 다른 실물 도서임을 확인했습니다.</label>
-          <div className="lb-form-actions">
-            <button type="button" disabled={working} onClick={rescan}>다시 스캔</button>
-            <button type="button" disabled={!consent || working} className="lb-primary"
-              onClick={() => void advance({ ...gate.attempt, allowShared: true, requestId: crypto.randomUUID() })}>실물 확인 저장</button>
-          </div>
-        </div>}
+        {gate?.kind === "shared" && <SharedBarcodeDialog key={gate.attempt.requestId} book={book} gate={gate} working={working}
+          rescan={rescan} confirm={() => void advance({ ...gate.attempt, allowShared: true, requestId: crypto.randomUUID() })} />}
         {error && <p role="alert" className="lb-error">{error}</p>}
         {gate?.kind === "retry" && <button type="button" className="lb-primary" disabled={working} onClick={() => void advance(gate.attempt)}>같은 요청 다시 보내기</button>}
         {gate?.kind === "conflict" && <button type="button" disabled={working} onClick={() => void reloadBook()}>도서 다시 조회</button>}
