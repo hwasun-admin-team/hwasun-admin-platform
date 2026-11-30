@@ -1,4 +1,4 @@
-import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, PrintScaling, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
@@ -727,6 +727,7 @@ async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdf
   const logo = await institutionPrintLogo(pdf, options);
   const { scanTestedLibraryQR } = await import("./library-print-qr");
   pdf.setTitle(preview ? "도서 QR 라벨 양식 미리보기" : "도서 QR 라벨");
+  pdf.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
   const { width, height, left, top, columns, rows, cellWidth, cellHeight } = librarySheet;
   const capacity = columns * rows;
   for (let index = 0; index < labels.length; index += capacity) {

@@ -2,36 +2,53 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsUUID } from "./operations-model";
 import { parseInventoryResolve } from "./smart-inventory-model";
 import { validLibraryClassification } from "./library-label-layout";
+import type { NumberReviewCopy } from "./library-number-review-model";
 
-export type LibraryStatus = "all" | "unverified" | "available" | "loaned" | "verified";
+export type LibraryStatus = "all" | "unverified" | "available" | "loaned" | "verified" | "location-needed";
 export type LibrarySort = "serial" | "status";
+export type LibraryCopyCondition = "ok" | "missing" | "damaged";
 export type LibraryBook = {
   id: string; serial: number; title: string; author: string; publisher: string; note: string;
   barcode: string | null; verified: boolean; loaned: boolean; revision: number; quick: boolean; needsInfo: boolean; manuallyAdded: boolean;
   classificationCode?: number | null;
+  storageLocation?: string; isbn?: string | null; condition?: LibraryCopyCondition;
 };
-type BookSelection = "qr" | "ledger";
-export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null; bookSelection: BookSelection | null };
+export type BookSelection = "qr" | "ledger" | "serial";
+export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null;
+  bookSelection: BookSelection | null; returnSelection?: "qr" | "serial" | null; cancelled?: boolean };
+export type LibraryCopyEvent = { id: string; actorId: string; when: string; action: "condition" | "correct_loan" | "correct_return";
+  reason: string; loanId: string | null; priorReturnedAt: string | null };
 export type LibraryBorrower = { id: string; name: string; institutionNumber: string };
-export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number>;
+export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number> & { locationNeeded?: number };
 export type LibraryList = { books: LibraryBook[]; total: number; counts: LibraryCounts };
 type Target = { id: string; revision: number };
 export type LibraryVerification = Target & { barcode: string; allowShared: boolean; requestId: string };
 export type LibraryCommand =
   | { op: "verify"; barcode: string; allowShared: boolean } & Target
-  | { op: "create"; title: string; barcode: string; allowShared: boolean }
-  | { op: "edit"; title: string; author: string; publisher: string; note: string; classificationCode?: number | null } & Target
+  | { op: "create"; title: string; barcode: string; allowShared: boolean; storageLocation?: string; isbn?: string | null }
+  | { op: "edit"; title: string; author: string; publisher: string; note: string; classificationCode?: number | null;
+      storageLocation?: string; isbn?: string | null } & Target
+  | { op: "copy"; count: number } & Target
+  | { op: "condition"; condition: LibraryCopyCondition; reason: string } & Target
+  | { op: "correct_loan" | "correct_return"; loanId: string; reason: string } & Target
   | { op: "loan"; bookSelection: BookSelection } & Target & ({ borrowerId: string; recipientToken?: never } | { recipientToken: string; borrowerId?: never })
-  | { op: "return" | "unverify" | "delete" } & Target;
+  | { op: "return"; bookSelection?: "qr" | "serial" } & Target
+  | { op: "unverify" | "delete" } & Target;
+export type LibraryCirculationOperation = "loan" | "return" | "correct_loan" | "correct_return";
+export type LibraryCirculationReceipt = { id: string; operation: LibraryCirculationOperation };
+type LibraryDetail = { book: LibraryBook; history: LibraryHistory[]; events?: LibraryCopyEvent[] };
 export interface LibraryApi {
   list(search: string, status: LibraryStatus, offset: number, limit?: number, options?: {sort?: LibrarySort; needsInfo?: boolean}): Promise<LibraryList>;
   labelBooks(ids: string[]): Promise<LibraryBook[]>;
-  book(id: string): Promise<{ book: LibraryBook; history: LibraryHistory[] }>;
+  book(id: string): Promise<LibraryDetail>;
+  bySerial(serial: number): Promise<LibraryDetail>;
+  reviewNumbers(serials: number[]): Promise<NumberReviewCopy[]>;
   shared(barcode: string): Promise<{ books: LibraryBook[]; total: number }>;
   walk(afterSerial: number, verification?: LibraryVerification): Promise<LibraryBook | null>;
   borrowers(search: string, offset: number, limit?: number): Promise<{ borrowers: LibraryBorrower[]; total: number }>;
   resolveRecipient(token: string): Promise<LibraryBorrower>;
   command(command: LibraryCommand, requestId?: string): Promise<{ id: string }>;
+  circulationReceipt(requestId: string): Promise<LibraryCirculationReceipt | null>;
 }
 type LibraryInspection = { id: string; serial: number; title: string; alreadyVerified: boolean };
 export type LibraryCatalogApi = Pick<LibraryApi, "list" | "book"> & {
@@ -42,6 +59,10 @@ export class LibraryError extends Error {
   constructor(readonly code: "shared_barcode" | "conflict" | "access" | "invalid" | "unavailable", message: string) { super(message); }
 }
 const libraryErrors = new Map<string, [LibraryError["code"], string]>([
+  ["library_invalid_isbn", ["invalid", "ISBN 10자리 또는 13자리를 확인해 주세요."]],
+  ["library_condition_blocks_loan", ["invalid", "분실 의심 또는 훼손으로 대출이 보류된 도서입니다."]],
+  ["library_correction_target_changed", ["conflict", "최신 대출·반납 기록이 바뀌었습니다. 다시 조회해 주세요."]],
+  ["library_copy_condition_unchanged", ["invalid", "현재 상태와 다른 상태를 선택해 주세요."]],
   ["library_invalid_classification", ["invalid", "도서 분류번호를 확인해 주세요."]],
   ["library_shared_barcode", ["shared_barcode", "같은 바코드를 쓰는 책이 있습니다. 복본인지 확인해 주세요."]],
   ["library_book_already_verified", ["conflict", "이미 실물 확인을 마친 책입니다. 도서대장을 갱신해 주세요."]],
@@ -72,7 +93,10 @@ function parseBook(input: unknown): LibraryBook {
   const b = row(input);
   const code = b.classificationCode;
   if (code != null && !validLibraryClassification(code)) return malformed();
-  return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null };
+  const condition = b.condition ?? "ok";
+  if (condition !== "ok" && condition !== "missing" && condition !== "damaged") return malformed();
+  return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null,
+    condition, storageLocation: text(b.storageLocation ?? ""), isbn: optional(b.isbn ?? null) };
 }
 function timestamp(input: unknown) {
   const value = text(input);
@@ -82,9 +106,20 @@ function timestamp(input: unknown) {
 function parseHistory(input: unknown): LibraryHistory {
   const h = row(input);
   const bookSelection = h.bookSelection ?? null;
-  if (bookSelection !== null && bookSelection !== "qr" && bookSelection !== "ledger") return malformed();
+  if (bookSelection !== null && bookSelection !== "qr" && bookSelection !== "ledger" && bookSelection !== "serial") return malformed();
+  const returnSelection = h.returnSelection ?? null;
+  if (returnSelection !== null && returnSelection !== "qr" && returnSelection !== "serial") return malformed();
   return { id: id(h.id), borrowerName: optional(h.borrowerName), loanedAt: timestamp(h.loanedAt),
-    returnedAt: h.returnedAt === null ? null : timestamp(h.returnedAt), bookSelection };
+    returnedAt: h.returnedAt === null ? null : timestamp(h.returnedAt), bookSelection, returnSelection, cancelled: bool(h.cancelled ?? false) };
+}
+function parseCopyEvent(input: unknown): LibraryCopyEvent {
+  const e = row(input), action = e.action;
+  if (action !== "condition" && action !== "correct_loan" && action !== "correct_return") return malformed();
+  return { id: id(e.id), actorId: id(e.actorId), when: timestamp(e.when), action, reason: text(e.reason),
+    loanId: e.loanId === null ? null : id(e.loanId), priorReturnedAt: e.priorReturnedAt === null ? null : timestamp(e.priorReturnedAt) };
+}
+function parseDetail(r: Record<string, unknown>): LibraryDetail {
+  return { book: parseBook(r.book), history: rows(r.history, parseHistory), events: rows(r.events ?? [], parseCopyEvent) };
 }
 function parseBorrower(input: unknown): LibraryBorrower {
   const b = row(input);
@@ -123,7 +158,8 @@ function catalogList(query: (args: Record<string, unknown>) => Promise<Record<st
     const counts = row(result.counts);
     return {
       books: rows(result.books, book), total: integer(result.total),
-      counts: { all: integer(counts.all), unverified: integer(counts.unverified), available: integer(counts.available), loaned: integer(counts.loaned), needsInfo: integer(counts.needsInfo) },
+      counts: { all: integer(counts.all), unverified: integer(counts.unverified), available: integer(counts.available), loaned: integer(counts.loaned), needsInfo: integer(counts.needsInfo),
+        locationNeeded: counts.locationNeeded == null ? undefined : integer(counts.locationNeeded) },
     };
   };
 }
@@ -174,10 +210,29 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
       return books;
     },
     async book(bookId) {
-      const r = await read({ kind: "book", id: bookId });
-      const book = parseBook(r.book);
-      if (book.id !== bookId) return malformed();
-      return { book, history: rows(r.history, parseHistory) };
+      const result = parseDetail(await read({ kind: "book", id: bookId }));
+      if (result.book.id !== bookId) return malformed();
+      return result;
+    },
+    async bySerial(serial) {
+      if (!Number.isSafeInteger(serial) || serial < 1 || serial > 2147483647)
+        throw new LibraryError("invalid", "소장번호를 확인해 주세요.");
+      const result = parseDetail(await read({ kind: "serial", serial }));
+      if (result.book.serial !== serial) return malformed();
+      return result;
+    },
+    async reviewNumbers(serials) {
+      const wanted = new Set(serials);
+      if (!serials.length || serials.length > 1000 || wanted.size !== serials.length ||
+          serials.some(number => !Number.isSafeInteger(number) || number < 1 || number > 2147483647)) {
+        throw new LibraryError("invalid", "대조할 소장번호를 확인해 주세요.");
+      }
+      const result = await call("portal_library_copy_number_review_v1", { p_serials: serials }, true);
+      return rows(result.copies, value => {
+        const copy = row(value), serial = integer(copy.serial);
+        if (!wanted.delete(serial)) return malformed();
+        return { serial, title: text(copy.title), barcode: optional(copy.barcode), verified: bool(copy.verified) };
+      });
     },
     async shared(barcode) { return parseBooks(await read({ kind: "barcode", barcode })); },
     async walk(afterSerial, verification) {
@@ -204,6 +259,18 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
     async command(command, requestId = crypto.randomUUID()) {
       const r = await call("portal_library_command_v1", { p_request_id: requestId, p_command: command });
       return { id: id(r.id) };
+    },
+    async circulationReceipt(requestId) {
+      if (!opsUUID(requestId)) throw new LibraryError("invalid", "확인할 대출·반납 처리 번호가 올바르지 않습니다.");
+      const r = await call("portal_library_circulation_lookup_v1", { p_request_id: requestId });
+      if (r.projectId !== scope.projectId.toLowerCase() || r.actorId !== scope.userId.toLowerCase() ||
+          r.requestId !== requestId.toLowerCase()) return malformed();
+      if (r.id === null && r.operation === null) return null;
+      const operation = r.operation;
+      if (operation !== "loan" && operation !== "return" && operation !== "correct_loan" && operation !== "correct_return") {
+        return malformed();
+      }
+      return { id: id(r.id), operation };
     },
   };
 }

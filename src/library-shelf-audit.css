@@ -1,0 +1,12 @@
+.lb-audit { display: grid; gap: 12px; padding: 12px 0; }
+.lb-audit-controls, .lb-audit-scan { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; align-items: end; }
+.lb-audit-controls p { margin: 5px 0 0; color: var(--lb-muted); }
+.lb-audit-copies { margin: 0; padding: 0; list-style: none; border: 1px solid var(--lb-line); border-radius: 8px; }
+.lb-audit-copies li { display: flex; gap: 10px; justify-content: space-between; align-items: center; padding: 10px 12px; }
+.lb-audit-copies li + li { border-top: 1px solid var(--lb-line); }
+.lb-audit-copies li strong, .lb-audit-copies li small { display: block; overflow-wrap: anywhere; }
+.lb-audit-copies li small { margin-top: 4px; color: var(--lb-muted); }
+.lb-workspace .lb-audit button[aria-pressed=true] { border-color: var(--lb-green); background: var(--lb-pale); }
+@container library-page (max-width: 38rem) {
+  .lb-audit-controls, .lb-audit-scan { grid-template-columns: minmax(0,1fr); }
+}
