@@ -1,0 +1,39 @@
+.board-procedures {
+  display: grid;
+  gap: .8rem;
+  min-width: 0;
+  margin: .75rem;
+  padding: clamp(.8rem, 2vw, 1.3rem);
+  border: 1px solid #bfd2c8;
+  border-radius: 10px;
+  background: #fff;
+  color: #193e37;
+}
+.board-procedures :is(h3,p,ol) { margin: 0; }
+.board-procedures header p, .board-procedures-pick > span { color: #4c6259; }
+.board-procedures header p { margin-top: .35rem; }
+.board-procedures form, .board-procedures fieldset, .board-procedures-steps, .board-procedures-steps li {
+  display: grid;
+  min-width: 0;
+  gap: .7rem;
+}
+.board-procedures fieldset { margin: 0; padding: .75rem; border: 1px solid #d5e0d8; border-radius: 8px; }
+.board-procedures legend { padding: 0 .3rem; font-weight: 650; }
+.board-procedures label { display: grid; min-width: 0; gap: .28rem; font-size: .875rem; }
+.board-procedures :is(input,select,textarea) { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; }
+.board-procedures textarea { resize: vertical; }
+.board-procedures-steps { padding: 0; list-style: none; }
+.board-procedures-steps li { padding: .75rem; border: 1px solid #dce6df; border-radius: 6px; background: #f6f8f5; }
+.board-procedures-pick, .board-procedures-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.board-procedures-pick label { flex: 0 1 22rem; }
+.board-procedures-step-fields { display: grid; gap: .6rem; grid-template-columns: minmax(0, 1fr) minmax(7rem, .32fr); }
+.board-procedures button { justify-self: start; min-height: 36px; }
+.board-procedures button.board-procedures-save:not(:disabled) { background: #176553; color: #fff; }
+.board-procedures [role=alert] { color: #894216; }
+.board-procedures :focus-visible { outline: 2px solid #146858; outline-offset: 2px; }
+@media (max-width: 540px) {
+  .board-procedures { margin: .5rem; }
+  .board-procedures-step-fields { grid-template-columns: 1fr; }
+  .board-procedures button { min-height: 44px; }
+}
+@media print { .board-procedures { display: none !important; } }

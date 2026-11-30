@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { seoulToday } from "./directory-presentation";
-import { opsUUID } from "./operations-model";
+import { opsDate, opsUUID } from "./operations-model";
 import { dutyDateAdd, dutyWeekRange } from "./staff-duty-progress";
 import {
   createSharedDutyApi, SharedDutyError, type SharedDuty, type SharedDutyCommand,
@@ -12,7 +12,11 @@ import { SharedDutyCalendar } from "./shared-duty-calendar";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { StaffWorkflowArchive } from "./staff-workflow-workspace";
 import { StaffWorkflowComposer } from "./staff-workflow-composer";
-import { workflowStepLimit, type WorkflowCaseSummary, type WorkflowCreate, type WorkflowStart } from "./staff-workflow-model";
+import { createStaffWorkflowProceduresApi } from "./staff-workflow-procedures-api";
+import {
+  startFromWorkflowProcedure, workflowStepLimit, type WorkflowCaseSummary, type WorkflowCreate,
+  type WorkflowProcedureTemplate, type WorkflowStart,
+} from "./staff-workflow-model";
 import "./shared-staff-duty.css";
 
 type Props = {
@@ -22,8 +26,9 @@ type Props = {
   active: () => boolean;
   onPendingChange?: (pending: boolean) => void;
   templates?: SharedDutyTemplate[];
+  procedureReloadToken?: number;
 };
-export type SharedDutyTemplate = { id: string; title: string; structure: SharedDutyStructure; roleTitle?: string };
+export type SharedDutyTemplate = { id: string; title: string; structure: SharedDutyStructure; roleTitle?: string; domainKey?: string };
 type Submission = { command: SharedDutyCommand | WorkflowCreate; title: string };
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>;
 type WorkType = SharedDutyStructure["workType"];
@@ -170,10 +175,11 @@ function DutyRows({ tasks, actorId, blocked, complete, workflows, openWorkflow }
   </li>)}</ul>;
 }
 
-export function SharedStaffDuty({ client, scope, canManage, active, onPendingChange, templates = noTemplates }: Props) {
+export function SharedStaffDuty({ client, scope, canManage, active, onPendingChange, templates = noTemplates, procedureReloadToken = 0 }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createSharedDutyApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const workflowApi = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
+  const proceduresApi = useMemo(() => createStaffWorkflowProceduresApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const view = canManage ? "institution" : "mine";
   const today = useSeoulDay();
   const [snapshot, setSnapshot] = useState<SharedDutyList | null>(null);
@@ -190,6 +196,9 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const [workflowLoading, setWorkflowLoading] = useState(true);
   const [workflowError, setWorkflowError] = useState("");
   const [workflowRevision, setWorkflowRevision] = useState(0);
+  const [procedures, setProcedures] = useState<WorkflowProcedureTemplate[]>([]);
+  const [proceduresLoading, setProceduresLoading] = useState(true);
+  const [proceduresError, setProceduresError] = useState("");
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [selectedAssignee, setSelectedAssignee] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -216,12 +225,15 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const grouped = useMemo(() => buckets(visibleTasks, today), [visibleTasks, today]);
   const blocked = !!attempt || loading || saving || archiveBusy;
   const workflows = useMemo(() => new Map(workflowCases.map(item => [item.dutyId, item])), [workflowCases]);
+  const activeProcedure = workflowDraft?.mode === "template"
+    ? procedures.find(procedure => procedure.id === workflowDraft.templateId && procedure.revision === workflowDraft.templateRevision)
+    : undefined;
   const workflowReady = !workflowDraft || Number.isInteger(workflowDraft.year) && workflowDraft.year >= 1900 && workflowDraft.year <= 2200
     && workflowDraft.steps.length > 0 && workflowDraft.steps.length <= workflowStepLimit && workflowDraft.steps.every(step => step.title.trim())
-    && (workflowDraft.mode === "new" || !!workflowDraft.sourceCaseId);
+    && (workflowDraft.mode === "template" ? !!activeProcedure : workflowDraft.mode === "new" || !!workflowDraft.sourceCaseId);
   const staff = manager ? snapshot?.assignees.find(a => a.id === draft.assigneeId) : null;
   const team = manager ? staff?.team : snapshot?.actorTeam;
-  const hasStructure = !!(draft.templateId || draft.section.trim() || draft.workType || draft.checklist.length);
+  const hasStructure = !!(activeProcedure || draft.templateId || draft.section.trim() || draft.workType || draft.checklist.length);
   const titleLimit = hasStructure ? structureLimits.title : 200;
   const refreshWorkflows = useCallback(() => setWorkflowRevision(n => n + 1), []);
   const refresh = () => { setRevision(n => n + 1); refreshWorkflows(); };
@@ -239,6 +251,19 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     else templateSections.set(section, [template]);
   }
 
+  useEffect(() => {
+    let current = true;
+    setProceduresLoading(true);
+    setProceduresError("");
+    void proceduresApi.list().then(data => {
+      if (current) setProcedures(data);
+    }).catch(error => {
+      if (!current) return;
+      setProcedures([]);
+      setProceduresError(error instanceof Error ? error.message : "업무분장표 절차를 다시 불러와 주세요.");
+    }).finally(() => { if (current) setProceduresLoading(false); });
+    return () => { current = false; };
+  }, [proceduresApi, procedureReloadToken, workflowRevision]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -323,7 +348,9 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           setSelectedAssignee("");
         }
         setFeedback(`‘${request.title}’ 업무를 ${task.assigneeId === userId ? "등록" : "배정"}했습니다.`);
-      } else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
+      } else if (command.op === "edit") setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
+      else if (command.op === "addSubtask") setFeedback(`‘${request.title}’의 세부업무를 추가했습니다.`);
+      else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
       refresh();
       requestAnimationFrame(() => result.current?.focus());
       return true;
@@ -354,7 +381,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     event.preventDefault();
     if (!snapshot || blocked || !workflowReady || !draft.title.trim() || (manager && !staff)) return;
     const title = draft.title.trim();
-    const section = draft.section.trim() || "기타";
+    const section = activeProcedure?.section ?? (draft.section.trim() || "기타");
     const checklist = draft.checklist.map(({ title, workType }) => ({ title: title.trim(), workType }));
     if (title.length > titleLimit || section.length > structureLimits.section || checklist.length > structureLimits.checklist
         || checklist.some(child => !child.title || child.title.length > structureLimits.title)) {
@@ -372,9 +399,35 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   }
 
   async function complete(task: SharedDuty) {
-    if (!blocked && !task.completedAt && task.assigneeId === userId) {
-      await send({ title: task.title, command: { op: "complete", id: task.id } });
+    if (blocked || task.completedAt || task.assigneeId !== userId) return false;
+    return send({ title: task.title, command: { op: "complete", id: task.id } });
+  }
+
+  function canEditTask(task: SharedDuty) {
+    return !task.completedAt && (task.assigneeId === userId || manager);
+  }
+
+  function editTask(task: SharedDuty, changes: { title: string; dueOn: string | null }) {
+    const title = changes.title.trim();
+    if (blocked || !canEditTask(task)) return Promise.resolve(false);
+    if (!title || title.length > (task.structure ? structureLimits.title : 200) ||
+        changes.dueOn !== null && !opsDate(changes.dueOn)) {
+      setWriteError("업무명과 마감일을 확인해 주세요.");
+      return Promise.resolve(false);
     }
+    return send({ title, command: { op: "edit", id: task.id, title, dueOn: changes.dueOn,
+      expectedRevision: task.revision ?? 1 } });
+  }
+
+  function addSubtask(task: SharedDuty, child: { title: string; workType: WorkType }) {
+    const title = child.title.trim();
+    if (blocked || !canEditTask(task)) return Promise.resolve(false);
+    if (!title || title.length > structureLimits.title || (task.structure?.checklist.length ?? 0) >= structureLimits.checklist) {
+      setWriteError("세부업무 이름과 개수를 확인해 주세요.");
+      return Promise.resolve(false);
+    }
+    return send({ title: task.title, command: { op: "addSubtask", id: task.id, title, workType: child.workType,
+      expectedRevision: task.revision ?? 1 } });
   }
 
   function setCaseUrl(id: string | null, archive: boolean) {
@@ -428,6 +481,9 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     const template = templates.find(item => item.id === id);
     setDraft(current => template ? fromTemplate(current, template) :
       { ...current, templateId: "", title: "", section: "", workType: null, checklist: [] });
+    const procedure = template?.domainKey ? procedures.find(item => item.domainKey === template.domainKey) : undefined;
+    setWorkflowDraft(current => procedure ? startFromWorkflowProcedure(procedure, draft.dueOn || today) :
+      current?.mode === "template" ? null : current);
   }
   function changeChild(key: string, changes: Partial<Pick<DraftChild, "title" | "workType">>) {
     setDraft(current => ({ ...current, checklist: current.checklist.map(child => child.key === key ? { ...child, ...changes } : child) }));
@@ -472,7 +528,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     {formOpen && snapshot && <form className="shared-duty-form" onSubmit={submit}>
       <fieldset disabled={blocked}>
         <legend>{manager ? "새 업무 배정" : "새 업무 등록"}</legend>
-        {!!templates.length && <label className="shared-duty-form-title shared-duty-form-template">분장표에서 불러오기<select value={draft.templateId}
+        {!!templates.length && <label className="shared-duty-form-title shared-duty-form-template">분장표에서 불러오기<select value={draft.templateId} disabled={proceduresLoading}
           onChange={event => chooseTemplate(event.target.value)}>
           <option value="">직접 입력</option>
           {Array.from(templateSections, ([section, group]) => <optgroup key={section} label={section}>
@@ -497,9 +553,10 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
             onChange={e => setDraft({ ...draft, dueOn: e.target.value })} /></label>
         </div>
         <StaffWorkflowComposer value={workflowDraft} onChange={setWorkflowDraft} title={draft.title}
-          today={today} cases={workflowCases} loading={workflowLoading} error={workflowError}
+          today={today} date={draft.dueOn || today} cases={workflowCases} loading={workflowLoading} error={workflowError}
+          procedures={procedures} proceduresLoading={proceduresLoading} proceduresError={proceduresError}
           loadCase={workflowApi.get} onRefresh={refreshWorkflows} />
-        <label>업무 분류<textarea rows={1} maxLength={structureLimits.section} value={draft.section}
+        <label>업무 분류<textarea rows={1} maxLength={structureLimits.section} value={activeProcedure?.section ?? draft.section} readOnly={!!activeProcedure}
           onChange={event => setDraft({ ...draft, section: event.target.value })} /></label>
         <WorkTypeSelect label="주·부 구분" value={draft.workType} change={workType => setDraft({ ...draft, workType })} />
         <div className="shared-duty-form-children">
@@ -531,6 +588,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     <div id={groupsId} className="shared-duty-content" aria-busy={loading}>
       {snapshot && <div hidden={display !== "calendar"}>
         <SharedDutyCalendar tasks={visibleTasks} today={today} actorId={userId} busy={blocked} onComplete={complete}
+          saving={saving} actionError={writeError} canEditTask={canEditTask} onEditTask={editTask} onAddSubtask={addSubtask}
           workflowDutyIds={workflows} onOpenWorkflow={openTaskWorkflow}
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
       </div>}

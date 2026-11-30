@@ -4,7 +4,8 @@ import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import {
-  workflowCategoryLabels, workflowModeLabels, workflowProcedures, workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
+  workflowCaseProcedureLabel, workflowCategoryLabels, workflowModeLabels, workflowProcedures,
+  workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowVersionLabel,
   type WorkflowCaseSummary, type WorkflowDetails,
 } from "./staff-workflow-model";
@@ -85,15 +86,15 @@ function CaseComparison({ entry, previous, locked, onOpen }: {
   return <div className="workflow-comparison">
     <section className="workflow-comparison-card" aria-label="이번 회차 적용 절차">
       <h3>이번 회차 적용 절차</h3>
-      <p>{workflowCategoryLabels[entry.category]} · 적용 절차 {workflowVersionLabel(entry.basisVersion)}</p>
+      <p>{entry.templateSection ?? workflowCategoryLabels[entry.category]} · 적용 절차 {workflowCaseProcedureLabel(entry)}</p>
       <p>{workflowModeLabels[entry.mode]}</p>
-      {current.version !== entry.basisVersion && <p className="workflow-subtle">현재 제공 절차 {workflowVersionLabel(current.version)}</p>}
+      {entry.mode !== "template" && current.version !== entry.basisVersion && <p className="workflow-subtle">현재 제공 절차 {workflowVersionLabel(current.version)}</p>}
     </section>
     <section className="workflow-comparison-card" aria-label="지난 완료 사례">
       <h3>지난 완료 사례</h3>
       {previous ? <>
         <strong>{previous.title}</strong>
-        <p><CaseSummary entry={previous} /> · 당시 절차 {workflowVersionLabel(previous.basisVersion)}</p>
+        <p><CaseSummary entry={previous} /> · 당시 절차 {workflowCaseProcedureLabel(previous)}</p>
         <button type="button" disabled={locked} onClick={() => onOpen(previous.id)}>지난 사례 열기</button>
       </> : <p>열람할 수 있는 연결 사례가 없습니다.</p>}
     </section>
@@ -432,6 +433,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
                   <span className="workflow-step-status" data-status={step.status}>{workflowStatusLabels[step.status]}</span>
                 </div>
               </div>
+            {step.hint && <p className="workflow-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
               {step.note && <p className="workflow-step-note">{step.note}</p>}
               {step.status === "waiting" && <p className="workflow-subtle">재확인일 {step.followUpOn ?? "미정"}</p>}
               <CaseFiles files={files.filter(file => file.kind === "material" && file.stepKey === step.key)} busy={busy} download={file => void download(file)} />
@@ -460,7 +462,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
           <section className="workflow-panel" aria-label="업무 자료">
             <div className="workflow-panel-heading"><h3>업무 자료</h3>
               <span>{filesLoading ? "자료 조회 중" : files.length + "개 파일"}</span></div>
-            <p className="workflow-subtle">보관 위치 · {workflowStoragePath(snapshot.category, snapshot.title, snapshot.year).join(" / ")}</p>
+            <p className="workflow-subtle">보관 위치 · {workflowStoragePath(snapshot.category, snapshot.title, snapshot.year, snapshot.templateSection).join(" / ")}</p>
             {filesError && <p className="workflow-error" role="alert">{filesError}</p>}
             <div className="workflow-resource-grid">
               <section className="workflow-comparison-card" aria-label="진행 자료">

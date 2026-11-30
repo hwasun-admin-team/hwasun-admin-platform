@@ -18,6 +18,8 @@ const errors: Record<string, string> = {
   staff_workflow_source_unavailable: "사용할 수 없는 완료 사례입니다. 사례를 다시 선택해 주세요.",
   staff_workflow_basis_unavailable: "현재 기본 절차를 확인한 뒤 업무를 다시 열어 주세요.",
   staff_workflow_baseline_required: "현재 절차의 필수 단계가 빠졌습니다. 진행 순서를 다시 확인해 주세요.",
+  staff_workflow_procedure_unavailable: "업무분장표 절차가 변경되었거나 더 이상 사용할 수 없습니다. 최신 절차를 선택해 주세요.",
+  staff_workflow_procedure_conflict: "다른 창에서 절차를 저장했습니다. 최신 절차를 불러온 뒤 다시 편집해 주세요.",
 };
 
 function malformed(): never {
@@ -53,6 +55,9 @@ function summary(input: unknown): WorkflowCaseSummary {
     category: member(v.category, workflowCategoryLabels), mode: member(v.mode, workflowModeLabels),
     basisVersion: string(v.basisVersion), sourceCaseId: nullableUuid(v.sourceCaseId), status,
     revision: integer(v.revision, 1, Number.MAX_SAFE_INTEGER),
+    ...(v.templateId == null ? {} : { templateId: uuid(v.templateId) }),
+    ...(v.templateRevision == null ? {} : { templateRevision: integer(v.templateRevision, 1, Number.MAX_SAFE_INTEGER) }),
+    ...(v.templateSection == null ? {} : { templateSection: string(v.templateSection) }),
   };
 }
 function step(input: unknown): WorkflowStep {
@@ -60,6 +65,7 @@ function step(input: unknown): WorkflowStep {
   return {
     key: string(v.key), title: string(v.title), requirement: member(v.requirement, workflowRequirementLabels),
     status: member(v.status, workflowStatusLabels), note: string(v.note), followUpOn: date(v.followUpOn),
+    ...(v.hint == null ? {} : { hint: string(v.hint) }),
   };
 }
 function history(input: unknown): WorkflowDetails["history"][number] {

@@ -192,6 +192,17 @@
 }
 
 .workflow-comparison-card p, .workflow-subtle, .workflow-step-note { margin: 0; }
+.workflow-step-hint {
+  margin: 0;
+  padding: 6px 8px;
+  border-inline-start: 2px solid #7fa791;
+  background: #ebf4ee;
+  color: var(--workflow-ink);
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.workflow-step-hint strong { margin-inline-end: .25rem; }
 .workflow-comparison-card strong { overflow-wrap: anywhere; }
 .workflow-comparison-card .workflow-files, .workflow-comparison-card .workflow-upload { width: 100%; }
 

@@ -40,6 +40,11 @@
 .sw-composer-prior p,
 .sw-composer-path span { color: #486357; font-size: .83rem; font-weight: 460; }
 .sw-composer-controls, .sw-composer-body { display: grid; gap: .8rem; min-inline-size: 0; }
+.sw-composer-board { display: grid; gap: .4rem; }
+.sw-composer-board-type { display: grid; gap: .25rem; align-content: start; }
+.sw-composer-board-type span { color: #486357; font-size: .85rem; }
+.sw-composer .sw-composer-step-hint { margin-block-start: .25rem; color: #486357; font-size: .85rem; white-space: pre-wrap; }
+.sw-composer-step-hint strong { margin-inline-end: .25rem; }
 .sw-composer-fields {
   display: grid;
   gap: .5rem;
@@ -91,6 +96,7 @@
   .sw-composer-controls { align-items: start; }
   .sw-composer-controls:has(.sw-composer-source) { grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr); }
   .sw-composer-controls:not(:has(.sw-composer-source)) .sw-composer-fields { max-inline-size: 32rem; }
+  .sw-composer-board > label { max-inline-size: 32rem; }
 
   .sw-composer-body:has(.sw-composer-steps) {
     grid-template-columns: minmax(0, 1.55fr) minmax(12rem, 1fr);

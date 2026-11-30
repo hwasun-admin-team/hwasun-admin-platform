@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
-  stepsFromWorkflowCase, workflowCategoryLabels, workflowModeLabels, workflowProcedures,
+  startFromWorkflowProcedure, stepsFromWorkflowCase, workflowCaseProcedureLabel, workflowCategoryLabels, workflowModeLabels, workflowProcedures,
   workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowStepLimit, workflowStepTitleLimit, workflowVersionLabel,
   type WorkflowCaseSummary, type WorkflowCategory, type WorkflowDetails,
-  type WorkflowMode, type WorkflowRequirement, type WorkflowStart,
+  type WorkflowMode, type WorkflowProcedureTemplate, type WorkflowRequirement, type WorkflowStart,
 } from "./staff-workflow-model";
 import "./staff-workflow-composer.css";
 
@@ -13,14 +13,19 @@ type Props = {
   onChange: Dispatch<SetStateAction<WorkflowStart | null>>;
   title: string;
   today: string;
+  date: string;
   cases: WorkflowCaseSummary[];
   loading: boolean;
   error: string;
+  procedures: WorkflowProcedureTemplate[];
+  proceduresLoading: boolean;
+  proceduresError: string;
   loadCase: (id: string) => Promise<WorkflowDetails>;
   onRefresh: () => void;
 };
 
-const modeDescriptions: Record<WorkflowMode, string> = {
+type ManualMode = Exclude<WorkflowMode, "template">;
+const modeDescriptions: Record<ManualMode, string> = {
   repeat: "지난 순서에 현재 기준을 적용",
   adapt: "공통 단계를 가져와 이번 업무에 맞춤",
   new: "업무 종류의 기본 단계에서 시작",
@@ -32,7 +37,10 @@ function categoryForTitle(title: string): WorkflowCategory {
   return "general";
 }
 
-export function StaffWorkflowComposer({ value, onChange, title, today, cases, loading, error, loadCase, onRefresh }: Props) {
+export function StaffWorkflowComposer({
+  value, onChange, title, today, date, cases, loading, error,
+  procedures, proceduresLoading, proceduresError, loadCase, onRefresh,
+}: Props) {
   const group = useId();
   const [source, setSource] = useState<WorkflowDetails["case"] | null>(null);
   const [loadingSource, setLoadingSource] = useState(false);
@@ -48,7 +56,7 @@ export function StaffWorkflowComposer({ value, onChange, title, today, cases, lo
     setSourceError("");
   }
 
-  function chooseMode(mode: WorkflowMode) {
+  function chooseMode(mode: ManualMode) {
     resetSource();
     const category = value?.category ?? categoryForTitle(title);
     onChange({
@@ -56,6 +64,13 @@ export function StaffWorkflowComposer({ value, onChange, title, today, cases, lo
       basisVersion: workflowProcedures[category].version, sourceCaseId: null,
       steps: mode === "new" ? stepsFromWorkflowCase(category) : [],
     });
+  }
+
+  function chooseProcedure(id: string) {
+    resetSource();
+    const selected = procedures.find(item => item.id === id);
+    onChange(current => selected ? startFromWorkflowProcedure(selected, date) :
+      current?.mode === "template" ? null : current);
   }
 
   function chooseCategory(category: WorkflowCategory) {
@@ -79,10 +94,11 @@ export function StaffWorkflowComposer({ value, onChange, title, today, cases, lo
       if (request !== sequence.current) return;
       if (selected.status !== "closed" || selected.category !== category) throw new Error("같은 업무 종류의 완료 사례를 다시 선택해 주세요.");
       setSource(selected);
-      onChange(current => current && { ...current, steps: stepsFromWorkflowCase(category, selected) });
+      onChange(current => current?.sourceCaseId === id && current.category === category
+        ? { ...current, steps: stepsFromWorkflowCase(category, selected) } : current);
     } catch (problem) {
       if (request !== sequence.current) return;
-      onChange(current => current && { ...current, sourceCaseId: null });
+      onChange(current => current?.sourceCaseId === id ? { ...current, sourceCaseId: null } : current);
       setSourceError(problem instanceof Error ? problem.message : "지난 완료 사례를 다시 확인해 주세요.");
     } finally {
       if (request === sequence.current) setLoadingSource(false);
@@ -94,14 +110,31 @@ export function StaffWorkflowComposer({ value, onChange, title, today, cases, lo
   }
 
   const procedure = value && workflowProcedures[value.category];
-  const suggestions = value && value.mode !== "new" ? cases.filter(item => item.category === value.category && item.status === "closed") : [];
+  const usesBoard = value?.mode === "template";
+  const boardProcedure = usesBoard ? procedures.find(item => item.id === value.templateId && item.revision === value.templateRevision) : undefined;
+  const usesPrior = value && (value.mode === "repeat" || value.mode === "adapt");
+  const prior = usesPrior && source?.id === value.sourceCaseId ? source : null;
+  const suggestions = usesPrior ? cases.filter(item => item.category === value.category && item.status === "closed") : [];
   return <section className="sw-composer" aria-labelledby={group}>
     <div className="sw-composer-heading">
       <h3 id={group}>진행 방식</h3>
       {value && <button type="button" className="sw-composer-simple" onClick={() => { resetSource(); onChange(null); }}>일정만 등록</button>}
     </div>
+    {(procedures.length > 0 || proceduresLoading || !!proceduresError || usesBoard) && <div className="sw-composer-board">
+      <label>업무분장표 절차<select value={boardProcedure?.id ?? ""}
+        disabled={proceduresLoading || !procedures.length} onChange={event => chooseProcedure(event.target.value)}>
+        <option value="">{proceduresLoading ? "업무분장표 절차 조회 중" : "업무 구분 선택"}</option>
+        {procedures.map(item => <option key={item.id} value={item.id}>{item.section}</option>)}
+      </select></label>
+      {proceduresError && <div className="sw-composer-retry">
+        <p className="sw-composer-error" role="status">{proceduresError}</p>
+        <button type="button" onClick={onRefresh}>절차 다시 조회</button>
+      </div>}
+      {usesBoard && !boardProcedure && !proceduresLoading && !proceduresError &&
+        <p className="sw-composer-error" role="status">업무분장표 절차가 변경되었습니다. 최신 절차를 다시 선택해 주세요.</p>}
+    </div>}
     <div className="sw-composer-modes" role="group" aria-label="업무 시작 방식">
-      {(Object.keys(workflowModeLabels) as WorkflowMode[]).map(mode => <button
+      {(Object.keys(modeDescriptions) as ManualMode[]).map(mode => <button
         key={mode} type="button" aria-pressed={value?.mode === mode} onClick={() => chooseMode(mode)}>
         <strong>{workflowModeLabels[mode]}</strong>
         <span>{modeDescriptions[mode]}</span>
@@ -110,16 +143,17 @@ export function StaffWorkflowComposer({ value, onChange, title, today, cases, lo
     {value && procedure && <>
       <div className="sw-composer-controls">
         <div className="sw-composer-fields">
+          {usesBoard ? <div className="sw-composer-board-type"><span>업무 종류</span><strong>{workflowCategoryLabels[value.category]}</strong></div> :
           <label>업무 종류<select value={value.category} onChange={event => chooseCategory(event.target.value as WorkflowCategory)}>
             {Object.entries(workflowCategoryLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-          </select></label>
+          </select></label>}
           <label>보관 연도<input type="number" inputMode="numeric" min={1900} max={2200} required
             value={value.year || ""} onChange={event => {
               const year = event.target.valueAsNumber || 0;
               onChange(current => current && { ...current, year });
             }} /></label>
         </div>
-        {value.mode !== "new" && <div className="sw-composer-source">
+        {usesPrior && <div className="sw-composer-source">
           <label>지난 완료 사례<select value={value.sourceCaseId ?? ""} disabled={loading || suggestions.length === 0}
             onChange={event => void chooseSource(event.target.value)}>
             <option value="">{loading ? "불러오는 중" : suggestions.length ? "완료 사례 선택" : "이 종류의 완료 사례 없음"}</option>
@@ -131,21 +165,23 @@ export function StaffWorkflowComposer({ value, onChange, title, today, cases, lo
         </div>}
       </div>
       <div className="sw-composer-body">
-        {source && <details className="sw-composer-prior">
+        {prior && <details className="sw-composer-prior">
           <summary>지난 회차 실제 기록</summary>
-          <p>당시 적용 절차 · {workflowVersionLabel(source.basisVersion)}</p>
-          <p>{source.year}년 · {source.title} · 담당 {source.assigneeName}
-            {source.dueOn && <> · 마감 <time dateTime={source.dueOn}>{source.dueOn}</time></>}</p>
-          <p>{workflowStoragePath(source.category, source.title, source.year).join(" / ")}</p>
-          <ol>{source.steps.map(step => <li key={step.key}>{step.title} · {workflowStatusLabels[step.status]}</li>)}</ol>
+          <p>당시 적용 절차 · {workflowCaseProcedureLabel(prior)}</p>
+          <p>{prior.year}년 · {prior.title} · 담당 {prior.assigneeName}
+            {prior.dueOn && <> · 마감 <time dateTime={prior.dueOn}>{prior.dueOn}</time></>}</p>
+          <p>{workflowStoragePath(prior.category, prior.title, prior.year, prior.templateSection).join(" / ")}</p>
+          <ol>{prior.steps.map(step => <li key={step.key}>{step.title} · {workflowStatusLabels[step.status]}</li>)}</ol>
         </details>}
         {!!value.steps.length && <section className="sw-composer-steps" aria-label="진행 순서">
-          <div className="sw-composer-heading"><h4>진행 순서</h4><span>현재 기본 절차 · {workflowVersionLabel(procedure.version)}</span></div>
+          <div className="sw-composer-heading"><h4>진행 순서</h4><span>{usesBoard
+            ? `${boardProcedure?.section ?? "업무분장표"} · ${value.templateRevision}판`
+            : `현재 기본 절차 · ${workflowVersionLabel(procedure.version)}`}</span></div>
           {value.steps.length > workflowStepLimit && <p className="sw-composer-error" role="alert">
             현재 절차까지 포함하면 단계가 {workflowStepLimit}개를 넘습니다. 비슷한 업무에서 시작해 불필요한 단계를 제외해 주세요.
           </p>}
           <ol>{value.steps.map((step, index) => {
-            const standard = procedure.steps.some(item => item.key === step.key);
+            const standard = usesBoard || procedure.steps.some(item => item.key === step.key);
             return <li key={step.key}><div className="sw-composer-step-line" data-custom={standard ? undefined : "true"}>
               {standard ? <span className="sw-composer-step-title">{step.title}</span>
                 : <label className="sw-composer-custom">단계 {index + 1}
@@ -158,16 +194,18 @@ export function StaffWorkflowComposer({ value, onChange, title, today, cases, lo
                 </select></label>}
               {value.mode !== "repeat" && !standard && <button type="button" aria-label={`${step.title || "단계"} 제외`}
                 onClick={() => onChange(current => current && { ...current, steps: current.steps.filter(item => item.key !== step.key) })}>제외</button>}
-            </div></li>;
+            </div>
+              {step.hint && <p className="sw-composer-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
+            </li>;
           })}</ol>
-          {value.mode !== "repeat" && <button type="button" disabled={value.steps.length >= workflowStepLimit} onClick={() => {
+          {value.mode !== "repeat" && !usesBoard && <button type="button" disabled={value.steps.length >= workflowStepLimit} onClick={() => {
             const key = crypto.randomUUID();
             onChange(current => current && { ...current, steps: [...current.steps, { key, title: "", requirement: "optional" }] });
           }}>단계 추가</button>}
         </section>}
         <div className="sw-composer-path">
           <strong>저장 위치</strong>
-          <p>{workflowStoragePath(value.category, title, value.year || Number(today.slice(0, 4))).join(" / ")}</p>
+          <p>{workflowStoragePath(value.category, title, value.year || Number(today.slice(0, 4)), boardProcedure?.section).join(" / ")}</p>
           <span>진행 자료 · 최종 증빙</span>
         </div>
       </div>

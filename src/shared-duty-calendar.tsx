@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { SharedDuty } from "./shared-staff-duty-api";
+import { CalendarTaskDialog, CalendarTaskMenu, type CalendarSubtask, type CalendarTaskAction, type CalendarTaskChanges } from "./shared-duty-calendar-actions";
 import { calendarWeekStart } from "./staff-duty-calendar-days";
 import { dutyDateAdd } from "./staff-duty-progress";
 import "./shared-duty-calendar.css";
@@ -10,11 +11,18 @@ type Props = {
   today: string;
   actorId: string;
   busy: boolean;
-  onComplete: (task: SharedDuty) => void;
+  saving?: boolean;
+  actionError?: string;
+  onComplete: (task: SharedDuty) => void | Promise<boolean | void>;
+  canEditTask?: (task: SharedDuty) => boolean;
+  onEditTask?: (task: SharedDuty, changes: CalendarTaskChanges) => Promise<boolean>;
+  onAddSubtask?: (task: SharedDuty, item: CalendarSubtask) => Promise<boolean>;
   workflowDutyIds?: { has(id: string): boolean };
   onOpenWorkflow?: (id: string) => void;
   onRegisterDate?: (date: string) => void;
 };
+type TaskTrigger = { taskId: string; date: string; origin: "date" | "agenda"; button: HTMLButtonElement };
+type TaskDialog = { task: SharedDuty; trigger: TaskTrigger; action: CalendarTaskAction };
 
 const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
 const workTypeLabels = { primary: "주업무", secondary: "부업무" } as const;
@@ -39,21 +47,26 @@ function range(date: string, mode: Mode) {
   return { start, end: dutyDateAdd(calendarWeekStart(last), 6) };
 }
 
-function DutyAgendaRow({ task, actorId, busy, onComplete, onOpenWorkflow }: Pick<Props, "actorId" | "busy" | "onComplete" | "onOpenWorkflow"> & { task: SharedDuty }) {
+function DutyAgendaRow({ task, busy, menuOpen, menuId, onSelect, onOpenWorkflow }: Pick<Props, "busy" | "onOpenWorkflow"> & {
+  task: SharedDuty;
+  menuOpen: boolean;
+  menuId: string;
+  onSelect: (button: HTMLButtonElement) => void;
+}) {
   const structure = task.structure;
   const workType = structure?.workType;
   return <li className="shared-duty-calendar-task" data-work-type={workType ?? undefined}>
     <div className="shared-duty-calendar-task-line">
       <div className="shared-duty-calendar-task-name">
-        <strong>{task.title}</strong>
+        <button type="button" className="shared-duty-calendar-task-trigger" aria-label={`업무 작업 선택 · ${task.title}`}
+          disabled={busy} aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined}
+          onClick={event => onSelect(event.currentTarget)}>{task.title}</button>
         {workType && <span className="shared-duty-work-type" data-work-type={workType}>{workTypeLabels[workType]}</span>}
         {task.visibility === "team" && <span className="shared-duty-sharing">팀 공유</span>}
       </div>
       <span>담당 {task.assigneeName}</span>
       <span>마감 <time dateTime={task.dueOn ?? undefined}>{task.dueOn}</time></span>
-      {task.completedAt ? <span className="shared-duty-completed">완료</span> : task.assigneeId === actorId &&
-        <button type="button" className="shared-duty-complete" disabled={busy}
-          aria-label={`달력에서 완료 · ${task.title}`} onClick={() => onComplete(task)}>완료</button>}
+      {task.completedAt && <span className="shared-duty-completed">완료</span>}
     </div>
     {structure && <div className="shared-duty-calendar-structure">
       <span>분류 {structure.section}</span>
@@ -68,12 +81,16 @@ function DutyAgendaRow({ task, actorId, busy, onComplete, onOpenWorkflow }: Pick
   </li>;
 }
 
-export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete, workflowDutyIds, onOpenWorkflow, onRegisterDate }: Props) {
+export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false, actionError, onComplete,
+  canEditTask, onEditTask, onAddSubtask, workflowDutyIds, onOpenWorkflow, onRegisterDate }: Props) {
   const [mode, setMode] = useState<Mode>("month");
   const [selected, setSelected] = useState<string | null>(null);
+  const [menu, setMenu] = useState<TaskTrigger | null>(null);
+  const [dialog, setDialog] = useState<TaskDialog | null>(null);
   const date = selected ?? today;
   const agendaId = useId();
   const agendaHeadingId = useId();
+  const menuId = useId();
   const days = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef(false);
   const byDate = useMemo(() => {
@@ -95,6 +112,8 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete, wo
   const period = mode === "month" ? monthFormat.format(new Date(date))
     : `${datedYear.format(new Date(start))} ~ ${endFormat.format(new Date(end))}`;
   const previewLimit = mode === "month" ? 2 : 4;
+  const menuTask = menu && tasks.find(task => task.id === menu.taskId);
+  const dialogTask = dialog && tasks.find(task => task.id === dialog.task.id);
 
   useLayoutEffect(() => {
     if (!pendingFocus.current) return;
@@ -103,7 +122,38 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete, wo
   }, [date]);
 
   function changePeriod(direction: number) {
-    setSelected(mode === "month" ? dateAtMonthOffset(date, direction) : dutyDateAdd(date, 7 * direction));
+    selectDate(mode === "month" ? dateAtMonthOffset(date, direction) : dutyDateAdd(date, 7 * direction));
+  }
+
+  function selectDate(value: string | null) {
+    setMenu(null);
+    setSelected(value);
+  }
+
+  function showTaskMenu(trigger: TaskTrigger) {
+    if (busy) return;
+    setSelected(trigger.date);
+    setMenu(trigger);
+  }
+
+  function restoreTaskFocus(trigger: TaskTrigger) {
+    requestAnimationFrame(() => {
+      if (trigger.button.isConnected && !trigger.button.disabled && trigger.button.getClientRects().length) {
+        trigger.button.focus();
+        return;
+      }
+      const day = days.current?.querySelector<HTMLButtonElement>(`[data-shared-calendar-date="${trigger.date}"]`);
+      (day ?? days.current?.querySelector<HTMLButtonElement>("[data-shared-calendar-date][tabindex='0']"))?.focus();
+    });
+  }
+
+  function availableActions(task: SharedDuty): Record<CalendarTaskAction, boolean> {
+    const edit = !task.completedAt && !!canEditTask?.(task);
+    return {
+      complete: !task.completedAt && task.assigneeId === actorId,
+      edit: edit && !!onEditTask,
+      add: edit && !!onAddSubtask && (task.structure?.checklist.length ?? 0) < 100,
+    };
   }
 
   function handleDateKey(event: KeyboardEvent<HTMLButtonElement>, value: string) {
@@ -120,7 +170,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete, wo
     event.preventDefault();
     if (destination !== value) {
       pendingFocus.current = true;
-      setSelected(destination);
+      selectDate(destination);
     }
   }
 
@@ -130,11 +180,11 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete, wo
         <button type="button" aria-label={mode === "month" ? "이전 달" : "이전 주"} onClick={() => changePeriod(-1)}>‹</button>
         <h3 aria-live="polite">{period}</h3>
         <button type="button" aria-label={mode === "month" ? "다음 달" : "다음 주"} onClick={() => changePeriod(1)}>›</button>
-        <button type="button" onClick={() => setSelected(null)}>오늘</button>
+        <button type="button" onClick={() => selectDate(null)}>오늘</button>
       </div>
       <div className="shared-duty-calendar-modes" role="group" aria-label="캘린더 보기 단위">
-        <button type="button" aria-pressed={mode === "month"} onClick={() => setMode("month")}>월간</button>
-        <button type="button" aria-pressed={mode === "week"} onClick={() => setMode("week")}>주간</button>
+        <button type="button" aria-pressed={mode === "month"} onClick={() => { setMenu(null); setMode("month"); }}>월간</button>
+        <button type="button" aria-pressed={mode === "week"} onClick={() => { setMenu(null); setMode("week"); }}>주간</button>
       </div>
     </header>
     <div className="shared-duty-calendar-grid" data-mode={mode}>
@@ -145,21 +195,32 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete, wo
         {dates.map(value => {
           const entries = byDate.get(value) ?? [];
           const day = new Date(value);
-          return <button key={value} type="button" className="shared-duty-calendar-day"
-            data-shared-calendar-date={value} data-outside={mode === "month" && date.slice(0, 7) !== value.slice(0, 7) ? "true" : undefined}
-            aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
-            aria-controls={agendaId} aria-label={`${fullDate.format(day)}, 업무 ${entries.length}건`}
-            onClick={() => setSelected(value)} onKeyDown={event => handleDateKey(event, value)}>
-            <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
-            {!!entries.length && <span className="shared-duty-calendar-count" aria-hidden="true">{entries.length > 99 ? "99+" : entries.length}</span>}
-            <span className="shared-duty-calendar-previews" aria-hidden="true">
-              {entries.slice(0, previewLimit).map(task => <span key={task.id} className="shared-duty-calendar-preview"
-                data-work-type={task.structure?.workType ?? undefined} data-completed={task.completedAt ? "true" : undefined}>
-                <strong>{task.title}</strong><span>{task.assigneeName} · {shortDate.format(day)}</span>
-              </span>)}
+          return <div key={value} className="shared-duty-calendar-cell" onClick={event => {
+            if (event.target === event.currentTarget) selectDate(value);
+          }}>
+            <button type="button" className="shared-duty-calendar-day"
+              data-shared-calendar-date={value} data-outside={mode === "month" && date.slice(0, 7) !== value.slice(0, 7) ? "true" : undefined}
+              aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
+              aria-controls={agendaId} aria-label={`${fullDate.format(day)}, 업무 ${entries.length}건`}
+              onClick={() => selectDate(value)} onKeyDown={event => handleDateKey(event, value)}>
+              <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
+              {!!entries.length && <span className="shared-duty-calendar-count" aria-hidden="true">{entries.length > 99 ? "99+" : entries.length}</span>}
+            </button>
+            {!!entries.length && <div className="shared-duty-calendar-previews">
+              {entries.slice(0, previewLimit).map(task => {
+                const open = menu?.taskId === task.id && menu.origin === "date";
+                return <button key={task.id} type="button" className="shared-duty-calendar-preview"
+                  data-work-type={task.structure?.workType ?? undefined} data-completed={task.completedAt ? "true" : undefined}
+                  aria-label={`달력에서 업무 선택 · ${task.title}`} title={task.title} disabled={busy} tabIndex={value === date ? 0 : -1}
+                  aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={event => showTaskMenu({
+                    taskId: task.id, date: value, origin: "date", button: event.currentTarget,
+                  })}>
+                  <strong>{task.title}</strong><span>{task.assigneeName} · {shortDate.format(day)}</span>
+                </button>;
+              })}
               {entries.length > previewLimit && <span className="shared-duty-calendar-more">+{entries.length - previewLimit}건</span>}
-            </span>
-          </button>;
+            </div>}
+          </div>;
         })}
       </div>
     </div>
@@ -171,9 +232,33 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete, wo
         </div>
       </header>
       {activeTasks.length ? <ul className="shared-duty-calendar-task-list">
-        {activeTasks.map(task => <DutyAgendaRow key={task.id} task={task} actorId={actorId} busy={busy} onComplete={onComplete}
+        {activeTasks.map(task => <DutyAgendaRow key={task.id} task={task} busy={busy} menuId={menuId}
+          menuOpen={menu?.taskId === task.id && menu.origin === "agenda"}
+          onSelect={button => showTaskMenu({ taskId: task.id, date, origin: "agenda", button })}
           onOpenWorkflow={workflowDutyIds?.has(task.id) ? onOpenWorkflow : undefined} />)}
       </ul> : <p className="shared-duty-empty">이 날짜에 마감하는 업무가 없습니다.</p>}
     </section>
+    {menu && menuTask && <CalendarTaskMenu id={menuId} task={menuTask} anchor={menu.button} busy={busy}
+      allowed={availableActions(menuTask)} onChoose={action => {
+        setDialog({ task: menuTask, trigger: menu, action });
+        setMenu(null);
+      }} onDismiss={restore => {
+        setMenu(null);
+        if (restore) restoreTaskFocus(menu);
+      }} onOpenWorkflow={workflowDutyIds?.has(menuTask.id) && onOpenWorkflow ? () => {
+        setMenu(null);
+        onOpenWorkflow(menuTask.id);
+      } : undefined} />}
+    {dialog && dialogTask && <CalendarTaskDialog key={`${dialog.task.id}:${dialog.action}`} task={dialog.task}
+      action={dialog.action} busy={busy} saving={saving} actionError={actionError}
+      allowed={availableActions(dialogTask)[dialog.action]} stale={dialog.action !== "complete" && dialog.task.revision !== dialogTask.revision}
+      handlers={{
+        complete: () => onComplete(dialog.task),
+        edit: changes => onEditTask?.(dialog.task, changes),
+        add: item => onAddSubtask?.(dialog.task, item),
+      }} onClose={() => {
+        setDialog(null);
+        restoreTaskFocus(dialog.trigger);
+      }} />}
   </section>;
 }

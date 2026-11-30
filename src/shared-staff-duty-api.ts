@@ -25,6 +25,7 @@ export type SharedDuty = {
   completedByName: string | null;
   completedAt: string | null;
   structure: SharedDutyStructure | null;
+  revision?: number;
 };
 
 export type SharedDutyList = {
@@ -38,7 +39,9 @@ export type SharedDutyList = {
 export type SharedDutyCommand =
   | { op: "create"; title: string; assigneeId: string; dueOn: string | null;
       visibility: SharedDutyVisibility; structure?: SharedDutyStructure }
-  | { op: "complete"; id: string };
+  | { op: "complete"; id: string }
+  | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
+  | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; expectedRevision: number };
 
 export class SharedDutyError extends Error {
   constructor(readonly code: "access" | "invalid" | "unavailable", message: string) { super(message); }
@@ -63,6 +66,10 @@ function timestamp(input: unknown): string {
 }
 
 function civilDate(input: unknown): string { return opsDate(input) ? input : malformed(); }
+
+function revision(input: unknown): number {
+  return typeof input === "number" && Number.isSafeInteger(input) && input > 0 ? input : malformed();
+}
 
 function parseAssignee(input: unknown): Assignee {
   const a = row(input);
@@ -98,6 +105,7 @@ function parseTask(input: unknown): SharedDuty {
     dueOn: task.dueOn === null ? null : civilDate(task.dueOn), visibility,
     completedByName: nullableString(task.completedByName), completedAt: task.completedAt === null ? null : timestamp(task.completedAt),
     structure: parseStructure(task.structure),
+    ...(task.revision === undefined ? {} : { revision: revision(task.revision) }),
   };
 }
 
@@ -119,6 +127,15 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       if (error.message === "staff_duty_invalid_structure") {
         throw new SharedDutyError("invalid", "업무분장표의 구분과 세부업무를 확인해 주세요.");
       }
+      if (error.message === "staff_duty_revision_conflict") {
+        throw new SharedDutyError("invalid", "다른 창이나 직원이 먼저 저장했습니다. 최신 업무를 확인한 뒤 다시 수정해 주세요.");
+      }
+      if (error.message === "staff_duty_already_completed") {
+        throw new SharedDutyError("invalid", "완료된 업무에는 현재 내용을 수정하거나 세부업무를 추가할 수 없습니다.");
+      }
+      if (error.message === "staff_duty_checklist_full") {
+        throw new SharedDutyError("invalid", "세부업무는 한 업무에 최대 100개까지 추가할 수 있습니다.");
+      }
       if (error.code === "42501" || error.code === "28000" || error.code === "PGRST301") {
         throw new SharedDutyError("access", "현재 기관에서 이 업무를 처리할 권한이 없습니다.");
       }
@@ -139,7 +156,8 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
     async command(command: SharedDutyCommand, requestId: string): Promise<void> {
       const data = await call("portal_staff_duty_command_v1", { p_request_id: requestId, p_command: command });
       const resultId = uuid(data.id);
-      if (command.op === "complete" && command.id !== resultId) return malformed();
+      if (command.op !== "create" && command.id !== resultId) return malformed();
+      if (command.op === "edit" || command.op === "addSubtask") revision(data.revision);
     },
   };
 }

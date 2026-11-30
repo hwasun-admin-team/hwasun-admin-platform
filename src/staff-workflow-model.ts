@@ -10,6 +10,7 @@ export const workflowModeLabels = {
   repeat: "같은 업무 반복",
   adapt: "비슷한 업무에서 시작",
   new: "새 업무로 시작",
+  template: "업무분장표 절차 사용",
 } as const;
 
 export const workflowRequirementLabels = { required: "필수", conditional: "조건부", optional: "선택" } as const;
@@ -19,13 +20,19 @@ export const workflowStatusLabels = {
 } as const;
 export const workflowStepLimit = 30;
 export const workflowStepTitleLimit = 200;
+export const workflowHintLimit = 500;
 
 export type WorkflowCategory = keyof typeof workflowCategoryLabels;
 export type WorkflowMode = keyof typeof workflowModeLabels;
 export type WorkflowRequirement = keyof typeof workflowRequirementLabels;
 export type WorkflowStepStatus = keyof typeof workflowStatusLabels;
-export type WorkflowStepDefinition = { key: string; title: string; requirement: WorkflowRequirement };
+export type WorkflowStepDefinition = { key: string; title: string; requirement: WorkflowRequirement; hint?: string };
 export type WorkflowStep = WorkflowStepDefinition & { status: WorkflowStepStatus; note: string; followUpOn: string | null };
+
+export type WorkflowProcedureTemplate = {
+  id: string; domainKey: string; section: string; category: WorkflowCategory;
+  revision: number; steps: WorkflowStepDefinition[];
+};
 
 type WorkflowProcedure = { version: string; section: string; steps: readonly WorkflowStepDefinition[] };
 export const workflowProcedures: Record<WorkflowCategory, WorkflowProcedure> = {
@@ -63,6 +70,7 @@ export type WorkflowCaseSummary = {
   id: string; dutyId: string; title: string; assigneeId: string; assigneeName: string; dueOn: string | null;
   category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string; sourceCaseId: string | null;
   status: "open" | "closed"; revision: number;
+  templateId?: string; templateRevision?: number; templateSection?: string;
 };
 export type WorkflowDetails = {
   case: WorkflowCaseSummary & { steps: WorkflowStep[]; outcome: string };
@@ -76,6 +84,7 @@ export type WorkflowDetails = {
 export type WorkflowStart = {
   category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string;
   sourceCaseId: string | null; steps: WorkflowStepDefinition[];
+  templateId?: string; templateRevision?: number;
 };
 export type WorkflowCreate = WorkflowStart & { op: "create"; task: Extract<SharedDutyCommand, { op: "create" }> };
 type WorkflowUpdate = { id: string; expectedRevision: number };
@@ -84,13 +93,26 @@ export type WorkflowCommand = WorkflowCreate
   | (WorkflowUpdate & { op: "approveSkip"; stepKey: string; note: string })
   | (WorkflowUpdate & { op: "finish"; outcome: string });
 
-export function workflowStoragePath(category: WorkflowCategory, title: string, year: number) {
-  return ["공유 업무 보관함", workflowProcedures[category].section, year + "년", title.trim() || workflowCategoryLabels[category]];
+export function workflowStoragePath(category: WorkflowCategory, title: string, year: number, section?: string) {
+  return ["공유 업무 보관함", section || workflowProcedures[category].section, year + "년", title.trim() || workflowCategoryLabels[category]];
+}
+
+export function startFromWorkflowProcedure(procedure: WorkflowProcedureTemplate, date: string): WorkflowStart {
+  return {
+    category: procedure.category, mode: "template", year: Number(date.slice(0, 4)), basisVersion: "board-v1",
+    sourceCaseId: null, templateId: procedure.id, templateRevision: procedure.revision,
+    steps: procedure.steps.map(step => ({ ...step })),
+  };
 }
 
 export function workflowVersionLabel(version: string) {
   const builtIn = /^(inspection|event|general)-v(\d+)$/.exec(version);
   return builtIn ? builtIn[2] + "판" : version;
+}
+
+export function workflowCaseProcedureLabel(entry: Pick<WorkflowCaseSummary, "mode" | "basisVersion" | "templateRevision">) {
+  return entry.mode === "template" && entry.templateRevision
+    ? `업무분장표 ${entry.templateRevision}판` : workflowVersionLabel(entry.basisVersion);
 }
 
 /** Always take the current standard wording. A prior occurrence supplies sequence and custom steps only. */
