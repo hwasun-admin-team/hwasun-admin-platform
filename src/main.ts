@@ -387,7 +387,7 @@ const accountPasswordWorkspace = new AccountPasswordWorkspace(
     onBusyChange: busy => { authBusy = busy; render(); },
   },
 );
-const commonStaffDuty = new CommonStaffDutyWorkspace();
+const commonStaffDuty = new CommonStaffDutyWorkspace(cloud?.client ?? null);
 const isStaffDutyPage = (page = tab) => page === staffDutyPage;
 const isStaffDirectoryPage = (page = tab) => page === "직원·업무분장";
 const isHrPage = (page = tab) => ["출장·복무", "출장·여비"].includes(page);
@@ -421,10 +421,12 @@ function currentPagePolicy(): RolePageAccessSnapshot | null | undefined {
     lastVerifiedPages.workScope === cloud.accountAccess?.workScope ? lastVerifiedPages : null;
 }
 function currentStaffDutyScope() {
-  return connected && cloud && authUserId === cloud.userId ? staffDutyScope({
+  const policy = currentPagePolicy();
+  const scope = connected && cloud && authUserId === cloud.userId ? staffDutyScope({
     userId: cloud.userId, projectId: cloud.projectId, mode: cloud.accountAccess?.mode,
     approvedVolunteer: cloud.approvedVolunteer, legacyRole: cloud.role, businessRole: cloud.businessAccess?.role,
-  }, currentPagePolicy()) : null;
+  }, policy) : null;
+  return scope && policy ? { ...scope, canManage: policy.canManage } : null;
 }
 function canOpenPage(page: string) {
   return isStaffDutyPage(page) ? !!currentStaffDutyScope() : policyShowsPage(currentPagePolicy(), page);
@@ -1886,7 +1888,7 @@ function bind() {
   if (isHrPage()) { if (cloud && connected) hrWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#hr-workspace"); if (host) hrWorkspace.mount(host, "trip"); }
   if (isStaffDirectoryPage()) { if (cloud && connected) staffDirectoryWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId }); const host = document.querySelector<HTMLElement>("#staff-directory-workspace"); if (host) staffDirectoryWorkspace.mount(host); }
   if (isStaffDutyPage()) {
-    const host = document.querySelector<HTMLElement>("#staff-duty-workspace");
+    const host = document.querySelector<HTMLElement>("#common-staff-duty-workspace");
     const scope = currentStaffDutyScope();
     if (scope && host && rolePages.state().phase === "ready" && !loadingData) {
       commonStaffDuty.connect(scope); commonStaffDuty.mount(host);

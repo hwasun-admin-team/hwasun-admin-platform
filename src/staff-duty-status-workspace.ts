@@ -117,8 +117,8 @@ export class DutyStatusWorkspace {
     }
     const week = dutyWeekRange(this.referenceDate), tomorrow = dutyDateAdd(this.referenceDate, 1);
     return rows.filter(({ unit }) => {
-      if (!unit) return false;
-      const inWeek = !unit.dueDate || unit.workDates.some(date => date >= week.from && date <= week.to);
+      if (!unit?.dueDate) return false;
+      const inWeek = unit.workDates.some(date => date >= week.from && date <= week.to);
       if (view === "completed") return unit.done && inWeek;
       return inWeek || !unit.done && unit.visibleFrom <= this.referenceDate
         && (!!unit.dueDate && unit.dueDate < week.from || unit.workDates.includes(tomorrow));

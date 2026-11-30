@@ -1,0 +1,66 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { reserveSharedDutyRequest } from "../src/shared-duty-request-key";
+import type { SharedDutyCommand } from "../src/shared-staff-duty-api";
+
+const scope = { projectId: "example-org", userId: "example-staff" };
+const create = {
+  op: "create", title: "시험 회의 자료 준비", dueOn: "2099-12-20",
+  assigneeId: "example-assignee", visibility: "private",
+} as const satisfies SharedDutyCommand;
+
+function useSession(values = new Map<string, string>()) {
+  vi.stubGlobal("window", { sessionStorage: {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  } });
+  return values;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("retrieves the unresolved request after the same tab reloads without saving entered fields", async () => {
+  const values = useSession();
+  const first = await reserveSharedDutyRequest(scope, create);
+  useSession(values);
+  const retry = await reserveSharedDutyRequest({ ...scope }, { ...create });
+  expect(retry.id).toBe(first.id);
+  const [[key, value]] = values;
+  expect(key).toMatch(/^hwasun\.shared-duty-request\.v1\.[0-9a-f]{64}$/);
+  expect(value).toBe(first.id);
+
+  retry.release();
+  const next = await reserveSharedDutyRequest(scope, create);
+  expect(next.id).not.toBe(first.id);
+  first.release();
+  expect((await reserveSharedDutyRequest(scope, create)).id).toBe(next.id);
+});
+
+it("keeps independent identities, institutions, and edited commands from reusing the old request", async () => {
+  useSession();
+  const reservations = await Promise.all([
+    reserveSharedDutyRequest(scope, create),
+    reserveSharedDutyRequest({ ...scope, projectId: "other-org" }, create),
+    reserveSharedDutyRequest({ ...scope, userId: "other-staff" }, create),
+    reserveSharedDutyRequest(scope, { ...create, title: "수정된 업무" }),
+    reserveSharedDutyRequest(scope, { ...create, assigneeId: "other-assignee" }),
+    reserveSharedDutyRequest(scope, { ...create, dueOn: null }),
+    reserveSharedDutyRequest(scope, { ...create, visibility: "team" }),
+    reserveSharedDutyRequest(scope, { op: "complete", id: create.assigneeId }),
+  ]);
+  expect(new Set(reservations.map(({ id }) => id)).size).toBe(reservations.length);
+});
+
+it("can still reserve an in-page request when saved state is malformed or storage is blocked", async () => {
+  const values = useSession();
+  const before = await reserveSharedDutyRequest(scope, create);
+  values.set([...values.keys()][0], "not a request number");
+  const recovered = await reserveSharedDutyRequest(scope, create);
+  expect(recovered.id).not.toBe(before.id);
+  expect([...values.values()]).toEqual([recovered.id]);
+
+  vi.stubGlobal("window", { get sessionStorage() { throw new Error("storage disabled"); } });
+  const fallback = await reserveSharedDutyRequest(scope, create);
+  expect(fallback.id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(() => fallback.release()).not.toThrow();
+});
