@@ -177,7 +177,7 @@ export class CommonStaffDutyWorkspace {
     if (this.pending) {
       const notice = this.host?.querySelector<HTMLElement>("[data-common-duty-notice]");
       if (notice) {
-        notice.textContent = "배정·완료 저장 결과를 확인한 뒤 이동해 주세요.";
+        notice.textContent = "작성 중인 업무나 보관함의 저장을 마친 뒤 이동해 주세요.";
         notice.hidden = false;
       }
       return false;

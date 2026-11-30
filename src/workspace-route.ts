@@ -53,6 +53,10 @@ export function pageUrl(href: string, page: string): string {
   url.searchParams.set("view", view);
   url.searchParams.delete("inventory");
   url.searchParams.delete("returnPage");
+  if (view !== "common-staff-duties") {
+    url.searchParams.delete("dutyPanel");
+    url.searchParams.delete("dutyCase");
+  }
   url.hash = "";
   return url.href;
 }

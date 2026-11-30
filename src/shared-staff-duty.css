@@ -55,6 +55,7 @@
   gap: 8px 12px;
 }
 .shared-duty-content { min-width: 0; }
+.shared-duty-workspace .shared-duty-workflow-link { margin-block: 4px; color: var(--shared-duty-green); }
 .shared-duty-assignee-filter {
   display: flex;
   align-items: center;
@@ -234,7 +235,7 @@
 
 @container shared-duties (max-width: 34rem) {
   .shared-duty-view-controls { align-items: stretch; flex-direction: column; }
-  .shared-duty-display > button { flex: 1; }
+  .shared-duty-display > button { flex: 1; min-inline-size: max-content; }
   .shared-duty-form-children li { grid-template-columns: minmax(0, 1fr) max-content; }
   .shared-duty-form-children li > label:first-child { grid-column: 1 / -1; }
   .shared-duty-task-line {

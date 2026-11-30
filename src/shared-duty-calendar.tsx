@@ -11,6 +11,9 @@ type Props = {
   actorId: string;
   busy: boolean;
   onComplete: (task: SharedDuty) => void;
+  workflowDutyIds?: { has(id: string): boolean };
+  onOpenWorkflow?: (id: string) => void;
+  onRegisterDate?: (date: string) => void;
 };
 
 const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
@@ -36,7 +39,7 @@ function range(date: string, mode: Mode) {
   return { start, end: dutyDateAdd(calendarWeekStart(last), 6) };
 }
 
-function DutyAgendaRow({ task, actorId, busy, onComplete }: Pick<Props, "actorId" | "busy" | "onComplete"> & { task: SharedDuty }) {
+function DutyAgendaRow({ task, actorId, busy, onComplete, onOpenWorkflow }: Pick<Props, "actorId" | "busy" | "onComplete" | "onOpenWorkflow"> & { task: SharedDuty }) {
   const structure = task.structure;
   const workType = structure?.workType;
   return <li className="shared-duty-calendar-task" data-work-type={workType ?? undefined}>
@@ -60,10 +63,12 @@ function DutyAgendaRow({ task, actorId, busy, onComplete }: Pick<Props, "actorId
         </li>)}
       </ul>}
     </div>}
+    {onOpenWorkflow && <button type="button" className="shared-duty-workflow-link" disabled={busy}
+      aria-label={`업무 보관함 · ${task.title}`} onClick={() => onOpenWorkflow(task.id)}>업무 보관함</button>}
   </li>;
 }
 
-export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete }: Props) {
+export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete, workflowDutyIds, onOpenWorkflow, onRegisterDate }: Props) {
   const [mode, setMode] = useState<Mode>("month");
   const [selected, setSelected] = useState<string | null>(null);
   const date = selected ?? today;
@@ -159,9 +164,15 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, onComplete }: 
       </div>
     </div>
     <section id={agendaId} className="shared-duty-calendar-agenda" aria-labelledby={agendaHeadingId}>
-      <header><h4 id={agendaHeadingId}>{fullDate.format(new Date(date))} 업무</h4><span>{activeTasks.length}건</span></header>
+      <header><h4 id={agendaHeadingId}>{fullDate.format(new Date(date))} 업무</h4>
+        <div className="shared-duty-calendar-agenda-tools">
+          <span>{activeTasks.length}건</span>
+          {onRegisterDate && <button type="button" disabled={busy} onClick={() => onRegisterDate(date)}>이 날짜에 업무 등록</button>}
+        </div>
+      </header>
       {activeTasks.length ? <ul className="shared-duty-calendar-task-list">
-        {activeTasks.map(task => <DutyAgendaRow key={task.id} task={task} actorId={actorId} busy={busy} onComplete={onComplete} />)}
+        {activeTasks.map(task => <DutyAgendaRow key={task.id} task={task} actorId={actorId} busy={busy} onComplete={onComplete}
+          onOpenWorkflow={workflowDutyIds?.has(task.id) ? onOpenWorkflow : undefined} />)}
       </ul> : <p className="shared-duty-empty">이 날짜에 마감하는 업무가 없습니다.</p>}
     </section>
   </section>;
