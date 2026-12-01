@@ -867,6 +867,56 @@ function addPencilStock(state: InventorySnapshot) {
   return secondItem;
 }
 
+test("stock detail edits stage in 수정 and save once without changing the balance", async ({ page }) => {
+  const api = await mockInventory(page);
+  const snapshot = api.data.get(projects.first)!;
+  const originalBalance = stock(snapshot);
+  await openInventory(page);
+  await page.locator("#si-tab-stock").click();
+  await page.getByRole("button", { name: "전체 목록", exact: true }).click();
+
+  const row = page.locator('tbody[data-item-id="' + itemId + '"]');
+  const detail = row.locator(".si-stock-detail");
+  const expand = async () => {
+    const summary = row.locator("summary");
+    if (!(await detail.isVisible())) await summary.click();
+    await expect(detail).toBeVisible();
+  };
+  await expand();
+  await detail.getByText("A4", { exact: true }).dblclick();
+  await expect(detail.getByRole("button", { name: "규격 수정" })).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "저장", exact: true })).toHaveCount(0);
+  expect(api.attempts).toHaveLength(0);
+
+  await page.locator("#si-edit-stock").click();
+  await expand();
+  const spec = () => detail.getByRole("button", { name: "규격 수정" });
+  const save = detail.getByRole("button", { name: "저장", exact: true });
+  await expect(save).toBeDisabled();
+  await spec().dblclick();
+  await detail.getByRole("textbox", { name: "규격", exact: true }).fill("시험 취소");
+  await detail.getByRole("button", { name: "편집 취소", exact: true }).click();
+  await expect(spec()).toHaveText("A4");
+  expect(api.attempts).toHaveLength(0);
+
+  await spec().dblclick();
+  await detail.getByRole("textbox", { name: "규격", exact: true }).fill("A5");
+  await detail.getByRole("button", { name: "보관 위치 수정" }).press("Enter");
+  await detail.getByRole("textbox", { name: "보관 위치", exact: true }).fill("새 시험 선반");
+  expect(api.attempts).toHaveLength(0);
+  await save.click();
+
+  await expect.poll(() => api.attempts.length).toBe(1);
+  expect(api.attempts[0].command).toMatchObject({
+    type: "saveItem", id: itemId, expectedRevision: 1,
+    data: { spec: "A5", location: "새 시험 선반" },
+  });
+  await expect(spec()).toHaveText("A5");
+  await expect(detail.getByRole("button", { name: "보관 위치 수정" })).toHaveText("새 시험 선반");
+  expect(stock(snapshot)).toBe(originalBalance);
+  expectNoUnexpected(api);
+});
+
 for (const mobile of [false, true]) {
   const viewport = mobile ? "mobile" : "desktop";
   test(`stock hierarchy can be edited, folded, inspected and sorted without changing balances (${viewport})`, async ({ page }) => {

@@ -10,7 +10,7 @@ import { parseInventoryCode, parseInventoryScan, findInventoryDraftCode } from "
 import { InventoryFieldPanel, QuickInventoryPanel, ProductLabelOption, initialInventoryFieldUI, emptyInventoryLabel, inspectionDate, isReviewedQuickName, quickNameCorrection, type InventoryFieldUI, type QuickInventoryLine } from "./inventory-field-workspace";
 import { InventoryCategoryEditor } from "./inventory-category-editor";
 import { stockMatchesWords, stockSearchText, stockSearchWords } from "./inventory-stock-groups";
-import { categoryForSave, compareItemRegistration, inventoryStockRows, parseInventoryCategory, type InventoryCategoryPath } from "./inventory-stock-model";
+import { categoryForSave, compareItemRegistration, inventoryStockRows, parseInventoryCategory } from "./inventory-stock-model";
 import { stockQuantity, itemLoanBalance, opsDate } from "./operations-model";
 import { seoulToday, sortDirectoryRows, type DirectorySort } from "./directory-presentation";
 import { InventoryQrCamera } from "./inventory-qr-camera";
@@ -59,6 +59,7 @@ import { InventoryOrdersWorkspace } from "./inventory-orders-workspace";
 import { composeOrderReceiptNote, lockOrderForReceipt, validateOrderReceipt, type PurchaseOrderDraftLine, type InventoryOrderReceiptTarget } from "./inventory-orders";
 import { OrderDeliveryDialog, OrderLinkPicker, newOrderDeliveryFields, type OrderDelivery, type OrderDeliveryFields } from "./inventory-order-intake";
 import { InventoryStockBrowser } from "./inventory-stock-browser";
+import type { ItemDraft } from "./inventory-stock-detail-edit";
 import { InventoryShortageWorkspace } from "./inventory-shortage-workspace";
 import { inventorySheetColumns, InventorySheetColumnToggle } from "./inventory-sheet-columns";
 import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
@@ -152,7 +153,6 @@ type EvidenceDocument = {
 export const inventoryEvidenceQueueLimits = { files: 10, bytes: 50 * 1024 * 1024, fileBytes: 20 * 1024 * 1024 } as const;
 const supportsRegion = (file: File) => /\.(pdf|png|jpe?g|webp)$/i.test(file.name);
 const evidenceExtensions = /\.(png|jpe?g|webp|pdf|xlsx|csv)$/i;
-type ItemDraft = { id: string; revision: number; category: string; editedCategory?: InventoryCategoryPath; data: OpsItem };
 type MovementDraft = { id: string; data: OpsMovement };
 type ScanState = {
   stage: "item" | "quantity" | "recipient" | "roster" | "review" | "posting" | "done";
@@ -474,15 +474,37 @@ export class SmartInventoryWorkspace {
   categoryOf(id: string) { return this.snapshot()?.itemMetadata.find(m => m.itemId === id)?.category ?? ""; }
   private current(token: number) { return token === this.generation && this.key === scopeKey(this.options.scope()); }
   async saveItem() {
-    const d = this.ui.item;
-    if (!d) return;
+    if (this.ui.item) await this.saveItemDraft(this.ui.item, { kind: "item" });
+  }
+  async saveStockItem(draft: ItemDraft, source: InventorySnapshot) {
+    if (this.ui.tab !== "stock" || !this.ui.stockEditing || this.locked() || !this.canWrite()) return false;
+    const scope = this.options.scope(), current = this.snapshot();
+    if (scope?.userId !== source.actorId || scope.projectId !== source.projectId ||
+        current?.actorId !== source.actorId || current.projectId !== source.projectId) return false;
+    const revision = current.operations.items.find(item => item.id === draft.id)?.revision;
+    if (revision !== draft.revision) {
+      this.say("물품의 최신 정보가 바뀌었습니다. 편집을 취소하고 다시 수정하세요.", true);
+      return false;
+    }
+    return this.saveItemDraft(draft, { kind: "catalog" });
+  }
+  private async saveItemDraft(d: ItemDraft, context: ActionContext) {
     const category = d.editedCategory ? categoryForSave(d.editedCategory) : d.category;
+    if (!d.data.name.trim() || !d.data.unit.trim()) {
+      this.say("물품명과 단위를 입력해 주세요.", true);
+      return false;
+    }
+    const minimum = d.data.minimumQuantity;
+    if (!Number.isInteger(minimum) || minimum < 0 || minimum > 1000000) {
+      this.say("최소 재고를 0부터 1,000,000 사이의 정수로 입력해 주세요.", true);
+      return false;
+    }
     if (d.editedCategory && Object.values(d.editedCategory).some(name => /[>›]/u.test(name))) {
       this.say("관·항·목은 각각의 칸에 입력해 주세요. 분류명에서 구분 기호(>)를 빼 주세요.", true);
-      return;
+      return false;
     }
-    if (category.length > 80) { this.say("관·항·목 분류 경로를 구분 기호 포함 80자 이내로 입력해 주세요.", true); return; }
-    await this.perform({ type: "saveItem", id: d.id, expectedRevision: d.revision, data: structuredClone(d.data), category }, { kind: "item" });
+    if (category.length > 80) { this.say("관·항·목 분류 경로를 구분 기호 포함 80자 이내로 입력해 주세요.", true); return false; }
+    return this.perform({ type: "saveItem", id: d.id, expectedRevision: d.revision, data: structuredClone(d.data), category }, context);
   }
   restockItem(id: string) {
     if (this.locked() || !this.canWrite() || !this.canPrepareEvidence()) return;
@@ -1406,6 +1428,7 @@ export class SmartInventoryWorkspace {
       this.ui.field.label = emptyInventoryLabel(context.itemId); this.ui.message = "라벨을 사용 중지했습니다. 이전 코드와 변경 이력은 보존됩니다.";
     } else if (context.kind === "catalog") {
       const command = pending.command;
+      if (command.type === "saveItem") this.ui.message = "물품 정보를 저장했습니다.";
       if (command.type === "saveReorderIntent") {
         if (this.ui.receivingOrder || this.ui.tab === "receive" && this.ui.receive.linkedOrder) {
           this.ui.message = "발주 수량을 확인했습니다. 실수령 수량을 확인하고 입고를 마치세요.";
@@ -1968,7 +1991,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             }} canEdit={!locked && w.canWrite()} onOrganize={command => w.saveCatalogChange(command, snapshot)}
             onHistory={itemId => w.openJournal(itemId, null)} onViewHistory={(from, to) => w.openJournal(null, { from, to })}
             onOrder={locked ? undefined : itemId => { if (!w.locked()) w.tab("orders", itemId); }}
-            onEdit={item => w.newItem(item)} onRestock={id => w.restockItem(id)} onReceive={() => w.tab("receive")} />}
+            onSaveItem={draft => w.saveStockItem(draft, snapshot)} onRestock={id => w.restockItem(id)} onReceive={() => w.tab("receive")} />}
           {d.tab === "orders" && <InventoryOrdersWorkspace key={snapshot.actorId + ":" + snapshot.projectId + ":" + w.canWrite()} snapshot={snapshot}
             pendingBatch={d.pendingOrderBatch} onPendingBatchChange={lines => { d.pendingOrderBatch = lines; }}
             getCurrentSnapshot={() => w.snapshot()} onRetryPending={() => w.retry()}

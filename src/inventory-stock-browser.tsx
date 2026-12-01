@@ -14,7 +14,7 @@ import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
 import { StockGroupEditor, StockParentEditor, type ParentMoveTarget, type StockGroupEditorTarget, type StockOrganize } from "./inventory-stock-group-editor";
 import { StockPurposeEditor, type StockPurposeTarget } from "./inventory-stock-purpose-editor";
 import { StockExpiry, type SaveStockExpiry } from "./inventory-stock-expiry";
-import type { OpsRecord } from "./operations-types";
+import { beginStockEdit, hasStockEditChanges, StockDetailInput, type ItemDraft, type StockEdit, type StockEditField } from "./inventory-stock-detail-edit";
 import type { InventorySnapshot } from "./smart-inventory-types";
 import "./inventory-stock-browser.css";
 
@@ -40,16 +40,20 @@ function StockDisclosure({ className, initialOpen = false, summary, children, on
 }
 
 type StockActions = {
-  onEdit: (item: OpsRecord<"item">) => void;
+  onSaveItem: (draft: ItemDraft) => Promise<boolean>;
   onRestock: (id: string) => void;
   onHistory?: (id: string) => void;
   onLabels?: (id?: string) => void;
   canEdit: boolean;
 };
 
-function StockItemRow({ row, snapshot, editing, onSaveExpiry, columns, initiallyFocused, onEdit, onRestock, onHistory, onLabels, canEdit, onFormalize, onOrder, openOrder, select, checked, selectionDisabled, drag, grip, arrived }: {
+function StockItemRow({ row, snapshot, editing, onSaveExpiry, columns, initiallyFocused, inlineEdit, onBeginEdit, onDraftChange, onCancelEdit, onSaveItem, onRestock, onHistory, onLabels, canEdit, onFormalize, onOrder, openOrder, select, checked, selectionDisabled, drag, grip, arrived }: {
   row: StockItem; snapshot: InventorySnapshot; editing: boolean; onSaveExpiry: SaveStockExpiry; columns: ReturnType<typeof inventorySheetColumns>; initiallyFocused: boolean; select?: () => void; checked: boolean; selectionDisabled: boolean; drag?: HTMLAttributes<HTMLElement>; grip?: ReactNode; arrived: boolean;
   onOrder?: (itemId: string) => void; openOrder: boolean; onFormalize?: () => void;
+  inlineEdit: StockEdit | null;
+  onBeginEdit: (field: StockEditField) => void;
+  onDraftChange: (draft: ItemDraft) => void;
+  onCancelEdit: () => void;
 } & StockActions) {
   const { item: { data }, category, stock, latestPurchase } = row;
   const band = inventoryStockBand(stock, data.minimumQuantity);
@@ -57,19 +61,30 @@ function StockItemRow({ row, snapshot, editing, onSaveExpiry, columns, initially
   const location = data.location.trim() || "기타 위치";
   const [expanded, setExpanded] = useState(initiallyFocused);
   const registered = expanded && row.registeredAt ? stockDate.format(new Date(row.registeredAt)) : "미확인";
-  const detail = expanded ? [
-    ["관 · 항 · 목", [category.gwan || "관 미지정", category.hang || "항 미지정", category.mok || "목 미지정"].join(" › ")],
-    ...(snapshot.purposeGroups ? [["용도분류", row.purposeName || unassignedPurposeLabel], ["등록 구분", row.quick ? "간단 등록" : "정식 등록"]] : []),
+  const editData = inlineEdit?.draft.data ?? data;
+  const editCategory = inlineEdit?.draft.editedCategory ?? category;
+  const itemChanged = inlineEdit != null && inlineEdit.draft.revision !== row.item.revision;
+  const detail: [string, string, StockEditField?][] = expanded ? [
+    ["관 · 항 · 목", [editCategory.gwan || "관 미지정", editCategory.hang || "항 미지정", editCategory.mok || "목 미지정"].join(" › "), "category"],
+    ...(snapshot.purposeGroups ? [
+      ["용도분류", row.purposeName || unassignedPurposeLabel], ["등록 구분", row.quick ? "간단 등록" : "정식 등록"],
+    ] as [string, string][] : []),
     ["연번", String(row.serial ?? "미확인")], ["고유번호", row.productCode || "미확인"],
-    ["보관 위치", location], ["등록일", registered], ["규격", data.spec || "미기재"],
-    ["종류", data.kind === "loan" ? "대여품" : "소모품"],
-    ["최소 재고", data.minimumQuantity.toLocaleString("ko-KR") + " " + data.unit],
+    ["보관 위치", editData.location.trim() || "기타 위치", "location"], ["등록일", registered],
+    ["규격", editData.spec || "미기재", "spec"],
+    ["종류", editData.kind === "loan" ? "대여품" : "소모품", "kind"],
+    ["최소 재고", Number.isNaN(editData.minimumQuantity) ? "미기재" : editData.minimumQuantity.toLocaleString("ko-KR") + " " + editData.unit, "minimumQuantity"],
     ["최근 입고 단가", formatPrice(latestPurchase?.unitPrice)],
     ["재고 금액", row.latestPricedPurchase ? (BigInt(row.stock) * BigInt(row.latestPricedPurchase.unitPrice)).toLocaleString("ko-KR") + "원" : "미기재"],
     ["최근 입고일", latestPurchase?.date || "입고 이력 없음"], ["최근 입고 거래처", latestPurchase?.vendor || "미기재"],
     ["최근 입출고일", row.lastActivity || "입출고 이력 없음"], ["마지막 검수일", inspectionDate(row.lastCheckedAt)],
   ] : [];
+  if (expanded && editing) detail.push(
+    ["물품명", editData.name || "미기재", "name"], ["단위", editData.unit || "미기재", "unit"],
+    ["사용 상태", editData.active ? "사용" : "보관 이력만 유지", "active"], ["메모", editData.notes || "미기재", "notes"],
+  );
   const detailId = "si-stock-detail-" + row.item.id;
+  const formId = detailId + "-form";
   const title = <details className="si-stock-item" open={expanded}
     onToggle={event => { if (event.target === event.currentTarget) setExpanded(event.currentTarget.open); }}>
     <summary {...drag} id={initiallyFocused ? "si-stock-opened-item" : undefined} aria-expanded={expanded} aria-controls={expanded ? detailId : undefined}
@@ -89,15 +104,36 @@ function StockItemRow({ row, snapshot, editing, onSaveExpiry, columns, initially
           {openOrder ? "진행 중 발주 보기" : "발주 작성"}</button>}</>}/>
     </tr>
     {expanded && <tr id={detailId}><td colSpan={columns.length + Number(!!select)}>
-      <div className="si-stock-detail"><dl>{detail.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-        {data.notes && <p>{data.notes}</p>}
+      <div className="si-stock-detail">
+        <form id={formId} onSubmit={event => {
+          event.preventDefault();
+          if (canEdit && !itemChanged && inlineEdit && hasStockEditChanges(inlineEdit.draft, row)) void onSaveItem(inlineEdit.draft);
+        }}>
+          <dl>{detail.map(([label, value, field]) => {
+            const active = editing && field != null && inlineEdit?.field === field;
+            return <div key={label}><dt>{label}</dt><dd>
+              {active && inlineEdit ? <StockDetailInput edit={inlineEdit} label={label} metadata={snapshot.itemMetadata}
+                disabled={!canEdit || itemChanged} onChange={onDraftChange} />
+              : editing && field != null ? <button type="button" className="si-stock-edit-value"
+                aria-label={label + " 수정"} title={label + " 두 번 눌러 수정"} disabled={!canEdit || itemChanged}
+                onDoubleClick={() => onBeginEdit(field)}
+                onClick={event => {
+                  if (event.detail === 0 || window.matchMedia("(pointer: coarse)").matches) onBeginEdit(field);
+                }}>{value}</button> : value}
+            </dd></div>;
+          })}</dl>
+        </form>
+        {itemChanged && <p role="alert">다른 곳에서 물품이 수정되었습니다. 편집을 취소하고 최신 정보에서 다시 수정하세요.</p>}
+        {!editing && data.notes && <p>{data.notes}</p>}
         {snapshot.stockExpiries && (editing || snapshot.stockExpiries.some(date => date.itemId === row.item.id)) && <StockExpiry snapshot={snapshot} itemId={row.item.id} name={row.displayName} unit={data.unit}
           editing={editing && data.active && snapshot.permissions.write} disabled={!canEdit} onSave={onSaveExpiry} />}
-        {(onHistory || onLabels || canEdit) && <div className="si-actions">
+        {(onHistory || onLabels || editing && (canEdit || inlineEdit)) && <div className="si-actions">
           {onLabels && <button type="button" onClick={() => onLabels(row.item.id)}>라벨 출력 목록에 추가</button>}
           {onHistory && <button type="button" onClick={() => onHistory(row.item.id)}>이 물품 입출고 이력</button>}
           {canEdit && data.active && <button type="button" className="si-primary" onClick={() => onRestock(row.item.id)}>이 물품 재입고</button>}
-          {canEdit && <button type="button" onClick={() => onEdit(row.item)}>물품 정보 수정</button>}
+          {editing && <button type="submit" form={formId} className="si-primary"
+            disabled={!canEdit || itemChanged || !inlineEdit || !hasStockEditChanges(inlineEdit.draft, row)}>저장</button>}
+          {editing && inlineEdit && <button type="button" disabled={!canEdit} onClick={onCancelEdit}>편집 취소</button>}
           {onFormalize && <button type="button" aria-haspopup="dialog" onClick={onFormalize}>정식 등록</button>}
         </div>}
       </div>
@@ -115,7 +151,7 @@ function GroupName({ name, level, edit }: { name: string; level: string; edit?: 
 type StockView = DestinationKind | "all";
 const views = { category: "지출분류별", purpose: "용도분류별", location: "보관 위치별", all: "전체 목록" };
 
-export function InventoryStockBrowser({ snapshot, currentSnapshot, initialItemId, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
+export function InventoryStockBrowser({ snapshot, currentSnapshot, initialItemId, onLabels, onSaveItem, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
   labelIds: ReadonlySet<string>; onSelectLabel: (id: string, selected: boolean) => void; onPrintSelection: () => void;
   initialItemId?: string; snapshot: InventorySnapshot; currentSnapshot: () => InventorySnapshot | null | undefined; onReceive: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
   onOrder?: (itemId: string) => void;
@@ -128,6 +164,8 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, initialItemId
     document.getElementById("si-stock-opened-item")?.focus();
     setFocusedItemId(undefined);
   }, [focusedItemId]);
+  const [stockEdit, setStockEdit] = useState<StockEdit | null>(null);
+  const savingItem = useRef(false);
   const [extraColumns, setExtraColumns] = useState(false);
   const [labelMode, setLabelMode] = useState(false);
   const selectingLabels = labelMode && !editing;
@@ -212,8 +250,29 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, initialItemId
     else setSelection({ revision: snapshot.revision, items });
   }
   function changeScreen(next: boolean) {
+    if (next === editing) return;
+    if (stockEdit?.changed && !window.confirm("저장하지 않은 물품 변경을 취소할까요?")) return;
+    setStockEdit(null);
     drag.clear(); clearSelection(); setLabelMode(false); setEditor(null); setParentMove(null); setPurposeEditor(null); onEditingChange(next);
     requestAnimationFrame(() => document.getElementById(next ? "si-edit-stock" : "si-read-stock")?.focus());
+  }
+  function editItem(row: StockItem, field: StockEditField) {
+    if (!editing || !canEdit || !snapshot.permissions.write || savingItem.current) return;
+    if (stockEdit?.draft.id === row.item.id) { setStockEdit({ ...stockEdit, field }); return; }
+    if (stockEdit?.changed && !window.confirm("이전 물품의 저장하지 않은 변경을 취소할까요?")) return;
+    const category = snapshot.itemMetadata.find(metadata => metadata.itemId === row.item.id)?.category ?? "";
+    setStockEdit(beginStockEdit(row, category, field));
+  }
+  async function saveEditedItem(draft: ItemDraft) {
+    if (!editing || !canEdit || !snapshot.permissions.write || savingItem.current) return false;
+    savingItem.current = true;
+    try {
+      const saved = await onSaveItem(draft);
+      if (saved) setStockEdit(null);
+      return saved;
+    } finally {
+      savingItem.current = false;
+    }
   }
   function chooseView(next: StockView) {
     drag.clear(); setView(next); setMoveKind(next === "all" ? "location" : next); setDestination(null);
@@ -271,7 +330,11 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, initialItemId
       <StockSheetHeadings columns={columns} />
     </>} renderRow={row => <StockItemRow key={row.item.id} row={row} snapshot={snapshot} editing={editing} onSaveExpiry={onOrganize} columns={columns}
     initiallyFocused={row.item.id === focusedItemId} onLabels={editing ? undefined : onLabels}
-    canEdit={editing && canEdit} onEdit={onEdit} onRestock={onRestock} onHistory={editing ? undefined : onHistory}
+    canEdit={editing && canEdit} inlineEdit={stockEdit?.draft.id === row.item.id ? stockEdit : null}
+    onBeginEdit={field => editItem(row, field)} onDraftChange={draft => {
+      setStockEdit(active => active?.draft.id === draft.id ? { ...active, draft, changed: true } : active);
+    }} onCancelEdit={() => setStockEdit(null)} onSaveItem={saveEditedItem}
+    onRestock={onRestock} onHistory={editing ? undefined : onHistory}
     onFormalize={row.quick && writable && hasPurposes ? () => setPurposeEditor({ action: "formalize", revision: snapshot.revision, row }) : undefined}
     openOrder={openOrders.has(row.item.id)}
     onOrder={!editing && (openOrders.has(row.item.id) || canEdit && snapshot.reorderIntents && snapshot.itemNumbers) ? onOrder : undefined}
@@ -348,6 +411,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, initialItemId
     {!editing && <StockDashboard rows={rows} selected={includeInactive || locationFilter !== null || quickOnly ? null : scope}
       onMetric={next => showDashboardItems(next)} showLocations={report === "locations"} onCloseLocations={() => setReport(null)}
       onLocation={location => showDashboardItems("all", location)} />}
+    {editing && <p className="si-stock-edit-help">물품 이름을 눌러 상세를 열고, 밑줄이 있는 값을 두 번 눌러 수정한 뒤 저장하세요.</p>}
     {editing && supported && <p className="si-stock-edit-help">{view === "all" ? "옮길 물품을 체크하고 목적지를 선택하세요." : "손잡이를 끌거나 눌러 옮길 곳을 선택하세요. 여러 물품은 체크한 뒤 함께 옮길 수 있습니다."}</p>}
     <div className="si-stock-filters">
       <label className="si-field"><span>물품 찾기</span><input id="si-stock-search" type="search" placeholder="물품명·고유번호·규격·분류·위치" value={search} onChange={event => setSearch(event.target.value)} /></label>
