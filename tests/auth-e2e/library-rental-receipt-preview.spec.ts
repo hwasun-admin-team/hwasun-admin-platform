@@ -33,6 +33,13 @@ test("discovers and prints the clearly marked rental sample before selecting any
   await expect(copies.nth(1)).toContainText("대여자 보관용");
   await expect(output.getByText("예시 · 실제 대여 기록 아님", { exact: true })).toHaveCount(2);
   await expect(output.getByText("가상 이용자", { exact: true })).toHaveCount(2);
+  await expect(output.getByRole("heading", { name: "도서 대여 확인증", exact: true, includeHidden: true })).toHaveCount(2);
+  for (const copy of await copies.all()) {
+    await expect(copy.locator(".lib-rental-receipt-book")).toHaveCount(3);
+    await expect(copy.locator(".lib-rental-book-due time")).toHaveCount(3);
+    await expect(copy.locator("footer img")).toHaveAttribute("alt", "화순장애인평생교육원");
+    await expect(copy).toContainText("최대 3권");
+  }
   expect(commands).toHaveLength(0);
 
   const pdf = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true, printBackground: true }));

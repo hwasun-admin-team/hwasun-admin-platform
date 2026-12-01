@@ -56,9 +56,16 @@
 .lib-circ-current { display: flex; flex-wrap: wrap; gap: .55rem .7rem; margin: 0; }
 .lib-circ-current div { display: grid; gap: .2rem; flex: 1 0 auto; max-width: 100%; padding: .55rem .7rem; border-radius: .35rem; background: var(--lb-sage-paper); }
 .lib-circ-current dt { color: var(--lb-muted); font-size: .85rem; }.lib-circ-current dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
-.lib-circ-receipt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem;
-  padding: .8rem; border: 1px solid var(--lb-sage-border); border-radius: .5rem; background: var(--lb-sage-paper); }
-.lib-circ-receipt p { color: var(--lb-muted); font-size: .9rem; }
+.lib-circ-borrower-search summary { cursor: pointer; font-weight: 700; }
+.lib-circ-borrower-search > [role="region"] { display: grid; gap: .8rem; margin-block-start: .8rem; }
+.lib-circ-borrower-summary { display: grid; gap: .7rem; min-width: 0; padding: .8rem;
+  border: 1px solid var(--lb-sage-border); border-radius: .5rem; background: var(--lb-sage-paper); }
+.lib-circ-borrower-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .6rem; overflow-wrap: anywhere; }
+.lib-circ-borrower-identity span, .lib-circ-loan-books span { color: var(--lb-muted); font-size: .9rem; }
+.lib-circ-loan-books { list-style: none; display: grid; gap: .4rem; margin: 0; padding: 0; }
+.lib-circ-loan-books li { display: grid; gap: .15rem; padding: .45rem .6rem; overflow-wrap: anywhere;
+  border: 1px solid var(--lb-line); border-inline-start: 4px solid var(--lb-wood); border-radius: .35rem; background: var(--lb-paper); }
+.lib-circ-loan-books time { color: var(--lb-wood-dark); }
 .lib-circ-history { border-top: 1px solid var(--lb-line); }.lib-circ-history summary { cursor: pointer; padding-block: .8rem; }.lib-circ-history ul { list-style: none; padding: 0; margin: 0; }
 .lib-circ-history li { display: flex; flex-wrap: wrap; gap: .35rem .85rem; border-bottom: 1px solid var(--lb-line); padding: .55rem 0; }
 @media (max-width: 32rem) { .lib-field-input-row { flex-wrap: wrap; }.lib-field-input-row input { flex-basis: 9rem; }.lib-field-input-row button { flex-grow: 1; }.lib-field-paging { flex-wrap: wrap; }.lib-circ-heading { flex-wrap: wrap; } }

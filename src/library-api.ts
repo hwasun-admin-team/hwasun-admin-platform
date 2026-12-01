@@ -36,6 +36,12 @@ export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt
 export type LibraryCopyEvent = { id: string; actorId: string; when: string; action: "condition" | "correct_loan" | "correct_return";
   reason: string; loanId: string | null; priorReturnedAt: string | null };
 export type LibraryBorrower = { id: string; name: string; institutionNumber: string };
+export type LibraryBorrowerLoanLookup = { borrowerId: string; loanId?: never } | { loanId: string; borrowerId?: never };
+export type LibraryBorrowerLoans = {
+  borrower: LibraryBorrower;
+  counts: { total: number; returned: number; current: number };
+  loans: { loanId: string; bookId: string; bookNumber: string; title: string; loanedAt: string; dueDate: string | null; extendedAt: string | null }[];
+};
 export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number> & { locationNeeded?: number; recheck?: number };
 export type LibraryList = { books: LibraryBook[]; total: number; counts: LibraryCounts };
 type Target = { id: string; revision: number };
@@ -72,6 +78,7 @@ export interface LibraryApi {
   shared(barcode: string): Promise<{ books: LibraryBook[]; total: number }>;
   walk(afterSerial: number, verification?: LibraryVerification): Promise<LibraryBook | null>;
   borrowers(search: string, offset: number, limit?: number): Promise<{ borrowers: LibraryBorrower[]; total: number }>;
+  borrowerLoans(lookup: LibraryBorrowerLoanLookup): Promise<LibraryBorrowerLoans>;
   resolveRecipient(token: string): Promise<LibraryBorrower>;
   command(command: LibraryCommand, requestId?: string): Promise<{ id: string }>;
   circulationReceipt(requestId: string): Promise<LibraryCirculationReceipt | null>;
@@ -103,6 +110,7 @@ const libraryErrors = new Map<string, [LibraryError["code"], string]>([
   ["library_book_on_loan", ["conflict", "현재 대여 중인 도서입니다. 반납한 뒤 다시 진행해 주세요."]],
   ["library_no_open_loan", ["conflict", "현재 반납할 대여 기록이 없습니다. 도서 상태를 다시 확인해 주세요."]],
   ["library_borrower_unavailable", ["invalid", "현재 명부에서 대여자를 확인할 수 없습니다. 이름을 다시 찾거나 대여자 QR을 다시 읽어 주세요."]],
+  ["library_invalid_borrower_query", ["invalid", "대여자나 대여 기록을 다시 선택해 주세요."]],
   ["library_borrower_permission_required", ["access", "대여자 명부를 보려면 교육생 열람 권한이 필요합니다."]],
   ["library_labels_unavailable", ["conflict", "선택한 책의 실물 확인 상태가 바뀌었습니다. 목록을 갱신한 뒤 다시 선택해 주세요."]],
   ["library_book_unavailable", ["invalid", "현재 도서대장에서 이 책을 찾을 수 없습니다."]],
@@ -151,6 +159,12 @@ function timestamp(input: unknown) {
   if (!Number.isFinite(Date.parse(value))) return malformed();
   return value;
 }
+function optionalDate(input: unknown) {
+  const value = optional(input ?? null);
+  if (value !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) ||
+      new Date(value).toISOString().slice(0, 10) !== value)) return malformed();
+  return value;
+}
 function parseHistory(input: unknown): LibraryHistory {
   const h = row(input);
   const bookSelection = h.bookSelection ?? null;
@@ -159,9 +173,7 @@ function parseHistory(input: unknown): LibraryHistory {
   if (returnSelection !== null && returnSelection !== "qr" && returnSelection !== "serial") return malformed();
   const rentalKind = h.rentalKind ?? null;
   if (rentalKind !== null && rentalKind !== "qr" && rentalKind !== "manual") return malformed();
-  const dueDate = optional(h.dueDate ?? null);
-  if (dueDate !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || !Number.isFinite(Date.parse(dueDate)) ||
-      new Date(dueDate).toISOString().slice(0, 10) !== dueDate)) return malformed();
+  const dueDate = optionalDate(h.dueDate);
   return { id: id(h.id), borrowerName: optional(h.borrowerName), loanedAt: timestamp(h.loanedAt),
     returnedAt: h.returnedAt === null ? null : timestamp(h.returnedAt), bookSelection, returnSelection, cancelled: bool(h.cancelled ?? false),
     rentalKind, dueDate, approverName: optional(h.approverName ?? null), extendedByName: optional(h.extendedByName ?? null),
@@ -321,6 +333,24 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
     async borrowers(search, offset, limit = 20) {
       const r = await read({ kind: "borrowers", search, offset, limit });
       return { borrowers: rows(r.borrowers, parseBorrower), total: integer(r.total) };
+    },
+    async borrowerLoans({ borrowerId, loanId }) {
+      if (!opsUUID(borrowerId ?? loanId)) throw new LibraryError("invalid", "대여자나 대여 기록을 다시 선택해 주세요.");
+      const result = await call("portal_library_borrower_loans_v1", { p_borrower_id: borrowerId ?? null, p_loan_id: loanId ?? null });
+      const borrower = parseBorrower(result.borrower);
+      const raw = row(result.counts);
+      const counts = { total: integer(raw.total), returned: integer(raw.returned), current: integer(raw.current) };
+      const loans = rows(result.loans, value => {
+        const loan = row(value);
+        return { loanId: id(loan.loanId), bookId: id(loan.bookId), bookNumber: displayNumber(loan.bookNumber), title: text(loan.title),
+          loanedAt: timestamp(loan.loanedAt), dueDate: optionalDate(loan.dueDate),
+          extendedAt: loan.extendedAt == null ? null : timestamp(loan.extendedAt) };
+      });
+      if (counts.current !== loans.length || counts.total !== counts.returned + counts.current ||
+          new Set(loans.map(loan => loan.bookId)).size !== loans.length ||
+          (borrowerId && borrower.id !== borrowerId.toLowerCase()) ||
+          (loanId && !loans.some(loan => loan.loanId === loanId.toLowerCase()))) return malformed();
+      return { borrower, counts, loans };
     },
     async resolveRecipient(token) {
       if (!opsUUID(token)) throw new LibraryError("invalid", "대여자 QR을 다시 읽어 주세요.");

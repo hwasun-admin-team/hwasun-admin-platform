@@ -40,7 +40,7 @@ test("manual rental records an approver, prints both copies, and extends the sav
   for (const copy of await printCopies.all()) {
     await expect(copy).toContainText(bookTitle);
     await expect(copy).toContainText(borrower.name);
-    await expect(copy.locator("dd time").last()).toHaveAttribute("datetime", initial);
+    await expect(copy.locator(".lib-rental-book-due time")).toHaveAttribute("datetime", initial);
   }
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   await expect(printCopies).toHaveCount(0);
@@ -57,6 +57,6 @@ test("manual rental records an approver, prints both copies, and extends the sav
   await expect(desk.getByText("가상 승인자", { exact: true })).toBeVisible();
   await expect(desk.getByRole("button", { name: "반납 기한 7일 연장" })).toHaveCount(0);
   await desk.getByRole("button", { name: "A4 대여 안내서 인쇄" }).click();
-  await expect(printCopies.nth(1).locator("time").nth(1)).toHaveAttribute("datetime", extended);
+  await expect(printCopies.nth(1).locator(".lib-rental-book-due time")).toHaveAttribute("datetime", extended);
   expect(commands).toHaveLength(2);
 });
