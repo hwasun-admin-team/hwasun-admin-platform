@@ -75,7 +75,7 @@
 .shared-duty-drawer-summary dl > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 8px; }
 .shared-duty-drawer-summary dt { color: #526869; }
 .shared-duty-drawer-summary dd { overflow-wrap: anywhere; }
-.shared-duty-drawer-actions button { min-height: 42px; }
+.shared-duty-drawer-actions button { min-height: 44px; }
 .shared-duty-calendar-drawer button.shared-duty-drawer-complete { border-color: #45806c; color: #145e4f; }
 .shared-duty-calendar-drawer button.shared-duty-drawer-complete:not(:disabled):hover { border-color: #145e4f; background: #edf5f0; }
 .shared-duty-calendar-drawer button.shared-duty-drawer-danger { border-color: #ac6255; color: #852f24; }
@@ -111,6 +111,20 @@
   color: #173c3e;
   font: inherit;
 }
+.shared-duty-drawer-form .shared-duty-drawer-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+}
+.shared-duty-drawer-toggle input[type="checkbox"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  accent-color: #256b65;
+}
 .shared-duty-drawer-sharing-confirm {
   display: grid;
   gap: 8px;
@@ -124,18 +138,31 @@
 .shared-duty-drawer-sharing-confirm h3 { font-size: .95rem; }
 .shared-duty-drawer-error { color: #852f24; }
 
-.shared-duty-drawer-history {
+.shared-duty-drawer-history, .shared-duty-drawer-children {
   padding-inline: 12px;
   border: 1px solid #cbded1;
   border-radius: 9px;
   background: #fff;
 }
-.shared-duty-drawer-history summary {
+.shared-duty-drawer-history summary, .shared-duty-drawer-children summary {
   min-height: 44px;
   padding-block: 10px;
   font-weight: 650;
   cursor: pointer;
 }
+.shared-duty-drawer-children ul { display: grid; gap: 5px; padding: 0; margin: 0 0 8px; list-style: none; }
+.shared-duty-drawer-children li > :is(button, div) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 44px;
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.shared-duty-drawer-children li small { color: #526869; font-weight: 400; }
+.shared-duty-drawer-children > button { min-height: 44px; margin-block-end: 10px; }
 .shared-duty-drawer-history > div { padding-block-end: 10px; }
 .shared-duty-drawer-history :is(p,ol,dl,dd) { margin: 0; }
 .shared-duty-drawer-history ol { display: grid; gap: 8px; padding: 0; list-style: none; }

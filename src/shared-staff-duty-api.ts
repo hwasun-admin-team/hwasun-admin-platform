@@ -7,10 +7,13 @@ export type SharedDutyView = "mine" | "institution";
 export type SharedDutyVisibility = "private" | "team";
 type Assignee = { id: string; name: string; team: string | null };
 
+export type SharedDutyRepeat = "daily" | "weekly" | "monthly";
+export type SharedDutyDatePlan = { startOn: string | null; dueOn: string | null; recurring: boolean; repeat?: SharedDutyRepeat };
+
 export type SharedDutyStructure = {
   section: string;
   workType: DutyWorkType;
-  checklist: { title: string; workType: DutyWorkType; section?: string }[];
+  checklist: { title: string; workType: DutyWorkType; section?: string; schedule?: SharedDutyDatePlan }[];
 };
 
 export type DutyDetailsChanges = {
@@ -32,6 +35,7 @@ export type SharedDutyCalendarSettings = {
   color: string | null;
   defaultColor?: string;
   recurring: boolean;
+  repeat?: SharedDutyRepeat;
 };
 
 export const defaultSharedDutyCalendar: SharedDutyCalendarSettings = {
@@ -77,10 +81,11 @@ export type SharedDutyCommand =
   | { op: "renameSubtask"; id: string; childIndex: number; title: string; expectedRevision: number }
   | { op: "delete"; id: string; childIndex: number | null; expectedRevision: number }
   | { op: "completeSubtask"; id: string; childIndex: number; expectedRevision: number }
+  | { op: "setSchedule"; id: string; childIndex: number | null; schedule: SharedDutyDatePlan; expectedRevision: number }
   | { op: "setCalendar"; id: string; calendar: SharedDutyCalendarSettings; expectedRevision: number };
 
 export class SharedDutyError extends Error {
-  constructor(readonly code: "access" | "invalid" | "unavailable", message: string) { super(message); }
+  constructor(readonly code: "access" | "invalid" | "unavailable", message: string, readonly reason?: "revision") { super(message); }
 }
 
 function malformed(): never {
@@ -117,6 +122,21 @@ function parseWorkType(input: unknown): DutyWorkType {
   return malformed();
 }
 
+function parseRepeat(input: unknown, allowed: boolean): SharedDutyRepeat | undefined {
+  if (input === undefined) return undefined;
+  if (allowed && (input === "daily" || input === "weekly" || input === "monthly")) return input;
+  return malformed();
+}
+
+function parseDatePlan(input: unknown): SharedDutyDatePlan {
+  const value = row(input);
+  const startOn = value.startOn === null ? null : civilDate(value.startOn);
+  const dueOn = value.dueOn === null ? null : civilDate(value.dueOn);
+  if (typeof value.recurring !== "boolean" || startOn && dueOn && startOn > dueOn) return malformed();
+  const repeat = parseRepeat(value.repeat, value.recurring && !!(startOn || dueOn));
+  return { startOn, dueOn, recurring: value.recurring, ...(repeat ? { repeat } : {}) };
+}
+
 function parseStructure(input: unknown): SharedDutyStructure | null {
   if (input === undefined || input === null) return null;
   const snapshot = row(input);
@@ -126,7 +146,8 @@ function parseStructure(input: unknown): SharedDutyStructure | null {
     checklist: snapshot.checklist.map(input => {
       const item = row(input);
       return { title: string(item.title), workType: parseWorkType(item.workType),
-        ...(item.section == null ? {} : { section: string(item.section) }) };
+        ...(item.section == null ? {} : { section: string(item.section) }),
+        ...(item.schedule === undefined ? {} : { schedule: parseDatePlan(item.schedule) }) };
     }),
   };
 }
@@ -146,12 +167,15 @@ function parseHistoryValues(input: unknown): DutyDetailsHistoryValues {
 }
 
 function parseCalendar(input: unknown, dueOn: string | null): SharedDutyCalendarSettings {
-  const { startOn, importance, color, recurring, defaultColor } = row(input);
+  const value = row(input);
+  const { startOn, importance, color, recurring, defaultColor } = value;
   if ((startOn !== null && !opsDate(startOn)) || (startOn && dueOn && startOn > dueOn) ||
       (importance !== "normal" && importance !== "high" && importance !== "low") ||
       (color !== null && !validSharedDutyColor(color)) || (defaultColor !== undefined && !validSharedDutyColor(defaultColor)) ||
       typeof recurring !== "boolean") return malformed();
-  return { startOn, importance, color, recurring, ...(defaultColor === undefined ? {} : { defaultColor }) };
+  const repeat = parseRepeat(value.repeat, recurring && !!(startOn || dueOn));
+  return { startOn, importance, color, recurring,
+    ...(defaultColor === undefined ? {} : { defaultColor }), ...(repeat ? { repeat } : {}) };
 }
 
 function parseTask(input: unknown): SharedDuty {
@@ -206,7 +230,7 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
         throw new SharedDutyError("invalid", "현재 기관에서 사용할 수 있는 업무 카테고리를 다시 선택해 주세요.");
       }
       if (error.message === "staff_duty_revision_conflict") {
-        throw new SharedDutyError("invalid", "다른 창이나 직원이 먼저 저장했습니다. 최신 업무를 확인한 뒤 다시 수정해 주세요.");
+        throw new SharedDutyError("invalid", "다른 창이나 직원이 먼저 저장했습니다. 최신 업무를 확인한 뒤 다시 수정해 주세요.", "revision");
       }
       if (error.message === "staff_duty_already_completed") {
         throw new SharedDutyError("invalid", "완료된 업무에는 현재 내용을 수정하거나 세부업무를 추가할 수 없습니다.");
@@ -222,6 +246,9 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       }
       if (error.message === "staff_duty_calendar_range_invalid") {
         throw new SharedDutyError("invalid", "시작일은 마감일과 같거나 그보다 앞서야 합니다.");
+      }
+      if (error.message === "staff_duty_invalid_schedule") {
+        throw new SharedDutyError("invalid", "시작일과 마감일을 확인해 주세요.");
       }
       if (error.message === "staff_duty_invalid_calendar") {
         throw new SharedDutyError("invalid", "시작일·중요도·표시 색을 확인해 주세요.");

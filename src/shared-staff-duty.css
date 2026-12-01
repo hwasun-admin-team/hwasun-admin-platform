@@ -66,6 +66,22 @@
 .staff-workflow-setup-dialog li button { display: flex; align-items: center; width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; text-align: start; }
 .staff-workflow-setup-error { color: #8b3b29; }
 .shared-duty-range { display: flex; flex-wrap: wrap; gap: 6px; }
+.shared-duty-main-tabs {
+  border-bottom: 1px solid #cfddd5;
+  flex-wrap: nowrap;
+}
+.shared-duty-main-tabs > button {
+  min-height: 44px;
+  margin-bottom: -1px;
+}
+.shared-duty-main-tabs > button[aria-selected="true"] {
+  border-color: #2a685b;
+  background: #e8f3ed;
+  box-shadow: inset 0 -2px #2a685b;
+  font-weight: 750;
+}
+.shared-duty-top-panel { display: grid; gap: 12px; min-width: 0; }
+.shared-duty-top-panel[hidden] { display: none; }
 .shared-duty-range button { min-width: 6rem; }
 
 .shared-duty-view-controls,
@@ -172,6 +188,16 @@
   font-weight: 650;
 }
 .shared-duty-form-children { display: grid; gap: 8px; justify-items: start; }
+.shared-duty-form-children[open] > summary,
+.shared-duty-form-workflow[open] > summary { margin-bottom: 8px; }
+.shared-duty-form-children > summary,
+.shared-duty-form-workflow > summary {
+  min-block-size: 44px;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 660;
+}
+.shared-duty-form-children, .shared-duty-form-workflow { grid-column: 1 / -1; min-width: 0; }
 .shared-duty-form-children ol {
   display: grid;
   gap: 8px;

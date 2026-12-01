@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dutyCalendarInterval, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
+import { dutyCalendarInterval, dutyCalendarOccurrences, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
 
 const week = "2026-12-06";
 const wednesday = "2026-12-09";
@@ -15,6 +15,30 @@ function dot(entry: string, date = wednesday) {
 }
 
 describe("calendar ribbons and date header dots", () => {
+  it("shows only explicitly scheduled daily and weekly repetitions and keeps the completed date", () => {
+    const from = "2026-12-07", through = "2026-12-19";
+    const original = { dueOn: wednesday, calendar: { startOn: from, importance: "normal", recurring: true, color: null } } as const;
+    expect(dutyCalendarOccurrences(original, undefined, { start: from, end: through }).map(item => item.through)).toEqual([wednesday]);
+    const weekly = { ...original, calendar: { ...original.calendar, repeat: "weekly" as const } };
+    expect(dutyCalendarOccurrences(weekly, undefined, { start: from, end: through }, "2026-12-16"))
+      .toMatchObject([{ from, through: wednesday }, { from: "2026-12-16", through: "2026-12-16", shape: "dot" }]);
+    const daily = { ...original, calendar: { ...original.calendar, repeat: "daily" as const } };
+    expect(dutyCalendarOccurrences(daily, undefined, { start: from, end: through }, "2026-12-11").map(item => item.through))
+      .toEqual([wednesday, "2026-12-10", "2026-12-11"]);
+  });
+
+  it("projects a child's monthly repeat to short month ends without moving its parent or sibling", () => {
+    const task = { dueOn: "2027-01-15", structure: { section: "교육", workType: null, checklist: [
+      { title: "월말 확인", workType: null, schedule: { startOn: null, dueOn: "2027-01-31", recurring: true, repeat: "monthly" as const } },
+      { title: "형제", workType: null },
+    ] } };
+    const view = { start: "2027-02-01", end: "2027-03-31" };
+    expect(dutyCalendarOccurrences(task, 0, view).map(item => item.dueOn)).toEqual(["2027-01-31", "2027-02-28", "2027-03-31"]);
+    for (const childIndex of [undefined, 1]) {
+      expect(dutyCalendarOccurrences(task, childIndex, view).map(item => item.dueOn)).toEqual(["2027-01-15"]);
+    }
+  });
+
   it.each(["normal", "low"] as const)("gives a shared %s recurring task the first ribbon even after completion", importance => {
     const settings = { dueOn: wednesday, calendar: { startOn: wednesday, importance, recurring: true, color: "#4477aa" } };
     const shared = dutyCalendarInterval({ ...settings, visibility: "team" })!;

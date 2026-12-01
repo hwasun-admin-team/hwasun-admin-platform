@@ -162,22 +162,22 @@
 @media print {
   /* Named paper avoids unrelated inventory/document @page defaults. */
   @page staff-duty-plan { size: A4 landscape !important; margin: 10mm !important; }
-  body:has(.duty-planner) { page: staff-duty-plan !important; margin: 0 !important; padding: 0 !important; background: #fff; }
-  body:has(.duty-planner) *:has(.dp-print-only),
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) { page: staff-duty-plan !important; margin: 0 !important; padding: 0 !important; background: #fff; }
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) *:has(.dp-print-only),
   .duty-planner .dp-print-only { page: staff-duty-plan !important; }
   /* Keep only the print document along its existing workspace ancestors. */
-  body:has(.duty-planner) *:has(.dp-print-only) > *:not(:has(.dp-print-only)):not(.dp-print-only) { display: none !important; }
-  body:has(.duty-planner) .admin-topbar,
-  body:has(.duty-planner) .admin-sidebar,
-  body:has(.duty-planner) .admin-tabs,
-  body:has(.duty-planner) .admin-breadcrumb,
-  body:has(.duty-planner) .admin-environment-note,
-  body:has(.duty-planner) .demo-banner,
-  body:has(.duty-planner) .admin-mobile-picker,
-  body:has(.duty-planner) .admin-mobile-nav,
-  body:has(.duty-planner) .staff-workspace-tabs,
-  body:has(.duty-planner) .admin-sidebar-bottom,
-  body:has(.duty-planner) footer,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) *:has(.dp-print-only) > *:not(:has(.dp-print-only)):not(.dp-print-only) { display: none !important; }
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-topbar,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-sidebar,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-tabs,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-breadcrumb,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-environment-note,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .demo-banner,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-mobile-picker,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-mobile-nav,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .staff-workspace-tabs,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-sidebar-bottom,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) footer,
   .duty-planner .dp-heading,
   .duty-planner .dp-summary,
   .duty-planner .dp-toolbar,
@@ -185,10 +185,10 @@
   .duty-planner .dp-notice,
   .duty-planner .dp-source-note,
   .duty-planner .dp-modal-backdrop { display: none !important; }
-  body:has(.duty-planner) .admin-shell { display: block; max-width: none; min-height: 0; }
-  body:has(.duty-planner) .admin-content,
-  body:has(.duty-planner) .admin-page,
-  body:has(.duty-planner) main { width: 100%; max-width: none; margin: 0; padding: 0 !important; background: #fff; }
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-shell { display: block; max-width: none; min-height: 0; }
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-content,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) .admin-page,
+  body:has(.duty-planner:not(.common-duty-board[hidden] *)) main { width: 100%; max-width: none; margin: 0; padding: 0 !important; background: #fff; }
   .duty-planner { color: #111; font-size: 9px; line-height: 1.45; }
   .duty-planner .dp-print-only { display: block !important; margin: 0; padding: 0; }
   .duty-planner .dp-print-only h1 { margin: 0 0 4mm; color: #111; font-size: 17px; }

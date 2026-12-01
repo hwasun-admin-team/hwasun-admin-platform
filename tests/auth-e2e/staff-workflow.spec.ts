@@ -159,6 +159,7 @@ for (const [mode, label] of [["repeat", "같은 업무 반복"], ["adapt", "비�
     await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
     await expect(page.getByLabel("마감일", { exact: true })).toHaveValue(seoulToday());
     await page.getByRole("textbox", { name: "업무명", exact: true }).fill(activeTitle);
+    await page.getByText("진행 절차", { exact: true }).click();
     const modePicker = page.getByRole("group", { name: "업무 시작 방식" });
     const choice = modePicker.getByRole("button", { name: new RegExp(label) });
     await choice.press("Enter");
@@ -339,6 +340,7 @@ test("mobile field fits its Korean category and the keyboard file picker announc
   const { files } = await scenario(page, "staff", [current, seedCase(true)]);
   await page.getByRole("button", { name: "내 업무 등록", exact: true }).click();
   await page.getByRole("textbox", { name: "업무명", exact: true }).fill(activeTitle);
+  await page.getByText("진행 절차", { exact: true }).click();
   const modes = page.getByRole("group", { name: "업무 시작 방식" });
   await modes.getByRole("button", { name: /같은 업무 반복/ }).click();
   const category = page.getByRole("combobox", { name: "업무 종류", exact: true });

@@ -9,10 +9,16 @@ export async function reserveSharedDutyRequest(
 ): Promise<Reservation> {
   const fields = command.op === "create"
     ? [command.op, command.title, command.assigneeId, command.dueOn, command.visibility]
+    : command.op === "setSchedule"
+      ? [command.op, command.id, command.childIndex, command.expectedRevision,
+        command.schedule.startOn, command.schedule.dueOn, command.schedule.recurring, command.schedule.repeat ?? null]
     : [command.op, command.id];
   const structure = command.op === "create" ? command.structure : undefined;
   const payload = structure ? [...fields, structure.section, structure.workType,
     structure.checklist.map(item => [item.title, item.workType])] : fields;
+  if (command.op === "create" && command.calendar?.repeat) {
+    payload.push(command.calendar.startOn, command.calendar.repeat);
+  }
   return reserveScopedDutyRequest(scope, "hwasun.shared-duty-request.v1.", payload);
 }
 
