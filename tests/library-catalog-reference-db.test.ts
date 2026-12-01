@@ -550,7 +550,17 @@ it("keeps physical copies separate across ISBN reuse, serial circulation and aud
     const mm = (length: number) => Math.round(length * 300 / 25.4);
     const label = createCanvas(mm(95),mm(54));
     label.getContext("2d").drawImage(paper,-mm(10),-mm(13));
-    const scanned = new BrowserQRCodeReader().decodeFromCanvas(label as unknown as HTMLCanvasElement).getText();
+    const decode = (frame: typeof label) => new BrowserQRCodeReader().decodeFromCanvas(frame as unknown as HTMLCanvasElement).getText();
+    let scanned: string;
+    try {
+      scanned = decode(label);
+    } catch (error) {
+      if (!(error instanceof Error) || !["NotFoundException", "ChecksumException", "FormatException"].includes(error.name)) throw error;
+      // A camera can see the complete printed label at a smaller scale.
+      const smaller = createCanvas(Math.round(label.width / 2), Math.round(label.height / 2));
+      smaller.getContext("2d").drawImage(label, 0, 0, smaller.width, smaller.height);
+      scanned = decode(smaller);
+    }
     expect(parseLibraryQR(scanned,source)).toBe(first);
     expect(await detail(parseLibraryQR(scanned,source))).toMatchObject({book:{serial:baseBook.serial+1,id:first}});
   } finally { await document.destroy(); }

@@ -89,8 +89,13 @@ async function mock(
     }
     if (path === "/rest/v1/rpc/portal_account_entry") {
       const body = route.request().postDataJSON();
-      const token = route.request().headers().authorization?.replace(/^Bearer /i, "");
-      expect(JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub).toBe(ids[active]);
+      const headers = route.request().headers();
+      const token = headers.authorization?.replace(/^Bearer /i, "");
+      // A refresh can clear the session before an in-flight RPC acquires a token.
+      if (!token || token === headers.apikey) {
+        return ok({ code: "42501", message: "Authentication required" }, 401);
+      }
+      expect(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub).toBe(ids[active]);
       expect(body).toEqual({ p_expected_actor_id: ids[active], p_include_signups: true });
       // Legacy collaboration membership does not grant a managed business account.
       return ok({ contractVersion: "account-access-1", actorId: ids[active], institutions: [], projects: [], requests: [] });
