@@ -37,7 +37,7 @@ test("an interrupted checkout is reconciled from its own receipt after reloading
   await page.goto("/?view=operations-library");
   const desk = page.getByRole("button", { name: "대여·반납", exact: true });
   await desk.click();
-  const field = page.getByRole("textbox", { name: "도서 번호·도서명·초성" });
+  const field = page.getByRole("searchbox", { name: "도서 찾기" });
   const search = page.getByRole("button", { name: "도서 조회" });
   await field.fill("1");
   await search.click();

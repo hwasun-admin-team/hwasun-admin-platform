@@ -8,6 +8,7 @@ import type { LibraryScannerHandle } from "./library-field";
 import { LibraryCirculation } from "./library-circulation";
 import { LibraryLabelPreview } from "./library-label-preview";
 import { LibraryRecheckControl } from "./library-recheck";
+import { LibraryBookSearchInput, libraryCatalogFilters, libraryReviewFilters } from "./library-book-search";
 import { LibraryBookNumberField } from "./library-book-number-field";
 import type { BookNumberEdit } from "./library-book-number-field";
 import { LibraryShelfAudit } from "./library-shelf-audit";
@@ -24,9 +25,6 @@ const pageSize = 20;
 const maxLabels = 100;
 const locationOptions = ["도서관", "강의실", "사무실", "기타"] as const;
 const isbnLabel = "국제표준도서번호(ISBN)";
-const filters = [
-  ["all", "전체 도서"], ["unverified", "실물 미확인"], ["available", "대여 가능"], ["loaned", "대여 중"],
-] as const;
 const stages = [["ledger", "도서대장"], ["labels", "QR 라벨"], ["circulation", "대여·반납"], ["audit", "서가 점검"]] as const;
 const messageOf = (error: unknown) => error instanceof Error ? error.message : "요청을 처리하지 못했습니다. 다시 시도해 주세요.";
 const copyConditions: Record<LibraryCopyCondition, string> = { ok: "정상", missing: "분실 의심", damaged: "훼손" };
@@ -925,9 +923,10 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
         <button type="button" className="lb-primary" onClick={() => setTarget({book:null})}>새 도서 간단 등록</button>
       </div>}</div>
     <form className="lb-searchbar" role="search" aria-label="도서 찾기" onSubmit={submittedSearch}>
-      <label className="lb-field"><span>도서 찾기</span><input type="search" maxLength={160} placeholder="도서 번호·도서명·저자·ISBN·바코드" value={input} onChange={e => {
-        setInput(e.target.value); if (!e.target.value) { setSearch(""); setOffset(0); }
-      }} /></label>
+      <LibraryBookSearchInput value={input} reference={reference} onChange={value => {
+        setInput(value);
+        if (!value) { setSearch(""); setOffset(0); }
+      }} />
       <div className="lb-search-actions">
         <button className="lb-primary" type="submit">검색</button>
         <button type="button" onClick={() => void refreshCatalog()}>새로고침</button>
@@ -944,17 +943,11 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
           }}><option value="serial">도서 번호순</option><option value="status">상태순</option></select></label>
         </div>
       </div>
-      <div className={`lb-filters${reference ? "" : " lb-filters-operations"}`} role="group" aria-label="도서 상태">{filters.map(([value,label]) =>
-        <button key={value} type="button" aria-pressed={status === value} onClick={() => { setStatus(value); setOffset(0); }}>
-          <span>{label}</span><strong>{list?.counts[value]?.toLocaleString("ko-KR") ?? "—"}<small>권</small></strong>
-        </button>)}{!reference && <>
-          <button type="button" className="lb-recheck-filter" aria-pressed={status === "recheck"} onClick={() => { setStatus("recheck"); setOffset(0); }}>
-            <span>재확인 필요</span><strong>{list?.counts.recheck?.toLocaleString("ko-KR") ?? "—"}<small>권</small></strong>
-          </button>
-          <button type="button" aria-pressed={status === "location-needed"} onClick={() => { setStatus("location-needed"); setOffset(0); }}>
-            <span>위치 확인 필요</span><strong>{list?.counts.locationNeeded?.toLocaleString("ko-KR") ?? "—"}<small>권</small></strong>
-          </button>
-        </>}</div>
+      <div className={`lb-filters${reference ? "" : " lb-filters-operations"}`} role="group" aria-label="도서 상태">{(reference ? libraryCatalogFilters : [...libraryCatalogFilters, ...libraryReviewFilters]).map(([value,label]) =>
+        <button key={value} type="button" className={value === "recheck" ? "lb-recheck-filter" : undefined}
+          aria-pressed={status === value} onClick={() => { setStatus(value); setOffset(0); }}>
+          <span>{label}</span><strong>{list?.counts[value === "location-needed" ? "locationNeeded" : value]?.toLocaleString("ko-KR") ?? "—"}<small>권</small></strong>
+        </button>)}</div>
     </section>}
     {labels && selected.size > 0 && <section className="lb-label-proof" aria-label="실제 도서 인쇄 대조">
       <h3>실제 도서 인쇄 대조</h3>

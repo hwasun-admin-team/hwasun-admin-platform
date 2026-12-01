@@ -1,3 +1,101 @@
+.lib-rental-receipt-format {
+  --receipt-unit: 1mm;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  position: relative;
+  height: calc(272 * var(--receipt-unit));
+  margin: 0;
+  background: white;
+  color: #141414;
+  font: calc(3.5278 * var(--receipt-unit))/1.3 "Noto Sans CJK KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
+}
+.lib-rental-receipt-copy { padding: calc(9 * var(--receipt-unit)) calc(7 * var(--receipt-unit)) calc(4 * var(--receipt-unit)); }
+.lib-rental-receipt-copy header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(4 * var(--receipt-unit));
+  border-bottom: calc(.3 * var(--receipt-unit)) solid #333;
+  padding-bottom: calc(2.5 * var(--receipt-unit));
+}
+.lib-rental-receipt-copy header img { width: calc(54 * var(--receipt-unit)); height: auto; }
+.lib-rental-receipt-holder { font-weight: 700; }
+.lib-rental-receipt-copy .lib-rental-receipt-title {
+  margin: calc(5 * var(--receipt-unit)) 0 calc(3 * var(--receipt-unit));
+  color: inherit;
+  font-size: calc(6 * var(--receipt-unit));
+  line-height: 1.25;
+}
+.lib-rental-receipt-copy .lib-rental-receipt-sample {
+  margin: 0 0 calc(2 * var(--receipt-unit));
+  color: #8a341a;
+  font-weight: 700;
+}
+.lib-rental-receipt-copy dl {
+  display: grid;
+  grid-template-columns: calc(29 * var(--receipt-unit)) minmax(0, 1fr);
+  margin: 0;
+  border-top: calc(.25 * var(--receipt-unit)) solid #777;
+}
+.lib-rental-receipt-copy dt, .lib-rental-receipt-copy dd {
+  margin: 0;
+  padding: calc(1.35 * var(--receipt-unit)) calc(2 * var(--receipt-unit));
+  border-bottom: calc(.25 * var(--receipt-unit)) solid #777;
+}
+.lib-rental-receipt-copy dt { font-weight: 700; }
+.lib-rental-receipt-copy dd { overflow-wrap: anywhere; }
+.lib-rental-receipt-copy time { font-variant-numeric: tabular-nums; }
+.lib-rental-receipt-cut {
+  position: absolute;
+  inset: calc(50% + .5 * var(--receipt-unit)) 0 auto;
+  display: flex;
+  align-items: center;
+  gap: calc(3 * var(--receipt-unit));
+  transform: translateY(-50%);
+  color: #3f3f3f;
+  font-size: calc(2.8222 * var(--receipt-unit));
+}
+.lib-rental-receipt-cut::before, .lib-rental-receipt-cut::after {
+  flex: 1;
+  border-top: calc(.3 * var(--receipt-unit)) dashed currentColor;
+  content: "";
+}
+
+.lib-rental-receipt-preview {
+  min-width: 0;
+  border: 1px solid var(--lb-sage-border);
+  border-radius: .85rem;
+  background: var(--lb-sage-paper);
+}
+.lib-rental-receipt-preview summary {
+  min-height: 44px;
+  padding: .65rem 1rem;
+  cursor: pointer;
+  color: var(--lb-sage-ink);
+  font-weight: 700;
+}
+.lib-rental-receipt-preview-body {
+  display: grid;
+  gap: .8rem;
+  padding: 0 1rem 1rem;
+}
+.lib-rental-receipt-preview-body > p { margin: 0; }
+.lib-rental-receipt-preview-body > button { justify-self: start; }
+.lib-rental-receipt-paper {
+  container-type: inline-size;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: min(100%, 27rem);
+  aspect-ratio: 210 / 297;
+  border: 1px solid var(--lb-line);
+  background: white;
+}
+.lib-rental-receipt-paper > .lib-rental-receipt-format {
+  --receipt-unit: .47619cqi;
+  display: grid;
+  width: calc(186 * var(--receipt-unit));
+}
+
 .lib-rental-receipt { display: none; }
 
 @page library-rental-receipt { size: A4 portrait; margin: 12mm; }
@@ -9,56 +107,7 @@
 
   body > .lib-rental-receipt {
     display: grid !important;
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    position: relative;
     page: library-rental-receipt;
-    height: 272mm;
-    margin: 0;
-    background: white;
-    color: #141414;
-    font: 10pt/1.3 "Noto Sans CJK KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
     break-inside: avoid;
-  }
-
-  .lib-rental-receipt-copy { padding: 9mm 7mm 4mm; }
-  .lib-rental-receipt-copy header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4mm;
-    border-bottom: 0.3mm solid #333;
-    padding-bottom: 2.5mm;
-  }
-  .lib-rental-receipt-copy header img { width: 54mm; height: auto; }
-  .lib-rental-receipt-holder { font-size: 10pt; font-weight: 700; }
-  .lib-rental-receipt-copy h1 { margin: 5mm 0 3mm; color: inherit; font-size: 17pt; line-height: 1.25; }
-  .lib-rental-receipt-copy dl {
-    display: grid;
-    grid-template-columns: 29mm minmax(0, 1fr);
-    margin: 0;
-    border-top: 0.25mm solid #777;
-  }
-  .lib-rental-receipt-copy dt, .lib-rental-receipt-copy dd {
-    margin: 0;
-    padding: 1.35mm 2mm;
-    border-bottom: 0.25mm solid #777;
-  }
-  .lib-rental-receipt-copy dt { font-weight: 700; }
-  .lib-rental-receipt-copy dd { overflow-wrap: anywhere; }
-  .lib-rental-receipt-copy time { font-variant-numeric: tabular-nums; }
-  .lib-rental-receipt-cut {
-    position: absolute;
-    inset: calc(50% + 0.5mm) 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 3mm;
-    transform: translateY(-50%);
-    color: #3f3f3f;
-    font-size: 8pt;
-  }
-  .lib-rental-receipt-cut::before, .lib-rental-receipt-cut::after {
-    flex: 1;
-    border-top: 0.3mm dashed currentColor;
-    content: "";
   }
 }

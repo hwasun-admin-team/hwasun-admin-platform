@@ -13,7 +13,7 @@ test("manual rental records an approver, prints both copies, and extends the sav
   const open = async () => {
     await page.getByRole("button", { name: "대여·반납", exact: true }).click();
     const desk = page.getByRole("region", { name: "도서 대여·반납" });
-    await desk.getByLabel("도서 번호·도서명·초성", { exact: true }).fill("1");
+    await desk.getByRole("searchbox", { name: "도서 찾기", exact: true }).fill("1");
     await desk.getByRole("button", { name: "도서 조회" }).click();
     return desk;
   };

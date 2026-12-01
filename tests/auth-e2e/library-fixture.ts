@@ -20,19 +20,41 @@ function addWeek(date: Date) {
   return new Date(date.getTime() + 7 * 86400000);
 }
 
+function matchesCatalogSearch(book: LibraryBook, term: string) {
+  const query = term.trim().normalize("NFC").toLowerCase();
+  if (!query) return true;
+  const number = libraryBookNumber(book);
+  const exact = parseLibraryBookNumber(query);
+  const consonants = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+  const initialForm = (value: string) => value.normalize("NFD").replace(/[ᄀ-ᄒ]/gu, jamo => consonants[jamo.charCodeAt(0)-0x1100])
+    .replace(/[ᅡ-ᇿ\s]/gu, "");
+  const initials = initialForm(query);
+  const isbn = query.replace(/[\s-]/gu, "");
+  return number === exact || number.split("-")[0] === exact ||
+    [book.title, book.author, book.publisher, book.isbn ?? "", book.barcode ?? "", book.storageLocation ?? ""]
+      .some(value => value.normalize("NFC").toLowerCase().includes(query)) ||
+    (/^[0-9]{9}[0-9x]$|^(978|979)[0-9]{10}$/u.test(isbn) && [book.isbn, book.barcode].some(value => value?.toLowerCase() === isbn)) ||
+    ([...initials].every(char => consonants.includes(char)) && initialForm(book.title).includes(initials));
+}
+
 function catalogPage(books: LibraryBook[], q: CatalogQuery): LibraryList {
+  const available = (book: LibraryBook) => book.verified && !book.loaned && (book.condition ?? "ok") === "ok";
+  const locationNeeded = (book: LibraryBook) => !book.storageLocation || book.condition === "missing";
   const counts = {
-    all: books.length, unverified: books.filter(b => !b.verified).length, available: books.filter(b => b.verified && !b.loaned).length,
+    all: books.length, unverified: books.filter(b => !b.verified).length, available: books.filter(available).length,
     loaned: books.filter(b => b.loaned).length, needsInfo: books.filter(b => b.needsInfo).length,
-    recheck: books.filter(b => b.recheckReason).length,
+    recheck: books.filter(b => b.recheckReason).length, locationNeeded: books.filter(locationNeeded).length,
   };
   const results = books.filter(b =>
-    [b.title, libraryBookNumber(b), b.author, b.publisher, b.isbn ?? "", b.barcode ?? ""].some(t => t.includes(q.search)) &&
+    matchesCatalogSearch(b, q.search) &&
     (!q.needsInfo || b.needsInfo) && (q.status === "all" || (q.status === "verified" && b.verified) ||
       (q.status === "unverified" && !b.verified) || (q.status === "loaned" && b.loaned) ||
-      (q.status === "available" && b.verified && !b.loaned) || (q.status === "recheck" && !!b.recheckReason)));
+      (q.status === "available" && available(b)) || (q.status === "recheck" && !!b.recheckReason) ||
+      (q.status === "location-needed" && locationNeeded(b))));
   const rank = (b: LibraryBook) => !b.verified ? 0 : b.loaned ? 2 : 1;
-  results.sort((a,b) => (q.sort === "status" ? rank(a) - rank(b) : 0) || compareLibraryBookNumbers(a,b));
+  const exact = parseLibraryBookNumber(q.search);
+  results.sort((a,b) => Number(libraryBookNumber(b) === exact) - Number(libraryBookNumber(a) === exact) ||
+    (q.sort === "status" ? rank(a) - rank(b) : 0) || compareLibraryBookNumbers(a,b));
   return { counts, total: results.length, books: results.slice(q.offset, q.offset + q.limit) };
 }
 
@@ -127,21 +149,6 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     expect(["serial","status"]).toContain(q.sort);
     if (!canRead()) return deny(route);
     return route.fulfill({ json: catalogPage(books.map(presented), q) });
-  });
-  await page.route(`${origin}/rest/v1/rpc/portal_library_title_search_v1`, route => {
-    const { p_search, p_offset, p_limit } = scope(route);
-    if (!canRead()) return deny(route);
-    const consonants = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
-    const initialForm = (value: string) => value.normalize("NFD").replace(/[ᄀ-ᄒ]/gu, jamo => consonants[jamo.charCodeAt(0)-0x1100])
-      .replace(/[ᅡ-ᇿ\s]/gu, "");
-    const query = p_search.trim().normalize("NFC").toLowerCase();
-    const initials = initialForm(query), exact = parseLibraryBookNumber(query);
-    const found = books.filter(book => libraryBookNumber(book) === exact || book.title.toLowerCase().normalize("NFC").includes(query)
-      || (/^[ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ]+$/u.test(initials) && initialForm(book.title).includes(initials)));
-    found.sort((a,b) => Number(libraryBookNumber(b) === exact) - Number(libraryBookNumber(a) === exact) || compareLibraryBookNumbers(a,b));
-    const matches = found.slice(p_offset, p_offset+p_limit).map(({ id, serial, bookNumber, title, author, publisher, verified, loaned, condition }) =>
-      ({ id, serial, bookNumber: bookNumber ?? null, title, author, publisher, verified, loaned, condition: condition ?? "ok" }));
-    return route.fulfill({ json:{ books:matches, total:found.length } });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_library_read_v1`, async route => {
     const q = scope(route).p_query;

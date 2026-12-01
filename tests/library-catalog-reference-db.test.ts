@@ -54,6 +54,7 @@ beforeAll(async () => {
     "library_registration_review",
     "library_title_search",
     "library_imported_book_archive",
+    "library_unified_search",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -187,9 +188,18 @@ it("finds eligible copies across the whole institution by exact number, title an
   const search = (term: string, offset=0, project=source, expected=reader) =>
     asActor<{total:number; books:{serial:number;id:string;title:string}[]}>(reader,
       "select public.portal_library_title_search_v1($1,$2,$3,$4,8) result",[project,expected,term,offset]);
+  const catalogue = (term: string, status = "all", options: {sort?:"serial"|"status";limit?:number} = {}) =>
+    asActor<{total:number;books:{serial:number}[]}>(reader,
+      "select public.portal_library_catalog_v1($1,$2,$3) result",[source,reader,JSON.stringify({search:term,status,...options})]);
+  const legacyList = (term: string, limit = 25) => asActor<{total:number;books:{serial:number}[]}>(reader,
+    "select public.portal_library_read_v1($1,$2,$3) result",[source,reader,JSON.stringify({kind:"list",search:term,limit})]);
   try {
     await db.query(`update portal_private.library_books set verified_at=now(),
       copy_condition=case serial when 190 then 'damaged' else 'missing' end where project_id=$1 and serial in (190,191)`,[source]);
+    await db.query(`update portal_private.library_books set author='합성 작가',publisher='합성 출판사',
+      storage_location='합성 서가',isbn='9780140328721',barcode='SYNTHETIC-FIND-CODE'
+      where project_id=$1 and serial=190`,[source]);
+    await db.query("update portal_private.library_books set barcode='9780306406157' where project_id=$1 and serial=191",[source]);
     const first = await search("ㅈㅂㄱ"), second = await search("장보고",8);
     expect(first.total).toBe(15);
     expect(first.books.map(book => book.serial)).toEqual([190,191,192,193,194,195,196,197]);
@@ -199,11 +209,39 @@ it("finds eligible copies across the whole institution by exact number, title an
     expect(await search("ᄌᄇᄀ")).toEqual(first);
     expect(JSON.stringify(first)).not.toContain("PRIVATE-SEARCH-NOTE");
     expect(await search("000190")).toMatchObject({total:1,books:[{serial:190}]});
+    expect((await catalogue("ᄌᄇᄀ")).books.map(book => book.serial)).toEqual(
+      [...first.books,...second.books].map(book => book.serial));
+    expect(await catalogue("ㅈㅂㄱ","location-needed")).toMatchObject({total:14});
+    expect(await catalogue("ㅈㅂㄱ","available")).toMatchObject({total:0});
+    for (const [term,serial] of [
+      ["합성 작가",190], ["합성 출판사",190], ["합성 서가",190], ["find-code",190],
+      ["978-0-14-032872-1",190], ["978-0-306-40615-7",191],
+    ] as const) {
+      for (const lookup of [catalogue,legacyList,search]) {
+        expect(await lookup(term)).toMatchObject({total:1,books:[{serial}]});
+      }
+    }
+    expect(await reference({kind:"list",search:"ㅈㅂㄱ"})).toMatchObject({total:15});
+    expect(await reference({kind:"list",search:"978-0-14-032872-1"})).toMatchObject({total:0});
+    expect(await reference({kind:"list",search:"합성 서가"})).toMatchObject({total:0});
+    await db.query("update portal_private.library_books set title='Synthetic candidate 000190' where project_id=$1 and serial=180",[source]);
+    await db.query("update portal_private.library_books set barcode='SYNTHETIC-000190',verified_at=now() where project_id=$1 and serial=181",[source]);
+    for (const term of ["190","000190"]) {
+      const exactFirst = {total:3,books:[{serial:190}]};
+      expect(await catalogue(term,"all",{sort:"serial",limit:1})).toMatchObject(exactFirst);
+      expect(await catalogue(term,"all",{sort:"status",limit:1})).toMatchObject(exactFirst);
+      expect(await legacyList(term,1)).toMatchObject(exactFirst);
+      expect(await reference({kind:"list",search:term,sort:"status",limit:1})).toMatchObject(exactFirst);
+    }
     expect(await search("일치하지 않는 제목")).toEqual({total:0,books:[]});
     await expect(search("장보고",0,unrelated)).rejects.toMatchObject({code:"42501"});
     await expect(search("장보고",0,source,owner)).rejects.toMatchObject({code:"42501"});
   } finally {
-    await db.query("update portal_private.library_books set verified_at=null,copy_condition='ok' where project_id=$1 and serial in (190,191)",[source]);
+    await db.query("update portal_private.library_books set title='Synthetic title 180' where project_id=$1 and serial=180",[source]);
+    await db.query("update portal_private.library_books set barcode=null,verified_at=null where project_id=$1 and serial=181",[source]);
+    await db.query(`update portal_private.library_books set verified_at=null,copy_condition='ok',barcode=null,isbn=null,
+      author='Synthetic author',publisher='Synthetic publisher',storage_location=''
+      where project_id=$1 and serial in (190,191)`,[source]);
     await db.query(`update portal_private.library_books set title='Synthetic title '||serial,note='PRIVATE-NOTE'
       where project_id=$1 and serial between 190 and 205`,[source]);
     await db.query("update portal_private.library_books set title='Other title' where id=$1",[unrelatedBook]);

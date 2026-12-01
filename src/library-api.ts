@@ -41,8 +41,6 @@ export type LibraryList = { books: LibraryBook[]; total: number; counts: Library
 type Target = { id: string; revision: number };
 export type LibraryNumberSlot = { bookNumber: string; occupant: (Target & { title: string }) | null };
 export type LibraryNumberChange = { bookNumber: string; expectedOccupant: Target | null };
-type LibrarySearchBook = Pick<LibraryBook, "id" | "serial" | "bookNumber" | "title" | "author" | "publisher" | "verified" | "loaned">
-  & { condition: LibraryCopyCondition };
 export type LibraryVerification = Target & { barcode: string; allowShared: boolean; requestId: string };
 export type LibraryCommand =
   | { op: "verify"; barcode: string; allowShared: boolean } & Target
@@ -68,7 +66,6 @@ export interface LibraryApi {
   labelBooks(ids: string[]): Promise<LibraryBook[]>;
   book(id: string): Promise<LibraryDetail>;
   bySerial(serial: number | string): Promise<LibraryDetail>;
-  searchBooks(search: string, offset: number, limit: number): Promise<{ books: LibrarySearchBook[]; total: number }>;
   numberSlot(bookNumber: string): Promise<LibraryNumberSlot>;
   vacantNumbers(offset: number, limit: number): Promise<{ numbers: string[]; total: number }>;
   reviewNumbers(serials: number[]): Promise<NumberReviewCopy[]>;
@@ -288,16 +285,6 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
       if (result.occupant === null) return { bookNumber, occupant: null };
       const occupant = row(result.occupant);
       return { bookNumber, occupant: { id: id(occupant.id), title: text(occupant.title), revision: integer(occupant.revision) } };
-    },
-    async searchBooks(search, offset, limit) {
-      const result = await call("portal_library_title_search_v1", { p_search: search, p_offset: offset, p_limit: limit }, true);
-      const books = rows(result.books, value => {
-        const b = row(value);
-        return { id: id(b.id), serial: integer(b.serial), bookNumber: optionalDisplayNumber(b.bookNumber), title: text(b.title),
-          author: text(b.author), publisher: text(b.publisher), verified: bool(b.verified), loaned: bool(b.loaned),
-          condition: parseCondition(b.condition) };
-      });
-      return { books, total: integer(result.total) };
     },
     async vacantNumbers(offset, limit) {
       const result = await read({ kind: "vacantNumbers", offset, limit });
