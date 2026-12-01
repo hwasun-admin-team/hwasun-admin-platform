@@ -106,23 +106,28 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
   const newWriteLocked = busy || !recoveryReady || (!!recovery && !localRetry);
   const manual = bookSelection !== "qr" || method === "roster";
 
-  const readBook = useCallback(async (identifier: string, selection: BookSelection, lookup: "id" | "number" = "id", expectedBookId?: string) => {
+  const readBook = useCallback(async (identifier: string, selection: BookSelection, lookup: "id" | "number" = "id", expectedBookId?: string,
+    keepBorrowerMethod = false) => {
     if (saving.current) return false;
     const turn = ++epoch.current;
-    setDetail(null); setMatches(null); setChoice(null); setDone(""); setError(""); setMethod("roster"); setBusy(true); intent.current = null;
+    setDetail(null); setMatches(null); setChoice(null); setDone(""); setError(""); setBusy(true); intent.current = null;
     setCorrectionReason(""); setApprover(""); setBookSelection(selection);
     try {
       const result = lookup === "number" ? await api.bySerial(identifier) : await api.book(identifier);
       if (epoch.current !== turn) return false;
       if (expectedBookId && result.book.id !== expectedBookId)
         throw new LibraryError("conflict", "도서 번호가 변경되었습니다. 다시 검색해 책을 선택해 주세요.");
+      if (!keepBorrowerMethod) {
+        const offerBorrowerQr = selection === "qr" && canWrite && canBorrow && result.book.verified && !result.book.loaned;
+        setMethod(offerBorrowerQr ? "qr" : "roster");
+      }
       setDetail(result);
       return true;
     } catch (reason) {
       if (epoch.current === turn) setError(message(reason));
       return false;
     } finally { if (epoch.current === turn) setBusy(false); }
-  }, [api]);
+  }, [api, canBorrow, canWrite]);
   useEffect(() => {
     if (selectedBookId) void readBook(selectedBookId, "ledger");
     return () => { ++epoch.current; };
@@ -319,7 +324,8 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     {selectedBookId && busy && !book && !done && <p role="status">도서 상태를 확인하고 있습니다.</p>}
     {done && <p className="lib-circ-success" role="status">{done}</p>}
     {error && <div role="alert" className="lib-circ-alert"><p>{error}</p>
-      {currentBookId && !entryLocked && <button type="button" onClick={() => void readBook(currentBookId, bookSelection)}>현재 상태 다시 확인</button>}</div>}
+      {currentBookId && !entryLocked && <button type="button"
+        onClick={() => void readBook(currentBookId, bookSelection, "id", undefined, true)}>현재 상태 다시 확인</button>}</div>}
     {book && <div className="lib-circ-card lib-circ-record">
       <div className="lib-circ-heading"><div><span>도서 번호 {libraryBookNumber(book)}</span><h3>{book.title}</h3></div>
         <strong className={"lib-circ-status lb-status " + (book.loaned ? "lb-loaned" : loanBlocked || !book.verified ? "lb-unverified" : "lb-available")}>

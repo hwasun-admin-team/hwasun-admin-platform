@@ -1,6 +1,6 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { BrowserAudioCue } from "./browser-audio-cue";
-import { InventoryQrCamera, type InventoryQrCameraStatus } from "./inventory-qr-camera";
+import { InventoryQrCamera, readLibraryBarcodePhoto, type InventoryQrCameraStatus } from "./inventory-qr-camera";
 import { opsUUID } from "./operations-model";
 import "./library-field.css";
 
@@ -74,16 +74,19 @@ type ScannerProps = {
   targetKey?: string;
   controllerRef?: Ref<LibraryScannerHandle>;
   onRepeatedCameraCode?: (value: string) => void;
+  onUnconfirmedChange?: (unconfirmed: boolean) => void;
   // A camera success cue requires explicit acceptance from the consumer.
   onScan: (value: string) => void | boolean | Promise<void | boolean>;
 };
 
 export function LibraryScanner({
   label = "바코드", hideLabel = false, cameraLabel = "카메라로 스캔", disabled = false, continuous = false, paused = false, targetKey,
-  controllerRef, onRepeatedCameraCode, onScan,
+  controllerRef, onRepeatedCameraCode, onUnconfirmedChange, onScan,
 }: ScannerProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoTarget = useRef(targetKey);
   const video = useRef<HTMLVideoElement>(null);
   const camera = useRef<InventoryQrCamera | null>(null);
   const mounted = useRef(false);
@@ -93,13 +96,17 @@ export function LibraryScanner({
   const [soundEnabled, setSoundEnabled] = useState(readCameraSound);
   const sound = useRef(soundEnabled);
   const [raw, setRaw] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<"scan" | "photo" | null>(null);
+  const [fromPhoto, setFromPhoto] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState<InventoryQrCameraStatus>({ phase: "idle", message: "" });
   const running = status.phase === "starting" || status.phase === "scanning";
-  const blocked = disabled || paused || busy;
+  const blocked = disabled || paused || activity !== null;
+  const hasInput = !!raw.trim();
+  const unconfirmed = running || activity !== null || hasInput;
 
-  useLayoutEffect(() => { setRaw(""); setError(""); }, [targetKey]);
+  useLayoutEffect(() => { setRaw(""); setFromPhoto(false); setError(""); }, [targetKey]);
+  useLayoutEffect(() => { onUnconfirmedChange?.(unconfirmed); }, [onUnconfirmedChange, unconfirmed]);
   useEffect(() => {
     if (continuous && !blocked && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
   }, [continuous, blocked, targetKey]);
@@ -125,6 +132,7 @@ export function LibraryScanner({
       if (event.key === "Enter") {
         interrupted = false;
         setRaw("");
+        setFromPhoto(false);
         setError("처리 중에 읽은 바코드입니다. 현재 책을 다시 스캔하세요.");
       }
     }
@@ -157,18 +165,44 @@ export function LibraryScanner({
       camera.current?.stop();
       setStatus({ phase: "idle", message: "" });
     }
-    setBusy(true); setError("");
+    setActivity("scan"); setError("");
     try {
       const accepted = await latest.current.onScan(value);
       if (source === "camera" && accepted === true && sound.current) cameraCue.play("scan-complete");
-      if (mounted.current) setRaw("");
+      if (mounted.current) { setRaw(""); setFromPhoto(false); }
     } catch (reason) {
       if (mounted.current) setError(reason instanceof Error ? reason.message : "코드를 확인하고 다시 스캔하세요.");
     } finally {
       pending.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setActivity(null);
     }
   }
+
+  async function inspectPhoto(file: File) {
+    const target = photoTarget.current;
+    if (!mounted.current || blocked || running || pending.current || target !== latest.current.targetKey) return;
+    pending.current = true;
+    setActivity("photo");
+    setRaw("");
+    setFromPhoto(false);
+    setError("");
+    setStatus({ phase: "idle", message: "" });
+    try {
+      const code = await readLibraryBarcodePhoto(file);
+      if (mounted.current && target === latest.current.targetKey && !latest.current.disabled && !latest.current.paused) {
+        setRaw(code);
+        setFromPhoto(true);
+      }
+    } catch {
+      if (mounted.current && target === latest.current.targetKey && !latest.current.disabled && !latest.current.paused) {
+        setError("사진에서 코드를 읽지 못했습니다. QR·바코드 전체가 보이도록 초점을 맞춰 다시 찍어 주세요.");
+      }
+    } finally {
+      pending.current = false;
+      if (mounted.current) setActivity(null);
+    }
+  }
+
   async function start(discardedCode?: string) {
     if (!camera.current || !video.current || latest.current.disabled || (latest.current.paused && discardedCode === undefined) || pending.current) return;
     setError("");
@@ -187,23 +221,39 @@ export function LibraryScanner({
         } : undefined,
       });
     } catch (reason) {
-      if (mounted.current) setError(reason instanceof Error ? reason.message : "카메라를 다시 연결하거나 스캐너로 입력하세요.");
+      if (mounted.current) setError(reason instanceof Error ? reason.message : "카메라를 다시 연결하거나 사진·직접 입력을 이용하세요.");
     }
   }
 
   useImperativeHandle(controllerRef, () => ({
     restartForRescan(discardedCode) {
-      setRaw(""); setError("");
+      setRaw(""); setFromPhoto(false); setError("");
       const phase = camera.current?.status.phase;
       if (phase === "starting" || phase === "scanning") void start(discardedCode);
       else setStatus({ phase: "idle", message: "" });
     },
   }));
 
+  const hint = activity === "photo" ? "사진 판독 중…" :
+    running ? status.message :
+    activity === "scan" && onUnconfirmedChange ? "입력한 코드를 확인 중입니다." :
+    fromPhoto && hasInput ? "사진에서 읽은 코드를 확인한 뒤 확인 버튼을 눌러 주세요." :
+    onUnconfirmedChange && hasInput ? "저장하기 전에 입력한 코드를 확인하거나 지워 주세요." : "";
+
   return <div className="lib-field-scanner">
     <div className="lib-field-scanner-tools"><label className={hideLabel ? "visually-hidden" : undefined} htmlFor={inputId}>{label}</label>
       <button type="button" disabled={disabled || (!running && blocked)} onClick={() => running ? camera.current?.stop() : void start()}>
-        {running ? "카메라 끄기" : cameraLabel}</button></div>
+        {running ? "카메라 끄기" : cameraLabel}</button>
+      {!running && <button type="button" disabled={blocked} onClick={() => {
+        photoTarget.current = latest.current.targetKey;
+        photoInput.current?.click();
+      }}>사진으로 스캔</button>}
+    </div>
+    <input hidden ref={photoInput} type="file" accept="image/*" capture="environment" onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (file) void inspectPhoto(file);
+    }} />
     {running && <button type="button" className="lib-field-scan-sound" role="switch" aria-label="스캔 완료음"
       aria-checked={soundEnabled} onClick={() => setCameraSound(!sound.current)}>
       스캔 완료음 <strong aria-hidden="true">{soundEnabled ? "켜짐" : "꺼짐"}</strong>
@@ -212,10 +262,17 @@ export function LibraryScanner({
       <video ref={video} muted playsInline aria-label={`${label} 스캔 화면`} /><span aria-hidden="true" />
     </div>
     <div className="lib-field-input-row"><input ref={inputRef} id={inputId} autoComplete="off" spellCheck={false} maxLength={512}
-      disabled={blocked} value={raw} placeholder="스캐너 또는 직접 입력" onChange={e => { setRaw(e.target.value); setError(""); }}
+      disabled={blocked} value={raw} placeholder="스캐너 또는 직접 입력" onChange={e => { setRaw(e.target.value); setFromPhoto(false); setError(""); }}
       onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void accept(raw); } }} />
-      <button type="button" disabled={blocked || !raw.trim()} onClick={() => void accept(raw)}>{label} 확인</button></div>
-    {(error || status.phase === "error") && <p className="lib-field-error" role="alert">{error || status.message}</p>}
-    {running && <p className="lib-field-hint" role="status">{status.message}</p>}
+      <button type="button" disabled={blocked || !hasInput} onClick={() => void accept(raw)}>{label} 확인</button>
+      {onUnconfirmedChange && hasInput && <button type="button" disabled={blocked} onClick={() => {
+        setRaw(""); setFromPhoto(false); setError("");
+        inputRef.current?.focus();
+      }}>입력 지우기</button>}
+    </div>
+    {(error || status.phase === "error") && <p className="lib-field-error" role="alert">
+      {error || status.message}{status.phase === "error" && " 사진으로 스캔할 수도 있습니다."}
+    </p>}
+    <p className="lib-field-hint" role={running ? "status" : undefined} aria-live="polite">{hint}</p>
   </div>;
 }

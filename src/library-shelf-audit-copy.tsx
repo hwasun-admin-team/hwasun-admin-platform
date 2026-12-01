@@ -1,14 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { libraryBookNumber } from "./library-api";
 import type { LibraryApi, LibraryBook, LibraryCommand, LibraryCopyCondition } from "./library-api";
-import type { ShelfAuditCopy } from "./library-shelf-audit";
+import type { ShelfAuditCopy, ShelfAuditScanResult } from "./library-shelf-audit";
 import { LibraryScanner, physicalBarcodeError, type LibraryScannerHandle } from "./library-field";
 import { LibrarySharedBarcodeDialog } from "./library-shared-barcode-dialog";
 import "./library-shelf-audit-copy.css";
 
 type Props = {
   copy: ShelfAuditCopy; api: LibraryApi; editable: boolean; location: string; close: () => void;
-  onScan: (copyId: string, barcode: string, allowShared: boolean, requestId: string) => Promise<boolean>;
+  onScan: (copyId: string, barcode: string, allowShared: boolean, requestId: string) => Promise<ShelfAuditScanResult>;
   onEdit: (copyId: string, note: string, command: LibraryCommand | undefined, requestId: string) => Promise<void>;
 };
 type Scan = { kind: "scan"; copyId: string; requestId: string; barcode: string; allowShared: boolean };
@@ -53,6 +53,7 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
   const initial: Draft | null = book && { copyId: copy.id, title: book.title, author: book.author, publisher: book.publisher,
     storageLocation: book.storageLocation ?? "", note: copy.note ?? "", condition: book.condition ?? "ok" };
   const fields = draft?.copyId === copy.id ? draft : initial;
+  const observedLocation = copy.observedAt ? copy.observed?.trim() : undefined;
   const metadataChanged = !!(initial && fields && (initial.title.trim() !== fields.title.trim() ||
     initial.author.trim() !== fields.author.trim() || initial.publisher.trim() !== fields.publisher.trim() ||
     initial.storageLocation.trim() !== fields.storageLocation.trim()));
@@ -105,11 +106,13 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
     try {
       let acceptedScan = false;
       if (intent.kind === "scan") {
-        acceptedScan = await onScan(intent.copyId, intent.barcode, intent.allowShared, intent.requestId);
+        const result = await onScan(intent.copyId, intent.barcode, intent.allowShared, intent.requestId);
         if (!mounted.current) return;
+        acceptedScan = result.recorded;
         lastVerified.current = { copyId: intent.copyId, barcode: intent.barcode };
-        if (!book?.verified && target.current === intent.copyId) setReload(value => value + 1);
-        setNotice(`도서 번호 ${libraryBookNumber(copy)} 실물 확인을 저장했습니다.`);
+        if (book?.barcode !== intent.barcode && target.current === intent.copyId) setReload(value => value + 1);
+        setNotice(acceptedScan ? `도서 번호 ${libraryBookNumber(copy)} 실물 확인을 저장했습니다.`
+          : `이미 확인한 도서입니다. 기존 확인 위치는 ${result.observed}입니다.`);
       } else {
         await onEdit(intent.copyId, intent.note, intent.command, intent.requestId);
         if (!mounted.current) return;
@@ -220,8 +223,17 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
           onScan={scan} onRepeatedCameraCode={repeatedBarcode} />
       </section>
       {fields && book && <form className="lb-editor lb-audit-copy-edit" onSubmit={save}>
-        <div><button type="button" disabled={locked || !!shared} aria-expanded={editing === copy.id}
-          onClick={() => setEditing(previous => previous === copy.id ? null : copy.id)}>도서 정보 수정</button></div>
+        <div className="lb-detail-actions">
+          <button type="button" disabled={locked || !!shared} aria-expanded={editing === copy.id}
+            onClick={() => setEditing(previous => previous === copy.id ? null : copy.id)}>도서 정보 수정</button>
+          {observedLocation && observedLocation !== (book.storageLocation ?? "").trim() &&
+            <button type="button" disabled={locked || !!shared || conditionChanged || (editing === copy.id && observedLocation === fields.storageLocation.trim())}
+              onClick={() => {
+                if (writing.current) return;
+                setEditing(copy.id);
+                change({ storageLocation: observedLocation });
+              }}>확인 위치로 채우기</button>}
+        </div>
         {editing === copy.id && <>
           <label className="lb-field">도서명<input value={fields.title} maxLength={300}
             required disabled={locked || conditionChanged} onChange={event => change({ title: event.target.value })} /></label>

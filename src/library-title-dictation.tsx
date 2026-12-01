@@ -11,8 +11,10 @@ const fields = {
 
 export function useLibraryBookDictation(onRecognized: (field: LibraryDictationField, value: string) => void) {
   const [speech] = useState(() => new InventoryNameDictation());
+  const [autoTitle, setAutoTitle] = useState(false);
   const [field, setField] = useState<LibraryDictationField | null>(null);
   const [status, setStatus] = useState("");
+  const autoTitleEnabled = useRef(false);
   const generation = useRef(0);
   const statusId = useId();
 
@@ -35,11 +37,29 @@ export function useLibraryBookDictation(onRecognized: (field: LibraryDictationFi
     };
   }, [speech, cancel]);
 
-  async function hear(target: LibraryDictationField, turn: number) {
-    if (turn !== generation.current || document.visibilityState === "hidden") return;
+  function toggleAutoTitle(enabled: boolean) {
+    cancel();
+    autoTitleEnabled.current = enabled && speech.supported;
+    setAutoTitle(autoTitleEnabled.current);
+    if (autoTitleEnabled.current) speech.armCue();
+  }
+
+  function beginScan(titleEmpty: boolean): number | null {
+    cancel();
+    return titleEmpty && autoTitleEnabled.current && document.visibilityState !== "hidden" ? generation.current : null;
+  }
+
+  async function hear(target: LibraryDictationField, turn: number, afterScan = false) {
+    const canListen = () => turn === generation.current && document.visibilityState !== "hidden";
+    if (!canListen()) return;
     const { name, prompt, limit } = fields[target];
     setField(target);
     setStatus("마이크 연결 중…");
+    if (afterScan) {
+      // The camera completion tone should finish before speech capture starts.
+      await new Promise<void>(resolve => window.setTimeout(resolve, 150));
+      if (!canListen()) return;
+    }
     const result = await speech.listen(() => setStatus(prompt), { endCue: true });
     if (turn !== generation.current) return;
     setField(null);
@@ -47,10 +67,25 @@ export function useLibraryBookDictation(onRecognized: (field: LibraryDictationFi
       onRecognized(target, result.text.slice(0, limit));
       setStatus(`${name} 입력을 마쳤습니다. 저장 전에 확인해 주세요.`);
     } else if (result.status === "denied" || result.status === "unavailable") {
+      if (afterScan) toggleAutoTitle(false);
       setStatus(result.status === "denied" ? "마이크 사용 권한을 확인하거나 직접 입력해 주세요." : "이 브라우저에서는 직접 입력해 주세요.");
     } else if (result.status !== "cancelled") {
       setStatus(`${name} 인식에 실패했습니다. 다시 말하거나 직접 입력해 주세요.`);
     } else setStatus("");
+  }
+
+  function listen(turn: number | null) {
+    if (turn !== null && autoTitleEnabled.current) return hear("title", turn, true);
+  }
+
+  function control(disabled = false) {
+    return <div className="lb-title-voice">
+      <label className="admin-switch-action">
+        <span>스캔 후 도서명 음성 입력</span><strong aria-hidden="true">{autoTitle ? "켜짐" : "꺼짐"}</strong>
+        <input type="checkbox" role="switch" checked={autoTitle} disabled={disabled || !speech.supported} aria-describedby={statusId}
+          onChange={event => toggleAutoTitle(event.target.checked)} />
+      </label>
+    </div>;
   }
 
   function button(target: LibraryDictationField, disabled = false) {
@@ -68,5 +103,5 @@ export function useLibraryBookDictation(onRecognized: (field: LibraryDictationFi
 
   const feedback = <p id={statusId} className="lb-voice-status" role="status">{status || (!speech.supported ? "이 브라우저에서는 직접 입력해 주세요." : "")}</p>;
 
-  return { cancel, listening: !!field, button, feedback };
+  return { beginScan, listen, cancel, listening: !!field, control, button, feedback };
 }
