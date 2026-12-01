@@ -8,7 +8,7 @@ test('evaluation server roundtrip and date-only ranges',async({page})=>{
   const repository={
    list:async()=>({items:[...server.values()].map(x=>x.item)}),
    download:async(_scope:any,id:string)=>{const x=[...server.values()].find(x=>x.item.id===id);return {...x,version:{id:x.item.currentVersionId}};},
-   uploadNew:async(scope:any,file:File,metadata:any,id:string)=>{const item={id,projectId:scope.projectId,revision:1,currentVersionId:id,metadata};server.set(metadata.referenceLocation,{item,bytes:new Uint8Array(await file.arrayBuffer())});return item;},
+   uploadNew:async(scope:any,file:File,metadata:any,requestId:string,id:string)=>{const item={id,projectId:scope.projectId,revision:1,currentVersionId:requestId,metadata};server.set(metadata.referenceLocation,{item,bytes:new Uint8Array(await file.arrayBuffer())});return item;},
    uploadRevision:async(scope:any,id:string,revision:number,file:File,metadata:any,requestId:string)=>{const item={id,projectId:scope.projectId,revision:revision+1,currentVersionId:requestId,metadata};server.set(metadata.referenceLocation,{item,bytes:new Uint8Array(await file.arrayBuffer())});return item;}
   };
   const context=()=>({key:'synthetic-user:synthetic-project',storage:{client,repository,userId:'synthetic-user',projectId:'synthetic-project',canWrite:true},programs:null,engagement:null});
