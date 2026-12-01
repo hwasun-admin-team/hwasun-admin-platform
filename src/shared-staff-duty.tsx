@@ -10,10 +10,12 @@ import {
 } from "./shared-staff-duty-api";
 import { reserveSharedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyCalendar } from "./shared-duty-calendar";
+import { normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
 import { CalendarDrawerShell, SharedDutyCalendarDrawer } from "./shared-duty-calendar-drawer";
 import { dutyCalendarInterval } from "./shared-duty-calendar-layout";
 import { SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 import { calendarQuickCategories } from "./shared-duty-calendar-suggestions";
+import { SharedDutyCategoryReview } from "./shared-duty-category-review";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
 import { StaffWorkflowSetupDialog } from "./staff-workflow-setup-dialog";
@@ -42,6 +44,7 @@ type WorkType = SharedDutyStructure["workType"];
 type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
 type CalendarDrawer = { taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" };
 type CalendarShape = "bar" | "dot";
+type DutyDisplay = "calendar" | "list" | "archive" | "category";
 type CategoryHistoryEntry = { id: string; title: string; completedOn: string; completedAt: string };
 type DraftChild = SharedDutyStructure["checklist"][number] & { key: string };
 type Draft = {
@@ -54,6 +57,7 @@ const emptyDraft: Draft = {
   calendar: defaultSharedDutyCalendar,
 };
 const noTemplates: SharedDutyTemplate[] = [];
+const noColors: readonly string[] = [];
 const workTypeNames = { primary: "주업무", secondary: "부업무" } as const;
 const structureLimits = { section: 100, title: 1000, checklist: 100 } as const;
 const headings = ["오늘", "이번 주", "기한 지남·누락", "마감 미정", "이후 마감", "완료한 업무"] as const;
@@ -71,14 +75,20 @@ function pendingChildren(task: SharedDuty) {
 
 function calendarSettingsError(calendar: SharedDutyCalendarSettings, dueOn: string | null) {
   if (calendar.startOn && dueOn && calendar.startOn > dueOn) return "시작일은 마감일과 같거나 그보다 앞서야 합니다.";
-  if (calendar.startOn && !opsDate(calendar.startOn) || calendar.color !== null && !validSharedDutyColor(calendar.color)) {
+  if (calendar.startOn && !opsDate(calendar.startOn) || calendar.color !== null && !validSharedDutyColor(calendar.color) ||
+      calendar.defaultColor !== undefined && !validSharedDutyColor(calendar.defaultColor)) {
     return "시작일과 표시 색을 확인해 주세요.";
   }
   return "";
 }
 
 function hasCalendarSettings(calendar: SharedDutyCalendarSettings) {
-  return !!calendar.startOn || calendar.importance !== "normal" || !!calendar.color || calendar.recurring;
+  return !!calendar.startOn || calendar.importance !== "normal" || !!calendar.color || !!calendar.defaultColor || calendar.recurring;
+}
+
+function loadRecentColors(key: string): string[] {
+  try { return normalizeRecentDutyColors(JSON.parse(window.localStorage.getItem(key) ?? "[]")); }
+  catch { return []; }
 }
 
 function dutySection(task: SharedDuty, entry?: WorkflowCaseSummary) {
@@ -246,7 +256,10 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const [feedback, setFeedback] = useState("");
   const [revision, setRevision] = useState(0);
   const [range, setRange] = useState<"mine" | "institution">("mine");
-  const [display, setDisplay] = useState<"calendar" | "list" | "archive">(initialDutyDisplay);
+  const [display, setDisplay] = useState<DutyDisplay>(initialDutyDisplay);
+  const colorHistoryKey = `hwasun:shared-duty-recent-colors:${projectId}:${userId}`;
+  const [recentColorState, setRecentColorState] = useState(() => ({ key: colorHistoryKey, colors: loadRecentColors(colorHistoryKey) }));
+  const recentColors = recentColorState.key === colorHistoryKey ? recentColorState.colors : noColors;
   const [requestedCase, setRequestedCase] = useState(linkedWorkflowCase);
   const [inlineWorkflow, setInlineWorkflow] = useState<InlineWorkflow | null>(null);
   const [calendarDrawer, setCalendarDrawer] = useState<CalendarDrawer | null>(null);
@@ -290,6 +303,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     [manager, snapshot, userId]);
   const calendarTasks = useMemo(() => teamTasks.length ? [...visibleTasks, ...teamTasks] : visibleTasks,
     [visibleTasks, teamTasks]);
+  const recurringDutyIds = useMemo(() => new Set(snapshot?.tasks.filter(task => task.calendar?.recurring).map(task => task.id)), [snapshot]);
   const grouped = useMemo(() => buckets(visibleTasks, today), [visibleTasks, today]);
   const blocked = !!attempt || loading || saving || archiveBusy;
   const workflows = useMemo(() => new Map(workflowCases.map(item => [item.dutyId, item])), [workflowCases]);
@@ -387,6 +401,9 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   }, []);
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
   useEffect(() => {
+    setRecentColorState({ key: colorHistoryKey, colors: loadRecentColors(colorHistoryKey) });
+  }, [colorHistoryKey]);
+  useEffect(() => {
     let current = true;
     setWorkflowLoading(true);
     setWorkflowError("");
@@ -448,6 +465,17 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     });
   }
 
+  function rememberSavedCalendarColor(calendar: SharedDutyCalendarSettings | undefined, current?: SharedDutyCalendarSettings) {
+    if (!calendar) return;
+    const color = calendar.color ?? calendar.defaultColor;
+    const prior = current?.color ?? current?.defaultColor;
+    if (!color || color.toLowerCase() === prior?.toLowerCase()) return;
+    const next = normalizeRecentDutyColors([color, ...loadRecentColors(colorHistoryKey), ...recentColors]);
+    setRecentColorState({ key: colorHistoryKey, colors: next });
+    try { window.localStorage.setItem(colorHistoryKey, JSON.stringify(next)); }
+    catch { /* Keep the current tab's colors if device storage is unavailable. */ }
+  }
+
   async function send(submission: Submission, previous?: Attempt, fromArchive = false) {
     if (writing.current || archiveWriting.current && !fromArchive || !active()) return false;
     writing.current = true;
@@ -469,6 +497,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       setAttempt(null);
       if (command.op === "create") {
         const task = "task" in command ? command.task : command;
+        rememberSavedCalendarColor(task.calendar);
         dismissForm();
         if (!calendarRegistration) {
           if (createdWorkflow) openWorkflow(createdWorkflow.id);
@@ -485,12 +514,17 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       } else if (command.op === "editDetails" && command.dueOn !== undefined) {
         setFeedback(`‘${request.title}’ 업무의 마감일을 ${command.dueOn ?? "미정"}으로 변경했습니다.`);
       } else if (command.op === "edit" || command.op === "renameSubtask" || command.op === "editDetails") setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
-      else if (command.op === "setCalendar") setFeedback(`‘${request.title}’의 캘린더 표시를 저장했습니다.`);
+      else if (command.op === "setCalendar") {
+        rememberSavedCalendarColor(command.calendar, snapshot?.tasks.find(task => task.id === command.id)?.calendar);
+        setFeedback(`‘${request.title}’의 캘린더 표시를 저장했습니다.`);
+      }
       else if (command.op === "delete") setFeedback(`‘${request.title}’ 업무를 삭제했습니다.`);
       else if (command.op === "addSubtask") setFeedback(`‘${request.title}’의 세부업무를 추가했습니다.`);
       else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
       refresh();
-      if (command.op !== "attach" && !calendarRegistration && !calendarDrawer) requestAnimationFrame(() => result.current?.focus());
+      if (command.op !== "attach" && !calendarRegistration && !calendarDrawer && display !== "category") {
+        requestAnimationFrame(() => result.current?.focus());
+      }
       return true;
     } catch (error) {
       if (!mounted.current || !active()) return false;
@@ -565,13 +599,13 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     return task.assigneeId === userId ? snapshot?.actorTeam : snapshot?.assignees.find(staff => staff.id === task.assigneeId)?.team;
   }
 
-  function editDetails(task: SharedDuty, values: DutyDetailsChanges, childIndex?: number) {
+  function editDetails(task: SharedDuty, values: Partial<DutyDetailsChanges>, childIndex?: number) {
     if (blocked || !canEditDetails(task, childIndex)) return Promise.resolve(false);
     const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
     const currentTitle = child?.title ?? task.title;
     const currentSection = child ? child.section ?? null : categoryByDuty.get(task.id) ?? dutySection(task);
-    const title = values.title.trim();
-    const section = values.section?.trim() || null;
+    const title = values.title === undefined ? currentTitle : values.title.trim();
+    const section = values.section === undefined ? currentSection : values.section?.trim() || null;
     const patch: Partial<DutyDetailsChanges> = {};
     const structured = task.structure || values.workType || section && section !== currentSection;
     if (!title || title.length > (structured ? structureLimits.title : 200)) {
@@ -579,7 +613,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       return Promise.resolve(false);
     }
     if (title !== currentTitle) patch.title = title;
-    if (values.workType !== ((child ? child.workType : task.structure?.workType) ?? null)) patch.workType = values.workType;
+    if (values.workType !== undefined && values.workType !== ((child ? child.workType : task.structure?.workType) ?? null)) patch.workType = values.workType;
     if (section !== currentSection && (section !== null || child)) {
       if (section && !editableSections.includes(section)) {
         setWriteError("현재 기관에서 사용할 수 있는 업무 카테고리를 다시 선택해 주세요.");
@@ -588,13 +622,13 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       patch.section = section;
     }
     if (!child && !task.completedAt) {
-      if (values.dueOn !== task.dueOn) {
+      if (values.dueOn !== undefined && values.dueOn !== task.dueOn) {
         const error = values.dueOn && !opsDate(values.dueOn) ? "마감일을 확인해 주세요." :
           task.calendar ? calendarSettingsError(task.calendar, values.dueOn) : "";
         if (error) { setWriteError(error); return Promise.resolve(false); }
         patch.dueOn = values.dueOn;
       }
-      if (values.visibility !== task.visibility) {
+      if (values.visibility !== undefined && values.visibility !== task.visibility) {
         if (values.visibility === "team" && !shareTeamFor(task)) {
           setWriteError("현재 담당자의 소속 팀을 확인해 주세요.");
           return Promise.resolve(false);
@@ -606,23 +640,6 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     return send({ title, command: {
       op: "editDetails", id: task.id, childIndex: childIndex ?? null, expectedRevision: task.revision ?? 1, ...patch,
     } });
-  }
-
-  function editTask(task: SharedDuty, changes: { title: string; dueOn: string | null }, childIndex?: number) {
-    const title = changes.title.trim();
-    if (blocked || !canEditTask(task, childIndex)) return Promise.resolve(false);
-    if (!title || title.length > (task.structure ? structureLimits.title : 200) ||
-        childIndex === undefined && changes.dueOn !== null && !opsDate(changes.dueOn)) {
-      setWriteError(childIndex === undefined ? "업무명과 마감일을 확인해 주세요." : "하위업무 이름을 확인해 주세요.");
-      return Promise.resolve(false);
-    }
-    if (childIndex === undefined && task.calendar) {
-      const error = calendarSettingsError(task.calendar, changes.dueOn);
-      if (error) { setWriteError(error); return Promise.resolve(false); }
-    }
-    const row = { id: task.id, title, expectedRevision: task.revision ?? 1 };
-    return send({ title, command: childIndex === undefined
-      ? { ...row, op: "edit", dueOn: changes.dueOn } : { ...row, op: "renameSubtask", childIndex } });
   }
 
   function deleteTask(task: SharedDuty, childIndex?: number) {
@@ -804,7 +821,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
         </div>
         <details className="shared-duty-form-calendar" onInvalidCapture={event => { event.currentTarget.open = true; }}>
           <summary>캘린더 시작일·중요도·색</summary>
-          <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null}
+          <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null} recentColors={recentColors}
             onChange={calendar => setDraft(current => ({ ...current, calendar }))} />
         </details>
         <StaffWorkflowComposer value={workflowDraft} onChange={setWorkflowDraft} title={draft.title}
@@ -856,6 +873,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
         <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "calendar"} onClick={() => changeDisplay("calendar")}>캘린더</button>
         <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "list"} onClick={() => changeDisplay("list")}>목록·완료 체크</button>
         <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "archive"} onClick={() => changeDisplay("archive")}>공유 업무 보관함</button>
+        <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "category"} onClick={() => changeDisplay("category")}>하위업무 카테고리 결정</button>
       </div>
       {manager && display !== "archive" && <div className="shared-duty-scope-controls">
         <div className="shared-duty-range" role="group" aria-label="업무 범위">
@@ -873,7 +891,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       </div>}
     </div>
     <p role="status" tabIndex={-1} ref={result} className="shared-duty-feedback">{feedback}</p>
-    {(readError || writeError && !calendarRegistration && !drawerTask) &&
+    {(readError || writeError && !calendarRegistration && !drawerTask && display !== "category") &&
       <p role="alert" className="shared-duty-error">{writeError || readError}</p>}
     {attempt && !saving && !calendarRegistration && !drawerTask &&
       <button type="button" onClick={() => void send(attempt, attempt)}>같은 요청 다시 보내기</button>}
@@ -885,8 +903,8 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     <div id={groupsId} className="shared-duty-content" aria-busy={loading}>
       {snapshot && <div hidden={display !== "calendar"}>
         <SharedDutyCalendar tasks={calendarTasks} today={today} actorId={userId} busy={blocked} onComplete={complete}
-          saving={saving} actionError={writeError} canEditTask={canEditTask} canDeleteTask={canEditTask} onEditTask={editTask} onDeleteTask={deleteTask}
-          onEditCalendar={editCalendar}
+          saving={saving} actionError={writeError} canEditTask={canEditTask} onDeleteTask={deleteTask}
+          onEditCalendar={editCalendar} recentColors={recentColors}
           categoryByDuty={categoryByDuty} categoryHistory={categoryHistory}
           workflowDutyIds={workflows} onOpenWorkflow={openTaskWorkflow}
           quickCategories={quickCategories} onOpenTask={openCalendarTask}
@@ -898,8 +916,11 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           active={active} canManage={manager} onChanged={refreshWorkflows} requestedCaseId={requestedCase}
           reloadToken={revision} onPendingChange={archivePending} onCloseCase={() => updateCaseAddress(null, true)}
           onCaseAddressChange={id => setCaseUrl(id, true)}
-          onCompleteWork={completeArchivedWork} />
+          onCompleteWork={completeArchivedWork} recurringDutyIds={recurringDutyIds} />
       </>}
+      {snapshot && display === "category" && <SharedDutyCategoryReview tasks={visibleTasks} categories={editableSections}
+        categoryByDuty={categoryByDuty} quickCategories={quickCategories} today={today} busy={blocked || proceduresLoading} error={writeError}
+        canEdit={canEditDetails} onChoose={(task, childIndex, section) => editDetails(task, { section }, childIndex)} />}
       {snapshot && display === "list" && <div className="shared-duty-groups">
         {headings.slice(0, 4).map((heading, index) => <section key={heading} className="shared-duty-group" aria-label={heading}>
           <header><h3>{heading}</h3><span aria-label={`${grouped[index].length}건`}>{grouped[index].length}</span></header>

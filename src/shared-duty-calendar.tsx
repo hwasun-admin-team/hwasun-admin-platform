@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Butt
 import type { SharedDuty, SharedDutyCalendarSettings, SharedDutyStructure } from "./shared-staff-duty-api";
 import {
   CalendarTaskContext, CalendarTaskDialog, CalendarTaskMenu,
-  type CalendarHistoryItem, type CalendarTaskAction, type CalendarTaskChanges,
+  type CalendarHistoryItem, type CalendarTaskAction,
 } from "./shared-duty-calendar-actions";
 import { calendarWeekStart } from "./staff-duty-calendar-days";
 import { dutyCalendarInterval, layoutCalendarWeek } from "./shared-duty-calendar-layout";
@@ -29,8 +29,8 @@ type Props = {
   onComplete: (task: SharedDuty, childIndex?: number) => void | Promise<boolean | void>;
   canEditTask?: (task: SharedDuty, childIndex?: number) => boolean;
   canDeleteTask?: (task: SharedDuty, childIndex?: number) => boolean;
-  onEditTask?: (task: SharedDuty, changes: CalendarTaskChanges, childIndex?: number) => Promise<boolean>;
   onEditCalendar?: (task: SharedDuty, settings: SharedDutyCalendarSettings) => Promise<boolean>;
+  recentColors?: readonly string[];
   onDeleteTask?: (task: SharedDuty, childIndex?: number) => Promise<boolean>;
   workflowDutyIds?: { has(id: string): boolean };
   onOpenWorkflow?: (id: string, mode: WorkflowIntent, childIndex?: number, opener?: HTMLButtonElement) => void;
@@ -179,8 +179,8 @@ function DutyAgendaRow({ entry, category, triggerProps, menuProps, canEdit, onEd
   </li>;
 }
 
-export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete,
-  categoryByDuty, canEditTask, canDeleteTask, onEditTask, onEditCalendar, onDeleteTask, workflowDutyIds, onOpenWorkflow, onRegisterDate, quickCategories, onOpenTask, canEditDetails, onEditDetails }: Props) {
+export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
+  categoryByDuty, canEditTask, canDeleteTask, onEditCalendar, onDeleteTask, workflowDutyIds, onOpenWorkflow, onRegisterDate, quickCategories, onOpenTask, canEditDetails, onEditDetails }: Props) {
   const [mode, setMode] = useState<Mode>("month");
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState<TaskTrigger | null>(null);
@@ -261,7 +261,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const dialogEntry = dialog && fromTrigger(dialog.trigger, tasks);
   const menuCanOpenWorkflow = menuEntry && !!onOpenWorkflow
     && (menuEntry.task.assigneeId === actorId || !!workflowDutyIds?.has(menuEntry.task.id));
-  const menuCanChange = menuEntry && (availableActions(menuEntry).edit ||
+  const menuCanChange = menuEntry && (!!onOpenTask && canEditDetails?.(menuEntry.task, menuEntry.childIndex) ||
     menuEntry.task.assigneeId === actorId && menuCanOpenWorkflow);
 
   useEffect(() => () => window.clearTimeout(hintLeave.current), []);
@@ -377,7 +377,6 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   function availableActions({ task, childIndex, done }: CalendarEntry): Record<CalendarTaskAction, boolean> {
     return {
       complete: !done && task.assigneeId === actorId,
-      edit: !done && !!onEditTask && !!canEditTask?.(task, childIndex),
       delete: !done && !!onDeleteTask && !!(canDeleteTask ?? canEditTask)?.(task, childIndex),
       settings: !!onEditCalendar && !!canEditTask?.(task),
     };
@@ -481,9 +480,6 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     if (onOpenTask) {
       setMenu(null);
       onOpenTask(menuEntry.task.id, menuEntry.childIndex, menu.button);
-    } else if (availableActions(menuEntry).edit) {
-      setDialog({ trigger: menu, action: "edit" });
-      setMenu(null);
     } else {
       openWorkflow("evidence");
     }
@@ -691,12 +687,11 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       onOpenArchive={menuCanOpenWorkflow ? () => openWorkflow("archive") : undefined} />}
     {dialog && dialogTask && <CalendarTaskDialog key={entryKey(dialog.trigger.entry) + ":" + dialog.action}
       task={dialog.trigger.entry.task} targetTitle={dialog.trigger.entry.title} child={dialog.trigger.entry.childIndex !== undefined}
-      action={dialog.action} busy={busy} saving={saving} actionError={actionError}
+      action={dialog.action} busy={busy} saving={saving} actionError={actionError} recentColors={recentColors}
       allowed={!!dialogEntry && availableActions(dialogEntry)[dialog.action]}
       stale={dialog.trigger.entry.task.revision !== dialogTask.revision}
       handlers={{
         complete: () => onComplete(dialog.trigger.entry.task, dialog.trigger.entry.childIndex),
-        edit: changes => onEditTask?.(dialog.trigger.entry.task, changes, dialog.trigger.entry.childIndex),
         delete: () => onDeleteTask?.(dialog.trigger.entry.task, dialog.trigger.entry.childIndex),
         settings: settings => onEditCalendar?.(dialog.trigger.entry.task, settings),
       }} onClose={() => {

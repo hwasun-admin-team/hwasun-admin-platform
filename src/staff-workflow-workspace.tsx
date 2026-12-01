@@ -27,6 +27,7 @@ type Props = {
   onCaseAddressChange?: (id: string) => void;
   onPendingChange?: (pending: boolean) => void;
   onCompleteWork?: (dutyId: string) => Promise<void>;
+  recurringDutyIds?: ReadonlySet<string>;
   reloadToken?: number;
 };
 type DialogMode = "evidence" | "archive";
@@ -730,7 +731,7 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, relatedCases, initial
 }
 
 export function StaffWorkflowArchive({ cases, loading, loadError, client, scope, active, canManage, onChanged,
-  requestedCaseId, onCloseCase, onCaseAddressChange, onPendingChange, onCompleteWork, reloadToken = 0 }: Props) {
+  requestedCaseId, onCloseCase, onCaseAddressChange, onPendingChange, onCompleteWork, recurringDutyIds, reloadToken = 0 }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
@@ -739,6 +740,7 @@ export function StaffWorkflowArchive({ cases, loading, loadError, client, scope,
   const [year, setYear] = useState("");
   const [category, setCategory] = useState("");
   const [assignee, setAssignee] = useState("");
+  const [recurringOnly, setRecurringOnly] = useState(false);
   const [selected, setSelected] = useState<string | null>(requestedCaseId ?? null);
   const [back, setBack] = useState<string[]>([]);
   const [detailPending, setDetailPending] = useState(false);
@@ -767,6 +769,7 @@ export function StaffWorkflowArchive({ cases, loading, loadError, client, scope,
     && (!category || entry.category === category)
     && (!year || String(entry.year) === year)
     && (!canManage || !assignee || entry.assigneeId === assignee)
+    && (!recurringOnly || recurringDutyIds?.has(entry.dutyId))
     && (!filters || [entry.title, entry.assigneeName].some(value => value.normalize("NFKC").toLocaleLowerCase("ko-KR").includes(filters))));
 
   function openSource(id: string) {
@@ -833,6 +836,8 @@ export function StaffWorkflowArchive({ cases, loading, loadError, client, scope,
               <option value="">모든 담당자</option>
               {assignees.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
             </select></label>}
+            {recurringDutyIds && <button type="button" className="workflow-recurring-filter" aria-pressed={recurringOnly}
+              onClick={() => setRecurringOnly(value => !value)}>반복 업무만</button>}
           </div>
           {loadError ? <div className="workflow-controls"><p role="alert" className="workflow-error">{loadError}</p>
             <button type="button" disabled={loading} onClick={onChanged}>다시 조회</button></div> :

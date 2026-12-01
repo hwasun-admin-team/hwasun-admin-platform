@@ -30,6 +30,7 @@ export type SharedDutyCalendarSettings = {
   startOn: string | null;
   importance: "normal" | "high" | "low";
   color: string | null;
+  defaultColor?: string;
   recurring: boolean;
 };
 
@@ -145,11 +146,12 @@ function parseHistoryValues(input: unknown): DutyDetailsHistoryValues {
 }
 
 function parseCalendar(input: unknown, dueOn: string | null): SharedDutyCalendarSettings {
-  const { startOn, importance, color, recurring } = row(input);
+  const { startOn, importance, color, recurring, defaultColor } = row(input);
   if ((startOn !== null && !opsDate(startOn)) || (startOn && dueOn && startOn > dueOn) ||
       (importance !== "normal" && importance !== "high" && importance !== "low") ||
-      (color !== null && !validSharedDutyColor(color)) || typeof recurring !== "boolean") return malformed();
-  return { startOn, importance, color, recurring };
+      (color !== null && !validSharedDutyColor(color)) || (defaultColor !== undefined && !validSharedDutyColor(defaultColor)) ||
+      typeof recurring !== "boolean") return malformed();
+  return { startOn, importance, color, recurring, ...(defaultColor === undefined ? {} : { defaultColor }) };
 }
 
 function parseTask(input: unknown): SharedDuty {

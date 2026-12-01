@@ -48,6 +48,7 @@ beforeAll(async () => {
     "20261130054018_staff_workflow_cases", "20261130070817_staff_duty_calendar_edits", "20261130070955_staff_workflow_procedures",
     "20261130072821_staff_duty_checklist_actions", "20261130073013_staff_workflow_attach",
     "20261130074602_staff_duty_calendar_settings", "20261201060634_staff_duty_details",
+    "20261201063408_staff_duty_calendar_default_color",
   ]) {
     await db.exec(readFileSync("supabase/migrations/" + migration + ".sql", "utf8"));
   }
@@ -153,4 +154,15 @@ it("keeps a legacy unstructured task's inferred category and title limit when re
   await send(owner, {...edit, title: "최종 확인"});
   expect(await task(owner, id)).toMatchObject({id, revision: 2, title: "최종 확인",
     structure: {section: "행사·홍보", workType: null, checklist: []}});
+});
+
+it("preserves the saved default color when older clients update the calendar", async () => {
+  const {id} = await create();
+  const calendar = {startOn: null, importance: "normal", recurring: false, color: "#876543"};
+  const update = {op: "setCalendar", id, expectedRevision: 1};
+  await send(owner, {...update, calendar: {...calendar, defaultColor: "#123abc"}});
+  expect(await send(owner, {...update, expectedRevision: 2, calendar})).toEqual({id, revision: 2});
+  await send(owner, {...update, expectedRevision: 2, calendar: {...calendar, color: null, recurring: true}});
+  expect(await task(owner, id)).toMatchObject({revision: 3,
+    calendar: {...calendar, color: null, recurring: true, defaultColor: "#123ABC"}});
 });

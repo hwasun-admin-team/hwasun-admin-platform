@@ -4,11 +4,10 @@ import { defaultSharedDutyCalendar, validSharedDutyColor, type SharedDuty, type 
 import { remainingKoreanBusinessDays } from "./shared-duty-business-days";
 import { SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 
-export type CalendarTaskAction = "complete" | "edit" | "delete" | "settings";
-export type CalendarTaskChanges = { title: string; dueOn: string | null };
+export type CalendarTaskAction = "complete" | "delete" | "settings";
 export type CalendarHistoryItem = { id: string; title: string; completedOn: string; completedAt: string };
-const dialogTitles = { complete: "업무 완료", edit: "업무 수정", delete: "이 업무를 삭제하시겠습니까?", settings: "업무 색·표시 설정" } as const;
-const submitLabels = { complete: "완료 저장", edit: "수정 저장", delete: "O 삭제", settings: "표시 설정 저장" } as const;
+const dialogTitles = { complete: "업무 완료", delete: "이 업무를 삭제하시겠습니까?", settings: "업무 색·표시 설정" } as const;
+const submitLabels = { complete: "완료 저장", delete: "O 삭제", settings: "표시 설정 저장" } as const;
 
 function placePanel(panel: HTMLDivElement, anchor: HTMLButtonElement) {
   const trigger = anchor.getBoundingClientRect();
@@ -169,12 +168,11 @@ export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, o
 
 type ActionHandlers = {
   complete: () => Promise<boolean | void> | void;
-  edit: (changes: CalendarTaskChanges) => Promise<boolean> | undefined;
   delete: () => Promise<boolean> | undefined;
   settings?: (value: SharedDutyCalendarSettings) => Promise<boolean> | undefined;
 };
 
-export function CalendarTaskDialog({ task, targetTitle, child, action, busy, saving: parentSaving, actionError, allowed, stale, handlers, onClose }: {
+export function CalendarTaskDialog({ task, targetTitle, child, action, busy, saving: parentSaving, actionError, allowed, stale, handlers, onClose, recentColors }: {
   task: SharedDuty;
   targetTitle: string;
   child: boolean;
@@ -186,29 +184,26 @@ export function CalendarTaskDialog({ task, targetTitle, child, action, busy, sav
   stale: boolean;
   handlers: ActionHandlers;
   onClose: () => void;
+  recentColors?: readonly string[];
 }) {
   const headingId = useId();
   const detailsId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const savingNow = useRef(false);
   const [saving, setSaving] = useState(false);
-  const [title, setTitle] = useState(targetTitle);
-  const [dueOn, setDueOn] = useState(task.dueOn ?? "");
   const original = task.calendar ?? defaultSharedDutyCalendar;
   const [calendar, setCalendar] = useState<SharedDutyCalendarSettings>(original);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const trimmedTitle = title.trim();
   const locked = busy || saving;
   const canDismiss = !parentSaving && !saving;
-  const unchanged = trimmedTitle === targetTitle && (child || (dueOn || null) === task.dueOn);
   const settingsChanged = calendar.startOn !== original.startOn || calendar.recurring !== original.recurring
-    || calendar.importance !== original.importance || calendar.color?.toLowerCase() !== original.color?.toLowerCase();
+    || calendar.importance !== original.importance || calendar.color?.toLowerCase() !== original.color?.toLowerCase()
+    || calendar.defaultColor?.toLowerCase() !== original.defaultColor?.toLowerCase();
   const settingsValid = (!calendar.color || validSharedDutyColor(calendar.color))
+    && (calendar.defaultColor == null || validSharedDutyColor(calendar.defaultColor))
     && (!calendar.startOn || !task.dueOn || calendar.startOn <= task.dueOn);
-  const canSubmit = allowed && !stale && !locked && (action !== "edit" || !!trimmedTitle && !unchanged)
-    && (action !== "settings" || !!handlers.settings && settingsChanged && settingsValid);
-  const titleLimit = child || task.structure ? 1000 : 200;
+  const canSubmit = allowed && !stale && !locked && (action !== "settings" || !!handlers.settings && settingsChanged && settingsValid);
 
   useLayoutEffect(() => {
     const node = dialog.current;
@@ -228,7 +223,6 @@ export function CalendarTaskDialog({ task, targetTitle, child, action, busy, sav
     setError("");
     try {
       const result = action === "complete" ? await handlers.complete()
-        : action === "edit" ? await handlers.edit({ title: trimmedTitle, dueOn: child ? task.dueOn : dueOn || null })
         : action === "settings" ? await handlers.settings?.(calendar) : await handlers.delete();
       if (result === false) setError("저장 결과를 확인해 주세요. 내용을 확인한 뒤 다시 시도할 수 있습니다.");
       else onClose();
@@ -257,14 +251,9 @@ export function CalendarTaskDialog({ task, targetTitle, child, action, busy, sav
       {action === "complete" && <p>이 업무의 완료 기록을 저장할까요?</p>}
       {action === "settings" && <>
         {child && <p>상위 업무와 하위업무가 같은 표시 설정을 사용합니다.</p>}
-        <SharedDutyCalendarFields value={calendar} onChange={setCalendar} dueOn={task.dueOn} disabled={locked || !allowed || stale} />
+        <SharedDutyCalendarFields value={calendar} onChange={setCalendar} dutyId={task.id} recentColors={recentColors}
+          dueOn={task.dueOn} disabled={locked || !allowed || stale} />
       </>}
-      {action === "edit" && <label>{child ? "하위업무명" : "업무명"}
-        <textarea data-task-dialog-initial rows={2} required maxLength={titleLimit} value={title} disabled={locked || !allowed}
-          onChange={event => setTitle(event.currentTarget.value)} />
-      </label>}
-      {action === "edit" && !child && <label>마감일<input type="date" value={dueOn} min="1900-01-01" max="2200-12-31"
-        disabled={locked || !allowed} onChange={event => setDueOn(event.currentTarget.value)} /></label>}
       {!allowed && <p className="shared-calendar-dialog-error" role="alert">현재 이 업무를 변경할 수 없습니다.</p>}
       {(submitted && (actionError || error) || stale) && <p className="shared-calendar-dialog-error" role="alert">
         {submitted && (actionError || error) || "업무가 변경됐습니다. 팝업을 닫고 최신 내용을 다시 확인해 주세요."}

@@ -1,5 +1,6 @@
 import type { SharedDuty } from "./shared-staff-duty-api";
 import { dutyDateAdd } from "./staff-duty-progress";
+import { resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
 
 type Importance = "normal" | "high" | "low";
 export type CalendarInterval = {
@@ -27,7 +28,7 @@ const rank = { high: 0, normal: 1, low: 2 } as const;
 const msPerDay = 86_400_000;
 const columnMask = (first: number, last: number) => ((1 << (last - first + 1)) - 1) << first;
 
-export function dutyCalendarInterval(task: Pick<SharedDuty, "dueOn" | "calendar"> & Partial<Pick<SharedDuty, "visibility">>): CalendarInterval | null {
+export function dutyCalendarInterval(task: Pick<SharedDuty, "dueOn" | "calendar"> & Partial<Pick<SharedDuty, "id" | "visibility">>): CalendarInterval | null {
   const dueOn = task.dueOn;
   const startOn = task.calendar?.startOn;
   const from = startOn && (!dueOn || startOn <= dueOn) ? startOn : dueOn;
@@ -38,7 +39,7 @@ export function dutyCalendarInterval(task: Pick<SharedDuty, "dueOn" | "calendar"
   const shared = task.visibility === "team";
   const dot = !shared && (importance === "low" || importance === "normal" && singleRecurring);
   return {
-    from, through, dueOn, importance, color: task.calendar?.color ?? null, shared,
+    from, through, dueOn, importance, color: resolveDutyCalendarColor(task.calendar, task.id), shared,
     shape: dot ? "dot" : "bar",
   };
 }
