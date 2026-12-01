@@ -16,11 +16,6 @@ create table portal_private.library_number_slots (
 create index library_vacant_numbers on portal_private.library_number_slots(project_id,base_number,suffix)
   where book_id is null;
 
-insert into portal_private.library_number_slots(project_id,base_number,suffix,book_id)
-  select project_id,coalesce(copy_base_serial,serial),coalesce(copy_index,0),
-         case when deleted_at is null then id end
-    from portal_private.library_books;
-
 alter table portal_private.library_number_slots enable row level security;
 revoke all on portal_private.library_number_slots from public,anon,authenticated,service_role;
 grant select,insert,update(book_id) on portal_private.library_number_slots to portal_foundation_executor;
@@ -357,6 +352,14 @@ begin
   execute definition;
 end;
 $reference$;
+
+-- Existing copies queue deferred FK checks until commit. Finish all table DDL
+-- before this backfill, using the executor's policies for both tables.
+set local role portal_foundation_executor;
+insert into portal_private.library_number_slots(project_id,base_number,suffix,book_id)
+  select project_id,coalesce(copy_base_serial,serial),coalesce(copy_index,0),
+         case when deleted_at is null then id end
+    from portal_private.library_books;
 
 reset role;
 revoke create on schema portal_private from portal_foundation_executor,portal_library_reference_reader;

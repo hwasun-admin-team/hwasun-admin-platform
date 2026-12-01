@@ -7,6 +7,7 @@ let db: PGlite;
 const source = randomUUID(), sandbox = randomUUID(), unrelated = randomUUID();
 const tester = randomUUID(), peer = randomUUID(), owner = randomUUID();
 const borrower = randomUUID(), practiceBook = randomUUID(), unrelatedBook = randomUUID();
+const previousCatalog = randomUUID(), previousOriginal = randomUUID(), previousCopy = randomUUID();
 
 beforeAll(async () => {
   db = new PGlite();
@@ -55,6 +56,12 @@ beforeAll(async () => {
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
+      if (file.endsWith("_library_number_slots.sql")) {
+        await db.query("insert into public.portal_projects(id,name) values ($1,'Existing catalog')", [previousCatalog]);
+        await db.query(`insert into portal_private.library_books(project_id,id,serial,title,copy_base_serial,copy_index,deleted_at)
+          values ($1,$2,1,'Existing original',null,null,null),($1,$3,2,'Existing copy',1,1,null),
+                 ($1,gen_random_uuid(),3,'Withdrawn book',null,null,now())`, [previousCatalog,previousOriginal,previousCopy]);
+      }
       try { await db.exec(readFileSync(`${directory}/${file}`, "utf8")); }
       catch (error) { throw new Error(`Test database migration failed: ${file}`, { cause: error }); }
     }
@@ -85,6 +92,14 @@ beforeAll(async () => {
 }, 45000);
 
 afterAll(async () => db?.close());
+
+it("backfills existing printed numbers and vacancies within the migration transaction", async () => {
+  const { rows } = await db.query(`select book_number, book_id from portal_private.library_number_slots
+    where project_id=$1 order by base_number,suffix`, [previousCatalog]);
+  expect(rows).toEqual([
+    {book_number:"1",book_id:previousOriginal}, {book_number:"1-1",book_id:previousCopy}, {book_number:"3",book_id:null},
+  ]);
+});
 
 async function asActor<T>(id: string, query: string, args: unknown[]) {
   return db.transaction(async tx => {
