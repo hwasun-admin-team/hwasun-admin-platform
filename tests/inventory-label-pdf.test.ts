@@ -136,7 +136,7 @@ describe("physical inventory label PDFs", () => {
       expect(text).toContain("도서QR라벨양식미리보기");
       expect(text).toContain("예시");
       expect(text).toContain("비가그친뒤의우체국");
-      expect(text).toContain("등록번호0504");
+      expect(text).toContain("도서번호0504");
       expect(text).toContain("지은이서다은출판사온기문고");
       expect(text.match(/301국내소설/gu)).toHaveLength(2);
       expect(text.match(/스테디/gu)).toHaveLength(6);
@@ -177,7 +177,7 @@ describe("physical inventory label PDFs", () => {
           expect(scanned).toBe(group[index].payload);
           expect(parseLibraryQR(scanned, libraryProject)).toBe(ids[(page-1)*10+index]);
           expect(() => parseLibraryQR(scanned, token)).toThrow("현재 프로젝트");
-          expect(text).toContain(`등록번호${String(group[index].serial).padStart(4,"0")}`);
+          expect(text).toContain(`도서번호${String(group[index].serial).padStart(4,"0")}`);
         }
       }
       expect(() => parseLibraryQR(encodeInventoryItemQR(projectId,itemId),projectId)).toThrow("도서 QR");

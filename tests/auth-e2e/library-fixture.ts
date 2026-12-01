@@ -14,6 +14,11 @@ export const bookQR = (id: string, project: string = ids.project) => `hwasun:lib
 type CatalogQuery = { search: string; status: LibraryStatus; sort: LibrarySort; needsInfo: boolean; offset: number; limit: number };
 type ReferenceQuery = ({ kind: "list" } & CatalogQuery) | { kind: "book"; id: string };
 
+const seoulDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
+function addWeek(date: Date) {
+  return new Date(date.getTime() + 7 * 86400000);
+}
+
 function catalogPage(books: LibraryBook[], q: CatalogQuery): LibraryList {
   const counts = {
     all: books.length, unverified: books.filter(b => !b.verified).length, available: books.filter(b => b.verified && !b.loaned).length,
@@ -203,9 +208,21 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       expect(book.verified && !book.loaned).toBe(true);
       const holder = cmd.recipientToken === recipientToken ? roster[0] : roster.find(person => person.id === cmd.borrowerId);
       if (!holder) return deny(route);
+      const manual = cmd.bookSelection !== "qr" || !cmd.recipientToken;
+      if (manual) expect(cmd.approverName?.trim()).toBeTruthy();
+      else expect(cmd.approverName).toBeUndefined();
+      const now = new Date();
       book.loaned = true;
-      history.set(book.id, [{ id: randomUUID(), loanedAt: new Date().toISOString(), returnedAt: null, borrowerName: holder.name,
-        bookSelection: cmd.bookSelection ?? null }, ...(history.get(book.id) ?? [])]);
+      history.set(book.id, [{ id: randomUUID(), loanedAt: now.toISOString(), returnedAt: null, borrowerName: holder.name,
+        bookSelection: cmd.bookSelection ?? null, rentalKind: manual ? "manual" : "qr", approverName: cmd.approverName ?? null,
+        dueDate: seoulDay.format(addWeek(now)), extendedAt: null }, ...(history.get(book.id) ?? [])]);
+    } else if (cmd.op === "renew") {
+      const loan = history.get(book.id)?.find(row => row.id === cmd.loanId);
+      expect(loan).toMatchObject({ returnedAt: null, extendedAt: null });
+      expect(loan?.dueDate).toBeTruthy();
+      loan!.dueDate = addWeek(new Date(loan!.dueDate!)).toISOString().slice(0, 10);
+      loan!.extendedAt = new Date().toISOString();
+      loan!.extendedByName = "가상 처리자";
     } else {
       expect(cmd.op).toBe("return");
       expect(book.loaned).toBe(true);

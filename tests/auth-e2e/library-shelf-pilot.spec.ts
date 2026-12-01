@@ -13,7 +13,7 @@ test("mobile shelf report records each copy location and exports the saved check
   }));
   const startedAt = "2026-11-27T08:00:00Z";
   let session: { id: string; startedAt: string; closedAt: string | null } | null = null;
-  await page.route("**/rpc/portal_library_shelf_audit_v1", async route => {
+  await page.route("**/rpc/portal_library_shelf_audit_v2", async route => {
     const data = route.request().postDataJSON();
     expect(data.p_project_id).toBe(accessFixtureIds.project);
     expect(data.p_expected_actor_id).toBe(accessFixtureIds.operator);
@@ -39,7 +39,7 @@ test("mobile shelf report records each copy location and exports the saved check
   const qr = page.getByRole("textbox", { name: "도서 QR", exact: true });
   await qr.fill(bookQR(items[1].id));
   await qr.press("Enter");
-  await expect(page.getByRole("status")).toHaveText("소장번호 2 · 위치 불일치");
+  await expect(page.getByRole("status")).toHaveText("도서 번호 2 · 위치 불일치");
   await expect(page.getByRole("button", { name: "미확인 1권" })).toBeVisible();
   await page.reload();
   await shelfTab.click();
@@ -69,11 +69,11 @@ test("a closed shelf check exports only copies still requiring review", async ({
   const common = { expected: "서가 A", observed: null, observedAt: null, loaned: false };
   const copies = [
     { ...common, id: copyIds[0], serial: 1, title: "확인 완료 예시", observed: "서가 A", observedAt: time, status: "confirmed" },
-    { ...common, id: copyIds[1], serial: 2, title: "대출 중 확인 대기 예시", status: "unverified", loaned: true },
+    { ...common, id: copyIds[1], serial: 2, title: "대여 중 확인 대기 예시", status: "unverified", loaned: true },
     { ...common, id: "76000000-0000-4000-8000-000000000003", serial: 3, title: "위치 다른 예시", observed: "서가 B", observedAt: time, status: "mismatch" },
   ];
   let details = 0;
-  await page.route("**/rpc/portal_library_shelf_audit_v1", route => {
+  await page.route("**/rpc/portal_library_shelf_audit_v2", route => {
     const data = route.request().postDataJSON();
     expect(data.p_project_id).toBe(accessFixtureIds.project);
     if (data.p_action === "list") return route.fulfill({ json: { sessions: [session] } });
@@ -88,13 +88,13 @@ test("a closed shelf check exports only copies still requiring review", async ({
   await page.getByRole("combobox", { name: "저장된 점검" }).selectOption(id);
   await page.getByRole("button", { name: "재확인 2권" }).click();
   await expect(page.locator(".lb-audit-copies li")).toHaveCount(2);
-  await expect(page.getByText("미확인 1권 중 조사 시작 시 대출 중 1권")).toBeVisible();
+  await expect(page.getByText("미확인 1권 중 조사 시작 시 대여 중 1권")).toBeVisible();
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "재확인 목록 CSV" }).click();
   const csvFile = await pending;
   expect(csvFile.suggestedFilename()).toBe("도서-서가점검-재확인.csv");
   const csv = await readFile((await csvFile.path())!, "utf-8");
-  expect(csv).toContain("대출 중 확인 대기 예시");
+  expect(csv).toContain("대여 중 확인 대기 예시");
   expect(csv).toContain("위치 다른 예시");
   expect(csv).not.toContain("확인 완료 예시");
   expect(details).toBe(2);

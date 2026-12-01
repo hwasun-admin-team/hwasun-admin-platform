@@ -249,7 +249,7 @@ test("assignee saves mid-step evidence and distinguishes completed work from fin
   await expect(finish.getByText("업무 수행", { exact: true }).locator("..").locator("dd")).toContainText("완료");
   await expect(finish.getByText("증빙 정리", { exact: true }).locator("..").locator("dd")).toHaveText("정리 중");
   await expect(finalize).toBeDisabled();
-  await screen.getByLabel("확정 결과 파일").setInputFiles(finalFile);
+  await screen.getByLabel("확정 결과 파일", { exact: true }).setInputFiles(finalFile);
   await screen.getByRole("button", { name: "확정 결과 저장" }).click();
   await expect(screen.getByRole("region", { name: "확정 결과", exact: true }).getByText(finalFile.name)).toBeVisible();
   await expect(finalize).toBeEnabled();
@@ -289,7 +289,8 @@ test("a stale step retains its draft until the assignee opens the newer record",
   const row = seedCase(false);
   row.dueOn = seoulToday();
   const { commands } = await scenario(page, "staff", [row]);
-  await page.getByRole("region", { name: "업무 캘린더" }).getByRole("button", { name: "업무 보관함 · " + row.title, exact: true }).click();
+  await page.getByRole("button", { name: "목록·완료 체크", exact: true }).click();
+  await page.getByRole("region", { name: "오늘", exact: true }).getByRole("button", { name: "업무 보관함 · " + row.title, exact: true }).click();
   await expect(page).toHaveURL(url => url.searchParams.get("dutyCase") === row.id);
   const step = detail(page).locator('[data-workflow-step="prior-custom"]');
   await step.getByRole("button", { name: "단계 기록" }).click();

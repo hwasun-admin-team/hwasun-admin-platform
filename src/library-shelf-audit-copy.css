@@ -1,0 +1,6 @@
+.lb-audit-copy-dialog .lb-detail h3 { min-width: 0; }
+.lb-audit-copy-scan { display: grid; gap: 8px; margin-top: 12px; }
+.lb-audit-copy-scan p { margin: 0; }
+.lb-audit-copy-note { margin-top: 12px; padding: 10px; border: 1px solid var(--lb-line); border-radius: 8px; background: var(--lb-parchment); }
+.lb-audit-copy-note p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lb-audit-copy-dialog > .lb-error { margin-top: 12px; }
