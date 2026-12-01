@@ -219,14 +219,9 @@ function CaseHistory({ details }: { details: WorkflowDetails }) {
 
 type EvidenceSources = Parameters<typeof calendarStageEvidence>[2];
 
-function CalendarStageSuggestions({ current, step, cases, api, fileApi }: {
-  current: WorkflowCaseSummary;
-  step: CaseStep;
-  cases: readonly WorkflowCaseSummary[];
-  api: WorkflowApi;
-  fileApi: FilesApi;
-}) {
-  const ids = calendarEvidenceCases(current, cases).slice(0, 5).map(entry => entry.id).join(",");
+function useCalendarEvidenceExamples(current: WorkflowCaseSummary | undefined, cases: readonly WorkflowCaseSummary[],
+  api: WorkflowApi, fileApi: FilesApi): EvidenceSources {
+  const ids = current ? calendarEvidenceCases(current, cases).slice(0, 5).map(entry => entry.id).join(",") : "";
   const [loaded, setLoaded] = useState<{ ids: string; api: WorkflowApi; sources: EvidenceSources }>();
 
   useEffect(() => {
@@ -241,8 +236,15 @@ function CalendarStageSuggestions({ current, step, cases, api, fileApi }: {
     return () => { active = false; };
   }, [api, fileApi, ids]);
 
-  if (loaded?.ids !== ids || loaded.api !== api) return null;
-  const suggestions = calendarStageEvidence(current, step, loaded.sources);
+  return loaded?.ids === ids && loaded.api === api ? loaded.sources : [];
+}
+
+function CalendarStageSuggestions({ current, step, sources }: {
+  current: WorkflowCaseSummary;
+  step: CaseStep;
+  sources: EvidenceSources;
+}) {
+  const suggestions = calendarStageEvidence(current, step, sources);
   return suggestions.length ? <aside className="workflow-calendar-suggestions" aria-label="등록 참고 자료">
     <strong>같은 단계의 등록 참고</strong>
     <ul>{suggestions.map(({ label, caseCount }) => <li key={label}>{label} · 완료 사례 {caseCount}건</li>)}</ul>
@@ -287,21 +289,12 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
   const [fileDraft, setFileDraft] = useState<{ intent: string; file: File } | null>(null);
   const [resetFile, setResetFile] = useState(0);
   const [selectedStep, setSelectedStep] = useState("");
+  const [uploaderStep, setUploaderStep] = useState<string | null>(null);
   const inFlight = useRef(false);
   const mounted = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const timeline = useRef<HTMLOListElement>(null);
   const noteId = useId();
-
-  useLayoutEffect(() => {
-    const list = timeline.current;
-    const button = list?.querySelector('button[aria-pressed="true"]');
-    if (!list || !button) return;
-    const outer = list.getBoundingClientRect();
-    const inner = button.getBoundingClientRect();
-    if (inner.bottom > outer.bottom) list.scrollTop += inner.bottom - outer.bottom + 4;
-    else if (inner.top < outer.top) list.scrollTop -= outer.top - inner.top + 4;
-  }, [selectedStep]);
+  const uploaderId = useId();
 
   useEffect(() => {
     mounted.current = true;
@@ -316,7 +309,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     void api.get(id).then(result => {
       if (!current) return;
       setDetails(result);
-      if (dialogMode === "evidence") {
+      if (dialogMode === "evidence" && !calendarDrawer) {
         const steps = result.case.steps;
         const preferred = initialStepTitle?.trim().normalize("NFKC");
         const matches = preferred ? steps.filter(step => step.title.trim().normalize("NFKC") === preferred) : [];
@@ -332,7 +325,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
       }
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [api, id, reload, reloadToken, dialogMode, initialStepTitle]);
+  }, [api, id, reload, reloadToken, dialogMode, initialStepTitle, calendarDrawer]);
 
   useEffect(() => {
     let current = true;
@@ -457,17 +450,29 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
 
   const evidence = dialogMode === "evidence";
   const evidenceStep = snapshot?.steps.find(step => step.key === selectedStep);
-  const shownSteps = evidence ? (evidenceStep ? [evidenceStep] : []) : snapshot?.steps ?? [];
+  const shownSteps = evidence && !calendarDrawer ? (evidenceStep ? [evidenceStep] : []) : snapshot?.steps ?? [];
+  const nextCalendarStep = calendarDrawer && open ? (
+    shownSteps.find(step => step.status === "active" || step.status === "waiting") ??
+    shownSteps.find(step => step.status === "pending")
+  ) : undefined;
+  const initialCalendarStep = calendarDrawer && initialStepTitle?.trim().normalize("NFKC");
+  const evidenceExamples = useCalendarEvidenceExamples(calendarDrawer && edit && shownSteps.length ? snapshot : undefined, cases, api, fileApi);
+  const timelineTitle = evidence && !calendarDrawer ? "단계별 진행 자료" : "진행 타임라인";
 
   function fileUploader(kind: FileKind, stepKey: string | null, label: string, action: string) {
     const intent = kind + ":" + (stepKey ?? "");
     const chosen = fileDraft?.intent === intent ? fileDraft.file : null;
-    return <FileUpload label={label} action={action} locked={locked || !!fileDraft && !chosen}
+    return <FileUpload label={label} action={action} locked={locked || !!fileDraft && !chosen || calendarDrawer && !!editing}
       selected={chosen?.name ?? null} resetKey={resetFile} onChange={file => setFileDraft(file ? { intent, file } : null)}
       onCancel={() => { setFileDraft(null); setResetFile(value => value + 1); }}
       onUpload={() => {
         if (chosen) void send({ kind: "upload", file: chosen, fileKind: kind, stepKey, requestId: crypto.randomUUID() });
       }} />;
+  }
+
+  function startStepEditor(step: CaseStep, revision: number, approve: boolean) {
+    if (calendarDrawer) setUploaderStep(null);
+    setEditing({ key: step.key, approve, revision });
   }
 
   return <section className={calendarDrawer ? "workflow-case workflow-calendar-case" : "workflow-case"}
@@ -503,19 +508,10 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     {!!snapshot && !!details && <>
       {!evidence && <CaseComparison entry={snapshot} previous={previous} locked={locked || keepsDraft} onOpen={onOpen} />}
       <div className={"workflow-detail-grid" + (evidence ? " workflow-evidence-grid" : "")}>
-        <section className="workflow-panel" aria-label={calendarDrawer ? "진행 단계" : evidence ? "단계별 진행 자료" : "진행 타임라인"}>
-          <div className="workflow-panel-heading"><h3>{calendarDrawer ? "진행 단계" : evidence ? "단계별 진행 자료" : "진행 타임라인"}</h3>
+        <section className="workflow-panel" aria-label={timelineTitle}>
+          <div className="workflow-panel-heading"><h3>{timelineTitle}</h3>
             <span>완료 {snapshot.steps.filter(step => step.status === "done").length}/{snapshot.steps.length}단계</span></div>
           {evidence && <>
-            {calendarDrawer && snapshot.steps.length > 0 && <ol ref={timeline} className="workflow-calendar-steps" aria-label="자료를 연결할 단계">
-              {snapshot.steps.map((step, index) => <li key={step.key}>
-                <button type="button" aria-pressed={evidenceStep?.key === step.key} disabled={locked || keepsDraft}
-                  onClick={() => setSelectedStep(step.key)}>
-                  <span aria-hidden="true">{index + 1}</span><span>{step.title}</span>
-                  <span className="workflow-step-status" data-status={step.status}>{workflowStatusLabels[step.status]}</span>
-                </button>
-              </li>)}
-            </ol>}
             {!calendarDrawer && snapshot.steps.length > 0 && <label>자료를 연결할 단계
               <select aria-label="자료를 연결할 단계" value={evidenceStep?.key ?? ""} disabled={locked || keepsDraft}
                 onChange={event => setSelectedStep(event.currentTarget.value)}>
@@ -532,9 +528,9 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
               {edit && fileUploader("material", null, "업무 공통 자료 파일", "진행 자료 저장")}
             </div>}
           </>}
-          {calendarDrawer && evidenceStep && <CalendarStageSuggestions
-            current={snapshot} step={evidenceStep} cases={cases} api={api} fileApi={fileApi} />}
-          <ol className={"workflow-timeline" + (evidence ? " workflow-evidence-selected" : "")}>{shownSteps.map(step => <li key={step.key} data-workflow-step={step.key}>
+          <ol className={"workflow-timeline" + (evidence && !calendarDrawer ? " workflow-evidence-selected" : "")}>{shownSteps.map(step => <li
+            key={step.key} data-workflow-step={step.key} aria-current={step.key === nextCalendarStep?.key ? "step" : undefined}
+            data-drawer-linked-step={!!initialCalendarStep && step.title.trim().normalize("NFKC") === initialCalendarStep || undefined}>
             <section className="workflow-timeline-card">
               <div className="workflow-step-heading">
                 <h4>{step.title}</h4>
@@ -542,7 +538,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
                   <span className="workflow-step-status" data-status={step.status}>{workflowStatusLabels[step.status]}</span>
                 </div>
               </div>
-            {step.hint && <p className="workflow-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
+              {step.hint && <p className="workflow-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
               {step.note && <p className="workflow-step-note">{step.note}</p>}
               {step.status === "waiting" && <p className="workflow-subtle">재확인일 {step.followUpOn ?? "미정"}</p>}
               <CaseFiles files={files.filter(file => file.kind === "material" && file.stepKey === step.key)} busy={busy} download={file => void download(file)} />
@@ -554,15 +550,26 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
                   : { op: "step", id, expectedRevision: editing.revision, stepKey: step.key, status, note, followUpOn })} /> :
                 (edit || review && step.requirement === "required" && step.status !== "done" && step.status !== "skipped") &&
                 <div className="workflow-controls">
-                  {edit && <button type="button" disabled={locked || !!editing}
-                    onClick={() => setEditing({ key: step.key, approve: false, revision: snapshot.revision })}>단계 기록</button>}
+                  {edit && <button type="button" disabled={locked || !!editing || calendarDrawer && !!fileDraft}
+                    onClick={() => startStepEditor(step, snapshot.revision, false)}>단계 기록</button>}
                   {review && step.requirement === "required" && step.status !== "done" && step.status !== "skipped" &&
-                    <button type="button" disabled={locked || !!editing}
-                      onClick={() => setEditing({ key: step.key, approve: true, revision: snapshot.revision })}>예외 승인</button>}
+                    <button type="button" disabled={locked || !!editing || calendarDrawer && !!fileDraft}
+                      onClick={() => startStepEditor(step, snapshot.revision, true)}>예외 승인</button>}
+                  {edit && calendarDrawer && <button type="button"
+                    aria-label={step.title + (uploaderStep === step.key ? " 자료 입력 닫기" : " 자료 추가")}
+                    aria-expanded={uploaderStep === step.key} aria-controls={uploaderStep === step.key ? uploaderId : undefined}
+                    disabled={locked || keepsDraft} onClick={() => setUploaderStep(current => current === step.key ? null : step.key)}>
+                    {uploaderStep === step.key ? "자료 입력 닫기" : "자료 추가"}
+                  </button>}
                 </div>}
-              {evidence && !filesLoading && !filesError && !files.some(file => file.kind === "material" && file.stepKey === step.key) &&
+              {evidence && (!calendarDrawer || uploaderStep === step.key) && !filesLoading && !filesError &&
+                !files.some(file => file.kind === "material" && file.stepKey === step.key) &&
                 <p className="workflow-subtle">이 단계에 저장된 자료가 없습니다.</p>}
-              {edit && evidence && fileUploader("material", step.key, step.title + " 진행 자료 파일", "진행 자료 저장")}
+              {edit && calendarDrawer && uploaderStep === step.key && <div id={uploaderId} className="workflow-calendar-uploader">
+                <CalendarStageSuggestions current={snapshot} step={step} sources={evidenceExamples} />
+                {fileUploader("material", step.key, step.title + " 진행 자료 파일", "진행 자료 저장")}
+              </div>}
+              {edit && evidence && !calendarDrawer && fileUploader("material", step.key, step.title + " 진행 자료 파일", "진행 자료 저장")}
               {edit && !evidence && <details className="workflow-add-file">
                 <summary>진행 자료 추가</summary>
                 {fileUploader("material", step.key, "진행 자료 파일", "진행 자료 저장")}

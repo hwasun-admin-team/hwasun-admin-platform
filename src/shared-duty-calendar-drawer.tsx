@@ -110,12 +110,15 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, blocked, s
         <div><dt>마감일</dt><dd>{task.dueOn ? <time dateTime={task.dueOn}>{fullDate.format(new Date(task.dueOn))}</time> : "미정"}</dd></div>
       </dl>
       {!action && (canEdit || canComplete || onOpenArchive) && <div className="shared-duty-drawer-actions" ref={actions}>
-        {canEdit && <button type="button" data-drawer-action="edit" disabled={blocked || workflowBusy} onClick={() => start("edit")}>업무 수정</button>}
-        {canComplete && <button className="shared-duty-primary" type="button" data-drawer-action="complete" disabled={blocked || workflowBusy}
-          onClick={() => start("complete")}>업무 완료</button>}
+        {canEdit && <button type="button" data-drawer-action="edit" disabled={blocked || workflowBusy}
+          onClick={() => start("edit")}>기본 정보 변경</button>}
         {onOpenArchive && <button type="button" disabled={blocked || workflowBusy} onClick={onOpenArchive}>업무 보관함</button>}
-        {canEdit && <button type="button" className="shared-duty-drawer-danger" data-drawer-action="delete" disabled={blocked || workflowBusy}
-          onClick={() => start("delete")}>삭제</button>}
+        {(canComplete || canEdit) && <div className="shared-duty-drawer-end-actions">
+          {canComplete && <button className="shared-duty-drawer-complete" type="button" data-drawer-action="complete"
+            disabled={blocked || workflowBusy} onClick={() => start("complete")}>완료</button>}
+          {canEdit && <button type="button" className="shared-duty-drawer-danger" data-drawer-action="delete"
+            disabled={blocked || workflowBusy} onClick={() => start("delete")}>삭제</button>}
+        </div>}
       </div>}
       {action && <form ref={form} className="shared-duty-drawer-form" onSubmit={event => void save(event)}>
         {action === "edit" ? <>

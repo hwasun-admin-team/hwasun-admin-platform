@@ -571,7 +571,7 @@
   font-size: .85rem;
 }
 
-.shared-calendar-action-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.shared-calendar-action-options { display: grid; grid-template-columns: minmax(0, 1.55fr) repeat(2, minmax(0, 1fr)); gap: 5px; }
 
 :is(.shared-calendar-action-menu, .shared-calendar-task-dialog) button {
   min-height: 44px;
@@ -586,6 +586,7 @@
 
 :is(.shared-calendar-action-menu, .shared-calendar-task-dialog) button:not(:disabled):hover { background: var(--calendar-action-pale); }
 :is(.shared-calendar-action-menu, .shared-calendar-task-dialog) button:disabled { opacity: .55; }
+.shared-calendar-action-menu .shared-calendar-action-complete { border-color: #23724f; color: #1a6244; }
 :is(.shared-calendar-action-menu, .shared-calendar-task-dialog) .shared-calendar-action-danger {
   border-color: #a43d34;
   background: #fff;

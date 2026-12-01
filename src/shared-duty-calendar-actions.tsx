@@ -90,7 +90,7 @@ export function CalendarTaskContext({ id, task, entryTitle, category, child, anc
   </div>, document.body);
 }
 
-export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, onDismiss, onOpenEvidence, onOpenArchive }: {
+export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, onDismiss, onChangeOrAdd, onOpenArchive }: {
   id: string;
   title: string;
   anchor: HTMLButtonElement;
@@ -98,7 +98,7 @@ export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, o
   allowed: Record<CalendarTaskAction, boolean>;
   onChoose: (action: CalendarTaskAction) => void;
   onDismiss: (restoreFocus: boolean) => void;
-  onOpenEvidence?: () => void;
+  onChangeOrAdd?: () => void;
   onOpenArchive?: () => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
@@ -154,9 +154,9 @@ export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, o
       <button type="button" className="shared-calendar-action-close" aria-label="업무 작업 선택 닫기" onClick={() => onDismiss(true)}>×</button>
     </header>
     <div className="shared-calendar-action-options">
-      <button type="button" aria-haspopup="dialog" disabled={busy || !allowed.complete} onClick={() => onChoose("complete")}>완료</button>
-      <button type="button" aria-haspopup="dialog" disabled={busy || !allowed.edit} onClick={() => onChoose("edit")}>수정</button>
-      <button type="button" aria-haspopup="dialog" disabled={busy || !onOpenEvidence} onClick={onOpenEvidence}>추가</button>
+      <button type="button" aria-haspopup="dialog" disabled={busy || !onChangeOrAdd} onClick={onChangeOrAdd}>변경/추가</button>
+      <button type="button" className="shared-calendar-action-complete" aria-haspopup="dialog"
+        disabled={busy || !allowed.complete} onClick={() => onChoose("complete")}>완료</button>
       <button type="button" className="shared-calendar-action-danger" aria-haspopup="dialog" disabled={busy || !allowed.delete}
         onClick={() => onChoose("delete")}>삭제</button>
     </div>

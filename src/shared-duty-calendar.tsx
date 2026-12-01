@@ -180,6 +180,8 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const dialogEntry = dialog && fromTrigger(dialog.trigger, tasks);
   const menuCanOpenWorkflow = menuEntry && !!onOpenWorkflow
     && (menuEntry.task.assigneeId === actorId || !!workflowDutyIds?.has(menuEntry.task.id));
+  const menuCanChange = menuEntry && (availableActions(menuEntry).edit ||
+    menuEntry.task.assigneeId === actorId && menuCanOpenWorkflow);
 
   useEffect(() => () => window.clearTimeout(hintLeave.current), []);
   useEffect(() => {
@@ -385,6 +387,19 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     onOpenWorkflow(menuEntry.task.id, intent, menuEntry.childIndex, menu?.button);
   }
 
+  function openChangeOrAdd() {
+    if (!menu || !menuEntry || !menuCanChange || busy) return;
+    if (onOpenTask) {
+      setMenu(null);
+      onOpenTask(menuEntry.task.id, menuEntry.childIndex, menu.button);
+    } else if (availableActions(menuEntry).edit) {
+      setDialog({ trigger: menu, action: "edit" });
+      setMenu(null);
+    } else {
+      openWorkflow("evidence");
+    }
+  }
+
   function handleDateKey(event: KeyboardEvent<HTMLButtonElement>, value: string) {
     let destination: string;
     switch (event.key) {
@@ -587,7 +602,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       }} onDismiss={restore => {
         setMenu(null);
         if (restore) restoreTaskFocus(menu);
-      }} onOpenEvidence={menuCanOpenWorkflow ? () => openWorkflow("evidence") : undefined}
+      }} onChangeOrAdd={menuCanChange ? openChangeOrAdd : undefined}
       onOpenArchive={menuCanOpenWorkflow ? () => openWorkflow("archive") : undefined} />}
     {dialog && dialogTask && <CalendarTaskDialog key={entryKey(dialog.trigger.entry) + ":" + dialog.action}
       task={dialog.trigger.entry.task} targetTitle={dialog.trigger.entry.title} child={dialog.trigger.entry.childIndex !== undefined}
