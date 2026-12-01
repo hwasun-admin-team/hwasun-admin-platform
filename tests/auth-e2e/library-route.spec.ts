@@ -323,7 +323,7 @@ for (const width of [1440,390]) {
     const dialog = page.getByRole("dialog", { name:"도서 확인" });
     await page.getByRole("button", { name:"도서 번호 1 가상 서재 원본 1", exact:true }).click();
     await dialog.getByRole("button", { name:"도서 정보 수정" }).click();
-    await expect(dialog.getByRole("button", { name:"도서 삭제", exact:true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name:"도서 삭제", exact:true })).toBeEnabled();
     await dialog.getByRole("button", { name:"닫기" }).click();
 
     const title = "가상 서재 현장 추가 도서";
@@ -416,6 +416,37 @@ for (const width of [1440,390]) {
     await expect(page.getByRole("checkbox", { name:"도서 번호 81 가상 서재 원본 81 라벨 선택", exact:true })).toBeEnabled();
   });
 }
+
+test("an authorized operator removes an imported book only after O confirmation", async ({ page }) => {
+  const service = await libraryFixture(page);
+  const [imported, other] = service.books;
+  Object.assign(imported, { serial: 493, title: "합성 기존 대장 도서" });
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  const selectedRow = page.getByRole("button", { name: `도서 번호 493 ${imported.title}`, exact: true });
+  const otherRow = page.getByRole("button", { name: `도서 번호 ${other.serial} ${other.title}`, exact: true });
+  await selectedRow.click();
+  const detail = page.getByRole("dialog", { name: "도서 확인", exact: true });
+  await detail.getByRole("button", { name: "도서 정보 수정", exact: true }).click();
+  const remove = detail.getByRole("button", { name: "도서 삭제", exact: true });
+  await remove.click();
+  const confirmation = page.getByRole("alertdialog", { name: "도서 삭제 확인" });
+  await expect(confirmation).toContainText(`도서 번호 493 · ${imported.title}`);
+  await confirmation.getByRole("button", { name: "X 삭제 취소" }).click();
+  await expect(confirmation).toBeHidden();
+  expect(service.commands).toHaveLength(0);
+
+  await remove.click();
+  await confirmation.getByRole("button", { name: "O 삭제 확정" }).click();
+  await expect(detail).toBeHidden();
+  await expect(selectedRow).toHaveCount(0);
+  await expect(otherRow).toBeVisible();
+  expect(service.commands).toEqual([{ op: "delete", id: imported.id, revision: 1 }]);
+  expect(service.books.map(book => book.id)).toEqual([other.id]);
+  await page.reload();
+  await expect(otherRow).toBeVisible();
+  await expect(selectedRow).toHaveCount(0);
+});
 
 test("keyboard shelf check advances past the displayed page and search, skips without writing, and stops at the end", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -577,25 +608,32 @@ test("inventory-only staff can see book titles and lose access after their read 
 });
 
 for (const fixture of ["active-loan", "no-delete-permission"] as const) {
-  test(`an added book cannot be deleted during editing with ${fixture}`, async ({ page }) => {
+  test(`imported and added books cannot be deleted during editing with ${fixture}`, async ({ page }) => {
     const staff = fixture === "no-delete-permission";
     const actor = staff ? "staff" : "operator";
     const service = await libraryFixture(page, actor);
-    const book = service.books[0];
-    service.addedIds.add(book.id);
+    const [added, imported] = service.books;
+    service.addedIds.add(added.id);
+    Object.assign(imported, { verified: true, serial: 493, barcode: "SYNTHETIC-IMPORTED-493" });
     if (staff) {
       service.staff.permissions.inventory.write = true;
       service.staff.permissions.inventory.delete = false;
-    } else book.loaned = true;
+    } else {
+      added.loaned = true;
+      imported.loaned = true;
+    }
     await loginAccessActor(page, actor);
     await goTo(page, "도서관리");
-    await page.getByRole("button", { name:`도서 번호 ${book.serial} ${book.title}`, exact:true }).click();
     const editor = page.getByRole("dialog",{ name:"도서 확인" });
-    await editor.getByRole("button",{ name:"도서 정보 수정" }).click();
-    await expect(editor.getByRole("button",{ name:"변경 저장" })).toBeVisible();
-    const remove = editor.getByRole("button",{ name:"도서 삭제", exact:true });
-    if (staff) await expect(remove).toHaveCount(0);
-    else await expect(remove).toBeDisabled();
+    for (const book of [added, imported]) {
+      await page.getByRole("button", { name:`도서 번호 ${book.serial} ${book.title}`, exact:true }).click();
+      await editor.getByRole("button",{ name:"도서 정보 수정" }).click();
+      await expect(editor.getByRole("button",{ name:"변경 저장" })).toBeVisible();
+      const remove = editor.getByRole("button",{ name:"도서 삭제", exact:true });
+      if (staff) await expect(remove).toHaveCount(0);
+      else await expect(remove).toBeDisabled();
+      await editor.getByRole("button", { name: "닫기", exact: true }).click();
+    }
     expect(service.commands).toHaveLength(0);
   });
 }

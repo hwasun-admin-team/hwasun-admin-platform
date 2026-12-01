@@ -210,7 +210,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       return route.fulfill({ json: { id: copies[0].id } });
     }
     if (cmd.op === "delete") {
-      if (!addedIds.has(book.id) || book.loaned) return deny(route);
+      if (book.loaned) return route.fulfill({ status: 409, json: { code: "40001", message: "library_book_on_loan" } });
       deleted.set(book.id, book);
       books.splice(books.indexOf(book), 1);
     } else if (cmd.op === "unverify") {

@@ -195,7 +195,7 @@ function DeleteBookDialog({ api, book, onCancel, onReload, onDeleted }: {
     className="lb-dialog lb-delete-dialog" onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}>
     <h3 id="lb-delete-title">도서 삭제 확인</h3>
     <p id="lb-delete-book"><strong>도서 번호 {libraryBookNumber(book)} · {book.title}</strong></p>
-    <p id="lb-delete-prompt">이 책을 도서대장에서 삭제할까요? 삭제하면 이 책의 QR로 대여할 수 없습니다.</p>
+    <p id="lb-delete-prompt">이 책을 도서대장에서 삭제할까요? 이전 대여 이력은 보존되며, 삭제된 책의 QR은 대여에 사용할 수 없습니다.</p>
     {error && <p role="alert" className="lb-error">{error}</p>}
     <div className="lb-form-actions">
       <button ref={cancelButton} type="button" disabled={phase === "saving"} onClick={dismiss}>{phase === "retry" || phase === "reload" ? "X 목록에서 확인" : "X 삭제 취소"}</button>
@@ -449,12 +449,12 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
         </div>}
         {error && <p role="alert" className="lb-error">{error}</p>}
         <div className="lb-form-actions">
-          {editing && canDelete && book?.manuallyAdded && <button type="button" className="lb-delete-trigger"
+          {editing && canDelete && book && <button type="button" className="lb-delete-trigger"
             disabled={saving || stale || book.loaned} aria-describedby={book.loaned ? "lb-delete-reason" : undefined} onClick={() => setConfirmDelete(true)}>도서 삭제</button>}
           <button className="lb-primary" disabled={saving || stale || voice.listening || !title.trim() || barcodeBlocked}>
           {saving ? "저장 중…" : editing ? "변경 저장" : "도서 등록"}
         </button></div>
-        {editing && canDelete && book?.manuallyAdded && book.loaned && <p id="lb-delete-reason">대여 중인 책은 반납한 뒤 삭제할 수 있습니다.</p>}
+        {editing && canDelete && book?.loaned && <p id="lb-delete-reason">대여 중인 책은 반납한 뒤 삭제할 수 있습니다.</p>}
       </form>
     </div>}
     {canWrite && book && !undo && <button type="button" className="lb-add-copy" disabled={saving || stale || (editing && dirty)}
@@ -489,7 +489,7 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
     </details>}
     {!editing && book && !undo && error && <p className="lb-error" role="alert">{error}</p>}
     {uncertainCopy && <p className="lb-error" role="alert">{uncertainCopy}</p>}
-    {confirmDelete && canDelete && book?.manuallyAdded && !book.loaned &&
+    {confirmDelete && canDelete && book && !book.loaned &&
       <DeleteBookDialog api={api} book={book} onCancel={() => setConfirmDelete(false)} onReload={() => onClose(true)} onDeleted={() => onDeleted(book)} />}
   </BookDialog>;
 }

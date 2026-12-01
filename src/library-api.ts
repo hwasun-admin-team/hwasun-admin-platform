@@ -105,7 +105,7 @@ const libraryErrors = new Map<string, [LibraryError["code"], string]>([
   ["library_labels_unavailable", ["conflict", "선택한 책의 실물 확인 상태가 바뀌었습니다. 목록을 갱신한 뒤 다시 선택해 주세요."]],
   ["library_book_unavailable", ["invalid", "현재 도서대장에서 이 책을 찾을 수 없습니다."]],
   ["library_original_book", ["invalid", "기존 대장에서 가져온 도서는 삭제할 수 없습니다."]],
-  ["library_delete_permission_required", ["access", "추가한 도서를 삭제하려면 물품 삭제 권한이 필요합니다."]],
+  ["library_delete_permission_required", ["access", "도서를 삭제하려면 물품 삭제 권한이 필요합니다."]],
   ["library_revision_conflict", ["conflict", "다른 담당자가 도서 정보를 변경했습니다. 최신 상태를 확인해 주세요."]],
   ["library_walk_target_changed", ["conflict", "선택한 도서 번호와 도서 정보가 일치하지 않습니다. 대장에서 다시 선택해 주세요."]],
 ]);

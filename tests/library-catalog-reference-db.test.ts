@@ -49,7 +49,7 @@ beforeAll(async () => {
     "library_edit_barcode",
     "library_copy_workflow", "library_shelf_audit", "library_copy_number_review", "library_circulation_lookup",
     "library_copy_recheck", "library_shelf_audit_continuity", "library_rental_terms", "library_copy_display_numbers",
-    "library_copy_number_followup",
+    "library_copy_number_followup", "library_imported_book_archive",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -91,6 +91,66 @@ async function asActor<T>(id: string, query: string, args: unknown[]) {
     return (await tx.query<{ result: T }>(query, args)).rows[0].result;
   });
 }
+
+it("archives an imported book only with write and delete permission after return", async () => {
+  const project = randomUUID(), original = randomUUID(), sibling = randomUUID(), learner = randomUUID(), loan = randomUUID();
+  const manager = randomUUID(), writer = randomUUID(), reader = randomUUID();
+  await db.transaction(async tx => {
+    await tx.query("insert into public.portal_projects(id,name) values ($1,'Synthetic archive institution')", [project]);
+    await tx.query(`insert into auth.users(id,email,email_confirmed_at) values
+      ($1,'archive-manager@fixture.invalid',now()),($2,'archive-writer@fixture.invalid',now()),
+      ($3,'archive-reader@fixture.invalid',now())`, [manager,writer,reader]);
+    await tx.query(`insert into public.portal_access_institutions(project_id,code,label,enabled,revision,updated_by)
+      values ($1,'ARCHIVE-TEST','Synthetic archive institution',true,1,$2)`, [project,manager]);
+    await tx.query(`insert into public.portal_access_accounts
+        (project_id,user_id,name,kind,status,permissions,revision,updated_by)
+      select $1,actor,'Synthetic archive staff','staff','active',
+        jsonb_set(portal_private.access_none(),'{inventory}',
+          jsonb_build_object('read',true,'write',can_write,'delete',can_delete)),1,$2
+      from (values ($2::uuid,true,true),($3::uuid,true,false),($4::uuid,false,true)) p(actor,can_write,can_delete)`,
+    [project,manager,writer,reader]);
+    await tx.query(`insert into public.portal_operations_records(project_id,entity,id,data,revision,updated_by)
+      values ($1,'learner',$2,'{"name":"Synthetic borrower","status":"active"}',1,$3)`, [project,learner,manager]);
+    await tx.query(`insert into portal_private.library_books
+        (project_id,id,serial,title,barcode,verified_at,copy_base_serial,copy_index)
+      values ($1,$2,493,'Synthetic imported book','SYNTHETIC-CODE',now(),null,null),
+             ($1,$3,494,'Synthetic sibling book','SYNTHETIC-CODE',now(),493,1)`, [project,original,sibling]);
+    await tx.query("insert into portal_private.library_loans(project_id,id,book_id,borrower_id) values ($1,$2,$3,$4)",
+      [project,loan,original,learner]);
+  });
+
+  const read = (query: object) => asActor(manager,
+    "select public.portal_library_read_v1($1,$2,$3) result", [project,manager,JSON.stringify(query)]);
+  const detail = () => read({kind:"book",id:original});
+  const command = (input: object, actor = manager, request = randomUUID(), scope = project) => asActor(actor,
+    "select public.portal_library_command_v1($1,$2,$3,$4) result", [scope,actor,request,JSON.stringify(input)]);
+  const archive = {op:"delete",id:original,revision:1};
+  await expect(command(archive,writer)).rejects.toMatchObject({code:"42501",message:"library_delete_permission_required"});
+  await expect(command(archive,reader)).rejects.toMatchObject({code:"42501"});
+  await expect(command(archive,manager,randomUUID(),unrelated)).rejects.toMatchObject({code:"42501"});
+  await expect(command(archive)).rejects.toMatchObject({code:"23514",message:"library_book_on_loan"});
+  expect(await detail()).toMatchObject({book:{id:original,revision:1,manuallyAdded:false,loaned:true}});
+
+  await command({op:"return",id:original,revision:1});
+  const history = () => db.query("select id,book_id,returned_at from portal_private.library_loans where project_id=$1 and id=$2",
+    [project,loan]);
+  const returned = (await history()).rows;
+  expect(returned).toEqual([{id:loan,book_id:original,returned_at:expect.any(Date)}]);
+  await expect(command(archive)).rejects.toMatchObject({code:"40001",message:"library_revision_conflict"});
+  const request = randomUUID(), current = {...archive,revision:2};
+  expect(await command(current,manager,request)).toEqual({id:original});
+  expect(await command(current,manager,request)).toEqual({id:original});
+  await expect(detail()).rejects.toMatchObject({code:"22023",message:"library_book_unavailable"});
+  await expect(read({kind:"serial",serial:493})).rejects.toMatchObject({code:"22023",message:"library_book_unavailable"});
+  expect(await read({kind:"number",bookNumber:"493-1"})).toMatchObject({book:{id:sibling,verified:true,loaned:false}});
+
+  expect((await db.query(`select id,serial,barcode,revision,deleted_at
+    from portal_private.library_books where project_id=$1 and id=$2`, [project,original])).rows)
+    .toEqual([{id:original,serial:493,barcode:"SYNTHETIC-CODE",revision:3,deleted_at:expect.any(Date)}]);
+  expect((await history()).rows).toEqual(returned);
+  expect((await db.query("select operation,book_id from portal_private.library_requests where project_id=$1 and request_id=$2",
+    [project,request])).rows).toEqual([{operation:"delete",book_id:original}]);
+});
 
 it("review-number batch reads only requested live copies once with no circulation detail", async () => {
   const actor = randomUUID();
