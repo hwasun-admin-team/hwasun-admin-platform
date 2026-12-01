@@ -50,9 +50,11 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
   )).toISOString().slice(0, 10), -1) : null;
   const occupancies = new Uint8Array(laneLimit);
   const hiddenByColumn = new Uint32Array(7);
+  const headerDotsByColumn = Array.from({ length: 7 }, (): Item<T>[] => []);
   const segments: Segment<T>[] = [];
   const candidates = items.filter(({ interval }) => interval.from <= weekEnd && interval.through >= weekStart)
-    .sort((left, right) => Number(left.done) - Number(right.done) || rank[left.interval.importance] - rank[right.interval.importance]
+    .sort((left, right) => Number(left.interval.shape === "dot") - Number(right.interval.shape === "dot")
+      || Number(left.done) - Number(right.done) || rank[left.interval.importance] - rank[right.interval.importance]
       || left.interval.from.localeCompare(right.interval.from) || right.interval.through.localeCompare(left.interval.through));
   for (const item of candidates) {
     const { interval } = item;
@@ -73,7 +75,11 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
     const mask = ((1 << (lastColumn - firstColumn + 1)) - 1) << firstColumn;
     const lane = occupancies.findIndex(occupied => !(occupied & mask));
     if (lane === -1) {
-      for (let column = firstColumn; column <= lastColumn; column++) hiddenByColumn[column]++;
+      if (interval.shape === "dot") {
+        headerDotsByColumn[firstColumn].push(item);
+      } else {
+        for (let column = firstColumn; column <= lastColumn; column++) hiddenByColumn[column]++;
+      }
       continue;
     }
     occupancies[lane] |= mask;
@@ -87,5 +93,5 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
     });
   }
   segments.sort((left, right) => left.lane - right.lane || left.firstColumn - right.firstColumn);
-  return { segments, hiddenByColumn };
+  return { segments, hiddenByColumn, headerDotsByColumn };
 }

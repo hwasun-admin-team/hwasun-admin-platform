@@ -124,16 +124,16 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const weeks = useMemo(() => {
     const results = [];
     for (let from = start; from <= end; from = dutyDateAdd(from, 7)) {
-      const layout = layoutCalendarWeek(scheduled, from, mode === "month" ? 3 : 7, viewMonth);
+      const layout = layoutCalendarWeek(scheduled, from, 4, viewMonth);
       const dates = Array.from({ length: 7 }, (_, column) => {
         const value = dutyDateAdd(from, column);
         const count = scheduled.filter(({ interval }) => value >= interval.from && value <= interval.through).length;
-        return { value, count, hidden: layout.hiddenByColumn[column] };
+        return { value, count, hidden: layout.hiddenByColumn[column], dots: layout.headerDotsByColumn[column] };
       });
       results.push({ from, dates, segments: layout.segments });
     }
     return results;
-  }, [scheduled, start, end, mode, viewMonth]);
+  }, [scheduled, start, end, viewMonth]);
   const activeTasks = scheduled.filter(({ interval }) => date >= interval.from && date <= interval.through)
     .sort((left, right) => Number(left.done) - Number(right.done)).map(({ entry }) => entry);
   const endFormat = start.slice(0, 4) === end.slice(0, 4) ? shortDate : datedYear;
@@ -182,6 +182,20 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     setMenu(null);
     closeHint();
     setSelected(value);
+  }
+
+  function openDayAgenda(value: string) {
+    selectDate(value);
+    requestAnimationFrame(() => document.getElementById(agendaHeadingId)?.focus());
+  }
+
+  function colorButton(entry: CalendarEntry, value: string, surface: string): ButtonHTMLAttributes<HTMLButtonElement> {
+    return {
+      disabled: busy,
+      "aria-label": "업무 표시 색 변경 · " + entry.title,
+      "aria-haspopup": "dialog",
+      onClick: event => showTaskSettings({ entry, date: value, key: surface + ":" + entryKey(entry) + ":color", button: event.currentTarget }),
+    };
   }
 
   function showTaskMenu(trigger: TaskTrigger) {
@@ -299,18 +313,35 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       <div className="shared-duty-calendar-days" ref={days} role="group" aria-label="날짜 선택">
         {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from}>
           <div className="shared-duty-calendar-week-cells">
-            {week.dates.map(({ value, count, hidden }) => <div key={value} className="shared-duty-calendar-cell" onClick={event => {
-              if (event.target === event.currentTarget) selectDate(value);
-            }}>
-              <button type="button" className="shared-duty-calendar-day"
-                data-shared-calendar-date={value} data-outside={viewMonth && viewMonth !== value.slice(0, 7) ? "true" : undefined}
-                aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
-                aria-controls={agendaId} aria-label={fullDate.format(new Date(value)) + ", 업무 " + count + "건"}
-                onClick={() => selectDate(value)} onKeyDown={event => handleDateKey(event, value)}>
-                <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
-                {!!hidden && <span className="shared-duty-calendar-more" aria-hidden="true">+{hidden}</span>}
-                {!!count && <span className="shared-duty-calendar-count" aria-hidden="true">{count > 99 ? "99+" : count}</span>}
-              </button>
+            {week.dates.map(({ value, count, hidden, dots }) => <div key={value} className="shared-duty-calendar-cell"
+              data-calendar-cell={value} data-has-tasks={count > 0 || undefined} onClick={event => {
+                if (event.target === event.currentTarget) selectDate(value);
+              }}>
+              <div className="shared-duty-calendar-date-head">
+                <button type="button" className="shared-duty-calendar-day"
+                  data-shared-calendar-date={value} data-outside={viewMonth && viewMonth !== value.slice(0, 7) ? "true" : undefined}
+                  aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
+                  aria-controls={agendaId} aria-label={fullDate.format(new Date(value)) + ", 업무 " + count + "건"}
+                  onClick={() => selectDate(value)} onKeyDown={event => handleDateKey(event, value)}>
+                  <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
+                </button>
+                {dots.slice(0, dots.length > 2 ? 1 : 2).map(({ entry, interval }) => <button key={entryKey(entry)} type="button"
+                  className="shared-duty-calendar-swatch" data-calendar-header-dot={entryKey(entry)} title={entry.title}
+                  data-work-type={entry.workType ?? undefined} data-color={interval.color ?? undefined}
+                  style={interval.color ? { "--calendar-entry-color": interval.color } as CSSProperties : undefined}
+                  tabIndex={value === date ? 0 : -1}
+                  {...(availableActions(entry).settings ? colorButton(entry, value, "header") : {
+                    "aria-label": "날짜별 업무 보기 · " + entry.title, "aria-controls": agendaId,
+                    onClick: () => openDayAgenda(value),
+                  })} />)}
+                {dots.length > 2 && <button type="button" className="shared-duty-calendar-dot-group"
+                  aria-label={"점으로 표시한 업무 " + dots.length + "건 모두 보기 · " + fullDate.format(new Date(value))}
+                  aria-controls={agendaId} tabIndex={value === date ? 0 : -1} title="이 날짜의 점 일정 모두 보기"
+                  onClick={() => openDayAgenda(value)}><span aria-hidden="true">⋯</span></button>}
+                {!!hidden && <button className="shared-duty-calendar-more" type="button" aria-controls={agendaId}
+                  aria-label={"리본 " + hidden + "건 더 보기 · " + fullDate.format(new Date(value))}
+                  tabIndex={value === date ? 0 : -1} onClick={() => openDayAgenda(value)}>+{hidden}</button>}
+              </div>
             </div>)}
           </div>
           {!!week.segments.length && <div className="shared-duty-calendar-tracks">
@@ -335,10 +366,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
                 data-completed={entry.done ? "true" : undefined} data-deadline={deadline ? "true" : undefined}
                 data-continues-left={continuesLeft ? "true" : undefined} data-continues-right={continuesRight ? "true" : undefined}>
                 {dot && (availableActions(entry).settings ? <button type="button" className="shared-duty-calendar-swatch"
-                  tabIndex={tabIndex} disabled={busy} aria-label={"업무 표시 색 변경 · " + entry.title} aria-haspopup="dialog"
-                  onClick={event => showTaskSettings({
-                    entry, date: triggerDate, key: week.from + ":" + entryKey(entry) + ":color", button: event.currentTarget,
-                  })} /> : <span className="shared-duty-calendar-dot" aria-hidden="true" />)}
+                  tabIndex={tabIndex} {...colorButton(entry, triggerDate, week.from)} /> : <span className="shared-duty-calendar-dot" aria-hidden="true" />)}
                 <button type="button" className="shared-duty-calendar-preview" {...taskTrigger(entry, triggerDate, week.from)}
                   aria-description={description || undefined} tabIndex={tabIndex}>
                   <span className="shared-duty-calendar-preview-title">{entry.title}</span>
@@ -357,7 +385,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       <li><span className="shared-duty-calendar-deadline-edge" aria-hidden="true" />마감일</li>
     </ul>
     <section id={agendaId} className="shared-duty-calendar-agenda" aria-labelledby={agendaHeadingId}>
-      <header><h4 id={agendaHeadingId}>{fullDate.format(new Date(date))} 업무</h4>
+      <header><h4 id={agendaHeadingId} tabIndex={-1}>{fullDate.format(new Date(date))} 업무</h4>
         <div className="shared-duty-calendar-agenda-tools">
           <span>{activeTasks.length}건</span>
           {onRegisterDate && <button type="button" disabled={busy} onClick={() => onRegisterDate(date)}>이 날짜에 업무 등록</button>}
