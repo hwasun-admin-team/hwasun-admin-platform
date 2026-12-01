@@ -23,7 +23,7 @@ import { StaffWorkflowComposer } from "./staff-workflow-composer";
 import { createStaffWorkflowProceduresApi } from "./staff-workflow-procedures-api";
 import {
   startFromWorkflowProcedure, workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey,
-  workflowStepLimit, type WorkflowAttach, type WorkflowCaseSummary, type WorkflowCreate,
+  validWorkflowStepPlan, workflowStepLimit, type WorkflowAttach, type WorkflowCaseSummary, type WorkflowCreate,
   type WorkflowProcedureTemplate, type WorkflowStart,
 } from "./staff-workflow-model";
 import "./shared-staff-duty.css";
@@ -359,7 +359,8 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     ? procedures.find(procedure => procedure.id === workflowDraft.templateId && procedure.revision === workflowDraft.templateRevision)
     : undefined;
   const workflowReady = !workflowDraft || Number.isInteger(workflowDraft.year) && workflowDraft.year >= 1900 && workflowDraft.year <= 2200
-    && workflowDraft.steps.length > 0 && workflowDraft.steps.length <= workflowStepLimit && workflowDraft.steps.every(step => step.title.trim())
+    && workflowDraft.steps.length > 0 && workflowDraft.steps.length <= workflowStepLimit
+    && workflowDraft.steps.every(step => step.title.trim() && validWorkflowStepPlan(step, false))
     && (workflowDraft.mode === "template" ? !!activeProcedure : workflowDraft.mode === "new" || !!workflowDraft.sourceCaseId);
   const staff = manager ? snapshot?.assignees.find(a => a.id === draft.assigneeId) : null;
   const team = manager ? staff?.team : snapshot?.actorTeam;

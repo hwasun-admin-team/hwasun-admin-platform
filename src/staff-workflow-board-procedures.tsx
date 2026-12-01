@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { createStaffWorkflowProceduresApi } from "./staff-workflow-procedures-api";
 import {
-  workflowCategoryLabels, workflowRequirementLabels, workflowStepLimit, workflowStepTitleLimit,
+  validWorkflowStepPlan, workflowCategoryLabels, workflowRequirementLabels, workflowStepLimit, workflowStepTitleLimit,
   type WorkflowCategory, type WorkflowProcedureTemplate, type WorkflowRequirement, type WorkflowStepDefinition,
 } from "./staff-workflow-model";
+import { WorkflowStagePlanFields } from "./staff-workflow-stage-plan-fields";
 import "./staff-workflow-board-procedures.css";
 
 type BoardProcedureApi = Pick<ReturnType<typeof createStaffWorkflowProceduresApi>, "list" | "save">;
@@ -17,10 +18,19 @@ type Props = {
 };
 
 function cleanSteps(steps: WorkflowStepDefinition[]) {
-  return steps.map(({ key, title, requirement, hint }) => {
+  return steps.map(({ key, title, requirement, hint, estimatedMinutes, subtasks }) => {
     const guide = hint?.trim();
-    return { key, title: title.trim(), requirement, ...(guide ? { hint: guide } : {}) };
+    return { key, title: title.trim(), requirement, ...(guide ? { hint: guide } : {}),
+      ...(estimatedMinutes !== undefined ? { estimatedMinutes } : {}),
+      ...(subtasks !== undefined ? { subtasks: subtasks.map(child => ({ key: child.key, title: child.title.trim(), important: child.important, done: false })) } : {}),
+    };
   });
+}
+
+function comparableSteps(steps: WorkflowStepDefinition[]) {
+  return JSON.stringify(cleanSteps(steps).map(({ estimatedMinutes, subtasks, ...definition }) => ({
+    ...definition, estimatedMinutes: estimatedMinutes ?? null, subtasks: subtasks ?? [],
+  })));
 }
 
 export function StaffWorkflowBoardProcedures({ domains, api, onSaved, onPendingChange }: Props) {
@@ -68,7 +78,7 @@ export function StaffWorkflowBoardProcedures({ domains, api, onSaved, onPendingC
   const valid = !!domain && domain.title.trim().length > 0 && domain.title.trim().length <= 100
     && form.steps.length > 0 && form.steps.length <= workflowStepLimit
     && form.steps.every(step => step.title.trim() && step.title.trim().length <= workflowStepTitleLimit
-      && (step.hint?.length ?? 0) <= 500);
+      && (step.hint?.length ?? 0) <= 500 && validWorkflowStepPlan(step, false));
   const changed = !!draft || !!(domain && saved && saved.section !== domain.title.trim());
 
   function edit(next: Partial<Draft>) {
@@ -116,7 +126,7 @@ export function StaffWorkflowBoardProcedures({ domains, api, onSaved, onPendingC
         setTemplates(rows);
         const latest = rows.find(template => template.domainKey === command.domainKey);
         if (latest && latest.revision === command.expectedRevision + 1 && latest.section === command.section &&
-            latest.category === command.category && JSON.stringify(cleanSteps(latest.steps)) === JSON.stringify(command.steps)) {
+            latest.category === command.category && comparableSteps(latest.steps) === comparableSteps(command.steps)) {
           confirmed(latest);
           return;
         }
@@ -167,6 +177,7 @@ export function StaffWorkflowBoardProcedures({ domains, api, onSaved, onPendingC
             </div>
             <label>담당자 안내 (선택)<textarea rows={2} maxLength={500} aria-label={index + 1 + "단계 담당자 안내"} value={step.hint ?? ""}
               onChange={event => editStep(step.key, { hint: event.target.value })} /></label>
+            <WorkflowStagePlanFields step={step} index={index} onChange={plan => editStep(step.key, plan)} />
             <div className="board-procedures-actions">
               <button type="button" disabled={!index} aria-label={index + 1 + "단계 위로"} onClick={() => moveStep(index, -1)}>위로</button>
               <button type="button" disabled={index === form.steps.length - 1} aria-label={index + 1 + "단계 아래로"} onClick={() => moveStep(index, 1)}>아래로</button>

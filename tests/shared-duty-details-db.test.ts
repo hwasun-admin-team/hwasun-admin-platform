@@ -1,70 +1,12 @@
-import { PGlite } from "@electric-sql/pglite";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { DutyDetailsHistoryEntry, SharedDuty } from "../src/shared-staff-duty-api";
 
-const project = randomUUID(), owner = randomUUID(), colleague = randomUUID(), manager = randomUUID();
-let db: PGlite;
+import { asActor, colleague, db, manager, openStaffWorkflowDatabase, owner, project } from "./staff-workflow-db-fixture";
 
-beforeAll(async () => {
-  db = new PGlite();
-  // Only external account and organization services are fixtures. Duty tables,
-  // grants, policies, validators, workflow cases and command handlers are real.
-  await db.exec(`
-    create role anon; create role authenticated; create role service_role; create role portal_foundation_executor;
-    create schema auth; create schema portal_private;
-    create table auth.users(id uuid primary key);
-    create table public.portal_projects(id uuid primary key);
-    create table public.portal_memberships(project_id uuid,user_id uuid,role text);
-    create table public.portal_foundation_operators(project_id uuid,user_id uuid,can_approve boolean);
-    create table public.portal_operator_records(project_id uuid,user_id uuid,name text,status text);
-    create table public.portal_access_accounts(project_id uuid,user_id uuid,name text,kind text,status text,personal_pages_only boolean);
-    create table public.portal_role_page_settings(project_id uuid,blocked_pages jsonb);
-    create table portal_private.inventory_tester_accounts(user_id uuid);
-    create function portal_private.foundation_actor() returns uuid language sql stable as
-      $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-    create function portal_private.access_admin(uuid) returns boolean language sql stable as
-      $$select exists (select from public.portal_foundation_operators where project_id=$1
-        and user_id=portal_private.foundation_actor() and can_approve)$$;
-    create function portal_private.foundation_operator(uuid) returns boolean language sql stable as
-      $$select portal_private.access_admin($1)$$;
-    create function portal_private.access_lock(uuid,boolean) returns void language sql as
-      $$select pg_advisory_xact_lock(hashtextextended($1::text,0))$$;
-    create function portal_private.role_page_role(uuid,uuid) returns text language sql as
-      $$select case when exists(select from public.portal_memberships where project_id=$1 and user_id=$2)
-        then 'operator' else 'education' end$$;
-    grant usage on schema portal_private to authenticated,portal_foundation_executor;
-    grant select on all tables in schema public,portal_private to portal_foundation_executor;
-    insert into auth.users values ('${owner}'),('${colleague}'),('${manager}');
-    insert into public.portal_projects values ('${project}');
-    insert into public.portal_access_accounts values
-      ('${project}','${owner}','담당자','staff','active',false),('${project}','${colleague}','열람자','staff','active',false);
-    insert into public.portal_memberships values ('${project}','${manager}','coordinator');
-    insert into public.portal_foundation_operators values ('${project}','${manager}',true);
-  `);
-  for (const migration of [
-    "20261111090835_operations_ledger", "20261130010544_staff_duty_assignments", "20261130040845_staff_duty_structure",
-    "20261130054018_staff_workflow_cases", "20261130070817_staff_duty_calendar_edits", "20261130070955_staff_workflow_procedures",
-    "20261130072821_staff_duty_checklist_actions", "20261130073013_staff_workflow_attach",
-    "20261130074602_staff_duty_calendar_settings", "20261201060634_staff_duty_details",
-    "20261201063408_staff_duty_calendar_default_color",
-  ]) {
-    await db.exec(readFileSync("supabase/migrations/" + migration + ".sql", "utf8"));
-  }
-}, 30000);
+beforeAll(openStaffWorkflowDatabase, 30000);
 afterAll(() => db.close());
 
-async function asActor<T>(actor: string, query: string, args: unknown[]) {
-  await db.exec("set role authenticated");
-  try {
-    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor]);
-    const result = await db.query<{result: T}>(query, args);
-    return result.rows[0].result;
-  } finally {
-    await db.exec("reset role");
-  }
-}
 function send(actor: string, command: Record<string, unknown>, request = randomUUID()) {
   return asActor<{id: string; revision: number}>(actor, "select public.portal_staff_duty_command_v1($1,$2,$3,$4) result",
     [project, actor, request, JSON.stringify(command)]);
