@@ -27,17 +27,36 @@ describe("calendar ribbons and date header dots", () => {
 
     expect(layout.segments.map(s => [s.entry, s.lane])).toEqual([["a", 0], ["b", 1], ["c", 2], ["later", 3]]);
     expect(layout.headerDotsByColumn).toEqual([[], [], [], [earlyDot, laterDot], [], [], []]);
+    expect(layout.dotRowsByColumn).toEqual([null, null, null, null, null, null, null]);
     expect([...layout.hiddenByColumn]).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
-  it("uses the spare fourth lane for one dot, keeping other dots beside their date", () => {
-    const first = dot("first"), second = dot("second"), thursday = dot("thursday", "2026-12-10");
-    const layout = layoutCalendarWeek([first, second, thursday, ribbon("a"), ribbon("b"), ribbon("c")], week, 4);
+  it.each([0, 1, 2, 3])("groups all dots in a single row when the day has %i ribbons", ribbonCount => {
+    const points = Array.from({ length: 8 }, (_, i) => dot("point " + i));
+    const thursday = dot("thursday", "2026-12-10");
+    const bars = ["a", "b", "c"].slice(0, ribbonCount).map(name => ribbon(name));
+    const layout = layoutCalendarWeek([...points, thursday, ...bars], week, 4);
 
-    expect(layout.segments.find(s => s.entry === first.entry)).toMatchObject({ firstColumn: 3, lastColumn: 3, lane: 3 });
-    expect(layout.segments.find(s => s.entry === thursday.entry)).toMatchObject({ firstColumn: 4, lastColumn: 4, lane: 0 });
-    expect(layout.headerDotsByColumn[3]).toEqual([second]);
+    expect(layout.segments.map(s => s.entry)).toEqual(bars.map(bar => bar.entry));
+    expect(layout.dotRowsByColumn[3]).toEqual({ lane: ribbonCount, dots: points });
+    expect(layout.dotRowsByColumn[4]).toEqual({ lane: 0, dots: [thursday] });
+    expect(layout.headerDotsByColumn).toEqual([[], [], [], [], [], [], []]);
     expect([...layout.hiddenByColumn]).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it("keeps Tuesday's dots below a ribbon continuing alone in the fourth lane", () => {
+    const monday = "2026-12-07", tuesday = "2026-12-08";
+    const shortRibbons = ["a", "b", "c"].map(name => ribbon(name, monday));
+    const span = ribbon("continuing", monday, tuesday);
+    span.done = true;
+    const mondayDot = dot("monday dot", monday), tuesdayDot = dot("tuesday dot", tuesday);
+    const layout = layoutCalendarWeek([...shortRibbons, span, mondayDot, tuesdayDot], week, 4);
+
+    expect(layout.segments.find(s => s.entry === span.entry)).toMatchObject({ firstColumn: 1, lastColumn: 2, lane: 3 });
+    expect(layout.headerDotsByColumn[1]).toEqual([mondayDot]);
+    expect(layout.dotRowsByColumn[1]).toBeNull();
+    expect(layout.dotRowsByColumn[2]).toEqual({ lane: 4, dots: [tuesdayDot] });
+    expect(layout.headerDotsByColumn[2]).toEqual([]);
   });
 
   it("counts each omitted ribbon only on its covered dates, independently of dot overflow", () => {
@@ -50,6 +69,7 @@ describe("calendar ribbons and date header dots", () => {
     expect(layout.segments.map(s => s.entry)).toEqual(["a", "b", "c", "d"]);
     expect([...layout.hiddenByColumn]).toEqual([0, 0, 0, 1, 2, 0, 0]);
     expect(layout.headerDotsByColumn[3]).toEqual([point]);
+    expect(layout.dotRowsByColumn[3]).toBeNull();
   });
 
   it("clips ribbons at month and week boundaries and marks the deadline only where it falls", () => {
@@ -65,5 +85,16 @@ describe("calendar ribbons and date header dots", () => {
       from: week, through: wednesday, firstColumn: 0, lastColumn: 3,
       continuesLeft: true, continuesRight: false, deadline: true,
     });
+  });
+
+  it("places a multi-day dot on its final date only, even across two weeks", () => {
+    const point = dot("point");
+    point.interval.from = "2026-11-28";
+
+    const firstWeek = layoutCalendarWeek([point], "2026-11-29", 4, "2026-12");
+    const secondWeek = layoutCalendarWeek([point], week, 4, "2026-12");
+    expect(firstWeek.dotRowsByColumn.every(row => row === null)).toBe(true);
+    expect(firstWeek.headerDotsByColumn.flat()).toEqual([]);
+    expect(secondWeek.dotRowsByColumn).toEqual([null, null, null, { lane: 0, dots: [point] }, null, null, null]);
   });
 });

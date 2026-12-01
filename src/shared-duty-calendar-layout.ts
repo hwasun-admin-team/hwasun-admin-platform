@@ -50,18 +50,22 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
   )).toISOString().slice(0, 10), -1) : null;
   const occupancies = new Uint8Array(laneLimit);
   const hiddenByColumn = new Uint32Array(7);
-  const headerDotsByColumn = Array.from({ length: 7 }, (): Item<T>[] => []);
+  const dotsByColumn = Array.from({ length: 7 }, (): Item<T>[] => []);
   const segments: Segment<T>[] = [];
   const candidates = items.filter(({ interval }) => interval.from <= weekEnd && interval.through >= weekStart)
-    .sort((left, right) => Number(left.interval.shape === "dot") - Number(right.interval.shape === "dot")
-      || Number(left.done) - Number(right.done) || rank[left.interval.importance] - rank[right.interval.importance]
+    .sort((left, right) => Number(left.done) - Number(right.done) || rank[left.interval.importance] - rank[right.interval.importance]
       || left.interval.from.localeCompare(right.interval.from) || right.interval.through.localeCompare(left.interval.through));
   for (const item of candidates) {
     const { interval } = item;
-    // Dots mark the task's scheduled end and do not take up a multi-day lane.
-    const point = interval.shape === "dot" ? interval.through : null;
-    const start = point ?? interval.from;
-    const end = point ?? interval.through;
+    if (interval.shape === "dot") {
+      // Each dot belongs only to its scheduled end, regardless of its start date.
+      const date = interval.through;
+      if (date < weekStart || date > weekEnd) continue;
+      const column = (Date.parse(date) - startTime) / msPerDay;
+      dotsByColumn[column].push(item);
+      continue;
+    }
+    const start = interval.from, end = interval.through;
     let from = start < weekStart ? weekStart : start;
     let through = end > weekEnd ? weekEnd : end;
     // Keep one-day appointments in the visible faded cells. Period bars end at the displayed month.
@@ -75,23 +79,31 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
     const mask = ((1 << (lastColumn - firstColumn + 1)) - 1) << firstColumn;
     const lane = occupancies.findIndex(occupied => !(occupied & mask));
     if (lane === -1) {
-      if (interval.shape === "dot") {
-        headerDotsByColumn[firstColumn].push(item);
-      } else {
-        for (let column = firstColumn; column <= lastColumn; column++) hiddenByColumn[column]++;
-      }
+      for (let column = firstColumn; column <= lastColumn; column++) hiddenByColumn[column]++;
       continue;
     }
     occupancies[lane] |= mask;
-    const bar = interval.shape === "bar";
     segments.push({
       ...item,
       from, through, firstColumn, lastColumn, lane,
-      continuesLeft: bar && start < from,
-      continuesRight: bar && end > through,
-      deadline: bar && through === interval.dueOn,
+      continuesLeft: start < from,
+      continuesRight: end > through,
+      deadline: through === interval.dueOn,
     });
   }
   segments.sort((left, right) => left.lane - right.lane || left.firstColumn - right.firstColumn);
-  return { segments, hiddenByColumn, headerDotsByColumn };
+  const dotRowsByColumn = dotsByColumn.map((dots, column) => {
+    if (!dots.length) return null;
+    const dayMask = 1 << column;
+    let ribbonCount = 0, belowLastRibbon = 0;
+    occupancies.forEach((occupied, lane) => {
+      if (occupied & dayMask) {
+        ribbonCount++;
+        belowLastRibbon = lane + 1;
+      }
+    });
+    return ribbonCount < laneLimit ? { lane: belowLastRibbon, dots } : null;
+  });
+  const headerDotsByColumn = dotsByColumn.map((dots, column) => dotRowsByColumn[column] ? [] : dots);
+  return { segments, hiddenByColumn, headerDotsByColumn, dotRowsByColumn };
 }

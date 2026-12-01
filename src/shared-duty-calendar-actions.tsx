@@ -1,11 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { defaultSharedDutyCalendar, validSharedDutyColor, type SharedDuty, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+import { remainingKoreanBusinessDays } from "./shared-duty-business-days";
 import { SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 
 export type CalendarTaskAction = "complete" | "edit" | "delete" | "settings";
 export type CalendarTaskChanges = { title: string; dueOn: string | null };
-export type CalendarHistoryItem = { id: string; title: string; completedOn: string };
+export type CalendarHistoryItem = { id: string; title: string; completedOn: string; completedAt: string };
 const dialogTitles = { complete: "업무 완료", edit: "업무 수정", delete: "이 업무를 삭제하시겠습니까?", settings: "업무 색·표시 설정" } as const;
 const submitLabels = { complete: "완료 저장", edit: "수정 저장", delete: "O 삭제", settings: "표시 설정 저장" } as const;
 
@@ -20,9 +21,25 @@ function placePanel(panel: HTMLDivElement, anchor: HTMLButtonElement) {
   return true;
 }
 
-export function CalendarTaskContext({ id, task, category, child, anchor, history, today }: {
+function shortCalendarDate(date: string): string {
+  return `${date.slice(2).replaceAll("-", ".")}.`;
+}
+
+function calendarDeadline(task: SharedDuty, today: string): string {
+  const start = task.calendar?.startOn;
+  const due = task.dueOn;
+  if (!due) return start ? `${shortCalendarDate(start)}부터 (마감 미정)` : "미정";
+  const period = start && start !== due ? `${shortCalendarDate(start)}~${shortCalendarDate(due)}` : shortCalendarDate(due);
+  if (due < today) return `${period} (기한 지남)`;
+  if (due === today) return `${period} (오늘 마감)`;
+  const days = remainingKoreanBusinessDays(today, due);
+  return `${period} (${days === null ? "공휴일 자료 확인 필요" : `${days}일 남음`})`;
+}
+
+export function CalendarTaskContext({ id, task, entryTitle, category, child, anchor, history, today }: {
   id: string;
   task: SharedDuty;
+  entryTitle: string;
   category?: string;
   child: boolean;
   anchor: HTMLButtonElement;
@@ -31,7 +48,7 @@ export function CalendarTaskContext({ id, task, category, child, anchor, history
 }) {
   const hint = useRef<HTMLDivElement>(null);
   const completed = history.filter(item => item.id !== task.id && item.completedOn <= today)
-    .sort((left, right) => right.completedOn.localeCompare(left.completedOn)).slice(0, 4);
+    .sort((left, right) => Date.parse(right.completedAt) - Date.parse(left.completedAt)).slice(0, 4);
 
   useLayoutEffect(() => {
     const panel = hint.current;
@@ -47,18 +64,20 @@ export function CalendarTaskContext({ id, task, category, child, anchor, history
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [anchor, history, child, task, category]);
+  }, [anchor, history, child, task, category, entryTitle, today]);
 
   return createPortal(<div id={id} ref={hint} className="shared-calendar-task-context" role="tooltip">
+    <header className="shared-calendar-context-title">
+      <strong>{entryTitle}</strong>
+      {task.calendar?.recurring && <span role="img" aria-label="반복 업무">∞</span>}
+    </header>
     <dl>
-      {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
       {category && <div><dt>상위 분류</dt><dd>{category}</dd></div>}
+      {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
       <div><dt>담당자</dt><dd>{task.assigneeName}</dd></div>
-      {task.calendar?.startOn && <div><dt>시작</dt><dd>{task.calendar.startOn}</dd></div>}
-      <div><dt>마감</dt><dd>{task.dueOn ?? "미정"}</dd></div>
+      <div><dt>기한</dt><dd>{calendarDeadline(task, today)}</dd></div>
       {task.calendar && task.calendar.importance !== "normal" &&
         <div><dt>중요도</dt><dd>{task.calendar.importance === "high" ? "높음" : "낮음"}</dd></div>}
-      {task.calendar?.recurring && <div><dt>반복</dt><dd>반복 업무</dd></div>}
     </dl>
     {category && <section aria-label="같은 분류의 최근 업무">
       <strong>같은 분류의 최근 업무</strong>

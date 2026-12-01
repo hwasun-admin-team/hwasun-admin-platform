@@ -47,6 +47,8 @@ const datedYear = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "lo
 const shortDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "full", timeZone: "UTC" });
 const noHistory: readonly CalendarHistoryItem[] = [];
+const rowDotLimit = 4;
+const headerDotLimit = 2;
 
 function dateAtMonthOffset(value: string, offset: number) {
   const month = new Date(value.slice(0, 7) + "-01T00:00:00Z");
@@ -128,7 +130,10 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       const dates = Array.from({ length: 7 }, (_, column) => {
         const value = dutyDateAdd(from, column);
         const count = scheduled.filter(({ interval }) => value >= interval.from && value <= interval.through).length;
-        return { value, count, hidden: layout.hiddenByColumn[column], dots: layout.headerDotsByColumn[column] };
+        return {
+          value, count, hidden: layout.hiddenByColumn[column],
+          headerDots: layout.headerDotsByColumn[column], dotRow: layout.dotRowsByColumn[column],
+        };
       });
       results.push({ from, dates, segments: layout.segments });
     }
@@ -189,15 +194,6 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     requestAnimationFrame(() => document.getElementById(agendaHeadingId)?.focus());
   }
 
-  function colorButton(entry: CalendarEntry, value: string, surface: string): ButtonHTMLAttributes<HTMLButtonElement> {
-    return {
-      disabled: busy,
-      "aria-label": "업무 표시 색 변경 · " + entry.title,
-      "aria-haspopup": "dialog",
-      onClick: event => showTaskSettings({ entry, date: value, key: surface + ":" + entryKey(entry) + ":color", button: event.currentTarget }),
-    };
-  }
-
   function showTaskMenu(trigger: TaskTrigger) {
     if (busy) return;
     closeHint();
@@ -232,7 +228,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     };
   }
 
-  function taskTrigger(entry: CalendarEntry, entryDate: string, surface: string): ButtonHTMLAttributes<HTMLButtonElement> {
+  function taskTrigger(entry: CalendarEntry, entryDate: string, surface: string, swatch = false): ButtonHTMLAttributes<HTMLButtonElement> {
     const key = surface + ":" + entryKey(entry);
     const open = !!menuEntry && menu?.key === key;
     const described = !!hintEntry && hint?.key === key && !menu && !dialog;
@@ -242,13 +238,24 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       stopHintClose();
       setHint(target(button));
     };
-    return {
-      disabled: busy,
+    let action: ButtonHTMLAttributes<HTMLButtonElement> = {
       "aria-label": (surface === "agenda" ? "업무 작업 선택 · " : "달력에서 업무 선택 · ") + entry.title,
-      "aria-expanded": open,
-      "aria-controls": open ? menuId : undefined,
-      "aria-describedby": described ? hintId : undefined,
+      "aria-expanded": open, "aria-controls": open ? menuId : undefined,
       onClick: event => showTaskMenu(target(event.currentTarget)),
+    };
+    if (swatch) {
+      action = availableActions(entry).settings ? {
+        "aria-label": "업무 표시 색 변경 · " + entry.title, "aria-haspopup": "dialog",
+        onClick: event => showTaskSettings(target(event.currentTarget)),
+      } : {
+        "aria-label": "날짜별 업무 보기 · " + entry.title, "aria-controls": agendaId,
+        onClick: () => openDayAgenda(entryDate),
+      };
+    }
+    return {
+      ...action,
+      disabled: busy,
+      "aria-describedby": described ? hintId : undefined,
       onFocus: event => showHint(event.currentTarget),
       onBlur: scheduleHintClose,
       onPointerEnter: event => { if (event.pointerType !== "touch") showHint(event.currentTarget); },
@@ -261,6 +268,24 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
         }
       },
     };
+  }
+
+  function dotButton({ entry, interval }: typeof scheduled[number], value: string, position: "header" | "row") {
+    const key = entryKey(entry);
+    return <button key={key} type="button" className="shared-duty-calendar-swatch"
+      data-calendar-header-dot={position === "header" ? key : undefined}
+      data-calendar-row-dot={position === "row" ? key : undefined}
+      data-work-type={entry.workType ?? undefined} data-color={interval.color ?? undefined}
+      style={interval.color ? { "--calendar-entry-color": interval.color } as CSSProperties : undefined}
+      tabIndex={value === date ? 0 : -1} {...taskTrigger(entry, value, position + "-dot", true)} />;
+  }
+
+  function overflowButton(value: string, ribbons: number, dots: number) {
+    if (!ribbons && !dots) return null;
+    const breakdown = [ribbons && "리본 " + ribbons + "건", dots && "점 일정 " + dots + "건"].filter(Boolean).join(" · ");
+    return <button className="shared-duty-calendar-more" type="button" aria-controls={agendaId}
+      aria-label={breakdown + " 더 보기 · " + fullDate.format(new Date(value))}
+      tabIndex={value === date ? 0 : -1} onClick={() => openDayAgenda(value)}>+{ribbons + dots}</button>;
   }
 
   function openWorkflow(intent: WorkflowIntent) {
@@ -313,7 +338,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       <div className="shared-duty-calendar-days" ref={days} role="group" aria-label="날짜 선택">
         {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from}>
           <div className="shared-duty-calendar-week-cells">
-            {week.dates.map(({ value, count, hidden, dots }) => <div key={value} className="shared-duty-calendar-cell"
+            {week.dates.map(({ value, count, hidden, headerDots }) => <div key={value} className="shared-duty-calendar-cell"
               data-calendar-cell={value} data-has-tasks={count > 0 || undefined} onClick={event => {
                 if (event.target === event.currentTarget) selectDate(value);
               }}>
@@ -325,32 +350,17 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
                   onClick={() => selectDate(value)} onKeyDown={event => handleDateKey(event, value)}>
                   <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
                 </button>
-                {dots.slice(0, dots.length > 2 ? 1 : 2).map(({ entry, interval }) => <button key={entryKey(entry)} type="button"
-                  className="shared-duty-calendar-swatch" data-calendar-header-dot={entryKey(entry)} title={entry.title}
-                  data-work-type={entry.workType ?? undefined} data-color={interval.color ?? undefined}
-                  style={interval.color ? { "--calendar-entry-color": interval.color } as CSSProperties : undefined}
-                  tabIndex={value === date ? 0 : -1}
-                  {...(availableActions(entry).settings ? colorButton(entry, value, "header") : {
-                    "aria-label": "날짜별 업무 보기 · " + entry.title, "aria-controls": agendaId,
-                    onClick: () => openDayAgenda(value),
-                  })} />)}
-                {dots.length > 2 && <button type="button" className="shared-duty-calendar-dot-group"
-                  aria-label={"점으로 표시한 업무 " + dots.length + "건 모두 보기 · " + fullDate.format(new Date(value))}
-                  aria-controls={agendaId} tabIndex={value === date ? 0 : -1} title="이 날짜의 점 일정 모두 보기"
-                  onClick={() => openDayAgenda(value)}><span aria-hidden="true">⋯</span></button>}
-                {!!hidden && <button className="shared-duty-calendar-more" type="button" aria-controls={agendaId}
-                  aria-label={"리본 " + hidden + "건 더 보기 · " + fullDate.format(new Date(value))}
-                  tabIndex={value === date ? 0 : -1} onClick={() => openDayAgenda(value)}>+{hidden}</button>}
+                {headerDots.slice(0, headerDotLimit).map(item => dotButton(item, value, "header"))}
+                {overflowButton(value, hidden, Math.max(0, headerDots.length - headerDotLimit))}
               </div>
             </div>)}
           </div>
-          {!!week.segments.length && <div className="shared-duty-calendar-tracks">
+          {(week.segments.length > 0 || week.dates.some(day => day.dotRow)) && <div className="shared-duty-calendar-tracks">
             {week.segments.map(segment => {
               const { entry, interval, from, through, firstColumn, lastColumn, lane, deadline, continuesLeft, continuesRight } = segment;
               const within = date >= from && date <= through;
               const triggerDate = within ? date : from;
               const tabIndex = within ? 0 : -1;
-              const dot = interval.shape === "dot";
               const style = {
                 gridColumn: (firstColumn + 1) + " / " + (lastColumn + 2), gridRow: lane + 1,
                 ...(interval.color ? { "--calendar-entry-color": interval.color } : {}),
@@ -365,8 +375,6 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
                 data-segment-from={from} data-segment-through={through} data-work-type={entry.workType ?? undefined}
                 data-completed={entry.done ? "true" : undefined} data-deadline={deadline ? "true" : undefined}
                 data-continues-left={continuesLeft ? "true" : undefined} data-continues-right={continuesRight ? "true" : undefined}>
-                {dot && (availableActions(entry).settings ? <button type="button" className="shared-duty-calendar-swatch"
-                  tabIndex={tabIndex} {...colorButton(entry, triggerDate, week.from)} /> : <span className="shared-duty-calendar-dot" aria-hidden="true" />)}
                 <button type="button" className="shared-duty-calendar-preview" {...taskTrigger(entry, triggerDate, week.from)}
                   aria-description={description || undefined} tabIndex={tabIndex}>
                   <span className="shared-duty-calendar-preview-title">{entry.title}</span>
@@ -375,6 +383,22 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
                 </button>
               </div>;
             })}
+            {week.dates.map(({ value, dotRow }, column) => dotRow && <div key={value}
+              className="shared-duty-calendar-dot-row" data-calendar-dot-row={value}
+              role="group" aria-label={fullDate.format(new Date(value)) + " 점 일정"}
+              style={{ gridColumn: column + 1, gridRow: dotRow.lane + 1 }}>
+              {dotRow.dots.slice(0, rowDotLimit).map(item => <div key={entryKey(item.entry)}
+                className="shared-duty-calendar-dot-item" data-titled={dotRow.dots.length <= 2 || undefined}
+                data-completed={item.done || undefined}>
+                {dotButton(item, value, "row")}
+                {dotRow.dots.length <= 2 && <button type="button" className="shared-duty-calendar-preview"
+                  {...taskTrigger(item.entry, value, "dot-title")} tabIndex={value === date ? 0 : -1}>
+                  <span className="shared-duty-calendar-preview-title">{item.entry.title}</span>
+                </button>}
+              </div>)}
+              {overflowButton(value, 0, Math.max(0, dotRow.dots.length - rowDotLimit))}
+            </div>)}
+
           </div>}
         </div>)}
       </div>
@@ -395,7 +419,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
         {activeTasks.map(entry => <DutyAgendaRow key={entryKey(entry)} entry={entry} triggerProps={taskTrigger(entry, date, "agenda")} />)}
       </ul> : <p className="shared-duty-empty">이 날짜에 예정된 업무가 없습니다.</p>}
     </section>
-    {hint && hintEntry && !menu && !dialog && <CalendarTaskContext id={hintId} task={hintEntry.task} category={hintCategory || undefined}
+    {hint && hintEntry && !menu && !dialog && <CalendarTaskContext id={hintId} task={hintEntry.task} entryTitle={hintEntry.title} category={hintCategory || undefined}
       child={hintEntry.childIndex !== undefined} anchor={hint.button} today={today}
       history={hintHistory || noHistory} />}
     {menu && menuEntry && <CalendarTaskMenu id={menuId} title={menuEntry.title} anchor={menu.button} busy={busy}

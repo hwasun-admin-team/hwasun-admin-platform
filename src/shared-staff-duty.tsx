@@ -37,7 +37,7 @@ type Submission = { command: SharedDutyCommand | WorkflowCreate | WorkflowAttach
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>;
 type WorkType = SharedDutyStructure["workType"];
 type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
-type CategoryHistoryEntry = { id: string; title: string; completedOn: string };
+type CategoryHistoryEntry = { id: string; title: string; completedOn: string; completedAt: string };
 type DraftChild = SharedDutyStructure["checklist"][number] & { key: string };
 type Draft = {
   title: string; assigneeId: string; dueOn: string; shared: boolean;
@@ -273,7 +273,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     const recorded = new Set<string>();
     const add = (section: string, id: string, title: string, value: string) => {
       const key = workflowSectionKey(section);
-      const entry = { id, title, completedOn: seoulToday(new Date(value)) };
+      const entry = { id, title, completedOn: seoulToday(new Date(value)), completedAt: value };
       const group = history.get(key);
       if (group) group.push(entry);
       else history.set(key, [entry]);
@@ -287,7 +287,6 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       categories.set(task.id, section);
       if (task.completedAt && !recorded.has(task.id)) add(section, task.id, task.title, task.completedAt);
     }
-    for (const entries of history.values()) entries.sort((a, b) => b.completedOn.localeCompare(a.completedOn));
     return { categoryByDuty: categories, categoryHistory: history };
   }, [snapshot, workflows, workflowCases]);
   const inlineTask = inlineWorkflow && snapshot?.tasks.find(task => task.id === inlineWorkflow.taskId);
