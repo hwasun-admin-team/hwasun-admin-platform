@@ -127,6 +127,18 @@
 .shared-duty-form-title, .shared-duty-form-children, .shared-duty-form .shared-duty-actions, .shared-duty-form .shared-duty-share { grid-column: 1 / -1; }
 .shared-duty-form-basics { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .shared-duty-form-name { grid-column: 1 / -1; }
+.shared-duty-register-shapes {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.shared-duty-register-shapes button[aria-pressed="true"] {
+  color: var(--shared-duty-green);
+  border-color: var(--shared-duty-green);
+  background: var(--shared-duty-pale);
+  box-shadow: inset 0 0 0 1px var(--shared-duty-green);
+}
 .shared-duty-form-self { display: none; }
 .shared-duty-form :is(input:not([type=checkbox]),select,textarea) {
   box-sizing: border-box;

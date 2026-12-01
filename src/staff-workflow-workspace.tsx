@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, type StaffWorkflowFile } from "./staff-workflow-files-api";
+import { calendarEvidenceCases, calendarStageEvidence } from "./shared-duty-calendar-suggestions";
 import {
   workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryLabels, workflowModeLabels, workflowProcedures,
   workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
@@ -36,6 +37,7 @@ type DialogProps = Pick<Props, "cases" | "client" | "scope" | "active" | "canMan
   relatedCases?: WorkflowCaseSummary[];
   initialStepTitle?: string;
 };
+type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { inputsLocked: boolean };
 type View = "open" | "closed" | "standards";
 type CaseStep = WorkflowDetails["case"]["steps"][number];
 type StepStatus = CaseStep["status"];
@@ -215,8 +217,40 @@ function CaseHistory({ details }: { details: WorkflowDetails }) {
   </details>;
 }
 
+type EvidenceSources = Parameters<typeof calendarStageEvidence>[2];
+
+function CalendarStageSuggestions({ current, step, cases, api, fileApi }: {
+  current: WorkflowCaseSummary;
+  step: CaseStep;
+  cases: readonly WorkflowCaseSummary[];
+  api: WorkflowApi;
+  fileApi: FilesApi;
+}) {
+  const ids = calendarEvidenceCases(current, cases).slice(0, 5).map(entry => entry.id).join(",");
+  const [loaded, setLoaded] = useState<{ ids: string; api: WorkflowApi; sources: EvidenceSources }>();
+
+  useEffect(() => {
+    if (!ids) return;
+    let active = true;
+    void Promise.allSettled(ids.split(",").map(async id => {
+      const [details, files] = await Promise.all([api.get(id), fileApi.list(id)]);
+      return { details, files };
+    })).then(results => {
+      if (active) setLoaded({ ids, api, sources: results.flatMap(result => result.status === "fulfilled" ? [result.value] : []) });
+    });
+    return () => { active = false; };
+  }, [api, fileApi, ids]);
+
+  if (loaded?.ids !== ids || loaded.api !== api) return null;
+  const suggestions = calendarStageEvidence(current, step, loaded.sources);
+  return suggestions.length ? <aside className="workflow-calendar-suggestions" aria-label="등록 참고 자료">
+    <strong>같은 단계의 등록 참고</strong>
+    <ul>{suggestions.map(({ label, caseCount }) => <li key={label}>{label} · 완료 사례 {caseCount}건</li>)}</ul>
+  </aside> : null;
+}
+
 function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen,
-  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle }: {
+  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, calendarDrawer = false, inputsLocked = false }: {
   id: string;
   cases: WorkflowCaseSummary[];
   api: WorkflowApi;
@@ -233,6 +267,8 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
   reloadToken: number;
   dialogMode?: DialogMode;
   initialStepTitle?: string;
+  calendarDrawer?: boolean;
+  inputsLocked?: boolean;
 }) {
   const [details, setDetails] = useState<WorkflowDetails | null>(null);
   const [files, setFiles] = useState<StaffWorkflowFile[]>([]);
@@ -254,7 +290,18 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
   const inFlight = useRef(false);
   const mounted = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const timeline = useRef<HTMLOListElement>(null);
   const noteId = useId();
+
+  useLayoutEffect(() => {
+    const list = timeline.current;
+    const button = list?.querySelector('button[aria-pressed="true"]');
+    if (!list || !button) return;
+    const outer = list.getBoundingClientRect();
+    const inner = button.getBoundingClientRect();
+    if (inner.bottom > outer.bottom) list.scrollTop += inner.bottom - outer.bottom + 4;
+    else if (inner.top < outer.top) list.scrollTop -= outer.top - inner.top + 4;
+  }, [selectedStep]);
 
   useEffect(() => {
     mounted.current = true;
@@ -392,7 +439,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     });
   }
 
-  const locked = loading || busy || !!retry;
+  const locked = loading || busy || !!retry || inputsLocked;
   const snapshot = details?.case;
   const outcomeStale = outcomeRevision !== null && outcomeRevision !== snapshot?.revision;
   const open = snapshot?.status === "open";
@@ -423,17 +470,21 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
       }} />;
   }
 
-  return <section className="workflow-case" aria-label="업무 진행과 증빙" aria-busy={loading || busy}>
-    <header className="workflow-header">
+  return <section className={calendarDrawer ? "workflow-case workflow-calendar-case" : "workflow-case"}
+    aria-label="업무 진행과 증빙" aria-busy={loading || busy}>
+    {!calendarDrawer && <header className="workflow-header">
       <div><h2 ref={heading} tabIndex={-1}>{snapshot?.title ?? "업무 진행과 증빙"}</h2>
         {snapshot && <CaseSummary entry={snapshot} />}</div>
       <div className="workflow-controls">
         <button type="button" disabled={locked} onClick={refresh}>다시 조회</button>
         {!dialogMode && <button type="button" disabled={keepsDraft} onClick={onClose}>{closeLabel}</button>}
       </div>
-    </header>
+    </header>}
     {loading && !snapshot && <p role="status">업무 진행 정보를 불러오고 있습니다.</p>}
     {(writeError || readError) && <p className="workflow-error" role="alert">{writeError || readError}</p>}
+    {calendarDrawer && (readError || filesError) && <div className="workflow-controls">
+      <button type="button" disabled={locked || keepsDraft} onClick={refresh}>다시 조회</button>
+    </div>}
     {feedback && <p className="workflow-notice" role="status">{feedback}</p>}
     {retry && !busy && <div className="workflow-controls">
       <button type="button" onClick={() => void send(retry)}>같은 요청 다시 보내기</button>
@@ -452,11 +503,20 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     {!!snapshot && !!details && <>
       {!evidence && <CaseComparison entry={snapshot} previous={previous} locked={locked || keepsDraft} onOpen={onOpen} />}
       <div className={"workflow-detail-grid" + (evidence ? " workflow-evidence-grid" : "")}>
-        <section className="workflow-panel" aria-label={evidence ? "단계별 진행 자료" : "진행 타임라인"}>
-          <div className="workflow-panel-heading"><h3>{evidence ? "단계별 진행 자료" : "진행 타임라인"}</h3>
+        <section className="workflow-panel" aria-label={calendarDrawer ? "진행 단계" : evidence ? "단계별 진행 자료" : "진행 타임라인"}>
+          <div className="workflow-panel-heading"><h3>{calendarDrawer ? "진행 단계" : evidence ? "단계별 진행 자료" : "진행 타임라인"}</h3>
             <span>완료 {snapshot.steps.filter(step => step.status === "done").length}/{snapshot.steps.length}단계</span></div>
           {evidence && <>
-            {snapshot.steps.length > 0 && <label>자료를 연결할 단계
+            {calendarDrawer && snapshot.steps.length > 0 && <ol ref={timeline} className="workflow-calendar-steps" aria-label="자료를 연결할 단계">
+              {snapshot.steps.map((step, index) => <li key={step.key}>
+                <button type="button" aria-pressed={evidenceStep?.key === step.key} disabled={locked || keepsDraft}
+                  onClick={() => setSelectedStep(step.key)}>
+                  <span aria-hidden="true">{index + 1}</span><span>{step.title}</span>
+                  <span className="workflow-step-status" data-status={step.status}>{workflowStatusLabels[step.status]}</span>
+                </button>
+              </li>)}
+            </ol>}
+            {!calendarDrawer && snapshot.steps.length > 0 && <label>자료를 연결할 단계
               <select aria-label="자료를 연결할 단계" value={evidenceStep?.key ?? ""} disabled={locked || keepsDraft}
                 onChange={event => setSelectedStep(event.currentTarget.value)}>
                 {snapshot.steps.map((step, index) => <option key={step.key} value={step.key}>
@@ -472,6 +532,8 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
               {edit && fileUploader("material", null, "업무 공통 자료 파일", "진행 자료 저장")}
             </div>}
           </>}
+          {calendarDrawer && evidenceStep && <CalendarStageSuggestions
+            current={snapshot} step={evidenceStep} cases={cases} api={api} fileApi={fileApi} />}
           <ol className={"workflow-timeline" + (evidence ? " workflow-evidence-selected" : "")}>{shownSteps.map(step => <li key={step.key} data-workflow-step={step.key}>
             <section className="workflow-timeline-card">
               <div className="workflow-step-heading">
@@ -581,6 +643,21 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     </>}
   </section>;
 }
+
+export function StaffWorkflowCalendarPanel({ id, cases, relatedCases, initialStepTitle, client, scope, active, canManage,
+  onChanged, onPendingChange, onCompleteWork, reloadToken = 0, inputsLocked }: CalendarPanelProps) {
+  const { projectId, userId } = scope;
+  const api = useMemo(() => createStaffWorkflowApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
+  const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
+  return <div className="staff-workflow-workspace">
+    <WorkflowCaseDetail key={id} id={id} cases={relatedCases ?? cases} api={api} fileApi={fileApi} scope={scope} active={active}
+      dialogMode="evidence" calendarDrawer initialStepTitle={initialStepTitle} inputsLocked={inputsLocked}
+      canManage={canManage} onChanged={onChanged} onClose={dismissCalendarPanel} closeLabel="닫기" onOpen={dismissCalendarPanel}
+      onPendingChange={onPendingChange} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
+  </div>;
+}
+
+function dismissCalendarPanel() {}
 
 export function StaffWorkflowCaseDialog({ id, mode, cases, relatedCases, initialStepTitle, client, scope, active, canManage,
   onClose, onChanged, onPendingChange, onCompleteWork, reloadToken = 0 }: DialogProps) {
