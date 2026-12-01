@@ -47,7 +47,7 @@ it("edits and removes unused stages as the assignee, preserving order, revision,
     {key: "last", title: "마지막 단계", requirement: "optional"}]);
   const add = timeline(id, 1, "add", "extra", {title: "현장 확인", ...plan});
   expect((await detail(id, colleague)).canEdit).toBe(false);
-  for (const actor of [colleague, manager]) await expect(command(add, actor)).rejects.toMatchObject({code: "42501"});
+  await expect(command(add, colleague)).rejects.toMatchObject({code: "42501"});
   const key = randomUUID();
   expect(await command(add, owner, key)).toEqual({id, revision: 2});
   expect(await command(add, owner, key)).toEqual({id, revision: 2});
@@ -59,7 +59,7 @@ it("edits and removes unused stages as the assignee, preserving order, revision,
     {subtasks: [dot, dot]}, {subtasks: [{...dot, important: "true"}]},
     {subtasks: Array.from({length: 21}, (_, i) => ({...dot, key: "d" + i}))},
   ]) await expect(command({...edit, ...invalid})).rejects.toMatchObject({code: "22023"});
-  expect(await command(edit)).toEqual({id, revision: 3});
+  expect(await command(edit, manager)).toEqual({id, revision: 3});
   const updated = await detail(id);
   expect(updated.case.steps.at(-1)).toMatchObject({key: "extra", title: "현장 확인 수정", estimatedMinutes: 10080, subtasks: [dot]});
   expect(updated.history.filter(event => event.action === "editTimeline").map(event => event.stepKey)).toEqual(["extra", "extra"]);

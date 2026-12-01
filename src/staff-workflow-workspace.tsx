@@ -472,7 +472,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
   const initialCalendarStep = calendarDrawer && initialStepTitle?.trim().normalize("NFKC");
   const evidenceExamples = useCalendarEvidenceExamples(calendarDrawer && edit && shownSteps.length ? snapshot : undefined, cases, api, fileApi);
   const timelineTitle = evidence && !calendarDrawer ? "단계별 진행 자료" : "진행 타임라인";
-  const canEditTimeline = edit && (!evidence || calendarDrawer);
+  const canEditTimeline = (edit || review) && (!evidence || calendarDrawer);
   const timelineActionsLocked = locked || keepsDraft;
   const timelineStepMissing = !!timelineEdit && timelineEdit.intent.kind !== "addStep" &&
     !snapshot?.steps.some(step => step.key === timelineEdit.stepKey);
@@ -630,7 +630,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
                 onSave={(status, note, followUpOn) => command(editing.approve
                   ? { op: "approveSkip", id, expectedRevision: editing.revision, stepKey: step.key, note }
                   : { op: "step", id, expectedRevision: editing.revision, stepKey: step.key, status, note, followUpOn })} /> :
-                (edit || review && step.requirement === "required" && step.status !== "done" && step.status !== "skipped") &&
+                (canEditStep(step) || edit || review && step.requirement === "required" && step.status !== "done" && step.status !== "skipped") &&
                 <div className="workflow-controls">
                   {canEditStep(step) && <button type="button" disabled={timelineActionsLocked} aria-label={step.title + " 단계 편집"}
                     onClick={event => openTimelineEditor({ kind: "editStep", step }, event.currentTarget)}>단계 편집</button>}

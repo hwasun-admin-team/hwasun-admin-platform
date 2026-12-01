@@ -2,6 +2,7 @@ import { groups } from "./administration-catalog";
 import { effectiveDutyWorkType, dutyPlanCsv, moveDutyTask, removeDutyDomain, renameDutyEntity, reorderDutyDomain, validateDutyPlan, validateDutySchedule, defaultDutySchedule, normalizeDutyRoleTitle, type DutyPlan, type DutyTask, type DutySchedule } from "./staff-duty-model";
 import { createInitialDutyPlan, dutySourceNote } from "./staff-duty-seed";
 import { dutyStorageKey, DutyPlanStorage, type DutySavedPlan, type DutyStorageScope } from "./staff-duty-storage";
+import { dutyBoardPlan, type DutyBoardApi } from "./staff-duty-board-api";
 import { dutyScheduleLabel } from "./staff-duty-progress";
 import { DutyStatusWorkspace } from "./staff-duty-status-workspace";
 import { addDutyChecklistItem, issueDutyInstruction, setDutySchedule, setDutyChecklistSchedule } from "./staff-duty-calendar-actions";
@@ -19,7 +20,7 @@ const storageMessage = (error: unknown) => error instanceof Error ? error.messag
 const planningContent = (plan: DutyPlan) => JSON.stringify({ ...plan, version: undefined, progress: undefined, tips: undefined });
 const boardContent = (plan: DutyPlan) => JSON.stringify({ year: plan.year, domains: plan.domains, roles: plan.roles, tasks: plan.tasks });
 
-/** A browser-only planning document. Never reads employee records or grants permissions. */
+/** The verified common workspace may inject institution-wide structural board storage. */
 export class StaffDutyWorkspace {
   constructor(private readonly sharedPage = false, private readonly onBoardSaved?: () => void) {}
   private rolePreview = true;
@@ -33,6 +34,13 @@ export class StaffDutyWorkspace {
   private savedPlan = structuredClone(this.plan);
   private storage: DutyPlanStorage | null = null;
   private scope: DutyStorageScope | null = null;
+  private boardApi: DutyBoardApi | null = null;
+  private boardReady = false;
+  private boardLoading = false;
+  private boardRead = 0;
+  private boardRevision: string | null = null;
+  private boardRetry: { content: string; expected: string | null; request: string } | null = null;
+  private localArchive = false;
   private suspended = false;
   private suspendedDom: DocumentFragment | null = null;
   private resumeFocusId = "";
@@ -81,6 +89,11 @@ export class StaffDutyWorkspace {
   private readonly storageListener = (event: StorageEvent) => {
     if (this.suspended || !this.scope || event.key !== dutyStorageKey(this.scope) && event.key !== null) return;
     if (!this.sharedPage && !this.host?.isConnected) return;
+    if (this.boardApi) {
+      // Other devices publish through the server. A local backup is never a shared revision.
+      this.refreshBoard();
+      return;
+    }
     try {
       if (this.sharedPage && !this.loaded) { this.load(); return; }
       const latest = this.storage?.read();
@@ -129,26 +142,35 @@ export class StaffDutyWorkspace {
 
   get hasPendingWork() { return this.unsaved || this.memoryChanged || this.saving || this.editing || this.dialogChanged; }
   get mounted() { return !!this.host?.isConnected; }
-  savedBoard(): DutyPlan {
+  get boardLoaded() { return this.boardApi ? this.boardReady && !this.suspended : this.loaded; }
+  savedBoard(): DutyPlan | null {
+    if (this.boardApi && (this.suspended || !this.boardReady)) return null;
     if (this.suspended) return createInitialDutyPlan();
     if (!this.loaded && this.scope) this.load();
-    return structuredClone(this.savedPlan);
+    return this.boardApi ? dutyBoardPlan(this.savedPlan) : structuredClone(this.savedPlan);
   }
-  private rememberSavedBoard(plan: DutyPlan) {
+  private rememberSavedBoard(plan: DutyPlan, notify = false) {
     if (!this.sharedPage) return;
     const boardChanged = boardContent(plan) !== boardContent(this.savedPlan);
     this.savedPlan = structuredClone(plan);
-    if (boardChanged && this.onBoardSaved) {
+    if ((boardChanged || notify) && this.onBoardSaved) {
       const generation = this.generation;
       queueMicrotask(() => { if (generation === this.generation && !this.suspended) this.onBoardSaved?.(); });
     }
   }
   private scopeKey() { return `${this.generation}:${this.scope ? dutyStorageKey(this.scope) : "memory"}`; }
-  setScope(scope: DutyStorageScope | null) {
+  setScope(scope: DutyStorageScope | null, boardApi?: DutyBoardApi) {
     const before = this.scope ? dutyStorageKey(this.scope) : null, after = scope ? dutyStorageKey(scope) : null;
     const resuming = this.suspended;
     if (before !== after) this.clearPrivate();
     this.scope = scope ? { ...scope } : null; this.suspended = false;
+    const previousApi = this.boardApi;
+    this.boardApi = this.sharedPage && this.scope ? boardApi ?? null : null;
+    if (previousApi !== this.boardApi) { this.boardRead++; this.boardLoading = false; }
+    if (this.boardApi && (this.boardApi !== previousApi || resuming || !this.boardReady)) {
+      this.load();
+      this.refreshBoard();
+    }
     if (this.sharedPage && this.scope) window.addEventListener("storage", this.storageListener);
     if (this.host && this.suspendedDom && before === after) { this.host.replaceChildren(this.suspendedDom); this.suspendedDom = null; this.bind(); if (this.mode === "plan") this.layout.attach(this.host); if (this.editing || this.dialogChanged || this.dialog) { if (this.sharedPage) this.load(); return; } }
     if (this.host) { this.load(); this.draw(); }
@@ -156,12 +178,15 @@ export class StaffDutyWorkspace {
   }
   suspend() {
     if (this.suspended) return; this.pendingInlineFocus = null; this.layout.detach(); this.dragging = null; this.childDragSource = false; this.suspended = true; this.generation++;
+    this.boardRead++; this.boardLoading = false;
     this.closeSaveDialog();
     if (this.saving) { this.saving = false; this.unsaved = true; this.conflict = true; this.notice = "접근 재확인 중 저장 결과를 확인하지 못했습니다. 현재 초안을 백업한 뒤 최신 저장값을 확인해 주세요."; this.warning = true; }
     if (this.host) { this.resumeFocusId = this.host.contains(document.activeElement) ? (document.activeElement as HTMLElement).id : ""; this.suspendedDom = document.createDocumentFragment(); this.suspendedDom.append(...Array.from(this.host.childNodes)); this.host.innerHTML = '<section class="dp-notice" role="status">계정·기관 접근을 다시 확인하고 있습니다. 이전 업무 계획과 입력 내용은 확인 전 화면에서 닫았습니다.</section>'; }
   }
   clearPrivate() {
     this.closeSaveDialog();
+    this.boardRead++; this.boardApi = null; this.boardReady = false; this.boardLoading = false;
+    this.boardRevision = null; this.boardRetry = null; this.localArchive = false;
     if (this.sharedPage) window.removeEventListener("storage", this.storageListener);
     this.pendingInlineFocus = null; this.layout.clear(); this.dragging = null; this.childDragSource = false; this.inlineEpoch++; this.generation++; this.statusWorkspace.clearPrivate(); this.plan = createInitialDutyPlan(); this.storage = null; this.scope = null; this.revision = null; this.loaded = false; this.suspended = false; this.suspendedDom = null; this.resumeFocusId = ""; this.saving = false; this.memoryChanged = false; this.unsaved = false; this.conflict = false; this.dialog = null; this.dialogChanged = false; this.editing = false; this.search = ""; this.domainFilter = "all"; this.sourceFilter = "all"; this.compact = false; this.undo = []; this.redo = []; this.selected = null; this.mode = "plan";
     this.rememberSavedBoard(this.plan);
@@ -203,6 +228,7 @@ export class StaffDutyWorkspace {
 
   private load() {
     if (this.loaded) {
+      if (this.boardApi) return;
       if (this.storage && (this.sharedPage || !this.unsaved && !this.conflict)) {
         try {
           const latest = this.storage.read();
@@ -226,13 +252,124 @@ export class StaffDutyWorkspace {
         this.rememberSavedBoard(this.plan);
         if (!this.sharedPage) this.notice = "이 브라우저에 저장된 업무분장 초안을 불러왔습니다.";
       }
-    } catch (error) { this.blockStorage(error); }
+    } catch (error) {
+      if (!this.boardApi) this.blockStorage(error);
+      else this.storage = null;
+    }
+  }
+
+  refreshBoard() { void this.readBoard(false); }
+
+  private async readBoard(discard: boolean) {
+    const api = this.boardApi;
+    if (!api || this.suspended || this.saving || this.boardLoading) return;
+    const identity = this.scopeKey(), read = ++this.boardRead;
+    const current = () => this.scopeKey() === identity && this.boardApi === api && this.boardRead === read && !this.suspended;
+    this.boardLoading = true;
+    try {
+      const saved = await api.read();
+      if (!current()) return;
+      const revision = saved?.revision ?? null;
+      if (this.boardReady && this.boardRevision === revision && !discard) return;
+      const recovered = !!saved && saved.revision === this.boardRetry?.request
+        && boardContent(saved.plan) === this.boardRetry.content && boardContent(this.plan) === this.boardRetry.content;
+      if (!discard && !recovered && (this.hasPendingWork || this.dialog || this.dragging)) {
+        this.conflict = true; this.warning = true;
+        this.notice = "기관 저장본이 변경됐습니다. 현재 편집본을 백업한 뒤 최신 기관 저장본을 다시 불러오세요.";
+        if (saved) this.rememberSavedBoard(saved.plan);
+        this.closeSaveDialog(); this.updateNotice();
+        return;
+      }
+      let local: DutySavedPlan | null = null;
+      try { local = this.storage?.read() ?? null; } catch { /* Keep an unreadable local backup untouched. */ }
+      this.localArchive = !!(local && saved && boardContent(saved.plan) !== boardContent(local.plan));
+      if (this.storage) {
+        try { this.localArchive ||= !!window.localStorage.getItem(this.storage.key + ":before-institution"); } catch { /* Browser storage is optional. */ }
+      }
+      const working = recovered ? this.plan : saved?.plan ?? local?.plan ?? createInitialDutyPlan();
+      this.plan = working;
+      this.revision = local?.revision ?? null;
+      if (local && saved && !recovered) {
+        // The browser may have private progress referencing tasks removed on another device.
+        try {
+          this.plan = validateDutyPlan({ ...working, progress: local.plan.progress, instructions: local.plan.instructions,
+            tips: local.plan.tips, handoffs: local.plan.handoffs });
+        } catch { /* The complete legacy plan remains available as a separate backup. */ }
+      }
+      this.boardRevision = revision; this.boardReady = true; this.boardRetry = null;
+      this.unsaved = false; this.memoryChanged = false; this.conflict = false; this.warning = false;
+      this.dialog = null; this.editing = false; this.dialogChanged = false; this.undo = []; this.redo = [];
+      this.notice = saved ? "기관에 저장된 업무분장표를 불러왔습니다." : "아직 기관 저장본이 없습니다. 현재 분장표를 확인한 뒤 저장하면 다른 기기에서도 열 수 있습니다.";
+      this.showStatusNotice = true;
+      this.rememberSavedBoard(this.plan, true);
+      this.draw();
+    } catch (error) {
+      if (!current()) return;
+      if ((error as {code?: string} | null)?.code === "access") {
+        this.boardReady = false; this.onBoardSaved?.();
+      }
+      this.warning = true; this.conflict = true; this.notice = storageMessage(error);
+      if (this.boardReady) this.updateNotice(); else this.draw();
+    } finally {
+      if (current()) {
+        this.boardLoading = false;
+        if (!this.boardReady && !this.suspended) this.draw();
+      }
+    }
+  }
+
+  private async saveBoard() {
+    const api = this.boardApi;
+    if (!api || !this.canSave()) return;
+    const localPlan = structuredClone(this.plan);
+    const plan = dutyBoardPlan(localPlan);
+    const identity = this.scopeKey(), expected = this.boardRevision, content = boardContent(plan);
+    const current = () => this.scopeKey() === identity && this.boardApi === api && !this.suspended;
+    if (this.boardRetry?.content !== content || this.boardRetry.expected !== expected) {
+      this.boardRetry = { content, expected, request: crypto.randomUUID() };
+    }
+    const request = this.boardRetry.request;
+    this.boardRead++; this.boardLoading = false; this.saving = true;
+    try {
+      const saved = await api.save(plan, expected, request);
+      if (!current()) return;
+      this.boardRevision = saved.revision; this.boardRetry = null; this.unsaved = false; this.memoryChanged = false;
+      this.warning = false; this.showStatusNotice = true; this.notice = "기관에 업무분장표를 저장했습니다. 다른 기기에서도 같은 분장표를 열 수 있습니다.";
+      this.rememberSavedBoard(localPlan, true);
+      try {
+        if (!this.storage) throw new Error();
+        this.archiveBeforeReplacement(localPlan);
+        const backup = await this.storage.saveExclusive(localPlan, this.revision, current);
+        if (current()) this.revision = backup.revision;
+      } catch {
+        if (current()) this.notice += " 이 기기의 백업은 갱신하지 못했습니다.";
+      }
+    } catch (error) {
+      if (!current()) return;
+      const code = (error as {code?: string} | null)?.code;
+      this.warning = true; this.showStatusNotice = true; this.notice = storageMessage(error);
+      this.conflict = code === "conflict" || code === "access";
+      if (code === "access") { this.boardReady = false; this.onBoardSaved?.(); }
+      if (this.conflict) this.notice += " 현재 초안을 유지했습니다. 최신 기관 저장본을 다시 불러와 주세요.";
+    } finally {
+      if (current()) { this.saving = false; this.draw(); this.host?.querySelector<HTMLElement>(this.conflict ? "#dp-reload" : this.canSave() ? "#dp-save" : "#dp-save-state")?.focus({preventScroll:true}); }
+    }
+  }
+
+  private archiveBeforeReplacement(next: DutyPlan) {
+    if (!this.storage || !this.boardApi) return;
+    const previous = this.storage.read();
+    if (!previous || boardContent(previous.plan) === boardContent(next)) return;
+    const key = this.storage.key + ":before-institution";
+    if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, JSON.stringify(previous.plan));
+    this.localArchive = true;
   }
   private blockStorage(error: unknown) {
     this.warning = true; this.conflict = true;
     this.notice = `${storageMessage(error)} 기존 저장값은 보존합니다. 변경 전 백업을 확인해 주세요.`;
   }
   private async persist(confirmed = false) {
+    if (confirmed && this.boardApi) { await this.saveBoard(); return; }
     if (this.saving || this.suspended || !this.unsaved) return;
     if (!this.scope && !this.sharedPage) { this.unsaved = false; this.memoryChanged = true; this.warning = false; return; }
     const identity = this.scopeKey(), expected = this.revision, plan = structuredClone(this.plan);
@@ -240,6 +377,7 @@ export class StaffDutyWorkspace {
     try {
       if (this.conflict) throw new Error("다른 창 변경 또는 기존 저장값을 먼저 확인해 주세요.");
       if (!this.storage) throw new Error("브라우저 저장소를 사용할 수 없습니다. 초안 백업으로 보관해 주세요.");
+      this.archiveBeforeReplacement(plan);
       const saved = await this.storage.saveExclusive(plan, expected, () => this.scopeKey() === identity && !this.suspended);
       if (this.scopeKey() !== identity || this.suspended) return;
       this.revision = saved.revision; this.unsaved = false; this.memoryChanged = false; this.warning = false;
@@ -247,6 +385,11 @@ export class StaffDutyWorkspace {
       if (confirmed) { this.notice = "업무분장표 변경을 저장했습니다."; this.showStatusNotice = true; }
     } catch (error) {
       if (this.scopeKey() !== identity || this.suspended) return;
+      if (this.boardApi) {
+        this.unsaved = false; this.memoryChanged = true; this.warning = true; this.showStatusNotice = true;
+        this.notice = "직책별 미리보기 기록을 이 기기에 저장하지 못했습니다. 현재 기록은 창을 닫기 전에 백업할 수 있습니다.";
+        return;
+      }
       this.unsaved = true; this.warning = true; this.notice = `${storageMessage(error)} 현재 변경은 이 창에 유지합니다. 초안 백업 후 저장 상태를 확인해 주세요.`;
       if (this.sharedPage && this.storage) {
         try {
@@ -334,20 +477,24 @@ export class StaffDutyWorkspace {
   }
   private noticeVisible() { return this.warning || this.showStatusNotice || !this.sharedPage && this.mode === "plan"; }
   private noticeMarkup() {
-    return `<div id="dp-notice" class="dp-notice${this.warning ? " dp-warning" : ""}" role="status" ${this.noticeVisible() ? "" : "hidden"}>${this.noticeVisible() ? esc(this.notice) : ""}</div><div class="dp-actions"><button type="button" id="dp-reload" ${this.conflict ? "" : "hidden"}>다른 창 변경 불러오기</button>${!this.sharedPage && this.unsaved && !this.conflict ? '<button type="button" id="dp-save-retry">브라우저 저장 다시 시도</button>' : ""}</div>`;
+    return `<div id="dp-notice" class="dp-notice${this.warning ? " dp-warning" : ""}" role="status" ${this.noticeVisible() ? "" : "hidden"}>${this.noticeVisible() ? esc(this.notice) : ""}</div><div class="dp-actions"><button type="button" id="dp-reload" ${this.conflict ? "" : "hidden"}>${this.boardApi ? "최신 기관 저장본 다시 불러오기" : "다른 창 변경 불러오기"}</button>${this.localArchive ? '<button type="button" id="dp-local-archive">이전 브라우저 초안 백업</button>' : ""}${!this.sharedPage && this.unsaved && !this.conflict ? '<button type="button" id="dp-save-retry">브라우저 저장 다시 시도</button>' : ""}</div>`;
   }
   private saveStateLabel() {
-    if (this.saving) return "브라우저 저장 중";
+    if (this.saving) return this.boardApi && this.mode === "plan" ? "기관에 저장 중" : "저장 중";
     if (this.unsaved) return this.sharedPage ? "미저장 변경 있음" : "저장 확인 필요";
+    if (this.boardApi) return this.boardRevision ? "기관 저장본" : "기관에 처음 저장할 초안";
     return this.scope ? "현재 계정·기관의 브라우저 초안" : "이 창의 초안 · 미공유";
   }
-  private canSave() { return this.sharedPage && this.unsaved && !this.conflict && !this.saving && !this.suspended; }
+  private canSave() {
+    return this.sharedPage && (!this.boardApi || this.boardReady) && (this.unsaved || !!this.boardApi && !this.boardRevision)
+      && !this.conflict && !this.saving && !this.suspended;
+  }
   private saveButton() {
     return this.sharedPage ? `<button type="button" id="dp-save" class="primary" aria-haspopup="dialog" ${this.canSave() ? "" : "disabled"}>저장</button>` : "";
   }
   private saveDialogMarkup() {
     if (!this.sharedPage) return "";
-    return `<dialog id="dp-save-dialog" class="dp-save-dialog" aria-labelledby="dp-save-title"><h2 id="dp-save-title">변경된 내용을 저장하시겠습니까?</h2><div class="dp-actions"><button type="button" id="dp-save-cancel" autofocus><span aria-hidden="true">X</span> 취소</button><button type="button" id="dp-save-confirm" class="primary"><span aria-hidden="true">O</span> 저장</button></div></dialog>`;
+    return `<dialog id="dp-save-dialog" class="dp-save-dialog" aria-labelledby="dp-save-title"><h2 id="dp-save-title">변경된 내용을 저장하시겠습니까?</h2>${this.boardApi ? "<p>기관에 업무분장표를 저장하면 다른 기기에서도 직책·업무·배정·일정을 확인할 수 있습니다. 직책별 미리보기의 진행 기록은 이 브라우저에 보관합니다.</p>" : ""}<div class="dp-actions"><button type="button" id="dp-save-cancel" autofocus><span aria-hidden="true">X</span> 취소</button><button type="button" id="dp-save-confirm" class="primary"><span aria-hidden="true">O</span> 저장</button></div></dialog>`;
   }
   private closeSaveDialog() {
     this.host?.querySelector<HTMLDialogElement>("#dp-save-dialog[open]")?.close();
@@ -437,12 +584,22 @@ export class StaffDutyWorkspace {
     if (!this.host || this.suspended) return;
     this.closeSaveDialog();
     this.layout.detach();
+    if (this.boardApi && !this.boardReady) {
+      this.host.innerHTML = this.boardLoading
+        ? '<p class="dp-notice" role="status">기관에 저장된 업무분장표를 확인하고 있습니다.</p>'
+        : `<p class="dp-notice dp-warning" role="alert">${esc(this.notice)}</p><button type="button" id="dp-reload">최신 기관 저장본 다시 불러오기</button>`;
+      this.host.querySelector<HTMLButtonElement>("#dp-reload")?.addEventListener("click", () => {
+        if (this.hasPendingWork && !window.confirm("현재 미저장 입력을 닫고 최신 기관 저장본을 불러올까요?")) return;
+        void this.readBoard(true); this.draw();
+      });
+      return;
+    }
     this.host.classList.toggle("dp-status-mode", this.mode !== "plan");
     const board = this.host.querySelector<HTMLElement>(".dp-board"), pool = this.host.querySelector<HTMLElement>(".dp-pool-body");
     const scroll = { top: board?.scrollTop ?? 0, left: board?.scrollLeft ?? 0, pool: pool?.scrollTop ?? 0 };
     const sourceCount = this.plan.tasks.filter(task => task.origin.kind === "hwp").length;
     const personalHeading = this.sharedPage ? "직책별 미리보기" : "나의 업무";
-    this.host.innerHTML = `<header class="dp-heading"><div><p class="dp-eyebrow">PEOPLE & RESPONSIBILITIES</p><h1>${this.mode === "plan" ? "통합 업무분장" : this.mode === "personal" ? personalHeading : "관리자 업무 현황"}</h1><p>${this.mode === "plan" ? "업무를 한눈에 보고, 다섯 명의 역할을 함께 설계합니다." : "인계·업무 팁·지시는 현재 브라우저의 계획에 기록됩니다. 직책을 선택해 일정과 진행 상황을 확인하세요."}</p></div><div class="dp-heading-actions">${this.mode === "plan" ? `<label for="dp-year">계획 연도<input id="dp-year" type="number" min="2000" max="2200" value="${this.plan.year}" aria-label="계획 연도"></label>` : `<span>${this.plan.year}년 계획</span><button type="button" id="dp-backup">업무·진행 기록 백업</button>`}${this.saveButton()}<span class="dp-local-badge" id="dp-save-state"${this.sharedPage ? ' role="status" tabindex="-1"' : ""}>${this.saveStateLabel()}</span></div></header>${this.viewTabs()}${this.mode === "plan" ? `<section id="dp-current-view" role="tabpanel" aria-labelledby="dp-view-plan"><div class="dp-summary"><div class="dp-summary-item"><span>배정 직책</span><strong>${this.plan.roles.length}<small>개</small></strong></div><div class="dp-summary-item"><span>통합 업무</span><strong>${this.plan.tasks.length}<small>개</small></strong></div><div class="dp-summary-item"><span>배정된 업무</span><strong>${this.plan.tasks.filter(task => task.roleId).length}<small>개</small></strong></div><div class="dp-summary-item"><span>기타·미배정</span><strong>${this.plan.tasks.filter(task => !task.roleId).length}<small>개</small></strong></div></div><div class="dp-toolbar"><div class="dp-actions"><button type="button" id="dp-add-task" class="primary">＋ 업무 추가</button><button type="button" id="dp-toggle-pool" aria-expanded="${this.poolOpen}">기타 창 ${this.poolOpen ? "접기" : "열기"}</button><button type="button" id="dp-undo" ${!this.undo.length ? "disabled" : ""} aria-label="업무분장 되돌리기">↶ 되돌리기</button><button type="button" id="dp-redo" ${!this.redo.length ? "disabled" : ""} aria-label="업무분장 다시 실행">↷</button></div><div class="dp-actions"><button type="button" id="dp-backup">초안 백업</button><button type="button" id="dp-import">백업 불러오기</button><button type="button" id="dp-csv">Excel CSV</button><button type="button" id="dp-print">A4 업무분장표 인쇄·PDF</button><input type="file" id="dp-import-file" accept="application/json,.json" hidden></div></div><div class="dp-toolbar dp-filters"><label class="dp-search"><span class="sd-visually-hidden">업무 검색</span><input id="dp-search" type="search" placeholder="업무명·원문 직책 찾기" value="${esc(this.search)}" aria-label="업무 검색"></label><label><span class="sd-visually-hidden">업무 영역 필터</span><select id="dp-domain-filter" aria-label="업무 영역 필터"><option value="all">전체 영역</option>${this.plan.domains.map(domain => `<option value="${esc(domain.id)}" ${this.domainFilter === domain.id ? "selected" : ""}>${esc(domain.title)}</option>`).join("")}<option value="other" ${this.domainFilter === "other" ? "selected" : ""}>기타</option></select></label><label><span class="sd-visually-hidden">업무 출처 필터</span><select id="dp-source-filter" aria-label="업무 출처 필터"><option value="all">모든 출처</option>${Object.entries(sourceNames).map(([kind, label]) => `<option value="${kind}" ${this.sourceFilter === kind ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="dp-compact"><input type="checkbox" id="dp-compact" ${this.compact ? "checked" : ""}> 빈 영역 숨기기</label></div>${this.filterSummary()}<div class="dp-work-legend" aria-label="업무 왼쪽 테두리 범례"><span class="dp-work-legend-item work-primary">초록 테두리 · 주업무</span><span class="dp-work-legend-item work-secondary">보라 테두리 · 부업무</span></div>${this.noticeMarkup()}<div class="dp-layout${this.poolOpen ? "" : " pool-hidden"}">${this.boardFrame()}${this.poolOpen ? this.pool() : ""}</div><details class="dp-source-note"><summary>원문·분류 기준과 저장 안내</summary><p>기존 업무분장 ${sourceCount}개와 사이트 보완제안을 구분했습니다. 원문의 상위 업무는 각 박스의 상세·배정에서 확인할 수 있습니다. 같은 담임업무도 원문 직책별로 각각 보존합니다.</p><p>원문 파일명 날짜 ${dutySourceNote.filenameDate} / 문서 안 제목 날짜 ${dutySourceNote.documentDate}. 신규 담당의 배정은 미정입니다. 분류되지 않은 업무는 기타에서 검토하세요.</p><p>이 초안은 서버 공동 원장과 별개입니다. 권한 확인 후에는 현재 계정·기관의 브라우저에 저장하며, 미연결 미리보기는 이 창에서만 유지합니다. 주·부 구분과 반복 일정은 원문에서 추정하지 않습니다. 주·월 반복 업무는 해당 일자의 전날부터 예정 목록에 표시됩니다. 다른 기기에서 이어서 작업하려면 ‘초안 백업’ 후 파일을 불러오세요. 실제 직원 명부·로그인 권한·결재 직책은 변경하지 않습니다. 이름 수정은 표의 표시명만 바꾸며 사이트 메뉴를 바꾸지 않습니다. 업무 개수는 업무량이나 난이도의 평가가 아닙니다.</p></details></section>` : this.statusPanel()}${this.printTable()}${this.dialogView()}${this.saveDialogMarkup()}`;
+    this.host.innerHTML = `<header class="dp-heading"><div><p class="dp-eyebrow">PEOPLE & RESPONSIBILITIES</p><h1>${this.mode === "plan" ? "통합 업무분장" : this.mode === "personal" ? personalHeading : "관리자 업무 현황"}</h1><p>${this.mode === "plan" ? "업무를 한눈에 보고, 다섯 명의 역할을 함께 설계합니다." : "인계·업무 팁·지시는 현재 브라우저의 계획에 기록됩니다. 직책을 선택해 일정과 진행 상황을 확인하세요."}</p></div><div class="dp-heading-actions">${this.mode === "plan" ? `<label for="dp-year">계획 연도<input id="dp-year" type="number" min="2000" max="2200" value="${this.plan.year}" aria-label="계획 연도"></label>` : `<span>${this.plan.year}년 계획</span><button type="button" id="dp-backup">업무·진행 기록 백업</button>`}${this.saveButton()}<span class="dp-local-badge" id="dp-save-state"${this.sharedPage ? ' role="status" tabindex="-1"' : ""}>${this.saveStateLabel()}</span></div></header>${this.viewTabs()}${this.mode === "plan" ? `<section id="dp-current-view" role="tabpanel" aria-labelledby="dp-view-plan"><div class="dp-summary"><div class="dp-summary-item"><span>배정 직책</span><strong>${this.plan.roles.length}<small>개</small></strong></div><div class="dp-summary-item"><span>통합 업무</span><strong>${this.plan.tasks.length}<small>개</small></strong></div><div class="dp-summary-item"><span>배정된 업무</span><strong>${this.plan.tasks.filter(task => task.roleId).length}<small>개</small></strong></div><div class="dp-summary-item"><span>기타·미배정</span><strong>${this.plan.tasks.filter(task => !task.roleId).length}<small>개</small></strong></div></div><div class="dp-toolbar"><div class="dp-actions"><button type="button" id="dp-add-task" class="primary">＋ 업무 추가</button><button type="button" id="dp-toggle-pool" aria-expanded="${this.poolOpen}">기타 창 ${this.poolOpen ? "접기" : "열기"}</button><button type="button" id="dp-undo" ${!this.undo.length ? "disabled" : ""} aria-label="업무분장 되돌리기">↶ 되돌리기</button><button type="button" id="dp-redo" ${!this.redo.length ? "disabled" : ""} aria-label="업무분장 다시 실행">↷</button></div><div class="dp-actions"><button type="button" id="dp-backup">초안 백업</button><button type="button" id="dp-import">백업 불러오기</button><button type="button" id="dp-csv">Excel CSV</button><button type="button" id="dp-print">A4 업무분장표 인쇄·PDF</button><input type="file" id="dp-import-file" accept="application/json,.json" hidden></div></div><div class="dp-toolbar dp-filters"><label class="dp-search"><span class="sd-visually-hidden">업무 검색</span><input id="dp-search" type="search" placeholder="업무명·원문 직책 찾기" value="${esc(this.search)}" aria-label="업무 검색"></label><label><span class="sd-visually-hidden">업무 영역 필터</span><select id="dp-domain-filter" aria-label="업무 영역 필터"><option value="all">전체 영역</option>${this.plan.domains.map(domain => `<option value="${esc(domain.id)}" ${this.domainFilter === domain.id ? "selected" : ""}>${esc(domain.title)}</option>`).join("")}<option value="other" ${this.domainFilter === "other" ? "selected" : ""}>기타</option></select></label><label><span class="sd-visually-hidden">업무 출처 필터</span><select id="dp-source-filter" aria-label="업무 출처 필터"><option value="all">모든 출처</option>${Object.entries(sourceNames).map(([kind, label]) => `<option value="${kind}" ${this.sourceFilter === kind ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="dp-compact"><input type="checkbox" id="dp-compact" ${this.compact ? "checked" : ""}> 빈 영역 숨기기</label></div>${this.filterSummary()}<div class="dp-work-legend" aria-label="업무 왼쪽 테두리 범례"><span class="dp-work-legend-item work-primary">초록 테두리 · 주업무</span><span class="dp-work-legend-item work-secondary">보라 테두리 · 부업무</span></div>${this.noticeMarkup()}<div class="dp-layout${this.poolOpen ? "" : " pool-hidden"}">${this.boardFrame()}${this.poolOpen ? this.pool() : ""}</div><details class="dp-source-note"><summary>원문·분류 기준과 저장 안내</summary><p>기존 업무분장 ${sourceCount}개와 사이트 보완제안을 구분했습니다. 원문의 상위 업무는 각 박스의 상세·배정에서 확인할 수 있습니다. 같은 담임업무도 원문 직책별로 각각 보존합니다.</p><p>원문 파일명 날짜 ${dutySourceNote.filenameDate} / 문서 안 제목 날짜 ${dutySourceNote.documentDate}. 신규 담당의 배정은 미정입니다. 분류되지 않은 업무는 기타에서 검토하세요.</p><p>${this.boardApi ? "저장한 업무분장표는 기관의 승인된 계정에서 다른 기기로도 열 수 있습니다. 직책별 미리보기의 진행·인계 기록은 이 브라우저에 보관합니다." : "이 초안은 서버 공동 원장과 별개입니다. 권한 확인 후에는 현재 계정·기관의 브라우저에 저장하며, 미연결 미리보기는 이 창에서만 유지합니다."} 주·부 구분과 반복 일정은 원문에서 추정하지 않습니다. 주·월 반복 업무는 해당 일자의 전날부터 예정 목록에 표시됩니다. ${this.boardApi ? "현재 편집본은 ‘초안 백업’으로도 내려받을 수 있습니다." : "다른 기기에서 이어서 작업하려면 ‘초안 백업’ 후 파일을 불러오세요."} 실제 직원 명부·로그인 권한·결재 직책은 변경하지 않습니다. 이름 수정은 표의 표시명만 바꾸며 사이트 메뉴를 바꾸지 않습니다. 업무 개수는 업무량이나 난이도의 평가가 아닙니다.</p></details></section>` : this.statusPanel()}${this.printTable()}${this.dialogView()}${this.saveDialogMarkup()}`;
     this.bind();
     if (this.mode !== "plan") {
       const statusHost = this.host.querySelector<HTMLElement>("#staff-duty-status-workspace");
@@ -786,6 +943,14 @@ export class StaffDutyWorkspace {
     on("dp-undo", () => { const previous = this.undo.pop(); if (previous) { this.redo.push(structuredClone(this.plan)); this.commit(this.restoreHistory(previous), "직전 계획 변경을 되돌렸습니다. 진행·지시·인계 기록과 업무 팁은 보존했습니다.", false); } });
     on("dp-redo", () => { const next = this.redo.pop(); if (next) { this.undo.push(structuredClone(this.plan)); this.commit(this.restoreHistory(next), "계획 변경을 다시 실행했습니다. 진행·지시·인계 기록과 업무 팁은 보존했습니다.", false); } });
     on("dp-backup", () => this.download(`업무분장-${this.plan.year}-백업.json`, JSON.stringify(this.plan, null, 2)));
+    on("dp-local-archive", () => {
+      if (!this.storage) return;
+      try {
+        const raw = window.localStorage.getItem(this.storage.key + ":before-institution");
+        const original = raw ? validateDutyPlan(JSON.parse(raw)) : this.storage.read()?.plan;
+        if (original) this.download(`업무분장-${original.year}-이전브라우저초안.json`, JSON.stringify(original, null, 2));
+      } catch (error) { this.notice = storageMessage(error); this.warning = true; this.updateNotice(); }
+    });
     on("dp-csv", () => this.download(`업무분장-${this.plan.year}.csv`, "\uFEFF" + dutyPlanCsv(this.plan), "text/csv;charset=utf-8"));
     on("dp-print", () => window.print());
     on("dp-import", () => host.querySelector<HTMLInputElement>("#dp-import-file")?.click());
@@ -803,6 +968,10 @@ export class StaffDutyWorkspace {
       finally { file.value = ""; }
     };
     on("dp-reload", () => {
+      if (this.boardApi) {
+        if (this.hasPendingWork && !window.confirm("현재 미저장 입력을 닫고 최신 기관 저장본을 불러올까요?")) return;
+        void this.readBoard(true); return;
+      }
       if ((this.unsaved || this.dialogChanged || this.memoryChanged) && !window.confirm("현재 미저장 입력을 닫고 다른 창의 최신 저장본을 불러올까요? 먼저 백업을 권장합니다.")) return;
       try {
         const latest = this.storage?.read(); this.plan = latest?.plan ?? createInitialDutyPlan(); this.revision = latest?.revision ?? null;
