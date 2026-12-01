@@ -222,7 +222,14 @@
 
 @container shared-duties (max-width: 540px) {
   .shared-duty-calendar-cell { min-height: 44px; grid-template-rows: 1fr; padding: 2px 1px; }
-  .shared-duty-calendar button.shared-duty-calendar-day { grid-template-columns: 1fr; grid-template-rows: max-content minmax(0, 1fr); justify-items: center; align-self: stretch; padding: 2px 1px; }
+  .shared-duty-calendar button.shared-duty-calendar-day {
+    grid-template-columns: 1fr;
+    grid-template-rows: max-content minmax(0, 1fr);
+    justify-items: center;
+    align-self: stretch;
+    min-height: 44px;
+    padding: 2px 1px;
+  }
   .shared-duty-calendar-day-number { justify-self: center; }
   .shared-duty-calendar-count { min-width: 5px; min-height: 5px; margin-block-end: 2px; align-self: start; font-size: .67rem; line-height: 1; }
   .shared-duty-calendar-count::before { display: inline-block; vertical-align: .13em; width: 4px; height: 4px; margin-inline-end: 2px; border-radius: 50%; background: currentColor; content: ""; }

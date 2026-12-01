@@ -26,15 +26,35 @@ for (const width of [1440, 390]) {
     await loginAccessActor(page, "operator");
     await goTo(page, "도서관리");
     await expect(page).toHaveURL(/view=operations-library/);
+    const workArea = page.locator("#operations-library");
+    const title = workArea.getByRole("heading", { name: "도서관리", exact: true });
+    await expect(title).toBeVisible();
+    const search = workArea.getByRole("search", { name: "도서 찾기" });
+    await expect(search.getByRole("searchbox", { name: "도서 찾기" })).toBeVisible();
+    await expect(search.getByRole("button", { name: "검색", exact: true })).toBeVisible();
+    await expect(workArea.getByRole("region", { name: "도서 상태 및 정렬" }).getByRole("combobox", { name: "도서 정렬" })).toBeVisible();
+    await expect(workArea.getByRole("region", { name: /검색 결과/ })).toBeVisible();
     if (width === 390) {
+      await expect(title.locator("..")).toHaveCSS("min-height", "110px");
       const activeTab = page.locator("#main > .admin-tabs [aria-current='page']");
       await expect(activeTab).toHaveText("도서관리");
       await expect.poll(() => activeTab.evaluate(tab => {
         const bounds = tab.getBoundingClientRect(), strip = tab.parentElement!.getBoundingClientRect();
         return bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1;
       })).toBe(true);
+    } else {
+      const top = await title.locator("..").evaluate(header => ({
+        height: header.getBoundingClientRect().height,
+        photo: getComputedStyle(header, "::before").content,
+      }));
+      expect(top.height).toBeLessThan(56);
+      expect(top.photo).toBe("none");
+      await expect(workArea.getByRole("navigation", { name: "도서 업무" })).toBeInViewport({ ratio: 1 });
+      await expect(workArea.getByRole("button", { name: "새 도서 간단 등록" })).toBeInViewport({ ratio: 1 });
+      await expect(workArea.getByRole("searchbox", { name: "도서 찾기" })).toBeInViewport({ ratio: 1 });
+      await expect(workArea.getByRole("group", { name: "도서 상태" })).toBeInViewport({ ratio: 1 });
     }
-    const rowName = `연번 2 ${bookTitle}`;
+    const rowName = `도서 번호 2 ${bookTitle}`;
     await page.getByRole("button", { name: rowName, exact: true }).click();
     const detail = page.getByRole("dialog", { name: "도서 확인" });
     await scan(detail, "실물 바코드", isbn);
@@ -62,7 +82,7 @@ for (const width of [1440, 390]) {
     const printed = await decodePrintedLabel(download);
     expect(printed.value).toBe(bookQR(copyIds[1]));
 
-    await page.getByRole("button", { name: "대출·반납", exact: true }).click();
+    await page.getByRole("button", { name: "대여·반납", exact: true }).click();
     // A code from another project must not resolve a book, even for an identical copy ID.
     const reads = service.reads.length;
     await scan(page, "도서 QR", bookQR(copyIds[1], ids.otherProject));
@@ -76,18 +96,19 @@ for (const width of [1440, 390]) {
       await page.getByRole("button", { name: "명부에서 선택" }).click();
       await page.getByLabel("이름·기관번호 검색").fill(borrower.name);
       await page.getByRole("radio", { name: new RegExp(borrower.name) }).check();
+      await page.getByLabel("승인자 이름", { exact: true }).fill("가상 승인자");
     } else {
-      await page.getByRole("button", { name: "수령인 QR로 선택" }).click();
-      await scan(page, "수령인 QR", `hwasun:inventory:v1:recipient:${ids.project}:${recipientToken}`);
+      await page.getByRole("button", { name: "대여자 QR로 선택" }).click();
+      await scan(page, "대여자 QR", `hwasun:inventory:v1:recipient:${ids.project}:${recipientToken}`);
     }
     await noHorizontalScroll(page);
     expect(service.commands.map(c => c.op)).toEqual(["verify"]);
-    await page.getByRole("button", { name: "대출 확정" }).click();
+    await page.getByRole("button", { name: "대여 확정" }).click();
     await expect.poll(() => service.books[1].loaned).toBe(true);
-    expect(service.commands[1]).toMatchObject(width === 1440 ? { id: copyIds[1], borrowerId: borrower.id } : { id: copyIds[1], recipientToken });
+    expect(service.commands[1]).toMatchObject(width === 1440 ? { id: copyIds[1], borrowerId: borrower.id, approverName: "가상 승인자" } : { id: copyIds[1], recipientToken });
     expect(service.commands[1].bookSelection).toBe("qr");
     await scan(page, "도서 QR", printed.value);
-    await expect(page.getByRole("button", { name: "대출 확정" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "대여 확정" })).toHaveCount(0);
     await page.getByRole("button", { name: "반납 확정" }).click();
     await expect.poll(() => service.books[1].loaned).toBe(false);
     expect(service.history.get(copyIds[1])![0].returnedAt).toBeTruthy();
@@ -102,23 +123,24 @@ test("a verified copy can be lent directly from the ledger and the history recor
   const service = await libraryFixture(page);
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
-  const row = page.getByRole("button", { name: `연번 1 ${bookTitle}`, exact: true });
-  await page.getByRole("button", { name: /^대출 가능/ }).click();
+  const row = page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true });
+  await page.getByRole("button", { name: /^대여 가능/ }).click();
   await row.click();
-  await page.getByRole("dialog", { name: "도서 확인" }).getByRole("button", { name: "대출하기", exact: true }).click();
-  const loan = page.getByRole("dialog", { name: "도서 대출", exact: true });
+  await page.getByRole("dialog", { name: "도서 확인" }).getByRole("button", { name: "대여하기", exact: true }).click();
+  const loan = page.getByRole("dialog", { name: "도서 대여", exact: true });
   expect(service.commands).toHaveLength(0);
   await loan.getByRole("radio", { name: new RegExp(borrower.name) }).check();
-  await loan.getByRole("button", { name: "대출 확정", exact: true }).click();
-  await expect(loan.getByRole("status")).toContainText("대출을 기록했습니다");
+  await loan.getByLabel("승인자 이름", { exact: true }).fill("가상 승인자");
+  await loan.getByRole("button", { name: "대여 확정", exact: true }).click();
+  await expect(loan.getByRole("status")).toContainText("대여를 기록했습니다");
   expect(service.commands).toHaveLength(1);
-  expect(service.commands[0]).toMatchObject({ op: "loan", id: copyIds[0], borrowerId: borrower.id, bookSelection: "ledger" });
+  expect(service.commands[0]).toMatchObject({ op: "loan", id: copyIds[0], borrowerId: borrower.id, bookSelection: "ledger", approverName: "가상 승인자" });
   await loan.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(row).toHaveCount(0);
-  await page.getByRole("button", { name: /^대출 중/ }).click();
+  await page.getByRole("button", { name: /^대여 중/ }).click();
   await row.click();
-  await page.getByRole("dialog", { name: "도서 확인" }).getByRole("button", { name: "대출 이력", exact: true }).click();
-  const history = page.getByRole("dialog", { name: "도서 대출 이력" });
+  await page.getByRole("dialog", { name: "도서 확인" }).getByRole("button", { name: "대여 이력", exact: true }).click();
+  const history = page.getByRole("dialog", { name: "도서 대여 이력" });
   await expect(history.getByText("목록에서 직접 선택", { exact: true }).first()).toBeVisible();
   await expect(history.getByRole("button", { name: "반납 확정" })).toHaveCount(0);
 });
@@ -139,7 +161,7 @@ test("a book missing from the ledger can be registered from its barcode and comp
   await add.getByLabel("도서명", { exact: true }).fill(title);
   await save.click();
   await expect(add).toBeHidden();
-  const quickRow = page.getByRole("button", { name: `연번 3 ${title}`, exact: true });
+  const quickRow = page.getByRole("button", { name: `도서 번호 3 ${title}`, exact: true });
   await expect(quickRow.getByText("간단", { exact:true })).toBeVisible();
   await quickRow.click();
   const details = page.getByRole("dialog");
@@ -202,15 +224,15 @@ test("catalog status sorting and incomplete metadata filtering cover all pages",
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
   const rows = page.locator(".lb-book-row");
-  await expect(rows.first()).toContainText("소장번호 1");
+  await expect(rows.first()).toContainText("도서 번호 1");
   await page.getByRole("combobox", { name:"도서 정렬" }).selectOption("status");
-  await expect(rows.first()).toContainText("소장번호 26");
+  await expect(rows.first()).toContainText("도서 번호 26");
   await page.getByRole("button", { name: /정보 추가 필요/ }).click();
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(1)).toContainText("소장번호 24");
+  await expect(rows.nth(1)).toContainText("도서 번호 24");
   expect(service.catalogQueries.at(-1)).toMatchObject({ sort:"status", needsInfo:true, offset:0 });
   await page.getByRole("combobox", { name:"도서 정렬" }).selectOption("serial");
-  await expect(rows.first()).toContainText("소장번호 24");
+  await expect(rows.first()).toContainText("도서 번호 24");
 });
 
 test("the A4 label template previews and downloads before any copy is verified", async ({ page }) => {
@@ -229,7 +251,7 @@ test("the A4 label template previews and downloads before any copy is verified",
   expect(sample.suggestedFilename()).toBe("도서 QR 라벨 양식 미리보기.pdf");
   const printed = await decodePrintedLabel(sample);
   expect(printed.value).not.toMatch(/^hwasun:library:v1:book:/i);
-  await page.getByRole("button", { name:"대출·반납", exact:true }).click();
+  await page.getByRole("button", { name:"대여·반납", exact:true }).click();
   const count = service.reads.length;
   await scan(page,"도서 QR",printed.value);
   await expect(page.getByRole("alert")).toContainText("도서 QR");
@@ -256,7 +278,7 @@ for (const width of [1440,390]) {
     await loginAccessActor(page,"operator");
     await goTo(page,"도서관리");
     const dialog = page.getByRole("dialog", { name:"도서 확인" });
-    await page.getByRole("button", { name:"연번 1 가상 서재 원본 1", exact:true }).click();
+    await page.getByRole("button", { name:"도서 번호 1 가상 서재 원본 1", exact:true }).click();
     await dialog.getByRole("button", { name:"도서 정보 수정" }).click();
     await expect(dialog.getByRole("button", { name:"도서 삭제", exact:true })).toHaveCount(0);
     await dialog.getByRole("button", { name:"닫기" }).click();
@@ -300,7 +322,7 @@ for (const width of [1440,390]) {
     await expect(lastPage).toBeDisabled();
     await noHorizontalScroll(page);
 
-    const row = page.getByRole("button", { name:`연번 161 ${title}`, exact:true });
+    const row = page.getByRole("button", { name:`도서 번호 161 ${title}`, exact:true });
     await row.click();
     await dialog.getByRole("button", { name:"도서 정보 수정" }).click();
     await dialog.getByLabel("저자", { exact:true }).fill("합성 저자");
@@ -348,7 +370,7 @@ for (const width of [1440,390]) {
     await expect(numbers).toHaveText(["1","2","3","4","5"]);
     await jump(5).click();
     await expect(jump(5)).toHaveAttribute("aria-current","page");
-    await expect(page.getByRole("checkbox", { name:"연번 81 가상 서재 원본 81 라벨 선택", exact:true })).toBeEnabled();
+    await expect(page.getByRole("checkbox", { name:"도서 번호 81 가상 서재 원본 81 라벨 선택", exact:true })).toBeEnabled();
   });
 }
 
@@ -362,7 +384,7 @@ test("keyboard shelf check advances past the displayed page and search, skips wi
   const search = page.getByRole("searchbox", { name: "도서 찾기" });
   await search.fill(service.books[19].title);
   await page.getByRole("button", { name: "검색", exact: true }).click();
-  await page.getByRole("button", { name: `연번 20 ${service.books[19].title}`, exact: true }).click();
+  await page.getByRole("button", { name: `도서 번호 20 ${service.books[19].title}`, exact: true }).click();
   const dialog = page.getByRole("dialog");
   const reads = service.reads.length;
   let started!: () => void, release!: () => void;
@@ -407,7 +429,7 @@ test("one mobile camera stream verifies two physical barcodes without reusing th
   addShelfCopies(service, 3);
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
-  await page.getByRole("button", { name: `연번 2 ${bookTitle}`, exact: true }).click();
+  await page.getByRole("button", { name: `도서 번호 2 ${bookTitle}`, exact: true }).click();
   const pictures = ["SHELF-C00002","SHELF-C00003"].map(code => {
     const barcode = createCanvas(1,1);
     JsBarcode(barcode as unknown as HTMLCanvasElement, code, { format:"CODE128", displayValue:false, width:3, height:140 });
@@ -421,14 +443,14 @@ test("one mobile camera stream verifies two physical barcodes without reusing th
   await dialog.getByRole("button", { name: "카메라로 스캔" }).click();
   await expect(dialog.getByText(service.books[2].title, { exact: true })).toBeVisible();
   await expect(dialog.getByText("스캔이 완료되었습니다.", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("연번 2 실물 확인 저장", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("도서 번호 2 실물 확인 저장", { exact: true })).toBeVisible();
   const first = await page.evaluate(() => ({ ...window.shelfCameraProbe }));
   expect(first.starts).toBe(1);
   await expect.poll(() => page.evaluate(() => window.shelfCameraProbe.paints)).toBeGreaterThan(first.paints + 12);
   expect(service.walks).toHaveLength(1);
   await page.evaluate(() => { window.shelfCameraProbe.frame = 1; });
   await expect(dialog).toContainText("이후 미확인 도서가 없습니다.");
-  await expect(dialog.getByText("연번 3 실물 확인 저장", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("도서 번호 3 실물 확인 저장", { exact: true })).toBeVisible();
   expect(service.walks.map(w => [w.after, w.command?.barcode])).toEqual([[2,"SHELF-C00002"],[3,"SHELF-C00003"]]);
   await expect.poll(() => page.evaluate(() => [window.shelfCameraProbe.starts, window.shelfCameraProbe.stops])).toEqual([1,1]);
   await noHorizontalScroll(page);
@@ -439,7 +461,7 @@ test("a lost response replays the same verification before another book can be s
   addShelfCopies(service, 3);
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
-  await page.getByRole("button", { name: `연번 2 ${bookTitle}`, exact: true }).click();
+  await page.getByRole("button", { name: `도서 번호 2 ${bookTitle}`, exact: true }).click();
   service.network.dropNextCommittedResponse = true;
   const dialog = page.getByRole("dialog");
   await scan(dialog,"실물 바코드","SHELF-RETRY");
@@ -461,7 +483,7 @@ test("a mistaken match can be withdrawn before lending, and an unverified copy c
   const service = await libraryFixture(page);
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
-  await page.getByRole("button", { name: `연번 1 ${bookTitle}`, exact: true }).click();
+  await page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true }).click();
   const detail = page.getByRole("dialog", { name: "도서 확인" });
   await detail.getByRole("button", { name: "실물 확인 취소", exact: true }).click();
   expect(service.commands).toHaveLength(0);
@@ -478,7 +500,7 @@ test("label download rechecks the selected copy if another operator withdraws it
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
   await page.getByRole("button", { name: "QR 라벨", exact: true }).click();
-  const pick = page.getByRole("checkbox", { name: `연번 1 ${bookTitle} 라벨 선택` });
+  const pick = page.getByRole("checkbox", { name: `도서 번호 1 ${bookTitle} 라벨 선택` });
   await pick.check();
   let downloads = 0;
   page.on("download", () => { downloads++; });
@@ -495,7 +517,7 @@ test("inventory-only staff can see book titles and lose access after their read 
   const service = await libraryFixture(page, "staff");
   await loginAccessActor(page, "staff");
   await goTo(page, "도서관리");
-  await expect(page.getByRole("button", { name: `연번 1 ${bookTitle}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true })).toBeVisible();
   const register = page.getByRole("button", { name: "새 도서 간단 등록" });
   expect(await register.count() === 0 || await register.isDisabled()).toBe(true);
   expect(service.reads).not.toContain("borrowers");
@@ -524,7 +546,7 @@ for (const fixture of ["active-loan", "no-delete-permission"] as const) {
     } else book.loaned = true;
     await loginAccessActor(page, actor);
     await goTo(page, "도서관리");
-    await page.getByRole("button", { name:`연번 ${book.serial} ${book.title}`, exact:true }).click();
+    await page.getByRole("button", { name:`도서 번호 ${book.serial} ${book.title}`, exact:true }).click();
     const editor = page.getByRole("dialog",{ name:"도서 확인" });
     await editor.getByRole("button",{ name:"도서 정보 수정" }).click();
     await expect(editor.getByRole("button",{ name:"변경 저장" })).toBeVisible();

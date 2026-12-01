@@ -56,9 +56,23 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = []) {
         }
         const task = tasks.find(item => item.id === command.id)!;
         expect(task.assigneeId).toBe(actor.id);
+        if (command.op === "completeSubtask") {
+          expect(command.expectedRevision).toBe(task.revision ?? 1);
+          const checklist = task.structure!.checklist;
+          expect(checklist[command.childIndex]).toBeDefined();
+          const completedSubtasks = task.completedSubtasks ?? [];
+          expect(completedSubtasks.some(item => item.index === command.childIndex)).toBe(false);
+          task.completedSubtasks = [...completedSubtasks, {
+            index: command.childIndex, completedAt: now, completedByName: actor.name,
+          }];
+          task.revision = command.expectedRevision + 1;
+          if (task.completedSubtasks.length < checklist.length) {
+            return route.fulfill({ json: { id: task.id, revision: task.revision } });
+          }
+        }
         task.completedByName = actor.name;
         task.completedAt = now;
-        return route.fulfill({ json: { id: task.id } });
+        return route.fulfill({ json: { id: task.id, revision: task.revision } });
       });
     },
   };
@@ -282,8 +296,16 @@ test("one shared workspace copies a saved board task and its children only on ex
     await expect(staffPanel.getByText(section.title, { exact: true })).toBeVisible();
     await expect(staffPanel.getByRole("list", { name: `${title} 하위업무` }).getByRole("listitem")).toHaveText(checklist.map(item => new RegExp(item.title)));
     expect(await staff.evaluate(key => localStorage.getItem(key), savedDraft.key)).toBeNull();
-    await staffPanel.getByRole("button", { name: `완료 · ${title}`, exact: true }).click();
-    await expect.poll(() => fixture.commands.at(-1)).toEqual({ op: "complete", id: taskId });
+    await expect(staffPanel.getByRole("button", { name: `완료 · ${title}`, exact: true })).toHaveCount(0);
+    for (const [childIndex, child] of checklist.entries()) {
+      const complete = staffPanel.getByRole("button", { name: `완료 · ${child.title}`, exact: true });
+      await complete.click();
+      await expect.poll(() => fixture.commands.at(-1)).toEqual({
+        op: "completeSubtask", id: taskId, childIndex, expectedRevision: childIndex + 1,
+      });
+      await expect(complete).toHaveCount(0);
+    }
+    await expect(staffPanel.getByRole("button", { name: "완료 기록 1건", exact: true })).toBeVisible();
     await manager.reload();
     await adminPanel.getByRole("button", { name: "전체 업무", exact: true }).click();
     await openWorkList(adminPanel);
