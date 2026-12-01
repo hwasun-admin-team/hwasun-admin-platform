@@ -18,8 +18,8 @@ test("reviews a selected QR and handles an unreadable label by exact copy number
   expect(service.commands).toHaveLength(0);
 
   await page.getByRole("button", { name: "대여·반납", exact: true }).click();
-  const search = page.getByRole("textbox", { name: "도서 번호로 찾기" });
-  const lookup = page.getByRole("button", { name: "도서 번호 조회" });
+  const search = page.getByRole("textbox", { name: "도서 번호·도서명·초성" });
+  const lookup = page.getByRole("button", { name: "도서 조회" });
   await search.fill("0001");
   await lookup.click();
   await expect(page.getByRole("heading", { name: bookTitle })).toBeVisible();
@@ -105,8 +105,8 @@ test("registers a numbered extra copy and changes only that copy's rental", asyn
   await expect(page.getByRole("button", { name: `도서 번호 139 ${bookTitle}`, exact: true })).toHaveCount(0);
 
   await page.getByRole("button", { name: "대여·반납", exact: true }).click();
-  const lookup = page.getByRole("textbox", { name: "도서 번호로 찾기" });
-  const lookupButton = page.getByRole("button", { name: "도서 번호 조회" });
+  const lookup = page.getByRole("textbox", { name: "도서 번호·도서명·초성" });
+  const lookupButton = page.getByRole("button", { name: "도서 조회" });
   await lookup.fill("139-1");
   await lookupButton.click();
   await page.getByRole("radio", { name: new RegExp(borrower.name) }).check();

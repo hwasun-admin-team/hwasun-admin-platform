@@ -156,7 +156,8 @@ describe("physical inventory label PDFs", () => {
   it("decodes each library copy at 55% scale and 3.5-degree rotation, including duplicate titles", async () => {
     const libraryProject = "c6b1c3e7-a829-490a-b6db-43eabf533ca0";
     const ids = batch.map((entry, index) => index === 0 ? "fa4f3e90-3df0-4c80-9c3b-54d2ba94d852" : entry.itemId);
-    const labels = batch.map((entry, index) => ({ serial: entry.serial, ...(index === 2 ? { bookNumber: "42-1" } : {}),
+    const labels = batch.map((entry, index) => ({ serial: entry.serial,
+      ...(index === 2 ? { bookNumber: "42-1" } : index === 3 ? { bookNumber: "57" } : {}),
       title: index === 0 ? "한".repeat(300) : "같은 제목의 책",
       classificationCode: index === 0 ? 301 : index === 1 ? 220 : null, payload: encodeLibraryQR(libraryProject, ids[index]) }));
     const { task, pdf } = await openedPDF(await generateLibraryLabelSheets(labels, { fontBytes, institutionLogoBytes }));

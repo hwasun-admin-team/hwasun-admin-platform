@@ -1,9 +1,10 @@
-import { PDFDocument, PrintScaling, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, PrintScaling, fill, rectangle, rgb, setFillingGrayscaleColor, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "./smart-inventory-model";
 import { libraryClassification, librarySheet, validLibraryClassification } from "./library-label-layout";
+import { parseLibraryBookNumber } from "./library-book-number";
 import inventoryFontUrl from "./assets/inventory/NotoSansKR-Regular.ttf?url";
 import inventoryFontLicense from "./assets/inventory/NotoSansKR-OFL.txt?raw";
 
@@ -218,10 +219,18 @@ async function qrPage(pdf: PDFDocument, payload: string, qr = QRCode.create(payl
   const quiet = 4, side = qr.modules.size + quiet * 2;
   const template = await PDFDocument.create(), page = template.addPage([side, side]);
   page.drawRectangle({ x: 0, y: 0, width: side, height: side, color: rgb(1, 1, 1) });
-  for (let row = 0; row < qr.modules.size; row++) for (let column = 0; column < qr.modules.size; column++) {
-    if (qr.modules.data[row * qr.modules.size + column])
-      page.drawRectangle({ x: column + quiet, y: side - row - quiet - 1, width: 1, height: 1, color: rgb(0, 0, 0) });
+  // One fill keeps touching dark modules solid when their edges fall between printer pixels.
+  page.pushOperators(setFillingGrayscaleColor(0));
+  for (let row = 0; row < qr.modules.size; row++) {
+    let column = 0;
+    while (column < qr.modules.size) {
+      if (!qr.modules.get(row, column)) { column++; continue; }
+      const start = column++;
+      while (column < qr.modules.size && qr.modules.get(row, column)) column++;
+      page.pushOperators(rectangle(start + quiet, side - row - quiet - 1, column - start, 1));
+    }
   }
+  page.pushOperators(fill());
   // One vector form is reused at both positions, preserving exactly the same QR.
   return pdf.embedPage(page);
 }
@@ -737,8 +746,8 @@ async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdf
     for (const [slot, label] of labels.slice(index,index+capacity).entries()) {
       live(options);
       if (!Number.isSafeInteger(label.serial) || label.serial < 1 || !label.title.trim()) throw new Error("도서 번호와 제목을 확인하세요.");
-      if (label.bookNumber !== undefined && label.bookNumber !== String(label.serial) && !/^[1-9][0-9]{0,9}-[1-9][0-9]{0,9}$/.test(label.bookNumber))
-        throw new Error("복본의 도서 번호를 확인하세요.");
+      if (label.bookNumber !== undefined && parseLibraryBookNumber(label.bookNumber) !== label.bookNumber)
+        throw new Error("도서 번호를 확인하세요.");
       if (label.classificationCode != null && !validLibraryClassification(label.classificationCode)) throw new Error("도서 분류번호를 확인하세요.");
       const x = mm(left + (slot % columns) * cellWidth);
       const cellTop = mm(height - top - Math.floor(slot / columns) * cellHeight);

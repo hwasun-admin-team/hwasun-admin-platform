@@ -66,6 +66,7 @@ function readCameraSound(): boolean {
 
 type ScannerProps = {
   label?: string;
+  hideLabel?: boolean;
   cameraLabel?: string;
   disabled?: boolean;
   continuous?: boolean;
@@ -78,7 +79,7 @@ type ScannerProps = {
 };
 
 export function LibraryScanner({
-  label = "바코드", cameraLabel = "카메라로 스캔", disabled = false, continuous = false, paused = false, targetKey,
+  label = "바코드", hideLabel = false, cameraLabel = "카메라로 스캔", disabled = false, continuous = false, paused = false, targetKey,
   controllerRef, onRepeatedCameraCode, onScan,
 }: ScannerProps) {
   const inputId = useId();
@@ -200,7 +201,7 @@ export function LibraryScanner({
   }));
 
   return <div className="lib-field-scanner">
-    <div className="lib-field-scanner-tools"><label htmlFor={inputId}>{label}</label>
+    <div className="lib-field-scanner-tools"><label className={hideLabel ? "visually-hidden" : undefined} htmlFor={inputId}>{label}</label>
       <button type="button" disabled={disabled || (!running && blocked)} onClick={() => running ? camera.current?.stop() : void start()}>
         {running ? "카메라 끄기" : cameraLabel}</button></div>
     {running && <button type="button" className="lib-field-scan-sound" role="switch" aria-label="스캔 완료음"

@@ -33,7 +33,8 @@ export function reviewLibraryNumbers(rows: NumberReviewRow[], books: NumberRevie
     else if ((counts.get(serial) ?? 0) > 1) issues.push("중복 도서 번호");
     if (serial != null && !book) issues.push("대장에 없는 도서 번호");
     if (!row.barcode) issues.push("실물 바코드 미입력");
-    else if (book && (!book.verified || !book.barcode)) issues.push("대장 실물 미확인");
+    else if (book && !book.verified) issues.push("대장 실물 미확인");
+    else if (book && !book.barcode) issues.push("대장 바코드 미등록");
     else if (book && book.barcode !== row.barcode) issues.push("실물 바코드 불일치");
     return { ...row, title: book?.title ?? "", issues };
   });

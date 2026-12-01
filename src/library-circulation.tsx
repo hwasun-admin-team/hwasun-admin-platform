@@ -11,6 +11,7 @@ type Props = {
   selectedBookId?: string; historyOnly?: boolean; onSaving?: (saving: boolean) => void;
 };
 type Detail = Awaited<ReturnType<LibraryApi["book"]>>;
+type BookMatches = Awaited<ReturnType<LibraryApi["searchBooks"]>> & { offset: number };
 type Roster = Awaited<ReturnType<LibraryApi["borrowers"]>>;
 type Choice = { borrower: LibraryBorrower; token?: string };
 type Recovery = { id: string; status: "pending" | "missing" | "unavailable" };
@@ -74,7 +75,8 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
-  const [serial, setSerial] = useState("");
+  const [bookQuery, setBookQuery] = useState("");
+  const [matches, setMatches] = useState<BookMatches | null>(null);
   const [bookSelection, setBookSelection] = useState<BookSelection>(selectedBookId ? "ledger" : "qr");
   const [correctionReason, setCorrectionReason] = useState("");
   const [approver, setApprover] = useState("");
@@ -104,14 +106,16 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
   const newWriteLocked = busy || !recoveryReady || (!!recovery && !localRetry);
   const manual = bookSelection !== "qr" || method === "roster";
 
-  const readBook = useCallback(async (identifier: string, selection: BookSelection, lookup: "id" | "number" = "id") => {
+  const readBook = useCallback(async (identifier: string, selection: BookSelection, lookup: "id" | "number" = "id", expectedBookId?: string) => {
     if (saving.current) return false;
     const turn = ++epoch.current;
-    setDetail(null); setChoice(null); setDone(""); setError(""); setMethod("roster"); setBusy(true); intent.current = null;
+    setDetail(null); setMatches(null); setChoice(null); setDone(""); setError(""); setMethod("roster"); setBusy(true); intent.current = null;
     setCorrectionReason(""); setApprover(""); setBookSelection(selection);
     try {
       const result = lookup === "number" ? await api.bySerial(identifier) : await api.book(identifier);
       if (epoch.current !== turn) return false;
+      if (expectedBookId && result.book.id !== expectedBookId)
+        throw new LibraryError("conflict", "도서 번호가 변경되었습니다. 다시 검색해 책을 선택해 주세요.");
       setDetail(result);
       return true;
     } catch (reason) {
@@ -123,12 +127,33 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     if (selectedBookId) void readBook(selectedBookId, "ledger");
     return () => { ++epoch.current; };
   }, [readBook, selectedBookId]);
+  async function findBooks(offset: number) {
+    const query = bookQuery.trim();
+    if (!query || entryLocked || saving.current) return;
+    const turn = ++epoch.current;
+    setBusy(true); setDetail(null); setChoice(null); setDone(""); setError(""); setMatches(null);
+    setApprover(""); setCorrectionReason(""); intent.current = null;
+    try {
+      const result = await api.searchBooks(query, offset, pageSize);
+      if (epoch.current !== turn) return;
+      const exact = parseLibraryBookNumber(query);
+      if (result.total === 1 && result.books[0] && libraryBookNumber(result.books[0]) === exact) {
+        await readBook(exact, "serial", "number", result.books[0].id);
+      } else {
+        setMatches({ ...result, offset });
+      }
+    } catch (reason) {
+      if (epoch.current === turn) setError(message(reason));
+    } finally {
+      if (epoch.current === turn) setBusy(false);
+    }
+  }
   async function scanBook(raw: string) {
     if (saving.current || entryLocked) return false;
     let id: string;
     try { id = parseLibraryQR(raw, projectId); }
     catch (reason) {
-      ++epoch.current; setDetail(null); setChoice(null); setDone(""); setBusy(false); setError(message(reason)); return false;
+      ++epoch.current; setDetail(null); setMatches(null); setChoice(null); setDone(""); setBusy(false); setError(message(reason)); return false;
     }
     const repeated = detail?.book.id === id && bookSelection === "qr";
     const read = await readBook(id, "qr");
@@ -270,21 +295,26 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     {recovered && <p className="lib-circ-choice" role="status">{recovered}</p>}
     {!selectedBookId && <div className="lib-circ-card lib-circ-lookup"><h3>도서 QR 스캔</h3>
       <LibraryScanner label="도서 QR" disabled={entryLocked} onScan={scanBook} />
-      <form className="lib-field-input-row" onSubmit={event => {
-        event.preventDefault();
-        if (entryLocked) return;
-        const number = parseLibraryBookNumber(serial);
-        if (!number) {
-          ++epoch.current; setDetail(null); setChoice(null); setDone(""); setApprover(""); setCorrectionReason(""); intent.current = null;
-          setError("책에 붙은 도서 번호를 입력해 주세요. 예: 139 또는 139-1");
-          return;
-        }
-        void readBook(number, "serial", "number");
-      }}>
-        <label className="lb-field">도서 번호로 찾기<input type="text" value={serial} maxLength={21}
-          disabled={entryLocked} onChange={event => setSerial(event.target.value)} /></label>
-        <button type="submit" disabled={!serial.trim() || entryLocked}>도서 번호 조회</button>
+      <form className="lib-field-input-row" onSubmit={event => { event.preventDefault(); void findBooks(0); }}>
+        <label className="lb-field">도서 번호·도서명·초성<input type="text" value={bookQuery} maxLength={300} placeholder="예: 139-1, 장보고, ㅈㅂㄱ"
+          disabled={entryLocked} onChange={event => {
+            setBookQuery(event.target.value); setMatches(null); setDetail(null); setChoice(null); setDone(""); setError("");
+          }} /></label>
+        <button type="submit" disabled={!bookQuery.trim() || entryLocked}>도서 조회</button>
       </form>
+      {matches && <section className="lib-circ-book-results" aria-label="도서 검색 결과">
+        <p role="status">{matches.total ? `검색 결과 ${matches.total}권` : "검색 결과가 없습니다."}</p>
+        {matches.books.map(item => <button key={item.id} type="button" disabled={entryLocked}
+          onClick={() => void readBook(libraryBookNumber(item), "serial", "number", item.id)}>
+          <strong>도서 번호 {libraryBookNumber(item)} · {item.title}</strong>
+          <span>{[item.author, item.publisher, item.loaned ? "대여 중" : item.verified ? "대여 가능" : "실물 미확인"].filter(Boolean).join(" · ")}</span>
+        </button>)}
+        {matches.total > pageSize && <div className="lib-field-paging">
+          <button type="button" disabled={entryLocked || matches.offset === 0} onClick={() => void findBooks(matches.offset-pageSize)}>이전 검색 결과</button>
+          <span>{matches.offset+1}–{Math.min(matches.offset+pageSize,matches.total)} / {matches.total}권</span>
+          <button type="button" disabled={entryLocked || matches.offset+pageSize >= matches.total} onClick={() => void findBooks(matches.offset+pageSize)}>다음 검색 결과</button>
+        </div>}
+      </section>}
     </div>}
     {selectedBookId && busy && !book && !done && <p role="status">도서 상태를 확인하고 있습니다.</p>}
     {done && <p className="lib-circ-success" role="status">{done}</p>}

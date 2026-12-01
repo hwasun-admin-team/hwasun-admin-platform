@@ -3,6 +3,8 @@ import { opsUUID } from "./operations-model";
 import { parseInventoryResolve } from "./smart-inventory-model";
 import { validLibraryClassification } from "./library-label-layout";
 import type { NumberReviewCopy } from "./library-number-review-model";
+import { libraryBookNumber, parseLibraryBookNumber } from "./library-book-number";
+export { compareLibraryBookNumbers, libraryBookNumber, parseLibraryBookNumber } from "./library-book-number";
 
 export type LibraryStatus = "all" | "unverified" | "available" | "loaned" | "verified" | "location-needed" | "recheck";
 export type LibrarySort = "serial" | "status";
@@ -20,19 +22,6 @@ export type LibraryBook = {
   storageLocation?: string; isbn?: string | null; condition?: LibraryCopyCondition;
   recheckReason?: LibraryRecheckReason | null; recheckNote?: string | null;
 };
-const maxBookSerial = 2147483647;
-export function parseLibraryBookNumber(value: string): string | null {
-  const number = value.trim();
-  if (/^\d{1,10}$/.test(number)) {
-    const serial = Number(number);
-    return serial >= 1 && serial <= maxBookSerial ? String(serial) : null;
-  }
-  const parts = /^([1-9]\d{0,9})-([1-9]\d{0,9})$/.exec(number);
-  return parts && Number(parts[1]) <= maxBookSerial && Number(parts[2]) <= maxBookSerial ? number : null;
-}
-export function libraryBookNumber(book: { serial: number; bookNumber?: string | null }): string {
-  return book.bookNumber ?? String(book.serial);
-}
 export type BookSelection = "qr" | "ledger" | "serial";
 export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null;
   bookSelection: BookSelection | null; returnSelection?: "qr" | "serial" | null; cancelled?: boolean;
@@ -44,13 +33,18 @@ export type LibraryBorrower = { id: string; name: string; institutionNumber: str
 export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number> & { locationNeeded?: number; recheck?: number };
 export type LibraryList = { books: LibraryBook[]; total: number; counts: LibraryCounts };
 type Target = { id: string; revision: number };
+export type LibraryNumberSlot = { bookNumber: string; occupant: (Target & { title: string }) | null };
+export type LibraryNumberChange = { bookNumber: string; expectedOccupant: Target | null };
+type LibrarySearchBook = Pick<LibraryBook, "id" | "serial" | "bookNumber" | "title" | "author" | "publisher" | "verified" | "loaned">;
 export type LibraryVerification = Target & { barcode: string; allowShared: boolean; requestId: string };
 export type LibraryCommand =
   | { op: "verify"; barcode: string; allowShared: boolean } & Target
+  | { op: "verify_manually" } & Target
   | { op: "create"; title: string; barcode: string; allowShared: boolean; author?: string; publisher?: string;
       storageLocation?: string; isbn?: string | null }
   | { op: "edit"; title: string; author: string; publisher: string; note: string; classificationCode?: number | null;
-      storageLocation?: string; isbn?: string | null; barcode?: string; allowShared?: boolean } & Target
+      storageLocation?: string; isbn?: string | null; barcode?: string; allowShared?: boolean;
+      numberChange?: LibraryNumberChange; dismissQuick?: true } & Target
   | { op: "recheck"; reason: LibraryRecheckReason | null; note?: string } & Target
   | { op: "copy"; count: number } & Target
   | { op: "condition"; condition: LibraryCopyCondition; reason: string } & Target
@@ -67,6 +61,9 @@ export interface LibraryApi {
   labelBooks(ids: string[]): Promise<LibraryBook[]>;
   book(id: string): Promise<LibraryDetail>;
   bySerial(serial: number | string): Promise<LibraryDetail>;
+  searchBooks(search: string, offset: number, limit: number): Promise<{ books: LibrarySearchBook[]; total: number }>;
+  numberSlot(bookNumber: string): Promise<LibraryNumberSlot>;
+  vacantNumbers(offset: number, limit: number): Promise<{ numbers: string[]; total: number }>;
   reviewNumbers(serials: number[]): Promise<NumberReviewCopy[]>;
   shared(barcode: string): Promise<{ books: LibraryBook[]; total: number }>;
   walk(afterSerial: number, verification?: LibraryVerification): Promise<LibraryBook | null>;
@@ -120,15 +117,18 @@ function id(input: unknown) { return opsUUID(input) ? input : malformed(); }
 function integer(input: unknown) { return typeof input === "number" && Number.isSafeInteger(input) && input >= 0 ? input : malformed(); }
 function bool(input: unknown) { return typeof input === "boolean" ? input : malformed(); }
 function rows<T>(input: unknown, parse: (item: unknown) => T): T[] { return Array.isArray(input) ? input.map(parse) : malformed(); }
-function parseCopyNumber(value: unknown): string | undefined {
-  if (value == null) return undefined;
+function displayNumber(value: unknown): string {
   const number = text(value);
-  return number.includes("-") && parseLibraryBookNumber(number) === number ? number : malformed();
+  return parseLibraryBookNumber(number) === number ? number : malformed();
+}
+function optionalDisplayNumber(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  return displayNumber(value);
 }
 function parseBook(input: unknown): LibraryBook {
   const b = row(input);
   const serial = integer(b.serial);
-  const bookNumber = parseCopyNumber(b.bookNumber);
+  const bookNumber = optionalDisplayNumber(b.bookNumber);
   const code = b.classificationCode;
   if (code != null && !validLibraryClassification(code)) return malformed();
   const condition = b.condition ?? "ok";
@@ -236,7 +236,7 @@ export function createLibraryReferenceApi(client: SupabaseClient, scope: Library
     async inspectQR(qr, bookId) {
       const result = await call("portal_library_inspect_qr_v1", { p_qr: qr }, true);
       if (result.id !== bookId) return malformed();
-      return { id: bookId, serial: integer(result.serial), bookNumber: parseCopyNumber(result.bookNumber),
+      return { id: bookId, serial: integer(result.serial), bookNumber: optionalDisplayNumber(result.bookNumber),
         title: text(result.title), alreadyVerified: bool(result.alreadyVerified) };
     },
   };
@@ -267,14 +267,33 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
     async bySerial(serial) {
       const bookNumber = parseLibraryBookNumber(String(serial));
       if (!bookNumber) throw new LibraryError("invalid", "도서 번호를 확인해 주세요.");
-      if (bookNumber.includes("-")) {
-        const result = parseDetail(await read({ kind: "number", bookNumber }));
-        return result.book.bookNumber === bookNumber ? result : malformed();
-      }
-      const legacySerial = Number(bookNumber);
-      const result = parseDetail(await read({ kind: "serial", serial: legacySerial }));
-      if (result.book.serial !== legacySerial) return malformed();
-      return result;
+      const result = parseDetail(await read({ kind: "number", bookNumber }));
+      return libraryBookNumber(result.book) === bookNumber ? result : malformed();
+    },
+    async numberSlot(value) {
+      const bookNumber = parseLibraryBookNumber(value);
+      if (!bookNumber) throw new LibraryError("invalid", "도서 번호를 확인해 주세요.");
+      const result = await read({ kind: "numberSlot", bookNumber });
+      if (result.bookNumber !== bookNumber) return malformed();
+      if (result.occupant === null) return { bookNumber, occupant: null };
+      const occupant = row(result.occupant);
+      return { bookNumber, occupant: { id: id(occupant.id), title: text(occupant.title), revision: integer(occupant.revision) } };
+    },
+    async searchBooks(search, offset, limit) {
+      const result = await call("portal_library_title_search_v1", { p_search: search, p_offset: offset, p_limit: limit }, true);
+      const books = rows(result.books, value => {
+        const b = row(value);
+        return { id: id(b.id), serial: integer(b.serial), bookNumber: optionalDisplayNumber(b.bookNumber), title: text(b.title),
+          author: text(b.author), publisher: text(b.publisher), verified: bool(b.verified), loaned: bool(b.loaned) };
+      });
+      return { books, total: integer(result.total) };
+    },
+    async vacantNumbers(offset, limit) {
+      const result = await read({ kind: "vacantNumbers", offset, limit });
+      const numbers = rows(result.numbers, displayNumber);
+      const total = integer(result.total);
+      if (numbers.length > limit || numbers.length > total || new Set(numbers).size !== numbers.length) return malformed();
+      return { numbers, total };
     },
     async reviewNumbers(serials) {
       const wanted = new Set(serials);
