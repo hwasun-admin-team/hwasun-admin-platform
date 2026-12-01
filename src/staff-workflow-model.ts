@@ -21,12 +21,16 @@ export const workflowStatusLabels = {
 export const workflowStepLimit = 30;
 export const workflowStepTitleLimit = 200;
 export const workflowHintLimit = 500;
+export const workflowStepEstimateLimit = 10080;
+export const workflowStageSubtaskLimit = 20;
 
 export type WorkflowCategory = keyof typeof workflowCategoryLabels;
 export type WorkflowMode = keyof typeof workflowModeLabels;
 export type WorkflowRequirement = keyof typeof workflowRequirementLabels;
 export type WorkflowStepStatus = keyof typeof workflowStatusLabels;
-export type WorkflowStepDefinition = { key: string; title: string; requirement: WorkflowRequirement; hint?: string };
+export type WorkflowStageSubtask = { key: string; title: string; important: boolean; done: boolean };
+export type WorkflowStepPlan = { estimatedMinutes?: number | null; subtasks?: WorkflowStageSubtask[] };
+export type WorkflowStepDefinition = WorkflowStepPlan & { key: string; title: string; requirement: WorkflowRequirement; hint?: string };
 export type WorkflowStep = WorkflowStepDefinition & { status: WorkflowStepStatus; note: string; followUpOn: string | null };
 
 export type WorkflowProcedureTemplate = {
@@ -90,10 +94,41 @@ export type WorkflowStart = {
 export type WorkflowCreate = WorkflowStart & { op: "create"; task: Extract<SharedDutyCommand, { op: "create" }> };
 export type WorkflowAttach = { op: "attach"; dutyId: string; category: WorkflowCategory; year: number };
 type WorkflowUpdate = { id: string; expectedRevision: number };
+export type WorkflowTimelineChange = { stepKey: string } & (
+  | { action: "add" | "update"; title: string; estimatedMinutes: number | null; subtasks: WorkflowStageSubtask[] }
+  | { action: "remove" }
+);
 export type WorkflowCommand = WorkflowCreate | WorkflowAttach
   | (WorkflowUpdate & { op: "step"; stepKey: string; status: WorkflowStepStatus; note: string; followUpOn: string | null })
   | (WorkflowUpdate & { op: "approveSkip"; stepKey: string; note: string })
-  | (WorkflowUpdate & { op: "finish"; outcome: string });
+  | (WorkflowUpdate & { op: "finish"; outcome: string })
+  | (WorkflowUpdate & { op: "editTimeline" } & WorkflowTimelineChange);
+
+export function validWorkflowStepPlan({ estimatedMinutes, subtasks }: { estimatedMinutes?: unknown; subtasks?: unknown },
+  allowCompleted = true) {
+  if (estimatedMinutes != null && (typeof estimatedMinutes !== "number" || !Number.isSafeInteger(estimatedMinutes) ||
+      estimatedMinutes < 1 || estimatedMinutes > workflowStepEstimateLimit)) return false;
+  if (subtasks === undefined) return true;
+  if (!Array.isArray(subtasks) || subtasks.length > workflowStageSubtaskLimit) return false;
+  const keys = new Set<string>();
+  for (const item of subtasks) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const { key, title, important, done } = item;
+    if (typeof key !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(key) || keys.has(key) ||
+        typeof title !== "string" || !title.trim() || [...title].length > workflowStepTitleLimit ||
+        typeof important !== "boolean" || typeof done !== "boolean" || !allowCompleted && done) return false;
+    keys.add(key);
+  }
+  return true;
+}
+
+export function parseWorkflowStepPlan({ estimatedMinutes, subtasks }: Record<string, unknown>, invalid: () => never): WorkflowStepPlan {
+  if (!validWorkflowStepPlan({ estimatedMinutes, subtasks })) return invalid();
+  return {
+    ...(typeof estimatedMinutes === "number" || estimatedMinutes === null ? { estimatedMinutes } : {}),
+    ...(Array.isArray(subtasks) ? { subtasks: subtasks.map(({ key, title, important, done }) => ({ key, title, important, done })) } : {}),
+  };
+}
 
 export function workflowStoragePath(category: WorkflowCategory, title: string, year: number, section?: string) {
   return ["공유 업무 보관함", section || workflowProcedures[category].section, year + "년", title.trim() || workflowCategoryLabels[category]];
@@ -136,10 +171,15 @@ export function stepsFromWorkflowCase(category: WorkflowCategory, source?: Workf
   const defaults = workflowProcedures[category].steps;
   if (!source) return defaults.map(step => ({ ...step }));
   const definitions = new Map(defaults.map(step => [step.key, step]));
-  const steps = source.steps.map(({ key, title, requirement }) => {
+  const steps = source.steps.map(({ key, title, requirement, estimatedMinutes, subtasks }) => {
     const current = definitions.get(key);
-    return current ? { ...current, requirement: requirement === "required" ? requirement : current.requirement }
+    const definition = current ? { ...current, requirement: requirement === "required" ? requirement : current.requirement }
       : { key, title, requirement };
+    return {
+      ...definition,
+      ...(estimatedMinutes === undefined ? {} : { estimatedMinutes }),
+      ...(subtasks?.length ? { subtasks: subtasks.map(subtask => ({ ...subtask, done: false })) } : {}),
+    };
   });
   const included = new Set(steps.map(step => step.key));
   return [...steps, ...defaults.filter(step => !included.has(step.key))];

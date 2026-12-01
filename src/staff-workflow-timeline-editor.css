@@ -1,0 +1,150 @@
+.workflow-timeline-editable-title[tabindex="0"] { cursor: text; }
+.workflow-timeline-editable-title:focus-visible {
+  outline: 3px solid #277d6e;
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.workflow-timeline-estimate,
+.workflow-timeline-branch-done {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 21px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #e9f3ec;
+  color: #325b4b;
+  font-size: .79rem;
+  font-weight: 650;
+}
+.workflow-timeline-branches {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin-inline-start: 12px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid #a8c5b5;
+}
+.workflow-timeline-branch-list {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-timeline-branch {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  min-width: 0;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid #d6e5db;
+  border-radius: 6px;
+  background: #f2f8f4;
+}
+.workflow-timeline-branch::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 17px;
+  inset-inline-start: -11px;
+  width: 10px;
+  height: 1px;
+  background: #a8c5b5;
+}
+.workflow-timeline-branch-label {
+  display: flex;
+  align-items: center;
+  flex: 1 1 9rem;
+  gap: 6px;
+  min-width: 0;
+  font-size: .88rem;
+}
+.workflow-timeline-branch-label::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #4b7f67;
+}
+.workflow-timeline-branch-label > strong { min-width: 0; overflow-wrap: anywhere; }
+.workflow-timeline-branch[data-done] .workflow-timeline-branch-label > strong { text-decoration: line-through; }
+.workflow-timeline-star {
+  flex: none;
+  color: #805c0c;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+.workflow-timeline-branch-done { background: #d9ebe0; color: #245743; }
+.workflow-timeline-branch-actions { gap: 4px; }
+.staff-workflow-workspace .workflow-timeline-branch-actions > button { padding-inline: 8px; }
+.workflow-timeline-branch-add { justify-self: start; }
+.staff-workflow-workspace button.workflow-timeline-remove {
+  border-color: #ac6255;
+  color: #852f24;
+}
+.staff-workflow-workspace button.workflow-timeline-remove:not(:disabled):hover {
+  border-color: #852f24;
+  background: #fcf0ed;
+}
+
+.workflow-timeline-editor {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #a9c6b8;
+  border-radius: 7px;
+  background: #fff;
+}
+.workflow-timeline-editor fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 6px 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.workflow-timeline-editor legend {
+  padding: 0 0 6px;
+  color: #285e51;
+  font-size: .88rem;
+  font-weight: 680;
+}
+.workflow-timeline-editor-wide { grid-column: 1 / -1; }
+.workflow-timeline-editor p { margin: 0; overflow-wrap: anywhere; }
+.workflow-timeline-editor label { display: grid; gap: 3px; min-width: 0; font-size: .85rem; font-weight: 600; }
+.workflow-timeline-editor input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #9dbbad;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+}
+.workflow-timeline-editor-checks { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.workflow-timeline-editor label.workflow-timeline-editor-check {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 5px;
+  padding-inline: 6px;
+  cursor: pointer;
+}
+.workflow-timeline-editor-check input { accent-color: #226650; }
+
+@container workflow-detail (max-width: 24rem) {
+  .workflow-timeline-branches { margin-inline-start: 8px; padding-inline-start: 8px; }
+  .workflow-timeline-branch::before { inset-inline-start: -9px; width: 8px; }
+  .workflow-timeline-branch-actions { flex: 1 1 100%; }
+  .workflow-timeline-editor fieldset { grid-template-columns: minmax(0, 1fr); }
+}

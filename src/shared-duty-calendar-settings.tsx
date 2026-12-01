@@ -1,20 +1,47 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { validSharedDutyColor, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+import { dutyDefaultColor, nextDutyDefaultColor, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
 import "./shared-duty-calendar-settings.css";
 
-const colors = [
-  ["빨강", "#be4545"], ["주황", "#bc691a"], ["초록", "#27745d"],
-  ["청록", "#267c8a"], ["파랑", "#3f67ab"], ["보라", "#7956a0"],
+const presets = [
+  ["빨강", "#be4545"], ["주황", "#bc691a"], ["초록", "#27745d"], ["파랑", "#3f67ab"],
 ] as const;
 
-export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = false }: {
+export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = false, dutyId, recentColors = [] }: {
   value: SharedDutyCalendarSettings;
   onChange: (next: SharedDutyCalendarSettings) => void;
   dueOn?: string | null;
   disabled?: boolean;
+  dutyId?: string;
+  recentColors?: readonly string[];
 }) {
   const colorHeading = useId();
+  const repeatHelp = useId();
+  const hexHelp = useId();
+  const nativePicker = useRef<HTMLInputElement>(null);
   const color = value.color?.toLowerCase() ?? "";
+  const base = validSharedDutyColor(value.defaultColor) ? value.defaultColor.toLowerCase() : dutyId ? dutyDefaultColor(dutyId) : null;
+  const custom = validSharedDutyColor(color);
+  const recent = normalizeRecentDutyColors(recentColors);
+
+  function choose(hex: string) {
+    onChange({ ...value, color: hex.toLowerCase() });
+  }
+
+  function changeBase() {
+    // A new duty has no server ID until save. An explicit choice is stored on the draft.
+    const seed = dutyId ?? String(crypto.getRandomValues(new Uint32Array(1))[0]);
+    const previous = base ?? dutyDefaultColor(seed);
+    onChange({ ...value, defaultColor: nextDutyDefaultColor(seed, previous), color: null });
+  }
+
+  function swatch(hex: string, name: string) {
+    return <button key={hex} type="button" className="shared-calendar-swatch" aria-label={name} title={name}
+      aria-pressed={color === hex} onClick={() => choose(hex)}>
+      <span aria-hidden="true" style={{ backgroundColor: hex }} />
+    </button>;
+  }
+
   return <fieldset className="shared-calendar-settings" disabled={disabled}>
     <legend>캘린더 표시 설정</legend>
     <div className="shared-calendar-settings-row">
@@ -25,26 +52,45 @@ export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = fa
         <option value="high">높음</option><option value="normal">보통</option><option value="low">낮음</option>
       </select></label>
     </div>
-    <label className="shared-calendar-repeat"><input type="checkbox" checked={value.recurring}
-      onChange={event => onChange({ ...value, recurring: event.currentTarget.checked })} />반복 업무로 표시</label>
+    <label className="shared-calendar-repeat">
+      <span><strong>반복 업무로 표시</strong>
+        <small id={repeatHelp}>보관함에 연결된 업무는 ‘반복 업무만’으로 찾을 수 있습니다.</small></span>
+      <input type="checkbox" role="switch" aria-label="반복 업무로 표시" aria-describedby={repeatHelp} checked={value.recurring}
+        onChange={event => onChange({ ...value, recurring: event.currentTarget.checked })} />
+    </label>
     <div className="shared-calendar-colors" role="group" aria-labelledby={colorHeading}>
       <strong id={colorHeading}>업무 색상</strong>
-      <div className="shared-calendar-presets">
-        <button type="button" className="shared-calendar-default-color" aria-pressed={!color}
-          onClick={() => onChange({ ...value, color: null })}>기본색</button>
-        {colors.map(([name, hex]) => <button key={hex} type="button" className="shared-calendar-swatch"
-          aria-label={name + " 색상"} title={name} aria-pressed={color === hex}
-          onClick={() => onChange({ ...value, color: hex })}>
-          <span aria-hidden="true" style={{ backgroundColor: hex }}>{color === hex ? "✓" : ""}</span>
-        </button>)}
+      <div className="shared-calendar-defaults">
+        <button type="button" className="shared-calendar-default-color" aria-pressed={!color} aria-label="업무 기본색"
+          onClick={() => onChange({ ...value, color: null })}>
+          <span className="shared-calendar-base-sample" aria-hidden="true" style={base ? { backgroundColor: base } : undefined} />
+          업무 기본색
+        </button>
+        <small className="shared-calendar-base-value">{base ?? "저장 시 자동 배정"}</small>
+        <button type="button" className="shared-calendar-change-base" onClick={changeBase}>기본색 변경</button>
       </div>
-      <div className="shared-calendar-custom-colors">
-        <label>직접 색상 선택<input type="color" aria-label="직접 색상 선택" value={validSharedDutyColor(color) ? color : "#27745d"}
-          onChange={event => onChange({ ...value, color: event.currentTarget.value.toLowerCase() })} /></label>
-        <label>색상 코드<input type="text" placeholder="#27745d" autoCapitalize="off" autoComplete="off" spellCheck={false}
-          maxLength={7} pattern="#[0-9A-Fa-f]{6}" title="# 뒤에 0–9, A–F 여섯 자리를 입력하세요."
+      <div className="shared-calendar-presets" role="group" aria-label="색상 선택">
+        {presets.map(([name, hex]) => swatch(hex, name + " 색상"))}
+        <button type="button" className="shared-calendar-swatch shared-calendar-rainbow"
+          aria-label="색상 팔레트 열기" title="색상 팔레트 열기" onClick={() => nativePicker.current?.click()}>
+          <span aria-hidden="true" />
+        </button>
+        <input ref={nativePicker} type="color" className="shared-calendar-native-color" aria-label="직접 색상 선택" tabIndex={-1}
+          value={custom ? color : base ?? presets[2][1]} onChange={event => choose(event.currentTarget.value)} />
+      </div>
+      <div className="shared-calendar-code-row">
+        <label>색상 코드<input type="text" placeholder={base ?? "#RRGGBB"} autoCapitalize="off" autoComplete="off" spellCheck={false}
+          maxLength={7} pattern="#[0-9A-Fa-f]{6}" aria-invalid={!!color && !custom || undefined}
+          aria-describedby={color && !custom ? hexHelp : undefined}
           value={color} onChange={event => onChange({ ...value, color: event.currentTarget.value.toLowerCase() || null })} /></label>
+        {custom && color !== base && <button type="button" className="shared-calendar-use-base"
+          onClick={() => onChange({ ...value, defaultColor: color, color: null })}>선택한 색을 기본색으로</button>}
       </div>
+      {!!color && !custom && <small id={hexHelp} className="shared-calendar-color-error"># 뒤에 0–9 또는 A–F 여섯 자리를 입력하세요.</small>}
+      {!!recent.length && <div className="shared-calendar-recent" role="group" aria-label="최근 사용한 색">
+        <span>최근 사용한 색</span>
+        <div>{recent.map(hex => swatch(hex, "최근 색 " + hex))}</div>
+      </div>}
     </div>
   </fieldset>;
 }

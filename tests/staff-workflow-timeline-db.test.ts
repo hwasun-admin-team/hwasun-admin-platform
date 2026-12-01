@@ -1,0 +1,141 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  stepsFromWorkflowCase, workflowProcedures, type WorkflowDetails, type WorkflowProcedureTemplate, type WorkflowStepDefinition,
+} from "../src/staff-workflow-model";
+import { asActor, colleague, db, manager, openStaffWorkflowDatabase, owner, project } from "./staff-workflow-db-fixture";
+
+beforeAll(openStaffWorkflowDatabase, 30000);
+afterAll(() => db.close());
+
+const general = workflowProcedures.general;
+const duty = {op: "create", title: "예시 업무", assigneeId: owner, dueOn: null, visibility: "team"};
+const dot = {key: "list", title: "준비물 확인", important: true, done: false};
+const plan = {estimatedMinutes: 40, subtasks: [dot]};
+type Command = Record<string, unknown>;
+type Receipt = {id: string; revision: number};
+
+function command(body: Command, actor: string = owner, request = randomUUID()) {
+  return asActor<Receipt>(actor, "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
+    [project, actor, request, JSON.stringify(body)]);
+}
+function dutyCommand(body: Command) {
+  return asActor<Receipt>(owner, "select public.portal_staff_duty_command_v1($1,$2,$3,$4) result",
+    [project, owner, randomUUID(), JSON.stringify(body)]);
+}
+function detail(id: string, actor: string = owner) {
+  return asActor<WorkflowDetails>(actor, "select public.portal_staff_workflow_get_v1($1,$2,$3) result", [project, actor, id]);
+}
+function create(steps: readonly WorkflowStepDefinition[] = general.steps, options: Command = {}) {
+  return command({op: "create", task: duty, category: "general", year: 2026, mode: "new", sourceCaseId: null,
+    basisVersion: general.version, steps, ...options});
+}
+function timeline(id: string, expectedRevision: number, action: string, stepKey: string, fields: Command = {}) {
+  return {op: "editTimeline", id, expectedRevision, action, stepKey, ...fields};
+}
+function step(id: string, expectedRevision: number, stepKey: string, status: string) {
+  return command({op: "step", id, expectedRevision, stepKey, status, note: "", followUpOn: null});
+}
+function publish(section: string, steps: WorkflowStepDefinition[]) {
+  const procedure = {domainKey: randomUUID(), section, category: "general", expectedRevision: 0, steps};
+  return asActor<WorkflowProcedureTemplate>(manager, "select public.portal_staff_workflow_procedure_save_v1($1,$2,$3) result",
+    [project, manager, JSON.stringify(procedure)]);
+}
+
+it("edits and removes unused stages as the assignee, preserving order, revision, audit and retired keys", async () => {
+  const {id} = await create([...general.steps, {key: "middle", title: "임시 단계", requirement: "conditional"},
+    {key: "last", title: "마지막 단계", requirement: "optional"}]);
+  const add = timeline(id, 1, "add", "extra", {title: "현장 확인", ...plan});
+  expect((await detail(id, colleague)).canEdit).toBe(false);
+  await expect(command(add, colleague)).rejects.toMatchObject({code: "42501"});
+  const key = randomUUID();
+  expect(await command(add, owner, key)).toEqual({id, revision: 2});
+  expect(await command(add, owner, key)).toEqual({id, revision: 2});
+  await expect(command({...add, title: "다른 요청"}, owner, key)).rejects.toMatchObject({code: "40001"});
+  await expect(command(timeline(id, 1, "update", "extra", {title: "충돌", ...plan}))).rejects.toMatchObject({code: "40001"});
+  const edit = timeline(id, 2, "update", "extra", {title: "현장 확인 수정", estimatedMinutes: 10080, subtasks: [dot]});
+  for (const invalid of [
+    {estimatedMinutes: 10081}, {estimatedMinutes: 0}, {estimatedMinutes: 1.5}, {title: "일".repeat(201)},
+    {subtasks: [dot, dot]}, {subtasks: [{...dot, important: "true"}]},
+    {subtasks: Array.from({length: 21}, (_, i) => ({...dot, key: "d" + i}))},
+  ]) await expect(command({...edit, ...invalid})).rejects.toMatchObject({code: "22023"});
+  expect(await command(edit, manager)).toEqual({id, revision: 3});
+  const updated = await detail(id);
+  expect(updated.case.steps.at(-1)).toMatchObject({key: "extra", title: "현장 확인 수정", estimatedMinutes: 10080, subtasks: [dot]});
+  expect(updated.history.filter(event => event.action === "editTimeline").map(event => event.stepKey)).toEqual(["extra", "extra"]);
+  await expect(command(timeline(id, 3, "remove", "prepare"))).rejects.toThrow("staff_workflow_timeline_protected");
+  const removal = timeline(id, 3, "remove", "extra");
+  const removalRequest = randomUUID();
+  expect(await command(removal, owner, removalRequest)).toEqual({id, revision: 4});
+  expect(await command(removal, owner, removalRequest)).toEqual({id, revision: 4});
+  await expect(command({...add, expectedRevision: 4})).rejects.toThrow("staff_workflow_invalid_steps");
+  await command(timeline(id, 4, "remove", "middle"));
+  const remaining = await detail(id);
+  expect(remaining.case.steps.map(row => row.key)).toEqual([...general.steps.map(row => row.key), "last"]);
+  expect(remaining.history.filter(event => event.action === "editTimeline").map(event => event.stepKey))
+    .toEqual(["extra", "extra", "extra", "middle"]);
+});
+
+it("preserves the required stage and its approved exception when a timeline edit is attempted", async () => {
+  const {id} = await create();
+  await command({op: "approveSkip", id, expectedRevision: 1, stepKey: "prepare", note: "기존 자료로 대체"}, manager);
+  const approved = await detail(id);
+  expect(approved.case.steps.find(s => s.key === "prepare")?.status).toBe("skipped");
+  await expect(command(timeline(id, 2, "update", "prepare", {title: "변경된 단계", ...plan})))
+    .rejects.toThrow("staff_workflow_approved_step_locked");
+  expect(await detail(id)).toEqual(approved);
+});
+
+it("protects pending stages with a previous status event, completed child, or uncommitted file reservation", async () => {
+  const optional = (key: string) => ({key, title: key, requirement: "optional" as const});
+  const {id} = await create([...general.steps, optional("used"), optional("upload"), optional("checked")]);
+  await step(id, 1, "used", "active");
+  await step(id, 2, "used", "pending");
+  await command(timeline(id, 3, "update", "checked", {title: "체크 항목", estimatedMinutes: null, subtasks: [{...dot, done: true}]}));
+  const receipt = await asActor<{file: unknown}>(owner,
+    "select public.portal_staff_workflow_file_prepare_v1($1,$2,$3,$4,'material','upload','example.pdf','application/pdf',4,$5) result",
+    [project, owner, id, randomUUID(), "a".repeat(64)]);
+  expect(receipt.file).toBeNull();
+  for (const key of ["used", "upload", "checked"]) {
+    await expect(command(timeline(id, 4, "remove", key))).rejects.toThrow("staff_workflow_timeline_protected");
+  }
+  const final = await detail(id);
+  expect(final.case.revision).toBe(4);
+  const checked = final.case.steps.find(row => row.key === "checked");
+  expect(checked?.subtasks?.[0].done).toBe(true);
+  expect(checked).not.toHaveProperty("estimatedMinutes");
+});
+
+it("publishes stage plans and copies them through template and attach without removing a sole optional stage", async () => {
+  const section = "현장 준비";
+  const template = await publish(section, [{key: "only", title: "반입 확인", requirement: "optional", hint: "도착 시간 확인", ...plan}]);
+  expect(template.steps[0]).toMatchObject(plan);
+  const start = await create(template.steps, {mode: "template", basisVersion: "board-v1", templateId: template.id, templateRevision: template.revision});
+  expect((await detail(start.id)).case.steps[0]).toMatchObject({key: "only", ...plan, hint: "도착 시간 확인"});
+  await expect(command(timeline(start.id, 1, "remove", "only"))).rejects.toThrow("staff_workflow_timeline_protected");
+  const existing = await dutyCommand({...duty, structure: {section, workType: null, checklist: []}});
+  const attached = await command({op: "attach", dutyId: existing.id, category: "general", year: 2026});
+  expect((await detail(attached.id)).case.steps[0]).toMatchObject({key: "only", ...plan, hint: "도착 시간 확인"});
+});
+
+it("resets prior DOT completion when repeating or adapting a closed occurrence without modifying the original", async () => {
+  const initial = general.steps.map((stage, i) => i === 0 ? {...stage, ...plan} : stage);
+  const {id} = await create(initial);
+  expect((await detail(id)).case.steps[0]).toMatchObject(plan);
+  await command(timeline(id, 1, "update", "prepare", {title: initial[0].title, estimatedMinutes: 40, subtasks: [{...dot, done: true}]}));
+  let revision = 2;
+  for (const stage of initial) revision = (await step(id, revision, stage.key, "done")).revision;
+  await dutyCommand({op: "complete", id});
+  const closed = await command({op: "finish", id, expectedRevision: revision, outcome: "확인 완료"});
+  const source = (await detail(id)).case;
+  expect(source.status).toBe("closed");
+  await expect(command(timeline(id, closed.revision, "update", "prepare", {title: "수정", ...plan}))).rejects.toThrow("staff_workflow_case_closed");
+  const plannedSteps = stepsFromWorkflowCase("general", source);
+  for (const mode of ["repeat", "adapt"]) {
+    // Older clients send only the three original definition fields.
+    const steps = mode === "adapt" ? plannedSteps.map(({key, title, requirement}) => ({key, title, requirement})) : plannedSteps;
+    const upcoming = await create(steps, {sourceCaseId: id, mode});
+    expect((await detail(upcoming.id)).case.steps[0]).toMatchObject({key: "prepare", status: "pending", ...plan});
+  }
+  expect((await detail(id)).case.steps[0].subtasks?.[0].done).toBe(true);
+});

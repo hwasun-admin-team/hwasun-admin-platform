@@ -3,7 +3,7 @@ import { opsDate, opsUUID } from "./operations-model";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import {
-  workflowCategoryLabels, workflowModeLabels, workflowRequirementLabels, workflowStatusLabels,
+  parseWorkflowStepPlan, workflowCategoryLabels, workflowModeLabels, workflowRequirementLabels, workflowStatusLabels,
   type WorkflowCaseSummary, type WorkflowCommand, type WorkflowDetails, type WorkflowStep,
 } from "./staff-workflow-model";
 
@@ -20,6 +20,9 @@ const errors: Record<string, string> = {
   staff_workflow_baseline_required: "현재 절차의 필수 단계가 빠졌습니다. 진행 순서를 다시 확인해 주세요.",
   staff_workflow_procedure_unavailable: "업무분장표 절차가 변경되었거나 더 이상 사용할 수 없습니다. 최신 절차를 선택해 주세요.",
   staff_workflow_procedure_conflict: "다른 창에서 절차를 저장했습니다. 최신 절차를 불러온 뒤 다시 편집해 주세요.",
+  staff_workflow_timeline_protected: "필수 단계, 마지막 단계 또는 진행 기록이나 자료가 연결된 단계는 제거할 수 없습니다.",
+  staff_workflow_approved_step_locked: "이번 회차의 생략이 승인된 필수 단계는 편집할 수 없습니다.",
+  staff_workflow_invalid_steps: "단계 제목, 예상 시간과 하위업무를 다시 확인해 주세요.",
 };
 
 function malformed(): never {
@@ -68,6 +71,7 @@ function step(input: unknown): WorkflowStep {
     key: string(v.key), title: string(v.title), requirement: member(v.requirement, workflowRequirementLabels),
     status: member(v.status, workflowStatusLabels), note: string(v.note), followUpOn: date(v.followUpOn),
     ...(v.hint == null ? {} : { hint: string(v.hint) }),
+    ...parseWorkflowStepPlan(v, malformed),
   };
 }
 function history(input: unknown): WorkflowDetails["history"][number] {

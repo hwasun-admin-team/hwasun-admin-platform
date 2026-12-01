@@ -16,7 +16,8 @@ const teammate = { id: "91000000-0000-4000-8000-000000000010", name: "합성 교
 const taskId = "98000000-0000-4000-8000-000000000001";
 const now = "2026-11-30T02:01:00Z";
 
-function sharedDutiesFixture(initialTasks: SharedDuty[] = []) {
+function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: DutyPlan) {
+  let board = publishedPlan ? { revision: "91000000-0000-4000-8000-000000000015", plan: publishedPlan, updatedAt: now } : null;
   const tasks = [...initialTasks];
   const commands: SharedDutyCommand[] = [];
   const people = [
@@ -26,8 +27,23 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = []) {
   ];
   return {
     commands,
+    get publishedBoard() { return board; },
     async attach(page: Page, isManager: boolean) {
       const actor = isManager ? people[0] : people[1];
+      await page.route(dutiesUrl + "board_get_v1", route => {
+        expect(route.request().postDataJSON()).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: actor.id });
+        return route.fulfill({ json: { board } });
+      });
+      await page.route(dutiesUrl + "board_save_v1", route => {
+        const args = route.request().postDataJSON();
+        expect(isManager).toBe(true);
+        expect(args).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: actor.id });
+        if (args.p_expected_revision !== (board?.revision ?? null)) {
+          return route.fulfill({ status: 409, json: { code: "40001", message: "Synthetic revision conflict" } });
+        }
+        board = { revision: args.p_revision, plan: args.p_plan, updatedAt: now };
+        return route.fulfill({ json: { board } });
+      });
       await page.route(dutiesUrl + "list_v1", route => {
         const args = route.request().postDataJSON();
         expect(args).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: actor.id });
@@ -55,6 +71,14 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = []) {
           return route.fulfill({ json: { id: taskId } });
         }
         const task = tasks.find(item => item.id === command.id)!;
+        if (command.op === "editDetails") {
+          expect(isManager || task.assigneeId === actor.id).toBe(true);
+          expect(command.childIndex).toBeNull();
+          expect(command.expectedRevision).toBe(task.revision ?? 1);
+          if (command.title !== undefined) task.title = command.title;
+          task.revision = command.expectedRevision + 1;
+          return route.fulfill({ json: { id: task.id, revision: task.revision } });
+        }
         expect(task.assigneeId).toBe(actor.id);
         if (command.op === "completeSubtask") {
           expect(command.expectedRevision).toBe(task.revision ?? 1);
@@ -101,7 +125,8 @@ for (const mobile of [false, true]) test(`approved staff open common duties with
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
   const service = rolePageRouteService("education");
   await service.attach(page);
-  await sharedDutiesFixture().attach(page, false);
+  const publishedTitle = "합성 기관 발행 업무";
+  await sharedDutiesFixture([], dutyFixture({ title: publishedTitle, roleId: "education", domainId: "education", workType: "primary" })).attach(page, false);
   let rosterReads = 0;
   page.on("request", request => { if (request.url().includes("/rpc/portal_staff_directory_")) rosterReads++; });
 
@@ -113,6 +138,13 @@ for (const mobile of [false, true]) test(`approved staff open common duties with
   await expect(workspace.getByRole("button", { name: "내 업무 등록" })).toBeEnabled();
   await expect(workspace.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
   await expect(workspace.locator("[data-common-duty-draft], #staff-duty-workspace")).toHaveCount(0);
+  const openBoard = workspace.getByRole("button", { name: "업무분장표", exact: true });
+  await openBoard.press("Enter");
+  const publishedBoard = page.getByRole("dialog", { name: "업무분장표", exact: true });
+  await expect(publishedBoard).toContainText(publishedTitle);
+  await expect(publishedBoard.locator('#dp-save, [contenteditable="true"], [draggable="true"]')).toHaveCount(0);
+  await publishedBoard.getByRole("button", { name: "업무분장표 닫기", exact: true }).click();
+  await expect(openBoard).toBeFocused();
   await openWorkList(workspace);
   await expect(page.locator("#staff-directory-workspace")).toHaveCount(0);
   expect(rosterReads).toBe(0);
@@ -157,6 +189,7 @@ test("personal calendar opens first and uses the signed-in assignee while admini
   const today = seoulToday(), tomorrow = dutyDateAdd(today, 1);
   const selfTitle = "합성 직원 오늘 업무", nextTitle = "합성 직원 다음 날 업무";
   const teamTitle = "합성 동료의 팀 공유 업무", managerTitle = "합성 관리자 내부 업무";
+  const managerSection = "합성 기관 점검 분류";
   const seed = [
     { title: selfTitle, assigneeId: ids.staff, assigneeName: staffName, dueOn: today, visibility: "private" },
     { title: nextTitle, assigneeId: ids.staff, assigneeName: staffName, dueOn: tomorrow, visibility: "private" },
@@ -165,7 +198,8 @@ test("personal calendar opens first and uses the signed-in assignee while admini
   ] as const;
   const fixture = sharedDutiesFixture(seed.map((task, index) => ({
     ...task, id: `98000000-0000-4000-8000-00000000000${index + 2}`,
-    assignedByName: managerName, assignedAt: now, structure: null, completedByName: null, completedAt: null,
+    assignedByName: managerName, assignedAt: now, completedByName: null, completedAt: null,
+    structure: task.assigneeId === ids.operator ? { section: managerSection, workType: null, checklist: [] } : null,
   })));
   const personalRoute = `/?view=${staffDutyView}&dutyView=personal`;
   const adminPanel = manager.locator(".common-duty-shared"), staffPanel = staff.locator(".common-duty-shared");
@@ -188,15 +222,17 @@ test("personal calendar opens first and uses the signed-in assignee while admini
       await expect(panel.getByRole("heading", { name: "오늘", exact: true })).toHaveCount(0);
     }
     await expect(staffAgenda.getByText(selfTitle, { exact: true })).toBeVisible();
-    await expect(day(staffCalendar, today)).toHaveAccessibleName(/업무 1건/);
+    await expect(day(staffCalendar, today)).toHaveAccessibleName(/업무 2건, 공유 업무 있음/);
     expect(await staffCalendar.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     expect(await staff.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     const touchTarget = await day(staffCalendar, today).boundingBox();
     expect(touchTarget?.width).toBeGreaterThanOrEqual(40);
     expect(touchTarget?.height).toBeGreaterThanOrEqual(44);
-    await expect(staffPanel.getByText(teamTitle, { exact: true })).toHaveCount(0);
+    await expect(staffAgenda.getByText(teamTitle, { exact: true })).toBeVisible();
+    await expect(staffAgenda.getByRole("button", { name: `완료 · ${teamTitle}`, exact: true })).toHaveCount(0);
     await expect(staffPanel.getByText(managerTitle, { exact: true })).toHaveCount(0);
     await expect(staffPanel.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
+    await expect(staffPanel.getByRole("button", { name: "업무분장표 초안", exact: true })).toHaveCount(0);
     await expect(staffPanel.getByRole("combobox", { name: "담당자별 보기", exact: true })).toHaveCount(0);
     await day(staffCalendar, today).press("ArrowRight");
     await expect(day(staffCalendar, tomorrow)).toHaveAttribute("aria-pressed", "true");
@@ -213,6 +249,13 @@ test("personal calendar opens first and uses the signed-in assignee while admini
     for (const title of [managerTitle, selfTitle, teamTitle]) {
       await expect(managerAgenda.getByText(title, { exact: true })).toBeVisible();
     }
+    const categoryFilter = adminPanel.getByRole("combobox", { name: "캘린더 분류", exact: true });
+    await categoryFilter.selectOption({ label: managerSection });
+    await expect(day(managerCalendar, today)).toHaveAccessibleName(/업무 1건/);
+    await expect(managerAgenda.getByText(managerTitle, { exact: true })).toBeVisible();
+    await expect(managerAgenda.getByText(teamTitle, { exact: true })).toHaveCount(0);
+    await expect(staffPanel.getByRole("option", { name: managerSection, exact: true })).toHaveCount(0);
+    await categoryFilter.selectOption("");
     await adminPanel.getByRole("combobox", { name: "담당자별 보기", exact: true }).selectOption(ids.staff);
     await expect(managerAgenda.getByText(selfTitle, { exact: true })).toBeVisible();
     await expect(managerCalendar.getByText(managerTitle, { exact: true })).toHaveCount(0);
@@ -222,9 +265,10 @@ test("personal calendar opens first and uses the signed-in assignee while admini
     const todayList = staffPanel.getByRole("region", { name: "오늘", exact: true });
     await expect(todayList.getByText(selfTitle, { exact: true })).toBeVisible();
     await expect(todayList.getByText(teamTitle, { exact: true })).toHaveCount(0);
-    await expect(staffPanel.getByText(teamTitle, { exact: true })).toBeHidden();
+    const teamList = staffPanel.locator("details").filter({ has: staff.locator("summary", { hasText: "팀에서 공유한 업무" }) });
+    await expect(teamList.getByText(teamTitle, { exact: true })).toBeHidden();
     await staffPanel.getByText(/팀에서 공유한 업무/).click();
-    await expect(staffPanel.getByText(teamTitle, { exact: true })).toBeVisible();
+    await expect(teamList.getByText(teamTitle, { exact: true })).toBeVisible();
     await expect(staffPanel.getByRole("button", { name: `완료 · ${teamTitle}`, exact: true })).toHaveCount(0);
 
     await staff.goto(`/?view=${staffDutyView}&dutyView=admin&dutyRole=director`);
@@ -233,9 +277,64 @@ test("personal calendar opens first and uses the signed-in assignee while admini
     await expect(staffPanel.getByText(managerTitle, { exact: true })).toHaveCount(0);
     await expect(staff).not.toHaveURL(/dutyView=admin|dutyRole=/);
     expect(fixture.commands).toEqual([]);
+
+    await managerAgenda.getByRole("button", { name: `업무 상세 보기 · ${selfTitle}`, exact: true }).click();
+    const managerDrawer = manager.getByRole("dialog", { name: selfTitle, exact: true });
+    await managerDrawer.getByRole("button", { name: "기본 정보 변경", exact: true }).click();
+    const revised = "합성 관리자 수정 업무";
+    await managerDrawer.getByRole("textbox", { name: "업무명", exact: true }).fill(revised);
+    await managerDrawer.getByRole("button", { name: "수정 저장", exact: true }).click();
+    await expect.poll(() => fixture.commands).toEqual([{
+      op: "editDetails", id: "98000000-0000-4000-8000-000000000002",
+      childIndex: null, expectedRevision: 1, title: revised,
+    }]);
+    await staff.reload();
+    await expect(staffAgenda.getByText(revised, { exact: true })).toBeVisible();
   } finally {
     await Promise.all([staffContext.close(), managerContext.close()]);
   }
+});
+
+test("education lead separates personal work from read-only shared team duties", async ({ page }) => {
+  const [own, shared, privatePeer, otherTeam] = [
+    "합성 팀장 준비 업무", "합성 팀원 공유 일정", "합성 팀원 개인 일정", "합성 타팀 공유 일정",
+  ];
+  const seed = [
+    { title: own, assigneeId: ids.staff, assigneeName: staffName, visibility: "private" },
+    { title: shared, assigneeId: teammate.id, assigneeName: teammate.name, visibility: "team" },
+    { title: privatePeer, assigneeId: teammate.id, assigneeName: teammate.name, visibility: "private" },
+    { title: otherTeam, assigneeId: ids.operator, assigneeName: managerName, visibility: "team" },
+  ] as const;
+  const fixture = sharedDutiesFixture(seed.map((task, index) => ({
+    ...task, id: `98000000-0000-4000-8000-00000000000${index + 2}`, dueOn: seoulToday(),
+    assignedByName: managerName, assignedAt: now, completedByName: null, completedAt: null, structure: null,
+  })));
+  await rolePageRouteService("education-lead").attach(page);
+  await fixture.attach(page, false);
+  await loginAccessActor(page, "staff");
+  await page.goto(`/?view=${staffDutyView}`);
+  const panel = page.locator(".common-duty-shared"), agenda = calendar(panel).locator(".shared-duty-calendar-agenda");
+  const myTasks = panel.getByRole("button", { name: "내 업무", exact: true });
+  const teamTasks = panel.getByRole("button", { name: "팀원 공유 업무", exact: true });
+  await expect(myTasks).toHaveAttribute("aria-pressed", "true");
+  await expect(agenda.getByText(own, { exact: true })).toBeVisible();
+  await expect(agenda.getByText(shared, { exact: true })).toHaveCount(0);
+  await teamTasks.click();
+  await expect(teamTasks).toHaveAttribute("aria-pressed", "true");
+  for (const title of [own, privatePeer, otherTeam]) {
+    await expect(agenda.getByText(title, { exact: true })).toHaveCount(0);
+  }
+  await agenda.getByRole("button", { name: `업무 상세 보기 · ${shared}`, exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: shared, exact: true });
+  await expect(drawer.getByText(teammate.name, { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: /^(기본 정보 변경|삭제|완료)$/ })).toHaveCount(0);
+  await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+  await openWorkList(panel);
+  await expect(panel.getByRole("region", { name: "오늘", exact: true }).getByText(shared, { exact: true })).toBeVisible();
+  await myTasks.click();
+  await expect(panel.getByRole("region", { name: "오늘", exact: true }).getByText(own, { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(0);
 });
 
 test("one shared workspace copies a saved board task and its children only on explicit assignment", async ({ browser }) => {
@@ -252,6 +351,8 @@ test("one shared workspace copies a saved board task and its children only on ex
   const plan = dutyFixture({ title, domainId: "education", workType: "primary", checklist });
   const section = plan.domains.find(domain => domain.id === "education")!;
   section.title = "합성 교육운영 분류";
+  const emptySection = plan.domains.find(domain => domain.id === "finance")!;
+  emptySection.title = "합성 보관 분류";
   try {
     await rolePageRouteService().attach(manager);
     await rolePageRouteService().attach(staff);
@@ -265,10 +366,50 @@ test("one shared workspace copies a saved board task and its children only on ex
     const adminPanel = manager.locator(".common-duty-shared");
     const staffPanel = staff.locator(".common-duty-shared");
     const adminList = adminPanel.locator(".shared-duty-groups");
+    const board = manager.getByRole("dialog", { name: "업무분장표 초안", exact: true });
+    await expect(board.locator("#staff-duty-workspace")).toBeVisible();
+    const staffBoardButton = staffPanel.getByRole("button", { name: "업무분장표", exact: true });
+    await staffBoardButton.click();
+    const published = staff.getByRole("dialog", { name: "업무분장표", exact: true });
+    await expect(published).toContainText("아직 기관에 게시된 업무분장표가 없습니다.");
+    await expect(published).not.toContainText(emptySection.title);
+    const closePublished = published.getByRole("button", { name: "업무분장표 닫기", exact: true });
+    await closePublished.click();
+    expect(fixture.publishedBoard).toBeNull();
+
+    await board.locator("#dp-save").click();
+    await board.locator("#dp-save-confirm").click();
+    await expect.poll(() => fixture.publishedBoard?.plan.tasks.map(task => task.title)).toContain(title);
+    await expect(board.locator("#dp-save")).toBeDisabled();
+    const publishedLocal = await manager.evaluate(key => localStorage.getItem(key), savedDraft.key);
+    await staff.reload();
+    await staffBoardButton.click();
+    await expect(published).toContainText(title);
+    await expect(published).toContainText(emptySection.title);
+    await expect(published.locator("#dp-save")).toHaveCount(0);
+    await closePublished.click();
+
+    const closeBoard = board.getByRole("button", { name: "업무분장표 초안 닫기", exact: true });
+    await closeBoard.click();
+    const openBoard = adminPanel.getByRole("button", { name: "업무분장표 초안", exact: true });
+    await openBoard.press("Enter");
+    await expect(board).toBeVisible();
+    await closeBoard.click();
+    await expect(openBoard).toBeFocused();
+
+    await adminPanel.getByRole("button", { name: "전체 업무", exact: true }).click();
+    const sectionFilter = adminPanel.getByRole("combobox", { name: "캘린더 분류", exact: true });
+    await sectionFilter.selectOption({ label: emptySection.title });
+    await calendar(adminPanel).getByRole("button", { name: "이 날짜에 업무 등록", exact: true }).click();
+    const registration = manager.getByRole("dialog", { name: "새 업무 배정", exact: true });
+    await expect(registration.getByRole("textbox", { name: "업무 분류", exact: true })).toHaveValue(emptySection.title);
+    await expect(registration.getByLabel("마감일", { exact: true })).toHaveValue(today);
+    await registration.getByRole("button", { name: "닫기", exact: true }).click();
+    expect(fixture.commands).toEqual([]);
+    await sectionFilter.selectOption("");
     await openWorkList(adminPanel);
     await openWorkList(staffPanel);
-    await expect(manager.locator("#staff-duty-workspace")).toBeVisible();
-    await expect(staffPanel.getByText(title, { exact: true })).toHaveCount(0);
+    await expect(staffPanel.locator(".shared-duty-groups").getByText(title, { exact: true })).toHaveCount(0);
     await expect(staffPanel.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
     await adminPanel.getByRole("button", { name: "업무 배정", exact: true }).click();
     const templates = adminPanel.getByRole("combobox", { name: "분장표에서 불러오기" });
@@ -285,7 +426,7 @@ test("one shared workspace copies a saved board task and its children only on ex
       structure: { section: section.title, workType: "primary", checklist: checklist.map(({ title, workType }) => ({ title, workType })) },
     }]);
     await expect(adminPanel.getByRole("list", { name: `${title} 하위업무` }).getByRole("listitem")).toHaveText(checklist.map(item => new RegExp(item.title)));
-    await expect(adminPanel.getByText(section.title, { exact: true })).toBeVisible();
+    await expect(adminList.getByRole("heading", { name: section.title, exact: true })).toBeVisible();
     await adminPanel.getByRole("button", { name: "내 업무", exact: true }).click();
     await expect(adminList.getByText(title, { exact: true })).toHaveCount(0);
     await adminPanel.getByRole("button", { name: "전체 업무", exact: true }).click();
@@ -293,7 +434,7 @@ test("one shared workspace copies a saved board task and its children only on ex
     await expect(adminPanel.getByRole("button", { name: `완료 · ${title}`, exact: true })).toHaveCount(0);
 
     await staffPanel.getByRole("button", { name: "새로고침", exact: true }).click();
-    await expect(staffPanel.getByText(section.title, { exact: true })).toBeVisible();
+    await expect(staffPanel.getByRole("region", { name: "오늘", exact: true }).getByRole("heading", { name: section.title, exact: true })).toBeVisible();
     await expect(staffPanel.getByRole("list", { name: `${title} 하위업무` }).getByRole("listitem")).toHaveText(checklist.map(item => new RegExp(item.title)));
     expect(await staff.evaluate(key => localStorage.getItem(key), savedDraft.key)).toBeNull();
     await expect(staffPanel.getByRole("button", { name: `완료 · ${title}`, exact: true })).toHaveCount(0);
@@ -313,7 +454,7 @@ test("one shared workspace copies a saved board task and its children only on ex
     await adminPanel.getByLabel(`완료 기록 · ${title}`, { exact: true }).click();
     await expect(adminPanel.getByText(staffName, { exact: false }).last()).toBeVisible();
     await expect(adminPanel.getByRole("list", { name: `${title} 하위업무` })).toBeVisible();
-    expect(await manager.evaluate(key => localStorage.getItem(key), savedDraft.key)).toBe(savedDraft.raw);
+    expect(await manager.evaluate(key => localStorage.getItem(key), savedDraft.key)).toBe(publishedLocal);
   } finally {
     await staffContext.close();
     await managerContext.close();
@@ -323,7 +464,8 @@ test("one shared workspace copies a saved board task and its children only on ex
 test("the board stages title drag until O is pressed and requires an explicit work type", async ({ page }) => {
   await page.setViewportSize({ width: 1109, height: 900 });
   await rolePageRouteService().attach(page);
-  await sharedDutiesFixture().attach(page, true);
+  const fixture = sharedDutiesFixture();
+  await fixture.attach(page, true);
   await loginAccessActor(page, "operator");
   const plan = dutyFixture({ title: "합성 분류 보호", domainId: "education", roleId: "director" });
   const education = plan.domains.find(domain => domain.id === "education")!;
@@ -375,7 +517,8 @@ test("the board stages title drag until O is pressed and requires an explicit wo
   await board.locator("#dp-save").click();
   await decision.locator("#dp-save-confirm").click();
   await expect(board.locator("#dp-save")).toBeDisabled();
-  const persisted = JSON.parse((await saved())!).plan as DutyPlan;
+  await expect.poll(() => fixture.publishedBoard?.plan.domains[0].id).toBe("finance");
+  const persisted = fixture.publishedBoard!.plan;
   expect(persisted.domains.slice(0, 2).map(domain => domain.id)).toEqual(["finance", "education"]);
   expect(persisted.tasks.slice(-2).map(({ title, domainId, workType }) => ({ title, domainId, workType }))).toEqual([
     { title: "합성 주업무", domainId: "education", workType: "primary" },
@@ -383,4 +526,41 @@ test("the board stages title drag until O is pressed and requires an explicit wo
   ]);
   await page.reload();
   await expect(board.locator(".dp-table tbody [data-domain-row]").first()).toHaveAttribute("data-domain-row", "finance");
+});
+
+test("concurrent board editors keep the published version and can recover a stale draft", async ({ browser }) => {
+  const startingPlan = dutyFixture({ title: "합성 공동 초안", domainId: "education", roleId: "director" });
+  const fixture = sharedDutiesFixture([], startingPlan);
+  const first = await browser.newPage(), second = await browser.newPage();
+  const firstTitle = "합성 먼저 게시된 업무", staleTitle = "합성 다른 기기 초안";
+  const boardEditor = (page: Page) => page.getByRole("dialog", { name: "업무분장표 초안", exact: true });
+  try {
+    await Promise.all([first, second].map(async page => {
+      await rolePageRouteService().attach(page);
+      await fixture.attach(page, true);
+      await loginAccessActor(page, "operator");
+      await page.goto(`/?view=${staffDutyView}&dutyView=plan`);
+      const board = boardEditor(page);
+      await board.locator('[data-new-in="education"][data-new-work-type="primary"]').click();
+      await board.locator("#dp-dialog-title").fill(page === first ? firstTitle : staleTitle);
+      await board.locator('#dp-dialog-form button[type="submit"]').click();
+    }));
+    for (const page of [first, second]) {
+      const board = boardEditor(page);
+      await board.locator("#dp-save").click();
+      await board.locator("#dp-save-confirm").click();
+      if (page === first) await expect.poll(() => fixture.publishedBoard?.plan.tasks.at(-1)?.title).toBe(firstTitle);
+    }
+    const staleEditor = boardEditor(second);
+    const reload = staleEditor.getByRole("button", { name: "최신 기관 저장본 다시 불러오기", exact: true });
+    await expect(reload).toBeVisible();
+    await expect(staleEditor).toContainText(staleTitle);
+    expect(fixture.publishedBoard!.plan.tasks.some(task => task.title === staleTitle)).toBe(false);
+    second.once("dialog", dialog => dialog.accept());
+    await reload.click();
+    await expect(staleEditor).toContainText(firstTitle);
+    await expect(staleEditor).not.toContainText(staleTitle);
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+  }
 });

@@ -5,8 +5,9 @@ import {
   workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowStepLimit, workflowStepTitleLimit, workflowVersionLabel,
   type WorkflowCaseSummary, type WorkflowCategory, type WorkflowDetails,
-  type WorkflowMode, type WorkflowProcedureTemplate, type WorkflowRequirement, type WorkflowStart,
+  type WorkflowMode, type WorkflowProcedureTemplate, type WorkflowRequirement, type WorkflowStart, type WorkflowStepDefinition,
 } from "./staff-workflow-model";
+import { WorkflowStagePlanFields } from "./staff-workflow-stage-plan-fields";
 import "./staff-workflow-composer.css";
 
 type Props = {
@@ -100,7 +101,7 @@ export function StaffWorkflowComposer({
     }
   }
 
-  function setStep(key: string, change: { title?: string; requirement?: WorkflowRequirement }) {
+  function setStep(key: string, change: Partial<WorkflowStepDefinition>) {
     onChange(current => current && ({ ...current, steps: current.steps.map(step => step.key === key ? { ...step, ...change } : step) }));
   }
 
@@ -191,6 +192,7 @@ export function StaffWorkflowComposer({
                 onClick={() => onChange(current => current && { ...current, steps: current.steps.filter(item => item.key !== step.key) })}>제외</button>}
             </div>
               {step.hint && <p className="sw-composer-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
+              <WorkflowStagePlanFields step={step} index={index} onChange={usesBoard ? undefined : plan => setStep(step.key, plan)} />
             </li>;
           })}</ol>
           {value.mode !== "repeat" && !usesBoard && <button type="button" disabled={value.steps.length >= workflowStepLimit} onClick={() => {
