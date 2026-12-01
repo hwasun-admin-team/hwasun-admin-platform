@@ -1,7 +1,10 @@
 .lib-field-scanner, .lib-field-roster, .lib-circulation, .lib-circ-card { display: grid; gap: .85rem; min-width: 0; }
 .lib-field-scanner-tools, .lib-field-input-row, .lib-field-paging, .lib-circ-heading { display: flex; align-items: center; justify-content: space-between; gap: .55rem; }
+.lib-field-scanner-tools { flex-wrap: wrap; justify-content: flex-end; }
+.lib-field-scanner-tools label { margin-inline-end: auto; }
 .lib-field-scanner-tools label, .lib-field-roster > label, .lib-field-options legend { color: var(--lb-ink); font-weight: 650; }
 .lib-field-input-row input { flex: 1; } .lib-field-input-row button { flex: 0 0 auto; }
+.lib-field-scanner .lib-field-input-row input { min-width: 0; }
 .lib-field-input-row .lb-field { flex: 1; min-width: 6rem; }
 .library-workspace .lib-field-scan-sound { justify-self: start; display: inline-flex; align-items: center; gap: .45rem; }
 .library-workspace .lib-field-scan-sound strong { color: var(--lb-muted); font-size: .85em; }
@@ -11,6 +14,8 @@
 .lib-field-video video { width: 100%; max-height: 16rem; object-fit: cover; }
 .lib-field-video span { width: 80%; height: 60%; border: 2px solid white; position: absolute; border-radius: .4rem; box-shadow: 0 0 0 30rem #05232233; }
 .lib-field-error, .lib-circ-alert { color: #882f1a; } .lib-field-hint, .lib-field-paging span { color: var(--lb-muted); }
+.lib-field-scanner > .lib-field-hint { margin: 0; }
+.lib-field-scanner > .lib-field-hint:empty { position: absolute; }
 .lib-circulation { margin-top: 20px; }
 .lb-dialog .lib-circulation { margin-top: 0; }
 .lib-circ-card { border: 1px solid var(--lb-line); border-radius: .85rem; background: var(--lb-paper); padding: clamp(.85rem, 3vw, 1.4rem); }
@@ -47,6 +52,5 @@
 .lib-circ-history { border-top: 1px solid var(--lb-line); }.lib-circ-history summary { cursor: pointer; padding-block: .8rem; }.lib-circ-history ul { list-style: none; padding: 0; margin: 0; }
 .lib-circ-history li { display: flex; flex-wrap: wrap; gap: .35rem .85rem; border-bottom: 1px solid var(--lb-line); padding: .55rem 0; }
 @media (max-width: 32rem) { .lib-field-input-row { flex-wrap: wrap; }.lib-field-input-row input { flex-basis: 9rem; }.lib-field-input-row button { flex-grow: 1; }.lib-field-paging { flex-wrap: wrap; }.lib-circ-heading { flex-wrap: wrap; } }
-.lib-field-scanner-tools .visually-hidden + button { margin-inline-start: auto; }
 .lb-voice-status { margin: 0; color: var(--lb-muted); font-size: .88rem; }
 .lb-voice-status:empty { display: none; }

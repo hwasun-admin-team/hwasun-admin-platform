@@ -246,7 +246,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       return route.fulfill({ json: { id: copies[0].id } });
     }
     if (cmd.op === "delete") {
-      if (!addedIds.has(book.id) || book.loaned) return deny(route);
+      if (book.loaned) return deny(route);
       vacancies.add(libraryBookNumber(book));
       deleted.set(book.id, book);
       books.splice(books.indexOf(book), 1);
@@ -278,6 +278,10 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
         ...(cmd.classificationCode === undefined ? {} : { classificationCode: cmd.classificationCode }),
         ...(cmd.barcode === undefined ? {} : { barcode: cmd.barcode }), ...(cmd.isbn === undefined ? {} : { isbn: cmd.isbn }),
         ...(cmd.storageLocation === undefined ? {} : { storageLocation: cmd.storageLocation }) });
+    } else if (cmd.op === "condition") {
+      expect(cmd.reason?.trim()).toBeTruthy();
+      expect(cmd.condition).not.toBe(book.condition ?? "ok");
+      book.condition = cmd.condition;
     } else if (cmd.op === "recheck") {
       Object.assign(book, { recheckReason: cmd.reason, recheckNote: cmd.note ?? null });
     } else if (cmd.op === "loan") {

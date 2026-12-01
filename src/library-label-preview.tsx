@@ -99,7 +99,7 @@ export function LibraryLabelPreview() {
         <button type="button" aria-pressed={!detail} onClick={() => setDetail(false)}>A4 전체</button>
         <button type="button" aria-pressed={detail} onClick={() => setDetail(true)}>라벨 한 칸</button>
       </div>
-      <p>실제 크기(100%)로 인쇄하세요. 점선을 따라 오른쪽 띠를 잘라 책등에 붙일 수 있습니다.</p>
+      <p>예시 QR은 대여·점검에 사용할 수 없습니다. 실제 크기(100%)로 인쇄하세요. 점선을 따라 오른쪽 띠를 잘라 책등에 붙일 수 있습니다.</p>
     </div>
     {!ready && !error && <p role="status">미리보기 PDF를 준비하고 있습니다.</p>}
     {error && <div className="lb-proof-error" role="alert"><p>{error}</p>
@@ -107,8 +107,8 @@ export function LibraryLabelPreview() {
     <div ref={frame} className="lb-proof-sheet" hidden={!page || !!error} aria-busy={!ready}
       style={{ aspectRatio: detail ? `${cropWidth} / ${cropHeight}` : `${width} / ${height}` }}>
       <canvas ref={canvas} role="img" aria-label={detail ? "도서 QR 라벨 예시 한 칸 확대" : "A4 도서 QR 라벨 양식 미리보기"}
-        aria-description={detail ? "분류번호 301 예시에 교육원 로고, 도서 정보, QR, 두 장의 분류 띠와 주황색 스테디 별표가 있습니다."
-          : "A4에 예시 도서 10권의 QR 라벨과 재단선을 표시합니다."} />
+        aria-description={detail ? "예시 표시, 교육원 로고, 도서 정보, QR, 분류번호 301 띠와 주황색 스테디 별표가 있습니다."
+          : "예시 표시가 들어간 도서 QR 라벨 10칸과 재단선이 있습니다."} />
     </div>
   </section>;
 }
