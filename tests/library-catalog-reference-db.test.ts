@@ -49,6 +49,7 @@ beforeAll(async () => {
     "library_edit_barcode",
     "library_copy_workflow", "library_shelf_audit", "library_copy_number_review", "library_circulation_lookup",
     "library_copy_recheck", "library_shelf_audit_continuity", "library_rental_terms", "library_copy_display_numbers",
+    "library_copy_number_followup",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -161,10 +162,12 @@ it("retains the second tester's practice inventory and allows a practice copy to
 });
 
 it("repairs only the three matched historical copy numbers and skips incomplete evidence", async () => {
-  const migration = readdirSync("supabase/migrations").find(name => name.endsWith("_library_copy_display_numbers.sql"));
-  const correction = readFileSync("supabase/migrations/" + migration, "utf8")
-    .match(/do \$known_copy_repair\$[\s\S]+?\$known_copy_repair\$;/)?.[0];
-  if (!correction) throw new Error("Missing library copy numbering repair block");
+  const migration = readdirSync("supabase/migrations").find(name => name.endsWith("_library_copy_number_followup.sql"));
+  if (!migration) throw new Error("Missing library copy numbering follow-up migration");
+  const followup = readFileSync("supabase/migrations/" + migration, "utf8");
+  const correction = followup.match(/do \$known_copy_repair\$[\s\S]+?\$known_copy_repair\$;/)?.[0];
+  const referenceSort = followup.match(/do \$reference_sort\$[\s\S]+?\$reference_sort\$;/)?.[0];
+  if (!correction || !referenceSort) throw new Error("Missing library copy numbering follow-up blocks");
   const project = randomUUID(), edition = randomUUID(), snapshot = randomUUID();
   const copies = Array.from({ length: 4 }, () => randomUUID());
   await db.transaction(async tx => {
@@ -197,6 +200,12 @@ it("repairs only the three matched historical copy numbers and skips incomplete 
 
     await record(copies[1], pair);
     await record(copies[2], { op: "copy", id: edition, revision: 3, count: 1 });
+    await tx.query("update portal_private.library_books set deleted_at=now() where project_id=$1 and serial in (509,510,511)", [project]);
+    await tx.exec(correction);
+    expect((await tx.query<{ untouched: number }>("select count(*)::integer untouched from portal_private.library_books " +
+      "where project_id=$1 and serial in (509,510,511) and deleted_at is not null and copy_base_serial is null and copy_index is null",
+    [project])).rows).toEqual([{ untouched: 3 }]);
+    await tx.query("update portal_private.library_books set deleted_at=null where project_id=$1 and serial in (509,510,511)", [project]);
     await tx.exec(correction);
     expect((await bookNumbers()).rows).toEqual([
       {serial:139,number:null}, {serial:509,number:"139-1"}, {serial:510,number:"139-2"},
@@ -206,6 +215,13 @@ it("repairs only the three matched historical copy numbers and skips incomplete 
     expect((await tx.query(`select book_id,serial,book_number from portal_private.library_shelf_audit_copies
       where project_id=$1 and audit_id=$2`, [project, snapshot])).rows)
       .toEqual([{book_id:copies[0],serial:509,book_number:null}]);
+
+    const referenceDefinition = () => tx.query("select pg_get_functiondef('portal_private.library_reference(uuid,uuid,jsonb)'::regprocedure)");
+    const sorted = (await referenceDefinition()).rows;
+    await tx.exec("set local role portal_library_reference_reader");
+    await tx.exec(referenceSort);
+    await tx.exec("reset role");
+    expect((await referenceDefinition()).rows).toEqual(sorted);
   });
 });
 
