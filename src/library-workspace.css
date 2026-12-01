@@ -222,7 +222,12 @@
   }
 }
 .lb-detail { display: grid; gap: 9px; padding: 14px; background: var(--lb-parchment); border: 1px solid var(--lb-line); border-radius: 8px; overflow-wrap: anywhere; }
-.lb-detail h3 { font-size: 1.125rem; line-height: 1.5; }
+.lb-detail h3 { min-width: 0; font-size: 1.125rem; line-height: 1.5; }
+.lb-detail-number, .lb-detail-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.lb-detail-publisher { color: var(--lb-muted); font-size: .9rem; }
+.library-workspace .lb-number-action { min-height: 32px; padding: 3px 8px; font-size: .8125rem; }
+.library-workspace .lb-quick-toggle { min-height: 32px; padding: 2px 7px; font-size: .8125rem; }
+.lb-quick-change { margin-inline-start: 5px; color: var(--lb-muted); font-size: .8125rem; font-weight: 400; }
 .lb-detail-meta { font-size: .875rem; }
 .lb-detail dl, .lb-detail dd { margin: 0; }
 .lb-detail dl { display: grid; gap: 4px; font-size: .875rem; }
@@ -260,8 +265,7 @@
 .lb-number-entry { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .lb-number-entry .lb-field { flex: 1 1 8rem; min-width: 0; }
 .lb-number-field [role=status] { color: var(--lb-muted); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
-.lb-number-options, .lb-dismiss-quick { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.lb-dismiss-quick { min-height: 44px; cursor: pointer; }
+.lb-number-options { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .lb-vacant-numbers { padding: 10px; border: 1px solid var(--lb-line); border-radius: 8px; }
 .lb-vacant-numbers p { margin: 0 0 8px; }
 .lb-vacant-numbers nav { margin-top: 8px; }
@@ -358,10 +362,9 @@
   .lb-catalog-options { width: 100%; justify-content: space-between; }
 }
 
-.lb-edit-actions { display: grid; gap: 8px; margin-block-start: 12px; }
-.lb-copy-actions { padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
+.lb-copy-actions { flex: 1 0 100%; padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
 .lb-copy-actions summary, .lb-scan-settings summary { cursor: pointer; }
 .lb-copy-actions form { display: grid; justify-items: start; gap: 8px; margin-block-start: 12px; }
-.lb-copy-actions .lb-field, .lb-copy-actions .lb-editor-fields { width: 100%; }
+.lb-copy-actions .lb-field { width: 100%; }
 .lb-scan-settings { margin-block-start: 10px; }
 .lb-title-voice { margin-block-start: 8px; }

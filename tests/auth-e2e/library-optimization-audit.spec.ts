@@ -229,15 +229,13 @@ test("requests a fresh label review when only the visible book number changes", 
   expect(service.commands).toHaveLength(0);
 });
 
-test("registers several numbered copies and keeps the original book's condition independent", async ({ page }) => {
+test("registers several numbered copies from the detail view without editing book condition", async ({ page }) => {
   const service = await libraryFixture(page);
   service.books[0].serial = 139;
-  await installInventoryVoiceProbe(page);
   await openLibrary(page);
   const row = page.getByRole("button", { name: `도서 번호 139 ${bookTitle}`, exact: true });
   const dialog = page.getByRole("dialog", { name: "도서 확인", exact: true });
   await row.click();
-  await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
   await dialog.getByText("복본 여러 권 추가", { exact: true }).click();
   await dialog.getByRole("spinbutton", { name: "복본 수량" }).fill("2");
   await dialog.getByRole("button", { name: "복본 등록", exact: true }).click();
@@ -247,23 +245,10 @@ test("registers several numbered copies and keeps the original book's condition 
 
   await row.click();
   await dialog.getByRole("button", { name: "도서 정보 수정", exact: true }).click();
-  await dialog.getByText("실물 상태 변경", { exact: true }).click();
-  await dialog.getByRole("button", { name: "도서명 음성으로 입력", exact: true }).click();
-  const condition = dialog.getByRole("combobox", { name: "실물 상태", exact: true });
-  await expect(condition).toBeDisabled();
-  await dialog.getByRole("button", { name: "도서명 음성 입력 중지", exact: true }).click();
-  await condition.selectOption("damaged");
-  const record = dialog.getByRole("button", { name: "실물 상태 기록", exact: true });
-  await expect(record).toBeDisabled();
-  await dialog.getByLabel("상태 변경 사유").fill("합성 표지 훼손");
-  await record.click();
-  await expect(dialog).toBeHidden();
-  await expect(row).toContainText("훼손 · 대여 보류");
-  expect(service.commands).toEqual([
-    expect.objectContaining({ op: "copy", id: copyIds[0], count: 2 }),
-    expect.objectContaining({ op: "condition", id: copyIds[0], condition: "damaged", reason: "합성 표지 훼손" }),
-  ]);
-  expect(service.books.slice(-2).map(book => book.condition ?? "ok")).toEqual(["ok", "ok"]);
+  await expect(dialog.getByText("복본 여러 권 추가", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText("실물 상태 변경", { exact: true })).toHaveCount(0);
+  expect(service.commands).toEqual([expect.objectContaining({ op: "copy", id: copyIds[0], count: 2 })]);
+  expect([service.books[0], ...service.books.slice(-2)].map(book => book.condition ?? "ok")).toEqual(["ok", "ok", "ok"]);
 });
 
 test("requires explicit confirmation before archiving an imported book", async ({ page }) => {
