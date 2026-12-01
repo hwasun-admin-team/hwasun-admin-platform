@@ -10,7 +10,20 @@ type Assignee = { id: string; name: string; team: string | null };
 export type SharedDutyStructure = {
   section: string;
   workType: DutyWorkType;
-  checklist: { title: string; workType: DutyWorkType }[];
+  checklist: { title: string; workType: DutyWorkType; section?: string }[];
+};
+
+export type DutyDetailsChanges = {
+  title: string; dueOn: string | null; workType: DutyWorkType; section: string | null; visibility: SharedDutyVisibility;
+};
+
+export type DutyDetailsHistoryValues = {
+  childIndex: number | null; title?: string; section?: string | null; workType?: DutyWorkType;
+  dueOn?: string | null; sharedTeam?: string | null;
+};
+
+export type DutyDetailsHistoryEntry = {
+  actorName: string; recordedAt: string; revision: number; before: DutyDetailsHistoryValues; after: DutyDetailsHistoryValues;
 };
 
 export type SharedDutyCalendarSettings = {
@@ -58,6 +71,7 @@ export type SharedDutyCommand =
       visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings }
   | { op: "complete"; id: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
+  | ({ op: "editDetails"; id: string; childIndex: number | null; expectedRevision: number } & Partial<DutyDetailsChanges>)
   | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; expectedRevision: number }
   | { op: "renameSubtask"; id: string; childIndex: number; title: string; expectedRevision: number }
   | { op: "delete"; id: string; childIndex: number | null; expectedRevision: number }
@@ -110,8 +124,23 @@ function parseStructure(input: unknown): SharedDutyStructure | null {
     section: string(snapshot.section), workType: parseWorkType(snapshot.workType),
     checklist: snapshot.checklist.map(input => {
       const item = row(input);
-      return { title: string(item.title), workType: parseWorkType(item.workType) };
+      return { title: string(item.title), workType: parseWorkType(item.workType),
+        ...(item.section == null ? {} : { section: string(item.section) }) };
     }),
+  };
+}
+
+function parseHistoryValues(input: unknown): DutyDetailsHistoryValues {
+  const value = row(input);
+  const { childIndex } = value;
+  if (childIndex !== null && (typeof childIndex !== "number" || !Number.isInteger(childIndex) || childIndex < 0 || childIndex >= 100)) return malformed();
+  return {
+    childIndex,
+    ...(value.title === undefined ? {} : { title: string(value.title) }),
+    ...(value.section === undefined ? {} : { section: nullableString(value.section) }),
+    ...(value.workType === undefined ? {} : { workType: parseWorkType(value.workType) }),
+    ...(value.dueOn === undefined ? {} : { dueOn: value.dueOn === null ? null : civilDate(value.dueOn) }),
+    ...(value.sharedTeam === undefined ? {} : { sharedTeam: nullableString(value.sharedTeam) }),
   };
 }
 
@@ -171,6 +200,9 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       if (error.message === "staff_duty_invalid_structure") {
         throw new SharedDutyError("invalid", "업무분장표의 구분과 세부업무를 확인해 주세요.");
       }
+      if (error.message === "staff_duty_section_unavailable") {
+        throw new SharedDutyError("invalid", "현재 기관에서 사용할 수 있는 업무 카테고리를 다시 선택해 주세요.");
+      }
       if (error.message === "staff_duty_revision_conflict") {
         throw new SharedDutyError("invalid", "다른 창이나 직원이 먼저 저장했습니다. 최신 업무를 확인한 뒤 다시 수정해 주세요.");
       }
@@ -214,6 +246,15 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       const resultId = uuid(data.id);
       if (command.op !== "create" && command.id !== resultId) return malformed();
       if ("expectedRevision" in command) revision(data.revision);
+    },
+    async detailsHistory(id: string): Promise<DutyDetailsHistoryEntry[]> {
+      const data = await call("portal_staff_duty_details_history_v1", { p_duty_id: id });
+      if (!Array.isArray(data.entries) || data.entries.length > 20) return malformed();
+      return data.entries.map(input => {
+        const entry = row(input);
+        return { actorName: string(entry.actorName), recordedAt: timestamp(entry.recordedAt), revision: revision(entry.revision),
+          before: parseHistoryValues(entry.before), after: parseHistoryValues(entry.after) };
+      });
     },
   };
 }

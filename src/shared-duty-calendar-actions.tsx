@@ -72,7 +72,7 @@ export function CalendarTaskContext({ id, task, entryTitle, category, child, anc
       {task.calendar?.recurring && <span role="img" aria-label="반복 업무">∞</span>}
     </header>
     <dl>
-      {category && <div><dt>상위 분류</dt><dd>{category}</dd></div>}
+      {category && <div><dt>업무 분류</dt><dd>{category}</dd></div>}
       {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
       <div><dt>담당자</dt><dd>{task.assigneeName}</dd></div>
       <div><dt>기한</dt><dd>{calendarDeadline(task, today)}</dd></div>

@@ -36,6 +36,8 @@ type Props = {
   quickCategories?: readonly CalendarQuickCategory[];
   onRegisterDate?: (date: string, shape?: "bar" | "dot", templateId?: string, opener?: HTMLElement) => void;
   onOpenTask?: (taskId: string, childIndex: number | undefined, opener: HTMLElement) => void;
+  onEditDetails?: (taskId: string, childIndex: number | undefined, opener: HTMLElement) => void;
+  canEditDetails?: (task: SharedDuty, childIndex?: number) => boolean;
 };
 type CalendarEntry = {
   task: SharedDuty;
@@ -93,27 +95,63 @@ function fromTrigger(trigger: TaskTrigger, tasks: readonly SharedDuty[]) {
   return calendarEntries(task).find(entry => entry.childIndex === trigger.entry.childIndex);
 }
 
-function DutyAgendaRow({ entry, triggerProps, menuProps }: {
-  entry: CalendarEntry; triggerProps: ButtonHTMLAttributes<HTMLButtonElement>; menuProps?: ButtonHTMLAttributes<HTMLButtonElement>;
+function entryCategory({ task, childIndex }: CalendarEntry, categories?: ReadonlyMap<string, string>) {
+  const childSection = childIndex !== undefined ? task.structure?.checklist[childIndex]?.section : undefined;
+  return childSection?.trim() || categories?.get(task.id)?.trim() || task.structure?.section?.trim();
+}
+
+function DutyAgendaRow({ entry, category, triggerProps, menuProps, canEdit, onEdit, busy }: {
+  entry: CalendarEntry;
+  category?: string;
+  triggerProps: ButtonHTMLAttributes<HTMLButtonElement>;
+  menuProps?: ButtonHTMLAttributes<HTMLButtonElement>;
+  canEdit?: Props["canEditDetails"];
+  onEdit?: Props["onEditDetails"];
+  busy: boolean;
 }) {
-  const { task, title, workType, done } = entry;
-  return <li className="shared-duty-calendar-task" data-work-type={workType ?? undefined}>
+  const { task, title, workType, done, childIndex } = entry;
+  const child = childIndex !== undefined;
+  const nameId = useId();
+  const parentId = useId();
+  const editable = !!onEdit && !!canEdit?.(task, childIndex);
+  const editParent = child && !!onEdit && !!canEdit?.(task);
+  return <li className="shared-duty-calendar-task" data-work-type={workType ?? undefined}
+    data-agenda-task={task.id} data-agenda-child={childIndex}>
     <div className="shared-duty-calendar-task-line">
       <div className="shared-duty-calendar-task-name">
-        <button type="button" className="shared-duty-calendar-task-trigger" {...triggerProps}>{title}</button>
-        {menuProps && <button type="button" className="shared-calendar-agenda-menu" {...menuProps}>⋯</button>}
-        {workType && <span className="shared-duty-work-type" data-work-type={workType}>{workTypeLabels[workType]}</span>}
-        {task.visibility === "team" && <span className="shared-duty-sharing">팀 공유</span>}
+        <div className="shared-agenda-title-line">
+          {task.visibility === "team" && <span className="shared-duty-sharing" data-agenda-shared="">팀 공유</span>}
+          <button type="button" className="shared-duty-calendar-task-trigger" {...triggerProps}>
+            <span id={nameId}>{title}</span>
+          </button>
+          {workType && <span className="shared-duty-work-type" data-work-type={workType}>{workTypeLabels[workType]}</span>}
+          {done && <span className="shared-duty-completed">완료</span>}
+        </div>
+        {child && <div className="shared-agenda-parent">
+          <span>상위 업무</span><strong id={parentId}>{task.title}</strong>
+          {editParent && <button type="button" className="shared-agenda-parent-edit" data-agenda-edit="parent"
+            aria-describedby={parentId} disabled={busy} onClick={event => onEdit?.(task.id, undefined, event.currentTarget)}>
+            상위 업무 수정
+          </button>}
+        </div>}
+        <dl className="shared-agenda-meta">
+          <div><dt>분류</dt><dd data-agenda-category="">{category || "미지정"}</dd></div>
+          <div><dt>담당</dt><dd>{task.assigneeName}</dd></div>
+          <div><dt>{child ? "상위 업무 마감" : "마감"}</dt>
+            <dd>{task.dueOn ? <time dateTime={task.dueOn}>{task.dueOn}</time> : "미정"}</dd></div>
+        </dl>
       </div>
-      <span>담당 {task.assigneeName}</span>
-      <span>{task.dueOn ? <>마감 <time dateTime={task.dueOn}>{task.dueOn}</time></> : "마감 미정"}</span>
-      {done && <span className="shared-duty-completed">완료</span>}
+      {(editable || menuProps) && <div className="shared-agenda-actions">
+        {editable && <button type="button" className="shared-agenda-edit" data-agenda-edit="entry" aria-describedby={nameId}
+          disabled={busy} onClick={event => onEdit?.(task.id, childIndex, event.currentTarget)}>업무 정보 수정</button>}
+        {menuProps && <button type="button" className="shared-calendar-agenda-menu" {...menuProps}>⋯</button>}
+      </div>}
     </div>
   </li>;
 }
 
 export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete,
-  categoryByDuty, canEditTask, canDeleteTask, onEditTask, onEditCalendar, onDeleteTask, workflowDutyIds, onOpenWorkflow, onRegisterDate, quickCategories, onOpenTask }: Props) {
+  categoryByDuty, canEditTask, canDeleteTask, onEditTask, onEditCalendar, onDeleteTask, workflowDutyIds, onOpenWorkflow, onRegisterDate, quickCategories, onOpenTask, canEditDetails, onEditDetails }: Props) {
   const [mode, setMode] = useState<Mode>("month");
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState<TaskTrigger | null>(null);
@@ -174,7 +212,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const menuEntry = liveMenuEntry?.task.revision === menu?.entry.task.revision ? liveMenuEntry : undefined;
   const liveHintEntry = hint && fromTrigger(hint, tasks);
   const hintEntry = liveHintEntry?.task.revision === hint?.entry.task.revision ? liveHintEntry : undefined;
-  const hintCategory = hintEntry && (categoryByDuty?.get(hintEntry.task.id) ?? hintEntry.task.structure?.section);
+  const hintCategory = hintEntry && entryCategory(hintEntry, categoryByDuty);
   const hintHistory = hintCategory && categoryHistory?.get(hintCategory.trim().normalize("NFKC").toLocaleLowerCase("ko-KR"));
   const dialogTask = dialog && tasks.find(task => task.id === dialog.trigger.entry.task.id);
   const dialogEntry = dialog && fromTrigger(dialog.trigger, tasks);
@@ -381,6 +419,14 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       }}>+{ribbons + dots}</button>;
   }
 
+  function editFromAgenda(taskId: string, childIndex: number | undefined, opener: HTMLElement) {
+    closeHint();
+    setMenu(null);
+    setPickerDate(null);
+    setOverflow(null);
+    onEditDetails?.(taskId, childIndex, opener);
+  }
+
   function openWorkflow(intent: WorkflowIntent) {
     if (!menuEntry || !onOpenWorkflow || !menuCanOpenWorkflow || busy) return;
     setMenu(null);
@@ -570,7 +616,9 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       </header>
       {activeTasks.length ? <ul className="shared-duty-calendar-task-list">
         {activeTasks.map(entry => <DutyAgendaRow key={entryKey(entry)} entry={entry} triggerProps={taskTrigger(entry, date, "agenda")}
-          menuProps={onOpenTask ? taskTrigger(entry, date, "agenda-menu") : undefined} />)}
+          menuProps={onOpenTask ? taskTrigger(entry, date, "agenda-menu") : undefined}
+          category={entryCategory(entry, categoryByDuty)} busy={busy} canEdit={canEditDetails}
+          onEdit={onEditDetails ? editFromAgenda : undefined} />)}
       </ul> : <p className="shared-duty-empty">이 날짜에 예정된 업무가 없습니다.</p>}
     </section>
     </div>
