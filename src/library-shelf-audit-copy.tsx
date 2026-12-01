@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { libraryBookNumber } from "./library-api";
 import type { LibraryApi, LibraryBook, LibraryCommand, LibraryCopyCondition } from "./library-api";
 import type { ShelfAuditCopy } from "./library-shelf-audit";
 import { LibraryScanner, physicalBarcodeError, type LibraryScannerHandle } from "./library-field";
@@ -7,7 +8,7 @@ import "./library-shelf-audit-copy.css";
 
 type Props = {
   copy: ShelfAuditCopy; api: LibraryApi; editable: boolean; location: string; close: () => void;
-  onScan: (copyId: string, barcode: string, allowShared: boolean, requestId: string) => Promise<void>;
+  onScan: (copyId: string, barcode: string, allowShared: boolean, requestId: string) => Promise<boolean>;
   onEdit: (copyId: string, note: string, command: LibraryCommand | undefined, requestId: string) => Promise<void>;
 };
 type Scan = { kind: "scan"; copyId: string; requestId: string; barcode: string; allowShared: boolean };
@@ -102,12 +103,13 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
     if (!editable || writing.current || intent.copyId !== target.current) return;
     writing.current = true; setBusy(true); setNotice("");
     try {
+      let acceptedScan = false;
       if (intent.kind === "scan") {
-        await onScan(intent.copyId, intent.barcode, intent.allowShared, intent.requestId);
+        acceptedScan = await onScan(intent.copyId, intent.barcode, intent.allowShared, intent.requestId);
         if (!mounted.current) return;
         lastVerified.current = { copyId: intent.copyId, barcode: intent.barcode };
         if (!book?.verified && target.current === intent.copyId) setReload(value => value + 1);
-        setNotice(`도서 번호 ${copy.serial} 실물 확인을 저장했습니다.`);
+        setNotice(`도서 번호 ${libraryBookNumber(copy)} 실물 확인을 저장했습니다.`);
       } else {
         await onEdit(intent.copyId, intent.note, intent.command, intent.requestId);
         if (!mounted.current) return;
@@ -117,6 +119,7 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
         setNotice("점검 메모를 저장했습니다.");
       }
       setDecision(null);
+      return acceptedScan;
     } catch (reason) {
       if (!mounted.current || target.current !== intent.copyId) return;
       const code = errorCode(reason);
@@ -183,7 +186,7 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
     </header>
     <section className="lb-detail">
       <div className="lb-detail-meta">
-        <h3>도서 번호 {copy.serial} · {book?.title ?? copy.title}</h3>
+        <h3>도서 번호 {libraryBookNumber(copy)} · {book?.title ?? copy.title}</h3>
         <span className={`lb-status ${copy.status === "confirmed" ? "lb-available" : "lb-unverified"}`}>{labels[copy.status]}</span>
       </div>
       <dl>
@@ -254,7 +257,7 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
       <p>{retry.message}</p><button type="button" disabled={busy || !editable}
         onClick={() => void persist(retry.intent)}>같은 요청 다시 보내기</button>
     </div>}
-    {editable && shared && <LibrarySharedBarcodeDialog key={shared.intent.requestId} serial={copy.serial} title={book?.title ?? copy.title}
+    {editable && shared && <LibrarySharedBarcodeDialog key={shared.intent.requestId} bookNumber={libraryBookNumber(copy)} title={book?.title ?? copy.title}
       barcode={shared.intent.barcode} matches={shared.matches} busy={busy}
       rescan={() => {
         if (writing.current) return;

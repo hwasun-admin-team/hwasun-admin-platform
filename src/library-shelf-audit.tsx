@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { downloadInventoryCsv } from "./inventory-csv";
-import { LibraryError } from "./library-api";
+import { LibraryError, libraryBookNumber } from "./library-api";
 import type { LibraryApi, LibraryCommand } from "./library-api";
 import { LibraryScanner, parseLibraryQR } from "./library-field";
 import { LibraryShelfAuditCopyDialog } from "./library-shelf-audit-copy";
@@ -18,10 +18,12 @@ type Session = {
   id: string; startedAt: string; closedAt: string | null; pausedAt: string | null; submittedAt: string | null;
   approvedAt: string | null; startedByName: string | null; submittedByName: string | null; approvedByName: string | null;
 };
-type Observation = { id: string; serial: number; observed: string | null; observedAt: string | null; observedByName: string | null; status: Status };
+type Observation = { id: string; serial: number; bookNumber?: string; observed: string | null; observedAt: string | null;
+  observedByName: string | null; status: Status };
 export type ShelfAuditCopy = Observation & { title: string; expected: string; loaned: boolean; note: string | null; noteByName: string | null; noteAt: string | null };
 type Report = Session & { copies: ShelfAuditCopy[]; lastLocation: string | null; inspectorNames: string[]; canApprove: boolean };
-type ExportRow = { serial: number; title: string; location: string; condition: "ok" | "missing" | "damaged"; verified: boolean; loanedAt: string | null };
+type ExportRow = { serial: number; bookNumber?: string; title: string; location: string; condition: "ok" | "missing" | "damaged";
+  verified: boolean; loanedAt: string | null };
 const formatter = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" });
 const time = (date: string | null) => date ? formatter.format(new Date(date)) : "";
 const stateLabel = (entry: Session) => entry.approvedAt ? "승인 완료" : entry.closedAt ? "마감" :
@@ -63,7 +65,8 @@ function session(value: unknown): Session {
 }
 function observation(v: Record<string, unknown>): Observation {
   if (v.status !== "confirmed" && v.status !== "unverified" && v.status !== "mismatch") return invalid();
-  return { id: uuid(v.id), serial: serial(v.serial), observed: v.observed === null ? null : strings(v.observed),
+  return { id: uuid(v.id), serial: serial(v.serial), bookNumber: optionalText(v.bookNumber) ?? undefined,
+    observed: v.observed === null ? null : strings(v.observed),
     observedAt: optionalDate(v.observedAt), observedByName: optionalText(v.observedByName), status: v.status };
 }
 function auditCopy(value: unknown): ShelfAuditCopy {
@@ -78,7 +81,7 @@ function report(value: Record<string, unknown>): Report {
 function exportRow(value: unknown): ExportRow {
   const v = object(value);
   if (v.condition !== "ok" && v.condition !== "missing" && v.condition !== "damaged") return invalid();
-  return { serial: serial(v.serial), title: strings(v.title), location: strings(v.location), verified: flag(v.verified),
+  return { serial: serial(v.serial), bookNumber: optionalText(v.bookNumber) ?? undefined, title: strings(v.title), location: strings(v.location), verified: flag(v.verified),
     condition: v.condition, loanedAt: optionalDate(v.loanedAt) };
 }
 
@@ -146,10 +149,10 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
       ? previous.map(row => row.id === entry.id ? entry : row) : [entry, ...previous]);
   }
 
-  async function transact(task: () => Promise<void>) {
+  async function transact<T>(task: () => Promise<T>) {
     if (inFlight.current || !alive()) throw new LibraryError("conflict", "앞서 시작한 작업을 마친 뒤 다시 시도해 주세요.");
     inFlight.current = true; setBusy(true); setNotice(""); setError("");
-    try { await task(); }
+    try { return await task(); }
     finally { inFlight.current = false; if (alive()) setBusy(false); }
   }
   function run(task: () => Promise<void>) {
@@ -190,7 +193,8 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
   async function scanCopy(id: string, barcode?: string, allowShared = false, requestId?: string) {
     if (!scanning || !currentReport || !location.trim()) throw new LibraryError("invalid", "현재 서가 위치를 확인하고 진행 중인 점검에서 다시 스캔해 주세요.");
     const actualLocation = location.trim();
-    await transact(async () => {
+    const priorObservation = currentReport.copies.find(copy => copy.id === id)?.observedAt;
+    return transact(async () => {
       const next = observation(await load(scope, alive, "scan", { p_audit_id: currentReport.id, p_book_id: id, p_location: actualLocation,
         ...(barcode ? { p_payload: { barcode, allowShared, requestId } } : {}) }));
       if (next.id !== id || !next.observedAt || next.status === "unverified") invalid();
@@ -199,11 +203,12 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
         const nextCopy = currentReport.copies.find(copy => copy.serial > next.serial && !copy.observedAt);
         if (nextCopy) setOpenCopy(nextCopy.id);
       }
-      setNotice(`도서 번호 ${next.serial} · ${statusLabels[next.status]}`);
+      setNotice(`도서 번호 ${libraryBookNumber(next)} · ${statusLabels[next.status]}`);
+      return next.observedAt !== priorObservation;
     });
   }
-  async function scanQR(raw: string) {
-    await scanCopy(parseLibraryQR(raw, scope.projectId));
+  function scanQR(raw: string) {
+    return scanCopy(parseLibraryQR(raw, scope.projectId));
   }
   async function editCopy(id: string, note: string, command: LibraryCommand | undefined, requestId: string) {
     if (!scanning || !currentReport) throw new LibraryError("conflict", "진행 중인 점검에서 도서 정보를 수정할 수 있습니다.");
@@ -212,7 +217,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
         p_payload: { requestId, note, ...(command ? { command } : {}) } }));
       if (next.id !== id) invalid();
       setCurrentReport(previous => previous && { ...previous, copies: previous.copies.map(copy => copy.id === id ? next : copy) });
-      setNotice(`도서 번호 ${next.serial} 점검 메모${command ? "와 도서 정보" : ""}를 저장했습니다.`);
+      setNotice(`도서 번호 ${libraryBookNumber(next)} 점검 메모${command ? "와 도서 정보" : ""}를 저장했습니다.`);
     });
   }
 
@@ -250,14 +255,14 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
         const fresh = report(await load(scope, alive, "detail", { p_audit_id: currentReport.id }));
         const copies = kind === "review" ? fresh.copies.filter(requiresReview) : fresh.copies;
         downloadInventoryCsv(kind === "review" ? "도서-서가점검-재확인.csv" : "도서-서가점검.csv", [reportHeader, ...copies.map(copy => [
-          time(fresh.startedAt), time(fresh.closedAt), copy.serial, copy.title, copy.expected,
+          time(fresh.startedAt), time(fresh.closedAt), libraryBookNumber(copy), copy.title, copy.expected,
           copy.observed, time(copy.observedAt), statusLabels[copy.status], copy.loaned ? "예" : "아니오",
           copy.observedByName, copy.note, copy.noteByName, time(copy.noteAt), fresh.submittedByName, fresh.approvedByName, time(fresh.approvedAt),
         ])]);
       } else {
         const list = rows((await load(scope, alive, kind)).rows, exportRow);
         downloadInventoryCsv(kind === "loans" ? "도서-대여중.csv" : "도서-장서목록.csv", [
-          catalogueHeader, ...list.map(book => [book.serial, book.title, book.location, book.verified ? "확인" : "미확인",
+          catalogueHeader, ...list.map(book => [libraryBookNumber(book), book.title, book.location, book.verified ? "확인" : "미확인",
             conditionLabels[book.condition] || (book.loanedAt ? "대여 중" : !book.location ? "위치 확인 필요" : book.verified ? "대여 가능" : "실물 미확인"),
             time(book.loanedAt)]),
         ]);
@@ -349,9 +354,9 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
       {awaiting > 0 && <p>미확인 {counts.unverified}권 중 조사 시작 시 대여 중 {awaiting}권</p>}
       {filtered.length ? <>
         <ul className="lb-audit-copies">{filtered.slice(0, shown).map(copy => <li key={copy.id}>
-          <button type="button" className="lb-audit-copy-row" aria-label={`도서 번호 ${copy.serial} ${copy.title}`} disabled={busy}
+          <button type="button" className="lb-audit-copy-row" aria-label={`도서 번호 ${libraryBookNumber(copy)} ${copy.title}`} disabled={busy}
             onClick={() => setOpenCopy(copy.id)}>
-            <span><strong>{copy.serial} · {copy.title}</strong>
+            <span><strong>{libraryBookNumber(copy)} · {copy.title}</strong>
               <small>장부 위치 {copy.expected || "미지정"} · 확인 위치 {copy.observed ?? "—"}{copy.loaned && " · 조사 시작 시 대여 중"}</small>
               {copy.note && <small>점검 메모 · {copy.note}</small>}
             </span>
