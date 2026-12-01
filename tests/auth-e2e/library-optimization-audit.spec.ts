@@ -237,7 +237,8 @@ test("registers several numbered copies and keeps the original book's condition 
   const row = page.getByRole("button", { name: `도서 번호 139 ${bookTitle}`, exact: true });
   const dialog = page.getByRole("dialog", { name: "도서 확인", exact: true });
   await row.click();
-  await dialog.getByText("복본 등록 및 실물 상태", { exact: true }).click();
+  await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
+  await dialog.getByText("복본 여러 권 추가", { exact: true }).click();
   await dialog.getByRole("spinbutton", { name: "복본 수량" }).fill("2");
   await dialog.getByRole("button", { name: "복본 등록", exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -246,8 +247,8 @@ test("registers several numbered copies and keeps the original book's condition 
 
   await row.click();
   await dialog.getByRole("button", { name: "도서 정보 수정", exact: true }).click();
+  await dialog.getByText("실물 상태 변경", { exact: true }).click();
   await dialog.getByRole("button", { name: "도서명 음성으로 입력", exact: true }).click();
-  await dialog.getByText("복본 등록 및 실물 상태", { exact: true }).click();
   const condition = dialog.getByRole("combobox", { name: "실물 상태", exact: true });
   await expect(condition).toBeDisabled();
   await dialog.getByRole("button", { name: "도서명 음성 입력 중지", exact: true }).click();

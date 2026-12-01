@@ -421,11 +421,52 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
         <button type="button" className="lb-primary" disabled={saving || stale} onClick={() => void commit({op:"unverify",id:book.id,revision:book.revision},`도서 번호 ${libraryBookNumber(book)}의 실물 확인을 취소했습니다.`)}>실물 확인 취소 확정</button>
       </div>
     </div>}
+    {canWrite && book && editing && !undo && <div className="lb-edit-actions">
+      <details className="lb-copy-actions">
+        <summary>복본 여러 권 추가</summary>
+        <form onSubmit={event => { event.preventDefault(); registerCopies(Number(copyCount)); }}>
+          <p>같은 도서 정보를 복사합니다. 예를 들어 도서 번호 139번의 복본은 139-1, 139-2 순으로 표시됩니다.</p>
+          <label className="lb-field">복본 수량
+            <input type="number" min={1} max={20} required value={copyCount} onChange={event => setCopyCount(event.target.value)}
+              disabled={editorLocked || !!uncertainCopy || dirty || voice.listening} />
+          </label>
+          <button type="submit" disabled={editorLocked || dirty || voice.listening || (uncertainCopy !== null && Number(copyCount) !== uncertainCopy)}>복본 등록</button>
+        </form>
+      </details>
+      <details className="lb-copy-actions">
+        <summary>실물 상태 변경</summary>
+        <form onSubmit={event => {
+          event.preventDefault();
+          if (editorLocked || detailsDirty || voice.listening || uncertainCopy || !conditionChanged || !conditionReason.trim()) return;
+          void commit({ op: "condition", id: book.id, revision: book.revision, condition, reason: conditionReason.trim() }, "실물 상태 변경과 사유를 기록했습니다.");
+        }}>
+          <fieldset className="lb-editor-fields" disabled={editorLocked || !!uncertainCopy || detailsDirty || voice.listening}>
+            <label className="lb-field">실물 상태
+              <select value={condition} onChange={event => setCondition(event.target.value as LibraryCopyCondition)}>
+                {Object.entries(copyConditions).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="lb-field">상태 변경 사유
+              <input required maxLength={300} value={conditionReason} onChange={event => setConditionReason(event.target.value)} />
+            </label>
+          </fieldset>
+          <div className="lb-form-actions">
+            <button type="submit" disabled={editorLocked || !!uncertainCopy || detailsDirty || voice.listening || !conditionChanged || !conditionReason.trim()}>실물 상태 기록</button>
+            {conditionDirty && <button type="button" disabled={saving}
+              onClick={() => { setCondition(currentCondition); setConditionReason(""); }}>상태 변경 취소</button>}
+          </div>
+        </form>
+      </details>
+      {detailsDirty && <p>도서 정보 변경을 마친 뒤 복본이나 실물 상태를 기록할 수 있습니다.</p>}
+    </div>}
     {canWrite && !undo && (editing || !book) && <div className="lb-editor">
       {!editing && <section aria-label="바코드 대조">
-        {voice.control(editorLocked)}
         <LibraryScanner label="실물 바코드" hideLabel={!book} disabled={editorLocked} onScan={readBarcode}
           onUnconfirmedChange={setUnconfirmedBarcode} />
+        <details className="lb-scan-settings">
+          <summary>스캔 설정</summary>
+          {voice.control(editorLocked)}
+        </details>
         {barcode && <p className="lb-code" role="status">읽은 바코드 <strong>{barcode}</strong>{check === "pending" && " · 대조 중…"}</p>}
         {check === "error" && barcode && <button type="button" disabled={editorLocked} onClick={() => void readBarcode(barcode)}>바코드 다시 대조</button>}
       </section>}
@@ -526,39 +567,6 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
         {editing && canDelete && book?.loaned && <p id="lb-delete-reason">대여 중인 책은 반납한 뒤 삭제할 수 있습니다.</p>}
       </form>
     </div>}
-    {canWrite && book && !undo && <details className="lb-copy-actions">
-      <summary>복본 등록 및 실물 상태</summary>
-      <form onSubmit={event => { event.preventDefault(); registerCopies(Number(copyCount)); }}>
-        <p>같은 도서 정보를 복사합니다. 예를 들어 도서 번호 139번의 복본은 139-1, 139-2 순으로 표시됩니다.</p>
-        <label className="lb-field">복본 수량
-          <input type="number" min={1} max={20} required value={copyCount} onChange={event => setCopyCount(event.target.value)}
-            disabled={editorLocked || !!uncertainCopy || dirty || voice.listening} />
-        </label>
-        <button type="submit" disabled={editorLocked || dirty || voice.listening || (uncertainCopy !== null && Number(copyCount) !== uncertainCopy)}>복본 등록</button>
-      </form>
-      <form onSubmit={event => {
-        event.preventDefault();
-        if (editorLocked || detailsDirty || voice.listening || uncertainCopy || !conditionChanged || !conditionReason.trim()) return;
-        void commit({ op: "condition", id: book.id, revision: book.revision, condition, reason: conditionReason.trim() }, "실물 상태 변경과 사유를 기록했습니다.");
-      }}>
-        <fieldset className="lb-editor-fields" disabled={editorLocked || !!uncertainCopy || detailsDirty || voice.listening}>
-          <label className="lb-field">실물 상태
-            <select value={condition} onChange={event => setCondition(event.target.value as LibraryCopyCondition)}>
-              {Object.entries(copyConditions).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-            </select>
-          </label>
-          <label className="lb-field">상태 변경 사유
-            <input required maxLength={300} value={conditionReason} onChange={event => setConditionReason(event.target.value)} />
-          </label>
-        </fieldset>
-        <div className="lb-form-actions">
-          <button type="submit" disabled={editorLocked || !!uncertainCopy || detailsDirty || voice.listening || !conditionChanged || !conditionReason.trim()}>실물 상태 기록</button>
-          {conditionDirty && <button type="button" disabled={saving}
-            onClick={() => { setCondition(currentCondition); setConditionReason(""); }}>상태 변경 취소</button>}
-        </div>
-      </form>
-      {editing && detailsDirty && <p>도서 정보 변경을 마친 뒤 복본이나 실물 상태를 기록할 수 있습니다.</p>}
-    </details>}
     {!editing && book && !undo && error && <p className="lb-error" role="alert">{error}</p>}
     {uncertainCopy && <p className="lb-error" role="alert">복본 등록 결과를 받지 못했습니다. 다시 시도하려면 같은 버튼을 눌러 주세요.</p>}
     {confirmDelete && canDelete && book && !book.loaned &&

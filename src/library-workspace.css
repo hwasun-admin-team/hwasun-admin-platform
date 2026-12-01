@@ -358,9 +358,10 @@
   .lb-catalog-options { width: 100%; justify-content: space-between; }
 }
 
-.lb-copy-actions { margin-block-start: 12px; padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
-.lb-copy-actions summary { cursor: pointer; }
+.lb-edit-actions { display: grid; gap: 8px; margin-block-start: 12px; }
+.lb-copy-actions { padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
+.lb-copy-actions summary, .lb-scan-settings summary { cursor: pointer; }
 .lb-copy-actions form { display: grid; justify-items: start; gap: 8px; margin-block-start: 12px; }
-.lb-copy-actions form + form { border-block-start: 1px solid var(--lb-line); padding-block-start: 12px; }
 .lb-copy-actions .lb-field, .lb-copy-actions .lb-editor-fields { width: 100%; }
-.lb-title-voice { margin-block-end: 10px; }
+.lb-scan-settings { margin-block-start: 10px; }
+.lb-title-voice { margin-block-start: 8px; }

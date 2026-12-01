@@ -189,9 +189,10 @@ test("scanning a new book leaves dictation off until requested and preserves sub
   await page.getByRole("button", { name:"새 도서 간단 등록" }).click();
   const dialog = page.getByRole("dialog");
   const title = dialog.getByRole("textbox", { name:"도서명", exact:true });
+  const scanOptions = dialog.getByText("스캔 설정", { exact:true });
   const automaticVoice = dialog.getByRole("switch", { name:"스캔 후 도서명 음성 입력" });
-  await expect(automaticVoice).toBeVisible();
-  await expect(automaticVoice).not.toBeChecked();
+  await expect(scanOptions).toBeVisible();
+  await expect(automaticVoice).toBeHidden();
   expect((await speechStats(page)).starts).toBe(0);
   const supplier = "https://publisher.example.test/books/345";
   await installCameraFrames(page,[await QRCode.toDataURL(supplier, { width:400, margin:6 })]);
@@ -209,7 +210,11 @@ test("scanning a new book leaves dictation off until requested and preserves sub
   expect((await speechStats(page)).starts).toBe(1);
   await expect(title).toHaveValue("말로 입력한 도서명");
   await title.fill("");
+  await scanOptions.click();
+  await expect(automaticVoice).toBeVisible();
+  await expect(automaticVoice).not.toBeChecked();
   await automaticVoice.check();
+  await scanOptions.click();
   await scan(dialog,"실물 바코드","9788920000081");
   await expect.poll(async () => (await speechStats(page)).starts).toBe(2);
   await speechEvent(page,1,"start");

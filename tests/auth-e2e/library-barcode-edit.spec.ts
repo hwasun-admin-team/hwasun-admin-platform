@@ -145,14 +145,24 @@ test("a barcode photo fills the scanner after camera denial and waits for confir
   await expect(scanner.getByRole("alert")).toContainText("사진으로 스캔");
   await expect(scanner.getByRole("switch", { name: "스캔 완료음", exact: true })).toHaveCount(0);
 
+  const photo = scanner.getByRole("button", { name: "사진으로 스캔", exact: true });
+  const code = scanner.getByRole("textbox", { name: "새 실물 바코드", exact: true });
+  async function takePhoto(image: string) {
+    const picker = page.waitForEvent("filechooser");
+    await photo.click();
+    await (await picker).setFiles({ name: "synthetic-photo.png", mimeType: "image/png",
+      buffer: Buffer.from(image.split(",")[1], "base64") });
+  }
   const reads = service.reads.slice();
-  const [picker] = await Promise.all([
-    page.waitForEvent("filechooser"),
-    scanner.getByRole("button", { name: "사진으로 스캔", exact: true }).click(),
-  ]);
-  await picker.setFiles({ name: "synthetic-ean13.png", mimeType: "image/png",
-    buffer: Buffer.from(barcodeFrame(editionCode, "EAN13").split(",")[1], "base64") });
-  await expect(scanner.getByRole("textbox", { name: "새 실물 바코드", exact: true })).toHaveValue(editionCode);
+  await takePhoto(barcodeFrame());
+  await expect(scanner.getByRole("alert")).toContainText("사진에서 코드를 읽지 못했습니다");
+  await expect(code).toHaveValue("");
+  expect(original.barcode).toBe(savedBarcode);
+  expect(service.reads).toEqual(reads);
+  expect(service.commands).toHaveLength(0);
+
+  await takePhoto(barcodeFrame(editionCode, "EAN13"));
+  await expect(code).toHaveValue(editionCode);
   await expect(scanner.getByText("사진에서 읽은 코드를 확인한 뒤 확인 버튼을 눌러 주세요.")).toBeVisible();
   const save = detail.getByRole("button", { name: "변경 저장", exact: true });
   await expect(save).toBeDisabled();
