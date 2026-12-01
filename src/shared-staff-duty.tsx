@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { seoulToday } from "./directory-presentation";
 import { opsDate, opsUUID } from "./operations-model";
 import { dutyDateAdd, dutyWeekRange } from "./staff-duty-progress";
 import {
   createSharedDutyApi, defaultSharedDutyCalendar, validSharedDutyColor, SharedDutyError,
-  type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyCommand,
+  type DutyDetailsChanges, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyCommand,
   type SharedDutyList, type SharedDutyScope, type SharedDutyStructure,
 } from "./shared-staff-duty-api";
 import { reserveSharedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyCalendar } from "./shared-duty-calendar";
+import { normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
+import { CalendarDrawerShell, SharedDutyCalendarDrawer } from "./shared-duty-calendar-drawer";
+import { dutyCalendarInterval } from "./shared-duty-calendar-layout";
 import { SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
+import { calendarQuickCategories } from "./shared-duty-calendar-suggestions";
+import { SharedDutyCategoryReview } from "./shared-duty-category-review";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
 import { StaffWorkflowSetupDialog } from "./staff-workflow-setup-dialog";
@@ -18,7 +23,7 @@ import { StaffWorkflowComposer } from "./staff-workflow-composer";
 import { createStaffWorkflowProceduresApi } from "./staff-workflow-procedures-api";
 import {
   startFromWorkflowProcedure, workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey,
-  workflowStepLimit, type WorkflowAttach, type WorkflowCaseSummary, type WorkflowCreate,
+  validWorkflowStepPlan, workflowStepLimit, type WorkflowAttach, type WorkflowCaseSummary, type WorkflowCreate,
   type WorkflowProcedureTemplate, type WorkflowStart,
 } from "./staff-workflow-model";
 import "./shared-staff-duty.css";
@@ -27,9 +32,13 @@ type Props = {
   client: SupabaseClient;
   scope: SharedDutyScope;
   canManage: boolean;
+  canViewTeam?: boolean;
   active: () => boolean;
   onPendingChange?: (pending: boolean) => void;
   templates?: SharedDutyTemplate[];
+  boardSections?: readonly string[];
+  boardOpen?: boolean;
+  onOpenBoard?: (opener: HTMLElement) => void;
   procedureReloadToken?: number;
 };
 export type SharedDutyTemplate = { id: string; title: string; structure: SharedDutyStructure; roleTitle?: string; domainKey?: string; recurring?: boolean };
@@ -37,7 +46,10 @@ type Submission = { command: SharedDutyCommand | WorkflowCreate | WorkflowAttach
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>;
 type WorkType = SharedDutyStructure["workType"];
 type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
-type CategoryHistoryEntry = { id: string; title: string; completedOn: string };
+type CalendarDrawer = { taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" };
+type CalendarShape = "bar" | "dot";
+type DutyDisplay = "calendar" | "list" | "archive" | "category";
+type CategoryHistoryEntry = { id: string; title: string; completedOn: string; completedAt: string };
 type DraftChild = SharedDutyStructure["checklist"][number] & { key: string };
 type Draft = {
   title: string; assigneeId: string; dueOn: string; shared: boolean;
@@ -49,6 +61,8 @@ const emptyDraft: Draft = {
   calendar: defaultSharedDutyCalendar,
 };
 const noTemplates: SharedDutyTemplate[] = [];
+const noBoardSections: readonly string[] = [];
+const noColors: readonly string[] = [];
 const workTypeNames = { primary: "주업무", secondary: "부업무" } as const;
 const structureLimits = { section: 100, title: 1000, checklist: 100 } as const;
 const headings = ["오늘", "이번 주", "기한 지남·누락", "마감 미정", "이후 마감", "완료한 업무"] as const;
@@ -66,19 +80,33 @@ function pendingChildren(task: SharedDuty) {
 
 function calendarSettingsError(calendar: SharedDutyCalendarSettings, dueOn: string | null) {
   if (calendar.startOn && dueOn && calendar.startOn > dueOn) return "시작일은 마감일과 같거나 그보다 앞서야 합니다.";
-  if (calendar.startOn && !opsDate(calendar.startOn) || calendar.color !== null && !validSharedDutyColor(calendar.color)) {
+  if (calendar.startOn && !opsDate(calendar.startOn) || calendar.color !== null && !validSharedDutyColor(calendar.color) ||
+      calendar.defaultColor !== undefined && !validSharedDutyColor(calendar.defaultColor)) {
     return "시작일과 표시 색을 확인해 주세요.";
   }
   return "";
 }
 
 function hasCalendarSettings(calendar: SharedDutyCalendarSettings) {
-  return !!calendar.startOn || calendar.importance !== "normal" || !!calendar.color || calendar.recurring;
+  return !!calendar.startOn || calendar.importance !== "normal" || !!calendar.color || !!calendar.defaultColor || calendar.recurring;
+}
+
+function loadRecentColors(key: string): string[] {
+  try { return normalizeRecentDutyColors(JSON.parse(window.localStorage.getItem(key) ?? "[]")); }
+  catch { return []; }
 }
 
 function dutySection(task: SharedDuty, entry?: WorkflowCaseSummary) {
   return task.structure?.section || (entry
     ? workflowCaseSection(entry) : workflowProcedures[workflowCategoryForTitle(task.title)].section);
+}
+
+function relatedWorkflowCases(cases: readonly WorkflowCaseSummary[], section: string | undefined, currentId?: string) {
+  if (!section) return [];
+  const category = workflowSectionKey(section);
+  return cases.filter(entry => entry.status === "closed" && entry.id !== currentId &&
+    workflowSectionKey(workflowCaseSection(entry)) === category)
+    .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
 }
 
 function linkedWorkflowCase() {
@@ -95,6 +123,10 @@ function fromTemplate(draft: Draft, template: SharedDutyTemplate): Draft {
   return { ...draft, templateId: template.id, title: template.title, section, workType,
     checklist: checklist.map(child => ({ ...child, key: crypto.randomUUID() })),
     calendar: { ...draft.calendar, recurring: !!template.recurring } };
+}
+
+function calendarForShape(calendar: SharedDutyCalendarSettings, shape: CalendarShape): SharedDutyCalendarSettings {
+  return { ...calendar, importance: shape === "bar" ? "high" : "low" };
 }
 
 function WorkTypeSelect({ label, value, change }: { label: string; value: WorkType; change: (value: WorkType) => void }) {
@@ -215,7 +247,8 @@ function DutyRows({ tasks, actorId, blocked, complete, workflows, openWorkflow }
   </li>)}</ul>;
 }
 
-export function SharedStaffDuty({ client, scope, canManage, active, onPendingChange, templates = noTemplates, procedureReloadToken = 0 }: Props) {
+export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active, onPendingChange, templates = noTemplates,
+  boardSections = noBoardSections, boardOpen = false, onOpenBoard, procedureReloadToken = 0 }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createSharedDutyApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const workflowApi = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
@@ -228,10 +261,15 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const [writeError, setWriteError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [revision, setRevision] = useState(0);
-  const [range, setRange] = useState<"mine" | "institution">("mine");
-  const [display, setDisplay] = useState<"calendar" | "list" | "archive">(initialDutyDisplay);
+  const [range, setRange] = useState<"mine" | "team" | "institution">("mine");
+  const [display, setDisplay] = useState<DutyDisplay>(initialDutyDisplay);
+  const colorHistoryKey = `hwasun:shared-duty-recent-colors:${projectId}:${userId}`;
+  const [recentColorState, setRecentColorState] = useState(() => ({ key: colorHistoryKey, colors: loadRecentColors(colorHistoryKey) }));
+  const recentColors = recentColorState.key === colorHistoryKey ? recentColorState.colors : noColors;
   const [requestedCase, setRequestedCase] = useState(linkedWorkflowCase);
   const [inlineWorkflow, setInlineWorkflow] = useState<InlineWorkflow | null>(null);
+  const [calendarDrawer, setCalendarDrawer] = useState<CalendarDrawer | null>(null);
+  const [calendarRegistration, setCalendarRegistration] = useState(false);
   const [workflowDraft, setWorkflowDraft] = useState<WorkflowStart | null>(null);
   const [workflowCases, setWorkflowCases] = useState<WorkflowCaseSummary[]>([]);
   const [workflowLoading, setWorkflowLoading] = useState(true);
@@ -242,6 +280,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const [proceduresError, setProceduresError] = useState("");
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [selectedAssignee, setSelectedAssignee] = useState("");
+  const [calendarSectionKey, setCalendarSectionKey] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -253,56 +292,107 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   const openButton = useRef<HTMLButtonElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
   const inlineOpener = useRef<HTMLButtonElement | null>(null);
+  const calendarOpener = useRef<HTMLElement | null>(null);
+  const restoreCalendarFocus = useRef<HTMLElement | null>(null);
+  const registrationOpener = useRef<HTMLElement | null>(null);
   const completedPanel = useRef<HTMLDetailsElement>(null);
   const openCompletedOnList = useRef(false);
   const groupsId = useId();
   const manager = canManage && !!snapshot?.canManage;
   const institution = manager && range === "institution";
+  const teamScope = !manager && canViewTeam && !!snapshot?.actorTeam;
+  const teamOnly = teamScope && range === "team";
   const assigneeFilter = institution ? snapshot?.assignees.find(person => person.id === selectedAssignee)?.id ?? "" : "";
   const visibleTasks = useMemo(() => snapshot?.tasks.filter(task =>
     institution ? !assigneeFilter || task.assigneeId === assigneeFilter : task.assigneeId === userId
   ) ?? [], [snapshot, institution, assigneeFilter, userId]);
-  const teamTasks = !manager && display === "list"
-    ? snapshot?.tasks.filter(task => task.assigneeId !== userId && task.visibility === "team") ?? [] : [];
-  const grouped = useMemo(() => buckets(visibleTasks, today), [visibleTasks, today]);
+  // Staff receive the server's own-duty and same-team shared projection. The manager scope stays explicit.
+  const teamTasks = useMemo(() => !manager
+    ? snapshot?.tasks.filter(task => task.assigneeId !== userId && task.visibility === "team") ?? [] : [],
+    [manager, snapshot, userId]);
+  const calendarTasks = useMemo(() => teamScope ? teamOnly ? teamTasks : visibleTasks :
+    teamTasks.length ? [...visibleTasks, ...teamTasks] : visibleTasks, [visibleTasks, teamTasks, teamScope, teamOnly]);
+  const recurringDutyIds = useMemo(() => new Set(snapshot?.tasks.filter(task => task.calendar?.recurring).map(task => task.id)), [snapshot]);
+  const grouped = useMemo(() => buckets(teamOnly ? teamTasks : visibleTasks, today), [visibleTasks, teamTasks, teamOnly, today]);
   const blocked = !!attempt || loading || saving || archiveBusy;
   const workflows = useMemo(() => new Map(workflowCases.map(item => [item.dutyId, item])), [workflowCases]);
   const { categoryByDuty, categoryHistory } = useMemo(() => {
     const categories = new Map<string, string>();
     const history = new Map<string, CategoryHistoryEntry[]>();
     const recorded = new Set<string>();
+    const assigned = new Map(snapshot?.tasks.map(task => [task.id, task]));
     const add = (section: string, id: string, title: string, value: string) => {
       const key = workflowSectionKey(section);
-      const entry = { id, title, completedOn: seoulToday(new Date(value)) };
+      const entry = { id, title, completedOn: seoulToday(new Date(value)), completedAt: value };
       const group = history.get(key);
       if (group) group.push(entry);
       else history.set(key, [entry]);
       recorded.add(id);
     };
     for (const entry of workflowCases) {
-      if (entry.status === "closed" && entry.completedAt) add(workflowCaseSection(entry), entry.dutyId, entry.title, entry.completedAt);
+      if (entry.status === "closed" && entry.completedAt) {
+        const task = assigned.get(entry.dutyId);
+        add(task ? dutySection(task, entry) : workflowCaseSection(entry), entry.dutyId, task?.title ?? entry.title, entry.completedAt);
+      }
     }
     for (const task of snapshot?.tasks ?? []) {
       const section = dutySection(task, workflows.get(task.id));
       categories.set(task.id, section);
       if (task.completedAt && !recorded.has(task.id)) add(section, task.id, task.title, task.completedAt);
     }
-    for (const entries of history.values()) entries.sort((a, b) => b.completedOn.localeCompare(a.completedOn));
     return { categoryByDuty: categories, categoryHistory: history };
   }, [snapshot, workflows, workflowCases]);
+  const quickCategories = useMemo(() => calendarQuickCategories(templates, visibleTasks, categoryByDuty, today),
+    [templates, visibleTasks, categoryByDuty, today]);
+  const calendarSections = useMemo(() => {
+    const sections = new Map<string, string>();
+    function add(section: string | undefined) {
+      const label = section?.trim();
+      if (!label) return;
+      const key = workflowSectionKey(label);
+      if (!sections.has(key)) sections.set(key, label);
+    }
+    boardSections.forEach(add);
+    procedures.forEach(procedure => add(procedure.section));
+    quickCategories.forEach(group => add(group.category));
+    for (const task of calendarTasks) {
+      add(categoryByDuty.get(task.id));
+      task.structure?.checklist.forEach(child => add(child.section));
+    }
+    return sections;
+  }, [boardSections, procedures, quickCategories, calendarTasks, categoryByDuty]);
+  const calendarSection = calendarSections.get(calendarSectionKey) ?? "";
+  const visibleQuickCategories = calendarSection ? quickCategories.filter(group => group.key === calendarSectionKey) : quickCategories;
   const inlineTask = inlineWorkflow && snapshot?.tasks.find(task => task.id === inlineWorkflow.taskId);
   const inlineCaseId = inlineWorkflow?.caseId ?? (inlineTask ? workflows.get(inlineTask.id)?.id : undefined);
-  const relatedCases = inlineTask ? workflowCases.filter(entry => entry.status === "closed" &&
-    entry.id !== inlineCaseId && workflowSectionKey(workflowCaseSection(entry)) === workflowSectionKey(dutySection(inlineTask, workflows.get(inlineTask.id))))
-      .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? "")) : [];
+  const drawerTask = calendarDrawer && calendarTasks.find(task => task.id === calendarDrawer.taskId);
+  const drawerTaskId = drawerTask?.id;
+  const loadDrawerHistory = useCallback(() => drawerTaskId ? api.detailsHistory(drawerTaskId) : Promise.resolve([]), [api, drawerTaskId]);
+  const drawerCaseId = calendarDrawer?.caseId ?? (drawerTask ? workflows.get(drawerTask.id)?.id : undefined);
+  const drawerChild = calendarDrawer?.childIndex;
+  const availableDrawerChild = drawerChild === undefined || !!drawerTask?.structure?.checklist[drawerChild];
+  const inlineSection = inlineTask ? categoryByDuty.get(inlineTask.id) : undefined;
+  const drawerSummary = drawerTask ? workflows.get(drawerTask.id) : undefined;
+  const drawerParentSection = drawerTask ? categoryByDuty.get(drawerTask.id) : undefined;
+  const drawerSection = (drawerChild === undefined ? undefined : drawerTask?.structure?.checklist[drawerChild]?.section) ?? drawerParentSection;
+  const drawerProcedureSection = drawerSummary ? workflowCaseSection(drawerSummary) : drawerParentSection;
+  const editableSections = useMemo(() => [...new Set([
+    ...Object.values(workflowProcedures).map(procedure => procedure.section),
+    ...procedures.map(procedure => procedure.section), "기타",
+  ])].sort((left, right) => left.localeCompare(right, "ko")), [procedures]);
+  const relatedCases = useMemo(() => relatedWorkflowCases(workflowCases, inlineSection, inlineCaseId), [workflowCases, inlineSection, inlineCaseId]);
+  const drawerRelatedCases = useMemo(() => relatedWorkflowCases(workflowCases, drawerProcedureSection, drawerCaseId),
+    [workflowCases, drawerProcedureSection, drawerCaseId]);
   const activeProcedure = workflowDraft?.mode === "template"
     ? procedures.find(procedure => procedure.id === workflowDraft.templateId && procedure.revision === workflowDraft.templateRevision)
     : undefined;
   const workflowReady = !workflowDraft || Number.isInteger(workflowDraft.year) && workflowDraft.year >= 1900 && workflowDraft.year <= 2200
-    && workflowDraft.steps.length > 0 && workflowDraft.steps.length <= workflowStepLimit && workflowDraft.steps.every(step => step.title.trim())
+    && workflowDraft.steps.length > 0 && workflowDraft.steps.length <= workflowStepLimit
+    && workflowDraft.steps.every(step => step.title.trim() && validWorkflowStepPlan(step, false))
     && (workflowDraft.mode === "template" ? !!activeProcedure : workflowDraft.mode === "new" || !!workflowDraft.sourceCaseId);
   const staff = manager ? snapshot?.assignees.find(a => a.id === draft.assigneeId) : null;
   const team = manager ? staff?.team : snapshot?.actorTeam;
+  const draftVisibility = draft.shared && team ? "team" : "private";
   const hasStructure = !!(activeProcedure || draft.templateId || draft.section.trim() || draft.workType || draft.checklist.length);
   const titleLimit = hasStructure ? structureLimits.title : 200;
   const refreshWorkflows = useCallback(() => setWorkflowRevision(n => n + 1), []);
@@ -340,6 +430,9 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   }, []);
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
   useEffect(() => {
+    setRecentColorState({ key: colorHistoryKey, colors: loadRecentColors(colorHistoryKey) });
+  }, [colorHistoryKey]);
+  useEffect(() => {
     let current = true;
     setWorkflowLoading(true);
     setWorkflowError("");
@@ -374,6 +467,13 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   useEffect(() => {
     if (formOpen) nameInput.current?.focus();
   }, [formOpen]);
+  useLayoutEffect(() => {
+    if (calendarDrawer || blocked || !restoreCalendarFocus.current) return;
+    const opener = restoreCalendarFocus.current;
+    restoreCalendarFocus.current = null;
+    const target = opener.isConnected && !opener.matches(":disabled") ? opener : openButton.current;
+    target?.focus({ preventScroll: true });
+  }, [calendarDrawer, blocked]);
   useEffect(() => {
     if (display === "list" && openCompletedOnList.current && completedPanel.current) {
       openCompletedOnList.current = false;
@@ -382,11 +482,27 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   }, [display, snapshot]);
 
   function dismissForm() {
+    const opener = registrationOpener.current;
+    registrationOpener.current = null;
     setFormOpen(false);
+    setCalendarRegistration(false);
     setDraft(emptyDraft);
     setWorkflowDraft(null);
     setWriteError("");
-    openButton.current?.focus();
+    requestAnimationFrame(() => {
+      (opener?.isConnected ? opener : openButton.current)?.focus({ preventScroll: !!opener });
+    });
+  }
+
+  function rememberSavedCalendarColor(calendar: SharedDutyCalendarSettings | undefined, current?: SharedDutyCalendarSettings) {
+    if (!calendar) return;
+    const color = calendar.color ?? calendar.defaultColor;
+    const prior = current?.color ?? current?.defaultColor;
+    if (!color || color.toLowerCase() === prior?.toLowerCase()) return;
+    const next = normalizeRecentDutyColors([color, ...loadRecentColors(colorHistoryKey), ...recentColors]);
+    setRecentColorState({ key: colorHistoryKey, colors: next });
+    try { window.localStorage.setItem(colorHistoryKey, JSON.stringify(next)); }
+    catch { /* Keep the current tab's colors if device storage is unavailable. */ }
   }
 
   async function send(submission: Submission, previous?: Attempt, fromArchive = false) {
@@ -410,9 +526,12 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       setAttempt(null);
       if (command.op === "create") {
         const task = "task" in command ? command.task : command;
+        rememberSavedCalendarColor(task.calendar);
         dismissForm();
-        if (createdWorkflow) openWorkflow(createdWorkflow.id);
-        else changeDisplay("list");
+        if (!calendarRegistration) {
+          if (createdWorkflow) openWorkflow(createdWorkflow.id);
+          else changeDisplay("list");
+        }
         if (task.assigneeId !== userId) {
           setRange("institution");
           setSelectedAssignee("");
@@ -420,13 +539,21 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
         setFeedback(`‘${request.title}’ 업무를 ${task.assigneeId === userId ? "등록" : "배정"}했습니다.`);
       } else if (command.op === "attach" && createdWorkflow) {
         setInlineWorkflow(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
-      } else if (command.op === "edit" || command.op === "renameSubtask") setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
-      else if (command.op === "setCalendar") setFeedback(`‘${request.title}’의 캘린더 표시를 저장했습니다.`);
+        setCalendarDrawer(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
+      } else if (command.op === "editDetails" && command.dueOn !== undefined) {
+        setFeedback(`‘${request.title}’ 업무의 마감일을 ${command.dueOn ?? "미정"}으로 변경했습니다.`);
+      } else if (command.op === "edit" || command.op === "renameSubtask" || command.op === "editDetails") setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
+      else if (command.op === "setCalendar") {
+        rememberSavedCalendarColor(command.calendar, snapshot?.tasks.find(task => task.id === command.id)?.calendar);
+        setFeedback(`‘${request.title}’의 캘린더 표시를 저장했습니다.`);
+      }
       else if (command.op === "delete") setFeedback(`‘${request.title}’ 업무를 삭제했습니다.`);
       else if (command.op === "addSubtask") setFeedback(`‘${request.title}’의 세부업무를 추가했습니다.`);
       else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
       refresh();
-      if (command.op !== "attach") requestAnimationFrame(() => result.current?.focus());
+      if (command.op !== "attach" && !calendarRegistration && !calendarDrawer && display !== "category") {
+        requestAnimationFrame(() => result.current?.focus());
+      }
       return true;
     } catch (error) {
       if (!mounted.current || !active()) return false;
@@ -466,7 +593,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     }
     const task: Extract<SharedDutyCommand, { op: "create" }> = {
       op: "create", title, assigneeId: staff?.id ?? userId, dueOn: draft.dueOn || null,
-      visibility: draft.shared && team ? "team" : "private",
+      visibility: draftVisibility,
       ...(hasStructure ? { structure: { section, workType: draft.workType, checklist } } : {}),
       ...(hasCalendarSettings(draft.calendar) ? { calendar: draft.calendar } : {}),
     };
@@ -492,21 +619,56 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
         !task.completedSubtasks?.some(entry => entry.index === childIndex));
   }
 
-  function editTask(task: SharedDuty, changes: { title: string; dueOn: string | null }, childIndex?: number) {
-    const title = changes.title.trim();
-    if (blocked || !canEditTask(task, childIndex)) return Promise.resolve(false);
-    if (!title || title.length > (task.structure ? structureLimits.title : 200) ||
-        childIndex === undefined && changes.dueOn !== null && !opsDate(changes.dueOn)) {
-      setWriteError(childIndex === undefined ? "업무명과 마감일을 확인해 주세요." : "하위업무 이름을 확인해 주세요.");
+  function canEditDetails(task: SharedDuty, childIndex?: number) {
+    return (task.assigneeId === userId || manager) &&
+      (childIndex === undefined || !!task.structure?.checklist[childIndex]);
+  }
+
+  function shareTeamFor(task: SharedDuty) {
+    return task.assigneeId === userId ? snapshot?.actorTeam : snapshot?.assignees.find(staff => staff.id === task.assigneeId)?.team;
+  }
+
+  function editDetails(task: SharedDuty, values: Partial<DutyDetailsChanges>, childIndex?: number) {
+    if (blocked || !canEditDetails(task, childIndex)) return Promise.resolve(false);
+    const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
+    const currentTitle = child?.title ?? task.title;
+    const currentSection = child ? child.section ?? null : categoryByDuty.get(task.id) ?? dutySection(task);
+    const title = values.title === undefined ? currentTitle : values.title.trim();
+    const section = values.section === undefined ? currentSection : values.section?.trim() || null;
+    const patch: Partial<DutyDetailsChanges> = {};
+    const structured = task.structure || values.workType || section && section !== currentSection;
+    if (!title || title.length > (structured ? structureLimits.title : 200)) {
+      setWriteError("업무명을 확인해 주세요.");
       return Promise.resolve(false);
     }
-    if (childIndex === undefined && task.calendar) {
-      const error = calendarSettingsError(task.calendar, changes.dueOn);
-      if (error) { setWriteError(error); return Promise.resolve(false); }
+    if (title !== currentTitle) patch.title = title;
+    if (values.workType !== undefined && values.workType !== ((child ? child.workType : task.structure?.workType) ?? null)) patch.workType = values.workType;
+    if (section !== currentSection && (section !== null || child)) {
+      if (section && !editableSections.includes(section)) {
+        setWriteError("현재 기관에서 사용할 수 있는 업무 카테고리를 다시 선택해 주세요.");
+        return Promise.resolve(false);
+      }
+      patch.section = section;
     }
-    const row = { id: task.id, title, expectedRevision: task.revision ?? 1 };
-    return send({ title, command: childIndex === undefined
-      ? { ...row, op: "edit", dueOn: changes.dueOn } : { ...row, op: "renameSubtask", childIndex } });
+    if (!child && !task.completedAt) {
+      if (values.dueOn !== undefined && values.dueOn !== task.dueOn) {
+        const error = values.dueOn && !opsDate(values.dueOn) ? "마감일을 확인해 주세요." :
+          task.calendar ? calendarSettingsError(task.calendar, values.dueOn) : "";
+        if (error) { setWriteError(error); return Promise.resolve(false); }
+        patch.dueOn = values.dueOn;
+      }
+      if (values.visibility !== undefined && values.visibility !== task.visibility) {
+        if (values.visibility === "team" && !shareTeamFor(task)) {
+          setWriteError("현재 담당자의 소속 팀을 확인해 주세요.");
+          return Promise.resolve(false);
+        }
+        patch.visibility = values.visibility;
+      }
+    }
+    if (!Object.keys(patch).length) return Promise.resolve(true);
+    return send({ title, command: {
+      op: "editDetails", id: task.id, childIndex: childIndex ?? null, expectedRevision: task.revision ?? 1, ...patch,
+    } });
   }
 
   function deleteTask(task: SharedDuty, childIndex?: number) {
@@ -558,6 +720,28 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
     requestAnimationFrame(() => { if (opener?.isConnected && !opener.disabled) opener.focus({ preventScroll: true }); });
   }
 
+  function openCalendarTask(taskId: string, childIndex: number | undefined, opener: HTMLElement, initialAction?: "edit") {
+    if (blocked || !calendarTasks.some(task => task.id === taskId)) return;
+    calendarOpener.current = opener;
+    setWriteError("");
+    setCalendarDrawer({ taskId, childIndex, initialAction });
+  }
+
+  function closeCalendarTask() {
+    restoreCalendarFocus.current = calendarOpener.current;
+    calendarOpener.current = null;
+    setCalendarDrawer(null);
+    setWriteError("");
+  }
+
+  function prepareTaskWorkflow(task: SharedDuty) {
+    if (blocked || task.assigneeId !== userId) return;
+    void send({ title: task.title, command: {
+      op: "attach", dutyId: task.id, category: workflowCategoryForTitle(task.title),
+      year: Number((task.dueOn ?? today).slice(0, 4)),
+    } });
+  }
+
   async function completeArchivedWork(dutyId: string) {
     const task = snapshot?.tasks.find(item => item.id === dutyId);
     if (!task || task.assigneeId !== userId || saving || attempt) throw new Error("담당 업무를 다시 확인해 주세요.");
@@ -567,12 +751,36 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
       throw new Error("업무 수행 완료 결과를 확인하지 못했습니다.");
     }
   }
-  function startFromCalendar(dueOn: string) {
-    setDraft(current => ({ ...current, dueOn }));
+  function startFromCalendar(dueOn: string, shape?: CalendarShape, quickId?: string, opener?: HTMLElement) {
+    if (!snapshot || blocked || !opsDate(dueOn)) return;
+    const saved = quickId?.startsWith("board:") ? templates.find(template => `board:${template.id}` === quickId) : undefined;
+    const prior = quickId?.startsWith("task:") ? visibleTasks.find(task => `task:${task.id}` === quickId) : undefined;
+    if (quickId && !saved && !prior) return;
+    const priorCase = prior && workflows.get(prior.id);
+    const procedure = saved?.domainKey ? procedures.find(item => item.domainKey === saved.domainKey) :
+      priorCase?.templateId ? procedures.find(item => item.id === priorCase.templateId) : undefined;
+    const self = snapshot.assignees.find(person => person.id === userId);
+    let next: Draft = { ...(formOpen ? draft : emptyDraft), dueOn };
+    if (manager && !next.assigneeId) next.assigneeId = assigneeFilter || self?.id || "";
+    if (saved) next = fromTemplate(next, saved);
+    if (prior) {
+      next = {
+        ...next, templateId: "", title: prior.title, section: categoryByDuty.get(prior.id) ?? dutySection(prior),
+        workType: prior.structure?.workType ?? null,
+        checklist: (prior.structure?.checklist ?? []).map(item => ({ ...item, key: crypto.randomUUID() })),
+        calendar: { ...defaultSharedDutyCalendar, color: prior.calendar?.color ?? null, recurring: !!prior.calendar?.recurring },
+      };
+    }
+    if (!quickId && calendarSection && !next.section) next.section = calendarSection;
+    if (shape) next.calendar = calendarForShape(next.calendar, shape);
+    if (next.calendar.startOn && next.calendar.startOn > dueOn) next.calendar = { ...next.calendar, startOn: null };
+    registrationOpener.current = opener ?? null;
+    setDraft(next);
+    if (quickId) setWorkflowDraft(procedure ? startFromWorkflowProcedure(procedure, dueOn) : null);
     setWriteError("");
     setFeedback("");
-    if (formOpen) nameInput.current?.focus();
-    else setFormOpen(true);
+    setCalendarRegistration(true);
+    setFormOpen(true);
   }
   const dutyRowProps = { actorId: userId, blocked, complete, workflows, openWorkflow };
 
@@ -601,46 +809,22 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
   function changeChild(key: string, changes: Partial<Pick<DraftChild, "title" | "workType">>) {
     setDraft(current => ({ ...current, checklist: current.checklist.map(child => child.key === key ? { ...child, ...changes } : child) }));
   }
-  return <section className="shared-duty-workspace" aria-label="나의 업무">
-    <header className="shared-duty-heading">
-      <h2>나의 업무</h2>
-      <div className="shared-duty-actions">
-        {!!grouped[5].length && <button type="button" onClick={showCompleted}>완료 기록 {grouped[5].length}건</button>}
-        <button type="button" disabled={blocked} onClick={refresh}>새로고침</button>
-        <button type="button" ref={openButton} className="shared-duty-primary" aria-expanded={formOpen}
-          disabled={!snapshot || blocked || (manager && !snapshot.assignees.length)}
-          onClick={() => { if (formOpen) dismissForm(); else { setFeedback(""); setFormOpen(true); } }}>
-          {manager ? "업무 배정" : "내 업무 등록"}
-        </button>
-      </div>
-    </header>
-    <div className="shared-duty-view-controls">
-      <div className="shared-duty-range shared-duty-display" role="group" aria-label="업무 표시 방식">
-        <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "calendar"} onClick={() => changeDisplay("calendar")}>캘린더</button>
-        <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "list"} onClick={() => changeDisplay("list")}>목록·완료 체크</button>
-        <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "archive"} onClick={() => changeDisplay("archive")}>공유 업무 보관함</button>
-      </div>
-      {manager && display !== "archive" && <div className="shared-duty-scope-controls">
-        <div className="shared-duty-range" role="group" aria-label="업무 범위">
-          <button type="button" aria-controls={groupsId} aria-pressed={!institution} onClick={() => setRange("mine")}>내 업무</button>
-          <button type="button" aria-controls={groupsId} aria-pressed={institution} onClick={() => setRange("institution")}>전체 업무</button>
-        </div>
-        {institution && <label className="shared-duty-assignee-filter">담당자별 보기
-          <select value={assigneeFilter} aria-controls={groupsId} onChange={event => setSelectedAssignee(event.target.value)}>
-            <option value="">모든 담당자</option>
-            {snapshot?.assignees.map(person => <option key={person.id} value={person.id}>
-              {person.name}{person.id === userId ? " · 본인" : person.team ? ` · ${person.team}` : ""}
-            </option>)}
-          </select>
-        </label>}
-      </div>}
-    </div>
-    <p role="status" tabIndex={-1} ref={result} className="shared-duty-feedback">{feedback}</p>
-    {(readError || writeError) && <p role="alert" className="shared-duty-error">{writeError || readError}</p>}
-    {attempt && !saving && <button type="button" onClick={() => void send(attempt, attempt)}>같은 요청 다시 보내기</button>}
-    {formOpen && snapshot && <form className="shared-duty-form" onSubmit={submit}>
-      <fieldset disabled={blocked}>
-        <legend>{manager ? "새 업무 배정" : "새 업무 등록"}</legend>
+  const draftShape = dutyCalendarInterval({ dueOn: draft.dueOn || null, calendar: draft.calendar, visibility: draftVisibility })?.shape
+    ?? (draft.calendar.importance === "low" ? "dot" : "bar");
+  const registrationTitle = manager ? "새 업무 배정" : "새 업무 등록";
+  const registration = formOpen && snapshot && <form className="shared-duty-form" onSubmit={submit}>
+      {calendarRegistration && writeError && <p role="alert" className="shared-duty-error">{writeError}</p>}
+      {calendarRegistration && attempt && !saving &&
+        <button type="button" onClick={() => void send(attempt, attempt)}>같은 요청 다시 보내기</button>}
+      <fieldset disabled={blocked} aria-label={calendarRegistration ? "업무 등록 정보" : undefined}>
+        {!calendarRegistration && <legend>{registrationTitle}</legend>}
+        {calendarRegistration && <div className="shared-duty-register-shapes" role="group" aria-label="캘린더 표시 방식">
+          <button type="button" aria-pressed={draftShape === "bar"} disabled={draftVisibility === "team"}
+            onClick={() => setDraft(current => ({ ...current, calendar: calendarForShape(current.calendar, "bar") }))}>띠 업무</button>
+          <button type="button" aria-pressed={draftShape === "dot"} disabled={draftVisibility === "team"}
+            onClick={() => setDraft(current => ({ ...current, calendar: calendarForShape(current.calendar, "dot") }))}>점 업무</button>
+          {draftVisibility === "team" && <span role="status">팀 공유 업무는 띠로 표시됩니다.</span>}
+        </div>}
         {!!templates.length && <label className="shared-duty-form-title shared-duty-form-template">분장표에서 불러오기<select value={draft.templateId} disabled={proceduresLoading}
           onChange={event => chooseTemplate(event.target.value)}>
           <option value="">직접 입력</option>
@@ -662,12 +846,12 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           </select></label> : <div className="shared-duty-form-self">
             <span>담당자</span><strong>{snapshot.actorName}</strong>
           </div>}
-          <label>마감일<input type="date" value={draft.dueOn} min="1900-01-01" max="2200-12-31"
+          <label>마감일<input type="date" value={draft.dueOn} required={calendarRegistration} min="1900-01-01" max="2200-12-31"
             onChange={e => setDraft({ ...draft, dueOn: e.target.value })} /></label>
         </div>
         <details className="shared-duty-form-calendar" onInvalidCapture={event => { event.currentTarget.open = true; }}>
           <summary>캘린더 시작일·중요도·색</summary>
-          <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null}
+          <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null} recentColors={recentColors}
             onChange={calendar => setDraft(current => ({ ...current, calendar }))} />
         </details>
         <StaffWorkflowComposer value={workflowDraft} onChange={setWorkflowDraft} title={draft.title}
@@ -675,7 +859,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           procedures={procedures} proceduresLoading={proceduresLoading} proceduresError={proceduresError}
           loadCase={workflowApi.get} onRefresh={refreshWorkflows} />
         <label>업무 분류<textarea rows={1} maxLength={structureLimits.section} value={activeProcedure?.section ?? draft.section} readOnly={!!activeProcedure}
-          onChange={event => setDraft({ ...draft, section: event.target.value })} /></label>
+          onChange={e => setDraft({ ...draft, section: e.target.value })} /></label>
         <WorkTypeSelect label="주·부 구분" value={draft.workType} change={workType => setDraft({ ...draft, workType })} />
         <div className="shared-duty-form-children">
           {!!draft.checklist.length && <ol>{draft.checklist.map((child, index) => <li key={child.key}>
@@ -700,16 +884,79 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           </button>
         </div>
       </fieldset>
-    </form>}
+    </form>;
+  return <section className="shared-duty-workspace" aria-label="나의 업무">
+    <header className="shared-duty-heading">
+      <h2>나의 업무</h2>
+      <div className="shared-duty-actions">
+        {!!grouped[5].length && <button type="button" onClick={showCompleted}>완료 기록 {grouped[5].length}건</button>}
+        <button type="button" disabled={blocked} onClick={refresh}>새로고침</button>
+        <button type="button" ref={openButton} className="shared-duty-primary" aria-expanded={formOpen}
+          disabled={!snapshot || blocked || (manager && !snapshot.assignees.length)}
+          onClick={() => { if (formOpen) dismissForm(); else { setFeedback(""); setFormOpen(true); } }}>
+          {manager ? "업무 배정" : "내 업무 등록"}
+        </button>
+      </div>
+    </header>
+    <div className="shared-duty-view-controls">
+      <div className="shared-duty-range shared-duty-display" role="group" aria-label="업무 표시 방식">
+        <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "calendar"} onClick={() => changeDisplay("calendar")}>캘린더</button>
+        <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "list"} onClick={() => changeDisplay("list")}>목록·완료 체크</button>
+        <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "archive"} onClick={() => changeDisplay("archive")}>공유 업무 보관함</button>
+        <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "category"} onClick={() => changeDisplay("category")}>하위업무 카테고리 결정</button>
+      </div>
+      {manager && display !== "archive" && <div className="shared-duty-scope-controls">
+        <div className="shared-duty-range" role="group" aria-label="업무 범위">
+          <button type="button" aria-controls={groupsId} aria-pressed={!institution} onClick={() => setRange("mine")}>내 업무</button>
+          <button type="button" aria-controls={groupsId} aria-pressed={institution} onClick={() => setRange("institution")}>전체 업무</button>
+        </div>
+        {institution && <label className="shared-duty-assignee-filter">담당자별 보기
+          <select value={assigneeFilter} aria-controls={groupsId} onChange={event => setSelectedAssignee(event.target.value)}>
+            <option value="">모든 담당자</option>
+            {snapshot?.assignees.map(person => <option key={person.id} value={person.id}>
+              {person.name}{person.id === userId ? " · 본인" : person.team ? ` · ${person.team}` : ""}
+            </option>)}
+          </select>
+        </label>}
+      </div>}
+      {teamScope && (display === "calendar" || display === "list") && <div className="shared-duty-range" role="group" aria-label="업무 범위">
+        <button type="button" aria-controls={groupsId} aria-pressed={!teamOnly} onClick={() => setRange("mine")}>내 업무</button>
+        <button type="button" aria-controls={groupsId} aria-pressed={teamOnly} onClick={() => setRange("team")}>팀원 공유 업무</button>
+      </div>}
+    </div>
+    <p role="status" tabIndex={-1} ref={result} className="shared-duty-feedback">{feedback}</p>
+    {(readError || writeError && !calendarRegistration && !drawerTask && display !== "category") &&
+      <p role="alert" className="shared-duty-error">{writeError || readError}</p>}
+    {attempt && !saving && !calendarRegistration && !drawerTask &&
+      <button type="button" onClick={() => void send(attempt, attempt)}>같은 요청 다시 보내기</button>}
+    {calendarRegistration && registration
+      ? <CalendarDrawerShell title={registrationTitle} onClose={dismissForm} blocked={blocked}>{registration}</CalendarDrawerShell>
+      : registration}
     {saving && <p role="status" className="shared-duty-empty">저장 중…</p>}
     {loading && !snapshot && <p role="status" className="shared-duty-empty">업무를 불러오는 중입니다.</p>}
     <div id={groupsId} className="shared-duty-content" aria-busy={loading}>
       {snapshot && <div hidden={display !== "calendar"}>
-        <SharedDutyCalendar tasks={visibleTasks} today={today} actorId={userId} busy={blocked} onComplete={complete}
-          saving={saving} actionError={writeError} canEditTask={canEditTask} canDeleteTask={canEditTask} onEditTask={editTask} onDeleteTask={deleteTask}
-          onEditCalendar={editCalendar}
+        <SharedDutyCalendar tasks={calendarTasks} today={today} actorId={userId} busy={blocked} onComplete={complete}
+          saving={saving} actionError={writeError} canEditTask={canEditTask} onDeleteTask={deleteTask}
+          onEditCalendar={editCalendar} recentColors={recentColors}
           categoryByDuty={categoryByDuty} categoryHistory={categoryHistory}
           workflowDutyIds={workflows} onOpenWorkflow={openTaskWorkflow}
+          quickCategories={visibleQuickCategories} categoryFilter={calendarSection} onOpenTask={openCalendarTask}
+          pinStorageKey={`hwasun:calendar-pins:${projectId}:${userId}`}
+          rightSidebar={(calendarSections.size > 0 || onOpenBoard) && <aside className="shared-calendar-board-rail" aria-label="업무 분류와 분장표">
+            {onOpenBoard && <button type="button" className="shared-calendar-open-board"
+              aria-haspopup="dialog" aria-controls="common-staff-duty-board" aria-expanded={boardOpen} disabled={blocked || formOpen}
+              onClick={event => onOpenBoard(event.currentTarget)}>{manager ? "업무분장표 초안" : "업무분장표"}</button>}
+            {calendarSections.size > 0 && <label>캘린더 분류
+              <select value={calendarSection ? calendarSectionKey : ""} onChange={event => setCalendarSectionKey(event.currentTarget.value)}>
+                <option value="">모든 분류</option>
+                {Array.from(calendarSections).sort((left, right) => left[1].localeCompare(right[1], "ko"))
+                  .map(([key, section]) => <option key={key} value={key}>{section}</option>)}
+              </select>
+            </label>}
+            {calendarSection && <p>선택한 날짜에 새 업무를 등록하면 이 분류가 입력됩니다.</p>}
+          </aside>}
+          canEditDetails={canEditDetails} onEditDetails={(id, childIndex, opener) => openCalendarTask(id, childIndex, opener, "edit")}
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
       </div>}
       {display === "archive" && <>
@@ -717,8 +964,11 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           active={active} canManage={manager} onChanged={refreshWorkflows} requestedCaseId={requestedCase}
           reloadToken={revision} onPendingChange={archivePending} onCloseCase={() => updateCaseAddress(null, true)}
           onCaseAddressChange={id => setCaseUrl(id, true)}
-          onCompleteWork={completeArchivedWork} />
+          onCompleteWork={completeArchivedWork} recurringDutyIds={recurringDutyIds} />
       </>}
+      {snapshot && display === "category" && <SharedDutyCategoryReview tasks={visibleTasks} categories={editableSections}
+        categoryByDuty={categoryByDuty} quickCategories={quickCategories} today={today} busy={blocked || proceduresLoading} error={writeError}
+        canEdit={canEditDetails} onChoose={(task, childIndex, section) => editDetails(task, { section }, childIndex)} />}
       {snapshot && display === "list" && <div className="shared-duty-groups">
         {headings.slice(0, 4).map((heading, index) => <section key={heading} className="shared-duty-group" aria-label={heading}>
           <header><h3>{heading}</h3><span aria-label={`${grouped[index].length}건`}>{grouped[index].length}</span></header>
@@ -729,12 +979,47 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
           <summary>{headings[index]}<span aria-hidden="true">{grouped[index].length}</span></summary>
           <TaskList tasks={grouped[index]} {...dutyRowProps} />
         </details>)}
-        {!!teamTasks.length && <details className="shared-duty-group shared-duty-extra">
+        {!teamScope && !!teamTasks.length && <details className="shared-duty-group shared-duty-extra">
           <summary>팀에서 공유한 업무<span aria-hidden="true">{teamTasks.length}</span></summary>
           <TaskList tasks={teamTasks} {...dutyRowProps} />
         </details>}
       </div>}
     </div>
+    {drawerTask && availableDrawerChild && <SharedDutyCalendarDrawer key={`${drawerTask.id}:${drawerChild ?? "task"}`}
+      task={drawerTask} childIndex={drawerChild} section={drawerSection ?? dutySection(drawerTask)}
+      blocked={blocked} saving={saving} error={writeError}
+      canEdit={canEditDetails(drawerTask, drawerChild)}
+      sections={editableSections} shareTeam={shareTeamFor(drawerTask)} initialAction={calendarDrawer?.initialAction}
+      canComplete={!drawerTask.completedAt && drawerTask.assigneeId === userId && (drawerChild === undefined
+        ? !pendingChildren(drawerTask) : !drawerTask.completedSubtasks?.some(entry => entry.index === drawerChild))}
+      canStartWorkflow={drawerTask.assigneeId === userId && !workflowLoading && !workflowError}
+      workflowStatus={workflowError || (workflowLoading ? "연결된 업무 절차를 확인하는 중입니다." : undefined)}
+      onClose={closeCalendarTask}
+      onEdit={changes => editDetails(drawerTask, changes, drawerChild)}
+      loadDetailsHistory={canEditDetails(drawerTask, drawerChild) ? loadDrawerHistory : undefined}
+      onEditParent={drawerChild !== undefined && canEditDetails(drawerTask) ? () => {
+        setWriteError("");
+        setCalendarDrawer({ taskId: drawerTask.id, initialAction: "edit" });
+      } : undefined}
+      onComplete={() => complete(drawerTask, drawerChild)}
+      onDelete={async () => {
+        const deleted = await deleteTask(drawerTask, drawerChild);
+        if (deleted) closeCalendarTask();
+        return deleted;
+      }}
+      onRetry={attempt && !saving ? async () => {
+        const accepted = await send(attempt, attempt);
+        if (accepted && attempt.command.op === "delete") closeCalendarTask();
+        return accepted;
+      } : undefined}
+      onStartWorkflow={() => prepareTaskWorkflow(drawerTask)}
+      onOpenArchive={drawerCaseId ? () => { closeCalendarTask(); openWorkflow(drawerCaseId); } : undefined}
+      workflow={drawerCaseId ? {
+        id: drawerCaseId, cases: workflowCases, relatedCases: drawerRelatedCases,
+        initialStepTitle: drawerChild === undefined ? undefined : drawerTask.structure?.checklist[drawerChild]?.title,
+        client, scope, active, canManage: manager,
+        reloadToken: revision, onChanged: refreshWorkflows, onPendingChange: archivePending, onCompleteWork: completeArchivedWork,
+      } : undefined} />}
     {inlineWorkflow && inlineTask && (inlineCaseId
       ? <StaffWorkflowCaseDialog key={inlineCaseId} id={inlineCaseId} mode={inlineWorkflow.mode} cases={workflowCases}
         relatedCases={relatedCases} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}
@@ -746,11 +1031,7 @@ export function SharedStaffDuty({ client, scope, canManage, active, onPendingCha
         onOpenPast={caseId => setInlineWorkflow(current => current && { ...current, caseId, mode: "archive" })}
         onPrepare={() => {
           if (attempt) { void send(attempt, attempt); return; }
-          if (blocked || inlineTask.assigneeId !== userId) return;
-          void send({ title: inlineTask.title, command: {
-            op: "attach", dutyId: inlineTask.id, category: workflowCategoryForTitle(inlineTask.title),
-            year: Number((inlineTask.dueOn ?? today).slice(0, 4)),
-          } });
+          prepareTaskWorkflow(inlineTask);
         }} />)}
   </section>;
 }

@@ -127,6 +127,23 @@
 .shared-duty-form-title, .shared-duty-form-children, .shared-duty-form .shared-duty-actions, .shared-duty-form .shared-duty-share { grid-column: 1 / -1; }
 .shared-duty-form-basics { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .shared-duty-form-name { grid-column: 1 / -1; }
+.shared-duty-register-shapes {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.shared-duty-register-shapes button[aria-pressed="true"] {
+  color: var(--shared-duty-green);
+  border-color: var(--shared-duty-green);
+  background: var(--shared-duty-pale);
+  box-shadow: inset 0 0 0 1px var(--shared-duty-green);
+}
+.shared-duty-register-shapes [role="status"] {
+  flex-basis: 100%;
+  color: var(--shared-duty-muted);
+  font-size: .85rem;
+}
 .shared-duty-form-self { display: none; }
 .shared-duty-form :is(input:not([type=checkbox]),select,textarea) {
   box-sizing: border-box;
@@ -309,4 +326,50 @@
   .shared-duty-task { padding-inline: 8px; }
   .shared-duty-task-line { column-gap: 5px; }
   .shared-duty-assignee, .shared-duty-deadline { font-size: .8125rem; }
+}
+.shared-calendar-board-rail {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  padding: 10px;
+  border: 1px solid #cbded1;
+  border-radius: 9px;
+  background: #f9fbf9;
+}
+
+.shared-calendar-board-rail label {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.shared-calendar-board-rail select {
+  min-inline-size: 0;
+  width: 100%;
+  min-block-size: 38px;
+  padding-inline: 7px;
+  border: 1px solid #a6beb0;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.shared-calendar-board-rail p {
+  margin: 0;
+  color: #4f6962;
+  font-size: .8rem;
+  line-height: 1.45;
+}
+
+.shared-duty-calendar .shared-calendar-open-board {
+  min-inline-size: 0;
+  padding-inline: 7px;
+  border-color: #94b5a5;
+  background: #eaf2ec;
+  color: #204e40;
+  overflow-wrap: anywhere;
+  font-size: .875rem;
 }

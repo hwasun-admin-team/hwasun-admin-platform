@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsUUID } from "./operations-model";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import {
-  workflowCategoryLabels, workflowHintLimit, workflowRequirementLabels, workflowStepLimit,
+  parseWorkflowStepPlan, workflowCategoryLabels, workflowHintLimit, workflowRequirementLabels, workflowStepLimit,
   type WorkflowProcedureTemplate,
 } from "./staff-workflow-model";
 
@@ -32,11 +32,12 @@ function procedure(input: unknown): WorkflowProcedureTemplate {
   return {
     id, domainKey, section, category: member(category, workflowCategoryLabels), revision,
     steps: steps.map(value => {
-      const { key, title, requirement, hint } = record(value);
+      const row = record(value);
+      const { key, title, requirement, hint } = row;
       if (typeof key !== "string" || typeof title !== "string" ||
           hint != null && (typeof hint !== "string" || hint.length > workflowHintLimit)) return malformed();
       return { key, title, requirement: member(requirement, workflowRequirementLabels),
-        ...(typeof hint === "string" && hint.trim() ? { hint } : {}) };
+        ...(typeof hint === "string" && hint.trim() ? { hint } : {}), ...parseWorkflowStepPlan(row, malformed) };
     }),
   };
 }

@@ -6,32 +6,70 @@
   color: #244743;
 }
 .common-duty-board {
-  margin-top: 20px;
-  border: 1px solid #bed4cc;
-  border-radius: 12px;
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  width: min(calc(100% - 48px), 94rem);
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: #183b46;
+  background: #fff;
+  border: 1px solid #bdd2ca;
+  border-radius: 16px;
+  box-shadow: 0 24px 80px #112c383b;
 }
-.common-duty-board > summary {
-  display: list-item;
+.common-duty-board[open] {
+  display: flex;
+  flex-direction: column;
+}
+.common-duty-board::backdrop { background: rgb(15 35 42 / .5); }
+.common-duty-board-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 20px;
+  border-bottom: 1px solid #d5e2dc;
+}
+.common-duty-board-heading h2 { margin: 0; font-size: 1.15rem; }
+.common-duty-board-heading button {
+  min-width: 48px;
   min-height: 44px;
-  padding: 12px 16px;
-  cursor: pointer;
-  font-weight: 700;
+  padding: 4px 12px;
+  border: 1px solid #adc7bb;
+  border-radius: 8px;
   color: #174a42;
-  background: #edf5f0;
-  border-radius: 11px;
+  background: #fff;
+  cursor: pointer;
 }
-.common-duty-board[open] > summary {
-  margin-bottom: 12px;
-  border-bottom: 1px solid #bed4cc;
-  border-radius: 11px 11px 0 0;
-}
-.common-duty-board > summary:focus-visible {
+.common-duty-board-heading :focus-visible {
   outline: 2px solid #146858;
   outline-offset: 2px;
 }
-@media print {
-  .common-duty-notice,
-  .common-duty-shared,
-  .common-duty-board > summary { display: none !important; }
-  .common-duty-board { border: 0; margin: 0; }
+.common-duty-board .common-duty-notice { margin: 8px 16px 0; }
+.common-duty-board-body {
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
+@media (max-width: 640px) {
+  .common-duty-board { width: calc(100% - 12px); max-height: calc(100dvh - 12px); border-radius: 12px; }
+  .common-duty-board-heading { padding: 4px 12px; }
+  .common-duty-board-body { padding: 8px; }
+}
+@media print {
+  .common-duty-notice, .common-duty-shared, .common-duty-board-heading { display: none !important; }
+  .common-duty-board[open], .common-duty-board-body {
+    position: static; display: block; width: 100%; max-height: none;
+    margin: 0; padding: 0; overflow: visible; border: 0; box-shadow: none;
+  }
+  .common-duty-board::backdrop { background: transparent; }
+}
+.common-duty-board-controls { display: flex; align-items: center; gap: 6px; }
+.common-duty-board-status { margin: 8px 0; color: #344f50; }

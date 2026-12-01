@@ -95,6 +95,11 @@
   margin-block-end: 12px;
 }
 
+.workflow-recurring-filter {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
 .staff-workflow-workspace label {
   display: grid;
   gap: 4px;
@@ -207,7 +212,7 @@
 .workflow-comparison-card .workflow-files, .workflow-comparison-card .workflow-upload { width: 100%; }
 
 .workflow-panel { display: grid; gap: 10px; padding: 10px 12px; min-width: 0; }
-.workflow-panel-heading > span, .workflow-standard > summary span {
+.workflow-panel-heading > span, .workflow-panel-heading > .workflow-controls > span, .workflow-standard > summary span {
   color: var(--workflow-muted);
   font-size: .82rem;
   font-weight: 550;

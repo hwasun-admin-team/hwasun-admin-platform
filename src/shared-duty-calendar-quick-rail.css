@@ -1,0 +1,76 @@
+.shared-calendar-quick-search {
+  position: relative;
+}
+
+.shared-calendar-quick-search input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 5px 7px;
+  border: 1px solid #b9cec2;
+  border-radius: 6px;
+  background: white;
+  color: #214539;
+  font: inherit;
+  font-size: .8rem;
+}
+
+.shared-calendar-quick-search input:not(:placeholder-shown) { padding-inline-end: 32px; }
+.shared-calendar-quick-search input::-webkit-search-cancel-button { appearance: none; }
+
+.shared-duty-calendar .shared-calendar-quick-search button {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #365b4a;
+  font-size: 1.15rem;
+}
+
+.shared-calendar-quick-empty { display: grid; gap: 5px; }
+.shared-duty-calendar .shared-calendar-quick-empty button {
+  min-height: 32px;
+  padding: 4px 7px;
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+
+.shared-calendar-quick-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 28px;
+  align-items: stretch;
+  gap: 2px;
+}
+.shared-duty-calendar .shared-calendar-quick-row .shared-calendar-quick-item {
+  grid-template-columns: 8px minmax(0,1fr) 12px;
+  padding-inline: 4px 1px;
+  gap: 3px;
+}
+.shared-calendar-quick-row .shared-calendar-quick-shape { max-width: 8px; }
+.shared-calendar-quick-row .shared-calendar-quick-grip { padding-inline: 1px; }
+.shared-duty-calendar .shared-calendar-pin {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #52695d;
+}
+.shared-duty-calendar .shared-calendar-pin:is([aria-pressed="true"],:focus-visible,:hover) {
+  color: #145e4f;
+  background: #e3efe7;
+}
+.shared-calendar-quick-groups [data-calendar-pinned] { padding-block-end: 6px; border-bottom: 1px solid #bdd2c3; }
+@container shared-duties (max-width: 720px) {
+  .shared-calendar-quick-row { grid-template-columns: minmax(0,1fr) 44px; }
+  .shared-duty-calendar .shared-calendar-pin { min-height: 44px; }
+}
