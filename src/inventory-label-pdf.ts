@@ -744,6 +744,11 @@ async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdf
       const x = mm(left + (slot % columns) * cellWidth);
       const cellTop = mm(height - top - Math.floor(slot / columns) * cellHeight);
       drawBookFields(page, font, logo, label, x, cellTop);
+      if (preview) {
+        const badgeX = x + mm(38), badgeTop = cellTop - mm(2), badgeWidth = mm(12), badgeHeight = mm(5);
+        page.drawRectangle({ x: badgeX, y: badgeTop - badgeHeight, width: badgeWidth, height: badgeHeight, color: rgb(0.98, 0.91, 0.78) });
+        centeredCellText(page, font, "예시", badgeX, badgeTop, badgeWidth, badgeHeight, 8.4, rgb(0.35, 0.23, 0.09));
+      }
       const qr = await qrPage(pdf, label.payload, scanTestedLibraryQR(label.payload));
       page.drawPage(qr, { x: x + mm(2.5), y: cellTop - mm(40.8), width: mm(30), height: mm(30) });
     }

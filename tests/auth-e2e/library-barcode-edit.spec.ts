@@ -22,14 +22,15 @@ test("an existing book can rescan its barcode without discarding unsaved edits",
   await page.setViewportSize({ width: 390, height: 844 });
   const service = await libraryFixture(page);
   const isbn = "9780306406157", replacement = "BOOK-0042";
-  service.books[0].barcode = isbn;
+  Object.assign(service.books[0], { barcode: isbn, isbn });
   Object.assign(service.books[1], { barcode: replacement, verified: true });
   await page.route("**/rpc/portal_library_command_v1", async route => {
     const { p_command: edit } = route.request().postDataJSON();
     expect(edit).toMatchObject({ op: "edit", id: copyIds[0], revision: 1, barcode: replacement,
-      allowShared: true, isbn, author: "수정한 저자" });
+      allowShared: true, author: "수정한 저자" });
+    expect(edit).not.toHaveProperty("isbn");
     service.commands.push(edit);
-    Object.assign(service.books[0], { barcode: edit.barcode, isbn: edit.isbn, author: edit.author, revision: 2 });
+    Object.assign(service.books[0], { barcode: edit.barcode, author: edit.author, revision: 2 });
     await route.fulfill({ json: { id: copyIds[0] } });
   });
   await loginAccessActor(page, "operator");
@@ -119,4 +120,57 @@ test("an ISBN camera rescan updates the edition number and respects the camera s
   await detail.getByRole("button", { name: "변경 저장", exact: true }).click();
   await expect(detail).toBeHidden();
   expect(service.books[0]).toMatchObject({ barcode: second, isbn: second, storageLocation: "별관 자료실" });
+});
+
+test("a barcode photo fills the scanner after camera denial and waits for confirmation without a tone", async ({ page }) => {
+  await installInventoryVoiceProbe(page);
+  const service = await libraryFixture(page);
+  const savedBarcode = "SYNTHETIC-OLD-1", editionCode = "9780306406157";
+  const original = service.books[0];
+  Object.assign(original, { barcode: savedBarcode, isbn: null });
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async () => {
+      throw new DOMException("Synthetic camera denial", "NotAllowedError");
+    } });
+  });
+
+  await page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "도서 확인", exact: true });
+  await detail.getByRole("button", { name: "도서 정보 수정" }).click();
+  const scanner = detail.getByRole("region", { name: "실물 바코드 관리" });
+  await scanner.getByRole("button", { name: "바코드 다시 찍기", exact: true }).click();
+  await expect(scanner.getByRole("alert")).toContainText("카메라 사용을 허용해 주세요");
+  await expect(scanner.getByRole("alert")).toContainText("사진으로 스캔");
+  await expect(scanner.getByRole("switch", { name: "스캔 완료음", exact: true })).toHaveCount(0);
+
+  const reads = service.reads.slice();
+  const [picker] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    scanner.getByRole("button", { name: "사진으로 스캔", exact: true }).click(),
+  ]);
+  await picker.setFiles({ name: "synthetic-ean13.png", mimeType: "image/png",
+    buffer: Buffer.from(barcodeFrame(editionCode, "EAN13").split(",")[1], "base64") });
+  await expect(scanner.getByRole("textbox", { name: "새 실물 바코드", exact: true })).toHaveValue(editionCode);
+  await expect(scanner.getByText("사진에서 읽은 코드를 확인한 뒤 확인 버튼을 눌러 주세요.")).toBeVisible();
+  const save = detail.getByRole("button", { name: "변경 저장", exact: true });
+  await expect(save).toBeDisabled();
+  const isbnField = detail.getByRole("textbox", { name: "국제표준도서번호(ISBN)", exact: true });
+  await expect(isbnField).toHaveValue("");
+  expect(service.reads).toEqual(reads);
+  expect(service.commands).toHaveLength(0);
+  expect(await speechCuePitches(page)).toEqual([]);
+
+  await scanner.getByRole("button", { name: "새 실물 바코드 확인", exact: true }).click();
+  await expect(isbnField).toHaveValue(editionCode);
+  expect(service.reads.slice(reads.length)).toEqual(["barcode"]);
+  expect(service.commands).toHaveLength(0);
+  expect(original.barcode).toBe(savedBarcode);
+  expect(await speechCuePitches(page)).toEqual([]);
+
+  await save.click();
+  await expect(detail).toBeHidden();
+  expect(service.commands).toEqual([expect.objectContaining({ op: "edit", id: original.id, barcode: editionCode, isbn: editionCode })]);
+  expect(original).toMatchObject({ barcode: editionCode, isbn: editionCode });
 });

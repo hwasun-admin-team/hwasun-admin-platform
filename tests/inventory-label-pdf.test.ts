@@ -134,7 +134,14 @@ describe("physical inventory label PDFs", () => {
         for (const x of [57.5, 152.5]) expect(sheet.hasInk(x,y)).toBe(true);
       const text = joined(sheet.runs);
       expect(text).toContain("도서QR라벨양식미리보기");
-      expect(text).toContain("예시");
+      const sampleBadges = sheet.runs.filter(run => run.str.trim() === "예시");
+      expect(sampleBadges).toHaveLength(10);
+      for (const x of [10, 105])
+        for (const top of [13, 67, 121, 175, 229]) {
+          expect(sampleBadges.filter(({ transform }) =>
+            transform[4] > mm(x) && transform[4] < mm(x + 95) &&
+            transform[5] < mm(297 - top) && transform[5] > mm(297 - top - 9))).toHaveLength(1);
+        }
       expect(text).toContain("비가그친뒤의우체국");
       expect(text).toContain("도서번호0504");
       expect(text).toContain("지은이서다은출판사온기문고");
@@ -174,6 +181,7 @@ describe("physical inventory label PDFs", () => {
           expect(text.match(/스테디/gu)).toHaveLength(2);
         }
         expect(text).toContain("분류미지정");
+        expect(text).not.toContain("예시");
         for (const [index, code] of sheet.codes.entries()) {
           const scanned = sheet.readCode(code, 30, true);
           expect(scanned).toBe(group[index].payload);

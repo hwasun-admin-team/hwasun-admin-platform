@@ -20,7 +20,8 @@ test("reviews both books before swapping their numbers and retries the same edit
   await goTo(page, "도서관리");
   await page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "도서 확인" });
-  await expect(dialog.getByText("복본 등록 및 실물 상태")).toHaveCount(0);
+  await expect(dialog.getByText("복본 등록 및 실물 상태")).toBeVisible();
+  await expect(dialog.getByRole("spinbutton", { name: "복본 수량" })).toBeHidden();
   await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
   const numberField = dialog.getByLabel("도서 번호", { exact: true });
   const save = dialog.getByRole("button", { name: "변경 저장" });
