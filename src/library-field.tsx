@@ -1,5 +1,6 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { InventoryQrCamera, type InventoryQrCameraStatus } from "./inventory-qr-camera";
+import { BrowserAudioCue } from "./browser-audio-cue";
+import { InventoryQrCamera, readLibraryBarcodePhoto, type InventoryQrCameraStatus } from "./inventory-qr-camera";
 import { opsUUID } from "./operations-model";
 import "./library-field.css";
 
@@ -32,7 +33,7 @@ export function parseLibraryQR(raw: string, projectId: string): string {
   return parts[5];
 }
 
-type LabelBook = { id: string; title: string; serial: number; verified: boolean; author?: string; publisher?: string; classificationCode?: number | null };
+type LabelBook = { id: string; title: string; serial: number; bookNumber?: string; verified: boolean; author?: string; publisher?: string; classificationCode?: number | null };
 export async function downloadLibraryLabels(projectId: string, books: readonly LabelBook[], signal?: AbortSignal): Promise<void> {
   if (books.some(book => !book.verified)) throw new Error("실물을 확인한 책을 선택하세요.");
   return printBookLabels(projectId, books, signal);
@@ -44,11 +45,24 @@ export function downloadLibraryInspectionLabel(projectId: string, book: LabelBoo
 
 async function printBookLabels(projectId: string, books: readonly LabelBook[], signal?: AbortSignal): Promise<void> {
   const { downloadLibraryLabelSheets } = await import("./inventory-label-pdf");
-  await downloadLibraryLabelSheets(books.map(({ id, serial, title, author, publisher, classificationCode }) =>
-    ({ serial, title, author, publisher, classificationCode, payload: encodeLibraryQR(projectId, id) })), { signal });
+  await downloadLibraryLabelSheets(books.map(({ id, serial, bookNumber, title, author, publisher, classificationCode }) =>
+    ({ serial, bookNumber, title, author, publisher, classificationCode, payload: encodeLibraryQR(projectId, id) })), { signal });
 }
 
 export type LibraryScannerHandle = { restartForRescan(discardedCode: string): void };
+
+const cameraFeedbackKey = "hwasun.library.camera-feedback.v1";
+// The last successful scan may close its scanner or complete a shelf walk.
+// Share the cue for the page so that closing the scanner cannot cut it off.
+const cameraCue = new BrowserAudioCue();
+let cameraSoundFallback = true;
+
+function readCameraSound(): boolean {
+  try {
+    const saved = window.localStorage.getItem(cameraFeedbackKey);
+    return saved === null ? cameraSoundFallback : saved !== "off";
+  } catch { return cameraSoundFallback; }
+}
 
 type ScannerProps = {
   label?: string;
@@ -59,7 +73,8 @@ type ScannerProps = {
   targetKey?: string;
   controllerRef?: Ref<LibraryScannerHandle>;
   onRepeatedCameraCode?: (value: string) => void;
-  onScan: (value: string) => void | Promise<void>;
+  // A camera success cue requires explicit acceptance from the consumer.
+  onScan: (value: string) => void | boolean | Promise<void | boolean>;
 };
 
 export function LibraryScanner({
@@ -68,12 +83,16 @@ export function LibraryScanner({
 }: ScannerProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoTarget = useRef(targetKey);
   const video = useRef<HTMLVideoElement>(null);
   const camera = useRef<InventoryQrCamera | null>(null);
   const mounted = useRef(false);
   const pending = useRef(false);
   const latest = useRef({ onScan, onRepeatedCameraCode, disabled, paused, targetKey });
   useLayoutEffect(() => { latest.current = { onScan, onRepeatedCameraCode, disabled, paused, targetKey }; });
+  const [soundEnabled, setSoundEnabled] = useState(readCameraSound);
+  const sound = useRef(soundEnabled);
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -122,7 +141,16 @@ export function LibraryScanner({
   }, []);
   useEffect(() => { if (disabled) camera.current?.stop(); }, [disabled]);
 
-  async function accept(input: string) {
+  function setCameraSound(enabled: boolean) {
+    cameraSoundFallback = enabled;
+    sound.current = enabled;
+    setSoundEnabled(enabled);
+    try { window.localStorage.setItem(cameraFeedbackKey, enabled ? "on" : "off"); }
+    catch { /* A setting is still available for this scanner session. */ }
+    if (enabled) cameraCue.arm();
+  }
+
+  async function accept(input: string, source: "camera" | "input" = "input") {
     const value = input.trim();
     if (!value || pending.current || latest.current.disabled || latest.current.paused || !mounted.current) return;
     pending.current = true;
@@ -132,7 +160,8 @@ export function LibraryScanner({
     }
     setBusy(true); setError("");
     try {
-      await latest.current.onScan(value);
+      const accepted = await latest.current.onScan(value);
+      if (source === "camera" && accepted === true && sound.current) cameraCue.play("scan-complete");
       if (mounted.current) setRaw("");
     } catch (reason) {
       if (mounted.current) setError(reason instanceof Error ? reason.message : "코드를 확인하고 다시 스캔하세요.");
@@ -144,8 +173,12 @@ export function LibraryScanner({
   async function start(discardedCode?: string) {
     if (!camera.current || !video.current || latest.current.disabled || (latest.current.paused && discardedCode === undefined) || pending.current) return;
     setError("");
+    const preferred = readCameraSound();
+    sound.current = preferred;
+    setSoundEnabled(preferred);
+    if (preferred) cameraCue.arm();
     try {
-      await camera.current.start(video.current, accept, next => { if (mounted.current) setStatus(next); }, {
+      await camera.current.start(video.current, value => accept(value, "camera"), next => { if (mounted.current) setStatus(next); }, {
         continuous, productCodes: true, highDetail: true, discardedCode,
         onRepeatedCode: continuous && latest.current.onRepeatedCameraCode
           ? value => latest.current.onRepeatedCameraCode?.(value) : undefined,
@@ -171,7 +204,34 @@ export function LibraryScanner({
   return <div className="lib-field-scanner">
     <div className="lib-field-scanner-tools"><label htmlFor={inputId}>{label}</label>
       <button type="button" disabled={disabled || (!running && blocked)} onClick={() => running ? camera.current?.stop() : void start()}>
-        {running ? "카메라 끄기" : cameraLabel}</button></div>
+        {running ? "카메라 끄기" : cameraLabel}</button>
+      {!running && <button type="button" disabled={blocked} onClick={() => {
+        photoTarget.current = latest.current.targetKey;
+        photoInput.current?.click();
+      }}>사진으로 스캔</button>}
+    </div>
+    <input hidden ref={photoInput} type="file" accept="image/*" capture="environment" onChange={async event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (!file || blocked || pending.current || photoTarget.current !== latest.current.targetKey) return;
+      const target = photoTarget.current;
+      pending.current = true;
+      setBusy(true); setError(""); setRaw("");
+      setStatus({ phase: "idle", message: "" });
+      try {
+        const code = await readLibraryBarcodePhoto(file);
+        if (mounted.current && target === latest.current.targetKey && !latest.current.disabled && !latest.current.paused) setRaw(code);
+      } catch {
+        if (mounted.current && target === latest.current.targetKey) setError("사진을 판독하지 못했습니다. 바코드 전체를 가운데 놓고 초점을 맞춰 다시 찍어 주세요.");
+      } finally {
+        pending.current = false;
+        if (mounted.current) setBusy(false);
+      }
+    }} />
+    {running && <button type="button" className="lib-field-scan-sound" role="switch" aria-label="스캔 완료음"
+      aria-checked={soundEnabled} onClick={() => setCameraSound(!sound.current)}>
+      스캔 완료음 <strong aria-hidden="true">{soundEnabled ? "켜짐" : "꺼짐"}</strong>
+    </button>}
     <div className="lib-field-video" hidden={!running}>
       <video ref={video} muted playsInline aria-label={`${label} 스캔 화면`} /><span aria-hidden="true" />
     </div>

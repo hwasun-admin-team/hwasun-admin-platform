@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 type VoiceEvent = "start" | "result" | "error" | "end";
 type ProbeState = { starts: number; tones: number; aborts: number; languages: string[] };
-type SpeechProbe = ProbeState & { fire(index: number, event: VoiceEvent, value: string): void };
+type SpeechProbe = ProbeState & { pitches: number[][]; fire(index: number, event: VoiceEvent, value: string): void };
 
 declare global {
   interface Window { inventoryVoiceProbe: SpeechProbe }
@@ -15,7 +15,7 @@ export async function installInventoryVoiceProbe(page: Page) {
     type Callback = ((event: unknown) => void) | null;
     const sessions: { start: Callback; result: Callback; error: Callback; end: Callback }[] = [];
     const probe: SpeechProbe = {
-      starts: 0, tones: 0, aborts: 0, languages: [],
+      starts: 0, tones: 0, aborts: 0, languages: [], pitches: [],
       fire(index, event, value) {
         // Deliberately deliver even callbacks queued before abort.
         const callback = sessions[index][event];
@@ -39,9 +39,18 @@ export async function installInventoryVoiceProbe(page: Page) {
       abort() { probe.aborts++; this.onend?.({}); }
     }
     Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: SyntheticKoreanRecognition });
+    const pitches = new WeakMap<AudioParam, number[]>();
+    const schedule = AudioParam.prototype.setValueAtTime;
+    AudioParam.prototype.setValueAtTime = function (value, time) {
+      const values = pitches.get(this) ?? [];
+      values.push(value);
+      pitches.set(this, values);
+      return schedule.call(this, value, time);
+    };
     const play = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (when?: number) {
       probe.tones++;
+      probe.pitches.push(pitches.get(this.frequency) ?? []);
       return play.call(this, when);
     };
     window.inventoryVoiceProbe = probe;
@@ -53,6 +62,10 @@ export function speechStats(page: Page): Promise<ProbeState> {
     const { starts, tones, aborts, languages } = window.inventoryVoiceProbe;
     return { starts, tones, aborts, languages };
   });
+}
+
+export function speechCuePitches(page: Page): Promise<number[][]> {
+  return page.evaluate(() => window.inventoryVoiceProbe.pitches);
 }
 
 export function speechEvent(page: Page, index: number, event: VoiceEvent, value = "") {

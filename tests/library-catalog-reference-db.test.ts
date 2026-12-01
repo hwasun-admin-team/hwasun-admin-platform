@@ -48,7 +48,8 @@ beforeAll(async () => {
     "library_catalog_reference", "library_catalog_qr_inspection", "library_loan_book_selection", "library_book_classification",
     "library_edit_barcode",
     "library_copy_workflow", "library_shelf_audit", "library_copy_number_review", "library_circulation_lookup",
-    "library_copy_recheck", "library_shelf_audit_continuity", "library_rental_terms",
+    "library_copy_recheck", "library_shelf_audit_continuity", "library_rental_terms", "library_copy_display_numbers",
+    "library_copy_number_followup", "library_imported_book_archive",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -90,6 +91,66 @@ async function asActor<T>(id: string, query: string, args: unknown[]) {
     return (await tx.query<{ result: T }>(query, args)).rows[0].result;
   });
 }
+
+it("archives an imported book only with write and delete permission after return", async () => {
+  const project = randomUUID(), original = randomUUID(), sibling = randomUUID(), learner = randomUUID(), loan = randomUUID();
+  const manager = randomUUID(), writer = randomUUID(), reader = randomUUID();
+  await db.transaction(async tx => {
+    await tx.query("insert into public.portal_projects(id,name) values ($1,'Synthetic archive institution')", [project]);
+    await tx.query(`insert into auth.users(id,email,email_confirmed_at) values
+      ($1,'archive-manager@fixture.invalid',now()),($2,'archive-writer@fixture.invalid',now()),
+      ($3,'archive-reader@fixture.invalid',now())`, [manager,writer,reader]);
+    await tx.query(`insert into public.portal_access_institutions(project_id,code,label,enabled,revision,updated_by)
+      values ($1,'ARCHIVE-TEST','Synthetic archive institution',true,1,$2)`, [project,manager]);
+    await tx.query(`insert into public.portal_access_accounts
+        (project_id,user_id,name,kind,status,permissions,revision,updated_by)
+      select $1,actor,'Synthetic archive staff','staff','active',
+        jsonb_set(portal_private.access_none(),'{inventory}',
+          jsonb_build_object('read',true,'write',can_write,'delete',can_delete)),1,$2
+      from (values ($2::uuid,true,true),($3::uuid,true,false),($4::uuid,false,true)) p(actor,can_write,can_delete)`,
+    [project,manager,writer,reader]);
+    await tx.query(`insert into public.portal_operations_records(project_id,entity,id,data,revision,updated_by)
+      values ($1,'learner',$2,'{"name":"Synthetic borrower","status":"active"}',1,$3)`, [project,learner,manager]);
+    await tx.query(`insert into portal_private.library_books
+        (project_id,id,serial,title,barcode,verified_at,copy_base_serial,copy_index)
+      values ($1,$2,493,'Synthetic imported book','SYNTHETIC-CODE',now(),null,null),
+             ($1,$3,494,'Synthetic sibling book','SYNTHETIC-CODE',now(),493,1)`, [project,original,sibling]);
+    await tx.query("insert into portal_private.library_loans(project_id,id,book_id,borrower_id) values ($1,$2,$3,$4)",
+      [project,loan,original,learner]);
+  });
+
+  const read = (query: object) => asActor(manager,
+    "select public.portal_library_read_v1($1,$2,$3) result", [project,manager,JSON.stringify(query)]);
+  const detail = () => read({kind:"book",id:original});
+  const command = (input: object, actor = manager, request = randomUUID(), scope = project) => asActor(actor,
+    "select public.portal_library_command_v1($1,$2,$3,$4) result", [scope,actor,request,JSON.stringify(input)]);
+  const archive = {op:"delete",id:original,revision:1};
+  await expect(command(archive,writer)).rejects.toMatchObject({code:"42501",message:"library_delete_permission_required"});
+  await expect(command(archive,reader)).rejects.toMatchObject({code:"42501"});
+  await expect(command(archive,manager,randomUUID(),unrelated)).rejects.toMatchObject({code:"42501"});
+  await expect(command(archive)).rejects.toMatchObject({code:"23514",message:"library_book_on_loan"});
+  expect(await detail()).toMatchObject({book:{id:original,revision:1,manuallyAdded:false,loaned:true}});
+
+  await command({op:"return",id:original,revision:1});
+  const history = () => db.query("select id,book_id,returned_at from portal_private.library_loans where project_id=$1 and id=$2",
+    [project,loan]);
+  const returned = (await history()).rows;
+  expect(returned).toEqual([{id:loan,book_id:original,returned_at:expect.any(Date)}]);
+  await expect(command(archive)).rejects.toMatchObject({code:"40001",message:"library_revision_conflict"});
+  const request = randomUUID(), current = {...archive,revision:2};
+  expect(await command(current,manager,request)).toEqual({id:original});
+  expect(await command(current,manager,request)).toEqual({id:original});
+  await expect(detail()).rejects.toMatchObject({code:"22023",message:"library_book_unavailable"});
+  await expect(read({kind:"serial",serial:493})).rejects.toMatchObject({code:"22023",message:"library_book_unavailable"});
+  expect(await read({kind:"number",bookNumber:"493-1"})).toMatchObject({book:{id:sibling,verified:true,loaned:false}});
+
+  expect((await db.query(`select id,serial,barcode,revision,deleted_at
+    from portal_private.library_books where project_id=$1 and id=$2`, [project,original])).rows)
+    .toEqual([{id:original,serial:493,barcode:"SYNTHETIC-CODE",revision:3,deleted_at:expect.any(Date)}]);
+  expect((await history()).rows).toEqual(returned);
+  expect((await db.query("select operation,book_id from portal_private.library_requests where project_id=$1 and request_id=$2",
+    [project,request])).rows).toEqual([{operation:"delete",book_id:original}]);
+});
 
 it("review-number batch reads only requested live copies once with no circulation detail", async () => {
   const actor = randomUUID();
@@ -160,6 +221,70 @@ it("retains the second tester's practice inventory and allows a practice copy to
   expect((await reference<{ total: number }>({ kind: "list", search: "PRACTICE-ONLY" })).total).toBe(0);
 });
 
+it("repairs only the three matched historical copy numbers and skips incomplete evidence", async () => {
+  const migration = readdirSync("supabase/migrations").find(name => name.endsWith("_library_copy_number_followup.sql"));
+  if (!migration) throw new Error("Missing library copy numbering follow-up migration");
+  const followup = readFileSync("supabase/migrations/" + migration, "utf8");
+  const correction = followup.match(/do \$known_copy_repair\$[\s\S]+?\$known_copy_repair\$;/)?.[0];
+  const referenceSort = followup.match(/do \$reference_sort\$[\s\S]+?\$reference_sort\$;/)?.[0];
+  if (!correction || !referenceSort) throw new Error("Missing library copy numbering follow-up blocks");
+  const project = randomUUID(), edition = randomUUID(), snapshot = randomUUID();
+  const copies = Array.from({ length: 4 }, () => randomUUID());
+  await db.transaction(async tx => {
+    await tx.query("insert into public.portal_projects(id,name) values ($1,'Synthetic copy numbering repair')", [project]);
+    await tx.query(`insert into portal_private.library_books(project_id,id,serial,title,isbn)
+      values ($1,$2,139,'Synthetic edition','9788930232296')
+      `, [project, edition]);
+    await tx.query(`insert into portal_private.library_books(project_id,id,serial,title,isbn)
+      select $1,id,(508+seq)::integer,'Synthetic edition','9788930232296'
+        from unnest($2::uuid[]) with ordinality c(id,seq)`, [project, copies]);
+    await tx.query("insert into portal_private.library_shelf_audits(project_id,id,started_by) values ($1,$2,$3)",
+      [project, snapshot, owner]);
+    await tx.query(`insert into portal_private.library_shelf_audit_copies(project_id,audit_id,book_id,serial,title,expected_location,loaned)
+      values ($1,$2,$3,509,'Synthetic edition','',false)`, [project, snapshot, copies[0]]);
+
+    const record = (id: string, command: object) => tx.query(`insert into portal_private.library_requests
+      (project_id,actor_id,request_id,operation,command_hash,book_id)
+      values ($1,$2,gen_random_uuid(),'create',sha256(convert_to($3::jsonb::text,'UTF8')),$4)`,
+    [project, owner, JSON.stringify(command), id]);
+    const pair = { op: "copy", id: edition, revision: 2, count: 2 };
+    await record(copies[0], pair);
+    await record(copies[3], { op: "create", title: "Synthetic edition", barcode: "unrelated" });
+    const bookNumbers = () => tx.query(`select serial,"bookNumber" as number from portal_private.library_catalog
+      where project_id=$1 order by serial`, [project]);
+    const identities = () => tx.query(`select to_jsonb(b)-'copy_base_serial'-'copy_index' as record
+      from portal_private.library_books b where b.project_id=$1 order by b.serial`, [project]);
+    const before = (await identities()).rows;
+    await tx.exec(correction);
+    expect((await bookNumbers()).rows).toEqual([139,509,510,511,512].map(serial => ({ serial, number:null })));
+
+    await record(copies[1], pair);
+    await record(copies[2], { op: "copy", id: edition, revision: 3, count: 1 });
+    await tx.query("update portal_private.library_books set deleted_at=now() where project_id=$1 and serial in (509,510,511)", [project]);
+    await tx.exec(correction);
+    expect((await tx.query<{ untouched: number }>("select count(*)::integer untouched from portal_private.library_books " +
+      "where project_id=$1 and serial in (509,510,511) and deleted_at is not null and copy_base_serial is null and copy_index is null",
+    [project])).rows).toEqual([{ untouched: 3 }]);
+    await tx.query("update portal_private.library_books set deleted_at=null where project_id=$1 and serial in (509,510,511)", [project]);
+    await tx.exec(correction);
+    expect((await bookNumbers()).rows).toEqual([
+      {serial:139,number:null}, {serial:509,number:"139-1"}, {serial:510,number:"139-2"},
+      {serial:511,number:"139-3"}, {serial:512,number:null},
+    ]);
+    expect((await identities()).rows).toEqual(before);
+    expect((await tx.query(`select book_id,serial,book_number from portal_private.library_shelf_audit_copies
+      where project_id=$1 and audit_id=$2`, [project, snapshot])).rows)
+      .toEqual([{book_id:copies[0],serial:509,book_number:null}]);
+
+    const referenceDefinition = () => tx.query("select pg_get_functiondef('portal_private.library_reference(uuid,uuid,jsonb)'::regprocedure)");
+    const sorted = (await referenceDefinition()).rows;
+    await tx.exec("set local role portal_library_reference_reader");
+    await tx.exec(referenceSort);
+    await tx.exec("reset role");
+    expect((await referenceDefinition()).rows).toEqual(sorted);
+  });
+});
+
 it("confirms only a granted shelf's scanned copy, retains its first audit and publishes its new status", async () => {
   const { rows: [copy] } = await db.query<{ id: string; title: string }>(
     "select id,title from portal_private.library_books where project_id=$1 and serial=3", [source]);
@@ -172,6 +297,8 @@ it("confirms only a granted shelf's scanned copy, retains its first audit and pu
   expect(await discovery(peer)).toEqual({ enabled:false, canInspect:false, inspectionProjectId:null });
   await expect(inspect(raw)).rejects.toMatchObject({code:"42501"});
   await db.query("update portal_private.library_catalog_reference_grants set can_inspect=true where user_id=$1", [tester]);
+  await db.query(`update portal_private.library_books set copy_base_serial=1,copy_index=1
+    where project_id=$1 and id=$2`, [source,copy.id]);
   try {
     expect(await discovery(tester)).toEqual({ enabled:true, canInspect:true, inspectionProjectId:source });
     for (const scan of [qr(unrelated,copy.id),qr(source,"wrong-id"),"9780000000002",qr(source,copy.id)+":extra"]) {
@@ -185,19 +312,26 @@ it("confirms only a granted shelf's scanned copy, retains its first audit and pu
     for (const [actor, expected, project] of [[peer,peer,sandbox],[tester,peer,sandbox],[tester,tester,source]] as const) {
       await expect(inspect(raw,actor,expected,project)).rejects.toMatchObject({code:"42501"});
     }
-    expect(await inspect(raw)).toEqual({id:copy.id,title:copy.title,serial:3,alreadyVerified:false});
-    expect(await inspect(raw)).toEqual({id:copy.id,title:copy.title,serial:3,alreadyVerified:true});
-    expect(await reference({kind:"book",id:copy.id})).toMatchObject({book:{id:copy.id,verified:true,barcode:null,revision:2}});
+    expect(await inspect(raw)).toEqual({id:copy.id,title:copy.title,serial:3,bookNumber:"1-1",alreadyVerified:false});
+    expect(await inspect(raw)).toEqual({id:copy.id,title:copy.title,serial:3,bookNumber:"1-1",alreadyVerified:true});
+    const found = await reference<{ total: number; books: object[] }>({kind:"list",search:"1-1"});
+    expect(found).toMatchObject({ total:1, books:[{id:copy.id,serial:3,bookNumber:"1-1",verified:true}] });
+    expect(await reference({kind:"list",limit:3,sort:"serial"})).toMatchObject({books:[
+      { serial:1 }, { serial:3, bookNumber:"1-1" }, { serial:2 },
+    ]});
+    expect(await reference({kind:"book",id:copy.id})).toMatchObject({book:{id:copy.id,bookNumber:"1-1",verified:true,barcode:null,revision:2}});
     const audit = await db.query("select actor_id,operation from portal_private.library_requests where project_id=$1 and book_id=$2",[source,copy.id]);
     expect(audit.rows).toEqual([{actor_id:tester,operation:"verify"}]);
     const results = await reference<{books: {id: string}[]}>({kind:"list",status:"unverified",search:"Synthetic title 3"});
     expect(results.books.map(book=>book.id)).not.toContain(copy.id);
     const { rows:[existing] } = await db.query<{ id: string }>(
       "select id from portal_private.library_books where project_id=$1 and serial=1", [source]);
-    expect(await inspect(qr(source,existing.id))).toMatchObject({alreadyVerified:true});
+    expect(await inspect(qr(source,existing.id))).toEqual({id:existing.id,title:"Synthetic title 1",serial:1,alreadyVerified:true});
     expect(await reference({kind:"book",id:existing.id})).toMatchObject({book:{verified:true,barcode:"CODE-SHARED",revision:1,loaned:true}});
   } finally {
     await db.query("update portal_private.library_catalog_reference_grants set can_inspect=false where user_id=$1", [tester]);
+    await db.query(`update portal_private.library_books set copy_base_serial=null,copy_index=null
+      where project_id=$1 and id=$2`, [source,copy.id]);
   }
   await expect(inspect(raw)).rejects.toMatchObject({code:"42501"});
 });
@@ -275,7 +409,10 @@ it("keeps physical copies separate across ISBN reuse, serial circulation and aud
     events: { action: string; actorId: string; when: string; reason: string; priorReturnedAt: string | null }[] };
   const detail = (id: string, actor = staff) => read<Detail>({kind:"book",id},actor);
   const title = "Test edition with three physical copies", edition = "9780140328721", code = "TEST-PHYSICAL-123";
-  const { id: base } = await command({op:"create",title,barcode:code,allowShared:false,isbn:edition,storageLocation:"A-01"});
+  const create = {op:"create",title,barcode:code,allowShared:false,isbn:edition,storageLocation:"A-01",
+    author:" Synthetic author ",publisher:"Synthetic publisher"};
+  await expect(command({ ...create, author: "x".repeat(201) })).rejects.toMatchObject({ code:"22023" });
+  const { id: base } = await command(create);
   const baseBook = (await detail(base)).book;
   const copyRequest = randomUUID(), copyCommand = {op:"copy",id:base,revision:baseBook.revision,count:2};
   const { id: first } = await command(copyCommand,copyRequest);
@@ -283,16 +420,22 @@ it("keeps physical copies separate across ISBN reuse, serial circulation and aud
   const isbnResults = await catalog({search:"978-0-14-032872-1"});
   expect(isbnResults.books).toHaveLength(3);
   expect(isbnResults.books).toMatchObject([
-    {id:base, title, serial:baseBook.serial, isbn:edition, verified:true, storageLocation:"A-01"},
-    {id:first,title, serial:baseBook.serial+1, isbn:edition, verified:false, storageLocation:""},
-    {title,serial:baseBook.serial+2,isbn:edition,verified:false,storageLocation:""},
+    {id:base, title, serial:baseBook.serial, bookNumber:null, isbn:edition, verified:true, storageLocation:"A-01",
+      author:"Synthetic author",publisher:"Synthetic publisher"},
+    {id:first,title, serial:baseBook.serial+1, bookNumber:`${baseBook.serial}-1`, isbn:edition, verified:false, storageLocation:"",
+      author:"Synthetic author",publisher:"Synthetic publisher"},
+    {title,serial:baseBook.serial+2,bookNumber:`${baseBook.serial}-2`,isbn:edition,verified:false,storageLocation:""},
   ]);
   expect((await catalog({status:"location-needed",search:title})).books).toHaveLength(2);
+  expect((await read<Detail>({kind:"serial",serial:baseBook.serial})).book.id).toBe(base);
   expect((await read<Detail>({kind:"serial",serial:baseBook.serial+1})).book.id).toBe(first);
+  expect((await read<Detail>({kind:"number",bookNumber:`${baseBook.serial}-1`})).book.id).toBe(first);
+  expect((await catalog({search:String(baseBook.serial)})).books.map(book => book.id)).toEqual(isbnResults.books.map(book => book.id));
+  expect((await catalog({search:`${baseBook.serial}-2`})).books).toMatchObject([{id:isbnResults.books[2].id}]);
   await command({op:"verify",id:first,revision:1,barcode:code,allowShared:true});
 
-  const selected = await read<{books: { id: string; serial: number }[]}>({kind:"labels",ids:[first]});
-  expect(selected.books).toMatchObject([{id:first,title,serial:baseBook.serial+1}]);
+  const selected = await read<{books: { id: string; serial: number; bookNumber: string }[]}>({kind:"labels",ids:[first]});
+  expect(selected.books).toMatchObject([{id:first,title,serial:baseBook.serial+1,bookNumber:`${baseBook.serial}-1`}]);
   expect(await read({kind:"labels",ids:[first]})).toEqual(selected);
   expect((await catalog({search:title})).books).toHaveLength(3);
   const { encodeLibraryQR, parseLibraryQR } = await import("../src/library-field");
@@ -301,7 +444,7 @@ it("keeps physical copies separate across ISBN reuse, serial circulation and aud
   const { BrowserQRCodeReader } = await import("@zxing/browser");
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const file = await generateLibraryLabelSheets(selected.books.map(row => ({
-    title, serial:row.serial, payload:encodeLibraryQR(source,row.id),
+    title, serial:row.serial, bookNumber:row.bookNumber, payload:encodeLibraryQR(source,row.id),
   })), {
     fontBytes:new Uint8Array(readFileSync("src/assets/inventory/NotoSansKR-Regular.ttf")),
     institutionLogoBytes:new Uint8Array(readFileSync("src/assets/institution-logo.png")),
@@ -357,6 +500,15 @@ it("keeps physical copies separate across ISBN reuse, serial circulation and aud
   await command({op:"condition",id:first,revision:6,condition:"damaged",reason:"Torn pages"});
   await expect(command({...loan,revision:7})).rejects.toMatchObject({code:"23514",message:"library_condition_blocks_loan"});
   expect((await detail(first)).events[0]).toMatchObject({action:"condition",actorId:staff,reason:"Torn pages"});
+  const { id: separate } = await command({...create,barcode:"UNRELATED-COPY-EDITION"});
+  const { id: third } = await command({op:"copy",id:first,revision:7,count:1});
+  expect((await catalog({search:title})).books.map(book => book.id))
+    .toEqual([base,first,isbnResults.books[2].id,third,separate]);
+  expect((await read<Detail>({kind:"number",bookNumber:`${baseBook.serial}-3`})).book.id).toBe(third);
+  await db.query("update portal_private.library_books set deleted_at=now() where project_id=$1 and id=$2",[source,third]);
+  const { id: fourth } = await command({op:"copy",id:base,revision:baseBook.revision,count:1});
+  expect((await read<Detail>({kind:"number",bookNumber:`${baseBook.serial}-4`})).book.id).toBe(fourth);
+  await expect(read({kind:"number",bookNumber:`${baseBook.serial}-3`})).rejects.toMatchObject({message:"library_book_unavailable"});
   await db.query("update public.portal_access_accounts set status='revoked' where project_id=$1 and user_id=$2",[source,staff]);
   await expect(detail(first)).rejects.toMatchObject({ code:"42501" });
   const { rows: [saved] } = await db.query<{ count: number }>("select count(*)::integer count from portal_private.library_copy_events where project_id=$1 and book_id=$2",
@@ -715,10 +867,11 @@ it("continues a shelf audit across staff, preserving its observations and requir
       [project, manager]);
     await tx.query(`insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by)
       values ($1,$2,true,$2)`, [project, manager]);
-    await tx.query(`insert into portal_private.library_books(project_id,id,serial,title,storage_location,note,barcode,verified_at)
-      values ($1,$2,1,'Snapshot title','Shelf A','Original catalog note',null,null),
-             ($1,$3,2,'Same ISBN, another copy','Shelf A','','SHARED-SHELF-ISBN',now()),
-             ($1,$4,3,'Unvisited copy','Shelf B','',null,null)`, [project, copy, otherCopy, unseen]);
+    await tx.query(`insert into portal_private.library_books
+        (project_id,id,serial,title,storage_location,note,barcode,verified_at,copy_base_serial,copy_index)
+      values ($1,$2,1,'Snapshot title','Shelf A','Original catalog note',null,null,null,null),
+             ($1,$3,2,'Same ISBN, another copy','Shelf A','','SHARED-SHELF-ISBN',now(),1,1),
+             ($1,$4,3,'Unvisited copy','Shelf B','',null,null,null,null)`, [project, copy, otherCopy, unseen]);
   });
 
   const call = (actor: string, action: string, book: string | null = null, location: string | null = null, payload: object = {}) =>
@@ -733,6 +886,7 @@ it("continues a shelf audit across staff, preserving its observations and requir
   expect(started).toMatchObject({ id: audit, startedByName: "First inspector", canApprove: false, closedAt: null,
     pausedAt: null, submittedAt: null, approvedAt: null, copies: expect.arrayContaining([
       expect.objectContaining({ id: copy, title: "Snapshot title", expected: "Shelf A", status: "unverified" }),
+      expect.objectContaining({ id: otherCopy, serial: 2, bookNumber: "1-1" }),
     ]) });
   expect(await call(first, "start")).toEqual(started);
   await expect(legacy("finish")).rejects.toThrow();
@@ -782,7 +936,11 @@ it("continues a shelf audit across staff, preserving its observations and requir
     revision: 3, condition: "damaged", reason: "Synthetic binding damage" } };
   expect(await call(second, "edit", copy, null, condition)).toMatchObject({ id: copy, note: edit.note, noteByName: "Second inspector" });
   expect(await live(copy)).toMatchObject({ copy_condition: "damaged", revision: 4, note: cmd.note });
-  expect(await call(second, "scan", otherCopy, "Shelf B")).toMatchObject({ id: otherCopy, status: "mismatch", observedByName: "Second inspector" });
+  expect(await call(second, "scan", otherCopy, "Shelf B")).toMatchObject({
+    id: otherCopy, bookNumber: "1-1", status: "mismatch", observedByName: "Second inspector",
+  });
+  expect(await asActor(second, "select public.portal_library_shelf_audit_v2($1,$2,'catalog') result", [project,second]))
+    .toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ serial: 2, bookNumber: "1-1" })]) });
   const submitted = await call(second, "submit");
   expect(submitted).toMatchObject({ submittedAt: expect.any(String), submittedByName: "Second inspector", closedAt: null,
     inspectorNames: expect.arrayContaining(["First inspector", "Second inspector"]), copies: expect.arrayContaining([

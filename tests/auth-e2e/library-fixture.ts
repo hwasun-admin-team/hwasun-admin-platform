@@ -26,12 +26,13 @@ function catalogPage(books: LibraryBook[], q: CatalogQuery): LibraryList {
     recheck: books.filter(b => b.recheckReason).length,
   };
   const results = books.filter(b =>
-    [b.title, String(b.serial), b.author, b.publisher, b.barcode ?? ""].some(t => t.includes(q.search)) &&
+    [b.title, String(b.serial), b.bookNumber ?? "", b.author, b.publisher, b.isbn ?? "", b.barcode ?? ""].some(t => t.includes(q.search)) &&
     (!q.needsInfo || b.needsInfo) && (q.status === "all" || (q.status === "verified" && b.verified) ||
       (q.status === "unverified" && !b.verified) || (q.status === "loaned" && b.loaned) ||
       (q.status === "available" && b.verified && !b.loaned) || (q.status === "recheck" && !!b.recheckReason)));
   const rank = (b: LibraryBook) => !b.verified ? 0 : b.loaned ? 2 : 1;
-  results.sort((a,b) => (q.sort === "status" ? rank(a) - rank(b) : 0) || a.serial - b.serial);
+  const family = (b: LibraryBook) => b.bookNumber ? Number(b.bookNumber.split("-", 1)[0]) : b.serial;
+  results.sort((a,b) => (q.sort === "status" ? rank(a) - rank(b) : family(a) - family(b)) || a.serial - b.serial);
   return { counts, total: results.length, books: results.slice(q.offset, q.offset + q.limit) };
 }
 
@@ -58,6 +59,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     barcode: index === 0 ? isbn : null, verified: index === 0, loaned: false, revision: 1 }));
   const addedIds = new Set<string>();
   const deleted = new Map<string, typeof books[number]>();
+  const registeredCopies = () => [...books, ...deleted.values()];
+  const nextSerial = () => Math.max(0, ...registeredCopies().map(book => book.serial)) + 1;
   const catalogQueries: CatalogQuery[] = [];
   const reference = {
     enabled: false, canInspect: false, discoveries: 0, queries: [] as ReferenceQuery[],
@@ -133,8 +136,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       const matches = roster.filter(b => [b.name, b.institutionNumber].some(t => t.includes(q.search)));
       return route.fulfill({ json: { borrowers: matches, total: matches.length } });
     }
-    expect(["book", "serial"]).toContain(q.kind);
-    const book = books.find(b => q.kind === "serial" ? b.serial === q.serial : b.id === q.id);
+    expect(["book", "serial", "number"]).toContain(q.kind);
+    const book = books.find(b => q.kind === "serial" ? b.serial === q.serial : q.kind === "number" ? b.bookNumber === q.bookNumber : b.id === q.id);
     if (!book) return route.fulfill({ status: 400, json: { code: "22023", message: "library_book_unavailable" } });
     return route.fulfill({ json: { book: presented(book), history: history.get(book.id) ?? [] } });
   });
@@ -183,9 +186,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     if (!canWrite() || (cmd.op === "delete" && actor !== "operator" && !inventory()?.delete)) return deny(route);
     commands.push(cmd);
     if (cmd.op === "create") {
-      const serial = Math.max(0, ...books.map(b => b.serial), ...Array.from(deleted.values(), b => b.serial)) + 1;
-      const book = { serial, id: randomUUID(), title: cmd.title, author: "", publisher: "", note: "",
-        barcode: cmd.barcode, verified: true, loaned: false, revision: 1 };
+      const book = { serial: nextSerial(), id: randomUUID(), title: cmd.title, author: cmd.author ?? "", publisher: cmd.publisher ?? "", note: "",
+        barcode: cmd.barcode, isbn: cmd.isbn ?? null, storageLocation: cmd.storageLocation ?? "", verified: true, loaned: false, revision: 1 };
       addedIds.add(book.id);
       books.push(book);
       return route.fulfill({ json: { id: book.id } });
@@ -193,15 +195,31 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     const book = books.find(b => b.id === cmd.id);
     if (!book) return route.fulfill({ status: 400, json: { code: "22023", message: "library_book_unavailable" } });
     expect(cmd.revision).toBe(book.revision);
+    if (cmd.op === "copy") {
+      const parentNumber = book.bookNumber?.split("-")[0] ?? String(book.serial);
+      const prefix = `${parentNumber}-`;
+      const lastSuffix = Math.max(0, ...registeredCopies().map(copy => copy.bookNumber?.startsWith(prefix) ? Number(copy.bookNumber.slice(prefix.length)) : 0));
+      const firstSerial = nextSerial();
+      const copies = Array.from({ length: cmd.count }, (_, index) => ({
+        id: randomUUID(), serial: firstSerial + index, bookNumber: prefix + (lastSuffix + 1 + index),
+        title: book.title, author: book.author, publisher: book.publisher, note: "", isbn: book.isbn ?? null,
+        classificationCode: book.classificationCode ?? null, barcode: null, verified: false, loaned: false, revision: 1,
+      }));
+      copies.forEach(copy => addedIds.add(copy.id));
+      books.push(...copies);
+      return route.fulfill({ json: { id: copies[0].id } });
+    }
     if (cmd.op === "delete") {
-      if (!addedIds.has(book.id) || book.loaned) return deny(route);
+      if (book.loaned) return route.fulfill({ status: 409, json: { code: "40001", message: "library_book_on_loan" } });
       deleted.set(book.id, book);
       books.splice(books.indexOf(book), 1);
     } else if (cmd.op === "unverify") {
       expect(book.verified && !book.loaned).toBe(true);
       book.verified = false; book.barcode = null;
     } else if (cmd.op === "edit") {
-      Object.assign(book, { title: cmd.title, author: cmd.author, publisher: cmd.publisher, note: cmd.note });
+      Object.assign(book, { title: cmd.title, author: cmd.author, publisher: cmd.publisher, note: cmd.note,
+        ...(cmd.barcode === undefined ? {} : { barcode: cmd.barcode }), ...(cmd.isbn === undefined ? {} : { isbn: cmd.isbn }),
+        ...(cmd.storageLocation === undefined ? {} : { storageLocation: cmd.storageLocation }) });
     } else if (cmd.op === "recheck") {
       Object.assign(book, { recheckReason: cmd.reason, recheckNote: cmd.note ?? null });
     } else if (cmd.op === "loan") {

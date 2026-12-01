@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { libraryBookNumber } from "./library-api";
 import type { LibraryBook } from "./library-api";
 
-export function LibrarySharedBarcodeDialog({ serial, title, barcode, matches, busy, rescan, approve }: {
-  serial: number; title: string; barcode: string; matches: readonly Pick<LibraryBook, "id" | "serial" | "title">[];
+export function LibrarySharedBarcodeDialog({ bookNumber, title, barcode, matches, busy, rescan, approve }: {
+  bookNumber: string; title: string; barcode: string; matches: readonly Pick<LibraryBook, "id" | "serial" | "bookNumber" | "title">[];
   busy: boolean; rescan: () => void; approve: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -22,12 +23,12 @@ export function LibrarySharedBarcodeDialog({ serial, title, barcode, matches, bu
       if (!busy) rescan();
     }}>
     <header className="lb-dialog-head"><h2 id={`${id}-title`}>같은 바코드가 읽혔습니다</h2></header>
-    <p id={`${id}-book`}><strong>도서 번호 {serial}</strong> · {title}</p>
+    <p id={`${id}-book`}><strong>도서 번호 {bookNumber}</strong> · {title}</p>
     <div className="lb-shared">
       <p id={`${id}-prompt`}>이미 등록된 바코드입니다. 이전 바코드를 카메라에서 치운 뒤 현재 책을 다시 스캔하세요.</p>
       <p className="lb-code">{barcode}</p>
       {matches.length > 0 && <ul aria-label="이 바코드가 등록된 도서">
-        {matches.slice(0, 4).map(other => <li key={other.id}>도서 번호 {other.serial} · {other.title}</li>)}
+        {matches.slice(0, 4).map(other => <li key={other.id}>도서 번호 {libraryBookNumber(other)} · {other.title}</li>)}
       </ul>}
       <label><input type="checkbox" checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked)} />같은 바코드를 사용하는 다른 실물 도서임을 확인했습니다.</label>
       <div className="lb-form-actions">

@@ -15,10 +15,24 @@ export type LibraryRecheckReason = keyof typeof libraryRecheckReasons;
 export type LibraryBook = {
   id: string; serial: number; title: string; author: string; publisher: string; note: string;
   barcode: string | null; verified: boolean; loaned: boolean; revision: number; quick: boolean; needsInfo: boolean; manuallyAdded: boolean;
+  bookNumber?: string;
   classificationCode?: number | null;
   storageLocation?: string; isbn?: string | null; condition?: LibraryCopyCondition;
   recheckReason?: LibraryRecheckReason | null; recheckNote?: string | null;
 };
+const maxBookSerial = 2147483647;
+export function parseLibraryBookNumber(value: string): string | null {
+  const number = value.trim();
+  if (/^\d{1,10}$/.test(number)) {
+    const serial = Number(number);
+    return serial >= 1 && serial <= maxBookSerial ? String(serial) : null;
+  }
+  const parts = /^([1-9]\d{0,9})-([1-9]\d{0,9})$/.exec(number);
+  return parts && Number(parts[1]) <= maxBookSerial && Number(parts[2]) <= maxBookSerial ? number : null;
+}
+export function libraryBookNumber(book: { serial: number; bookNumber?: string | null }): string {
+  return book.bookNumber ?? String(book.serial);
+}
 export type BookSelection = "qr" | "ledger" | "serial";
 export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null;
   bookSelection: BookSelection | null; returnSelection?: "qr" | "serial" | null; cancelled?: boolean;
@@ -33,7 +47,8 @@ type Target = { id: string; revision: number };
 export type LibraryVerification = Target & { barcode: string; allowShared: boolean; requestId: string };
 export type LibraryCommand =
   | { op: "verify"; barcode: string; allowShared: boolean } & Target
-  | { op: "create"; title: string; barcode: string; allowShared: boolean; storageLocation?: string; isbn?: string | null }
+  | { op: "create"; title: string; barcode: string; allowShared: boolean; author?: string; publisher?: string;
+      storageLocation?: string; isbn?: string | null }
   | { op: "edit"; title: string; author: string; publisher: string; note: string; classificationCode?: number | null;
       storageLocation?: string; isbn?: string | null; barcode?: string; allowShared?: boolean } & Target
   | { op: "recheck"; reason: LibraryRecheckReason | null; note?: string } & Target
@@ -51,7 +66,7 @@ export interface LibraryApi {
   list(search: string, status: LibraryStatus, offset: number, limit?: number, options?: {sort?: LibrarySort; needsInfo?: boolean}): Promise<LibraryList>;
   labelBooks(ids: string[]): Promise<LibraryBook[]>;
   book(id: string): Promise<LibraryDetail>;
-  bySerial(serial: number): Promise<LibraryDetail>;
+  bySerial(serial: number | string): Promise<LibraryDetail>;
   reviewNumbers(serials: number[]): Promise<NumberReviewCopy[]>;
   shared(barcode: string): Promise<{ books: LibraryBook[]; total: number }>;
   walk(afterSerial: number, verification?: LibraryVerification): Promise<LibraryBook | null>;
@@ -60,7 +75,7 @@ export interface LibraryApi {
   command(command: LibraryCommand, requestId?: string): Promise<{ id: string }>;
   circulationReceipt(requestId: string): Promise<LibraryCirculationReceipt | null>;
 }
-type LibraryInspection = { id: string; serial: number; title: string; alreadyVerified: boolean };
+type LibraryInspection = { id: string; serial: number; bookNumber?: string; title: string; alreadyVerified: boolean };
 export type LibraryCatalogApi = Pick<LibraryApi, "list" | "book"> & {
   inspectQR(qr: string, bookId: string): Promise<LibraryInspection>;
 };
@@ -90,7 +105,7 @@ const libraryErrors = new Map<string, [LibraryError["code"], string]>([
   ["library_labels_unavailable", ["conflict", "선택한 책의 실물 확인 상태가 바뀌었습니다. 목록을 갱신한 뒤 다시 선택해 주세요."]],
   ["library_book_unavailable", ["invalid", "현재 도서대장에서 이 책을 찾을 수 없습니다."]],
   ["library_original_book", ["invalid", "기존 대장에서 가져온 도서는 삭제할 수 없습니다."]],
-  ["library_delete_permission_required", ["access", "추가한 도서를 삭제하려면 물품 삭제 권한이 필요합니다."]],
+  ["library_delete_permission_required", ["access", "도서를 삭제하려면 물품 삭제 권한이 필요합니다."]],
   ["library_revision_conflict", ["conflict", "다른 담당자가 도서 정보를 변경했습니다. 최신 상태를 확인해 주세요."]],
   ["library_walk_target_changed", ["conflict", "선택한 도서 번호와 도서 정보가 일치하지 않습니다. 대장에서 다시 선택해 주세요."]],
 ]);
@@ -105,15 +120,22 @@ function id(input: unknown) { return opsUUID(input) ? input : malformed(); }
 function integer(input: unknown) { return typeof input === "number" && Number.isSafeInteger(input) && input >= 0 ? input : malformed(); }
 function bool(input: unknown) { return typeof input === "boolean" ? input : malformed(); }
 function rows<T>(input: unknown, parse: (item: unknown) => T): T[] { return Array.isArray(input) ? input.map(parse) : malformed(); }
+function parseCopyNumber(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  const number = text(value);
+  return number.includes("-") && parseLibraryBookNumber(number) === number ? number : malformed();
+}
 function parseBook(input: unknown): LibraryBook {
   const b = row(input);
+  const serial = integer(b.serial);
+  const bookNumber = parseCopyNumber(b.bookNumber);
   const code = b.classificationCode;
   if (code != null && !validLibraryClassification(code)) return malformed();
   const condition = b.condition ?? "ok";
   if (condition !== "ok" && condition !== "missing" && condition !== "damaged") return malformed();
   const reason = b.recheckReason ?? null;
   if (reason !== null && (typeof reason !== "string" || !Object.hasOwn(libraryRecheckReasons, reason))) return malformed();
-  return { id: id(b.id), serial: integer(b.serial), title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null,
+  return { id: id(b.id), serial, bookNumber, title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null,
     condition, storageLocation: text(b.storageLocation ?? ""), isbn: optional(b.isbn ?? null),
     recheckReason: reason as LibraryRecheckReason | null, recheckNote: reason === "other" ? optional(b.recheckNote ?? null) : null };
 }
@@ -214,7 +236,8 @@ export function createLibraryReferenceApi(client: SupabaseClient, scope: Library
     async inspectQR(qr, bookId) {
       const result = await call("portal_library_inspect_qr_v1", { p_qr: qr }, true);
       if (result.id !== bookId) return malformed();
-      return { id: bookId, serial: integer(result.serial), title: text(result.title), alreadyVerified: bool(result.alreadyVerified) };
+      return { id: bookId, serial: integer(result.serial), bookNumber: parseCopyNumber(result.bookNumber),
+        title: text(result.title), alreadyVerified: bool(result.alreadyVerified) };
     },
   };
 }
@@ -242,10 +265,15 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
       return result;
     },
     async bySerial(serial) {
-      if (!Number.isSafeInteger(serial) || serial < 1 || serial > 2147483647)
-        throw new LibraryError("invalid", "도서 번호를 확인해 주세요.");
-      const result = parseDetail(await read({ kind: "serial", serial }));
-      if (result.book.serial !== serial) return malformed();
+      const bookNumber = parseLibraryBookNumber(String(serial));
+      if (!bookNumber) throw new LibraryError("invalid", "도서 번호를 확인해 주세요.");
+      if (bookNumber.includes("-")) {
+        const result = parseDetail(await read({ kind: "number", bookNumber }));
+        return result.book.bookNumber === bookNumber ? result : malformed();
+      }
+      const legacySerial = Number(bookNumber);
+      const result = parseDetail(await read({ kind: "serial", serial: legacySerial }));
+      if (result.book.serial !== legacySerial) return malformed();
       return result;
     },
     async reviewNumbers(serials) {

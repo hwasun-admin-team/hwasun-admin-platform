@@ -119,6 +119,36 @@ async function browserDecoder(): Promise<InventoryQrFrameDecoder> {
   };
 }
 
+export async function readLibraryBarcodePhoto(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("사진을 읽을 수 없습니다.");
+    const decoder = await browserDecoder();
+    // Preserve narrow bars around the center before trying the full photo.
+    for (const crop of [0.6, 1]) {
+      const w = image.naturalWidth * crop, h = image.naturalHeight * crop;
+      const scale = Math.min(1, 2560 / Math.max(w, h));
+      for (const rotate of [false, true]) {
+        const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale));
+        canvas.width = rotate ? height : width;
+        canvas.height = rotate ? width : height;
+        if (rotate) context.setTransform(0, 1, -1, 0, height, 0);
+        context.drawImage(image, (image.naturalWidth - w) / 2, (image.naturalHeight - h) / 2, w, h, 0, 0, width, height);
+        const result = await decoder.decode(canvas);
+        if (result) return typeof result === "string" ? result : result.text;
+      }
+    }
+    throw new Error("사진에서 바코드를 찾지 못했습니다.");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function cameraError(error: unknown): InventoryQrCameraError {
   if (error instanceof InventoryQrCameraError) return error;
   const name = error && typeof error === "object" && "name" in error ? String(error.name) : "";

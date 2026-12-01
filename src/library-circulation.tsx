@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LibraryError } from "./library-api";
+import { LibraryError, libraryBookNumber, parseLibraryBookNumber } from "./library-api";
 import type { BookSelection, LibraryApi, LibraryBorrower, LibraryCommand, LibraryHistory } from "./library-api";
 import { LibraryRentalReceiptButton } from "./library-rental-receipt";
 import { parseInventoryQR } from "./smart-inventory-model";
@@ -104,44 +104,54 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
   const newWriteLocked = busy || !recoveryReady || (!!recovery && !localRetry);
   const manual = bookSelection !== "qr" || method === "roster";
 
-  const readBook = useCallback(async (identifier: string | number, selection: BookSelection) => {
-    if (saving.current) return;
+  const readBook = useCallback(async (identifier: string, selection: BookSelection, lookup: "id" | "number" = "id") => {
+    if (saving.current) return false;
     const turn = ++epoch.current;
     setDetail(null); setChoice(null); setDone(""); setError(""); setMethod("roster"); setBusy(true); intent.current = null;
     setCorrectionReason(""); setApprover(""); setBookSelection(selection);
     try {
-      const result = typeof identifier === "number" ? await api.bySerial(identifier) : await api.book(identifier);
-      if (epoch.current === turn) setDetail(result);
-    } catch (reason) { if (epoch.current === turn) setError(message(reason)); }
-    finally { if (epoch.current === turn) setBusy(false); }
+      const result = lookup === "number" ? await api.bySerial(identifier) : await api.book(identifier);
+      if (epoch.current !== turn) return false;
+      setDetail(result);
+      return true;
+    } catch (reason) {
+      if (epoch.current === turn) setError(message(reason));
+      return false;
+    } finally { if (epoch.current === turn) setBusy(false); }
   }, [api]);
   useEffect(() => {
     if (selectedBookId) void readBook(selectedBookId, "ledger");
     return () => { ++epoch.current; };
   }, [readBook, selectedBookId]);
   async function scanBook(raw: string) {
-    if (saving.current || entryLocked) return;
+    if (saving.current || entryLocked) return false;
     let id: string;
     try { id = parseLibraryQR(raw, projectId); }
     catch (reason) {
-      ++epoch.current; setDetail(null); setChoice(null); setDone(""); setBusy(false); setError(message(reason)); return;
+      ++epoch.current; setDetail(null); setChoice(null); setDone(""); setBusy(false); setError(message(reason)); return false;
     }
-    await readBook(id, "qr");
+    const repeated = detail?.book.id === id && bookSelection === "qr";
+    const read = await readBook(id, "qr");
+    return read && !repeated;
   }
   function pickMethod(next: typeof method) {
     if (entryLocked || saving.current || method === next) return;
     setMethod(next); setChoice(null); setApprover(""); setError(""); intent.current = null;
   }
   async function scanBorrower(raw: string) {
-    if (saving.current || entryLocked || !canBorrow) return;
+    if (saving.current || entryLocked || !canBorrow) return false;
     const turn = ++epoch.current;
     setChoice(null); setApprover(""); setBusy(true); setError(""); intent.current = null;
     try {
       const token = parseInventoryQR(raw, projectId, "recipient").value;
       const borrower = await api.resolveRecipient(token);
-      if (epoch.current === turn) setChoice({ borrower, token });
-    } catch (reason) { if (epoch.current === turn) setError(message(reason)); }
-    finally { if (epoch.current === turn) setBusy(false); }
+      if (epoch.current !== turn) return false;
+      setChoice({ borrower, token });
+      return choice?.token !== token;
+    } catch (reason) {
+      if (epoch.current === turn) setError(message(reason));
+      return false;
+    } finally { if (epoch.current === turn) setBusy(false); }
   }
   async function commit() {
     if (saving.current || newWriteLocked || done || historyOnly || !detail?.book.verified || !canWrite) return;
@@ -157,7 +167,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
         ...(choice.token ? { recipientToken: choice.token } : { borrowerId: choice.borrower.id }) };
     }
     const recorded = book.loaned ? "반납을" : manual ? "임의대여를" : "대여를";
-    await save(command, `도서 번호 ${book.serial} 『${book.title}』 ${recorded} 기록했습니다.`);
+    await save(command, `도서 번호 ${libraryBookNumber(book)} 『${book.title}』 ${recorded} 기록했습니다.`);
   }
   function finishRecovery(requestId: string) {
     forgetDispatch(storagePrefix.current, requestId);
@@ -228,7 +238,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
         const latest = await api.book(receipt.id).catch(() => null);
         if (epoch.current !== turn) return;
         setDetail(latest);
-        setDone(latest ? `도서 번호 ${latest.book.serial} 『${latest.book.title}』의 ${type} 기록을 확인했습니다.` : "처리 기록을 확인했습니다. 도서는 다시 조회해 주세요.");
+        setDone(latest ? `도서 번호 ${libraryBookNumber(latest.book)} 『${latest.book.title}』의 ${type} 기록을 확인했습니다.` : "처리 기록을 확인했습니다. 도서는 다시 조회해 주세요.");
       }
     } catch {
       if (epoch.current === turn) setRecovery({ id, status: "unavailable" });
@@ -263,14 +273,15 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
       <form className="lib-field-input-row" onSubmit={event => {
         event.preventDefault();
         if (entryLocked) return;
-        if (!/^[0-9]{1,10}$/.test(serial.trim()) || Number(serial) < 1 || Number(serial) > 2147483647) {
+        const number = parseLibraryBookNumber(serial);
+        if (!number) {
           ++epoch.current; setDetail(null); setChoice(null); setDone(""); setApprover(""); setCorrectionReason(""); intent.current = null;
-          setError("책 번호표의 숫자를 입력해 주세요.");
+          setError("책에 붙은 도서 번호를 입력해 주세요. 예: 139 또는 139-1");
           return;
         }
-        void readBook(Number(serial), "serial");
+        void readBook(number, "serial", "number");
       }}>
-        <label className="lb-field">도서 번호로 찾기<input type="text" inputMode="numeric" value={serial} maxLength={10}
+        <label className="lb-field">도서 번호로 찾기<input type="text" value={serial} maxLength={21}
           disabled={entryLocked} onChange={event => setSerial(event.target.value)} /></label>
         <button type="submit" disabled={!serial.trim() || entryLocked}>도서 번호 조회</button>
       </form>
@@ -280,7 +291,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     {error && <div role="alert" className="lib-circ-alert"><p>{error}</p>
       {currentBookId && !entryLocked && <button type="button" onClick={() => void readBook(currentBookId, bookSelection)}>현재 상태 다시 확인</button>}</div>}
     {book && <div className="lib-circ-card lib-circ-record">
-      <div className="lib-circ-heading"><div><span>도서 번호 {book.serial}</span><h3>{book.title}</h3></div>
+      <div className="lib-circ-heading"><div><span>도서 번호 {libraryBookNumber(book)}</span><h3>{book.title}</h3></div>
         <strong className={"lib-circ-status lb-status " + (book.loaned ? "lb-loaned" : loanBlocked || !book.verified ? "lb-unverified" : "lb-available")}>
           {book.loaned ? "대여 중" : loanBlocked ? "대여 보류" : !book.verified ? "실물 미확인" : "대여 가능"}</strong></div>
       {book.loaned && activeLoan && <>
@@ -295,7 +306,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
         </dl>
         {canBorrow && activeLoan.dueDate && <div className="lb-form-actions">
           {activeLoan.borrowerName && <LibraryRentalReceiptButton disabled={busy || !!recovery} receipt={{
-            bookNumber: book.serial, bookTitle: book.title, borrowerName: activeLoan.borrowerName, rentedAt: activeLoan.loanedAt,
+            bookNumber: libraryBookNumber(book), bookTitle: book.title, borrowerName: activeLoan.borrowerName, rentedAt: activeLoan.loanedAt,
             dueOn: activeLoan.dueDate, extendedOn: activeLoan.extendedAt,
           }} />}
           {canWrite && !activeLoan.extendedAt && <button type="button" disabled={newWriteLocked} onClick={() => void save({
