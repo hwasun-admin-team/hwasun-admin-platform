@@ -108,3 +108,89 @@ it("preserves the saved default color when older clients update the calendar", a
   expect(await task(owner, id)).toMatchObject({revision: 3,
     calendar: {...calendar, color: null, recurring: true, defaultColor: "#123ABC"}});
 });
+
+it("schedules only the selected child and preserves dates, sibling completion, and assignment on reload", async () => {
+  const calendar = {startOn: "2026-12-10", importance: "high", recurring: false, color: "#123ABC", defaultColor: "#456DEF"};
+  const checklist = [{title: "일정 이동", workType: "primary"}, {title: "이미 완료", workType: null}, {title: "미정 예정", workType: "secondary"}];
+  const {id} = await send(owner, {op: "create", title: "동명 업무", dueOn: "2026-12-12", visibility: "team", assigneeId: owner,
+    structure: {section: "공통 업무", workType: null, checklist}, calendar});
+  const {id: otherId} = await send(owner, {op: "create", title: "동명 업무", dueOn: "2026-12-12", visibility: "private", assigneeId: owner,
+    structure: {section: "구매·검수", workType: null, checklist}});
+  const other = await task(owner, otherId);
+  await send(owner, {op: "completeSubtask", id, childIndex: 1, expectedRevision: 1});
+  const before = (await task(owner, id))!;
+  const schedule = {startOn: "2026-12-14", dueOn: "2026-12-14", recurring: true, repeat: "daily"};
+  const command = {op: "setSchedule", id, childIndex: 0, expectedRevision: 2, schedule};
+  const request = randomUUID();
+  await expect(send(colleague, command)).rejects.toMatchObject({code: "42501"});
+  const rpc = "select public.portal_staff_duty_command_v1($1,$2,$3,$4) result";
+  await expect(asActor(owner, rpc, [randomUUID(), owner, request, JSON.stringify(command)])).rejects.toMatchObject({code: "42501"});
+  await expect(asActor(colleague, rpc, [project, owner, request, JSON.stringify(command)])).rejects.toMatchObject({code: "42501"});
+  await expect(send(owner, {...command, childIndex: 1})).rejects.toThrow("staff_duty_subtask_completed");
+  await expect(send(owner, {...command, childIndex: 3})).rejects.toThrow("staff_duty_invalid_structure");
+  await expect(send(owner, {...command, schedule: {...schedule, startOn: "2026-12-15"}})).rejects.toThrow("staff_duty_invalid_schedule");
+  await expect(send(owner, {...command, schedule: {...schedule, dueOn: "2026-02-29"}})).rejects.toThrow("staff_duty_invalid_schedule");
+  await expect(send(owner, {...command, schedule: {...schedule, recurring: false}})).rejects.toThrow("staff_duty_invalid_schedule");
+  await expect(send(owner, {...command, schedule: {...schedule, startOn: null, dueOn: null}})).rejects.toThrow("staff_duty_invalid_schedule");
+  await expect(send(owner, {...command, schedule: {...schedule, repeat: "yearly"}})).rejects.toThrow("staff_duty_invalid_schedule");
+  expect(await send(owner, command, request)).toEqual({id, revision: 3});
+  expect(await send(owner, command, request)).toEqual({id, revision: 3});
+  await expect(send(owner, {...command, childIndex: 2}, request)).rejects.toThrow("staff_duty_request_conflict");
+  await expect(send(owner, {...command, childIndex: 2})).rejects.toThrow("staff_duty_revision_conflict");
+  const after = (await task(owner, id))!;
+  expect(after).toEqual({...before, revision: 3, structure: {...before.structure,
+    checklist: [{...checklist[0], schedule}, checklist[1], checklist[2]]}});
+  expect(await task(colleague, id)).toEqual(after);
+  expect(await task(owner, otherId)).toEqual(other);
+  expect(await send(owner, {...command, expectedRevision: 3})).toEqual({id, revision: 3});
+
+  const undated = {startOn: null, dueOn: null, recurring: false};
+  await send(manager, {...command, childIndex: 2, expectedRevision: 3, schedule: undated});
+  await send(owner, {op: "renameSubtask", id, childIndex: 0, expectedRevision: 4, title: "옮긴 일정"});
+  const edited = (await task(owner, id))!;
+  expect(edited.structure?.checklist).toEqual([
+    {...checklist[0], title: "옮긴 일정", schedule}, checklist[1], {...checklist[2], schedule: undated},
+  ]);
+  expect(edited.completedSubtasks).toEqual(before.completedSubtasks);
+  await send(owner, {op: "completeSubtask", id, childIndex: 0, expectedRevision: 5});
+  await send(owner, {op: "completeSubtask", id, childIndex: 2, expectedRevision: 6});
+  await expect(send(manager, {...command, childIndex: null, expectedRevision: 7})).rejects.toThrow("staff_duty_already_completed");
+});
+
+it("moves a parent date range atomically without resetting its appearance or scheduled child", async () => {
+  const calendar = {startOn: "2026-12-10", importance: "low", recurring: false, color: "#654321", defaultColor: "#ABCDEF"};
+  const childSchedule = {startOn: null, dueOn: "2026-12-15", recurring: true, repeat: "monthly"};
+  const checklist = [{title: "개별 일정", workType: null, schedule: childSchedule}];
+  const {id} = await send(owner, {op: "create", title: "일정 포함 업무", dueOn: "2026-12-12", visibility: "private", assigneeId: owner,
+    structure: {section: "기타", workType: null, checklist}, calendar});
+  const move = {op: "setSchedule", id, childIndex: null, expectedRevision: 1};
+  const schedule = {startOn: "2026-12-03", dueOn: "2026-12-05", recurring: true, repeat: "weekly"};
+  expect(await send(manager, {...move, schedule})).toEqual({id, revision: 2});
+  expect(await task(owner, id)).toMatchObject({revision: 2, dueOn: schedule.dueOn, calendar: {...calendar,
+    startOn: schedule.startOn, recurring: schedule.recurring, repeat: schedule.repeat}, structure: {checklist}});
+  const legacyAppearance = {startOn: schedule.startOn, importance: "high", color: "#789ABC", recurring: true};
+  const appearanceEdit = {op: "setCalendar", id, expectedRevision: 2, calendar: legacyAppearance};
+  const appearanceRequest = randomUUID();
+  expect(await send(owner, appearanceEdit, appearanceRequest)).toEqual({id, revision: 3});
+  expect(await task(owner, id)).toMatchObject({revision: 3, calendar: {...legacyAppearance, repeat: "weekly", defaultColor: "#ABCDEF"}});
+  const clear = {...move, expectedRevision: 3, schedule: {startOn: schedule.startOn, dueOn: schedule.dueOn, recurring: false}};
+  expect(await send(owner, clear)).toEqual({id, revision: 4});
+  const cleared = (await task(owner, id))!;
+  expect(cleared.structure?.checklist).toEqual(checklist);
+  expect(cleared.calendar).toEqual({...legacyAppearance, recurring: false, defaultColor: "#ABCDEF"});
+  expect(await send(owner, {...clear, expectedRevision: 4})).toEqual({id, revision: 4});
+  expect(await send(owner, appearanceEdit, appearanceRequest)).toEqual({id, revision: 3});
+  expect(await task(owner, id)).toEqual(cleared);
+});
+
+it("lets an older date editor clear the last repeat anchor without clearing the marker or appearance", async () => {
+  const calendar = {startOn: null, importance: "normal", recurring: true, color: "#123456"};
+  const {id} = await send(owner, {op: "create", title: "반복 업무", dueOn: "2026-12-10", visibility: "private", assigneeId: owner,
+    calendar: {...calendar, repeat: "monthly"}});
+  await send(owner, {op: "editDetails", id, childIndex: null, expectedRevision: 1, dueOn: null});
+  expect(await task(owner, id)).toMatchObject({dueOn: null, revision: 2});
+  expect((await task(owner, id))?.calendar).toEqual(calendar);
+  await expect(send(owner, {op: "setCalendar", id, expectedRevision: 2, calendar: {...calendar, repeat: "monthly"}}))
+    .rejects.toThrow("staff_duty_invalid_schedule");
+  expect(await send(owner, {op: "setCalendar", id, expectedRevision: 2, calendar})).toEqual({id, revision: 2});
+});

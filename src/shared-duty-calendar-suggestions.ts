@@ -1,63 +1,96 @@
 import type { SharedDutyTemplate } from "./shared-staff-duty";
-import type { SharedDuty } from "./shared-staff-duty-api";
+import { defaultSharedDutyCalendar, type SharedDuty } from "./shared-staff-duty-api";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStepDefinition } from "./staff-workflow-model";
 import { workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey } from "./staff-workflow-model";
 import { dutyDateAdd } from "./staff-duty-progress";
-import { dutyCalendarInterval } from "./shared-duty-calendar-layout";
+import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
 
 type Usage = { recentCount: number; lastUsedOn: string | null };
-export type CalendarQuickTask = Usage & { id: string; title: string; category: string; shape: "bar" | "dot" };
+export type CalendarQuickTask = Usage & {
+  id: string; title: string; category: string; shape: "bar" | "dot";
+  kind?: "existing" | "template";
+  parentId?: string; childIndex?: number; parentTitle?: string;
+  workType?: "primary" | "secondary" | null;
+  canPlace?: boolean;
+};
 export type CalendarQuickCategory = Usage & { key: string; category: string; tasks: CalendarQuickTask[] };
 
 /** Rank actual assignments from the 90 Seoul dates ending today, using only the caller's visible list. */
 export function calendarQuickCategories(templates: readonly SharedDutyTemplate[], visibleTasks: readonly SharedDuty[],
-  categoryByDuty: ReadonlyMap<string, string> | undefined, today: string): CalendarQuickCategory[] {
-  const cutoff = dutyDateAdd(today, -89);
+  categoryByDuty: ReadonlyMap<string, string> | undefined, today: string,
+  canPlace?: (task: SharedDuty, childIndex?: number) => boolean): CalendarQuickCategory[] {
   const sections = new Map<string, CalendarQuickCategory>();
-  const entries = new Map<string, CalendarQuickTask>();
+  const patternUsage = new Map<string, Usage>();
   const lastAssignment = new Map<Usage, number>();
-  function quickTask(id: string, title: string, category: string, shape: CalendarQuickTask["shape"]) {
+  const patterns = new Map<CalendarQuickTask, string>();
+  const earliest = Date.parse(dutyDateAdd(today, -89) + "T00:00:00+09:00");
+  const until = Date.parse(dutyDateAdd(today, 1) + "T00:00:00+09:00");
+  function sectionFor(category: string) {
     const key = workflowSectionKey(category);
     let section = sections.get(key);
     if (!section) {
       section = { key, category, tasks: [], recentCount: 0, lastUsedOn: null };
       sections.set(key, section);
     }
-    const pattern = JSON.stringify([key, workflowSectionKey(title), shape]);
-    let task = entries.get(pattern);
-    if (!task) {
-      task = { id, title, category: section.category, shape, recentCount: 0, lastUsedOn: null };
-      entries.set(pattern, task);
-      section.tasks.push(task);
+    return section;
+  }
+  function count(usage: Usage, time: number) {
+    usage.recentCount++;
+    if (time > (lastAssignment.get(usage) ?? 0)) {
+      lastAssignment.set(usage, time);
+      usage.lastUsedOn = seoulToday(new Date(time));
     }
-    return { section, task };
+  }
+  function add(entry: Omit<CalendarQuickTask, keyof Usage>) {
+    const section = sectionFor(entry.category);
+    const task = { ...entry, recentCount: 0, lastUsedOn: null };
+    section.tasks.push(task);
+    patterns.set(task, JSON.stringify([section.key, workflowSectionKey(task.title), task.shape]));
+    return task;
   }
   for (const template of templates) {
-    quickTask("board:" + template.id, template.title, template.structure.section, template.recurring ? "dot" : "bar");
+    add({ id: "board:" + template.id, kind: "template", title: template.title, category: template.structure.section,
+      shape: template.recurring ? "dot" : "bar", workType: template.structure.workType });
   }
-  const earliest = Date.parse(cutoff + "T00:00:00+09:00");
-  const until = Date.parse(dutyDateAdd(today, 1) + "T00:00:00+09:00");
-  const recent = visibleTasks.map(task => ({ task, time: Date.parse(task.assignedAt) }))
-    .filter(({ time }) => time >= earliest && time < until)
-    .sort((a, b) => b.time - a.time || a.task.id.localeCompare(b.task.id));
   const seen = new Set<string>();
-  for (const { task: previous, time } of recent) {
-    if (seen.has(previous.id)) continue;
-    seen.add(previous.id);
-    const sectionName = categoryByDuty?.get(previous.id) || previous.structure?.section ||
-      workflowProcedures[workflowCategoryForTitle(previous.title)].section;
-    // An undated example is offered as a single-day registration on the calendar.
-    const dueOn = previous.dueOn ?? previous.calendar?.startOn ?? today;
-    const shape = dutyCalendarInterval({ dueOn, calendar: previous.calendar })!.shape;
-    const { section, task } = quickTask("task:" + previous.id, previous.title, sectionName, shape);
-    for (const item of [section, task]) {
-      item.recentCount++;
-      if (!lastAssignment.has(item)) {
-        lastAssignment.set(item, time);
-        item.lastUsedOn = seoulToday(new Date(time));
-      }
+  for (const task of visibleTasks) {
+    if (seen.has(task.id)) continue;
+    seen.add(task.id);
+    const time = Date.parse(task.assignedAt);
+    const recent = time >= earliest && time < until;
+    if (!recent && task.completedAt) continue;
+    const parentCategory = categoryByDuty?.get(task.id) || task.structure?.section ||
+      workflowProcedures[workflowCategoryForTitle(task.title)].section;
+    const countedSections = new Set<CalendarQuickCategory>();
+    const countedPatterns = new Set<string>();
+    function addExisting(title: string, category: string, workType: CalendarQuickTask["workType"], childIndex?: number) {
+      const schedule = dutyDatePlan(task, childIndex);
+      const calendar = { ...(task.calendar ?? defaultSharedDutyCalendar), startOn: schedule.startOn, recurring: schedule.recurring };
+      const shape = dutyCalendarInterval({ dueOn: schedule.dueOn ?? schedule.startOn ?? today, calendar, visibility: task.visibility })?.shape ?? "bar";
+      const entry = add({
+        id: "task:" + task.id + (childIndex === undefined ? "" : ":" + childIndex), kind: "existing", parentId: task.id,
+        title, category, workType, shape, canPlace: canPlace?.(task, childIndex) ?? false,
+        ...(childIndex === undefined ? {} : { childIndex, parentTitle: task.title }),
+      });
+      const pattern = patterns.get(entry)!;
+      if (recent) { countedSections.add(sectionFor(category)); countedPatterns.add(pattern); }
+    }
+    addExisting(task.title, parentCategory, task.structure?.workType);
+    task.structure?.checklist.forEach((child, index) => addExisting(child.title, child.section || parentCategory, child.workType, index));
+    countedSections.forEach(section => count(section, time));
+    for (const pattern of countedPatterns) {
+      const usage = patternUsage.get(pattern) ?? { recentCount: 0, lastUsedOn: null };
+      count(usage, time);
+      patternUsage.set(pattern, usage);
+    }
+  }
+  for (const [task, pattern] of patterns) {
+    const usage = patternUsage.get(pattern);
+    if (usage) {
+      Object.assign(task, usage);
+      lastAssignment.set(task, lastAssignment.get(usage)!);
     }
   }
   const compareUsage = (a: Usage, b: Usage) => b.recentCount - a.recentCount ||

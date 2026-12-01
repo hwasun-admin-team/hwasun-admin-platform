@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { DutyDetailsChanges, DutyDetailsHistoryEntry, DutyDetailsHistoryValues, SharedDuty } from "./shared-staff-duty-api";
+import type { DutyDetailsChanges, DutyDetailsHistoryEntry, DutyDetailsHistoryValues, SharedDuty, SharedDutyDatePlan, SharedDutyStructure } from "./shared-staff-duty-api";
 import { StaffWorkflowCalendarPanel } from "./staff-workflow-workspace";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
+import { dutyDatePlan } from "./shared-duty-calendar-layout";
+import { DutyRepeatField, dutyRepeatLabels } from "./shared-duty-calendar-settings";
+import { dutyDateAdd } from "./staff-duty-progress";
+import { opsDate } from "./operations-model";
 import "./shared-duty-calendar-drawer.css";
 
 type ShellProps = { title: string; onClose: () => void; blocked?: boolean; children: ReactNode };
@@ -35,7 +39,8 @@ type DetailProps = {
   section: string;
   sections: readonly string[];
   shareTeam?: string | null;
-  initialAction?: "edit";
+  initialAction?: "edit" | "schedule";
+  initialDate?: string;
   blocked: boolean;
   saving: boolean;
   error?: string;
@@ -47,6 +52,9 @@ type DetailProps = {
   onRetry?: () => Promise<boolean>;
   onEdit: (changes: DutyDetailsChanges) => Promise<boolean>;
   onEditParent?: () => void;
+  onSchedule?: (plan: SharedDutyDatePlan) => Promise<boolean>;
+  onAddChild?: (title: string, workType: SharedDutyStructure["workType"]) => Promise<boolean>;
+  onSelectChild?: (index: number, opener: HTMLElement) => void;
   onComplete: () => Promise<boolean>;
   onDelete: () => Promise<boolean>;
   onStartWorkflow: () => void;
@@ -54,13 +62,20 @@ type DetailProps = {
   loadDetailsHistory?: () => Promise<DutyDetailsHistoryEntry[]>;
   workflow?: Omit<Parameters<typeof StaffWorkflowCalendarPanel>[0], "inputsLocked">;
 };
-type Action = "edit" | "complete" | "delete";
+type Action = "edit" | "schedule" | "add-child" | "complete" | "delete";
 const fullDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
 const historyDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
 const workTypeLabels = { primary: "주업무", secondary: "부업무" } as const;
 const historyLabels = { title: "업무명", section: "업무 분류", workType: "업무 구분", dueOn: "마감일", sharedTeam: "공유 범위" } as const;
 type HistoryField = keyof typeof historyLabels;
 type HistoryResult = { status: "loading" | "error" } | { status: "ready"; entries: DutyDetailsHistoryEntry[] };
+
+function placementPlan(plan: SharedDutyDatePlan, date: string): SharedDutyDatePlan {
+  if (!plan.dueOn && plan.startOn) return { ...plan, startOn: date };
+  const span = plan.startOn && plan.dueOn ? Math.round((Date.parse(plan.dueOn) - Date.parse(plan.startOn)) / 86_400_000) : 0;
+  const startOn = plan.startOn ? dutyDateAdd(date, -span) : null;
+  return { ...plan, startOn: startOn && startOn < "1900-01-01" ? "1900-01-01" : startOn, dueOn: date };
+}
 
 function formatHistoryValue(values: DutyDetailsHistoryValues, field: HistoryField) {
   switch (field) {
@@ -127,27 +142,37 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
   </details>;
 }
 
-export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, shareTeam, initialAction, blocked, saving, error, canEdit,
+export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, shareTeam, initialAction, initialDate, blocked, saving, error, canEdit,
   canComplete, canStartWorkflow, workflowStatus, onClose, onRetry, onEdit, onEditParent, onComplete, onDelete, onStartWorkflow, onOpenArchive,
-  loadDetailsHistory, workflow }: DetailProps) {
+  onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const completedAt = task.completedAt ?? (child ? task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt : null);
   const taskTitle = child?.title ?? task.title;
+  const schedule = dutyDatePlan(task, childIndex);
   const current: DutyDetailsChanges = {
     title: taskTitle,
-    dueOn: task.dueOn,
+    dueOn: schedule.dueOn,
     workType: child ? child.workType : task.structure?.workType ?? null,
     section: child ? child.section ?? null : task.structure?.section || section,
     visibility: task.visibility,
   };
-  const [action, setAction] = useState<Action | null>(canEdit && initialAction === "edit" ? "edit" : null);
+  const canSchedule = !!onSchedule && !completedAt;
+  const canAddChild = !!onAddChild && !child && !completedAt;
+  const [action, setAction] = useState<Action | null>(
+    canEdit && initialAction === "edit" ? "edit" : canSchedule && initialAction === "schedule" ? "schedule" : null,
+  );
   const [draft, setDraft] = useState(current);
+  const [scheduleDraft, setScheduleDraft] = useState(() => initialDate ? placementPlan(schedule, initialDate) : schedule);
+  const [unknownDate, setUnknownDate] = useState(!scheduleDraft.startOn && !scheduleDraft.dueOn);
+  const [childDraft, setChildDraft] = useState<{ title: string; workType: SharedDutyStructure["workType"] }>({ title: "", workType: null });
+  const [childrenOpen, setChildrenOpen] = useState(false);
   const [revision, setRevision] = useState(task.revision ?? 1);
   const [confirmSharing, setConfirmSharing] = useState(false);
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const actions = useRef<HTMLDivElement>(null);
-  const directEdit = useRef(action === "edit");
+  const childrenPanel = useRef<HTMLDetailsElement>(null);
+  const directAction = useRef(!!action);
   const shareSelect = useRef<HTMLSelectElement>(null);
   const cancelConfirmation = useRef<HTMLButtonElement>(null);
   const focusAction = useRef<Action | null>(action);
@@ -158,22 +183,31 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
     workflowPending?.(value);
   }, [workflowPending]);
   const canDelete = canEdit && !completedAt;
-  const permission = action === "complete" ? canComplete : action === "delete" ? canDelete : canEdit;
+  const permission = action === "complete" ? canComplete : action === "delete" ? canDelete
+    : action === "schedule" ? canSchedule : action === "add-child" ? canAddChild : canEdit;
   const stale = !!action && revision !== (task.revision ?? 1);
-  const canChangeSchedule = !child && !completedAt;
-  const sharingChanged = canChangeSchedule && draft.visibility !== current.visibility;
+  const canChangeSharing = !child && !completedAt;
+  const sharingChanged = canChangeSharing && draft.visibility !== current.visibility;
   const scopeTeam = shareTeam?.trim();
   const sharingTeam = scopeTeam || (current.visibility === "team" ? "기존 공유 팀" : "담당 팀");
   const childCount = task.structure?.checklist.length ?? 0;
+  const completedChildren = new Set(task.completedSubtasks?.map(item => item.index));
   const sharingTarget = childCount ? `이 업무와 하위 업무 ${childCount}건` : "이 업무";
   const sectionOptions = [...new Set([...sections, current.section].filter((value): value is string => !!value))];
   const locked = blocked || workflowBusy || stale || !permission;
+  const validSchedule = unknownDate || (!!scheduleDraft.startOn || !!scheduleDraft.dueOn)
+    && (!scheduleDraft.startOn || opsDate(scheduleDraft.startOn))
+    && (!scheduleDraft.dueOn || opsDate(scheduleDraft.dueOn))
+    && (!scheduleDraft.startOn || !scheduleDraft.dueOn || scheduleDraft.startOn <= scheduleDraft.dueOn);
+  const canSubmit = !locked && (action === "edit" ? !!draft.title.trim() : action === "schedule" ? validSchedule
+    : action === "add-child" ? !!childDraft.title.trim() : true);
 
   useLayoutEffect(() => {
     if (action) {
       form.current?.querySelector<HTMLElement>("input, button")?.focus();
     } else if (focusAction.current) {
-      const trigger = actions.current?.querySelector<HTMLButtonElement>(`button[data-drawer-action="${focusAction.current}"]`);
+      const selector = `button[data-drawer-action="${focusAction.current}"]`;
+      const trigger = actions.current?.querySelector<HTMLButtonElement>(selector) ?? childrenPanel.current?.querySelector<HTMLButtonElement>(selector);
       (trigger ?? actions.current?.querySelector("button"))?.focus();
       focusAction.current = null;
     }
@@ -186,6 +220,11 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
   function start(next: Action) {
     focusAction.current = next;
     setDraft(current);
+    if (next === "schedule") {
+      setScheduleDraft(schedule);
+      setUnknownDate(!schedule.startOn && !schedule.dueOn);
+    }
+    if (next === "add-child") setChildDraft({ title: "", workType: null });
     setRevision(task.revision ?? 1);
     setConfirmSharing(false);
     setAction(next);
@@ -193,19 +232,22 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked) return;
+    if (!canSubmit) return;
     if (action === "edit" && sharingChanged && !confirmSharing) {
       setConfirmSharing(true);
       return;
     }
+    const plan = unknownDate ? { startOn: null, dueOn: null, recurring: false } : scheduleDraft;
     const accepted = action === "edit" ? await onEdit({ ...draft, title: draft.title.trim() })
-      : action === "complete" ? await onComplete() : action === "delete" ? await onDelete() : false;
+      : action === "schedule" ? await onSchedule?.(plan)
+        : action === "add-child" ? await onAddChild?.(childDraft.title.trim(), childDraft.workType)
+          : action === "complete" ? await onComplete() : action === "delete" ? await onDelete() : false;
     if (accepted) endAction();
   }
 
   function endAction() {
-    if (directEdit.current) {
-      directEdit.current = false;
+    if (directAction.current) {
+      directAction.current = false;
       onClose();
       return;
     }
@@ -222,13 +264,18 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
       </div>
       <dl>
         {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
-        <div><dt>업무 구분</dt><dd>{current.workType ? workTypeLabels[current.workType] : "지정 안 함"}</dd></div>
+        <div><dt>업무 구분</dt><dd>{current.workType
+          ? <span className="shared-duty-work-type" data-work-type={current.workType}>{workTypeLabels[current.workType]}</span> : "지정 안 함"}</dd></div>
         <div><dt>담당자</dt><dd>{task.assigneeName}</dd></div>
-        <div><dt>마감일</dt><dd>{task.dueOn ? <time dateTime={task.dueOn}>{fullDate.format(new Date(task.dueOn))}</time> : "미정"}</dd></div>
+        {schedule.startOn && <div><dt>시작일</dt><dd><time dateTime={schedule.startOn}>{fullDate.format(new Date(schedule.startOn))}</time></dd></div>}
+        <div><dt>마감일</dt><dd>{schedule.dueOn ? <time dateTime={schedule.dueOn}>{fullDate.format(new Date(schedule.dueOn))}</time> : "미정"}</dd></div>
+        {schedule.recurring && <div><dt>반복</dt><dd>{schedule.repeat ? dutyRepeatLabels[schedule.repeat] : "반복 표시만"}</dd></div>}
       </dl>
-      {!action && (canEdit || canComplete || onOpenArchive || onEditParent) && <div className="shared-duty-drawer-actions" ref={actions}>
+      {!action && (canEdit || canSchedule || canComplete || onOpenArchive || onEditParent) && <div className="shared-duty-drawer-actions" ref={actions}>
         {canEdit && <button type="button" data-drawer-action="edit" disabled={blocked || workflowBusy}
           onClick={() => start("edit")}>기본 정보 변경</button>}
+        {canSchedule && <button type="button" data-drawer-action="schedule" disabled={blocked || workflowBusy}
+          onClick={() => start("schedule")}>일정 설정</button>}
         {onEditParent && <button type="button" disabled={blocked || workflowBusy}
           onClick={onEditParent}>상위 업무 기본 정보 변경</button>}
         {onOpenArchive && <button type="button" disabled={blocked || workflowBusy} onClick={onOpenArchive}>업무 보관함</button>}
@@ -262,10 +309,10 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
               <option value="secondary">부업무</option>
             </select>
           </label>
-          {child && <p className="shared-duty-drawer-field-wide shared-duty-drawer-inherited">마감일과 공유 범위는 상위 업무를 따릅니다.</p>}
-          {canChangeSchedule && <>
-            <label>마감일<input type="date" min={task.calendar?.startOn ?? "1900-01-01"}
-              max="2200-12-31" value={draft.dueOn ?? ""} onChange={event => setDraft({ ...draft, dueOn: event.currentTarget.value || null })} /></label>
+          {child && <p className="shared-duty-drawer-field-wide shared-duty-drawer-inherited">공유 범위는 상위 업무를 따릅니다.</p>}
+          {canChangeSharing && <>
+            {!onSchedule && <label>마감일<input type="date" min={task.calendar?.startOn ?? "1900-01-01"}
+              max="2200-12-31" value={draft.dueOn ?? ""} onChange={event => setDraft({ ...draft, dueOn: event.currentTarget.value || null })} /></label>}
             <label>공유 범위
               <select ref={shareSelect} value={draft.visibility} onChange={event => setDraft({ ...draft, visibility: event.currentTarget.value === "team" ? "team" : "private" })}>
                 <option value="private">비공개</option>
@@ -273,6 +320,48 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
               </select>
             </label>
           </>}
+        </fieldset> : action === "schedule" ? <fieldset className="shared-duty-drawer-fields" disabled={locked}>
+          <legend>{child ? "하위업무 일정" : "업무 일정"}</legend>
+          {child && !child.schedule && <p className="shared-duty-drawer-field-wide shared-duty-drawer-inherited">현재 상위 업무 일정을 사용합니다.</p>}
+          <label className="shared-duty-drawer-toggle shared-duty-drawer-field-wide">
+            <input type="checkbox" checked={unknownDate} onChange={event => {
+              const unknown = event.currentTarget.checked;
+              setUnknownDate(unknown);
+              if (unknown) setScheduleDraft({ ...scheduleDraft, recurring: false, repeat: undefined });
+            }} />날짜 미정
+          </label>
+          <label>시작일<input type="date" min="1900-01-01" max={scheduleDraft.dueOn ?? "2200-12-31"}
+            disabled={unknownDate} value={unknownDate ? "" : scheduleDraft.startOn ?? ""}
+            onChange={event => setScheduleDraft({ ...scheduleDraft, startOn: event.currentTarget.value || null })} /></label>
+          <label>마감일<input type="date" min={scheduleDraft.startOn ?? "1900-01-01"} max="2200-12-31"
+            disabled={unknownDate} value={unknownDate ? "" : scheduleDraft.dueOn ?? ""}
+            onChange={event => setScheduleDraft({ ...scheduleDraft, dueOn: event.currentTarget.value || null })} /></label>
+          <label className="shared-duty-drawer-toggle shared-duty-drawer-field-wide">
+            <input type="checkbox" disabled={unknownDate} checked={!unknownDate && scheduleDraft.recurring}
+              onChange={event => {
+                const recurring = event.currentTarget.checked;
+                setScheduleDraft({ ...scheduleDraft, recurring, repeat: recurring ? scheduleDraft.repeat : undefined });
+              }} />반복 업무로 표시
+          </label>
+          {!unknownDate && scheduleDraft.recurring && (scheduleDraft.startOn || scheduleDraft.dueOn) &&
+            <div className="shared-duty-drawer-field-wide">
+              <DutyRepeatField value={scheduleDraft.repeat} onChange={repeat => setScheduleDraft({ ...scheduleDraft, repeat })} />
+            </div>}
+          {!validSchedule && <p className="shared-duty-drawer-field-wide shared-duty-drawer-inherited">
+            시작일이나 마감일을 입력해 주세요. 시작일은 마감일보다 늦을 수 없습니다.
+          </p>}
+        </fieldset> : action === "add-child" ? <fieldset className="shared-duty-drawer-fields" disabled={locked}>
+          <legend>하위업무 추가</legend>
+          <label className="shared-duty-drawer-field-wide">하위업무 이름<input type="text" required maxLength={1000}
+            value={childDraft.title} onChange={event => setChildDraft({ ...childDraft, title: event.currentTarget.value })} /></label>
+          <label>업무 구분<select value={childDraft.workType ?? ""} onChange={event => {
+            const value = event.currentTarget.value;
+            setChildDraft({ ...childDraft, workType: value === "primary" || value === "secondary" ? value : null });
+          }}>
+            <option value="">지정 안 함</option>
+            <option value="primary">주업무</option>
+            <option value="secondary">부업무</option>
+          </select></label>
         </fieldset> : <p>{action === "complete" ? "이 업무를 완료하시겠습니까?" : "이 업무를 삭제하시겠습니까?"}</p>}
         {stale && <p role="alert">업무가 변경되었습니다. 취소한 뒤 최신 내용으로 다시 열어 주세요.</p>}
         {confirmSharing ? <section className="shared-duty-drawer-sharing-confirm" aria-labelledby={confirmHeading}>
@@ -292,21 +381,36 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
         </section> : <div className="shared-duty-drawer-actions">
           <button type="button" disabled={saving || !!onRetry} onClick={endAction}>{action === "delete" ? "X 취소" : "취소"}</button>
           <button type="submit" className={action === "delete" ? "shared-duty-drawer-danger" : "shared-duty-primary"}
-            disabled={locked || action === "edit" && !draft.title.trim()}>
-            {action === "edit" ? "수정 저장" : action === "complete" ? "완료 저장" : "O 삭제"}
+            disabled={!canSubmit}>
+            {action === "edit" ? "수정 저장" : action === "schedule" ? "일정 저장" : action === "add-child" ? "하위업무 저장"
+              : action === "complete" ? "완료 저장" : "O 삭제"}
           </button>
         </div>}
       </form>}
       {error && <p className="shared-duty-drawer-error" role="alert">{error}</p>}
       {onRetry && <button type="button" onClick={() => { void onRetry().then(accepted => { if (accepted) endAction(); }); }}>같은 요청 다시 보내기</button>}
     </section>
+    {!action && !child && (childCount > 0 || canAddChild) && <details ref={childrenPanel} className="shared-duty-drawer-children"
+      open={childrenOpen} onToggle={event => setChildrenOpen(event.currentTarget.open)}>
+      <summary>하위업무 {childCount}건</summary>
+      {!!childCount && <ul>{task.structure?.checklist.map((item, index) => {
+        const plan = dutyDatePlan(task, index);
+        const done = !!task.completedAt || completedChildren.has(index);
+        const label = <><span>{item.title}</span><small>{done ? "완료 · " : ""}{plan.dueOn ?? plan.startOn ?? "날짜 미정"}</small>
+          {item.workType && <span className="shared-duty-work-type" data-work-type={item.workType}>{workTypeLabels[item.workType]}</span>}</>;
+        return <li key={index}>{onSelectChild ? <button type="button" disabled={blocked || workflowBusy}
+          onClick={event => onSelectChild(index, event.currentTarget)}>{label}</button> : <div>{label}</div>}</li>;
+      })}</ul>}
+      {canAddChild && <button type="button" data-drawer-action="add-child" disabled={blocked || workflowBusy || childCount >= 100}
+        onClick={() => start("add-child")}>하위업무 추가</button>}
+    </details>}
     {!action && loadDetailsHistory && <DutyDetailsHistory load={loadDetailsHistory} revision={task.revision ?? 1} hasChildren={childCount > 0} />}
-    {workflow ? <StaffWorkflowCalendarPanel {...workflow} onPendingChange={pendingChanged} inputsLocked={!!action || saving || !!onRetry} /> :
+    <div hidden={!!action}>{workflow ? <StaffWorkflowCalendarPanel {...workflow} onPendingChange={pendingChanged} inputsLocked={!!action || saving || !!onRetry} /> :
       <section className="shared-duty-drawer-summary" aria-label="진행 단계">
         <h3>진행 단계</h3>
         <p role={workflowStatus ? "status" : undefined}>{workflowStatus || "연결된 진행 단계가 없습니다."}</p>
         {canStartWorkflow && <button type="button" className="shared-duty-primary" disabled={blocked || !!action}
           onClick={onStartWorkflow}>진행 단계 연결</button>}
-      </section>}
+      </section>}</div>
   </CalendarDrawerShell>;
 }

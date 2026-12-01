@@ -1,5 +1,6 @@
-import type { SharedDuty } from "./shared-staff-duty-api";
-import { dutyDateAdd } from "./staff-duty-progress";
+import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
+import { dutyDateAdd, isDutyScheduledDate } from "./staff-duty-progress";
+import type { DutySchedule } from "./staff-duty-progress-types";
 import { resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
 
 type Importance = "normal" | "high" | "low";
@@ -28,20 +29,54 @@ const rank = { high: 0, normal: 1, low: 2 } as const;
 const msPerDay = 86_400_000;
 const columnMask = (first: number, last: number) => ((1 << (last - first + 1)) - 1) << first;
 
-export function dutyCalendarInterval(task: Pick<SharedDuty, "dueOn" | "calendar"> & Partial<Pick<SharedDuty, "id" | "visibility">>): CalendarInterval | null {
-  const dueOn = task.dueOn;
-  const startOn = task.calendar?.startOn;
+type CalendarTask = Pick<SharedDuty, "dueOn" | "calendar"> & Partial<Pick<SharedDuty, "structure" | "id" | "visibility">>;
+
+export function dutyDatePlan(task: CalendarTask, childIndex?: number): SharedDutyDatePlan {
+  const childSchedule = childIndex === undefined ? undefined : task.structure?.checklist[childIndex]?.schedule;
+  return childSchedule ?? {
+    startOn: task.calendar?.startOn ?? null,
+    dueOn: task.dueOn,
+    recurring: task.calendar?.recurring ?? false,
+    ...(task.calendar?.repeat ? { repeat: task.calendar.repeat } : {}),
+  };
+}
+
+export function dutyCalendarInterval(task: CalendarTask, childIndex?: number): CalendarInterval | null {
+  const { dueOn, startOn, recurring } = dutyDatePlan(task, childIndex);
   const from = startOn && (!dueOn || startOn <= dueOn) ? startOn : dueOn;
   if (!from) return null;
   const through = dueOn ?? from;
   const importance = task.calendar?.importance ?? "normal";
-  const singleRecurring = from === through && task.calendar?.recurring;
+  const singleRecurring = from === through && recurring;
   const shared = task.visibility === "team";
   const dot = !shared && (importance === "low" || importance === "normal" && singleRecurring);
   return {
     from, through, dueOn, importance, color: resolveDutyCalendarColor(task.calendar, task.id), shared,
     shape: dot ? "dot" : "bar",
   };
+}
+
+/** Project one record across the visible dates. The first item is its saved interval. */
+export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number | undefined,
+  { start, end }: { start: string; end: string }, completedOn?: string | null): CalendarInterval[] {
+  const original = dutyCalendarInterval(task, childIndex);
+  if (!original) return [];
+  const plan = dutyDatePlan(task, childIndex);
+  if (!plan.recurring || !plan.repeat) return [original];
+  const anchor = original.through;
+  const bounds = { startDate: anchor, endDate: completedOn ?? null };
+  const anchorDate = new Date(anchor + "T00:00:00Z");
+  const rule: DutySchedule = plan.repeat === "daily" ? { ...bounds, kind: "daily", weekdaysOnly: false }
+    : plan.repeat === "weekly" ? { ...bounds, kind: "weekly", weekdays: [anchorDate.getUTCDay() || 7] }
+      : { ...bounds, kind: "monthly", days: [anchorDate.getUTCDate()] };
+  const occurrences = [original];
+  const shape = !original.shared && original.importance !== "high" ? "dot" : "bar";
+  const lastDate = bounds.endDate && bounds.endDate < end ? bounds.endDate : end;
+  for (let day = anchor < start ? start : dutyDateAdd(anchor, 1); day <= lastDate; day = dutyDateAdd(day, 1)) {
+    if (!isDutyScheduledDate(rule, day)) continue;
+    occurrences.push({ ...original, from: day, through: day, dueOn: original.dueOn ? day : null, shape });
+  }
+  return occurrences;
 }
 
 export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: string, laneLimit: number, viewMonth?: string) {
