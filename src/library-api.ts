@@ -22,6 +22,12 @@ export type LibraryBook = {
   storageLocation?: string; isbn?: string | null; condition?: LibraryCopyCondition;
   recheckReason?: LibraryRecheckReason | null; recheckNote?: string | null;
 };
+export function libraryBookStatus(book: Pick<LibraryBook, "loaned" | "verified" | "condition">) {
+  if (book.loaned) return "대여 중";
+  if (book.condition === "missing") return "위치 확인 필요";
+  if (book.condition === "damaged") return "훼손 · 대여 보류";
+  return book.verified ? "대여 가능" : "실물 미확인";
+}
 export type BookSelection = "qr" | "ledger" | "serial";
 export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt: string; returnedAt: string | null;
   bookSelection: BookSelection | null; returnSelection?: "qr" | "serial" | null; cancelled?: boolean;
@@ -35,7 +41,8 @@ export type LibraryList = { books: LibraryBook[]; total: number; counts: Library
 type Target = { id: string; revision: number };
 export type LibraryNumberSlot = { bookNumber: string; occupant: (Target & { title: string }) | null };
 export type LibraryNumberChange = { bookNumber: string; expectedOccupant: Target | null };
-type LibrarySearchBook = Pick<LibraryBook, "id" | "serial" | "bookNumber" | "title" | "author" | "publisher" | "verified" | "loaned">;
+type LibrarySearchBook = Pick<LibraryBook, "id" | "serial" | "bookNumber" | "title" | "author" | "publisher" | "verified" | "loaned">
+  & { condition: LibraryCopyCondition };
 export type LibraryVerification = Target & { barcode: string; allowShared: boolean; requestId: string };
 export type LibraryCommand =
   | { op: "verify"; barcode: string; allowShared: boolean } & Target
@@ -81,6 +88,7 @@ export class LibraryError extends Error {
   constructor(readonly code: "shared_barcode" | "conflict" | "access" | "invalid" | "unavailable", message: string) { super(message); }
 }
 const libraryErrors = new Map<string, [LibraryError["code"], string]>([
+  ["library_new_number_limit", ["invalid", "새로 지정하는 기본번호와 복본 순번은 각각 999,999,999 이하로 입력해 주세요. 이미 발급된 번호는 계속 사용할 수 있습니다."]],
   ["library_invalid_barcode", ["invalid", "책에 인쇄된 바코드인지 확인한 뒤 다시 스캔해 주세요."]],
   ["library_invalid_recheck_reason", ["invalid", "재확인 항목과 기타 내용을 확인해 주세요."]],
   ["library_invalid_isbn", ["invalid", "ISBN 10자리 또는 13자리를 확인해 주세요."]],
@@ -125,14 +133,16 @@ function optionalDisplayNumber(value: unknown): string | undefined {
   if (value == null) return undefined;
   return displayNumber(value);
 }
+function parseCondition(value: unknown): LibraryCopyCondition {
+  return value === "ok" || value === "missing" || value === "damaged" ? value : malformed();
+}
 function parseBook(input: unknown): LibraryBook {
   const b = row(input);
   const serial = integer(b.serial);
   const bookNumber = optionalDisplayNumber(b.bookNumber);
   const code = b.classificationCode;
   if (code != null && !validLibraryClassification(code)) return malformed();
-  const condition = b.condition ?? "ok";
-  if (condition !== "ok" && condition !== "missing" && condition !== "damaged") return malformed();
+  const condition = parseCondition(b.condition ?? "ok");
   const reason = b.recheckReason ?? null;
   if (reason !== null && (typeof reason !== "string" || !Object.hasOwn(libraryRecheckReasons, reason))) return malformed();
   return { id: id(b.id), serial, bookNumber, title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null,
@@ -284,7 +294,8 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
       const books = rows(result.books, value => {
         const b = row(value);
         return { id: id(b.id), serial: integer(b.serial), bookNumber: optionalDisplayNumber(b.bookNumber), title: text(b.title),
-          author: text(b.author), publisher: text(b.publisher), verified: bool(b.verified), loaned: bool(b.loaned) };
+          author: text(b.author), publisher: text(b.publisher), verified: bool(b.verified), loaned: bool(b.loaned),
+          condition: parseCondition(b.condition) };
       });
       return { books, total: integer(result.total) };
     },

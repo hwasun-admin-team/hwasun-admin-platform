@@ -23,7 +23,7 @@ begin
   if translate(initials, consonants, '') <> '' or initials = '' then initials := null; end if;
 
   with matches as materialized (
-    select c.id, c.serial, c."bookNumber", c.title, c.author, c.publisher, c.verified, c.loaned,
+    select c.id, c.serial, c."bookNumber", c.title, c.author, c.publisher, c.verified, c.loaned, c."condition",
            display.number = number_term as exact_number,
            split_part(display.number, '-', 1)::integer as base,
            coalesce(nullif(split_part(display.number, '-', 2), ''), '0')::integer as copy_index
@@ -40,7 +40,7 @@ begin
   )
   select jsonb_build_object('total', (select count(*) from matches), 'books', coalesce((
     select jsonb_agg(jsonb_build_object('id', id, 'serial', serial, 'bookNumber', "bookNumber", 'title', title,
-      'author', author, 'publisher', publisher, 'verified', verified, 'loaned', loaned)
+      'author', author, 'publisher', publisher, 'verified', verified, 'loaned', loaned, 'condition', "condition")
       order by exact_number desc, base, copy_index, id) from page), '[]'::jsonb)) into result;
   return result;
 end;

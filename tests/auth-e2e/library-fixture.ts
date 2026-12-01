@@ -64,6 +64,10 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
   const registeredCopies = () => [...books, ...deleted.values()];
   const nextSerial = () => Math.max(0, ...registeredCopies().map(book => book.serial)) + 1;
   const issuedNumbers = () => [...registeredCopies().map(libraryBookNumber), ...vacancies];
+  const aboveManualLimit = (number: string) =>
+    number.split("-").some(part => Number(part) > 999_999_999) && !issuedNumbers().includes(number);
+  const numberLimitError = (route: Route) =>
+    route.fulfill({ status: 400, json: { code: "22023", message: "library_new_number_limit" } });
   const nextDisplayNumber = () => Math.max(0, ...issuedNumbers().map(number => Number(number.split("-")[0]))) + 1;
   const catalogQueries: CatalogQuery[] = [];
   const reference = {
@@ -135,7 +139,9 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     const found = books.filter(book => libraryBookNumber(book) === exact || book.title.toLowerCase().normalize("NFC").includes(query)
       || (/^[ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ]+$/u.test(initials) && initialForm(book.title).includes(initials)));
     found.sort((a,b) => Number(libraryBookNumber(b) === exact) - Number(libraryBookNumber(a) === exact) || compareLibraryBookNumbers(a,b));
-    return route.fulfill({ json:{ books:found.slice(p_offset, p_offset+p_limit).map(presented), total:found.length } });
+    const matches = found.slice(p_offset, p_offset+p_limit).map(({ id, serial, bookNumber, title, author, publisher, verified, loaned, condition }) =>
+      ({ id, serial, bookNumber: bookNumber ?? null, title, author, publisher, verified, loaned, condition: condition ?? "ok" }));
+    return route.fulfill({ json:{ books:matches, total:found.length } });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_library_read_v1`, async route => {
     const q = scope(route).p_query;
@@ -154,6 +160,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       return route.fulfill({ json: { borrowers: matches, total: matches.length } });
     }
     if (q.kind === "numberSlot") {
+      if (aboveManualLimit(q.bookNumber)) return numberLimitError(route);
       const occupant = books.find(b => libraryBookNumber(b) === q.bookNumber);
       return route.fulfill({ json: { bookNumber: q.bookNumber,
         occupant: occupant ? { id: occupant.id, title: occupant.title, revision: occupant.revision } : null } });
@@ -252,6 +259,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
     } else if (cmd.op === "edit") {
       if (cmd.numberChange) {
         const { bookNumber, expectedOccupant } = cmd.numberChange;
+        if (aboveManualLimit(bookNumber)) return numberLimitError(route);
         const other = books.find(b => libraryBookNumber(b) === bookNumber);
         if ((other?.id ?? null) !== (expectedOccupant?.id ?? null) || other?.revision !== expectedOccupant?.revision)
           return route.fulfill({ status:409, json:{code:"40001",message:"library_revision_conflict"} });

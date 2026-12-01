@@ -126,6 +126,20 @@ begin
 end;
 $parts$;
 
+-- Reserve headroom for automatic allocation, which advances past the highest
+-- issued base or suffix. Returning to an existing slot does not advance it.
+create function portal_private.library_check_manual_number(project uuid, parts integer[]) returns void
+language plpgsql stable strict security invoker set search_path='' as $limit$
+begin
+  if greatest(parts[1],parts[2])>999999999 and not exists (
+    select from portal_private.library_number_slots s
+     where s.project_id=project and s.base_number=parts[1] and s.suffix=parts[2]
+  ) then
+    raise exception using errcode='22023',message='library_new_number_limit';
+  end if;
+end;
+$limit$;
+
 -- Keep legacy ordinary numbers absent from optional output fields, including
 -- their historical snapshots and reference projection.
 create function portal_private.library_slot_override(project uuid, book uuid, original integer) returns text
@@ -150,6 +164,7 @@ begin
     raise exception using errcode='22023',message='library_invalid_command';
   end if;
 
+  perform portal_private.library_check_manual_number(project,parts);
   insert into portal_private.library_number_slots(project_id,base_number,suffix)
     values(project,parts[1],parts[2]) on conflict(project_id,base_number,suffix) do nothing;
   select s.book_id,b.revision into occupant,occupant_revision from portal_private.library_number_slots s
@@ -171,10 +186,11 @@ begin
 end;
 $assign$;
 
-revoke all on function portal_private.library_number_parts(text),portal_private.library_slot_override(uuid,uuid,integer),
+revoke all on function portal_private.library_number_parts(text),portal_private.library_check_manual_number(uuid,integer[]),
+  portal_private.library_slot_override(uuid,uuid,integer),
   portal_private.library_assign_number(uuid,uuid,jsonb) from public,anon,authenticated,service_role;
 grant execute on function portal_private.library_number_parts(text) to portal_foundation_executor,portal_library_reference_reader;
-grant execute on function portal_private.library_slot_override(uuid,uuid,integer),
+grant execute on function portal_private.library_check_manual_number(uuid,integer[]),portal_private.library_slot_override(uuid,uuid,integer),
   portal_private.library_assign_number(uuid,uuid,jsonb) to portal_foundation_executor;
 
 grant portal_foundation_executor,portal_library_reference_reader to current_user with inherit false,set true;
@@ -260,6 +276,9 @@ begin
     if not portal_private.ops_keys(q,array['kind','bookNumber']) or jsonb_typeof(q->'bookNumber') is distinct from 'string'
        or portal_private.library_number_parts(q->>'bookNumber') is null then
       raise exception using errcode='22023',message='library_invalid_serial';
+    end if;
+    if kind='numberSlot' then
+      perform portal_private.library_check_manual_number(project,portal_private.library_number_parts(q->>'bookNumber'));
     end if;
     select b.id,jsonb_build_object('id',b.id,'title',b.title,'revision',b.revision)
       into book_id,payload from portal_private.library_number_slots s

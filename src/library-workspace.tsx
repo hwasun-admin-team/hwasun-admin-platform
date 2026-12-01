@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { compareLibraryBookNumbers, createLibraryApi, createLibraryReferenceApi, libraryBookNumber, libraryRecheckReasons, loadLibraryCatalogSource, parseLibraryBookNumber } from "./library-api";
+import { compareLibraryBookNumbers, createLibraryApi, createLibraryReferenceApi, libraryBookNumber, libraryBookStatus, libraryRecheckReasons, loadLibraryCatalogSource, parseLibraryBookNumber } from "./library-api";
 import type { LibraryApi, LibraryBook, LibraryCatalogApi, LibraryCommand, LibraryCopyCondition, LibraryList, LibraryStatus } from "./library-api";
 import { LibraryScanner, downloadLibraryInspectionLabel, downloadLibraryLabels, encodeLibraryQR, isbnFromBookBarcode, parseLibraryQR, physicalBarcodeError } from "./library-field";
 import type { LibraryScannerHandle } from "./library-field";
@@ -30,13 +30,11 @@ const filters = [
 const stages = [["ledger", "도서대장"], ["labels", "QR 라벨"], ["circulation", "대여·반납"], ["audit", "서가 점검"]] as const;
 const messageOf = (error: unknown) => error instanceof Error ? error.message : "요청을 처리하지 못했습니다. 다시 시도해 주세요.";
 const copyConditions: Record<LibraryCopyCondition, string> = { ok: "정상", missing: "분실 의심", damaged: "훼손" };
-const bookStatus = (book: LibraryBook) => book.loaned ? "대여 중" : book.condition === "missing" ? "위치 확인 필요" :
-  book.condition === "damaged" ? "훼손 · 대여 보류" : !book.verified ? "실물 미확인" : "대여 가능";
 
 function Status({ book, inspection = false }: { book: LibraryBook; inspection?: boolean }) {
   if (book.recheckReason) return <span className="lb-status lb-needs-recheck">재확인 필요</span>;
   return <span className={'lb-status ' + (book.loaned ? 'lb-loaned' : !book.verified || (book.condition ?? "ok") !== "ok" ? 'lb-unverified' : 'lb-available')}>
-    {inspection && book.verified && "실물 확인 · "}{bookStatus(book)}</span>;
+    {inspection && book.verified && "실물 확인 · "}{libraryBookStatus(book)}</span>;
 }
 
 function QuickMark() {
@@ -50,7 +48,7 @@ function BookSummary({ book, showDetails = true, reference = false, inspection =
       <h3>{book.title} {book.quick && <QuickMark />}</h3>
       {!reference && book.recheckReason && <p className="lb-recheck-summary">
         <strong>재확인할 항목</strong> {libraryRecheckReasons[book.recheckReason]}{book.recheckNote && ` · ${book.recheckNote}`}
-        {bookStatus(book) !== "대여 가능" && ` · ${bookStatus(book)}`}
+        {libraryBookStatus(book) !== "대여 가능" && ` · ${libraryBookStatus(book)}`}
       </p>}
       {showDetails && <dl>{([["지은이", book.author], ["출판사", book.publisher], [isbnLabel, book.isbn], ["보관 위치", reference ? null : book.storageLocation || "확인 필요"],
         ["실물 상태", book.condition && book.condition !== "ok" ? copyConditions[book.condition] : null],
@@ -908,7 +906,7 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
             <strong>{book.title} {book.quick && <QuickMark />}</strong>{(book.author || book.publisher) && <span>{[book.author,book.publisher].filter(Boolean).join(" · ")}</span>}
             {!reference && <span>{book.storageLocation ? `위치 ${book.storageLocation}` : "위치 확인 필요"}{book.isbn ? ` · ISBN ${book.isbn}` : ""}</span>}
             {!reference && book.recheckReason && <span>재확인 · {libraryRecheckReasons[book.recheckReason]}
-              {bookStatus(book) !== "대여 가능" && ` · ${bookStatus(book)}`}</span>}
+              {libraryBookStatus(book) !== "대여 가능" && ` · ${libraryBookStatus(book)}`}</span>}
           </span><Status book={book} inspection={!!inspectionProjectId} /></>;
           return <li key={book.id}>{labels ? <label className="lb-book-row lb-selectable">
             <input type="checkbox" aria-label={`도서 번호 ${number} ${book.title} 라벨 선택`} checked={selected.has(book.id)} disabled={!book.verified || printing} onChange={e => changeSelected([book],e.target.checked)} />{text}

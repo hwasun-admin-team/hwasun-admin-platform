@@ -107,9 +107,12 @@ it("finds eligible copies across the whole institution by exact number, title an
     asActor<{total:number; books:{serial:number;id:string;title:string}[]}>(reader,
       "select public.portal_library_title_search_v1($1,$2,$3,$4,8) result",[project,expected,term,offset]);
   try {
+    await db.query(`update portal_private.library_books set verified_at=now(),
+      copy_condition=case serial when 190 then 'damaged' else 'missing' end where project_id=$1 and serial in (190,191)`,[source]);
     const first = await search("ㅈㅂㄱ"), second = await search("장보고",8);
     expect(first.total).toBe(15);
     expect(first.books.map(book => book.serial)).toEqual([190,191,192,193,194,195,196,197]);
+    expect(first.books.slice(0,3)).toMatchObject([{verified:true,condition:"damaged"}, {verified:true,condition:"missing"}, {verified:false,condition:"ok"}]);
     expect(second.books.map(book => book.serial)).toEqual([198,199,200,201,202,203,204]);
     expect(new Set([...first.books,...second.books].map(book=>book.id)).size).toBe(15);
     expect(await search("ᄌᄇᄀ")).toEqual(first);
@@ -119,6 +122,7 @@ it("finds eligible copies across the whole institution by exact number, title an
     await expect(search("장보고",0,unrelated)).rejects.toMatchObject({code:"42501"});
     await expect(search("장보고",0,source,owner)).rejects.toMatchObject({code:"42501"});
   } finally {
+    await db.query("update portal_private.library_books set verified_at=null,copy_condition='ok' where project_id=$1 and serial in (190,191)",[source]);
     await db.query(`update portal_private.library_books set title='Synthetic title '||serial,note='PRIVATE-NOTE'
       where project_id=$1 and serial between 190 and 205`,[source]);
     await db.query("update portal_private.library_books set title='Other title' where id=$1",[unrelatedBook]);
@@ -340,6 +344,11 @@ it("swaps display slots atomically, reserves vacancies and keeps physical record
   for (const invalid of ["0","01","1-0","2147483648","2-2147483648"]) {
     await expect(slot(invalid)).rejects.toMatchObject({code:"22023"});
   }
+  for (const unused of ["1000000000","2-1000000000","2147483647","2-2147483647"]) {
+    await expect(slot(unused)).rejects.toMatchObject({code:"22023",message:"library_new_number_limit"});
+    await expect(command(move(a.id,2,unused,null))).rejects.toMatchObject({code:"22023",message:"library_new_number_limit"});
+  }
+  expect(await slot("999999999-999999999")).toMatchObject({occupant:null});
 
   await command({op:"delete",id:b.id,revision:2});
   expect(await slot("1")).toEqual({bookNumber:"1",occupant:null});
@@ -371,6 +380,17 @@ it("swaps display slots atomically, reserves vacancies and keeps physical record
     await db.query("insert into portal_private.library_books(project_id,serial,title) values($1,$2,'Imported copy')",[project,explicitSerial]);
     expect(await number(String(explicitSerial))).toMatchObject({book:{serial:explicitSerial,bookNumber:null}});
   }
+  // Numbers already issued by a historical import remain valid even above the manual ceiling.
+  await db.query(`insert into portal_private.library_number_slots(project_id,base_number,suffix)
+    values($1,2147483647,0),($1,7,2147483647)`,[project]);
+  expect(await slot("2147483647")).toMatchObject({occupant:null});
+  await command(move(e.id,2,"2147483647",null));
+  expect(await slot("2147483647")).toMatchObject({occupant:{id:e.id,revision:3}});
+  await command(move(d.id,2,"2147483647",{id:e.id,revision:3}));
+  expect((await number("2147483647")).book.id).toBe(d.id);
+  expect(await slot("7-2147483647")).toMatchObject({occupant:null});
+  await command(move(e.id,4,"7-2147483647",null));
+  expect((await number("7-2147483647")).book.id).toBe(e.id);
   await expect(asActor(readOnly,"select count(*) result from portal_private.library_number_slots",[])).rejects.toMatchObject({code:"42501"});
 });
 
@@ -446,8 +466,9 @@ it("keeps physical copies separate across ISBN reuse, serial circulation and aud
     await page.render({viewport,canvas:paper as unknown as HTMLCanvasElement,
       canvasContext:paper.getContext("2d") as unknown as CanvasRenderingContext2D}).promise;
     // Crop the first printed label as the user would when cutting it from A4.
-    const label = createCanvas(Math.ceil(paper.width/2),Math.ceil(paper.height/4));
-    label.getContext("2d").drawImage(paper,0,0);
+    const mm = (length: number) => Math.round(length * 300 / 25.4);
+    const label = createCanvas(mm(95),mm(54));
+    label.getContext("2d").drawImage(paper,-mm(10),-mm(13));
     const scanned = new BrowserQRCodeReader().decodeFromCanvas(label as unknown as HTMLCanvasElement).getText();
     expect(parseLibraryQR(scanned,source)).toBe(first);
     expect(await detail(parseLibraryQR(scanned,source))).toMatchObject({book:{serial:baseBook.serial+1,id:first}});

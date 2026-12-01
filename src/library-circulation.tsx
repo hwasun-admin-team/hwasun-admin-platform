@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LibraryError, libraryBookNumber, parseLibraryBookNumber } from "./library-api";
+import { LibraryError, libraryBookNumber, libraryBookStatus, parseLibraryBookNumber } from "./library-api";
 import type { BookSelection, LibraryApi, LibraryBorrower, LibraryCommand, LibraryHistory } from "./library-api";
 import { LibraryRentalReceiptButton } from "./library-rental-receipt";
 import { parseInventoryQR } from "./smart-inventory-model";
@@ -307,7 +307,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
         {matches.books.map(item => <button key={item.id} type="button" disabled={entryLocked}
           onClick={() => void readBook(libraryBookNumber(item), "serial", "number", item.id)}>
           <strong>도서 번호 {libraryBookNumber(item)} · {item.title}</strong>
-          <span>{[item.author, item.publisher, item.loaned ? "대여 중" : item.verified ? "대여 가능" : "실물 미확인"].filter(Boolean).join(" · ")}</span>
+          <span>{[item.author, item.publisher, libraryBookStatus(item)].filter(Boolean).join(" · ")}</span>
         </button>)}
         {matches.total > pageSize && <div className="lib-field-paging">
           <button type="button" disabled={entryLocked || matches.offset === 0} onClick={() => void findBooks(matches.offset-pageSize)}>이전 검색 결과</button>
@@ -323,7 +323,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     {book && <div className="lib-circ-card lib-circ-record">
       <div className="lib-circ-heading"><div><span>도서 번호 {libraryBookNumber(book)}</span><h3>{book.title}</h3></div>
         <strong className={"lib-circ-status lb-status " + (book.loaned ? "lb-loaned" : loanBlocked || !book.verified ? "lb-unverified" : "lb-available")}>
-          {book.loaned ? "대여 중" : loanBlocked ? "대여 보류" : !book.verified ? "실물 미확인" : "대여 가능"}</strong></div>
+          {libraryBookStatus(book)}</strong></div>
       {book.loaned && activeLoan && <>
         <dl className="lib-circ-current">
           {activeLoan.borrowerName && <div><dt>대여자</dt><dd>{activeLoan.borrowerName}</dd></div>}

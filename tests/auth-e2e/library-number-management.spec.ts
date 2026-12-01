@@ -22,8 +22,13 @@ test("reviews both books before swapping their numbers and retries the same edit
   const dialog = page.getByRole("dialog", { name: "도서 확인" });
   await expect(dialog.getByText("복본 등록 및 실물 상태")).toHaveCount(0);
   await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
-  await dialog.getByLabel("도서 번호", { exact: true }).fill("2");
+  const numberField = dialog.getByLabel("도서 번호", { exact: true });
   const save = dialog.getByRole("button", { name: "변경 저장" });
+  await numberField.fill("2147483647");
+  await dialog.getByRole("button", { name: "번호 확인" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("999,999,999");
+  await expect(save).toBeDisabled();
+  await numberField.fill("2");
   await expect(save).toBeDisabled();
   await dialog.getByRole("button", { name: "번호 확인" }).click();
   await expect(dialog.getByText(/‘합성 두 번째 도서’의 2번과 이 책의 1번을 교환/)).toBeVisible();
