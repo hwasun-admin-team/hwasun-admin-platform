@@ -1,5 +1,5 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { InventoryQrCamera, type InventoryQrCameraStatus } from "./inventory-qr-camera";
+import { InventoryQrCamera, readLibraryBarcodePhoto, type InventoryQrCameraStatus } from "./inventory-qr-camera";
 import { opsUUID } from "./operations-model";
 import "./library-field.css";
 
@@ -68,6 +68,8 @@ export function LibraryScanner({
 }: ScannerProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoTarget = useRef(targetKey);
   const video = useRef<HTMLVideoElement>(null);
   const camera = useRef<InventoryQrCamera | null>(null);
   const mounted = useRef(false);
@@ -171,7 +173,28 @@ export function LibraryScanner({
   return <div className="lib-field-scanner">
     <div className="lib-field-scanner-tools"><label htmlFor={inputId}>{label}</label>
       <button type="button" disabled={disabled || (!running && blocked)} onClick={() => running ? camera.current?.stop() : void start()}>
-        {running ? "카메라 끄기" : cameraLabel}</button></div>
+        {running ? "카메라 끄기" : cameraLabel}</button>
+      {!running && <button type="button" disabled={blocked} onClick={() => {
+        photoTarget.current = latest.current.targetKey;
+        photoInput.current?.click();
+      }}>사진으로 스캔</button>}</div>
+    <input hidden ref={photoInput} type="file" accept="image/*" capture="environment" onChange={async event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (!file || blocked || pending.current || photoTarget.current !== latest.current.targetKey) return;
+      const target = photoTarget.current;
+      pending.current = true;
+      setBusy(true); setError(""); setRaw("");
+      try {
+        const code = await readLibraryBarcodePhoto(file);
+        if (mounted.current && target === latest.current.targetKey && !latest.current.disabled && !latest.current.paused) setRaw(code);
+      } catch {
+        if (mounted.current && target === latest.current.targetKey) setError("사진을 판독하지 못했습니다. 바코드 전체를 가운데 놓고 초점을 맞춰 다시 찍어 주세요.");
+      } finally {
+        pending.current = false;
+        if (mounted.current) setBusy(false);
+      }
+    }} />
     <div className="lib-field-video" hidden={!running}>
       <video ref={video} muted playsInline aria-label={`${label} 스캔 화면`} /><span aria-hidden="true" />
     </div>
