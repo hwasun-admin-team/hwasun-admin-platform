@@ -181,6 +181,10 @@ for (const [mode, label] of [["repeat", "같은 업무 반복"], ["adapt", "비�
       await screenshot(page, "staff-workflow-mobile-start.png");
     }
     await submit.click();
+    const calendar = page.getByRole("region", { name: "업무 캘린더", exact: true });
+    await expect(calendar.locator(`[data-shared-calendar-date="${seoulToday()}"]`)).toHaveAttribute("aria-pressed", "true");
+    await calendar.getByRole("button", { name: "업무 메뉴 · " + activeTitle, exact: true }).click();
+    await page.getByRole("group", { name: "업무 작업 선택", exact: true }).getByRole("button", { name: "업무 보관함", exact: true }).click();
     const screen = detail(page);
     await expect(screen.getByRole("heading", { name: activeTitle, exact: true })).toBeVisible();
     const timeline = screen.getByRole("region", { name: "진행 타임라인" });
