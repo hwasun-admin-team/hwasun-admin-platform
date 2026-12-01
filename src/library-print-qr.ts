@@ -34,7 +34,7 @@ export function scanTestedLibraryQR(payload: string) {
       readable(modules, payload, 30 * 300 / 25.4 / width) &&
       readable(modules, payload, 3.5, 3.5 * Math.PI / 180);
   };
-  for (const level of ["M", "Q", "H"] as const) {
+  for (const level of ["H", "Q", "M"] as const) {
     const preferred = QRCode.create(payload, { errorCorrectionLevel: level });
     if (passes(preferred)) return preferred;
     for (const maskPattern of masks) {

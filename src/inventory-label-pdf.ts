@@ -1,4 +1,4 @@
-import { PDFDocument, PrintScaling, fill, rectangle, rgb, setFillingGrayscaleColor, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, PrintScaling, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
@@ -219,18 +219,10 @@ async function qrPage(pdf: PDFDocument, payload: string, qr = QRCode.create(payl
   const quiet = 4, side = qr.modules.size + quiet * 2;
   const template = await PDFDocument.create(), page = template.addPage([side, side]);
   page.drawRectangle({ x: 0, y: 0, width: side, height: side, color: rgb(1, 1, 1) });
-  // One fill keeps touching dark modules solid when their edges fall between printer pixels.
-  page.pushOperators(setFillingGrayscaleColor(0));
-  for (let row = 0; row < qr.modules.size; row++) {
-    let column = 0;
-    while (column < qr.modules.size) {
-      if (!qr.modules.get(row, column)) { column++; continue; }
-      const start = column++;
-      while (column < qr.modules.size && qr.modules.get(row, column)) column++;
-      page.pushOperators(rectangle(start + quiet, side - row - quiet - 1, column - start, 1));
-    }
+  for (let row = 0; row < qr.modules.size; row++) for (let column = 0; column < qr.modules.size; column++) {
+    if (qr.modules.data[row * qr.modules.size + column])
+      page.drawRectangle({ x: column + quiet, y: side - row - quiet - 1, width: 1, height: 1, color: rgb(0, 0, 0) });
   }
-  page.pushOperators(fill());
   // One vector form is reused at both positions, preserving exactly the same QR.
   return pdf.embedPage(page);
 }
