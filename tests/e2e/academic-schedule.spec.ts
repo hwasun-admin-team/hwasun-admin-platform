@@ -37,11 +37,15 @@ test('rejects stale-tab writes and preserves the losing draft for backup', async
 
 test('edits monthly remarks and rejects inverted date ranges without closing the editor', async ({ page }) => {
   await page.goto('/?view=monthly-planner');
+  await page.locator('#schedule-month').selectOption('12');
   await page.getByRole('button', { name: '메모 편집', exact: true }).click();
-  await page.getByLabel('비고 · 다음 달 주요행사', { exact: true }).fill('다음 달 합성 검증 메모');
+  const remarks = page.getByLabel('비고 · 다음 달 주요행사', { exact: true });
+  await expect(remarks).toHaveValue(/1학기 수업일수/);
+  await remarks.fill('다음 달 합성 검증 메모');
   await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
   await expect(page.locator('.schedule-status')).toContainText('저장했습니다');
   await page.reload();
+  await page.locator('#schedule-month').selectOption('12');
   await expect(page.locator('.schedule-remarks')).toContainText('다음 달 합성 검증 메모');
   await page.getByRole('button', { name: '＋ 일정 추가', exact: true }).click();
   await page.getByLabel('행사·계획 내용', { exact: true }).fill('날짜 검사');
