@@ -207,6 +207,20 @@
 .lb-dialog { width: min(34rem,calc(100vw - 24px)); max-height: min(90vh,52rem); max-height: min(90dvh,52rem); margin: auto; padding: 18px; overflow: auto; overscroll-behavior: contain; color: var(--lb-ink); border: 1px solid var(--lb-line); border-top: 5px solid var(--lb-wood); border-radius: 12px; background: var(--lb-paper); box-shadow: 0 18px 72px #291b124d; }
 .lb-dialog::backdrop { background: #2b1c147a; }
 .lb-dialog-head { margin-bottom: 12px; }
+@media (max-width: 640px) {
+  html:has(.lb-create-dialog[open]) { overflow: hidden; }
+  .lb-dialog.lb-create-dialog {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+}
 .lb-detail { display: grid; gap: 9px; padding: 14px; background: var(--lb-parchment); border: 1px solid var(--lb-line); border-radius: 8px; overflow-wrap: anywhere; }
 .lb-detail h3 { font-size: 1.125rem; line-height: 1.5; }
 .lb-detail-meta { font-size: .875rem; }
@@ -224,6 +238,25 @@
 .lb-duplicate-barcode ul { margin: 0; padding-inline-start: 1.3rem; }
 .lb-editor, .lb-editor form { display: grid; gap: 12px; margin-top: 12px; }
 .lb-editor .lb-code { margin: 8px 0; }
+.lb-voice-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.lb-locations { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.lb-locations legend { margin-block-end: 6px; padding: 0; font-size: .9375rem; font-weight: 600; }
+.lb-location-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.library-workspace .lb-location-options button { min-width: 0; padding-inline: 2px; }
+.library-workspace .lb-location-options button[aria-pressed=true] {
+  background: var(--lb-sage-selected); color: var(--lb-sage-ink); border-color: var(--lb-sage-line);
+  box-shadow: inset 0 -2px var(--lb-sage-line);
+}
+.lb-isbn-field small { display: block; margin-top: 5px; color: var(--lb-muted); }
+.lb-number-field { display: grid; gap: 6px; min-width: 0; }
+.lb-number-entry { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.lb-number-entry .lb-field { flex: 1 1 8rem; min-width: 0; }
+.lb-number-field [role=status] { color: var(--lb-muted); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.lb-number-options, .lb-dismiss-quick { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lb-dismiss-quick { min-height: 44px; cursor: pointer; }
+.lb-vacant-numbers { padding: 10px; border: 1px solid var(--lb-line); border-radius: 8px; }
+.lb-vacant-numbers p { margin: 0 0 8px; }
+.lb-vacant-numbers nav { margin-top: 8px; }
 .lb-book-barcode { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
 .lb-book-barcode strong { overflow-wrap: anywhere; }
 .lb-book-barcode p { margin: 0; }
@@ -277,9 +310,7 @@
 .lb-quick-mark { display: inline-block; margin-left: 3px; padding: 1px 6px; color: #69501a; background: #faf1d9; border: 1px solid #e6d19d; border-radius: 4px; font-size: .8125rem; line-height: 1.45; vertical-align: .08em; white-space: nowrap; }
 .library-workspace .lb-delete-trigger { color: #92332d; border-color: #bd908b; margin-inline-end: auto; }
 .library-workspace .lb-delete-trigger:not(:disabled):hover { color: #792a24; border-color: #92332d; background: #fff2ee; }
-.lb-copy-actions, .lb-label-proof { margin-block: 12px; padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
-.lb-copy-actions form { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--lb-line); }
-.lb-copy-actions form button { justify-self: start; }
+.lb-label-proof { margin-block: 12px; padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
 .lb-label-proof ul { display: grid; gap: 8px; list-style: none; padding: 0; }
 .lb-label-proof li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
 .lb-label-proof img { flex-basis: 178px; border: 1px solid var(--lb-line); image-rendering: pixelated; }

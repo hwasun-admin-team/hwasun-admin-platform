@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
 import { decodePrintedLabel, installCameraFrames } from "./library-camera-fixture";
 import { goTo } from "../ui-navigation";
-import { installInventoryVoiceProbe, speechEvent, speechStats } from "../inventory-voice-fixture";
+import { installInventoryVoiceProbe, speechCuePitches, speechEvent, speechStats } from "../inventory-voice-fixture";
 import { bookQR, bookTitle, borrower, copyIds, isbn, libraryFixture, recipientToken } from "./library-fixture";
 
 async function scan(form: Page | Locator, label: string, value: string) {
@@ -149,6 +149,11 @@ test("a book missing from the ledger can be registered from its barcode and comp
   const service = await libraryFixture(page);
   await loginAccessActor(page, "operator");
   await goTo(page, "도서관리");
+  await page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true }).click();
+  const copyDialog = page.getByRole("dialog", { name: "도서 확인" });
+  await copyDialog.getByRole("button", { name: "복본 1권 추가", exact: true }).click();
+  await expect(copyDialog).toContainText("도서 번호 1-1");
+  await copyDialog.getByRole("button", { name: "닫기", exact: true }).click();
   await page.getByRole("button", { name: "새 도서 간단 등록", exact: true }).click();
   const add = page.getByRole("dialog", { name: "새 도서 간단 등록" });
   const barcode = "9788977777771", title = "합성 별빛 도서";
@@ -166,16 +171,17 @@ test("a book missing from the ledger can be registered from its barcode and comp
   await quickRow.click();
   const details = page.getByRole("dialog");
   await details.getByRole("button", { name: "도서 정보 수정" }).click();
-  await details.getByLabel("저자", { exact: true }).fill("합성 글쓴이");
+  await details.getByLabel("지은이", { exact: true }).fill("합성 글쓴이");
   await details.getByLabel("출판사", { exact: true }).fill("합성 출판사");
   await details.getByRole("button", { name: "변경 저장" }).click();
-  await expect.poll(() => service.books[2]?.author).toBe("합성 글쓴이");
-  expect(service.books[2]).toMatchObject({ serial: 3, title, barcode, publisher: "합성 출판사", verified: true });
+  const registered = () => service.books.find(book => book.barcode === barcode);
+  await expect.poll(() => registered()?.author).toBe("합성 글쓴이");
+  expect(registered()).toMatchObject({ serial: 4, bookNumber: "3", title, barcode, publisher: "합성 출판사", verified: true });
   await expect(quickRow.getByText("간단", { exact:true })).toHaveCount(0);
-  expect(service.commands.map(c => c.op)).toEqual(["create", "edit"]);
+  expect(service.commands.map(c => c.op)).toEqual(["copy", "create", "edit"]);
 });
 
-test("optional dictation fills a quick title after a supplier QR and preserves subsequent keyboard edits", async ({ page }) => {
+test("scanning a new book leaves dictation off until requested and preserves subsequent keyboard edits", async ({ page }) => {
   await installInventoryVoiceProbe(page);
   const service = await libraryFixture(page);
   await loginAccessActor(page, "operator");
@@ -183,13 +189,14 @@ test("optional dictation fills a quick title after a supplier QR and preserves s
   await page.getByRole("button", { name:"새 도서 간단 등록" }).click();
   const dialog = page.getByRole("dialog");
   const title = dialog.getByRole("textbox", { name:"도서명", exact:true });
-  const voice = dialog.getByRole("switch", { name:"도서명 음성 입력" });
-  await expect(voice).not.toBeChecked();
-  await voice.check();
+  await expect(dialog.getByRole("switch", { name:"스캔 후 도서명 음성 입력" })).toHaveCount(0);
   expect((await speechStats(page)).starts).toBe(0);
   const supplier = "https://publisher.example.test/books/345";
   await installCameraFrames(page,[await QRCode.toDataURL(supplier, { width:400, margin:6 })]);
   await dialog.getByRole("button", { name:"카메라로 스캔" }).click();
+  await expect(dialog.getByText(supplier, { exact:true })).toBeVisible();
+  expect((await speechStats(page)).starts).toBe(0);
+  await dialog.getByRole("button", { name:"도서명 음성으로 입력" }).click();
   await expect.poll(async () => (await speechStats(page)).starts).toBe(1);
   await speechEvent(page,0,"start");
   await speechEvent(page,0,"result","말로 입력한 도서명");
@@ -201,6 +208,7 @@ test("optional dictation fills a quick title after a supplier QR and preserves s
   await expect(title).toHaveValue("말로 입력한 도서명");
   await title.fill("");
   await scan(dialog,"실물 바코드","9788920000081");
+  await dialog.getByRole("button", { name:"도서명 음성으로 입력" }).click();
   await expect.poll(async () => (await speechStats(page)).starts).toBe(2);
   await speechEvent(page,1,"start");
   await title.fill("직접 고친 도서명");
@@ -211,6 +219,53 @@ test("optional dictation fills a quick title after a supplier QR and preserves s
   await dialog.getByRole("button", { name:"도서 등록", exact:true }).click();
   await expect(dialog).toBeHidden();
   expect(service.books[2]).toMatchObject({ title:"직접 고친 도서명", barcode:"9788920000081" });
+});
+
+test("dictates book metadata by field with distinct cues and saves a location preset", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installInventoryVoiceProbe(page);
+  const service = await libraryFixture(page);
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  await page.getByRole("button", { name: "새 도서 간단 등록", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "새 도서 간단 등록", exact: true });
+  const bounds = await dialog.boundingBox();
+  expect(bounds?.height).toBeCloseTo(844, 0);
+  expect(bounds?.y).toBe(0);
+  await expect(dialog.getByRole("textbox", { name: "실물 바코드", exact: true })).toBeVisible();
+  const fields = [["도서명", "합성 텃밭 이야기"], ["출판사", "합성 출판사"], ["지은이", "합성 지은이"]];
+  for (const [index, [label, value]] of fields.entries()) {
+    await dialog.getByRole("button", { name: `${label} 음성으로 입력`, exact: true }).click();
+    await expect.poll(async () => (await speechStats(page)).starts).toBe(index + 1);
+    await speechEvent(page, index, "start");
+    await expect(dialog.getByRole("button", { name: `${label} 음성 입력 중지`, exact: true })).toBeVisible();
+    await expect.poll(async () => (await speechCuePitches(page)).length).toBe(index * 2 + 1);
+    await speechEvent(page, index, "result", value);
+    await speechEvent(page, index, "end");
+    await expect(dialog.getByRole("textbox", { name: label === "지은이" ? "지은이(선택)" : label, exact: true })).toHaveValue(value);
+    await expect.poll(async () => (await speechCuePitches(page)).length).toBe(index * 2 + 2);
+  }
+  const pitches = await speechCuePitches(page);
+  for (let index = 0; index < pitches.length; index += 2) {
+    expect(pitches[index][1]).toBeGreaterThan(pitches[index][0]);
+    expect(pitches[index + 1][1]).toBeLessThan(pitches[index + 1][0]);
+  }
+
+  const locations = dialog.getByRole("group", { name: "보관 위치" });
+  for (const name of ["도서관", "강의실", "사무실", "기타"]) {
+    await expect(locations.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  await locations.getByRole("button", { name: "강의실", exact: true }).click();
+  await expect(locations.getByRole("button", { name: "강의실", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const isbnCode = "9780306406157";
+  await scan(dialog, "실물 바코드", isbnCode);
+  await expect(dialog.getByRole("textbox", { name: "국제표준도서번호(ISBN)", exact: true })).toHaveValue(isbnCode);
+  expect(await speechCuePitches(page)).toEqual(pitches);
+  await dialog.getByRole("button", { name: "도서 등록", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(service.commands).toEqual([expect.objectContaining({ op: "create", title: fields[0][1], publisher: fields[1][1], author: fields[2][1],
+    barcode: isbnCode, isbn: isbnCode, storageLocation: "강의실" })]);
+  await noHorizontalScroll(page);
 });
 
 test("catalog status sorting and incomplete metadata filtering cover all pages", async ({ page }) => {
@@ -325,7 +380,7 @@ for (const width of [1440,390]) {
     const row = page.getByRole("button", { name:`도서 번호 161 ${title}`, exact:true });
     await row.click();
     await dialog.getByRole("button", { name:"도서 정보 수정" }).click();
-    await dialog.getByLabel("저자", { exact:true }).fill("합성 저자");
+    await dialog.getByLabel("지은이", { exact:true }).fill("합성 저자");
     await dialog.getByLabel("출판사", { exact:true }).fill("합성 출판사");
     await dialog.getByRole("button", { name:"변경 저장" }).click();
     await expect(dialog).toBeHidden();
@@ -485,6 +540,7 @@ test("a mistaken match can be withdrawn before lending, and an unverified copy c
   await goTo(page, "도서관리");
   await page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true }).click();
   const detail = page.getByRole("dialog", { name: "도서 확인" });
+  await detail.getByRole("button", { name: "도서 정보 수정", exact: true }).click();
   await detail.getByRole("button", { name: "실물 확인 취소", exact: true }).click();
   expect(service.commands).toHaveLength(0);
   await detail.getByRole("button", { name: "실물 확인 취소 확정", exact: true }).click();
