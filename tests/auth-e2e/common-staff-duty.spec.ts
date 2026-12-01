@@ -534,6 +534,7 @@ test("concurrent board editors keep the published version and can recover a stal
   const first = await browser.newPage(), second = await browser.newPage();
   const firstTitle = "합성 먼저 게시된 업무", staleTitle = "합성 다른 기기 초안";
   const boardEditor = (page: Page) => page.getByRole("dialog", { name: "업무분장표 초안", exact: true });
+  let allowReload: () => void = () => {};
   try {
     await Promise.all([first, second].map(async page => {
       await rolePageRouteService().attach(page);
@@ -556,11 +557,22 @@ test("concurrent board editors keep the published version and can recover a stal
     await expect(reload).toBeVisible();
     await expect(staleEditor).toContainText(staleTitle);
     expect(fixture.publishedBoard!.plan.tasks.some(task => task.title === staleTitle)).toBe(false);
+    const waitForReload = new Promise<void>(resolve => { allowReload = resolve; });
+    await second.route("**/rest/v1/rpc/portal_staff_duty_board_get_v1", async route => {
+      await waitForReload;
+      await route.fallback();
+    });
     second.once("dialog", dialog => dialog.accept());
     await reload.click();
+    const editingArea = staleEditor.locator("#staff-duty-workspace");
+    await expect(editingArea).toHaveAttribute("inert", "");
+    await expect(editingArea).toHaveAttribute("aria-busy", "true");
+    allowReload();
     await expect(staleEditor).toContainText(firstTitle);
     await expect(staleEditor).not.toContainText(staleTitle);
+    await expect(editingArea).not.toHaveAttribute("inert", "");
   } finally {
+    allowReload();
     await Promise.all([first.close(), second.close()]);
   }
 });

@@ -37,6 +37,7 @@ export class StaffDutyWorkspace {
   private boardApi: DutyBoardApi | null = null;
   private boardReady = false;
   private boardLoading = false;
+  private restoreBoardEditor: (() => void) | null = null;
   private boardRead = 0;
   private boardRevision: string | null = null;
   private boardRetry: { content: string; expected: string | null; request: string } | null = null;
@@ -166,7 +167,7 @@ export class StaffDutyWorkspace {
     this.scope = scope ? { ...scope } : null; this.suspended = false;
     const previousApi = this.boardApi;
     this.boardApi = this.sharedPage && this.scope ? boardApi ?? null : null;
-    if (previousApi !== this.boardApi) { this.boardRead++; this.boardLoading = false; }
+    if (previousApi !== this.boardApi) { this.restoreBoardEditor?.(); this.boardRead++; this.boardLoading = false; }
     if (this.boardApi && (this.boardApi !== previousApi || resuming || !this.boardReady)) {
       this.load();
       this.refreshBoard();
@@ -177,6 +178,7 @@ export class StaffDutyWorkspace {
     else if (resuming && this.sharedPage && this.scope && this.loaded) this.load();
   }
   suspend() {
+    this.restoreBoardEditor?.();
     if (this.suspended) return; this.pendingInlineFocus = null; this.layout.detach(); this.dragging = null; this.childDragSource = false; this.suspended = true; this.generation++;
     this.boardRead++; this.boardLoading = false;
     this.closeSaveDialog();
@@ -184,6 +186,7 @@ export class StaffDutyWorkspace {
     if (this.host) { this.resumeFocusId = this.host.contains(document.activeElement) ? (document.activeElement as HTMLElement).id : ""; this.suspendedDom = document.createDocumentFragment(); this.suspendedDom.append(...Array.from(this.host.childNodes)); this.host.innerHTML = '<section class="dp-notice" role="status">계정·기관 접근을 다시 확인하고 있습니다. 이전 업무 계획과 입력 내용은 확인 전 화면에서 닫았습니다.</section>'; }
   }
   clearPrivate() {
+    this.restoreBoardEditor?.();
     this.closeSaveDialog();
     this.boardRead++; this.boardApi = null; this.boardReady = false; this.boardLoading = false;
     this.boardRevision = null; this.boardRetry = null; this.localArchive = false;
@@ -215,7 +218,7 @@ export class StaffDutyWorkspace {
     window.addEventListener("storage", this.storageListener);
     this.draw();
   }
-  unmount() { this.closeSaveDialog(); this.pendingInlineFocus = null; this.childDragSource = false; this.layout.detach(); if (!this.sharedPage) window.removeEventListener("storage", this.storageListener); this.statusWorkspace.unmount(); this.host = null; this.dragging = null; }
+  unmount() { this.restoreBoardEditor?.(); this.closeSaveDialog(); this.pendingInlineFocus = null; this.childDragSource = false; this.layout.detach(); if (!this.sharedPage) window.removeEventListener("storage", this.storageListener); this.statusWorkspace.unmount(); this.host = null; this.dragging = null; }
   leave() {
     if (this.saving) { this.notice = "브라우저 저장이 끝난 뒤 이동해 주세요."; this.warning = true; this.updateNotice(); return false; }
     if (!this.finishInlineForNavigation()) return false;
@@ -260,12 +263,28 @@ export class StaffDutyWorkspace {
 
   refreshBoard() { void this.readBoard(false); }
 
+  private lockBoardEditor() {
+    const host = this.host;
+    if (!host) return;
+    host.inert = true;
+    host.setAttribute("aria-busy", "true");
+    const restore = () => {
+      if (this.restoreBoardEditor !== restore) return;
+      this.restoreBoardEditor = null;
+      host.inert = false;
+      host.removeAttribute("aria-busy");
+    };
+    this.restoreBoardEditor = restore;
+    return restore;
+  }
+
   private async readBoard(discard: boolean) {
     const api = this.boardApi;
     if (!api || this.suspended || this.saving || this.boardLoading) return;
     const identity = this.scopeKey(), read = ++this.boardRead;
     const current = () => this.scopeKey() === identity && this.boardApi === api && this.boardRead === read && !this.suspended;
     this.boardLoading = true;
+    const restoreEditor = discard ? this.lockBoardEditor() : undefined;
     try {
       const saved = await api.read();
       if (!current()) return;
@@ -311,9 +330,11 @@ export class StaffDutyWorkspace {
       this.warning = true; this.conflict = true; this.notice = storageMessage(error);
       if (this.boardReady) this.updateNotice(); else this.draw();
     } finally {
+      restoreEditor?.();
       if (current()) {
         this.boardLoading = false;
         if (!this.boardReady && !this.suspended) this.draw();
+        if (discard) this.host?.querySelector<HTMLElement>(this.conflict ? "#dp-reload" : "#dp-save-state")?.focus({ preventScroll: true });
       }
     }
   }
@@ -412,7 +433,7 @@ export class StaffDutyWorkspace {
     }
   }
   private commit(next: DutyPlan, message: string, history = true) {
-    if (this.saving || this.suspended) return;
+    if (this.saving || this.suspended || this.restoreBoardEditor) return;
     try {
       next = validateDutyPlan(next);
       if (JSON.stringify(next) === JSON.stringify(this.plan)) { this.draw(); return; }
