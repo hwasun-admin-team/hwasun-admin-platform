@@ -62,7 +62,7 @@
 }
 .shared-duty-drawer-kicker, .shared-duty-drawer-actions, .shared-duty-drawer-end-actions { display: flex; align-items: center; gap: 6px; }
 .shared-duty-drawer-kicker, .shared-duty-drawer-actions { flex-wrap: wrap; }
-.shared-duty-drawer-kicker span {
+.shared-duty-drawer-kicker > span:where(:not(.shared-calendar-scope-mark)) {
   padding: 3px 7px;
   border-radius: 5px;
   background: #edf5f0;
@@ -71,7 +71,6 @@
   font-weight: 650;
 }
 .shared-duty-drawer-kicker [data-completed="false"] { color: #6e4b12; background: #fcf1d9; }
-.shared-duty-drawer-kicker .shared-duty-drawer-share { background: #146e65; color: #fff; }
 .shared-duty-drawer-summary dl { display: grid; gap: 4px; font-size: .88rem; }
 .shared-duty-drawer-summary dl > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 8px; }
 .shared-duty-drawer-summary dt { color: #526869; }

@@ -47,7 +47,7 @@ beforeAll(async () => {
     "20261111090835_operations_ledger", "20261130010544_staff_duty_assignments", "20261130040845_staff_duty_structure",
     "20261130054018_staff_workflow_cases", "20261130070817_staff_duty_calendar_edits", "20261130070955_staff_workflow_procedures",
     "20261130072821_staff_duty_checklist_actions", "20261130073013_staff_workflow_attach",
-    "20261130074602_staff_duty_calendar_settings", "20261201054350_staff_duty_details",
+    "20261130074602_staff_duty_calendar_settings", "20261201060634_staff_duty_details",
   ]) {
     await db.exec(readFileSync("supabase/migrations/" + migration + ".sql", "utf8"));
   }

@@ -1,0 +1,17 @@
+.shared-calendar-scope-mark {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #b6a8d6;
+  border-radius: 50%;
+  background: #f0eafb;
+  color: #483477;
+  line-height: 1;
+}
+.shared-calendar-scope-mark svg { display: block; width: 14px; height: 14px; }
+@media (forced-colors: active) {
+  .shared-calendar-scope-mark { color: CanvasText; border-color: CanvasText; background: Canvas; }
+}

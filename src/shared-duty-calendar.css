@@ -208,20 +208,8 @@
   align-items: center;
   gap: 1px;
 }
-.shared-calendar-scope-mark {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  min-block-size: 15px;
-  padding-inline: 3px;
-  border-radius: 3px;
-  background: #dbeee5;
-  color: #17523e;
-  font-size: .65rem;
-  font-weight: 750;
-  line-height: 1;
-  white-space: nowrap;
-}
+.shared-duty-calendar-day .shared-calendar-scope-mark { width: 15px; height: 15px; }
+.shared-duty-calendar-day .shared-calendar-scope-mark svg { width: 13px; height: 13px; }
 .shared-duty-calendar button.shared-duty-calendar-more {
   pointer-events: auto;
   flex: none;
@@ -384,14 +372,6 @@
   overflow-wrap: anywhere;
 }
 .shared-duty-calendar button.shared-duty-calendar-task-trigger:not(:disabled):hover { border-color: #cbded1; background: #eef5ef; }
-.shared-agenda-title-line .shared-duty-sharing {
-  margin: 0;
-  padding: 3px 7px;
-  border-radius: 4px;
-  background: #235a59;
-  color: #fff;
-  font-weight: 700;
-}
 .shared-agenda-title-line .shared-duty-work-type { margin: 0; }
 .shared-agenda-parent { color: #38584c; font-size: .84rem; }
 .shared-agenda-parent > span, .shared-agenda-meta dt { color: #546b60; font-weight: 500; }
@@ -421,6 +401,14 @@
   .shared-duty-calendar-dot-item[data-titled] + .shared-duty-calendar-dot-item .shared-duty-calendar-preview { display: none; }
 }
 
+@container duty-calendar-board (min-width: 541px) and (max-width: 740px) {
+  .shared-duty-calendar-cell { padding-inline: 2px; }
+  .shared-duty-calendar button.shared-duty-calendar-day:has(> .shared-calendar-scope-mark) { min-width: max-content; }
+  .shared-duty-calendar-day .shared-duty-calendar-day-number { min-width: 19px; }
+  .shared-duty-calendar-day .shared-calendar-scope-mark { width: 14px; height: 14px; }
+  .shared-duty-calendar-date-head button.shared-duty-calendar-swatch { flex-shrink: 1; min-width: 9px; }
+}
+
 @container duty-calendar-board (max-width: 540px) {
   .shared-duty-calendar-cell { min-height: 44px; grid-template-rows: auto 1fr; gap: 0; padding: 2px 1px; }
   .shared-duty-calendar-date-head { display: grid; justify-items: stretch; }
@@ -436,7 +424,7 @@
     justify-content: center;
     align-items: start;
   }
-  .shared-duty-calendar-day .shared-calendar-scope-mark { padding-inline: 1px; font-size: .58rem; margin-block-start: 5px; }
+  .shared-duty-calendar-day .shared-calendar-scope-mark { margin-block-start: 4px; }
   .shared-duty-calendar-day:has(> .shared-calendar-scope-mark) .shared-duty-calendar-day-number { min-width: 20px; }
   .shared-duty-calendar-cell[data-has-tasks] .shared-duty-calendar-day::after {
     content: "";
@@ -495,6 +483,10 @@
   font: inherit;
 }
 .shared-calendar-overflow > header {
+  position: sticky;
+  inset-block-start: -9px;
+  z-index: 1;
+  background: #fff;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -517,17 +509,37 @@
 .shared-calendar-overflow button:not(:disabled):hover { background: #eef5ef; }
 .shared-calendar-overflow button:focus-visible { outline: 2px solid #346d92; outline-offset: 1px; }
 .shared-calendar-overflow li button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  align-content: center;
+  gap: 4px;
   width: 100%;
-  min-height: 36px;
-  font-size: .82rem;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: .83rem;
   text-align: start;
   overflow-wrap: anywhere;
 }
-.shared-calendar-overflow li strong { flex: 1; min-width: 0; }
-.shared-calendar-overflow li small { flex: 0 1 24%; color: #526869; font-size: .72rem; text-align: end; }
+.shared-calendar-overflow-title, .shared-calendar-overflow-kind, .shared-calendar-overflow-context {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.shared-calendar-overflow-kind { flex: none; }
+.shared-calendar-overflow-title strong { min-width: 0; }
+.shared-calendar-overflow-context { flex-wrap: wrap; gap: 2px 9px; color: #526869; font-size: .75rem; line-height: 1.4; }
+.shared-calendar-overflow-parent { flex-basis: 100%; }
+.shared-calendar-overflow-hidden {
+  border: 1px solid #b7d4c8;
+  border-radius: 3px;
+  padding-inline: 4px;
+  color: #235242;
+  background: #edf5ef;
+  font-weight: 650;
+}
+.shared-calendar-overflow-status { color: #305d50; font-weight: 650; }
+.shared-calendar-overflow-status[data-completed="true"] { color: #536173; }
+.shared-calendar-overflow-context time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .shared-calendar-overflow-shape {
   flex: none;
   min-width: 1.4rem;

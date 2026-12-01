@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from "react-dom";
 import type { DutyDetailsChanges, DutyDetailsHistoryEntry, DutyDetailsHistoryValues, SharedDuty } from "./shared-staff-duty-api";
 import { StaffWorkflowCalendarPanel } from "./staff-workflow-workspace";
+import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
 import "./shared-duty-calendar-drawer.css";
 
 type ShellProps = { title: string; onClose: () => void; blocked?: boolean; children: ReactNode };
@@ -217,7 +218,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
       <div className="shared-duty-drawer-kicker">
         <span>{section}</span>
         <span data-completed={!!completedAt}>{completedAt ? "완료" : "진행 중"}</span>
-        {task.visibility === "team" && <span className="shared-duty-drawer-share">팀 공유</span>}
+        {task.visibility === "team" && <CalendarShareMark place="drawer" />}
       </div>
       <dl>
         {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
