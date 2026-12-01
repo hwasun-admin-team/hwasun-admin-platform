@@ -139,6 +139,11 @@
   background: var(--shared-duty-pale);
   box-shadow: inset 0 0 0 1px var(--shared-duty-green);
 }
+.shared-duty-register-shapes [role="status"] {
+  flex-basis: 100%;
+  color: var(--shared-duty-muted);
+  font-size: .85rem;
+}
 .shared-duty-form-self { display: none; }
 .shared-duty-form :is(input:not([type=checkbox]),select,textarea) {
   box-sizing: border-box;

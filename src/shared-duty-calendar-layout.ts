@@ -9,6 +9,7 @@ export type CalendarInterval = {
   importance: Importance;
   color: string | null;
   shape: "bar" | "dot";
+  shared?: boolean;
 };
 type Item<T> = { entry: T; interval: CalendarInterval; done: boolean };
 type Segment<T> = Item<T> & {
@@ -24,8 +25,9 @@ type Segment<T> = Item<T> & {
 
 const rank = { high: 0, normal: 1, low: 2 } as const;
 const msPerDay = 86_400_000;
+const columnMask = (first: number, last: number) => ((1 << (last - first + 1)) - 1) << first;
 
-export function dutyCalendarInterval(task: Pick<SharedDuty, "dueOn" | "calendar">): CalendarInterval | null {
+export function dutyCalendarInterval(task: Pick<SharedDuty, "dueOn" | "calendar"> & Partial<Pick<SharedDuty, "visibility">>): CalendarInterval | null {
   const dueOn = task.dueOn;
   const startOn = task.calendar?.startOn;
   const from = startOn && (!dueOn || startOn <= dueOn) ? startOn : dueOn;
@@ -33,14 +35,17 @@ export function dutyCalendarInterval(task: Pick<SharedDuty, "dueOn" | "calendar"
   const through = dueOn ?? from;
   const importance = task.calendar?.importance ?? "normal";
   const singleRecurring = from === through && task.calendar?.recurring;
+  const shared = task.visibility === "team";
+  const dot = !shared && (importance === "low" || importance === "normal" && singleRecurring);
   return {
-    from, through, dueOn, importance, color: task.calendar?.color ?? null,
-    shape: importance === "low" || importance === "normal" && singleRecurring ? "dot" : "bar",
+    from, through, dueOn, importance, color: task.calendar?.color ?? null, shared,
+    shape: dot ? "dot" : "bar",
   };
 }
 
 export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: string, laneLimit: number, viewMonth?: string) {
-  const weekEnd = dutyDateAdd(weekStart, 6);
+  const dates = Array.from({ length: 7 }, (_, column) => dutyDateAdd(weekStart, column));
+  const weekEnd = dates[6];
   const startTime = Date.parse(weekStart);
   const monthStart = viewMonth ? viewMonth + "-01" : null;
   const monthEnd = monthStart ? dutyDateAdd(new Date(Date.UTC(
@@ -50,10 +55,12 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
   )).toISOString().slice(0, 10), -1) : null;
   const occupancies = new Uint8Array(laneLimit);
   const hiddenByColumn = new Uint32Array(7);
+  const ribbonsByColumn = Array.from({ length: 7 }, (): Item<T>[] => []);
   const dotsByColumn = Array.from({ length: 7 }, (): Item<T>[] => []);
   const segments: Segment<T>[] = [];
   const candidates = items.filter(({ interval }) => interval.from <= weekEnd && interval.through >= weekStart)
-    .sort((left, right) => Number(left.done) - Number(right.done) || rank[left.interval.importance] - rank[right.interval.importance]
+    .sort((left, right) => Number(right.interval.shared === true) - Number(left.interval.shared === true)
+      || Number(left.done) - Number(right.done) || rank[left.interval.importance] - rank[right.interval.importance]
       || left.interval.from.localeCompare(right.interval.from) || right.interval.through.localeCompare(left.interval.through));
   for (const item of candidates) {
     const { interval } = item;
@@ -76,24 +83,33 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
     if (from > through) continue;
     const firstColumn = (Date.parse(from) - startTime) / msPerDay;
     const lastColumn = (Date.parse(through) - startTime) / msPerDay;
-    const mask = ((1 << (lastColumn - firstColumn + 1)) - 1) << firstColumn;
-    const lane = occupancies.findIndex(occupied => !(occupied & mask));
-    if (lane === -1) {
-      for (let column = firstColumn; column <= lastColumn; column++) hiddenByColumn[column]++;
-      continue;
+    for (let column = firstColumn; column <= lastColumn; column++) ribbonsByColumn[column].push(item);
+    const mask = columnMask(firstColumn, lastColumn);
+    const wholeLane = occupancies.findIndex(occupied => !(occupied & mask));
+    // Prefer an uninterrupted ribbon. At a collision, hide only full days and resume in a free lane.
+    let column = firstColumn;
+    while (column <= lastColumn) {
+      const lane = wholeLane >= 0 ? wholeLane : occupancies.findIndex(occupied => !(occupied & (1 << column)));
+      if (lane < 0) {
+        hiddenByColumn[column]++;
+        column++;
+        continue;
+      }
+      let last = wholeLane >= 0 ? lastColumn : column;
+      while (last < lastColumn && !(occupancies[lane] & (1 << (last + 1)))) last++;
+      occupancies[lane] |= columnMask(column, last);
+      segments.push({
+        ...item, from: dates[column], through: dates[last], firstColumn: column, lastColumn: last, lane,
+        continuesLeft: start < dates[column],
+        continuesRight: end > dates[last],
+        deadline: dates[last] === interval.dueOn,
+      });
+      column = last + 1;
     }
-    occupancies[lane] |= mask;
-    segments.push({
-      ...item,
-      from, through, firstColumn, lastColumn, lane,
-      continuesLeft: start < from,
-      continuesRight: end > through,
-      deadline: through === interval.dueOn,
-    });
   }
   segments.sort((left, right) => left.lane - right.lane || left.firstColumn - right.firstColumn);
   const dotRowsByColumn = dotsByColumn.map((dots, column) => {
-    if (!dots.length) return null;
+    if (!dots.length || hiddenByColumn[column] > 0) return null;
     const dayMask = 1 << column;
     let ribbonCount = 0, belowLastRibbon = 0;
     occupancies.forEach((occupied, lane) => {
@@ -105,5 +121,5 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
     return ribbonCount < laneLimit ? { lane: belowLastRibbon, dots } : null;
   });
   const headerDotsByColumn = dotsByColumn.map((dots, column) => dotRowsByColumn[column] ? [] : dots);
-  return { segments, hiddenByColumn, headerDotsByColumn, dotRowsByColumn };
+  return { segments, ribbonsByColumn, hiddenByColumn, headerDotsByColumn, dotRowsByColumn };
 }

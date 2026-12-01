@@ -76,7 +76,8 @@ export function CalendarTaskContext({ id, task, entryTitle, category, child, anc
       {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
       <div><dt>담당자</dt><dd>{task.assigneeName}</dd></div>
       <div><dt>기한</dt><dd>{calendarDeadline(task, today)}</dd></div>
-      {task.calendar && task.calendar.importance !== "normal" &&
+      {task.visibility === "team" ? <div><dt>표시 우선순위</dt><dd>팀 공유 우선</dd></div> :
+        task.calendar && task.calendar.importance !== "normal" &&
         <div><dt>중요도</dt><dd>{task.calendar.importance === "high" ? "높음" : "낮음"}</dd></div>}
     </dl>
     {category && <section aria-label="같은 분류의 최근 업무">

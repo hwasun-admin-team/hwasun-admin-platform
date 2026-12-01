@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
+import { dutyCalendarInterval, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
 
 const week = "2026-12-06";
 const wednesday = "2026-12-09";
@@ -15,6 +15,77 @@ function dot(entry: string, date = wednesday) {
 }
 
 describe("calendar ribbons and date header dots", () => {
+  it.each(["normal", "low"] as const)("gives a shared %s recurring task the first ribbon even after completion", importance => {
+    const settings = { dueOn: wednesday, calendar: { startOn: wednesday, importance, recurring: true, color: "#4477aa" } };
+    const shared = dutyCalendarInterval({ ...settings, visibility: "team" })!;
+    const personal = dutyCalendarInterval({ ...settings, visibility: "private" })!;
+    expect(shared).toMatchObject({ shape: "bar", shared: true, color: "#4477aa" });
+    expect(personal).toMatchObject({ shape: "dot", shared: false });
+    const personalRibbons = ["a", "b", "c", "d"].map(name => {
+      const item = ribbon(name);
+      item.interval.importance = "high";
+      return item;
+    });
+    const schedule = layoutCalendarWeek([...personalRibbons, { entry: "team", interval: shared, done: true }], week, 4);
+    expect(schedule.segments.map(s => s.entry)).toEqual(["team", "a", "b", "c"]);
+    expect(schedule.segments[0]).toMatchObject({ lane: 0, deadline: true, done: true });
+    expect(schedule.hiddenByColumn[3]).toBe(1);
+  });
+
+  it("resumes a ribbon after a full day and draws its actual deadline beside lower dots", () => {
+    const monday = "2026-12-07", tuesday = "2026-12-08";
+    const occupants = ["a", "b", "c", "d"].map(name => ribbon(name, week, monday));
+    const hidden = ribbon("hidden", monday, tuesday);
+    const crowded = dot("tuesday dot", tuesday), clear = dot("wednesday dot", wednesday);
+    const layout = layoutCalendarWeek([...occupants, hidden, crowded, clear], week, 4);
+
+    expect(layout.segments.find(s => s.entry === "hidden")).toMatchObject({
+      from: tuesday, through: tuesday, firstColumn: 2, lastColumn: 2, lane: 0,
+      continuesLeft: true, continuesRight: false, deadline: true,
+    });
+    expect([...layout.hiddenByColumn]).toEqual([0, 1, 0, 0, 0, 0, 0]);
+    expect(layout.headerDotsByColumn[2]).toEqual([]);
+    expect(layout.dotRowsByColumn[2]).toEqual({ lane: 1, dots: [crowded] });
+    expect(layout.dotRowsByColumn[3]).toEqual({ lane: 0, dots: [clear] });
+  });
+
+  it("shows four Tuesday ribbons when the shared ribbon fills the extra Wednesday lane", () => {
+    const monday = "2026-12-07", tuesday = "2026-12-08";
+    const team = ribbon("team", wednesday, "2026-12-11");
+    team.interval.shared = true;
+    const first = ["a", "b", "c"].map(name => ribbon(name, monday, wednesday));
+    const fourth = ribbon("fourth", tuesday, wednesday);
+    const rest = ["e", "f", "g"].map(name => ribbon(name));
+    const tuesdayDot = dot("Tuesday", tuesday), wednesdayDot = dot("Wednesday");
+    const layout = layoutCalendarWeek([...first, fourth, ...rest, team, tuesdayDot, wednesdayDot], week, 4);
+
+    expect(layout.segments.find(s => s.entry === "fourth")).toMatchObject({
+      from: tuesday, through: tuesday, lane: 0, continuesLeft: false, continuesRight: true, deadline: false,
+    });
+    expect(layout.ribbonsByColumn[2].map(i => i.entry)).toEqual(["a", "b", "c", "fourth"]);
+    expect(layout.ribbonsByColumn[3].map(i => i.entry)).toEqual(["team", "a", "b", "c", "fourth", "e", "f", "g"]);
+    expect([...layout.hiddenByColumn]).toEqual([0, 0, 0, 4, 0, 0, 0]);
+    expect(layout.headerDotsByColumn[2]).toEqual([tuesdayDot]);
+    expect(layout.headerDotsByColumn[3]).toEqual([wednesdayDot]);
+  });
+
+  it("splits into adjacent runs when no single lane spans the week but no day is full", () => {
+    const monday = "2026-12-07", tuesday = "2026-12-08", thursday = "2026-12-10";
+    const fixed = [monday, thursday].map(date => {
+      const item = ribbon("shared " + date, date);
+      item.interval.shared = true;
+      return item;
+    });
+    const movable = ribbon("movable", tuesday, thursday);
+    const layout = layoutCalendarWeek([...fixed, ribbon("before", monday, tuesday), movable], week, 2);
+    const parts = layout.segments.filter(s => s.entry === "movable");
+    expect(parts).toMatchObject([
+      { from: tuesday, through: wednesday, lane: 0, continuesLeft: false, continuesRight: true, deadline: false },
+      { from: thursday, through: thursday, lane: 1, continuesLeft: true, continuesRight: false, deadline: true },
+    ]);
+    expect(layout.hiddenByColumn.some(count => count > 0)).toBe(false);
+  });
+
   it("places four ribbons ahead of unfinished dots, including a later completed high-priority ribbon", () => {
     const laterRibbon = ribbon("later", wednesday, "2026-12-10");
     laterRibbon.interval.importance = "high";
@@ -85,6 +156,7 @@ describe("calendar ribbons and date header dots", () => {
       from: week, through: wednesday, firstColumn: 0, lastColumn: 3,
       continuesLeft: true, continuesRight: false, deadline: true,
     });
+    expect(firstWeek.ribbonsByColumn.map(items => items.length)).toEqual([0, 0, 1, 1, 1, 1, 1]);
   });
 
   it("places a multi-day dot on its final date only, even across two weeks", () => {
