@@ -5,7 +5,7 @@ import institutionLogo from "./assets/institution-logo.png";
 import "./library-rental-receipt.css";
 
 type RentalReceipt = {
-  bookNumber: number;
+  bookNumber: string;
   bookTitle: string;
   borrowerName: string;
   rentedAt: string;
