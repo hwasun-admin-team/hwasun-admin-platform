@@ -523,7 +523,7 @@ function canOpenInventoryScan(): boolean {
   return canOpenPage("구매·물품") && !isTeacherAccount() && !!permissions?.inventory.read && permissions.inventory.write &&
     (permissions.learners.read || currentPagePolicy()?.workScope === "library-inventory");
 }
-const meetingWorkspace = new MeetingWorkspace(()=>`${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`);
+const meetingWorkspace = new MeetingWorkspace(()=>`${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`, () => connected && cloud && currentPermissions()?.documents.read && !isTeacherAccount() ? {client:cloud.client,userId:cloud.userId,projectId:cloud.projectId,canWrite:!!currentPermissions()?.documents.write} : null);
 const officialDraftWorkspace = new OfficialDraftWorkspace(cloud ? new SupabaseOfficialDraftRepository(cloud.client) : null, () => ({
   key: `${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`,
   scope: connected && cloud && currentPermissions()?.documents.read && !isTeacherAccount() ? {userId:cloud.userId,projectId:cloud.projectId} : null,
