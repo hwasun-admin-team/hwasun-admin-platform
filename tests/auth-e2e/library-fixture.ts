@@ -31,7 +31,8 @@ function catalogPage(books: LibraryBook[], q: CatalogQuery): LibraryList {
       (q.status === "unverified" && !b.verified) || (q.status === "loaned" && b.loaned) ||
       (q.status === "available" && b.verified && !b.loaned) || (q.status === "recheck" && !!b.recheckReason)));
   const rank = (b: LibraryBook) => !b.verified ? 0 : b.loaned ? 2 : 1;
-  results.sort((a,b) => (q.sort === "status" ? rank(a) - rank(b) : 0) || a.serial - b.serial);
+  const family = (b: LibraryBook) => b.bookNumber ? Number(b.bookNumber.split("-", 1)[0]) : b.serial;
+  results.sort((a,b) => (q.sort === "status" ? rank(a) - rank(b) : family(a) - family(b)) || a.serial - b.serial);
   return { counts, total: results.length, books: results.slice(q.offset, q.offset + q.limit) };
 }
 

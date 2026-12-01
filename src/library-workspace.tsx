@@ -470,7 +470,8 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
         void commit({ op: "copy", id: book.id, revision: book.revision, count },
           `같은 서지 정보로 복본 ${count}권을 등록했습니다. 새 도서 번호를 확인해 주세요.`);
       }}>
-        <p>복본은 같은 도서 정보를 쓰며, 원본 번호 뒤에 순번이 붙습니다. 실물 확인 후 각 책의 QR 라벨을 붙여 대여하세요.</p>
+        <p>복본은 같은 도서 정보를 쓰며, 원본 번호 뒤에 순번이 붙습니다. 예를 들어 139번의 복본은 139-1, 139-2 순으로 표시됩니다.</p>
+        <p>실물 확인 후 각 책의 QR 라벨을 붙여 대여하세요.</p>
         <label className="lb-field">복본 수량<input type="number" min={1} max={20} required value={copyCount} onChange={event => setCopyCount(event.target.value)} disabled={saving} /></label>
         <button type="submit" disabled={saving || stale || (editing && dirty)}>복본 등록</button>
       </form>

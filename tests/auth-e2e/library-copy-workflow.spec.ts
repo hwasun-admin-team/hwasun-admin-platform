@@ -128,3 +128,24 @@ test("registers a numbered extra copy and changes only that copy's rental", asyn
   ]);
   expect(service.history.has(source.id)).toBe(false);
 });
+
+test("lists bulk-registered copies between their original and the next book number", async ({ page }) => {
+  const service = await libraryFixture(page);
+  const [source, following] = service.books;
+  Object.assign(source, { serial: 139, title: "합성 원본 도서" });
+  Object.assign(following, { serial: 140, title: "합성 다음 번호 도서" });
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  await expect(page.getByRole("combobox", { name: "도서 정렬" })).toHaveValue("serial");
+  await page.getByRole("button", { name: `도서 번호 139 ${source.title}`, exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "도서 확인", exact: true });
+  await detail.getByText("복본 등록 및 실물 상태", { exact: true }).click();
+  await detail.getByRole("spinbutton", { name: "복본 수량", exact: true }).fill("2");
+  await detail.getByRole("button", { name: "복본 등록", exact: true }).click();
+  await expect(detail).toBeHidden();
+
+  expect(service.commands).toEqual([expect.objectContaining({ op: "copy", id: source.id, count: 2 })]);
+  expect(service.books.slice(2).map(copy => copy.serial)).toEqual([141, 142]);
+  await expect(page.getByRole("region", { name: /검색 결과/ }).locator(".lb-book-row .lb-serial"))
+    .toHaveText(["도서 번호 139", "도서 번호 139-1", "도서 번호 139-2", "도서 번호 140"]);
+});
