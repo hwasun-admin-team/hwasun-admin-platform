@@ -1,7 +1,7 @@
 import { SupabaseFoundationRepository, FoundationCloudError, type FoundationItem } from "./foundation-cloud-repository";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Term } from "./evaluation-workspace";
-import { parseEvaluation } from "./evaluation-results";
+import { parseEvaluationTable } from "./evaluation-results";
 
 export class EvaluationStorageError extends Error {}
 export type EvaluationConnection = {client: SupabaseClient; userId: string; projectId: string; canWrite: boolean; repository?: Pick<SupabaseFoundationRepository,"list"|"download"|"uploadNew"|"uploadRevision">};
@@ -35,7 +35,7 @@ export function decodeTerm(raw: unknown): Term {
     if (!d || d.kind !== kind || typeof d.sourceName !== "string" || d.sourceName.length > 200 || !Array.isArray(d.headers) || !Array.isArray(d.rows) || d.rows.length > 10000) throw Error("저장된 응답 표를 확인해 주세요.");
     const rows = [d.headers, ...d.rows];
     if (rows.some(r => !Array.isArray(r) || r.some(c => typeof c !== "string" || c.length > 20000))) throw Error("저장된 응답 셀을 확인해 주세요.");
-    result[kind] = parseEvaluation(rows.map(r => (r as string[]).map(c => '"' + c.replaceAll('"','""') + '"').join("\t")).join("\n"), kind, d.sourceName);
+    result[kind] = parseEvaluationTable(d.headers as string[], d.rows as string[][], kind, d.sourceName);
   }
   return result as Term;
 }
@@ -53,7 +53,7 @@ export function readEvaluationArchive(text: string, projectId: string, term: str
   if (archivePrefix + payload.replaceAll('"','""') + '"\n' !== text || v.projectId !== projectId || v.term !== term) throw Error("현재 기관·학기의 평가 보관본이 아닙니다.");
   return decodeTerm(v.data);
 }
-async function firstRequestId(projectId: string, term: string) {
+async function archiveItemId(projectId: string, term: string) {
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("evaluation/archive/v1/"+projectId+"/"+term)));
   bytes[6]=(bytes[6]&15)|80; bytes[8]=(bytes[8]&63)|128;
   const h=Array.from(bytes.slice(0,16),b=>b.toString(16).padStart(2,"0")).join("");
@@ -89,7 +89,10 @@ export async function evaluationTransfer(connection: EvaluationConnection, term:
     const data=decodeTerm(encodeTerm(save.data));
     const file=new File([evaluationArchive(scope.projectId,term,data)],term+"-평가-편집보관본.csv",{type:"text/csv"});
     const metadata={bundleId:"operations" as const,title:term.replace("-","년 ")+"학기 만족도·모니터링",documentKind:"personalRecord" as const,visibility:"operators" as const,academicYear:Number(term.split("-")[0]),semester:Number(term.split("-")[1]) as 1|2,referenceLocation:reference};
-    const item=save.revision===0 ? await repository.uploadNew(scope,file,metadata,await firstRequestId(scope.projectId,term)) : await repository.uploadRevision(scope,old!.id,save.revision,file,metadata,save.requestId);
+    // The archive ID is common to the term; each attempt has its own upload reservation.
+    const item = save.revision === 0
+      ? await repository.uploadNew(scope, file, metadata, save.requestId, await archiveItemId(scope.projectId, term))
+      : await repository.uploadRevision(scope, old!.id, save.revision, file, metadata, save.requestId);
     await verify();
     cache.set(key,item);
     return {revision:item.revision,data};
