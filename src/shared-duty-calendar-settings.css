@@ -30,6 +30,8 @@
 }
 .shared-calendar-repeat > span { display: grid; gap: 2px; }
 .shared-calendar-repeat small { color: #52685d; font-size: .77rem; font-weight: 450; }
+.shared-calendar-repeat-field { display: grid; gap: 4px; min-width: 0; }
+.shared-calendar-repeat-field small { color: #52685d; font-size: .8rem; }
 .shared-calendar-settings .shared-calendar-repeat input[role="switch"] {
   appearance: none;
   flex: none;

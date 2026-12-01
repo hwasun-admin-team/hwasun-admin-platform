@@ -13,27 +13,29 @@ function board(id: string, title: string, section: string): SharedDutyTemplate {
   return { id, title, structure: { section, workType: null, checklist: [] } };
 }
 
-it("ranks actual registrations within the inclusive Seoul window and resolves board templates before task examples", () => {
+it("ranks by the inclusive Seoul window while keeping board templates and existing duties distinct", () => {
   const oldest = task("oldest", "점검", "검수", "2026-09-02T15:00:00Z");
   const recent = task("recent", "점검", "검수", "2026-11-30T22:30:00Z");
   const other = task("other", "정리", "행사", "2026-12-01T08:00:00Z");
-  const expired = task("expired", "기한 밖", "과거", "2026-09-02T14:59:59Z");
-  const future = task("future", "미래", "미래", "2026-12-01T15:00:00Z");
+  const expired = { ...task("expired", "기한 밖", "과거", "2026-09-02T14:59:59Z"), completedAt: "2026-09-03T10:00:00Z" };
+  const future = { ...task("future", "미래", "미래", "2026-12-01T15:00:00Z"), completedAt: "2026-12-02T10:00:00Z" };
   const earlier = task("earlier", "같은 날", "교육", "2026-11-30T23:30:00Z");
   const sections = calendarQuickCategories([board("b", "점검", "검수"), board("unused", "빈 양식", "기타")],
     [recent, other, expired, future, oldest, oldest, earlier], undefined, today);
   expect(sections.map(s => [s.category, s.recentCount])).toEqual([["검수", 2], ["행사", 1], ["교육", 1], ["기타", 0]]);
-  expect(sections[0].tasks).toEqual([{ id: "board:b", title: "점검", category: "검수", shape: "bar", recentCount: 2, lastUsedOn: today }]);
+  expect(sections[0].tasks.map(item => [item.id, item.kind, item.recentCount, item.lastUsedOn])).toEqual([
+    ["board:b", "template", 2, today], ["task:oldest", "existing", 2, today], ["task:recent", "existing", 2, today],
+  ]);
   expect(sections[1].tasks[0].id).toBe("task:other");
 });
 
-it("keeps a staff member's latest task example for each shape with no board templates", () => {
+it("keeps each existing duty tied to its own identity even when names and shapes coincide", () => {
   const a = task("a", "수업 준비", "원래 분류", "2026-11-20T08:00:00Z");
   const b = { ...a, id: "b", assignedAt: "2026-11-21T08:00:00Z" };
   const point: SharedDuty = { ...a, id: "point", calendar: { startOn: null, importance: "low", color: null, recurring: true } };
   const tasks = [a, b, point];
   const [section] = calendarQuickCategories([], tasks, new Map(tasks.map(t => [t.id, "교육"])), today);
-  expect(section.tasks.map(t => [t.id, t.shape, t.recentCount])).toEqual([["task:b", "bar", 2], ["task:point", "dot", 1]]);
+  expect(section.tasks.map(t => [t.id, t.shape, t.recentCount])).toEqual([["task:a", "bar", 2], ["task:b", "bar", 2], ["task:point", "dot", 1]]);
   expect(section.category).toBe("교육");
   expect(calendarQuickCategories([], [], undefined, today)).toEqual([]);
 });
