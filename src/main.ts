@@ -525,7 +525,15 @@ function canOpenInventoryScan(): boolean {
   return canOpenPage("구매·물품") && !isTeacherAccount() && !!permissions?.inventory.read && permissions.inventory.write &&
     (permissions.learners.read || currentPagePolicy()?.workScope === "library-inventory");
 }
-const meetingWorkspace = new MeetingWorkspace(()=>`${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`);
+const meetingWorkspace = new MeetingWorkspace(
+  () => `${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`,
+  () => {
+    const documents = currentPermissions()?.documents;
+    if (!cloud || !connected || !authUserId || cloud.userId !== authUserId ||
+        !documents?.read || isTeacherAccount() || !canOpenPage("회의 관리") || !withinBusinessScope("회의 관리")) return null;
+    return { client: cloud.client, userId: cloud.userId, projectId: cloud.projectId, canWrite: documents.write };
+  },
+);
 const officialDraftWorkspace = new OfficialDraftWorkspace(cloud ? new SupabaseOfficialDraftRepository(cloud.client) : null, () => ({
   key: `${authUserId || "anonymous"}:${connected && cloud ? cloud.projectId : "unconnected"}`,
   scope: connected && cloud && currentPermissions()?.documents.read && !isTeacherAccount() ? {userId:cloud.userId,projectId:cloud.projectId} : null,
@@ -953,7 +961,7 @@ function limitedPageContent(page: string, policy: RolePageAccessSnapshot, contex
   const role = roleForDashboard(page);
   if (role) return administrationDashboard(role, { staffFocus: context.staffFocus, preview: false, authenticated: true, connected: true,
     pageVisible: destination => canOpenPage(destination) && withinBusinessScope(destination), operations: null, canReadAttendance: false, showInventoryScan: false, limitedDataView: true });
-  if (screen.view === "operations-meetings") return meetingWorkspace.view(true);
+  if (screen.view === "operations-meetings") return meetingWorkspace.view("page-only");
   if (screen.view === "evaluation-feedback") return evaluationWorkspace.view(true);
   return administrationScreen(screen.page, pageDataRequirement(screen))!;
 }

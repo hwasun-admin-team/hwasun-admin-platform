@@ -4,6 +4,7 @@ import { administrationMobileNavigation, administrationNavigation, administratio
 import { personalSettingsPage } from "../src/personal-page-scope";
 import { type RolePageAccessSnapshot } from "../src/role-page-access-types";
 import { MeetingWorkspace } from "../src/meeting-workspace";
+import type { MeetingConnection } from "../src/meeting-storage";
 import { EvaluationWorkspace } from "../src/evaluation-workspace";
 import { accessRouteAllowed, categoryForPage } from "../src/account-routing";
 import { emptyAccessPermissions } from "../src/account-access-model";
@@ -70,6 +71,21 @@ it("provides read-only meeting and evaluation views without opening editors or e
     expect(view).not.toContain("docs.google.com");
     expect(view).not.toContain('id="evaluation-workspace"');
     expect(evaluation.view()).toContain('id="evaluation-workspace"');
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("exposes the archive workspace to a document reader and keeps a page-only grant in the local summary", () => {
+  vi.stubGlobal("window", { addEventListener: vi.fn() });
+  try {
+    const getConnection = vi.fn(() => ({
+      client: {} as MeetingConnection["client"], userId: "reader", projectId: "fixture", canWrite: false,
+    }));
+    const meeting = new MeetingWorkspace(() => "fixture", getConnection);
+    const summary = meeting.view("page-only");
+    expect(summary).toContain("조회 전용");
+    expect(summary).not.toContain('id="meeting-workspace"');
+    expect(getConnection).not.toHaveBeenCalled();
+    expect(meeting.view(true)).toContain('id="meeting-workspace"');
   } finally { vi.unstubAllGlobals(); }
 });
 
