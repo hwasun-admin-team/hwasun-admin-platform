@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import { defaultSharedDutyCalendar, type SharedDuty, type SharedDutyCommand } from "../../src/shared-staff-duty-api";
 import { staffDutyPage, staffDutyView } from "../../src/staff-duty-access";
@@ -16,10 +16,19 @@ const teammate = { id: "91000000-0000-4000-8000-000000000010", name: "합성 교
 const taskId = "98000000-0000-4000-8000-000000000001";
 const now = "2026-11-30T02:01:00Z";
 
-function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: DutyPlan) {
+type StaffBoardRole = "education" | "education-lead";
+type SyntheticDefaults = {
+  actorId: string; taskId: string; itemId: string | null; title?: string; domainId?: string | null; domainLabel?: string;
+  workType?: "primary" | "secondary" | null; recurring?: boolean;
+};
+
+function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: DutyPlan, staffRole: StaffBoardRole = "education") {
   let board = publishedPlan ? { revision: "91000000-0000-4000-8000-000000000015", plan: publishedPlan, updatedAt: now } : null;
   const tasks = [...initialTasks];
   const commands: SharedDutyCommand[] = [];
+  let createdCount = 0;
+  const memos = new Map<string, Map<string, string>>();
+  const defaults = new Map<string, SyntheticDefaults>();
   const people = [
     { id: ids.operator, name: managerName, team: null },
     { id: ids.staff, name: staffName, team: "교육팀" },
@@ -45,6 +54,50 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: Du
         board = { revision: args.p_revision, plan: args.p_plan, updatedAt: now };
         return route.fulfill({ json: { board } });
       });
+      function requestArgs(route: Route) {
+        const args = route.request().postDataJSON();
+        expect(args).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: actor.id });
+        return args;
+      }
+      function readDefaults() {
+        const role = isManager ? "operator" : staffRole;
+        const boardRoleId = isManager ? "director" : staffRole === "education" ? "educator" : "education";
+        return { role, boardRoleId,
+          overrides: [...defaults.values()].filter(value => isManager || value.actorId === actor.id)
+            .map(value => ({ ...value, own: value.actorId === actor.id })),
+        };
+      }
+      await page.route(dutiesUrl + "defaults_get_v1", route => {
+        requestArgs(route);
+        return route.fulfill({ json: readDefaults() });
+      });
+      await page.route(dutiesUrl + "defaults_set_v1", route => {
+        const { p_task_id: taskId, p_item_id: itemId, p_values: values } = requestArgs(route);
+        const original = board?.plan.tasks.find(task => task.id === taskId);
+        expect(original).toBeDefined();
+        expect(isManager || original?.roleId === readDefaults().boardRoleId).toBe(true);
+        expect(itemId === null || original?.checklist.some(item => item.id === itemId)).toBe(true);
+        const key = JSON.stringify([actor.id, taskId, itemId]);
+        const value: SyntheticDefaults = { ...defaults.get(key), ...values, actorId: actor.id, taskId, itemId };
+        defaults.set(key, value);
+        return route.fulfill({ json: readDefaults() });
+      });
+      await page.route(dutiesUrl + "memo_read_v1", route => {
+        requestArgs(route);
+        const saved = memos.get(actor.id);
+        return route.fulfill({ json: { memos: Array.from(saved ?? [], ([date, text]) => ({ date, text })) } });
+      });
+      await page.route(dutiesUrl + "memo_set_v1", route => {
+        const { p_date: date, p_text: text, p_expected_text: expected } = requestArgs(route);
+        const saved = memos.get(actor.id) ?? new Map<string, string>();
+        if ((saved.get(date) ?? null) !== expected) {
+          return route.fulfill({ status: 409, json: { code: "40001", message: "Synthetic revision conflict" } });
+        }
+        if (text === null) saved.delete(date);
+        else saved.set(date, text);
+        memos.set(actor.id, saved);
+        return route.fulfill({ json: { date, text } });
+      });
       await page.route(dutiesUrl + "list_v1", route => {
         const args = route.request().postDataJSON();
         expect(args).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: actor.id });
@@ -64,12 +117,27 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: Du
         if (command.op === "create") {
           expect(isManager || command.assigneeId === actor.id).toBeTruthy();
           const assignee = people.find(person => person.id === command.assigneeId)!;
+          const source = command.boardSource;
+          const quickDay = source?.quickPlacement ? command.dueOn : null;
+          const linked = quickDay && tasks.find(task => task.assigneeId === assignee.id && !task.completedAt
+            && task.boardSource?.quickPlacement && task.boardSource.taskId === source?.taskId
+            && task.boardSource.itemId === source?.itemId);
+          if (linked && quickDay) {
+            linked.datePresence = [...(linked.datePresence ?? []).filter(row => row.date !== quickDay || row.childIndex !== null),
+              { date: quickDay, childIndex: null, visible: true }];
+            linked.revision = (linked.revision ?? 1) + 1;
+            return route.fulfill({ json: { id: linked.id } });
+          }
+          const id = "98000000-0000-4000-8000-" + String(++createdCount).padStart(12, "0");
           tasks.push({
-            id: taskId, title: command.title, assigneeId: assignee.id, assigneeName: assignee.name,
+            id, title: command.title, assigneeId: assignee.id, assigneeName: assignee.name,
             dueOn: command.dueOn, visibility: command.visibility, assignedByName: actor.name,
             assignedAt: now, completedByName: null, completedAt: null, structure: command.structure ?? null,
+            ...(command.calendar ? { calendar: command.calendar } : {}),
+            ...(source ? { boardSource: source } : {}),
+            ...(quickDay ? { datePresence: [{ date: quickDay, childIndex: null, visible: true }] } : {}),
           });
-          return route.fulfill({ json: { id: taskId } });
+          return route.fulfill({ json: { id } });
         }
         const task = tasks.find(item => item.id === command.id)!;
         if (command.op === "editDetails") {
@@ -92,6 +160,14 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: Du
           } else {
             task.structure!.checklist[command.childIndex].schedule = command.schedule;
           }
+          task.revision = command.expectedRevision + 1;
+          return route.fulfill({ json: { id: task.id, revision: task.revision } });
+        }
+        if (command.op === "setDatePresence") {
+          expect(isManager || task.assigneeId === actor.id).toBe(true);
+          expect(command.expectedRevision).toBe(task.revision ?? 1);
+          const records = (task.datePresence ?? []).filter(row => row.date !== command.date || row.childIndex !== command.childIndex);
+          task.datePresence = [...records, { date: command.date, childIndex: command.childIndex, visible: command.visible }];
           task.revision = command.expectedRevision + 1;
           return route.fulfill({ json: { id: task.id, revision: task.revision } });
         }
@@ -170,7 +246,7 @@ for (const mobile of [false, true]) test(`an existing child keeps its parent whe
       { ...standard, id: secondId, title: otherParent, structure: { section: otherSection, workType: null, checklist: [
         { title: original, workType: "secondary" },
       ] } },
-    ], dutyFixture({ title: original, roleId: "education", domainId: "education", workType: "primary" }));
+    ], dutyFixture({ title: original, roleId: "educator", domainId: "education", workType: "primary" }));
     await rolePageRouteService("education").attach(page);
     await fixture.attach(page, false);
     await loginAccessActor(page, "staff");
@@ -178,22 +254,20 @@ for (const mobile of [false, true]) test(`an existing child keeps its parent whe
 
     const workCalendar = calendar(page.locator(".common-duty-shared"));
     const rail = workCalendar.getByRole("complementary", { name: "자주 쓰는 업무", exact: true });
-    const search = rail.getByRole("searchbox", { name: "자주 쓰는 업무 검색" });
+    const search = workCalendar.getByRole("searchbox", { name: "업무 검색", exact: true });
     if (mobile) await rail.getByText("자주 쓰는 업무", { exact: true }).tap();
     await search.fill(original);
     const chooseChild = (name: string, category: string, parentTitle: string) =>
       rail.getByRole("button", { name: `${name} · ${category} · ${parentTitle} · 업무 열기`, exact: true });
     await expect(chooseChild(original, otherSection, otherParent)).toBeVisible();
     await expect(rail.getByRole("button", { name: new RegExp(original + ".*새 업무 등록") })).toBeVisible();
-    await chooseChild(original, section, parent).press("Enter");
+    await chooseChild(original, section, parent).press("F2");
     const edit = page.getByRole("dialog", { name: original, exact: true });
     await expect(edit.getByText(parent, { exact: true })).toBeVisible();
-    await edit.getByRole("button", { name: "기본 정보 변경", exact: true }).click();
     await edit.getByRole("textbox", { name: "하위업무 이름", exact: true }).fill(renamed);
     await edit.getByRole("button", { name: "수정 저장", exact: true }).click();
     const renamedDetail = page.getByRole("dialog", { name: renamed, exact: true });
-    await expect(renamedDetail).toBeVisible();
-    await renamedDetail.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(edit).toBeHidden();
     await search.fill(renamed);
 
     const day = (value: string) => workCalendar.locator(`[data-shared-calendar-date="${value}"]`);
@@ -201,7 +275,7 @@ for (const mobile of [false, true]) test(`an existing child keeps its parent whe
       await day(today).press("ArrowRight");
       await expect(day(target)).toBeFocused();
       await rail.getByRole("button", { name: `업무 도구 · ${renamed} · ${section} · ${parent}`, exact: true }).tap();
-      await rail.getByRole("button", { name: "선택일에 배치", exact: true }).tap();
+      await rail.getByRole("button", { name: "일정 변경", exact: true }).tap();
     } else {
       await chooseChild(renamed, section, parent).dragTo(workCalendar.locator(`[data-calendar-cell="${target}"]`));
     }
@@ -247,7 +321,7 @@ for (const mobile of [false, true]) test(`approved staff open common duties with
   const service = rolePageRouteService("education");
   await service.attach(page);
   const publishedTitle = "합성 기관 발행 업무";
-  await sharedDutiesFixture([], dutyFixture({ title: publishedTitle, roleId: "education", domainId: "education", workType: "primary" })).attach(page, false);
+  await sharedDutiesFixture([], dutyFixture({ title: publishedTitle, roleId: "educator", domainId: "education", workType: "primary" })).attach(page, false);
   let rosterReads = 0;
   page.on("request", request => { if (request.url().includes("/rpc/portal_staff_directory_")) rosterReads++; });
 
@@ -451,7 +525,7 @@ test("education lead separates personal work from read-only shared team duties",
   const fixture = sharedDutiesFixture(seed.map((task, index) => ({
     ...task, id: `98000000-0000-4000-8000-00000000000${index + 2}`, dueOn: seoulToday(),
     assignedByName: managerName, assignedAt: now, completedByName: null, completedAt: null, structure: null,
-  })));
+  })), undefined, "education-lead");
   await rolePageRouteService("education-lead").attach(page);
   await fixture.attach(page, false);
   await loginAccessActor(page, "staff");
@@ -478,6 +552,198 @@ test("education lead separates personal work from read-only shared team duties",
   await expect(panel.getByRole("region", { name: "오늘", exact: true }).getByText(own, { exact: true })).toBeVisible();
   await expect(panel.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
   expect(fixture.commands).toHaveLength(0);
+});
+
+test("board-role work is marked and staff defaults keep the source title on the published board", async ({ browser, page }) => {
+  await page.setViewportSize({ width: 1109, height: 901 });
+  const original = "합성 평생교육사 배정 업무";
+  const revised = "합성 실무용 업무명";
+  const alias = "합성 현장 진행 분류";
+  const otherRole = "합성 교육원장 전용 업무";
+  const plan = dutyFixture(
+    { title: original, roleId: "educator", domainId: "education", workType: "primary" },
+    { title: otherRole, roleId: "director", domainId: "finance", workType: "secondary" },
+  );
+  const fixture = sharedDutiesFixture([], plan);
+  await rolePageRouteService("education").attach(page);
+  await fixture.attach(page, false);
+  await loginAccessActor(page, "staff");
+  await goTo(page, staffDutyPage);
+  const workspace = page.locator(".common-duty-shared");
+  const workCalendar = calendar(workspace);
+  const rail = workCalendar.getByRole("complementary", { name: "자주 쓰는 업무", exact: true });
+  const right = workCalendar.locator(".shared-duty-calendar-right");
+  const category = rail.getByRole("combobox", { name: "캘린더 분류", exact: true });
+  await expect(category).toBeVisible();
+  await expect(rail.getByRole("searchbox", { name: "업무 검색", exact: true })).toHaveCount(0);
+  const search = right.getByRole("searchbox", { name: "업무 검색", exact: true });
+  await expect(search).toBeVisible();
+  const row = (title: string) => rail.locator(".shared-calendar-quick-row").filter({
+    has: page.getByRole("button", { name: new RegExp(`^${title} ·`) }),
+  });
+  await expect(row(original)).toHaveAttribute("data-role-assigned", "true");
+  await expect(rail.locator("[data-role-assigned]")).not.toContainText(otherRole);
+  const title = row(original).locator(".shared-calendar-quick-item");
+  await expect(title).toHaveAccessibleDescription(/띠 일정.*직급 배정 업무/);
+  await expect(title).not.toContainText(/열기|등록/);
+  await search.fill("합성 결과가 없는 검색");
+  await expect(row(original)).toHaveCount(0);
+  await search.fill(original);
+  await title.dblclick();
+
+  const editor = page.getByRole("dialog", { name: "업무 기본값 수정", exact: true });
+  await editor.getByRole("textbox", { name: "업무명", exact: true }).fill(revised);
+  const newDomain = plan.domains.find(domain => domain.id === "finance")!;
+  await editor.getByRole("combobox", { name: "상위 카테고리", exact: true }).selectOption({ label: newDomain.title });
+  await editor.getByRole("textbox", { name: "사이드바 분류명", exact: true }).fill(alias);
+  await editor.getByRole("combobox", { name: "주·부 구분", exact: true }).selectOption("secondary");
+  await editor.getByRole("combobox", { name: "반복 업무", exact: true }).selectOption("repeat");
+  await editor.getByRole("button", { name: "기본값 저장", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await search.fill("");
+  const repeated = rail.locator("section").filter({ has: page.getByRole("heading", { name: "반복 업무", exact: true }) });
+  await expect(repeated).toContainText(revised);
+  await expect(row(revised).locator(".shared-calendar-quick-item")).toHaveAccessibleName(new RegExp(alias));
+  await expect(row(revised).locator(".shared-calendar-quick-item")).toHaveAccessibleDescription(/점 일정/);
+  expect(fixture.publishedBoard?.plan.tasks[0]).toMatchObject({ title: original, domainId: "education", workType: "primary" });
+  expect(fixture.commands).toHaveLength(0);
+
+  const managerContext = await browser.newContext();
+  try {
+    const manager = await managerContext.newPage();
+    await rolePageRouteService().attach(manager);
+    await fixture.attach(manager, true);
+    await loginAccessActor(manager, "operator");
+    await manager.goto(`/?view=${staffDutyView}&dutyView=board`);
+    await expect(boardPanel(manager)).toContainText(original);
+    await expect(boardPanel(manager).locator(".staff-duty-default-change:visible")).toContainText("현장 기본값 변경");
+    await boardTab(workspace).click();
+    await expect(boardPanel(page)).toContainText(original);
+    await expect(boardPanel(page).locator(".staff-duty-default-change:visible")).toContainText("현장 기본값 변경");
+  } finally {
+    await managerContext.close();
+  }
+});
+
+test("the rail adds and removes only the selected day and can create an unclassified repeat", async ({ page }) => {
+  const today = seoulToday(), tomorrow = dutyDateAdd(today, 1), deadline = dutyDateAdd(today, 2);
+  const existing = "합성 매일 교실 확인";
+  const source = "합성 분장표 배치 원본";
+  const quickRepeat = "합성 신규 반복 순회";
+  const plan = dutyFixture({ title: source, roleId: "educator", domainId: "education", workType: "primary" });
+  const existingId = "98000000-0000-4000-8000-000000000020";
+  const fixture = sharedDutiesFixture([{
+    id: existingId, title: existing, assigneeId: ids.staff, assigneeName: staffName, assignedByName: managerName,
+    assignedAt: now, visibility: "private", dueOn: deadline, completedAt: null, completedByName: null, structure: null,
+    revision: 1,
+    calendar: { ...defaultSharedDutyCalendar, startOn: dutyDateAdd(today, -1), recurring: true, repeat: "daily" },
+  }], plan);
+  await rolePageRouteService("education").attach(page);
+  await fixture.attach(page, false);
+  await loginAccessActor(page, "staff");
+  await goTo(page, staffDutyPage);
+  const workCalendar = calendar(page.locator(".common-duty-shared"));
+  const rail = workCalendar.getByRole("complementary", { name: "자주 쓰는 업무", exact: true });
+  const agenda = workCalendar.locator(".shared-duty-calendar-agenda");
+  const date = (value: string) => workCalendar.locator(`[data-shared-calendar-date="${value}"]`);
+  const repeatGroup = rail.locator("section").filter({ has: page.getByRole("heading", { name: "반복 업무", exact: true }) });
+  const tools = (title: string) => rail.getByRole("button", { name: new RegExp(`^업무 도구 · ${title} ·`) }).first();
+  async function toggle(title: string, wasPlaced: boolean) {
+    const tool = tools(title);
+    if (await tool.getAttribute("aria-expanded") !== "true") await tool.click();
+    await rail.getByRole("button", { name: wasPlaced ? "선택일에서 제거" : "선택일에 추가", exact: true }).click();
+  }
+  await expect(rail.getByRole("heading").first()).toHaveText("반복 업무");
+  await expect(repeatGroup).toContainText(existing);
+  await expect(agenda.getByText(existing, { exact: true })).toBeVisible();
+  await toggle(existing, true);
+  await expect(agenda.getByText(existing, { exact: true })).toHaveCount(0);
+  await expect.poll(() => fixture.commands.at(-1)).toMatchObject({
+    op: "setDatePresence", id: existingId, childIndex: null, date: today, visible: false, expectedRevision: 1,
+  });
+  await date(today).press("ArrowRight");
+  await expect(date(tomorrow)).toBeFocused();
+  await expect(agenda.getByText(existing, { exact: true })).toBeVisible();
+  await date(tomorrow).press("ArrowLeft");
+  await toggle(existing, false);
+  await expect(agenda.getByText(existing, { exact: true })).toBeVisible();
+  expect(fixture.tasks.find(task => task.id === existingId)).toMatchObject({
+    dueOn: deadline, calendar: { recurring: true, repeat: "daily" }, completedAt: null,
+  });
+
+  await toggle(source, false);
+  await expect(agenda.getByText(source, { exact: true })).toBeVisible();
+  await expect.poll(() => fixture.commands.at(-1)).toMatchObject({
+    op: "create", title: source, dueOn: today, boardSource: { taskId: plan.tasks[0].id, itemId: null, quickPlacement: true },
+  });
+  await toggle(source, true);
+  await expect(agenda.getByText(source, { exact: true })).toHaveCount(0);
+  await toggle(source, false);
+  await expect(agenda.getByText(source, { exact: true })).toBeVisible();
+  expect(fixture.tasks.filter(task => task.title === source)).toHaveLength(1);
+
+  await repeatGroup.getByRole("button", { name: "새 반복 업무 추가", exact: true }).click();
+  const repeatEditor = page.getByRole("dialog", { name: "반복 업무 추가", exact: true });
+  await repeatEditor.getByRole("textbox", { name: "업무명", exact: true }).fill(quickRepeat);
+  await repeatEditor.getByRole("button", { name: "반복 업무 추가", exact: true }).click();
+  await expect(repeatEditor).toBeHidden();
+  await expect(repeatGroup).toContainText(quickRepeat);
+  await expect(agenda.getByText(quickRepeat, { exact: true })).toHaveCount(0);
+  await expect.poll(() => fixture.commands.at(-1)).toMatchObject({
+    op: "create", title: quickRepeat, dueOn: null, calendar: { recurring: true }, structure: { section: "미지정" },
+  });
+});
+
+test("calendar day memos persist across browsers and are visible only to their author", async ({ browser, page }) => {
+  const fixture = sharedDutiesFixture();
+  const today = seoulToday();
+  const note = "합성 날짜 메모\n교육 교구 수량 재확인";
+  const route = `/?view=${staffDutyView}`;
+  const secondDevice = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const managerDevice = await browser.newContext();
+  try {
+    const mobile = await secondDevice.newPage(), manager = await managerDevice.newPage();
+    async function openAs(target: Page, actor: "staff" | "operator") {
+      const isManager = actor === "operator";
+      await rolePageRouteService().attach(target);
+      await fixture.attach(target, isManager);
+      await loginAccessActor(target, actor);
+      const loaded = target.waitForResponse(response => response.url() === dutiesUrl + "memo_read_v1" && response.ok());
+      await Promise.all([loaded, target.goto(route)]);
+    }
+    const marker = (target: Page) => target.locator(`[data-calendar-memo-date="${today}"]`);
+    await openAs(page, "staff");
+    const workCalendar = calendar(page.locator(".common-duty-shared"));
+    const day = workCalendar.locator(`[data-shared-calendar-date="${today}"]`);
+    await day.click();
+    await workCalendar.getByRole("button", { name: "메모하기", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "날짜 메모", exact: true });
+    await editor.getByRole("textbox", { name: "메모", exact: true }).fill(note);
+    await editor.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(editor).toBeHidden();
+    await expect(day).toHaveAccessibleName(/메모 있음/);
+    await marker(page).hover();
+    await expect(page.getByRole("tooltip")).toContainText("교육 교구 수량 재확인");
+    await marker(page).focus();
+    await expect(page.getByRole("tooltip")).toContainText("합성 날짜 메모");
+
+    await Promise.all([openAs(mobile, "staff"), openAs(manager, "operator")]);
+    await expect(marker(mobile)).toBeVisible();
+    await expect(marker(manager)).toHaveCount(0);
+    await marker(mobile).tap();
+    const mobileEditor = mobile.getByRole("dialog", { name: "날짜 메모", exact: true });
+    await expect(mobileEditor.getByRole("textbox", { name: "메모", exact: true })).toHaveValue(note);
+    await mobileEditor.getByRole("button", { name: "메모 삭제", exact: true }).tap();
+    await mobileEditor.getByRole("button", { name: "삭제 확인", exact: true }).tap();
+    await expect(marker(mobile)).toHaveCount(0);
+    const memoReload = page.waitForResponse(response => response.url() === dutiesUrl + "memo_read_v1" && response.ok());
+    await Promise.all([memoReload, page.reload()]);
+    await expect(day).toBeVisible();
+    await expect(marker(page)).toHaveCount(0);
+    expect(fixture.commands).toHaveLength(0);
+  } finally {
+    await Promise.all([secondDevice.close(), managerDevice.close()]);
+  }
 });
 
 test("one shared workspace copies a saved board task and its children only on explicit assignment", async ({ browser }) => {
@@ -566,7 +832,7 @@ test("one shared workspace copies a saved board task and its children only on ex
     await registration.getByLabel("마감일", { exact: true }).fill(today);
     expect(fixture.commands).toEqual([]);
     await registration.getByRole("button", { name: "배정 저장", exact: true }).click();
-    await expect.poll(() => fixture.commands).toEqual([{
+    await expect.poll(() => fixture.commands).toMatchObject([{
       op: "create", title, assigneeId: ids.staff, dueOn: today, visibility: "private",
       structure: { section: section.title, workType: "primary", checklist: checklist.map(({ title, workType }) => ({ title, workType })) },
     }]);

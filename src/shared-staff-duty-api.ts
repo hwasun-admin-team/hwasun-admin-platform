@@ -9,6 +9,13 @@ type Assignee = { id: string; name: string; team: string | null };
 
 export type SharedDutyRepeat = "daily" | "weekly" | "monthly";
 export type SharedDutyDatePlan = { startOn: string | null; dueOn: string | null; recurring: boolean; repeat?: SharedDutyRepeat };
+export type SharedDutyBoardSource = {
+  taskId: string;
+  itemId: string | null;
+  quickPlacement?: true;
+  childItemIds?: (string | null)[];
+};
+export type SharedDutyDatePresence = { date: string; visible: boolean; childIndex: number | null };
 
 export type SharedDutyStructure = {
   section: string;
@@ -59,6 +66,8 @@ export type SharedDuty = {
   completedAt: string | null;
   structure: SharedDutyStructure | null;
   calendar?: SharedDutyCalendarSettings;
+  boardSource?: SharedDutyBoardSource;
+  datePresence?: SharedDutyDatePresence[];
   revision?: number;
   completedSubtasks?: { index: number; completedAt: string; completedByName: string }[];
 };
@@ -73,7 +82,7 @@ export type SharedDutyList = {
 
 export type SharedDutyCommand =
   | { op: "create"; title: string; assigneeId: string; dueOn: string | null;
-      visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings }
+      visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; boardSource?: SharedDutyBoardSource }
   | { op: "complete"; id: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
   | ({ op: "editDetails"; id: string; childIndex: number | null; expectedRevision: number } & Partial<DutyDetailsChanges>)
@@ -81,6 +90,7 @@ export type SharedDutyCommand =
   | { op: "renameSubtask"; id: string; childIndex: number; title: string; expectedRevision: number }
   | { op: "delete"; id: string; childIndex: number | null; expectedRevision: number }
   | { op: "completeSubtask"; id: string; childIndex: number; expectedRevision: number }
+  | ({ op: "setDatePresence"; id: string; expectedRevision: number } & SharedDutyDatePresence)
   | { op: "setSchedule"; id: string; childIndex: number | null; schedule: SharedDutyDatePlan; expectedRevision: number }
   | { op: "setCalendar"; id: string; calendar: SharedDutyCalendarSettings; expectedRevision: number };
 
@@ -178,6 +188,28 @@ function parseCalendar(input: unknown, dueOn: string | null): SharedDutyCalendar
     ...(defaultColor === undefined ? {} : { defaultColor }), ...(repeat ? { repeat } : {}) };
 }
 
+function parseBoardSource(input: unknown, childCount: number): SharedDutyBoardSource {
+  const value = row(input);
+  const { quickPlacement, childItemIds } = value;
+  if (quickPlacement !== undefined && quickPlacement !== true) return malformed();
+  if (childItemIds !== undefined && (!Array.isArray(childItemIds) || childItemIds.length !== childCount)) return malformed();
+  return { taskId: string(value.taskId), itemId: nullableString(value.itemId),
+    ...(quickPlacement ? { quickPlacement } : {}),
+    ...(childItemIds ? { childItemIds: childItemIds.map(nullableString) } : {}) };
+}
+
+function parseDatePresence(input: unknown, childCount: number): SharedDutyDatePresence[] {
+  if (!Array.isArray(input)) return malformed();
+  return input.map(item => {
+    const { childIndex, date, visible } = row(item);
+    if (typeof visible !== "boolean" || childIndex !== null &&
+      (typeof childIndex !== "number" || !Number.isInteger(childIndex) || childIndex < 0 || childIndex >= childCount)) {
+      return malformed();
+    }
+    return { childIndex, date: civilDate(date), visible };
+  });
+}
+
 function parseTask(input: unknown): SharedDuty {
   const task = row(input);
   const visibility = task.visibility;
@@ -202,6 +234,8 @@ function parseTask(input: unknown): SharedDuty {
     dueOn, visibility,
     completedByName: nullableString(task.completedByName), completedAt: task.completedAt === null ? null : timestamp(task.completedAt),
     structure,
+    ...(task.boardSource == null ? {} : { boardSource: parseBoardSource(task.boardSource, structure?.checklist.length ?? 0) }),
+    ...(task.datePresence == null ? {} : { datePresence: parseDatePresence(task.datePresence, structure?.checklist.length ?? 0) }),
     ...(task.calendar == null ? {} : { calendar: parseCalendar(task.calendar, dueOn) }),
     ...(completedSubtasks ? { completedSubtasks } : {}),
     ...(task.revision === undefined ? {} : { revision: revision(task.revision) }),

@@ -1,0 +1,18 @@
+.staff-duty-default-change {
+  margin: 4px 0 0;
+  color: #663906;
+  font-size: .75rem;
+  line-height: 1.4;
+}
+.staff-duty-default-change[hidden] { display: none; }
+.staff-duty-default-change > summary {
+  width: fit-content;
+  padding: 3px 6px;
+  border: 1px solid #d5a674;
+  border-radius: 4px;
+  background: #fff3e3;
+  font-weight: 700;
+  cursor: pointer;
+}
+.staff-duty-default-change > summary:focus-visible { outline: 2px solid #9d560e; outline-offset: 2px; }
+.staff-duty-default-change > p { margin: 5px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
