@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { seoulToday } from "./directory-presentation";
 import { opsDate, opsUUID } from "./operations-model";
 import { dutyDateAdd, dutyWeekRange } from "./staff-duty-progress";
+import { createEmptyDutyPlan } from "./staff-duty-model";
 import {
   createSharedDutyApi, defaultSharedDutyCalendar, validSharedDutyColor, SharedDutyError,
   type DutyDetailsChanges, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyCommand,
@@ -21,6 +22,7 @@ import {
 } from "./shared-duty-board-defaults";
 import type { StaffDutyDefaultSnapshot, StaffDutyDefaultValues } from "./staff-duty-defaults-api";
 import { CalendarBoardDefaultsForm } from "./shared-duty-board-defaults-form";
+import { dutyPersonalCategoryStorageKey, useDutyPersonalCategories } from "./shared-duty-personal-categories";
 import { SharedDutyCategoryReview } from "./shared-duty-category-review";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
@@ -42,7 +44,6 @@ type Props = {
   active: () => boolean;
   onPendingChange?: (pending: boolean) => void;
   templates?: SharedDutyTemplate[];
-  boardSections?: readonly string[];
   boardOpen?: boolean;
   onBoardChange?: (open: boolean) => void;
   procedureReloadToken?: number;
@@ -77,9 +78,10 @@ const emptyDraft: Draft = {
   calendar: defaultSharedDutyCalendar,
 };
 const noTemplates: SharedDutyTemplate[] = [];
-const noBoardSections: readonly string[] = [];
 const noBoardDomains: readonly { id: string; title: string }[] = [];
 const noDutyTasks: readonly SharedDuty[] = [];
+const personalFilter = "__personal__";
+const defaultCalendarSections = createEmptyDutyPlan().domains;
 const noColors: readonly string[] = [];
 const workTypeNames = { primary: "주업무", secondary: "부업무" } as const;
 const structureLimits = { section: 100, title: 1000, checklist: 100 } as const;
@@ -275,7 +277,7 @@ function DutyRows({ tasks, actorId, blocked, complete, workflows, openWorkflow }
 }
 
 export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active, onPendingChange, templates = noTemplates,
-  boardSections = noBoardSections, boardOpen = false, onBoardChange, procedureReloadToken = 0,
+  boardOpen = false, onBoardChange, procedureReloadToken = 0,
   defaults, onSaveDefault, defaultsUnavailable, onRefreshDefaults, boardDomains = noBoardDomains }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createSharedDutyApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
@@ -300,6 +302,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const [defaultEditor, setDefaultEditor] = useState<{ template: RailBoardTemplate; opener: HTMLElement; openedWith: StaffDutyDefaultValues } | null>(null);
   const [defaultSaving, setDefaultSaving] = useState(false);
   const [repeatCreate, setRepeatCreate] = useState<{ title: string; opener: HTMLElement } | null>(null);
+  const [categoryEditor, setCategoryEditor] = useState<{ selected: readonly string[]; includeOther: boolean; opener: HTMLElement } | null>(null);
+  const [categoryError, setCategoryError] = useState("");
   const [calendarRegistration, setCalendarRegistration] = useState(false);
   const [workflowDraft, setWorkflowDraft] = useState<WorkflowStart | null>(null);
   const [workflowCases, setWorkflowCases] = useState<WorkflowCaseSummary[]>([]);
@@ -381,25 +385,42 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const quickCategories = useMemo(() => calendarQuickCategories(boardEntries, calendarTasks, categoryByDuty, today,
     (task, childIndex) => canEditScheduledWork(task, userId, manager, childIndex), userId),
   [boardEntries, calendarTasks, categoryByDuty, today, userId, manager]);
-  const calendarSections = useMemo(() => {
-    const sections = new Map<string, string>();
-    function add(section: string | undefined) {
-      const label = section?.trim();
-      if (!label) return;
-      const key = workflowSectionKey(label);
-      if (!sections.has(key)) sections.set(key, label);
+  const calendarSections = boardDomains.length ? boardDomains : defaultCalendarSections;
+  const calendarSection = calendarSections.find(section => section.id === calendarSectionKey)?.title ?? "";
+  const showPersonalCategories = calendarSectionKey === personalFilter;
+  const categoryKeys = useMemo(() => calendarSections.map(section => section.id), [calendarSections]);
+  const personalCategories = useDutyPersonalCategories(dutyPersonalCategoryStorageKey(scope), categoryKeys);
+  const canonicalSectionKeys = useMemo(() => new Map(calendarSections.map(section => [workflowSectionKey(section.title), section.id])), [calendarSections]);
+  const boardDefaultsByActor = useMemo(() => new Map(defaults?.overrides.map(entry => [entry.actorId + ":" + boardQuickId(entry), entry])), [defaults]);
+  function officialCategory(task: SharedDuty, childIndex?: number) {
+    const source = task.boardSource;
+    const itemId = childIndex === undefined ? source?.itemId : source?.childItemIds?.[childIndex];
+    if (source && itemId !== undefined) {
+      const changed = boardDefaultsByActor.get(task.assigneeId + ":" + boardQuickId({ taskId: source.taskId, itemId }));
+      if (changed?.domainId !== undefined) return changed.domainId ?? undefined;
+      const original = templates.find(template => template.id === source.taskId);
+      if (changed?.domainLabel && original?.domainKey) return original.domainKey;
     }
-    boardSections.forEach(add);
-    procedures.forEach(procedure => add(procedure.section));
-    quickCategories.forEach(group => add(group.category));
-    for (const task of calendarTasks) {
-      add(categoryByDuty.get(task.id));
-      task.structure?.checklist.forEach(child => add(child.section));
-    }
-    return sections;
-  }, [boardSections, procedures, quickCategories, calendarTasks, categoryByDuty]);
-  const calendarSection = calendarSections.get(calendarSectionKey) ?? "";
-  const visibleQuickCategories = calendarSection ? quickCategories.filter(group => group.key === calendarSectionKey) : quickCategories;
+    const childSection = childIndex === undefined ? undefined : task.structure?.checklist[childIndex]?.section;
+    return canonicalSectionKeys.get(workflowSectionKey(childSection || categoryByDuty.get(task.id) || ""));
+  }
+  function matchCategory(key?: string) {
+    if (showPersonalCategories) return !personalCategories.hasDefault ||
+      (key ? personalCategories.selected.includes(key) : personalCategories.includeOther);
+    return !calendarSection || key === calendarSectionKey;
+  }
+  const filteredCalendarTask = calendarSection || showPersonalCategories ? (task: SharedDuty, childIndex?: number) =>
+    (!showPersonalCategories || task.assigneeId === userId) && matchCategory(officialCategory(task, childIndex)) : undefined;
+  const favoriteCategories = quickCategories.flatMap(group => {
+    const tasks = group.tasks.filter(task => !!task.assigned && !task.recurring && task.id === task.boardKey &&
+      matchCategory(boardByKey.get(task.id)?.domainKey ?? canonicalSectionKeys.get(group.key)));
+    return tasks.length ? [{ ...group, tasks }] : [];
+  });
+  const repeatingCategories = quickCategories.flatMap(group => {
+    const tasks = group.tasks.filter(task => !!task.recurring &&
+      (task.id === task.boardKey && !!task.assigned || task.kind === "existing" && !!task.own && !!task.canPlace));
+    return tasks.length ? [{ ...group, tasks }] : [];
+  });
   const inlineTask = inlineWorkflow && snapshot?.tasks.find(task => task.id === inlineWorkflow.taskId);
   const inlineCaseId = inlineWorkflow?.caseId ?? (inlineTask ? workflows.get(inlineTask.id)?.id : undefined);
   const drawerTask = calendarDrawer && calendarTasks.find(task => task.id === calendarDrawer.taskId);
@@ -927,6 +948,24 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     requestAnimationFrame(() => (opener?.isConnected ? opener : openButton.current)?.focus({ preventScroll: true }));
   }
 
+  function closeCategoryEditor() {
+    const opener = categoryEditor?.opener;
+    setCategoryEditor(null);
+    setCategoryError("");
+    requestAnimationFrame(() => opener?.focus({ preventScroll: true }));
+  }
+
+  function saveCategoryEditor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!categoryEditor) return;
+    if (!personalCategories.save(categoryEditor)) {
+      setCategoryError("이 브라우저에 분류 설정을 저장하지 못했습니다.");
+      return;
+    }
+    setCalendarSectionKey(personalFilter);
+    closeCategoryEditor();
+  }
+
   function submitRecurring(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const title = repeatCreate?.title.trim();
@@ -1005,7 +1044,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const draftShape = dutyCalendarInterval({ dueOn: draft.dueOn || null, calendar: draft.calendar, visibility: draftVisibility })?.shape
     ?? (draft.calendar.importance === "low" ? "dot" : "bar");
   const registrationTitle = manager ? "새 업무 배정" : "새 업무 등록";
-  const tabLocked = archiveBusy || saving || !!attempt || formOpen || !!calendarDrawer || !!inlineWorkflow || !!defaultEditor || !!repeatCreate;
+  const tabLocked = archiveBusy || saving || !!attempt || formOpen || !!calendarDrawer || !!inlineWorkflow || !!defaultEditor || !!repeatCreate || !!categoryEditor;
   const registration = formOpen && snapshot && <form className="shared-duty-form" onSubmit={submit}>
       {writeError && <p role="alert" className="shared-duty-error">{writeError}</p>}
       {attempt && !saving &&
@@ -1142,6 +1181,31 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     {registration && <CalendarDrawerShell title={registrationTitle} onClose={dismissForm} blocked={blocked}>{registration}</CalendarDrawerShell>}
     {defaultEditor && <CalendarBoardDefaultsForm template={defaultEditor.template} domains={boardDomains}
       onClose={closeDefaultEditor} onSave={saveRailDefault} />}
+    {categoryEditor && <CalendarDrawerShell title="나의 업무 설정" onClose={closeCategoryEditor}>
+      <form className="shared-duty-form" onSubmit={saveCategoryEditor}>
+        {categoryError && <p role="alert" className="shared-duty-error">{categoryError}</p>}
+        <fieldset className="shared-duty-personal-category-options">
+          <legend>캘린더에서 볼 분류</legend>
+          {calendarSections.map(section => <label key={section.id}>
+            <input type="checkbox" checked={categoryEditor.selected.includes(section.id)} onChange={event => {
+              const selected = event.currentTarget.checked ? [...categoryEditor.selected, section.id]
+                : categoryEditor.selected.filter(id => id !== section.id);
+              setCategoryEditor({ ...categoryEditor, selected });
+            }} />{section.title}
+          </label>)}
+          <label><input type="checkbox" checked={categoryEditor.includeOther} onChange={event =>
+            setCategoryEditor({ ...categoryEditor, includeOther: event.currentTarget.checked })} />개인 분류·미지정 포함</label>
+        </fieldset>
+        <div className="shared-duty-actions">
+          {personalCategories.hasDefault && <button type="button" onClick={() => {
+            if (personalCategories.reset()) closeCategoryEditor();
+            else setCategoryError("이 브라우저의 분류 설정을 초기화하지 못했습니다.");
+          }}>기본값 복원</button>}
+          <button type="button" onClick={closeCategoryEditor}>취소</button>
+          <button type="submit" className="shared-duty-primary">저장</button>
+        </div>
+      </form>
+    </CalendarDrawerShell>}
     {repeatCreate && <CalendarDrawerShell title="반복 업무 추가" onClose={closeRepeatCreate} blocked={!!attempt || saving}>
       <form className="shared-duty-form" onSubmit={submitRecurring}>
         {writeError && <p role="alert" className="shared-duty-error">{writeError}</p>}
@@ -1166,28 +1230,35 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           onEditCalendar={editCalendar} recentColors={recentColors}
           categoryByDuty={categoryByDuty} categoryHistory={categoryHistory}
           workflowDutyIds={workflows} onOpenWorkflow={openTaskWorkflow}
-          quickCategories={visibleQuickCategories} categoryFilter={calendarSection} onOpenTask={openCalendarTask}
+          quickCategories={favoriteCategories} recurringQuickCategories={repeatingCategories}
+          categoryFilter={showPersonalCategories ? "나의 업무" : calendarSection} filterTask={filteredCalendarTask}
+          onOpenTask={openCalendarTask}
           onPlaceExisting={(taskId, childIndex, date, opener) => openCalendarTask(taskId, childIndex, opener, "schedule", date)}
           pinStorageKey={`hwasun:calendar-pins:${projectId}:${userId}`}
           selectionStorageKey={`hwasun:staff-duty-calendar-date:${projectId}:${userId}`}
           memoScope={{ client, projectId }}
           canEditQuick={canEditRailTask} onEditQuick={editRailTask}
-          canToggleQuickDate={task => task.kind === "template" ? canCreateForSelf : !!task.canPlace}
+          canToggleQuickDate={task => !teamOnly && (task.kind === "template" ? canCreateForSelf : !!task.canPlace)}
           onToggleQuickDate={toggleRailDate}
           onToggleQuickRecurring={toggleRailRepeat}
           canToggleQuickRecurring={task => task.kind === "existing" && !!task.canPlace && !railBoardEntry(task)}
-          onCreateRecurring={canCreateForSelf ? opener => {
+          onCreateRecurring={canCreateForSelf && !teamOnly ? opener => {
             setWriteError("");
             setRepeatCreate({ title: "", opener });
           } : undefined}
           quickFilters={<>
-            {calendarSections.size > 0 && <div className="shared-calendar-board-rail"><label>캘린더 분류
-              <select value={calendarSection ? calendarSectionKey : ""} onChange={event => setCalendarSectionKey(event.currentTarget.value)}>
+            <div className="shared-calendar-board-rail"><label>캘린더 분류
+              <select value={calendarSection || showPersonalCategories ? calendarSectionKey : ""} onChange={event => setCalendarSectionKey(event.currentTarget.value)}>
                 <option value="">모든 분류</option>
-                {Array.from(calendarSections).sort((left, right) => left[1].localeCompare(right[1], "ko"))
-                  .map(([key, section]) => <option key={key} value={key}>{section}</option>)}
+                <option value={personalFilter}>나의 업무</option>
+                {calendarSections.map(section => <option key={section.id} value={section.id}>{section.title}</option>)}
               </select>
-            </label></div>}
+            </label>
+              <button type="button" onClick={event => setCategoryEditor({
+                selected: personalCategories.hasDefault ? personalCategories.selected : categoryKeys,
+                includeOther: !personalCategories.hasDefault || personalCategories.includeOther, opener: event.currentTarget,
+              })}>나의 업무 설정</button>
+            </div>
             {defaultsUnavailable && <p className="shared-calendar-defaults-status" role="status">
               직급 배정과 기본값을 불러오지 못했습니다. <button type="button" onClick={onRefreshDefaults}>다시 조회</button>
             </p>}

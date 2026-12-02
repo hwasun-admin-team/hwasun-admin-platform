@@ -18,6 +18,7 @@ export type CalendarQuickTask = Usage & {
   assigned?: boolean;
   recurring?: boolean;
   boardKey?: string;
+  own?: boolean;
 };
 export type CalendarQuickCategory = Usage & { key: string; category: string; tasks: CalendarQuickTask[] };
 
@@ -86,6 +87,7 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
       const entry = add({
         id: quickId ?? ("task:" + task.id + (childIndex === undefined ? "" : ":" + childIndex)), kind: "existing", parentId: task.id,
         boardKey, assigned: ownSource?.assigned, recurring: (quickId ? ownSource?.recurring : undefined) ?? schedule.recurring,
+        own: task.assigneeId === actorId,
         title, category, workType, shape, canPlace: canPlace?.(task, childIndex) ?? false,
         ...(childIndex === undefined ? {} : { childIndex, parentTitle: task.title }),
       });
