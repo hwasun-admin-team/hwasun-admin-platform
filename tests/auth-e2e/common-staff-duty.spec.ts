@@ -208,6 +208,79 @@ function calendar(panel: Locator) {
   return panel.getByRole("region", { name: "업무 캘린더", exact: true });
 }
 
+test("register a standalone DOT on the chosen date before choosing any goal or official duty", async ({ page }) => {
+  const title = "합성 책 반납 확인";
+  const fixture = sharedDutiesFixture();
+  await rolePageRouteService().attach(page);
+  await fixture.attach(page, false);
+  await loginAccessActor(page, "staff");
+  await page.goto("/?view=" + staffDutyView);
+  await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
+  const shape = page.getByRole("group", { name: "캘린더 표시 방식" });
+  await shape.getByRole("button", { name: "점 업무", exact: true }).click();
+  await expect(shape.getByRole("button", { name: "점 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("textbox", { name: "업무명", exact: true }).fill(title);
+  await page.getByRole("button", { name: "등록 저장", exact: true }).click();
+  const agenda = page.locator(".shared-duty-calendar-agenda");
+  await expect(agenda.getByText(title, { exact: true })).toBeVisible();
+  expect(fixture.commands).toHaveLength(1);
+  expect(fixture.commands[0]).toMatchObject({ op: "create", title, dueOn: seoulToday(), calendar: { importance: "low" } });
+  expect(fixture.tasks[0].boardSource).toBeUndefined();
+  await page.reload();
+  await agenda.getByRole("button", { name: "업무 상세 보기 · " + title }).click();
+  await expect(page.getByRole("region", { name: "업무분장표 연결" }).getByRole("button", { name: "분장 업무 연결" })).toBeVisible();
+});
+
+test("an independently completed DOT can later be associated with its official board duty on another visit", async ({ page }) => {
+  const official = "합성 안전 자료 관리", other = "합성 타 직책 행정";
+  const board = dutyFixture(
+    { title: official, domainId: "education", roleId: "educator" },
+    { title: other, domainId: "finance", roleId: "director" },
+  );
+  const task: SharedDuty = {
+    id: taskId, title: "합성 안전표지 사진 취합", visibility: "private", dueOn: seoulToday(),
+    assignedByName: staffName, assigneeId: ids.staff, assigneeName: staffName, assignedAt: now,
+    completedAt: now, completedByName: staffName, structure: null,
+    calendar: { ...defaultSharedDutyCalendar, importance: "low" },
+  };
+  const before = structuredClone(task);
+  const fixture = sharedDutiesFixture([task], board);
+  await rolePageRouteService().attach(page);
+  await fixture.attach(page, false);
+  let writes = 0;
+  await page.route(dutiesUrl + "board_association_set_v1", route => {
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: ids.staff, p_duty_id: taskId,
+      p_expected_revision: writes, p_board_task_id: writes === 0 ? board.tasks[0].id : null, p_board_item_id: null });
+    task.boardAssociationRevision = ++writes;
+    if (body.p_board_task_id) task.boardSource = { taskId: board.tasks[0].id, itemId: null,
+      retrospective: { title: official, domainId: board.tasks[0].domainId } };
+    else delete task.boardSource;
+    return route.fulfill({ json: writes });
+  });
+  await loginAccessActor(page, "staff");
+  await page.goto("/?view=" + staffDutyView);
+  const open = () => page.locator(".shared-duty-calendar-agenda").getByRole("button", { name: "업무 상세 보기 · " + task.title }).click();
+  const association = page.getByRole("region", { name: "업무분장표 연결" });
+  await open();
+  await association.getByRole("button", { name: "분장 업무 연결" }).click();
+  const picker = association.getByRole("combobox", { name: "상위 분장 업무" });
+  await expect(picker.getByRole("option", { name: new RegExp(other) })).toHaveCount(0);
+  const assigned = await picker.getByRole("option", { name: new RegExp(official) }).textContent();
+  await picker.selectOption({ label: assigned! });
+  await association.getByRole("button", { name: "연결 저장" }).click();
+  await expect(association.getByText(official, { exact: true })).toBeVisible();
+  await page.reload();
+  await open();
+  await expect(association.getByText(official, { exact: true })).toBeVisible();
+  await association.getByRole("button", { name: "연결 변경" }).click();
+  await picker.selectOption("");
+  await association.getByRole("button", { name: "연결 해제" }).click();
+  await expect(association.getByRole("button", { name: "분장 업무 연결" })).toBeVisible();
+  expect(task).toEqual({ ...before, boardAssociationRevision: 2 });
+  expect(fixture.commands).toEqual([]);
+});
+
 function calendarTab(panel: Locator) {
   return panel.getByRole("tab", { name: "캘린더", exact: true });
 }

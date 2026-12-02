@@ -486,3 +486,7 @@
 .workflow-evidence-selected > li::before, .workflow-evidence-selected > li::after { display: none; }
 .workflow-outcome { display: grid; gap: 4px; }
 .workflow-outcome time { color: var(--workflow-muted); font-size: .8rem; }
+
+.workflow-dot-materials { grid-column: 1 / -1; min-width: 0; width: 100%; }
+.workflow-dot-materials summary { cursor: pointer; color: var(--fg, #275c52); padding: .35rem 0; font-weight: 600; }
+.workflow-dot-materials[open] { border-top: 1px solid #d6e3dd; }

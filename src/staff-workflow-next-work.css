@@ -1,0 +1,11 @@
+.workflow-next-work {
+  border: 1px solid var(--line, #c9dcd1);
+  border-radius: .5rem;
+  padding: .7rem .85rem;
+}
+.workflow-next-work > summary { cursor: pointer; font-weight: 700; }
+.workflow-next-work > p { margin: .65rem 0; }
+.workflow-next-work fieldset { border: 0; margin: .75rem 0 0; padding: 0; }
+.workflow-next-work legend { font-weight: 600; }
+.workflow-next-work fieldset label { display: flex; align-items: center; gap: .5rem; margin: .45rem 0; }
+.workflow-next-work fieldset input[type="checkbox"] { width: 1rem; min-height: 1rem; margin: 0; }

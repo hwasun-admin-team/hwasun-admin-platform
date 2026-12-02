@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
 import type { WorkflowCommand, WorkflowDetails, WorkflowStep } from "../../src/staff-workflow-model";
-import type { SharedDutyCommand } from "../../src/shared-staff-duty-api";
-import { expect, test, type Page } from "@playwright/test";
+import type { WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "../../src/staff-workflow-flow";
+import { defaultSharedDutyCalendar, type SharedDuty, type SharedDutyCommand } from "../../src/shared-staff-duty-api";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { join } from "node:path";
 import { seoulToday } from "../../src/directory-presentation";
 import { staffDutyView } from "../../src/staff-duty-access";
@@ -37,13 +39,18 @@ function seedCase(closed: boolean): Case {
   };
 }
 
-async function scenario(page: Page, actor: "operator" | "staff" | "applicant", initial: Case[]) {
+async function scenario(page: Page, actor: "operator" | "staff" | "applicant", initial: Case[],
+  options: {
+    calendarOverrides?: ReadonlyMap<string, Partial<SharedDuty>>;
+    files?: StaffWorkflowFile[];
+    flowRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
+  } = {}) {
   const service = rolePageRouteService("education", true);
   await service.attach(page);
   const manager = actor === "operator", owner = actor === "staff";
   const actorName = manager ? managerName : owner ? staffName : "합성 동료";
   const commands: (WorkflowCommand | SharedDutyCommand)[] = [];
-  const files: StaffWorkflowFile[] = [];
+  const files: StaffWorkflowFile[] = options.files ?? [];
   const stagedFiles = new Map<string, StaffWorkflowFile>();
   const cases = new Map(initial.map(row => [row.id, row]));
   const histories = new Map<string, Entry[]>();
@@ -69,8 +76,14 @@ async function scenario(page: Page, actor: "operator" | "staff" | "applicant", i
       id: c.dutyId, title: c.title, assigneeId: c.assigneeId, assigneeName: staffName, assignedAt: recordedAt,
       dueOn: c.dueOn, visibility: "team", assignedByName: managerName, structure: null,
       completedAt: workComplete.has(c.dutyId) ? recordedAt : null, completedByName: workComplete.has(c.dutyId) ? staffName : null,
+      ...options.calendarOverrides?.get(c.dutyId),
     });
     switch (rpc) {
+      case "portal_staff_workflow_flow_v1":
+      case "portal_staff_workflow_flow_command_v1":
+        if (options.flowRpc) return options.flowRpc(route, rpc, ids[actor]);
+        if (rpc.endsWith("command_v1")) throw new Error("Unexpected workflow link or handoff write");
+        return route.fulfill({ json: { links: [], handoffs: [], recipients: [] } });
       case "portal_staff_duty_list_v1":
         return route.fulfill({ json: { canManage: manager, actorName, actorTeam: "교육팀",
           assignees: manager ? people : [], tasks: visible.map(duty) } });
@@ -84,12 +97,15 @@ async function scenario(page: Page, actor: "operator" | "staff" | "applicant", i
       }
       case "portal_staff_workflow_file_list_v1":
         return route.fulfill({ json: files.filter(file => file.caseId === body.p_case_id) });
+      case "portal_staff_workflow_dot_file_prepare_v1":
       case "portal_staff_workflow_file_prepare_v1": {
-        const file = body.p_kind === "material" ? material : finalFile;
+        const forDot = rpc === "portal_staff_workflow_dot_file_prepare_v1";
+        const file = forDot || body.p_kind === "material" ? material : finalFile;
         expect(body).toMatchObject({ p_case_id: activeId, p_name: file.name, p_mime: file.mimeType,
           p_sha256: createHash("sha256").update(file.buffer).digest("hex"), p_size: file.buffer.length });
         stagedFiles.set(body.p_file_id, {
-          id: body.p_file_id, caseId: body.p_case_id, kind: body.p_kind, stepKey: body.p_step_key,
+          id: body.p_file_id, caseId: body.p_case_id, kind: forDot ? "material" : body.p_kind, stepKey: body.p_step_key,
+          ...(forDot ? { dotKey: body.p_dot_key } : {}),
           name: body.p_name, mime: body.p_mime, size: body.p_size, sha256: body.p_sha256, uploadedAt: recordedAt, uploaderName: actorName,
         });
         return route.fulfill({ json: { path: [ids.project, activeId, body.p_file_id].join("/"), file: null } });
@@ -129,6 +145,15 @@ async function scenario(page: Page, actor: "operator" | "staff" | "applicant", i
           const step = row.steps.find(s => s.key === command.stepKey)!;
           record(row.id, command.op, step.key, command.note, step.status, "skipped");
           Object.assign(step, { status: "skipped", note: command.note });
+        } else if (command.op === "editTimeline") {
+          const changes = { title: command.title, estimatedMinutes: command.estimatedMinutes, subtasks: command.subtasks };
+          if (command.action === "add") {
+            row.steps.push({ key: command.stepKey, status: "pending", requirement: "optional", note: "", followUpOn: null, ...changes });
+          } else if (command.action === "update") {
+            Object.assign(row.steps.find(step => step.key === command.stepKey)!, changes);
+          } else {
+            row.steps = row.steps.filter(step => step.key !== command.stepKey);
+          }
         } else {
           expect(command.op).toBe("finish");
           record(row.id, command.op, null, command.outcome);
@@ -144,13 +169,197 @@ async function scenario(page: Page, actor: "operator" | "staff" | "applicant", i
   await loginAccessActor(page, actor);
   await page.goto("/?view=" + staffDutyView);
   await expect(page.getByRole("region", { name: "업무 캘린더" })).toBeVisible();
-  return { commands, files };
+  return { commands, files, cases };
 }
 
 async function screenshot(page: Page, filename: string) {
   const dir = process.env.STAFF_WORKFLOW_SCREENSHOTS;
   if (dir) await page.screenshot({ path: join(dir, filename) });
 }
+
+async function openCalendarRecord(page: Page, title: string) {
+  await page.locator(".shared-duty-calendar-agenda").getByRole("button", { name: "업무 상세 보기 · " + title, exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: title, exact: true });
+  await expect(drawer).toBeVisible();
+  return drawer;
+}
+
+async function registerGoal(page: Page, title: string) {
+  await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
+  await page.getByRole("textbox", { name: "업무명", exact: true }).fill(title);
+  await page.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "업무 종류", exact: true })).toHaveValue("general");
+  await page.getByRole("button", { name: "업무 등록 및 보관함 만들기" }).click();
+}
+
+test("goal first: a new ribbon reuses one historical DOT and saves new evidence against its new identity", async ({ page }) => {
+  const previous = seedCase(true);
+  previous.category = "general";
+  previous.title = "합성 지난 분기 안전 점검";
+  const previousDot = { key: "old-safety-check", title: "대피 안내도 확인", done: true, important: true, evidenceHint: "확인한 안내도" };
+  previous.steps[0].subtasks = [previousDot, { key: "old-inspection", title: "완료 공지 작성", done: true, important: false }];
+  const goalTitle = "합성 분기 시설 점검";
+  const { cases, commands, files } = await scenario(page, "staff", [previous]);
+  await registerGoal(page, goalTitle);
+  let drawer = await openCalendarRecord(page, goalTitle);
+  const stage = drawer.locator('[data-workflow-step="run"]');
+  await stage.getByRole("button", { name: "점 업무 추가" }).click();
+  await stage.getByText("지난 업무에서 가져오기", { exact: true }).click();
+  await stage.getByRole("combobox", { name: "지난 업무", exact: true }).selectOption(earlierId);
+  await stage.getByRole("combobox", { name: "가져올 단계", exact: true }).selectOption(seedStep.key);
+  await stage.getByRole("combobox", { name: "가져올 점 업무", exact: true }).selectOption(previousDot.key);
+  await stage.getByRole("button", { name: "작성 중인 점 업무에 적용" }).click();
+  await expect(stage.getByLabel("점 업무명", { exact: true })).toHaveValue(previousDot.title);
+  await expect(stage.getByLabel("준비할 자료", { exact: true })).toHaveValue(previousDot.evidenceHint);
+  await stage.getByLabel("준비할 자료", { exact: true }).fill("이번 분기 안내도");
+  await stage.getByRole("button", { name: "점 업무 저장", exact: true }).click();
+  const dot = stage.locator("[data-workflow-subtask]").filter({ hasText: previousDot.title });
+  await expect(dot).toBeVisible();
+  const key = await dot.getAttribute("data-workflow-subtask");
+  expect(key).toBeTruthy();
+  expect(key).not.toBe(previousDot.key);
+  const saved = cases.get(activeId)!.steps.find(step => step.key === "run")!.subtasks!;
+  expect(saved).toEqual([{ key, title: previousDot.title, done: false, important: true, evidenceHint: "이번 분기 안내도" }]);
+  expect(cases.get(earlierId)!.steps[0].subtasks![0]).toEqual(previousDot);
+  await dot.locator("summary").filter({ hasText: "제출 자료" }).click();
+  await dot.getByLabel(previousDot.title + " 제출 자료 파일", { exact: true }).setInputFiles(material);
+  await dot.getByRole("button", { name: "점 업무 자료 저장" }).click();
+  await expect.poll(() => files).toMatchObject([{ caseId: activeId, stepKey: "run", dotKey: key, name: material.name }]);
+  await page.reload();
+  drawer = await openCalendarRecord(page, goalTitle);
+  const restored = drawer.locator(`[data-workflow-subtask="${key}"]`);
+  await restored.locator("summary").filter({ hasText: "제출 자료" }).click();
+  await expect(restored.getByRole("button", { name: material.name + " 다운로드" })).toBeVisible();
+  await drawer.getByRole("button", { name: "단계 추가", exact: true }).click();
+  const nextStage = drawer.getByRole("group", { name: "단계 추가", exact: true });
+  await nextStage.getByText("지난 업무에서 가져오기", { exact: true }).click();
+  await nextStage.getByRole("combobox", { name: "지난 업무", exact: true }).selectOption(earlierId);
+  await nextStage.getByRole("combobox", { name: "가져올 단계", exact: true }).selectOption(seedStep.key);
+  await nextStage.getByRole("checkbox", { name: previousDot.title, exact: false }).uncheck();
+  await nextStage.getByRole("button", { name: "작성 중인 단계에 적용" }).click();
+  await nextStage.getByRole("textbox", { name: "단계 제목" }).fill("이번 분기 결과 공유");
+  await drawer.getByRole("button", { name: "단계 저장", exact: true }).click();
+  await expect(drawer.getByRole("heading", { name: "이번 분기 결과 공유" })).toBeVisible();
+  expect(cases.get(activeId)!.steps.at(-1)).toMatchObject({ status: "pending", subtasks: [
+    { title: "완료 공지 작성", done: false },
+  ] });
+  expect(commands.map(command => command.op)).toEqual(["create", "editTimeline", "editTimeline"]);
+});
+
+test("DOT first: a completed record with evidence joins a later goal and the next worker receives its handoff", async ({ page, browser }) => {
+  const source = seedCase(true);
+  source.title = "합성 장서 표지 확인";
+  source.category = "general";
+  source.dueOn = seoulToday();
+  const original = structuredClone(source);
+  const sourceFile: StaffWorkflowFile = {
+    id: "98000000-0000-4000-8000-000000000084", caseId: earlierId, stepKey: seedStep.key,
+    kind: "material", name: "synthetic-cover-check.txt", mime: "text/plain", size: 12,
+    sha256: "a".repeat(64), uploaderName: staffName, uploadedAt: recordedAt,
+  };
+  const goalTitle = "합성 도서 인계", stepKey = "run";
+  const links: WorkflowFlowLink[] = [], handoffs: WorkflowHandoff[] = [];
+  const flowCommands: WorkflowFlowCommand[] = [];
+  const recipient = { id: ids.operator, name: managerName, team: null };
+  const calendarOverrides = new Map<string, Partial<SharedDuty>>([[earlierId,
+    { visibility: "private", calendar: { ...defaultSharedDutyCalendar, importance: "low" } }]]);
+  async function flowRpc(route: Route, rpc: string, actorId: string) {
+    const body = route.request().postDataJSON();
+    if (rpc === "portal_staff_workflow_flow_v1") {
+      const inbox = !body.p_case_id && !body.p_duty_id;
+      return route.fulfill({ json: {
+        links: links.filter(link => link.caseId === body.p_case_id || link.dutyId === body.p_duty_id),
+        handoffs: handoffs.filter(item => inbox ? item.recipientId === actorId : item.caseId === body.p_case_id),
+        recipients: actorId === ids.staff && body.p_case_id === activeId ? [recipient] : [],
+      } });
+    }
+    expect(body.p_request_id).toMatch(/^[\da-f-]{36}$/);
+    const command = body.p_command as WorkflowFlowCommand;
+    flowCommands.push(command);
+    if (command.op === "link") {
+      expect(links).toHaveLength(0);
+      expect(command).toMatchObject({ caseId: activeId, stepKey, dutyId: earlierId, childIndex: null,
+        occurrenceOn: seoulToday(), fileIds: [sourceFile.id] });
+      links.push({ id: body.p_request_id, caseId: activeId, caseTitle: goalTitle, stepKey, stepTitle: "업무 진행과 중간 기록 저장",
+        dutyId: earlierId, childIndex: null, occurrenceOn: command.occurrenceOn, title: source.title, completedAt: recordedAt,
+        linkedAt: recordedAt, sourceCaseId: earlierId, hasWorkflow: true, canShareFiles: true, files: [sourceFile] });
+      return route.fulfill({ json: { id: body.p_request_id } });
+    }
+    if (command.op === "send") {
+      expect(actorId).toBe(ids.staff);
+      expect(command).toMatchObject({ caseId: activeId, stepKey, recipientId: ids.operator, fileIds: [sourceFile.id] });
+      handoffs.push({ id: body.p_request_id, caseId: activeId, caseTitle: goalTitle, stepKey, stepTitle: links[0].stepTitle,
+        senderId: ids.staff, senderName: staffName, recipientId: ids.operator, recipientName: managerName,
+        note: command.note, state: "sent", sentAt: recordedAt, respondedAt: null, responseNote: "", files: [sourceFile] });
+      return route.fulfill({ json: { id: body.p_request_id } });
+    }
+    if (command.op === "accept") {
+      const handoff = handoffs.find(item => item.id === command.handoffId)!;
+      expect(actorId).toBe(handoff.recipientId);
+      Object.assign(handoff, { state: "accepted", respondedAt: recordedAt, responseNote: command.note });
+      return route.fulfill({ json: { id: handoff.id } });
+    }
+    throw new Error("Unexpected command " + command.op);
+  }
+  const options = { files: [sourceFile], calendarOverrides, flowRpc };
+  const { cases, commands } = await scenario(page, "staff", [source], options);
+  await registerGoal(page, goalTitle);
+  let drawer = await openCalendarRecord(page, source.title);
+  await drawer.getByRole("button", { name: "상위 업무에 연결", exact: true }).click();
+  await drawer.getByRole("combobox", { name: "상위 업무", exact: true }).selectOption(activeId);
+  await drawer.getByRole("combobox", { name: "연결할 단계", exact: true }).selectOption(stepKey);
+  await drawer.getByRole("checkbox", { name: sourceFile.name }).check();
+  await drawer.getByRole("button", { name: "단계에 연결", exact: true }).click();
+  await expect.poll(() => links.length).toBe(1);
+  await page.reload();
+  drawer = await openCalendarRecord(page, goalTitle);
+  const linked = drawer.getByRole("listitem").filter({ has: page.getByText(source.title, { exact: true }) });
+  await expect(linked.getByText("수행 완료", { exact: true })).toBeVisible();
+  await linked.getByText("원본 자료 1건", { exact: true }).click();
+  await expect(linked.getByRole("button", { name: sourceFile.name + " 다운로드" })).toBeVisible();
+  await drawer.getByRole("button", { name: "기존 DOT 연결", exact: true }).click();
+  await drawer.getByRole("combobox", { name: "연결할 단계", exact: true }).selectOption(stepKey);
+  await drawer.getByRole("combobox", { name: "연결할 DOT", exact: true }).selectOption({ label: source.title + " · " + seoulToday() + " · 완료" });
+  await expect(drawer.getByRole("button", { name: "단계에 연결", exact: true })).toBeDisabled();
+  await drawer.locator("form").filter({ has: page.getByRole("combobox", { name: "연결할 DOT", exact: true }) }).getByRole("button", { name: "취소" }).click();
+  await drawer.getByRole("button", { name: "단계 인계", exact: true }).click();
+  await drawer.getByRole("combobox", { name: "인계할 단계", exact: true }).selectOption(stepKey);
+  await drawer.getByRole("combobox", { name: "받는 담당자", exact: true }).selectOption(ids.operator);
+  await drawer.getByLabel("인계 메모", { exact: true }).fill("합성 표지 확인 결과를 검토해 주세요.");
+  await drawer.getByRole("checkbox", { name: sourceFile.name }).check();
+  await drawer.getByRole("button", { name: "인계 보내기" }).click();
+  await expect.poll(() => handoffs.length).toBe(1);
+
+  const receiver = await browser.newContext();
+  try {
+    const second = await receiver.newPage();
+    await scenario(second, "operator", [...cases.values()], options);
+    const inbox = second.getByRole("region", { name: "받은 업무 인계" });
+    await expect(inbox.getByText(goalTitle, { exact: true })).toBeVisible();
+    await inbox.getByRole("button", { name: "접수", exact: true }).click();
+    await expect.poll(() => handoffs[0].state).toBe("accepted");
+  } finally {
+    await receiver.close();
+  }
+  await page.reload();
+  drawer = await openCalendarRecord(page, goalTitle);
+  await expect(drawer.getByText("접수 완료", { exact: true })).toBeVisible();
+  await drawer.getByText("다음 작업 초안", { exact: true }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    drawer.getByRole("button", { name: "JSON 받기", exact: true }).click(),
+  ]);
+  const json = await readFile((await download.path())!, "utf8");
+  expect(JSON.parse(json)).toMatchObject({ caseId: activeId, format: "hwasun.workflow-next-work.v1",
+    stages: expect.arrayContaining([expect.objectContaining({ stepKey, dots: [
+      expect.objectContaining({ dutyId: earlierId, done: true, linkedMaterialCount: 1 }),
+    ] })]) });
+  for (const privateLabel of [goalTitle, source.title, sourceFile.name, staffName]) expect(json).not.toContain(privateLabel);
+  expect(flowCommands.map(command => command.op)).toEqual(["link", "send", "accept"]);
+  expect(commands.map(command => command.op)).toEqual(["create"]);
+  expect(cases.get(earlierId)).toEqual(original);
+  expect(options.files).toEqual([sourceFile]);
+});
 
 for (const [mode, label] of [["repeat", "같은 업무 반복"], ["adapt", "비슷한 업무에서 시작"], ["new", "새 업무로 시작"]] as const) {
   test(`staff create an independent ${mode} case from the mobile calendar`, async ({ page }) => {

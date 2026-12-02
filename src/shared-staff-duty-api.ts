@@ -14,6 +14,7 @@ export type SharedDutyBoardSource = {
   itemId: string | null;
   quickPlacement?: true;
   childItemIds?: (string | null)[];
+  retrospective?: { title: string; domainId: string | null };
 };
 export type SharedDutyDatePresence = { date: string; visible: boolean; childIndex: number | null };
 
@@ -67,6 +68,7 @@ export type SharedDuty = {
   structure: SharedDutyStructure | null;
   calendar?: SharedDutyCalendarSettings;
   boardSource?: SharedDutyBoardSource;
+  boardAssociationRevision?: number;
   datePresence?: SharedDutyDatePresence[];
   revision?: number;
   completedSubtasks?: { index: number; completedAt: string; completedByName: string }[];
@@ -193,7 +195,9 @@ function parseBoardSource(input: unknown, childCount: number): SharedDutyBoardSo
   const { quickPlacement, childItemIds } = value;
   if (quickPlacement !== undefined && quickPlacement !== true) return malformed();
   if (childItemIds !== undefined && (!Array.isArray(childItemIds) || childItemIds.length !== childCount)) return malformed();
+  const linked = value.retrospective === undefined ? undefined : row(value.retrospective);
   return { taskId: string(value.taskId), itemId: nullableString(value.itemId),
+    ...(linked ? { retrospective: { title: string(linked.title), domainId: nullableString(linked.domainId) } } : {}),
     ...(quickPlacement ? { quickPlacement } : {}),
     ...(childItemIds ? { childItemIds: childItemIds.map(nullableString) } : {}) };
 }
@@ -235,6 +239,7 @@ function parseTask(input: unknown): SharedDuty {
     completedByName: nullableString(task.completedByName), completedAt: task.completedAt === null ? null : timestamp(task.completedAt),
     structure,
     ...(task.boardSource == null ? {} : { boardSource: parseBoardSource(task.boardSource, structure?.checklist.length ?? 0) }),
+    ...(task.boardAssociationRevision === undefined ? {} : { boardAssociationRevision: revision(task.boardAssociationRevision) }),
     ...(task.datePresence == null ? {} : { datePresence: parseDatePresence(task.datePresence, structure?.checklist.length ?? 0) }),
     ...(task.calendar == null ? {} : { calendar: parseCalendar(task.calendar, dueOn) }),
     ...(completedSubtasks ? { completedSubtasks } : {}),
@@ -262,6 +267,9 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       }
       if (error.message === "staff_duty_section_unavailable") {
         throw new SharedDutyError("invalid", "현재 기관에서 사용할 수 있는 업무 카테고리를 다시 선택해 주세요.");
+      }
+      if (error.message === "staff_duty_flow_record_in_use") {
+        throw new SharedDutyError("invalid", "연결된 DOT 또는 인계 기록이 있는 업무입니다. 기록을 보존하려면 업무를 완료해 주세요.");
       }
       if (error.message === "staff_duty_revision_conflict") {
         throw new SharedDutyError("invalid", "다른 창이나 직원이 먼저 저장했습니다. 최신 업무를 확인한 뒤 다시 수정해 주세요.", "revision");

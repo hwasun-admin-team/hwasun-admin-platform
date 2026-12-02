@@ -58,7 +58,9 @@ export async function openStaffWorkflowDatabase() {
     "20261201075712_staff_duty_calendar_default_color", "20261201075745_staff_workflow_timeline",
     "20261201080034_staff_workflow_approved_step_lock", "20261201101630_staff_duty_shared_board",
     "20261201122454_staff_duty_date_plan", "20261202003444_staff_duty_calendar_preferences",
-    "20261202003519_staff_duty_date_presence",
+    "20261202003519_staff_duty_date_presence", "20261202042550_workflow_dot_material_hint",
+    "20261202042555_staff_workflow_dot_files", "20261202042603_staff_workflow_flow",
+    "20261202042813_staff_duty_board_association",
   ]) {
     await db.exec(readFileSync("supabase/migrations/" + migration + ".sql", "utf8"));
   }

@@ -1,0 +1,484 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { dutyCalendarInterval, dutyCalendarOccurrences, dutyDatePlan } from "./shared-duty-calendar-layout";
+import { seoulToday } from "./directory-presentation";
+import { SharedDutyError, type SharedDuty } from "./shared-staff-duty-api";
+import type { createStaffWorkflowApi } from "./staff-workflow-api";
+import type { createStaffWorkflowFilesApi, StaffWorkflowFile } from "./staff-workflow-files-api";
+import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "./staff-workflow-flow";
+import type { WorkflowCaseSummary, WorkflowStep } from "./staff-workflow-model";
+import "./staff-workflow-flow-panel.css";
+
+type Api = Pick<ReturnType<typeof createStaffWorkflowApi>, "flow" | "flowCommand" | "get">;
+type FileApi = Pick<ReturnType<typeof createStaffWorkflowFilesApi>, "list" | "download" | "downloadHandoff">;
+type Stage = Pick<WorkflowStep, "key" | "title"> & Partial<Pick<WorkflowStep, "status">>;
+type Common = {
+  api: Api;
+  fileApi: FileApi;
+  locked?: boolean;
+  reloadToken?: number;
+  onPendingChange?: (value: boolean) => void;
+  onChanged?: () => void;
+};
+type Dot = { task: SharedDuty; childIndex: number | null; occurrenceOn: string | null; title: string; done: boolean };
+const dateText = (date: string | null) => date ? date.slice(0, 10) : "날짜 미정";
+const errorText = (error: unknown) => error instanceof Error ? error.message : "업무 정보를 확인할 수 없습니다. 다시 시도해 주세요.";
+const time = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
+
+function useRead<T>(load: () => Promise<T>, revision = 0) {
+  type Result = { load: typeof load; revision: number; value?: T; error?: string };
+  const [result, setResult] = useState<Result>();
+  useEffect(() => {
+    let current = true;
+    void load().then(value => {
+      if (current) setResult({ load, revision, value });
+    }).catch(reason => {
+      if (current) setResult({ load, revision, error: errorText(reason) });
+    });
+    return () => { current = false; };
+  }, [load, revision]);
+  return result?.load === load && result.revision === revision ? result : undefined;
+}
+
+function useActions({ api, locked, onPendingChange, onChanged }: Common) {
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const pending = useRef(false);
+  const mounted = useRef(false);
+  const notify = useRef(onPendingChange);
+  notify.current = onPendingChange;
+  const updated = useRef(onChanged);
+  updated.current = onChanged;
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (pending.current) notify.current?.(false);
+    };
+  }, []);
+  async function perform(action: () => Promise<void>, success = "") {
+    if (locked || pending.current) return false;
+    pending.current = true;
+    notify.current?.(true);
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await action();
+      if (!mounted.current) return false;
+      if (success) setMessage(success);
+      return true;
+    } catch (reason) {
+      if (mounted.current) {
+        setError(errorText(reason));
+        if (reason instanceof SharedDutyError && reason.code === "access") {
+          setRevision(value => value + 1);
+          updated.current?.();
+        }
+      }
+      return false;
+    } finally {
+      pending.current = false;
+      if (mounted.current) {
+        setBusy(false);
+        notify.current?.(false);
+      }
+    }
+  }
+  async function save(command: WorkflowFlowCommand, message: string) {
+    const saved = await perform(async () => { await api.flowCommand(command); }, message);
+    if (saved) {
+      setRevision(value => value + 1);
+      updated.current?.();
+    }
+    return saved;
+  }
+  return { revision, busy: !!locked || busy, error, message, perform, save };
+}
+type Actions = ReturnType<typeof useActions>;
+
+function Feedback({ actions }: { actions: Actions }) {
+  return <>{actions.error && <p className="workflow-error" role="alert">{actions.error}</p>}
+    {actions.message && <p className="workflow-flow-feedback" role="status">{actions.message}</p>}</>;
+}
+function ReadState({ error, retry }: { error?: string; retry: () => void }) {
+  return error
+    ? <div className="workflow-flow-error"><p role="alert">{error}</p><button type="button" onClick={retry}>다시 조회</button></div>
+    : <p role="status" className="workflow-subtle">불러오는 중입니다.</p>;
+}
+function StageSelect({ label, stages, value, onChange }: {
+  label: string; stages: readonly Stage[]; value: string; onChange: (key: string) => void;
+}) {
+  return <label>{label}<select required value={value} onChange={event => onChange(event.currentTarget.value)}>
+    <option value="">단계 선택</option>{stages.filter(step => step.status !== "not_applicable" && step.status !== "skipped").map(step => <option value={step.key} key={step.key}>{step.title}</option>)}
+  </select></label>;
+}
+function FileChoices({ files, selected, onChange, label }: {
+  files: readonly StaffWorkflowFile[]; selected: readonly string[]; onChange: (ids: string[]) => void; label: string;
+}) {
+  if (!files.length) return <p className="workflow-subtle">선택할 자료가 없습니다.</p>;
+  return <fieldset className="workflow-flow-files"><legend>{label}</legend>
+    {files.map(file => <label key={file.id}><input type="checkbox" checked={selected.includes(file.id)} disabled={!selected.includes(file.id) && selected.length >= 30} onChange={event => {
+      onChange(event.currentTarget.checked ? [...selected, file.id] : selected.filter(id => id !== file.id));
+    }} /><span>{file.name}</span></label>)}
+  </fieldset>;
+}
+function SourceFiles({ fileApi, caseId, selected, onChange }: { fileApi: FileApi; caseId: string; selected: string[]; onChange: (ids: string[]) => void }) {
+  const [retry, setRetry] = useState(0);
+  const load = useCallback(() => fileApi.list(caseId), [fileApi, caseId]);
+  const result = useRead(load, retry);
+  if (!result?.value) return <ReadState error={result?.error} retry={() => setRetry(v => v + 1)} />;
+  return <FileChoices files={result.value.filter(file => file.kind === "material")} selected={selected} onChange={onChange} label="이 DOT에 연결할 원본 자료" />;
+}
+function sourceDots(tasks: readonly SharedDuty[], targetDutyId: string, date: string): Dot[] {
+  const dots: Dot[] = [];
+  for (const task of tasks) {
+    if (task.id === targetDutyId) continue;
+    const children = task.structure?.checklist ?? [];
+    const indices: (number | undefined)[] = [undefined, ...children.map((_, i) => i)];
+    for (const child of indices) {
+      const interval = dutyCalendarInterval(task, child);
+      const completed = task.completedSubtasks?.find(item => item.index === child)?.completedAt ?? task.completedAt;
+      const completedOn = completed ? seoulToday(new Date(completed)) : null;
+      const title = child === undefined ? task.title : children[child].title;
+      const explicitOnly = child === undefined && children.some(item => !item.schedule);
+      const dates = date ? [date] : [...new Set([
+        ...(interval ? [interval.through] : []),
+        ...(task.datePresence ?? []).filter(item => item.visible && (item.childIndex ?? undefined) === child).map(item => item.date),
+      ])];
+      for (const day of dates) {
+        const occurrences = dutyCalendarOccurrences(task, child, { start: day, end: day }, completedOn, explicitOnly);
+        if (occurrences.some(item => item.shape === "dot" && item.through === day)) {
+          dots.push({ task, childIndex: child ?? null, occurrenceOn: day, title, done: !!completed });
+        }
+      }
+      if (!date && !interval && !explicitOnly && task.calendar?.importance === "low") {
+        dots.push({ task, childIndex: child ?? null, occurrenceOn: null, title, done: !!completed });
+      }
+    }
+  }
+  return dots.sort((a, b) => (b.occurrenceOn ?? "").localeCompare(a.occurrenceOn ?? "") || a.title.localeCompare(b.title, "ko"));
+}
+function dotKey(dot: Dot) { return [dot.task.id, dot.childIndex ?? "", dot.occurrenceOn ?? ""].join("/"); }
+function sameRecord(link: WorkflowFlowLink, dot: Dot) {
+  return link.dutyId === dot.task.id && link.childIndex === dot.childIndex && link.occurrenceOn === dot.occurrenceOn;
+}
+function DotMaterialSelection({ dot, cases, fileApi, selected, onChange }: {
+  dot: Dot; cases: readonly WorkflowCaseSummary[]; fileApi: FileApi; selected: string[]; onChange: (ids: string[]) => void;
+}) {
+  const original = cases.find(row => row.dutyId === dot.task.id);
+  return original ? <SourceFiles caseId={original.id} fileApi={fileApi} selected={selected} onChange={onChange} /> : null;
+}
+
+function DownloadList({ files, download, disabled, label }: {
+  files: readonly StaffWorkflowFile[]; download: (file: StaffWorkflowFile) => void; disabled: boolean; label: string;
+}) {
+  if (!files.length) return null;
+  return <details className="workflow-flow-docs"><summary>{label} {files.length}건</summary>
+    <ul>{files.map(file => <li key={file.id}><span>{file.name}</span><button type="button" disabled={disabled}
+      aria-label={file.name + " 다운로드"} onClick={() => download(file)}>다운로드</button></li>)}</ul>
+  </details>;
+}
+function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function LinkedDots({ links, fileApi, actions, editable, reverse = false }: {
+  links: readonly WorkflowFlowLink[]; fileApi: FileApi; actions: Actions; editable: boolean; reverse?: boolean;
+}) {
+  const [adjust, setAdjust] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  return links.length ? <ul className="workflow-flow-rows" aria-label={reverse ? "연결된 상위 업무" : "단계에 연결된 DOT"}>
+    {links.map(link => <li key={link.id}>
+      <div className="workflow-flow-line"><strong>{reverse ? link.caseTitle : link.title}</strong>
+        <span>{link.completedAt ? "수행 완료" : "진행 중"}</span></div>
+      <p>{link.stepTitle} · {dateText(link.occurrenceOn)}</p>
+      <DownloadList label="원본 자료" files={link.files} disabled={actions.busy} download={file => {
+        void actions.perform(async () => saveFile(await fileApi.download(file.caseId, file), file.name));
+      }} />
+      {editable && !reverse && <div className="workflow-flow-tools">
+        {link.sourceCaseId && <button type="button" disabled={actions.busy} onClick={() => {
+          setSelected(link.files.map(file => file.id)); setAdjust(adjust === link.id ? null : link.id);
+        }}>자료 선택</button>}
+        <button type="button" disabled={actions.busy}
+          onClick={() => void actions.save({ op: "unlink", caseId: link.caseId, linkId: link.id }, "단계 연결을 해제했습니다.")}>연결 해제</button>
+      </div>}
+      {adjust === link.id && editable && link.sourceCaseId && <fieldset className="workflow-flow-form" disabled={actions.busy}>
+        <SourceFiles caseId={link.sourceCaseId} fileApi={fileApi} selected={selected} onChange={setSelected} />
+        <button type="button" onClick={async () => {
+          if (await actions.save({ op: "link", caseId: link.caseId, stepKey: link.stepKey, dutyId: link.dutyId,
+            childIndex: link.childIndex, occurrenceOn: link.occurrenceOn, sourceRevision: link.sourceRevision, fileIds: selected }, "연결 자료를 저장했습니다.")) setAdjust(null);
+        }}>자료 선택 저장</button>
+      </fieldset>}
+    </li>)}
+  </ul> : null;
+}
+
+function AddDot({ caseId, dutyId, steps, tasks, cases, links, fileApi, actions, close }: {
+  caseId: string; dutyId: string; steps: readonly Stage[]; tasks: readonly SharedDuty[]; cases: readonly WorkflowCaseSummary[];
+  links: readonly WorkflowFlowLink[]; fileApi: FileApi; actions: Actions; close: () => void;
+}) {
+  const [step, setStep] = useState("");
+  const [date, setDate] = useState("");
+  const [query, setQuery] = useState("");
+  const [key, setKey] = useState("");
+  const [files, setFiles] = useState<string[]>([]);
+  const dots = useMemo(() => sourceDots(tasks, dutyId, date), [tasks, dutyId, date]);
+  const visible = dots.filter(dot => dot.title.normalize("NFKC").toLocaleLowerCase("ko").includes(query.trim().normalize("NFKC").toLocaleLowerCase("ko")));
+  const selected = visible.find(dot => dotKey(dot) === key);
+  const already = !!selected && links.some(link => link.stepKey === step && sameRecord(link, selected));
+  return <form className="workflow-flow-form" onSubmit={async event => {
+    event.preventDefault();
+    if (!selected || !step || already || actions.busy) return;
+    if (await actions.save({ op: "link", caseId, stepKey: step, dutyId: selected.task.id,
+      childIndex: selected.childIndex, occurrenceOn: selected.occurrenceOn, sourceRevision: selected.task.revision, fileIds: files }, "기존 DOT를 단계에 연결했습니다.")) close();
+  }}><fieldset disabled={actions.busy}>
+    <StageSelect label="연결할 단계" stages={steps} value={step} onChange={setStep} />
+    <div className="workflow-flow-pair"><label>DOT 검색<input type="search" value={query}
+      onChange={event => setQuery(event.currentTarget.value)} /></label><label>수행 날짜<input type="date" value={date}
+      onChange={event => { setDate(event.currentTarget.value); setKey(""); setFiles([]); }} /></label></div>
+    <label>연결할 DOT<select required value={key} onChange={event => { setKey(event.currentTarget.value); setFiles([]); }}>
+      <option value="">DOT 선택</option>{visible.map(dot => <option key={dotKey(dot)} value={dotKey(dot)}>
+        {dot.title} · {dateText(dot.occurrenceOn)} · {dot.done ? "완료" : dot.task.assigneeName}</option>)}
+    </select></label>
+    {!visible.length && <p className="workflow-subtle">연결할 DOT가 없습니다. 반복 업무는 수행 날짜를 선택해 찾아보세요.</p>}
+    {already ? <p role="status">이 단계에 이미 연결한 DOT입니다.</p> : selected &&
+      <DotMaterialSelection dot={selected} cases={cases} fileApi={fileApi} selected={files} onChange={setFiles} />}
+    <div className="workflow-flow-tools"><button type="button" onClick={close}>취소</button>
+      <button className="workflow-primary" disabled={!step || !selected || already}>단계에 연결</button></div>
+  </fieldset></form>;
+}
+
+function HandoffHistory({ items, actorId, fileApi, actions, inbox = false, cases, onOpenCase }: {
+  items: readonly WorkflowHandoff[]; actorId: string; fileApi: FileApi; actions: Actions; inbox?: boolean;
+  cases?: readonly WorkflowCaseSummary[]; onOpenCase?: (caseId: string) => void;
+}) {
+  const [returnId, setReturnId] = useState("");
+  const [note, setNote] = useState("");
+  const status = { sent: "접수 대기", accepted: "접수 완료", returned: "보완 요청" };
+  return <ol className="workflow-flow-rows" aria-label={inbox ? "받은 인계 목록" : "단계 인계 이력"}>
+    {items.map(item => <li key={item.id}>
+      <div className="workflow-flow-line"><strong>{inbox ? item.caseTitle : item.stepTitle}</strong>
+        <span data-state={item.state}>{status[item.state]}</span></div>
+      {inbox && <p>{item.stepTitle}</p>}
+      {inbox && onOpenCase && cases?.some(entry => entry.id === item.caseId) && <div className="workflow-flow-tools">
+        <button type="button" disabled={actions.busy} onClick={() => onOpenCase(item.caseId)}>업무 열기</button>
+      </div>}
+      <p>{item.senderName} → {item.recipientName} · <time dateTime={item.sentAt}>{time.format(new Date(item.sentAt))}</time></p>
+      {item.note && <p className="workflow-flow-note">{item.note}</p>}
+      <DownloadList label="인계 자료" files={item.files} disabled={actions.busy} download={file => {
+        void actions.perform(async () => saveFile(await fileApi.downloadHandoff(item.id, file, inbox ? undefined : item.caseId), file.name));
+      }} />
+      {item.respondedAt && <p>{status[item.state]} · <time dateTime={item.respondedAt}>{time.format(new Date(item.respondedAt))}</time></p>}
+      {item.responseNote && <p className="workflow-flow-note">{item.responseNote}</p>}
+      {item.state === "sent" && item.recipientId === actorId && (returnId !== item.id
+        ? <div className="workflow-flow-tools">
+          <button type="button" disabled={actions.busy} onClick={() => void actions.save({
+            op: "accept", handoffId: item.id, note: "",
+          }, "인계받은 단계를 접수했습니다.")}>접수</button>
+          <button type="button" disabled={actions.busy} onClick={() => { setNote(""); setReturnId(item.id); }}>보완 요청</button>
+        </div> : <form className="workflow-flow-form" onSubmit={async event => {
+          event.preventDefault();
+          if (note.trim() && await actions.save({ op: "return", handoffId: item.id, note: note.trim() }, "보완 요청을 보냈습니다.")) setReturnId("");
+        }}><fieldset disabled={actions.busy}>
+          <label>보완 사유<textarea rows={2} maxLength={2000} required value={note} onChange={event => setNote(event.currentTarget.value)} /></label>
+          <div className="workflow-flow-tools"><button type="button" onClick={() => setReturnId("")}>취소</button>
+            <button className="workflow-primary" disabled={!note.trim()}>보완 요청 보내기</button></div>
+        </fieldset></form>)}
+    </li>)}
+  </ol>;
+}
+
+function SendHandoff({ caseId, steps, flow, actorId, fileApi, actions, close }: {
+  caseId: string; steps: readonly Stage[]; flow: WorkflowFlow; actorId: string; fileApi: FileApi; actions: Actions; close: () => void;
+}) {
+  const [step, setStep] = useState("");
+  const [recipient, setRecipient] = useState("");
+  const [note, setNote] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [retry, setRetry] = useState(0);
+  const load = useCallback(() => fileApi.list(caseId), [fileApi, caseId]);
+  const stored = useRead(load, retry);
+  const files = new Map<string, StaffWorkflowFile>();
+  for (const file of stored?.value ?? []) if (file.kind === "material" && file.stepKey === step) files.set(file.id, file);
+  for (const link of flow.links) {
+    if (link.stepKey === step && link.canShareFiles) for (const file of link.files) {
+      if (file.kind === "material") files.set(file.id, file);
+    }
+  }
+  const recipients = flow.recipients.filter(person => person.id !== actorId);
+  const already = flow.handoffs.some(row => row.state === "sent" && row.stepKey === step && row.recipientId === recipient);
+  return <form className="workflow-flow-form" onSubmit={async event => {
+    event.preventDefault();
+    if (!step || !recipient || already) return;
+    if (await actions.save({ op: "send", caseId, stepKey: step, recipientId: recipient, note: note.trim(),
+      fileIds: selected.filter(id => files.has(id)) }, "다음 담당자에게 단계를 인계했습니다.")) close();
+  }}><fieldset disabled={actions.busy}>
+    <StageSelect label="인계할 단계" stages={steps} value={step} onChange={value => { setStep(value); setSelected([]); }} />
+    <label>받는 담당자<select required value={recipient} onChange={event => setRecipient(event.currentTarget.value)}>
+      <option value="">담당자 선택</option>{recipients.map(person => <option value={person.id} key={person.id}>
+        {person.name}{person.team ? " · " + person.team : ""}</option>)}</select></label>
+    {!recipients.length && <p className="workflow-subtle">현재 기관에 인계할 수 있는 다른 담당자가 없습니다.</p>}
+    <label>인계 메모<textarea rows={2} maxLength={2000} placeholder="다음 담당자가 이어서 할 일"
+      value={note} onChange={event => setNote(event.currentTarget.value)} /></label>
+    {step && (stored?.value ? <FileChoices files={[...files.values()]} selected={selected} onChange={setSelected} label="받는 담당자와 공유할 자료" />
+      : <ReadState error={stored?.error} retry={() => setRetry(v => v + 1)} />)}
+    {already && <p role="status">같은 담당자가 이 단계의 인계를 아직 접수하지 않았습니다.</p>}
+    <div className="workflow-flow-tools"><button type="button" onClick={close}>취소</button>
+      <button className="workflow-primary" disabled={!step || !recipient || already}>인계 보내기</button></div>
+  </fieldset></form>;
+}
+
+type PanelProps = Common & {
+  caseId: string; steps: readonly Stage[]; tasks: readonly SharedDuty[]; cases: readonly WorkflowCaseSummary[];
+  actorId: string; editable: boolean;
+  onLinks?: (links: WorkflowFlowLink[]) => void;
+  renderNext?: (links: WorkflowFlowLink[]) => ReactNode;
+};
+export function StaffWorkflowFlowPanel(props: PanelProps) {
+  const { api, fileApi, caseId, steps, tasks, cases, actorId, editable } = props;
+  const actions = useActions(props);
+  const [form, setForm] = useState<"link" | "send" | null>(null);
+  const [retry, setRetry] = useState(0);
+  const load = useCallback(() => api.flow(caseId), [api, caseId]);
+  const flow = useRead(load, actions.revision + (props.reloadToken ?? 0) + retry);
+  const close = () => setForm(null);
+  const data = flow?.value;
+  useLayoutEffect(() => {
+    props.onLinks?.(data?.links ?? []);
+    return () => props.onLinks?.([]);
+  }, [props.onLinks, data]);
+  const dutyId = cases.find(row => row.id === caseId)?.dutyId ?? caseId;
+  return <section className="workflow-flow" aria-label="단계 연결과 인계">
+    <header><h3>단계 연결과 인계</h3></header>
+    {data ? <>
+      {steps.map(stage => {
+        const links = data.links.filter(link => link.stepKey === stage.key);
+        return links.length ? <section key={stage.key} className="workflow-flow-stage" tabIndex={-1}
+          data-flow-linked-stage={stage.key} aria-label={stage.title + " 연결 기록"}>
+          <h4>{stage.title}</h4><LinkedDots links={links} fileApi={fileApi} actions={actions} editable={editable} />
+        </section> : null;
+      })}
+      {props.renderNext?.(data.links)}
+      {data.handoffs.length > 0 && <HandoffHistory items={data.handoffs} actorId={actorId} fileApi={fileApi} actions={actions} />}
+      {editable && !form && <div className="workflow-flow-tools">
+        <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("link")}>기존 DOT 연결</button>
+        <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("send")}>단계 인계</button>
+      </div>}
+      {editable && form === "link" && <AddDot {...{ caseId, dutyId, steps, tasks, cases, fileApi, actions, close }} links={data.links} />}
+      {editable && form === "send" && <SendHandoff {...{ caseId, steps, actorId, fileApi, actions, close }} flow={data} />}
+      {!editable && !data.links.length && !data.handoffs.length && <p className="workflow-subtle">이 회차의 연결·인계 기록이 없습니다.</p>}
+    </> : <ReadState error={flow?.error} retry={() => setRetry(value => value + 1)} />}
+    <Feedback actions={actions} />
+  </section>;
+}
+
+export function StaffWorkflowStepReferences({ caseId, stepKey, links }: {
+  caseId: string; stepKey: string; links: readonly WorkflowFlowLink[];
+}) {
+  const items = links.filter(link => link.caseId === caseId && link.stepKey === stepKey);
+  if (!items.length) return null;
+  return <div className="workflow-flow-reference">
+    <button type="button" onClick={event => {
+      const group = event.currentTarget.closest(".workflow-case")?.querySelector<HTMLElement>(
+        '[data-flow-linked-stage="' + CSS.escape(stepKey) + '"]',
+      );
+      group?.focus();
+    }}>연결된 DOT {items.length}건 보기</button>
+    <span>{items.slice(0, 3).map(item => item.title).join(" · ")}{items.length > 3 ? " 외 " + (items.length - 3) + "건" : ""}</span>
+  </div>;
+}
+
+function ConnectToCase({ api, fileApi, cases, dot, links, actions, close }: {
+  api: Api; fileApi: FileApi; cases: readonly WorkflowCaseSummary[]; dot: Dot; links: readonly WorkflowFlowLink[];
+  actions: Actions; close: () => void;
+}) {
+  const [target, setTarget] = useState("");
+  const [step, setStep] = useState("");
+  const [files, setFiles] = useState<string[]>([]);
+  const [retry, setRetry] = useState(0);
+  const eligible = cases.filter(row => row.status === "open" && row.dutyId !== dot.task.id);
+  const load = useCallback(async () => target ? api.get(target) : null, [api, target]);
+  const detail = useRead(load, retry);
+  const canLink = !!detail?.value && (detail.value.canEdit || detail.value.canManage) && detail.value.case.status === "open";
+  const already = links.some(link => link.caseId === target && link.stepKey === step && sameRecord(link, dot));
+  return <form className="workflow-flow-form" onSubmit={async event => {
+    event.preventDefault();
+    if (!target || !step || !canLink || already) return;
+    if (await actions.save({ op: "link", caseId: target, stepKey: step, dutyId: dot.task.id,
+      childIndex: dot.childIndex, occurrenceOn: dot.occurrenceOn, sourceRevision: dot.task.revision, fileIds: files }, "DOT를 상위 업무 단계에 연결했습니다.")) close();
+  }}><fieldset disabled={actions.busy}>
+    <label>상위 업무<select required value={target} onChange={event => { setTarget(event.currentTarget.value); setStep(""); }}>
+      <option value="">진행 중인 업무 선택</option>{eligible.map(row => <option value={row.id} key={row.id}>
+        {row.title} · {row.dueOn ?? row.year + "년"} · {row.assigneeName}</option>)}
+    </select></label>
+    {!eligible.length && <p className="workflow-subtle">캘린더 날짜에서 ‘띠 일정 등록’으로 업무를 만든 뒤, 해당 띠를 열고 ‘진행 단계 연결’을 선택하세요.</p>}
+    {target && (detail?.value
+      ? canLink ? <StageSelect stages={detail.value.case.steps} value={step} label="연결할 단계" onChange={setStep} />
+        : <p className="workflow-subtle">이 상위 업무에 새 DOT를 연결할 수 없습니다.</p>
+      : <ReadState error={detail?.error} retry={() => setRetry(v => v + 1)} />)}
+    {already ? <p role="status">이 단계에 이미 연결한 DOT입니다.</p>
+      : step && <DotMaterialSelection {...{ dot, cases, fileApi }} selected={files} onChange={setFiles} />}
+    <div className="workflow-flow-tools"><button type="button" onClick={close}>취소</button>
+      <button className="workflow-primary" disabled={!target || !canLink || !step || already}>단계에 연결</button></div>
+  </fieldset></form>;
+}
+
+export function StaffWorkflowDotLink(props: Common & {
+  task: SharedDuty; childIndex?: number; occurrenceOn?: string | null; cases: readonly WorkflowCaseSummary[];
+}) {
+  const { api, fileApi, task, childIndex, cases } = props;
+  const actions = useActions(props);
+  const [open, setOpen] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const load = useCallback(() => api.flow(null, task.id), [api, task.id]);
+  const flow = useRead(load, actions.revision + (props.reloadToken ?? 0) + retry);
+  const schedule = dutyDatePlan(task, childIndex);
+  const day = props.occurrenceOn ?? schedule.dueOn ?? schedule.startOn;
+  const dot: Dot = { task, childIndex: childIndex ?? null, occurrenceOn: day,
+    title: (childIndex === undefined ? undefined : task.structure?.checklist[childIndex]?.title) ?? task.title,
+    done: !!task.completedAt || !!task.completedSubtasks?.some(row => row.index === childIndex) };
+  const linked = flow?.value?.links.filter(link => sameRecord(link, dot)) ?? [];
+  return <section className="workflow-flow" aria-label="DOT의 상위 업무">
+    <header><h3>연결된 상위 업무</h3></header>
+    {flow?.value ? <>
+      <LinkedDots links={linked} fileApi={fileApi} actions={actions} editable={false} reverse />
+      {!open && <div className="workflow-flow-tools"><button type="button" disabled={actions.busy}
+        onClick={() => setOpen(true)}>상위 업무에 연결</button></div>}
+      {open && <ConnectToCase {...{ api, fileApi, cases, dot, links: linked, actions }} close={() => setOpen(false)} />}
+    </> : <ReadState error={flow?.error} retry={() => setRetry(v => v + 1)} />}
+    <Feedback actions={actions} />
+  </section>;
+}
+
+export function StaffWorkflowInbox(props: Common & {
+  actorId: string; cases?: readonly WorkflowCaseSummary[]; onOpenCase?: (caseId: string) => void;
+}) {
+  const { api, fileApi, actorId } = props;
+  const [open, setOpen] = useState<boolean | null>(null);
+  const actions = useActions({ ...props, onChanged: () => { setOpen(true); props.onChanged?.(); } });
+  const [retry, setRetry] = useState(0);
+  const load = useCallback(() => api.flow(null), [api]);
+  const flow = useRead(load, actions.revision + (props.reloadToken ?? 0) + retry);
+  const items = flow?.value?.handoffs.filter(row => row.recipientId === actorId);
+  const waiting = items?.filter(row => row.state === "sent").length;
+  let content: ReactNode;
+  if (!items) content = <ReadState error={flow?.error} retry={() => setRetry(v => v + 1)} />;
+  else if (items.length) content = <HandoffHistory {...{ items, actorId, fileApi, actions }} inbox cases={props.cases} onOpenCase={props.onOpenCase} />;
+  else content = <p className="workflow-subtle">받은 인계가 없습니다.</p>;
+  const expanded = open ?? !!waiting;
+  return <section className="workflow-flow workflow-flow-inbox" aria-label="받은 업무 인계">
+    <button type="button" className="workflow-flow-inbox-toggle" aria-expanded={expanded} onClick={() => setOpen(!expanded)}>
+      <strong>받은 업무 인계</strong>{!!waiting && <span>접수 대기 {waiting}건</span>}
+    </button>
+    {expanded && content}<Feedback actions={actions} />
+  </section>;
+}

@@ -23,6 +23,7 @@
   padding: .3rem 0;
 }
 .sw-stage-plan .sw-stage-plan-child label, .sw-stage-plan .sw-stage-plan-child input { min-inline-size: 0; }
+.sw-stage-plan-child-evidence { grid-column: 1 / -1; }
 .sw-stage-plan .sw-stage-plan-child .sw-stage-plan-important {
   display: inline-flex;
   align-items: center;

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
+import { SharedDutyError, type SharedDutyScope, type SharedDuty } from "./shared-staff-duty-api";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, type StaffWorkflowFile } from "./staff-workflow-files-api";
+import { StaffWorkflowNextWork } from "./staff-workflow-next-work";
+import type { WorkflowFlowLink } from "./staff-workflow-flow";
+import { StaffWorkflowFlowPanel, StaffWorkflowStepReferences } from "./staff-workflow-flow-panel";
 import { calendarEvidenceCases, calendarStageEvidence } from "./shared-duty-calendar-suggestions";
 import {
   StaffWorkflowTimelineEditor, WorkflowTimelineBranches, WorkflowTimelineEstimate, WorkflowTimelineStepTitle,
@@ -18,6 +21,7 @@ import {
 import "./staff-workflow-workspace.css";
 
 type Props = {
+  tasks?: readonly SharedDuty[];
   cases: WorkflowCaseSummary[];
   loading: boolean;
   loadError?: string;
@@ -35,7 +39,7 @@ type Props = {
   reloadToken?: number;
 };
 type DialogMode = "evidence" | "archive";
-type DialogProps = Pick<Props, "cases" | "client" | "scope" | "active" | "canManage" | "onChanged" | "onPendingChange" | "onCompleteWork" | "reloadToken"> & {
+type DialogProps = Pick<Props, "tasks" | "cases" | "client" | "scope" | "active" | "canManage" | "onChanged" | "onPendingChange" | "onCompleteWork" | "reloadToken"> & {
   id: string;
   mode: DialogMode;
   onClose: () => void;
@@ -52,7 +56,7 @@ type Command = Exclude<Parameters<WorkflowApi["command"]>[0], { op: "create" | "
 type FileKind = StaffWorkflowFile["kind"];
 type Mutation =
   | { kind: "case"; command: Command; reservation?: Awaited<ReturnType<typeof reserveStaffWorkflowRequest>> }
-  | { kind: "upload"; file: File; fileKind: FileKind; stepKey: string | null; requestId: string };
+  | { kind: "upload"; file: File; fileKind: FileKind; stepKey: string | null; dotKey?: string; requestId: string };
 type EditingStep = { key: string; approve: boolean; revision: number };
 type EditingTimeline = { intent: TimelineEditIntent; stepKey: string; revision: number };
 const archiveViews = { open: "진행 중", closed: "완료 이력", standards: "표준 절차" } as const;
@@ -260,9 +264,11 @@ function CalendarStageSuggestions({ current, step, sources }: {
   </aside> : null;
 }
 
-function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen,
+function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen,
   onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, calendarDrawer = false, inputsLocked = false }: {
   id: string;
+  tasks?: readonly SharedDuty[];
+  allCases?: WorkflowCaseSummary[];
   cases: WorkflowCaseSummary[];
   api: WorkflowApi;
   fileApi: FilesApi;
@@ -287,6 +293,8 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
   const [filesLoading, setFilesLoading] = useState(true);
   const [readError, setReadError] = useState("");
   const [filesError, setFilesError] = useState("");
+  const [stepLinks, setStepLinks] = useState<WorkflowFlowLink[]>([]);
+  const [flowBusy, setFlowBusy] = useState(false);
   const [writeError, setWriteError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [reload, setReload] = useState(0);
@@ -302,6 +310,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
   const [uploaderStep, setUploaderStep] = useState<string | null>(null);
   const inFlight = useRef(false);
   const mounted = useRef(false);
+  const detailRoot = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const timelineOpener = useRef<HTMLElement | null>(null);
   const timelineAdd = useRef<HTMLButtonElement>(null);
@@ -354,7 +363,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     return () => { current = false; };
   }, [fileApi, id, reload, reloadToken]);
 
-  const keepsDraft = busy || !!retry || !!editing || !!timelineEdit || !!fileDraft || !!outcome.trim();
+  const keepsDraft = flowBusy || busy || !!retry || !!editing || !!timelineEdit || !!fileDraft || !!outcome.trim();
   useEffect(() => { onPendingChange?.(keepsDraft); }, [keepsDraft, onPendingChange]);
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
 
@@ -384,7 +393,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
       try {
         let message: string;
         if (mutation.kind === "upload") {
-          await fileApi.upload(id, mutation.fileKind, mutation.file, mutation.requestId, mutation.stepKey ?? undefined);
+          await fileApi.upload(id, mutation.fileKind, mutation.file, mutation.requestId, mutation.stepKey ?? undefined, mutation.dotKey);
           message = mutation.fileKind === "final" ? "확정 결과 파일을 저장했습니다." : "진행 자료를 저장했습니다.";
         } else {
           mutation.reservation ??= await reserveStaffWorkflowRequest(scope, mutation.command);
@@ -433,7 +442,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
 
   async function download(file: StaffWorkflowFile) {
     await run(async () => {
-      const blob = await fileApi.download(id, file);
+      const blob = await fileApi.download(file.caseId, file);
       if (!mounted.current || !active()) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -477,14 +486,14 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
   const timelineStepMissing = !!timelineEdit && timelineEdit.intent.kind !== "addStep" &&
     !snapshot?.steps.some(step => step.key === timelineEdit.stepKey);
 
-  function fileUploader(kind: FileKind, stepKey: string | null, label: string, action: string) {
-    const intent = kind + ":" + (stepKey ?? "");
+  function fileUploader(kind: FileKind, stepKey: string | null, label: string, action: string, dotKey?: string) {
+    const intent = [kind, stepKey, dotKey].join(":");
     const chosen = fileDraft?.intent === intent ? fileDraft.file : null;
     return <FileUpload label={label} action={action} locked={locked || !!timelineEdit || !!fileDraft && !chosen || calendarDrawer && !!editing}
       selected={chosen?.name ?? null} resetKey={resetFile} onChange={file => setFileDraft(file ? { intent, file } : null)}
       onCancel={() => { setFileDraft(null); setResetFile(value => value + 1); }}
       onUpload={() => {
-        if (chosen) void send({ kind: "upload", file: chosen, fileKind: kind, stepKey, requestId: crypto.randomUUID() });
+        if (chosen) void send({ kind: "upload", file: chosen, fileKind: kind, stepKey, dotKey, requestId: crypto.randomUUID() });
       }} />;
   }
 
@@ -518,6 +527,8 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     if (!snapshot || !timelineEdit || (timelineEdit.intent.kind === "addStep" ? stepKey !== undefined : timelineEdit.stepKey !== stepKey)) return null;
     return <StaffWorkflowTimelineEditor key={timelineEdit.intent.kind + ":" + timelineEdit.stepKey}
       intent={timelineEdit.intent} locked={locked} stale={!canEditTimeline || snapshot.revision !== timelineEdit.revision}
+      history={{ current: snapshot, cases: allCases ?? cases, get: api.get, files: fileApi.list, flow: api.flow,
+        download: file => { void download(file); } }}
       onCancel={dismissTimelineEditor} onSave={saveTimelineEdit} />;
   }
 
@@ -535,7 +546,7 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
     return canEditTimeline && (step.requirement !== "required" || step.status !== "skipped");
   }
 
-  return <section className={calendarDrawer ? "workflow-case workflow-calendar-case" : "workflow-case"}
+  return <section ref={detailRoot} className={calendarDrawer ? "workflow-case workflow-calendar-case" : "workflow-case"}
     aria-label="업무 진행과 증빙" aria-busy={loading || busy}>
     {!calendarDrawer && <header className="workflow-header">
       <div><h2 ref={heading} tabIndex={-1}>{snapshot?.title ?? "업무 진행과 증빙"}</h2>
@@ -613,6 +624,14 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
                 onAdd={canEditStep(step) ? () => openTimelineEditor({ kind: "addDot", step }) : undefined}
                 onEdit={canEditStep(step) ? subtask => openTimelineEditor({ kind: "editDot", step, subtask }) : undefined}
                 onRemove={canEditStep(step) ? subtask => openTimelineEditor({ kind: "removeDot", step, subtask }) : undefined}
+                renderMaterials={dot => {
+                  const attached = files.filter(file => file.kind === "material" && file.stepKey === step.key && file.dotKey === dot.key);
+                  return <details className="workflow-dot-materials">
+                    <summary>제출 자료{attached.length ? ` ${attached.length}건` : ""}</summary>
+                    <CaseFiles files={attached} busy={busy} download={file => void download(file)} />
+                    {edit && fileUploader("material", step.key, dot.title + " 제출 자료 파일", "점 업무 자료 저장", dot.key)}
+                  </details>;
+                }}
                 onToggleDone={canEditStep(step) ? subtask => command({
                   op: "editTimeline", action: "update", id, expectedRevision: snapshot.revision, stepKey: step.key,
                   title: step.title, estimatedMinutes: step.estimatedMinutes ?? null,
@@ -620,10 +639,11 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
                 }) : undefined}>
                 {editingDot && timelineEditor(step.key)}
               </WorkflowTimelineBranches>
+              {tasks && <StaffWorkflowStepReferences caseId={id} stepKey={step.key} links={stepLinks} />}
               {step.hint && <p className="workflow-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
               {step.note && <p className="workflow-step-note">{step.note}</p>}
               {step.status === "waiting" && <p className="workflow-subtle">재확인일 {step.followUpOn ?? "미정"}</p>}
-              <CaseFiles files={files.filter(file => file.kind === "material" && file.stepKey === step.key)} busy={busy} download={file => void download(file)} />
+              <CaseFiles files={files.filter(file => file.kind === "material" && file.stepKey === step.key && !file.dotKey)} busy={busy} download={file => void download(file)} />
               {editing?.key === step.key ? <StepEditor key={editing.revision + ":" + editing.approve} step={step}
                 approve={editing.approve} locked={locked} stale={editing.revision !== snapshot.revision}
                 onRefresh={() => setEditing({ ...editing, revision: snapshot.revision })} onCancel={() => setEditing(null)}
@@ -734,18 +754,30 @@ function WorkflowCaseDetail({ id, cases, api, fileApi, scope, active, canManage,
           </section>
         </div>}
       </div>
+      {tasks && <StaffWorkflowFlowPanel api={api} fileApi={fileApi} caseId={id} steps={snapshot.steps} onLinks={setStepLinks} onPendingChange={setFlowBusy}
+        tasks={tasks} cases={allCases ?? cases} actorId={scope.userId} editable={edit || review}
+        renderNext={links => <StaffWorkflowNextWork entry={snapshot} links={links} files={filesLoading || filesError ? null : files}
+          active={active} disabled={locked || keepsDraft} onOpenStep={key => {
+            if (evidence && !calendarDrawer) setSelectedStep(key);
+            requestAnimationFrame(() => {
+              const row = detailRoot.current?.querySelector<HTMLElement>(`[data-workflow-step="${CSS.escape(key)}"]`);
+              row?.querySelector<HTMLElement>("h4, button")?.focus({ preventScroll: true });
+              row?.scrollIntoView({ block: "center", behavior: "instant" });
+            });
+          }} />}
+        locked={locked || keepsDraft} reloadToken={reloadToken + reload} onChanged={onChanged} />}
       {!evidence && <CaseHistory details={details} />}
     </>}
   </section>;
 }
 
-export function StaffWorkflowCalendarPanel({ id, cases, relatedCases, initialStepTitle, client, scope, active, canManage,
+export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, initialStepTitle, client, scope, active, canManage,
   onChanged, onPendingChange, onCompleteWork, reloadToken = 0, inputsLocked }: CalendarPanelProps) {
   const { projectId, userId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   return <div className="staff-workflow-workspace">
-    <WorkflowCaseDetail key={id} id={id} cases={relatedCases ?? cases} api={api} fileApi={fileApi} scope={scope} active={active}
+    <WorkflowCaseDetail key={id} id={id} tasks={tasks} allCases={cases} cases={relatedCases ?? cases} api={api} fileApi={fileApi} scope={scope} active={active}
       dialogMode="evidence" calendarDrawer initialStepTitle={initialStepTitle} inputsLocked={inputsLocked}
       canManage={canManage} onChanged={onChanged} onClose={dismissCalendarPanel} closeLabel="닫기" onOpen={dismissCalendarPanel}
       onPendingChange={onPendingChange} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
@@ -754,7 +786,7 @@ export function StaffWorkflowCalendarPanel({ id, cases, relatedCases, initialSte
 
 function dismissCalendarPanel() {}
 
-export function StaffWorkflowCaseDialog({ id, mode, cases, relatedCases, initialStepTitle, client, scope, active, canManage,
+export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, initialStepTitle, client, scope, active, canManage,
   onClose, onChanged, onPendingChange, onCompleteWork, reloadToken = 0 }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -797,7 +829,7 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, relatedCases, initial
           <button type="button" disabled={pending} onClick={onClose}>닫기</button>
         </div>
       </header>
-      <WorkflowCaseDetail key={currentId} id={currentId} cases={available} api={api} fileApi={fileApi} scope={scope} active={active}
+      <WorkflowCaseDetail key={currentId} id={currentId} tasks={tasks} allCases={cases} cases={available} api={api} fileApi={fileApi} scope={scope} active={active}
         dialogMode={currentMode} initialStepTitle={trail.length ? undefined : initialStepTitle} canManage={canManage} onChanged={onChanged} onClose={onClose} closeLabel="닫기" onOpen={openPrior}
         onPendingChange={pendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
       {currentMode === "archive" && !trail.length && priorCases.length > 0 &&
@@ -817,7 +849,7 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, relatedCases, initial
   </dialog>, document.body);
 }
 
-export function StaffWorkflowArchive({ cases, loading, loadError, client, scope, active, canManage, onChanged,
+export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client, scope, active, canManage, onChanged,
   requestedCaseId, onCloseCase, onCaseAddressChange, onPendingChange, onCompleteWork, recurringDutyIds, reloadToken = 0 }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
@@ -938,7 +970,7 @@ export function StaffWorkflowArchive({ cases, loading, loadError, client, scope,
               )}</ul>}
         </section>
         <div className="workflow-archive-detail" id={detailId}>
-          {selected ? <WorkflowCaseDetail key={selected} id={selected} cases={cases} api={api} fileApi={fileApi}
+          {selected ? <WorkflowCaseDetail key={selected} id={selected} tasks={tasks} cases={cases} api={api} fileApi={fileApi}
             scope={scope} active={active} canManage={canManage} onChanged={onChanged} onOpen={openSource} onClose={closeCase}
             closeLabel={back.length ? "이전 회차로" : "보관함으로"}
             onPendingChange={detailPendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} /> :
