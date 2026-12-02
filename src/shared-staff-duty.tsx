@@ -1151,7 +1151,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       </fieldset>
     </form>;
   return <section className="shared-duty-workspace" aria-label="나의 업무"
-    onClickCapture={event => markDutyFilePicker(event.target)}>
+    onClickCapture={event => markDutyFilePicker(event.target)}
+    onChangeCapture={event => markDutyFilePicker(event.target)}>
     <StageHelpRoute api={workflowApi.help} onChanged={refreshWorkflows} />
     <header className="shared-duty-heading">
       <h2>{boardOpen ? "통합 업무분장" : "나의 업무"}</h2>
