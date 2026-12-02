@@ -80,7 +80,7 @@ import { ownerDashboard, feedbackDescription } from "./owner-dashboard";
 import { OpinionDrafts } from "./opinion-drafts";
 import { emptyTaskFilters, filterTasks } from "./task-filter";
 import { TaskDrafts } from "./task-drafts";
-import { pageAccessException, policyShowsPage, rolePageView, sharedTablesForPage } from "./role-page-navigation";
+import { pageAccessException, personallyGrantedPage, policyShowsPage, rolePageView, sharedTablesForPage } from "./role-page-navigation";
 import { RolePageAccessController } from "./role-page-access-controller";
 import { SupabaseRolePageAccessRepository } from "./role-page-access-repository";
 import { RolePageAccessWorkspace } from "./role-page-access-workspace";
@@ -437,6 +437,7 @@ function withinBusinessScope(page: string): boolean {
   if (isStaffDutyPage(page)) return !!currentStaffDutyScope();
   if (!cloud || !connected) return true;
   const policy = currentPagePolicy();
+  if (page === "회의 관리" && personallyGrantedPage(policy, page)) return false;
   if (pageAccessException(policy, page)) {
     if ((isManagementPage(page) || isOrganizationPage(page)) && !policy?.canManage) return false;
     if (cloud.accountAccess?.permissions.documents.read) {
