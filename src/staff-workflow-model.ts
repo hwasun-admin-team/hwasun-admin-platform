@@ -1,3 +1,4 @@
+import { purchasePhaseForStep } from "./staff-workflow-purchase-stages";
 import type { SharedDutyCommand } from "./shared-staff-duty-api";
 
 export const workflowCategoryLabels = {
@@ -169,14 +170,14 @@ export function workflowCaseProcedureLabel(entry: Pick<WorkflowCaseSummary, "mod
     ? `업무분장표 ${entry.templateRevision}판` : workflowVersionLabel(entry.basisVersion);
 }
 
-/** Always take the current standard wording. A prior occurrence supplies sequence and custom steps only. */
+/** Apply current standard wording except when a standard slot carries an explicitly authored purchase phase. */
 export function stepsFromWorkflowCase(category: WorkflowCategory, source?: WorkflowDetails["case"]): WorkflowStepDefinition[] {
   const defaults = workflowProcedures[category].steps;
   if (!source) return defaults.map(step => ({ ...step }));
   const definitions = new Map(defaults.map(step => [step.key, step]));
   const steps = source.steps.map(({ key, title, requirement, estimatedMinutes, subtasks }) => {
     const current = definitions.get(key);
-    const definition = current ? { ...current, requirement: requirement === "required" ? requirement : current.requirement }
+    const definition = current ? { ...current, ...(purchasePhaseForStep({ key, subtasks }) ? { title } : {}), requirement: requirement === "required" ? requirement : current.requirement }
       : { key, title, requirement };
     return {
       ...definition,

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "./staff-workflow-flow";
 import { parseStaffWorkflowFile } from "./staff-workflow-files-api";
+import { createStaffPurchaseExecutionApi } from "./staff-purchase-execution-api";
 import { opsDate, opsUUID } from "./operations-model";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
@@ -14,6 +15,7 @@ export type { WorkflowCaseSummary, WorkflowCommand, WorkflowDetails, WorkflowSte
 const errors: Record<string, string> = {
   staff_workflow_revision_conflict: "다른 직원 또는 창에서 먼저 저장했습니다. 최신 기록을 불러온 뒤 다시 확인해 주세요.",
   staff_workflow_case_closed: "이미 증빙 정리가 끝난 업무입니다.",
+  staff_purchase_review_required: "행정팀의 지출 증빙 확인이 끝나면 보관을 마칠 수 있습니다.",
   staff_workflow_evidence_required: "최종 증빙을 먼저 저장해 주세요.",
   staff_workflow_unresolved: "필수 단계와 자료 대기 상태를 확인해 주세요.",
   staff_workflow_work_incomplete: "담당 업무를 먼저 완료해 주세요.",
@@ -113,11 +115,14 @@ function handoff(input: unknown): WorkflowHandoff {
   const v = record(input);
   const caseId = uuid(v.caseId);
   if (v.state !== "sent" && v.state !== "accepted" && v.state !== "returned") return malformed();
+  if (v.fileScope !== undefined && v.fileScope !== "stage" && v.fileScope !== "case") return malformed();
   return {
     id: uuid(v.id), caseId, caseTitle: string(v.caseTitle), stepKey: string(v.stepKey), stepTitle: string(v.stepTitle),
     senderId: uuid(v.senderId), senderName: string(v.senderName), recipientId: uuid(v.recipientId), recipientName: string(v.recipientName),
     note: string(v.note), state: v.state, sentAt: timestamp(v.sentAt),
     respondedAt: v.respondedAt === null ? null : timestamp(v.respondedAt), responseNote: string(v.responseNote),
+    ...(v.fileScope === undefined ? {} : { fileScope: v.fileScope }),
+    ...(v.replacesId == null ? {} : { replacesId: uuid(v.replacesId) }),
     files: array(v.files).map(file => parseStaffWorkflowFile(file, uuid(record(file).caseId))),
   };
 }
@@ -154,6 +159,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     return record(data);
   }
   return {
+    purchase: createStaffPurchaseExecutionApi(client, scope, active),
     async list() {
       const result = await call("portal_staff_workflow_list_v1");
       return array(result.cases).map(summary);

@@ -41,6 +41,8 @@ import { EducationOperationsWorkspace } from "./operations-education";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SmartInventoryWorkspace } from "./smart-inventory-workspace";
+import { createStaffWorkflowApi } from "./staff-workflow-api";
+import { createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import { SmartInventoryController } from "./smart-inventory-controller";
 import { SupabaseSmartInventoryRepository } from "./smart-inventory-repository";
 import { BrowserReceiptOCR } from "./receipt-ocr";
@@ -563,6 +565,20 @@ const evaluationWorkspace = new EvaluationWorkspace(()=>{const op=operations.sta
 const inventoryReceiptOCR = new BrowserReceiptOCR();
 const inventoryOperations = new SmartInventoryWorkspace(operations, {
   smart: smartInventory,
+  workflowAvailable: () => !!currentStaffDutyScope(),
+  workflowServices: (scope, active) => {
+    const available = () => {
+      const duties = currentStaffDutyScope();
+      return active() && duties?.userId === scope.userId && duties.projectId === scope.projectId;
+    };
+    if (!cloud || !available()) return null;
+    const cases = createStaffWorkflowApi(cloud.client, scope, available);
+    return {
+      execution: cases.purchase,
+      cases,
+      files: createStaffWorkflowFilesApi(cloud.client, scope, available),
+    };
+  },
   testRecipients: () => currentPagePolicy()?.workScope === "library-inventory",
   // The repository temporarily clears projectId while authenticating a reload.
   // Keep the verified draft owner stable; accessReady hides it until reverified.

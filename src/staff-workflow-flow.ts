@@ -35,6 +35,8 @@ export type WorkflowHandoff = {
   respondedAt: string | null;
   responseNote: string;
   files: StaffWorkflowFile[];
+  fileScope?: "stage" | "case";
+  replacesId?: string | null;
 };
 
 export type WorkflowFlow = {
@@ -46,5 +48,5 @@ export type WorkflowFlow = {
 export type WorkflowFlowCommand =
   | { op: "link"; caseId: string; stepKey: string; dutyId: string; childIndex: number | null; occurrenceOn: string | null; sourceRevision?: number; fileIds?: string[] }
   | { op: "unlink"; caseId: string; linkId: string }
-  | { op: "send"; caseId: string; stepKey: string; recipientId: string; note: string; fileIds?: string[] }
+  | { op: "send"; caseId: string; stepKey: string; recipientId: string; note: string; fileIds?: string[]; fileScope?: "stage" | "case"; replacesId?: string }
   | { op: "accept" | "return"; handoffId: string; note: string };

@@ -8,6 +8,8 @@ import {
   type WorkflowMode, type WorkflowProcedureTemplate, type WorkflowRequirement, type WorkflowStart, type WorkflowStepDefinition,
 } from "./staff-workflow-model";
 import { WorkflowStagePlanFields } from "./staff-workflow-stage-plan-fields";
+import { PurchaseProcedurePicker } from "./staff-workflow-purchase-picker";
+import { purchasePhaseForStep, purchasePlanForDraft, usesFreshPurchaseBaseline } from "./staff-workflow-purchase-preset";
 import "./staff-workflow-composer.css";
 
 type Props = {
@@ -105,6 +107,7 @@ export function StaffWorkflowComposer({
     onChange(current => current && ({ ...current, steps: current.steps.map(step => step.key === key ? { ...step, ...change } : step) }));
   }
 
+  const freshPurchase = usesFreshPurchaseBaseline(value);
   const procedure = value && workflowProcedures[value.category];
   const usesBoard = value?.mode === "template";
   const boardProcedure = usesBoard ? procedures.find(item => item.id === value.templateId && item.revision === value.templateRevision) : undefined;
@@ -136,6 +139,12 @@ export function StaffWorkflowComposer({
         <span>{modeDescriptions[mode]}</span>
       </button>)}
     </div>
+    <PurchaseProcedurePicker mode="plan" steps={value?.steps ?? []} selectPhases={!freshPurchase} afterRegistration={usesBoard}
+      capacity={value && !freshPurchase ? workflowStepLimit - value.steps.length : workflowStepLimit}
+      locked={!!usesPrior && !value?.sourceCaseId} onApply={phases => {
+        resetSource();
+        onChange(current => purchasePlanForDraft(current, Number(date.slice(0, 4)), phases) ?? current);
+      }} />
     {value && procedure && <>
       <div className="sw-composer-controls">
         <div className="sw-composer-fields">
@@ -178,8 +187,9 @@ export function StaffWorkflowComposer({
           </p>}
           <ol>{value.steps.map((step, index) => {
             const standard = usesBoard || procedure.steps.some(item => item.key === step.key);
+            const editableTitle = !usesBoard && (!standard || !!purchasePhaseForStep(step));
             return <li key={step.key}><div className="sw-composer-step-line" data-custom={standard ? undefined : "true"}>
-              {standard ? <span className="sw-composer-step-title">{step.title}</span>
+              {!editableTitle ? <span className="sw-composer-step-title">{step.title}</span>
                 : <label className="sw-composer-custom">단계 {index + 1}
                   <input value={step.title} maxLength={workflowStepTitleLimit} required onChange={event => setStep(step.key, { title: event.target.value })} />
                 </label>}

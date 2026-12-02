@@ -4,6 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { SharedDutyError, type SharedDutyScope, type SharedDuty } from "./shared-staff-duty-api";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, type StaffWorkflowFile } from "./staff-workflow-files-api";
+import { StaffPurchaseExecutionPanel } from "./staff-purchase-execution-panel";
+import { appendPurchasePhases, isPurchaseWorkflow, type PurchasePhase } from "./staff-workflow-purchase-preset";
+import { PurchaseProcedurePicker, PurchaseStageTeam } from "./staff-workflow-purchase-picker";
 import { StaffWorkflowNextWork } from "./staff-workflow-next-work";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
 import { StaffWorkflowFlowPanel, StaffWorkflowStepReferences } from "./staff-workflow-flow-panel";
@@ -388,6 +391,32 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     }
   }
 
+  async function appendPurchase(selected: PurchasePhase[]) {
+    await run(async () => {
+      try {
+        const current = await api.get(id);
+        const count = await appendPurchasePhases(current, selected, async command => {
+          const reservation = await reserveStaffWorkflowRequest(scope, command);
+          if (!active() || !mounted.current) throw new Error("현재 업무를 다시 열어 주세요.");
+          try {
+            const result = await api.command(command, reservation.id);
+            reservation.release();
+            return result;
+          } catch (error) {
+            if (error instanceof SharedDutyError && error.code === "invalid") reservation.release();
+            throw error;
+          }
+        });
+        if (active() && mounted.current) setFeedback(count ? "구매 절차 " + count + "단계를 추가했습니다." : "선택한 구매 단계가 이미 있습니다.");
+      } catch (error) {
+        if (error instanceof SharedDutyError && error.code === "access") { setDetails(null); setFiles([]); }
+        throw new Error((error instanceof Error ? error.message : "구매 절차를 저장하지 못했습니다.") + " 저장된 단계는 유지됩니다. 남은 단계를 다시 선택해 주세요.");
+      } finally {
+        if (active() && mounted.current) { refresh(); onChanged(); }
+      }
+    });
+  }
+
   async function send(mutation: Mutation) {
     await run(async () => {
       try {
@@ -589,6 +618,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 onClick={event => openTimelineEditor({ kind: "addStep" }, event.currentTarget)}>단계 추가</button>}
             </div>
           </div>
+          {canEditTimeline && <PurchaseProcedurePicker mode="append" steps={snapshot.steps} locked={timelineActionsLocked}
+            capacity={workflowStepLimit - snapshot.steps.length} onApply={phases => void appendPurchase(phases)} />}
           {timelineEditor()}
           {evidence && <>
             {!calendarDrawer && snapshot.steps.length > 0 && <label>자료를 연결할 단계
@@ -614,7 +645,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               <div className="workflow-step-heading">
                 <WorkflowTimelineStepTitle title={step.title} disabled={timelineActionsLocked}
                   onEdit={canEditStep(step) ? () => openTimelineEditor({ kind: "editStep", step }) : undefined} />
-                <div className="workflow-step-badges"><Requirement value={step.requirement} />
+                <div className="workflow-step-badges"><PurchaseStageTeam step={step} /><Requirement value={step.requirement} />
                   <span className="workflow-step-status" data-status={step.status}>{workflowStatusLabels[step.status]}</span>
                   <WorkflowTimelineEstimate minutes={step.estimatedMinutes} />
                 </div>
@@ -754,6 +785,9 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
           </section>
         </div>}
       </div>
+      <StaffPurchaseExecutionPanel key={id} api={api.purchase} flowApi={api} fileApi={fileApi} active={active}
+        actorId={scope.userId} caseId={id} initialOpen={isPurchaseWorkflow(snapshot.steps)} locked={locked || keepsDraft}
+        reloadToken={reloadToken + reload} onChanged={onChanged} />
       {tasks && <StaffWorkflowFlowPanel api={api} fileApi={fileApi} caseId={id} steps={snapshot.steps} onLinks={setStepLinks} onPendingChange={setFlowBusy}
         tasks={tasks} cases={allCases ?? cases} actorId={scope.userId} editable={edit || review}
         renderNext={links => <StaffWorkflowNextWork entry={snapshot} links={links} files={filesLoading || filesError ? null : files}

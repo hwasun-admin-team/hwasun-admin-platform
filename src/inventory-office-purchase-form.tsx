@@ -13,7 +13,7 @@ type Entry = {
   unitPrice: string; remarks: string; memo: string;
 };
 type Props = {
-  snapshot: InventorySnapshot; initialItemId?: string; busy: boolean; readOnly?: boolean; itemEditorOpen?: boolean;
+  snapshot: InventorySnapshot; initialItemId?: string; initialMode?: Mode; busy: boolean; readOnly?: boolean; itemEditorOpen?: boolean;
   onCreateItem?: (initialName?: string) => string | void; onClose: () => void;
   onSubmit: (lines: PurchaseOrderDraftLine[]) => Promise<PurchaseBatchResult>;
   pending?: boolean; onRetryPending?: () => Promise<void>;
@@ -38,7 +38,7 @@ function itemLabel(row: StockItem) {
   return [row.displayName, spec && !row.displayName.includes(spec) && spec, location, row.productCode].filter(Boolean).join(" · ");
 }
 
-export function OfficePurchaseForm({ snapshot, initialItemId, busy, readOnly = false, onSubmit, onClose,
+export function OfficePurchaseForm({ snapshot, initialMode, initialItemId, busy, readOnly = false, onSubmit, onClose,
   onCreateItem, itemEditorOpen, pending, onRetryPending }: Props) {
   const stocks = useMemo(() => inventoryStockRows(snapshot).filter(row => row.item.data.active)
     .sort((a, b) => a.displayName.localeCompare(b.displayName, "ko")), [snapshot]);
@@ -50,8 +50,9 @@ export function OfficePurchaseForm({ snapshot, initialItemId, busy, readOnly = f
   const [initial] = useState(() => {
     const existing = initialItemId && byId.has(initialItemId) ? initialItemId : "";
     const matches = existing ? template.filter(row => row.matches.includes(existing)) : [];
-    const office = matches.length === 1 ? [newEntry(snapshot, existing, matches[0].no)] : [];
-    return { mode: existing && !office.length ? "request" as const : "office" as const, office,
+    const office = initialMode !== "request" && matches.length === 1 ? [newEntry(snapshot, existing, matches[0].no)] : [];
+    const mode: Mode = initialMode ?? (existing && !office.length ? "request" : "office");
+    return { mode, office,
       request: [newEntry(snapshot, office.length ? "" : existing)], groupId: crypto.randomUUID() };
   });
   const [mode, setMode] = useState<Mode>(initial.mode);
