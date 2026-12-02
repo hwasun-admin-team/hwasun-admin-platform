@@ -1,3 +1,4 @@
+import { createStaffStageHelpApi } from "./staff-workflow-stage-help-api";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "./staff-workflow-flow";
 import { parseStaffWorkflowFile } from "./staff-workflow-files-api";
@@ -13,9 +14,11 @@ import {
 export type { WorkflowCaseSummary, WorkflowCommand, WorkflowDetails, WorkflowStep };
 
 const errors: Record<string, string> = {
+  staff_help_pending_dot: "자료 요청에 연결된 점 업무입니다. 해당 요청을 확인 완료한 뒤 변경해 주세요.",
   staff_workflow_revision_conflict: "다른 직원 또는 창에서 먼저 저장했습니다. 최신 기록을 불러온 뒤 다시 확인해 주세요.",
   staff_workflow_case_closed: "이미 증빙 정리가 끝난 업무입니다.",
   staff_purchase_review_required: "행정팀의 지출 증빙 확인이 끝나면 보관을 마칠 수 있습니다.",
+  staff_workflow_purchase_expenditure: "연결된 구매 집행이 있어 지출 업무로 표시합니다.",
   staff_workflow_evidence_required: "최종 증빙을 먼저 저장해 주세요.",
   staff_workflow_unresolved: "필수 단계와 자료 대기 상태를 확인해 주세요.",
   staff_workflow_work_incomplete: "담당 업무를 먼저 완료해 주세요.",
@@ -28,7 +31,7 @@ const errors: Record<string, string> = {
   staff_workflow_timeline_protected: "필수 단계, 마지막 단계 또는 진행 기록이나 자료가 연결된 단계는 제거할 수 없습니다.",
   staff_workflow_approved_step_locked: "이번 회차의 생략이 승인된 필수 단계는 편집할 수 없습니다.",
   staff_workflow_dot_already_linked: "이 날짜의 DOT가 같은 업무의 다른 단계에 연결되어 있습니다. 기존 연결을 확인해 주세요.",
-  staff_workflow_link_cycle: "자기 자신이나 이미 연결된 상위 업무를 하위 DOT로 선택할 수 없습니다.",
+  staff_workflow_link_cycle: "자기 자신이나 이미 연결된 최종업무를 하위 DOT로 선택할 수 없습니다.",
   staff_workflow_link_missing: "연결이 이미 변경되었습니다. 최신 연결 목록을 확인해 주세요.",
   staff_duty_revision_conflict: "다른 창에서 원본 업무가 변경되었습니다. 최신 DOT 기록을 불러온 뒤 다시 연결해 주세요.",
   staff_workflow_invalid_step: "현재 회차에서 진행할 수 있는 단계를 선택해 주세요.",
@@ -74,6 +77,8 @@ function summary(input: unknown): WorkflowCaseSummary {
     basisVersion: string(v.basisVersion), sourceCaseId: nullableUuid(v.sourceCaseId), status,
     revision: integer(v.revision, 1, Number.MAX_SAFE_INTEGER),
     ...(v.templateId == null ? {} : { templateId: uuid(v.templateId) }),
+    ...(v.expenditure === undefined ? {} : { expenditure: v.expenditure === null ? null : bool(v.expenditure) }),
+    ...(v.purchaseLinked === undefined ? {} : { purchaseLinked: bool(v.purchaseLinked) }),
     ...(v.templateRevision == null ? {} : { templateRevision: integer(v.templateRevision, 1, Number.MAX_SAFE_INTEGER) }),
     ...(v.templateSection == null ? {} : { templateSection: string(v.templateSection) }),
     ...(v.section == null ? {} : { section: string(v.section) }),
@@ -93,6 +98,7 @@ function history(input: unknown): WorkflowDetails["history"][number] {
   const v = record(input);
   return { action: string(v.action), actorName: string(v.actorName), recordedAt: timestamp(v.recordedAt),
     stepKey: v.stepKey === null ? null : string(v.stepKey), note: string(v.note),
+    ...(v.completedDots == null ? {} : { completedDots: array(v.completedDots).map(string) }),
     previousStatus: v.previousStatus == null ? null : member(v.previousStatus, workflowStatusLabels),
     resultingStatus: v.resultingStatus == null ? null : member(v.resultingStatus, workflowStatusLabels),
   };
@@ -107,6 +113,8 @@ function flowLink(input: unknown): WorkflowFlowLink {
     dutyId: uuid(v.dutyId), ...(v.sourceRevision === undefined ? {} : { sourceRevision: integer(v.sourceRevision, 1, Number.MAX_SAFE_INTEGER) }),
     childIndex: v.childIndex === null ? null : integer(v.childIndex, 0, 99),
     occurrenceOn: date(v.occurrenceOn), title: string(v.title), completedAt: v.completedAt === null ? null : timestamp(v.completedAt),
+    ...(v.assigneeName == null ? {} : { assigneeName: string(v.assigneeName) }),
+    ...(v.completedByName == null ? {} : { completedByName: string(v.completedByName) }),
     linkedAt: timestamp(v.linkedAt), hasWorkflow: bool(v.hasWorkflow), canShareFiles: bool(v.canShareFiles), sourceCaseId, files,
   };
 }
@@ -159,6 +167,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     return record(data);
   }
   return {
+    help: createStaffStageHelpApi(client, scope, active),
     purchase: createStaffPurchaseExecutionApi(client, scope, active),
     async list() {
       const result = await call("portal_staff_workflow_list_v1");

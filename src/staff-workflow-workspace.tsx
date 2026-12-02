@@ -4,10 +4,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { SharedDutyError, type SharedDutyScope, type SharedDuty } from "./shared-staff-duty-api";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, type StaffWorkflowFile } from "./staff-workflow-files-api";
+import { StageHelpControl, useStageRequests } from "./staff-workflow-stage-help";
 import { StaffPurchaseExecutionPanel } from "./staff-purchase-execution-panel";
 import { appendPurchasePhases, isPurchaseWorkflow, type PurchasePhase } from "./staff-workflow-purchase-preset";
 import { PurchaseProcedurePicker, PurchaseStageTeam } from "./staff-workflow-purchase-picker";
+import { WorkflowExpenditure, WorkflowFinalEvidence, type EvidenceRequestDraft } from "./staff-workflow-final-evidence";
 import { StaffWorkflowNextWork } from "./staff-workflow-next-work";
+import { WorkflowStageMarker } from "./staff-workflow-stage-marker";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
 import { StaffWorkflowFlowPanel, StaffWorkflowStepReferences } from "./staff-workflow-flow-panel";
 import { calendarEvidenceCases, calendarStageEvidence } from "./shared-duty-calendar-suggestions";
@@ -17,7 +20,7 @@ import {
 } from "./staff-workflow-timeline-editor";
 import {
   workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryLabels, workflowModeLabels, workflowProcedures,
-  workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
+  workflowCurrentStep, workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowStepLimit, workflowVersionLabel,
   type WorkflowCaseSummary, type WorkflowDetails,
 } from "./staff-workflow-model";
@@ -65,7 +68,7 @@ type EditingTimeline = { intent: TimelineEditIntent; stepKey: string; revision: 
 const archiveViews = { open: "진행 중", closed: "완료 이력", standards: "표준 절차" } as const;
 const historyLabels = {
   create: "업무 시작", step: "단계 저장", approveSkip: "이번 회차 예외 승인",
-  finish: "증빙 정리 완료", editTimeline: "타임라인 변경",
+  setExpenditure: "지출 여부 변경", finish: "증빙 정리 완료", editTimeline: "타임라인 변경",
 } as const;
 const timestamp = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
 
@@ -177,12 +180,14 @@ function StepEditor({ step, approve, locked, stale, onRefresh, onCancel, onSave 
   </form>;
 }
 
-function FileUpload({ label, action, locked, selected, resetKey, onChange, onUpload, onCancel }: {
+function FileUpload({ label, action, locked, selected, resetKey, error, onRetry, onChange, onUpload, onCancel }: {
   label: string;
   action: string;
   locked: boolean;
   selected: string | null;
   resetKey: number;
+  error?: string;
+  onRetry?: () => void;
   onChange: (file: File | null) => void;
   onUpload: () => void;
   onCancel: () => void;
@@ -199,6 +204,8 @@ function FileUpload({ label, action, locked, selected, resetKey, onChange, onUpl
     </div>
     {selected && <button type="button" disabled={locked} onClick={onCancel}>선택 취소</button>}
     <button type="button" disabled={locked || !selected} onClick={onUpload}>{action}</button>
+    {error && <p className="workflow-upload-error" role="alert">{error}</p>}
+    {onRetry && <button type="button" onClick={onRetry}>파일 저장 다시 시도</button>}
   </div>;
 }
 
@@ -296,15 +303,32 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const [filesLoading, setFilesLoading] = useState(true);
   const [readError, setReadError] = useState("");
   const [filesError, setFilesError] = useState("");
-  const [stepLinks, setStepLinks] = useState<WorkflowFlowLink[]>([]);
+  const [stepLinks, setStepLinks] = useState<WorkflowFlowLink[] | null>(null);
   const [flowBusy, setFlowBusy] = useState(false);
+  const [helpBusy, setHelpBusy] = useState(false);
   const [writeError, setWriteError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
+  const helpRecords = useStageRequests(api.help, id, reloadToken + reload);
+  const loadHelpRecipients = useCallback(async () => (await api.flow(id)).recipients, [api, id]);
   const [retry, setRetry] = useState<Mutation | null>(null);
   const [editing, setEditing] = useState<EditingStep | null>(null);
   const [timelineEdit, setTimelineEdit] = useState<EditingTimeline | null>(null);
+  const [draggedStep, setDraggedStep] = useState<{ key: string; revision: number } | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const stagePointer = useRef<{ pointerId: number; key: string; revision: number; x: number; y: number } | null>(null);
+  useEffect(() => {
+    const release = () => { stagePointer.current = null; };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
   const [outcome, setOutcome] = useState("");
   const [outcomeRevision, setOutcomeRevision] = useState<number | null>(null);
   const [fileDraft, setFileDraft] = useState<{ intent: string; file: File } | null>(null);
@@ -366,7 +390,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     return () => { current = false; };
   }, [fileApi, id, reload, reloadToken]);
 
-  const keepsDraft = flowBusy || busy || !!retry || !!editing || !!timelineEdit || !!fileDraft || !!outcome.trim();
+  const keepsDraft = flowBusy || helpBusy || busy || !!retry || !!editing || !!timelineEdit || !!fileDraft || !!outcome.trim();
   useEffect(() => { onPendingChange?.(keepsDraft); }, [keepsDraft, onPendingChange]);
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
 
@@ -429,7 +453,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
           if (!mounted.current || !active()) return;
           await api.command(mutation.command, mutation.reservation.id);
           mutation.reservation.release();
-          message = mutation.command.op === "finish" ? "최종 저장했습니다." :
+          message = mutation.command.op === "setExpenditure" ? "최종업무 지출 여부를 저장했습니다." : mutation.command.op === "finish" ? "최종 저장했습니다." :
             mutation.command.op === "approveSkip" ? "이번 회차 예외를 승인했습니다." :
               mutation.command.op === "editTimeline" ? "진행 타임라인을 저장했습니다." : "중간 저장했습니다.";
         }
@@ -501,12 +525,29 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const previous = snapshot?.sourceCaseId ? cases.find(entry => entry.id === snapshot.sourceCaseId && entry.status === "closed") : undefined;
 
   const evidence = dialogMode === "evidence";
+  const addressed = useRef("");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const key = params.get("dutyStep");
+    if (!snapshot || !key || params.get("dutyCase") !== id || !snapshot.steps.some(step => step.key === key) || addressed.current === key) return;
+    addressed.current = key;
+    openEvidenceStage(key);
+  }, [id, snapshot]);
+  function openEvidenceStage(stepKey: string, request?: EvidenceRequestDraft) {
+    if (evidence && !calendarDrawer) setSelectedStep(stepKey);
+    requestAnimationFrame(() => {
+      const row = detailRoot.current?.querySelector<HTMLElement>(`[data-workflow-step="${CSS.escape(stepKey)}"]`);
+      if (!row || !active()) return;
+      row.querySelector<HTMLElement>("h4, button")?.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "center", behavior: "instant" });
+      if (request) window.dispatchEvent(new CustomEvent("workflow-stage-help-compose", {
+        detail: { caseId: id, stepKey, ...request },
+      }));
+    });
+  }
   const evidenceStep = snapshot?.steps.find(step => step.key === selectedStep);
   const shownSteps = evidence && !calendarDrawer ? (evidenceStep ? [evidenceStep] : []) : snapshot?.steps ?? [];
-  const nextCalendarStep = calendarDrawer && open ? (
-    shownSteps.find(step => step.status === "active" || step.status === "waiting") ??
-    shownSteps.find(step => step.status === "pending")
-  ) : undefined;
+  const nextCalendarStep = snapshot && open ? workflowCurrentStep(snapshot.steps) : undefined;
   const initialCalendarStep = calendarDrawer && initialStepTitle?.trim().normalize("NFKC");
   const evidenceExamples = useCalendarEvidenceExamples(calendarDrawer && edit && shownSteps.length ? snapshot : undefined, cases, api, fileApi);
   const timelineTitle = evidence && !calendarDrawer ? "단계별 진행 자료" : "진행 타임라인";
@@ -519,7 +560,9 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     const intent = [kind, stepKey, dotKey].join(":");
     const chosen = fileDraft?.intent === intent ? fileDraft.file : null;
     return <FileUpload label={label} action={action} locked={locked || !!timelineEdit || !!fileDraft && !chosen || calendarDrawer && !!editing}
-      selected={chosen?.name ?? null} resetKey={resetFile} onChange={file => setFileDraft(file ? { intent, file } : null)}
+      selected={chosen?.name ?? null} resetKey={resetFile} error={chosen ? writeError : undefined}
+      onRetry={chosen && retry?.kind === "upload" && !busy ? () => void send(retry) : undefined}
+      onChange={file => { setWriteError(""); setFileDraft(file ? { intent, file } : null); }}
       onCancel={() => { setFileDraft(null); setResetFile(value => value + 1); }}
       onUpload={() => {
         if (chosen) void send({ kind: "upload", file: chosen, fileKind: kind, stepKey, dotKey, requestId: crypto.randomUUID() });
@@ -575,6 +618,18 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     return canEditTimeline && (step.requirement !== "required" || step.status !== "skipped");
   }
 
+  function endStageDrag() {
+    stagePointer.current = null;
+    setDraggedStep(null);
+    setDropTarget(null);
+  }
+
+  function moveStage(key: string, position: number, revision: number) {
+    if (!snapshot || !canEditTimeline || timelineActionsLocked || revision !== snapshot.revision ||
+        snapshot.steps[position - 1]?.key === key) return;
+    command({ op: "editTimeline", action: "move", id, expectedRevision: revision, stepKey: key, position });
+  }
+
   return <section ref={detailRoot} className={calendarDrawer ? "workflow-case workflow-calendar-case" : "workflow-case"}
     aria-label="업무 진행과 증빙" aria-busy={loading || busy}>
     {!calendarDrawer && <header className="workflow-header">
@@ -586,7 +641,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       </div>
     </header>}
     {loading && !snapshot && <p role="status">업무 진행 정보를 불러오고 있습니다.</p>}
-    {(writeError || readError) && <p className="workflow-error" role="alert">{writeError || readError}</p>}
+    {((writeError && (!fileDraft || !snapshot)) || readError) && <p className="workflow-error" role="alert">{readError || writeError}</p>}
     {calendarDrawer && (readError || filesError) && <div className="workflow-controls">
       <button type="button" disabled={locked || keepsDraft} onClick={refresh}>다시 조회</button>
     </div>}
@@ -607,6 +662,11 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         setEditing(null); dismissTimelineEditor(); setFileDraft(null); setResetFile(value => value + 1); setOutcome(""); setOutcomeRevision(null);
       }}>미저장 입력 취소</button>}
     {!!snapshot && !!details && <>
+      <WorkflowExpenditure entry={snapshot} editable={edit || review} disabled={locked || keepsDraft}
+        onChange={expenditure => command({ op: "setExpenditure", id, expectedRevision: snapshot.revision, expenditure })} />
+      {tasks && <WorkflowFinalEvidence details={details} links={stepLinks} files={filesLoading || filesError ? null : files}
+        editable={edit || review} disabled={locked || keepsDraft} active={active}
+        download={file => fileApi.download(file.caseId, file)} openStage={openEvidenceStage} />}
       {!evidence && <CaseComparison entry={snapshot} previous={previous} locked={locked || keepsDraft} onOpen={onOpen} />}
       <div className={"workflow-detail-grid" + (evidence ? " workflow-evidence-grid" : "")}>
         <section className="workflow-panel" aria-label={timelineTitle}>
@@ -638,14 +698,60 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               {edit && fileUploader("material", null, "업무 공통 자료 파일", "진행 자료 저장")}
             </div>}
           </>}
-          <ol className={"workflow-timeline" + (evidence && !calendarDrawer ? " workflow-evidence-selected" : "")}>{shownSteps.map(step => <li
+          <ol className={"workflow-timeline" + (evidence && !calendarDrawer ? " workflow-evidence-selected" : "")}
+            onPointerUp={event => {
+              // Scrolling a tall card past its handle can prevent a browser
+              // from starting an HTML drag. Resolve the original pointer gesture at release.
+              const from = stagePointer.current;
+              stagePointer.current = null;
+              if (!from || from.pointerId !== event.pointerId || Math.hypot(event.clientX - from.x, event.clientY - from.y) < 5) return;
+              const card = event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-workflow-step]");
+              if (!card || !event.currentTarget.contains(card)) return;
+              const position = snapshot.steps.findIndex(step => step.key === card.dataset.workflowStep) + 1;
+              if (position) moveStage(from.key, position, from.revision);
+            }}>{shownSteps.map(step => <li
             key={step.key} data-workflow-step={step.key} aria-current={step.key === nextCalendarStep?.key ? "step" : undefined}
+            data-stage-status={step.status} data-drop-target={dropTarget === step.key || undefined}
+            onDragOver={event => {
+              if (!draggedStep || timelineActionsLocked || draggedStep.revision !== snapshot.revision) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              setDropTarget(draggedStep.key === step.key ? null : step.key);
+            }}
+            onDrop={event => {
+              if (!draggedStep) return;
+              event.preventDefault();
+              moveStage(draggedStep.key, snapshot.steps.indexOf(step) + 1, draggedStep.revision);
+              endStageDrag();
+            }}
             data-drawer-linked-step={!!initialCalendarStep && step.title.trim().normalize("NFKC") === initialCalendarStep || undefined}>
+            {(!evidence || calendarDrawer) && <WorkflowStageMarker steps={snapshot.steps} position={snapshot.steps.indexOf(step) + 1}
+              canMove={canEditTimeline} locked={timelineActionsLocked}
+              onMove={position => moveStage(step.key, position, snapshot.revision)}
+              onPointerDown={event => {
+                stagePointer.current = event.isPrimary && event.button === 0 ? {
+                  pointerId: event.pointerId, key: step.key, revision: snapshot.revision, x: event.clientX, y: event.clientY,
+                } : null;
+              }}
+              onDragStart={event => {
+                stagePointer.current = null;
+                event.dataTransfer.setData("text/plain", step.title);
+                event.dataTransfer.effectAllowed = "move";
+                setDraggedStep({ key: step.key, revision: snapshot.revision });
+              }} onDragEnd={endStageDrag} />}
             <section className="workflow-timeline-card">
               <div className="workflow-step-heading">
                 <WorkflowTimelineStepTitle title={step.title} disabled={timelineActionsLocked}
                   onEdit={canEditStep(step) ? () => openTimelineEditor({ kind: "editStep", step }) : undefined} />
-                <div className="workflow-step-badges"><PurchaseStageTeam step={step} /><Requirement value={step.requirement} />
+                <div className="workflow-step-badges"><PurchaseStageTeam step={step} />
+                  {canEditStep(step) && step.status !== "not_applicable" && step.status !== "skipped"
+                    ? <button type="button" role="switch" className="workflow-requirement" data-requirement={step.requirement}
+                      aria-checked={step.requirement === "required"} aria-label={step.title + " 필수 단계"}
+                      title="필수 여부 변경" disabled={timelineActionsLocked} onClick={() => command({
+                        op: "editTimeline", action: "update", id, expectedRevision: snapshot.revision, stepKey: step.key,
+                        title: step.title, estimatedMinutes: step.estimatedMinutes ?? null, subtasks: step.subtasks ?? [],
+                        requirement: step.requirement === "required" ? "optional" : "required",
+                      })}>{workflowRequirementLabels[step.requirement]}</button> : <Requirement value={step.requirement} />}
                   <span className="workflow-step-status" data-status={step.status}>{workflowStatusLabels[step.status]}</span>
                   <WorkflowTimelineEstimate minutes={step.estimatedMinutes} />
                 </div>
@@ -670,7 +776,9 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 }) : undefined}>
                 {editingDot && timelineEditor(step.key)}
               </WorkflowTimelineBranches>
-              {tasks && <StaffWorkflowStepReferences caseId={id} stepKey={step.key} links={stepLinks} />}
+              {tasks && <StaffWorkflowStepReferences caseId={id} stepKey={step.key} links={stepLinks ?? []} />}
+              <StageHelpControl api={api.help} caseId={id} stepKey={step.key} stepTitle={step.title} actorId={scope.userId}
+                editable={edit || review} locked={locked || keepsDraft} records={helpRecords} loadRecipients={loadHelpRecipients} onPending={setHelpBusy} />
               {step.hint && <p className="workflow-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
               {step.note && <p className="workflow-step-note">{step.note}</p>}
               {step.status === "waiting" && <p className="workflow-subtle">재확인일 {step.followUpOn ?? "미정"}</p>}
@@ -683,6 +791,12 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                   : { op: "step", id, expectedRevision: editing.revision, stepKey: step.key, status, note, followUpOn })} /> :
                 (canEditStep(step) || edit || review && step.requirement === "required" && step.status !== "done" && step.status !== "skipped") &&
                 <div className="workflow-controls">
+                  {edit && step.status !== "skipped" && step.status !== "not_applicable" && <button type="button"
+                    className="workflow-stage-complete" disabled={timelineActionsLocked}
+                    aria-label={step.title + (step.status === "done" ? " 단계 완료 취소" : " 단계 완료")}
+                    onClick={() => command({ op: "step", id, expectedRevision: snapshot.revision, stepKey: step.key,
+                      status: step.status === "done" ? "active" : "done", note: step.note, followUpOn: null })}>
+                    {step.status === "done" ? "단계 완료 취소" : "단계 완료"}</button>}
                   {canEditStep(step) && <button type="button" disabled={timelineActionsLocked} aria-label={step.title + " 단계 편집"}
                     onClick={event => openTimelineEditor({ kind: "editStep", step }, event.currentTarget)}>단계 편집</button>}
                   {edit && <button type="button" disabled={locked || !!editing || !!timelineEdit || calendarDrawer && !!fileDraft}
@@ -791,14 +905,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       {tasks && <StaffWorkflowFlowPanel api={api} fileApi={fileApi} caseId={id} steps={snapshot.steps} onLinks={setStepLinks} onPendingChange={setFlowBusy}
         tasks={tasks} cases={allCases ?? cases} actorId={scope.userId} editable={edit || review}
         renderNext={links => <StaffWorkflowNextWork entry={snapshot} links={links} files={filesLoading || filesError ? null : files}
-          active={active} disabled={locked || keepsDraft} onOpenStep={key => {
-            if (evidence && !calendarDrawer) setSelectedStep(key);
-            requestAnimationFrame(() => {
-              const row = detailRoot.current?.querySelector<HTMLElement>(`[data-workflow-step="${CSS.escape(key)}"]`);
-              row?.querySelector<HTMLElement>("h4, button")?.focus({ preventScroll: true });
-              row?.scrollIntoView({ block: "center", behavior: "instant" });
-            });
-          }} />}
+          active={active} disabled={locked || keepsDraft} onOpenStep={openEvidenceStage} />}
         locked={locked || keepsDraft} reloadToken={reloadToken + reload} onChanged={onChanged} />}
       {!evidence && <CaseHistory details={details} />}
     </>}

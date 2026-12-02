@@ -1,0 +1,20 @@
+.workflow-stage-help { margin-block: .5rem; }
+.workflow-help-content, .workflow-stage-help-detail { display: grid; gap: .65rem; min-width: 0; overflow-wrap: anywhere; }
+.workflow-help-content { padding: .6rem .1rem .15rem; }
+.workflow-help-content fieldset, .workflow-stage-help-detail fieldset { display: grid; gap: .65rem; min-width: 0; margin: 0; padding: .75rem; border: 1px solid #cbdad3; border-radius: .4rem; }
+.workflow-help-content label, .workflow-stage-help-detail label { display: grid; gap: .25rem; }
+.workflow-help-content :is(textarea, select), .workflow-stage-help-detail :is(textarea, input) { box-sizing: border-box; width: 100%; min-width: 0; }
+.workflow-help-content p, .workflow-stage-help-detail :is(h3,h4,p,dl,dd) { margin: 0; }
+.workflow-help-items { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
+.workflow-help-items a, .workflow-help-items small, .workflow-help-items span { display: grid; gap: .15rem; }
+.workflow-help-items a { border-left: 3px solid #39826d; padding: .45rem .7rem; color: #174e45; background: #f2f7f4; border-radius: .25rem; text-decoration: none; overflow-wrap: anywhere; }
+.workflow-help-items a:hover { text-decoration: underline; }
+.workflow-stage-help-detail { padding: 1rem; }
+.workflow-stage-help-detail dl { display: grid; gap: .3rem .6rem; grid-template-columns: auto 1fr; }
+.workflow-stage-help-detail dd, .workflow-help-items span { white-space: pre-wrap; }
+.workflow-help-case, .workflow-stage-help-detail dt { color: #546961; }
+.workflow-help-state { justify-self: start; background: #e6f0eb; color: #205043; padding: .2rem .55rem; border-radius: .5rem; }
+.workflow-stage-mailbox { border: 1px solid #cbdad3; background: #fff; padding: .6rem; border-radius: .5rem; min-width: 0; overflow-wrap: anywhere; }
+.workflow-stage-mailbox summary { cursor: pointer; color: #214f44; font-weight: 650; }
+.workflow-stage-mailbox > ul, .workflow-stage-mailbox > p { margin: .5rem 0 0; }
+.workflow-stage-mailbox button { width: 100%; text-align: left; }

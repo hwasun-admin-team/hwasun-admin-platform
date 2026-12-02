@@ -53,3 +53,5 @@
   }
 }
 .common-duty-board-status { margin: 8px 0; color: #344f50; }
+
+.workflow-permission-check { visibility: hidden !important; }

@@ -30,6 +30,7 @@ beforeAll(async () => {
   `);
   await db.exec(migration("20261120090112_inventory_order_receipt_guard"));
   await db.exec(migration("20261202061105_staff_purchase_execution"));
+  await db.exec(migration("20261202074455_staff_workflow_expenditure"));
 },30000);
 afterAll(()=>db.close());
 
@@ -157,4 +158,47 @@ it("corrects or cancels only before payment and retains the original orders, his
   await expect(exec(owner,{...replace,caseId:b,expectedRevision:2})).rejects.toThrow("payment_locked");
   await expect(exec(owner,{op:"cancel",caseId:b,expectedRevision:2,note:"취소"})).rejects.toThrow("payment_locked");
   expect((await get(owner,b)).execution).toMatchObject({state:"paid",lines:[{itemId:first.itemId,received:0}]});
+});
+
+it("distinguishes unclassified work, declared expenditure and an active purchase while preserving the actor's decision and evidence provenance", async () => {
+  const id = await createCase(), source = await createCase();
+  const getCase = (actor: string, target: string) =>
+    asActor<{case: {expenditure: boolean | null; purchaseLinked?: boolean}; history: {action: string; note: string; completedDots?: string[]}[]}>(actor,
+      "select public.portal_staff_workflow_get_v1($1,$2,$3) result", [project, actor, target]);
+  const change = (actor: string, command: Command, request = randomUUID()) => asActor<{revision:number}>(actor,
+    "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result", [project, actor, request, JSON.stringify(command)]);
+  const noExpense = {op:"setExpenditure", id, expenditure:false, expectedRevision:1}, request = randomUUID();
+  expect((await getCase(owner,id)).case.expenditure).toBeNull();
+  await expect(change(colleague,noExpense)).rejects.toMatchObject({code:"42501"});
+  expect(await change(owner,noExpense,request)).toEqual(await change(owner,noExpense,request));
+  expect((await getCase(owner,id)).case.expenditure).toBe(false);
+  await expect(change(owner,{...noExpense,expenditure:true})).rejects.toThrow("revision_conflict");
+  const po = await purchase();
+  await exec(owner,{op:"link",caseId:id,requestId:po.sourceId,channel:"offline"});
+  expect((await getCase(owner,id)).case).toMatchObject({expenditure:true,purchaseLinked:true});
+  await expect(change(manager,{...noExpense,expectedRevision:2})).rejects.toThrow("purchase_expenditure");
+  await exec(owner,{op:"cancel",caseId:id,expectedRevision:1,note:"취소"});
+  expect((await getCase(owner,id)).case.expenditure).toBe(false);
+  await change(manager,{...noExpense,expectedRevision:2,expenditure:true});
+  expect((await getCase(owner,id)).history.at(-1)).toMatchObject({action:"setExpenditure",note:"지출 있음"});
+
+  const dot = {key:"proof",title:"증빙 확인",important:false,done:false};
+  const edit = {op:"editTimeline",action:"update",id:source,stepKey,title:steps[0].title,estimatedMinutes:null};
+  await change(owner,{...edit,expectedRevision:1,subtasks:[dot]});
+  await change(owner,{...edit,expectedRevision:2,subtasks:[{...dot,done:true}]});
+  await change(owner,{...edit,expectedRevision:3,title:"새 단계 이름",subtasks:[{...dot,done:true}]});
+  expect((await getCase(owner,source)).history.filter(event=>event.completedDots?.length)).toHaveLength(1);
+  await handoff(owner,{op:"link",caseId:id,stepKey,dutyId:source,childIndex:null,occurrenceOn:null,fileIds:[]});
+  const flow = await asActor<{links:{assigneeName:string; completedByName: string | null}[]}>(owner,
+    "select public.portal_staff_workflow_flow_v1($1,$2,$3) result",[project,owner,id]);
+  expect(flow.links[0].assigneeName).toBeTruthy();
+  expect(flow.links[0].completedByName).toBeNull();
+
+  await db.query("update portal_private.staff_workflow_cases set status='closed',outcome='증빙 완료' where id=$1", [id]);
+  const repeat = await asActor<{id:string}>(owner,"select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
+    [project,owner,randomUUID(),JSON.stringify({op:"create",task:{op:"create",title:"다음 회차",assigneeId:owner,dueOn:null,visibility:"private"},
+      mode:"repeat",sourceCaseId:id,category:"general",year:2026,basisVersion:workflowProcedures.general.version,steps})]);
+  expect((await getCase(owner,repeat.id)).case.expenditure).toBe(true);
+  await change(owner,{op:"setExpenditure",id:repeat.id,expectedRevision:1,expenditure:null});
+  expect((await getCase(owner,repeat.id)).case.expenditure).toBeNull();
 });

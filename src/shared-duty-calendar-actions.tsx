@@ -3,18 +3,23 @@ import { createPortal } from "react-dom";
 import { defaultSharedDutyCalendar, validSharedDutyColor, type SharedDuty, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
 import { remainingKoreanBusinessDays } from "./shared-duty-business-days";
 import { SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
+import { CalendarTimelinePreview, type CalendarTimelineSource } from "./shared-duty-calendar-timeline";
 
 export type CalendarTaskAction = "complete" | "delete" | "settings";
 export type CalendarHistoryItem = { id: string; title: string; completedOn: string; completedAt: string };
 const dialogTitles = { complete: "업무 완료", delete: "이 업무를 삭제하시겠습니까?", settings: "업무 색·표시 설정" } as const;
 const submitLabels = { complete: "완료 저장", delete: "O 삭제", settings: "표시 설정 저장" } as const;
 
-export function placeCalendarPanel(panel: HTMLDivElement, anchor: HTMLButtonElement) {
+export function placeCalendarPanel(panel: HTMLDivElement, anchor: HTMLButtonElement, fitTimeline = false) {
   const trigger = anchor.getBoundingClientRect();
   if (!anchor.isConnected || !anchor.getClientRects().length || trigger.bottom < 0 || trigger.top > window.innerHeight) return false;
   const left = Math.max(8, Math.min(trigger.left, window.innerWidth - panel.offsetWidth - 8));
   const below = trigger.bottom + 6;
-  const top = below + panel.offsetHeight <= window.innerHeight - 8 ? below : Math.max(8, trigger.top - panel.offsetHeight - 6);
+  const roomBelow = window.innerHeight - 8 - below;
+  const roomAbove = trigger.top - 14;
+  const placeBelow = fitTimeline ? roomBelow >= panel.scrollHeight + 2 || roomBelow >= roomAbove : panel.offsetHeight <= roomBelow;
+  if (fitTimeline) panel.style.maxHeight = Math.max(0, Math.min(window.innerHeight * .72, placeBelow ? roomBelow : roomAbove)) + "px";
+  const top = placeBelow ? below : Math.max(8, trigger.top - panel.offsetHeight - 6);
   panel.style.left = left + "px";
   panel.style.top = top + "px";
   return true;
@@ -35,7 +40,7 @@ function calendarDeadline(task: SharedDuty, today: string): string {
   return `${period} (${days === null ? "공휴일 자료 확인 필요" : `${days}일 남음`})`;
 }
 
-export function CalendarTaskContext({ id, task, entryTitle, category, child, anchor, history, today }: {
+export function CalendarTaskContext({ id, task, entryTitle, category, child, anchor, history, today, timeline, onPointerEnter, onPointerLeave, onDismiss }: {
   id: string;
   task: SharedDuty;
   entryTitle: string;
@@ -44,8 +49,15 @@ export function CalendarTaskContext({ id, task, entryTitle, category, child, anc
   anchor: HTMLButtonElement;
   history: readonly CalendarHistoryItem[];
   today: string;
+  timeline?: CalendarTimelineSource;
+  onPointerEnter: () => void;
+  onPointerLeave: () => void;
+  onDismiss: () => void;
 }) {
   const hint = useRef<HTMLDivElement>(null);
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
+  const isTimeline = !!timeline;
   const completed = history.filter(item => item.id !== task.id && item.completedOn <= today)
     .sort((left, right) => Date.parse(right.completedAt) - Date.parse(left.completedAt)).slice(0, 4);
 
@@ -54,23 +66,30 @@ export function CalendarTaskContext({ id, task, entryTitle, category, child, anc
     if (!panel) return;
     const place = () => {
       panel.hidden = false;
-      panel.hidden = !placeCalendarPanel(panel, anchor);
+      panel.hidden = !placeCalendarPanel(panel, anchor, isTimeline);
     };
+    const escape = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") dismiss.current(); };
     place();
+    const observer = new ResizeObserver(place);
+    observer.observe(panel);
+    document.addEventListener("keydown", escape);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => {
+      observer.disconnect();
+      document.removeEventListener("keydown", escape);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [anchor, history, child, task, category, entryTitle, today]);
+  }, [anchor, isTimeline]);
 
-  return createPortal(<div id={id} ref={hint} className="shared-calendar-task-context" role="tooltip">
+  return createPortal(<div id={id} ref={hint} className="shared-calendar-task-context" role="tooltip"
+    data-timeline-preview={isTimeline || undefined} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
     <header className="shared-calendar-context-title">
       <strong>{entryTitle}</strong>
       {task.calendar?.recurring && <span role="img" aria-label="반복 업무">∞</span>}
     </header>
-    <dl>
+    {timeline ? <CalendarTimelinePreview key={task.id} source={timeline} dutyId={task.id} /> : <dl>
       {category && <div><dt>업무 분류</dt><dd>{category}</dd></div>}
       {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
       <div><dt>담당자</dt><dd>{task.assigneeName}</dd></div>
@@ -78,8 +97,8 @@ export function CalendarTaskContext({ id, task, entryTitle, category, child, anc
       {task.visibility === "team" ? <div><dt>표시 우선순위</dt><dd>팀 공유 우선</dd></div> :
         task.calendar && task.calendar.importance !== "normal" &&
         <div><dt>중요도</dt><dd>{task.calendar.importance === "high" ? "높음" : "낮음"}</dd></div>}
-    </dl>
-    {category && <section aria-label="같은 분류의 최근 업무">
+    </dl>}
+    {!timeline && category && <section aria-label="같은 분류의 최근 업무">
       <strong>같은 분류의 최근 업무</strong>
       {completed.length ? <ul>{completed.map(item => {
         const days = Math.floor((Date.parse(today) - Date.parse(item.completedOn)) / 86_400_000);

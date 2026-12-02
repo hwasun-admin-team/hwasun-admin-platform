@@ -59,3 +59,19 @@
 .workflow-flow-reference { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 .workflow-flow-reference span { overflow-wrap: anywhere; font-size: .88rem; color: #3c5f55; }
 .workflow-file-origin { display: block; margin-top: .1rem; color: #47615d; }
+
+.workflow-expenditure, .workflow-expenditure label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.workflow-expenditure { padding: .55rem .75rem; border: 1px solid #c8dad3; border-radius: .45rem; background: #fff; }
+.workflow-expenditure label { font-size: .9rem; font-weight: 650; }
+.workflow-expenditure select { width: auto; min-height: 2rem; }
+.workflow-expenditure small, .workflow-final-evidence small { color: #47615d; }
+.workflow-final-evidence { padding: .65rem; border: 1px solid #c8dad3; border-radius: .45rem; }
+.workflow-final-evidence summary { cursor: pointer; font-weight: 650; }
+.workflow-final-evidence summary small { margin-inline-start: .4rem; font-weight: 500; }
+.workflow-final-evidence ol { margin: .65rem 0; padding-inline-start: 1.45rem; }
+.workflow-final-evidence li { padding: .5rem .15rem; border-block-start: 1px solid #dce6e1; overflow-wrap: anywhere; }
+.workflow-final-evidence li > small { display: block; }
+.workflow-evidence-original, .workflow-evidence-gap { display: grid; gap: .15rem; padding: .35rem 0; }
+.workflow-evidence-gap { grid-template-columns: 1fr auto; align-items: center; color: #73481f; }
+.workflow-evidence-gap span { grid-column: 1; }
+.workflow-evidence-gap button { grid-area: 1 / 2 / 3 / 3; }

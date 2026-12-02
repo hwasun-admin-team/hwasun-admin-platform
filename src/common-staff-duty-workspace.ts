@@ -57,12 +57,14 @@ export class CommonStaffDutyWorkspace {
   private staffRead: "idle" | "loading" | "ready" | "error" = "idle";
   private boardOpen = false;
   private suspended = false;
+  private heldFileControls: HTMLElement[] = [];
   private pending = false;
   private procedurePending = false;
   private procedureReloadToken = 0;
   constructor(private readonly client: SupabaseClient | null) {}
 
   get mounted() { return !!this.host?.isConnected; }
+  get holdingFileChoice() { return this.heldFileControls.length > 0; }
   get hasPendingWork() { return this.pending || this.procedurePending || this.duties.hasPendingWork; }
   view() {
     return `<section id="common-staff-duty-workspace" aria-label="공통업무 통합 업무분장">
@@ -70,10 +72,14 @@ export class CommonStaffDutyWorkspace {
       <div class="common-duty-shared"><p role="status">계정·기관을 확인하고 있습니다.</p></div>
     </section>`;
   }
-  connect(scope: WorkspaceScope) {
+  connect(scope: WorkspaceScope, policyVerified = false) {
     const sameActor = this.scope?.userId === scope.userId && this.scope.projectId === scope.projectId;
     if (sameActor && !this.suspended && this.scope?.canManage === scope.canManage
-      && !!this.scope.canViewTeam === !!scope.canViewTeam && this.scope.pageRole === scope.pageRole) return;
+      && !!this.scope.canViewTeam === !!scope.canViewTeam && this.scope.pageRole === scope.pageRole) {
+      if (policyVerified) this.releaseFileControls();
+      return;
+    }
+    if (this.heldFileControls.length) this.suspend();
     const managementChanged = sameActor && this.scope?.canManage !== scope.canManage;
     if (!sameActor) this.clearPrivate();
     else if (managementChanged) this.clearDraft();
@@ -209,9 +215,10 @@ export class CommonStaffDutyWorkspace {
     panel.replaceChildren();
     const root = createRoot(panel);
     this.root = root;
-    const active = () => this.root === root && panel.isConnected && !this.suspended && this.scope === scope;
+    const current = () => this.root === root && panel.isConnected && !this.suspended && this.scope === scope;
+    const active = () => current() && !this.heldFileControls.length;
     const onPendingChange = (pending: boolean) => {
-      if (!active()) return;
+      if (!current()) return;
       this.pending = pending;
       if (!pending && !this.procedurePending && notice) notice.hidden = true;
     };
@@ -315,7 +322,30 @@ export class CommonStaffDutyWorkspace {
       if (active()) root.render(createElement("p", { role: "alert" }, "업무 목록을 불러오지 못했습니다. 이 페이지를 새로고침해 주세요."));
     });
   }
+  /** A native chooser returns focus before or after change. Hold its File in
+   * the same DOM while authority is checked. A full suspension still discards it. */
+  holdFileChoice() {
+    if (this.heldFileControls.length) return true;
+    if (!this.host?.isConnected || this.suspended) return false;
+    const input = document.querySelector<HTMLInputElement>('input[type="file"][data-workflow-file-choice]');
+    if (!input) return false;
+    if (input.closest('.workflow-case[aria-busy="true"]')) return false;
+    this.heldFileControls = [this.host, ...Array.from(document.querySelectorAll<HTMLElement>("dialog:modal"))].filter(node => !node.inert);
+    for (const node of this.heldFileControls) {
+      node.inert = true;
+      node.classList.add('workflow-permission-check');
+    }
+    return true;
+  }
+  private releaseFileControls() {
+    for (const node of this.heldFileControls) {
+      node.classList.remove('workflow-permission-check');
+      node.inert = false;
+    }
+    this.heldFileControls = [];
+  }
   suspend() {
+    this.releaseFileControls();
     if (!this.scope || this.suspended) return;
     this.suspended = true;
     this.resetShared();
@@ -341,6 +371,7 @@ export class CommonStaffDutyWorkspace {
     this.duties.clearPrivate();
   }
   clearPrivate() {
+    this.releaseFileControls();
     this.resetShared();
     this.clearDraft();
     this.host?.replaceChildren();

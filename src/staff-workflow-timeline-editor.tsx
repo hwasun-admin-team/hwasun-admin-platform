@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import {
   workflowStageSubtaskLimit, workflowStepEstimateLimit, workflowStepTitleLimit,
-  type WorkflowStageSubtask, type WorkflowStep, type WorkflowTimelineChange,
+  type WorkflowRequirement, type WorkflowStageSubtask, type WorkflowStep, type WorkflowTimelineChange,
 } from "./staff-workflow-model";
 import "./staff-workflow-timeline-editor.css";
 import { WorkflowHistoryPicker, type ReusableStage, type WorkflowHistorySources } from "./staff-workflow-history-picker";
@@ -113,6 +113,8 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
   const currentTitle = subtask?.title ?? step?.title ?? "";
   const [title, setTitle] = useState(creating ? "" : currentTitle);
   const [minutes, setMinutes] = useState(step?.estimatedMinutes?.toString() ?? "");
+  const [requirement, setRequirement] = useState<WorkflowRequirement>(step?.requirement ?? "optional");
+  const requirementLocked = step?.status === "not_applicable" || step?.status === "skipped";
   const [important, setImportant] = useState(subtask?.important ?? false);
   const [done, setDone] = useState(subtask?.done ?? false);
   const [evidenceHint, setEvidenceHint] = useState(subtask?.evidenceHint ?? "");
@@ -141,10 +143,10 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
     if (invalid) return;
     switch (intent.kind) {
       case "addStep":
-        onSave({ action: "add", title: title.trim(), estimatedMinutes: estimate, subtasks: stageDots });
+        onSave({ action: "add", title: title.trim(), estimatedMinutes: estimate, subtasks: stageDots, requirement });
         break;
       case "editStep":
-        onSave({ action: "update", title: title.trim(), estimatedMinutes: estimate, subtasks: initialSubtasks });
+        onSave({ action: "update", title: title.trim(), estimatedMinutes: estimate, subtasks: initialSubtasks, requirement });
         break;
       case "removeStep":
         onSave({ action: "remove" });
@@ -211,6 +213,19 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
           <input type="number" min={1} max={workflowStepEstimateLimit} step={1} placeholder="선택 입력"
             value={minutes} onChange={event => setMinutes(event.currentTarget.value)} />
         </label>}
+        {!dot && <div className="workflow-timeline-editor-checks workflow-timeline-editor-wide">
+          <label className="workflow-timeline-editor-check">
+            <input type="checkbox" role="switch" checked={requirement === "required"} disabled={requirementLocked}
+              onChange={event => setRequirement(event.currentTarget.checked ? "required" : step?.requirement === "conditional" ? "conditional" : "optional")} />
+            필수 단계
+          </label>
+          {requirement !== "required" && <label>단계 기준
+            <select value={requirement} disabled={requirementLocked}
+              onChange={event => setRequirement(event.currentTarget.value === "conditional" ? "conditional" : "optional")}>
+              <option value="optional">선택</option><option value="conditional">조건부</option>
+            </select>
+          </label>}
+        </div>}
         {history && (intent.kind === "addStep" || intent.kind === "addDot") && <WorkflowHistoryPicker
           {...history} kind={intent.kind} onApply={usePrior} />}
         {applied && <p role="status" className="workflow-timeline-editor-wide">지난 계획을 반영했습니다.
