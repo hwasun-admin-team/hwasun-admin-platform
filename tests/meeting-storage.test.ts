@@ -13,6 +13,14 @@ describe("meeting protected round archives",()=>{
    expect(meetingKey("2026-12-01",7)).toBe("2026-7");
    expect(()=>meetingArchive("p","2026-7",new Uint8Array(16*1024*1024))).toThrow("15MB");
  });
+ it("restores attachments large enough to exercise the full encoded archive",()=>{
+   const bytes=new Uint8Array(4*1024*1024).fill(169);
+   bytes[bytes.length-1]=37;
+   const text=meetingArchive("synthetic-project","2026-7",bytes);
+   const restored=readMeetingArchive(text,"synthetic-project","2026-7");
+   expect(restored.byteLength).toBe(bytes.byteLength);
+   expect(restored.every((byte,index)=>byte===bytes[index])).toBe(true);
+ });
  it("reloads a round in a new session, revises with optimistic locking and denies changed actors",async()=>{
    let actor="synthetic-operator",stored="",item:any=null;
    const repository:any={

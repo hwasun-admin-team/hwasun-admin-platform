@@ -19,7 +19,8 @@ export function readMeetingArchive(text: string, project: string, key: string) {
   if (text.length > foundationMaxBytes || !text.startsWith(prefix) || !text.endsWith('"\n')) throw Error("회의 보관본 형식을 확인하세요.");
   const payload=text.slice(prefix.length,-2).replaceAll('""','"');
   const v=JSON.parse(payload);
-  if (prefix+payload.replaceAll('"','""')+'"\n' !== text || !Array.isArray(v) || v.length!==3 || v[0]!==project || v[1]!==key || typeof v[2]!=="string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(v[2])) throw Error("현재 기관·회차의 회의 보관본이 아닙니다.");
+  if (prefix+payload.replaceAll('"','""')+'"\n' !== text || !Array.isArray(v) || v.length!==3 || v[0]!==project || v[1]!==key || typeof v[2]!=="string" ||
+    v[2].length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}(?![\s\S])/.test(v[2])) throw Error("현재 기관·회차의 회의 보관본이 아닙니다.");
   return Uint8Array.from(atob(v[2]),c=>c.charCodeAt(0));
 }
 export class MeetingStorage {
