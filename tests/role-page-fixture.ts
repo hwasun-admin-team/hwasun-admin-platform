@@ -52,12 +52,23 @@ export function rolePageFixtureSnapshot({ actorId, projectId, role = "staff", ca
 /** Strict local transport for approved, already authenticated fixture scopes.
  * Callers must first check the current actor's membership in projectId. */
 export async function replyRolePageRead(route: Route, scope: RolePageFixtureOptions): Promise<void> {
+  verifyScopedRead(route, scope, "/rest/v1/rpc/portal_role_page_read_v5");
+  await route.fulfill({ json: rolePageFixtureSnapshot(scope) });
+}
+
+export const stageHelpCountPath = "/rest/v1/rpc/portal_staff_workflow_help_count_v1";
+
+export async function replyEmptyStageHelpCount(route: Route, actorId: string, projectId: string) {
+  verifyScopedRead(route, { actorId, projectId }, stageHelpCountPath);
+  await route.fulfill({ json: 0 });
+}
+
+function verifyScopedRead(route: Route, scope: Pick<RolePageFixtureOptions, "actorId" | "projectId">, path: string) {
   const request = route.request();
-  expect(new URL(request.url()).pathname).toBe("/rest/v1/rpc/portal_role_page_read_v5");
+  expect(new URL(request.url()).pathname).toBe(path);
   expect(request.method()).toBe("POST");
   expect(request.postDataJSON()).toEqual({ p_project_id: scope.projectId, p_expected_actor_id: scope.actorId });
   const token = request.headers().authorization?.replace(/^Bearer /i, "");
   expect(token).toBeTruthy();
   expect(JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub).toBe(scope.actorId);
-  await route.fulfill({ json: rolePageFixtureSnapshot(scope) });
 }

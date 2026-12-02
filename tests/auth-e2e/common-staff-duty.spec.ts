@@ -918,6 +918,7 @@ test("one shared workspace copies a saved board task and its children only on ex
     await board.locator("#dp-save-confirm").click();
     await expect.poll(() => fixture.publishedBoard?.plan.tasks.map(task => task.title)).toContain(title);
     await expect(board.locator("#dp-save")).toBeDisabled();
+    await expect.poll(() => manager.evaluate(key => JSON.parse(localStorage.getItem(key)!).revision, savedDraft.key)).not.toBe("synthetic-before");
     const publishedLocal = await manager.evaluate(key => localStorage.getItem(key), savedDraft.key);
     await staff.reload();
     await staffBoardButton.click();
