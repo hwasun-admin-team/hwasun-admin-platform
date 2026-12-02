@@ -6,6 +6,7 @@ import "./shared-duty-calendar-quick-rail.css";
 export const calendarTemplateDragType = "application/x-hwasun-calendar-template";
 
 type Props = {
+  rail?: "favorites" | "recurring";
   categories: readonly CalendarQuickCategory[];
   pinStorageKey?: string;
   selectedDate: string;
@@ -47,10 +48,12 @@ function readPins(storageKey?: string): string[] | null {
 }
 
 export function CalendarQuickRail({
-  categories, pinStorageKey, selectedDate, busy, query = "", filters, onClearQuery, onChoose, canEdit, onEdit,
+  rail: presentation = "favorites", categories, pinStorageKey, selectedDate, busy, query = "", filters, onClearQuery, onChoose, canEdit, onEdit,
   onCreate, onCreateRecurring, selectedDateTaskIds, canToggleDate, onToggleDate, canToggleRecurring, onToggleRecurring,
   onPlace, onDrag, onDragPoint,
 }: Props) {
+  const recurring = presentation === "recurring";
+  const heading = recurring ? "반복 업무" : "자주 쓰는 업무";
   const [shape, setShape] = useState<"all" | "bar" | "dot">("all");
   const [expanded, setExpanded] = useState(() => !window.matchMedia("(max-width: 720px)").matches);
   const [toolsFor, setToolsFor] = useState<string | null>(null);
@@ -60,6 +63,7 @@ export function CalendarQuickRail({
   const pinFocus = useRef<string | null>(null);
   const results = useRef<HTMLDivElement>(null);
   const toolsPrefix = useId();
+  const bodyId = useId();
   const finger = useRef<{ x: number; y: number; id: string; moved: boolean } | null>(null);
   const skipClick = useRef(false);
   const aliases = useMemo(() => {
@@ -77,21 +81,17 @@ export function CalendarQuickRail({
   const resolvedPins = useMemo(() => resolvePins(pins, aliases), [pins, aliases]);
   const groups = useMemo(() => {
     const terms = workflowSectionKey(query).split(/\s+/u).filter(Boolean);
-    const pinRank = new Map(resolvedPins.map((id, index) => [id, index]));
-    const recurring: CalendarQuickTask[] = [];
+    const pinned = new Set(recurring ? [] : resolvedPins);
     const visiblePins = new Map<string, CalendarQuickTask>();
     const filtered = categories.map(group => {
       const category = workflowSectionKey(group.category);
       const tasks = group.tasks.filter(task => {
-        if (shape !== "all" && task.shape !== shape) return false;
+        if (Boolean(task.recurring) !== recurring) return false;
+        if (!recurring && shape !== "all" && task.shape !== shape) return false;
         const title = workflowSectionKey(task.title);
         const parent = workflowSectionKey(task.parentTitle ?? "");
         if (!terms.every(term => category.includes(term) || title.includes(term) || parent.includes(term))) return false;
-        if (task.recurring) {
-          recurring.push(task);
-          return false;
-        }
-        if (!pinRank.has(task.id)) return true;
+        if (!pinned.has(task.id)) return true;
         visiblePins.set(task.id, task);
         return false;
       });
@@ -99,13 +99,9 @@ export function CalendarQuickRail({
     }).filter(group => group.tasks.length);
     const pinnedTasks = resolvedPins.flatMap(key => visiblePins.get(key) ?? []);
     if (pinnedTasks.length) filtered.unshift({ key: "pins", category: "고정한 업무", tasks: pinnedTasks });
-    if (recurring.length || onCreateRecurring) {
-      recurring.sort((a, b) => (pinRank.get(a.id) ?? resolvedPins.length) - (pinRank.get(b.id) ?? resolvedPins.length));
-      filtered.unshift({ key: "recurring", category: "반복 업무", tasks: recurring });
-    }
     return filtered;
-  }, [categories, resolvedPins, shape, query, onCreateRecurring]);
-  const filtering = !!query.trim() || shape !== "all";
+  }, [categories, resolvedPins, recurring, shape, query]);
+  const filtering = !!query.trim() || !recurring && shape !== "all";
   const count = groups.reduce((total, group) => total + group.tasks.length, 0);
 
   useLayoutEffect(() => {
@@ -185,24 +181,25 @@ export function CalendarQuickRail({
     onDragPoint(event.clientX, event.clientY, false);
   }
 
-  return <aside ref={rail} className="shared-calendar-quick-rail" aria-label="자주 쓰는 업무">
-    <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
-      <summary>자주 쓰는 업무</summary>
+  return <aside ref={rail} className="shared-calendar-quick-rail" data-quick-rail={presentation} aria-label={heading}>
+    <header className="shared-calendar-quick-rail-header">
+      <h3><button type="button" className="shared-calendar-quick-disclosure" aria-expanded={expanded}
+        aria-controls={bodyId} onClick={() => setExpanded(value => !value)}>{heading}</button></h3>
+      {recurring && onCreateRecurring && <button type="button" className="shared-calendar-quick-add-recurring" disabled={busy}
+        aria-label="새 반복 업무 추가" title="새 반복 업무 추가" onClick={event => onCreateRecurring(event.currentTarget)}>
+        <span aria-hidden="true">+</span>
+      </button>}
+    </header>
+    <div id={bodyId} className="shared-calendar-quick-body" hidden={!expanded}>
       {filters}
-      <div className="shared-calendar-quick-filters" role="group" aria-label="자주 쓰는 업무 유형">
+      {!recurring && <div className="shared-calendar-quick-filters" role="group" aria-label="자주 쓰는 업무 유형">
         {(["all", "bar", "dot"] as const).map((value, i) => <button type="button" key={value}
           aria-pressed={value === shape} onClick={() => setShape(value)}>{["전체", "띠", "점"][i]}</button>)}
-      </div>
+      </div>}
       <span className="visually-hidden" role="status">{filtering ? `검색 결과 ${count}개` : ""}</span>
       <div className="shared-calendar-quick-groups" ref={results}>
         {groups.map(group => <section key={group.key} data-calendar-pinned={group.key === "pins" || undefined}>
-          <header className="shared-calendar-quick-group-heading">
-            <h4>{group.category}</h4>
-            {group.key === "recurring" && onCreateRecurring && <button type="button" disabled={busy}
-              aria-label="새 반복 업무 추가" title="새 반복 업무 추가" onClick={event => onCreateRecurring(event.currentTarget)}>
-              <span aria-hidden="true">+</span>
-            </button>}
-          </header>
+          <h4>{group.category}</h4>
           <ul>{group.tasks.map(task => {
             const existing = task.kind === "existing";
             const placeable = task.canPlace ?? !existing;
@@ -210,19 +207,22 @@ export function CalendarQuickRail({
             const toggleDate = !!onToggleDate && (canToggleDate?.(task) ?? placeable);
             const toggleRecurring = !!onToggleRecurring && !!canToggleRecurring?.(task);
             const onSelectedDate = !!selectedDateTaskIds?.has(task.id);
-            const canPin = task.childIndex === undefined;
+            const canPin = !recurring && task.childIndex === undefined;
             const pinned = resolvedPins.includes(task.id);
             const hasTools = canPin || placeable || editable || toggleDate || toggleRecurring;
             const toolsOpen = toolsFor === task.id;
             const toolsId = toolsPrefix + "-" + encodeURIComponent(task.id);
             const context = [task.category, task.parentTitle].filter(Boolean).join(" · ");
             const name = task.title + " · " + context;
+            const titleOpensTools = !recurring && hasTools;
             const descriptionId = toolsId + "-description";
             return <li key={task.id} className="shared-calendar-quick-row" data-single-action={!hasTools || undefined}
               data-role-assigned={task.assigned || undefined}>
-              <button type="button" className="shared-calendar-quick-item" draggable={placeable && !busy} disabled={busy}
+              <button type="button" className="shared-calendar-quick-item" draggable={placeable && !busy}
+                disabled={busy || !recurring && !hasTools}
                 data-calendar-quick-task={task.id} data-shape={task.shape}
-                aria-label={name + " · " + (existing ? "업무 열기" : selectedDate + "에 새 업무 등록")}
+                aria-label={recurring ? name + " · " + (existing ? "업무 열기" : selectedDate + "에 새 업무 등록") : name}
+                aria-expanded={titleOpensTools ? toolsOpen : undefined} aria-controls={titleOpensTools ? toolsId : undefined}
                 aria-describedby={descriptionId} title={task.title}
                 aria-keyshortcuts={editable ? "F2" : undefined}
                 onPointerDownCapture={() => { skipClick.current = false; }}
@@ -235,8 +235,8 @@ export function CalendarQuickRail({
                 }}
                 onClick={event => {
                   if (!skipClick.current) {
-                    if (editable && event.detail) setToolsFor(task.id);
-                    else onChoose(task, event.currentTarget);
+                    if (titleOpensTools || editable && event.detail) setToolsFor(task.id);
+                    else if (recurring) onChoose(task, event.currentTarget);
                   }
                   skipClick.current = false;
                 }}
@@ -247,7 +247,7 @@ export function CalendarQuickRail({
                   {task.shape === "dot" ? "점 일정" : "띠 일정"}{task.assigned ? " · 직급 배정 업무" : ""}
                 </span>
                 <span className="shared-calendar-quick-title">{task.title}</span>
-                {(group.key === "pins" || group.key === "recurring" || task.parentTitle) &&
+                {(group.key === "pins" || task.parentTitle) &&
                   <span className="shared-calendar-quick-context">{context}</span>}
                 {task.workType && <span className="shared-calendar-quick-meta" data-quick-work-type={task.workType}>
                   {task.workType === "primary" ? "주업무" : "부업무"}
@@ -266,7 +266,7 @@ export function CalendarQuickRail({
                 {editable && <button type="button" disabled={busy} onClick={event => onEdit(task, event.currentTarget)}>
                   정보 수정
                 </button>}
-                {existing && editable && <button type="button" disabled={busy} onClick={event => onChoose(task, event.currentTarget)}>
+                {recurring && existing && editable && <button type="button" disabled={busy} onClick={event => onChoose(task, event.currentTarget)}>
                   업무 상세
                 </button>}
                 {toggleRecurring && <button type="button" disabled={busy} aria-pressed={!!task.recurring} onClick={() => onToggleRecurring(task)}>
@@ -303,12 +303,12 @@ export function CalendarQuickRail({
           })}</ul>
         </section>)}
         {!count && <div className="shared-calendar-quick-empty">
-          <p>{filtering ? "조건에 맞는 업무가 없습니다." : "빠른 등록에 표시할 업무가 없습니다."}</p>
+          <p>{filtering ? "조건에 맞는 업무가 없습니다." : recurring ? "지정한 반복 업무가 없습니다." : "표시할 업무가 없습니다."}</p>
           {filtering && <button type="button" onClick={() => { setShape("all"); onClearQuery?.(); }}>검색 조건 초기화</button>}
-          {onCreate && <button type="button" disabled={busy} onClick={event => onCreate(event.currentTarget)}
+          {!recurring && onCreate && <button type="button" disabled={busy} onClick={event => onCreate(event.currentTarget)}
             aria-label={selectedDate + "에 새 업무 등록"}>새 업무 등록</button>}
         </div>}
       </div>
-    </details>
+    </div>
   </aside>;
 }
