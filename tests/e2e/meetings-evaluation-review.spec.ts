@@ -12,18 +12,19 @@ test("meeting agenda, A4 pair and one-package scan archive roundtrip", async ({
   await expect(
     page.getByRole("heading", { name: "주간회의", exact: true }),
   ).toBeVisible();
-  await page.locator("[data-mw-field=round]").fill("44");
+  await page.locator("[data-mw-field=round]").selectOption("44");
   await page.locator("[data-mw-field=date]").fill("2026-11-09");
+  await page.locator(".mw-people-settings > summary").click();
   await page.getByText("기존 명단 붙여넣기",{exact:true}).click();
   await page
     .locator("[data-mw-field=participants]")
     .fill("SYNTHETIC A\t직원\nSYNTHETIC B\t직원");
   await page.locator("#mw-add").click();
-  await page.locator("[data-key=author]").fill("SYNTHETIC A");
+  await expect(page.locator("[data-key=author]")).toHaveCount(0);
   await page.locator("[data-key=title]").fill("SYNTHETIC AGENDA");
   await page.locator("[data-key=content]").fill("SYNTHETIC MEETING CONTENT");
   await page.locator("#mw-add").click();
-  await page.locator("[data-key=author]").last().fill("SYNTHETIC B");
+
   await page.locator("[data-key=title]").last().fill("SECOND AGENDA");
   await page.locator("[data-key=content]").last().fill("SECOND CONTENT");
   await page.evaluate(() => {
@@ -97,6 +98,8 @@ test("meeting agenda, A4 pair and one-package scan archive roundtrip", async ({
   await page.locator("#mw-next").click();
   await expect(page.locator("[data-mw-field=round]")).toHaveValue("45");
   await expect(page.locator("[data-mw-field=date]")).toHaveValue("2026-11-16");
+  await expect(page.locator("[data-mw-field=participants]")).toHaveValue("SYNTHETIC A\t직원\nSYNTHETIC B\t직원");
+  await expect(page.locator(".mw-people-settings")).not.toHaveAttribute("open");
   await page.locator("#mw-import").setInputFiles(path!);
   await expect(page.locator("[data-mw-field=round]")).toHaveValue("44");
   await expect(page.locator(".mw-attachment")).toHaveCount(2);
