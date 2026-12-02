@@ -85,6 +85,20 @@ test("uncertain commit retries the same receipt across a fresh client without an
   retryClient.dispose();
 });
 
+test("new item identity can be independent of an immutable upload request", async () => {
+  const api = fixture(), repo = new SupabaseFoundationRepository(api.client);
+  const itemId = "a4000000-0000-4000-8000-000000000001";
+  const saved = await repo.uploadNew(scope, file(), metadata, operation, itemId);
+  expect(saved).toMatchObject({ id: itemId, revision: 1, currentVersionId: operation });
+  expect(api.rpc).toHaveBeenCalledWith("portal_foundation_command", expect.objectContaining({
+    p_request_id: operation,
+    p_command: expect.objectContaining({ type: "prepare", itemId, expectedRevision: 0 }),
+  }));
+  expect(api.objects.has(`${project}/${actor}/${itemId}/${operation}`)).toBe(true);
+  expect((await repo.download(scope, itemId)).bytes).toEqual(bytes);
+  repo.dispose();
+});
+
 test("post-download authorization recheck rejects bytes after permission revocation", async () => {
   const api = fixture(), repo = new SupabaseFoundationRepository(api.client);
   const saved = await repo.uploadNew(scope, file(), metadata, operation); api.revokeOnDownload();
