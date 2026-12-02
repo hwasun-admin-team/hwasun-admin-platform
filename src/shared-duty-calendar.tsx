@@ -15,6 +15,7 @@ import { CalendarOverflowPopover } from "./shared-duty-calendar-overflow";
 import { CalendarMemoDialog, CalendarMemoMarker, useCalendarMemos, type CalendarMemoScope } from "./shared-duty-calendar-memos";
 import { CalendarQuickRail, calendarTemplateDragType } from "./shared-duty-calendar-quick-rail";
 import type { CalendarQuickCategory, CalendarQuickTask } from "./shared-duty-calendar-suggestions";
+import { boardQuickId } from "./shared-duty-board-defaults";
 import "./shared-duty-calendar.css";
 
 export type { CalendarQuickTask } from "./shared-duty-calendar-suggestions";
@@ -30,7 +31,7 @@ type Props = {
   actionError?: string;
   categoryByDuty?: ReadonlyMap<string, string>;
   categoryFilter?: string;
-  rightSidebar?: ReactNode;
+  filterTask?: (task: SharedDuty, childIndex?: number) => boolean;
   quickFilters?: ReactNode;
   pinStorageKey?: string;
   selectionStorageKey?: string;
@@ -45,6 +46,7 @@ type Props = {
   workflowDutyIds?: { has(id: string): boolean };
   onOpenWorkflow?: (id: string, mode: WorkflowIntent, childIndex?: number, opener?: HTMLButtonElement) => void;
   quickCategories?: readonly CalendarQuickCategory[];
+  recurringQuickCategories?: readonly CalendarQuickCategory[];
   canEditQuick?: (task: CalendarQuickTask) => boolean;
   onEditQuick?: (task: CalendarQuickTask, opener: HTMLElement) => void;
   canToggleQuickDate?: (task: CalendarQuickTask) => boolean;
@@ -233,8 +235,8 @@ function DutyAgendaRow({ entry, category, triggerProps, menuProps, canEdit, onEd
 }
 
 export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
-  categoryByDuty, categoryFilter, rightSidebar, quickFilters, pinStorageKey, selectionStorageKey, memoScope, canEditTask, canDeleteTask,
-  onEditCalendar, onDeleteTask, workflowDutyIds, onOpenWorkflow, onRegisterDate, quickCategories, canEditQuick, onEditQuick,
+  categoryByDuty, categoryFilter, filterTask, quickFilters, pinStorageKey, selectionStorageKey, memoScope, canEditTask, canDeleteTask,
+  onEditCalendar, onDeleteTask, workflowDutyIds, onOpenWorkflow, onRegisterDate, quickCategories, recurringQuickCategories, canEditQuick, onEditQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
   onOpenTask, onPlaceExisting, canEditDetails, onEditDetails }: Props) {
   const [mode, setMode] = useState<Mode>("month");
@@ -264,12 +266,13 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const days = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef(false);
   const hintLeave = useRef<number | undefined>(undefined);
-  const quickById = useMemo(() => new Map(quickCategories?.flatMap(group => group.tasks)
-    .map(task => [task.id, task])), [quickCategories]);
+  const quickById = useMemo(() => new Map([...(quickCategories ?? []), ...(recurringQuickCategories ?? [])]
+    .flatMap(group => group.tasks.map(task => [task.id, task] as const))), [quickCategories, recurringQuickCategories]);
   const sectionFilter = workflowSectionKey(categoryFilter ?? "");
   const scopedEntries = useMemo(() => tasks.flatMap(task => calendarEntries(task, true))
-    .filter(entry => !sectionFilter || workflowSectionKey(entryCategory(entry, categoryByDuty) || "미지정") === sectionFilter),
-  [tasks, categoryByDuty, sectionFilter]);
+    .filter(entry => filterTask ? filterTask(entry.task, entry.childIndex)
+      : !sectionFilter || workflowSectionKey(entryCategory(entry, categoryByDuty) || "미지정") === sectionFilter),
+  [tasks, categoryByDuty, sectionFilter, filterTask]);
   const { start, end } = range(date, mode);
   const scheduled = useMemo(() => scopedEntries.flatMap(entry => {
     // A child inheriting the parent's schedule already represents that period on the grid.
@@ -339,8 +342,33 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const completedCount = activeTasks.filter(item => item.done).length;
   const identity = (id: string, childIndex?: number) => id + ":" + (childIndex ?? "");
   const activeIdentities = new Set(activeTasks.map(({ entry }) => identity(entry.task.id, entry.childIndex)));
-  const selectedDateTaskIds = new Set([...quickById.values()].flatMap(task =>
-    task.parentId && activeIdentities.has(identity(task.parentId, task.childIndex)) ? [task.id] : []));
+  function selectedBoardSources(entries: readonly CalendarEntry[]) {
+    const bySource = new Map<string, CalendarEntry | null>();
+    for (const entry of entries) {
+      const { task, childIndex } = entry;
+      const source = task.boardSource;
+      if (!source || task.assigneeId !== actorId || entry.done) continue;
+      const itemId = childIndex === undefined ? source.itemId : source.childItemIds?.[childIndex];
+      if (itemId === undefined || childIndex !== undefined && itemId === null) continue;
+      const key = boardQuickId({ taskId: source.taskId, itemId });
+      bySource.set(key, bySource.has(key) ? null : entry);
+    }
+    return bySource;
+  }
+  const activeBoardSources = selectedBoardSources(activeTasks.map(({ entry }) => entry));
+  const removedBoardSources = selectedBoardSources(scopedEntries.filter(({ task, childIndex }) =>
+    task.datePresence?.some(change => change.date === date && !change.visible && change.childIndex === (childIndex ?? null))));
+  function dateTarget(task: CalendarQuickTask): CalendarQuickTask {
+    if (task.parentId && activeIdentities.has(identity(task.parentId, task.childIndex))) return task;
+    const entry = task.id === task.boardKey ? activeBoardSources.has(task.id)
+      ? activeBoardSources.get(task.id) : removedBoardSources.get(task.id) : undefined;
+    return entry ? { ...task, kind: "existing", parentId: entry.task.id, childIndex: entry.childIndex,
+      canPlace: !!canEditTask?.(entry.task, entry.childIndex) } : task;
+  }
+  const selectedDateTaskIds = new Set([...quickById.values()].flatMap(task => {
+    const target = dateTarget(task);
+    return target.parentId && activeIdentities.has(identity(target.parentId, target.childIndex)) ? [task.id] : [];
+  }));
   const progressLabel = `진행 ${activeTasks.length - completedCount}건 · 완료 ${completedCount}건`;
   const endFormat = start.slice(0, 4) === end.slice(0, 4) ? shortDate : datedYear;
   const period = mode === "month" ? monthFormat.format(new Date(date))
@@ -421,9 +449,21 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     startDrag(null);
   }
 
+  function dropDateAtPoint(x: number, y: number) {
+    const hit = document.elementFromPoint(x, y);
+    const grid = days.current;
+    if (!hit || !grid?.contains(hit)) return undefined;
+    const cell = hit.closest<HTMLElement>("[data-calendar-cell]");
+    if (cell) return cell.dataset.calendarCell;
+    // The schedule bars share a separate layer over the date cells.
+    return Array.from(grid.querySelectorAll<HTMLElement>("[data-calendar-cell]")).find(element => {
+      const rect = element.getBoundingClientRect();
+      return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+    })?.dataset.calendarCell;
+  }
+
   function dragAtPoint(x: number, y: number, drop: boolean) {
-    const target = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-calendar-cell]");
-    const value = target && days.current?.contains(target) ? target.dataset.calendarCell : undefined;
+    const value = dropDateAtPoint(x, y);
     if (drop) dropOnDate(value, dragSource.current?.id ?? null);
     else setDropDate(value ?? null);
   }
@@ -651,8 +691,22 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     setMode(value);
   }
 
-  const showRight = rightSidebar != null && rightSidebar !== false || !!onOpenTask;
+  const showRight = recurringQuickCategories !== undefined || !!onOpenTask;
   const showRail = quickCategories !== undefined && (!!onRegisterDate || !!onOpenTask);
+  const railActions = {
+    selectedDate: date, busy, query: search, onClearQuery: () => { setSearch(""); searchInput.current?.focus(); },
+    canEdit: canEditQuick, onEdit: onEditQuick, selectedDateTaskIds,
+    canToggleDate: canToggleQuickDate ? (task: CalendarQuickTask) => canToggleQuickDate(dateTarget(task)) : undefined,
+    onToggleDate: onToggleQuickDate
+      ? (task: CalendarQuickTask) => onToggleQuickDate(dateTarget(task), date, selectedDateTaskIds.has(task.id)) : undefined,
+    canToggleRecurring: canToggleQuickRecurring, onToggleRecurring: onToggleQuickRecurring,
+    onChoose: (task: CalendarQuickTask, opener: HTMLButtonElement) => {
+      if (task.kind === "existing" && task.parentId) onOpenTask?.(task.parentId, task.childIndex, opener);
+      else register(date, task.shape, task.id, opener);
+    },
+    onPlace: onPlaceExisting ? (task: CalendarQuickTask, opener: HTMLButtonElement) => placeExisting(task, date, opener) : undefined,
+    onDrag: startDrag, onDragPoint: dragAtPoint,
+  };
   const showPicker = memo.enabled || !!onRegisterDate || !!onOpenTask;
   return <section className="shared-duty-calendar" aria-label="업무 캘린더" aria-busy={busy}
     data-has-rail={showRail || undefined} data-has-right-rail={showRight || undefined} data-dragging={dragging || undefined}>
@@ -674,26 +728,29 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       <div className="shared-duty-calendar-weekdays" aria-hidden="true">
         {weekdays.map(day => <span key={day}>{day}</span>)}
       </div>
-      <div className="shared-duty-calendar-days" ref={days} role="group" aria-label="날짜 선택">
+      <div className="shared-duty-calendar-days" ref={days} role="group" aria-label="날짜 선택"
+        onDragOver={event => {
+          const task = draggedTask(dragSource.current?.id ?? null);
+          if (busy || !task || (task.kind === "existing" ? !onPlaceExisting || task.canPlace === false : !onRegisterDate)) return;
+          const value = dropDateAtPoint(event.clientX, event.clientY);
+          if (!value) { setDropDate(null); return; }
+          event.preventDefault();
+          event.dataTransfer.dropEffect = task.kind === "existing" ? "move" : "copy";
+          setDropDate(value);
+        }}
+        onDragLeave={event => {
+          if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropDate(null);
+        }}
+        onDrop={event => {
+          if (!dragSource.current) return;
+          event.preventDefault();
+          dropOnDate(dropDateAtPoint(event.clientX, event.clientY), event.dataTransfer.getData(calendarTemplateDragType));
+        }}>
         {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from}>
           <div className="shared-duty-calendar-week-cells">
             {week.dates.map(({ value, count, hidden, headerDots, shared }) => <div key={value} className="shared-duty-calendar-cell"
               data-calendar-cell={value} data-has-tasks={count > 0 || undefined} data-drop-target={value === dropDate || undefined}
-              onDragOver={event => {
-                const task = draggedTask(dragSource.current?.id ?? null);
-                if (busy || !task || (task.kind === "existing" ? !onPlaceExisting || task.canPlace === false : !onRegisterDate)) return;
-                event.preventDefault();
-                event.dataTransfer.dropEffect = task.kind === "existing" ? "move" : "copy";
-                setDropDate(value);
-              }} onDragLeave={event => {
-                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
-                  setDropDate(current => current === value ? null : current);
-                }
-              }} onDrop={event => {
-                if (!dragSource.current) return;
-                event.preventDefault();
-                dropOnDate(value, event.dataTransfer.getData(calendarTemplateDragType));
-              }} onClick={event => {
+              onClick={event => {
                 if (event.target === event.currentTarget) selectDate(value);
               }}>
               <div className="shared-duty-calendar-date-head" ref={pickerDate === value ? pickerHost : undefined}
@@ -825,22 +882,11 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       </ul> : <p className="shared-duty-empty">{sectionFilter ? "선택한 분류에는 이날 예정된 업무가 없습니다." : "이 날짜에 예정된 업무가 없습니다."}</p>}
     </section>
     </div>
-    {showRail && <CalendarQuickRail key={pinStorageKey ?? ""} pinStorageKey={pinStorageKey} categories={quickCategories} selectedDate={date} busy={busy}
-      query={search} filters={quickFilters} onClearQuery={() => { setSearch(""); searchInput.current?.focus(); }}
+    {showRail && <CalendarQuickRail key={pinStorageKey ?? ""} pinStorageKey={pinStorageKey} categories={quickCategories}
+      {...railActions} filters={quickFilters}
       onCreate={onRegisterDate ? opener => register(date, undefined, undefined, opener) : undefined}
-      onCreateRecurring={onCreateRecurring}
-      canEdit={canEditQuick} onEdit={onEditQuick} selectedDateTaskIds={selectedDateTaskIds}
-      canToggleDate={canToggleQuickDate}
-      onToggleDate={onToggleQuickDate ? task => onToggleQuickDate(task, date, selectedDateTaskIds.has(task.id)) : undefined}
-      canToggleRecurring={canToggleQuickRecurring} onToggleRecurring={onToggleQuickRecurring}
-      onChoose={(task, opener) => {
-        if (task.kind === "existing" && task.parentId) onOpenTask?.(task.parentId, task.childIndex, opener);
-        else register(date, task.shape, task.id, opener);
-      }}
-      onPlace={onPlaceExisting ? (task, opener) => placeExisting(task, date, opener) : undefined}
-      onDrag={startDrag} onDragPoint={dragAtPoint} />}
+    />}
     {showRight && <div className="shared-duty-calendar-right">
-      {rightSidebar}
       {onOpenTask && <section className="shared-calendar-task-search" aria-label="캘린더 업무 검색">
         <label>업무 검색<input ref={searchInput} type="search" value={search} placeholder="업무명·분류 검색"
           onChange={event => setSearch(event.currentTarget.value)} /></label>
@@ -871,6 +917,8 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
           </ul>}
         </>}
       </section>}
+      {recurringQuickCategories && <CalendarQuickRail rail="recurring" categories={recurringQuickCategories}
+        {...railActions} onCreateRecurring={onCreateRecurring} />}
     </div>}
     </div>
     {memoEdit && memo.scope === memoEdit.scope && <CalendarMemoDialog

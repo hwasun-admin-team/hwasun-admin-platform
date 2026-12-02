@@ -386,6 +386,26 @@
   line-height: 1.45;
 }
 
+.shared-duty-form .shared-duty-personal-category-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 8px 12px;
+}
+
+.shared-duty-form .shared-duty-personal-category-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.shared-duty-form .shared-duty-personal-category-options input {
+  width: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: #226758;
+}
+
 .shared-duty-calendar .shared-calendar-open-board {
   min-inline-size: 0;
   padding-inline: 7px;

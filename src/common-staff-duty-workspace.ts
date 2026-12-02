@@ -301,7 +301,7 @@ export class CommonStaffDutyWorkspace {
         root.render(createElement(Fragment, null, createElement(SharedStaffDuty, {
           client, scope, canManage: scope.canManage, canViewTeam: scope.canViewTeam,
           templates: savedBoard ? boardTemplates(savedBoard, defaults?.boardRoleId) : undefined,
-          boardSections: savedBoard?.domains.map(domain => domain.title), boardOpen: this.boardOpen,
+          boardOpen: this.boardOpen,
           boardDomains: savedBoard?.domains, defaults, defaultsUnavailable, onSaveDefault: saveDefault, onRefreshDefaults: readDefaults,
           onBoardChange: (open: boolean) => { if (active()) this.changeBoard(open); },
           active, onPendingChange, procedureReloadToken: this.procedureReloadToken,
