@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "./staff-workflow-flow";
+import { parseStaffWorkflowFile } from "./staff-workflow-files-api";
 import { opsDate, opsUUID } from "./operations-model";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
@@ -20,8 +22,19 @@ const errors: Record<string, string> = {
   staff_workflow_baseline_required: "현재 절차의 필수 단계가 빠졌습니다. 진행 순서를 다시 확인해 주세요.",
   staff_workflow_procedure_unavailable: "업무분장표 절차가 변경되었거나 더 이상 사용할 수 없습니다. 최신 절차를 선택해 주세요.",
   staff_workflow_procedure_conflict: "다른 창에서 절차를 저장했습니다. 최신 절차를 불러온 뒤 다시 편집해 주세요.",
+  staff_workflow_dot_has_evidence: "제출 자료가 있는 점 업무입니다. 자료와 실행 기록을 보존하려면 이름을 수정해 주세요.",
   staff_workflow_timeline_protected: "필수 단계, 마지막 단계 또는 진행 기록이나 자료가 연결된 단계는 제거할 수 없습니다.",
   staff_workflow_approved_step_locked: "이번 회차의 생략이 승인된 필수 단계는 편집할 수 없습니다.",
+  staff_workflow_dot_already_linked: "이 날짜의 DOT가 같은 업무의 다른 단계에 연결되어 있습니다. 기존 연결을 확인해 주세요.",
+  staff_workflow_link_cycle: "자기 자신이나 이미 연결된 상위 업무를 하위 DOT로 선택할 수 없습니다.",
+  staff_workflow_link_missing: "연결이 이미 변경되었습니다. 최신 연결 목록을 확인해 주세요.",
+  staff_duty_revision_conflict: "다른 창에서 원본 업무가 변경되었습니다. 최신 DOT 기록을 불러온 뒤 다시 연결해 주세요.",
+  staff_workflow_invalid_step: "현재 회차에서 진행할 수 있는 단계를 선택해 주세요.",
+  staff_workflow_invalid_dot: "연결할 하위 업무가 변경되었습니다. 현재 목록에서 다시 선택해 주세요.",
+  staff_workflow_invalid_files: "자료가 변경되었거나 공유할 권한이 없습니다. 원본 자료를 다시 선택해 주세요.",
+  staff_workflow_invalid_recipient: "현재 기관에서 인계를 받을 수 있는 다른 담당자를 선택해 주세요.",
+  staff_workflow_handoff_pending: "이 담당자에게 이미 인계를 보냈습니다. 최신 접수 상태를 확인해 주세요.",
+  staff_workflow_handoff_answered: "이 인계는 이미 처리되었습니다. 최신 접수 상태를 확인해 주세요.",
   staff_workflow_invalid_steps: "단계 제목, 예상 시간과 하위업무를 다시 확인해 주세요.",
 };
 
@@ -83,6 +96,32 @@ function history(input: unknown): WorkflowDetails["history"][number] {
   };
 }
 
+function flowLink(input: unknown): WorkflowFlowLink {
+  const v = record(input);
+  const sourceCaseId = nullableUuid(v.sourceCaseId);
+  const files = array(v.files).map(file => sourceCaseId === null ? malformed() : parseStaffWorkflowFile(file, sourceCaseId));
+  return {
+    id: uuid(v.id), caseId: uuid(v.caseId), caseTitle: string(v.caseTitle), stepKey: string(v.stepKey), stepTitle: string(v.stepTitle),
+    dutyId: uuid(v.dutyId), ...(v.sourceRevision === undefined ? {} : { sourceRevision: integer(v.sourceRevision, 1, Number.MAX_SAFE_INTEGER) }),
+    childIndex: v.childIndex === null ? null : integer(v.childIndex, 0, 99),
+    occurrenceOn: date(v.occurrenceOn), title: string(v.title), completedAt: v.completedAt === null ? null : timestamp(v.completedAt),
+    linkedAt: timestamp(v.linkedAt), hasWorkflow: bool(v.hasWorkflow), canShareFiles: bool(v.canShareFiles), sourceCaseId, files,
+  };
+}
+
+function handoff(input: unknown): WorkflowHandoff {
+  const v = record(input);
+  const caseId = uuid(v.caseId);
+  if (v.state !== "sent" && v.state !== "accepted" && v.state !== "returned") return malformed();
+  return {
+    id: uuid(v.id), caseId, caseTitle: string(v.caseTitle), stepKey: string(v.stepKey), stepTitle: string(v.stepTitle),
+    senderId: uuid(v.senderId), senderName: string(v.senderName), recipientId: uuid(v.recipientId), recipientName: string(v.recipientName),
+    note: string(v.note), state: v.state, sentAt: timestamp(v.sentAt),
+    respondedAt: v.respondedAt === null ? null : timestamp(v.respondedAt), responseNote: string(v.responseNote),
+    files: array(v.files).map(file => parseStaffWorkflowFile(file, uuid(record(file).caseId))),
+  };
+}
+
 export function reserveStaffWorkflowRequest(scope: SharedDutyScope, command: WorkflowCommand) {
   return reserveScopedDutyRequest(scope, "hwasun.staff-workflow-request.v1.", command);
 }
@@ -93,8 +132,15 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
   };
   async function call(rpc: string, args: Record<string, unknown> = {}) {
     check();
-    const { data, error } = await client.rpc(rpc, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
+    let response;
+    try {
+      response = await client.rpc(rpc, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
+    } catch {
+      check();
+      return malformed();
+    }
     check();
+    const { data, error } = response;
     if (error) {
       if (error.code === "42501" || error.code === "28000" || error.code === "PGRST301") {
         throw new SharedDutyError("access", "현재 권한으로 이 업무 보관함을 이용할 수 없습니다.");
@@ -122,6 +168,33 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
         history: array(result.history).map(history), canEdit: bool(result.canEdit), canManage: bool(result.canManage),
         workCompletedAt: result.workCompletedAt === null ? null : timestamp(result.workCompletedAt),
       };
+    },
+    async flow(caseId: string | null, dutyId?: string): Promise<WorkflowFlow> {
+      if ((caseId !== null && !opsUUID(caseId)) || (dutyId !== undefined && (caseId !== null || !opsUUID(dutyId)))) return malformed();
+      const result = await call("portal_staff_workflow_flow_v1", {
+        p_case_id: caseId, ...(dutyId === undefined ? {} : { p_duty_id: dutyId }),
+      });
+      const links = array(result.links).map(flowLink);
+      const handoffs = array(result.handoffs).map(handoff);
+      if (links.some(link => caseId !== null ? link.caseId !== caseId : link.dutyId !== dutyId) ||
+          handoffs.some(item => caseId !== null ? item.caseId !== caseId : item.recipientId !== scope.userId)) return malformed();
+      return {
+        links, handoffs,
+        recipients: array(result.recipients).map(input => {
+          const recipient = record(input);
+          return { id: uuid(recipient.id), name: string(recipient.name), team: recipient.team === null ? null : string(recipient.team) };
+        }),
+      };
+    },
+    async flowCommand(command: WorkflowFlowCommand) {
+      check();
+      const request = await reserveScopedDutyRequest(scope, "hwasun.staff-workflow-flow.v1.", command);
+      const result = await call("portal_staff_workflow_flow_command_v1", { p_request_id: request.id, p_command: command });
+      const id = uuid(result.id);
+      if ((command.op === "unlink" && command.linkId !== id) ||
+          ((command.op === "return" || command.op === "accept") && command.handoffId !== id)) return malformed();
+      request.release();
+      return { id };
     },
     async command(command: WorkflowCommand, requestId: string) {
       const result = await call("portal_staff_workflow_command_v1", { p_request_id: requestId, p_command: command });

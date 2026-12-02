@@ -26,11 +26,14 @@ import { dutyPersonalCategoryStorageKey, useDutyPersonalCategories } from "./sha
 import { SharedDutyCategoryReview } from "./shared-duty-category-review";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
+import { createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
+import { StaffWorkflowDotLink, StaffWorkflowInbox } from "./staff-workflow-flow-panel";
+import { DutyBoardAssociation } from "./staff-duty-board-association";
 import { StaffWorkflowSetupDialog } from "./staff-workflow-setup-dialog";
 import { StaffWorkflowComposer } from "./staff-workflow-composer";
 import { createStaffWorkflowProceduresApi } from "./staff-workflow-procedures-api";
 import {
-  startFromWorkflowProcedure, workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey,
+  startFromWorkflowProcedure, stepsFromWorkflowCase, workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey,
   validWorkflowStepPlan, workflowStepLimit, type WorkflowAttach, type WorkflowCaseSummary, type WorkflowCreate,
   type WorkflowProcedureTemplate, type WorkflowStart,
 } from "./staff-workflow-model";
@@ -62,7 +65,7 @@ type Submission = { command: SharedDutyCommand | WorkflowCreate | WorkflowAttach
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>;
 type WorkType = SharedDutyStructure["workType"];
 type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
-type CalendarDrawer = { taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule"; initialDate?: string };
+type CalendarDrawer = { taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule"; initialDate?: string; occurrenceOn?: string };
 type CalendarShape = "bar" | "dot";
 type DutyDisplay = "calendar" | "list" | "archive" | "category";
 type CategoryHistoryEntry = { id: string; title: string; completedOn: string; completedAt: string };
@@ -282,6 +285,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const { userId, projectId } = scope;
   const api = useMemo(() => createSharedDutyApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const workflowApi = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
+  const workflowFileApi = useMemo(() => createStaffWorkflowFilesApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const proceduresApi = useMemo(() => createStaffWorkflowProceduresApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const view = canManage ? "institution" : "mine";
   const today = useSeoulDay();
@@ -399,6 +403,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       const changed = boardDefaultsByActor.get(task.assigneeId + ":" + boardQuickId({ taskId: source.taskId, itemId }));
       if (changed?.domainId !== undefined) return changed.domainId ?? undefined;
       const original = templates.find(template => template.id === source.taskId);
+      if (source.retrospective) return original?.domainKey ?? source.retrospective.domainId ?? undefined;
       if (changed?.domainLabel && original?.domainKey) return original.domainKey;
     }
     const childSection = childIndex === undefined ? undefined : task.structure?.checklist[childIndex]?.section;
@@ -850,12 +855,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   }
 
   function openCalendarTask(taskId: string, childIndex: number | undefined, opener: HTMLElement,
-    initialAction?: CalendarDrawer["initialAction"], initialDate?: string) {
+    initialAction?: CalendarDrawer["initialAction"], initialDate?: string, occurrenceOn?: string) {
     const task = calendarTasks.find(item => item.id === taskId);
     if (blocked || !task || initialAction === "schedule" && !canEditTask(task, childIndex)) return;
     calendarOpener.current = opener;
     setWriteError("");
-    setCalendarDrawer({ taskId, childIndex, initialAction, initialDate });
+    setCalendarDrawer({ taskId, childIndex, initialAction, initialDate, occurrenceOn });
   }
 
   function closeCalendarTask() {
@@ -1043,6 +1048,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   }
   const draftShape = dutyCalendarInterval({ dueOn: draft.dueOn || null, calendar: draft.calendar, visibility: draftVisibility })?.shape
     ?? (draft.calendar.importance === "low" ? "dot" : "bar");
+  function startGoalPlan() {
+    const category = workflowCategoryForTitle(draft.title);
+    setWorkflowDraft({ mode: "new", category, year: Number((draft.dueOn || today).slice(0, 4)),
+      basisVersion: workflowProcedures[category].version, sourceCaseId: null, steps: stepsFromWorkflowCase(category) });
+  }
   const registrationTitle = manager ? "새 업무 배정" : "새 업무 등록";
   const tabLocked = archiveBusy || saving || !!attempt || formOpen || !!calendarDrawer || !!inlineWorkflow || !!defaultEditor || !!repeatCreate || !!categoryEditor;
   const registration = formOpen && snapshot && <form className="shared-duty-form" onSubmit={submit}>
@@ -1105,6 +1115,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null} recentColors={recentColors}
             onChange={calendar => setDraft(current => ({ ...current, calendar }))} />
         </details>
+        {calendarRegistration && !workflowDraft && <div className="shared-duty-entry-path">
+          {draftShape === "bar" ? <button type="button" onClick={startGoalPlan}>단계와 점 업무 계획</button>
+            : <span>점 업무는 먼저 기록하고, 나중에 상위 업무의 단계에 연결할 수 있습니다.</span>}
+        </div>}
         <details className="shared-duty-form-workflow" open={!!workflowDraft}
           onInvalidCapture={event => { event.currentTarget.open = true; }}>
           <summary>진행 절차</summary>
@@ -1232,7 +1246,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           workflowDutyIds={workflows} onOpenWorkflow={openTaskWorkflow}
           quickCategories={favoriteCategories} recurringQuickCategories={repeatingCategories}
           categoryFilter={showPersonalCategories ? "나의 업무" : calendarSection} filterTask={filteredCalendarTask}
-          onOpenTask={openCalendarTask}
+          onOpenTask={(taskId, childIndex, opener, date) => openCalendarTask(taskId, childIndex, opener, undefined, undefined, date)}
+          handoffInbox={<StaffWorkflowInbox api={workflowApi} fileApi={workflowFileApi} actorId={userId} cases={workflowCases} onOpenCase={openWorkflow}
+            locked={saving || !!attempt} onPendingChange={archivePending} reloadToken={workflowRevision} />}
           onPlaceExisting={(taskId, childIndex, date, opener) => openCalendarTask(taskId, childIndex, opener, "schedule", date)}
           pinStorageKey={`hwasun:calendar-pins:${projectId}:${userId}`}
           selectionStorageKey={`hwasun:staff-duty-calendar-date:${projectId}:${userId}`}
@@ -1267,7 +1283,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
       </div>}
       {display === "archive" && <>
-        <StaffWorkflowArchive cases={workflowCases} loading={workflowLoading} loadError={workflowError} client={client} scope={scope}
+        <StaffWorkflowArchive tasks={calendarTasks} cases={workflowCases} loading={workflowLoading} loadError={workflowError} client={client} scope={scope}
           active={active} canManage={manager} onChanged={refreshWorkflows} requestedCaseId={requestedCase}
           reloadToken={revision} onPendingChange={archivePending} onCloseCase={() => updateCaseAddress(null, true)}
           onCaseAddressChange={id => setCaseUrl(id, true)}
@@ -1327,17 +1343,26 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         if (accepted && attempt.command.op === "delete") closeCalendarTask();
         return accepted;
       } : undefined}
+      connections={<>
+        {drawerChild === undefined && <DutyBoardAssociation task={drawerTask} entries={boardEntries} client={client}
+          scope={scope} active={active} manager={manager} blocked={blocked} onSaved={refresh} />}
+        {(dutyCalendarInterval(drawerTask, drawerChild)?.shape === "dot" || drawerTask.calendar?.importance === "low" ||
+          dutyDatePlan(drawerTask, drawerChild).recurring || drawerChild !== undefined) &&
+          <StaffWorkflowDotLink api={workflowApi} fileApi={workflowFileApi} task={drawerTask} childIndex={drawerChild}
+            occurrenceOn={calendarDrawer?.occurrenceOn ?? null} cases={workflowCases} locked={saving || !!attempt} onPendingChange={archivePending} reloadToken={workflowRevision}
+            onChanged={refreshWorkflows} />}
+      </>}
       onStartWorkflow={() => prepareTaskWorkflow(drawerTask)}
       onOpenArchive={drawerCaseId ? () => { closeCalendarTask(); openWorkflow(drawerCaseId); } : undefined}
       workflow={drawerCaseId ? {
-        id: drawerCaseId, cases: workflowCases, relatedCases: drawerRelatedCases,
+        id: drawerCaseId, tasks: calendarTasks, cases: workflowCases, relatedCases: drawerRelatedCases,
         initialStepTitle: drawerChild === undefined ? undefined : drawerTask.structure?.checklist[drawerChild]?.title,
         client, scope, active, canManage: manager,
         reloadToken: revision, onChanged: refreshWorkflows, onPendingChange: archivePending, onCompleteWork: completeArchivedWork,
       } : undefined} />}
     {inlineWorkflow && inlineTask && (inlineCaseId
       ? <StaffWorkflowCaseDialog key={inlineCaseId} id={inlineCaseId} mode={inlineWorkflow.mode} cases={workflowCases}
-        relatedCases={relatedCases} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}
+        tasks={calendarTasks} relatedCases={relatedCases} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}
         reloadToken={revision} onChanged={refreshWorkflows} onPendingChange={archivePending} onCompleteWork={completeArchivedWork}
         onClose={closeInlineWorkflow} />
       : <StaffWorkflowSetupDialog task={inlineTask} section={dutySection(inlineTask)} mode={inlineWorkflow.mode} childTitle={inlineWorkflow.childTitle}

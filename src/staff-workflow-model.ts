@@ -28,7 +28,7 @@ export type WorkflowCategory = keyof typeof workflowCategoryLabels;
 export type WorkflowMode = keyof typeof workflowModeLabels;
 export type WorkflowRequirement = keyof typeof workflowRequirementLabels;
 export type WorkflowStepStatus = keyof typeof workflowStatusLabels;
-export type WorkflowStageSubtask = { key: string; title: string; important: boolean; done: boolean };
+export type WorkflowStageSubtask = { key: string; title: string; important: boolean; done: boolean; evidenceHint?: string };
 export type WorkflowStepPlan = { estimatedMinutes?: number | null; subtasks?: WorkflowStageSubtask[] };
 export type WorkflowStepDefinition = WorkflowStepPlan & { key: string; title: string; requirement: WorkflowRequirement; hint?: string };
 export type WorkflowStep = WorkflowStepDefinition & { status: WorkflowStepStatus; note: string; followUpOn: string | null };
@@ -113,10 +113,12 @@ export function validWorkflowStepPlan({ estimatedMinutes, subtasks }: { estimate
   const keys = new Set<string>();
   for (const item of subtasks) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return false;
-    const { key, title, important, done } = item;
+    const { key, title, important, done, evidenceHint } = item;
     if (typeof key !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(key) || keys.has(key) ||
         typeof title !== "string" || !title.trim() || [...title].length > workflowStepTitleLimit ||
-        typeof important !== "boolean" || typeof done !== "boolean" || !allowCompleted && done) return false;
+        typeof important !== "boolean" || typeof done !== "boolean" || !allowCompleted && done ||
+        evidenceHint !== undefined && (typeof evidenceHint !== "string" || [...evidenceHint].length > workflowStepTitleLimit ||
+          /[\u0000-\u001f\u007f]/u.test(evidenceHint))) return false;
     keys.add(key);
   }
   return true;
@@ -126,7 +128,8 @@ export function parseWorkflowStepPlan({ estimatedMinutes, subtasks }: Record<str
   if (!validWorkflowStepPlan({ estimatedMinutes, subtasks })) return invalid();
   return {
     ...(typeof estimatedMinutes === "number" || estimatedMinutes === null ? { estimatedMinutes } : {}),
-    ...(Array.isArray(subtasks) ? { subtasks: subtasks.map(({ key, title, important, done }) => ({ key, title, important, done })) } : {}),
+    ...(Array.isArray(subtasks) ? { subtasks: subtasks.map(({ key, title, important, done, evidenceHint }) =>
+      ({ key, title, important, done, ...(evidenceHint ? { evidenceHint } : {}) })) } : {}),
   };
 }
 

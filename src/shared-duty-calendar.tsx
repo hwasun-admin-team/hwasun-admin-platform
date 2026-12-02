@@ -33,6 +33,7 @@ type Props = {
   categoryFilter?: string;
   filterTask?: (task: SharedDuty, childIndex?: number) => boolean;
   quickFilters?: ReactNode;
+  handoffInbox?: ReactNode;
   pinStorageKey?: string;
   selectionStorageKey?: string;
   memoScope?: CalendarMemoScope;
@@ -55,7 +56,7 @@ type Props = {
   onToggleQuickRecurring?: (task: CalendarQuickTask) => void;
   onCreateRecurring?: (opener: HTMLElement) => void;
   onRegisterDate?: (date: string, shape?: "bar" | "dot", templateId?: string, opener?: HTMLElement) => void;
-  onOpenTask?: (taskId: string, childIndex: number | undefined, opener: HTMLElement) => void;
+  onOpenTask?: (taskId: string, childIndex: number | undefined, opener: HTMLElement, occurrenceOn?: string) => void;
   onPlaceExisting?: (taskId: string, childIndex: number | undefined, date: string, opener: HTMLElement) => void;
   onEditDetails?: (taskId: string, childIndex: number | undefined, opener: HTMLElement) => void;
   canEditDetails?: (task: SharedDuty, childIndex?: number) => boolean;
@@ -235,7 +236,7 @@ function DutyAgendaRow({ entry, category, triggerProps, menuProps, canEdit, onEd
 }
 
 export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
-  categoryByDuty, categoryFilter, filterTask, quickFilters, pinStorageKey, selectionStorageKey, memoScope, canEditTask, canDeleteTask,
+  categoryByDuty, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, workflowDutyIds, onOpenWorkflow, onRegisterDate, quickCategories, recurringQuickCategories, canEditQuick, onEditQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
   onOpenTask, onPlaceExisting, canEditDetails, onEditDetails }: Props) {
@@ -584,7 +585,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
         "aria-label": "업무 상세 보기 · " + entry.title,
         onClick: event => {
           selectDate(entryDate);
-          onOpenTask(entry.task.id, entry.childIndex, event.currentTarget);
+          onOpenTask(entry.task.id, entry.childIndex, event.currentTarget, entryDate);
         },
       };
     }
@@ -660,7 +661,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     if (!menu || !menuEntry || !menuCanChange || busy) return;
     if (onOpenTask) {
       setMenu(null);
-      onOpenTask(menuEntry.task.id, menuEntry.childIndex, menu.button);
+      onOpenTask(menuEntry.task.id, menuEntry.childIndex, menu.button, menu.date);
     } else {
       openWorkflow("evidence");
     }
@@ -784,7 +785,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
                         onClick={event => {
                           const opener = dateButton(value) ?? event.currentTarget;
                           setPickerDate(null);
-                          onOpenTask(entry.task.id, entry.childIndex, opener);
+                          onOpenTask(entry.task.id, entry.childIndex, opener, value);
                         }}>
                         <span className="shared-calendar-date-task-name">{entry.title}</span>
                         <small>{entry.done ? "완료 · " : ""}{entryCategory(entry, categoryByDuty) || entry.task.assigneeName}</small>
@@ -917,6 +918,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
           </ul>}
         </>}
       </section>}
+      {handoffInbox}
       {recurringQuickCategories && <CalendarQuickRail rail="recurring" categories={recurringQuickCategories}
         {...railActions} onCreateRecurring={onCreateRecurring} />}
     </div>}
@@ -933,7 +935,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       <ol>{overflowRows.map(({ entry, interval, collapsed }) =>
         <OverflowTaskRow key={entryKey(entry)} entry={entry} shape={interval.shape} shared={interval.shared} collapsed={collapsed} open={() => {
           setOverflow(null);
-          if (onOpenTask) onOpenTask(entry.task.id, entry.childIndex, overflow.anchor);
+          if (onOpenTask) onOpenTask(entry.task.id, entry.childIndex, overflow.anchor, overflow.value);
           else showTaskMenu({ entry, date: overflow.value, key: "overflow:" + entryKey(entry), button: overflow.anchor });
         }} />)}</ol>
     </CalendarOverflowPopover>}

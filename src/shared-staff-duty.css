@@ -415,3 +415,5 @@
   overflow-wrap: anywhere;
   font-size: .875rem;
 }
+
+.shared-duty-entry-path { margin-block: .35rem; color: #385b50; font-size: .9rem; }

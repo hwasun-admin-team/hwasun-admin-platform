@@ -72,8 +72,9 @@
   border-radius: 50%;
   background: #4b7f67;
 }
-.workflow-timeline-branch-label > strong { min-width: 0; overflow-wrap: anywhere; }
-.workflow-timeline-branch[data-done] .workflow-timeline-branch-label > strong { text-decoration: line-through; }
+.workflow-timeline-branch-text { min-width: 0; overflow-wrap: anywhere; }
+.workflow-timeline-branch-text small, .workflow-timeline-reuse small { display: block; color: #466459; }
+.workflow-timeline-branch[data-done] .workflow-timeline-branch-label strong { text-decoration: line-through; }
 .workflow-timeline-star {
   flex: none;
   color: #805c0c;
@@ -141,6 +142,14 @@
   cursor: pointer;
 }
 .workflow-timeline-editor-check input { accent-color: #226650; }
+.workflow-timeline-reuse { padding: .5rem .65rem; border: 1px solid #c6d8ce; border-radius: 5px; }
+.workflow-timeline-reuse > summary { cursor: pointer; font-weight: 650; color: #285e51; }
+.workflow-timeline-reuse > label, .workflow-timeline-reuse > button, .workflow-timeline-reuse > details,
+.workflow-timeline-reuse > fieldset, .workflow-timeline-reuse > p { margin-top: .5rem; }
+.workflow-timeline-reuse select { min-height: 44px; width: 100%; min-width: 0; }
+.workflow-timeline-reuse ul { list-style: none; padding: 0; }
+.workflow-timeline-reuse li > button { max-width: 100%; overflow-wrap: anywhere; }
+.workflow-timeline-reuse fieldset.workflow-reuse-children { display: grid; grid-template-columns: 1fr; gap: 0; }
 
 @container workflow-detail (max-width: 24rem) {
   .workflow-timeline-branches { margin-inline-start: 8px; padding-inline-start: 8px; }

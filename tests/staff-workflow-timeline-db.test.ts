@@ -10,7 +10,7 @@ afterAll(() => db.close());
 
 const general = workflowProcedures.general;
 const duty = {op: "create", title: "예시 업무", assigneeId: owner, dueOn: null, visibility: "team"};
-const dot = {key: "list", title: "준비물 확인", important: true, done: false};
+const dot = {key: "list", title: "준비물 확인", important: true, done: false, evidenceHint: "확인서"};
 const plan = {estimatedMinutes: 40, subtasks: [dot]};
 type Command = Record<string, unknown>;
 type Receipt = {id: string; revision: number};
@@ -57,6 +57,7 @@ it("edits and removes unused stages as the assignee, preserving order, revision,
   for (const invalid of [
     {estimatedMinutes: 10081}, {estimatedMinutes: 0}, {estimatedMinutes: 1.5}, {title: "일".repeat(201)},
     {subtasks: [dot, dot]}, {subtasks: [{...dot, important: "true"}]},
+    {subtasks: [{...dot, evidenceHint: "가".repeat(201)}]}, {subtasks: [{...dot, evidenceHint: true}]},
     {subtasks: Array.from({length: 21}, (_, i) => ({...dot, key: "d" + i}))},
   ]) await expect(command({...edit, ...invalid})).rejects.toMatchObject({code: "22023"});
   expect(await command(edit, manager)).toEqual({id, revision: 3});
@@ -84,6 +85,16 @@ it("preserves the required stage and its approved exception when a timeline edit
   await expect(command(timeline(id, 2, "update", "prepare", {title: "변경된 단계", ...plan})))
     .rejects.toThrow("staff_workflow_approved_step_locked");
   expect(await detail(id)).toEqual(approved);
+});
+
+it("keeps the submitted-material requirement on old-client updates and accepts an intentional clear", async () => {
+  const {id} = await create();
+  await command(timeline(id, 1, "update", "prepare", {title: "준비", ...plan}));
+  const {evidenceHint, ...legacyDot} = dot;
+  await command(timeline(id, 2, "update", "prepare", {title: "준비", estimatedMinutes: 40, subtasks: [{...legacyDot, done: true}]}));
+  expect((await detail(id)).case.steps[0].subtasks?.[0]).toMatchObject({ evidenceHint, done: true });
+  await command(timeline(id, 3, "update", "prepare", {title: "준비", estimatedMinutes: 40, subtasks: [{...dot, evidenceHint: ""}]}));
+  expect((await detail(id)).case.steps[0].subtasks?.[0].evidenceHint).toBe("");
 });
 
 it("protects pending stages with a previous status event, completed child, or uncommitted file reservation", async () => {

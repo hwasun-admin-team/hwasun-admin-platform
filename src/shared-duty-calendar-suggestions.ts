@@ -141,6 +141,10 @@ const formats = new Map([
   ["image/jpeg", "사진·이미지"], ["image/png", "사진·이미지"], ["image/webp", "사진·이미지"],
 ]);
 
+export function workflowMaterialFormat(mime: string) {
+  return formats.get(mime);
+}
+
 /** Summarize observed document formats by distinct closed case; never return filenames or file contents. */
 export function calendarStageEvidence(current: WorkflowCaseSummary, step: Pick<WorkflowStepDefinition, "key" | "title">,
   history: readonly CalendarEvidenceSample[]): { label: string; caseCount: number }[] {
@@ -151,7 +155,7 @@ export function calendarStageEvidence(current: WorkflowCaseSummary, step: Pick<W
       workflowSectionKey(stage.title) === workflowSectionKey(step.title))) continue;
     for (const file of files) {
       if (file.caseId !== prior.id || file.kind !== "material" || file.stepKey !== step.key) continue;
-      const label = formats.get(file.mime);
+      const label = workflowMaterialFormat(file.mime);
       if (!label) continue;
       const cases = byFormat.get(label);
       if (cases) cases.add(prior.id);
