@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { seoulToday } from "./directory-presentation";
 import { InventoryDialog } from "./inventory-dialog";
 import { OfficePurchaseForm } from "./inventory-office-purchase-form";
+import { inventoryOrders } from "./inventory-navigation";
+import { InventoryOrderWorkflow, type InventoryWorkflowServices } from "./inventory-purchase-workflow";
 import { InventoryPurchaseRequestDetail } from "./inventory-purchase-request-detail";
 import { closeInventoryOrder, encodeInventoryOrder, inventoryOrderReceiptTarget, inventoryOrderRows, orderReference, readInventoryOrder, preparePurchaseOrders,
   type InventoryOrder, type InventoryOrderReceiptTarget, type InventoryOrderRow, type PurchaseOrderDraftLine, type PurchaseBatchResult } from "./inventory-orders";
@@ -9,6 +11,9 @@ import type { InventoryCommand, InventorySnapshot } from "./smart-inventory-type
 import "./inventory-orders-workspace.css";
 
 type Props = {
+  workflow?: { services: InventoryWorkflowServices; active: () => boolean } | null;
+  initialCaseId?: string | null; initialOrderId?: string | null;
+  onOpenLedger?: (itemId: string) => void; onPrintLabel?: (itemId: string) => void; onOpenStorage?: (itemId: string) => void;
   snapshot: InventorySnapshot; canWrite: boolean; busy: boolean;
   onConfirm: (command: Extract<InventoryCommand, {type: "saveReorderIntent"}>) => Promise<boolean>;
   pendingBatch?: PurchaseOrderDraftLine[]; onPendingBatchChange?: (lines?: PurchaseOrderDraftLine[]) => void;
@@ -33,10 +38,17 @@ function slip(row: InventoryOrderRow) {
     row.closure && "종결 사유 " + row.closure.reason].filter(Boolean).join("\n");
 }
 
-function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveState, getCurrentSnapshot, onRetryPending, pendingBatch, onPendingBatchChange, onCreateItem, itemEditorOpen, stockItemId, onStockItemOpened }: Props) {
+function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, onOpenLedger, onPrintLabel, onOpenStorage,
+  snapshot, canWrite, busy, onConfirm, onReceive, getSaveState, getCurrentSnapshot, onRetryPending, pendingBatch, onPendingBatchChange, onCreateItem, itemEditorOpen, stockItemId, onStockItemOpened }: Props) {
   const rows = useMemo(() => inventoryOrderRows(snapshot), [snapshot]);
   const writable = canWrite && !!snapshot.reorderIntents && !!snapshot.itemNumbers;
   const [dialog, setDialog] = useState<string | null>(null);
+  const openedOrder = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialOrderId || busy || openedOrder.current === initialOrderId || !rows.some(row => row.order.id === initialOrderId)) return;
+    openedOrder.current = initialOrderId;
+    setDialog(initialOrderId);
+  }, [initialOrderId, rows, busy]);
   const [recoveryError, setRecoveryError] = useState("");
   const [initialItemId, setInitialItemId] = useState("");
   const [form, setForm] = useState<Form | null>(null);
@@ -121,7 +133,8 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
       }
       if (mounted.current) {
         onPendingBatchChange?.(undefined); setRecoveryError("");
-        setDialog(null); setForm(null); setQuery(""); setFilter("open"); setMessage("발주 " + savedIds.length + "건을 원장에서 확인했습니다.");
+        setDialog(initialCaseId && lines.some(line => line.request) ? savedIds[0] ?? null : null);
+        setForm(null); setQuery(""); setFilter("open"); setMessage("발주 " + savedIds.length + "건을 원장에서 확인했습니다.");
       }
       return { savedIds };
     } catch (reason) {
@@ -198,8 +211,9 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
   }
   return <section className="si-purchase-orders" aria-labelledby="si-order-title">
     <div className="si-panel-heading"><div><h2 id="si-order-title">발주 관리</h2><p>거래처에 요청할 포장 수량을 등록하고, 실제 받은 수량만 입고 처리합니다.</p></div></div>
+    {initialOrderId && !busy && !rows.some(row => row.order.id === initialOrderId) && <p role="status">공동 원장에서 연결한 발주를 찾을 수 없습니다.</p>}
     <ol className="si-order-flow" aria-label="발주 업무 흐름">
-      <li><button type="button" className="si-primary" disabled={locked || writable && !!pendingBatch?.length} onClick={openForm} aria-haspopup="dialog">{writable ? "발주 등록" : "주간 발주표 조회"}</button></li>
+      <li><button type="button" className="si-primary" disabled={locked || writable && !!pendingBatch?.length} onClick={openForm} aria-haspopup="dialog">{writable ? initialCaseId ? "교육팀 구입신청서 작성" : "발주 등록" : "주간 발주표 조회"}</button></li>
       <li><button type="button" aria-pressed={filter === "open"} onClick={() => setFilter("open")}>입고 대기 <b>{pending}건</b></button></li>
       <li><button type="button" aria-pressed={filter === "complete"} onClick={() => setFilter("complete")}>입고 완료 <b>{totalComplete}건</b></button></li>
     </ol>
@@ -233,7 +247,7 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
           {writable && row.current && row.remaining > 0 && row.active && <button type="button" disabled={locked} onClick={() => startReceipt(row)}>입고 검수</button>}</div></td>
       </tr>)}</tbody></table></div>
     {!visible.length && <p className="si-empty">{rows.length ? "조건에 맞는 발주가 없습니다." : "등록된 발주가 없습니다."}</p>}
-    {dialog === "intake" && <OfficePurchaseForm snapshot={snapshot} busy={locked} readOnly={!writable} initialItemId={initialItemId}
+    {dialog === "intake" && <OfficePurchaseForm snapshot={snapshot} busy={locked} readOnly={!writable} initialItemId={initialItemId} initialMode={initialCaseId && writable ? "request" : undefined}
       itemEditorOpen={itemEditorOpen} onCreateItem={writable ? onCreateItem : undefined} onSubmit={submitPurchase}
       onClose={() => setDialog(null)} pending={!!getSaveState?.().pending} onRetryPending={onRetryPending} />}
     {dialog === "edit" && form && writable && <InventoryDialog title="발주 수정" closeDisabled={saving} onClose={() => setDialog(null)}>
@@ -278,6 +292,17 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
           {" · 종결 수량 "}{count(selected.order.quantity - selected.closure.receivedQuantity, selected.unit)}</p>
         <p className="si-order-memo">종결 사유 · {selected.closure.reason}</p></div>}
       {selected.order.request && <InventoryPurchaseRequestDetail row={selected} rows={rows} />}
+      {selected.order.request && workflow && <InventoryOrderWorkflow key={selected.order.request.id}
+        services={workflow.services} active={workflow.active} actorId={snapshot.actorId}
+        requestId={selected.order.request.id} initialCaseId={initialCaseId} disabled={locked}
+        hasReceipt={rows.some(row => row.order.request?.id === selected.order.request?.id && row.received > 0)}
+        onLinked={caseId => {
+          if (new URLSearchParams(window.location.search).get("view") !== "operations-inventory") return;
+          openedOrder.current = selected.order.id;
+          const url = new URL(window.location.href);
+          for (const [key, value] of new URLSearchParams(inventoryOrders(caseId, selected.order.id))) url.searchParams.set(key, value);
+          history.replaceState(history.state, "", url);
+        }} />}
       {selected.order.memo && <p className="si-order-memo">{selected.order.memo}</p>}
       {selected.receipts.length > 0 && <details><summary>연결된 입고 {selected.receipts.length}건</summary>
         <ul>{selected.receipts.map((r,i) => <li key={i}>{r.date} · {count(r.quantity, selected.unit)}{r.voided && " · 취소됨"}</li>)}</ul></details>}
@@ -285,6 +310,11 @@ function OrdersPanel({ snapshot, canWrite, busy, onConfirm, onReceive, getSaveSt
         {writable && selected.active && selected.editableRevision !== null && <button type="button" disabled={locked} onClick={() => editForm(selected)}>발주 수정</button>}
         {writable && selected.active && selected.remaining > 0 && selected.closeRevision !== null && <button type="button" disabled={locked} onClick={() => beginClosure(selected)}>미입고 잔량 종결</button>}
         {writable && selected.current && selected.remaining > 0 && selected.active && <button type="button" className="si-primary" disabled={locked} onClick={() => startReceipt(selected)}>입고 검수</button>}</div>
+      {selected.received > 0 && <div className="si-actions">
+        {onOpenLedger && <button type="button" disabled={locked} onClick={() => { setDialog(null); onOpenLedger(selected.order.itemId); }}>입고 대장 보기</button>}
+        {onPrintLabel && <button type="button" disabled={locked} onClick={() => { setDialog(null); onPrintLabel(selected.order.itemId); }}>QR 라벨 인쇄</button>}
+        {onOpenStorage && <button type="button" disabled={locked} onClick={() => { setDialog(null); onOpenStorage(selected.order.itemId); }}>보관 위치 확인</button>}
+      </div>}
       {message && <p role="status">{message}</p>}{copyManually && <label className="si-field"><span>복사할 발주서</span><textarea rows={8} readOnly value={slip(selected)} onFocus={e => e.target.select()}/></label>}
     </InventoryDialog>}
   </section>;

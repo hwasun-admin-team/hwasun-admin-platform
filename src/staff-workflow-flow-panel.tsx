@@ -6,6 +6,7 @@ import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import type { createStaffWorkflowFilesApi, StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "./staff-workflow-flow";
 import type { WorkflowCaseSummary, WorkflowStep } from "./staff-workflow-model";
+import { WorkflowEvidenceBundleDownload } from "./staff-workflow-evidence-bundle-download";
 import "./staff-workflow-flow-panel.css";
 
 type Api = Pick<ReturnType<typeof createStaffWorkflowApi>, "flow" | "flowCommand" | "get">;
@@ -114,14 +115,16 @@ function StageSelect({ label, stages, value, onChange }: {
     <option value="">단계 선택</option>{stages.filter(step => step.status !== "not_applicable" && step.status !== "skipped").map(step => <option value={step.key} key={step.key}>{step.title}</option>)}
   </select></label>;
 }
-function FileChoices({ files, selected, onChange, label }: {
+function FileChoices({ files, selected, onChange, label, origins }: {
   files: readonly StaffWorkflowFile[]; selected: readonly string[]; onChange: (ids: string[]) => void; label: string;
+  origins?: ReadonlyMap<string, string>;
 }) {
   if (!files.length) return <p className="workflow-subtle">선택할 자료가 없습니다.</p>;
   return <fieldset className="workflow-flow-files"><legend>{label}</legend>
-    {files.map(file => <label key={file.id}><input type="checkbox" checked={selected.includes(file.id)} disabled={!selected.includes(file.id) && selected.length >= 30} onChange={event => {
+    {files.map(file => <label key={file.id}><input type="checkbox" aria-label={file.name} aria-description={origins?.get(file.id)}
+      checked={selected.includes(file.id)} disabled={!selected.includes(file.id) && selected.length >= 30} onChange={event => {
       onChange(event.currentTarget.checked ? [...selected, file.id] : selected.filter(id => id !== file.id));
-    }} /><span>{file.name}</span></label>)}
+    }} /><span>{file.name}{origins?.get(file.id) && <small className="workflow-file-origin">{origins.get(file.id)}</small>}</span></label>)}
   </fieldset>;
 }
 function SourceFiles({ fileApi, caseId, selected, onChange }: { fileApi: FileApi; caseId: string; selected: string[]; onChange: (ids: string[]) => void }) {
@@ -257,9 +260,10 @@ function AddDot({ caseId, dutyId, steps, tasks, cases, links, fileApi, actions, 
   </fieldset></form>;
 }
 
-function HandoffHistory({ items, actorId, fileApi, actions, inbox = false, cases, onOpenCase }: {
+function HandoffHistory({ items, actorId, fileApi, actions, inbox = false, cases, onOpenCase, onRevise }: {
   items: readonly WorkflowHandoff[]; actorId: string; fileApi: FileApi; actions: Actions; inbox?: boolean;
   cases?: readonly WorkflowCaseSummary[]; onOpenCase?: (caseId: string) => void;
+  onRevise?: (item: WorkflowHandoff) => void;
 }) {
   const [returnId, setReturnId] = useState("");
   const [note, setNote] = useState("");
@@ -273,12 +277,17 @@ function HandoffHistory({ items, actorId, fileApi, actions, inbox = false, cases
         <button type="button" disabled={actions.busy} onClick={() => onOpenCase(item.caseId)}>업무 열기</button>
       </div>}
       <p>{item.senderName} → {item.recipientName} · <time dateTime={item.sentAt}>{time.format(new Date(item.sentAt))}</time></p>
+      {item.fileScope === "case" && <p>{item.replacesId ? "보완 제출한 증빙 파일철" : "증빙 파일철"} · 자료 {item.files.length}건</p>}
       {item.note && <p className="workflow-flow-note">{item.note}</p>}
       <DownloadList label="인계 자료" files={item.files} disabled={actions.busy} download={file => {
         void actions.perform(async () => saveFile(await fileApi.downloadHandoff(item.id, file, inbox ? undefined : item.caseId), file.name));
       }} />
+      {item.fileScope === "case" && item.files.length > 0 && <WorkflowEvidenceBundleDownload title={item.caseTitle}
+        files={item.files} loadFile={file => fileApi.downloadHandoff(item.id, file, inbox ? undefined : item.caseId)} />}
       {item.respondedAt && <p>{status[item.state]} · <time dateTime={item.respondedAt}>{time.format(new Date(item.respondedAt))}</time></p>}
       {item.responseNote && <p className="workflow-flow-note">{item.responseNote}</p>}
+      {item.state === "returned" && item.senderId === actorId && onRevise && !items.some(next => next.replacesId === item.id) &&
+        <button type="button" disabled={actions.busy} onClick={() => onRevise(item)}>보완하여 다시 인계</button>}
       {item.state === "sent" && item.recipientId === actorId && (returnId !== item.id
         ? <div className="workflow-flow-tools">
           <button type="button" disabled={actions.busy} onClick={() => void actions.save({
@@ -297,43 +306,60 @@ function HandoffHistory({ items, actorId, fileApi, actions, inbox = false, cases
   </ol>;
 }
 
-function SendHandoff({ caseId, steps, flow, actorId, fileApi, actions, close }: {
+function SendHandoff({ caseId, steps, flow, actorId, fileApi, actions, close, bundle, prior }: {
   caseId: string; steps: readonly Stage[]; flow: WorkflowFlow; actorId: string; fileApi: FileApi; actions: Actions; close: () => void;
+  bundle: boolean; prior?: WorkflowHandoff;
 }) {
-  const [step, setStep] = useState("");
-  const [recipient, setRecipient] = useState("");
+  const [step, setStep] = useState(prior?.stepKey ?? "");
+  const [recipient, setRecipient] = useState(prior?.recipientId ?? "");
   const [note, setNote] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState(() => prior?.files.map(file => file.id) ?? []);
   const [retry, setRetry] = useState(0);
   const load = useCallback(() => fileApi.list(caseId), [fileApi, caseId]);
   const stored = useRead(load, retry);
   const files = new Map<string, StaffWorkflowFile>();
-  for (const file of stored?.value ?? []) if (file.kind === "material" && file.stepKey === step) files.set(file.id, file);
+  const titles = new Map(steps.map(stage => [stage.key, stage.title]));
+  const origins = new Map<string, string>();
+  for (const file of stored?.value ?? []) {
+    if (file.kind !== "material" || !bundle && file.stepKey !== step) continue;
+    files.set(file.id, file);
+    origins.set(file.id, file.stepKey ? titles.get(file.stepKey) ?? "단계 자료" : "회차 자료");
+  }
   for (const link of flow.links) {
-    if (link.stepKey === step && link.canShareFiles) for (const file of link.files) {
-      if (file.kind === "material") files.set(file.id, file);
+    if ((bundle || link.stepKey === step) && link.canShareFiles) for (const file of link.files) {
+      if (file.kind === "material" && !files.has(file.id)) {
+        files.set(file.id, file);
+        origins.set(file.id, link.stepTitle + " · " + link.title);
+      }
     }
   }
+  const selectedIds = selected.filter(id => files.has(id));
   const recipients = flow.recipients.filter(person => person.id !== actorId);
   const already = flow.handoffs.some(row => row.state === "sent" && row.stepKey === step && row.recipientId === recipient);
   return <form className="workflow-flow-form" onSubmit={async event => {
     event.preventDefault();
-    if (!step || !recipient || already) return;
+    if (!step || !recipients.some(person => person.id === recipient) || already || (bundle && !selectedIds.length)) return;
     if (await actions.save({ op: "send", caseId, stepKey: step, recipientId: recipient, note: note.trim(),
-      fileIds: selected.filter(id => files.has(id)) }, "다음 담당자에게 단계를 인계했습니다.")) close();
+      fileIds: selectedIds, ...(bundle ? { fileScope: "case" } : {}), ...(prior ? { replacesId: prior.id } : {}) },
+    bundle ? "선택한 증빙 파일철을 인계했습니다." : "다음 담당자에게 단계를 인계했습니다.")) close();
   }}><fieldset disabled={actions.busy}>
-    <StageSelect label="인계할 단계" stages={steps} value={step} onChange={value => { setStep(value); setSelected([]); }} />
-    <label>받는 담당자<select required value={recipient} onChange={event => setRecipient(event.currentTarget.value)}>
+    {prior ? <p><strong>{prior.stepTitle} · {prior.recipientName}</strong><br/>보완 요청 · {prior.responseNote}</p>
+      : <StageSelect label="인계할 단계" stages={steps} value={step} onChange={value => { setStep(value); if (!bundle) setSelected([]); }} />}
+    {!prior && <label>받는 담당자<select required value={recipient} onChange={event => setRecipient(event.currentTarget.value)}>
       <option value="">담당자 선택</option>{recipients.map(person => <option value={person.id} key={person.id}>
-        {person.name}{person.team ? " · " + person.team : ""}</option>)}</select></label>
+        {person.name}{person.team ? " · " + person.team : ""}</option>)}</select></label>}
+    {prior && !recipients.some(person => person.id === prior.recipientId) && <p>이전 수신 담당자가 현재 인계 대상에 없습니다.</p>}
     {!recipients.length && <p className="workflow-subtle">현재 기관에 인계할 수 있는 다른 담당자가 없습니다.</p>}
     <label>인계 메모<textarea rows={2} maxLength={2000} placeholder="다음 담당자가 이어서 할 일"
       value={note} onChange={event => setNote(event.currentTarget.value)} /></label>
-    {step && (stored?.value ? <FileChoices files={[...files.values()]} selected={selected} onChange={setSelected} label="받는 담당자와 공유할 자료" />
+    {(bundle || step) && (stored?.value ? <FileChoices files={[...files.values()]} selected={selectedIds} onChange={setSelected}
+      origins={bundle ? origins : undefined} label={bundle ? "전체 단계에서 파일철에 담을 자료 · " + selectedIds.length + "/30건" : "받는 담당자와 공유할 자료"} />
       : <ReadState error={stored?.error} retry={() => setRetry(v => v + 1)} />)}
+    {prior && stored?.value && selectedIds.length !== selected.length && <p role="status">현재 공유 가능한 자료만 보완본에 포함됩니다.</p>}
     {already && <p role="status">같은 담당자가 이 단계의 인계를 아직 접수하지 않았습니다.</p>}
     <div className="workflow-flow-tools"><button type="button" onClick={close}>취소</button>
-      <button className="workflow-primary" disabled={!step || !recipient || already}>인계 보내기</button></div>
+      <button className="workflow-primary" disabled={!step || !recipients.some(person => person.id === recipient) || already || (bundle && !selectedIds.length)}>
+        {prior ? "보완본 인계" : bundle ? "파일철 인계 보내기" : "인계 보내기"}</button></div>
   </fieldset></form>;
 }
 
@@ -346,11 +372,12 @@ type PanelProps = Common & {
 export function StaffWorkflowFlowPanel(props: PanelProps) {
   const { api, fileApi, caseId, steps, tasks, cases, actorId, editable } = props;
   const actions = useActions(props);
-  const [form, setForm] = useState<"link" | "send" | null>(null);
+  const [form, setForm] = useState<"link" | "send" | "bundle" | null>(null);
+  const [prior, setPrior] = useState<WorkflowHandoff>();
   const [retry, setRetry] = useState(0);
   const load = useCallback(() => api.flow(caseId), [api, caseId]);
   const flow = useRead(load, actions.revision + (props.reloadToken ?? 0) + retry);
-  const close = () => setForm(null);
+  const close = () => { setForm(null); setPrior(undefined); };
   const data = flow?.value;
   useLayoutEffect(() => {
     props.onLinks?.(data?.links ?? []);
@@ -368,13 +395,16 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
         </section> : null;
       })}
       {props.renderNext?.(data.links)}
-      {data.handoffs.length > 0 && <HandoffHistory items={data.handoffs} actorId={actorId} fileApi={fileApi} actions={actions} />}
+      {data.handoffs.length > 0 && <HandoffHistory items={data.handoffs} actorId={actorId} fileApi={fileApi} actions={actions}
+        onRevise={editable && !form ? item => { setPrior(item); setForm(item.fileScope === "case" ? "bundle" : "send"); } : undefined} />}
       {editable && !form && <div className="workflow-flow-tools">
         <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("link")}>기존 DOT 연결</button>
         <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("send")}>단계 인계</button>
+        <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("bundle")}>증빙 파일철 인계</button>
       </div>}
       {editable && form === "link" && <AddDot {...{ caseId, dutyId, steps, tasks, cases, fileApi, actions, close }} links={data.links} />}
-      {editable && form === "send" && <SendHandoff {...{ caseId, steps, actorId, fileApi, actions, close }} flow={data} />}
+      {editable && (form === "send" || form === "bundle") && <SendHandoff key={prior?.id ?? form}
+        {...{ caseId, steps, actorId, fileApi, actions, close, prior }} flow={data} bundle={form === "bundle"} />}
       {!editable && !data.links.length && !data.handoffs.length && <p className="workflow-subtle">이 회차의 연결·인계 기록이 없습니다.</p>}
     </> : <ReadState error={flow?.error} retry={() => setRetry(value => value + 1)} />}
     <Feedback actions={actions} />

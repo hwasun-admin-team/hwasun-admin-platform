@@ -28,6 +28,7 @@ import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-wor
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
 import { createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import { StaffWorkflowDotLink, StaffWorkflowInbox } from "./staff-workflow-flow-panel";
+import { StaffPurchaseFinanceQueue } from "./staff-purchase-execution-panel";
 import { DutyBoardAssociation } from "./staff-duty-board-association";
 import { StaffWorkflowSetupDialog } from "./staff-workflow-setup-dialog";
 import { StaffWorkflowComposer } from "./staff-workflow-composer";
@@ -1247,8 +1248,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           quickCategories={favoriteCategories} recurringQuickCategories={repeatingCategories}
           categoryFilter={showPersonalCategories ? "나의 업무" : calendarSection} filterTask={filteredCalendarTask}
           onOpenTask={(taskId, childIndex, opener, date) => openCalendarTask(taskId, childIndex, opener, undefined, undefined, date)}
-          handoffInbox={<StaffWorkflowInbox api={workflowApi} fileApi={workflowFileApi} actorId={userId} cases={workflowCases} onOpenCase={openWorkflow}
-            locked={saving || !!attempt} onPendingChange={archivePending} reloadToken={workflowRevision} />}
+          handoffInbox={<>
+            <StaffWorkflowInbox api={workflowApi} fileApi={workflowFileApi} actorId={userId} cases={workflowCases} onOpenCase={openWorkflow}
+              locked={saving || !!attempt} onPendingChange={archivePending} reloadToken={workflowRevision} />
+            <StaffPurchaseFinanceQueue api={workflowApi.purchase} flowApi={workflowApi} fileApi={workflowFileApi}
+              active={active} actorId={userId} reloadToken={workflowRevision} />
+          </>}
           onPlaceExisting={(taskId, childIndex, date, opener) => openCalendarTask(taskId, childIndex, opener, "schedule", date)}
           pinStorageKey={`hwasun:calendar-pins:${projectId}:${userId}`}
           selectionStorageKey={`hwasun:staff-duty-calendar-date:${projectId}:${userId}`}

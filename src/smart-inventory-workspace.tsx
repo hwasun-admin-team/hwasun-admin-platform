@@ -15,7 +15,7 @@ import { stockQuantity, itemLoanBalance, opsDate } from "./operations-model";
 import { seoulToday, sortDirectoryRows, type DirectorySort } from "./directory-presentation";
 import { InventoryQrCamera } from "./inventory-qr-camera";
 import { InventoryNameDictation } from "./inventory-name-dictation";
-import { requestedInventoryTab, updateInventoryAddress } from "./inventory-navigation";
+import { purchaseCalendarHref, purchaseInventoryRoute, requestedInventoryTab, updateInventoryAddress } from "./inventory-navigation";
 import { inventoryQuickScanHref, inventoryQuickScanRequested } from "./inventory-quick-scan";
 import { adaptReceiptDraft, validateInventoryReceiptPreview, type InventoryReceiptPreview, type InventoryReceiptIssue, type InventoryReceiptLine, type InventoryLineEvidence, type InventoryDocumentEvidence } from "./inventory-receipt";
 import type { InventoryEvidenceTable } from "./inventory-evidence-parser";
@@ -56,6 +56,7 @@ import { OutstandingLoans, outstandingLoans } from "./inventory-outstanding-loan
 import { InventoryWorkbenchHome } from "./inventory-workbench-home";
 import { inventoryTabNames, InventoryWorkspaceTabs, type InventoryTab as Tab } from "./inventory-workflow";
 import { InventoryOrdersWorkspace } from "./inventory-orders-workspace";
+import type { InventoryWorkflowFactory } from "./inventory-purchase-workflow";
 import { composeOrderReceiptNote, lockOrderForReceipt, validateOrderReceipt, type PurchaseOrderDraftLine, type InventoryOrderReceiptTarget } from "./inventory-orders";
 import { OrderDeliveryDialog, OrderLinkPicker, newOrderDeliveryFields, type OrderDelivery, type OrderDeliveryFields } from "./inventory-order-intake";
 import { InventoryStockBrowser } from "./inventory-stock-browser";
@@ -98,6 +99,8 @@ export interface SmartInventoryPort {
   readonly hasPendingWork: boolean;
 }
 export type SmartInventoryWorkspaceOptions = InventoryOptions & {
+  workflowServices?: InventoryWorkflowFactory;
+  workflowAvailable?: () => boolean;
   smart: SmartInventoryPort | null;
   scope: () => OpsScope | null;
   accessReady?: () => boolean;
@@ -1928,6 +1931,19 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
   const [, redraw] = useReducer((value: number) => value + 1, 0);
   useEffect(() => w.subscribe(redraw), [w]);
   const d = w.ui, s = w.viewState(), snapshot = s.snapshot, ready = w.ready(s), locked = w.locked(s);
+  const scope = w.activeInventoryScope(s);
+  const projectId = scope?.projectId, userId = scope?.userId;
+  const workflowAvailable = w.options.workflowAvailable?.() !== false;
+  const purchaseContext = useMemo(() => {
+    if (!workflowAvailable || !userId || !projectId || !w.options.workflowServices) return null;
+    const active = () => {
+      const current = w.activeInventoryScope();
+      return current?.userId === userId && current.projectId === projectId && w.options.workflowAvailable?.() !== false;
+    };
+    const services = w.options.workflowServices({ userId, projectId }, active);
+    return services ? { services, active } : null;
+  }, [w, projectId, userId, workflowAvailable]);
+  const launch = purchaseInventoryRoute(window.location.search);
   useEffect(() => {
     if (ready && d.tab === "stock") w.revealStockEntry();
   }, [w, ready, d.tab]);
@@ -1937,6 +1953,8 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
   const workflow = <div className="si-workflow-bar"><button id="oi-new-purchase" className="si-primary" disabled={locked || !w.canWrite()} onClick={() => w.tab("receive")}>＋ 증빙·표로 입고 등록</button><button id="oi-new-item" disabled={locked || !w.canWrite()} onClick={() => w.newItem()}>물품 등록</button><button id="oi-new-movement" disabled={locked || !w.canWrite()} onClick={() => w.newMovement()}>반납·재고 정정</button><button id="oi-export" disabled={locked} onClick={() => w.exportCSV()}>입고 내역 Excel CSV</button></div>;
   return <div className="si-app">
     <header className="si-header"><div><h1>물품관리</h1></div><div className="si-header-actions">{status && <span className="si-checked-at">{status}</span>}<button type="button" id="oi-refresh" onClick={() => void w.refresh()} disabled={s.busy || d.localBusy}>공동 원장 새로고침</button></div></header>
+    {workflowAvailable && launch.caseId && <div className="si-workflow-origin"><a href={purchaseCalendarHref(launch.caseId)}>캘린더로 돌아가기</a>
+      {ready && !w.canWrite() && <span>구입신청서·검수 입고 저장은 물품관리 쓰기 권한을 가진 직원이 진행합니다.</span>}</div>}
     {!ready ? <section className="si-gate" aria-busy={s.busy}>
       <span className="si-gate-icon" aria-hidden="true">↻</span>
       <h2>{s.phase === "unavailable" && s.pendingRequestId ? (s.busy ? "원래 저장 요청을 확인하고 있습니다" : "저장 결과를 확인해 주세요") :
@@ -1970,6 +1988,9 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             onOrder={locked ? undefined : itemId => { if (!w.locked()) w.tab("orders", itemId); }}
             onEdit={item => w.newItem(item)} onRestock={id => w.restockItem(id)} onReceive={() => w.tab("receive")} />}
           {d.tab === "orders" && <InventoryOrdersWorkspace key={snapshot.actorId + ":" + snapshot.projectId + ":" + w.canWrite()} snapshot={snapshot}
+            workflow={purchaseContext} initialCaseId={purchaseContext ? launch.caseId : null} initialOrderId={launch.orderId}
+            onOpenLedger={id => w.openJournal(id, null)} onPrintLabel={id => w.openLabels(id, true)}
+            onOpenStorage={id => w.tab("stock", id)}
             pendingBatch={d.pendingOrderBatch} onPendingBatchChange={lines => { d.pendingOrderBatch = lines; }}
             getCurrentSnapshot={() => w.snapshot()} onRetryPending={() => w.retry()}
             stockItemId={d.stockOrderItemId} onStockItemOpened={() => { delete d.stockOrderItemId; }}
