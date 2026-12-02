@@ -11,6 +11,8 @@ export type WorkflowFlowLink = {
   occurrenceOn: string | null;
   title: string;
   completedAt: string | null;
+  assigneeName?: string;
+  completedByName?: string;
   linkedAt: string;
   hasWorkflow: boolean;
   canShareFiles: boolean;

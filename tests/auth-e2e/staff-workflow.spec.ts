@@ -138,8 +138,8 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
   const { cases, commands } = await scenario(page, "staff", [source], options);
   await registerGoal(page, goalTitle);
   let drawer = await openCalendarRecord(page, source.title);
-  await drawer.getByRole("button", { name: "상위 업무에 연결", exact: true }).click();
-  await drawer.getByRole("combobox", { name: "상위 업무", exact: true }).selectOption(activeId);
+  await drawer.getByRole("button", { name: "최종업무에 연결", exact: true }).click();
+  await drawer.getByRole("combobox", { name: "최종업무", exact: true }).selectOption(activeId);
   await drawer.getByRole("combobox", { name: "연결할 단계", exact: true }).selectOption(stepKey);
   await drawer.getByRole("checkbox", { name: sourceFile.name }).check();
   await drawer.getByRole("button", { name: "단계에 연결", exact: true }).click();

@@ -34,6 +34,10 @@ export type WorkflowStepPlan = { estimatedMinutes?: number | null; subtasks?: Wo
 export type WorkflowStepDefinition = WorkflowStepPlan & { key: string; title: string; requirement: WorkflowRequirement; hint?: string };
 export type WorkflowStep = WorkflowStepDefinition & { status: WorkflowStepStatus; note: string; followUpOn: string | null };
 
+export function workflowCurrentStep<T extends { status: WorkflowStepStatus }>(steps: readonly T[]): T | undefined {
+  return steps.find(step => step.status === "active" || step.status === "waiting") ?? steps.find(step => step.status === "pending");
+}
+
 export type WorkflowProcedureTemplate = {
   id: string; domainKey: string; section: string; category: WorkflowCategory;
   revision: number; steps: WorkflowStepDefinition[];
@@ -76,13 +80,13 @@ export type WorkflowCaseSummary = {
   category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string; sourceCaseId: string | null;
   status: "open" | "closed"; revision: number;
   templateId?: string; templateRevision?: number; templateSection?: string;
-  section?: string; completedAt?: string;
+  section?: string; completedAt?: string; expenditure?: boolean | null; purchaseLinked?: boolean;
 };
 export type WorkflowDetails = {
   case: WorkflowCaseSummary & { steps: WorkflowStep[]; outcome: string };
   history: {
     action: string; actorName: string; recordedAt: string; stepKey: string | null; note: string;
-    previousStatus: WorkflowStepStatus | null; resultingStatus: WorkflowStepStatus | null;
+    previousStatus: WorkflowStepStatus | null; resultingStatus: WorkflowStepStatus | null; completedDots?: string[];
   }[];
   canEdit: boolean; canManage: boolean; workCompletedAt: string | null;
 };
@@ -96,10 +100,12 @@ export type WorkflowCreate = WorkflowStart & { op: "create"; task: Extract<Share
 export type WorkflowAttach = { op: "attach"; dutyId: string; category: WorkflowCategory; year: number };
 type WorkflowUpdate = { id: string; expectedRevision: number };
 export type WorkflowTimelineChange = { stepKey: string } & (
-  | { action: "add" | "update"; title: string; estimatedMinutes: number | null; subtasks: WorkflowStageSubtask[] }
+  | { action: "add" | "update"; title: string; estimatedMinutes: number | null; subtasks: WorkflowStageSubtask[]; requirement?: WorkflowRequirement }
+  | { action: "move"; position: number }
   | { action: "remove" }
 );
 export type WorkflowCommand = WorkflowCreate | WorkflowAttach
+  | (WorkflowUpdate & { op: "setExpenditure"; expenditure: boolean | null })
   | (WorkflowUpdate & { op: "step"; stepKey: string; status: WorkflowStepStatus; note: string; followUpOn: string | null })
   | (WorkflowUpdate & { op: "approveSkip"; stepKey: string; note: string })
   | (WorkflowUpdate & { op: "finish"; outcome: string })
@@ -177,7 +183,7 @@ export function stepsFromWorkflowCase(category: WorkflowCategory, source?: Workf
   const definitions = new Map(defaults.map(step => [step.key, step]));
   const steps = source.steps.map(({ key, title, requirement, estimatedMinutes, subtasks }) => {
     const current = definitions.get(key);
-    const definition = current ? { ...current, ...(purchasePhaseForStep({ key, subtasks }) ? { title } : {}), requirement: requirement === "required" ? requirement : current.requirement }
+    const definition = current ? { ...current, ...(purchasePhaseForStep({ key, subtasks }) ? { title } : {}), requirement }
       : { key, title, requirement };
     return {
       ...definition,

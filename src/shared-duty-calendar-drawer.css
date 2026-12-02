@@ -176,11 +176,6 @@
 .shared-duty-calendar-drawer .workflow-calendar-case { gap: 7px; }
 .shared-duty-calendar-drawer .workflow-calendar-case .workflow-panel { background: #fff; }
 .workflow-calendar-case .workflow-timeline-card { gap: 7px; }
-.workflow-calendar-case .workflow-timeline > li[aria-current="step"]::before {
-  border-color: #286853;
-  background: #286853;
-  color: #fff;
-}
 .workflow-calendar-case .workflow-timeline > li[data-drawer-linked-step] > .workflow-timeline-card { border-color: #679582; }
 .workflow-calendar-uploader { display: grid; gap: 6px; }
 .workflow-calendar-suggestions {

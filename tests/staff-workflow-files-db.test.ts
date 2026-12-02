@@ -59,6 +59,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/20261130054207_staff_workflow_files.sql","utf8"));
   await db.exec("alter table portal_private.staff_workflow_steps add column timeline jsonb not null default '{}'::jsonb");
   await db.exec(readFileSync("supabase/migrations/20261202042555_staff_workflow_dot_files.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261202074735_staff_workflow_document_formats.sql","utf8"));
 });
 afterAll(async () => db?.close());
 
@@ -108,6 +109,33 @@ it("keeps evidence on its original DOT through renaming, retries and attempted r
   } finally {
     await db.exec("rollback");
   }
+});
+
+it("accepts the same Korean office originals in Storage and both the stage and DOT ledgers", async () => {
+  await db.exec("begin");
+  try {
+    const { rows: [config] } = await db.query<{public: boolean; allowed_mime_types: string[]; file_size_limit: number}>(
+      "select public,allowed_mime_types,file_size_limit from storage.buckets where id=$1", [bucket]);
+    expect(config.public).toBe(false);
+    expect(Number(config.file_size_limit)).toBe(20 * 1024 * 1024);
+    await db.query("update portal_private.staff_workflow_steps set timeline=$1 where step_key='collect'", [
+      JSON.stringify({ subtasks: [{ key: "verify", title: "서류 확인", done: false, important: false }] })]);
+    await login(owner);
+    for (const [ext, mime] of [["hwp","application/x-hwp"],["hwpx","application/vnd.hancom.hwpx"],
+      ["xls","application/vnd.ms-excel"],["heic","image/heic"]]) {
+      expect(config.allowed_mime_types).toContain(mime);
+      for (const dot of [false, true]) {
+        const id = crypto.randomUUID(), name = "개별 업무 서류." + ext;
+        const sql = dot ? "portal_staff_workflow_dot_file_prepare_v1($1,auth.uid(),$2,$3,'material','collect','verify',$4,$5,4,$6)" :
+          "portal_staff_workflow_file_prepare_v1($1,auth.uid(),$2,$3,'material','collect',$4,$5,4,$6)";
+        await db.query("select public." + sql, [project,caseId,id,name,mime,hash]);
+        await db.query("insert into storage.objects values ($1,$2,auth.uid()::text,jsonb_build_object('size',4,'mimetype',$3::text))", [bucket,path(id),mime]);
+        expect((await commit(id)).rows[0].file).toMatchObject({ id, name, mime, dotKey: dot ? "verify" : null, stepKey: "collect" });
+      }
+    }
+    await expect(db.query("select public.portal_staff_workflow_file_prepare_v1($1,auth.uid(),$2,$3,'material','collect','서류.hwp','text/html',4,$4)",
+      [project,caseId,crypto.randomUUID(),hash])).rejects.toThrow(/check constraint/);
+  } finally { await db.exec("rollback"); }
 });
 
 it("binds immutable reservation, real object metadata, step and current roles through closure", async () => {

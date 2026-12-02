@@ -150,3 +150,59 @@ it("resets prior DOT completion when repeating or adapting a closed occurrence w
   }
   expect((await detail(id)).case.steps[0].subtasks?.[0].done).toBe(true);
 });
+
+it("moves real stages in both directions at full capacity and keeps all linked work, history, and permission checks", async () => {
+  const stages = [...general.steps, ...Array.from({length: 27}, (_, i) =>
+    ({key: "stage" + i, title: "단계 " + i, requirement: "optional" as const}))];
+  const {id} = await create(stages);
+  await command(timeline(id, 1, "update", "prepare", {title: "조사", ...plan}));
+  await step(id, 2, "prepare", "done");
+  const request = timeline(id, 3, "move", "prepare", {position: 30});
+  await expect(command(request, colleague)).rejects.toMatchObject({code: "42501"});
+  const key = randomUUID();
+  expect(await command(request, owner, key)).toEqual({id, revision: 4});
+  expect(await command(request, owner, key)).toEqual({id, revision: 4});
+  await expect(command({...request, position: 2}, owner, key)).rejects.toMatchObject({code: "40001"});
+  await expect(command(request)).rejects.toMatchObject({code: "40001"});
+  const moved = await detail(id, colleague);
+  expect(moved.case.steps.map(s => s.key)).toEqual([...stages.slice(1).map(s => s.key), "prepare"]);
+  expect(moved.case.steps.at(-1)).toMatchObject({key: "prepare", title: "조사", status: "done", ...plan});
+  expect(moved.history.find(e => e.note.includes("1 → 30"))).toMatchObject({stepKey: "prepare", actorName: "담당자"});
+  await expect(command(timeline(id, 4, "move", "prepare", {position: 31}))).rejects.toMatchObject({code: "22023"});
+  await command(timeline(id, 4, "move", "prepare", {position: 1}), manager);
+  expect((await detail(id)).case.steps.map(s => s.key)).toEqual(stages.map(s => s.key));
+});
+
+it("edits requirement with a title, preserves it for legacy editors, and retains approved exceptions", async () => {
+  const {id} = await create();
+  const add = timeline(id, 1, "add", "review", {title: "검토", ...plan, requirement: "required"});
+  await command(add);
+  await command(timeline(id, 2, "update", "review", {title: "준비", ...plan}));
+  expect((await detail(id)).case.steps.at(-1)?.requirement).toBe("required");
+  await command(timeline(id, 3, "update", "review", {title: "신청", ...plan, requirement: "optional"}));
+  const changed = (await detail(id, colleague)).case.steps.at(-1);
+  expect(changed).toMatchObject({title: "신청", requirement: "optional", ...plan});
+  await expect(command(timeline(id, 4, "update", "review", {title: "신청", ...plan, requirement: null}))).rejects.toMatchObject({code: "22023"});
+  await expect(command(timeline(id, 4, "move", "review", {position: 5}))).rejects.toMatchObject({code: "22023"});
+  await command({op: "approveSkip", id, expectedRevision: 4, stepKey: "prepare", note: "관리자 승인"}, manager);
+  await expect(command(timeline(id, 5, "update", "prepare", {title: "정정", ...plan, requirement: "optional"})))
+    .rejects.toThrow("staff_workflow_approved_step_locked");
+});
+
+it("reuses the saved requirement of a baseline stage without changing the defaults for brand-new plans", async () => {
+  const {id} = await create();
+  const changed = {title: "회차별 선택", requirement: "optional" as const, estimatedMinutes: null, subtasks: []};
+  let {revision} = await command(timeline(id, 1, "update", "run", changed));
+  for (const key of ["prepare", "evidence"]) revision = (await step(id, revision, key, "done")).revision;
+  await dutyCommand({op: "complete", id});
+  await command({op: "finish", id, expectedRevision: revision, outcome: "완료"});
+  const copied = stepsFromWorkflowCase("general", (await detail(id)).case);
+  expect(copied.find(s => s.key === "run")?.requirement).toBe("optional");
+  for (const mode of ["repeat", "adapt"]) {
+    const next = await create(copied, {mode, sourceCaseId: id});
+    expect((await detail(next.id)).case.steps.find(s => s.key === "run")?.requirement).toBe("optional");
+  }
+  await expect(create(copied)).rejects.toThrow("staff_workflow_baseline_required");
+  await expect(create(copied.map(s => s.key === "prepare" ? {...s, requirement: "optional" as const} : s), {mode: "adapt", sourceCaseId: id}))
+    .rejects.toThrow("staff_workflow_baseline_required");
+});

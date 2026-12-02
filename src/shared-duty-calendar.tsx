@@ -5,6 +5,7 @@ import {
   type CalendarHistoryItem, type CalendarTaskAction,
 } from "./shared-duty-calendar-actions";
 import { workflowSectionKey } from "./staff-workflow-model";
+import type { CalendarTimelineSource } from "./shared-duty-calendar-timeline";
 import { calendarWeekStart } from "./staff-duty-calendar-days";
 import { dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
@@ -44,7 +45,7 @@ type Props = {
   onEditCalendar?: (task: SharedDuty, settings: SharedDutyCalendarSettings) => Promise<boolean>;
   recentColors?: readonly string[];
   onDeleteTask?: (task: SharedDuty, childIndex?: number) => Promise<boolean>;
-  workflowDutyIds?: { has(id: string): boolean };
+  timeline?: CalendarTimelineSource;
   onOpenWorkflow?: (id: string, mode: WorkflowIntent, childIndex?: number, opener?: HTMLButtonElement) => void;
   quickCategories?: readonly CalendarQuickCategory[];
   recurringQuickCategories?: readonly CalendarQuickCategory[];
@@ -69,7 +70,7 @@ type CalendarEntry = {
   workType: SharedDutyStructure["workType"];
   done: boolean;
 };
-type TaskTrigger = { entry: CalendarEntry; date: string; key: string; button: HTMLButtonElement };
+type TaskTrigger = { entry: CalendarEntry; date: string; key: string; button: HTMLButtonElement; ribbon?: boolean };
 type TaskDialog = { trigger: TaskTrigger; action: CalendarTaskAction };
 type MemoEdit = {
   date: string;
@@ -237,7 +238,7 @@ function DutyAgendaRow({ entry, category, triggerProps, menuProps, canEdit, onEd
 
 export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, memoScope, canEditTask, canDeleteTask,
-  onEditCalendar, onDeleteTask, workflowDutyIds, onOpenWorkflow, onRegisterDate, quickCategories, recurringQuickCategories, canEditQuick, onEditQuick,
+  onEditCalendar, onDeleteTask, timeline, onOpenWorkflow, onRegisterDate, quickCategories, recurringQuickCategories, canEditQuick, onEditQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
   onOpenTask, onPlaceExisting, canEditDetails, onEditDetails }: Props) {
   const [mode, setMode] = useState<Mode>("month");
@@ -383,7 +384,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const dialogTask = dialog && tasks.find(task => task.id === dialog.trigger.entry.task.id);
   const dialogEntry = dialog && fromTrigger(dialog.trigger, tasks);
   const menuCanOpenWorkflow = menuEntry && !!onOpenWorkflow
-    && (menuEntry.task.assigneeId === actorId || !!workflowDutyIds?.has(menuEntry.task.id));
+    && (menuEntry.task.assigneeId === actorId || !!timeline?.cases.has(menuEntry.task.id));
   const menuCanChange = menuEntry && (!!onOpenTask && canEditDetails?.(menuEntry.task, menuEntry.childIndex) ||
     menuEntry.task.assigneeId === actorId && menuCanOpenWorkflow);
 
@@ -564,11 +565,11 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     };
   }
 
-  function taskTrigger(entry: CalendarEntry, entryDate: string, surface: string, swatch = false): ButtonHTMLAttributes<HTMLButtonElement> {
+  function taskTrigger(entry: CalendarEntry, entryDate: string, surface: string, options: { swatch?: boolean; ribbon?: boolean } = {}): ButtonHTMLAttributes<HTMLButtonElement> {
     const key = surface + ":" + entryKey(entry);
     const open = !!menuEntry && menu?.key === key;
     const described = !!hintEntry && hint?.key === key && !menu && !dialog;
-    const target = (button: HTMLButtonElement) => ({ entry, date: entryDate, key, button });
+    const target = (button: HTMLButtonElement) => ({ entry, date: entryDate, key, button, ribbon: options.ribbon });
     const showHint = (button: HTMLButtonElement) => {
       if (menu || dialog) return;
       stopHintClose();
@@ -590,7 +591,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       };
     }
     if (surface === "agenda-menu") action["aria-label"] = "업무 메뉴 · " + entry.title;
-    if (swatch && (availableActions(entry).settings || !canShowDetail)) {
+    if (options.swatch && (availableActions(entry).settings || !canShowDetail)) {
       action = availableActions(entry).settings ? {
         "aria-label": "업무 표시 색 변경 · " + entry.title, "aria-haspopup": "dialog",
         onClick: event => showTaskSettings(target(event.currentTarget)),
@@ -608,6 +609,13 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       onPointerEnter: event => { if (event.pointerType !== "touch") showHint(event.currentTarget); },
       onPointerLeave: scheduleHintClose,
       onKeyDown: event => {
+        if (described && options.ribbon && (event.key === "PageDown" || event.key === "PageUp")) {
+          const panel = document.getElementById(hintId);
+          if (panel && panel.scrollHeight > panel.clientHeight) {
+            event.preventDefault();
+            panel.scrollBy(0, (event.key === "PageDown" ? 1 : -1) * panel.clientHeight * 0.8);
+          }
+        }
         if (event.key === "Escape" && described) {
           event.preventDefault();
           event.stopPropagation();
@@ -624,7 +632,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       data-calendar-row-dot={position === "row" ? key : undefined}
       data-work-type={entry.workType ?? undefined} data-color={interval.color ?? undefined}
       style={interval.color ? { "--calendar-entry-color": interval.color } as CSSProperties : undefined}
-      tabIndex={value === date ? 0 : -1} {...taskTrigger(entry, value, position + "-dot", true)} />;
+      tabIndex={value === date ? 0 : -1} {...taskTrigger(entry, value, position + "-dot", { swatch: true })} />;
   }
 
   function overflowButton(value: string, ribbons: number, dots: number) {
@@ -830,7 +838,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
                 data-segment-from={from} data-segment-through={through} data-work-type={entry.workType ?? undefined}
                 data-completed={entry.done ? "true" : undefined} data-deadline={deadline ? "true" : undefined}
                 data-continues-left={continuesLeft ? "true" : undefined} data-continues-right={continuesRight ? "true" : undefined}>
-                <button type="button" className="shared-duty-calendar-preview" {...taskTrigger(entry, triggerDate, week.from + ":" + from)}
+                <button type="button" className="shared-duty-calendar-preview" {...taskTrigger(entry, triggerDate, week.from + ":" + from, { ribbon: true })}
                   aria-description={[(interval.shared && "공유 업무"), description].filter(Boolean).join(" · ") || undefined} tabIndex={tabIndex}>
                   {interval.shared && <CalendarShareMark place="ribbon" />}
                   <span className="shared-duty-calendar-preview-title">{entry.title}</span>
@@ -939,9 +947,10 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
           else showTaskMenu({ entry, date: overflow.value, key: "overflow:" + entryKey(entry), button: overflow.anchor });
         }} />)}</ol>
     </CalendarOverflowPopover>}
-    {hint && hintEntry && !menu && !dialog && <CalendarTaskContext id={hintId} task={calendarContextTask(hintEntry)} entryTitle={hintEntry.title} category={hintCategory || undefined}
+    {hint && hintEntry && !menu && !dialog && !busy && <CalendarTaskContext id={hintId} task={calendarContextTask(hintEntry)} entryTitle={hintEntry.title} category={hintCategory || undefined}
       child={hintEntry.childIndex !== undefined} anchor={hint.button} today={today}
-      history={hintHistory || noHistory} />}
+      history={hintHistory || noHistory} timeline={hint.ribbon ? timeline : undefined}
+      onPointerEnter={stopHintClose} onPointerLeave={scheduleHintClose} onDismiss={closeHint} />}
     {menu && menuEntry && <CalendarTaskMenu id={menuId} title={menuEntry.title} anchor={menu.button} busy={busy}
       allowed={availableActions(menuEntry)} onChoose={action => {
         setDialog({ trigger: menu, action });

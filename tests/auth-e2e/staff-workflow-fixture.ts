@@ -40,6 +40,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
     uploadFiles?: (typeof material)[];
     purchaseRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
     flowRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
+    helpRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
   } = {}) {
   const service = rolePageRouteService("education", true);
   await service.attach(page);
@@ -88,6 +89,13 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
       throw new Error("Unexpected purchase RPC " + rpc);
     }
     switch (rpc) {
+      case "portal_staff_workflow_help_count_v1":
+        return options.helpRpc ? options.helpRpc(route, rpc, ids[actor]) : route.fulfill({ json: 0 });
+      case "portal_staff_workflow_help_v1":
+      case "portal_staff_workflow_help_command_v1":
+        if (options.helpRpc) return options.helpRpc(route, rpc, ids[actor]);
+        if (rpc.endsWith("command_v1")) throw new Error("Unexpected stage request");
+        return route.fulfill({ json: [] });
       case "portal_staff_workflow_flow_v1":
       case "portal_staff_workflow_flow_command_v1":
         if (options.flowRpc) return options.flowRpc(route, rpc, ids[actor]);
@@ -147,7 +155,10 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
         if (command.expectedRevision !== row.revision) {
           return route.fulfill({ status: 409, json: { code: "40001", message: "staff_workflow_revision_conflict" } });
         }
-        if (command.op === "step") {
+        if (command.op === "setExpenditure") {
+          row.expenditure = command.expenditure;
+          record(row.id, command.op, null, command.expenditure ? "지출 있음" : "지출 없음");
+        } else if (command.op === "step") {
           const step = row.steps.find(s => s.key === command.stepKey)!;
           record(row.id, command.op, step.key, command.note, step.status, command.status);
           Object.assign(step, { status: command.status, note: command.note, followUpOn: command.followUpOn });
@@ -156,11 +167,23 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
           record(row.id, command.op, step.key, command.note, step.status, "skipped");
           Object.assign(step, { status: "skipped", note: command.note });
         } else if (command.op === "editTimeline") {
-          const changes = { title: command.title, estimatedMinutes: command.estimatedMinutes, subtasks: command.subtasks };
+          const changes = {
+            ...(command.title !== undefined ? { title: command.title } : {}),
+            ...(command.estimatedMinutes !== undefined ? { estimatedMinutes: command.estimatedMinutes } : {}),
+            ...(command.subtasks !== undefined ? { subtasks: command.subtasks } : {}),
+            ...(command.requirement !== undefined ? { requirement: command.requirement } : {}),
+          };
           if (command.action === "add") {
-            row.steps.push({ key: command.stepKey, status: "pending", requirement: "optional", note: "", followUpOn: null, ...changes });
+            row.steps.push({ key: command.stepKey, title: command.title, status: "pending", requirement: "optional", note: "", followUpOn: null, ...changes });
           } else if (command.action === "update") {
             Object.assign(row.steps.find(step => step.key === command.stepKey)!, changes);
+          } else if (command.action === "move") {
+            const index = row.steps.findIndex(step => step.key === command.stepKey);
+            expect(index).toBeGreaterThanOrEqual(0);
+            expect(command.position).toBeGreaterThanOrEqual(1);
+            expect(command.position).toBeLessThanOrEqual(row.steps.length);
+            const [moved] = row.steps.splice(index, 1);
+            row.steps.splice(command.position - 1, 0, moved);
           } else {
             row.steps = row.steps.filter(step => step.key !== command.stepKey);
           }
