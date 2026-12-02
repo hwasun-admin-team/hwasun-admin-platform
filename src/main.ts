@@ -1,3 +1,4 @@
+import { staffHelpNotifications } from "./staff-workflow-help-notifications";
 import { MealsWorkspace } from "./meals-workspace";
 import { InstructorPaymentWorkspace } from "./instructor-payment-workspace";
 import { InstructorVaultRepository } from "./instructor-vault-repository";
@@ -390,6 +391,7 @@ const accountPasswordWorkspace = new AccountPasswordWorkspace(
   },
 );
 const commonStaffDuty = new CommonStaffDutyWorkspace(cloud?.client ?? null);
+const stageNotifications = staffHelpNotifications();
 const isStaffDutyPage = (page = tab) => page === staffDutyPage;
 const isStaffDirectoryPage = (page = tab) => page === "직원·업무분장";
 const isHrPage = (page = tab) => ["출장·복무", "출장·여비"].includes(page);
@@ -430,11 +432,20 @@ function currentStaffDutyScope() {
   }, policy) : null;
   return scope && policy ? { ...scope, pageRole: policy.role, canManage: policy.canManage, canViewTeam: policy.role === "education-lead" } : null;
 }
+function syncStageNotifications() {
+  const scope = currentStaffDutyScope();
+  if (!scope || !cloud) { stageNotifications.clear(); return; }
+  stageNotifications.bind(cloud.client, scope, () => {
+    const latest = currentStaffDutyScope();
+    return latest?.userId === scope.userId && latest.projectId === scope.projectId;
+  }, currentPagePolicy()?.revision ?? 0);
+}
 function canOpenPage(page: string) {
   return isStaffDutyPage(page) ? !!currentStaffDutyScope() : policyShowsPage(currentPagePolicy(), page);
 }
 function withinBusinessScope(page: string): boolean {
   if (isStaffDutyPage(page)) return !!currentStaffDutyScope();
+  if (page === "알림" && currentStaffDutyScope() && canOpenPage(page)) return true;
   if (!cloud || !connected) return true;
   const policy = currentPagePolicy();
   if (page === "회의 관리" && personallyGrantedPage(policy, page)) return false;
@@ -852,13 +863,18 @@ function policySignature(policy: RolePageAccessSnapshot | null | undefined): str
 
 function syncVerifiedPagePolicy() {
   const status = rolePages.state();
-  if (status.phase === "loading") { if (isStaffDutyPage()) commonStaffDuty.suspend(); return; }
+  if (status.phase === "loading") {
+    if (isStaffDutyPage() && !commonStaffDuty.holdFileChoice()) commonStaffDuty.suspend();
+    return;
+  }
   lastVerifiedPages = status.snapshot;
+  if (commonStaffDuty.holdingFileChoice && !status.snapshot) commonStaffDuty.clearPrivate();
   if (!connected || loadingData || authBusy || saving || status.phase === "disconnected") return;
   const policy = currentPagePolicy(), next = policySignature(policy);
   if (isStaffDutyPage() && status.phase === "ready") {
     const scope = currentStaffDutyScope();
-    if (scope) commonStaffDuty.connect(scope);
+    if (scope) commonStaffDuty.connect(scope, true);
+    else commonStaffDuty.clearPrivate();
   }
   if (next === appliedPageSettings) return;
   appliedPageSettings = next;
@@ -876,6 +892,7 @@ function syncVerifiedPagePolicy() {
 rolePages.subscribe(syncVerifiedPagePolicy);
 
 function clearPrivateView(preserveFoundationDraft = false) {
+  stageNotifications.clear();
   closeAuthGuidance();
   dismissSignupValidation();
   const passwordWasBusy = accountPasswordWorkspace.busy;
@@ -972,6 +989,7 @@ function administrationPageView(context: AdministrationContext): string | null {
   const policy = currentPagePolicy();
   if (isStaffDutyPage()) return currentStaffDutyScope() ? commonStaffDuty.view() : '<section class="card access-gate"><h1>통합 업무분장</h1><p>현재 기관에서 승인된 내부직원 계정만 이용할 수 있습니다.</p><button data-go="내 계정">내 계정 · 기관 확인</button><button id="role-page-retry">접근 다시 확인</button></section>';
   if (connected && !canOpenPage(tab)) return pageRestrictionNotice();
+  if (tab === "알림" && currentStaffDutyScope()) return '<section class="card"><h1>업무 단계 알림</h1><div data-stage-notification-list aria-live="polite"></div></section>';
   if (policy && pageOnlyGrant(tab)) return limitedPageContent(tab, policy, context);
   const managed = cloud?.accountAccess;
   if (managed && connected && ["내정보", "도움말"].includes(tab) && canOpenPage(tab)) {
@@ -1136,6 +1154,7 @@ function render() {
       });
     }
     pruneRestrictedLinks(app);
+    syncStageNotifications();
     return;
   }
   const searchFocus = routeSearchFocus();
@@ -1172,6 +1191,7 @@ function render() {
   app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${observer ? pendingObserverTopbar(account) : administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${observer ? pendingObserverNavigation() : administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${breadcrumb}${banner ? `<div class="demo-banner admin-environment-note">${banner}</div>` : ""}${observer ? "" : administrationMobileNavigation(tab, context, workspacePages)}${!observer && cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(visibleShellNotice())}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${observer || cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!observer && !findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${foundationContext}${archiveShortcut}${content}</main>${footer}</div></div>`;
   bind();
   pruneRestrictedLinks(app);
+  syncStageNotifications();
   restoreRouteSearch(searchFocus);
   restoreLibraryTabScroll(previousLibraryScroll);
   // Restore the selected mobile tab horizontally without moving the page vertically.

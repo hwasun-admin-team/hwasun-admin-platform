@@ -1,3 +1,4 @@
+import { StageHelpRoute, StageHelpMailbox } from "./staff-workflow-stage-help";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { seoulToday } from "./directory-presentation";
@@ -11,6 +12,7 @@ import {
 } from "./shared-staff-duty-api";
 import { reserveSharedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyCalendar } from "./shared-duty-calendar";
+import { readCalendarTimeline } from "./shared-duty-calendar-timeline";
 import { normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
 import { CalendarDrawerShell, SharedDutyCalendarDrawer } from "./shared-duty-calendar-drawer";
 import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layout";
@@ -100,6 +102,14 @@ function isWorkflowSubmission(command: Submission["command"]): command is Workfl
 
 function pendingChildren(task: SharedDuty) {
   return (task.structure?.checklist.length ?? 0) > (task.completedSubtasks?.length ?? 0);
+}
+
+function markDutyFilePicker(target: EventTarget | null) {
+  if (!(target instanceof HTMLInputElement) || target.type !== "file") return;
+  for (const prior of Array.from(document.querySelectorAll<HTMLInputElement>("input[data-workflow-file-choice]"))) {
+    delete prior.dataset.workflowFileChoice;
+  }
+  target.dataset.workflowFileChoice = "true";
 }
 
 function canEditScheduledWork(task: SharedDuty, actorId: string, manager: boolean, childIndex?: number) {
@@ -287,6 +297,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const api = useMemo(() => createSharedDutyApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const workflowApi = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const workflowFileApi = useMemo(() => createStaffWorkflowFilesApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
+  const readTimeline = useCallback((caseId: string) => readCalendarTimeline(caseId, workflowApi, workflowFileApi),
+    [workflowApi, workflowFileApi]);
   const proceduresApi = useMemo(() => createStaffWorkflowProceduresApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const view = canManage ? "institution" : "mine";
   const today = useSeoulDay();
@@ -1118,7 +1130,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         </details>
         {calendarRegistration && !workflowDraft && <div className="shared-duty-entry-path">
           {draftShape === "bar" ? <button type="button" onClick={startGoalPlan}>단계와 점 업무 계획</button>
-            : <span>점 업무는 먼저 기록하고, 나중에 상위 업무의 단계에 연결할 수 있습니다.</span>}
+            : <span>점 업무는 먼저 기록하고, 나중에 최종업무의 단계에 연결할 수 있습니다.</span>}
         </div>}
         <details className="shared-duty-form-workflow" open={!!workflowDraft}
           onInvalidCapture={event => { event.currentTarget.open = true; }}>
@@ -1138,7 +1150,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         </div>
       </fieldset>
     </form>;
-  return <section className="shared-duty-workspace" aria-label="나의 업무">
+  return <section className="shared-duty-workspace" aria-label="나의 업무"
+    onClickCapture={event => markDutyFilePicker(event.target)}>
+    <StageHelpRoute api={workflowApi.help} onChanged={refreshWorkflows} />
     <header className="shared-duty-heading">
       <h2>{boardOpen ? "통합 업무분장" : "나의 업무"}</h2>
       {!boardOpen && <div className="shared-duty-actions">
@@ -1244,11 +1258,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           saving={saving} actionError={writeError} canEditTask={canEditTask} onDeleteTask={deleteTask}
           onEditCalendar={editCalendar} recentColors={recentColors}
           categoryByDuty={categoryByDuty} categoryHistory={categoryHistory}
-          workflowDutyIds={workflows} onOpenWorkflow={openTaskWorkflow}
+          timeline={{ cases: workflows, loading: workflowLoading, error: workflowError, read: readTimeline }} onOpenWorkflow={openTaskWorkflow}
           quickCategories={favoriteCategories} recurringQuickCategories={repeatingCategories}
           categoryFilter={showPersonalCategories ? "나의 업무" : calendarSection} filterTask={filteredCalendarTask}
           onOpenTask={(taskId, childIndex, opener, date) => openCalendarTask(taskId, childIndex, opener, undefined, undefined, date)}
           handoffInbox={<>
+            <StageHelpMailbox api={workflowApi.help} actorId={userId} />
             <StaffWorkflowInbox api={workflowApi} fileApi={workflowFileApi} actorId={userId} cases={workflowCases} onOpenCase={openWorkflow}
               locked={saving || !!attempt} onPendingChange={archivePending} reloadToken={workflowRevision} />
             <StaffPurchaseFinanceQueue api={workflowApi.purchase} flowApi={workflowApi} fileApi={workflowFileApi}
@@ -1353,8 +1368,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           scope={scope} active={active} manager={manager} blocked={blocked} onSaved={refresh} />}
         {(dutyCalendarInterval(drawerTask, drawerChild)?.shape === "dot" || drawerTask.calendar?.importance === "low" ||
           dutyDatePlan(drawerTask, drawerChild).recurring || drawerChild !== undefined) &&
-          <StaffWorkflowDotLink api={workflowApi} fileApi={workflowFileApi} task={drawerTask} childIndex={drawerChild}
-            occurrenceOn={calendarDrawer?.occurrenceOn ?? null} cases={workflowCases} locked={saving || !!attempt} onPendingChange={archivePending} reloadToken={workflowRevision}
+          <StaffWorkflowDotLink onOpenCase={id => { closeCalendarTask(); openWorkflow(id); }} api={workflowApi} fileApi={workflowFileApi} task={drawerTask} childIndex={drawerChild}
+            occurrenceOn={calendarDrawer?.occurrenceOn ?? null} cases={workflowCases} locked={blocked} onPendingChange={archivePending} reloadToken={workflowRevision}
             onChanged={refreshWorkflows} />}
       </>}
       onStartWorkflow={() => prepareTaskWorkflow(drawerTask)}

@@ -730,3 +730,29 @@
 .shared-calendar-task-dialog button.shared-calendar-action-primary { border-color: var(--calendar-action-green); background: var(--calendar-action-green); color: #fff; }
 .shared-calendar-task-dialog button.shared-calendar-action-primary:not(:disabled):hover { background: #104a3f; }
 .shared-calendar-dialog-error { padding: 8px 9px; border-radius: 6px; background: #fff2eb; color: #8a372a; font-size: .87rem; }
+
+.shared-calendar-task-context[data-timeline-preview] {
+  width: min(28rem, calc(100vw - 16px));
+  box-sizing: border-box;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+}
+.calendar-timeline-counts { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; color: #405f59; }
+.calendar-timeline-counts strong { margin-inline-end: auto; color: #193f37; }
+.calendar-timeline-stages { margin: 0; padding: 0; list-style: none; }
+.calendar-timeline-stages > li { position: relative; padding: 5px 0 6px; }
+.calendar-timeline-stages > li + li { border-block-start: 1px solid #dce7e1; }
+.shared-calendar-task-context .calendar-timeline-stages li { display: block; }
+.calendar-timeline-stage-title { display: grid; grid-template-columns: 1.55rem minmax(0,1fr) auto; align-items: baseline; gap: .4rem; }
+.calendar-timeline-stage-number { border: 1px solid #a8c2b8; background: #f1f6f3; border-radius: 50%; text-align: center; font-variant-numeric: tabular-nums; }
+.calendar-timeline-stage-title small, .calendar-timeline-dots small { color: #51675f; font-size: .78rem; }
+.calendar-timeline-stages [aria-current="step"] .calendar-timeline-stage-number { color: white; background: #21685a; border-color: #21685a; }
+.calendar-timeline-stages [data-stage-status="done"] .calendar-timeline-stage-number { background: #dcefe2; }
+.shared-calendar-task-context .calendar-timeline-dots,
+.shared-calendar-task-context .calendar-timeline-files { margin-block-start: 3px; margin-inline-start: 1.95rem; }
+.calendar-timeline-dots > li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .35rem; }
+.calendar-timeline-dot-symbol { font-size: .64rem; color: #456c61; }
+.calendar-timeline-dots [data-dot-done] .calendar-timeline-dot-symbol { color: #117747; font-size: .82rem; }
+.shared-calendar-task-context .calendar-timeline-dots .calendar-timeline-files { margin-inline-start: .95rem; }
+.calendar-timeline-files { color: #38574f; font-size: .8rem; }
