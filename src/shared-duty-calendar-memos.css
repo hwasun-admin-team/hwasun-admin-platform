@@ -1,0 +1,58 @@
+.shared-duty-calendar .shared-calendar-date-memo-link {
+  color: #145e4f;
+  font-weight: 650;
+}
+.shared-calendar-date-memo-link > span { font-size: .86rem; }
+.shared-calendar-memo-load { color: #546964; padding-inline: 7px; font-size: .8rem; }
+.shared-calendar-memo-load p { margin-block: 4px; }
+
+.shared-duty-calendar button.shared-calendar-memo-marker {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  min-block-size: 22px;
+  min-inline-size: 16px;
+  padding: 0 1px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: .73rem;
+  line-height: 1;
+}
+.shared-duty-calendar button.shared-calendar-memo-marker:hover { background: #f7edc7; }
+.shared-duty-calendar button.shared-calendar-memo-marker:focus-visible { outline-offset: -1px; }
+.shared-calendar-memo-preview {
+  position: fixed;
+  z-index: 1102;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 9px 12px;
+  border: 1px solid #bda963;
+  border-radius: 7px;
+  background: #fffbed;
+  color: #483900;
+  box-shadow: 0 6px 18px #173c3e28;
+  font-size: .875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.shared-calendar-memo-dialog footer .shared-calendar-memo-delete { margin-inline-end: auto; }
+
+@container duty-calendar-board (min-width: 451px) and (max-width: 740px) {
+  .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) .shared-duty-calendar-day { min-inline-size: 19px; }
+  .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) button[data-calendar-header-dot] { min-inline-size: 6px; }
+}
+@container duty-calendar-board (max-width: 450px) {
+  .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) { grid-template-columns: minmax(0, 1fr) auto; }
+  .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) .shared-duty-calendar-day,
+  .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) .shared-duty-calendar-more { grid-column: 1 / -1; }
+  .shared-duty-calendar button.shared-calendar-memo-marker {
+    grid-area: 1 / 2;
+    align-self: end;
+    z-index: 1;
+    min-block-size: 18px;
+  }
+}

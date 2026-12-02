@@ -355,12 +355,8 @@
 }
 .shared-calendar-board-rail {
   display: grid;
-  gap: 10px;
+  gap: 6px;
   min-inline-size: 0;
-  padding: 10px;
-  border: 1px solid #cbded1;
-  border-radius: 9px;
-  background: #f9fbf9;
 }
 
 .shared-calendar-board-rail label {
@@ -374,7 +370,7 @@
 .shared-calendar-board-rail select {
   min-inline-size: 0;
   width: 100%;
-  min-block-size: 38px;
+  min-block-size: 44px;
   padding-inline: 7px;
   border: 1px solid #a6beb0;
   border-radius: 6px;
@@ -383,7 +379,7 @@
   font: inherit;
 }
 
-.shared-calendar-board-rail p {
+.shared-calendar-defaults-status {
   margin: 0;
   color: #4f6962;
   font-size: .8rem;

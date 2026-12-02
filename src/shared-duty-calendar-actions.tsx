@@ -9,7 +9,7 @@ export type CalendarHistoryItem = { id: string; title: string; completedOn: stri
 const dialogTitles = { complete: "업무 완료", delete: "이 업무를 삭제하시겠습니까?", settings: "업무 색·표시 설정" } as const;
 const submitLabels = { complete: "완료 저장", delete: "O 삭제", settings: "표시 설정 저장" } as const;
 
-function placePanel(panel: HTMLDivElement, anchor: HTMLButtonElement) {
+export function placeCalendarPanel(panel: HTMLDivElement, anchor: HTMLButtonElement) {
   const trigger = anchor.getBoundingClientRect();
   if (!anchor.isConnected || !anchor.getClientRects().length || trigger.bottom < 0 || trigger.top > window.innerHeight) return false;
   const left = Math.max(8, Math.min(trigger.left, window.innerWidth - panel.offsetWidth - 8));
@@ -54,7 +54,7 @@ export function CalendarTaskContext({ id, task, entryTitle, category, child, anc
     if (!panel) return;
     const place = () => {
       panel.hidden = false;
-      panel.hidden = !placePanel(panel, anchor);
+      panel.hidden = !placeCalendarPanel(panel, anchor);
     };
     place();
     window.addEventListener("resize", place);
@@ -107,7 +107,7 @@ export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, o
   useLayoutEffect(() => {
     const panel = menu.current;
     if (!panel) return;
-    const place = () => { if (!placePanel(panel, anchor)) dismiss.current(false); };
+    const place = () => { if (!placeCalendarPanel(panel, anchor)) dismiss.current(false); };
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !panel.contains(event.target) && !anchor.contains(event.target)) dismiss.current(false);
     };

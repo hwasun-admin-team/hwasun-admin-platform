@@ -12,6 +12,7 @@ export type CalendarInterval = {
   color: string | null;
   shape: "bar" | "dot";
   shared?: boolean;
+  occurrenceOn?: string;
 };
 type Item<T> = { entry: T; interval: CalendarInterval; done: boolean };
 type Segment<T> = Item<T> & {
@@ -29,7 +30,7 @@ const rank = { high: 0, normal: 1, low: 2 } as const;
 const msPerDay = 86_400_000;
 const columnMask = (first: number, last: number) => ((1 << (last - first + 1)) - 1) << first;
 
-type CalendarTask = Pick<SharedDuty, "dueOn" | "calendar"> & Partial<Pick<SharedDuty, "structure" | "id" | "visibility">>;
+type CalendarTask = Pick<SharedDuty, "dueOn" | "calendar"> & Partial<Pick<SharedDuty, "structure" | "id" | "visibility" | "datePresence">>;
 
 export function dutyDatePlan(task: CalendarTask, childIndex?: number): SharedDutyDatePlan {
   const childSchedule = childIndex === undefined ? undefined : task.structure?.checklist[childIndex]?.schedule;
@@ -58,25 +59,46 @@ export function dutyCalendarInterval(task: CalendarTask, childIndex?: number): C
 
 /** Project one record across the visible dates. The first item is its saved interval. */
 export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number | undefined,
-  { start, end }: { start: string; end: string }, completedOn?: string | null): CalendarInterval[] {
+  { start, end }: { start: string; end: string }, completedOn?: string | null, explicitOnly = false): CalendarInterval[] {
   const original = dutyCalendarInterval(task, childIndex);
-  if (!original) return [];
   const plan = dutyDatePlan(task, childIndex);
-  if (!plan.recurring || !plan.repeat) return [original];
-  const anchor = original.through;
-  const bounds = { startDate: anchor, endDate: completedOn ?? null };
-  const anchorDate = new Date(anchor + "T00:00:00Z");
-  const rule: DutySchedule = plan.repeat === "daily" ? { ...bounds, kind: "daily", weekdaysOnly: false }
-    : plan.repeat === "weekly" ? { ...bounds, kind: "weekly", weekdays: [anchorDate.getUTCDay() || 7] }
-      : { ...bounds, kind: "monthly", days: [anchorDate.getUTCDate()] };
-  const occurrences = [original];
-  const shape = !original.shared && original.importance !== "high" ? "dot" : "bar";
-  const lastDate = bounds.endDate && bounds.endDate < end ? bounds.endDate : end;
-  for (let day = anchor < start ? start : dutyDateAdd(anchor, 1); day <= lastDate; day = dutyDateAdd(day, 1)) {
-    if (!isDutyScheduledDate(rule, day)) continue;
-    occurrences.push({ ...original, from: day, through: day, dueOn: original.dueOn ? day : null, shape });
+  const occurrences = original && !explicitOnly ? [original] : [];
+  if (original && !explicitOnly && plan.recurring && plan.repeat) {
+    const anchor = original.through;
+    const bounds = { startDate: anchor, endDate: completedOn ?? null };
+    const anchorDate = new Date(anchor + "T00:00:00Z");
+    const rule: DutySchedule = plan.repeat === "daily" ? { ...bounds, kind: "daily", weekdaysOnly: false }
+      : plan.repeat === "weekly" ? { ...bounds, kind: "weekly", weekdays: [anchorDate.getUTCDay() || 7] }
+        : { ...bounds, kind: "monthly", days: [anchorDate.getUTCDate()] };
+    const shape = !original.shared && original.importance !== "high" ? "dot" : "bar";
+    const lastDate = bounds.endDate && bounds.endDate < end ? bounds.endDate : end;
+    for (let day = anchor < start ? start : dutyDateAdd(anchor, 1); day <= lastDate; day = dutyDateAdd(day, 1)) {
+      if (!isDutyScheduledDate(rule, day)) continue;
+      occurrences.push({ ...original, from: day, through: day, dueOn: original.dueOn ? day : null, shape, occurrenceOn: day });
+    }
   }
-  return occurrences;
+  const overrides = task.datePresence?.filter(change => (change.childIndex ?? undefined) === childIndex);
+  if (!overrides?.length) return occurrences;
+  const excluded = overrides.filter(change => !change.visible).map(change => change.date).sort();
+  const placed = occurrences.flatMap(interval => {
+    let from = interval.from;
+    const pieces: CalendarInterval[] = [];
+    for (const date of excluded) {
+      if (date < from || date > interval.through) continue;
+      // A dot has one visual date. Shortening its range must never create a new dot.
+      if (date > from && interval.shape === "bar") pieces.push({ ...interval, from, through: dutyDateAdd(date, -1) });
+      from = dutyDateAdd(date, 1);
+    }
+    if (from <= interval.through) pieces.push({ ...interval, from });
+    return pieces;
+  });
+  for (const { date, visible } of overrides) {
+    if (!visible || date < start || date > end || placed.some(interval => date >= interval.from && date <= interval.through)) continue;
+    const interval = dutyCalendarInterval({ ...task, structure: undefined, dueOn: date,
+      calendar: { importance: "normal", color: null, ...task.calendar, startOn: null, recurring: plan.recurring } });
+    if (interval) placed.push({ ...interval, from: date, through: date, dueOn: null, occurrenceOn: date });
+  }
+  return placed;
 }
 
 export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: string, laneLimit: number, viewMonth?: string) {
