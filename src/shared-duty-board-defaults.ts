@@ -68,7 +68,7 @@ export function linkedDutyDefaults(tasks: readonly SharedDuty[], overrides: read
   const lookup = new Map(overrides.map(value => [JSON.stringify([value.actorId, boardQuickId(value)]), value]));
   return tasks.map(task => {
     const source = task.boardSource;
-    if (!source || task.completedAt || !task.structure) return task;
+    if (!source || source.retrospective || task.completedAt || !task.structure) return task;
     const find = (itemId: string | null) => lookup.get(JSON.stringify([task.assigneeId, boardQuickId({ taskId: source.taskId, itemId })]));
     const parent = find(source.itemId);
     if (!parent && !source.childItemIds?.some(itemId => itemId && find(itemId))) return task;

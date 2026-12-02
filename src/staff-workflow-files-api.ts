@@ -9,7 +9,7 @@ export const staffWorkflowFileAccept = ".pdf,.jpg,.jpeg,.png,.webp,.csv,.xlsx,.t
 export const staffWorkflowFileMaxBytes = foundationFileLimit;
 export type StaffWorkflowFileKind = "material" | "final";
 export type StaffWorkflowFile = {
-  id: string; caseId: string; kind: StaffWorkflowFileKind; stepKey: string | null;
+  id: string; caseId: string; kind: StaffWorkflowFileKind; stepKey: string | null; dotKey?: string | null;
   name: string; mime: string; size: number; sha256: string; uploadedAt: string; uploaderName: string;
 };
 const bucket = "hwasun-staff-workflow";
@@ -18,10 +18,11 @@ const badName = /[/\\\u0000-\u001f\u007f]/;
 const retry = () => new SharedDutyError("unavailable", "자료 처리 결과를 확인하지 못했습니다. 같은 파일로 다시 시도해 주세요.");
 const invalid = (message: string) => new SharedDutyError("invalid", message);
 
-function parseFile(input: unknown, caseId: string): StaffWorkflowFile {
+export function parseStaffWorkflowFile(input: unknown, caseId: string): StaffWorkflowFile {
   const r = input as Partial<StaffWorkflowFile> | null;
-  if (!r || !opsUUID(r.id) || r.caseId !== caseId || (r.kind !== "material" && r.kind !== "final") ||
+  if (!r || !opsUUID(caseId) || !opsUUID(r.id) || r.caseId !== caseId || (r.kind !== "material" && r.kind !== "final") ||
       !(r.stepKey === null || typeof r.stepKey === "string") ||
+      (r.dotKey != null && (r.kind !== "material" || !r.stepKey || typeof r.dotKey !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(r.dotKey))) ||
       typeof r.name !== "string" || !allowedName.test(r.name) || badName.test(r.name) ||
       typeof r.mime !== "string" || typeof r.size !== "number" || !Number.isInteger(r.size) || r.size < 1 || r.size > staffWorkflowFileMaxBytes ||
       typeof r.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(r.sha256) ||
@@ -51,9 +52,9 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
   const current = () => {
     if (!active()) throw new SharedDutyError("access", "계정이나 기관이 바뀌었습니다. 업무를 다시 열어 주세요.");
   };
-  async function rpc(name: string, caseId: string, args: Record<string, unknown> = {}) {
+  async function rpc(name: string, caseId: string | null, args: Record<string, unknown> = {}) {
     current();
-    if (!opsUUID(caseId)) throw invalid("업무 건을 다시 선택해 주세요.");
+    if (!(caseId === null && name === "portal_staff_workflow_flow_v1") && !opsUUID(caseId)) throw invalid("업무 건을 다시 선택해 주세요.");
     let result;
     try { result = await client.rpc(name, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, p_case_id: caseId, ...args }); }
     catch { current(); throw retry(); }
@@ -68,7 +69,7 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
   async function list(caseId: string) {
     const items = await rpc("portal_staff_workflow_file_list_v1", caseId);
     if (!Array.isArray(items)) throw retry();
-    return items.map(item => parseFile(item, caseId));
+    return items.map(item => parseStaffWorkflowFile(item, caseId));
   }
   async function readBytes(path: string, size: number, hash: string) {
     current();
@@ -82,9 +83,29 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     current();
     return response.data;
   }
+  async function verifyHandoffFile(handoffId: string, file: StaffWorkflowFile, parentCaseId: string | null) {
+    const result = await rpc("portal_staff_workflow_flow_v1", parentCaseId);
+    if (!Array.isArray(result?.handoffs)) throw retry();
+    const delivery = result.handoffs.find((row: { id?: string }) => row?.id === handoffId);
+    const match = Array.isArray(delivery?.files) && delivery.files.find((row: { id?: string; caseId?: string }) =>
+      row?.id === file.id && row.caseId === file.caseId);
+    if (!match) throw new SharedDutyError("access", "이 전달 자료를 열람할 수 없습니다.");
+    const stored = parseStaffWorkflowFile(match, file.caseId);
+    if (stored.sha256 !== file.sha256 || stored.size !== file.size) throw retry();
+  }
   return {
     list,
-    async upload(caseId: string, kind: StaffWorkflowFileKind, file: File, requestId: string, stepKey: string | null = null) {
+    async downloadHandoff(handoffId: string, record: StaffWorkflowFile, parentCaseId: string | null = null) {
+      current();
+      if (!opsUUID(handoffId)) throw invalid("인계 기록을 다시 선택해 주세요.");
+      const file = parseStaffWorkflowFile(record, record.caseId);
+      // A recipient can verify the inbox delivery without access to the full sending case.
+      await verifyHandoffFile(handoffId, file, parentCaseId);
+      const blob = await readBytes([scope.projectId, file.caseId, file.id].join("/"), file.size, file.sha256);
+      await verifyHandoffFile(handoffId, file, parentCaseId);
+      return blob;
+    },
+    async upload(caseId: string, kind: StaffWorkflowFileKind, file: File, requestId: string, stepKey: string | null = null, dotKey: string | null = null) {
       current();
       if (!opsUUID(requestId) || !opsUUID(caseId) || (kind !== "material" && kind !== "final")) throw invalid("업무와 자료 구분을 다시 선택해 주세요.");
       if (file.size < 1 || file.size > staffWorkflowFileMaxBytes) throw invalid("1바이트 이상, 20 MB 이하의 파일을 선택해 주세요.");
@@ -93,16 +114,17 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
       const sha256 = await digest(bytes);
       current();
       const reservation = await reserveScopedDutyRequest(scope, "hwasun.staff-workflow-file.v1.",
-        [caseId, kind, stepKey, file.name, mime, file.size, sha256], requestId);
+        [caseId, kind, stepKey, ...(dotKey ? [dotKey] : []), file.name, mime, file.size, sha256], requestId);
       const fileId = reservation.id;
       function verified(input: unknown) {
-        const saved = parseFile(input, caseId);
-        if (saved.id !== fileId || saved.kind !== kind || saved.stepKey !== stepKey ||
+        const saved = parseStaffWorkflowFile(input, caseId);
+        if (saved.id !== fileId || saved.kind !== kind || saved.stepKey !== stepKey || (saved.dotKey ?? null) !== dotKey ||
             saved.name !== file.name || saved.size !== file.size || saved.mime !== mime || saved.sha256 !== sha256) throw retry();
         reservation.release();
         return saved;
       }
-      const record = await rpc("portal_staff_workflow_file_prepare_v1", caseId, {
+      const record = await rpc(dotKey ? "portal_staff_workflow_dot_file_prepare_v1" : "portal_staff_workflow_file_prepare_v1", caseId, {
+        ...(dotKey ? { p_dot_key: dotKey } : {}),
         p_file_id: fileId, p_kind: kind, p_step_key: stepKey, p_name: file.name, p_mime: mime, p_size: file.size, p_sha256: sha256,
       });
       const path = [scope.projectId, caseId, fileId].join("/");
@@ -121,7 +143,7 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
       return verified(await rpc("portal_staff_workflow_file_commit_v1", caseId, { p_file_id: fileId }));
     },
     async download(caseId: string, record: StaffWorkflowFile) {
-      const stored = parseFile(record, caseId);
+      const stored = parseStaffWorkflowFile(record, caseId);
       const blob = await readBytes([scope.projectId, caseId, stored.id].join("/"), stored.size, stored.sha256);
       // Access and metadata may have changed while a large download was in flight.
       if (!(await list(caseId)).some(row => row.id === stored.id && row.sha256 === stored.sha256))

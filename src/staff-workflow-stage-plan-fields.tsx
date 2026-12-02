@@ -48,6 +48,11 @@ export function WorkflowStagePlanFields({ step, index, onChange }: {
               onChange={event => changeChildren(children.map(item => item.key === child.key ? { ...item, important: event.currentTarget.checked } : item))} />중요</label>
             <button type="button" aria-label={row + " 하위 작업 제거"}
               onClick={() => changeChildren(children.filter(item => item.key !== child.key))}>제거</button>
+            <label className="sw-stage-plan-child-evidence">준비할 자료
+              <input type="text" maxLength={workflowStepTitleLimit} aria-label={row + " 준비할 자료"} value={child.evidenceHint ?? ""}
+                onChange={event => changeChildren(children.map(item => item.key === child.key
+                  ? { ...item, evidenceHint: event.currentTarget.value } : item))} />
+            </label>
           </li>;
         })}
       </ul>}
@@ -58,7 +63,8 @@ export function WorkflowStagePlanFields({ step, index, onChange }: {
           changeChildren([...children, { key, title: "", important: false, done: false }]);
         }}>하위 작업 추가</button>
     </div> : children.length > 0 ? <ul className="sw-stage-plan-preview" aria-label={stage + " 하위 작업"}>
-      {children.map(child => <li key={child.key}>{child.title}{child.important && <small>중요</small>}</li>)}
+      {children.map(child => <li key={child.key}>{child.title}{child.important && <small>중요</small>}
+        {child.evidenceHint && <span>준비할 자료 · {child.evidenceHint}</span>}</li>)}
     </ul> : null}
   </details>;
 }

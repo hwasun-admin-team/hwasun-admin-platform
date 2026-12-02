@@ -1,0 +1,50 @@
+import type { StaffWorkflowFile } from "./staff-workflow-files-api";
+
+export type WorkflowFlowLink = {
+  id: string;
+  caseId: string;
+  stepKey: string;
+  caseTitle: string;
+  stepTitle: string;
+  dutyId: string;
+  childIndex: number | null;
+  occurrenceOn: string | null;
+  title: string;
+  completedAt: string | null;
+  linkedAt: string;
+  hasWorkflow: boolean;
+  canShareFiles: boolean;
+  sourceCaseId: string | null;
+  sourceRevision?: number;
+  files: StaffWorkflowFile[];
+};
+
+export type WorkflowHandoff = {
+  id: string;
+  caseId: string;
+  caseTitle: string;
+  stepKey: string;
+  stepTitle: string;
+  senderId: string;
+  senderName: string;
+  recipientId: string;
+  recipientName: string;
+  note: string;
+  state: "sent" | "accepted" | "returned";
+  sentAt: string;
+  respondedAt: string | null;
+  responseNote: string;
+  files: StaffWorkflowFile[];
+};
+
+export type WorkflowFlow = {
+  links: WorkflowFlowLink[];
+  handoffs: WorkflowHandoff[];
+  recipients: { id: string; name: string; team: string | null }[];
+};
+
+export type WorkflowFlowCommand =
+  | { op: "link"; caseId: string; stepKey: string; dutyId: string; childIndex: number | null; occurrenceOn: string | null; sourceRevision?: number; fileIds?: string[] }
+  | { op: "unlink"; caseId: string; linkId: string }
+  | { op: "send"; caseId: string; stepKey: string; recipientId: string; note: string; fileIds?: string[] }
+  | { op: "accept" | "return"; handoffId: string; note: string };

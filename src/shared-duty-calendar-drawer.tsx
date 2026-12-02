@@ -60,6 +60,7 @@ type DetailProps = {
   onStartWorkflow: () => void;
   onOpenArchive?: () => void;
   loadDetailsHistory?: () => Promise<DutyDetailsHistoryEntry[]>;
+  connections?: ReactNode;
   workflow?: Omit<Parameters<typeof StaffWorkflowCalendarPanel>[0], "inputsLocked">;
 };
 type Action = "edit" | "schedule" | "add-child" | "complete" | "delete";
@@ -144,7 +145,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
 
 export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, shareTeam, initialAction, initialDate, blocked, saving, error, canEdit,
   canComplete, canStartWorkflow, workflowStatus, onClose, onRetry, onEdit, onEditParent, onComplete, onDelete, onStartWorkflow, onOpenArchive,
-  onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow }: DetailProps) {
+  onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const completedAt = task.completedAt ?? (child ? task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt : null);
   const taskTitle = child?.title ?? task.title;
@@ -404,6 +405,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
       {canAddChild && <button type="button" data-drawer-action="add-child" disabled={blocked || workflowBusy || childCount >= 100}
         onClick={() => start("add-child")}>하위업무 추가</button>}
     </details>}
+    {!action && connections}
     {!action && loadDetailsHistory && <DutyDetailsHistory load={loadDetailsHistory} revision={task.revision ?? 1} hasChildren={childCount > 0} />}
     <div hidden={!!action}>{workflow ? <StaffWorkflowCalendarPanel {...workflow} onPendingChange={pendingChanged} inputsLocked={!!action || saving || !!onRetry} /> :
       <section className="shared-duty-drawer-summary" aria-label="진행 단계">

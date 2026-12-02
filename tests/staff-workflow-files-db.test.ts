@@ -57,6 +57,8 @@ beforeAll(async () => {
     end $$;
   `);
   await db.exec(readFileSync("supabase/migrations/20261130054207_staff_workflow_files.sql","utf8"));
+  await db.exec("alter table portal_private.staff_workflow_steps add column timeline jsonb not null default '{}'::jsonb");
+  await db.exec(readFileSync("supabase/migrations/20261202042555_staff_workflow_dot_files.sql","utf8"));
 });
 afterAll(async () => db?.close());
 
@@ -87,6 +89,26 @@ async function close() {
   await db.exec("reset role");
   return db.query("update portal_private.staff_workflow_cases set status='closed' where project_id=$1 and id=$2",[project,caseId]);
 }
+
+it("keeps evidence on its original DOT through renaming, retries and attempted removal", async () => {
+  await db.exec("begin");
+  try {
+    const definition = (key: string, title: string) => JSON.stringify({ subtasks: [{key, title, important: false, done: false}] });
+    const updatePlan = (plan: string) => db.query("update portal_private.staff_workflow_steps set timeline=$1 where step_key='collect'", [plan]);
+    const attach = (key: string) => db.query("select public.portal_staff_workflow_dot_file_prepare_v1($1,auth.uid(),$2,$3,'material','collect',$4,'원본.pdf','application/pdf',4,$5)", [project,caseId,material,key,hash]);
+    await updatePlan(definition("verify", "대조"));
+    await login(owner);
+    await attach("verify");
+    await uploadObject(material);
+    expect((await commit(material)).rows[0].file).toMatchObject({dotKey: "verify", stepKey: "collect"});
+    await attach("verify");
+    await db.exec("reset role");
+    await updatePlan(definition("verify", "실물 대조"));
+    await expect(updatePlan(definition("different", "다른 일"))).rejects.toThrow("staff_workflow_dot_has_evidence");
+  } finally {
+    await db.exec("rollback");
+  }
+});
 
 it("binds immutable reservation, real object metadata, step and current roles through closure", async () => {
   await login(owner);

@@ -4,6 +4,7 @@ import {
   type WorkflowStageSubtask, type WorkflowStep, type WorkflowTimelineChange,
 } from "./staff-workflow-model";
 import "./staff-workflow-timeline-editor.css";
+import { WorkflowHistoryPicker, type ReusableStage, type WorkflowHistorySources } from "./staff-workflow-history-picker";
 
 export type TimelineEditIntent =
   | { kind: "addStep" }
@@ -23,6 +24,7 @@ type EditorProps = {
   stale?: boolean;
   onCancel: () => void;
   onSave: (change: TimelineEditChange) => void;
+  history?: WorkflowHistorySources;
 };
 
 export function WorkflowTimelineStepTitle({ title, onEdit, disabled = false }: {
@@ -50,7 +52,7 @@ export function WorkflowTimelineEstimate({ minutes }: { minutes?: number | null 
   return <span className="workflow-timeline-estimate">예상 {duration}</span>;
 }
 
-export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone,
+export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, renderMaterials,
   children }: {
   subtasks?: readonly WorkflowStageSubtask[];
   disabled?: boolean;
@@ -58,6 +60,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   onEdit?: (subtask: WorkflowStageSubtask) => void;
   onRemove?: (subtask: WorkflowStageSubtask) => void;
   onToggleDone?: (subtask: WorkflowStageSubtask) => void;
+  renderMaterials?: (subtask: WorkflowStageSubtask) => ReactNode;
   children?: ReactNode;
 }) {
   const completionFocus = useRef<HTMLButtonElement | null>(null);
@@ -76,7 +79,8 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
         data-workflow-subtask={subtask.key} data-done={subtask.done || undefined}>
         <div className="workflow-timeline-branch-label">
           {subtask.important && <span className="workflow-timeline-star" role="img" aria-label="중요 점 업무">★</span>}
-          <strong>{subtask.title}</strong>
+          <span className="workflow-timeline-branch-text"><strong>{subtask.title}</strong>
+            {subtask.evidenceHint && <small>준비할 자료 · {subtask.evidenceHint}</small>}</span>
           {subtask.done && <span className="workflow-timeline-branch-done">완료</span>}
         </div>
         {(onToggleDone || onEdit || onRemove) && <div className="workflow-controls workflow-timeline-branch-actions">
@@ -90,6 +94,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
           {onRemove && <button type="button" className="workflow-timeline-remove" disabled={disabled}
             aria-label={"점 업무 삭제 · " + subtask.title} onClick={() => onRemove(subtask)}>삭제</button>}
         </div>}
+        {renderMaterials?.(subtask)}
       </li>)}
     </ul>}
     {onAdd && !children && <button type="button" className="workflow-timeline-branch-add"
@@ -99,7 +104,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   </section>;
 }
 
-export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = false, onCancel, onSave }: EditorProps) {
+export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = false, onCancel, onSave, history }: EditorProps) {
   const step = "step" in intent ? intent.step : undefined;
   const subtask = "subtask" in intent ? intent.subtask : undefined;
   const dot = intent.kind === "addDot" || intent.kind === "editDot" || intent.kind === "removeDot";
@@ -110,6 +115,9 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
   const [minutes, setMinutes] = useState(step?.estimatedMinutes?.toString() ?? "");
   const [important, setImportant] = useState(subtask?.important ?? false);
   const [done, setDone] = useState(subtask?.done ?? false);
+  const [evidenceHint, setEvidenceHint] = useState(subtask?.evidenceHint ?? "");
+  const [stageDots, setStageDots] = useState<WorkflowStageSubtask[]>([]);
+  const [applied, setApplied] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const createdSubtaskKey = useRef<string | null>(null);
   const initialSubtasks = step?.subtasks ?? [];
@@ -133,7 +141,7 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
     if (invalid) return;
     switch (intent.kind) {
       case "addStep":
-        onSave({ action: "add", title: title.trim(), estimatedMinutes: estimate, subtasks: [] });
+        onSave({ action: "add", title: title.trim(), estimatedMinutes: estimate, subtasks: stageDots });
         break;
       case "editStep":
         onSave({ action: "update", title: title.trim(), estimatedMinutes: estimate, subtasks: initialSubtasks });
@@ -147,9 +155,12 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
         let subtasks: WorkflowStageSubtask[];
         if (intent.kind === "addDot") {
           createdSubtaskKey.current ??= crypto.randomUUID();
-          subtasks = [...initialSubtasks, { key: createdSubtaskKey.current, title: title.trim(), important, done: false }];
+          subtasks = [...initialSubtasks, { key: createdSubtaskKey.current, title: title.trim(), important, done: false,
+            ...(evidenceHint.trim() ? { evidenceHint: evidenceHint.trim() } : {}) }];
         } else if (intent.kind === "editDot") {
-          subtasks = initialSubtasks.map(value => value.key === intent.subtask.key ? { ...value, title: title.trim(), important, done } : value);
+          subtasks = initialSubtasks.map(value => value.key === intent.subtask.key ?
+            { ...value, title: title.trim(), important, done,
+              ...(evidenceHint.trim() || value.evidenceHint ? { evidenceHint: evidenceHint.trim() } : {}) } : value);
         } else {
           subtasks = initialSubtasks.filter(value => value.key !== intent.subtask.key);
         }
@@ -157,6 +168,20 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
         break;
       }
     }
+  }
+
+  function usePrior(plan: ReusableStage) {
+    if (intent.kind === "addStep") {
+      setTitle(plan.title);
+      setMinutes(plan.estimatedMinutes?.toString() ?? "");
+      setStageDots(plan.subtasks);
+    } else if (intent.kind === "addDot" && plan.subtasks.length) {
+      const item = plan.subtasks[0];
+      setTitle(item.title);
+      setImportant(item.important);
+      setEvidenceHint(item.evidenceHint ?? "");
+    }
+    setApplied(true);
   }
 
   return <form ref={form} className="workflow-timeline-editor" onSubmit={save} onKeyDown={closeOnEscape}>
@@ -170,6 +195,10 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
           <input type="text" required maxLength={workflowStepTitleLimit} value={title}
             onChange={event => setTitle(event.currentTarget.value)} />
         </label>
+        {dot && <label className="workflow-timeline-editor-wide">준비할 자료
+          <input type="text" value={evidenceHint} maxLength={workflowStepTitleLimit} placeholder="필요한 양식이나 증빙 이름"
+            onChange={event => setEvidenceHint(event.currentTarget.value)} />
+        </label>}
         {dot ? <div className="workflow-timeline-editor-checks workflow-timeline-editor-wide">
           <label className="workflow-timeline-editor-check">
             <input type="checkbox" checked={important} onChange={event => setImportant(event.currentTarget.checked)} />
@@ -182,6 +211,11 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
           <input type="number" min={1} max={workflowStepEstimateLimit} step={1} placeholder="선택 입력"
             value={minutes} onChange={event => setMinutes(event.currentTarget.value)} />
         </label>}
+        {history && (intent.kind === "addStep" || intent.kind === "addDot") && <WorkflowHistoryPicker
+          {...history} kind={intent.kind} onApply={usePrior} />}
+        {applied && <p role="status" className="workflow-timeline-editor-wide">지난 계획을 반영했습니다.
+          {intent.kind === "addStep" && stageDots.length > 0 && <> 점 업무 {stageDots.length}건 · {stageDots.map(item => item.title).join(", ")}</>}
+        </p>}
       </>}
     </fieldset>
     {stale && <p role="alert" className="workflow-error">다른 저장으로 단계가 변경되었습니다. 최신 내용으로 편집을 다시 시작해 주세요.</p>}
