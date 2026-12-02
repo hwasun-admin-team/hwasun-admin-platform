@@ -191,19 +191,22 @@ export class SupabaseFoundationRepository {
   }
   submit(scope: FoundationScope, itemId: string, expectedRevision: number): Promise<FoundationItem> { return this.review(scope, itemId, expectedRevision, "submit"); }
   approve(scope: FoundationScope, itemId: string, expectedRevision: number): Promise<FoundationItem> { return this.review(scope, itemId, expectedRevision, "approve"); }
-  uploadNew(scope: FoundationScope, file: File, metadata: FoundationMetadata, operationId?: string): Promise<FoundationItem> { return this.write(scope, null, 0, file, metadata, operationId); }
+  uploadNew(scope: FoundationScope, file: File, metadata: FoundationMetadata, operationId?: string, newItemId?: string): Promise<FoundationItem> {
+    return this.write(scope, null, 0, file, metadata, operationId, newItemId);
+  }
   uploadRevision(scope: FoundationScope, itemId: string, expectedRevision: number, file: File, metadata: FoundationMetadata, operationId?: string): Promise<FoundationItem> { if (!uuid(itemId) || !integer(expectedRevision, 1, 999)) fail(); return this.write(scope, itemId, expectedRevision, file, metadata, operationId); }
-  private async write(scope: FoundationScope, existingId: string | null, expectedRevision: number, file: File, metadataInput: FoundationMetadata, operationId?: string): Promise<FoundationItem> {
+  private async write(scope: FoundationScope, existingId: string | null, expectedRevision: number, file: File, metadataInput: FoundationMetadata, operationId?: string, newItemId?: string): Promise<FoundationItem> {
     const metadata = parseFoundationMetadata(metadataInput), mime = filenameMime(file.name);
-    if (!integer(file.size, 1, foundationMaxBytes) || operationId !== undefined && !uuid(operationId)) fail();
+    if (!integer(file.size, 1, foundationMaxBytes) || operationId !== undefined && !uuid(operationId) || newItemId !== undefined && !uuid(newItemId)) fail();
     const c = await this.context({ ...scope }), bytes = new Uint8Array(await file.arrayBuffer()); this.current(c);
     if (bytes.byteLength !== file.size || inspectFoundationFile(file.name, bytes).mime !== mime) fail("확장자와 실제 자료 형식이 일치하는지 확인해 주세요.");
     const sha256 = await hash(bytes); this.current(c);
-    const signature = JSON.stringify({ filename: file.name, size: file.size, sha256, mime, metadata, existingId, expectedRevision });
+    const itemId = existingId ?? newItemId;
+    const signature = JSON.stringify({ filename: file.name, size: file.size, sha256, mime, metadata, itemId, expectedRevision });
     const key = `${c.userId}:${c.projectId}:${operationId ?? signature}`;
     let pending = this.pending.get(key);
     if (pending && pending.signature !== signature) throw new FoundationCloudError("conflict", "같은 요청 번호에 다른 자료를 사용할 수 없습니다.");
-    if (!pending) { if (this.pending.size >= 100) throw new FoundationCloudError("unavailable", "보류 중인 저장 요청을 먼저 확인해 주세요."); const requestId = operationId ?? this.newId(); pending = { operationId: requestId, itemId: existingId ?? requestId, expectedRevision, signature, uploaded: false }; this.pending.set(key, pending); }
+    if (!pending) { if (this.pending.size >= 100) throw new FoundationCloudError("unavailable", "보류 중인 저장 요청을 먼저 확인해 주세요."); const requestId = operationId ?? this.newId(); pending = { operationId: requestId, itemId: itemId ?? requestId, expectedRevision, signature, uploaded: false }; this.pending.set(key, pending); }
     if (!uuid(pending.operationId) || !uuid(pending.itemId)) fail();
     const path = `${c.projectId}/${c.userId}/${pending.itemId}/${pending.operationId}`;
     const prepared = exact(await this.command(c, { type: "prepare", itemId: pending.itemId, expectedRevision, filename: file.name, mime, size: bytes.byteLength, sha256, metadata }, pending.operationId), ["uploadId", "path", "committed"]);
