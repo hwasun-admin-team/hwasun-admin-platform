@@ -1,0 +1,10 @@
+.si-order-workflow { margin-block: .75rem; padding: .75rem; border: 1px solid #a6c5b4; border-radius: .5rem; }
+.si-order-workflow h4, .si-order-workflow p { margin: 0; }
+.si-purchase-association > fieldset, .si-purchase-evidence > fieldset { display: grid; gap: .5rem; min-width: 0; padding: 0; border: 0; }
+.si-order-workflow button { justify-self: start; }
+.si-order-workflow .si-field select { min-width: 0; width: 100%; }
+.si-purchase-evidence summary { padding-block: .5rem; cursor: pointer; font-weight: 650; }
+.si-workflow-origin { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; margin-block: .6rem; }
+
+.si-order-workflow > summary { cursor: pointer; font-weight: 650; }
+.si-purchase-association { display: grid; gap: .65rem; padding-top: .65rem; }

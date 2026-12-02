@@ -1,0 +1,12 @@
+.workflow-purchase-picker { display: grid; gap: .5rem; min-width: 0; }
+.workflow-purchase-picker > button { justify-self: start; }
+.workflow-purchase-picker > fieldset { min-width: 0; margin: 0; padding: .75rem; border: 1px solid #b4cec2; border-radius: .5rem; background: #f6faf7; }
+.workflow-purchase-picker legend { padding: 0 .25rem; font-weight: 700; }
+.workflow-purchase-picker ol { display: grid; gap: .5rem; padding-inline-start: 1.5rem; margin-block: .6rem; }
+.workflow-purchase-picker li > label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.workflow-purchase-picker li > label > input[type="checkbox"] { width: 1.1rem; height: 1.1rem; min-height: 0; margin: 0; }
+.workflow-purchase-picker li small { color: #49685c; }
+.workflow-purchase-picker p { margin: .2rem 0; overflow-wrap: anywhere; font-size: .86rem; }
+.workflow-purchase-picker-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+
+.workflow-purchase-team { color: #285a4f; font-size: .85rem; font-weight: 650; }

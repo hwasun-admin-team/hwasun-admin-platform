@@ -28,6 +28,17 @@ it("skip-link fragment does not lose current route on refresh", () => {
   );
 });
 
+it("keeps the purchase context on its own screen and drops it when leaving", () => {
+  const from = "https://example.invalid/?workflowCase=case&purchaseOrder=order&purchaseExecution=finance";
+  const inventory = new URL(pageUrl(from, "구매·물품")).searchParams;
+  expect([inventory.get("workflowCase"), inventory.get("purchaseOrder"), inventory.get("purchaseExecution")])
+    .toEqual(["case", "order", null]);
+  const calendar = new URL(pageUrl(from, viewRoutes["common-staff-duties"])).searchParams;
+  expect([calendar.get("workflowCase"), calendar.get("purchaseOrder"), calendar.get("purchaseExecution")])
+    .toEqual([null, null, "finance"]);
+  expect(new URL(pageUrl(from, "안내")).search).toBe("?view=home");
+});
+
 it("prototype property names are not allowed route entries", () => {
   for (const value of [
     "constructor",

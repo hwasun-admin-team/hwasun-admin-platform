@@ -58,3 +58,4 @@
 .workflow-flow-stage:focus { outline: 2px solid #30755e; outline-offset: 3px; }
 .workflow-flow-reference { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 .workflow-flow-reference span { overflow-wrap: anywhere; font-size: .88rem; color: #3c5f55; }
+.workflow-file-origin { display: block; margin-top: .1rem; color: #47615d; }
