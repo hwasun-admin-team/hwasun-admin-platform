@@ -310,7 +310,8 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
       await expect(template).toHaveAttribute("draggable", "true");
       const occupiedDate = workCalendar.locator(`[data-calendar-cell="${today}"]`);
       await expect(occupiedDate).toHaveAttribute("data-has-tasks", "true");
-      await template.dragTo(occupiedDate, { timeout: 5000 });
+      // The schedule layer receives pointer events at the center of this day.
+      await template.dragTo(occupiedDate, { force: true, timeout: 5000 });
       const registration = page.getByRole("dialog", { name: "새 업무 등록", exact: true });
       await expect(registration).toBeVisible();
       await expect(registration.getByRole("textbox", { name: "업무명", exact: true })).toHaveValue(original);
