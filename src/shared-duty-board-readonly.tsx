@@ -1,12 +1,13 @@
 import { useId, useMemo, useState } from "react";
 import { effectiveDutyWorkType, type DutyPlan, type DutyTask } from "./staff-duty-model";
+import { dutyDefaultKey } from "./staff-duty-default-changes";
 import { workflowSectionKey } from "./staff-workflow-model";
 import "./shared-duty-board-readonly.css";
 
 const workTypeLabel = { primary: "주업무", secondary: "부업무" } as const;
 const unclassifiedKey = ":unclassified";
 
-export function SharedDutyBoardReadonly({ plan }: { plan: DutyPlan }) {
+export function SharedDutyBoardReadonly({ plan, defaultChanges }: { plan: DutyPlan; defaultChanges?: ReadonlyMap<string, string[]> }) {
   const [search, setSearch] = useState("");
   const [domainId, setDomainId] = useState("");
   const tableId = useId();
@@ -31,6 +32,13 @@ export function SharedDutyBoardReadonly({ plan }: { plan: DutyPlan }) {
   const visibleDomains = domains.filter(domain => (!domainId || (domain.id ?? unclassifiedKey) === domainId) &&
     (!query || byDomain.has(domain.id)));
   const roles = [...plan.roles, { id: null, title: "미배정" }];
+  const defaultChange = (taskId: string, itemId: string | null) => {
+    const changes = defaultChanges?.get(dutyDefaultKey(taskId, itemId));
+    return changes?.length ? <details className="staff-duty-default-change">
+      <summary>현장 기본값 변경</summary>
+      <p>{changes.join("\n")}</p>
+    </details> : null;
+  };
 
   return <section className="shared-duty-published-board" aria-label="기관 업무분장표 저장본">
     <div className="shared-duty-published-filters">
@@ -56,11 +64,13 @@ export function SharedDutyBoardReadonly({ plan }: { plan: DutyPlan }) {
                 {tasks.map(task => <li key={task.id} data-published-board-task={task.id}>
                   <strong>{task.title}</strong>
                   {task.workType && <span className="shared-duty-published-kind" data-work-type={task.workType}>{workTypeLabel[task.workType]}</span>}
+                  {defaultChange(task.id, null)}
                   {task.checklist.length > 0 && <ul>{task.checklist.map(item => {
                     const workType = effectiveDutyWorkType(task, item);
                     return <li key={item.id}>{item.title}
                       {workType && workType !== task.workType && <span className="shared-duty-published-kind"
                         data-work-type={workType}>{workTypeLabel[workType]}</span>}
+                      {defaultChange(task.id, item.id)}
                     </li>;
                   })}</ul>}
                 </li>)}

@@ -426,7 +426,7 @@ function currentStaffDutyScope() {
     userId: cloud.userId, projectId: cloud.projectId, mode: cloud.accountAccess?.mode,
     approvedVolunteer: cloud.approvedVolunteer, legacyRole: cloud.role, businessRole: cloud.businessAccess?.role,
   }, policy) : null;
-  return scope && policy ? { ...scope, canManage: policy.canManage, canViewTeam: policy.role === "education-lead" } : null;
+  return scope && policy ? { ...scope, pageRole: policy.role, canManage: policy.canManage, canViewTeam: policy.role === "education-lead" } : null;
 }
 function canOpenPage(page: string) {
   return isStaffDutyPage(page) ? !!currentStaffDutyScope() : policyShowsPage(currentPagePolicy(), page);

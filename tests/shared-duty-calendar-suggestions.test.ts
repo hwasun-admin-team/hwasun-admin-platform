@@ -3,6 +3,7 @@ import type { SharedDuty } from "../src/shared-staff-duty-api";
 import type { SharedDutyTemplate } from "../src/shared-staff-duty";
 import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStep } from "../src/staff-workflow-model";
 import { calendarEvidenceCases, calendarQuickCategories, calendarStageEvidence, type CalendarEvidenceSample } from "../src/shared-duty-calendar-suggestions";
+import { boardQuickId, linkedDutyDefaults, railBoardTemplates } from "../src/shared-duty-board-defaults";
 
 const today = "2026-12-01";
 function task(id: string, title: string, section: string, assignedAt: string): SharedDuty {
@@ -38,6 +39,28 @@ it("keeps each existing duty tied to its own identity even when names and shapes
   expect(section.tasks.map(t => [t.id, t.shape, t.recentCount])).toEqual([["task:a", "bar", 2], ["task:b", "bar", 2], ["task:point", "dot", 1]]);
   expect(section.category).toBe("교육");
   expect(calendarQuickCategories([], [], undefined, today)).toEqual([]);
+});
+
+it("materializes an assigned board item in the same rail slot and applies only the assignee's defaults", () => {
+  const source = { taskId: "source", itemId: "child", quickPlacement: true } as const;
+  const base = task("live", "점검", "교구", "2026-11-21T08:00:00Z");
+  const current = { ...base, boardSource: source };
+  const closed = { ...current, id: "closed", completedAt: "2026-11-22T08:00:00Z" };
+  const other = { ...current, id: "other", assigneeId: "other-actor" };
+  const sourceTemplate = { ...board("source", "준비", "교구"), assigned: true, domainKey: "supplies",
+    structure: { section: "교구", workType: null, checklist: [{ title: "점검", workType: null }] },
+    checklistSource: [{ id: "child", title: "점검" }] };
+  const override = { taskId: source.taskId, itemId: source.itemId, own: true, actorId: base.assigneeId,
+    title: "현장 점검", domainLabel: "실습 준비", recurring: true };
+  const templates = railBoardTemplates([sourceTemplate], [override]);
+  const display = linkedDutyDefaults([current, other, closed], [override]);
+  expect(display.map(entry => entry.title)).toEqual(["현장 점검", "점검", "점검"]);
+  expect(linkedDutyDefaults([current], [])[0].title).toBe("점검");
+  const entries = calendarQuickCategories(templates, display, undefined, today, () => true, base.assigneeId).flatMap(group => group.tasks);
+  const linked = entries.filter(entry => entry.id === boardQuickId(source));
+  expect(linked).toEqual([expect.objectContaining({ title: "현장 점검", category: "실습 준비", kind: "existing",
+    parentId: current.id, assigned: true, recurring: true })]);
+  expect(entries.find(entry => entry.id === "task:other")?.assigned).toBeUndefined();
 });
 
 const stage: WorkflowStep = { key: "prepare", title: "준비물 확인", requirement: "required", status: "done", note: "", followUpOn: null };

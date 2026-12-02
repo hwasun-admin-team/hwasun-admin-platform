@@ -7,6 +7,7 @@ import { dutyScheduleLabel } from "./staff-duty-progress";
 import { DutyStatusWorkspace } from "./staff-duty-status-workspace";
 import { addDutyChecklistItem, issueDutyInstruction, setDutySchedule, setDutyChecklistSchedule } from "./staff-duty-calendar-actions";
 import { StaffDutyLayout } from "./staff-duty-layout";
+import { dutyDefaultKey } from "./staff-duty-default-changes";
 import "./staff-duty-workspace.css";
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -32,6 +33,7 @@ export class StaffDutyWorkspace {
   private host: HTMLElement | null = null;
   private plan = createInitialDutyPlan();
   private savedPlan = structuredClone(this.plan);
+  private defaultChanges: ReadonlyMap<string, string[]> = new Map();
   private storage: DutyPlanStorage | null = null;
   private scope: DutyStorageScope | null = null;
   private boardApi: DutyBoardApi | null = null;
@@ -150,6 +152,15 @@ export class StaffDutyWorkspace {
     if (!this.loaded && this.scope) this.load();
     return this.boardApi ? dutyBoardPlan(this.savedPlan) : structuredClone(this.savedPlan);
   }
+  setDefaultChanges(changes: ReadonlyMap<string, string[]>) {
+    this.defaultChanges = changes;
+    this.host?.querySelectorAll<HTMLDetailsElement>("[data-default-change-key]").forEach(mark => {
+      const latest = changes.get(mark.dataset.defaultChangeKey ?? "")?.join("\n") ?? "";
+      const detail = mark.querySelector("p");
+      if (detail && detail.textContent !== latest) detail.textContent = latest;
+      if (mark.hidden !== !latest) mark.hidden = !latest;
+    });
+  }
   private rememberSavedBoard(plan: DutyPlan, notify = false) {
     if (!this.sharedPage) return;
     const boardChanged = boardContent(plan) !== boardContent(this.savedPlan);
@@ -189,7 +200,7 @@ export class StaffDutyWorkspace {
     this.restoreBoardEditor?.();
     this.closeSaveDialog();
     this.boardRead++; this.boardApi = null; this.boardReady = false; this.boardLoading = false;
-    this.boardRevision = null; this.boardRetry = null; this.localArchive = false;
+    this.boardRevision = null; this.boardRetry = null; this.localArchive = false; this.defaultChanges = new Map();
     if (this.sharedPage) window.removeEventListener("storage", this.storageListener);
     this.pendingInlineFocus = null; this.layout.clear(); this.dragging = null; this.childDragSource = false; this.inlineEpoch++; this.generation++; this.statusWorkspace.clearPrivate(); this.plan = createInitialDutyPlan(); this.storage = null; this.scope = null; this.revision = null; this.loaded = false; this.suspended = false; this.suspendedDom = null; this.resumeFocusId = ""; this.saving = false; this.memoryChanged = false; this.unsaved = false; this.conflict = false; this.dialog = null; this.dialogChanged = false; this.editing = false; this.search = ""; this.domainFilter = "all"; this.sourceFilter = "all"; this.compact = false; this.undo = []; this.redo = []; this.selected = null; this.mode = "plan";
     this.rememberSavedBoard(this.plan);
@@ -557,13 +568,18 @@ export class StaffDutyWorkspace {
   private editable(kind: "role" | "domain" | "task", id: string, title: string, css: string) {
     return `<button type="button" class="${css}" data-edit-kind="${kind}" data-edit-id="${esc(id)}" title="더블클릭 또는 F2로 이름 수정">${esc(title)}</button>`;
   }
+  private defaultChange(taskId: string, itemId: string | null) {
+    if (!this.sharedPage) return "";
+    const key = dutyDefaultKey(taskId, itemId), changes = this.defaultChanges.get(key);
+    return `<details class="staff-duty-default-change" data-default-change-key="${esc(key)}"${changes?.length ? "" : " hidden"}><summary>현장 기본값 변경</summary><p>${esc(changes?.join("\n"))}</p></details>`;
+  }
   private cardChildren(task: DutyTask) {
     if (!task.checklist.length) return "";
-    return `<ul class="dp-card-children" aria-label="${esc(task.title)} 세부업무">${task.checklist.map(item => `<li class="dp-card-child" data-work-type="${effectiveDutyWorkType(task, item) ?? "unclassified"}" data-parent-task-id="${esc(task.id)}" data-child-id="${esc(item.id)}"><button type="button" class="dp-card-child-title" draggable="false" data-edit-checklist-name="${esc(item.id)}" data-parent-task-id="${esc(task.id)}" data-child-id="${esc(item.id)}" data-edit-kind="checklist" data-edit-id="${esc(item.id)}" aria-label="${esc(item.title)} · ${workNames[effectiveDutyWorkType(task, item) ?? "unclassified"]} · 세부업무 이름 수정" title="더블클릭 또는 F2로 세부업무 이름 수정">${esc(item.title)}</button></li>`).join("")}</ul>`;
+    return `<ul class="dp-card-children" aria-label="${esc(task.title)} 세부업무">${task.checklist.map(item => `<li class="dp-card-child" data-work-type="${effectiveDutyWorkType(task, item) ?? "unclassified"}" data-parent-task-id="${esc(task.id)}" data-child-id="${esc(item.id)}"><button type="button" class="dp-card-child-title" draggable="false" data-edit-checklist-name="${esc(item.id)}" data-parent-task-id="${esc(task.id)}" data-child-id="${esc(item.id)}" data-edit-kind="checklist" data-edit-id="${esc(item.id)}" aria-label="${esc(item.title)} · ${workNames[effectiveDutyWorkType(task, item) ?? "unclassified"]} · 세부업무 이름 수정" title="더블클릭 또는 F2로 세부업무 이름 수정">${esc(item.title)}</button>${this.defaultChange(task.id, item.id)}</li>`).join("")}</ul>`;
   }
   private card(task: DutyTask) {
     const description = task.workType === "primary" ? "주업무. 초록색 왼쪽 테두리." : task.workType === "secondary" ? "부업무. 보라색 왼쪽 테두리." : "주·부업무 구분 미지정.";
-    return `<article class="dp-card${this.selected === task.id ? " is-selected" : ""}" data-work-type="${task.workType ?? "unclassified"}" draggable="true" data-drag-task="${esc(task.id)}" data-task-id="${esc(task.id)}" aria-label="${esc(task.title)}" aria-description="${description} 일정과 배정은 업무 설정에서 확인할 수 있습니다." tabindex="0"><div>${this.editable("task", task.id, task.title, "dp-card-title")}</div>${this.cardChildren(task)}<div class="dp-card-footer"><button type="button" class="dp-card-menu" data-task-edit="${esc(task.id)}" aria-label="${esc(task.title)} 업무 설정" title="주·부업무, 반복 일정과 배정 설정">설정</button></div></article>`;
+    return `<article class="dp-card${this.selected === task.id ? " is-selected" : ""}" data-work-type="${task.workType ?? "unclassified"}" draggable="true" data-drag-task="${esc(task.id)}" data-task-id="${esc(task.id)}" aria-label="${esc(task.title)}" aria-description="${description} 일정과 배정은 업무 설정에서 확인할 수 있습니다." tabindex="0"><div>${this.editable("task", task.id, task.title, "dp-card-title")}</div>${this.defaultChange(task.id, null)}${this.cardChildren(task)}<div class="dp-card-footer"><button type="button" class="dp-card-menu" data-task-edit="${esc(task.id)}" aria-label="${esc(task.title)} 업무 설정" title="주·부업무, 반복 일정과 배정 설정">설정</button></div></article>`;
   }
   private dropzone(domainId: string | null, roleId: string | null, tasks: DutyTask[], label: string) {
     return `<div class="dp-dropzone" data-drop-domain="${esc(domainId ?? "")}" data-drop-role="${esc(roleId ?? "")}" aria-label="${esc(label)}">${tasks.length ? tasks.map(task => this.card(task)).join("") : '<span class="dp-empty">업무를 여기에 놓으세요</span>'}</div>`;
@@ -1057,7 +1073,7 @@ export class StaffDutyWorkspace {
       if (workType === "primary" || workType === "secondary") this.openDialog({ kind: "task", id: null, domainId: button.dataset.newIn || null, workType });
     });
     host.querySelectorAll<HTMLElement>("[data-task-id]").forEach(card => {
-      card.onclick = event => { if ((event.target as HTMLElement).closest("button,input,textarea,select")) return; this.selected = card.dataset.taskId!; host.querySelectorAll(".is-selected").forEach(item => item.classList.remove("is-selected")); card.classList.add("is-selected"); };
+      card.onclick = event => { if ((event.target as HTMLElement).closest("button,input,textarea,select,details")) return; this.selected = card.dataset.taskId!; host.querySelectorAll(".is-selected").forEach(item => item.classList.remove("is-selected")); card.classList.add("is-selected"); };
       card.onkeydown = event => { if (event.target !== card) return; if (event.key === "Enter") { event.preventDefault(); this.openDialog({ kind: "task", id: card.dataset.taskId! }); } if (event.key === "F2") { event.preventDefault(); const title = card.querySelector<HTMLButtonElement>('[data-edit-kind="task"]'); if (title) this.startEdit(title); } };
     });
     let domainGesture: { pointer: number; domain: string; startY: number; moved: boolean } | null = null;

@@ -2,24 +2,35 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createElement, Fragment } from "react";
 import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import type { RolePageAccessRole } from "./role-page-access-types";
 import { effectiveDutyWorkType, type DutyPlan } from "./staff-duty-model";
 import { StaffDutyWorkspace } from "./staff-duty-workspace";
 import { createDutyBoardApi, type DutyBoardApi } from "./staff-duty-board-api";
+import { dutyDefaultChanges, isRepeatingDuty } from "./staff-duty-default-changes";
+import { createStaffDutyDefaultsApi, staffDutyDefaultValues, StaffDutyDefaultError, type StaffDutyDefaultSnapshot, type StaffDutyDefaultValues } from "./staff-duty-defaults-api";
 import type { DutyStorageScope } from "./staff-duty-storage";
 import type { SharedDutyTemplate } from "./shared-staff-duty";
 import "./common-staff-duty-workspace.css";
+import "./staff-duty-default-changes.css";
 
-type WorkspaceScope = DutyStorageScope & { canManage: boolean; canViewTeam?: boolean };
+type WorkspaceScope = DutyStorageScope & { pageRole: RolePageAccessRole; canManage: boolean; canViewTeam?: boolean };
 
-function boardTemplates(plan: DutyPlan): SharedDutyTemplate[] {
+function boardTemplates(plan: DutyPlan, boardRoleId?: string | null): SharedDutyTemplate[] {
   const domains = new Map(plan.domains.map(domain => [domain.id, domain.title]));
   const roles = new Map(plan.roles.map(role => [role.id, role.title]));
   return plan.tasks.map(task => ({
     id: task.id,
     domainKey: task.domainId ?? undefined,
-    recurring: task.schedule.kind === "daily" || task.schedule.kind === "weekly" || task.schedule.kind === "monthly",
+    recurring: isRepeatingDuty(task.schedule),
     title: task.title,
+    roleId: task.roleId ?? undefined,
     roleTitle: roles.get(task.roleId ?? ""),
+    assigned: !!boardRoleId && task.roleId === boardRoleId,
+    checklistSource: task.checklist.map(item => ({
+      id: item.id,
+      title: item.title,
+      recurring: isRepeatingDuty(item.schedule ?? task.schedule),
+    })),
     structure: {
       section: domains.get(task.domainId ?? "") ?? "기타",
       workType: task.workType,
@@ -32,11 +43,15 @@ function boardTemplates(plan: DutyPlan): SharedDutyTemplate[] {
 }
 
 export class CommonStaffDutyWorkspace {
-  private readonly duties = new StaffDutyWorkspace(true, () => this.renderShared?.());
+  private readonly duties = new StaffDutyWorkspace(true, () => {
+    this.renderShared?.();
+    this.reloadDefaults?.();
+  });
   private scope: WorkspaceScope | null = null;
   private host: HTMLElement | null = null;
   private root: Root | null = null;
   private renderShared: (() => void) | null = null;
+  private reloadDefaults: (() => void) | null = null;
   private boardApi: DutyBoardApi | null = null;
   private staffBoard: DutyPlan | null = null;
   private staffRead: "idle" | "loading" | "ready" | "error" = "idle";
@@ -58,10 +73,10 @@ export class CommonStaffDutyWorkspace {
   connect(scope: WorkspaceScope) {
     const sameActor = this.scope?.userId === scope.userId && this.scope.projectId === scope.projectId;
     if (sameActor && !this.suspended && this.scope?.canManage === scope.canManage
-      && !!this.scope.canViewTeam === !!scope.canViewTeam) return;
-    const roleChanged = sameActor && this.scope?.canManage !== scope.canManage;
+      && !!this.scope.canViewTeam === !!scope.canViewTeam && this.scope.pageRole === scope.pageRole) return;
+    const managementChanged = sameActor && this.scope?.canManage !== scope.canManage;
     if (!sameActor) this.clearPrivate();
-    else if (roleChanged) this.clearDraft();
+    else if (managementChanged) this.clearDraft();
     const currentScope = { ...scope };
     this.scope = currentScope;
     this.suspended = false;
@@ -99,9 +114,12 @@ export class CommonStaffDutyWorkspace {
         <button type="button" data-common-duty-refresh>새로고침</button>
       </header>`}
       <p class="common-duty-notice" data-board-notice role="status" hidden></p>
+      <p class="common-duty-notice" data-board-defaults-notice role="status" hidden>현장 기본값 변경 표시를 불러오지 못했습니다. <button type="button">다시 확인</button></p>
       ${manager ? `${this.duties.view()}<div data-board-procedures></div>` : '<div data-board-readonly></div>'}`;
       const refresh = board.querySelector<HTMLButtonElement>("[data-common-duty-refresh]");
-      if (refresh) refresh.onclick = () => this.refreshStaffBoard();
+      if (refresh) refresh.onclick = () => { this.refreshStaffBoard(); this.reloadDefaults?.(); };
+      const refreshDefaults = board.querySelector<HTMLButtonElement>("[data-board-defaults-notice] button");
+      if (refreshDefaults) refreshDefaults.onclick = () => this.reloadDefaults?.();
       host.append(board);
     }
     const query = new URLSearchParams(window.location.search), view = query.get("dutyView");
@@ -122,6 +140,7 @@ export class CommonStaffDutyWorkspace {
     this.boardOpen = open;
     board.hidden = !open;
     if (open) {
+      this.reloadDefaults?.();
       if (this.scope.canManage) {
         this.mountDraft();
         this.duties.refreshBoard();
@@ -173,6 +192,7 @@ export class CommonStaffDutyWorkspace {
     const root = this.root;
     this.root = null;
     this.renderShared = null;
+    this.reloadDefaults = null;
     this.pending = false;
     this.procedurePending = false;
     this.procedureReloadToken = 0;
@@ -204,7 +224,13 @@ export class CommonStaffDutyWorkspace {
       const board = host.querySelector<HTMLElement>("#common-staff-duty-board");
       const readHost = board?.querySelector<HTMLElement>("[data-board-readonly]");
       const editorHost = board?.querySelector<HTMLElement>("[data-board-procedures]");
+      const defaultsNotice = board?.querySelector<HTMLElement>("[data-board-defaults-notice]");
       const procedureApi = procedureModules?.[1].createStaffWorkflowProceduresApi(client, scope, active);
+      const defaultsApi = createStaffDutyDefaultsApi(client, scope, active);
+      let defaults: StaffDutyDefaultSnapshot | undefined;
+      let defaultsUnavailable = false;
+      let defaultsVersion = 0;
+      let savingDefault = false;
       let boardVisited = false;
       const procedurePending = (pending: boolean) => {
         if (!active()) return;
@@ -220,9 +246,45 @@ export class CommonStaffDutyWorkspace {
         this.procedureReloadToken++;
         render();
       };
+      const readDefaults = () => {
+        if (!active() || savingDefault) return;
+        const version = ++defaultsVersion;
+        void defaultsApi.read().then(snapshot => {
+          if (!active() || version !== defaultsVersion) return;
+          defaults = snapshot;
+          defaultsUnavailable = false;
+          render();
+        }).catch(() => {
+          if (!active() || version !== defaultsVersion) return;
+          defaults = undefined;
+          defaultsUnavailable = true;
+          render();
+        });
+      };
+      const saveDefault = async (taskId: string, itemId: string | null, values: StaffDutyDefaultValues, openedWith?: StaffDutyDefaultValues) => {
+        if (!active() || defaultsUnavailable || !defaults || savingDefault) {
+          throw new StaffDutyDefaultError("unavailable", "업무 기본값의 연결과 저장 상태를 확인해 주세요.");
+        }
+        defaultsVersion++;
+        savingDefault = true;
+        const expected = openedWith ?? staffDutyDefaultValues(defaults.overrides.find(row => row.own && row.taskId === taskId && row.itemId === itemId));
+        try {
+          defaults = await defaultsApi.save(taskId, itemId, values, expected);
+          defaultsUnavailable = false;
+          render();
+        } catch (error) {
+          if (error instanceof StaffDutyDefaultError && error.code === "conflict") queueMicrotask(readDefaults);
+          throw error;
+        } finally {
+          savingDefault = false;
+        }
+      };
       const render = () => {
         if (!active()) return;
         const savedBoard = scope.canManage ? this.duties.savedBoard() : this.staffBoard;
+        const defaultChanges = savedBoard && defaults ? dutyDefaultChanges(savedBoard, defaults.overrides) : new Map<string, string[]>();
+        if (scope.canManage) this.duties.setDefaultChanges(defaultChanges);
+        if (defaultsNotice) defaultsNotice.hidden = !defaultsUnavailable;
         if (this.boardOpen) boardVisited = true;
         const editor = procedureModules && procedureApi && editorHost && savedBoard && boardVisited
           ? createPortal(createElement(procedureModules[0].StaffWorkflowBoardProcedures, {
@@ -230,21 +292,25 @@ export class CommonStaffDutyWorkspace {
           }), editorHost) : null;
         const readonlyBoard = boardVisited && readHost && readonlyModule ? createPortal(
           this.staffRead === "ready" && this.staffBoard
-            ? createElement(readonlyModule.SharedDutyBoardReadonly, { plan: this.staffBoard })
+            ? createElement(readonlyModule.SharedDutyBoardReadonly, { plan: this.staffBoard, defaultChanges })
             : createElement("p", { className: "common-duty-board-status", role: "status" },
               this.staffRead === "ready" ? "아직 기관에 게시된 업무분장표가 없습니다."
                 : this.staffRead === "error" ? "업무분장표를 불러오지 못했습니다. 새로고침해 주세요."
                 : "기관 업무분장표를 불러오고 있습니다."), readHost,
         ) : null;
         root.render(createElement(Fragment, null, createElement(SharedStaffDuty, {
-          client, scope, canManage: scope.canManage, canViewTeam: scope.canViewTeam, templates: savedBoard ? boardTemplates(savedBoard) : undefined,
+          client, scope, canManage: scope.canManage, canViewTeam: scope.canViewTeam,
+          templates: savedBoard ? boardTemplates(savedBoard, defaults?.boardRoleId) : undefined,
           boardSections: savedBoard?.domains.map(domain => domain.title), boardOpen: this.boardOpen,
+          boardDomains: savedBoard?.domains, defaults, defaultsUnavailable, onSaveDefault: saveDefault, onRefreshDefaults: readDefaults,
           onBoardChange: (open: boolean) => { if (active()) this.changeBoard(open); },
           active, onPendingChange, procedureReloadToken: this.procedureReloadToken,
         }), editor, readonlyBoard));
       };
       render();
       this.renderShared = render;
+      this.reloadDefaults = readDefaults;
+      readDefaults();
     }).catch(() => {
       if (active()) root.render(createElement("p", { role: "alert" }, "업무 목록을 불러오지 못했습니다. 이 페이지를 새로고침해 주세요."));
     });

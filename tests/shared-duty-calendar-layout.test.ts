@@ -39,6 +39,55 @@ describe("calendar ribbons and date header dots", () => {
     }
   });
 
+  it("removes one child day and adds an independent recurrence without changing the base span", () => {
+    const from = "2026-12-07", through = "2026-12-10", selected = "2026-12-12";
+    const task = {
+      dueOn: through,
+      calendar: { startOn: from, importance: "normal", recurring: true, color: null },
+      structure: { section: "교육", workType: "primary", checklist: [
+        { title: "대상", workType: "secondary" }, { title: "형제", workType: null },
+      ] },
+      datePresence: [
+        { childIndex: 0, date: wednesday, visible: false },
+        { childIndex: 0, date: selected, visible: true },
+      ],
+    } satisfies Parameters<typeof dutyCalendarOccurrences>[0];
+    const view = { start: from, end: "2026-12-13" };
+    expect(dutyCalendarOccurrences(task, 0, view)).toMatchObject([
+      { from, through: "2026-12-08", dueOn: through, shape: "bar" },
+      { from: through, through, dueOn: through, shape: "bar" },
+      { from: selected, through: selected, dueOn: null, shape: "dot", occurrenceOn: selected },
+    ]);
+    for (const childIndex of [undefined, 1]) {
+      expect(dutyCalendarOccurrences(task, childIndex, view)).toMatchObject([{ from, through, dueOn: through }]);
+    }
+  });
+
+  it("keeps a dot and its deadline when an earlier day in its span is removed", () => {
+    const deadline = "2026-12-11";
+    const task = {
+      dueOn: deadline, calendar: { startOn: week, importance: "low", recurring: false, color: null },
+      datePresence: [{ childIndex: null, date: wednesday, visible: false }],
+    } satisfies Parameters<typeof dutyCalendarOccurrences>[0];
+    const view = { start: week, end: "2026-12-12" };
+    const remaining = dutyCalendarOccurrences(task, undefined, view);
+    expect(remaining).toMatchObject([{ through: deadline, dueOn: deadline, shape: "dot" }]);
+    const withoutDeadline = { ...task, datePresence: [...task.datePresence, { childIndex: null, date: deadline, visible: false }] };
+    expect(dutyCalendarOccurrences(withoutDeadline, undefined, view)).toEqual([]);
+  });
+
+  it("shows quick placements only on the expressly included dates", () => {
+    const selected = "2026-12-11";
+    const task = {
+      dueOn: wednesday, datePresence: [
+        { childIndex: null, date: wednesday, visible: false }, { childIndex: null, date: selected, visible: true },
+        { childIndex: null, date: "2026-12-15", visible: true },
+      ],
+    };
+    expect(dutyCalendarOccurrences(task, undefined, { start: week, end: "2026-12-12" }, null, true))
+      .toMatchObject([{ from: selected, through: selected, dueOn: null, shape: "bar", occurrenceOn: selected }]);
+  });
+
   it.each(["normal", "low"] as const)("gives a shared %s recurring task the first ribbon even after completion", importance => {
     const settings = { dueOn: wednesday, calendar: { startOn: wednesday, importance, recurring: true, color: "#4477aa" } };
     const shared = dutyCalendarInterval({ ...settings, visibility: "team" })!;

@@ -1,4 +1,5 @@
 import type { SharedDutyTemplate } from "./shared-staff-duty";
+import { boardQuickId, type RailBoardTemplate } from "./shared-duty-board-defaults";
 import { defaultSharedDutyCalendar, type SharedDuty } from "./shared-staff-duty-api";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStepDefinition } from "./staff-workflow-model";
@@ -14,13 +15,16 @@ export type CalendarQuickTask = Usage & {
   parentId?: string; childIndex?: number; parentTitle?: string;
   workType?: "primary" | "secondary" | null;
   canPlace?: boolean;
+  assigned?: boolean;
+  recurring?: boolean;
+  boardKey?: string;
 };
 export type CalendarQuickCategory = Usage & { key: string; category: string; tasks: CalendarQuickTask[] };
 
 /** Rank actual assignments from the 90 Seoul dates ending today, using only the caller's visible list. */
-export function calendarQuickCategories(templates: readonly SharedDutyTemplate[], visibleTasks: readonly SharedDuty[],
+export function calendarQuickCategories(templates: readonly (SharedDutyTemplate & Partial<RailBoardTemplate>)[], visibleTasks: readonly SharedDuty[],
   categoryByDuty: ReadonlyMap<string, string> | undefined, today: string,
-  canPlace?: (task: SharedDuty, childIndex?: number) => boolean): CalendarQuickCategory[] {
+  canPlace?: (task: SharedDuty, childIndex?: number) => boolean, actorId?: string): CalendarQuickCategory[] {
   const sections = new Map<string, CalendarQuickCategory>();
   const patternUsage = new Map<string, Usage>();
   const lastAssignment = new Map<Usage, number>();
@@ -50,8 +54,13 @@ export function calendarQuickCategories(templates: readonly SharedDutyTemplate[]
     patterns.set(task, JSON.stringify([section.key, workflowSectionKey(task.title), task.shape]));
     return task;
   }
-  for (const template of templates) {
-    add({ id: "board:" + template.id, kind: "template", title: template.title, category: template.structure.section,
+  const templateMap = new Map(templates.map(template => [boardQuickId(template.source ?? { taskId: template.id, itemId: null }), template]));
+  const materialized = new Set(visibleTasks.flatMap(task =>
+    task.assigneeId === actorId && task.boardSource?.quickPlacement && !task.completedAt ? [boardQuickId(task.boardSource)] : []));
+  for (const [key, template] of templateMap) {
+    if (materialized.has(key)) continue;
+    add({ id: key, boardKey: key, kind: "template", title: template.title, category: template.structure.section,
+      parentTitle: template.parentTitle, recurring: !!template.recurring, assigned: template.assigned,
       shape: template.recurring ? "dot" : "bar", workType: template.structure.workType });
   }
   const seen = new Set<string>();
@@ -67,10 +76,16 @@ export function calendarQuickCategories(templates: readonly SharedDutyTemplate[]
     const countedPatterns = new Set<string>();
     function addExisting(title: string, category: string, workType: CalendarQuickTask["workType"], childIndex?: number) {
       const schedule = dutyDatePlan(task, childIndex);
+      const source = task.boardSource;
+      const sourceItem = childIndex === undefined ? source?.itemId : source?.childItemIds?.[childIndex];
+      const boardKey = source && sourceItem !== undefined ? boardQuickId({ taskId: source.taskId, itemId: sourceItem }) : undefined;
+      const ownSource = task.assigneeId === actorId && boardKey ? templateMap.get(boardKey) : undefined;
+      const quickId = childIndex === undefined && source?.quickPlacement && !task.completedAt && task.assigneeId === actorId ? boardKey : undefined;
       const calendar = { ...(task.calendar ?? defaultSharedDutyCalendar), startOn: schedule.startOn, recurring: schedule.recurring };
       const shape = dutyCalendarInterval({ dueOn: schedule.dueOn ?? schedule.startOn ?? today, calendar, visibility: task.visibility })?.shape ?? "bar";
       const entry = add({
-        id: "task:" + task.id + (childIndex === undefined ? "" : ":" + childIndex), kind: "existing", parentId: task.id,
+        id: quickId ?? ("task:" + task.id + (childIndex === undefined ? "" : ":" + childIndex)), kind: "existing", parentId: task.id,
+        boardKey, assigned: ownSource?.assigned, recurring: (quickId ? ownSource?.recurring : undefined) ?? schedule.recurring,
         title, category, workType, shape, canPlace: canPlace?.(task, childIndex) ?? false,
         ...(childIndex === undefined ? {} : { childIndex, parentTitle: task.title }),
       });
@@ -96,9 +111,12 @@ export function calendarQuickCategories(templates: readonly SharedDutyTemplate[]
   const compareUsage = (a: Usage, b: Usage) => b.recentCount - a.recentCount ||
     (lastAssignment.get(b) ?? 0) - (lastAssignment.get(a) ?? 0);
   for (const section of sections.values()) {
-    section.tasks.sort((a, b) => compareUsage(a, b) || a.title.localeCompare(b.title, "ko") || a.id.localeCompare(b.id));
+    section.tasks.sort((a, b) => Number(!!b.assigned) - Number(!!a.assigned) || compareUsage(a, b) ||
+      a.title.localeCompare(b.title, "ko") || a.id.localeCompare(b.id));
   }
-  return [...sections.values()].sort((a, b) => compareUsage(a, b) || a.category.localeCompare(b.category, "ko"));
+  return [...sections.values()].sort((a, b) =>
+    Number(b.tasks.some(task => task.assigned)) - Number(a.tasks.some(task => task.assigned)) ||
+    compareUsage(a, b) || a.category.localeCompare(b.category, "ko"));
 }
 
 function sameProcedure(current: WorkflowCaseSummary, prior: WorkflowCaseSummary) {

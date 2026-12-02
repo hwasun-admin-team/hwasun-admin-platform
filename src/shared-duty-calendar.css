@@ -14,9 +14,10 @@
 }
 .shared-duty-calendar {
   --calendar-rail-width: clamp(128px, 17cqi, 180px);
+  --calendar-quick-width: clamp(144px, 20cqi, 200px);
 }
 .shared-duty-calendar[data-has-rail] .shared-duty-calendar-main {
-  grid-template-columns: var(--calendar-rail-width) minmax(0, 1fr);
+  grid-template-columns: var(--calendar-quick-width) minmax(0, 1fr);
   grid-template-areas: "quick board";
 }
 .shared-duty-calendar[data-has-right-rail] .shared-duty-calendar-main {
@@ -24,7 +25,7 @@
   grid-template-areas: "board side";
 }
 .shared-duty-calendar[data-has-rail][data-has-right-rail] .shared-duty-calendar-main {
-  grid-template-columns: var(--calendar-rail-width) minmax(0, 1fr) var(--calendar-rail-width);
+  grid-template-columns: var(--calendar-quick-width) minmax(0, 1fr) var(--calendar-rail-width);
   grid-template-areas: "quick board side";
 }
 .shared-duty-calendar-board { grid-area: board; display: grid; min-width: 0; gap: 10px; container: duty-calendar-board / inline-size; }
