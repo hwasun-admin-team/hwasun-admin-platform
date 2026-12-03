@@ -96,3 +96,12 @@ it("counts distinct matching cases and returns only observed formats for the com
   expect(calendarStageEvidence(current, stage, history)).toEqual([{ label: "PDF 문서", caseCount: 2 }, { label: "사진·이미지", caseCount: 1 }]);
   expect(calendarStageEvidence(current, { ...stage, key: "unknown" }, history)).toEqual([]);
 });
+
+it("recalls Hangul documents, legacy Excel sheets and HEIC photos from earlier submissions", () => {
+  const current = summary("active", { status: "open" });
+  const prior = sample(summary("prior"));
+  const formats = ["application/x-hwp", "application/vnd.hancom.hwpx", "application/vnd.ms-excel", "image/heic"];
+  prior.files = formats.map((mime, index) => ({ ...prior.files[0], id: String(index), mime }));
+  const labels = calendarStageEvidence(current, stage, [prior]).map(item => item.label);
+  expect(labels.sort()).toEqual(["한글 문서", "엑셀 표", "사진·이미지"].sort());
+});

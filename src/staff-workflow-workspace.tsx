@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SharedDutyError, type SharedDutyScope, type SharedDuty } from "./shared-staff-duty-api";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
-import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, type StaffWorkflowFile } from "./staff-workflow-files-api";
+import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
+import { WorkflowMaterialLibrary } from "./staff-workflow-material-library";
+import { saveWorkflowFile } from "./staff-workflow-save-file";
 import { StageHelpControl, useStageRequests } from "./staff-workflow-stage-help";
 import { StaffPurchaseExecutionPanel } from "./staff-purchase-execution-panel";
 import { appendPurchasePhases, isPurchaseWorkflow, type PurchasePhase } from "./staff-workflow-purchase-preset";
@@ -42,6 +44,7 @@ type Props = {
   onPendingChange?: (pending: boolean) => void;
   onCompleteWork?: (dutyId: string) => Promise<void>;
   recurringDutyIds?: ReadonlySet<string>;
+  materialSections?: readonly string[];
   reloadToken?: number;
 };
 type DialogMode = "evidence" | "archive";
@@ -53,7 +56,7 @@ type DialogProps = Pick<Props, "tasks" | "cases" | "client" | "scope" | "active"
   initialStepTitle?: string;
 };
 type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { inputsLocked: boolean };
-type View = "open" | "closed" | "standards";
+type View = "open" | "closed" | "standards" | "materials";
 type CaseStep = WorkflowDetails["case"]["steps"][number];
 type StepStatus = CaseStep["status"];
 type WorkflowApi = ReturnType<typeof createStaffWorkflowApi>;
@@ -65,7 +68,7 @@ type Mutation =
   | { kind: "upload"; file: File; fileKind: FileKind; stepKey: string | null; dotKey?: string; requestId: string };
 type EditingStep = { key: string; approve: boolean; revision: number };
 type EditingTimeline = { intent: TimelineEditIntent; stepKey: string; revision: number };
-const archiveViews = { open: "진행 중", closed: "완료 이력", standards: "표준 절차" } as const;
+const archiveViews = { open: "진행 중", closed: "완료 이력", materials: "분류별 제출 자료", standards: "표준 절차" } as const;
 const historyLabels = {
   create: "업무 시작", step: "단계 저장", approveSkip: "이번 회차 예외 승인",
   setExpenditure: "지출 여부 변경", finish: "증빙 정리 완료", editTimeline: "타임라인 변경",
@@ -209,18 +212,72 @@ function FileUpload({ label, action, locked, selected, resetKey, error, onRetry,
   </div>;
 }
 
-function CaseFiles({ files, busy, download }: {
+function CaseFiles({ files, busy, download, unlink, unlinkLocked }: {
   files: StaffWorkflowFile[];
   busy: boolean;
   download: (file: StaffWorkflowFile) => void;
+  unlink?: (file: StaffWorkflowFile) => void;
+  unlinkLocked?: boolean;
 }) {
   if (!files.length) return null;
   return <ul className="workflow-files">
-    {files.map(file => <li key={file.id}>
-      <div><strong>{file.name}</strong><span>{file.uploaderName} · <time dateTime={file.uploadedAt}>{formatTimestamp(file.uploadedAt)}</time></span></div>
-      <button type="button" disabled={busy} aria-label={file.name + " 다운로드"} onClick={() => download(file)}>다운로드</button>
+    {files.map(file => <li key={file.id} data-can-unlink={!!(unlink && file.originalFileId) || undefined}>
+      <div><strong>{file.name}</strong>
+        {file.originalFileId && <small className="workflow-file-origin">연결 자료{file.originalCaseTitle && " · " + file.originalCaseTitle}</small>}
+        <span>{file.uploaderName} · <time dateTime={file.uploadedAt}>{formatTimestamp(file.uploadedAt)}</time></span>
+      </div>
+      <div className="workflow-file-actions">
+        <button type="button" disabled={busy} aria-label={file.name + " 다운로드"} onClick={() => download(file)}>다운로드</button>
+        {file.originalFileId && unlink && <button type="button" disabled={busy || unlinkLocked}
+          aria-label={file.name + " 이 DOT에서 연결 해제"} onClick={() => unlink(file)}>연결 해제</button>}
+      </div>
     </li>)}
   </ul>;
+}
+
+function DotSubmissionMaterials({ dotKey, title, files, fileApi, loaded, busy, locked, reloadToken, upload, download, link, unlink }: {
+  dotKey: string;
+  title: string;
+  files: StaffWorkflowFile[];
+  fileApi: FilesApi;
+  loaded: boolean;
+  busy: boolean;
+  locked: boolean;
+  reloadToken: number;
+  upload?: ReactNode;
+  download: (file: StaffWorkflowFile) => void;
+  link: (file: StaffWorkflowFile) => Promise<boolean>;
+  unlink: (file: StaffWorkflowFile) => Promise<boolean>;
+}) {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [unlinkError, setUnlinkError] = useState("");
+  const recall = useRef<HTMLElement>(null);
+  async function detach(file: StaffWorkflowFile) {
+    setUnlinkError("");
+    try {
+      if (await unlink(file)) recall.current?.focus({ preventScroll: true });
+    } catch (error) {
+      setUnlinkError(error instanceof Error ? error.message : "자료 연결을 해제하지 못했습니다. 다시 시도해 주세요.");
+    }
+  }
+  return <details className="workflow-dot-materials">
+    <summary>제출 자료{files.length > 0 && " " + files.length + "건"}</summary>
+    <div className="workflow-dot-submissions">
+      {loaded && !files.length && <p className="workflow-subtle">제출된 자료가 없습니다.</p>}
+      <CaseFiles files={files} busy={busy} download={download} unlink={upload ? detach : undefined}
+        unlinkLocked={locked || !loaded} />
+      {unlinkError && <p role="alert" className="workflow-error">{unlinkError}</p>}
+      {upload && <>
+        {upload}
+        <details className="workflow-dot-recall" onToggle={event => setSearchOpen(event.currentTarget.open)}>
+          <summary ref={recall}>이전 자료 불러오기</summary>
+          {searchOpen && <WorkflowMaterialLibrary fileApi={fileApi} dotTitle={title} dotKey={dotKey}
+            linkedFileKeys={new Set(files.map(staffWorkflowOriginalKey))}
+            disabled={locked || !loaded} reloadToken={reloadToken} onLink={link} />}
+        </details>
+      </>}
+    </div>
+  </details>;
 }
 
 function CaseHistory({ details }: { details: WorkflowDetails }) {
@@ -396,8 +453,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
 
   function refresh() { setReload(value => value + 1); }
 
-  async function run(action: () => Promise<void>) {
-    if (!active() || inFlight.current) return;
+  async function run(action: () => Promise<void>, errorTarget: "case" | "picker" = "case") {
+    if (!active() || inFlight.current) return false;
     inFlight.current = true;
     onPendingChange?.(true);
     setBusy(true);
@@ -405,8 +462,11 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     setFeedback("");
     try {
       await action();
+      return mounted.current && active();
     } catch (error) {
+      if (errorTarget === "picker") throw error;
       if (mounted.current && active()) setWriteError(error instanceof Error ? error.message : "요청을 처리하지 못했습니다.");
+      return false;
     } finally {
       inFlight.current = false;
       if (mounted.current && active()) {
@@ -497,14 +557,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     await run(async () => {
       const blob = await fileApi.download(file.caseId, file);
       if (!mounted.current || !active()) return;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = file.name;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      saveWorkflowFile(blob, file.name);
     });
   }
 
@@ -514,6 +567,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const open = snapshot?.status === "open";
   const edit = !!open && !!details?.canEdit;
   const review = !!open && canManage && !!details?.canManage;
+  const canSubmitDot = edit || review;
   const missingSteps = snapshot?.steps.filter(step =>
     step.status === "waiting" || step.requirement === "required" && step.status !== "done" && step.status !== "skipped"
   ) ?? [];
@@ -567,6 +621,32 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       onUpload={() => {
         if (chosen) void send({ kind: "upload", file: chosen, fileKind: kind, stepKey, dotKey, requestId: crypto.randomUUID() });
       }} />;
+  }
+
+  async function updateDotMaterial(operation: "link" | "unlink", stepKey: string, dotKey: string, file: StaffWorkflowFile) {
+    if (!canSubmitDot || locked || keepsDraft) return false;
+    return run(async () => {
+      try {
+        if (operation === "link") {
+          const record = await fileApi.linkMaterial(id, stepKey, dotKey, file.caseId, file.id);
+          if (!mounted.current || !active()) return;
+          setFiles(current => current.some(item => item.id === record.id) ? current : [...current, record]);
+        } else {
+          await fileApi.unlinkMaterial(id, file.id);
+          if (!mounted.current || !active()) return;
+          setFiles(current => current.filter(item => item.id !== file.id || !item.originalFileId));
+          setFeedback(file.name + " 파일을 이 DOT의 제출 자료에서 해제했습니다.");
+        }
+        refresh();
+        onChanged();
+      } catch (error) {
+        if (error instanceof SharedDutyError && error.code === "access" && mounted.current && active()) {
+          setFiles([]);
+          refresh();
+        }
+        throw error;
+      }
+    }, "picker");
   }
 
   function startStepEditor(step: CaseStep, revision: number, approve: boolean) {
@@ -690,7 +770,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 </option>)}
               </select>
             </label>}
-            {!edit && <p className="workflow-subtle">{open ? "이 업무의 진행 자료를 열람할 수 있습니다." : "완료한 업무의 진행 자료입니다."}</p>}
+            {!canSubmitDot && <p className="workflow-subtle">{open ? "열람 권한으로 보고 있습니다. 담당자와 관리자가 점 업무 자료를 제출할 수 있습니다." : "완료한 업무의 진행 자료입니다."}</p>}
             {filesError && <p className="workflow-error" role="alert">{filesError}</p>}
             {!snapshot.steps.length && <div className="workflow-timeline-card">
               <h4>업무 공통 자료</h4>
@@ -763,11 +843,11 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 onRemove={canEditStep(step) ? subtask => openTimelineEditor({ kind: "removeDot", step, subtask }) : undefined}
                 renderMaterials={dot => {
                   const attached = files.filter(file => file.kind === "material" && file.stepKey === step.key && file.dotKey === dot.key);
-                  return <details className="workflow-dot-materials">
-                    <summary>제출 자료{attached.length ? ` ${attached.length}건` : ""}</summary>
-                    <CaseFiles files={attached} busy={busy} download={file => void download(file)} />
-                    {edit && fileUploader("material", step.key, dot.title + " 제출 자료 파일", "점 업무 자료 저장", dot.key)}
-                  </details>;
+                  return <DotSubmissionMaterials dotKey={dot.key} title={dot.title} files={attached} fileApi={fileApi}
+                    loaded={!filesLoading && !filesError} busy={busy} locked={locked || keepsDraft} reloadToken={reloadToken + reload}
+                    download={download} link={file => updateDotMaterial("link", step.key, dot.key, file)}
+                    unlink={file => updateDotMaterial("unlink", step.key, dot.key, file)}
+                    upload={canSubmitDot && fileUploader("material", step.key, dot.title + " 제출 자료 파일", "점 업무 자료 저장", dot.key)} />;
                 }}
                 onToggleDone={canEditStep(step) ? subtask => command({
                   op: "editTimeline", action: "update", id, expectedRevision: snapshot.revision, stepKey: step.key,
@@ -991,7 +1071,7 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, 
 }
 
 export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client, scope, active, canManage, onChanged,
-  requestedCaseId, onCloseCase, onCaseAddressChange, onPendingChange, onCompleteWork, recurringDutyIds, reloadToken = 0 }: Props) {
+  requestedCaseId, onCloseCase, onCaseAddressChange, onPendingChange, onCompleteWork, recurringDutyIds, materialSections, reloadToken = 0 }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
@@ -1079,8 +1159,11 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
       </nav>
     </header>
     {view === "standards" ? <div id={resultId}><StandardProcedures /></div> :
-      <div className="workflow-archive-grid">
-        <section className="workflow-browser" aria-label="보관함 업무 목록" id={resultId} aria-busy={loading}>
+      <div className={view === "materials" ? "workflow-material-archive" : "workflow-archive-grid"}>
+        {view === "materials" ? <div id={resultId} hidden={!!selected}>
+          <WorkflowMaterialLibrary key={projectId + ":" + userId} fileApi={fileApi} sections={materialSections}
+            disabled={detailPending} reloadToken={reloadToken} onOpenCase={selectCase} />
+        </div> : <section className="workflow-browser" aria-label="보관함 업무 목록" id={resultId} aria-busy={loading}>
           <div className="workflow-filters">
             <label>업무 찾기<input type="search" value={search} onChange={event => setSearch(event.currentTarget.value)}
               placeholder="업무명·담당자" /></label>
@@ -1109,14 +1192,14 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
                   <strong>{entry.title}</strong><CaseSummary entry={entry} />
                 </button></li>
               )}</ul>}
-        </section>
-        <div className="workflow-archive-detail" id={detailId}>
+        </section>}
+        {(view !== "materials" || selected) && <div className="workflow-archive-detail" id={detailId}>
           {selected ? <WorkflowCaseDetail key={selected} id={selected} tasks={tasks} cases={cases} api={api} fileApi={fileApi}
             scope={scope} active={active} canManage={canManage} onChanged={onChanged} onOpen={openSource} onClose={closeCase}
-            closeLabel={back.length ? "이전 회차로" : "보관함으로"}
+            closeLabel={back.length ? "이전 회차로" : view === "materials" ? "자료 목록으로" : "보관함으로"}
             onPendingChange={detailPendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} /> :
             <p className="workflow-detail-empty">왼쪽 목록에서 업무를 선택하세요.</p>}
-        </div>
+        </div>}
       </div>}
   </section>;
 }

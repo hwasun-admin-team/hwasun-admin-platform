@@ -137,8 +137,10 @@ type EvidenceFile = Pick<StaffWorkflowFile, "id" | "caseId" | "kind" | "stepKey"
 export type CalendarEvidenceSample = { details: WorkflowDetails; files: readonly EvidenceFile[] };
 const formats = new Map([
   ["application/pdf", "PDF 문서"], ["text/csv", "CSV 표"], ["text/plain", "텍스트 문서"],
+  ["application/x-hwp", "한글 문서"], ["application/vnd.hancom.hwpx", "한글 문서"],
+  ["application/vnd.ms-excel", "엑셀 표"],
   ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "엑셀 표"],
-  ["image/jpeg", "사진·이미지"], ["image/png", "사진·이미지"], ["image/webp", "사진·이미지"],
+  ["image/jpeg", "사진·이미지"], ["image/png", "사진·이미지"], ["image/webp", "사진·이미지"], ["image/heic", "사진·이미지"],
 ]);
 
 export function workflowMaterialFormat(mime: string) {

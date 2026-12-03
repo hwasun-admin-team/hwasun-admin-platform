@@ -532,5 +532,10 @@ button.workflow-stage-marker:not(:disabled):active { cursor: grabbing; }
 .workflow-dot-materials { grid-column: 1 / -1; min-width: 0; width: 100%; }
 .workflow-dot-materials summary { cursor: pointer; color: var(--fg, #275c52); padding: .35rem 0; font-weight: 600; }
 .workflow-dot-materials[open] { border-top: 1px solid #d6e3dd; }
+.workflow-dot-submissions { display: grid; min-width: 0; gap: .6rem; padding-block: .25rem; }
+.workflow-dot-recall { min-width: 0; border-top: 1px solid var(--workflow-line); }
+.workflow-file-origin { display: block; color: #355a72; font-size: .8rem; overflow-wrap: anywhere; }
+.workflow-file-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.workflow-files li[data-can-unlink] { grid-template-columns: minmax(0, 1fr); }
 
 .workflow-upload-error { color: #932d25; flex-basis: 100%; overflow-wrap: anywhere; margin: 0; }

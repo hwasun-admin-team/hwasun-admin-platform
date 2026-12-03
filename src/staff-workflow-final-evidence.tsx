@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { WorkflowEvidenceBundleDownload } from "./staff-workflow-evidence-bundle-download";
-import type { StaffWorkflowFile } from "./staff-workflow-files-api";
+import { staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
 import type { WorkflowCaseSummary, WorkflowDetails } from "./staff-workflow-model";
 
@@ -32,11 +32,11 @@ export function collectFinalEvidence(details: WorkflowDetails, files: readonly S
   const entry = details.case;
   const originals = new Map<string, StaffWorkflowFile>();
   function addFile(rows: Map<string, EvidenceRow>, file: StaffWorkflowFile, origin: string, materialHint?: string) {
-    const id = file.caseId + "/" + file.id;
+    const id = staffWorkflowOriginalKey(file);
     const row = rows.get(id);
     if (!row) rows.set(id, { file, origins: [origin], materialHint });
     else if (!row.origins.includes(origin)) row.origins.push(origin);
-    originals.set(id, file);
+    if (!originals.has(id)) originals.set(id, file);
   }
   const own = (files ?? []).filter(file => file.caseId === entry.id);
   const stages = entry.steps.map(step => {
@@ -99,8 +99,9 @@ export function WorkflowFinalEvidence({ details, files, links, editable, disable
           aria-label={stage.title + " 단계 보기"} onClick={() => openStage(stage.key)}>단계 보기</button>}</div>
         {stage.stageCompletion && <small>단계 완료 · {stage.stageCompletion.actorName} · <time dateTime={stage.stageCompletion.recordedAt}>{time.format(new Date(stage.stageCompletion.recordedAt))}</time></small>}
         {stage.completed.map(dot => <small key={dot.key}>{dot.title} 완료{dot.actor && " · " + dot.actor} · <time dateTime={dot.at}>{time.format(new Date(dot.at))}</time></small>)}
-        {stage.rows.map(({ file, origins, materialHint }) => <div key={file.caseId + "/" + file.id} className="workflow-evidence-original">
+        {stage.rows.map(({ file, origins, materialHint }) => <div key={staffWorkflowOriginalKey(file)} className="workflow-evidence-original">
           <span>{file.name}</span>{materialHint && <small>요청 자료 · {materialHint}</small>}<small>{origins.join(" · ")} · {file.uploaderName} · <time dateTime={file.uploadedAt}>{time.format(new Date(file.uploadedAt))}</time></small>
+          {file.originalCaseTitle && <small>원본 업무 · {file.originalCaseTitle}</small>}
         </div>)}
         {stage.gaps.map(gap => <div key={gap.dotKey} className="workflow-evidence-gap">
           <strong>{gap.title} · 자료 미첨부</strong><span>{gap.hint}</span>

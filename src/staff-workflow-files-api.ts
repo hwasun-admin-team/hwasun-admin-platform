@@ -11,7 +11,19 @@ export type StaffWorkflowFileKind = "material" | "final";
 export type StaffWorkflowFile = {
   id: string; caseId: string; kind: StaffWorkflowFileKind; stepKey: string | null; dotKey?: string | null;
   name: string; mime: string; size: number; sha256: string; uploadedAt: string; uploaderName: string;
+  originalCaseId?: string; originalFileId?: string; originalCaseTitle?: string; canShareOriginal?: boolean;
 };
+export const workflowMaterialPageSize = 30;
+export type WorkflowMaterialQuery = { query?: string; section?: string; dotTitle?: string; dotKey?: string; offset?: number };
+export type WorkflowMaterialItem = {
+  file: StaffWorkflowFile; caseTitle: string; originalCaseTitle: string; section: string; stepTitle: string | null; dotTitle: string | null; sameDot: boolean;
+};
+export type WorkflowMaterialPage = { sections: string[]; items: WorkflowMaterialItem[]; hasMore: boolean };
+
+export function staffWorkflowOriginalKey(file: StaffWorkflowFile) {
+  return [file.originalCaseId ?? file.caseId, file.originalFileId ?? file.id].join("/");
+}
+
 const bucket = "hwasun-staff-workflow";
 const extensions = new Set(staffWorkflowFileAccept.split(","));
 const allowedName = (name: string) => extensions.has(name.slice(name.lastIndexOf(".")).toLowerCase());
@@ -28,7 +40,27 @@ export function parseStaffWorkflowFile(input: unknown, caseId: string): StaffWor
       typeof r.mime !== "string" || typeof r.size !== "number" || !Number.isInteger(r.size) || r.size < 1 || r.size > staffWorkflowFileMaxBytes ||
       typeof r.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(r.sha256) ||
       typeof r.uploaderName !== "string" || !r.uploaderName || typeof r.uploadedAt !== "string" || !Number.isFinite(Date.parse(r.uploadedAt))) throw retry();
+  if (r.originalFileId !== undefined || r.originalCaseId !== undefined || r.originalCaseTitle !== undefined) {
+    if (!opsUUID(r.originalFileId) || !opsUUID(r.originalCaseId) || r.id === r.originalFileId || !r.dotKey ||
+        (r.originalCaseTitle !== undefined && typeof r.originalCaseTitle !== "string") ||
+        (r.canShareOriginal !== undefined && typeof r.canShareOriginal !== "boolean")) throw retry();
+  }
   return r as StaffWorkflowFile;
+}
+
+function parseLibraryPage(data: unknown): WorkflowMaterialPage {
+  const page = data as Partial<WorkflowMaterialPage> | null;
+  if (!page || !Array.isArray(page.sections) || !page.sections.every(section => typeof section === "string" && section.trim()) ||
+      !Array.isArray(page.items) || page.items.length > workflowMaterialPageSize || typeof page.hasMore !== "boolean") throw retry();
+  const items = page.items.map(row => {
+    if (!row || !row.file || typeof row.caseTitle !== "string" || typeof row.originalCaseTitle !== "string" || typeof row.section !== "string" ||
+        !(row.stepTitle === null || typeof row.stepTitle === "string") || !(row.dotTitle === null || typeof row.dotTitle === "string") ||
+        typeof row.sameDot !== "boolean") throw retry();
+    const file = parseStaffWorkflowFile(row.file, row.file.caseId);
+    if (file.kind !== "material" || file.originalFileId) throw retry();
+    return { ...row, file };
+  });
+  return { sections: page.sections, items, hasMore: page.hasMore };
 }
 
 async function digest(bytes: ArrayBuffer) {
@@ -54,11 +86,10 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
   const current = () => {
     if (!active()) throw new SharedDutyError("access", "계정이나 기관이 바뀌었습니다. 업무를 다시 열어 주세요.");
   };
-  async function rpc(name: string, caseId: string | null, args: Record<string, unknown> = {}) {
+  async function request(name: string, args: Record<string, unknown>) {
     current();
-    if (!(caseId === null && name === "portal_staff_workflow_flow_v1") && !opsUUID(caseId)) throw invalid("업무 건을 다시 선택해 주세요.");
     let result;
-    try { result = await client.rpc(name, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, p_case_id: caseId, ...args }); }
+    try { result = await client.rpc(name, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args }); }
     catch { current(); throw retry(); }
     current();
     if (result.error) {
@@ -68,10 +99,26 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     }
     return result.data;
   }
+  function rpc(name: string, caseId: string | null, args: Record<string, unknown> = {}) {
+    if (!(caseId === null && name === "portal_staff_workflow_flow_v1") && !opsUUID(caseId)) throw invalid("업무 건을 다시 선택해 주세요.");
+    return request(name, { p_case_id: caseId, ...args });
+  }
   async function list(caseId: string) {
     const items = await rpc("portal_staff_workflow_file_list_v1", caseId);
     if (!Array.isArray(items)) throw retry();
     return items.map(item => parseStaffWorkflowFile(item, caseId));
+  }
+  async function verifyListed(file: StaffWorkflowFile) {
+    const original = staffWorkflowOriginalKey(file);
+    const rows = await list(file.caseId);
+    if (!rows.some(row => row.id === file.id && staffWorkflowOriginalKey(row) === original && row.sha256 === file.sha256))
+      throw new SharedDutyError("access", "업무 자료를 다시 조회해 주세요.");
+    // The link does not grant access to its source. Recheck the source case separately.
+    if (file.originalCaseId && file.originalFileId) {
+      const source = file.originalCaseId === file.caseId ? rows : await list(file.originalCaseId);
+      if (!source.some(row => !row.originalFileId && row.id === file.originalFileId && row.sha256 === file.sha256))
+        throw new SharedDutyError("access", "연결한 원본 자료의 열람 권한을 확인해 주세요.");
+    }
   }
   async function readBytes(path: string, size: number, hash: string) {
     current();
@@ -97,6 +144,25 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
   }
   return {
     list,
+    async searchMaterials({ query = "", section = "", dotTitle = "", dotKey = "", offset = 0 }: WorkflowMaterialQuery = {}) {
+      if (!Number.isSafeInteger(offset) || offset < 0) throw invalid("자료 목록을 다시 조회해 주세요.");
+      return parseLibraryPage(await request("portal_staff_workflow_material_library_v1", {
+        p_query: query.trim(), p_section: section.trim(), p_dot_title: dotTitle.trim(), p_offset: offset,
+        ...(dotKey ? { p_dot_key: dotKey } : {}),
+      }));
+    },
+    async linkMaterial(caseId: string, stepKey: string, dotKey: string, sourceCaseId: string, sourceFileId: string) {
+      if (!opsUUID(sourceCaseId) || !opsUUID(sourceFileId) || !stepKey || !dotKey) throw invalid("연결할 점 업무와 자료를 선택해 주세요.");
+      const saved = parseStaffWorkflowFile(await rpc("portal_staff_workflow_link_material_v1", caseId, {
+        p_step_key: stepKey, p_dot_key: dotKey, p_source_case_id: sourceCaseId, p_file_id: sourceFileId,
+      }), caseId);
+      if (saved.stepKey !== stepKey || saved.dotKey !== dotKey || staffWorkflowOriginalKey(saved) !== sourceCaseId + "/" + sourceFileId) throw retry();
+      return saved;
+    },
+    async unlinkMaterial(caseId: string, linkId: string) {
+      if (!opsUUID(linkId)) throw invalid("연결을 해제할 자료를 다시 선택해 주세요.");
+      if (await rpc("portal_staff_workflow_unlink_material_v1", caseId, { p_link_id: linkId }) !== true) throw retry();
+    },
     async downloadHandoff(handoffId: string, record: StaffWorkflowFile, parentCaseId: string | null = null) {
       current();
       if (!opsUUID(handoffId)) throw invalid("인계 기록을 다시 선택해 주세요.");
@@ -165,10 +231,10 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     },
     async download(caseId: string, record: StaffWorkflowFile) {
       const stored = parseStaffWorkflowFile(record, caseId);
-      const blob = await readBytes([scope.projectId, caseId, stored.id].join("/"), stored.size, stored.sha256);
+      if (stored.originalFileId) await verifyListed(stored);
+      const blob = await readBytes(scope.projectId + "/" + staffWorkflowOriginalKey(stored), stored.size, stored.sha256);
       // Access and metadata may have changed while a large download was in flight.
-      if (!(await list(caseId)).some(row => row.id === stored.id && row.sha256 === stored.sha256))
-        throw new SharedDutyError("access", "업무 자료를 다시 조회해 주세요.");
+      await verifyListed(stored);
       return blob;
     },
   };
