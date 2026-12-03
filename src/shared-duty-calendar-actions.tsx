@@ -1,3 +1,4 @@
+import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { defaultSharedDutyCalendar, validSharedDutyColor, type SharedDuty, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
@@ -40,12 +41,12 @@ function calendarDeadline(task: SharedDuty, today: string): string {
   return `${period} (${days === null ? "공휴일 자료 확인 필요" : `${days}일 남음`})`;
 }
 
-export function CalendarTaskContext({ id, task, entryTitle, category, child, anchor, history, today, timeline, onPointerEnter, onPointerLeave, onDismiss }: {
+export function CalendarTaskContext({ id, task, entryTitle, category, middle, anchor, history, today, timeline, onPointerEnter, onPointerLeave, onDismiss }: {
   id: string;
   task: SharedDuty;
   entryTitle: string;
   category?: string;
-  child: boolean;
+  middle?: string;
   anchor: HTMLButtonElement;
   history: readonly CalendarHistoryItem[];
   today: string;
@@ -90,9 +91,9 @@ export function CalendarTaskContext({ id, task, entryTitle, category, child, anc
       {task.calendar?.recurring && <span role="img" aria-label="반복 업무">∞</span>}
     </header>
     {timeline ? <CalendarTimelinePreview key={task.id} source={timeline} dutyId={task.id} /> : <dl>
-      {category && <div><dt>업무 분류</dt><dd>{category}</dd></div>}
-      {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
-      <div><dt>담당자</dt><dd>{task.assigneeName}</dd></div>
+      {category && <div><dt>대분류</dt><dd>{category}</dd></div>}
+      {middle && <div><dt>중분류</dt><dd>{middle}</dd></div>}
+      <div><dt>담당자</dt><dd>{dutyAssigneeLabel(task)}</dd></div>
       <div><dt>기한</dt><dd>{calendarDeadline(task, today)}</dd></div>
       {task.visibility === "team" ? <div><dt>표시 우선순위</dt><dd>팀 공유 우선</dd></div> :
         task.calendar && task.calendar.importance !== "normal" &&
@@ -191,9 +192,10 @@ type ActionHandlers = {
   settings?: (value: SharedDutyCalendarSettings) => Promise<boolean> | undefined;
 };
 
-export function CalendarTaskDialog({ task, targetTitle, child, action, busy, saving: parentSaving, actionError, allowed, stale, handlers, onClose, recentColors }: {
+export function CalendarTaskDialog({ task, targetTitle, middle, child, action, busy, saving: parentSaving, actionError, allowed, stale, handlers, onClose, recentColors }: {
   task: SharedDuty;
   targetTitle: string;
+  middle?: string;
   child: boolean;
   action: CalendarTaskAction;
   busy: boolean;
@@ -263,8 +265,8 @@ export function CalendarTaskDialog({ task, targetTitle, child, action, busy, sav
         onClick={onClose}>×</button></header>
     <div id={detailsId} className="shared-calendar-dialog-context">
       <strong>{targetTitle}</strong>
-      {child && <span>상위 업무 {task.title}</span>}
-      <span>담당 {task.assigneeName} · {task.dueOn ? "마감 " + task.dueOn : "마감 미정"}</span>
+      {middle && <span>중분류 {middle}</span>}
+      <span>담당 {dutyAssigneeLabel(task)} · {task.dueOn ? "마감 " + task.dueOn : "마감 미정"}</span>
     </div>
     <form onSubmit={event => void submit(event)}>
       {action === "complete" && <p>이 업무의 완료 기록을 저장할까요?</p>}

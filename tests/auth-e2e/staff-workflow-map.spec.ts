@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import { workflowProcedures } from "../../src/staff-workflow-model";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
-import { asActor, db, openStaffWorkflowDatabase } from "../staff-workflow-db-fixture";
+import { asActor, db, openWorkflowMapDatabase } from "../staff-workflow-db-fixture";
 import { scenario } from "./staff-workflow-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
@@ -31,14 +31,7 @@ async function createCase(title: string, recurring = false, visibility: "private
 }
 
 async function seedMap() {
-  await openStaffWorkflowDatabase();
-  // This test exercises workflows and their official expenditure projection.
-  // The external purchase register has no purchase records in this scenario.
-  await db.exec("create table portal_private.staff_purchase_executions(project_id uuid,case_id uuid,state text); grant select on portal_private.staff_purchase_executions to portal_foundation_executor;");
-  for (const migration of ["20261202074312_staff_workflow_stage_help", "20261202074455_staff_workflow_expenditure",
-    "20261202074735_staff_workflow_document_formats", "20261203031500_staff_workflow_material_library", "20261203051000_staff_workflow_map"]) {
-    await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
-  }
+  await openWorkflowMapDatabase();
   await db.query("insert into public.portal_projects values ($1)", [ids.project]);
   await db.query("insert into auth.users values ($1),($2)", [ids.staff, ids.applicant]);
   await db.query("insert into public.portal_access_accounts values ($1,$2,'교육 담당','staff','active',false),($1,$3,'다른 직원','staff','active',false)",
@@ -194,7 +187,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     }
     await map.getByRole("button", { name: "업무 등록", exact: true }).click();
     const added = "추가 정산 문의";
-    await page.getByRole("textbox", { name: "업무명", exact: true }).fill(added);
+    await page.getByRole("textbox", { name: "하위업무 1", exact: true }).fill(added);
     await page.getByRole("button", { name: "등록 저장", exact: true }).click();
     await expect(map.locator('button[data-title="' + added + '"]')).toBeVisible();
   } finally {

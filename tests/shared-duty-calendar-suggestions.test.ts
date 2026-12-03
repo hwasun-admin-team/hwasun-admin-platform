@@ -3,9 +3,38 @@ import type { SharedDuty } from "../src/shared-staff-duty-api";
 import type { SharedDutyTemplate } from "../src/shared-staff-duty";
 import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStep } from "../src/staff-workflow-model";
 import { calendarEvidenceCases, calendarQuickCategories, calendarStageEvidence, type CalendarEvidenceSample } from "../src/shared-duty-calendar-suggestions";
-import { boardQuickId, linkedDutyDefaults, railBoardTemplates } from "../src/shared-duty-board-defaults";
+import { boardQuickId, dutyMiddleTitles, linkedDutyDefaults, railBoardTemplates, recordedDutyTitles } from "../src/shared-duty-board-defaults";
 
 const today = "2026-12-01";
+
+it("shows the assigned board middle and actual saved subtasks even when another assignee renamed the same board item", () => {
+  const base = task("supplies", "검수 사진", "물품", today);
+  const template: SharedDutyTemplate = { id: "office", title: "물품 관리", structure: { section: "물품", workType: null, checklist: [] } };
+  const children = [{ title: "검수 사진", workType: null }, { title: "QR 부착", workType: null }];
+  const linked = { ...base, boardSource: { taskId: template.id, itemId: null }, structure: { ...template.structure, checklist: children } };
+  const onlyMiddle = { ...linked, id: "middle", title: "현장 물품 관리", structure: template.structure };
+  const overrides = [{ ...linked.boardSource, actorId: "someone-else", own: true, title: "다른 명칭" },
+    { ...linked.boardSource, actorId: base.assigneeId, own: false, title: "현장 물품 관리" }];
+  const titles = dutyMiddleTitles([linked, onlyMiddle], [template], overrides);
+  expect(titles.get(linked.id)).toBe("현장 물품 관리");
+  expect(recordedDutyTitles(linked)).toEqual(["검수 사진", "QR 부착"]);
+  expect(recordedDutyTitles(linked, 1)).toEqual(["QR 부착"]);
+  expect(recordedDutyTitles(onlyMiddle)).toEqual([]);
+  expect(recordedDutyTitles({ ...onlyMiddle, title: "완료 당시의 분장명" })).toEqual([]);
+});
+
+it("retains traditional checklist parents and leaves standalone or unresolved child titles at the subtask level", () => {
+  const single = task("single", "수량 확인", "예산", today);
+  const child = { title: single.title, workType: null };
+  const nested = { ...single, id: "nested", title: "기존 집행", structure: { section: "예산", workType: null, checklist: [child] } };
+  const unresolved = { ...nested, id: "obsolete", title: child.title, boardSource: { taskId: "old-board", itemId: null } };
+  const associated = { ...single, id: "closed", boardSource: { taskId: "old-board", itemId: null,
+    retrospective: { title: "보존된 분장명", domainId: null } } };
+  const titles = dutyMiddleTitles([single,nested,unresolved,associated], []);
+  expect([...titles]).toEqual([["nested",nested.title],["closed","보존된 분장명"]]);
+  expect(recordedDutyTitles(single)).toEqual([child.title]);
+});
+
 function task(id: string, title: string, section: string, assignedAt: string): SharedDuty {
   return { id, title, assignedAt, assigneeId: "actor", assigneeName: "", assignedByName: "", dueOn: null, visibility: "private",
     completedAt: null, completedByName: null, structure: { section, workType: null, checklist: [] } };

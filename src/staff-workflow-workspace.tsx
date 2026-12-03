@@ -1,3 +1,4 @@
+import { dutyAssigneeLabel, dutyAssignees, isDutyAssignedTo } from "./shared-duty-assignees";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -25,7 +26,7 @@ import {
   workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryLabels, workflowModeLabels, workflowProcedures,
   workflowCurrentStep, workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowStepLimit, workflowVersionLabel,
-  type WorkflowCaseSummary, type WorkflowDetails,
+  type WorkflowCaseSummary, type WorkflowDetails, type WorkflowStageSubtask,
 } from "./staff-workflow-model";
 import "./staff-workflow-workspace.css";
 
@@ -92,7 +93,7 @@ function Requirement({ value }: { value: CaseStep["requirement"] }) {
 function CaseSummary({ entry }: { entry: WorkflowCaseSummary }) {
   return <span className="workflow-case-meta">
     <span>{workflowCategoryLabels[entry.category]} · {entry.year}년</span>
-    <span>{entry.assigneeName}</span>
+    <span>{dutyAssigneeLabel(entry)}</span>
     <span>{entry.dueOn ? "마감 " + entry.dueOn : "마감 미정"}</span>
     {entry.status === "closed" && entry.completedAt && <time dateTime={entry.completedAt}>
       정리 완료 · {formatTimestamp(entry.completedAt)}
@@ -544,6 +545,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
           mutation.reservation.release();
           message = mutation.command.op === "setExpenditure" ? "최종업무 지출 여부를 저장했습니다." : mutation.command.op === "finish" ? "최종 저장했습니다." :
             mutation.command.op === "approveSkip" ? "이번 회차 예외를 승인했습니다." :
+              mutation.command.op === "setDotDone" ? (mutation.command.done ? "점 업무를 완료했습니다." : "점 업무 완료를 취소했습니다.") :
               mutation.command.op === "editTimeline" ? "진행 타임라인을 저장했습니다." : "중간 저장했습니다.";
         }
         if (!mounted.current || !active()) return;
@@ -594,6 +596,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const snapshot = details?.case;
   const outcomeStale = outcomeRevision !== null && outcomeRevision !== snapshot?.revision;
   const open = snapshot?.status === "open";
+  const coassignee = open && snapshot.assignmentRole === "coassignee";
   const edit = !!open && !!details?.canEdit;
   const review = !!open && canManage && !!details?.canManage;
   const canSubmitDot = edit || review;
@@ -743,6 +746,19 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     return canEditTimeline && (step.requirement !== "required" || step.status !== "skipped");
   }
 
+  function dotCompletionAction(step: CaseStep): ((dot: WorkflowStageSubtask) => void) | undefined {
+    if (!snapshot) return;
+    const expectedRevision = snapshot.revision;
+    if (coassignee && (step.status === "pending" || step.status === "active" || step.status === "waiting")) {
+      return dot => command({ op: "setDotDone", id, expectedRevision, stepKey: step.key, dotKey: dot.key, done: !dot.done });
+    }
+    if (canEditStep(step)) return dot => command({
+      op: "editTimeline", action: "update", id, expectedRevision, stepKey: step.key,
+      title: step.title, estimatedMinutes: step.estimatedMinutes ?? null,
+      subtasks: (step.subtasks ?? []).map(item => item.key === dot.key ? { ...item, done: !item.done } : item),
+    });
+  }
+
   function endStageDrag() {
     stagePointer.current = null;
     setDraggedStep(null);
@@ -823,7 +839,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 </option>)}
               </select>
             </label>}
-            {!canSubmitDot && <p className="workflow-subtle">{open ? "열람 권한으로 보고 있습니다. 담당자와 관리자가 점 업무 자료를 제출할 수 있습니다." : "완료한 업무의 진행 자료입니다."}</p>}
+            {!canSubmitDot && <p className="workflow-subtle">{coassignee ? "공동 담당자는 점 업무의 완료를 기록할 수 있습니다. 자료는 대표 담당자와 관리자가 제출합니다." :
+              open ? "열람 권한으로 보고 있습니다. 담당자와 관리자가 점 업무 자료를 제출할 수 있습니다." : "완료한 업무의 진행 자료입니다."}</p>}
             {filesError && <p className="workflow-error" role="alert">{filesError}</p>}
             {!snapshot.steps.length && <div className="workflow-timeline-card">
               <h4>업무 공통 자료</h4>
@@ -902,11 +919,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                     unlink={file => updateDotMaterial("unlink", step.key, dot.key, file)}
                     upload={canSubmitDot && fileUploader("material", step.key, dot.title + " 제출 자료 파일", "점 업무 자료 저장", dot.key)} />;
                 }}
-                onToggleDone={canEditStep(step) ? subtask => command({
-                  op: "editTimeline", action: "update", id, expectedRevision: snapshot.revision, stepKey: step.key,
-                  title: step.title, estimatedMinutes: step.estimatedMinutes ?? null,
-                  subtasks: (step.subtasks ?? []).map(item => item.key === subtask.key ? { ...item, done: !item.done } : item),
-                }) : undefined}>
+                onToggleDone={dotCompletionAction(step)}>
                 {editingDot && timelineEditor(step.key)}
               </WorkflowTimelineBranches>
               {tasks && <StaffWorkflowStepReferences caseId={id} stepKey={step.key} links={stepLinks ?? []} />}
@@ -1114,7 +1127,7 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, 
               <strong>{entry.title}</strong>
               <span className="workflow-case-meta">
                 {entry.completedAt ? <time dateTime={entry.completedAt}>정리 완료 · {formatTimestamp(entry.completedAt)}</time> : <span>{entry.year}년</span>}
-                <span>{entry.assigneeName}</span>
+                <span>{dutyAssigneeLabel(entry)}</span>
               </span>
             </button>
           </li>)}</ul>
@@ -1158,15 +1171,15 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
 
   const filters = search.trim().normalize("NFKC").toLocaleLowerCase("ko-KR");
   const years = [...new Set(cases.map(entry => entry.year))].sort((left, right) => right - left);
-  const assignees = canManage ? Array.from(new Map(cases.map(entry => [entry.assigneeId, entry.assigneeName])),
+  const assignees = canManage ? Array.from(new Map(cases.flatMap(entry => dutyAssignees(entry).map(person => [person.id, person.name] as const))),
     ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "ko-KR")) : [];
   const visible = cases.filter(entry => entry.status === view
     && (view !== "closed" || !archiveClass || (entry.archiveClass ?? "pending") === archiveClass)
     && (!category || entry.category === category)
     && (!year || String(entry.year) === year)
-    && (!canManage || !assignee || entry.assigneeId === assignee)
+    && (!canManage || !assignee || isDutyAssignedTo(entry, assignee))
     && (!recurringOnly || recurringDutyIds?.has(entry.dutyId))
-    && (!filters || [entry.title, entry.assigneeName, workflowCaseSection(entry)].some(value => value.normalize("NFKC").toLocaleLowerCase("ko-KR").includes(filters))));
+    && (!filters || [entry.title, dutyAssigneeLabel(entry), workflowCaseSection(entry)].some(value => value.normalize("NFKC").toLocaleLowerCase("ko-KR").includes(filters))));
 
   function openSource(id: string) {
     if (selected) setBack(value => [...value, selected]);

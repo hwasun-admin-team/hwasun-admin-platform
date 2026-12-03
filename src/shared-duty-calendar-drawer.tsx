@@ -3,6 +3,8 @@ import type { DutyDetailsChanges, DutyDetailsHistoryEntry, DutyDetailsHistoryVal
 import { StaffWorkflowCalendarPanel } from "./staff-workflow-workspace";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
 import { dutyDatePlan } from "./shared-duty-calendar-layout";
+import { dutyAssigneeLabel } from "./shared-duty-assignees";
+import { recordedDutyTitles } from "./shared-duty-board-defaults";
 import { DutyRepeatField, dutyRepeatLabels } from "./shared-duty-calendar-settings";
 import { dutyDateAdd } from "./staff-duty-progress";
 import { opsDate } from "./operations-model";
@@ -15,6 +17,7 @@ type DetailProps = {
   task: SharedDuty;
   childIndex?: number;
   section: string;
+  middle?: string;
   sections: readonly string[];
   shareTeam?: string | null;
   initialAction?: "edit" | "schedule";
@@ -46,7 +49,7 @@ type Action = "edit" | "schedule" | "add-child" | "complete" | "delete";
 const fullDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
 const historyDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
 const workTypeLabels = { primary: "주업무", secondary: "부업무" } as const;
-const historyLabels = { title: "업무명", section: "업무 분류", workType: "업무 구분", dueOn: "마감일", sharedTeam: "공유 범위" } as const;
+const historyLabels = { title: "업무명", section: "대분류", workType: "업무 구분", dueOn: "마감일", sharedTeam: "공유 범위" } as const;
 type HistoryField = keyof typeof historyLabels;
 type HistoryResult = { status: "loading" | "error" } | { status: "ready"; entries: DutyDetailsHistoryEntry[] };
 
@@ -60,7 +63,7 @@ function placementPlan(plan: SharedDutyDatePlan, date: string): SharedDutyDatePl
 function formatHistoryValue(values: DutyDetailsHistoryValues, field: HistoryField) {
   switch (field) {
     case "title": return values.title ?? "미기록";
-    case "section": return values.section ?? (values.childIndex === null ? "기본 분류" : "상위 업무 카테고리 사용");
+    case "section": return values.section ?? (values.childIndex === null ? "기본 분류" : "등록 업무의 대분류 사용");
     case "workType": return values.workType ? workTypeLabels[values.workType] : "지정 안 함";
     case "dueOn": return values.dueOn ? fullDate.format(new Date(values.dueOn)) : "미정";
     case "sharedTeam": return values.sharedTeam ? values.sharedTeam + "에 공유" : "비공개";
@@ -122,12 +125,13 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
   </details>;
 }
 
-export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, shareTeam, initialAction, initialDate, blocked, saving, error, canEdit,
+export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, blocked, saving, error, canEdit,
   canComplete, canStartWorkflow, workflowStatus, onClose, onRetry, onEdit, onEditParent, onComplete, onDelete, onStartWorkflow, onOpenArchive, onOpenMap,
   onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const completedAt = task.completedAt ?? (child ? task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt : null);
   const taskTitle = child?.title ?? task.title;
+  const subtaskTitles = recordedDutyTitles(task, childIndex);
   const schedule = dutyDatePlan(task, childIndex);
   const current: DutyDetailsChanges = {
     title: taskTitle,
@@ -238,15 +242,18 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
   return <CalendarDrawerShell title={taskTitle} onClose={onClose} blocked={saving || workflowBusy || !!action || !!onRetry}>
     <section className="shared-duty-drawer-summary" aria-label="업무 기본 정보" data-team-shared={task.visibility === "team" || undefined}>
       <div className="shared-duty-drawer-kicker">
+        <strong>대분류</strong>
         <span>{section}</span>
         <span data-completed={!!completedAt}>{completedAt ? "완료" : "진행 중"}</span>
         {task.visibility === "team" && <CalendarShareMark place="drawer" />}
       </div>
       <dl>
-        {child && <div><dt>상위 업무</dt><dd>{task.title}</dd></div>}
+        {middle && <div><dt>중분류</dt><dd>{middle}</dd></div>}
+        {!!subtaskTitles.length && <div><dt>하위업무</dt><dd>{subtaskTitles.map((title, index) =>
+          <span className="shared-duty-drawer-subtask-title" key={index}>{title}</span>)}</dd></div>}
         <div><dt>업무 구분</dt><dd>{current.workType
           ? <span className="shared-duty-work-type" data-work-type={current.workType}>{workTypeLabels[current.workType]}</span> : "지정 안 함"}</dd></div>
-        <div><dt>담당자</dt><dd>{task.assigneeName}</dd></div>
+        <div><dt>담당자</dt><dd>{dutyAssigneeLabel(task)}</dd></div>
         {schedule.startOn && <div><dt>시작일</dt><dd><time dateTime={schedule.startOn}>{fullDate.format(new Date(schedule.startOn))}</time></dd></div>}
         <div><dt>마감일</dt><dd>{schedule.dueOn ? <time dateTime={schedule.dueOn}>{fullDate.format(new Date(schedule.dueOn))}</time> : "미정"}</dd></div>
         {schedule.recurring && <div><dt>반복</dt><dd>{schedule.repeat ? dutyRepeatLabels[schedule.repeat] : "반복 표시만"}</dd></div>}
@@ -257,7 +264,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
         {canSchedule && <button type="button" data-drawer-action="schedule" disabled={blocked || workflowBusy}
           onClick={() => start("schedule")}>일정 설정</button>}
         {onEditParent && <button type="button" disabled={blocked || workflowBusy}
-          onClick={onEditParent}>상위 업무 기본 정보 변경</button>}
+          onClick={onEditParent}>{task.boardSource || !middle ? "등록 업무 기본 정보 변경" : "중분류 기본 정보 변경"}</button>}
         {onOpenMap && <button type="button" disabled={blocked || workflowBusy} onClick={onOpenMap}>지도에서 보기</button>}
         {onOpenArchive && <button type="button" disabled={blocked || workflowBusy} onClick={onOpenArchive}>업무 보관함</button>}
         {(canComplete || canDelete) && <div className="shared-duty-drawer-end-actions">
@@ -274,9 +281,9 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
             <input type="text" required value={draft.title} maxLength={task.structure ? 1000 : 200}
               onChange={event => setDraft({ ...draft, title: event.currentTarget.value })} />
           </label>
-          <label>업무 분류
+          <label>대분류
             <select value={draft.section ?? ""} onChange={event => setDraft({ ...draft, section: event.currentTarget.value || null })}>
-              {child && <option value="">상위 업무 카테고리 사용</option>}
+              {child && <option value="">등록 업무의 대분류 사용</option>}
               {sectionOptions.map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>

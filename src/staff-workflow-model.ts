@@ -1,3 +1,4 @@
+import type { DutyAssignment } from "./shared-duty-assignees";
 import { purchasePhaseForStep } from "./staff-workflow-purchase-stages";
 import type { WorkflowArchiveClass } from "./staff-workflow-map";
 import type { SharedDutyCommand } from "./shared-staff-duty-api";
@@ -76,7 +77,7 @@ export const workflowProcedures: Record<WorkflowCategory, WorkflowProcedure> = {
   },
 };
 
-export type WorkflowCaseSummary = {
+export type WorkflowCaseSummary = DutyAssignment & {
   id: string; dutyId: string; title: string; assigneeId: string; assigneeName: string; dueOn: string | null;
   category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string; sourceCaseId: string | null;
   status: "open" | "closed"; revision: number;
@@ -106,6 +107,7 @@ export type WorkflowTimelineChange = { stepKey: string } & (
   | { action: "remove" }
 );
 export type WorkflowCommand = WorkflowCreate | WorkflowAttach
+  | (WorkflowUpdate & { op: "setDotDone"; stepKey: string; dotKey: string; done: boolean })
   | (WorkflowUpdate & { op: "setExpenditure"; expenditure: boolean | null })
   | (WorkflowUpdate & { op: "step"; stepKey: string; status: WorkflowStepStatus; note: string; followUpOn: string | null })
   | (WorkflowUpdate & { op: "approveSkip"; stepKey: string; note: string })

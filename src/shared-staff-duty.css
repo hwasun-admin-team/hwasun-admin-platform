@@ -140,9 +140,8 @@
 }
 .shared-duty-form legend { padding: 0 0 10px; font-weight: 700; }
 .shared-duty-form label { display: grid; gap: 4px; min-width: 0; font-size: .9rem; font-weight: 620; }
-.shared-duty-form-title, .shared-duty-form-children, .shared-duty-form .shared-duty-actions, .shared-duty-form .shared-duty-share { grid-column: 1 / -1; }
-.shared-duty-form-basics { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.shared-duty-form-name { grid-column: 1 / -1; }
+.shared-duty-hierarchy-selects, .shared-duty-form-children, .shared-duty-form .shared-duty-actions { grid-column: 1 / -1; }
+.shared-duty-hierarchy-selects { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .shared-duty-register-shapes {
   grid-column: 1 / -1;
   display: flex;
@@ -160,7 +159,6 @@
   color: var(--shared-duty-muted);
   font-size: .85rem;
 }
-.shared-duty-form-self { display: none; }
 .shared-duty-form :is(input:not([type=checkbox]),select,textarea) {
   box-sizing: border-box;
   width: 100%;
@@ -188,9 +186,7 @@
   font-weight: 650;
 }
 .shared-duty-form-children { display: grid; gap: 8px; justify-items: start; }
-.shared-duty-form-children[open] > summary,
 .shared-duty-form-workflow[open] > summary { margin-bottom: 8px; }
-.shared-duty-form-children > summary,
 .shared-duty-form-workflow > summary {
   min-block-size: 44px;
   align-content: center;
@@ -208,38 +204,17 @@
 }
 .shared-duty-form-children li {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) max-content;
+  grid-template-columns: minmax(0, 1fr) max-content;
   gap: 8px;
   align-items: end;
   padding: 8px 10px;
   border-inline-start: 3px solid var(--shared-duty-line);
   background: #f6f9f7;
 }
-.shared-duty-form .shared-duty-share { display: flex; align-items: center; min-height: 44px; gap: 8px; }
-.shared-duty-share input { appearance: auto; width: 18px; height: 18px; margin: 0; accent-color: var(--shared-duty-green); }
-.shared-duty-share span { color: var(--shared-duty-muted); font-weight: 450; }
 .shared-duty-form .shared-duty-actions { justify-content: flex-end; }
 
 @container shared-duties (min-width: 48rem) {
   .shared-duty-form { padding: 16px; }
-  .shared-duty-form-template { max-inline-size: 32rem; }
-  .shared-duty-form-basics { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(10rem, .8fr); align-items: start; }
-  .shared-duty-form-name { grid-column: auto; }
-  .shared-duty-form-self { display: grid; gap: 4px; min-width: 0; font-size: .9rem; font-weight: 620; }
-  .shared-duty-form-self strong {
-    box-sizing: border-box;
-    min-height: 44px;
-    padding: 8px 10px;
-    display: flex;
-    align-items: center;
-    border: 1px solid var(--shared-duty-line);
-    border-radius: 7px;
-    color: var(--shared-duty-ink);
-    background: var(--shared-duty-pale);
-    font-size: 1rem;
-    font-weight: 500;
-    overflow-wrap: anywhere;
-  }
 }
 
 .shared-duty-groups { display: grid; gap: 10px; min-width: 0; }
@@ -337,8 +312,6 @@
 @container shared-duties (max-width: 34rem) {
   .shared-duty-view-controls { align-items: stretch; flex-direction: column; }
   .shared-duty-display > button { flex: 1; min-inline-size: max-content; }
-  .shared-duty-form-children li { grid-template-columns: minmax(0, 1fr) max-content; }
-  .shared-duty-form-children li > label:first-child { grid-column: 1 / -1; }
   .shared-duty-task-line {
     grid-template-columns: minmax(0, 1fr) minmax(3ch, .56fr) max-content max-content;
     column-gap: 7px;
@@ -346,7 +319,7 @@
 }
 
 @container shared-duties (max-width: 20rem) {
-  .shared-duty-form fieldset, .shared-duty-form-basics { grid-template-columns: minmax(0, 1fr); }
+  .shared-duty-form fieldset { grid-template-columns: minmax(0, 1fr); }
   .shared-duty-heading { column-gap: 4px; }
   .shared-duty-workspace button { padding-inline: 9px; }
   .shared-duty-task { padding-inline: 8px; }
@@ -417,3 +390,7 @@
 }
 
 .shared-duty-entry-path { margin-block: .35rem; color: #385b50; font-size: .9rem; }
+.shared-duty-child-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.shared-duty-child-types { width: 100%; min-width: 0; }
+.shared-duty-child-types > summary { min-height: 44px; align-content: center; cursor: pointer; }
+.shared-duty-child-types label + label { margin-top: 6px; }

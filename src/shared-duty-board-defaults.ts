@@ -18,6 +18,33 @@ export function boardQuickId({ taskId, itemId }: BoardIdentity) {
   return itemId === null ? "board:" + taskId : "board-child:" + JSON.stringify([taskId, itemId]);
 }
 
+export function dutyMiddleTitles(tasks: readonly SharedDuty[], templates: readonly SharedDutyTemplate[],
+  overrides: readonly StaffDutyDefaultOverride[] = []) {
+  const official = new Map(templates.map(template => [template.id, template.title]));
+  const personal = new Map(overrides.filter(row => row.itemId === null && row.title)
+    .map(row => [JSON.stringify([row.actorId, row.taskId]), row.title!]));
+  const result = new Map<string, string>();
+  for (const task of tasks) {
+    const source = task.boardSource;
+    const children = task.structure?.checklist ?? [];
+    let middle = source && (personal.get(JSON.stringify([task.assigneeId, source.taskId])) ?? official.get(source.taskId)
+      ?? (source.itemId === null ? source.retrospective?.title : undefined));
+    if (!middle && source?.itemId === null && !source.retrospective && !children.length) middle = task.title;
+    // Older locally structured duties used the task's own name for their parent.
+    if (!middle && children.length && !children.some(child => child.title === task.title)) middle = task.title;
+    if (middle) result.set(task.id, middle);
+  }
+  return result;
+}
+
+export function recordedDutyTitles(task: SharedDuty, childIndex?: number): string[] {
+  const children = task.structure?.checklist ?? [];
+  if (childIndex !== undefined) return children[childIndex] ? [children[childIndex].title] : [];
+  if (children.length) return children.map(child => child.title);
+  if (task.boardSource?.itemId === null && !task.boardSource.retrospective) return [];
+  return [task.title];
+}
+
 function defaultSection(value: StaffDutyDefaultOverride | undefined, domains: readonly BoardDomain[]) {
   if (!value) return undefined;
   if (value.domainLabel) return value.domainLabel;
@@ -63,14 +90,19 @@ export function railBoardTemplates(templates: readonly SharedDutyTemplate[],
 }
 
 export function linkedDutyDefaults(tasks: readonly SharedDuty[], overrides: readonly StaffDutyDefaultOverride[] = [],
-  domains: readonly BoardDomain[] = []): SharedDuty[] {
+  domains: readonly BoardDomain[] = [], templates?: readonly SharedDutyTemplate[]): SharedDuty[] {
   if (!overrides.length) return [...tasks];
+  const originals = new Map(templates?.map(template => [template.id, template]));
   const lookup = new Map(overrides.map(value => [JSON.stringify([value.actorId, boardQuickId(value)]), value]));
   return tasks.map(task => {
     const source = task.boardSource;
     if (!source || source.retrospective || task.completedAt || !task.structure) return task;
     const find = (itemId: string | null) => lookup.get(JSON.stringify([task.assigneeId, boardQuickId({ taskId: source.taskId, itemId })]));
     const parent = find(source.itemId);
+    const board = originals.get(source.taskId);
+    const boardChildren = new Map(board?.checklistSource?.map((child, index) => [child.id, {
+      title: child.title, workType: board.structure.checklist[index]?.workType,
+    }]));
     if (!parent && !source.childItemIds?.some(itemId => itemId && find(itemId))) return task;
     const completedItems = new Set(task.completedSubtasks?.map(item => item.index));
     const checklist = task.structure.checklist.map((child, index) => {
@@ -78,12 +110,18 @@ export function linkedDutyDefaults(tasks: readonly SharedDuty[], overrides: read
       const value = itemId && !completedItems.has(index) ? find(itemId) : undefined;
       if (!value) return child;
       const section = defaultSection(value, domains);
-      return { ...child, title: value.title ?? child.title,
-        workType: value.workType === undefined ? child.workType : value.workType,
+      const official = itemId ? boardChildren.get(itemId) : undefined;
+      return { ...child, title: (!templates || official?.title === child.title) ? value.title ?? child.title : child.title,
+        workType: value.workType !== undefined && (!templates || official?.workType === child.workType) ? value.workType : child.workType,
         ...(section ? { section } : {}) };
     });
-    return { ...task, title: parent?.title ?? task.title,
+    const originalChild = source.itemId ? boardChildren.get(source.itemId) : undefined;
+    const officialTitle = source.itemId ? originalChild?.title : board?.title;
+    const officialWorkType = source.itemId ? originalChild?.workType : board?.structure.workType;
+    const title = source.itemId === null && task.title === task.structure.checklist[0]?.title ? checklist[0].title
+      : (!templates || officialTitle === task.title) ? parent?.title ?? task.title : task.title;
+    return { ...task, title,
       structure: { section: defaultSection(parent, domains) ?? task.structure.section,
-        workType: parent?.workType === undefined ? task.structure.workType : parent.workType, checklist } };
+        workType: parent?.workType !== undefined && (!templates || officialWorkType === task.structure.workType) ? parent.workType : task.structure.workType, checklist } };
   });
 }

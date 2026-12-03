@@ -1,0 +1,170 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { dutyBoardPlan } from "../../src/staff-duty-board-api";
+import type { SharedDuty } from "../../src/shared-staff-duty-api";
+import { accessFixtureIds as ids } from "../account-access-route-fixture";
+import { dutyFixture } from "../staff-duty-fixture";
+import { asActor, db, openWorkflowMapDatabase } from "../staff-workflow-db-fixture";
+import { openCalendarRecord, scenario } from "./staff-workflow-fixture";
+import { workflowSqlService } from "./staff-workflow-sql-route";
+
+const finance = "합성 회계 분류", education = "합성 교육 분류";
+const middleTitle = "자료 정리", differentMiddle = "교육 일정 점검";
+const financeTask = "finance-records", educationTask = "education-records";
+const childTitle = "월말 증빙 모으기", directTitle = "회의 서류 확인", dotTitle = "지출 서류 대조";
+const primaryName = "교육 실무자", partnerName = "합성 협업자", observerName = "합성 미참여자";
+
+async function setupInstitution() {
+  await openWorkflowMapDatabase();
+  await db.exec(await readFile("supabase/migrations/20261203060500_staff_duty_coassignees.sql", "utf8"));
+  await db.query("insert into public.portal_projects values ($1)", [ids.project]);
+  await db.query("insert into auth.users values ($1),($2),($3),($4)", [ids.operator, ids.staff, ids.applicant, ids.teacher]);
+  await db.query("insert into public.portal_memberships values ($1,$2,'coordinator')", [ids.project, ids.operator]);
+  await db.query("insert into public.portal_foundation_operators values ($1,$2,true)", [ids.project, ids.operator]);
+  for (const [actor, name] of [[ids.staff, primaryName], [ids.applicant, partnerName], [ids.teacher, observerName]]) {
+    await db.query("insert into public.portal_access_accounts values ($1,$2,$3,'staff','active',false)", [ids.project, actor, name]);
+  }
+
+  // Two independently saved board duties have the same display name in different domains.
+  const plan = dutyFixture(
+    { id: financeTask, title: middleTitle, roleId: "educator", domainId: "finance",
+      checklist: [{ id: "optional-file-check", title: "기준 서류 확인", workType: null, schedule: null }] },
+    { id: educationTask, title: middleTitle, roleId: "educator", domainId: "education" },
+    { id: "review", title: differentMiddle, roleId: "educator", domainId: "education" },
+  );
+  plan.domains.find(item => item.id === "finance")!.title = finance;
+  plan.domains.find(item => item.id === "education")!.title = education;
+  await asActor(ids.operator, "select public.portal_staff_duty_board_save_v1($1,$2,null,$3,$4) result",
+    [ids.project, ids.operator, randomUUID(), JSON.stringify(dutyBoardPlan(plan))]);
+}
+
+async function openCalendar(page: Page, actor: "staff" | "applicant", service: ReturnType<typeof workflowSqlService>) {
+  await scenario(page, actor, []);
+  await service.attachRpcs(page, ids[actor], [
+    "portal_staff_duty_list_v1", "portal_staff_duty_command_v1", "portal_staff_duty_board_get_v1",
+    "portal_staff_duty_defaults_get_v1", "portal_staff_workflow_list_v1", "portal_staff_workflow_get_v1",
+    "portal_staff_workflow_command_v1", "portal_staff_workflow_flow_v1", "portal_staff_workflow_file_list_v1",
+  ]);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "업무 캘린더", exact: true })).toBeVisible();
+}
+
+async function captureRegistration(page: Page, filename: string) {
+  const directory = process.env.STAFF_WORKFLOW_SCREENSHOTS;
+  if (directory) await page.screenshot({ path: join(directory, filename) });
+}
+
+async function registration(page: Page) {
+  await page.getByRole("button", { name: "이 날짜에 업무 등록", exact: true }).click();
+  return page.getByRole("dialog", { name: "새 업무 등록", exact: true });
+}
+
+test("hierarchy entry stores the chosen board identity, optional child and private collaborators on one case across two calendars", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1109, height: 901 });
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const service = workflowSqlService();
+  const visibleDuties = async (actor: string) => (await service.run<{ tasks: SharedDuty[] }>(actor,
+    "select public.portal_staff_duty_list_v1($1,$2,'mine') result", [ids.project, actor])).tasks;
+  try {
+    await setupInstitution();
+    await openCalendar(page, "staff", service);
+    const form = await registration(page);
+    const major = form.getByRole("combobox", { name: "대분류", exact: true });
+    const middle = form.getByRole("combobox", { name: "중분류 선택하기", exact: true });
+    const child = form.getByRole("textbox", { name: "하위업무 1", exact: true });
+    await expect(form.getByRole("textbox", { name: "업무명", exact: true })).toHaveCount(0);
+    await expect(form.getByRole("textbox", { name: "업무 분류", exact: true })).toHaveCount(0);
+    await major.selectOption({ label: education });
+    const matchingMiddle = middle.getByRole("option", { name: new RegExp(middleTitle) });
+    await expect(matchingMiddle).toHaveCount(1);
+    const educationOption = (await matchingMiddle.getAttribute("value"))!;
+    await middle.selectOption(educationOption);
+    await major.selectOption({ label: finance });
+    await expect(middle.getByRole("option", { name: new RegExp(differentMiddle) })).toHaveCount(0);
+    await expect(matchingMiddle).toHaveCount(1);
+    const financeOption = (await matchingMiddle.getAttribute("value"))!;
+    expect(financeOption).not.toBe(educationOption);
+    await middle.selectOption(financeOption);
+    await expect(form.getByRole("button", { name: "분장표 하위업무 불러오기", exact: true })).toBeVisible();
+    await expect(child).toBeEmpty();
+    await form.getByRole("button", { name: "등록 저장", exact: true }).click();
+    await expect(form).toBeHidden();
+    expect(await visibleDuties(ids.staff)).toMatchObject([{ title: middleTitle,
+      structure: { section: finance, checklist: [] }, boardSource: { taskId: financeTask, itemId: null } }]);
+
+    await registration(page);
+    await major.selectOption({ label: finance });
+    await middle.selectOption(financeOption);
+    await child.fill(childTitle);
+    await form.getByText("협업·팀 공유", { exact: true }).click();
+    const coworkers = form.getByRole("group", { name: "함께 수행할 직원", exact: true });
+    await coworkers.getByRole("checkbox", { name: new RegExp(partnerName) }).check();
+    await expect(form.getByRole("checkbox", { name: /같은 팀에 공유/ })).not.toBeChecked();
+    await captureRegistration(page, "registration-desktop.png");
+    await form.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
+    const firstStage = form.locator("[data-workflow-stage-plan]").first();
+    await firstStage.locator("summary").click();
+    await firstStage.getByRole("button", { name: "1단계 하위 작업 추가", exact: true }).click();
+    await firstStage.getByRole("textbox", { name: "1단계 1번 하위 작업명", exact: true }).fill(dotTitle);
+    await form.getByRole("button", { name: "업무 등록 및 보관함 만들기", exact: true }).click();
+    await expect(form).toBeHidden();
+
+    const [shared] = (await visibleDuties(ids.staff)).filter(task => task.title === childTitle);
+    expect(shared).toMatchObject({ title: childTitle, visibility: "private", assignmentRole: "primary", assigneeId: ids.staff,
+      coAssignees: [{ id: ids.applicant, name: partnerName }], boardSource: { taskId: financeTask, itemId: null },
+      structure: { section: finance } });
+    expect(await visibleDuties(ids.applicant)).toMatchObject([{ id: shared.id, assignmentRole: "coassignee" }]);
+    expect(await visibleDuties(ids.teacher)).toEqual([]);
+    const workflows = (actor: string) => service.run<{ cases: { id: string }[] }>(actor,
+      "select public.portal_staff_workflow_list_v1($1,$2) result", [ids.project, actor]);
+    for (const actor of [ids.operator, ids.staff, ids.applicant])
+      expect((await workflows(actor)).cases.map(row => row.id)).toEqual([shared.id]);
+    expect((await workflows(ids.teacher)).cases).toEqual([]);
+
+    const coworker = await mobile.newPage();
+    await openCalendar(coworker, "applicant", service);
+    const agenda = coworker.locator(".shared-duty-calendar-agenda");
+    await expect(agenda.getByRole("button", { name: "업무 상세 보기 · " + childTitle, exact: true })).toHaveCount(1);
+    const drawer = await openCalendarRecord(coworker, childTitle);
+    const summary = drawer.getByRole("region", { name: "업무 기본 정보", exact: true });
+    await expect(summary.locator(".shared-duty-drawer-kicker")).toContainText("대분류" + finance);
+    await expect(summary.locator("dl > div").filter({ has: coworker.getByText("중분류", { exact: true }) }).locator("dd")).toHaveText(middleTitle);
+    await expect(summary.locator("dl > div").filter({ has: coworker.getByText("하위업무", { exact: true }) }).locator("dd")).toHaveText(childTitle);
+    const people = summary.locator("dl > div").filter({ has: coworker.getByText("담당자", { exact: true }) }).locator("dd");
+    await expect(people).toContainText(primaryName);
+    await expect(people).toContainText(partnerName);
+    await expect(drawer.getByRole("heading", { name: "진행 타임라인", exact: true })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "점 업무 수정 · " + dotTitle, exact: true })).toHaveCount(0);
+    const mark = "점 업무 완료 · " + dotTitle, undo = "점 업무 완료 취소 · " + dotTitle;
+    await drawer.getByRole("button", { name: mark, exact: true }).click();
+    await expect(drawer.getByRole("button", { name: undo, exact: true })).toBeEnabled();
+    await page.reload();
+    let ownerDrawer = await openCalendarRecord(page, childTitle);
+    await expect(ownerDrawer.getByRole("button", { name: undo, exact: true })).toBeEnabled();
+    await drawer.getByRole("button", { name: undo, exact: true }).click();
+    await expect(drawer.getByRole("button", { name: mark, exact: true })).toBeEnabled();
+    await page.reload();
+    ownerDrawer = await openCalendarRecord(page, childTitle);
+    await expect(ownerDrawer.getByRole("button", { name: mark, exact: true })).toBeEnabled();
+    await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+
+    const direct = await registration(coworker);
+    await direct.getByRole("combobox", { name: "대분류", exact: true }).selectOption({ label: education });
+    await direct.getByRole("textbox", { name: "하위업무 1", exact: true }).fill(directTitle);
+    await direct.getByRole("switch", { name: "반복 업무로 표시", exact: true }).check();
+    await direct.getByRole("combobox", { name: "반복 주기", exact: true }).selectOption("weekly");
+    await captureRegistration(coworker, "registration-mobile.png");
+    await direct.getByRole("button", { name: "등록 저장", exact: true }).click();
+    await expect(direct).toBeHidden();
+    const custom = (await visibleDuties(ids.applicant)).find(task => task.title === directTitle);
+    expect(custom).toMatchObject({ assigneeId: ids.applicant, title: directTitle, calendar: { recurring: true, repeat: "weekly" }, structure: { section: education, checklist: [] } });
+    expect(custom?.boardSource).toBeFalsy();
+    expect((await visibleDuties(ids.staff)).map(task => task.title)).not.toContain(directTitle);
+  } finally {
+    await mobile.close();
+    await db.close();
+  }
+});
