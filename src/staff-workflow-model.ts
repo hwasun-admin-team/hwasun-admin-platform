@@ -1,4 +1,5 @@
 import { purchasePhaseForStep } from "./staff-workflow-purchase-stages";
+import type { WorkflowArchiveClass } from "./staff-workflow-map";
 import type { SharedDutyCommand } from "./shared-staff-duty-api";
 
 export const workflowCategoryLabels = {
@@ -80,7 +81,7 @@ export type WorkflowCaseSummary = {
   category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string; sourceCaseId: string | null;
   status: "open" | "closed"; revision: number;
   templateId?: string; templateRevision?: number; templateSection?: string;
-  section?: string; completedAt?: string; expenditure?: boolean | null; purchaseLinked?: boolean;
+  section?: string; completedAt?: string; archiveClass?: WorkflowArchiveClass | null; expenditure?: boolean | null; purchaseLinked?: boolean;
 };
 export type WorkflowDetails = {
   case: WorkflowCaseSummary & { steps: WorkflowStep[]; outcome: string };

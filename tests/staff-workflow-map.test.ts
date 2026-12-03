@@ -1,0 +1,106 @@
+import { expect, it } from "vitest";
+import type { SharedDuty } from "../src/shared-staff-duty-api";
+import { projectWorkflowMap, type WorkflowMapCase, type WorkflowMapLink, type WorkflowMapSnapshot } from "../src/staff-workflow-map";
+
+const span = { start: "2026-12-01", end: "2026-12-05" };
+function work(id: string, options: Partial<WorkflowMapCase> = {}): WorkflowMapCase {
+  return { id, title: id, section: "예산·회계", assigneeId: "worker", assigneeName: "담당자", status: "open", revision: 1,
+    startOn: null, dueOn: null, completedAt: null, archiveClass: null, expenditure: null, recurring: false, purchaseLinked: false,
+    canEdit: true, materialCount: 1, rollupMaterialCount: 1, stages: [{ key: "gather", title: "자료 취합", status: "active", position: 1, materialCount: 1,
+      dots: [{ key: "check", title: "서류 확인", done: false, important: false, materialCount: 1 }] }], ...options };
+}
+function link(id: string, caseId: string, dutyId: string, options: Partial<WorkflowMapLink> = {}): WorkflowMapLink {
+  return { id, caseId, stepKey: "gather", dutyId, title: dutyId, childIndex: null, occurrenceOn: null, hasWorkflow: true, wholeCase: true,
+    sourceRevision: 1, revision: 1, recurring: false, canMove: true, completedAt: null, startOn: null, dueOn: null,
+    materialCount: 1, ...options };
+}
+function daily(id: string): SharedDuty {
+  return { id, title: "같은 이름의 기록", assigneeId: "worker", assigneeName: "담당자", assignedByName: "담당자",
+    assignedAt: "2026-12-01T01:00:00Z", dueOn: span.start, visibility: "private", completedAt: null, completedByName: null,
+    structure: null, calendar: { startOn: span.start, recurring: true, repeat: "daily", importance: "low", color: null } };
+}
+
+it("connects a ledger to multiple final works while retaining DOT and material provenance", () => {
+  const snapshot = { cases: [work("expense", { expenditure: true }), work("other"), work("ledger"), work("daily")],
+    links: [link("a","expense","ledger"), link("b","other","ledger"), link("c","ledger","daily")] };
+  const graph = projectWorkflowMap(snapshot, [], span);
+  expect(graph.nodes.filter(node => node.id === "duty:ledger")).toHaveLength(1);
+  expect(graph.edges.filter(edge => edge.childId === "duty:ledger")).toHaveLength(2);
+  expect(graph.nodes.find(node => node.id === "duty:daily/stage:gather/dot:check")?.materialCount).toBe(1);
+  expect(graph.nodes.filter(node => node.kind === "expense").map(node => node.dutyId)).toEqual(["expense"]);
+  const scoped = projectWorkflowMap(snapshot, [], { ...span, rootDutyIds: new Set(["expense"]) });
+  expect(scoped.nodes.map(node => node.dutyId)).not.toContain("other");
+});
+
+it("distinguishes recorded links from calendar repeats, including days outside the visible range", () => {
+  const task = daily("daily");
+  task.datePresence = [{ childIndex: null, date: "2026-12-03", visible: false }];
+  const snapshot: WorkflowMapSnapshot = { cases: [work("ledger")], links: [
+    link("a","ledger","daily",{ occurrenceOn: "2026-12-02", recurring: true, hasWorkflow: false, wholeCase: false }),
+    link("b","ledger","daily",{ occurrenceOn: "2026-11-21", recurring: true, hasWorkflow: false, wholeCase: false }),
+  ] };
+  const graph = projectWorkflowMap(snapshot, [task, { ...daily("other"), title: task.title }], span);
+  const get = (day: string) => graph.nodes.find(node => node.dutyId === "daily" && node.date === day);
+  expect(get("2026-12-02")?.scheduled).toBe(false);
+  expect(get("2026-11-21")?.scheduled).toBe(false);
+  expect(get("2026-12-03")).toBeUndefined();
+  expect(get("2026-12-04")?.scheduled).toBe(true);
+  expect(graph.edges.filter(edge => edge.kind === "recorded").map(edge => edge.childId)).toEqual([
+    "duty:daily/date:2026-12-02", "duty:daily/date:2026-11-21"]);
+  expect(graph.nodes.find(node => node.id === "duty:other")?.unlinked).toBe(true);
+});
+
+it("keeps the base work reachable from a whole-case link and only the selected visit for a dated recurrence", () => {
+  const task = daily("daily");
+  const graph = projectWorkflowMap({ cases: [work("ledger"), work("second"), work("first"), work("daily", { recurring: true })],
+    links: [link("series","ledger","daily",{ occurrenceOn: null, recurring: true, wholeCase: true }),
+      link("anchor","first","daily",{ occurrenceOn: span.start, recurring: true, wholeCase: false }),
+      link("later","second","daily",{ occurrenceOn: span.end, recurring: true, wholeCase: false })] }, [task], span);
+  expect(graph.edges.filter(edge => edge.kind === "recorded").map(edge => edge.childId))
+    .toEqual(["duty:daily", "duty:daily/date:" + span.start, "duty:daily/date:" + span.end]);
+  expect(graph.nodes.find(node => node.date === "2026-12-04")?.scheduled).toBe(true);
+});
+
+it("limits a partial map to visible endpoints and terminates on cycles without fabricating a stage", () => {
+  const snapshot = { cases: [work("a"),work("b")], links: [link("1","a","b"), link("2","b","a"), link("3","invisible-parent","b")] };
+  const graph = projectWorkflowMap(snapshot, [], { ...span, rootDutyIds: new Set(["b"]) });
+  expect(new Set(graph.nodes.map(node => node.id)).size).toBe(graph.nodes.length);
+  expect(graph.edges.filter(edge => edge.kind === "recorded").map(edge => edge.link?.id)).toEqual(["1","2"]);
+  expect(projectWorkflowMap(snapshot, [], { ...span, rootDutyIds: new Set() })).toEqual({ nodes: [], edges: [] });
+});
+
+it("reads current visibility and sends both revisions when relocating a stored relation", async () => {
+  const { createStaffWorkflowApi } = await import("../src/staff-workflow-api");
+  const actor = { projectId: crypto.randomUUID(), userId: crypto.randomUUID() };
+  const goal = crypto.randomUUID(), source = crypto.randomUUID(), target = crypto.randomUUID();
+  const original = link(crypto.randomUUID(), goal, source, { sourceRevision: 5, revision: 4 });
+  const entry = work(goal, { assigneeId: actor.userId, archiveClass: "evidence", repeat: "monthly" });
+  const descendant = { id: crypto.randomUUID(), caseId: source, kind: "material", stepKey: "gather", dotKey: null,
+    name: "확인.txt", mime: "text/plain", size: 2, sha256: "a".repeat(64), uploadedAt: "2026-12-03T10:00:00Z", uploaderName: "담당자" };
+  const origin = { caseId: source, caseTitle: "일간 업무", stepKey: "gather", stepTitle: "자료 취합", dotKey: null, dotTitle: null,
+    kind: "submitted", linkId: null };
+  const related = { total: 1, hasMore: false, items: [{ file: descendant, originalCaseTitle: "일간 업무", direct: false, origins: [origin] }] };
+  const packets: { rpc: string; parameters: Record<string, unknown> }[] = [];
+  let active = true;
+  const client = { async rpc(rpc: string, parameters: Record<string, unknown>) {
+    packets.push({ rpc, parameters });
+    if (rpc === "portal_staff_workflow_map_evidence_v1") return { data: related };
+    if (rpc === "portal_staff_workflow_map_classify_v1") return { data: { id: goal, archiveClass: "general", revision: 3 } };
+    if (rpc === "portal_staff_workflow_map_move_v1") return { data: { id: original.id } };
+    return { data: { cases: [entry], links: [original] } };
+  } } as unknown as import("@supabase/supabase-js").SupabaseClient;
+  const map = createStaffWorkflowApi(client, actor, () => active).map;
+  expect((await map.read()).cases[0]).toMatchObject({ id: goal, archiveClass: "evidence", repeat: "monthly" });
+  expect(await map.evidence(goal)).toEqual(related);
+  expect(packets.at(-1)?.parameters).toMatchObject({ p_project_id: actor.projectId, p_expected_actor_id: actor.userId, p_case_id: goal, p_offset: 0 });
+  await map.move(original, target, "gather");
+  expect(packets.at(-1)).toMatchObject({ rpc: "portal_staff_workflow_map_move_v1", parameters: {
+    p_project_id: actor.projectId, p_expected_actor_id: actor.userId, p_link_id: original.id,
+    p_from_case_id: goal, p_from_step_key: "gather", p_target_case_id: target, p_target_step_key: "gather",
+    p_link_revision: 4, p_source_revision: 5,
+  } });
+  expect(await map.classify(goal, 2, "general")).toEqual({ id: goal, archiveClass: "general", revision: 3 });
+  const oldScope = map.read();
+  active = false;
+  await expect(oldScope).rejects.toMatchObject({ code: "access" });
+});

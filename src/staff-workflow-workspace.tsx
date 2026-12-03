@@ -14,6 +14,7 @@ import { WorkflowExpenditure, WorkflowFinalEvidence, type EvidenceRequestDraft }
 import { StaffWorkflowNextWork } from "./staff-workflow-next-work";
 import { WorkflowStageMarker } from "./staff-workflow-stage-marker";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
+import { workflowArchiveClassLabels, type WorkflowArchiveClass } from "./staff-workflow-map";
 import { StaffWorkflowFlowPanel, StaffWorkflowStepReferences } from "./staff-workflow-flow-panel";
 import { calendarEvidenceCases, calendarStageEvidence } from "./shared-duty-calendar-suggestions";
 import {
@@ -41,6 +42,7 @@ type Props = {
   requestedCaseId?: string | null;
   onCloseCase?: () => void;
   onCaseAddressChange?: (id: string) => void;
+  onOpenMap?: (caseId: string) => void;
   onPendingChange?: (pending: boolean) => void;
   onCompleteWork?: (dutyId: string) => Promise<void>;
   recurringDutyIds?: ReadonlySet<string>;
@@ -48,7 +50,7 @@ type Props = {
   reloadToken?: number;
 };
 type DialogMode = "evidence" | "archive";
-type DialogProps = Pick<Props, "tasks" | "cases" | "client" | "scope" | "active" | "canManage" | "onChanged" | "onPendingChange" | "onCompleteWork" | "reloadToken"> & {
+type DialogProps = Pick<Props, "tasks" | "cases" | "client" | "scope" | "active" | "canManage" | "onChanged" | "onPendingChange" | "onCompleteWork" | "onOpenMap" | "reloadToken"> & {
   id: string;
   mode: DialogMode;
   onClose: () => void;
@@ -92,7 +94,17 @@ function CaseSummary({ entry }: { entry: WorkflowCaseSummary }) {
     <span>{workflowCategoryLabels[entry.category]} · {entry.year}년</span>
     <span>{entry.assigneeName}</span>
     <span>{entry.dueOn ? "마감 " + entry.dueOn : "마감 미정"}</span>
+    {entry.status === "closed" && entry.completedAt && <time dateTime={entry.completedAt}>
+      정리 완료 · {formatTimestamp(entry.completedAt)}
+    </time>}
+    {entry.status === "closed" && <span className="workflow-archive-class" data-class={entry.archiveClass ?? "pending"}>
+      {workflowArchiveClassLabels[entry.archiveClass ?? "pending"]}
+    </span>}
   </span>;
+}
+
+function ArchiveClassOptions() {
+  return Object.entries(workflowArchiveClassLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>);
 }
 
 function StandardProcedures() {
@@ -331,7 +343,7 @@ function CalendarStageSuggestions({ current, step, sources }: {
   </aside> : null;
 }
 
-function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen,
+function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen, onOpenMap,
   onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, calendarDrawer = false, inputsLocked = false }: {
   id: string;
   tasks?: readonly SharedDuty[];
@@ -346,6 +358,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   onClose: () => void;
   closeLabel: string;
   onOpen: (id: string) => void;
+  onOpenMap?: Props["onOpenMap"];
   onPendingChange: Props["onPendingChange"];
   onCompleteWork: Props["onCompleteWork"];
   reloadToken: number;
@@ -400,6 +413,22 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const timelineAdd = useRef<HTMLButtonElement>(null);
   const noteId = useId();
   const uploaderId = useId();
+
+  useLayoutEffect(() => {
+    const element = detailRoot.current;
+    if (!element) return;
+    // The same detail can occupy a full page or a narrow calendar drawer.
+    // Observe its available width once per resize, outside nested timeline layout.
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) return;
+      const rem = Number.parseFloat(getComputedStyle(element.ownerDocument.documentElement).fontSize);
+      const size = [width >= 590 && "wide", width <= 24 * rem && "compact"].filter(Boolean).join(" ");
+      if (element.dataset.workflowDetailSize !== size) element.dataset.workflowDetailSize = size;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -578,6 +607,22 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     && (snapshot?.category !== "inspection" || !filesLoading && !filesError);
   const previous = snapshot?.sourceCaseId ? cases.find(entry => entry.id === snapshot.sourceCaseId && entry.status === "closed") : undefined;
 
+  function classifyArchive(value: WorkflowArchiveClass) {
+    if (!snapshot || snapshot.status !== "closed" || !canReadFinal || locked || keepsDraft || (snapshot.archiveClass ?? "pending") === value) return;
+    void run(async () => {
+      try {
+        const saved = await api.map.classify(id, snapshot.revision, value);
+        if (!mounted.current || !active()) return;
+        setDetails(current => current && current.case.id === id ? {
+          ...current, case: { ...current.case, archiveClass: saved.archiveClass, revision: saved.revision },
+        } : current);
+        setFeedback("보관 구분을 저장했습니다.");
+      } finally {
+        if (mounted.current && active()) { refresh(); onChanged(); }
+      }
+    });
+  }
+
   const evidence = dialogMode === "evidence";
   const addressed = useRef("");
   useEffect(() => {
@@ -742,6 +787,14 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         setEditing(null); dismissTimelineEditor(); setFileDraft(null); setResetFile(value => value + 1); setOutcome(""); setOutcomeRevision(null);
       }}>미저장 입력 취소</button>}
     {!!snapshot && !!details && <>
+      {(snapshot.status === "closed" || onOpenMap) && <div className="workflow-case-map-actions" role="group"
+        aria-label={snapshot.status === "closed" ? "완료 업무 보관" : "공유 업무 지도"}>
+        {snapshot.status === "closed" && (canReadFinal ? <label>증빙 보관 구분
+          <select value={snapshot.archiveClass ?? "pending"} disabled={locked || keepsDraft}
+            onChange={event => classifyArchive(event.currentTarget.value as WorkflowArchiveClass)}><ArchiveClassOptions /></select>
+        </label> : <span>증빙 보관 구분 · {workflowArchiveClassLabels[snapshot.archiveClass ?? "pending"]}</span>)}
+        {onOpenMap && <button type="button" disabled={locked || keepsDraft} onClick={() => onOpenMap(id)}>지도에서 보기</button>}
+      </div>}
       <WorkflowExpenditure entry={snapshot} editable={edit || review} disabled={locked || keepsDraft}
         onChange={expenditure => command({ op: "setExpenditure", id, expectedRevision: snapshot.revision, expenditure })} />
       {tasks && <WorkflowFinalEvidence details={details} links={stepLinks} files={filesLoading || filesError ? null : files}
@@ -982,7 +1035,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       <StaffPurchaseExecutionPanel key={id} api={api.purchase} flowApi={api} fileApi={fileApi} active={active}
         actorId={scope.userId} caseId={id} initialOpen={isPurchaseWorkflow(snapshot.steps)} locked={locked || keepsDraft}
         reloadToken={reloadToken + reload} onChanged={onChanged} />
-      {tasks && <StaffWorkflowFlowPanel api={api} fileApi={fileApi} caseId={id} steps={snapshot.steps} onLinks={setStepLinks} onPendingChange={setFlowBusy}
+      {tasks && <StaffWorkflowFlowPanel canManage={canManage && details.canManage} api={api} fileApi={fileApi} caseId={id} steps={snapshot.steps} onLinks={setStepLinks} onPendingChange={setFlowBusy}
         tasks={tasks} cases={allCases ?? cases} actorId={scope.userId} editable={edit || review}
         renderNext={links => <StaffWorkflowNextWork entry={snapshot} links={links} files={filesLoading || filesError ? null : files}
           active={active} disabled={locked || keepsDraft} onOpenStep={openEvidenceStage} />}
@@ -992,14 +1045,14 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   </section>;
 }
 
-export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, initialStepTitle, client, scope, active, canManage,
+export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, initialStepTitle, client, scope, active, canManage, onOpenMap,
   onChanged, onPendingChange, onCompleteWork, reloadToken = 0, inputsLocked }: CalendarPanelProps) {
   const { projectId, userId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   return <div className="staff-workflow-workspace">
     <WorkflowCaseDetail key={id} id={id} tasks={tasks} allCases={cases} cases={relatedCases ?? cases} api={api} fileApi={fileApi} scope={scope} active={active}
-      dialogMode="evidence" calendarDrawer initialStepTitle={initialStepTitle} inputsLocked={inputsLocked}
+      dialogMode="evidence" calendarDrawer initialStepTitle={initialStepTitle} inputsLocked={inputsLocked} onOpenMap={onOpenMap}
       canManage={canManage} onChanged={onChanged} onClose={dismissCalendarPanel} closeLabel="닫기" onOpen={dismissCalendarPanel}
       onPendingChange={onPendingChange} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
   </div>;
@@ -1007,7 +1060,7 @@ export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, ini
 
 function dismissCalendarPanel() {}
 
-export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, initialStepTitle, client, scope, active, canManage,
+export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, initialStepTitle, client, scope, active, canManage, onOpenMap,
   onClose, onChanged, onPendingChange, onCompleteWork, reloadToken = 0 }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -1051,7 +1104,7 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, 
         </div>
       </header>
       <WorkflowCaseDetail key={currentId} id={currentId} tasks={tasks} allCases={cases} cases={available} api={api} fileApi={fileApi} scope={scope} active={active}
-        dialogMode={currentMode} initialStepTitle={trail.length ? undefined : initialStepTitle} canManage={canManage} onChanged={onChanged} onClose={onClose} closeLabel="닫기" onOpen={openPrior}
+        dialogMode={currentMode} initialStepTitle={trail.length ? undefined : initialStepTitle} canManage={canManage} onChanged={onChanged} onClose={onClose} closeLabel="닫기" onOpen={openPrior} onOpenMap={onOpenMap}
         onPendingChange={pendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
       {currentMode === "archive" && !trail.length && priorCases.length > 0 &&
         <section className="workflow-panel" aria-label="같은 업무 영역의 완료 사례">
@@ -1071,7 +1124,7 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, 
 }
 
 export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client, scope, active, canManage, onChanged,
-  requestedCaseId, onCloseCase, onCaseAddressChange, onPendingChange, onCompleteWork, recurringDutyIds, materialSections, reloadToken = 0 }: Props) {
+  requestedCaseId, onCloseCase, onCaseAddressChange, onOpenMap, onPendingChange, onCompleteWork, recurringDutyIds, materialSections, reloadToken = 0 }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
@@ -1081,6 +1134,7 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
   const [category, setCategory] = useState("");
   const [assignee, setAssignee] = useState("");
   const [recurringOnly, setRecurringOnly] = useState(false);
+  const [archiveClass, setArchiveClass] = useState<WorkflowArchiveClass | "">("");
   const [selected, setSelected] = useState<string | null>(requestedCaseId ?? null);
   const [back, setBack] = useState<string[]>([]);
   const [detailPending, setDetailPending] = useState(false);
@@ -1093,24 +1147,26 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
     onPendingChange?.(pending);
   }, [onPendingChange]);
 
+  const requestedStatus = requestedCaseId ? cases.find(entry => entry.id === requestedCaseId)?.status : undefined;
   useEffect(() => {
     if (requestedCaseId !== undefined) {
       setSelected(requestedCaseId);
       setBack([]);
-      if (requestedCaseId) setView(current => current === "standards" ? "open" : current);
+      if (requestedCaseId) setView(current => current === "materials" ? current : requestedStatus ?? (current === "standards" ? "open" : current));
     }
-  }, [requestedCaseId]);
+  }, [requestedCaseId, requestedStatus]);
 
   const filters = search.trim().normalize("NFKC").toLocaleLowerCase("ko-KR");
   const years = [...new Set(cases.map(entry => entry.year))].sort((left, right) => right - left);
   const assignees = canManage ? Array.from(new Map(cases.map(entry => [entry.assigneeId, entry.assigneeName])),
     ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "ko-KR")) : [];
   const visible = cases.filter(entry => entry.status === view
+    && (view !== "closed" || !archiveClass || (entry.archiveClass ?? "pending") === archiveClass)
     && (!category || entry.category === category)
     && (!year || String(entry.year) === year)
     && (!canManage || !assignee || entry.assigneeId === assignee)
     && (!recurringOnly || recurringDutyIds?.has(entry.dutyId))
-    && (!filters || [entry.title, entry.assigneeName].some(value => value.normalize("NFKC").toLocaleLowerCase("ko-KR").includes(filters))));
+    && (!filters || [entry.title, entry.assigneeName, workflowCaseSection(entry)].some(value => value.normalize("NFKC").toLocaleLowerCase("ko-KR").includes(filters))));
 
   function openSource(id: string) {
     if (selected) setBack(value => [...value, selected]);
@@ -1166,7 +1222,11 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
         </div> : <section className="workflow-browser" aria-label="보관함 업무 목록" id={resultId} aria-busy={loading}>
           <div className="workflow-filters">
             <label>업무 찾기<input type="search" value={search} onChange={event => setSearch(event.currentTarget.value)}
-              placeholder="업무명·담당자" /></label>
+              placeholder="업무명·담당자·업무 영역" /></label>
+            {view === "closed" && <label>보관 구분<select value={archiveClass}
+              onChange={event => setArchiveClass(event.currentTarget.value as WorkflowArchiveClass | "")}>
+              <option value="">모든 구분</option><ArchiveClassOptions />
+            </select></label>}
             <label>업무 유형<select value={category} onChange={event => setCategory(event.currentTarget.value)}>
               <option value="">모든 유형</option>
               {categoryEntries().map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -1195,7 +1255,7 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
         </section>}
         {(view !== "materials" || selected) && <div className="workflow-archive-detail" id={detailId}>
           {selected ? <WorkflowCaseDetail key={selected} id={selected} tasks={tasks} cases={cases} api={api} fileApi={fileApi}
-            scope={scope} active={active} canManage={canManage} onChanged={onChanged} onOpen={openSource} onClose={closeCase}
+            scope={scope} active={active} canManage={canManage} onChanged={onChanged} onOpen={openSource} onClose={closeCase} onOpenMap={onOpenMap}
             closeLabel={back.length ? "이전 회차로" : view === "materials" ? "자료 목록으로" : "보관함으로"}
             onPendingChange={detailPendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} /> :
             <p className="workflow-detail-empty">왼쪽 목록에서 업무를 선택하세요.</p>}

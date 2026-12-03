@@ -56,6 +56,7 @@ export function pageUrl(href: string, page: string): string {
   if (view !== "common-staff-duties") {
     url.searchParams.delete("dutyPanel");
     url.searchParams.delete("dutyCase");
+    url.searchParams.delete("dutyMapFocus");
     url.searchParams.delete("purchaseExecution");
     url.searchParams.delete("stageHelp");
     url.searchParams.delete("stageInbox");

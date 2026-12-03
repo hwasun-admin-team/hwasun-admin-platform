@@ -151,7 +151,7 @@
 .workflow-timeline-reuse li > button { max-width: 100%; overflow-wrap: anywhere; }
 .workflow-timeline-reuse fieldset.workflow-reuse-children { display: grid; grid-template-columns: 1fr; gap: 0; }
 
-@container workflow-detail (max-width: 24rem) {
+:where([data-workflow-detail-size~="compact"]) {
   .workflow-timeline-branches { margin-inline-start: 8px; padding-inline-start: 8px; }
   .workflow-timeline-branch::before { inset-inline-start: -9px; width: 8px; }
   .workflow-timeline-branch-actions { flex: 1 1 100%; }

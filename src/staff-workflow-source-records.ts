@@ -1,0 +1,58 @@
+import { dutyCalendarInterval, dutyCalendarOccurrences } from "./shared-duty-calendar-layout";
+import { seoulToday } from "./directory-presentation";
+import type { SharedDuty } from "./shared-staff-duty-api";
+
+export type WorkflowSourceRecord = {
+  task: SharedDuty; childIndex: number | null; occurrenceOn: string | null; title: string; done: boolean; wholeCase?: true;
+};
+
+export function workflowSourceKey(record: WorkflowSourceRecord) {
+  return [record.task.id, record.childIndex ?? "", record.wholeCase ? "whole" : record.occurrenceOn ?? ""].join("/");
+}
+
+/** Calendar occurrences a user can actually select, including explicit placements and recurring dates. */
+export function workflowSourceRecords(tasks: readonly SharedDuty[], targetDutyId: string, date: string,
+  shapes: "dot" | "all", caseIds?: ReadonlySet<string>): WorkflowSourceRecord[] {
+  const records = new Map<string, WorkflowSourceRecord>();
+  for (const task of tasks) {
+    if (task.id === targetDutyId) continue;
+    const hasWhole = shapes === "all" && caseIds?.has(task.id);
+    if (hasWhole) {
+      const record: WorkflowSourceRecord = { task, childIndex: null, occurrenceOn: null, title: task.title,
+        done: !!task.completedAt, wholeCase: true };
+      records.set(workflowSourceKey(record), record);
+    }
+    const children = task.structure?.checklist ?? [];
+    const indices: (number | undefined)[] = [undefined, ...children.map((_, index) => index)];
+    for (const child of indices) {
+      const interval = dutyCalendarInterval(task, child);
+      const completed = task.completedSubtasks?.find(item => item.index === child)?.completedAt ?? task.completedAt;
+      const completedOn = completed ? seoulToday(new Date(completed)) : null;
+      const title = child === undefined ? task.title : children[child].title;
+      const explicitOnly = child === undefined && children.some(item => !item.schedule);
+      function add(occurrenceOn: string | null) {
+        const record = { task, childIndex: child ?? null, occurrenceOn, title, done: !!completed };
+        records.set(workflowSourceKey(record), record);
+      }
+      const dates = date ? [date] : [...new Set([
+        ...(interval ? [interval.through] : []),
+        ...(task.datePresence ?? []).filter(item => item.visible && (item.childIndex ?? undefined) === child).map(item => item.date),
+      ])];
+      for (const day of dates) {
+        const occurrences = dutyCalendarOccurrences(task, child, { start: day, end: day }, completedOn, explicitOnly);
+        for (const item of occurrences) {
+          if (item.shape === "dot" && item.through === day) add(day);
+          if (shapes === "all" && item.shape === "bar" && item.from <= day && day <= item.through)
+            add(item.occurrenceOn ?? interval?.through ?? day);
+        }
+      }
+      // The parent of an inherited checklist is a real work record even when its dates
+      // are represented by the child rows. Offer the full record separately from its children.
+      if (!date && !(hasWhole && child === undefined) && (shapes === "all" && (!interval || explicitOnly) ||
+          !interval && !explicitOnly && task.calendar?.importance === "low"))
+        add(interval?.through ?? null);
+    }
+  }
+  return [...records.values()].sort((a, b) => (b.occurrenceOn ?? "").localeCompare(a.occurrenceOn ?? "") ||
+    a.title.localeCompare(b.title, "ko"));
+}
