@@ -1,3 +1,4 @@
+import "./staff-workflow-map-relations.css";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useCallback, useMemo, useState } from "react";
 import type { SharedDuty } from "./shared-staff-duty-api";
@@ -224,4 +225,119 @@ function RelationPanel(props: Props) {
 export function WorkflowMapRelations(props: Props) {
   const { focus } = props;
   return <RelationPanel key={[focus.dutyId, focus.caseId, focus.stepKey, focus.linkId, focus.childIndex, focus.occurrenceOn].join("/")} {...props} />;
+}
+
+type BandPairProps = Pick<Props, "snapshot" | "api" | "fileApi" | "actorId" | "canManage" | "locked" | "onPendingChange" | "onChanged"> & {
+  sourceCaseId: string;
+  targetCaseId?: string;
+  onClose: (message?: string) => void;
+};
+
+function PairFileChoices({ source, fileApi, selected, change }: {
+  source: WorkflowMapCase; fileApi: Props["fileApi"]; selected: string[]; change: (ids: string[]) => void;
+}) {
+  const [retry, setRetry] = useState(0);
+  const read = useRead(useCallback(() => fileApi.list(source.id), [fileApi, source.id]), retry);
+  if (!read?.value) return <ReadState error={read?.error} retry={() => setRetry(n => n + 1)} />;
+  const originals = read.value.filter(file => !file.originalFileId && (file.kind === "material" || source.status === "closed"));
+  return <FileChoices files={originals} selected={selected} onChange={change} label="대상 업무에 사용할 원본" />;
+}
+
+function BandPairFields({ source, target, actions, ...props }: BandPairProps & {
+  source: WorkflowMapCase; target: WorkflowMapCase; actions: Actions; resetSelection: () => void; swap: () => void;
+}) {
+  const { snapshot, api, fileApi } = props;
+  const relation = snapshot.relatedBands?.find(edge => edge.sourceCaseId === source.id && edge.targetCaseId === target.id);
+  const reverse = snapshot.relatedBands?.find(edge => edge.targetCaseId === source.id && edge.sourceCaseId === target.id);
+  const [baseline] = useState({ source, target, relation });
+  const [kind, setKind] = useState<"related" | "parent">("related");
+  const [stage, setStage] = useState("");
+  const [ids, setIds] = useState(baseline.relation?.fileIds ?? []);
+  const sourceOwner = source.assigneeId === props.actorId || props.canManage;
+  const canEdit = target.canEdit && target.status === "open";
+  const currentStages = target.stages.filter(step => step.status !== "skipped" && step.status !== "not_applicable");
+  const step = stage || (currentStages.length === 1 ? currentStages[0].key : "");
+  const cycle = useMemo(() => descendants(snapshot.links, source.id).has(target.id), [snapshot.links, source.id, target.id]);
+  const existingParent = snapshot.links.find(link => link.wholeCase && link.dutyId === source.id && link.caseId === target.id);
+  const stale = source.revision !== baseline.source.revision || source.dutyRevision !== baseline.source.dutyRevision ||
+    target.revision !== baseline.target.revision || relation?.revision !== baseline.relation?.revision || relation?.id !== baseline.relation?.id;
+  const changed = !relation || ids.length !== relation.fileIds.length || ids.some(file => !relation.fileIds.includes(file));
+  const canSave = canEdit && !stale && !actions.busy && (kind === "parent"
+    ? !cycle && !existingParent && !!source.dutyRevision && currentStages.some(row => row.key === step)
+    : !reverse && changed && (!relation || sourceOwner));
+
+  async function save() {
+    if (!canSave) return;
+    if (kind === "parent") {
+      const ok = await actions.save({ op: "link", caseId: target.id, stepKey: step, dutyId: source.id,
+        childIndex: null, occurrenceOn: null, wholeCase: true, sourceRevision: baseline.source.dutyRevision }, "상위·하위 업무를 연결했습니다.");
+      if (ok) props.onClose("상위·하위 업무를 연결했습니다.");
+    } else if (await actions.perform(async () => {
+      await api.map.saveRelatedBand(baseline.source, baseline.target, ids, baseline.relation);
+    }, "관련 업무를 연결했습니다.")) {
+      props.onChanged();
+      props.onClose("관련 업무를 연결했습니다.");
+    }
+  }
+  return <>
+    <fieldset className="work-map-pair-kind"><legend>연결 방식</legend>
+      <label><input type="radio" checked={kind === "related"} onChange={() => setKind("related")} />관련 업무</label>
+      <label><input type="radio" checked={kind === "parent"} onChange={() => setKind("parent")} />상위·하위 업무</label>
+    </fieldset>
+    {kind === "related" ? <>
+      <p>선택한 원본만 ‘{target.title}’의 증빙에 표시합니다. 파일을 선택하지 않으면 두 업무의 관계만 저장합니다.</p>
+      {reverse ? <div><p>이 두 업무는 ‘{target.title}’의 원본을 사용하는 방향으로 이미 연결되어 있습니다.</p>
+        <button type="button" onClick={props.swap}>기존 관련 업무 보기</button></div> :
+        sourceOwner ? <PairFileChoices source={source} fileApi={fileApi} selected={ids} change={setIds} /> :
+        <p className="workflow-subtle">원본 선택은 출발 업무의 대표 담당자와 관리자가 할 수 있습니다.</p>}
+    </> : <>
+      <p>‘{target.title}’의 한 단계에 ‘{source.title}’ 전체를 하위업무로 연결합니다. 열람 가능한 하위 증빙도 함께 집계됩니다.</p>
+      <StageSelect stages={currentStages} value={step} label="연결할 단계" onChange={setStage} />
+      {cycle && <p role="status">이미 반대 방향으로 이어진 업무입니다. 상위·하위 연결이 순환합니다.</p>}
+      {existingParent && <p role="status">이미 상위·하위 업무로 연결되어 있습니다.</p>}
+      {!currentStages.length && <p role="status">대상 업무에 연결할 단계를 먼저 추가해 주세요.</p>}
+    </>}
+    {stale && <div><p role="alert">다른 직원이 업무 또는 연결을 변경했습니다.</p>
+      <button type="button" onClick={props.resetSelection}>최신 정보로 다시 선택</button></div>}
+    {!canEdit && <p className="workflow-subtle">{target.status === "closed" ? "완료한 대상 업무의 연결을 조회하고 있습니다." : "대상 업무의 대표 담당자와 관리자가 연결을 수정할 수 있습니다."}</p>}
+    <div className="workflow-flow-tools">
+      {kind === "related" && relation?.canEdit && <button type="button" disabled={actions.busy || stale}
+        onClick={async () => {
+          if (await actions.perform(async () => { await api.map.removeRelatedBand(relation); }, "관련 업무 연결을 해제했습니다.")) {
+            props.onChanged(); props.onClose("관련 업무 연결을 해제했습니다.");
+          }
+        }}>연결 해제</button>}
+      <button type="button" className="workflow-primary" disabled={!canSave} onClick={() => void save()}>연결 저장</button>
+    </div>
+  </>;
+}
+
+function BandPairSelection(props: BandPairProps) {
+  const actions = useWorkflowFlowActions(props);
+  const [pair, setPair] = useState({ source: props.sourceCaseId, target: props.targetCaseId ?? "" });
+  const [editVersion, setEditVersion] = useState(0);
+  const source = props.snapshot.cases.find(item => item.id === pair.source);
+  const target = props.snapshot.cases.find(item => item.id === pair.target);
+  const candidates = props.snapshot.cases.filter(item => item.id !== source?.id && (item.canEdit && item.status === "open" || item.id === target?.id));
+  const option = (row: WorkflowMapCase) => <option key={row.id} value={row.id}>{row.title} · {row.assigneeName}{row.status === "closed" ? " · 보관" : ""}</option>;
+  return <form aria-label="띠업무 연결" className="workflow-flow work-map-band-pair" onSubmit={event => event.preventDefault()}>
+    <header className="workflow-flow-line"><h3>띠업무 연결</h3><button type="button" disabled={actions.busy} onClick={() => props.onClose()}>닫기</button></header>
+    <fieldset className="work-map-pair-body" disabled={actions.busy}>
+      <div className="workflow-flow-pair">
+        <label>출발 띠업무<select value={source?.id ?? ""} onChange={event => {
+          const id = event.currentTarget.value; setPair({ source: id, target: target?.id === id ? "" : target?.id ?? "" });
+        }}><option value="">업무 선택</option>{props.snapshot.cases.map(option)}</select></label>
+        <label>대상 띠업무<select value={target?.id ?? ""} onChange={event => setPair({ source: source?.id ?? "", target: event.currentTarget.value })}>
+          <option value="">대상 업무 선택</option>{candidates.map(option)}</select></label>
+      </div>
+      {source && target && <BandPairFields key={[source.id, target.id, editVersion].join("/")} {...props} source={source} target={target} actions={actions}
+        resetSelection={() => setEditVersion(value => value + 1)} swap={() => setPair({source: target.id, target: source.id})} />}
+    </fieldset>
+    <WorkflowFlowFeedback actions={actions} />
+    {actions.error && <button type="button" disabled={actions.busy} onClick={props.onChanged}>최신 연결 다시 조회</button>}
+  </form>;
+}
+
+export function WorkflowMapBandPairEditor(props: BandPairProps) {
+  return <BandPairSelection key={props.sourceCaseId + "/" + (props.targetCaseId ?? "")} {...props} />;
 }

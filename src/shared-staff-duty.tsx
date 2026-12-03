@@ -1397,11 +1397,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           canEditDetails={canEditDetails} onEditDetails={(id, childIndex, opener) => openCalendarTask(id, childIndex, opener, "edit")}
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
       </div>}
-      {display === "map" && snapshot && <StaffWorkflowMap api={workflowApi} fileApi={workflowFileApi}
+      {display === "map" && snapshot && <StaffWorkflowMap key={scope.projectId + "/" + scope.userId} scope={scope} api={workflowApi} fileApi={workflowFileApi}
         tasks={calendarTasks} availableTasks={displayTasks} cases={workflowCases} actorId={userId} canManage={manager}
         includeAll={institution && !assigneeFilter} includeMyCases={!institution && !teamOnly}
         focusDutyId={mapFocus} onFocusDuty={focusMapDuty} onOpenCase={openWorkflow} onOpenDuty={openMappedDuty}
-        onRegister={registerFromMap} reloadToken={workflowRevision} onChanged={refreshWorkflows}
+        onRegister={registerFromMap} reloadToken={workflowRevision} onChanged={refreshWorkflows} onDutiesChanged={refresh}
         onPendingChange={archivePending} active={active} locked={blocked} />}
       {display === "archive" && <>
         <StaffWorkflowArchive tasks={calendarTasks} cases={workflowCases} loading={workflowLoading} loadError={workflowError} client={client} scope={scope}

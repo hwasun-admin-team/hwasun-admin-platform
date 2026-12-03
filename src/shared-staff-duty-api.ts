@@ -1,3 +1,4 @@
+import { parseRegistrationSource, type WorkflowRegistrationSource } from "./staff-workflow-whiteboard";
 import { dutyAssignmentErrors, normalizeDutyAssignment, parseDutyAssignment, type DutyAssignment } from "./shared-duty-assignees";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsDate, opsUUID } from "./operations-model";
@@ -69,6 +70,7 @@ export type SharedDuty = DutyAssignment & {
   structure: SharedDutyStructure | null;
   calendar?: SharedDutyCalendarSettings;
   boardSource?: SharedDutyBoardSource;
+  registrationSource?: WorkflowRegistrationSource;
   boardAssociationRevision?: number;
   datePresence?: SharedDutyDatePresence[];
   revision?: number;
@@ -236,6 +238,7 @@ function parseTask(input: unknown): SharedDuty {
   return {
     id: uuid(task.id), title: string(task.title), assigneeId: uuid(task.assigneeId), assigneeName: string(task.assigneeName),
     ...parseDutyAssignment(task, malformed),
+    ...(task.registrationSource == null ? {} : { registrationSource: parseRegistrationSource(task.registrationSource, malformed) }),
     assignedByName: string(task.assignedByName), assignedAt: timestamp(task.assignedAt),
     dueOn, visibility,
     completedByName: nullableString(task.completedByName), completedAt: task.completedAt === null ? null : timestamp(task.completedAt),

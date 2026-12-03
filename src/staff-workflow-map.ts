@@ -4,6 +4,7 @@ import type { WorkflowStepStatus } from "./staff-workflow-model";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import { dutyCalendarInterval, dutyCalendarOccurrences, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
+import type { WorkflowWhiteboardState } from "./staff-workflow-whiteboard";
 
 export const workflowArchiveClassLabels = { evidence: "증빙으로 보관", general: "일반 완료", pending: "검토 전" } as const;
 export type WorkflowArchiveClass = keyof typeof workflowArchiveClassLabels;
@@ -13,7 +14,7 @@ export type WorkflowMapStage = {
 };
 export type WorkflowMapCase = DutyAssignment & {
   id: string; title: string; section: string; assigneeId: string; assigneeName: string;
-  startOn: string | null; dueOn: string | null; status: "open" | "closed"; revision: number;
+  startOn: string | null; dueOn: string | null; status: "open" | "closed"; revision: number; dutyRevision?: number;
   completedAt: string | null; archiveClass: WorkflowArchiveClass | null; expenditure: boolean | null;
   recurring: boolean; repeat?: SharedDutyRepeat; purchaseLinked: boolean; canEdit: boolean;
   materialCount: number; rollupMaterialCount: number; stages: WorkflowMapStage[];
@@ -23,7 +24,12 @@ export type WorkflowMapLink = {
   title: string; hasWorkflow: boolean; wholeCase: boolean; sourceRevision: number; revision: number; canMove: boolean; recurring: boolean;
   completedAt: string | null; startOn: string | null; dueOn: string | null; repeat?: SharedDutyRepeat; materialCount: number;
 };
-export type WorkflowMapSnapshot = { cases: WorkflowMapCase[]; links: WorkflowMapLink[] };
+export type WorkflowMapRelatedBand = {
+  id: string; sourceCaseId: string; targetCaseId: string; revision: number; fileIds: string[]; canEdit: boolean;
+};
+export type WorkflowMapSnapshot = {
+  cases: WorkflowMapCase[]; links: WorkflowMapLink[]; whiteboards?: WorkflowWhiteboardState[]; relatedBands?: WorkflowMapRelatedBand[];
+};
 export type WorkflowMapEvidenceOrigin = {
   caseId: string; caseTitle: string; stepKey: string | null; stepTitle: string | null; dotKey: string | null; dotTitle: string | null;
   kind: "submitted" | "reused" | "linked"; linkId: string | null;
@@ -38,7 +44,8 @@ export type WorkflowMapNode = {
   recurring?: boolean; repeat?: SharedDutyRepeat; unlinked: boolean; archiveClass?: WorkflowArchiveClass | null; rollupMaterialCount?: number;
 };
 export type WorkflowMapEdge = {
-  id: string; parentId: string; childId: string; kind: "stage" | "dot" | "occurrence" | "recorded"; link?: WorkflowMapLink;
+  id: string; parentId: string; childId: string; kind: "stage" | "dot" | "occurrence" | "recorded" | "related";
+  link?: WorkflowMapLink; relatedBand?: WorkflowMapRelatedBand;
 };
 export type WorkflowMapGraph = { nodes: WorkflowMapNode[]; edges: WorkflowMapEdge[] };
 export type WorkflowMapOptions = { start: string; end: string; rootDutyIds?: ReadonlySet<string> };
@@ -76,6 +83,10 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
   const scope = relatedDuties(snapshot.links, options.rootDutyIds);
   const included = (id: string) => !scope || scope.has(id);
   const connected = new Set(snapshot.links.flatMap(link => [link.caseId, link.dutyId]));
+  for (const related of snapshot.relatedBands ?? []) {
+    connected.add(related.sourceCaseId);
+    connected.add(related.targetCaseId);
+  }
   const cases = new Map(snapshot.cases.map(entry => [entry.id, entry]));
   const calendar = new Map(tasks.map(task => [task.id, task]));
   function add(node: Omit<WorkflowMapNode, "unlinked">) {
@@ -157,6 +168,13 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
     }
     if (day && to !== base) edge("occurrence", base, to);
     edge("recorded", parent, to, link);
+  }
+  // Neutral references do not expand the user's duty scope or imply either case depends on the other.
+  for (const relatedBand of snapshot.relatedBands ?? []) {
+    const parentId = dutyKey(relatedBand.sourceCaseId), childId = dutyKey(relatedBand.targetCaseId);
+    if (!nodes.has(parentId) || !nodes.has(childId)) continue;
+    const id = "related:" + relatedBand.id;
+    edges.set(id, { id, parentId, childId, kind: "related", relatedBand });
   }
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 }

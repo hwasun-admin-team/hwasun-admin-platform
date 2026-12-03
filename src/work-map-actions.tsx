@@ -1,0 +1,285 @@
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { seoulToday } from "./directory-presentation";
+import { opsDate } from "./operations-model";
+import { SharedDutyError, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
+import { reserveStaffWorkflowRequest, type createStaffWorkflowApi } from "./staff-workflow-api";
+import { stepsFromWorkflowCase, workflowProcedures, workflowStageSubtaskLimit, workflowStepLimit,
+  type WorkflowCommand, type WorkflowDetails } from "./staff-workflow-model";
+import { StaffWorkflowTimelineEditor, type TimelineEditChange } from "./staff-workflow-timeline-editor";
+import type { WorkflowMapNode, WorkflowMapSnapshot } from "./staff-workflow-map";
+import { mapRegistrationBounds, workflowMapRegisterPeriods, type WorkflowMapRegisterPeriod } from "./staff-workflow-whiteboard";
+import "./work-map-actions.css";
+
+type ActionProps = {
+  api: ReturnType<typeof createStaffWorkflowApi>;
+  locked?: boolean;
+  onChanged: () => void;
+  onPendingChange: (pending: boolean) => void;
+};
+type NodeProps = ActionProps & {
+  scope: SharedDutyScope;
+  canManage: boolean;
+  tasks: readonly SharedDuty[];
+  snapshot: WorkflowMapSnapshot;
+  selected?: WorkflowMapNode | null;
+  onCreated: (nodeId: string, parentNodeId?: string) => void;
+};
+
+type StageEditor = { details: WorkflowDetails; kind: "stage" | "dot"; stepKey: string };
+type BandDraft = { title: string; section?: string; parent?: { id: string; caseId: string; stepKey: string; title: string }; createdId?: string };
+
+function useMapWrite(props: ActionProps) {
+  const writing = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  async function run(action: () => Promise<void>) {
+    if (writing.current || props.locked) return;
+    writing.current = true;
+    setError("");
+    setMessage("");
+    setBusy(true);
+    props.onPendingChange(true);
+    try { await action(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "저장 결과를 확인할 수 없습니다. 다시 시도해 주세요."); }
+    finally {
+      writing.current = false;
+      setBusy(false);
+      props.onPendingChange(false);
+    }
+  }
+  return { run, disabled: !!props.locked || busy, error, message, setError, setMessage };
+}
+
+export function WorkMapNodeActions(props: NodeProps) {
+  const { api, scope, selected, snapshot, tasks, onChanged, onCreated } = props;
+  const action = useMapWrite(props);
+  const [band, setBand] = useState<BandDraft | null>(null);
+  const [editor, setEditor] = useState<StageEditor | null>(null);
+  const currentCase = snapshot.cases.find(entry => entry.id === selected?.caseId);
+  const currentStage = currentCase?.stages.find(stage => stage.key === selected?.stepKey);
+  const canEdit = !!currentCase?.canEdit && currentCase.status === "open";
+  const usableStage = !!currentStage && currentStage.status !== "skipped" && currentStage.status !== "not_applicable";
+  const caseId = currentCase?.id;
+  const task = tasks.find(entry => entry.id === selected?.dutyId);
+  const canAttach = !currentCase && selected?.kind === "band" && selected.childIndex == null &&
+    !!task && !task.completedAt && task.assigneeId === scope.userId;
+  const stage = editor?.details.case.steps.find(item => item.key === editor.stepKey);
+  const editorCase = editor ? snapshot.cases.find(item => item.id === editor.details.case.id) : undefined;
+  const stale = !!editor && (!editorCase?.canEdit || editorCase.status !== "open" || editorCase.revision !== editor.details.case.revision);
+  const editing = !!editor || !!band;
+
+  async function command(value: WorkflowCommand) {
+    const request = await reserveStaffWorkflowRequest(scope, value);
+    const result = await api.command(value, request.id);
+    request.release();
+    return result.id;
+  }
+
+  function openEditor(kind: "stage" | "dot") {
+    if (!caseId || !canEdit || (kind === "dot" && !usableStage)) return;
+    void action.run(async () => {
+      const details = await api.get(caseId);
+      if (details.case.status !== "open" || !(details.canEdit || props.canManage && details.canManage)) {
+        throw new Error("이 업무의 타임라인을 편집할 권한이 없습니다.");
+      }
+      const key = kind === "stage" ? crypto.randomUUID() : currentStage!.key;
+      if (details.case.revision !== currentCase.revision || (kind === "dot" && !details.case.steps.some(item => item.key === key))) {
+        onChanged();
+        throw new Error("단계가 변경되었습니다. 최신 지도에서 다시 선택해 주세요.");
+      }
+      setEditor({ kind, details, stepKey: key });
+    });
+  }
+
+  function saveStep(change: TimelineEditChange) {
+    if (!editor || stale || change.action === "remove") return;
+    void action.run(async () => {
+      const id = editor.details.case.id;
+      try {
+        await command({ op: "editTimeline", id, expectedRevision: editor.details.case.revision, stepKey: editor.stepKey, ...change });
+      } catch (cause) {
+        if (cause instanceof SharedDutyError && cause.code !== "unavailable") onChanged();
+        throw cause;
+      }
+      const parent = "duty:" + id;
+      const stageId = parent + "/stage:" + editor.stepKey;
+      const newDot = editor.kind === "dot" ? change.subtasks.find(dot => !stage?.subtasks?.some(old => old.key === dot.key)) : undefined;
+      setEditor(null);
+      action.setMessage(newDot ? "단계에 DOT을 추가했습니다." : "진행 단계를 추가했습니다.");
+      onChanged();
+      onCreated(newDot ? stageId + "/dot:" + newDot.key : stageId, newDot ? stageId : parent);
+    });
+  }
+
+  function startBand(withParent = false) {
+    action.setError("");
+    action.setMessage("");
+    setBand({ title: "", section: selected?.section,
+      ...(withParent && caseId && currentStage ? { parent: { id: "duty:" + caseId + "/stage:" + currentStage.key,
+        caseId, stepKey: currentStage.key, title: currentStage.title } } : {}) });
+  }
+
+  function saveBand(event: FormEvent) {
+    event.preventDefault();
+    if (!band || !band.title.trim()) return;
+    void action.run(async () => {
+      const title = band.title.trim();
+      const id = band.createdId ?? await command({ op: "create", mode: "new", category: "general", year: Number(seoulToday().slice(0, 4)),
+        basisVersion: workflowProcedures.general.version, sourceCaseId: null, steps: stepsFromWorkflowCase("general"),
+        task: { op: "create", title, assigneeId: scope.userId, visibility: "private", dueOn: null,
+          structure: { section: band.section || workflowProcedures.general.section, workType: null, checklist: [] },
+          calendar: { startOn: null, importance: "high", recurring: false, color: null } } });
+      if (band.parent) {
+        setBand({ ...band, createdId: id });
+        try {
+          await api.flowCommand({ op: "link", caseId: band.parent.caseId, stepKey: band.parent.stepKey,
+            dutyId: id, childIndex: null, occurrenceOn: null, wholeCase: true });
+        } catch (cause) {
+          onChanged();
+          throw new Error("띠업무는 저장되었습니다. 단계 연결을 다시 시도해 주세요. " + (cause instanceof Error ? cause.message : ""));
+        }
+      }
+      setBand(null);
+      action.setMessage(band.parent ? "단계에 띠업무를 연결했습니다." : "띠업무를 추가했습니다.");
+      onChanged();
+      onCreated("duty:" + id, band.parent?.id);
+    });
+  }
+
+  return <section className="work-map-node-actions" aria-label="업무지도 편집">
+    {!editing && <div className="work-map-action-buttons">
+      <button type="button" disabled={action.disabled} onClick={() => startBand()}>띠업무 추가</button>
+      {canAttach && <button type="button" disabled={action.disabled} onClick={() => void action.run(async () => {
+        const id = await command({ op: "attach", dutyId: task!.id, category: "general", year: Number(seoulToday().slice(0, 4)) });
+        onChanged(); onCreated("duty:" + id);
+        action.setMessage("진행 타임라인을 시작했습니다.");
+      })}>진행 타임라인 시작</button>}
+      {canEdit && <button type="button" disabled={action.disabled || currentCase.stages.length >= workflowStepLimit} onClick={() => openEditor("stage")}>진행 단계 추가</button>}
+      {canEdit && usableStage && <>
+        <button type="button" disabled={action.disabled || currentStage.dots.length >= workflowStageSubtaskLimit} onClick={() => openEditor("dot")}>DOT 추가</button>
+        <button type="button" disabled={action.disabled} onClick={() => startBand(true)}>이 단계에 띠업무 추가</button>
+      </>}
+    </div>}
+    {band && <form className="work-map-band-form" onSubmit={saveBand} aria-label="띠업무 추가">
+      {band.parent && <p>연결할 단계 · {band.parent.title}</p>}
+      <label>띠업무 이름<input autoFocus required maxLength={200} disabled={action.disabled || !!band.createdId} value={band.title}
+        onChange={event => setBand({ ...band, title: event.currentTarget.value })} /></label>
+      <div className="work-map-action-buttons">
+        <button type="button" disabled={action.disabled} onClick={() => { setBand(null); action.setError(""); }}>{band.createdId ? "나중에 연결" : "취소"}</button>
+        <button type="submit" disabled={action.disabled || !band.title.trim()}>{band.createdId ? "단계 연결 다시 시도" : "띠업무 저장"}</button>
+      </div>
+    </form>}
+    {editor && (editor.kind === "stage" || stage) && <div className="work-map-stage-form"><p>{editor.details.case.title}{stage && " · " + stage.title}</p>
+      <StaffWorkflowTimelineEditor intent={editor.kind === "stage" ? { kind: "addStep" } : { kind: "addDot", step: stage! }}
+        stale={stale} locked={action.disabled} onCancel={() => { setEditor(null); action.setError(""); }} onSave={saveStep} /></div>}
+    {action.error && <p role="alert" className="work-map-error">{action.error}</p>}
+    {action.message && <p role="status">{action.message}</p>}
+  </section>;
+}
+
+export const workMapDragType = "application/x-work-map-nodes";
+
+type RegisterProps = ActionProps & {
+  selectedNodes: readonly WorkflowMapNode[];
+  nodes: readonly WorkflowMapNode[];
+  tasks: readonly SharedDuty[];
+  today: string;
+  onSelectDropped: (ids: string[]) => void;
+  dropRequest?: number;
+};
+
+export function WorkMapCalendarRegister({ selectedNodes, nodes, tasks, today, onSelectDropped, dropRequest = 0, ...props }: RegisterProps) {
+  const action = useMapWrite(props);
+  const panel = useRef<HTMLDetailsElement>(null);
+  const heading = useRef<HTMLElement>(null);
+  const lastDrop = useRef(dropRequest);
+  const [period, setPeriod] = useState<WorkflowMapRegisterPeriod>("today");
+  const [anchor, setAnchor] = useState(today);
+  const [dragOver, setDragOver] = useState(false);
+  const [lastSaved, setLastSaved] = useState("");
+  const bounds = mapRegistrationBounds(period, anchor);
+  const ids = [...new Set(selectedNodes.map(node => node.id))].sort();
+  const selectionKey = JSON.stringify([ids, period, anchor]);
+  const tooMany = ids.length > 100;
+  const sameSave = selectionKey === lastSaved;
+  const valid = !action.disabled && ids.length > 0 && !tooMany && !sameSave && !!bounds && opsDate(bounds.from) && opsDate(bounds.to);
+  const missingRevision = selectedNodes.some(node => node.childIndex != null && !tasks.some(task => task.id === node.dutyId && task.revision));
+
+  function openDrop() {
+    setPeriod("today"); setAnchor(today);
+    if (panel.current) panel.current.open = true;
+    heading.current?.focus({ preventScroll: true });
+  }
+  useEffect(() => {
+    if (dropRequest === lastDrop.current) return;
+    lastDrop.current = dropRequest;
+    openDrop();
+  }, [dropRequest, today]);
+
+  function drop(event: DragEvent) {
+    if (!event.dataTransfer.types.includes(workMapDragType)) return;
+    event.preventDefault();
+    setDragOver(false);
+    if (action.disabled) return;
+    let payload: unknown;
+    try { payload = JSON.parse(event.dataTransfer.getData(workMapDragType)); }
+    catch { return; }
+    if (!Array.isArray(payload) || !payload.length) return;
+    const allowed = new Set(nodes.map(node => node.id));
+    if (!payload.every(id => typeof id === "string" && allowed.has(id))) return;
+    onSelectDropped([...new Set<string>(payload)]);
+    openDrop();
+  }
+
+  function register(event: FormEvent) {
+    event.preventDefault();
+    if (!valid || missingRevision) return;
+    const revisions: Record<string, number> = {};
+    for (const node of selectedNodes) {
+      if (node.childIndex == null) continue;
+      const task = tasks.find(item => item.id === node.dutyId);
+      if (task?.revision) revisions[node.dutyId] = task.revision;
+    }
+    void action.run(async () => {
+      try {
+        const result = await props.api.map.register(ids, period, anchor, revisions);
+        setLastSaved(selectionKey);
+        action.setMessage(result.startOn + (result.startOn === result.dueOn ? "" : " ~ " + result.dueOn) + "에 업무 " +
+          result.created.length + "건을 등록했습니다." + (result.covered.length ? " 함께 선택한 하위 항목 " + result.covered.length + "건은 상위 업무에 포함됐습니다." : ""));
+        props.onChanged();
+      } catch (cause) {
+        if (cause instanceof SharedDutyError && cause.code !== "unavailable") props.onChanged();
+        throw cause;
+      }
+    });
+  }
+
+  return <details ref={panel} className="work-map-calendar-register" data-map-register-drop="" data-drag-over={dragOver || undefined}
+    onDragOver={event => { if (!action.disabled && event.dataTransfer.types.includes(workMapDragType)) {
+      event.preventDefault(); event.dataTransfer.dropEffect = "copy"; setDragOver(true);
+    } }}
+    onDragLeave={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragOver(false); }}
+    onDrop={drop}>
+    <summary ref={heading}>선택 업무 캘린더 등록{ids.length > 0 && " · " + ids.length + "개"}</summary>
+    <form onSubmit={register} aria-label="캘린더 등록 기간">
+      {selectedNodes.length ? <ul className="work-map-registration-selection" aria-label="등록할 항목">{selectedNodes.map(node =>
+        <li key={node.id}>{node.title}</li>)}</ul> : <p>지도에서 항목을 선택하거나 이곳에 끌어 놓으세요.</p>}
+      <fieldset disabled={action.disabled}>
+        <legend>등록 기간</legend>
+        <div className="work-map-action-buttons">{(Object.keys(workflowMapRegisterPeriods) as WorkflowMapRegisterPeriod[]).map(key =>
+          <button key={key} type="button" aria-pressed={key === period} onClick={() => setPeriod(key)}>{workflowMapRegisterPeriods[key]}</button>)}</div>
+        <label>기준일<input type="date" min="1900-01-01" max="2200-12-31" required value={anchor}
+          onChange={event => setAnchor(event.currentTarget.value)} /></label>
+        {bounds && <p className="work-map-date-preview" aria-live="polite">{bounds.from}{bounds.from !== bounds.to && " ~ " + bounds.to}</p>}
+        {bounds && (!opsDate(bounds.from) || !opsDate(bounds.to)) && <p role="alert">등록 기간의 시작일과 마감일은 1900년부터 2200년 사이여야 합니다.</p>}
+      </fieldset>
+      <p className="work-map-plan-help">선택한 계획을 내 캘린더의 새 업무로 등록합니다. 상위 항목과 함께 선택한 하위 항목은 그 계획에 포함됩니다.</p>
+      {tooMany && <p role="alert">한 번에 100개까지 선택할 수 있습니다.</p>}
+      {missingRevision && <p role="alert">선택한 하위업무가 변경되었습니다. 최신 캘린더에서 다시 선택해 주세요.</p>}
+      <button type="submit" disabled={!valid || missingRevision}>{sameSave ? "등록 완료" : "캘린더에 등록"}</button>
+      {action.error && <p role="alert" className="work-map-error">{action.error}</p>}
+      {action.message && <p role="status">{action.message}</p>}
+    </form>
+  </details>;
+}
