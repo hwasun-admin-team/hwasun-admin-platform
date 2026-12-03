@@ -1,3 +1,4 @@
+import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { SharedDuty } from "./shared-staff-duty-api";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
@@ -226,7 +227,7 @@ export function SharedDutyCategoryReview({ tasks, categories, categoryByDuty, qu
             <h4 id={itemId}>{item.title}</h4>
             <dl>
               <div><dt>상위 업무</dt><dd>{item.task.title}</dd></div>
-              <div><dt>담당자</dt><dd>{item.task.assigneeName}</dd></div>
+              <div><dt>담당자</dt><dd>{dutyAssigneeLabel(item.task)}</dd></div>
               <div><dt>마감일</dt><dd>{item.task.dueOn ? <time dateTime={item.task.dueOn}>{item.task.dueOn}</time> : "미정"}</dd></div>
               <div><dt>현재 분류</dt><dd>{item.category}{item.inherited && <small>상위 업무 분류 사용</small>}</dd></div>
             </dl>

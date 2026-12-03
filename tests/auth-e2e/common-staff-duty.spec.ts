@@ -219,7 +219,7 @@ test("register a standalone DOT on the chosen date before choosing any goal or o
   const shape = page.getByRole("group", { name: "캘린더 표시 방식" });
   await shape.getByRole("button", { name: "점 업무", exact: true }).click();
   await expect(shape.getByRole("button", { name: "점 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("textbox", { name: "업무명", exact: true }).fill(title);
+  await page.getByRole("textbox", { name: "하위업무 1", exact: true }).fill(title);
   await page.getByRole("button", { name: "등록 저장", exact: true }).click();
   const agenda = page.locator(".shared-duty-calendar-agenda");
   await expect(agenda.getByText(title, { exact: true })).toBeVisible();
@@ -262,6 +262,7 @@ test("an independently completed DOT can later be associated with its official b
   await page.goto("/?view=" + staffDutyView);
   const open = () => page.locator(".shared-duty-calendar-agenda").getByRole("button", { name: "업무 상세 보기 · " + task.title }).click();
   const association = page.getByRole("region", { name: "업무분장표 연결" });
+  const basic = page.getByRole("region", { name: "업무 기본 정보", exact: true });
   await open();
   await association.getByRole("button", { name: "분장 업무 연결" }).click();
   const picker = association.getByRole("combobox", { name: "상위 분장 업무" });
@@ -269,10 +270,12 @@ test("an independently completed DOT can later be associated with its official b
   const assigned = await picker.getByRole("option", { name: new RegExp(official) }).textContent();
   await picker.selectOption({ label: assigned! });
   await association.getByRole("button", { name: "연결 저장" }).click();
-  await expect(association.getByText(official, { exact: true })).toBeVisible();
+  await expect(basic.locator("dt", { hasText: "중분류" }).locator("+ dd")).toHaveText(official);
+  await expect(basic.locator("dt", { hasText: "하위업무" }).locator("+ dd")).toHaveText(task.title);
+  await expect(association.getByText(official, { exact: true })).toHaveCount(0);
   await page.reload();
   await open();
-  await expect(association.getByText(official, { exact: true })).toBeVisible();
+  await expect(basic.locator("dt", { hasText: "중분류" }).locator("+ dd")).toHaveText(official);
   await association.getByRole("button", { name: "연결 변경" }).click();
   await picker.selectOption("");
   await association.getByRole("button", { name: "연결 해제" }).click();
@@ -340,7 +343,9 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
     await expect(detailResult(original, otherParent)).toBeVisible();
     await detailResult(original, parent).click();
     const edit = page.getByRole("dialog", { name: original, exact: true });
-    await expect(edit.getByText(parent, { exact: true })).toBeVisible();
+    const info = edit.getByRole("region", { name: "업무 기본 정보" });
+    await expect(info.locator("dt", { hasText: "중분류" }).locator("+ dd")).toHaveText(parent);
+    await expect(info.locator("dt", { hasText: "하위업무" }).locator("+ dd")).toHaveText(original);
     await edit.getByRole("button", { name: "기본 정보 변경", exact: true }).click();
     await edit.getByRole("textbox", { name: "하위업무 이름", exact: true }).fill(renamed);
     await edit.getByRole("button", { name: "수정 저장", exact: true }).click();
@@ -387,7 +392,7 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
       await template.dragTo(occupiedDate, { force: true, timeout: 5000 });
       const registration = page.getByRole("dialog", { name: "새 업무 등록", exact: true });
       await expect(registration).toBeVisible();
-      await expect(registration.getByRole("textbox", { name: "업무명", exact: true })).toHaveValue(original);
+      await expect(registration.getByRole("combobox", { name: "중분류 선택하기", exact: true }).locator("option:checked")).toContainText(original);
       await registration.getByRole("button", { name: "등록 저장", exact: true }).click();
       await expect(registration).toBeHidden();
     }
@@ -395,10 +400,11 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
     expect(fixture.commands.at(-1)).toMatchObject({ op: "create", title: original, dueOn: today });
     await expect(rail.locator(".shared-calendar-quick-item").filter({ hasText: original })).toHaveCount(1);
     if (!mobile) {
-      await expect(agenda.getByText(original, { exact: true })).toHaveCount(2);
+      const scheduled = agenda.getByRole("button", { name: "업무 상세 보기 · " + original, exact: true });
+      await expect(scheduled).toHaveCount(2);
       await rail.getByRole("button", { name: new RegExp(`^업무 도구 · ${original} ·`) }).click();
       await rail.getByRole("button", { name: "선택일에서 제거", exact: true }).click();
-      await expect(agenda.getByText(original, { exact: true })).toHaveCount(1);
+      await expect(scheduled).toHaveCount(1);
       await expect(agenda.getByText(otherParent, { exact: true })).toBeVisible();
       await expect.poll(() => fixture.commands.at(-1)).toMatchObject({
         op: "setDatePresence", id: taskId, childIndex: null, date: today, visible: false,
@@ -940,7 +946,7 @@ test("one shared workspace copies a saved board task and its children only on ex
     await sectionFilter.selectOption({ label: emptySection.title });
     await calendar(adminPanel).getByRole("button", { name: "이 날짜에 업무 등록", exact: true }).click();
     const registration = manager.getByRole("dialog", { name: "새 업무 배정", exact: true });
-    await expect(registration.getByRole("textbox", { name: "업무 분류", exact: true })).toHaveValue(emptySection.title);
+    await expect(registration.getByRole("combobox", { name: "대분류", exact: true }).locator("option:checked")).toHaveText(emptySection.title);
     await expect(registration.getByLabel("마감일", { exact: true })).toHaveValue(today);
     await registration.getByRole("button", { name: "닫기", exact: true }).click();
     expect(fixture.commands).toEqual([]);
@@ -950,32 +956,65 @@ test("one shared workspace copies a saved board task and its children only on ex
     await expect(staffPanel.locator(".shared-duty-groups").getByText(title, { exact: true })).toHaveCount(0);
     await expect(staffPanel.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
     await adminPanel.getByRole("button", { name: "업무 배정", exact: true }).click();
-    const templates = registration.getByRole("combobox", { name: "분장표에서 불러오기" });
+    await registration.getByRole("combobox", { name: "대분류", exact: true }).selectOption({ label: section.title });
+    const templates = registration.getByRole("combobox", { name: "중분류 선택하기", exact: true });
     const option = templates.locator("option").filter({ hasText: title });
     await expect(option).toHaveCount(1);
     await templates.selectOption(await option.getAttribute("value") as string);
-    await expect(registration.getByRole("textbox", { name: "업무명", exact: true })).toHaveValue(title);
-    await registration.getByRole("combobox", { name: "담당자", exact: true }).selectOption(ids.staff);
+    await expect(templates.locator("option:checked")).toContainText(title);
+    const storedTitle = checklist[0].title;
+    await expect(registration.getByRole("textbox", { name: "하위업무 1", exact: true })).toHaveValue("");
+    await registration.getByRole("button", { name: "분장표 하위업무 불러오기", exact: true }).click();
+    await expect(registration.getByRole("textbox", { name: "하위업무 1", exact: true })).toHaveValue(storedTitle);
+    const primary = registration.getByRole("combobox", { name: "대표 담당자", exact: true });
+    await expect(primary).toHaveValue(ids.operator);
+    await registration.locator("summary").filter({ hasText: "협업·팀 공유" }).click();
+    const coworkers = registration.getByRole("group", { name: "함께 수행할 직원" });
+    const coworker = coworkers.getByRole("checkbox", { name: new RegExp(staffName) });
+    await coworker.check();
+    expect(await coworker.evaluate(input => {
+      const name = input.nextElementSibling!.getBoundingClientRect();
+      const box = input.getBoundingClientRect();
+      return name.left >= box.right && name.top <= box.bottom && name.bottom >= box.top;
+    })).toBe(true);
+    await expect(registration.locator(".duty-registration-sharing > summary")).toContainText(staffName);
+    await primary.selectOption(ids.staff);
+    await expect(coworkers.getByRole("checkbox", { name: new RegExp(staffName) })).toHaveCount(0);
+    await expect(registration.locator(".duty-registration-sharing > summary")).not.toContainText(staffName);
+    const share = registration.getByRole("checkbox", { name: /같은 팀에 공유/ });
+    await share.check();
+    await expect(coworkers.getByRole("checkbox", { name: new RegExp(managerName) })).not.toBeChecked();
+    await share.uncheck();
     await registration.getByLabel("마감일", { exact: true }).fill(today);
+    const repeat = registration.getByRole("switch", { name: "반복 업무로 표시" });
+    await repeat.check();
+    await registration.getByRole("combobox", { name: "반복 주기" }).selectOption("weekly");
+    expect(await registration.getByLabel("마감일", { exact: true }).evaluate(input => input.getBoundingClientRect().height)).toBeLessThanOrEqual(48);
+    await repeat.uncheck();
+    await repeat.check();
+    await expect(registration.getByRole("combobox", { name: "반복 주기" })).toHaveValue("");
+    await repeat.uncheck();
     expect(fixture.commands).toEqual([]);
     await registration.getByRole("button", { name: "배정 저장", exact: true }).click();
     await expect.poll(() => fixture.commands).toMatchObject([{
-      op: "create", title, assigneeId: ids.staff, dueOn: today, visibility: "private",
+      op: "create", title: storedTitle, assigneeId: ids.staff, dueOn: today, visibility: "private",
       structure: { section: section.title, workType: "primary", checklist: checklist.map(({ title, workType }) => ({ title, workType })) },
     }]);
-    await expect(adminPanel.getByRole("list", { name: `${title} 하위업무` }).getByRole("listitem")).toHaveText(checklist.map(item => new RegExp(item.title)));
+    expect(fixture.commands[0]).not.toHaveProperty("coAssigneeIds");
+    expect(fixture.commands[0]).not.toHaveProperty("calendar.repeat");
+    await expect(adminPanel.getByRole("list", { name: `${storedTitle} 하위업무` }).getByRole("listitem")).toHaveText(checklist.map(item => new RegExp(item.title)));
     await expect(adminList.getByRole("heading", { name: section.title, exact: true })).toBeVisible();
     await adminPanel.getByRole("button", { name: "내 업무", exact: true }).click();
-    await expect(adminList.getByText(title, { exact: true })).toHaveCount(0);
+    await expect(adminList.locator(".shared-duty-task-title").getByText(storedTitle, { exact: true })).toHaveCount(0);
     await adminPanel.getByRole("button", { name: "전체 업무", exact: true }).click();
-    await expect(adminList.getByText(title, { exact: true })).toBeVisible();
-    await expect(adminPanel.getByRole("button", { name: `완료 · ${title}`, exact: true })).toHaveCount(0);
+    await expect(adminList.locator(".shared-duty-task-title").getByText(storedTitle, { exact: true })).toBeVisible();
+    await expect(adminPanel.locator(".shared-duty-task-line").getByRole("button", { name: `완료 · ${storedTitle}`, exact: true })).toHaveCount(0);
 
     await staffPanel.getByRole("button", { name: "새로고침", exact: true }).click();
     await expect(staffPanel.getByRole("region", { name: "오늘", exact: true }).getByRole("heading", { name: section.title, exact: true })).toBeVisible();
-    await expect(staffPanel.getByRole("list", { name: `${title} 하위업무` }).getByRole("listitem")).toHaveText(checklist.map(item => new RegExp(item.title)));
+    await expect(staffPanel.getByRole("list", { name: `${storedTitle} 하위업무` }).getByRole("listitem")).toHaveText(checklist.map(item => new RegExp(item.title)));
     expect(await staff.evaluate(key => localStorage.getItem(key), savedDraft.key)).toBeNull();
-    await expect(staffPanel.getByRole("button", { name: `완료 · ${title}`, exact: true })).toHaveCount(0);
+    await expect(staffPanel.locator(".shared-duty-task-line").getByRole("button", { name: `완료 · ${storedTitle}`, exact: true })).toHaveCount(0);
     for (const [childIndex, child] of checklist.entries()) {
       const complete = staffPanel.getByRole("button", { name: `완료 · ${child.title}`, exact: true });
       await complete.click();
@@ -989,9 +1028,9 @@ test("one shared workspace copies a saved board task and its children only on ex
     await adminPanel.getByRole("button", { name: "전체 업무", exact: true }).click();
     await openWorkList(adminPanel);
     await adminPanel.getByRole("button", { name: "완료 기록 1건", exact: true }).click();
-    await adminPanel.getByLabel(`완료 기록 · ${title}`, { exact: true }).click();
+    await adminPanel.getByLabel(`완료 기록 · ${storedTitle}`, { exact: true }).click();
     await expect(adminPanel.getByText(staffName, { exact: false }).last()).toBeVisible();
-    await expect(adminPanel.getByRole("list", { name: `${title} 하위업무` })).toBeVisible();
+    await expect(adminPanel.getByRole("list", { name: `${storedTitle} 하위업무` })).toBeVisible();
     expect(await manager.evaluate(key => localStorage.getItem(key), savedDraft.key)).toBe(publishedLocal);
   } finally {
     await staffContext.close();

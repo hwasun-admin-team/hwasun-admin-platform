@@ -1,3 +1,4 @@
+import { dutyAssigneeLabel, type DutyAssignment } from "./shared-duty-assignees";
 import type { SharedDuty, SharedDutyRepeat } from "./shared-staff-duty-api";
 import type { WorkflowStepStatus } from "./staff-workflow-model";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
@@ -10,7 +11,7 @@ export type WorkflowMapStage = {
   key: string; title: string; status: WorkflowStepStatus; position: number; materialCount: number;
   dots: { key: string; title: string; done: boolean; important: boolean; materialCount: number }[];
 };
-export type WorkflowMapCase = {
+export type WorkflowMapCase = DutyAssignment & {
   id: string; title: string; section: string; assigneeId: string; assigneeName: string;
   startOn: string | null; dueOn: string | null; status: "open" | "closed"; revision: number;
   completedAt: string | null; archiveClass: WorkflowArchiveClass | null; expenditure: boolean | null;
@@ -87,7 +88,7 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
 
   for (const entry of snapshot.cases) {
     if (!included(entry.id)) continue;
-    const base = { caseId: entry.id, dutyId: entry.id, section: entry.section, assigneeName: entry.assigneeName, scheduled: false };
+    const base = { caseId: entry.id, dutyId: entry.id, section: entry.section, assigneeName: dutyAssigneeLabel(entry), scheduled: false };
     const id = dutyKey(entry.id);
     const task = calendar.get(entry.id);
     const asDot = task && (dutyCalendarInterval(task)?.shape === "dot" || !task.dueOn && !task.calendar?.startOn && task.calendar?.importance === "low");
@@ -121,7 +122,7 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
       const id = childKey(task.id, index);
       const title = item?.title ?? task.title;
       const base = { dutyId: task.id, ...(entry && {caseId: entry.id}), childIndex: index, section: item?.section ?? task.structure?.section,
-        assigneeName: task.assigneeName, title, materialCount: 0, recurring: plan.recurring, repeat: plan.repeat };
+        assigneeName: dutyAssigneeLabel(task), title, materialCount: 0, recurring: plan.recurring, repeat: plan.repeat };
       if (!nodes.has(id)) add({ ...base, id, kind: interval?.shape === "dot" || !interval && task.calendar?.importance === "low" ? "dot" : "band",
         done: !!done, startOn: plan.startOn, dueOn: plan.dueOn, scheduled: false });
       if (index !== null) edge("dot", dutyKey(task.id), id);
@@ -149,7 +150,7 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
     if (!prior || to !== base) {
       add({ ...prior, id: to, kind: to === base ? "dot" : "occurrence", dutyId: link.dutyId, childIndex: link.childIndex,
         ...(entry && { caseId: entry.id, section: entry.section }), ...(day && { date: day }),
-        assigneeName: entry?.assigneeName ?? task?.assigneeName, title: link.title,
+        assigneeName: entry ? dutyAssigneeLabel(entry) : task ? dutyAssigneeLabel(task) : undefined, title: link.title,
         materialCount: prior?.materialCount ?? 0, startOn: link.startOn, dueOn: link.dueOn,
         done: !!link.completedAt && (!link.recurring || !day || seoulToday(new Date(link.completedAt)) === day),
         scheduled: false, recurring: link.recurring, repeat: link.repeat ?? prior?.repeat });

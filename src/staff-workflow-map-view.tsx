@@ -1,3 +1,4 @@
+import { isDutyAssignedTo } from "./shared-duty-assignees";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { seoulToday } from "./directory-presentation";
 import type { SharedDuty } from "./shared-staff-duty-api";
@@ -70,7 +71,7 @@ export function StaffWorkflowMap({ api, fileApi, tasks, availableTasks, cases, a
   const rootDutyIds = useMemo(() => {
     if (includeAll) return;
     const ids = new Set(tasks.map(task => task.id));
-    if (includeMyCases) for (const row of snapshot.cases) if (row.assigneeId === actorId) ids.add(row.id);
+    if (includeMyCases) for (const row of snapshot.cases) if (isDutyAssignedTo(row, actorId)) ids.add(row.id);
     return ids;
   }, [tasks, snapshot.cases, actorId, includeAll, includeMyCases]);
   const period = useMemo(() => ({ start: month + "-01", end: month + "-" + monthDays(month) }), [month]);

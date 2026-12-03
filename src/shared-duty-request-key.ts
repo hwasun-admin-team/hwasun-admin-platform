@@ -1,3 +1,4 @@
+import { normalizeDutyAssignment } from "./shared-duty-assignees";
 import { opsUUID } from "./operations-model";
 import type { SharedDutyCommand, SharedDutyScope } from "./shared-staff-duty-api";
 
@@ -19,7 +20,8 @@ export async function reserveSharedDutyRequest(
   if (command.op === "create" && command.calendar?.repeat) {
     payload.push(command.calendar.startOn, command.calendar.repeat);
   }
-  return reserveScopedDutyRequest(scope, "hwasun.shared-duty-request.v1.", payload);
+  const assignees = command.op === "create" ? normalizeDutyAssignment(command).coAssigneeIds : undefined;
+  return reserveScopedDutyRequest(scope, "hwasun.shared-duty-request.v1.", assignees?.length ? [...payload, { coAssigneeIds: assignees }] : payload);
 }
 
 export async function reserveScopedDutyRequest(

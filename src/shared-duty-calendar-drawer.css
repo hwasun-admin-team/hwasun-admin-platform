@@ -62,6 +62,8 @@
 }
 .shared-duty-drawer-kicker, .shared-duty-drawer-actions, .shared-duty-drawer-end-actions { display: flex; align-items: center; gap: 6px; }
 .shared-duty-drawer-kicker, .shared-duty-drawer-actions { flex-wrap: wrap; }
+.shared-duty-drawer-kicker > strong { color: #526869; font-size: .82rem; font-weight: 600; }
+.shared-duty-drawer-subtask-title { display: block; }
 .shared-duty-drawer-kicker > span:where(:not(.shared-calendar-scope-mark)) {
   padding: 3px 7px;
   border-radius: 5px;

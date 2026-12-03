@@ -1,3 +1,4 @@
+import { dutyAssignmentErrors, normalizeDutyAssignment, parseDutyAssignment } from "./shared-duty-assignees";
 import { createStaffWorkflowMapApi } from "./staff-workflow-map-api";
 import { workflowArchiveClassLabels } from "./staff-workflow-map";
 import { array, bool, date, integer, malformed, member, nullableUuid, record, string, timestamp, uuid } from "./staff-workflow-response";
@@ -20,6 +21,7 @@ const errors: Record<string, string> = {
   staff_help_pending_dot: "자료 요청에 연결된 점 업무입니다. 해당 요청을 확인 완료한 뒤 변경해 주세요.",
   staff_workflow_revision_conflict: "다른 직원 또는 창에서 먼저 저장했습니다. 최신 기록을 불러온 뒤 다시 확인해 주세요.",
   staff_workflow_case_closed: "이미 증빙 정리가 끝난 업무입니다.",
+  staff_workflow_invalid_step_status: "현재 단계 상태에서는 이 변경을 저장할 수 없습니다. 타임라인에서 단계 상태를 확인해 주세요.",
   staff_purchase_review_required: "행정팀의 지출 증빙 확인이 끝나면 보관을 마칠 수 있습니다.",
   staff_workflow_purchase_expenditure: "연결된 구매 집행이 있어 지출 업무로 표시합니다.",
   staff_workflow_evidence_required: "최종 증빙을 먼저 저장해 주세요.",
@@ -52,6 +54,7 @@ function summary(input: unknown): WorkflowCaseSummary {
   if (status !== "open" && status !== "closed") return malformed();
   return {
     id: uuid(v.id), dutyId: uuid(v.dutyId), title: string(v.title), assigneeId: uuid(v.assigneeId),
+    ...parseDutyAssignment(v, malformed),
     assigneeName: string(v.assigneeName), dueOn: date(v.dueOn), year: integer(v.year, 1900, 2200),
     category: member(v.category, workflowCategoryLabels), mode: member(v.mode, workflowModeLabels),
     basisVersion: string(v.basisVersion), sourceCaseId: nullableUuid(v.sourceCaseId), status,
@@ -118,8 +121,12 @@ function handoff(input: unknown): WorkflowHandoff {
   };
 }
 
+function normalizeWorkflowCommand(command: WorkflowCommand): WorkflowCommand {
+  return command.op === "create" ? { ...command, task: normalizeDutyAssignment(command.task) } : command;
+}
+
 export function reserveStaffWorkflowRequest(scope: SharedDutyScope, command: WorkflowCommand) {
-  return reserveScopedDutyRequest(scope, "hwasun.staff-workflow-request.v1.", command);
+  return reserveScopedDutyRequest(scope, "hwasun.staff-workflow-request.v1.", normalizeWorkflowCommand(command));
 }
 
 export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDutyScope, active: () => boolean) {
@@ -138,6 +145,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     check();
     const { data, error } = response;
     if (error) {
+      if (Object.hasOwn(dutyAssignmentErrors, error.message)) throw new SharedDutyError("invalid", dutyAssignmentErrors[error.message]);
       if (error.code === "42501" || error.code === "28000" || error.code === "PGRST301") {
         throw new SharedDutyError("access", "현재 권한으로 이 업무 보관함을 이용할 수 없습니다.");
       }
@@ -196,7 +204,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
       return { id };
     },
     async command(command: WorkflowCommand, requestId: string) {
-      const result = await call("portal_staff_workflow_command_v1", { p_request_id: requestId, p_command: command });
+      const result = await call("portal_staff_workflow_command_v1", { p_request_id: requestId, p_command: normalizeWorkflowCommand(command) });
       const id = uuid(result.id);
       if (command.op !== "create" && id !== (command.op === "attach" ? command.dutyId : command.id)) return malformed();
       return { id, revision: integer(result.revision, 1, Number.MAX_SAFE_INTEGER) };

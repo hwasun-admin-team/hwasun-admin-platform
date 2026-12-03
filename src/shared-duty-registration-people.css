@@ -1,0 +1,43 @@
+.duty-registration-people {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+.duty-registration-primary { display: grid; gap: 5px; min-width: 0; font-size: .9rem; }
+.duty-registration-primary > span { font-weight: 620; }
+.duty-registration-sharing { min-width: 0; align-self: center; border: 1px solid var(--shared-duty-line); border-radius: 7px; }
+.duty-registration-sharing[open] { grid-column: 1 / -1; }
+.duty-registration-sharing > summary { min-height: 44px; padding: 10px; cursor: pointer; font-weight: 620; }
+.duty-registration-sharing small { display: block; color: var(--shared-duty-muted); font-size: .8rem; font-weight: 450; overflow-wrap: anywhere; }
+.duty-registration-sharing > summary small { margin-top: 4px; }
+.shared-duty-form .duty-registration-coworkers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 0 10px 8px; }
+.shared-duty-form .duty-registration-coworkers > legend { font-size: .87rem; padding: 6px 0; }
+.duty-registration-candidates { max-height: 12rem; overflow: auto; }
+.duty-registration-candidates p { margin: 4px 0; font-size: .85rem; }
+.shared-duty-form .duty-registration-sharing .duty-registration-candidates > label,
+.shared-duty-form .duty-registration-sharing .duty-registration-team {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-items: center;
+  justify-items: start;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.shared-duty-form .duty-registration-team { border-top: 1px solid var(--shared-duty-line); padding: 8px 10px; }
+.duty-registration-sharing input[type="checkbox"] { appearance: auto; flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--shared-duty-green); }
+.duty-registration-clear { justify-self: start; }
+.shared-duty-form .duty-registration-due { align-self: start; }
+.shared-duty-form .duty-registration-due input[type="date"] { height: 44px; }
+.shared-duty-form .duty-registration-repeat { min-width: 0; display: grid; align-content: start; gap: 6px; }
+.shared-duty-form .duty-registration-repeat .shared-calendar-repeat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  align-items: center;
+}
+@container shared-duties (max-width: 26rem) {
+  .shared-duty-form .duty-registration-repeat { grid-column: 1 / -1; }
+}

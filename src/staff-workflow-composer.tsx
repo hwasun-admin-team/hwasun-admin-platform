@@ -1,3 +1,4 @@
+import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   startFromWorkflowProcedure, stepsFromWorkflowCase, workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryForTitle,
@@ -173,7 +174,7 @@ export function StaffWorkflowComposer({
         {prior && <details className="sw-composer-prior">
           <summary>지난 회차 실제 기록</summary>
           <p>당시 적용 절차 · {workflowCaseProcedureLabel(prior)}</p>
-          <p>{prior.year}년 · {prior.title} · 담당 {prior.assigneeName}
+          <p>{prior.year}년 · {prior.title} · 담당 {dutyAssigneeLabel(prior)}
             {prior.dueOn && <> · 마감 <time dateTime={prior.dueOn}>{prior.dueOn}</time></>}</p>
           <p>{workflowStoragePath(prior.category, prior.title, prior.year, workflowCaseSection(prior)).join(" / ")}</p>
           <ol>{prior.steps.map(step => <li key={step.key}>{step.title} · {workflowStatusLabels[step.status]}</li>)}</ol>

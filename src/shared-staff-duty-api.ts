@@ -1,3 +1,4 @@
+import { dutyAssignmentErrors, normalizeDutyAssignment, parseDutyAssignment, type DutyAssignment } from "./shared-duty-assignees";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsDate, opsUUID } from "./operations-model";
 import type { DutyWorkType } from "./staff-duty-progress-types";
@@ -54,7 +55,7 @@ export function validSharedDutyColor(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 }
 
-export type SharedDuty = {
+export type SharedDuty = DutyAssignment & {
   id: string;
   title: string;
   assigneeId: string;
@@ -83,7 +84,7 @@ export type SharedDutyList = {
 };
 
 export type SharedDutyCommand =
-  | { op: "create"; title: string; assigneeId: string; dueOn: string | null;
+  | { op: "create"; title: string; assigneeId: string; coAssigneeIds?: string[]; dueOn: string | null;
       visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; boardSource?: SharedDutyBoardSource }
   | { op: "complete"; id: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
@@ -234,6 +235,7 @@ function parseTask(input: unknown): SharedDuty {
   }
   return {
     id: uuid(task.id), title: string(task.title), assigneeId: uuid(task.assigneeId), assigneeName: string(task.assigneeName),
+    ...parseDutyAssignment(task, malformed),
     assignedByName: string(task.assignedByName), assignedAt: timestamp(task.assignedAt),
     dueOn, visibility,
     completedByName: nullableString(task.completedByName), completedAt: task.completedAt === null ? null : timestamp(task.completedAt),
@@ -256,6 +258,7 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
     const { data, error } = await client.rpc(rpc, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
     requireActiveScope();
     if (error) {
+      if (Object.hasOwn(dutyAssignmentErrors, error.message)) throw new SharedDutyError("invalid", dutyAssignmentErrors[error.message]);
       if (error.message === "staff_duty_assignee_unavailable") {
         throw new SharedDutyError("invalid", "현재 기관에서 업무를 받을 수 있는 직원을 다시 선택해 주세요.");
       }
@@ -313,7 +316,7 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
         assignees: data.assignees.map(parseAssignee), tasks: data.tasks.map(parseTask) };
     },
     async command(command: SharedDutyCommand, requestId: string): Promise<{ id: string }> {
-      const data = await call("portal_staff_duty_command_v1", { p_request_id: requestId, p_command: command });
+      const data = await call("portal_staff_duty_command_v1", { p_request_id: requestId, p_command: command.op === "create" ? normalizeDutyAssignment(command) : command });
       const resultId = uuid(data.id);
       if (command.op !== "create" && command.id !== resultId) return malformed();
       if ("expectedRevision" in command) revision(data.revision);
