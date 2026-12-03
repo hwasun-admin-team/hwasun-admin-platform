@@ -43,6 +43,17 @@
 .smart-inventory .si-stock-detail dd, .smart-inventory .si-stock-detail p { margin: 0; font-size: .88rem; overflow-wrap: anywhere; }
 .smart-inventory .si-stock-detail button, .smart-inventory .si-stock-detail p { margin-top: 12px; }
 .smart-inventory .si-stock-detail p { white-space: pre-wrap; }
+.smart-inventory .si-stock-detail .si-stock-edit-value {
+  margin: 0; min-height: 32px; max-width: 100%; padding: 2px 4px; background: transparent;
+  border: 1px solid transparent; text-align: start; font: inherit; overflow-wrap: anywhere;
+  text-decoration: underline dotted; text-underline-offset: .2em; white-space: pre-wrap;
+}
+.smart-inventory .si-stock-detail .si-stock-edit-value:hover {
+  border-color: var(--si-line); background: #fff;
+}
+.smart-inventory .si-stock-detail dd > :is(input, select, textarea) { min-width: 0; width: 100%; }
+.smart-inventory .si-stock-inline-category { min-width: 0; padding: 0; margin: 0; border: 0; }
+
 .smart-inventory .si-stock-browser .si-empty button { display: block; margin: 12px auto 0; }
 @media(max-width:720px) {
   .smart-inventory .si-stock-filters { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px; }
