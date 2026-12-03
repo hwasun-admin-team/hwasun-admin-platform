@@ -63,6 +63,42 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   expect(await readFile((await download.path())!)).toEqual(stageOriginal.buffer);
 });
 
+test("holding a stage number and scrolling the drawer moves the stage under the pointer", async ({ page }) => {
+  await page.setViewportSize({ width: 1109, height: 901 });
+  const work = seedCase(false);
+  work.dueOn = seoulToday();
+  const next = { ...seedStep, key: "receive", title: "수령 확인" };
+  work.steps = [seedStep, next];
+  const { cases, commands } = await scenario(page, "staff", [work]);
+  const drawer = await openCalendarRecord(page, activeTitle);
+  const first = drawer.getByRole("button", { name: "1단계 순서 변경 · " + seedStep.title });
+  const second = drawer.getByRole("button", { name: "2단계 순서 변경 · " + next.title });
+
+  await first.click();
+  const destination = drawer.getByRole("combobox", { name: "이동할 단계 번호" });
+  await expect(destination).toBeVisible();
+  await destination.press("Escape");
+  await expect(destination).toBeHidden();
+
+  const pointer = await first.evaluate(button => {
+    button.scrollIntoView({ block: "center" });
+    const bounds = button.getBoundingClientRect();
+    return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+  });
+  await page.mouse.move(pointer.x, pointer.y);
+  await page.mouse.down();
+  // Scroll without moving the pointer or starting a native HTML drag.
+  await second.evaluate((button, y) => {
+    const bounds = button.getBoundingClientRect();
+    button.closest("dialog")!.scrollTop += bounds.top + bounds.height / 2 - y;
+  }, pointer.y);
+  expect(await second.evaluate((button, point) => button.contains(document.elementFromPoint(point.x, point.y)), pointer)).toBe(true);
+  await page.mouse.up();
+
+  await expect.poll(() => cases.get(activeId)!.steps.map(step => step.key)).toEqual([next.key, seedStep.key]);
+  expect(commands.filter(command => command.op === "editTimeline" && command.action === "move")).toHaveLength(1);
+});
+
 test("a colleague follows their account notification to one private stage, replies and the sender closes the request", async ({ page, browser }) => {
   test.setTimeout(90000);
   await openStaffWorkflowDatabase();
