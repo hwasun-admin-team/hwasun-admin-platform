@@ -1,4 +1,5 @@
 import { parseDutyAssignment } from "./shared-duty-assignees";
+import { createWorkflowWhiteboardApi, parseRelatedBand, parseWhiteboardState } from "./staff-workflow-whiteboard-api";
 import type { SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { array, bool, date, integer, malformed, member, record, string, timestamp, uuid } from "./staff-workflow-response";
@@ -35,6 +36,7 @@ function mapCase(input: unknown): WorkflowMapCase {
     ...parseDutyAssignment(c, malformed),
     id: uuid(c.id), title: string(c.title), section: string(c.section), assigneeId: uuid(c.assigneeId), assigneeName: string(c.assigneeName),
     startOn: date(c.startOn), dueOn: date(c.dueOn), status: c.status, revision: revision(c.revision), completedAt: nullableTimestamp(c.completedAt),
+    ...(c.dutyRevision === undefined ? {} : { dutyRevision: revision(c.dutyRevision) }),
     archiveClass: archiveClass(c.archiveClass), expenditure: c.expenditure === null ? null : bool(c.expenditure),
     purchaseLinked: bool(c.purchaseLinked), recurring: bool(c.recurring), repeat: repeat(c.repeat), canEdit: bool(c.canEdit),
     materialCount: count(c.materialCount), rollupMaterialCount: count(c.rollupMaterialCount),
@@ -57,9 +59,12 @@ type Call = (rpc: string, args?: Record<string, unknown>) => Promise<Record<stri
 
 export function createStaffWorkflowMapApi(scope: SharedDutyScope, call: Call) {
   return {
+    ...createWorkflowWhiteboardApi(scope, call),
     async read(): Promise<WorkflowMapSnapshot> {
       const data = await call("portal_staff_workflow_map_v1");
-      return { cases: array(data.cases).map(mapCase), links: array(data.links).map(mapLink) };
+      return { cases: array(data.cases).map(mapCase), links: array(data.links).map(mapLink),
+        ...(data.whiteboards === undefined ? {} : { whiteboards: array(data.whiteboards).map(parseWhiteboardState) }),
+        ...(data.relatedBands === undefined ? {} : { relatedBands: array(data.relatedBands).map(parseRelatedBand) }) };
     },
     async evidence(caseId: string, offset = 0): Promise<WorkflowMapEvidencePage> {
       const data = await call("portal_staff_workflow_map_evidence_v1", { p_case_id: uuid(caseId), p_offset: count(offset) });

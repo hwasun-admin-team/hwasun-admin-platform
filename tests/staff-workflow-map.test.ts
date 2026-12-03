@@ -104,3 +104,15 @@ it("reads current visibility and sends both revisions when relocating a stored r
   active = false;
   await expect(oldScope).rejects.toMatchObject({ code: "access" });
 });
+
+it("renders an explicit neutral relation between visible bands without expanding hierarchy or rolling up evidence", () => {
+  const relatedBand = { id: "receipt-link", sourceCaseId: "source", targetCaseId: "goal", fileIds: [], revision: 1, canEdit: true };
+  const snapshot = { cases: [work("source"), work("goal")], links: [], relatedBands: [relatedBand] };
+  const graph = projectWorkflowMap(snapshot, [], span);
+  expect(graph.edges.find(edge => edge.kind === "related")).toEqual({
+    id: "related:receipt-link", parentId: "duty:source", childId: "duty:goal", kind: "related", relatedBand,
+  });
+  const scoped = projectWorkflowMap(snapshot, [], { ...span, rootDutyIds: new Set(["source"]) });
+  expect(scoped.nodes.some(node => node.dutyId === "goal")).toBe(false);
+  expect(scoped.edges.some(edge => edge.kind === "related")).toBe(false);
+});

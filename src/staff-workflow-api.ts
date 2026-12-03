@@ -1,4 +1,5 @@
 import { dutyAssignmentErrors, normalizeDutyAssignment, parseDutyAssignment } from "./shared-duty-assignees";
+import { parseRegistrationSource } from "./staff-workflow-whiteboard";
 import { createStaffWorkflowMapApi } from "./staff-workflow-map-api";
 import { workflowArchiveClassLabels } from "./staff-workflow-map";
 import { array, bool, date, integer, malformed, member, nullableUuid, record, string, timestamp, uuid } from "./staff-workflow-response";
@@ -55,6 +56,7 @@ function summary(input: unknown): WorkflowCaseSummary {
   return {
     id: uuid(v.id), dutyId: uuid(v.dutyId), title: string(v.title), assigneeId: uuid(v.assigneeId),
     ...parseDutyAssignment(v, malformed),
+    ...(v.registrationSource == null ? {} : { registrationSource: parseRegistrationSource(v.registrationSource, malformed) }),
     assigneeName: string(v.assigneeName), dueOn: date(v.dueOn), year: integer(v.year, 1900, 2200),
     category: member(v.category, workflowCategoryLabels), mode: member(v.mode, workflowModeLabels),
     basisVersion: string(v.basisVersion), sourceCaseId: nullableUuid(v.sourceCaseId), status,

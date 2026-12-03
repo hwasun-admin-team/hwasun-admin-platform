@@ -1,4 +1,5 @@
 import type { DutyAssignment } from "./shared-duty-assignees";
+import type { WorkflowRegistrationSource } from "./staff-workflow-whiteboard";
 import { purchasePhaseForStep } from "./staff-workflow-purchase-stages";
 import type { WorkflowArchiveClass } from "./staff-workflow-map";
 import type { SharedDutyCommand } from "./shared-staff-duty-api";
@@ -78,6 +79,7 @@ export const workflowProcedures: Record<WorkflowCategory, WorkflowProcedure> = {
 };
 
 export type WorkflowCaseSummary = DutyAssignment & {
+  registrationSource?: WorkflowRegistrationSource;
   id: string; dutyId: string; title: string; assigneeId: string; assigneeName: string; dueOn: string | null;
   category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string; sourceCaseId: string | null;
   status: "open" | "closed"; revision: number;

@@ -11,7 +11,7 @@ export type StaffWorkflowFileKind = "material" | "final";
 export type StaffWorkflowFile = {
   id: string; caseId: string; kind: StaffWorkflowFileKind; stepKey: string | null; dotKey?: string | null;
   name: string; mime: string; size: number; sha256: string; uploadedAt: string; uploaderName: string;
-  originalCaseId?: string; originalFileId?: string; originalCaseTitle?: string; canShareOriginal?: boolean;
+  originalCaseId?: string; originalFileId?: string; originalCaseTitle?: string; canShareOriginal?: boolean; relatedBandId?: string;
 };
 export const workflowMaterialPageSize = 30;
 export type WorkflowMaterialQuery = { query?: string; section?: string; dotTitle?: string; dotKey?: string; offset?: number };
@@ -40,8 +40,10 @@ export function parseStaffWorkflowFile(input: unknown, caseId: string): StaffWor
       typeof r.mime !== "string" || typeof r.size !== "number" || !Number.isInteger(r.size) || r.size < 1 || r.size > staffWorkflowFileMaxBytes ||
       typeof r.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(r.sha256) ||
       typeof r.uploaderName !== "string" || !r.uploaderName || typeof r.uploadedAt !== "string" || !Number.isFinite(Date.parse(r.uploadedAt))) throw retry();
-  if (r.originalFileId !== undefined || r.originalCaseId !== undefined || r.originalCaseTitle !== undefined) {
-    if (!opsUUID(r.originalFileId) || !opsUUID(r.originalCaseId) || r.id === r.originalFileId || !r.dotKey ||
+  if (r.relatedBandId !== undefined && (!opsUUID(r.relatedBandId) || r.kind !== "material" || r.stepKey !== null ||
+      r.dotKey != null || r.canShareOriginal !== false)) throw retry();
+  if (r.originalFileId !== undefined || r.originalCaseId !== undefined || r.originalCaseTitle !== undefined || r.relatedBandId !== undefined) {
+    if (!opsUUID(r.originalFileId) || !opsUUID(r.originalCaseId) || r.id === r.originalFileId || !(r.dotKey || r.relatedBandId) ||
         (r.originalCaseTitle !== undefined && typeof r.originalCaseTitle !== "string") ||
         (r.canShareOriginal !== undefined && typeof r.canShareOriginal !== "boolean")) throw retry();
   }

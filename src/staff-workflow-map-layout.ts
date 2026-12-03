@@ -1,3 +1,5 @@
+import { routeBoard, mapNodeWidth, mapNodeHeight, type MapPosition } from "./staff-workflow-map-routing";
+export { mapNodeWidth, mapNodeHeight, type MapPosition, type MapLine } from "./staff-workflow-map-routing";
 import type { WorkflowMapEdge, WorkflowMapGraph, WorkflowMapNode } from "./staff-workflow-map";
 
 export type WorkMapGroup = WorkflowMapGraph & { id: string; hasExpense: boolean; recorded: boolean };
@@ -36,7 +38,7 @@ export function workMapGroups(graph: WorkflowMapGraph) {
     const group = byNode.get(edge.parentId);
     if (group && group === byNode.get(edge.childId)) {
       group.edges.push(edge);
-      if (edge.kind === "recorded") group.recorded = true;
+      if (edge.kind === "recorded" || edge.kind === "related") group.recorded = true;
     }
   }
   return groups.sort((a, b) => Number(b.hasExpense) - Number(a.hasExpense) || Number(b.recorded) - Number(a.recorded));
@@ -53,17 +55,13 @@ export function matchesMapGroup(group: WorkMapGroup, filter: MapFilter) {
   return true;
 }
 
-export const mapNodeWidth = 162;
-export const mapNodeHeight = 82;
 const horizontalGap = 22;
 const verticalGap = 30;
 const padding = 16;
 
-export type MapPosition = { node: WorkflowMapNode; left: number; top: number; row: number; column: number };
-export type MapLine = { edge: WorkflowMapEdge; path: string; parent: WorkflowMapNode; child: WorkflowMapNode };
-type DateFold = { key: string; title: string; targets: string; stored: boolean; total: number; shown: number };
+export type DateFold = { key: string; title: string; targets: string; stored: boolean; total: number; shown: number };
 export function layoutWorkMap(group: WorkMapGroup, day: string, occurrenceLimit: number, query: string, selectedId?: string,
-  limits: Readonly<Record<string, number>> = {}) {
+  limits: Readonly<Record<string, number>> = {}, rootId?: string, withLines = true) {
   const targetsByDate = new Map<string, string[]>();
   const parents = new Set<string>();
   const allNodes = new Map(group.nodes.map(node => [node.id, node]));
@@ -109,7 +107,8 @@ export function layoutWorkMap(group: WorkMapGroup, day: string, occurrenceLimit:
   const pendingParents = new Map(visible.map(node => [node.id, 0]));
   for (const edge of edges) {
     const child = nodes.get(edge.childId);
-    if (!child || child.kind === "expense" || edge.parentId === child.id) continue;
+    if (edge.kind === "related") continue;
+    if (!child || (rootId ? child.id === rootId : child.kind === "expense") || edge.parentId === child.id) continue;
     const targets = outgoing.get(edge.parentId);
     if (targets) targets.push(child.id); else outgoing.set(edge.parentId, [child.id]);
     const parents = incoming.get(child.id);
@@ -118,7 +117,9 @@ export function layoutWorkMap(group: WorkMapGroup, day: string, occurrenceLimit:
   }
   const queue = visible.filter(node => !pendingParents.get(node.id)).map(node => node.id);
   const rowById = new Map<string, number>();
-  if (group.hasExpense) for (const id of queue) if (nodes.get(id)?.kind !== "expense") rowById.set(id, 1);
+  for (const id of queue) {
+    if (rootId ? id !== rootId : group.hasExpense && nodes.get(id)?.kind !== "expense") rowById.set(id, 1);
+  }
   let start = 0;
   const visited = new Set<string>();
   // Normally a DAG; older records can still contain a cycle. Keep those links visible.
@@ -145,7 +146,7 @@ export function layoutWorkMap(group: WorkMapGroup, day: string, occurrenceLimit:
   const rows: WorkflowMapNode[][] = [];
   for (const node of visible) (rows[rowById.get(node.id) ?? 0] ??= []).push(node);
   const slots = new Map<string, number>();
-  const width = Math.max(1, ...rows.map(row => row.length)) * (mapNodeWidth + horizontalGap) - horizontalGap + 2 * padding;
+  const width = Math.max(1, ...rows.map(row => row?.length ?? 0)) * (mapNodeWidth + horizontalGap) - horizontalGap + 2 * padding;
   const positions: MapPosition[] = [];
   rows.forEach((row, depth) => {
     const parentPosition = (node: WorkflowMapNode) => {
@@ -162,19 +163,7 @@ export function layoutWorkMap(group: WorkMapGroup, day: string, occurrenceLimit:
       positions.push({ node, left, top: padding + depth * (mapNodeHeight + verticalGap), row: depth, column });
     });
   });
-  const points = new Map(positions.map(point => [point.node.id, point]));
-  const lines: MapLine[] = edges.flatMap(edge => {
-    const parent = points.get(edge.parentId), child = points.get(edge.childId);
-    if (!parent || !child) return [];
-    const x1 = parent.left + mapNodeWidth / 2, x2 = child.left + mapNodeWidth / 2;
-    const y1 = parent.top + mapNodeHeight, y2 = child.top;
-    const middle = (y2 - y1) / 2;
-    // Links that return to an existing expense root run around the side of that card.
-    const path = y2 < y1
-      ? `M ${x1} ${y1} C ${x1 + mapNodeWidth} ${y1 + 28}, ${x2 + mapNodeWidth} ${y2 - 15}, ${x2 + mapNodeWidth / 2} ${y2 + 22}`
-      : `M ${x1} ${y1} C ${x1} ${y1 + middle}, ${x2} ${y2 - middle}, ${x2} ${y2}`;
-    return [{ edge, path, parent: parent.node, child: child.node }];
-  });
-  return { positions, lines, width, height: rows.length * (mapNodeHeight + verticalGap) - verticalGap + 2 * padding,
+  const lines = withLines ? routeBoard(positions, edges) : [];
+  return { positions, edges, lines, width, height: rows.length * (mapNodeHeight + verticalGap) - verticalGap + 2 * padding,
     hiddenCount: hidden.size, folds };
 }

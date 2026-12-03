@@ -142,3 +142,17 @@
 .work-map-folds li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; font-size: .84rem; }
 .work-map-folds li small { color: var(--map-muted); }
 .work-map .work-map-folds button { min-height: 36px; padding: 4px 8px; }
+
+.work-map-board-bar, .work-map-board-title, .work-map-board-tools, .work-map-board-name {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+}
+.work-map-board-bar { justify-content: space-between; border-top: 1px solid var(--map-border); padding-top: 12px; }
+.work-map-board-title h3 { margin: 0; color: var(--map-ink); }
+.work-map-board-title label { display: inline-flex; align-items: center; gap: 7px; }
+.work-map-board-title select { max-width: min(100%, 15rem); }
+.work-map-board-tools button[aria-pressed="true"] { background: var(--map-accent); color: white; }
+.work-map-board-name { align-items: end; padding: 10px 12px; border: 1px solid var(--map-border); border-radius: 8px; }
+.work-map-board-name label { display: grid; gap: 4px; min-width: 0; flex: 1 1 180px; }
+.work-map-board-name input { min-width: 0; width: 100%; }
+.work-map-message { margin: 0; color: var(--map-ink); }
+.work-map-legend span[data-line="related"]::before { border-color: #866296; border-top-style: dashed; }
