@@ -18,10 +18,10 @@ const call = <T,>(fn: string, ...args: unknown[]) => asActor<T>(ids.staff,
   [ids.project, ids.staff, ...args]);
 const changeCase = (action: object) => call<{ id: string; revision: number }>("portal_staff_workflow_command_v1", randomUUID(), action);
 
-async function createCase(title: string, recurring = false) {
+async function createCase(title: string, recurring = false, visibility: "private" | "team" = "private") {
   const standard = workflowProcedures.general;
   return (await changeCase({ op: "create", mode: "new", category: "general", year, basisVersion: standard.version, sourceCaseId: null,
-    task: { op: "create", title, assigneeId: ids.staff, dueOn: day, visibility: "private",
+    task: { op: "create", title, assigneeId: ids.staff, dueOn: day, visibility,
       structure: { section: "예산·회계", workType: "primary", checklist: [] },
       calendar: { startOn: day, importance: recurring ? "low" : "high", recurring, ...(recurring ? { repeat: "daily" } : {}), color: null } },
     steps: standard.steps.map(s => s.key === step && recurring ? { ...s, subtasks: [
@@ -209,6 +209,9 @@ test("a mobile worker classifies a completed DOT for evidence, returns through t
   const other = await browser.newContext({ viewport: mobile });
   const data = await seedMap();
   try {
+    const shared = await createCase("팀 공유 처리 기록", false, "team");
+    await db.query("update portal_private.staff_workflow_cases set status='closed',outcome='정리 완료' where id=$1", [shared]);
+    await call("portal_staff_workflow_map_classify_v1", shared, 1, "general");
     const service = workflowSqlService();
     const map = await connect(page, "staff", service);
     await map.getByLabel("업무 범위").selectOption({ label: "지출 최종업무" });
@@ -231,15 +234,22 @@ test("a mobile worker classifies a completed DOT for evidence, returns through t
 
     await page.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
     await archive.getByRole("button", { name: "완료 이력", exact: true }).click();
-    await archive.getByLabel("보관 구분", { exact: true }).selectOption({ label: "일반 완료" });
+    await archive.getByRole("combobox", { name: "보관 구분", exact: true }).selectOption({ label: "일반 완료" });
     await expect(archive.locator(".workflow-case-list li").filter({ hasText: names.daily })).toHaveCount(0);
-    await archive.getByLabel("보관 구분", { exact: true }).selectOption({ label: "증빙으로 보관" });
+    await archive.getByRole("combobox", { name: "보관 구분", exact: true }).selectOption({ label: "증빙으로 보관" });
     await expect(archive.locator(".workflow-case-list")).toContainText(names.daily);
 
     const secondPage = await other.newPage();
     const secondMap = await connect(secondPage, "applicant", service);
     await secondMap.getByLabel("지도 검색").fill(names.expense);
     for (const title of Object.values(names)) await expect(secondMap).not.toContainText(title);
+    await secondMap.getByLabel("지도 검색").fill("");
+    await expect(node(secondMap, data.expense)).toHaveCount(0);
+    await node(secondMap, shared).click();
+    await focusPanel(secondMap).getByRole("button", { name: "보관함에서 열기" }).click();
+    const sharedArchive = secondPage.getByRole("region", { name: "공유 업무 보관함", exact: true });
+    await expect(sharedArchive).toContainText("증빙 보관 구분 · 일반 완료");
+    await expect(sharedArchive.getByRole("combobox", { name: "증빙 보관 구분" })).toHaveCount(0);
   } finally {
     await other.close();
     await db.close();

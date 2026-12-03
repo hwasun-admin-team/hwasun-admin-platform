@@ -172,7 +172,7 @@
 }
 
 .workflow-case, .workflow-standards { display: grid; gap: 10px; min-width: 0; }
-.workflow-case { container: workflow-detail / inline-size; }
+.workflow-case { contain: inline-size; }
 .workflow-detail-grid, .workflow-detail-reference { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .workflow-standard, .workflow-history, .workflow-panel, .workflow-comparison-card {
   border: 1px solid var(--workflow-line);
@@ -479,7 +479,7 @@ button.workflow-stage-marker:not(:disabled):active { cursor: grabbing; }
   }
 }
 
-@container workflow-detail (min-width: 590px) {
+:where([data-workflow-detail-size~="wide"]) {
   .workflow-detail-grid {
     grid-template-columns: minmax(0, 1.28fr) minmax(15rem, 1fr);
     gap: 12px;

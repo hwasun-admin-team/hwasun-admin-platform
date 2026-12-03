@@ -414,6 +414,22 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const noteId = useId();
   const uploaderId = useId();
 
+  useLayoutEffect(() => {
+    const element = detailRoot.current;
+    if (!element) return;
+    // The same detail can occupy a full page or a narrow calendar drawer.
+    // Observe its available width once per resize, outside nested timeline layout.
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) return;
+      const rem = Number.parseFloat(getComputedStyle(element.ownerDocument.documentElement).fontSize);
+      const size = [width >= 590 && "wide", width <= 24 * rem && "compact"].filter(Boolean).join(" ");
+      if (element.dataset.workflowDetailSize !== size) element.dataset.workflowDetailSize = size;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
     heading.current?.focus();
