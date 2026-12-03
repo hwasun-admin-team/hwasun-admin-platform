@@ -1,3 +1,4 @@
+import { saveWorkflowFile } from "./staff-workflow-save-file";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { dutyCalendarInterval, dutyCalendarOccurrences, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
@@ -116,7 +117,7 @@ function StageSelect({ label, stages, value, onChange }: {
   </select></label>;
 }
 function FileChoices({ files, selected, onChange, label, origins }: {
-  files: readonly StaffWorkflowFile[]; selected: readonly string[]; onChange: (ids: string[]) => void; label: string;
+  files: readonly Pick<StaffWorkflowFile, "id" | "name">[]; selected: readonly string[]; onChange: (ids: string[]) => void; label: string;
   origins?: ReadonlyMap<string, string>;
 }) {
   if (!files.length) return <p className="workflow-subtle">선택할 자료가 없습니다.</p>;
@@ -136,7 +137,7 @@ function SourceFiles({ fileApi, caseId, selected, onChange }: { fileApi: FileApi
   const load = useCallback(() => fileApi.list(caseId), [fileApi, caseId]);
   const result = useRead(load, retry);
   if (!result?.value) return <ReadState error={result?.error} retry={() => setRetry(v => v + 1)} />;
-  return <FileChoices files={result.value.filter(file => file.kind === "material")} selected={selected} onChange={onChange} label="이 DOT에 연결할 원본 자료" />;
+  return <FileChoices files={result.value.filter(file => file.kind === "material" && !file.originalFileId)} selected={selected} onChange={onChange} label="이 DOT에 연결할 원본 자료" />;
 }
 function sourceDots(tasks: readonly SharedDuty[], targetDutyId: string, date: string): Dot[] {
   const dots: Dot[] = [];
@@ -187,16 +188,6 @@ function DownloadList({ files, download, disabled, label }: {
       aria-label={file.name + " 다운로드"} onClick={() => download(file)}>다운로드</button></li>)}</ul>
   </details>;
 }
-function saveFile(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 function LinkedDots({ links, fileApi, actions, editable, reverse = false, onOpenCase }: {
   links: readonly WorkflowFlowLink[]; fileApi: FileApi; actions: Actions; editable: boolean; reverse?: boolean; onOpenCase?: (id: string) => void;
@@ -210,7 +201,7 @@ function LinkedDots({ links, fileApi, actions, editable, reverse = false, onOpen
       <p>{link.stepTitle} · {dateText(link.occurrenceOn)}{link.assigneeName && " · 담당 " + link.assigneeName}</p>
       {link.completedAt && <small>완료 기록 · {link.completedByName && link.completedByName + " · "}<time dateTime={link.completedAt}>{time.format(new Date(link.completedAt))}</time></small>}
       <DownloadList label="원본 자료" files={link.files} disabled={actions.busy} download={file => {
-        void actions.perform(async () => saveFile(await fileApi.download(file.caseId, file), file.name));
+        void actions.perform(async () => saveWorkflowFile(await fileApi.download(file.caseId, file), file.name));
       }} />
       {reverse && onOpenCase && <button type="button" disabled={actions.busy} onClick={() => onOpenCase(link.caseId)}>최종업무 열기</button>}
       {editable && !reverse && <div className="workflow-flow-tools">
@@ -286,7 +277,7 @@ function HandoffHistory({ items, actorId, fileApi, actions, inbox = false, cases
       {item.fileScope === "case" && <p>{item.replacesId ? "보완 제출한 증빙 파일철" : "증빙 파일철"} · 자료 {item.files.length}건</p>}
       {item.note && <p className="workflow-flow-note">{item.note}</p>}
       <DownloadList label="인계 자료" files={item.files} disabled={actions.busy} download={file => {
-        void actions.perform(async () => saveFile(await fileApi.downloadHandoff(item.id, file, inbox ? undefined : item.caseId), file.name));
+        void actions.perform(async () => saveWorkflowFile(await fileApi.downloadHandoff(item.id, file, inbox ? undefined : item.caseId), file.name));
       }} />
       {item.fileScope === "case" && item.files.length > 0 && <WorkflowEvidenceBundleDownload title={item.caseTitle}
         files={item.files} loadFile={file => fileApi.downloadHandoff(item.id, file, inbox ? undefined : item.caseId)} />}
@@ -323,13 +314,16 @@ function SendHandoff({ caseId, steps, flow, actorId, fileApi, actions, close, bu
   const [retry, setRetry] = useState(0);
   const load = useCallback(() => fileApi.list(caseId), [fileApi, caseId]);
   const stored = useRead(load, retry);
-  const files = new Map<string, StaffWorkflowFile>();
+  const files = new Map<string, Pick<StaffWorkflowFile, "id" | "name">>();
   const titles = new Map(steps.map(stage => [stage.key, stage.title]));
   const origins = new Map<string, string>();
   for (const file of stored?.value ?? []) {
     if (file.kind !== "material" || !bundle && file.stepKey !== step) continue;
-    files.set(file.id, file);
-    origins.set(file.id, file.stepKey ? titles.get(file.stepKey) ?? "단계 자료" : "회차 자료");
+    if (file.originalFileId && !file.canShareOriginal) continue;
+    const id = file.originalFileId ?? file.id;
+    files.set(id, { id, name: file.name });
+    const stageTitle = file.stepKey ? titles.get(file.stepKey) ?? "단계 자료" : "회차 자료";
+    origins.set(id, file.originalCaseTitle ? stageTitle + " · 원본 업무 " + file.originalCaseTitle : stageTitle);
   }
   for (const link of flow.links) {
     if ((bundle || link.stepKey === step) && link.canShareFiles) for (const file of link.files) {

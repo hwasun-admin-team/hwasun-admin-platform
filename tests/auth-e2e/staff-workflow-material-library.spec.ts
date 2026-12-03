@@ -1,0 +1,173 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import { unzipSync } from "fflate";
+import { seoulToday } from "../../src/directory-presentation";
+import { workflowProcedures, type WorkflowDetails } from "../../src/staff-workflow-model";
+import { accessFixtureIds as ids } from "../account-access-route-fixture";
+import { asActor, db, openStaffWorkflowDatabase } from "../staff-workflow-db-fixture";
+import { openCalendarRecord, scenario } from "./staff-workflow-fixture";
+
+const proof = { name: "교육비 집행 증빙.txt", mimeType: "text/plain", buffer: Buffer.from("합성 집행 원본 42") };
+const dotTitle = "증빙 서류 대조";
+const section = "예산·회계";
+
+async function createBand(title: string, dotKey: string, completedDot: boolean) {
+  const standard = workflowProcedures.general;
+  const first = standard.steps[0];
+  const dot = { key: dotKey, title: dotTitle, done: false, important: false, evidenceHint: "지출 증빙" };
+  const command = (action: object) => asActor<{ id: string; revision: number }>(ids.staff,
+    "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
+    [ids.project, ids.staff, randomUUID(), action]);
+  const receipt = await command({
+    op: "create", task: { op: "create", title, assigneeId: ids.staff, visibility: "private", dueOn: seoulToday(),
+      structure: { section, workType: "primary", checklist: [] } },
+    mode: "new", category: "general", basisVersion: standard.version, year: Number(seoulToday().slice(0, 4)), sourceCaseId: null,
+    steps: standard.steps.map(step => step.key === first.key ? { ...step, subtasks: [dot] } : step),
+  });
+  if (completedDot) await command({ op: "editTimeline", action: "update", id: receipt.id,
+    expectedRevision: receipt.revision, stepKey: first.key, title: first.title, estimatedMinutes: null, subtasks: [{ ...dot, done: true }] });
+  return (await asActor<WorkflowDetails>(ids.staff, "select public.portal_staff_workflow_get_v1($1,$2,$3) result",
+    [ids.project, ids.staff, receipt.id])).case;
+}
+
+// The RPCs and Storage policies run on the real migrations in isolated Postgres.
+// Only the HTTP transport and the bytes of the private object store are local.
+function evidenceService() {
+  const objects = new Map<string, Buffer>();
+  let queue: Promise<unknown> = Promise.resolve();
+  function run<T>(actor: string, sql: string, args: unknown[]) {
+    const result = queue.then(() => asActor<T>(actor, sql, args));
+    queue = result.catch(() => undefined);
+    return result;
+  }
+  const rpcNames = ["portal_staff_workflow_material_library_v1", "portal_staff_workflow_link_material_v1", "portal_staff_workflow_unlink_material_v1",
+    "portal_staff_workflow_file_list_v1", "portal_staff_workflow_dot_file_prepare_v1", "portal_staff_workflow_file_commit_v1"];
+  async function attach(page: Page, actor: string) {
+    for (const rpc of rpcNames) await page.route("**/rest/v1/rpc/" + rpc, async route => {
+      const params = route.request().postDataJSON();
+      expect(params).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: actor });
+      const keys = Object.keys(params);
+      expect(keys.every(key => /^p_[a-z0-9_]+$/.test(key))).toBe(true);
+      const named = keys.map((key, i) => key + " => $" + (i + 1));
+      const json = await run(actor, "select public." + rpc + "(" + named.join(",") + ") result", keys.map(key => params[key]));
+      await route.fulfill({ json });
+    });
+    await page.route("**/storage/v1/object/**", async route => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname.split("/hwasun-staff-workflow/")[1];
+      if (!path) return route.fallback();
+      if (req.method() === "GET") {
+        const allowed = await run<boolean>(actor, "select exists(select from storage.objects where bucket_id='hwasun-staff-workflow' and name=$1) result", [path]);
+        if (!allowed) return route.fulfill({ status: 403, json: { message: "private original" } });
+        return route.fulfill({ body: objects.get(path)!, contentType: proof.mimeType });
+      }
+      expect(req.method()).toBe("POST");
+      const form = await new Response(Uint8Array.from(req.postDataBuffer()!), { headers: { "Content-Type": req.headers()["content-type"] } }).formData();
+      const field = form.get("");
+      if (!field || typeof field === "string") throw new Error("Missing uploaded original");
+      const bytes = Buffer.from(await field.arrayBuffer());
+      await run(actor, "insert into storage.objects(bucket_id,name,owner_id,metadata) values('hwasun-staff-workflow',$1,$2,$3) returning name result",
+        [path, actor, { size: bytes.length, mimetype: field.type }]);
+      objects.set(path, bytes);
+      await route.fulfill({ json: { Id: path.split("/").pop(), Key: path } });
+    });
+  }
+  return { attach, objects };
+}
+
+async function openLibrary(page: Page) {
+  await page.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
+  await page.getByRole("button", { name: "분류별 제출 자료", exact: true }).click();
+  return page.getByRole("region", { name: "분류별 제출 자료", exact: true });
+}
+
+test("a completed DOT can submit an original, another band can recall it, and private originals stay scoped in the category library", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1109, height: 901 });
+  await openStaffWorkflowDatabase();
+  const teammate = await browser.newContext();
+  try {
+    for (const migration of ["20261202074312_staff_workflow_stage_help",
+      "20261202074735_staff_workflow_document_formats", "20261203031500_staff_workflow_material_library"])
+      await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
+    await db.query("insert into public.portal_projects values ($1)", [ids.project]);
+    await db.query("insert into auth.users values ($1),($2)", [ids.staff, ids.applicant]);
+    await db.query("insert into public.portal_access_accounts values ($1,$2,'교육 담당','staff','active',false),($1,$3,'동료','staff','active',false)",
+      [ids.project, ids.staff, ids.applicant]);
+    const source = await createBand("지난 회차 지출", "prior-proof", true);
+    const target = await createBand("다음 회차 지출", "next-proof", false);
+    const service = evidenceService();
+    await scenario(page, "staff", [source, target]);
+    await service.attach(page, ids.staff);
+    let drawer = await openCalendarRecord(page, source.title);
+    const completedDot = drawer.locator('[data-workflow-subtask="prior-proof"]');
+    await expect(completedDot.getByRole("button", { name: "점 업무 완료 취소 · " + dotTitle, exact: true })).toBeVisible();
+    await completedDot.locator("summary").filter({ hasText: "제출 자료" }).click();
+    await completedDot.locator("input[type=file]").setInputFiles(proof);
+    await completedDot.getByRole("button", { name: "점 업무 자료 저장", exact: true }).click();
+    await expect(completedDot.getByRole("button", { name: proof.name + " 다운로드" })).toBeVisible();
+    await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+
+    drawer = await openCalendarRecord(page, target.title);
+    const nextDot = drawer.locator('[data-workflow-subtask="next-proof"]');
+    await nextDot.locator("summary").filter({ hasText: "제출 자료" }).click();
+    await nextDot.getByText("이전 자료 불러오기", { exact: true }).click();
+    const picker = nextDot.getByRole("region", { name: "지난 제출 자료 찾기" });
+    await expect(picker).toContainText(source.title);
+    await picker.getByRole("button", { name: proof.name + " 연결", exact: true }).click();
+    await expect(nextDot.getByRole("button", { name: proof.name + " 다운로드", exact: true })).toBeVisible();
+    expect(service.objects.size).toBe(1);
+
+    await page.reload();
+    drawer = await openCalendarRecord(page, target.title);
+    const evidence = drawer.locator(".workflow-final-evidence");
+    await evidence.locator("summary").click();
+    await expect(evidence).toContainText("원본 1건 · DOT 미첨부 0건");
+    await expect(evidence).toContainText(proof.name);
+    const [download] = await Promise.all([page.waitForEvent("download"),
+      evidence.getByRole("button", { name: "증빙 파일철 ZIP 받기" }).click()]);
+    const zip = unzipSync(await readFile((await download.path())!));
+    const names = Object.keys(zip).filter(key => key.endsWith(proof.name));
+    expect(names).toHaveLength(1);
+    expect(Buffer.from(zip[names[0]])).toEqual(proof.buffer);
+    await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+
+    const library = await openLibrary(page);
+    await library.getByLabel("업무 분류").selectOption({ label: section });
+    await library.getByLabel("자료 검색").fill(dotTitle);
+    await expect(library).toContainText(proof.name);
+    await expect(library).toContainText(source.title);
+    const [original] = await Promise.all([page.waitForEvent("download"),
+      library.getByRole("button", { name: proof.name + " 원본 받기", exact: true }).click()]);
+    expect(await readFile((await original.path())!)).toEqual(proof.buffer);
+
+    await page.goto("/?view=common-staff-duties");
+    drawer = await openCalendarRecord(page, target.title);
+    const linkedDot = drawer.locator('[data-workflow-subtask="next-proof"]');
+    await linkedDot.locator("summary").filter({ hasText: "제출 자료" }).click();
+    await linkedDot.getByRole("button", { name: proof.name + " 이 DOT에서 연결 해제", exact: true }).click();
+    await expect(evidence.locator("summary")).toContainText("원본 0건 · DOT 미첨부 1건");
+    await expect(linkedDot.getByRole("button", { name: proof.name + " 다운로드", exact: true })).toHaveCount(0);
+    await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+    const retained = await openLibrary(page);
+    await retained.getByLabel("자료 검색").fill(source.title);
+    const [retainedFile] = await Promise.all([page.waitForEvent("download"),
+      retained.getByRole("button", { name: proof.name + " 원본 받기", exact: true }).click()]);
+    expect(await readFile((await retainedFile.path())!)).toEqual(proof.buffer);
+    expect(service.objects.size).toBe(1);
+
+    const other = await teammate.newPage();
+    await scenario(other, "applicant", []);
+    await service.attach(other, ids.applicant);
+    const otherLibrary = await openLibrary(other);
+    const searched = other.waitForResponse(res => res.url().endsWith("/portal_staff_workflow_material_library_v1") &&
+      res.request().postDataJSON().p_query === dotTitle);
+    await otherLibrary.getByLabel("자료 검색").fill(dotTitle);
+    expect((await (await searched).json()).items).toEqual([]);
+    await expect(otherLibrary).not.toContainText(proof.name);
+  } finally {
+    await teammate.close();
+    await db.close();
+  }
+});

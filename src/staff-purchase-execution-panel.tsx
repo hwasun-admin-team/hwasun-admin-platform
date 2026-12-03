@@ -210,7 +210,8 @@ function ExecutionFields({ row, canLink, common, finance, busy, save, reload }: 
   const base = { caseId: row.caseId, expectedRevision: row.revision };
   const delivery = !row.inventoryVisible ? "원장 열람 권한 필요" : !total ? "확인할 입고 내역 없음" : !received ? "입고 전"
     : complete === total ? "전체 입고" : closedRemainder && stockReady ? "일부 입고·잔량 종결" : "일부 입고";
-  const receivedFiles = [...(sourceFiles?.data ?? []), ...(flow?.data?.links.filter(l => l.canShareFiles).flatMap(l => l.files) ?? [])];
+  const uploaded = (sourceFiles?.data ?? []).filter(file => !file.originalFileId);
+  const receivedFiles = [...uploaded, ...(flow?.data?.links.filter(l => l.canShareFiles).flatMap(l => l.files) ?? [])];
   const history = row.history.length > 0 && <details><summary>구매 처리 이력 {row.history.length}건</summary><ol>{row.history.map((h, index) =>
     <li key={index}>{purchaseActionLabels[h.action]} · {h.actorName} · {dateText.format(new Date(h.at))}{h.note && " · " + h.note}</li>)}</ol></details>;
   const correction = !finance && canLink && (row.state === "requested" || row.state === "cancelled")
