@@ -1,3 +1,4 @@
+import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useCallback, useMemo, useState } from "react";
 import type { SharedDuty } from "./shared-staff-duty-api";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
@@ -118,11 +119,11 @@ function EditRelation({ props, actions, mode, close }: {
         <option value="">업무·회차 선택</option>
         {!!wholeRecords.length && <optgroup label="업무 전체">{wholeRecords.map(record =>
           <option key={workflowSourceKey(record)} value={workflowSourceKey(record)}>
-            {record.title} · 업무 전체 · {record.task.assigneeName}
+            {record.title} · 업무 전체 · {dutyAssigneeLabel(record.task)}
           </option>)}</optgroup>}
         {!!datedRecords.length && <optgroup label="날짜·회차별 업무">{datedRecords.map(record =>
           <option key={workflowSourceKey(record)} value={workflowSourceKey(record)}>
-            {record.childIndex !== null && record.task.title + " › "}{record.title} · {record.occurrenceOn ?? "날짜 미정"} · {record.task.assigneeName}
+            {record.childIndex !== null && record.task.title + " › "}{record.title} · {record.occurrenceOn ?? "날짜 미정"} · {dutyAssigneeLabel(record.task)}
           </option>)}</optgroup>}
       </select></label>
       {source?.wholeCase && <p className="workflow-subtle">이 업무와 연결된 하위업무의 증빙을 함께 취합합니다.</p>}

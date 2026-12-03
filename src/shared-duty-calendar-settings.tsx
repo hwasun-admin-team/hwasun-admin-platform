@@ -23,16 +23,39 @@ export function DutyRepeatField({ value, onChange }: {
   </div>;
 }
 
-export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = false, dutyId, recentColors = [] }: {
+type CalendarFields = {
   value: SharedDutyCalendarSettings;
   onChange: (next: SharedDutyCalendarSettings) => void;
   dueOn?: string | null;
+};
+
+export function DutyRecurrenceFields({ value, onChange, dueOn, showSchedule = true }: CalendarFields & { showSchedule?: boolean }) {
+  const repeatHelp = useId();
+  const dated = !!(dueOn || value.startOn);
+  return <>
+    <label className="shared-calendar-repeat">
+      <span><strong>반복 업무로 표시</strong>
+        <small id={repeatHelp}>{value.recurring && showSchedule && !dated
+          ? "시작일이나 마감일을 입력하면 반복 주기를 정할 수 있습니다."
+          : "반복 업무 목록에서 이 업무를 다시 사용할 수 있습니다."}</small></span>
+      <input type="checkbox" role="switch" aria-label="반복 업무로 표시" aria-describedby={repeatHelp} checked={value.recurring}
+        onChange={event => {
+          const recurring = event.currentTarget.checked;
+          onChange({ ...value, recurring, repeat: recurring ? value.repeat : undefined });
+        }} />
+    </label>
+    {showSchedule && value.recurring && dated &&
+      <DutyRepeatField value={value.repeat} onChange={repeat => onChange({ ...value, repeat })} />}
+  </>;
+}
+
+export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = false, dutyId, recentColors = [], showRecurrence = true }: CalendarFields & {
   disabled?: boolean;
   dutyId?: string;
   recentColors?: readonly string[];
+  showRecurrence?: boolean;
 }) {
   const colorHeading = useId();
-  const repeatHelp = useId();
   const hexHelp = useId();
   const nativePicker = useRef<HTMLInputElement>(null);
   const color = value.color?.toLowerCase() ?? "";
@@ -71,17 +94,7 @@ export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = fa
         <option value="high">높음</option><option value="normal">보통</option><option value="low">낮음</option>
       </select></label>
     </div>
-    <label className="shared-calendar-repeat">
-      <span><strong>반복 업무로 표시</strong>
-        <small id={repeatHelp}>보관함에 연결된 업무는 ‘반복 업무만’으로 찾을 수 있습니다.</small></span>
-      <input type="checkbox" role="switch" aria-label="반복 업무로 표시" aria-describedby={repeatHelp} checked={value.recurring}
-        onChange={event => {
-          const recurring = event.currentTarget.checked;
-          onChange({ ...value, recurring, repeat: recurring ? value.repeat : undefined });
-        }} />
-    </label>
-    {!dutyId && value.recurring && (dueOn || value.startOn) &&
-      <DutyRepeatField value={value.repeat} onChange={repeat => onChange({ ...value, repeat })} />}
+    {showRecurrence && <DutyRecurrenceFields value={value} onChange={onChange} dueOn={dueOn} showSchedule={!dutyId} />}
     <div className="shared-calendar-colors" role="group" aria-labelledby={colorHeading}>
       <strong id={colorHeading}>업무 색상</strong>
       <div className="shared-calendar-defaults">

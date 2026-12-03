@@ -427,6 +427,7 @@
 }
 .shared-duty-calendar button.shared-duty-calendar-task-trigger:not(:disabled):hover { border-color: #cbded1; background: #eef5ef; }
 .shared-agenda-title-line .shared-duty-work-type { margin: 0; }
+.shared-agenda-kind { color: #546b60; font-size: .8rem; }
 .shared-agenda-importance { color: #80501e; font-size: .76rem; font-weight: 700; }
 .shared-agenda-parent { color: #38584c; font-size: .84rem; }
 .shared-agenda-parent > span, .shared-agenda-meta dt { color: #546b60; font-weight: 500; }

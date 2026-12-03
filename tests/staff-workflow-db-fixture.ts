@@ -77,3 +77,16 @@ export async function asActor<T>(actor: string, query: string, args: unknown[]) 
     await db.exec("reset role");
   }
 }
+
+export async function openWorkflowMapDatabase() {
+  await openStaffWorkflowDatabase();
+  // Supply the external purchase register projection; these flows use no purchase records.
+  await db.exec("create table portal_private.staff_purchase_executions(project_id uuid,case_id uuid,state text); grant select on portal_private.staff_purchase_executions to portal_foundation_executor;");
+  for (const migration of [
+    "20261202074312_staff_workflow_stage_help", "20261202074455_staff_workflow_expenditure",
+    "20261202074735_staff_workflow_document_formats", "20261203031500_staff_workflow_material_library",
+    "20261203051000_staff_workflow_map",
+  ]) {
+    await db.exec(readFileSync("supabase/migrations/" + migration + ".sql", "utf8"));
+  }
+}

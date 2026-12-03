@@ -1,3 +1,4 @@
+import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { dutyDatePlan } from "./shared-duty-calendar-layout";
@@ -218,7 +219,7 @@ function AddDot({ caseId, dutyId, steps, tasks, cases, links, fileApi, actions, 
       onChange={event => { setDate(event.currentTarget.value); setKey(""); setFiles([]); }} /></label></div>
     <label>연결할 DOT<select required value={key} onChange={event => { setKey(event.currentTarget.value); setFiles([]); }}>
       <option value="">DOT 선택</option>{visible.map(dot => <option key={workflowSourceKey(dot)} value={workflowSourceKey(dot)}>
-        {dot.title} · {dateText(dot.occurrenceOn)} · {dot.done ? "완료" : dot.task.assigneeName}</option>)}
+        {dot.title} · {dateText(dot.occurrenceOn)} · {dot.done ? "완료" : dutyAssigneeLabel(dot.task)}</option>)}
     </select></label>
     {!visible.length && <p className="workflow-subtle">연결할 DOT가 없습니다. 반복 업무는 수행 날짜를 선택해 찾아보세요.</p>}
     {already ? <p role="status">이 단계에 이미 연결한 DOT입니다.</p> : selected && (selected.task.assigneeId === actorId || canManage) &&
@@ -424,7 +425,7 @@ function ConnectToCase({ api, fileApi, cases, dot, canShare, links, actions, clo
       ].map(group => {
         const rows = eligible.filter(row => (row.expenditure ?? null) === group.value);
         return rows.length > 0 && <optgroup key={group.label} label={group.label}>{rows.map(row => <option value={row.id} key={row.id}>
-          {row.title} · {row.dueOn ?? row.year + "년"} · {row.assigneeName}</option>)}</optgroup>;
+          {row.title} · {row.dueOn ?? row.year + "년"} · {dutyAssigneeLabel(row)}</option>)}</optgroup>;
       })}
     </select></label>
     {!eligible.length && <p className="workflow-subtle">캘린더 날짜에서 ‘띠 일정 등록’으로 업무를 만든 뒤, 해당 띠를 열고 ‘진행 단계 연결’을 선택하세요.</p>}

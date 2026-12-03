@@ -14,7 +14,7 @@ import { purchaseScenario } from "./staff-purchase-execution-fixture";
 
 async function createPurchaseGoal(page: Page, title: string) {
   await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
-  await page.getByRole("textbox", { name: "업무명", exact: true }).fill(title);
+  await page.getByRole("textbox", { name: "하위업무 1", exact: true }).fill(title);
   await page.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
   await page.getByRole("button", { name: "물품 구매·지출", exact: true }).click();
   await page.getByRole("button", { name: "구매 절차 적용", exact: true }).click();

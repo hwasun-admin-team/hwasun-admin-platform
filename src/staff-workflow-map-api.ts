@@ -1,3 +1,4 @@
+import { parseDutyAssignment } from "./shared-duty-assignees";
 import type { SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { array, bool, date, integer, malformed, member, record, string, timestamp, uuid } from "./staff-workflow-response";
@@ -31,6 +32,7 @@ function mapCase(input: unknown): WorkflowMapCase {
   const c = record(input);
   if (c.status !== "open" && c.status !== "closed") return malformed();
   return {
+    ...parseDutyAssignment(c, malformed),
     id: uuid(c.id), title: string(c.title), section: string(c.section), assigneeId: uuid(c.assigneeId), assigneeName: string(c.assigneeName),
     startOn: date(c.startOn), dueOn: date(c.dueOn), status: c.status, revision: revision(c.revision), completedAt: nullableTimestamp(c.completedAt),
     archiveClass: archiveClass(c.archiveClass), expenditure: c.expenditure === null ? null : bool(c.expenditure),

@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { boardQuickId, type RailBoardTemplate } from "./shared-duty-board-defaults";
+import { boardQuickId, recordedDutyTitles, type RailBoardTemplate } from "./shared-duty-board-defaults";
 import type { SharedDuty, SharedDutyScope } from "./shared-staff-duty-api";
 import "./staff-duty-board-association.css";
 
 type Props = {
   task: SharedDuty;
+  middle?: string;
   entries: readonly RailBoardTemplate[];
   client: SupabaseClient;
   scope: SharedDutyScope;
@@ -15,13 +16,15 @@ type Props = {
   onSaved: () => void;
 };
 
-export function DutyBoardAssociation({ task, entries, client, scope, active, manager, blocked, onSaved }: Props) {
+export function DutyBoardAssociation({ task, middle, entries, client, scope, active, manager, blocked, onSaved }: Props) {
   const fieldId = useId();
   const source = task.boardSource;
   const current = source ? boardQuickId(source) : "";
   const allowed = entries.filter(entry => manager || entry.assigned || !entry.roleId);
   const original = entries.find(entry => boardQuickId(entry.source) === current);
   const title = original ? [original.parentTitle, original.originalTitle].filter(Boolean).join(" › ") : source?.retrospective?.title;
+  const shownInSummary = !!middle && (title === middle ||
+    recordedDutyTitles(task).some(name => title === middle + " › " + name));
   const canLink = (task.assigneeId === scope.userId || manager) && (!source || !!source.retrospective);
   const [editing, edit] = useState(false);
   const [selection, select] = useState(current);
@@ -71,9 +74,11 @@ export function DutyBoardAssociation({ task, entries, client, scope, active, man
     }
   }
 
+  if (shownInSummary && !canLink) return null;
   return <section className="duty-board-association" aria-label="업무분장표 연결">
     <div className="duty-board-association-head">
-      <div><strong>업무분장표 연결</strong><p>{title || (source ? "기존 분장 업무" : "아직 연결한 분장 업무가 없습니다.")}</p></div>
+      <div><strong>업무분장표 연결</strong>{!shownInSummary &&
+        <p>{title || (source ? "기존 분장 업무" : "아직 연결한 분장 업무가 없습니다.")}</p>}</div>
       {canLink && !editing && <button type="button" disabled={blocked || pending} onClick={() => {
         select(current); edit(true); setMessage("");
       }}>{source ? "연결 변경" : "분장 업무 연결"}</button>}
