@@ -18,6 +18,8 @@ export type WorkflowFlowLink = {
   canShareFiles: boolean;
   sourceCaseId: string | null;
   sourceRevision?: number;
+  revision?: number;
+  wholeCase?: boolean;
   files: StaffWorkflowFile[];
 };
 
@@ -48,7 +50,7 @@ export type WorkflowFlow = {
 };
 
 export type WorkflowFlowCommand =
-  | { op: "link"; caseId: string; stepKey: string; dutyId: string; childIndex: number | null; occurrenceOn: string | null; sourceRevision?: number; fileIds?: string[] }
-  | { op: "unlink"; caseId: string; linkId: string }
+  | { op: "link"; caseId: string; stepKey: string; dutyId: string; childIndex: number | null; occurrenceOn: string | null; sourceRevision?: number; fileIds?: string[]; linkId?: string; expectedLinkRevision?: number; wholeCase?: boolean }
+  | { op: "unlink"; caseId: string; linkId: string; expectedLinkRevision?: number }
   | { op: "send"; caseId: string; stepKey: string; recipientId: string; note: string; fileIds?: string[]; fileScope?: "stage" | "case"; replacesId?: string }
   | { op: "accept" | "return"; handoffId: string; note: string };

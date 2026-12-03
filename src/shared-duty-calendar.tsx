@@ -37,6 +37,7 @@ type Props = {
   handoffInbox?: ReactNode;
   pinStorageKey?: string;
   selectionStorageKey?: string;
+  requestedDay?: { date: string };
   memoScope?: CalendarMemoScope;
   categoryHistory?: ReadonlyMap<string, readonly CalendarHistoryItem[]>;
   onComplete: (task: SharedDuty, childIndex?: number) => void | Promise<boolean | void>;
@@ -237,7 +238,7 @@ function DutyAgendaRow({ entry, category, triggerProps, menuProps, canEdit, onEd
 }
 
 export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
-  categoryByDuty, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, memoScope, canEditTask, canDeleteTask,
+  categoryByDuty, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, timeline, onOpenWorkflow, onRegisterDate, quickCategories, recurringQuickCategories, canEditQuick, onEditQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
   onOpenTask, onPlaceExisting, canEditDetails, onEditDetails }: Props) {
@@ -494,6 +495,10 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     closeHint();
     storeDate(value);
   }
+
+  useLayoutEffect(() => {
+    if (requestedDay) selectDate(requestedDay.date);
+  }, [requestedDay]);
 
   function storeDate(value: string | null) {
     setSelection({ key: selectionStorageKey, date: value });

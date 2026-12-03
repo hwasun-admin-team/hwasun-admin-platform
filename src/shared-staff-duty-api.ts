@@ -312,11 +312,12 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       return { canManage: data.canManage, actorName: string(data.actorName), actorTeam: nullableString(data.actorTeam),
         assignees: data.assignees.map(parseAssignee), tasks: data.tasks.map(parseTask) };
     },
-    async command(command: SharedDutyCommand, requestId: string): Promise<void> {
+    async command(command: SharedDutyCommand, requestId: string): Promise<{ id: string }> {
       const data = await call("portal_staff_duty_command_v1", { p_request_id: requestId, p_command: command });
       const resultId = uuid(data.id);
       if (command.op !== "create" && command.id !== resultId) return malformed();
       if ("expectedRevision" in command) revision(data.revision);
+      return { id: resultId };
     },
     async detailsHistory(id: string): Promise<DutyDetailsHistoryEntry[]> {
       const data = await call("portal_staff_duty_details_history_v1", { p_duty_id: id });

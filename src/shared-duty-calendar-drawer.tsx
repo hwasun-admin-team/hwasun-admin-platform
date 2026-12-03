@@ -37,6 +37,7 @@ type DetailProps = {
   onDelete: () => Promise<boolean>;
   onStartWorkflow: () => void;
   onOpenArchive?: () => void;
+  onOpenMap?: () => void;
   loadDetailsHistory?: () => Promise<DutyDetailsHistoryEntry[]>;
   connections?: ReactNode;
   workflow?: Omit<Parameters<typeof StaffWorkflowCalendarPanel>[0], "inputsLocked">;
@@ -122,7 +123,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
 }
 
 export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, shareTeam, initialAction, initialDate, blocked, saving, error, canEdit,
-  canComplete, canStartWorkflow, workflowStatus, onClose, onRetry, onEdit, onEditParent, onComplete, onDelete, onStartWorkflow, onOpenArchive,
+  canComplete, canStartWorkflow, workflowStatus, onClose, onRetry, onEdit, onEditParent, onComplete, onDelete, onStartWorkflow, onOpenArchive, onOpenMap,
   onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const completedAt = task.completedAt ?? (child ? task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt : null);
@@ -250,13 +251,14 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, sections, 
         <div><dt>마감일</dt><dd>{schedule.dueOn ? <time dateTime={schedule.dueOn}>{fullDate.format(new Date(schedule.dueOn))}</time> : "미정"}</dd></div>
         {schedule.recurring && <div><dt>반복</dt><dd>{schedule.repeat ? dutyRepeatLabels[schedule.repeat] : "반복 표시만"}</dd></div>}
       </dl>
-      {!action && (canEdit || canSchedule || canComplete || onOpenArchive || onEditParent) && <div className="shared-duty-drawer-actions" ref={actions}>
+      {!action && (canEdit || canSchedule || canComplete || onOpenArchive || onOpenMap || onEditParent) && <div className="shared-duty-drawer-actions" ref={actions}>
         {canEdit && <button type="button" data-drawer-action="edit" disabled={blocked || workflowBusy}
           onClick={() => start("edit")}>기본 정보 변경</button>}
         {canSchedule && <button type="button" data-drawer-action="schedule" disabled={blocked || workflowBusy}
           onClick={() => start("schedule")}>일정 설정</button>}
         {onEditParent && <button type="button" disabled={blocked || workflowBusy}
           onClick={onEditParent}>상위 업무 기본 정보 변경</button>}
+        {onOpenMap && <button type="button" disabled={blocked || workflowBusy} onClick={onOpenMap}>지도에서 보기</button>}
         {onOpenArchive && <button type="button" disabled={blocked || workflowBusy} onClick={onOpenArchive}>업무 보관함</button>}
         {(canComplete || canDelete) && <div className="shared-duty-drawer-end-actions">
           {canComplete && <button className="shared-duty-drawer-complete" type="button" data-drawer-action="complete"

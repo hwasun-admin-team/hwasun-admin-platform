@@ -6,6 +6,7 @@ import { seoulToday } from "../../src/directory-presentation";
 import { workflowProcedures, type WorkflowDetails } from "../../src/staff-workflow-model";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { asActor, db, openStaffWorkflowDatabase } from "../staff-workflow-db-fixture";
+import { workflowSqlService } from "./staff-workflow-sql-route";
 import { openCalendarRecord, scenario } from "./staff-workflow-fixture";
 
 const proof = { name: "교육비 집행 증빙.txt", mimeType: "text/plain", buffer: Buffer.from("합성 집행 원본 42") };
@@ -35,24 +36,11 @@ async function createBand(title: string, dotKey: string, completedDot: boolean) 
 // Only the HTTP transport and the bytes of the private object store are local.
 function evidenceService() {
   const objects = new Map<string, Buffer>();
-  let queue: Promise<unknown> = Promise.resolve();
-  function run<T>(actor: string, sql: string, args: unknown[]) {
-    const result = queue.then(() => asActor<T>(actor, sql, args));
-    queue = result.catch(() => undefined);
-    return result;
-  }
+  const { run, attachRpcs } = workflowSqlService();
   const rpcNames = ["portal_staff_workflow_material_library_v1", "portal_staff_workflow_link_material_v1", "portal_staff_workflow_unlink_material_v1",
     "portal_staff_workflow_file_list_v1", "portal_staff_workflow_dot_file_prepare_v1", "portal_staff_workflow_file_commit_v1"];
   async function attach(page: Page, actor: string) {
-    for (const rpc of rpcNames) await page.route("**/rest/v1/rpc/" + rpc, async route => {
-      const params = route.request().postDataJSON();
-      expect(params).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: actor });
-      const keys = Object.keys(params);
-      expect(keys.every(key => /^p_[a-z0-9_]+$/.test(key))).toBe(true);
-      const named = keys.map((key, i) => key + " => $" + (i + 1));
-      const json = await run(actor, "select public." + rpc + "(" + named.join(",") + ") result", keys.map(key => params[key]));
-      await route.fulfill({ json });
-    });
+    await attachRpcs(page, actor, rpcNames);
     await page.route("**/storage/v1/object/**", async route => {
       const req = route.request();
       const path = new URL(req.url()).pathname.split("/hwasun-staff-workflow/")[1];

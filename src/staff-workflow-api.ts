@@ -1,9 +1,12 @@
+import { createStaffWorkflowMapApi } from "./staff-workflow-map-api";
+import { workflowArchiveClassLabels } from "./staff-workflow-map";
+import { array, bool, date, integer, malformed, member, nullableUuid, record, string, timestamp, uuid } from "./staff-workflow-response";
 import { createStaffStageHelpApi } from "./staff-workflow-stage-help-api";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "./staff-workflow-flow";
 import { parseStaffWorkflowFile } from "./staff-workflow-files-api";
 import { createStaffPurchaseExecutionApi } from "./staff-purchase-execution-api";
-import { opsDate, opsUUID } from "./operations-model";
+import { opsUUID } from "./operations-model";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import {
@@ -43,29 +46,6 @@ const errors: Record<string, string> = {
   staff_workflow_invalid_steps: "단계 제목, 예상 시간과 하위업무를 다시 확인해 주세요.",
 };
 
-function malformed(): never {
-  throw new SharedDutyError("unavailable", "보관함의 저장 또는 조회 결과를 확인하지 못했습니다.");
-}
-function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return malformed();
-  return value as Record<string, unknown>;
-}
-function string(value: unknown) { return typeof value === "string" ? value : malformed(); }
-function uuid(value: unknown) { return opsUUID(value) ? value : malformed(); }
-function nullableUuid(value: unknown) { return value === null ? null : uuid(value); }
-function date(value: unknown) { return value === null ? null : opsDate(value) ? value : malformed(); }
-function bool(value: unknown) { return typeof value === "boolean" ? value : malformed(); }
-function array(value: unknown) { return Array.isArray(value) ? value : malformed(); }
-function integer(value: unknown, min: number, max: number) {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max ? value : malformed();
-}
-function timestamp(value: unknown) {
-  const text = string(value);
-  return Number.isFinite(Date.parse(text)) ? text : malformed();
-}
-function member<T extends object>(value: unknown, labels: T): Extract<keyof T, string> {
-  return typeof value === "string" && Object.hasOwn(labels, value) ? value as Extract<keyof T, string> : malformed();
-}
 function summary(input: unknown): WorkflowCaseSummary {
   const v = record(input);
   const status = v.status;
@@ -77,6 +57,7 @@ function summary(input: unknown): WorkflowCaseSummary {
     basisVersion: string(v.basisVersion), sourceCaseId: nullableUuid(v.sourceCaseId), status,
     revision: integer(v.revision, 1, Number.MAX_SAFE_INTEGER),
     ...(v.templateId == null ? {} : { templateId: uuid(v.templateId) }),
+    ...(v.archiveClass === undefined ? {} : { archiveClass: v.archiveClass === null ? null : member(v.archiveClass, workflowArchiveClassLabels) }),
     ...(v.expenditure === undefined ? {} : { expenditure: v.expenditure === null ? null : bool(v.expenditure) }),
     ...(v.purchaseLinked === undefined ? {} : { purchaseLinked: bool(v.purchaseLinked) }),
     ...(v.templateRevision == null ? {} : { templateRevision: integer(v.templateRevision, 1, Number.MAX_SAFE_INTEGER) }),
@@ -111,6 +92,8 @@ function flowLink(input: unknown): WorkflowFlowLink {
   return {
     id: uuid(v.id), caseId: uuid(v.caseId), caseTitle: string(v.caseTitle), stepKey: string(v.stepKey), stepTitle: string(v.stepTitle),
     dutyId: uuid(v.dutyId), ...(v.sourceRevision === undefined ? {} : { sourceRevision: integer(v.sourceRevision, 1, Number.MAX_SAFE_INTEGER) }),
+    ...(v.revision === undefined ? {} : { revision: integer(v.revision, 1, Number.MAX_SAFE_INTEGER) }),
+    ...(v.wholeCase === undefined ? {} : { wholeCase: bool(v.wholeCase) }),
     childIndex: v.childIndex === null ? null : integer(v.childIndex, 0, 99),
     occurrenceOn: date(v.occurrenceOn), title: string(v.title), completedAt: v.completedAt === null ? null : timestamp(v.completedAt),
     ...(v.assigneeName == null ? {} : { assigneeName: string(v.assigneeName) }),
@@ -167,6 +150,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     return record(data);
   }
   return {
+    map: createStaffWorkflowMapApi(scope, call),
     help: createStaffStageHelpApi(client, scope, active),
     purchase: createStaffPurchaseExecutionApi(client, scope, active),
     async list() {
@@ -206,7 +190,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
       const request = await reserveScopedDutyRequest(scope, "hwasun.staff-workflow-flow.v1.", command);
       const result = await call("portal_staff_workflow_flow_command_v1", { p_request_id: request.id, p_command: command });
       const id = uuid(result.id);
-      if ((command.op === "unlink" && command.linkId !== id) ||
+      if (((command.op === "unlink" || command.op === "link" && command.linkId !== undefined) && command.linkId !== id) ||
           ((command.op === "return" || command.op === "accept") && command.handoffId !== id)) return malformed();
       request.release();
       return { id };

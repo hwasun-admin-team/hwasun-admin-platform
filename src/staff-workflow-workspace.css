@@ -159,6 +159,18 @@
   font-weight: 500;
 }
 
+.workflow-case-map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+.workflow-case-map-actions label { flex: 0 1 13rem; }
+.workflow-archive-class[data-class="evidence"] {
+  color: var(--workflow-green);
+  font-weight: 700;
+}
+
 .workflow-case, .workflow-standards { display: grid; gap: 10px; min-width: 0; }
 .workflow-case { container: workflow-detail / inline-size; }
 .workflow-detail-grid, .workflow-detail-reference { display: grid; gap: 10px; min-width: 0; align-content: start; }

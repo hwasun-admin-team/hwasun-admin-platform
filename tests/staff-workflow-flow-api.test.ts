@@ -45,6 +45,15 @@ it("replays an unacknowledged link with the same scoped request id", async () =>
   expect(rows.size).toBe(0);
 });
 
+it("pins a file selection to its recorded link and rejects a response referring to a different link", async () => {
+  const rpc = vi.fn(async (_name: string, _args: Record<string, unknown>) => ({ data: { id: crypto.randomUUID() } }));
+  const api = createStaffWorkflowApi({ rpc } as unknown as SupabaseClient, scope, () => true);
+  const command = { op: "link", caseId: ribbon, stepKey: link.stepKey, dutyId: dot, occurrenceOn: link.occurrenceOn,
+    childIndex: null, linkId: link.id, expectedLinkRevision: 2, fileIds: [] } as const;
+  await expect(api.flowCommand({ ...command, fileIds: [] })).rejects.toMatchObject({ code: "unavailable" });
+  expect(rpc).toHaveBeenCalledWith("portal_staff_workflow_flow_command_v1", expect.objectContaining({ p_command: command }));
+});
+
 it("rechecks the selected original DOT file in a cross-team delivery after downloading", async () => {
   const blob = new Blob(["source"]);
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())), b => b.toString(16).padStart(2, "0")).join("");
