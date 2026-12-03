@@ -388,16 +388,20 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const [timelineEdit, setTimelineEdit] = useState<EditingTimeline | null>(null);
   const [draggedStep, setDraggedStep] = useState<{ key: string; revision: number } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const stagePointer = useRef<{ pointerId: number; key: string; revision: number; x: number; y: number } | null>(null);
+  const timelineList = useRef<HTMLOListElement>(null);
+  const stagePointer = useRef<{ pointerId: number; key: string; revision: number; timelineX: number; timelineY: number } | null>(null);
   useEffect(() => {
-    const release = () => { stagePointer.current = null; };
+    const clear = () => { stagePointer.current = null; };
+    const release = (event: PointerEvent) => {
+      if (event.pointerId === stagePointer.current?.pointerId) clear();
+    };
     window.addEventListener("pointerup", release);
     window.addEventListener("pointercancel", release);
-    window.addEventListener("blur", release);
+    window.addEventListener("blur", clear);
     return () => {
       window.removeEventListener("pointerup", release);
       window.removeEventListener("pointercancel", release);
-      window.removeEventListener("blur", release);
+      window.removeEventListener("blur", clear);
     };
   }, []);
   const [outcome, setOutcome] = useState("");
@@ -848,13 +852,14 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               {edit && fileUploader("material", null, "업무 공통 자료 파일", "진행 자료 저장")}
             </div>}
           </>}
-          <ol className={"workflow-timeline" + (evidence && !calendarDrawer ? " workflow-evidence-selected" : "")}
+          <ol ref={timelineList} className={"workflow-timeline" + (evidence && !calendarDrawer ? " workflow-evidence-selected" : "")}
             onPointerUp={event => {
-              // Scrolling a tall card past its handle can prevent a browser
-              // from starting an HTML drag. Resolve the original pointer gesture at release.
               const from = stagePointer.current;
+              if (!from || from.pointerId !== event.pointerId) return;
               stagePointer.current = null;
-              if (!from || from.pointerId !== event.pointerId || Math.hypot(event.clientX - from.x, event.clientY - from.y) < 5) return;
+              // The drawer can scroll a different stage under a stationary pointer without starting a native drag.
+              const bounds = event.currentTarget.getBoundingClientRect();
+              if (Math.hypot(event.clientX - bounds.left - from.timelineX, event.clientY - bounds.top - from.timelineY) < 5) return;
               const card = event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-workflow-step]");
               if (!card || !event.currentTarget.contains(card)) return;
               const position = snapshot.steps.findIndex(step => step.key === card.dataset.workflowStep) + 1;
@@ -879,9 +884,12 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               canMove={canEditTimeline} locked={timelineActionsLocked}
               onMove={position => moveStage(step.key, position, snapshot.revision)}
               onPointerDown={event => {
-                stagePointer.current = event.isPrimary && event.button === 0 ? {
-                  pointerId: event.pointerId, key: step.key, revision: snapshot.revision, x: event.clientX, y: event.clientY,
-                } : null;
+                if (!event.isPrimary || event.button !== 0 || !timelineList.current) return;
+                const bounds = timelineList.current.getBoundingClientRect();
+                stagePointer.current = {
+                  pointerId: event.pointerId, key: step.key, revision: snapshot.revision,
+                  timelineX: event.clientX - bounds.left, timelineY: event.clientY - bounds.top,
+                };
               }}
               onDragStart={event => {
                 stagePointer.current = null;
