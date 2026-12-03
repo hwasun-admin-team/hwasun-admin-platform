@@ -40,6 +40,41 @@ function relate(actor: string, source: string, target: string, files: string[],
   ]);
 }
 
+it("keeps the actor and effective revisions of each evidence selection, including a later re-selection of one original", async () => {
+  const source = await makeCase(owner,"선택 이력 원본"), target = await makeCase(owner,"선택 이력 사용처");
+  const first = await original(source,"첫째.txt"), kept = await original(source,"유지.txt"), temporary = await original(source,"임시.txt");
+  const { id } = await relate(owner,source,target,[first,kept]);
+  const initial = await list(owner,target);
+  const oldFileId = initial.find(file => file.originalFileId === first)!.id;
+  const keptId = initial.find(file => file.originalFileId === kept)!.id;
+  await relate(manager,source,target,[kept,temporary],{id,revision:1});
+  await relate(owner,source,target,[first,kept],{id,revision:2});
+  const reselected = await list(owner,target);
+  expect(reselected.find(file=>file.originalFileId === first)?.id).not.toBe(oldFileId);
+  expect(reselected.find(file=>file.originalFileId === kept)?.id).toBe(keptId);
+  const req = randomUUID();
+  await relate(manager,source,target,[],{id,revision:3,remove:true,request:req});
+  await relate(manager,source,target,[],{id,revision:3,remove:true,request:req});
+  const band = await db.query<{revision:number;created_by:string;ended_by:string;times:boolean}>(
+    "select revision,created_by,ended_by,created_at <= ended_at times from portal_private.staff_workflow_related_bands where project_id=$1 and id=$2",
+    [project,id]);
+  expect(band.rows).toEqual([{revision:4,created_by:owner,ended_by:manager,times:true}]);
+  const history = await db.query<{file_id:string;selected_revision:number;ended_revision:number;selected_by:string;ended_by:string;times:boolean}>(
+    `select file_id,selected_revision,ended_revision,selected_by,ended_by,selected_at <= ended_at times
+     from portal_private.staff_workflow_related_files where project_id=$1 and relation_id=$2 order by selected_revision,file_id`, [project,id]);
+  expect(history.rows).toHaveLength(4);
+  expect(history.rows).toEqual(expect.arrayContaining([
+    {file_id:first,selected_revision:1,ended_revision:2,selected_by:owner,ended_by:manager,times:true},
+    {file_id:kept,selected_revision:1,ended_revision:4,selected_by:owner,ended_by:manager,times:true},
+    {file_id:temporary,selected_revision:2,ended_revision:3,selected_by:manager,ended_by:owner,times:true},
+    {file_id:first,selected_revision:3,ended_revision:4,selected_by:owner,ended_by:manager,times:true},
+  ]));
+  expect((await map(owner)).relatedBands?.some(edge=>edge.id===id)).toBe(false);
+  expect(await list(owner,target)).toEqual([]);
+  expect((await evidence(owner,target)).total).toBe(0);
+  await expect(asActor(owner,"select count(*) result from portal_private.staff_workflow_related_bands",[])).rejects.toMatchObject({code:"42501"});
+});
+
 it("uses selected originals from an archive in the destination, preserving the source's stricter final-file visibility",async () => {
   const source = await makeCase(owner,"보관 원장","team"), target = await makeCase(colleague,"새 지출","team");
   const used = await original(source,"지출대장.txt"), other = await original(source,"검수 참고.txt"), final = await original(source,"확정 결과.txt","final");
@@ -141,4 +176,55 @@ it("recreates a peer only when both full bands are freshly registered together, 
   const partialIds = partial.created.map(row=>row.dutyId);
   expect((await map(manager)).relatedBands?.some(edge => partialIds.includes(edge.sourceCaseId) || partialIds.includes(edge.targetCaseId))).toBe(false);
   await expect(asActor(owner,"select portal_private.staff_map_register_peers($1,$2,$3) result",[project,owner,JSON.stringify(result.created)])).rejects.toMatchObject({code:"42501"});
+});
+
+it("hides ended selections and peers on every public read, retry and fresh registration, without physical delete grants", async () => {
+  const relations = ["staff_workflow_related_bands","staff_workflow_related_files"];
+  const access = await db.query<{role_name:string; table_name:string; can_delete:boolean; can_read:boolean}>(`
+    select role_name,table_name,has_table_privilege(role_name,'portal_private.'||table_name,'delete') can_delete,
+      has_table_privilege(role_name,'portal_private.'||table_name,'select') can_read
+    from unnest($1::text[]) role_name cross join unnest($2::text[]) table_name`,
+    [["portal_foundation_executor","anon","authenticated","service_role"],relations]);
+  expect(access.rows.filter(row => row.can_delete)).toEqual([]);
+  expect(access.rows.filter(row => row.can_read).map(row => row.role_name)).toEqual(["portal_foundation_executor","portal_foundation_executor"]);
+
+  const source = await makeCase(owner,"공동 사실 확인","team"), target = await makeCase(owner,"공동 결과 정리","team");
+  const keep = await original(source,"기준 서류.txt"), retired = await original(source,"전회 자료.txt");
+  const createRequest = randomUUID(), editRequest = randomUUID(), closeRequest = randomUUID();
+  const edge = await relate(owner,source,target,[keep,retired],{request:createRequest});
+  const deletedDuty = () => asActor(owner,"select public.portal_staff_duty_command_v1($1,$2,$3,$4) result",[project,owner,randomUUID(),{
+    op:"delete",id:target,expectedRevision:1,childIndex:null,
+  }]);
+  await expect(deletedDuty()).rejects.toThrow("staff_duty_flow_record_in_use");
+  const assertSelections = async (expected: string[], active: boolean) => {
+    const snapshot = await map(colleague);
+    const peer = snapshot.relatedBands?.find(row => row.sourceCaseId===source && row.targetCaseId===target);
+    expect(peer?.id).toBe(active ? edge.id : undefined);
+    expect(peer?.fileIds ?? []).toEqual([...expected].sort());
+    const goal = snapshot.cases.find(row => row.id===target);
+    expect(goal).toMatchObject({materialCount:expected.length,rollupMaterialCount:expected.length});
+    expect((await evidence(colleague,target)).items.map(row => row.file.id).sort()).toEqual([...expected].sort());
+    expect((await list(colleague,target)).map(row => row.originalFileId).sort()).toEqual([...expected].sort());
+  };
+  await assertSelections([keep,retired],true);
+  const keepAlias = (await list(colleague,target)).find(file => file.originalFileId===keep)!.id;
+  await relate(owner,source,target,[keep],{request:editRequest,revision:1,id:edge.id});
+  await relate(owner,source,target,[retired,keep],{request:createRequest});
+  await assertSelections([keep],true);
+  expect((await list(colleague,target))[0].id).toBe(keepAlias);
+
+  const removal={revision:2,id:edge.id,remove:true,request:closeRequest};
+  await relate(owner,source,target,[],removal);
+  await relate(owner,source,target,[keep],{request:editRequest,revision:1,id:edge.id});
+  expect(await relate(owner,source,target,[],removal)).toEqual(edge);
+  await assertSelections([],false);
+  const fresh = await asActor<{created:{dutyId:string}[]}>(colleague,
+    "select public.portal_staff_workflow_map_register_v1($1,$2,$3,$4,'today','2026-12-03','{}') result",
+    [project,colleague,randomUUID(),["duty:"+source,"duty:"+target]]);
+  const newIds = new Set(fresh.created.map(row=>row.dutyId));
+  expect(newIds.size).toBe(2);
+  expect((await map(colleague)).relatedBands?.some(row=>newIds.has(row.sourceCaseId)||newIds.has(row.targetCaseId))).toBe(false);
+  await deletedDuty();
+  expect((await map(owner)).cases.find(row=>row.id===target)).toBeUndefined();
+  expect((await list(owner,source)).map(row=>row.id).sort()).toEqual([keep,retired].sort());
 });
