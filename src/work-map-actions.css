@@ -1,0 +1,18 @@
+.work-map-action-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.work-map-action-buttons button[aria-pressed="true"] { background: #175f50; border-color: #175f50; color: #fff; }
+.work-map-node-actions,
+.work-map-band-form,
+.work-map-stage-form,
+.work-map-calendar-register form { display: grid; min-width: 0; gap: 8px; }
+.work-map-node-actions p, .work-map-calendar-register p { margin: 0; }
+.work-map-band-form label, .work-map-calendar-register label { display: grid; align-content: start; gap: 3px; }
+.work-map-band-form input, .work-map-calendar-register input { min-width: 0; box-sizing: border-box; max-width: 100%; min-height: 40px; }
+.work-map-calendar-register { min-width: 0; background: #f5faf7; border: 1px dashed #7d9f90; border-radius: 8px; padding: 0 10px; }
+.work-map-calendar-register[data-drag-over] { outline: 3px solid #207455; background: #e0f2e6; }
+.work-map-calendar-register > summary { cursor: pointer; padding-block: 10px; font-weight: 650; }
+.work-map-calendar-register form { padding-bottom: 10px; }
+.work-map-calendar-register fieldset { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 0; border: 0; margin: 0; }
+.work-map-calendar-register legend { margin-bottom: 5px; font-size: .86rem; }
+.work-map-registration-selection { display: flex; flex-wrap: wrap; gap: 4px; max-height: 7rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.work-map-registration-selection li { padding: 3px 7px; background: #e5eee8; border-radius: 4px; font-size: .85rem; overflow-wrap: anywhere; }
+.work-map-plan-help, .work-map-date-preview { font-size: .82rem; color: #3b5b4f; }

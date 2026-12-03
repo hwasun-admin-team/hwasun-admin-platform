@@ -1,0 +1,8 @@
+.work-map-band-pair { min-width: 0; }
+.work-map-pair-body { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.work-map-pair-body p { margin: 0; }
+.work-map-pair-body .workflow-flow-pair { grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
+.work-map-pair-body select { width: 100%; min-width: 0; }
+.work-map-pair-kind { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; padding: 6px 0; border: 0; }
+.work-map-pair-kind label { display: inline-flex; align-items: center; gap: 6px; }
+.work-map-pair-kind input { width: 1rem; height: 1rem; margin: 0; }
