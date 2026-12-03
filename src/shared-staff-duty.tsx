@@ -312,6 +312,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const [revision, setRevision] = useState(0);
   const [range, setRange] = useState<"mine" | "team" | "institution">("mine");
   const [display, setDisplay] = useState<DutyDisplay>(initialDutyDisplay);
+  const [calendarVisited, setCalendarVisited] = useState(display === "calendar");
   const colorHistoryKey = `hwasun:shared-duty-recent-colors:${projectId}:${userId}`;
   const [recentColorState, setRecentColorState] = useState(() => ({ key: colorHistoryKey, colors: loadRecentColors(colorHistoryKey) }));
   const recentColors = recentColorState.key === colorHistoryKey ? recentColorState.colors : noColors;
@@ -847,6 +848,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   }
   function changeDisplay(next: DutyDisplay) {
     if (archiveWriting.current || writing.current && next !== "list") return;
+    if (next === "calendar") setCalendarVisited(true);
     if (next !== display) {
       setRequestedCase(null);
       setDutyAddress(next, next === "map" ? mapFocus : null);
@@ -1325,7 +1327,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     {saving && <p role="status" className="shared-duty-empty">저장 중…</p>}
     {loading && !snapshot && <p role="status" className="shared-duty-empty">업무를 불러오는 중입니다.</p>}
     <div id={groupsId} className="shared-duty-content" aria-busy={loading}>
-      {snapshot && <div hidden={display !== "calendar"}>
+      {snapshot && calendarVisited && <div hidden={display !== "calendar"}>
         <SharedDutyCalendar tasks={calendarTasks} requestedDay={calendarJump} today={today} actorId={userId} busy={blocked} onComplete={complete}
           saving={saving} actionError={writeError} canEditTask={canEditTask} onDeleteTask={deleteTask}
           onEditCalendar={editCalendar} recentColors={recentColors}

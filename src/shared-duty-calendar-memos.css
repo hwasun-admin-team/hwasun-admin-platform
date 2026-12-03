@@ -41,15 +41,15 @@
 }
 .shared-calendar-memo-dialog footer .shared-calendar-memo-delete { margin-inline-end: auto; }
 
-@container duty-calendar-board (min-width: 451px) and (max-width: 740px) {
+:where([data-calendar-width~="medium"]) {
   .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) .shared-duty-calendar-day { min-inline-size: 19px; }
   .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) button[data-calendar-header-dot] { min-inline-size: 6px; }
 }
-@container duty-calendar-board (max-width: 450px) {
+:where([data-calendar-width~="compact"]) {
   .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) { grid-template-columns: minmax(0, 1fr) auto; }
   .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) .shared-duty-calendar-day,
   .shared-duty-calendar-date-head:has(.shared-calendar-memo-marker) .shared-duty-calendar-more { grid-column: 1 / -1; }
-  .shared-duty-calendar button.shared-calendar-memo-marker {
+  .shared-duty-calendar & button.shared-calendar-memo-marker {
     grid-area: 1 / 2;
     align-self: end;
     z-index: 1;

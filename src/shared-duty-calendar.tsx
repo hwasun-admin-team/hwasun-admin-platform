@@ -266,7 +266,27 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const agendaHeadingId = useId();
   const menuId = useId();
   const hintId = useId();
+  const board = useRef<HTMLDivElement>(null);
   const days = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = board.current;
+    if (!element) return;
+    // Read the board itself so embedded calendars respond to their available width.
+    // Nested size queries on each date cell can force repeated intrinsic grid layout.
+    const resize = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) return;
+      const ranges = [
+        width <= 840 && "short-labels",
+        width > 450 && width <= 740 && "medium",
+        width <= 450 && "compact",
+        width <= 360 && "small",
+      ].filter(Boolean).join(" ");
+      if (element.dataset.calendarWidth !== ranges) element.dataset.calendarWidth = ranges;
+    });
+    resize.observe(element);
+    return () => resize.disconnect();
+  }, []);
   const pendingFocus = useRef(false);
   const hintLeave = useRef<number | undefined>(undefined);
   const quickById = useMemo(() => new Map([...(quickCategories ?? []), ...(recurringQuickCategories ?? [])]
@@ -725,7 +745,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   return <section className="shared-duty-calendar" aria-label="업무 캘린더" aria-busy={busy}
     data-has-rail={showRail || undefined} data-has-right-rail={showRight || undefined} data-dragging={dragging || undefined}>
     <div className="shared-duty-calendar-main">
-    <div className="shared-duty-calendar-board">
+    <div ref={board} className="shared-duty-calendar-board">
     <header className="shared-duty-calendar-toolbar">
       <div className="shared-duty-calendar-navigation" role="group" aria-label="캘린더 기간 이동">
         <button type="button" aria-label={mode === "month" ? "이전 달" : "이전 주"} onClick={() => changePeriod(-1)}>‹</button>

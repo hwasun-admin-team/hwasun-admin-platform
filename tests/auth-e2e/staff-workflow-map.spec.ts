@@ -66,7 +66,7 @@ async function seedMap() {
   return { expense, ledger, daily, extra };
 }
 
-async function connect(page: Page, actor: "staff" | "applicant", service: ReturnType<typeof workflowSqlService>, viewport?: { width: number; height: number }) {
+async function connect(page: Page, actor: "staff" | "applicant", service: ReturnType<typeof workflowSqlService>) {
   page.setDefaultTimeout(10_000);
   await scenario(page, actor, []);
   await service.attachRpcs(page, ids[actor], [
@@ -82,14 +82,8 @@ async function connect(page: Page, actor: "staff" | "applicant", service: Return
     const allowed = await service.run<boolean>(ids[actor], "select exists(select from storage.objects where bucket_id='hwasun-staff-workflow' and name=$1) result", [path]);
     await route.fulfill(allowed ? { contentType: "text/plain", body: "123" } : { status: 403, json: { message: "private original" } });
   });
-  if (viewport) {
-    await page.goto("/?view=common-staff-duties&dutyPanel=map");
-    await page.getByRole("region", { name: "공유 업무 지도", exact: true }).waitFor();
-    await page.setViewportSize(viewport);
-  } else {
-    await page.reload();
-    await page.getByRole("button", { name: "공유 업무 지도", exact: true }).click();
-  }
+  await page.reload();
+  await page.getByRole("button", { name: "공유 업무 지도", exact: true }).click();
   return page.getByRole("region", { name: "공유 업무 지도", exact: true });
 }
 
@@ -211,14 +205,20 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
 test("a mobile worker classifies a completed DOT for evidence, returns through the archive and another worker sees no private map data", async ({ page, browser }) => {
   test.setTimeout(90_000);
   const mobile = { width: 390, height: 844 };
-  const other = await browser.newContext();
+  await page.setViewportSize(mobile);
+  const other = await browser.newContext({ viewport: mobile });
   const data = await seedMap();
   try {
     const service = workflowSqlService();
-    const map = await connect(page, "staff", service, mobile);
+    const map = await connect(page, "staff", service);
     await map.getByLabel("업무 범위").selectOption({ label: "지출 최종업무" });
     await expect(node(map, data.expense)).toBeVisible();
     await expect(node(map, data.extra)).toHaveCount(0);
+    await expect.poll(() => node(map, data.expense).evaluate(card => {
+      const frame = card.closest(".work-map-scroll")!.getBoundingClientRect();
+      const goal = card.getBoundingClientRect();
+      return goal.left >= frame.left - 1 && goal.right <= frame.right + 1;
+    })).toBe(true);
     await node(map, data.daily).click();
     await focusPanel(map).getByRole("button", { name: "보관함에서 열기" }).click();
     const archive = page.getByRole("region", { name: "공유 업무 보관함", exact: true });
@@ -237,7 +237,7 @@ test("a mobile worker classifies a completed DOT for evidence, returns through t
     await expect(archive.locator(".workflow-case-list")).toContainText(names.daily);
 
     const secondPage = await other.newPage();
-    const secondMap = await connect(secondPage, "applicant", service, mobile);
+    const secondMap = await connect(secondPage, "applicant", service);
     await secondMap.getByLabel("지도 검색").fill(names.expense);
     for (const title of Object.values(names)) await expect(secondMap).not.toContainText(title);
   } finally {
