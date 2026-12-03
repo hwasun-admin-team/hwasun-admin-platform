@@ -8,6 +8,12 @@ create table portal_private.staff_workflow_related_bands (
   source_case_id uuid not null,
   target_case_id uuid not null,
   revision integer not null default 1 check (revision > 0),
+  created_by uuid not null references auth.users(id),
+  created_at timestamptz not null default statement_timestamp(),
+  ended_by uuid references auth.users(id),
+  ended_at timestamptz,
+  check ((ended_at is null) = (ended_by is null)),
+  check (ended_at is null or (ended_at >= created_at and revision > 1)),
   primary key(project_id,id),
   unique(project_id,source_case_id,id),
   foreign key(project_id,source_case_id) references portal_private.staff_workflow_cases(project_id,id),
@@ -15,27 +21,48 @@ create table portal_private.staff_workflow_related_bands (
   check (source_case_id <> target_case_id)
 );
 create unique index staff_related_pair on portal_private.staff_workflow_related_bands
-  (project_id,least(source_case_id,target_case_id),greatest(source_case_id,target_case_id));
-create index staff_related_target on portal_private.staff_workflow_related_bands(project_id,target_case_id);
+  (project_id,least(source_case_id,target_case_id),greatest(source_case_id,target_case_id)) where ended_at is null;
+create index staff_related_target on portal_private.staff_workflow_related_bands(project_id,target_case_id) where ended_at is null;
+
+-- A reference keeps its identity for the entire interval it is selected. A
+-- later re-selection starts a new interval with its own audit record and ID.
 create table portal_private.staff_workflow_related_files (
   project_id uuid not null,
   relation_id uuid not null,
   source_case_id uuid not null,
   file_id uuid not null,
   id uuid not null default gen_random_uuid(),
-  primary key(project_id,relation_id,file_id),
+  selected_revision integer not null check (selected_revision > 0),
+  selected_by uuid not null references auth.users(id),
+  selected_at timestamptz not null default statement_timestamp(),
+  ended_revision integer,
+  ended_by uuid references auth.users(id),
+  ended_at timestamptz,
+  check ((ended_revision is null) = (ended_by is null) and (ended_revision is null) = (ended_at is null)),
+  check (ended_revision is null or (ended_revision > selected_revision and ended_at >= selected_at)),
+  primary key(project_id,relation_id,file_id,selected_revision),
   unique(project_id,id),
-  foreign key(project_id,source_case_id,relation_id) references portal_private.staff_workflow_related_bands(project_id,source_case_id,id) on delete cascade,
+  foreign key(project_id,source_case_id,relation_id) references portal_private.staff_workflow_related_bands(project_id,source_case_id,id),
   foreign key(project_id,source_case_id,file_id) references portal_private.staff_workflow_files(project_id,case_id,id)
 );
+create unique index staff_related_current_file on portal_private.staff_workflow_related_files(project_id,relation_id,file_id) where ended_revision is null;
 create index staff_related_original on portal_private.staff_workflow_related_files(project_id,source_case_id,file_id);
 alter table portal_private.staff_workflow_related_bands enable row level security;
 alter table portal_private.staff_workflow_related_files enable row level security;
 revoke all on portal_private.staff_workflow_related_bands,portal_private.staff_workflow_related_files from public,anon,authenticated,service_role;
-grant select,insert,delete on portal_private.staff_workflow_related_bands,portal_private.staff_workflow_related_files to portal_foundation_executor;
-grant update(revision) on portal_private.staff_workflow_related_bands to portal_foundation_executor;
-create policy staff_related_access on portal_private.staff_workflow_related_bands to portal_foundation_executor using(true) with check(true);
-create policy staff_related_files_access on portal_private.staff_workflow_related_files to portal_foundation_executor using(true) with check(true);
+grant select,insert on portal_private.staff_workflow_related_bands,portal_private.staff_workflow_related_files to portal_foundation_executor;
+grant update(revision,ended_at,ended_by) on portal_private.staff_workflow_related_bands to portal_foundation_executor;
+grant update(ended_revision,ended_at,ended_by) on portal_private.staff_workflow_related_files to portal_foundation_executor;
+create policy staff_related_read on portal_private.staff_workflow_related_bands for select to portal_foundation_executor using(true);
+create policy staff_related_create on portal_private.staff_workflow_related_bands for insert to portal_foundation_executor
+  with check (created_by=(select portal_private.foundation_actor()) and revision=1 and ended_at is null);
+create policy staff_related_change on portal_private.staff_workflow_related_bands for update to portal_foundation_executor using (ended_at is null)
+  with check (ended_at is null or ended_by=(select portal_private.foundation_actor()));
+create policy staff_related_files_read on portal_private.staff_workflow_related_files for select to portal_foundation_executor using(true);
+create policy staff_related_files_add on portal_private.staff_workflow_related_files for insert to portal_foundation_executor
+  with check (selected_by=(select portal_private.foundation_actor()) and ended_revision is null);
+create policy staff_related_files_end on portal_private.staff_workflow_related_files for update to portal_foundation_executor using (ended_revision is null)
+  with check (ended_revision is not null and ended_by=(select portal_private.foundation_actor()));
 
 grant portal_foundation_executor to current_user with inherit false,set true;
 grant create on schema public,portal_private to portal_foundation_executor;
@@ -81,7 +108,7 @@ begin
   if not p_remove and (source_scope.revision<>p_source_revision or target_scope.revision<>p_target_revision) then
     raise exception using errcode='40001',message='staff_workflow_revision_conflict';
   end if;
-  select * into previous from portal_private.staff_workflow_related_bands r where r.project_id=p_project
+  select * into previous from portal_private.staff_workflow_related_bands r where r.project_id=p_project and r.ended_at is null
     and least(r.source_case_id,r.target_case_id)=least(p_source,p_target)
     and greatest(r.source_case_id,r.target_case_id)=greatest(p_source,p_target);
   if (previous.id,coalesce(previous.revision,0)) is distinct from (p_link,p_revision) or
@@ -89,7 +116,10 @@ begin
     raise exception using errcode='40001',message='staff_workflow_revision_conflict';
   end if;
   if p_remove then
-    delete from portal_private.staff_workflow_related_bands where (project_id,id)=(p_project,previous.id);
+    update portal_private.staff_workflow_related_bands set revision=revision+1,ended_by=p_actor,ended_at=statement_timestamp()
+      where (project_id,id,revision)=(p_project,previous.id,p_revision) and ended_at is null returning * into strict previous;
+    update portal_private.staff_workflow_related_files set ended_revision=previous.revision,ended_by=p_actor,ended_at=previous.ended_at
+      where (project_id,relation_id)=(p_project,previous.id) and ended_revision is null;
   else
     if cardinality(selected)>0 and source_owner<>p_actor and not source_scope.can_manage then
       raise exception using errcode='42501',message='staff_workflow_unavailable';
@@ -99,17 +129,19 @@ begin
       raise exception using errcode='22023',message='staff_workflow_invalid_files';
     end if;
     current_ids:=array(select file_id from portal_private.staff_workflow_related_files
-      where (project_id,relation_id)=(p_project,previous.id) order by file_id);
+      where (project_id,relation_id)=(p_project,previous.id) and ended_revision is null order by file_id);
     if previous.id is null then
-      insert into portal_private.staff_workflow_related_bands(project_id,source_case_id,target_case_id)
-        values(p_project,p_source,p_target) returning * into previous;
+      insert into portal_private.staff_workflow_related_bands(project_id,source_case_id,target_case_id,created_by)
+        values(p_project,p_source,p_target,p_actor) returning * into previous;
     elsif current_ids is distinct from selected then
       if source_owner<>p_actor and not source_scope.can_manage then raise exception using errcode='42501',message='staff_workflow_unavailable'; end if;
-      update portal_private.staff_workflow_related_bands set revision=revision+1 where (project_id,id)=(p_project,previous.id);
+      update portal_private.staff_workflow_related_bands set revision=revision+1
+        where (project_id,id,revision)=(p_project,previous.id,p_revision) and ended_at is null returning * into strict previous;
+      update portal_private.staff_workflow_related_files set ended_revision=previous.revision,ended_by=p_actor,ended_at=statement_timestamp()
+        where (project_id,relation_id)=(p_project,previous.id) and ended_revision is null and not(file_id=any(selected));
     end if;
-    delete from portal_private.staff_workflow_related_files where (project_id,relation_id)=(p_project,previous.id) and not(file_id=any(selected));
-    insert into portal_private.staff_workflow_related_files(project_id,relation_id,source_case_id,file_id)
-      select p_project,previous.id,p_source,f from unnest(selected) f on conflict do nothing;
+    insert into portal_private.staff_workflow_related_files(project_id,relation_id,source_case_id,file_id,selected_revision,selected_by)
+      select p_project,previous.id,p_source,f,previous.revision,p_actor from unnest(selected) f where not(f=any(current_ids));
   end if;
   insert into portal_private.staff_workflow_flow_receipts values(p_project,p_actor,p_request,fingerprint,previous.id);
   return jsonb_build_object('id',previous.id);
@@ -129,10 +161,10 @@ returns void language sql volatile security invoker set search_path='' set row_s
     join portal_private.staff_duty_tasks dest on (dest.project_id,dest.id)=(reg.project_id,reg.duty_id)
     where n."nodeId"='duty:'||reg.source_duty_id and dest.assignee_id=p_actor and dest.shared_team is null and dest.deleted_at is null
   )
-  insert into portal_private.staff_workflow_related_bands(project_id,source_case_id,target_case_id)
-    select p_project,src.execution,dest.execution from portal_private.staff_workflow_related_bands r
+  insert into portal_private.staff_workflow_related_bands(project_id,source_case_id,target_case_id,created_by)
+    select p_project,src.execution,dest.execution,p_actor from portal_private.staff_workflow_related_bands r
     join fresh src on src.original=r.source_case_id join fresh dest on dest.original=r.target_case_id
-    where r.project_id=p_project;
+    where r.project_id=p_project and r.ended_at is null;
 $$;
 revoke all on function portal_private.staff_map_register_peers(uuid,uuid,jsonb) from public,anon,authenticated,service_role;
 
@@ -157,7 +189,7 @@ begin
   select r.target_case_id,null,null,f.case_id,f.id,'reused',r.id
   from portal_private.staff_workflow_related_bands r join portal_private.staff_workflow_related_files x on (x.project_id,x.relation_id)=(r.project_id,r.id)
   join portal_private.staff_workflow_files f on (f.project_id,f.case_id,f.id)=(x.project_id,x.source_case_id,x.file_id)
-  where r.project_id=p_project and r.target_case_id=any(p_targets) and r.source_case_id=any(p_cases)
+  where r.project_id=p_project and r.ended_at is null and x.ended_revision is null and r.target_case_id=any(p_targets) and r.source_case_id=any(p_cases)
     and f.committed_at is not null and (f.kind='material' or f.case_id=any(p_finals));$b$),
     ('portal_private.staff_map_overview(uuid,uuid)',
       $a$      c.revision,c.status,c.updated_at$a$,$b$      t.revision duty_revision,c.revision,c.status,c.updated_at$b$),
@@ -169,14 +201,14 @@ begin
         'targetCaseId',r.target_case_id,'revision',r.revision,'canEdit',dest.can_edit and dest.status='open',
         'fileIds',array(select x.file_id from portal_private.staff_workflow_related_files x
           join portal_private.staff_workflow_files f on (f.project_id,f.case_id,f.id)=(x.project_id,x.source_case_id,x.file_id)
-          where (x.project_id,x.relation_id)=(r.project_id,r.id) and f.committed_at is not null and (f.kind='material' or src.can_edit)
+          where (x.project_id,x.relation_id)=(r.project_id,r.id) and x.ended_revision is null and f.committed_at is not null and (f.kind='material' or src.can_edit)
           order by x.file_id)) order by r.id)
       from portal_private.staff_workflow_related_bands r join cases src on src.id=r.source_case_id
-        join cases dest on dest.id=r.target_case_id where r.project_id=p_project),'[]'),
+        join cases dest on dest.id=r.target_case_id where r.project_id=p_project and r.ended_at is null),'[]'),
     'links',coalesce((select jsonb_agg($b$),
     ('portal_private.staff_duty_calendar_command(uuid,uuid,uuid,jsonb)',
       $a$    deleted_on := changed_at;$a$,
-      $b$    if exists(select from portal_private.staff_workflow_related_bands r where r.project_id=p_project
+      $b$    if exists(select from portal_private.staff_workflow_related_bands r where r.project_id=p_project and r.ended_at is null
           and (r.source_case_id=task.id or r.target_case_id=task.id)) then
         raise exception using errcode='22023',message='staff_duty_flow_record_in_use';
       end if;
@@ -191,7 +223,7 @@ begin
       on (x.project_id,x.relation_id)=(r.project_id,r.id) join portal_private.staff_workflow_files f
       on (f.project_id,f.case_id,f.id)=(x.project_id,x.source_case_id,x.file_id)
     join portal_private.staff_duty_tasks t on (t.project_id,t.id)=(r.project_id,r.source_case_id)
-    where (r.project_id,r.target_case_id)=(p_project,p_case) and t.deleted_at is null and f.committed_at is not null
+    where (r.project_id,r.target_case_id)=(p_project,p_case) and r.ended_at is null and x.ended_revision is null and t.deleted_at is null and f.committed_at is not null
       and portal_private.staff_duty_visible_for(p_project,t.id,t.assignee_id,t.shared_team,p_actor,actor.team,actor.can_manage)
       and (f.kind='material' or portal_private.staff_workflow_can_read_final(p_project,r.source_case_id,p_actor,actor.can_manage))
   ) x;$b$)
