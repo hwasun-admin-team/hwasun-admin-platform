@@ -87,14 +87,17 @@ test("a completed DOT can submit an original, another band can recall it, and pr
   await page.setViewportSize({ width: 1109, height: 901 });
   await openStaffWorkflowDatabase();
   const teammate = await browser.newContext();
+  const manager = await browser.newContext();
   try {
     for (const migration of ["20261202074312_staff_workflow_stage_help",
       "20261202074735_staff_workflow_document_formats", "20261203031500_staff_workflow_material_library"])
       await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
     await db.query("insert into public.portal_projects values ($1)", [ids.project]);
-    await db.query("insert into auth.users values ($1),($2)", [ids.staff, ids.applicant]);
+    await db.query("insert into auth.users values ($1),($2),($3)", [ids.staff, ids.applicant, ids.operator]);
     await db.query("insert into public.portal_access_accounts values ($1,$2,'교육 담당','staff','active',false),($1,$3,'동료','staff','active',false)",
       [ids.project, ids.staff, ids.applicant]);
+    await db.query("insert into public.portal_memberships values ($1,$2,'coordinator')", [ids.project, ids.operator]);
+    await db.query("insert into public.portal_foundation_operators values ($1,$2,true)", [ids.project, ids.operator]);
     const source = await createBand("지난 회차 지출", "prior-proof", true);
     const target = await createBand("다음 회차 지출", "next-proof", false);
     const service = evidenceService();
@@ -166,7 +169,22 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     await otherLibrary.getByLabel("자료 검색").fill(dotTitle);
     expect((await (await searched).json()).items).toEqual([]);
     await expect(otherLibrary).not.toContainText(proof.name);
+
+    const managerPage = await manager.newPage();
+    await scenario(managerPage, "operator", [source]);
+    await service.attach(managerPage, ids.operator);
+    await managerPage.getByRole("button", { name: "전체 업무", exact: true }).click();
+    const managerDrawer = await openCalendarRecord(managerPage, source.title);
+    const managerDot = managerDrawer.locator('[data-workflow-subtask="prior-proof"]');
+    await managerDot.locator("summary").filter({ hasText: "제출 자료" }).click();
+    const supplement = { ...proof, name: "추가 확인.txt", buffer: Buffer.from("합성 관리자 제출") };
+    await managerDot.locator("input[type=file]").setInputFiles(supplement);
+    await managerDot.getByRole("button", { name: "점 업무 자료 저장", exact: true }).click();
+    await expect(managerDot.getByRole("button", { name: supplement.name + " 다운로드" })).toBeVisible();
+    await retained.getByLabel("자료 검색").fill(supplement.name);
+    await expect(retained).toContainText(supplement.name);
   } finally {
+    await manager.close();
     await teammate.close();
     await db.close();
   }

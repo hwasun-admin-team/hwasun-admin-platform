@@ -100,6 +100,14 @@ it("enforces both cases at read/link time and does not let a teammate forward so
   expect(await objectCount(colleague,path)).toBe(0);
   await expect(link(colleague,target.id,target.dot.key,source.id,fileId)).rejects.toMatchObject({code:"42501"});
   expect((await files(manager,target.id)).map(f=>f.id)).toEqual([alias.id]);
+  await db.query("update portal_private.staff_duty_tasks set shared_team='교육팀' where id=$1",[target.id]);
+  expect((await catalog(owner,"자료 확인","직원 인사")).items).toHaveLength(1);
+  await db.query("update portal_private.staff_duty_tasks set shared_team=null where id=$1",[target.id]);
+  await expect(files(owner,target.id)).rejects.toMatchObject({code:"42501"});
+  expect((await catalog(owner,"자료 확인","직원 인사")).items).toEqual([]);
+  expect((await catalog(owner,"자료 확인","교육생 관리")).items).toHaveLength(1);
+  await expect(asActor(owner,"select public.portal_staff_workflow_material_library_v1($1,$2) result",[randomUUID(),owner]))
+    .rejects.toMatchObject({code:"42501"});
   await expect(catalog(randomUUID())).rejects.toMatchObject({code:"42501"});
 });
 
@@ -129,6 +137,10 @@ it("returns deterministic pages of searchable files with section filters and dir
   await db.query(`insert into portal_private.staff_workflow_files(project_id,case_id,id,kind,filename,mime,size_bytes,sha256,uploader,uploader_name,committed_at)
     select $1,$2,gen_random_uuid(),'material','검색문서'||n||'.txt','text/plain',3,$3,$4,'담당자',now() from generate_series(1,32) n`,
     [project,target.id,"a".repeat(64),owner]);
+  const finalFile=randomUUID();
+  await db.query(`insert into portal_private.staff_workflow_files(project_id,case_id,id,kind,filename,mime,size_bytes,sha256,uploader,uploader_name,committed_at)
+    values($1,$2,$3,'final','검색문서-확정본.txt','text/plain',3,$4,$5,'담당자',now())`,[project,target.id,finalFile,"a".repeat(64),owner]);
+  await expect(link(owner,target.id,target.dot.key,target.id,finalFile)).rejects.toMatchObject({code:"42501"});
   const first=await catalog(owner,"검색문서","검색 시험");
   const second=await catalog(owner,"검색문서","검색 시험","",30);
   expect(first.sections).toContain("검색 시험");
