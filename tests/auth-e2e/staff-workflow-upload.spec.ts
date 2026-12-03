@@ -63,7 +63,7 @@ test("native picker returns to the same stage and DOT after policy checks, retri
   expect(files.map(file => [file.stepKey, file.dotKey ?? null])).toEqual([["prior-custom", "document"], ["prior-custom", null]]);
   await page.reload();
   drawer = await openCalendarRecord(page, activeTitle);
-  await drawer.locator('[data-workflow-subtask="document"] summary').click();
+  await drawer.locator('[data-workflow-subtask="document"] .workflow-dot-materials > summary').click();
   for (const file of originals) {
     const [download] = await Promise.all([page.waitForEvent("download"), drawer.getByRole("button", { name: file.name + " 다운로드" }).click()]);
     expect(download.suggestedFilename()).toBe(file.name);

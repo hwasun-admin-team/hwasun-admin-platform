@@ -1308,7 +1308,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           active={active} canManage={manager} onChanged={refreshWorkflows} requestedCaseId={requestedCase}
           reloadToken={revision} onPendingChange={archivePending} onCloseCase={() => updateCaseAddress(null, true)}
           onCaseAddressChange={id => setCaseUrl(id, true)}
-          onCompleteWork={completeArchivedWork} recurringDutyIds={recurringDutyIds} />
+          onCompleteWork={completeArchivedWork} recurringDutyIds={recurringDutyIds} materialSections={calendarSections.map(section => section.title)} />
       </>}
       {snapshot && display === "category" && <SharedDutyCategoryReview tasks={visibleTasks} categories={editableSections}
         categoryByDuty={categoryByDuty} quickCategories={quickCategories} today={today} busy={blocked || proceduresLoading} error={writeError}

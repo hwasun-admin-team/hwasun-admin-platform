@@ -1,5 +1,5 @@
 import { workflowMaterialFormat } from "./shared-duty-calendar-suggestions";
-import type { StaffWorkflowFile } from "./staff-workflow-files-api";
+import { staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
 import { workflowStepTitleLimit, type WorkflowStageSubtask, type WorkflowStep } from "./staff-workflow-model";
 
@@ -17,7 +17,7 @@ export function submissionFormats(files: readonly StaffWorkflowFile[]) {
 }
 
 export function distinctMaterials(files: readonly StaffWorkflowFile[]) {
-  return [...new Map(files.map(file => [file.id, file])).values()];
+  return [...new Map(files.map(file => [staffWorkflowOriginalKey(file), file])).values()];
 }
 
 /** Sources are the scoped get/list/flow results for the case explicitly selected by the worker. */

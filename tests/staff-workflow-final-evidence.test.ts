@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { unzipSync } from "fflate";
 import { collectFinalEvidence } from "../src/staff-workflow-final-evidence";
+import { makeEvidenceArchive } from "../src/staff-workflow-evidence-zip";
+import { projectCalendarTimeline } from "../src/shared-duty-calendar-timeline";
 import type { StaffWorkflowFile } from "../src/staff-workflow-files-api";
 import type { WorkflowFlowLink } from "../src/staff-workflow-flow";
 import type { WorkflowDetails, WorkflowStep } from "../src/staff-workflow-model";
@@ -36,5 +39,27 @@ describe("final work evidence overview", () => {
   it("does not declare a missing file when lists are unavailable or a stage is skipped", () => {
     expect(collectFinalEvidence(details,null,[]).gapCount).toBe(0);
     expect(collectFinalEvidence(details,[],[]).stages[1].gaps).toEqual([]);
+  });
+
+  it("shows each DOT's reused file in the ribbon, satisfies each DOT, and archives its original only once", async () => {
+    const first: StaffWorkflowFile = { ...file, id: "reference-a", originalFileId: linkedFile.id, originalCaseId: linkedFile.caseId,
+      originalCaseTitle: "지난 업무", name: linkedFile.name, size: 1 };
+    const second = { ...first, id: "reference-b", dotKey: "check" };
+    const links = [link, { ...link, id: "next-date", occurrenceOn: "2026-12-02" }];
+    const evidence = collectFinalEvidence(details, [first, second], links);
+    expect(evidence.stages[0].rows).toHaveLength(1);
+    expect(evidence.stages[0].rows[0].origins).toEqual(["기록 확인", "검수", "기존 DOT"]);
+    expect(evidence.gapCount).toBe(0);
+    expect(evidence.originals).toEqual([first]);
+    const preview = projectCalendarTimeline(details.case, [first, second], links);
+    expect(preview.stages[0].dots.map(dot => dot.files.map(item => item.name))).toEqual(Array(4).fill([first.name]));
+    const downloads: string[] = [];
+    const archive = await makeEvidenceArchive(evidence.originals, async row => {
+      downloads.push(row.id);
+      return new Blob(["1"]);
+    }, () => true, () => {});
+    expect(downloads).toEqual([first.id]);
+    expect(Object.keys(unzipSync(new Uint8Array(await archive.arrayBuffer())))).toEqual(["증빙/01_" + first.name, "증빙목록.csv"]);
+    expect(collectFinalEvidence(details, [], []).gapCount).toBe(2);
   });
 });
