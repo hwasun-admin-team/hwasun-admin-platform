@@ -2,16 +2,18 @@
   min-height: 2rem;
   padding: .15rem .35rem;
   color: var(--si-green);
-  border-color: transparent;
-  background: transparent;
+  border: 1px solid #73978a;
+  border-radius: .35rem;
+  background: #f7fcfa;
   font: inherit;
-  text-decoration: underline;
-  text-underline-offset: .22em;
   white-space: nowrap;
+}
+.smart-inventory td button.si-stock-price-open:enabled:is(:hover, :focus-visible) {
+  border-color: var(--si-green);
+  background: var(--si-pale);
 }
 .smart-inventory td button.si-stock-price-inline {
   margin: 0;
-  padding-inline: 0;
   justify-self: start;
   max-width: 100%;
   white-space: normal;

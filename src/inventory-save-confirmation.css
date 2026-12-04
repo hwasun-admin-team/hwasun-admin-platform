@@ -1,0 +1,50 @@
+.smart-inventory .si-dialog:has(.si-save-review) {
+  width: min(35rem, calc(100vw - 1.25rem));
+  font-size: 1rem;
+  text-align: start;
+  white-space: normal;
+}
+.smart-inventory .si-dialog:has(.si-save-review) .si-dialog-content { padding-block-end: 0; }
+.smart-inventory .si-dialog:has(.si-save-review) button { margin: 0; min-height: 44px; }
+.smart-inventory .si-save-review {
+  line-height: 1.5;
+  color: #172f42;
+  overflow-wrap: anywhere;
+}
+.smart-inventory .si-save-review > strong { display: block; font-size: 1rem; }
+.smart-inventory .si-save-review > p { margin: .35rem 0; color: #3d5264; white-space: pre-wrap; }
+.smart-inventory .si-save-review > p[role=alert] { color: var(--si-red); }
+.smart-inventory .si-save-review ul { margin: 0; padding: 0; list-style: none; }
+.smart-inventory .si-save-review-head,
+.smart-inventory .si-save-review li {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, .7fr) repeat(2, minmax(0, 1fr));
+  gap: .3rem .85rem;
+  padding-block: .65rem;
+  border-top: 1px solid #cfdae2;
+  font-size: .92rem;
+}
+.smart-inventory .si-save-review-head { margin-top: .8rem; border: 0; font-weight: 700; }
+.smart-inventory .si-save-review span { color: #485c6c; font-size: .8rem; }
+.smart-inventory .si-save-review li span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.smart-inventory .si-save-review bdi { white-space: pre-wrap; }
+.smart-inventory .si-save-review li > div:last-child bdi { color: #075845; font-weight: 700; }
+.smart-inventory .si-save-review-actions {
+  display: flex;
+  justify-content: end;
+  gap: .5rem;
+  position: sticky;
+  bottom: 0;
+  padding-block: .85rem;
+  border-top: 1px solid #bccbd6;
+  background: white;
+}
+.smart-inventory .si-save-review-actions button { min-width: 5.25rem; }
+@media (max-width: 460px) {
+  .smart-inventory .si-save-review-head { display: none; }
+  .smart-inventory .si-save-review ul { margin-top: .8rem; }
+  .smart-inventory .si-save-review li span { position: static; clip-path: none; width: auto; height: auto; overflow: visible; }
+  .smart-inventory .si-save-review-actions button { flex: 1; }
+  .smart-inventory .si-save-review li { grid-template-columns: minmax(0, 1fr); }
+  .smart-inventory .si-save-review li > div { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: baseline; }
+}

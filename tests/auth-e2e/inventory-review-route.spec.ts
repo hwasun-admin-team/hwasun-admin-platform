@@ -56,38 +56,70 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     const row = stock.locator(`tbody[data-item-id="${reviewItems[0]}"]`);
     const summary = row.locator(".si-stock-item > summary");
     await summary.click();
-    const form = row.locator(".si-stock-detail .si-stock-item-form");
-    const info = form.locator("dl");
+    const detail = row.locator(".si-stock-detail");
+    const form = detail.locator(".si-stock-item-form");
+    const info = detail.locator("dl.si-stock-info");
+    const records = detail.locator("dl.si-stock-records");
+    const save = form.getByRole("button", { name: "변경 저장", exact: true });
+    const cancel = form.getByRole("button", { name: "취소", exact: true });
+    const confirmation = page.getByRole("dialog", { name: "저장하시겠습니까?", exact: true });
     const name = form.getByLabel("물품명", { exact: true });
     const category = info.getByRole("combobox", { name: "관 · 항 · 목", exact: true });
     const use = info.getByRole("combobox", { name: "용도분류", exact: true });
     const location = info.getByRole("combobox", { name: "보관 위치", exact: true });
     const customLocation = info.getByLabel("보관 위치 직접 입력", { exact: true });
     async function checkDetails() {
-      await expect(row.locator(".si-stock-detail dl")).toHaveCount(1);
+      await expect(detail.locator("dl")).toHaveCount(2);
       await expect(info).toBeVisible();
+      await expect(records).toBeVisible();
+      await expect(records.locator("input, select, textarea")).toHaveCount(0);
+      for (const button of [save, cancel]) {
+        await expect(button).toBeVisible();
+        await expect(button).toBeDisabled();
+      }
       await expect(form.locator(":is(input, select, textarea):not(dl *)")).toHaveCount(1);
       await expect(info.getByLabel("물품명", { exact: true })).toHaveCount(0);
       for (const label of ["규격", "단위", "최소 재고", "메모", "종류", "관 · 항 · 목", "용도분류", "보관 위치"]) {
         await expect(info.getByLabel(label, { exact: true })).toBeEditable();
       }
-      for (const [label, value] of [["고유번호", "26110041"], ["등록일", "2026-11-18"], ["재고 금액", "500원"]]) {
-        await expect(info.getByText(label, { exact: true }).locator("+ dd")).toHaveText(value);
+      for (const [label, value] of [["고유번호", "26110041"], ["등록일", "2026-11-18"], ["최근 입고 단가", "100원"], ["재고 금액", "500원"]]) {
+        await expect(records.getByText(label, { exact: true }).locator("+ dd")).toHaveText(value);
       }
     }
     await checkDetails();
     await expect(name).toHaveValue(reviewNames[0]);
     await name.fill("취소할 이름");
+    await name.press("Enter");
+    await expect(confirmation).toHaveCount(0);
     await use.selectOption({ label: purpose.name });
     await location.selectOption({ label: "직접 입력" });
     await customLocation.fill("취소할 보관 위치");
     await expect(customLocation).toHaveValue("취소할 보관 위치");
-    await form.getByRole("button", { name: "취소", exact: true }).click();
+    const longNote = "이동 수업 후 교실과 창고의 물품을 구분하고 담당자가 확인한 뒤 반납합니다. ".repeat(5).trim();
+    await info.getByLabel("메모", { exact: true }).fill(longNote);
+    await customLocation.focus();
+    await customLocation.press("Tab");
+    await expect(confirmation).toHaveCount(0);
+    expect(api.attempts).toHaveLength(0);
+    await save.click();
+    await expect(confirmation).toContainText("취소할 이름");
+    await expect(confirmation).toContainText("취소할 보관 위치");
+    await expect(confirmation).toContainText(longNote);
+    expect(await confirmation.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(confirmation).toBeHidden();
+    await expect(name).toHaveValue("취소할 이름");
+    await expect(customLocation).toHaveValue("취소할 보관 위치");
+    await expect(info.getByLabel("메모", { exact: true })).toHaveValue(longNote);
+    expect(api.attempts).toHaveLength(0);
+    await cancel.click();
     await expect(name).toHaveValue(reviewNames[0]);
     await expect(customLocation).toHaveCount(0);
     await expect(use).toHaveValue("");
     await expect(location.locator("option:checked")).toHaveText("합성 선반 A");
-    await expect(form.getByRole("button", { name: "변경 저장", exact: true })).toBeHidden();
+    await expect(save).toBeVisible();
+    await expect(save).toBeDisabled();
+    await expect(cancel).toBeDisabled();
     expect(state).toEqual(original);
     expect(api.attempts).toHaveLength(0);
     await name.fill("합성 종이 가위");
@@ -99,7 +131,21 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await location.selectOption({ label: "합성 새 선반" });
     await expect(form.getByRole("combobox", { name: "종류", exact: true })).toBeEnabled();
     await expect(stock.locator('[draggable="true"], .si-stock-rename, .si-stock-select')).toHaveCount(0);
-    await form.getByRole("button", { name: "변경 저장", exact: true }).click();
+    await expect(confirmation).toHaveCount(0);
+    await save.click();
+    for (const value of [reviewNames[0], "합성 종이 가위", "합성 규격", "합성 소형", "합성 선반 A", "합성 새 선반", purpose.name]) {
+      await expect(confirmation).toContainText(value);
+    }
+    expect(state).toEqual(original);
+    await confirmation.getByRole("button", { name: "취소", exact: true }).click();
+    await expect(confirmation).toBeHidden();
+    await expect(name).toHaveValue("합성 종이 가위");
+    await expect(use).toHaveValue(purpose.id);
+    await expect(location.locator("option:checked")).toHaveText("합성 새 선반");
+    expect(api.attempts).toHaveLength(0);
+    await save.click();
+    await confirmation.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(confirmation).toBeHidden();
     await expect.poll(() => state.itemPurposes[0]?.purposeId).toBe(purpose.id);
     await expect(summary).toContainText("합성 종이 가위");
     expect(api.attempts).toEqual([
@@ -147,15 +193,17 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     const total = dialog.getByLabel("재고 금액(원)", { exact: true });
     const price = dialog.getByLabel("입고 단가(원)", { exact: true });
     const save = dialog.getByRole("button", { name: "단가 정정 저장", exact: true });
+    const confirmation = page.getByRole("dialog", { name: "저장하시겠습니까?", exact: true });
+    const confirm = confirmation.getByRole("button", { name: "저장", exact: true });
     await expect(first.locator('[data-sheet-column="amount"]')).toContainText("1,600원");
     await expect(edit).toBeVisible();
     await edit.click();
     await expect(total).toHaveValue("1600");
     await dialog.getByRole("button", { name: "재고 금액 수정 닫기" }).click();
     await first.locator(".si-stock-item > summary").click();
-    const info = first.locator(".si-stock-item-form dl");
-    const detailPrice = info.getByRole("button", { name: "최근 입고 단가 정정", exact: true });
-    const detailAmount = info.getByRole("button", { name: "재고 금액 정정", exact: true });
+    const records = first.locator(".si-stock-detail dl.si-stock-records");
+    const detailPrice = records.getByRole("button", { name: "최근 입고 단가 정정", exact: true });
+    const detailAmount = records.getByRole("button", { name: "재고 금액 정정", exact: true });
     await detailPrice.click();
     await expect(price).toHaveValue("200");
     await dialog.getByRole("button", { name: "재고 금액 수정 닫기" }).click();
@@ -168,7 +216,23 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await total.fill("2401");
     await expect(save).toBeDisabled();
     await total.fill("2400");
+    await total.press("Enter");
+    await price.focus();
+    await expect(confirmation).toHaveCount(0);
+    expect(api.attempts).toHaveLength(0);
     await save.click();
+    await expect(confirmation).toContainText("200원");
+    await expect(confirmation).toContainText("300원");
+    await confirmation.getByRole("button", { name: "취소", exact: true }).click();
+    await expect(confirmation).toBeHidden();
+    await expect(total).toHaveValue("2400");
+    await expect(price).toHaveValue("300");
+    await expect(dialog.getByLabel("정정 사유", { exact: true })).toHaveValue("합성 전표의 마지막 행 확인");
+    expect(api.attempts).toHaveLength(0);
+    expect(state.operations.purchases[0].data.lines).toEqual(original);
+    await save.click();
+    await confirm.click();
+    await expect(confirmation).toBeHidden();
     await expect(dialog).toBeHidden();
     await expect(first.locator('[data-sheet-column="amount"]')).toContainText("2,400원");
     await expect(detailAmount).toContainText("2,400원");
@@ -182,6 +246,11 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await price.fill("0");
     await dialog.getByLabel("정정 사유", { exact: true }).fill("합성 무상 입고 확인");
     await save.click();
+    await expect(confirmation).toContainText("미기재");
+    await expect(confirmation).toContainText("0원");
+    expect(api.attempts).toHaveLength(1);
+    await confirm.click();
+    await expect(confirmation).toBeHidden();
     await expect(dialog).toBeHidden();
     await expect(second.locator('[data-sheet-column="amount"]')).toContainText("0원");
     expect(api.attempts[1]).toMatchObject({ type: "correctTransactionLine", id: purchase.id, expectedRevision: 2,
@@ -545,6 +614,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await first.locator(".si-stock-item > summary").click();
     await expect(first.locator(".si-stock-detail")).toContainText("26110041");
     await expect(first.locator(".si-stock-item-form")).toHaveCount(0);
+    await expect(first.getByRole("button", { name: "변경 저장", exact: true })).toHaveCount(0);
     await expect(stock.getByRole("button", { name: /재고 금액 (수정|정정)|최근 입고 단가 정정/, includeHidden: true })).toHaveCount(0);
     await page.locator("#si-tab-quarterly").click();
     await expect(page.locator("#si-quarterly [data-quarterly-item]")).toHaveCount(3);
