@@ -42,6 +42,11 @@ export function dutyDatePlan(task: CalendarTask, childIndex?: number): SharedDut
   };
 }
 
+export function dutyChecklistShape(task: CalendarTask, index: number | undefined): CalendarInterval["shape"] | undefined {
+  const kind = index === undefined ? undefined : task.structure?.checklist[index]?.childKind;
+  return kind === "band" ? "bar" : kind;
+}
+
 export function dutyCalendarInterval(task: CalendarTask, childIndex?: number): CalendarInterval | null {
   const { dueOn, startOn, recurring } = dutyDatePlan(task, childIndex);
   const from = startOn && (!dueOn || startOn <= dueOn) ? startOn : dueOn;
@@ -53,7 +58,7 @@ export function dutyCalendarInterval(task: CalendarTask, childIndex?: number): C
   const dot = !shared && (importance === "low" || importance === "normal" && singleRecurring);
   return {
     from, through, dueOn, importance, color: resolveDutyCalendarColor(task.calendar, task.id), shared,
-    shape: dot ? "dot" : "bar",
+    shape: dutyChecklistShape(task,childIndex) ?? (dot ? "dot" : "bar"),
   };
 }
 
@@ -70,7 +75,7 @@ export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number |
     const rule: DutySchedule = plan.repeat === "daily" ? { ...bounds, kind: "daily", weekdaysOnly: false }
       : plan.repeat === "weekly" ? { ...bounds, kind: "weekly", weekdays: [anchorDate.getUTCDay() || 7] }
         : { ...bounds, kind: "monthly", days: [anchorDate.getUTCDate()] };
-    const shape = !original.shared && original.importance !== "high" ? "dot" : "bar";
+    const shape = dutyChecklistShape(task,childIndex) ?? (!original.shared && original.importance !== "high" ? "dot" : "bar");
     const lastDate = bounds.endDate && bounds.endDate < end ? bounds.endDate : end;
     for (let day = anchor < start ? start : dutyDateAdd(anchor, 1); day <= lastDate; day = dutyDateAdd(day, 1)) {
       if (!isDutyScheduledDate(rule, day)) continue;
@@ -96,7 +101,7 @@ export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number |
     if (!visible || date < start || date > end || placed.some(interval => date >= interval.from && date <= interval.through)) continue;
     const interval = dutyCalendarInterval({ ...task, structure: undefined, dueOn: date,
       calendar: { importance: "normal", color: null, ...task.calendar, startOn: null, recurring: plan.recurring } });
-    if (interval) placed.push({ ...interval, from: date, through: date, dueOn: null, occurrenceOn: date });
+    if (interval) placed.push({ ...interval, shape: dutyChecklistShape(task,childIndex) ?? interval.shape, from: date, through: date, dueOn: null, occurrenceOn: date });
   }
   return placed;
 }

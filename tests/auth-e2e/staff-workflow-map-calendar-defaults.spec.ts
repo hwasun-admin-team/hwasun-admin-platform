@@ -46,7 +46,8 @@ test("a published map plan and selected original reach an independently editable
     await page.getByRole("button",{name:"공유 업무 지도",exact:true}).click();
     await page.getByRole("button",{name:"전체 업무",exact:true}).click();
     const map = page.getByRole("region",{name:"공유 업무 지도",exact:true});
-    await node(map,extra).click();
+    await map.locator('button[data-band-id="duty:' + extra + '"]').click();
+    await node(map,extra).press("Enter");
     const inspector = map.getByRole("region",{name:"선택한 업무",exact:true});
     await inspector.locator("summary").filter({hasText:"캘린더 기본 절차"}).click();
     await inspector.getByRole("button",{name:"기본 절차 저장",exact:true}).click();

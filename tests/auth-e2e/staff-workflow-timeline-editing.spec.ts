@@ -9,7 +9,6 @@ test("moving a completed DOT carrying evidence between stages preserves the orig
   test.setTimeout(120_000);
   try {
     await seedMap();
-    await db.exec(await readFile("supabase/migrations/20261204004444_staff_workflow_move_dot.sql","utf8"));
     const title = "취합할 제출 자료";
     const id = await createCase(title, true);
     await seedOriginal(id, names.file, "served");

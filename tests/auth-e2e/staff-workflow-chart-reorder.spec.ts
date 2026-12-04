@@ -40,6 +40,7 @@ test("reorders chart siblings and their DOTs as a personal layout, preserving wo
       subtasks:["one","two"].map(key => ({key, title:key, done:false, important:false})),
     });
     const map = await connect(page, "staff", workflowSqlService());
+    await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
     const writes: string[] = [];
     page.on("request", request => {
       if (/portal_staff_workflow_(?:command_v1|whiteboard_save_v[12]|map_move_v1)$/.test(request.url())) writes.push(request.url());

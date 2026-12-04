@@ -16,6 +16,7 @@ export type BoardPositions = Readonly<Record<string, BoardPoint>>;
 export type BoardImpact = "self" | "upstream" | "downstream" | "both" | "related";
 const gutter = 16,
   coordinateLimit = 1_000_000;
+export { gutter as boardGutter, coordinateLimit as boardCoordinateLimit };
 
 export function boardImpact(group: WorkMapGroup, id: string) {
   function trace(reverse: boolean) {

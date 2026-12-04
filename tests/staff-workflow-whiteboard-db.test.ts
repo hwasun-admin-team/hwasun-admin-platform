@@ -26,7 +26,7 @@ const tasks=(actor:string)=>asActor<{tasks:({id:string;title:string;registration
 
 beforeAll(async()=>{
   await openWorkflowMapDatabase();
-  for(const name of ["20261203060500_staff_duty_coassignees","20261203071000_staff_workflow_whiteboard","20261203071001_staff_workflow_related_bands","20261204002505_staff_map_layout_projection"])
+  for(const name of ["20261203060500_staff_duty_coassignees","20261203071000_staff_workflow_whiteboard","20261203071001_staff_workflow_related_bands","20261204002505_staff_map_layout_projection","20261204073832_staff_duty_child_kind"])
     await db.exec(readFileSync("supabase/migrations/"+name+".sql","utf8"));
   root=(await command(owner,{op:"create",task:{op:"create",title:"정산 절차",assigneeId:owner,visibility:"team",dueOn:"2026-11-30",
     structure:{section:"예산·회계",workType:"primary",checklist:[{title:"목록 자료",workType:null}]}},
@@ -204,4 +204,23 @@ it("loads just the requested visible layouts, keeps the old projection and ackno
   await db.query("update portal_private.staff_duty_tasks set shared_team=null where (project_id,id)=($1,$2)",[project,a]);
   expect((await positions(colleague,[a])).boards).toEqual([]);
   await expect(positions(owner,Array(129).fill(a))).rejects.toMatchObject({code:"22023"});
+});
+
+
+it("persists and registers an explicit direct-child shape without changing its parent or siblings", async () => {
+  const parent = await duty(owner,{op:"create",title:"직접 하위업무 확인",assigneeId:owner,dueOn:null,visibility:"private"});
+  const append = (childKind: string, revision: number) => ({op:"addSubtask", id:parent.id, title:childKind, workType:null, childKind, expectedRevision:revision});
+  await duty(owner, append("dot",1));
+  await duty(owner, append("band",2));
+  await expect(duty(owner, append("other",3))).rejects.toThrow("staff_duty_invalid_structure");
+  await expect(duty(owner, append("band",2))).rejects.toThrow("staff_duty_revision_conflict");
+  const stored = (await tasks(owner)).tasks.find(task => task.id === parent.id);
+  expect(stored).toMatchObject({revision:3, structure:{checklist:[
+    {title:"dot",childKind:"dot",workType:null},{title:"band",childKind:"band",workType:null},
+  ]}});
+  const ids = [key(parent.id) + "/child:0", key(parent.id) + "/child:1"];
+  const copies = await register(owner, ids, "today","2026-12-04",randomUUID(),{[parent.id]:3});
+  const all = (await tasks(owner)).tasks;
+  for (const item of copies.created)
+    expect(all.find(task => task.id === item.dutyId)).toMatchObject({calendar:{importance:item.nodeId === ids[1] ? "high" : "low"}});
 });
