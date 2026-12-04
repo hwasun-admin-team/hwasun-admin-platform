@@ -54,79 +54,9 @@ begin
          or (item->'kdcClassification' is not null and item->'kdcClassification' <> 'null'::jsonb and (
            jsonb_typeof(item->'kdcClassification') is distinct from 'string' or (
              item->>'kdcClassification' not in ('기타1','기타2')
-             and item->>'kdcClassification' !~ '^[0-9]{3}([.][0-9]{1,16})?
-        raise exception 'reference page contained an unexpected field or order'; end if;
-      previous_serial := (item->>'serial')::int;
-      seen := array_append(seen,(item->>'id')::uuid);
-      first_item := coalesce(first_item,item);
-    end loop;
-  end loop;
-  if seen is distinct from expected then raise exception 'projected copies differ from the operational catalogue'; end if;
-  detail := public.portal_library_reference_v1(sandbox_id,tester,jsonb_build_object('kind','book','id',first_item->>'id'));
-  if detail is distinct from jsonb_build_object('book', first_item,'history','[]'::jsonb) then
-    raise exception 'unexpected reference detail or loan history'; end if;
-  -- Serials identify physical copies even if several titles or ISBNs coincide.
-  -- Query a unique *title* in the synthetic test as separate coverage.
-  page := public.portal_library_reference_v1(sandbox_id,tester,
-    jsonb_build_object('kind','list','search',first_item->>'serial','limit',100,'sort','serial'));
-  if not (page->'books' @> jsonb_build_array(jsonb_build_object('id',first_item->>'id'))) then
-    raise exception 'copy number search did not find its catalogue record'; end if;
-  page := public.portal_library_reference_v1(sandbox_id,tester,
-    jsonb_build_object('kind','list','search',gen_random_uuid()::text));
-  if page->>'total' is distinct from '0' or page->'books' is distinct from '[]'::jsonb then
-    raise exception 'nonmatching search did not restrict the catalogue'; end if;
-
-  foreach query in array array[
-    '{"kind":"borrowers"}'::jsonb,'{"kind":"labels"}'::jsonb,
-    jsonb_build_object('kind','list','sourceProjectId',source_id),
-    jsonb_build_object('kind','book','id',first_item->>'id','op','edit')
-  ] loop
-    begin
-      perform public.portal_library_reference_v1(sandbox_id,tester,query);
-      raise exception 'unexpected reference operation accepted';
-    exception when invalid_parameter_value then null; end;
-  end loop;
-  -- All commands here must fail authorization *before* the read-only database
-  -- rejects an attempted write. A 25006 read-only error fails the test.
-  foreach sql_to_deny in array array[
-    format('select public.portal_library_catalog_source_v1(%L,%L)',source_id,tester),
-    format('select public.portal_library_reference_v1(%L,%L,%L)',source_id,tester,'{"kind":"list"}'),
-    format('select public.portal_library_reference_v1(%L,%L,%L)',sandbox_id,peer,'{"kind":"list"}'),
-    format('select public.portal_library_catalog_v1(%L,%L,%L)',source_id,tester,'{}'),
-    format('select public.portal_library_read_v1(%L,%L,%L)',source_id,tester,'{"kind":"borrowers"}'),
-    format('select public.portal_inventory_read_v1(%L,%L)',source_id,tester),
-    format('select public.portal_library_command_v1(%L,%L,gen_random_uuid(),%L)',source_id,tester,
-      jsonb_build_object('op','return','id',first_item->>'id','revision',first_item->'revision')),
-    'select id from portal_private.library_books limit 1',
-    'select borrower_id from portal_private.library_loans limit 1',
-    'select user_id from portal_private.library_catalog_reference_grants limit 1'
-  ] loop
-    begin
-      execute sql_to_deny;
-      raise exception 'unexpected access to source, private data, or another actor';
-    exception when insufficient_privilege then null; end;
-  end loop;
-  perform set_config('request.jwt.claim.sub',peer::text,true);
-  perform set_config('request.jwt.claims',jsonb_build_object('sub',peer,'role','authenticated')::text,true);
-  if (public.portal_library_catalog_source_v1(other_sandbox,peer)->'enabled') is distinct from 'false'::jsonb then
-    raise exception 'second practice account unexpectedly received a source'; end if;
-  begin
-    perform public.portal_library_reference_v1(other_sandbox,peer,'{"kind":"list"}');
-    raise exception 'second practice account was able to browse the operational catalogue';
-  exception when insufficient_privilege then null; end;
-  practice_access := public.portal_role_page_read_v5(other_sandbox,peer);
-  if practice_access->>'projectId' is distinct from other_sandbox::text
-     or practice_access->>'workScope' is distinct from 'library-inventory'
-     or not ((practice_access->'allowedPages') @> '["operations-inventory"]'::jsonb) then
-    raise exception 'second tester lost sandbox access'; end if;
-  reset role;
-  perform set_config('catalog_check.result',jsonb_build_object('source_copies',cardinality(expected),
-    'unique_projected_copies',cardinality(seen),'nonempty_pages',scanned_pages,
-    'reference_detail_checked',true,'source_writes_denied',true,'peer_practice_scope_checked',true)::text,true);
-end
-$check$;
-
-           )))
+             and item->>'kdcClassification' !~ '^[0-9]{3}$'
+           )
+         ))
          or item->>'note' is distinct from '' or (item->>'serial')::int <= previous_serial then
         raise exception 'reference page contained an unexpected field or order'; end if;
       previous_serial := (item->>'serial')::int;

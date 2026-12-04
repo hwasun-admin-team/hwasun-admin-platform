@@ -1,8 +1,8 @@
 begin;
 
--- Keep former shelf/format numbers intact. KDC includes leading zeros and decimals.
+-- Keep former shelf/format numbers intact. KDC uses three text digits and preserves leading zeros.
 alter table portal_private.library_books add column kdc_classification text
-  check (kdc_classification in ('기타1','기타2') or kdc_classification ~ '^[0-9]{3}([.][0-9]{1,16})?$');
+  check (kdc_classification in ('기타1','기타2') or kdc_classification ~ '^[0-9]{3}$');
 grant update (kdc_classification) on portal_private.library_books to portal_foundation_executor;
 
 do $view$
@@ -40,7 +40,7 @@ begin
     if cmd->'kdcClassification' <> 'null'::jsonb and (
        jsonb_typeof(cmd->'kdcClassification') is distinct from 'string' or (
          cmd->>'kdcClassification' not in ('기타1','기타2')
-         and cmd->>'kdcClassification' !~ '^[0-9]{3}([.][0-9]{1,16})?$'
+         and cmd->>'kdcClassification' !~ '^[0-9]{3}$'
        )
     ) then
       raise exception using errcode='22023', message='library_invalid_classification';

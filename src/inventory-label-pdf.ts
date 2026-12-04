@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "./smart-inventory-model";
 import { libraryClassification, librarySheet, validLibraryClassification } from "./library-label-layout";
-import { isLibraryKdcClassification } from "./library-kdc";
+import { isLibraryKdcClassification, libraryKdcLabel } from "./library-kdc";
 import { parseLibraryBookNumber } from "./library-book-number";
 import inventoryFontUrl from "./assets/inventory/NotoSansKR-Regular.ttf?url";
 import inventoryFontLicense from "./assets/inventory/NotoSansKR-OFL.txt?raw";
@@ -675,7 +675,7 @@ const sampleLabels = [
   [172, "우리 골목의 여름", "정하늘", "느린숲", 111, null],
   [501, "하루를 정리하는 연습", "한지우", "작은걸음", 200, null],
   [502, "그림으로 익히는 작은 습관", "박온유", "모아책방", 221, null],
-  [503, "느티나무 아래 약속", "김나루", "다정한책", 300, "813.7"],
+  [503, "느티나무 아래 약속", "김나루", "다정한책", 300, "813"],
   [42, "컴퓨터 첫걸음", "고하랑", "들길출판", 120, "004"],
   [505, "연필로 시작하는 하루", "진소라", "온기문고", 210, "기타1"],
   [506, "비 오는 날의 식탁", "최나무", "다정한책", 310, null],
@@ -733,7 +733,7 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
   if (classification?.steady) page.drawRectangle({ x, y: bottom + lowerHeight, width: half * 2, height: upperHeight, color: orange });
   for (const left of [x, x + half]) {
     if (kdc) {
-      const caption = `주제 분류 ${kdc}`;
+      const caption = `주제 분류 ${libraryKdcLabel(kdc)}`;
       const width = half - mm(5);
       const maximumSize = 11;
       const measured = Math.max(font.widthOfTextAtSize(caption, maximumSize), renderedTextWidth(caption,font,maximumSize));

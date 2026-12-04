@@ -1131,7 +1131,7 @@ it("persists KDC and each fallback through create, edit, labels and reference se
     [source,staff,JSON.stringify({search})]);
   const title = "Synthetic KDC book";
   const create = {op:"create",title,barcode,allowShared:false};
-  for (const value of [430,"43","430.","004.12345678901234567","기타","기타3","430\n"]) {
+  for (const value of [430,"43","430.","004.16","813.7","4300","４３０","기타","기타3","430\n"]) {
     await expect(command({...create,kdcClassification:value})).rejects.toMatchObject({code:"22023",message:"library_invalid_classification"});
   }
 
@@ -1147,14 +1147,14 @@ it("persists KDC and each fallback through create, edit, labels and reference se
   await expect(detail()).resolves.toMatchObject({book:{id,kdcClassification:"기타2",quick:true,revision:2}});
   await expect(reference({kind:"list",search:"기타2"})).resolves.toMatchObject({books:[{id,kdcClassification:"기타2",note:""}]});
 
-  await command({...edit,revision:2,kdcClassification:"004.16",classificationCode:100});
+  await command({...edit,revision:2,kdcClassification:"004",classificationCode:100});
   await command({...edit,revision:3});
-  await expect(catalog("004.16")).resolves.toMatchObject({books:[{id,kdcClassification:"004.16",classificationCode:100}]});
-  await expect(reference({kind:"book",id})).resolves.toMatchObject({book:{id,kdcClassification:"004.16",note:""}});
-  await expect(read({kind:"labels",ids:[id]})).resolves.toMatchObject({books:[{id,barcode,kdcClassification:"004.16"}]});
+  await expect(catalog("004")).resolves.toMatchObject({books:[{id,kdcClassification:"004",classificationCode:100}]});
+  await expect(reference({kind:"book",id})).resolves.toMatchObject({book:{id,kdcClassification:"004",note:""}});
+  await expect(read({kind:"labels",ids:[id]})).resolves.toMatchObject({books:[{id,barcode,kdcClassification:"004"}]});
   const copy = await command({op:"copy",id,revision:4,count:1});
   expect(copy.id).not.toBe(id);
-  await expect(read({kind:"book",id:copy.id})).resolves.toMatchObject({book:{id:copy.id,kdcClassification:"004.16",classificationCode:100}});
+  await expect(read({kind:"book",id:copy.id})).resolves.toMatchObject({book:{id:copy.id,kdcClassification:"004",classificationCode:100}});
 
   await command({...edit,revision:4,kdcClassification:"기타1",classificationCode:null});
   await expect(detail()).resolves.toMatchObject({book:{id,barcode,kdcClassification:"기타1",classificationCode:null,quick:false}});

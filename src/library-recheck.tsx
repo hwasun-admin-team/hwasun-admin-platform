@@ -20,7 +20,7 @@ export function LibraryRecheckControl({ book, saving, stale, blocked, error, onS
 
   return <div className="lb-recheck-control">
     <button type="button" aria-expanded={open} aria-controls={panelId} disabled={saving || stale} onClick={toggle}>
-      {book.recheckReason ? "재확인 사유 수정" : "재확인 필요"}
+      {book.recheckReason ? "재확인 사유 수정" : "재확인 요청"}
     </button>
     {open && <form id={panelId} aria-label="도서 재확인" className="lb-recheck-form" onSubmit={event => {
       event.preventDefault();

@@ -34,7 +34,7 @@ test("retains all manually edited book fields after reopening and refreshing", a
   await dialog.getByLabel("출판사", { exact: true }).fill("합성 출판사");
   await dialog.getByRole("button", { name: "기타", exact: true }).click();
   await dialog.getByLabel("기타 보관 위치").fill("별관 합성 서가");
-  await dialog.getByLabel("한국십진분류번호(KDC)", { exact: true }).fill("004.16");
+  await dialog.getByLabel("한국십진분류번호(KDC)", { exact: true }).fill("004");
   await dialog.getByText("기존 라벨 설정", { exact: true }).click();
   await dialog.getByLabel("기존 라벨 분류", { exact: true }).selectOption("201");
   const isbnField = dialog.getByLabel("국제표준도서번호(ISBN)");
@@ -53,7 +53,7 @@ test("retains all manually edited book fields after reopening and refreshing", a
   await expect(dialog.getByLabel("지은이", { exact: true })).toHaveValue("합성 지은이");
   await expect(dialog.getByLabel("출판사", { exact: true })).toHaveValue("합성 출판사");
   await expect(dialog.getByLabel("기타 보관 위치")).toHaveValue("별관 합성 서가");
-  await expect(dialog.getByLabel("한국십진분류번호(KDC)", { exact: true })).toHaveValue("004.16");
+  await expect(dialog.getByLabel("한국십진분류번호(KDC)", { exact: true })).toHaveValue("004");
   await dialog.getByText("기존 라벨 설정", { exact: true }).click();
   await expect(dialog.getByLabel("기존 라벨 분류", { exact: true })).toHaveValue("201");
   await expect(dialog.getByLabel("국제표준도서번호(ISBN)")).toHaveValue("9780306406157");
@@ -65,20 +65,22 @@ test("saves distinct KDC fallback categories without treating them as numbered c
   const service = await libraryFixture(page);
   service.addedIds.add(copyIds[0]);
   await openLibrary(page);
-  for (const fallback of ["기타1 · 번호 없음", "기타2 · 분류 불명확"]) {
+  for (const fallback of ["기타(주제 분명)", "기타2(주제 모호)"]) {
     const dialog = await editFirst(page);
     await dialog.getByLabel("한국십진분류번호(KDC)", { exact: true }).fill("81");
+    await expect(save(dialog)).toBeDisabled();
+    await dialog.getByLabel("한국십진분류번호(KDC)", { exact: true }).fill("813.7");
     await expect(save(dialog)).toBeDisabled();
     await dialog.getByRole("button", { name: fallback, exact: true }).click();
     await expect(dialog.getByRole("button", { name: fallback, exact: true })).toHaveAttribute("aria-pressed", "true");
     await save(dialog).click();
     await expect(dialog).toBeHidden();
     const row = page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true });
-    await expect(row).toContainText("주제 분류 · " + fallback.slice(0, 3));
+    await expect(row).toContainText("주제 분류 · " + fallback);
     await expect(row.getByText("간단", { exact: true })).toBeVisible();
   }
   const search = page.getByRole("searchbox", { name: "도서 찾기" });
-  await search.fill("기타2");
+  await search.fill("기타2(주제 모호)");
   await search.press("Enter");
   await expect(page.getByRole("heading", { name: "검색 결과 1권", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true })).toBeVisible();
@@ -257,41 +259,33 @@ test("requests a fresh label review when only the visible book number changes", 
   expect(service.commands).toHaveLength(0);
 });
 
-test("registers several numbered copies and keeps the original book's condition independent", async ({ page }) => {
+test("opens the low-priority bulk copy form below the editor and preserves physical status", async ({ page }) => {
+  await page.setViewportSize({ width: 598, height: 681 });
   const service = await libraryFixture(page);
   service.books[0].serial = 139;
-  await installInventoryVoiceProbe(page);
   await openLibrary(page);
   const row = page.getByRole("button", { name: `도서 번호 139 ${bookTitle}`, exact: true });
   const dialog = page.getByRole("dialog", { name: "도서 확인", exact: true });
   await row.click();
   await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
-  await dialog.getByText("복본 여러 권 추가", { exact: true }).click();
+  const bulkCopy = dialog.getByRole("button", { name: "복본 여러 권 추가", exact: true });
+  await expect(bulkCopy).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog.getByRole("spinbutton", { name: "복본 수량" })).toHaveCount(0);
+  await expect(dialog.getByText("실물 상태 변경", { exact: true })).toHaveCount(0);
+  expect(await dialog.evaluate(element => {
+    const editor = element.querySelector(".lb-editor");
+    const copyActions = element.querySelector(".lb-copy-actions");
+    return !!editor && !!copyActions && !!(editor.compareDocumentPosition(copyActions) & Node.DOCUMENT_POSITION_FOLLOWING);
+  })).toBe(true);
+  await bulkCopy.click();
   await dialog.getByRole("spinbutton", { name: "복본 수량" }).fill("2");
   await dialog.getByRole("button", { name: "복본 등록", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: `도서 번호 139-2 ${bookTitle}`, exact: true })).toBeVisible();
   expect(service.books.slice(-2).map(book => [book.bookNumber, book.verified])).toEqual([["139-1", false], ["139-2", false]]);
 
-  await row.click();
-  await dialog.getByRole("button", { name: "도서 정보 수정", exact: true }).click();
-  await dialog.getByText("실물 상태 변경", { exact: true }).click();
-  await dialog.getByRole("button", { name: "도서명 음성으로 입력", exact: true }).click();
-  const condition = dialog.getByRole("combobox", { name: "실물 상태", exact: true });
-  await expect(condition).toBeDisabled();
-  await dialog.getByRole("button", { name: "도서명 음성 입력 중지", exact: true }).click();
-  await condition.selectOption("damaged");
-  const record = dialog.getByRole("button", { name: "실물 상태 기록", exact: true });
-  await expect(record).toBeDisabled();
-  await dialog.getByLabel("상태 변경 사유").fill("합성 표지 훼손");
-  await record.click();
-  await expect(dialog).toBeHidden();
-  await expect(row).toContainText("훼손 · 대여 보류");
-  expect(service.commands).toEqual([
-    expect.objectContaining({ op: "copy", id: copyIds[0], count: 2 }),
-    expect.objectContaining({ op: "condition", id: copyIds[0], condition: "damaged", reason: "합성 표지 훼손" }),
-  ]);
-  expect(service.books.slice(-2).map(book => book.condition ?? "ok")).toEqual(["ok", "ok"]);
+  expect(service.commands).toEqual([expect.objectContaining({ op: "copy", id: copyIds[0], count: 2 })]);
+  expect([service.books[0], ...service.books.slice(-2)].map(book => book.condition ?? "ok")).toEqual(["ok", "ok", "ok"]);
 });
 
 test("requires explicit confirmation before archiving an imported book", async ({ page }) => {

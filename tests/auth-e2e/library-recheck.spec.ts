@@ -17,7 +17,7 @@ test("a staff member can flag and clear a recheck from the book editor", async (
 
   await book.click();
   await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
-  await dialog.getByRole("button", { name: "재확인 필요", exact: true }).click();
+  await dialog.getByRole("button", { name: "재확인 요청", exact: true }).click();
   await dialog.getByRole("combobox", { name: "재확인할 항목" }).selectOption("other");
   const save = dialog.getByRole("button", { name: "재확인 저장" });
   await expect(save).toBeDisabled();
