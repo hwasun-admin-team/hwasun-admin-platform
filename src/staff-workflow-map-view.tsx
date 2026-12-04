@@ -9,6 +9,7 @@ import type { WorkflowCaseSummary, WorkflowProcedureTemplate } from "./staff-wor
 import { projectWorkflowMap, workflowArchiveClassLabels, type WorkflowMapEdge, type WorkflowMapNode, type WorkflowMapSnapshot } from "./staff-workflow-map";
 import { mapCategoryChoices, mapClassifications, mapMiddleOptions, matchesClassifiedNode, scopeMapBoard } from "./staff-workflow-map-categories";
 import type { RailBoardTemplate } from "./shared-duty-board-defaults";
+import type { ChartOrientation } from "./staff-workflow-map-chart-layout";
 import { MapCanvas, type MapCanvasHandle, MapMark, mapCadence, mapKindNames, mapNodeState } from "./staff-workflow-map-canvas";
 import { matchesMapGroup, mapSearchText, workMapGroups, type MapFilter } from "./staff-workflow-map-layout";
 import { WorkMapEvidence } from "./staff-workflow-map-evidence";
@@ -94,6 +95,17 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
   const [multi, setMulti] = useState(false);
   const [mode, setMode] = useState<"board" | "chart">(() =>
     new URLSearchParams(location.search).get("dutyMapView") === "chart" ? "chart" : "board");
+  const chartAccountKey = JSON.stringify([scope.projectId, scope.userId]);
+  const directionKey = "staff-workflow:chart-direction:v1:" + chartAccountKey;
+  const [orientation, setOrientation] = useState<ChartOrientation>(() => {
+    try { return localStorage.getItem(directionKey) === "vertical" ? "vertical" : "horizontal"; }
+    catch { return "horizontal"; }
+  });
+  function changeOrientation(direction: ChartOrientation) {
+    setOrientation(direction);
+    try { localStorage.setItem(directionKey, direction); }
+    catch { /* The selected direction still applies for this session. */ }
+  }
   const [panelOpen, setPanelOpen] = useState(!!focusDutyId);
   const openTimer = useRef<number | undefined>(undefined);
   const dock = useRef<HTMLDivElement>(null);
@@ -548,7 +560,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
 
   return <section className="staff-workflow-workspace work-map" aria-label="공유 업무 지도">
     <header className="work-map-heading"><div><h2 ref={mapTitle} tabIndex={-1}>공유 업무 지도</h2>
-      <p>{mode === "board" ? "빈 곳을 드래그해 함께 등록할 업무를 선택하세요." : "상위업무에서 단계와 세부업무로 이어지는 관계를 확인하세요."} 카드 이름은 더블클릭으로 변경할 수 있습니다.</p></div>
+      <p>{mode === "board" ? "빈 곳을 드래그해 함께 등록할 업무를 선택하세요." : "띠업무에서 진행 단계와 DOT로 이어지는 순서를 확인하세요."} 카드 이름은 더블클릭으로 변경할 수 있습니다.</p></div>
       {onRegister && <button type="button" disabled={lockedUi} onClick={() => onRegister({section:selectedSection, middleTitle:selectedMiddle, boardTaskId:selectedBoardTaskId ?? null})}>업무 등록</button>}
     </header>
     <div className="work-map-toolbar">
@@ -620,8 +632,9 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
       </div>}
       <div id="work-map-panel" role="tabpanel" aria-labelledby={"map-tab-" + mode} className="work-map-dock" ref={dock}
         data-open={panelOpen && detailContent ? "true" : undefined}>
-      <div className="work-map-components">{!!field.nodes.length && <MapCanvas classification={classification} group={field} canvasRef={canvas}
-        bandIndex={<WorkMapBandIndex groups={filtered} selectedId={selected?.id} disabled={lockedUi} onJump={jumpToBand} />}
+      <div className="work-map-components">{!!field.nodes.length && <MapCanvas chartAccountKey={chartAccountKey} hierarchyEdges={graph.edges}
+        orientation={orientation} onOrientationChange={changeOrientation} classification={classification} group={field} canvasRef={canvas}
+        bandIndex={<WorkMapBandIndex groups={filtered} classification={classification} selectedId={selected?.id} disabled={lockedUi} onJump={jumpToBand} />}
         day={month === today.slice(0, 7) ? today : month + "-01"} query={searched} disabled={lockedUi}
         positions={positions} checkedIds={checked} multiSelect={multi} onToggle={toggleNode} layoutRootId={upper?.id}
         mode={mode} scopeId={[mode,sectionScope,middleScope,groupScope,filter,searched,month].join("/")} onSelectArea={(ids,additive) => {

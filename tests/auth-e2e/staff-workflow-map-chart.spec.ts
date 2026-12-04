@@ -26,6 +26,7 @@ async function dragBox(
   map: Locator,
   first: Locator,
   last: Locator,
+  cancel = false,
 ) {
   await first.scrollIntoViewIfNeeded();
   const target = await last.getAttribute("data-node-id");
@@ -75,6 +76,10 @@ async function dragBox(
   try {
     await page.mouse.move(to.x, to.y, { steps: 8 });
     await expect(map.locator(".work-map-marquee")).toBeVisible();
+    if (cancel) {
+      await page.keyboard.press("Escape");
+      await expect(map.locator(".work-map-marquee")).toBeHidden();
+    }
   } finally {
     await page.mouse.up();
   }
@@ -168,7 +173,7 @@ test("zooms around the wheel pointer, fits the hierarchy chart, selects cards by
       element.scrollIntoView({ block: "center" }),
     );
     const box = (await frame.boundingBox())!,
-      focal = { x: box.x + box.width * 0.41, y: box.y + box.height * 0.56 };
+      focal = { x: Math.round(box.x + box.width * 0.41), y: Math.round(box.y + box.height * 0.56) };
     await map.getByRole("button", { name: "전체 맞춤" }).click();
     const before = await worldAt(frame, focal);
     await page.mouse.move(focal.x, focal.y);
@@ -187,8 +192,30 @@ test("zooms around the wheel pointer, fits the hierarchy chart, selects cards by
       element.scrollIntoView({ block: "center" }),
     );
     await capture(page, "chart-desktop.png");
-    await map.getByRole("button", { name: "영역 선택", exact: true }).click();
     const item = node(map, extra);
+    await expect(map.getByRole("button", { name: "영역 선택", exact: true })).toHaveCount(0);
+    for (const button of ["middle", "right"] as const) {
+      const rect = (await item.boundingBox())!;
+      const from = {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
+      const start = await worldAt(frame, from);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down({button});
+      try {
+        await page.mouse.move(from.x + 24, from.y + 12, {steps: 4});
+        await expect(frame).toHaveAttribute("data-panning", "");
+        await expect(map.locator(".work-map-marquee")).toBeHidden();
+      } finally {
+        await page.mouse.up({button});
+      }
+      const moved = await worldAt(frame, {x: from.x + 24, y: from.y + 12});
+      expect(moved.x).toBeCloseTo(start.x, 0);
+      expect(moved.y).toBeCloseTo(start.y, 0);
+      expect(moved.zoom).toBe(start.zoom);
+      await expect(item).not.toHaveAttribute("data-checked", "true");
+      await expect(focusPanel(map)).toHaveCount(0);
+    }
+    await dragBox(page, map, item, item, true);
+    await expect(item).not.toHaveAttribute("data-checked", "true");
     await dragBox(page, map, item, item);
     await expect(item).toHaveAttribute("data-checked", "true");
     await map
@@ -212,8 +239,9 @@ test("zooms around the wheel pointer, fits the hierarchy chart, selects cards by
     await expect(link).toHaveAttribute("data-relation", "upstream");
     await expect(link).toHaveAttribute("d", /^M/);
     await expect(link).not.toHaveAttribute("d", /[CQ]/);
-    await expect(node(map,expense)).toHaveAttribute("data-chart-level","관");
-    await expect(node(map,expense + "/stage:" + step)).toHaveAttribute("data-chart-level","항");
+    await expect(node(map,expense).locator('.work-map-mark[data-kind="expense"]')).toBeVisible();
+    await expect(node(map,expense + "/stage:" + step).locator('.work-map-mark[data-kind="stage"]')).toBeVisible();
+    await expect(dailyDot.locator('.work-map-mark[data-kind="dot"]')).toBeVisible();
     await expect(focusPanel(map)).toBeVisible();
     await focusPanel(map)
       .getByRole("button", { name: "선택 닫기" })

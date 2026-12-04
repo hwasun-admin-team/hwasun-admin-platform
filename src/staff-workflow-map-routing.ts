@@ -1,4 +1,5 @@
 import type { WorkflowMapEdge, WorkflowMapNode } from "./staff-workflow-map";
+import type { ChartOrientation } from "./staff-workflow-map-chart-layout";
 
 import {
   curveEnters,
@@ -285,6 +286,7 @@ export function routeBoard(
   points: readonly MapPosition[],
   edges: readonly WorkflowMapEdge[],
   mode: MapMode = "board",
+  orientation: ChartOrientation = "horizontal",
 ): RoutedLine[] {
   if (!points.length || !edges.length) return [];
   const byId = new Map(points.map((point) => [point.node.id, nodeBox(point)]));
@@ -309,33 +311,37 @@ export function routeBoard(
     xLanes = openLanes(obstacles.map((o) => [o.left, o.right])),
     yLanes = openLanes(obstacles.map((o) => [o.top, o.bottom]));
   if (mode === "chart") {
-    // Siblings branch from the same horizontal line halfway to the next row.
-    const rows = [...new Set(points.map((point) => point.top))].sort((a, b) => a - b);
-    const rowLanes = new Map(rows.slice(0, -1).map((top, i) => [top, (top + mapNodeHeight + rows[i + 1]) / 2]));
+    // Adjacent ranks share a central trunk. Peers on the same rank connect
+    // along the other axis, including peers split into different category areas.
+    const horizontalChart = orientation === "horizontal";
+    const origin = horizontalChart ? "left" : "top";
+    const size = horizontalChart ? mapNodeWidth : mapNodeHeight;
+    const ranks = [...new Set(points.map((point) => point[origin]))].sort((a, b) => a - b);
+    const trunks = new Map<number, number>();
+    for (let i = 1; i < ranks.length; i++) {
+      if (ranks[i] - ranks[i - 1] > size + 2 * clearance)
+        trunks.set(ranks[i - 1], (ranks[i - 1] + size + ranks[i]) / 2);
+    }
     return edges.flatMap((edge) => {
       const source = byId.get(edge.parentId),
         target = byId.get(edge.childId);
       if (!source || !target) return [];
-      const below = source.bottom < target.top;
-      const beside = !below && target.bottom >= source.top;
-      let from: Side, to: Side;
-      if (beside) {
-        from = source.left <= target.left ? "right" : "left";
-        to = from === "right" ? "left" : "right";
-      } else {
-        from = below ? "bottom" : "top";
-        to = below ? "top" : "bottom";
-      }
+      const differentRank = Math.abs(target[origin] - source[origin]) >= size + 2 * clearance;
+      const horizontal = differentRank ? horizontalChart : !horizontalChart;
+      const forward = horizontal ? target.left >= source.left : target.top >= source.top;
+      const from: Side = horizontal ? (forward ? "right" : "left") : (forward ? "bottom" : "top");
+      const to: Side = horizontal ? (forward ? "left" : "right") : (forward ? "top" : "bottom");
       const a = port(source, from, 0),
         b = port(target, to, 0);
       const start = towards(a, from, clearance),
         end = towards(b, to, clearance);
       let middle: BoardPoint[];
-      if (beside) {
-        const x = (start.x + end.x) / 2;
+      const trunk = differentRank ? trunks.get(Math.min(source[origin], target[origin])) : undefined;
+      if (horizontal) {
+        const x = trunk ?? (start.x + end.x) / 2;
         middle = [start, { x, y: start.y }, { x, y: end.y }, end];
       } else {
-        const y = rowLanes.get(below ? source.top : target.top) ?? (start.y + end.y) / 2;
+        const y = trunk ?? (start.y + end.y) / 2;
         middle = [start, { x: start.x, y }, { x: end.x, y }, end];
       }
       if (!middle.every((p, i) => i === 0 || clear(middle[i - 1], p))) {

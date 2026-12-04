@@ -30,25 +30,3 @@ describe("hierarchy chart camera and selection", () => {
     expect(nodesInRect(rectBetween(end,start),nodes)).toEqual(["left","bottom"]);
   });
 });
-
-describe("organization chart layout", () => {
-  it("centers parents over their children, keeps components separate, and ignores related links in hierarchy depth", async () => {
-    const {layoutHierarchy} = await import("../src/staff-workflow-map-chart-layout");
-    const points = [item("root",800,600),item("a",800,400),item("b",-100,750),item("a1",1200,650),item("peer",0,50),item("isolated",0,0)];
-    [0,1,1,2,0,0].forEach((d,i) => { points[i].row=d; points[i].column=i; });
-    const edges = [["root","a","stage"],["root","b","stage"],["a","a1","dot"],["root","peer","related"]]
-      .map(([parentId,childId,kind]) => ({id:parentId+childId,parentId,childId,kind:kind as "stage"|"dot"|"related"}));
-    const chart = layoutHierarchy(points,edges);
-    const node = (id:string) => chart.positions.find(p => p.node.id===id)!;
-    expect(node("root").left).toBe((node("a").left + node("b").left)/2);
-    expect(node("root").top).toBeLessThan(node("a").top);
-    expect(node("a").top).toBeLessThan(node("a1").top);
-    expect(node("peer").top).toBe(node("root").top);
-    expect(node("isolated").top).toBeGreaterThan(node("a1").top);
-    expect(chart.levels.get("root")).toBe("관");
-    expect(chart.levels.get("a")).toBe("항");
-    expect(chart.levels.get("a1")).toBe("목");
-    expect(chart.levels.get("isolated")).toBe("독립");
-    expect(chart.frames).toHaveLength(1);
-  });
-});

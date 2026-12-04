@@ -5,7 +5,7 @@
 .work-map .work-map-node[data-dragging] { cursor: grabbing; box-shadow: 0 6px 14px #233e4440; opacity: .94; }
 .work-map .work-map-node[data-checked] { outline: 3px solid #285c9a; outline-offset: 2px; }
 .work-map .work-map-node[data-checked] .work-map-kind::after { content: "✓"; margin-left: auto; color: #285c9a; font-weight: 800; }
-.work-map .work-map-node[data-kind="expense"][data-checked] .work-map-kind::after { color: #fff; }
+.work-map .work-map-node[data-node-kind="expense"][data-checked] .work-map-kind::after { color: #fff; }
 .work-map .work-map-impact-trigger { position: absolute; right: -5px; top: -10px; min-height: 28px; min-width: 28px; padding: 3px; border-radius: 20px; color: #fff; background: #235a54; font-size: .88rem; }
 .work-map-line-peer { stroke: #765596; stroke-dasharray: 6 3; }
 .work-map .work-map-shortcuts { margin: 5px 10px 10px; }
