@@ -1,0 +1,117 @@
+import { useEffect, useRef, useState } from "react";
+import { InventoryDialog } from "./inventory-dialog";
+import { draftJournalCorrection, inspectCorrection } from "./inventory-journal-correction";
+import type { StockItem } from "./inventory-stock-model";
+import type { InventoryCommand, InventorySnapshot } from "./smart-inventory-types";
+import "./inventory-stock-price.css";
+
+type PriceCommand = Extract<InventoryCommand, { type: "correctTransactionLine"; entity: "purchase" }>;
+export type SaveStockPrice = (command: PriceCommand, source: InventorySnapshot) => Promise<boolean>;
+export type StockPriceEditor = { snapshot: InventorySnapshot; disabled: boolean; save: SaveStockPrice };
+type PriceInput = { field: "amount" | "unitPrice"; value: string };
+type PriceTarget = { row: StockItem; snapshot: InventorySnapshot };
+
+export function reviewStockPrice({ row, snapshot }: PriceTarget, input: PriceInput, reason: string) {
+  const source = row.latestPricedPurchase ?? row.latestPurchase;
+  const transaction = snapshot.transactions.find(tx => tx.entity === "purchase" && tx.record.id === source?.id);
+  const draft = source && transaction && draftJournalCorrection(transaction, source.lineIndex, true);
+  const fields = { amount: "", unitPrice: "" };
+  fields[input.field] = input.value;
+  const reject = (problem: string) => ({ ...fields, problem, command: null });
+  if (!source || !transaction || !draft || draft.itemId !== row.item.id || draft.revision !== source.revision ||
+      Number(draft.quantity) !== source.quantity || draft.unitPrice !== String(source.unitPrice ?? "")) {
+    return reject("입고 내역이 바뀌었습니다. 최신 전표를 다시 확인하세요.");
+  }
+
+  const value = input.value.trim();
+  if (!value) return reject("");
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(value)) return reject("금액과 단가는 0원 이상의 정수로 입력하세요.");
+  const stock = BigInt(row.stock);
+  const entered = BigInt(value.replaceAll(",", ""));
+  if (input.field === "amount") {
+    if (stock <= 0n || entered % stock !== 0n) return reject("재고 수량으로 나누어떨어지는 금액이나 입고 단가를 입력하세요.");
+    fields.unitPrice = String(entered / stock);
+  } else {
+    fields.amount = String(stock * entered);
+  }
+  draft.unitPrice = fields.unitPrice.replaceAll(",", "");
+  draft.reason = reason;
+  const { problem, command } = inspectCorrection(snapshot, transaction, draft, false);
+  if (problem) return reject(problem);
+  if (!reason.trim()) return reject("정정 사유를 입력하세요.");
+  if (command?.type !== "correctTransactionLine" || command.entity !== "purchase") return reject("");
+  return { ...fields, problem: "", command };
+}
+
+function PriceDialog({ target, editor, close }: { target: PriceTarget; editor: StockPriceEditor; close: () => void }) {
+  const { row, snapshot } = target;
+  const source = (row.latestPricedPurchase ?? row.latestPurchase)!;
+  const [input, setInput] = useState<PriceInput>({ field: "unitPrice", value: String(source.unitPrice ?? "") });
+  const [reason, setReason] = useState("재고대장 입고 단가 정정");
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const initial = useRef<HTMLInputElement>(null);
+  useEffect(() => { initial.current?.select(); }, []);
+  const stale = editor.snapshot.revision !== snapshot.revision;
+  const blocked = stale || editor.disabled || saving;
+  const { amount, unitPrice, problem, command } = reviewStockPrice(target, input, reason);
+  const unit = row.item.data.unit;
+  const original = source.unitPrice === null ? "미기재" : (BigInt(source.quantity) * BigInt(source.unitPrice)).toLocaleString("ko-KR") + "원";
+  const previous = source.id !== row.latestPurchase?.id || source.lineIndex !== row.latestPurchase.lineIndex;
+  async function submit() {
+    if (blocked || submitting.current || !command) return;
+    submitting.current = true;
+    setSaving(true);
+    setMessage("");
+    try {
+      if (await editor.save(command, snapshot)) close();
+      else setMessage("정정 결과를 확인하지 못했습니다. 창을 닫고 원장의 처리 결과를 확인하세요.");
+    } catch {
+      setMessage("정정 결과를 확인하지 못했습니다. 창을 닫고 원장의 처리 결과를 확인하세요.");
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
+  }
+  return <InventoryDialog title="재고 금액 수정" onClose={close} closeDisabled={saving}>
+    <form className="si-stock-price" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <p><strong>{row.displayName}</strong> · 현재 재고 {row.stock.toLocaleString("ko-KR")} {unit}</p>
+      <p>단가 적용 전표 · {source.date} · {source.vendor || "거래처 미기재"} · {source.lineIndex + 1}행</p>
+      <p>기존 입고 단가 {source.unitPrice === null ? "미기재" : source.unitPrice.toLocaleString("ko-KR") + "원"} · 저장하면 이 입고 내역의 단가만 바뀝니다.</p>
+      {previous && <p>최근 입고 단가가 비어 있어 단가가 기록된 이전 입고 내역을 정정합니다.</p>}
+      <fieldset disabled={blocked}>
+        <label className="si-field">재고 금액(원)
+          <input inputMode="numeric" ref={row.stock > 0 ? initial : undefined} value={amount} maxLength={38}
+            readOnly={row.stock <= 0} placeholder="미기재" onChange={event => setInput({ field: "amount", value: event.target.value })} />
+        </label>
+        <label className="si-field">입고 단가(원)
+          <input inputMode="numeric" ref={row.stock <= 0 ? initial : undefined} value={unitPrice} maxLength={38}
+            placeholder="미기재" onChange={event => setInput({ field: "unitPrice", value: event.target.value })} />
+        </label>
+        {row.stock === 0 && <p>현재 재고가 0이므로 입고 단가만 수정할 수 있습니다.</p>}
+        <p aria-live="polite">이 전표의 입고 금액({source.quantity.toLocaleString("ko-KR")} {unit}) · {original}
+          {command?.unitPrice != null && <strong> → {(command.unitPrice * source.quantity).toLocaleString("ko-KR")}원</strong>}</p>
+        <label className="si-field">정정 사유
+          <input required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} />
+        </label>
+        <button type="submit" className="si-primary" disabled={!command}>{saving ? "저장 중…" : "단가 정정 저장"}</button>
+      </fieldset>
+      {stale && !saving ? <p role="alert">원장이 갱신되었습니다. 창을 닫고 최신 재고와 입고 전표를 확인하세요.</p>
+        : (problem || message) && <p role="alert">{problem || message}</p>}
+    </form>
+  </InventoryDialog>;
+}
+
+export function StockPriceCell({ editor, row, amount }: { editor: StockPriceEditor; row: StockItem; amount: string }) {
+  const [target, setTarget] = useState<PriceTarget | null>(null);
+  const { snapshot } = editor;
+  if (!snapshot.permissions.write || !snapshot.lineCorrections) return <>{amount}</>;
+  return <>
+    <button type="button" className="si-stock-price-open" disabled={editor.disabled} aria-haspopup="dialog"
+      aria-label={row.displayName + " 재고 금액 수정"} aria-description={amount}
+      onClick={() => setTarget({ row, snapshot })}>{amount}</button>
+    {target && target.snapshot.projectId === snapshot.projectId && target.snapshot.actorId === snapshot.actorId &&
+      target.row.item.id === row.item.id && <PriceDialog target={target} editor={editor} close={() => setTarget(null)} />}
+  </>;
+}

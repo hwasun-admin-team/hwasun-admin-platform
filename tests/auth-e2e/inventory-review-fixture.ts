@@ -13,7 +13,8 @@ export const reviewNames = ["합성 가위 A", "합성 종이 B", "합성 보관
 const clone = <T>(value: T): T => structuredClone(value);
 const stamp = "2026-11-18T02:00:00.000Z";
 type ReviewSnapshot = InventorySnapshot & Required<Pick<InventorySnapshot, "groups" | "quarterlyAudits" | "itemRegistrations" | "labels" | "inspections" | "itemNumbers" | "reorderIntents" | "purposeGroups" | "itemPurposes">>;
-type ReviewCommand = InventoryCatalogCommand | Extract<InventoryCommand, { type: "saveReorderIntent" | "createPurposeGroup" | "assignItemPurpose" | "formalizeQuickItem" }>;
+type ReviewCommand = InventoryCatalogCommand | Extract<InventoryCommand,
+  { type: "saveReorderIntent" | "saveItem" } | { type: "correctTransactionLine"; entity: "purchase" }>;
 export function reviewStock(state: InventorySnapshot, itemId: string): number {
   return state.operations.purchases.flatMap(row => row.data.lines).filter(row => row.itemId === itemId).reduce((n, row) => n + row.quantity, 0)
     + state.operations.movements.filter(row => row.data.itemId === itemId).reduce((n, row) => n + (row.data.kind === "issue" ? -row.data.quantity : row.data.quantity), 0);
@@ -84,16 +85,39 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
     const command = body.p_command as ReviewCommand;
     const purposeCommands = ["createPurposeGroup", "assignItemPurpose", "formalizeQuickItem"];
     if (purposeCommands.includes(command.type)) expect(path).toBe("/rest/v1/rpc/portal_inventory_purpose_command_v1");
+    else if (command.type === "saveItem" || command.type === "correctTransactionLine") expect(path).toBe("/rest/v1/rpc/portal_inventory_command_v1");
     else expect(path).toMatch(/\/portal_inventory_(field_)?command_v1$/);
-    expect(["createGroup", "renameGroup", "moveCategoryGroup", "moveItems", "quarterAudit", "saveReorderIntent", ...purposeCommands]).toContain(command.type);
+    expect(["saveItem", "correctTransactionLine", "createGroup", "renameGroup", "moveCategoryGroup", "moveItems", "quarterAudit", "saveReorderIntent", ...purposeCommands]).toContain(command.type);
     attempts.push(clone(command));
     if (!writable) return error(route);
     const key = `${actorId}:${projectId}:${body.p_request_id}`, payload = JSON.stringify(command), old = receipts.get(key);
     if (old) { expect(payload).toBe(old.payload); return ok(route, old.receipt); }
-    if (command.type !== "saveReorderIntent" && command.expectedInventoryRevision !== state.revision) return error(route, "40001", 409);
+    if ("expectedInventoryRevision" in command && command.expectedInventoryRevision !== state.revision) return error(route, "40001", 409);
     const receipt: InventoryReceipt = { contractVersion: "smart-inventory-1", actorId, projectId, requestId: body.p_request_id,
       id: command.id, revision: 1, qrToken: null, entity: command.type === "saveReorderIntent" ? "reorderIntent" : command.type === "quarterAudit" ? "quarterlyAudit" : command.type === "moveItems" ? "bulkMove" : "group" };
-    if (command.type === "saveReorderIntent") {
+    if (command.type === "saveItem") {
+      const item = state.operations.items.find(row => row.id === command.id);
+      if (!item || item.revision !== command.expectedRevision) return error(route, "40001", 409);
+      item.data = clone(command.data);
+      item.revision++;
+      state.itemMetadata.find(row => row.itemId === item.id)!.category = command.category;
+      receipt.entity = "item";
+      receipt.revision = item.revision;
+    } else if (command.type === "correctTransactionLine") {
+      const tx = state.transactions.find(row => row.entity === "purchase" && row.record.id === command.id);
+      if (!state.lineCorrections || tx?.entity !== "purchase" || tx.voided || tx.record.revision !== command.expectedRevision)
+        return error(route, "40001", 409);
+      const line = tx.record.data.lines[command.lineIndex];
+      expect(command.entity).toBe("purchase");
+      expect(command.reason.trim()).not.toBe("");
+      expect(line).toMatchObject({ itemId: command.itemId, quantity: command.quantity });
+      line.unitPrice = command.unitPrice ?? 0;
+      tx.priceKnown[command.lineIndex] = command.unitPrice !== null;
+      tx.record.revision++;
+      state.operations.purchases = state.operations.purchases.map(row => row.id === command.id ? clone(tx.record) : row);
+      receipt.entity = "purchase";
+      receipt.revision = tx.record.revision;
+    } else if (command.type === "saveReorderIntent") {
       const old = state.reorderIntents.find(intent => intent.itemId === command.id);
       if (command.expectedRevision !== (old?.revision ?? 0)) return error(route, "40001", 409);
       const closure = readOrderClosureNote(command.note);
