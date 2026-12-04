@@ -101,12 +101,13 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
   const hierarchy = useMemo(() => mode === "chart" ? layoutHierarchy(layout.positions,layout.edges) : undefined, [mode,layout]);
   const placed = useMemo(() => hierarchy?.positions ?? placeBoard(layout.positions, positions), [hierarchy,layout.positions,positions]);
   const byId = useMemo(() => new Map(placed.map(point => [point.node.id,point])), [placed]);
+  const first = byId.get(selectedId ?? "") ?? byId.get(layoutRootId ?? "") ?? placed.find(p => p.node.kind === "expense") ?? placed[0];
   const bounds = useMemo(() => boardBounds(placed), [placed]);
   const lines = useMemo(() => routeBoard(placed, layout.edges, mode), [placed, layout.edges, mode]);
   const extent = useMemo(() => visibleRect(placed), [placed]);
   const areaActive = mode === "chart" ? areaTool : !!multiSelect;
   const surfaceBusy = useRef(false);
-  const lens = useChartCamera({view:root,sheet}, mode, bounds, extent, scopeId ?? group.id, placed[0], () => !!drag.current || surfaceBusy.current);
+  const lens = useChartCamera({view:root,sheet}, mode, bounds, extent, scopeId ?? group.id, first, () => !!drag.current || surfaceBusy.current);
   const surface = useMapSurface({view:root,sheet}, mode, bounds, placed, lens, !disabled && !edit, areaActive, surfaceBusy, onSelectArea);
   const activeId = byId.has(relationId ?? "") ? relationId : undefined;
   const relation = useMemo(() => activeId ? boardImpact(group,activeId) : undefined, [group,activeId]);
@@ -166,7 +167,6 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     view.scrollLeft = point.left - bounds.x + mapNodeWidth / 2 - view.clientWidth / 2;
     view.scrollTop = point.top - bounds.y + mapNodeHeight / 2 - view.clientHeight / 2;
   }
-  const first = byId.get(selectedId ?? "") ?? byId.get(layoutRootId ?? "") ?? placed.find(p => p.node.kind === "expense") ?? placed[0];
   const anchor = useRef({ first, reveal });
   anchor.current = { first, reveal };
   useLayoutEffect(() => {
