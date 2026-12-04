@@ -7,7 +7,7 @@ import type { InventoryLabelKind } from "./inventory-field-types";
 
 export type QuickInventoryLine = {
   key: string; newId: string; itemId: string; expectedRevision: number;
-  code: string; labelKind: InventoryLabelKind; manual?: boolean; expanded?: boolean;
+  code: string; labelKind: InventoryLabelKind; manual?: { automatic: string; input: string; error?: string }; expanded?: boolean;
   name: string; originalName?: string; nameReviewed?: boolean; spec: string; unit: string; category: string; kind: OpsItem["kind"];
   location: string; quantity: string; unitPrice: string; expiresOn: string;
 };
@@ -32,7 +32,7 @@ export type InventoryFieldUI = {
   quick: {
     open: boolean; id: string; date: string; notes: string; raw: string; pendingCode: string;
     lines: QuickInventoryLine[]; eachCategory: boolean; waitingKey: string | null;
-    cameraFlow: boolean; codeOpen: boolean; printProducts: boolean;
+    cameraFlow: boolean; keyboardScan: boolean; printProducts: boolean;
     voiceEnabled: boolean; voiceRow: string | null; voiceStatus: string;
   };
 };
@@ -40,7 +40,7 @@ export const emptyInventoryLabel = (itemId = ""): InventoryFieldUI["label"] => (
 export const initialInventoryFieldUI = (): InventoryFieldUI => ({
   panel: null, raw: "", camera: "", cameraActive: false, capture: null, continuous: false,
   checked: [], seenCodes: new Set(), label: emptyInventoryLabel(),
-  quick: { open: false, id: crypto.randomUUID(), date: "", notes: "", raw: "", pendingCode: "", lines: [], eachCategory: false, waitingKey: null, cameraFlow: false, codeOpen: false, printProducts: false, voiceEnabled: false, voiceRow: null, voiceStatus: "" },
+  quick: { open: false, id: crypto.randomUUID(), date: "", notes: "", raw: "", pendingCode: "", lines: [], eachCategory: false, waitingKey: null, cameraFlow: false, keyboardScan: false, printProducts: false, voiceEnabled: false, voiceRow: null, voiceStatus: "" },
 });
 export const inspectionDate = (value?: string) => {
   if (!value || !Number.isFinite(Date.parse(value))) return "미검수";
@@ -71,8 +71,6 @@ function FieldCamera({ w, mode }: { w: SmartInventoryWorkspace; mode: "inspect" 
           onClick={() => f.cameraActive ? w.stopCamera() : void w.startFieldCamera("quick")}>
           카메라 {f.cameraActive ? "ON" : "OFF"}
         </button>
-        <button type="button" id="si-quick-code-toggle" aria-expanded={q.codeOpen} aria-controls="si-quick-code-entry"
-          disabled={locked} onClick={() => w.toggleQuickCode()}>{q.codeOpen ? "코드 닫기" : "코드 입력"}</button>
         <button type="button" id="si-quick-add" disabled={cannotAdd} onClick={() => w.addQuickLine()}>입력해서 추가</button>
       </>}
       {mode === "quick" && <output className="si-quick-read-status" aria-live="polite" aria-atomic="true">{displayedCode &&
@@ -150,14 +148,28 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
       {q.voiceRow && <button type="button" onClick={() => { w.cancelQuickVoiceForRow(q.voiceRow); w.notify(); }}>음성 입력 건너뛰기</button>}
     </div>
     <FieldCamera w={w} mode="quick" />
-    <fieldset disabled={draftLocked}>
-    <div className="si-code-entry" id="si-quick-code-entry" hidden={!q.codeOpen}><Field label="상품 QR·바코드 내용"><input id="si-quick-code" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" value={q.raw} maxLength={512} disabled={locked || !!q.waitingKey} onChange={event => { q.raw = event.target.value; w.notify(); }} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void w.acceptFieldCode(q.raw, "quick"); } }} /></Field><button id="si-quick-code-confirm" type="button" disabled={locked || !q.raw.trim() || !!q.waitingKey || q.lines.length >= 100} onClick={() => void w.acceptFieldCode(q.raw, "quick")}>코드로 추가</button></div>
+    <fieldset disabled={draftLocked || (!!q.pendingCode && q.lines.some(line => line.manual && line.code === q.pendingCode))}>
+    {q.keyboardScan && <div className="si-code-entry">
+      <Field label="다음 QR·바코드"><input id="si-quick-code" autoComplete="off" autoCapitalize="none" autoCorrect="off"
+        spellCheck={false} enterKeyHint="go" value={q.raw} maxLength={512} disabled={locked || !!q.waitingKey || q.lines.length >= 100}
+        onChange={event => { q.raw = event.target.value; w.notify(); }}
+        onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          event.preventDefault(); void w.acceptFieldCode(q.raw, "quick");
+        } }} /></Field>
+      <button id="si-quick-code-confirm" type="button" disabled={locked || !!q.waitingKey}
+        onClick={() => {
+          if (q.raw.trim() && q.lines.length < 100) void w.acceptFieldCode(q.raw, "quick");
+          else { q.raw = ""; q.keyboardScan = false; w.notify(); }
+        }}>
+        {q.raw.trim() ? q.lines.length >= 100 ? "입력 지우기" : "코드로 추가" : "입력 닫기"}
+      </button>
+    </div>}
     <div className="si-receipt-lines" role="group" aria-label={`확정 대기 ${q.lines.length}품목`}>{q.lines.map((line, index) => {
       const nameInvalid = line.nameReviewed && !isReviewedQuickName(line);
       const renaming = quickNameCorrection(line) !== undefined;
       const nameId = "si-quick-name-" + line.key;
       return <article className="si-receipt-line si-quick-line" key={line.key} data-quick-code={line.code} data-awaiting-category={line.key === q.waitingKey}>
-        <header>
+        <header className={line.manual ? "si-manual-header" : undefined}>
           <strong>{index + 1}행</strong>
           <div className="si-field si-quick-name">
             <label htmlFor={nameId}>{index + 1}행 물품명 (필수)</label>
@@ -173,6 +185,19 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
             {nameInvalid ? <small id={nameId + "-hint"} className="si-quick-field-error">제품에 표시된 물품명을 입력하세요.</small>
               : renaming && <small id={nameId + "-hint"}>입고 확정 시 대장의 물품명도 변경됩니다.</small>}
           </div>
+          {line.manual && <div className="si-field si-manual-code">
+            <label htmlFor={nameId + "-code"}>{index + 1}행 코드 입력</label>
+            <input id={nameId + "-code"} data-quick-manual-code={line.key} value={line.manual.input}
+              placeholder="코드 입력 (비우면 자동 QR)" autoComplete="off" autoCapitalize="none" autoCorrect="off"
+              spellCheck={false} enterKeyHint="go" maxLength={512} disabled={locked}
+              aria-invalid={!!line.manual.error} aria-describedby={line.manual.error ? nameId + "-code-error" : undefined}
+              onChange={event => w.changeManualCode(line, event.target.value)}
+              onKeyDown={event => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault(); w.submitManualCode(line);
+              }} />
+            {line.manual.error && <small className="si-quick-field-error" id={nameId + "-code-error"}>{line.manual.error}</small>}
+          </div>}
           <button type="button" className="si-quick-details-toggle" aria-expanded={!!line.expanded}
             aria-controls={nameId + "-details"} aria-label={`${index + 1}행 세부정보`}
             onClick={() => { line.expanded = !line.expanded; w.notify(); }}>
@@ -189,7 +214,7 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
           <div className="si-quick-code-value">
             <span className="si-badge">{line.itemId ? "등록 물품 연결" : "신규 물품"}</span>
             <span>{line.labelKind === "qr" ? "QR" : "바코드"}</span>
-            {line.manual ? <span>자동 발급</span> : <code>{line.code}</code>}
+            {line.manual && !line.manual.input.trim() ? <span>자동 발급</span> : <code>{line.code}</code>}
           </div>
           <div className="si-line-grid">
             {edit(line, "category", "구분(분류)")}{edit(line, "spec", "규격(미기재 가능)")}
@@ -198,9 +223,9 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
             {tracksExpiry && <ReceiptExpiryDate value={line.expiresOn} onChange={value => {
               line.expiresOn = value; w.notify();
             }} />}
-            <Field label="라벨 종류"><select value={line.labelKind} onChange={event => { line.labelKind = event.target.value as InventoryLabelKind; w.notify(); }}>
+            {!line.manual && <Field label="라벨 종류"><select value={line.labelKind} onChange={event => { line.labelKind = event.target.value as InventoryLabelKind; w.notify(); }}>
               <option value="barcode">바코드</option><option value="qr">QR</option>
-            </select></Field>
+            </select></Field>}
           </div>
         </div>
         {line.key === q.waitingKey && <div className="si-actions">

@@ -7,6 +7,7 @@ import type { InventoryCatalogCommand, InventoryCommand, InventoryReceipt, Inven
 import { encodeInventoryItemQR, isQuickReceiveItemName, parseInventoryQR } from "./smart-inventory-model";
 import type { InventoryCodeResolve, InventoryItemLabel, InventoryLabelKind } from "./inventory-field-types";
 import { parseInventoryCode, parseInventoryScan, findInventoryDraftCode } from "./inventory-field-model";
+import { inventoryPrintCodes, manualCodeError } from "./inventory-print-codes";
 import { InventoryFieldPanel, QuickInventoryPanel, ProductLabelOption, initialInventoryFieldUI, emptyInventoryLabel, inspectionDate, isReviewedQuickName, quickNameCorrection, type InventoryFieldUI, type QuickInventoryLine } from "./inventory-field-workspace";
 import { InventoryCategoryEditor } from "./inventory-category-editor";
 import { stockMatchesWords, stockSearchText, stockSearchWords } from "./inventory-stock-groups";
@@ -92,7 +93,7 @@ export interface SmartInventoryPort {
   refresh(): Promise<boolean>;
   command(command: InventoryCommand, requestId?: string): Promise<boolean>;
   resolve(value: string, expectedKind?: "item" | "recipient"): Promise<InventoryResolve | null>;
-  lookupCode?(value: string): Promise<InventoryCodeResolve | null>;
+  lookupCode?(value: string, mode?: "stock"): Promise<InventoryCodeResolve | null>;
   retry(): Promise<boolean>;
   checkDispatch?(): Promise<void>;
   dismissDispatch?(requestId: string): void;
@@ -1498,10 +1499,13 @@ export class SmartInventoryWorkspace {
       if (!snapshot || !scope || scope.userId !== snapshot.actorId || scope.projectId !== snapshot.projectId ||
         labels.some(label => label.projectId !== snapshot.projectId)) throw new Error("현재 계정과 기관의 물품을 다시 확인하세요.");
       const numbers = new Map(snapshot.itemNumbers?.map(entry => [entry.itemId, entry]));
+      const codes = inventoryPrintCodes(snapshot.labels);
       const printRows = labels.map(label => {
         // Look up newly allocated numbers after the receipt commits, including quick receipt and retries.
         const number = numbers.get(label.itemId);
-        return { ...label, name: inventoryPackageName(label.name, label.spec), serial: number?.serial, productCode: number?.productCode };
+        const qrCode = codes.forPrint(label.itemId, label.label, layout);
+        const binding = qrCode ? { kind: "qr" as const, value: qrCode } : label.label;
+        return { ...label, label: binding, qrCode, name: inventoryPackageName(label.name, label.spec), serial: number?.serial, productCode: number?.productCode };
       });
       await (this.options.downloadLabels ?? downloadInventoryLabelsPDF)(printRows, { layout, blankTemplate, productCopies, openPrintDialog, signal: abort.signal });
       if (this.current(token) && !abort.signal.aborted) this.say(afterReceive ? "입고 저장과 A4 라벨 PDF 생성을 확인했습니다." : "A4 라벨 PDF를 내려받았습니다.");
@@ -1727,32 +1731,57 @@ export class SmartInventoryWorkspace {
     q.open = true;
     if (!q.date) q.date = seoulToday();
     this.notify();
-    if (q.codeOpen && !window.matchMedia("(pointer: coarse)").matches) this.focusQuickInput();
+    if (q.keyboardScan && !window.matchMedia("(pointer: coarse)").matches) this.focusQuickInput();
   }
-  toggleQuickCode() {
-    const q = this.ui.field.quick;
-    if (!q.open || this.locked() || !this.canWrite()) return;
-    q.codeOpen = !q.codeOpen;
+  changeManualCode(line: QuickInventoryLine, input: string) {
+    if (!line.manual || this.locked()) return;
+    line.manual.input = input;
+    line.code = input.replace(/^ +| +$/g, "") || line.manual.automatic;
+    for (const row of this.ui.field.quick.lines) if (row.manual) delete row.manual.error;
+    this.ui.message = "";
+    this.ui.error = false;
     this.notify();
-    if (q.codeOpen) this.focusQuickInput();
+  }
+  private codeOnlyRow(line: QuickInventoryLine, input: string) {
+    return this.ui.field.quick.lines.includes(line) && line.manual?.input === input && input.trim() !== ""
+      && !line.name.trim() && !line.spec && !line.location && line.quantity === "1" && line.unit === "개"
+      && line.category === "기타" && !line.unitPrice && !line.expiresOn;
+  }
+  submitManualCode(line: QuickInventoryLine) {
+    const q = this.ui.field.quick;
+    if (this.locked() || !line.manual || !q.lines.includes(line)) return;
+    // A keyboard scanner supplies only a code and Enter. Never discard a partially filled draft.
+    if (this.codeOnlyRow(line, line.manual.input)) {
+      void this.acceptFieldCode(line.manual.input, "quick", false, undefined, line);
+      return;
+    }
+    if (!this.checkQuickItemName(line)) return;
+    const next = q.lines[q.lines.indexOf(line) + 1];
+    this.host?.querySelector<HTMLElement>(next ? "#si-quick-name-" + next.key : "#si-quick-save")?.focus();
   }
   addQuickLine() {
     const q = this.ui.field.quick;
     if (!q.open || this.locked() || !this.canWrite() || q.pendingCode || q.voiceRow || q.waitingKey || q.lines.length >= 100) return;
     // Keep one stable, non-reserved code for lookup and for retries of the same receipt.
+    const automatic = "MANUAL-" + crypto.randomUUID();
     const row: QuickInventoryLine = {
       key: crypto.randomUUID(), newId: crypto.randomUUID(), itemId: "", expectedRevision: 0,
-      manual: true, code: "MANUAL-" + crypto.randomUUID(), labelKind: "qr",
+      manual: { automatic, input: "" }, code: automatic, labelKind: "qr",
       name: "", spec: "", unit: "개", category: "기타", kind: "consumable",
       location: "", quantity: "1", unitPrice: "", expiresOn: "",
     };
     q.lines.push(row);
-    q.codeOpen = false;
+    if (!q.raw) q.keyboardScan = false;
     q.voiceStatus = "";
     this.ui.message = "";
     this.ui.error = false;
+    const previousFocus = this.host?.ownerDocument.activeElement;
     this.notify();
-    requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#si-quick-name-" + row.key)?.focus());
+    requestAnimationFrame(() => {
+      const active = this.host?.ownerDocument.activeElement;
+      if (active !== previousFocus && active?.matches("input, textarea, select")) return;
+      this.host?.querySelector<HTMLInputElement>("#si-quick-name-" + row.key)?.focus();
+    });
   }
   nextQuickName(line: QuickInventoryLine) {
     const q = this.ui.field.quick;
@@ -1798,7 +1827,7 @@ export class SmartInventoryWorkspace {
       void this.startFieldCamera("inspect", true);
     }, 700);
   }
-  async acceptFieldCode(input: string, mode: "inspect" | "label" | "quick", fromCamera = false, detectedKind?: InventoryLabelKind) {
+  async acceptFieldCode(input: string, mode: "inspect" | "label" | "quick", fromCamera = false, detectedKind?: InventoryLabelKind, manualRow?: QuickInventoryLine) {
     const service = this.options.smart, s = this.snapshot(), f = this.ui.field;
     if (!service || !s || this.locked() || !this.canWrite() || mode === "quick" && (f.quick.waitingKey || f.quick.pendingCode)) return;
     const token = this.generation, voiceGeneration = this.quickVoiceGeneration;
@@ -1811,13 +1840,28 @@ export class SmartInventoryWorkspace {
       parseInventoryScan(code, s.projectId, "item");
       if (mode === "label") { f.label.value = code; f.label.generate = false; f.raw = ""; this.say("코드 내용을 읽었습니다. 상품과 라벨 종류를 확인하고 저장하세요."); return; }
       if (mode === "inspect" && f.seenCodes.has(code)) { this.say("이번 검수에서 이미 확인한 코드입니다. 수량은 바꾸지 않았습니다."); this.restartInspectionCamera(); return; }
-      if (mode === "quick" && findInventoryDraftCode(f.quick.lines, code) >= 0) { this.say("이미 추가된 코드입니다. 입고 수량을 늘리지 않았습니다."); f.quick.raw = ""; if (!fromCamera) this.focusQuickInput(); return; }
+      const clearScannerInput = () => {
+        if (!fromCamera && !manualRow && f.quick.raw === input) f.quick.raw = "";
+      };
+      const discardScannerRow = () => {
+        clearScannerInput();
+        if (!manualRow) return;
+        f.quick.lines = f.quick.lines.filter(row => row !== manualRow);
+        f.quick.keyboardScan = true;
+      };
+      if (mode === "quick" && findInventoryDraftCode(f.quick.lines.filter(row => row !== manualRow), code) >= 0) {
+        discardScannerRow();
+        this.say("이미 추가된 코드입니다. 입고 수량을 늘리지 않았습니다.");
+        if (!fromCamera) this.focusQuickInput();
+        return;
+      }
       if (mode === "quick" && !fromCamera) {
         // A keyboard scanner can submit another barcode while the previous name is being spoken.
         if (this.quickVoiceTurn && f.quick.voiceRow) {
           await this.quickVoiceTurn;
           if (!this.current(token) || cameraToken !== this.fieldCameraGeneration || this.ui.tab !== "receive" || !f.quick.open ||
-              document.hidden || this.locked() || !this.canWrite() || f.quick.pendingCode || f.quick.waitingKey || f.quick.raw !== input) return;
+              document.hidden || this.locked() || !this.canWrite() || f.quick.pendingCode || f.quick.waitingKey ||
+              (manualRow ? !this.codeOnlyRow(manualRow, input) : f.quick.raw !== input)) return;
         }
         this.stopCamera(false);
         cameraToken = this.fieldCameraGeneration;
@@ -1839,16 +1883,27 @@ export class SmartInventoryWorkspace {
         f.raw = "";
       } else {
         const q = f.quick;
-        if (q.lines.length >= 100) throw new Error("한 번에 100품목까지 검수할 수 있습니다. 현재 목록을 확정한 뒤 이어서 등록하세요.");
-        if (result.kind === "item" && q.lines.some(row => row.itemId === result.item.id)) { q.raw = ""; this.say("이미 목록에 있는 상품의 다른 라벨입니다. 입고 수량을 늘리지 않았습니다."); if (!fromCamera) this.focusQuickInput(); return; }
+        if (manualRow && !this.codeOnlyRow(manualRow, input)) return;
+        if (!manualRow && q.lines.length >= 100) throw new Error("한 번에 100품목까지 검수할 수 있습니다. 현재 목록을 확정한 뒤 이어서 등록하세요.");
+        if (result.kind === "item" && q.lines.some(row => row.itemId === result.item.id)) {
+          discardScannerRow();
+          this.say("이미 목록에 있는 상품의 다른 라벨입니다. 입고 수량을 늘리지 않았습니다.");
+          if (!fromCamera) this.focusQuickInput();
+          return;
+        }
         const item = result.kind === "item" ? result.item : null;
         const row: QuickInventoryLine = { key: crypto.randomUUID(), newId: crypto.randomUUID(), itemId: item?.id ?? "", expectedRevision: item?.revision ?? 0, code,
           labelKind: /[^\x20-\x7e]/.test(code) || code.length > 80 || /^(?:https?:|hwasun:)/i.test(code) ? "qr" : "barcode",
           name: item?.data.name ?? "", originalName: item?.data.name, spec: item?.data.spec ?? "", unit: item?.data.unit ?? "개", category: result.kind === "item" ? result.category || "기타" : "기타", kind: item?.data.kind ?? "consumable", location: item?.data.location ?? "", quantity: "1", unitPrice: "", expiresOn: "" };
         // The decoder knows the actual symbology. Keyboard scanners supply text only.
         const sourceKind = detectedKind ?? (item ? s.labels?.find(label => label.active && label.value === code)?.kind : undefined) ?? row.labelKind;
-        if (sourceKind === "qr") row.labelKind = "qr";
-        q.lines.push(row); q.raw = ""; q.cameraFlow = fromCamera;
+        // Keep scanner dictation tied to the input device, even when issuing a new QR sticker.
+        if (sourceKind === "qr" || (!item && !fromCamera && code.length <= 40)) row.labelKind = "qr";
+        if (manualRow) {
+          q.lines[q.lines.indexOf(manualRow)] = row;
+          q.keyboardScan = true;
+        } else q.lines.push(row);
+        clearScannerInput(); q.cameraFlow = fromCamera;
         q.pendingCode = "";
         q.waitingKey = q.eachCategory ? row.key : null;
         this.say(result.kind === "item" ? "등록된 상품을 검수 목록에 연결했습니다." : "신규 코드를 추가했습니다. 입고 확정 전에 물품명을 입력하세요.");
@@ -1959,9 +2014,22 @@ export class SmartInventoryWorkspace {
     if (!snapshot || this.locked() || !this.canWrite() || q.pendingCode || q.voiceRow) return;
     try {
       if (!q.lines.length || q.lines.length > 100) throw new Error("입고할 물품을 1~100행 추가하세요.");
+      if (q.keyboardScan && q.raw.trim()) {
+        this.focusQuickInput();
+        throw new Error("입력 중인 다음 코드를 목록에 추가하거나 지운 뒤 확정하세요.");
+      }
       if (!/^\d{4}-\d\d-\d\d$/.test(q.date) || new Date(q.date + "T00:00:00Z").toISOString().slice(0, 10) !== q.date) throw new Error("유효한 입고일을 확인하세요.");
       for (const line of q.lines) {
         if (!this.checkQuickItemName(line)) return;
+        if (line.manual) {
+          const problem = manualCodeError(line.code, q.lines, snapshot.labels);
+          line.manual.error = problem;
+          if (problem) {
+            this.say(`${q.lines.indexOf(line) + 1}행 · ${problem}`, true);
+            requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#si-quick-name-" + line.key + "-code")?.focus());
+            return;
+          }
+        }
         try {
           if (!line.category.trim() || line.category.length > 80 || !line.unit.trim()) throw new Error("구분과 단위를 확인하세요.");
           whole(line.quantity);
@@ -2065,6 +2133,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             onNavigate={tab => w.openWorkspaceTab(tab)} onVoucher={key => w.openJournalEntry(key)}
             onStockItem={itemId => w.tab("stock", itemId)} />}
           {d.tab === "stock" && <InventoryStockBrowser key={snapshot.actorId + ":" + snapshot.projectId + ":" + w.canWrite()} snapshot={snapshot} currentSnapshot={() => w.snapshot()}
+            lookupCode={w.options.smart?.lookupCode ? code => w.options.smart!.lookupCode!(code, "stock") : undefined}
             saveStockItem={w.canWrite() ? (change, source) => w.saveStockItem(change, source) : undefined}
             saveStockPrice={w.canWrite() ? w.saveStockPrice : undefined}
             initialItemId={d.stockDetailItemId} onLabels={locked ? undefined : itemId => w.openLabels(itemId)}
@@ -2167,6 +2236,7 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
   const [showDetails, setShowDetails] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [reviewLabels, setReviewLabels] = useState(Boolean(d.openLabelReview));
+  const printCodes = useMemo(() => inventoryPrintCodes(s.labels), [s.labels]);
   useEffect(() => { delete d.openLabelReview; }, [d]);
   const columns = inventorySheetColumns(showDetails);
   const rows = useMemo(() => inventoryStockRows(s), [s]);
@@ -2229,6 +2299,7 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
           <th scope="col">연번</th><th scope="col">물품명·규격</th><th scope="col" className="si-label-review-stock">현재 재고</th><th scope="col" className="si-label-review-location">보관 위치</th><th scope="col">부착용 매수</th><th scope="col">선택</th>
         </tr></thead><tbody>{selected.map(({ item, displayName, stock, serial }) => <tr key={item.id}>
           <td>{serial ?? "미확인"}</td><th scope="row">{displayName}{item.data.spec && <small>{item.data.spec}</small>}
+            {printCodes.latest.has(item.id) && <small>QR · {printCodes.latest.get(item.id)}</small>}
             <small className="si-label-review-mobile">{stock.toLocaleString("ko-KR")} {item.data.unit} · {item.data.location || "기타 위치"}</small></th>
           <td className="si-label-review-stock">{stock.toLocaleString("ko-KR")} {item.data.unit}</td><td className="si-label-review-location">{item.data.location || "기타 위치"}</td>
           <td><input type="number" className="si-product-copies" inputMode="numeric" min={1} max={maxInventoryPrintItems} step={1}

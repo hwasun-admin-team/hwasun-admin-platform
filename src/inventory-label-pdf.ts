@@ -1,4 +1,4 @@
-import { PDFDocument, PrintScaling, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, PrintScaling, fill, rectangle, rgb, setFillingRgbColor, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
@@ -28,6 +28,8 @@ export type InventoryLabelInput = {
   quantityType?: "received" | "stock";
   /** A saved, item-bound code; omitted labels retain the canonical item QR. */
   label?: InventoryLabelCode;
+  /** Explicitly selected, active item QR to encode and print in full below each symbol. */
+  qrCode?: string;
 };
 export type RecipientQrInput = {
   projectId: string;
@@ -86,6 +88,11 @@ export function productLabelTotal(copies: Iterable<number>): number | null {
 export const rackLabelsPerPage = inventoryQrTablePageCapacity();
 export const productLabelsPerPage = inventoryProductLabelLayout.columns * inventoryProductLabelLayout.rows;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+/** Short manual codes and the original, server-bound MANUAL-UUID labels fit all three layouts. */
+export function isInventoryPrintQrCode(value: string): boolean {
+  return typeof value === "string" && !!value && value === value.trim() && !/[\u0000-\u001f\u007f]/u.test(value) &&
+    (value.length <= 40 || (value.startsWith("MANUAL-") && uuid.test(value.slice(7))));
+}
 const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const barcodeQuietModules = 10;
 const barcodeMaximumWidth = mm(180);
@@ -145,8 +152,12 @@ function validateItem(input: InventoryLabelInput): InventoryLabelInput {
   if ((input.serial === undefined) !== (input.productCode === undefined) ||
     input.serial !== undefined && (!Number.isSafeInteger(input.serial) || input.serial < 1))
     throw new Error("원장의 연번과 물품 고유번호를 확인하세요.");
+  if (input.qrCode !== undefined && (!isInventoryPrintQrCode(input.qrCode) ||
+      input.label && (input.label.kind !== "qr" || input.label.value !== input.qrCode)))
+    throw new Error("출력할 물품 QR 코드와 연결된 라벨을 확인하세요.");
   return {
     projectId: input.projectId.toLowerCase(), itemId: input.itemId.toLowerCase(),
+    ...(input.qrCode === undefined ? {} : { qrCode: input.qrCode }),
     ...(input.serial === undefined ? {} : { serial: input.serial, productCode: value(input.productCode, 80, "고유번호", true) }),
     category: value(input.category, 80, "구분", true), name: value(input.name, 200, "물품명", true),
     spec: value(input.spec, 200, "규격"), quantity: input.quantity,
@@ -220,10 +231,13 @@ async function qrPage(pdf: PDFDocument, payload: string, qr = QRCode.create(payl
   const quiet = 4, side = qr.modules.size + quiet * 2;
   const template = await PDFDocument.create(), page = template.addPage([side, side]);
   page.drawRectangle({ x: 0, y: 0, width: side, height: side, color: rgb(1, 1, 1) });
+  // Fill one compound path so adjacent modules never acquire antialiased white seams.
+  const modules = [];
   for (let row = 0; row < qr.modules.size; row++) for (let column = 0; column < qr.modules.size; column++) {
     if (qr.modules.data[row * qr.modules.size + column])
-      page.drawRectangle({ x: column + quiet, y: side - row - quiet - 1, width: 1, height: 1, color: rgb(0, 0, 0) });
+      modules.push(rectangle(column + quiet, side - row - quiet - 1, 1, 1));
   }
+  page.pushOperators(setFillingRgbColor(0, 0, 0), ...modules, fill());
   // One vector form is reused at both positions, preserving exactly the same QR.
   return pdf.embedPage(page);
 }
@@ -254,8 +268,14 @@ function itemBlock(page: PDFPage, font: PDFFont, item: InventoryLabelInput, top:
   textBox(page, font, item.name, mm(15), top - mm(46), mm(120), mm(29), 18, 9.5);
   textBox(page, font, `규격  ${item.spec || "미기재"}`, mm(15), top - mm(78), mm(120), mm(24), 12, 8.5);
   page.drawPage(qr, { x: mm(143), y: top - mm(84), width: mm(52), height: mm(52) });
-  textBox(page, font, "물품 QR · 두 장 모두 동일", mm(142), top - mm(88), mm(54), mm(6), 8.5, 8, muted);
-  textBox(page, font, `물품 번호\n${item.itemId.slice(0, 18)}\n${item.itemId.slice(18)}`, mm(143), top - mm(96), mm(52), mm(13), 7.5, 7, muted);
+  if (item.qrCode) {
+    const height = cellHeight(font, { text: item.qrCode, size: 9 }, mm(52));
+    centeredCellText(page, font, item.qrCode, mm(143), top - mm(85), mm(52), height, 9);
+    centeredCellText(page, font, "물품 QR · 두 장 모두 동일", mm(143), top - mm(86) - height, mm(52), mm(5), 8, muted);
+  } else {
+    textBox(page, font, "물품 QR · 두 장 모두 동일", mm(142), top - mm(88), mm(54), mm(6), 8.5, 8, muted);
+    textBox(page, font, `물품 번호\n${item.itemId.slice(0, 18)}\n${item.itemId.slice(18)}`, mm(143), top - mm(96), mm(52), mm(13), 7.5, 7, muted);
+  }
   const quantityLabel = item.quantityType === "stock" ? "인쇄 시 재고" : "확정 입고 수량";
   textBox(page, font, `${quantityLabel}  ${item.quantity.toLocaleString("ko-KR")} ${item.unit}`, mm(15), top - mm(105), mm(90), mm(12), 12, 8.5);
   textBox(page, font, `취득일  ${actualDate(item.acquiredOn)}`, mm(112), top - mm(105), mm(83), mm(12), 12, 8.5);
@@ -289,6 +309,8 @@ export function inventoryRackItems(inputs: readonly InventoryLabelInput[]) {
     const current = items.get(key);
     if (!current) {
       items.set(key, { ...input });
+    } else if (input.qrCode !== current.qrCode) {
+      throw new Error("같은 물품에 서로 다른 인쇄용 QR이 선택됐습니다. 라벨을 확인하세요.");
     } else if ((input.quantityType ?? "received") !== (current.quantityType ?? "received") || input.unit !== current.unit) {
       throw new Error("같은 물품의 수량 기준과 단위를 확인하세요.");
     } else if (input.quantityType !== "stock") {
@@ -302,7 +324,7 @@ export function inventoryRackItems(inputs: readonly InventoryLabelInput[]) {
 
 type QrTableCell = { text: string; size: number; color?: typeof ink };
 type QrTableRow = {
-  serial: string; productCode?: string; category: string; details: QrTableCell[]; quantity: string; acquiredOn: string;
+  serial: string; productCode?: string; qrCode?: string; category: string; details: QrTableCell[]; quantity: string; acquiredOn: string;
   qr: Awaited<ReturnType<typeof qrPage>> | null;
 };
 const tablePadding = mm(inventoryQrTableLayout.rowPaddingMm);
@@ -326,6 +348,13 @@ function centeredCellText(page: PDFPage, font: PDFFont, text: string, x: number,
     textBox(page, font, line, x + (width - measuredWidth) / 2, firstTop - index * lineHeight, wrapWidth + 0.1, lineHeight + 0.1, size, size, color);
   }
 }
+function rackCaptions(font: PDFFont, row: QrTableRow) {
+  const texts = [row.qrCode, [row.qrCode, row.productCode].filter(Boolean).join("\n")];
+  const captions = texts.map((text, offset) => ({
+    text, height: text ? cellHeight(font, { text, size: 7 }, cellWidth(5 + offset)) : 0,
+  }));
+  return { captions, height: Math.max(...captions.map(caption => caption.height)) };
+}
 function qrTableRowHeight(font: PDFFont, row: QrTableRow) {
   const details = row.details.reduce((sum, cell) => sum + cellHeight(font, cell, cellWidth(2)), 0) + cellGap * (row.details.length - 1);
   const heights = [details,
@@ -335,8 +364,8 @@ function qrTableRowHeight(font: PDFFont, row: QrTableRow) {
     cellHeight(font, { text: row.acquiredOn, size: 8 }, cellWidth(4)),
     cellHeight(font, { text: row.serial, size: 7.5 }, cellWidth(6)),
   ];
-  const cutHeight = row.productCode ? cellHeight(font, { text: row.productCode, size: 7 }, cellWidth(6))
-    + mm(inventoryQrTableLayout.qrSizeMm + inventoryQrTableLayout.detachableSerialHeightMm + inventoryQrTableLayout.detachableSerialGapMm + 0.7) : 0;
+  const cutHeight = rackCaptions(font, row).height
+    + mm(inventoryQrTableLayout.qrSizeMm + inventoryQrTableLayout.detachableSerialHeightMm + inventoryQrTableLayout.detachableSerialGapMm + (row.qrCode ? 2 : 0.7));
   return Math.max(mm(inventoryQrTableLayout.minimumRowHeightMm), cutHeight, Math.max(...heights) + tablePadding * 2);
 }
 function drawTableGrid(page: PDFPage, top: number, height: number, header = false) {
@@ -379,7 +408,7 @@ function drawQrTableRow(page: PDFPage, font: PDFFont, row: QrTableRow, top: numb
   drawCell(4, row.acquiredOn, 8);
   const qrSize = mm(inventoryQrTableLayout.qrSizeMm);
   const serialHeight = mm(inventoryQrTableLayout.detachableSerialHeightMm), serialGap = mm(inventoryQrTableLayout.detachableSerialGapMm);
-  const codeHeight = row.productCode ? cellHeight(font, { text: row.productCode, size: 7 }, cellWidth(6)) : 0;
+  const { captions, height: codeHeight } = rackCaptions(font, row);
   const groupHeight = serialHeight + serialGap + qrSize;
   // Keep both copies on the same 300 dpi printer pixel phase when adding the detachable code caption.
   const printDot = 72 / 300;
@@ -388,10 +417,11 @@ function drawQrTableRow(page: PDFPage, font: PDFFont, row: QrTableRow, top: numb
   const serialText = /^\d+$/u.test(row.serial) ? row.serial + "번" : row.serial, serialWidth = font.widthOfTextAtSize(serialText, 7.5);
   textBox(page, font, serialText, tableColumns[6].x + (tableColumns[6].width - serialWidth) / 2, groupTop, serialWidth + 0.1, serialHeight, 7.5, 7.5, muted);
   const qrBottom = groupTop - groupHeight;
-  if (row.productCode) centeredCellText(page, font, row.productCode, tableColumns[6].x + cellPadding,
-    qrBottom - mm(0.5), cellWidth(6), codeHeight, 7, muted);
   for (const index of [5, 6]) {
     const x = tableColumns[index].x + (tableColumns[index].width - qrSize) / 2;
+    const caption = captions[index - 5];
+    if (caption.text) centeredCellText(page, font, caption.text, tableColumns[index].x + cellPadding,
+      qrBottom - mm(0.5), cellWidth(index), caption.height, 7, muted);
     if (row.qr) page.drawPage(row.qr, { x, y: qrBottom, width: qrSize, height: qrSize });
     else {
       page.drawRectangle({ x, y: qrBottom, width: qrSize, height: qrSize, borderWidth: 0.5, borderColor: muted });
@@ -401,7 +431,7 @@ function drawQrTableRow(page: PDFPage, font: PDFFont, row: QrTableRow, top: numb
 }
 function itemTableRow(item: InventoryLabelInput, qr: Awaited<ReturnType<typeof qrPage>>): QrTableRow {
   return {
-    serial: String(item.serial ?? "미확인"), productCode: item.productCode ?? "미확인", category: item.category,
+    serial: String(item.serial ?? "미확인"), productCode: item.productCode ?? "미확인", qrCode: item.qrCode, category: item.category,
     details: [{ text: item.name, size: 9 }, { text: `고유번호  ${item.productCode ?? "미확인"}`, size: 7, color: muted }, { text: `규격  ${item.spec || "미기재"} · 보관 위치  ${item.location || "미지정"}`, size: 8, color: muted }],
     quantity: `${item.quantity.toLocaleString("ko-KR")} ${item.unit}\n${item.quantityType === "stock" ? "인쇄 시 재고" : "확정 입고 수량"}`,
     acquiredOn: actualDate(item.acquiredOn), qr,
@@ -428,7 +458,7 @@ function qrTablePages(pdf: PDFDocument, font: PDFFont, items: readonly PrintedIt
   }
 }
 
-type ProductLabel = { serial: string; productCode?: string; cells: QrTableCell[]; qr: Awaited<ReturnType<typeof qrPage>> | null };
+type ProductLabel = { serial: string; productCode?: string; qrCode?: string; cells: QrTableCell[]; qr: Awaited<ReturnType<typeof qrPage>> | null };
 const productCells = (item: InventoryLabelInput | null): QrTableCell[] => item ? [
   { text: `구분  ${item.category}`, size: inventoryProductLabelLayout.fontSizesPt[0], color: muted },
   { text: item.name, size: inventoryProductLabelLayout.fontSizesPt[1] },
@@ -484,7 +514,15 @@ function drawProductLabel(page: PDFPage, font: PDFFont, label: ProductLabel | nu
     page.drawRectangle({ x: codeX, y: codeTop - codeSize, width: codeSize, height: codeSize, borderWidth: 0.5, borderColor: muted });
     textBox(page, font, "QR 배치 영역", codeX + mm(1), codeTop - codeSize / 2 + mm(2), codeSize - mm(2), mm(7), 7, 7, muted);
   }
-  if (label.productCode) textBox(page, font, `고유번호\n${label.productCode}`, x + mm(layout.rightZoneOffsetXMm),
+  if (label.qrCode) {
+    const captionTop = codeTop - codeSize - mm(0.7);
+    const captionWidth = 2 * (x + width - mm(layout.paddingMm) - (codeX + codeSize / 2));
+    const captionHeight = cellHeight(font, { text: label.qrCode, size: 7 }, captionWidth);
+    centeredCellText(page, font, label.qrCode, codeX + (codeSize - captionWidth) / 2, captionTop, captionWidth, captionHeight, 7);
+    const numberTop = captionTop - captionHeight - mm(1);
+    textBox(page, font, `고유번호  ${label.productCode}`, x + mm(layout.rightZoneOffsetXMm), numberTop,
+      mm(layout.rightZoneWidthMm), numberTop - (top - height + mm(layout.footerBottomMm + layout.footerHeightMm)), 7, 6.5, muted);
+  } else if (label.productCode) textBox(page, font, `고유번호\n${label.productCode}`, x + mm(layout.rightZoneOffsetXMm),
     codeTop - codeSize - mm(2), mm(layout.rightZoneWidthMm), mm(22), 8, 6.5, muted);
   const serial = `연번\n${label.serial}`, serialWidth = mm(layout.serialWidthMm), serialSize = layout.serialFontSizePt;
   const serialHeight = cellHeight(font, { text: serial, size: serialSize }, serialWidth);
@@ -498,7 +536,7 @@ function productLabelPages(pdf: PDFDocument, font: PDFFont, items: readonly Prin
   for (let index = 0; index < items.length; index++) {
     if (index % capacity === 0) page = newProductLabelPage(pdf, font, false);
     const { item, qr } = items[index];
-    drawProductLabel(page!, font, { serial: String(item.serial ?? "미확인"), productCode: item.productCode ?? "미확인", cells: productCells(item), qr }, index % capacity, logo);
+    drawProductLabel(page!, font, { serial: String(item.serial ?? "미확인"), productCode: item.productCode ?? "미확인", qrCode: item.qrCode, cells: productCells(item), qr }, index % capacity, logo);
   }
   if (items.length % capacity && page) for (let slot = items.length % capacity; slot < capacity; slot++) drawProductLabel(page, font, null, slot, logo);
 }
@@ -536,7 +574,7 @@ async function compactLabelsPDF(inputs: readonly InventoryLabelInput[], options:
     const printed: PrintedItem[] = [];
     for (const item of items) {
       live(options);
-      const qr = await qrPage(pdf, encodeInventoryItemQR(item.projectId, item.itemId));
+      const qr = await qrPage(pdf, item.qrCode ?? encodeInventoryItemQR(item.projectId, item.itemId));
       printed.push({ item, qr });
     }
     live(options);
@@ -564,7 +602,7 @@ export async function generateInventoryLabelsPDF(inputs: readonly InventoryLabel
   for (const item of items) {
     live(options);
     const page = pdf.addPage([pageWidth, pageHeight]);
-    const label = item.label ?? { kind: "qr", value: encodeInventoryItemQR(item.projectId, item.itemId) };
+    const label = item.label ?? { kind: "qr", value: item.qrCode ?? encodeInventoryItemQR(item.projectId, item.itemId) };
     if (label.kind === "barcode") {
       const barcode = await barcodePage(pdf, label.value); live(options);
       barcodeItemBlock(page, font, item, mm(287), "보관함·스피드랙용", barcode);

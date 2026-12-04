@@ -11,6 +11,7 @@ import {
   generateLibraryLabelSheets,
   generateInventoryLabelsPDF,
   generateRecipientQrPDF,
+  isInventoryPrintQrCode,
   productLabelTotal,
   validateInventoryLabelCode,
   type InventoryLabelInput,
@@ -123,6 +124,58 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
+  it("limits explicit QR captions independently of the legacy 512-character scan contract", async () => {
+    expect(isInventoryPrintQrCode("가".repeat(40))).toBe(true);
+    expect(isInventoryPrintQrCode("MANUAL-" + itemId)).toBe(true);
+    for (const value of ["", " 012", "ABC\n9", "가".repeat(41), "MANUAL-" + "z".repeat(36)]) {
+      expect(isInventoryPrintQrCode(value)).toBe(false);
+      await expect(generateInventoryLabelPDF({ ...item, qrCode: value }, { fontBytes, layout: "rack" })).rejects.toThrow("QR");
+    }
+    expect(validateInventoryLabelCode({ kind: "qr", value: "x".repeat(512) }).value).toHaveLength(512);
+    await expect(generateInventoryLabelPDF({ ...item, qrCode: "001", label: { kind: "qr", value: "002" } },
+      { fontBytes, layout: "detail" })).rejects.toThrow("QR");
+  });
+
+  it("decodes and prints complete manual codes below both rack symbols and product stickers on receipt and reprint", async () => {
+    const values = ["0012-aB 004", "가나다라마바사아자차".repeat(4), "MANUAL-" + itemId];
+    const inputs = values.map((qrCode, index) => ({
+      ...batch[index], qrCode, label: { kind: "qr" as const, value: qrCode },
+      quantityType: index ? "stock" as const : "received" as const,
+    }));
+    const { task, pdf } = await openedPDF(await generateInventoryLabelsPDF(inputs, { fontBytes, institutionLogoBytes, layout: "rack-product" }));
+    try {
+      expect(pdf.numPages).toBe(2);
+      for (const number of [1, 2]) {
+        const sheet = await inspectSheet(await pdf.getPage(number));
+        const copies = number === 1 ? 2 : 1;
+        expect(sheet.codes).toHaveLength(copies * inputs.length);
+        for (const [index, code] of sheet.codes.entries()) {
+          const entry = inputs[Math.floor(index / copies)];
+          expect(sheet.readCode(code)).toBe(entry.qrCode);
+          const under = sheet.runs.filter(({ transform: [,,,, x, y], width }) =>
+            Math.abs(x + width / 2 - code.x - code.width / 2) < mm(11) && y < code.y && y > code.y - mm(18));
+          expect(joined(under)).toContain(compact(entry.qrCode));
+          expect(joined(sheet.runs)).toContain("고유번호" + entry.productCode);
+        }
+      }
+    } finally { await task.destroy(); }
+  }, 60_000);
+
+  it("places the selected manual QR text under both detailed reprint copies", async () => {
+    const qrCode = "가나다라마바사아자차".repeat(4);
+    const label = { kind: "qr" as const, value: qrCode };
+    const { task, pdf } = await openedPDF(await generateInventoryLabelPDF({ ...item, label, qrCode }, { fontBytes, layout: "detail" }));
+    try {
+      const sheet = await inspectSheet(await pdf.getPage(1));
+      expect(sheet.codes).toHaveLength(2);
+      for (const code of sheet.codes) {
+        expect(sheet.readCode(code, 52)).toBe(qrCode);
+        expect(joined(sheet.runs.filter(({ transform: [,,,, x, y] }) =>
+          x >= code.x - 0.1 && y < code.y && y > code.y - mm(14)))).toContain(qrCode);
+      }
+    } finally { await task.destroy(); }
+  }, 30_000);
+
   it("prints ten classified examples and cut positions in the A4 library label proof", async () => {
     const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes }));
     try {
