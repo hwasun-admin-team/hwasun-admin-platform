@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { InventoryDialog } from "./inventory-dialog";
 import { draftJournalCorrection, inspectCorrection } from "./inventory-journal-correction";
+import { InventorySaveConfirmation } from "./inventory-save-confirmation";
 import type { StockItem } from "./inventory-stock-model";
 import type { InventoryCommand, InventorySnapshot } from "./smart-inventory-types";
 import "./inventory-stock-price.css";
@@ -49,6 +50,10 @@ export function reviewStockPrice(target: PriceTarget, input: PriceInput, reason:
   return { ...fields, problem: "", command };
 }
 
+function won(price: number | null | undefined, quantity = 1) {
+  return price == null ? "미기재" : (BigInt(price) * BigInt(quantity)).toLocaleString("ko-KR") + "원";
+}
+
 function PriceDialog({ target, editor, close }: { target: PriceTarget; editor: StockPriceEditor; close: () => void }) {
   const { row, snapshot } = target;
   const source = priceSource(target)!;
@@ -56,6 +61,7 @@ function PriceDialog({ target, editor, close }: { target: PriceTarget; editor: S
   const [input, setInput] = useState<PriceInput>({ field: "unitPrice", value: String(source.unitPrice ?? "") });
   const [reason, setReason] = useState("재고대장 입고 단가 정정");
   const [message, setMessage] = useState("");
+  const [pending, setPending] = useState<PriceCommand | null>(null);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const initial = useRef<HTMLInputElement>(null);
@@ -64,28 +70,25 @@ function PriceDialog({ target, editor, close }: { target: PriceTarget; editor: S
   const blocked = stale || editor.disabled || saving;
   const { amount, unitPrice, problem, command } = reviewStockPrice(target, input, reason);
   const unit = row.item.data.unit;
-  const original = source.unitPrice === null ? "미기재" : (BigInt(source.quantity) * BigInt(source.unitPrice)).toLocaleString("ko-KR") + "원";
+  const original = won(source.unitPrice, source.quantity);
   const previous = source.id !== row.latestPurchase?.id || source.lineIndex !== row.latestPurchase.lineIndex;
   async function submit() {
-    if (blocked || submitting.current || !command) return;
+    if (blocked || submitting.current || !pending) return;
     submitting.current = true;
     setSaving(true);
-    setMessage("");
     try {
-      if (await editor.save(command, snapshot)) close();
-      else setMessage("정정 결과를 확인하지 못했습니다. 창을 닫고 원장의 처리 결과를 확인하세요.");
-    } catch {
-      setMessage("정정 결과를 확인하지 못했습니다. 창을 닫고 원장의 처리 결과를 확인하세요.");
-    } finally {
-      submitting.current = false;
-      setSaving(false);
-    }
+      if (await editor.save(pending, snapshot)) return close();
+    } catch { /* A rejected request also needs a fresh review before retrying. */ }
+    setMessage("정정 결과를 확인하지 못했습니다. 창을 닫고 원장의 처리 결과를 확인하세요.");
+    setPending(null);
+    submitting.current = false;
+    setSaving(false);
   }
   return <InventoryDialog title="재고 금액 수정" onClose={close} closeDisabled={saving}>
-    <form className="si-stock-price" onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <form className="si-stock-price" onSubmit={event => event.preventDefault()}>
       <p><strong>{row.displayName}</strong> · 현재 재고 {row.stock.toLocaleString("ko-KR")} {unit}</p>
       <p>단가 적용 전표 · {source.date} · {source.vendor || "거래처 미기재"} · {source.lineIndex + 1}행</p>
-      <p>기존 입고 단가 {source.unitPrice === null ? "미기재" : source.unitPrice.toLocaleString("ko-KR") + "원"} · 수량은 그대로 유지됩니다.</p>
+      <p>기존 입고 단가 {won(source.unitPrice)} · 수량은 그대로 유지됩니다.</p>
       {previous && <p>최근 입고 단가가 비어 있어 단가가 기록된 이전 입고 내역을 정정합니다.</p>}
       {target.field === "unitPrice" && <p>{source.unitPrice === null && row.latestPricedPurchase &&
         <>현재 재고에는 {row.latestPricedPurchase.date} 입고 단가 {row.latestPricedPurchase.unitPrice.toLocaleString("ko-KR")}원이 적용됩니다. </>}
@@ -101,15 +104,29 @@ function PriceDialog({ target, editor, close }: { target: PriceTarget; editor: S
         </label>
         {row.stock === 0 && <p>현재 재고가 0이므로 입고 단가만 수정할 수 있습니다.</p>}
         <p aria-live="polite">이 전표의 입고 금액({source.quantity.toLocaleString("ko-KR")} {unit}) · {original}
-          {command?.unitPrice != null && <strong> → {(command.unitPrice * source.quantity).toLocaleString("ko-KR")}원</strong>}</p>
+          {command?.unitPrice != null && <strong> → {won(command.unitPrice, source.quantity)}</strong>}</p>
         <label className="si-field">정정 사유
           <input required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} />
         </label>
-        <button type="submit" className="si-primary" disabled={!command}>{saving ? "저장 중…" : "단가 정정 저장"}</button>
+        <button type="button" className="si-primary" disabled={!command} aria-haspopup="dialog" onClick={event => {
+          if (!command || blocked || pending) return;
+          event.currentTarget.focus({ preventScroll: true });
+          setMessage("");
+          setPending(command);
+        }}>{saving ? "저장 중…" : "단가 정정 저장"}</button>
       </fieldset>
       {stale && !saving ? <p role="alert">원장이 갱신되었습니다. 창을 닫고 최신 재고와 입고 전표를 확인하세요.</p>
         : (problem || message) && <p role="alert">{problem || message}</p>}
     </form>
+    {pending && <InventorySaveConfirmation itemName={row.displayName} disabled={blocked} saving={saving}
+      changes={[
+        { label: "입고 단가", before: won(source.unitPrice), after: won(pending.unitPrice) },
+        { label: "재고 금액", before: won(row.latestPricedPurchase?.unitPrice, row.stock), after: won(pending.unitPrice, row.stock) },
+        { label: "전표 입고 금액", before: original, after: won(pending.unitPrice, source.quantity) },
+      ].filter(change => change.before !== change.after)}
+      context={stale && !saving ? "원장이 갱신되었습니다. 취소하고 최신 전표를 확인하세요."
+        : `${source.date} · ${source.vendor || "거래처 미기재"} · ${source.lineIndex + 1}행 · 정정 사유 ${pending.reason}`}
+      onCancel={() => { if (!submitting.current) setPending(null); }} onConfirm={() => void submit()} />}
   </InventoryDialog>;
 }
 
