@@ -33,6 +33,10 @@ const kdcPrintHeadings = new Map([
   ["813", "한국소설"],
 ]);
 
+export function libraryKdcMainClass(value?: string | null): string | null {
+  return isLibraryKdcNumber(value) ? kdcDivisions[Number(value[0])][0] : null;
+}
+
 export function libraryKdcPrintTopic(value: string): string {
   if (!isLibraryKdcNumber(value)) return libraryKdcLabel(value);
   const heading = kdcPrintHeadings.get(value);

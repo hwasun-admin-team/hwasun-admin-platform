@@ -107,8 +107,8 @@ export function LibraryLabelPreview() {
     <div ref={frame} className="lb-proof-sheet" hidden={!page || !!error} aria-busy={!ready}
       style={{ aspectRatio: detail ? `${cropWidth} / ${cropHeight}` : `${width} / ${height}` }}>
       <canvas ref={canvas} role="img" aria-label={detail ? "도서 QR 라벨 예시 한 칸 확대" : "A4 도서 QR 라벨 양식 미리보기"}
-        aria-description={detail ? "왼쪽 분류 띠에 스테디와 KDC 813을 한 글자씩 세로로 표시했습니다. 띠 오른쪽 재단선 옆에 QR과 도서 정보가 있습니다."
-          : "한국십진분류번호나 기타 분류를 한 글자씩 세로로 쌓은 도서 라벨 10칸입니다. 왼쪽 띠 오른쪽에 재단선이 있습니다."} />
+        aria-description={detail ? "왼쪽에 별과 추천 표시, 문학 813 분류가 한 글자씩 세로로 놓여 있습니다. 띠 오른쪽에 QR과 교육원 로고, 도서 정보가 있습니다."
+          : "분류명과 세 자리 번호를 세로로 표시한 도서 라벨 10칸입니다. 추천 도서는 띠 위에 별과 추천 표시가 있습니다."} />
     </div>
   </section>;
 }

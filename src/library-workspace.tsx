@@ -77,7 +77,7 @@ function BookSummary({ book, showDetails = true, reference = false, inspection =
     </p>}
     {showDetails && <dl>{([[isbnLabel, book.isbn],
       ["실물 상태", book.condition && book.condition !== "ok" ? copyConditions[book.condition] : null],
-      ["기존 라벨", classification ? `${book.classificationCode} · ${classification.format}${classification.steady ? " · ★ 스테디" : ""}` : null],
+      ["기존 라벨", classification ? `${book.classificationCode} · ${classification.format}${classification.steady ? " · ★ 추천" : ""}` : null],
       ["비고", reference ? null : book.note], ["실물 바코드", book.barcode]] as const)
       .filter(([,value]) => !!value).map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
   </div>;
@@ -526,7 +526,7 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
                       const base = digit * 100 + index * 10;
                       return [
                         <option key={base} value={base}>{base} · {format}</option>,
-                        <option key={base + 1} value={base + 1}>{base + 1} · {format} · ★ 스테디</option>,
+                        <option key={base + 1} value={base + 1}>{base + 1} · {format} · ★ 추천</option>,
                       ];
                     })}
                   </optgroup>)}
