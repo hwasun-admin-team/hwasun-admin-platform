@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import { mapNodeHeight, mapNodeWidth, type MapPosition } from "./staff-workflow-map-layout";
 import type { BoardPoint } from "./staff-workflow-map-geometry";
 
-export type CanvasMode = "board" | "sky";
+export type CanvasMode = "board" | "chart";
 export type Camera = { x: number; y: number; zoom: number };
 export type WorldRect = { x: number; y: number; width: number; height: number };
 export type CanvasRefs = { view: RefObject<HTMLDivElement | null>; sheet: RefObject<HTMLDivElement | null> };
@@ -43,13 +43,13 @@ export function nodesInRect(rect: WorldRect, points: readonly MapPosition[]): st
 
 // The camera is local to this view. Zooming and panning only transform the
 // shared drawing surface; neither operation reroutes edges or saves positions.
-export function useSkyCamera({ view, sheet }: CanvasRefs, mode: CanvasMode, bounds: WorldRect,
-  extent: WorldRect, scope: string, dragging: () => boolean) {
+export function useChartCamera({ view, sheet }: CanvasRefs, mode: CanvasMode, bounds: WorldRect,
+  extent: WorldRect, scope: string, anchor: MapPosition | undefined, dragging: () => boolean) {
   const camera = useRef<Camera>({ x: 0, y: 0, zoom: 1 });
   const readout = useRef<HTMLOutputElement>(null);
   const followExtent = useRef(true);
-  const latest = useRef({ bounds, extent, dragging });
-  latest.current = { bounds, extent, dragging };
+  const latest = useRef({ bounds, extent, anchor, dragging });
+  latest.current = { bounds, extent, anchor, dragging };
 
   const paint = useCallback((next: Camera) => {
     const scaleChanged = camera.current.zoom !== next.zoom || !sheet.current?.style.transform;
@@ -57,8 +57,7 @@ export function useSkyCamera({ view, sheet }: CanvasRefs, mode: CanvasMode, boun
     if (sheet.current) {
       sheet.current.style.transform = `translate(${next.x}px, ${next.y}px) scale(${next.zoom})`;
       if (!scaleChanged) return;
-      sheet.current.style.setProperty("--sky-star-scale", String(Math.max(1, Math.min(4, .8 / next.zoom))));
-      sheet.current.style.setProperty("--sky-type-scale", String(Math.max(1, Math.min(2.75, .83 / next.zoom))));
+      sheet.current.style.setProperty("--chart-type-scale", String(Math.max(1, Math.min(2, .76 / next.zoom))));
       sheet.current.toggleAttribute("data-overview", next.zoom < .7);
     }
     if (readout.current) readout.current.value = Math.round(next.zoom * 1000) / 10 + "%";
@@ -72,6 +71,19 @@ export function useSkyCamera({ view, sheet }: CanvasRefs, mode: CanvasMode, boun
     paint(fitCamera(points?.length ? visibleRect(points) : extent, bounds, frame.clientWidth, frame.clientHeight));
   }, [view, paint]);
 
+  const home = useCallback(() => {
+    const frame = view.current, { extent, bounds, anchor } = latest.current;
+    if (!frame) return;
+    followExtent.current = true;
+    const camera = fitCamera(extent,bounds,frame.clientWidth,frame.clientHeight);
+    if (!anchor || camera.zoom >= .85) { paint(camera); return; }
+    // Huge hierarchies open at their first root at reading size. Fit-all
+    // remains available when the reader wants to see every group together.
+    const zoom = .88;
+    paint({zoom, x:frame.clientWidth/2 - (anchor.left-bounds.x+mapNodeWidth/2)*zoom,
+      y:32 - (anchor.top-bounds.y)*zoom});
+  }, [view,paint]);
+
   const zoomBy = useCallback((factor: number, focal?: BoardPoint) => {
     const frame = view.current;
     if (!frame || latest.current.dragging()) return;
@@ -84,8 +96,8 @@ export function useSkyCamera({ view, sheet }: CanvasRefs, mode: CanvasMode, boun
 
   useLayoutEffect(() => {
     const frame = view.current, plane = sheet.current;
-    if (mode !== "sky" || !frame || !plane) return;
-    fit();
+    if (mode !== "chart" || !frame || !plane) return;
+    home();
     let width = frame.clientWidth, height = frame.clientHeight;
     const observer = new ResizeObserver(() => {
       const dx = (frame.clientWidth - width) / 2, dy = (frame.clientHeight - height) / 2;
@@ -103,14 +115,14 @@ export function useSkyCamera({ view, sheet }: CanvasRefs, mode: CanvasMode, boun
     observer.observe(frame);
     frame.addEventListener("wheel", wheel, {passive: false});
     return () => { frame.removeEventListener("wheel", wheel); observer.disconnect(); plane.style.removeProperty("transform"); };
-  }, [mode, scope, view, sheet, fit, paint, zoomBy]);
+  }, [mode, scope, view, sheet, home, paint, zoomBy]);
 
   // Shared edits can extend the world to the left/top. Keep the same world
   // coordinates under the pointer when the SVG's local origin changes.
   const prior = useRef({ x: bounds.x, y: bounds.y, mode, scope });
   useLayoutEffect(() => {
     const previous = prior.current;
-    if (mode === "sky" && previous.mode === mode && previous.scope === scope && (previous.x !== bounds.x || previous.y !== bounds.y)) {
+    if (mode === "chart" && previous.mode === mode && previous.scope === scope && (previous.x !== bounds.x || previous.y !== bounds.y)) {
       const c = camera.current;
       paint({ ...c, x: c.x + (bounds.x - previous.x) * c.zoom, y: c.y + (bounds.y - previous.y) * c.zoom });
     }
@@ -118,8 +130,8 @@ export function useSkyCamera({ view, sheet }: CanvasRefs, mode: CanvasMode, boun
   }, [bounds.x, bounds.y, mode, scope, paint]);
 
   useLayoutEffect(() => {
-    if (mode === "sky" && followExtent.current) fit();
-  }, [mode, fit, extent.x, extent.y, extent.width, extent.height]);
+    if (mode === "chart" && followExtent.current) home();
+  }, [mode, home, extent.x, extent.y, extent.width, extent.height]);
 
   const pan = (next: Camera) => { followExtent.current = false; paint(next); };
   return { camera, readout, paint:pan, fit, zoomBy, holdView:() => { followExtent.current = false; } };

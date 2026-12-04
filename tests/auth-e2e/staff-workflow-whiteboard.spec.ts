@@ -110,15 +110,15 @@ test("a worker can rearrange crowded stages by mouse or touch, reload the layout
       await expect.poll(() => coordinates(source)).toEqual(moved);
       await expect.poll(() => collidingPairs(source)).toBe(0);
       await goal.click();
-      const constellation = map.getByLabel("별자리 이름", { exact: true });
+      const constellation = map.getByLabel("업무 묶음 이름", { exact: true });
       if (touch) {
         await expect(constellation).toHaveValue("월별 지출 준비");
-        await map.getByRole("combobox", { name: "별자리", exact: true }).selectOption({ label: "월별 지출 준비" });
+        await map.getByRole("combobox", { name: "업무 묶음", exact: true }).selectOption({ label: "월별 지출 준비" });
         await expect(node(map, data.extra)).toHaveCount(0);
       } else {
         await constellation.fill("월별 지출 준비");
         await map.getByRole("button", { name: "이름 저장", exact: true }).click();
-        await expect(map.getByRole("combobox", { name: "별자리", exact: true }).locator("option")).toContainText(["전체 지도", "월별 지출 준비"]);
+        await expect(map.getByRole("combobox", { name: "업무 묶음", exact: true }).locator("option")).toContainText(["전체 지도", "월별 지출 준비"]);
       }
       await map.getByRole("button", { name: "상위업무 기준 정렬", exact: true }).click();
       await expect.poll(() => coordinates(source)).toEqual(original);

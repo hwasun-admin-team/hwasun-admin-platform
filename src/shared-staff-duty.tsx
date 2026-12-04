@@ -73,7 +73,13 @@ type Submission = { command: SharedDutyCommand | WorkflowCreate | WorkflowAttach
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>;
 type WorkType = SharedDutyStructure["workType"];
 type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
-type CalendarDrawer = { taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule"; initialDate?: string; occurrenceOn?: string };
+type CalendarDrawer = {
+  taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule"; initialDate?: string; occurrenceOn?: string;
+  previous?: CalendarDrawer;
+  returnFocus?: number | "edit-parent";
+  childIdentity?: string | null;
+  childTitles?: readonly string[];
+};
 type CalendarShape = "bar" | "dot";
 type DutyDisplay = "calendar" | "list" | "archive" | "map" | "category";
 type CategoryHistoryEntry = { id: string; title: string; completedOn: string; completedAt: string };
@@ -951,6 +957,20 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     setWriteError("");
   }
 
+  function backCalendarTask() {
+    let previous = calendarDrawer?.previous;
+    if (previous?.childIndex !== undefined && drawerTask) {
+      const index = previous.childIndex;
+      const children = drawerTask.structure?.checklist ?? [];
+      const sameChild = previous.childIdentity ? drawerTask.boardSource?.childItemIds?.[index] === previous.childIdentity
+        : previous.childTitles?.length === children.length && previous.childTitles.every((title, i) => title === children[i].title);
+      if (!sameChild) previous = previous.previous ?? { taskId: drawerTask.id };
+    }
+    if (!previous) { closeCalendarTask(); return; }
+    setWriteError("");
+    setCalendarDrawer(previous);
+  }
+
   function railBoardEntry(task: CalendarQuickTask) {
     const existing = task.parentId && calendarTasks.find(item => item.id === task.parentId);
     return task.boardKey && (!existing || existing.assigneeId === userId) ? boardByKey.get(task.boardKey) : undefined;
@@ -1449,18 +1469,22 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         ? !pendingChildren(drawerTask) : !drawerTask.completedSubtasks?.some(entry => entry.index === drawerChild))}
       canStartWorkflow={drawerTask.assigneeId === userId && !workflowLoading && !workflowError}
       workflowStatus={workflowError || (workflowLoading ? "연결된 업무 절차를 확인하는 중입니다." : undefined)}
-      onClose={closeCalendarTask}
+      onClose={backCalendarTask} returnFocus={calendarDrawer?.returnFocus}
       onEdit={changes => editDetails(drawerTask, changes, drawerChild)}
       onSchedule={canEditTask(drawerTask, drawerChild) ? plan => saveSchedule(drawerTask, drawerChild, plan) : undefined}
       onAddChild={drawerChild === undefined && canEditTask(drawerTask) ? (title, workType) => addChild(drawerTask, title, workType) : undefined}
       onSelectChild={index => {
         setWriteError("");
-        setCalendarDrawer({ taskId: drawerTask.id, childIndex: index });
+        setCalendarDrawer({ taskId: drawerTask.id, childIndex: index,
+          previous: { ...calendarDrawer!, initialAction: undefined, returnFocus: index } });
       }}
       loadDetailsHistory={canEditDetails(drawerTask, drawerChild) ? loadDrawerHistory : undefined}
       onEditParent={drawerChild !== undefined && canEditDetails(drawerTask) ? () => {
         setWriteError("");
-        setCalendarDrawer({ taskId: drawerTask.id, initialAction: "edit" });
+        setCalendarDrawer({ taskId: drawerTask.id, initialAction: "edit",
+          previous: { ...calendarDrawer!, initialAction: undefined, returnFocus: "edit-parent",
+            childIdentity: drawerTask.boardSource?.childItemIds?.[drawerChild],
+            childTitles: drawerTask.structure?.checklist.map(child => child.title) } });
       } : undefined}
       onComplete={() => complete(drawerTask, drawerChild)}
       onDelete={async () => {

@@ -46,7 +46,7 @@ function boardPatch(patch: WorkflowWhiteboardPatch): WorkflowWhiteboardPatch {
   const normalized: WorkflowWhiteboardPatch = {};
   if (patch.title !== undefined) {
     const title = patch.title?.trim() || null;
-    if (title && [...title].length > 120) invalid("별자리 이름을 120자 안으로 입력해 주세요.");
+    if (title && [...title].length > 120) invalid("업무 묶음 이름을 120자 안으로 입력해 주세요.");
     normalized.title = title;
   }
   if (patch.reset) normalized.reset = true;

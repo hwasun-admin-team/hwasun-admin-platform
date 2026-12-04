@@ -178,11 +178,6 @@
   border-color: #a4c2b6;
   box-shadow: 0 1px 3px #17383215;
 }
-.work-map .work-map-modes #map-tab-sky[aria-selected="true"] {
-  color: #f4f4ff;
-  background: #282e51;
-  border-color: #434e78;
-}
 .work-map-collections {
   display: grid;
   grid-template-columns: repeat(auto-fit,minmax(min(100%, 230px),1fr));

@@ -4,6 +4,7 @@ import {
   type WorkflowRequirement, type WorkflowStageSubtask, type WorkflowStep, type WorkflowTimelineChange,
 } from "./staff-workflow-model";
 import "./staff-workflow-timeline-editor.css";
+import { WorkflowDotMove, type DotMoveControls } from "./staff-workflow-dot-move";
 import { WorkflowHistoryPicker, type ReusableStage, type WorkflowHistorySources } from "./staff-workflow-history-picker";
 
 export type TimelineEditIntent =
@@ -20,6 +21,7 @@ export type TimelineEditChange =
 
 type EditorProps = {
   intent: TimelineEditIntent;
+  headingBadges?: ReactNode;
   locked?: boolean;
   stale?: boolean;
   onCancel: () => void;
@@ -29,17 +31,17 @@ type EditorProps = {
 
 export function WorkflowTimelineStepTitle({ title, onEdit, disabled = false }: {
   title: string;
-  onEdit?: () => void;
+  onEdit?: (opener: HTMLElement) => void;
   disabled?: boolean;
 }) {
   if (!onEdit) return <h4>{title}</h4>;
   return <h4 className="workflow-timeline-editable-title" tabIndex={disabled ? undefined : 0}
     title={disabled ? undefined : "두 번 눌러 단계 제목 수정"} aria-keyshortcuts={disabled ? undefined : "Enter F2"}
-    onDoubleClick={() => { if (!disabled) onEdit(); }}
+    onDoubleClick={event => { if (!disabled) onEdit(event.currentTarget); }}
     onKeyDown={event => {
       if (!disabled && !event.nativeEvent.isComposing && !event.repeat && (event.key === "F2" || event.key === "Enter")) {
         event.preventDefault();
-        onEdit();
+        onEdit(event.currentTarget);
       }
     }}>{title}</h4>;
 }
@@ -52,7 +54,7 @@ export function WorkflowTimelineEstimate({ minutes }: { minutes?: number | null 
   return <span className="workflow-timeline-estimate">예상 {duration}</span>;
 }
 
-export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, renderMaterials,
+export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, renderMaterials, moveControls,
   children }: {
   subtasks?: readonly WorkflowStageSubtask[];
   disabled?: boolean;
@@ -60,6 +62,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   onEdit?: (subtask: WorkflowStageSubtask) => void;
   onRemove?: (subtask: WorkflowStageSubtask) => void;
   onToggleDone?: (subtask: WorkflowStageSubtask) => void;
+  moveControls?: DotMoveControls;
   renderMaterials?: (subtask: WorkflowStageSubtask) => ReactNode;
   children?: ReactNode;
 }) {
@@ -76,14 +79,14 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   return <section className="workflow-timeline-branches" aria-label="점 업무">
     {!!subtasks.length && <ul className="workflow-timeline-branch-list">
       {subtasks.map(subtask => <li className="workflow-timeline-branch" key={subtask.key}
-        data-workflow-subtask={subtask.key} data-done={subtask.done || undefined}>
+        data-workflow-subtask={subtask.key} data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={subtask.done || undefined}>
         <div className="workflow-timeline-branch-label">
           {subtask.important && <span className="workflow-timeline-star" role="img" aria-label="중요 점 업무">★</span>}
           <span className="workflow-timeline-branch-text"><strong>{subtask.title}</strong>
             {subtask.evidenceHint && <small>준비할 자료 · {subtask.evidenceHint}</small>}</span>
           {subtask.done && <span className="workflow-timeline-branch-done">완료</span>}
         </div>
-        {(onToggleDone || onEdit || onRemove) && <div className="workflow-controls workflow-timeline-branch-actions">
+        {(onToggleDone || onEdit || onRemove || moveControls) && <div className="workflow-controls workflow-timeline-branch-actions">
           {onToggleDone && <button type="button" disabled={disabled} aria-label={(subtask.done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + subtask.title}
             onClick={event => {
               completionFocus.current = event.currentTarget;
@@ -91,6 +94,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
             }}>{subtask.done ? "완료 취소" : "완료"}</button>}
           {onEdit && <button type="button" disabled={disabled} aria-label={"점 업무 수정 · " + subtask.title}
             onClick={() => onEdit(subtask)}>수정</button>}
+          {moveControls && <WorkflowDotMove key={moveControls.revision} controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled} />}
           {onRemove && <button type="button" className="workflow-timeline-remove" disabled={disabled}
             aria-label={"점 업무 삭제 · " + subtask.title} onClick={() => onRemove(subtask)}>삭제</button>}
         </div>}
@@ -104,7 +108,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   </section>;
 }
 
-export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = false, onCancel, onSave, history }: EditorProps) {
+export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = false, stale = false, onCancel, onSave, history }: EditorProps) {
   const step = "step" in intent ? intent.step : undefined;
   const subtask = "subtask" in intent ? intent.subtask : undefined;
   const dot = intent.kind === "addDot" || intent.kind === "editDot" || intent.kind === "removeDot";
@@ -129,7 +133,11 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
   const invalid = stale || locked || atLimit || (!removing && (!title.trim() || (!dot && invalidEstimate)));
   const subject = dot ? "점 업무" : "단계";
 
-  useLayoutEffect(() => { form.current?.querySelector<HTMLElement>("input, button")?.focus(); }, []);
+  useLayoutEffect(() => {
+    const first = form.current?.querySelector<HTMLElement>("input, button");
+    first?.focus();
+    if (intent.kind === "editStep" && first instanceof HTMLInputElement) first.select();
+  }, [intent.kind]);
 
   function closeOnEscape(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
@@ -186,17 +194,22 @@ export function StaffWorkflowTimelineEditor({ intent, locked = false, stale = fa
     setApplied(true);
   }
 
-  return <form ref={form} className="workflow-timeline-editor" onSubmit={save} onKeyDown={closeOnEscape}>
+  const editHeading = intent.kind === "editStep";
+  return <form ref={form} className="workflow-timeline-editor" data-edit-heading={editHeading || undefined} onSubmit={save} onKeyDown={closeOnEscape}>
     <fieldset disabled={locked || stale}>
       <legend>{subject}{removing ? " 삭제 확인" : creating ? " 추가" : " 수정"}</legend>
       {removing ? <p className="workflow-timeline-editor-wide">
         ‘{currentTitle}’ {dot ? "점 업무를" : "단계를"} 삭제하시겠습니까?
       </p> : <>
-        <label className={dot ? "workflow-timeline-editor-wide" : undefined}>
+        {editHeading ? <div className="workflow-step-heading workflow-timeline-editor-wide">
+          <input aria-label="단계 제목" type="text" required maxLength={workflowStepTitleLimit} value={title}
+            onChange={event => setTitle(event.currentTarget.value)} />
+          {headingBadges}
+        </div> : <label className={dot ? "workflow-timeline-editor-wide" : undefined}>
           {dot ? "점 업무명" : "단계 제목"}
           <input type="text" required maxLength={workflowStepTitleLimit} value={title}
             onChange={event => setTitle(event.currentTarget.value)} />
-        </label>
+        </label>}
         {dot && <label className="workflow-timeline-editor-wide">준비할 자료
           <input type="text" value={evidenceHint} maxLength={workflowStepTitleLimit} placeholder="필요한 양식이나 증빙 이름"
             onChange={event => setEvidenceHint(event.currentTarget.value)} />

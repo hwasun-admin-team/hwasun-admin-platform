@@ -1,0 +1,12 @@
+.workflow-stage-memos { display: grid; gap: .65rem; padding: .7rem; border: 1px solid #b9cfc5; border-radius: .5rem; min-width: 0; }
+.workflow-stage-memos h4, .workflow-stage-memos p { margin: 0; }
+.workflow-stage-memos ul { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }
+.workflow-stage-memos li { border-bottom: 1px solid #d2e1da; padding-bottom: .55rem; }
+.workflow-stage-memos li p { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .35rem; }
+.workflow-stage-memos li header { display: flex; flex-wrap: wrap; gap: .2rem .5rem; align-items: baseline; }
+.workflow-stage-memos li header span, .workflow-stage-memos li time { color: #3d6256; font-size: .85em; }
+.workflow-stage-memos fieldset { display: grid; gap: .5rem; padding: 0; margin: 0; border: 0; min-width: 0; }
+.workflow-stage-memos fieldset > label { display: grid; gap: .25rem; }
+.workflow-stage-memos textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.workflow-stage-memos label.workflow-memo-share { display: flex; align-items: center; gap: .4rem; }
+.workflow-stage-memos .workflow-memo-share input { width: auto; min-height: 0; margin: 0; }

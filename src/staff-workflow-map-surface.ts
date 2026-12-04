@@ -13,7 +13,7 @@ export function useMapSurface(refs: CanvasRefs, mode: CanvasMode, bounds: WorldR
   const stroke = useRef<Stroke | null>(null), overlay = useRef<HTMLDivElement>(null), tick = useRef(0);
 
   function toWorld(client: BoardPoint): BoardPoint {
-    const rect = refs.sheet.current!.getBoundingClientRect(), k = mode === "sky" ? lens.camera.current.zoom : 1;
+    const rect = refs.sheet.current!.getBoundingClientRect(), k = mode === "chart" ? lens.camera.current.zoom : 1;
     return { x: (client.x - rect.left) / k + bounds.x, y: (client.y - rect.top) / k + bounds.y };
   }
   function mark(id: string, active: boolean) {
@@ -25,7 +25,7 @@ export function useMapSurface(refs: CanvasRefs, mode: CanvasMode, bounds: WorldR
     if (!frame || !refs.sheet.current) return;
     if (item.kind === "pan") {
       const dx = item.last.x - item.start.x, dy = item.last.y - item.start.y;
-      if (mode === "sky") lens.paint({ ...item.camera, x: item.camera.x + dx, y: item.camera.y + dy });
+      if (mode === "chart") lens.paint({ ...item.camera, x: item.camera.x + dx, y: item.camera.y + dy });
       else { frame.scrollLeft = item.scroll.x - dx; frame.scrollTop = item.scroll.y - dy; }
       return;
     }
@@ -49,7 +49,7 @@ export function useMapSurface(refs: CanvasRefs, mode: CanvasMode, bounds: WorldR
     const speed = (distance: number, size: number) => distance < 18 ? -8 : distance > size - 18 ? 8 : 0;
     const x = speed(item.last.x - rect.left, rect.width), y = speed(item.last.y - rect.top, rect.height);
     if (x || y) {
-      if (mode === "sky") {
+      if (mode === "chart") {
         const c = lens.camera.current;
         lens.paint({...c, x: c.x - x, y: c.y - y});
       } else frame.scrollBy(x, y);

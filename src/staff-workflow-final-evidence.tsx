@@ -24,7 +24,7 @@ export function WorkflowExpenditure({ entry, editable, disabled, onChange }: {
 }
 
 type EvidenceRow = { file: StaffWorkflowFile; origins: string[]; materialHint?: string };
-export type EvidenceRequestDraft = { dotKey: string; note: string };
+export type EvidenceRequestDraft = { dotKey: string; note: string; material?: string };
 type EvidenceGap = { dotKey: string; title: string; hint: string };
 
 export function collectFinalEvidence(details: WorkflowDetails, files: readonly StaffWorkflowFile[] | null,
@@ -39,6 +39,18 @@ export function collectFinalEvidence(details: WorkflowDetails, files: readonly S
     if (!originals.has(id)) originals.set(id, file);
   }
   const own = (files ?? []).filter(file => file.caseId === entry.id);
+  const completions = new Map<string, WorkflowDetails["history"][number]>();
+  for (const event of details.history) {
+    for (const key of event.completedDots ?? []) completions.set(event.stepKey + "/" + key, event);
+    if (event.dotMove) {
+      const { stepKey, dotKey, toStepKey, toDotKey } = event.dotMove;
+      const previous = stepKey + "/" + dotKey;
+      const next = toStepKey + "/" + toDotKey;
+      const completed = completions.get(previous);
+      completions.delete(previous);
+      if (completed) completions.set(next, completed);
+    }
+  }
   const stages = entry.steps.map(step => {
     const rows = new Map<string, EvidenceRow>();
     const dots = step.subtasks ?? [];
@@ -63,7 +75,7 @@ export function collectFinalEvidence(details: WorkflowDetails, files: readonly S
       }
     }
     const completed = dots.filter(dot => dot.done).flatMap(dot => {
-      const event = details.history.filter(item => item.stepKey === step.key && item.completedDots?.includes(dot.key)).at(-1);
+      const event = completions.get(step.key + "/" + dot.key);
       return event ? [{ key: dot.key, title: dot.title, actor: event.actorName, at: event.recordedAt }] : [];
     });
     for (const link of stageLinks) {
@@ -106,7 +118,7 @@ export function WorkflowFinalEvidence({ details, files, links, editable, disable
         {stage.gaps.map(gap => <div key={gap.dotKey} className="workflow-evidence-gap">
           <strong>{gap.title} · 자료 미첨부</strong><span>{gap.hint}</span>
           {editable && <button type="button" disabled={disabled} aria-label={gap.title + " 자료 요청"}
-            onClick={() => openStage(stage.key, { dotKey: gap.dotKey, note: gap.title + " · " + gap.hint })}>자료 요청</button>}
+            onClick={() => openStage(stage.key, { dotKey: gap.dotKey, material: gap.hint, note: gap.title + " · " + gap.hint })}>자료 요청</button>}
         </div>)}
         {loaded && !stage.rows.length && !stage.gaps.length && <small>연결된 원본이 없습니다.</small>}
       </li>)}</ol>

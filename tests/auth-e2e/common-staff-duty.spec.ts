@@ -346,6 +346,28 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
     const info = edit.getByRole("region", { name: "업무 기본 정보" });
     await expect(info.locator("dt", { hasText: "중분류" }).locator("+ dd")).toHaveText(parent);
     await expect(info.locator("dt", { hasText: "하위업무" }).locator("+ dd")).toHaveText(original);
+    const parentEdit = edit.getByRole("button", { name: /^(중분류|등록 업무) 기본 정보 변경$/ });
+    const parentDrawer = page.getByRole("dialog", { name: parent, exact: true });
+    await parentEdit.click();
+    await parentDrawer.getByRole("textbox", { name: "업무명", exact: true }).fill("취소할 상위 업무명");
+    await parentDrawer.getByRole("button", { name: "취소", exact: true }).click();
+    await expect(parentEdit).toBeFocused();
+    await edit.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(detailResult(original, parent)).toBeFocused();
+
+    await search.fill(parent);
+    await right.getByRole("button", { name: "업무 상세 보기 · " + parent, exact: true }).click();
+    await parentDrawer.getByText("하위업무 2건", { exact: true }).click();
+    const childRow = parentDrawer.getByRole("button", { name: new RegExp("^" + original) });
+    await childRow.click();
+    await parentEdit.click();
+    await parentDrawer.getByRole("textbox", { name: "업무명", exact: true }).press("Escape");
+    await expect(parentEdit).toBeFocused();
+    await edit.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(childRow).toBeFocused();
+    await parentDrawer.getByRole("button", { name: "닫기", exact: true }).click();
+    await search.fill(original);
+    await detailResult(original, parent).click();
     await edit.getByRole("button", { name: "기본 정보 변경", exact: true }).click();
     await edit.getByRole("textbox", { name: "하위업무 이름", exact: true }).fill(renamed);
     await edit.getByRole("button", { name: "수정 저장", exact: true }).click();

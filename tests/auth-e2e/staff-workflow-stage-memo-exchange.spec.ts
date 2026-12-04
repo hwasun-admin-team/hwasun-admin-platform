@@ -1,0 +1,225 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import { accessFixtureIds as ids } from "../account-access-route-fixture";
+import { asActor, db, openWorkflowMapDatabase } from "../staff-workflow-db-fixture";
+import { createCase, step } from "./staff-workflow-map-fixture";
+import { scenario } from "./staff-workflow-fixture";
+import { workflowSqlService } from "./staff-workflow-sql-route";
+
+const memoRead = "portal_staff_workflow_stage_memos_v1";
+const helpHistory = "portal_staff_workflow_help_history_v1";
+const baseUrl = "/?view=common-staff-duties";
+const sharedCheckbox = "이 업무를 볼 수 있는 사람에게 공유";
+const memoRpc = [memoRead, "portal_staff_workflow_stage_memo_save_v1"];
+const helpRpc = ["portal_staff_workflow_help_v1", "portal_staff_workflow_help_count_v1",
+  "portal_staff_workflow_help_command_v1", helpHistory, "portal_staff_workflow_help_file_prepare_v1", "portal_staff_workflow_file_commit_v1"];
+
+async function setup(migration: string) {
+  await openWorkflowMapDatabase();
+  await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
+  await db.query("insert into public.portal_projects values ($1)", [ids.project]);
+  await db.query("insert into auth.users values ($1),($2),($3)", [ids.staff,ids.applicant,ids.operator]);
+  await db.query(`insert into public.portal_access_accounts values
+    ($1,$2,'교육 담당','staff','active',false),($1,$3,'자료 담당','staff','active',false),($1,$4,'다른 담당','staff','active',false)`,
+    [ids.project,ids.staff,ids.applicant,ids.operator]);
+}
+
+async function connect(page: Page, actor: "staff" | "applicant", service: ReturnType<typeof workflowSqlService>, rpcs: string[]) {
+  await scenario(page, actor, []);
+  await service.attachRpcs(page, ids[actor], [
+    "portal_staff_duty_list_v1", "portal_staff_workflow_list_v1", "portal_staff_workflow_get_v1",
+    "portal_staff_workflow_flow_v1", ...rpcs,
+  ]);
+}
+
+async function stage(page: Page, caseId: string) {
+  await page.goto(baseUrl + "&dutyCase=" + caseId + "&dutyStep=" + step);
+  const card = page.locator('[data-workflow-step="' + step + '"]');
+  await expect(card).toBeVisible();
+  return card;
+}
+
+test("a private stage memo can be shared and withdrawn without exposing its text in shared workflow history", async ({ page, browser }) => {
+  test.setTimeout(120000);
+  const peer = await browser.newContext();
+  try {
+    await setup("20261204004601_staff_workflow_stage_memos");
+    const id = await createCase("협업 단계 메모", false, "team");
+    const service = workflowSqlService();
+    const reader = await peer.newPage();
+    await connect(page, "staff", service, memoRpc);
+    await connect(reader, "applicant", service, memoRpc);
+    const ownerStage = await stage(page, id);
+    await expect(ownerStage.getByRole("button", { name: "단계 진행 변경", exact: true })).toBeEnabled();
+    await ownerStage.getByRole("button", { name: "단계 기록", exact: true }).click();
+    const author = ownerStage.getByRole("region", { name: "단계 메모", exact: true });
+    const text = author.getByRole("textbox", {name:"메모 내용"});
+    const share = author.getByRole("checkbox", {name:sharedCheckbox});
+    const save = author.getByRole("button", {name:"메모 저장",exact:true});
+    await expect(share).not.toBeChecked();
+    const privateText = "급식 정산을 위한 개인 확인 초안";
+    const sharedText = "행정팀과 함께 확인할 거래명세서 항목";
+    await text.fill(privateText);
+    await save.click();
+    await expect(author.getByText(privateText, {exact:true})).toBeVisible();
+    await expect(author.getByText("나만 보기", {exact:true})).toBeVisible();
+
+    async function readOther() {
+      const card = await stage(reader, id);
+      const request = reader.waitForResponse(response => response.url().endsWith("/" + memoRead));
+      await card.getByRole("button", { name: "단계 기록", exact: true }).click();
+      const payload = await (await request).text();
+      return { panel:card.getByRole("region", {name:"단계 메모",exact:true}), payload };
+    }
+
+    const hidden = await readOther();
+    expect(hidden.payload).not.toContain(privateText);
+    await expect(hidden.panel).not.toContainText(privateText);
+    await author.getByRole("button", {name:"메모 수정",exact:true}).click();
+    await text.fill(sharedText);
+    await share.check();
+    await save.click();
+    await expect(author.getByText("업무 열람자에게 공유", {exact:true})).toBeVisible();
+    const shared = await readOther();
+    expect(shared.payload).toContain(sharedText);
+    expect(shared.payload).not.toContain(privateText);
+    await expect(shared.panel.getByText(sharedText, {exact:true})).toBeVisible();
+    await expect(shared.panel.getByRole("button", {name:"메모 수정",exact:true})).toHaveCount(0);
+    await author.getByRole("button", {name:"메모 수정",exact:true}).click();
+    await share.uncheck();
+    await save.click();
+    await expect(author.getByText("나만 보기", {exact:true})).toBeVisible();
+    const withdrawn = await readOther();
+    expect(withdrawn.payload).not.toContain(sharedText);
+    await expect(withdrawn.panel).not.toContainText(sharedText);
+    const general = await service.run<object>(ids.applicant,
+      "select public.portal_staff_workflow_get_v1($1,$2,$3) result",[ids.project,ids.applicant,id]);
+    expect(JSON.stringify(general)).not.toContain(privateText);
+    expect(JSON.stringify(general)).not.toContain(sharedText);
+    const reopened = await stage(page,id);
+    await reopened.getByRole("button", {name:"단계 기록",exact:true}).click();
+    await expect(reopened.getByText(sharedText,{exact:true})).toBeVisible();
+  } finally {
+    await peer.close();
+    await db.close();
+  }
+});
+
+const helpCommand = (actor: string, command: object) => asActor<{id:string}>(actor,
+  "select public.portal_staff_workflow_help_command_v1($1,$2,$3,$4) result", [ids.project,actor,randomUUID(),command]);
+
+async function seedHelpFile(actor: string, caseId: string, helpId: string, name: string, bytes: Buffer) {
+  const fileId = randomUUID(), mime = "text/plain";
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  const {path} = await asActor<{path:string}>(actor, "select public.portal_staff_workflow_help_file_prepare_v1($1,$2,$3,$4,$5,'material',$6,$7,$8,$9,$10) result",
+    [ids.project,actor,caseId,helpId,fileId,step,name,mime,bytes.length,sha]);
+  await asActor(actor, "insert into storage.objects(bucket_id,name,owner_id,metadata) values('hwasun-staff-workflow',$1,$2,$3) returning name result",
+    [path,actor,{size:bytes.length,mimetype:mime}]);
+  await asActor(actor, "select public.portal_staff_workflow_file_commit_v1($1,$2,$3,$4) result", [ids.project,actor,caseId,fileId]);
+  return path;
+}
+
+test("the material recipient can reuse a matching earlier exchange while another recipient’s exchange stays private", async ({page,browser}) => {
+  test.setTimeout(120000);
+  const peer = await browser.newContext();
+  try {
+    await setup("20261204004319_staff_stage_help_material_history");
+    const sourceTitle = "10월 급식 원본 수합", hiddenTitle = "타 담당자 전용 급식 교환", title = "11월 급식 정산";
+    const prior = await createCase(sourceTitle), restricted = await createCase(hiddenTitle), current = await createCase(title);
+    const material = "급식 거래명세서", filename = "10월 거래명세서.txt";
+    const bytes = Buffer.from("합성 거래내역 3개");
+    const response = "납품 확인이 끝난 급식 거래명세서를 보냅니다.";
+    const seed = async (caseId: string, recipient: string, reply: string, name: string) => {
+      const {id} = await helpCommand(ids.staff, {op:"request",caseId,stepKey:step,recipientId:recipient,material,note:"월말 거래명세서 원본을 부탁합니다."});
+      const path = await seedHelpFile(recipient,caseId,id,name,bytes);
+      await helpCommand(recipient,{op:"answer",id,note:reply});
+      await helpCommand(ids.staff,{op:"resolve",id});
+      return {id,path};
+    };
+    const historical = await seed(prior,ids.applicant,response,filename);
+    const secretResponse = "별도 담당자의 비공개 출력 내역", secretFile = "대외비 거래내역.txt";
+    const hidden = await seed(restricted,ids.operator,secretResponse,secretFile);
+    const service = workflowSqlService();
+    const mayReadObject = (actor: string, path: string) => service.run<boolean>(actor,
+      "select exists(select from storage.objects where bucket_id='hwasun-staff-workflow' and name=$1) result", [path]);
+    expect(await mayReadObject(ids.operator,hidden.path)).toBe(true);
+    expect(await mayReadObject(ids.applicant,hidden.path)).toBe(false);
+    const recipient = await peer.newPage();
+    await connect(page,"staff",service,helpRpc);
+    await connect(recipient,"applicant",service,helpRpc);
+    const objects = new Map([[historical.path,bytes]]);
+    await recipient.route("**/storage/v1/object/**", async route => {
+      const request = route.request();
+      const path = decodeURIComponent(new URL(request.url()).pathname.split("/hwasun-staff-workflow/")[1] ?? "");
+      if (!path) return route.fallback();
+      if (request.method() === "GET") {
+        const allowed = await mayReadObject(ids.applicant,path);
+        const body = objects.get(path);
+        return allowed && body ? route.fulfill({body,contentType:"text/plain"}) : route.fulfill({status:403});
+      }
+      expect(request.method()).toBe("POST");
+      const form = await new Response(Uint8Array.from(request.postDataBuffer()!),
+        {headers:{"Content-Type": request.headers()["content-type"]}}).formData();
+      const blob = form.get("");
+      if (!(blob instanceof Blob)) throw Error("Missing uploaded document");
+      const body = Buffer.from(await blob.arrayBuffer());
+      expect(body).toEqual(bytes);
+      await service.run(ids.applicant,
+        "insert into storage.objects(bucket_id,name,owner_id,metadata) values('hwasun-staff-workflow',$1,$2,$3) returning name result",
+        [path,ids.applicant,{size:body.length,mimetype:"text/plain"}]);
+      objects.set(path,body);
+      await route.fulfill({json:{Key:path,Id:path.split("/").at(-1)}});
+    });
+    const card = await stage(page,current);
+    await card.getByRole("button",{name:/자료·도움 요청/}).click();
+    await card.getByLabel("받는 담당자",{exact:false}).selectOption(ids.applicant);
+    await card.getByLabel("요청할 자료",{exact:false}).fill(material);
+    const note = "지난달처럼 급식 거래명세서 확인본을 보내주세요.";
+    await card.getByLabel("요청 내용",{exact:true}).fill(note);
+    await card.getByRole("button",{name:"요청 보내기",exact:true}).click();
+    await expect(card.getByRole("link",{name:new RegExp("답변 대기.*" + material)})).toBeVisible();
+    await recipient.goto(baseUrl + "&stageInbox=1");
+    const mailbox = recipient.locator("details.workflow-stage-mailbox");
+    const candidates = recipient.waitForResponse(r => r.url().endsWith("/" + helpHistory));
+    await mailbox.getByRole("button",{name:new RegExp(title)}).click();
+    const detail = recipient.getByRole("dialog",{name:"단계 자료 요청"});
+    await expect(detail).toContainText("요청자 · 자료 받을 사람");
+    await expect(detail).toContainText("자료를 보낼 담당자");
+    await expect(detail).toContainText("교육 담당");
+    await expect(detail).toContainText("자료 담당");
+    await expect(detail).toContainText(material);
+    await expect(detail).toContainText(note);
+    const recommendation = detail.getByRole("region",{name:"과거 교환 자료 추천"});
+    await expect(recommendation).toContainText(sourceTitle);
+    await recommendation.locator("summary").filter({hasText:material}).click();
+    await expect(recommendation).toContainText(filename);
+    const sent = await (await candidates).text();
+    expect(sent).toContain(historical.id);
+    for (const confidential of [hidden.id,hiddenTitle,secretResponse,secretFile]) {
+      expect(sent).not.toContain(confidential);
+      await expect(detail).not.toContainText(confidential);
+    }
+    await recommendation.getByRole("button",{name:"이전 답변 사용"}).click();
+    await expect(detail.getByRole("textbox",{name:"답변 내용"})).toHaveValue(response);
+    const useFile = recommendation.getByRole("button",{name:/이 파일 제출/});
+    await useFile.click();
+    await expect(useFile).toHaveText("제출됨");
+    await expect(useFile).toBeDisabled();
+    expect(objects.size).toBe(2);
+    const [submittedPath] = [...objects.keys()].filter(path => path !== historical.path);
+    expect(objects.get(submittedPath)).toEqual(bytes);
+    expect(await mayReadObject(ids.staff,submittedPath)).toBe(true);
+    expect(await mayReadObject(ids.operator,submittedPath)).toBe(false);
+    await detail.getByRole("button",{name:"답변 보내기",exact:true}).click();
+    await expect(detail.getByRole("button",{name:"답변 보내기",exact:true})).toHaveCount(0);
+    await page.goto(recipient.url());
+    const sender = page.getByRole("dialog",{name:"단계 자료 요청"});
+    await expect(sender).toContainText(response);
+    await sender.getByRole("button",{name:"확인 완료",exact:true}).click();
+    await expect(sender.getByRole("button",{name:"확인 완료",exact:true})).toHaveCount(0);
+  } finally {
+    await peer.close();
+    await db.close();
+  }
+});

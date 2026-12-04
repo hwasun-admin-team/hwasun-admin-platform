@@ -91,6 +91,7 @@ export type WorkflowDetails = {
   history: {
     action: string; actorName: string; recordedAt: string; stepKey: string | null; note: string;
     previousStatus: WorkflowStepStatus | null; resultingStatus: WorkflowStepStatus | null; completedDots?: string[];
+    dotMove?: { stepKey: string; dotKey: string; toStepKey: string; toDotKey: string };
   }[];
   canEdit: boolean; canManage: boolean; workCompletedAt: string | null;
 };
@@ -106,6 +107,7 @@ type WorkflowUpdate = { id: string; expectedRevision: number };
 export type WorkflowTimelineChange = { stepKey: string } & (
   | { action: "add" | "update"; title: string; estimatedMinutes: number | null; subtasks: WorkflowStageSubtask[]; requirement?: WorkflowRequirement }
   | { action: "move"; position: number }
+  | { action: "moveDot"; dotKey: string; toStepKey: string; position: number }
   | { action: "remove" }
 );
 export type WorkflowCommand = WorkflowCreate | WorkflowAttach

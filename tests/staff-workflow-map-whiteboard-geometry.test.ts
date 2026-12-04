@@ -192,23 +192,37 @@ it("draws a single direct cubic between clear neighbours and uses facing ports i
   expect(tracePath(moving).at(-1)).toEqual(settled.via.at(-1));
 });
 
-it("draws radial chords from the star rims and skirts unrelated captions", () => {
-  const p = [point("a", 0, 0), point("b", 0, 160), point("c", 0, 320), point("d", 210, 220)];
-  const routes = routeBoard(p, [edge("a", "b"), edge("a", "c"), edge("c", "a"), edge("c", "d")], "sky");
-  expect(routes.find((r) => r.edge.parentId === "a" && r.edge.childId === "b")?.starBend).toBeDefined();
-  for (const line of routes) {
-    const sampled = tracePath(line.path);
-    expect(
-      sampled.some((q) =>
-        p.some(
-          (box) =>
-            box.node.id !== line.parent.id &&
-            box.node.id !== line.child.id &&
-            within(q, box.left + 4, box.top + 33, mapNodeWidth - 8, mapNodeHeight - 33),
-        ),
-      ),
-    ).toBe(false);
-    const owner = p.find((pos) => pos.node.id === line.parent.id)!;
-    expect(Math.hypot(sampled[0].x - owner.left - mapNodeWidth / 2, sampled[0].y - owner.top - 22)).toBeCloseTo(8, 1);
+it("branches chart siblings from a shared centered trunk and ends at the center of each child", () => {
+  const p = [point("goal", 210, 16), point("left", 0, 150), point("right", 420, 150)];
+  const lines = routeBoard(p, [edge("goal", "left"), edge("goal", "right")], "chart");
+  expect(lines).toHaveLength(2);
+  for (const [index, line] of lines.entries()) {
+    const childX = p[index + 1].left + mapNodeWidth / 2;
+    expect(line.via).toEqual([
+      { x: 291, y: 98 },
+      { x: 291, y: 124 },
+      { x: childX, y: 124 },
+      { x: childX, y: 150 },
+    ]);
+    expect(line.path).not.toMatch(/[QC]/);
+    expect(entersCard(line.path, p)).toBe(false);
+  }
+});
+
+it("routes chart cross-links, skipped levels and legacy cycles around other cards", () => {
+  const p = [
+    point("a", 210, 16),
+    point("left", 0, 150),
+    point("b", 210, 150),
+    point("right", 420, 150),
+    point("c", 210, 284),
+  ];
+  const links = [edge("a", "c"), edge("c", "a"), edge("left", "right", "related")];
+  const lines = routeBoard(p, links, "chart");
+  expect(lines).toHaveLength(links.length);
+  for (const line of lines) {
+    expect(line.path).not.toMatch(/[QC]/);
+    expect(entersCard(line.path, p)).toBe(false);
+    expect(line.via.every((v, i) => !i || line.via[i - 1].x === v.x || line.via[i - 1].y === v.y)).toBe(true);
   }
 });

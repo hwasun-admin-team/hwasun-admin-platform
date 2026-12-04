@@ -15,34 +15,6 @@ const pointText = ({ x, y }: BoardPoint) => Math.round(x * 100) / 100 + " " + Ma
 export const cubicPath = ([a, c1, c2, b]: Cubic) =>
   "M" + pointText(a) + " C" + pointText(c1) + " " + pointText(c2) + " " + pointText(b);
 
-// Celestial links follow the direction between star centers. Their endpoints
-// sit on the luminous discs, with enough room for the arrowhead at the target.
-export function starCurve(source: Obstacle, target: Obstacle, bend: number, limits?: Obstacle): Cubic {
-  const center = (box: Obstacle) => ({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
-  const a = center(source),
-    b = center(target),
-    dx = b.x - a.x,
-    dy = b.y - a.y;
-  const length = Math.hypot(dx, dy) || 1,
-    bow = Math.min(length, 440) * bend;
-  const control = (t: number) => {
-    let x = a.x + dx * t - (dy / length) * bow,
-      y = a.y + dy * t + (dx / length) * bow;
-    if (limits) {
-      x = Math.max(limits.left, Math.min(limits.right, x));
-      y = Math.max(limits.top, Math.min(limits.bottom, y));
-    }
-    return { x, y };
-  };
-  const c1 = control(1 / 3),
-    c2 = control(2 / 3);
-  const rim = (p: BoardPoint, c: BoardPoint) => {
-    const d = Math.hypot(c.x - p.x, c.y - p.y) || 1,
-      r = Math.min(8, length / 3);
-    return { x: p.x + ((c.x - p.x) * r) / d, y: p.y + ((c.y - p.y) * r) / d };
-  };
-  return [rim(a, c1), c1, c2, rim(b, c2)];
-}
 function intersectsRect(left: number, top: number, right: number, bottom: number, box: Obstacle) {
   return left < box.right && right > box.left && top < box.bottom && bottom > box.top;
 }

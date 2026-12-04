@@ -80,7 +80,7 @@ async function dragBox(
   }
 }
 
-test("drag-selects an ordered work set, saves it privately, and reloads it on the constellation", async ({
+test("drag-selects an ordered work set, saves it privately, and reloads it on the hierarchy chart", async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -119,12 +119,12 @@ test("drag-selects an ordered work set, saves it privately, and reloads it on th
     ).toContainText(["프리셋 선택", "정산 전 확인"]);
     await page.reload();
     const board = map.getByRole("tab", { name: "화이트보드", exact: true }),
-      sky = map.getByRole("tab", { name: "별자리 지도" });
+      chart = map.getByRole("tab", { name: "조직도" });
     await board.focus();
     await board.press("ArrowRight");
-    await expect(sky).toHaveAttribute("aria-selected", "true");
-    await expect(sky).toBeFocused();
-    await expect(page).toHaveURL(/dutyMapView=sky/);
+    await expect(chart).toHaveAttribute("aria-selected", "true");
+    await expect(chart).toBeFocused();
+    await expect(page).toHaveURL(/dutyMapView=chart/);
     await map.locator(".work-map-presets > summary").click();
     await picker
       .getByLabel("프리셋 선택")
@@ -133,7 +133,7 @@ test("drag-selects an ordered work set, saves it privately, and reloads it on th
     await expect(prep).toHaveAttribute("data-checked", "true");
     await expect(run).toHaveAttribute("data-checked", "true");
     await map.getByRole("button", { name: "선택 맞춤" }).click();
-    await capture(page, "sky-desktop-preset.png");
+    await capture(page, "chart-desktop-preset.png");
   } finally {
     await db.close();
   }
@@ -152,7 +152,7 @@ async function worldAt(frame: Locator, point: { x: number; y: number }) {
   }, point);
 }
 
-test("zooms around the wheel pointer, fits the constellation, selects stars by dragging and persistently traces stages and DOTs", async ({
+test("zooms around the wheel pointer, fits the hierarchy chart, selects cards by dragging and persistently traces stages and DOTs", async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -160,13 +160,16 @@ test("zooms around the wheel pointer, fits the constellation, selects stars by d
   try {
     const { extra, daily, expense } = await seedMap(),
       map = await connect(page, "staff", workflowSqlService());
-    await map.getByRole("tab", { name: "별자리 지도" }).click();
-    const frame = map.locator('[data-mode="sky"] .work-map-scroll');
+    const writes: string[] = [];
+    page.on("request", request => { if (request.url().endsWith("/portal_staff_workflow_whiteboard_save_v2")) writes.push(request.url()); });
+    await map.getByRole("tab", { name: "조직도" }).click();
+    const frame = map.locator('[data-mode="chart"] .work-map-scroll');
     await frame.evaluate((element) =>
       element.scrollIntoView({ block: "center" }),
     );
     const box = (await frame.boundingBox())!,
       focal = { x: box.x + box.width * 0.41, y: box.y + box.height * 0.56 };
+    await map.getByRole("button", { name: "전체 맞춤" }).click();
     const before = await worldAt(frame, focal);
     await page.mouse.move(focal.x, focal.y);
     await page.mouse.wheel(0, -180);
@@ -183,11 +186,11 @@ test("zooms around the wheel pointer, fits the constellation, selects stars by d
     await frame.evaluate((element) =>
       element.scrollIntoView({ block: "center" }),
     );
-    await capture(page, "sky-desktop.png");
+    await capture(page, "chart-desktop.png");
     await map.getByRole("button", { name: "영역 선택", exact: true }).click();
-    const star = node(map, extra);
-    await dragBox(page, map, star, star);
-    await expect(star).toHaveAttribute("data-checked", "true");
+    const item = node(map, extra);
+    await dragBox(page, map, item, item);
+    await expect(item).toHaveAttribute("data-checked", "true");
     await map
       .getByRole("button", { name: "여러 개 선택", exact: true })
       .click();
@@ -207,13 +210,21 @@ test("zooms around the wheel pointer, fits the constellation, selects stars by d
         '/dot:served"]',
     );
     await expect(link).toHaveAttribute("data-relation", "upstream");
-    await expect(link).toHaveAttribute("d", /[CQ]/);
+    await expect(link).toHaveAttribute("d", /^M/);
+    await expect(link).not.toHaveAttribute("d", /[CQ]/);
+    await expect(node(map,expense)).toHaveAttribute("data-chart-level","관");
+    await expect(node(map,expense + "/stage:" + step)).toHaveAttribute("data-chart-level","항");
     await expect(focusPanel(map)).toBeVisible();
     await focusPanel(map)
       .getByRole("button", { name: "선택 닫기" })
       .press("Escape");
     await expect(focusPanel(map)).toHaveCount(0);
     const band = node(map, expense);
+    const getPosition = () => band.evaluate(card => card.closest<HTMLElement>(".work-map-position")!.style.left);
+    const beforeNudge = await getPosition();
+    await band.press("Alt+ArrowRight");
+    expect(await getPosition()).toBe(beforeNudge);
+    expect(writes).toEqual([]);
     await band.focus();
     await band.press("Enter");
     await expect(band).toHaveAttribute("data-relation", "self");
@@ -286,12 +297,15 @@ test("double-click renames each editable work kind and mobile opens its inspecto
 
     const mobile = await device.newPage(),
       mobileMap = await connect(mobile, "staff", service);
-    await mobileMap.getByRole("tab", { name: "별자리 지도" }).tap();
-    const frame = mobileMap.locator('[data-mode="sky"] .work-map-scroll');
+    await mobileMap.getByRole("tab", { name: "조직도" }).tap();
+    // The chart opens the first group at reading size. Navigate to the band
+    // we edited through the same group picker a mobile worker uses.
+    await mobileMap.getByRole("combobox", { name: "업무 묶음", exact: true }).selectOption(extra);
+    const frame = mobileMap.locator('[data-mode="chart"] .work-map-scroll');
     await frame.evaluate((element) =>
       element.scrollIntoView({ block: "center" }),
     );
-    await capture(mobile, "sky-mobile.png");
+    await capture(mobile, "chart-mobile.png");
     const band = node(mobileMap, extra);
     await band.tap();
     const inspector = focusPanel(mobileMap);

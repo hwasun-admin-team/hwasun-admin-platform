@@ -22,6 +22,7 @@ type DetailProps = {
   shareTeam?: string | null;
   initialAction?: "edit" | "schedule";
   initialDate?: string;
+  returnFocus?: number | "edit-parent";
   blocked: boolean;
   saving: boolean;
   error?: string;
@@ -125,7 +126,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
   </details>;
 }
 
-export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, blocked, saving, error, canEdit,
+export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit,
   canComplete, canStartWorkflow, workflowStatus, onClose, onRetry, onEdit, onEditParent, onComplete, onDelete, onStartWorkflow, onOpenArchive, onOpenMap,
   onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
@@ -149,7 +150,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const [scheduleDraft, setScheduleDraft] = useState(() => initialDate ? placementPlan(schedule, initialDate) : schedule);
   const [unknownDate, setUnknownDate] = useState(!scheduleDraft.startOn && !scheduleDraft.dueOn);
   const [childDraft, setChildDraft] = useState<{ title: string; workType: SharedDutyStructure["workType"] }>({ title: "", workType: null });
-  const [childrenOpen, setChildrenOpen] = useState(false);
+  const [childrenOpen, setChildrenOpen] = useState(typeof returnFocus === "number");
   const [revision, setRevision] = useState(task.revision ?? 1);
   const [confirmSharing, setConfirmSharing] = useState(false);
   const [workflowBusy, setWorkflowBusy] = useState(false);
@@ -160,6 +161,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const shareSelect = useRef<HTMLSelectElement>(null);
   const cancelConfirmation = useRef<HTMLButtonElement>(null);
   const focusAction = useRef<Action | null>(action);
+  const returnTo = useRef(returnFocus);
   const confirmHeading = useId();
   const workflowPending = workflow?.onPendingChange;
   const pendingChanged = useCallback((value: boolean) => {
@@ -194,6 +196,12 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
       const trigger = actions.current?.querySelector<HTMLButtonElement>(selector) ?? childrenPanel.current?.querySelector<HTMLButtonElement>(selector);
       (trigger ?? actions.current?.querySelector("button"))?.focus();
       focusAction.current = null;
+    } else if (returnTo.current !== undefined) {
+      const target = returnTo.current === "edit-parent"
+        ? actions.current?.querySelector<HTMLButtonElement>('[data-drawer-action="edit-parent"]')
+        : childrenPanel.current?.querySelector<HTMLButtonElement>(`[data-drawer-child="${returnTo.current}"]`);
+      target?.focus();
+      returnTo.current = undefined;
     }
   }, [action]);
 
@@ -239,7 +247,13 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     setAction(null);
   }
 
-  return <CalendarDrawerShell title={taskTitle} onClose={onClose} blocked={saving || workflowBusy || !!action || !!onRetry}>
+  function cancelSharing() {
+    setConfirmSharing(false);
+    requestAnimationFrame(() => shareSelect.current?.focus());
+  }
+
+  return <CalendarDrawerShell title={taskTitle} onClose={onClose} blocked={saving || workflowBusy || !!action || !!onRetry}
+    onEscape={action && !saving && !workflowBusy && !onRetry ? confirmSharing ? cancelSharing : endAction : undefined}>
     <section className="shared-duty-drawer-summary" aria-label="업무 기본 정보" data-team-shared={task.visibility === "team" || undefined}>
       <div className="shared-duty-drawer-kicker">
         <strong>대분류</strong>
@@ -263,7 +277,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
           onClick={() => start("edit")}>기본 정보 변경</button>}
         {canSchedule && <button type="button" data-drawer-action="schedule" disabled={blocked || workflowBusy}
           onClick={() => start("schedule")}>일정 설정</button>}
-        {onEditParent && <button type="button" disabled={blocked || workflowBusy}
+        {onEditParent && <button type="button" data-drawer-action="edit-parent" disabled={blocked || workflowBusy}
           onClick={onEditParent}>{task.boardSource || !middle ? "등록 업무 기본 정보 변경" : "중분류 기본 정보 변경"}</button>}
         {onOpenMap && <button type="button" disabled={blocked || workflowBusy} onClick={onOpenMap}>지도에서 보기</button>}
         {onOpenArchive && <button type="button" disabled={blocked || workflowBusy} onClick={onOpenArchive}>업무 보관함</button>}
@@ -358,10 +372,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
             ? `${sharingTeam}에 공유합니다. 공유 대상은 ${sharingTarget}입니다. 팀원은 진행 단계와 열람 권한이 있는 자료를 볼 수 있습니다. 확정 결과는 담당자와 관리자가 확인합니다.`
             : `${sharingTarget}의 팀 공유를 해제합니다. 공유받던 팀원의 업무 및 자료 열람 권한이 해제됩니다. 담당자와 관리자는 계속 확인할 수 있습니다.`}</p>
           <div className="shared-duty-drawer-actions">
-            <button ref={cancelConfirmation} type="button" disabled={saving || !!onRetry} onClick={() => {
-              setConfirmSharing(false);
-              requestAnimationFrame(() => shareSelect.current?.focus());
-            }}>계속 수정</button>
+            <button ref={cancelConfirmation} type="button" disabled={saving || !!onRetry} onClick={cancelSharing}>계속 수정</button>
             <button type="submit" className="shared-duty-primary" disabled={locked}>
               {draft.visibility === "team" ? "팀 공유하고 저장" : "공유 해제하고 저장"}
             </button>
@@ -386,7 +397,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         const done = !!task.completedAt || completedChildren.has(index);
         const label = <><span>{item.title}</span><small>{done ? "완료 · " : ""}{plan.dueOn ?? plan.startOn ?? "날짜 미정"}</small>
           {item.workType && <span className="shared-duty-work-type" data-work-type={item.workType}>{workTypeLabels[item.workType]}</span>}</>;
-        return <li key={index}>{onSelectChild ? <button type="button" disabled={blocked || workflowBusy}
+        return <li key={index}>{onSelectChild ? <button type="button" data-drawer-child={index} disabled={blocked || workflowBusy}
           onClick={event => onSelectChild(index, event.currentTarget)}>{label}</button> : <div>{label}</div>}</li>;
       })}</ul>}
       {canAddChild && <button type="button" data-drawer-action="add-child" disabled={blocked || workflowBusy || childCount >= 100}
