@@ -248,7 +248,7 @@
 .smart-inventory .si-manual-qr { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
 .smart-inventory .si-manual-qr .si-field { flex: 1 1 15rem; }
 
-.smart-inventory .si-quick { max-width: 800px; margin-inline: auto; }
+.smart-inventory .si-quick { max-width: 800px; margin-inline: auto; container-type: inline-size; }
 .smart-inventory .si-quick .si-panel-heading { align-items: center; gap: 6px; margin: 0 0 6px; }
 .smart-inventory .si-quick .si-panel-heading h2 { margin: 0; }
 .smart-inventory .si-quick .si-panel-heading > button { width: auto; padding: 5px 9px; font-size: .8rem; }
@@ -281,7 +281,6 @@
 }
 .smart-inventory .si-quick-camera-toggle::before { content: ""; width: 8px; height: 8px; background: #b8c9cc; border-radius: 50%; }
 .smart-inventory .si-quick-camera-toggle[aria-checked=true]::before { background: #62efa7; }
-.smart-inventory #si-quick-code-toggle { left: 6px; }
 .smart-inventory #si-quick-add { right: 6px; background: #fff; color: #125b48; }
 .smart-inventory #si-quick-add::before { content: "+"; font-size: 1.25rem; line-height: 1; }
 .smart-inventory #si-quick-add:hover:not(:disabled) { background: #e3f5ed; }
@@ -291,8 +290,15 @@
 .smart-inventory .si-quick .si-quick-line { padding: 4px 5px 4px 9px; border-radius: 8px; }
 .smart-inventory .si-quick-line header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 5px; margin: 0; }
 .smart-inventory .si-quick-line header strong { white-space: nowrap; font-size: .84rem; }
-.smart-inventory .si-quick-name { min-width: 0; gap: 3px; }
-.smart-inventory .si-quick-name label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.smart-inventory .si-quick-line header.si-manual-header { grid-template-columns: auto minmax(0, 3fr) minmax(0, 2fr) auto auto; }
+.smart-inventory .si-quick-name, .smart-inventory .si-manual-code { min-width: 0; gap: 3px; }
+.smart-inventory .si-quick-name label, .smart-inventory .si-manual-code label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.smart-inventory .si-manual-code input { min-width: 0; width: 100%; font-size: 1rem; padding: 7px 9px; }
+.smart-inventory .si-manual-code input::placeholder { font-size: .83rem; }
+@container (max-width: 570px) {
+  .smart-inventory .si-quick-line header.si-manual-header { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 5px; }
+  .smart-inventory .si-manual-code { grid-row: 2; grid-column: 2 / -1; }
+}
 .smart-inventory .si-quick-line .si-quick-name input { border: 2px solid #236452; padding: 7px 9px; font-size: 1rem; }
 .smart-inventory .si-quick-line .si-quick-name input:focus { border-color: #075342; box-shadow: 0 0 0 2px #16685321; }
 .smart-inventory .si-quick-line header button { margin: 0; padding: 4px; font-size: .82rem; }
@@ -325,7 +331,7 @@
   .smart-inventory .si-quick-confirmation > button { width: 100%; }
 }
 .smart-inventory .si-quick-line .si-field > label { font-size: .81rem; color: #46665b; font-weight: 700; }
-.smart-inventory .si-quick-line .si-quick-name input[aria-invalid=true] { border-color: var(--si-red); }
+.smart-inventory .si-quick-line :is(.si-quick-name, .si-manual-code) input[aria-invalid=true] { border-color: var(--si-red); }
 .smart-inventory .si-quick-line .si-quick-field-error { color: var(--si-red); font-size: .8rem; }
 
 .smart-inventory .si-quick-read-status {

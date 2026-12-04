@@ -13,6 +13,7 @@ import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
 import { StockGroupEditor, StockParentEditor, type ParentMoveTarget, type StockGroupEditorTarget, type StockOrganize } from "./inventory-stock-group-editor";
 import { StockPurposeEditor, type StockPurposeTarget } from "./inventory-stock-purpose-editor";
 import { StockItemDetails, type ItemEditor, type SaveStockItem } from "./inventory-stock-item-form";
+import { StockLookupDialog, type StockCodeLookup } from "./inventory-stock-lookup";
 import type { SaveStockPrice } from "./inventory-stock-price";
 import { StockExpiry, type SaveStockExpiry } from "./inventory-stock-expiry";
 import type { OpsRecord } from "./operations-types";
@@ -104,7 +105,8 @@ function GroupName({ name, level, edit }: { name: string; level: string; edit?: 
 type StockView = DestinationKind | "all";
 const views = { category: "지출분류별", purpose: "용도분류별", location: "보관 위치별", all: "전체 목록" };
 
-export function InventoryStockBrowser({ snapshot, currentSnapshot, saveStockItem, saveStockPrice, initialItemId, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
+export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, saveStockItem, saveStockPrice, initialItemId, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
+  lookupCode?: StockCodeLookup;
   saveStockItem?: SaveStockItem; saveStockPrice?: SaveStockPrice;
   labelIds: ReadonlySet<string>; onSelectLabel: (id: string, selected: boolean) => void; onPrintSelection: () => void;
   initialItemId?: string; snapshot: InventorySnapshot; currentSnapshot: () => InventorySnapshot | null | undefined; onReceive: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
@@ -132,7 +134,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, saveStockItem
   const [purposeEditor, setPurposeEditor] = useState<StockPurposeTarget | null>(null);
   const [scope, setScope] = useState<StockScope>("all");
   const [locationFilter, setLocationFilter] = useState<string | null>(null);
-  const [report, setReport] = useState<"locations" | "activity" | null>(null);
+  const [report, setReport] = useState<"locations" | "activity" | "lookup" | null>(null);
   const scoped = scope !== "all" || locationFilter !== null || quickOnly;
   const [revealed, setRevealed] = useState<{ id: string; kind: DestinationKind; value: string; movedItems?: Set<string> } | null>(null);
   const [editor, setEditor] = useState<StockGroupEditorTarget | null>(null);
@@ -309,6 +311,8 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, saveStockItem
   return <section className="si-stock-browser" aria-labelledby="si-stock-title">
     <header className="si-stock-heading"><h2 id="si-stock-title" tabIndex={-1}>{inventoryTabNames.stock}{editing && " 수정"}</h2><span role="status">{filtered.length.toLocaleString("ko-KR")}종</span>
       <div className="si-stock-group-actions">
+        {!editing && snapshot.permissions.read && <button id="si-stock-lookup-open" className="si-primary" type="button"
+          aria-haspopup="dialog" onClick={() => setReport("lookup")}>QR·바코드 등록 확인</button>}
         {!editing && <button type="button" aria-pressed={labelMode} disabled={!onLabels}
           onClick={() => setLabelMode(!labelMode)}>라벨 선택</button>}
         {selectingLabels && <button type="button" className="si-primary" disabled={!onLabels || !labelIds.size}
@@ -337,6 +341,9 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, saveStockItem
           }}>{edit ? "수정" : "조회"}</button>)}
     </div>
     <div role="tabpanel" id="si-stock-mode-panel" aria-labelledby={editing ? "si-edit-stock" : "si-read-stock"}>
+    {!editing && snapshot.permissions.read && report === "lookup" && <StockLookupDialog
+      key={snapshot.actorId + ":" + snapshot.projectId + ":" + snapshot.revision}
+      snapshot={snapshot} currentSnapshot={currentSnapshot} lookupCode={lookupCode} onClose={() => setReport(null)} />}
     {!editing && report === "activity" && <StockActivityDialog transactions={snapshot.transactions} onClose={() => setReport(null)}
       onViewHistory={(from, to) => { setReport(null); onViewHistory(from, to); }} />}
     {!editing && <StockDashboard rows={rows} selected={includeInactive || locationFilter !== null || quickOnly ? null : scope}
