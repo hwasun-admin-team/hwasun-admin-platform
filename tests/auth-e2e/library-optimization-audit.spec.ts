@@ -34,7 +34,9 @@ test("retains all manually edited book fields after reopening and refreshing", a
   await dialog.getByLabel("출판사", { exact: true }).fill("합성 출판사");
   await dialog.getByRole("button", { name: "기타", exact: true }).click();
   await dialog.getByLabel("기타 보관 위치").fill("별관 합성 서가");
-  await dialog.getByLabel("도서 분류번호").selectOption("201");
+  await dialog.getByLabel("한국십진분류번호(KDC)", { exact: true }).fill("004.16");
+  await dialog.getByText("기존 라벨 설정", { exact: true }).click();
+  await dialog.getByLabel("기존 라벨 분류", { exact: true }).selectOption("201");
   const isbnField = dialog.getByLabel("국제표준도서번호(ISBN)");
   await isbnField.fill("9780306406158");
   await save(dialog).click();
@@ -51,10 +53,36 @@ test("retains all manually edited book fields after reopening and refreshing", a
   await expect(dialog.getByLabel("지은이", { exact: true })).toHaveValue("합성 지은이");
   await expect(dialog.getByLabel("출판사", { exact: true })).toHaveValue("합성 출판사");
   await expect(dialog.getByLabel("기타 보관 위치")).toHaveValue("별관 합성 서가");
-  await expect(dialog.getByLabel("도서 분류번호")).toHaveValue("201");
+  await expect(dialog.getByLabel("한국십진분류번호(KDC)", { exact: true })).toHaveValue("004.16");
+  await dialog.getByText("기존 라벨 설정", { exact: true }).click();
+  await expect(dialog.getByLabel("기존 라벨 분류", { exact: true })).toHaveValue("201");
   await expect(dialog.getByLabel("국제표준도서번호(ISBN)")).toHaveValue("9780306406157");
   await expect(dialog.getByRole("textbox", { name: "비고", exact: true })).toHaveValue("합성 비고");
   expect(service.commands).toHaveLength(1);
+});
+
+test("saves distinct KDC fallback categories without treating them as numbered classifications", async ({ page }) => {
+  const service = await libraryFixture(page);
+  service.addedIds.add(copyIds[0]);
+  await openLibrary(page);
+  for (const fallback of ["기타1 · 번호 없음", "기타2 · 분류 불명확"]) {
+    const dialog = await editFirst(page);
+    await dialog.getByLabel("한국십진분류번호(KDC)", { exact: true }).fill("81");
+    await expect(save(dialog)).toBeDisabled();
+    await dialog.getByRole("button", { name: fallback, exact: true }).click();
+    await expect(dialog.getByRole("button", { name: fallback, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await save(dialog).click();
+    await expect(dialog).toBeHidden();
+    const row = page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true });
+    await expect(row).toContainText("주제 분류 · " + fallback.slice(0, 3));
+    await expect(row.getByText("간단", { exact: true })).toBeVisible();
+  }
+  const search = page.getByRole("searchbox", { name: "도서 찾기" });
+  await search.fill("기타2");
+  await search.press("Enter");
+  await expect(page.getByRole("heading", { name: "검색 결과 1권", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true })).toBeVisible();
+  expect(service.commands.map(command => command.kdcClassification)).toEqual(["기타1", "기타2"]);
 });
 
 test("does not infer a stored ISBN when editing an old barcode record", async ({ page }) => {

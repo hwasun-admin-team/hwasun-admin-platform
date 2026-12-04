@@ -108,7 +108,7 @@ export function LibraryLabelPreview() {
       style={{ aspectRatio: detail ? `${cropWidth} / ${cropHeight}` : `${width} / ${height}` }}>
       <canvas ref={canvas} role="img" aria-label={detail ? "도서 QR 라벨 예시 한 칸 확대" : "A4 도서 QR 라벨 양식 미리보기"}
         aria-description={detail ? "예시 표시, 교육원 로고, 도서 정보, QR, 분류번호 301 띠와 주황색 스테디 별표가 있습니다."
-          : "예시 표시가 들어간 도서 QR 라벨 10칸과 재단선이 있습니다."} />
+          : "한국십진분류번호, 기타1, 기타2 및 기존 분류번호를 표시한 도서 QR 라벨 예시 10칸과 재단선이 있습니다."} />
     </div>
   </section>;
 }

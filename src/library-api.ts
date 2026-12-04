@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsUUID } from "./operations-model";
 import { parseInventoryResolve } from "./smart-inventory-model";
 import { validLibraryClassification } from "./library-label-layout";
+import { isLibraryKdcClassification } from "./library-kdc";
 import type { NumberReviewCopy } from "./library-number-review-model";
 import { libraryBookNumber, parseLibraryBookNumber } from "./library-book-number";
 export { compareLibraryBookNumbers, libraryBookNumber, parseLibraryBookNumber } from "./library-book-number";
@@ -19,6 +20,7 @@ export type LibraryBook = {
   barcode: string | null; verified: boolean; loaned: boolean; revision: number; quick: boolean; needsInfo: boolean; manuallyAdded: boolean;
   bookNumber?: string;
   classificationCode?: number | null;
+  kdcClassification?: string | null;
   storageLocation?: string; isbn?: string | null; condition?: LibraryCopyCondition;
   recheckReason?: LibraryRecheckReason | null; recheckNote?: string | null;
 };
@@ -48,9 +50,9 @@ export type LibraryCommand =
   | { op: "verify"; barcode: string; allowShared: boolean } & Target
   | { op: "verify_manually" } & Target
   | { op: "create"; title: string; barcode: string; allowShared: boolean; author?: string; publisher?: string;
-      storageLocation?: string; isbn?: string | null }
+      storageLocation?: string; isbn?: string | null; kdcClassification?: string | null }
   | { op: "edit"; title: string; author: string; publisher: string; note: string; classificationCode?: number | null;
-      storageLocation?: string; isbn?: string | null; barcode?: string; allowShared?: boolean;
+      storageLocation?: string; isbn?: string | null; barcode?: string; allowShared?: boolean; kdcClassification?: string | null;
       numberChange?: LibraryNumberChange; dismissQuick?: true } & Target
   | { op: "recheck"; reason: LibraryRecheckReason | null; note?: string } & Target
   | { op: "copy"; count: number } & Target
@@ -142,11 +144,13 @@ function parseBook(input: unknown): LibraryBook {
   const bookNumber = optionalDisplayNumber(b.bookNumber);
   const code = b.classificationCode;
   if (code != null && !validLibraryClassification(code)) return malformed();
+  const kdcClassification = b.kdcClassification ?? null;
+  if (kdcClassification !== null && !isLibraryKdcClassification(kdcClassification)) return malformed();
   const condition = parseCondition(b.condition ?? "ok");
   const reason = b.recheckReason ?? null;
   if (reason !== null && (typeof reason !== "string" || !Object.hasOwn(libraryRecheckReasons, reason))) return malformed();
   return { id: id(b.id), serial, bookNumber, title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null,
-    condition, storageLocation: text(b.storageLocation ?? ""), isbn: optional(b.isbn ?? null),
+    kdcClassification, condition, storageLocation: text(b.storageLocation ?? ""), isbn: optional(b.isbn ?? null),
     recheckReason: reason as LibraryRecheckReason | null, recheckNote: reason === "other" ? optional(b.recheckNote ?? null) : null };
 }
 function timestamp(input: unknown) {

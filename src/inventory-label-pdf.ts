@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "./smart-inventory-model";
 import { libraryClassification, librarySheet, validLibraryClassification } from "./library-label-layout";
+import { isLibraryKdcClassification } from "./library-kdc";
 import { parseLibraryBookNumber } from "./library-book-number";
 import inventoryFontUrl from "./assets/inventory/NotoSansKR-Regular.ttf?url";
 import inventoryFontLicense from "./assets/inventory/NotoSansKR-OFL.txt?raw";
@@ -660,6 +661,7 @@ type LibraryLabel = {
   author?: string;
   publisher?: string;
   classificationCode?: number | null;
+  kdcClassification?: string | null;
   payload: string;
 };
 
@@ -668,21 +670,21 @@ export async function generateLibraryLabelSheets(labels: readonly LibraryLabel[]
 }
 
 const sampleLabels = [
-  [504, "비가 그친 뒤의 우체국", "서다은", "온기문고", 301],
-  [24, "바람이 지나간 자리", "이서윤", "들길출판", 100],
-  [172, "우리 골목의 여름", "정하늘", "느린숲", 111],
-  [501, "하루를 정리하는 연습", "한지우", "작은걸음", 200],
-  [502, "그림으로 익히는 작은 습관", "박온유", "모아책방", 221],
-  [503, "느티나무 아래 약속", "김나루", "다정한책", 300],
-  [42, "구름이 남긴 지도", "고하랑", "들길출판", 120],
-  [505, "연필로 시작하는 하루", "진소라", "온기문고", 210],
-  [506, "비 오는 날의 식탁", "최나무", "다정한책", 310],
-  [507, "일요일의 편지", "송아름", "느린숲", 320],
+  [504, "비가 그친 뒤의 우체국", "서다은", "온기문고", 301, null],
+  [24, "바람이 지나간 자리", "이서윤", "들길출판", 100, null],
+  [172, "우리 골목의 여름", "정하늘", "느린숲", 111, null],
+  [501, "하루를 정리하는 연습", "한지우", "작은걸음", 200, null],
+  [502, "그림으로 익히는 작은 습관", "박온유", "모아책방", 221, null],
+  [503, "느티나무 아래 약속", "김나루", "다정한책", 300, "813.7"],
+  [42, "컴퓨터 첫걸음", "고하랑", "들길출판", 120, "004"],
+  [505, "연필로 시작하는 하루", "진소라", "온기문고", 210, "기타1"],
+  [506, "비 오는 날의 식탁", "최나무", "다정한책", 310, null],
+  [507, "일요일의 편지", "송아름", "느린숲", 320, "기타2"],
 ] as const;
 
 export function generateLibraryLabelPreview(options: InventoryPdfOptions = {}) {
-  return libraryPdf(sampleLabels.map(([serial,title,author,publisher,classificationCode]) => ({
-    serial, title, author, publisher, classificationCode,
+  return libraryPdf(sampleLabels.map(([serial,title,author,publisher,classificationCode,kdcClassification]) => ({
+    serial, title, author, publisher, classificationCode, kdcClassification,
     payload: `hwasun:library:preview:v1:sample:00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-${String(serial).padStart(12, "0")}`,
   })), options, true);
 }
@@ -718,16 +720,26 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
     libraryText(page,font,field?.trim() || "미기재",bodyX+mm(12),top-mm(offset),right-bodyX-mm(12),8.2);
   }
   const classification = libraryClassification(label.classificationCode);
-  libraryText(page,font,classification?.format ?? "분류 미지정",bodyX,top-mm(36),right-bodyX,8,1,muted);
+  const kdc = label.kdcClassification;
+  const format = classification?.format ?? (kdc ? "" : "분류 미지정");
+  if (format) libraryText(page,font,format,bodyX,top-mm(36),right-bodyX,8,1,muted);
   const bottom = top - mm(cellHeight), half = mm(cellWidth / 2);
   const upperHeight = mm(5.3), lowerHeight = mm(6.7), bandTop = bottom + lowerHeight + upperHeight;
-  const [red, green, blue] = classification?.category.color ?? [0.30,0.36,0.38];
+  const legacyColor = kdc ? undefined : classification?.category.color;
+  const [red, green, blue] = legacyColor ?? [0.30,0.36,0.38];
   const categoryColor = rgb(red, green, blue);
   const orange = rgb(1,0.67,0.28), warmInk = rgb(0.27,0.14,0.03), white = rgb(1,1,1);
   page.drawRectangle({ x, y: bottom, width: half * 2, height: lowerHeight, color: categoryColor });
   if (classification?.steady) page.drawRectangle({ x, y: bottom + lowerHeight, width: half * 2, height: upperHeight, color: orange });
   for (const left of [x, x + half]) {
-    if (classification) {
+    if (kdc) {
+      const caption = `주제 분류 ${kdc}`;
+      const width = half - mm(5);
+      const maximumSize = 11;
+      const measured = Math.max(font.widthOfTextAtSize(caption, maximumSize), renderedTextWidth(caption,font,maximumSize));
+      const size = Math.min(maximumSize, maximumSize * (width - .1) / measured);
+      centeredCellText(page,font,caption,left + mm(2.5),bottom+lowerHeight,width,lowerHeight,size,white);
+    } else if (classification) {
       const number = String(label.classificationCode), numberSize = 12.5, categorySize = 8.5;
       const numberWidth = renderedTextWidth(number,font,numberSize), gap = mm(2);
       const nameWidth = renderedTextWidth(classification.category.name,font,categorySize);
@@ -775,6 +787,8 @@ async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdf
       if (label.bookNumber !== undefined && parseLibraryBookNumber(label.bookNumber) !== label.bookNumber)
         throw new Error("도서 번호를 확인하세요.");
       if (label.classificationCode != null && !validLibraryClassification(label.classificationCode)) throw new Error("도서 분류번호를 확인하세요.");
+      if (label.kdcClassification != null && !isLibraryKdcClassification(label.kdcClassification))
+        throw new Error("한국십진분류번호를 확인하세요.");
       const x = mm(left + (slot % columns) * cellWidth);
       const cellTop = mm(height - top - Math.floor(slot / columns) * cellHeight);
       drawBookFields(page, font, logo, label, x, cellTop);

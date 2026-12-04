@@ -137,7 +137,7 @@ test("dismisses quick registration explicitly or when saving a classification", 
     const dismiss = dialog.getByRole("checkbox", { name: /간단 등록 표시 해제/ });
     if (number === 1) await dismiss.check();
     else {
-      await dialog.getByLabel("도서 분류번호", { exact: true }).selectOption("100");
+      await dialog.getByLabel("한국십진분류번호(KDC)", { exact: true }).fill("100");
       await expect(dismiss).toBeChecked();
     }
     await dialog.getByRole("button", { name: "변경 저장" }).click();
@@ -145,5 +145,5 @@ test("dismisses quick registration explicitly or when saving a classification", 
     await expect(row.getByText("간단", { exact: true })).toHaveCount(0);
   }
   expect(service.commands[0]).toMatchObject({ op: "edit", id: copyIds[0], dismissQuick: true });
-  expect(service.commands[1]).toMatchObject({ op: "edit", id: copyIds[1], classificationCode: 100 });
+  expect(service.commands[1]).toMatchObject({ op: "edit", id: copyIds[1], kdcClassification: "100" });
 });

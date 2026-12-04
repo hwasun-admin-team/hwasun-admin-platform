@@ -146,6 +146,9 @@ describe("physical inventory label PDFs", () => {
       expect(text).toContain("도서번호0504");
       expect(text).toContain("지은이서다은출판사온기문고");
       expect(text.match(/301국내소설/gu)).toHaveLength(2);
+      for (const kdc of ["004", "813.7", "기타1", "기타2"]) {
+        expect(text.split("주제분류" + kdc)).toHaveLength(3);
+      }
       expect(text.match(/스테디/gu)).toHaveLength(6);
       expect(sheet.hasInk(28.2, 57.7)).toBe(true); // Printed stars in the two orange bands.
       expect(sheet.hasInk(75.7, 57.7)).toBe(true);
@@ -163,10 +166,13 @@ describe("physical inventory label PDFs", () => {
   it("decodes each library copy at 55% scale and 3.5-degree rotation, including duplicate titles", async () => {
     const libraryProject = "c6b1c3e7-a829-490a-b6db-43eabf533ca0";
     const ids = batch.map((entry, index) => index === 0 ? "fa4f3e90-3df0-4c80-9c3b-54d2ba94d852" : entry.itemId);
+    const kdcValues = ["004", "813.7", "기타1", "기타2", "123.4567890123456789"];
     const labels = batch.map((entry, index) => ({ serial: entry.serial,
       ...(index === 2 ? { bookNumber: "42-1" } : index === 3 ? { bookNumber: "57" } : {}),
       title: index === 0 ? "한".repeat(300) : "같은 제목의 책",
-      classificationCode: index === 0 ? 301 : index === 1 ? 220 : null, payload: encodeLibraryQR(libraryProject, ids[index]) }));
+      classificationCode: [301, 220, 111][index] ?? null,
+      kdcClassification: kdcValues[index - 2] ?? null,
+      payload: encodeLibraryQR(libraryProject, ids[index]) }));
     const { task, pdf } = await openedPDF(await generateLibraryLabelSheets(labels, { fontBytes, institutionLogoBytes }));
     try {
       expect(pdf.numPages).toBe(2);
@@ -178,7 +184,10 @@ describe("physical inventory label PDFs", () => {
         if (page === 1) {
           expect(text.match(/301국내소설/gu)).toHaveLength(2);
           expect(text.match(/220자기계발/gu)).toHaveLength(2);
-          expect(text.match(/스테디/gu)).toHaveLength(2);
+          expect(text.match(/스테디/gu)).toHaveLength(4);
+          expect(text).toContain("만화책");
+          expect(text).not.toContain("111기존장서");
+          for (const kdc of kdcValues) expect(text.split("주제분류" + kdc)).toHaveLength(3);
         }
         expect(text).toContain("분류미지정");
         expect(text).not.toContain("예시");

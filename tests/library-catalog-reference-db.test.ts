@@ -54,6 +54,7 @@ beforeAll(async () => {
     "library_registration_review",
     "library_title_search",
     "library_imported_book_archive",
+    "library_kdc_classification",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -1113,4 +1114,48 @@ it("records one authorized manual observation without assigning a barcode and al
     .toEqual([{actor_id:staff,operation:"verify_manually"}]);
   await db.query(`update public.portal_operations_records set data=data||'{"status":"active"}' where project_id=$1 and entity='learner' and id=$2`,[source,borrower]);
   await expect(change(staff,{op:"loan",id:copy,revision:2,borrowerId:borrower,bookSelection:"ledger",approverName:"Synthetic librarian"})).resolves.toEqual({id:copy});
+});
+
+it("persists KDC and each fallback through create, edit, labels and reference search", async () => {
+  const staff = randomUUID(), barcode = randomUUID();
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'class-editor@fixture.invalid',now())", [staff]);
+  await db.query(`insert into public.portal_access_accounts(project_id,user_id,name,kind,status,permissions,revision,updated_by)
+    values ($1,$2,'Classification editor','staff','active',jsonb_set(portal_private.access_none(),'{inventory}',
+    '{"read":true,"write":true,"delete":false}'),1,$2)`, [source,staff]);
+
+  const command = (cmd: object, request = randomUUID(), actor = staff) => asActor<{ id: string }>(actor,
+    "select public.portal_library_command_v1($1,$2,$3,$4) result", [source,actor,request,JSON.stringify(cmd)]);
+  const read = (query: object) => asActor(staff, "select public.portal_library_read_v1($1,$2,$3) result",
+    [source,staff,JSON.stringify(query)]);
+  const catalog = (search: string) => asActor(staff, "select public.portal_library_catalog_v1($1,$2,$3) result",
+    [source,staff,JSON.stringify({search})]);
+  const title = "Synthetic KDC book";
+  const create = {op:"create",title,barcode,allowShared:false};
+  for (const value of [430,"43","430.","004.12345678901234567","기타","기타3","430\n"]) {
+    await expect(command({...create,kdcClassification:value})).rejects.toMatchObject({code:"22023",message:"library_invalid_classification"});
+  }
+
+  const {id} = await command({...create,kdcClassification:"기타1"});
+  const detail = () => read({kind:"book",id});
+  const edit = {op:"edit",id,title,author:"",publisher:"",note:"private operator note"};
+  await expect(detail()).resolves.toMatchObject({book:{id,barcode,kdcClassification:"기타1",quick:true,revision:1}});
+  const request = randomUUID();
+  const alternative = {...edit,revision:1,kdcClassification:"기타2"};
+  await expect(command(alternative,randomUUID(),peer)).rejects.toMatchObject({code:"42501"});
+  await command(alternative,request);
+  await command(alternative,request);
+  await expect(detail()).resolves.toMatchObject({book:{id,kdcClassification:"기타2",quick:true,revision:2}});
+  await expect(reference({kind:"list",search:"기타2"})).resolves.toMatchObject({books:[{id,kdcClassification:"기타2",note:""}]});
+
+  await command({...edit,revision:2,kdcClassification:"004.16",classificationCode:100});
+  await command({...edit,revision:3});
+  await expect(catalog("004.16")).resolves.toMatchObject({books:[{id,kdcClassification:"004.16",classificationCode:100}]});
+  await expect(reference({kind:"book",id})).resolves.toMatchObject({book:{id,kdcClassification:"004.16",note:""}});
+  await expect(read({kind:"labels",ids:[id]})).resolves.toMatchObject({books:[{id,barcode,kdcClassification:"004.16"}]});
+  const copy = await command({op:"copy",id,revision:4,count:1});
+  expect(copy.id).not.toBe(id);
+  await expect(read({kind:"book",id:copy.id})).resolves.toMatchObject({book:{id:copy.id,kdcClassification:"004.16",classificationCode:100}});
+
+  await command({...edit,revision:4,kdcClassification:"기타1",classificationCode:null});
+  await expect(detail()).resolves.toMatchObject({book:{id,barcode,kdcClassification:"기타1",classificationCode:null,quick:false}});
 });

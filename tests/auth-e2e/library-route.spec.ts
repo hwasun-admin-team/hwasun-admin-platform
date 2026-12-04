@@ -271,7 +271,7 @@ test("dictates book metadata by field with distinct cues and saves a location pr
   await dialog.getByRole("button", { name: "도서 등록", exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(service.commands).toEqual([expect.objectContaining({ op: "create", title: fields[0][1], publisher: fields[1][1], author: fields[2][1],
-    barcode: isbnCode, isbn: isbnCode, storageLocation: "강의실" })]);
+    barcode: isbnCode, isbn: isbnCode, storageLocation: "강의실", kdcClassification: "기타1" })]);
   await noHorizontalScroll(page);
 });
 
