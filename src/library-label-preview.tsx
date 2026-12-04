@@ -99,7 +99,7 @@ export function LibraryLabelPreview() {
         <button type="button" aria-pressed={!detail} onClick={() => setDetail(false)}>A4 전체</button>
         <button type="button" aria-pressed={detail} onClick={() => setDetail(true)}>라벨 한 칸</button>
       </div>
-      <p>실제 크기(100%)로 인쇄하세요. 분류 띠 오른쪽 점선을 자르면 띠가 떨어지고, QR과 도서 정보가 함께 남습니다. 예시 QR은 대여·점검에 사용할 수 없습니다.</p>
+      <p>실제 크기(100%)로 인쇄하세요. 분류 띠 오른쪽 점선을 자르면 띠가 떨어지고, QR과 도서 정보가 함께 남습니다. 미리보기 QR은 배치 확인용입니다.</p>
     </div>
     {!ready && !error && <p role="status">미리보기 PDF를 준비하고 있습니다.</p>}
     {error && <div className="lb-proof-error" role="alert"><p>{error}</p>
@@ -107,7 +107,7 @@ export function LibraryLabelPreview() {
     <div ref={frame} className="lb-proof-sheet" hidden={!page || !!error} aria-busy={!ready}
       style={{ aspectRatio: detail ? `${cropWidth} / ${cropHeight}` : `${width} / ${height}` }}>
       <canvas ref={canvas} role="img" aria-label={detail ? "도서 QR 라벨 예시 한 칸 확대" : "A4 도서 QR 라벨 양식 미리보기"}
-        aria-description={detail ? "왼쪽에 별과 추천 표시, 문학 813 분류가 한 글자씩 세로로 놓여 있습니다. 띠 오른쪽에 QR과 교육원 로고, 도서 정보가 있습니다."
+        aria-description={detail ? "왼쪽에 별과 추천 표시, 문학 813 분류가 한 글자씩 세로로 놓여 있습니다. 띠 오른쪽에는 QR과 도서번호가 있고, 정보 영역은 교육원 로고, 도서명, 출판사, 지은이, 주제 순서입니다."
           : "분류명과 세 자리 번호를 세로로 표시한 도서 라벨 10칸입니다. 추천 도서는 띠 위에 별과 추천 표시가 있습니다."} />
     </div>
   </section>;

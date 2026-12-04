@@ -133,7 +133,7 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
-  it("prints the recommendation star, spaced KDC stacks and a book-number-only QR footer", async () => {
+  it("prints the book title in its own panel above the publisher, author and topic", async () => {
     const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes }));
     try {
       expect(pdf.numPages).toBe(1);
@@ -141,6 +141,7 @@ describe("physical inventory label PDFs", () => {
       for (const x of [10, 105, 200])
         for (const y of [40, 94, 148, 202, 256]) expect(sheet.hasInk(x, y)).toBe(true);
       expect(joined(sheet.runs)).toContain("도서QR라벨양식미리보기");
+      expect(joined(sheet.runs)).not.toContain("예시");
       expect(sheet.logos).toHaveLength(10);
       expect(sheet.codes).toHaveLength(10);
       const classifications = [
@@ -155,7 +156,7 @@ describe("physical inventory label PDFs", () => {
           expect([-1, -.5, 0, .5, 1].some(delta => sheet.hasInk(cut, top + offset + delta))).toBe(true);
         }
         // The previous divider is absent in the clear margin above the logo.
-        expect([0.8, 1.3, 1.8].every(offset => !sheet.hasInk(left + 47.5, top + offset))).toBe(true);
+        expect([0.65, 0.95, 1.25].every(offset => !sheet.hasInk(left + 47.5, top + offset))).toBe(true);
         const [red, green, blue] = sheet.colorAt(left + 0.8, top + 4);
         if (expected.startsWith("추천")) expect(red - green).toBeGreaterThan(35);
         else expect(green - red).toBeGreaterThan(5);
@@ -183,23 +184,33 @@ describe("physical inventory label PDFs", () => {
           const [lastClass, firstDigit, secondDigit] = stack.slice(-4, -1).map(run => run.transform[5]);
           expect(lastClass - firstDigit).toBeCloseTo(2 * (firstDigit - secondDigit), 2);
         }
-        expect(row.filter(run => run.str.trim() === "예시")).toHaveLength(1);
         const logo = sheet.logos.find(mark => mark.x >= mm(left) && mark.x < mm(left + 95)
           && mark.y > mm(297 - top - 54) && mark.y < mm(297 - top))!;
+        expect(logo.x).toBeCloseTo(mm(left + 44.5), 2);
         expect(logo.width).toBeCloseTo(mm(42.5), 2);
         expect(logo.width / logo.height).toBeCloseTo(logoAspect, 3);
         expect(logo.y).toBeGreaterThan(code.y + code.height);
 
-        const rightText = joined(row.filter(run => run.transform[4] >= mm(left + 46)));
+        const right = row.filter(run => run.transform[4] >= mm(left + 44.5) - 0.05);
+        const rightText = joined(right);
+        const [title, publisher, author, topic] = ["도서명", "출판사", "지은이", "주제"]
+          .map(value => right.find(run => run.str.trim().startsWith(value))!);
+        expect(title.transform[5]).toBeGreaterThan(publisher.transform[5]);
+        expect(publisher.transform[5]).toBeGreaterThan(author.transform[5]);
+        expect(author.transform[5]).toBeGreaterThan(topic.transform[5]);
+        const [titleRed, titleGreen, titleBlue] = sheet.colorAt(left + 44.9, top + 11);
+        expect(titleGreen).toBeGreaterThan(titleRed);
+        expect(titleBlue).toBeLessThan(250);
         expect(rightText).not.toContain("도서번호");
         expect(rightText).not.toContain("추천");
         const serials = [504, 24, 172, 501, 502, 503, 42, 505, 506, 507];
         const footer = row.filter(run => run.transform[4] >= code.x && run.transform[4] < code.x + code.width &&
           run.transform[5] < code.y);
         expect(joined(footer)).toBe(String(serials[slot]).padStart(4, "0"));
+        expect(code.y - footer[0].transform[5]).toBeLessThan(mm(4.3));
         if (slot === 0) {
-          expect(rightText).toContain("비가그친뒤의우체국");
-          expect(rightText).toContain("지은이서다은출판사온기문고주제한국소설");
+          expect(rightText).toContain("도서명비가그친뒤의우체국");
+          expect(rightText).toContain("출판사온기문고지은이서다은주제한국소설");
         }
         if (slot === 4) expect(rightText).toContain("주제의학");
         if (slot === 6) expect(rightText).toContain("주제컴퓨터과학");
