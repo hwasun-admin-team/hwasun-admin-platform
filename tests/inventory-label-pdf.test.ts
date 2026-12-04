@@ -16,6 +16,7 @@ import {
   type InventoryLabelInput,
 } from "../src/inventory-label-pdf";
 import { encodeLibraryQR, parseLibraryQR } from "../src/library-field";
+import { libraryLabelPalette } from "../src/library-label-layout";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "../src/smart-inventory-model";
 
 const projectId = "91000000-0000-4000-8000-000000000001";
@@ -133,8 +134,9 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
-  it("prints the left logo above the QR and a larger title above the catalog details", async () => {
-    const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes }));
+  it("adapts headings while catalog rows and classification colors stay consistent", async () => {
+    const classificationColors = { 기타2: { fill: [215, 228, 250], ink: [39, 58, 104] } } as const;
+    const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes, classificationColors }));
     try {
       expect(pdf.numPages).toBe(1);
       const sheet = await inspectSheet(await pdf.getPage(1));
@@ -148,6 +150,8 @@ describe("physical inventory label PDFs", () => {
         "추천문학813", "미분류", "추천미분류", "미분류", "추천기술과학510",
         "미분류", "총류004", "기타", "미분류", "기타2",
       ];
+      const categories = ["813", null, null, null, "510", null, "004", "기타1", null, "기타2"];
+      const exceptionFills = new Set<string>(), titleSizes = new Set<number>();
       for (const [slot, expected] of classifications.entries()) {
         const left = 10 + (slot % 2) * 95;
         const top = 13 + Math.floor(slot / 2) * 54;
@@ -157,10 +161,14 @@ describe("physical inventory label PDFs", () => {
         }
         // The previous divider is absent in the clear margin above the logo.
         expect([0.65, 0.95, 1.25].every(offset => !sheet.hasInk(left + 47.5, top + offset))).toBe(true);
-        const [red, green, blue] = sheet.colorAt(left + 0.8, top + 4);
-        if (expected.startsWith("추천")) expect(red - green).toBeGreaterThan(35);
-        else expect(green - red).toBeGreaterThan(5);
-        expect(blue).toBeLessThan(250);
+        if (expected.startsWith("추천")) {
+          const [red, green] = sheet.colorAt(left + 0.8, top + 4);
+          expect(red - green).toBeGreaterThan(35);
+        }
+        const fill = Array.from(sheet.colorAt(left + 0.8, top + 24)).slice(0, 3);
+        const expectedFill = libraryLabelPalette(categories[slot], classificationColors).fill;
+        for (const [channel, value] of fill.entries()) expect(Math.abs(value - expectedFill[channel])).toBeLessThanOrEqual(2);
+        if (slot === 1 || slot === 7 || slot === 9) exceptionFills.add(fill.join(","));
         expect(sheet.hasInk(left + 5, top + 3.1)).toBe(expected.startsWith("추천"));
 
         const code = sheet.codes.find(code => code.x >= mm(cut) && code.x < mm(left + 95) &&
@@ -195,12 +203,14 @@ describe("physical inventory label PDFs", () => {
         const rightText = joined(right);
         const [publisher, author, topic] = ["출판사", "지은이", "주제"]
           .map(value => right.find(run => run.str.trim().startsWith(value))!);
-        const title = right.filter(run => Math.abs(run.transform[0] - 16.5) < 0.01);
+        const title = right.filter(run => [16.5, 19, 21].some(size => Math.abs(run.transform[0] - size) < 0.01));
+        for (const run of title) titleSizes.add(Math.round(run.transform[0] * 10) / 10);
         expect(title.length).toBeGreaterThan(0);
         expect(new Set(title.map(run => run.transform[5])).size).toBeLessThanOrEqual(3);
         expect(title.every(run => run.transform[5] > publisher.transform[5])).toBe(true);
-        expect(publisher.transform[5]).toBeGreaterThan(author.transform[5]);
-        expect(author.transform[5]).toBeGreaterThan(topic.transform[5]);
+        for (const [index, run] of [publisher, author, topic].entries()) {
+          expect(run.transform[5]).toBeCloseTo(mm(297 - top - 29.4 - 5.5 * index) - 11.15, 2);
+        }
         expect(right.some(run => run.str.trim() === "도서명")).toBe(false);
         expect(rightText).not.toContain("도서번호");
         expect(rightText).not.toContain("추천");
@@ -218,6 +228,8 @@ describe("physical inventory label PDFs", () => {
         if (slot === 7) expect(rightText).toContain("주제기타(주제분명)");
         if (slot === 9) expect(rightText).toContain("주제기타2(주제모호)");
       }
+      expect(titleSizes.size).toBeGreaterThan(1);
+      expect(exceptionFills.size).toBe(3);
       const codes = new Set(sheet.codes.map(code => sheet.readCode(code, 30)));
       expect(codes.size).toBe(10);
       for (const value of codes) {

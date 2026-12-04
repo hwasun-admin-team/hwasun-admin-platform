@@ -1,3 +1,5 @@
+import { isLibraryKdcNumber } from "./library-kdc";
+
 /** Millimetres from the top-left of portrait A4, shared by print and its on-screen proof. */
 export const librarySheet = {
   width: 210, height: 297,
@@ -22,4 +24,34 @@ export function libraryClassification(code?: number | null) {
     format: libraryBookFormats[Math.floor(code / 10) % 10],
     steady: code % 10 === 1,
   };
+}
+
+export type LibraryLabelRgb = readonly [red: number, green: number, blue: number];
+type LibraryLabelPalette = { fill: LibraryLabelRgb; ink: LibraryLabelRgb };
+
+// Keys 0–9 are the first digit of a saved KDC number. The other keys are
+// independent so adjusting an exception color never changes a KDC group.
+const libraryLabelPalettes = {
+  "0": { fill: [226, 233, 242], ink: [47, 67, 89] },
+  "1": { fill: [237, 227, 244], ink: [74, 50, 90] },
+  "2": { fill: [242, 226, 214], ink: [87, 64, 45] },
+  "3": { fill: [219, 234, 247], ink: [33, 73, 101] },
+  "4": { fill: [221, 235, 221], ink: [38, 75, 50] },
+  "5": { fill: [214, 235, 235], ink: [23, 75, 80] },
+  "6": { fill: [242, 223, 234], ink: [97, 43, 71] },
+  "7": { fill: [244, 234, 206], ink: [89, 69, 25] },
+  "8": { fill: [226, 228, 246], ink: [51, 57, 97] },
+  "9": { fill: [238, 223, 215], ink: [87, 64, 54] },
+  "unclassified": { fill: [232, 234, 237], ink: [51, 59, 67] },
+  "기타1": { fill: [232, 235, 212], ink: [65, 76, 35] },
+  "기타2": { fill: [241, 223, 224], ink: [95, 55, 62] },
+} satisfies Record<string, LibraryLabelPalette>;
+
+type LibraryLabelPaletteKey = keyof typeof libraryLabelPalettes;
+export type LibraryLabelColorOverrides = Partial<Record<LibraryLabelPaletteKey, LibraryLabelPalette>>;
+
+export function libraryLabelPalette(value?: string | null, overrides?: LibraryLabelColorOverrides): LibraryLabelPalette {
+  const key = isLibraryKdcNumber(value) ? value[0] as LibraryLabelPaletteKey
+    : value === "기타1" || value === "기타2" ? value : "unclassified";
+  return overrides?.[key] ?? libraryLabelPalettes[key];
 }

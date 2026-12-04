@@ -3,7 +3,7 @@ import fontkit from "@pdf-lib/fontkit";
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "./smart-inventory-model";
-import { libraryClassification, librarySheet, validLibraryClassification } from "./library-label-layout";
+import { libraryClassification, libraryLabelPalette, librarySheet, validLibraryClassification, type LibraryLabelColorOverrides, type LibraryLabelRgb } from "./library-label-layout";
 import { isLibraryKdcClassification, libraryKdcMainClass, libraryKdcPrintTopic } from "./library-kdc";
 import { parseLibraryBookNumber } from "./library-book-number";
 import inventoryFontUrl from "./assets/inventory/NotoSansKR-Regular.ttf?url";
@@ -668,7 +668,9 @@ type LibraryLabel = {
   payload: string;
 };
 
-export async function generateLibraryLabelSheets(labels: readonly LibraryLabel[], options: InventoryPdfOptions = {}) {
+type LibraryLabelPdfOptions = InventoryPdfOptions & { classificationColors?: LibraryLabelColorOverrides };
+
+export async function generateLibraryLabelSheets(labels: readonly LibraryLabel[], options: LibraryLabelPdfOptions = {}) {
   return libraryPdf(labels, options, false);
 }
 
@@ -685,16 +687,14 @@ const sampleLabels = [
   [507, "일요일의 편지", "송아름", "느린숲", 320, "기타2"],
 ] as const;
 
-export function generateLibraryLabelPreview(options: InventoryPdfOptions = {}) {
+export function generateLibraryLabelPreview(options: LibraryLabelPdfOptions = {}) {
   return libraryPdf(sampleLabels.map(([serial,title,author,publisher,classificationCode,kdcClassification]) => ({
     serial, title, author, publisher, classificationCode, kdcClassification,
     payload: `hwasun:library:preview:v1:sample:00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-${String(serial).padStart(12, "0")}`,
   })), options, true);
 }
 
-// Preserve the fixed print size. A very long value gets a visible ellipsis
-// while the full, current book details remain available by its QR.
-function libraryText(page: PDFPage, font: PDFFont, raw: string, x: number, y: number, width: number, size: number, maxLines = 1, color = ink) {
+function libraryTextLines(raw: string, font: PDFFont, size: number, width: number) {
   const measure = (value: string) => font.widthOfTextAtSize(value, size);
   const lines: string[] = [];
   let line = "";
@@ -713,6 +713,15 @@ function libraryText(page: PDFPage, font: PDFFont, raw: string, x: number, y: nu
     }
   }
   lines.push(line);
+  return lines;
+}
+
+// Preserve the fixed print size. A very long value gets a visible ellipsis
+// while the full, current book details remain available by its QR.
+function libraryText(page: PDFPage, font: PDFFont, raw: string | string[], x: number, y: number, width: number,
+  size: number, maxLines = 1, color = ink) {
+  const measure = (value: string) => font.widthOfTextAtSize(value, size);
+  const lines = typeof raw === "string" ? libraryTextLines(raw, font, size, width) : raw;
   const output = lines.slice(0, maxLines);
   if (lines.length > maxLines) {
     const last = Array.from(output[maxLines - 1]);
@@ -720,13 +729,13 @@ function libraryText(page: PDFPage, font: PDFFont, raw: string, x: number, y: nu
     output[maxLines - 1] = last.join("") + "…";
   }
   textBox(page, font, output.join("\n"), x, y, width, size * maxLines * 1.1, size, size, color, 1.1);
-  return output.length;
 }
 
 const bookLabel = {
   stripWidth: 10, recommendationHeight: 15.6,
   qrLeft: 12.5, qrTop: 12, qrSize: 30,
   detailsLeft: 44.5, detailsRight: 1.5,
+  titleTop: 4, titleHeight: 21, dividerTop: 27, detailsTop: 29.4, detailsPitch: 5.5,
 } as const;
 
 function drawLibraryGlyphStack(page: PDFPage, font: PDFFont, text: string, centerX: number, top: number,
@@ -753,7 +762,12 @@ function drawLibraryGlyphStack(page: PDFPage, font: PDFFont, text: string, cente
   }
 }
 
-function drawLibraryClassification(page: PDFPage, font: PDFFont, label: LibraryLabel, x: number, top: number) {
+function libraryLabelRgb([red, green, blue]: LibraryLabelRgb) {
+  return rgb(red / 255, green / 255, blue / 255);
+}
+
+function drawLibraryClassification(page: PDFPage, font: PDFFont, label: LibraryLabel, x: number, top: number,
+  colorOverrides: LibraryLabelColorOverrides | undefined) {
   const recommended = libraryClassification(label.classificationCode)?.steady;
   const kdc = label.kdcClassification;
   const mainClass = libraryKdcMainClass(kdc);
@@ -763,12 +777,34 @@ function drawLibraryClassification(page: PDFPage, font: PDFFont, label: LibraryL
   const recommendationHeight = recommended ? mm(bookLabel.recommendationHeight) : 0;
   const bottom = top - mm(librarySheet.cellHeight);
   const bodyTop = top - recommendationHeight;
-  page.drawRectangle({ x, y: bottom, width, height: bodyTop - bottom, color: rgb(0.91, 0.95, 0.94) });
-  drawLibraryGlyphStack(page, font, caption, x + width / 2, bodyTop, bodyTop - bottom, teal);
+  const palette = libraryLabelPalette(kdc, colorOverrides);
+  page.drawRectangle({ x, y: bottom, width, height: bodyTop - bottom, color: libraryLabelRgb(palette.fill) });
+  drawLibraryGlyphStack(page, font, caption, x + width / 2, bodyTop, bodyTop - bottom, libraryLabelRgb(palette.ink));
 
   if (recommended) {
     page.drawRectangle({ x, y: bodyTop, width, height: recommendationHeight, color: rgb(1, 0.78, 0.5) });
     drawLibraryGlyphStack(page, font, "★추천", x + width / 2, top, recommendationHeight, rgb(0.27, 0.14, 0.03));
+  }
+}
+
+function drawLibraryTitle(page: PDFPage, font: PDFFont, value: string, x: number, top: number, width: number) {
+  for (const [size, maxRows] of [[21, 1], [19, 2], [16.5, 3]] as const) {
+    let lines = libraryTextLines(value, font, size, width);
+    if (lines.length > maxRows && maxRows < 3) continue;
+    if (lines.length === 2) {
+      const words = lines[0].split(" ");
+      const lastWord = words.pop();
+      const first = words.join(" "), second = lastWord + " " + lines[1];
+      const measure = (text: string) => font.widthOfTextAtSize(text, size);
+      if (first && measure(second) <= width &&
+          Math.abs(measure(first) - measure(second)) < Math.abs(measure(lines[0]) - measure(lines[1]))) {
+        lines = [first, second];
+      }
+    }
+    const renderedHeight = Math.min(maxRows, lines.length) * size * 1.1;
+    const inset = (mm(bookLabel.titleHeight) - renderedHeight) * 0.42;
+    libraryText(page, font, lines, x, top - mm(bookLabel.titleTop) - inset, width, size, maxRows, rgb(0.07, 0.19, 0.15));
+    return;
   }
 }
 
@@ -785,14 +821,13 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
   const logoHeight = logoWidth * logo.height / logo.width;
   page.drawImage(logo, { x: qrX, y: logoTop - logoHeight, width: logoWidth, height: logoHeight });
 
-  const titleTop = top - mm(4), titleSize = 16.5;
-  const titleRows = libraryText(page, font, label.title, bodyX, titleTop, bodyWidth, titleSize, 3, rgb(0.07, 0.19, 0.15));
-  const ruleY = titleTop - titleRows * titleSize * 1.1 - mm(1.3);
+  drawLibraryTitle(page, font, label.title, bodyX, top, bodyWidth);
+  const ruleY = top - mm(bookLabel.dividerTop);
   page.drawLine({ start: { x: bodyX, y: ruleY }, end: { x: bodyX + bodyWidth, y: ruleY },
     color: rgb(0.45, 0.55, 0.51), thickness: 0.55 });
 
-  const fieldsTop = ruleY - mm(1.8);
-  const fieldPitch = mm(5.5), valueInset = mm(10.7), labelSize = 9.8, valueSize = 11.15;
+  const fieldsTop = top - mm(bookLabel.detailsTop);
+  const fieldPitch = mm(bookLabel.detailsPitch), valueInset = mm(10.7), labelSize = 9.8, valueSize = 11.15;
   const topic = label.kdcClassification ? libraryKdcPrintTopic(label.kdcClassification) : "분류 미지정";
   for (const [index, key, value, lines] of [
     [0, "출판사", label.publisher, 1],
@@ -812,7 +847,7 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
     qrWidth, numberSize * 1.22, numberSize, muted);
 }
 
-async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdfOptions, preview: boolean) {
+async function libraryPdf(labels: readonly LibraryLabel[], options: LibraryLabelPdfOptions, preview: boolean) {
   if (!labels.length || labels.length > maxInventoryPrintItems) throw new Error(`한 번에 1~${maxInventoryPrintItems}권을 선택하세요.`);
   if (new Set(labels.map(label => label.payload)).size !== labels.length) throw new Error("같은 책이 두 번 선택되었습니다.");
   const { pdf, font } = await createPdf(options);
@@ -835,7 +870,7 @@ async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdf
         throw new Error("한국십진분류번호를 확인하세요.");
       const x = mm(left + (slot % columns) * cellWidth);
       const cellTop = mm(height - top - Math.floor(slot / columns) * cellHeight);
-      drawLibraryClassification(page, font, label, x, cellTop);
+      drawLibraryClassification(page, font, label, x, cellTop, options.classificationColors);
       drawBookFields(page, font, logo, label, x, cellTop);
       const qr = await qrPage(pdf, label.payload, scanTestedLibraryQR(label.payload));
       const { qrLeft, qrTop, qrSize } = bookLabel;
@@ -860,7 +895,7 @@ async function libraryPdf(labels: readonly LibraryLabel[], options: InventoryPdf
   const bytes = await pdf.save(); live(options); return bytes;
 }
 
-export async function downloadLibraryLabelSheets(labels: readonly LibraryLabel[], options: InventoryPdfOptions = {}) {
+export async function downloadLibraryLabelSheets(labels: readonly LibraryLabel[], options: LibraryLabelPdfOptions = {}) {
   const bytes = await generateLibraryLabelSheets(labels, options);
   download(bytes, `도서 QR 라벨 ${labels.length}권.pdf`, options);
 }
