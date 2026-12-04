@@ -4,6 +4,7 @@ import { createStaffWorkflowMapApi } from "./staff-workflow-map-api";
 import { workflowArchiveClassLabels } from "./staff-workflow-map";
 import { array, bool, date, integer, malformed, member, nullableUuid, record, string, timestamp, uuid } from "./staff-workflow-response";
 import { createStaffStageHelpApi } from "./staff-workflow-stage-help-api";
+import { createStaffStageMemoApi } from "./staff-workflow-stage-memos-api";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "./staff-workflow-flow";
 import { parseStaffWorkflowFile } from "./staff-workflow-files-api";
@@ -82,8 +83,11 @@ function step(input: unknown): WorkflowStep {
 }
 function history(input: unknown): WorkflowDetails["history"][number] {
   const v = record(input);
+  const move = v.dotMove == null ? null : record(v.dotMove);
   return { action: string(v.action), actorName: string(v.actorName), recordedAt: timestamp(v.recordedAt),
     stepKey: v.stepKey === null ? null : string(v.stepKey), note: string(v.note),
+    ...(move ? { dotMove: { stepKey: string(move.stepKey), dotKey: string(move.dotKey),
+      toStepKey: string(move.toStepKey), toDotKey: string(move.toDotKey) } } : {}),
     ...(v.completedDots == null ? {} : { completedDots: array(v.completedDots).map(string) }),
     previousStatus: v.previousStatus == null ? null : member(v.previousStatus, workflowStatusLabels),
     resultingStatus: v.resultingStatus == null ? null : member(v.resultingStatus, workflowStatusLabels),
@@ -161,6 +165,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
   }
   return {
     map: createStaffWorkflowMapApi(scope, call),
+    stageMemos: createStaffStageMemoApi(scope, call),
     help: createStaffStageHelpApi(client, scope, active),
     purchase: createStaffPurchaseExecutionApi(client, scope, active),
     async list() {

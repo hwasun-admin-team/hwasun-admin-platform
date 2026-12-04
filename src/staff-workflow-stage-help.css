@@ -18,3 +18,12 @@
 .workflow-stage-mailbox summary { cursor: pointer; color: #214f44; font-weight: 650; }
 .workflow-stage-mailbox > ul, .workflow-stage-mailbox > p { margin: .5rem 0 0; }
 .workflow-stage-mailbox button { width: 100%; text-align: left; }
+.workflow-help-content input { width: 100%; min-width: 0; box-sizing: border-box; }
+.workflow-help-history { display: grid; gap: .4rem; padding: .7rem; border: 1px solid #cbdad3; border-radius: .4rem; }
+.workflow-help-history ul { list-style: none; margin: 0; padding: 0; }
+.workflow-help-history li + li { margin-top: .5rem; }
+.workflow-help-history details { padding: .45rem; background: #f3f8f5; border-radius: .3rem; }
+.workflow-help-history summary { cursor: pointer; }
+.workflow-help-history summary span { display: block; color: #4c665c; font-size: .85em; }
+.workflow-help-history details[open] > :not(summary) { margin-top: .4rem; white-space: pre-wrap; }
+.workflow-help-history-file { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem; }

@@ -14,6 +14,7 @@ let duty: string;
 beforeAll(async () => {
   await openStaffWorkflowDatabase();
   await db.exec(readFileSync("supabase/migrations/20261202074312_staff_workflow_stage_help.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261204004319_staff_stage_help_material_history.sql","utf8"));
   const command = { op:"create", task:{op:"create",title:"증빙 취합",assigneeId:owner,dueOn:null,visibility:"private"},
     mode:"new",category:"general",year:2026,sourceCaseId:null,basisVersion:workflowProcedures.general.version,steps };
   duty = (await asActor<{id:string}>(owner,"select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
@@ -76,6 +77,29 @@ it("delivers scoped notifications only to the designated account, preserves attr
   await expect(send(colleague,answer)).rejects.toMatchObject({code:"40001"});
 });
 
+it("ranks prior exchanges for the addressed supplier and excludes other participants and future responses", async () => {
+  const history = (actor: string, target: string) => asActor<Array<{ request: StageHelpRequest; reasons: string[] }>>(actor,
+    "select public.portal_staff_workflow_help_history_v1($1,$2,$3) result",[project,actor,target]);
+  const create = async (recipientId: string, material: string) => (await send(owner, {
+    ...request("정산에 사용합니다"), dotKey: dot.key, recipientId, material,
+  })).id;
+  await expect(create(colleague, "a".repeat(161))).rejects.toMatchObject({code:"22023"});
+  const prior = await create(colleague, "급식 서명부");
+  await send(colleague,{op:"answer",id:prior,note:"원장 자료 대조 완료"});
+  const secret = await create(manager, "기밀 서명부");
+  await send(manager,{op:"answer",id:secret,note:"기밀 담당자 응답"});
+  const pending = await create(colleague, "급식 서명부");
+  const target = await create(colleague, "급식 서명부");
+  await send(colleague,{op:"answer",id:pending,note:"현재 요청을 보낸 후 온 답변"});
+  const suggestions = await history(colleague, target);
+  expect(suggestions[0]).toMatchObject({request:{id:prior,material:"급식 서명부",response:"원장 자료 대조 완료",
+    recipientId:colleague,senderId:owner,canOpenCase:false},reasons:["material","dot","case","stage","partner"]});
+  expect(suggestions.map(row=>row.request.id)).not.toContain(pending);
+  expect(JSON.stringify(suggestions)).not.toContain("기밀");
+  for(const actor of [owner,manager,outsider]) await expect(history(actor,target)).rejects.toMatchObject({code:"42501"});
+  await send(owner,{op:"resolve",id:target});
+});
+
 it("lets the designated recipient supply a real original in precisely one stage without access to other materials or stages", async () => {
   await expect(send(owner,{...request("원본 요청"),dotKey:"없는-키"})).rejects.toMatchObject({code:"22023"});
   const {id} = await send(owner,{...request("원본을 보내 주세요"),dotKey:dot.key});
@@ -97,6 +121,11 @@ it("lets the designated recipient supply a real original in precisely one stage 
   expect((await asActor<{id:string}[]>(owner,"select public.portal_staff_workflow_file_list_v1($1,$2,$3) result",[project,owner,duty])).map(f=>f.id)).toContain(file);
   await expect(asActor(colleague,"select public.portal_staff_workflow_file_list_v1($1,$2,$3) result",[project,colleague,duty])).rejects.toMatchObject({code:"42501"});
   await send(colleague,{op:"answer",id,note:""});
+  const next = await send(owner, {...request("다음 원본"),dotKey:dot.key});
+  const history = await asActor<Array<{request:StageHelpRequest}>>(colleague,
+    "select public.portal_staff_workflow_help_history_v1($1,$2,$3) result",[project,colleague,next.id]);
+  expect(history.find(entry=>entry.request.id===id)?.request.files).toMatchObject([{id:file,name:"거래 증빙.txt",caseId:duty}]);
+  await send(owner,{op:"resolve",id:next.id});
   await expect(reserve(colleague,id,randomUUID())).rejects.toMatchObject({code:"40001"});
   await send(manager,{op:"resolve",id});
   expect((await reserve(colleague,id,file)).path).toBe(path);
@@ -109,4 +138,6 @@ it("lets the designated recipient supply a real original in precisely one stage 
   expect(await asActor<string[]>(colleague,"select coalesce(jsonb_agg(name),'[]') result from storage.objects where name=$1",[path])).toEqual([]);
   await expect(view(colleague,null,id)).rejects.toMatchObject({code:"42501"});
   await expect(commit(colleague,file)).rejects.toMatchObject({code:"42501"});
+  await expect(asActor(colleague,"select public.portal_staff_workflow_help_history_v1($1,$2,$3) result",
+    [project,colleague,next.id])).rejects.toMatchObject({code:"42501"});
 });

@@ -105,6 +105,7 @@ test("a colleague follows their account notification to one private stage, repli
   const colleague = await browser.newContext();
   try {
     await db.exec(await readFile("supabase/migrations/20261202074312_staff_workflow_stage_help.sql", "utf8"));
+    await db.exec(await readFile("supabase/migrations/20261204004319_staff_stage_help_material_history.sql", "utf8"));
     await db.query("insert into public.portal_projects values ($1)", [ids.project]);
     await db.query("insert into auth.users values ($1),($2)", [ids.staff, ids.operator]);
     await db.query("insert into public.portal_access_accounts values ($1,$2,'교육 담당','staff','active',false),($1,$3,'자료 담당','staff','active',false)", [ids.project, ids.staff, ids.operator]);

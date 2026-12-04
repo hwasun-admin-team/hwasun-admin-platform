@@ -54,9 +54,8 @@ export function staffHelpNotifications() {
       const item = document.createElement("li"), link = document.createElement("a"), title = document.createElement("strong"),
         note = document.createElement("span"), meta = document.createElement("small");
       link.href = stageHelpHref(row.id); title.textContent = `${row.caseTitle} · ${row.stepTitle}`;
-      note.textContent = row.response && row.senderId === actorId ? row.response : row.note;
-      const person = row.senderId === actorId ? row.recipientName : row.senderName;
-      meta.textContent = `${stageHelpLabel[row.state]} · ${person} · ${date.format(new Date(compareTime(row)))}`;
+      note.textContent = row.response && row.senderId === actorId ? row.response : row.material || row.note;
+      meta.textContent = `${stageHelpLabel[row.state]} · 자료 제공 ${row.recipientName} → 자료 수령 ${row.senderName} · ${date.format(new Date(compareTime(row)))}`;
       link.append(title, note, meta); item.append(link); list.append(item);
     }
     host.replaceChildren(list);

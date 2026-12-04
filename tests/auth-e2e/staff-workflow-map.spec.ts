@@ -77,7 +77,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     const proof = editor.getByRole("checkbox", { name: names.file, exact: true });
     await expect(proof).toBeChecked();
     await proof.uncheck();
-    const afterEdit = page.waitForResponse(response => response.url().endsWith("/portal_staff_workflow_map_v1"));
+    const afterEdit = page.waitForResponse(response => response.url().endsWith("/portal_staff_workflow_map_v2"));
     await editor.getByRole("button", { name: "증빙 선택 저장", exact: true }).click();
     const refreshed = await (await afterEdit).json() as { links: { dutyId: string; materialCount: number }[] };
     expect(refreshed.links.find(link => link.dutyId === data.daily)?.materialCount).toBe(0);
@@ -94,7 +94,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
       await editor.getByRole("button", { name: "이 업무에 하위업무 연결" }).click();
       await editor.getByLabel("연결할 업무").selectOption(data.daily + "//" + scope);
       await editor.getByLabel("연결할 단계").selectOption(step);
-      const snapshot = page.waitForResponse(response => response.url().endsWith("/portal_staff_workflow_map_v1"));
+      const snapshot = page.waitForResponse(response => response.url().endsWith("/portal_staff_workflow_map_v2"));
       await editor.getByRole("button", { name: "연결 저장", exact: true }).click();
       const payload = await (await snapshot).json() as { cases: { id: string; rollupMaterialCount: number }[] };
       expect(payload.cases.find(row => row.id === data.expense)?.rollupMaterialCount).toBe(scope === day ? 0 : 1);

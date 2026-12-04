@@ -11,7 +11,7 @@ import type { WorkflowMapEdge } from "./staff-workflow-map";
 
 import type { BoardPoint } from "./staff-workflow-map-routing";
 export type { BoardPoint } from "./staff-workflow-map-routing";
-export { routeBoard } from "./staff-workflow-map-routing";
+export { routeBoard, dragBoardPath } from "./staff-workflow-map-routing";
 export type BoardPositions = Readonly<Record<string, BoardPoint>>;
 export type BoardImpact = "self" | "upstream" | "downstream" | "both" | "related";
 const gutter = 16,

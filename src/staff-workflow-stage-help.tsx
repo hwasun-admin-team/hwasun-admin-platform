@@ -5,6 +5,7 @@ import { staffWorkflowFileAccept, type StaffWorkflowFile } from "./staff-workflo
 import type { WorkflowFlow } from "./staff-workflow-flow";
 import type { StaffStageHelpApi, StageHelpRequest } from "./staff-workflow-stage-help-api";
 import { stageHelpChanged, stageHelpHref, stageHelpLabel } from "./staff-workflow-help-address";
+import { StageHelpHistory } from "./staff-workflow-stage-help-history";
 import "./staff-workflow-stage-help.css";
 
 const displayTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
@@ -39,6 +40,7 @@ export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, edi
   const [people, setPeople] = useState<Recipient[]>(), [directoryError, setDirectoryError] = useState("");
   const [retry, setRetry] = useState(0), [recipient, setRecipient] = useState(""), [note, setNote] = useState("");
   const [dotKey, setDotKey] = useState<string>();
+  const [material, setMaterial] = useState("");
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [error, setError] = useState("");
   const saving = useRef(false), mounted = useRef(false), text = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; if (saving.current) onPending(false); }; }, [onPending]);
@@ -52,10 +54,10 @@ export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, edi
   }, [loadRecipients, actorId, open, editable, retry]);
   useEffect(() => {
     function compose(e: Event) {
-      const data = (e as CustomEvent<{ caseId: string; stepKey: string; note?: string; dotKey?: string }>).detail;
+      const data = (e as CustomEvent<{ caseId: string; stepKey: string; note?: string; dotKey?: string; material?: string }>).detail;
       if (data?.caseId !== caseId || data.stepKey !== stepKey || !editable || locked) return;
       setOpen(true); setMessage(""); setError("");
-      setDotKey(data.dotKey);
+      setDotKey(data.dotKey); setMaterial(data.material?.slice(0,160) ?? "");
       if (data.note) setNote(data.note.slice(0, 2000));
       requestAnimationFrame(() => text.current?.focus());
     }
@@ -65,35 +67,39 @@ export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, edi
   const rows = records.result?.rows.filter(row => row.stepKey === stepKey) ?? [];
   if (!editable && !rows.length) return null;
   async function send() {
-    if (locked || saving.current || !note.trim() || !people?.some(person => person.id === recipient)) return;
+    const supplier = people?.find(person => person.id === recipient);
+    if (locked || saving.current || (!material.trim() && !note.trim()) || !supplier) return;
     saving.current = true; setBusy(true); onPending(true); setError(""); setMessage("");
     try {
-      await api.command({ op: "request", caseId, stepKey, recipientId: recipient, note: note.trim(), ...(dotKey ? { dotKey } : {}) });
+      await api.command({ op: "request", caseId, stepKey, recipientId: recipient, note: note.trim() || material.trim(), ...(material.trim() ? { material: material.trim() } : {}), ...(dotKey ? { dotKey } : {}) });
       window.dispatchEvent(new Event(stageHelpChanged));
-      if (mounted.current) { setNote(""); setRecipient(""); setDotKey(undefined); setMessage("담당자에게 요청을 보냈습니다."); }
+      if (mounted.current) { setNote(""); setMaterial(""); setRecipient(""); setDotKey(undefined); setMessage(`${supplier.name} 님에게 ${material.trim() || "단계 자료"} 요청을 보냈습니다.`); }
     } catch (e) { if (mounted.current) setError(errorText(e)); }
     finally { saving.current = false; if (mounted.current) { setBusy(false); onPending(false); } }
   }
   return <div className="workflow-stage-help">
     <button type="button" aria-label={stepTitle + " 자료·도움 요청"} aria-expanded={open} disabled={busy || locked}
-      onClick={() => { if (!open) { setDotKey(undefined); setNote(""); setMessage(""); setError(""); } setOpen(v => !v); }}>자료·도움 요청{rows.length ? ` ${rows.length}건` : ""}</button>
+      onClick={() => { if (!open) { setDotKey(undefined); setNote(""); setMaterial(""); setMessage(""); setError(""); } setOpen(v => !v); }}>자료·도움 요청{rows.length ? ` ${rows.length}건` : ""}</button>
     {open && <div className="workflow-help-content">
       {rows.length > 0 && <ul className="workflow-help-items">{rows.map(row => <li key={row.id}>
         <a href={stageHelpHref(row.id)} onClick={e => {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           e.preventDefault(); window.dispatchEvent(new CustomEvent("workflow-stage-help-open", { detail: row.id }));
-        }}><strong>{stageHelpLabel[row.state]} · {row.recipientName}</strong><span>{row.note}</span></a>
+        }}><strong>{stageHelpLabel[row.state]} · {row.material || row.note}</strong><span>자료 제공 {row.recipientName} → 자료 수령 {row.senderName}</span>
+          {row.material && row.note !== row.material && <span>{row.note}</span>}</a>
       </li>)}</ul>}
       {records.result?.error && <p role="alert">{records.result.error} <button type="button" onClick={records.refresh}>요청 이력 다시 조회</button></p>}
       {editable && <form onSubmit={e => { e.preventDefault(); void send(); }}><fieldset disabled={busy || locked}>
         <legend>단계 자료 요청</legend>
-        <label>받는 담당자<select required value={recipient} onChange={e => setRecipient(e.currentTarget.value)}>
+        <p>자료를 받을 사람 · 나 (요청자)</p>
+        <label>요청할 자료<input maxLength={160} value={material} placeholder="예: 거래명세서" onChange={e => setMaterial(e.currentTarget.value)} /></label>
+        <label>받는 담당자 (자료 제공)<select required value={recipient} onChange={e => setRecipient(e.currentTarget.value)}>
           <option value="">담당자 선택</option>{people?.map(row => <option value={row.id} key={row.id}>{row.name}{row.team ? ` · ${row.team}` : ""}</option>)}
         </select></label>
         {directoryError ? <p role="alert">{directoryError} <button type="button" onClick={() => setRetry(n => n + 1)}>담당자 다시 조회</button></p>
           : people && !people.length && <p>같은 기관에서 요청을 받을 담당자가 없습니다.</p>}
-        <label>요청 내용<textarea ref={text} required maxLength={2000} rows={2} value={note} placeholder="필요한 자료나 도움을 적어 주세요." onChange={e => setNote(e.currentTarget.value)} /></label>
-        <button type="submit" className="workflow-primary" disabled={!recipient || !note.trim() || !people?.length}>요청 보내기</button>
+        <label>요청 내용<textarea ref={text} required={!material.trim()} maxLength={2000} rows={2} value={note} placeholder="필요한 자료나 도움을 적어 주세요." onChange={e => setNote(e.currentTarget.value)} /></label>
+        <button type="submit" className="workflow-primary" disabled={!recipient || (!note.trim() && !material.trim()) || !people?.length}>요청 보내기</button>
       </fieldset></form>}
       {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
     </div>}
@@ -101,14 +107,15 @@ export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, edi
 }
 
 function RequestDetail({ id, api, locked, setBusy, changed }: { id: string; api: StaffStageHelpApi; locked: boolean; setBusy: (v: boolean) => void; changed: () => void }) {
-  const [row, setRow] = useState<StageHelpRequest>(), [readError, setReadError] = useState("");
+  const [record, setRow] = useState<{api: StaffStageHelpApi; row: StageHelpRequest}>(), [readError, setReadError] = useState("");
+  const row = record?.api === api && record.row.id === id ? record.row : undefined;
   const [revision, setRevision] = useState(0), [draft, setDraft] = useState(""), [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState(""), [message, setMessage] = useState("");
   const input = useRef<HTMLInputElement>(null), working = useRef(false), mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     let valid = true; setReadError("");
-    void api.get(id).then(data => { if (valid) setRow(data); }).catch(e => { if (valid) { setRow(undefined); setReadError(errorText(e)); } });
+    void api.get(id).then(data => { if (valid) setRow({api, row:data}); }).catch(e => { if (valid) { setRow(undefined); setReadError(errorText(e)); } });
     return () => { valid = false; };
   }, [api, id, revision]);
   async function act(action: () => Promise<void>, success = "") {
@@ -120,9 +127,8 @@ function RequestDetail({ id, api, locked, setBusy, changed }: { id: string; api:
     } catch (e) { if (mounted.current) { setError(errorText(e)); setRevision(n => n + 1); } }
     finally { working.current = false; if (mounted.current) setBusy(false); }
   }
-  async function download(original: StaffWorkflowFile) {
-    if (!row) return;
-    const data = await api.download(row, original);
+  async function download(request: StageHelpRequest, original: StaffWorkflowFile) {
+    const data = await api.download(request, original);
     if (!mounted.current) return;
     const url = URL.createObjectURL(data), a = document.createElement("a");
     a.href = url; a.download = original.name; document.body.append(a); a.click(); a.remove();
@@ -133,14 +139,24 @@ function RequestDetail({ id, api, locked, setBusy, changed }: { id: string; api:
     <p className="workflow-help-case">{row.caseTitle}</p><h3>{row.stepTitle}</h3>
     {row.dotTitle && <p><strong>DOT 업무</strong> · {row.dotTitle}</p>}
     <p className="workflow-help-state">{stageHelpLabel[row.state]}</p>
-    <dl><dt>요청한 사람</dt><dd>{row.senderName} · <time dateTime={row.requestedAt}>{when(row.requestedAt)}</time></dd>
-      <dt>받는 담당자</dt><dd>{row.recipientName}</dd><dt>요청 내용</dt><dd>{row.note}</dd>
+    <dl><dt>요청자 · 자료 받을 사람</dt><dd>{row.senderName} · <time dateTime={row.requestedAt}>{when(row.requestedAt)}</time></dd>
+      <dt>자료를 보낼 담당자</dt><dd>{row.recipientName}</dd>
+      <dt>요청 자료</dt><dd>{row.material || row.note}</dd>
+      {row.material && row.note !== row.material && <><dt>요청 내용</dt><dd>{row.note}</dd></>}
       {row.answeredAt && <><dt>답변</dt><dd>{row.response || "자료 제출"} · <time dateTime={row.answeredAt}>{when(row.answeredAt)}</time></dd></>}
       {row.resolvedAt && <><dt>확인 완료</dt><dd>{row.resolverName && row.resolverName + " · "}<time dateTime={row.resolvedAt}>{when(row.resolvedAt)}</time></dd></>}
     </dl>
     {row.files.length > 0 && <section><h4>제출한 원본</h4><ul className="workflow-help-items">{row.files.map(original => <li key={original.id}>
-      <button type="button" disabled={locked} onClick={() => void act(() => download(original))}>{original.name}</button>
+      <button type="button" disabled={locked} onClick={() => void act(() => download(row, original))}>{original.name}</button>
       <small>{original.uploaderName} · {when(original.uploadedAt)}</small></li>)}</ul></section>}
+    {api.isSupplier(row) && <StageHelpHistory api={api} row={row} locked={locked} useAnswer={previous => {
+      const next = draft ? draft + "\n" + previous : previous;
+      if (next.length > 2000) { setError("답변은 2,000자까지 입력할 수 있습니다. 현재 답변의 내용을 줄여 주세요."); return; }
+      setError(""); setDraft(next);
+      setMessage("이전 답변을 답변란에 넣었습니다.");
+    }} download={(source, original) => void act(() => download(source, original))}
+      submitFile={(source, original) => void act(async () => { await api.reuseFile(row.id, source.id, original.id); },
+        row.senderName + " 님에게 보낼 자료에 추가했습니다.")} />}
     {row.canAnswer && <fieldset disabled={locked}><legend>요청에 답변</legend>
       <label>응답 자료 파일<input ref={input} type="file" accept={staffWorkflowFileAccept} onChange={e => setFile(e.currentTarget.files?.[0] ?? null)} /></label>
       <button type="button" disabled={!file} onClick={() => file && void act(async () => {
@@ -159,7 +175,7 @@ function RequestDetail({ id, api, locked, setBusy, changed }: { id: string; api:
   </section>;
 }
 
-export function StageHelpMailbox({ api, actorId }: { api: StaffStageHelpApi; actorId: string }) {
+export function StageHelpMailbox({ api }: { api: StaffStageHelpApi; actorId: string }) {
   const entry = useRef(new URLSearchParams(window.location.search).get("stageInbox") === "1");
   const summary = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(entry.current), [rows, setRows] = useState<StageHelpRequest[]>(), [error, setError] = useState("");
@@ -190,7 +206,7 @@ export function StageHelpMailbox({ api, actorId }: { api: StaffStageHelpApi; act
     {open && (error ? <p role="alert">{error} <button type="button" onClick={() => setVersion(n => n + 1)}>다시 조회</button></p>
       : rows?.length ? <ul className="workflow-help-items">{rows.map(row => <li key={row.id}><button type="button"
         onClick={() => window.dispatchEvent(new CustomEvent("workflow-stage-help-open", { detail: row.id }))}>
-        {row.caseTitle} · {row.stepTitle} <small>{row.senderId === actorId ? row.recipientName : row.senderName} · {stageHelpLabel[row.state]}</small>
+        {row.caseTitle} · {row.stepTitle}{row.material && <span>{row.material}</span>} <small>자료 제공 {row.recipientName} → 자료 수령 {row.senderName} · {stageHelpLabel[row.state]}</small>
       </button></li>)}</ul> : <p role="status">{rows ? "현재 계정의 단계 자료 요청이 없습니다." : "요청을 불러오고 있습니다."}</p>)}
   </details>;
 }

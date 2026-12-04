@@ -26,7 +26,7 @@ const tasks=(actor:string)=>asActor<{tasks:({id:string;title:string;registration
 
 beforeAll(async()=>{
   await openWorkflowMapDatabase();
-  for(const name of ["20261203060500_staff_duty_coassignees","20261203071000_staff_workflow_whiteboard","20261203071001_staff_workflow_related_bands"])
+  for(const name of ["20261203060500_staff_duty_coassignees","20261203071000_staff_workflow_whiteboard","20261203071001_staff_workflow_related_bands","20261204002505_staff_map_layout_projection"])
     await db.exec(readFileSync("supabase/migrations/"+name+".sql","utf8"));
   root=(await command(owner,{op:"create",task:{op:"create",title:"정산 절차",assigneeId:owner,visibility:"team",dueOn:"2026-11-30",
     structure:{section:"예산·회계",workType:"primary",checklist:[{title:"목록 자료",workType:null}]}},
@@ -172,4 +172,36 @@ it("reconnects only explicitly selected whole cases under their selected parent 
   }
   expect((await db.query("select file_ids from portal_private.staff_workflow_dot_links where project_id=$1 and case_id=$2 and duty_id=$3 and whole_case",
     [project,parent,child])).rows).toEqual([{file_ids:[oldFile]}]);
+});
+
+it("loads just the requested visible layouts, keeps the old projection and acknowledges a move without coordinates", async () => {
+  const make = async (title: string, visibility: string) => (await duty(owner, {
+    op:"create", title, assigneeId:owner, visibility, dueOn:null,
+  })).id;
+  const a = await make("공유 배치", "team"), b = await make("비공개 배치", "private");
+  const pa = {nodeId:key(a),x:10,y:20}, pb = {nodeId:key(b),x:50,y:70};
+  const fullSave = (id: string, revision: number, patch: Json) => asActor<Board>(owner,
+    "select public.portal_staff_workflow_whiteboard_save_v1($1,$2,$3,$4,$5,$6) result",[project,owner,id,randomUUID(),revision,patch]);
+  const delta = (id: string, revision: number, patch: Json, request: string) => asActor<Omit<Board,"positions"> & {replayed:boolean}>(owner,
+    "select public.portal_staff_workflow_whiteboard_save_v2($1,$2,$3,$4,$5,$6) result",[project,owner,id,request,revision,patch]);
+  const positions = (actor: string, roots: string[]) => asActor<{boards:Pick<Board,"rootDutyId"|"positions"|"revision">[]}>(actor,
+    "select public.portal_staff_workflow_map_positions_v1($1,$2,$3) result",[project,actor,roots]);
+  await fullSave(a,0,{title:"공유",positions:[pa,pb]});
+  await fullSave(b,0,{title:"개인",positions:[pb]});
+  const headers = await asActor<{whiteboards:Omit<Board,"positions">[]}>(owner,"select public.portal_staff_workflow_map_v2($1,$2) result",[project,owner]);
+  expect(headers.whiteboards.find(row=>row.rootDutyId===a)).toEqual({rootDutyId:a,title:"공유",revision:1,canEdit:true});
+  expect((await overview(owner)).whiteboards.find(row=>row.rootDutyId===a)?.positions).toHaveLength(2);
+  expect((await positions(owner,[])).boards).toEqual([]);
+  expect((await positions(owner,[a])).boards).toEqual([{rootDutyId:a,revision:1,positions:expect.arrayContaining([pa,pb])}]);
+  expect((await positions(colleague,[a,b])).boards).toEqual([{rootDutyId:a,revision:1,positions:[pa]}]);
+  const request = randomUUID(), patch = {positions:[{...pa,x:40}]};
+  const ack = await delta(a,1,patch,request);
+  expect(ack).toEqual({rootDutyId:a,title:"공유",revision:2,canEdit:true,replayed:false});
+  expect(await delta(a,1,patch,request)).toEqual({...ack,replayed:true});
+  expect((await fullSave(a,2,{title:"다른 저장"})).positions).toHaveLength(2);
+  expect(await delta(a,1,patch,request)).toEqual({...ack,revision:3,title:"다른 저장",replayed:true});
+  await expect(delta(a,1,patch,randomUUID())).rejects.toThrow("staff_workflow_revision_conflict");
+  await db.query("update portal_private.staff_duty_tasks set shared_team=null where (project_id,id)=($1,$2)",[project,a]);
+  expect((await positions(colleague,[a])).boards).toEqual([]);
+  await expect(positions(owner,Array(129).fill(a))).rejects.toMatchObject({code:"22023"});
 });
