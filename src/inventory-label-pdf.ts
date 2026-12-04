@@ -716,26 +716,30 @@ function libraryTextLines(raw: string, font: PDFFont, size: number, width: numbe
   return lines;
 }
 
-// Preserve the fixed print size. A very long value gets a visible ellipsis
-// while the full, current book details remain available by its QR.
-function libraryText(page: PDFPage, font: PDFFont, raw: string | string[], x: number, y: number, width: number,
-  size: number, maxLines = 1, color = ink) {
-  const measure = (value: string) => font.widthOfTextAtSize(value, size);
-  const lines = typeof raw === "string" ? libraryTextLines(raw, font, size, width) : raw;
+// Preserve the fixed print size. Long values are marked with an ellipsis.
+function fitLibraryLines(lines: string[], font: PDFFont, size: number, width: number, maxLines: number) {
   const output = lines.slice(0, maxLines);
   if (lines.length > maxLines) {
-    const last = Array.from(output[maxLines - 1]);
-    while (last.length && measure(last.join("") + "…") > width) last.pop();
+    const last = Array.from(output[maxLines - 1].trimEnd());
+    while (last.length && font.widthOfTextAtSize(last.join("") + "…", size) > width) last.pop();
     output[maxLines - 1] = last.join("") + "…";
   }
-  textBox(page, font, output.join("\n"), x, y, width, size * maxLines * 1.1, size, size, color, 1.1);
+  return output;
+}
+
+function libraryText(page: PDFPage, font: PDFFont, raw: string, x: number, y: number, width: number,
+  size: number, maxLines = 1, color = ink) {
+  const lines = fitLibraryLines(libraryTextLines(raw, font, size, width), font, size, width, maxLines);
+  textBox(page, font, lines.join("\n"), x, y, width, size * maxLines * 1.1, size, size, color, 1.1);
 }
 
 const bookLabel = {
   stripWidth: 10, recommendationHeight: 15.6,
   qrLeft: 12.5, qrTop: 12, qrSize: 30,
   detailsLeft: 44.5, detailsRight: 1.5,
-  titleTop: 4, titleHeight: 21, dividerTop: 27, detailsTop: 29.4, detailsPitch: 5.5,
+  titleFrameLeft: 0.5, titleFrameTop: 3.2, titleFrameHeight: 23.2, titleRadius: 1.8,
+  titlePadLeft: 2.2, titlePadRight: 1.8, titleTop: 4.6, titleHeight: 20.3,
+  detailsTop: 29.4, detailsPitch: 5.5,
 } as const;
 
 function drawLibraryGlyphStack(page: PDFPage, font: PDFFont, text: string, centerX: number, top: number,
@@ -787,23 +791,76 @@ function drawLibraryClassification(page: PDFPage, font: PDFFont, label: LibraryL
   }
 }
 
+function drawJustifiedLibraryTitleLine(page: PDFPage, font: PDFFont, line: string, x: number, top: number,
+  width: number, size: number, color: ReturnType<typeof rgb>) {
+  const words = line.split(" ");
+  const surplus = width - renderedTextWidth(line, font, size);
+  const useWordGaps = words.length > 1 && surplus <= (words.length - 1) * size * 0.55;
+  // Split graphemes when a Korean line has no spaces or stretching words would leave large holes.
+  const parts = useWordGaps ? words : line.match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
+  const widths = parts.map(part => renderedTextWidth(part, font, size));
+  const gap = (width - widths.reduce((sum, value) => sum + value, 0)) / (parts.length - 1);
+  if (parts.length < 2 || gap < 0) {
+    textBox(page, font, line, x, top, width, size * 1.1, size, size, color, 1.1);
+    return;
+  }
+  let cursor = x;
+  for (const [index, part] of parts.entries()) {
+    let runX = cursor;
+    for (const run of pdfTextRuns(part)) {
+      page.drawText(run, { x: runX, y: top - size, size, font, color });
+      runX += font.widthOfTextAtSize(run, size);
+    }
+    cursor += widths[index] + gap;
+  }
+}
+
 function drawLibraryTitle(page: PDFPage, font: PDFFont, value: string, x: number, top: number, width: number) {
-  for (const [size, maxRows] of [[21, 1], [19, 2], [16.5, 3]] as const) {
-    let lines = libraryTextLines(value, font, size, width);
+  const frameX = x + mm(bookLabel.titleFrameLeft), frameTop = top - mm(bookLabel.titleFrameTop);
+  const frameWidth = width - mm(bookLabel.titleFrameLeft), frameHeight = mm(bookLabel.titleFrameHeight);
+  const corner = mm(bookLabel.titleRadius);
+  const outline = [
+    "M " + corner + " 0", "L " + (frameWidth - corner) + " 0",
+    "Q " + frameWidth + " 0 " + frameWidth + " " + corner,
+    "L " + frameWidth + " " + (frameHeight - corner),
+    "Q " + frameWidth + " " + frameHeight + " " + (frameWidth - corner) + " " + frameHeight,
+    "L " + corner + " " + frameHeight, "Q 0 " + frameHeight + " 0 " + (frameHeight - corner),
+    "L 0 " + corner, "Q 0 0 " + corner + " 0", "Z",
+  ].join(" ");
+  page.drawSvgPath(outline, { x: frameX, y: frameTop, borderWidth: 0.6, borderColor: rgb(0.54, 0.63, 0.59) });
+
+  const textX = frameX + mm(bookLabel.titlePadLeft);
+  const textWidth = frameWidth - mm(bookLabel.titlePadLeft + bookLabel.titlePadRight);
+  const color = rgb(0.07, 0.19, 0.15);
+  for (const [regularSize, compactSize, maxRows] of [[21, 21, 1], [19, 18.5, 2], [16.5, 15.75, 3]] as const) {
+    let size: number = regularSize;
+    let lines = libraryTextLines(value, font, size, textWidth);
     if (lines.length > maxRows && maxRows < 3) continue;
-    if (lines.length === 2) {
-      const words = lines[0].split(" ");
-      const lastWord = words.pop();
-      const first = words.join(" "), second = lastWord + " " + lines[1];
-      const measure = (text: string) => font.widthOfTextAtSize(text, size);
-      if (first && measure(second) <= width &&
-          Math.abs(measure(first) - measure(second)) < Math.abs(measure(lines[0]) - measure(lines[1]))) {
-        lines = [first, second];
+
+    const largestGap = (rows: string[], fontSize: number) => Math.max(0, ...rows.slice(0, Math.min(maxRows, rows.length) - 1).map(row => {
+      const spaces = row.split(" ").length - 1;
+      return (textWidth - renderedTextWidth(row, font, fontSize)) / Math.max(1, spaces) / fontSize;
+    }));
+    if (compactSize < size && largestGap(lines, size) > 0.55) {
+      const compact = libraryTextLines(value, font, compactSize, textWidth);
+      if (largestGap(compact, compactSize) < largestGap(lines, size)) {
+        size = compactSize;
+        lines = compact;
       }
     }
-    const renderedHeight = Math.min(maxRows, lines.length) * size * 1.1;
-    const inset = (mm(bookLabel.titleHeight) - renderedHeight) * 0.42;
-    libraryText(page, font, lines, x, top - mm(bookLabel.titleTop) - inset, width, size, maxRows, rgb(0.07, 0.19, 0.15));
+
+    const output = fitLibraryLines(lines, font, size, textWidth, maxRows);
+    const pitch = size * 1.1;
+    const inset = (mm(bookLabel.titleHeight) - output.length * pitch) * 0.42;
+    const textTop = top - mm(bookLabel.titleTop) - inset;
+    for (const [index, line] of output.entries()) {
+      const rowTop = textTop - index * pitch;
+      if (index < output.length - 1) {
+        drawJustifiedLibraryTitleLine(page, font, line, textX, rowTop, textWidth, size, color);
+      } else {
+        textBox(page, font, line, textX, rowTop, textWidth, pitch, size, size, color, 1.1);
+      }
+    }
     return;
   }
 }
@@ -822,9 +879,6 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
   page.drawImage(logo, { x: qrX, y: logoTop - logoHeight, width: logoWidth, height: logoHeight });
 
   drawLibraryTitle(page, font, label.title, bodyX, top, bodyWidth);
-  const ruleY = top - mm(bookLabel.dividerTop);
-  page.drawLine({ start: { x: bodyX, y: ruleY }, end: { x: bodyX + bodyWidth, y: ruleY },
-    color: rgb(0.45, 0.55, 0.51), thickness: 0.55 });
 
   const fieldsTop = top - mm(bookLabel.detailsTop);
   const fieldPitch = mm(bookLabel.detailsPitch), valueInset = mm(10.7), labelSize = 9.8, valueSize = 11.15;

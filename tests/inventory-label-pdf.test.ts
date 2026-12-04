@@ -134,7 +134,7 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
-  it("adapts headings while catalog rows and classification colors stay consistent", async () => {
+  it("rounds and justifies only the book title while keeping the catalog rows fixed", async () => {
     const classificationColors = { 기타2: { fill: [215, 228, 250], ink: [39, 58, 104] } } as const;
     const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes, classificationColors }));
     try {
@@ -203,11 +203,20 @@ describe("physical inventory label PDFs", () => {
         const rightText = joined(right);
         const [publisher, author, topic] = ["출판사", "지은이", "주제"]
           .map(value => right.find(run => run.str.trim().startsWith(value))!);
-        const title = right.filter(run => [16.5, 19, 21].some(size => Math.abs(run.transform[0] - size) < 0.01));
+        const title = right.filter(run => [15.75, 16.5, 18.5, 19, 21].some(size => Math.abs(run.transform[0] - size) < 0.01));
         for (const run of title) titleSizes.add(Math.round(run.transform[0] * 10) / 10);
         expect(title.length).toBeGreaterThan(0);
-        expect(new Set(title.map(run => run.transform[5])).size).toBeLessThanOrEqual(3);
-        expect(title.every(run => run.transform[5] > publisher.transform[5])).toBe(true);
+        const titleBaselines = [...new Set(title.map(run => run.transform[5]))].sort((a, b) => b - a);
+        expect(titleBaselines.length).toBeLessThanOrEqual(3);
+        expect(title.every(run => run.transform[4] >= mm(left + 47.2) - 0.1 && run.transform[5] > publisher.transform[5])).toBe(true);
+        for (const baseline of titleBaselines.slice(0, -1)) {
+          const runs = title.filter(run => run.transform[5] === baseline);
+          const rightEdge = Math.max(...runs.map(run => run.transform[4] + run.width));
+          expect(Math.abs(rightEdge - mm(left + 91.7))).toBeLessThan(1);
+        }
+        expect(sheet.hasInk(left + 45, top + 16)).toBe(true);
+        expect(sheet.hasInk(left + 67, top + 3.2)).toBe(true);
+        expect(sheet.hasInk(left + 45, top + 3.2)).toBe(false);
         for (const [index, run] of [publisher, author, topic].entries()) {
           expect(run.transform[5]).toBeCloseTo(mm(297 - top - 29.4 - 5.5 * index) - 11.15, 2);
         }
