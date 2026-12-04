@@ -158,7 +158,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.mode == 'full'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 55
     env:
       CI: "true"
       VITE_DATA_MODE: demo
