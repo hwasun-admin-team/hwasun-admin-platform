@@ -125,3 +125,7 @@
   .sw-composer .sw-composer-custom { margin: 0; }
   .sw-composer-step-line > :is(button, .sw-composer-requirement) { margin-inline-start: 0; }
 }
+
+.sw-composer-order { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
+.sw-composer-alternatives > summary { cursor: pointer; }
+.sw-composer-alternatives[open] > :not(summary) { margin-top: .6rem; }

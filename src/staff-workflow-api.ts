@@ -32,7 +32,7 @@ const errors: Record<string, string> = {
   staff_workflow_source_unavailable: "사용할 수 없는 완료 사례입니다. 사례를 다시 선택해 주세요.",
   staff_workflow_basis_unavailable: "현재 기본 절차를 확인한 뒤 업무를 다시 열어 주세요.",
   staff_workflow_baseline_required: "현재 절차의 필수 단계가 빠졌습니다. 진행 순서를 다시 확인해 주세요.",
-  staff_workflow_procedure_unavailable: "업무분장표 절차가 변경되었거나 더 이상 사용할 수 없습니다. 최신 절차를 선택해 주세요.",
+  staff_workflow_procedure_unavailable: "저장된 기본 절차가 변경되었거나 사용할 수 없습니다. 최신 절차를 다시 불러와 주세요.",
   staff_workflow_procedure_conflict: "다른 창에서 절차를 저장했습니다. 최신 절차를 불러온 뒤 다시 편집해 주세요.",
   staff_workflow_dot_has_evidence: "제출 자료가 있는 점 업무입니다. 자료와 실행 기록을 보존하려면 이름을 수정해 주세요.",
   staff_workflow_timeline_protected: "필수 단계, 마지막 단계 또는 진행 기록이나 자료가 연결된 단계는 제거할 수 없습니다.",
@@ -63,6 +63,7 @@ function summary(input: unknown): WorkflowCaseSummary {
     basisVersion: string(v.basisVersion), sourceCaseId: nullableUuid(v.sourceCaseId), status,
     revision: integer(v.revision, 1, Number.MAX_SAFE_INTEGER),
     ...(v.templateId == null ? {} : { templateId: uuid(v.templateId) }),
+    ...(v.mapProcedureId == null ? {} : { mapProcedureId: uuid(v.mapProcedureId) }),
     ...(v.archiveClass === undefined ? {} : { archiveClass: v.archiveClass === null ? null : member(v.archiveClass, workflowArchiveClassLabels) }),
     ...(v.expenditure === undefined ? {} : { expenditure: v.expenditure === null ? null : bool(v.expenditure) }),
     ...(v.purchaseLinked === undefined ? {} : { purchaseLinked: bool(v.purchaseLinked) }),
@@ -151,6 +152,8 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     check();
     const { data, error } = response;
     if (error) {
+      if (error.message === "staff_duty_reference_selection_changed")
+        throw new SharedDutyError("invalid", "선택한 참고 자료를 열람할 수 없습니다. 자료를 다시 선택해 주세요.", "referenceFiles");
       if (Object.hasOwn(dutyAssignmentErrors, error.message)) throw new SharedDutyError("invalid", dutyAssignmentErrors[error.message]);
       if (error.code === "42501" || error.code === "28000" || error.code === "PGRST301") {
         throw new SharedDutyError("access", "현재 권한으로 이 업무 보관함을 이용할 수 없습니다.");

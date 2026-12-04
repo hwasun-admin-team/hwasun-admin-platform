@@ -4,6 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsDate, opsUUID } from "./operations-model";
 import type { DutyWorkType } from "./staff-duty-progress-types";
 
+import type { WorkflowFileReference } from "./staff-workflow-map-files";
+
 export type SharedDutyScope = { userId: string; projectId: string };
 export type SharedDutyView = "mine" | "institution";
 export type SharedDutyVisibility = "private" | "team";
@@ -87,7 +89,7 @@ export type SharedDutyList = {
 
 export type SharedDutyCommand =
   | { op: "create"; title: string; assigneeId: string; coAssigneeIds?: string[]; dueOn: string | null;
-      visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; boardSource?: SharedDutyBoardSource }
+      visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; boardSource?: SharedDutyBoardSource; referenceFiles?: WorkflowFileReference[] }
   | { op: "complete"; id: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
   | ({ op: "editDetails"; id: string; childIndex: number | null; expectedRevision: number } & Partial<DutyDetailsChanges>)
@@ -100,7 +102,7 @@ export type SharedDutyCommand =
   | { op: "setCalendar"; id: string; calendar: SharedDutyCalendarSettings; expectedRevision: number };
 
 export class SharedDutyError extends Error {
-  constructor(readonly code: "access" | "invalid" | "unavailable", message: string, readonly reason?: "revision") { super(message); }
+  constructor(readonly code: "access" | "invalid" | "unavailable", message: string, readonly reason?: "revision" | "referenceFiles") { super(message); }
 }
 
 function malformed(): never {
@@ -261,6 +263,8 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
     const { data, error } = await client.rpc(rpc, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
     requireActiveScope();
     if (error) {
+      if (error.message === "staff_duty_reference_selection_changed")
+        throw new SharedDutyError("invalid", "선택한 참고 자료를 열람할 수 없습니다. 자료를 다시 선택해 주세요.", "referenceFiles");
       if (Object.hasOwn(dutyAssignmentErrors, error.message)) throw new SharedDutyError("invalid", dutyAssignmentErrors[error.message]);
       if (error.message === "staff_duty_assignee_unavailable") {
         throw new SharedDutyError("invalid", "현재 기관에서 업무를 받을 수 있는 직원을 다시 선택해 주세요.");

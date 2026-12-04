@@ -237,7 +237,7 @@ test("zooms around the wheel pointer, fits the hierarchy chart, selects cards by
   }
 });
 
-test("double-click renames each editable work kind and mobile opens its inspector and uses the same edit field", async ({
+test("double-click renames each editable work kind and the mobile inspector edits a band title in place", async ({
   page,
   browser,
 }) => {
@@ -298,9 +298,8 @@ test("double-click renames each editable work kind and mobile opens its inspecto
     const mobile = await device.newPage(),
       mobileMap = await connect(mobile, "staff", service);
     await mobileMap.getByRole("tab", { name: "조직도" }).tap();
-    // The chart opens the first group at reading size. Navigate to the band
-    // we edited through the same group picker a mobile worker uses.
-    await mobileMap.getByRole("combobox", { name: "업무 묶음", exact: true }).selectOption(extra);
+    await mobileMap.getByRole("navigation", {name:"띠업무 바로가기"})
+      .getByRole("button", {name:renames[0][1] + " 위치로 이동", exact:true}).tap();
     const frame = mobileMap.locator('[data-mode="chart"] .work-map-scroll');
     await frame.evaluate((element) =>
       element.scrollIntoView({ block: "center" }),
@@ -310,25 +309,15 @@ test("double-click renames each editable work kind and mobile opens its inspecto
     await band.tap();
     const inspector = focusPanel(mobileMap);
     await expect(inspector).toBeVisible();
-    await expect(
-      inspector.getByRole("heading", { name: renames[0][1] }),
-    ).toBeVisible();
+    const mobileInput = inspector.getByLabel("업무 이름", {exact:true});
+    await expect(mobileInput).toHaveValue(renames[0][1]);
     expect(
       await mobile.evaluate(
         () => document.documentElement.scrollWidth - innerWidth,
       ),
     ).toBeLessThanOrEqual(1);
-    await inspector
-      .getByRole("button", { name: "이름 변경", exact: true })
-      .tap();
-    const mobileInput = mobileMap.getByRole("textbox", {
-      name: "새 업무 이름",
-    });
     await mobileInput.fill("월말 증빙 모음");
-    await mobileMap
-      .getByRole("form", { name: "카드 이름 수정" })
-      .getByRole("button", { name: "저장" })
-      .tap();
+    await inspector.getByRole("button", { name: "변경 저장" }).tap();
     await expect(band).toHaveAttribute("data-title", "월말 증빙 모음");
   } finally {
     await device.close();
