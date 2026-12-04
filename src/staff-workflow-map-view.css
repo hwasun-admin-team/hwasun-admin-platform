@@ -156,3 +156,81 @@
 .work-map-board-name input { min-width: 0; width: 100%; }
 .work-map-message { margin: 0; color: var(--map-ink); }
 .work-map-legend span[data-line="related"]::before { border-color: #866296; border-top-style: dashed; }
+
+.work-map .work-map-modes {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  background: #eaf1ef;
+  border: 1px solid var(--map-border);
+  border-radius: 9px;
+}
+.work-map .work-map-modes button {
+  background: transparent;
+  color: #385b59;
+  border: 1px solid transparent;
+  min-height: 36px;
+  padding: 4px 12px;
+}
+.work-map .work-map-modes button[aria-selected="true"] {
+  color: #123e3c;
+  background: white;
+  border-color: #a4c2b6;
+  box-shadow: 0 1px 3px #17383215;
+}
+.work-map .work-map-modes #map-tab-sky[aria-selected="true"] {
+  color: #f4f4ff;
+  background: #282e51;
+  border-color: #434e78;
+}
+.work-map-collections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 230px),1fr));
+  align-items: start;
+  gap: 8px;
+}
+.work-map-dock {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  align-items: start;
+  min-width: 0;
+}
+.work-map-dock[data-open] {
+  grid-template-columns: minmax(0,1fr) minmax(275px,min(34%,380px));
+  gap: 10px;
+}
+.work-map-dock .work-map-inspector {
+  box-sizing: border-box;
+  align-content: start;
+  overflow: auto;
+  max-height: min(72dvh,760px);
+  overscroll-behavior: contain;
+  border-inline-start: 3px solid #477c71;
+  box-shadow: -3px 5px 14px #123d4010;
+  animation: work-map-inspect-enter .16s ease-out;
+}
+.work-map-dock .work-map-inspector-heading {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--map-border);
+  padding-bottom: 8px;
+}
+.work-map-dock .work-map-inspector-heading > button { flex: none; }
+.work-map-dock .work-map-inspector input, .work-map-dock .work-map-inspector select { max-width: 100%; min-width: 0; }
+.work-map-dock .work-map-inspector fieldset { min-width: 0; }
+.work-map-dock .work-map-facts { display: grid; }
+.work-map-dock .work-map-facts dt { min-width: 4.5em; }
+@keyframes work-map-inspect-enter { from { opacity:.25; transform:translateX(10px) } to { opacity:1; transform:translateX(0) } }
+@media (prefers-reduced-motion: reduce) { .work-map-dock .work-map-inspector { animation:none; } }
+@container staff-workflow (max-width: 650px) {
+  .work-map-dock[data-open] {
+    display: grid;
+    grid-template-columns: 100% 100%;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+    gap: 0;
+  }
+  .work-map-dock > * { scroll-snap-align: start; }
+  .work-map-dock .work-map-inspector { border-inline-start-width: 3px; }
+}

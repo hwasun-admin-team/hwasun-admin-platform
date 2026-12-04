@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { db } from "../staff-workflow-db-fixture";
 import { call, connect, createCase, focusPanel, names, node, seedMap, seedOriginal, step } from "./staff-workflow-map-fixture";
@@ -84,9 +84,26 @@ test("a worker can rearrange crowded stages by mouse or touch, reload the layout
       const goal = node(map, data.expense);
       const source = stageNode(map, data.expense, step);
       const sibling = stageNode(map, data.expense, "run");
+      const arrange = map.getByRole("button", {name:"상위업무 기준 정렬",exact:true});
+      await expect(arrange).toBeEnabled();
       const original = await coordinates(source);
+      const writes = screen.waitForResponse(response => response.url().endsWith("/portal_staff_workflow_whiteboard_save_v2"));
+      const layoutReads: string[] = [];
+      const watchRead = (request: Request) => {
+        if (/\/portal_staff_workflow_(?:map_positions_v1|whiteboard_v1|map_v2)$/.test(request.url())) layoutReads.push(request.url());
+      };
+      screen.on("request", watchRead);
       await dragOntoSibling(screen, source, sibling, touch);
+      const save = await writes;
+      const patch = save.request().postDataJSON().p_patch.positions;
+      expect(patch).toHaveLength(1);
+      expect(patch[0].nodeId).toBe("duty:" + data.expense + "/stage:" + step);
+      expect(await save.json()).not.toHaveProperty("positions");
       await expect.poll(() => coordinates(source)).not.toEqual(original);
+      await expect(map.getByText("카드 위치를 저장했습니다.", {exact:true})).toBeVisible();
+      await expect(arrange).toBeEnabled();
+      screen.off("request", watchRead);
+      expect(layoutReads).toEqual([]);
       const moved = await coordinates(source);
       await expect.poll(() => collidingPairs(source)).toBe(0);
       await screen.reload();

@@ -1,15 +1,35 @@
 import type { WorkflowMapEdge, WorkflowMapNode } from "./staff-workflow-map";
 
+import {
+  curveEnters,
+  starCurve,
+  cubicPath,
+  roundedRoute,
+  type Cubic,
+  type Obstacle,
+  type BoardPoint,
+} from "./staff-workflow-map-curves";
+export type { BoardPoint } from "./staff-workflow-map-curves";
+
 export const mapNodeWidth = 162;
 export const mapNodeHeight = 82;
-export type BoardPoint = { x: number; y: number };
-export type MapPosition = { node: WorkflowMapNode; left: number; top: number; row: number; column: number };
-export type MapLine = { edge: WorkflowMapEdge; path: string; parent: WorkflowMapNode; child: WorkflowMapNode };
+export type MapPosition = {
+  node: WorkflowMapNode;
+  left: number;
+  top: number;
+  row: number;
+  column: number;
+};
+export type MapLine = {
+  edge: WorkflowMapEdge;
+  path: string;
+  parent: WorkflowMapNode;
+  child: WorkflowMapNode;
+};
 
 const clearance = 6;
-type Obstacle = { left: number; right: number; top: number; bottom: number };
 const same = (a: BoardPoint, b: BoardPoint) => a.x === b.x && a.y === b.y;
-type ClearSegment = (a: BoardPoint, b: BoardPoint) => boolean;
+type ClearSegment = (a: BoardPoint, b: BoardPoint, except?: Obstacle) => boolean;
 function makeSegmentCheck(obstacles: readonly Obstacle[]): ClearSegment {
   const rows = new Map<number, Obstacle[]>(),
     columns = new Map<number, Obstacle[]>();
@@ -24,7 +44,7 @@ function makeSegmentCheck(obstacles: readonly Obstacle[]): ClearSegment {
     index(rows, rect.top, rect.bottom, mapNodeHeight, rect);
     index(columns, rect.left, rect.right, mapNodeWidth, rect);
   }
-  return (a, b) => {
+  return (a, b, except) => {
     const horizontal = a.y === b.y;
     const candidates = horizontal
       ? rows.get(Math.floor(a.y / mapNodeHeight))
@@ -33,7 +53,9 @@ function makeSegmentCheck(obstacles: readonly Obstacle[]): ClearSegment {
       maxX = Math.max(a.x, b.x),
       minY = Math.min(a.y, b.y),
       maxY = Math.max(a.y, b.y);
-    return !candidates?.some((rect) => minX < rect.right && maxX > rect.left && minY < rect.bottom && maxY > rect.top);
+    return !candidates?.some(
+      (rect) => rect !== except && minX < rect.right && maxX > rect.left && minY < rect.bottom && maxY > rect.top,
+    );
   };
 }
 
@@ -77,10 +99,7 @@ function viaLanes(a: BoardPoint, b: BoardPoint, xs: number[], ys: number[], clea
     candidates.push([a, { x: aX, y: a.y }, { x: aX, y: bY }, { x: b.x, y: bY }, b]);
   const length = (path: BoardPoint[]) =>
     path.reduce((n, p, i) => (i ? n + Math.abs(p.x - path[i - 1].x) + Math.abs(p.y - path[i - 1].y) : n), 0);
-  const shortest = candidates.sort((left, right) => length(left) - length(right))[0];
-  return shortest && length(shortest) <= 2 * (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)) + mapNodeWidth
-    ? shortest
-    : undefined;
+  return candidates.sort((left, right) => length(left) - length(right))[0];
 }
 function compact(points: BoardPoint[]) {
   const path: BoardPoint[] = [];
@@ -134,124 +153,326 @@ function detour(start: BoardPoint, end: BoardPoint, obstacles: readonly Obstacle
   return compact(path.reverse());
 }
 
+type MapMode = "board" | "sky";
+type Side = "left" | "right" | "top" | "bottom";
+const normal = {
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+  top: { x: 0, y: -1 },
+  bottom: { x: 0, y: 1 },
+} as const;
+function nodeBox(p: MapPosition, mode: MapMode): Obstacle {
+  if (mode === "sky")
+    return {
+      left: p.left + mapNodeWidth / 2 - 8,
+      right: p.left + mapNodeWidth / 2 + 8,
+      top: p.top + 14,
+      bottom: p.top + 30,
+    };
+  return {
+    left: p.left,
+    top: p.top,
+    right: p.left + mapNodeWidth,
+    bottom: p.top + mapNodeHeight,
+  };
+}
+function facingSides(from: Obstacle, to: Obstacle): [Side, Side][] {
+  const dx = to.left - from.left,
+    dy = to.top - from.top;
+  const h: [Side, Side] = dx < 0 ? ["left", "right"] : ["right", "left"];
+  const v: [Side, Side] = dy < 0 ? ["top", "bottom"] : ["bottom", "top"];
+  const gapX = Math.max(to.left - from.right, from.left - to.right);
+  const gapY = Math.max(to.top - from.bottom, from.top - to.bottom);
+  const [first, second] = gapY > 0 && (gapX <= 0 || Math.abs(dy) * 1.5 >= Math.abs(dx)) ? [v, h] : [h, v];
+  return [
+    first,
+    [first[0], second[1]],
+    [second[0], first[1]],
+    second,
+    [second[0], second[0]],
+    [second[1], second[1]],
+    [first[0], first[0]],
+    [first[1], first[1]],
+  ];
+}
+// Intersect both ports' visible rays, then subtract only the boxes in between.
+// An unrelated card elsewhere on a row cannot rule out a two-turn route here.
+function oneLane(a: BoardPoint, b: BoardPoint, from: Side, to: Side, limits: Obstacle, ordered: readonly Obstacle[]) {
+  const horizontal = normal[from].x !== 0;
+  const lo = horizontal ? "left" : "top",
+    hi = horizontal ? "right" : "bottom";
+  const crossLo = horizontal ? "top" : "left",
+    crossHi = horizontal ? "bottom" : "right";
+  const along = horizontal ? "x" : "y",
+    cross = horizontal ? "y" : "x";
+  const u = a[along],
+    v = b[along],
+    first = a[cross],
+    last = b[cross],
+    wanted = (u + v) / 2;
+  let low = limits[lo],
+    high = limits[hi];
+  function restrict(origin: number, across: number, sign: number, box: Obstacle) {
+    if (sign > 0) low = Math.max(low, origin);
+    else high = Math.min(high, origin);
+    if (across <= box[crossLo] || across >= box[crossHi]) return;
+    if (sign > 0 && box[hi] > origin) high = Math.min(high, box[lo]);
+    if (sign < 0 && box[lo] < origin) low = Math.max(low, box[hi]);
+  }
+  for (const box of ordered) {
+    restrict(u, first, normal[from][along], box);
+    restrict(v, last, normal[to][along], box);
+    if (low > high) return;
+  }
+  let cursor = low,
+    best: number | undefined;
+  const min = Math.min(first, last),
+    max = Math.max(first, last);
+  const consider = (end: number) => {
+    const value = Math.max(cursor, Math.min(wanted, end));
+    if (best === undefined || Math.abs(value - wanted) < Math.abs(best - wanted)) best = value;
+  };
+  for (const box of ordered) {
+    if (box[lo] > high) break;
+    if (box[crossLo] >= max || box[crossHi] <= min || box[hi] < cursor) continue;
+    if (box[lo] >= cursor) consider(box[lo]);
+    cursor = Math.max(cursor, box[hi]);
+    if (cursor > high) break;
+  }
+  if (cursor <= high) consider(high);
+  return best;
+}
+function port(box: Obstacle, side: Side, slot: number): BoardPoint {
+  const w = box.right - box.left,
+    h = box.bottom - box.top;
+  const offset = (size: number) => Math.max(-size / 2 + 8, Math.min(size / 2 - 8, slot));
+  if (side === "top" || side === "bottom") return { x: box.left + w / 2 + offset(w), y: box[side] };
+  return { x: box[side], y: box.top + h / 2 + offset(h) };
+}
+const towards = (a: BoardPoint, side: Side, length: number): BoardPoint => ({
+  x: a.x + normal[side].x * length,
+  y: a.y + normal[side].y * length,
+});
+function directCurve(a: BoardPoint, b: BoardPoint, from: Side, to: Side, mode: MapMode, limits?: Obstacle): Cubic {
+  const opposite = normal[from].x === -normal[to].x && normal[from].y === -normal[to].y;
+  const skirtLabel = mode === "sky" && from === to && normal[from].x !== 0;
+  const length = Math.max(skirtLabel ? 145 : 8, Math.min(150, Math.hypot(b.x - a.x, b.y - a.y) * 0.44));
+  const control = (p: BoardPoint, q: BoardPoint, side: Side) => {
+    const projected = (q.x - p.x) * normal[side].x + (q.y - p.y) * normal[side].y;
+    // The handles of an S-curve should not fold past one another across a narrow gap.
+    const handle = opposite && projected > 0 ? Math.min(length, projected * 0.5) : length;
+    const c = towards(p, side, handle);
+    if (limits) {
+      c.x = Math.max(limits.left, Math.min(limits.right, c.x));
+      c.y = Math.max(limits.top, Math.min(limits.bottom, c.y));
+    }
+    return c;
+  };
+  return [a, control(a, b, from), control(b, a, to), b];
+}
+type RoutedLine = MapLine & {
+  via: BoardPoint[];
+  fromSlot: number;
+  toSlot: number;
+  starBend?: number;
+  direction: Side;
+  from: Side;
+  to: Side;
+};
+function portSide(point: BoardPoint, box: Obstacle): Side {
+  if (point.x === box.left) return "left";
+  if (point.x === box.right) return "right";
+  return point.y === box.top ? "top" : "bottom";
+}
+export function dragBoardPath(line: RoutedLine, parent: MapPosition, child: MapPosition, mode: MapMode = "board") {
+  const a = nodeBox(parent, mode),
+    b = nodeBox(child, mode);
+  if (mode === "sky" && line.starBend !== undefined) return cubicPath(starCurve(a, b, line.starBend));
+  const preferred = facingSides(a, b)[0];
+  const [from, to] = line.direction === preferred[0] ? [line.from, line.to] : preferred;
+  return cubicPath(directCurve(port(a, from, line.fromSlot), port(b, to, line.toSlot), from, to, mode));
+}
 export function routeBoard(
   points: readonly MapPosition[],
   edges: readonly WorkflowMapEdge[],
-): (MapLine & { via: BoardPoint[] })[] {
-  const byId = new Map(points.map((point) => [point.node.id, point]));
-  const obstacles = points.map((p) => ({
-    left: p.left - clearance,
-    top: p.top - clearance,
-    right: p.left + mapNodeWidth + clearance,
-    bottom: p.top + mapNodeHeight + clearance,
+  mode: MapMode = "board",
+): RoutedLine[] {
+  if (!points.length || !edges.length) return [];
+  const byId = new Map(points.map((point) => [point.node.id, nodeBox(point, mode)]));
+  const nodes = new Map(points.map((point) => [point.node.id, point.node]));
+  const boxes = [...byId.values()];
+  const captions = new Map<string, Obstacle>();
+  if (mode === "sky")
+    for (const p of points) {
+      const box = {
+        left: p.left + 4,
+        right: p.left + mapNodeWidth - 4,
+        top: p.top + 33,
+        bottom: p.top + mapNodeHeight,
+      };
+      boxes.push(box);
+      captions.set(p.node.id, box);
+    }
+  const obstacles = boxes.map((b) => ({
+    left: b.left - clearance,
+    right: b.right + clearance,
+    top: b.top - clearance,
+    bottom: b.bottom + clearance,
   }));
-  const clear = makeSegmentCheck(obstacles);
-  const xLanes = openLanes(obstacles.map((o) => [o.left, o.right])),
-    yLanes = openLanes(obstacles.map((o) => [o.top, o.bottom]));
-  const outgoing = new Map<string, WorkflowMapEdge[]>(),
-    incoming = new Map<string, WorkflowMapEdge[]>();
-  for (const edge of edges) {
-    const from = outgoing.get(edge.parentId),
-      to = incoming.get(edge.childId);
-    if (from) from.push(edge);
-    else outgoing.set(edge.parentId, [edge]);
-    if (to) to.push(edge);
-    else incoming.set(edge.childId, [edge]);
-  }
-  for (const list of outgoing.values())
-    list.sort((a, b) => {
-      const left = byId.get(a.childId),
-        right = byId.get(b.childId);
-      return left && right ? left.left - right.left || left.top - right.top : 0;
-    });
-  for (const list of incoming.values())
-    list.sort((a, b) => {
-      const left = byId.get(a.parentId),
-        right = byId.get(b.parentId);
-      return left && right ? left.left - right.left || left.top - right.top : 0;
-    });
-  // Keep parallel runs in separate lanes when there is clearance between two ranks.
-  const tracks = new Map<string, [number, number][]>();
-  function track(a: BoardPoint, b: BoardPoint) {
-    const horizontal = a.y === b.y;
-    return {
-      key: (horizontal ? "h" : "v") + Math.round(horizontal ? a.y : a.x),
-      low: Math.min(horizontal ? a.x : a.y, horizontal ? b.x : b.y),
-      high: Math.max(horizontal ? a.x : a.y, horizontal ? b.x : b.y),
-    };
-  }
-  const port = (list: WorkflowMapEdge[], edge: WorkflowMapEdge, size: number) => {
-    const spread = Math.min(size - 20, 14 * (list.length - 1));
-    return size / 2 + (list.length > 1 ? list.indexOf(edge) / (list.length - 1) - 0.5 : 0) * spread;
+  const padded = new Map(boxes.map((box, i) => [box, obstacles[i]]));
+  const limits = {
+    left: Math.min(0, ...points.map((p) => p.left - 14)),
+    right: Math.max(...points.map((p) => p.left + mapNodeWidth + 14)),
+    top: Math.min(0, ...points.map((p) => p.top - 14)),
+    bottom: Math.max(...points.map((p) => p.top + mapNodeHeight + 14)),
   };
+  const byX = [...obstacles].sort((a, b) => a.left - b.left);
+  const byY = [...obstacles].sort((a, b) => a.top - b.top);
+  const clear = makeSegmentCheck(obstacles),
+    xLanes = openLanes(obstacles.map((o) => [o.left, o.right])),
+    yLanes = openLanes(obstacles.map((o) => [o.top, o.bottom]));
+  function slots(direction: "parentId" | "childId") {
+    const adjacent = new Map<string, WorkflowMapEdge[]>(),
+      result = new Map<string, number>();
+    const other = direction === "parentId" ? "childId" : "parentId";
+    for (const edge of edges) {
+      if (!byId.has(edge.parentId) || !byId.has(edge.childId)) continue;
+      const list = adjacent.get(edge[direction]);
+      if (list) list.push(edge);
+      else adjacent.set(edge[direction], [edge]);
+    }
+    for (const list of adjacent.values()) {
+      list.sort(
+        (a, b) =>
+          byId.get(a[other])!.left - byId.get(b[other])!.left || byId.get(a[other])!.top - byId.get(b[other])!.top,
+      );
+      list.forEach((value, i) =>
+        result.set(
+          value.id,
+          (i - (list.length - 1) / 2) * Math.min(14, (mapNodeWidth - 16) / Math.max(1, list.length - 1)),
+        ),
+      );
+    }
+    return result;
+  }
+  const out = slots("parentId"),
+    incoming = slots("childId");
   return edges.flatMap((edge) => {
-    const parent = byId.get(edge.parentId),
-      child = byId.get(edge.childId);
+    const parent = nodes.get(edge.parentId),
+      child = nodes.get(edge.childId);
     if (!parent || !child) return [];
-    const down =
-      child.top >= parent.top + mapNodeHeight + 2 * clearance ||
-      parent.top >= child.top + mapNodeHeight + 2 * clearance;
-    const sign = down ? Math.sign(child.top - parent.top) : Math.sign(child.left - parent.left) || 1;
-    const a = down
-      ? {
-          x: parent.left + port(outgoing.get(edge.parentId)!, edge, mapNodeWidth),
-          y: parent.top + (sign > 0 ? mapNodeHeight : 0),
-        }
-      : {
-          x: parent.left + (sign > 0 ? mapNodeWidth : 0),
-          y: parent.top + port(outgoing.get(edge.parentId)!, edge, mapNodeHeight),
-        };
-    const b = down
-      ? {
-          x: child.left + port(incoming.get(edge.childId)!, edge, mapNodeWidth),
-          y: child.top + (sign > 0 ? 0 : mapNodeHeight),
-        }
-      : {
-          x: child.left + (sign > 0 ? 0 : mapNodeWidth),
-          y: child.top + port(incoming.get(edge.childId)!, edge, mapNodeHeight),
-        };
-    const start = { x: a.x + (down ? 0 : sign * clearance), y: a.y + (down ? sign * clearance : 0) };
-    const end = { x: b.x - (down ? 0 : sign * clearance), y: b.y - (down ? sign * clearance : 0) };
-    const candidates: BoardPoint[][] = [];
-    for (const fraction of [0.5, 0.24, 0.76, 0.1, 0.9]) {
-      const x = start.x + fraction * (end.x - start.x),
-        y = start.y + fraction * (end.y - start.y);
-      const vertical = [start, { x: start.x, y }, { x: end.x, y }, end];
-      const horizontal = [start, { x, y: start.y }, { x, y: end.y }, end];
-      candidates.push(down ? vertical : horizontal, down ? horizontal : vertical);
+    const source = byId.get(parent.id)!,
+      target = byId.get(child.id)!;
+    const fromSlot = out.get(edge.id)!,
+      toSlot = incoming.get(edge.id)!;
+    const sides = facingSides(source, target);
+    const base = { edge, parent, child, fromSlot, toSlot, direction: sides[0][0] };
+    const sourceCaption = captions.get(parent.id),
+      targetCaption = captions.get(child.id);
+    function obstructed(curve: Cubic, radial: boolean) {
+      const [start, c1, c2, end] = curve;
+      const left = Math.min(start.x, c1.x, c2.x, end.x),
+        right = Math.max(start.x, c1.x, c2.x, end.x);
+      const top = Math.min(start.y, c1.y, c2.y, end.y),
+        bottom = Math.max(start.y, c1.y, c2.y, end.y);
+      return boxes.some((box, i) => {
+        if (radial && (box === source || box === target || box === sourceCaption || box === targetCaption)) return false;
+        const test = box === source || box === target ? box : obstacles[i];
+        return (
+          left < test.right && right > test.left && top < test.bottom && bottom > test.top && curveEnters(curve, test)
+        );
+      });
     }
-    candidates.push([start, { x: start.x, y: end.y }, end], [start, { x: end.x, y: start.y }, end]);
-    let middle: BoardPoint[] | undefined,
+    if (mode === "sky") {
+      // The star's own caption overlays its rays, while unrelated stars and
+      // their names remain clear. Prefer a near-straight celestial chord.
+      const fan = target.left < source.left ? -1 : 1;
+      for (const shape of [0.05, -0.07, 0.18, -0.18, 0.36, -0.36]) {
+        const starBend = fan * shape,
+          curve = starCurve(source, target, starBend, limits);
+        if (!obstructed(curve, true))
+          return [
+            {
+              ...base,
+              from: sides[0][0],
+              to: sides[0][1],
+              starBend,
+              via: [curve[0], curve[3]],
+              path: cubicPath(curve),
+            },
+          ];
+      }
+    }
+    const ports = sides.map(([from, to]) => {
+      const a = port(source, from, fromSlot),
+        b = port(target, to, toSlot);
+      return {
+        from,
+        to,
+        a,
+        b,
+        start: towards(a, from, clearance),
+        end: towards(b, to, clearance),
+      };
+    });
+    for (const { a, b, from, to } of ports) {
+      const curve = directCurve(a, b, from, to, mode, limits);
+      const blocked = obstructed(curve, false);
+      if (!blocked) return [{ ...base, from, to, via: [a, b], path: cubicPath(curve) }];
+    }
+    const accessible = ports.filter(
+      ({ a, start, end, b }) => clear(a, start, padded.get(source)) && clear(b, end, padded.get(target)),
+    );
+    const { a, b, start, end } = accessible[0] ?? ports[0];
+    let via: BoardPoint[] | undefined,
       best = Infinity;
-    for (const candidate of candidates) {
-      if (!candidate.every((p, i) => !i || clear(candidate[i - 1], p))) continue;
-      let overlap = 0;
-      for (let i = 1; i < candidate.length; i++) {
-        const { key, low, high } = track(candidate[i - 1], candidate[i]);
-        for (const [from, to] of tracks.get(key) ?? [])
-          overlap += Math.max(0, Math.min(high, to) - Math.max(low, from));
+    const tryPath = (points: BoardPoint[]) => {
+      const path = compact(points);
+      const cost =
+        path.reduce((sum, p, i) => (i ? sum + Math.abs(p.x - path[i - 1].x) + Math.abs(p.y - path[i - 1].y) : sum), 0) +
+        path.length * 12;
+      if (cost < best) {
+        best = cost;
+        via = path;
       }
-      if (overlap < best) {
-        middle = candidate;
-        best = overlap;
+    };
+    // Match the first and last segment to their ports. A mixed pair has one
+    // elbow, and a parallel pair needs only a single intervening lane.
+    for (const { a, b, start, end, from, to } of accessible) {
+      const candidate = (p: BoardPoint, q: BoardPoint) => {
+        if (
+          (p.x - start.x) * normal[from].x + (p.y - start.y) * normal[from].y < 0 ||
+          (q.x - end.x) * normal[to].x + (q.y - end.y) * normal[to].y < 0
+        )
+          return;
+        if (clear(start, p) && clear(q, end) && clear(p, q)) tryPath([a, start, p, q, end, b]);
+      };
+      const horizontal = normal[from].x !== 0;
+      if (horizontal !== (normal[to].x !== 0)) {
+        const elbow = horizontal ? { x: end.x, y: start.y } : { x: start.x, y: end.y };
+        candidate(elbow, elbow);
+      } else {
+        const lane = oneLane(start, end, from, to, limits, horizontal ? byX : byY);
+        if (lane === undefined) continue;
+        if (horizontal) candidate({ x: lane, y: start.y }, { x: lane, y: end.y });
+        else candidate({ x: start.x, y: lane }, { x: end.x, y: lane });
       }
-      if (best === 0) break;
     }
-    middle ??= viaLanes(start, end, xLanes, yLanes, clear) ?? detour(start, end, obstacles, clear);
-    const via = compact([a, ...middle, b]);
-    for (let i = 1; i < via.length; i++) {
-      const { key, low, high } = track(via[i - 1], via[i]);
-      const runs = tracks.get(key);
-      if (runs) runs.push([low, high]);
-      else tracks.set(key, [[low, high]]);
-    }
+    const reasonable = 1.6 * (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)) + mapNodeWidth;
+    if (!via || best > reasonable)
+      for (const { a, b, start, end } of accessible) {
+        const middle = viaLanes(start, end, xLanes, yLanes, clear);
+        if (middle) tryPath([a, ...middle, b]);
+        if (best <= reasonable) break;
+      }
+    via ??= compact([a, ...detour(start, end, obstacles, clear), b]);
     return [
       {
-        edge,
-        parent: parent.node,
-        child: child.node,
+        ...base,
+        from: portSide(via[0], source),
+        to: portSide(via[via.length - 1], target),
         via,
-        path: via.map((p, i) => (i ? "L" : "M") + p.x + " " + p.y).join(" "),
+        path: roundedRoute(via, boxes, clearance),
       },
     ];
   });

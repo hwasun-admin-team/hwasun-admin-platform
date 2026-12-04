@@ -72,3 +72,23 @@ it("accepts related-band material references only with exact case-level scope an
   for (const altered of [{ ...row, originalFileId: undefined }, { ...row, canShareOriginal: true }, { ...row, stepKey: "foo" }])
     expect(() => parseStaffWorkflowFile(altered, row.caseId)).toThrow();
 });
+
+it("fetches map metadata, requests only visible saved roots and sends just one changed card on a drag", async () => {
+  const head = {rootDutyId:source, title:"검수", revision:4, canEdit:true};
+  const p = {nodeId:dot, x:16, y:89};
+  const call = vi.fn().mockResolvedValueOnce({cases:[],links:[],whiteboards:[head]})
+    .mockResolvedValueOnce({boards:[{rootDutyId:source,revision:4,positions:[p]}]})
+    .mockResolvedValueOnce({...head,revision:5,replayed:false});
+  const api = createStaffWorkflowMapApi(scope, call);
+  expect((await api.overview()).whiteboards).toEqual([{...head,positions:[]}]);
+  expect(await api.loadPositions([])).toEqual([]);
+  expect((await api.loadPositions([source,source]))[0].positions).toEqual([p]);
+  const patch = {positions:[{...p,x:77}]};
+  expect(await api.saveWhiteboardPatch(source,4,patch)).toMatchObject({revision:5,positions:[],replayed:false});
+  expect(call.mock.calls.map(([name])=>name)).toEqual(["portal_staff_workflow_map_v2","portal_staff_workflow_map_positions_v1",
+    "portal_staff_workflow_whiteboard_save_v2"]);
+  expect(call.mock.calls[1][1]).toEqual({p_root_ids:[source]});
+  expect(call.mock.calls[2][1].p_patch).toEqual(patch);
+  call.mockResolvedValueOnce({boards:[{rootDutyId:caseB.id,revision:4,positions:[]}]});
+  await expect(api.loadPositions([source])).rejects.toThrow();
+});

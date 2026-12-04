@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   autoBoard,
+  dragBoardPath,
   boardBounds,
   boardImpact,
   moveBoard,
@@ -28,7 +29,13 @@ const edge = (parentId: string, childId: string, kind: WorkflowMapEdge["kind"] =
   kind,
 });
 function group(nodes: WorkflowMapNode[], edges: WorkflowMapEdge[]): WorkMapGroup {
-  return { id: "board", hasExpense: nodes.some((n) => n.kind === "expense"), recorded: true, nodes, edges };
+  return {
+    id: "board",
+    hasExpense: nodes.some((n) => n.kind === "expense"),
+    recorded: true,
+    nodes,
+    edges,
+  };
 }
 function point(id: string, left: number, top: number): MapPosition {
   return { node: node(id), left, top, row: 0, column: 0 };
@@ -40,13 +47,52 @@ function disjoint(points: MapPosition[]) {
       .every((b) => Math.abs(a.left - b.left) >= mapNodeWidth || Math.abs(a.top - b.top) >= mapNodeHeight),
   );
 }
-function crosses(a: BoardPoint, b: BoardPoint, box: MapPosition) {
+// Sample the actual SVG commands, including the curves between their waypoints.
+function tracePath(path: string): BoardPoint[] {
+  const tokens = path.match(/[MLQC]|-?\d+(?:\.\d+)?/g)!;
+  const sampled: BoardPoint[] = [];
+  let index = 0;
+  const readPoint = () => ({
+    x: Number(tokens[index++]),
+    y: Number(tokens[index++]),
+  });
+  while (index < tokens.length) {
+    const command = tokens[index++];
+    const controls = [readPoint()];
+    if (command === "Q" || command === "C") controls.push(readPoint());
+    if (command === "C") controls.push(readPoint());
+    const last = sampled.at(-1);
+    if (!last) {
+      sampled.push(controls[0]);
+      continue;
+    }
+    controls.unshift(last);
+    const length = controls.reduce(
+      (sum, p, i) => (i ? sum + Math.hypot(p.x - controls[i - 1].x, p.y - controls[i - 1].y) : sum),
+      0,
+    );
+    const steps = Math.max(1, Math.ceil(length / 2));
+    for (let step = 1; step <= steps; step++) {
+      const t = step / steps;
+      let row = controls;
+      while (row.length > 1)
+        row = row.slice(1).map((b, i) => ({
+          x: row[i].x + (b.x - row[i].x) * t,
+          y: row[i].y + (b.y - row[i].y) * t,
+        }));
+      sampled.push(row[0]);
+    }
+  }
+  return sampled;
+}
+function within(p: BoardPoint, left: number, top: number, width: number, height: number) {
+  const tolerance = 0.02;
   return (
-    Math.min(a.x, b.x) < box.left + mapNodeWidth &&
-    Math.max(a.x, b.x) > box.left &&
-    Math.min(a.y, b.y) < box.top + mapNodeHeight &&
-    Math.max(a.y, b.y) > box.top
+    p.x > left + tolerance && p.x < left + width - tolerance && p.y > top + tolerance && p.y < top + height - tolerance
   );
+}
+function entersCard(path: string, boxes: MapPosition[]) {
+  return tracePath(path).some((p) => boxes.some((box) => within(p, box.left, box.top, mapNodeWidth, mapNodeHeight)));
 }
 
 it("packs disconnected cards into the board; an explicitly chosen parent is above its descendants", () => {
@@ -84,7 +130,10 @@ it("snaps a group to vacant space without moving fixed nodes or changing the int
     [moved.b.x, moved.b.y],
     [400, 150],
   ]);
-  const old = placeBoard(p, { a: { x: -900, y: -300 }, b: { x: -900, y: -300 } });
+  const old = placeBoard(p, {
+    a: { x: -900, y: -300 },
+    b: { x: -900, y: -300 },
+  });
   expect(disjoint(old)).toBe(true);
   expect(boardBounds(old)).toMatchObject({ x: -916 });
 });
@@ -93,13 +142,8 @@ it("routes skipped ranks, upward links and sideways peer lines around occupied c
   const p = [point("a", 0, 0), point("b", 0, 135), point("c", 210, 135), point("d", 0, 300), point("e", 420, 135)];
   const routes = routeBoard(p, [edge("a", "d"), edge("b", "e", "related"), edge("e", "a"), edge("d", "a")]);
   for (const r of routes) {
-    expect(r.via.length).toBeGreaterThanOrEqual(2);
-    for (let i = 1; i < r.via.length; i++) {
-      const a = r.via[i - 1],
-        b = r.via[i];
-      expect(a.x === b.x || a.y === b.y).toBe(true);
-      expect(p.filter((pos) => crosses(a, b, pos))).toEqual([]);
-    }
+    expect(r.path).toMatch(/[QC]/);
+    expect(entersCard(r.path, p)).toBe(false);
   }
 });
 
@@ -118,7 +162,11 @@ it("traces ancestors and descendants once without highlighting a sibling through
   });
   expect(result.edges.has("goal>b")).toBe(false);
   expect(result.peers).toBe(1);
-  expect(boardImpact(g, "alone")).toMatchObject({ upstream: 0, downstream: 0, peers: 0 });
+  expect(boardImpact(g, "alone")).toMatchObject({
+    upstream: 0,
+    downstream: 0,
+    peers: 0,
+  });
 });
 
 it("keeps long cross-board connections clear on a densely populated free-positioned board", () => {
@@ -128,7 +176,39 @@ it("keeps long cross-board connections clear on a densely populated free-positio
   const edges = points.map((p, i) => edge(p.node.id, points[(i * 17 + 13) % points.length].node.id, "related"));
   const routes = routeBoard(points, edges);
   expect(routes).toHaveLength(edges.length);
-  expect(
-    routes.every((route) => route.via.slice(1).every((next, i) => !points.some((p) => crosses(route.via[i], next, p)))),
-  ).toBe(true);
+  expect(routes.filter((route) => entersCard(route.path, points)).map((route) => route.edge.id)).toEqual([]);
+});
+
+it("draws a single direct cubic between clear neighbours and uses facing ports in drag previews", () => {
+  const a = point("a", 0, 0),
+    b = point("b", 340, 130);
+  const [line] = routeBoard([a, b], [edge("a", "b")]);
+  expect(line.path).toMatch(/^M[^CLQ]+ C[^CLQ]+$/);
+  expect(line.via[0].x).toBe(a.left + mapNodeWidth);
+  const moved = { ...b, left: 30, top: 240 };
+  const moving = dragBoardPath(line, a, moved);
+  const settled = routeBoard([a, moved], [edge("a", "b")])[0];
+  expect(moving).toBe(settled.path);
+  expect(tracePath(moving).at(-1)).toEqual(settled.via.at(-1));
+});
+
+it("draws radial chords from the star rims and skirts unrelated captions", () => {
+  const p = [point("a", 0, 0), point("b", 0, 160), point("c", 0, 320), point("d", 210, 220)];
+  const routes = routeBoard(p, [edge("a", "b"), edge("a", "c"), edge("c", "a"), edge("c", "d")], "sky");
+  expect(routes.find((r) => r.edge.parentId === "a" && r.edge.childId === "b")?.starBend).toBeDefined();
+  for (const line of routes) {
+    const sampled = tracePath(line.path);
+    expect(
+      sampled.some((q) =>
+        p.some(
+          (box) =>
+            box.node.id !== line.parent.id &&
+            box.node.id !== line.child.id &&
+            within(q, box.left + 4, box.top + 33, mapNodeWidth - 8, mapNodeHeight - 33),
+        ),
+      ),
+    ).toBe(false);
+    const owner = p.find((pos) => pos.node.id === line.parent.id)!;
+    expect(Math.hypot(sampled[0].x - owner.left - mapNodeWidth / 2, sampled[0].y - owner.top - 22)).toBeCloseTo(8, 1);
+  }
 });

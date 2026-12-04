@@ -1,6 +1,6 @@
 import type { WorkMapGroup } from "./staff-workflow-map-layout";
 import type { WorkflowMapNode } from "./staff-workflow-map";
-import type { WorkflowWhiteboardState } from "./staff-workflow-whiteboard";
+import type { WorkflowWhiteboardPosition, WorkflowWhiteboardState } from "./staff-workflow-whiteboard";
 
 export type BoardCoordinates = Record<string, { x: number; y: number }>;
 export type MapBoardGroup = { group: WorkMapGroup; anchor: WorkflowMapNode; names: WorkflowWhiteboardState[] };
@@ -22,15 +22,14 @@ export function mapBoardGroups(groups: readonly WorkMapGroup[], boards: readonly
   });
 }
 
-export function mapBoardPositions(groups: readonly MapBoardGroup[], boards: readonly WorkflowWhiteboardState[]) {
+export function mapBoardPositions(groups: readonly MapBoardGroup[], points: (root: string) => Iterable<WorkflowWhiteboardPosition> | undefined) {
   const result: BoardCoordinates = {};
-  const byDuty = new Map(boards.map(board => [board.rootDutyId, board]));
   for (const {group, anchor} of groups) {
     const permitted = new Set(group.nodes.map(node => node.id));
     const anchors = [...new Set(group.nodes.map(node => node.dutyId))].sort().filter(id => id !== anchor.dutyId);
     // After two constellations join, keep both layouts until the combined board is arranged.
     for (const id of [...anchors, anchor.dutyId]) {
-      for (const {nodeId, x, y} of byDuty.get(id)?.positions ?? []) {
+      for (const {nodeId, x, y} of points(id) ?? []) {
         if (permitted.has(nodeId)) result[nodeId] = {x,y};
       }
     }

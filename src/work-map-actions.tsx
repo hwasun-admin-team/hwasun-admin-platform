@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { presetSelectionLimit, registrationSelection, type WorkMapRegistrationItem } from "./staff-workflow-presets-api";
 import { seoulToday } from "./directory-presentation";
 import { opsDate } from "./operations-model";
 import { SharedDutyError, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
@@ -181,15 +182,17 @@ export function WorkMapNodeActions(props: NodeProps) {
 export const workMapDragType = "application/x-work-map-nodes";
 
 type RegisterProps = ActionProps & {
-  selectedNodes: readonly WorkflowMapNode[];
-  nodes: readonly WorkflowMapNode[];
+  selectedNodes: readonly WorkMapRegistrationItem[];
+  nodes: readonly WorkMapRegistrationItem[];
+  onRemove?: (id: string) => void;
+  initiallyOpen?: boolean;
   tasks: readonly SharedDuty[];
   today: string;
   onSelectDropped: (ids: string[]) => void;
   dropRequest?: number;
 };
 
-export function WorkMapCalendarRegister({ selectedNodes, nodes, tasks, today, onSelectDropped, dropRequest = 0, ...props }: RegisterProps) {
+export function WorkMapCalendarRegister({ selectedNodes, nodes, tasks, today, onSelectDropped, onRemove, initiallyOpen, dropRequest = 0, ...props }: RegisterProps) {
   const action = useMapWrite(props);
   const panel = useRef<HTMLDetailsElement>(null);
   const heading = useRef<HTMLElement>(null);
@@ -197,14 +200,22 @@ export function WorkMapCalendarRegister({ selectedNodes, nodes, tasks, today, on
   const [period, setPeriod] = useState<WorkflowMapRegisterPeriod>("today");
   const [anchor, setAnchor] = useState(today);
   const [dragOver, setDragOver] = useState(false);
-  const [lastSaved, setLastSaved] = useState("");
+  const [registered,setRegistered] = useState<ReadonlyMap<string,ReadonlySet<string>>>(() => new Map());
   const bounds = mapRegistrationBounds(period, anchor);
-  const ids = [...new Set(selectedNodes.map(node => node.id))].sort();
-  const selectionKey = JSON.stringify([ids, period, anchor]);
-  const tooMany = ids.length > 100;
-  const sameSave = selectionKey === lastSaved;
-  const valid = !action.disabled && ids.length > 0 && !tooMany && !sameSave && !!bounds && opsDate(bounds.from) && opsDate(bounds.to);
-  const missingRevision = selectedNodes.some(node => node.childIndex != null && !tasks.some(task => task.id === node.dutyId && task.revision));
+  const periodKey = JSON.stringify([period,bounds?.from,bounds?.to]);
+  const submitted = registered.get(periodKey);
+  function alreadyRegistered(id: string) {
+    for (let end = id.length; end > 0; end = id.lastIndexOf("/", end - 1)) {
+      if (submitted?.has(id.slice(0,end))) return true;
+    }
+    return false;
+  }
+  const remaining = selectedNodes.filter(node => !alreadyRegistered(node.id));
+  const { nodeIds, expectedDuties, stale: missingRevision } = registrationSelection(remaining,tasks);
+  const ids = [...nodeIds].sort();
+  const tooMany = ids.length > presetSelectionLimit;
+  const sameSave = !!selectedNodes.length && !ids.length;
+  const valid = !action.disabled && ids.length > 0 && !tooMany && !!bounds && opsDate(bounds.from) && opsDate(bounds.to);
 
   function openDrop() {
     setPeriod("today"); setAnchor(today);
@@ -235,16 +246,14 @@ export function WorkMapCalendarRegister({ selectedNodes, nodes, tasks, today, on
   function register(event: FormEvent) {
     event.preventDefault();
     if (!valid || missingRevision) return;
-    const revisions: Record<string, number> = {};
-    for (const node of selectedNodes) {
-      if (node.childIndex == null) continue;
-      const task = tasks.find(item => item.id === node.dutyId);
-      if (task?.revision) revisions[node.dutyId] = task.revision;
-    }
     void action.run(async () => {
       try {
-        const result = await props.api.map.register(ids, period, anchor, revisions);
-        setLastSaved(selectionKey);
+        const result = await props.api.map.register(ids, period, anchor, expectedDuties);
+        setRegistered(previous => {
+          const next = new Map(previous);
+          next.set(periodKey,new Set([...(previous.get(periodKey) ?? []), ...ids]));
+          return next;
+        });
         action.setMessage(result.startOn + (result.startOn === result.dueOn ? "" : " ~ " + result.dueOn) + "에 업무 " +
           result.created.length + "건을 등록했습니다." + (result.covered.length ? " 함께 선택한 하위 항목 " + result.covered.length + "건은 상위 업무에 포함됐습니다." : ""));
         props.onChanged();
@@ -255,16 +264,17 @@ export function WorkMapCalendarRegister({ selectedNodes, nodes, tasks, today, on
     });
   }
 
-  return <details ref={panel} className="work-map-calendar-register" data-map-register-drop="" data-drag-over={dragOver || undefined}
+  return <details ref={panel} open={initiallyOpen || undefined} className="work-map-calendar-register" data-map-register-drop="" data-drag-over={dragOver || undefined}
     onDragOver={event => { if (!action.disabled && event.dataTransfer.types.includes(workMapDragType)) {
       event.preventDefault(); event.dataTransfer.dropEffect = "copy"; setDragOver(true);
     } }}
     onDragLeave={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragOver(false); }}
     onDrop={drop}>
-    <summary ref={heading}>선택 업무 캘린더 등록{ids.length > 0 && " · " + ids.length + "개"}</summary>
+    <summary ref={heading}>선택 업무 캘린더 등록{selectedNodes.length > 0 && " · " + selectedNodes.length + "개"}</summary>
     <form onSubmit={register} aria-label="캘린더 등록 기간">
       {selectedNodes.length ? <ul className="work-map-registration-selection" aria-label="등록할 항목">{selectedNodes.map(node =>
-        <li key={node.id}>{node.title}</li>)}</ul> : <p>지도에서 항목을 선택하거나 이곳에 끌어 놓으세요.</p>}
+        <li key={node.id}>{node.title}{alreadyRegistered(node.id) && <span className="work-map-registered-mark">등록됨</span>}{onRemove && <button type="button" className="work-map-remove-item"
+          aria-label={node.title + " 선택 해제"} disabled={action.disabled} onClick={() => onRemove(node.id)}>×</button>}</li>)}</ul> : <p>지도에서 항목을 선택하거나 이곳에 끌어 놓으세요.</p>}
       <fieldset disabled={action.disabled}>
         <legend>등록 기간</legend>
         <div className="work-map-action-buttons">{(Object.keys(workflowMapRegisterPeriods) as WorkflowMapRegisterPeriod[]).map(key =>
@@ -277,7 +287,7 @@ export function WorkMapCalendarRegister({ selectedNodes, nodes, tasks, today, on
       <p className="work-map-plan-help">선택한 계획을 내 캘린더의 새 업무로 등록합니다. 상위 항목과 함께 선택한 하위 항목은 그 계획에 포함됩니다.</p>
       {tooMany && <p role="alert">한 번에 100개까지 선택할 수 있습니다.</p>}
       {missingRevision && <p role="alert">선택한 하위업무가 변경되었습니다. 최신 캘린더에서 다시 선택해 주세요.</p>}
-      <button type="submit" disabled={!valid || missingRevision}>{sameSave ? "등록 완료" : "캘린더에 등록"}</button>
+      <button type="submit" disabled={!valid || missingRevision}>{sameSave ? "등록 완료" : submitted?.size ? "추가 업무 등록" : "캘린더에 등록"}</button>
       {action.error && <p role="alert" className="work-map-error">{action.error}</p>}
       {action.message && <p role="status">{action.message}</p>}
     </form>

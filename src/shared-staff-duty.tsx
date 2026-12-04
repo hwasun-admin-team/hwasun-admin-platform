@@ -31,6 +31,7 @@ import { dutyPersonalCategoryStorageKey, useDutyPersonalCategories } from "./sha
 import { SharedDutyCategoryReview } from "./shared-duty-category-review";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { StaffWorkflowMap } from "./staff-workflow-map-view";
+import { CalendarPresetRegistration } from "./work-map-presets";
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
 import { createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import { StaffWorkflowDotLink, StaffWorkflowInbox } from "./staff-workflow-flow-panel";
@@ -828,6 +829,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     else url.searchParams.delete("dutyCase");
     if (panel === "map" && id) url.searchParams.set("dutyMapFocus", id);
     else url.searchParams.delete("dutyMapFocus");
+    url.searchParams.delete("dutyMapNode");
+    url.searchParams.delete("dutyMapNodeRevision");
+    if (panel !== "map") url.searchParams.delete("dutyMapView");
     window.history.replaceState(window.history.state, "", url);
   }
   function updateCaseAddress(id: string | null, archive: boolean) {
@@ -1302,7 +1306,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       <p role="alert" className="shared-duty-error">{writeError || readError}</p>}
     {attempt && !saving && !formOpen && !drawerTask &&
       <button type="button" onClick={() => void send(attempt, attempt)}>같은 요청 다시 보내기</button>}
-    {registration && <CalendarDrawerShell title={registrationTitle} onClose={dismissForm} blocked={blocked}>{registration}</CalendarDrawerShell>}
+    {registration && <CalendarDrawerShell title={registrationTitle} onClose={dismissForm} blocked={blocked}>
+      <CalendarPresetRegistration key={scope.projectId + "/" + scope.userId} api={workflowApi} tasks={displayTasks}
+        today={draft.dueOn || today} locked={blocked} onPendingChange={archivePending} onChanged={refresh}>
+        {registration}
+      </CalendarPresetRegistration>
+    </CalendarDrawerShell>}
     {defaultEditor && <CalendarBoardDefaultsForm template={defaultEditor.template} domains={boardDomains}
       onClose={closeDefaultEditor} onSave={saveRailDefault} />}
     {categoryEditor && <CalendarDrawerShell title="나의 업무 설정" onClose={closeCategoryEditor}>
@@ -1397,7 +1406,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           canEditDetails={canEditDetails} onEditDetails={(id, childIndex, opener) => openCalendarTask(id, childIndex, opener, "edit")}
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
       </div>}
-      {display === "map" && snapshot && <StaffWorkflowMap key={scope.projectId + "/" + scope.userId} scope={scope} api={workflowApi} fileApi={workflowFileApi}
+      {display === "map" && snapshot && <StaffWorkflowMap key={scope.projectId + "/" + scope.userId} scope={scope} api={workflowApi} dutyApi={api} fileApi={workflowFileApi}
         tasks={calendarTasks} availableTasks={displayTasks} cases={workflowCases} actorId={userId} canManage={manager}
         includeAll={institution && !assigneeFilter} includeMyCases={!institution && !teamOnly}
         focusDutyId={mapFocus} onFocusDuty={focusMapDuty} onOpenCase={openWorkflow} onOpenDuty={openMappedDuty}
