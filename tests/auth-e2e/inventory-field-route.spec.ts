@@ -16,6 +16,7 @@ import type {
   InventoryItemLabel,
 } from "../../src/inventory-field-types";
 import { downloadedBytes } from "../document-support/files";
+import { readInventorySheetCodes } from "./inventory-sheet-codes";
 import { openEvidenceFileManager } from "../document-support/open-inventory-evidence";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { blockInventoryFixtureRealtime } from "../inventory-fixture-projection";
@@ -605,8 +606,12 @@ async function fieldScan(page: Page, code: string) {
   await page.locator("#si-field-code-confirm").click();
 }
 async function quickScan(page: Page, code: string) {
-  const input = page.locator("#si-quick-code");
-  if (!(await input.isVisible())) await page.locator("#si-quick-code-toggle").click();
+  let input = page.locator("#si-quick-code");
+  if (!(await input.isVisible())) {
+    await page.locator("#si-quick-add").click();
+    await expect(page.locator("[data-quick-name]").last()).toBeFocused();
+    input = page.locator("[data-quick-manual-code]").last();
+  }
   await input.fill(code);
   await input.press("Enter");
 }
@@ -649,8 +654,15 @@ test.describe("field controls", () => {
 
     await quickScan(page, barcode);
     await expect(submit).toBeEnabled();
-    await page.locator("#si-quick-code-toggle").click();
-    await expect(page.locator("#si-quick-code")).toBeHidden();
+    await expect(page.locator("#si-quick-code-toggle")).toHaveCount(0);
+    const pending = page.getByLabel("다음 QR·바코드", { exact: true });
+    await pending.fill(unknownCode);
+    await submit.click();
+    await expect(page.locator("#si-notice")).toContainText("입력 중인 다음 코드");
+    await expect(pending).toHaveValue(unknownCode);
+    await expect(page.locator("[data-quick-code]")).toHaveCount(1);
+    expect(api.attempts).toEqual([]);
+    await pending.clear();
     await print.focus();
     await page.keyboard.press("Space");
     await expect(print).toBeChecked();
@@ -682,6 +694,54 @@ for (const [viewport, mobile] of [
       isMobile: mobile,
       hasTouch: mobile,
     });
+    test(`stock QR lookup shows registration without an inspection or a write (${viewport})`, async ({ page }) => {
+      const api = await fieldService(page);
+      const state = api.data.get(projects.first)!;
+      if (mobile) state.permissions = { read: true, write: false, recipients: false };
+      state.itemNumbers = [{ itemId, serial: 41, productCode: "26110041" }, { itemId: secondItemId, serial: 42, productCode: "26110042" }];
+      state.reorderIntents = [];
+      state.labels.push({ ...state.labels[0], id: randomUUID(), value: "RETIRED-01", active: false });
+      const before = clone(state);
+      await openInventory(page);
+      await page.locator("#si-tab-stock").click();
+      const search = page.locator("#si-stock-search");
+      await search.fill("SYNTHETIC_FIRST_OTHER");
+      await page.locator("#si-stock-lookup-open").click();
+      const dialog = page.getByRole("dialog", { name: "QR·바코드 등록 확인", exact: true });
+      const input = dialog.locator("#si-stock-lookup-code");
+      const result = dialog.locator("#si-stock-lookup-result");
+      await input.fill(canonical());
+      await input.press("Enter");
+      await expect(result).toHaveAttribute("data-lookup-state", "registered");
+      for (const text of ["SYNTHETIC_FIRST_STOCK", "26110041", "A4", "합성 선반 1칸", "사무용품", canonical()]) {
+        await expect(result).toContainText(text);
+      }
+      await expect(result).toContainText(/5\s*개/);
+      await page.screenshot({ path: `/tmp/inventory-field-lookup-${viewport}.png`, fullPage: true });
+      for (const [code, status] of [[unknownCode, "unregistered"], ["RETIRED-01", "inactive"], [canonical(projects.second), "error"]]) {
+        await dialog.locator("#si-stock-lookup-clear").click();
+        await input.fill(code);
+        await dialog.locator("#si-stock-lookup-submit").click();
+        await expect(result).toHaveAttribute("data-lookup-state", status);
+        await expect(result).not.toContainText("SYNTHETIC_FIRST_STOCK");
+      }
+      await dialog.locator("#si-stock-lookup-clear").click();
+      await showCameraBarcode(page, barcode);
+      await dialog.locator("#si-stock-lookup-camera").click();
+      await expect(result).toHaveAttribute("data-lookup-state", "registered");
+      await expect(result).toContainText(barcode);
+      await dialog.getByRole("button", { name: "QR·바코드 등록 확인 닫기" }).click();
+      await expect(dialog).toBeHidden();
+      await expect.poll(() => page.evaluate(() => (window as unknown as {
+        inventoryFieldCameraProbe: { active: number };
+      }).inventoryFieldCameraProbe.active)).toBe(0);
+      await expect(search).toHaveValue("SYNTHETIC_FIRST_OTHER");
+      expect(api.lookups).toEqual([canonical(), unknownCode, barcode]);
+      expect(api.attempts).toEqual([]);
+      expect(state).toEqual(before);
+      api.noUnexpected();
+    });
+
     test(`physical inspection accepts item QR and barcode, records only server check date and rejects unrelated scans (${viewport})`, async ({
       page,
     }) => {
@@ -803,6 +863,7 @@ for (const [viewport, mobile] of [
       const print = page.locator("#si-quick-product-option");
       const rows = page.locator("[data-quick-code]");
       await expect(add).toHaveAccessibleName(/^(?:\+\s*)?입력해서 추가$/);
+      await expect(page.locator("#si-quick-code-toggle")).toHaveCount(0);
       await expect(page.locator("#si-quick-code")).toBeHidden();
       await expect(print).not.toBeChecked();
       await add.click();
@@ -829,6 +890,10 @@ for (const [viewport, mobile] of [
         expect(code!.slice("MANUAL-".length)).toMatch(uuid);
       }
       expect(api.lookups).toEqual([]);
+      const manualCode = first.getByLabel("1행 코드 입력", { exact: true });
+      await expect(manualCode).toHaveValue("");
+      await manualCode.fill(unknownCode);
+      await expect(second.getByLabel("2행 코드 입력", { exact: true })).toHaveValue("");
       for (const row of [first, second]) {
         await expect(row.locator(".si-quick-details-toggle")).toHaveAttribute("aria-expanded", "false");
         await expect(row.getByLabel("규격(미기재 가능)", { exact: true })).toBeHidden();
@@ -869,7 +934,8 @@ for (const [viewport, mobile] of [
       await print.check();
       const download = page.waitForEvent("download");
       await save.click();
-      const pdf = await PDFDocument.load(await downloadedBytes(await download));
+      const bytes = await downloadedBytes(await download);
+      const pdf = await PDFDocument.load(bytes);
       expect(pdf.getPageCount()).toBe(2);
       const frame = page.locator('iframe[title="입고 라벨 인쇄"]');
       if (mobile) await expect(frame).toHaveCount(0);
@@ -881,12 +947,72 @@ for (const [viewport, mobile] of [
       const command = api.attempts[0].command;
       if (command.type !== "quickReceive") throw new Error("Expected one quick receipt");
       expect(command.lines).toMatchObject([
-        { code: codes[0], item: { name: "합성 노란색 공책", spec: "A5" }, quantity: 2 },
-        { code: codes[1], item: { name: "합성 연필" }, quantity: 1 },
+        { kind: "qr", code: unknownCode, item: { name: "합성 노란색 공책", spec: "A5" }, quantity: 2 },
+        { kind: "qr", code: codes[1], item: { name: "합성 연필" }, quantity: 1 },
       ]);
+      const expected = [unknownCode, codes[1]!].sort();
+      const rack = [...expected, ...expected].sort();
+      expect(await readInventorySheetCodes(bytes)).toEqual([rack, expected]);
+      await page.locator("#si-tab-items").click();
+      for (const title of ["합성 노란색 공책", "합성 연필"]) {
+        await page.getByRole("checkbox", { name: title + " 라벨 선택", exact: true }).check();
+      }
+      await page.getByRole("button", { name: /출력 대상 확인/ }).click();
+      const reprint = page.waitForEvent("download");
+      await page.locator("#oi-print").click();
+      expect(await readInventorySheetCodes(await downloadedBytes(await reprint))).toEqual([rack]);
+      await page.getByRole("dialog").getByRole("button", { name: /닫기$/ }).click();
+      await page.locator("#si-tab-stock").click();
+      await page.locator("#si-stock-lookup-open").click();
+      const lookup = page.locator("#si-stock-lookup-code");
+      const result = page.locator("#si-stock-lookup-result");
+      for (const line of command.lines) {
+        await lookup.fill(line.code);
+        await lookup.press("Enter");
+        await expect(result).toHaveAttribute("data-lookup-state", "registered");
+        await expect(result).toContainText(line.item!.name);
+        await expect(result).toContainText(line.code);
+      }
+      await page.getByRole("button", { name: "QR·바코드 등록 확인 닫기" }).click();
+      expect(api.attempts).toHaveLength(1);
+      expect(api.data.get(projects.first)!.inspections).toEqual([]);
       await openQuick(page);
       await expect(rows).toHaveCount(0);
       await expect(print).not.toBeChecked();
+      api.noUnexpected();
+    });
+
+    test(`named manual rows reject duplicate codes and codes belonging to existing items (${viewport})`, async ({ page }) => {
+      const api = await fieldService(page);
+      await openInventory(page);
+      await openQuick(page);
+      const rows = page.locator("[data-quick-code]");
+      for (const title of ["합성 수기 첫째", "합성 수기 둘째"]) {
+        await page.locator("#si-quick-add").click();
+        await expect(rows.last().locator("[data-quick-name]")).toBeFocused();
+        await rows.last().locator("[data-quick-name]").fill(title);
+        await rows.last().locator("[data-quick-manual-code]").fill(unknownCode);
+      }
+      const save = page.locator("#si-quick-save");
+      const firstCode = rows.first().locator("[data-quick-manual-code]");
+      const lastCode = rows.last().locator("[data-quick-manual-code]");
+      await save.click();
+      await expect(firstCode).toHaveAccessibleDescription(/같은 코드가 여러 행에 있습니다/);
+      await expect(firstCode).toBeFocused();
+      expect(api.attempts).toHaveLength(0);
+      await lastCode.fill("a".repeat(41));
+      await expect(firstCode).toHaveAttribute("aria-invalid", "false");
+      await save.click();
+      await expect(lastCode).toHaveAccessibleDescription(/40자 이내/);
+      await expect(lastCode).toBeFocused();
+      await lastCode.fill(barcode);
+      await save.click();
+      await expect(lastCode).toHaveAccessibleDescription(/이미 등록된 코드/);
+      await expect(lastCode).toHaveAttribute("aria-invalid", "true");
+      await expect(rows).toHaveCount(2);
+      await expect(rows.last().locator("[data-quick-name]")).toHaveValue("합성 수기 둘째");
+      expect(api.attempts).toEqual([]);
+      expect(stock(api.data.get(projects.first)!)).toBe(5);
       api.noUnexpected();
     });
 
@@ -1005,6 +1131,7 @@ for (const [viewport, mobile] of [
       expect(lines).toHaveLength(3);
       expect(lines.find(line => line.code === otherUnknownCode)).not.toHaveProperty("expiresOn");
       expect(lines.find((line) => line.code === unknownCode)).toMatchObject({
+        kind: "qr",
         item: { name: "SYNTHETIC_REVIEWED_QUICK_ITEM" },
         category: "주방용품",
         expiresOn: "2026-12-20",
@@ -1012,6 +1139,7 @@ for (const [viewport, mobile] of [
         unitPrice: null,
       });
       expect(lines.find((line) => line.code === barcode)).toMatchObject({
+        kind: "barcode",
         itemId,
         expectedItemRevision: 1,
         item: null,
@@ -1023,11 +1151,8 @@ for (const [viewport, mobile] of [
       await page
         .getByRole("button", { name: "같은 요청 결과 다시 확인", exact: true })
         .click();
-      expect(
-        (
-          await PDFDocument.load(await downloadedBytes(await download))
-        ).getPageCount(),
-      ).toBe(1);
+      const printed = [unknownCode, otherUnknownCode, canonical()];
+      expect(await readInventorySheetCodes(await downloadedBytes(await download))).toEqual([[...printed, ...printed].sort()]);
       await expect(page.locator('iframe[title="입고 라벨 인쇄"]')).toHaveCount(0);
       await expect.poll(() => api.attempts.length).toBe(2);
       expect(api.attempts[1]).toEqual(first);
@@ -1076,6 +1201,8 @@ for (const [viewport, mobile] of [
       await voice.check();
       expect(await speechStats(page)).toMatchObject({ starts: 0, tones: 0 });
       const release = api.holdLookup(barcode);
+      const pending = page.getByLabel("다음 QR·바코드", { exact: true });
+      await pending.fill("PENDING-100");
       await page.locator("#si-field-camera-start").click();
       await name(unknownCode).focus();
       try {
@@ -1087,6 +1214,7 @@ for (const [viewport, mobile] of [
         await name(unknownCode).fill("직접 입력한 종이");
       } finally { release(); }
       await expect(name(barcode)).toBeEditable();
+      await expect(pending).toHaveValue("PENDING-100");
       await expect.poll(() => speechStats(page)).toMatchObject({ starts: 1, tones: 0, languages: ["ko-KR"] });
       await speechEvent(page, 0, "start");
       await expect.poll(async () => (await speechStats(page)).tones).toBeGreaterThan(0);
@@ -1102,6 +1230,8 @@ for (const [viewport, mobile] of [
       await expect(name(otherUnknownCode)).toHaveValue("직접 입력한 연필");
       await expect(name(unknownCode)).toHaveValue("직접 입력한 종이");
       await page.locator("#si-field-camera-stop").click();
+      await expect(pending).toHaveValue("PENDING-100");
+      await pending.clear();
       await quickScan(page, barcode);
       await expect(page.locator("[data-quick-code]")).toHaveCount(3);
       // An item QR can add a row without activating barcode dictation.

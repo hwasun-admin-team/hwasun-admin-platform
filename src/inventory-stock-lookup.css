@@ -1,0 +1,64 @@
+.smart-inventory .si-stock-heading .si-stock-group-actions {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.smart-inventory .si-stock-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+}
+.smart-inventory .si-stock-lookup video {
+  width: 100%;
+  max-height: min(34dvh, 16rem);
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: .6rem;
+  background: #122e32;
+}
+.smart-inventory .si-stock-lookup form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .4rem .5rem;
+  align-items: stretch;
+}
+.smart-inventory .si-stock-lookup label {
+  grid-column: 1 / -1;
+  font-weight: 700;
+}
+.smart-inventory .si-stock-lookup :is(input, button) {
+  min-height: 44px;
+  min-width: 0;
+}
+.smart-inventory .si-stock-lookup input {
+  width: 100%;
+  font-size: 1rem;
+}
+.smart-inventory .si-stock-lookup p { margin: 0; }
+.smart-inventory #si-stock-lookup-result {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.smart-inventory #si-stock-lookup-result:empty { display: none; }
+.smart-inventory #si-stock-lookup-result[data-lookup-state] {
+  padding: .9rem;
+  background: #fff7e9;
+  border-radius: .55rem;
+  border: 1px solid #e0cca9;
+}
+.smart-inventory #si-stock-lookup-result[data-lookup-state="registered"] {
+  background: var(--si-pale);
+  border-color: var(--si-line);
+}
+.smart-inventory #si-stock-lookup-result strong { color: #814810; }
+.smart-inventory #si-stock-lookup-result[data-lookup-state="registered"] strong { color: var(--si-green); }
+.smart-inventory #si-stock-lookup-result h3 { margin: .15rem 0 .6rem; font-size: 1.18rem; }
+.smart-inventory #si-stock-lookup-result dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+  margin: 0;
+}
+.smart-inventory #si-stock-lookup-result dl > div:nth-last-child(-n + 2) { grid-column: 1 / -1; }
+.smart-inventory #si-stock-lookup-result dt { font-size: .8rem; color: var(--si-muted); }
+.smart-inventory #si-stock-lookup-result dd { margin: 0; }
+.smart-inventory #si-stock-lookup-result code { white-space: normal; overflow-wrap: anywhere; }

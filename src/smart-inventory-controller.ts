@@ -31,7 +31,7 @@ export interface SmartInventoryPort {
   checkDispatch(): Promise<void>;
   dismissDispatch(requestId: string): void;
   resolve(qr: string, kind?: "item" | "recipient"): Promise<InventoryResolve | null>;
-  lookupCode(value: string): Promise<InventoryCodeResolve | null>;
+  lookupCode(value: string, mode?: "stock"): Promise<InventoryCodeResolve | null>;
   pause(): void;
   resume(): void;
   readonly hasPendingWork: boolean;
@@ -395,7 +395,7 @@ export class SmartInventoryController implements SmartInventoryPort {
     } catch (error) { if (this.current(scope, token)) this.failure(error, false); return null; }
     finally { if (this.current(scope, token)) { this.value.resolving = false; this.emit(); } this.drainInvalidation(); }
   }
-  async lookupCode(value: string): Promise<InventoryCodeResolve | null> {
+  async lookupCode(value: string, mode?: "stock"): Promise<InventoryCodeResolve | null> {
     if (!this.repository || !this.scope || this.value.busy || this.value.resolving || this.pending) return null;
     let code: string;
     try { parseInventoryScan(value, this.scope.projectId, "item"); code = parseInventoryCode(value); }
@@ -407,7 +407,7 @@ export class SmartInventoryController implements SmartInventoryPort {
     try {
       const result = await this.repository.lookupCode(scope, code);
       if (!this.current(scope, token)) return null;
-      this.value.message = result.kind === "unregistered" ? "미등록 코드입니다. 물품명·구분·수량을 검수한 뒤 입고를 확정하세요." : "코드와 현재 물품 재고를 확인했습니다.";
+      this.value.message = mode === "stock" ? "" : result.kind === "unregistered" ? "미등록 코드입니다. 물품명·구분·수량을 검수한 뒤 입고를 확정하세요." : "코드와 현재 물품 재고를 확인했습니다.";
       return result;
     } catch (error) { if (this.current(scope, token)) this.failure(error, false); return null; }
     finally { if (this.current(scope, token)) { this.value.resolving = false; this.emit(); } this.drainInvalidation(); }
