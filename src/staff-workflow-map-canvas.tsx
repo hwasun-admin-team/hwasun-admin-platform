@@ -1,13 +1,14 @@
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type Ref, type ReactNode } from "react";
 import {
-  matchesMapSearch, mapNodeHeight, mapNodeWidth,
+  mapNodeHeight, mapNodeWidth,
   workMapGroups, type WorkMapGroup, type MapPosition,
 } from "./staff-workflow-map-layout";
 import type { WorkflowMapEdge, WorkflowMapNode } from "./staff-workflow-map";
-import { autoBoard, boardBounds, boardImpact, moveBoard, placeBoard, routeBoard, type BoardImpact, type BoardPoint, type BoardPositions } from "./staff-workflow-map-geometry";
+import { autoBoard, boardImpact, moveBoard, routeBoard, type BoardImpact, type BoardPoint, type BoardPositions } from "./staff-workflow-map-geometry";
+import { categoryPalette, mapCategoryLayout, matchesClassifiedNode, type MapClassifications } from "./staff-workflow-map-categories";
 import { dragBoardPath } from "./staff-workflow-map-routing";
 import { layoutHierarchy } from "./staff-workflow-map-chart-layout";
-import { useChartCamera, visibleRect, type CanvasMode } from "./staff-workflow-map-camera";
+import { useChartCamera, type CanvasMode } from "./staff-workflow-map-camera";
 import { useMapSurface } from "./staff-workflow-map-surface";
 import { MapRenameField, type CardRename } from "./staff-workflow-map-rename-field";
 import "./staff-workflow-map-canvas.css";
@@ -26,10 +27,10 @@ export function mapNodeState(node: WorkflowMapNode) {
 export function MapMark({ kind }: { kind: WorkflowMapNode["kind"] }) {
   return <span className="work-map-mark" aria-hidden="true" data-kind={kind} />;
 }
-function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit, disabled, onSelect, onKeyDown, onPointerDown, onDoubleClick, level, evidenceLinks = 0 }: {
+function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit, disabled, onSelect, onKeyDown, onPointerDown, level, evidenceLinks = 0 }: {
   node: WorkflowMapNode; selected: boolean; checked?: boolean; impact?: BoardImpact; relation?: BoardImpact; dragging?: boolean; hit: boolean; disabled: boolean;
   onSelect: (node: WorkflowMapNode, event: MouseEvent<HTMLButtonElement>) => void; evidenceLinks?: number;
-  level?: string; onDoubleClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  level?: string;
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onPointerDown?: (event: PointerEvent<HTMLButtonElement>) => void;
 }) {
@@ -43,7 +44,7 @@ function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit,
     aria-pressed={selected || !!checked} disabled={disabled} title={[node.title, meta].filter(Boolean).join(" · ")}
     aria-keyshortcuts={level ? "F2" : "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown F2"}
     aria-label={[mapKindNames[node.kind], node.title, node.date, materialCount ? "자료 " + materialCount + "건" : evidenceLinks ? "증빙 연결 " + evidenceLinks + "곳" : ""].filter(Boolean).join(" · ")}
-    onClick={event => onSelect(node,event)} onDoubleClick={onDoubleClick} onKeyDown={onKeyDown} onPointerDown={onPointerDown}>
+    onClick={event => onSelect(node,event)} onKeyDown={onKeyDown} onPointerDown={onPointerDown}>
     <span className="work-map-kind">{level ? <span className="work-map-chart-level">{level}</span> : <MapMark kind={node.kind} />}{mapKindNames[node.kind]}
       {(materialCount > 0 || evidenceLinks > 0) && <span className="work-map-file-count">
         {materialCount > 0 ? "자료 " + materialCount : "증빙 연결 " + evidenceLinks}</span>}</span>
@@ -63,7 +64,6 @@ export function MapIsolates({ nodes, selectedId, disabled, onSelect }: {
 export type MapCanvasHandle = {
   arrange: (rootId?: string) => Record<string, BoardPoint>;
   reveal: (nodeId: string) => void;
-  rename: (nodeId: string) => void;
   focus: (nodeId: string) => void;
 };
 type Drag = {
@@ -73,10 +73,11 @@ type Drag = {
 const emptyPositions: BoardPositions = {};
 const emptySelection: ReadonlySet<string> = new Set();
 
-export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, onSelectEdge, positions = emptyPositions, onMove,
-  checkedIds = emptySelection, multiSelect, onToggle, onDropNode, layoutRootId, canvasRef, onPulse, mode = "board", scopeId,
+export function MapCanvas({ group, classification, day, query, selectedId, disabled, onSelect, onSelectEdge, positions = emptyPositions, onMove,
+  checkedIds = emptySelection, multiSelect, onToggle, onDropNode, layoutRootId, canvasRef, onPulse, mode = "board", scopeId, bandIndex,
   onSelectArea, onRename, canRename, titleLimit, onRenameStart, onRenameEnd }: {
-  group: WorkMapGroup; day: string; query: string; selectedId?: string; disabled: boolean; onSelect: (node: WorkflowMapNode, linkId?: string, keyboard?: boolean) => void;
+  bandIndex?: ReactNode;
+  group: WorkMapGroup; classification: MapClassifications; day: string; query: string; selectedId?: string; disabled: boolean; onSelect: (node: WorkflowMapNode, linkId?: string, keyboard?: boolean) => void;
   onSelectEdge: (edge: WorkflowMapEdge) => void;
   mode?: CanvasMode; scopeId?: string; onSelectArea?: (ids: string[], additive: boolean) => void;
   canRename?: (node: WorkflowMapNode) => boolean; onRename?: CardRename["save"]; titleLimit?: (node: WorkflowMapNode) => number;
@@ -90,6 +91,7 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
   const [areaTool, setAreaTool] = useState(false);
   const [edit, setEdit] = useState<CardRename>();
   const [relationId, setRelationId] = useState(selectedId);
+  const lastClickedCard = useRef<string | undefined>(undefined);
   const localFocus = useRef<string | undefined>(undefined);
   const [pulse, setPulse] = useState<{ id: string; version: number }>();
   const [dragPreview, setDragPreview] = useState<{ ids: Set<string>; dx: number; dy: number }>();
@@ -99,15 +101,16 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
   const focusedDate = group.nodes.find(node => node.id === selectedId && node.kind === "occurrence")?.id;
   const layout = useMemo(() => autoBoard(group, day, query, focusedDate, limits), [group, day, query, focusedDate, limits]);
   const hierarchy = useMemo(() => mode === "chart" ? layoutHierarchy(layout.positions,layout.edges) : undefined, [mode,layout]);
-  const placed = useMemo(() => hierarchy?.positions ?? placeBoard(layout.positions, positions), [hierarchy,layout.positions,positions]);
+  const palette = useMemo(() => categoryPalette(classification), [classification]);
+  const areas = useMemo(() => mapCategoryLayout(hierarchy?.positions ?? layout.positions, hierarchy ? null : positions, classification, palette),
+    [hierarchy, layout.positions, positions, classification, palette]);
+  const {positions:placed, bounds} = areas;
   const byId = useMemo(() => new Map(placed.map(point => [point.node.id,point])), [placed]);
   const first = byId.get(selectedId ?? "") ?? byId.get(layoutRootId ?? "") ?? placed.find(p => p.node.kind === "expense") ?? placed[0];
-  const bounds = useMemo(() => boardBounds(placed), [placed]);
   const lines = useMemo(() => routeBoard(placed, layout.edges, mode), [placed, layout.edges, mode]);
-  const extent = useMemo(() => visibleRect(placed), [placed]);
   const areaActive = mode === "chart" ? areaTool : !!multiSelect;
   const surfaceBusy = useRef(false);
-  const lens = useChartCamera({view:root,sheet}, mode, bounds, extent, scopeId ?? group.id, first, () => !!drag.current || surfaceBusy.current);
+  const lens = useChartCamera({view:root,sheet}, mode, bounds, bounds, scopeId ?? group.id, first, () => !!drag.current || surfaceBusy.current);
   const surface = useMapSurface({view:root,sheet}, mode, bounds, placed, lens, !disabled && !edit, areaActive, surfaceBusy, onSelectArea);
   const activeId = byId.has(relationId ?? "") ? relationId : undefined;
   const relation = useMemo(() => activeId ? boardImpact(group,activeId) : undefined, [group,activeId]);
@@ -151,7 +154,12 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
   function choose(node: WorkflowMapNode, event?: MouseEvent<HTMLButtonElement>) {
     if (disabled) return;
     if (suppressClick.current && event?.detail) { suppressClick.current = false; return; }
-    if (event && event.detail > 1) return;
+    const doubleClick = event && event.detail > 1 && lastClickedCard.current === node.id;
+    lastClickedCard.current = event?.detail ? node.id : undefined;
+    if (doubleClick) {
+      if (event.detail === 2 && !multiSelect && !event.ctrlKey && !event.metaKey) openRename(node.id);
+      return;
+    }
     showImpact(node);
     if (onToggle && (multiSelect || event?.ctrlKey || event?.metaKey)) { onToggle(node); return; }
     onSelect(node, undefined, event?.detail === 0);
@@ -175,7 +183,7 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     if (!viewport || mode !== "board") return;
     const center = () => { const target = anchor.current; if (target.first && !drag.current) target.reveal(target.first.node.id); };
     center();
-  }, [group.id, mode, !!first]);
+  }, [group.id, scopeId, mode, !!first]);
 
   function openRename(id: string) {
     const node = byId.get(id)?.node;
@@ -190,27 +198,36 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     if (id) requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>(`button[data-node-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true}));
   }
   function changedOnly(next: Record<string, BoardPoint>) {
-    return Object.fromEntries(Object.entries(next).filter(([id, coords]) => {
-      const p = byId.get(id);
-      return p && (p.left !== coords.x || p.top !== coords.y);
-    }));
+    const changes: Record<string, BoardPoint> = {};
+    for (const [id, coords] of Object.entries(next)) {
+      const stored = areas.raw.get(id);
+      if (stored && (stored.left !== coords.x || stored.top !== coords.y)) {
+        changes[id] = coords;
+      }
+    }
+    return changes;
   }
   useImperativeHandle(canvasRef, () => ({
-    reveal, rename(id) { reveal(id); openRename(id); }, focus(id) {
+    reveal, focus(id) {
       const button = root.current?.querySelector<HTMLButtonElement>(`button[data-node-id="${CSS.escape(id)}"]`);
-      if (button) { reveal(id); button.focus({preventScroll:true}); }
+      if (button) { reveal(id); button.focus({preventScroll:true}); root.current?.scrollIntoView({block:"nearest", inline:"nearest"}); }
     },
     arrange(id) {
       if (mode === "chart") return {};
       const component = id && workMapGroups(group).find(item => item.nodes.some(node => node.id === id));
       if (id && !component) return {};
       const auto = autoBoard(component || group,day,query,selectedId,limits,id).positions;
-      if (!component) return changedOnly(Object.fromEntries(auto.map(point => [point.node.id,{ x:point.left,y:point.top }])));
-      const home = byId.get(id!), anchor = auto.find(point => point.node.id === id);
-      if (!home || !anchor) return {};
-      const ids = new Set(auto.map(point => point.node.id));
-      const fixed = placed.filter(point => !ids.has(point.node.id));
-      return changedOnly(moveBoard([...auto,...fixed],ids,{ x:home.left-anchor.left,y:home.top-anchor.top }));
+      const targets = mapCategoryLayout(auto, null, classification, palette);
+      const updates: Record<string, BoardPoint> = {};
+      for (const [key, points] of targets.lanes) {
+        const ids = new Set(points.map(point => point.node.id));
+        const fixed = (areas.lanes.get(key) ?? []).filter(point => !ids.has(point.node.id));
+        const home = id && ids.has(id) ? areas.raw.get(id) : undefined;
+        const anchor = home && targets.raw.get(home.node.id);
+        const delta = home && anchor ? {x:home.left-anchor.left,y:home.top-anchor.top} : {x:0,y:0};
+        Object.assign(updates, moveBoard([...points,...fixed],ids,delta));
+      }
+      return changedOnly(updates);
     },
   }));
   const evidenceLinks = useMemo(() => {
@@ -300,7 +317,7 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     suppressClick.current = true;
     if (cancel || disabled || !byId.has(item.node.id) || !sheet.current) return;
     if (onDropNode?.(item.node,event.clientX,event.clientY) || mode === "chart") return;
-    const updates = changedOnly(moveBoard(placed,item.ids,deltaAt(item,{ x:event.clientX,y:event.clientY })));
+    const updates = changedOnly(areas.move(item.ids,deltaAt(item,{ x:event.clientX,y:event.clientY })));
     if (Object.keys(updates).length) onMove?.(updates);
   }
   function navigate(event: KeyboardEvent<HTMLButtonElement>, point: MapPosition) {
@@ -322,7 +339,7 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     if (!direction || disabled) return;
     if (mode === "board" && event.altKey && onMove) {
       event.preventDefault();
-      const updates = changedOnly(moveBoard(placed,checkedIds.has(point.node.id) ? checkedIds : new Set([point.node.id]),
+      const updates = changedOnly(areas.move(checkedIds.has(point.node.id) ? checkedIds : new Set([point.node.id]),
         { x:direction.x*(event.shiftKey ? mapNodeWidth+16 : 24), y:direction.y*(event.shiftKey ? mapNodeHeight+16 : 24) }));
       if (Object.keys(updates).length) onMove(updates);
       return;
@@ -345,7 +362,12 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     root.current?.scrollIntoView({block:"nearest"});
   }
   const chosen = placed.filter(p => checkedIds.size ? checkedIds.has(p.node.id) : selectedId === p.node.id);
-  return <div className="work-map-constellation" data-mode={mode}>
+  return <div className="work-map-constellation" data-mode={mode} onClickCapture={event => {
+    // Touch browsers can count a shortcut and the newly centered card as a
+    // double click when they occupy the same place on the screen.
+    if (!(event.target instanceof Element) || !event.target.closest("button.work-map-node")) lastClickedCard.current = undefined;
+  }}>
+    {bandIndex}
     {chartMode && <div className="work-map-chart-tools" role="group" aria-label="조직도 탐색">
       <div className="work-map-chart-tool-pair">
         <button type="button" aria-pressed={!areaActive} onClick={() => setAreaTool(false)}>이동</button>
@@ -385,8 +407,11 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
         event.preventDefault();
       }}>
       <div ref={sheet} className="work-map-sheet" style={{ width: bounds.width, height: bounds.height }}>
-        {hierarchy?.frames.map(box => <div key={box.id} className="work-map-chart-frame" aria-hidden="true"
-          style={{left:box.x-bounds.x,top:box.y-bounds.y,width:box.width,height:box.height}} />)}
+        {areas.frames.map(box => <div key={box.key} className="work-map-category-area" role="group" aria-label={box.label + " 대분류 영역"}
+          style={{left:box.x-bounds.x,top:box.y-bounds.y,width:box.width,height:box.height,
+            backgroundColor:"hsl(" + box.hue + " 48% 91% / .86)", borderColor:"hsl(" + box.hue + " 32% 73%)"}}>
+          <span>{box.label}</span>
+        </div>)}
         <svg className="work-map-lines" aria-label="업무 연결선" viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}>
           <defs>{["recorded", "plan", "muted", "relation"].map(type => <marker key={type} id={arrow + type}
             viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto">
@@ -425,10 +450,9 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
             data-dragging={dragging || undefined} data-editing={editing || undefined} style={{ left:point.left-bounds.x,top:point.top-bounds.y,width:mapNodeWidth,height:mapNodeHeight,
               transform:dragging ? `translate(${dragPreview!.dx}px,${dragPreview!.dy}px)` : undefined }}>
             {editing ? <MapRenameField edit={edit} onClose={closeRename} /> : <MapNodeCard node={node} level={hierarchy?.levels.get(node.id)} selected={selectedId === node.id} checked={checkedIds.has(node.id)}
-              impact={impact?.nodes.get(node.id)} relation={relation?.nodes.get(node.id)} dragging={dragging} hit={!!query && matchesMapSearch(node,query)}
+              impact={impact?.nodes.get(node.id)} relation={relation?.nodes.get(node.id)} dragging={dragging} hit={!!query && matchesClassifiedNode(node,query,classification)}
               evidenceLinks={evidenceLinks.get(node.id)} disabled={disabled} onSelect={choose}
-              onPointerDown={event => begin(event,point)} onKeyDown={event => navigate(event,point)}
-              onDoubleClick={event => { if (!multiSelect && !event.ctrlKey && !event.metaKey) openRename(node.id); }} />}
+              onPointerDown={event => begin(event,point)} onKeyDown={event => navigate(event,point)} />}
             {selectedId === node.id && !multiSelect && !editing && <button type="button" className="work-map-impact-trigger"
               aria-label={"영향 범위 확인 · " + node.title} title="영향 범위 확인" disabled={disabled}
               onClick={() => showImpact(node)}>↗</button>}

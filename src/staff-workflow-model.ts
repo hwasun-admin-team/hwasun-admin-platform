@@ -44,6 +44,7 @@ export function workflowCurrentStep<T extends { status: WorkflowStepStatus }>(st
 export type WorkflowProcedureTemplate = {
   id: string; domainKey: string; section: string; category: WorkflowCategory;
   revision: number; steps: WorkflowStepDefinition[];
+  middleTitle?: string; boardTaskId?: string | null;
 };
 
 type WorkflowProcedure = { version: string; section: string; steps: readonly WorkflowStepDefinition[] };
@@ -83,7 +84,7 @@ export type WorkflowCaseSummary = DutyAssignment & {
   id: string; dutyId: string; title: string; assigneeId: string; assigneeName: string; dueOn: string | null;
   category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string; sourceCaseId: string | null;
   status: "open" | "closed"; revision: number;
-  templateId?: string; templateRevision?: number; templateSection?: string;
+  templateId?: string; templateRevision?: number; templateSection?: string; mapProcedureId?: string;
   section?: string; completedAt?: string; archiveClass?: WorkflowArchiveClass | null; expenditure?: boolean | null; purchaseLinked?: boolean;
 };
 export type WorkflowDetails = {
@@ -167,9 +168,9 @@ export function workflowSectionKey(section: string) {
 
 export function startFromWorkflowProcedure(procedure: WorkflowProcedureTemplate, date: string): WorkflowStart {
   return {
-    category: procedure.category, mode: "template", year: Number(date.slice(0, 4)), basisVersion: "board-v1",
+    category: procedure.category, mode: "template", year: Number(date.slice(0, 4)), basisVersion: procedure.middleTitle ? "map-v1" : "board-v1",
     sourceCaseId: null, templateId: procedure.id, templateRevision: procedure.revision,
-    steps: procedure.steps.map(step => ({ ...step })),
+    steps: procedure.steps.map(step => ({ ...step, ...(step.subtasks && { subtasks: step.subtasks.map(dot => ({ ...dot, done: false })) }) })),
   };
 }
 
@@ -180,7 +181,7 @@ export function workflowVersionLabel(version: string) {
 
 export function workflowCaseProcedureLabel(entry: Pick<WorkflowCaseSummary, "mode" | "basisVersion" | "templateRevision">) {
   return entry.mode === "template" && entry.templateRevision
-    ? `업무분장표 ${entry.templateRevision}판` : workflowVersionLabel(entry.basisVersion);
+    ? `${entry.basisVersion === "map-v1" ? "공유 업무 지도" : "업무분장표"} ${entry.templateRevision}판` : workflowVersionLabel(entry.basisVersion);
 }
 
 /** Apply current standard wording except when a standard slot carries an explicitly authored purchase phase. */

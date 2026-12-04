@@ -1,0 +1,37 @@
+.workflow-reference-files {
+  min-width: 0;
+  border: 1px solid #c7dad1;
+  border-radius: 8px;
+  background: #fff;
+}
+.shared-duty-form .workflow-reference-files { grid-column: 1 / -1; }
+.workflow-reference-files > summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  color: #214e45;
+  font-weight: 650;
+}
+.workflow-reference-content { display: grid; gap: 8px; padding: 0 12px 12px; min-width: 0; }
+.workflow-reference-content p, .workflow-reference-content ul { margin: 0; }
+.workflow-reference-content > button { justify-self: start; }
+.workflow-reference-content ul {
+  list-style: none; padding: 0; max-height: min(45dvh, 26rem); overflow-y: auto;
+  overscroll-behavior-y: contain; scrollbar-gutter: stable;
+}
+.workflow-reference-content li {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  padding: 8px 0;
+  border-top: 1px solid #dce7e2;
+  overflow-wrap: anywhere;
+}
+.workflow-reference-content li > span, .workflow-reference-content li > small { color: #4c655e; font-size: .86rem; }
+.workflow-reference-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.workflow-reference-actions button { font-size: .86rem; }
+.workflow-reference-content .workflow-reference-choice { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.workflow-reference-content .workflow-reference-choice input { width: 18px; height: 18px; min-height: 0; margin: 0; flex: none; }
+
+.workflow-reference-linked { padding: 8px 0; border-top: 1px solid #dce7e2; }
+.workflow-reference-linked h4 { margin: 0; font-size: 1rem; color: #214e45; }
+.workflow-reference-linked p { margin: 4px 0 0; color: #4c655e; font-size: .86rem; }

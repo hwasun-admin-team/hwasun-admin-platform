@@ -33,13 +33,15 @@ import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-wor
 import { StaffWorkflowMap } from "./staff-workflow-map-view";
 import { CalendarPresetRegistration } from "./work-map-presets";
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
-import { createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
+import { createStaffWorkflowFilesApi, type WorkflowFileReference } from "./staff-workflow-files-api";
+import { WorkflowReferenceFiles } from "./workflow-reference-files";
 import { StaffWorkflowDotLink, StaffWorkflowInbox } from "./staff-workflow-flow-panel";
 import { StaffPurchaseFinanceQueue } from "./staff-purchase-execution-panel";
 import { DutyBoardAssociation } from "./staff-duty-board-association";
 import { StaffWorkflowSetupDialog } from "./staff-workflow-setup-dialog";
 import { StaffWorkflowComposer } from "./staff-workflow-composer";
-import { createStaffWorkflowProceduresApi } from "./staff-workflow-procedures-api";
+import type { MapRegistrationContext } from "./work-map-procedure-default";
+import { createStaffWorkflowProceduresApi, findMapWorkflowProcedure } from "./staff-workflow-procedures-api";
 import {
   startFromWorkflowProcedure, stepsFromWorkflowCase, workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey,
   validWorkflowStepPlan, workflowStepLimit, type WorkflowAttach, type WorkflowCaseSummary, type WorkflowCreate,
@@ -84,6 +86,7 @@ type CalendarShape = "bar" | "dot";
 type DutyDisplay = "calendar" | "list" | "archive" | "map" | "category";
 type CategoryHistoryEntry = { id: string; title: string; completedOn: string; completedAt: string };
 type Draft = DutyHierarchyDraft & {
+  mapMiddleId?: string;
   assigneeId: string; coAssigneeIds: string[]; dueOn: string; shared: boolean;
   calendar: SharedDutyCalendarSettings;
 };
@@ -170,8 +173,16 @@ function initialDutyDisplay() {
 }
 
 function fromTemplate(draft: Draft, template: RailBoardTemplate): Draft {
-  return { ...draft, ...selectEntryHierarchy(draft, template.structure.section, template),
+  return { ...draft, mapMiddleId: undefined, ...selectEntryHierarchy(draft, template.structure.section, template),
     calendar: { ...draft.calendar, recurring: !!template.recurring, repeat: undefined } };
+}
+
+function procedureForEntry(entry: Draft, procedures: readonly WorkflowProcedureTemplate[], boardByKey: ReadonlyMap<string,RailBoardTemplate>) {
+  if (entry.mapMiddleId) return procedures.find(row => row.id === entry.mapMiddleId && row.section === entry.section);
+  const map = findMapWorkflowProcedure(procedures, {section:entry.section, middleTitle:entry.middleTitle, boardTaskId:entry.templateId || null});
+  if (map) return map;
+  const domain = entry.boardSource && boardByKey.get(boardQuickId(entry.boardSource))?.domainKey;
+  return domain ? procedures.find(row => !row.middleTitle && row.domainKey === domain) : undefined;
 }
 
 function calendarForShape(calendar: SharedDutyCalendarSettings, shape: CalendarShape): SharedDutyCalendarSettings {
@@ -336,6 +347,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const [categoryError, setCategoryError] = useState("");
   const [calendarRegistration, setCalendarRegistration] = useState(false);
   const [workflowDraft, setWorkflowDraft] = useState<WorkflowStart | null>(null);
+  const [awaitingProcedure, setAwaitingProcedure] = useState(false);
   const [workflowCases, setWorkflowCases] = useState<WorkflowCaseSummary[]>([]);
   const [workflowLoading, setWorkflowLoading] = useState(true);
   const [workflowError, setWorkflowError] = useState("");
@@ -348,6 +360,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const [calendarSectionKey, setCalendarSectionKey] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [selectingFiles, setSelectingFiles] = useState<{ scope: string }>();
+  const [fileSelection, setFileSelection] = useState<{ scope: string; files: WorkflowFileReference[] }>();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [saving, setSaving] = useState(false);
   const mounted = useRef(false);
@@ -374,8 +388,21 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const boardByKey = useMemo(() => new Map(boardEntries.map(template => [boardQuickId(template.source), template])), [boardEntries]);
   const displayTasks = useMemo(() => linkedDutyDefaults(snapshot?.tasks ?? noDutyTasks, defaults?.overrides, boardDomains, templates),
     [snapshot, defaults, boardDomains, templates]);
-  const middleTitles = useMemo(() => dutyMiddleTitles(displayTasks, templates, defaults?.overrides),
-    [displayTasks, templates, defaults]);
+  const middleTitles = useMemo(() => {
+    const titles = dutyMiddleTitles(displayTasks, templates, defaults?.overrides);
+    const byId = new Map(procedures.filter(row => row.middleTitle).map(row => [row.id, row]));
+    const published = new Map(procedures.filter(row => row.middleTitle && !row.boardTaskId)
+      .map(row => [JSON.stringify([row.section.trim().normalize(), row.middleTitle!.trim().normalize()]), row.middleTitle!]));
+    const official = new Set(displayTasks.filter(task => task.boardSource).map(task => task.id));
+    for (const entry of workflowCases) {
+      if (official.has(entry.dutyId) && titles.has(entry.dutyId)) continue;
+      const sourceId = entry.mapProcedureId ?? entry.templateId;
+      const source = sourceId ? byId.get(sourceId) : undefined;
+      const middle = source?.middleTitle ?? published.get(JSON.stringify([workflowCaseSection(entry).trim().normalize(), entry.title.trim().normalize()]));
+      if (middle) titles.set(entry.dutyId, middle);
+    }
+    return titles;
+  }, [displayTasks, templates, defaults, workflowCases, procedures]);
   const visibleTasks = useMemo(() => displayTasks.filter(task =>
     institution ? !assigneeFilter || isDutyAssignedTo(task, assigneeFilter) : isDutyAssignedTo(task, userId)
   ), [displayTasks, institution, assigneeFilter, userId]);
@@ -495,12 +522,26 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const draftVisibility = draft.shared && team ? "team" : "private";
   const entryTitle = dutyEntryTitle(draft);
   const entrySection = draft.section || activeProcedure?.section || "";
-  const entrySections = useMemo(() => dutyEntrySections(calendarSections, boardEntries, entrySection), [calendarSections, boardEntries, entrySection]);
+  const fileContext = entrySection && draft.middleTitle ? {
+    section: entrySection, middleTitle: draft.middleTitle, boardTaskId: draft.boardSource?.taskId ?? procedures.find(row => row.id === draft.mapMiddleId)?.boardTaskId ?? null,
+  } : null;
+  const fileScope = JSON.stringify([projectId, userId, formOpen, fileContext]);
+  const referenceFiles = fileSelection?.scope === fileScope ? fileSelection.files : [];
+  useEffect(() => {
+    setFileSelection(previous => previous?.scope === fileScope ? previous : undefined);
+  }, [fileScope]);
+  const entrySections = useMemo(() => [...new Set([...dutyEntrySections(calendarSections, boardEntries, entrySection),
+    ...procedures.filter(row => row.middleTitle).map(row => row.section)])], [calendarSections, boardEntries, entrySection, procedures]);
   const middleOptions = useMemo(() => dutyEntryMiddleOptions(boardEntries, entrySection, draft.templateId), [boardEntries, entrySection, draft.templateId]);
   const selectedMiddle = draft.templateId ? boardByKey.get(boardQuickId({ taskId: draft.templateId, itemId: null })) : undefined;
+  const mapMiddleOptions = procedures.filter(row => row.middleTitle && row.section === entrySection &&
+    (!row.boardTaskId || !middleOptions.some(board => board.id === row.boardTaskId)));
+  const entryMiddleValue = draft.templateId || (draft.mapMiddleId ? "map:" + draft.mapMiddleId : draft.middleTitle ? "current" : "");
   const entryDomainKey = selectedMiddle?.domainKey;
-  const entryProcedures = draft.section ? procedures.filter(item => item.section === draft.section ||
-    entryDomainKey !== undefined && item.domainKey === entryDomainKey) : procedures;
+  const entryProcedures = procedures.filter(item => item.middleTitle
+    ? item.id === workflowDraft?.templateId || item.id === draft.mapMiddleId ||
+      !!draft.templateId && item.boardTaskId === draft.templateId
+    : !draft.section || item.section === draft.section || entryDomainKey !== undefined && item.domainKey === entryDomainKey);
   const refreshWorkflows = useCallback(() => setWorkflowRevision(n => n + 1), []);
   const refresh = () => { setRevision(n => n + 1); refreshWorkflows(); onRefreshDefaults?.(); };
   const archivePending = useCallback((pending: boolean) => {
@@ -586,6 +627,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     setCalendarRegistration(false);
     setDraft(emptyDraft);
     setWorkflowDraft(null);
+    setAwaitingProcedure(false);
     setWriteError("");
     requestAnimationFrame(() => {
       (opener?.isConnected ? opener : openButton.current)?.focus({ preventScroll: !!opener });
@@ -673,6 +715,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           setCalendarDrawer(null);
         }
         setAttempt(null);
+        if (error.reason === "referenceFiles") setFileSelection(undefined);
         setWriteError(error.message);
         refresh();
       } else {
@@ -692,7 +735,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!snapshot || blocked || !workflowReady || !entryTitle || (manager && !staff)) return;
+    if (!snapshot || blocked || selectingFiles?.scope === fileScope || awaitingProcedure || !workflowReady || !entryTitle || (manager && !staff)) return;
     const title = entryTitle;
     const entry = buildDutyEntry(draft, workflowDraft ? noEntryDefaults : boardByKey, entrySection);
     const calendarError = calendarSettingsError(draft.calendar, draft.dueOn || null);
@@ -709,6 +752,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     const task: Extract<SharedDutyCommand, { op: "create" }> = {
       op: "create", ...entry, assigneeId: staff?.id ?? userId, dueOn: draft.dueOn || null,
       visibility: draftVisibility,
+      ...(referenceFiles.length ? { referenceFiles } : {}),
       ...(draft.coAssigneeIds.length ? { coAssigneeIds: draft.coAssigneeIds } : {}),
       ...(hasCalendarSettings(draft.calendar) ? { calendar: draft.calendar } : {}),
     };
@@ -892,13 +936,22 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (display === "map" && next !== range) focusMapDuty(null);
     setRange(next);
   }
-  function registerFromMap(context?: { section?: string; date?: string; kind?: CalendarShape }) {
+  function registerFromMap(context?: MapRegistrationContext) {
     if (!snapshot || blocked || !active()) return;
     registrationOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setDraft({ ...emptyDraft, assigneeId: manager ? assigneeFilter || userId : userId,
-      section: context?.section ?? "", dueOn: context?.date && opsDate(context.date) ? context.date : "",
-      calendar: context?.kind ? calendarForShape(defaultSharedDutyCalendar, context.kind) : defaultSharedDutyCalendar });
-    setWorkflowDraft(null);
+    const section = context?.section ?? "";
+    const middleTitle = context?.middleTitle ?? "";
+    const mapProcedure = (context?.mapProcedureId && procedures.find(row => row.id === context.mapProcedureId && row.middleTitle)) ||
+      findMapWorkflowProcedure(procedures, { section, middleTitle, boardTaskId: context?.boardTaskId });
+    const matchingBoards = boardEntries.filter(choice => choice.source.itemId === null && choice.structure.section === section && choice.title === middleTitle);
+    const board = context?.boardTaskId ? boardByKey.get(boardQuickId({taskId:context.boardTaskId, itemId:null})) :
+      context?.boardTaskId === undefined && !mapProcedure && matchingBoards.length === 1 ? matchingBoards[0] : undefined;
+    let next: Draft = { ...emptyDraft, assigneeId: manager ? assigneeFilter || userId : userId,
+      section, middleTitle, mapMiddleId:mapProcedure?.id, dueOn: context?.date && opsDate(context.date) ? context.date : "" };
+    if (board) next = fromTemplate(next, board);
+    if (context?.kind) next.calendar = calendarForShape(next.calendar, context.kind);
+    setDraft(next);
+    applyEntryProcedure(next, true);
     setWriteError("");
     setFeedback("");
     setCalendarRegistration(true);
@@ -1104,7 +1157,6 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (!snapshot || blocked || !opsDate(dueOn)) return;
     const saved = quickId ? boardByKey.get(quickId) : undefined;
     if (quickId && !saved) return;
-    const procedure = saved?.domainKey ? procedures.find(item => item.domainKey === saved.domainKey) : undefined;
     const self = snapshot.assignees.find(person => person.id === userId);
     let next: Draft = { ...(formOpen ? draft : emptyDraft), dueOn };
     if (manager && !next.assigneeId) next.assigneeId = assigneeFilter || self?.id || "";
@@ -1114,7 +1166,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (next.calendar.startOn && next.calendar.startOn > dueOn) next.calendar = { ...next.calendar, startOn: null };
     registrationOpener.current = opener ?? null;
     setDraft(next);
-    if (quickId) setWorkflowDraft(procedure ? startFromWorkflowProcedure(procedure, dueOn) : null);
+    if (saved) applyEntryProcedure(next, true);
     setWriteError("");
     setFeedback("");
     setCalendarRegistration(true);
@@ -1136,19 +1188,40 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     }
   }
   function chooseSection(section: string) {
-    setDraft(current => ({ ...current, ...selectEntryHierarchy(current, section),
+    setAwaitingProcedure(false);
+    setDraft(current => ({ ...current, mapMiddleId:undefined, ...selectEntryHierarchy(current, section),
       calendar: current.templateId ? { ...current.calendar, recurring: false, repeat: undefined } : current.calendar }));
     setWorkflowDraft(current => current?.mode === "template" ? null : current);
   }
   function chooseTemplate(id: string) {
-    const template = middleOptions.find(item => item.id === id);
-    setDraft(current => template ? fromTemplate(current, template) :
-      { ...current, ...selectEntryHierarchy(current, entrySection),
-        calendar: current.templateId ? { ...current.calendar, recurring: false, repeat: undefined } : current.calendar });
-    const procedure = template?.domainKey ? procedures.find(item => item.domainKey === template.domainKey) : undefined;
-    setWorkflowDraft(current => procedure ? startFromWorkflowProcedure(procedure, draft.dueOn || today) :
-      current?.mode === "template" ? null : current);
+    const board = middleOptions.find(item => item.id === id);
+    const map = mapMiddleOptions.find(item => "map:" + item.id === id);
+    const next: Draft = board ? fromTemplate(draft, board) :
+      { ...draft, ...selectEntryHierarchy(draft, entrySection), middleTitle: map?.middleTitle ?? "", mapMiddleId:map?.id,
+        calendar: draft.templateId ? { ...draft.calendar, recurring:false, repeat:undefined } : draft.calendar };
+    setDraft(next);
+    applyEntryProcedure(next, false);
   }
+  function applyEntryProcedure(entry: Draft, reset: boolean) {
+    if (proceduresLoading && entry.middleTitle) {
+      setAwaitingProcedure(true);
+      setWorkflowDraft(null);
+      return;
+    }
+    setAwaitingProcedure(false);
+    const procedure = procedureForEntry(entry, procedures, boardByKey);
+    setWorkflowDraft(current => procedure ? startFromWorkflowProcedure(procedure, entry.dueOn || today) :
+      reset || current?.mode === "template" ? null : current);
+  }
+  useEffect(() => {
+    if (!awaitingProcedure || proceduresLoading || !formOpen) return;
+    const procedure = procedureForEntry(draft, procedures, boardByKey);
+    if (procedure) {
+      setWorkflowDraft(startFromWorkflowProcedure(procedure, draft.dueOn || today));
+      if (procedure.middleTitle && !draft.templateId) setDraft(current => ({...current,mapMiddleId:procedure.id}));
+    }
+    setAwaitingProcedure(false);
+  }, [awaitingProcedure, proceduresLoading, formOpen, draft, procedures, boardByKey, today]);
   function changeChild(index: number, title: string) {
     setDraft(current => ({ ...current, checklist: current.checklist.length
       ? current.checklist.map((child, position) => position === index ? { ...child, title } : child)
@@ -1174,12 +1247,14 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
             <option value="">대분류 미지정</option>
             {entrySections.map(section => <option key={section} value={section}>{section}</option>)}
           </select></label>
-          <label>중분류 선택하기<select value={draft.templateId} disabled={!entrySection || !middleOptions.length && !draft.templateId || proceduresLoading}
+          <label>중분류 선택하기<select value={entryMiddleValue} disabled={!entrySection || !middleOptions.length && !mapMiddleOptions.length && !entryMiddleValue || proceduresLoading}
             onChange={event => chooseTemplate(event.target.value)}>
-            <option value="">{!entrySection ? "대분류를 먼저 선택" : middleOptions.length ? "중분류 미지정" : "등록된 중분류 없음"}</option>
+            <option value="">{!entrySection ? "대분류를 먼저 선택" : middleOptions.length || mapMiddleOptions.length ? "중분류 미지정" : "등록된 중분류 없음"}</option>
             {middleOptions.map(template => <option key={template.id} value={template.id}>
               {template.title}{template.roleTitle ? ` · ${template.roleTitle}` : ""}
             </option>)}
+            {mapMiddleOptions.map(item => <option key={"map:" + item.id} value={"map:" + item.id}>{item.middleTitle}</option>)}
+            {entryMiddleValue === "current" && <option value="current">{draft.middleTitle}</option>}
             {draft.templateId && !middleOptions.some(template => template.id === draft.templateId) &&
               <option value={draft.templateId}>{draft.middleTitle}</option>}
           </select></label>
@@ -1254,14 +1329,21 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         <details className="shared-duty-form-workflow" open={!!workflowDraft}
           onInvalidCapture={event => { event.currentTarget.open = true; }}>
           <summary>진행 절차</summary>
-          <StaffWorkflowComposer value={workflowDraft} onChange={setWorkflowDraft} title={entryTitle}
+          {awaitingProcedure ? <p role="status">이 중분류의 기본 절차를 불러오는 중입니다.</p> : <StaffWorkflowComposer value={workflowDraft} onChange={setWorkflowDraft} title={entryTitle}
             today={today} date={draft.dueOn || today} cases={workflowCases} loading={workflowLoading} error={workflowError}
             procedures={entryProcedures} proceduresLoading={proceduresLoading} proceduresError={proceduresError}
-            loadCase={workflowApi.get} onRefresh={refreshWorkflows} />
+            loadCase={workflowApi.get} onRefresh={refreshWorkflows} />}
         </details>
+        {fileContext && <WorkflowReferenceFiles key={fileScope} mode="picker" context={fileContext} fileApi={workflowFileApi}
+          disabled={blocked} refresh={workflowRevision} selection={referenceFiles} onSelect={files => setFileSelection({ scope: fileScope, files })}
+          beginSelection={() => {
+            const pending = { scope: fileScope };
+            setSelectingFiles(pending);
+            return () => setSelectingFiles(current => current === pending ? undefined : current);
+          }} />}
         <div className="shared-duty-actions">
           <button type="button" onClick={dismissForm}>취소</button>
-          <button type="submit" className="shared-duty-primary" disabled={!entryTitle || !workflowReady || (manager && !staff)}>
+          <button type="submit" className="shared-duty-primary" disabled={selectingFiles?.scope === fileScope || awaitingProcedure || !entryTitle || !workflowReady || (manager && !staff)}>
             {workflowDraft ? manager ? "업무 배정 및 보관함 만들기" : "업무 등록 및 보관함 만들기" : manager ? "배정 저장" : "등록 저장"}
           </button>
         </div>
@@ -1427,9 +1509,14 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
       </div>}
       {display === "map" && snapshot && <StaffWorkflowMap key={scope.projectId + "/" + scope.userId} scope={scope} api={workflowApi} dutyApi={api} fileApi={workflowFileApi}
-        tasks={calendarTasks} availableTasks={displayTasks} cases={workflowCases} actorId={userId} canManage={manager}
+        tasks={calendarTasks} availableTasks={displayTasks} boardEntries={boardEntries} calendarSections={calendarSections} categoryByDuty={categoryByDuty} middleTitles={middleTitles} cases={workflowCases} actorId={userId} canManage={manager}
         includeAll={institution && !assigneeFilter} includeMyCases={!institution && !teamOnly}
         focusDutyId={mapFocus} onFocusDuty={focusMapDuty} onOpenCase={openWorkflow} onOpenDuty={openMappedDuty}
+        procedures={procedures} proceduresUnavailable={proceduresLoading || !!proceduresError} onSaveProcedure={manager ? proceduresApi.saveMap : undefined}
+        onProcedureSaved={row => {
+          setProcedures(current => [...current.filter(item => item.id !== row.id), row]);
+          refreshWorkflows();
+        }}
         onRegister={registerFromMap} reloadToken={workflowRevision} onChanged={refreshWorkflows} onDutiesChanged={refresh}
         onPendingChange={archivePending} active={active} locked={blocked} />}
       {display === "archive" && <>
@@ -1498,6 +1585,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         return accepted;
       } : undefined}
       connections={<>
+        {drawerChild === undefined && !drawerCaseId && <WorkflowReferenceFiles key={drawerTask.id}
+          mode="saved" dutyId={drawerTask.id} fileApi={workflowFileApi} disabled={blocked} refresh={workflowRevision} />}
         {drawerChild === undefined && <DutyBoardAssociation task={drawerTask} middle={middleTitles.get(drawerTask.id)} entries={boardEntries} client={client}
           scope={scope} active={active} manager={manager} blocked={blocked} onSaved={refresh} />}
         {(dutyCalendarInterval(drawerTask, drawerChild)?.shape === "dot" || drawerTask.calendar?.importance === "low" ||
