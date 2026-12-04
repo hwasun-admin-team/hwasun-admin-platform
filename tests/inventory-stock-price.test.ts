@@ -78,4 +78,20 @@ it("selects the latest priced receipt when a newer receipt has no unit price", (
   expect(target.row.latestPurchase?.id).toBe("later");
   expect(reviewStockPrice(target, { field: "amount", value: "3000" }, "합성").command)
     .toMatchObject({ id: purchaseId, unitPrice: 300, quantity: 5 });
+  expect(reviewStockPrice({ ...target, field: "amount" }, { field: "unitPrice", value: "300" }, "합성").command)
+    .toMatchObject({ id: purchaseId, unitPrice: 300, quantity: 5 });
+  const latest = { ...target, field: "unitPrice" as const };
+  expect(reviewStockPrice(latest, { field: "unitPrice", value: "300" }, "합성"))
+    .toMatchObject({ amount: "3000", command: { id: "later", unitPrice: 300, quantity: 5 } });
+  expect(reviewStockPrice(latest, { field: "amount", value: "3000" }, "합성").command)
+    .toMatchObject({ id: "later", unitPrice: 300, quantity: 5 });
+  later.record.revision++;
+  expect(reviewStockPrice(latest, { field: "unitPrice", value: "300" }, "합성").command).toBeNull();
+});
+
+it("corrects the latest unpriced line in the same receipt without changing the earlier priced line", () => {
+  const target = { ...ledger([80, null]), field: "unitPrice" as const };
+  const result = reviewStockPrice(target, { field: "unitPrice", value: "0" }, "합성");
+  expect(result.command).toMatchObject({ id: purchaseId, lineIndex: 1, unitPrice: 0, expectedRevision: 3 });
+  expect(target.receipt.record.data.lines[0].unitPrice).toBe(80);
 });

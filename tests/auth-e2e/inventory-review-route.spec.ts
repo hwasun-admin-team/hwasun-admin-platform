@@ -57,19 +57,38 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     const summary = row.locator(".si-stock-item > summary");
     await summary.click();
     const form = row.locator(".si-stock-detail .si-stock-item-form");
+    const info = form.locator("dl");
     const name = form.getByLabel("물품명", { exact: true });
-    const category = form.getByRole("combobox", { name: "관 · 항 · 목", exact: true });
-    const use = form.getByRole("combobox", { name: "용도분류", exact: true });
-    const location = form.getByRole("combobox", { name: "보관 위치", exact: true });
+    const category = info.getByRole("combobox", { name: "관 · 항 · 목", exact: true });
+    const use = info.getByRole("combobox", { name: "용도분류", exact: true });
+    const location = info.getByRole("combobox", { name: "보관 위치", exact: true });
+    const customLocation = info.getByLabel("보관 위치 직접 입력", { exact: true });
+    async function checkDetails() {
+      await expect(row.locator(".si-stock-detail dl")).toHaveCount(1);
+      await expect(info).toBeVisible();
+      await expect(form.locator(":is(input, select, textarea):not(dl *)")).toHaveCount(1);
+      await expect(info.getByLabel("물품명", { exact: true })).toHaveCount(0);
+      for (const label of ["규격", "단위", "최소 재고", "메모", "종류", "관 · 항 · 목", "용도분류", "보관 위치"]) {
+        await expect(info.getByLabel(label, { exact: true })).toBeEditable();
+      }
+      for (const [label, value] of [["고유번호", "26110041"], ["등록일", "2026-11-18"], ["재고 금액", "500원"]]) {
+        await expect(info.getByText(label, { exact: true }).locator("+ dd")).toHaveText(value);
+      }
+    }
+    await checkDetails();
     await expect(name).toHaveValue(reviewNames[0]);
-    await expect(row.locator(".si-stock-detail")).toContainText("26110041");
     await name.fill("취소할 이름");
     await use.selectOption({ label: purpose.name });
     await location.selectOption({ label: "직접 입력" });
-    await form.getByLabel("보관 위치 직접 입력", { exact: true }).fill("취소할 보관 위치");
+    await customLocation.fill("취소할 보관 위치");
+    await expect(customLocation).toHaveValue("취소할 보관 위치");
     await form.getByRole("button", { name: "취소", exact: true }).click();
     await expect(name).toHaveValue(reviewNames[0]);
+    await expect(customLocation).toHaveCount(0);
+    await expect(use).toHaveValue("");
     await expect(location.locator("option:checked")).toHaveText("합성 선반 A");
+    await expect(form.getByRole("button", { name: "변경 저장", exact: true })).toBeHidden();
+    expect(state).toEqual(original);
     expect(api.attempts).toHaveLength(0);
     await name.fill("합성 종이 가위");
     await form.getByLabel("규격", { exact: true }).fill("합성 소형");
@@ -101,6 +120,12 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await expect(location.locator("option:checked")).toHaveText("합성 새 선반");
     await expect(category.locator("option:checked")).toHaveText("행정 › 공통 › 비품");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await stock.getByRole("tab", { name: "수정", exact: true }).click();
+    if (!await form.isVisible()) await summary.click();
+    await checkDetails();
+    await expect(name).toHaveValue("합성 종이 가위");
+    await expect(location.locator("option:checked")).toHaveText("합성 새 선반");
+    expect(api.attempts).toHaveLength(2);
     expect(api.unexpected()).toEqual([]);
   });
 
@@ -125,6 +150,18 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await expect(first.locator('[data-sheet-column="amount"]')).toContainText("1,600원");
     await expect(edit).toBeVisible();
     await edit.click();
+    await expect(total).toHaveValue("1600");
+    await dialog.getByRole("button", { name: "재고 금액 수정 닫기" }).click();
+    await first.locator(".si-stock-item > summary").click();
+    const info = first.locator(".si-stock-item-form dl");
+    const detailPrice = info.getByRole("button", { name: "최근 입고 단가 정정", exact: true });
+    const detailAmount = info.getByRole("button", { name: "재고 금액 정정", exact: true });
+    await detailPrice.click();
+    await expect(price).toHaveValue("200");
+    await dialog.getByRole("button", { name: "재고 금액 수정 닫기" }).click();
+    await detailAmount.click();
+    await expect(total).toHaveValue("1600");
+    expect(api.attempts).toHaveLength(0);
     await total.fill("2400");
     await expect(price).toHaveValue("300");
     await dialog.getByLabel("정정 사유", { exact: true }).fill("합성 전표의 마지막 행 확인");
@@ -134,6 +171,8 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await save.click();
     await expect(dialog).toBeHidden();
     await expect(first.locator('[data-sheet-column="amount"]')).toContainText("2,400원");
+    await expect(detailAmount).toContainText("2,400원");
+    await expect(detailPrice).toContainText("300원");
     expect(api.attempts).toEqual([{ type: "correctTransactionLine", entity: "purchase", id: purchase.id, expectedRevision: 1,
       lineIndex: 2, itemId: reviewItems[0], quantity: 3, unitPrice: 300, reason: "합성 전표의 마지막 행 확인" }]);
     const second = stock.locator(`tbody[data-item-id="${reviewItems[1]}"]`);
@@ -506,7 +545,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     await first.locator(".si-stock-item > summary").click();
     await expect(first.locator(".si-stock-detail")).toContainText("26110041");
     await expect(first.locator(".si-stock-item-form")).toHaveCount(0);
-    await expect(stock.getByRole("button", { name: /재고 금액 수정/, includeHidden: true })).toHaveCount(0);
+    await expect(stock.getByRole("button", { name: /재고 금액 (수정|정정)|최근 입고 단가 정정/, includeHidden: true })).toHaveCount(0);
     await page.locator("#si-tab-quarterly").click();
     await expect(page.locator("#si-quarterly [data-quarterly-item]")).toHaveCount(3);
     await expect(page.locator("[data-quarterly-edit]")).toHaveCount(0);

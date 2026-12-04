@@ -9,10 +9,16 @@ type PriceCommand = Extract<InventoryCommand, { type: "correctTransactionLine"; 
 export type SaveStockPrice = (command: PriceCommand, source: InventorySnapshot) => Promise<boolean>;
 export type StockPriceEditor = { snapshot: InventorySnapshot; disabled: boolean; save: SaveStockPrice };
 type PriceInput = { field: "amount" | "unitPrice"; value: string };
-type PriceTarget = { row: StockItem; snapshot: InventorySnapshot };
+type PriceTarget = { row: StockItem; snapshot: InventorySnapshot; field?: PriceInput["field"] };
 
-export function reviewStockPrice({ row, snapshot }: PriceTarget, input: PriceInput, reason: string) {
-  const source = row.latestPricedPurchase ?? row.latestPurchase;
+// The opening field determines the receipt. Switching inputs only changes how the price is calculated.
+function priceSource({ row, field }: PriceTarget) {
+  return field === "unitPrice" ? row.latestPurchase : row.latestPricedPurchase ?? row.latestPurchase;
+}
+
+export function reviewStockPrice(target: PriceTarget, input: PriceInput, reason: string) {
+  const { row, snapshot } = target;
+  const source = priceSource(target);
   const transaction = snapshot.transactions.find(tx => tx.entity === "purchase" && tx.record.id === source?.id);
   const draft = source && transaction && draftJournalCorrection(transaction, source.lineIndex, true);
   const fields = { amount: "", unitPrice: "" };
@@ -45,14 +51,15 @@ export function reviewStockPrice({ row, snapshot }: PriceTarget, input: PriceInp
 
 function PriceDialog({ target, editor, close }: { target: PriceTarget; editor: StockPriceEditor; close: () => void }) {
   const { row, snapshot } = target;
-  const source = (row.latestPricedPurchase ?? row.latestPurchase)!;
+  const source = priceSource(target)!;
+  const focusUnit = target.field === "unitPrice" || row.stock <= 0;
   const [input, setInput] = useState<PriceInput>({ field: "unitPrice", value: String(source.unitPrice ?? "") });
   const [reason, setReason] = useState("재고대장 입고 단가 정정");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const initial = useRef<HTMLInputElement>(null);
-  useEffect(() => { initial.current?.select(); }, []);
+  useEffect(() => { initial.current?.focus(); initial.current?.select(); }, []);
   const stale = editor.snapshot.revision !== snapshot.revision;
   const blocked = stale || editor.disabled || saving;
   const { amount, unitPrice, problem, command } = reviewStockPrice(target, input, reason);
@@ -78,15 +85,18 @@ function PriceDialog({ target, editor, close }: { target: PriceTarget; editor: S
     <form className="si-stock-price" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <p><strong>{row.displayName}</strong> · 현재 재고 {row.stock.toLocaleString("ko-KR")} {unit}</p>
       <p>단가 적용 전표 · {source.date} · {source.vendor || "거래처 미기재"} · {source.lineIndex + 1}행</p>
-      <p>기존 입고 단가 {source.unitPrice === null ? "미기재" : source.unitPrice.toLocaleString("ko-KR") + "원"} · 저장하면 이 입고 내역의 단가만 바뀝니다.</p>
+      <p>기존 입고 단가 {source.unitPrice === null ? "미기재" : source.unitPrice.toLocaleString("ko-KR") + "원"} · 수량은 그대로 유지됩니다.</p>
       {previous && <p>최근 입고 단가가 비어 있어 단가가 기록된 이전 입고 내역을 정정합니다.</p>}
+      {target.field === "unitPrice" && <p>{source.unitPrice === null && row.latestPricedPurchase &&
+        <>현재 재고에는 {row.latestPricedPurchase.date} 입고 단가 {row.latestPricedPurchase.unitPrice.toLocaleString("ko-KR")}원이 적용됩니다. </>}
+        저장하면 최근 입고 단가로 재고 금액을 다시 계산합니다.</p>}
       <fieldset disabled={blocked}>
         <label className="si-field">재고 금액(원)
-          <input inputMode="numeric" ref={row.stock > 0 ? initial : undefined} value={amount} maxLength={38}
+          <input inputMode="numeric" ref={focusUnit ? undefined : initial} value={amount} maxLength={38}
             readOnly={row.stock <= 0} placeholder="미기재" onChange={event => setInput({ field: "amount", value: event.target.value })} />
         </label>
         <label className="si-field">입고 단가(원)
-          <input inputMode="numeric" ref={row.stock <= 0 ? initial : undefined} value={unitPrice} maxLength={38}
+          <input inputMode="numeric" ref={focusUnit ? initial : undefined} value={unitPrice} maxLength={38}
             placeholder="미기재" onChange={event => setInput({ field: "unitPrice", value: event.target.value })} />
         </label>
         {row.stock === 0 && <p>현재 재고가 0이므로 입고 단가만 수정할 수 있습니다.</p>}
@@ -103,14 +113,17 @@ function PriceDialog({ target, editor, close }: { target: PriceTarget; editor: S
   </InventoryDialog>;
 }
 
-export function StockPriceCell({ editor, row, amount }: { editor: StockPriceEditor; row: StockItem; amount: string }) {
+export function StockPriceCell({ editor, row, amount, field }: {
+  editor: StockPriceEditor; row: StockItem; amount: string; field?: PriceInput["field"];
+}) {
   const [target, setTarget] = useState<PriceTarget | null>(null);
   const { snapshot } = editor;
-  if (!snapshot.permissions.write || !snapshot.lineCorrections) return <>{amount}</>;
+  if (!row.latestPurchase || !snapshot.permissions.write || !snapshot.lineCorrections) return <>{amount}</>;
+  const label = field === "unitPrice" ? "최근 입고 단가 정정" : field === "amount" ? "재고 금액 정정" : row.displayName + " 재고 금액 수정";
   return <>
-    <button type="button" className="si-stock-price-open" disabled={editor.disabled} aria-haspopup="dialog"
-      aria-label={row.displayName + " 재고 금액 수정"} aria-description={amount}
-      onClick={() => setTarget({ row, snapshot })}>{amount}</button>
+    <button type="button" className={field ? "si-stock-price-open si-stock-price-inline" : "si-stock-price-open"}
+      disabled={editor.disabled} aria-haspopup="dialog" aria-label={label} aria-description={amount}
+      onClick={() => setTarget({ row, snapshot, field })}>{amount}</button>
     {target && target.snapshot.projectId === snapshot.projectId && target.snapshot.actorId === snapshot.actorId &&
       target.row.item.id === row.item.id && <PriceDialog target={target} editor={editor} close={() => setTarget(null)} />}
   </>;
