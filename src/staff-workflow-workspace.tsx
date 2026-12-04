@@ -6,6 +6,7 @@ import { SharedDutyError, type SharedDutyScope, type SharedDuty } from "./shared
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import { WorkflowMaterialLibrary } from "./staff-workflow-material-library";
+import { WorkflowReferenceFiles } from "./workflow-reference-files";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
 import { StageHelpControl, useStageRequests } from "./staff-workflow-stage-help";
 import { WorkflowStageMemos } from "./staff-workflow-stage-memos";
@@ -860,6 +861,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       </div>}
       <WorkflowExpenditure entry={snapshot} editable={edit || review} disabled={locked || keepsDraft}
         onChange={expenditure => command({ op: "setExpenditure", id, expectedRevision: snapshot.revision, expenditure })} />
+      <WorkflowReferenceFiles key={scope.userId + "/" + snapshot.dutyId} mode="saved" dutyId={snapshot.dutyId}
+        fileApi={fileApi} disabled={locked} refresh={reloadToken} />
       {tasks && <WorkflowFinalEvidence details={details} links={stepLinks} files={filesLoading || filesError ? null : files}
         editable={edit || review} disabled={locked || keepsDraft} active={active}
         download={file => fileApi.download(file.caseId, file)} openStage={openEvidenceStage} />}

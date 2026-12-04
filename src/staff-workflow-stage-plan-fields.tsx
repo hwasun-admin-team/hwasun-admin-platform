@@ -5,17 +5,19 @@ import {
 } from "./staff-workflow-model";
 import "./staff-workflow-stage-plan-fields.css";
 
-export function WorkflowStagePlanFields({ step, index, onChange }: {
+export function WorkflowStagePlanFields({ step, index, dots = false, onChange }: {
   step: WorkflowStepDefinition;
   index: number;
+  dots?: boolean;
   onChange?: (plan: WorkflowStepPlan) => void;
 }) {
   const focusNew = useRef<string | null>(null);
   const children = step.subtasks ?? [];
+  const childLabel = dots ? "점업무" : "하위 작업";
   const stage = (index + 1) + "단계";
   const summary = [
     step.estimatedMinutes != null && "예상 " + step.estimatedMinutes + "분",
-    children.length > 0 && "하위 작업 " + children.length + "개",
+    children.length > 0 && childLabel + " " + children.length + "개",
   ].filter(Boolean).join(" · ");
   if (!onChange && !children.length) return summary ? <p className="sw-stage-plan-summary">{summary}</p> : null;
 
@@ -24,7 +26,7 @@ export function WorkflowStagePlanFields({ step, index, onChange }: {
   }
 
   return <details className="sw-stage-plan" data-workflow-stage-plan={step.key}>
-    <summary><span>소요시간·하위 작업</span>{summary && <small>{summary}</small>}</summary>
+    <summary><span>{dots ? "점업무·예상 소요시간" : "소요시간·하위 작업"}</span>{summary && <small>{summary}</small>}</summary>
     {onChange ? <div className="sw-stage-plan-fields">
       <label className="sw-stage-plan-time">예상 소요시간(분)
         <input type="number" min={1} max={workflowStepEstimateLimit} step={1} inputMode="numeric" aria-label={stage + " 예상 소요시간(분)"}
@@ -33,12 +35,12 @@ export function WorkflowStagePlanFields({ step, index, onChange }: {
             estimatedMinutes: event.currentTarget.value === "" ? null : event.currentTarget.valueAsNumber,
           })} />
       </label>
-      {children.length > 0 && <ul aria-label={stage + " 하위 작업"}>
+      {children.length > 0 && <ul aria-label={`${stage} ${childLabel}`}>
         {children.map((child, position) => {
           const row = stage + " " + (position + 1) + "번";
           return <li key={child.key} className="sw-stage-plan-child">
-            <label>하위 작업 {position + 1}
-              <input type="text" required maxLength={workflowStepTitleLimit} aria-label={row + " 하위 작업명"} value={child.title}
+            <label>{childLabel} {position + 1}
+              <input type="text" required maxLength={workflowStepTitleLimit} aria-label={`${row} ${childLabel}명`} value={child.title}
                 ref={node => { if (node && focusNew.current === child.key) { focusNew.current = null; node.focus(); } }}
                 onChange={event => changeChildren(children.map(item => item.key === child.key ? { ...item, title: event.currentTarget.value } : item))}
                 onBlur={() => { if (child.title !== child.title.trim()) changeChildren(children.map(item =>
@@ -46,7 +48,7 @@ export function WorkflowStagePlanFields({ step, index, onChange }: {
             </label>
             <label className="sw-stage-plan-important"><input type="checkbox" aria-label={row + " 중요"} checked={child.important}
               onChange={event => changeChildren(children.map(item => item.key === child.key ? { ...item, important: event.currentTarget.checked } : item))} />중요</label>
-            <button type="button" aria-label={row + " 하위 작업 제거"}
+            <button type="button" aria-label={`${row} ${childLabel} 제거`}
               onClick={() => changeChildren(children.filter(item => item.key !== child.key))}>제거</button>
             <label className="sw-stage-plan-child-evidence">준비할 자료
               <input type="text" maxLength={workflowStepTitleLimit} aria-label={row + " 준비할 자료"} value={child.evidenceHint ?? ""}
@@ -56,13 +58,13 @@ export function WorkflowStagePlanFields({ step, index, onChange }: {
           </li>;
         })}
       </ul>}
-      <button type="button" className="sw-stage-plan-add" aria-label={stage + " 하위 작업 추가"} disabled={children.length >= workflowStageSubtaskLimit}
+      <button type="button" className="sw-stage-plan-add" aria-label={`${stage} ${childLabel} 추가`} disabled={children.length >= workflowStageSubtaskLimit}
         onClick={() => {
           const key = crypto.randomUUID();
           focusNew.current = key;
           changeChildren([...children, { key, title: "", important: false, done: false }]);
-        }}>하위 작업 추가</button>
-    </div> : children.length > 0 ? <ul className="sw-stage-plan-preview" aria-label={stage + " 하위 작업"}>
+        }}>{childLabel} 추가</button>
+    </div> : children.length > 0 ? <ul className="sw-stage-plan-preview" aria-label={`${stage} ${childLabel}`}>
       {children.map(child => <li key={child.key}>{child.title}{child.important && <small>중요</small>}
         {child.evidenceHint && <span>준비할 자료 · {child.evidenceHint}</span>}</li>)}
     </ul> : null}

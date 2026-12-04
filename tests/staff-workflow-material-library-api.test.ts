@@ -74,3 +74,23 @@ it("rejects inconsistent reference identities and discards a library response af
   rpc.mockImplementationOnce(async () => { active = false; return { data: pages }; });
   await expect(api.searchMaterials()).rejects.toMatchObject({ code: "access" });
 });
+
+it("rechecks the selected execution and original after downloading a reference, including when the execution was reassigned in flight", async () => {
+  const { scope, original, linked, client, rpc, download } = await materialExample();
+  const row = { file: original, caseTitle: "이번 달", sourceTitle: "지난달",
+    stepTitle: null, dotTitle: null, usedAt: original.uploadedAt, isDefault: true, canSetDefault: false };
+  let visible = true;
+  rpc.mockImplementation(async name => {
+    if (name === "portal_staff_workflow_map_files_v1") return { data: { items: visible ? [row] : [], hasMore:false } };
+    if (name === "portal_staff_workflow_file_list_v1") return { data:[original] };
+    throw new Error(name);
+  });
+  const api = createStaffWorkflowFilesApi(client, scope, () => true);
+  expect(await api.listReferenceFiles(linked.caseId)).toEqual([row]);
+  expect(await api.downloadReference(linked.caseId,original)).toBeInstanceOf(Blob);
+  expect(rpc).toHaveBeenCalledWith("portal_staff_workflow_map_files_v1", { p_project_id:scope.projectId,
+    p_expected_actor_id:scope.userId, p_context:{caseId:linked.caseId,referencesOnly:true},p_offset:0,
+    p_source_case_id:original.caseId, p_file_id:original.id });
+  download.mockImplementationOnce(async () => { visible=false; return { data: new Blob(["합성 시험 자료"]) }; });
+  await expect(api.downloadReference(linked.caseId,original)).rejects.toMatchObject({ code: "access" });
+});

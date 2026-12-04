@@ -4,8 +4,9 @@ import { seoulToday } from "./directory-presentation";
 import { opsDate } from "./operations-model";
 import { SharedDutyError, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveStaffWorkflowRequest, type createStaffWorkflowApi } from "./staff-workflow-api";
-import { stepsFromWorkflowCase, workflowProcedures, workflowStageSubtaskLimit, workflowStepLimit,
-  type WorkflowCommand, type WorkflowDetails } from "./staff-workflow-model";
+import { startFromWorkflowProcedure, stepsFromWorkflowCase, workflowProcedures, workflowStageSubtaskLimit, workflowStepLimit,
+  type WorkflowCommand, type WorkflowDetails, type WorkflowProcedureTemplate } from "./staff-workflow-model";
+import { findMapWorkflowProcedure } from "./staff-workflow-procedures-api";
 import { StaffWorkflowTimelineEditor, type TimelineEditChange } from "./staff-workflow-timeline-editor";
 import type { WorkflowMapNode, WorkflowMapSnapshot } from "./staff-workflow-map";
 import { mapRegistrationBounds, workflowMapRegisterPeriods, type WorkflowMapRegisterPeriod } from "./staff-workflow-whiteboard";
@@ -23,11 +24,23 @@ type NodeProps = ActionProps & {
   tasks: readonly SharedDuty[];
   snapshot: WorkflowMapSnapshot;
   selected?: WorkflowMapNode | null;
+  selectedSection?: string;
+  selectedMiddle?: string;
+  selectedBoardTaskId?: string;
+  procedures?: readonly WorkflowProcedureTemplate[];
   onCreated: (nodeId: string, parentNodeId?: string) => void;
 };
 
 type StageEditor = { details: WorkflowDetails; kind: "stage" | "dot"; stepKey: string };
-type BandDraft = { title: string; section?: string; parent?: { id: string; caseId: string; stepKey: string; title: string }; createdId?: string };
+type BandDraft = {
+  title: string;
+  section: string;
+  middle?: string;
+  boardTaskId?: string;
+  procedure?: WorkflowProcedureTemplate;
+  parent?: { id: string; caseId: string; stepKey: string; title: string };
+  createdId?: string;
+};
 
 function useMapWrite(props: ActionProps) {
   const writing = useRef(false);
@@ -116,7 +129,11 @@ export function WorkMapNodeActions(props: NodeProps) {
   function startBand(withParent = false) {
     action.setError("");
     action.setMessage("");
-    setBand({ title: "", section: selected?.section,
+    const section = props.selectedSection || selected?.section || workflowProcedures.general.section;
+    const middle = props.selectedMiddle;
+    const boardTaskId = props.selectedBoardTaskId;
+    const procedure = middle && findMapWorkflowProcedure(props.procedures ?? [], { section, middleTitle: middle, boardTaskId });
+    setBand({ title: "", section, middle, boardTaskId, procedure: procedure || undefined,
       ...(withParent && caseId && currentStage ? { parent: { id: "duty:" + caseId + "/stage:" + currentStage.key,
         caseId, stepKey: currentStage.key, title: currentStage.title } } : {}) });
   }
@@ -126,10 +143,15 @@ export function WorkMapNodeActions(props: NodeProps) {
     if (!band || !band.title.trim()) return;
     void action.run(async () => {
       const title = band.title.trim();
-      const id = band.createdId ?? await command({ op: "create", mode: "new", category: "general", year: Number(seoulToday().slice(0, 4)),
+      const today = seoulToday();
+      const plan = band.procedure ? startFromWorkflowProcedure(band.procedure, today) : {
+        mode: "new" as const, category: "general" as const, year: Number(today.slice(0, 4)),
         basisVersion: workflowProcedures.general.version, sourceCaseId: null, steps: stepsFromWorkflowCase("general"),
+      };
+      const id = band.createdId ?? await command({ op: "create", ...plan,
         task: { op: "create", title, assigneeId: scope.userId, visibility: "private", dueOn: null,
-          structure: { section: band.section || workflowProcedures.general.section, workType: null, checklist: [] },
+          ...(band.boardTaskId && { boardSource: { taskId: band.boardTaskId, itemId: null } }),
+          structure: { section: band.section, workType: null, checklist: [] },
           calendar: { startOn: null, importance: "high", recurring: false, color: null } } });
       if (band.parent) {
         setBand({ ...band, createdId: id });
@@ -164,6 +186,7 @@ export function WorkMapNodeActions(props: NodeProps) {
     </div>}
     {band && <form className="work-map-band-form" onSubmit={saveBand} aria-label="띠업무 추가">
       {band.parent && <p>연결할 단계 · {band.parent.title}</p>}
+      <p>{band.section}{band.middle && " › " + band.middle}{band.procedure && " · 기본 절차 " + band.procedure.revision + "판"}</p>
       <label>띠업무 이름<input autoFocus required maxLength={200} disabled={action.disabled || !!band.createdId} value={band.title}
         onChange={event => setBand({ ...band, title: event.currentTarget.value })} /></label>
       <div className="work-map-action-buttons">

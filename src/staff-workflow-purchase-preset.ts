@@ -23,7 +23,8 @@ export function purchasePlanForDraft(plan: WorkflowStart | null, year: number, p
     return { mode: "new", category: "general", year: plan?.year || year, basisVersion: workflowProcedures.general.version,
       sourceCaseId: null, steps: purchasePhases.map(phase => purchasePhaseDefinition(phase, true)) };
   }
-  if (plan.mode === "template" || (plan.mode !== "new" && !plan.sourceCaseId)) return null;
+  const fromMap = plan.mode === "template" && plan.basisVersion === "map-v1";
+  if (!fromMap && (plan.mode === "template" || plan.mode !== "new" && !plan.sourceCaseId)) return null;
   const additions = missingPurchaseSteps(plan.steps, phases);
   if (!additions.length || plan.steps.length + additions.length > workflowStepLimit) return null;
   return { ...plan, mode: plan.mode === "repeat" ? "adapt" : plan.mode, steps: [...plan.steps, ...additions] };

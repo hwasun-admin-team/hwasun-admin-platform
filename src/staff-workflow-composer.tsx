@@ -104,34 +104,43 @@ export function StaffWorkflowComposer({
     }
   }
 
+  function moveStep(index: number, target: number) {
+    onChange(current => {
+      if (!current || target < 0 || target >= current.steps.length) return current;
+      const steps = [...current.steps];
+      const [step] = steps.splice(index, 1);
+      steps.splice(target, 0, step);
+      return {...current, steps};
+    });
+  }
+
   function setStep(key: string, change: Partial<WorkflowStepDefinition>) {
     onChange(current => current && ({ ...current, steps: current.steps.map(step => step.key === key ? { ...step, ...change } : step) }));
   }
 
   const freshPurchase = usesFreshPurchaseBaseline(value);
   const procedure = value && workflowProcedures[value.category];
-  const usesBoard = value?.mode === "template";
-  const boardProcedure = usesBoard ? procedures.find(item => item.id === value.templateId && item.revision === value.templateRevision) : undefined;
+  const usesTemplate = value?.mode === "template";
+  const usesMap = usesTemplate && value.basisVersion === "map-v1";
+  const usesBoard = usesTemplate && !usesMap;
+  const latestProcedure = usesTemplate ? procedures.find(item => item.id === value.templateId) : undefined;
+  const boardProcedure = latestProcedure?.revision === value?.templateRevision ? latestProcedure : undefined;
   const usesPrior = value && (value.mode === "repeat" || value.mode === "adapt");
   const prior = usesPrior && source?.id === value.sourceCaseId ? source : null;
   const suggestions = usesPrior ? cases.filter(item => item.category === value.category && item.status === "closed") : [];
-  return <section className="sw-composer" aria-labelledby={group}>
-    <div className="sw-composer-heading">
-      <h3 id={group}>진행 방식</h3>
-      {value && <button type="button" className="sw-composer-simple" onClick={() => { resetSource(); onChange(null); }}>일정만 등록</button>}
-    </div>
-    {(procedures.length > 0 || proceduresLoading || !!proceduresError || usesBoard) && <div className="sw-composer-board">
-      <label>업무분장표 절차<select value={boardProcedure?.id ?? ""}
+  const startOptions = <>
+    {(procedures.length > 0 || proceduresLoading || !!proceduresError || usesTemplate) && <div className="sw-composer-board">
+      <label>{usesMap ? "등록 기본 절차" : "업무분장표 절차"}<select value={boardProcedure?.id ?? ""}
         disabled={proceduresLoading || !procedures.length} onChange={event => chooseProcedure(event.target.value)}>
         <option value="">{proceduresLoading ? "업무분장표 절차 조회 중" : "업무 구분 선택"}</option>
-        {procedures.map(item => <option key={item.id} value={item.id}>{item.section}</option>)}
+        {procedures.map(item => <option key={item.id} value={item.id}>{item.middleTitle ? `${item.middleTitle} · 지도 기본 절차` : item.section}</option>)}
       </select></label>
       {proceduresError && <div className="sw-composer-retry">
         <p className="sw-composer-error" role="status">{proceduresError}</p>
         <button type="button" onClick={onRefresh}>절차 다시 조회</button>
       </div>}
       {usesBoard && !boardProcedure && !proceduresLoading && !proceduresError &&
-        <p className="sw-composer-error" role="status">업무분장표 절차가 변경되었습니다. 최신 절차를 다시 선택해 주세요.</p>}
+        <p className="sw-composer-error" role="status">기본 절차가 변경되었습니다. 최신 절차를 다시 선택해 주세요.</p>}
     </div>}
     <div className="sw-composer-modes" role="group" aria-label="업무 시작 방식">
       {(Object.keys(modeDescriptions) as ManualMode[]).map(mode => <button
@@ -146,10 +155,22 @@ export function StaffWorkflowComposer({
         resetSource();
         onChange(current => purchasePlanForDraft(current, Number(date.slice(0, 4)), phases) ?? current);
       }} />
+  </>;
+  return <section className="sw-composer" aria-labelledby={group}>
+    <div className="sw-composer-heading">
+      <h3 id={group}>진행 방식</h3>
+      {value && <button type="button" className="sw-composer-simple" onClick={() => { resetSource(); onChange(null); }}>일정만 등록</button>}
+    </div>
+    {usesMap && !boardProcedure && !proceduresLoading && <div className="sw-composer-retry">
+      <p role="alert">{proceduresError || "지도 기본 절차가 변경되었습니다. 최신 절차를 불러와 이번 등록 내용을 확인해 주세요."}</p>
+      {latestProcedure ? <button type="button" onClick={() => chooseProcedure(latestProcedure.id)}>최신 지도 기본 절차 불러오기</button>
+        : <button type="button" onClick={onRefresh}>기본 절차 다시 조회</button>}
+    </div>}
+    {usesMap ? <details className="sw-composer-alternatives"><summary>다른 진행 방식 선택</summary>{startOptions}</details> : startOptions}
     {value && procedure && <>
       <div className="sw-composer-controls">
         <div className="sw-composer-fields">
-          {usesBoard ? <div className="sw-composer-board-type"><span>업무 종류</span><strong>{workflowCategoryLabels[value.category]}</strong></div> :
+          {usesTemplate ? <div className="sw-composer-board-type"><span>업무 종류</span><strong>{workflowCategoryLabels[value.category]}</strong></div> :
           <label>업무 종류<select value={value.category} onChange={event => chooseCategory(event.target.value as WorkflowCategory)}>
             {Object.entries(workflowCategoryLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </select></label>}
@@ -180,14 +201,14 @@ export function StaffWorkflowComposer({
           <ol>{prior.steps.map(step => <li key={step.key}>{step.title} · {workflowStatusLabels[step.status]}</li>)}</ol>
         </details>}
         {!!value.steps.length && <section className="sw-composer-steps" aria-label="진행 순서">
-          <div className="sw-composer-heading"><h4>진행 순서</h4><span>{usesBoard
+          <div className="sw-composer-heading"><h4>진행 순서</h4><span>{usesMap ? `지도 기본 절차 ${value.templateRevision}판 · 이번 등록에만 변경 적용` : usesBoard
             ? `${boardProcedure?.section ?? "업무분장표"} · ${value.templateRevision}판`
             : `현재 기본 절차 · ${workflowVersionLabel(procedure.version)}`}</span></div>
           {value.steps.length > workflowStepLimit && <p className="sw-composer-error" role="alert">
             현재 절차까지 포함하면 단계가 {workflowStepLimit}개를 넘습니다. 비슷한 업무에서 시작해 불필요한 단계를 제외해 주세요.
           </p>}
           <ol>{value.steps.map((step, index) => {
-            const standard = usesBoard || procedure.steps.some(item => item.key === step.key);
+            const standard = usesBoard || !usesMap && procedure.steps.some(item => item.key === step.key);
             const editableTitle = !usesBoard && (!standard || !!purchasePhaseForStep(step));
             return <li key={step.key}><div className="sw-composer-step-line" data-custom={standard ? undefined : "true"}>
               {!editableTitle ? <span className="sw-composer-step-title">{step.title}</span>
@@ -199,11 +220,15 @@ export function StaffWorkflowComposer({
                   onChange={event => setStep(step.key, { requirement: event.target.value as WorkflowRequirement })}>
                   {Object.entries(workflowRequirementLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
                 </select></label>}
-              {value.mode !== "repeat" && !standard && <button type="button" aria-label={`${step.title || "단계"} 제외`}
+              {usesMap && <span className="sw-composer-order">
+                <button type="button" aria-label={`${index + 1}단계 위로 이동`} disabled={index === 0} onClick={() => moveStep(index,index-1)}>위로</button>
+                <button type="button" aria-label={`${index + 1}단계 아래로 이동`} disabled={index === value.steps.length-1} onClick={() => moveStep(index,index+1)}>아래로</button>
+              </span>}
+              {value.mode !== "repeat" && !standard && <button type="button" disabled={usesMap && value.steps.length === 1} aria-label={`${step.title || "단계"} 제외`}
                 onClick={() => onChange(current => current && { ...current, steps: current.steps.filter(item => item.key !== step.key) })}>제외</button>}
             </div>
               {step.hint && <p className="sw-composer-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
-              <WorkflowStagePlanFields step={step} index={index} onChange={usesBoard ? undefined : plan => setStep(step.key, plan)} />
+              <WorkflowStagePlanFields step={step} index={index} dots={usesMap} onChange={usesBoard ? undefined : plan => setStep(step.key, plan)} />
             </li>;
           })}</ol>
           {value.mode !== "repeat" && !usesBoard && <button type="button" disabled={value.steps.length >= workflowStepLimit} onClick={() => {

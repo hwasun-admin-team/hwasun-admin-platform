@@ -168,3 +168,44 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await db.close();
   }
 });
+
+test("calendar chooses the map procedure by the board identity and edits only the active draft", async ({page}) => {
+  test.setTimeout(90_000);
+  const service = workflowSqlService();
+  const base = {category:"general",revision:1,domainKey:"finance",section:finance,middleTitle,
+    steps:[{key:"prepare",title:"계약 원본 대조",requirement:"required",subtasks:[{key:"file",title:"첨부 확인",important:true,done:false}]},
+      {key:"closing",title:"증빙 정리",requirement:"optional"}]};
+  try {
+    await setupInstitution();
+    await openCalendar(page, "staff", service);
+    await page.route("**/rest/v1/rpc/portal_staff_workflow_procedure_list_v1", route => route.fulfill({json:{procedures:[
+      {...base,id:randomUUID(),boardTaskId:financeTask},
+      {...base,id:randomUUID(),boardTaskId:educationTask,domainKey:"education",section:education,
+        steps:[{key:"edu",title:"교육 일정 확인",requirement:"required"}]},
+    ]}}));
+    await page.reload();
+    const form = await registration(page);
+    const major = form.getByRole("combobox",{name:"대분류",exact:true});
+    const middle = form.getByRole("combobox",{name:"중분류 선택하기"});
+    await major.selectOption({label:finance});
+    await middle.selectOption(financeTask);
+    await expect(form.getByLabel("단계 1",{exact:true})).toHaveValue("계약 원본 대조");
+    await form.getByLabel("단계 1",{exact:true}).fill("이번 달 원본 확인");
+    await form.getByRole("button",{name:"1단계 아래로 이동"}).click();
+    await expect(form.getByLabel("단계 2",{exact:true})).toHaveValue("이번 달 원본 확인");
+    const stage = form.locator("[data-workflow-stage-plan=prepare]");
+    await stage.locator("summary").click();
+    await stage.getByLabel("2단계 1번 점업무명").fill("이번 회차 첨부");
+    await stage.getByRole("button",{name:"2단계 점업무 추가"}).click();
+    await stage.getByLabel("2단계 2번 점업무명").fill("서명 확인");
+    await major.selectOption({label:education});
+    await middle.selectOption(educationTask);
+    await expect(form.getByLabel("단계 1",{exact:true})).toHaveValue("교육 일정 확인");
+    await major.selectOption({label:finance});
+    await middle.selectOption(financeTask);
+    await expect(form.getByLabel("단계 1",{exact:true})).toHaveValue("계약 원본 대조");
+    await stage.locator("summary").click();
+    await expect(stage.getByLabel("1단계 1번 점업무명")).toHaveValue("첨부 확인");
+    await expect(stage.getByLabel("1단계 2번 점업무명")).toHaveCount(0);
+  } finally { await db.close(); }
+});

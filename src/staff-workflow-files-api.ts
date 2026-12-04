@@ -1,3 +1,5 @@
+import { workflowMapFileMethods } from "./staff-workflow-map-files";
+export type { MapFileContext, MapFileItem, WorkflowFileReference } from "./staff-workflow-map-files";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decodeFoundationText } from "./foundation-csv-preview";
 import { foundationFileAccept, foundationFileLimit, inspectFoundationFile } from "./foundation-file-import";
@@ -144,7 +146,17 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     const stored = parseStaffWorkflowFile(match, file.caseId);
     if (stored.sha256 !== file.sha256 || stored.size !== file.size) throw retry();
   }
+  async function download(caseId: string, record: StaffWorkflowFile) {
+    const stored = parseStaffWorkflowFile(record, caseId);
+    if (stored.originalFileId) await verifyListed(stored);
+    const blob = await readBytes(scope.projectId + "/" + staffWorkflowOriginalKey(stored), stored.size, stored.sha256);
+    // Access and metadata may have changed while a large download was in flight.
+    await verifyListed(stored);
+    return blob;
+  }
   return {
+    ...workflowMapFileMethods(request, download, parseStaffWorkflowFile, workflowMaterialPageSize),
+    download,
     list,
     async searchMaterials({ query = "", section = "", dotTitle = "", dotKey = "", offset = 0 }: WorkflowMaterialQuery = {}) {
       if (!Number.isSafeInteger(offset) || offset < 0) throw invalid("자료 목록을 다시 조회해 주세요.");
@@ -231,13 +243,6 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
       }
       return verified(await rpc("portal_staff_workflow_file_commit_v1", caseId, { p_file_id: fileId }));
     },
-    async download(caseId: string, record: StaffWorkflowFile) {
-      const stored = parseStaffWorkflowFile(record, caseId);
-      if (stored.originalFileId) await verifyListed(stored);
-      const blob = await readBytes(scope.projectId + "/" + staffWorkflowOriginalKey(stored), stored.size, stored.sha256);
-      // Access and metadata may have changed while a large download was in flight.
-      await verifyListed(stored);
-      return blob;
-    },
+
   };
 }

@@ -10,6 +10,19 @@ export type ProcedureInput = Pick<WorkflowProcedureTemplate, "domainKey" | "sect
   expectedRevision: number;
 };
 
+export type MapWorkflowCategory = { section: string; middleTitle: string; boardTaskId?: string | null };
+type MapProcedureInput = Omit<ProcedureInput, "domainKey"> & MapWorkflowCategory & (
+  { sourceCaseId?: undefined } | { sourceCaseId: string; sourceRevision: number; expectedSourceProcedureId: string | null }
+);
+
+export function findMapWorkflowProcedure(procedures: readonly WorkflowProcedureTemplate[], target: MapWorkflowCategory) {
+  if (target.boardTaskId) return procedures.find(row => !!row.middleTitle && row.boardTaskId === target.boardTaskId);
+  const section = target.section.trim().normalize();
+  const middle = target.middleTitle.trim().normalize();
+  return procedures.find(row => !!row.middleTitle && !row.boardTaskId &&
+    row.section.trim().normalize() === section && row.middleTitle.trim().normalize() === middle);
+}
+
 function malformed(): never {
   throw new SharedDutyError("unavailable", "공유 절차의 조회 또는 저장 결과를 확인하지 못했습니다.");
 }
@@ -25,12 +38,15 @@ function member<T extends object>(value: unknown, options: T): Extract<keyof T, 
 }
 
 function procedure(input: unknown): WorkflowProcedureTemplate {
-  const { id, domainKey, section, category, revision, steps } = record(input);
+  const { id, domainKey, section, category, revision, steps, middleTitle, boardTaskId } = record(input);
   if (!opsUUID(id) || typeof domainKey !== "string" || typeof section !== "string" ||
+      (middleTitle !== undefined && (typeof middleTitle !== "string" || !middleTitle.trim() ||
+        (boardTaskId !== null && typeof boardTaskId !== "string"))) ||
       typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1 ||
       !Array.isArray(steps) || steps.length < 1 || steps.length > workflowStepLimit) return malformed();
   return {
     id, domainKey, section, category: member(category, workflowCategoryLabels), revision,
+    ...(typeof middleTitle === "string" && { middleTitle, boardTaskId: typeof boardTaskId === "string" ? boardTaskId : null }),
     steps: steps.map(value => {
       const row = record(value);
       const { key, title, requirement, hint } = row;
@@ -67,6 +83,13 @@ export function createStaffWorkflowProceduresApi(client: SupabaseClient, scope: 
       const { procedures } = await call("portal_staff_workflow_procedure_list_v1");
       if (!Array.isArray(procedures)) return malformed();
       return procedures.map(procedure);
+    },
+    async saveMap(input: MapProcedureInput) {
+      const data = await call("portal_staff_workflow_map_procedure_save_v1", {
+        p_procedure: { ...input, boardTaskId: input.boardTaskId ?? null,
+          steps: input.steps.map(step => ({ ...step, estimatedMinutes: step.estimatedMinutes ?? null, subtasks: step.subtasks ?? [] })) },
+      });
+      return procedure(data);
     },
     async save(input: ProcedureInput) {
       const data = await call("portal_staff_workflow_procedure_save_v1", { p_procedure: input });

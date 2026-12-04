@@ -2,7 +2,11 @@ import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyError, type createSharedDutyApi, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveStaffWorkflowRequest, type createStaffWorkflowApi } from "./staff-workflow-api";
 import type { WorkflowMapNode, WorkflowMapSnapshot } from "./staff-workflow-map";
-import { workflowStepTitleLimit, type WorkflowCommand } from "./staff-workflow-model";
+import { workflowStepTitleLimit, type WorkflowCommand, type WorkflowRequirement } from "./staff-workflow-model";
+
+export type MapPlanEdit =
+  | {kind: "stage"; estimatedMinutes: number | null; requirement: WorkflowRequirement}
+  | {kind: "dot"; important: boolean; evidenceHint: string};
 
 type Options = {
   api: Pick<ReturnType<typeof createStaffWorkflowApi>, "get" | "command">;
@@ -41,13 +45,14 @@ export function createMapRenamer({ api, dutyApi, scope, canManage, tasks, snapsh
     return !!(duty?.revision ?? entry?.dutyRevision);
   }
 
-  async function rename(node: WorkflowMapNode, input: string): Promise<void> {
+  async function rename(node: WorkflowMapNode, input: string, plan?: MapPlanEdit): Promise<void> {
     if (!canRename(node)) throw denied();
     const title = input.trim();
     if (!title || [...title].length > titleLimit(node) || /[\u0000-\u001f\u007f]/u.test(title)) {
       throw new SharedDutyError("invalid", "업무 이름을 " + titleLimit(node) + "자 이내로 입력해 주세요.");
     }
-    if (title === node.title) return;
+    if (plan && (!node.stepKey || (plan.kind === "dot") !== !!node.dotKey)) throw changed();
+    if (title === node.title && !plan) return;
     const entry = cases.get(node.dutyId);
     if (!node.stepKey) {
       const dutyRevision = duties.get(node.dutyId)?.revision;
@@ -73,15 +78,18 @@ export function createMapRenamer({ api, dutyApi, scope, canManage, tasks, snapsh
       throw new SharedDutyError("invalid", "생략이 승인된 필수 단계는 기존 계획과 승인 기록을 유지합니다.");
     }
     const currentTitle = dot?.title ?? stage.title;
-    if (currentTitle === title) return;
+    if (currentTitle === title && !plan) return;
     if (details.case.revision !== entry?.revision || currentTitle !== node.title) throw changed();
 
     const subtasks = stage.subtasks ?? [];
     const command: WorkflowCommand = {
       op: "editTimeline", action: "update", id: node.dutyId,
       expectedRevision: entry.revision, stepKey: stage.key, title: dot ? stage.title : title,
-      estimatedMinutes: stage.estimatedMinutes ?? null,
-      subtasks: dot ? subtasks.map(item => item.key === dot.key ? { ...item, title } : item) : subtasks,
+      estimatedMinutes: plan?.kind === "stage" ? plan.estimatedMinutes : stage.estimatedMinutes ?? null,
+      ...(plan?.kind === "stage" && plan.requirement !== stage.requirement && { requirement: plan.requirement }),
+      subtasks: dot ? subtasks.map(item => item.key === dot.key ? {
+        ...item, title, ...(plan?.kind === "dot" && { important: plan.important, evidenceHint: plan.evidenceHint.trim() }),
+      } : item) : subtasks,
     };
     const request = await reserveStaffWorkflowRequest(scope, command);
     await api.command(command, request.id);
