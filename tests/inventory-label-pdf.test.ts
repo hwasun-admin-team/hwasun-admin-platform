@@ -134,7 +134,7 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
-  it("rounds and justifies only the book title while keeping the catalog rows fixed", async () => {
+  it("fits four title lines at up to eight visible glyphs per line in the wider rounded frame", async () => {
     const classificationColors = { 기타2: { fill: [215, 228, 250], ink: [39, 58, 104] } } as const;
     const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes, classificationColors }));
     try {
@@ -203,20 +203,21 @@ describe("physical inventory label PDFs", () => {
         const rightText = joined(right);
         const [publisher, author, topic] = ["출판사", "지은이", "주제"]
           .map(value => right.find(run => run.str.trim().startsWith(value))!);
-        const title = right.filter(run => [15.75, 16.5, 18.5, 19, 21].some(size => Math.abs(run.transform[0] - size) < 0.01));
+        const title = right.filter(run => [13, 13.5, 14.5].some(size => Math.abs(run.transform[0] - size) < 0.01));
         for (const run of title) titleSizes.add(Math.round(run.transform[0] * 10) / 10);
         expect(title.length).toBeGreaterThan(0);
         const titleBaselines = [...new Set(title.map(run => run.transform[5]))].sort((a, b) => b - a);
-        expect(titleBaselines.length).toBeLessThanOrEqual(3);
-        expect(title.every(run => run.transform[4] >= mm(left + 47.2) - 0.1 && run.transform[5] > publisher.transform[5])).toBe(true);
-        for (const baseline of titleBaselines.slice(0, -1)) {
+        expect(titleBaselines.length).toBeLessThanOrEqual(4);
+        if (slot === 4) expect(titleBaselines).toHaveLength(4);
+        expect(title.every(run => run.transform[4] >= mm(left + 45.9) - 0.1 && run.transform[5] > publisher.transform[5])).toBe(true);
+        for (const baseline of titleBaselines) {
           const runs = title.filter(run => run.transform[5] === baseline);
-          const rightEdge = Math.max(...runs.map(run => run.transform[4] + run.width));
-          expect(Math.abs(rightEdge - mm(left + 91.7))).toBeLessThan(1);
+          expect(Array.from(joined(runs).normalize("NFC")).length).toBeLessThanOrEqual(8);
+          expect(Math.max(...runs.map(run => run.transform[4] + run.width))).toBeLessThanOrEqual(mm(left + 92.2) + 1);
         }
-        expect(sheet.hasInk(left + 45, top + 16)).toBe(true);
-        expect(sheet.hasInk(left + 67, top + 3.2)).toBe(true);
-        expect(sheet.hasInk(left + 45, top + 3.2)).toBe(false);
+        expect(sheet.hasInk(left + 43.7, top + 16)).toBe(true);
+        expect(sheet.hasInk(left + 67, top + 2.2)).toBe(true);
+        expect(sheet.hasInk(left + 43.7, top + 2.2)).toBe(false);
         for (const [index, run] of [publisher, author, topic].entries()) {
           expect(run.transform[5]).toBeCloseTo(mm(297 - top - 29.4 - 5.5 * index) - 11.15, 2);
         }
@@ -254,7 +255,8 @@ describe("physical inventory label PDFs", () => {
     const labels = batch.map((entry, index) => ({ serial: entry.serial,
       ...(index === 2 ? { bookNumber: "42-1" } : index === 3 ? { bookNumber: "57" }
         : index === 4 ? { bookNumber: "2147483647-2147483647" } : {}),
-      title: index === 0 ? "한".repeat(300) : "같은 제목의 책",
+      title: index === 0 ? "한".repeat(300) : index === 2 ? "가나다라마바사아"
+        : index === 3 ? "가나다라마바사아자" : "같은 제목의 책",
       classificationCode: [301, 220, 111][index] ?? null,
       kdcClassification: kdcValues[index - 2] ?? null,
       payload: encodeLibraryQR(libraryProject, ids[index]) }));
@@ -282,6 +284,16 @@ describe("physical inventory label PDFs", () => {
           const footer = sheet.runs.filter(run => run.transform[4] >= code.x - 0.1 &&
             run.transform[4] < code.x + code.width && run.transform[5] < code.y && run.transform[5] > code.y - mm(9));
           expect(joined(footer)).toBe(group[index].bookNumber ?? String(group[index].serial).padStart(4, "0"));
+          if (page === 1 && (index === 0 || index === 2 || index === 3)) {
+            const runs = sheet.runs.filter(run => [13, 13.5, 14.5].includes(run.transform[0]) &&
+              run.transform[4] >= code.x + mm(33.4) - 0.1 && run.transform[4] < code.x + mm(81.5) &&
+              run.transform[5] > code.y + mm(15.1) && run.transform[5] < code.y + mm(42));
+            const rows = [...new Set(runs.map(run => run.transform[5]))].sort((a, b) => b - a)
+              .map(baseline => joined(runs.filter(run => run.transform[5] === baseline)));
+            if (index === 0) expect(rows).toEqual(["한".repeat(8), "한".repeat(8), "한".repeat(8), "한".repeat(7) + "…"]);
+            if (index === 2) expect(rows).toEqual(["가나다라마바사아"]);
+            if (index === 3) expect(rows).toEqual(["가나다라마바사아", "자"]);
+          }
         }
       }
       expect(() => parseLibraryQR(encodeInventoryItemQR(projectId,itemId),projectId)).toThrow("도서 QR");
