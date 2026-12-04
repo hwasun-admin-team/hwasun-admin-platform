@@ -22,19 +22,19 @@ function VacantNumbers({ api, disabled, select }: {
       if (!result.numbers.length && offset > 0) setOffset(Math.max(0, Math.floor((result.total - 1) / pageSize) * pageSize));
       else setPage(result);
     }, reason => {
-      if (current) setError(reason instanceof Error ? reason.message : "빈 자리를 조회하지 못했습니다.");
+      if (current) setError(reason instanceof Error ? reason.message : "빈 번호를 조회하지 못했습니다.");
     });
     return () => { current = false; };
   }, [api, offset, attempt]);
 
   return <div className="lb-vacant-numbers">
-    {error ? <><p role="alert" className="lb-error">{error}</p><button type="button" onClick={() => setAttempt(value => value + 1)}>빈 자리 다시 조회</button></> :
-      !page ? <p role="status">빈 자리를 조회하고 있습니다.</p> :
-      !page.total ? <p role="status">삭제나 번호 이동으로 생긴 빈 자리가 없습니다.</p> : <>
-        <p>빈 자리 {page.total}개 · 이동할 번호를 선택하세요.</p>
+    {error ? <><p role="alert" className="lb-error">{error}</p><button type="button" onClick={() => setAttempt(value => value + 1)}>빈 번호 다시 조회</button></> :
+      !page ? <p role="status">빈 번호를 조회하고 있습니다.</p> :
+      !page.total ? <p role="status">삭제나 번호 이동으로 생긴 빈 번호가 없습니다.</p> : <>
+        <p>빈 번호 {page.total}개 · 이동할 번호를 선택하세요.</p>
         <div className="lb-number-options">{page.numbers.map(number => <button key={number} type="button"
-          disabled={disabled} aria-label={`빈 자리 ${number}번 선택`} onClick={() => select(number)}>{number}</button>)}</div>
-        {page.total > pageSize && <nav className="lb-number-options" aria-label="빈 자리 페이지">
+          disabled={disabled} aria-label={`빈 번호 ${number}번 선택`} onClick={() => select(number)}>{number}</button>)}</div>
+        {page.total > pageSize && <nav className="lb-number-options" aria-label="빈 번호 페이지">
           <button type="button" disabled={disabled || !offset} onClick={() => setOffset(offset - pageSize)}>이전</button>
           <span>{Math.floor(offset / pageSize) + 1} / {Math.ceil(page.total / pageSize)}</span>
           <button type="button" disabled={disabled || offset + pageSize >= page.total} onClick={() => setOffset(offset + pageSize)}>다음</button>
@@ -43,9 +43,10 @@ function VacantNumbers({ api, disabled, select }: {
   </div>;
 }
 
-export function LibraryBookNumberField({ api, currentNumber, bookId, edit, disabled, onChange }: {
+export function LibraryBookNumberField({ api, currentNumber, bookId, edit, disabled, onChange, id, autoFocus }: {
   api: LibraryApi; currentNumber: string; bookId: string; edit: BookNumberEdit; disabled: boolean;
   onChange: (edit: BookNumberEdit) => void;
+  id?: string; autoFocus?: boolean;
 }) {
   const [checking, setChecking] = useState(false);
   const [showVacancies, setShowVacancies] = useState(false);
@@ -79,10 +80,17 @@ export function LibraryBookNumberField({ api, currentNumber, bookId, edit, disab
     }
   }
 
-  return <div className="lb-number-field">
+  const help = checking ? "도서 번호를 확인하고 있습니다." :
+    !number ? "양의 정수 또는 139-1과 같은 복본 번호를 입력하세요." :
+    number === currentNumber ? "" :
+    !edit.slot ? "변경할 번호를 확인해 주세요." :
+    edit.slot.occupant ? `저장하면 ‘${edit.slot.occupant.title}’의 ${number}번과 이 책의 ${currentNumber}번을 교환합니다.` :
+    `저장하면 이 책은 ${number}번으로 이동하고 ${currentNumber}번은 빈 번호가 됩니다.`;
+
+  return <div id={id} className="lb-number-field">
     <div className="lb-number-entry">
-      <label className="lb-field">도서 번호<input type="text" maxLength={21} value={edit.value} disabled={disabled}
-        aria-describedby={helpId} onChange={event => input(event.target.value)}
+      <label className="lb-field">도서 번호<input type="text" maxLength={21} value={edit.value} disabled={disabled} autoFocus={autoFocus}
+        aria-describedby={help ? helpId : undefined} onChange={event => input(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing && number !== currentNumber && !edit.slot) {
             event.preventDefault();
@@ -91,16 +99,9 @@ export function LibraryBookNumberField({ api, currentNumber, bookId, edit, disab
         }} /></label>
       <button type="button" disabled={disabled || checking || !number || number === currentNumber} onClick={() => void check(edit.value)}>번호 확인</button>
       <button type="button" disabled={disabled} aria-expanded={showVacancies} aria-controls={vacanciesId}
-        onClick={() => setShowVacancies(value => !value)}>빈 자리 {showVacancies ? "닫기" : "보기"}</button>
+        onClick={() => setShowVacancies(value => !value)}>빈 번호 {showVacancies ? "닫기" : "보기"}</button>
     </div>
-    <div id={helpId} role="status">
-      {checking ? "도서 번호를 확인하고 있습니다." :
-        !number ? "양의 정수 또는 139-1과 같은 복본 번호를 입력하세요." :
-        number === currentNumber ? "다른 번호를 입력하거나 빈 자리에서 선택할 수 있습니다." :
-        !edit.slot ? "변경할 번호를 확인해 주세요." :
-        edit.slot.occupant ? `저장하면 ‘${edit.slot.occupant.title}’의 ${number}번과 이 책의 ${currentNumber}번을 교환합니다.` :
-        `저장하면 이 책은 ${number}번으로 이동하고 ${currentNumber}번은 빈 자리가 됩니다.`}
-    </div>
+    {help && <div id={helpId} role="status">{help}</div>}
     {error && <p className="lb-error" role="alert">{error}</p>}
     {showVacancies && <div id={vacanciesId}><VacantNumbers api={api} disabled={disabled}
       select={value => { setShowVacancies(false); void check(value); }} /></div>}

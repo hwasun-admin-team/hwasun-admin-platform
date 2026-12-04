@@ -49,7 +49,14 @@ begin
     if jsonb_array_length(page->'books')=0 then exit; end if;
     scanned_pages := scanned_pages+1;
     for item in select value from jsonb_array_elements(page->'books') loop
-      if not (item ?& book_fields) or (item-book_fields) <> '{}'::jsonb
+      if not (item ?& book_fields)
+         or (item-(book_fields || array['bookNumber','kdcClassification'])) <> '{}'::jsonb
+         or (item->'kdcClassification' is not null and item->'kdcClassification' <> 'null'::jsonb and (
+           jsonb_typeof(item->'kdcClassification') is distinct from 'string' or (
+             item->>'kdcClassification' not in ('기타1','기타2')
+             and item->>'kdcClassification' !~ '^[0-9]{3}$'
+           )
+         ))
          or item->>'note' is distinct from '' or (item->>'serial')::int <= previous_serial then
         raise exception 'reference page contained an unexpected field or order'; end if;
       previous_serial := (item->>'serial')::int;
