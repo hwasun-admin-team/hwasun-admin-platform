@@ -16,3 +16,10 @@
 .work-map-registration-selection { display: flex; flex-wrap: wrap; gap: 4px; max-height: 7rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .work-map-registration-selection li { padding: 3px 7px; background: #e5eee8; border-radius: 4px; font-size: .85rem; overflow-wrap: anywhere; }
 .work-map-plan-help, .work-map-date-preview { font-size: .82rem; color: #3b5b4f; }
+
+.work-map-selection-relations { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid #b5cbc1; border-radius: 8px; background: #f5faf7; }
+.work-map-selection-relations h3, .work-map-selection-relations p { margin: 0; }
+.work-map-selection-relations h3 { font-size: .95rem; }
+.work-map-selection-relations .work-map-pair-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.work-map-selection-relations > button { justify-self: start; }
+.work-map-selection-relations .work-map-relation-origin { overflow-wrap: anywhere; }

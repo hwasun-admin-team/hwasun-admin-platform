@@ -7,6 +7,12 @@ import { db } from "../staff-workflow-db-fixture";
 import { call, connect, createCase, focusPanel, names, node, seedMap, seedOriginal, step } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
+async function connectBoard(...args: Parameters<typeof connect>) {
+  const map = await connect(...args);
+  await map.getByRole("tab", { name:"화이트보드", exact:true }).click();
+  return map;
+}
+
 const stageNode = (map: Locator, workId: string, key: string) => node(map, workId + "/stage:" + key);
 
 async function coordinates(card: Locator) {
@@ -39,7 +45,11 @@ async function dragOntoSibling(page: Page, source: Locator, destination: Locator
     frame.scrollLeft += (middleX(button) + middleX(target)) / 2 - middleX(frame);
     return [button, target].map(element => {
       const rect = element.getBoundingClientRect();
-      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      // Aim beyond the center of the occupied slot so the closest open
+      // position is on its far side, even in an already compact arrangement.
+      const center = rect.left + rect.width / 2;
+      const x = element === target ? Math.min(center + 26, frame.getBoundingClientRect().right - 4) : center;
+      const y = rect.top + rect.height / 2;
       if (!element.contains(document.elementFromPoint(x, y))) throw new Error("Drag endpoint is outside the visible work map");
       return { x, y };
     });
@@ -79,13 +89,13 @@ test("a worker can rearrange crowded stages by mouse or touch, reload the layout
     const data = await seedMap();
     const service = workflowSqlService();
     for (const [screen, touch] of [[page, false], [await mobile.newPage(), true]] as const) {
-      const map = await connect(screen, "staff", service);
+      const map = await connectBoard(screen, "staff", service);
       await map.getByLabel("업무 범위").selectOption({ label: "지출 최종업무" });
       const goal = node(map, data.expense);
       const source = stageNode(map, data.expense, step);
       const sibling = stageNode(map, data.expense, "run");
-      const arrange = map.getByRole("button", {name:"상위업무 기준 정렬",exact:true});
-      await expect(arrange).toBeEnabled();
+      const arrange = map.getByRole("button", {name:"정렬",exact:true});
+      await expect(arrange).toBeDisabled();
       const original = await coordinates(source);
       const writes = screen.waitForResponse(response => response.url().endsWith("/portal_staff_workflow_whiteboard_save_v2"));
       const layoutReads: string[] = [];
@@ -101,7 +111,7 @@ test("a worker can rearrange crowded stages by mouse or touch, reload the layout
       expect(await save.json()).not.toHaveProperty("positions");
       await expect.poll(() => coordinates(source)).not.toEqual(original);
       await expect(map.getByText("카드 위치를 저장했습니다.", {exact:true})).toBeVisible();
-      await expect(arrange).toBeEnabled();
+      await expect(arrange).toBeDisabled();
       screen.off("request", watchRead);
       expect(layoutReads).toEqual([]);
       const moved = await coordinates(source);
@@ -120,8 +130,15 @@ test("a worker can rearrange crowded stages by mouse or touch, reload the layout
         await map.getByRole("button", { name: "이름 저장", exact: true }).click();
         await expect(map.getByRole("combobox", { name: "업무 묶음", exact: true }).locator("option")).toContainText(["전체 지도", "월별 지출 준비"]);
       }
-      await map.getByRole("button", { name: "상위업무 기준 정렬", exact: true }).click();
-      await expect.poll(() => coordinates(source)).toEqual(original);
+      await goal.click();
+      await expect(arrange).toBeEnabled();
+      await arrange.click();
+      await expect(map.getByText(/선택한 띠업무를 중심으로 정렬했습니다/)).toBeVisible();
+      const compact = await coordinates(source);
+      await expect.poll(() => collidingPairs(source)).toBe(0);
+      await arrange.click();
+      await expect(map.getByText("이미 정렬된 상태입니다.", { exact:true })).toBeVisible();
+      expect(await coordinates(source)).toEqual(compact);
       expect((await coordinates(goal)).y).toBeLessThan((await coordinates(source)).y);
       await map.getByRole("button", { name: "여러 개 선택", exact: true }).click();
       await source.click();
@@ -150,7 +167,7 @@ test("a worker authors a band, a stage and a DOT, then schedules selected map wo
   try {
     await seedMap();
     const service = workflowSqlService();
-    const map = await connect(page, "staff", service);
+    const map = await connectBoard(page, "staff", service);
     const bandTitle = "자료 제출 일정", stageTitle = "자료 정리", dotTitle = "신청서 확인";
     await map.getByRole("button", { name: "띠업무 추가", exact: true }).click();
     await map.getByLabel("띠업무 이름", { exact: true }).fill(bandTitle);
@@ -175,16 +192,16 @@ test("a worker authors a band, a stage and a DOT, then schedules selected map wo
     // A pointer drop into the registration tray uses the same selection as the keyboard controls.
     await originalDot.scrollIntoViewIfNeeded();
     const tray = map.locator("[data-map-register-drop] > summary");
-    await originalDot.evaluate(button => {
-      const frame = button.closest<HTMLElement>(".work-map-scroll")!;
-      frame.scrollTop += button.getBoundingClientRect().top - frame.getBoundingClientRect().top - 24;
-    });
-    await tray.evaluate(element => element.scrollIntoView({ block: "start" }));
-    const origin = (await originalDot.boundingBox())!, drop = (await tray.boundingBox())!;
+    const origin = (await originalDot.boundingBox())!;
     await page.mouse.move(origin.x + origin.width / 2, origin.y + origin.height / 2);
     await page.mouse.down();
-    await page.mouse.move(drop.x + drop.width / 2, drop.y + drop.height / 2, { steps: 12 });
-    await page.mouse.up();
+    try {
+      await page.mouse.move(origin.x + origin.width / 2, origin.y + origin.height / 2 - 8);
+      // A narrow canvas with the inspector open can put the tray a full screen away.
+      await tray.evaluate(element => element.scrollIntoView({ block: "center" }));
+      const drop = (await tray.boundingBox())!;
+      await page.mouse.move(drop.x + drop.width / 2, drop.y + drop.height / 2, { steps: 12 });
+    } finally { await page.mouse.up(); }
     await expect(map.locator("[data-map-register-drop]")).toHaveAttribute("open", "");
     const registration = map.getByRole("form", { name: "캘린더 등록 기간", exact: true });
     const anchor = "2028-02-09"; // Includes the leap-day boundary.
@@ -232,7 +249,7 @@ test("a completed band's chosen original appears on its related band only for ac
     await db.query("update portal_private.staff_workflow_cases set status='closed',outcome='증빙 정리' where id=$1", [source]);
     const target = await createCase("팀 보관 확인", false, "team");
     const service = workflowSqlService();
-    const map = await connect(page, "staff", service);
+    const map = await connectBoard(page, "staff", service);
     await node(map, source).click();
     await focusPanel(map).getByRole("button", { name: "이 카드에서 연결", exact: true }).click();
     await node(map, target).click();
@@ -255,7 +272,7 @@ test("a completed band's chosen original appears on its related band only for ac
     expect(await readFile((await download.path())!, "utf8")).toBe("123");
     await expect(selected).not.toContainText("첨부하지 않은 확인서.txt");
     const colleague = await other.newPage();
-    const otherMap = await connect(colleague, "applicant", service);
+    const otherMap = await connectBoard(colleague, "applicant", service);
     await node(otherMap, target).click();
     await expect(node(otherMap, source)).toHaveCount(0);
     await expect(focusPanel(otherMap)).not.toContainText(names.file);
@@ -273,7 +290,7 @@ test("retrying a contextual band connection keeps a single saved band", async ({
   try {
     const data = await seedMap();
     const service = workflowSqlService();
-    const map = await connect(page, "staff", service);
+    const map = await connectBoard(page, "staff", service);
     const title = "분기별 증빙 대조";
     await stageNode(map, data.expense, step).click();
     await map.getByRole("button", { name: "이 단계에 띠업무 추가", exact: true }).click();
@@ -300,7 +317,7 @@ test("selecting the parent band and stage from the whiteboard saves the work hie
   try {
     const { extra: source } = await seedMap();
     const target = await createCase("분기 정산 취합");
-    const map = await connect(page, "staff", workflowSqlService());
+    const map = await connectBoard(page, "staff", workflowSqlService());
     await node(map, source).click();
     await focusPanel(map).getByRole("button", { name: "이 카드에서 연결" }).click();
     const pair = map.getByRole("form", { name: "띠업무 연결" });

@@ -243,3 +243,17 @@ describe("calendar ribbons and date header dots", () => {
     expect(secondWeek.dotRowsByColumn).toEqual([null, null, null, { lane: 0, dots: [point] }, null, null, null]);
   });
 });
+
+it("keeps each explicitly typed child consistent on the calendar, including repeat and override dates", () => {
+  const date = "2026-12-07", override = "2026-12-12";
+  for (const [kind, shape] of [["band", "bar"], ["dot", "dot"]] as const) {
+    const task = { dueOn:date, visibility:"team" as const, structure:{section:"교육",workType:null,
+      checklist:[{title:"하위",workType:null, childKind:kind}, {title:"형제",workType:null}]},
+      calendar:{importance:"high" as const, startOn:date, recurring:true, repeat:"weekly" as const,color:null},
+      datePresence:[{date:override,childIndex:0,visible:true}] };
+    const occurrences = dutyCalendarOccurrences(task,0,{start:date,end:"2026-12-15"});
+    expect(occurrences.map(item => [item.from,item.shape])).toEqual([[date,shape],["2026-12-14",shape],[override,shape]]);
+    expect(dutyCalendarInterval(task)?.shape).toBe("bar");
+    expect(dutyCalendarInterval(task,1)?.shape).toBe("bar");
+  }
+});

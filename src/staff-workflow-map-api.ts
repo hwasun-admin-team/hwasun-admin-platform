@@ -8,7 +8,7 @@ import { workflowStatusLabels } from "./staff-workflow-model";
 import { parseStaffWorkflowFile, workflowMaterialPageSize } from "./staff-workflow-files-api";
 import {
   workflowArchiveClassLabels, type WorkflowArchiveClass, type WorkflowMapCase, type WorkflowMapLink,
-  type WorkflowMapSnapshot, type WorkflowMapStage, type WorkflowMapEvidencePage,
+  type WorkflowMapSnapshot, type WorkflowMapStage, type WorkflowMapEvidencePage, type WorkflowMapDotReference,
 } from "./staff-workflow-map";
 
 const count = (input: unknown) => integer(input, 0, Number.MAX_SAFE_INTEGER);
@@ -56,6 +56,14 @@ function mapLink(input: unknown): WorkflowMapLink {
   };
 }
 
+function mapDotReference(value: unknown): WorkflowMapDotReference {
+  const row = record(value);
+  return {id:uuid(row.id), sourceCaseId:uuid(row.sourceCaseId), sourceStepKey:string(row.sourceStepKey), sourceDotKey:string(row.sourceDotKey),
+    targetCaseId:uuid(row.targetCaseId), targetStepKey:string(row.targetStepKey), sourceCaseTitle:string(row.sourceCaseTitle),
+    sourceStepTitle:string(row.sourceStepTitle), sourceDotTitle:string(row.sourceDotTitle), targetCaseTitle:string(row.targetCaseTitle),
+    targetStepTitle:string(row.targetStepTitle), done:bool(row.done), canEdit:bool(row.canEdit)};
+}
+
 type Call = (rpc: string, args?: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 export function createStaffWorkflowMapApi(scope: SharedDutyScope, call: Call) {
@@ -63,6 +71,7 @@ export function createStaffWorkflowMapApi(scope: SharedDutyScope, call: Call) {
     const data = await call(metadataOnly ? "portal_staff_workflow_map_v2" : "portal_staff_workflow_map_v1");
     return { cases: array(data.cases).map(mapCase), links: array(data.links).map(mapLink),
       ...(data.whiteboards === undefined ? {} : { whiteboards: array(data.whiteboards).map(metadataOnly ? parseBoardHeader : parseWhiteboardState) }),
+      ...(data.dotReferences === undefined ? {} : { dotReferences: array(data.dotReferences).map(mapDotReference) }),
       ...(data.relatedBands === undefined ? {} : { relatedBands: array(data.relatedBands).map(parseRelatedBand) }) };
   }
   return {
@@ -70,6 +79,22 @@ export function createStaffWorkflowMapApi(scope: SharedDutyScope, call: Call) {
     presets: createWorkMapPresetApi(scope, call),
     read: () => readMap(false),
     overview: () => readMap(true),
+    async dotReferences(caseId: string): Promise<WorkflowMapDotReference[]> {
+      const result = await call("portal_staff_workflow_dot_references_v1", {p_case_id:uuid(caseId)});
+      return array(result.items).map(mapDotReference);
+    },
+    async saveDotReference(source: WorkflowMapCase, stepKey: string, dotKey: string, target: WorkflowMapCase,
+      targetStepKey: string, remove?: WorkflowMapDotReference) {
+      const args = {p_source_case_id:source.id,p_source_step_key:stepKey,p_source_dot_key:dotKey,p_source_revision:source.revision,
+        p_target_case_id:target.id,p_target_step_key:targetStepKey,p_target_revision:target.revision,
+        p_remove:!!remove,p_reference_id:remove?.id ?? null};
+      const pending = await reserveScopedDutyRequest(scope, "hwasun.staff-workflow-dot-ref.v1.", args);
+      const result = await call("portal_staff_workflow_dot_reference_save_v1", {...args,p_request_id:pending.id});
+      const id = uuid(result.id);
+      if (remove && id !== remove.id) return malformed();
+      pending.release();
+      return id;
+    },
     async evidence(caseId: string, offset = 0): Promise<WorkflowMapEvidencePage> {
       const data = await call("portal_staff_workflow_map_evidence_v1", { p_case_id: uuid(caseId), p_offset: count(offset) });
       const items = array(data.items).map(input => {

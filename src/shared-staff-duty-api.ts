@@ -22,10 +22,13 @@ export type SharedDutyBoardSource = {
 };
 export type SharedDutyDatePresence = { date: string; visible: boolean; childIndex: number | null };
 
+export const structureLimits = { section: 100, title: 1000, checklist: 100 } as const;
+export type SharedDutyChildKind = "band" | "dot";
+
 export type SharedDutyStructure = {
   section: string;
   workType: DutyWorkType;
-  checklist: { title: string; workType: DutyWorkType; section?: string; schedule?: SharedDutyDatePlan }[];
+  checklist: { title: string; workType: DutyWorkType; childKind?: SharedDutyChildKind; section?: string; schedule?: SharedDutyDatePlan }[];
 };
 
 export type DutyDetailsChanges = {
@@ -93,7 +96,7 @@ export type SharedDutyCommand =
   | { op: "complete"; id: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
   | ({ op: "editDetails"; id: string; childIndex: number | null; expectedRevision: number } & Partial<DutyDetailsChanges>)
-  | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; expectedRevision: number }
+  | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; childKind?: SharedDutyChildKind; expectedRevision: number }
   | { op: "renameSubtask"; id: string; childIndex: number; title: string; expectedRevision: number }
   | { op: "delete"; id: string; childIndex: number | null; expectedRevision: number }
   | { op: "completeSubtask"; id: string; childIndex: number; expectedRevision: number }
@@ -157,12 +160,15 @@ function parseDatePlan(input: unknown): SharedDutyDatePlan {
 function parseStructure(input: unknown): SharedDutyStructure | null {
   if (input === undefined || input === null) return null;
   const snapshot = row(input);
-  if (!Array.isArray(snapshot.checklist) || snapshot.checklist.length > 100) return malformed();
+  if (!Array.isArray(snapshot.checklist) || snapshot.checklist.length > structureLimits.checklist) return malformed();
   return {
     section: string(snapshot.section), workType: parseWorkType(snapshot.workType),
     checklist: snapshot.checklist.map(input => {
       const item = row(input);
+      const kind = item.childKind;
+      if (kind !== undefined && kind !== "band" && kind !== "dot") return malformed();
       return { title: string(item.title), workType: parseWorkType(item.workType),
+        ...(kind && { childKind: kind }),
         ...(item.section == null ? {} : { section: string(item.section) }),
         ...(item.schedule === undefined ? {} : { schedule: parseDatePlan(item.schedule) }) };
     }),

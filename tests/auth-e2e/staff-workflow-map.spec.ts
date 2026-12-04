@@ -10,6 +10,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
   const data = await seedMap();
   try {
     const map = await connect(page, "staff", workflowSqlService());
+    await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
     const goal = node(map, data.expense), ledger = node(map, data.ledger), daily = node(map, data.daily);
     const visit = data.daily + "/date:" + day;
     await expect(goal).toHaveAttribute("data-node-kind", "expense");
@@ -41,6 +42,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     await expect(drawer).toContainText(names.file);
     await drawer.getByRole("button", { name: "지도에서 보기" }).click();
     await expect(daily).toHaveAttribute("aria-pressed", "true");
+    await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
 
     // Attach the unlinked work to the ledger using its real case identity.
     await ledger.click();
@@ -123,6 +125,7 @@ test("a mobile worker classifies a completed DOT for evidence, returns through t
     await call("portal_staff_workflow_map_classify_v1", shared, 1, "general");
     const service = workflowSqlService();
     const map = await connect(page, "staff", service);
+    await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
     await map.getByLabel("업무 범위").selectOption({ label: "지출 최종업무" });
     await expect(node(map, data.expense)).toBeVisible();
     await expect(node(map, data.extra)).toHaveCount(0);

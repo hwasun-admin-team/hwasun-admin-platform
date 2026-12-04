@@ -27,8 +27,13 @@ export type WorkflowMapLink = {
 export type WorkflowMapRelatedBand = {
   id: string; sourceCaseId: string; targetCaseId: string; revision: number; fileIds: string[]; canEdit: boolean;
 };
+export type WorkflowMapDotReference = {
+  id: string; sourceCaseId: string; sourceStepKey: string; sourceDotKey: string; targetCaseId: string; targetStepKey: string;
+  sourceCaseTitle: string; sourceStepTitle: string; sourceDotTitle: string; targetCaseTitle: string; targetStepTitle: string;
+  done: boolean; canEdit: boolean;
+};
 export type WorkflowMapSnapshot = {
-  cases: WorkflowMapCase[]; links: WorkflowMapLink[]; whiteboards?: WorkflowWhiteboardState[]; relatedBands?: WorkflowMapRelatedBand[];
+  cases: WorkflowMapCase[]; links: WorkflowMapLink[]; whiteboards?: WorkflowWhiteboardState[]; relatedBands?: WorkflowMapRelatedBand[]; dotReferences?: WorkflowMapDotReference[];
 };
 export type WorkflowMapEvidenceOrigin = {
   caseId: string; caseTitle: string; stepKey: string | null; stepTitle: string | null; dotKey: string | null; dotTitle: string | null;
@@ -45,7 +50,7 @@ export type WorkflowMapNode = {
 };
 export type WorkflowMapEdge = {
   id: string; parentId: string; childId: string; kind: "stage" | "dot" | "occurrence" | "recorded" | "related";
-  link?: WorkflowMapLink; relatedBand?: WorkflowMapRelatedBand;
+  link?: WorkflowMapLink; relatedBand?: WorkflowMapRelatedBand; dotReference?: WorkflowMapDotReference;
 };
 export type WorkflowMapGraph = { nodes: WorkflowMapNode[]; edges: WorkflowMapEdge[] };
 export type WorkflowMapOptions = { start: string; end: string; rootDutyIds?: ReadonlySet<string> };
@@ -56,7 +61,7 @@ const stageKey = (id: string, key: string) => dutyKey(id) + "/stage:" + key;
 const datedKey = (id: string, index: number | null, date: string) => childKey(id, index) + "/date:" + date;
 
 /** Keep the visible ancestors and descendants of each selected duty. A sibling merely sharing an ancestor is outside that scope. */
-function relatedDuties(links: readonly WorkflowMapLink[], roots?: ReadonlySet<string>) {
+function relatedDuties(links: readonly Pick<WorkflowMapLink, "caseId" | "dutyId">[], roots?: ReadonlySet<string>) {
   if (!roots) return null;
   const seeds = [...roots];
   function follow(forward: boolean) {
@@ -80,9 +85,11 @@ function relatedDuties(links: readonly WorkflowMapLink[], roots?: ReadonlySet<st
 export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonly SharedDuty[], options: WorkflowMapOptions): WorkflowMapGraph {
   const nodes = new Map<string, WorkflowMapNode>();
   const edges = new Map<string, WorkflowMapEdge>();
-  const scope = relatedDuties(snapshot.links, options.rootDutyIds);
+  const dotReferences = snapshot.dotReferences ?? [];
+  const relations = [...snapshot.links, ...dotReferences.map(ref => ({caseId:ref.targetCaseId,dutyId:ref.sourceCaseId}))];
+  const scope = relatedDuties(relations, options.rootDutyIds);
   const included = (id: string) => !scope || scope.has(id);
-  const connected = new Set(snapshot.links.flatMap(link => [link.caseId, link.dutyId]));
+  const connected = new Set(relations.flatMap(link => [link.caseId, link.dutyId]));
   for (const related of snapshot.relatedBands ?? []) {
     connected.add(related.sourceCaseId);
     connected.add(related.targetCaseId);
@@ -134,7 +141,7 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
       const title = item?.title ?? task.title;
       const base = { dutyId: task.id, ...(entry && {caseId: entry.id}), childIndex: index, section: item?.section ?? task.structure?.section,
         assigneeName: dutyAssigneeLabel(task), title, materialCount: 0, recurring: plan.recurring, repeat: plan.repeat };
-      if (!nodes.has(id)) add({ ...base, id, kind: interval?.shape === "dot" || !interval && task.calendar?.importance === "low" ? "dot" : "band",
+      if (!nodes.has(id)) add({ ...base, id, kind: item?.childKind ?? (interval?.shape === "dot" || !interval && task.calendar?.importance === "low" ? "dot" : "band"),
         done: !!done, startOn: plan.startOn, dueOn: plan.dueOn, scheduled: false });
       if (index !== null) edge("dot", dutyKey(task.id), id);
       const explicitOnly = index === null && items.some(check => !check.schedule);
@@ -168,6 +175,14 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
     }
     if (day && to !== base) edge("occurrence", base, to);
     edge("recorded", parent, to, link);
+  }
+  for (const ref of dotReferences) {
+    const parentId = stageKey(ref.targetCaseId, ref.targetStepKey);
+    const childId = stageKey(ref.sourceCaseId, ref.sourceStepKey) + "/dot:" + ref.sourceDotKey;
+    if (nodes.has(parentId) && nodes.has(childId)) {
+      const id = "dot-ref:" + ref.id;
+      edges.set(id, {id, parentId, childId, kind:"recorded", dotReference:ref});
+    }
   }
   // Neutral references do not expand the user's duty scope or imply either case depends on the other.
   for (const relatedBand of snapshot.relatedBands ?? []) {

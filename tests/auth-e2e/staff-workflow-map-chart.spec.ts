@@ -93,6 +93,11 @@ test("drag-selects an ordered work set, saves it privately, and reloads it on th
   try {
     const { extra } = await seedMap(),
       map = await connect(page, "staff", workflowSqlService());
+    const board = map.getByRole("tab", { name: "화이트보드", exact: true });
+    const chart = map.getByRole("tab", { name: "조직도", exact: true });
+    await expect(chart).toHaveAttribute("aria-selected", "true");
+    await board.click();
+    await expect(page).toHaveURL(/dutyMapView=board/);
     await map.getByRole("searchbox", { name: "지도 검색" }).fill(names.extra);
     const prep = node(map, extra + "/stage:" + step),
       run = node(map, extra + "/stage:run");
@@ -123,10 +128,9 @@ test("drag-selects an ordered work set, saves it privately, and reloads it on th
       picker.getByLabel("프리셋 선택").locator("option"),
     ).toContainText(["프리셋 선택", "정산 전 확인"]);
     await page.reload();
-    const board = map.getByRole("tab", { name: "화이트보드", exact: true }),
-      chart = map.getByRole("tab", { name: "조직도" });
     await board.focus();
-    await board.press("ArrowRight");
+    await expect(board).toHaveAttribute("aria-selected", "true");
+    await board.press("ArrowLeft");
     await expect(chart).toHaveAttribute("aria-selected", "true");
     await expect(chart).toBeFocused();
     await expect(page).toHaveURL(/dutyMapView=chart/);
@@ -298,6 +302,7 @@ test("double-click renames each editable work kind and the mobile inspector edit
       ],
     });
     const map = await connect(page, "staff", service);
+    await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
     const renames = [
       [extra, "월말 집행 자료"],
       [extra + "/stage:" + step, "자료 모으기"],

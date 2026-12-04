@@ -7,7 +7,7 @@ import { opsDate, opsUUID } from "./operations-model";
 import { dutyDateAdd, dutyWeekRange } from "./staff-duty-progress";
 import { createEmptyDutyPlan } from "./staff-duty-model";
 import {
-  createSharedDutyApi, defaultSharedDutyCalendar, validSharedDutyColor, SharedDutyError,
+  createSharedDutyApi, defaultSharedDutyCalendar, structureLimits, validSharedDutyColor, SharedDutyError,
   type DutyDetailsChanges, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyCommand,
   type SharedDutyDatePlan, type SharedDutyList, type SharedDutyScope, type SharedDutyStructure,
 } from "./shared-staff-duty-api";
@@ -102,7 +102,6 @@ const personalFilter = "__personal__";
 const defaultCalendarSections = createEmptyDutyPlan().domains;
 const noColors: readonly string[] = [];
 const workTypeNames = { primary: "주업무", secondary: "부업무" } as const;
-const structureLimits = { section: 100, title: 1000, checklist: 100 } as const;
 const headings = ["오늘", "이번 주", "기한 지남·누락", "마감 미정", "이후 마감", "완료한 업무"] as const;
 const seoulTimestamp = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -901,7 +900,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     }
     setDisplay(next);
   }
-  function openMap(id: string) {
+  function openMap(id: string, nodeId?: string) {
     if (archiveWriting.current || !active()) return;
     calendarOpener.current = null;
     restoreCalendarFocus.current = null;
@@ -911,6 +910,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     setWriteError("");
     setRequestedCase(null);
     focusMapDuty(id);
+    if (nodeId) {
+      const url = new URL(location.href);
+      url.searchParams.set("dutyMapNode", nodeId);
+      window.history.replaceState(history.state, "", url);
+    }
     setDisplay("map");
   }
   function openMappedDuty(id: string, occurrenceOn?: string | null, childIndex?: number | null) {
@@ -1599,7 +1603,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       onOpenMap={() => openMap(drawerTask.id)}
       onOpenArchive={drawerCaseId ? () => { closeCalendarTask(); openWorkflow(drawerCaseId); } : undefined}
       workflow={drawerCaseId ? {
-        id: drawerCaseId, tasks: calendarTasks, cases: workflowCases, relatedCases: drawerRelatedCases,
+        id: drawerCaseId, tasks: calendarTasks, cases: workflowCases, relatedCases: drawerRelatedCases, onOpenMap: openMap,
         initialStepTitle: drawerChild === undefined ? undefined : drawerTask.structure?.checklist[drawerChild]?.title,
         client, scope, active, canManage: manager,
         reloadToken: revision, onChanged: refreshWorkflows, onPendingChange: archivePending, onCompleteWork: completeArchivedWork,

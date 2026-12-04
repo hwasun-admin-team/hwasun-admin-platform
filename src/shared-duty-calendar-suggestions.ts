@@ -5,7 +5,7 @@ import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStepDefinition } from "./staff-workflow-model";
 import { workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey } from "./staff-workflow-model";
 import { dutyDateAdd } from "./staff-duty-progress";
-import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layout";
+import { dutyCalendarInterval, dutyChecklistShape, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
 
 type Usage = { recentCount: number; lastUsedOn: string | null };
@@ -83,7 +83,7 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
       const ownSource = task.assigneeId === actorId && boardKey ? templateMap.get(boardKey) : undefined;
       const quickId = childIndex === undefined && source?.quickPlacement && !task.completedAt && task.assigneeId === actorId ? boardKey : undefined;
       const calendar = { ...(task.calendar ?? defaultSharedDutyCalendar), startOn: schedule.startOn, recurring: schedule.recurring };
-      const shape = dutyCalendarInterval({ dueOn: schedule.dueOn ?? schedule.startOn ?? today, calendar, visibility: task.visibility })?.shape ?? "bar";
+      const shape = dutyChecklistShape(task,childIndex) ?? dutyCalendarInterval({ dueOn: schedule.dueOn ?? schedule.startOn ?? today, calendar, visibility: task.visibility })?.shape ?? "bar";
       const entry = add({
         id: quickId ?? ("task:" + task.id + (childIndex === undefined ? "" : ":" + childIndex)), kind: "existing", parentId: task.id,
         boardKey, assigned: ownSource?.assigned, recurring: (quickId ? ownSource?.recurring : undefined) ?? schedule.recurring,
