@@ -182,7 +182,7 @@ async function createPdf(options: InventoryPdfOptions) {
     mimeType: "text/plain", description: "인쇄용 Noto Sans KR 글꼴의 SIL Open Font License",
   });
   pdf.setTitle("물품 QR 라벨"); pdf.setCreator("화순 행정서비스 통합망");
-  return { pdf, font };
+  return { pdf, font, fontBytes: bytes };
 }
 
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
@@ -751,7 +751,7 @@ const bookLabel = {
   qrLeft: 12.5, qrTop: 12, qrSize: 30,
   detailsLeft: 44.5, detailsRight: 1.5,
   titleFrameLeft: -0.8, titleFrameRight: 0.5, titleFrameTop: 2.2, titleFrameHeight: 24.7, titleRadius: 1.8,
-  titlePadLeft: 2.2, titlePadRight: 1.8, titleTop: 3.7, titleHeight: 21.5, titleMaxGlyphs: 8,
+  titlePadLeft: 2.2, titlePadRight: 1.8, titlePadY: 1.1, titleMaxGlyphs: 8,
   detailsTop: 29.4, detailsPitch: 5.5,
 } as const;
 
@@ -863,43 +863,76 @@ function drawJustifiedLibraryTitleLine(page: PDFPage, font: PDFFont, line: strin
   }
 }
 
-function drawLibraryTitle(page: PDFPage, font: PDFFont, value: string, x: number, top: number, width: number) {
-  const frameX = x + mm(bookLabel.titleFrameLeft), frameTop = top - mm(bookLabel.titleFrameTop);
-  const frameWidth = width + mm(bookLabel.titleFrameRight - bookLabel.titleFrameLeft), frameHeight = mm(bookLabel.titleFrameHeight);
-  const corner = mm(bookLabel.titleRadius);
+function libraryTitleInkBounds(face: ReturnType<typeof fontkit.create>, lines: string[], size: number, pitch: number) {
+  const scale = size / face.unitsPerEm;
+  let top = -Infinity, bottom = Infinity;
+  for (const [index, line] of lines.entries()) {
+    const baseline = -index * pitch;
+    for (const run of pdfTextRuns(line)) {
+      const { glyphs } = face.layout(run, { liga: false, clig: false });
+      for (const { bbox } of glyphs) {
+        if (!Number.isFinite(bbox.minY) || !Number.isFinite(bbox.maxY) || bbox.maxY <= bbox.minY) continue;
+        top = Math.max(top, baseline + bbox.maxY * scale);
+        bottom = Math.min(bottom, baseline + bbox.minY * scale);
+      }
+    }
+  }
+  if (!Number.isFinite(top)) {
+    return { top: face.ascent * scale, bottom: face.descent * scale - (lines.length - 1) * pitch };
+  }
+  return { top, bottom };
+}
+
+function drawLibraryTitleFrame(page: PDFPage, x: number, top: number, width: number, height: number) {
+  const corner = Math.min(mm(bookLabel.titleRadius), width / 2, height / 2);
   const outline = [
-    "M " + corner + " 0", "L " + (frameWidth - corner) + " 0",
-    "Q " + frameWidth + " 0 " + frameWidth + " " + corner,
-    "L " + frameWidth + " " + (frameHeight - corner),
-    "Q " + frameWidth + " " + frameHeight + " " + (frameWidth - corner) + " " + frameHeight,
-    "L " + corner + " " + frameHeight, "Q 0 " + frameHeight + " 0 " + (frameHeight - corner),
+    "M " + corner + " 0", "L " + (width - corner) + " 0",
+    "Q " + width + " 0 " + width + " " + corner,
+    "L " + width + " " + (height - corner),
+    "Q " + width + " " + height + " " + (width - corner) + " " + height,
+    "L " + corner + " " + height, "Q 0 " + height + " 0 " + (height - corner),
     "L 0 " + corner, "Q 0 0 " + corner + " 0", "Z",
   ].join(" ");
-  page.drawSvgPath(outline, { x: frameX, y: frameTop, borderWidth: 0.6, borderColor: rgb(0.54, 0.63, 0.59) });
+  page.drawSvgPath(outline, { x, y: top, borderWidth: 0.6, borderColor: rgb(0.54, 0.63, 0.59) });
+}
 
+function drawLibraryTitle(page: PDFPage, font: PDFFont, face: ReturnType<typeof fontkit.create>,
+  value: string, x: number, top: number, width: number) {
+  const frameX = x + mm(bookLabel.titleFrameLeft);
+  const frameWidth = width + mm(bookLabel.titleFrameRight - bookLabel.titleFrameLeft);
   const textX = frameX + mm(bookLabel.titlePadLeft);
   const textWidth = frameWidth - mm(bookLabel.titlePadLeft + bookLabel.titlePadRight);
   const color = rgb(0.07, 0.19, 0.15);
+  const padding = mm(bookLabel.titlePadY), availableHeight = mm(bookLabel.titleFrameHeight);
   for (const [size, maxRows] of [[14.5, 1], [13.5, 2], [13, 4]] as const) {
     const lines = libraryTitleLines(value, font, size, textWidth);
     if (lines.length > maxRows && maxRows < 4) continue;
+
     const output = fitLibraryLines(lines, font, size, textWidth, maxRows, bookLabel.titleMaxGlyphs);
     const pitch = size * 1.1;
-    const inset = (mm(bookLabel.titleHeight) - output.length * pitch) * 0.42;
-    const textTop = top - mm(bookLabel.titleTop) - inset;
+    const bounds = libraryTitleInkBounds(face, output, size, pitch);
+    const inkHeight = bounds.top - bounds.bottom;
+    const scale = Math.min(1, (availableHeight - 2 * padding) / inkHeight);
+    const frameHeight = inkHeight * scale + 2 * padding;
+    const frameTop = top - mm(bookLabel.titleFrameTop) - (availableHeight - frameHeight) / 2;
+    drawLibraryTitleFrame(page, frameX, frameTop, frameWidth, frameHeight);
+
+    const printSize = size * scale;
+    const textTop = frameTop - padding - bounds.top * scale + printSize;
     for (const [index, line] of output.entries()) {
-      const rowTop = textTop - index * pitch;
+      const rowTop = textTop - index * pitch * scale;
       if (index < output.length - 1) {
-        drawJustifiedLibraryTitleLine(page, font, line, textX, rowTop, textWidth, size, color);
+        drawJustifiedLibraryTitleLine(page, font, line, textX, rowTop, textWidth, printSize, color);
       } else {
-        textBox(page, font, line, textX, rowTop, textWidth, pitch, size, size, color, 1.1);
+        textBox(page, font, line, textX, rowTop, textWidth, pitch * scale, printSize, printSize, color, 1.1);
       }
     }
     return;
   }
 }
 
-function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: LibraryLabel, x: number, top: number) {
+function drawBookFields(page: PDFPage, font: PDFFont, face: ReturnType<typeof fontkit.create>,
+  logo: PDFImage, label: LibraryLabel, x: number, top: number) {
   const { cellWidth } = librarySheet;
   const { detailsLeft, detailsRight, qrLeft, qrTop, qrSize } = bookLabel;
   const bodyX = x + mm(detailsLeft);
@@ -912,7 +945,7 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
   const logoHeight = logoWidth * logo.height / logo.width;
   page.drawImage(logo, { x: qrX, y: logoTop - logoHeight, width: logoWidth, height: logoHeight });
 
-  drawLibraryTitle(page, font, label.title, bodyX, top, bodyWidth);
+  drawLibraryTitle(page, font, face, label.title, bodyX, top, bodyWidth);
 
   const fieldsTop = top - mm(bookLabel.detailsTop);
   const fieldPitch = mm(bookLabel.detailsPitch), valueInset = mm(10.7), labelSize = 9.8, valueSize = 11.15;
@@ -938,7 +971,8 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
 async function libraryPdf(labels: readonly LibraryLabel[], options: LibraryLabelPdfOptions, preview: boolean) {
   if (!labels.length || labels.length > maxInventoryPrintItems) throw new Error(`한 번에 1~${maxInventoryPrintItems}권을 선택하세요.`);
   if (new Set(labels.map(label => label.payload)).size !== labels.length) throw new Error("같은 책이 두 번 선택되었습니다.");
-  const { pdf, font } = await createPdf(options);
+  const { pdf, font, fontBytes } = await createPdf(options);
+  const face = fontkit.create(fontBytes);
   const logo = await institutionPrintLogo(pdf, options);
   const { scanTestedLibraryQR } = await import("./library-print-qr");
   pdf.setTitle(preview ? "도서 QR 라벨 양식 미리보기" : "도서 QR 라벨");
@@ -959,7 +993,7 @@ async function libraryPdf(labels: readonly LibraryLabel[], options: LibraryLabel
       const x = mm(left + (slot % columns) * cellWidth);
       const cellTop = mm(height - top - Math.floor(slot / columns) * cellHeight);
       drawLibraryClassification(page, font, label, x, cellTop, options.classificationColors);
-      drawBookFields(page, font, logo, label, x, cellTop);
+      drawBookFields(page, font, face, logo, label, x, cellTop);
       const qr = await qrPage(pdf, label.payload, scanTestedLibraryQR(label.payload));
       const { qrLeft, qrTop, qrSize } = bookLabel;
       page.drawPage(qr, { x: x + mm(qrLeft), y: cellTop - mm(qrTop + qrSize), width: mm(qrSize), height: mm(qrSize) });

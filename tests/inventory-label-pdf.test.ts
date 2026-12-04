@@ -134,7 +134,7 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
-  it("fits four title lines at up to eight visible glyphs per line in the wider rounded frame", async () => {
+  it("fits the rounded title border to one, two or four lines of visible glyphs", async () => {
     const classificationColors = { 기타2: { fill: [215, 228, 250], ink: [39, 58, 104] } } as const;
     const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes, classificationColors }));
     try {
@@ -152,6 +152,7 @@ describe("physical inventory label PDFs", () => {
       ];
       const categories = ["813", null, null, null, "510", null, "004", "기타1", null, "기타2"];
       const exceptionFills = new Set<string>(), titleSizes = new Set<number>();
+      const frameHeights = new Map<number, number>();
       for (const [slot, expected] of classifications.entries()) {
         const left = 10 + (slot % 2) * 95;
         const top = 13 + Math.floor(slot / 2) * 54;
@@ -215,9 +216,17 @@ describe("physical inventory label PDFs", () => {
           expect(Array.from(joined(runs).normalize("NFC")).length).toBeLessThanOrEqual(8);
           expect(Math.max(...runs.map(run => run.transform[4] + run.width))).toBeLessThanOrEqual(mm(left + 92.2) + 1);
         }
-        expect(sheet.hasInk(left + 43.7, top + 16)).toBe(true);
-        expect(sheet.hasInk(left + 67, top + 2.2)).toBe(true);
-        expect(sheet.hasInk(left + 43.7, top + 2.2)).toBe(false);
+        const border = [138, 161, 150];
+        const borderRows = Array.from({ length: 251 }, (_, index) => 2 + index / 10).filter(offset => {
+          const pixel = sheet.colorAt(left + 67, top + offset);
+          return border.every((channel, index) => Math.abs(pixel[index] - channel) <= 12);
+        });
+        expect(borderRows.length).toBeGreaterThan(1);
+        const frameTop = borderRows[0], frameBottom = borderRows[borderRows.length - 1];
+        expect((frameTop + frameBottom) / 2).toBeCloseTo(14.55, 0);
+        expect(sheet.hasInk(left + 43.7, top + (frameTop + frameBottom) / 2)).toBe(true);
+        expect(sheet.hasInk(left + 43.7, top + frameTop)).toBe(false);
+        frameHeights.set(slot, frameBottom - frameTop);
         for (const [index, run] of [publisher, author, topic].entries()) {
           expect(run.transform[5]).toBeCloseTo(mm(297 - top - 29.4 - 5.5 * index) - 11.15, 2);
         }
@@ -239,6 +248,9 @@ describe("physical inventory label PDFs", () => {
         if (slot === 9) expect(rightText).toContain("주제기타2(주제모호)");
       }
       expect(titleSizes.size).toBeGreaterThan(1);
+      expect(frameHeights.get(1)!).toBeLessThan(9);
+      expect(frameHeights.get(0)!).toBeGreaterThan(frameHeights.get(1)!);
+      expect(frameHeights.get(4)!).toBeGreaterThan(frameHeights.get(0)!);
       expect(exceptionFills.size).toBe(3);
       const codes = new Set(sheet.codes.map(code => sheet.readCode(code, 30)));
       expect(codes.size).toBe(10);
