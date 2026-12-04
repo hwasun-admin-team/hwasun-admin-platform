@@ -30,7 +30,7 @@ type Props = {
 type Mode = { kind: "addSource" | "addGoal" } | { kind: "move"; link: WorkflowMapLink } | { kind: "files"; link: WorkflowMapLink };
 type Actions = ReturnType<typeof useWorkflowFlowActions>;
 
-function descendants(links: WorkflowMapLink[], dutyId?: string) {
+export function mapDescendants(links: WorkflowMapLink[], dutyId?: string) {
   const visited = new Set<string>();
   if (!dutyId) return visited;
   const children = new Map<string, string[]>();
@@ -80,7 +80,7 @@ function EditRelation({ props, actions, mode, close }: {
     records.length === 1 && !records[0].wholeCase ? records[0] : undefined;
   const source = records.find(record => workflowSourceKey(record) === choice) ?? (fixedSource ? focusedSource : undefined);
   const sourceId = source?.task.id ?? previous?.dutyId;
-  const excluded = useMemo(() => descendants(snapshot.links, sourceId), [snapshot.links, sourceId]);
+  const excluded = useMemo(() => mapDescendants(snapshot.links, sourceId), [snapshot.links, sourceId]);
   const goals = snapshot.cases.filter(row => availableGoal(row) && !excluded.has(row.id));
   const goal = goals.find(row => row.id === target);
   const validStage = goal?.stages.some(step => step.key === stage && step.status !== "skipped" && step.status !== "not_applicable");
@@ -257,7 +257,7 @@ function BandPairFields({ source, target, actions, ...props }: BandPairProps & {
   const canEdit = target.canEdit && target.status === "open";
   const currentStages = target.stages.filter(step => step.status !== "skipped" && step.status !== "not_applicable");
   const step = stage || (currentStages.length === 1 ? currentStages[0].key : "");
-  const cycle = useMemo(() => descendants(snapshot.links, source.id).has(target.id), [snapshot.links, source.id, target.id]);
+  const cycle = useMemo(() => mapDescendants(snapshot.links, source.id).has(target.id), [snapshot.links, source.id, target.id]);
   const existingParent = snapshot.links.find(link => link.wholeCase && link.dutyId === source.id && link.caseId === target.id);
   const stale = source.revision !== baseline.source.revision || source.dutyRevision !== baseline.source.dutyRevision ||
     target.revision !== baseline.target.revision || relation?.revision !== baseline.relation?.revision || relation?.id !== baseline.relation?.id;

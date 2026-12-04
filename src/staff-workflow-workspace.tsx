@@ -6,6 +6,7 @@ import { SharedDutyError, type SharedDutyScope, type SharedDuty } from "./shared
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import { WorkflowMaterialLibrary } from "./staff-workflow-material-library";
+import { useTimelineDotReferences, TimelineDotReferences } from "./workflow-timeline-dot-references";
 import { WorkflowReferenceFiles } from "./workflow-reference-files";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
 import { StageHelpControl, useStageRequests } from "./staff-workflow-stage-help";
@@ -45,7 +46,7 @@ type Props = {
   requestedCaseId?: string | null;
   onCloseCase?: () => void;
   onCaseAddressChange?: (id: string) => void;
-  onOpenMap?: (caseId: string) => void;
+  onOpenMap?: (caseId: string, nodeId?: string) => void;
   onPendingChange?: (pending: boolean) => void;
   onCompleteWork?: (dutyId: string) => Promise<void>;
   recurringDutyIds?: ReadonlySet<string>;
@@ -664,6 +665,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const nextCalendarStep = snapshot && open ? workflowCurrentStep(snapshot.steps) : undefined;
   const initialCalendarStep = calendarDrawer && initialStepTitle?.trim().normalize("NFKC");
   const evidenceExamples = useCalendarEvidenceExamples(calendarDrawer && edit && shownSteps.length ? snapshot : undefined, cases, api, fileApi);
+  const dotReferences = useTimelineDotReferences(api.map, shownSteps.length ? snapshot?.id : undefined, reloadToken + reload);
   const timelineTitle = evidence && !calendarDrawer ? "단계별 진행 자료" : "진행 타임라인";
   const canEditTimeline = (edit || review) && (!evidence || calendarDrawer);
   const timelineActionsLocked = locked || keepsDraft;
@@ -851,13 +853,13 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         setEditing(null); dismissTimelineEditor(); setFileDraft(null); setResetFile(value => value + 1); setOutcome(""); setOutcomeRevision(null);
       }}>미저장 입력 취소</button>}
     {!!snapshot && !!details && <>
-      {(snapshot.status === "closed" || onOpenMap) && <div className="workflow-case-map-actions" role="group"
+      {(snapshot.status === "closed" || onOpenMap && !calendarDrawer) && <div className="workflow-case-map-actions" role="group"
         aria-label={snapshot.status === "closed" ? "완료 업무 보관" : "공유 업무 지도"}>
         {snapshot.status === "closed" && (canReadFinal ? <label>증빙 보관 구분
           <select value={snapshot.archiveClass ?? "pending"} disabled={locked || keepsDraft}
             onChange={event => classifyArchive(event.currentTarget.value as WorkflowArchiveClass)}><ArchiveClassOptions /></select>
         </label> : <span>증빙 보관 구분 · {workflowArchiveClassLabels[snapshot.archiveClass ?? "pending"]}</span>)}
-        {onOpenMap && <button type="button" disabled={locked || keepsDraft} onClick={() => onOpenMap(id)}>지도에서 보기</button>}
+        {onOpenMap && !calendarDrawer && <button type="button" disabled={locked || keepsDraft} onClick={() => onOpenMap(id)}>지도에서 보기</button>}
       </div>}
       <WorkflowExpenditure entry={snapshot} editable={edit || review} disabled={locked || keepsDraft}
         onChange={expenditure => command({ op: "setExpenditure", id, expectedRevision: snapshot.revision, expenditure })} />
@@ -869,6 +871,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       {!evidence && <CaseComparison entry={snapshot} previous={previous} locked={locked || keepsDraft} onOpen={onOpen} />}
       <div className={"workflow-detail-grid" + (evidence ? " workflow-evidence-grid" : "")}>
         <section className="workflow-panel" aria-label={timelineTitle}>
+          {dotReferences.error && <button type="button" disabled={locked}
+            onClick={dotReferences.retry}>다른 업무 연결 다시 조회</button>}
           <div className="workflow-panel-heading"><h3>{timelineTitle}</h3>
             <div className="workflow-controls">
               <span>완료 {snapshot.steps.filter(step => step.status === "done").length}/{snapshot.steps.length}단계</span>
@@ -998,6 +1002,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 onToggleDone={dotCompletionAction(step)}>
                 {editingDot && timelineEditor(step.key)}
               </WorkflowTimelineBranches>
+              <TimelineDotReferences rows={dotReferences.rows} caseId={id} stepKey={step.key}
+                disabled={locked || keepsDraft} onOpen={onOpenMap} />
               {tasks && <StaffWorkflowStepReferences caseId={id} stepKey={step.key} links={stepLinks ?? []} />}
               <StageHelpControl api={api.help} caseId={id} stepKey={step.key} stepTitle={step.title} actorId={scope.userId}
                 editable={edit || review} locked={locked || keepsDraft} records={helpRecords} loadRecipients={loadHelpRecipients} onPending={setHelpBusy} />

@@ -180,3 +180,8 @@
 .workflow-dot-move-fields label { display: grid; min-width: 0; max-width: 100%; gap: .2rem; }
 .workflow-dot-move-fields select { max-width: 100%; }
 .workflow-timeline [data-dot-insert] { box-shadow: inset 0 3px #236855; }
+
+.workflow-dot-references { padding: 8px 10px; border-left: 3px solid #599386; background: #f3f8f6; }
+.workflow-dot-references ul { list-style: none; padding: 0; margin: 4px 0 0; }
+.workflow-dot-references li { display: grid; justify-items: start; gap: 4px; padding: 5px 0; overflow-wrap: anywhere; }
+.workflow-dot-references small { color: #47635d; }

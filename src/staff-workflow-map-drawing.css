@@ -1,0 +1,19 @@
+.work-map-ink-palette, .work-map-ink-tools, .work-map-ink-colors {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .35rem;
+}
+.work-map-ink-palette { padding: .45rem .65rem; background: #f6f9f8; border-bottom: 1px solid #c5d6cf; }
+.work-map .work-map-ink-palette button { min-height: 34px; padding: .25rem .65rem; font-size: .85rem; }
+.work-map-ink-tools small { color: #425f58; font-size: .78rem; }
+.work-map .work-map-ink-tools button[aria-pressed="true"] { background: #1d5c52; color: white; }
+.work-map-ink-colors { flex-wrap: nowrap; gap: 1px; }
+.work-map .work-map-ink-colors button { width: 32px; display: grid; place-items: center; padding: 0; }
+.work-map-ink-colors i { width: 15px; height: 15px; border-radius: 50%; box-shadow: 0 0 0 1px #fff; }
+.work-map-ink-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+.work-map-ink-layer[data-tool] { pointer-events: all; cursor: crosshair; touch-action: none; }
+.work-map-ink-layer path { fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.work-map-ink-layer [data-erasing] { visibility: hidden; }
+.work-map [data-mode="board"] .work-map-sheet {
+  min-width: max(100%, var(--map-ink-width, 0px));
+  min-height: max(min(50dvh, 440px), var(--map-ink-height, 0px));
+}
+.work-map[data-full-view] [data-mode="board"] .work-map-sheet { min-height: max(100%, var(--map-ink-height, 0px)); }

@@ -61,7 +61,10 @@ export function WorkMapBandIndex({ groups, classification, selectedId, disabled,
     const outside = (event: globalThis.PointerEvent) => {
       if (event.target instanceof Node && !panel.contains(event.target) && !anchor.contains(event.target)) setAnchor(null);
     };
-    const escape = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") setAnchor(null); };
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault(); setAnchor(null);
+    };
     place();
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
@@ -109,6 +112,6 @@ export function WorkMapBandIndex({ groups, classification, selectedId, disabled,
         <dt>담당자</dt><dd>{active.assignee}</dd>
         <dt>일정</dt><dd>{active.date}</dd>
       </dl>
-    </div>, document.body)}
+    </div>, anchor?.closest(".work-map[data-full-view]") ?? document.body)}
   </nav>;
 }

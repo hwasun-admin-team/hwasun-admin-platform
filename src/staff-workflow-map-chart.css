@@ -76,3 +76,7 @@
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   clip-path: inset(50%); overflow: hidden; white-space: nowrap;
 }
+
+.work-map [data-mode="chart"][data-orientation="vertical"] .work-map-node[data-node-kind="dot"] strong {
+  display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}

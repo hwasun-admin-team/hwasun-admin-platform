@@ -7,7 +7,8 @@ import type { MapPlanEdit } from "./work-map-rename";
 type Fields = { title: string; minutes: string; requirement: WorkflowRequirement; important: boolean; evidenceHint: string };
 type Save = (node: WorkflowMapNode, title: string, plan?: MapPlanEdit) => Promise<void>;
 
-export function WorkMapInspectorFields({ node, revision, limit, locked, get, refresh, save }: {
+export function WorkMapInspectorFields({ node, revision, limit, locked, get, refresh, save, readOnly }: {
+  readOnly?: boolean;
   node: WorkflowMapNode; revision?: number; limit: number; locked: boolean;
   get: ReturnType<typeof createStaffWorkflowApi>["get"]; refresh: () => void; save: Save;
 }) {
@@ -58,6 +59,12 @@ export function WorkMapInspectorFields({ node, revision, limit, locked, get, ref
     catch (cause) { setError(cause instanceof Error ? cause.message : "업무 정보를 저장하지 못했습니다."); }
     finally { saving.current = false; }
   }
+  if (readOnly) return <>
+    <h3>{node.title}</h3>
+    {node.important && <strong>중요 DOT</strong>}
+    {dot?.evidenceHint && <p className="work-map-dot-hint"><strong>필요한 증빙</strong> {dot.evidenceHint}</p>}
+    {source?.error && <p role="status">{source.error}</p>}
+  </>;
   return <form className="work-map-inspector-fields" aria-label="선택 업무 정보 수정" onSubmit={submit}
     onCompositionStart={() => {composing.current = true;}} onCompositionEnd={() => {composing.current = false;}}
     onKeyDown={event => {
@@ -66,8 +73,15 @@ export function WorkMapInspectorFields({ node, revision, limit, locked, get, ref
       }
       if (event.key === "Escape" && draft && !saving.current) {event.preventDefault(); event.stopPropagation(); cancel();}
     }}>
-    <label>업무 이름<input value={values.title} required maxLength={limit} disabled={disabled}
-      onChange={event => change({...values, title:event.target.value})} /></label>
+    <label>업무 이름{node.kind === "dot"
+      ? <textarea rows={2} value={values.title} required maxLength={limit} disabled={disabled}
+          onKeyDown={event => {
+            if (event.key !== "Enter" || composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            event.preventDefault(); event.currentTarget.form?.requestSubmit();
+          }}
+          onChange={event => change({...values, title:event.target.value.replace(/[\r\n]+/g," ")})} />
+      : <input value={values.title} required maxLength={limit} disabled={disabled}
+          onChange={event => change({...values, title:event.target.value})} />}</label>
     {step && !node.dotKey && <div className="work-map-stage-fields">
       <label>필수 여부<select value={values.requirement} disabled={disabled || step.status === "skipped" || step.status === "not_applicable"}
         onChange={event => change({...values, requirement:event.target.value as WorkflowRequirement})}>

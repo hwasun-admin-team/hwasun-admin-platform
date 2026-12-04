@@ -21,6 +21,7 @@ test("both map indexes reach bands omitted by pagination and disambiguate equal 
     const title = "회의 자료 준비 및 예산 계획 운영 관리 보고서 제출";
     for (let i = 0; i < 8; i++) ids.push(await createCase(title));
     const map = await connect(page, "staff", workflowSqlService());
+    await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
     const index = map.getByRole("navigation", {name:"띠업무 바로가기"});
     const buttons = index.getByRole("button", {name:/회의 자료 준비/});
     await expect(buttons).toHaveCount(8);

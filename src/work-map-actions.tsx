@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "rea
 import { presetSelectionLimit, registrationSelection, type WorkMapRegistrationItem } from "./staff-workflow-presets-api";
 import { seoulToday } from "./directory-presentation";
 import { opsDate } from "./operations-model";
-import { SharedDutyError, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
+import { SharedDutyError, structureLimits, type createSharedDutyApi, type SharedDuty, type SharedDutyChildKind, type SharedDutyScope } from "./shared-staff-duty-api";
+import { reserveSharedDutyRequest } from "./shared-duty-request-key";
 import { reserveStaffWorkflowRequest, type createStaffWorkflowApi } from "./staff-workflow-api";
 import { startFromWorkflowProcedure, stepsFromWorkflowCase, workflowProcedures, workflowStageSubtaskLimit, workflowStepLimit,
   type WorkflowCommand, type WorkflowDetails, type WorkflowProcedureTemplate } from "./staff-workflow-model";
 import { findMapWorkflowProcedure } from "./staff-workflow-procedures-api";
 import { StaffWorkflowTimelineEditor, type TimelineEditChange } from "./staff-workflow-timeline-editor";
-import type { WorkflowMapNode, WorkflowMapSnapshot } from "./staff-workflow-map";
+import type { WorkflowMapCase, WorkflowMapNode, WorkflowMapSnapshot } from "./staff-workflow-map";
 import { mapRegistrationBounds, workflowMapRegisterPeriods, type WorkflowMapRegisterPeriod } from "./staff-workflow-whiteboard";
 import "./work-map-actions.css";
 
@@ -20,6 +21,7 @@ type ActionProps = {
 };
 type NodeProps = ActionProps & {
   scope: SharedDutyScope;
+  dutyApi: ReturnType<typeof createSharedDutyApi>;
   canManage: boolean;
   tasks: readonly SharedDuty[];
   snapshot: WorkflowMapSnapshot;
@@ -28,7 +30,7 @@ type NodeProps = ActionProps & {
   selectedMiddle?: string;
   selectedBoardTaskId?: string;
   procedures?: readonly WorkflowProcedureTemplate[];
-  onCreated: (nodeId: string, parentNodeId?: string) => void;
+  onCreated: (nodeId: string, dutyRevision?: number) => void;
 };
 
 type StageEditor = { details: WorkflowDetails; kind: "stage" | "dot"; stepKey: string };
@@ -38,9 +40,15 @@ type BandDraft = {
   middle?: string;
   boardTaskId?: string;
   procedure?: WorkflowProcedureTemplate;
-  parent?: { id: string; caseId: string; stepKey: string; title: string };
+  parent?: { caseId: string; stepKey: string };
   createdId?: string;
 };
+
+function linkableStages(entry?: WorkflowMapCase) {
+  if (!entry?.canEdit || entry.status !== "open") return [];
+  return entry.stages.filter(stage => stage.status !== "not_applicable" && stage.status !== "skipped")
+    .sort((a, b) => a.position - b.position);
+}
 
 function useMapWrite(props: ActionProps) {
   const writing = useRef(false);
@@ -70,18 +78,62 @@ export function WorkMapNodeActions(props: NodeProps) {
   const action = useMapWrite(props);
   const [band, setBand] = useState<BandDraft | null>(null);
   const [editor, setEditor] = useState<StageEditor | null>(null);
+  const [child, setChild] = useState<{ parent: SharedDuty; kind: SharedDutyChildKind; title: string }>();
   const currentCase = snapshot.cases.find(entry => entry.id === selected?.caseId);
+  const parentCase = band?.parent && snapshot.cases.find(entry => entry.id === band.parent!.caseId);
+  const parentStages = linkableStages(parentCase);
+  const validParent = !band?.parent || parentStages.some(stage => stage.key === band.parent!.stepKey);
   const currentStage = currentCase?.stages.find(stage => stage.key === selected?.stepKey);
   const canEdit = !!currentCase?.canEdit && currentCase.status === "open";
   const usableStage = !!currentStage && currentStage.status !== "skipped" && currentStage.status !== "not_applicable";
   const caseId = currentCase?.id;
   const task = tasks.find(entry => entry.id === selected?.dutyId);
+  const isDuty = selected?.id === "duty:" + selected?.dutyId;
+  const isBand = selected?.kind === "band" || selected?.kind === "expense";
+  const checklistParent = task && !task.completedAt && (task.assigneeId === scope.userId || props.canManage) &&
+    ((isDuty && isBand) || selected?.childIndex != null && !selected.date) ? task : undefined;
+  const atChecklistLimit = (checklistParent?.structure?.checklist.length ?? 0) >= structureLimits.checklist;
+  const isStage = selected?.kind === "stage";
+  const isStageDot = selected?.kind === "dot" && !!selected.dotKey;
   const canAttach = !currentCase && selected?.kind === "band" && selected.childIndex == null &&
     !!task && !task.completedAt && task.assigneeId === scope.userId;
   const stage = editor?.details.case.steps.find(item => item.key === editor.stepKey);
   const editorCase = editor ? snapshot.cases.find(item => item.id === editor.details.case.id) : undefined;
   const stale = !!editor && (!editorCase?.canEdit || editorCase.status !== "open" || editorCase.revision !== editor.details.case.revision);
-  const editing = !!editor || !!band;
+  const editing = !!editor || !!band || !!child;
+
+  function startChild(kind: SharedDutyChildKind) {
+    if (!checklistParent || atChecklistLimit) return;
+    action.setError("");
+    action.setMessage("");
+    setChild({ parent: checklistParent, title:"", kind });
+  }
+
+  function saveChild(event: FormEvent) {
+    event.preventDefault();
+    if (!child || !child.title.trim()) return;
+    void action.run(async () => {
+      const expectedRevision = child.parent.revision ?? 1;
+      const value = { op:"addSubtask" as const, id:child.parent.id, title:child.title.trim(),
+        workType:null, expectedRevision, childKind:child.kind };
+      const request = await reserveSharedDutyRequest(scope, value);
+      try { await props.dutyApi.command(value, request.id); }
+      catch (cause) {
+        if (cause instanceof SharedDutyError && cause.reason === "revision") {
+          setChild(undefined);
+          onChanged();
+        }
+        throw cause;
+      }
+      request.release();
+      const parent = "duty:" + child.parent.id;
+      const index = child.parent.structure?.checklist.length ?? 0;
+      setChild(undefined);
+      action.setMessage("하위 업무를 추가했습니다.");
+      onChanged();
+      onCreated(parent + "/child:" + index, expectedRevision + 1);
+    });
+  }
 
   async function command(value: WorkflowCommand) {
     const request = await reserveStaffWorkflowRequest(scope, value);
@@ -122,7 +174,7 @@ export function WorkMapNodeActions(props: NodeProps) {
       setEditor(null);
       action.setMessage(newDot ? "단계에 DOT을 추가했습니다." : "진행 단계를 추가했습니다.");
       onChanged();
-      onCreated(newDot ? stageId + "/dot:" + newDot.key : stageId, newDot ? stageId : parent);
+      onCreated(newDot ? stageId + "/dot:" + newDot.key : stageId);
     });
   }
 
@@ -133,14 +185,16 @@ export function WorkMapNodeActions(props: NodeProps) {
     const middle = props.selectedMiddle;
     const boardTaskId = props.selectedBoardTaskId;
     const procedure = middle && findMapWorkflowProcedure(props.procedures ?? [], { section, middleTitle: middle, boardTaskId });
+    const stages = withParent ? linkableStages(currentCase) : [];
+    const target = stages.find(stage => stage.key === currentStage?.key) ?? stages.find(stage => stage.status !== "done") ?? stages[0];
+    if (withParent && (!target || !caseId)) return;
     setBand({ title: "", section, middle, boardTaskId, procedure: procedure || undefined,
-      ...(withParent && caseId && currentStage ? { parent: { id: "duty:" + caseId + "/stage:" + currentStage.key,
-        caseId, stepKey: currentStage.key, title: currentStage.title } } : {}) });
+      ...(withParent && caseId && target && { parent: { caseId, stepKey:target.key } }) });
   }
 
   function saveBand(event: FormEvent) {
     event.preventDefault();
-    if (!band || !band.title.trim()) return;
+    if (!band || !band.title.trim() || !validParent) return;
     void action.run(async () => {
       const title = band.title.trim();
       const today = seoulToday();
@@ -166,7 +220,7 @@ export function WorkMapNodeActions(props: NodeProps) {
       setBand(null);
       action.setMessage(band.parent ? "단계에 띠업무를 연결했습니다." : "띠업무를 추가했습니다.");
       onChanged();
-      onCreated("duty:" + id, band.parent?.id);
+      onCreated("duty:" + id);
     });
   }
 
@@ -178,20 +232,46 @@ export function WorkMapNodeActions(props: NodeProps) {
         onChanged(); onCreated("duty:" + id);
         action.setMessage("진행 타임라인을 시작했습니다.");
       })}>진행 타임라인 시작</button>}
-      {canEdit && <button type="button" disabled={action.disabled || currentCase.stages.length >= workflowStepLimit} onClick={() => openEditor("stage")}>진행 단계 추가</button>}
-      {canEdit && usableStage && <>
-        <button type="button" disabled={action.disabled || currentStage.dots.length >= workflowStageSubtaskLimit} onClick={() => openEditor("dot")}>DOT 추가</button>
-        <button type="button" disabled={action.disabled} onClick={() => startBand(true)}>이 단계에 띠업무 추가</button>
+      {isDuty && isBand && canEdit && <button type="button" disabled={action.disabled || !linkableStages(currentCase).length}
+        title="연결할 진행 단계를 골라 새 띠업무를 등록합니다" onClick={() => startBand(true)}>하위 띠업무 추가</button>}
+      {checklistParent && <>
+        {(!isDuty || !canEdit) && <button type="button" disabled={action.disabled || atChecklistLimit} onClick={() => startChild("band")}>
+          {isDuty ? "캘린더 하위 띠업무 추가" : "같은 띠업무에 캘린더 하위 띠업무 추가"}</button>}
+        <button type="button" disabled={action.disabled || atChecklistLimit} onClick={() => startChild("dot")}>
+          {isDuty ? "하위 DOT 추가" : "같은 띠업무에 DOT 추가"}</button>
+      </>}
+      {canEdit && (isDuty || isStage) && <button type="button" disabled={action.disabled || currentCase.stages.length >= workflowStepLimit} onClick={() => openEditor("stage")}>진행 단계 추가</button>}
+      {canEdit && usableStage && (isStage || isStageDot) && <>
+        <button type="button" disabled={action.disabled || currentStage.dots.length >= workflowStageSubtaskLimit} onClick={() => openEditor("dot")}>{isStageDot ? "같은 단계에 DOT 추가" : "DOT 추가"}</button>
+        {isStage && <button type="button" disabled={action.disabled} onClick={() => startBand(true)}>이 단계에 띠업무 추가</button>}
       </>}
     </div>}
+    {child && <form className="work-map-band-form" onSubmit={saveChild} aria-label={child.kind === "band" ? "하위 띠업무 추가" : "하위 DOT 추가"}>
+      <p>상위 띠업무 · {child.parent.title}</p>
+      <label>{child.kind === "band" ? "하위 띠업무 이름" : "하위 DOT 이름"}
+        <input autoFocus required maxLength={structureLimits.title} disabled={action.disabled} value={child.title}
+          onChange={event => setChild({...child, title:event.currentTarget.value})} />
+      </label>
+      <div className="work-map-action-buttons">
+        <button type="button" disabled={action.disabled} onClick={() => { setChild(undefined); action.setError(""); }}>취소</button>
+        <button type="submit" disabled={action.disabled || !child.title.trim()}>하위 업무 저장</button>
+      </div>
+    </form>}
     {band && <form className="work-map-band-form" onSubmit={saveBand} aria-label="띠업무 추가">
-      {band.parent && <p>연결할 단계 · {band.parent.title}</p>}
+      {band.parent && <>
+        <p>상위 띠업무 · {parentCase?.title ?? "선택한 업무"}</p>
+        <label>연결할 진행 단계<select disabled={action.disabled || !!band.createdId} value={band.parent.stepKey}
+          onChange={event => setBand({...band, parent:{caseId:band.parent!.caseId, stepKey:event.currentTarget.value}})}>
+          {!validParent && <option value={band.parent.stepKey}>연결할 단계를 다시 선택하세요</option>}
+          {parentStages.map(stage => <option key={stage.key} value={stage.key}>{stage.position}. {stage.title}</option>)}
+        </select></label>
+      </>}
       <p>{band.section}{band.middle && " › " + band.middle}{band.procedure && " · 기본 절차 " + band.procedure.revision + "판"}</p>
       <label>띠업무 이름<input autoFocus required maxLength={200} disabled={action.disabled || !!band.createdId} value={band.title}
         onChange={event => setBand({ ...band, title: event.currentTarget.value })} /></label>
       <div className="work-map-action-buttons">
-        <button type="button" disabled={action.disabled} onClick={() => { setBand(null); action.setError(""); }}>{band.createdId ? "나중에 연결" : "취소"}</button>
-        <button type="submit" disabled={action.disabled || !band.title.trim()}>{band.createdId ? "단계 연결 다시 시도" : "띠업무 저장"}</button>
+        <button type="button" disabled={action.disabled} onClick={() => { setBand(null); action.setError(""); if (band.createdId) onCreated("duty:" + band.createdId); }}>{band.createdId ? "나중에 연결" : "취소"}</button>
+        <button type="submit" disabled={action.disabled || !band.title.trim() || !validParent}>{band.createdId ? "단계 연결 다시 시도" : "띠업무 저장"}</button>
       </div>
     </form>}
     {editor && (editor.kind === "stage" || stage) && <div className="work-map-stage-form"><p>{editor.details.case.title}{stage && " · " + stage.title}</p>

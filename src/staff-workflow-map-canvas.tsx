@@ -1,17 +1,20 @@
+import type { MapDotPreview } from "./use-work-map-dot-preview";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type Ref, type ReactNode } from "react";
 import {
   mapNodeHeight, mapNodeWidth,
-  workMapGroups, type WorkMapGroup, type MapPosition,
+  type WorkMapGroup, type MapPosition,
 } from "./staff-workflow-map-layout";
 import type { WorkflowMapEdge, WorkflowMapNode } from "./staff-workflow-map";
-import { autoBoard, boardImpact, moveBoard, routeBoard, type BoardImpact, type BoardPoint, type BoardPositions } from "./staff-workflow-map-geometry";
+import { autoBoard, boardImpact, routeBoard, type BoardImpact, type BoardPoint, type BoardPositions } from "./staff-workflow-map-geometry";
 import { categoryPalette, mapCategoryLayout, matchesClassifiedNode, type MapClassifications } from "./staff-workflow-map-categories";
 import { dragBoardPath } from "./staff-workflow-map-routing";
 import { moveChartPeer, type ChartPeerGroup } from "./staff-workflow-chart-order";
 import { useChartOrder } from "./use-staff-workflow-chart-order";
 import { layoutHierarchy, type ChartOrientation } from "./staff-workflow-map-chart-layout";
-import { useChartCamera, type CanvasMode } from "./staff-workflow-map-camera";
+import { arrangeBoardBranch, type BoardArrangement } from "./staff-workflow-map-arrange";
+import { useChartCamera, visibleRect, type CanvasMode } from "./staff-workflow-map-camera";
 import { useMapSurface } from "./staff-workflow-map-surface";
+import { MapDrawing } from "./staff-workflow-map-drawing";
 import { MapRenameField, type CardRename } from "./staff-workflow-map-rename-field";
 import "./staff-workflow-map-canvas.css";
 import "./staff-workflow-map-chart.css";
@@ -29,10 +32,10 @@ export function mapNodeState(node: WorkflowMapNode) {
 export function MapMark({ kind }: { kind: WorkflowMapNode["kind"] }) {
   return <span className="work-map-mark" aria-hidden="true" data-kind={kind} />;
 }
-function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit, disabled, onSelect, onKeyDown, onPointerDown, orderShortcut, chartMode, evidenceLinks = 0 }: {
+function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit, disabled, onSelect, onKeyDown, onPointerDown, orderShortcut, chartMode, dotPreview, evidenceLinks = 0 }: {
   node: WorkflowMapNode; selected: boolean; checked?: boolean; impact?: BoardImpact; relation?: BoardImpact; dragging?: boolean; hit: boolean; disabled: boolean;
   onSelect: (node: WorkflowMapNode, event: MouseEvent<HTMLButtonElement>) => void; evidenceLinks?: number;
-  chartMode: boolean; orderShortcut?: string;
+  chartMode: boolean; orderShortcut?: string; dotPreview?: MapDotPreview;
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onPointerDown?: (event: PointerEvent<HTMLButtonElement>) => void;
 }) {
@@ -46,6 +49,11 @@ function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit,
     aria-pressed={selected || !!checked} disabled={disabled} title={[node.title, meta, orderShortcut && "같은 종류의 카드 위로 끌어서 순서 변경 (" + orderShortcut + ")"].filter(Boolean).join(" · ")}
     aria-keyshortcuts={chartMode ? [orderShortcut, "F2"].filter(Boolean).join(" ") : "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown F2"}
     aria-label={[mapKindNames[node.kind], node.title, node.date, materialCount ? "자료 " + materialCount + "건" : evidenceLinks ? "증빙 연결 " + evidenceLinks + "곳" : ""].filter(Boolean).join(" · ")}
+    aria-controls={dotPreview?.anchor?.dataset.nodeId === node.id ? dotPreview.panelId : undefined}
+    onPointerEnter={dotPreview && (event => { if (event.pointerType !== "touch" && !event.buttons) dotPreview.offer(event.currentTarget); })}
+    onPointerLeave={dotPreview?.leave}
+    onFocus={dotPreview && (event => { if (event.currentTarget.matches(":focus-visible")) dotPreview.offer(event.currentTarget); })}
+    onBlur={dotPreview?.leave}
     onClick={event => onSelect(node,event)} onKeyDown={onKeyDown} onPointerDown={onPointerDown}>
     <span className="work-map-kind"><MapMark kind={node.kind} />{mapKindNames[node.kind]}
       {(materialCount > 0 || evidenceLinks > 0) && <span className="work-map-file-count">
@@ -64,7 +72,8 @@ export function MapIsolates({ nodes, selectedId, disabled, onSelect }: {
 }
 
 export type MapCanvasHandle = {
-  arrange: (rootId?: string) => Record<string, BoardPoint>;
+  arrange: (rootId: string) => BoardArrangement | undefined;
+  revealArrangement: (arrangement: BoardArrangement) => void;
   reveal: (nodeId: string) => void;
   focus: (nodeId: string) => void;
 };
@@ -77,7 +86,8 @@ const emptySelection: ReadonlySet<string> = new Set();
 
 export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, hierarchyEdges, group, classification, day, query, selectedId, disabled, onSelect, onSelectEdge, positions = emptyPositions, onMove,
   checkedIds = emptySelection, multiSelect, onToggle, onDropNode, layoutRootId, canvasRef, onPulse, mode = "board", scopeId, bandIndex,
-  onSelectArea, onRename, canRename, titleLimit, onRenameStart, onRenameEnd }: {
+  onSelectArea, onRename, canRename, titleLimit, onRenameStart, onRenameEnd, dotPreview }: {
+  dotPreview?: MapDotPreview;
   orientation: ChartOrientation; onOrientationChange: (direction: ChartOrientation) => void; hierarchyEdges: readonly WorkflowMapEdge[];
   chartAccountKey: string; bandIndex?: ReactNode;
   group: WorkMapGroup; classification: MapClassifications; day: string; query: string; selectedId?: string; disabled: boolean; onSelect: (node: WorkflowMapNode, linkId?: string, keyboard?: boolean) => void;
@@ -218,21 +228,31 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
       if (button) { reveal(id); button.focus({preventScroll:true}); root.current?.scrollIntoView({block:"nearest", inline:"nearest"}); }
     },
     arrange(id) {
-      if (mode === "chart") return {};
-      const component = id && workMapGroups(group).find(item => item.nodes.some(node => node.id === id));
-      if (id && !component) return {};
-      const auto = autoBoard(component || group,day,query,selectedId,limits,id).positions;
-      const targets = mapCategoryLayout(auto, null, classification, palette);
-      const updates: Record<string, BoardPoint> = {};
-      for (const [key, points] of targets.lanes) {
-        const ids = new Set(points.map(point => point.node.id));
-        const fixed = (areas.lanes.get(key) ?? []).filter(point => !ids.has(point.node.id));
-        const home = id && ids.has(id) ? areas.raw.get(id) : undefined;
-        const anchor = home && targets.raw.get(home.node.id);
-        const delta = home && anchor ? {x:home.left-anchor.left,y:home.top-anchor.top} : {x:0,y:0};
-        Object.assign(updates, moveBoard([...points,...fixed],ids,delta));
-      }
-      return changedOnly(updates);
+      if (mode !== "board") return;
+      const result = arrangeBoardBranch(id, hierarchyEdges, areas.lanes);
+      const anchor = areas.raw.get(id);
+      if (!result || !anchor || !Object.keys(result.coordinates).length) return result;
+      const saved = positions[id];
+      if (saved?.x === anchor.left && saved.y === anchor.top) return result;
+      // A saved child can displace an unsaved root. Releasing that child's old
+      // spot must not make the root jump back to an earlier default position.
+      const after = mapCategoryLayout(layout.positions, {...positions, ...result.coordinates}, classification, palette).raw.get(id);
+      if (after && (after.left !== anchor.left || after.top !== anchor.top))
+        result.coordinates[id] = { x:anchor.left, y:anchor.top };
+      return result;
+    },
+    revealArrangement({rootId, ids}) {
+      const view = root.current, selected = byId.get(rootId);
+      if (mode !== "board" || !view || !selected) return;
+      const visible = ids.flatMap(id => byId.get(id) ?? []);
+      const rect = visibleRect(visible);
+      // The whiteboard uses native scrolling. Center the group on axes where
+      // it fits, and keep its root inside the viewport on smaller screens.
+      const offset = (start: number, size: number, card: number, cardSize: number, viewport: number) =>
+        Math.min(card - 12, Math.max(card + cardSize + 12 - viewport, start + size / 2 - viewport / 2));
+      view.scrollLeft = offset(rect.x, rect.width, selected.left, mapNodeWidth, view.clientWidth) - bounds.x;
+      view.scrollTop = offset(rect.y, rect.height, selected.top, mapNodeHeight, view.clientHeight) - bounds.y;
+      view.scrollIntoView({block:"nearest", inline:"nearest"});
     },
   }));
   const evidenceLinks = useMemo(() => {
@@ -405,12 +425,14 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
     root.current?.scrollIntoView({block:"nearest"});
   }
   const chosen = placed.filter(p => checkedIds.size ? checkedIds.has(p.node.id) : selectedId === p.node.id);
+  const inkKey = "staff-workflow:board-ink:v1:" + JSON.stringify([chartAccountKey, scopeId ?? group.id]);
   return <div className="work-map-constellation" data-mode={mode} data-orientation={chartMode ? orientation : undefined} onClickCapture={event => {
     // Touch browsers can count a shortcut and the newly centered card as a
     // double click when they occupy the same place on the screen.
     if (!(event.target instanceof Element) || !event.target.closest("button.work-map-node")) lastClickedCard.current = undefined;
   }}>
     {bandIndex}
+    {!chartMode && <MapDrawing key={inkKey} storageKey={inkKey} sheet={sheet} bounds={bounds} blocked={disabled || !!edit} />}
     {chartMode && <div className="work-map-chart-tools" role="group" aria-label="조직도 탐색">
       <label className="work-map-chart-direction">배치 방향
         <select value={orientation} disabled={disabled || !!edit}
@@ -436,6 +458,7 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
     </div>}
     <div ref={root} className="work-map-scroll" role="group" aria-label={(goal?.title ?? "업무") + " 연결도"}
       aria-describedby={chartMode ? arrow + "-gestures" : undefined}
+      onPointerDownCapture={dotPreview?.dismiss} onWheelCapture={dotPreview?.dismiss}
       data-area-mode={multiSelect || undefined} tabIndex={chartMode ? 0 : undefined}
       onContextMenu={event => {
         if (chartMode && !edit && !disabled && event.button === 2) event.preventDefault();
@@ -472,7 +495,8 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
             backgroundColor:"hsl(" + box.hue + " 48% 91% / .86)", borderColor:"hsl(" + box.hue + " 32% 73%)"}}>
           <span>{box.label}</span>
         </div>)}
-        <svg className="work-map-lines" aria-label="업무 연결선" viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}>
+        <svg className="work-map-lines" aria-label="업무 연결선" style={chartMode ? undefined : {width:bounds.width,height:bounds.height}}
+          viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}>
           <defs>{["recorded", "plan", "muted", "relation"].map(type => <marker key={type} id={arrow + type}
             viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto">
             <path className={"work-map-arrow-" + type} d="M0 0 L8 4 L0 8 Z" />
@@ -496,7 +520,7 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
               data-dragging={fromDrag || toDrag || undefined}
               data-relation={relation?.edges.get(edge.id)} data-impact={impact?.edges.get(edge.id)} data-pulse={(pulse?.version ?? 0) % 2}
               markerEnd={chartMode || type === "peer" ? undefined : "url(#" + arrow + (relation?.edges.has(edge.id) ? "relation" : type) + ")"} />
-              {(edge.link || edge.kind === "related") && <path className="work-map-edge-target" d={path} role="button" tabIndex={disabled ? -1 : 0}
+              {(edge.link || edge.dotReference || edge.kind === "related") && <path className="work-map-edge-target" d={path} role="button" tabIndex={disabled ? -1 : 0}
                 aria-disabled={disabled} aria-label={["연결 보기", parent.title, child.title, edge.link?.occurrenceOn].filter(Boolean).join(" · ")}
                 onClick={event => { if (!disabled && (!event.detail || !surface.shouldIgnoreEdgeClick())) onSelectEdge(edge); }}
                 onKeyDown={event => { if (!disabled && (event.key === "Enter" || event.key === " ")) {
@@ -511,7 +535,7 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
             data-drop-target={chartMode && dragPreview?.targetId === node.id || undefined}
             data-dragging={dragging || undefined} data-editing={editing || undefined} style={{ left:point.left-bounds.x,top:point.top-bounds.y,width:mapNodeWidth,height:mapNodeHeight,
               transform:dragging ? `translate(${dragPreview!.dx}px,${dragPreview!.dy}px)` : undefined }}>
-            {editing ? <MapRenameField edit={edit} onClose={closeRename} /> : <MapNodeCard node={node} chartMode={chartMode} selected={selectedId === node.id} checked={checkedIds.has(node.id)}
+            {editing ? <MapRenameField edit={edit} onClose={closeRename} /> : <MapNodeCard node={node} dotPreview={node.kind === "dot" && !edit ? dotPreview : undefined} chartMode={chartMode} selected={selectedId === node.id} checked={checkedIds.has(node.id)}
               impact={impact?.nodes.get(node.id)} relation={relation?.nodes.get(node.id)} dragging={dragging} hit={!!query && matchesClassifiedNode(node,query,classification)}
               orderShortcut={hierarchy?.slots.has(node.id) ? (orientation === "horizontal" ? "Alt+ArrowUp Alt+ArrowDown" : "Alt+ArrowLeft Alt+ArrowRight") : undefined}
               evidenceLinks={evidenceLinks.get(node.id)} disabled={disabled} onSelect={choose}
