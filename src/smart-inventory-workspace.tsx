@@ -1339,10 +1339,19 @@ export class SmartInventoryWorkspace {
     }, { kind: "catalog" })) return false;
     if (purposeId === undefined) return !!item;
     if (!this.current(token)) return false;
-    const revision = source.revision + (item ? 1 : 0);
-    const saved = this.stockSourceCurrent(source, revision) && await this.perform({
-      type: "assignItemPurpose", id: crypto.randomUUID(), itemIds: [itemId], purposeId, expectedInventoryRevision: revision,
-    }, { kind: "catalog" });
+    // One save can bump the ledger more than once. Bind the next write to the
+    // refreshed record and reject an intervening purpose change.
+    const latest = this.snapshot(), receipt = this.viewState().lastReceipt;
+    const beforePurpose = source.itemPurposes?.find(row => row.itemId === itemId)?.purposeId ?? null;
+    const itemConfirmed = !item || latest && latest.revision > source.revision && receipt?.entity === "item" &&
+      receipt.id === itemId && latest.operations.items.find(row => row.id === itemId)?.revision === receipt.revision;
+    const purposeUnchanged = latest?.itemPurposes &&
+      (latest.itemPurposes.find(row => row.itemId === itemId)?.purposeId ?? null) === beforePurpose;
+    const saved = !!(latest && itemConfirmed && purposeUnchanged && this.stockSourceCurrent(source, latest.revision) &&
+      latest.purposeGroups && (purposeId === null || latest.purposeGroups.some(group => group.id === purposeId))) &&
+      await this.perform({
+        type: "assignItemPurpose", id: crypto.randomUUID(), itemIds: [itemId], purposeId, expectedInventoryRevision: latest.revision,
+      }, { kind: "catalog" });
     if (!saved && item && this.current(token)) this.say("물품 정보는 저장했습니다. 용도분류는 저장 결과를 확인하세요.", true);
     return saved;
   }

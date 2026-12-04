@@ -100,6 +100,8 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
       if (!item || item.revision !== command.expectedRevision) return error(route, "40001", 409);
       item.data = clone(command.data);
       item.revision++;
+      // saveItem updates the record and inventory_category separately, each firing inventory_revision_changed.
+      state.revision++;
       state.itemMetadata.find(row => row.itemId === item.id)!.category = command.category;
       receipt.entity = "item";
       receipt.revision = item.revision;

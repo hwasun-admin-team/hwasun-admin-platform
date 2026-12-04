@@ -86,7 +86,7 @@ for (const mode of modes) test.describe(`inventory catalog and quarterly · ${mo
     expect(api.attempts).toEqual([
       { type: "saveItem", id: reviewItems[0], expectedRevision: 1, category: "행정 > 공통 > 비품",
         data: { ...original.operations.items[0].data, name: "합성 종이 가위", spec: "합성 소형", unit: "자루", notes: "합성 확인 메모", location: "합성 새 선반" } },
-      { type: "assignItemPurpose", id: expect.any(String), expectedInventoryRevision: 2, itemIds: [reviewItems[0]], purposeId: purpose.id },
+      { type: "assignItemPurpose", id: expect.any(String), expectedInventoryRevision: 3, itemIds: [reviewItems[0]], purposeId: purpose.id },
     ]);
     expect(state.operations.items.slice(1)).toEqual(original.operations.items.slice(1));
     expect(state.itemMetadata.slice(1)).toEqual(original.itemMetadata.slice(1));
