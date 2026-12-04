@@ -108,7 +108,7 @@ export function LibraryLabelPreview() {
       style={{ aspectRatio: detail ? `${cropWidth} / ${cropHeight}` : `${width} / ${height}` }}>
       <canvas ref={canvas} role="img" aria-label={detail ? "도서 QR 라벨 예시 한 칸 확대" : "A4 도서 QR 라벨 양식 미리보기"}
         aria-description={detail ? "왼쪽에 별과 추천 표시, 문학 813 분류가 한 글자씩 세로로 놓여 있습니다. 왼쪽 QR 위에 교육원 로고가 있고, 오른쪽 둥근 테두리는 제목의 글자 높이와 줄 수에 맞춰 높이가 조절됩니다. 출판사, 지은이, 주제는 정해진 위치에 있습니다."
-          : "분류별 띠 색을 적용한 도서 라벨 10칸입니다. 추천 도서는 띠 위에 별과 추천 표시가 있습니다."} />
+          : `분류별 띠 색을 적용한 도서 라벨 ${columns * rows}칸입니다. 추천 도서는 띠 위에 별과 추천 표시가 있습니다.`} />
     </div>
   </section>;
 }

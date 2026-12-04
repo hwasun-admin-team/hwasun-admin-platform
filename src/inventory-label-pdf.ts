@@ -685,6 +685,8 @@ const sampleLabels = [
   [505, "연필로 시작하는 하루", "진소라", "온기문고", 210, "기타1"],
   [506, "비 오는 날의 식탁", "최나무", "다정한책", 310, null],
   [507, "일요일의 편지", "송아름", "느린숲", 320, "기타2"],
+  [508, "별빛을 따라서", "임다희", "따뜻한책", 101, "443"],
+  [509, "우리의 음악 시간", "송채린", "느린숲", 110, "670"],
 ] as const;
 
 export function generateLibraryLabelPreview(options: LibraryLabelPdfOptions = {}) {
@@ -747,19 +749,19 @@ function libraryText(page: PDFPage, font: PDFFont, raw: string, x: number, y: nu
 }
 
 const bookLabel = {
-  stripWidth: 10, recommendationHeight: 15.6,
-  qrLeft: 12.5, qrTop: 12, qrSize: 30,
+  stripWidth: 10, recommendationHeight: 12.2,
+  qrLeft: 12.5, qrTop: 8, qrSize: 30,
   detailsLeft: 44.5, detailsRight: 1.5,
-  titleFrameLeft: -0.8, titleFrameRight: 0.5, titleFrameTop: 2.2, titleFrameHeight: 24.7, titleRadius: 1.8,
-  titlePadLeft: 2.2, titlePadRight: 1.8, titlePadY: 1.1, titleMaxGlyphs: 8,
-  detailsTop: 29.4, detailsPitch: 5.5,
+  titleFrameLeft: -0.8, titleFrameRight: 0.5, titleFrameTop: 1.4, titleFrameHeight: 21, titleRadius: 1.8,
+  titlePadLeft: 2.2, titlePadRight: 1.8, titlePadY: 0.85, titleMaxGlyphs: 8,
+  detailsTop: 24.3, detailsPitch: 5.1,
 } as const;
 
 function drawLibraryGlyphStack(page: PDFPage, font: PDFFont, text: string, centerX: number, top: number,
   height: number, color: ReturnType<typeof rgb>) {
   const glyphs = Array.from(text);
-  const size = Math.min(15, (height - mm(1.3)) / (glyphs.length * 1.08));
-  const pitch = size * 1.08;
+  const size = Math.min(15, (height - mm(0.9)) / (glyphs.length * 1.06));
+  const pitch = size * 1.06;
   const ascent = font.heightAtSize(size, { descender: false });
   const descent = font.heightAtSize(size) - ascent;
   const firstCenter = top - (height - pitch * glyphs.length) / 2 - pitch / 2;
@@ -938,7 +940,7 @@ function drawBookFields(page: PDFPage, font: PDFFont, face: ReturnType<typeof fo
   const bodyX = x + mm(detailsLeft);
   const bodyWidth = mm(cellWidth - detailsLeft - detailsRight);
   const qrX = x + mm(qrLeft), qrWidth = mm(qrSize);
-  const logoTopOffset = 4, logoClearance = 2;
+  const logoTopOffset = 1.4, logoClearance = 1.4;
   const logoTop = top - mm(logoTopOffset);
   const availableLogoHeight = mm(qrTop - logoTopOffset - logoClearance);
   const logoWidth = Math.min(qrWidth, availableLogoHeight * logo.width / logo.height);
