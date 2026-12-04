@@ -24,6 +24,9 @@ type LatestPurchase = {
   date: string;
   updatedAt: number;
   id: string;
+  revision: number;
+  lineIndex: number;
+  quantity: number;
   vendor: string;
   unitPrice: number | null;
 };
@@ -117,7 +120,10 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
       if (!row) return;
       row.stock += line.quantity;
       if (purchase.date > row.lastActivity) row.lastActivity = purchase.date;
-      const source = { date: purchase.date, id, updatedAt: updatedTime, vendor: purchase.vendor };
+      const source = {
+        date: purchase.date, id, updatedAt: updatedTime, vendor: purchase.vendor,
+        revision: transaction.record.revision, lineIndex: index, quantity: line.quantity,
+      };
       const known = transaction.priceKnown[index];
       if (isLatestPurchase(purchase.date, updatedTime, id, row.latestPurchase)) {
         row.latestPurchase = { ...source, unitPrice: known ? line.unitPrice : null };
