@@ -1,0 +1,34 @@
+.smart-inventory td button.si-stock-price-open {
+  min-height: 2rem;
+  padding: .15rem .35rem;
+  color: var(--si-green);
+  border-color: transparent;
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: .22em;
+  white-space: nowrap;
+}
+.smart-inventory [data-sheet-column="amount"] .si-dialog {
+  text-align: start;
+  white-space: normal;
+  font-size: 1rem;
+}
+.smart-inventory .si-stock-price p { margin: 0 0 .5rem; word-break: keep-all; overflow-wrap: anywhere; }
+.smart-inventory .si-stock-price fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .85rem;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+.smart-inventory .si-stock-price fieldset > :nth-child(n+3) { grid-column: 1 / -1; }
+.smart-inventory .si-stock-price fieldset p { margin: 0; }
+.smart-inventory .si-stock-price button { justify-self: end; font-size: .95rem; }
+.smart-inventory .si-stock-price [role="alert"] { color: var(--si-red); margin-top: .65rem; }
+@media (max-width: 32rem) {
+  .smart-inventory .si-stock-price fieldset { grid-template-columns: minmax(0, 1fr); }
+  .smart-inventory td button.si-stock-price-open { min-height: 44px; }
+}

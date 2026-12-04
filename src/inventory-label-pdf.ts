@@ -40,6 +40,7 @@ export type InventoryPdfOptions = { fontBytes?: Uint8Array; institutionLogoBytes
 export type InventoryLabelLayout = "rack" | "product" | "rack-product" | "detail";
 type InventoryLabelPdfOptions = InventoryPdfOptions & {
   layout?: InventoryLabelLayout;
+  openPrintDialog?: boolean;
   blankTemplate?: boolean;
   productCopies?: ReadonlyMap<string, number>;
 };
@@ -595,11 +596,44 @@ export async function generateRecipientQrPDF(input: RecipientQrInput, options: I
   const bytes = await pdf.save(); live(options); return bytes;
 }
 
-function download(bytes: Uint8Array, name: string, options: InventoryPdfOptions) {
+function offerLabelPrint(url: string, signal?: AbortSignal) {
+  // The downloaded PDF stays available on phones without an embedded PDF viewer.
+  if (navigator.pdfViewerEnabled === false) return;
+  const frame = document.createElement("iframe");
+  frame.title = "입고 라벨 인쇄";
+  frame.tabIndex = -1;
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;bottom:0;right:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+  const cleanup = () => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cleanup);
+    frame.remove();
+  };
+  const timer = setTimeout(cleanup, 60_000);
+  signal?.addEventListener("abort", cleanup, { once: true });
+  frame.addEventListener("load", () => {
+    if (!frame.isConnected || signal?.aborted) return;
+    try {
+      frame.contentWindow?.print();
+    } catch {
+      // Some browsers isolate the built-in PDF viewer and disallow scripted printing.
+      cleanup();
+    }
+  }, { once: true });
+  frame.src = url;
+  document.body.append(frame);
+}
+
+function download(bytes: Uint8Array, name: string, options: InventoryLabelPdfOptions) {
   live(options);
   const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), url = URL.createObjectURL(blob);
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = name; anchor.hidden = true;
-  try { live(options); document.body.append(anchor); anchor.click(); }
+  try {
+    live(options);
+    document.body.append(anchor);
+    anchor.click();
+    if (options.openPrintDialog) offerLabelPrint(url, options.signal);
+  }
   finally { anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 60_000); }
 }
 export async function downloadInventoryLabelsPDF(inputs: readonly InventoryLabelInput[], options: InventoryLabelPdfOptions = {}): Promise<void> {

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import JsBarcode from "jsbarcode";
@@ -605,8 +605,15 @@ async function fieldScan(page: Page, code: string) {
   await page.locator("#si-field-code-confirm").click();
 }
 async function quickScan(page: Page, code: string) {
-  await page.locator("#si-quick-code").fill(code);
-  await page.locator("#si-quick-code").press("Enter");
+  const input = page.locator("#si-quick-code");
+  if (!(await input.isVisible())) await page.locator("#si-quick-code-toggle").click();
+  await input.fill(code);
+  await input.press("Enter");
+}
+async function expandQuickDetails(row: Locator) {
+  const toggle = row.locator(".si-quick-details-toggle");
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }
 async function showCameraBarcode(page: Page, code: string) {
   const barcode: { encodings?: { data: string }[] } = {};
@@ -622,15 +629,15 @@ async function openQuick(page: Page) {
 }
 test.describe("field controls", () => {
   test.use({ hasTouch: true });
-  test("quick intake confirmation controls support touch and keyboard at field widths", async ({ page }) => {
+  test("quick intake controls support touch and keyboard at field widths without a separate confirmation", async ({ page }) => {
     const api = await fieldService(page);
     await openInventory(page);
     await openQuick(page);
     const mode = page.getByRole("switch", { name: "연속 스캔", exact: true });
-    const receipt = page.getByRole("checkbox", { name: "코드·입고일·품명·실제 수량 확인" });
     const print = page.getByRole("checkbox", { name: "제품 부착용 라벨도 인쇄" });
     const submit = page.locator("#si-quick-save");
-    await expect(receipt).toBeDisabled();
+    await expect(page.locator("#si-quick-confirm")).toHaveCount(0);
+    await expect(print).not.toBeChecked();
     await expect(submit).toBeDisabled();
 
     await mode.focus();
@@ -641,18 +648,15 @@ test.describe("field controls", () => {
     await expect(mode).toBeChecked();
 
     await quickScan(page, barcode);
-    await expect(receipt).toBeEnabled();
-    await receipt.focus();
-    await page.keyboard.press("Space");
-    await expect(receipt).toBeChecked();
     await expect(submit).toBeEnabled();
-    await page.keyboard.press("Tab");
-    await expect(print).toBeFocused();
+    await page.locator("#si-quick-code-toggle").click();
+    await expect(page.locator("#si-quick-code")).toBeHidden();
+    await print.focus();
     await page.keyboard.press("Space");
     await expect(print).toBeChecked();
     for (const width of [320, 390, 768, 1109]) {
       await page.setViewportSize({ width, height: 900 });
-      for (const control of [mode, receipt, print]) {
+      for (const control of [mode, print]) {
         const target = await control.locator("..").boundingBox();
         expect(target).not.toBeNull();
         expect(target!.height).toBeGreaterThanOrEqual(44);
@@ -661,9 +665,9 @@ test.describe("field controls", () => {
       }
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    await receipt.locator("..").tap({ position: { x: 48, y: 23 } });
-    await expect(receipt).not.toBeChecked();
-    await expect(submit).toBeDisabled();
+    await print.locator("..").tap({ position: { x: 48, y: 23 } });
+    await expect(print).not.toBeChecked();
+    await expect(submit).toBeEnabled();
     expect(api.attempts).toEqual([]);
   });
 });
@@ -790,6 +794,102 @@ for (const [viewport, mobile] of [
       api.noUnexpected();
     });
 
+    test(`manual quick intake keeps rows compact, saves details and resets optional product labels (${viewport})`, async ({ page }) => {
+      const api = await fieldService(page);
+      await openInventory(page);
+      await openQuick(page);
+      const add = page.locator("#si-quick-add");
+      const save = page.locator("#si-quick-save");
+      const print = page.locator("#si-quick-product-option");
+      const rows = page.locator("[data-quick-code]");
+      await expect(add).toHaveAccessibleName(/^(?:\+\s*)?입력해서 추가$/);
+      await expect(page.locator("#si-quick-code")).toBeHidden();
+      await expect(print).not.toBeChecked();
+      await add.click();
+      const first = rows.first();
+      const name = first.locator("[data-quick-name]");
+      await expect(name).toBeFocused();
+      await expect(name).toHaveValue("");
+      await expect(save).toBeEnabled();
+      await save.click();
+      await expect(name).toBeFocused();
+      await expect(name).toHaveAttribute("aria-invalid", "true");
+      expect(api.attempts).toEqual([]);
+      await name.fill("합성 노란색 공책");
+      await name.press("Enter");
+      await expect(rows).toHaveCount(2);
+      const second = rows.nth(1);
+      await expect(second.locator("[data-quick-name]")).toBeFocused();
+      await second.locator("[data-quick-name]").fill("합성 연필");
+      await expect(second.getByLabel("입고 수량", { exact: true })).toHaveValue("1");
+      const codes = await rows.evaluateAll(elements => elements.map(el => el.getAttribute("data-quick-code")));
+      expect(new Set(codes).size).toBe(2);
+      for (const code of codes) {
+        expect(code).toMatch(/^MANUAL-/);
+        expect(code!.slice("MANUAL-".length)).toMatch(uuid);
+      }
+      expect(api.lookups).toEqual([]);
+      for (const row of [first, second]) {
+        await expect(row.locator(".si-quick-details-toggle")).toHaveAttribute("aria-expanded", "false");
+        await expect(row.getByLabel("규격(미기재 가능)", { exact: true })).toBeHidden();
+        await expect(row.locator("[data-quick-name]")).toBeVisible();
+        await expect(row.getByLabel("입고 수량", { exact: true })).toBeHidden();
+      }
+      const date = page.locator("#si-quick-date");
+      await expect(date).toBeVisible();
+      const lastRow = await second.boundingBox();
+      expect((await date.boundingBox())!.y).toBeGreaterThanOrEqual(lastRow!.y + lastRow!.height - 1);
+      if (mobile) {
+        const firstRow = await first.boundingBox();
+        expect(lastRow!.y + lastRow!.height - firstRow!.y).toBeLessThan(page.viewportSize()!.height);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      }
+      await page.screenshot({ path: `/tmp/inventory-field-compact-${viewport}.png`, fullPage: true });
+      await expandQuickDetails(first);
+      const spec = first.getByLabel("규격(미기재 가능)", { exact: true });
+      await spec.fill("A5");
+      await first.getByLabel("입고 수량", { exact: true }).fill("2");
+      await expect(second.locator(".si-quick-details-toggle")).toHaveAttribute("aria-expanded", "false");
+      await page.screenshot({ path: `/tmp/inventory-field-details-${viewport}.png`, fullPage: true });
+      await first.locator(".si-quick-details-toggle").click();
+      await expect(spec).toBeHidden();
+      // Simulate one browser with a PDF viewer and one with download only.
+      await page.evaluate(hasViewer => {
+        Object.defineProperty(navigator, "pdfViewerEnabled", { value: hasViewer });
+        const frames = HTMLIFrameElement.prototype;
+        const original = Object.getOwnPropertyDescriptor(frames, "contentWindow")!.get!;
+        Object.defineProperty(frames, "contentWindow", {
+          configurable: true,
+          get(this: HTMLIFrameElement) {
+            if (this.title !== "입고 라벨 인쇄") return original.call(this);
+            return { print: () => { this.dataset.printRequested = "true"; } };
+          },
+        });
+      }, !mobile);
+      await print.check();
+      const download = page.waitForEvent("download");
+      await save.click();
+      const pdf = await PDFDocument.load(await downloadedBytes(await download));
+      expect(pdf.getPageCount()).toBe(2);
+      const frame = page.locator('iframe[title="입고 라벨 인쇄"]');
+      if (mobile) await expect(frame).toHaveCount(0);
+      else {
+        await frame.dispatchEvent("load");
+        await expect(frame).toHaveAttribute("data-print-requested", "true");
+      }
+      expect(api.attempts).toHaveLength(1);
+      const command = api.attempts[0].command;
+      if (command.type !== "quickReceive") throw new Error("Expected one quick receipt");
+      expect(command.lines).toMatchObject([
+        { code: codes[0], item: { name: "합성 노란색 공책", spec: "A5" }, quantity: 2 },
+        { code: codes[1], item: { name: "합성 연필" }, quantity: 1 },
+      ]);
+      await openQuick(page);
+      await expect(rows).toHaveCount(0);
+      await expect(print).not.toBeChecked();
+      api.noUnexpected();
+    });
+
     test(`quick scan requires a reviewed name, handles optional expiry and replays a confirmed receipt once (${viewport})`, async ({
       page,
     }) => {
@@ -814,13 +914,17 @@ for (const [viewport, mobile] of [
       await toggle.click();
       await expect(toggle).not.toBeChecked();
       await quickScan(page, unknownCode);
-      const unknown = page
-        .locator("[data-quick-code]")
-        .filter({ hasText: unknownCode });
+      const unknown = page.locator(`[data-quick-code="${unknownCode}"]`);
       await expect(unknown).toHaveCount(1);
       await expect(unknown.locator("[data-quick-name]")).toHaveValue("");
       await expect(unknown.locator("[data-quick-name]")).toHaveAttribute("required", "");
       await expect(page.locator("#si-quick-code")).toBeDisabled();
+      const save = page.locator("#si-quick-save");
+      await expect(save).toBeEnabled();
+      await save.click();
+      await expect(unknown.locator("[data-quick-name]")).toBeFocused();
+      expect(api.attempts).toEqual([]);
+      await expandQuickDetails(unknown);
       await unknown.getByLabel("구분(분류)", { exact: true }).fill("주방용품");
       await page.locator("#si-quick-category-next").click();
       await expect(unknown.locator("[data-quick-name]")).toBeFocused();
@@ -833,9 +937,8 @@ for (const [viewport, mobile] of [
       await quickScan(page, unknownCode);
       await expect(unknown).toHaveCount(1);
       await quickScan(page, otherUnknownCode);
-      const other = page
-        .locator("[data-quick-code]")
-        .filter({ hasText: otherUnknownCode });
+      const other = page.locator(`[data-quick-code="${otherUnknownCode}"]`);
+      await expandQuickDetails(other);
       await expect(other.getByLabel("구분(분류)", { exact: true })).toHaveValue(
         "기타",
       );
@@ -854,11 +957,8 @@ for (const [viewport, mobile] of [
       await knownName.fill("합성 필기 연습장");
       expect(api.data.get(projects.first)!.operations.items.find(item => item.id === itemId)?.data.name)
         .toBe("SYNTHETIC_FIRST_STOCK");
-      const confirm = page.locator("#si-quick-confirm");
-      const save = page.locator("#si-quick-save");
       for (const invalidName of ["   ", unknownCode, "미확인 품명"]) {
         await unknown.locator("[data-quick-name]").fill(invalidName);
-        await confirm.check();
         await save.click();
         await expect(unknown.locator("[data-quick-name]")).toHaveAttribute("aria-invalid", "true");
         await expect(unknown.locator("[data-quick-name]")).toBeFocused();
@@ -870,13 +970,14 @@ for (const [viewport, mobile] of [
       await unknown
         .locator("[data-quick-name]")
         .fill("SYNTHETIC_REVIEWED_QUICK_ITEM");
+      await expandQuickDetails(unknown);
       await unknown
         .getByLabel("규격(미기재 가능)", { exact: true })
         .fill("합성 1호");
       await unknown.getByLabel("입고 수량", { exact: true }).fill("2");
       await unknown.getByLabel("소비기한(선택)", { exact: true }).fill("2026-12-20");
       await page.locator("#si-quick-date").fill("2026-11-13");
-      await page.locator("#si-quick-confirm").check();
+      await expect(page.locator("#si-quick-product-option")).not.toBeChecked();
       await page.screenshot({
         path: `/tmp/inventory-field-quick-review-${viewport}.png`,
         fullPage: true,
@@ -927,6 +1028,7 @@ for (const [viewport, mobile] of [
           await PDFDocument.load(await downloadedBytes(await download))
         ).getPageCount(),
       ).toBe(1);
+      await expect(page.locator('iframe[title="입고 라벨 인쇄"]')).toHaveCount(0);
       await expect.poll(() => api.attempts.length).toBe(2);
       expect(api.attempts[1]).toEqual(first);
       const state = api.data.get(projects.first)!;
@@ -1006,7 +1108,6 @@ for (const [viewport, mobile] of [
       await quickScan(page, canonical(projects.first, secondItemId));
       await expect(name(canonical(projects.first, secondItemId))).toHaveValue("SYNTHETIC_FIRST_OTHER");
       expect((await speechStats(page)).starts).toBe(2);
-      await page.locator("#si-quick-confirm").check();
       const download = page.waitForEvent("download");
       await page.locator("#si-quick-save").click();
       await download;
@@ -1146,7 +1247,6 @@ for (const [viewport, mobile] of [
       // An all-undated batch uses the regular atomic field receipt endpoint.
       await page.locator(`[data-quick-code="${unknownCode}"] [data-quick-name]`).fill("합성 파일 철");
       await page.locator(`[data-quick-code="${otherUnknownCode}"] [data-quick-name]`).fill("합성 파일 표지");
-      await page.locator("#si-quick-confirm").check();
       const download = page.waitForEvent("download");
       await page.locator("#si-quick-save").click();
       await download;
@@ -1166,9 +1266,7 @@ for (const [viewport, mobile] of [
       await openInventory(page);
       await openQuick(page);
       await quickScan(page, "SYNTHETIC_PRIVATE_UNCONFIRMED_CODE");
-      const draft = page
-        .locator("[data-quick-code]")
-        .filter({ hasText: "SYNTHETIC_PRIVATE_UNCONFIRMED_CODE" });
+      const draft = page.locator('[data-quick-code="SYNTHETIC_PRIVATE_UNCONFIRMED_CODE"]');
       await expect(draft).toHaveCount(1);
       page.once("dialog", (dialog) => dialog.accept());
       await revealAccount(page);
