@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import { mapNodeHeight, mapNodeWidth, type MapPosition } from "./staff-workflow-map-layout";
+import type { ChartOrientation } from "./staff-workflow-map-chart-layout";
 import type { BoardPoint } from "./staff-workflow-map-geometry";
 
 export type CanvasMode = "board" | "chart";
@@ -44,7 +45,7 @@ export function nodesInRect(rect: WorldRect, points: readonly MapPosition[]): st
 // The camera is local to this view. Zooming and panning only transform the
 // shared drawing surface; neither operation reroutes edges or saves positions.
 export function useChartCamera({ view, sheet }: CanvasRefs, mode: CanvasMode, bounds: WorldRect,
-  extent: WorldRect, scope: string, anchor: MapPosition | undefined, dragging: () => boolean) {
+  extent: WorldRect, scope: string, anchor: MapPosition | undefined, dragging: () => boolean, orientation: ChartOrientation) {
   const camera = useRef<Camera>({ x: 0, y: 0, zoom: 1 });
   const readout = useRef<HTMLOutputElement>(null);
   const followExtent = useRef(true);
@@ -80,9 +81,14 @@ export function useChartCamera({ view, sheet }: CanvasRefs, mode: CanvasMode, bo
     // Huge hierarchies open at their first root at reading size. Fit-all
     // remains available when the reader wants to see every group together.
     const zoom = .88;
-    paint({zoom, x:frame.clientWidth/2 - (anchor.left-bounds.x+mapNodeWidth/2)*zoom,
-      y:32 - (anchor.top-bounds.y)*zoom});
-  }, [view,paint]);
+    if (orientation === "horizontal") {
+      paint({zoom, x:32 - (anchor.left - bounds.x)*zoom,
+        y:frame.clientHeight/2 - (anchor.top - bounds.y + mapNodeHeight/2)*zoom});
+    } else {
+      paint({zoom, x:frame.clientWidth/2 - (anchor.left-bounds.x+mapNodeWidth/2)*zoom,
+        y:32 - (anchor.top-bounds.y)*zoom});
+    }
+  }, [view, paint, orientation]);
 
   const zoomBy = useCallback((factor: number, focal?: BoardPoint) => {
     const frame = view.current;

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Locator } from "@playwright/test";
 import { workflowProcedures } from "../../src/staff-workflow-model";
 import { db } from "../staff-workflow-db-fixture";
-import { call, connect, createCase, focusPanel, names, node, seedMap, step } from "./staff-workflow-map-fixture";
+import { call, connect, createCase, day, focusPanel, names, node, seedMap, step } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
 async function inFrame(card: Locator) {
@@ -18,13 +18,33 @@ test("both map indexes reach bands omitted by pagination and disambiguate equal 
   try {
     await seedMap();
     const ids: string[] = [];
-    for (let i = 0; i < 8; i++) ids.push(await createCase("회의 자료 준비"));
+    const title = "회의 자료 준비 및 예산 계획 운영 관리 보고서 제출";
+    for (let i = 0; i < 8; i++) ids.push(await createCase(title));
     const map = await connect(page, "staff", workflowSqlService());
     const index = map.getByRole("navigation", {name:"띠업무 바로가기"});
     const buttons = index.getByRole("button", {name:/회의 자료 준비/});
     await expect(buttons).toHaveCount(8);
     const labels = await buttons.evaluateAll(elements => elements.map(el => el.getAttribute("aria-label")));
     expect(new Set(labels).size).toBe(8);
+    await expect(buttons.first()).toHaveText(title);
+    await expect.poll(() => index.evaluate(nav =>
+      nav.querySelector("ul")!.clientWidth >= nav.clientWidth * .9)).toBe(true);
+    const sizes = await index.getByRole("button").evaluateAll(elements =>
+      elements.map(el => ({width:el.clientWidth, height:el.clientHeight})));
+    expect(Math.max(...sizes.map(size => size.width)) - Math.min(...sizes.map(size => size.width))).toBeLessThanOrEqual(1);
+    expect(new Set(sizes.map(size => size.height)).size).toBe(1);
+    await expect.poll(() => buttons.first().evaluate(el =>
+      el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === "ellipsis")).toBe(true);
+    await buttons.first().hover();
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toContainText(title);
+    await expect(tip).toContainText("예산·회계");
+    await expect(tip).toContainText(day);
+    await expect(tip.locator("dd").nth(1)).not.toBeEmpty();
+    await page.keyboard.press("Escape");
+    await expect(tip).toHaveCount(0);
+    await buttons.nth(1).focus();
+    await expect(tip).toContainText(title);
     const missing = [];
     for (const id of ids) if (!await node(map,id).count()) missing.push(id);
     expect(missing.length).toBeGreaterThan(0);
@@ -33,6 +53,8 @@ test("both map indexes reach bands omitted by pagination and disambiguate equal 
       await map.getByRole("tab", {name:mode, exact:true}).click();
       await index.locator('[data-band-id="duty:' + target + '"]').click();
       await expect(card).toBeFocused();
+      await expect(card.locator('.work-map-mark[data-kind="band"]')).toBeVisible();
+      await expect(tip).toHaveCount(0);
       await expect.poll(() => inFrame(card)).toBe(true);
       await expect(focusPanel(map)).toHaveCount(0);
     }
@@ -78,4 +100,30 @@ test("inspector saves the stage plan and DOT evidence hint in place while preser
     await inspector.getByLabel("지출 구분", {exact:true}).selectOption("true");
     await expect(band).toHaveAttribute("data-node-kind","expense");
   } finally { await db.close(); }
+});
+
+test.describe("touch band shortcuts", () => {
+  test.use({hasTouch:true, viewport:{width:390, height:844}, isMobile:true});
+
+  test("a long press reads details and a tap jumps to the band", async ({page}) => {
+    test.setTimeout(90_000);
+    try {
+      const {extra} = await seedMap();
+      const map = await connect(page, "staff", workflowSqlService());
+      const index = map.getByRole("navigation", {name:"띠업무 바로가기"});
+      const shortcut = index.locator('[data-band-id="duty:' + extra + '"]');
+      await shortcut.scrollIntoViewIfNeeded();
+      const box = (await shortcut.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      const touch = await page.context().newCDPSession(page);
+      await touch.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x:box.x + box.width / 2, y:box.y + box.height / 2}]});
+      await expect(page.getByRole("tooltip")).toContainText(names.extra);
+      await touch.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+      await expect(shortcut).not.toHaveAttribute("aria-current", "location");
+      await expect(page.getByRole("tooltip")).toContainText(day);
+      await shortcut.tap();
+      await expect(node(map,extra)).toBeFocused();
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
+    } finally { await db.close(); }
+  });
 });
