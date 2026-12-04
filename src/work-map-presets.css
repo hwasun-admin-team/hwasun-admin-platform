@@ -1,0 +1,18 @@
+.work-map-presets, .work-map-preset-extra {
+  min-width: 0; border: 1px solid #b9cec5; border-radius: 8px; background: #fcfefd; padding: 0 10px;
+}
+.work-map-presets > summary, .work-map-preset-extra > summary, .work-map-preset-manage > summary { cursor: pointer; padding-block: 10px; font-weight: 650; }
+.work-map-preset-picker, .work-map-preset-form, .work-map-calendar-presets { display: grid; gap: 8px; min-width: 0; }
+.work-map-presets .work-map-preset-picker { padding-bottom: 10px; }
+.work-map-preset-picker p, .work-map-preset-extra p { margin: 0; }
+.work-map-preset-picker label, .work-map-preset-extra label { display: grid; gap: 4px; }
+.work-map-preset-picker select, .work-map-preset-picker input, .work-map-preset-extra select, .work-map-preset-extra input { min-width: 0; max-width: 100%; }
+.work-map-preset-buttons, .work-map-registration-mode { display: flex; flex-wrap: wrap; gap: 6px; }
+.work-map-preset-new { justify-self: start; }
+.work-map-registration-mode { margin-bottom: 10px; }
+.work-map-registration-mode button[aria-pressed="true"] { background: #175f50; border-color: #175f50; color: #fff; }
+.work-map-preset-extra[open] { padding-bottom: 10px; }
+.work-map-preset-extra label { margin-bottom: 6px; }
+.work-map-registration-selection li:has(.work-map-remove-item) { display: inline-flex; align-items: center; gap: 4px; }
+.work-map-registration-selection .work-map-remove-item { min-width: 30px; min-height: 30px; line-height: 1; padding: 2px; border: 0; background: transparent; color: #24584b; }
+.work-map-registered-mark { margin-inline-start: 4px; font-weight: 600; color: #296650; }

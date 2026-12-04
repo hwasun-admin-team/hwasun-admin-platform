@@ -91,6 +91,10 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
     switch (rpc) {
       case "portal_staff_workflow_material_library_v1":
         return route.fulfill({ json: { sections: [], items: [], hasMore: false } });
+      case "portal_staff_workflow_stage_memos_v1":
+        return route.fulfill({ json: { memos: [] } });
+      case "portal_staff_workflow_help_history_v1":
+        return route.fulfill({ json: [] });
       case "portal_staff_workflow_help_count_v1":
         return options.helpRpc ? options.helpRpc(route, rpc, ids[actor]) : route.fulfill({ json: 0 });
       case "portal_staff_workflow_help_v1":

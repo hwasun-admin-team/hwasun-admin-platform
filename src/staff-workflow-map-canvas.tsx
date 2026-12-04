@@ -5,7 +5,13 @@ import {
 } from "./staff-workflow-map-layout";
 import type { WorkflowMapEdge, WorkflowMapNode } from "./staff-workflow-map";
 import { autoBoard, boardBounds, boardImpact, moveBoard, placeBoard, routeBoard, type BoardImpact, type BoardPoint, type BoardPositions } from "./staff-workflow-map-geometry";
+import { dragBoardPath } from "./staff-workflow-map-routing";
+import { layoutHierarchy } from "./staff-workflow-map-chart-layout";
+import { useChartCamera, visibleRect, type CanvasMode } from "./staff-workflow-map-camera";
+import { useMapSurface } from "./staff-workflow-map-surface";
+import { MapRenameField, type CardRename } from "./staff-workflow-map-rename-field";
 import "./staff-workflow-map-canvas.css";
+import "./staff-workflow-map-chart.css";
 import { workflowStatusLabels } from "./staff-workflow-model";
 
 export const mapKindNames = { expense: "지출 최종업무", band: "띠업무", stage: "진행 단계", dot: "DOT", occurrence: "날짜별 업무" } as const;
@@ -20,9 +26,10 @@ export function mapNodeState(node: WorkflowMapNode) {
 export function MapMark({ kind }: { kind: WorkflowMapNode["kind"] }) {
   return <span className="work-map-mark" aria-hidden="true" data-kind={kind} />;
 }
-function MapNodeCard({ node, selected, checked, impact, dragging, hit, disabled, onSelect, onKeyDown, onPointerDown, evidenceLinks = 0 }: {
-  node: WorkflowMapNode; selected: boolean; checked?: boolean; impact?: BoardImpact; dragging?: boolean; hit: boolean; disabled: boolean;
+function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit, disabled, onSelect, onKeyDown, onPointerDown, onDoubleClick, level, evidenceLinks = 0 }: {
+  node: WorkflowMapNode; selected: boolean; checked?: boolean; impact?: BoardImpact; relation?: BoardImpact; dragging?: boolean; hit: boolean; disabled: boolean;
   onSelect: (node: WorkflowMapNode, event: MouseEvent<HTMLButtonElement>) => void; evidenceLinks?: number;
+  level?: string; onDoubleClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onPointerDown?: (event: PointerEvent<HTMLButtonElement>) => void;
 }) {
@@ -31,13 +38,13 @@ function MapNodeCard({ node, selected, checked, impact, dragging, hit, disabled,
   const pending = node.id === "duty:" + node.dutyId && node.unlinked && node.kind !== "expense";
   const meta = [node.date ?? node.dueOn, mapCadence(node), state, pending ? "연결 대기" : ""].filter(Boolean).join(" · ");
   return <button type="button" className="work-map-node" data-node-id={node.id} data-node-kind={node.kind}
-    data-title={node.title} data-done={node.done || undefined} data-match={hit || undefined}
-    data-checked={checked || undefined} data-impact={impact} data-dragging={dragging || undefined}
+    data-chart-level={level} data-title={node.title} data-done={node.done || undefined} data-match={hit || undefined}
+    data-checked={checked || undefined} data-impact={impact} data-relation={relation} data-dragging={dragging || undefined}
     aria-pressed={selected || !!checked} disabled={disabled} title={[node.title, meta].filter(Boolean).join(" · ")}
-    aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
+    aria-keyshortcuts={level ? "F2" : "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown F2"}
     aria-label={[mapKindNames[node.kind], node.title, node.date, materialCount ? "자료 " + materialCount + "건" : evidenceLinks ? "증빙 연결 " + evidenceLinks + "곳" : ""].filter(Boolean).join(" · ")}
-    onClick={event => onSelect(node,event)} onKeyDown={onKeyDown} onPointerDown={onPointerDown}>
-    <span className="work-map-kind"><MapMark kind={node.kind} />{mapKindNames[node.kind]}
+    onClick={event => onSelect(node,event)} onDoubleClick={onDoubleClick} onKeyDown={onKeyDown} onPointerDown={onPointerDown}>
+    <span className="work-map-kind">{level ? <span className="work-map-chart-level">{level}</span> : <MapMark kind={node.kind} />}{mapKindNames[node.kind]}
       {(materialCount > 0 || evidenceLinks > 0) && <span className="work-map-file-count">
         {materialCount > 0 ? "자료 " + materialCount : "증빙 연결 " + evidenceLinks}</span>}</span>
     <strong>{node.important && <span aria-label="중요">★ </span>}{node.title}</strong>
@@ -56,24 +63,34 @@ export function MapIsolates({ nodes, selectedId, disabled, onSelect }: {
 export type MapCanvasHandle = {
   arrange: (rootId?: string) => Record<string, BoardPoint>;
   reveal: (nodeId: string) => void;
+  rename: (nodeId: string) => void;
+  focus: (nodeId: string) => void;
 };
 type Drag = {
   node: WorkflowMapNode; pointerId: number; start: BoardPoint; last: BoardPoint; grab: BoardPoint;
-  ids: Set<string>; active: boolean; element: HTMLButtonElement; scrollers: HTMLElement[];
+  ids: Set<string>; active: boolean; dirty: boolean; element: HTMLButtonElement; scrollers: HTMLElement[];
 };
 const emptyPositions: BoardPositions = {};
 const emptySelection: ReadonlySet<string> = new Set();
 
 export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, onSelectEdge, positions = emptyPositions, onMove,
-  checkedIds = emptySelection, multiSelect, onToggle, onDropNode, layoutRootId, canvasRef, onPulse }: {
-  group: WorkMapGroup; day: string; query: string; selectedId?: string; disabled: boolean; onSelect: (node: WorkflowMapNode) => void;
+  checkedIds = emptySelection, multiSelect, onToggle, onDropNode, layoutRootId, canvasRef, onPulse, mode = "board", scopeId,
+  onSelectArea, onRename, canRename, titleLimit, onRenameStart, onRenameEnd }: {
+  group: WorkMapGroup; day: string; query: string; selectedId?: string; disabled: boolean; onSelect: (node: WorkflowMapNode, linkId?: string, keyboard?: boolean) => void;
   onSelectEdge: (edge: WorkflowMapEdge) => void;
+  mode?: CanvasMode; scopeId?: string; onSelectArea?: (ids: string[], additive: boolean) => void;
+  canRename?: (node: WorkflowMapNode) => boolean; onRename?: CardRename["save"]; titleLimit?: (node: WorkflowMapNode) => number;
+  onRenameStart?: (node: WorkflowMapNode) => void; onRenameEnd?: () => void;
   positions?: BoardPositions; onMove?: (changed: Record<string, BoardPoint>) => void;
   checkedIds?: ReadonlySet<string>; multiSelect?: boolean; onToggle?: (node: WorkflowMapNode) => void;
   onDropNode?: (node: WorkflowMapNode, clientX: number, clientY: number) => boolean;
   layoutRootId?: string; canvasRef?: Ref<MapCanvasHandle>; onPulse?: (node: WorkflowMapNode, upstream: number, downstream: number) => void;
 }) {
   const [limits, setLimits] = useState<Record<string, number>>({});
+  const [areaTool, setAreaTool] = useState(false);
+  const [edit, setEdit] = useState<CardRename>();
+  const [relationId, setRelationId] = useState(selectedId);
+  const localFocus = useRef<string | undefined>(undefined);
   const [pulse, setPulse] = useState<{ id: string; version: number }>();
   const [dragPreview, setDragPreview] = useState<{ ids: Set<string>; dx: number; dy: number }>();
   const root = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null);
@@ -81,11 +98,25 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
   const arrow = useId().replace(/[^a-z0-9_-]/gi, "");
   const focusedDate = group.nodes.find(node => node.id === selectedId && node.kind === "occurrence")?.id;
   const layout = useMemo(() => autoBoard(group, day, query, focusedDate, limits), [group, day, query, focusedDate, limits]);
-  const placed = useMemo(() => placeBoard(layout.positions, positions), [layout.positions, positions]);
+  const hierarchy = useMemo(() => mode === "chart" ? layoutHierarchy(layout.positions,layout.edges) : undefined, [mode,layout]);
+  const placed = useMemo(() => hierarchy?.positions ?? placeBoard(layout.positions, positions), [hierarchy,layout.positions,positions]);
   const byId = useMemo(() => new Map(placed.map(point => [point.node.id,point])), [placed]);
   const bounds = useMemo(() => boardBounds(placed), [placed]);
-  const lines = useMemo(() => routeBoard(placed, layout.edges), [placed, layout.edges]);
-  const impact = useMemo(() => pulse ? boardImpact(group,pulse.id) : undefined, [group,pulse]);
+  const lines = useMemo(() => routeBoard(placed, layout.edges, mode), [placed, layout.edges, mode]);
+  const extent = useMemo(() => visibleRect(placed), [placed]);
+  const areaActive = mode === "chart" ? areaTool : !!multiSelect;
+  const surfaceBusy = useRef(false);
+  const lens = useChartCamera({view:root,sheet}, mode, bounds, extent, scopeId ?? group.id, placed[0], () => !!drag.current || surfaceBusy.current);
+  const surface = useMapSurface({view:root,sheet}, mode, bounds, placed, lens, !disabled && !edit, areaActive, surfaceBusy, onSelectArea);
+  const activeId = byId.has(relationId ?? "") ? relationId : undefined;
+  const relation = useMemo(() => activeId ? boardImpact(group,activeId) : undefined, [group,activeId]);
+  const impact = pulse?.id === activeId ? relation : undefined;
+  const drawing = useMemo(() => {
+    if (!relation || mode !== "chart") return lines;
+    const traced = [], remaining = [];
+    for (const line of lines) (relation.edges.has(line.edge.id) ? traced : remaining).push(line);
+    return remaining.concat(traced);
+  }, [lines,relation,mode]);
   const isolated = useMemo(() => {
     const connected = new Set(group.edges.flatMap(edge => [edge.parentId,edge.childId]));
     return group.nodes.filter(node => !connected.has(node.id));
@@ -97,21 +128,41 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
   }, [pulse]);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
+  useEffect(() => {
+    setRelationId(selectedId);
+    if (selectedId && selectedId !== localFocus.current) {
+      setPulse(current => ({id:selectedId, version:(current?.version ?? 0) + 1}));
+    }
+    if (!selectedId) setPulse(undefined);
+    localFocus.current = undefined;
+  }, [selectedId]);
+  useEffect(() => { setAreaTool(mode === "chart" && !!multiSelect); }, [mode, multiSelect]);
   function showImpact(node: WorkflowMapNode) {
-    const traced = boardImpact(group,node.id);
+    setRelationId(node.id);
+    localFocus.current = node.id;
     setPulse(current => ({ id:node.id, version:(current?.version ?? 0)+1 }));
-    onPulse?.(node,traced.upstream,traced.downstream);
+    if (onPulse) {
+      const traced = boardImpact(group,node.id);
+      onPulse(node,traced.upstream,traced.downstream);
+    }
   }
   function choose(node: WorkflowMapNode, event?: MouseEvent<HTMLButtonElement>) {
     if (disabled) return;
     if (suppressClick.current && event?.detail) { suppressClick.current = false; return; }
-    if (onToggle && (multiSelect || event?.ctrlKey || event?.metaKey)) { onToggle(node); return; }
-    onSelect(node);
+    if (event && event.detail > 1) return;
     showImpact(node);
+    if (onToggle && (multiSelect || event?.ctrlKey || event?.metaKey)) { onToggle(node); return; }
+    onSelect(node, undefined, event?.detail === 0);
   }
   function reveal(nodeId: string) {
     const point = byId.get(nodeId), view = root.current;
     if (!point || !view) return;
+    if (mode === "chart") {
+      const c = lens.camera.current;
+      lens.paint({...c, x:view.clientWidth / 2 - (point.left - bounds.x + mapNodeWidth / 2) * c.zoom,
+        y:view.clientHeight / 2 - (point.top - bounds.y + mapNodeHeight / 2) * c.zoom});
+      return;
+    }
     view.scrollLeft = point.left - bounds.x + mapNodeWidth / 2 - view.clientWidth / 2;
     view.scrollTop = point.top - bounds.y + mapNodeHeight / 2 - view.clientHeight / 2;
   }
@@ -120,28 +171,45 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
   anchor.current = { first, reveal };
   useLayoutEffect(() => {
     const viewport = root.current;
-    if (!viewport) return;
+    if (!viewport || mode !== "board") return;
     const center = () => { const target = anchor.current; if (target.first && !drag.current) target.reveal(target.first.node.id); };
     center();
-    let width = viewport.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (viewport.clientWidth !== width) { width = viewport.clientWidth; center(); }
-    });
-    observer.observe(viewport);
-    return () => observer.disconnect();
-  }, [group.id, !!first]);
+  }, [group.id, mode, !!first]);
+
+  function openRename(id: string) {
+    const node = byId.get(id)?.node;
+    if (!node || disabled || !onRename || !canRename?.(node)) return;
+    onRenameStart?.(node);
+    setEdit({node, save:onRename, limit:titleLimit?.(node) ?? 200});
+    if (mode === "chart" && lens.camera.current.zoom < .85) lens.fit([byId.get(id)!]);
+  }
+  function closeRename() {
+    const id = edit?.node.id;
+    setEdit(undefined); onRenameEnd?.();
+    if (id) requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>(`button[data-node-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true}));
+  }
+  function changedOnly(next: Record<string, BoardPoint>) {
+    return Object.fromEntries(Object.entries(next).filter(([id, coords]) => {
+      const p = byId.get(id);
+      return p && (p.left !== coords.x || p.top !== coords.y);
+    }));
+  }
   useImperativeHandle(canvasRef, () => ({
-    reveal,
+    reveal, rename(id) { reveal(id); openRename(id); }, focus(id) {
+      const button = root.current?.querySelector<HTMLButtonElement>(`button[data-node-id="${CSS.escape(id)}"]`);
+      if (button) { reveal(id); button.focus({preventScroll:true}); }
+    },
     arrange(id) {
+      if (mode === "chart") return {};
       const component = id && workMapGroups(group).find(item => item.nodes.some(node => node.id === id));
       if (id && !component) return {};
       const auto = autoBoard(component || group,day,query,selectedId,limits,id).positions;
-      if (!component) return Object.fromEntries(auto.map(point => [point.node.id,{ x:point.left,y:point.top }]));
+      if (!component) return changedOnly(Object.fromEntries(auto.map(point => [point.node.id,{ x:point.left,y:point.top }])));
       const home = byId.get(id!), anchor = auto.find(point => point.node.id === id);
       if (!home || !anchor) return {};
       const ids = new Set(auto.map(point => point.node.id));
       const fixed = placed.filter(point => !ids.has(point.node.id));
-      return moveBoard([...auto,...fixed],ids,{ x:home.left-anchor.left,y:home.top-anchor.top });
+      return changedOnly(moveBoard([...auto,...fixed],ids,{ x:home.left-anchor.left,y:home.top-anchor.top }));
     },
   }));
   const evidenceLinks = useMemo(() => {
@@ -150,14 +218,14 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     return counts;
   }, [group]);
   function deltaAt(item: Drag, client: BoardPoint) {
-    const rect = sheet.current!.getBoundingClientRect(), point = byId.get(item.node.id)!;
-    return { x:client.x-rect.left+bounds.x-item.grab.x-point.left, y:client.y-rect.top+bounds.y-item.grab.y-point.top };
+    const point = byId.get(item.node.id)!, world = surface.toWorld(client);
+    return { x:world.x-item.grab.x-point.left, y:world.y-item.grab.y-point.top };
   }
   function updatePreview() {
     const item = drag.current;
     if (!item?.active || !sheet.current || !byId.has(item.node.id)) return;
     const delta = deltaAt(item,item.last);
-    setDragPreview({ ids:item.ids,dx:delta.x,dy:delta.y });
+    setDragPreview({ ids: mode === "chart" ? new Set([item.node.id]) : item.ids, dx:delta.x,dy:delta.y });
   }
   function autoPan() {
     const item = drag.current, view = root.current;
@@ -167,8 +235,14 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     let scrolled = false;
     if (p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom) {
       const left = view.scrollLeft, top = view.scrollTop;
-      view.scrollBy(speed(p.x-rect.left,rect.width),speed(p.y-rect.top,rect.height));
-      scrolled = left !== view.scrollLeft || top !== view.scrollTop;
+      const dx = speed(p.x-rect.left,rect.width), dy = speed(p.y-rect.top,rect.height);
+      if (mode === "chart" && (dx || dy)) {
+        const c = lens.camera.current;
+        lens.paint({...c, x:c.x-dx, y:c.y-dy}); scrolled = true;
+      } else if (mode === "board") {
+        view.scrollBy(dx,dy);
+        scrolled = left !== view.scrollLeft || top !== view.scrollTop;
+      }
     }
     // Registration targets can be above the board in a scrolled mobile workspace.
     if (!scrolled) {
@@ -177,17 +251,19 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
         const area = page ? { top:0, height:window.innerHeight } : container.getBoundingClientRect();
         const motion = speed(p.y-area.top,area.height);
         if (!motion) continue;
+        // Keep the target under the pointer when the tray borders the window.
+        if (document.elementFromPoint(p.x,p.y)?.closest("[data-map-register-drop]")) break;
         const old = container.scrollTop;
         container.scrollTop += motion;
         if (container.scrollTop !== old) { scrolled = true; break; }
       }
     }
-    if (scrolled) updatePreview();
+    if (scrolled || item.dirty) { item.dirty = false; updatePreview(); }
     frame.current = requestAnimationFrame(autoPan);
   }
   function begin(event: PointerEvent<HTMLButtonElement>, point: MapPosition) {
     if (event.button !== 0 || !event.isPrimary || disabled || drag.current || !onMove && !onDropNode) return;
-    const rect = event.currentTarget.getBoundingClientRect();
+    const world = surface.toWorld({x:event.clientX, y:event.clientY});
     const ids = checkedIds.has(point.node.id) ? new Set(checkedIds) : new Set([point.node.id]);
     const pos = { x:event.clientX, y:event.clientY };
     const scrollers: HTMLElement[] = [];
@@ -196,7 +272,7 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
         scrollers.push(el);
     }
     suppressClick.current = false;
-    drag.current = { node:point.node,pointerId:event.pointerId,start:pos,last:pos,grab:{ x:pos.x-rect.left,y:pos.y-rect.top },ids,active:false,element:event.currentTarget,scrollers };
+    drag.current = { node:point.node,pointerId:event.pointerId,start:pos,last:pos,grab:{ x:world.x-point.left,y:world.y-point.top },ids,active:false,dirty:false,element:event.currentTarget,scrollers };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function movePointer(event: PointerEvent<HTMLDivElement>) {
@@ -206,10 +282,11 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     if (!item.active) {
       if (Math.hypot(item.last.x-item.start.x,item.last.y-item.start.y) < (event.pointerType === "touch" ? 7 : 4)) return;
       item.active = true;
+      if (mode === "chart") lens.holdView();
       frame.current = requestAnimationFrame(autoPan);
     }
     event.preventDefault();
-    updatePreview();
+    item.dirty = true;
   }
   function finish(event: PointerEvent<HTMLDivElement>, cancel = false) {
     const item = drag.current;
@@ -221,10 +298,14 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     if (!item.active) return;
     suppressClick.current = true;
     if (cancel || disabled || !byId.has(item.node.id) || !sheet.current) return;
-    if (onDropNode?.(item.node,event.clientX,event.clientY)) return;
-    onMove?.(moveBoard(placed,item.ids,deltaAt(item,{ x:event.clientX,y:event.clientY })));
+    if (onDropNode?.(item.node,event.clientX,event.clientY) || mode === "chart") return;
+    const updates = changedOnly(moveBoard(placed,item.ids,deltaAt(item,{ x:event.clientX,y:event.clientY })));
+    if (Object.keys(updates).length) onMove?.(updates);
   }
   function navigate(event: KeyboardEvent<HTMLButtonElement>, point: MapPosition) {
+    if (event.key === "F2" && onRename && canRename?.(point.node)) {
+      event.preventDefault(); openRename(point.node.id); return;
+    }
     if (event.key === "Escape" && drag.current) {
       const item = drag.current;
       drag.current = null;
@@ -238,10 +319,11 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     const directions: Record<string,BoardPoint> = { ArrowLeft:{x:-1,y:0},ArrowRight:{x:1,y:0},ArrowUp:{x:0,y:-1},ArrowDown:{x:0,y:1} };
     const direction = directions[event.key];
     if (!direction || disabled) return;
-    if (event.altKey && onMove) {
+    if (mode === "board" && event.altKey && onMove) {
       event.preventDefault();
-      onMove(moveBoard(placed,checkedIds.has(point.node.id) ? checkedIds : new Set([point.node.id]),
+      const updates = changedOnly(moveBoard(placed,checkedIds.has(point.node.id) ? checkedIds : new Set([point.node.id]),
         { x:direction.x*(event.shiftKey ? mapNodeWidth+16 : 24), y:direction.y*(event.shiftKey ? mapNodeHeight+16 : 24) }));
+      if (Object.keys(updates).length) onMove(updates);
       return;
     }
     const next = placed.filter(p => direction.x*(p.left-point.left)+direction.y*(p.top-point.top) > 0).sort((a,b) => {
@@ -251,62 +333,116 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
     })[0];
     if (!next) return;
     event.preventDefault();
+    if (mode === "chart") reveal(next.node.id);
     root.current?.querySelector<HTMLButtonElement>(`button[data-node-id="${CSS.escape(next.node.id)}"]`)?.focus();
   }
   const goal = first?.node;
-  return <div className="work-map-constellation">
+  const chartMode = mode === "chart";
+  const transfer = chartMode && dragPreview && drag.current ? byId.get(drag.current.node.id) : undefined;
+  function fitInView(selection?: MapPosition[]) {
+    lens.fit(selection);
+    root.current?.scrollIntoView({block:"nearest"});
+  }
+  const chosen = placed.filter(p => checkedIds.size ? checkedIds.has(p.node.id) : selectedId === p.node.id);
+  return <div className="work-map-constellation" data-mode={mode}>
+    {chartMode && <div className="work-map-chart-tools" role="group" aria-label="조직도 탐색">
+      <div className="work-map-chart-tool-pair">
+        <button type="button" aria-pressed={!areaActive} onClick={() => setAreaTool(false)}>이동</button>
+        <button type="button" aria-pressed={areaActive} onClick={() => setAreaTool(true)}>영역 선택</button>
+      </div>
+      <div className="work-map-chart-magnifier">
+        <button type="button" aria-label="조직도 축소" onClick={() => lens.zoomBy(1 / 1.35)}>−</button>
+        <output ref={lens.readout} aria-label="조직도 확대 비율" aria-live="off">100%</output>
+        <button type="button" aria-label="조직도 확대" onClick={() => lens.zoomBy(1.35)}>＋</button>
+      </div>
+      <button type="button" onClick={() => fitInView()}>전체 맞춤</button>
+      <button type="button" disabled={!chosen.length} onClick={() => fitInView(chosen)}>선택 맞춤</button>
+    </div>}
     <div ref={root} className="work-map-scroll" role="group" aria-label={(goal?.title ?? "업무") + " 연결도"}
-      onPointerMove={movePointer} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event,true)}
-      onLostPointerCapture={event => finish(event,true)}>
+      data-area-mode={areaActive || undefined} tabIndex={chartMode ? 0 : undefined}
+      onPointerDown={surface.start} onPointerMove={event => { if (!surface.move(event)) movePointer(event); }}
+      onPointerUp={event => { if (!surface.finish(event)) finish(event); }}
+      onPointerCancel={event => { if (!surface.finish(event,true)) finish(event,true); }}
+      onLostPointerCapture={event => { if (!surface.finish(event,true)) finish(event,true); }}
+      onFocusCapture={event => {
+        if (!chartMode || !(event.target instanceof HTMLButtonElement) || !event.target.dataset.nodeId ||
+            !event.target.matches(":focus-visible")) return;
+        const button = event.target.getBoundingClientRect(), view = event.currentTarget.getBoundingClientRect();
+        if (button.right < view.left || button.left > view.right || button.bottom < view.top || button.top > view.bottom)
+          reveal(event.target.dataset.nodeId);
+      }}
+      onKeyDown={event => {
+        if (event.key === "Escape" && surface.cancel()) { event.preventDefault(); return; }
+        if (!chartMode || event.target !== event.currentTarget) return;
+        const c = lens.camera.current;
+        const pan: Record<string, BoardPoint> = {ArrowRight:{x:-80,y:0},ArrowLeft:{x:80,y:0},ArrowUp:{x:0,y:80},ArrowDown:{x:0,y:-80}};
+        if (pan[event.key]) lens.paint({...c,x:c.x+pan[event.key].x,y:c.y+pan[event.key].y});
+        else if (event.key === "+" || event.key === "=") lens.zoomBy(1.35);
+        else if (event.key === "-") lens.zoomBy(1 / 1.35);
+        else if (event.key === "Home") lens.fit();
+        else return;
+        event.preventDefault();
+      }}>
       <div ref={sheet} className="work-map-sheet" style={{ width: bounds.width, height: bounds.height }}>
+        {hierarchy?.frames.map(box => <div key={box.id} className="work-map-chart-frame" aria-hidden="true"
+          style={{left:box.x-bounds.x,top:box.y-bounds.y,width:box.width,height:box.height}} />)}
         <svg className="work-map-lines" aria-label="업무 연결선" viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}>
-          <defs>{["recorded", "plan", "muted"].map(type => <marker key={type} id={arrow + type}
+          <defs>{["recorded", "plan", "muted", "relation"].map(type => <marker key={type} id={arrow + type}
             viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto">
             <path className={"work-map-arrow-" + type} d="M0 0 L8 4 L0 8 Z" />
           </marker>)}</defs>
-          {lines.map(({ edge, path: routedPath, via, parent, child }) => {
+          {drawing.map(line => {
+            const { edge, parent, child } = line;
             const fromDrag = dragPreview?.ids.has(parent.id), toDrag = dragPreview?.ids.has(child.id);
-            let path = routedPath;
-            if ((fromDrag || toDrag) && dragPreview) {
-              const start = via[0], end = via[via.length - 1];
-              const x1 = start.x + (fromDrag ? dragPreview.dx : 0), y1 = start.y + (fromDrag ? dragPreview.dy : 0);
-              const x2 = end.x + (toDrag ? dragPreview.dx : 0), y2 = end.y + (toDrag ? dragPreview.dy : 0);
-              path = `M${x1} ${y1} C${x1} ${(y1+y2)/2},${x2} ${(y1+y2)/2},${x2} ${y2}`;
+            let path = line.path;
+            const together = !chartMode && fromDrag && toDrag && dragPreview;
+            if (!chartMode && !together && (fromDrag || toDrag) && dragPreview) {
+              const moved = (id: string, moving?: boolean) => {
+                const p = byId.get(id)!;
+                return moving ? {...p, left:p.left + dragPreview.dx, top:p.top + dragPreview.dy} : p;
+              };
+              path = dragBoardPath(line, moved(parent.id, fromDrag), moved(child.id, toDrag));
             }
             const active = selectedId === edge.parentId || selectedId === edge.childId;
             const type = edge.kind === "recorded" ? "recorded" : edge.kind === "occurrence" ? "muted" : edge.kind === "related" ? "peer" : "plan";
-            return <g key={edge.id}><path aria-hidden="true" d={path} className={"work-map-line work-map-line-" + type}
+            return <g key={edge.id} transform={together ? `translate(${together.dx} ${together.dy})` : undefined}><path aria-hidden="true" d={path} className={"work-map-line work-map-line-" + type}
               data-parent-id={edge.parentId} data-child-id={edge.childId} data-link-kind={edge.kind} data-active={active || undefined}
               data-dragging={fromDrag || toDrag || undefined}
-              data-impact={impact?.edges.get(edge.id)} data-pulse={(pulse?.version ?? 0) % 2}
-              markerEnd={type === "peer" ? undefined : "url(#" + arrow + type + ")"} />
+              data-relation={relation?.edges.get(edge.id)} data-impact={impact?.edges.get(edge.id)} data-pulse={(pulse?.version ?? 0) % 2}
+              markerEnd={chartMode || type === "peer" ? undefined : "url(#" + arrow + (relation?.edges.has(edge.id) ? "relation" : type) + ")"} />
               {(edge.link || edge.kind === "related") && <path className="work-map-edge-target" d={path} role="button" tabIndex={disabled ? -1 : 0}
                 aria-disabled={disabled} aria-label={["연결 보기", parent.title, child.title, edge.link?.occurrenceOn].filter(Boolean).join(" · ")}
-                onClick={() => { if (!disabled) onSelectEdge(edge); }}
+                onClick={event => { if (!disabled && (!event.detail || !surface.shouldIgnoreEdgeClick())) onSelectEdge(edge); }}
                 onKeyDown={event => { if (!disabled && (event.key === "Enter" || event.key === " ")) {
                   event.preventDefault(); onSelectEdge(edge);
                 } }} />}</g>;
           })}
         </svg>
         {placed.map(point => {
-          const node = point.node, dragging = !!dragPreview?.ids.has(node.id);
+          const node = point.node, dragging = !chartMode && !!dragPreview?.ids.has(node.id), editing = edit?.node.id === node.id;
           return <div key={node.id} className="work-map-position" data-pulse={(pulse?.version ?? 0)%2}
-            data-dragging={dragging || undefined} style={{ left:point.left-bounds.x,top:point.top-bounds.y,width:mapNodeWidth,height:mapNodeHeight,
+            data-dragging={dragging || undefined} data-editing={editing || undefined} style={{ left:point.left-bounds.x,top:point.top-bounds.y,width:mapNodeWidth,height:mapNodeHeight,
               transform:dragging ? `translate(${dragPreview!.dx}px,${dragPreview!.dy}px)` : undefined }}>
-            <MapNodeCard node={node} selected={selectedId === node.id} checked={checkedIds.has(node.id)}
-              impact={impact?.nodes.get(node.id)} dragging={dragging} hit={!!query && matchesMapSearch(node,query)}
+            {editing ? <MapRenameField edit={edit} onClose={closeRename} /> : <MapNodeCard node={node} level={hierarchy?.levels.get(node.id)} selected={selectedId === node.id} checked={checkedIds.has(node.id)}
+              impact={impact?.nodes.get(node.id)} relation={relation?.nodes.get(node.id)} dragging={dragging} hit={!!query && matchesMapSearch(node,query)}
               evidenceLinks={evidenceLinks.get(node.id)} disabled={disabled} onSelect={choose}
-              onPointerDown={event => begin(event,point)} onKeyDown={event => navigate(event,point)} />
-            {selectedId === node.id && !multiSelect && <button type="button" className="work-map-impact-trigger"
+              onPointerDown={event => begin(event,point)} onKeyDown={event => navigate(event,point)}
+              onDoubleClick={event => { if (!multiSelect && !event.ctrlKey && !event.metaKey) openRename(node.id); }} />}
+            {selectedId === node.id && !multiSelect && !editing && <button type="button" className="work-map-impact-trigger"
               aria-label={"영향 범위 확인 · " + node.title} title="영향 범위 확인" disabled={disabled}
               onClick={() => showImpact(node)}>↗</button>}
           </div>;
         })}
+        {transfer && dragPreview && <div className="work-map-chart-transfer" aria-hidden="true"
+          style={{left:transfer.left-bounds.x+dragPreview.dx,top:transfer.top-bounds.y+dragPreview.dy,width:mapNodeWidth}}>
+          <small>캘린더 등록</small><strong>{transfer.node.title}</strong>
+        </div>}
+        <div ref={surface.overlay} className="work-map-marquee" aria-hidden="true" hidden />
       </div>
     </div>
-    <p className="work-map-impact-status" role="status">{impact && (
-      impact.upstream || impact.downstream || impact.peers
-        ? `상위 연결 ${impact.upstream}개 · 하위 연결 ${impact.downstream}개${impact.peers ? ` · 관련 업무 ${impact.peers}개` : ""}` : "연결된 업무가 없습니다."
+    <p className="work-map-impact-status" role="status">{relation && (
+      relation.upstream || relation.downstream || relation.peers
+        ? `상위 연결 ${relation.upstream}개 · 하위 연결 ${relation.downstream}개${relation.peers ? ` · 관련 업무 ${relation.peers}개` : ""}` : "연결된 업무가 없습니다."
     )}</p>
     {!!isolated.length && <MapIsolates nodes={isolated} disabled={disabled} selectedId={selectedId} onSelect={node => {
       root.current?.scrollIntoView({block:"nearest"});

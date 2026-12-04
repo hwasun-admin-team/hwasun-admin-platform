@@ -31,6 +31,7 @@ import { dutyPersonalCategoryStorageKey, useDutyPersonalCategories } from "./sha
 import { SharedDutyCategoryReview } from "./shared-duty-category-review";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { StaffWorkflowMap } from "./staff-workflow-map-view";
+import { CalendarPresetRegistration } from "./work-map-presets";
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
 import { createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import { StaffWorkflowDotLink, StaffWorkflowInbox } from "./staff-workflow-flow-panel";
@@ -72,7 +73,13 @@ type Submission = { command: SharedDutyCommand | WorkflowCreate | WorkflowAttach
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>;
 type WorkType = SharedDutyStructure["workType"];
 type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
-type CalendarDrawer = { taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule"; initialDate?: string; occurrenceOn?: string };
+type CalendarDrawer = {
+  taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule"; initialDate?: string; occurrenceOn?: string;
+  previous?: CalendarDrawer;
+  returnFocus?: number | "edit-parent";
+  childIdentity?: string | null;
+  childTitles?: readonly string[];
+};
 type CalendarShape = "bar" | "dot";
 type DutyDisplay = "calendar" | "list" | "archive" | "map" | "category";
 type CategoryHistoryEntry = { id: string; title: string; completedOn: string; completedAt: string };
@@ -828,6 +835,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     else url.searchParams.delete("dutyCase");
     if (panel === "map" && id) url.searchParams.set("dutyMapFocus", id);
     else url.searchParams.delete("dutyMapFocus");
+    url.searchParams.delete("dutyMapNode");
+    url.searchParams.delete("dutyMapNodeRevision");
+    if (panel !== "map") url.searchParams.delete("dutyMapView");
     window.history.replaceState(window.history.state, "", url);
   }
   function updateCaseAddress(id: string | null, archive: boolean) {
@@ -945,6 +955,20 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     calendarOpener.current = null;
     setCalendarDrawer(null);
     setWriteError("");
+  }
+
+  function backCalendarTask() {
+    let previous = calendarDrawer?.previous;
+    if (previous?.childIndex !== undefined && drawerTask) {
+      const index = previous.childIndex;
+      const children = drawerTask.structure?.checklist ?? [];
+      const sameChild = previous.childIdentity ? drawerTask.boardSource?.childItemIds?.[index] === previous.childIdentity
+        : previous.childTitles?.length === children.length && previous.childTitles.every((title, i) => title === children[i].title);
+      if (!sameChild) previous = previous.previous ?? { taskId: drawerTask.id };
+    }
+    if (!previous) { closeCalendarTask(); return; }
+    setWriteError("");
+    setCalendarDrawer(previous);
   }
 
   function railBoardEntry(task: CalendarQuickTask) {
@@ -1302,7 +1326,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       <p role="alert" className="shared-duty-error">{writeError || readError}</p>}
     {attempt && !saving && !formOpen && !drawerTask &&
       <button type="button" onClick={() => void send(attempt, attempt)}>같은 요청 다시 보내기</button>}
-    {registration && <CalendarDrawerShell title={registrationTitle} onClose={dismissForm} blocked={blocked}>{registration}</CalendarDrawerShell>}
+    {registration && <CalendarDrawerShell title={registrationTitle} onClose={dismissForm} blocked={blocked}>
+      <CalendarPresetRegistration key={scope.projectId + "/" + scope.userId} api={workflowApi} tasks={displayTasks}
+        today={draft.dueOn || today} locked={blocked} onPendingChange={archivePending} onChanged={refresh}>
+        {registration}
+      </CalendarPresetRegistration>
+    </CalendarDrawerShell>}
     {defaultEditor && <CalendarBoardDefaultsForm template={defaultEditor.template} domains={boardDomains}
       onClose={closeDefaultEditor} onSave={saveRailDefault} />}
     {categoryEditor && <CalendarDrawerShell title="나의 업무 설정" onClose={closeCategoryEditor}>
@@ -1397,7 +1426,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           canEditDetails={canEditDetails} onEditDetails={(id, childIndex, opener) => openCalendarTask(id, childIndex, opener, "edit")}
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
       </div>}
-      {display === "map" && snapshot && <StaffWorkflowMap key={scope.projectId + "/" + scope.userId} scope={scope} api={workflowApi} fileApi={workflowFileApi}
+      {display === "map" && snapshot && <StaffWorkflowMap key={scope.projectId + "/" + scope.userId} scope={scope} api={workflowApi} dutyApi={api} fileApi={workflowFileApi}
         tasks={calendarTasks} availableTasks={displayTasks} cases={workflowCases} actorId={userId} canManage={manager}
         includeAll={institution && !assigneeFilter} includeMyCases={!institution && !teamOnly}
         focusDutyId={mapFocus} onFocusDuty={focusMapDuty} onOpenCase={openWorkflow} onOpenDuty={openMappedDuty}
@@ -1440,18 +1469,22 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         ? !pendingChildren(drawerTask) : !drawerTask.completedSubtasks?.some(entry => entry.index === drawerChild))}
       canStartWorkflow={drawerTask.assigneeId === userId && !workflowLoading && !workflowError}
       workflowStatus={workflowError || (workflowLoading ? "연결된 업무 절차를 확인하는 중입니다." : undefined)}
-      onClose={closeCalendarTask}
+      onClose={backCalendarTask} returnFocus={calendarDrawer?.returnFocus}
       onEdit={changes => editDetails(drawerTask, changes, drawerChild)}
       onSchedule={canEditTask(drawerTask, drawerChild) ? plan => saveSchedule(drawerTask, drawerChild, plan) : undefined}
       onAddChild={drawerChild === undefined && canEditTask(drawerTask) ? (title, workType) => addChild(drawerTask, title, workType) : undefined}
       onSelectChild={index => {
         setWriteError("");
-        setCalendarDrawer({ taskId: drawerTask.id, childIndex: index });
+        setCalendarDrawer({ taskId: drawerTask.id, childIndex: index,
+          previous: { ...calendarDrawer!, initialAction: undefined, returnFocus: index } });
       }}
       loadDetailsHistory={canEditDetails(drawerTask, drawerChild) ? loadDrawerHistory : undefined}
       onEditParent={drawerChild !== undefined && canEditDetails(drawerTask) ? () => {
         setWriteError("");
-        setCalendarDrawer({ taskId: drawerTask.id, initialAction: "edit" });
+        setCalendarDrawer({ taskId: drawerTask.id, initialAction: "edit",
+          previous: { ...calendarDrawer!, initialAction: undefined, returnFocus: "edit-parent",
+            childIdentity: drawerTask.boardSource?.childItemIds?.[drawerChild],
+            childTitles: drawerTask.structure?.checklist.map(child => child.title) } });
       } : undefined}
       onComplete={() => complete(drawerTask, drawerChild)}
       onDelete={async () => {

@@ -1,5 +1,6 @@
+import { createWorkMapPresetApi } from "./staff-workflow-presets-api";
 import { parseDutyAssignment } from "./shared-duty-assignees";
-import { createWorkflowWhiteboardApi, parseRelatedBand, parseWhiteboardState } from "./staff-workflow-whiteboard-api";
+import { createWorkflowWhiteboardApi, parseBoardHeader, parseRelatedBand, parseWhiteboardState } from "./staff-workflow-whiteboard-api";
 import type { SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { array, bool, date, integer, malformed, member, record, string, timestamp, uuid } from "./staff-workflow-response";
@@ -58,14 +59,17 @@ function mapLink(input: unknown): WorkflowMapLink {
 type Call = (rpc: string, args?: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 export function createStaffWorkflowMapApi(scope: SharedDutyScope, call: Call) {
+  async function readMap(metadataOnly: boolean): Promise<WorkflowMapSnapshot> {
+    const data = await call(metadataOnly ? "portal_staff_workflow_map_v2" : "portal_staff_workflow_map_v1");
+    return { cases: array(data.cases).map(mapCase), links: array(data.links).map(mapLink),
+      ...(data.whiteboards === undefined ? {} : { whiteboards: array(data.whiteboards).map(metadataOnly ? parseBoardHeader : parseWhiteboardState) }),
+      ...(data.relatedBands === undefined ? {} : { relatedBands: array(data.relatedBands).map(parseRelatedBand) }) };
+  }
   return {
     ...createWorkflowWhiteboardApi(scope, call),
-    async read(): Promise<WorkflowMapSnapshot> {
-      const data = await call("portal_staff_workflow_map_v1");
-      return { cases: array(data.cases).map(mapCase), links: array(data.links).map(mapLink),
-        ...(data.whiteboards === undefined ? {} : { whiteboards: array(data.whiteboards).map(parseWhiteboardState) }),
-        ...(data.relatedBands === undefined ? {} : { relatedBands: array(data.relatedBands).map(parseRelatedBand) }) };
-    },
+    presets: createWorkMapPresetApi(scope, call),
+    read: () => readMap(false),
+    overview: () => readMap(true),
     async evidence(caseId: string, offset = 0): Promise<WorkflowMapEvidencePage> {
       const data = await call("portal_staff_workflow_map_evidence_v1", { p_case_id: uuid(caseId), p_offset: count(offset) });
       const items = array(data.items).map(input => {

@@ -7,12 +7,16 @@ import { createStaffWorkflowFilesApi, parseStaffWorkflowFile, type StaffWorkflow
 export type StageHelpRequest = {
   id: string; caseId: string; caseTitle: string; stepKey: string; stepTitle: string; dotKey?: string | null; dotTitle?: string | null;
   senderId: string; senderName: string; recipientId: string; recipientName: string;
-  state: "requested" | "answered" | "resolved"; note: string; response: string; requestedAt: string;
+  material?: string | null; state: "requested" | "answered" | "resolved"; note: string; response: string; requestedAt: string;
   answeredAt: string | null; resolvedAt: string | null; resolverName: string | null;
   files: StaffWorkflowFile[]; canAnswer: boolean; canResolve: boolean; canOpenCase: boolean;
 };
+const helpReasons = ["material", "dot", "stage", "case", "partner"] as const;
+type HelpReason = (typeof helpReasons)[number];
+export type StageHelpHistoryItem = { request: StageHelpRequest; reasons: HelpReason[] };
+
 export type StageHelpCommand =
-  | { op: "request"; caseId: string; stepKey: string; dotKey?: string; recipientId: string; note: string }
+  | { op: "request"; caseId: string; stepKey: string; dotKey?: string; recipientId: string; material?: string; note: string }
   | { op: "answer"; id: string; note: string }
   | { op: "resolve"; id: string };
 
@@ -36,7 +40,7 @@ function parse(input: unknown): StageHelpRequest {
   if (files.some(file => file.kind !== "material" || file.stepKey !== stepKey || (file.dotKey ?? null) !== dotKey)) return malformed();
   return { id: uuid(r.id), caseId, caseTitle: text(r.caseTitle), stepKey, stepTitle: text(r.stepTitle), dotKey, dotTitle,
     senderId: uuid(r.senderId), senderName: text(r.senderName), recipientId: uuid(r.recipientId), recipientName: text(r.recipientName),
-    state: r.state as StageHelpRequest["state"], note: text(r.note), response: text(r.response), requestedAt: time(r.requestedAt),
+    ...(r.material == null ? {} : { material: text(r.material) }), state: r.state as StageHelpRequest["state"], note: text(r.note), response: text(r.response), requestedAt: time(r.requestedAt),
     answeredAt: r.answeredAt === null ? null : time(r.answeredAt), resolvedAt: r.resolvedAt === null ? null : time(r.resolvedAt),
     resolverName: r.resolverName == null ? null : text(r.resolverName),
     canAnswer: bool(r.canAnswer), canResolve: bool(r.canResolve), canOpenCase: bool(r.canOpenCase), files };
@@ -73,6 +77,14 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
     if (rows.length !== 1) return malformed();
     return rows[0];
   }
+  async function download(request: StageHelpRequest, file: StaffWorkflowFile) {
+      check();
+      const verify = async () => {
+        const current = await get(request.id);
+        if (!current.files.some(f => f.id === file.id && f.caseId === file.caseId && f.sha256 === file.sha256)) throw denied();
+      };
+      return files.downloadStageHelp(file, verify);
+  }
   return {
     byCase: (caseId: string) => list(uuid(caseId), null),
     async count() {
@@ -85,6 +97,22 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       return rows;
     },
     get,
+    isSupplier: (request: StageHelpRequest) => request.recipientId === scope.userId,
+    async history(target: StageHelpRequest): Promise<StageHelpHistoryItem[]> {
+      if (target.recipientId !== scope.userId) throw denied();
+      const data = await rpc("portal_staff_workflow_help_history_v1", { p_help_id: uuid(target.id) });
+      if (!Array.isArray(data) || data.length > 30) return malformed();
+      const seen = new Set<string>();
+      return data.map(item => {
+        const entry = object(item), request = parse(entry.request);
+        if (seen.has(request.id) || request.id === target.id || !request.answeredAt ||
+            Date.parse(request.answeredAt) > Date.parse(target.requestedAt) ||
+            (request.senderId !== scope.userId && request.recipientId !== scope.userId) ||
+            !Array.isArray(entry.reasons) || !entry.reasons.every(r => helpReasons.includes(r))) return malformed();
+        seen.add(request.id);
+        return { request, reasons: entry.reasons as HelpReason[] };
+      });
+    },
     async command(command: StageHelpCommand) {
       check();
       const reservation = await reserveScopedDutyRequest(scope, "hwasun.staff-stage-help.v1.", command);
@@ -99,13 +127,27 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       if (!request.canAnswer || request.recipientId !== scope.userId) throw denied();
       return files.upload(request.caseId, "material", file, crypto.randomUUID(), request.stepKey, request.dotKey ?? null, request.id);
     },
-    async download(request: StageHelpRequest, file: StaffWorkflowFile) {
+    download,
+    async reuseFile(targetId: string, sourceId: string, fileId: string) {
+      if (sourceId === targetId) throw invalid("이전 요청의 파일을 선택해 주세요.");
+      const [target, source] = await Promise.all([get(uuid(targetId)), get(uuid(sourceId))]);
+      const file = source.files.find(f => f.id === uuid(fileId));
+      if (!file || !source.answeredAt || Date.parse(source.answeredAt) > Date.parse(target.requestedAt) ||
+          !target.canAnswer || target.recipientId !== scope.userId || source.recipientId !== scope.userId) throw denied();
+      const existing = target.files.find(f => f.sha256 === file.sha256 && f.name === file.name);
+      if (existing) return existing;
+      const data = await download(source, file);
       check();
-      const verify = async () => {
-        const current = await get(request.id);
-        if (!current.files.some(f => f.id === file.id && f.caseId === file.caseId && f.sha256 === file.sha256)) throw denied();
-      };
-      return files.downloadStageHelp(file, verify);
+      // One destination id per source revision and recipient request, including
+      // concurrent tabs and a retry after the original acknowledgement was lost.
+      const fingerprint = new TextEncoder().encode([scope.projectId, scope.userId, targetId, sourceId, fileId].join("/"));
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", fingerprint));
+      hash[6] = (hash[6] & 0x0f) | 0x80;
+      hash[8] = (hash[8] & 0x3f) | 0x80;
+      const key = Array.from(hash.subarray(0, 16), byte => byte.toString(16).padStart(2, "0")).join("");
+      const id = [key.slice(0,8), key.slice(8,12), key.slice(12,16), key.slice(16,20), key.slice(20)].join("-");
+      return files.upload(target.caseId, "material", new File([data], file.name, { type: file.mime }), id,
+        target.stepKey, target.dotKey ?? null, target.id);
     },
   };
 }

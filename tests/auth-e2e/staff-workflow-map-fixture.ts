@@ -45,7 +45,9 @@ export async function seedOriginal(caseId: string, name: string, dotKey?: string
 
 export async function seedMap() {
   await openWorkflowMapDatabase();
-  for (const migration of ["20261203060500_staff_duty_coassignees", "20261203071000_staff_workflow_whiteboard", "20261203071001_staff_workflow_related_bands"]) {
+  for (const migration of ["20261203060500_staff_duty_coassignees", "20261203071000_staff_workflow_whiteboard", "20261203071001_staff_workflow_related_bands",
+    "20261204002505_staff_map_layout_projection", "20261204002542_staff_map_personal_presets",
+    "20261204003616_staff_map_preset_owner_lookup"]) {
     await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
   }
   await db.query("insert into public.portal_projects values ($1)", [ids.project]);
@@ -75,7 +77,9 @@ export async function connect(page: Page, actor: "staff" | "applicant", service:
   await scenario(page, actor, []);
   await service.attachRpcs(page, ids[actor], [
     "portal_staff_duty_list_v1", "portal_staff_duty_command_v1", "portal_staff_workflow_list_v1", "portal_staff_workflow_get_v1",
-    "portal_staff_workflow_map_v1", "portal_staff_workflow_map_move_v1", "portal_staff_workflow_map_classify_v1",
+    "portal_staff_workflow_map_v1", "portal_staff_workflow_map_v2", "portal_staff_workflow_map_positions_v1",
+    "portal_staff_workflow_whiteboard_save_v2", "portal_staff_workflow_map_presets_v1", "portal_staff_workflow_map_preset_save_v1",
+    "portal_staff_workflow_map_move_v1", "portal_staff_workflow_map_classify_v1",
     "portal_staff_workflow_map_evidence_v1", "portal_staff_workflow_command_v1", "portal_staff_workflow_whiteboard_v1",
     "portal_staff_workflow_whiteboard_save_v1", "portal_staff_workflow_map_register_v1", "portal_staff_workflow_map_related_v1",
     "portal_staff_workflow_flow_v1", "portal_staff_workflow_flow_command_v1", "portal_staff_workflow_file_list_v1",

@@ -19,12 +19,19 @@ function position(input: unknown): WorkflowWhiteboardPosition {
   return { nodeId: nodeId(p.nodeId), x: p.x, y: p.y };
 }
 
+function parseBoardPositions(input: unknown) {
+  const positions = array(input).map(position);
+  if (new Set(positions.map(p => p.nodeId)).size !== positions.length) return malformed();
+  return positions;
+}
+export function parseBoardHeader(input: unknown): WorkflowWhiteboardState {
+  const r = record(input);
+  return { rootDutyId: uuid(r.rootDutyId), title: r.title === null ? null : string(r.title),
+    revision: version(r.revision, 0), canEdit: bool(r.canEdit), positions: [] };
+}
 export function parseWhiteboardState(input: unknown): WorkflowWhiteboardState {
   const r = record(input);
-  const positions = array(r.positions).map(position);
-  if (new Set(positions.map(p => p.nodeId)).size !== positions.length) return malformed();
-  return { rootDutyId: uuid(r.rootDutyId), title: r.title === null ? null : string(r.title),
-    revision: version(r.revision, 0), canEdit: bool(r.canEdit), positions };
+  return { ...parseBoardHeader(r), positions: parseBoardPositions(r.positions) };
 }
 
 export function parseRelatedBand(input: unknown): WorkflowMapRelatedBand {
@@ -39,7 +46,7 @@ function boardPatch(patch: WorkflowWhiteboardPatch): WorkflowWhiteboardPatch {
   const normalized: WorkflowWhiteboardPatch = {};
   if (patch.title !== undefined) {
     const title = patch.title?.trim() || null;
-    if (title && [...title].length > 120) invalid("별자리 이름을 120자 안으로 입력해 주세요.");
+    if (title && [...title].length > 120) invalid("업무 묶음 이름을 120자 안으로 입력해 주세요.");
     normalized.title = title;
   }
   if (patch.reset) normalized.reset = true;
@@ -100,6 +107,31 @@ export function createWorkflowWhiteboardApi(scope: SharedDutyScope, call: Call) 
         const state = parseWhiteboardState(raw);
         if (state.rootDutyId !== rootDutyId || state.revision < expectedRevision) return malformed();
         return state;
+      }, requestId);
+    },
+    async loadPositions(rootIds: readonly string[]) {
+      const roots = [...new Set(rootIds.map(uuid))];
+      if (!roots.length) return [];
+      if (roots.length > 128) invalid("배치할 업무 묶음을 다시 선택해 주세요.");
+      const data = await call("portal_staff_workflow_map_positions_v1", { p_root_ids: roots });
+      const seen = new Set<string>();
+      const requested = new Set(roots);
+      return array(data.boards).map(item => {
+        const row = record(item);
+        const rootDutyId = uuid(row.rootDutyId);
+        if (seen.has(rootDutyId) || !requested.has(rootDutyId)) return malformed();
+        seen.add(rootDutyId);
+        return { rootDutyId, revision: version(row.revision), positions: parseBoardPositions(row.positions) };
+      });
+    },
+    async saveWhiteboardPatch(rootDutyId: string, expectedRevision: number, patch: WorkflowWhiteboardPatch, requestId?: string) {
+      const args = { p_root_duty_id: uuid(rootDutyId), p_expected_revision: version(expectedRevision, 0), p_patch: boardPatch(patch) };
+      return mutate("portal_staff_workflow_whiteboard_save_v2", args, raw => {
+        const state = parseBoardHeader(raw);
+        const replayed = bool(raw.replayed);
+        if (state.rootDutyId !== rootDutyId || state.revision <= expectedRevision ||
+            (!replayed && state.revision !== expectedRevision + 1)) return malformed();
+        return { ...state, replayed };
       }, requestId);
     },
     async register(nodeIds: readonly string[], period: WorkflowMapRegisterPeriod, anchorOn: string,
