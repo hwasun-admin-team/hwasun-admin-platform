@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { InventoryGroupPage, InventoryLedgerPage } from "./inventory-ledger-page";
 import { useStockDrag, type StockMoveKind as DestinationKind, type StockSelection as Selection } from "./inventory-stock-drag";
-import { inspectionDate } from "./inventory-field-workspace";
 import { categoryForSave, inventoryStockBand, inventoryStockRows, parseInventoryCategory, sortStockItems, stockSortOptions, type InventoryCategoryPath, type StockItem, type StockSort } from "./inventory-stock-model";
 import { belongsToCategory, categoryPrefix, categoryRowsInDisplayOrder, emptyCategory, levelLabels, searchMatches, sortGroups, stockSearchText, stockSearchWords, stockMatchesWords, stockCategoryDestinations, stockCategoryTree, stockLocationGroups, stockPurposeGroups, unassignedPurposeLabel, type CategoryLevel } from "./inventory-stock-groups";
 import { inventoryTabNames } from "./inventory-workflow";
@@ -13,7 +12,7 @@ import { inventorySheetColumns } from "./inventory-sheet-columns";
 import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
 import { StockGroupEditor, StockParentEditor, type ParentMoveTarget, type StockGroupEditorTarget, type StockOrganize } from "./inventory-stock-group-editor";
 import { StockPurposeEditor, type StockPurposeTarget } from "./inventory-stock-purpose-editor";
-import { StockItemForm, type ItemEditor, type SaveStockItem } from "./inventory-stock-item-form";
+import { StockItemDetails, type ItemEditor, type SaveStockItem } from "./inventory-stock-item-form";
 import type { SaveStockPrice } from "./inventory-stock-price";
 import { StockExpiry, type SaveStockExpiry } from "./inventory-stock-expiry";
 import type { OpsRecord } from "./operations-types";
@@ -21,10 +20,6 @@ import type { InventorySnapshot } from "./smart-inventory-types";
 import "./inventory-stock-browser.css";
 
 export type { StockOrganizeCommand } from "./inventory-stock-group-editor";
-
-function formatPrice(value: number | null | undefined): string {
-  return value == null ? "미기재" : value.toLocaleString("ko-KR") + "원";
-}
 
 function StockDisclosure({ className, initialOpen = false, summary, children, onSummaryClick, onOpenChange, containerProps, reveal }: {
   className: string; initialOpen?: boolean; reveal?: string; onOpenChange?: (open: boolean) => void; summary: ReactNode; children: ReactNode | (() => ReactNode); containerProps?: HTMLAttributes<HTMLElement>; onSummaryClick?: (event: MouseEvent<HTMLElement>) => void;
@@ -54,30 +49,13 @@ function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExp
   row: StockItem; snapshot: InventorySnapshot; editing: boolean; onSaveExpiry: SaveStockExpiry; columns: ReturnType<typeof inventorySheetColumns>; initiallyFocused: boolean; select?: () => void; checked: boolean; selectionDisabled: boolean; drag?: HTMLAttributes<HTMLElement>; grip?: ReactNode; arrived: boolean;
   onOrder?: (itemId: string) => void; openOrder: boolean; onFormalize?: () => void;
 } & StockActions) {
-  const { item: { data }, category, stock, latestPurchase } = row;
+  const { item: { data }, stock } = row;
   const band = inventoryStockBand(stock, data.minimumQuantity);
   const low = data.active && band !== "sufficient";
   const location = data.location.trim() || "기타 위치";
   const [expanded, setExpanded] = useState(initiallyFocused);
-  const registered = expanded && row.registeredAt ? stockDate.format(new Date(row.registeredAt)) : "미확인";
-  const detail = expanded ? [
-    ...(!itemEditor ? [
-      ["물품명", data.name],
-      ["관 · 항 · 목", [category.gwan || "관 미지정", category.hang || "항 미지정", category.mok || "목 미지정"].join(" › ")],
-      ...(snapshot.purposeGroups ? [["용도분류", row.purposeName || unassignedPurposeLabel]] : []),
-      ["보관 위치", location], ["규격", data.spec || "미기재"], ["단위", data.unit],
-      ["종류", data.kind === "loan" ? "대여품" : "소모품"],
-      ["최소 재고", data.minimumQuantity.toLocaleString("ko-KR") + " " + data.unit],
-    ] : []),
-    ["현재 수량", stock.toLocaleString("ko-KR") + " " + data.unit],
-    ["사용 상태", data.active ? "사용 중" : "보관 이력"],
-    ...(snapshot.itemPurposes ? [["등록 구분", row.quick ? "간단 등록" : "정식 등록"]] : []),
-    ["연번", String(row.serial ?? "미확인")], ["고유번호", row.productCode || "미확인"], ["등록일", registered],
-    ["최근 입고 단가", formatPrice(latestPurchase?.unitPrice)],
-    ["재고 금액", row.latestPricedPurchase ? (BigInt(row.stock) * BigInt(row.latestPricedPurchase.unitPrice)).toLocaleString("ko-KR") + "원" : "미기재"],
-    ["최근 입고일", latestPurchase?.date || "입고 이력 없음"], ["최근 입고 거래처", latestPurchase?.vendor || "미기재"],
-    ["최근 입출고일", row.lastActivity || "입출고 이력 없음"], ["마지막 검수일", inspectionDate(row.lastCheckedAt)],
-  ] : [];
+  const priceEditor = itemEditor && savePrice && snapshot.lineCorrections && data.active
+    ? { snapshot, disabled: itemEditor.disabled, save: savePrice } : undefined;
   const detailId = "si-stock-detail-" + row.item.id;
   const title = <details className="si-stock-item" open={expanded}
     onToggle={event => { if (event.target === event.currentTarget) setExpanded(event.currentTarget.open); }}>
@@ -93,8 +71,7 @@ function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExp
     <tr {...drag}>
       {select && <td><div className="si-stock-pick">{grip}<input type="checkbox" checked={checked} onChange={select} disabled={selectionDisabled} aria-label={row.displayName + " 선택"} /></div></td>}
       <StockSheetCells columns={columns} row={row} quantity={quantity}
-        priceEditor={itemEditor && savePrice && snapshot.lineCorrections && data.active
-          ? { snapshot, disabled: itemEditor.disabled, save: savePrice } : undefined}
+        priceEditor={priceEditor}
         nameContent={<>{title}
         {!columns.some(column => column.key === "location") && <small>{location}</small>}
         {low && onOrder && <button type="button" className="si-stock-order-shortcut" aria-haspopup="dialog" onClick={() => onOrder(row.item.id)}>
@@ -102,9 +79,7 @@ function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExp
     </tr>
     {expanded && <tr id={detailId}><td colSpan={columns.length + Number(!!select)}>
       <div className="si-stock-detail">
-        {itemEditor && <StockItemForm row={row} snapshot={snapshot} editor={itemEditor} />}
-        <dl>{detail.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-        {!itemEditor && data.notes && <p>{data.notes}</p>}
+        <StockItemDetails row={row} snapshot={snapshot} editor={itemEditor} priceEditor={priceEditor} />
         {snapshot.stockExpiries && (editing || snapshot.stockExpiries.some(date => date.itemId === row.item.id)) && <StockExpiry snapshot={snapshot} itemId={row.item.id} name={row.displayName} unit={data.unit}
           editing={editing && data.active && snapshot.permissions.write} disabled={!canEdit} onSave={onSaveExpiry} />}
         {(onHistory || onLabels || canEdit) && <div className="si-actions">
