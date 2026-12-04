@@ -114,7 +114,8 @@ export function MapCanvas({ group, day, query, selectedId, disabled, onSelect, o
   const impact = pulse?.id === activeId ? relation : undefined;
   const drawing = useMemo(() => {
     if (!relation || mode !== "chart") return lines;
-    const traced = [], remaining = [];
+    const traced: typeof lines = [];
+    const remaining: typeof lines = [];
     for (const line of lines) (relation.edges.has(line.edge.id) ? traced : remaining).push(line);
     return remaining.concat(traced);
   }, [lines,relation,mode]);
