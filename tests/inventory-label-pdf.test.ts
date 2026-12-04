@@ -96,10 +96,14 @@ async function inspectSheet(page: PDFPageProxy) {
       const pixels = canvas.getContext("2d").getImageData(x - 2, y - 2, 5, 5).data;
       return pixels.some((value, index) => index % 4 === 0 && value < 180);
     },
+    colorAt(xMm: number, topMm: number) {
+      const x = Math.round(mm(xMm) * viewport.scale), y = Math.round(mm(topMm) * viewport.scale);
+      return canvas.getContext("2d").getImageData(x, y, 1, 1).data;
+    },
     readLibraryCutout(leftMm: number, topMm: number) {
       const pixels = (value: number) => Math.round(mm(value) * viewport.scale);
-      const crop = createCanvas(pixels(47.5), pixels(54));
-      crop.getContext("2d").drawImage(canvas, -pixels(leftMm), -pixels(topMm));
+      const crop = createCanvas(pixels(85), pixels(54));
+      crop.getContext("2d").drawImage(canvas, -pixels(leftMm + 10), -pixels(topMm));
       return new BrowserQRCodeReader().decodeFromCanvas(crop as unknown as HTMLCanvasElement).getText();
     },
     readCode(code: Bounds, widthMm = 17.68, shrinkAndRotate = false) {
@@ -129,7 +133,7 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
-  it("prints ten classified examples with one straight cut between the QR and book information", async () => {
+  it("stacks upright classification glyphs in a flush, detachable strip on ten A4 book labels", async () => {
     const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes }));
     try {
       expect(pdf.numPages).toBe(1);
@@ -140,44 +144,53 @@ describe("physical inventory label PDFs", () => {
       expect(sheet.logos).toHaveLength(10);
       expect(sheet.codes).toHaveLength(10);
       const classifications = [
-        "KDC813스테디", "기존100·기존장서", "기존111·기존장서스테디", "기존200·자기계발", "기존221·자기계발스테디",
-        "기존300·국내소설", "KDC004", "기타(주제분명)", "기존310·국내소설", "기타2(주제모호)",
+        "스테디KDC813", "기존100", "스테디기존111", "기존200", "스테디기존221",
+        "기존300", "KDC004", "기타", "기존310", "기타2",
       ];
       for (const [slot, expected] of classifications.entries()) {
         const left = 10 + (slot % 2) * 95;
         const top = 13 + Math.floor(slot / 2) * 54;
-        const cut = left + 47.5;
+        const cut = left + 10;
         for (const offset of [3, 17, 31, 45, 51]) {
           expect([-1, -.5, 0, .5, 1].some(delta => sheet.hasInk(cut, top + offset + delta))).toBe(true);
         }
-        const code = sheet.codes.find(code => code.x >= mm(left) && code.x < mm(cut) &&
+        // The previous divider is absent in the clear margin above the logo.
+        expect([0.8, 1.3, 1.8].every(offset => !sheet.hasInk(left + 47.5, top + offset))).toBe(true);
+        const [red, green, blue] = sheet.colorAt(left + 0.8, top + 4);
+        if (expected.startsWith("스테디")) expect(red - green).toBeGreaterThan(35);
+        else expect(green - red).toBeGreaterThan(5);
+        expect(blue).toBeLessThan(250);
+
+        const code = sheet.codes.find(code => code.x >= mm(cut) && code.x < mm(left + 95) &&
           code.y > mm(297 - top - 54) && code.y < mm(297 - top))!;
-        expect(code.x).toBeCloseTo(mm(left + 14), 2);
-        expect(code.x + code.width).toBeLessThan(mm(cut - 3));
+        expect(code.x).toBeCloseTo(mm(left + 12.5), 2);
+        expect(code.x).toBeGreaterThan(mm(cut + 2));
         if (slot === 0 || slot === 9) expect(sheet.readLibraryCutout(left, top)).toBe(sheet.readCode(code, 30));
+
         const row = sheet.runs.filter(({ transform }) => transform[4] >= mm(left) && transform[4] < mm(left + 95)
           && transform[5] < mm(297 - top) && transform[5] > mm(297 - top - 54));
-        const vertical = row.filter(({ transform }) => Math.abs(transform[1]) > 1);
-        expect(joined(vertical)).toBe(expected);
-        for (const { transform } of vertical) {
-          expect(transform[4]).toBeGreaterThan(mm(left + 3));
-          expect(transform[4]).toBeLessThan(code.x - mm(2));
+        const stack = row.filter(({ transform }) => transform[4] < mm(cut))
+          .sort((a, b) => b.transform[5] - a.transform[5]);
+        expect(stack.map(run => run.str.trim())).toEqual(Array.from(expected));
+        for (const [index, glyph] of stack.entries()) {
+          expect(glyph.transform[1]).toBeCloseTo(0);
+          expect(glyph.transform[0]).toBeGreaterThan(14);
+          if (index > 0) expect(stack[index - 1].transform[5] - glyph.transform[5]).toBeGreaterThan(mm(4));
         }
+
         expect(row.filter(run => run.str.trim() === "예시")).toHaveLength(1);
-        const leftText = joined(row.filter(run => run.transform[4] < mm(cut)));
-        const rightText = joined(row.filter(run => run.transform[4] > mm(cut)));
+        const rightText = joined(row.filter(run => run.transform[4] >= mm(cut)));
         expect(rightText).toContain("도서번호");
         expect(rightText).not.toContain("스테디");
         if (slot === 0) {
-          expect(leftText).toContain("0504");
-          expect(leftText).not.toContain("비가그친뒤의우체국");
           expect(rightText).toContain("도서번호0504");
           expect(rightText).toContain("비가그친뒤의우체국");
-          expect(rightText).toContain("지은이서다은출판사온기문고");
+          expect(rightText).toContain("지은이서다은출판사온기문고주제한국소설");
         }
+        if (slot === 6) expect(rightText).toContain("주제컴퓨터과학");
+        if (slot === 7) expect(rightText).toContain("주제기타(주제분명)");
+        if (slot === 9) expect(rightText).toContain("주제기타2(주제모호)");
       }
-      expect(sheet.hasInk(17.25, 20.9)).toBe(true);
-      expect(sheet.hasInk(112.25, 20.9)).toBe(false);
       const codes = new Set(sheet.codes.map(code => sheet.readCode(code, 30)));
       expect(codes.size).toBe(10);
       for (const value of codes) {
@@ -206,14 +219,11 @@ describe("physical inventory label PDFs", () => {
         expect(sheet.codes).toHaveLength(group.length);
         const text = joined(sheet.runs);
         if (page === 1) {
-          const vertical = joined(sheet.runs.filter(({ transform }) => Math.abs(transform[1]) > 1));
-          expect(vertical).toContain("기존301·국내소설");
-          expect(vertical).toContain("기존220·자기계발");
-          expect(vertical.match(/스테디/gu)).toHaveLength(2);
+          expect(text).toContain("주제기존분류·국내소설");
+          expect(text).toContain("주제기존분류·자기계발");
           expect(text).toContain("만화책");
-          expect(vertical).not.toContain("기존111");
-          for (const value of ["KDC004", "KDC813", "기타(주제분명)", "기타2(주제모호)", "KDC000"]) {
-            expect(vertical.split(value)).toHaveLength(2);
+          for (const value of ["컴퓨터과학", "한국소설", "기타(주제분명)", "기타2(주제모호)", "총류"]) {
+            expect(text).toContain("주제" + value);
           }
         }
         expect(text).toContain("분류미지정");

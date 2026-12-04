@@ -99,7 +99,7 @@ export function LibraryLabelPreview() {
         <button type="button" aria-pressed={!detail} onClick={() => setDetail(false)}>A4 전체</button>
         <button type="button" aria-pressed={detail} onClick={() => setDetail(true)}>라벨 한 칸</button>
       </div>
-      <p>실제 크기(100%)로 인쇄하세요. 가운데 세로 점선을 자르면 왼쪽 QR·분류 띠와 오른쪽 도서 정보가 분리됩니다. 예시 QR은 대여·점검에 사용할 수 없습니다.</p>
+      <p>실제 크기(100%)로 인쇄하세요. 분류 띠 오른쪽 점선을 자르면 띠가 떨어지고, QR과 도서 정보가 함께 남습니다. 예시 QR은 대여·점검에 사용할 수 없습니다.</p>
     </div>
     {!ready && !error && <p role="status">미리보기 PDF를 준비하고 있습니다.</p>}
     {error && <div className="lb-proof-error" role="alert"><p>{error}</p>
@@ -107,8 +107,8 @@ export function LibraryLabelPreview() {
     <div ref={frame} className="lb-proof-sheet" hidden={!page || !!error} aria-busy={!ready}
       style={{ aspectRatio: detail ? `${cropWidth} / ${cropHeight}` : `${width} / ${height}` }}>
       <canvas ref={canvas} role="img" aria-label={detail ? "도서 QR 라벨 예시 한 칸 확대" : "A4 도서 QR 라벨 양식 미리보기"}
-        aria-description={detail ? "왼쪽에 세로로 적힌 KDC 813과 스테디 표시, QR이 있습니다. 직선 재단선 오른쪽에 도서 정보가 있습니다."
-          : "QR 왼쪽에 한국십진분류번호, 기타(주제 분명), 기타2(주제 모호) 또는 기존 분류를 세로로 표시한 도서 라벨 10칸과 재단선이 있습니다."} />
+        aria-description={detail ? "왼쪽 분류 띠에 스테디와 KDC 813을 한 글자씩 세로로 표시했습니다. 띠 오른쪽 재단선 옆에 QR과 도서 정보가 있습니다."
+          : "한국십진분류번호나 기타 분류를 한 글자씩 세로로 쌓은 도서 라벨 10칸입니다. 왼쪽 띠 오른쪽에 재단선이 있습니다."} />
     </div>
   </section>;
 }
