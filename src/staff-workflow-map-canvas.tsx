@@ -5,7 +5,7 @@ import {
 } from "./staff-workflow-map-layout";
 import type { WorkflowMapEdge, WorkflowMapNode } from "./staff-workflow-map";
 import { autoBoard, boardImpact, moveBoard, routeBoard, type BoardImpact, type BoardPoint, type BoardPositions } from "./staff-workflow-map-geometry";
-import { mapCategoryLayout, matchesClassifiedNode, type MapClassifications } from "./staff-workflow-map-categories";
+import { categoryPalette, mapCategoryLayout, matchesClassifiedNode, type MapClassifications } from "./staff-workflow-map-categories";
 import { dragBoardPath } from "./staff-workflow-map-routing";
 import { layoutHierarchy } from "./staff-workflow-map-chart-layout";
 import { useChartCamera, type CanvasMode } from "./staff-workflow-map-camera";
@@ -101,8 +101,9 @@ export function MapCanvas({ group, classification, day, query, selectedId, disab
   const focusedDate = group.nodes.find(node => node.id === selectedId && node.kind === "occurrence")?.id;
   const layout = useMemo(() => autoBoard(group, day, query, focusedDate, limits), [group, day, query, focusedDate, limits]);
   const hierarchy = useMemo(() => mode === "chart" ? layoutHierarchy(layout.positions,layout.edges) : undefined, [mode,layout]);
-  const areas = useMemo(() => mapCategoryLayout(hierarchy?.positions ?? layout.positions, hierarchy ? null : positions, classification),
-    [hierarchy, layout.positions, positions, classification]);
+  const palette = useMemo(() => categoryPalette(classification), [classification]);
+  const areas = useMemo(() => mapCategoryLayout(hierarchy?.positions ?? layout.positions, hierarchy ? null : positions, classification, palette),
+    [hierarchy, layout.positions, positions, classification, palette]);
   const {positions:placed, bounds} = areas;
   const byId = useMemo(() => new Map(placed.map(point => [point.node.id,point])), [placed]);
   const first = byId.get(selectedId ?? "") ?? byId.get(layoutRootId ?? "") ?? placed.find(p => p.node.kind === "expense") ?? placed[0];
@@ -216,7 +217,7 @@ export function MapCanvas({ group, classification, day, query, selectedId, disab
       const component = id && workMapGroups(group).find(item => item.nodes.some(node => node.id === id));
       if (id && !component) return {};
       const auto = autoBoard(component || group,day,query,selectedId,limits,id).positions;
-      const targets = mapCategoryLayout(auto, null, classification);
+      const targets = mapCategoryLayout(auto, null, classification, palette);
       const updates: Record<string, BoardPoint> = {};
       for (const [key, points] of targets.lanes) {
         const ids = new Set(points.map(point => point.node.id));
