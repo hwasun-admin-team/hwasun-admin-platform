@@ -194,7 +194,7 @@ it("draws a single direct cubic between clear neighbours and uses facing ports i
 
 it("branches chart siblings from a shared centered trunk and ends at the center of each child", () => {
   const p = [point("goal", 210, 16), point("left", 0, 150), point("right", 420, 150)];
-  const lines = routeBoard(p, [edge("goal", "left"), edge("goal", "right")], "chart");
+  const lines = routeBoard(p, [edge("goal", "left"), edge("goal", "right")], "chart", "vertical");
   expect(lines).toHaveLength(2);
   for (const [index, line] of lines.entries()) {
     const childX = p[index + 1].left + mapNodeWidth / 2;

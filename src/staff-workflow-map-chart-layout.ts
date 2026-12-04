@@ -1,159 +1,139 @@
-import {
-  mapNodeHeight,
-  mapNodeWidth,
-  workMapGroups,
-  type MapPosition,
-} from "./staff-workflow-map-layout";
-import type { WorkflowMapEdge } from "./staff-workflow-map";
-import { visibleRect, type WorldRect } from "./staff-workflow-map-camera";
+import type { WorkflowMapEdge, WorkflowMapNode } from "./staff-workflow-map";
+import type { MapClassifications } from "./staff-workflow-map-categories";
+import { applyChartOrder, type ChartOrder, type ChartPeerGroup } from "./staff-workflow-chart-order";
+import { mapNodeHeight, mapNodeWidth, type MapPosition } from "./staff-workflow-map-layout";
 
-export type ChartFrame = WorldRect & { id: string };
-const gap = 22,
-  levelGap = 44,
-  framePad = 18;
+export type ChartOrientation = "horizontal" | "vertical";
+type ChartOptions = {
+  orientation?: ChartOrientation;
+  order?: ChartOrder;
+  classification?: MapClassifications;
+  allEdges?: readonly WorkflowMapEdge[];
+};
 
-// Let each node follow its children while keeping the order of timeline stages.
-// A shared descendant is anchored to one branch; its other relationships are
-// still drawn. Back-edges in older records never become hierarchy parents.
-export function layoutHierarchy(
-  points: MapPosition[],
-  edges: WorkflowMapEdge[],
-) {
-  const base = new Map(points.map((point) => [point.node.id, point]));
-  const groups = workMapGroups({
-    nodes: points.map((point) => point.node),
-    edges,
-  });
-  const frames: ChartFrame[] = [],
-    positions: MapPosition[] = [],
-    singles: MapPosition[] = [];
-  const levels = new Map<string, string>();
-  let top = framePad;
-  for (const group of groups) {
-    if (!group.edges.length) {
-      singles.push(base.get(group.nodes[0].id)!);
-      continue;
+const rankGap = 48;
+const siblingGap = 22;
+const padding = 18;
+
+// Each node has one layout parent. Keep all the other links for the router.
+// Prefer the actual workflow owner over references to a stage in another duty.
+// A disjoint set prevents a legacy link cycle from becoming a layout cycle.
+function chartParents(edges: readonly WorkflowMapEdge[]) {
+  const parents = new Map<string, string>();
+  const representative = new Map<string, string>();
+  function root(id: string) {
+    let next = id;
+    while (representative.has(next)) next = representative.get(next)!;
+    while (id !== next) {
+      const parent = representative.get(id)!;
+      representative.set(id, next);
+      id = parent;
     }
-    const parent = new Map<string, MapPosition>();
-    for (const edge of group.edges) {
-      const from = base.get(edge.parentId)!,
-        to = base.get(edge.childId)!;
-      if (edge.kind === "related" || from.row >= to.row) continue;
-      const previous = parent.get(edge.childId);
-      if (!previous || previous.row < from.row) parent.set(edge.childId, from);
-    }
-    const children = new Map<string, string[]>();
-    for (const [id, owner] of parent) {
-      const list = children.get(owner.node.id);
-      if (list) list.push(id);
-      else children.set(owner.node.id, [id]);
-    }
-    const groupPoints = group.nodes
-      .map((node) => base.get(node.id)!)
-      .sort((a, b) => a.row - b.row || a.column - b.column);
-    const depth = new Map<string, number>(),
-      rows: MapPosition[][] = [];
-    for (const p of groupPoints) {
-      const owner = parent.get(p.node.id);
-      const level = owner ? 1 + depth.get(owner.node.id)! : 0;
-      depth.set(p.node.id, level);
-      levels.set(
-        p.node.id,
-        level === 0
-          ? "관"
-          : level === 1
-            ? "항"
-            : level === 2
-              ? "목"
-              : "목 · " + (level + 1) + "단계",
-      );
-      (rows[level] ??= []).push(p);
-    }
-    const xs = new Map<string, number>(),
-      spacing = mapNodeWidth + gap;
-    for (let level = rows.length - 1; level >= 0; level--) {
-      const row = rows[level];
-      const ideals = row.map((p, i) => {
-        const columns = (children.get(p.node.id) ?? []).map(
-          (id) => xs.get(id)!,
-        );
-        return columns.length
-          ? (Math.min(...columns) + Math.max(...columns)) / 2
-          : (i - (row.length - 1) / 2) * spacing;
-      });
-      // Siblings without descendants can use the neighboring branch's spacing.
-      // They should not displace an anchored parent just to recenter a leaf.
-      const anchors = row.flatMap((p, i) =>
-        children.has(p.node.id) ? [i] : [],
-      );
-      for (let n = 0; n < anchors.length; n++) {
-        const at = anchors[n],
-          next = anchors[n + 1];
-        if (!n)
-          for (let i = 0; i < at; i++)
-            ideals[i] = ideals[at] - (at - i) * spacing;
-        if (next === undefined) {
-          for (let i = at + 1; i < row.length; i++)
-            ideals[i] = ideals[at] + (i - at) * spacing;
-        } else {
-          for (let i = at + 1; i < next; i++)
-            ideals[i] =
-              ideals[at] +
-              ((ideals[next] - ideals[at]) * (i - at)) / (next - at);
-        }
-      }
-      // Pool adjacent overlapping groups about their mean. This keeps parents
-      // centered over children without moving a whole row far to one side.
-      const blocks: {
-        start: number;
-        end: number;
-        sum: number;
-        mean: number;
-      }[] = [];
-      for (let i = 0; i < ideals.length; i++) {
-        const value = ideals[i] - i * spacing;
-        blocks.push({ start: i, end: i, sum: value, mean: value });
-        while (blocks.length > 1) {
-          const end = blocks.at(-1)!,
-            prev = blocks.at(-2)!;
-          if (prev.mean <= end.mean) break;
-          prev.end = end.end;
-          prev.sum += end.sum;
-          prev.mean = prev.sum / (prev.end - prev.start + 1);
-          blocks.pop();
-        }
-      }
-      for (const block of blocks)
-        for (let i = block.start; i <= block.end; i++)
-          xs.set(row[i].node.id, block.mean + i * spacing);
-    }
-    const minimum = Math.min(...xs.values());
-    const branch = groupPoints.map((p) => ({
-      ...p,
-      left: Math.round(xs.get(p.node.id)! - minimum) + framePad,
-      row: depth.get(p.node.id)!,
-      top: top + depth.get(p.node.id)! * (mapNodeHeight + levelGap),
-    }));
-    positions.push(...branch);
-    const area = visibleRect(branch);
-    frames.push({
-      id: group.id,
-      x: area.x - framePad,
-      y: area.y - framePad,
-      width: area.width + 2 * framePad,
-      height: area.height + 2 * framePad,
-    });
-    top = area.y + area.height + 3 * framePad + 12;
+    return next;
   }
-  singles.forEach((p, i) => {
-    levels.set(p.node.id, "독립");
-    positions.push({
-      ...p,
-      row: 0,
-      column: i % 3,
-      left: framePad + (i % 3) * (mapNodeWidth + gap),
-      top: top + Math.floor(i / 3) * (mapNodeHeight + gap),
+  for (const recorded of [false, true]) {
+    for (const edge of edges) {
+      if (edge.kind === "related" || (edge.kind === "recorded") !== recorded || parents.has(edge.childId)) continue;
+      const source = root(edge.parentId), target = root(edge.childId);
+      if (source === target) continue;
+      representative.set(target, source);
+      parents.set(edge.childId, edge.parentId);
+    }
+  }
+  return parents;
+}
+
+function firstRank(node: WorkflowMapNode) {
+  if (node.kind === "stage") return 1;
+  if (node.kind === "dot" || node.kind === "occurrence") return 2;
+  return 0;
+}
+
+export function layoutHierarchy(points: readonly MapPosition[], edges: readonly WorkflowMapEdge[], options: ChartOptions = {}) {
+  const byId = new Map(points.map((point) => [point.node.id, point]));
+  const parents = chartParents(options.allEdges ?? edges);
+  const children = new Map<string, string[]>();
+  const roots: string[] = [];
+  // The projection emits stage edges in workflow position order and DOT edges in
+  // checklist order. Neither title changes nor whiteboard moves affect this order.
+  for (const [id, parent] of parents) {
+    if (!byId.has(id) || !byId.has(parent)) continue;
+    const list = children.get(parent);
+    if (list) list.push(id);
+    else children.set(parent, [id]);
+  }
+  for (const { node } of points) {
+    const owner = parents.get(node.id);
+    if (owner === undefined || !byId.has(owner)) roots.push(node.id);
+  }
+
+  const slots = new Map<string, ChartPeerGroup>();
+  function orderSiblings(ids: string[]) {
+    const groups = new Map<string, number[]>();
+    ids.forEach((id, index) => {
+      const node = byId.get(id)!.node;
+      if (node.kind === "occurrence") return;
+      const kind = node.kind === "expense" ? "band" : node.kind;
+      const section = options.classification?.get(id)?.sectionKey ?? node.section ?? "";
+      const key = JSON.stringify([section, parents.get(id) ?? null, kind]);
+      const group = groups.get(key);
+      if (group) group.push(index);
+      else groups.set(key, [index]);
     });
+    for (const [key, indices] of groups) {
+      if (indices.length < 2) continue;
+      const ordered = applyChartOrder(indices.map((i) => ids[i]), options.order?.[key]);
+      const slot = { key, ids: ordered };
+      indices.forEach((i, n) => {
+        ids[i] = ordered[n];
+        slots.set(ordered[n], slot);
+      });
+    }
+  }
+  orderSiblings(roots);
+  for (const list of children.values()) orderSiblings(list);
+
+  // Allocate an uninterrupted run of leaf slots to each subtree. Moving a
+  // stage among siblings moves its entire group of DOTs with it.
+  const order: string[] = [];
+  const ranks = new Map<string, number>();
+  const stack = [...roots].reverse();
+  let nextLeaf = 0;
+  const centers = new Map<string, number>();
+  while (stack.length) {
+    const id = stack.pop()!;
+    const node = byId.get(id)!.node;
+    const owner = parents.get(id);
+    const parent = owner === undefined ? undefined : byId.get(owner)?.node;
+    const directDot = node.kind === "dot" && (parent?.kind === "band" || parent?.kind === "expense");
+    const rank = parent ? ranks.get(parent.id)! + (directDot ? 2 : 1) : firstRank(node);
+    ranks.set(id, rank);
+    order.push(id);
+    const list = children.get(id);
+    if (list) {
+      for (let i = list.length - 1; i >= 0; i--) stack.push(list[i]);
+    } else centers.set(id, nextLeaf++);
+  }
+  for (let i = order.length - 1; i >= 0; i--) {
+    const id = order[i], list = children.get(id);
+    if (list) centers.set(id, (centers.get(list[0])! + centers.get(list[list.length - 1])!) / 2);
+  }
+
+  const horizontal = options.orientation !== "vertical";
+  // Category areas follow the original board order even when a moved subtree
+  // contains the first visible card of a neighboring section.
+  const positions = points.map((point) => {
+    const id = point.node.id;
+    const rank = ranks.get(id)!, slot = centers.get(id)!;
+    const column = horizontal ? rank : slot;
+    const row = horizontal ? slot : rank;
+    return {
+      ...point,
+      row,
+      column,
+      left: padding + Math.round(column * (mapNodeWidth + (horizontal ? rankGap : siblingGap))),
+      top: padding + Math.round(row * (mapNodeHeight + (horizontal ? siblingGap : rankGap))),
+    };
   });
-  return { positions, frames, levels };
+  return { positions, slots };
 }

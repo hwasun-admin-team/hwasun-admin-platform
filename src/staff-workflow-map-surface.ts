@@ -59,15 +59,21 @@ export function useMapSurface(refs: CanvasRefs, mode: CanvasMode, bounds: WorldR
   }
   function start(event: PointerEvent<HTMLDivElement>) {
     const frame = refs.view.current;
-    if (!enabled || !event.isPrimary || stroke.current || (event.button !== 0 && event.button !== 1) || !frame || !refs.sheet.current) return;
+    const panButton = event.button === 1 || (mode === "chart" && event.button === 2);
+    if (!enabled || !event.isPrimary || stroke.current || (event.button !== 0 && !panButton) || !frame || !refs.sheet.current) return;
     const target = event.target instanceof Element ? event.target : null;
     const edge = target?.closest(".work-map-edge-target");
-    if (!edge && target?.closest("button,input,form,[role='button']")) return;
+    if (target?.closest("form,input,textarea,select,[contenteditable=true]")) return;
+    if (!edge && target?.closest("button,[role='button']") && !(mode === "chart" && panButton)) return;
     ignoreEdgeClick.current = false;
-    const kind = event.button === 1 ? "pan" : onSelectArea && (areaMode || event.shiftKey || event.ctrlKey || event.metaKey || (mode === "board" && event.pointerType !== "touch")) ? "area" : "pan";
+    const select = !panButton && onSelectArea && (event.pointerType !== "touch" || areaMode || event.shiftKey || event.ctrlKey || event.metaKey);
+    const kind = select ? "area" : "pan";
     if (mode === "board" && kind === "pan" && event.pointerType === "touch") return; // native inertial scroll
-    if (!edge) event.preventDefault();
-    const capture = edge ?? frame;
+    const capture = (panButton ? null : edge) ?? frame;
+    if (capture === frame) {
+      event.preventDefault();
+      if (mode === "chart") frame.focus({preventScroll:true});
+    }
     const pos = {x:event.clientX, y:event.clientY};
     stroke.current = { kind, capture, pointerId:event.pointerId, start:pos, last:pos, origin:toWorld(pos),
       camera:{...lens.camera.current},scroll:{x:frame.scrollLeft,y:frame.scrollTop},
@@ -82,6 +88,7 @@ export function useMapSurface(refs: CanvasRefs, mode: CanvasMode, bounds: WorldR
     if (!item.active && Math.hypot(item.last.x - item.start.x, item.last.y - item.start.y) >= 4) {
       item.active = true;
       if (item.kind === "area") tick.current = requestAnimationFrame(autoScroll);
+      else refs.view.current?.setAttribute("data-panning", "");
     }
     if (item.active) update(item);
     return true;
@@ -91,9 +98,10 @@ export function useMapSurface(refs: CanvasRefs, mode: CanvasMode, bounds: WorldR
     if (!item) return false;
     stroke.current = null;
     busy.current = false;
+    refs.view.current?.removeAttribute("data-panning");
     cancelAnimationFrame(tick.current);
     if (item.capture.hasPointerCapture(item.pointerId)) item.capture.releasePointerCapture(item.pointerId);
-    ignoreEdgeClick.current = !cancel && item.active && item.capture !== refs.view.current;
+    ignoreEdgeClick.current = item.active && item.capture !== refs.view.current;
     if (overlay.current) overlay.current.hidden = true;
     for (const id of item.preview) mark(id, false);
     if (!cancel && item.active && item.kind === "area") onSelectArea?.([...item.preview], item.additive);
