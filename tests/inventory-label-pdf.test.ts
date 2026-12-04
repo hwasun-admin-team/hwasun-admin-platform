@@ -133,7 +133,7 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
-  it("prints the book title in its own panel above the publisher, author and topic", async () => {
+  it("prints the left logo above the QR and a larger title above the catalog details", async () => {
     const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes }));
     try {
       expect(pdf.numPages).toBe(1);
@@ -186,21 +186,22 @@ describe("physical inventory label PDFs", () => {
         }
         const logo = sheet.logos.find(mark => mark.x >= mm(left) && mark.x < mm(left + 95)
           && mark.y > mm(297 - top - 54) && mark.y < mm(297 - top))!;
-        expect(logo.x).toBeCloseTo(mm(left + 44.5), 2);
-        expect(logo.width).toBeCloseTo(mm(42.5), 2);
+        expect(logo.x).toBeCloseTo(code.x, 2);
+        expect(logo.width).toBeCloseTo(code.width, 2);
         expect(logo.width / logo.height).toBeCloseTo(logoAspect, 3);
-        expect(logo.y).toBeGreaterThan(code.y + code.height);
+        expect(logo.y - code.y - code.height).toBeGreaterThan(mm(2.5));
 
         const right = row.filter(run => run.transform[4] >= mm(left + 44.5) - 0.05);
         const rightText = joined(right);
-        const [title, publisher, author, topic] = ["도서명", "출판사", "지은이", "주제"]
+        const [publisher, author, topic] = ["출판사", "지은이", "주제"]
           .map(value => right.find(run => run.str.trim().startsWith(value))!);
-        expect(title.transform[5]).toBeGreaterThan(publisher.transform[5]);
+        const title = right.filter(run => Math.abs(run.transform[0] - 16.5) < 0.01);
+        expect(title.length).toBeGreaterThan(0);
+        expect(new Set(title.map(run => run.transform[5])).size).toBeLessThanOrEqual(3);
+        expect(title.every(run => run.transform[5] > publisher.transform[5])).toBe(true);
         expect(publisher.transform[5]).toBeGreaterThan(author.transform[5]);
         expect(author.transform[5]).toBeGreaterThan(topic.transform[5]);
-        const [titleRed, titleGreen, titleBlue] = sheet.colorAt(left + 44.9, top + 11);
-        expect(titleGreen).toBeGreaterThan(titleRed);
-        expect(titleBlue).toBeLessThan(250);
+        expect(right.some(run => run.str.trim() === "도서명")).toBe(false);
         expect(rightText).not.toContain("도서번호");
         expect(rightText).not.toContain("추천");
         const serials = [504, 24, 172, 501, 502, 503, 42, 505, 506, 507];
@@ -209,7 +210,7 @@ describe("physical inventory label PDFs", () => {
         expect(joined(footer)).toBe(String(serials[slot]).padStart(4, "0"));
         expect(code.y - footer[0].transform[5]).toBeLessThan(mm(4.3));
         if (slot === 0) {
-          expect(rightText).toContain("도서명비가그친뒤의우체국");
+          expect(rightText).toContain("비가그친뒤의우체국");
           expect(rightText).toContain("출판사온기문고지은이서다은주제한국소설");
         }
         if (slot === 4) expect(rightText).toContain("주제의학");

@@ -696,7 +696,23 @@ export function generateLibraryLabelPreview(options: InventoryPdfOptions = {}) {
 // while the full, current book details remain available by its QR.
 function libraryText(page: PDFPage, font: PDFFont, raw: string, x: number, y: number, width: number, size: number, maxLines = 1, color = ink) {
   const measure = (value: string) => font.widthOfTextAtSize(value, size);
-  const lines = wrap(raw.replace(/\s+/gu, " ").trim(), font, size, width);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of raw.trim().split(/\s+/u)) {
+    const candidate = line ? line + " " + word : word;
+    if (line && measure(candidate) > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+    if (measure(line) > width) {
+      const parts = wrap(line, font, size, width);
+      line = parts.pop() ?? "";
+      lines.push(...parts);
+    }
+  }
+  lines.push(line);
   const output = lines.slice(0, maxLines);
   if (lines.length > maxLines) {
     const last = Array.from(output[maxLines - 1]);
@@ -704,6 +720,7 @@ function libraryText(page: PDFPage, font: PDFFont, raw: string, x: number, y: nu
     output[maxLines - 1] = last.join("") + "…";
   }
   textBox(page, font, output.join("\n"), x, y, width, size * maxLines * 1.1, size, size, color, 1.1);
+  return output.length;
 }
 
 const bookLabel = {
@@ -760,22 +777,22 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
   const { detailsLeft, detailsRight, qrLeft, qrTop, qrSize } = bookLabel;
   const bodyX = x + mm(detailsLeft);
   const bodyWidth = mm(cellWidth - detailsLeft - detailsRight);
-  const logoWidth = mm(42.5);
+  const qrX = x + mm(qrLeft), qrWidth = mm(qrSize);
+  const logoTopOffset = 4, logoClearance = 2;
+  const logoTop = top - mm(logoTopOffset);
+  const availableLogoHeight = mm(qrTop - logoTopOffset - logoClearance);
+  const logoWidth = Math.min(qrWidth, availableLogoHeight * logo.width / logo.height);
   const logoHeight = logoWidth * logo.height / logo.width;
-  page.drawImage(logo, { x: bodyX, y: top - mm(1.55) - logoHeight, width: logoWidth, height: logoHeight });
+  page.drawImage(logo, { x: qrX, y: logoTop - logoHeight, width: logoWidth, height: logoHeight });
 
-  const titleTop = top - mm(9.6), titleInset = mm(1.35);
-  const titleWidth = bodyWidth - 2 * titleInset;
-  const title = label.title.replace(/\s+/gu, " ").trim();
-  const titleSize = 14.5, titleMaxRows = 3;
-  const titleRows = Math.min(titleMaxRows, wrap(title, font, titleSize, titleWidth).length);
-  const titleHeight = mm(4.6) + titleRows * titleSize * 1.1;
-  page.drawRectangle({ x: bodyX, y: titleTop - titleHeight, width: bodyWidth, height: titleHeight, color: rgb(0.92, 0.95, 0.94) });
-  libraryText(page, font, "도서명", bodyX + titleInset, titleTop - mm(0.5), titleWidth, 8.7, 1, muted);
-  libraryText(page, font, title, bodyX + titleInset, titleTop - mm(4.1), titleWidth, titleSize, titleMaxRows);
+  const titleTop = top - mm(4), titleSize = 16.5;
+  const titleRows = libraryText(page, font, label.title, bodyX, titleTop, bodyWidth, titleSize, 3, rgb(0.07, 0.19, 0.15));
+  const ruleY = titleTop - titleRows * titleSize * 1.1 - mm(1.3);
+  page.drawLine({ start: { x: bodyX, y: ruleY }, end: { x: bodyX + bodyWidth, y: ruleY },
+    color: rgb(0.45, 0.55, 0.51), thickness: 0.55 });
 
-  const fieldsTop = titleTop - titleHeight - mm(1.15);
-  const fieldPitch = mm(5.3), valueInset = mm(10.7);
+  const fieldsTop = ruleY - mm(1.8);
+  const fieldPitch = mm(5.5), valueInset = mm(10.7), labelSize = 9.8, valueSize = 11.15;
   const topic = label.kdcClassification ? libraryKdcPrintTopic(label.kdcClassification) : "분류 미지정";
   for (const [index, key, value, lines] of [
     [0, "출판사", label.publisher, 1],
@@ -783,15 +800,15 @@ function drawBookFields(page: PDFPage, font: PDFFont, logo: PDFImage, label: Lib
     [2, "주제", topic, 2],
   ] as const) {
     const fieldTop = fieldsTop - index * fieldPitch;
-    libraryText(page, font, key, bodyX, fieldTop, mm(10.3), 9.8, 1, muted);
-    libraryText(page, font, value?.trim() || "미기재", bodyX + valueInset, fieldTop, bodyWidth - valueInset, 11.15, lines);
+    libraryText(page, font, key, bodyX, fieldTop - (valueSize - labelSize), mm(10.3), labelSize, 1, muted);
+    libraryText(page, font, value?.trim() || "미기재", bodyX + valueInset, fieldTop, bodyWidth - valueInset, valueSize, lines);
   }
 
   const registration = label.bookNumber ?? String(label.serial).padStart(4, "0");
-  const baseSize = 11, qrWidth = mm(qrSize);
+  const baseSize = 11;
   const measuredWidth = Math.max(font.widthOfTextAtSize(registration, baseSize), renderedTextWidth(registration, font, baseSize));
   const numberSize = Math.min(baseSize, baseSize * (qrWidth - 0.1) / measuredWidth);
-  centeredCellText(page, font, registration, x + mm(qrLeft), top - mm(qrTop + qrSize + 0.2),
+  centeredCellText(page, font, registration, qrX, top - mm(qrTop + qrSize + 0.2),
     qrWidth, numberSize * 1.22, numberSize, muted);
 }
 
