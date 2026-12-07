@@ -288,3 +288,10 @@ button.workflow-stage-marker:enabled:is(:hover, :focus-visible) > .workflow-mark
 @media (pointer: coarse) {
   .workflow-dot-menu button[role="menuitem"] { min-height: 44px; }
 }
+.workflow-stage-summary-extras .workflow-stage-attachments {
+  display: inline-flex; align-items: center; justify-content: center; gap: .2rem;
+  min-block-size: 32px; min-inline-size: 36px; padding: .2rem .35rem; font-variant-numeric: tabular-nums;
+}
+.workflow-stage-attachments svg { inline-size: 1rem; block-size: 1rem; }
+.workflow-dot-readonly-info { display: flex; flex-wrap: wrap; gap: .2rem .6rem; grid-column: 1 / -1; color: var(--workflow-muted, #526575); font-size: .78rem; }
+@media (pointer: coarse) { .workflow-stage-summary-extras .workflow-stage-attachments { min-block-size: 44px; min-inline-size: 44px; } }

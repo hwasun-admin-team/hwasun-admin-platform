@@ -135,3 +135,11 @@ it("recalls Hangul documents, legacy Excel sheets and HEIC photos from earlier s
   const labels = calendarStageEvidence(current, stage, [prior]).map(item => item.label);
   expect(labels.sort()).toEqual(["한글 문서", "엑셀 표", "사진·이미지"].sort());
 });
+
+
+it("keeps the saved color of an independent DOT in the frequently used list", () => {
+  const dot:SharedDuty = {...task("quick-dot","수량 확인","물품",today),dueOn:today,
+    calendar:{ startOn:null, recurring:false, importance:"low", color:"#345678" }};
+  const original = calendarQuickCategories([], [dot], undefined, today)[0].tasks[0];
+  expect(original).toMatchObject({parentId:dot.id,shape:"dot",color:"#345678"});
+});

@@ -39,6 +39,7 @@ function mapCase(input: unknown): WorkflowMapCase {
     ...parseDutyAssignment(c, malformed),
     id: uuid(c.id), title: string(c.title), section: string(c.section), assigneeId: uuid(c.assigneeId), assigneeName: string(c.assigneeName),
     startOn: date(c.startOn), dueOn: date(c.dueOn), status: c.status, revision: revision(c.revision), completedAt: nullableTimestamp(c.completedAt),
+    ...(c.workCompletedAt !== undefined && { workCompletedAt: nullableTimestamp(c.workCompletedAt) }),
     ...(c.dutyRevision === undefined ? {} : { dutyRevision: revision(c.dutyRevision) }),
     archiveClass: archiveClass(c.archiveClass), expenditure: c.expenditure === null ? null : bool(c.expenditure),
     purchaseLinked: bool(c.purchaseLinked), recurring: bool(c.recurring), repeat: repeat(c.repeat), canEdit: bool(c.canEdit),

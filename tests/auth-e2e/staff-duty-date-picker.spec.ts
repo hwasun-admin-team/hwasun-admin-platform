@@ -1,3 +1,4 @@
+import { enterSetting, applySetting } from "./staff-duty-editor-helper";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import type { SharedDuty } from "../../src/shared-staff-duty-api";
@@ -6,7 +7,9 @@ import { activeTitle, scenario, seedCase } from "./staff-workflow-fixture";
 async function registration(page: Page, shape: "띠" | "점") {
   await page.locator(`[data-shared-calendar-date="${seoulToday()}"]`).click();
   await page.getByRole("button", { name: shape + " 일정 등록", exact: true }).click();
-  return page.getByRole("dialog", { name: "새 업무 등록", exact: true });
+  const form = page.getByRole("dialog", { name: "새 업무", exact: true });
+  await enterSetting(form,"schedule");
+  return form;
 }
 const day = (picker: Locator, date: string) => picker.locator(`[data-picker-day="${date}"]`);
 
@@ -112,7 +115,9 @@ test.describe("mobile single-date picker", () => {
     await expect(due).toHaveValue("1900-01-20");
     await expect(form.getByLabel("시작일", { exact: true })).toHaveCount(0);
 
+    await applySetting(form);
     await form.getByRole("button", { name: "띠 업무", exact: true }).tap();
+    await enterSetting(form,"schedule");
     await form.getByRole("button", { name: "기간 선택" }).tap();
     const range = page.getByRole("dialog", { name: "기간 선택", exact: true });
     const firstDay = day(range, "1900-01-20");
@@ -133,4 +138,28 @@ test.describe("mobile single-date picker", () => {
     await expect(form.getByLabel("시작일", { exact: true })).toHaveValue("1900-01-15");
     await expect(due).toHaveValue("1900-01-20");
   });
+});
+
+test("independent DOT supports an interval, undated and a single day without altering the selected shape", async ({page}) => {
+  const state = await scenario(page,"staff",[]);
+  const form = await registration(page,"점");
+  const trigger = form.getByRole("button",{name:"날짜 선택",exact:true});
+  const dialog = page.getByRole("dialog",{name:"날짜 선택",exact:true});
+  await form.getByLabel("마감일",{exact:true}).fill("2027-02-06");
+  await trigger.click();
+  await dialog.getByLabel("점 업무 일정").selectOption("period");
+  await day(dialog,"2027-02-03").click();
+  await day(dialog,"2027-02-14").click();
+  await dialog.getByRole("button",{name:"적용",exact:true}).click();
+  await expect(form.getByLabel("시작일",{exact:true})).toHaveValue("2027-02-03");
+  await expect(form.getByLabel("마감일",{exact:true})).toHaveValue("2027-02-14");
+  await trigger.click();
+  await dialog.getByLabel("점 업무 일정").selectOption("undated");
+  await dialog.getByRole("button",{name:"적용",exact:true}).click();
+  await expect(form.getByLabel("마감일",{exact:true})).toHaveValue("");
+  await trigger.click();
+  await day(dialog,seoulToday()).click();
+  await dialog.getByRole("button",{name:"적용",exact:true}).click();
+  await expect(form.getByLabel("마감일",{exact:true})).toHaveValue(seoulToday());
+  expect(state.commands).toEqual([]);
 });

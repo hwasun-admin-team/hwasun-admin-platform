@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { reserveSharedDutyRequest } from "../src/shared-duty-request-key";
 import type { SharedDutyCommand } from "../src/shared-staff-duty-api";
+import { emptyDutyMetadata } from "../src/shared-duty-metadata";
 
 const scope = { projectId: "example-org", userId: "example-staff" };
 const create = {
@@ -100,4 +101,31 @@ it("keeps a linked registration replayable while distinguishing the selected sta
     {...linked, linkToStage: {...target, kind: "dot"}}, {...linked, linkToStage: {...target, expectedRevision: 2}},
   ];
   for (const other of others) expect((await reserveSharedDutyRequest(scope, other)).id).not.toBe(initial.id);
+});
+
+it("reserves the original reopening request across reloads without confusing another child or completion", async () => {
+  const session = useSession();
+  const reopen = {op:"reopen",id:create.assigneeId,childIndex:null,expectedRevision:3,expectedCompletedAt:"2026-12-07T09:00:00.000003Z"} as const;
+  const pending = await reserveSharedDutyRequest(scope,reopen);
+  useSession(session);
+  expect((await reserveSharedDutyRequest(scope,{...reopen})).id).toBe(pending.id);
+  for (const fields of [{childIndex:0},{expectedRevision:4},{expectedCompletedAt:"2026-12-07T09:00:00.000004Z"}]) {
+    expect((await reserveSharedDutyRequest(scope,{...reopen,...fields})).id).not.toBe(pending.id);
+  }
+});
+
+it("preserves the exact plan on a retry and separates edits to its team, budget, memo and schedule", async () => {
+  const values = useSession();
+  const metadata = {...emptyDutyMetadata, expenditure:true, amount:20000, leadTeam:"교육팀"} as const;
+  const initial = await reserveSharedDutyRequest(scope, {...create,metadata});
+  useSession(values);
+  expect((await reserveSharedDutyRequest(scope,{...create,metadata:{...metadata}})).id).toBe(initial.id);
+  for (const field of [{leadTeam:"행정팀"} as const,{amount:0},{memo:"시험 메모"}]) {
+    expect((await reserveSharedDutyRequest(scope,{...create,metadata:{...metadata,...field}})).id).not.toBe(initial.id);
+  }
+  const edit = {op:"editDetails",id:create.assigneeId,childIndex:0,expectedRevision:3,
+    schedule:{startOn:"2099-12-18",dueOn:null,recurring:true,repeat:"daily"}} as const;
+  const previous = await reserveSharedDutyRequest(scope,edit);
+  expect((await reserveSharedDutyRequest(scope,{...edit,schedule:{...edit.schedule,repeat:"weekly"}})).id).not.toBe(previous.id);
+  expect([...values.values()].every(id => /^[0-9a-f-]{36}$/.test(id))).toBe(true);
 });

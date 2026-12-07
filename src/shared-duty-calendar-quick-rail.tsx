@@ -242,7 +242,7 @@ export function CalendarQuickRail({
                 }}
                 onDoubleClick={event => { if (editable) onEdit(task, event.currentTarget); }}
                 onDragStart={event => startDrag(event, task)} onDragEnd={() => onDrag(null)}>
-                <span className="shared-calendar-quick-shape" aria-hidden="true" />
+                <span className="shared-calendar-quick-shape" aria-hidden="true" style={{ backgroundColor:task.color }} />
                 <span id={descriptionId} className="visually-hidden">
                   {task.shape === "dot" ? "점 일정" : "띠 일정"}{task.assigned ? " · 직급 배정 업무" : ""}
                 </span>

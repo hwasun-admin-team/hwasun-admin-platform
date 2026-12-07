@@ -100,6 +100,7 @@ export type WorkflowDetails = {
 };
 
 export type WorkflowStart = {
+  dotPlans?: import("./staff-workflow-dot-plans-api").WorkflowDotPlanDraft[];
   category: WorkflowCategory; mode: WorkflowMode; year: number; basisVersion: string;
   sourceCaseId: string | null; steps: WorkflowStepDefinition[];
   templateId?: string; templateRevision?: number;

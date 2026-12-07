@@ -309,7 +309,7 @@ function BandPairFields({ source, target, actions, ...props }: BandPairProps & {
     </>}
     {stale && <div><p role="alert">다른 직원이 업무 또는 연결을 변경했습니다.</p>
       <button type="button" onClick={props.resetSelection}>최신 정보로 다시 선택</button></div>}
-    {!canEdit && <p className="workflow-subtle">{target.status === "closed" ? "완료한 대상 업무의 연결을 조회하고 있습니다." : "대상 업무의 대표 담당자와 관리자가 연결을 수정할 수 있습니다."}</p>}
+    {!canEdit && <p className="workflow-subtle">{target.status === "closed" ? "증빙 정리가 끝난 대상 업무의 연결을 조회하고 있습니다." : "대상 업무의 대표 담당자와 관리자가 연결을 수정할 수 있습니다."}</p>}
     <div className="workflow-flow-tools">
       {kind === "related" && relation?.canEdit && <button type="button" disabled={actions.busy || stale}
         onClick={async () => {

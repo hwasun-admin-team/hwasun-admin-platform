@@ -56,7 +56,7 @@ export function WorkflowTimelineEstimate({ minutes }: { minutes?: number | null 
   return <span className="workflow-timeline-estimate">예상 {duration}</span>;
 }
 
-export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, renderMaterials, moveControls,
+export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, onPlan, doneFor, canToggleDot, renderMaterials, moveControls,
   children }: {
   subtasks?: readonly WorkflowStageSubtask[];
   disabled?: boolean;
@@ -64,6 +64,9 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   onEdit?: (subtask: WorkflowStageSubtask) => void;
   onRemove?: (subtask: WorkflowStageSubtask) => void;
   onToggleDone?: (subtask: WorkflowStageSubtask) => void;
+  onPlan?: (subtask: WorkflowStageSubtask) => void;
+  doneFor?: (subtask: WorkflowStageSubtask) => boolean;
+  canToggleDot?: (subtask: WorkflowStageSubtask) => boolean;
   moveControls?: DotMoveControls;
   renderMaterials?: (subtask: WorkflowStageSubtask) => ReactNode;
   children?: ReactNode;
@@ -72,18 +75,20 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   const full = subtasks.length >= workflowStageSubtaskLimit;
   return <section className="workflow-timeline-branches" aria-label="점 업무">
     {!!subtasks.length && <ul className="workflow-timeline-branch-list">
-      {subtasks.map(subtask => <li className="workflow-timeline-branch" key={subtask.key}
-        data-workflow-subtask={subtask.key} data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={subtask.done || undefined}>
+      {subtasks.map(subtask => {
+        const done = doneFor ? doneFor(subtask) : !!subtask.done;
+        return <li className="workflow-timeline-branch" key={subtask.key}
+        data-workflow-subtask={subtask.key} data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={done || undefined}>
         <WorkflowDotLabel controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled}>
           <span className="workflow-dot-color" aria-hidden="true" style={subtask.color ? { backgroundColor: subtask.color } : undefined} />
           {subtask.important && <span className="workflow-timeline-star" role="img" aria-label="중요 점 업무">★</span>}
           <strong className="workflow-timeline-branch-text">{subtask.title}</strong>
-          {subtask.done && <span className="visually-hidden">완료</span>}
+          {done && <span className="visually-hidden">완료</span>}
         </WorkflowDotLabel>
-        <WorkflowDotActions dot={subtask} disabled={disabled} onToggleDone={onToggleDone}
-          onEdit={onEdit} onRemove={onRemove} moveControls={moveControls} />
+        <WorkflowDotActions dot={subtask} done={done} disabled={disabled} onToggleDone={!canToggleDot || canToggleDot(subtask) ? onToggleDone : undefined}
+          onEdit={onEdit} onRemove={onRemove} onPlan={onPlan} moveControls={moveControls} />
         {renderMaterials?.(subtask)}
-      </li>)}
+      </li>; })}
     </ul>}
     {onAdd && !children && <button type="button" className="workflow-timeline-branch-add"
       disabled={disabled || full} onClick={onAdd}>점 업무 추가</button>}

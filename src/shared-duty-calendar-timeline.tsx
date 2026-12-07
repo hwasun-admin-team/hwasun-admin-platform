@@ -1,3 +1,4 @@
+import { WorkflowActionIcon } from "./workflow-action-button";
 import { useEffect, useState } from "react";
 import { SharedDutyError } from "./shared-staff-duty-api";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
@@ -47,11 +48,10 @@ export type CalendarTimelineSource = {
   read: (caseId: string) => Promise<Summary>;
 };
 
-function Filenames({ files }: { files: Material[] }) {
+function AttachmentCount({ files }: { files: Material[] }) {
   if (!files.length) return null;
-  return <ul className="calendar-timeline-files" aria-label="첨부 파일">
-    {files.map(file => <li key={file.id}><span aria-hidden="true">▧</span> {file.name}</li>)}
-  </ul>;
+  return <span className="calendar-timeline-files" role="img" aria-label={`첨부파일 ${files.length}개`}>
+    <WorkflowActionIcon icon="attach" /> {files.length}개</span>;
 }
 
 export function CalendarTimelinePreview({ source, dutyId }: { source: CalendarTimelineSource; dutyId: string }) {
@@ -91,7 +91,7 @@ export function CalendarTimelinePreview({ source, dutyId }: { source: CalendarTi
           <span className="calendar-timeline-stage-number">{index + 1}</span>
           <strong>{stage.title}</strong><small>{workflowStatusLabels[stage.status]}</small>
         </div>
-        <Filenames files={stage.files} />
+        <AttachmentCount files={stage.files} />
         {!!stage.dots.length && <ul className="calendar-timeline-dots" aria-label="단계의 DOT 업무">
           {stage.dots.map(dot => <li key={dot.key} data-dot-done={dot.done || undefined}>
             <div><span className="calendar-timeline-dot-symbol" style={dot.color ? { color: dot.color } : undefined} aria-label={dot.done ? "완료" : "진행 전"} role="img">{dot.done ? "✓" : "●"}</span>
@@ -99,7 +99,7 @@ export function CalendarTimelinePreview({ source, dutyId }: { source: CalendarTi
               {dot.recurrence === "repeat" && <small>{workflowDotRecurrenceLabels.repeat}</small>}
               {dot.linked && <small>연결{dot.date ? " · " + dot.date : ""}</small>}
             </div>
-            <Filenames files={dot.files} />
+            <AttachmentCount files={dot.files} />
           </li>)}
         </ul>}
       </li>)}

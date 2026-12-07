@@ -20,6 +20,14 @@ function daily(id: string): SharedDuty {
     structure: null, calendar: { startOn: span.start, recurring: true, repeat: "daily", importance: "low", color: null } };
 }
 
+it("shows reopened work as active even when its evidence archive stays closed", () => {
+  const closed = { status: "closed", completedAt: "2026-12-01T03:00:00Z" } as const;
+  const cases = [work("local", closed), work("map-only", { ...closed, workCompletedAt: null }), work("legacy", closed)];
+  const graph = projectWorkflowMap({ cases, links: [] }, [daily("local")], span);
+  const done = (id: string) => graph.nodes.find(node => node.id === "duty:" + id)?.done;
+  expect([done("local"), done("map-only"), done("legacy")]).toEqual([false, false, true]);
+});
+
 it("connects a ledger to multiple final works while retaining DOT and material provenance", () => {
   const snapshot = { cases: [work("expense", { expenditure: true }), work("other"), work("ledger"), work("daily")],
     links: [link("a","expense","ledger"), link("b","other","ledger"), link("c","ledger","daily")] };

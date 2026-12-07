@@ -13,7 +13,11 @@ import { PurchaseProcedurePicker } from "./staff-workflow-purchase-picker";
 import { purchasePhaseForStep, purchasePlanForDraft, usesFreshPurchaseBaseline } from "./staff-workflow-purchase-preset";
 import "./staff-workflow-composer.css";
 
+import { NewWorkflowDotPlan, type DotPlanPerson } from "./workflow-new-dot-plan";
+import type { WorkflowDotPlanDraft } from "./staff-workflow-dot-plans-api";
+
 type Props = {
+  people?: DotPlanPerson[];
   value: WorkflowStart | null;
   onChange: Dispatch<SetStateAction<WorkflowStart | null>>;
   title: string;
@@ -38,7 +42,7 @@ const modeDescriptions: Record<ManualMode, string> = {
 
 export function StaffWorkflowComposer({
   value, onChange, title, today, date, cases, loading, error,
-  procedures, proceduresLoading, proceduresError, loadCase, onRefresh,
+  procedures, proceduresLoading, proceduresError, loadCase, onRefresh, people,
 }: Props) {
   const group = useId();
   const [source, setSource] = useState<WorkflowDetails["case"] | null>(null);
@@ -75,7 +79,7 @@ export function StaffWorkflowComposer({
   function chooseCategory(category: WorkflowCategory) {
     resetSource();
     onChange(current => current && ({
-      ...current, category, basisVersion: workflowProcedures[category].version, sourceCaseId: null,
+      ...current, dotPlans:undefined, category, basisVersion: workflowProcedures[category].version, sourceCaseId: null,
       steps: current.mode === "new" ? stepsFromWorkflowCase(category) : [],
     }));
   }
@@ -85,7 +89,7 @@ export function StaffWorkflowComposer({
     if (!value) return;
     const request = sequence.current;
     const category = value.category;
-    onChange(current => current && { ...current, sourceCaseId: id || null, steps: [] });
+    onChange(current => current && { ...current, dotPlans:undefined, sourceCaseId: id || null, steps: [] });
     if (!id) return;
     setLoadingSource(true);
     try {
@@ -114,8 +118,21 @@ export function StaffWorkflowComposer({
     });
   }
 
+  function withSteps(current: WorkflowStart, steps: WorkflowStepDefinition[]): WorkflowStart {
+    const plans = current.dotPlans?.filter(plan => steps.some(step =>
+      step.key === plan.stepKey && step.subtasks?.some(dot => dot.key === plan.dotKey)));
+    return { ...current, steps, dotPlans: plans?.length ? plans : undefined };
+  }
   function setStep(key: string, change: Partial<WorkflowStepDefinition>) {
-    onChange(current => current && ({ ...current, steps: current.steps.map(step => step.key === key ? { ...step, ...change } : step) }));
+    onChange(current => current && withSteps(current, current.steps.map(step => step.key === key ? { ...step, ...change } : step)));
+  }
+  function setDotPlan(next: WorkflowDotPlanDraft) {
+    onChange(current => {
+      if (!current) return current;
+      const plans = (current.dotPlans ?? []).filter(plan => plan.stepKey !== next.stepKey || plan.dotKey !== next.dotKey);
+      if (next.startOn || next.dueOn || next.assigneeId) plans.push(next);
+      return { ...current, dotPlans: plans.length ? plans : undefined };
+    });
   }
 
   const freshPurchase = usesFreshPurchaseBaseline(value);
@@ -225,10 +242,14 @@ export function StaffWorkflowComposer({
                 <button type="button" aria-label={`${index + 1}단계 아래로 이동`} disabled={index === value.steps.length-1} onClick={() => moveStep(index,index+1)}>아래로</button>
               </span>}
               {value.mode !== "repeat" && !standard && <button type="button" disabled={usesMap && value.steps.length === 1} aria-label={`${step.title || "단계"} 제외`}
-                onClick={() => onChange(current => current && { ...current, steps: current.steps.filter(item => item.key !== step.key) })}>제외</button>}
+                onClick={() => onChange(current => current && withSteps(current, current.steps.filter(item => item.key !== step.key)))}>제외</button>}
             </div>
               {step.hint && <p className="sw-composer-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
-              <WorkflowStagePlanFields step={step} index={index} dots={usesMap} onChange={usesBoard ? undefined : plan => setStep(step.key, plan)} />
+              <WorkflowStagePlanFields step={step} index={index} dots={usesMap}
+                dotSettings={people && (dotKey => <NewWorkflowDotPlan stepKey={step.key} dotKey={dotKey}
+                  value={value.dotPlans?.find(plan => plan.stepKey === step.key && plan.dotKey === dotKey)}
+                  people={people} onChange={setDotPlan} />)}
+                onChange={usesBoard ? undefined : plan => setStep(step.key, plan)} />
             </li>;
           })}</ol>
           {value.mode !== "repeat" && !usesBoard && <button type="button" disabled={value.steps.length >= workflowStepLimit} onClick={() => {

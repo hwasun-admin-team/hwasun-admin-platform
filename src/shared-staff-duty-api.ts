@@ -5,6 +5,7 @@ import { opsDate, opsUUID } from "./operations-model";
 import type { DutyWorkType } from "./staff-duty-progress-types";
 
 import type { WorkflowFileReference } from "./staff-workflow-map-files";
+import { validDutyMetadata, type DutyMetadata } from "./shared-duty-metadata";
 
 export type SharedDutyScope = { userId: string; projectId: string };
 export type SharedDutyView = "mine" | "institution";
@@ -33,11 +34,15 @@ export type SharedDutyStructure = {
 
 export type DutyDetailsChanges = {
   title: string; dueOn: string | null; workType: DutyWorkType; section: string | null; visibility: SharedDutyVisibility;
+  metadata?: DutyMetadata; calendar?: SharedDutyCalendarSettings; schedule?: SharedDutyDatePlan;
 };
 
 export type DutyDetailsHistoryValues = {
   childIndex: number | null; title?: string; section?: string | null; workType?: DutyWorkType;
-  dueOn?: string | null; sharedTeam?: string | null;
+  dueOn?: string | null; sharedTeam?: string | null; completedAt?: string | null;
+  metadata?: DutyMetadata;
+  calendar?: SharedDutyCalendarSettings | null;
+  schedule?: SharedDutyDatePlan;
 };
 
 export type DutyDetailsHistoryEntry = {
@@ -49,6 +54,8 @@ export type SharedDutyCalendarSettings = {
   importance: "normal" | "high" | "low";
   color: string | null;
   defaultColor?: string;
+  startTime?: string | null;
+  endTime?: string | null;
   recurring: boolean;
   repeat?: SharedDutyRepeat;
 };
@@ -61,7 +68,10 @@ export function validSharedDutyColor(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 }
 
+export type DutyLinkedDotColor = { childIndex: number | null; occurrenceOn: string | null; parentId: string; color: string | null };
+
 export type SharedDuty = DutyAssignment & {
+  linkedDotColors?: DutyLinkedDotColor[];
   id: string;
   title: string;
   assigneeId: string;
@@ -74,7 +84,9 @@ export type SharedDuty = DutyAssignment & {
   completedAt: string | null;
   structure: SharedDutyStructure | null;
   calendar?: SharedDutyCalendarSettings;
+  metadata?: DutyMetadata;
   boardSource?: SharedDutyBoardSource;
+  purchaseLinked?: boolean;
   registrationSource?: WorkflowRegistrationSource;
   boardAssociationRevision?: number;
   datePresence?: SharedDutyDatePresence[];
@@ -94,8 +106,9 @@ export type DutyStageLink = { caseId: string; stepKey: string; expectedRevision:
 
 export type SharedDutyCommand =
   | { op: "create"; title: string; assigneeId: string; coAssigneeIds?: string[]; dueOn: string | null;
-      visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; boardSource?: SharedDutyBoardSource; referenceFiles?: WorkflowFileReference[]; linkToStage?: DutyStageLink }
+      visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; metadata?: DutyMetadata; boardSource?: SharedDutyBoardSource; referenceFiles?: WorkflowFileReference[]; linkToStage?: DutyStageLink }
   | { op: "complete"; id: string }
+  | { op: "reopen"; id: string; childIndex: number | null; expectedRevision: number; expectedCompletedAt: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
   | ({ op: "editDetails"; id: string; childIndex: number | null; expectedRevision: number } & Partial<DutyDetailsChanges>)
   | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; childKind?: SharedDutyChildKind; expectedRevision: number }
@@ -192,6 +205,11 @@ function parseHistoryValues(input: unknown): DutyDetailsHistoryValues {
     ...(value.workType === undefined ? {} : { workType: parseWorkType(value.workType) }),
     ...(value.dueOn === undefined ? {} : { dueOn: value.dueOn === null ? null : civilDate(value.dueOn) }),
     ...(value.sharedTeam === undefined ? {} : { sharedTeam: nullableString(value.sharedTeam) }),
+    ...(value.completedAt === undefined ? {} : { completedAt: value.completedAt === null ? null : timestamp(value.completedAt) }),
+    ...(value.metadata === undefined ? {} : { metadata: validDutyMetadata(value.metadata) ? value.metadata : malformed() }),
+    ...(value.calendar === undefined ? {} : { calendar: value.calendar === null ? null : parseCalendar(value.calendar,
+      value.dueOn == null ? null : civilDate(value.dueOn)) }),
+    ...(value.schedule === undefined ? {} : { schedule: parseDatePlan(value.schedule) }),
   };
 }
 
@@ -203,7 +221,14 @@ function parseCalendar(input: unknown, dueOn: string | null): SharedDutyCalendar
       (color !== null && !validSharedDutyColor(color)) || (defaultColor !== undefined && !validSharedDutyColor(defaultColor)) ||
       typeof recurring !== "boolean") return malformed();
   const repeat = parseRepeat(value.repeat, recurring && !!(startOn || dueOn));
-  return { startOn, importance, color, recurring,
+  const times: Pick<SharedDutyCalendarSettings, "startTime" | "endTime"> = {};
+  for (const key of ["startTime","endTime"] as const) {
+    const time = value[key];
+    if (time === undefined) continue;
+    if (time !== null && (typeof time !== "string" || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time))) return malformed();
+    times[key] = time;
+  }
+  return { startOn, importance, color, recurring, ...times,
     ...(defaultColor === undefined ? {} : { defaultColor }), ...(repeat ? { repeat } : {}) };
 }
 
@@ -228,6 +253,15 @@ function parseDatePresence(input: unknown, childCount: number): SharedDutyDatePr
       return malformed();
     }
     return { childIndex, date: civilDate(date), visible };
+  });
+}
+
+function parseLinkedDotColors(value: unknown): DutyLinkedDotColor[] {
+  if (!Array.isArray(value)) return malformed();
+  return value.map(row => {
+    if (!row || typeof row !== "object" || !(row.childIndex === null || Number.isInteger(row.childIndex) && row.childIndex >= 0 && row.childIndex < 100)
+        || !(row.occurrenceOn === null || opsDate(row.occurrenceOn)) || !(row.color === null || validSharedDutyColor(row.color))) return malformed();
+    return { childIndex: row.childIndex, occurrenceOn: row.occurrenceOn, parentId: uuid(row.parentId), color: row.color };
   });
 }
 
@@ -261,6 +295,9 @@ function parseTask(input: unknown): SharedDuty {
     ...(task.boardAssociationRevision === undefined ? {} : { boardAssociationRevision: revision(task.boardAssociationRevision) }),
     ...(task.datePresence == null ? {} : { datePresence: parseDatePresence(task.datePresence, structure?.checklist.length ?? 0) }),
     ...(task.calendar == null ? {} : { calendar: parseCalendar(task.calendar, dueOn) }),
+    ...(task.metadata === undefined ? {} : { metadata: validDutyMetadata(task.metadata) ? task.metadata : malformed() }),
+    ...(task.linkedDotColors === undefined ? {} : { linkedDotColors: parseLinkedDotColors(task.linkedDotColors) }),
+    ...(task.purchaseLinked === undefined ? {} : { purchaseLinked: typeof task.purchaseLinked === "boolean" ? task.purchaseLinked : malformed() }),
     ...(completedSubtasks ? { completedSubtasks } : {}),
     ...(task.revision === undefined ? {} : { revision: revision(task.revision) }),
   };
@@ -278,6 +315,12 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       if (error.message === "staff_duty_stage_link_changed") throw stageLinkChangedError();
       if (error.message === "staff_duty_reference_selection_changed")
         throw new SharedDutyError("invalid", "선택한 참고 자료를 열람할 수 없습니다. 자료를 다시 선택해 주세요.", "referenceFiles");
+      if (error.message === "staff_duty_invalid_metadata")
+        throw new SharedDutyError("invalid", "주관 팀, 예산과 결제 방식, 금액 또는 메모를 확인해 주세요.");
+      if (error.message === "staff_workflow_purchase_expenditure")
+        throw new SharedDutyError("invalid", "구매·지출 원장에 연결된 업무는 지출 여부를 변경할 수 없습니다.");
+      if (error.code === "23514" && error.message.includes("staff_duty_calendar_time_range"))
+        throw new SharedDutyError("invalid", "하루 일정의 종료 시각은 시작 시각보다 이르게 지정할 수 없습니다.");
       if (Object.hasOwn(dutyAssignmentErrors, error.message)) throw new SharedDutyError("invalid", dutyAssignmentErrors[error.message]);
       if (error.message === "staff_duty_assignee_unavailable") {
         throw new SharedDutyError("invalid", "현재 기관에서 업무를 받을 수 있는 직원을 다시 선택해 주세요.");
@@ -300,6 +343,10 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       if (error.message === "staff_duty_already_completed") {
         throw new SharedDutyError("invalid", "완료된 업무에는 현재 내용을 수정하거나 세부업무를 추가할 수 없습니다.");
       }
+      if (error.message === "staff_duty_completion_changed")
+        throw new SharedDutyError("invalid", "완료 상태가 바뀌었습니다. 최신 업무를 다시 확인해 주세요.", "revision");
+      if (error.message === "staff_duty_reopen_quick_conflict")
+        throw new SharedDutyError("invalid", "같은 분장 업무에 진행 중인 빠른 배치가 있습니다. 해당 회차를 완료한 뒤 다시 시도해 주세요.");
       if (error.message === "staff_duty_checklist_full") {
         throw new SharedDutyError("invalid", "세부업무는 한 업무에 최대 100개까지 추가할 수 있습니다.");
       }

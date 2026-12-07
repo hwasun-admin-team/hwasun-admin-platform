@@ -29,7 +29,9 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   const band = page.locator(".shared-duty-calendar-segment .shared-duty-calendar-preview").first();
   await band.hover();
   const summary = page.getByRole("tooltip");
-  for (const text of [firstTitle, lastTitle, dot.title, dotOriginal.name]) await expect(summary).toContainText(text);
+  for (const text of [firstTitle, lastTitle, dot.title]) await expect(summary).toContainText(text);
+  await expect(summary.getByRole("img", { name: "첨부파일 1개" })).toHaveCount(1);
+  await expect(summary).not.toContainText(dotOriginal.name);
   await band.click();
   const drawer = page.getByRole("dialog", { name: activeTitle, exact: true });
   const stage = drawer.locator('[data-workflow-step="' + seedStep.key + '"]');
@@ -53,13 +55,14 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   await drawer.getByRole("button", { name: "닫기", exact: true }).click();
   await page.getByRole("button", { name: "이 날짜에 업무 등록" }).focus();
   await band.focus();
-  await expect(summary).toContainText(stageOriginal.name);
-  await expect(summary).toContainText(dotOriginal.name);
+  await expect(summary.getByRole("img", { name: "첨부파일 1개" })).toHaveCount(2);
+  await expect(summary).not.toContainText(stageOriginal.name);
+  await expect(summary).not.toContainText(dotOriginal.name);
   const shown = await summary.innerText();
   expect(shown.indexOf(lastTitle)).toBeLessThan(shown.indexOf(firstTitle));
   await page.reload();
   await openCalendarRecord(page, activeTitle);
-  await stage.getByRole("button", {name: firstTitle + " 단계 펼치기"}).click();
+  await stage.getByRole("button", {name: firstTitle + " 첨부파일 1개"}).click();
   const file = stage.getByRole("button", {name: stageOriginal.name + " 다운로드", exact: true});
   const [download] = await Promise.all([page.waitForEvent("download"), file.click()]);
   expect(await readFile((await download.path())!)).toEqual(stageOriginal.buffer);
@@ -237,7 +240,7 @@ test("a colleague follows their account notification to one private stage, repli
     const stage = drawer.locator('[data-workflow-step="' + step.key + '"]');
     await stage.getByRole("button", {name:step.title + " 단계 펼치기"}).click();
     const dotRow = stage.locator(".workflow-timeline-branch").filter({hasText:dot.title});
-    await dotRow.getByText("제출 자료", {exact:false}).first().click();
+    await dotRow.locator(".workflow-dot-materials > summary").click();
     await expect(dotRow).toContainText(document.name);
   } finally {
     await colleague.close();

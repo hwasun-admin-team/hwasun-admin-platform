@@ -1,3 +1,4 @@
+import { createWorkflowDotPlansApi } from "./staff-workflow-dot-plans-api";
 import { createDutyRelationHistoryApi } from "./duty-relation-history-api";
 import { dutyAssignmentErrors, normalizeDutyAssignment, parseDutyAssignment } from "./shared-duty-assignees";
 import { parseRegistrationSource } from "./staff-workflow-whiteboard";
@@ -21,6 +22,11 @@ import {
 export type { WorkflowCaseSummary, WorkflowCommand, WorkflowDetails, WorkflowStep };
 
 const errors: Record<string, string> = {
+  staff_dot_plan_invalid: "점 업무, 회차와 입력한 내용을 다시 확인해 주세요.",
+  staff_dot_plan_response: "수행 내용을 입력해 주세요.",
+  staff_dot_plan_dates: "시작일과 종료일을 함께 선택하고 순서를 확인해 주세요.",
+  staff_dot_plan_locked: "이 업무 또는 단계의 일정과 협조를 변경할 수 없습니다.",
+  staff_dot_plan_occurrence: "반복 업무의 회차를 선택해 주세요.",
   staff_help_pending_dot: "자료 요청에 연결된 점 업무입니다. 해당 요청을 확인 완료한 뒤 변경해 주세요.",
   staff_workflow_revision_conflict: "다른 직원 또는 창에서 먼저 저장했습니다. 최신 기록을 불러온 뒤 다시 확인해 주세요.",
   staff_workflow_case_closed: "이미 증빙 정리가 끝난 업무입니다.",
@@ -130,7 +136,10 @@ function handoff(input: unknown): WorkflowHandoff {
 }
 
 function normalizeWorkflowCommand(command: WorkflowCommand): WorkflowCommand {
-  return command.op === "create" ? { ...command, task: normalizeDutyAssignment(command.task) } : command;
+  if (command.op !== "create") return command;
+  const normalized = { ...command, task: normalizeDutyAssignment(command.task) };
+  if (!normalized.dotPlans?.length) delete normalized.dotPlans;
+  return normalized;
 }
 
 export function reserveStaffWorkflowRequest(scope: SharedDutyScope, command: WorkflowCommand) {
@@ -153,6 +162,8 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     check();
     const { data, error } = response;
     if (error) {
+      if (error.message === "staff_dot_plan_unavailable")
+        throw new SharedDutyError("access", "협조 배정 또는 업무 권한이 변경되어 이 점 업무를 열 수 없습니다.");
       if (error.message === "staff_duty_stage_link_changed") throw stageLinkChangedError();
       if (error.message === "staff_duty_reference_selection_changed")
         throw new SharedDutyError("invalid", "선택한 참고 자료를 열람할 수 없습니다. 자료를 다시 선택해 주세요.", "referenceFiles");
@@ -171,6 +182,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
   return {
     map: createStaffWorkflowMapApi(scope, call),
     relationHistory: createDutyRelationHistoryApi(call),
+    dotPlans: createWorkflowDotPlansApi(client, scope, active, call),
     stageMemos: createStaffStageMemoApi(scope, call),
     help: createStaffStageHelpApi(client, scope, active),
     purchase: createStaffPurchaseExecutionApi(client, scope, active),
@@ -218,7 +230,9 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     },
     async command(command: WorkflowCommand, requestId: string) {
       const args = { p_request_id: requestId, p_command: normalizeWorkflowCommand(command) };
-      const result = command.op === "create" && command.task.linkToStage
+      const result = command.op === "create" && command.dotPlans?.length
+        ? await call("portal_staff_workflow_create_with_dot_plans_v1", args)
+        : command.op === "create" && command.task.linkToStage
         ? await call("portal_staff_duty_create_link_v1", { ...args, p_workflow: true })
         : await call("portal_staff_workflow_command_v1", args);
       const id = uuid(result.id);

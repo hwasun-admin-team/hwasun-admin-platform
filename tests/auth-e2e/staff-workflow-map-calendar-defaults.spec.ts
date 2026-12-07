@@ -1,3 +1,4 @@
+import { enterSetting, applySetting } from "./staff-duty-editor-helper";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
@@ -63,17 +64,24 @@ test("a published map plan and selected original reach an independently editable
     // Open the everyday calendar from a fresh route; it has no selected map card.
     await page.goto("/?view=common-staff-duties");
     await page.getByRole("button",{name:"이 날짜에 업무 등록",exact:true}).click();
-    const form = page.getByRole("dialog",{name:"새 업무 배정",exact:true});
+    const form = page.getByRole("dialog",{name:"새 업무",exact:true});
+    await enterSetting(form,"classification");
     await form.getByRole("combobox",{name:"대분류(선택)",exact:true}).selectOption({label:"예산·회계"});
     const middle = form.getByRole("combobox",{name:"중분류 선택하기",exact:true});
     const middleValue = await middle.getByRole("option",{name:new RegExp(names.extra)}).getAttribute("value");
     await middle.selectOption(middleValue!);
+    await applySetting(form);
     await form.getByRole("textbox",{name:"업무 명",exact:true}).fill(instanceTitle);
+    await enterSetting(form,"people");
     await form.locator("summary").filter({hasText:"담당자 변경"}).click();
     await form.getByRole("combobox",{name:"대표 담당자",exact:true}).selectOption(ids.staff);
+    await applySetting(form);
+    await enterSetting(form,"stages");
     const stage = form.getByRole("textbox",{name:"단계 1",exact:true});
     await expect(stage).toHaveValue("정산 기본 단계");
     await stage.fill("이번 달의 정산 단계");
+    await applySetting(form);
+    await enterSetting(form,"notes");
     await form.locator("summary").filter({hasText:"가져올 참고 자료"}).click();
     const file = form.getByRole("checkbox",{name:original});
     await expect(file).not.toBeChecked();
@@ -82,7 +90,8 @@ test("a published map plan and selected original reach an independently editable
     await form.getByRole("button",{name:"선택 해제",exact:true}).click();
     await expect(file).not.toBeChecked();
     await file.check();
-    await form.getByRole("button",{name:"업무 배정 및 보관함 만들기",exact:true}).click();
+    await applySetting(form);
+    await form.getByRole("button",{name:"저장",exact:true}).click();
     await expect(form).toBeHidden();
 
     const assigned = await db.query<{id:string}>("select id from portal_private.staff_duty_tasks where title=$1", [instanceTitle]);
