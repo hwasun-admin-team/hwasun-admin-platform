@@ -6,14 +6,15 @@ import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { dutyCalendarInterval, dutyChecklistShape, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { dutyDefaultColor } from "./shared-duty-calendar-colors";
 import { dutyBudgetSummary, emptyDutyMetadata } from "./shared-duty-metadata";
-import type { DutyStageSnapshot } from "./shared-duty-detail-overview";
+import { dutyStageSnapshot, type DutyStageSnapshot } from "./shared-duty-detail-overview";
+import type { WorkflowDetails, WorkflowCaseSummary } from "./staff-workflow-model";
 import { DutyAttachmentList, DutyAttachmentPicker } from "./shared-duty-attachments";
 import type { DutyAttachmentApi } from "./shared-duty-attachment-api";
 import { defaultSharedDutyCalendar, structureLimits, type DutyDetailsChanges, type SharedDuty, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
 
 type Props = {
   task: SharedDuty; index?: number; section: string; sections: readonly string[]; shareTeam?: string | null; colors: readonly string[];
-  stage?: DutyStageSnapshot; calendarCase?: string; filesApi: DutyAttachmentApi; actor:string;
+  stage?: DutyStageSnapshot; calendarCase?: string; summary?: WorkflowCaseSummary; loadCase:(id:string)=>Promise<WorkflowDetails>; filesApi: DutyAttachmentApi; actor:string;
   busy:boolean; error?: string; onRetry?:()=>Promise<boolean>; onSkipFiles?:()=>Promise<boolean>; onClose:()=>void;
   onRelations: (opener:HTMLButtonElement)=>void; onSave:(changes:Partial<DutyDetailsChanges>,files:File[])=>Promise<boolean>;
 };
@@ -25,7 +26,7 @@ export function SavedDutyEditor(p:Props) {
     const schedule = dutyDatePlan(task,index);
     const calendar: SharedDutyCalendarSettings = { ...(task.calendar ?? defaultSharedDutyCalendar),
       startOn:schedule.startOn,recurring:schedule.recurring,repeat:schedule.repeat };
-    const metadata = task.metadata ?? { ...emptyDutyMetadata, expenditure: p.stage?.state === "ready" ? p.stage.expenditure ?? null : null };
+    const metadata = task.metadata ?? { ...emptyDutyMetadata, expenditure: p.summary?.expenditure ?? (p.stage?.state === "ready" ? p.stage.expenditure ?? null : null) };
     return {revision:task.revision ?? 1, title:child?.title ?? task.title, section:child ? child.section ?? "" : task.structure?.section ?? p.section,
       workType:child ? child.workType : task.structure?.workType ?? null, visibility:task.visibility, metadata, calendar, dueOn:schedule.dueOn};
   });
@@ -71,7 +72,18 @@ export function SavedDutyEditor(p:Props) {
     if (await p.onSave(changes,files)) p.onClose();
   }
   const meta = {value:draft.metadata,onChange:(metadata:typeof draft.metadata)=>setDraft(current => ({...current,metadata}))};
-  const cases = p.stage?.state === "ready" && p.calendarCase === p.stage.id ? p.stage : undefined;
+  const liveStage = p.stage?.state === "ready" && p.stage.dutyId === task.id && p.calendarCase === p.stage.id ? p.stage : undefined;
+  const [fetched,setFetched] = useState<DutyStageSnapshot>();
+  useEffect(() => {
+    const id = p.calendarCase;
+    if (!id || liveStage || child) return;
+    let active = true;
+    void p.loadCase(id).then(({case:entry}) => {
+      if (active && entry.id === id && entry.dutyId === task.id) setFetched(dutyStageSnapshot(entry));
+    }).catch(() => { if(active) setFetched({id,state:"error"}); });
+    return () => {active=false;};
+  },[p.calendarCase,p.loadCase,task.id,liveStage,!!child]);
+  const cases = liveStage ?? (fetched?.state === "ready" && p.calendarCase === fetched.id && task.id === fetched.dutyId ? fetched : undefined);
   const link = <button type="button" onClick={openRelations}>상세정보 연동</button>;
   const sectionOptions = [...new Set([...p.sections,initial.section].filter(Boolean))];
   const titles = [draft.section,draft.metadata.leadTeam,child ? "" : dutyColorLabel(draft.calendar)].filter(Boolean);
@@ -84,7 +96,7 @@ export function SavedDutyEditor(p:Props) {
         <label>공유 범위<select value={draft.visibility} disabled={!!done} onChange={e => setDraft({...draft,visibility:e.target.value === "team" ? "team" : "private"})}>
           <option value="private">비공개</option><option value="team" disabled={!p.shareTeam && initial.visibility !== "team"}>{p.shareTeam || "기존 공유 팀"}에 공유</option></select></label>}{link}</>},
     {key:selectedShape === "dot" ? "parent":"stages",summary:cases ? `단계 ${cases.stepCount}개 · 점 업무 ${cases.dotCount}개` :
-      p.calendarCase ? "진행 절차 연결됨" : "연결 관계 확인",fields:link},
+      child ? "상위 업무" : p.calendarCase ? "진행 절차 연결됨" : "미설정",fields:link},
     ...(!child ? [{key:"budget" as const,summary:dutyBudgetSummary(draft.metadata),fields:done || task.purchaseLinked ? <p>{dutyBudgetSummary(draft.metadata)}</p> : <DutyBudgetFields {...meta} />}] : []),
     {key:"classification",summary:titles.join(" · ") || "미지정",fields:<>
       <label>{child ? "하위업무 대분류" : "대분류"}<select value={draft.section} onChange={e=>setDraft({...draft,section:e.target.value})}>

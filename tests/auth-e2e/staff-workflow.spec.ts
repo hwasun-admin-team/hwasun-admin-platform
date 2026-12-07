@@ -416,7 +416,11 @@ test("mobile field fits its Korean category and the keyboard file picker announc
   expect(textFits).toBe(true);
   await modes.scrollIntoViewIfNeeded();
   await screenshot(page, "staff-workflow-mobile-start.png");
-  await page.getByRole("button", { name: "취소", exact: true }).click();
+  const registration = page.getByRole("dialog", { name: "새 업무", exact: true });
+  await registration.getByRole("button", { name: "취소", exact: true }).click();
+  await registration.getByRole("button", { name: "닫기", exact: true }).click();
+  await registration.getByRole("button", { name: "변경 버리기", exact: true }).click();
+  await expect(registration).toHaveCount(0);
 
   const screen = await openActive(page);
   const step = screen.locator('[data-workflow-step="prior-custom"]');

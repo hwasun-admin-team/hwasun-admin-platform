@@ -741,9 +741,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       } else if (command.op === "attach" && createdWorkflow) {
         setInlineWorkflow(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
         setCalendarDrawer(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
-      } else if (command.op === "editDetails" && command.dueOn !== undefined) {
-        setFeedback(`‘${request.title}’ 업무의 마감일을 ${command.dueOn ?? "미정"}으로 변경했습니다.`);
-      } else if (command.op === "edit" || command.op === "renameSubtask" || command.op === "editDetails") setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
+      } else if (command.op === "editDetails") {
+        if (command.calendar) rememberSavedCalendarColor(command.calendar, snapshot?.tasks.find(task => task.id === command.id)?.calendar);
+        if (command.dueOn === undefined) setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
+        else setFeedback(`‘${request.title}’ 업무의 마감일을 ${command.dueOn ?? "미정"}으로 변경했습니다.`);
+      } else if (command.op === "edit" || command.op === "renameSubtask") setFeedback(`‘${request.title}’ 업무를 수정했습니다.`);
       else if (command.op === "setCalendar") {
         rememberSavedCalendarColor(command.calendar, snapshot?.tasks.find(task => task.id === command.id)?.calendar);
         setFeedback(`‘${request.title}’의 캘린더 표시를 저장했습니다.`);
@@ -1689,7 +1691,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       workflowStatus={workflowError || (workflowLoading ? "연결된 업무 절차를 확인하는 중입니다." : undefined)}
       onClose={backCalendarTask} returnFocus={calendarDrawer?.returnFocus}
       renderEditor={(close,relations,stage) => <SavedDutyEditor task={drawerTask} index={drawerChild} section={drawerSection ?? dutySection(drawerTask)}
-        sections={editableSections} shareTeam={shareTeamFor(drawerTask)} colors={recentColors} stage={stage} calendarCase={drawerCaseId}
+        sections={editableSections} shareTeam={shareTeamFor(drawerTask)} colors={recentColors} stage={stage} calendarCase={drawerCaseId} summary={drawerSummary} loadCase={workflowApi.get}
         filesApi={dutyAttachmentApi} actor={userId} busy={blocked} error={writeError} onClose={close} onRelations={relations}
         onRetry={attempt && !saving ? () => send(attempt,attempt):undefined}
         onSkipFiles={attempt?.originals?.length && !saving ? finishWithoutPendingOriginals : undefined}

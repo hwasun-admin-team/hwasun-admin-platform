@@ -340,7 +340,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
             data-drawer-action="delete" disabled={blocked || workflowBusy} onClick={() => start("delete")} />}
         </div>}
       </div>}
-      {action && action !== "edit" && <form ref={form} className="shared-duty-drawer-form" onSubmit={event => void save(event)}>
+      {action && <form ref={form} className="shared-duty-drawer-form" onSubmit={event => void save(event)}>
         {action === "schedule" ? <fieldset className="shared-duty-drawer-fields" disabled={locked}>
           <legend>{child ? "하위업무 일정" : "업무 일정"}</legend>
           {child && !child.schedule && <p className="shared-duty-drawer-field-wide shared-duty-drawer-inherited">현재 상위 업무 일정을 사용합니다.</p>}

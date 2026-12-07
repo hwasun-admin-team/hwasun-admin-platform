@@ -124,7 +124,7 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await enterSetting(form,"stages");
     await form.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
     const firstStage = form.locator("[data-workflow-stage-plan]").first();
-    await firstStage.locator("summary").click();
+    await firstStage.locator(":scope > summary").click();
     await firstStage.getByRole("button", { name: "1단계 하위 작업 추가", exact: true }).click();
     await firstStage.getByRole("textbox", { name: "1단계 1번 하위 작업명", exact: true }).fill(dotTitle);
     await applySetting(form);
@@ -224,7 +224,7 @@ test("calendar chooses the map procedure by the board identity and edits only th
     await form.getByRole("button",{name:"1단계 아래로 이동"}).click();
     await expect(form.getByLabel("단계 2",{exact:true})).toHaveValue("이번 달 원본 확인");
     const stage = form.locator("[data-workflow-stage-plan=prepare]");
-    await stage.locator("summary").click();
+    await stage.locator(":scope > summary").click();
     await stage.getByLabel("2단계 1번 점업무명").fill("이번 회차 첨부");
     await stage.getByRole("button",{name:"2단계 점업무 추가"}).click();
     await stage.getByLabel("2단계 2번 점업무명").fill("서명 확인");
@@ -242,7 +242,7 @@ test("calendar chooses the map procedure by the board identity and edits only th
     await applySetting(form);
     await enterSetting(form,"stages");
     await expect(form.getByLabel("단계 1",{exact:true})).toHaveValue("계약 원본 대조");
-    await stage.locator("summary").click();
+    await stage.locator(":scope > summary").click();
     await expect(stage.getByLabel("1단계 1번 점업무명")).toHaveValue("첨부 확인");
     await expect(stage.getByLabel("1단계 2번 점업무명")).toHaveCount(0);
   } finally { await db.close(); }

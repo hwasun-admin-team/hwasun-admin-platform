@@ -657,9 +657,10 @@ test("calendar full view keeps day, week and keyboard focus through detail cance
   await editor.getByRole("button", { name: "저장", exact: true }).click();
   const updated = page.getByRole("dialog", { name: renamed, exact: true });
   await updated.getByRole("button", { name: "닫기", exact: true }).click();
-  await expect(detailButton(renamed)).toBeVisible();
+  await expect(detailButton(renamed)).toBeFocused();
   expect(fixture.commands).toMatchObject([{ op: "editDetails", id: taskId, title: renamed }]);
-  await page.keyboard.press("Escape");
+  await leave.focus();
+  await leave.press("Escape");
   await expect(enter).toBeFocused();
   await expect(quickRail).toBeVisible();
   await expect(sideRail).toBeVisible();
