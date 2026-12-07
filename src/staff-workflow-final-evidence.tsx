@@ -1,3 +1,4 @@
+import { stageMaterialSources } from "./workflow-stage-materials";
 import { useMemo, useState } from "react";
 import { WorkflowEvidenceBundleDownload } from "./staff-workflow-evidence-bundle-download";
 import { staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
@@ -55,15 +56,9 @@ export function collectFinalEvidence(details: WorkflowDetails, files: readonly S
     const rows = new Map<string, EvidenceRow>();
     const dots = step.subtasks ?? [];
     const ownStage = own.filter(file => file.stepKey === step.key);
-    for (const file of ownStage) {
-      const dot = dots.find(item => item.key === file.dotKey);
-      addFile(rows, file, dot ? dot.title : "단계 자료", dot?.evidenceHint);
-    }
     const stageLinks = links.filter(link => link.caseId === entry.id && link.stepKey === step.key);
-    for (const link of stageLinks) {
-      for (const file of link.files) {
-        if (file.caseId === link.sourceCaseId && file.kind === "material") addFile(rows, file, link.title);
-      }
+    for (const { file, source } of stageMaterialSources(entry.id, step, ownStage, stageLinks)) {
+      addFile(rows, file, source.title, source.hint);
     }
     const gaps: EvidenceGap[] = [];
     if (files !== null && step.status !== "skipped" && step.status !== "not_applicable") {

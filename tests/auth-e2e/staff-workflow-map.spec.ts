@@ -1,3 +1,4 @@
+import { openDotMaterials } from "./staff-workflow-fixture";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { db } from "../staff-workflow-db-fixture";
@@ -40,7 +41,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     await expect(drawer).toBeVisible();
     await expect(drawer.locator(".workflow-stage-toggle[aria-expanded=true]")).toHaveCount(1);
     await expect(drawer.locator(`[data-workflow-step="${step}"] .workflow-stage-toggle`)).toHaveAttribute("aria-expanded", "true");
-    await drawer.locator('[data-workflow-subtask="served"] .workflow-dot-materials > summary').click();
+    await openDotMaterials(drawer.locator('[data-workflow-subtask="served"]'));
     await expect(drawer).toContainText(names.file);
     await drawer.getByRole("button", { name: "지도에서 보기" }).click();
     await expect(daily).toHaveAttribute("aria-pressed", "true");

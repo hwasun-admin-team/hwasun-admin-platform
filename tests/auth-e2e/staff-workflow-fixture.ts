@@ -232,3 +232,19 @@ export async function expandCalendarStage(drawer: Locator, key: string) {
   await stage.getByRole("button", { name: /단계 펼치기$/ }).click();
   return stage;
 }
+
+export async function openDotMaterials(dot: Locator) {
+  const panel = dot.locator(".workflow-dot-materials");
+  const summary = panel.locator(":scope > summary");
+  await expect(summary).toBeAttached();
+  await expect(summary).not.toContainText("자료 확인 중");
+  if (!(await panel.evaluate(node => (node as HTMLDetailsElement).open))) {
+    if (await summary.isVisible()) await summary.click();
+    else {
+      await dot.getByRole("button", {name:/^점 업무 더보기 · /}).click();
+      await dot.getByRole("menuitem", {name:/^점 업무 자료 열기 · /}).click();
+    }
+  }
+  await expect(panel).toHaveJSProperty("open",true);
+  return panel;
+}

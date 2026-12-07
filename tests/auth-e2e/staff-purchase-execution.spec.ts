@@ -10,7 +10,7 @@ import { purchasePlanForDraft } from "../../src/staff-workflow-purchase-preset";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
 import { mockInventoryReview, openInventoryWorkbench, reviewItems, reviewNames, reviewStock } from "./inventory-review-fixture";
-import { activeId, expandCalendarStage, openCalendarRecord, scenario, seedCase } from "./staff-workflow-fixture";
+import { activeId, expandCalendarStage, openCalendarRecord, openDotMaterials, scenario, seedCase } from "./staff-workflow-fixture";
 import { purchaseScenario } from "./staff-purchase-execution-fixture";
 
 async function createPurchaseGoal(page: Page, title: string) {
@@ -224,7 +224,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     async function attach(stageKey: string, dotKey: string, file: typeof receipt) {
       await expandCalendarStage(drawer, stageKey);
       const dot = drawer.locator('[data-workflow-subtask="' + dotKey + '"]');
-      await dot.locator(".workflow-dot-materials > summary").click();
+      await openDotMaterials(dot);
       await dot.locator('input[type=file]').setInputFiles(file);
       await dot.getByRole("button", { name: "점 업무 자료 저장" }).click();
       await expect(dot.getByRole("button", { name: file.name + " 다운로드" })).toBeVisible();

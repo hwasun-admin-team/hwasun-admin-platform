@@ -175,6 +175,32 @@
 .workflow-calendar-case .workflow-timeline-card { gap: 7px; }
 .workflow-calendar-case .workflow-timeline > li[data-drawer-linked-step] > .workflow-timeline-card { border-color: #679582; }
 .workflow-calendar-uploader { display: grid; gap: 6px; }
+.shared-duty-task-drawer .workflow-calendar-uploader {
+  min-inline-size: 0;
+  padding-block: .6rem;
+  border-block: 1px solid var(--drawer-line);
+}
+.workflow-stage-shelf-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.workflow-stage-shelf-heading h5 {
+  margin: 0;
+  color: var(--drawer-ink);
+  font-size: .94rem;
+}
+.workflow-calendar-uploader .workflow-stage-material-filter {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: .5rem;
+  color: var(--drawer-muted);
+  font-size: .85rem;
+}
+.workflow-stage-material-filter select { min-inline-size: 0; inline-size: 100%; }
+.workflow-calendar-uploader .workflow-stage-files { min-inline-size: 0; overflow-wrap: anywhere; }
 .workflow-calendar-suggestions {
   display: grid;
   gap: 5px;
