@@ -1,8 +1,9 @@
 import { useRef } from "react";
 import {
-  workflowStepEstimateLimit, workflowStageSubtaskLimit, workflowStepTitleLimit,
+  workflowDotRecurrenceLabels, workflowStepEstimateLimit, workflowStageSubtaskLimit, workflowStepTitleLimit,
   type WorkflowStepDefinition, type WorkflowStepPlan,
 } from "./staff-workflow-model";
+import { WorkflowDotSettingsFields } from "./workflow-dot-settings-fields";
 import "./staff-workflow-stage-plan-fields.css";
 
 export function WorkflowStagePlanFields({ step, index, dots = false, onChange }: {
@@ -50,6 +51,8 @@ export function WorkflowStagePlanFields({ step, index, dots = false, onChange }:
               onChange={event => changeChildren(children.map(item => item.key === child.key ? { ...item, important: event.currentTarget.checked } : item))} />중요</label>
             <button type="button" aria-label={`${row} ${childLabel} 제거`}
               onClick={() => changeChildren(children.filter(item => item.key !== child.key))}>제거</button>
+            <WorkflowDotSettingsFields value={child} label={row + " " + childLabel}
+              onChange={change => changeChildren(children.map(item => item.key === child.key ? { ...item, ...change } : item))} />
             <label className="sw-stage-plan-child-evidence">준비할 자료
               <input type="text" maxLength={workflowStepTitleLimit} aria-label={row + " 준비할 자료"} value={child.evidenceHint ?? ""}
                 onChange={event => changeChildren(children.map(item => item.key === child.key
@@ -65,7 +68,10 @@ export function WorkflowStagePlanFields({ step, index, dots = false, onChange }:
           changeChildren([...children, { key, title: "", important: false, done: false }]);
         }}>{childLabel} 추가</button>
     </div> : children.length > 0 ? <ul className="sw-stage-plan-preview" aria-label={`${stage} ${childLabel}`}>
-      {children.map(child => <li key={child.key}>{child.title}{child.important && <small>중요</small>}
+      {children.map(child => <li key={child.key}>
+        {child.color && <i className="sw-stage-plan-color" style={{ backgroundColor: child.color }} aria-hidden="true" />}
+        {child.title}{child.important && <small>중요</small>}
+        {child.recurrence === "repeat" && <small>{workflowDotRecurrenceLabels.repeat}</small>}
         {child.evidenceHint && <span>준비할 자료 · {child.evidenceHint}</span>}</li>)}
     </ul> : null}
   </details>;

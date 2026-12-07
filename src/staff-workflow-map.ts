@@ -1,6 +1,6 @@
 import { dutyAssigneeLabel, type DutyAssignment } from "./shared-duty-assignees";
 import type { SharedDuty, SharedDutyRepeat } from "./shared-staff-duty-api";
-import type { WorkflowStepStatus } from "./staff-workflow-model";
+import type { WorkflowDotSettings, WorkflowStepStatus } from "./staff-workflow-model";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import { dutyCalendarInterval, dutyCalendarOccurrences, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
@@ -10,7 +10,7 @@ export const workflowArchiveClassLabels = { evidence: "증빙으로 보관", gen
 export type WorkflowArchiveClass = keyof typeof workflowArchiveClassLabels;
 export type WorkflowMapStage = {
   key: string; title: string; status: WorkflowStepStatus; position: number; materialCount: number;
-  dots: { key: string; title: string; done: boolean; important: boolean; materialCount: number }[];
+  dots: (WorkflowDotSettings & { key: string; title: string; done: boolean; important: boolean; materialCount: number })[];
 };
 export type WorkflowMapCase = DutyAssignment & {
   id: string; title: string; section: string; assigneeId: string; assigneeName: string;
@@ -41,7 +41,7 @@ export type WorkflowMapEvidenceOrigin = {
 };
 export type WorkflowMapEvidenceItem = { file: StaffWorkflowFile; originalCaseTitle: string; direct: boolean; origins: WorkflowMapEvidenceOrigin[] };
 export type WorkflowMapEvidencePage = { total: number; hasMore: boolean; items: WorkflowMapEvidenceItem[] };
-export type WorkflowMapNode = {
+export type WorkflowMapNode = WorkflowDotSettings & {
   id: string; title: string; kind: "expense" | "band" | "stage" | "dot" | "occurrence";
   caseId?: string; dutyId: string; stepKey?: string; dotKey?: string; childIndex?: number | null; date?: string;
   section?: string; assigneeName?: string; startOn?: string | null; dueOn?: string | null;
@@ -122,6 +122,7 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
       for (const dot of stage.dots) {
         const child = parent + "/dot:" + dot.key;
         add({ ...base, id: child, kind: "dot", title: dot.title, stepKey: stage.key, dotKey: dot.key,
+          ...(dot.color && { color: dot.color }), ...(dot.recurrence && { recurrence: dot.recurrence }),
           done: dot.done, important: dot.important, materialCount: dot.materialCount });
         edge("dot", parent, child);
       }

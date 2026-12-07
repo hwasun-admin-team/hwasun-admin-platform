@@ -57,7 +57,7 @@ export function StaffWorkflowComposer({
 
   function chooseMode(mode: ManualMode) {
     resetSource();
-    const category = value?.category ?? workflowCategoryForTitle(title);
+    const category = value?.category ?? (mode === "new" ? "general" : workflowCategoryForTitle(title));
     onChange({
       mode, category, year: value?.year || Number(today.slice(0, 4)),
       basisVersion: workflowProcedures[category].version, sourceCaseId: null,

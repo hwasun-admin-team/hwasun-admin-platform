@@ -9,7 +9,7 @@ import { purchasePlanForDraft } from "../../src/staff-workflow-purchase-preset";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
 import { mockInventoryReview, openInventoryWorkbench, reviewItems, reviewNames, reviewStock } from "./inventory-review-fixture";
-import { activeId, openCalendarRecord, scenario, seedCase } from "./staff-workflow-fixture";
+import { activeId, expandCalendarStage, openCalendarRecord, scenario, seedCase } from "./staff-workflow-fixture";
 import { purchaseScenario } from "./staff-purchase-execution-fixture";
 
 async function createPurchaseGoal(page: Page, title: string) {
@@ -68,6 +68,7 @@ test("purchase execution: a worker adds selected purchase stages to an open goal
   await page.reload();
   const restored = await openCalendarRecord(page, prior.title);
   await expect(restored.locator("[data-workflow-step]")).toHaveCount(2);
+  await expandCalendarStage(restored, existing.key);
   await expect(restored.locator('[data-workflow-subtask="confirmed-needs"]')).toContainText("필요 물품 조사");
 });
 
@@ -217,14 +218,15 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     drawer = await openCalendarRecord(page, title);
     ledger = book(drawer);
     await expect(ledger.getByText(/^입고 전 · 0\/1품목/)).toBeVisible();
-    async function attach(dotKey: string, file: typeof receipt) {
+    async function attach(stageKey: string, dotKey: string, file: typeof receipt) {
+      await expandCalendarStage(drawer, stageKey);
       const dot = drawer.locator('[data-workflow-subtask="' + dotKey + '"]');
       await dot.locator("summary").filter({ hasText: "제출 자료" }).click();
       await dot.locator('input[type=file]').setInputFiles(file);
       await dot.getByRole("button", { name: "점 업무 자료 저장" }).click();
       await expect(dot.getByRole("button", { name: file.name + " 다운로드" })).toBeVisible();
     }
-    await attach("purchase-paperwork-receipt", receipt);
+    await attach("purchase-paperwork", "purchase-paperwork-receipt", receipt);
     const fileId = (name: string) => files.find(file => file.name === name)!.id;
     await ledger.getByRole("combobox", { name: "사전등록 근거 · 영수증 또는 거래명세서" }).selectOption(fileId(receipt.name));
     await ledger.getByRole("button", { name: "물품관리 사전등록 확인", exact: true }).click();
@@ -236,7 +238,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     await page.reload();
     drawer = await openCalendarRecord(page, title); ledger = book(drawer);
     await expect(ledger.getByText(/^전체 입고 · 1\/1품목/)).toBeVisible();
-    await attach("purchase-inspection-photo", photo);
+    await attach("run", "purchase-inspection-photo", photo);
     await ledger.getByRole("combobox", { name: "실물 검수 사진", exact: true }).selectOption(fileId(photo.name));
     await ledger.getByRole("button", { name: "실물 검수 기록", exact: true }).click();
     await ledger.getByRole("textbox", { name: "QR을 부착한 보관 위치" }).fill("교육자료실 2번 선반");
@@ -284,7 +286,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     await page.reload(); drawer = await openCalendarRecord(page, title); ledger = book(drawer);
     await expect(ledger).toContainText("합성 거래명세서의 수량을 다시 확인하세요.");
     await expect(ledger.getByRole("button", { name: "지출 증빙 확인 완료", exact: true })).toHaveCount(0);
-    await attach("purchase-paperwork-statement", correction);
+    await attach("purchase-paperwork", "purchase-paperwork-statement", correction);
     await sendBundle([receipt.name, photo.name, correction.name], "합성 수량 보완");
     review = await openFinance("행정 검토 중");
     await expect(review.getByRole("button", { name: correction.name, exact: true })).toBeVisible();

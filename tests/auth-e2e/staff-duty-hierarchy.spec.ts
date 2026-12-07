@@ -7,7 +7,7 @@ import type { SharedDuty } from "../../src/shared-staff-duty-api";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { dutyFixture } from "../staff-duty-fixture";
 import { asActor, db, openWorkflowMapDatabase } from "../staff-workflow-db-fixture";
-import { openCalendarRecord, scenario } from "./staff-workflow-fixture";
+import { expandCalendarStage, openCalendarRecord, scenario } from "./staff-workflow-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
 const finance = "합성 회계 분류", education = "합성 교육 분류";
@@ -137,17 +137,20 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await expect(people).toContainText(primaryName);
     await expect(people).toContainText(partnerName);
     await expect(drawer.getByRole("heading", { name: "진행 타임라인", exact: true })).toBeVisible();
+    await expandCalendarStage(drawer, "prepare");
     await expect(drawer.getByRole("button", { name: "점 업무 수정 · " + dotTitle, exact: true })).toHaveCount(0);
     const mark = "점 업무 완료 · " + dotTitle, undo = "점 업무 완료 취소 · " + dotTitle;
     await drawer.getByRole("button", { name: mark, exact: true }).click();
     await expect(drawer.getByRole("button", { name: undo, exact: true })).toBeEnabled();
     await page.reload();
     let ownerDrawer = await openCalendarRecord(page, childTitle);
+    await expandCalendarStage(ownerDrawer, "prepare");
     await expect(ownerDrawer.getByRole("button", { name: undo, exact: true })).toBeEnabled();
     await drawer.getByRole("button", { name: undo, exact: true }).click();
     await expect(drawer.getByRole("button", { name: mark, exact: true })).toBeEnabled();
     await page.reload();
     ownerDrawer = await openCalendarRecord(page, childTitle);
+    await expandCalendarStage(ownerDrawer, "prepare");
     await expect(ownerDrawer.getByRole("button", { name: mark, exact: true })).toBeEnabled();
     await drawer.getByRole("button", { name: "닫기", exact: true }).click();
 

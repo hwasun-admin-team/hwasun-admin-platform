@@ -64,13 +64,13 @@
   min-width: 0;
   font-size: .88rem;
 }
-.workflow-timeline-branch-label::before {
-  content: "";
+.workflow-dot-color {
   flex: none;
-  width: 6px;
-  height: 6px;
+  inline-size: .55rem;
+  block-size: .55rem;
   border-radius: 50%;
-  background: #4b7f67;
+  background: #745091;
+  box-shadow: inset 0 0 0 1px #0003;
 }
 .workflow-timeline-branch-text { min-width: 0; overflow-wrap: anywhere; }
 .workflow-timeline-branch-text small, .workflow-timeline-reuse small { display: block; color: #466459; }
@@ -82,8 +82,8 @@
   line-height: 1;
 }
 .workflow-timeline-branch-done { background: #d9ebe0; color: #245743; }
-.workflow-timeline-branch-actions { gap: 4px; }
-.staff-workflow-workspace .workflow-timeline-branch-actions > button { padding-inline: 8px; }
+.workflow-timeline-branch-actions.workflow-controls { flex: 0 1 auto; gap: 1px; }
+.workflow-timeline-branch-actions:has(.workflow-dot-move-fields) { flex-basis: 100%; }
 .workflow-timeline-branch-add { justify-self: start; }
 .staff-workflow-workspace button.workflow-timeline-remove {
   border-color: #ac6255;
@@ -170,7 +170,6 @@
 :where([data-workflow-detail-size~="compact"]) {
   .workflow-timeline-branches { margin-inline-start: 8px; padding-inline-start: 8px; }
   .workflow-timeline-branch::before { inset-inline-start: -9px; width: 8px; }
-  .workflow-timeline-branch-actions { flex: 1 1 100%; }
   .workflow-timeline-editor fieldset { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -185,3 +184,69 @@
 .workflow-dot-references ul { list-style: none; padding: 0; margin: 4px 0 0; }
 .workflow-dot-references li { display: grid; justify-items: start; gap: 4px; padding: 5px 0; overflow-wrap: anywhere; }
 .workflow-dot-references small { color: #47635d; }
+
+.workflow-stage-content:not([hidden]) { display: grid; gap: 6px; min-width: 0; }
+.workflow-timeline-card[data-collapsed] { gap: 0; }
+.workflow-step-heading[data-stage-summary] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  justify-content: stretch;
+  align-items: center;
+  gap: 2px 5px;
+}
+.workflow-step-heading[data-stage-summary] h4 { grid-column: 2; }
+.workflow-step-heading[data-stage-summary] .workflow-step-badges {
+  grid-column: 2;
+  grid-row: 2;
+  gap: 3px;
+}
+.workflow-stage-summary-extras {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: end;
+  color: #516c64;
+  font-size: .76rem;
+}
+.staff-workflow-workspace .workflow-stage-add-dot {
+  min-height: 32px;
+  padding: 2px 6px;
+  font-size: .8rem;
+  white-space: nowrap;
+}
+.workflow-step-heading .workflow-stage-toggle { grid-row: 1 / 3; align-self: stretch; }
+.workflow-stage-actions.workflow-controls { gap: 2px 4px; }
+.workflow-stage-actions .workflow-stage-help { margin: 0; }
+.workflow-dot-recurrence { font-size: .73rem; }
+.workflow-removal-dialog {
+  box-sizing: border-box;
+  width: min(24rem, calc(100vw - 2rem));
+  margin: auto;
+  padding: 12px;
+  border: 1px solid #a3beb3;
+  border-radius: 10px;
+  background: #fff;
+  color: #173c34;
+  box-shadow: 0 15px 50px #1b3d3433;
+}
+.workflow-removal-dialog::backdrop { background: #10362e66; }
+.workflow-removal-dialog .workflow-timeline-editor { border: 0; }
+.workflow-stage-marker svg { display: none; width: 15px; height: 15px; }
+button.workflow-stage-marker:enabled:is(:hover, :focus-visible) > svg { display: block; }
+button.workflow-stage-marker:enabled:is(:hover, :focus-visible) > .workflow-marker-number { display: none; }
+@media (pointer: coarse) {
+  .staff-workflow-workspace .workflow-stage-add-dot { min-height: 44px; }
+}
+
+@container staff-workflow (min-width: 24rem) {
+  .workflow-step-heading[data-stage-summary] {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+  .workflow-step-heading[data-stage-summary] .workflow-stage-toggle,
+  .workflow-step-heading[data-stage-summary] .workflow-step-badges,
+  .workflow-stage-summary-extras { grid-row: 1; }
+  .workflow-step-heading[data-stage-summary] .workflow-step-badges { grid-column: 3; }
+  .workflow-stage-summary-extras { grid-column: 4; }
+}

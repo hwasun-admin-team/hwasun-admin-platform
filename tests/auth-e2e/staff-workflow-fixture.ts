@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { expect, type Page, type Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import type { SharedDuty, SharedDutyCommand } from "../../src/shared-staff-duty-api";
 import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
 import type { WorkflowCommand, WorkflowDetails, WorkflowStep } from "../../src/staff-workflow-model";
@@ -216,4 +216,10 @@ export async function openCalendarRecord(page: Page, title: string) {
   const drawer = page.getByRole("dialog", { name: title, exact: true });
   await expect(drawer).toBeVisible();
   return drawer;
+}
+
+export async function expandCalendarStage(drawer: Locator, key: string) {
+  const stage = drawer.locator(`[data-workflow-step="${key}"]`);
+  await stage.getByRole("button", { name: /단계 펼치기$/ }).click();
+  return stage;
 }

@@ -1,3 +1,4 @@
+import { WorkflowActionButton } from "./workflow-action-button";
 import { useRef, useState, type DragEvent } from "react";
 import { workflowStageSubtaskLimit, type WorkflowStep } from "./staff-workflow-model";
 
@@ -40,8 +41,15 @@ export function WorkflowDotMove({ controls, dotKey, title, disabled }: {
     return { step: target.key, before, position: (target.key === source.key && before === dotKey) ? initialPosition : position };
   }
   return <>
-    <button type="button" draggable={!disabled} disabled={disabled} className="workflow-dot-move-handle"
-      aria-label={"점 업무 이동 · " + title} aria-expanded={open} title="끌어서 이동하거나 눌러 위치 선택"
+    <WorkflowActionButton icon="move" draggable={!disabled} disabled={disabled} className="workflow-dot-move-handle"
+      label={"점 업무 이동 · " + title} aria-expanded={open} tooltip="끌어서 이동 · 눌러서 위치 선택"
+      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+      onKeyDown={event => {
+        if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        const to = initialPosition + (event.key === "ArrowUp" ? -1 : 1);
+        if (!event.repeat && to >= 1 && to <= (source.subtasks?.length ?? 0)) controls.move(dotKey, source.key, to);
+      }}
       onDragStart={event => {
         if (touch.current) { event.preventDefault(); return; }
         setOpen(false); controls.start(dotKey, event);
@@ -74,7 +82,7 @@ export function WorkflowDotMove({ controls, dotKey, title, disabled }: {
       onLostPointerCapture={() => { if (touch.current?.moving) controls.end(); touch.current = null; }}
       onClick={() => {
         if (skipClick.current) { skipClick.current = false; return; }
-        setStage(source.key); setPosition(initialPosition); setOpen(!open); }}>이동</button>
+        setStage(source.key); setPosition(initialPosition); setOpen(!open); }} />
     {open && <fieldset className="workflow-dot-move-fields" disabled={disabled}>
       <label>이동할 단계<select aria-label="이동할 단계" value={stage} onChange={event => {
         const selected = available.find(step => step.key === event.target.value);

@@ -1,10 +1,10 @@
 import { createWorkMapPresetApi } from "./staff-workflow-presets-api";
 import { parseDutyAssignment } from "./shared-duty-assignees";
 import { createWorkflowWhiteboardApi, parseBoardHeader, parseRelatedBand, parseWhiteboardState } from "./staff-workflow-whiteboard-api";
-import type { SharedDutyScope } from "./shared-staff-duty-api";
+import { validSharedDutyColor, type SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { array, bool, date, integer, malformed, member, record, string, timestamp, uuid } from "./staff-workflow-response";
-import { workflowStatusLabels } from "./staff-workflow-model";
+import { workflowDotRecurrenceLabels, workflowStatusLabels } from "./staff-workflow-model";
 import { parseStaffWorkflowFile, workflowMaterialPageSize } from "./staff-workflow-files-api";
 import {
   workflowArchiveClassLabels, type WorkflowArchiveClass, type WorkflowMapCase, type WorkflowMapLink,
@@ -25,7 +25,9 @@ function mapStage(input: unknown): WorkflowMapStage {
     position: integer(s.position, 1, 30), materialCount: count(s.materialCount),
     dots: array(s.dots).map(input => {
       const dot = record(input);
-      return { key: string(dot.key), title: string(dot.title), done: bool(dot.done), important: bool(dot.important), materialCount: count(dot.materialCount) };
+      if (dot.color != null && !validSharedDutyColor(dot.color)) return malformed();
+      return { ...(dot.color && { color: dot.color }), ...(dot.recurrence != null && { recurrence: member(dot.recurrence, workflowDotRecurrenceLabels) }),
+        key: string(dot.key), title: string(dot.title), done: bool(dot.done), important: bool(dot.important), materialCount: count(dot.materialCount) };
     }),
   };
 }

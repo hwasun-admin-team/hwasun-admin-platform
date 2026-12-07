@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
-import { activeId, activeTitle, openCalendarRecord, scenario, seedCase, seedStep } from "./staff-workflow-fixture";
+import { activeId, activeTitle, expandCalendarStage, openCalendarRecord, scenario, seedCase, seedStep } from "./staff-workflow-fixture";
 
 test("moves a stage by number on a narrow screen and with a keyboard, preserving its edited title and requirement", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -10,6 +10,7 @@ test("moves a stage by number on a narrow screen and with a keyboard, preserving
   const {cases} = await scenario(page, "staff", [work]);
   const drawer = await openCalendarRecord(page, activeTitle);
   const stage = drawer.locator('[data-workflow-step="receive"]');
+  await expect(stage.getByRole("button", {name: "물품 수령 단계 펼치기"})).toHaveAttribute("aria-expanded", "false");
   const title = "물품 검수";
   const heading = stage.getByRole("heading", {name: "물품 수령"});
   await heading.dblclick();
@@ -49,6 +50,7 @@ test("holds a numbered stage through scrolling and drops it on another stage car
   work.steps = [{...seedStep, status: "done", subtasks: checks}, {...seedStep, key: "receive", title: "물품 수령"}];
   const {cases} = await scenario(page, "staff", [work]);
   const drawer = await openCalendarRecord(page, activeTitle);
+  await expandCalendarStage(drawer,seedStep.key);
   const handle = drawer.getByRole("button", {name: "1단계 순서 변경 · " + seedStep.title});
   const target = drawer.getByRole("heading", {name: "물품 수령", exact: true});
   const list = drawer.locator("ol.workflow-timeline");
@@ -75,4 +77,32 @@ test("holds a numbered stage through scrolling and drops it on another stage car
   await page.mouse.up();
   await expect(list).toHaveAttribute("data-drop", "received");
   await expect.poll(() => cases.get(activeId)!.steps.map(item => item.key)).toEqual(["receive", seedStep.key]);
+});
+
+test("adds a DOT from a collapsed stage and confirms deletion in a modal", async ({ page }) => {
+  const work = seedCase(false);
+  work.dueOn = seoulToday();
+  const { cases } = await scenario(page, "staff", [work]);
+  const drawer = await openCalendarRecord(page, activeTitle);
+  const stage = drawer.locator('[data-workflow-step="' + seedStep.key + '"]');
+  await expect(stage.getByRole("button", {name: "단계 메모"})).toBeHidden();
+  await stage.getByRole("button", {name: /점 업무 추가$/}).click();
+  await stage.getByRole("textbox", {name: "점 업무명"}).fill("서식 확인");
+  await stage.getByRole("combobox", {name: "점 업무 구분"}).selectOption("repeat");
+  await stage.getByLabel("점 업무 표시 색상").fill("#a33165");
+  await stage.getByRole("button", {name: "점 업무 저장"}).click();
+  const dot = stage.locator("[data-workflow-subtask]");
+  await expect(dot.getByText("서식 확인", {exact:true})).toBeVisible();
+  expect(cases.get(activeId)!.steps[0].subtasks![0]).toMatchObject({color:"#a33165",recurrence:"repeat"});
+  const remove = dot.getByRole("button", {name:"점 업무 삭제 · 서식 확인"});
+  await remove.click();
+  const confirm = page.getByRole("dialog", {name:"점 업무 삭제 확인",exact:true});
+  await expect(confirm.getByRole("button",{name:"취소"})).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  await remove.click();
+  await confirm.getByRole("button",{name:"삭제 확인"}).click();
+  await expect(dot).toHaveCount(0);
+  expect(cases.get(activeId)!.steps[0].subtasks).toEqual([]);
 });

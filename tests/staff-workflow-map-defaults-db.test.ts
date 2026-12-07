@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import type { WorkflowMapSnapshot } from "../src/staff-workflow-map";
 import { findMapWorkflowProcedure } from "../src/staff-workflow-procedures-api";
 import { startFromWorkflowProcedure, type WorkflowDetails, type WorkflowProcedureTemplate } from "../src/staff-workflow-model";
 import { asActor, colleague, db, manager, openWorkflowMapDatabase, owner, project } from "./staff-workflow-db-fixture";
@@ -8,7 +9,9 @@ import { asActor, colleague, db, manager, openWorkflowMapDatabase, owner, projec
 beforeAll(async () => {
   await openWorkflowMapDatabase();
   for (const name of ["20261203060500_staff_duty_coassignees", "20261203071000_staff_workflow_whiteboard",
-    "20261203071001_staff_workflow_related_bands", "20261204025721_staff_workflow_map_defaults"]) {
+    "20261203071001_staff_workflow_related_bands", "20261204002505_staff_map_layout_projection",
+    "20261204002542_staff_map_personal_presets", "20261204004444_staff_workflow_move_dot", "20261204025721_staff_workflow_map_defaults",
+    "20261207030500_staff_workflow_dot_settings"]) {
     await db.exec(readFileSync("supabase/migrations/" + name + ".sql", "utf8"));
   }
 }, 30000);
@@ -94,4 +97,30 @@ it("attaches the exact middle plan to existing duties and retains domain fallbac
   const commandBody = {op:"create", task:duty,...startFromWorkflowProcedure(legacy,"2026-12-04"), steps:plan.steps};
   await expect(command(commandBody)).rejects.toMatchObject({code:"22023"});
   await expect(command({...commandBody,basisVersion:"map-v1"})).rejects.toMatchObject({code:"22023"});
+});
+
+it("retains DOT display settings through a legacy registration, a sibling edit and a cross-stage move", async () => {
+  const common = { ...dot, color: "#3f67ab", recurrence: "repeat" as const };
+  const steps = [
+    { ...plan.steps[0], subtasks: [common] },
+    { key: "result", title: "결과", requirement: "optional", subtasks: [] },
+  ];
+  const middleTitle = "합성 재고 확인";
+  const saved = await publish({ ...plan, middleTitle, steps });
+  const registration = startFromWorkflowProcedure(saved, "2026-12-07");
+  const { id } = await command({ ...registration, task: { ...duty, title: middleTitle }, op: "create",
+    steps: [plan.steps[0], steps[1]] });
+  expect((await details(id)).case.steps[0].subtasks).toEqual([common]);
+  const edit = { op: "editTimeline", action: "update", id, expectedRevision: 1, stepKey: steps[0].key,
+    title: steps[0].title, estimatedMinutes: 20, subtasks: [dot] };
+  await expect(command({ ...edit, subtasks: [{ ...dot, color: "red" }] })).rejects.toMatchObject({code:"22023"});
+  await expect(command({ ...edit, subtasks: [{ ...dot, recurrence: "daily" }] })).rejects.toMatchObject({code:"22023"});
+  await command(edit);
+  await command({ op: "editTimeline", action: "moveDot", id, expectedRevision: 2, stepKey: steps[0].key,
+    dotKey: dot.key, toStepKey: "result", position: 1 });
+  expect((await details(id)).case.steps[1].subtasks).toEqual([common]);
+  const snapshot = await asActor<WorkflowMapSnapshot>(owner, "select public.portal_staff_workflow_map_v2($1,$2) result", [project,owner]);
+  expect(snapshot.cases.find(c => c.id === id)?.stages[1].dots[0]).toMatchObject({ key:dot.key, color:common.color, recurrence:"repeat" });
+  await command({ ...edit, expectedRevision: 3, stepKey: "result", title: "결과", subtasks: [{ ...dot, recurrence:"once" }] });
+  expect((await details(id)).case.steps[1].subtasks?.[0]).toMatchObject({ color:common.color, recurrence:"once" });
 });

@@ -119,7 +119,8 @@ it("counts distinct matching cases and returns only observed formats for the com
   const [source] = first.files;
   first.files = [source, { ...source, id: "copy" }, { ...source, mime: "text/csv", caseId: "other" },
     { ...source, mime: "image/png", stepKey: "other-step" }, { ...source, mime: "text/csv", kind: "final" },
-    { ...source, mime: "image/webp" }, { ...source, mime: "private-name-do-not-render" }];
+    { ...source, mime: "image/webp" }, { ...source, mime: "text/csv", dotKey: "submit" },
+    { ...source, mime: "private-name-do-not-render" }];
   const history = [first, first, second, sample(summary("other"), { ...stage, title: "다른 단계" }),
     sample(summary("uncompleted"), { ...stage, status: "skipped" }), sample(summary("bad-family", { templateId: "p2" }))];
   expect(calendarStageEvidence(current, stage, history)).toEqual([{ label: "PDF 문서", caseCount: 2 }, { label: "사진·이미지", caseCount: 1 }]);

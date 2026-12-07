@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { asActor, db, openWorkflowMapDatabase } from "../staff-workflow-db-fixture";
-import { createCase, step } from "./staff-workflow-map-fixture";
+import { createCase, names, seedOriginal, step } from "./staff-workflow-map-fixture";
 import { scenario } from "./staff-workflow-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
@@ -52,7 +52,7 @@ test("a private stage memo can be shared and withdrawn without exposing its text
     await connect(reader, "applicant", service, memoRpc);
     const ownerStage = await stage(page, id);
     await expect(ownerStage.getByRole("button", { name: "단계 진행 변경", exact: true })).toBeEnabled();
-    await ownerStage.getByRole("button", { name: "단계 기록", exact: true }).click();
+    await ownerStage.getByRole("button", { name: "단계 메모", exact: true }).click();
     const author = ownerStage.getByRole("region", { name: "단계 메모", exact: true });
     const text = author.getByRole("textbox", {name:"메모 내용"});
     const share = author.getByRole("checkbox", {name:sharedCheckbox});
@@ -68,7 +68,7 @@ test("a private stage memo can be shared and withdrawn without exposing its text
     async function readOther() {
       const card = await stage(reader, id);
       const request = reader.waitForResponse(response => response.url().endsWith("/" + memoRead));
-      await card.getByRole("button", { name: "단계 기록", exact: true }).click();
+      await card.getByRole("button", { name: "단계 메모", exact: true }).click();
       const payload = await (await request).text();
       return { panel:card.getByRole("region", {name:"단계 메모",exact:true}), payload };
     }
@@ -98,7 +98,7 @@ test("a private stage memo can be shared and withdrawn without exposing its text
     expect(JSON.stringify(general)).not.toContain(privateText);
     expect(JSON.stringify(general)).not.toContain(sharedText);
     const reopened = await stage(page,id);
-    await reopened.getByRole("button", {name:"단계 기록",exact:true}).click();
+    await reopened.getByRole("button", {name:"단계 메모",exact:true}).click();
     await expect(reopened.getByText(sharedText,{exact:true})).toBeVisible();
   } finally {
     await peer.close();
@@ -125,8 +125,12 @@ test("the material recipient can reuse a matching earlier exchange while another
   const peer = await browser.newContext();
   try {
     await setup("20261204004319_staff_stage_help_material_history");
+    await db.exec(await readFile("supabase/migrations/20261207025746_staff_stage_help_shared_files.sql", "utf8"));
     const sourceTitle = "10월 급식 원본 수합", hiddenTitle = "타 담당자 전용 급식 교환", title = "11월 급식 정산";
-    const prior = await createCase(sourceTitle), restricted = await createCase(hiddenTitle), current = await createCase(title);
+    const prior = await createCase(sourceTitle), restricted = await createCase(hiddenTitle), current = await createCase(title, true);
+    const sharedName = "공유할 단계 확인표.txt", excludedName = "점업무 내부 금액표.txt";
+    const sharedPath = [ids.project,current,await seedOriginal(current,sharedName)].join("/");
+    const excludedPath = [ids.project,current,await seedOriginal(current,excludedName,"served")].join("/");
     const material = "급식 거래명세서", filename = "10월 거래명세서.txt";
     const bytes = Buffer.from("합성 거래내역 3개");
     const response = "납품 확인이 끝난 급식 거래명세서를 보냅니다.";
@@ -146,9 +150,9 @@ test("the material recipient can reuse a matching earlier exchange while another
     expect(await mayReadObject(ids.operator,hidden.path)).toBe(true);
     expect(await mayReadObject(ids.applicant,hidden.path)).toBe(false);
     const recipient = await peer.newPage();
-    await connect(page,"staff",service,helpRpc);
+    await connect(page,"staff",service,[...helpRpc,"portal_staff_workflow_file_list_v1"]);
     await connect(recipient,"applicant",service,helpRpc);
-    const objects = new Map([[historical.path,bytes]]);
+    const objects = new Map([[historical.path,bytes],[sharedPath,Buffer.from("123")]]);
     await recipient.route("**/storage/v1/object/**", async route => {
       const request = route.request();
       const path = decodeURIComponent(new URL(request.url()).pathname.split("/hwasun-staff-workflow/")[1] ?? "");
@@ -173,12 +177,18 @@ test("the material recipient can reuse a matching earlier exchange while another
     });
     const card = await stage(page,current);
     await card.getByRole("button",{name:/자료·도움 요청/}).click();
-    await card.getByLabel("받는 담당자",{exact:false}).selectOption(ids.applicant);
-    await card.getByLabel("요청할 자료",{exact:false}).fill(material);
+    const compose = page.getByRole("dialog", {name:"자료·도움 요청",exact:true});
+    await compose.getByLabel("받는 담당자",{exact:false}).selectOption(ids.applicant);
+    await compose.getByLabel("요청할 자료",{exact:false}).fill(material);
     const note = "지난달처럼 급식 거래명세서 확인본을 보내주세요.";
-    await card.getByLabel("요청 내용",{exact:true}).fill(note);
-    await card.getByRole("button",{name:"요청 보내기",exact:true}).click();
-    await expect(card.getByRole("link",{name:new RegExp("답변 대기.*" + material)})).toBeVisible();
+    await compose.getByLabel("요청 내용",{exact:true}).fill(note);
+    await compose.getByRole("checkbox",{name:"정보 접근 범위 제한"}).check();
+    await compose.getByRole("checkbox",{name:"점업무 · " + names.dot + " 전체 제외"}).check();
+    await expect(compose.getByRole("checkbox",{name:excludedName})).toBeChecked();
+    await expect(compose.getByRole("checkbox",{name:sharedName})).not.toBeChecked();
+    await compose.getByRole("button",{name:"요청 보내기",exact:true}).click();
+    await expect(compose).toHaveCount(0);
+    await expect(card).toContainText("자료 담당 님에게 요청을 보냈습니다.");
     await recipient.goto(baseUrl + "&stageInbox=1");
     const mailbox = recipient.locator("details.workflow-stage-mailbox");
     const candidates = recipient.waitForResponse(r => r.url().endsWith("/" + helpHistory));
@@ -190,6 +200,12 @@ test("the material recipient can reuse a matching earlier exchange while another
     await expect(detail).toContainText("자료 담당");
     await expect(detail).toContainText(material);
     await expect(detail).toContainText(note);
+    const shared = detail.getByRole("region",{name:"요청자가 공유한 자료"});
+    await expect(shared).toContainText(sharedName);
+    await expect(detail).not.toContainText(excludedName);
+    expect(await mayReadObject(ids.applicant,excludedPath)).toBe(false);
+    const [download] = await Promise.all([recipient.waitForEvent("download"),shared.getByRole("button",{name:sharedName}).click()]);
+    expect(await readFile((await download.path())!)).toEqual(Buffer.from("123"));
     const recommendation = detail.getByRole("region",{name:"과거 교환 자료 추천"});
     await expect(recommendation).toContainText(sourceTitle);
     await recommendation.locator("summary").filter({hasText:material}).click();
@@ -206,8 +222,8 @@ test("the material recipient can reuse a matching earlier exchange while another
     await useFile.click();
     await expect(useFile).toHaveText("제출됨");
     await expect(useFile).toBeDisabled();
-    expect(objects.size).toBe(2);
-    const [submittedPath] = [...objects.keys()].filter(path => path !== historical.path);
+    expect(objects.size).toBe(3);
+    const [submittedPath] = [...objects.keys()].filter(path => path !== historical.path && path !== sharedPath);
     expect(objects.get(submittedPath)).toEqual(bytes);
     expect(await mayReadObject(ids.staff,submittedPath)).toBe(true);
     expect(await mayReadObject(ids.operator,submittedPath)).toBe(false);
@@ -218,6 +234,7 @@ test("the material recipient can reuse a matching earlier exchange while another
     await expect(sender).toContainText(response);
     await sender.getByRole("button",{name:"확인 완료",exact:true}).click();
     await expect(sender.getByRole("button",{name:"확인 완료",exact:true})).toHaveCount(0);
+    expect(await mayReadObject(ids.applicant,sharedPath)).toBe(false);
   } finally {
     await peer.close();
     await db.close();

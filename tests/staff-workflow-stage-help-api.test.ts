@@ -99,3 +99,24 @@ it("resubmits a verified historical original once and prevents redistribution of
   source.recipientId=crypto.randomUUID();
   await expect(api.reuseFile(id,sourceId,sourceFile.id)).rejects.toMatchObject({code:"access"});
 });
+
+it("uses the selected stage originals only in the request detail and rechecks the grant on download", async () => {
+  const bytes = new File(["abc"], "공유 확인표.txt", { type: "text/plain" });
+  const file: StaffWorkflowFile = { id: crypto.randomUUID(), caseId, kind: "material", stepKey: request.stepKey, dotKey: "collect",
+    name: bytes.name, size: bytes.size, mime: bytes.type, sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    uploadedAt: now, uploaderName: "요청자" };
+  const original = { ...file, dotTitle: "확인표 수합" };
+  let sharedFiles = [original];
+  const rpc = vi.fn(async () => ({ data: [{ ...request, files: [], sharedFiles }] }));
+  const download = vi.fn(async () => ({ data: bytes }));
+  const api = createStaffStageHelpApi({ rpc, storage: { from: () => ({ download }) } } as unknown as SupabaseClient, scope, () => true);
+  const current = await api.get(id);
+  expect(current.files).toEqual([]);
+  expect(current.sharedFiles).toEqual([original]);
+  expect(await api.download(current, file)).toBe(bytes);
+  sharedFiles = [];
+  await expect(api.download(current, file)).rejects.toMatchObject({ code: "access" });
+  expect(download).toHaveBeenCalledTimes(1);
+  sharedFiles = [{ ...original, stepKey: "another-stage" }];
+  await expect(api.get(id)).rejects.toMatchObject({code:"unavailable"});
+});

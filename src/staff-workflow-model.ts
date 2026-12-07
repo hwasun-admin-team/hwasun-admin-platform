@@ -2,7 +2,7 @@ import type { DutyAssignment } from "./shared-duty-assignees";
 import type { WorkflowRegistrationSource } from "./staff-workflow-whiteboard";
 import { purchasePhaseForStep } from "./staff-workflow-purchase-stages";
 import type { WorkflowArchiveClass } from "./staff-workflow-map";
-import type { SharedDutyCommand } from "./shared-staff-duty-api";
+import { validSharedDutyColor, type SharedDutyCommand } from "./shared-staff-duty-api";
 
 export const workflowCategoryLabels = {
   inspection: "납품 물품검수",
@@ -32,7 +32,9 @@ export type WorkflowCategory = keyof typeof workflowCategoryLabels;
 export type WorkflowMode = keyof typeof workflowModeLabels;
 export type WorkflowRequirement = keyof typeof workflowRequirementLabels;
 export type WorkflowStepStatus = keyof typeof workflowStatusLabels;
-export type WorkflowStageSubtask = { key: string; title: string; important: boolean; done: boolean; evidenceHint?: string };
+export const workflowDotRecurrenceLabels = { once: "일회성", repeat: "반복" } as const;
+export type WorkflowDotSettings = { color?: string; recurrence?: keyof typeof workflowDotRecurrenceLabels };
+export type WorkflowStageSubtask = WorkflowDotSettings & { key: string; title: string; important: boolean; done: boolean; evidenceHint?: string };
 export type WorkflowStepPlan = { estimatedMinutes?: number | null; subtasks?: WorkflowStageSubtask[] };
 export type WorkflowStepDefinition = WorkflowStepPlan & { key: string; title: string; requirement: WorkflowRequirement; hint?: string };
 export type WorkflowStep = WorkflowStepDefinition & { status: WorkflowStepStatus; note: string; followUpOn: string | null };
@@ -72,9 +74,9 @@ export const workflowProcedures: Record<WorkflowCategory, WorkflowProcedure> = {
   general: {
     version: "general-v1", section: "공통 업무",
     steps: [
-      { key: "prepare", title: "이번 업무의 기준과 준비 자료 확인", requirement: "required" },
-      { key: "run", title: "업무 진행과 중간 기록 저장", requirement: "required" },
-      { key: "evidence", title: "결과와 필요한 자료 정리", requirement: "required" },
+      { key: "prepare", title: "준비", requirement: "required" },
+      { key: "run", title: "진행", requirement: "required" },
+      { key: "evidence", title: "결과", requirement: "required" },
     ],
   },
 };
@@ -128,9 +130,11 @@ export function validWorkflowStepPlan({ estimatedMinutes, subtasks }: { estimate
   const keys = new Set<string>();
   for (const item of subtasks) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return false;
-    const { key, title, important, done, evidenceHint } = item;
+    const { key, title, important, done, evidenceHint, color, recurrence } = item;
     if (typeof key !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(key) || keys.has(key) ||
         typeof title !== "string" || !title.trim() || [...title].length > workflowStepTitleLimit ||
+        color !== undefined && !validSharedDutyColor(color) ||
+        recurrence !== undefined && recurrence !== "once" && recurrence !== "repeat" ||
         typeof important !== "boolean" || typeof done !== "boolean" || !allowCompleted && done ||
         evidenceHint !== undefined && (typeof evidenceHint !== "string" || [...evidenceHint].length > workflowStepTitleLimit ||
           /[\u0000-\u001f\u007f]/u.test(evidenceHint))) return false;
@@ -143,8 +147,8 @@ export function parseWorkflowStepPlan({ estimatedMinutes, subtasks }: Record<str
   if (!validWorkflowStepPlan({ estimatedMinutes, subtasks })) return invalid();
   return {
     ...(typeof estimatedMinutes === "number" || estimatedMinutes === null ? { estimatedMinutes } : {}),
-    ...(Array.isArray(subtasks) ? { subtasks: subtasks.map(({ key, title, important, done, evidenceHint }) =>
-      ({ key, title, important, done, ...(evidenceHint ? { evidenceHint } : {}) })) } : {}),
+    ...(Array.isArray(subtasks) ? { subtasks: subtasks.map(({ key, title, important, done, evidenceHint, color, recurrence }) =>
+      ({ key, title, important, done, ...(color && { color }), ...(recurrence && { recurrence }), ...(evidenceHint ? { evidenceHint } : {}) })) } : {}),
   };
 }
 
@@ -184,14 +188,15 @@ export function workflowCaseProcedureLabel(entry: Pick<WorkflowCaseSummary, "mod
     ? `${entry.basisVersion === "map-v1" ? "공유 업무 지도" : "업무분장표"} ${entry.templateRevision}판` : workflowVersionLabel(entry.basisVersion);
 }
 
-/** Apply current standard wording except when a standard slot carries an explicitly authored purchase phase. */
+/** Keep saved general stage titles and authored purchase phases when reusing a case. */
 export function stepsFromWorkflowCase(category: WorkflowCategory, source?: WorkflowDetails["case"]): WorkflowStepDefinition[] {
   const defaults = workflowProcedures[category].steps;
   if (!source) return defaults.map(step => ({ ...step }));
   const definitions = new Map(defaults.map(step => [step.key, step]));
   const steps = source.steps.map(({ key, title, requirement, estimatedMinutes, subtasks }) => {
     const current = definitions.get(key);
-    const definition = current ? { ...current, ...(purchasePhaseForStep({ key, subtasks }) ? { title } : {}), requirement }
+    const keepTitle = category === "general" || purchasePhaseForStep({ key, subtasks });
+    const definition = current ? { ...current, ...(keepTitle ? { title } : {}), requirement }
       : { key, title, requirement };
     return {
       ...definition,

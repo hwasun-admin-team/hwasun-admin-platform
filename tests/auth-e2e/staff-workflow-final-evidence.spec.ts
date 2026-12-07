@@ -27,6 +27,6 @@ test("an existing final task gains an expense classification and opens a prefill
   await expect(ledger).toContainText(file.name);
   await expect(ledger).toContainText(file.uploaderName);
   await ledger.getByRole("button",{name:dot.title+" 자료 요청"}).click();
-  const stage = drawer.locator('[data-workflow-step="'+seedStep.key+'"]');
-  await expect(stage.getByLabel("요청 내용")).toHaveValue(dot.title + " · " + dot.evidenceHint);
+  const request = page.getByRole("dialog", { name: "자료·도움 요청", exact: true });
+  await expect(request.getByLabel("요청 내용")).toHaveValue(dot.title + " · " + dot.evidenceHint);
 });

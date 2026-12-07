@@ -5,6 +5,8 @@ import { staffWorkflowFileAccept, type StaffWorkflowFile } from "./staff-workflo
 import type { WorkflowFlow } from "./staff-workflow-flow";
 import type { StaffStageHelpApi, StageHelpRequest } from "./staff-workflow-stage-help-api";
 import { stageHelpChanged, stageHelpHref, stageHelpLabel } from "./staff-workflow-help-address";
+import { StageHelpCompose, type HelpDraft, type HelpStageFiles } from "./staff-workflow-stage-help-compose";
+import { WorkflowActionButton } from "./workflow-action-button";
 import { StageHelpHistory } from "./staff-workflow-stage-help-history";
 import "./staff-workflow-stage-help.css";
 
@@ -31,78 +33,46 @@ export function useStageRequests(api: StaffStageHelpApi, caseId: string, reload:
   return { result: result?.api === api && result.caseId === caseId ? result : undefined, refresh };
 }
 
-export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, editable, locked, records, loadRecipients, onPending }: {
+export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, editable, locked, records, loadRecipients, onPending, stageFiles, filesReady, dots }: HelpStageFiles & {
   api: StaffStageHelpApi; caseId: string; stepKey: string; stepTitle: string; actorId: string;
   editable: boolean; locked: boolean; records: ReturnType<typeof useStageRequests>;
   loadRecipients: () => Promise<Recipient[]>; onPending: (value: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [people, setPeople] = useState<Recipient[]>(), [directoryError, setDirectoryError] = useState("");
-  const [retry, setRetry] = useState(0), [recipient, setRecipient] = useState(""), [note, setNote] = useState("");
-  const [dotKey, setDotKey] = useState<string>();
-  const [material, setMaterial] = useState("");
-  const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [error, setError] = useState("");
-  const saving = useRef(false), mounted = useRef(false), text = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; if (saving.current) onPending(false); }; }, [onPending]);
+  const [draft, setDraft] = useState<HelpDraft | null>(null);
+  const [message, setMessage] = useState("");
   useEffect(() => {
-    if (!open || !editable) return;
-    let current = true;
-    setPeople(undefined); setDirectoryError("");
-    void loadRecipients().then(rows => { if (current) setPeople(rows.filter(row => row.id !== actorId)); })
-      .catch(e => { if (current) setDirectoryError(errorText(e)); });
-    return () => { current = false; };
-  }, [loadRecipients, actorId, open, editable, retry]);
-  useEffect(() => {
-    function compose(e: Event) {
-      const data = (e as CustomEvent<{ caseId: string; stepKey: string; note?: string; dotKey?: string; material?: string }>).detail;
+    function compose(event: Event) {
+      const data = (event as CustomEvent<HelpDraft & { caseId: string; stepKey: string }>).detail;
       if (data?.caseId !== caseId || data.stepKey !== stepKey || !editable || locked) return;
-      setOpen(true); setMessage(""); setError("");
-      setDotKey(data.dotKey); setMaterial(data.material?.slice(0,160) ?? "");
-      if (data.note) setNote(data.note.slice(0, 2000));
-      requestAnimationFrame(() => text.current?.focus());
+      setMessage(""); setDraft(data);
     }
     window.addEventListener("workflow-stage-help-compose", compose);
     return () => window.removeEventListener("workflow-stage-help-compose", compose);
   }, [caseId, stepKey, editable, locked]);
   const rows = records.result?.rows.filter(row => row.stepKey === stepKey) ?? [];
   if (!editable && !rows.length) return null;
-  async function send() {
-    const supplier = people?.find(person => person.id === recipient);
-    if (locked || saving.current || (!material.trim() && !note.trim()) || !supplier) return;
-    saving.current = true; setBusy(true); onPending(true); setError(""); setMessage("");
-    try {
-      await api.command({ op: "request", caseId, stepKey, recipientId: recipient, note: note.trim() || material.trim(), ...(material.trim() ? { material: material.trim() } : {}), ...(dotKey ? { dotKey } : {}) });
-      window.dispatchEvent(new Event(stageHelpChanged));
-      if (mounted.current) { setNote(""); setMaterial(""); setRecipient(""); setDotKey(undefined); setMessage(`${supplier.name} 님에게 ${material.trim() || "단계 자료"} 요청을 보냈습니다.`); }
-    } catch (e) { if (mounted.current) setError(errorText(e)); }
-    finally { saving.current = false; if (mounted.current) { setBusy(false); onPending(false); } }
-  }
+  const dot = dots.find(item => item.key === draft?.dotKey);
   return <div className="workflow-stage-help">
-    <button type="button" aria-label={stepTitle + " 자료·도움 요청"} aria-expanded={open} disabled={busy || locked}
-      onClick={() => { if (!open) { setDotKey(undefined); setNote(""); setMaterial(""); setMessage(""); setError(""); } setOpen(v => !v); }}>자료·도움 요청{rows.length ? ` ${rows.length}건` : ""}</button>
-    {open && <div className="workflow-help-content">
-      {rows.length > 0 && <ul className="workflow-help-items">{rows.map(row => <li key={row.id}>
-        <a href={stageHelpHref(row.id)} onClick={e => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-          e.preventDefault(); window.dispatchEvent(new CustomEvent("workflow-stage-help-open", { detail: row.id }));
-        }}><strong>{stageHelpLabel[row.state]} · {row.material || row.note}</strong><span>자료 제공 {row.recipientName} → 자료 수령 {row.senderName}</span>
-          {row.material && row.note !== row.material && <span>{row.note}</span>}</a>
-      </li>)}</ul>}
-      {records.result?.error && <p role="alert">{records.result.error} <button type="button" onClick={records.refresh}>요청 이력 다시 조회</button></p>}
-      {editable && <form onSubmit={e => { e.preventDefault(); void send(); }}><fieldset disabled={busy || locked}>
-        <legend>단계 자료 요청</legend>
-        <p>자료를 받을 사람 · 나 (요청자)</p>
-        <label>요청할 자료<input maxLength={160} value={material} placeholder="예: 거래명세서" onChange={e => setMaterial(e.currentTarget.value)} /></label>
-        <label>받는 담당자 (자료 제공)<select required value={recipient} onChange={e => setRecipient(e.currentTarget.value)}>
-          <option value="">담당자 선택</option>{people?.map(row => <option value={row.id} key={row.id}>{row.name}{row.team ? ` · ${row.team}` : ""}</option>)}
-        </select></label>
-        {directoryError ? <p role="alert">{directoryError} <button type="button" onClick={() => setRetry(n => n + 1)}>담당자 다시 조회</button></p>
-          : people && !people.length && <p>같은 기관에서 요청을 받을 담당자가 없습니다.</p>}
-        <label>요청 내용<textarea ref={text} required={!material.trim()} maxLength={2000} rows={2} value={note} placeholder="필요한 자료나 도움을 적어 주세요." onChange={e => setNote(e.currentTarget.value)} /></label>
-        <button type="submit" className="workflow-primary" disabled={!recipient || (!note.trim() && !material.trim()) || !people?.length}>요청 보내기</button>
-      </fieldset></form>}
-      {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
-    </div>}
+    <WorkflowActionButton icon="help" label={stepTitle + " 자료·도움 요청"} aria-haspopup="dialog"
+      disabled={locked} onClick={() => { setMessage(""); setDraft({}); }} />
+    {message && <p role="status">{message}</p>}
+    {draft && <CalendarDrawerShell centered title="자료·도움 요청" blocked={locked} onClose={() => setDraft(null)}>
+      <div className="workflow-help-content">
+        <p className="workflow-help-target"><strong>{stepTitle}</strong>{dot && " · " + dot.title}</p>
+        {editable && <StageHelpCompose api={api} caseId={caseId} stepKey={stepKey} actorId={actorId} initial={draft} locked={locked}
+          stageFiles={stageFiles} filesReady={filesReady} dots={dots} loadRecipients={loadRecipients} onPending={onPending}
+          onSent={text => { setMessage(text); setDraft(null); }} />}
+        {rows.length > 0 && <details open={!editable}><summary>이 단계의 요청 {rows.length}건</summary>
+          <ul className="workflow-help-items">{rows.map(row => <li key={row.id}>
+            <a href={stageHelpHref(row.id)} onClick={e => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault(); window.dispatchEvent(new CustomEvent("workflow-stage-help-open", { detail: row.id }));
+            }}><strong>{stageHelpLabel[row.state]} · {row.material || row.note}</strong><span>자료 제공 {row.recipientName} → 자료 수령 {row.senderName}</span>
+              {row.material && row.note !== row.material && <span>{row.note}</span>}</a>
+          </li>)}</ul></details>}
+        {records.result?.error && <p role="alert">{records.result.error} <button type="button" onClick={records.refresh}>요청 이력 다시 조회</button></p>}
+      </div>
+    </CalendarDrawerShell>}
   </div>;
 }
 
@@ -146,6 +116,11 @@ function RequestDetail({ id, api, locked, setBusy, changed }: { id: string; api:
       {row.answeredAt && <><dt>답변</dt><dd>{row.response || "자료 제출"} · <time dateTime={row.answeredAt}>{when(row.answeredAt)}</time></dd></>}
       {row.resolvedAt && <><dt>확인 완료</dt><dd>{row.resolverName && row.resolverName + " · "}<time dateTime={row.resolvedAt}>{when(row.resolvedAt)}</time></dd></>}
     </dl>
+    {!!row.sharedFiles?.length && <section aria-label="요청자가 공유한 자료"><h4>요청자가 공유한 자료</h4>
+      <ul className="workflow-help-items">{row.sharedFiles.map(file => <li key={file.id}>
+        <small>{file.dotKey ? "점업무 · " + (file.dotTitle || row.dotTitle || "제출 자료") : "단계 제출 자료"}</small>
+        <button type="button" disabled={locked} onClick={() => void act(() => download(row, file))}>{file.name}</button>
+      </li>)}</ul></section>}
     {row.files.length > 0 && <section><h4>제출한 원본</h4><ul className="workflow-help-items">{row.files.map(original => <li key={original.id}>
       <button type="button" disabled={locked} onClick={() => void act(() => download(row, original))}>{original.name}</button>
       <small>{original.uploaderName} · {when(original.uploadedAt)}</small></li>)}</ul></section>}
