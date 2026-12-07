@@ -7,7 +7,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import { join } from "node:path";
 import { seoulToday } from "../../src/directory-presentation";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
-import { activeId, activeTitle, earlierId, earlierNote, earlierTitle, finalFile, managerName, material, expandCalendarStage, openCalendarRecord,
+import { activeId, activeTitle, earlierId, earlierNote, earlierTitle, finalFile, managerName, material, expandCalendarStage, openCalendarRecord, openDotMaterials,
   recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 const archive = (page: Page) => page.getByRole("region", { name: "공유 업무 보관함", exact: true });
@@ -64,7 +64,7 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   const saved = cases.get(activeId)!.steps.find(step => step.key === "run")!.subtasks!;
   expect(saved).toEqual([{ key, title: previousDot.title, done: false, important: true, color: "#27745d", recurrence: "once", evidenceHint: "이번 분기 안내도" }]);
   expect(cases.get(earlierId)!.steps[0].subtasks![0]).toEqual(previousDot);
-  await dot.locator(".workflow-dot-materials > summary").click();
+  await openDotMaterials(dot);
   await dot.getByLabel(previousDot.title + " 제출 자료 파일", { exact: true }).setInputFiles(material);
   await dot.getByRole("button", { name: "점 업무 자료 저장" }).click();
   await expect.poll(() => files).toMatchObject([{ caseId: activeId, stepKey: "run", dotKey: key, name: material.name }]);
@@ -72,7 +72,8 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   drawer = await openCalendarRecord(page, goalTitle);
   await expandCalendarStage(drawer, "run");
   const restored = drawer.locator(`[data-workflow-subtask="${key}"]`);
-  await restored.locator(".workflow-dot-materials > summary").click();
+  await expect(restored.getByRole("img", { name: "중요 점 업무", exact: true })).toBeVisible();
+  await openDotMaterials(restored);
   await expect(restored.getByRole("button", { name: material.name + " 다운로드" })).toBeVisible();
   await drawer.getByRole("button", { name: "단계 추가", exact: true }).click();
   const nextStage = drawer.getByRole("group", { name: "단계 추가", exact: true });
@@ -279,7 +280,8 @@ test("assignee saves mid-step evidence and distinguishes completed work from fin
   const { commands, files } = await scenario(page, "staff", [seedCase(false)]);
   const screen = await openActive(page);
   const step = screen.locator('[data-workflow-step="prior-custom"]');
-  await step.getByRole("button", { name: "단계 진행 변경" }).click();
+  await step.getByRole("button", { name: /단계 상태 ·/ }).click();
+  await step.getByRole("button", { name: "진행 상태 변경", exact:true }).click();
   await step.getByRole("combobox", { name: "상태", exact: true }).selectOption("waiting");
   await expect(step.getByRole("button", { name: "중간 저장" })).toBeDisabled();
   await step.getByLabel("진행 사유").fill("합성 거래명세서 확인 대기");
@@ -294,7 +296,8 @@ test("assignee saves mid-step evidence and distinguishes completed work from fin
   expect(files[0]).toMatchObject({ kind: "material", stepKey: seedStep.key });
   await step.scrollIntoViewIfNeeded();
   await screenshot(page, "staff-workflow-desktop-timeline.png");
-  await step.getByRole("button", { name: "단계 진행 변경" }).click();
+  await step.getByRole("button", { name: /단계 상태 ·/ }).click();
+  await step.getByRole("button", { name: "진행 상태 변경", exact:true }).click();
   await step.getByRole("combobox", { name: "상태", exact: true }).selectOption("done");
   await step.getByLabel("진행 사유").fill("합성 자료 대조 완료");
   await step.getByRole("button", { name: "중간 저장" }).click();
@@ -326,7 +329,10 @@ for (const [actor, name] of [["operator", "manager"], ["applicant", "unassigned 
     const { commands } = await scenario(page, actor, [seedCase(false)]);
     const screen = await openActive(page);
     const step = screen.locator('[data-workflow-step="prior-custom"]');
-    await expect(step.getByRole("button", { name: "단계 진행 변경" })).toHaveCount(0);
+    const badge = step.getByRole("button",{name:/단계 상태 ·/});
+    if (actor === "operator") await badge.press("Enter");
+    else await expect(badge).toHaveCount(0);
+    await expect(step.getByRole("button", { name: "진행 상태 변경" })).toHaveCount(0);
     await expect(screen.getByRole("button", { name: "업무 수행 완료" })).toHaveCount(0);
     await expect(screen.getByRole("button", { name: "증빙 정리 완료", exact: true })).toHaveCount(0);
     await expect(screen.getByLabel("확정 결과 파일")).toHaveCount(0);
@@ -355,7 +361,8 @@ test("a stale step retains its draft until the assignee opens the newer record",
   await page.getByRole("region", { name: "오늘", exact: true }).getByRole("button", { name: "업무 보관함 · " + row.title, exact: true }).click();
   await expect(page).toHaveURL(url => url.searchParams.get("dutyCase") === row.id);
   const step = detail(page).locator('[data-workflow-step="prior-custom"]');
-  await step.getByRole("button", { name: "단계 진행 변경" }).click();
+  await step.getByRole("button", { name: /단계 상태 ·/ }).click();
+  await step.getByRole("button", { name: "진행 상태 변경", exact:true }).click();
   const memo = step.getByRole("textbox", { name: "진행 사유" });
   const status = step.getByRole("combobox", { name: "상태" });
   const save = step.getByRole("button", { name: "중간 저장" });

@@ -83,12 +83,16 @@ for (const width of [360, 1109])
     expect(ringBounds.x + ringBounds.width).toBeLessThanOrEqual(titleBounds.x);
     expect(await drawer.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     const stage = drawer.locator('[data-workflow-step="run"]');
-    const clip = stage.getByRole("button", { name: "진행 첨부파일 1개", exact: true });
+    const clip = stage.getByRole("button", { name: "진행 첨부파일 3개", exact: true });
     await expect(clip).toBeVisible();
     await expect(stage.getByRole("button", { name: files[0].name + " 다운로드" })).toBeHidden();
     await clip.focus();
     await clip.press("Enter");
     await expect(stage.getByRole("button", { name: files[0].name + " 다운로드" })).toBeVisible();
+    const shelf = stage.getByRole("region", { name: "진행 단계 자료함" });
+    await expect(shelf.getByRole("region", { name: "점 업무 · 계약 확인" }).getByRole("button", { name: /다운로드$/ })).toHaveCount(2);
+    await shelf.getByRole("combobox", {name:"자료 위치"}).selectOption({ label:"점 업무 · 계약 확인" });
+    await expect(shelf.getByRole("region", { name:"단계 공통 자료" })).toHaveCount(0);
     await expect(stage.getByRole("button", { name: "진행 진행 자료 파일 선택", exact: true })).toBeVisible();
     await clip.click();
     const dot = stage.locator('[data-workflow-subtask="contract"] .workflow-dot-materials');

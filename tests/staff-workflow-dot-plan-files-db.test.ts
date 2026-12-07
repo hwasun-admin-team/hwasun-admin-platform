@@ -6,7 +6,10 @@ import { changeDotPlan, createDotCase, dotHelperC, nextStep, saveDotPlan, setupD
 
 beforeAll(async () => {
   await setupDotPlanDatabase();
-  await db.exec(readFileSync("supabase/migrations/20261207112100_staff_workflow_dot_plan_files.sql","utf8"));
+  for (const migration of ["20261207112100_staff_workflow_dot_plan_files", "20261207130000_staff_stage_help_targets",
+    "20261207130001_staff_stage_help_original_scope"]) {
+    await db.exec(readFileSync("supabase/migrations/" + migration + ".sql","utf8"));
+  }
 }, 90000);
 afterAll(() => db.close());
 
@@ -74,4 +77,31 @@ it("keeps originals with their occurrence and blocks new or pending submissions 
   await expect(reserve(colleague,duty,second.id,randomUUID())).rejects.toMatchObject({code:"42501"});
   await expect(commit(colleague,duty,pendingId)).rejects.toMatchObject({code:"42501"});
   expect(await canRead(colleague,path)).toBe(true);
+});
+
+it("only advertises shareable originals to stage help, and aligns both actors' file lists with actual Storage grants",async()=>{
+  const duty=await createDotCase();
+  const {id:plan}=await changeDotPlan(owner,saveDotPlan(duty,{assigneeId:colleague,note:"별도 협조"}));
+  const privateId=randomUUID(), ordinaryId=randomUUID();
+  const {path:privatePath}=await reserve(colleague,duty,plan,privateId);
+  await put(colleague,privatePath); await commit(colleague,duty,privateId);
+  const {path}=await asActor<{path:string}>(owner,"select public.portal_staff_workflow_dot_file_prepare_v1($1,$2,$3,$4,'material',$5,'inspect','shared.txt','text/plain',3,$6) result",
+    [project,owner,duty,ordinaryId,sourceStep,digest]);
+  await put(owner,path); await commit(owner,duty,ordinaryId);
+  const options=await asActor<{id:string;stageHelpShareable:boolean}[]>(owner,"select public.portal_staff_workflow_file_list_v1($1,$2,$3) result",[project,owner,duty]);
+  expect(options.filter(f=>f.stageHelpShareable).map(f=>f.id)).toEqual([ordinaryId]);
+  expect(options.find(f=>f.id===privateId)?.stageHelpShareable).toBe(false);
+  const send=(ids:string[])=>asActor<{id:string}>(owner,"select public.portal_staff_workflow_help_command_v1($1,$2,$3,$4) result",
+    [project,owner,randomUUID(),{op:"request",caseId:duty,stepKey:sourceStep,dotKey:"inspect",recipientId:dotHelperC,note:"열람 가능한 원본",sharedFileIds:ids}]);
+  await expect(send([privateId,ordinaryId])).rejects.toThrow("staff_help_invalid_files");
+  const {id}=await send([ordinaryId]);
+  // Prior versions could record the private ID while Storage correctly refused it.
+  await db.query("update portal_private.staff_workflow_stage_help set shared_file_ids=$1 where id=$2",[[ordinaryId,privateId],id]);
+  for(const actor of [owner,dotHelperC]) {
+    const item=await asActor<{sharedFiles:{id:string}[]}>(actor,"select public.portal_staff_workflow_help_v1($1,$2,null,$3)->0 result",[project,actor,id]);
+    expect(item.sharedFiles.map(file=>file.id)).toEqual([ordinaryId]);
+  }
+  expect(await canRead(dotHelperC,privatePath)).toBe(false);
+  expect(await canRead(dotHelperC,path)).toBe(true);
+  expect(await canRead(colleague,privatePath)).toBe(true);
 });

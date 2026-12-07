@@ -6,7 +6,7 @@ import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
 import { workflowProcedures, type WorkflowDetails } from "../../src/staff-workflow-model";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { openStaffWorkflowDatabase, asActor, db } from "../staff-workflow-db-fixture";
-import { activeId, activeTitle, openCalendarRecord, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
+import { activeId, activeTitle, openCalendarRecord, openDotMaterials, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 test("the ribbon reflects reordered stages, DOT progress and the originals saved from the calendar drawer", async ({ page }) => {
   await page.setViewportSize({ width: 1109, height: 901 });
@@ -38,7 +38,7 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   await stage.getByRole("button", {name: firstTitle + " 단계 펼치기"}).click();
   await stage.getByRole("switch", {name: firstTitle + " 필수 단계"}).click();
   await expect.poll(() => cases.get(activeId)!.steps[0].requirement).toBe("optional");
-  await stage.getByRole("button", {name: firstTitle + " 자료 추가", exact: true}).click();
+  await stage.getByRole("button", {name: firstTitle + " 자료함 열기", exact: true}).click();
   const choose = stage.getByRole("button", { name: firstTitle + " 진행 자료 파일 선택", exact: true });
   const [picker] = await Promise.all([page.waitForEvent("filechooser"), choose.click()]);
   await picker.setFiles(stageOriginal);
@@ -62,7 +62,7 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   expect(shown.indexOf(lastTitle)).toBeLessThan(shown.indexOf(firstTitle));
   await page.reload();
   await openCalendarRecord(page, activeTitle);
-  await stage.getByRole("button", {name: firstTitle + " 첨부파일 1개"}).click();
+  await stage.getByRole("button", {name: firstTitle + " 첨부파일 2개"}).click();
   const file = stage.getByRole("button", {name: stageOriginal.name + " 다운로드", exact: true});
   const [download] = await Promise.all([page.waitForEvent("download"), file.click()]);
   expect(await readFile((await download.path())!)).toEqual(stageOriginal.buffer);
@@ -111,6 +111,8 @@ test("a colleague follows their account notification to one private stage, repli
   try {
     await db.exec(await readFile("supabase/migrations/20261202074312_staff_workflow_stage_help.sql", "utf8"));
     await db.exec(await readFile("supabase/migrations/20261204004319_staff_stage_help_material_history.sql", "utf8"));
+    await db.exec(await readFile("supabase/migrations/20261207025746_staff_stage_help_shared_files.sql", "utf8"));
+    await db.exec(await readFile("supabase/migrations/20261207130000_staff_stage_help_targets.sql", "utf8"));
     await db.query("insert into public.portal_projects values ($1)", [ids.project]);
     await db.query("insert into auth.users values ($1),($2)", [ids.staff, ids.operator]);
     await db.query("insert into public.portal_access_accounts values ($1,$2,'교육 담당','staff','active',false),($1,$3,'자료 담당','staff','active',false)", [ids.project, ids.staff, ids.operator]);
@@ -192,6 +194,13 @@ test("a colleague follows their account notification to one private stage, repli
     await ledger.getByRole("button", {name:dot.title + " 자료 요청"}).click();
     const compose = page.getByRole("dialog", {name:"자료·도움 요청", exact:true});
     await expect(compose.getByRole("textbox", {name:"요청 내용"})).toHaveValue(dot.title + " · " + dot.evidenceHint);
+    await expect(compose.getByRole("combobox",{name:"요청 대상",exact:true})).toHaveValue("dot:" + dot.key);
+    await compose.getByRole("button",{name:"닫기",exact:true}).click();
+    const stageRow=drawer.locator(`[data-workflow-step="${step.key}"]`);
+    await stageRow.getByRole("button",{name:step.title + " 자료·도움 요청"}).click();
+    await expect(compose.getByRole("combobox",{name:"요청 대상",exact:true})).toHaveValue("");
+    await expect(compose.getByRole("button",{name:"요청 보내기"})).toBeDisabled();
+    await compose.getByRole("combobox",{name:"요청 대상",exact:true}).selectOption("dot:" + dot.key);
     await compose.getByRole("combobox", {name:/받는 담당자/}).selectOption(ids.operator);
     await compose.getByRole("textbox", {name:"요청 내용"}).fill(note);
     await compose.getByRole("button", {name:"요청 보내기"}).click();
@@ -203,11 +212,12 @@ test("a colleague follows their account notification to one private stage, repli
     await second.getByRole("button", {name:"내 알림"}).click();
     const alert = second.locator('a[href*="stageHelp="]').first();
     await expect(alert).toBeVisible();
+    await expect(alert).toContainText("점 업무 · " + dot.title + " (요청 당시 1번)");
     const address = (await alert.getAttribute("href"))!;
     await alert.click();
     const request = second.getByRole("dialog", {name:"단계 자료 요청"});
     await expect(request).toContainText(step.title);
-    await expect(request).toContainText(dot.title);
+    await expect(request).toContainText("점 업무 · " + dot.title + " (요청 당시 1번)");
     await expect(request).toContainText(note);
     await expect(request.getByRole("link", {name:"업무 단계 열기"})).toHaveCount(0);
     await request.locator('input[type=file]').setInputFiles(document);
@@ -240,7 +250,7 @@ test("a colleague follows their account notification to one private stage, repli
     const stage = drawer.locator('[data-workflow-step="' + step.key + '"]');
     await stage.getByRole("button", {name:step.title + " 단계 펼치기"}).click();
     const dotRow = stage.locator(".workflow-timeline-branch").filter({hasText:dot.title});
-    await dotRow.locator(".workflow-dot-materials > summary").click();
+    await openDotMaterials(dotRow);
     await expect(dotRow).toContainText(document.name);
   } finally {
     await colleague.close();

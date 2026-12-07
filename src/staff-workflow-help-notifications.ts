@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SharedDutyScope } from "./shared-staff-duty-api";
 import type { StageHelpRequest } from "./staff-workflow-stage-help-api";
-import { stageHelpChanged, stageHelpHref, stageHelpLabel } from "./staff-workflow-help-address";
+import { stageHelpChanged, stageHelpHref, stageHelpLabel, stageHelpTargetLabel } from "./staff-workflow-help-address";
 
 const date = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" });
 const compareTime = (r: StageHelpRequest) => r.resolvedAt || r.answeredAt || r.requestedAt;
@@ -53,7 +53,7 @@ export function staffHelpNotifications() {
     for (const row of [...personal].sort((a,b) => Number(actionable(b, actorId)) - Number(actionable(a, actorId)) || compareTime(b).localeCompare(compareTime(a)))) {
       const item = document.createElement("li"), link = document.createElement("a"), title = document.createElement("strong"),
         note = document.createElement("span"), meta = document.createElement("small");
-      link.href = stageHelpHref(row.id); title.textContent = `${row.caseTitle} · ${row.stepTitle}`;
+      link.href = stageHelpHref(row.id); title.textContent = `${row.caseTitle} · ${row.stepTitle} · ${stageHelpTargetLabel(row)}`;
       note.textContent = row.response && row.senderId === actorId ? row.response : row.material || row.note;
       meta.textContent = `${stageHelpLabel[row.state]} · 자료 제공 ${row.recipientName} → 자료 수령 ${row.senderName} · ${date.format(new Date(compareTime(row)))}`;
       link.append(title, note, meta); item.append(link); list.append(item);

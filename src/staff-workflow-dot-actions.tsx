@@ -3,13 +3,14 @@ import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-butt
 import { WorkflowDotMove, type DotMoveControls } from "./staff-workflow-dot-move";
 import type { WorkflowStageSubtask } from "./staff-workflow-model";
 
-export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onToggleDone, onPlan, moveControls }: {
+export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onToggleDone, onPlan, materialsId, moveControls }: {
   dot: WorkflowStageSubtask;
   done: boolean;
   disabled: boolean;
   onEdit?: (dot: WorkflowStageSubtask) => void;
   onRemove?: (dot: WorkflowStageSubtask) => void;
   onPlan?: (dot: WorkflowStageSubtask) => void;
+  materialsId?: string;
   onToggleDone?: (dot: WorkflowStageSubtask) => void;
   moveControls?: DotMoveControls;
 }) {
@@ -20,7 +21,7 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
   const restoreCompletion = useRef(false);
   const [open, setOpen] = useState(false);
   const [choosingRevision, setChoosingRevision] = useState<number | null>(null);
-  const more = !!(onEdit || onRemove || moveControls || onPlan);
+  const more = !!(onEdit || onRemove || moveControls || onPlan || materialsId);
 
   function dismiss(restoreFocus: boolean) {
     menu.current?.hidePopover();
@@ -122,6 +123,15 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
             onClick={() => { dismiss(true); setChoosingRevision(moveControls.revision); }}><WorkflowActionIcon icon="move" />이동</button>}
           {onPlan && <button type="button" role="menuitem" tabIndex={-1} aria-label={"점 업무 일정·협조 · " + dot.title}
             onClick={() => { dismiss(true); onPlan(dot); }}><WorkflowActionIcon icon="calendar" />일정·협조</button>}
+          {materialsId && <button type="button" role="menuitem" tabIndex={-1} aria-controls={materialsId}
+            aria-label={"점 업무 자료 열기 · " + dot.title} onClick={() => {
+              dismiss(true);
+              const materials = document.getElementById(materialsId);
+              if (materials instanceof HTMLDetailsElement) {
+                materials.open = true;
+                materials.querySelector("summary")?.focus();
+              }
+            }}><WorkflowActionIcon icon="attach" />제출 자료</button>}
           {onRemove && <button type="button" role="menuitem" tabIndex={-1} data-destructive aria-label={"점 업무 삭제 · " + dot.title}
             onClick={() => { dismiss(true); onRemove(dot); }}><WorkflowActionIcon icon="remove" />삭제</button>}
         </div>

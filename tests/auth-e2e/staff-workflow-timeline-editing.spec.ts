@@ -1,3 +1,4 @@
+import { openDotMaterials } from "./staff-workflow-fixture";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { workflowProcedures } from "../../src/staff-workflow-model";
@@ -30,7 +31,7 @@ test("moving a completed DOT carrying evidence between stages preserves the orig
     await expect(moved.getByRole("button",{name:"점 업무 완료 취소 · " + names.dot,exact:true})).toBeEnabled();
     await expect(dot).toHaveCount(0);
     await open();
-    await moved.locator(".workflow-dot-materials > summary").click();
+    await openDotMaterials(moved);
     await expect(moved.getByRole("button",{name:names.file + " 다운로드",exact:true})).toBeVisible();
     const more = moved.getByRole("button",{name:"점 업무 더보기 · " + names.dot,exact:true});
     await more.press("Enter");
@@ -40,7 +41,7 @@ test("moving a completed DOT carrying evidence between stages preserves the orig
     await moved.getByRole("button",{name:"이동 적용",exact:true}).click();
     await expect(dot.getByRole("button",{name:"점 업무 완료 취소 · " + names.dot,exact:true})).toBeEnabled();
     await expect(dot.getByRole("button",{name:"점 업무 더보기 · " + names.dot,exact:true})).toBeFocused();
-    await dot.locator(".workflow-dot-materials > summary").click();
+    await openDotMaterials(dot);
     const download = page.waitForEvent("download");
     await dot.getByRole("button",{name:names.file + " 다운로드",exact:true}).click();
     expect(await readFile((await (await download).path())!,"utf8")).toBe("123");

@@ -1,5 +1,5 @@
 import { WorkflowDotActions } from "./staff-workflow-dot-actions";
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import {
   workflowStageSubtaskLimit, workflowStepEstimateLimit, workflowStepTitleLimit,
   type WorkflowDotSettings, type WorkflowRequirement, type WorkflowStageSubtask, type WorkflowStep, type WorkflowTimelineChange,
@@ -36,16 +36,23 @@ export function WorkflowTimelineStepTitle({ title, onEdit, disabled = false }: {
   onEdit?: (opener: HTMLElement) => void;
   disabled?: boolean;
 }) {
+  const touch = useRef(false);
   if (!onEdit) return <h4>{title}</h4>;
-  return <h4 className="workflow-timeline-editable-title" tabIndex={disabled ? undefined : 0}
-    title={disabled ? undefined : "두 번 눌러 단계 제목 수정"} aria-keyshortcuts={disabled ? undefined : "Enter F2"}
-    onDoubleClick={event => { if (!disabled) onEdit(event.currentTarget); }}
-    onKeyDown={event => {
-      if (!disabled && !event.nativeEvent.isComposing && !event.repeat && (event.key === "F2" || event.key === "Enter")) {
-        event.preventDefault();
-        onEdit(event.currentTarget);
+  return <h4 aria-label={title}><button type="button" className="workflow-timeline-editable-title"
+    disabled={disabled} aria-label={title + " 단계 제목 수정"} aria-keyshortcuts="Enter Space F2"
+    title="단계 제목 수정 · 두 번 클릭 또는 터치"
+    onPointerDown={e => { touch.current = e.pointerType !== "mouse"; }}
+    onClick={e => {
+      const activate = !e.detail || touch.current;
+      touch.current = false;
+      if (activate) onEdit(e.currentTarget);
+    }}
+    onDoubleClick={e => onEdit(e.currentTarget)}
+    onKeyDown={e => {
+      if (e.key === "F2" && !e.nativeEvent.isComposing && !e.repeat) {
+        e.preventDefault(); onEdit(e.currentTarget);
       }
-    }}>{title}</h4>;
+    }}>{title}</button></h4>;
 }
 
 export function WorkflowTimelineEstimate({ minutes }: { minutes?: number | null }) {
@@ -56,7 +63,7 @@ export function WorkflowTimelineEstimate({ minutes }: { minutes?: number | null 
   return <span className="workflow-timeline-estimate">예상 {duration}</span>;
 }
 
-export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, onPlan, doneFor, canToggleDot, renderMaterials, moveControls,
+export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, onPlan, doneFor, canToggleDot, renderMaterials, canSubmitMaterials, moveControls,
   children }: {
   subtasks?: readonly WorkflowStageSubtask[];
   disabled?: boolean;
@@ -68,26 +75,34 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   doneFor?: (subtask: WorkflowStageSubtask) => boolean;
   canToggleDot?: (subtask: WorkflowStageSubtask) => boolean;
   moveControls?: DotMoveControls;
-  renderMaterials?: (subtask: WorkflowStageSubtask) => ReactNode;
+  renderMaterials?: (subtask: WorkflowStageSubtask, id: string) => ReactNode;
+  canSubmitMaterials?: boolean;
   children?: ReactNode;
 }) {
+  const materialsPrefix = useId();
   if (!subtasks.length && !onAdd && !children) return null;
   const full = subtasks.length >= workflowStageSubtaskLimit;
   return <section className="workflow-timeline-branches" aria-label="점 업무">
     {!!subtasks.length && <ul className="workflow-timeline-branch-list">
       {subtasks.map(subtask => {
         const done = doneFor ? doneFor(subtask) : !!subtask.done;
+        const materialsId = materialsPrefix + "-" + subtask.key;
         return <li className="workflow-timeline-branch" key={subtask.key}
         data-workflow-subtask={subtask.key} data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={done || undefined}>
         <WorkflowDotLabel controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled}>
-          <span className="workflow-dot-color" aria-hidden="true" style={subtask.color ? { backgroundColor: subtask.color } : undefined} />
-          {subtask.important && <span className="workflow-timeline-star" role="img" aria-label="중요 점 업무">★</span>}
+          {subtask.important
+            ? <svg className="workflow-dot-priority" viewBox="0 0 24 24" role="img" aria-label="중요 점 업무" focusable="false">
+                <title>중요 점 업무</title>
+                <path d="m12 2.5 2.9 6 6.6.9-4.8 4.7 1.2 6.6-5.9-3.1-5.9 3.1 1.1-6.6L2.5 9.4l6.6-.9Z"
+                  fill={subtask.color || "currentColor"} stroke="currentColor" strokeLinejoin="round" strokeWidth="1.8" />
+              </svg>
+            : <span className="workflow-dot-color" aria-hidden="true" style={subtask.color ? { backgroundColor: subtask.color } : undefined} />}
           <strong className="workflow-timeline-branch-text">{subtask.title}</strong>
           {done && <span className="visually-hidden">완료</span>}
         </WorkflowDotLabel>
         <WorkflowDotActions dot={subtask} done={done} disabled={disabled} onToggleDone={!canToggleDot || canToggleDot(subtask) ? onToggleDone : undefined}
-          onEdit={onEdit} onRemove={onRemove} onPlan={onPlan} moveControls={moveControls} />
-        {renderMaterials?.(subtask)}
+          onEdit={onEdit} onRemove={onRemove} onPlan={onPlan} moveControls={moveControls} materialsId={canSubmitMaterials ? materialsId : undefined} />
+        {renderMaterials?.(subtask, materialsId)}
       </li>; })}
     </ul>}
     {onAdd && !children && <button type="button" className="workflow-timeline-branch-add"
