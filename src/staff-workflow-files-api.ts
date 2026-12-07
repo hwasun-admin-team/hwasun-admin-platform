@@ -98,7 +98,8 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     current();
     if (result.error) {
       if (["42501","28000","PGRST301"].includes(result.error.code)) throw new SharedDutyError("access", "이 업무 자료에 접근할 권한이 없습니다.");
-      if (result.error.message === "staff_duty_reference_selection_changed") throw invalid("선택한 원본을 열람할 수 없습니다. 자료 목록을 새로고침해 주세요.");
+      if (result.error.message === "staff_duty_reference_selection_changed")
+        throw new SharedDutyError("invalid", "선택한 원본의 열람 권한이 바뀌었습니다. 자료를 다시 선택해 주세요.", "referenceFiles");
       if (name === "portal_staff_duty_add_reference_files_v1" && result.error.message === "staff_workflow_case_closed")
         throw invalid("완료된 업무에는 참고 자료를 추가할 수 없습니다.");
       if (["22023","23514","23505","40001"].includes(result.error.code)) throw invalid("업무 상태, 선택한 단계와 원본 파일을 다시 확인해 주세요.");

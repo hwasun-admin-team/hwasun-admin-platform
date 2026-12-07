@@ -79,11 +79,16 @@ test("saved DOT and band connect existing originals without an archive and prese
     await expect(readonly.getByRole("button", { name: later + " 원본 받기" })).toHaveCount(0);
     await expect(readonly.getByText("연결된 참고 자료가 없습니다.")).toBeVisible();
     await call("portal_staff_duty_command_v1", randomUUID(), { op: "complete", id: dot.id });
+    await db.query("update portal_private.staff_workflow_cases set status='closed',outcome='확인 완료' where id=$1", [extra]);
     await page.reload();
     const completed = await openFiles(page, dotTitle);
     await completed.locator("summary").filter({ hasText: "연결된 참고 자료" }).click();
     await expect(completed.getByRole("button", { name: later + " 원본 받기" })).toBeVisible();
     await expect(completed.getByRole("button", { name: "기존 자료 연결" })).toHaveCount(0);
+    await page.reload();
+    const closedArchive = await openFiles(page, names.extra);
+    await expect(closedArchive.getByRole("button", { name: "업무 보관함 열기" })).toBeVisible();
+    await expect(closedArchive.getByRole("button", { name: "기존 자료 연결" })).toHaveCount(0);
   } finally {
     await reader.close();
     await page.goto("about:blank");
