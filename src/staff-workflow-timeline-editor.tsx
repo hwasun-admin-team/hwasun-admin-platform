@@ -1,12 +1,12 @@
-import { WorkflowActionButton } from "./workflow-action-button";
+import { WorkflowDotActions } from "./staff-workflow-dot-actions";
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import {
-  workflowDotRecurrenceLabels, workflowStageSubtaskLimit, workflowStepEstimateLimit, workflowStepTitleLimit,
+  workflowStageSubtaskLimit, workflowStepEstimateLimit, workflowStepTitleLimit,
   type WorkflowDotSettings, type WorkflowRequirement, type WorkflowStageSubtask, type WorkflowStep, type WorkflowTimelineChange,
 } from "./staff-workflow-model";
 import "./staff-workflow-timeline-editor.css";
 import { WorkflowDotSettingsFields } from "./workflow-dot-settings-fields";
-import { WorkflowDotMove, type DotMoveControls } from "./staff-workflow-dot-move";
+import { WorkflowDotLabel, type DotMoveControls } from "./staff-workflow-dot-move";
 import { WorkflowHistoryPicker, type ReusableStage, type WorkflowHistorySources } from "./staff-workflow-history-picker";
 
 export type TimelineEditIntent =
@@ -68,40 +68,20 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   renderMaterials?: (subtask: WorkflowStageSubtask) => ReactNode;
   children?: ReactNode;
 }) {
-  const completionFocus = useRef<HTMLButtonElement | null>(null);
-  useLayoutEffect(() => {
-    if (disabled || !completionFocus.current) return;
-    const button = completionFocus.current;
-    completionFocus.current = null;
-    if (button.isConnected && document.activeElement === document.body) button.focus({ preventScroll: true });
-  }, [disabled, subtasks]);
-
   if (!subtasks.length && !onAdd && !children) return null;
   const full = subtasks.length >= workflowStageSubtaskLimit;
   return <section className="workflow-timeline-branches" aria-label="점 업무">
     {!!subtasks.length && <ul className="workflow-timeline-branch-list">
       {subtasks.map(subtask => <li className="workflow-timeline-branch" key={subtask.key}
         data-workflow-subtask={subtask.key} data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={subtask.done || undefined}>
-        <div className="workflow-timeline-branch-label">
+        <WorkflowDotLabel controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled}>
           <span className="workflow-dot-color" aria-hidden="true" style={subtask.color ? { backgroundColor: subtask.color } : undefined} />
           {subtask.important && <span className="workflow-timeline-star" role="img" aria-label="중요 점 업무">★</span>}
-          <span className="workflow-timeline-branch-text"><strong title={subtask.title}>{subtask.title}</strong>
-            <small className="workflow-dot-recurrence">{workflowDotRecurrenceLabels[subtask.recurrence ?? "once"]}</small>
-            {subtask.evidenceHint && <small>준비할 자료 · {subtask.evidenceHint}</small>}</span>
-          {subtask.done && <span className="workflow-timeline-branch-done">완료</span>}
-        </div>
-        {(onToggleDone || onEdit || onRemove || moveControls) && <div className="workflow-controls workflow-timeline-branch-actions">
-          {onToggleDone && <WorkflowActionButton icon="check" disabled={disabled} aria-pressed={!!subtask.done} label={(subtask.done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + subtask.title} tooltip={subtask.done ? "완료 취소" : "완료"}
-            onClick={event => {
-              completionFocus.current = event.currentTarget;
-              onToggleDone(subtask);
-            }} />}
-          {onEdit && <WorkflowActionButton icon="edit" disabled={disabled} label={"점 업무 수정 · " + subtask.title} tooltip="점 업무 수정"
-            onClick={() => onEdit(subtask)} />}
-          {moveControls && <WorkflowDotMove key={moveControls.revision} controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled} />}
-          {onRemove && <WorkflowActionButton icon="remove" disabled={disabled}
-            label={"점 업무 삭제 · " + subtask.title} tooltip="점 업무 삭제" onClick={() => onRemove(subtask)} />}
-        </div>}
+          <strong className="workflow-timeline-branch-text">{subtask.title}</strong>
+          {subtask.done && <span className="visually-hidden">완료</span>}
+        </WorkflowDotLabel>
+        <WorkflowDotActions dot={subtask} disabled={disabled} onToggleDone={onToggleDone}
+          onEdit={onEdit} onRemove={onRemove} moveControls={moveControls} />
         {renderMaterials?.(subtask)}
       </li>)}
     </ul>}

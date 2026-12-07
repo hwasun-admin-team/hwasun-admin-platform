@@ -35,6 +35,8 @@ export function seedCase(closed: boolean): Case {
 
 export async function scenario(page: Page, actor: "operator" | "staff" | "applicant", initial: Case[],
   options: {
+    browserContext?: ReturnType<Page["context"]>;
+    staffRole?: "education" | "education-lead";
     calendarOverrides?: ReadonlyMap<string, Partial<SharedDuty>>;
     files?: StaffWorkflowFile[];
     uploadFiles?: (typeof material)[];
@@ -42,8 +44,9 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
     flowRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
     helpRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
   } = {}) {
-  const service = rolePageRouteService("education", true);
-  await service.attach(page);
+  const service = rolePageRouteService(options.staffRole ?? "education", true);
+  const network = options.browserContext ?? page;
+  await service.attach(network);
   const manager = actor === "operator", owner = actor === "staff";
   const actorName = manager ? managerName : owner ? staffName : "합성 동료";
   const commands: (WorkflowCommand | SharedDutyCommand)[] = [];
@@ -58,7 +61,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
     history.push({ action, actorName, recordedAt, stepKey, note, previousStatus, resultingStatus });
     histories.set(id, history);
   }
-  await page.route("**/storage/v1/object/**", async route => {
+  await network.route("**/storage/v1/object/**", async route => {
     if (!new URL(route.request().url()).pathname.includes("/hwasun-staff-workflow/")) return route.fallback();
     const id = new URL(route.request().url()).pathname.split("/").pop()!;
     if (route.request().method() === "GET") {
@@ -71,7 +74,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
     expect(route.request().method()).toBe("POST");
     return route.fulfill({ json: { Id: id, Key: [ids.project, activeId, id].join("/") } });
   });
-  await page.route("**/rest/v1/rpc/portal_staff_*", async route => {
+  await network.route("**/rest/v1/rpc/portal_staff_*", async route => {
     const rpc = new URL(route.request().url()).pathname.split("/").pop();
     const body = route.request().postDataJSON();
     expect(body).toMatchObject({ p_expected_actor_id: ids[actor], p_project_id: ids.project });

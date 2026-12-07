@@ -5,8 +5,7 @@
   border-radius: 3px;
 }
 
-.workflow-timeline-estimate,
-.workflow-timeline-branch-done {
+.workflow-timeline-estimate {
   justify-self: start;
   display: inline-flex;
   align-items: center;
@@ -36,11 +35,10 @@
 }
 .workflow-timeline-branch {
   position: relative;
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 8px;
+  gap: 1px 4px;
   min-width: 0;
   padding: 4px 6px 4px 8px;
   border: 1px solid #d6e5db;
@@ -59,7 +57,8 @@
 .workflow-timeline-branch-label {
   display: flex;
   align-items: center;
-  flex: 1 1 9rem;
+  align-self: stretch;
+  min-block-size: 28px;
   gap: 6px;
   min-width: 0;
   font-size: .88rem;
@@ -72,8 +71,12 @@
   background: #745091;
   box-shadow: inset 0 0 0 1px #0003;
 }
-.workflow-timeline-branch-text { min-width: 0; overflow-wrap: anywhere; }
-.workflow-timeline-branch-text small, .workflow-timeline-reuse small { display: block; color: #466459; }
+.workflow-timeline-branch-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workflow-timeline-branch:has(.workflow-dot-materials[open]) .workflow-timeline-branch-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workflow-timeline-reuse small { display: block; color: #466459; }
 .workflow-timeline-branch[data-done] .workflow-timeline-branch-label strong { text-decoration: line-through; }
 .workflow-timeline-star {
   flex: none;
@@ -81,9 +84,8 @@
   font-size: 1.05rem;
   line-height: 1;
 }
-.workflow-timeline-branch-done { background: #d9ebe0; color: #245743; }
-.workflow-timeline-branch-actions.workflow-controls { flex: 0 1 auto; gap: 1px; }
-.workflow-timeline-branch-actions:has(.workflow-dot-move-fields) { flex-basis: 100%; }
+.workflow-timeline-branch-actions.workflow-controls { grid-column: 2; justify-self: end; flex-wrap: nowrap; gap: 1px; }
+.workflow-timeline-branch > .workflow-dot-materials { grid-column: 1 / -1; grid-row: 2; }
 .workflow-timeline-branch-add { justify-self: start; }
 .staff-workflow-workspace button.workflow-timeline-remove {
   border-color: #ac6255;
@@ -173,9 +175,9 @@
   .workflow-timeline-editor fieldset { grid-template-columns: minmax(0, 1fr); }
 }
 
-.workflow-dot-move-handle[draggable="true"] { cursor: grab; touch-action: none; }
-.workflow-dot-move-handle:active { cursor: grabbing; }
-.workflow-dot-move-fields { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: .4rem; align-items: end; min-width: 0; }
+.workflow-timeline-branch-label[draggable="true"] { cursor: grab; touch-action: none; user-select: none; }
+.workflow-timeline-branch-label[draggable="true"]:active { cursor: grabbing; }
+.workflow-dot-move-fields { grid-column: 1 / -1; grid-row: 3; display: flex; flex-wrap: wrap; gap: .4rem; align-items: end; min-width: 0; }
 .workflow-dot-move-fields label { display: grid; min-width: 0; max-width: 100%; gap: .2rem; }
 .workflow-dot-move-fields select { max-width: 100%; }
 .workflow-timeline [data-dot-insert] { box-shadow: inset 0 3px #236855; }
@@ -219,7 +221,6 @@
 .workflow-step-heading .workflow-stage-toggle { grid-row: 1 / 3; align-self: stretch; }
 .workflow-stage-actions.workflow-controls { gap: 2px 4px; }
 .workflow-stage-actions .workflow-stage-help { margin: 0; }
-.workflow-dot-recurrence { font-size: .73rem; }
 .workflow-removal-dialog {
   box-sizing: border-box;
   width: min(24rem, calc(100vw - 2rem));
@@ -249,4 +250,41 @@ button.workflow-stage-marker:enabled:is(:hover, :focus-visible) > .workflow-mark
   .workflow-stage-summary-extras { grid-row: 1; }
   .workflow-step-heading[data-stage-summary] .workflow-step-badges { grid-column: 3; }
   .workflow-stage-summary-extras { grid-column: 4; }
+}
+
+.workflow-dot-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  max-width: calc(100vw - 12px);
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
+  border: 1px solid #a4bdb1;
+  border-radius: 8px;
+  background: #fff;
+  color: #254f43;
+  box-shadow: 0 5px 16px #123d302b;
+}
+.workflow-dot-menu:popover-open { display: grid; gap: 1px; }
+.workflow-dot-menu:popover-open:not([data-positioned]) { visibility: hidden; }
+.workflow-dot-menu button[role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 7rem;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 4px;
+  text-align: start;
+  background: transparent;
+  color: inherit;
+}
+.workflow-dot-menu button[role="menuitem"]:is(:hover, :focus-visible) { background: #eaf3ed; }
+.workflow-dot-menu button[data-destructive] { color: #a4352b; }
+.workflow-dot-menu button[data-destructive]:is(:hover, :focus-visible) { background: #ffefeb; }
+@media (pointer: coarse) {
+  .workflow-dot-menu button[role="menuitem"] { min-height: 44px; }
 }

@@ -1,3 +1,5 @@
+import { notifyCalendarSaved } from "./shared-duty-calendar-changes";
+import { calendarPortalHost } from "./shared-duty-calendar-portal";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
@@ -84,6 +86,7 @@ export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId
     }
     const note = readNote(result.data);
     if (!note || note.date !== date || note.text !== text) throw new Error(badResponse);
+    notifyCalendarSaved(scope);
     setState(previous => {
       if (previous?.scope !== scope || previous.attempt !== attempt) return previous;
       const notes = new Map(previous.notes);
@@ -152,7 +155,7 @@ export function CalendarMemoMarker({ date, dateLabel, text, selected, onEdit }: 
       <span aria-hidden="true">📝</span>
     </button>
     {visible && createPortal(<div id={id} ref={tooltip} role="tooltip" className="shared-calendar-memo-preview"
-      onPointerEnter={show} onPointerLeave={leave}>{text}</div>, document.body)}
+      onPointerEnter={show} onPointerLeave={leave}>{text}</div>, calendarPortalHost(trigger.current))}
   </>;
 }
 

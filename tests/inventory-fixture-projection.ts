@@ -53,7 +53,7 @@ export function inventoryFieldFixtureProjection(
 
 /** These integration suites exercise HTTP authorization, using polling rather
  * than opening a real Supabase socket. The smart route suite mocks live events. */
-export async function blockInventoryFixtureRealtime(page: Page) {
+export async function blockInventoryFixtureRealtime(page: Pick<Page, "routeWebSocket">) {
   await page.routeWebSocket("wss://gbqmrsyjxdoyusfcjlna.supabase.co/realtime/v1/websocket*", socket => {
     socket.close({ code: 1000, reason: "Synthetic inventory polling fixture" });
   });
