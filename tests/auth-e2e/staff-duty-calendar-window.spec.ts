@@ -36,7 +36,8 @@ test("a separate calendar preserves the opener, date and view, reuses its window
   await page.getByRole("button",{name:"오늘",exact:true}).click();
   const mainDrawer = await openCalendarRecord(page, task.title);
   await mainDrawer.getByRole("button",{name:"기본 정보 변경",exact:true}).click();
-  const titleDraft = mainDrawer.getByRole("textbox",{name:"업무명",exact:true});
+  const editor = page.getByRole("dialog",{name:"업무 수정",exact:true});
+  const titleDraft = editor.getByRole("textbox",{name:"업무 명",exact:true});
   await titleDraft.fill("저장 전인 원래 창의 초안");
   const widgetDrawer = await openCalendarRecord(widget, task.title);
   await widgetDrawer.getByRole("button",{name:"완료",exact:true}).click();
@@ -45,7 +46,8 @@ test("a separate calendar preserves the opener, date and view, reuses its window
   expect((await saved).ok()).toBe(true);
   await page.bringToFront();
   await expect(titleDraft).toHaveValue("저장 전인 원래 창의 초안");
-  await mainDrawer.getByRole("button",{name:"취소",exact:true}).click();
+  await editor.getByRole("button",{name:"닫기",exact:true}).click();
+  await editor.getByRole("button",{name:"변경 버리기",exact:true}).click();
   await mainDrawer.getByRole("button",{name:"닫기",exact:true}).click();
   await expect(page.getByRole("button",{name:"완료 기록 1건"})).toBeVisible();
   if (await widgetDrawer.isVisible()) await widgetDrawer.getByRole("button",{name:"닫기",exact:true}).click();

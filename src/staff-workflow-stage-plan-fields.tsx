@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   workflowDotRecurrenceLabels, workflowStepEstimateLimit, workflowStageSubtaskLimit, workflowStepTitleLimit,
   type WorkflowStepDefinition, type WorkflowStepPlan,
@@ -6,10 +6,11 @@ import {
 import { WorkflowDotSettingsFields } from "./workflow-dot-settings-fields";
 import "./staff-workflow-stage-plan-fields.css";
 
-export function WorkflowStagePlanFields({ step, index, dots = false, onChange }: {
+export function WorkflowStagePlanFields({ step, index, dots = false, onChange, dotSettings }: {
   step: WorkflowStepDefinition;
   index: number;
   dots?: boolean;
+  dotSettings?: (dotKey:string) => ReactNode;
   onChange?: (plan: WorkflowStepPlan) => void;
 }) {
   const focusNew = useRef<string | null>(null);
@@ -53,6 +54,7 @@ export function WorkflowStagePlanFields({ step, index, dots = false, onChange }:
               onClick={() => changeChildren(children.filter(item => item.key !== child.key))}>제거</button>
             <WorkflowDotSettingsFields value={child} label={row + " " + childLabel}
               onChange={change => changeChildren(children.map(item => item.key === child.key ? { ...item, ...change } : item))} />
+            {dotSettings?.(child.key)}
             <label className="sw-stage-plan-child-evidence">준비할 자료
               <input type="text" maxLength={workflowStepTitleLimit} aria-label={row + " 준비할 자료"} value={child.evidenceHint ?? ""}
                 onChange={event => changeChildren(children.map(item => item.key === child.key
@@ -72,7 +74,7 @@ export function WorkflowStagePlanFields({ step, index, dots = false, onChange }:
         {child.color && <i className="sw-stage-plan-color" style={{ backgroundColor: child.color }} aria-hidden="true" />}
         {child.title}{child.important && <small>중요</small>}
         {child.recurrence === "repeat" && <small>{workflowDotRecurrenceLabels.repeat}</small>}
-        {child.evidenceHint && <span>준비할 자료 · {child.evidenceHint}</span>}</li>)}
+        {child.evidenceHint && <span>준비할 자료 · {child.evidenceHint}</span>}{dotSettings?.(child.key)}</li>)}
     </ul> : null}
   </details>;
 }

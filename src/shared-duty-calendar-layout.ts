@@ -1,7 +1,7 @@
 import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
 import { dutyDateAdd, isDutyScheduledDate } from "./staff-duty-progress";
 import type { DutySchedule } from "./staff-duty-progress-types";
-import { resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
+import { dutyDefaultColor, resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
 
 type Importance = "normal" | "high" | "low";
 export type CalendarInterval = {
@@ -12,6 +12,7 @@ export type CalendarInterval = {
   color: string | null;
   shape: "bar" | "dot";
   shared?: boolean;
+  dotPriority?: number;
   occurrenceOn?: string;
 };
 type Item<T> = { entry: T; interval: CalendarInterval; done: boolean };
@@ -30,11 +31,12 @@ const rank = { high: 0, normal: 1, low: 2 } as const;
 const msPerDay = 86_400_000;
 const columnMask = (first: number, last: number) => ((1 << (last - first + 1)) - 1) << first;
 
-type CalendarTask = Pick<SharedDuty, "dueOn" | "calendar"> & Partial<Pick<SharedDuty, "structure" | "id" | "visibility" | "datePresence">>;
+type CalendarTask = Pick<SharedDuty, "dueOn" | "calendar"> & Partial<Pick<SharedDuty, "structure" | "id" | "visibility" | "datePresence" | "linkedDotColors">>;
 
 export function dutyDatePlan(task: CalendarTask, childIndex?: number): SharedDutyDatePlan {
-  const childSchedule = childIndex === undefined ? undefined : task.structure?.checklist[childIndex]?.schedule;
-  return childSchedule ?? {
+  const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
+  if (child?.childKind === "dot" && !child.schedule) return { startOn: null, dueOn: null, recurring: false };
+  return child?.schedule ?? {
     startOn: task.calendar?.startOn ?? null,
     dueOn: task.dueOn,
     recurring: task.calendar?.recurring ?? false,
@@ -55,7 +57,7 @@ export function dutyCalendarInterval(task: CalendarTask, childIndex?: number): C
   const importance = task.calendar?.importance ?? "normal";
   const singleRecurring = from === through && recurring;
   const shared = task.visibility === "team";
-  const dot = !shared && (importance === "low" || importance === "normal" && singleRecurring);
+  const dot = importance === "low" || !shared && importance === "normal" && singleRecurring;
   return {
     from, through, dueOn, importance, color: resolveDutyCalendarColor(task.calendar, task.id), shared,
     shape: dutyChecklistShape(task,childIndex) ?? (dot ? "dot" : "bar"),
@@ -67,7 +69,12 @@ export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number |
   { start, end }: { start: string; end: string }, completedOn?: string | null, explicitOnly = false): CalendarInterval[] {
   const original = dutyCalendarInterval(task, childIndex);
   const plan = dutyDatePlan(task, childIndex);
-  const occurrences = original && !explicitOnly ? [original] : [];
+  const occurrences: CalendarInterval[] = [];
+  if (original && !explicitOnly) {
+    if (original.shape === "dot" && original.from !== original.through) {
+      occurrences.push({ ...original, through: original.from }, { ...original, from: original.through });
+    } else occurrences.push(original);
+  }
   if (original && !explicitOnly && plan.recurring && plan.repeat) {
     const anchor = original.through;
     const bounds = { startDate: anchor, endDate: completedOn ?? null };
@@ -75,7 +82,7 @@ export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number |
     const rule: DutySchedule = plan.repeat === "daily" ? { ...bounds, kind: "daily", weekdaysOnly: false }
       : plan.repeat === "weekly" ? { ...bounds, kind: "weekly", weekdays: [anchorDate.getUTCDay() || 7] }
         : { ...bounds, kind: "monthly", days: [anchorDate.getUTCDate()] };
-    const shape = dutyChecklistShape(task,childIndex) ?? (!original.shared && original.importance !== "high" ? "dot" : "bar");
+    const shape = dutyChecklistShape(task,childIndex) ?? (original.importance === "low" || !original.shared && original.importance === "normal" ? "dot" : "bar");
     const lastDate = bounds.endDate && bounds.endDate < end ? bounds.endDate : end;
     for (let day = anchor < start ? start : dutyDateAdd(anchor, 1); day <= lastDate; day = dutyDateAdd(day, 1)) {
       if (!isDutyScheduledDate(rule, day)) continue;
@@ -83,14 +90,25 @@ export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number |
     }
   }
   const overrides = task.datePresence?.filter(change => (change.childIndex ?? undefined) === childIndex);
-  if (!overrides?.length) return occurrences;
+  function applyLinkColors(intervals: CalendarInterval[]) {
+    const links = task.linkedDotColors?.filter(link => link.childIndex === (childIndex ?? null));
+    if (!links?.length) return intervals;
+    return intervals.map(interval => {
+      if (interval.shape !== "dot") return interval;
+      const date = interval.occurrenceOn ?? plan.dueOn ?? plan.startOn;
+      const link = links.find(item => item.occurrenceOn === date) ?? links.find(item => !item.occurrenceOn)
+        ?? (!plan.recurring && !interval.occurrenceOn ? links[0] : undefined);
+      return link ? { ...interval, color: link.color ?? dutyDefaultColor(link.parentId) } : interval;
+    });
+  }
+  if (!overrides?.length) return applyLinkColors(occurrences);
   const excluded = overrides.filter(change => !change.visible).map(change => change.date).sort();
   const placed = occurrences.flatMap(interval => {
     let from = interval.from;
     const pieces: CalendarInterval[] = [];
     for (const date of excluded) {
       if (date < from || date > interval.through) continue;
-      // A dot has one visual date. Shortening its range must never create a new dot.
+      // Removing a date can split a ribbon. A DOT endpoint is already one day.
       if (date > from && interval.shape === "bar") pieces.push({ ...interval, from, through: dutyDateAdd(date, -1) });
       from = dutyDateAdd(date, 1);
     }
@@ -103,7 +121,7 @@ export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number |
       calendar: { importance: "normal", color: null, ...task.calendar, startOn: null, recurring: plan.recurring } });
     if (interval) placed.push({ ...interval, shape: dutyChecklistShape(task,childIndex) ?? interval.shape, from: date, through: date, dueOn: null, occurrenceOn: date });
   }
-  return placed;
+  return applyLinkColors(placed);
 }
 
 export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: string, laneLimit: number, viewMonth?: string) {
@@ -128,11 +146,11 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
   for (const item of candidates) {
     const { interval } = item;
     if (interval.shape === "dot") {
-      // Each dot belongs only to its scheduled end, regardless of its start date.
-      const date = interval.through;
-      if (date < weekStart || date > weekEnd) continue;
-      const column = (Date.parse(date) - startTime) / msPerDay;
-      dotsByColumn[column].push(item);
+      for (const date of new Set([interval.from, interval.through])) {
+        if (date < weekStart || date > weekEnd) continue;
+        const column = (Date.parse(date) - startTime) / msPerDay;
+        dotsByColumn[column].push(item);
+      }
       continue;
     }
     const start = interval.from, end = interval.through;
@@ -171,6 +189,7 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
     }
   }
   segments.sort((left, right) => left.lane - right.lane || left.firstColumn - right.firstColumn);
+  for (const dots of dotsByColumn) dots.sort((a, b) => (a.interval.dotPriority ?? 3) - (b.interval.dotPriority ?? 3));
   const dotRowsByColumn = dotsByColumn.map((dots, column) => {
     if (!dots.length || hiddenByColumn[column] > 0) return null;
     const dayMask = 1 << column;

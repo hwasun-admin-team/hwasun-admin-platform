@@ -1,0 +1,64 @@
+import { type ReactNode } from "react";
+import { DutyRecurrenceFields, dutyRepeatLabels } from "./shared-duty-calendar-settings";
+import { SharedDutyDateFields } from "./shared-duty-date-picker";
+import { dutyDateSummary } from "./shared-duty-editor";
+import type { DutyMetadata } from "./shared-duty-metadata";
+import { opsDate } from "./operations-model";
+import { validSharedDutyColor, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+
+type MetadataFieldProps = { value: DutyMetadata; onChange: (value: DutyMetadata) => void };
+export function DutyBudgetFields({value,onChange}: MetadataFieldProps) {
+  return <>
+    <label>지출 여부<select value={value.expenditure === null ? "" : String(value.expenditure)} onChange={event => {
+      const expenditure = event.target.value === "" ? null : event.target.value === "true";
+      onChange(expenditure === true ? {...value,expenditure} : {...value,expenditure,budgetSource:null,paymentMethod:null,amount:null});
+    }}><option value="">미입력</option><option value="false">무지출</option><option value="true">지출 있음</option></select></label>
+    {value.expenditure === true && <>
+      <label>예산 출처<select value={value.budgetSource ?? ""} onChange={event => onChange({...value,budgetSource:(event.target.value || null) as DutyMetadata["budgetSource"]})}>
+        <option value="">미정</option><option>교육청</option><option>지자체</option></select></label>
+      <label>결제 방식<select value={value.paymentMethod ?? ""} onChange={event => onChange({...value,paymentMethod:(event.target.value || null) as DutyMetadata["paymentMethod"]})}>
+        <option value="">미정</option><option>카드</option><option>계좌이체</option></select></label>
+      <label>금액(원, 선택)<input type="number" min="0" max={Number.MAX_SAFE_INTEGER} step="1" value={value.amount ?? ""}
+        onChange={event => onChange({...value,amount:event.target.value === "" ? null : Number(event.target.value)})} /></label>
+    </>}
+  </>;
+}
+export function DutyTeamField({value,onChange}: MetadataFieldProps) {
+  return <label>주관 팀<select value={value.leadTeam ?? ""} onChange={event => onChange({...value,leadTeam:(event.target.value || null) as DutyMetadata["leadTeam"]})}>
+    <option value="">미지정</option><option>교육팀</option><option>행정팀</option></select></label>;
+}
+export function DutyNotesField({value,onChange,children}: MetadataFieldProps & {children?:ReactNode}) {
+  return <><label>업무 메모<textarea rows={4} maxLength={2000} value={value.memo}
+    onChange={event => onChange({...value,memo:event.target.value})} /></label>{children}</>;
+}
+export function calendarSummary(calendar: SharedDutyCalendarSettings, dueOn: string | null) {
+  return [dutyDateSummary(calendar.startOn,dueOn), [calendar.startTime, calendar.endTime].filter(Boolean).join("–"),
+    calendar.recurring ? calendar.repeat ? dutyRepeatLabels[calendar.repeat] : "반복" : "반복 안 함"].filter(Boolean).join(" · ");
+}
+export function DutyScheduleFields({calendar,dueOn,singleDay,onChange,disabled,dueLabel,allowTimes=true}: {
+  calendar: SharedDutyCalendarSettings; dueOn:string|null; singleDay:boolean;
+  onChange:(calendar:SharedDutyCalendarSettings,dueOn:string|null)=>void; disabled?:boolean; dueLabel?:string; allowTimes?:boolean;
+}) {
+  const dated=!!(calendar.startOn || dueOn);
+  return <>
+    <SharedDutyDateFields startOn={calendar.startOn} dueOn={dueOn} singleDay={singleDay} dueLabel={dueLabel} disabled={disabled}
+      onChange={({startOn,dueOn:end}) => onChange({...calendar,startOn,
+        ...(!startOn && !end ? {repeat:undefined,startTime:null,endTime:null} : {})},end)} />
+    {dated && allowTimes && <div className="duty-editor-times">
+      <label>시작 시간<input type="time" value={calendar.startTime ?? ""} onChange={e => onChange({...calendar,startTime:e.target.value || null},dueOn)} /></label>
+      <label>종료 시간<input type="time" value={calendar.endTime ?? ""} onChange={e => onChange({...calendar,endTime:e.target.value || null},dueOn)} /></label>
+    </div>}
+    <DutyRecurrenceFields value={calendar} dueOn={dueOn} onChange={next => onChange(next,dueOn)} />
+  </>;
+}
+
+export function calendarSettingsError(calendar: SharedDutyCalendarSettings, dueOn: string | null) {
+  if (calendar.startOn && dueOn && calendar.startOn > dueOn) return "시작일은 마감일과 같거나 그보다 앞서야 합니다.";
+  if (calendar.startTime && calendar.endTime && calendar.startTime > calendar.endTime && !(calendar.startOn && dueOn && calendar.startOn < dueOn)) return "종료 시간은 시작 시간과 같거나 늦어야 합니다.";
+  if (calendar.repeat && (!calendar.recurring || !calendar.startOn && !dueOn)) return "반복 주기를 지정하려면 시작일이나 마감일을 입력해 주세요.";
+  if (calendar.startOn && !opsDate(calendar.startOn) || calendar.color !== null && !validSharedDutyColor(calendar.color) ||
+      calendar.defaultColor !== undefined && !validSharedDutyColor(calendar.defaultColor)) {
+    return "시작일과 표시 색을 확인해 주세요.";
+  }
+  return "";
+}

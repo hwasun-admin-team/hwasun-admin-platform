@@ -24,7 +24,7 @@ test("loads a private preset in regular registration, edits its name, and adds w
     ]);
     await page.reload();
     await page.getByRole("button",{name:"이 날짜에 업무 등록",exact:true}).click();
-    const form = page.getByRole("dialog",{name:"새 업무 등록",exact:true});
+    const form = page.getByRole("dialog",{name:"새 업무",exact:true});
     await form.getByRole("button",{name:"내 프리셋으로 등록"}).click();
     const picker = form.getByRole("region",{name:"개인 업무 프리셋"});
     await picker.getByRole("combobox",{name:"프리셋 선택",exact:true}).selectOption(id);

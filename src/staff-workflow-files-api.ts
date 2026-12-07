@@ -67,12 +67,12 @@ function parseLibraryPage(data: unknown): WorkflowMaterialPage {
   return { sections: page.sections, items, hasMore: page.hasMore };
 }
 
-async function digest(bytes: ArrayBuffer) {
+export async function workflowFileDigest(bytes: ArrayBuffer) {
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-function contentType(name: string, bytes: Uint8Array) {
+export function workflowFileContentType(name: string, bytes: Uint8Array) {
   if (badName.test(name) || name.length > 200) throw invalid("200자 이내의 원본 파일 이름을 사용해 주세요.");
   if (!allowedName(name)) throw invalid("한글(HWP·HWPX), PDF, Excel, CSV, TXT 또는 사진 파일을 선택해 주세요.");
   try {
@@ -135,7 +135,7 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     catch { current(); throw retry(); }
     current();
     if (response.error || !response.data) throw retry();
-    if (response.data.size !== size || await digest(await response.data.arrayBuffer()) !== hash)
+    if (response.data.size !== size || await workflowFileDigest(await response.data.arrayBuffer()) !== hash)
       throw invalid("저장된 원본의 크기나 검증값이 일치하지 않습니다.");
     current();
     return response.data;
@@ -218,29 +218,33 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
       return bytes;
     },
     async upload(caseId: string, kind: StaffWorkflowFileKind, file: File, requestId: string, stepKey: string | null = null,
-      dotKey: string | null = null, helpRequestId: string | null = null) {
+      dotKey: string | null = null, helpRequestId: string | null = null, dotPlanId: string | null = null) {
       current();
+      if (dotPlanId !== null && (!opsUUID(dotPlanId) || helpRequestId || !stepKey || !dotKey || kind !== "material"))
+        throw invalid("점 업무와 제출할 단계를 다시 선택해 주세요.");
       if (helpRequestId !== null && (!opsUUID(helpRequestId) || !stepKey || kind !== "material"))
         throw invalid("자료 요청과 단계를 다시 선택해 주세요.");
       if (!opsUUID(requestId) || !opsUUID(caseId) || (kind !== "material" && kind !== "final")) throw invalid("업무와 자료 구분을 다시 선택해 주세요.");
       if (file.size < 1 || file.size > staffWorkflowFileMaxBytes) throw invalid("1바이트 이상, 20 MB 이하의 파일을 선택해 주세요.");
       const bytes = await file.arrayBuffer();
-      const mime = contentType(file.name, new Uint8Array(bytes));
-      const sha256 = await digest(bytes);
+      const mime = workflowFileContentType(file.name, new Uint8Array(bytes));
+      const sha256 = await workflowFileDigest(bytes);
       current();
       const reservation = await reserveScopedDutyRequest(scope, "hwasun.staff-workflow-file.v1.",
-        [caseId, kind, stepKey, ...(dotKey ? [dotKey] : []), ...(helpRequestId ? [{ helpRequestId }] : []), file.name, mime, file.size, sha256], requestId);
+        [caseId, kind, stepKey, ...(dotKey ? [dotKey] : []), ...(helpRequestId ? [{ helpRequestId }] : []), ...(dotPlanId ? [{dotPlanId}] : []), file.name, mime, file.size, sha256], requestId);
       const fileId = reservation.id;
       function verified(input: unknown) {
         const saved = parseStaffWorkflowFile(input, caseId);
-        if (saved.id !== fileId || saved.kind !== kind || saved.stepKey !== stepKey || (saved.dotKey ?? null) !== dotKey ||
+        if (saved.id !== fileId || dotPlanId && saved.originalFileId || saved.kind !== kind || saved.stepKey !== stepKey || (saved.dotKey ?? null) !== dotKey ||
             saved.name !== file.name || saved.size !== file.size || saved.mime !== mime || saved.sha256 !== sha256) throw retry();
         reservation.release();
         return saved;
       }
-      const prepare = helpRequestId ? "portal_staff_workflow_help_file_prepare_v1"
+      const prepare = dotPlanId ? "portal_staff_workflow_dot_plan_file_prepare_v1"
+        : helpRequestId ? "portal_staff_workflow_help_file_prepare_v1"
         : dotKey ? "portal_staff_workflow_dot_file_prepare_v1" : "portal_staff_workflow_file_prepare_v1";
       const record = await rpc(prepare, caseId, {
+        ...(dotPlanId ? { p_plan_id: dotPlanId } : {}),
         ...(helpRequestId ? { p_help_id: helpRequestId } : {}),
         ...(dotKey && !helpRequestId ? { p_dot_key: dotKey } : {}),
         p_file_id: fileId, p_kind: kind, p_step_key: stepKey, p_name: file.name, p_mime: mime, p_size: file.size, p_sha256: sha256,

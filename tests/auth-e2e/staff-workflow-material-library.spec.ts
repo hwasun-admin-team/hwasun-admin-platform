@@ -95,7 +95,7 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     await expandCalendarStage(drawer, source.steps[0].key);
     const completedDot = drawer.locator('[data-workflow-subtask="prior-proof"]');
     await expect(completedDot.getByRole("button", { name: "점 업무 완료 취소 · " + dotTitle, exact: true })).toBeVisible();
-    await completedDot.locator("summary").filter({ hasText: "제출 자료" }).click();
+    await completedDot.locator(".workflow-dot-materials > summary").click();
     await completedDot.locator("input[type=file]").setInputFiles(proof);
     await completedDot.getByRole("button", { name: "점 업무 자료 저장", exact: true }).click();
     await expect(completedDot.getByRole("button", { name: proof.name + " 다운로드" })).toBeVisible();
@@ -104,7 +104,7 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     drawer = await openCalendarRecord(page, target.title);
     await expandCalendarStage(drawer, target.steps[0].key);
     const nextDot = drawer.locator('[data-workflow-subtask="next-proof"]');
-    await nextDot.locator("summary").filter({ hasText: "제출 자료" }).click();
+    await nextDot.locator(".workflow-dot-materials > summary").click();
     await nextDot.getByText("이전 자료 불러오기", { exact: true }).click();
     const picker = nextDot.getByRole("region", { name: "지난 제출 자료 찾기" });
     await expect(picker).toContainText(source.title);
@@ -139,7 +139,7 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     drawer = await openCalendarRecord(page, target.title);
     await expandCalendarStage(drawer, target.steps[0].key);
     const linkedDot = drawer.locator('[data-workflow-subtask="next-proof"]');
-    await linkedDot.locator("summary").filter({ hasText: "제출 자료" }).click();
+    await linkedDot.locator(".workflow-dot-materials > summary").click();
     await linkedDot.getByRole("button", { name: proof.name + " 이 DOT에서 연결 해제", exact: true }).click();
     await expect(evidence.locator("summary")).toContainText("원본 0건 · DOT 미첨부 1건");
     await expect(linkedDot.getByRole("button", { name: proof.name + " 다운로드", exact: true })).toHaveCount(0);
@@ -168,7 +168,7 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     const managerDrawer = await openCalendarRecord(managerPage, source.title);
     await expandCalendarStage(managerDrawer, source.steps[0].key);
     const managerDot = managerDrawer.locator('[data-workflow-subtask="prior-proof"]');
-    await managerDot.locator("summary").filter({ hasText: "제출 자료" }).click();
+    await managerDot.locator(".workflow-dot-materials > summary").click();
     const supplement = { ...proof, name: "추가 확인.txt", buffer: Buffer.from("합성 관리자 제출") };
     await managerDot.locator("input[type=file]").setInputFiles(supplement);
     await managerDot.getByRole("button", { name: "점 업무 자료 저장", exact: true }).click();

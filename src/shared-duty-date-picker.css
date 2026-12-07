@@ -24,3 +24,4 @@
 @media (pointer: coarse) {
   .shared-duty-workspace .duty-date-days button { min-height: 44px; }
 }
+.duty-date-mode { display: flex; align-items: center; gap: .5rem; }

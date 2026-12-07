@@ -1,0 +1,143 @@
+import { expect, test } from "@playwright/test";
+import { seoulToday } from "../../src/directory-presentation";
+import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
+import {
+  activeId,
+  activeTitle,
+  openCalendarRecord,
+  recordedAt,
+  scenario,
+  seedCase,
+  seedStep,
+  staffName,
+} from "./staff-workflow-fixture";
+
+function original(index: number, dotKey?: string): StaffWorkflowFile {
+  return {
+    id: `98000000-0000-4000-8000-00000000000${index}`,
+    caseId: activeId,
+    kind: "material",
+    stepKey: "run",
+    dotKey,
+    name: `자료 ${index}.txt`,
+    size: 1,
+    mime: "text/plain",
+    sha256: "a".repeat(64),
+    uploadedAt: recordedAt,
+    uploaderName: staffName,
+  };
+}
+
+for (const width of [360, 1109])
+  test(`calendar detail measures applicable required stages and discloses authorized originals at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 901 });
+    const task = seedCase(false);
+    task.dueOn = seoulToday();
+    task.steps = [
+      { ...seedStep, key: "prepare", title: "준비", status: "done" },
+      {
+        ...seedStep,
+        key: "run",
+        title: "진행",
+        status: "active",
+        subtasks: [
+          { key: "contract", title: "계약 확인", done: true, important: true },
+          { key: "inspection", title: "장비 점검", done: false, important: false, evidenceHint: "안전 장비 점검표" },
+        ],
+      },
+      { ...seedStep, key: "optional", requirement: "optional", status: "pending" },
+      { ...seedStep, key: "exception", status: "skipped" },
+    ];
+    const files = [original(1), original(2, "contract"), original(3, "contract")];
+    await scenario(page, "staff", [task], {
+      files,
+      calendarOverrides: new Map([
+        [
+          task.dutyId,
+          {
+            calendar: { startOn: task.dueOn, startTime: "09:30", endTime: "11:45", importance: "normal", color: null, recurring: false },
+            metadata: {
+              leadTeam: "교육팀",
+              expenditure: true,
+              paymentMethod: "카드",
+              budgetSource: "지자체",
+              amount: 120000,
+              memo: "",
+            },
+          },
+        ],
+      ]),
+    });
+    const drawer = await openCalendarRecord(page, activeTitle);
+    const overview = drawer.locator(".duty-detail-overview");
+    const ring = overview.getByRole("progressbar", { name: "필수 단계 진행률" });
+    await expect(ring).toHaveAttribute("aria-valuenow", "50");
+    await expect(overview).toContainText("필수 1/2단계 완료");
+    await expect(overview).toContainText("교육팀");
+    await expect(overview).toContainText("09:30–11:45");
+    await expect(overview).toContainText("지자체 · 카드 · 120,000원");
+    const ringBounds = (await ring.boundingBox())!,
+      titleBounds = (await overview.locator(".duty-detail-title").boundingBox())!;
+    expect(ringBounds.x + ringBounds.width).toBeLessThanOrEqual(titleBounds.x);
+    expect(await drawer.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const stage = drawer.locator('[data-workflow-step="run"]');
+    const clip = stage.getByRole("button", { name: "진행 첨부파일 1개", exact: true });
+    await expect(clip).toBeVisible();
+    await expect(stage.getByRole("button", { name: files[0].name + " 다운로드" })).toBeHidden();
+    await clip.focus();
+    await clip.press("Enter");
+    await expect(stage.getByRole("button", { name: files[0].name + " 다운로드" })).toBeVisible();
+    await expect(stage.getByRole("button", { name: "진행 진행 자료 파일 선택", exact: true })).toBeVisible();
+    await clip.click();
+    const dot = stage.locator('[data-workflow-subtask="contract"] .workflow-dot-materials');
+    const hint = stage.locator('[data-workflow-subtask="inspection"] .workflow-dot-materials');
+    await expect(dot.locator(":scope > summary")).toContainText("첨부파일 2개");
+    await expect(hint.locator(":scope > summary")).toContainText("자료 추가");
+    await expect(hint.locator(":scope > summary")).not.toContainText("첨부파일");
+    await expect(dot.getByRole("button", { name: files[1].name + " 다운로드" })).toBeHidden();
+    await dot.locator(":scope > summary").press("Enter");
+    await expect(dot.getByRole("button", { name: files[1].name + " 다운로드" })).toBeVisible();
+    await dot.locator(":scope > summary").press("Space");
+    const toggle = stage.getByRole("button", { name: "진행 단계 완료", exact: true });
+    await toggle.click();
+    await expect(ring).toHaveAttribute("aria-valuenow", "100");
+    await expect(drawer.getByRole("button", { name: "업무 상태 · 진행 중" })).toBeVisible();
+    await stage.getByRole("button", { name: "진행 단계 완료 취소", exact: true }).click();
+    await expect(ring).toHaveAttribute("aria-valuenow", "50");
+    await page.reload();
+    await openCalendarRecord(page, activeTitle);
+    await expect(ring).toHaveAttribute("aria-valuenow", "50");
+  });
+
+test("unavailable files reveal no paperclips and an empty stage denominator keeps the duty status", async ({
+  page,
+}) => {
+  const task = seedCase(false);
+  task.dueOn = seoulToday();
+  task.steps = [
+    {
+      ...seedStep,
+      key: "run",
+      title: "선택 단계",
+      requirement: "optional",
+      status: "pending",
+      subtasks: [{ key: "support", title: "도움 요청", important: false, done: true, evidenceHint: "자료 확인 요청" }],
+    },
+  ];
+  await scenario(page, "staff", [task], { files: [original(1), original(2, "support")] });
+  await page.route("**/rest/v1/rpc/portal_staff_workflow_file_list_v1", (route) =>
+    route.fulfill({ status: 403, json: { code: "42501" } }),
+  );
+  const drawer = await openCalendarRecord(page, activeTitle);
+  const overview = drawer.locator(".duty-detail-overview");
+  await expect(overview).toContainText("적용할 필수 단계 없음");
+  await expect(overview.getByRole("progressbar")).toHaveCount(0);
+  await expect(overview.getByText("진행 중", { exact: true })).toBeVisible();
+  const stage = drawer.locator('[data-workflow-step="run"]');
+  await stage.getByRole("button", { name: "선택 단계 단계 펼치기" }).click();
+  await expect(stage.locator(".workflow-stage-attachments")).toHaveCount(0);
+  await expect(stage.locator(".workflow-dot-material-summary")).not.toContainText("첨부파일");
+  await expect(drawer.getByText("자료 1.txt", { exact: true })).toHaveCount(0);
+});

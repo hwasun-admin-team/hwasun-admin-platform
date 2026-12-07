@@ -12,7 +12,7 @@ import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { recordedDutyTitles } from "./shared-duty-board-defaults";
 import type { CalendarTimelineSource } from "./shared-duty-calendar-timeline";
 import { calendarWeekStart } from "./staff-duty-calendar-days";
-import { dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek } from "./shared-duty-calendar-layout";
+import { dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek, type CalendarInterval } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
 import { opsDate } from "./operations-model";
 import { dutyDateAdd } from "./staff-duty-progress";
@@ -22,6 +22,13 @@ import { CalendarMemoDialog, CalendarMemoMarker, useCalendarMemos, type Calendar
 import { CalendarQuickRail, calendarTemplateDragType } from "./shared-duty-calendar-quick-rail";
 import type { CalendarQuickCategory, CalendarQuickTask } from "./shared-duty-calendar-suggestions";
 import { boardQuickId } from "./shared-duty-board-defaults";
+import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
+import { useCalendarDotPlans } from "./shared-duty-calendar-dot-plans";
+import { calendarDotSignals, calendarDotPriority, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters } from "./shared-duty-calendar-signals";
+import { CalendarSignalControls, DeadlineSymbol, DotSymbol } from "./shared-duty-calendar-signal-controls";
+import { dutyBudgetBadge, dutyBudgetSummary } from "./shared-duty-metadata";
+import { resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
+import { openDotAssignment } from "./workflow-dot-assignment-events";
 import "./shared-duty-calendar.css";
 
 export type { CalendarQuickTask } from "./shared-duty-calendar-suggestions";
@@ -30,6 +37,9 @@ type Mode = "month" | "week";
 type WorkflowIntent = "archive" | "evidence";
 type Props = {
   focusToggle?: ReactNode;
+  loadDotPlans?: () => Promise<WorkflowDotPlan[]>;
+  dotRevision?: number;
+  actorTeam?: string | null;
   tasks: readonly SharedDuty[];
   today: string;
   actorId: string;
@@ -74,6 +84,7 @@ type Props = {
   canEditDetails?: (task: SharedDuty, childIndex?: number) => boolean;
 };
 type CalendarEntry = {
+  plan?: WorkflowDotPlan;
   task: SharedDuty;
   childIndex?: number;
   occurrenceOn?: string;
@@ -141,6 +152,29 @@ function calendarEntries(task: SharedDuty, includeParent = false): CalendarEntry
   return includeParent ? [parent, ...entries] : entries;
 }
 
+function scopedDotEntry(plan: WorkflowDotPlan, parent: SharedDuty | undefined): CalendarEntry {
+  const task: SharedDuty = {
+    id: plan.id, title: plan.dotTitle, assigneeId: plan.assigneeId ?? plan.requesterId,
+    assigneeName: plan.assigneeName ?? plan.requesterName, assignedByName: plan.requesterName,
+    assignedAt: "", completedAt: null, completedByName: null, dueOn: plan.dueOn,
+    metadata: plan.metadata, revision: plan.revision, structure: null, visibility: "private",
+    calendar: { ...defaultSharedDutyCalendar, importance: "low", startOn: plan.startOn,
+      color: parent ? resolveDutyCalendarColor(parent.calendar, parent.id) : plan.color },
+  };
+  return { task, plan, title: plan.dotTitle, done: plan.done, workType: null };
+}
+
+function signals(entry: CalendarEntry, today: string, actorId: string) {
+  return calendarDotSignals(entryDates(entry).dueOn, today, entry.done, actorId, entry.plan?.requesterId, entry.plan?.assigneeId);
+}
+
+function entrySummary(entry: CalendarEntry, today: string, actorId: string) {
+  const state = signals(entry, today, actorId);
+  return [entry.plan && [entry.plan.caseTitle, entry.plan.stepTitle].filter(Boolean).join(" › "),
+    entry.task.metadata?.leadTeam, state.cooperation && "협조 업무", dotDeadlineLabel(state),
+    "예산 " + dutyBudgetSummary(entry.task.metadata)].filter(Boolean).join(" · ");
+}
+
 function fromTrigger(trigger: TaskTrigger, tasks: readonly SharedDuty[]) {
   const task = tasks.find(item => item.id === trigger.entry.task.id);
   if (!task) return undefined;
@@ -165,8 +199,9 @@ function entryCategory({ task, childIndex }: CalendarEntry, categories?: Readonl
   return childSection?.trim() || categories?.get(task.id)?.trim() || task.structure?.section?.trim();
 }
 
-function OverflowTaskRow({ entry, middle, shape, shared, collapsed, open }: {
+function OverflowTaskRow({ entry, summary, middle, shape, shared, collapsed, open }: {
   middle?: string;
+  summary: string;
   entry: CalendarEntry; shape: "bar" | "dot"; shared?: boolean; collapsed: boolean; open: () => void;
 }) {
   const kindId = useId();
@@ -188,16 +223,17 @@ function OverflowTaskRow({ entry, middle, shape, shared, collapsed, open }: {
         {middle && <span className="shared-calendar-overflow-parent">중분류 {middle}</span>}
         {collapsed && <span className="shared-calendar-overflow-hidden">접힌 일정</span>}
         <span className="shared-calendar-overflow-status" data-completed={entry.done}>{status}</span>
-        <span>담당 {dutyAssigneeLabel(entry.task)}</span>
+        <span>담당 {dutyAssigneeLabel(entry.task)}</span><span>{summary}</span>
         <span>{!dueOn && startOn ? "시작" : "마감"} {shownDate ? <time dateTime={shownDate}>{shownDate}</time> : "미정"}</span>
       </span>
     </button>
   </li>;
 }
 
-function DutyAgendaRow({ entry, category, middle, triggerProps, menuProps, canEdit, onEdit, busy }: {
+function DutyAgendaRow({ entry, summary, category, middle, triggerProps, menuProps, canEdit, onEdit, busy }: {
   entry: CalendarEntry;
   category?: string;
+  summary: string;
   middle?: string;
   triggerProps: ButtonHTMLAttributes<HTMLButtonElement>;
   menuProps?: ButtonHTMLAttributes<HTMLButtonElement>;
@@ -211,7 +247,7 @@ function DutyAgendaRow({ entry, category, middle, triggerProps, menuProps, canEd
   const shownDate = dueOn ?? startOn;
   const nameId = useId();
   const parentId = useId();
-  const editable = !!onEdit && !!canEdit?.(task, childIndex);
+  const editable = !entry.plan && !!onEdit && !!canEdit?.(task, childIndex);
   const editParent = child && !!onEdit && !!canEdit?.(task);
   const recorded = recordedDutyTitles(task, childIndex);
   return <li className="shared-duty-calendar-task" data-work-type={workType ?? undefined}
@@ -233,6 +269,7 @@ function DutyAgendaRow({ entry, category, middle, triggerProps, menuProps, canEd
           {middle && (child || title !== middle) && <div><dt>중분류</dt><dd id={parentId}>{middle}</dd></div>}
           {!child && recorded.length > 0 && (recorded.length > 1 || recorded[0] !== title) &&
             <div><dt>하위업무</dt><dd>{recorded.join(" · ")}</dd></div>}
+          <div><dt>업무 정보</dt><dd>{summary}</dd></div>
           <div><dt>담당</dt><dd>{dutyAssigneeLabel(task)}</dd></div>
           <div><dt>{!dueOn && startOn ? "시작" : "마감"}</dt>
             <dd>{shownDate ? <time dateTime={shownDate}>{shownDate}</time> : "미정"}</dd></div>
@@ -252,13 +289,15 @@ function DutyAgendaRow({ entry, category, middle, triggerProps, menuProps, canEd
   </li>;
 }
 
-export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
+export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0, actorTeam, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, timeline, onOpenWorkflow, onRegisterDate, quickCategories, recurringQuickCategories, canEditQuick, onEditQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
   onOpenTask, onPlaceExisting, canEditDetails, onEditDetails }: Props) {
   const [initialView] = useState(() => readCalendarView(window.location.href));
   const [mode, setMode] = useState<Mode>(initialView.mode ?? "month");
+  const [signalFilters, setSignalFilters] = useState(windowFilters?.signals ?? noSignalFilters);
+  const planList = useCalendarDotPlans(loadDotPlans, dotRevision);
   const [search, setSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const [selection, setSelection] = useState(() => ({ key: selectionStorageKey, date: initialView.date ?? restoreDate(selectionStorageKey) }));
@@ -310,28 +349,43 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
   const quickById = useMemo(() => new Map([...(quickCategories ?? []), ...(recurringQuickCategories ?? [])]
     .flatMap(group => group.tasks.map(task => [task.id, task] as const))), [quickCategories, recurringQuickCategories]);
   const sectionFilter = workflowSectionKey(categoryFilter ?? "");
-  const scopedEntries = useMemo(() => tasks.flatMap(task => calendarEntries(task, true))
-    .filter(entry => filterTask ? filterTask(entry.task, entry.childIndex)
-      : !sectionFilter || workflowSectionKey(entryCategory(entry, categoryByDuty) || "미지정") === sectionFilter),
-  [tasks, categoryByDuty, sectionFilter, filterTask]);
+  const scopedEntries = useMemo(() => {
+    const ordinary = tasks.flatMap(task => calendarEntries(task, true)).filter(entry => filterTask
+      ? filterTask(entry.task, entry.childIndex) : !sectionFilter || workflowSectionKey(entryCategory(entry, categoryByDuty) || "미지정") === sectionFilter);
+    const parents = new Map(tasks.map(task => [task.id, task]));
+    const dots = planList.plans.flatMap(plan => {
+      const parent = parents.get(plan.dutyId);
+      if (windowRange === "team" && !parent) return [];
+      if (windowFilters?.assignee && plan.requesterId !== windowFilters.assignee && plan.assigneeId !== windowFilters.assignee) return [];
+      if (personalFilterActive && plan.requesterId !== actorId && plan.assigneeId !== actorId) return [];
+      if (sectionFilter && !personalFilterActive && (!parent || filterTask && !filterTask(parent))) return [];
+      return [scopedDotEntry(plan, parent)];
+    });
+    return [...ordinary, ...dots];
+  }, [tasks, categoryByDuty, sectionFilter, filterTask, planList.plans, actorId, windowRange, windowFilters?.assignee, personalFilterActive]);
   const { start, end } = range(date, mode);
   const scheduled = useMemo(() => scopedEntries.flatMap(entry => {
-    // A child inheriting the parent's schedule already represents that period on the grid.
-    const explicitOnly = entry.childIndex === undefined && !!entry.task.structure?.checklist.some(child => !child.schedule);
+    const explicitOnly = entry.childIndex === undefined && !!entry.task.structure?.checklist.some(child => !child.schedule && child.childKind !== "dot");
     const completedAt = entry.task.completedSubtasks?.find(item => item.index === entry.childIndex)?.completedAt ?? entry.task.completedAt;
     const completedOn = completedAt ? seoulToday(new Date(completedAt)) : null;
     return dutyCalendarOccurrences(entry.task, entry.childIndex, { start, end }, completedOn, explicitOnly)
-      .map(interval => ({ entry: interval.occurrenceOn ? { ...entry, occurrenceOn: interval.occurrenceOn } : entry, interval, done: entry.done }));
-  }), [scopedEntries, start, end]);
+      .flatMap(interval => {
+        const occurrence = interval.occurrenceOn ? { ...entry, occurrenceOn: interval.occurrenceOn } : entry;
+        const state = calendarDotSignals(interval.dueOn, today, entry.done, actorId, entry.plan?.requesterId, entry.plan?.assigneeId);
+        if (!matchesCalendarSignals(signalFilters, entry.task.metadata?.leadTeam ?? null, state)) return [];
+        return [{ entry: occurrence, interval: { ...interval, dotPriority: calendarDotPriority(state, entry.done) }, done: entry.done }];
+      });
+  }), [scopedEntries, start, end, signalFilters, today, actorId]);
   const term = workflowSectionKey(search);
   const searchResults = useMemo(() => term ? scopedEntries.filter(entry => {
-    const searchable = [entry.title, entry.task.title, middleTitles?.get(entry.task.id), entryCategory(entry, categoryByDuty)].join(" ");
+    if (!matchesCalendarSignals(signalFilters, entry.task.metadata?.leadTeam ?? null, signals(entry, today, actorId))) return false;
+    const searchable = [entry.title, entry.plan?.caseTitle, entry.plan?.stepTitle, entry.task.title, middleTitles?.get(entry.task.id), entryCategory(entry, categoryByDuty)].join(" ");
     const text = workflowSectionKey(searchable);
     return term.split(/\s+/u).every(value => text.includes(value));
   })
     .sort((left, right) => Number(left.done) - Number(right.done) ||
       (dutyDatePlan(left.task, left.childIndex).dueOn ?? "9999").localeCompare(dutyDatePlan(right.task, right.childIndex).dueOn ?? "9999") ||
-      left.title.localeCompare(right.title, "ko")) : [], [scopedEntries, term, categoryByDuty, middleTitles]);
+      left.title.localeCompare(right.title, "ko")) : [], [scopedEntries, term, categoryByDuty, middleTitles, signalFilters, today, actorId]);
   const templateResults = useMemo(() => term ? [...quickById.values()].filter(task => task.kind === "template" &&
     term.split(/\s+/u).every(part => workflowSectionKey([task.title, task.category, task.parentTitle ?? ""].join(" ")).includes(part))) : [],
   [quickById, term]);
@@ -358,7 +412,7 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
         const rowDots = inHeader ? [] : visibleDots;
         const row = rowDots.length || !headerOverflow && (hidden || extraDots)
           ? { lane: plannedRow?.lane ?? laneLimit, dots: rowDots, hidden, extraDots } : null;
-        const count = scheduled.filter(({ interval }) => value >= interval.from && value <= interval.through).length;
+        const count = ribbons.length + dots.length;
         return {
           value, count, ribbons, dots, shared: ribbons.some(item => item.interval.shared),
           visibleDots, headerDots: inHeader ? visibleDots : [],
@@ -382,12 +436,16 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
       }
     }
     return items.map(item => ({ ...item, collapsed: !visible.has(entryKey(item.entry)) }))
-      .sort((left, right) => Number(right.collapsed) - Number(left.collapsed));
+      .sort((left, right) => Number(left.interval.shape === "dot") - Number(right.interval.shape === "dot")
+        || (left.interval.shape === "dot" ? (left.interval.dotPriority ?? 3) - (right.interval.dotPriority ?? 3) : 0)
+        || Number(right.collapsed) - Number(left.collapsed));
   }, [overflow, overflowDay, overflowWeek]);
   useLayoutEffect(() => { setOverflow(null); }, [scheduled, busy, mode, start, date, compactBoard]);
 
   const activeTasks = useMemo(() => scheduled.filter(({ interval }) => date >= interval.from && date <= interval.through)
     .sort((left, right) => Number(left.done) - Number(right.done)
+      || Number(left.interval.shape === "dot") - Number(right.interval.shape === "dot")
+      || (left.interval.shape === "dot" ? left.interval.dotPriority - right.interval.dotPriority : 0)
       || Number(!!right.interval.shared) - Number(!!left.interval.shared)
       || Number(right.interval.importance === "high") - Number(left.interval.importance === "high")
       || (left.interval.dueOn ?? "9999").localeCompare(right.interval.dueOn ?? "9999")
@@ -622,6 +680,11 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
   }
 
   function taskTrigger(entry: CalendarEntry, entryDate: string, surface: string, options: { swatch?: boolean; ribbon?: boolean } = {}): ButtonHTMLAttributes<HTMLButtonElement> {
+    if (entry.plan) return {
+      "aria-label": "업무 상세 보기 · " + entry.title,
+      title: [entry.title, entrySummary(entry, today, actorId)].join(" · "), disabled: busy,
+      onClick: () => { selectDate(entryDate); openDotAssignment(entry.plan!.id); },
+    };
     const key = surface + ":" + entryKey(entry);
     const open = !!menuEntry && menu?.key === key;
     const described = !!hintEntry && hint?.key === key && !menu && !dialog;
@@ -681,14 +744,26 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
     };
   }
 
-  function dotButton({ entry, interval }: typeof scheduled[number], value: string, position: "header" | "row") {
+  function markerTags(entry: CalendarEntry) {
+    const team = entry.task.metadata?.leadTeam;
+    const crossTeam = entry.plan?.assigneeId && entry.plan.assigneeId !== entry.plan.requesterId && team !== actorTeam;
+    return <span className="shared-calendar-marker-tags" aria-hidden="true">
+      {team && (windowRange === "institution" || crossTeam) && <span className="shared-calendar-marker-team">{team}</span>}
+      <span className="shared-calendar-marker-budget">{dutyBudgetBadge(entry.task.metadata)}</span>
+    </span>;
+  }
+
+  function dotButton({ entry, interval }: {entry: CalendarEntry; interval: CalendarInterval}, value: string, position: "header" | "row") {
     const key = entryKey(entry);
+    const state = signals(entry, today, actorId);
     return <button key={key} type="button" className="shared-duty-calendar-swatch"
       data-calendar-header-dot={position === "header" ? key : undefined}
       data-calendar-row-dot={position === "row" ? key : undefined}
       data-work-type={entry.workType ?? undefined} data-color={interval.color ?? undefined}
       style={interval.color ? { "--calendar-entry-color": interval.color } as CSSProperties : undefined}
-      tabIndex={value === date ? 0 : -1} {...taskTrigger(entry, value, position + "-dot", { swatch: true })} />;
+      tabIndex={value === date ? 0 : -1} {...taskTrigger(entry, value, position + "-dot", { swatch: true })}
+      data-calendar-symbol="" title={entry.title + " · " + entrySummary(entry, today, actorId)}
+      aria-description={entrySummary(entry, today, actorId)}><DotSymbol cooperation={state.cooperation} /><DeadlineSymbol deadline={state.deadline} /></button>;
   }
 
   function overflowButton(value: string, ribbons: number, dots: number) {
@@ -790,8 +865,10 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
         <button type="button" aria-pressed={mode === "week"} onClick={() => changeMode("week")}>주간</button>
       </div>
       {focusToggle}
-      {windowRange && windowFilters && <CalendarWindowLink filters={windowFilters} date={date} mode={mode} range={windowRange} personal={personalFilterActive} />}
+      {windowRange && windowFilters && <CalendarWindowLink filters={{ ...windowFilters, signals: signalFilters }} date={date} mode={mode} range={windowRange} personal={personalFilterActive} />}
     </header>
+    <CalendarSignalControls filters={signalFilters} change={setSignalFilters} />
+    {planList.error && <p className="shared-calendar-dot-load-error" role="status">단계별 점 업무 일정을 불러오지 못했습니다.</p>}
     <div className="shared-duty-calendar-grid" data-mode={mode}
       style={{ "--calendar-week-count": weeks.length } as CSSProperties}>
       <div className="shared-duty-calendar-weekdays" aria-hidden="true">
@@ -853,10 +930,12 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
                         onClick={event => {
                           const opener = dateButton(value) ?? event.currentTarget;
                           setPickerDate(null);
-                          onOpenTask(entry.task.id, entry.childIndex, opener, value);
+                          if (entry.plan) openDotAssignment(entry.plan.id);
+                          else onOpenTask(entry.task.id, entry.childIndex, opener, value);
                         }}>
                         <span className="shared-calendar-date-task-name">{entry.title}</span>
                         <small>{entry.done ? "완료 · " : ""}{entryCategory(entry, categoryByDuty) || entry.task.assigneeName}</small>
+                        <small>{entrySummary(entry, today, actorId)}</small>
                       </button>
                     </li>)}
                   </ul>}
@@ -899,9 +978,10 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
                 data-completed={entry.done ? "true" : undefined} data-deadline={deadline ? "true" : undefined}
                 data-continues-left={continuesLeft ? "true" : undefined} data-continues-right={continuesRight ? "true" : undefined}>
                 <button type="button" className="shared-duty-calendar-preview" {...taskTrigger(entry, triggerDate, week.from + ":" + from, { ribbon: true })}
-                  aria-description={[(interval.shared && "공유 업무"), description].filter(Boolean).join(" · ") || undefined} tabIndex={tabIndex}>
+                  aria-description={[(interval.shared && "공유 업무"), description, entrySummary(entry, today, actorId)].filter(Boolean).join(" · ") || undefined} tabIndex={tabIndex}>
+                  <DeadlineSymbol deadline={signals(entry, today, actorId).deadline} />
                   {interval.shared && <CalendarShareMark place="ribbon" />}
-                  <span className="shared-duty-calendar-preview-title">{entry.title}</span>
+                  <span className="shared-duty-calendar-preview-title">{entry.title}</span>{markerTags(entry)}
                   {continuesRight && <span className="shared-duty-calendar-continue" aria-hidden="true" />}
                   {deadline && <span className="shared-duty-calendar-deadline-edge" aria-hidden="true" />}
                 </button>
@@ -917,10 +997,12 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
                 {!compactBoard && dotButton(item, value, "row")}
                 {dots.length <= 2 && <button type="button" className="shared-duty-calendar-preview"
                   {...taskTrigger(item.entry, value, "dot-title")} tabIndex={value === date ? 0 : -1}
-                  title={item.entry.title}>
-                  {compactBoard && <span className="shared-duty-calendar-dot" aria-hidden="true"
-                    style={item.interval.color ? { "--calendar-entry-color": item.interval.color } as CSSProperties : undefined} />}
-                  <span className="shared-duty-calendar-preview-title">{item.entry.title}</span>
+                  title={item.entry.title + " · " + entrySummary(item.entry, today, actorId)} aria-description={entrySummary(item.entry, today, actorId)}>
+                  {compactBoard && <span className="shared-calendar-inline-symbol" aria-hidden="true"
+                    style={item.interval.color ? { "--calendar-entry-color": item.interval.color } as CSSProperties : undefined}>
+                    <DotSymbol cooperation={!!item.entry.plan?.assigneeId && item.entry.plan.assigneeId !== item.entry.plan.requesterId} />
+                    <DeadlineSymbol deadline={signals(item.entry, today, actorId).deadline} /></span>}
+                  <span className="shared-duty-calendar-preview-title">{item.entry.title}</span>{markerTags(item.entry)}
                 </button>}
               </div>)}
               {overflowButton(value, row.hidden, row.extraDots)}
@@ -930,11 +1012,16 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
         </div>)}
       </div>
     </div>
-    <ul className="shared-duty-calendar-legend" aria-label="캘린더 표시 기준">
-      <li><span className="shared-duty-calendar-dot" aria-hidden="true" />낮은 중요도·하루 반복</li>
+    <details className="shared-calendar-marker-legend" open={!compactBoard}>
+      <summary>캘린더 표시 기준</summary>
+      <ul className="shared-duty-calendar-legend" aria-label="캘린더 표시 기준">
+      <li><DotSymbol cooperation={false} />일반 점 업무</li><li><DotSymbol cooperation />협조 점 업무</li>
+      <li><DeadlineSymbol deadline="soon" />마감 3일 전~당일</li><li><DeadlineSymbol deadline="overdue" />기한초과</li>
+      <li>교·지 = 교육청·지자체 예산</li><li>카드·이체 = 카드·계좌이체</li>
       <li><span className="shared-duty-calendar-continue" aria-hidden="true" />다음 구간으로 이어짐</li>
       <li><span className="shared-duty-calendar-deadline-edge" aria-hidden="true" />마감일</li>
-    </ul>
+      </ul>
+    </details>
     </div>
     <section id={agendaId} className="shared-duty-calendar-agenda" aria-labelledby={agendaHeadingId}>
       <header>
@@ -947,8 +1034,8 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
         </div>
       </header>
       {activeTasks.length ? <ul className="shared-duty-calendar-task-list">
-        {activeTasks.map(({ entry }) => <DutyAgendaRow key={entryKey(entry)} entry={entry} triggerProps={taskTrigger(entry, date, "agenda")}
-          menuProps={onOpenTask ? taskTrigger(entry, date, "agenda-menu") : undefined}
+        {activeTasks.map(({ entry }) => <DutyAgendaRow key={entryKey(entry)} entry={entry} summary={entrySummary(entry, today, actorId)} triggerProps={taskTrigger(entry, date, "agenda")}
+          menuProps={!entry.plan && onOpenTask ? taskTrigger(entry, date, "agenda-menu") : undefined}
           category={entryCategory(entry, categoryByDuty)} middle={middleTitles?.get(entry.task.id)} busy={busy} canEdit={canEditDetails}
           onEdit={onEditDetails ? editFromAgenda : undefined} />)}
       </ul> : <p className="shared-duty-empty">{sectionFilter ? "선택한 분류에는 이날 예정된 업무가 없습니다." : "이 날짜에 예정된 업무가 없습니다."}</p>}
@@ -970,9 +1057,9 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
           {searchCount > 0 && <ul>
             {searchResults.slice(0, 6).map(entry => <li key={entryKey(entry)}>
               <button type="button" disabled={busy} aria-label={"업무 상세 보기 · " + entry.title}
-                onClick={event => onOpenTask(entry.task.id, entry.childIndex, event.currentTarget)}>
+                onClick={event => entry.plan ? openDotAssignment(entry.plan.id) : onOpenTask(entry.task.id, entry.childIndex, event.currentTarget)}>
                 <strong>{entry.title}</strong>
-                <small>{entry.childIndex !== undefined ? "하위 · " + (middleTitles?.get(entry.task.id) ?? entry.task.title)
+                <small>{entry.plan ? entry.plan.caseTitle + " › " + entry.plan.stepTitle : entry.childIndex !== undefined ? "하위 · " + (middleTitles?.get(entry.task.id) ?? entry.task.title)
                   : middleTitles?.get(entry.task.id) ? "중분류 · " + middleTitles.get(entry.task.id) : "개별 업무"}</small>
                 <small>{entryCategory(entry, categoryByDuty) || "분류 미지정"}</small>
                 <small>{entry.done ? "완료 · " : ""}{dutyDatePlan(entry.task, entry.childIndex).dueOn ?? "마감일 미정"}</small>
@@ -1005,9 +1092,10 @@ export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, s
         if (restore && overflow.anchor.isConnected) overflow.anchor.focus({ preventScroll: true });
       }}>
       <ol>{overflowRows.map(({ entry, interval, collapsed }) =>
-        <OverflowTaskRow key={entryKey(entry)} entry={entry} middle={middleTitles?.get(entry.task.id)} shape={interval.shape} shared={interval.shared} collapsed={collapsed} open={() => {
+        <OverflowTaskRow key={entryKey(entry)} entry={entry} summary={entrySummary(entry, today, actorId)} middle={middleTitles?.get(entry.task.id)} shape={interval.shape} shared={interval.shared} collapsed={collapsed} open={() => {
           setOverflow(null);
-          if (onOpenTask) onOpenTask(entry.task.id, entry.childIndex, overflow.anchor, overflow.value);
+          if (entry.plan) openDotAssignment(entry.plan.id);
+          else if (onOpenTask) onOpenTask(entry.task.id, entry.childIndex, overflow.anchor, overflow.value);
           else showTaskMenu({ entry, date: overflow.value, key: "overflow:" + entryKey(entry), button: overflow.anchor });
         }} />)}</ol>
     </CalendarOverflowPopover>}

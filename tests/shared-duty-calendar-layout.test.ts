@@ -63,7 +63,7 @@ describe("calendar ribbons and date header dots", () => {
     }
   });
 
-  it("keeps a dot and its deadline when an earlier day in its span is removed", () => {
+  it("shows the two DOT endpoints, ignores an interior removal, and never shifts a removed endpoint", () => {
     const deadline = "2026-12-11";
     const task = {
       dueOn: deadline, calendar: { startOn: week, importance: "low", recurring: false, color: null },
@@ -71,9 +71,10 @@ describe("calendar ribbons and date header dots", () => {
     } satisfies Parameters<typeof dutyCalendarOccurrences>[0];
     const view = { start: week, end: "2026-12-12" };
     const remaining = dutyCalendarOccurrences(task, undefined, view);
-    expect(remaining).toMatchObject([{ through: deadline, dueOn: deadline, shape: "dot" }]);
+    expect(remaining).toMatchObject([{ from: week, through: week, dueOn: deadline, shape: "dot" },
+      { from: deadline, through: deadline, dueOn: deadline, shape: "dot" }]);
     const withoutDeadline = { ...task, datePresence: [...task.datePresence, { childIndex: null, date: deadline, visible: false }] };
-    expect(dutyCalendarOccurrences(withoutDeadline, undefined, view)).toEqual([]);
+    expect(dutyCalendarOccurrences(withoutDeadline, undefined, view)).toMatchObject([{ from: week, through: week, dueOn: deadline }]);
   });
 
   it("shows quick placements only on the expressly included dates", () => {
@@ -88,7 +89,8 @@ describe("calendar ribbons and date header dots", () => {
       .toMatchObject([{ from: selected, through: selected, dueOn: null, shape: "bar", occurrenceOn: selected }]);
   });
 
-  it.each(["normal", "low"] as const)("gives a shared %s recurring task the first ribbon even after completion", importance => {
+  it("gives a shared normal recurring task the first ribbon even after completion", () => {
+    const importance = "normal" as const;
     const settings = { dueOn: wednesday, calendar: { startOn: wednesday, importance, recurring: true, color: "#4477aa" } };
     const shared = dutyCalendarInterval({ ...settings, visibility: "team" })!;
     const personal = dutyCalendarInterval({ ...settings, visibility: "private" })!;
@@ -171,7 +173,7 @@ describe("calendar ribbons and date header dots", () => {
 
     expect(layout.segments.map(s => [s.entry, s.lane])).toEqual([["a", 0], ["b", 1], ["c", 2], ["later", 3]]);
     expect(layout.headerDotsByColumn).toEqual([[], [], [], [earlyDot, laterDot], [], [], []]);
-    expect(layout.dotRowsByColumn).toEqual([null, null, null, null, null, null, null]);
+    expect(layout.dotRowsByColumn).toEqual([{lane: 0, dots: [earlyDot]}, null, null, null, null, null, null]);
     expect([...layout.hiddenByColumn]).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
@@ -232,10 +234,11 @@ describe("calendar ribbons and date header dots", () => {
     expect(firstWeek.ribbonsByColumn.map(items => items.length)).toEqual([0, 0, 1, 1, 1, 1, 1]);
   });
 
-  it("places a multi-day dot on its final date only, even across two weeks", () => {
+  it("places a multi-day DOT only on its endpoints, even with an entire week in between", () => {
     const point = dot("point");
     point.interval.from = "2026-11-28";
 
+    expect(layoutCalendarWeek([point], "2026-11-22", 4, "2026-11").dotRowsByColumn[6]?.dots).toEqual([point]);
     const firstWeek = layoutCalendarWeek([point], "2026-11-29", 4, "2026-12");
     const secondWeek = layoutCalendarWeek([point], week, 4, "2026-12");
     expect(firstWeek.dotRowsByColumn.every(row => row === null)).toBe(true);
@@ -252,8 +255,14 @@ it("keeps each explicitly typed child consistent on the calendar, including repe
       calendar:{importance:"high" as const, startOn:date, recurring:true, repeat:"weekly" as const,color:null},
       datePresence:[{date:override,childIndex:0,visible:true}] };
     const occurrences = dutyCalendarOccurrences(task,0,{start:date,end:"2026-12-15"});
-    expect(occurrences.map(item => [item.from,item.shape])).toEqual([[date,shape],["2026-12-14",shape],[override,shape]]);
+    expect(occurrences.map(item => [item.from,item.shape])).toEqual(kind === "dot" ? [[override,shape]] : [[date,shape],["2026-12-14",shape],[override,shape]]);
     expect(dutyCalendarInterval(task)?.shape).toBe("bar");
     expect(dutyCalendarInterval(task,1)?.shape).toBe("bar");
   }
+});
+
+it("shows an explicitly chosen low-importance team DOT on its saved dates and recurrences", () => {
+  const task = {visibility:"team" as const,dueOn:"2026-12-09",calendar:{startOn:"2026-12-07",importance:"low" as const,color:"#ad7422",recurring:true,repeat:"weekly" as const}};
+  const occurrences = dutyCalendarOccurrences(task,undefined,{start:"2026-12-06",end:"2026-12-16"});
+  expect(occurrences.map(i => [i.from,i.shape,i.shared])).toEqual([["2026-12-07","dot",true],["2026-12-09","dot",true],["2026-12-16","dot",true]]);
 });

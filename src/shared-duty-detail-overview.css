@@ -1,0 +1,79 @@
+.duty-detail-overview {
+  display: grid;
+  grid-template-columns: minmax(3.75rem, 4.9rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.85rem;
+}
+.duty-detail-stage-progress {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  text-align: center;
+}
+.duty-detail-progress-ring,
+.duty-detail-state {
+  inline-size: 3.6rem;
+  min-block-size: 3.6rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--drawer-accent);
+}
+.duty-detail-progress-ring {
+  background: conic-gradient(var(--drawer-accent) var(--stage-progress), var(--drawer-line) var(--stage-progress));
+}
+.duty-detail-progress-ring strong {
+  display: grid;
+  place-items: center;
+  inline-size: calc(100% - 8px);
+  block-size: calc(100% - 8px);
+  border-radius: 50%;
+  background: #fff;
+  font-size: 0.96rem;
+  font-variant-numeric: tabular-nums;
+}
+.duty-detail-state {
+  box-sizing: border-box;
+  border: 2px solid var(--drawer-line);
+  font-size: 0.79rem;
+}
+.duty-detail-stage-progress > small {
+  line-height: 1.35;
+  font-size: 0.76rem;
+  color: var(--drawer-muted);
+  word-break: keep-all;
+}
+.duty-detail-overview-body {
+  min-width: 0;
+}
+.duty-detail-title {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 1.03rem;
+  line-height: 1.45;
+}
+.duty-detail-overview-body dl {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.4rem 0 0;
+}
+.duty-detail-overview-body dl > div {
+  display: grid;
+  grid-template-columns: 4.25em minmax(0, 1fr);
+  column-gap: 0.4rem;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.duty-detail-overview-body dt {
+  color: var(--drawer-muted);
+}
+.duty-detail-overview-body dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+  .duty-detail-progress-ring {
+    border: 2px solid CanvasText;
+  }
+}

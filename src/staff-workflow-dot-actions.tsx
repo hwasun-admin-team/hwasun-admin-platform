@@ -3,11 +3,13 @@ import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-butt
 import { WorkflowDotMove, type DotMoveControls } from "./staff-workflow-dot-move";
 import type { WorkflowStageSubtask } from "./staff-workflow-model";
 
-export function WorkflowDotActions({ dot, disabled, onEdit, onRemove, onToggleDone, moveControls }: {
+export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onToggleDone, onPlan, moveControls }: {
   dot: WorkflowStageSubtask;
+  done: boolean;
   disabled: boolean;
   onEdit?: (dot: WorkflowStageSubtask) => void;
   onRemove?: (dot: WorkflowStageSubtask) => void;
+  onPlan?: (dot: WorkflowStageSubtask) => void;
   onToggleDone?: (dot: WorkflowStageSubtask) => void;
   moveControls?: DotMoveControls;
 }) {
@@ -18,7 +20,7 @@ export function WorkflowDotActions({ dot, disabled, onEdit, onRemove, onToggleDo
   const restoreCompletion = useRef(false);
   const [open, setOpen] = useState(false);
   const [choosingRevision, setChoosingRevision] = useState<number | null>(null);
-  const more = !!(onEdit || onRemove || moveControls);
+  const more = !!(onEdit || onRemove || moveControls || onPlan);
 
   function dismiss(restoreFocus: boolean) {
     menu.current?.hidePopover();
@@ -83,8 +85,8 @@ export function WorkflowDotActions({ dot, disabled, onEdit, onRemove, onToggleDo
   if (!onToggleDone && !more) return null;
   return <>
     <div className="workflow-controls workflow-timeline-branch-actions">
-      {onToggleDone && <WorkflowActionButton ref={completion} icon="check" disabled={disabled} aria-pressed={!!dot.done}
-        label={(dot.done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + dot.title} tooltip={dot.done ? "완료 취소" : "완료"}
+      {onToggleDone && <WorkflowActionButton ref={completion} icon="check" disabled={disabled} aria-pressed={done}
+        label={(done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + dot.title} tooltip={done ? "완료 취소" : "완료"}
         onClick={() => { restoreCompletion.current = true; onToggleDone(dot); }} />}
       {more && <>
         <WorkflowActionButton ref={trigger} icon="more" disabled={disabled}
@@ -118,6 +120,8 @@ export function WorkflowDotActions({ dot, disabled, onEdit, onRemove, onToggleDo
             onClick={() => { dismiss(true); onEdit(dot); }}><WorkflowActionIcon icon="edit" />수정</button>}
           {moveControls && <button type="button" role="menuitem" tabIndex={-1} aria-label={"점 업무 이동 · " + dot.title}
             onClick={() => { dismiss(true); setChoosingRevision(moveControls.revision); }}><WorkflowActionIcon icon="move" />이동</button>}
+          {onPlan && <button type="button" role="menuitem" tabIndex={-1} aria-label={"점 업무 일정·협조 · " + dot.title}
+            onClick={() => { dismiss(true); onPlan(dot); }}><WorkflowActionIcon icon="calendar" />일정·협조</button>}
           {onRemove && <button type="button" role="menuitem" tabIndex={-1} data-destructive aria-label={"점 업무 삭제 · " + dot.title}
             onClick={() => { dismiss(true); onRemove(dot); }}><WorkflowActionIcon icon="remove" />삭제</button>}
         </div>

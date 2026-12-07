@@ -1,3 +1,4 @@
+import { enterSetting, applySetting } from "./staff-duty-editor-helper";
 import { readFile } from "node:fs/promises";
 import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
 import type { WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "../../src/staff-workflow-flow";
@@ -20,10 +21,11 @@ async function screenshot(page: Page, filename: string) {
 async function registerGoal(page: Page, title: string) {
   await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
   await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(title);
-  await page.locator("details.shared-duty-form-workflow > summary").click();
+  await enterSetting(page,"stages");
   await page.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "업무 종류", exact: true })).toHaveValue("general");
-  await page.getByRole("button", { name: "업무 등록 및 보관함 만들기" }).click();
+  await applySetting(page);
+  await page.getByRole("button", { name: "저장" }).click();
 }
 
 test("goal first: a new ribbon reuses one historical DOT and saves new evidence against its new identity", async ({ page }) => {
@@ -62,7 +64,7 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   const saved = cases.get(activeId)!.steps.find(step => step.key === "run")!.subtasks!;
   expect(saved).toEqual([{ key, title: previousDot.title, done: false, important: true, color: "#27745d", recurrence: "once", evidenceHint: "이번 분기 안내도" }]);
   expect(cases.get(earlierId)!.steps[0].subtasks![0]).toEqual(previousDot);
-  await dot.locator("summary").filter({ hasText: "제출 자료" }).click();
+  await dot.locator(".workflow-dot-materials > summary").click();
   await dot.getByLabel(previousDot.title + " 제출 자료 파일", { exact: true }).setInputFiles(material);
   await dot.getByRole("button", { name: "점 업무 자료 저장" }).click();
   await expect.poll(() => files).toMatchObject([{ caseId: activeId, stepKey: "run", dotKey: key, name: material.name }]);
@@ -70,7 +72,7 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   drawer = await openCalendarRecord(page, goalTitle);
   await expandCalendarStage(drawer, "run");
   const restored = drawer.locator(`[data-workflow-subtask="${key}"]`);
-  await restored.locator("summary").filter({ hasText: "제출 자료" }).click();
+  await restored.locator(".workflow-dot-materials > summary").click();
   await expect(restored.getByRole("button", { name: material.name + " 다운로드" })).toBeVisible();
   await drawer.getByRole("button", { name: "단계 추가", exact: true }).click();
   const nextStage = drawer.getByRole("group", { name: "단계 추가", exact: true });
@@ -209,16 +211,18 @@ for (const [mode, label] of [["repeat", "같은 업무 반복"], ["adapt", "비�
     await page.setViewportSize({ width: 390, height: 844 });
     const { commands } = await scenario(page, "staff", [seedCase(true)]);
     await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
+    await enterSetting(page,"schedule");
     await expect(page.getByLabel("마감일", { exact: true })).toHaveValue(seoulToday());
+    await applySetting(page);
     await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(activeTitle);
-    await page.getByText("진행 절차", { exact: true }).click();
+    await enterSetting(page,"stages");
     const modePicker = page.getByRole("group", { name: "업무 시작 방식" });
     const choice = modePicker.getByRole("button", { name: new RegExp(label) });
     await choice.press("Enter");
     await expect(choice).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("combobox", { name: "업무 종류", exact: true }).selectOption("inspection");
     await page.getByRole("spinbutton", { name: "보관 연도" }).fill("2027");
-    const submit = page.getByRole("button", { name: "업무 등록 및 보관함 만들기" });
+    const submit = page.getByRole("button", { name: "저장" });
     const source = page.getByRole("combobox", { name: "지난 완료 사례" });
     if (mode === "new") {
       await expect(source).toHaveCount(0);
@@ -233,6 +237,7 @@ for (const [mode, label] of [["repeat", "같은 업무 반복"], ["adapt", "비�
       await modePicker.scrollIntoViewIfNeeded();
       await screenshot(page, "staff-workflow-mobile-start.png");
     }
+    await applySetting(page);
     await submit.click();
     const calendar = page.getByRole("region", { name: "업무 캘린더", exact: true });
     await expect(calendar.locator(`[data-shared-calendar-date="${seoulToday()}"]`)).toHaveAttribute("aria-pressed", "true");
@@ -392,7 +397,7 @@ test("mobile field fits its Korean category and the keyboard file picker announc
   const { files } = await scenario(page, "staff", [current, seedCase(true)]);
   await page.getByRole("button", { name: "내 업무 등록", exact: true }).click();
   await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(activeTitle);
-  await page.getByText("진행 절차", { exact: true }).click();
+  await enterSetting(page,"stages");
   const modes = page.getByRole("group", { name: "업무 시작 방식" });
   await modes.getByRole("button", { name: /같은 업무 반복/ }).click();
   const category = page.getByRole("combobox", { name: "업무 종류", exact: true });
@@ -411,7 +416,11 @@ test("mobile field fits its Korean category and the keyboard file picker announc
   expect(textFits).toBe(true);
   await modes.scrollIntoViewIfNeeded();
   await screenshot(page, "staff-workflow-mobile-start.png");
-  await page.getByRole("button", { name: "취소", exact: true }).click();
+  const registration = page.getByRole("dialog", { name: "새 업무", exact: true });
+  await registration.getByRole("button", { name: "취소", exact: true }).click();
+  await registration.getByRole("button", { name: "닫기", exact: true }).click();
+  await registration.getByRole("button", { name: "변경 버리기", exact: true }).click();
+  await expect(registration).toHaveCount(0);
 
   const screen = await openActive(page);
   const step = screen.locator('[data-workflow-step="prior-custom"]');
