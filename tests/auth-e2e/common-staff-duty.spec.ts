@@ -443,7 +443,11 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
     const renamedDetail = page.getByRole("dialog", { name: renamed, exact: true });
     const day = (value: string) => workCalendar.locator(`[data-shared-calendar-date="${value}"]`);
     await renamedDetail.getByRole("button", { name: "일정 설정", exact: true }).click();
+    const startDate = renamedDetail.getByLabel("시작일", { exact: true });
+    await expect(startDate).toHaveValue(today);
     await renamedDetail.getByLabel("마감일", { exact: true }).fill(target);
+    await expect(startDate).toHaveValue(today);
+    await startDate.fill(target);
     expect(fixture.commands).toHaveLength(1);
     await renamedDetail.getByRole("button", { name: "일정 저장", exact: true }).click();
     await expect(renamedDetail.getByRole("button", { name: "일정 설정", exact: true })).toBeVisible();
@@ -453,7 +457,7 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
     await expect(workCalendar.locator(".shared-duty-calendar-agenda").getByText(renamed, { exact: true })).toBeVisible();
     expect(fixture.commands).toMatchObject([
       { op: "editDetails", id: firstId, childIndex: 0, title: renamed, expectedRevision: 1 },
-      { op: "setSchedule", id: firstId, childIndex: 0, expectedRevision: 2, schedule: { dueOn: target } },
+      { op: "setSchedule", id: firstId, childIndex: 0, expectedRevision: 2, schedule: { startOn: target, dueOn: target } },
     ]);
 
     await page.reload();
