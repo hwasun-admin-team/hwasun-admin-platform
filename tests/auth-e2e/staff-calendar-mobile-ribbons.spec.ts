@@ -50,6 +50,15 @@ for (const width of [320, 360, 390]) {
     const empty = calendar.locator(".shared-duty-calendar-week").filter({ hasNot: page.locator(".shared-duty-calendar-tracks") }).first();
     expect((await empty.boundingBox())!.height).toBeLessThan(62);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    if (width === 320) {
+      // Wider text metrics must wrap the account link inside the header's available space.
+      const largerText = await page.addStyleTag({ content: ".admin-topbar .account-nav a { letter-spacing: .09em; }" });
+      const account = page.getByRole("navigation", { name: "계정 메뉴" }).getByRole("link", { name: "내 계정 · 프로젝트" });
+      const accountBox = (await account.boundingBox())!;
+      expect(accountBox.x + accountBox.width).toBeLessThanOrEqual(width);
+      expect(await account.evaluate(link => link.scrollWidth <= link.clientWidth + 1)).toBe(true);
+      await largerText.evaluate(style => style.remove());
+    }
     await more.click();
     const expanded = page.locator(".shared-calendar-overflow");
     await expect(expanded.locator("li")).toHaveCount(5);
