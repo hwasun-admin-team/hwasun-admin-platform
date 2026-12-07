@@ -1,0 +1,115 @@
+import { useEffect, useState } from "react";
+import { opsDate } from "./operations-model";
+import { storeWindowFilters, type CalendarWindowFilters } from "./shared-duty-calendar-filter-transfer";
+import { WorkflowActionIcon } from "./workflow-action-button";
+
+export type WindowCalendarRange = "mine" | "team" | "institution";
+type CalendarViewState = {
+  date: string;
+  mode: "week" | "month";
+  range: WindowCalendarRange;
+  personal: boolean;
+};
+const dutyView = "common-staff-duties";
+let openedCalendar: { window: Window; projectId: string; userId: string } | null = null;
+
+export function readCalendarView(href: string): Partial<CalendarViewState> & { detached?: boolean } {
+  const url = new URL(href);
+  const params = url.searchParams;
+  const date = params.get("calendarDate");
+  const range = params.get("calendarRange");
+  if (params.get("view") !== dutyView) return {};
+  return {
+    date: opsDate(date) ? date : undefined,
+    mode: params.get("calendarMode") === "week" ? "week" as const : "month" as const,
+    range: range === "team" || range === "institution" ? range : "mine" as const,
+    personal: params.get("calendarPersonal") === "1",
+    detached: params.get("dutyWindow") === "calendar",
+  };
+}
+
+function setCalendarView(url: URL, view: CalendarViewState) {
+  url.searchParams.set("calendarDate", view.date);
+  url.searchParams.set("calendarMode", view.mode);
+  url.searchParams.set("calendarRange", view.range);
+  if (view.personal) url.searchParams.set("calendarPersonal", "1");
+  else url.searchParams.delete("calendarPersonal");
+}
+
+export function calendarWindowUrl(href: string, view: CalendarViewState, detached: boolean) {
+  const current = new URL(href);
+  // Start from the canonical page, excluding task links and account callback parameters.
+  const url = new URL(current.pathname, current.origin);
+  url.searchParams.set("view", dutyView);
+  if (detached) url.searchParams.set("dutyWindow", "calendar");
+  setCalendarView(url, view);
+  return url;
+}
+
+function showCalendarWindow(href: string, ticket: string, filters: CalendarWindowFilters) {
+  try {
+    const child = openedCalendar?.window;
+    if (child && !child.closed && openedCalendar?.projectId === filters.scope.projectId && openedCalendar.userId === filters.scope.userId &&
+        (child.location.href === "about:blank" || child.location.origin === location.origin && readCalendarView(child.location.href).detached)) {
+      child.focus();
+      return true;
+    }
+  } catch { /* A previous window may have navigated to another origin. */ }
+  const width = Math.min(920, Math.max(360, window.screen.availWidth));
+  const height = Math.min(850, Math.max(400, window.screen.availHeight));
+  let child: Window | null;
+  try { child = window.open("", "_blank", "popup=yes,resizable=yes,scrollbars=yes,width=" + width + ",height=" + height); }
+  catch { return false; }
+  if (!child) return false;
+  try {
+    child.opener = null;
+    if (filters.section || filters.assignee) storeWindowFilters(child, ticket, filters);
+    child.location.replace(href);
+    openedCalendar = { window: child, projectId: filters.scope.projectId, userId: filters.scope.userId };
+    child.focus();
+    return true;
+  } catch {
+    child.close();
+    return false;
+  }
+}
+
+export function CalendarWindowLink({ date, mode, range, personal, filters }: CalendarViewState & { filters: CalendarWindowFilters }) {
+  const detached = !!readCalendarView(location.href).detached;
+  const view = { date, mode, range, personal };
+  const [ticket] = useState(() => crypto.randomUUID());
+  const destination = calendarWindowUrl(location.href, view, !detached);
+  const { section, assignee, scope } = filters;
+  const hasFilters = !!section || !!assignee;
+  if (hasFilters) destination.searchParams.set("calendarPrefs", ticket);
+  const href = destination.href;
+  // A widget can be bookmarked or refreshed after navigating to another week.
+  useEffect(() => {
+    const current = new URL(location.href);
+    if (current.searchParams.get("view") !== dutyView ||
+        (!detached && !current.searchParams.has("calendarDate"))) return;
+    const received = current.searchParams.get("calendarPrefs");
+    if (hasFilters || received) storeWindowFilters(window, received ?? ticket, { section, assignee, scope });
+    if (hasFilters) current.searchParams.set("calendarPrefs", received ?? ticket);
+    else current.searchParams.delete("calendarPrefs");
+    setCalendarView(current, { date, mode, range, personal });
+    if (current.href !== location.href) history.replaceState(history.state, "", current);
+  }, [date, mode, range, personal, detached, section, assignee, scope.projectId, scope.userId, hasFilters, ticket]);
+
+  const label = detached ? "일반 화면으로 돌아가기" : "캘린더 새 창";
+  return <a className="workflow-action-icon shared-calendar-window-link" aria-label={label} title={label}
+    href={href} target={detached ? undefined : "_blank"} rel={detached ? undefined : "noopener noreferrer"}
+    onClick={event => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      const modified = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey;
+      if (detached || modified) {
+        if (hasFilters) storeWindowFilters(window, ticket, filters, modified);
+        return;
+      }
+      // Keep the ordinary link as the browser-tab fallback if the popup is blocked.
+      if (showCalendarWindow(href, ticket, filters)) event.preventDefault();
+      else if (hasFilters) storeWindowFilters(window, ticket, filters, true);
+    }}>
+    <WorkflowActionIcon icon={detached ? "returnWindow" : "newWindow"} /><span>{detached ? "일반 화면" : "새 창"}</span>
+  </a>;
+}

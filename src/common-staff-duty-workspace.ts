@@ -67,9 +67,11 @@ export class CommonStaffDutyWorkspace {
   get holdingFileChoice() { return this.heldFileControls.length > 0; }
   get hasPendingWork() { return this.pending || this.procedurePending || this.duties.hasPendingWork; }
   view() {
+    const params = new URLSearchParams(window.location.search);
+    const detached = params.get("view") === "common-staff-duties" && params.get("dutyWindow") === "calendar";
     return `<section id="common-staff-duty-workspace" aria-label="공통업무 통합 업무분장">
       <p class="common-duty-notice" data-common-duty-notice role="status" hidden></p>
-      <div class="common-duty-shared"><p role="status">계정·기관을 확인하고 있습니다.</p></div>
+      <div class="common-duty-shared"><p role="status"${detached ? ' class="shared-calendar-window-loading"' : ""}>계정·기관을 확인하고 있습니다.</p></div>
     </section>`;
   }
   connect(scope: WorkspaceScope, policyVerified = false) {
@@ -98,6 +100,11 @@ export class CommonStaffDutyWorkspace {
   mount(host: HTMLElement) {
     if (!this.scope || this.suspended || this.host === host) return;
     this.host = host;
+    const loading = host.querySelector<HTMLElement>(".shared-calendar-window-loading");
+    if (loading && typeof loading.showPopover === "function") {
+      loading.setAttribute("popover", "manual");
+      loading.showPopover();
+    }
     this.mountBoard();
     this.mountShared();
   }
@@ -130,7 +137,7 @@ export class CommonStaffDutyWorkspace {
     }
     const query = new URLSearchParams(window.location.search), view = query.get("dutyView");
     // Old role-preview addresses return to the verified account's calendar.
-    this.boardOpen = view === "board" || !query.has("dutyRole") && (view === "plan" || view === "admin");
+    this.boardOpen = query.get("dutyWindow") !== "calendar" && (view === "board" || !query.has("dutyRole") && (view === "plan" || view === "admin"));
     this.syncBoardAddress();
     board.hidden = !this.boardOpen;
     if (this.boardOpen) this.mountDraft();

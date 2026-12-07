@@ -23,7 +23,7 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
   const receipts = new Map<string, { signature: string; receipt: RolePageAccessReceipt }>();
   let revision = 1;
 
-  async function attach(page: Page) {
+  async function attach(page: Pick<Page, "route" | "routeWebSocket">) {
     const base = await mockAccountAccessRoutes(page);
     const staff = base.accounts.get(ids.staff)!;
     staff.permissions = buildAccessPresetPermissions("education", "staff");

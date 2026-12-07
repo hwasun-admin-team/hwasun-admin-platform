@@ -1,0 +1,67 @@
+.shared-calendar-focus-surface[data-calendar-focus] {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  display: block;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #fff;
+  color: var(--shared-duty-ink);
+}
+.shared-calendar-focus-surface[data-calendar-focus] > :is(.shared-duty-page-heading,.shared-duty-navigation),
+.shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar-main > :is(.shared-calendar-quick-rail,.shared-duty-calendar-right) {
+  display: none;
+}
+.shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar .shared-duty-calendar-main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "board";
+}
+.shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar[data-has-right-rail][data-has-rail] .shared-duty-calendar-main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "board";
+}
+.shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar-board { gap: 10px; }
+/* Each row can still grow for a dense set of appointments or mobile touch targets. */
+.shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar-week {
+  min-block-size: max(0px, calc((100dvh - 15rem) / var(--calendar-week-count)));
+}
+.shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar-grid[data-mode="week"] .shared-duty-calendar-week {
+  min-block-size: clamp(10rem, 37dvh, 30rem);
+}
+@media (max-width: 40rem) {
+  .shared-calendar-focus-surface[data-calendar-focus] {
+    padding-inline: max(4px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right));
+  }
+}
+
+.shared-duty-calendar .shared-calendar-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--shared-duty-line);
+  border-radius: 5px;
+  background: white;
+  color: var(--shared-duty-ink);
+  font-size: .84rem;
+  white-space: nowrap;
+}
+.shared-duty-calendar .shared-calendar-view-toggle[aria-pressed="true"] {
+  color: var(--shared-duty-green);
+  background: var(--shared-duty-pale);
+}
+.shared-calendar-view-toggle svg { width: 16px; height: 16px; }
+@media (pointer: coarse) {
+  .shared-duty-calendar .shared-calendar-view-toggle { min-height: 44px; }
+}

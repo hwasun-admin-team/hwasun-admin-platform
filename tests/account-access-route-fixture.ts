@@ -316,7 +316,7 @@ function initialOperations(directory: PeopleSnapshot): OpsSnapshot {
 /** Entirely synthetic root-route transport. This tests browser wiring, while SQL tests
  * separately verify the real transaction and authorization implementation. */
 export async function mockAccountAccessRoutes(
-  page: Page,
+  page: Pick<Page, "route" | "routeWebSocket">,
   options: { seedRequest?: boolean } = {},
 ) {
   await blockInventoryFixtureRealtime(page);
