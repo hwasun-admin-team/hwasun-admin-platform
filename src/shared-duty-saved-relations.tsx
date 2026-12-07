@@ -131,7 +131,8 @@ export function SharedDutySavedRelations(props: Props) {
           rollupMaterialCount: currentCase.rollupMaterialCount }} api={api} fileApi={fileApi} active={props.active}
           reloadToken={reloadToken} onOpenCase={id => setArchive({ id, mode: "archive" })} />}
         <DutySavedReferenceFiles key={task.id} dutyId={task.id} fileApi={fileApi} sources={snapshot?.cases ?? []}
-          canAdd={!!snapshot && !source.done && (!caseId || currentCase?.status === "open") && (props.canManage || task.assigneeId === scope.userId)}
+          canAdd={!!snapshot && !source.done && !snapshot.cases.some(row => row.id === task.id && row.status === "closed") &&
+            (props.canManage || task.assigneeId === scope.userId)}
           locked={locked || pending} refresh={reloadToken} active={props.active} onChanged={onChanged} onPending={changesPending} />
         {caseId ? <div className="shared-duty-drawer-actions">
           <button type="button" ref={archiveButton} disabled={locked} onClick={e => openArchive(e.currentTarget, "archive", caseId)}>{child ? "등록 업무 보관함 열기" : "업무 보관함 열기"}</button>

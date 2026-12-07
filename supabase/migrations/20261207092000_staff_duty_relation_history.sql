@@ -36,6 +36,10 @@ create policy duty_relation_history_append on portal_private.staff_duty_relation
 
 grant portal_foundation_executor to current_user with inherit false,set true;
 grant create on schema public,portal_private to portal_foundation_executor;
+-- Install as the function owner. The hosted migration role owns the edge
+-- tables but cannot execute this private trigger function.
+grant trigger on portal_private.staff_workflow_dot_links,portal_private.staff_workflow_related_bands,
+  portal_private.staff_workflow_dot_references to portal_foundation_executor;
 set local role portal_foundation_executor;
 
 -- The three live tables keep different names for their endpoints. The same
@@ -195,7 +199,6 @@ revoke all on function portal_private.staff_record_duty_relation(), portal_priva
   public.portal_staff_duty_relation_history_v1(uuid,uuid,uuid,text,text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function portal_private.staff_read_duty_relations(uuid,uuid,uuid,text,text,jsonb),
   public.portal_staff_duty_relation_history_v1(uuid,uuid,uuid,text,text,jsonb) to authenticated;
-reset role;
 
 create trigger staff_record_stage_link after insert or delete on portal_private.staff_workflow_dot_links
   for each row execute function portal_private.staff_record_duty_relation('stage');
@@ -214,6 +217,9 @@ create trigger staff_record_dot_reference_change after update on portal_private.
     (new.source_step_key,new.source_dot_key,new.target_case_id,new.target_step_key))
   execute function portal_private.staff_record_duty_relation('dot');
 
+reset role;
+revoke trigger on portal_private.staff_workflow_dot_links,portal_private.staff_workflow_related_bands,
+  portal_private.staff_workflow_dot_references from portal_foundation_executor;
 revoke create on schema public,portal_private from portal_foundation_executor;
 grant portal_foundation_executor to current_user with inherit false,set false;
 notify pgrst,'reload schema';
