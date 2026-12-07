@@ -23,10 +23,10 @@
   z-index: 2;
   top: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 8px 14px;
   border-bottom: 1px solid #cbded1;
   background: #fff;
 }
@@ -44,8 +44,12 @@
 }
 .shared-duty-calendar-drawer-heading button:focus-visible { outline: 3px solid #277d6e; outline-offset: 2px; }
 .shared-duty-calendar-drawer-heading button:not(:disabled):hover { background: #edf5f0; }
+.shared-duty-calendar-drawer-heading .workflow-action-icon:focus-visible::after {
+  inset-block: calc(100% + 3px) auto;
+}
+.shared-duty-summary-tools > .workflow-action-icon:focus-visible::after { inset-inline: 0 auto; }
 
-.shared-duty-calendar-drawer-body { gap: 12px; padding: 14px 16px 20px; }
+.shared-duty-calendar-drawer-body { gap: 8px; padding: 10px 14px 16px; }
 .shared-duty-drawer-summary {
   display: grid;
   justify-items: start;
@@ -77,6 +81,15 @@
 .shared-duty-drawer-summary dl > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 8px; }
 .shared-duty-drawer-summary dt { color: #526869; }
 .shared-duty-drawer-summary dd { overflow-wrap: anywhere; }
+.shared-duty-drawer-summary dl.shared-duty-summary-facts {
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  gap: 4px 12px;
+}
+.shared-duty-summary-facts > .shared-duty-fact-wide { grid-column: 1 / -1; }
+.shared-duty-drawer-summary .shared-duty-summary-facts > div { grid-template-columns: 4rem minmax(0, 1fr); gap: 4px; }
+.shared-duty-summary-tools { width: 100%; padding-top: 4px; border-top: 1px solid #dae6de; }
+.shared-duty-summary-tools .shared-duty-drawer-end-actions { margin-inline-start: auto; }
 .shared-duty-drawer-actions button { min-height: 44px; }
 .shared-duty-calendar-drawer button.shared-duty-drawer-complete { border-color: #45806c; color: #145e4f; }
 .shared-duty-calendar-drawer button.shared-duty-drawer-complete:not(:disabled):hover { border-color: #145e4f; background: #edf5f0; }
@@ -147,8 +160,9 @@
   background: #fff;
 }
 .shared-duty-drawer-history summary, .shared-duty-drawer-children summary {
-  min-height: 44px;
-  padding-block: 10px;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding-block: 6px;
   font-weight: 650;
   cursor: pointer;
 }
@@ -196,6 +210,9 @@
 @media (max-width: 36rem) {
   .shared-duty-calendar-drawer { border-inline-start: 0; }
   .shared-duty-calendar-drawer-heading, .shared-duty-calendar-drawer-body { padding-inline: 12px; }
+}
+@media (pointer: coarse) {
+  .shared-duty-drawer-history summary, .shared-duty-drawer-children summary { min-height: 44px; padding-block: 10px; }
 }
 @container shared-duties (max-width: 23rem) {
   .shared-duty-drawer-fields { grid-template-columns: minmax(0, 1fr); }

@@ -18,19 +18,22 @@ import { MapDrawing } from "./staff-workflow-map-drawing";
 import { MapRenameField, type CardRename } from "./staff-workflow-map-rename-field";
 import "./staff-workflow-map-canvas.css";
 import "./staff-workflow-map-chart.css";
-import { workflowStatusLabels } from "./staff-workflow-model";
+import { workflowDotRecurrenceLabels, workflowStatusLabels } from "./staff-workflow-model";
 
 export const mapKindNames = { expense: "지출 최종업무", band: "띠업무", stage: "진행 단계", dot: "DOT", occurrence: "날짜별 업무" } as const;
 const repeatNames = { daily: "매일", weekly: "매주", monthly: "매월" } as const;
-export function mapCadence(node: WorkflowMapNode) { return node.repeat ? repeatNames[node.repeat] : node.recurring ? "반복" : ""; }
+export function mapCadence(node: WorkflowMapNode) {
+  if (node.dotKey) return workflowDotRecurrenceLabels[node.recurrence ?? "once"];
+  return node.repeat ? repeatNames[node.repeat] : node.recurring ? "반복" : "";
+}
 export function mapNodeState(node: WorkflowMapNode) {
   if (node.scheduled) return "예정 회차";
   if (node.stageStatus) return workflowStatusLabels[node.stageStatus];
   if (node.done) return "완료";
   return "";
 }
-export function MapMark({ kind }: { kind: WorkflowMapNode["kind"] }) {
-  return <span className="work-map-mark" aria-hidden="true" data-kind={kind} />;
+export function MapMark({ kind, color }: { kind: WorkflowMapNode["kind"]; color?: string }) {
+  return <span className="work-map-mark" aria-hidden="true" data-kind={kind} style={color ? { backgroundColor: color } : undefined} />;
 }
 function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit, disabled, onSelect, onKeyDown, onPointerDown, orderShortcut, chartMode, dotPreview, evidenceLinks = 0 }: {
   node: WorkflowMapNode; selected: boolean; checked?: boolean; impact?: BoardImpact; relation?: BoardImpact; dragging?: boolean; hit: boolean; disabled: boolean;
@@ -55,7 +58,7 @@ function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit,
     onFocus={dotPreview && (event => { if (event.currentTarget.matches(":focus-visible")) dotPreview.offer(event.currentTarget); })}
     onBlur={dotPreview?.leave}
     onClick={event => onSelect(node,event)} onKeyDown={onKeyDown} onPointerDown={onPointerDown}>
-    <span className="work-map-kind"><MapMark kind={node.kind} />{mapKindNames[node.kind]}
+    <span className="work-map-kind"><MapMark kind={node.kind} color={node.color} />{mapKindNames[node.kind]}
       {(materialCount > 0 || evidenceLinks > 0) && <span className="work-map-file-count">
         {materialCount > 0 ? "자료 " + materialCount : "증빙 연결 " + evidenceLinks}</span>}</span>
     <strong>{node.important && <span aria-label="중요">★ </span>}{node.title}</strong>

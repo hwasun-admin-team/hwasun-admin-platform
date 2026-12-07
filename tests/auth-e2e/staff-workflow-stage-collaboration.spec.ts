@@ -33,6 +33,7 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   await band.click();
   const drawer = page.getByRole("dialog", { name: activeTitle, exact: true });
   const stage = drawer.locator('[data-workflow-step="' + seedStep.key + '"]');
+  await stage.getByRole("button", {name: firstTitle + " 단계 펼치기"}).click();
   await stage.getByRole("switch", {name: firstTitle + " 필수 단계"}).click();
   await expect.poll(() => cases.get(activeId)!.steps[0].requirement).toBe("optional");
   await stage.getByRole("button", {name: firstTitle + " 자료 추가", exact: true}).click();
@@ -58,6 +59,7 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   expect(shown.indexOf(lastTitle)).toBeLessThan(shown.indexOf(firstTitle));
   await page.reload();
   await openCalendarRecord(page, activeTitle);
+  await stage.getByRole("button", {name: firstTitle + " 단계 펼치기"}).click();
   const file = stage.getByRole("button", {name: stageOriginal.name + " 다운로드", exact: true});
   const [download] = await Promise.all([page.waitForEvent("download"), file.click()]);
   expect(await readFile((await download.path())!)).toEqual(stageOriginal.buffer);
@@ -185,12 +187,13 @@ test("a colleague follows their account notification to one private stage, repli
     await ledger.locator("summary").click();
     await expect(ledger).toContainText("DOT 미첨부 1건");
     await ledger.getByRole("button", {name:dot.title + " 자료 요청"}).click();
-    const stage = drawer.locator('[data-workflow-step="' + step.key + '"]');
-    await expect(stage.getByRole("textbox", {name:"요청 내용"})).toHaveValue(dot.title + " · " + dot.evidenceHint);
-    await stage.getByRole("combobox", {name:/받는 담당자/}).selectOption(ids.operator);
-    await stage.getByRole("textbox", {name:"요청 내용"}).fill(note);
-    await drawer.getByRole("button", {name:"요청 보내기"}).click();
-    await expect(drawer.getByText(note, {exact:true})).toBeVisible();
+    const compose = page.getByRole("dialog", {name:"자료·도움 요청", exact:true});
+    await expect(compose.getByRole("textbox", {name:"요청 내용"})).toHaveValue(dot.title + " · " + dot.evidenceHint);
+    await compose.getByRole("combobox", {name:/받는 담당자/}).selectOption(ids.operator);
+    await compose.getByRole("textbox", {name:"요청 내용"}).fill(note);
+    await compose.getByRole("button", {name:"요청 보내기"}).click();
+    await expect(compose).toHaveCount(0);
+    await expect(drawer.getByText("자료 담당 님에게 요청을 보냈습니다.", {exact:true})).toBeVisible();
     const second = await colleague.newPage();
     await scenario(second, "operator", [], {helpRpc});
     await evidenceRoutes(second,ids.operator);
@@ -231,6 +234,8 @@ test("a colleague follows their account notification to one private stage, repli
     await expect(ledger).toContainText(document.name);
     await expect(ledger).toContainText("자료 담당");
     await expect(ledger.getByRole("button", {name:dot.title + " 자료 요청"})).toHaveCount(0);
+    const stage = drawer.locator('[data-workflow-step="' + step.key + '"]');
+    await stage.getByRole("button", {name:step.title + " 단계 펼치기"}).click();
     const dotRow = stage.locator(".workflow-timeline-branch").filter({hasText:dot.title});
     await dotRow.getByText("제출 자료", {exact:false}).first().click();
     await expect(dotRow).toContainText(document.name);

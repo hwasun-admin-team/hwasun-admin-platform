@@ -7,7 +7,7 @@ import { workflowProcedures, type WorkflowDetails } from "../../src/staff-workfl
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { asActor, db, openStaffWorkflowDatabase } from "../staff-workflow-db-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
-import { openCalendarRecord, scenario } from "./staff-workflow-fixture";
+import { expandCalendarStage, openCalendarRecord, scenario } from "./staff-workflow-fixture";
 
 const proof = { name: "교육비 집행 증빙.txt", mimeType: "text/plain", buffer: Buffer.from("합성 집행 원본 42") };
 const dotTitle = "증빙 서류 대조";
@@ -92,6 +92,7 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     await scenario(page, "staff", [source, target]);
     await service.attach(page, ids.staff);
     let drawer = await openCalendarRecord(page, source.title);
+    await expandCalendarStage(drawer, source.steps[0].key);
     const completedDot = drawer.locator('[data-workflow-subtask="prior-proof"]');
     await expect(completedDot.getByRole("button", { name: "점 업무 완료 취소 · " + dotTitle, exact: true })).toBeVisible();
     await completedDot.locator("summary").filter({ hasText: "제출 자료" }).click();
@@ -101,6 +102,7 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     await drawer.getByRole("button", { name: "닫기", exact: true }).click();
 
     drawer = await openCalendarRecord(page, target.title);
+    await expandCalendarStage(drawer, target.steps[0].key);
     const nextDot = drawer.locator('[data-workflow-subtask="next-proof"]');
     await nextDot.locator("summary").filter({ hasText: "제출 자료" }).click();
     await nextDot.getByText("이전 자료 불러오기", { exact: true }).click();
@@ -135,6 +137,7 @@ test("a completed DOT can submit an original, another band can recall it, and pr
 
     await page.goto("/?view=common-staff-duties");
     drawer = await openCalendarRecord(page, target.title);
+    await expandCalendarStage(drawer, target.steps[0].key);
     const linkedDot = drawer.locator('[data-workflow-subtask="next-proof"]');
     await linkedDot.locator("summary").filter({ hasText: "제출 자료" }).click();
     await linkedDot.getByRole("button", { name: proof.name + " 이 DOT에서 연결 해제", exact: true }).click();
@@ -163,6 +166,7 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     await service.attach(managerPage, ids.operator);
     await managerPage.getByRole("button", { name: "전체 업무", exact: true }).click();
     const managerDrawer = await openCalendarRecord(managerPage, source.title);
+    await expandCalendarStage(managerDrawer, source.steps[0].key);
     const managerDot = managerDrawer.locator('[data-workflow-subtask="prior-proof"]');
     await managerDot.locator("summary").filter({ hasText: "제출 자료" }).click();
     const supplement = { ...proof, name: "추가 확인.txt", buffer: Buffer.from("합성 관리자 제출") };

@@ -1,9 +1,11 @@
+import { WorkflowActionButton } from "./workflow-action-button";
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import {
-  workflowStageSubtaskLimit, workflowStepEstimateLimit, workflowStepTitleLimit,
-  type WorkflowRequirement, type WorkflowStageSubtask, type WorkflowStep, type WorkflowTimelineChange,
+  workflowDotRecurrenceLabels, workflowStageSubtaskLimit, workflowStepEstimateLimit, workflowStepTitleLimit,
+  type WorkflowDotSettings, type WorkflowRequirement, type WorkflowStageSubtask, type WorkflowStep, type WorkflowTimelineChange,
 } from "./staff-workflow-model";
 import "./staff-workflow-timeline-editor.css";
+import { WorkflowDotSettingsFields } from "./workflow-dot-settings-fields";
 import { WorkflowDotMove, type DotMoveControls } from "./staff-workflow-dot-move";
 import { WorkflowHistoryPicker, type ReusableStage, type WorkflowHistorySources } from "./staff-workflow-history-picker";
 
@@ -81,22 +83,24 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
       {subtasks.map(subtask => <li className="workflow-timeline-branch" key={subtask.key}
         data-workflow-subtask={subtask.key} data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={subtask.done || undefined}>
         <div className="workflow-timeline-branch-label">
+          <span className="workflow-dot-color" aria-hidden="true" style={subtask.color ? { backgroundColor: subtask.color } : undefined} />
           {subtask.important && <span className="workflow-timeline-star" role="img" aria-label="중요 점 업무">★</span>}
-          <span className="workflow-timeline-branch-text"><strong>{subtask.title}</strong>
+          <span className="workflow-timeline-branch-text"><strong title={subtask.title}>{subtask.title}</strong>
+            <small className="workflow-dot-recurrence">{workflowDotRecurrenceLabels[subtask.recurrence ?? "once"]}</small>
             {subtask.evidenceHint && <small>준비할 자료 · {subtask.evidenceHint}</small>}</span>
           {subtask.done && <span className="workflow-timeline-branch-done">완료</span>}
         </div>
         {(onToggleDone || onEdit || onRemove || moveControls) && <div className="workflow-controls workflow-timeline-branch-actions">
-          {onToggleDone && <button type="button" disabled={disabled} aria-label={(subtask.done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + subtask.title}
+          {onToggleDone && <WorkflowActionButton icon="check" disabled={disabled} aria-pressed={!!subtask.done} label={(subtask.done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + subtask.title} tooltip={subtask.done ? "완료 취소" : "완료"}
             onClick={event => {
               completionFocus.current = event.currentTarget;
               onToggleDone(subtask);
-            }}>{subtask.done ? "완료 취소" : "완료"}</button>}
-          {onEdit && <button type="button" disabled={disabled} aria-label={"점 업무 수정 · " + subtask.title}
-            onClick={() => onEdit(subtask)}>수정</button>}
+            }} />}
+          {onEdit && <WorkflowActionButton icon="edit" disabled={disabled} label={"점 업무 수정 · " + subtask.title} tooltip="점 업무 수정"
+            onClick={() => onEdit(subtask)} />}
           {moveControls && <WorkflowDotMove key={moveControls.revision} controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled} />}
-          {onRemove && <button type="button" className="workflow-timeline-remove" disabled={disabled}
-            aria-label={"점 업무 삭제 · " + subtask.title} onClick={() => onRemove(subtask)}>삭제</button>}
+          {onRemove && <WorkflowActionButton icon="remove" disabled={disabled}
+            label={"점 업무 삭제 · " + subtask.title} tooltip="점 업무 삭제" onClick={() => onRemove(subtask)} />}
         </div>}
         {renderMaterials?.(subtask)}
       </li>)}
@@ -122,6 +126,9 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
   const [important, setImportant] = useState(subtask?.important ?? false);
   const [done, setDone] = useState(subtask?.done ?? false);
   const [evidenceHint, setEvidenceHint] = useState(subtask?.evidenceHint ?? "");
+  const [dotSettings, setDotSettings] = useState<WorkflowDotSettings>({
+    ...(subtask?.color && { color: subtask.color }), ...(subtask?.recurrence && { recurrence: subtask.recurrence }),
+  });
   const [stageDots, setStageDots] = useState<WorkflowStageSubtask[]>([]);
   const [applied, setApplied] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -165,11 +172,11 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
         let subtasks: WorkflowStageSubtask[];
         if (intent.kind === "addDot") {
           createdSubtaskKey.current ??= crypto.randomUUID();
-          subtasks = [...initialSubtasks, { key: createdSubtaskKey.current, title: title.trim(), important, done: false,
+          subtasks = [...initialSubtasks, { key: createdSubtaskKey.current, title: title.trim(), important, done: false, ...dotSettings,
             ...(evidenceHint.trim() ? { evidenceHint: evidenceHint.trim() } : {}) }];
         } else if (intent.kind === "editDot") {
           subtasks = initialSubtasks.map(value => value.key === intent.subtask.key ?
-            { ...value, title: title.trim(), important, done,
+            { ...value, title: title.trim(), important, done, ...dotSettings,
               ...(evidenceHint.trim() || value.evidenceHint ? { evidenceHint: evidenceHint.trim() } : {}) } : value);
         } else {
           subtasks = initialSubtasks.filter(value => value.key !== intent.subtask.key);
@@ -189,6 +196,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
       const item = plan.subtasks[0];
       setTitle(item.title);
       setImportant(item.important);
+      setDotSettings({ ...(item.color && { color: item.color }), ...(item.recurrence && { recurrence: item.recurrence }) });
       setEvidenceHint(item.evidenceHint ?? "");
     }
     setApplied(true);
@@ -210,6 +218,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
           <input type="text" required maxLength={workflowStepTitleLimit} value={title}
             onChange={event => setTitle(event.currentTarget.value)} />
         </label>}
+        {dot && <WorkflowDotSettingsFields value={dotSettings} onChange={change => setDotSettings(old => ({ ...old, ...change }))} />}
         {dot && <label className="workflow-timeline-editor-wide">준비할 자료
           <input type="text" value={evidenceHint} maxLength={workflowStepTitleLimit} placeholder="필요한 양식이나 증빙 이름"
             onChange={event => setEvidenceHint(event.currentTarget.value)} />

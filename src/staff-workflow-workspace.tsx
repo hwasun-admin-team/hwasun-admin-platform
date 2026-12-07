@@ -16,6 +16,7 @@ import { appendPurchasePhases, isPurchaseWorkflow, type PurchasePhase } from "./
 import { PurchaseProcedurePicker, PurchaseStageTeam } from "./staff-workflow-purchase-picker";
 import { WorkflowExpenditure, WorkflowFinalEvidence, type EvidenceRequestDraft } from "./staff-workflow-final-evidence";
 import { StaffWorkflowNextWork } from "./staff-workflow-next-work";
+import { WorkflowActionButton } from "./workflow-action-button";
 import { WorkflowStageMarker } from "./staff-workflow-stage-marker";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
 import { workflowArchiveClassLabels, type WorkflowArchiveClass } from "./staff-workflow-map";
@@ -61,7 +62,7 @@ type DialogProps = Pick<Props, "tasks" | "cases" | "client" | "scope" | "active"
   relatedCases?: WorkflowCaseSummary[];
   initialStepTitle?: string;
 };
-type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { inputsLocked: boolean };
+type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { inputsLocked: boolean; initialStepKey?: string };
 type View = "open" | "closed" | "standards" | "materials";
 type CaseStep = WorkflowDetails["case"]["steps"][number];
 type StepStatus = CaseStep["status"];
@@ -80,6 +81,21 @@ const historyLabels = {
   setExpenditure: "지출 여부 변경", finish: "증빙 정리 완료", editTimeline: "타임라인 변경",
 } as const;
 const timestamp = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
+
+function TimelineRemovalDialog({ label, children, locked, onCancel }: { label: string; children: ReactNode; locked: boolean; onCancel: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    // Focus the safe response first, including when this dialog opens over the calendar drawer.
+    node.querySelector<HTMLButtonElement>('button[type="button"]')?.focus();
+    return () => node.close();
+  }, []);
+  return <dialog ref={dialog} className="workflow-removal-dialog" aria-label={label}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!locked) onCancel(); }}>
+    {children}
+  </dialog>;
+}
 
 function categoryEntries() {
   return Object.entries(workflowCategoryLabels) as [WorkflowCaseSummary["category"], string][];
@@ -200,8 +216,18 @@ function StepEditor({ step, approve, locked, stale, onRefresh, onCancel, onSave 
   </form>;
 }
 
-function FileUpload({ label, action, locked, selected, resetKey, error, onRetry, onChange, onUpload, onCancel }: {
+function materialLocation(steps: readonly CaseStep[], stepKey: string | null, dotKey?: string | null) {
+  if (!stepKey) return "업무 공통 자료";
+  const step = steps.find(item => item.key === stepKey);
+  const stage = step?.title ?? "기존 단계";
+  if (!dotKey) return stage + " 단계 공통 자료";
+  const dot = step?.subtasks?.find(item => item.key === dotKey);
+  return stage + " › " + (dot?.title ?? "기존 점업무") + " 점업무 제출 자료";
+}
+
+function FileUpload({ label, action, location, locked, selected, resetKey, error, onRetry, onChange, onUpload, onCancel }: {
   label: string;
+  location?: string;
   action: string;
   locked: boolean;
   selected: string | null;
@@ -214,7 +240,8 @@ function FileUpload({ label, action, locked, selected, resetKey, error, onRetry,
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const selectionId = useId();
-  return <div className="workflow-upload">
+  return <div className="workflow-upload" role={location ? "group" : undefined} aria-label={location}>
+    {location && <small className="workflow-upload-location">저장 위치 · {location}</small>}
     <div className="workflow-upload-picker">
       <input key={resetKey} ref={picker} aria-label={label} type="file" accept={staffWorkflowFileAccept}
         hidden disabled={locked} onChange={event => onChange(event.currentTarget.files?.[0] ?? null)} />
@@ -229,7 +256,9 @@ function FileUpload({ label, action, locked, selected, resetKey, error, onRetry,
   </div>;
 }
 
-function CaseFiles({ files, busy, download, unlink, unlinkLocked }: {
+function CaseFiles({ files, busy, download, unlink, unlinkLocked, location, heading }: {
+  location?: (file: StaffWorkflowFile) => string;
+  heading?: string;
   files: StaffWorkflowFile[];
   busy: boolean;
   download: (file: StaffWorkflowFile) => void;
@@ -237,9 +266,10 @@ function CaseFiles({ files, busy, download, unlink, unlinkLocked }: {
   unlinkLocked?: boolean;
 }) {
   if (!files.length) return null;
-  return <ul className="workflow-files">
+  const list = <ul className="workflow-files">
     {files.map(file => <li key={file.id} data-can-unlink={!!(unlink && file.originalFileId) || undefined}>
       <div><strong>{file.name}</strong>
+        {location && <small>{location(file)}</small>}
         {file.originalFileId && <small className="workflow-file-origin">연결 자료{file.originalCaseTitle && " · " + file.originalCaseTitle}</small>}
         <span>{file.uploaderName} · <time dateTime={file.uploadedAt}>{formatTimestamp(file.uploadedAt)}</time></span>
       </div>
@@ -250,6 +280,9 @@ function CaseFiles({ files, busy, download, unlink, unlinkLocked }: {
       </div>
     </li>)}
   </ul>;
+  return heading ? <section className="workflow-stage-files" aria-label={heading}>
+    <strong>{heading} · {files.length}건</strong>{list}
+  </section> : list;
 }
 
 function DotSubmissionMaterials({ dotKey, title, files, fileApi, loaded, busy, locked, reloadToken, upload, download, link, unlink }: {
@@ -278,7 +311,7 @@ function DotSubmissionMaterials({ dotKey, title, files, fileApi, loaded, busy, l
     }
   }
   return <details className="workflow-dot-materials">
-    <summary>제출 자료{files.length > 0 && " " + files.length + "건"}</summary>
+    <summary>점업무 제출 자료{loaded && " · " + files.length + "건"}</summary>
     <div className="workflow-dot-submissions">
       {loaded && !files.length && <p className="workflow-subtle">제출된 자료가 없습니다.</p>}
       <CaseFiles files={files} busy={busy} download={download} unlink={upload ? detach : undefined}
@@ -349,7 +382,7 @@ function CalendarStageSuggestions({ current, step, sources }: {
 }
 
 function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen, onOpenMap,
-  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, calendarDrawer = false, inputsLocked = false }: {
+  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, initialStepKey, calendarDrawer = false, inputsLocked = false }: {
   id: string;
   tasks?: readonly SharedDuty[];
   allCases?: WorkflowCaseSummary[];
@@ -369,6 +402,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   reloadToken: number;
   dialogMode?: DialogMode;
   initialStepTitle?: string;
+  initialStepKey?: string;
   calendarDrawer?: boolean;
   inputsLocked?: boolean;
 }) {
@@ -396,6 +430,20 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const [draggedDot, setDraggedDot] = useState<{ from: string; dot: string; revision: number } | null>(null);
   const [dotTarget, setDotTarget] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [expandedSteps, setExpandedSteps] = useState<ReadonlySet<string>>(() => new Set());
+  const stagePanelId = useId();
+  const addressedStage = useRef("");
+  function expandStage(key: string) {
+    setExpandedSteps(current => current.has(key) ? current : new Set([...current, key]));
+  }
+  function toggleStage(key: string) {
+    setExpandedSteps(current => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
   const timelineList = useRef<HTMLOListElement>(null);
   const stagePointer = useRef<{ pointerId: number; key: string; revision: number; timelineX: number; timelineY: number } | null>(null);
   useEffect(() => {
@@ -456,8 +504,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     void api.get(id).then(result => {
       if (!current) return;
       setDetails(result);
+      const steps = result.case.steps;
       if (dialogMode === "evidence" && !calendarDrawer) {
-        const steps = result.case.steps;
         const preferred = initialStepTitle?.trim().normalize("NFKC");
         const matches = preferred ? steps.filter(step => step.title.trim().normalize("NFKC") === preferred) : [];
         setSelectedStep(key => steps.find(step => step.key === key)?.key ??
@@ -549,7 +597,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         let message: string;
         if (mutation.kind === "upload") {
           await fileApi.upload(id, mutation.fileKind, mutation.file, mutation.requestId, mutation.stepKey ?? undefined, mutation.dotKey);
-          message = mutation.fileKind === "final" ? "확정 결과 파일을 저장했습니다." : "진행 자료를 저장했습니다.";
+          message = mutation.fileKind === "final" ? "확정 결과 파일을 저장했습니다."
+            : materialLocation(details?.case.steps ?? [], mutation.stepKey, mutation.dotKey) + "에 저장했습니다.";
         } else {
           mutation.reservation ??= await reserveStaffWorkflowRequest(scope, mutation.command);
           if (!mounted.current || !active()) return;
@@ -649,11 +698,12 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     openEvidenceStage(key);
   }, [id, snapshot]);
   function openEvidenceStage(stepKey: string, request?: EvidenceRequestDraft) {
+    expandStage(stepKey);
     if (evidence && !calendarDrawer) setSelectedStep(stepKey);
     requestAnimationFrame(() => {
       const row = detailRoot.current?.querySelector<HTMLElement>(`[data-workflow-step="${CSS.escape(stepKey)}"]`);
       if (!row || !active()) return;
-      row.querySelector<HTMLElement>("h4, button")?.focus({ preventScroll: true });
+      (row.querySelector<HTMLElement>(".workflow-stage-toggle") ?? row.querySelector<HTMLElement>("h4, button"))?.focus({ preventScroll: true });
       row.scrollIntoView({ block: "center", behavior: "instant" });
       if (request) window.dispatchEvent(new CustomEvent("workflow-stage-help-compose", {
         detail: { caseId: id, stepKey, ...request },
@@ -663,7 +713,21 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const evidenceStep = snapshot?.steps.find(step => step.key === selectedStep);
   const shownSteps = evidence && !calendarDrawer ? (evidenceStep ? [evidenceStep] : []) : snapshot?.steps ?? [];
   const nextCalendarStep = snapshot && open ? workflowCurrentStep(snapshot.steps) : undefined;
-  const initialCalendarStep = calendarDrawer && initialStepTitle?.trim().normalize("NFKC");
+  const initialCalendarTitle = initialStepTitle?.trim().normalize("NFKC");
+  const titleMatches = initialCalendarTitle && !initialStepKey ? shownSteps.filter(step => step.title.trim().normalize("NFKC") === initialCalendarTitle) : [];
+  const linkedKey = initialStepKey ?? (titleMatches.length === 1 ? titleMatches[0].key : undefined);
+  const initialCalendarStep = calendarDrawer && shownSteps.find(step => step.key === linkedKey)?.key;
+  useEffect(() => {
+    if (!initialCalendarStep || addressedStage.current === initialCalendarStep) return;
+    expandStage(initialCalendarStep);
+    addressedStage.current = initialCalendarStep;
+    if (initialStepKey) {
+      const frame = requestAnimationFrame(() => {
+        detailRoot.current?.querySelector('[data-drawer-linked-step]')?.scrollIntoView({ block: "nearest" });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [initialCalendarStep, initialStepKey]);
   const evidenceExamples = useCalendarEvidenceExamples(calendarDrawer && edit && shownSteps.length ? snapshot : undefined, cases, api, fileApi);
   const dotReferences = useTimelineDotReferences(api.map, shownSteps.length ? snapshot?.id : undefined, reloadToken + reload);
   const timelineTitle = evidence && !calendarDrawer ? "단계별 진행 자료" : "진행 타임라인";
@@ -675,7 +739,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   function fileUploader(kind: FileKind, stepKey: string | null, label: string, action: string, dotKey?: string) {
     const intent = [kind, stepKey, dotKey].join(":");
     const chosen = fileDraft?.intent === intent ? fileDraft.file : null;
-    return <FileUpload label={label} action={action} locked={locked || !!timelineEdit || !!fileDraft && !chosen || calendarDrawer && !!editing}
+    return <FileUpload label={label} action={action} location={kind === "material" ? materialLocation(snapshot?.steps ?? [], stepKey, dotKey) : undefined}
+      locked={locked || !!timelineEdit || !!fileDraft && !chosen || calendarDrawer && !!editing}
       selected={chosen?.name ?? null} resetKey={resetFile} error={chosen ? writeError : undefined}
       onRetry={chosen && retry?.kind === "upload" && !busy ? () => void send(retry) : undefined}
       onChange={file => { setWriteError(""); setFileDraft(file ? { intent, file } : null); }}
@@ -731,6 +796,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   function openTimelineEditor(intent: TimelineEditIntent, opener = document.activeElement) {
     if (!snapshot || !canEditTimeline || timelineActionsLocked) return;
     if (intent.kind !== "addStep" && !canEditStep(intent.step)) return;
+    if (intent.kind !== "addStep") expandStage(intent.step.key);
     timelineOpener.current = opener instanceof HTMLElement ? opener : null;
     setUploaderStep(null);
     setWriteError("");
@@ -760,11 +826,17 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
 
   function timelineEditor(stepKey?: string, headingBadges?: ReactNode) {
     if (!snapshot || !timelineEdit || (timelineEdit.intent.kind === "addStep" ? stepKey !== undefined : timelineEdit.stepKey !== stepKey)) return null;
-    return <StaffWorkflowTimelineEditor key={timelineEdit.intent.kind + ":" + timelineEdit.stepKey}
+    const editor = <StaffWorkflowTimelineEditor key={timelineEdit.intent.kind + ":" + timelineEdit.stepKey}
       headingBadges={headingBadges} intent={timelineEdit.intent} locked={locked} stale={!canEditTimeline || snapshot.revision !== timelineEdit.revision}
       history={{ current: snapshot, cases: allCases ?? cases, get: api.get, files: fileApi.list, flow: api.flow,
         download: file => { void download(file); } }}
       onCancel={dismissTimelineEditor} onSave={saveTimelineEdit} />;
+    if (timelineEdit.intent.kind !== "removeDot" && timelineEdit.intent.kind !== "removeStep") return editor;
+    return <TimelineRemovalDialog label={timelineEdit.intent.kind === "removeDot" ? "점 업무 삭제 확인" : "단계 삭제 확인"} locked={busy} onCancel={dismissTimelineEditor}>
+      {editor}
+      {writeError && <p role="alert" className="workflow-error">{writeError}</p>}
+      {retry?.kind === "case" && <button type="button" disabled={busy} onClick={() => void send(retry)}>같은 요청 다시 보내기</button>}
+    </TimelineRemovalDialog>;
   }
 
   const editingDot = timelineEdit?.intent.kind === "addDot" || timelineEdit?.intent.kind === "editDot" ||
@@ -806,6 +878,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     const destination = snapshot.steps.find(step => step.key === target);
     if (!source || !destination || !canEditStep(source) || !canEditStep(destination) ||
       (from === target && source.subtasks?.[position - 1]?.key === dot)) return;
+    expandStage(target);
     command({ op: "editTimeline", action: "moveDot", id, expectedRevision: revision, stepKey: from, dotKey: dot, toStepKey: target, position });
   }
 
@@ -820,6 +893,16 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         snapshot.steps[position - 1]?.key === key) return;
     command({ op: "editTimeline", action: "move", id, expectedRevision: revision, stepKey: key, position });
   }
+
+  const caseMaterials = snapshot && details && <>
+      <WorkflowExpenditure entry={snapshot} editable={edit || review} disabled={locked || keepsDraft}
+        onChange={expenditure => command({ op: "setExpenditure", id, expectedRevision: snapshot.revision, expenditure })} />
+      <WorkflowReferenceFiles key={scope.userId + "/" + snapshot.dutyId} mode="saved" dutyId={snapshot.dutyId}
+        fileApi={fileApi} disabled={locked} refresh={reloadToken} />
+      {tasks && <WorkflowFinalEvidence details={details} links={stepLinks} files={filesLoading || filesError ? null : files}
+        editable={edit || review} disabled={locked || keepsDraft} active={active}
+        download={file => fileApi.download(file.caseId, file)} openStage={openEvidenceStage} />}
+  </>;
 
   return <section ref={detailRoot} className={calendarDrawer ? "workflow-case workflow-calendar-case" : "workflow-case"}
     aria-label="업무 진행과 증빙" aria-busy={loading || busy}>
@@ -861,13 +944,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         </label> : <span>증빙 보관 구분 · {workflowArchiveClassLabels[snapshot.archiveClass ?? "pending"]}</span>)}
         {onOpenMap && !calendarDrawer && <button type="button" disabled={locked || keepsDraft} onClick={() => onOpenMap(id)}>지도에서 보기</button>}
       </div>}
-      <WorkflowExpenditure entry={snapshot} editable={edit || review} disabled={locked || keepsDraft}
-        onChange={expenditure => command({ op: "setExpenditure", id, expectedRevision: snapshot.revision, expenditure })} />
-      <WorkflowReferenceFiles key={scope.userId + "/" + snapshot.dutyId} mode="saved" dutyId={snapshot.dutyId}
-        fileApi={fileApi} disabled={locked} refresh={reloadToken} />
-      {tasks && <WorkflowFinalEvidence details={details} links={stepLinks} files={filesLoading || filesError ? null : files}
-        editable={edit || review} disabled={locked || keepsDraft} active={active}
-        download={file => fileApi.download(file.caseId, file)} openStage={openEvidenceStage} />}
+      {!calendarDrawer && caseMaterials}
       {!evidence && <CaseComparison entry={snapshot} previous={previous} locked={locked || keepsDraft} onOpen={onOpen} />}
       <div className={"workflow-detail-grid" + (evidence ? " workflow-evidence-grid" : "")}>
         <section className="workflow-panel" aria-label={timelineTitle}>
@@ -914,7 +991,12 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               if (!card || !event.currentTarget.contains(card)) return;
               const position = snapshot.steps.findIndex(step => step.key === card.dataset.workflowStep) + 1;
               if (position) moveStage(from.key, position, from.revision);
-            }}>{shownSteps.map(step => <li
+            }}>{shownSteps.map(step => {
+              const expanded = !calendarDrawer || expandedSteps.has(step.key);
+              const panelId = stagePanelId + "-" + step.key;
+              const dotCount = step.subtasks?.length ?? 0;
+              const stageFileCount = files.filter(file => file.kind === "material" && file.stepKey === step.key && !file.dotKey).length;
+              return <li
             key={step.key} data-workflow-step={step.key} aria-current={step.key === nextCalendarStep?.key ? "step" : undefined}
             data-stage-status={step.status} data-drop-target={dropTarget === step.key || undefined}
             onDragOver={event => {
@@ -948,7 +1030,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               moveStage(draggedStep.key, snapshot.steps.indexOf(step) + 1, draggedStep.revision);
               endStageDrag();
             }}
-            data-drawer-linked-step={!!initialCalendarStep && step.title.trim().normalize("NFKC") === initialCalendarStep || undefined}>
+            data-drawer-linked-step={step.key === initialCalendarStep || undefined}>
             {(!evidence || calendarDrawer) && <WorkflowStageMarker steps={snapshot.steps} position={snapshot.steps.indexOf(step) + 1}
               canMove={canEditTimeline} locked={timelineActionsLocked}
               onMove={position => moveStage(step.key, position, snapshot.revision)}
@@ -966,16 +1048,28 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 event.dataTransfer.effectAllowed = "move";
                 setDraggedStep({ key: step.key, revision: snapshot.revision });
               }} onDragEnd={endStageDrag} />}
-            <section className="workflow-timeline-card">
+            <section className="workflow-timeline-card" data-collapsed={!expanded || undefined}>
               {timelineEdit?.intent.kind === "editStep" && timelineEdit.stepKey === step.key ? timelineEditor(step.key, stageBadges(step)) :
-              <div className="workflow-step-heading">
+              <div className="workflow-step-heading" data-stage-summary={calendarDrawer || undefined}>
+                {calendarDrawer && <WorkflowActionButton className="workflow-stage-toggle" icon={expanded ? "collapse" : "expand"}
+                  label={step.title + (expanded ? " 단계 접기" : " 단계 펼치기")} tooltip={expanded ? "단계 접기" : "단계 펼치기"}
+                  aria-expanded={expanded} aria-controls={panelId} disabled={expanded && keepsDraft}
+                  onClick={() => toggleStage(step.key)} />}
                 <WorkflowTimelineStepTitle title={step.title} disabled={timelineActionsLocked}
                   onEdit={canEditStep(step) ? opener => openTimelineEditor({ kind: "editStep", step }, opener) : undefined} />
                 {stageBadges(step)}
+                {calendarDrawer && <div className="workflow-stage-summary-extras">
+                  {!!dotCount && <span>점 업무 {dotCount}</span>}
+                  {!filesLoading && !filesError && stageFileCount > 0 && <span>단계 자료 {stageFileCount}</span>}
+                  {canEditStep(step) && <button type="button" className="workflow-stage-add-dot"
+                    aria-label={step.title + " 점 업무 추가"} disabled={timelineActionsLocked || dotCount >= workflowStageSubtaskLimit}
+                    onClick={event => openTimelineEditor({ kind: "addDot", step }, event.currentTarget)}>＋ 점 업무</button>}
+                </div>}
               </div>}
+              <div id={panelId} className="workflow-stage-content" hidden={!expanded}>{expanded && <>
               {!editingDot && timelineEdit?.intent.kind !== "editStep" && timelineEditor(step.key)}
               <WorkflowTimelineBranches subtasks={step.subtasks ?? []} disabled={timelineActionsLocked}
-                onAdd={canEditStep(step) ? () => openTimelineEditor({ kind: "addDot", step }) : undefined}
+                onAdd={!calendarDrawer && canEditStep(step) ? () => openTimelineEditor({ kind: "addDot", step }) : undefined}
                 onEdit={canEditStep(step) ? subtask => openTimelineEditor({ kind: "editDot", step, subtask }) : undefined}
                 onRemove={canEditStep(step) ? subtask => openTimelineEditor({ kind: "removeDot", step, subtask }) : undefined}
                 moveControls={canEditStep(step) ? {
@@ -1005,51 +1099,53 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               <TimelineDotReferences rows={dotReferences.rows} caseId={id} stepKey={step.key}
                 disabled={locked || keepsDraft} onOpen={onOpenMap} />
               {tasks && <StaffWorkflowStepReferences caseId={id} stepKey={step.key} links={stepLinks ?? []} />}
-              <StageHelpControl api={api.help} caseId={id} stepKey={step.key} stepTitle={step.title} actorId={scope.userId}
-                editable={edit || review} locked={locked || keepsDraft} records={helpRecords} loadRecipients={loadHelpRecipients} onPending={setHelpBusy} />
               {step.hint && <p className="workflow-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
               {step.note && <p className="workflow-step-note"><strong>진행 사유</strong> <span>{step.note}</span></p>}
               {step.status === "waiting" && <p className="workflow-subtle">재확인일 {step.followUpOn ?? "미정"}</p>}
-              <CaseFiles files={files.filter(file => file.kind === "material" && file.stepKey === step.key && !file.dotKey)} busy={busy} download={file => void download(file)} />
+              <CaseFiles heading="단계 공통 자료" files={files.filter(file => file.kind === "material" && file.stepKey === step.key && !file.dotKey)} busy={busy} download={file => void download(file)} />
               {editing?.key === step.key ? <StepEditor key={editing.revision + ":" + editing.approve} step={step}
                 approve={editing.approve} locked={locked} stale={editing.revision !== snapshot.revision}
                 onRefresh={() => setEditing({ ...editing, revision: snapshot.revision })} onCancel={() => setEditing(null)}
                 onSave={(status, note, followUpOn) => command(editing.approve
                   ? { op: "approveSkip", id, expectedRevision: editing.revision, stepKey: step.key, note }
                   : { op: "step", id, expectedRevision: editing.revision, stepKey: step.key, status, note, followUpOn })} /> :
-                <div className="workflow-controls">
-                  <button type="button" aria-expanded={memoStep === step.key} disabled={locked || keepsDraft}
-                    onClick={() => setMemoStep(memoStep === step.key ? null : step.key)}>단계 기록</button>
-                  {edit && step.status !== "skipped" && step.status !== "not_applicable" && <button type="button"
-                    className="workflow-stage-complete" disabled={timelineActionsLocked}
-                    aria-label={step.title + (step.status === "done" ? " 단계 완료 취소" : " 단계 완료")}
-                    onClick={() => command({ op: "step", id, expectedRevision: snapshot.revision, stepKey: step.key,
-                      status: step.status === "done" ? "active" : "done", note: step.note, followUpOn: null })}>
-                    {step.status === "done" ? "단계 완료 취소" : "단계 완료"}</button>}
-                  {canEditStep(step) && <button type="button" disabled={timelineActionsLocked} aria-label={step.title + " 단계 편집"}
-                    onClick={event => openTimelineEditor({ kind: "editStep", step }, event.currentTarget)}>단계 편집</button>}
-                  {edit && <button type="button" disabled={locked || memoPending || !!editing || !!timelineEdit || calendarDrawer && !!fileDraft}
-                    onClick={() => startStepEditor(step, snapshot.revision, false)}>단계 진행 변경</button>}
+                <div className="workflow-controls workflow-stage-actions" role="group" aria-label={step.title + " 단계 도구"}>
+                  <StageHelpControl api={api.help} caseId={id} stepKey={step.key} stepTitle={step.title} actorId={scope.userId}
+                    stageFiles={files.filter(file => file.stepKey === step.key && file.kind === "material" && !file.originalFileId)}
+                    filesReady={!filesLoading && !filesError} dots={step.subtasks ?? []}
+                    editable={edit || review} locked={locked || keepsDraft} records={helpRecords} loadRecipients={loadHelpRecipients} onPending={setHelpBusy} />
+                  <WorkflowActionButton icon="memo" label="단계 메모" aria-expanded={memoStep === step.key} disabled={locked || keepsDraft}
+                    onClick={() => setMemoStep(memoStep === step.key ? null : step.key)} />
+                  {edit && step.status !== "skipped" && step.status !== "not_applicable" && <WorkflowActionButton
+                    icon="check" label={step.title + (step.status === "done" ? " 단계 완료 취소" : " 단계 완료")}
+                    tooltip={step.status === "done" ? "단계 완료 취소" : "단계 완료"} aria-pressed={step.status === "done"}
+                    disabled={timelineActionsLocked} onClick={() => command({ op: "step", id, expectedRevision: snapshot.revision,
+                      stepKey: step.key, status: step.status === "done" ? "active" : "done", note: step.note, followUpOn: null })} />}
+                  {canEditStep(step) && <WorkflowActionButton icon="edit" disabled={timelineActionsLocked}
+                    label={step.title + " 단계 편집"} tooltip="단계 편집"
+                    onClick={event => openTimelineEditor({ kind: "editStep", step }, event.currentTarget)} />}
+                  {edit && <WorkflowActionButton icon="progress" label="단계 진행 변경"
+                    disabled={locked || memoPending || !!editing || !!timelineEdit || calendarDrawer && !!fileDraft}
+                    onClick={() => startStepEditor(step, snapshot.revision, false)} />}
                   {review && step.requirement === "required" && step.status !== "done" && step.status !== "skipped" &&
-                    <button type="button" disabled={locked || memoPending || !!editing || !!timelineEdit || calendarDrawer && !!fileDraft}
-                      onClick={() => startStepEditor(step, snapshot.revision, true)}>예외 승인</button>}
-                  {edit && calendarDrawer && <button type="button"
-                    aria-label={step.title + (uploaderStep === step.key ? " 자료 입력 닫기" : " 자료 추가")}
+                    <WorkflowActionButton icon="approve" label="예외 승인"
+                      disabled={locked || memoPending || !!editing || !!timelineEdit || calendarDrawer && !!fileDraft}
+                      onClick={() => startStepEditor(step, snapshot.revision, true)} />}
+                  {edit && calendarDrawer && <WorkflowActionButton icon="attach"
+                    label={step.title + (uploaderStep === step.key ? " 자료 입력 닫기" : " 자료 추가")}
+                    tooltip={uploaderStep === step.key ? "자료 입력 닫기" : "단계 공통 자료 추가"}
                     aria-expanded={uploaderStep === step.key} aria-controls={uploaderStep === step.key ? uploaderId : undefined}
-                    disabled={locked || keepsDraft} onClick={() => setUploaderStep(current => current === step.key ? null : step.key)}>
-                    {uploaderStep === step.key ? "자료 입력 닫기" : "자료 추가"}
-                  </button>}
-                  {canRemoveStep(step) &&
-                    <button type="button" className="workflow-timeline-remove" disabled={timelineActionsLocked}
-                      aria-label={step.title + " 단계 제거"}
-                      onClick={event => openTimelineEditor({ kind: "removeStep", step }, event.currentTarget)}>단계 제거</button>}
+                    disabled={locked || keepsDraft} onClick={() => setUploaderStep(current => current === step.key ? null : step.key)} />}
+                  {canRemoveStep(step) && <WorkflowActionButton icon="remove" disabled={timelineActionsLocked}
+                    label={step.title + " 단계 제거"} tooltip="단계 제거"
+                    onClick={event => openTimelineEditor({ kind: "removeStep", step }, event.currentTarget)} />}
                 </div>}
               {memoStep === step.key && <WorkflowStageMemos key={[scope.projectId,scope.userId,id,step.key].join("/")}
                 api={api.stageMemos} caseId={id} stepKey={step.key} reloadToken={reloadToken + reload}
                 locked={locked || flowBusy || helpBusy || !!editing || !!timelineEdit} onPending={setMemoPending} />}
               {evidence && (!calendarDrawer || uploaderStep === step.key) && !filesLoading && !filesError &&
-                !files.some(file => file.kind === "material" && file.stepKey === step.key) &&
-                <p className="workflow-subtle">이 단계에 저장된 자료가 없습니다.</p>}
+                !files.some(file => file.kind === "material" && file.stepKey === step.key && !file.dotKey) &&
+                <p className="workflow-subtle">이 단계의 공통 자료가 없습니다.</p>}
               {edit && calendarDrawer && uploaderStep === step.key && <div id={uploaderId} className="workflow-calendar-uploader">
                 <CalendarStageSuggestions current={snapshot} step={step} sources={evidenceExamples} />
                 {fileUploader("material", step.key, step.title + " 진행 자료 파일", "진행 자료 저장")}
@@ -1059,8 +1155,10 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 <summary>진행 자료 추가</summary>
                 {fileUploader("material", step.key, "진행 자료 파일", "진행 자료 저장")}
               </details>}
+              </>}</div>
             </section>
-          </li>)}</ol>
+          </li>;
+          })}</ol>
         </section>
         {!evidence && <div className="workflow-detail-reference">
           <section className="workflow-panel" aria-label="업무 자료">
@@ -1072,7 +1170,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               <section className="workflow-comparison-card" aria-label="진행 자료">
                 <h4>진행 자료</h4>
                 {files.some(file => file.kind === "material") ?
-                  <CaseFiles files={files.filter(file => file.kind === "material")} busy={busy} download={file => void download(file)} /> :
+                  <CaseFiles files={files.filter(file => file.kind === "material")} busy={busy} download={file => void download(file)}
+                    location={file => materialLocation(snapshot.steps, file.stepKey, file.dotKey)} /> :
                   !filesLoading && !filesError && <p>저장된 진행 자료가 없습니다.</p>}
               </section>
               {canReadFinal && <section className="workflow-comparison-card" aria-label="확정 결과">
@@ -1131,6 +1230,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
           </section>
         </div>}
       </div>
+      {calendarDrawer && caseMaterials}
       <StaffPurchaseExecutionPanel key={id} api={api.purchase} flowApi={api} fileApi={fileApi} active={active}
         actorId={scope.userId} caseId={id} initialOpen={isPurchaseWorkflow(snapshot.steps)} locked={locked || keepsDraft}
         reloadToken={reloadToken + reload} onChanged={onChanged} />
@@ -1144,14 +1244,14 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   </section>;
 }
 
-export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, initialStepTitle, client, scope, active, canManage, onOpenMap,
+export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, initialStepTitle, initialStepKey, client, scope, active, canManage, onOpenMap,
   onChanged, onPendingChange, onCompleteWork, reloadToken = 0, inputsLocked }: CalendarPanelProps) {
   const { projectId, userId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   return <div className="staff-workflow-workspace">
     <WorkflowCaseDetail key={id} id={id} tasks={tasks} allCases={cases} cases={relatedCases ?? cases} api={api} fileApi={fileApi} scope={scope} active={active}
-      dialogMode="evidence" calendarDrawer initialStepTitle={initialStepTitle} inputsLocked={inputsLocked} onOpenMap={onOpenMap}
+      dialogMode="evidence" calendarDrawer initialStepTitle={initialStepTitle} initialStepKey={initialStepKey} inputsLocked={inputsLocked} onOpenMap={onOpenMap}
       canManage={canManage} onChanged={onChanged} onClose={dismissCalendarPanel} closeLabel="닫기" onOpen={dismissCalendarPanel}
       onPendingChange={onPendingChange} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
   </div>;

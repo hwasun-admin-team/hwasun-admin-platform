@@ -3,12 +3,12 @@ import { SharedDutyError } from "./shared-staff-duty-api";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import type { createStaffWorkflowFilesApi, StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
-import { workflowCurrentStep, workflowStatusLabels, type WorkflowCaseSummary, type WorkflowDetails } from "./staff-workflow-model";
+import { workflowCurrentStep, workflowDotRecurrenceLabels, workflowStatusLabels, type WorkflowDotSettings, type WorkflowCaseSummary, type WorkflowDetails } from "./staff-workflow-model";
 
 type Api = Pick<ReturnType<typeof createStaffWorkflowApi>, "get" | "flow">;
 type FileApi = Pick<ReturnType<typeof createStaffWorkflowFilesApi>, "list">;
 type Material = Pick<StaffWorkflowFile, "id" | "name">;
-type Dot = { key: string; title: string; done: boolean; important?: boolean; linked?: boolean; date?: string | null; files: Material[] };
+type Dot = WorkflowDotSettings & { key: string; title: string; done: boolean; important?: boolean; linked?: boolean; date?: string | null; files: Material[] };
 
 export function projectCalendarTimeline(work: WorkflowDetails["case"], files: readonly StaffWorkflowFile[], links: readonly WorkflowFlowLink[]) {
   const stages = work.steps.map(step => {
@@ -94,8 +94,9 @@ export function CalendarTimelinePreview({ source, dutyId }: { source: CalendarTi
         <Filenames files={stage.files} />
         {!!stage.dots.length && <ul className="calendar-timeline-dots" aria-label="단계의 DOT 업무">
           {stage.dots.map(dot => <li key={dot.key} data-dot-done={dot.done || undefined}>
-            <div><span className="calendar-timeline-dot-symbol" aria-label={dot.done ? "완료" : "진행 전"} role="img">{dot.done ? "✓" : "●"}</span>
+            <div><span className="calendar-timeline-dot-symbol" style={dot.color ? { color: dot.color } : undefined} aria-label={dot.done ? "완료" : "진행 전"} role="img">{dot.done ? "✓" : "●"}</span>
               <span>{dot.important && <span role="img" aria-label="중요">★ </span>}{dot.title}</span>
+              {dot.recurrence === "repeat" && <small>{workflowDotRecurrenceLabels.repeat}</small>}
               {dot.linked && <small>연결{dot.date ? " · " + dot.date : ""}</small>}
             </div>
             <Filenames files={dot.files} />

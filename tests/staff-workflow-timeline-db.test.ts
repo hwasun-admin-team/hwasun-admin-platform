@@ -42,6 +42,28 @@ function publish(section: string, steps: WorkflowStepDefinition[]) {
     [project, manager, JSON.stringify(procedure)]);
 }
 
+it("starts new general plans and unattached calendar duties with the same three required stages", async () => {
+  const expected = [
+    {key: "prepare", title: "준비", requirement: "required"},
+    {key: "run", title: "진행", requirement: "required"},
+    {key: "evidence", title: "결과", requirement: "required"},
+  ];
+  expect(stepsFromWorkflowCase("general")).toEqual(expected);
+  const fresh = await create();
+  const existing = await dutyCommand(duty);
+  const attach = {op: "attach", dutyId: existing.id, category: "general", year: 2026};
+  await command(attach);
+  for (const id of [fresh.id, existing.id]) {
+    expect((await detail(id)).case.steps.map(({key, title, requirement}) => ({key, title, requirement}))).toEqual(expected);
+  }
+
+  await command(timeline(existing.id, 1, "update", "run", {title: "현장 점검", estimatedMinutes: null, subtasks: []}));
+  await command(attach);
+  const saved = (await detail(existing.id)).case;
+  expect(saved.steps[1].title).toBe("현장 점검");
+  expect(stepsFromWorkflowCase("general", saved)[1].title).toBe("현장 점검");
+});
+
 it("edits and removes unused stages as the assignee, preserving order, revision, audit and retired keys", async () => {
   const {id} = await create([...general.steps, {key: "middle", title: "임시 단계", requirement: "conditional"},
     {key: "last", title: "마지막 단계", requirement: "optional"}]);

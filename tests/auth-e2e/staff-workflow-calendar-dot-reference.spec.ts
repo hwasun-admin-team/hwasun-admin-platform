@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { expandCalendarStage } from "./staff-workflow-fixture";
 import type { WorkflowDetails } from "../../src/staff-workflow-model";
 import { db } from "../staff-workflow-db-fixture";
 import { call, connect, focusPanel, names, seedMap } from "./staff-workflow-map-fixture";
@@ -34,6 +35,7 @@ test("calendar timeline follows a referenced DOT to its exact moved card and ret
     const band = page.getByRole("button",{name:"업무 상세 보기 · " + names.ledger,exact:true});
     await band.first().click();
     const incoming = page.getByRole("dialog",{name:names.ledger,exact:true});
+    await expandCalendarStage(incoming, recipientStage);
     const attached = incoming.getByRole("region",{name:"연결된 다른 업무"});
     await expect(attached).toHaveCount(1);
     await expect(attached).toContainText(title + " · 완료");

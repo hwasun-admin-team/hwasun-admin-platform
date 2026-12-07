@@ -362,6 +362,8 @@ button.workflow-stage-marker:not(:disabled):active { cursor: grabbing; }
 
 .workflow-add-file > summary { padding-inline: 0; font-size: .86rem; }
 .workflow-upload { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.workflow-upload-location { flex-basis: 100%; color: var(--workflow-muted); overflow-wrap: anywhere; }
+.workflow-stage-files > strong { font-size: .85rem; color: var(--workflow-green); }
 .workflow-upload-picker { display: flex; flex: 1 1 12rem; min-width: 0; align-items: center; gap: 8px; }
 .workflow-upload-picker button { flex: none; }
 .workflow-upload-picker span { color: #486357; font-size: .85rem; overflow-wrap: anywhere; }

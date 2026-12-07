@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import type { WorkflowMapNode, WorkflowMapCase } from "./staff-workflow-map";
-import { workflowHintLimit, workflowRequirementLabels, workflowStepEstimateLimit, type WorkflowRequirement, type WorkflowStep } from "./staff-workflow-model";
+import { workflowStepTitleLimit, workflowDotRecurrenceLabels, workflowRequirementLabels, workflowStepEstimateLimit, type WorkflowDotSettings, type WorkflowRequirement, type WorkflowStep } from "./staff-workflow-model";
 import type { MapPlanEdit } from "./work-map-rename";
+import { WorkflowDotSettingsFields } from "./workflow-dot-settings-fields";
 
-type Fields = { title: string; minutes: string; requirement: WorkflowRequirement; important: boolean; evidenceHint: string };
+type Fields = WorkflowDotSettings & { title: string; minutes: string; requirement: WorkflowRequirement; important: boolean; evidenceHint: string };
 type Save = (node: WorkflowMapNode, title: string, plan?: MapPlanEdit) => Promise<void>;
 
 export function WorkMapInspectorFields({ node, revision, limit, locked, get, refresh, save, readOnly }: {
@@ -36,7 +37,7 @@ export function WorkMapInspectorFields({ node, revision, limit, locked, get, ref
   const step = source?.step;
   const dot = node.dotKey ? step?.subtasks?.find(item => item.key === node.dotKey) : undefined;
   const initial: Fields = { title: node.title, requirement: step?.requirement ?? "optional",
-    minutes: step?.estimatedMinutes?.toString() ?? "", important: !!dot?.important, evidenceHint: dot?.evidenceHint ?? "" };
+    minutes: step?.estimatedMinutes?.toString() ?? "", important: !!dot?.important, color: dot?.color, recurrence: dot?.recurrence, evidenceHint: dot?.evidenceHint ?? "" };
   const values = draft?.values ?? initial;
   const stale = !!draft && draft.revision !== revision;
   const dirty = !!draft && (Object.keys(initial) as (keyof Fields)[]).some(key => values[key] !== initial[key]);
@@ -51,7 +52,7 @@ export function WorkMapInspectorFields({ node, revision, limit, locked, get, ref
     event.preventDefault();
     if (!draft || disabled || !dirty || saving.current || composing.current || !values.title.trim()) return;
     const plan: MapPlanEdit | undefined = step && (dot
-      ? {kind:"dot", important:values.important, evidenceHint:values.evidenceHint}
+      ? {kind:"dot", important:values.important, evidenceHint:values.evidenceHint, color:values.color, recurrence:values.recurrence}
       : {kind:"stage", requirement:values.requirement, estimatedMinutes:values.minutes ? Number(values.minutes) : null});
     saving.current = true;
     setError("");
@@ -62,6 +63,7 @@ export function WorkMapInspectorFields({ node, revision, limit, locked, get, ref
   if (readOnly) return <>
     <h3>{node.title}</h3>
     {node.important && <strong>중요 DOT</strong>}
+    {dot && <p>업무 구분 · {workflowDotRecurrenceLabels[dot.recurrence ?? "once"]}</p>}
     {dot?.evidenceHint && <p className="work-map-dot-hint"><strong>필요한 증빙</strong> {dot.evidenceHint}</p>}
     {source?.error && <p role="status">{source.error}</p>}
   </>;
@@ -90,7 +92,8 @@ export function WorkMapInspectorFields({ node, revision, limit, locked, get, ref
       <label>소요 시간(분)<input type="number" min={1} max={workflowStepEstimateLimit} step={1} value={values.minutes}
         placeholder="미지정" disabled={disabled} onChange={event => change({...values, minutes:event.target.value})} /></label>
     </div>}
-    {dot && <><label>필요한 증빙<input value={values.evidenceHint} maxLength={workflowHintLimit} disabled={disabled}
+    {dot && <><WorkflowDotSettingsFields value={values} disabled={disabled} onChange={patch => change({ ...values, ...patch })} />
+      <label>필요한 증빙<input value={values.evidenceHint} maxLength={workflowStepTitleLimit} disabled={disabled}
       placeholder="서명부, 지출결의서 등" onChange={event => change({...values, evidenceHint:event.target.value})} /></label>
       <label className="work-map-important"><input type="checkbox" checked={values.important} disabled={disabled}
         onChange={event => change({...values, important:event.target.checked})} />중요 DOT</label></>}

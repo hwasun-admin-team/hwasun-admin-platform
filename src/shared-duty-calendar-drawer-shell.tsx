@@ -1,10 +1,11 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { WorkflowActionButton } from "./workflow-action-button";
 import "./shared-duty-calendar-drawer.css";
 
-type ShellProps = { title: string; onClose: () => void; onEscape?: () => void; blocked?: boolean; children: ReactNode };
+type ShellProps = { title: string; onClose: () => void; onEscape?: () => void; blocked?: boolean; centered?: boolean; children: ReactNode };
 
-export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, children }: ShellProps) {
+export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, centered = false, children }: ShellProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -16,7 +17,7 @@ export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false,
     return () => { if (node.open) node.close(); };
   }, []);
 
-  return createPortal(<dialog ref={dialog} className="shared-duty-calendar-drawer" aria-labelledby={titleId}
+  return createPortal(<dialog ref={dialog} className={"shared-duty-calendar-drawer" + (centered ? " shared-duty-centered-dialog" : "")} aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault(); event.stopPropagation();
       if (onEscape) onEscape();
@@ -24,7 +25,7 @@ export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false,
     }}>
     <header className="shared-duty-calendar-drawer-heading">
       <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
-      <button type="button" disabled={blocked} onClick={onClose}>닫기</button>
+      <WorkflowActionButton icon="close" label="닫기" disabled={blocked} onClick={onClose} />
     </header>
     <div className="shared-duty-workspace shared-duty-calendar-drawer-body">{children}</div>
   </dialog>, document.body);

@@ -1,9 +1,9 @@
 import { workflowMaterialFormat } from "./shared-duty-calendar-suggestions";
 import { staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
-import { workflowStepTitleLimit, type WorkflowStageSubtask, type WorkflowStep } from "./staff-workflow-model";
+import { workflowStepTitleLimit, type WorkflowDotSettings, type WorkflowStageSubtask, type WorkflowStep } from "./staff-workflow-model";
 
-export type ReusableDotChoice = {
+export type ReusableDotChoice = WorkflowDotSettings & {
   key: string;
   title: string;
   important: boolean;
@@ -23,7 +23,7 @@ export function distinctMaterials(files: readonly StaffWorkflowFile[]) {
 /** Sources are the scoped get/list/flow results for the case explicitly selected by the worker. */
 export function stageDotChoices(caseId: string, step: WorkflowStep, materials: readonly StaffWorkflowFile[], links: readonly WorkflowFlowLink[]) {
   const choices: ReusableDotChoice[] = (step.subtasks ?? []).map(dot => ({
-    key: dot.key, title: dot.title, important: dot.important, evidenceHint: dot.evidenceHint, linkedCount: 0,
+    color: dot.color, recurrence: dot.recurrence, key: dot.key, title: dot.title, important: dot.important, evidenceHint: dot.evidenceHint, linkedCount: 0,
     files: materials.filter(file => file.kind === "material" && file.caseId === caseId && file.stepKey === step.key && file.dotKey === dot.key),
   }));
   const linked = new Map<string, ReusableDotChoice>();
@@ -46,6 +46,7 @@ export function stageDotChoices(caseId: string, step: WorkflowStep, materials: r
 export function planFromChoice(choice: ReusableDotChoice, evidenceHint = choice.evidenceHint): WorkflowStageSubtask {
   return {
     key: crypto.randomUUID(), title: [...choice.title].slice(0, workflowStepTitleLimit).join(""), important: choice.important, done: false,
+    ...(choice.color && { color: choice.color }), ...(choice.recurrence && { recurrence: choice.recurrence }),
     ...(evidenceHint ? { evidenceHint } : {}),
   };
 }

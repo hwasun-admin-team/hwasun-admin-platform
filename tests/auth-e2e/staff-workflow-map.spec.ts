@@ -38,6 +38,8 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     await selected.getByRole("button", { name: "캘린더에서 열기" }).click();
     const drawer = page.getByRole("dialog", { name: names.daily, exact: true });
     await expect(drawer).toBeVisible();
+    await expect(drawer.locator(".workflow-stage-toggle[aria-expanded=true]")).toHaveCount(1);
+    await expect(drawer.locator(`[data-workflow-step="${step}"] .workflow-stage-toggle`)).toHaveAttribute("aria-expanded", "true");
     await drawer.locator('[data-workflow-subtask="served"] .workflow-dot-materials > summary').click();
     await expect(drawer).toContainText(names.file);
     await drawer.getByRole("button", { name: "지도에서 보기" }).click();

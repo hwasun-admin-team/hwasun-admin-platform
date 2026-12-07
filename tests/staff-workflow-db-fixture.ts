@@ -62,6 +62,7 @@ export async function openStaffWorkflowDatabase() {
     "20261202042555_staff_workflow_dot_files", "20261202042603_staff_workflow_flow",
     "20261202042813_staff_duty_board_association","20261202060443_workflow_evidence_bundle",
     "20261202074054_staff_workflow_stage_controls",
+    "20261207090000_staff_workflow_general_stage_titles",
   ]) {
     await db.exec(readFileSync("supabase/migrations/" + migration + ".sql", "utf8"));
   }
