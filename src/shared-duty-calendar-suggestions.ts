@@ -133,7 +133,7 @@ export function calendarEvidenceCases(current: WorkflowCaseSummary, visibleCases
     (Date.parse(b.completedAt ?? "") || 0) - (Date.parse(a.completedAt ?? "") || 0) || b.year - a.year || a.id.localeCompare(b.id));
 }
 
-type EvidenceFile = Pick<StaffWorkflowFile, "id" | "caseId" | "kind" | "stepKey" | "mime">;
+type EvidenceFile = Pick<StaffWorkflowFile, "id" | "caseId" | "kind" | "stepKey" | "dotKey" | "mime">;
 export type CalendarEvidenceSample = { details: WorkflowDetails; files: readonly EvidenceFile[] };
 const formats = new Map([
   ["application/pdf", "PDF 문서"], ["text/csv", "CSV 표"], ["text/plain", "텍스트 문서"],
@@ -156,7 +156,7 @@ export function calendarStageEvidence(current: WorkflowCaseSummary, step: Pick<W
     if (!sameProcedure(current, prior) || !prior.steps.some(stage => stage.key === step.key && stage.status === "done" &&
       workflowSectionKey(stage.title) === workflowSectionKey(step.title))) continue;
     for (const file of files) {
-      if (file.caseId !== prior.id || file.kind !== "material" || file.stepKey !== step.key) continue;
+      if (file.caseId !== prior.id || file.kind !== "material" || file.stepKey !== step.key || file.dotKey) continue;
       const label = workflowMaterialFormat(file.mime);
       if (!label) continue;
       const cases = byFormat.get(label);

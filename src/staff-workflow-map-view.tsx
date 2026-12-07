@@ -49,7 +49,7 @@ type Props = {
   includeMyCases?: boolean;
   onFocusDuty: (id: string | null) => void;
   onOpenCase: (id: string, stepKey?: string) => void;
-  onOpenDuty: (id: string, occurrenceOn?: string | null, childIndex?: number | null) => void;
+  onOpenDuty: (id: string, occurrenceOn?: string | null, childIndex?: number | null, stepKey?: string) => void;
   onRegister?: (context?: MapRegistrationContext) => void;
   procedures: WorkflowProcedureTemplate[];
   onSaveProcedure?: SaveMapProcedure;
@@ -576,7 +576,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         if (originNode) canvas.current?.reveal(originNode.id);
       }}>원래 계획 보기</button>}
       {calendarIds.has(inspected.dutyId) && <button type="button" disabled={lockedUi}
-        onClick={() => onOpenDuty(inspected.dutyId, inspected.date ?? inspected.dueOn, inspected.childIndex)}>캘린더에서 열기</button>}
+        onClick={() => onOpenDuty(inspected.dutyId, inspected.date ?? inspected.dueOn, inspected.childIndex, inspected.stepKey)}>캘린더에서 열기</button>}
       {inspected.caseId && <button type="button" disabled={lockedUi} onClick={() => onOpenCase(inspected.caseId!, inspected.stepKey)}>보관함에서 열기</button>}
       <button type="button" disabled={lockedUi} aria-expanded={editing} onClick={() => setEditing(open => !open)}>
         {inspected.dotKey ? "소속 단계의 연결 편집" : "연결 편집"}</button>

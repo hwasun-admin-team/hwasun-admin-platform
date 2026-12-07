@@ -1,3 +1,4 @@
+import { WorkflowActionIcon } from "./workflow-action-button";
 import { useRef, useState, type DragEvent, type PointerEvent } from "react";
 import type { WorkflowStep } from "./staff-workflow-model";
 
@@ -14,7 +15,7 @@ export function WorkflowStageMarker({ steps, position, canMove, locked, onMove, 
   const [choosing, setChoosing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const step = steps[position - 1];
-  const marker = <>{position}{step.status === "done" && <span className="workflow-marker-check" aria-hidden="true">✓</span>}</>;
+  const marker = <><span className="workflow-marker-number">{position}</span>{step.status === "done" && <span className="workflow-marker-check" aria-hidden="true">✓</span>}</>;
   if (!canMove || steps.length === 1) return <span className="workflow-stage-marker" aria-label={position + "단계"}>{marker}</span>;
 
   function close() {
@@ -43,7 +44,7 @@ export function WorkflowStageMarker({ steps, position, canMove, locked, onMove, 
         event.preventDefault();
         const target = position + (event.key === "ArrowUp" ? -1 : 1);
         if (target >= 1 && target <= steps.length && !event.repeat) onMove(target);
-      }}>{marker}</button>
+      }}>{marker}<WorkflowActionIcon icon="move" /></button>
     {choosing && !locked && <label className="workflow-stage-destination">이동할 단계 번호
       <select value={position} ref={node => { node?.focus({ preventScroll: true }); }}
         onChange={event => { close(); onMove(Number(event.currentTarget.value)); }}>

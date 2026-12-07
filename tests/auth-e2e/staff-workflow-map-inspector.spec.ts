@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator } from "@playwright/test";
 import { workflowProcedures } from "../../src/staff-workflow-model";
@@ -69,6 +70,9 @@ test("inspector saves the stage plan and DOT evidence hint in place while preser
   test.setTimeout(90_000);
   try {
     const { extra } = await seedMap();
+    for (const migration of ["20261204025721_staff_workflow_map_defaults", "20261207030500_staff_workflow_dot_settings"]) {
+      await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
+    }
     const initial = workflowProcedures.general.steps[0];
     await call("portal_staff_workflow_command_v1", randomUUID(), { op:"editTimeline", action:"update", id:extra,
       expectedRevision:1, stepKey:step, title:initial.title, estimatedMinutes:20,
@@ -87,11 +91,16 @@ test("inspector saves the stage plan and DOT evidence hint in place while preser
     await dot.press("Enter");
     await inspector.getByLabel("필요한 증빙").fill("서명한 지급 명세서");
     await inspector.getByLabel("중요 DOT").check();
+    await inspector.getByLabel("점 업무 구분").selectOption("repeat");
+    await inspector.getByLabel("점 업무 표시 색상").fill("#3f67ab");
     await inspector.getByRole("button", {name:"변경 저장"}).click();
     await expect(inspector.getByRole("button", {name:"변경 저장"})).toHaveCount(0);
     await page.reload();
     await expect(inspector.getByLabel("필요한 증빙")).toHaveValue("서명한 지급 명세서");
     await expect(inspector.getByLabel("중요 DOT")).toBeChecked();
+    await expect(inspector.getByLabel("점 업무 구분")).toHaveValue("repeat");
+    await expect(inspector.getByLabel("점 업무 표시 색상")).toHaveValue("#3f67ab");
+    await expect(dot.locator(".work-map-mark")).toHaveCSS("background-color","rgb(63, 103, 171)");
     await expect(dot).toHaveAttribute("data-done","true");
     await stage.press("Enter");
     await expect(inspector.getByLabel("소요 시간(분)")).toHaveValue("35");

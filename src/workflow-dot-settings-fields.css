@@ -1,0 +1,9 @@
+.workflow-dot-settings-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .5rem;
+  grid-column: 1 / -1;
+}
+.workflow-dot-settings-fields > label { display: grid; gap: .2rem; }
+.workflow-dot-settings-fields input[type="color"] { width: 3rem; padding: .2rem; cursor: pointer; }

@@ -77,6 +77,7 @@ type WorkType = SharedDutyStructure["workType"];
 type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
 type CalendarDrawer = {
   taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule"; initialDate?: string; occurrenceOn?: string;
+  initialStepKey?: string;
   previous?: CalendarDrawer;
   returnFocus?: number | "edit-parent";
   childIdentity?: string | null;
@@ -917,11 +918,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     }
     setDisplay("map");
   }
-  function openMappedDuty(id: string, occurrenceOn?: string | null, childIndex?: number | null) {
+  function openMappedDuty(id: string, occurrenceOn?: string | null, childIndex?: number | null, initialStepKey?: string) {
     if (blocked || !active()) return;
     const task = displayTasks.find(entry => entry.id === id);
     if (!task) {
-      if (workflows.has(id)) openWorkflow(id);
+      if (workflows.has(id)) openWorkflow(id, initialStepKey);
       return;
     }
     if (!calendarTasks.some(item => item.id === id)) {
@@ -934,7 +935,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (date && opsDate(date)) setCalendarJump({ date });
     setCalendarSectionKey("");
     changeDisplay("calendar");
-    setCalendarDrawer({ taskId: id, childIndex: index, occurrenceOn: occurrenceOn ?? undefined });
+    setCalendarDrawer({ taskId: id, childIndex: index, occurrenceOn: occurrenceOn ?? undefined, initialStepKey });
   }
   function chooseRange(next: typeof range) {
     if (display === "map" && next !== range) focusMapDuty(null);
@@ -1143,7 +1144,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   function prepareTaskWorkflow(task: SharedDuty) {
     if (blocked || task.assigneeId !== userId) return;
     void send({ title: task.title, command: {
-      op: "attach", dutyId: task.id, category: workflowCategoryForTitle(task.title),
+      op: "attach", dutyId: task.id, category: "general",
       year: Number((task.dueOn ?? today).slice(0, 4)),
     } });
   }
@@ -1234,9 +1235,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const draftShape = dutyCalendarInterval({ dueOn: draft.dueOn || null, calendar: draft.calendar, visibility: draftVisibility })?.shape
     ?? (draft.calendar.importance === "low" ? "dot" : "bar");
   function startGoalPlan() {
-    const category = workflowCategoryForTitle(entryTitle);
-    setWorkflowDraft({ mode: "new", category, year: Number((draft.dueOn || today).slice(0, 4)),
-      basisVersion: workflowProcedures[category].version, sourceCaseId: null, steps: stepsFromWorkflowCase(category) });
+    setWorkflowDraft({ mode: "new", category: "general", year: Number((draft.dueOn || today).slice(0, 4)),
+      basisVersion: workflowProcedures.general.version, sourceCaseId: null, steps: stepsFromWorkflowCase("general") });
   }
   const registrationTitle = manager ? "새 업무 배정" : "새 업무 등록";
   const tabLocked = archiveBusy || saving || !!attempt || formOpen || !!calendarDrawer || !!inlineWorkflow || !!defaultEditor || !!repeatCreate || !!categoryEditor;
@@ -1605,6 +1605,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       workflow={drawerCaseId ? {
         id: drawerCaseId, tasks: calendarTasks, cases: workflowCases, relatedCases: drawerRelatedCases, onOpenMap: openMap,
         initialStepTitle: drawerChild === undefined ? undefined : drawerTask.structure?.checklist[drawerChild]?.title,
+        initialStepKey: calendarDrawer.initialStepKey,
         client, scope, active, canManage: manager,
         reloadToken: revision, onChanged: refreshWorkflows, onPendingChange: archivePending, onCompleteWork: completeArchivedWork,
       } : undefined} />}

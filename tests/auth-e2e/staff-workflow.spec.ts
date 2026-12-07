@@ -6,7 +6,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import { join } from "node:path";
 import { seoulToday } from "../../src/directory-presentation";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
-import { activeId, activeTitle, earlierId, earlierNote, earlierTitle, finalFile, managerName, material, openCalendarRecord,
+import { activeId, activeTitle, earlierId, earlierNote, earlierTitle, finalFile, managerName, material, expandCalendarStage, openCalendarRecord,
   recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 const archive = (page: Page) => page.getByRole("region", { name: "공유 업무 보관함", exact: true });
@@ -29,12 +29,15 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   const previous = seedCase(true);
   previous.category = "general";
   previous.title = "합성 지난 분기 안전 점검";
-  const previousDot = { key: "old-safety-check", title: "대피 안내도 확인", done: true, important: true, evidenceHint: "확인한 안내도" };
+  const previousDot = { key: "old-safety-check", title: "대피 안내도 확인", done: true, important: true, color: "#3f67ab", recurrence: "repeat" as const, evidenceHint: "확인한 안내도" };
   previous.steps[0].subtasks = [previousDot, { key: "old-inspection", title: "완료 공지 작성", done: true, important: false }];
-  const goalTitle = "합성 분기 시설 점검";
+  const goalTitle = "합성 행사 시설 점검";
   const { cases, commands, files } = await scenario(page, "staff", [previous]);
   await registerGoal(page, goalTitle);
   let drawer = await openCalendarRecord(page, goalTitle);
+  expect(cases.get(activeId)?.steps.map(({ title, requirement }) => [title, requirement])).toEqual([
+    ["준비", "required"], ["진행", "required"], ["결과", "required"],
+  ]);
   const stage = drawer.locator('[data-workflow-step="run"]');
   await stage.getByRole("button", { name: "점 업무 추가" }).click();
   await stage.getByText("지난 업무에서 가져오기", { exact: true }).click();
@@ -43,6 +46,10 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   await stage.getByRole("combobox", { name: "가져올 점 업무", exact: true }).selectOption(previousDot.key);
   await stage.getByRole("button", { name: "작성 중인 점 업무에 적용" }).click();
   await expect(stage.getByLabel("점 업무명", { exact: true })).toHaveValue(previousDot.title);
+  await expect(stage.getByLabel("점 업무 구분", {exact:true})).toHaveValue("repeat");
+  await expect(stage.getByLabel("점 업무 표시 색상", {exact:true})).toHaveValue("#3f67ab");
+  await stage.getByLabel("점 업무 구분", {exact:true}).selectOption("once");
+  await stage.getByLabel("점 업무 표시 색상", {exact:true}).fill("#27745d");
   await expect(stage.getByLabel("준비할 자료", { exact: true })).toHaveValue(previousDot.evidenceHint);
   await stage.getByLabel("준비할 자료", { exact: true }).fill("이번 분기 안내도");
   await stage.getByRole("button", { name: "점 업무 저장", exact: true }).click();
@@ -52,7 +59,7 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   expect(key).toBeTruthy();
   expect(key).not.toBe(previousDot.key);
   const saved = cases.get(activeId)!.steps.find(step => step.key === "run")!.subtasks!;
-  expect(saved).toEqual([{ key, title: previousDot.title, done: false, important: true, evidenceHint: "이번 분기 안내도" }]);
+  expect(saved).toEqual([{ key, title: previousDot.title, done: false, important: true, color: "#27745d", recurrence: "once", evidenceHint: "이번 분기 안내도" }]);
   expect(cases.get(earlierId)!.steps[0].subtasks![0]).toEqual(previousDot);
   await dot.locator("summary").filter({ hasText: "제출 자료" }).click();
   await dot.getByLabel(previousDot.title + " 제출 자료 파일", { exact: true }).setInputFiles(material);
@@ -60,6 +67,7 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   await expect.poll(() => files).toMatchObject([{ caseId: activeId, stepKey: "run", dotKey: key, name: material.name }]);
   await page.reload();
   drawer = await openCalendarRecord(page, goalTitle);
+  await expandCalendarStage(drawer, "run");
   const restored = drawer.locator(`[data-workflow-subtask="${key}"]`);
   await restored.locator("summary").filter({ hasText: "제출 자료" }).click();
   await expect(restored.getByRole("button", { name: material.name + " 다운로드" })).toBeVisible();
@@ -113,7 +121,7 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
       expect(links).toHaveLength(0);
       expect(command).toMatchObject({ caseId: activeId, stepKey, dutyId: earlierId, childIndex: null,
         occurrenceOn: seoulToday(), fileIds: [sourceFile.id] });
-      links.push({ id: body.p_request_id, caseId: activeId, caseTitle: goalTitle, stepKey, stepTitle: "업무 진행과 중간 기록 저장",
+      links.push({ id: body.p_request_id, caseId: activeId, caseTitle: goalTitle, stepKey, stepTitle: "진행",
         dutyId: earlierId, childIndex: null, occurrenceOn: command.occurrenceOn, title: source.title, completedAt: recordedAt,
         linkedAt: recordedAt, sourceCaseId: earlierId, hasWorkflow: true, canShareFiles: true, files: [sourceFile] });
       return route.fulfill({ json: { id: body.p_request_id } });
@@ -146,7 +154,8 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
   await expect.poll(() => links.length).toBe(1);
   await page.reload();
   drawer = await openCalendarRecord(page, goalTitle);
-  const linked = drawer.getByRole("listitem").filter({ has: page.getByText(source.title, { exact: true }) });
+  const linked = drawer.locator(`[data-flow-linked-stage="${stepKey}"]`).getByRole("listitem")
+    .filter({ has: page.getByText(source.title, { exact: true }) });
   await expect(linked.getByText("수행 완료", { exact: true })).toBeVisible();
   await linked.getByText("원본 자료 1건", { exact: true }).click();
   await expect(linked.getByRole("button", { name: sourceFile.name + " 다운로드" })).toBeVisible();

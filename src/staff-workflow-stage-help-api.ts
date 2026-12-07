@@ -4,19 +4,21 @@ import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { createStaffWorkflowFilesApi, parseStaffWorkflowFile, type StaffWorkflowFile } from "./staff-workflow-files-api";
 
+export type SharedStageFile = StaffWorkflowFile & { dotTitle?: string };
+
 export type StageHelpRequest = {
   id: string; caseId: string; caseTitle: string; stepKey: string; stepTitle: string; dotKey?: string | null; dotTitle?: string | null;
   senderId: string; senderName: string; recipientId: string; recipientName: string;
   material?: string | null; state: "requested" | "answered" | "resolved"; note: string; response: string; requestedAt: string;
   answeredAt: string | null; resolvedAt: string | null; resolverName: string | null;
-  files: StaffWorkflowFile[]; canAnswer: boolean; canResolve: boolean; canOpenCase: boolean;
+  files: StaffWorkflowFile[]; sharedFiles?: SharedStageFile[]; canAnswer: boolean; canResolve: boolean; canOpenCase: boolean;
 };
 const helpReasons = ["material", "dot", "stage", "case", "partner"] as const;
 type HelpReason = (typeof helpReasons)[number];
 export type StageHelpHistoryItem = { request: StageHelpRequest; reasons: HelpReason[] };
 
 export type StageHelpCommand =
-  | { op: "request"; caseId: string; stepKey: string; dotKey?: string; recipientId: string; material?: string; note: string }
+  | { op: "request"; caseId: string; stepKey: string; dotKey?: string; recipientId: string; material?: string; note: string; sharedFileIds?: string[] }
   | { op: "answer"; id: string; note: string }
   | { op: "resolve"; id: string };
 
@@ -38,12 +40,20 @@ function parse(input: unknown): StageHelpRequest {
   if ((dotKey === null) !== (dotTitle === null)) return malformed();
   const files = r.files.map(value => parseStaffWorkflowFile(value, caseId));
   if (files.some(file => file.kind !== "material" || file.stepKey !== stepKey || (file.dotKey ?? null) !== dotKey)) return malformed();
+  const shared = r.sharedFiles === undefined ? [] : r.sharedFiles;
+  if (!Array.isArray(shared)) return malformed();
+  const sharedFiles = shared.map(value => {
+    const file = parseStaffWorkflowFile(value, caseId);
+    if (file.kind !== "material" || file.stepKey !== stepKey || file.originalFileId || (dotKey && file.dotKey !== dotKey)) return malformed();
+    const title = object(value).dotTitle;
+    return title == null ? file : { ...file, dotTitle: text(title) };
+  });
   return { id: uuid(r.id), caseId, caseTitle: text(r.caseTitle), stepKey, stepTitle: text(r.stepTitle), dotKey, dotTitle,
     senderId: uuid(r.senderId), senderName: text(r.senderName), recipientId: uuid(r.recipientId), recipientName: text(r.recipientName),
     ...(r.material == null ? {} : { material: text(r.material) }), state: r.state as StageHelpRequest["state"], note: text(r.note), response: text(r.response), requestedAt: time(r.requestedAt),
     answeredAt: r.answeredAt === null ? null : time(r.answeredAt), resolvedAt: r.resolvedAt === null ? null : time(r.resolvedAt),
     resolverName: r.resolverName == null ? null : text(r.resolverName),
-    canAnswer: bool(r.canAnswer), canResolve: bool(r.canResolve), canOpenCase: bool(r.canOpenCase), files };
+    canAnswer: bool(r.canAnswer), canResolve: bool(r.canResolve), canOpenCase: bool(r.canOpenCase), files, ...(r.sharedFiles === undefined ? {} : { sharedFiles }) };
 }
 
 export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDutyScope, active: () => boolean) {
@@ -59,6 +69,7 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       if (["42501","28000","PGRST301"].includes(result.error.code)) throw denied();
       if (result.error.code === "40001") throw new SharedDutyError("invalid", "자료 요청의 상태가 변경되었습니다. 최신 기록을 확인해 주세요.", "revision");
       if (result.error.message === "staff_help_invalid_recipient") throw invalid("같은 기관에서 현재 업무를 이용하는 다른 담당자를 선택해 주세요.");
+      if (result.error.message === "staff_help_invalid_files") throw invalid("공유할 파일이 변경되었습니다. 창을 닫고 최신 제출 자료를 다시 선택해 주세요.");
       if (result.error.message === "staff_help_answer_required") throw invalid("답변 내용을 입력하거나 요청받은 파일을 첨부해 주세요.");
       if (["22023","23503","23514"].includes(result.error.code)) throw invalid("선택한 단계, 담당자와 입력한 내용을 확인해 주세요.");
       return malformed();
@@ -81,7 +92,8 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       check();
       const verify = async () => {
         const current = await get(request.id);
-        if (!current.files.some(f => f.id === file.id && f.caseId === file.caseId && f.sha256 === file.sha256)) throw denied();
+        const permitted = [...current.files, ...(current.sharedFiles ?? [])];
+        if (!permitted.some(f => f.id === file.id && f.caseId === file.caseId && f.sha256 === file.sha256)) throw denied();
       };
       return files.downloadStageHelp(file, verify);
   }

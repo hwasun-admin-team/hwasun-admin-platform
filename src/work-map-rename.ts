@@ -2,11 +2,11 @@ import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyError, type createSharedDutyApi, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveStaffWorkflowRequest, type createStaffWorkflowApi } from "./staff-workflow-api";
 import type { WorkflowMapNode, WorkflowMapSnapshot } from "./staff-workflow-map";
-import { workflowStepTitleLimit, type WorkflowCommand, type WorkflowRequirement } from "./staff-workflow-model";
+import { workflowStepTitleLimit, type WorkflowCommand, type WorkflowDotSettings, type WorkflowRequirement } from "./staff-workflow-model";
 
 export type MapPlanEdit =
   | {kind: "stage"; estimatedMinutes: number | null; requirement: WorkflowRequirement}
-  | {kind: "dot"; important: boolean; evidenceHint: string};
+  | (WorkflowDotSettings & {kind: "dot"; important: boolean; evidenceHint: string});
 
 type Options = {
   api: Pick<ReturnType<typeof createStaffWorkflowApi>, "get" | "command">;
@@ -88,7 +88,8 @@ export function createMapRenamer({ api, dutyApi, scope, canManage, tasks, snapsh
       estimatedMinutes: plan?.kind === "stage" ? plan.estimatedMinutes : stage.estimatedMinutes ?? null,
       ...(plan?.kind === "stage" && plan.requirement !== stage.requirement && { requirement: plan.requirement }),
       subtasks: dot ? subtasks.map(item => item.key === dot.key ? {
-        ...item, title, ...(plan?.kind === "dot" && { important: plan.important, evidenceHint: plan.evidenceHint.trim() }),
+        ...item, title, ...(plan?.kind === "dot" && { important: plan.important, evidenceHint: plan.evidenceHint.trim(),
+          ...(plan.color && { color: plan.color }), ...(plan.recurrence && { recurrence: plan.recurrence }) }),
       } : item) : subtasks,
     };
     const request = await reserveStaffWorkflowRequest(scope, command);

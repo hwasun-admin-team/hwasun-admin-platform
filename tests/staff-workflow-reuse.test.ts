@@ -5,7 +5,7 @@ import type { WorkflowStep } from "../src/staff-workflow-model";
 import { planFromChoice, stageDotChoices } from "../src/staff-workflow-reuse";
 
 const stage: WorkflowStep = { key: "visit", title: "현장 확인", status: "done", requirement: "required", note: "",
-  followUpOn: null, subtasks: [{ key: "local", title: "안전 점검", important: true, done: true, evidenceHint: "점검표" }] };
+  followUpOn: null, subtasks: [{ key: "local", title: "안전 점검", important: true, done: true, color: "#3f67ab", recurrence: "repeat", evidenceHint: "점검표" }] };
 function material(id: string, caseId: string, mime = "application/pdf"): StaffWorkflowFile {
   return { id, caseId, mime, kind: "material", stepKey: "visit", dotKey: "local", name: "이전 기록.pdf",
     size: 32, sha256: "hash", uploadedAt: "2026-02-01", uploaderName: "담당자" };
@@ -42,5 +42,5 @@ it("offers inline plans without flow metadata, and does not infer material from 
     {...material("final", "prior"), kind: "final"}, material("elsewhere", "later"),
   ], []);
   expect(choice.files).toEqual([]);
-  expect(planFromChoice(choice)).toMatchObject({title: "안전 점검", done: false, important: true, evidenceHint: "점검표"});
+  expect(planFromChoice(choice)).toMatchObject({title: "안전 점검", done: false, important: true, color: "#3f67ab", recurrence: "repeat", evidenceHint: "점검표"});
 });

@@ -22,8 +22,7 @@ function cleanSteps(steps: WorkflowStepDefinition[]) {
     const guide = hint?.trim();
     return { key, title: title.trim(), requirement, ...(guide ? { hint: guide } : {}),
       ...(estimatedMinutes !== undefined ? { estimatedMinutes } : {}),
-      ...(subtasks !== undefined ? { subtasks: subtasks.map(child => ({ key: child.key, title: child.title.trim(),
-        important: child.important, done: false, ...(child.evidenceHint !== undefined ? { evidenceHint: child.evidenceHint.trim() } : {}) })) } : {}),
+      ...(subtasks !== undefined ? { subtasks: subtasks.map(child => ({ ...child, title: child.title.trim(), done: false, ...(child.evidenceHint !== undefined ? { evidenceHint: child.evidenceHint.trim() } : {}) })) } : {}),
     };
   });
 }

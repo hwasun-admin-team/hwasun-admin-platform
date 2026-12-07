@@ -8,6 +8,10 @@ alter table portal_private.staff_workflow_dot_links
     (case_id <> duty_id or (not whole_case and (child_index is not null or occurrence_on is not null))));
 alter table portal_private.staff_workflow_dot_links drop constraint staff_workflow_dot_links_check;
 
+grant portal_foundation_executor to current_user with inherit false, set true;
+grant create on schema portal_private to portal_foundation_executor;
+set local role portal_foundation_executor;
+
 do $patch$
 declare patch record; body text;
 begin
@@ -42,4 +46,7 @@ begin
   end loop;
 end;
 $patch$;
+reset role;
+revoke create on schema portal_private from portal_foundation_executor;
+grant portal_foundation_executor to current_user with inherit false, set false;
 commit;
