@@ -1,3 +1,4 @@
+import { enterSetting, applySetting } from "./staff-duty-editor-helper";
 import { readFile } from "node:fs/promises";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
@@ -15,11 +16,12 @@ import { purchaseScenario } from "./staff-purchase-execution-fixture";
 async function createPurchaseGoal(page: Page, title: string) {
   await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
   await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(title);
-  await page.locator("details.shared-duty-form-workflow > summary").click();
+  await enterSetting(page,"stages");
   await page.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
   await page.getByRole("button", { name: "물품 구매·지출", exact: true }).click();
   await page.getByRole("button", { name: "구매 절차 적용", exact: true }).click();
-  await page.getByRole("button", { name: "업무 등록 및 보관함 만들기" }).click();
+  await applySetting(page);
+  await page.getByRole("button", { name: "저장" }).click();
 }
 
 test("purchase execution: an unrelated new purchase starts with an editable plan, pending DOTs and evidence requirements", async ({ page }) => {
@@ -222,7 +224,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     async function attach(stageKey: string, dotKey: string, file: typeof receipt) {
       await expandCalendarStage(drawer, stageKey);
       const dot = drawer.locator('[data-workflow-subtask="' + dotKey + '"]');
-      await dot.locator("summary").filter({ hasText: "제출 자료" }).click();
+      await dot.locator(".workflow-dot-materials > summary").click();
       await dot.locator('input[type=file]').setInputFiles(file);
       await dot.getByRole("button", { name: "점 업무 자료 저장" }).click();
       await expect(dot.getByRole("button", { name: file.name + " 다운로드" })).toBeVisible();

@@ -53,9 +53,11 @@ export function SharedDutyDateFields({ startOn, dueOn, singleDay, required, dueL
   </div>;
 }
 
-function DateCalendar({ startOn, dueOn, singleDay, onCancel, onApply }: Dates & {
+function DateCalendar({ startOn, dueOn, singleDay: dot, onCancel, onApply }: Dates & {
   singleDay: boolean; onCancel: () => void; onApply: (dates: Dates) => void;
 }) {
+  const [dotMode, setDotMode] = useState<"day" | "period" | "undated">(startOn && dueOn && startOn !== dueOn ? "period" : "day");
+  const singleDay = dot && dotMode === "day";
   const [cursor, setCursor] = useState(() => {
     const initial = (!singleDay && startOn) || dueOn || startOn || seoulToday();
     return initial < minimum ? minimum : initial > maximum ? maximum : initial;
@@ -70,7 +72,7 @@ function DateCalendar({ startOn, dueOn, singleDay, onCancel, onApply }: Dates & 
   const footerTap = useRef<{ button: HTMLButtonElement; x: number; y: number } | null>(null);
   const focusDay = useRef(true);
   const instructions = useId();
-  const title = singleDay ? "날짜 선택" : "기간 선택";
+  const title = dot ? "날짜 선택" : "기간 선택";
   const selected = preview ?? draft;
   useLayoutEffect(() => {
     if (!focusDay.current) return;
@@ -179,7 +181,13 @@ function DateCalendar({ startOn, dueOn, singleDay, onCancel, onApply }: Dates & 
     : draft.dueOn || draft.startOn ? formatDay((draft.dueOn ?? draft.startOn)!) : "선택한 날짜 없음";
   return <CalendarDrawerShell centered title={title} onClose={onCancel}>
     <div className="duty-date-calendar">
-      <p id={instructions}>{singleDay ? "날짜를 선택하세요." : anchor ? "마감일을 선택하세요. 하루 일정은 바로 적용할 수 있습니다." : "시작일과 마감일을 차례로 누르거나 두 날짜 사이를 끌어 선택하세요."}</p>
+      {dot && <label className="duty-date-mode">점 업무 일정<select value={dotMode}
+        onChange={event => {
+          const next = event.currentTarget.value as typeof dotMode;
+          setDotMode(next); setAnchor(null); setPreview(null);
+          if (next === "day" && (draft.dueOn || draft.startOn)) setDraft({ startOn: null, dueOn: draft.dueOn ?? draft.startOn });
+        }}><option value="day">하루</option><option value="period">기간</option><option value="undated">날짜 미정</option></select></label>}
+      {dotMode !== "undated" && <><p id={instructions}>{singleDay ? "날짜를 선택하세요." : anchor ? "마감일을 선택하세요. 하루 일정은 바로 적용할 수 있습니다." : "시작일과 마감일을 차례로 누르거나 두 날짜 사이를 끌어 선택하세요."}</p>
       <div className="duty-date-month-nav">
         <button type="button" aria-label="이전 달" disabled={month <= minimum.slice(0, 7)} onClick={() => move(shiftMonth(cursor, -1), false)}>‹</button>
         <strong aria-live="polite">{Number(month.slice(0, 4))}년 {Number(month.slice(5))}월</strong>
@@ -199,12 +207,12 @@ function DateCalendar({ startOn, dueOn, singleDay, onCancel, onApply }: Dates & 
             onClick={event => { if (!event.detail) choose(day); }}>{Number(day.slice(8))}</button>;
         })}
       </div>
-      <p className="duty-date-summary" aria-live="polite">{summary}</p>
+      <p className="duty-date-summary" aria-live="polite">{summary}</p></>}
       <small className="duty-date-limits">선택 가능 범위 1900년 – 2200년</small>
       <div className="duty-date-actions" onTouchStart={startFooterTap} onTouchMove={trackFooterTap} onTouchEnd={finishFooterTap}
         onTouchCancel={() => { footerTap.current = null; }}><button type="button" onClick={onCancel}>취소</button>
-        <button type="button" className="shared-duty-primary" disabled={!canApply}
-          onClick={() => onApply(draft)}>적용</button></div>
+        <button type="button" className="shared-duty-primary" disabled={dotMode !== "undated" && !canApply}
+          onClick={() => onApply(dotMode === "undated" ? { startOn: null, dueOn: null } : draft)}>적용</button></div>
     </div>
   </CalendarDrawerShell>;
 }

@@ -6,6 +6,10 @@ import "./shared-duty-calendar-settings.css";
 const presets = [
   ["빨강", "#be4545"], ["주황", "#bc691a"], ["초록", "#27745d"], ["파랑", "#3f67ab"],
 ] as const;
+export function dutyColorLabel(settings: SharedDutyCalendarSettings) {
+  const color = settings.color || settings.defaultColor;
+  return color ? presets.find(([,hex]) => hex === color.toLowerCase())?.[0] ?? color : "기본색";
+}
 export const dutyRepeatLabels = { daily: "매일", weekly: "매주", monthly: "매월" } as const;
 
 export function DutyRepeatField({ value, onChange }: {

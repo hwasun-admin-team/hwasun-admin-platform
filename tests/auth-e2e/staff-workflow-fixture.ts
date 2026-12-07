@@ -41,6 +41,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
     files?: StaffWorkflowFile[];
     uploadFiles?: (typeof material)[];
     purchaseRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
+    dotPlanRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
     flowRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
     helpRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
   } = {}) {
@@ -90,6 +91,11 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
       if (rpc === "portal_staff_purchase_queue_v1") return route.fulfill({ json: { cases: [] } });
       if (rpc === "portal_staff_purchase_execution_v1") return route.fulfill({ json: { execution: null, canLink: false } });
       throw new Error("Unexpected purchase RPC " + rpc);
+    }
+    if (rpc === "portal_staff_workflow_dot_plans_v1" || rpc === "portal_staff_workflow_dot_plan_command_v1") {
+      if (options.dotPlanRpc) return options.dotPlanRpc(route, rpc, ids[actor]);
+      if (rpc === "portal_staff_workflow_dot_plans_v1") return route.fulfill({ json: { rows: [] } });
+      throw new Error("Unexpected DOT plan command");
     }
     switch (rpc) {
       case "portal_staff_workflow_material_library_v1":

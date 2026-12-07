@@ -15,6 +15,11 @@ export async function reserveSharedDutyRequest(
     return reserveScopedDutyRequest(scope, "hwasun.shared-duty-reopen.v1.",
       [command.id, command.childIndex, command.expectedRevision, command.expectedCompletedAt]);
   }
+  if (command.op === "create" && (command.metadata || command.calendar?.startTime || command.calendar?.endTime) ||
+      command.op === "editDetails" && (command.metadata || command.calendar || command.schedule)) {
+    return reserveScopedDutyRequest(scope, "hwasun.shared-duty-settings.v1.",
+      command.op === "create" ? normalizeDutyAssignment(command) : command);
+  }
   const fields = command.op === "create"
     ? [command.op, command.title, command.assigneeId, command.dueOn, command.visibility]
     : command.op === "addSubtask" && command.childKind

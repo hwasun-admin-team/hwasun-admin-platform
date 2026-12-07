@@ -79,8 +79,8 @@ export function CalendarWindowLink({ date, mode, range, personal, filters }: Cal
   const view = { date, mode, range, personal };
   const [ticket] = useState(() => crypto.randomUUID());
   const destination = calendarWindowUrl(location.href, view, !detached);
-  const { section, assignee, scope } = filters;
-  const hasFilters = !!section || !!assignee;
+  const { section, assignee, scope, signals } = filters;
+  const hasFilters = !!section || !!assignee || !!(signals?.deadline || signals?.help || signals?.team);
   if (hasFilters) destination.searchParams.set("calendarPrefs", ticket);
   const href = destination.href;
   // A widget can be bookmarked or refreshed after navigating to another week.
@@ -89,12 +89,12 @@ export function CalendarWindowLink({ date, mode, range, personal, filters }: Cal
     if (current.searchParams.get("view") !== dutyView ||
         (!detached && !current.searchParams.has("calendarDate"))) return;
     const received = current.searchParams.get("calendarPrefs");
-    if (hasFilters || received) storeWindowFilters(window, received ?? ticket, { section, assignee, scope });
+    if (hasFilters || received) storeWindowFilters(window, received ?? ticket, { section, assignee, scope, signals });
     if (hasFilters) current.searchParams.set("calendarPrefs", received ?? ticket);
     else current.searchParams.delete("calendarPrefs");
     setCalendarView(current, { date, mode, range, personal });
     if (current.href !== location.href) history.replaceState(history.state, "", current);
-  }, [date, mode, range, personal, detached, section, assignee, scope.projectId, scope.userId, hasFilters, ticket]);
+  }, [date, mode, range, personal, detached, section, assignee, scope.projectId, scope.userId, hasFilters, ticket, signals]);
 
   const label = detached ? "일반 화면으로 돌아가기" : "캘린더 새 창";
   return <a className="workflow-action-icon shared-calendar-window-link" aria-label={label} title={label}

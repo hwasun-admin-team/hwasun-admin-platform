@@ -143,7 +143,8 @@ test("keeps a long DOT title, completion check and keyboard-accessible menu in o
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await more.press("Enter");
   const menu = page.getByRole("menu", { name: "점 업무 도구 · " + title, exact: true });
-  await expect(menu.getByRole("menuitem")).toHaveCount(3);
+  await expect(menu.getByRole("menuitem")).toHaveCount(4);
+  await expect(menu.getByRole("menuitem", { name: "점 업무 일정·협조 · " + title, exact: true })).toBeVisible();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   const edit = menu.getByRole("menuitem", { name: "점 업무 수정 · " + title, exact: true });
   await expect(edit).toBeFocused();

@@ -1,3 +1,4 @@
+import { enterSetting, applySetting } from "./staff-duty-editor-helper";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
@@ -25,20 +26,21 @@ test("an unclassified calendar DOT is saved with its parent stage and a chosen p
     ]);
     await page.reload();
     await page.getByRole("button", { name: "이 날짜에 업무 등록", exact: true }).click();
-    const drawer = page.getByRole("dialog", { name: "새 업무 등록", exact: true });
+    const drawer = page.getByRole("dialog", { name: "새 업무", exact: true });
     const name = "합성 점검 서류 등록";
     await drawer.getByRole("textbox", { name: "업무 명", exact: true }).fill(name);
     await drawer.getByRole("button", { name: "점 업무", exact: true }).click();
-    const more = drawer.getByRole("button", { name: "상세정보 연동" });
-    await more.click();
+    await enterSetting(drawer,"parent");
     await drawer.getByLabel("연결할 상위 업무").selectOption(extra);
     await drawer.getByLabel("연결할 진행 단계").selectOption(step);
+    await applySetting(drawer);
+    await enterSetting(drawer,"notes");
+    await drawer.locator("summary").filter({hasText:"상세정보 연동"}).click();
     await drawer.getByLabel("참고 자료를 가져올 업무").selectOption(daily);
     await drawer.locator(".workflow-reference-files > summary").click();
     await drawer.getByRole("checkbox", { name: names.file, exact: true }).check();
-    await more.click();
-    await expect(more).toHaveAttribute("aria-expanded", "false");
-    await drawer.getByRole("button", { name: "등록 저장", exact: true }).click();
+    await applySetting(drawer);
+    await drawer.getByRole("button", { name: "저장", exact: true }).click();
     await expect(drawer).toBeHidden();
     const records = await db.query<{ duty: string; parent: string; stage: string; original: string }>(
       `select t.title as duty,l.case_id as parent,l.step_key as stage,r.file_id as original

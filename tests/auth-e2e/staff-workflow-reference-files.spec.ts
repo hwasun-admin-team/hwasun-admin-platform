@@ -1,3 +1,4 @@
+import { enterSetting, applySetting } from "./staff-duty-editor-helper";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
@@ -53,7 +54,8 @@ test("calendar file choices cover all pages, follow updated defaults, and let a 
     });
     await node(map, data.ledger).click();
     await focusPanel(map).getByRole("button", { name: "이 분류에 업무 등록" }).click();
-    const drawer = page.getByRole("dialog", { name: "새 업무 등록" });
+    const drawer = page.getByRole("dialog", { name: "새 업무" });
+    await enterSetting(drawer,"notes");
     const panel = drawer.locator("details.workflow-reference-files");
     await panel.locator("summary").click();
     await expect(panel.getByRole("checkbox", { checked: true })).toHaveCount(0);
@@ -75,11 +77,14 @@ test("calendar file choices cover all pages, follow updated defaults, and let a 
       rows.pop();
       return route.fulfill({ status: 400, json: { code: "22023", message: "staff_duty_reference_selection_changed" } });
     });
+    await applySetting(drawer);
     const title = drawer.getByRole("textbox", { name: "업무 명", exact: true });
     await title.fill("주간 참고용 업무");
-    await drawer.locator(".shared-duty-form button[type=submit]").click();
+    await drawer.getByRole("button",{name:"저장",exact:true}).click();
     await expect(drawer.getByRole("alert")).toContainText("선택한 참고 자료");
     await expect(title).toHaveValue("주간 참고용 업무");
+    await enterSetting(drawer,"notes");
+    await panel.locator("summary").click();
     await expect(panel.locator("summary")).not.toContainText("개 선택");
     await expect(panel.getByRole("checkbox", { name: lastFile.name, exact: true })).toHaveCount(0);
   } finally { await db.close(); }

@@ -1,0 +1,28 @@
+.shared-duty-calendar-drawer .duty-editor-heading { display: grid; grid-template-columns: 42px minmax(0,1fr) auto; gap: 10px; align-items: center; }
+.duty-editor-heading h2 { text-align:center; }
+.duty-editor-heading .shared-duty-primary { min-width:52px; }
+.shared-duty-task-drawer .duty-editor-form { width:100%; box-sizing:border-box; min-width:0; padding:10px 0; border:0; }
+.shared-duty-form.duty-editor-form > fieldset { display:grid; grid-template-columns:minmax(0,1fr); width:100%; box-sizing:border-box; border:0; margin:0; padding:0; min-width:0; }
+.duty-editor-main, .duty-editor-section { display:grid; gap:12px; min-width:0; width:100%; grid-column:1 / -1; box-sizing:border-box; }
+.duty-editor-main[hidden] { display:none; }
+.duty-editor-main label, .duty-editor-section > label { display:grid; gap:4px; }
+.duty-editor-main :is(textarea,input), .duty-editor-section :is(select,textarea,input) { max-width:100%; }
+.duty-editor-main textarea { width:100%; min-height:44px; box-sizing:border-box; resize:vertical; }
+.duty-editor-rows { display:grid; border-block:1px solid var(--drawer-line); }
+.duty-editor-form .duty-editor-rows button { width:100%; min-width:0; display:grid; grid-template-columns:20px max-content minmax(0,1fr) 16px; gap:8px; text-align:start; align-items:center; padding:10px 4px; border:0; border-radius:0; min-height:45px; background:transparent; color:inherit; }
+.duty-editor-form .duty-editor-rows button + button { border-top:1px solid var(--drawer-line); }
+.duty-editor-rows small { text-align:end; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--drawer-muted); }
+.duty-editor-rows svg { color:var(--drawer-accent); }
+.duty-editor-date { display:inline-flex; width:fit-content; align-items:center; gap:7px; }
+.duty-editor-section h3, .duty-editor-confirm p { margin:0; }
+.duty-editor-section-actions, .duty-editor-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.duty-editor-section-actions { justify-content:flex-end; }
+.duty-editor-confirm { padding:10px; border:1px solid var(--drawer-line); border-radius:8px; }
+.duty-editor-times { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.duty-editor-times > label { display:grid; gap:4px; min-width:0; }
+.duty-editor-rows [data-editor-row] > span { white-space:nowrap; }
+.shared-duty-task-drawer .duty-editor-heading .shared-duty-primary,
+.shared-duty-task-drawer .duty-editor-form .shared-duty-register-shapes button[aria-pressed="true"] { background:var(--drawer-accent); border-color:var(--drawer-accent); color:white; }
+.shared-duty-task-drawer .duty-editor-form button:focus-visible { outline:2px solid var(--drawer-accent); outline-offset:2px; }
+.duty-editor-section .sw-stage-plan-request { grid-column:1 / -1; }
+.duty-editor-section .sw-stage-plan-request[open] > :not(summary) { margin-block-start:6px; }

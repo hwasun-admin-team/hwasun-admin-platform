@@ -6,11 +6,12 @@ import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStepDefinition } fro
 import { workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey } from "./staff-workflow-model";
 import { dutyDateAdd } from "./staff-duty-progress";
 import { dutyCalendarInterval, dutyChecklistShape, dutyDatePlan } from "./shared-duty-calendar-layout";
+import { resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
 import { seoulToday } from "./directory-presentation";
 
 type Usage = { recentCount: number; lastUsedOn: string | null };
 export type CalendarQuickTask = Usage & {
-  id: string; title: string; category: string; shape: "bar" | "dot";
+  id: string; title: string; category: string; shape: "bar" | "dot"; color?: string;
   kind?: "existing" | "template";
   parentId?: string; childIndex?: number; parentTitle?: string;
   workType?: "primary" | "secondary" | null;
@@ -88,7 +89,7 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
         id: quickId ?? ("task:" + task.id + (childIndex === undefined ? "" : ":" + childIndex)), kind: "existing", parentId: task.id,
         boardKey, assigned: ownSource?.assigned, recurring: (quickId ? ownSource?.recurring : undefined) ?? schedule.recurring,
         own: task.assigneeId === actorId,
-        title, category, workType, shape, canPlace: canPlace?.(task, childIndex) ?? false,
+        title, category, workType, shape, color:resolveDutyCalendarColor(calendar,task.id) ?? undefined, canPlace: canPlace?.(task, childIndex) ?? false,
         ...(childIndex === undefined ? {} : { childIndex, parentTitle: task.title }),
       });
       const pattern = patterns.get(entry)!;

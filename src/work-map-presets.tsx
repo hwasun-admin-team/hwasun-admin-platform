@@ -175,15 +175,15 @@ type CalendarProps = {
   onPendingChange: (busy: boolean) => void; onChanged: () => void;
 };
 
-export function CalendarPresetRegistration({children,...props}: CalendarProps) {
+export function CalendarPresetRegistration({children,onModeChange,...props}: CalendarProps & { onModeChange?: (preset: boolean) => void }) {
   const [open,setOpen] = useState(false);
   const [visited,setVisited] = useState(false);
   return <>
-    <div className="work-map-registration-mode" role="group" aria-label="업무 등록 방법">
-      <button type="button" disabled={props.locked} aria-pressed={!open} onClick={() => setOpen(false)}>직접 등록</button>
-      <button type="button" disabled={props.locked} aria-pressed={open} onClick={() => {setVisited(true);setOpen(true);}}>내 프리셋으로 등록</button>
-    </div>
     <div hidden={open}>{children}</div>
+    <div className="work-map-registration-mode" role="group" aria-label="업무 등록 방법">
+      <button type="button" disabled={props.locked} aria-pressed={!open} onClick={() => { setOpen(false); onModeChange?.(false); }}>직접 등록</button>
+      <button type="button" disabled={props.locked} aria-pressed={open} onClick={() => {setVisited(true);setOpen(true);onModeChange?.(true);}}>내 프리셋으로 등록</button>
+    </div>
     {visited && <div hidden={!open}><CalendarPresetEditor {...props} /></div>}
   </>;
 }

@@ -10,7 +10,7 @@ function material(id: string, name: string, caseId = activeId, dotKey: string | 
     sha256: "a".repeat(64), uploadedAt: recordedAt, uploaderName: staffName };
 }
 
-test("ribbon preview shows the full ordered timeline, named DOT evidence and linked originals, and rechecks on focus", async ({ page }) => {
+test("ribbon preview shows the full ordered timeline, attachment counts for stages, DOTs and linked originals, and rechecks on focus", async ({ page }) => {
   await page.setViewportSize({ width: 1109, height: 901 });
   const record = seedCase(false);
   record.dueOn = day;
@@ -36,11 +36,14 @@ test("ribbon preview shows the full ordered timeline, named DOT evidence and lin
   await expect(tooltip).toContainText("DOT 2건");
   await expect(tooltip.getByRole("list", { name: "진행 단계", exact: true }).locator(":scope > li")).toHaveCount(16);
   const first = tooltip.locator(".calendar-timeline-stages > li").first();
-  await expect(first.getByText(direct.name, { exact: false })).toBeVisible();
-  await expect(first.locator(".calendar-timeline-dots > li").getByText(dotFile.name, { exact: false })).toBeVisible();
+  await expect(first.locator(":scope > .calendar-timeline-files")).toHaveAccessibleName("첨부파일 1개");
+  await expect(tooltip).not.toContainText(direct.name);
+  await expect(first.locator(".calendar-timeline-dots .calendar-timeline-files")).toHaveAccessibleName("첨부파일 1개");
+  await expect(tooltip).not.toContainText(dotFile.name);
   const current = tooltip.locator('[aria-current="step"]');
   await expect(current).toContainText(link.title);
-  await expect(current).toContainText(linkedFile.name);
+  await expect(current.locator(".calendar-timeline-dots .calendar-timeline-files")).toHaveAccessibleName("첨부파일 1개");
+  await expect(tooltip).not.toContainText(linkedFile.name);
   await expect(tooltip).not.toContainText("담당자");
   await tooltip.hover();
   await page.mouse.wheel(0, 1600);

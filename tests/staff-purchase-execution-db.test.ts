@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { workflowProcedures } from "../src/staff-workflow-model";
+import { emptyDutyMetadata, type DutyMetadata } from "../src/shared-duty-metadata";
 import { asActor, colleague, db, manager, openStaffWorkflowDatabase, owner, project } from "./staff-workflow-db-fixture";
 
 const migration = (file:string) => readFileSync("supabase/migrations/" + file + ".sql","utf8");
@@ -202,3 +203,28 @@ it("distinguishes unclassified work, declared expenditure and an active purchase
   await change(owner,{op:"setExpenditure",id:repeat.id,expectedRevision:1,expenditure:null});
   expect((await getCase(owner,repeat.id)).case.expenditure).toBeNull();
 });
+
+it("keeps calendar budget edits outside the purchase register while linking and paying an actual purchase",async()=>{
+  for (const name of ["20261202074312_staff_workflow_stage_help","20261202074735_staff_workflow_document_formats",
+    "20261203031500_staff_workflow_material_library","20261203051000_staff_workflow_map","20261203060500_staff_duty_coassignees",
+    "20261203071000_staff_workflow_whiteboard","20261203071001_staff_workflow_related_bands",
+    "20261204002505_staff_map_layout_projection","20261204025721_staff_workflow_map_defaults",
+    "20261204025747_staff_workflow_map_reference_files","20261204030731_staff_workflow_map_source_procedure",
+    "20261207111000_staff_duty_metadata"]) await db.exec(migration(name));
+  const caseId=await createCase(),po=await purchase();
+  const plan=async()=>(await asActor<{tasks:{id:string;revision:number;metadata:DutyMetadata;purchaseLinked:boolean}[]}>(owner,
+    "select public.portal_staff_duty_list_v1($1,$2,$3) result",[project,owner,"mine"])).tasks.find(t=>t.id===caseId)!;
+  const edit=(expectedRevision:number,metadata:DutyMetadata)=>asActor(owner,"select public.portal_staff_duty_command_v1($1,$2,$3,$4) result",
+    [project,owner,randomUUID(),{op:"editDetails",id:caseId,childIndex:null,expectedRevision,metadata}]);
+  const before=await plan();
+  await exec(owner,{op:"link",caseId,requestId:po.sourceId,channel:"online"});
+  const active=await plan();
+  expect(active).toMatchObject({purchaseLinked:true,metadata:{expenditure:true}});
+  await expect(edit(before.revision,emptyDutyMetadata)).rejects.toThrow("revision_conflict");
+  await expect(edit(active.revision,emptyDutyMetadata)).rejects.toThrow("purchase_expenditure");
+  await edit(active.revision,{...active.metadata,budgetSource:"교육청",paymentMethod:"카드",amount:0});
+  expect((await get(owner,caseId)).execution).toMatchObject({state:"requested",lines:[{received:0}]});
+  await exec(colleague,{op:"pay",caseId,expectedRevision:1,paidOn:"2026-11-01",note:"합성 결제"});
+  expect((await plan()).metadata).toMatchObject({expenditure:true,budgetSource:"교육청",paymentMethod:"카드",amount:0});
+  expect((await get(owner,caseId)).execution).toMatchObject({state:"paid",lines:[{received:0}]});
+},30000);
