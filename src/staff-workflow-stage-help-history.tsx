@@ -1,3 +1,4 @@
+import { stageHelpTargetLabel } from "./staff-workflow-help-address";
 import { useEffect, useState } from "react";
 import { rankHelpHistory } from "./staff-workflow-help-ranking";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
@@ -90,7 +91,7 @@ export function StageHelpHistory({
                 </summary>
                 <p>
                   {request.caseTitle} · {request.stepTitle}
-                  {request.dotTitle && " · " + request.dotTitle}
+                  {" · " + stageHelpTargetLabel(request)}
                 </p>
                 <p>
                   자료 제공 {request.recipientName} → 자료 수령{" "}

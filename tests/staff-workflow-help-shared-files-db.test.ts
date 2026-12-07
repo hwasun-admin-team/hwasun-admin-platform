@@ -6,7 +6,7 @@ import { asActor, colleague, db, openWorkflowMapDatabase, owner, project } from 
 
 const dotKey = "invoice";
 const steps = workflowProcedures.general.steps.map((step, index) => index ? step : {
-  ...step, subtasks: [{ key: dotKey, title: "영수증", important: false, done: false }],
+  ...step, subtasks: [dotKey, "invoice-2"].map(key => ({key, title:"영수증", important:false, done:false})),
 });
 const stepKey = steps[0].key;
 const otherUser = randomUUID();
@@ -44,12 +44,17 @@ function readable(actor: string, caseId: string) {
     [project + "/" + caseId + "/%"]);
 }
 
+let legacyRequest: string;
 beforeAll(async () => {
   await openWorkflowMapDatabase();
-  for (const migration of ["20261203060500_staff_duty_coassignees", "20261204004319_staff_stage_help_material_history",
+  for (const migration of ["20261203060500_staff_duty_coassignees", "20261203071000_staff_workflow_whiteboard",
+    "20261203071001_staff_workflow_related_bands", "20261204002505_staff_map_layout_projection",
+    "20261204002542_staff_map_personal_presets", "20261204004319_staff_stage_help_material_history", "20261204004444_staff_workflow_move_dot",
     "20261207025746_staff_stage_help_shared_files"]) {
     await db.exec(readFileSync("supabase/migrations/" + migration + ".sql", "utf8"));
   }
+  legacyRequest=(await send(owner,{...request(await newCase()),dotKey})).id;
+  await db.exec(readFileSync("supabase/migrations/20261207130000_staff_stage_help_targets.sql","utf8"));
   await db.query("insert into auth.users values ($1)", [otherUser]);
   await db.query("insert into public.portal_access_accounts values ($1,$2,'다른 직원','staff','active',false)", [project, otherUser]);
 }, 30000);
@@ -118,4 +123,31 @@ it("rechecks active membership and case status on both read paths", async () => 
   await db.query("update portal_private.staff_workflow_cases set status='closed', outcome='완료' where (project_id,id)=($1,$2)", [project,caseId]);
   expect(await detail(colleague, id)).toMatchObject({sharedFiles: [], canAnswer: false});
   expect(await readable(colleague, caseId)).toEqual([]);
+});
+
+it("binds equally named DOTs by key, preserves the request-time position on moves and never shares siblings",async()=>{
+  expect(await detail(colleague,legacyRequest)).toMatchObject({dotKey,dotTitle:"영수증",requestedDotPosition:null,requestedStepTitle:null});
+  const caseId=await newCase(), target="invoice-2", other=await original(caseId,stepKey,dotKey);
+  const allowed=await original(caseId,stepKey,target), whole=await original(caseId,stepKey);
+  const choose={...request(caseId),dotKey:target,expectedDot:{title:"영수증",position:2},sharedFileIds:[allowed]};
+  for(const wrong of [{title:"영수증",position:1},{title:"이전 이름",position:2}]) {
+    await expect(send(owner,{...choose,expectedDot:wrong})).rejects.toThrow("staff_help_target_changed");
+  }
+  await expect(send(owner,{...choose,sharedFileIds:[other]})).rejects.toThrow("staff_help_invalid_files");
+  await expect(send(owner,{...choose,sharedFileIds:[whole]})).rejects.toThrow("staff_help_invalid_files");
+  await expect(send(owner,{...request(caseId),expectedDot:{title:"영수증",position:2}})).rejects.toThrow("staff_help_target_changed");
+  const token=randomUUID(),{id}=await send(owner,choose,token);
+  for(const actor of [owner,colleague]) {
+    expect(await detail(actor,id)).toMatchObject({dotTitle:"영수증",dotKey:target,requestedDotPosition:2,
+      requestedStepTitle:steps[0].title,sharedFiles:[{id:allowed,dotKey:target}]});
+  }
+  await expect(detail(otherUser,id)).rejects.toMatchObject({code:"42501"});
+  expect(await readable(colleague,caseId)).toEqual([allowed]);
+  await asActor(owner,"select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",[project,owner,randomUUID(),{
+    op:"editTimeline",action:"moveDot",id:caseId,stepKey,dotKey:target,toStepKey:steps[1].key,position:1,expectedRevision:1,
+  }]);
+  expect(await detail(colleague,id)).toMatchObject({stepKey:steps[1].key,stepTitle:steps[1].title,requestedStepTitle:steps[0].title,
+    requestedDotPosition:2,sharedFiles:[{id:allowed,stepKey:steps[1].key}]});
+  expect(await send(owner,choose,token)).toEqual({id});
+  expect(await readable(colleague,caseId)).toEqual([allowed]);
 });

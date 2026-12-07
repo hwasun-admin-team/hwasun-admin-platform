@@ -21,7 +21,7 @@ test("an employee with no general notifications page opens a personal stage requ
   await expect(badge).toBeVisible();
   expect(inboxReads).toBe(0);
   await badge.click();
-  const mailbox = page.locator("details.workflow-stage-mailbox");
+  const mailbox = page.getByRole("group",{name:"단계 자료 요청함",exact:true});
   await expect(mailbox).toHaveAttribute("open", "");
   await mailbox.getByRole("button", { name: /합성 실물 구매/ }).click();
   const request = page.getByRole("dialog", { name: "단계 자료 요청" });

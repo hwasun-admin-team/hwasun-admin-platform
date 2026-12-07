@@ -8,6 +8,7 @@ export type SharedStageFile = StaffWorkflowFile & { dotTitle?: string };
 
 export type StageHelpRequest = {
   id: string; caseId: string; caseTitle: string; stepKey: string; stepTitle: string; dotKey?: string | null; dotTitle?: string | null;
+  requestedStepTitle?: string; requestedDotPosition?: number;
   senderId: string; senderName: string; recipientId: string; recipientName: string;
   material?: string | null; state: "requested" | "answered" | "resolved"; note: string; response: string; requestedAt: string;
   answeredAt: string | null; resolvedAt: string | null; resolverName: string | null;
@@ -18,7 +19,7 @@ type HelpReason = (typeof helpReasons)[number];
 export type StageHelpHistoryItem = { request: StageHelpRequest; reasons: HelpReason[] };
 
 export type StageHelpCommand =
-  | { op: "request"; caseId: string; stepKey: string; dotKey?: string; recipientId: string; material?: string; note: string; sharedFileIds?: string[] }
+  | { op: "request"; caseId: string; stepKey: string; dotKey?: string; expectedDot?: { title: string; position: number }; recipientId: string; material?: string; note: string; sharedFileIds?: string[] }
   | { op: "answer"; id: string; note: string }
   | { op: "resolve"; id: string };
 
@@ -38,6 +39,9 @@ function parse(input: unknown): StageHelpRequest {
   const dotKey = r.dotKey == null ? null : text(r.dotKey);
   const dotTitle = r.dotTitle == null ? null : text(r.dotTitle);
   if ((dotKey === null) !== (dotTitle === null)) return malformed();
+  const position = r.requestedDotPosition;
+  if ((position == null) !== (r.requestedStepTitle == null) || (position != null &&
+      (!dotKey || typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > 20))) return malformed();
   const files = r.files.map(value => parseStaffWorkflowFile(value, caseId));
   if (files.some(file => file.kind !== "material" || file.stepKey !== stepKey || (file.dotKey ?? null) !== dotKey)) return malformed();
   const shared = r.sharedFiles === undefined ? [] : r.sharedFiles;
@@ -49,6 +53,7 @@ function parse(input: unknown): StageHelpRequest {
     return title == null ? file : { ...file, dotTitle: text(title) };
   });
   return { id: uuid(r.id), caseId, caseTitle: text(r.caseTitle), stepKey, stepTitle: text(r.stepTitle), dotKey, dotTitle,
+    ...(typeof position === "number" ? { requestedDotPosition: position, requestedStepTitle: text(r.requestedStepTitle) } : {}),
     senderId: uuid(r.senderId), senderName: text(r.senderName), recipientId: uuid(r.recipientId), recipientName: text(r.recipientName),
     ...(r.material == null ? {} : { material: text(r.material) }), state: r.state as StageHelpRequest["state"], note: text(r.note), response: text(r.response), requestedAt: time(r.requestedAt),
     answeredAt: r.answeredAt === null ? null : time(r.answeredAt), resolvedAt: r.resolvedAt === null ? null : time(r.resolvedAt),
@@ -67,6 +72,8 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
     check();
     if (result.error) {
       if (["42501","28000","PGRST301"].includes(result.error.code)) throw denied();
+      if (result.error.message === "staff_help_target_changed" || result.error.message === "staff_help_invalid_step")
+        throw invalid("요청 대상의 이름, 순서 또는 단계가 변경되었습니다. 업무를 새로 고친 뒤 요청 대상을 다시 선택해 주세요.");
       if (result.error.code === "40001") throw new SharedDutyError("invalid", "자료 요청의 상태가 변경되었습니다. 최신 기록을 확인해 주세요.", "revision");
       if (result.error.message === "staff_help_invalid_recipient") throw invalid("같은 기관에서 현재 업무를 이용하는 다른 담당자를 선택해 주세요.");
       if (result.error.message === "staff_help_invalid_files") throw invalid("공유할 파일이 변경되었습니다. 창을 닫고 최신 제출 자료를 다시 선택해 주세요.");

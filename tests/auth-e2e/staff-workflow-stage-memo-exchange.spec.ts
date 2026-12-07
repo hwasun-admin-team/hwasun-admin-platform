@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
+import { setupDotPlanDatabase } from "../staff-workflow-dot-plans-db.fixture";
 import { asActor, db, openWorkflowMapDatabase } from "../staff-workflow-db-fixture";
 import { createCase, names, seedOriginal, step } from "./staff-workflow-map-fixture";
 import { scenario } from "./staff-workflow-fixture";
@@ -15,9 +16,17 @@ const memoRpc = [memoRead, "portal_staff_workflow_stage_memo_save_v1"];
 const helpRpc = ["portal_staff_workflow_help_v1", "portal_staff_workflow_help_count_v1",
   "portal_staff_workflow_help_command_v1", helpHistory, "portal_staff_workflow_help_file_prepare_v1", "portal_staff_workflow_file_commit_v1"];
 
-async function setup(migration: string) {
-  await openWorkflowMapDatabase();
-  await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
+async function setup(feature: "memo" | "help") {
+  if (feature === "memo") {
+    await openWorkflowMapDatabase();
+    await db.exec(await readFile("supabase/migrations/20261204004601_staff_workflow_stage_memos.sql", "utf8"));
+  } else {
+    await setupDotPlanDatabase();
+    for (const migration of ["20261207112100_staff_workflow_dot_plan_files","20261207130000_staff_stage_help_targets",
+      "20261207130001_staff_stage_help_original_scope"]) {
+      await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
+    }
+  }
   await db.query("insert into public.portal_projects values ($1)", [ids.project]);
   await db.query("insert into auth.users values ($1),($2),($3)", [ids.staff,ids.applicant,ids.operator]);
   await db.query(`insert into public.portal_access_accounts values
@@ -44,14 +53,17 @@ test("a private stage memo can be shared and withdrawn without exposing its text
   test.setTimeout(120000);
   const peer = await browser.newContext();
   try {
-    await setup("20261204004601_staff_workflow_stage_memos");
+    await setup("memo");
     const id = await createCase("협업 단계 메모", false, "team");
     const service = workflowSqlService();
     const reader = await peer.newPage();
     await connect(page, "staff", service, memoRpc);
     await connect(reader, "applicant", service, memoRpc);
     const ownerStage = await stage(page, id);
-    await expect(ownerStage.getByRole("button", { name: "단계 진행 변경", exact: true })).toBeEnabled();
+    const state = ownerStage.getByRole("button", {name:/단계 상태 ·/});
+    await state.click();
+    await expect(ownerStage.getByRole("button", { name: "진행 상태 변경", exact: true })).toBeEnabled();
+    await state.press("Escape");
     await ownerStage.getByRole("button", { name: "단계 메모", exact: true }).click();
     const author = ownerStage.getByRole("region", { name: "단계 메모", exact: true });
     const text = author.getByRole("textbox", {name:"메모 내용"});
@@ -124,11 +136,21 @@ test("the material recipient can reuse a matching earlier exchange while another
   test.setTimeout(120000);
   const peer = await browser.newContext();
   try {
-    await setup("20261204004319_staff_stage_help_material_history");
-    await db.exec(await readFile("supabase/migrations/20261207025746_staff_stage_help_shared_files.sql", "utf8"));
+    await setup("help");
     const sourceTitle = "10월 급식 원본 수합", hiddenTitle = "타 담당자 전용 급식 교환", title = "11월 급식 정산";
     const prior = await createCase(sourceTitle), restricted = await createCase(hiddenTitle), current = await createCase(title, true);
     const sharedName = "공유할 단계 확인표.txt", excludedName = "점업무 내부 금액표.txt";
+    const privateName="지정 협조자 전용.txt";
+    const plan=await asActor<{id:string}>(ids.staff,"select public.portal_staff_workflow_dot_plan_command_v1($1,$2,$3,$4) result",
+      [ids.project,ids.staff,randomUUID(),{op:"save",caseId:current,stepKey:step,dotKey:"served",occurrenceOn:null,expectedRevision:0,
+        startOn:null,dueOn:null,assigneeId:ids.operator,note:"협조자 단독 확인",sharedFileIds:[]}]);
+    const privateFile=randomUUID();
+    const {path:privatePath}=await asActor<{path:string}>(ids.operator,
+      "select public.portal_staff_workflow_dot_plan_file_prepare_v1($1,$2,$3,$4,$5,'material',$6,'served',$7,'text/plain',3,$8) result",
+      [ids.project,ids.operator,current,plan.id,privateFile,step,privateName,createHash("sha256").update("123").digest("hex")]);
+    await asActor(ids.operator,"insert into storage.objects(bucket_id,name,owner_id,metadata) values('hwasun-staff-workflow',$1,$2,$3) returning name result",
+      [privatePath,ids.operator,{size:3,mimetype:"text/plain"}]);
+    await asActor(ids.operator,"select public.portal_staff_workflow_file_commit_v1($1,$2,$3,$4) result",[ids.project,ids.operator,current,privateFile]);
     const sharedPath = [ids.project,current,await seedOriginal(current,sharedName)].join("/");
     const excludedPath = [ids.project,current,await seedOriginal(current,excludedName,"served")].join("/");
     const material = "급식 거래명세서", filename = "10월 거래명세서.txt";
@@ -178,6 +200,22 @@ test("the material recipient can reuse a matching earlier exchange while another
     const card = await stage(page,current);
     await card.getByRole("button",{name:/자료·도움 요청/}).click();
     const compose = page.getByRole("dialog", {name:"자료·도움 요청",exact:true});
+    const target=compose.getByRole("combobox",{name:"요청 대상",exact:true});
+    const requestedDot=await target.locator("option").filter({hasText:names.dot}).getAttribute("value");
+    await target.selectOption(requestedDot!);
+    const scopeToggle=compose.getByRole("checkbox",{name:"정보 접근 범위 제한"});
+    const loadOriginals=compose.getByRole("button",{name:"공유할 파일 조회"});
+    await expect(scopeToggle.or(loadOriginals)).toBeVisible();
+    if (await loadOriginals.isVisible()) await loadOriginals.click();
+    await scopeToggle.check();
+    await expect(compose.getByRole("checkbox",{name:sharedName})).toHaveCount(0);
+    await expect(compose.getByRole("checkbox",{name:excludedName})).toBeVisible();
+    await expect(compose).toContainText("제출 자료 1개 중 1개를 공유합니다.");
+    await expect(compose.getByRole("checkbox",{name:privateName})).toHaveCount(0);
+    await target.selectOption("stage");
+    await expect(compose.getByRole("checkbox",{name:sharedName})).toBeVisible();
+    await expect(compose).toContainText("제출 자료 2개 중 2개를 공유합니다.");
+    await expect(compose.getByRole("checkbox",{name:privateName})).toHaveCount(0);
     await compose.getByLabel("받는 담당자",{exact:false}).selectOption(ids.applicant);
     await compose.getByLabel("요청할 자료",{exact:false}).fill(material);
     const note = "지난달처럼 급식 거래명세서 확인본을 보내주세요.";
@@ -190,10 +228,12 @@ test("the material recipient can reuse a matching earlier exchange while another
     await expect(compose).toHaveCount(0);
     await expect(card).toContainText("자료 담당 님에게 요청을 보냈습니다.");
     await recipient.goto(baseUrl + "&stageInbox=1");
-    const mailbox = recipient.locator("details.workflow-stage-mailbox");
+    const mailbox = recipient.getByRole("group",{name:"단계 자료 요청함",exact:true});
     const candidates = recipient.waitForResponse(r => r.url().endsWith("/" + helpHistory));
     await mailbox.getByRole("button",{name:new RegExp(title)}).click();
     const detail = recipient.getByRole("dialog",{name:"단계 자료 요청"});
+    await expect(detail).not.toContainText(privateName);
+    expect(await mayReadObject(ids.applicant,privatePath)).toBe(false);
     await expect(detail).toContainText("요청자 · 자료 받을 사람");
     await expect(detail).toContainText("자료를 보낼 담당자");
     await expect(detail).toContainText("교육 담당");

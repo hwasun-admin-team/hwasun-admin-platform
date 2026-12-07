@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { activeTitle, expandCalendarStage, openCalendarRecord, scenario, seedCase } from "./staff-workflow-fixture";
+import { activeTitle, expandCalendarStage, openCalendarRecord, openDotMaterials, scenario, seedCase } from "./staff-workflow-fixture";
 
 const originals = [
   { name: "교재 구매 증빙.hwp", mimeType: "application/x-hwp", buffer: Buffer.from([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1,0,1]) },
@@ -32,8 +32,8 @@ test("native picker returns to the same stage and DOT after policy checks, retri
   const stage = await expandCalendarStage(drawer, "prior-custom");
   for (const [index, file] of originals.entries()) {
     const dot = stage.locator('[data-workflow-subtask="document"]');
-    if (index === 0) await dot.locator(".workflow-dot-materials > summary").click();
-    else await stage.getByRole("button", { name: /합성 자료 확인 자료 추가/ }).click();
+    if (index === 0) await openDotMaterials(dot);
+    else await stage.getByRole("button", { name: /합성 자료 확인 자료함 열기/ }).click();
     const field = index === 0 ? dot : stage.locator(".workflow-calendar-uploader");
     const location = index === 0 ? "합성 자료 확인 › 서류 확인 점업무 제출 자료" : "합성 자료 확인 단계 공통 자료";
     await expect(field.getByRole("group", { name: location, exact: true })).toBeVisible();
@@ -71,8 +71,7 @@ test("native picker returns to the same stage and DOT after policy checks, retri
   await page.reload();
   drawer = await openCalendarRecord(page, activeTitle);
   await expandCalendarStage(drawer, "prior-custom");
-  await drawer.locator('[data-workflow-subtask="document"] .workflow-dot-materials > summary').click();
-  await drawer.getByRole("button", { name: "합성 자료 확인 첨부파일 1개", exact: true }).click();
+  await drawer.getByRole("button", { name: "합성 자료 확인 첨부파일 2개", exact: true }).click();
   for (const file of originals) {
     const [download] = await Promise.all([page.waitForEvent("download"), drawer.getByRole("button", { name: file.name + " 다운로드" }).click()]);
     expect(download.suggestedFilename()).toBe(file.name);
