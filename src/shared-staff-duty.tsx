@@ -128,6 +128,10 @@ function isWorkflowSubmission(command: Submission["command"]): command is Workfl
   return command.op === "attach" || "task" in command;
 }
 
+function completionRecordAt(task: SharedDuty, childIndex?: number) {
+  return childIndex === undefined ? task.completedAt : task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt;
+}
+
 function pendingChildren(task: SharedDuty) {
   return (task.structure?.checklist.length ?? 0) > (task.completedSubtasks?.length ?? 0);
 }
@@ -251,6 +255,7 @@ function useSeoulDay() {
 
 type DutyRowsProps = {
   tasks: SharedDuty[]; actorId: string; blocked: boolean; complete: (task: SharedDuty, childIndex?: number) => void;
+  openDetail: (taskId: string, childIndex: number | undefined, opener: HTMLElement) => void;
   workflows: ReadonlyMap<string, WorkflowCaseSummary>; openWorkflow: (id: string) => void;
 };
 
@@ -273,10 +278,12 @@ function TaskList(props: DutyRowsProps) {
   </section>)}</div>;
 }
 
-function DutyRows({ tasks, actorId, blocked, complete, workflows, openWorkflow }: DutyRowsProps) {
+function DutyRows({ tasks, actorId, blocked, complete, openDetail, workflows, openWorkflow }: DutyRowsProps) {
   return <ul className="shared-duty-list">{tasks.map(task => <li key={task.id} className="shared-duty-task">
     <div className="shared-duty-task-line">
-      <div className="shared-duty-task-title"><strong>{task.title}</strong>
+      <div className="shared-duty-task-title"><button type="button" className="shared-duty-list-detail" disabled={blocked}
+        data-duty-list-record={task.id} aria-label={"업무 상세 보기 · " + task.title}
+        onClick={event => openDetail(task.id, undefined, event.currentTarget)}>{task.title}</button>
         {task.structure && <WorkTypeBadge value={task.structure.workType} />}
         {task.visibility === "team" && <span className="shared-duty-sharing">팀 공유</span>}
       </div>
@@ -290,7 +297,9 @@ function DutyRows({ tasks, actorId, blocked, complete, workflows, openWorkflow }
     {!!task.structure?.checklist.length && <ul className="shared-duty-checklist" aria-label={`${task.title} 하위업무`}>
       {task.structure.checklist.map((child, index) => {
         const finished = !!task.completedAt || task.completedSubtasks?.some(entry => entry.index === index);
-        return <li key={index}>{child.title}<WorkTypeBadge value={child.workType} />
+        return <li key={index}><button type="button" disabled={blocked} className="shared-duty-list-detail"
+          data-duty-list-record={task.id + "/" + index} aria-label={"업무 상세 보기 · " + child.title}
+          onClick={event => openDetail(task.id, index, event.currentTarget)}>{child.title}</button><WorkTypeBadge value={child.workType} />
           {finished ? <span className="shared-duty-completed">완료</span> : task.assigneeId === actorId &&
             <button type="button" disabled={blocked} aria-label={`완료 · ${child.title}`}
               onClick={() => complete(task, index)}>완료</button>}
@@ -439,7 +448,6 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const { categoryByDuty, categoryHistory } = useMemo(() => {
     const categories = new Map<string, string>();
     const history = new Map<string, CategoryHistoryEntry[]>();
-    const recorded = new Set<string>();
     const assigned = new Map(displayTasks.map(task => [task.id, task]));
     const boardSections = new Map(templates.map(template => [template.id, template.structure.section]));
     const domainTitles = new Map(boardDomains.map(domain => [domain.id, domain.title]));
@@ -455,18 +463,15 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       const group = history.get(key);
       if (group) group.push(entry);
       else history.set(key, [entry]);
-      recorded.add(id);
     };
     for (const entry of workflowCases) {
-      if (entry.status === "closed" && entry.completedAt) {
-        const task = assigned.get(entry.dutyId);
-        add(task ? displaySection(task, entry) : workflowCaseSection(entry), entry.dutyId, task?.title ?? entry.title, entry.completedAt);
-      }
+      if (!assigned.has(entry.dutyId) && entry.status === "closed" && entry.completedAt)
+        add(workflowCaseSection(entry), entry.dutyId, entry.title, entry.completedAt);
     }
     for (const task of displayTasks) {
       const section = displaySection(task, workflows.get(task.id));
       categories.set(task.id, section);
-      if (task.completedAt && !recorded.has(task.id)) add(section, task.id, task.title, task.completedAt);
+      if (task.completedAt) add(section, task.id, task.title, task.completedAt);
     }
     return { categoryByDuty: categories, categoryHistory: history };
   }, [displayTasks, workflows, workflowCases, templates, boardDomains]);
@@ -570,10 +575,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     [projectId, userId, refreshWorkflows]);
   const refreshOtherWindow = useCallback(() => {
     if (!active()) return;
+    setLoading(true);
     setRevision(n => n + 1);
     refreshWorkflows();
   }, [active, refreshWorkflows]);
-  const refresh = () => { setRevision(n => n + 1); refreshWorkflows(); onRefreshDefaults?.(); };
+  const refresh = () => { refreshOtherWindow(); onRefreshDefaults?.(); };
   const archivePending = useCallback((pending: boolean) => {
     archiveWriting.current = pending;
     setArchiveBusy(pending);
@@ -640,7 +646,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (calendarDrawer || blocked || !restoreCalendarFocus.current) return;
     const opener = restoreCalendarFocus.current;
     restoreCalendarFocus.current = null;
-    const target = opener.isConnected && !opener.matches(":disabled") ? opener : openButton.current;
+    const listId = opener.dataset.dutyListRecord;
+    const moved = listId && document.querySelector<HTMLButtonElement>(`button[data-duty-list-record="${CSS.escape(listId)}"]`);
+    const target = opener.isConnected && !opener.matches(":disabled") ? opener : moved || openButton.current;
+    const group = moved && target?.closest("details.shared-duty-group");
+    if (group instanceof HTMLDetailsElement) group.open = true;
     target?.focus({ preventScroll: true });
   }, [calendarDrawer, blocked]);
   useEffect(() => {
@@ -727,6 +737,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       else if (command.op === "setSchedule") setFeedback(`‘${request.title}’의 일정을 저장했습니다.`);
       else if (command.op === "setDatePresence") setFeedback(
         `‘${request.title}’ 업무를 ${command.date}${command.visible ? "에 추가" : "에서 제거"}했습니다.`);
+      else if (command.op === "reopen") setFeedback(`‘${request.title}’ 업무를 진행 중으로 되돌렸습니다.`);
       else if (command.op === "delete") setFeedback(`‘${request.title}’ 업무를 삭제했습니다.`);
       else if (command.op === "addSubtask") setFeedback(`‘${request.title}’의 세부업무를 추가했습니다.`);
       else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
@@ -742,9 +753,14 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         if (error.code === "access") setSnapshot(null);
         else request?.release();
         if (error.reason === "revision" && calendarDrawer?.childIndex !== undefined) {
-          restoreCalendarFocus.current = calendarOpener.current;
-          calendarOpener.current = null;
-          setCalendarDrawer(null);
+          if (request?.command.op === "reopen") {
+            // Checklist indices can shift between revisions. Return to the same task to select the current child.
+            setCalendarDrawer({ taskId: calendarDrawer.taskId });
+          } else {
+            restoreCalendarFocus.current = calendarOpener.current;
+            calendarOpener.current = null;
+            setCalendarDrawer(null);
+          }
         }
         setAttempt(null);
         if (error.reason === "referenceFiles") setFileSelection(undefined);
@@ -813,6 +829,15 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     }
     if (pendingChildren(task)) return false;
     return send({ title: task.title, command: { op: "complete", id: task.id } });
+  }
+
+  async function reopen(task: SharedDuty, childIndex?: number) {
+    const completedAt = completionRecordAt(task, childIndex);
+    if (blocked || task.assigneeId !== userId || !completedAt) return false;
+    const title = childIndex === undefined ? task.title : task.structure?.checklist[childIndex]?.title;
+    if (!title) return false;
+    return send({ title, command: { op: "reopen", id: task.id, childIndex: childIndex ?? null,
+      expectedRevision: task.revision ?? 1, expectedCompletedAt: completedAt } });
   }
 
   function canEditTask(task: SharedDuty, childIndex?: number) {
@@ -1219,7 +1244,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     setCalendarRegistration(true);
     setFormOpen(true);
   }
-  const dutyRowProps = { actorId: userId, blocked, complete, workflows, openWorkflow };
+  const dutyRowProps = { actorId: userId, blocked, complete, openDetail: openCalendarTask, workflows, openWorkflow };
 
   function revealCompleted() {
     const panel = completedPanel.current;
@@ -1632,6 +1657,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       initialAction={calendarDrawer?.initialAction} initialDate={calendarDrawer?.initialDate}
       canComplete={!drawerTask.completedAt && drawerTask.assigneeId === userId && (drawerChild === undefined
         ? !pendingChildren(drawerTask) : !drawerTask.completedSubtasks?.some(entry => entry.index === drawerChild))}
+      canReopen={drawerTask.assigneeId === userId && !!completionRecordAt(drawerTask, drawerChild)}
       canStartWorkflow={drawerTask.assigneeId === userId && !workflowLoading && !workflowError}
       workflowStatus={workflowError || (workflowLoading ? "연결된 업무 절차를 확인하는 중입니다." : undefined)}
       onClose={backCalendarTask} returnFocus={calendarDrawer?.returnFocus}
@@ -1652,6 +1678,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
             childTitles: drawerTask.structure?.checklist.map(child => child.title) } });
       } : undefined}
       onComplete={() => complete(drawerTask, drawerChild)}
+      onReopen={() => reopen(drawerTask, drawerChild)}
       onDelete={async () => {
         const deleted = await deleteTask(drawerTask, drawerChild);
         if (deleted) closeCalendarTask();

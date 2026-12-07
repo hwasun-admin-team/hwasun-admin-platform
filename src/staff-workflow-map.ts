@@ -15,7 +15,7 @@ export type WorkflowMapStage = {
 export type WorkflowMapCase = DutyAssignment & {
   id: string; title: string; section: string; assigneeId: string; assigneeName: string;
   startOn: string | null; dueOn: string | null; status: "open" | "closed"; revision: number; dutyRevision?: number;
-  completedAt: string | null; archiveClass: WorkflowArchiveClass | null; expenditure: boolean | null;
+  completedAt: string | null; workCompletedAt?: string | null; archiveClass: WorkflowArchiveClass | null; expenditure: boolean | null;
   recurring: boolean; repeat?: SharedDutyRepeat; purchaseLinked: boolean; canEdit: boolean;
   materialCount: number; rollupMaterialCount: number; stages: WorkflowMapStage[];
 };
@@ -109,9 +109,11 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
     const base = { caseId: entry.id, dutyId: entry.id, section: entry.section, assigneeName: dutyAssigneeLabel(entry), scheduled: false };
     const id = dutyKey(entry.id);
     const task = calendar.get(entry.id);
+    const workCompletedAt = task ? task.completedAt : entry.workCompletedAt;
+    const done = workCompletedAt === undefined ? entry.status === "closed" || !!entry.completedAt : !!workCompletedAt;
     const asDot = task && (dutyCalendarInterval(task)?.shape === "dot" || !task.dueOn && !task.calendar?.startOn && task.calendar?.importance === "low");
     add({ ...base, id, kind: entry.expenditure === true || entry.purchaseLinked ? "expense" : asDot ? "dot" : "band",
-      title: entry.title, done: entry.status === "closed" || !!entry.completedAt || !!task?.completedAt, materialCount: entry.materialCount,
+      title: entry.title, done, materialCount: entry.materialCount,
       rollupMaterialCount: entry.rollupMaterialCount,
       startOn: entry.startOn, dueOn: entry.dueOn, recurring: entry.recurring, repeat: entry.repeat ?? task?.calendar?.repeat, archiveClass: entry.archiveClass });
     for (const stage of [...entry.stages].sort((a,b) => a.position - b.position)) {

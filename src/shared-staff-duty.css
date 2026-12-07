@@ -325,7 +325,19 @@
 }
 .shared-duty-task-title,
 .shared-duty-assignee { min-width: 0; overflow-wrap: anywhere; }
-.shared-duty-task-title > strong { white-space: pre-line; }
+.shared-duty-list .shared-duty-list-detail {
+  display: inline;
+  min-height: 28px;
+  padding: 1px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.shared-duty-task-title .shared-duty-list-detail { font-weight: 700; }
+.shared-duty-list-detail:is(:hover, :focus-visible) { text-decoration: underline; }
 .shared-duty-assignee,
 .shared-duty-deadline { color: var(--shared-duty-muted); font-size: .875rem; }
 .shared-duty-deadline { white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -101,3 +101,14 @@ it("keeps a linked registration replayable while distinguishing the selected sta
   ];
   for (const other of others) expect((await reserveSharedDutyRequest(scope, other)).id).not.toBe(initial.id);
 });
+
+it("reserves the original reopening request across reloads without confusing another child or completion", async () => {
+  const session = useSession();
+  const reopen = {op:"reopen",id:create.assigneeId,childIndex:null,expectedRevision:3,expectedCompletedAt:"2026-12-07T09:00:00.000003Z"} as const;
+  const pending = await reserveSharedDutyRequest(scope,reopen);
+  useSession(session);
+  expect((await reserveSharedDutyRequest(scope,{...reopen})).id).toBe(pending.id);
+  for (const fields of [{childIndex:0},{expectedRevision:4},{expectedCompletedAt:"2026-12-07T09:00:00.000004Z"}]) {
+    expect((await reserveSharedDutyRequest(scope,{...reopen,...fields})).id).not.toBe(pending.id);
+  }
+});

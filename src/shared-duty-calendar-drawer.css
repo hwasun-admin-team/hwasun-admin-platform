@@ -377,3 +377,14 @@
   border-color: var(--drawer-line);
   color: var(--drawer-ink);
 }
+
+.shared-duty-task-drawer .shared-duty-drawer-kicker button.shared-duty-status-button {
+  min-height: 30px;
+  padding-inline: 10px;
+  border: 1px solid var(--drawer-line);
+  font-weight: 650;
+}
+.shared-duty-task-drawer .shared-duty-status-button[data-completed="true"] {
+  background: #edf5f0;
+  color: #245c41;
+}

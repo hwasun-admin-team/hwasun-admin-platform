@@ -11,6 +11,10 @@ export async function reserveSharedDutyRequest(
   if (command.op === "create" && command.linkToStage) {
     return reserveScopedDutyRequest(scope, "hwasun.shared-duty-linked-create.v1.", normalizeDutyAssignment(command));
   }
+  if (command.op === "reopen") {
+    return reserveScopedDutyRequest(scope, "hwasun.shared-duty-reopen.v1.",
+      [command.id, command.childIndex, command.expectedRevision, command.expectedCompletedAt]);
+  }
   const fields = command.op === "create"
     ? [command.op, command.title, command.assigneeId, command.dueOn, command.visibility]
     : command.op === "addSubtask" && command.childKind

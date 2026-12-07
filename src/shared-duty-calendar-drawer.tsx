@@ -32,6 +32,7 @@ type DetailProps = {
   error?: string;
   canEdit: boolean;
   canComplete: boolean;
+  canReopen: boolean;
   canStartWorkflow: boolean;
   workflowStatus?: string;
   onClose: () => void;
@@ -42,6 +43,7 @@ type DetailProps = {
   onAddChild?: (title: string, workType: SharedDutyStructure["workType"]) => Promise<boolean>;
   onSelectChild?: (index: number, opener: HTMLElement) => void;
   onComplete: () => Promise<boolean>;
+  onReopen: () => Promise<boolean>;
   onDelete: () => Promise<boolean>;
   onStartWorkflow: () => void;
   onOpenArchive?: () => void;
@@ -51,11 +53,11 @@ type DetailProps = {
   savedRelations?: Omit<Parameters<typeof SharedDutySavedRelations>[0], "onClose">;
   workflow?: Omit<Parameters<typeof StaffWorkflowCalendarPanel>[0], "inputsLocked">;
 };
-type Action = "edit" | "schedule" | "add-child" | "complete" | "delete";
+type Action = "edit" | "schedule" | "add-child" | "complete" | "reopen" | "delete";
 const fullDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
 const historyDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
 const workTypeLabels = { primary: "주업무", secondary: "부업무" } as const;
-const historyLabels = { title: "업무명", section: "대분류", workType: "업무 구분", dueOn: "마감일", sharedTeam: "공유 범위" } as const;
+const historyLabels = { title: "업무명", section: "대분류", workType: "업무 구분", dueOn: "마감일", sharedTeam: "공유 범위", completedAt: "수행 상태" } as const;
 type HistoryField = keyof typeof historyLabels;
 type HistoryResult = { status: "loading" | "error" } | { status: "ready"; entries: DutyDetailsHistoryEntry[] };
 
@@ -72,6 +74,8 @@ function formatHistoryValue(values: DutyDetailsHistoryValues, field: HistoryFiel
     case "section": return values.section ?? (values.childIndex === null ? "기본 분류" : "등록 업무의 대분류 사용");
     case "workType": return values.workType ? workTypeLabels[values.workType] : "지정 안 함";
     case "dueOn": return values.dueOn ? fullDate.format(new Date(values.dueOn)) : "미정";
+    case "completedAt": return values.completedAt === undefined ? "미기록" : values.completedAt
+      ? "완료 · " + historyDate.format(new Date(values.completedAt)) : "진행 중";
     case "sharedTeam": return values.sharedTeam ? values.sharedTeam + "에 공유" : "비공개";
   }
 }
@@ -132,7 +136,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
 }
 
 export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit,
-  canComplete, canStartWorkflow, workflowStatus, onClose, onRetry, onEdit, onEditParent, onComplete, onDelete, onStartWorkflow, onOpenArchive, onOpenMap,
+  canComplete, canReopen, canStartWorkflow, workflowStatus, onClose, onRetry, onEdit, onEditParent, onComplete, onReopen, onDelete, onStartWorkflow, onOpenArchive, onOpenMap,
   onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections, savedRelations }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const completedAt = task.completedAt ?? (child ? task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt : null);
@@ -162,6 +166,8 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const [relationsOpen, setRelationsOpen] = useState(false);
   const relationsTrigger = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  const statusBadge = useRef<HTMLButtonElement>(null);
+  const returnToBadge = useRef(false);
   const actions = useRef<HTMLDivElement>(null);
   const childrenPanel = useRef<HTMLDetailsElement>(null);
   const directAction = useRef(!!action);
@@ -176,7 +182,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     workflowPending?.(value);
   }, [workflowPending]);
   const canDelete = canEdit && !completedAt;
-  const permission = action === "complete" ? canComplete : action === "delete" ? canDelete
+  const permission = action === "complete" ? canComplete : action === "reopen" ? canReopen : action === "delete" ? canDelete
     : action === "schedule" ? canSchedule : action === "add-child" ? canAddChild : canEdit;
   const stale = !!action && revision !== (task.revision ?? 1);
   const canChangeSharing = !child && !completedAt;
@@ -196,13 +202,19 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     : action === "add-child" ? !!childDraft.title.trim() : true);
 
   useLayoutEffect(() => {
-    if (action) {
-      form.current?.querySelector<HTMLElement>("input, button")?.focus();
-    } else if (focusAction.current) {
-      const selector = `button[data-drawer-action="${focusAction.current}"]`;
-      const trigger = actions.current?.querySelector<HTMLButtonElement>(selector) ?? childrenPanel.current?.querySelector<HTMLButtonElement>(selector);
-      (trigger ?? actions.current?.querySelector("button"))?.focus();
+    if (action) form.current?.querySelector<HTMLElement>("input, button")?.focus();
+  }, [action]);
+
+  useLayoutEffect(() => {
+    if (action || blocked || workflowBusy) return;
+    if (focusAction.current) {
+      const from = focusAction.current;
+      const selector = from === "complete" || from === "reopen" ? "[data-drawer-completion]" : `button[data-drawer-action="${from}"]`;
+      const trigger = returnToBadge.current ? statusBadge.current
+        : actions.current?.querySelector<HTMLButtonElement>(selector) ?? childrenPanel.current?.querySelector<HTMLButtonElement>(selector);
+      (trigger ?? actions.current?.querySelector("button"))?.focus({ preventScroll: true });
       focusAction.current = null;
+      returnToBadge.current = false;
     } else if (returnTo.current !== undefined) {
       const target = returnTo.current === "edit-parent"
         ? actions.current?.querySelector<HTMLButtonElement>('[data-drawer-action="edit-parent"]')
@@ -210,7 +222,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
       target?.focus();
       returnTo.current = undefined;
     }
-  }, [action]);
+  }, [action, blocked, workflowBusy]);
 
   useLayoutEffect(() => {
     if (confirmSharing) cancelConfirmation.current?.focus();
@@ -240,7 +252,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     const accepted = action === "edit" ? await onEdit({ ...draft, title: draft.title.trim() })
       : action === "schedule" ? await onSchedule?.(plan)
         : action === "add-child" ? await onAddChild?.(childDraft.title.trim(), childDraft.workType)
-          : action === "complete" ? await onComplete() : action === "delete" ? await onDelete() : false;
+          : action === "complete" ? await onComplete() : action === "reopen" ? await onReopen() : action === "delete" ? await onDelete() : false;
     if (accepted) endAction();
   }
 
@@ -283,7 +295,12 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
       <div className="shared-duty-drawer-kicker">
         <strong>대분류</strong>
         <span>{section}</span>
-        <span data-completed={!!completedAt}>{completedAt ? "완료" : "진행 중"}</span>
+        {canComplete || canReopen ? <button type="button" ref={statusBadge} className="shared-duty-status-button"
+          data-completed={!!completedAt} aria-label={completedAt ? "업무 상태 · 완료" : "업무 상태 · 진행 중"}
+          title={completedAt ? "완료 되돌리기" : "업무 완료"} disabled={blocked || workflowBusy || !!action}
+          onClick={() => { returnToBadge.current = true; start(completedAt ? "reopen" : "complete"); }}>
+          {completedAt ? "완료" : "진행 중"}
+        </button> : <span data-completed={!!completedAt}>{completedAt ? "완료" : "진행 중"}</span>}
         {task.visibility === "team" && <CalendarShareMark place="drawer" />}
       </div>
       <dl className="shared-duty-summary-primary">
@@ -301,7 +318,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         {schedule.startOn && <div><dt>시작일</dt><dd><time dateTime={schedule.startOn}>{fullDate.format(new Date(schedule.startOn))}</time></dd></div>}
         {schedule.recurring && <div><dt>반복</dt><dd>{schedule.repeat ? dutyRepeatLabels[schedule.repeat] : "반복 표시만"}</dd></div>}
       </dl>
-      {!action && (canEdit || canSchedule || canComplete || onOpenArchive || onOpenMap || onEditParent || savedRelations) && <div className="shared-duty-drawer-actions shared-duty-summary-tools" role="group" aria-label="업무 도구" ref={actions}>
+      {!action && (canEdit || canSchedule || canComplete || canReopen || onOpenArchive || onOpenMap || onEditParent || savedRelations) && <div className="shared-duty-drawer-actions shared-duty-summary-tools" role="group" aria-label="업무 도구" ref={actions}>
         {canEdit && <WorkflowActionButton icon="edit" label="기본 정보 변경" data-drawer-action="edit"
           disabled={blocked || workflowBusy} onClick={() => start("edit")} />}
         {canSchedule && <WorkflowActionButton icon="calendar" label="일정 설정" data-drawer-action="schedule"
@@ -312,9 +329,11 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
           data-drawer-action="edit-parent" disabled={blocked || workflowBusy} onClick={onEditParent} />}
         {onOpenMap && <WorkflowActionButton icon="map" label="지도에서 보기" disabled={blocked || workflowBusy} onClick={onOpenMap} />}
         {onOpenArchive && <WorkflowActionButton icon="archive" label="업무 보관함" disabled={blocked || workflowBusy} onClick={onOpenArchive} />}
-        {(canComplete || canDelete) && <div className="shared-duty-drawer-end-actions">
-          {canComplete && <WorkflowActionButton icon="check" label="완료" className="shared-duty-drawer-complete"
-            data-drawer-action="complete" disabled={blocked || workflowBusy} onClick={() => start("complete")} />}
+        {(canComplete || canReopen || canDelete) && <div className="shared-duty-drawer-end-actions">
+          {(canComplete || canReopen) && <WorkflowActionButton icon={completedAt ? "undo" : "check"}
+            label={completedAt ? "완료 되돌리기" : "완료"} className="shared-duty-drawer-complete" data-drawer-completion
+            data-drawer-action={completedAt ? "reopen" : "complete"} disabled={blocked || workflowBusy}
+            onClick={() => start(completedAt ? "reopen" : "complete")} />}
           {canDelete && <WorkflowActionButton icon="remove" label="삭제" className="shared-duty-drawer-danger"
             data-drawer-action="delete" disabled={blocked || workflowBusy} onClick={() => start("delete")} />}
         </div>}
@@ -393,7 +412,10 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
             <option value="primary">주업무</option>
             <option value="secondary">부업무</option>
           </select></label>
-        </fieldset> : <p>{action === "complete" ? "이 업무를 완료하시겠습니까?" : "이 업무를 삭제하시겠습니까?"}</p>}
+        </fieldset> : action === "reopen" ? <div>
+          <p>{child && task.completedAt ? "이 하위업무와 상위 업무를 진행 중으로 되돌릴까요?" : "이 업무를 진행 중으로 되돌릴까요?"}</p>
+          {workflow && <p className="workflow-subtle">기존 증빙과 보관함 마감 기록은 유지됩니다.</p>}
+        </div> : <p>{action === "complete" ? "이 업무를 완료하시겠습니까?" : "이 업무를 삭제하시겠습니까?"}</p>}
         {stale && <p role="alert">업무가 변경되었습니다. 취소한 뒤 최신 내용으로 다시 열어 주세요.</p>}
         {confirmSharing ? <section className="shared-duty-drawer-sharing-confirm" aria-labelledby={confirmHeading}>
           <h3 id={confirmHeading}>공유 범위 변경 확인</h3>
@@ -411,7 +433,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
           <button type="submit" className={action === "delete" ? "shared-duty-drawer-danger" : "shared-duty-primary"}
             disabled={!canSubmit}>
             {action === "edit" ? "수정 저장" : action === "schedule" ? "일정 저장" : action === "add-child" ? "하위업무 저장"
-              : action === "complete" ? "완료 저장" : "O 삭제"}
+              : action === "complete" ? "완료 저장" : action === "reopen" ? "진행 중으로 되돌리기" : "O 삭제"}
           </button>
         </div>}
       </form>}

@@ -37,7 +37,7 @@ export type DutyDetailsChanges = {
 
 export type DutyDetailsHistoryValues = {
   childIndex: number | null; title?: string; section?: string | null; workType?: DutyWorkType;
-  dueOn?: string | null; sharedTeam?: string | null;
+  dueOn?: string | null; sharedTeam?: string | null; completedAt?: string | null;
 };
 
 export type DutyDetailsHistoryEntry = {
@@ -96,6 +96,7 @@ export type SharedDutyCommand =
   | { op: "create"; title: string; assigneeId: string; coAssigneeIds?: string[]; dueOn: string | null;
       visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; boardSource?: SharedDutyBoardSource; referenceFiles?: WorkflowFileReference[]; linkToStage?: DutyStageLink }
   | { op: "complete"; id: string }
+  | { op: "reopen"; id: string; childIndex: number | null; expectedRevision: number; expectedCompletedAt: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
   | ({ op: "editDetails"; id: string; childIndex: number | null; expectedRevision: number } & Partial<DutyDetailsChanges>)
   | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; childKind?: SharedDutyChildKind; expectedRevision: number }
@@ -192,6 +193,7 @@ function parseHistoryValues(input: unknown): DutyDetailsHistoryValues {
     ...(value.workType === undefined ? {} : { workType: parseWorkType(value.workType) }),
     ...(value.dueOn === undefined ? {} : { dueOn: value.dueOn === null ? null : civilDate(value.dueOn) }),
     ...(value.sharedTeam === undefined ? {} : { sharedTeam: nullableString(value.sharedTeam) }),
+    ...(value.completedAt === undefined ? {} : { completedAt: value.completedAt === null ? null : timestamp(value.completedAt) }),
   };
 }
 
@@ -300,6 +302,10 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       if (error.message === "staff_duty_already_completed") {
         throw new SharedDutyError("invalid", "완료된 업무에는 현재 내용을 수정하거나 세부업무를 추가할 수 없습니다.");
       }
+      if (error.message === "staff_duty_completion_changed")
+        throw new SharedDutyError("invalid", "완료 상태가 바뀌었습니다. 최신 업무를 다시 확인해 주세요.", "revision");
+      if (error.message === "staff_duty_reopen_quick_conflict")
+        throw new SharedDutyError("invalid", "같은 분장 업무에 진행 중인 빠른 배치가 있습니다. 해당 회차를 완료한 뒤 다시 시도해 주세요.");
       if (error.message === "staff_duty_checklist_full") {
         throw new SharedDutyError("invalid", "세부업무는 한 업무에 최대 100개까지 추가할 수 있습니다.");
       }
