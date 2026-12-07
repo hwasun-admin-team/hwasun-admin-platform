@@ -1,3 +1,4 @@
+import { calendarPortalHost } from "./shared-duty-calendar-portal";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -61,5 +62,5 @@ export function CalendarOverflowPopover({ id, title, scope, anchor, onDismiss, c
     <header><strong id={id + "-heading"}>{title}</strong>
       <button type="button" aria-label="목록 닫기" onClick={() => onDismiss(true)}>×</button></header>
     {children}
-  </div>, document.body);
+  </div>, calendarPortalHost(anchor));
 }

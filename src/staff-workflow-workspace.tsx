@@ -16,7 +16,7 @@ import { appendPurchasePhases, isPurchaseWorkflow, type PurchasePhase } from "./
 import { PurchaseProcedurePicker, PurchaseStageTeam } from "./staff-workflow-purchase-picker";
 import { WorkflowExpenditure, WorkflowFinalEvidence, type EvidenceRequestDraft } from "./staff-workflow-final-evidence";
 import { StaffWorkflowNextWork } from "./staff-workflow-next-work";
-import { WorkflowActionButton } from "./workflow-action-button";
+import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-button";
 import { WorkflowStageMarker } from "./staff-workflow-stage-marker";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
 import { workflowArchiveClassLabels, type WorkflowArchiveClass } from "./staff-workflow-map";
@@ -28,7 +28,7 @@ import {
 } from "./staff-workflow-timeline-editor";
 import {
   workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryLabels, workflowModeLabels, workflowProcedures, workflowStageSubtaskLimit,
-  workflowCurrentStep, workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
+  workflowCurrentStep, workflowDotRecurrenceLabels, workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowStepLimit, workflowVersionLabel,
   type WorkflowCaseSummary, type WorkflowDetails, type WorkflowStageSubtask,
 } from "./staff-workflow-model";
@@ -62,7 +62,7 @@ type DialogProps = Pick<Props, "tasks" | "cases" | "client" | "scope" | "active"
   relatedCases?: WorkflowCaseSummary[];
   initialStepTitle?: string;
 };
-type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { inputsLocked: boolean; initialStepKey?: string };
+type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { inputsLocked: boolean; initialStepKey?: string; relatedDuties?: ReactNode };
 type View = "open" | "closed" | "standards" | "materials";
 type CaseStep = WorkflowDetails["case"]["steps"][number];
 type StepStatus = CaseStep["status"];
@@ -71,7 +71,7 @@ type FilesApi = ReturnType<typeof createStaffWorkflowFilesApi>;
 type Command = Exclude<Parameters<WorkflowApi["command"]>[0], { op: "create" | "attach" }>;
 type FileKind = StaffWorkflowFile["kind"];
 type Mutation =
-  | { kind: "case"; command: Command; reservation?: Awaited<ReturnType<typeof reserveStaffWorkflowRequest>> }
+  | { kind: "case"; command: Command; focusMovedDot?: boolean; reservation?: Awaited<ReturnType<typeof reserveStaffWorkflowRequest>> }
   | { kind: "upload"; file: File; fileKind: FileKind; stepKey: string | null; dotKey?: string; requestId: string };
 type EditingStep = { key: string; approve: boolean; revision: number };
 type EditingTimeline = { intent: TimelineEditIntent; stepKey: string; revision: number };
@@ -285,9 +285,8 @@ function CaseFiles({ files, busy, download, unlink, unlinkLocked, location, head
   </section> : list;
 }
 
-function DotSubmissionMaterials({ dotKey, title, files, fileApi, loaded, busy, locked, reloadToken, upload, download, link, unlink }: {
-  dotKey: string;
-  title: string;
+function DotSubmissionMaterials({ dot, files, fileApi, loaded, busy, locked, reloadToken, upload, download, link, unlink }: {
+  dot: WorkflowStageSubtask;
   files: StaffWorkflowFile[];
   fileApi: FilesApi;
   loaded: boolean;
@@ -302,6 +301,10 @@ function DotSubmissionMaterials({ dotKey, title, files, fileApi, loaded, busy, l
   const [searchOpen, setSearchOpen] = useState(false);
   const [unlinkError, setUnlinkError] = useState("");
   const recall = useRef<HTMLElement>(null);
+  const recurrence = workflowDotRecurrenceLabels[dot.recurrence ?? "once"];
+  const materials = loaded ? "제출 자료 " + files.length + "건" : "제출 자료";
+  const hint = dot.evidenceHint?.trim();
+  const summary = [dot.title, recurrence, materials, hint && "준비할 자료 · " + hint].filter(Boolean).join(" · ");
   async function detach(file: StaffWorkflowFile) {
     setUnlinkError("");
     try {
@@ -311,8 +314,14 @@ function DotSubmissionMaterials({ dotKey, title, files, fileApi, loaded, busy, l
     }
   }
   return <details className="workflow-dot-materials">
-    <summary>점업무 제출 자료{loaded && " · " + files.length + "건"}</summary>
+    <summary className="workflow-dot-material-summary" aria-label={summary} title={summary}>
+      <span>{recurrence}</span>
+      <span className="workflow-dot-material-count"><WorkflowActionIcon icon="attach" />{materials}</span>
+      {hint && <span className="workflow-dot-material-hint">{hint}</span>}
+      <WorkflowActionIcon icon="expand" />
+    </summary>
     <div className="workflow-dot-submissions">
+      {hint && <p className="workflow-subtle">준비할 자료 · {hint}</p>}
       {loaded && !files.length && <p className="workflow-subtle">제출된 자료가 없습니다.</p>}
       <CaseFiles files={files} busy={busy} download={download} unlink={upload ? detach : undefined}
         unlinkLocked={locked || !loaded} />
@@ -321,7 +330,7 @@ function DotSubmissionMaterials({ dotKey, title, files, fileApi, loaded, busy, l
         {upload}
         <details className="workflow-dot-recall" onToggle={event => setSearchOpen(event.currentTarget.open)}>
           <summary ref={recall}>이전 자료 불러오기</summary>
-          {searchOpen && <WorkflowMaterialLibrary fileApi={fileApi} dotTitle={title} dotKey={dotKey}
+          {searchOpen && <WorkflowMaterialLibrary fileApi={fileApi} dotTitle={dot.title} dotKey={dot.key}
             linkedFileKeys={new Set(files.map(staffWorkflowOriginalKey))}
             disabled={locked || !loaded} reloadToken={reloadToken} onLink={link} />}
         </details>
@@ -382,7 +391,7 @@ function CalendarStageSuggestions({ current, step, sources }: {
 }
 
 function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen, onOpenMap,
-  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, initialStepKey, calendarDrawer = false, inputsLocked = false }: {
+  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, initialStepKey, calendarDrawer = false, inputsLocked = false, relatedDuties }: {
   id: string;
   tasks?: readonly SharedDuty[];
   allCases?: WorkflowCaseSummary[];
@@ -405,6 +414,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   initialStepKey?: string;
   calendarDrawer?: boolean;
   inputsLocked?: boolean;
+  relatedDuties?: ReactNode;
 }) {
   const [details, setDetails] = useState<WorkflowDetails | null>(null);
   const [files, setFiles] = useState<StaffWorkflowFile[]>([]);
@@ -444,6 +454,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       return next;
     });
   }
+  const movedDotFocus = useRef<{ step: string; dot: string; previousRevision: number } | null>(null);
   const timelineList = useRef<HTMLOListElement>(null);
   const stagePointer = useRef<{ pointerId: number; key: string; revision: number; timelineX: number; timelineY: number } | null>(null);
   useEffect(() => {
@@ -619,6 +630,9 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
           setEditing(null);
           if (mutation.command.op === "finish") { setOutcome(""); setOutcomeRevision(null); }
           if (mutation.command.op === "editTimeline" && timelineEdit) dismissTimelineEditor();
+          if (mutation.focusMovedDot && mutation.command.op === "editTimeline" && mutation.command.action === "moveDot") {
+            movedDotFocus.current = { step: mutation.command.toStepKey, dot: mutation.command.dotKey, previousRevision: mutation.command.expectedRevision };
+          }
         }
         setFeedback(message);
         refresh();
@@ -656,6 +670,16 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
 
   const locked = loading || busy || !!retry || inputsLocked;
   const snapshot = details?.case;
+  useLayoutEffect(() => {
+    const moved = movedDotFocus.current;
+    if (!moved || !snapshot || locked || snapshot.revision <= moved.previousRevision) return;
+    movedDotFocus.current = null;
+    // A committed move remounts the row in another stage. Leave an intentionally focused control alone.
+    if (document.activeElement !== document.body && !(document.activeElement instanceof HTMLDialogElement)) return;
+    const row = timelineList.current?.querySelector<HTMLElement>(
+      `[data-workflow-step="${CSS.escape(moved.step)}"] [data-workflow-subtask="${CSS.escape(moved.dot)}"]`);
+    row?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus({ preventScroll: true });
+  }, [snapshot, locked]);
   const outcomeStale = outcomeRevision !== null && outcomeRevision !== snapshot?.revision;
   const open = snapshot?.status === "open";
   const coassignee = open && snapshot.assignmentRole === "coassignee";
@@ -872,14 +896,16 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     setDropTarget(null);
   }
 
-  function moveDot(from: string, dot: string, target: string, position: number, revision: number) {
+  function moveDot(from: string, dot: string, target: string, position: number, revision: number, restoreFocus = false) {
     if (!snapshot || timelineActionsLocked || snapshot.revision !== revision) return;
     const source = snapshot.steps.find(step => step.key === from);
     const destination = snapshot.steps.find(step => step.key === target);
     if (!source || !destination || !canEditStep(source) || !canEditStep(destination) ||
       (from === target && source.subtasks?.[position - 1]?.key === dot)) return;
     expandStage(target);
-    command({ op: "editTimeline", action: "moveDot", id, expectedRevision: revision, stepKey: from, dotKey: dot, toStepKey: target, position });
+    void send({ kind: "case", focusMovedDot: restoreFocus, command: {
+      op: "editTimeline", action: "moveDot", id, expectedRevision: revision, stepKey: from, dotKey: dot, toStepKey: target, position,
+    } });
   }
 
   function endDotDrag() {
@@ -947,9 +973,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       {!calendarDrawer && caseMaterials}
       {!evidence && <CaseComparison entry={snapshot} previous={previous} locked={locked || keepsDraft} onOpen={onOpen} />}
       <div className={"workflow-detail-grid" + (evidence ? " workflow-evidence-grid" : "")}>
-        <section className="workflow-panel" aria-label={timelineTitle}>
-          {dotReferences.error && <button type="button" disabled={locked}
-            onClick={dotReferences.retry}>다른 업무 연결 다시 조회</button>}
+        <section className="workflow-panel workflow-timeline-panel" aria-label={timelineTitle}>
           <div className="workflow-panel-heading"><h3>{timelineTitle}</h3>
             <div className="workflow-controls">
               <span>완료 {snapshot.steps.filter(step => step.status === "done").length}/{snapshot.steps.length}단계</span>
@@ -958,8 +982,6 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 onClick={event => openTimelineEditor({ kind: "addStep" }, event.currentTarget)}>단계 추가</button>}
             </div>
           </div>
-          {canEditTimeline && <PurchaseProcedurePicker mode="append" steps={snapshot.steps} locked={timelineActionsLocked}
-            capacity={workflowStepLimit - snapshot.steps.length} onApply={phases => void appendPurchase(phases)} />}
           {timelineEditor()}
           {evidence && <>
             {!calendarDrawer && snapshot.steps.length > 0 && <label>자료를 연결할 단계
@@ -1083,11 +1105,11 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                     setDraggedDot({ from: step.key, dot, revision: snapshot.revision });
                   },
                   end: endDotDrag,
-                  move: (dot, target, position) => moveDot(step.key, dot, target, position, snapshot.revision),
+                  move: (dot, target, position, restoreFocus) => moveDot(step.key, dot, target, position, snapshot.revision, restoreFocus),
                 } : undefined}
                 renderMaterials={dot => {
                   const attached = files.filter(file => file.kind === "material" && file.stepKey === step.key && file.dotKey === dot.key);
-                  return <DotSubmissionMaterials dotKey={dot.key} title={dot.title} files={attached} fileApi={fileApi}
+                  return <DotSubmissionMaterials dot={dot} files={attached} fileApi={fileApi}
                     loaded={!filesLoading && !filesError} busy={busy} locked={locked || keepsDraft} reloadToken={reloadToken + reload}
                     download={download} link={file => updateDotMaterial("link", step.key, dot.key, file)}
                     unlink={file => updateDotMaterial("unlink", step.key, dot.key, file)}
@@ -1159,6 +1181,12 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
             </section>
           </li>;
           })}</ol>
+          {canEditTimeline && <PurchaseProcedurePicker mode="append" steps={snapshot.steps} locked={timelineActionsLocked}
+            capacity={workflowStepLimit - snapshot.steps.length} onApply={phases => void appendPurchase(phases)} />}
+          {dotReferences.error && <div className="workflow-link-retry">
+            <span role="status">다른 업무와의 연결을 불러오지 못했습니다.</span>
+            <button type="button" disabled={locked} onClick={dotReferences.retry} aria-label="다른 업무 연결 다시 조회">다시 조회</button>
+          </div>}
         </section>
         {!evidence && <div className="workflow-detail-reference">
           <section className="workflow-panel" aria-label="업무 자료">
@@ -1230,7 +1258,6 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
           </section>
         </div>}
       </div>
-      {calendarDrawer && caseMaterials}
       <StaffPurchaseExecutionPanel key={id} api={api.purchase} flowApi={api} fileApi={fileApi} active={active}
         actorId={scope.userId} caseId={id} initialOpen={isPurchaseWorkflow(snapshot.steps)} locked={locked || keepsDraft}
         reloadToken={reloadToken + reload} onChanged={onChanged} />
@@ -1241,17 +1268,19 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         locked={locked || keepsDraft} reloadToken={reloadToken + reload} onChanged={onChanged} />}
       {!evidence && <CaseHistory details={details} />}
     </>}
+    {relatedDuties}
+    {calendarDrawer && caseMaterials}
   </section>;
 }
 
 export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, initialStepTitle, initialStepKey, client, scope, active, canManage, onOpenMap,
-  onChanged, onPendingChange, onCompleteWork, reloadToken = 0, inputsLocked }: CalendarPanelProps) {
+  onChanged, onPendingChange, onCompleteWork, reloadToken = 0, inputsLocked, relatedDuties }: CalendarPanelProps) {
   const { projectId, userId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   return <div className="staff-workflow-workspace">
     <WorkflowCaseDetail key={id} id={id} tasks={tasks} allCases={cases} cases={relatedCases ?? cases} api={api} fileApi={fileApi} scope={scope} active={active}
-      dialogMode="evidence" calendarDrawer initialStepTitle={initialStepTitle} initialStepKey={initialStepKey} inputsLocked={inputsLocked} onOpenMap={onOpenMap}
+      dialogMode="evidence" calendarDrawer relatedDuties={relatedDuties} initialStepTitle={initialStepTitle} initialStepKey={initialStepKey} inputsLocked={inputsLocked} onOpenMap={onOpenMap}
       canManage={canManage} onChanged={onChanged} onClose={dismissCalendarPanel} closeLabel="닫기" onOpen={dismissCalendarPanel}
       onPendingChange={onPendingChange} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
   </div>;

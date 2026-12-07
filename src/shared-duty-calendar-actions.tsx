@@ -1,3 +1,4 @@
+import { calendarPortalHost } from "./shared-duty-calendar-portal";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -106,7 +107,7 @@ export function CalendarTaskContext({ id, task, entryTitle, category, middle, an
         return <li key={item.id}><span>{item.title}</span><time dateTime={item.completedOn}>{days}일 전</time></li>;
       })}</ul> : <p>지난 업무 기록이 없습니다.</p>}
     </section>}
-  </div>, document.body);
+  </div>, calendarPortalHost(anchor));
 }
 
 export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, onDismiss, onChangeOrAdd, onOpenArchive }: {
@@ -183,7 +184,7 @@ export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, o
       aria-haspopup="dialog" onClick={() => onChoose("settings")}>색·표시</button>}
     {onOpenArchive && <button type="button" className="shared-calendar-action-archive" disabled={busy} aria-haspopup="dialog"
       onClick={onOpenArchive}>업무 보관함</button>}
-  </div>, document.body);
+  </div>, calendarPortalHost(anchor));
 }
 
 type ActionHandlers = {

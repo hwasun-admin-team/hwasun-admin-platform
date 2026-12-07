@@ -1,9 +1,12 @@
+import type { CalendarWindowFilters } from "./shared-duty-calendar-filter-transfer";
+import { CalendarWindowLink, readCalendarView, type WindowCalendarRange } from "./shared-duty-calendar-window";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { defaultSharedDutyCalendar, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyStructure } from "./shared-staff-duty-api";
 import {
   CalendarTaskContext, CalendarTaskDialog, CalendarTaskMenu,
   type CalendarHistoryItem, type CalendarTaskAction,
 } from "./shared-duty-calendar-actions";
+import { WorkflowActionIcon } from "./workflow-action-button";
 import { workflowSectionKey } from "./staff-workflow-model";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { recordedDutyTitles } from "./shared-duty-board-defaults";
@@ -26,6 +29,7 @@ export type { CalendarQuickTask } from "./shared-duty-calendar-suggestions";
 type Mode = "month" | "week";
 type WorkflowIntent = "archive" | "evidence";
 type Props = {
+  focusToggle?: ReactNode;
   tasks: readonly SharedDuty[];
   today: string;
   actorId: string;
@@ -40,6 +44,9 @@ type Props = {
   handoffInbox?: ReactNode;
   pinStorageKey?: string;
   selectionStorageKey?: string;
+  windowRange?: WindowCalendarRange;
+  windowFilters?: CalendarWindowFilters;
+  personalFilterActive?: boolean;
   requestedDay?: { date: string };
   memoScope?: CalendarMemoScope;
   categoryHistory?: ReadonlyMap<string, readonly CalendarHistoryItem[]>;
@@ -237,22 +244,24 @@ function DutyAgendaRow({ entry, category, middle, triggerProps, menuProps, canEd
       </div>
       {(editable || menuProps) && <div className="shared-agenda-actions">
         {editable && <button type="button" className="shared-agenda-edit" data-agenda-edit="entry" aria-describedby={nameId}
-          disabled={busy} onClick={event => onEdit?.(task.id, childIndex, event.currentTarget)}>업무 정보 수정</button>}
-        {menuProps && <button type="button" className="shared-calendar-agenda-menu" {...menuProps}>⋯</button>}
+          title="업무 정보 수정" aria-label="업무 정보 수정" disabled={busy}
+          onClick={event => onEdit?.(task.id, childIndex, event.currentTarget)}><WorkflowActionIcon icon="edit" /></button>}
+        {menuProps && <button type="button" className="shared-calendar-agenda-menu" title="업무 메뉴" {...menuProps}><WorkflowActionIcon icon="more" /></button>}
       </div>}
     </div>
   </li>;
 }
 
-export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
-  categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, requestedDay, memoScope, canEditTask, canDeleteTask,
+export function SharedDutyCalendar({ focusToggle, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
+  categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, timeline, onOpenWorkflow, onRegisterDate, quickCategories, recurringQuickCategories, canEditQuick, onEditQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
   onOpenTask, onPlaceExisting, canEditDetails, onEditDetails }: Props) {
-  const [mode, setMode] = useState<Mode>("month");
+  const [initialView] = useState(() => readCalendarView(window.location.href));
+  const [mode, setMode] = useState<Mode>(initialView.mode ?? "month");
   const [search, setSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
-  const [selection, setSelection] = useState(() => ({ key: selectionStorageKey, date: restoreDate(selectionStorageKey) }));
+  const [selection, setSelection] = useState(() => ({ key: selectionStorageKey, date: initialView.date ?? restoreDate(selectionStorageKey) }));
   const [menu, setMenu] = useState<TaskTrigger | null>(null);
   const [hint, setHint] = useState<TaskTrigger | null>(null);
   const [dialog, setDialog] = useState<TaskDialog | null>(null);
@@ -275,6 +284,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const hintId = useId();
   const board = useRef<HTMLDivElement>(null);
   const days = useRef<HTMLDivElement>(null);
+  const [compactBoard, setCompactBoard] = useState(false);
   useLayoutEffect(() => {
     const element = board.current;
     if (!element) return;
@@ -283,6 +293,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     const resize = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
       if (!width) return;
+      setCompactBoard(width <= 450);
       const ranges = [
         width <= 840 && "short-labels",
         width > 450 && width <= 740 && "medium",
@@ -329,28 +340,41 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
   const weeks = useMemo(() => {
     const results = [];
     for (let from = start; from <= end; from = dutyDateAdd(from, 7)) {
-      const layout = layoutCalendarWeek(scheduled, from, 4, viewMonth);
+      const laneLimit = compactBoard ? 3 : 4;
+      const layout = layoutCalendarWeek(scheduled, from, laneLimit, viewMonth);
       const dates = Array.from({ length: 7 }, (_, column) => {
         const value = dutyDateAdd(from, column);
         const ribbons = layout.ribbonsByColumn[column];
-        const dots = layout.dotRowsByColumn[column]?.dots ?? layout.headerDotsByColumn[column];
+        const plannedRow = layout.dotRowsByColumn[column];
+        const dots = plannedRow?.dots ?? layout.headerDotsByColumn[column];
+        const hidden = layout.hiddenByColumn[column];
+        const inHeader = !compactBoard && !plannedRow;
+        // A narrow date cell can fit one named DOT or one button to its full list.
+        const visibleDots = compactBoard
+          ? (!hidden && dots.length === 1 ? dots : [])
+          : dots.slice(0, inHeader ? headerDotLimit : rowDotLimit);
+        const extraDots = dots.length - visibleDots.length;
+        const headerOverflow = inHeader && hidden > 0;
+        const rowDots = inHeader ? [] : visibleDots;
+        const row = rowDots.length || !headerOverflow && (hidden || extraDots)
+          ? { lane: plannedRow?.lane ?? laneLimit, dots: rowDots, hidden, extraDots } : null;
         const count = scheduled.filter(({ interval }) => value >= interval.from && value <= interval.through).length;
         return {
-          value, count, ribbons, dots, shared: ribbons.some(item => item.interval.shared), hidden: layout.hiddenByColumn[column],
-          headerDots: layout.headerDotsByColumn[column], dotRow: layout.dotRowsByColumn[column],
+          value, count, ribbons, dots, shared: ribbons.some(item => item.interval.shared),
+          visibleDots, headerDots: inHeader ? visibleDots : [],
+          headerOverflow: headerOverflow ? { hidden, extraDots } : null, row,
         };
       });
       results.push({ from, dates, segments: layout.segments });
     }
     return results;
-  }, [scheduled, start, end, viewMonth]);
+  }, [scheduled, start, end, viewMonth, compactBoard]);
   const overflowWeek = overflow && overflow.source === tasks && !busy
     ? weeks.find(week => week.dates.some(day => day.value === overflow.value)) : undefined;
   const overflowDay = overflowWeek?.dates.find(day => day.value === overflow?.value);
   const overflowRows = useMemo(() => {
     if (!overflow || !overflowWeek || !overflowDay) return [];
-    const visibleDots = overflowDay.dotRow?.dots.slice(0, rowDotLimit) ?? overflowDay.headerDots.slice(0, headerDotLimit);
-    const visible = new Set(visibleDots.map(item => entryKey(item.entry)));
+    const visible = new Set(overflowDay.visibleDots.map(item => entryKey(item.entry)));
     const items = overflow.scope === "dots" ? overflowDay.dots : [...overflowDay.ribbons, ...overflowDay.dots];
     if (overflow.scope === "all") {
       for (const segment of overflowWeek.segments) {
@@ -360,7 +384,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     return items.map(item => ({ ...item, collapsed: !visible.has(entryKey(item.entry)) }))
       .sort((left, right) => Number(right.collapsed) - Number(left.collapsed));
   }, [overflow, overflowDay, overflowWeek]);
-  useLayoutEffect(() => { setOverflow(null); }, [scheduled, busy, mode, start, date]);
+  useLayoutEffect(() => { setOverflow(null); }, [scheduled, busy, mode, start, date, compactBoard]);
 
   const activeTasks = useMemo(() => scheduled.filter(({ interval }) => date >= interval.from && date <= interval.through)
     .sort((left, right) => Number(left.done) - Number(right.done)
@@ -753,19 +777,23 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
     data-has-rail={showRail || undefined} data-has-right-rail={showRight || undefined} data-dragging={dragging || undefined}>
     <div className="shared-duty-calendar-main">
     <div ref={board} className="shared-duty-calendar-board">
+    <div className="shared-calendar-period-panel">
     <header className="shared-duty-calendar-toolbar">
+      <h3 aria-live="polite">{period}</h3>
       <div className="shared-duty-calendar-navigation" role="group" aria-label="캘린더 기간 이동">
-        <button type="button" aria-label={mode === "month" ? "이전 달" : "이전 주"} onClick={() => changePeriod(-1)}>‹</button>
-        <h3 aria-live="polite">{period}</h3>
-        <button type="button" aria-label={mode === "month" ? "다음 달" : "다음 주"} onClick={() => changePeriod(1)}>›</button>
+        <button type="button" aria-label={mode === "month" ? "이전 달" : "이전 주"} onClick={() => changePeriod(-1)}><span className="shared-calendar-prev"><WorkflowActionIcon icon="expand" /></span></button>
+        <button type="button" aria-label={mode === "month" ? "다음 달" : "다음 주"} onClick={() => changePeriod(1)}><WorkflowActionIcon icon="expand" /></button>
         <button type="button" onClick={() => selectDate(null)}>오늘</button>
       </div>
       <div className="shared-duty-calendar-modes" role="group" aria-label="캘린더 보기 단위">
         <button type="button" aria-pressed={mode === "month"} onClick={() => changeMode("month")}>월간</button>
         <button type="button" aria-pressed={mode === "week"} onClick={() => changeMode("week")}>주간</button>
       </div>
+      {focusToggle}
+      {windowRange && windowFilters && <CalendarWindowLink filters={windowFilters} date={date} mode={mode} range={windowRange} personal={personalFilterActive} />}
     </header>
-    <div className="shared-duty-calendar-grid" data-mode={mode}>
+    <div className="shared-duty-calendar-grid" data-mode={mode}
+      style={{ "--calendar-week-count": weeks.length } as CSSProperties}>
       <div className="shared-duty-calendar-weekdays" aria-hidden="true">
         {weekdays.map(day => <span key={day}>{day}</span>)}
       </div>
@@ -789,7 +817,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
         }}>
         {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from}>
           <div className="shared-duty-calendar-week-cells">
-            {week.dates.map(({ value, count, hidden, headerDots, shared }) => <div key={value} className="shared-duty-calendar-cell"
+            {week.dates.map(({ value, count, headerOverflow, headerDots, shared }) => <div key={value} className="shared-duty-calendar-cell"
               data-calendar-cell={value} data-has-tasks={count > 0 || undefined} data-drop-target={value === dropDate || undefined}
               onClick={event => {
                 if (event.target === event.currentTarget) selectDate(value);
@@ -845,12 +873,12 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
                     <button type="button" data-shape="dot" onClick={() => register(value, "dot")}>점 일정 등록</button>
                   </div>}
                 </div>}
-                {headerDots.slice(0, headerDotLimit).map(item => dotButton(item, value, "header"))}
-                {hidden > 0 && overflowButton(value, hidden, Math.max(0, headerDots.length - headerDotLimit))}
+                {headerDots.map(item => dotButton(item, value, "header"))}
+                {headerOverflow && overflowButton(value, headerOverflow.hidden, headerOverflow.extraDots)}
               </div>
             </div>)}
           </div>
-          {(week.segments.length > 0 || week.dates.some(day => day.dotRow)) && <div className="shared-duty-calendar-tracks">
+          {(week.segments.length > 0 || week.dates.some(day => day.row)) && <div className="shared-duty-calendar-tracks">
             {week.segments.map(segment => {
               const { entry, interval, from, through, firstColumn, lastColumn, lane, deadline, continuesLeft, continuesRight } = segment;
               const within = date >= from && date <= through;
@@ -867,7 +895,7 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
               ].filter(Boolean).join(" · ");
               return <div key={entryKey(entry) + ":" + from} className="shared-duty-calendar-segment" style={style}
                 data-shape={interval.shape} data-importance={interval.importance} data-color={interval.color ?? undefined}
-                data-segment-from={from} data-segment-through={through} data-work-type={entry.workType ?? undefined}
+                data-segment-from={from} data-segment-through={through} data-single-day={from === through || undefined} data-work-type={entry.workType ?? undefined}
                 data-completed={entry.done ? "true" : undefined} data-deadline={deadline ? "true" : undefined}
                 data-continues-left={continuesLeft ? "true" : undefined} data-continues-right={continuesRight ? "true" : undefined}>
                 <button type="button" className="shared-duty-calendar-preview" {...taskTrigger(entry, triggerDate, week.from + ":" + from, { ribbon: true })}
@@ -879,26 +907,25 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
                 </button>
               </div>;
             })}
-            {week.dates.map(({ value, dotRow }, column) => dotRow && <div key={value}
+            {week.dates.map(({ value, dots, row }, column) => row && <div key={value}
               className="shared-duty-calendar-dot-row" data-calendar-dot-row={value}
-              role="group" aria-label={fullDate.format(new Date(value)) + " 점 일정"}
-              style={{ gridColumn: column + 1, gridRow: dotRow.lane + 1 }}>
-              {dotRow.dots.slice(0, rowDotLimit).map(item => <div key={entryKey(item.entry)}
-                className="shared-duty-calendar-dot-item" data-titled={dotRow.dots.length <= 2 || undefined}
+              role="group" aria-label={fullDate.format(new Date(value)) + (row.hidden ? " 추가 일정" : " 점 일정")}
+              style={{ gridColumn: column + 1, gridRow: row.lane + 1 }}>
+              {row.dots.map(item => <div key={entryKey(item.entry)}
+                className="shared-duty-calendar-dot-item" data-titled={dots.length <= 2 || undefined}
                 data-completed={item.done || undefined}>
-                {dotButton(item, value, "row")}
-                {dotRow.dots.length <= 2 && <button type="button" className="shared-duty-calendar-preview"
-                  {...taskTrigger(item.entry, value, "dot-title")} tabIndex={value === date ? 0 : -1}>
+                {!compactBoard && dotButton(item, value, "row")}
+                {dots.length <= 2 && <button type="button" className="shared-duty-calendar-preview"
+                  {...taskTrigger(item.entry, value, "dot-title")} tabIndex={value === date ? 0 : -1}
+                  title={item.entry.title}>
+                  {compactBoard && <span className="shared-duty-calendar-dot" aria-hidden="true"
+                    style={item.interval.color ? { "--calendar-entry-color": item.interval.color } as CSSProperties : undefined} />}
                   <span className="shared-duty-calendar-preview-title">{item.entry.title}</span>
                 </button>}
               </div>)}
-              {overflowButton(value, 0, Math.max(0, dotRow.dots.length - rowDotLimit))}
+              {overflowButton(value, row.hidden, row.extraDots)}
             </div>)}
-            {week.dates.map(({ value, hidden, headerDots }, column) => !hidden && headerDots.length > headerDotLimit &&
-              <div key={value} className="shared-duty-calendar-dot-row" data-only-overflow=""
-                style={{ gridColumn: column + 1, gridRow: 5 }}>
-                {overflowButton(value, 0, headerDots.length - headerDotLimit)}
-              </div>)}
+
           </div>}
         </div>)}
       </div>
@@ -908,11 +935,15 @@ export function SharedDutyCalendar({ tasks, today, actorId, busy, saving = false
       <li><span className="shared-duty-calendar-continue" aria-hidden="true" />다음 구간으로 이어짐</li>
       <li><span className="shared-duty-calendar-deadline-edge" aria-hidden="true" />마감일</li>
     </ul>
+    </div>
     <section id={agendaId} className="shared-duty-calendar-agenda" aria-labelledby={agendaHeadingId}>
-      <header><h4 id={agendaHeadingId} tabIndex={-1}>{fullDate.format(new Date(date))} 업무</h4>
-        <div className="shared-duty-calendar-agenda-tools">
+      <header>
+        <div className="shared-duty-calendar-agenda-date">
+          <h4 id={agendaHeadingId} tabIndex={-1}><time dateTime={date}>{fullDate.format(new Date(date))}</time> 업무</h4>
           <span>{progressLabel}</span>
-          {onRegisterDate && <button type="button" disabled={busy} onClick={event => onRegisterDate(date, undefined, undefined, event.currentTarget)}>이 날짜에 업무 등록</button>}
+        </div>
+        <div className="shared-duty-calendar-agenda-tools">
+          {onRegisterDate && <button type="button" disabled={busy} onClick={event => onRegisterDate(date, undefined, undefined, event.currentTarget)}><WorkflowActionIcon icon="add" />이 날짜에 업무 등록</button>}
         </div>
       </header>
       {activeTasks.length ? <ul className="shared-duty-calendar-task-list">

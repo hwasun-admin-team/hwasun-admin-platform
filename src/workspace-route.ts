@@ -54,6 +54,8 @@ export function pageUrl(href: string, page: string): string {
   url.searchParams.delete("inventory");
   url.searchParams.delete("returnPage");
   if (view !== "common-staff-duties") {
+    for (const key of ["dutyWindow", "calendarDate", "calendarMode", "calendarRange", "calendarPersonal", "calendarPrefs"])
+      url.searchParams.delete(key);
     url.searchParams.delete("dutyPanel");
     url.searchParams.delete("dutyCase");
     url.searchParams.delete("dutyMapFocus");

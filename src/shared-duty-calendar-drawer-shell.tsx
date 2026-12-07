@@ -3,9 +3,9 @@ import { createPortal } from "react-dom";
 import { WorkflowActionButton } from "./workflow-action-button";
 import "./shared-duty-calendar-drawer.css";
 
-type ShellProps = { title: string; onClose: () => void; onEscape?: () => void; blocked?: boolean; centered?: boolean; children: ReactNode };
+type ShellProps = { title: string; onClose: () => void; onEscape?: () => void; blocked?: boolean; centered?: boolean; taskDetail?: boolean; children: ReactNode };
 
-export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, centered = false, children }: ShellProps) {
+export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, centered = false, taskDetail = false, children }: ShellProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -17,7 +17,8 @@ export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false,
     return () => { if (node.open) node.close(); };
   }, []);
 
-  return createPortal(<dialog ref={dialog} className={"shared-duty-calendar-drawer" + (centered ? " shared-duty-centered-dialog" : "")} aria-labelledby={titleId}
+  return createPortal(<dialog ref={dialog} className={"shared-duty-calendar-drawer" + (centered ? " shared-duty-centered-dialog" : "")
+      + (taskDetail ? " shared-duty-task-drawer" : "")} aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault(); event.stopPropagation();
       if (onEscape) onEscape();

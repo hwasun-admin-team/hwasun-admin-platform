@@ -2,8 +2,14 @@ import type { ComponentPropsWithRef } from "react";
 import "./workflow-action-button.css";
 
 const paths = {
+  newWindow: "M13 3h8v8m-1-7-10 10M10 5H4v15h15v-6",
+  returnWindow: "M4 4h16v16H4ZM4 8h16M9 12l-2 2 2 2m-2-2h7",
+  refresh: "M20 7v5h-5M19.4 10a7.5 7.5 0 1 0-1.6 7",
+  checklist: "m3 6 1.5 1.5L7 4.5M10 6h10M3 12l1.5 1.5L7 10.5M10 12h10M3 18l1.5 1.5L7 16.5M10 18h10",
+  settings: "M4 6h9m4 0h3M4 12h3m4 0h9M4 18h9m4 0h3M13 3v6m-6 0v6m6 0v6",
   check: "m4 12 5 5L20 6",
   edit: "m14.5 5.5 4 4 M4 20l4.5-1 12-12a2 2 0 0 0-4-4l-12 12L4 20Z",
+  more: "M4 12h1M11.5 12h1M19 12h1",
   move: "M8 12V6a1.4 1.4 0 0 1 2.8 0v5-7a1.4 1.4 0 0 1 2.8 0v7-5a1.4 1.4 0 0 1 2.8 0v6-3a1.4 1.4 0 0 1 2.8 0v5c0 4.8-2.3 7.5-6.5 7.5-2.4 0-4-1.1-5.4-3L3.9 13a1.5 1.5 0 0 1 2.2-2Z",
   remove: "m6 6 12 12M18 6 6 18",
   close: "m6 6 12 12M18 6 6 18",
@@ -14,6 +20,8 @@ const paths = {
   add: "M12 4v16M4 12h16",
   expand: "m8 5 7 7-7 7",
   collapse: "m5 8 7 7 7-7",
+  maximize: "M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6",
+  minimize: "M3 9h6V3m6 0v6h6M3 15h6v6m12-6h-6v6",
   calendar: "M4 5h16v15H4ZM8 3v4m8-4v4M4 10h16",
   map: "m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2Zm6-2v15m6-12v15",
   parent: "M18 18h-5a5 5 0 0 1-5-5V4m-5 5 5-5 5 5",

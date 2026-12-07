@@ -23,7 +23,7 @@ test("moving a completed DOT carrying evidence between stages preserves the orig
     const dot = source.locator(row);
     await dot.getByRole("button",{name:"점 업무 완료 · " + names.dot,exact:true}).click();
     await expect(dot.getByRole("button",{name:"점 업무 완료 취소 · " + names.dot,exact:true})).toBeEnabled();
-    const handle = dot.getByRole("button",{name:"점 업무 이동 · " + names.dot,exact:true});
+    const handle = dot.locator(".workflow-timeline-branch-label");
     const destination = target.getByRole("heading",{name:to.title,exact:true});
     await handle.dragTo(destination);
     const moved = target.locator(row);
@@ -32,12 +32,14 @@ test("moving a completed DOT carrying evidence between stages preserves the orig
     await open();
     await moved.locator(".workflow-dot-materials > summary").click();
     await expect(moved.getByRole("button",{name:names.file + " 다운로드",exact:true})).toBeVisible();
-    const menu = moved.getByRole("button",{name:"점 업무 이동 · " + names.dot,exact:true});
-    await menu.focus();
-    await page.keyboard.press("Enter");
+    const more = moved.getByRole("button",{name:"점 업무 더보기 · " + names.dot,exact:true});
+    await more.press("Enter");
+    const menu = page.getByRole("menu",{name:"점 업무 도구 · " + names.dot,exact:true});
+    await menu.getByRole("menuitem",{name:"점 업무 이동 · " + names.dot,exact:true}).press("Enter");
     await moved.getByRole("combobox",{name:"이동할 단계",exact:true}).selectOption(from.key);
     await moved.getByRole("button",{name:"이동 적용",exact:true}).click();
     await expect(dot.getByRole("button",{name:"점 업무 완료 취소 · " + names.dot,exact:true})).toBeEnabled();
+    await expect(dot.getByRole("button",{name:"점 업무 더보기 · " + names.dot,exact:true})).toBeFocused();
     await dot.locator(".workflow-dot-materials > summary").click();
     const download = page.waitForEvent("download");
     await dot.getByRole("button",{name:names.file + " 다운로드",exact:true}).click();

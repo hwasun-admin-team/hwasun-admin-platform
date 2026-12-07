@@ -460,6 +460,16 @@ for (const mobile of [false, true]) test(`approved staff open common duties with
   const date = calendar(workspace).locator(`[data-shared-calendar-date="${next}"]`);
   await date.click();
   await expect(date).toHaveAttribute("aria-pressed", "true");
+  if (mobile) {
+    await calendar(workspace).getByRole("button", { name: "캘린더 전체보기", exact: true }).click();
+    const surface = page.locator("[data-calendar-focus]");
+    await expect(surface).toBeVisible();
+    const bounds = await surface.boundingBox();
+    expect(bounds).toEqual({ x: 0, y: 0, width: 390, height: 844 });
+    expect(await surface.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await calendar(workspace).getByRole("button", { name: "캘린더 전체보기 종료", exact: true }).click();
+    await expect(date).toHaveAttribute("aria-pressed", "true");
+  }
   await openBoard.press("Enter");
   const publishedBoard = boardPanel(page);
   await expect(openBoard).toHaveAttribute("aria-selected", "true");
@@ -494,6 +504,115 @@ test("outsiders cannot use the direct common duties address", async ({ page }) =
   await page.goto(`/?view=${staffDutyView}`);
   await expect(page.getByText("현재 기관에서 승인된 내부직원 계정만 이용할 수 있습니다.")).toBeVisible();
   await expect(page.locator("#staff-duty-workspace")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "캘린더 전체보기", exact: true })).toHaveCount(0);
+});
+
+test("calendar full view keeps day, week and keyboard focus through detail cancel and save", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const today = seoulToday(), target = dutyDateAdd(today, 1);
+  const title = "합성 교구 점검", renamed = "합성 교구 수량 확인";
+  const fixture = sharedDutiesFixture([{
+    id: taskId, title, assigneeId: ids.staff, assigneeName: staffName, assignedByName: managerName,
+    assignedAt: now, dueOn: target, visibility: "private", completedAt: null, completedByName: null,
+    structure: null, revision: 1,
+  }]);
+  const service = rolePageRouteService("education");
+  await service.attach(page);
+  await fixture.attach(page, false);
+  await loginAccessActor(page, "staff");
+  await goTo(page, staffDutyPage);
+  const workCalendar = calendar(page.locator(".common-duty-shared"));
+  const enter = workCalendar.getByRole("button", { name: "캘린더 전체보기", exact: true });
+  const leave = workCalendar.getByRole("button", { name: "캘린더 전체보기 종료", exact: true });
+  const quickRail = workCalendar.getByRole("complementary", { name: "자주 쓰는 업무", exact: true });
+  const sideRail = workCalendar.locator(".shared-duty-calendar-right");
+  const sidebar = page.getByRole("navigation", { name: "실무 업무 메뉴", exact: true });
+  const selectedDay = workCalendar.locator(`[data-shared-calendar-date="${target}"]`);
+  const week = workCalendar.getByRole("button", { name: "주간", exact: true });
+  const detailButton = (name: string) => workCalendar.locator(".shared-duty-calendar-agenda")
+    .getByRole("button", { name: "업무 상세 보기 · " + name, exact: true });
+  await expect(quickRail).toBeVisible();
+  await expect(sideRail).toBeVisible();
+  await expect(sidebar).toBeVisible();
+  await workCalendar.locator(`[data-shared-calendar-date="${today}"]`).press("ArrowRight");
+  await week.click();
+  await enter.press("Enter");
+  await expect(leave).toBeFocused();
+  await expect(quickRail).toBeHidden();
+  await expect(sideRail).toBeHidden();
+  expect(await page.locator("#admin-sidebar").evaluate(node => !!node.closest("[inert]"))).toBe(true);
+  await expect(page.getByRole("tab", { name: "업무분장표", exact: true })).toHaveCount(0);
+  const surface = page.locator("[data-calendar-focus]");
+  await expect(surface).toBeVisible();
+  expect(await surface.evaluate(node => {
+    const { x, y, right, bottom } = node.getBoundingClientRect();
+    return Math.max(Math.abs(x), Math.abs(y), Math.abs(innerWidth - right), Math.abs(innerHeight - bottom));
+  })).toBeLessThanOrEqual(1);
+  await expect(week).toHaveAttribute("aria-pressed", "true");
+  await expect(selectedDay).toHaveAttribute("aria-pressed", "true");
+
+  await selectedDay.press("Enter");
+  await expect(selectedDay).toHaveAttribute("aria-expanded", "true");
+  await selectedDay.press("Escape");
+  await expect(selectedDay).toHaveAttribute("aria-expanded", "false");
+  await expect(leave).toBeVisible();
+  const agendaMenu = workCalendar.getByRole("button", { name: "업무 메뉴 · " + title, exact: true });
+  await agendaMenu.press("Enter");
+  const menu = surface.getByRole("group", { name: "업무 작업 선택", exact: true });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(agendaMenu).toBeFocused();
+
+  await detailButton(title).press("Enter");
+  const drawer = page.getByRole("dialog", { name: title, exact: true });
+  const edit = drawer.getByRole("button", { name: "기본 정보 변경", exact: true });
+  const field = drawer.getByRole("textbox", { name: "업무명", exact: true });
+  await edit.press("Enter");
+  await field.fill("취소할 변경");
+  await field.press("Escape");
+  await expect(edit).toBeFocused();
+  expect(fixture.commands).toHaveLength(0);
+  await edit.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(detailButton(title)).toBeFocused();
+  await expect(leave).toBeVisible();
+
+  await detailButton(title).click();
+  await edit.click();
+  await field.fill(renamed);
+  await drawer.getByRole("button", { name: "수정 저장", exact: true }).click();
+  const updated = page.getByRole("dialog", { name: renamed, exact: true });
+  await updated.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(detailButton(renamed)).toBeVisible();
+  expect(fixture.commands).toMatchObject([{ op: "editDetails", id: taskId, title: renamed }]);
+  await page.keyboard.press("Escape");
+  await expect(enter).toBeFocused();
+  await expect(quickRail).toBeVisible();
+  await expect(sideRail).toBeVisible();
+  await expect(sidebar).toBeVisible();
+  await expect(page.getByRole("tab", { name: "업무분장표", exact: true })).toBeVisible();
+  await expect(week).toHaveAttribute("aria-pressed", "true");
+  await expect(selectedDay).toHaveAttribute("aria-pressed", "true");
+
+  await enter.click();
+  await leave.click();
+  await expect(enter).toBeFocused();
+  await enter.click();
+  await detailButton(renamed).click();
+  await updated.getByRole("button", { name: "지도에서 보기", exact: true }).click();
+  await expect(page).toHaveURL(/dutyPanel=map/);
+  await expect(surface).toHaveCount(0);
+  const workspace = page.getByRole("region", { name: "공통업무 통합 업무분장" });
+  await expect(workspace.getByRole("button", { name: "공유 업무 지도", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await calendarTab(workspace).click();
+  await expect(quickRail).toBeVisible();
+  await enter.click();
+  service.failRead(ids.staff, "42501");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(workCalendar).toHaveCount(0);
+  await expect(surface).toHaveCount(0);
+  expect(await page.evaluate(() => document.body.style.overflow)).not.toBe("hidden");
 });
 
 test("verified director opens the personal calendar from home without reading personnel data", async ({ page }) => {

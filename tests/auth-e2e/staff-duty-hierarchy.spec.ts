@@ -138,7 +138,7 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await expect(people).toContainText(partnerName);
     await expect(drawer.getByRole("heading", { name: "진행 타임라인", exact: true })).toBeVisible();
     await expandCalendarStage(drawer, "prepare");
-    await expect(drawer.getByRole("button", { name: "점 업무 수정 · " + dotTitle, exact: true })).toHaveCount(0);
+    await expect(drawer.getByRole("button", { name: "점 업무 더보기 · " + dotTitle, exact: true })).toHaveCount(0);
     const mark = "점 업무 완료 · " + dotTitle, undo = "점 업무 완료 취소 · " + dotTitle;
     await drawer.getByRole("button", { name: mark, exact: true }).click();
     await expect(drawer.getByRole("button", { name: undo, exact: true })).toBeEnabled();
