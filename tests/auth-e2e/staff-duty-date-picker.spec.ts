@@ -1,0 +1,136 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { seoulToday } from "../../src/directory-presentation";
+import type { SharedDuty } from "../../src/shared-staff-duty-api";
+import { activeTitle, scenario, seedCase } from "./staff-workflow-fixture";
+
+async function registration(page: Page, shape: "띠" | "점") {
+  await page.locator(`[data-shared-calendar-date="${seoulToday()}"]`).click();
+  await page.getByRole("button", { name: shape + " 일정 등록", exact: true }).click();
+  return page.getByRole("dialog", { name: "새 업무 등록", exact: true });
+}
+const day = (picker: Locator, date: string) => picker.locator(`[data-picker-day="${date}"]`);
+
+test("registration range accepts cross-month endpoints, reverse drag and keyboard; cancel restores form focus", async ({ page }) => {
+  const state = await scenario(page, "staff", []);
+  const form = await registration(page, "띠");
+  await form.getByLabel("마감일", { exact: true }).fill("2028-02-20");
+  const trigger = form.getByRole("button", { name: "기간 선택" });
+  const picker = page.getByRole("dialog", { name: "기간 선택", exact: true });
+  await trigger.click();
+  await day(picker, "2028-02-29").click();
+  await picker.getByRole("button", { name: "다음 달" }).click();
+  await day(picker, "2028-03-04").click();
+  await picker.getByRole("button", { name: "적용" }).click();
+  await expect(form.getByLabel("시작일", { exact: true })).toHaveValue("2028-02-29");
+  await expect(form.getByLabel("마감일", { exact: true })).toHaveValue("2028-03-04");
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  const from = (await day(picker, "2028-02-21").boundingBox())!;
+  const to = (await day(picker, "2028-02-18").boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await picker.getByRole("button", { name: "적용" }).click();
+  await expect(form.getByLabel("시작일", { exact: true })).toHaveValue("2028-02-18");
+  await expect(form.getByLabel("마감일", { exact: true })).toHaveValue("2028-02-21");
+
+  await trigger.press("Enter");
+  await expect(day(picker, "2028-02-18")).toBeFocused();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("PageDown");
+  await expect(day(picker, "2028-03-18")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(form).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await expect(form.getByLabel("마감일", { exact: true })).toHaveValue("2028-02-21");
+  expect(state.commands).toHaveLength(0);
+});
+
+test("existing dated duty retains an open-ended schedule until Apply; fixed date uses one day", async ({ page }) => {
+  const today = seoulToday();
+  const task = { ...seedCase(false), dueOn: today };
+  const calendarOverrides = new Map<string, Partial<SharedDuty>>();
+  const state = await scenario(page, "staff", [task], { calendarOverrides });
+  await page.route("**/rest/v1/rpc/portal_staff_duty_command_v1", async route => {
+    const command = route.request().postDataJSON().p_command;
+    if (command.op !== "setSchedule") return route.fallback();
+    expect(command).toMatchObject({ id: task.id, childIndex: null, expectedRevision: 1 });
+    const { dueOn, ...schedule } = command.schedule;
+    calendarOverrides.set(task.id, { dueOn, revision: 2, calendar: { ...schedule, importance: "normal", color: null } });
+    state.commands.push(command);
+    await route.fulfill({ json: { id: task.id, revision: 2 } });
+  });
+  const calendar = page.getByRole("region", { name: "업무 캘린더", exact: true });
+  await calendar.locator(`[data-shared-calendar-date="${today}"]`).click();
+  await calendar.getByRole("button", { name: "업무 상세 보기 · " + activeTitle, exact: true }).first().click();
+  const form = page.getByRole("dialog", { name: activeTitle, exact: true });
+  await form.getByRole("button", { name: "일정 설정" }).click();
+  await expect(form.getByLabel("시작일", { exact: true })).toHaveValue("");
+  await form.getByLabel("마감일", { exact: true }).fill("2200-12-31");
+  const trigger = form.getByRole("button", { name: "기간 선택" });
+  await trigger.click();
+  const picker = page.getByRole("dialog", { name: "기간 선택", exact: true });
+  await expect(picker.getByRole("button", { name: "다음 달" })).toBeDisabled();
+  await day(picker, "2200-12-31").press("ArrowRight");
+  await expect(day(picker, "2200-12-31")).toBeFocused();
+  await picker.getByRole("button", { name: "취소" }).click();
+  await expect(form.getByLabel("시작일", { exact: true })).toHaveValue("");
+  await trigger.click();
+  await day(picker, "2200-12-20").click();
+  await picker.getByRole("button", { name: "적용" }).click();
+  await expect(form.getByLabel("시작일", { exact: true })).toHaveValue("2200-12-20");
+  await expect(form.getByLabel("마감일", { exact: true })).toHaveValue("2200-12-20");
+  await form.getByLabel("날짜 미정").check();
+  await expect(trigger).toBeDisabled();
+  await form.getByLabel("날짜 미정").uncheck();
+  await form.getByLabel("반복 업무로 표시").check();
+  await form.getByLabel("반복 주기").selectOption("weekly");
+  expect(state.commands).toHaveLength(0);
+  await form.getByRole("button", { name: "일정 저장" }).click();
+  await expect(form.getByRole("button", { name: "일정 설정" })).toBeVisible();
+  expect(state.commands).toMatchObject([{ op: "setSchedule", schedule: {
+    dueOn: "2200-12-20", startOn: "2200-12-20", recurring: true, repeat: "weekly",
+  } }]);
+});
+
+test.describe("mobile single-date picker", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 720 } });
+  test("DOT selects one date by touch without adding a start date", async ({ page }) => {
+    await scenario(page, "staff", []);
+    const form = await registration(page, "점");
+    const due = form.getByLabel("마감일", { exact: true });
+    await due.fill("1900-01-01");
+    await form.getByRole("button", { name: "날짜 선택" }).tap();
+    const picker = page.getByRole("dialog", { name: "날짜 선택", exact: true });
+    await expect(picker.getByRole("button", { name: "이전 달" })).toBeDisabled();
+    await day(picker, "1900-01-20").tap();
+    await picker.getByRole("button", { name: "적용" }).tap();
+    await expect(due).toHaveValue("1900-01-20");
+    await expect(form.getByLabel("시작일", { exact: true })).toHaveCount(0);
+
+    await form.getByRole("button", { name: "띠 업무", exact: true }).tap();
+    await form.getByRole("button", { name: "기간 선택" }).tap();
+    const range = page.getByRole("dialog", { name: "기간 선택", exact: true });
+    const firstDay = day(range, "1900-01-20");
+    await expect(firstDay).toBeFocused();
+    await firstDay.tap({ trial: true });
+    const points = [];
+    for (const date of ["1900-01-20", "1900-01-17", "1900-01-15"]) {
+      const box = (await day(range, date).boundingBox())!;
+      points.push({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    }
+    const touches = await page.context().newCDPSession(page);
+    await touches.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [points[0]] });
+    for (const point of points.slice(1)) await touches.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point] });
+    await touches.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touches.detach();
+    await expect(range.locator(".duty-date-summary")).toHaveText("1900년 1월 15일 – 1900년 1월 20일");
+    await range.getByRole("button", { name: "적용" }).tap();
+    await expect(form.getByLabel("시작일", { exact: true })).toHaveValue("1900-01-15");
+    await expect(due).toHaveValue("1900-01-20");
+  });
+});

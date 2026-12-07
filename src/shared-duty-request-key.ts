@@ -8,6 +8,9 @@ type Reservation = { id: string; release: () => void };
 export async function reserveSharedDutyRequest(
   scope: SharedDutyScope, command: SharedDutyCommand,
 ): Promise<Reservation> {
+  if (command.op === "create" && command.linkToStage) {
+    return reserveScopedDutyRequest(scope, "hwasun.shared-duty-linked-create.v1.", normalizeDutyAssignment(command));
+  }
   const fields = command.op === "create"
     ? [command.op, command.title, command.assigneeId, command.dueOn, command.visibility]
     : command.op === "addSubtask" && command.childKind

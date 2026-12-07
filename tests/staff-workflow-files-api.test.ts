@@ -4,6 +4,35 @@ import { createStaffWorkflowFilesApi, type StaffWorkflowFile } from "../src/staf
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("retries the same target and original set across a lost append response, and verifies the returned duty", async () => {
+  const scope = { projectId: crypto.randomUUID(), userId: crypto.randomUUID() };
+  const dutyId = crypto.randomUUID(), sourceCaseId = crypto.randomUUID();
+  const first = { sourceCaseId, fileId: crypto.randomUUID() };
+  const next = { sourceCaseId, fileId: crypto.randomUUID() };
+  const session = new Map<string, string>();
+  vi.stubGlobal("window", { sessionStorage: {
+    getItem: (key: string) => session.get(key) ?? null,
+    setItem: (key: string, value: string) => session.set(key, value),
+    removeItem: (key: string) => session.delete(key),
+  } });
+  const rpc = vi.fn()
+    .mockRejectedValueOnce(new TypeError("network interrupted"))
+    .mockResolvedValueOnce({data:{id:sourceCaseId}})
+    .mockResolvedValueOnce({data:{id:dutyId}});
+  const api = () => createStaffWorkflowFilesApi({rpc} as unknown as SupabaseClient, scope, () => true);
+  await expect(api().addReferenceFiles(dutyId,[first,next,next])).rejects.toMatchObject({code:"unavailable"});
+  const requestId = [...session.values()][0];
+  await expect(api().addReferenceFiles(dutyId,[next,first])).rejects.toMatchObject({code:"unavailable"});
+  await api().addReferenceFiles(dutyId,[first,next]);
+  for (const [name,args] of rpc.mock.calls) {
+    expect(name).toBe("portal_staff_duty_add_reference_files_v1");
+    expect(args).toMatchObject({p_project_id:scope.projectId,p_expected_actor_id:scope.userId,p_request_id:requestId,p_duty_id:dutyId});
+    expect(args.p_files).toEqual(rpc.mock.calls[0][1].p_files);
+    expect(args.p_files).toHaveLength(2);
+  }
+  expect(session.size).toBe(0);
+});
+
 it("recovers the same committed file after a lost response, same-tab reload and new file selection", async () => {
   const scope = { projectId: crypto.randomUUID(), userId: crypto.randomUUID() };
   const caseId = crypto.randomUUID();

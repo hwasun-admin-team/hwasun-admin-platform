@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SharedDutyList } from "./shared-staff-duty-api";
+import "./shared-duty-disclosure.css";
 import "./shared-duty-registration-people.css";
 
 type Props = {
@@ -19,31 +20,42 @@ type Props = {
 export function DutyRegistrationPeople({ people, actorId, actorName, canAssign, primaryId,
   team, shared, coworkerIds, onPrimary, onCoworkers, onShare }: Props) {
   const [query, setQuery] = useState("");
+  const ownerPanel = useRef<HTMLDetailsElement>(null);
+  const participantsPanel = useRef<HTMLDetailsElement>(null);
   const candidates = people.filter(person => person.id !== primaryId);
   const selected = candidates.filter(person => coworkerIds.includes(person.id));
-  const missingCoworker = selected.length !== coworkerIds.length;
+  const missingCoworker = coworkerIds.some(id => !selected.some(person => person.id === id));
+  const primaryName = primaryId === actorId ? actorName : people.find(person => person.id === primaryId)?.name;
+  const participantIds = new Set(selected.map(person => person.id));
+  if (primaryId) participantIds.add(primaryId);
   const search = query.trim().toLocaleLowerCase("ko");
   const matches = candidates.filter(person => !search || (person.name + " " + (person.team ?? "")).toLocaleLowerCase("ko").includes(search));
-  const coworkerNames = selected.slice(0, 2).map(person => person.name).join(", ");
-  const summary = [
-    selected.length ? "공동 담당 " + coworkerNames + (selected.length > 2 ? ` 외 ${selected.length - 2}명` : "") : "",
-    shared && team ? team + "에 공유" : "",
-  ].filter(Boolean).join(" · ");
+
+  useEffect(() => {
+    if (canAssign && !primaryId && ownerPanel.current) ownerPanel.current.open = true;
+  }, [canAssign, primaryId]);
+  useEffect(() => {
+    if (missingCoworker && participantsPanel.current) participantsPanel.current.open = true;
+  }, [missingCoworker]);
 
   return <div className="duty-registration-people">
-    {canAssign ? <label>대표 담당자<select required value={primaryId} onChange={event => {
-      setQuery("");
-      onPrimary(event.currentTarget.value);
-    }}>
-      <option value="" disabled>대표 담당자 선택</option>
-      {people.map(person => <option key={person.id} value={person.id}>
-        {person.name}{person.id === actorId ? " · 본인" : person.team ? " · " + person.team : ""}
-      </option>)}
-    </select></label> : <div className="duty-registration-primary">
-      <span>대표 담당자</span><strong>{actorName} · 본인</strong>
-    </div>}
-    {(team || candidates.length > 0 || missingCoworker) && <details className="duty-registration-sharing">
-      <summary>협업·팀 공유{summary && <small>{summary}</small>}</summary>
+    {canAssign && <details ref={ownerPanel} className="duty-disclosure duty-registration-owner"
+      onInvalidCapture={event => { event.currentTarget.open = true; }}>
+      <summary><span>담당자 변경</span>{primaryId !== actorId && <small>{primaryName || "선택 필요"}</small>}</summary>
+      <label>대표 담당자<select required value={primaryId} onChange={event => {
+        setQuery("");
+        onPrimary(event.currentTarget.value);
+      }}>
+        <option value="" disabled>대표 담당자 선택</option>
+        {people.map(person => <option key={person.id} value={person.id}>
+          {person.name}{person.id === actorId ? " · 본인" : person.team ? " · " + person.team : ""}
+        </option>)}
+      </select></label>
+    </details>}
+    <details ref={participantsPanel} className="duty-disclosure duty-disclosure-count duty-registration-sharing">
+      <summary><span>참여자</span><small>{participantIds.size}명{shared && team ? " · 팀 공유" : ""}{missingCoworker ? " · 재선택 필요" : ""}</small></summary>
+      {primaryId && <p className="duty-registration-participant"><strong>대표 담당자</strong> {primaryName}{primaryId === actorId ? " · 본인" : ""}</p>}
+      {selected.length > 0 && <p className="duty-registration-participant"><strong>공동 담당자</strong> {selected.map(person => person.name).join(", ")}</p>}
       {(candidates.length > 0 || missingCoworker) && <fieldset className="duty-registration-coworkers">
         <legend>함께 수행할 직원</legend>
         {candidates.length > 8 && <label>직원 검색<input type="search" value={query} placeholder="이름 또는 팀"
@@ -56,11 +68,11 @@ export function DutyRegistrationPeople({ people, actorId, actorName, canAssign, 
           </label>)}
           {!matches.length && <p>검색 결과가 없습니다.</p>}
         </div>
-        {missingCoworker && <p role="status">선택했던 직원의 배정 가능 여부가 변경되었습니다. 선택을 해제하고 다시 지정해 주세요.</p>}
+        {missingCoworker && <p role="alert">선택했던 직원의 배정 가능 여부가 변경되었습니다. 공동 담당 선택을 해제하고 다시 지정해 주세요.</p>}
         {!!coworkerIds.length && <button type="button" className="duty-registration-clear" onClick={() => onCoworkers([])}>공동 담당 선택 해제</button>}
       </fieldset>}
       {team && <label className="duty-registration-team"><input type="checkbox" checked={shared}
         onChange={event => onShare(event.currentTarget.checked)} /><span>같은 팀에 공유<small>{team} 팀원이 업무를 볼 수 있습니다.</small></span></label>}
-    </details>}
+    </details>
   </div>;
 }

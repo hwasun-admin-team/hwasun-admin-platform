@@ -88,3 +88,16 @@ it("can still reserve an in-page request when saved state is malformed or storag
   expect(fallback.id).toMatch(/^[0-9a-f-]{36}$/);
   expect(() => fallback.release()).not.toThrow();
 });
+
+it("keeps a linked registration replayable while distinguishing the selected stage, shape and source fields", async () => {
+  useSession();
+  const target = {caseId: "target", stepKey: "prepare", expectedRevision: 1, kind: "band"} as const;
+  const linked = {...create, linkToStage: target};
+  const initial = await reserveSharedDutyRequest(scope, linked);
+  expect((await reserveSharedDutyRequest(scope, {...linked})).id).toBe(initial.id);
+  const others: SharedDutyCommand[] = [
+    create, {...linked, linkToStage: {...target, stepKey: "run"}},
+    {...linked, linkToStage: {...target, kind: "dot"}}, {...linked, linkToStage: {...target, expectedRevision: 2}},
+  ];
+  for (const other of others) expect((await reserveSharedDutyRequest(scope, other)).id).not.toBe(initial.id);
+});

@@ -42,7 +42,7 @@ test("loads a private preset in regular registration, edits its name, and adds w
     const registration = form.getByRole("form",{name:"캘린더 등록 기간"});
     await expect(registration.getByRole("listitem")).toHaveCount(2);
     await form.getByRole("button",{name:"직접 등록",exact:true}).click();
-    await expect(form.getByRole("textbox",{name:"하위업무 1",exact:true})).toBeVisible();
+    await expect(form.getByRole("textbox",{name:"업무 명",exact:true})).toBeVisible();
     await form.getByRole("button",{name:"내 프리셋으로 등록"}).click();
     await expect(registration.getByRole("listitem")).toHaveCount(2);
     await registration.getByRole("button",{name:names.ledger+" 선택 해제"}).click();

@@ -1,11 +1,11 @@
-.workflow-reference-files {
+.workflow-reference-files:not(.duty-disclosure) {
   min-width: 0;
   border: 1px solid #c7dad1;
   border-radius: 8px;
   background: #fff;
 }
 .shared-duty-form .workflow-reference-files { grid-column: 1 / -1; }
-.workflow-reference-files > summary {
+.workflow-reference-files:not(.duty-disclosure) > summary {
   cursor: pointer;
   padding: 10px 12px;
   color: #214e45;
@@ -35,3 +35,10 @@
 .workflow-reference-linked { padding: 8px 0; border-top: 1px solid #dce7e2; }
 .workflow-reference-linked h4 { margin: 0; font-size: 1rem; color: #214e45; }
 .workflow-reference-linked p { margin: 4px 0 0; color: #4c655e; font-size: .86rem; }
+
+.shared-duty-add-references { margin-block-start: 6px; }
+.shared-duty-reference-picker { display: grid; gap: 8px; min-width: 0; margin-block-start: 8px; }
+.shared-duty-reference-picker > label { display: grid; gap: 4px; }
+.shared-duty-reference-picker select { min-width: 0; max-width: 100%; }
+.shared-duty-reference-picker > button { justify-self: start; }
+.shared-duty-reference-picker .workflow-reference-content { padding: 0; }

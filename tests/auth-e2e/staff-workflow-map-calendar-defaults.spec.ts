@@ -64,11 +64,12 @@ test("a published map plan and selected original reach an independently editable
     await page.goto("/?view=common-staff-duties");
     await page.getByRole("button",{name:"이 날짜에 업무 등록",exact:true}).click();
     const form = page.getByRole("dialog",{name:"새 업무 배정",exact:true});
-    await form.getByRole("combobox",{name:"대분류",exact:true}).selectOption({label:"예산·회계"});
+    await form.getByRole("combobox",{name:"대분류(선택)",exact:true}).selectOption({label:"예산·회계"});
     const middle = form.getByRole("combobox",{name:"중분류 선택하기",exact:true});
     const middleValue = await middle.getByRole("option",{name:new RegExp(names.extra)}).getAttribute("value");
     await middle.selectOption(middleValue!);
-    await form.getByRole("textbox",{name:"하위업무 1",exact:true}).fill(instanceTitle);
+    await form.getByRole("textbox",{name:"업무 명",exact:true}).fill(instanceTitle);
+    await form.locator("summary").filter({hasText:"담당자 변경"}).click();
     await form.getByRole("combobox",{name:"대표 담당자",exact:true}).selectOption(ids.staff);
     const stage = form.getByRole("textbox",{name:"단계 1",exact:true});
     await expect(stage).toHaveValue("정산 기본 단계");
@@ -96,7 +97,7 @@ test("a published map plan and selected original reach an independently editable
     expect(references.rows).toEqual([{source_case_id:extra,file_id:fileId}]);
     expect((await call<unknown[]>("portal_staff_workflow_file_list_v1",instanceId))).toEqual([]);
     await page.goto("/?view=common-staff-duties&dutyPanel=archive&dutyCase=" + instanceId);
-    await page.locator("summary").filter({hasText:"등록할 때 가져온 참고 자료"}).click();
+    await page.locator("summary").filter({hasText:"연결된 참고 자료"}).click();
     const download = page.waitForEvent("download");
     await page.getByRole("button",{name:original + " 원본 받기",exact:true}).click();
     const saved = await download;

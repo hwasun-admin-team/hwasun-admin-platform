@@ -146,15 +146,7 @@
 .shared-duty-drawer-sharing-confirm h3 { font-size: .95rem; }
 .shared-duty-drawer-error { color: #852f24; }
 
-.shared-duty-drawer-history, .shared-duty-drawer-children { border-top: 1px solid var(--shared-duty-line); }
-.shared-duty-drawer-history summary, .shared-duty-drawer-children summary {
-  box-sizing: border-box;
-  min-height: 36px;
-  padding: 8px 2px;
-  color: var(--shared-duty-ink);
-  font-weight: 600;
-  cursor: pointer;
-}
+.shared-duty-drawer-history > div, .shared-duty-drawer-children > :not(summary) { margin-inline: .75rem; }
 .shared-duty-drawer-children ul { display: grid; gap: 5px; padding: 0; margin: 0 0 8px; list-style: none; }
 .shared-duty-drawer-children li > :is(button, div) {
   display: flex;
@@ -199,9 +191,6 @@
 @media (max-width: 36rem) {
   .shared-duty-calendar-drawer { border-inline-start: 0; }
   .shared-duty-calendar-drawer-heading, .shared-duty-calendar-drawer-body { padding-inline: 12px; }
-}
-@media (pointer: coarse) {
-  .shared-duty-drawer-history summary, .shared-duty-drawer-children summary { min-height: 44px; padding-block: 10px; }
 }
 @container shared-duties (max-width: 23rem) {
   .shared-duty-drawer-fields { grid-template-columns: minmax(0, 1fr); }
@@ -282,7 +271,6 @@
   font-variant-numeric: tabular-nums;
 }
 .shared-duty-task-drawer .shared-duty-summary-facts { font-size: .81rem; }
-.shared-duty-fact-list > summary { width: fit-content; cursor: pointer; }
 .shared-duty-fact-list ul { display: grid; gap: 2px; margin: 4px 0 0; padding-inline-start: 1.2em; }
 .shared-duty-task-drawer .workflow-calendar-case { gap: 0; }
 .shared-duty-task-drawer .workflow-calendar-case > .workflow-detail-grid { padding-block: 16px; }
@@ -360,4 +348,32 @@
 @media (max-width: 36rem) {
   .shared-duty-task-drawer > .shared-duty-calendar-drawer-heading { padding-inline: 14px; }
   .shared-duty-task-drawer > .shared-duty-calendar-drawer-body { padding-inline: 14px; }
+}
+
+.shared-duty-summary-tools .shared-duty-saved-relations-trigger {
+  padding-inline: 10px;
+  color: var(--drawer-accent);
+  font-weight: 650;
+}
+.shared-duty-saved-relations {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.shared-duty-saved-relations .shared-duty-drawer-summary {
+  justify-items: stretch;
+}
+.shared-duty-saved-relations label,
+.shared-duty-saved-relations fieldset,
+.shared-duty-saved-relations select {
+  min-width: 0;
+  max-width: 100%;
+}
+.shared-duty-saved-relations label {
+  display: grid;
+  gap: 4px;
+}
+.shared-duty-saved-relations .workflow-flow {
+  border-color: var(--drawer-line);
+  color: var(--drawer-ink);
 }

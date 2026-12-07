@@ -11,7 +11,7 @@ type EvidenceRow = Pick<WorkflowMapEvidenceItem, "file"> & Partial<Omit<Workflow
 const pageSize = 30;
 const originNames = { submitted: "제출", reused: "다시 연결", linked: "업무 간 연결" } as const;
 export function WorkMapEvidence({ node, link, linkLabel, api, fileApi, active, reloadToken, onOpenCase }: {
-  node: WorkflowMapNode; link?: WorkflowMapLink; linkLabel?: string; api: MapApi; fileApi: FileApi; active: () => boolean; reloadToken: number; onOpenCase: (id: string, stepKey?: string) => void;
+  node: Pick<WorkflowMapNode, "caseId" | "stepKey" | "dotKey" | "materialCount" | "rollupMaterialCount">; link?: WorkflowMapLink; linkLabel?: string; api: MapApi; fileApi: FileApi; active: () => boolean; reloadToken: number; onOpenCase: (id: string, stepKey?: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<EvidenceRow[]>([]);
@@ -79,14 +79,14 @@ export function WorkMapEvidence({ node, link, linkLabel, api, fileApi, active, r
     setOpen(event.currentTarget.open);
     if (!event.currentTarget.open) setCursor(undefined);
   }}>
-    <summary>{linkLabel && linkLabel + " 연결 · "}제출 자료 보기 · {count}건</summary>
+    <summary>{linkLabel && linkLabel + " 연결 · "}제출 자료 보기<span className="duty-disclosure-value"> · {count}건</span></summary>
     {open && <>
       {loading && <p role="status">원본 목록을 확인하고 있습니다.</p>}
       {error && <p role="alert">{error} <button type="button" onClick={() => setRetry(n => n + 1)}>다시 확인</button></p>}
       {!!rows.length && <ul>{rows.map(({ file, direct, origins, originalCaseTitle }) => <li key={staffWorkflowOriginalKey(file)}>
         <button type="button" disabled={downloading} aria-label={file.name + " 원본 받기"} onClick={() => void download(file)}>{file.name}</button>
         {originalCaseTitle && <small>{direct ? "이 업무의 증빙" : "연결 업무의 증빙"} · 최초 제출 업무 {originalCaseTitle}</small>}
-        {!!origins?.length && <details><summary>사용 위치 {origins.length}곳</summary>
+        {!!origins?.length && <details><summary>사용 위치<span className="duty-disclosure-value"> {origins.length}곳</span></summary>
           <ul>{origins.map((origin, index) => <li key={index}><button type="button"
             onClick={() => onOpenCase(origin.caseId, origin.stepKey ?? undefined)}>
             {originNames[origin.kind]} · {[origin.caseTitle, origin.stepTitle, origin.dotTitle].filter(Boolean).join(" › ")}</button></li>)}</ul>

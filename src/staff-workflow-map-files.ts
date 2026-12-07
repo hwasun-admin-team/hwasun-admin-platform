@@ -3,7 +3,7 @@ import { SharedDutyError } from "./shared-staff-duty-api";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 
 export type MapFileContext =
-  | { caseId: string; stepKey?: string; dotKey?: string }
+  | { caseId: string; stepKey?: string; dotKey?: string; originalsOnly?: true }
   | { section: string; middleTitle: string; boardTaskId?: string | null };
 export type WorkflowFileReference = { sourceCaseId: string; fileId: string };
 export type MapFileItem = {

@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { SharedDutyError, type SharedDutyScope, type SharedDuty } from "./shared-staff-duty-api";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowFileAccept, staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
+import { DutyRelationHistory } from "./duty-relation-history";
 import { WorkflowMaterialLibrary } from "./staff-workflow-material-library";
 import { useTimelineDotReferences, TimelineDotReferences } from "./workflow-timeline-dot-references";
 import { WorkflowReferenceFiles } from "./workflow-reference-files";
@@ -1266,7 +1267,10 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         renderNext={links => <StaffWorkflowNextWork entry={snapshot} links={links} files={filesLoading || filesError ? null : files}
           active={active} disabled={locked || keepsDraft} onOpenStep={openEvidenceStage} />}
         locked={locked || keepsDraft} reloadToken={reloadToken + reload} onChanged={onChanged} />}
-      {!evidence && <CaseHistory details={details} />}
+      {!evidence && <>
+        <DutyRelationHistory api={api.relationHistory} dutyId={id} revisionKey={snapshot.revision + reloadToken + reload} />
+        <CaseHistory details={details} />
+      </>}
     </>}
     {relatedDuties}
     {calendarDrawer && caseMaterials}

@@ -2,16 +2,19 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import type { DutyDetailsChanges, DutyDetailsHistoryEntry, DutyDetailsHistoryValues, SharedDuty, SharedDutyDatePlan, SharedDutyStructure } from "./shared-staff-duty-api";
 import { StaffWorkflowCalendarPanel } from "./staff-workflow-workspace";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
-import { dutyDatePlan } from "./shared-duty-calendar-layout";
+import { dutyCalendarInterval, dutyChecklistShape, dutyDatePlan } from "./shared-duty-calendar-layout";
+import { SharedDutyDateFields } from "./shared-duty-date-picker";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { WorkflowActionButton } from "./workflow-action-button";
 import { recordedDutyTitles } from "./shared-duty-board-defaults";
 import { DutyRepeatField, dutyRepeatLabels } from "./shared-duty-calendar-settings";
 import { dutyDateAdd } from "./staff-duty-progress";
 import { opsDate } from "./operations-model";
+import "./shared-duty-disclosure.css";
 import "./shared-duty-calendar-drawer.css";
 
 import { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
+import { SharedDutySavedRelations } from "./shared-duty-saved-relations";
 export { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
 
 type DetailProps = {
@@ -45,6 +48,7 @@ type DetailProps = {
   onOpenMap?: () => void;
   loadDetailsHistory?: () => Promise<DutyDetailsHistoryEntry[]>;
   connections?: ReactNode;
+  savedRelations?: Omit<Parameters<typeof SharedDutySavedRelations>[0], "onClose">;
   workflow?: Omit<Parameters<typeof StaffWorkflowCalendarPanel>[0], "inputsLocked">;
 };
 type Action = "edit" | "schedule" | "add-child" | "complete" | "delete";
@@ -105,7 +109,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
     return changes.length ? [{ entry, changes }] : [];
   }) : [];
 
-  return <details className="shared-duty-drawer-history" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="shared-duty-drawer-history duty-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>변경 이력</summary>
     {open && <div aria-busy={result.status === "loading"}>
       {result.status === "loading" && <p role="status">변경 이력을 불러오는 중입니다.</p>}
@@ -129,7 +133,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
 
 export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit,
   canComplete, canStartWorkflow, workflowStatus, onClose, onRetry, onEdit, onEditParent, onComplete, onDelete, onStartWorkflow, onOpenArchive, onOpenMap,
-  onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections }: DetailProps) {
+  onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections, savedRelations }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const completedAt = task.completedAt ?? (child ? task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt : null);
   const taskTitle = child?.title ?? task.title;
@@ -155,6 +159,8 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const [revision, setRevision] = useState(task.revision ?? 1);
   const [confirmSharing, setConfirmSharing] = useState(false);
   const [workflowBusy, setWorkflowBusy] = useState(false);
+  const [relationsOpen, setRelationsOpen] = useState(false);
+  const relationsTrigger = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const actions = useRef<HTMLDivElement>(null);
   const childrenPanel = useRef<HTMLDetailsElement>(null);
@@ -254,9 +260,9 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   }
 
   const relatedDuties = <>
-    {!action && !child && (childCount > 0 || canAddChild) && <details ref={childrenPanel} className="shared-duty-drawer-children"
+    {!action && !child && (childCount > 0 || canAddChild) && <details ref={childrenPanel} className="shared-duty-drawer-children duty-disclosure duty-disclosure-count"
       open={childrenOpen} onToggle={event => setChildrenOpen(event.currentTarget.open)}>
-      <summary>하위업무 {childCount}건</summary>
+      <summary><span>하위업무</span> <small>{childCount}건</small></summary>
       {!!childCount && <ul>{task.structure?.checklist.map((item, index) => {
         const plan = dutyDatePlan(task, index);
         const done = !!task.completedAt || completedChildren.has(index);
@@ -295,11 +301,13 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         {schedule.startOn && <div><dt>시작일</dt><dd><time dateTime={schedule.startOn}>{fullDate.format(new Date(schedule.startOn))}</time></dd></div>}
         {schedule.recurring && <div><dt>반복</dt><dd>{schedule.repeat ? dutyRepeatLabels[schedule.repeat] : "반복 표시만"}</dd></div>}
       </dl>
-      {!action && (canEdit || canSchedule || canComplete || onOpenArchive || onOpenMap || onEditParent) && <div className="shared-duty-drawer-actions shared-duty-summary-tools" role="group" aria-label="업무 도구" ref={actions}>
+      {!action && (canEdit || canSchedule || canComplete || onOpenArchive || onOpenMap || onEditParent || savedRelations) && <div className="shared-duty-drawer-actions shared-duty-summary-tools" role="group" aria-label="업무 도구" ref={actions}>
         {canEdit && <WorkflowActionButton icon="edit" label="기본 정보 변경" data-drawer-action="edit"
           disabled={blocked || workflowBusy} onClick={() => start("edit")} />}
         {canSchedule && <WorkflowActionButton icon="calendar" label="일정 설정" data-drawer-action="schedule"
           disabled={blocked || workflowBusy} onClick={() => start("schedule")} />}
+        {savedRelations && <button type="button" className="shared-duty-saved-relations-trigger" ref={relationsTrigger}
+          aria-haspopup="dialog" disabled={blocked || workflowBusy} onClick={() => setRelationsOpen(true)}>상세정보 연동</button>}
         {onEditParent && <WorkflowActionButton icon="parent" label={task.boardSource || !middle ? "등록 업무 기본 정보 변경" : "중분류 기본 정보 변경"}
           data-drawer-action="edit-parent" disabled={blocked || workflowBusy} onClick={onEditParent} />}
         {onOpenMap && <WorkflowActionButton icon="map" label="지도에서 보기" disabled={blocked || workflowBusy} onClick={onOpenMap} />}
@@ -355,12 +363,10 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
               if (unknown) setScheduleDraft({ ...scheduleDraft, recurring: false, repeat: undefined });
             }} />날짜 미정
           </label>
-          <label>시작일<input type="date" min="1900-01-01" max={scheduleDraft.dueOn ?? "2200-12-31"}
-            disabled={unknownDate} value={unknownDate ? "" : scheduleDraft.startOn ?? ""}
-            onChange={event => setScheduleDraft({ ...scheduleDraft, startOn: event.currentTarget.value || null })} /></label>
-          <label>마감일<input type="date" min={scheduleDraft.startOn ?? "1900-01-01"} max="2200-12-31"
-            disabled={unknownDate} value={unknownDate ? "" : scheduleDraft.dueOn ?? ""}
-            onChange={event => setScheduleDraft({ ...scheduleDraft, dueOn: event.currentTarget.value || null })} /></label>
+          <SharedDutyDateFields startOn={unknownDate ? null : scheduleDraft.startOn} dueOn={unknownDate ? null : scheduleDraft.dueOn}
+            singleDay={(dutyChecklistShape(task, childIndex) ?? dutyCalendarInterval(task, childIndex)?.shape
+              ?? (task.visibility !== "team" && task.calendar?.importance === "low" ? "dot" : "bar")) === "dot"}
+            disabled={unknownDate || locked} onChange={dates => setScheduleDraft(current => ({ ...current, ...dates }))} />
           <label className="shared-duty-drawer-toggle shared-duty-drawer-field-wide">
             <input type="checkbox" disabled={unknownDate} checked={!unknownDate && scheduleDraft.recurring}
               onChange={event => {
@@ -420,5 +426,9 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
           onClick={onStartWorkflow}>진행 단계 연결</button>}
       </section>{relatedDuties}</>}</div>
     {!action && loadDetailsHistory && <DutyDetailsHistory load={loadDetailsHistory} revision={task.revision ?? 1} hasChildren={childCount > 0} />}
+    {relationsOpen && savedRelations && <SharedDutySavedRelations {...savedRelations} onClose={() => {
+      setRelationsOpen(false);
+      requestAnimationFrame(() => relationsTrigger.current?.focus({ preventScroll: true }));
+    }} />}
   </CalendarDrawerShell>;
 }

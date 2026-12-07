@@ -111,10 +111,10 @@ function CalendarRelation({source,owner,goal,stage,actions,api,fileApi,tasks,sna
   const options = useMemo(() => {
     if (sameDuty && index === null && !source.date) return [];
     if (sameDuty && index !== null && !source.date) return [calendarChoice(null,false)];
-    if (band(source) && owner) return [calendarChoice(null,true)];
     if (source.date) return [calendarChoice(source.date,false)];
+    if (band(source) && owner) return [calendarChoice(null,true)];
     if (!task) return [];
-    const records = workflowSourceRecords([task],"","","all",owner ? new Set([owner.id]) : undefined);
+    const records = workflowSourceRecords([task],"","","all", new Set(owner ? [owner.id] : []));
     return records.filter(row => row.childIndex === index && (!row.wholeCase || !sameDuty)).map(row => calendarChoice(row.occurrenceOn,!!row.wholeCase));
   }, [source,owner,task,index,sameDuty]);
   const option = options.find(row => row.key === choice) ?? (options.length === 1 ? options[0] : undefined);

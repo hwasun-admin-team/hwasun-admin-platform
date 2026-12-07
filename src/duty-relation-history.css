@@ -1,0 +1,7 @@
+.duty-relation-content { display: grid; gap: .65rem; padding: 0 .8rem .8rem; }
+.duty-relation-content p { margin: 0; }
+.duty-relation-tools { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; }
+.duty-relation-tools [aria-pressed="true"] { border-color: var(--shared-duty-green, #245b88); background: var(--shared-duty-pale, #edf4fa); }
+.duty-relation-events { display: grid; gap: .5rem; padding: 0; margin: 0; list-style: none; }
+.duty-relation-events li { display: grid; gap: .2rem; border-top: 1px solid var(--shared-duty-line, #cdd9e2); padding-top: .5rem; overflow-wrap: anywhere; }
+.duty-relation-events small { color: var(--shared-duty-muted, #526575); }

@@ -5,13 +5,11 @@
   align-items: start;
   gap: 10px;
 }
-.duty-registration-primary { display: grid; gap: 5px; min-width: 0; font-size: .9rem; }
-.duty-registration-primary > span { font-weight: 620; }
-.duty-registration-sharing { min-width: 0; align-self: center; border: 1px solid var(--shared-duty-line); border-radius: 7px; }
+.duty-registration-owner > label { margin: .125rem .75rem .75rem; }
 .duty-registration-sharing[open] { grid-column: 1 / -1; }
-.duty-registration-sharing > summary { min-height: 44px; padding: 10px; cursor: pointer; font-weight: 620; }
-.duty-registration-sharing small { display: block; color: var(--shared-duty-muted); font-size: .8rem; font-weight: 450; overflow-wrap: anywhere; }
-.duty-registration-sharing > summary small { margin-top: 4px; }
+.duty-registration-participant { margin: .25rem .75rem .5rem; overflow-wrap: anywhere; }
+.duty-registration-participant strong { margin-inline-end: .35rem; }
+.duty-registration-sharing label small { display: block; color: var(--shared-duty-muted); font-size: .8rem; font-weight: 450; overflow-wrap: anywhere; }
 .shared-duty-form .duty-registration-coworkers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 0 10px 8px; }
 .shared-duty-form .duty-registration-coworkers > legend { font-size: .87rem; padding: 6px 0; }
 .duty-registration-candidates { max-height: 12rem; overflow: auto; }
