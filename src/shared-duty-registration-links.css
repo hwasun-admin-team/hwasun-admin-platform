@@ -1,0 +1,64 @@
+.shared-duty-form .shared-duty-registration-links {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--shared-duty-line, #d7e0e8);
+  border-radius: 6px;
+  background: #f6f8fb;
+}
+.shared-duty-registration-links h3 { margin: 0 0 10px; font-size: 1rem; color: #203447; }
+.shared-duty-form .shared-duty-registration-links[hidden] { display: none; }
+.shared-duty-link-fields { display: grid; gap: 12px; min-width: 0; }
+.shared-duty-link-fields select { width: 100%; min-width: 0; }
+.shared-duty-form .shared-duty-registration-actions {
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px;
+}
+.shared-duty-registration-actions .shared-duty-link-toggle {
+  margin-inline-end: auto;
+  border-color: #acbdcc;
+  color: #254f73;
+}
+.shared-duty-registration-actions .shared-duty-link-toggle[aria-expanded="true"] {
+  background: #edf3f9;
+}
+.shared-duty-link-toggle span { margin-inline-start: 4px; }
+.shared-duty-task-drawer .work-map-registration-mode {
+  gap: 0;
+  margin: 0 0 12px;
+  border-bottom: 1px solid var(--shared-duty-line);
+}
+.shared-duty-task-drawer .work-map-registration-mode > button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--shared-duty-muted);
+}
+.shared-duty-task-drawer .work-map-registration-mode > button[aria-pressed="true"] {
+  border-bottom-color: var(--drawer-accent);
+  background: var(--drawer-pale);
+  color: var(--drawer-accent);
+}
+.shared-duty-task-drawer .shared-duty-form:has(.shared-duty-registration-actions) {
+  padding: 0;
+  border: 0;
+}
+.shared-duty-task-drawer .shared-duty-form .shared-duty-registration-actions {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  padding-block: 8px max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--shared-duty-line);
+  background: white;
+}
+.shared-duty-task-drawer:has(.work-map-registration-mode) {
+  scroll-padding-block: 62px 80px;
+}
+.shared-duty-task-drawer .shared-duty-form :is(input:not([type="checkbox"]), select, textarea) {
+  border-color: #b4c3cf;
+}
+@media (max-width: 26rem) {
+  .shared-duty-registration-actions > button { min-width: 0; padding-inline: 7px; }
+}

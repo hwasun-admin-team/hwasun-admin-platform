@@ -1,4 +1,4 @@
-import { dutyCalendarInterval, dutyCalendarOccurrences } from "./shared-duty-calendar-layout";
+import { dutyCalendarInterval, dutyCalendarOccurrences, dutyChecklistShape } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
 import type { SharedDuty } from "./shared-staff-duty-api";
 
@@ -10,13 +10,19 @@ export function workflowSourceKey(record: WorkflowSourceRecord) {
   return [record.task.id, record.childIndex ?? "", record.wholeCase ? "whole" : record.occurrenceOn ?? ""].join("/");
 }
 
+export function isWorkflowCalendarBand(task: SharedDuty, childIndex?: number) {
+  const shape = dutyCalendarInterval(task, childIndex)?.shape ?? dutyChecklistShape(task, childIndex)
+    ?? (task.calendar?.importance === "low" ? "dot" : "bar");
+  return shape === "bar";
+}
+
 /** Calendar occurrences a user can actually select, including explicit placements and recurring dates. */
 export function workflowSourceRecords(tasks: readonly SharedDuty[], targetDutyId: string, date: string,
   shapes: "dot" | "all", caseIds?: ReadonlySet<string>): WorkflowSourceRecord[] {
   const records = new Map<string, WorkflowSourceRecord>();
   for (const task of tasks) {
     if (task.id === targetDutyId) continue;
-    const hasWhole = shapes === "all" && caseIds?.has(task.id);
+    const hasWhole = shapes === "all" && caseIds && (caseIds.has(task.id) || isWorkflowCalendarBand(task));
     if (hasWhole) {
       const record: WorkflowSourceRecord = { task, childIndex: null, occurrenceOn: null, title: task.title,
         done: !!task.completedAt, wholeCase: true };

@@ -44,3 +44,11 @@ it("offers an explicit whole workflow and a distinct first dated occurrence, inc
     .toEqual(["ledger//whole"]);
   expect(workflowSourceRecords([band], "", "2026-12-07", "all").some(row => row.wholeCase)).toBe(false);
 });
+
+it("offers a plain calendar band as an entire source and keeps a bare DOT occurrence-specific", () => {
+  const noCases = new Set<string>();
+  const date = "2026-12-07";
+  expect(workflowSourceRecords([band], "", date, "all", noCases).map(workflowSourceKey)).toContain("ledger//whole");
+  const dot: SharedDuty = { ...band, visibility: "private", calendar: { ...band.calendar!, importance: "low" } };
+  expect(workflowSourceRecords([dot], "", date, "all", noCases).some(row => row.wholeCase)).toBe(false);
+});

@@ -90,9 +90,11 @@ export type SharedDutyList = {
   tasks: SharedDuty[];
 };
 
+export type DutyStageLink = { caseId: string; stepKey: string; expectedRevision: number; kind: "band" | "dot" };
+
 export type SharedDutyCommand =
   | { op: "create"; title: string; assigneeId: string; coAssigneeIds?: string[]; dueOn: string | null;
-      visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; boardSource?: SharedDutyBoardSource; referenceFiles?: WorkflowFileReference[] }
+      visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; boardSource?: SharedDutyBoardSource; referenceFiles?: WorkflowFileReference[]; linkToStage?: DutyStageLink }
   | { op: "complete"; id: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
   | ({ op: "editDetails"; id: string; childIndex: number | null; expectedRevision: number } & Partial<DutyDetailsChanges>)
@@ -105,7 +107,11 @@ export type SharedDutyCommand =
   | { op: "setCalendar"; id: string; calendar: SharedDutyCalendarSettings; expectedRevision: number };
 
 export class SharedDutyError extends Error {
-  constructor(readonly code: "access" | "invalid" | "unavailable", message: string, readonly reason?: "revision" | "referenceFiles") { super(message); }
+  constructor(readonly code: "access" | "invalid" | "unavailable", message: string, readonly reason?: "revision" | "referenceFiles" | "stageLink") { super(message); }
+}
+
+export function stageLinkChangedError() {
+  return new SharedDutyError("invalid", "연결할 업무 또는 단계가 변경되었습니다. 대상 단계를 다시 선택해 주세요.", "stageLink");
 }
 
 function malformed(): never {
@@ -269,6 +275,7 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
     const { data, error } = await client.rpc(rpc, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
     requireActiveScope();
     if (error) {
+      if (error.message === "staff_duty_stage_link_changed") throw stageLinkChangedError();
       if (error.message === "staff_duty_reference_selection_changed")
         throw new SharedDutyError("invalid", "선택한 참고 자료를 열람할 수 없습니다. 자료를 다시 선택해 주세요.", "referenceFiles");
       if (Object.hasOwn(dutyAssignmentErrors, error.message)) throw new SharedDutyError("invalid", dutyAssignmentErrors[error.message]);
@@ -329,7 +336,11 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
         assignees: data.assignees.map(parseAssignee), tasks: data.tasks.map(parseTask) };
     },
     async command(command: SharedDutyCommand, requestId: string): Promise<{ id: string }> {
-      const data = await call("portal_staff_duty_command_v1", { p_request_id: requestId, p_command: command.op === "create" ? normalizeDutyAssignment(command) : command });
+      const normalized = command.op === "create" ? normalizeDutyAssignment(command) : command;
+      const args = { p_request_id: requestId, p_command: normalized };
+      const data = command.op === "create" && command.linkToStage
+        ? await call("portal_staff_duty_create_link_v1", { ...args, p_workflow: false })
+        : await call("portal_staff_duty_command_v1", args);
       const resultId = uuid(data.id);
       if (command.op !== "create" && command.id !== resultId) return malformed();
       if ("expectedRevision" in command) revision(data.revision);

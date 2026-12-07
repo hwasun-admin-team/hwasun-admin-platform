@@ -1,0 +1,26 @@
+.duty-date-fields { grid-column: 1 / -1; min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: end; gap: 6px 8px; }
+.duty-date-fields > label { flex: 1 1 7.5rem; min-inline-size: 0; }
+.duty-date-fields > label input { box-sizing: border-box; width: 100%; min-width: 0; }
+.shared-duty-workspace .duty-date-picker-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; }
+.duty-date-picker-trigger svg { width: 17px; height: 17px; }
+.shared-duty-centered-dialog:has(.duty-date-calendar) { max-width: 25rem; background: #fff; border-color: #bdcad6; }
+.duty-date-calendar { display: grid; gap: 8px; }
+.duty-date-calendar p { margin: 0; color: var(--shared-duty-muted); font-size: .87rem; }
+.duty-date-month-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.duty-date-month-nav button { width: 44px; min-height: 44px; font-size: 1.3rem; }
+.duty-date-days, .duty-date-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.duty-date-weekdays span { text-align: center; font-size: .8rem; color: var(--shared-duty-muted); }
+.duty-date-weekdays span:first-child { color: #a3363e; }
+.duty-date-weekdays span:last-child { color: #245fa0; }
+.duty-date-days { touch-action: none; user-select: none; gap: 2px 0; }
+.shared-duty-workspace .duty-date-days button { min-width: 0; min-height: 40px; padding: 0; position: relative; border: 1px solid transparent; border-radius: 3px; background: white; color: var(--shared-duty-ink); font-variant-numeric: tabular-nums; }
+.shared-duty-workspace .duty-date-days button[data-outside] { color: var(--shared-duty-muted); background: #f4f6f8; }
+.shared-duty-workspace .duty-date-days button[aria-pressed=true] { background: #e2eef9; color: #20496b; }
+.shared-duty-workspace .duty-date-days button[data-endpoint] { background: #245b88; color: white; font-weight: 700; }
+.shared-duty-workspace .duty-date-days button:focus-visible { outline: 2px solid #1b527e; outline-offset: 1px; z-index: 1; }
+.duty-date-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
+.duty-date-summary { min-block-size: 1.4em; }
+.duty-date-limits { color: var(--shared-duty-muted); }
+@media (pointer: coarse) {
+  .shared-duty-workspace .duty-date-days button { min-height: 44px; }
+}

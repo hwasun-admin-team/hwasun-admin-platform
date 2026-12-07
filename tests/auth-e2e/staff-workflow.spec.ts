@@ -19,7 +19,8 @@ async function screenshot(page: Page, filename: string) {
 
 async function registerGoal(page: Page, title: string) {
   await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
-  await page.getByRole("textbox", { name: "하위업무 1", exact: true }).fill(title);
+  await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(title);
+  await page.locator("details.shared-duty-form-workflow > summary").click();
   await page.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "업무 종류", exact: true })).toHaveValue("general");
   await page.getByRole("button", { name: "업무 등록 및 보관함 만들기" }).click();
@@ -209,7 +210,7 @@ for (const [mode, label] of [["repeat", "같은 업무 반복"], ["adapt", "비�
     const { commands } = await scenario(page, "staff", [seedCase(true)]);
     await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
     await expect(page.getByLabel("마감일", { exact: true })).toHaveValue(seoulToday());
-    await page.getByRole("textbox", { name: "하위업무 1", exact: true }).fill(activeTitle);
+    await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(activeTitle);
     await page.getByText("진행 절차", { exact: true }).click();
     const modePicker = page.getByRole("group", { name: "업무 시작 방식" });
     const choice = modePicker.getByRole("button", { name: new RegExp(label) });
@@ -390,7 +391,7 @@ test("mobile field fits its Korean category and the keyboard file picker announc
   Object.assign(current.steps[0], { status: "waiting", note: "합성 거래명세서 확인 대기", followUpOn: "2027-02-05" });
   const { files } = await scenario(page, "staff", [current, seedCase(true)]);
   await page.getByRole("button", { name: "내 업무 등록", exact: true }).click();
-  await page.getByRole("textbox", { name: "하위업무 1", exact: true }).fill(activeTitle);
+  await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(activeTitle);
   await page.getByText("진행 절차", { exact: true }).click();
   const modes = page.getByRole("group", { name: "업무 시작 방식" });
   await modes.getByRole("button", { name: /같은 업무 반복/ }).click();

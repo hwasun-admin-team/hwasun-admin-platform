@@ -1,0 +1,50 @@
+.duty-disclosure {
+  min-inline-size: 0;
+  border: 1px solid var(--shared-duty-line, #a9beb6);
+  border-radius: 8px;
+  background: var(--shared-duty-surface, #fff);
+}
+/* Workflow panels also appear on the map and in the archive. Use the calendar's
+   disclosure controls only when those panels are shown inside its drawer. */
+.duty-disclosure,
+.shared-duty-calendar-drawer :is(.work-map-evidence, .workflow-final-evidence, .staff-purchase-execution, .shared-duty-fact-list),
+.shared-duty-calendar-drawer .work-map-evidence li > details,
+.shared-duty-form :is(.sw-stage-plan, .sw-composer-prior, .sw-composer-alternatives) {
+  & > summary {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    box-sizing: border-box;
+    min-block-size: 44px;
+    padding: .5rem .75rem;
+    border-radius: inherit;
+    list-style: none;
+    cursor: pointer;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  & > summary::-webkit-details-marker { display: none; }
+  & > summary::after {
+    content: "";
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    inline-size: .55rem;
+    block-size: .55rem;
+    margin-inline: auto .15rem;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-.13rem) rotate(45deg);
+  }
+  &[open] > summary::after { transform: translateY(.13rem) rotate(225deg); }
+  & > summary:focus-visible { outline: 3px solid var(--shared-duty-green, #236957); outline-offset: 2px; }
+  & > summary > :is(small, .duty-disclosure-value) {
+    margin-inline-start: auto;
+    color: var(--shared-duty-muted, #4a6158);
+    font-size: .8125rem;
+    font-weight: 550;
+    text-align: end;
+  }
+  & > summary:has(> :is(small, .duty-disclosure-value))::after { margin-inline-start: 0; }
+  & > summary:hover { background: var(--shared-duty-pale, #f2f7f4); }
+}
+.duty-disclosure-count > summary > small, .shared-duty-calendar-drawer .duty-disclosure-value { font-variant-numeric: tabular-nums; }

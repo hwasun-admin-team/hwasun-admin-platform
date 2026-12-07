@@ -28,8 +28,9 @@
   border-block: 1px solid #dce7df;
   cursor: pointer;
 }
-.shared-calendar-repeat > span { display: grid; gap: 2px; }
-.shared-calendar-repeat small { color: #52685d; font-size: .77rem; font-weight: 450; }
+.shared-calendar-switch-state { display: grid; justify-items: center; gap: 2px; }
+.shared-calendar-switch-state > small { color: #374d42; font-size: .72rem; font-weight: 700; line-height: 1.1; }
+.shared-calendar-repeat-hint { color: #52685d; font-size: .8rem; }
 .shared-calendar-repeat-field { display: grid; gap: 4px; min-width: 0; }
 .shared-calendar-repeat-field small { color: #52685d; font-size: .8rem; }
 .shared-calendar-repeat input[role="switch"] {

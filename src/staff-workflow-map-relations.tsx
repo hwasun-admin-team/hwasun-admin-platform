@@ -16,6 +16,8 @@ export type WorkflowMapFocus = {
 };
 type Props = {
   focus: WorkflowMapFocus;
+  calendarRecord?: WorkflowSourceRecord;
+  onOpenLinkedCase?: (id: string) => void;
   snapshot: WorkflowMapSnapshot;
   tasks: readonly SharedDuty[];
   cases: readonly WorkflowCaseSummary[];
@@ -62,6 +64,7 @@ function EditRelation({ props, actions, mode, close }: {
   const previous = "link" in mode ? mode.link : undefined;
   const fixedGoal = mode.kind === "addSource" ? focus.caseId : undefined;
   const fixedSource = mode.kind === "addGoal" ? focus.dutyId : undefined;
+  const pinned = fixedSource ? props.calendarRecord : undefined;
   const [day, setDay] = useState(fixedSource ? focus.occurrenceOn ?? "" : "");
   const [query, setQuery] = useState("");
   const [choice, setChoice] = useState("");
@@ -69,16 +72,16 @@ function EditRelation({ props, actions, mode, close }: {
   const [stage, setStage] = useState(previous?.stepKey ?? (fixedGoal ? focus.stepKey ?? "" : ""));
   const [fileIds, setFileIds] = useState<string[]>([]);
   const caseIds = useMemo(() => new Set(snapshot.cases.map(row => row.id)), [snapshot.cases]);
-  const records = useMemo(() => previous ? [] : workflowSourceRecords(
+  const records = useMemo(() => previous || pinned ? [] : workflowSourceRecords(
     fixedSource ? tasks.filter(row => row.id === fixedSource) : tasks, fixedGoal ?? "", day, "all", caseIds,
   ).filter(record => (!fixedSource || focus.childIndex === undefined || record.childIndex === focus.childIndex) &&
     (record.title + " " + record.task.title).normalize("NFKC").toLocaleLowerCase("ko").includes(query.trim().normalize("NFKC").toLocaleLowerCase("ko"))),
-  [previous, fixedSource, tasks, fixedGoal, day, caseIds, focus.childIndex, query]);
+  [previous, pinned, fixedSource, tasks, fixedGoal, day, caseIds, focus.childIndex, query]);
   const wholeRecords = records.filter(record => record.wholeCase);
   const datedRecords = records.filter(record => !record.wholeCase);
   const focusedSource = day ? datedRecords.find(record => record.childIndex === (focus.childIndex ?? null)) :
     records.length === 1 && !records[0].wholeCase ? records[0] : undefined;
-  const source = records.find(record => workflowSourceKey(record) === choice) ?? (fixedSource ? focusedSource : undefined);
+  const source = pinned ?? records.find(record => workflowSourceKey(record) === choice) ?? (fixedSource ? focusedSource : undefined);
   const sourceId = source?.task.id ?? previous?.dutyId;
   const excluded = useMemo(() => mapDescendants(snapshot.links, sourceId), [snapshot.links, sourceId]);
   const goals = snapshot.cases.filter(row => availableGoal(row) && !excluded.has(row.id));
@@ -105,7 +108,8 @@ function EditRelation({ props, actions, mode, close }: {
       if (saved) close();
     }
   }}><fieldset disabled={actions.busy}>
-    {previous ? <p>{previous.title} · {previous.wholeCase ? "업무 전체" : previous.occurrenceOn ?? "날짜 미정"}{previous.materialCount > 0 && " · 연결된 증빙 " + previous.materialCount + "건 유지"}</p> : <>
+    {previous ? <p>{previous.title} · {previous.wholeCase ? "업무 전체" : previous.occurrenceOn ?? "날짜 미정"}{previous.materialCount > 0 && " · 연결된 증빙 " + previous.materialCount + "건 유지"}</p> : pinned ?
+      <p><strong>{pinned.title}</strong> · {pinned.wholeCase ? "업무 전체" : pinned.occurrenceOn ?? "날짜 미정"}</p> : <>
       <div className="workflow-flow-pair">
         {!fixedSource && <label>업무 검색<input type="search" value={query} onChange={event => {
           setQuery(event.currentTarget.value); setChoice(""); setFileIds([]);
@@ -180,10 +184,13 @@ function RelationPanel(props: Props) {
   const [mode, setMode] = useState<Mode>();
   const close = () => setMode(undefined);
   const goal = !focus.occurrenceOn && focus.childIndex == null ? snapshot.cases.find(row => row.id === focus.caseId) : undefined;
-  const related = snapshot.links.filter(link => link.id === focus.linkId ||
-    (link.caseId === goal?.id && (!focus.stepKey || link.stepKey === focus.stepKey)) ||
-    (!focus.stepKey && link.dutyId === focus.dutyId && (focus.childIndex === undefined || link.childIndex === focus.childIndex) &&
-      (!focus.occurrenceOn || !link.wholeCase && focus.occurrenceOn === link.occurrenceOn)));
+  const related = snapshot.links.filter(link => {
+    if (link.id === focus.linkId || link.caseId === goal?.id && (!focus.stepKey || link.stepKey === focus.stepKey)) return true;
+    if (focus.stepKey || link.dutyId !== focus.dutyId) return false;
+    if (props.calendarRecord) return matchingRecord(link, props.calendarRecord);
+    return (focus.childIndex === undefined || link.childIndex === focus.childIndex) &&
+      (!focus.occurrenceOn || !link.wholeCase && focus.occurrenceOn === link.occurrenceOn);
+  });
   const editing = mode && "link" in mode ? mode.link : undefined;
   const stale = !!editing && !snapshot.links.some(row => row.id === editing.id && row.revision === editing.revision &&
     row.sourceRevision === editing.sourceRevision && row.canMove);
@@ -196,6 +203,8 @@ function RelationPanel(props: Props) {
         <strong>{link.title}{link.wholeCase ? " · 업무 전체" : link.occurrenceOn && " · " + link.occurrenceOn}</strong>
         <p>{parent?.title} › {parent?.stages.find(step => step.key === link.stepKey)?.title}</p>
         <p>연결된 증빙 {link.materialCount}건</p>
+        {props.onOpenLinkedCase && (parent?.id !== goal?.id || link.hasWorkflow) && <button type="button" disabled={actions.busy}
+          onClick={() => props.onOpenLinkedCase?.(link.caseId === goal?.id ? link.dutyId : link.caseId)}>연결 업무 보관함</button>}
         {parent?.canEdit && parent.status === "open" && !mode && <div className="workflow-flow-tools">
           {link.canMove && <button type="button" disabled={actions.busy} onClick={() => setMode({ kind: "move", link })}>연결 변경</button>}
           {link.hasWorkflow && canShare && <button type="button" disabled={actions.busy}
@@ -230,6 +239,7 @@ export function WorkflowMapRelations(props: Props) {
 type BandPairProps = Pick<Props, "snapshot" | "api" | "fileApi" | "actorId" | "canManage" | "locked" | "onPendingChange" | "onChanged"> & {
   sourceCaseId: string;
   targetCaseId?: string;
+  anchorCaseId?: string;
   onClose: (message?: string) => void;
 };
 
@@ -319,15 +329,17 @@ function BandPairSelection(props: BandPairProps) {
   const source = props.snapshot.cases.find(item => item.id === pair.source);
   const target = props.snapshot.cases.find(item => item.id === pair.target);
   const candidates = props.snapshot.cases.filter(item => item.id !== source?.id && (item.canEdit && item.status === "open" || item.id === target?.id));
+  const sources = props.anchorCaseId && target?.id === props.anchorCaseId
+    ? props.snapshot.cases.filter(row => row.id !== target.id) : props.snapshot.cases;
   const option = (row: WorkflowMapCase) => <option key={row.id} value={row.id}>{row.title} · {row.assigneeName}{row.status === "closed" ? " · 보관" : ""}</option>;
   return <form aria-label="띠업무 연결" className="workflow-flow work-map-band-pair" onSubmit={event => event.preventDefault()}>
     <header className="workflow-flow-line"><h3>띠업무 연결</h3><button type="button" disabled={actions.busy} onClick={() => props.onClose()}>닫기</button></header>
     <fieldset className="work-map-pair-body" disabled={actions.busy}>
       <div className="workflow-flow-pair">
-        <label>출발 띠업무<select value={source?.id ?? ""} onChange={event => {
+        <label>출발 띠업무<select value={source?.id ?? ""} disabled={props.anchorCaseId !== undefined && source?.id === props.anchorCaseId} onChange={event => {
           const id = event.currentTarget.value; setPair({ source: id, target: target?.id === id ? "" : target?.id ?? "" });
-        }}><option value="">업무 선택</option>{props.snapshot.cases.map(option)}</select></label>
-        <label>대상 띠업무<select value={target?.id ?? ""} onChange={event => setPair({ source: source?.id ?? "", target: event.currentTarget.value })}>
+        }}><option value="">업무 선택</option>{sources.map(option)}</select></label>
+        <label>대상 띠업무<select value={target?.id ?? ""} disabled={props.anchorCaseId !== undefined && target?.id === props.anchorCaseId} onChange={event => setPair({ source: source?.id ?? "", target: event.currentTarget.value })}>
           <option value="">대상 업무 선택</option>{candidates.map(option)}</select></label>
       </div>
       {source && target && <BandPairFields key={[source.id, target.id, editVersion].join("/")} {...props} source={source} target={target} actions={actions}

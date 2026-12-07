@@ -1,4 +1,4 @@
-import { workflowMapFileMethods } from "./staff-workflow-map-files";
+import { workflowMapFileMethods, type WorkflowFileReference } from "./staff-workflow-map-files";
 export type { MapFileContext, MapFileItem, WorkflowFileReference } from "./staff-workflow-map-files";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decodeFoundationText } from "./foundation-csv-preview";
@@ -98,6 +98,9 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     current();
     if (result.error) {
       if (["42501","28000","PGRST301"].includes(result.error.code)) throw new SharedDutyError("access", "이 업무 자료에 접근할 권한이 없습니다.");
+      if (result.error.message === "staff_duty_reference_selection_changed") throw invalid("선택한 원본을 열람할 수 없습니다. 자료 목록을 새로고침해 주세요.");
+      if (name === "portal_staff_duty_add_reference_files_v1" && result.error.message === "staff_workflow_case_closed")
+        throw invalid("완료된 업무에는 참고 자료를 추가할 수 없습니다.");
       if (["22023","23514","23505","40001"].includes(result.error.code)) throw invalid("업무 상태, 선택한 단계와 원본 파일을 다시 확인해 주세요.");
       throw retry();
     }
@@ -158,6 +161,25 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     ...workflowMapFileMethods(request, download, parseStaffWorkflowFile, workflowMaterialPageSize),
     download,
     list,
+    async addReferenceFiles(dutyId: string, files: readonly WorkflowFileReference[]): Promise<void> {
+      current();
+      if (!opsUUID(dutyId) || !Array.isArray(files) || files.length > 100) throw invalid("업무와 참고 자료를 다시 선택해 주세요.");
+      const target = dutyId.toLowerCase();
+      const originals = new Map<string, WorkflowFileReference>();
+      for (const file of files) {
+        if (!opsUUID(file?.sourceCaseId) || !opsUUID(file.fileId) || file.sourceCaseId.toLowerCase() === target)
+          throw invalid("다른 업무의 원본 자료를 선택해 주세요.");
+        const sourceCaseId = file.sourceCaseId.toLowerCase(), fileId = file.fileId.toLowerCase();
+        originals.set(sourceCaseId + "/" + fileId, { sourceCaseId, fileId });
+      }
+      const references = [...originals.keys()].sort().map(key => originals.get(key)!);
+      const pending = await reserveScopedDutyRequest(scope, "hwasun.duty-reference-files.v1.", [target, references]);
+      const result = await request("portal_staff_duty_add_reference_files_v1", {
+        p_duty_id: target, p_request_id: pending.id, p_files: references,
+      });
+      if (result?.id !== target) throw retry();
+      pending.release();
+    },
     async searchMaterials({ query = "", section = "", dotTitle = "", dotKey = "", offset = 0 }: WorkflowMaterialQuery = {}) {
       if (!Number.isSafeInteger(offset) || offset < 0) throw invalid("자료 목록을 다시 조회해 주세요.");
       return parseLibraryPage(await request("portal_staff_workflow_material_library_v1", {

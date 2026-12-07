@@ -5,12 +5,14 @@ import {
   type MapFileItem, type StaffWorkflowFile, type WorkflowFileReference,
 } from "./staff-workflow-files-api";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
+import "./shared-duty-disclosure.css";
 import "./workflow-reference-files.css";
 
 type FileApi = ReturnType<typeof createStaffWorkflowFilesApi>;
 type FilePanel = { mode: "archive"; context: MapFileContext; onPending: (busy: boolean) => void }
-  | { mode: "picker"; context: MapFileContext; selection: WorkflowFileReference[]; onSelect: (files: WorkflowFileReference[]) => void; beginSelection: () => () => void }
-  | { mode: "saved"; dutyId: string };
+  | { mode: "picker"; context: MapFileContext; selection: WorkflowFileReference[]; onSelect: (files: WorkflowFileReference[]) => void;
+      beginSelection: () => () => void; inline?: boolean; alreadyLinked?: ReadonlySet<string> }
+  | { mode: "saved"; dutyId: string; initiallyOpen?: boolean };
 type Props = { fileApi: FileApi; disabled?: boolean; refresh?: number } & FilePanel;
 const date = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "Asia/Seoul" });
 const referenceLimit = 100;
@@ -20,13 +22,17 @@ const original = (file: StaffWorkflowFile): WorkflowFileReference => ({
 const referenceKey = (ref: WorkflowFileReference) => ref.sourceCaseId + "/" + ref.fileId;
 
 export function WorkflowReferenceFiles(props: Props) {
-  const [open, setOpen] = useState(false);
-  const title = props.mode === "saved" ? "등록할 때 가져온 참고 자료"
+  const [open, setOpen] = useState(props.mode === "saved" && !!props.initiallyOpen);
+  const title = props.mode === "saved" ? "연결된 참고 자료"
     : props.mode === "picker" ? "가져올 참고 자료" : "파일 보관함";
   const identity = props.mode === "saved" ? props.dutyId : JSON.stringify(props.context);
-  return <details className="workflow-reference-files" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>{title}{props.mode === "picker" && props.selection.length > 0 && " · " + props.selection.length + "개 선택"}</summary>
-    {open && <FileRows {...props} key={JSON.stringify([props.mode, identity, props.refresh])} />}
+  const picked = props.mode === "picker" ? props.selection.length : 0;
+  const disclosure = props.mode === "archive" ? "" : picked ? " duty-disclosure duty-disclosure-count" : " duty-disclosure";
+  const list = <FileRows {...props} key={JSON.stringify([props.mode, identity, props.refresh])} />;
+  if (props.mode === "picker" && props.inline) return list;
+  return <details className={"workflow-reference-files" + disclosure} open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary><span>{title}</span>{picked > 0 && <> <small>{picked}개 선택</small></>}</summary>
+    {open && list}
   </details>;
 }
 
@@ -113,7 +119,9 @@ function FileRows(props: Props) {
     void run(async () => {
       const finish = props.beginSelection();
       try {
-        const files = new Map<string, WorkflowFileReference>();
+        const sourceCaseId = "caseId" in props.context && props.context.originalsOnly ? props.context.caseId : undefined;
+        const otherSources = sourceCaseId ? props.selection.filter(ref => ref.sourceCaseId !== sourceCaseId) : [];
+        const files = new Map(otherSources.map(ref => [referenceKey(ref), ref]));
         let next = 0;
         let firstPage: { items: MapFileItem[]; hasMore: boolean } | undefined;
         do {
@@ -121,7 +129,8 @@ function FileRows(props: Props) {
           if (!mounted.current) return;
           firstPage ??= page;
           for (const item of page.items) {
-            if (!defaultsOnly || item.isDefault) files.set(staffWorkflowOriginalKey(item.file), original(item.file));
+            const key = staffWorkflowOriginalKey(item.file);
+            if ((!defaultsOnly || item.isDefault) && !props.alreadyLinked?.has(key)) files.set(key, original(item.file));
           }
           if (files.size > referenceLimit) throw new Error("한 번에 100개까지 가져올 수 있습니다. 필요한 파일을 직접 선택해 주세요.");
           if (!page.hasMore || !page.items.length || (defaultsOnly && page.items.some(item => !item.isDefault))) break;
@@ -146,17 +155,18 @@ function FileRows(props: Props) {
     </div>}
     {error && <p role="alert">{error} <button type="button" disabled={locked} onClick={() => {setOffset(0); setReload(n => n + 1);}}>다시 조회</button></p>}
     {(loading || busy && props.mode === "picker") && <p role="status">파일을 확인하는 중입니다.</p>}
-    {!rows.length && !loading && !error && <p>{props.mode === "saved" ? "등록할 때 가져온 참고 자료가 없습니다."
+    {!rows.length && !loading && !error && <p>{props.mode === "saved" ? "연결된 참고 자료가 없습니다."
       : "이 범위에서 열람할 수 있는 파일이 없습니다."}</p>}
     {!!rows.length && <ul>{rows.map(row => {
       const key = staffWorkflowOriginalKey(row.file);
       const path = [row.caseTitle, row.stepTitle, row.dotTitle].filter(Boolean).join(" › ");
       return <li key={key}>
         {props.mode === "picker" ? <label className="workflow-reference-choice">
-          <input type="checkbox" checked={selected.has(key)} disabled={locked || !selected.has(key) && selected.size >= referenceLimit}
+          <input type="checkbox" checked={selected.has(key) || !!props.alreadyLinked?.has(key)}
+            disabled={locked || props.alreadyLinked?.has(key) || !selected.has(key) && selected.size >= referenceLimit}
             onChange={event => props.onSelect(event.currentTarget.checked
               ? [...props.selection, original(row.file)] : props.selection.filter(ref => referenceKey(ref) !== key))} />
-          <strong>{row.file.name}</strong>
+          <strong>{row.file.name}</strong>{props.alreadyLinked?.has(key) && <small>연결됨</small>}
         </label> : <strong>{row.file.name}</strong>}
         <span>{path}</span>
         {row.sourceTitle !== row.caseTitle && <span>원본 업무 · {row.sourceTitle}</span>}

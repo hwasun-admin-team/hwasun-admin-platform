@@ -75,7 +75,7 @@ test("calendar file choices cover all pages, follow updated defaults, and let a 
       rows.pop();
       return route.fulfill({ status: 400, json: { code: "22023", message: "staff_duty_reference_selection_changed" } });
     });
-    const title = drawer.getByRole("textbox", { name: "하위업무 1", exact: true });
+    const title = drawer.getByRole("textbox", { name: "업무 명", exact: true });
     await title.fill("주간 참고용 업무");
     await drawer.locator(".shared-duty-form button[type=submit]").click();
     await expect(drawer.getByRole("alert")).toContainText("선택한 참고 자료");
