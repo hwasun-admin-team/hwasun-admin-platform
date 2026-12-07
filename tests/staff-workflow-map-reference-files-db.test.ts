@@ -26,6 +26,8 @@ const catalog = (actor:string, context:object, offset=0) => asActor<{hasMore:boo
   actor,"select public.portal_staff_workflow_map_files_v1($1,$2,$3,$4) result",[project,actor,context,offset]);
 const mark = (actor:string, context:object, source:string, file:string, enabled:boolean) => asActor<boolean>(
   actor,"select public.portal_staff_workflow_map_mark_file_v1($1,$2,$3,$4,$5,$6) result",[project,actor,context,source,file,enabled]);
+const addReferences = (actor:string, target:string, files:unknown[], token=randomUUID()) => asActor<{id:string}>(
+  actor,"select public.portal_staff_duty_add_reference_files_v1($1,$2,$3,$4,$5) result",[project,actor,token,target,files]);
 async function file(caseId:string, dot:string, filename:string) {
   const id=randomUUID();
   const {path}=await asActor<{path:string}>(owner,"select public.portal_staff_workflow_dot_file_prepare_v1($1,$2,$3,$4,'material',$5,$6,$7,'text/plain',3,$8) result",
@@ -39,11 +41,91 @@ beforeAll(async () => {
   await openWorkflowMapDatabase();
   for (const migration of ["20261203060500_staff_duty_coassignees","20261203071000_staff_workflow_whiteboard",
     "20261203071001_staff_workflow_related_bands","20261204025721_staff_workflow_map_defaults","20261204025747_staff_workflow_map_reference_files",
-    "20261204030731_staff_workflow_map_source_procedure"]) {
+    "20261204030731_staff_workflow_map_source_procedure","20261207092200_staff_duty_add_reference_files"]) {
     await db.exec(readFileSync("supabase/migrations/"+migration+".sql","utf8"));
   }
 },30000);
 afterAll(()=>db.close());
+
+it("appends selected originals to an existing duty or workflow while preserving previous selections and their attribution",async()=>{
+  const source=await create(owner,duty(owner,"공유된 참고 문서","team"));
+  const originals=[];
+  for (const name of ["양식","예시","점검표"]) {
+    originals.push({sourceCaseId:source.id,fileId:(await file(source.id,"invoice",name+".txt")).id});
+  }
+  const [first,second,third]=originals;
+  const plain=await create(colleague,{...duty(colleague,"저장된 업무"),referenceFiles:[first]},randomUUID(),false);
+  const workflow=await create(colleague,duty(colleague,"진행 중인 업무"));
+  const token=randomUUID();
+  expect(await addReferences(manager,plain.id,[second,first,second],token)).toEqual({id:plain.id});
+  expect(await addReferences(manager,plain.id,[first,second],token)).toEqual({id:plain.id});
+  await expect(addReferences(manager,workflow.id,[first,second],token)).rejects.toMatchObject({code:"40001"});
+  await expect(addReferences(manager,plain.id,[third],token)).rejects.toMatchObject({code:"40001"});
+  await addReferences(colleague,plain.id,[second,third]);
+  await addReferences(colleague,plain.id,[]);
+  const rows=await db.query<{file_id:string;selected_by:string}>(
+    "select file_id,selected_by from portal_private.staff_duty_reference_files where duty_id=$1",[plain.id]);
+  expect(rows.rows).toHaveLength(3);
+  expect(rows.rows).toContainEqual({file_id:first.fileId,selected_by:colleague});
+  expect(rows.rows).toContainEqual({file_id:second.fileId,selected_by:manager});
+  await addReferences(colleague,workflow.id,[third]);
+  expect((await catalog(colleague,{caseId:workflow.id,referencesOnly:true})).items).toMatchObject([{file:{id:third.fileId}}]);
+  expect(await asActor(colleague,"select public.portal_staff_workflow_file_list_v1($1,$2,$3) result",[project,colleague,workflow.id])).toEqual([]);
+});
+
+it("authorizes the current actor, target and every original before an append or retry",async()=>{
+  const source=await create(owner,duty(owner,"접근 범위 확인","team"));
+  const hidden=await create(owner,duty(owner,"비공개 원본"));
+  const target=await create(colleague,duty(colleague,"공개된 대상으로의 연결","team"));
+  const own=await create(colleague,duty(colleague,"개별 저장 업무"),randomUUID(),false);
+  const valid={sourceCaseId:source.id,fileId:(await file(source.id,"invoice","팀 파일.txt")).id};
+  const other={sourceCaseId:hidden.id,fileId:(await file(hidden.id,"invoice","비공개 파일.txt")).id};
+  await expect(addReferences(owner,target.id,[valid])).rejects.toMatchObject({code:"42501"});
+  await expect(addReferences(owner,own.id,[valid])).rejects.toMatchObject({code:"42501"});
+  await expect(addReferences(colleague,randomUUID(),[valid])).rejects.toMatchObject({code:"42501"});
+  await expect(asActor(colleague,"select public.portal_staff_duty_add_reference_files_v1($1,$2,$3,$4,$5) result",
+    [project,manager,randomUUID(),target.id,[valid]])).rejects.toMatchObject({code:"42501"});
+  await expect(addReferences(colleague,target.id,[valid,other])).rejects.toThrow("staff_duty_reference_selection_changed");
+  await expect(addReferences(colleague,target.id,[{...valid,sourceCaseId:source.id,fileId:other.fileId}])).rejects.toThrow("staff_duty_reference_selection_changed");
+  const finalId=randomUUID();
+  await db.query(`insert into portal_private.staff_workflow_files(project_id,case_id,id,kind,filename,mime,size_bytes,sha256,uploader,uploader_name,committed_at)
+    values($1,$2,$3,'final','최종본.pdf','application/pdf',1,$4,$5,'담당자',now())`,[project,source.id,finalId,"a".repeat(64),owner]);
+  await expect(addReferences(colleague,target.id,[{sourceCaseId:source.id,fileId:finalId}])).rejects.toThrow("staff_duty_reference_selection_changed");
+  expect((await catalog(colleague,{caseId:target.id,referencesOnly:true})).items).toEqual([]);
+  const token=randomUUID();
+  await addReferences(colleague,target.id,[valid],token);
+  await db.query("update portal_private.staff_duty_tasks set shared_team=null where id=$1",[source.id]);
+  await expect(addReferences(colleague,target.id,[valid],token)).rejects.toThrow("staff_duty_reference_selection_changed");
+  expect((await catalog(colleague,{caseId:target.id,referencesOnly:true})).items).toEqual([]);
+  await db.query("update portal_private.staff_workflow_cases set status='closed',outcome='완료' where id=$1",[target.id]);
+  await expect(addReferences(manager,target.id,[other])).rejects.toThrow("staff_workflow_case_closed");
+  await db.query("update portal_private.staff_duty_tasks set completed_at=now(),completed_by=assignee_id,completed_by_name=assignee_name where id=$1",[own.id]);
+  await expect(addReferences(colleague,own.id,[])).rejects.toThrow("staff_workflow_case_closed");
+});
+
+it("paginates only the chosen source's submitted originals even when its category and incoming references include other cases", async()=>{
+  const name="원본 업무 필터";
+  const source=await create(owner,duty(owner,name,"team"));
+  const sibling=await create(owner,duty(owner,name,"team"));
+  const other={sourceCaseId:sibling.id,fileId:(await file(sibling.id,"invoice","다른 업무의 원본.txt")).id};
+  await addReferences(owner,source.id,[other]);
+  await db.query(`insert into portal_private.staff_workflow_files(project_id,case_id,id,kind,step_key,filename,mime,size_bytes,sha256,uploader,uploader_name,committed_at)
+    select $1,$2,gen_random_uuid(),'material',$3,'자료 '||i||'.txt','text/plain',1,$4,$5,'담당자',now()
+    from generate_series(1,31) i`,[project,source.id,step,"a".repeat(64),owner]);
+  const context={caseId:source.id,originalsOnly:true};
+  const page=await catalog(colleague,context);
+  const last=await catalog(colleague,context,30);
+  expect(page.hasMore).toBe(true);
+  expect(page.items).toHaveLength(30);
+  expect(last.hasMore).toBe(false);
+  expect(last.items).toHaveLength(1);
+  const all=[...page.items,...last.items];
+  expect(new Set(all.map(row=>row.file.id)).size).toBe(31);
+  expect(all.every(row=>row.file.caseId===source.id)).toBe(true);
+  expect((await catalog(colleague,{caseId:sibling.id,originalsOnly:true})).items).toMatchObject([{file:{id:other.fileId}}]);
+  await db.query("update portal_private.staff_duty_tasks set shared_team=null where id=$1",[source.id]);
+  await expect(catalog(colleague,context)).rejects.toMatchObject({code:"42501"});
+});
 
 it("finds originals by the selected stage or DOT and the same classification, and retains source ownership of default forms",async()=>{
   const source=await create(owner,duty(owner,middle,"team"));

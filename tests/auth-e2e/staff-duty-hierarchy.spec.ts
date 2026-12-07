@@ -72,9 +72,9 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await setupInstitution();
     await openCalendar(page, "staff", service);
     const form = await registration(page);
-    const major = form.getByRole("combobox", { name: "대분류", exact: true });
+    const major = form.getByRole("combobox", { name: "대분류(선택)", exact: true });
     const middle = form.getByRole("combobox", { name: "중분류 선택하기", exact: true });
-    const child = form.getByRole("textbox", { name: "하위업무 1", exact: true });
+    const child = form.getByRole("textbox", { name: "업무 명", exact: true });
     await expect(form.getByRole("textbox", { name: "업무명", exact: true })).toHaveCount(0);
     await expect(form.getByRole("textbox", { name: "업무 분류", exact: true })).toHaveCount(0);
     await major.selectOption({ label: education });
@@ -99,11 +99,20 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await major.selectOption({ label: finance });
     await middle.selectOption(financeOption);
     await child.fill(childTitle);
-    await form.getByText("협업·팀 공유", { exact: true }).click();
+    await expect(form.getByText("담당자 변경", { exact: true })).toHaveCount(0);
+    const participants = form.locator(".duty-registration-sharing > summary");
+    await expect(participants).toHaveText("참여자1명");
+    await expect(form.getByRole("checkbox", { name: new RegExp(partnerName) })).toBeHidden();
+    await participants.focus();
+    await participants.press("Enter");
+    await expect(form.locator(".duty-registration-participant")).toContainText(primaryName);
     const coworkers = form.getByRole("group", { name: "함께 수행할 직원", exact: true });
     await coworkers.getByRole("checkbox", { name: new RegExp(partnerName) }).check();
+    await expect(participants).toHaveText("참여자2명");
+    await expect(form.locator(".duty-registration-participant").filter({ hasText: "공동 담당자" })).toContainText(partnerName);
     await expect(form.getByRole("checkbox", { name: /같은 팀에 공유/ })).not.toBeChecked();
     await captureRegistration(page, "registration-desktop.png");
+    await form.locator("details.shared-duty-form-workflow > summary").click();
     await form.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
     const firstStage = form.locator("[data-workflow-stage-plan]").first();
     await firstStage.locator("summary").click();
@@ -155,8 +164,8 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await drawer.getByRole("button", { name: "닫기", exact: true }).click();
 
     const direct = await registration(coworker);
-    await direct.getByRole("combobox", { name: "대분류", exact: true }).selectOption({ label: education });
-    await direct.getByRole("textbox", { name: "하위업무 1", exact: true }).fill(directTitle);
+    await direct.getByRole("combobox", { name: "대분류(선택)", exact: true }).selectOption({ label: education });
+    await direct.getByRole("textbox", { name: "업무 명", exact: true }).fill(directTitle);
     await direct.getByRole("switch", { name: "반복 업무로 표시", exact: true }).check();
     await direct.getByRole("combobox", { name: "반복 주기", exact: true }).selectOption("weekly");
     await captureRegistration(coworker, "registration-mobile.png");
@@ -188,7 +197,7 @@ test("calendar chooses the map procedure by the board identity and edits only th
     ]}}));
     await page.reload();
     const form = await registration(page);
-    const major = form.getByRole("combobox",{name:"대분류",exact:true});
+    const major = form.getByRole("combobox",{name:"대분류(선택)",exact:true});
     const middle = form.getByRole("combobox",{name:"중분류 선택하기"});
     await major.selectOption({label:finance});
     await middle.selectOption(financeTask);

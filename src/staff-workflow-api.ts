@@ -1,3 +1,4 @@
+import { createDutyRelationHistoryApi } from "./duty-relation-history-api";
 import { dutyAssignmentErrors, normalizeDutyAssignment, parseDutyAssignment } from "./shared-duty-assignees";
 import { parseRegistrationSource } from "./staff-workflow-whiteboard";
 import { createStaffWorkflowMapApi } from "./staff-workflow-map-api";
@@ -10,7 +11,7 @@ import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHando
 import { parseStaffWorkflowFile } from "./staff-workflow-files-api";
 import { createStaffPurchaseExecutionApi } from "./staff-purchase-execution-api";
 import { opsUUID } from "./operations-model";
-import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
+import { SharedDutyError, stageLinkChangedError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import {
   parseWorkflowStepPlan, workflowCategoryLabels, workflowModeLabels, workflowRequirementLabels, workflowStatusLabels,
@@ -152,6 +153,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     check();
     const { data, error } = response;
     if (error) {
+      if (error.message === "staff_duty_stage_link_changed") throw stageLinkChangedError();
       if (error.message === "staff_duty_reference_selection_changed")
         throw new SharedDutyError("invalid", "선택한 참고 자료를 열람할 수 없습니다. 자료를 다시 선택해 주세요.", "referenceFiles");
       if (Object.hasOwn(dutyAssignmentErrors, error.message)) throw new SharedDutyError("invalid", dutyAssignmentErrors[error.message]);
@@ -168,6 +170,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
   }
   return {
     map: createStaffWorkflowMapApi(scope, call),
+    relationHistory: createDutyRelationHistoryApi(call),
     stageMemos: createStaffStageMemoApi(scope, call),
     help: createStaffStageHelpApi(client, scope, active),
     purchase: createStaffPurchaseExecutionApi(client, scope, active),
@@ -214,7 +217,10 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
       return { id };
     },
     async command(command: WorkflowCommand, requestId: string) {
-      const result = await call("portal_staff_workflow_command_v1", { p_request_id: requestId, p_command: normalizeWorkflowCommand(command) });
+      const args = { p_request_id: requestId, p_command: normalizeWorkflowCommand(command) };
+      const result = command.op === "create" && command.task.linkToStage
+        ? await call("portal_staff_duty_create_link_v1", { ...args, p_workflow: true })
+        : await call("portal_staff_workflow_command_v1", args);
       const id = uuid(result.id);
       if (command.op !== "create" && id !== (command.op === "attach" ? command.dutyId : command.id)) return malformed();
       return { id, revision: integer(result.revision, 1, Number.MAX_SAFE_INTEGER) };

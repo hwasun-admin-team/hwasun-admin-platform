@@ -107,7 +107,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     }
     await map.getByRole("button", { name: "업무 등록", exact: true }).click();
     const added = "추가 정산 문의";
-    await page.getByRole("textbox", { name: "하위업무 1", exact: true }).fill(added);
+    await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(added);
     await page.getByRole("button", { name: "등록 저장", exact: true }).click();
     await expect(map.locator('button[data-title="' + added + '"]')).toBeVisible();
   } finally {

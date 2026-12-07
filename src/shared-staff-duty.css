@@ -212,7 +212,11 @@
 .shared-duty-form legend { padding: 0 0 10px; font-weight: 700; }
 .shared-duty-form label { display: grid; gap: 4px; min-width: 0; font-size: .9rem; font-weight: 620; }
 .shared-duty-hierarchy-selects, .shared-duty-form-children, .shared-duty-form .shared-duty-actions { grid-column: 1 / -1; }
-.shared-duty-hierarchy-selects { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.shared-duty-hierarchy-selects {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 8px;
+}
 .shared-duty-register-shapes {
   grid-column: 1 / -1;
   display: flex;
@@ -244,26 +248,10 @@
   font-size: 1rem;
 }
 .shared-duty-form textarea { resize: vertical; }
-.shared-duty-form-calendar {
-  grid-column: 1 / -1;
-  border: 1px solid var(--shared-duty-line);
-  border-radius: 8px;
-  padding: 0 12px;
-}
-.shared-duty-form-calendar[open] { padding-block-end: 12px; }
-.shared-duty-form-calendar > summary {
-  cursor: pointer;
-  padding-block: 10px;
-  font-weight: 650;
-}
+.shared-duty-form-calendar { grid-column: 1 / -1; }
+.shared-duty-form-calendar[open] > fieldset { margin: 0 .75rem .75rem; }
+.shared-duty-form-workflow[open] > .sw-composer { margin: 0 .75rem .75rem; }
 .shared-duty-form-children { display: grid; gap: 8px; justify-items: start; }
-.shared-duty-form-workflow[open] > summary { margin-bottom: 8px; }
-.shared-duty-form-workflow > summary {
-  min-block-size: 44px;
-  align-content: center;
-  cursor: pointer;
-  font-weight: 660;
-}
 .shared-duty-form-children, .shared-duty-form-workflow { grid-column: 1 / -1; min-width: 0; }
 .shared-duty-form-children ol {
   display: grid;
@@ -282,6 +270,8 @@
   border-inline-start: 3px solid var(--shared-duty-line);
   background: #f6f9f7;
 }
+.shared-duty-form-children li:first-child { padding: 0; border: 0; background: none; }
+.shared-duty-form-children li:only-child { grid-template-columns: minmax(0, 1fr); }
 .shared-duty-form .shared-duty-actions { justify-content: flex-end; }
 
 @container shared-duties (min-width: 48rem) {
@@ -471,6 +461,3 @@
 
 .shared-duty-entry-path { margin-block: .35rem; color: #385b50; font-size: .9rem; }
 .shared-duty-child-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.shared-duty-child-types { width: 100%; min-width: 0; }
-.shared-duty-child-types > summary { min-height: 44px; align-content: center; cursor: pointer; }
-.shared-duty-child-types label + label { margin-top: 6px; }
