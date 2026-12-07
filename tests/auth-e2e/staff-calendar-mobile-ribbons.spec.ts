@@ -57,7 +57,7 @@ for (const width of [320, 360, 390]) {
       const accountBox = (await account.boundingBox())!;
       expect(accountBox.x + accountBox.width).toBeLessThanOrEqual(width);
       expect(await account.evaluate(link => link.scrollWidth <= link.clientWidth + 1)).toBe(true);
-      await largerText.evaluate(style => style.remove());
+      await largerText.evaluate(style => style.parentNode?.removeChild(style));
     }
     await more.click();
     const expanded = page.locator(".shared-calendar-overflow");
