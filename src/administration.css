@@ -504,7 +504,7 @@
   .admin-brand-sub { font-size: 10px; }
   .admin-topbar .admin-search { display: none; }
   .admin-topbar-right,
-  .admin-topbar-actions { margin-left: auto; gap: 7px; }
+  .admin-topbar-actions { min-width: 0; margin-left: auto; gap: 7px; }
   .admin-mobile-menu { display: inline-flex; }
   .admin-app .admin-menu-toggle { display: inline-flex; align-items: center; justify-content: center; width: 34px; min-width: 34px; min-height: 40px; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--admin-ink); font-size: 20px; }
   .admin-app .admin-brand { gap: 8px; }
@@ -512,8 +512,8 @@
   .admin-app .admin-brand > span:last-child small { font-size: 10px; }
   .admin-app .admin-logo { width: 32px; height: 34px; border-radius: 9px; font-size: 20px; }
   .admin-notification { display: none; }
-  .admin-app .admin-topbar .account-nav { flex: 0 0 auto; flex-wrap: nowrap; gap: 0; }
-  .admin-app .admin-topbar .account-nav a { min-height: 40px; padding: 6px; font-size: 12px; white-space: normal; text-align: center; }
+  .admin-app .admin-topbar .account-nav { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; gap: 0; }
+  .admin-app .admin-topbar .account-nav a { min-width: 0; min-height: 40px; padding: 6px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; text-align: center; }
   .admin-app .admin-topbar .account-nav a:not(:first-of-type) { display: none; }
   .admin-app .admin-shell { display: block; min-height: calc(100vh - 66px); }
   .admin-app .admin-sidebar { display: none; padding: 16px; border-right: 0; border-bottom: 1px solid var(--admin-line); }
