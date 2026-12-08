@@ -1,9 +1,9 @@
 import { EvidenceAccessControl } from "./staff-evidence-access-control";
-import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
+import { CalendarDrawerDraftContext, type CalendarDraftRef, useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { stageMaterials, type StageMaterial } from "./workflow-stage-materials";
 import { dutyStageSnapshot, type DutyStageSnapshot } from "./shared-duty-detail-overview";
 import { dutyAssigneeLabel, dutyAssignees, isDutyAssignedTo } from "./shared-duty-assignees";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SharedDutyError, type SharedDutyScope, type SharedDuty } from "./shared-staff-duty-api";
@@ -251,7 +251,7 @@ function FileUpload({ label, action, location, locked, selected, resetKey, error
   const picker = useRef<HTMLInputElement>(null);
   const selectionId = useId();
   useCalendarDrawerDraft({ dirty: !!selected, busy: !!selected && locked, canSave: !locked && !onRetry,
-    label: action, save: onUpload });
+    label: action, save: onUpload, discard: onCancel });
   return <div className="workflow-upload" role={location ? "group" : undefined} aria-label={location}>
     {location && <small className="workflow-upload-location">저장 위치 · {location}</small>}
     <div className="workflow-upload-picker">
@@ -325,12 +325,16 @@ function StageMaterialShelf({ fileApi, materials, busy, download }: {
   </>;
 }
 
-function DotSubmissionMaterials({ id, dot, files, fileApi, loaded, busy, locked, reloadToken, upload, download, link, unlink }: {
+function DotSubmissionMaterials({ id, dot, files, fileApi, loaded, error, refreshFiles, fileRevision, registerDraft, busy, locked, reloadToken, upload, download, link, unlink }: {
   id: string;
   dot: WorkflowStageSubtask;
   files: StaffWorkflowFile[];
   fileApi: FilesApi;
   loaded: boolean;
+  error: string;
+  refreshFiles: () => number;
+  fileRevision: number;
+  registerDraft: (ref: CalendarDraftRef) => () => void;
   busy: boolean;
   locked: boolean;
   reloadToken: number;
@@ -339,14 +343,26 @@ function DotSubmissionMaterials({ id, dot, files, fileApi, loaded, busy, locked,
   link: (file: StaffWorkflowFile) => Promise<boolean>;
   unlink: (file: StaffWorkflowFile) => Promise<boolean>;
 }) {
+  const [open, setOpen] = useState(false);
+  const [openedAt, setOpenedAt] = useState(0);
+  const checking = open && fileRevision < openedAt;
+  const [attemptedClose, setAttemptedClose] = useState(false);
+  const drafts = useRef(new Set<CalendarDraftRef>());
+  const register = useCallback((ref: CalendarDraftRef) => {
+    drafts.current.add(ref);
+    const unregister = registerDraft(ref);
+    return () => { drafts.current.delete(ref); unregister(); };
+  }, [registerDraft]);
+  const hasDraft = () => [...drafts.current].some(ref => ref.current.dirty || ref.current.busy);
   const [searchOpen, setSearchOpen] = useState(false);
   const [unlinkError, setUnlinkError] = useState("");
   const recall = useRef<HTMLElement>(null);
   const recurrence = workflowDotRecurrenceLabels[dot.recurrence ?? "once"];
-  const hasFiles = loaded && files.length > 0;
-  const materials = hasFiles ? `첨부파일 ${files.length}개` : loaded ? "자료 추가" : "자료 확인 중";
+  const ready = loaded && !checking;
+  const hasFiles = ready && files.length > 0;
+  const materials = hasFiles ? `첨부파일 ${files.length}개` : ready ? (upload ? "자료 추가" : "자료 없음") : error ? "자료 조회 불가" : "자료 확인 중";
   const hint = dot.evidenceHint?.trim();
-  const quiet = loaded && !hasFiles && dot.recurrence !== "repeat" && !hint;
+  const quiet = ready && !hasFiles && dot.recurrence !== "repeat" && !hint;
   const summary = [dot.title, recurrence, materials, hint && "준비할 자료 · " + hint].filter(Boolean).join(" · ");
   async function detach(file: StaffWorkflowFile) {
     setUnlinkError("");
@@ -356,10 +372,24 @@ function DotSubmissionMaterials({ id, dot, files, fileApi, loaded, busy, locked,
       setUnlinkError(error instanceof Error ? error.message : "자료 연결을 해제하지 못했습니다. 다시 시도해 주세요.");
     }
   }
-  if (!hasFiles && !upload) return quiet ? null : <div className="workflow-dot-readonly-info"><span>{recurrence}</span>{hint && <span>준비할 자료 · {hint}</span>}</div>;
-  return <details id={id} className="workflow-dot-materials" data-quiet={quiet || undefined}>
+  if (!open && !hasFiles && !upload) return quiet ? null : <div className="workflow-dot-readonly-info"><span>{recurrence}</span>{hint && <span>준비할 자료 · {hint}</span>}</div>;
+  return <details id={id} className="workflow-dot-materials" data-quiet={quiet && !!upload || undefined}
+    onToggle={event => {
+      if (event.target !== event.currentTarget) return;
+      const expanded = event.currentTarget.open;
+      if (!expanded && hasDraft()) {
+        event.currentTarget.open = true;
+        setAttemptedClose(true);
+        return;
+      }
+      if (expanded === open) return;
+      setOpen(expanded);
+      setAttemptedClose(false);
+      if (expanded) setOpenedAt(refreshFiles());
+    }}>
     <summary className="workflow-dot-material-summary" aria-label={summary} title={summary}
       onClick={event => {
+        if (open && hasDraft()) { event.preventDefault(); setAttemptedClose(true); return; }
         if (quiet && event.currentTarget.parentElement?.hasAttribute("open")) {
           event.currentTarget.closest("li")?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus({preventScroll:true});
         }
@@ -369,10 +399,12 @@ function DotSubmissionMaterials({ id, dot, files, fileApi, loaded, busy, locked,
       {hint && <span className="workflow-dot-material-hint">{hint}</span>}
       <WorkflowActionIcon icon="expand" />
     </summary>
-    <div className="workflow-dot-submissions">
+    {open && <CalendarDrawerDraftContext.Provider value={register}><div className="workflow-dot-submissions">
+      {attemptedClose && hasDraft() && <p role="status">자료 변경을 저장하거나 취소하면 접을 수 있습니다.</p>}
       {hint && <p className="workflow-subtle">준비할 자료 · {hint}</p>}
-      {loaded && !files.length && <p className="workflow-subtle">제출된 자료가 없습니다.</p>}
-      <CaseFiles fileApi={fileApi} files={loaded ? files : []} busy={busy} download={download} unlink={upload ? detach : undefined}
+      {error && <p role="alert" className="workflow-error">{error}</p>}
+      {ready && !files.length && <p className="workflow-subtle">제출된 자료가 없습니다.</p>}
+      <CaseFiles fileApi={fileApi} files={ready ? files : []} busy={busy} download={download} unlink={upload ? detach : undefined}
         unlinkLocked={locked || !loaded} />
       {unlinkError && <p role="alert" className="workflow-error">{unlinkError}</p>}
       {upload && <>
@@ -384,7 +416,7 @@ function DotSubmissionMaterials({ id, dot, files, fileApi, loaded, busy, locked,
             disabled={locked || !loaded} reloadToken={reloadToken} onLink={link} />}
         </details>
       </>}
-    </div>
+    </div></CalendarDrawerDraftContext.Provider>}
   </details>;
 }
 
@@ -611,20 +643,27 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     return () => { current = false; };
   }, [api, id, reload, reloadToken, dialogMode, initialStepTitle, calendarDrawer]);
 
-  useEffect(() => {
-    let current = true;
-    setFilesLoading(true);
-    setFilesError("");
-    void fileApi.list(id).then(result => {
-      if (current) setFiles(result);
+  const fileQuery = useRef(0);
+  const [fileRevision, setFileRevision] = useState(0);
+  const refreshFiles = useCallback(() => {
+    const revision = ++fileQuery.current;
+    void fileApi.list(id).then(rows => {
+      if (fileQuery.current === revision) { setFiles(rows); setFilesError(""); }
     }).catch(error => {
-      if (current) {
+      if (fileQuery.current === revision) {
         setFiles([]);
         setFilesError(error instanceof Error ? error.message : "저장된 파일을 불러오지 못했습니다.");
       }
-    }).finally(() => { if (current) setFilesLoading(false); });
-    return () => { current = false; };
-  }, [fileApi, id, reload, reloadToken]);
+    }).finally(() => {
+      if (fileQuery.current === revision) { setFileRevision(revision); setFilesLoading(false); }
+    });
+    return revision;
+  }, [fileApi, id]);
+  useEffect(() => {
+    setFilesLoading(true); setFilesError("");
+    refreshFiles();
+    return () => { fileQuery.current++; };
+  }, [refreshFiles, reload, reloadToken]);
 
   useEffect(() => fileApi.access.subscribe((target, visibility) => {
     if (target.source !== "workflow") return;
@@ -632,7 +671,14 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       (file.originalCaseId ?? file.caseId) === target.parentId ? { ...file, visibilityMode: visibility } : file));
   }), [fileApi]);
 
-  const keepsDraft = memoPending || flowBusy || helpBusy || busy || !!retry || !!editing || !!timelineEdit || !!fileDraft || !!outcome.trim();
+  const registerDrawerDraft = useContext(CalendarDrawerDraftContext);
+  const [dotDraftCount, setDotDraftCount] = useState(0);
+  const registerDotDraft = useCallback((ref: CalendarDraftRef) => {
+    const unregister = registerDrawerDraft?.(ref);
+    setDotDraftCount(count => count + 1);
+    return () => { setDotDraftCount(count => count - 1); unregister?.(); };
+  }, [registerDrawerDraft]);
+  const keepsDraft = dotDraftCount > 0 || memoPending || flowBusy || helpBusy || busy || !!retry || !!editing || !!timelineEdit || !!fileDraft || !!outcome.trim();
   useEffect(() => { onPendingChange?.(keepsDraft); }, [keepsDraft, onPendingChange]);
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
 
@@ -779,14 +825,15 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     refresh();
   }
 
-  async function downloadStageMaterial(stepKey: string, file: StaffWorkflowFile) {
+  async function downloadStageMaterial(stepKey: string, file: StaffWorkflowFile, dotKey?: string) {
     const matches = (row: StaffWorkflowFile) => row.caseId === file.caseId && row.id === file.id
       && row.kind === "material" && row.sha256 === file.sha256 && staffWorkflowOriginalKey(row) === staffWorkflowOriginalKey(file);
     async function verifyLocation() {
       if (file.caseId === id) {
         const rows = await fileApi.list(id);
-        if (rows.some(row => matches(row) && row.stepKey === stepKey)) return;
+        if (rows.some(row => matches(row) && row.stepKey === stepKey && (!dotKey || row.dotKey === dotKey))) return;
       }
+      if (dotKey) throw new SharedDutyError("access", "현재 이 점 업무에서 열람할 수 없는 자료입니다.");
       const { links } = await api.flow(id);
       if (!links.some(link => link.caseId === id && link.stepKey === stepKey && link.sourceCaseId === file.caseId && link.files.some(matches))) {
         throw new SharedDutyError("access", "현재 이 단계에서 열람할 수 없는 자료입니다.");
@@ -1323,8 +1370,9 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 renderMaterials={(dot, materialsId) => {
                   const attached = files.filter(file => file.kind === "material" && file.stepKey === step.key && file.dotKey === dot.key);
                   return <DotSubmissionMaterials id={materialsId} dot={dot} files={attached} fileApi={fileApi}
-                    loaded={!filesLoading && !filesError} busy={busy} locked={locked || keepsDraft} reloadToken={reloadToken + reload}
-                    download={download} link={file => updateDotMaterial("link", step.key, dot.key, file)}
+                    loaded={!filesLoading && !filesError} error={filesError} refreshFiles={refreshFiles} fileRevision={fileRevision} registerDraft={registerDotDraft}
+                    busy={busy} locked={locked || keepsDraft} reloadToken={reloadToken + reload}
+                    download={file => void downloadStageMaterial(step.key, file, dot.key)} link={file => updateDotMaterial("link", step.key, dot.key, file)}
                     unlink={file => updateDotMaterial("unlink", step.key, dot.key, file)}
                     upload={canSubmitDot && fileUploader("material", step.key, dot.title + " 제출 자료 파일", "점 업무 자료 저장", dot.key)} />;
                 }}
@@ -1337,7 +1385,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               {step.hint && <p className="workflow-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
               {step.note && <p className="workflow-step-note"><strong>진행 사유</strong> <span>{step.note}</span></p>}
               {step.status === "waiting" && <p className="workflow-subtle">재확인일 {step.followUpOn ?? "미정"}</p>}
-              {!calendarDrawer && <CaseFiles fileApi={fileApi} heading="단계 공통 자료" files={stageFiles} busy={busy} download={file => void download(file)} />}
+              {!calendarDrawer && <CaseFiles fileApi={fileApi} heading="단계 공통 자료" files={stageFiles} busy={busy} download={file => void downloadStageMaterial(step.key, file)} />}
               {editing?.key === step.key ? <StepEditor key={editing.revision + ":" + editing.approve} step={step}
                 approve={editing.approve} locked={locked} stale={editing.revision !== snapshot.revision}
                 onRefresh={() => setEditing({ ...editing, revision: snapshot.revision })} onCancel={() => setEditing(null)}

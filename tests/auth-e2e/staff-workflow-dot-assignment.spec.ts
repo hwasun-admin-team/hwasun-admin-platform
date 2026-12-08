@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { dutyDateAdd } from "../../src/staff-duty-progress";
@@ -9,6 +8,7 @@ import { db } from "../staff-workflow-db-fixture";
 import { setupDotPlanDatabase } from "../staff-workflow-dot-plans-db.fixture";
 import { expandCalendarStage, openCalendarRecord, scenario } from "./staff-workflow-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
+import { applySetting, enterSetting } from "./staff-duty-editor-helper";
 
 const pageUrl = "/?view=common-staff-duties";
 const workTitle = "합성 체험학습 준비", dotTitle = "차량 계약 확인";
@@ -22,7 +22,7 @@ async function connectAccount(page: Page, role: "operator" | "staff" | "applican
   page.setDefaultTimeout(15_000);
   await scenario(page, role, []);
   await service.attachRpcs(page, actor, ["portal_staff_duty_list_v1", "portal_staff_workflow_list_v1", "portal_staff_workflow_get_v1",
-    "portal_staff_workflow_flow_v1", plansRpc, "portal_staff_workflow_dot_plan_command_v1", "portal_staff_workflow_file_list_v1",
+    "portal_staff_workflow_command_v1", "portal_staff_workflow_flow_v1", plansRpc, "portal_staff_workflow_dot_plan_command_v1", "portal_staff_workflow_file_list_v1",
     "portal_staff_recall_submission_v1", "portal_staff_evidence_access_v1", "portal_staff_workflow_dot_plan_file_prepare_v1", "portal_staff_workflow_file_commit_v1"]);
   await page.route("**/storage/v1/object/**", async route => {
     const req = route.request(), path = new URL(req.url()).pathname.split("/hwasun-staff-workflow/")[1];
@@ -83,18 +83,40 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await db.query("insert into public.portal_foundation_operators values($1,$2,true)", [ids.project, ids.operator]);
     await db.query("insert into public.portal_operator_records values($1,$2,'교육 담당 A','active')", [ids.project, ids.operator]);
     await db.query("insert into public.portal_access_accounts values($1,$2,'행정 담당 B','staff','active',false),($1,$3,'동료 C','staff','active',false)", [ids.project, ids.staff, ids.applicant]);
-    const initial = await service.run<{id: string}>(ids.operator, "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
-      [ids.project,ids.operator,randomUUID(), { op:"create", category:"general", mode:"new", sourceCaseId:null, basisVersion:baseline.version, year:Number(day.slice(0,4)),
-        task:{ op:"create", title:workTitle, assigneeId:ids.operator, visibility:"private", dueOn:day,
-          calendar:{ startOn:day, importance:"low", recurring:false, color:"#245b88" },
-          metadata:{ leadTeam:"교육팀", expenditure:true, budgetSource:"지자체", paymentMethod:"카드", amount:null, memo:"" } },
-        steps:baseline.steps.map((s,i) => i ? s : {...s,subtasks:[{key:"vehicle",title:dotTitle,important:false,done:false,recurrence:"repeat"}]}) }]);
     await connectAccount(sender, "operator", service, bytes);
+    await sender.getByRole("button", { name: "이 날짜에 업무 등록", exact: true }).click();
+    const form = sender.getByRole("dialog", { name: "새 업무", exact: true });
+    await form.getByRole("textbox", { name: "업무 명", exact: true }).fill(workTitle);
+    await form.getByRole("button", { name: "띠 업무", exact: true }).click();
+    await enterSetting(form, "budget");
+    await form.getByLabel("지출 여부").selectOption("true");
+    await form.getByLabel("예산 출처").selectOption("지자체");
+    await form.getByLabel("결제 방식").selectOption("카드");
+    await applySetting(form);
+    await enterSetting(form, "classification");
+    await form.getByRole("combobox", { name: /주관 팀/ }).selectOption("교육팀");
+    await applySetting(form);
+    await enterSetting(form, "stages");
+    await form.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
+    const plan = form.locator("[data-workflow-stage-plan]").first();
+    await plan.locator(":scope > summary").click();
+    await plan.getByRole("button", { name: /1단계 .* 추가/ }).click();
+    await plan.getByRole("textbox", { name: /1단계 1번 .*명/ }).fill(dotTitle);
+    await plan.getByRole("checkbox", { name: "1단계 1번 중요" }).check();
+    await plan.getByRole("combobox", { name: /1단계 1번 .* 구분/ }).selectOption("repeat");
+    await applySetting(form);
+    const created = sender.waitForResponse(res => res.url().endsWith("/portal_staff_workflow_command_v1"));
+    await form.getByRole("button", { name: "저장", exact: true }).click();
+    const creation = await created;
+    expect(creation.ok()).toBe(true);
+    const initial = await creation.json() as { id: string };
+    await expect(form).toBeHidden();
     const parent = await openCalendarRecord(sender, workTitle);
     const progress = parent.getByRole("progressbar", {name:"필수 단계 진행률"});
     await expect(progress).toHaveAttribute("aria-valuenow","0");
     let stage = await expandCalendarStage(parent, firstStep.key);
     await expect(stage.getByRole("button",{name:firstStep.title + " 자료·도움 요청"})).toBeVisible();
+    await expect(stage.getByRole("img", { name: "중요 점 업무" })).toBeVisible();
     const more = stage.getByRole("button",{name:"점 업무 더보기 · " + dotTitle});
     await more.click();
     await sender.getByRole("menuitem",{name:"점 업무 일정·협조 · " + dotTitle}).click();
@@ -111,7 +133,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await parent.getByRole("button",{name:"닫기",exact:true}).click();
 
     const planRead = "select public.portal_staff_workflow_dot_plans_v1($1,$2,$3,$4,$5,$6) result";
-    const {rows} = await service.run<{rows:{id:string}[]}>(ids.operator,planRead,[ids.project,ids.operator,"case",initial.id,null,null]);
+    const {rows} = await service.run<{rows:{id:string;dotKey:string}[]}>(ids.operator,planRead,[ids.project,ids.operator,"case",initial.id,null,null]);
     expect(rows).toHaveLength(1);
     await expect(service.run(ids.applicant,planRead,[ids.project,ids.applicant,"one",null,rows[0].id,null])).rejects.toThrow();
     await connectAccount(other,"applicant",service,bytes);
@@ -120,9 +142,15 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await connectAccount(worker,"staff",service,bytes);
     const agenda = worker.locator(".shared-duty-calendar-agenda");
     await expect(agenda.getByRole("button",{name:"업무 상세 보기 · " + workTitle,exact:true})).toHaveCount(0);
+    const calendarDot = worker.locator('[data-calendar-dot-row="' + day + '"] .shared-duty-calendar-dot-item')
+      .filter({ hasText: dotTitle });
+    await expect(calendarDot.locator(".shared-calendar-dot-bulb").first()).toBeVisible();
+    await expect(calendarDot.locator('[data-deadline-state="soon"]').first()).toBeVisible();
+    await expect(agenda).toContainText("마감 D-2");
     await agenda.getByRole("button",{name:"업무 상세 보기 · " + dotTitle,exact:true}).click();
     const detail = worker.getByRole("dialog",{name:"점 업무 상세",exact:true});
     await expect(detail.getByText(note,{exact:true})).toBeVisible();
+    await expect(detail.getByText(day + " ~ " + due, { exact: true })).toBeVisible();
     await expect(detail.getByText("교육팀",{exact:true})).toBeVisible();
     await expect(detail.getByText("지·카드",{exact:true})).toBeVisible();
     for (const width of [360,390,768,1109]) {
@@ -141,13 +169,23 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
 
     const stored = await service.run<{case:{ steps: {key:string; subtasks?:{key:string; done:boolean}[]}[] }}>(
       ids.operator, "select public.portal_staff_workflow_get_v1($1,$2,$3) result",[ids.project,ids.operator,initial.id]);
-    expect(stored.case.steps.find(step => step.key === firstStep.key)?.subtasks).toContainEqual(expect.objectContaining({key:"vehicle",done:true}));
+    expect(stored.case.steps.find(step => step.key === firstStep.key)?.subtasks).toContainEqual(expect.objectContaining({key:rows[0].dotKey,done:true,important:true}));
     await sender.reload();
     await openCalendarRecord(sender, workTitle);
     await expect(progress).toHaveAttribute("aria-valuenow","0");
+    const ring = await progress.boundingBox();
+    const heading = await parent.locator(".duty-detail-title").boundingBox();
+    expect(ring && heading && ring.x + ring.width <= heading.x).toBe(true);
     stage = await expandCalendarStage(parent, firstStep.key);
     await expect(stage.getByRole("button",{name:"점 업무 완료 취소 · " + dotTitle})).toBeVisible();
-    await expect(stage.getByText("첨부파일 1개",{exact:true}).or(stage.getByLabel(/첨부파일 1개/)).first()).toBeVisible();
+    const clip = stage.getByRole("button", {name: firstStep.title + " 첨부파일 1개", exact: true});
+    await expect(clip).toBeVisible();
+    await clip.focus();
+    await clip.press("Enter");
+    const shelf = stage.getByRole("region", {name: firstStep.title + " 단계 자료함", exact: true});
+    await expect(shelf.getByRole("region", {name: "점 업무 · " + dotTitle, exact: true})
+      .getByRole("button", {name: submitted.name + " 다운로드", exact: true})).toBeVisible();
+    await clip.click();
     await parent.getByRole("button",{name:"닫기",exact:true}).click();
     const sent = await inbox(sender,true);
     await sent.getByRole("button",{name:new RegExp(dotTitle)}).click();

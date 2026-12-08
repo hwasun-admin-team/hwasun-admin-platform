@@ -12,7 +12,7 @@ import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { recordedDutyTitles } from "./shared-duty-board-defaults";
 import type { CalendarTimelineSource } from "./shared-duty-calendar-timeline";
 import { calendarWeekStart } from "./staff-duty-calendar-days";
-import { dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek, type CalendarInterval } from "./shared-duty-calendar-layout";
+import { calendarOccurrenceDates, compareDotPriority, dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek, type CalendarInterval } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
 import { opsDate } from "./operations-model";
 import { dutyDateAdd } from "./staff-duty-progress";
@@ -87,7 +87,7 @@ type CalendarEntry = {
   plan?: WorkflowDotPlan;
   task: SharedDuty;
   childIndex?: number;
-  occurrenceOn?: string;
+  occurrence?: Pick<CalendarInterval, "occurrenceOn" | "dueOn">;
   title: string;
   workType: SharedDutyStructure["workType"];
   done: boolean;
@@ -137,7 +137,7 @@ function range(date: string, mode: Mode) {
 
 function entryKey(entry: CalendarEntry) {
   const key = entry.childIndex === undefined ? entry.task.id : entry.task.id + ":" + entry.childIndex;
-  return entry.occurrenceOn ? key + ":" + entry.occurrenceOn : key;
+  return entry.occurrence?.occurrenceOn ? key + ":" + entry.occurrence.occurrenceOn : key;
 }
 
 function calendarEntries(task: SharedDuty, includeParent = false): CalendarEntry[] {
@@ -179,17 +179,16 @@ function fromTrigger(trigger: TaskTrigger, tasks: readonly SharedDuty[]) {
   const task = tasks.find(item => item.id === trigger.entry.task.id);
   if (!task) return undefined;
   const current = calendarEntries(task, true).find(entry => entry.childIndex === trigger.entry.childIndex);
-  return current && trigger.entry.occurrenceOn ? { ...current, occurrenceOn: trigger.entry.occurrenceOn } : current;
+  return current && trigger.entry.occurrence ? { ...current, occurrence: trigger.entry.occurrence } : current;
 }
 
-function entryDates({ task, childIndex, occurrenceOn }: CalendarEntry) {
-  const plan = dutyDatePlan(task, childIndex);
-  return occurrenceOn ? { ...plan, startOn: plan.dueOn ? null : occurrenceOn, dueOn: plan.dueOn ? occurrenceOn : null } : plan;
+function entryDates({ task, childIndex, occurrence }: CalendarEntry) {
+  return calendarOccurrenceDates(dutyDatePlan(task, childIndex), occurrence);
 }
 
 function calendarContextTask(entry: CalendarEntry): SharedDuty {
-  const { task, childIndex, occurrenceOn } = entry;
-  if (!occurrenceOn && (childIndex === undefined || !task.structure?.checklist[childIndex]?.schedule)) return task;
+  const { task, childIndex, occurrence } = entry;
+  if (!occurrence && (childIndex === undefined || !task.structure?.checklist[childIndex]?.schedule)) return task;
   const { startOn, dueOn, recurring } = entryDates(entry);
   return { ...task, dueOn, calendar: { ...defaultSharedDutyCalendar, ...task.calendar, startOn, recurring } };
 }
@@ -370,10 +369,10 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
     const completedOn = completedAt ? seoulToday(new Date(completedAt)) : null;
     return dutyCalendarOccurrences(entry.task, entry.childIndex, { start, end }, completedOn, explicitOnly)
       .flatMap(interval => {
-        const occurrence = interval.occurrenceOn ? { ...entry, occurrenceOn: interval.occurrenceOn } : entry;
-        const state = calendarDotSignals(interval.dueOn, today, entry.done, actorId, entry.plan?.requesterId, entry.plan?.assigneeId);
+        const occurrence = interval.occurrenceOn ? { ...entry, occurrence: interval } : entry;
+        const state = signals(occurrence, today, actorId);
         if (!matchesCalendarSignals(signalFilters, entry.task.metadata?.leadTeam ?? null, state)) return [];
-        return [{ entry: occurrence, interval: { ...interval, dotPriority: calendarDotPriority(state, entry.done) }, done: entry.done }];
+        return [{ entry: occurrence, interval: { ...interval, dotPriority: calendarDotPriority(state, entry.done), overdue: state.deadline === "overdue" }, done: entry.done }];
       });
   }), [scopedEntries, start, end, signalFilters, today, actorId]);
   const term = workflowSectionKey(search);
@@ -437,7 +436,7 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
     }
     return items.map(item => ({ ...item, collapsed: !visible.has(entryKey(item.entry)) }))
       .sort((left, right) => Number(left.interval.shape === "dot") - Number(right.interval.shape === "dot")
-        || (left.interval.shape === "dot" ? (left.interval.dotPriority ?? 3) - (right.interval.dotPriority ?? 3) : 0)
+        || (left.interval.shape === "dot" ? compareDotPriority(left.interval, right.interval) : 0)
         || Number(right.collapsed) - Number(left.collapsed));
   }, [overflow, overflowDay, overflowWeek]);
   useLayoutEffect(() => { setOverflow(null); }, [scheduled, busy, mode, start, date, compactBoard]);
@@ -445,7 +444,7 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
   const activeTasks = useMemo(() => scheduled.filter(({ interval }) => date >= interval.from && date <= interval.through)
     .sort((left, right) => Number(left.done) - Number(right.done)
       || Number(left.interval.shape === "dot") - Number(right.interval.shape === "dot")
-      || (left.interval.shape === "dot" ? left.interval.dotPriority - right.interval.dotPriority : 0)
+      || (left.interval.shape === "dot" ? compareDotPriority(left.interval, right.interval) : 0)
       || Number(!!right.interval.shared) - Number(!!left.interval.shared)
       || Number(right.interval.importance === "high") - Number(left.interval.importance === "high")
       || (left.interval.dueOn ?? "9999").localeCompare(right.interval.dueOn ?? "9999")

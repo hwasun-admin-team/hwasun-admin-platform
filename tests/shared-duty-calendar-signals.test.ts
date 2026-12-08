@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calendarDotPriority, calendarDotSignals, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters } from "../src/shared-duty-calendar-signals";
-import { dutyCalendarOccurrences } from "../src/shared-duty-calendar-layout";
+import { calendarOccurrenceDates, dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
 
 describe("date and permission-scoped DOT calendar presentation", () => {
   const at = (due: string | null, done = false, help = false) =>
@@ -18,6 +18,37 @@ describe("date and permission-scoped DOT calendar presentation", () => {
     expect(matchesCalendarSignals({ team:"행정팀", help:"received", deadline:"soon" }, "교육팀", both)).toBe(false);
     expect(matchesCalendarSignals({ ...noSignalFilters, help:"sent" }, "교육팀", both)).toBe(false);
     expect(matchesCalendarSignals({ ...noSignalFilters, deadline:"overdue" }, null, soon)).toBe(false);
+  });
+  it("does not turn a manually placed date into a deadline, while a scheduled repeat keeps its D-3 warning", () => {
+    const task = { dueOn:"2026-12-03", calendar:{startOn:"2026-12-01",importance:"low" as const,
+      color:null,recurring:true,repeat:"weekly" as const}, datePresence:[{date:"2026-12-07",childIndex:null,visible:true}] };
+    const intervals = dutyCalendarOccurrences(task, undefined, { start:"2026-12-01", end:"2026-12-10" });
+    const dates = intervals.map(interval => calendarOccurrenceDates(dutyDatePlan(task), interval));
+    expect(dates.map(({startOn,dueOn}) => [startOn,dueOn])).toEqual([
+      ["2026-12-01","2026-12-03"],["2026-12-01","2026-12-03"],[null,"2026-12-10"],["2026-12-07",null],
+    ]);
+    const imminent = { ...noSignalFilters, deadline:"soon" as const };
+    expect(dates.map(plan => dotDeadlineLabel(at(plan.dueOn)))).toEqual(["기한초과","기한초과","마감 D-3",""]);
+    expect(dates.filter(plan => matchesCalendarSignals(imminent, null, at(plan.dueOn))).map(plan => plan.dueOn))
+      .toEqual(["2026-12-10"]);
+  });
+  it("keeps overdue dots first within each cooperation group even when a high-importance shared dot is also due", () => {
+    const day = "2026-12-06";
+    const item = (entry: string, dueOn: string | null, cooperate: boolean, done = false) => {
+      const state = at(dueOn, done, cooperate);
+      const interval: CalendarInterval = { from:day,through:day,dueOn,color:null,shape:"dot",
+        shared:state.deadline === "soon", importance:state.deadline === "soon" ? "high" : "normal",
+        dotPriority:calendarDotPriority(state, done), overdue:state.deadline === "overdue" };
+      return { entry, interval, done };
+    };
+    const items = [item("기본",null,false), item("일반 임박","2026-12-09", false),
+      item("협조 임박","2026-12-09",true), item("완료","2026-12-06",true,true),
+      item("일반 초과",day,false), item("협조 일반",null,true), item("협조 초과",day,true)];
+    for (const limit of [0, 1]) {
+      const layout = layoutCalendarWeek(items, day, limit);
+      const dots = layout.dotRowsByColumn[0]?.dots ?? layout.headerDotsByColumn[0];
+      expect(dots.map(dot => dot.entry)).toEqual(["협조 초과","협조 임박","협조 일반","일반 초과","일반 임박","기본","완료"]);
+    }
   });
   it("keeps undated DOTs off the grid, one-day DOTs unique and a changed period independent of its siblings", () => {
     const bounds = { start:"2026-11-29", end:"2027-01-03" };
