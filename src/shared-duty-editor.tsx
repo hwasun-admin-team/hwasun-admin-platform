@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
 import { WorkflowActionIcon } from "./workflow-action-button";
 import "./shared-duty-editor.css";
@@ -12,7 +12,7 @@ export type DutyEditorRow = { key: keyof typeof editorLabels; summary: string; f
 type Props = {
   title: "새 업무" | "업무 수정"; nameField: ReactNode; shapeField?: ReactNode; dates: string; rows: DutyEditorRow[];
   busy: boolean; canSave: boolean; error?: ReactNode; signature: string; onRestore: () => () => void;
-  onClose: () => void; onSave: (event: FormEvent<HTMLFormElement>) => void; wrap?: (content: ReactNode) => ReactNode;
+  onClose: () => void; onSave: () => void; wrap?: (content: ReactNode) => ReactNode;
   onCancelConfirmation?:()=>void; preset?: boolean; requested?: {key: DutyEditorRow["key"]}; confirmation?: ReactNode;
 };
 
@@ -20,13 +20,11 @@ type Props = {
 export function SharedDutyEditor(props: Props) {
   const id = useId();
   const [active, setActive] = useState<DutyEditorRow["key"]>();
-  const [discard, setDiscard] = useState(false);
   const initial = useRef(props.signature);
   const restore = useRef<() => void>(undefined);
   const opener = useRef<HTMLButtonElement | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const keep = useRef<HTMLButtonElement>(null);
   const originalScroll = useRef(0);
   const composing = useRef(false);
   const row = props.rows.find(item => item.key === active);
@@ -50,35 +48,30 @@ export function SharedDutyEditor(props: Props) {
       opener.current = null;
     }
   }, [active]);
-  useLayoutEffect(() => { if (discard) keep.current?.focus(); }, [discard]);
   function finish(accept: boolean) {
     if (accept && (row?.error || !form.current?.reportValidity())) return;
     if (!accept) restore.current?.();
     restore.current = undefined;
     setActive(undefined);
   }
-  function close() {
-    if (props.busy || composing.current) return;
+  function escape() {
     if (props.confirmation) props.onCancelConfirmation?.();
-    else if (row) finish(false);
-    else if (discard) setDiscard(false);
-    else if (props.signature !== initial.current) setDiscard(true);
+    else if (row && props.signature === initial.current) finish(false);
     else props.onClose();
+  }
+  function saveDraft() {
+    if (composing.current || props.busy || props.confirmation || !props.canSave || row?.error || !form.current?.reportValidity()) return;
+    props.onSave();
   }
   const contents = <form ref={form} id={id} className="shared-duty-form duty-editor-form"
     onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
     onKeyDown={e => { if (e.key === "Enter" && (e.nativeEvent.isComposing || composing.current)) e.stopPropagation(); }}
-    onSubmit={e => { e.preventDefault(); if (!composing.current && !props.busy && !discard && !props.confirmation) {
-      if (row) finish(true); else if (props.canSave) props.onSave(e);
+    onSubmit={e => { e.preventDefault(); if (!composing.current && !props.busy && !props.confirmation) {
+      if (row) finish(true); else saveDraft();
     } }}>
     {props.error}
-    {discard && <section role="alertdialog" aria-label="작성 중인 변경" className="duty-editor-confirm">
-      <p>저장하지 않은 변경을 버리고 닫을까요?</p>
-      <button type="button" ref={keep} onClick={() => setDiscard(false)}>계속 작성</button>
-      <button type="button" onClick={props.onClose}>변경 버리기</button>
-    </section>}
     {props.confirmation}
-    <fieldset disabled={props.busy || discard || !!props.confirmation} aria-label="업무 기본 설정">
+    <fieldset disabled={props.busy || !!props.confirmation} aria-label="업무 기본 설정">
       <div hidden={!!row} className="duty-editor-main">
         {props.nameField}
         {props.rows.some(item => item.key === "schedule") && <button type="button" className="duty-editor-date"
@@ -100,8 +93,10 @@ export function SharedDutyEditor(props: Props) {
       </section>}
     </fieldset>
   </form>;
-  return <CalendarDrawerShell title={props.title} taskDetail onClose={close} onEscape={close} blocked={props.busy}
-    editorAction={!props.preset && <button type="submit" form={id} className="shared-duty-primary" disabled={!props.canSave || !!row || props.busy || discard || !!props.confirmation}>저장</button>}>
+  return <CalendarDrawerShell title={props.title} taskDetail onClose={props.confirmation ? escape : props.onClose} onEscape={escape} blocked={props.busy}
+    draft={{dirty: !props.confirmation && props.signature !== initial.current, label: "저장하고 닫기",
+      canSave: !props.preset && props.canSave && !row?.error, save: saveDraft}}
+    editorAction={!props.preset && <button type="submit" form={id} className="shared-duty-primary" disabled={!props.canSave || !!row || props.busy || !!props.confirmation}>저장</button>}>
     {props.wrap ? props.wrap(contents) : contents}
   </CalendarDrawerShell>;
 }

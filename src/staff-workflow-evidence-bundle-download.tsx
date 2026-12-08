@@ -5,10 +5,11 @@ type Props = {
   files: readonly StaffWorkflowFile[];
   title: string;
   loadFile: (file: StaffWorkflowFile) => Promise<Blob>;
+  refreshFiles: () => Promise<readonly StaffWorkflowFile[]>;
   active?: () => boolean;
 };
 
-export function WorkflowEvidenceBundleDownload({ files, title, loadFile, active }: Props) {
+export function WorkflowEvidenceBundleDownload({ files, title, loadFile, refreshFiles, active }: Props) {
   const [completed, setCompleted] = useState<number | null>(null);
   const [error, setError] = useState("");
   const inFlight = useRef<AbortController | null>(null);
@@ -26,7 +27,7 @@ export function WorkflowEvidenceBundleDownload({ files, title, loadFile, active 
     setError("");
     try {
       const { makeEvidenceArchive, evidenceArchiveName } = await import("./staff-workflow-evidence-zip");
-      const archive = await makeEvidenceArchive(files, loadFile, current, setCompleted);
+      const archive = await makeEvidenceArchive(files, loadFile, current, setCompleted, refreshFiles);
       if (!current()) return;
       const url = URL.createObjectURL(archive);
       const link = document.createElement("a");

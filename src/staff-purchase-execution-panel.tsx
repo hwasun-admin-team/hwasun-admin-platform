@@ -1,3 +1,4 @@
+import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inventoryOrders } from "./inventory-navigation";
 import { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
@@ -38,6 +39,8 @@ function RequestPicker({ api, caseId, current, busy, save }: {
   const [text, setText] = useState(""), [query, setQuery] = useState(""), [retry, setRetry] = useState(0);
   const activeRequest = current?.state === "requested" ? current.requestId : null;
   const [channel, setChannel] = useState<"online" | "offline">(current?.channel ?? "online"), [id, setId] = useState(activeRequest ?? "");
+  useCalendarDrawerDraft({dirty: id !== (activeRequest ?? "") || channel !== (current?.channel ?? "online"), label: "구입신청 연결",
+    discard: () => { setId(activeRequest ?? ""); setChannel(current?.channel ?? "online"); }});
   const search = useCallback(() => api.findRequests(query), [api, query]);
   const result = useRead(search, retry);
   const rows = result?.data;
@@ -72,6 +75,7 @@ function CorrectRequest({ api, row, busy, save }: {
   api: StaffPurchaseApi; row: StaffPurchaseExecution; busy: boolean; save: (command: Command) => Promise<void>;
 }) {
   const [mode, setMode] = useState<"replace" | "cancel" | null>(null), [note, setNote] = useState("");
+  useCalendarDrawerDraft({dirty: mode === "cancel" && !!note, label: "구입신청 연결 취소 사유", discard: () => { setMode(null); setNote(""); }});
   if (row.state === "cancelled") return <RequestPicker api={api} caseId={row.caseId} current={row} busy={busy} save={save} />;
   return <div>
     <div className="workflow-controls">
@@ -90,12 +94,14 @@ function CorrectRequest({ api, row, busy, save }: {
     </form>}
   </div>;
 }
-function DeliveryFiles({ handoff, fileApi, inbox, active, row }: Pick<Common, "fileApi" | "active"> & { handoff: WorkflowHandoff; inbox: boolean; row: StaffPurchaseExecution }) {
+function DeliveryFiles({ handoff, fileApi, inbox, active, row, refreshFiles }: Pick<Common, "fileApi" | "active"> & {
+  handoff: WorkflowHandoff; inbox: boolean; row: StaffPurchaseExecution; refreshFiles: () => Promise<StaffWorkflowFile[]>;
+}) {
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   return <div><strong>제출된 증빙 파일철</strong><p>{handoff.senderName} · {dateText.format(new Date(handoff.sentAt))} 인계 · {handoff.recipientName} 수신</p>
-    <WorkflowEvidenceBundleDownload files={handoff.files} title={handoff.caseTitle} active={active}
+    <WorkflowEvidenceBundleDownload files={handoff.files} title={handoff.caseTitle} active={active} refreshFiles={refreshFiles}
       loadFile={file => fileApi.downloadHandoff(handoff.id, file, inbox ? null : handoff.caseId)} />
     <ul>{handoff.files.map(file => <li key={file.caseId + file.id}><button type="button" disabled={busy} onClick={async () => {
       if (busy || !active()) return;
@@ -116,6 +122,8 @@ function EvidenceSubmission({ row, options, busy, save }: {
   row: StaffPurchaseExecution; options: WorkflowHandoff[]; busy: boolean; save: (c: Command) => Promise<void>;
 }) {
   const [id, setId] = useState(""), [receiptId, setReceipt] = useState<string | null>(null), [statementId, setStatement] = useState<string | null>(null);
+  useCalendarDrawerDraft({dirty: !!id || receiptId !== null || statementId !== null, label: "지출 증빙 제출",
+    discard: () => { setId(""); setReceipt(null); setStatement(null); }});
   const handoff = options.find(h => h.id === id) ?? (options.length === 1 ? options[0] : undefined);
   const documents = handoff?.files.filter(f => f.id !== row.photoFileId) ?? [];
   const preregistered = documents.find(f => f.id === row.preregistrationFileId);
@@ -153,6 +161,9 @@ function PhysicalRecord({ row, files, stockReady, save, busy }: {
 }) {
   const [photo, setPhoto] = useState(""), [location, setLocation] = useState(row.location), [doc, setDoc] = useState("");
   const [correct, setCorrect] = useState<"photo" | "location" | null>(null);
+  useCalendarDrawerDraft({dirty: !!doc || (correct === "photo" || !row.inspectedAt) && !!photo
+    || (correct === "location" || !row.placedAt) && location !== row.location, label: "물품 입고·검수",
+    discard: () => { setDoc(""); setPhoto(""); setLocation(row.location); setCorrect(null); }});
   const base = { caseId: row.caseId, expectedRevision: row.revision };
   if (!row.preregisteredAt) {
     const originals = [...new Map(files.filter(f => f.kind === "material").map(f => [f.id, f])).values()];
@@ -193,7 +204,9 @@ function ExecutionFields({ row, canLink, common, finance, busy, save, reload }: 
   row: StaffPurchaseExecution; canLink: boolean; common: Common; finance: boolean; busy: boolean;
   save: (c: Command) => Promise<void>; reload: number;
 }) {
-  const [when, setWhen] = useState(seoulToday), [note, setNote] = useState("");
+  const initialDate = useRef(seoulToday());
+  const [when, setWhen] = useState(initialDate.current), [note, setNote] = useState("");
+  useCalendarDrawerDraft({dirty: !!note || when !== initialDate.current, label: "지출 원장", discard: () => { setWhen(initialDate.current); setNote(""); }});
   const [retry, setRetry] = useState(0);
   const load = useCallback(() => common.flowApi.flow(finance ? null : row.caseId), [common.flowApi, finance, row.caseId]);
   const maySubmit = !finance && row.canEdit && (row.state === "paid" || row.state === "returned");
@@ -251,7 +264,12 @@ function ExecutionFields({ row, canLink, common, finance, busy, save, reload }: 
       {stockReady === null && row.placedAt && !row.canSubmit && <p>입고 수량 또는 잔량 종결을 물품 담당자에게 확인해 주세요.</p>}
       <PhysicalRecord row={row} stockReady={stockReady} files={receivedFiles} save={save} busy={busy} />
     </>}
-    {linked && <DeliveryFiles key={linked.id} handoff={linked} row={row} fileApi={common.fileApi} active={common.active} inbox={finance} />}
+    {linked && <DeliveryFiles key={linked.id} handoff={linked} row={row} fileApi={common.fileApi} active={common.active} inbox={finance}
+      refreshFiles={async () => {
+        const [current, flow] = await Promise.all([common.api.byCase(row.caseId), load()]);
+        if (current.execution?.handoffId !== linked.id) return [];
+        return flow.handoffs.find(handoff => handoff.id === linked.id && handoff.fileScope === "case")?.files ?? [];
+      }} />}
     {maySubmit && !!flow?.data && <EvidenceSubmission row={row} busy={busy} options={sent} save={save} />}
     {row.state === "submitted" && row.canReview && <div>
       <label>행정 검토 의견<textarea maxLength={500} rows={2} value={note} onChange={e => setNote(e.currentTarget.value)} /></label>
@@ -265,6 +283,7 @@ function ExecutionFields({ row, canLink, common, finance, busy, save, reload }: 
 function CasePurchase({ caseId, common, finance, locked = false, onPending }: { caseId: string; common: Common; finance: boolean; locked?: boolean; onPending?: (value: boolean) => void }) {
   const [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
   const flight = useRef(false), mounted = useRef(true);
+  useCalendarDrawerDraft({dirty: false, busy, label: "구매 원장 저장"});
   const reload = refresh + (common.reloadToken ?? 0);
   const load = useCallback(() => common.api.byCase(caseId), [common.api, caseId]);
   const result = useRead(load, reload);

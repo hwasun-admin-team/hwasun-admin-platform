@@ -1,3 +1,5 @@
+import { useRequestEvidence } from "./use-request-evidence";
+import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { useEffect, useRef, useState } from "react";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlow } from "./staff-workflow-flow";
@@ -36,8 +38,7 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
   const [people, setPeople] = useState<Recipient[]>();
   const [directoryError, setDirectoryError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [restrict, setRestrict] = useState(false);
-  const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
+  const [included, setIncluded] = useState<string[]>([]);
   const [error, setError] = useState("");
   const saving = useRef(false);
   const mounted = useRef(false);
@@ -46,14 +47,9 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
   // A live refresh must not silently add newly uploaded files to an open request.
   const [snapshot, setSnapshot] = useState<StaffWorkflowFile[] | null>(() => filesReady ? eligible() : null);
   const targetFiles = snapshot?.filter(file => target === "stage" || selectedDot && file.dotKey === selectedDot.key);
-  const originals = targetFiles?.filter(file => file.stageHelpShareable !== false) ?? null;
-  const groups = new Map<string | null, StaffWorkflowFile[]>();
-  for (const file of originals ?? []) {
-    const key = file.dotKey ?? null;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(file);
-  }
-  const sharedFileIds = (originals ?? []).filter(file => !restrict || !excluded.has(file.id)).map(file => file.id);
+  const access = useRequestEvidence(targetFiles ?? [], recipient, api.access);
+  const originals = access.eligible;
+  const sharedFileIds = originals.filter(file => included.includes(file.id)).map(file => file.id);
 
   useEffect(() => {
     mounted.current = true;
@@ -80,13 +76,10 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
     } catch (e) { if (mounted.current) setError(describeError(e)); }
     finally { saving.current = false; if (mounted.current) onPending(false); }
   }
-  function exclude(files: StaffWorkflowFile[], checked: boolean) {
-    setExcluded(current => {
-      const next = new Set(current);
-      for (const file of files) { if (checked) next.add(file.id); else next.delete(file.id); }
-      return next;
-    });
-  }
+  const signature = JSON.stringify([recipient, target, note, material, [...included].sort()]);
+  const initialSignature = useRef(signature);
+  useCalendarDrawerDraft({dirty: signature !== initialSignature.current, busy: saving.current, label: "자료·도움 요청 보내기",
+    canSave: !locked && hasTarget && !!people?.some(person => person.id === recipient) && !!(note.trim() || material.trim()), save: send});
   return <form className="workflow-help-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
     <fieldset disabled={locked}>
       <label>요청 대상<select required value={target} onChange={e => {
@@ -95,14 +88,14 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
           if (note === initial.note) setNote("");
           if (material === initial.material) setMaterial("");
         }
-        setTarget(next); setError("");
+        setIncluded([]); setTarget(next); setError("");
       }}>
         {dots.length > 0 && <option value="" disabled>요청 대상 선택</option>}
         <option value="stage">단계 전체</option>
         {target.startsWith("dot:") && !selectedDot && <option value={target} disabled>변경된 점 업무 · 다시 선택하세요</option>}
         {dots.map((dot, index) => <option key={dot.key} value={"dot:" + dot.key}>{index + 1}번 점 업무 · {dot.title}</option>)}
       </select></label>
-      <label>받는 담당자 (자료 제공)<select required value={recipient} onChange={event => setRecipient(event.currentTarget.value)}>
+      <label>받는 담당자 (자료 제공)<select required value={recipient} onChange={event => { setRecipient(event.currentTarget.value); setIncluded([]); }}>
         <option value="">{people ? "담당자 선택" : "담당자 조회 중…"}</option>
         {people?.map(person => <option key={person.id} value={person.id}>{person.name}{person.team ? " · " + person.team : ""}</option>)}
       </select></label>
@@ -114,31 +107,23 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
       <section className="workflow-help-scope" aria-label="수신자 접근 범위">
         <strong>수신자 접근 범위</strong>
         <p>수신자는 알림에서 이 요청을 열어 자료를 확인하고 파일과 답변을 제출할 수 있습니다.</p>
-        {!hasTarget ? <p>요청 대상을 선택하면 공유할 자료를 확인할 수 있습니다.</p> : originals === null ? <p>확인된 파일이 없어 기존 자료는 공유하지 않습니다.
-          {filesReady && <button type="button" onClick={() => setSnapshot(eligible())}>공유할 파일 조회</button>}</p>
-          : originals.length > 0 ? <>
-            <p aria-live="polite">현재 {selectedDot ? "점업무" : "단계"}의 제출 자료 {originals.length}개 중 {sharedFileIds.length}개를 공유합니다.</p>
-            <label className="workflow-help-check"><input type="checkbox" checked={restrict}
-              onChange={e => setRestrict(e.currentTarget.checked)} />정보 접근 범위 제한</label>
-            {restrict && <fieldset className="workflow-help-exclusions"><legend>이 요청에서 제외할 자료</legend>
-              <p>이미 업무 열람 권한이 있는 담당자는 기존 권한으로 자료를 확인할 수 있습니다.</p>
-              {Array.from(groups, ([key, files]) => {
-                const index = dots.findIndex(dot => dot.key === key);
-                const title = dots[index]?.title ?? "제출 자료";
-                const duplicate = dots.filter(dot => dot.title === title).length > 1;
-                const label = key ? "점업무 · " + (duplicate ? (index + 1) + "번 " : "") + title : "단계 제출 자료";
-                const count = files.filter(file => excluded.has(file.id)).length;
-                return <div className="workflow-help-file-group" key={key ?? ""}>
-                  <label className="workflow-help-check"><input type="checkbox" checked={count === files.length}
-                    ref={node => { if (node) node.indeterminate = count > 0 && count < files.length; }}
-                    onChange={e => exclude(files, e.currentTarget.checked)} />{label} 전체 제외</label>
-                  {files.map(file => <label className="workflow-help-check workflow-help-file" key={file.id}>
-                    <input type="checkbox" checked={excluded.has(file.id)} onChange={e => exclude([file], e.currentTarget.checked)} />{file.name}
-                  </label>)}
-                </div>;
-              })}
-            </fieldset>}
-          </> : <p>공유할 기존 제출 자료가 없습니다.</p>}
+        {!hasTarget || !recipient ? <p>요청 대상과 받는 담당자를 선택하면 제공할 자료를 확인할 수 있습니다.</p>
+          : snapshot === null ? <p>기존 자료를 선택하지 않았습니다.
+            {filesReady && <button type="button" onClick={() => setSnapshot(eligible())}>공유할 파일 조회</button>}</p>
+          : <>
+            {access.checking && <p role="status">담당자의 자료 열람 범위를 확인하고 있습니다.</p>}
+            {access.failed && <p role="alert">일부 자료의 공개 범위를 확인하지 못했습니다. <button type="button" onClick={access.retry}>다시 확인</button></p>}
+            <fieldset className="workflow-help-exclusions"><legend>이 요청에 제공할 자료</legend>
+              {originals.map(file => <label className="workflow-help-check workflow-help-file" key={file.id}>
+                <input type="checkbox" checked={included.includes(file.id)} onChange={e => {
+                  const checked = e.currentTarget.checked;
+                  setIncluded(previous => checked ? [...previous, file.id] : previous.filter(id => id !== file.id));
+                }} />{file.name}
+              </label>)}
+              <small aria-live="polite">선택한 자료 {sharedFileIds.length}개</small>
+              {!!targetFiles?.length && <small>다른 원본을 제공하려면 자료함에서 이 직원에게 공개 범위를 지정하세요.</small>}
+            </fieldset>
+          </>}
         {targetFiles?.some(file => file.stageHelpShareable === false) && <p>점 협조 전용 자료는 해당 협조 요청에서만 공유할 수 있습니다.</p>}
       </section>
       {error && <p role="alert">{error}</p>}

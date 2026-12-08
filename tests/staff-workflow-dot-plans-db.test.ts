@@ -10,7 +10,7 @@ const read = async(actor:string, mode:string, caseId:string|null=null,id:string|
 const detail = async(actor:string,id:string) => (await read(actor,"one",null,id))[0];
 const change = (actor:string, plan:WorkflowDotPlan, op:string, args={}) =>
   changeDotPlan(actor,{op,id:plan.id,expectedRevision:plan.revision,...args});
-beforeAll(setupDotPlanDatabase,60000);
+beforeAll(() => setupDotPlanDatabase(),60000);
 afterAll(() => db.close());
 
 it("keeps each DOT date independent, projects empty/day/range, and isolates assignment, replies and transport retries",async()=>{

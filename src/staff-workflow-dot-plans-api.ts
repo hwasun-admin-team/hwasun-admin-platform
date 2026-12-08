@@ -1,3 +1,4 @@
+import { recallSubmission } from "./staff-workflow-recall";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dutyDefaultColor } from "./shared-duty-calendar-colors";
 import { dutyBudgetBadge, validDutyMetadata, type DutyMetadata } from "./shared-duty-metadata";
@@ -72,10 +73,13 @@ export function createWorkflowDotPlansApi(client: SupabaseClient, scope: SharedD
   }
   const identity = (p: WorkflowDotPlan) => ({ id: p.id, expectedRevision: p.revision });
   return {
+    access: files.access,
     byCase: (id: string) => list("case", uuid(id)), calendar: () => list("calendar"), mine: () => list("mine"), get,
     save: (input: WorkflowDotPlanInput) => command({ ...input, op: "save" }),
     setDone: (plan: WorkflowDotPlan, done: boolean) => command({ op: "setDone", ...identity(plan), done }),
     cancel: (plan: WorkflowDotPlan) => command({ op: "cancel", ...identity(plan) }),
+    recall: (plan: WorkflowDotPlan, fileId: string | null) =>
+      recallSubmission(scope, call, "dot", plan.id, plan.revision, plan.files, fileId),
     respond: (plan: WorkflowDotPlan, response: string) => command({ op: "respond", ...identity(plan), response }),
     reschedule: (plan: WorkflowDotPlan, startOn: string | null, dueOn: string | null) => command({ op: "reschedule", ...identity(plan), startOn, dueOn }),
     upload: (plan: WorkflowDotPlan, file: File) => files.upload(plan.caseId, "material", file, crypto.randomUUID(), plan.stepKey, plan.dotKey, null, plan.id),

@@ -1,3 +1,4 @@
+import { createEvidenceAccessApi, isEvidenceVisibility, type EvidencePermissions } from "./staff-evidence-access";
 import { workflowMapFileMethods, type WorkflowFileReference } from "./staff-workflow-map-files";
 export type { MapFileContext, MapFileItem, WorkflowFileReference } from "./staff-workflow-map-files";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -10,9 +11,10 @@ import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 export const staffWorkflowFileAccept = foundationFileAccept + ",.txt";
 export const staffWorkflowFileMaxBytes = foundationFileLimit;
 export type StaffWorkflowFileKind = "material" | "final";
-export type StaffWorkflowFile = {
+export type StaffWorkflowFile = EvidencePermissions & {
   id: string; caseId: string; kind: StaffWorkflowFileKind; stepKey: string | null; dotKey?: string | null;
   name: string; mime: string; size: number; sha256: string; uploadedAt: string; uploaderName: string;
+  canRecallSubmission?: boolean;
   stageHelpShareable?: boolean;
   originalCaseId?: string; originalFileId?: string; originalCaseTitle?: string; canShareOriginal?: boolean; relatedBandId?: string;
 };
@@ -43,6 +45,10 @@ export function parseStaffWorkflowFile(input: unknown, caseId: string): StaffWor
       typeof r.mime !== "string" || typeof r.size !== "number" || !Number.isInteger(r.size) || r.size < 1 || r.size > staffWorkflowFileMaxBytes ||
       typeof r.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(r.sha256) ||
       typeof r.uploaderName !== "string" || !r.uploaderName || typeof r.uploadedAt !== "string" || !Number.isFinite(Date.parse(r.uploadedAt))) throw retry();
+  if (r.isResponseOriginal !== undefined && typeof r.isResponseOriginal !== "boolean" ||
+      r.visibilityMode !== undefined && !isEvidenceVisibility(r.visibilityMode) ||
+      r.canManageAccess !== undefined && typeof r.canManageAccess !== "boolean") throw retry();
+  if (r.canRecallSubmission !== undefined && typeof r.canRecallSubmission !== "boolean") throw retry();
   if (r.stageHelpShareable !== undefined && typeof r.stageHelpShareable !== "boolean") throw retry();
   if (r.relatedBandId !== undefined && (!opsUUID(r.relatedBandId) || r.kind !== "material" || r.stepKey !== null ||
       r.dotKey != null || r.canShareOriginal !== false)) throw retry();
@@ -161,6 +167,7 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     return blob;
   }
   return {
+    access: createEvidenceAccessApi(client,scope,active),
     ...workflowMapFileMethods(request, download, parseStaffWorkflowFile, workflowMaterialPageSize),
     download,
     list,

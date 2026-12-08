@@ -22,6 +22,7 @@ import {
 export type { WorkflowCaseSummary, WorkflowCommand, WorkflowDetails, WorkflowStep };
 
 const errors: Record<string, string> = {
+  staff_submission_changed: "제출 내용이 변경되었습니다. 최신 자료를 다시 확인한 뒤 회수해 주세요.",
   staff_dot_plan_invalid: "점 업무, 회차와 입력한 내용을 다시 확인해 주세요.",
   staff_dot_plan_response: "수행 내용을 입력해 주세요.",
   staff_dot_plan_dates: "시작일과 종료일을 함께 선택하고 순서를 확인해 주세요.",
@@ -162,6 +163,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     check();
     const { data, error } = response;
     if (error) {
+      if (error.message === "staff_evidence_share_required") throw new SharedDutyError("invalid", "원본 자료의 공개 범위가 바뀌었습니다. 받는 담당자의 열람 권한을 확인해 주세요.");
       if (error.message === "staff_dot_plan_unavailable")
         throw new SharedDutyError("access", "협조 배정 또는 업무 권한이 변경되어 이 점 업무를 열 수 없습니다.");
       if (error.message === "staff_duty_stage_link_changed") throw stageLinkChangedError();

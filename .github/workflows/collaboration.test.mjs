@@ -23,6 +23,20 @@ test("early development keeps full validation explicit and release checks availa
   assert.match(workflow, /needs: \[plan, core, browser-demo, browser-auth, education-postgres-check, presentation\]/);
 });
 
+test("core type-checks once and runs the same protected build as a standalone check", () => {
+  const core = workflow.split("\n  core:\n")[1].split("\n  browser-demo:\n")[0];
+  const commands = [...core.matchAll(/^        run: (.+)$/gm)].map((match) => match[1]);
+  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const typecheck = "npm run typecheck";
+  const build = "node scripts/cloudflare-build.mjs --check";
+
+  assert.deepEqual(scripts["cloudflare:check"].split(" && "), [typecheck, build]);
+  assert.equal(commands.filter((command) => command === typecheck).length, 1);
+  assert.equal(commands.filter((command) => command === build).length, 1);
+  assert.ok(commands.indexOf(typecheck) < commands.indexOf(build));
+  assert.ok(!commands.includes("npm run cloudflare:check"));
+});
+
 test("PR routes accept shared integration and reject wrong ownership, base and task names", () => {
   const directory = mkdtempSync(join(tmpdir(), "team-pr-route-"));
   try {

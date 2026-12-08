@@ -1,3 +1,4 @@
+import { recallSubmission } from "./staff-workflow-recall";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsUUID } from "./operations-model";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
@@ -11,6 +12,7 @@ export type StageHelpRequest = {
   requestedStepTitle?: string; requestedDotPosition?: number;
   senderId: string; senderName: string; recipientId: string; recipientName: string;
   material?: string | null; state: "requested" | "answered" | "resolved"; note: string; response: string; requestedAt: string;
+  replyRevision?: number; lastRecalledAt?: string | null;
   answeredAt: string | null; resolvedAt: string | null; resolverName: string | null;
   files: StaffWorkflowFile[]; sharedFiles?: SharedStageFile[]; canAnswer: boolean; canResolve: boolean; canOpenCase: boolean;
 };
@@ -20,8 +22,8 @@ export type StageHelpHistoryItem = { request: StageHelpRequest; reasons: HelpRea
 
 export type StageHelpCommand =
   | { op: "request"; caseId: string; stepKey: string; dotKey?: string; expectedDot?: { title: string; position: number }; recipientId: string; material?: string; note: string; sharedFileIds?: string[] }
-  | { op: "answer"; id: string; note: string }
-  | { op: "resolve"; id: string };
+  | { op: "answer"; id: string; note: string; expectedRevision?: number }
+  | { op: "resolve"; id: string; expectedRevision?: number };
 
 const denied = () => new SharedDutyError("access", "현재 계정에서 이 자료 요청을 열거나 처리할 권한이 없습니다.");
 const invalid = (message: string) => new SharedDutyError("invalid", message);
@@ -39,6 +41,8 @@ function parse(input: unknown): StageHelpRequest {
   const dotKey = r.dotKey == null ? null : text(r.dotKey);
   const dotTitle = r.dotTitle == null ? null : text(r.dotTitle);
   if ((dotKey === null) !== (dotTitle === null)) return malformed();
+  const version = r.replyRevision;
+  if (version !== undefined && (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0)) return malformed();
   const position = r.requestedDotPosition;
   if ((position == null) !== (r.requestedStepTitle == null) || (position != null &&
       (!dotKey || typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > 20))) return malformed();
@@ -54,6 +58,7 @@ function parse(input: unknown): StageHelpRequest {
   });
   return { id: uuid(r.id), caseId, caseTitle: text(r.caseTitle), stepKey, stepTitle: text(r.stepTitle), dotKey, dotTitle,
     ...(typeof position === "number" ? { requestedDotPosition: position, requestedStepTitle: text(r.requestedStepTitle) } : {}),
+    ...(typeof version === "number" ? { replyRevision: version, lastRecalledAt: r.lastRecalledAt == null ? null : time(r.lastRecalledAt) } : {}),
     senderId: uuid(r.senderId), senderName: text(r.senderName), recipientId: uuid(r.recipientId), recipientName: text(r.recipientName),
     ...(r.material == null ? {} : { material: text(r.material) }), state: r.state as StageHelpRequest["state"], note: text(r.note), response: text(r.response), requestedAt: time(r.requestedAt),
     answeredAt: r.answeredAt === null ? null : time(r.answeredAt), resolvedAt: r.resolvedAt === null ? null : time(r.resolvedAt),
@@ -71,6 +76,7 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
     catch { check(); return malformed(); }
     check();
     if (result.error) {
+      if (result.error.message === "staff_evidence_share_required") throw invalid("원본 자료의 공개 범위가 바뀌었습니다. 자료함에서 받는 담당자의 열람 권한을 확인해 주세요.");
       if (["42501","28000","PGRST301"].includes(result.error.code)) throw denied();
       if (result.error.message === "staff_help_target_changed" || result.error.message === "staff_help_invalid_step")
         throw invalid("요청 대상의 이름, 순서 또는 단계가 변경되었습니다. 업무를 새로 고친 뒤 요청 대상을 다시 선택해 주세요.");
@@ -105,6 +111,9 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       return files.downloadStageHelp(file, verify);
   }
   return {
+    access: files.access,
+    recall: (row: StageHelpRequest, fileId: string | null) =>
+      recallSubmission(scope, rpc, "stage", row.id, row.replyRevision ?? 0, row.files, fileId),
     byCase: (caseId: string) => list(uuid(caseId), null),
     async count() {
       const n = await rpc("portal_staff_workflow_help_count_v1", {});
@@ -159,7 +168,9 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       check();
       // One destination id per source revision and recipient request, including
       // concurrent tabs and a retry after the original acknowledgement was lost.
-      const fingerprint = new TextEncoder().encode([scope.projectId, scope.userId, targetId, sourceId, fileId].join("/"));
+      const parts = [scope.projectId, scope.userId, targetId, sourceId, fileId];
+      if (target.lastRecalledAt) parts.push(target.lastRecalledAt);
+      const fingerprint = new TextEncoder().encode(parts.join("/"));
       const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", fingerprint));
       hash[6] = (hash[6] & 0x0f) | 0x80;
       hash[8] = (hash[8] & 0x3f) | 0x80;

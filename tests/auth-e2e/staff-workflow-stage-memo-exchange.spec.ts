@@ -13,7 +13,7 @@ const helpHistory = "portal_staff_workflow_help_history_v1";
 const baseUrl = "/?view=common-staff-duties";
 const sharedCheckbox = "이 업무를 볼 수 있는 사람에게 공유";
 const memoRpc = [memoRead, "portal_staff_workflow_stage_memo_save_v1"];
-const helpRpc = ["portal_staff_workflow_help_v1", "portal_staff_workflow_help_count_v1",
+const helpRpc = ["portal_staff_recall_submission_v1", "portal_staff_evidence_access_v1", "portal_staff_workflow_help_v1", "portal_staff_workflow_help_count_v1",
   "portal_staff_workflow_help_command_v1", helpHistory, "portal_staff_workflow_help_file_prepare_v1", "portal_staff_workflow_file_commit_v1"];
 
 async function setup(feature: "memo" | "help") {
@@ -22,8 +22,8 @@ async function setup(feature: "memo" | "help") {
     await db.exec(await readFile("supabase/migrations/20261204004601_staff_workflow_stage_memos.sql", "utf8"));
   } else {
     await setupDotPlanDatabase();
-    for (const migration of ["20261207112100_staff_workflow_dot_plan_files","20261207130000_staff_stage_help_targets",
-      "20261207130001_staff_stage_help_original_scope"]) {
+    for (const migration of ["20261207111900_staff_duty_original_attachments","20261207112100_staff_workflow_dot_plan_files","20261207130000_staff_stage_help_targets",
+      "20261207130001_staff_stage_help_original_scope","20261208012029_staff_evidence_access","20261208012104_staff_submission_recall"]) {
       await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
     }
   }
@@ -198,32 +198,40 @@ test("the material recipient can reuse a matching earlier exchange while another
       await route.fulfill({json:{Key:path,Id:path.split("/").at(-1)}});
     });
     const card = await stage(page,current);
+    // Only a separately permitted original can be included in this request.
+    const sharing = card.getByRole("button",{name:sharedName + " 공개 범위 변경 · 비공개"});
+    await sharing.click();
+    const setting = card.getByRole("region",{name:sharedName + " 원본 공개 범위"});
+    await expect(setting.getByRole("radio",{name:"나만 보기"})).toBeChecked();
+    await setting.getByRole("radio",{name:"일부 공개"}).check();
+    await setting.getByRole("checkbox",{name:/자료 담당/}).check();
+    await setting.getByRole("button",{name:"공개 범위 저장"}).click();
+    await expect(card.getByRole("button",{name:sharedName + " 공개 범위 변경 · 일부 공개"})).toBeVisible();
     await card.getByRole("button",{name:/자료·도움 요청/}).click();
     const compose = page.getByRole("dialog", {name:"자료·도움 요청",exact:true});
     const target=compose.getByRole("combobox",{name:"요청 대상",exact:true});
     const requestedDot=await target.locator("option").filter({hasText:names.dot}).getAttribute("value");
     await target.selectOption(requestedDot!);
-    const scopeToggle=compose.getByRole("checkbox",{name:"정보 접근 범위 제한"});
+    await compose.getByLabel("받는 담당자",{exact:false}).selectOption(ids.applicant);
     const loadOriginals=compose.getByRole("button",{name:"공유할 파일 조회"});
-    await expect(scopeToggle.or(loadOriginals)).toBeVisible();
+    await expect(compose.getByText("선택한 자료 0개").or(loadOriginals)).toBeVisible();
     if (await loadOriginals.isVisible()) await loadOriginals.click();
-    await scopeToggle.check();
     await expect(compose.getByRole("checkbox",{name:sharedName})).toHaveCount(0);
-    await expect(compose.getByRole("checkbox",{name:excludedName})).toBeVisible();
-    await expect(compose).toContainText("제출 자료 1개 중 1개를 공유합니다.");
+    await expect(compose.getByRole("checkbox",{name:excludedName})).toHaveCount(0);
     await expect(compose.getByRole("checkbox",{name:privateName})).toHaveCount(0);
     await target.selectOption("stage");
-    await expect(compose.getByRole("checkbox",{name:sharedName})).toBeVisible();
-    await expect(compose).toContainText("제출 자료 2개 중 2개를 공유합니다.");
-    await expect(compose.getByRole("checkbox",{name:privateName})).toHaveCount(0);
+    const explicitlyShared = compose.getByRole("checkbox",{name:sharedName});
+    await expect(explicitlyShared).not.toBeChecked();
+    await explicitlyShared.check();
+    await expect(compose.getByText("선택한 자료 1개")).toBeVisible();
+    await compose.getByLabel("받는 담당자",{exact:false}).selectOption(ids.operator);
+    await expect(explicitlyShared).toHaveCount(0);
     await compose.getByLabel("받는 담당자",{exact:false}).selectOption(ids.applicant);
+    await expect(explicitlyShared).not.toBeChecked();
+    await explicitlyShared.check();
     await compose.getByLabel("요청할 자료",{exact:false}).fill(material);
     const note = "지난달처럼 급식 거래명세서 확인본을 보내주세요.";
     await compose.getByLabel("요청 내용",{exact:true}).fill(note);
-    await compose.getByRole("checkbox",{name:"정보 접근 범위 제한"}).check();
-    await compose.getByRole("checkbox",{name:"점업무 · " + names.dot + " 전체 제외"}).check();
-    await expect(compose.getByRole("checkbox",{name:excludedName})).toBeChecked();
-    await expect(compose.getByRole("checkbox",{name:sharedName})).not.toBeChecked();
     await compose.getByRole("button",{name:"요청 보내기",exact:true}).click();
     await expect(compose).toHaveCount(0);
     await expect(card).toContainText("자료 담당 님에게 요청을 보냈습니다.");
@@ -265,7 +273,7 @@ test("the material recipient can reuse a matching earlier exchange while another
     expect(objects.size).toBe(3);
     const [submittedPath] = [...objects.keys()].filter(path => path !== historical.path && path !== sharedPath);
     expect(objects.get(submittedPath)).toEqual(bytes);
-    expect(await mayReadObject(ids.staff,submittedPath)).toBe(true);
+    expect(await mayReadObject(ids.staff,submittedPath)).toBe(false);
     expect(await mayReadObject(ids.operator,submittedPath)).toBe(false);
     await detail.getByRole("button",{name:"답변 보내기",exact:true}).click();
     await expect(detail.getByRole("button",{name:"답변 보내기",exact:true})).toHaveCount(0);
@@ -275,6 +283,26 @@ test("the material recipient can reuse a matching earlier exchange while another
     await sender.getByRole("button",{name:"확인 완료",exact:true}).click();
     await expect(sender.getByRole("button",{name:"확인 완료",exact:true})).toHaveCount(0);
     expect(await mayReadObject(ids.applicant,sharedPath)).toBe(false);
+    await recipient.reload();
+    const withdraw = detail.getByRole("button",{name:"제출 전체 회수",exact:true});
+    await withdraw.click();
+    await detail.getByRole("button",{name:"유지",exact:true}).click();
+    expect(await mayReadObject(ids.staff,submittedPath)).toBe(true);
+    await withdraw.click();
+    await detail.getByRole("button",{name:"회수 확인",exact:true}).click();
+    await expect(detail.getByRole("textbox",{name:"답변 내용"})).toBeVisible();
+    expect(await mayReadObject(ids.staff,submittedPath)).toBe(false);
+    await page.reload();
+    await expect(sender).toContainText("최근 회수");
+    await expect(sender).not.toContainText(response);
+    await expect(sender.getByRole("button",{name:filename,exact:true})).toHaveCount(0);
+    await expect(sender.getByRole("button",{name:"제출 전체 회수",exact:true})).toHaveCount(0);
+    await detail.getByRole("textbox",{name:"답변 내용"}).fill("변경한 제출 내용");
+    await detail.getByRole("button",{name:"답변 보내기",exact:true}).click();
+    await expect(detail.getByRole("textbox",{name:"답변 내용"})).toHaveCount(0);
+    await page.reload();
+    await expect(sender).toContainText("변경한 제출 내용");
+    expect(await mayReadObject(ids.staff,submittedPath)).toBe(false);
   } finally {
     await peer.close();
     await db.close();

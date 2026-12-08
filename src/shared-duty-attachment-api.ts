@@ -1,9 +1,10 @@
+import { createEvidenceAccessApi, isEvidenceVisibility, type EvidencePermissions } from "./staff-evidence-access";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { opsUUID } from "./operations-model";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { staffWorkflowFileMaxBytes, workflowFileContentType, workflowFileDigest } from "./staff-workflow-files-api";
 
-export type DutyOriginal = { id: string; name: string; mime: string; size: number; sha256: string; uploadedAt: string };
+export type DutyOriginal = EvidencePermissions & { id: string; name: string; mime: string; size: number; sha256: string; uploadedAt: string };
 const retry = () => new SharedDutyError("unavailable", "원본 첨부를 확인하지 못했습니다. 같은 파일로 다시 시도해 주세요.");
 const denied = () => new SharedDutyError("access", "이 업무 자료에 접근할 권한을 확인해 주세요.");
 function parseOriginal(row: Partial<DutyOriginal> | null): DutyOriginal {
@@ -11,6 +12,8 @@ function parseOriginal(row: Partial<DutyOriginal> | null): DutyOriginal {
       typeof row.size !== "number" || !Number.isInteger(row.size) || row.size < 1 || row.size > staffWorkflowFileMaxBytes ||
       typeof row.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(row.sha256) || typeof row.uploadedAt !== "string" ||
       !Number.isFinite(Date.parse(row.uploadedAt))) throw retry();
+  if (row.visibilityMode !== undefined && !isEvidenceVisibility(row.visibilityMode) ||
+      row.canManageAccess !== undefined && typeof row.canManageAccess !== "boolean") throw retry();
   return row as DutyOriginal;
 }
 
@@ -41,6 +44,7 @@ export function createDutyAttachmentApi(client: SupabaseClient, scope: SharedDut
     return data;
   }
   return {
+    access: createEvidenceAccessApi(client,scope,active),
     list,
     async download(dutyId: string, file: DutyOriginal) {
       const data = await bytes(dutyId,file.id,file.size,file.sha256);

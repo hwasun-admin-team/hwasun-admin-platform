@@ -23,7 +23,7 @@ export function StageHelpHistory({
   api: StaffStageHelpApi;
   row: StageHelpRequest;
   locked: boolean;
-  useAnswer: (answer: string) => void;
+  useAnswer: (source: StageHelpRequest) => void;
   download: (request: StageHelpRequest, file: StaffWorkflowFile) => void;
   submitFile: (request: StageHelpRequest, file: StaffWorkflowFile) => void;
 }) {
@@ -112,7 +112,7 @@ export function StageHelpHistory({
                       <button
                         type="button"
                         disabled={locked}
-                        onClick={() => useAnswer(request.response)}
+                        onClick={() => useAnswer(request)}
                       >
                         이전 답변 사용
                       </button>
