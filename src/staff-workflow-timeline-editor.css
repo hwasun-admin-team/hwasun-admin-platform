@@ -211,10 +211,17 @@
   cursor: pointer;
 }
 .workflow-timeline-editor-check input { accent-color: #226650; }
-.workflow-timeline-reuse { padding: .5rem .65rem; border: 1px solid #c6d8ce; border-radius: 5px; }
-.workflow-timeline-reuse > summary { cursor: pointer; font-weight: 650; color: #285e51; }
+.workflow-timeline-reuse { padding: 0 .65rem; border: 1px solid var(--drawer-line, #c7d2dd); border-radius: 5px; }
+.workflow-timeline-reuse[open] { padding-block-end: .5rem; }
+.workflow-timeline-reuse > summary { margin-inline: -.65rem; color: var(--drawer-accent, #20577f); }
 .workflow-timeline-reuse > label, .workflow-timeline-reuse > button, .workflow-timeline-reuse > details,
 .workflow-timeline-reuse > fieldset, .workflow-timeline-reuse > p { margin-top: .5rem; }
+.workflow-timeline-reuse fieldset.workflow-reuse-files { gap: .25rem; }
+.workflow-reuse-files > p { color: var(--workflow-muted, #526575); }
+.workflow-reuse-file { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; }
+.workflow-reuse-file label { overflow-wrap: anywhere; }
+.workflow-reuse-file > button, .workflow-reuse-file input { flex: none; }
+.workflow-timeline-editor .workflow-reuse-clear { justify-self: start; }
 .workflow-timeline-reuse select { min-height: 44px; width: 100%; min-width: 0; }
 .workflow-timeline-reuse ul { list-style: none; padding: 0; }
 .workflow-timeline-reuse li > button { max-width: 100%; overflow-wrap: anywhere; }

@@ -6,7 +6,7 @@ import type { WorkMapRegistrationItem } from "./staff-workflow-presets-api";
 // Scope filters and the viewed month may change during a selection. Recheck
 // stored labels against the current authorization snapshot when it refreshes.
 export function useWorkMapSelection(byId: ReadonlyMap<string, WorkflowMapNode>, selected: WorkflowMapNode | undefined,
-  multi: boolean, tasks: readonly SharedDuty[], snapshot: WorkflowMapSnapshot) {
+  multi: boolean, tasks: readonly SharedDuty[], snapshot: WorkflowMapSnapshot, initialId?: string) {
   const catalog = useMemo(() => {
     const roots = new Map(tasks.map(task => [task.id, task]));
     const allowed = new Set<string>();
@@ -30,7 +30,10 @@ export function useWorkMapSelection(byId: ReadonlyMap<string, WorkflowMapNode>, 
     return {roots, allowed};
   }, [tasks, snapshot.cases, snapshot.links]);
   const [source, setSource] = useState(catalog);
-  const [items, setItems] = useState<ReadonlyMap<string, WorkMapRegistrationItem>>(() => new Map());
+  const [items, setItems] = useState<ReadonlyMap<string, WorkMapRegistrationItem>>(() => {
+    const initial = initialId && byId.get(initialId);
+    return initial ? new Map([[initial.id, initial]]) : new Map();
+  });
   if (source !== catalog) {
     setSource(catalog);
     const valid = new Map(items);

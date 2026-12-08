@@ -7,7 +7,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import { join } from "node:path";
 import { seoulToday } from "../../src/directory-presentation";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
-import { activeId, activeTitle, earlierId, earlierNote, earlierTitle, finalFile, managerName, material, expandCalendarStage, openCalendarRecord, openDotMaterials,
+import { activeId, activeTitle, earlierId, earlierNote, earlierTitle, finalFile, managerName, material, expandCalendarStage, openCalendarRecord, openCalendarRelations, openDotMaterials,
   recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 const archive = (page: Page) => page.getByRole("region", { name: "공유 업무 보관함", exact: true });
@@ -43,8 +43,8 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   ]);
   const stage = drawer.locator('[data-workflow-step="run"]');
   await stage.getByRole("button", { name: "점 업무 추가" }).click();
-  await stage.getByText("지난 업무에서 가져오기", { exact: true }).click();
-  await stage.getByRole("combobox", { name: "지난 업무", exact: true }).selectOption(earlierId);
+  await stage.getByText("기존 점 업무 가져오기", { exact: true }).click();
+  await stage.getByRole("combobox", { name: "원본 업무", exact: true }).selectOption(earlierId);
   await stage.getByRole("combobox", { name: "가져올 단계", exact: true }).selectOption(seedStep.key);
   await stage.getByRole("combobox", { name: "가져올 점 업무", exact: true }).selectOption(previousDot.key);
   await stage.getByRole("button", { name: "작성 중인 점 업무에 적용" }).click();
@@ -89,6 +89,54 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
     { title: "완료 공지 작성", done: false },
   ] });
   expect(commands.map(command => command.op)).toEqual(["create", "editTimeline", "editTimeline"]);
+});
+
+test("an open DOT can be reused without files or with a deliberate subset of original references", async ({ page }) => {
+  const open = seedCase(false);
+  open.dueOn = seoulToday();
+  open.steps[0].subtasks = [{key:"seed-dot", title:"제출물 확인", done:false, important:true}];
+  const original: StaffWorkflowFile = {
+    id:"98000000-0000-4000-8000-000000000170", caseId:activeId, stepKey:seedStep.key, dotKey:"seed-dot", kind:"material",
+    name:"original.txt", mime:"text/plain", size:12, sha256:"a".repeat(64), uploaderName:staffName, uploadedAt:recordedAt,
+  };
+  const linked = {...original, id:"98000000-0000-4000-8000-000000000171", name:"reference.txt", originalCaseId:earlierId,
+    originalFileId:"98000000-0000-4000-8000-000000000172"};
+  const {commands} = await scenario(page, "staff", [open], {files:[original,linked]});
+  const drawer = await openCalendarRecord(page, open.title);
+  const stage = drawer.locator('[data-workflow-step="' + seedStep.key + '"]');
+  for (const include of [false,true]) {
+    await stage.getByRole("button", {name:"점 업무 추가"}).click();
+    await expect(stage.getByLabel("점 업무명", {exact:true})).toBeFocused();
+    await stage.getByText("기존 점 업무 가져오기", {exact:true}).click();
+    const mapLink = stage.getByRole("button", {name:"업무지도에서 독립 점 업무 연결"});
+    await expect(mapLink).toBeVisible();
+    const title = stage.getByLabel("점 업무명", {exact:true});
+    await title.fill("작성 중인 점 업무");
+    await expect(mapLink).toHaveCount(0);
+    await title.clear();
+    await expect(mapLink).toBeVisible();
+    await stage.getByRole("searchbox", {name:"업무명·분류 검색"}).fill(open.title);
+    await stage.getByRole("combobox", {name:"원본 업무"}).selectOption(activeId);
+    await stage.getByRole("combobox", {name:"가져올 단계"}).selectOption(seedStep.key);
+    await stage.getByRole("combobox", {name:"가져올 점 업무"}).selectOption("seed-dot");
+    const materials = stage.getByRole("group", {name:/함께 연결할 원본 자료/});
+    await expect(materials.getByRole("checkbox", {name:original.name})).not.toBeChecked();
+    await expect(materials.getByRole("checkbox", {name:linked.name})).not.toBeChecked();
+    if (include) await materials.getByRole("checkbox", {name:linked.name}).check();
+    await stage.getByRole("button", {name:"작성 중인 점 업무에 적용"}).click();
+    const newTitle = include ? "자료와 함께 확인" : "업무만 확인";
+    await stage.getByLabel("점 업무명", {exact:true}).fill(newTitle);
+    const response = page.waitForResponse(res => res.url().endsWith("/rpc/" +
+      (include ? "portal_staff_workflow_reuse_dot_v1" : "portal_staff_workflow_command_v1")));
+    await stage.getByRole("button", {name:"점 업무 저장",exact:true}).click();
+    expect((await response).ok()).toBe(true);
+    const stored = stage.locator("[data-workflow-subtask]").filter({hasText:newTitle});
+    await expect(stored).toBeVisible();
+    const last = commands.at(-1);
+    if (include) expect(last).toMatchObject({reuseMaterials:{dotKey:await stored.getAttribute("data-workflow-subtask"),
+      files:[{sourceCaseId:earlierId,fileId:linked.originalFileId}]}});
+    else expect(last).not.toHaveProperty("reuseMaterials");
+  }
 });
 
 test("DOT first: a completed record with evidence joins a later goal and the next worker receives its handoff", async ({ page, browser }) => {
@@ -157,7 +205,7 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
   await drawer.getByRole("button", { name: "단계에 연결", exact: true }).click();
   await expect.poll(() => links.length).toBe(1);
   await page.reload();
-  drawer = await openCalendarRecord(page, goalTitle);
+  drawer = await openCalendarRelations(page, await openCalendarRecord(page, goalTitle));
   const linked = drawer.locator(`[data-flow-linked-stage="${stepKey}"]`).getByRole("listitem")
     .filter({ has: page.getByText(source.title, { exact: true }) });
   await expect(linked.getByText("수행 완료", { exact: true })).toBeVisible();
@@ -188,7 +236,7 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
     await receiver.close();
   }
   await page.reload();
-  drawer = await openCalendarRecord(page, goalTitle);
+  drawer = await openCalendarRelations(page, await openCalendarRecord(page, goalTitle));
   await expect(drawer.getByText("접수 완료", { exact: true })).toBeVisible();
   await drawer.getByText("다음 작업 초안", { exact: true }).click();
   const [download] = await Promise.all([

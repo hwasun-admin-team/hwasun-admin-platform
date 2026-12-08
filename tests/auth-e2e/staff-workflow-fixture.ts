@@ -98,6 +98,8 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
       throw new Error("Unexpected DOT plan command");
     }
     switch (rpc) {
+      case "portal_staff_workflow_map_v2":
+        return route.fulfill({ json: { cases: [], links: [] } });
       case "portal_staff_workflow_material_library_v1":
         return route.fulfill({ json: { sections: [], items: [], hasMore: false } });
       case "portal_staff_workflow_stage_memos_v1":
@@ -149,6 +151,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
         return route.fulfill({ json: file });
       }
       case "portal_staff_duty_command_v1":
+      case "portal_staff_workflow_reuse_dot_v1":
       case "portal_staff_workflow_command_v1": {
         expect(body.p_request_id).toMatch(/^[0-9a-f-]{36}$/i);
         const command = body.p_command;
@@ -225,6 +228,13 @@ export async function openCalendarRecord(page: Page, title: string) {
   const drawer = page.getByRole("dialog", { name: title, exact: true });
   await expect(drawer).toBeVisible();
   return drawer;
+}
+
+export async function openCalendarRelations(page: Page, drawer: Locator) {
+  await drawer.getByRole("button", { name: "단계 연결과 인계", exact: true }).click();
+  const relations = page.getByRole("dialog", { name: "단계 연결과 인계", exact: true });
+  await expect(relations).toBeVisible();
+  return relations;
 }
 
 export async function expandCalendarStage(drawer: Locator, key: string) {

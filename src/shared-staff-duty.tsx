@@ -979,6 +979,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     const url = new URL(window.location.href);
     if (panel === "archive" || panel === "map") url.searchParams.set("dutyPanel", panel);
     else url.searchParams.delete("dutyPanel");
+    if (panel !== "archive" || id !== url.searchParams.get("dutyCase") || stepKey && stepKey !== url.searchParams.get("dutyStep"))
+      url.searchParams.delete("dutyDot");
     if (panel === "archive" && id && stepKey) url.searchParams.set("dutyStep", stepKey);
     else if (panel !== "archive" || id !== url.searchParams.get("dutyCase")) url.searchParams.delete("dutyStep");
     if (panel === "archive" && id) url.searchParams.set("dutyCase", id);

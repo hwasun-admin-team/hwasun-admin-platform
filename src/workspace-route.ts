@@ -63,6 +63,7 @@ export function pageUrl(href: string, page: string): string {
     url.searchParams.delete("stageHelp");
     url.searchParams.delete("stageInbox");
     url.searchParams.delete("dutyStep");
+    url.searchParams.delete("dutyDot");
   }
   if (view !== "operations-inventory") {
     url.searchParams.delete("workflowCase");

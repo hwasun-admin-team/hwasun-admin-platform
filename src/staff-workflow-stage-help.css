@@ -50,3 +50,35 @@
 .workflow-help-file { padding-inline-start: .9rem; }
 .workflow-help-content details > summary { cursor: pointer; }
 .workflow-help-content details[open] > summary { margin-block-end: .5rem; }
+
+.workflow-help-request-target {
+  display: grid;
+  gap: .3rem;
+  padding: .75rem;
+  border: 1px solid #c8d4df;
+  border-radius: .4rem;
+}
+.workflow-help-request-state { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.workflow-help-request-state > strong, .workflow-help-direction { font-size: .78rem; }
+.workflow-help-direction {
+  flex: none;
+  justify-self: start;
+  color: #8b3b0a;
+  background: #fff1df;
+  border-radius: .25rem;
+  padding: .08rem .35rem;
+  font-weight: 700;
+}
+.workflow-step-heading[data-stage-summary] > .workflow-help-direction { grid-column: 2 / -1; }
+.workflow-help-request-target[data-received-request],
+.workflow-stage-mailbox button[data-received-request],
+.workflow-timeline .workflow-timeline-card[data-received-request],
+.workflow-timeline .workflow-timeline-branch[data-received-request] {
+  border: 2px solid #bb5717;
+}
+.workflow-help-request-target[data-received-request] { background: #fff8ef; }
+.workflow-stage-mailbox button[data-received-request]:focus-visible,
+.workflow-timeline-branch[data-received-request]:focus-visible {
+  outline: 3px solid #185c9c;
+  outline-offset: 2px;
+}

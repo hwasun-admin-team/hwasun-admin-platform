@@ -3,7 +3,7 @@ import type { WorkflowFlowLink } from "./staff-workflow-flow";
 import type { WorkflowStep } from "./staff-workflow-model";
 
 type MaterialSource = { key: string; title: string; label: string; hint?: string };
-export type StageMaterial = { file: StaffWorkflowFile; sources: MaterialSource[] };
+export type StageMaterial = { file: StaffWorkflowFile; sources: (MaterialSource & { file: StaffWorkflowFile })[] };
 
 export function stageMaterialSources(caseId: string, step: WorkflowStep, files: readonly StaffWorkflowFile[], links: readonly WorkflowFlowLink[]) {
   const entries: { file: StaffWorkflowFile; source: MaterialSource }[] = [];
@@ -32,8 +32,8 @@ export function stageMaterials(caseId: string, step: WorkflowStep, files: readon
     if (file.kind !== "material") continue;
     const key = staffWorkflowOriginalKey(file);
     const existing = grouped.get(key);
-    if (!existing) grouped.set(key, { file, sources: [source] });
-    else if (!existing.sources.some(item => item.key === source.key)) existing.sources.push(source);
+    if (!existing) grouped.set(key, { file, sources: [{ ...source, file }] });
+    else if (!existing.sources.some(item => item.key === source.key)) existing.sources.push({ ...source, file });
   }
   return [...grouped.values()];
 }
