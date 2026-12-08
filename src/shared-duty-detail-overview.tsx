@@ -2,10 +2,20 @@ import type { CSSProperties } from "react";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { dutyBudgetSummary, emptyDutyMetadata } from "./shared-duty-metadata";
 import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
-import { workflowCurrentStep, type WorkflowDetails } from "./staff-workflow-model";
+import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
+import { workflowCurrentStep, type WorkflowDetails, type WorkflowRequirement, type WorkflowStepStatus } from "./staff-workflow-model";
 import "./shared-duty-detail-overview.css";
 
 type Case = WorkflowDetails["case"];
+type StageState = Exclude<WorkflowStepStatus, "skipped" | "not_applicable"> | "excluded";
+const stateLabels = {
+  done: "완료", active: "진행 중", waiting: "자료 대기", pending: "진행 전", excluded: "적용 제외",
+} as const;
+const stateOrder: readonly StageState[] = ["done", "active", "waiting", "pending", "excluded"];
+type Occurrence = {
+  date: string;
+  plans?: readonly Pick<WorkflowDotPlan, "caseId" | "occurrenceOn" | "stepKey" | "dotKey" | "done">[];
+};
 export type DutyStageSnapshot =
   | {
       id: string;
@@ -17,26 +27,43 @@ export type DutyStageSnapshot =
       dutyId: string;
       stepCount: number;
       dotCount: number;
+      doneDots: number | null;
+      dotDate?: string;
+      requirements: Record<WorkflowRequirement, number>;
+      states: Record<StageState, number>;
       done: number;
       total: number;
       current?: string;
+      currentKey?: string;
       expenditure?: boolean | null;
     };
 
-export function dutyStageSnapshot(entry: Case): DutyStageSnapshot {
-  const required = entry.steps.filter(
-    (step) => step.requirement === "required" && step.status !== "skipped" && step.status !== "not_applicable",
-  );
+export function dutyStageSnapshot(entry: Case, occurrence?: Occurrence): DutyStageSnapshot {
+  const requirements = { required: 0, conditional: 0, optional: 0 };
+  const states = { done: 0, active: 0, waiting: 0, pending: 0, excluded: 0 };
+  const occurrenceDone = new Set(occurrence?.plans?.filter(plan =>
+    plan.caseId === entry.id && plan.occurrenceOn === occurrence.date && plan.done,
+  ).map(plan => JSON.stringify([plan.stepKey, plan.dotKey])));
+  let done = 0, total = 0, dotCount = 0, doneDots = 0;
+  for (const step of entry.steps) {
+    const state = step.status === "skipped" || step.status === "not_applicable" ? "excluded" : step.status;
+    states[state]++;
+    requirements[step.requirement]++;
+    if (step.requirement === "required" && state !== "excluded") {
+      total++;
+      if (state === "done") done++;
+    }
+    for (const dot of step.subtasks ?? []) {
+      dotCount++;
+      if (occurrence ? occurrenceDone.has(JSON.stringify([step.key, dot.key])) : dot.done) doneDots++;
+    }
+  }
+  const current = entry.status === "open" ? workflowCurrentStep(entry.steps) : undefined;
   return {
-    id: entry.id,
-    dutyId: entry.dutyId,
-    state: "ready",
-    total: required.length,
-    stepCount: entry.steps.length,
-    dotCount: entry.steps.reduce((n, step) => n + (step.subtasks?.length ?? 0), 0),
-    done: required.filter((step) => step.status === "done").length,
-    current: workflowCurrentStep(entry.steps)?.title,
-    expenditure: entry.expenditure,
+    id: entry.id, dutyId: entry.dutyId, state: "ready",
+    total, done, stepCount: entry.steps.length, requirements, states, dotCount,
+    doneDots: occurrence && !occurrence.plans ? null : doneDots, dotDate: occurrence?.date,
+    current: current?.title, currentKey: current?.key, expenditure: entry.expenditure,
   };
 }
 
@@ -47,7 +74,6 @@ function showDate(day: string) {
 
 export function DutyDetailOverview({
   task,
-  title,
   completed,
   schedule,
   startTime,
@@ -57,7 +83,6 @@ export function DutyDetailOverview({
   workflowStatus,
 }: {
   task: SharedDuty;
-  title: string;
   completed: boolean;
   schedule: SharedDutyDatePlan;
   startTime?: string | null;
@@ -69,11 +94,11 @@ export function DutyDetailOverview({
   const scope = caseId && stage?.id === caseId ? stage : undefined;
   const resolved = scope?.state === "ready" && scope.dutyId === task.id ? scope : undefined;
   const loading = !!caseId && (!scope || scope.state === "loading");
-  const failed = scope?.state === "error";
+  const failed = scope?.state === "error" || scope?.state === "ready" && scope.dutyId !== task.id;
   const percent = resolved?.total ? Math.round((100 * resolved.done) / resolved.total) : null;
   const status = completed ? "완료" : "진행 중";
   const caption =
-    (!caseId && workflowStatus) ||
+    (!caseId && (workflowStatus || "연결된 진행 단계 없음")) ||
     (loading
       ? "단계 확인 중"
       : failed
@@ -112,7 +137,6 @@ export function DutyDetailOverview({
         <small>{caption}</small>
       </div>
       <div className="duty-detail-overview-body">
-        <strong className="duty-detail-title">{title}</strong>
         <dl>
           <div>
             <dt>주관 팀</dt>
@@ -151,4 +175,53 @@ export function DutyDetailOverview({
       </div>
     </div>
   );
+}
+
+
+export function DutyStageProgressSummary({ taskId, caseId, stage, onOpenStage }: {
+  taskId: string;
+  caseId?: string;
+  stage?: DutyStageSnapshot;
+  onOpenStage?: (key: string) => void;
+}) {
+  if (!caseId || stage?.state !== "ready" || stage.id !== caseId || stage.dutyId !== taskId) return null;
+  const { requirements, states, currentKey } = stage;
+  return <section className="duty-stage-summary" aria-label="업무 진행 요약">
+    <header>
+      <h3>진행 요약</h3>
+      {stage.stepCount > 0 && <span>전체 {stage.stepCount}단계</span>}
+    </header>
+    {stage.stepCount === 0 ? <p>등록된 진행 단계가 없습니다.</p> : <>
+      <dl>
+        <div>
+          <dt>단계 구성</dt>
+          <dd className="duty-stage-totals">
+            <span>필수 {requirements.required}</span>
+            {requirements.conditional > 0 && <span>조건부 {requirements.conditional}</span>}
+            <span>선택 {requirements.optional}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>단계 상태</dt>
+          <dd className="duty-stage-states">{stateOrder.filter(state => states[state] > 0).map(state =>
+            <span key={state} data-stage-state={state}>{stateLabels[state]} {states[state]}</span>,
+          )}</dd>
+        </div>
+        <div>
+          <dt>점 업무</dt>
+          <dd>
+            {!stage.dotCount ? "등록된 점 업무 없음" : <>
+              {stage.dotDate && <><time dateTime={stage.dotDate}>{stage.dotDate}</time> 회차 · </>}
+              {stage.doneDots === null ? `계획 ${stage.dotCount}개 · 완료 기록 확인 필요` : `${stage.doneDots}/${stage.dotCount}개 완료`}
+            </>}
+          </dd>
+        </div>
+      </dl>
+      {currentKey && onOpenStage && <button type="button" className="duty-stage-open"
+        aria-label={`현재 단계 열기 · ${stage.current}`} onClick={() => onOpenStage(currentKey)}>
+        <span className="duty-stage-open-label">현재 단계 열기 <strong>{stage.current}</strong></span>
+        <span aria-hidden="true">›</span>
+      </button>}
+    </>}
+  </section>;
 }

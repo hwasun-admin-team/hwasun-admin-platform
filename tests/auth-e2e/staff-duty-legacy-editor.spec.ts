@@ -69,6 +69,7 @@ test("a legacy calendar band edits its original color and expense without losing
     await editor.getByLabel("지출 여부").selectOption("true");
     await editor.getByLabel("예산 출처").selectOption("지자체");
     await editor.getByLabel("결제 방식").selectOption("계좌이체");
+    await editor.getByLabel("금액(원, 선택)", { exact: true }).fill("120400");
     await applySetting(editor);
     await editor.getByRole("button", { name: "저장", exact: true }).click();
     await expect(budget).toBeFocused();
@@ -84,6 +85,8 @@ test("a legacy calendar band edits its original color and expense without losing
     await expect(editor.getByLabel("지출 여부")).toHaveValue("true");
     await expect(editor.getByLabel("예산 출처")).toHaveValue("지자체");
     await expect(editor.getByLabel("결제 방식")).toHaveValue("계좌이체");
+    await expect(editor.getByLabel("금액(원, 선택)", { exact: true })).toHaveValue("120,400");
+    await expect(editor.getByText("금십이만사백원", { exact: true })).toBeVisible();
 
     await editor.getByRole("button", { name: "닫기", exact: true }).click();
     await db.query("insert into portal_private.staff_purchase_executions(project_id,case_id,state) values($1,$2,'requested')", [ids.project, id]);

@@ -151,7 +151,7 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     const summary = drawer.getByRole("region", { name: "업무 기본 정보", exact: true });
     await expect(summary.locator(".shared-duty-drawer-kicker")).toContainText("대분류" + finance);
     await expect(summary.locator("dl > div").filter({ has: coworker.getByText("중분류", { exact: true }) }).locator("dd")).toHaveText(middleTitle);
-    await expect(summary.locator(".duty-detail-title")).toHaveText(childTitle);
+    await expect(drawer.getByRole("heading", { name: childTitle, exact: true })).toBeVisible();
     await expect(summary.getByText("하위업무", { exact: true })).toHaveCount(0);
     const people = summary.locator("dl > div").filter({ has: coworker.getByText("담당자", { exact: true }) }).locator("dd");
     await expect(people).toContainText(primaryName);

@@ -306,7 +306,7 @@ function DutyAgendaRow({ entry, actorId, today, category, middle, triggerProps, 
     {editParent && <button type="button" className="shared-agenda-parent-edit" data-agenda-edit="parent"
       aria-describedby={category || middle ? nameId + "-category" : nameId} disabled={busy}
       onClick={event => onEdit?.(task.id, undefined, event.currentTarget)}>
-      {task.boardSource || !middle ? "등록 업무 수정" : "중분류 수정"}
+      등록 업무 수정
     </button>}
   </li>;
 }
