@@ -140,6 +140,7 @@ function card(row: StageHelpRequest, actorId: string, expanded: Set<string>) {
   const link = element("a", "action", action);
   link.classList.add("is-primary");
   link.href = stageHelpHref(row.id);
+  if (received && row.state === "requested") link.dataset.receivedRequest = "true";
   link.setAttribute("aria-label", `${action} · ${row.caseTitle}`);
   link.setAttribute("aria-describedby", context.id);
   affixFocus(link, row.id + ":request");
