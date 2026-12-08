@@ -120,3 +120,20 @@ it("uses the selected stage originals only in the request detail and rechecks th
   sharedFiles = [{ ...original, stepKey: "another-stage" }];
   await expect(api.get(id)).rejects.toMatchObject({code:"unavailable"});
 });
+
+it("uses a stable draft key for an ambiguous send and keeps file notes within the current request projection",async () => {
+  const key=crypto.randomUUID(), messageId=crypto.randomUUID(), fileId=crypto.randomUUID();
+  const m={id:messageId,helpId:id,senderId:actor,senderName:request.recipientName,body:"파일 메모",fileId,createdAt:now};
+  const rpc=vi.fn()
+    .mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({data:{id:messageId}})
+    .mockResolvedValueOnce({data:[m]}).mockResolvedValueOnce({data:[{...m,helpId:crypto.randomUUID()}]});
+  const api=createStaffStageHelpApi({rpc} as unknown as SupabaseClient,scope,()=>true);
+  await expect(api.postMessage(request,m.body,fileId,key)).rejects.toMatchObject({code:"unavailable"});
+  expect(await api.postMessage(request,m.body,fileId,key)).toEqual({id:messageId});
+  expect(rpc.mock.calls[0]).toEqual(rpc.mock.calls[1]);
+  expect(rpc.mock.calls[0]).toEqual(["portal_staff_workflow_help_message_send_v1",
+    {p_project_id:project,p_expected_actor_id:actor,p_help_id:id,p_request_id:key,p_file_id:fileId,p_body:m.body}]);
+  expect(await api.messages(request)).toEqual([]);
+  await expect(api.messages(request)).rejects.toMatchObject({code:"unavailable"});
+  await expect(api.postMessage({...request,recipientId:crypto.randomUUID()},"다른 사용자")).rejects.toMatchObject({code:"access"});
+});

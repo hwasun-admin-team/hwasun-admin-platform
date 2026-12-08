@@ -40,8 +40,8 @@ export function WorkflowTimelineStepTitle({ title, onEdit, disabled = false }: {
   disabled?: boolean;
 }) {
   const touch = useRef(false);
-  if (!onEdit) return <h4>{title}</h4>;
-  return <h4 aria-label={title}><button type="button" className="workflow-timeline-editable-title"
+  if (!onEdit) return <h4 tabIndex={-1}>{title}</h4>;
+  return <h4 aria-label={title} tabIndex={-1}><button type="button" className="workflow-timeline-editable-title"
     disabled={disabled} aria-label={title + " 단계 제목 수정"} aria-keyshortcuts="Enter Space F2"
     title="단계 제목 수정 · 두 번 클릭 또는 터치"
     onPointerDown={e => { touch.current = e.pointerType !== "mouse"; }}

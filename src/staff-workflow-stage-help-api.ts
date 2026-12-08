@@ -12,12 +12,16 @@ export type StageHelpRequest = {
   requestedStepTitle?: string; requestedDotPosition?: number;
   senderId: string; senderName: string; recipientId: string; recipientName: string;
   material?: string | null; state: "requested" | "answered" | "resolved"; note: string; response: string; requestedAt: string;
-  replyRevision?: number; lastRecalledAt?: string | null;
+  canPostMessage?: boolean; replyRevision?: number; lastRecalledAt?: string | null;
   answeredAt: string | null; resolvedAt: string | null; resolverName: string | null;
   files: StaffWorkflowFile[]; sharedFiles?: SharedStageFile[]; canAnswer: boolean; canResolve: boolean; canOpenCase: boolean;
 };
 const helpReasons = ["material", "dot", "stage", "case", "partner"] as const;
 type HelpReason = (typeof helpReasons)[number];
+export type StageHelpMessage = {
+  id: string; helpId: string; senderId: string; senderName: string;
+  body: string; fileId: string | null; createdAt: string;
+};
 export type StageHelpHistoryItem = { request: StageHelpRequest; reasons: HelpReason[] };
 
 export type StageHelpCommand =
@@ -58,6 +62,7 @@ function parse(input: unknown): StageHelpRequest {
   });
   return { id: uuid(r.id), caseId, caseTitle: text(r.caseTitle), stepKey, stepTitle: text(r.stepTitle), dotKey, dotTitle,
     ...(typeof position === "number" ? { requestedDotPosition: position, requestedStepTitle: text(r.requestedStepTitle) } : {}),
+    ...(r.canPostMessage === undefined ? {} : { canPostMessage: bool(r.canPostMessage) }),
     ...(typeof version === "number" ? { replyRevision: version, lastRecalledAt: r.lastRecalledAt == null ? null : time(r.lastRecalledAt) } : {}),
     senderId: uuid(r.senderId), senderName: text(r.senderName), recipientId: uuid(r.recipientId), recipientName: text(r.recipientName),
     ...(r.material == null ? {} : { material: text(r.material) }), state: r.state as StageHelpRequest["state"], note: text(r.note), response: text(r.response), requestedAt: time(r.requestedAt),
@@ -127,6 +132,35 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
     get,
     isRequester: (request: StageHelpRequest) => request.senderId === scope.userId,
     isSupplier: (request: StageHelpRequest) => request.recipientId === scope.userId,
+    async messages(row: StageHelpRequest): Promise<StageHelpMessage[]> {
+      const data = await rpc("portal_staff_workflow_help_messages_v1", { p_help_id: uuid(row.id) });
+      if (!Array.isArray(data)) return malformed();
+      const visible = new Set([...row.files, ...(row.sharedFiles ?? [])].map(file => file.id));
+      const seen = new Set<string>();
+      const messages = data.map(item => {
+        const m = object(item);
+        const id = uuid(m.id), helpId = uuid(m.helpId), senderId = uuid(m.senderId);
+        if (helpId !== row.id || seen.has(id) || ![row.senderId, row.recipientId].includes(senderId)) return malformed();
+        seen.add(id);
+        return { id, helpId, senderId, senderName: text(m.senderName), body: text(m.body),
+          fileId: m.fileId === null ? null : uuid(m.fileId), createdAt: time(m.createdAt) };
+      });
+      return messages.filter(m => m.fileId === null || visible.has(m.fileId));
+    },
+    async postMessage(row: StageHelpRequest, body: string, fileId: string | null = null, clientId?: string) {
+      check();
+      if (scope.userId !== row.senderId && scope.userId !== row.recipientId) throw denied();
+      const cleanBody = body.trim();
+      if (!cleanBody || Array.from(cleanBody).length > 2000) throw invalid("대화 내용은 1자 이상 2,000자 이하로 입력해 주세요.");
+      const args = { p_help_id: uuid(row.id), p_file_id: fileId === null ? null : uuid(fileId), p_body: cleanBody };
+      const reservation = clientId === undefined
+        ? await reserveScopedDutyRequest(scope, "hwasun.staff-stage-help-message.v1.", args)
+        : { id: uuid(clientId), release() {} };
+      const result = object(await rpc("portal_staff_workflow_help_message_send_v1", { ...args, p_request_id: reservation.id }));
+      const id = uuid(result.id);
+      reservation.release();
+      return { id };
+    },
     async history(target: StageHelpRequest): Promise<StageHelpHistoryItem[]> {
       if (target.recipientId !== scope.userId) throw denied();
       const data = await rpc("portal_staff_workflow_help_history_v1", { p_help_id: uuid(target.id) });
@@ -151,10 +185,10 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       reservation.release();
       return { id };
     },
-    async upload(request: StageHelpRequest, file: File) {
+    async upload(request: StageHelpRequest, file: File, clientId?: string) {
       check();
       if (!request.canAnswer || request.recipientId !== scope.userId) throw denied();
-      return files.upload(request.caseId, "material", file, crypto.randomUUID(), request.stepKey, request.dotKey ?? null, request.id);
+      return files.upload(request.caseId, "material", file, clientId === undefined ? crypto.randomUUID() : uuid(clientId), request.stepKey, request.dotKey ?? null, request.id);
     },
     download,
     async reuseFile(targetId: string, sourceId: string, fileId: string) {

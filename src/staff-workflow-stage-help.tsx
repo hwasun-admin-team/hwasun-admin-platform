@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SubmissionRecall } from "./workflow-submission-recall";
-import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
-import { EvidenceAccessControl } from "./staff-evidence-access-control";
+import { StageHelpAttachments, StageHelpConversation } from "./staff-workflow-help-conversation";
+import { StageHelpReply, useStageHelpReply } from "./staff-workflow-help-reply";
 import { opsUUID } from "./operations-model";
 import { calendarDrawerAccessRestored } from "./shared-duty-drawer-events";
 import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
-import { WorkflowFilePicker } from "./staff-workflow-file-picker";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlow } from "./staff-workflow-flow";
 import type { StaffStageHelpApi, StageHelpRequest } from "./staff-workflow-stage-help-api";
 import { stageHelpCaseHref, stageHelpChanged, stageHelpCompose, type HelpDraft, stageHelpHref, stageHelpLabel, stageHelpTargetLabel } from "./staff-workflow-help-address";
 import { StageHelpCompose, type HelpStageFiles } from "./staff-workflow-stage-help-compose";
-import { WorkflowActionButton } from "./workflow-action-button";
-import { StageHelpHistory } from "./staff-workflow-stage-help-history";
+import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-button";
+import { StageHelpHistory, type WorkflowHelpExampleApi } from "./staff-workflow-stage-help-history";
 import "./staff-workflow-stage-help.css";
 
 const displayTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
@@ -91,11 +89,24 @@ export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, edi
   </div>;
 }
 
-function RequestDetail({ id, api, locked, setBusy, changed, navigate }: { navigate: DrawerNavigation; id: string; api: StaffStageHelpApi; locked: boolean; setBusy: (v: boolean) => void; changed: () => void }) {
+function RequestBrief({ row }: { row: StageHelpRequest }) {
+  const subject = row.material || row.note;
+  const longNote = row.note.length > 160 || row.note.split("\n").length > 3;
+  const headline = longNote && subject === row.note
+    ? Array.from(row.note.replace(/\s+/g, " ").trim()).slice(0, 76).join("") + "…"
+    : subject;
+  return <>
+    <h3 className="workflow-help-subject">{headline}</h3>
+    {longNote
+      ? <details className="workflow-help-full-note"><summary>요청 내용 전체 보기</summary><p className="workflow-help-note">{row.note}</p></details>
+      : row.note && row.note !== subject && <p className="workflow-help-note">{row.note}</p>}
+  </>;
+}
+
+function RequestDetail({ id, api, workflow, locked, setBusy, changed }: { id: string; api: StaffStageHelpApi; workflow: WorkflowHelpExampleApi; locked: boolean; setBusy: (v: boolean) => void; changed: () => void }) {
   const [record, setRow] = useState<{api: StaffStageHelpApi; row: StageHelpRequest}>(), [readError, setReadError] = useState("");
   const row = record?.api === api && record.row.id === id ? record.row : undefined;
-  const [revision, setRevision] = useState(0), [draft, setDraft] = useState(""), [file, setFile] = useState<File | null>(null);
-  const [draftVersion, setDraftVersion] = useState<number>();
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState(""), [message, setMessage] = useState("");
   const working = useRef(false), mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -121,18 +132,7 @@ function RequestDetail({ id, api, locked, setBusy, changed, navigate }: { naviga
     a.href = url; a.download = original.name; document.body.append(a); a.click(); a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const stale = draftVersion !== undefined && draftVersion !== row?.replyRevision;
-  const canUpload = !!row?.canAnswer && !!file && !stale;
-  const canSend = !!row?.canAnswer && !file && !stale && (!!draft.trim() || row.files.length > 0);
-  const upload = () => row && file && canUpload ? act(async () => {
-    await api.upload(row, file); if (mounted.current) setFile(null);
-  }, "이 단계에 원본 자료를 저장했습니다.") : Promise.resolve(false);
-  const sendAnswer = () => row && canSend ? act(async () => {
-    await api.command({ op: "answer", id, note: draft.trim(), expectedRevision: row.replyRevision });
-    if (mounted.current) { setDraft(""); setDraftVersion(undefined); }
-  }, "요청한 담당자에게 답변을 보냈습니다.") : Promise.resolve(false);
-  useCalendarDrawerDraft({ dirty: !!file, busy: locked, canSave: canUpload, label: "자료 제출", save: upload });
-  useCalendarDrawerDraft({ dirty: !!draft, busy: locked, canSave: canSend, label: "답변 보내기", save: sendAnswer });
+  const reply = useStageHelpReply({ api, row, locked, act });
   const recall = (fileId: string | null) => row ? act(async () => {
     await api.recall(row, fileId);
   }, fileId ? "선택한 파일을 회수했습니다." : "제출을 회수했습니다.") : Promise.resolve(false);
@@ -154,67 +154,36 @@ function RequestDetail({ id, api, locked, setBusy, changed, navigate }: { naviga
     <header className="workflow-help-request-target" data-received-request={received && row.state === "requested" || undefined}>
       <div className="workflow-help-request-state"><strong>{received ? "받은 요청" : api.isRequester(row) ? "보낸 요청" : "자료 요청"}</strong>
         <span className="workflow-help-state">{stageHelpLabel[row.state]}</span></div>
-      <p className="workflow-help-case">{row.caseTitle}</p><h3>{row.stepTitle}</h3>
-      <p><strong>요청 대상</strong> · {stageHelpTargetLabel(row)}</p>
+      <div className="workflow-help-location"><span>{row.caseTitle}</span><span aria-hidden="true">›</span><span>{row.stepTitle}</span></div>
+      <p className="workflow-help-target-name">{stageHelpTargetLabel(row)}</p>
+      <RequestBrief row={row} />
+      {row.canOpenCase && <a className="workflow-help-stage-link" href={stageHelpCaseHref(row)} target="_blank" rel="noopener noreferrer"
+        aria-description="새 창에서 열기">
+        <WorkflowActionIcon icon="newWindow" />{row.dotKey ? "요청한 점 업무 열기" : "업무 단계 열기"}<small aria-hidden="true">새 창</small>
+      </a>}
+      <div className="workflow-help-participants"><span>요청자 <b>{row.senderName}</b></span><span>담당자 <b>{row.recipientName}</b></span>
+        <time dateTime={row.requestedAt}>{when(row.requestedAt)}</time></div>
     </header>
-    <dl><dt>요청자 · 자료 받을 사람</dt><dd>{row.senderName} · <time dateTime={row.requestedAt}>{when(row.requestedAt)}</time></dd>
-      <dt>자료를 보낼 담당자</dt><dd>{row.recipientName}</dd>
-      <dt>요청 자료</dt><dd>{row.material || row.note}</dd>
-      {row.material && row.note !== row.material && <><dt>요청 내용</dt><dd>{row.note}</dd></>}
-      {row.lastRecalledAt && <><dt>최근 회수</dt><dd><time dateTime={row.lastRecalledAt}>{when(row.lastRecalledAt)}</time></dd></>}
-      {row.answeredAt && <><dt>답변</dt><dd>{row.response || "자료 제출"} · <time dateTime={row.answeredAt}>{when(row.answeredAt)}</time></dd></>}
-      {row.resolvedAt && <><dt>확인 완료</dt><dd>{row.resolverName && row.resolverName + " · "}<time dateTime={row.resolvedAt}>{when(row.resolvedAt)}</time></dd></>}
-    </dl>
-    {!!row.sharedFiles?.length && <section aria-label="요청자가 공유한 자료"><h4>요청자가 공유한 자료</h4>
-      <ul className="workflow-help-items">{row.sharedFiles.map(file => <li key={file.id}>
-        <small>{file.dotKey ? "점업무 · " + (file.dotTitle || row.dotTitle || "제출 자료") : "단계 제출 자료"}</small>
-        <button type="button" disabled={locked} onClick={() => void act(() => download(row, file))}>{file.name}</button>
-      </li>)}</ul></section>}
-    {row.files.length > 0 && <section><h4>제출한 원본</h4><ul className="workflow-help-items">{row.files.map(original => <li key={original.id}>
-      <button type="button" disabled={locked} onClick={() => void act(() => download(row, original))}>{original.name}</button>
-      <small>{original.uploaderName} · {when(original.uploadedAt)}</small>
-      <EvidenceAccessControl api={api.access} source="workflow" parentId={original.caseId} fileId={original.id}
-        fileName={original.name} file={original} disabled={locked} responseOriginal />
-      {received && original.canRecallSubmission && <SubmissionRecall fileName={original.name}
-        disabled={locked} recall={() => recall(original.id)} />}</li>)}</ul></section>}
-    {received && row.lastRecalledAt && row.answeredAt && !row.response && row.files.length === 0 &&
-      <p>자료를 교체하려면 제출 전체를 회수한 뒤 요청이 다시 열렸는지 확인하세요.</p>}
-    {received && row.replyRevision !== undefined && (row.answeredAt || row.files.some(f => f.canRecallSubmission)) &&
-      <SubmissionRecall disabled={locked} recall={() => recall(null)} />}
-    {received && <StageHelpHistory api={api} row={row} locked={locked} useAnswer={source => void act(async () => {
+    <StageHelpConversation api={api} row={row} locked={locked} refresh={() => setRevision(n => n + 1)} download={original => void act(() => download(row, original))} />
+    <StageHelpAttachments api={api} row={row} locked={locked} download={original => void act(() => download(row, original))}
+      comment={reply.canDiscuss ? reply.chooseReference : undefined} recall={recall} />
+    <StageHelpReply row={row} locked={locked} reply={reply} />
+    <StageHelpHistory workflow={workflow} api={api} row={row} locked={locked} useAnswer={source => void act(async () => {
       const fresh = await api.get(source.id);
       if (!fresh.answeredAt || fresh.answeredAt !== source.answeredAt || fresh.response !== source.response)
         throw new Error("이전 답변이 변경되거나 회수됐습니다. 자료를 다시 조회해 주세요.");
       if (!mounted.current) return;
-      const next = draft ? draft + "\n" + fresh.response : fresh.response;
+      const next = reply.text ? reply.text + "\n" + fresh.response : fresh.response;
       if (next.length > 2000) { setError("답변은 2,000자까지 입력할 수 있습니다. 현재 답변의 내용을 줄여 주세요."); return; }
-      setError(""); setDraftVersion(row.replyRevision); setDraft(next);
+      setError(""); reply.edit(next);
       setMessage("이전 답변을 답변란에 넣었습니다.");
     })} download={(source, original) => void act(() => download(source, original))}
       submitFile={(source, original) => void act(async () => { await api.reuseFile(row.id, source.id, original.id); },
-        row.senderName + " 님에게 보낼 자료에 추가했습니다.")} />}
-    {row.canAnswer && <fieldset disabled={locked}><legend>요청에 답변</legend>
-      <WorkflowFilePicker label="응답 자료 파일" selected={file?.name ?? null} disabled={locked}
-        onChange={next => { setDraftVersion(row.replyRevision); setFile(next); }} />
-      <button type="button" disabled={!canUpload} onClick={() => void upload()}>자료 제출</button>
-      <label>답변 내용<textarea rows={2} maxLength={2000} value={draft} onChange={e => {
-        if (!draft && !file) setDraftVersion(row.replyRevision); setDraft(e.currentTarget.value);
-      }} /></label>
-      <button type="button" className="workflow-primary" disabled={!canSend} onClick={() => void sendAnswer()}>답변 보내기</button>
-      {stale && <p role="alert">요청 상태가 변경되었습니다. <button type="button" onClick={() => {
-        setFile(null); setDraft(""); setDraftVersion(undefined);
-      }}>최신 요청에서 다시 작성</button></p>}
-    </fieldset>}
+        row.senderName + " 님에게 보낼 자료에 추가했습니다.")} />
     {row.canResolve && <button type="button" disabled={locked} className="workflow-primary" onClick={() => void act(async () => {
       await api.command({ op: "resolve", id, expectedRevision: row.replyRevision });
     }, "이 요청을 확인 완료했습니다.")}>확인 완료</button>}
     {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
-    {row.canOpenCase && <a onClick={event => {
-      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      const url = event.currentTarget.href;
-      navigate(() => window.location.assign(url));
-    }} href={stageHelpCaseHref(row)}>{row.dotKey ? "요청한 점 업무 열기" : "업무 단계 열기"}</a>}
   </section>;
 }
 
@@ -255,7 +224,7 @@ export function StageHelpMailbox({ api, actorId }: { api: StaffStageHelpApi; act
   </details>;
 }
 
-export function StageHelpRoute({ api, onChanged }: { api: StaffStageHelpApi; onChanged: () => void }) {
+export function StageHelpRoute({ api, workflow, onChanged }: { api: StaffStageHelpApi; workflow: WorkflowHelpExampleApi; onChanged: () => void }) {
   const [id, setId] = useState(() => new URLSearchParams(window.location.search).get("stageHelp"));
   const [busy, setBusy] = useState(false);
   const navigation = useRef<DrawerNavigation | null>(null);
@@ -273,10 +242,10 @@ export function StageHelpRoute({ api, onChanged }: { api: StaffStageHelpApi; onC
     return () => window.removeEventListener("workflow-stage-help-open", open);
   }, [id, busy]);
   if (!id) return null;
-  return <CalendarDrawerShell navigation={navigation} title="단계 자료 요청" blocked={busy} onClose={() => {
+  return <CalendarDrawerShell navigation={navigation} taskDetail title="단계 자료 요청" blocked={busy} onClose={() => {
     const url = new URL(window.location.href); url.searchParams.delete("stageHelp");
     history.replaceState(history.state, "", url); setId(null);
-  }}>{opsUUID(id) ? <RequestDetail key={id} navigate={next => navigation.current?.(next)} api={api} id={id} locked={busy} setBusy={setBusy} changed={() => {
+  }}>{opsUUID(id) ? <RequestDetail key={id} api={api} workflow={workflow} id={id} locked={busy} setBusy={setBusy} changed={() => {
     window.dispatchEvent(new Event(stageHelpChanged)); onChanged();
   }} /> : <p role="alert">자료 요청 주소를 확인해 주세요.</p>}</CalendarDrawerShell>;
 }
