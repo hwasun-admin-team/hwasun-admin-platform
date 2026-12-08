@@ -173,23 +173,40 @@ function PresetPicker({api,selected,tasks,locked,onApply,onPendingChange}: Prese
 type CalendarProps = {
   api: Api; tasks: readonly SharedDuty[]; today: string; locked?: boolean; children: ReactNode;
   onPendingChange: (busy: boolean) => void; onChanged: () => void;
+  initialItem?: WorkMapRegistrationItem;
+  dotSuggestions?: readonly { item: WorkMapRegistrationItem; label: string; fill?: () => void }[];
 };
 
-export function CalendarPresetRegistration({children,onModeChange,...props}: CalendarProps & { onModeChange?: (preset: boolean) => void }) {
-  const [open,setOpen] = useState(false);
-  const [visited,setVisited] = useState(false);
+export function CalendarPresetRegistration({children,onModeChange,dotSuggestions,initialItem,...props}: CalendarProps & { onModeChange?: (preset: boolean) => void }) {
+  const [source,setSource] = useState(initialItem);
+  const [open,setOpen] = useState(!!initialItem);
+  const [visited,setVisited] = useState(!!initialItem);
   return <>
+    {!open && !!dotSuggestions?.length && <label className="shared-quick-dot-suggestions">다시 등록할 점 업무
+      <select value="" disabled={props.locked} onChange={event => {
+        const selected = dotSuggestions.find(choice => choice.item.id === event.currentTarget.value);
+        if (!selected) return;
+        if (selected.fill) {
+          selected.fill();
+          return;
+        }
+        setSource(selected.item); setVisited(true); setOpen(true); onModeChange?.(true);
+      }}>
+        <option value="">새로 입력</option>
+        {dotSuggestions.map(choice => <option key={choice.item.id} value={choice.item.id}>{choice.label}</option>)}
+      </select>
+    </label>}
     <div hidden={open}>{children}</div>
     <div className="work-map-registration-mode" role="group" aria-label="업무 등록 방법">
       <button type="button" disabled={props.locked} aria-pressed={!open} onClick={() => { setOpen(false); onModeChange?.(false); }}>직접 등록</button>
       <button type="button" disabled={props.locked} aria-pressed={open} onClick={() => {setVisited(true);setOpen(true);onModeChange?.(true);}}>내 프리셋으로 등록</button>
     </div>
-    {visited && <div hidden={!open}><CalendarPresetEditor {...props} /></div>}
+    {visited && <div hidden={!open}><CalendarPresetEditor key={source?.id ?? ""} {...props} initialItem={source} /></div>}
   </>;
 }
 
 function CalendarPresetEditor(props: Omit<CalendarProps,"children">) {
-  const [selected,setSelected] = useState<WorkMapRegistrationItem[]>([]);
+  const [selected,setSelected] = useState<WorkMapRegistrationItem[]>(() => props.initialItem ? [props.initialItem] : []);
   const [apiForItems,setApiForItems] = useState(props.api);
   if (apiForItems !== props.api) { setApiForItems(props.api); setSelected([]); }
   function apply(items: WorkMapRegistrationItem[], additive: boolean) {
@@ -200,11 +217,12 @@ function CalendarPresetEditor(props: Omit<CalendarProps,"children">) {
     });
   }
   return <div className="work-map-calendar-presets">
-    <PresetPicker {...props} selected={selected} onApply={apply} />
-    <ExtraRegistrationItems {...props} selected={selected} onAdd={item => apply([item],true)} />
+    {!props.initialItem && <PresetPicker {...props} selected={selected} onApply={apply} />}
     <WorkMapCalendarRegister {...props} selectedNodes={selected} nodes={selected} initiallyOpen
       onRemove={id => setSelected(previous => previous.filter(item => item.id !== id))}
       onSelectDropped={ids => setSelected(previous => previous.filter(item => ids.includes(item.id)))} />
+    <ExtraRegistrationItems {...props} selected={selected} onAdd={item => apply([item],true)} />
+    {props.initialItem && <PresetPicker {...props} selected={selected} onApply={apply} />}
   </div>;
 }
 

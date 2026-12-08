@@ -8,6 +8,7 @@ import { dutyDateAdd } from "./staff-duty-progress";
 import { dutyCalendarInterval, dutyChecklistShape, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
 import { seoulToday } from "./directory-presentation";
+import { isDutyAssignedTo } from "./shared-duty-assignees";
 
 type Usage = { recentCount: number; lastUsedOn: string | null };
 export type CalendarQuickTask = Usage & {
@@ -20,6 +21,10 @@ export type CalendarQuickTask = Usage & {
   recurring?: boolean;
   boardKey?: string;
   own?: boolean;
+  personal?: boolean;
+  completed?: boolean;
+  activityAt?: string;
+  repeat?: "daily" | "weekly" | "monthly";
 };
 export type CalendarQuickCategory = Usage & { key: string; category: string; tasks: CalendarQuickTask[] };
 
@@ -71,7 +76,8 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
     seen.add(task.id);
     const time = Date.parse(task.assignedAt);
     const recent = time >= earliest && time < until;
-    if (!recent && task.completedAt) continue;
+    const personal = !!actorId && isDutyAssignedTo(task, actorId);
+    if (!personal && !recent && task.completedAt) continue;
     const parentCategory = categoryByDuty?.get(task.id) || task.structure?.section ||
       workflowProcedures[workflowCategoryForTitle(task.title)].section;
     const countedSections = new Set<CalendarQuickCategory>();
@@ -84,11 +90,16 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
       const ownSource = task.assigneeId === actorId && boardKey ? templateMap.get(boardKey) : undefined;
       const quickId = childIndex === undefined && source?.quickPlacement && !task.completedAt && task.assigneeId === actorId ? boardKey : undefined;
       const calendar = { ...(task.calendar ?? defaultSharedDutyCalendar), startOn: schedule.startOn, recurring: schedule.recurring };
+      const completedAt = childIndex === undefined ? task.completedAt
+        : task.completedSubtasks?.find(done => done.index === childIndex)?.completedAt;
+      const usedAt = Math.max(time, completedAt ? Date.parse(completedAt) : time);
       const shape = dutyChecklistShape(task,childIndex) ?? dutyCalendarInterval({ dueOn: schedule.dueOn ?? schedule.startOn ?? today, calendar, visibility: task.visibility })?.shape ?? "bar";
       const entry = add({
         id: quickId ?? ("task:" + task.id + (childIndex === undefined ? "" : ":" + childIndex)), kind: "existing", parentId: task.id,
         boardKey, assigned: ownSource?.assigned, recurring: (quickId ? ownSource?.recurring : undefined) ?? schedule.recurring,
         own: task.assigneeId === actorId,
+        personal, completed: !!completedAt,
+        activityAt: Number.isFinite(usedAt) && usedAt < until ? new Date(usedAt).toISOString() : undefined, repeat: schedule.repeat,
         title, category, workType, shape, color:resolveDutyCalendarColor(calendar,task.id) ?? undefined, canPlace: canPlace?.(task, childIndex) ?? false,
         ...(childIndex === undefined ? {} : { childIndex, parentTitle: task.title }),
       });
@@ -120,6 +131,38 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
   return [...sections.values()].sort((a, b) =>
     Number(b.tasks.some(task => task.assigned)) - Number(a.tasks.some(task => task.assigned)) ||
     compareUsage(a, b) || a.category.localeCompare(b.category, "ko"));
+}
+
+/** Collapse repeat registrations into one selectable example, retaining its real source identity for copying. */
+export function calendarFavoriteGroups(groups: readonly CalendarQuickCategory[], today: string,
+  matches: (task: CalendarQuickTask) => boolean, includeBoardTemplates = false): CalendarQuickCategory[] {
+  const personal = new Map<string, CalendarQuickTask>();
+  const represented = new Set<string>();
+  const fallback: CalendarQuickTask[] = [];
+  const recentSince = dutyDateAdd(today, -89);
+  const keyOf = (task: CalendarQuickTask) => JSON.stringify([workflowSectionKey(task.category),
+    task.boardKey ?? "", workflowSectionKey(task.parentTitle ?? ""), workflowSectionKey(task.title), task.shape, task.repeat ?? ""]);
+  for (const group of groups) for (const task of group.tasks) {
+    if (!matches(task)) continue;
+    if (includeBoardTemplates && task.kind === "template" && task.assigned && !task.recurring) fallback.push(task);
+    if (!task.personal || (!task.activityAt && !task.recurring)) continue;
+    const key = keyOf(task);
+    if (task.boardKey) represented.add(task.boardKey);
+    const previous = personal.get(key);
+    const latest = !previous || (task.activityAt ?? "") > (previous.activityAt ?? "") ? task : previous;
+    const usedOn = task.activityAt ? seoulToday(new Date(task.activityAt)) : "";
+    personal.set(key, { ...latest, recentCount: (previous?.recentCount ?? 0) + Number(usedOn >= recentSince),
+      lastUsedOn: latest.activityAt ? seoulToday(new Date(latest.activityAt)) : null });
+  }
+  const activeSince = dutyDateAdd(today, -29);
+  const ranked = [...personal.values()].sort((a, b) =>
+    Number((b.lastUsedOn ?? "") >= activeSince) - Number((a.lastUsedOn ?? "") >= activeSince) ||
+    b.recentCount - a.recentCount || (b.activityAt ?? "").localeCompare(a.activityAt ?? "") ||
+    a.title.localeCompare(b.title,"ko") || a.id.localeCompare(b.id));
+  return [
+    { key: "history", category: "내 사용 이력", tasks: ranked, recentCount: 0, lastUsedOn: null },
+    { key: "board", category: "분장표에서 등록", tasks: fallback.filter(task => !represented.has(task.id) && !personal.has(keyOf(task))), recentCount: 0, lastUsedOn: null },
+  ].filter(group => group.tasks.length);
 }
 
 function sameProcedure(current: WorkflowCaseSummary, prior: WorkflowCaseSummary) {

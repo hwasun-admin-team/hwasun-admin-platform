@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type ReactNode } from "react";
 import type { CalendarQuickCategory, CalendarQuickTask } from "./shared-duty-calendar-suggestions";
+import type { FavoriteDutyShape } from "./shared-duty-personal-categories";
+import { createDutySearch } from "./shared-duty-search";
 import { workflowSectionKey } from "./staff-workflow-model";
 import "./shared-duty-calendar-quick-rail.css";
 
@@ -13,10 +15,13 @@ type Props = {
   busy: boolean;
   query?: string;
   filters?: ReactNode;
+  defaultShape?: FavoriteDutyShape;
   onClearQuery?: () => void;
   onChoose: (task: CalendarQuickTask, opener: HTMLButtonElement) => void;
   canEdit?: (task: CalendarQuickTask) => boolean;
   onEdit?: (task: CalendarQuickTask, opener: HTMLButtonElement) => void;
+  canReuse?: (task: CalendarQuickTask) => boolean;
+  onReuse?: (task: CalendarQuickTask, opener: HTMLButtonElement) => void;
   onCreate?: (opener: HTMLButtonElement) => void;
   onCreateRecurring?: (opener: HTMLButtonElement) => void;
   selectedDateTaskIds?: ReadonlySet<string>;
@@ -48,13 +53,14 @@ function readPins(storageKey?: string): string[] | null {
 }
 
 export function CalendarQuickRail({
-  rail: presentation = "favorites", categories, pinStorageKey, selectedDate, busy, query = "", filters, onClearQuery, onChoose, canEdit, onEdit,
+  rail: presentation = "favorites", categories, pinStorageKey, selectedDate, busy, query = "", filters,
+  defaultShape = "all", onClearQuery, onChoose, canEdit, onEdit, canReuse, onReuse,
   onCreate, onCreateRecurring, selectedDateTaskIds, canToggleDate, onToggleDate, canToggleRecurring, onToggleRecurring,
   onPlace, onDrag, onDragPoint,
 }: Props) {
   const recurring = presentation === "recurring";
   const heading = recurring ? "반복 업무" : "자주 쓰는 업무";
-  const [shape, setShape] = useState<"all" | "bar" | "dot">("all");
+  const [shape, setShape] = useState<FavoriteDutyShape>(defaultShape);
   const [expanded, setExpanded] = useState(() => !window.matchMedia("(max-width: 720px)").matches);
   const [toolsFor, setToolsFor] = useState<string | null>(null);
   const rail = useRef<HTMLElement>(null);
@@ -80,21 +86,19 @@ export function CalendarQuickRail({
 
   const resolvedPins = useMemo(() => resolvePins(pins, aliases), [pins, aliases]);
   const groups = useMemo(() => {
-    const terms = workflowSectionKey(query).split(/\s+/u).filter(Boolean);
+    const matches = createDutySearch(query);
     const pinned = new Set(recurring ? [] : resolvedPins);
     const visiblePins = new Map<string, CalendarQuickTask>();
     const filtered = categories.map(group => {
-      const category = workflowSectionKey(group.category);
       const tasks = group.tasks.filter(task => {
-        if (Boolean(task.recurring) !== recurring) return false;
+        if (recurring ? !task.recurring : task.recurring && !(shape === "dot" && task.personal)) return false;
         if (!recurring && shape !== "all" && task.shape !== shape) return false;
-        const title = workflowSectionKey(task.title);
-        const parent = workflowSectionKey(task.parentTitle ?? "");
-        if (!terms.every(term => category.includes(term) || title.includes(term) || parent.includes(term))) return false;
+        if (matches && !matches(task.title, task.category, task.parentTitle)) return false;
         if (!pinned.has(task.id)) return true;
         visiblePins.set(task.id, task);
         return false;
       });
+      if (!recurring && shape === "dot") tasks.sort((a, b) => Number(b.repeat === "daily") - Number(a.repeat === "daily"));
       return { key: "group:" + group.key, category: group.category, tasks };
     }).filter(group => group.tasks.length);
     const pinnedTasks = resolvedPins.flatMap(key => visiblePins.get(key) ?? []);
@@ -161,6 +165,7 @@ export function CalendarQuickRail({
     setToolsFor(null);
     if (results.current) results.current.scrollTop = 0;
   }, [query, shape]);
+  useEffect(() => setShape(defaultShape), [defaultShape]);
 
   function startDrag(event: DragEvent<HTMLElement>, task: CalendarQuickTask) {
     if (busy || !(task.canPlace ?? task.kind !== "existing")) { event.preventDefault(); return; }
@@ -206,10 +211,12 @@ export function CalendarQuickRail({
             const editable = !!onEdit && (canEdit?.(task) ?? true);
             const toggleDate = !!onToggleDate && (canToggleDate?.(task) ?? placeable);
             const toggleRecurring = !!onToggleRecurring && !!canToggleRecurring?.(task);
+            const reusable = !recurring && existing && !!onReuse && !!canReuse?.(task);
             const onSelectedDate = !!selectedDateTaskIds?.has(task.id);
             const canPin = !recurring && task.childIndex === undefined;
             const pinned = resolvedPins.includes(task.id);
-            const hasTools = canPin || placeable || editable || toggleDate || toggleRecurring;
+            const showDetail = existing && !recurring;
+            const hasTools = canPin || placeable || editable || toggleDate || toggleRecurring || reusable || showDetail;
             const toolsOpen = toolsFor === task.id;
             const toolsId = toolsPrefix + "-" + encodeURIComponent(task.id);
             const context = [task.category, task.parentTitle].filter(Boolean).join(" · ");
@@ -258,6 +265,12 @@ export function CalendarQuickRail({
                 <span aria-hidden="true">···</span>
               </button>}
               {hasTools && <div id={toolsId} className="shared-calendar-quick-tools" role="group" aria-label={name + " 도구"} hidden={!toolsOpen}>
+                {reusable && <button type="button" disabled={busy} onClick={event => onReuse(task, event.currentTarget)}>
+                  새 업무로 다시 등록
+                </button>}
+                {showDetail && <button type="button" disabled={busy} onClick={event => onChoose(task, event.currentTarget)}>
+                  업무 상세
+                </button>}
                 {toggleDate && <button type="button" disabled={busy}
                   data-calendar-quick-date-toggle={task.id} data-in-calendar={onSelectedDate || undefined} aria-pressed={onSelectedDate}
                   onClick={event => onToggleDate(task, event.currentTarget)}>

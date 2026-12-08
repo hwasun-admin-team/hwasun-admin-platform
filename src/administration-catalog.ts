@@ -43,10 +43,10 @@ export interface AdministrationGroup {
 type ScreenDefinition = Omit<AdministrationScreen, "page" | "view">;
 const definitions: readonly ScreenDefinition[] = [
   { id: "DUTY-01", menu: "duty", accessPolicy: "application", title: staffDutyPage, route: `?view=${staffDutyView}`,
-    purpose: "내부직원이 반복 일정과 나의 업무를 확인하고 업무분장을 시험한다.",
-    tabs: ["업무분장표", "나의 업무", "진행 현황"], columns: [], filters: [], actions: [],
-    states: ["이 브라우저에만 저장", "공동 저장 연결 전"], roles: { director: "현재 기관의 직원 업무 계획", staff: "현재 기관의 직원 업무 계획", instructor: "이용 불가" },
-    scope: "확인된 내부직원의 계정·기관별 브라우저 계획. 인사 명부 접근이나 공식 지시·승인 권한과 별개.", phase: "P1" },
+    purpose: "직원이 내 캘린더에서 배정된 일정과 완료 기록을 확인하고 기관 업무분장표를 조회한다.",
+    tabs: ["내 캘린더", "업무분장표"], columns: [], filters: [], actions: [],
+    states: ["진행 중", "완료"], roles: { director: "현재 기관의 직원 업무 계획", staff: "현재 기관의 직원 업무 계획", instructor: "이용 불가" },
+    scope: "승인된 내부직원이 기관 업무분장표와 담당·공유 범위의 업무를 확인한다.", phase: "P1" },
 
   {id:"EDU-11",menu:"education",title:"급간식 기록",route:"?view=education-meals",purpose:"급간식 신청 현황과 월별 급식 사진·식단표를 출력하고 비공개 보관한다.",tabs:["급간식 신청 현황","월별 급식 사진","급식 식단표"],columns:[],filters:[],actions:[],states:["초안","보관"],roles:{director:"조회·보관",staff:"입력·보관",instructor:"권한에 따른 조회"},scope:"기관 권한과 비공개 자료 보관 범위를 따른다.",phase:"P2"},
   {id:"EDU-10",menu:"education",title:"학력인정",route:"?view=education-recognition",purpose:"초등·중학 학력인정과 고등 학력 취득 경로를 검토한다.",tabs:["과정·시수 초기안"],columns:["과정","교과","시수"],filters:[],actions:[],states:["초기 검토"],roles:{director:"검토안 조회",staff:"검토안 조회",instructor:"공유 검토안 조회"},scope:"공개 기준에 따른 비개인 설계안. 인정 판정·저장 없음.",phase:"P2"},

@@ -39,6 +39,14 @@ it("keeps the purchase context on its own screen and drops it when leaving", () 
   expect(new URL(pageUrl(from, "안내")).search).toBe("?view=home");
 });
 
+it("retains the board deep link on the duty route and opens the calendar on a fresh visit", () => {
+  const duty = viewRoutes["common-staff-duties"];
+  const board = "https://example.invalid/?view=common-staff-duties&dutyView=board";
+  expect(new URL(pageUrl(board, duty)).searchParams.get("dutyView")).toBe("board");
+  const home = pageUrl(board, "안내");
+  expect(new URL(pageUrl(home, duty)).searchParams.has("dutyView")).toBe(false);
+});
+
 it("prototype property names are not allowed route entries", () => {
   for (const value of [
     "constructor",

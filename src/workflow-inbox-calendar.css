@@ -1,0 +1,40 @@
+.workflow-inbox-cards { display: grid; gap: .45rem; list-style: none; padding: 0; margin: 0; }
+.workflow-inbox-cards > li {
+  min-width: 0; padding: .55rem; border: 1px solid #c7d7da; border-radius: .5rem;
+  background: #fff; color: #213f4b; overflow-wrap: anywhere;
+}
+.workflow-inbox-cards .workflow-inbox-title {
+  display: flex; align-items: center; width: 100%; min-height: 44px; padding: .2rem .1rem;
+  border: 0; background: transparent; color: #194e65; text-align: start; font-weight: 700; line-height: 1.4;
+}
+.workflow-inbox-title { flex-wrap: wrap; gap: .2rem .5rem; justify-content: space-between; }
+.workflow-inbox-title small { font-weight: 500; font-size: .73rem; color: #476373; }
+.workflow-inbox-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; font-size: .8rem; line-height: 1.45; }
+.workflow-inbox-state { padding: .1rem .35rem; color: #3c5364; border-radius: .25rem; background: #edf1f4; font-weight: 650; }
+.workflow-inbox-state[data-pending="true"] { color: #78410c; background: #fff1d7; }
+.workflow-inbox-context { color: #485e69; font-size: .82rem; }
+.workflow-inbox-cards .workflow-inbox-actions { display: flex; flex-wrap: wrap; align-items: start; gap: .25rem .4rem; }
+.workflow-inbox-cards .workflow-inbox-actions button, .workflow-inbox-cards summary,
+.workflow-inbox-followup button { min-height: 44px; width: auto; font-size: .8rem; }
+.workflow-inbox-cards details { min-width: 0; }
+.workflow-inbox-cards details > summary { align-content: center; cursor: pointer; font-weight: 600; }
+.workflow-inbox-followup form { display: grid; gap: .3rem; min-width: 0; }
+.workflow-inbox-followup form > div { display: flex; flex-wrap: wrap; gap: .25rem; }
+.workflow-inbox-followup input { min-height: 44px; }
+.workflow-stage-mailbox .workflow-inbox-followup button { width: auto; }
+.workflow-inbox-followup p, .workflow-inbox-followup small { color: #455b66; font-size: .8rem; }
+.shared-calendar-inbox-reminders { display: grid; gap: .25rem; padding: .5rem; border-inline-start: 3px solid #76509b; background: #f3eef8; }
+.shared-calendar-inbox-reminders ul { list-style: none; margin: 0; padding: 0; }
+.shared-calendar-inbox-reminders button { min-height: 44px; }
+.shared-duty-calendar button[data-inbox-reminder] { text-decoration: underline; text-decoration-color: #76509b; text-underline-offset: .2em; text-decoration-thickness: 2px; }
+@keyframes calendar-inbox-locate {
+  from { box-shadow: 0 0 0 0 #215f78; }
+  to { box-shadow: 0 0 0 5px transparent; }
+}
+.shared-duty-calendar button[data-inbox-highlight] {
+  outline: 2px solid #215f78; outline-offset: -2px; background-color: #e2f2f6;
+  animation: calendar-inbox-locate .75s ease-out 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shared-duty-calendar button[data-inbox-highlight] { animation: none; }
+}

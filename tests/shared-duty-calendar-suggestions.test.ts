@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { SharedDuty } from "../src/shared-staff-duty-api";
 import type { SharedDutyTemplate } from "../src/shared-staff-duty";
 import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStep } from "../src/staff-workflow-model";
-import { calendarEvidenceCases, calendarQuickCategories, calendarStageEvidence, type CalendarEvidenceSample } from "../src/shared-duty-calendar-suggestions";
+import { calendarEvidenceCases, calendarFavoriteGroups, calendarQuickCategories, calendarStageEvidence, type CalendarEvidenceSample } from "../src/shared-duty-calendar-suggestions";
 import { boardQuickId, dutyMiddleTitles, linkedDutyDefaults, railBoardTemplates, recordedDutyTitles } from "../src/shared-duty-board-defaults";
 
 const today = "2026-12-01";
@@ -142,4 +142,17 @@ it("keeps the saved color of an independent DOT in the frequently used list", ()
     calendar:{ startOn:null, recurring:false, importance:"low", color:"#345678" }};
   const original = calendarQuickCategories([], [dot], undefined, today)[0].tasks[0];
   expect(original).toMatchObject({parentId:dot.id,shape:"dot",color:"#345678"});
+});
+
+it("offers a recent personal example per repeat pattern and retains older completed work", () => {
+  const older = { ...task("older", "정산 자료 준비", "회계", "2026-06-01T00:00:00Z"), completedAt: "2026-06-02T00:00:00Z" };
+  const first = task("first", "우편물 확인", "기관", "2026-11-27T08:00:00Z");
+  const latest = { ...first, id: "latest", assignedAt: "2026-11-29T08:00:00Z" };
+  const other = { ...latest, id: "other", title: "팀 공유 업무", assigneeId: "another" };
+  const template = { ...board("board", "직급 양식", "업무"), assigned: true };
+  const all = calendarQuickCategories([template], [older, first, latest, other], undefined, today, undefined, "actor");
+  const ranked = calendarFavoriteGroups(all, today, () => true);
+  expect(ranked).toHaveLength(1);
+  expect(ranked[0].tasks.map(({ parentId, recentCount }) => [parentId, recentCount])).toEqual([["latest", 2], ["older", 0]]);
+  expect(calendarFavoriteGroups(all, today, () => true, true)[1].tasks[0].title).toBe(template.title);
 });

@@ -6,8 +6,8 @@ import type { WorkflowMapCase } from "./staff-workflow-map";
 import { WorkflowReferenceFiles } from "./workflow-reference-files";
 
 type Props = {
-  dutyId: string; fileApi: ReturnType<typeof createStaffWorkflowFilesApi>; sources: readonly WorkflowMapCase[];
-  canAdd: boolean; locked: boolean; refresh: number; active: () => boolean;
+  dutyId: string; fileApi: ReturnType<typeof createStaffWorkflowFilesApi>; sources: readonly Pick<WorkflowMapCase, "id" | "title" | "section" | "dueOn" | "assigneeName">[];
+  initiallyOpen?: boolean; canAdd: boolean; locked: boolean; refresh: number; active: () => boolean;
   onChanged: () => void; onPending: (busy: boolean) => void;
 };
 
@@ -18,7 +18,7 @@ export function DutySavedReferenceFiles(props: Props) {
   const editorId = useId();
   return <>
     <WorkflowReferenceFiles key={saved} mode="saved" dutyId={props.dutyId} fileApi={props.fileApi}
-      refresh={props.refresh} disabled={props.locked} initiallyOpen={saved > 0} />
+      refresh={props.refresh} disabled={props.locked} initiallyOpen={props.initiallyOpen || saved > 0} />
     {props.canAdd && <div className="shared-duty-add-references">
       <button type="button" ref={opener} aria-expanded={editing} aria-controls={editing ? editorId : undefined}
         disabled={props.locked} onClick={() => setEditing(open => !open)}>기존 자료 연결</button>

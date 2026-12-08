@@ -148,12 +148,13 @@ export class CommonStaffDutyWorkspace {
   }
   private changeBoard(open: boolean) {
     const board = this.host?.querySelector<HTMLElement>("#common-staff-duty-board");
-    if (!board?.isConnected || !this.scope || this.suspended || open === this.boardOpen) return;
+    if (!board?.isConnected || !this.scope || this.suspended) return false;
+    if (open === this.boardOpen) return true;
     if (!open && this.procedurePending) {
       this.showProcedureNotice();
-      return;
+      return false;
     }
-    if (open && this.pending) return;
+    if (open && this.pending) return false;
     this.boardOpen = open;
     board.hidden = !open;
     if (open) {
@@ -163,8 +164,9 @@ export class CommonStaffDutyWorkspace {
         this.duties.refreshBoard();
       } else this.refreshStaffBoard();
     }
-    this.syncBoardAddress();
+    this.syncBoardAddress(true);
     this.renderShared?.();
+    return true;
   }
   private refreshStaffBoard() {
     const api = this.boardApi;
@@ -184,13 +186,20 @@ export class CommonStaffDutyWorkspace {
       this.renderShared?.();
     });
   }
-  private syncBoardAddress() {
-    const url = new URL(window.location.href);
+  boardAddress(href: string) {
+    const url = new URL(href);
     const view = url.searchParams.get("dutyView");
     if (this.boardOpen) url.searchParams.set("dutyView", "board");
     else if (view === "board" || view === "plan" || view === "admin") url.searchParams.delete("dutyView");
     url.searchParams.delete("dutyRole");
-    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+    return url;
+  }
+  private syncBoardAddress(push = false) {
+    const url = this.boardAddress(window.location.href);
+    if (url.href !== window.location.href) {
+      if (push) window.history.pushState(window.history.state, "", url);
+      else window.history.replaceState(window.history.state, "", url);
+    }
   }
   private mountDraft() {
     if (!this.scope?.canManage || this.suspended || this.duties.mounted) return;
@@ -321,7 +330,8 @@ export class CommonStaffDutyWorkspace {
           templates: savedBoard ? boardTemplates(savedBoard, defaults?.boardRoleId) : undefined,
           boardOpen: this.boardOpen,
           boardDomains: savedBoard?.domains, defaults, defaultsUnavailable, onSaveDefault: saveDefault, onRefreshDefaults: readDefaults,
-          onBoardChange: (open: boolean) => { if (active()) this.changeBoard(open); },
+          navigationHost: document.getElementById("admin-duty-submenu"),
+          onBoardChange: (open: boolean) => active() && this.changeBoard(open),
           active, onPendingChange, procedureReloadToken: this.procedureReloadToken,
         }), editor, readonlyBoard));
       };
@@ -341,7 +351,7 @@ export class CommonStaffDutyWorkspace {
     const input = document.querySelector<HTMLInputElement>('input[type="file"][data-workflow-file-choice]');
     if (!input && !document.querySelector("dialog.shared-duty-calendar-drawer[open][data-duty-editing]")) return false;
     if (input?.closest('.workflow-case[aria-busy="true"]')) return false;
-    this.heldControls = [this.host, ...Array.from(document.querySelectorAll<HTMLElement>("dialog:modal"))].filter(node => !node.inert);
+    this.heldControls = [this.host, ...Array.from(document.querySelectorAll<HTMLElement>("#admin-duty-submenu, dialog:modal"))].filter(node => !node.inert);
     for (const node of this.heldControls) {
       node.inert = true;
       node.classList.add('workflow-permission-check');

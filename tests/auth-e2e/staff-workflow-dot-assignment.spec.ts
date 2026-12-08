@@ -148,7 +148,22 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await expect(calendarDot.locator("[data-deadline-state]")).toHaveCount(0);
     await expect(agenda).toContainText("협조 마감");
     await expect(agenda).not.toContainText("마감 D-2");
-    await agenda.getByRole("button",{name:"업무 상세 보기 · " + dotTitle,exact:true}).click();
+    const personalDay = dutyDateAdd(due, 7);
+    const workerBox = await inbox(worker);
+    await worker.emulateMedia({ reducedMotion: "reduce" });
+    await workerBox.getByRole("button", { name: dotTitle, exact: true }).click();
+    const locatedDot = worker.locator('[data-inbox-highlight]');
+    await expect(locatedDot).toBeFocused();
+    await expect(locatedDot).toHaveCSS("animation-name", "none");
+    await workerBox.getByRole("button", { name: "내 후속일 지정" }).click();
+    await workerBox.getByLabel("내 후속일", { exact: true }).fill(personalDay);
+    await workerBox.getByRole("button", { name: "후속일 저장" }).click();
+    await workerBox.getByRole("button", { name: "내 후속일 " + personalDay }).click();
+    const reminder = agenda.getByRole("region", { name: "내 협조 후속 일정" });
+    await expect(reminder.getByRole("button", { name: dotTitle })).toBeFocused();
+    await worker.reload();
+    await reminder.getByRole("button", { name: dotTitle }).click();
+
     const detail = worker.getByRole("dialog",{name:"점 업무 상세",exact:true});
     await expect(detail.getByText(note,{exact:true})).toBeVisible();
     await expect(detail.getByText("협조 마감", { exact: true }).locator("+ dd")).toHaveText(due);
@@ -190,7 +205,10 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await clip.click();
     await parent.getByRole("button",{name:"닫기",exact:true}).click();
     const sent = await inbox(sender,true);
-    await sent.getByRole("button",{name:new RegExp(dotTitle)}).click();
+    await sent.getByRole("button", { name: dotTitle, exact: true }).click();
+    await expect(sender.locator('[data-inbox-highlight]')).toBeFocused();
+    await expect(sender.locator('[data-shared-calendar-date="' + due + '"]')).toHaveAttribute("aria-pressed", "true");
+    await sent.getByRole("button", { name: "요청 열기", exact: true }).click();
     const owner = sender.getByRole("dialog",{name:"점 업무 상세",exact:true});
     await expect(owner.getByText("합성 차량 예약을 확인했습니다.",{exact:true})).toBeVisible();
     const downloadEvent = sender.waitForEvent("download");
@@ -203,7 +221,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await worker.reload();
     const received = await inbox(worker);
     await received.getByLabel("완료 상태").selectOption("done");
-    await received.getByRole("button",{name:new RegExp(dotTitle)}).click();
+    await received.getByRole("button", { name: "요청 열기", exact: true }).click();
     await detail.getByRole("button",{name:"점 업무 완료 취소",exact:true}).click();
     await expect(detail.getByRole("button",{name:"점 업무 완료",exact:true})).toBeVisible();
     await expect(owner.getByRole("button",{name:submitted.name + " 회수"})).toHaveCount(0);
@@ -222,10 +240,12 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await expect(editor).toBeHidden();
     await worker.reload();
     await expect((await inbox(worker)).getByText("해당하는 협조 요청이 없습니다.")).toBeVisible();
+    await expect(worker.locator("[data-inbox-reminder]")).toHaveCount(0);
+    await expect(reminder).toHaveCount(0);
     expect(await storageAccess(service,ids.staff,replacementPath)).toBe(false);
     await other.reload();
     const reassigned = await inbox(other);
-    await reassigned.getByRole("button",{name:new RegExp(dotTitle)}).click();
+    await reassigned.getByRole("button", { name: "요청 열기", exact: true }).click();
     const replacement = other.getByRole("dialog",{name:"점 업무 상세",exact:true});
     await expect(replacement.getByText(note,{exact:true})).toBeVisible();
     await expect(replacement.getByRole("button",{name:submitted.name + " 다운로드"})).toHaveCount(0);
@@ -235,6 +255,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await other.reload();
     await expect((await inbox(other)).getByText("해당하는 협조 요청이 없습니다.")).toBeVisible();
     await sender.goto(pageUrl);
+    await sender.getByRole("button", { name: "오늘", exact: true }).click();
     await openCalendarRecord(sender, workTitle);
     stage = await expandCalendarStage(parent, firstStep.key);
     await stage.getByRole("button",{name:"점 업무 더보기 · " + dotTitle}).click();
