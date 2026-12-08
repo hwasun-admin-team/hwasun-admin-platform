@@ -104,7 +104,8 @@ jobs:
       - name: Protected preview security tests
         run: npm run test:cloudflare
       - name: Build without production connection settings
-        run: npm run cloudflare:check
+        # This job already ran typecheck on the same checkout.
+        run: node scripts/cloudflare-build.mjs --check
 
   browser-demo:
     needs: plan
