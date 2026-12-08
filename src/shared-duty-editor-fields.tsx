@@ -1,5 +1,6 @@
-import { type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { DutyRecurrenceFields, dutyRepeatLabels } from "./shared-duty-calendar-settings";
+import { DutyBudgetAmount } from "./shared-duty-budget-amount";
 import { SharedDutyDateFields } from "./shared-duty-date-picker";
 import { dutyDateSummary } from "./shared-duty-editor";
 import type { DutyMetadata } from "./shared-duty-metadata";
@@ -8,6 +9,7 @@ import { validSharedDutyColor, type SharedDutyCalendarSettings } from "./shared-
 
 type MetadataFieldProps = { value: DutyMetadata; onChange: (value: DutyMetadata) => void };
 export function DutyBudgetFields({value,onChange,expenditureLocked = false}: MetadataFieldProps & { expenditureLocked?: boolean }) {
+  const sourceHint = useId();
   return <>
     <label>지출 여부<select disabled={expenditureLocked} value={value.expenditure === null ? "" : String(value.expenditure)} onChange={event => {
       const expenditure = event.target.value === "" ? null : event.target.value === "true";
@@ -15,12 +17,12 @@ export function DutyBudgetFields({value,onChange,expenditureLocked = false}: Met
     }}><option value="">미입력</option><option value="false">무지출</option><option value="true">지출 있음</option></select></label>
     {expenditureLocked && <small>구매·지출 원장과 연결된 업무입니다. 계획 예산과 결제 방식은 수정할 수 있습니다.</small>}
     {value.expenditure === true && <>
-      <label>예산 출처<select value={value.budgetSource ?? ""} onChange={event => onChange({...value,budgetSource:(event.target.value || null) as DutyMetadata["budgetSource"]})}>
+      <label>예산 출처<select aria-describedby={sourceHint} value={value.budgetSource ?? ""} onChange={event => onChange({...value,budgetSource:(event.target.value || null) as DutyMetadata["budgetSource"]})}>
         <option value="">미정</option><option>교육청</option><option>지자체</option></select></label>
+      <small id={sourceHint}>교육청 예산과 지자체 예산으로 따로 결제했다면 출처별로 점 업무(DOT)를 하나씩 두고 각 결제의 증빙을 연결하세요.</small>
       <label>결제 방식<select value={value.paymentMethod ?? ""} onChange={event => onChange({...value,paymentMethod:(event.target.value || null) as DutyMetadata["paymentMethod"]})}>
         <option value="">미정</option><option>카드</option><option>계좌이체</option></select></label>
-      <label>금액(원, 선택)<input type="number" min="0" max={Number.MAX_SAFE_INTEGER} step="1" value={value.amount ?? ""}
-        onChange={event => onChange({...value,amount:event.target.value === "" ? null : Number(event.target.value)})} /></label>
+      <DutyBudgetAmount amount={value.amount} onChange={amount => onChange({ ...value, amount })} />
     </>}
   </>;
 }

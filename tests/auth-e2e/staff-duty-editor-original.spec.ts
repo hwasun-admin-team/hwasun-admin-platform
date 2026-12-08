@@ -78,8 +78,11 @@ test("the common editor saves a private dated duty, a locally applied budget, an
     await expect(budget).toContainText("미입력");
     await enterSetting(editor,"budget");
     await editor.getByLabel("지출 여부").selectOption("true");
+    await expect(editor.getByRole("combobox", {name: "예산 출처", exact: true})).toHaveAccessibleDescription(/출처별로 점 업무\(DOT\).*각 결제의 증빙/);
     await editor.getByLabel("예산 출처").selectOption("지자체");
     await editor.getByLabel("결제 방식").selectOption("카드");
+    await editor.getByLabel("금액(원, 선택)", {exact:true}).fill("9450000");
+    await expect(editor.getByText("금구백사십오만원", {exact:true})).toBeVisible();
     await applySetting(editor);
     await enterSetting(editor,"classification");
     await editor.getByRole("combobox",{name:/주관 팀/}).selectOption("교육팀");
@@ -99,7 +102,7 @@ test("the common editor saves a private dated duty, a locally applied budget, an
     const rows = await db.query<{task:string; metadata:{budgetSource:string;amount:number|null}; sha256:string}>(
       "select t.id task,portal_private.staff_duty_metadata(t) metadata,o.sha256 from portal_private.staff_duty_tasks t join portal_private.staff_duty_originals o on (o.project_id,o.duty_id)=(t.project_id,t.id) where t.project_id=$1 and t.title=$2 and o.committed_at is not null",
       [ids.project,title]);
-    expect(rows.rows).toMatchObject([{sha256:hash,metadata:{leadTeam:"교육팀",expenditure:true,budgetSource:"지자체",paymentMethod:"카드",amount:null}}]);
+    expect(rows.rows).toMatchObject([{sha256:hash,metadata:{leadTeam:"교육팀",expenditure:true,budgetSource:"지자체",paymentMethod:"카드",amount:9450000}}]);
     await page.reload();
     const detail = page.getByRole("button",{name:"업무 상세 보기 · "+title,exact:true});
     await detail.first().click();

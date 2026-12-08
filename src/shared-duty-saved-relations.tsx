@@ -10,6 +10,8 @@ import { DutySavedReferenceFiles } from "./shared-duty-add-references";
 import { DutyRelationHistory } from "./duty-relation-history";
 import { WorkMapEvidence } from "./staff-workflow-map-evidence";
 import { isWorkflowCalendarBand, type WorkflowSourceRecord } from "./staff-workflow-source-records";
+import { WorkflowActionIcon } from "./workflow-action-button";
+import "./shared-duty-saved-relations.css";
 
 type RelationProps = ComponentProps<typeof WorkflowMapRelations>;
 type Props = Pick<RelationProps, "tasks" | "cases" | "api" | "fileApi" | "canManage" | "onChanged" | "onPendingChange"> & {
@@ -69,6 +71,10 @@ export function SharedDutySavedRelations(props: Props) {
   const common = { api, fileApi, actorId: scope.userId, canManage: props.canManage, locked,
     onChanged, onPendingChange: changesPending };
   const archiveTarget = archive ?? (wantEvidence && caseId ? { id: caseId, mode: "evidence" as const } : undefined);
+  function showLinkedArchive(id: string) {
+    opener.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+    setArchive({ id, mode: "archive" });
+  }
   function openArchive(button: HTMLButtonElement, mode: "archive" | "evidence", id?: string) {
     opener.current = button;
     if (id) setArchive({ id, mode });
@@ -87,34 +93,38 @@ export function SharedDutySavedRelations(props: Props) {
     <div className="shared-duty-saved-relations">
       <section className="shared-duty-drawer-summary" aria-label="연동할 업무">
         <h3>{source.title}</h3>
-        {canChooseOccurrence ? <label>연동 범위
-          <select value={calendarScope} disabled={locked} onChange={e => {
-            setCalendarScope(e.currentTarget.value === "whole" ? "whole" : "occurrence");
-            setStage("");
-            setPair(null);
-          }}>
-            <option value="whole">띠업무 전체</option>
-            <option value="occurrence">{calendarDay ?? "날짜 미정"} 회차</option>
-          </select>
-        </label> : <p>{isBand ? "띠업무" : "점업무"} · {source.wholeCase ? "업무 전체" : source.occurrenceOn ?? "날짜 미정"}</p>}
+        {!canChooseOccurrence && <p>{isBand ? "띠업무" : "점업무"} · {source.wholeCase ? "업무 전체" : source.occurrenceOn ?? "날짜 미정"}</p>}
+        {(canChooseOccurrence || wholeCase && currentCase) && <div className="duty-relation-filters">
+          {canChooseOccurrence && <label>연동 범위
+            <select value={calendarScope} disabled={locked || pending} onChange={e => {
+              setCalendarScope(e.currentTarget.value === "whole" ? "whole" : "occurrence");
+              setStage("");
+              setPair(null);
+            }}>
+              <option value="whole">띠업무 전체</option>
+              <option value="occurrence">{calendarDay ?? "날짜 미정"} 회차</option>
+            </select>
+          </label>}
+          {wholeCase && currentCase && <label>진행 단계
+            <select value={selectedStage ?? ""} disabled={locked || pending} onChange={event => setStage(event.currentTarget.value)}>
+              <option value="">전체 단계</option>
+              {currentCase.stages.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+            </select>
+          </label>}
+        </div>}
       </section>
       {snapshot ? <>
-        {wholeCase && currentCase && <label className="shared-duty-drawer-summary">진행 단계
-          <select value={selectedStage ?? ""} disabled={locked} onChange={event => setStage(event.currentTarget.value)}>
-            <option value="">전체 단계</option>
-            {currentCase.stages.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
-          </select>
-        </label>}
         <WorkflowMapRelations {...common} cases={props.cases} tasks={props.tasks} snapshot={snapshot} calendarRecord={source}
           focus={{ dutyId: task.id, caseId: wholeCase ? caseId : undefined, stepKey: selectedStage,
             childIndex: source.childIndex, occurrenceOn: source.occurrenceOn }}
-          onOpenLinkedCase={id => setArchive({ id, mode: "archive" })} />
+          onOpenLinkedCase={showLinkedArchive} />
         {currentCase && (mayAddPeer || peers.length > 0) && <section className="shared-duty-drawer-summary" aria-label="관련 띠업무">
           <h3>관련 띠업무</h3>
           {peers.map(link => {
             const other = snapshot.cases.find(row => row.id === (link.sourceCaseId === caseId ? link.targetCaseId : link.sourceCaseId));
-            return other && <div key={link.id}>{other.title}
-              {link.canEdit && <button type="button" disabled={locked} onClick={() => setPair(link.id)}>연결 편집</button>}
+            return other && <div key={link.id} className="duty-relation-peer"><span>{other.title}</span>
+              {link.canEdit && <button type="button" className="duty-relation-action" disabled={locked || pending} onClick={() => setPair(link.id)}>
+                <WorkflowActionIcon icon="edit" />연결 편집</button>}
             </div>;
           })}
           {pair !== null ? <WorkflowMapBandPairEditor {...common} snapshot={snapshot} anchorCaseId={currentCase.id}
@@ -122,29 +132,35 @@ export function SharedDutySavedRelations(props: Props) {
             targetCaseId={peers.find(link => link.id === pair)?.targetCaseId}
             onClose={() => setPair(null)} /> :
             mayAddPeer &&
-            <button type="button" disabled={locked} onClick={() => setPair("")}>띠업무 연결</button>}
+            <button type="button" className="duty-relation-action" disabled={locked || pending} onClick={() => setPair("")}>
+              <WorkflowActionIcon icon="add" />띠업무 연결</button>}
         </section>}
       </> : <ReadState error={map?.error} retry={() => setRetry(value => value + 1)} />}
       <section className="shared-duty-drawer-summary" aria-label="업무 자료">
         <h3>{child ? "등록 업무의 자료" : "업무 자료"}</h3>
         {currentCase && !child && <WorkMapEvidence node={{ caseId: currentCase.id, materialCount: currentCase.materialCount,
           rollupMaterialCount: currentCase.rollupMaterialCount }} api={api} fileApi={fileApi} active={props.active}
-          reloadToken={reloadToken} onOpenCase={id => setArchive({ id, mode: "archive" })} />}
+          reloadToken={reloadToken} onOpenCase={showLinkedArchive} />}
         <DutySavedReferenceFiles key={task.id} dutyId={task.id} fileApi={fileApi} sources={snapshot?.cases ?? []}
           canAdd={!!snapshot && !source.done && !snapshot.cases.some(row => row.id === task.id && row.status === "closed") &&
             (props.canManage || task.assigneeId === scope.userId)}
           locked={locked || pending} refresh={reloadToken} active={props.active} onChanged={onChanged} onPending={changesPending} />
         {caseId ? <div className="shared-duty-drawer-actions">
-          <button type="button" ref={archiveButton} disabled={locked} onClick={e => openArchive(e.currentTarget, "archive", caseId)}>{child ? "등록 업무 보관함 열기" : "업무 보관함 열기"}</button>
-          {!child && currentCase?.canEdit && currentCase.status === "open" && <button type="button" disabled={locked}
-            onClick={e => openArchive(e.currentTarget, "evidence", caseId)}>제출 자료 추가</button>}
-        </div> : childIndex === undefined && props.canStartArchive && <button type="button" disabled={locked}
-          onClick={e => openArchive(e.currentTarget, "evidence")}>업무 보관함 만들고 자료 추가</button>}
+          <button type="button" className="duty-relation-action" ref={archiveButton} aria-haspopup="dialog"
+            disabled={locked || pending} onClick={e => openArchive(e.currentTarget, "archive", caseId)}>
+            <WorkflowActionIcon icon="archive" />{child ? "등록 업무 보관함 열기" : "업무 보관함 열기"}</button>
+          {!child && currentCase?.canEdit && currentCase.status === "open" && <button type="button" className="duty-relation-action"
+            aria-haspopup="dialog" disabled={locked || pending} onClick={e => openArchive(e.currentTarget, "evidence", caseId)}>
+            <WorkflowActionIcon icon="attach" />제출 자료 추가</button>}
+        </div> : childIndex === undefined && props.canStartArchive && <button type="button" className="duty-relation-action" aria-haspopup="dialog"
+          disabled={locked || pending} onClick={e => openArchive(e.currentTarget, "evidence")}>
+          <WorkflowActionIcon icon="attach" />업무 보관함 만들고 자료 추가</button>}
       </section>
       <DutyRelationHistory api={api.relationHistory} dutyId={task.id} childIndex={wholeCase ? undefined : source.childIndex}
         occurrenceOn={wholeCase ? undefined : source.occurrenceOn} revisionKey={reloadToken} />
       {props.error && <p role="alert">{props.error}</p>}
-      {props.retrySave && <button type="button" onClick={() => void props.retrySave?.()}>저장 다시 시도</button>}
+      {props.retrySave && <button type="button" className="duty-relation-action" onClick={() => void props.retrySave?.()}>
+        <WorkflowActionIcon icon="refresh" />저장 다시 시도</button>}
     </div>
     {archiveTarget && <StaffWorkflowCaseDialog {...archiveTarget} client={props.client} scope={scope} active={props.active}
       canManage={props.canManage} cases={[...props.cases]} tasks={props.tasks} reloadToken={reloadToken}

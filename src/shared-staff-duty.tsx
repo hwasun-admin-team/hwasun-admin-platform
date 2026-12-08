@@ -528,6 +528,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const loadDrawerHistory = useCallback(() => drawerTaskId ? api.detailsHistory(drawerTaskId) : Promise.resolve([]), [api, drawerTaskId]);
   const drawerCaseId = calendarDrawer?.caseId ?? (drawerTask ? workflows.get(drawerTask.id)?.id : undefined);
   const drawerChild = calendarDrawer?.childIndex;
+  const drawerBoardMiddle = drawerTask?.boardSource && boardByKey.get(boardQuickId({ taskId: drawerTask.boardSource.taskId, itemId: null }));
   const availableDrawerChild = drawerChild === undefined || !!drawerTask?.structure?.checklist[drawerChild];
   const inlineSection = inlineTask ? categoryByDuty.get(inlineTask.id) : undefined;
   const drawerSummary = drawerTask ? workflows.get(drawerTask.id) : undefined;
@@ -1162,7 +1163,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       if (task.parentId) openCalendarTask(task.parentId, task.childIndex, opener, "edit");
       return;
     }
-    const initial = defaults?.overrides.find(value => value.own && boardQuickId(value) === task.boardKey);
+    openBoardDefault(entry, opener);
+  }
+
+  function openBoardDefault(entry: RailBoardTemplate, opener: HTMLElement) {
+    if (blocked || !defaults || !onSaveDefault || !(manager || entry.assigned || !entry.roleId)) return;
+    const initial = defaults.overrides.find(value => value.own && boardQuickId(value) === boardQuickId(entry.source));
     const { title, domainId, domainLabel, workType, recurring } = initial ?? {};
     setDefaultEditor({ template: entry, opener, openedWith: { title, domainId, domainLabel, workType, recurring } });
   }
@@ -1724,6 +1730,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           previous: { ...calendarDrawer!, initialAction: undefined, returnFocus: index } });
       }}
       loadDetailsHistory={canEditDetails(drawerTask, drawerChild) ? loadDrawerHistory : undefined}
+      middleSettings={<DutyBoardAssociation task={drawerTask} childIndex={drawerChild} middle={middleTitles.get(drawerTask.id)}
+        entries={boardEntries} client={client} scope={scope} active={active} manager={manager} blocked={blocked}
+        onEditDefault={drawerTask.assigneeId === userId && drawerBoardMiddle && defaults && onSaveDefault &&
+          (manager || drawerBoardMiddle.assigned || !drawerBoardMiddle.roleId)
+          ? opener => openBoardDefault(drawerBoardMiddle, opener) : undefined}
+        onSaved={() => { notifyCalendarSaved(scope); refresh(); }} />}
       onEditParent={drawerChild !== undefined && canEditDetails(drawerTask) ? () => {
         setWriteError("");
         setCalendarDrawer({ taskId: drawerTask.id, initialAction: "edit",
@@ -1754,8 +1766,6 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         {drawerChild === undefined && <DutyAttachmentList key={drawerTask.id+":"+workflowRevision} api={dutyAttachmentApi} dutyId={drawerTask.id} />}
         {drawerChild === undefined && !drawerCaseId && <WorkflowReferenceFiles key={drawerTask.id}
           mode="saved" dutyId={drawerTask.id} fileApi={workflowFileApi} disabled={blocked} refresh={workflowRevision} />}
-        {drawerChild === undefined && <DutyBoardAssociation task={drawerTask} middle={middleTitles.get(drawerTask.id)} entries={boardEntries} client={client}
-          scope={scope} active={active} manager={manager} blocked={blocked} onSaved={() => { notifyCalendarSaved(scope); refresh(); }} />}
         {(dutyCalendarInterval(drawerTask, drawerChild)?.shape === "dot" || drawerTask.calendar?.importance === "low" ||
           dutyDatePlan(drawerTask, drawerChild).recurring || drawerChild !== undefined) &&
           <StaffWorkflowDotLink canShare={manager || drawerTask.assigneeId === userId} onOpenCase={id => drawerNavigation.current?.(() => { closeCalendarTask(); openWorkflow(id); })} api={workflowApi} fileApi={workflowFileApi} task={drawerTask} childIndex={drawerChild}

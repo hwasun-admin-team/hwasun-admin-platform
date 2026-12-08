@@ -14,6 +14,27 @@ export const emptyDutyMetadata: DutyMetadata = {
   leadTeam: null, expenditure: null, budgetSource: null, paymentMethod: null, amount: null, memo: "",
 };
 
+/** Read a validated, non-negative whole-won amount using Korean ten-thousand groups. */
+export function dutyAmountInWords(amount: number): string {
+  if (amount === 0) return "금영원";
+  const groups = String(amount).match(/\d{1,4}(?=(?:\d{4})*$)/g) ?? [];
+  const places = ["", "십", "백", "천"];
+  const units = ["", "만", "억", "조"];
+  const words = groups.map((group, index) => {
+    if (Number(group) === 0) return "";
+    let phrase = "";
+    for (let i = 0; i < group.length; i++) {
+      const digit = Number(group[i]);
+      if (!digit) continue;
+      const place = group.length - 1 - i;
+      if (digit !== 1 || place === 0) phrase += "영일이삼사오육칠팔구"[digit];
+      phrase += places[place];
+    }
+    return phrase + units[groups.length - 1 - index];
+  });
+  return "금" + words.join("") + "원";
+}
+
 type Budget = Partial<Pick<DutyMetadata, "expenditure" | "budgetSource" | "paymentMethod" | "amount">>;
 
 export function validDutyMetadata(value: unknown): value is DutyMetadata {
