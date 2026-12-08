@@ -4,7 +4,7 @@ import type { BookSelection, LibraryApi, LibraryBorrower, LibraryCommand, Librar
 import { LibraryRentalReceiptButton } from "./library-rental-receipt";
 import { parseInventoryQR } from "./smart-inventory-model";
 import { LibraryScanner, parseLibraryQR } from "./library-field";
-import { dispatchStoragePrefix, firstOutstandingDispatch, forgetDispatch, rememberDispatch } from "./inventory-dispatch-recovery";
+import { receiptStoragePrefix, firstPendingReceipt, forgetPendingReceipt, rememberPendingReceipt } from "./pending-receipt-storage";
 
 type Props = {
   api: LibraryApi; projectId: string; userId: string; canWrite: boolean; canBorrow: boolean; onChange: () => void;
@@ -85,15 +85,15 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     let active = true;
     function update() {
       if (!active || saving.current || intent.current) return;
-      const prior = firstOutstandingDispatch(storagePrefix.current);
+      const prior = firstPendingReceipt(storagePrefix.current);
       setRecovery(current => prior ? current?.id === prior ? current : { id: prior, status: "pending" } : null);
     }
     function onStorage(event: StorageEvent) {
       if (event.key === null || storagePrefix.current && event.key.startsWith(storagePrefix.current)) update();
     }
-    void dispatchStoragePrefix({ projectId, userId }).then(prefix => {
+    void receiptStoragePrefix("circulation", { projectId, userId }).then(prefix => {
       if (!active) return;
-      storagePrefix.current = prefix?.replace("hwasun.dispatch.v1.", "hwasun.library-circulation.v1.") ?? null;
+      storagePrefix.current = prefix;
       update();
       setRecoveryReady(true);
     });
@@ -200,9 +200,9 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     await save(command, `도서 번호 ${libraryBookNumber(book)} 『${book.title}』 ${recorded} 기록했습니다.`);
   }
   function finishRecovery(requestId: string) {
-    forgetDispatch(storagePrefix.current, requestId);
+    forgetPendingReceipt(storagePrefix.current, requestId);
     intent.current = null;
-    const next = firstOutstandingDispatch(storagePrefix.current);
+    const next = firstPendingReceipt(storagePrefix.current);
     setRecovery(next ? { id: next, status: "pending" } : null);
   }
 
@@ -212,11 +212,11 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     const { book } = detail;
     const signature = JSON.stringify(command);
     if (localRetry && intent.current?.signature !== signature) return;
-    const prior = firstOutstandingDispatch(storagePrefix.current, intent.current?.id);
+    const prior = firstPendingReceipt(storagePrefix.current, intent.current?.id);
     if (prior) { setRecovery({ id: prior, status: "pending" }); return; }
     const attempt = intent.current ?? { signature, id: crypto.randomUUID() };
     intent.current = attempt;
-    const durable = rememberDispatch(storagePrefix.current, attempt.id);
+    const durable = rememberPendingReceipt(storagePrefix.current, attempt.id);
     const turn = ++epoch.current;
     saving.current = true; setBusy(true); setError(""); setRecovered(""); onSaving?.(true);
     try {

@@ -1,6 +1,6 @@
 import { strToU8, Zip, ZipPassThrough } from "fflate";
 import { inventoryCsv } from "./inventory-csv";
-import type { StaffWorkflowFile } from "./staff-workflow-files-api";
+import { staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
 
 const koreaTime = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "medium" });
 
@@ -14,7 +14,7 @@ export function evidenceArchiveName(title: string) {
 }
 
 export async function makeEvidenceArchive(files: readonly StaffWorkflowFile[], loadFile: (file: StaffWorkflowFile) => Promise<Blob>,
-  active: () => boolean, progress: (completed: number) => void) {
+  active: () => boolean, progress: (completed: number) => void, refreshFiles: () => Promise<readonly StaffWorkflowFile[]>) {
   const check = () => {
     if (!active()) throw new Error("현재 인계 내용이나 계정이 변경되었습니다. 파일철을 다시 열어 주세요.");
   };
@@ -45,6 +45,13 @@ export async function makeEvidenceArchive(files: readonly StaffWorkflowFile[], l
       progress(index + 1);
     }
     check();
+    // An earlier original may have been withdrawn while a later file was loading.
+    const latest = new Map((await refreshFiles()).map(file => [staffWorkflowOriginalKey(file), file]));
+    check();
+    if (files.some(file => {
+      const row = latest.get(staffWorkflowOriginalKey(file));
+      return !row || row.sha256 !== file.sha256 || row.size !== file.size;
+    })) throw new Error("파일철의 자료나 열람 권한이 변경되었습니다. 다시 조회해 주세요.");
     add("증빙목록.csv", strToU8(inventoryCsv(rows)));
     zip.end();
     return new Blob(parts, { type: "application/zip" });

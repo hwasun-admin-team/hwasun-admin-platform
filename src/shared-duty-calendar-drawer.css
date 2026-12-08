@@ -414,3 +414,18 @@
   background: #edf5f0;
   color: #245c41;
 }
+
+.duty-drawer-leave {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  margin: .75rem;
+  padding: 1rem;
+  color: #19374e;
+  background: white;
+  border: 1px solid #99b4c9;
+  border-radius: .5rem;
+  box-shadow: 0 .3rem 1rem #16314d1a;
+}
+.duty-drawer-leave div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.duty-drawer-leave button { min-height: 2.75rem; padding: .375rem .75rem; }

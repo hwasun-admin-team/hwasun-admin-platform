@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { boardQuickId, recordedDutyTitles, type RailBoardTemplate } from "./shared-duty-board-defaults";
 import type { SharedDuty, SharedDutyScope } from "./shared-staff-duty-api";
@@ -36,10 +37,13 @@ export function DutyBoardAssociation({ task, middle, entries, client, scope, act
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { select(current); edit(false); }, [current, task.id, task.boardAssociationRevision]);
 
+  useCalendarDrawerDraft({dirty: editing && selection !== current, busy: pending, label: selection ? "분장 업무 연결 저장" : "분장 업무 연결 해제",
+    canSave: canLink && !blocked, discard: () => { select(current); edit(false); }, save});
+
   async function save() {
-    if (busy.current || blocked || !canLink || !active() || selection === current) return;
+    if (busy.current || blocked || !canLink || !active() || selection === current) return false;
     const target = allowed.find(entry => boardQuickId(entry.source) === selection);
-    if (selection && !target) return;
+    if (selection && !target) return false;
     busy.current = true;
     setPending(true);
     setMessage("");
@@ -49,7 +53,7 @@ export function DutyBoardAssociation({ task, middle, entries, client, scope, act
         p_board_task_id: target?.source.taskId ?? null, p_board_item_id: target?.source.itemId ?? null,
         p_expected_revision: task.boardAssociationRevision ?? 0,
       });
-      if (!active() || !mounted.current) return;
+      if (!active() || !mounted.current) return false;
       if (error) {
         if (error.code === "40001") {
           onSaved();
@@ -63,11 +67,13 @@ export function DutyBoardAssociation({ task, middle, entries, client, scope, act
       setMessage(target ? "분장 업무에 연결했습니다." : "분장 업무 연결을 해제했습니다.");
       edit(false);
       onSaved();
+      return true;
     } catch (error) {
       if (active() && mounted.current) {
         setFailed(true);
         setMessage(error instanceof Error ? error.message : "저장 결과를 확인하지 못했습니다.");
       }
+      return false;
     } finally {
       busy.current = false;
       if (active() && mounted.current) setPending(false);

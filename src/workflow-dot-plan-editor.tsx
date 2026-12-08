@@ -1,3 +1,5 @@
+import { useRequestEvidence } from "./use-request-evidence";
+import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { useEffect, useRef, useState } from "react";
 import { opsDate } from "./operations-model";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
@@ -85,25 +87,33 @@ function DotPlanForm({ api, target, plan, files, filesReady, people, busy, onBus
   const [error, setError] = useState(""), [confirmCancel, setConfirmCancel] = useState(false);
   const lock = useRef(false);
   const originals = files.filter(file => file.kind === "material" && !file.originalFileId && file.stepKey === target.stepKey && file.dotKey === target.dotKey);
+  const access = useRequestEvidence(originals, assignee, api.access);
+  const sharedFileIds = access.eligible.filter(file => shared.includes(file.id)).map(file => file.id);
+  const checkingSelection = shared.length > 0 && (!filesReady || access.checking || access.failed);
   async function submit(cancel: boolean) {
-    if (lock.current || busy || plan && !plan.canManage) return;
+    if (lock.current || busy || !cancel && checkingSelection || plan && !plan.canManage) return;
     lock.current = true; onBusy(true); setError("");
     try {
       if (cancel && plan) await api.cancel(plan);
       else await api.save({ caseId: target.caseId, stepKey: target.stepKey, dotKey: target.dotKey, occurrenceOn: target.occurrenceOn,
         expectedRevision: plan?.revision ?? 0, ...dotDateValues(dates), assigneeId: assignee || null,
-        note: assignee ? note.trim() : "", sharedFileIds: assignee ? shared : [] });
+        note: assignee ? note.trim() : "", sharedFileIds: assignee ? sharedFileIds : [] });
       window.dispatchEvent(new Event(dotAssignmentChanged));
       onSaved(); onClose();
     } catch (e) { setError(dotPlanError(e)); }
     finally { lock.current = false; onBusy(false); }
   }
+  const signature = JSON.stringify([dates, assignee, note, shared]);
+  const initial = useRef(signature);
+  useCalendarDrawerDraft({ dirty: initial.current !== signature, busy, label: "일정·협조 저장",
+    canSave: !checkingSelection && validDotDates(dates) && (!assignee || !!note.trim()) && !confirmCancel && (!plan || plan.canManage),
+    save: () => submit(false) });
   return <form onChange={onDirty} onSubmit={e => { e.preventDefault(); if (validDotDates(dates) && (!assignee || note.trim())) void submit(false); }}>
     <fieldset disabled={busy || !!plan && !plan.canManage}>
       <DotPlanDates dates={dates} change={setDates} />
       <label>협조 담당자<select value={assignee} onChange={e => {
         const next = e.target.value; setAssignee(next); setConfirmCancel(false);
-        if (next !== plan?.assigneeId) setShared([]);
+        setShared([]);
       }}>
         <option value="">지정 안 함</option>
         {plan?.assigneeId && !people.some(p => p.id === plan.assigneeId) && <option value={plan.assigneeId}>{plan.assigneeName}</option>}
@@ -111,8 +121,11 @@ function DotPlanForm({ api, target, plan, files, filesReady, people, busy, onBus
       </select></label>
       {assignee && <><label>협조 요청 내용<textarea rows={3} maxLength={2000} required value={note}
         onChange={e => setNote(e.target.value)} /></label>
-        {filesReady && originals.length > 0 && <details><summary>협조자에게 제공할 자료 · {shared.length}개</summary>
-          {originals.map(file => <label className="workflow-dot-file-check" key={file.id}><input type="checkbox" checked={shared.includes(file.id)}
+        {filesReady && originals.length > 0 && <details><summary>협조자에게 제공할 자료 · {sharedFileIds.length}개</summary>
+          <small>담당자에게 공개한 자료를 선택하세요. 다른 원본은 자료함에서 공개 범위를 변경할 수 있습니다.</small>
+          {access.checking && <small role="status">공개 범위 확인 중</small>}
+          {access.failed && <p role="alert">일부 자료의 열람 범위를 확인하지 못했습니다. <button type="button" onClick={access.retry}>다시 확인</button></p>}
+          {access.eligible.map(file => <label className="workflow-dot-file-check" key={file.id}><input type="checkbox" checked={shared.includes(file.id)}
             onChange={e => setShared(values => e.target.checked ? [...values, file.id] : values.filter(id => id !== file.id))} />{file.name}</label>)}
         </details>}</>}
       {plan?.assigneeId && !confirmCancel && <button type="button" onClick={() => setConfirmCancel(true)}>협조 배정 취소</button>}
@@ -121,7 +134,7 @@ function DotPlanForm({ api, target, plan, files, filesReady, people, busy, onBus
         <button type="button" onClick={() => void submit(true)}>배정 취소 확인</button></div>}
       {error && <p role="alert">{error} <button type="button" onClick={onReload}>최신 저장값 다시 열기</button></p>}
       <div className="workflow-controls"><button type="button" onClick={onClose}>취소</button>
-        <button className="workflow-primary" type="submit" disabled={!validDotDates(dates) || !!assignee && !note.trim() || confirmCancel}>일정·협조 저장</button></div>
+        <button className="workflow-primary" type="submit" disabled={checkingSelection || !validDotDates(dates) || !!assignee && !note.trim() || confirmCancel}>일정·협조 저장</button></div>
     </fieldset>
   </form>;
 }

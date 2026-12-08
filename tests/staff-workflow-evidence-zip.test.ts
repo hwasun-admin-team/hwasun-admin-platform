@@ -15,7 +15,7 @@ describe("인계 원본 증빙 파일철", () => {
     const blob = await makeEvidenceArchive(files, async file => {
       seen.push(file.id);
       return new Blob([file.id]);
-    }, () => true, () => {});
+    }, () => true, () => {}, async () => files);
     const zipped = unzipSync(new Uint8Array(await blob.arrayBuffer()));
     expect(seen).toEqual(["1", "2"]);
     expect(strFromU8(zipped["증빙/01_=자료.txt"])).toBe("1");
@@ -34,7 +34,29 @@ describe("인계 원본 증빙 파일철", () => {
       seen.push(file.id);
       valid = false;
       return new Blob(["1"]);
-    }, () => valid, () => {})).rejects.toThrow("변경");
+    }, () => valid, () => {}, async () => [])).rejects.toThrow("변경");
     expect(seen).toEqual(["1"]);
+  });
+
+  it("withholds the completed ZIP if an earlier original was recalled during a later download", async () => {
+    const files = [material("first", "합성 확인서.txt"), material("last", "합성 사본.txt")];
+    // Same display name and hash on another original must not substitute for the withdrawn file.
+    let latest = files;
+    let finished = 0;
+    await expect(makeEvidenceArchive(files, async file => {
+      if (file.id === "last") latest = [{ ...files[0], id: "replacement" }, file];
+      return new Blob(["x"]);
+    }, () => true, count => { finished = count; }, async () => latest)).rejects.toThrow("열람 권한이 변경");
+    expect(finished).toBe(2);
+  });
+
+  it("checks the original digest and the active account again after refreshing permissions", async () => {
+    const original = material("original", "합성 자료.txt");
+    const load = async () => new Blob(["x"]);
+    await expect(makeEvidenceArchive([original], load, () => true, () => {},
+      async () => [{ ...original, sha256: "b".repeat(64) }])).rejects.toThrow("자료나 열람 권한이 변경");
+    let current = true;
+    await expect(makeEvidenceArchive([original], load, () => current, () => {},
+      async () => { current = false; return [original]; })).rejects.toThrow("계정이 변경");
   });
 });

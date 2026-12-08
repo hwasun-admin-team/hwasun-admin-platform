@@ -23,6 +23,7 @@ import "./shared-duty-calendar-focus.css";
 import { SharedDutyCalendar } from "./shared-duty-calendar";
 import { readCalendarTimeline } from "./shared-duty-calendar-timeline";
 import { normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
+import type { DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import { CalendarDrawerShell, SharedDutyCalendarDrawer } from "./shared-duty-calendar-drawer";
 import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { SavedDutyEditor } from "./shared-duty-saved-editor";
@@ -44,7 +45,7 @@ import { CalendarBoardDefaultsForm } from "./shared-duty-board-defaults-form";
 import { dutyPersonalCategoryStorageKey, useDutyPersonalCategories } from "./shared-duty-personal-categories";
 import { SharedDutyCategoryReview } from "./shared-duty-category-review";
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
-import { StaffWorkflowMap } from "./staff-workflow-map-view";
+import { StaffWorkflowMapEntry } from "./staff-workflow-map-entry";
 import { CalendarPresetRegistration } from "./work-map-presets";
 import { StaffWorkflowArchive, StaffWorkflowCaseDialog } from "./staff-workflow-workspace";
 import { createDutyAttachmentApi } from "./shared-duty-attachment-api";
@@ -400,6 +401,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const openButton = useRef<HTMLButtonElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
   const inlineOpener = useRef<HTMLButtonElement | null>(null);
+  const drawerNavigation = useRef<DrawerNavigation | null>(null);
   const calendarOpener = useRef<HTMLElement | null>(null);
   const restoreCalendarFocus = useRef<HTMLElement | null>(null);
   const registrationOpener = useRef<HTMLElement | null>(null);
@@ -775,7 +777,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           if (request?.command.op === "reopen") {
             // Checklist indices can shift between revisions. Return to the same task to select the current child.
             setCalendarDrawer({ taskId: calendarDrawer.taskId });
-          } else {
+          } else if (request?.command.op !== "editDetails" && request?.command.op !== "setSchedule") {
             restoreCalendarFocus.current = calendarOpener.current;
             calendarOpener.current = null;
             setCalendarDrawer(null);
@@ -814,8 +816,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     });
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submit() {
     if (!snapshot || blocked || readingAttachment || selectingFiles?.scope === fileScope || awaitingProcedure || !workflowReady || !entryTitle || (manager && !staff)) return;
     if (draft.stageChoice && !draft.stageChoice.stepKey) {
       setRegistrationRequested({key: draftShape === "dot" ? "parent" : "stages"});
@@ -1640,7 +1641,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           canEditDetails={canEditDetails} onEditDetails={(id, childIndex, opener) => openCalendarTask(id, childIndex, opener, "edit")}
           onRegisterDate={manager && !snapshot.assignees.length ? undefined : startFromCalendar} />
       </div>}
-      {display === "map" && snapshot && <StaffWorkflowMap key={scope.projectId + "/" + scope.userId} scope={scope} api={workflowApi} dutyApi={api} fileApi={workflowFileApi}
+      {display === "map" && snapshot && <StaffWorkflowMapEntry key={scope.projectId + "/" + scope.userId} scope={scope} api={workflowApi} dutyApi={api} fileApi={workflowFileApi}
         tasks={calendarTasks} availableTasks={displayTasks} boardEntries={boardEntries} calendarSections={calendarSections} categoryByDuty={categoryByDuty} middleTitles={middleTitles} cases={workflowCases} actorId={userId} canManage={manager}
         includeAll={institution && !assigneeFilter} includeMyCases={!institution && !teamOnly}
         focusDutyId={mapFocus} onFocusDuty={focusMapDuty} onOpenCase={openWorkflow} onOpenDuty={openMappedDuty}
@@ -1689,7 +1690,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       canReopen={drawerTask.assigneeId === userId && !!completionRecordAt(drawerTask, drawerChild)}
       canStartWorkflow={drawerTask.assigneeId === userId && !workflowLoading && !workflowError}
       workflowStatus={workflowError || (workflowLoading ? "연결된 업무 절차를 확인하는 중입니다." : undefined)}
-      onClose={backCalendarTask} returnFocus={calendarDrawer?.returnFocus}
+      navigation={drawerNavigation} onClose={backCalendarTask} returnFocus={calendarDrawer?.returnFocus}
       renderEditor={(close,relations,stage) => <SavedDutyEditor task={drawerTask} index={drawerChild} section={drawerSection ?? dutySection(drawerTask)}
         sections={editableSections} shareTeam={shareTeamFor(drawerTask)} colors={recentColors} stage={stage} calendarCase={drawerCaseId} summary={drawerSummary} loadCase={workflowApi.get}
         filesApi={dutyAttachmentApi} actor={userId} busy={blocked} error={writeError} onClose={close} onRelations={relations}
@@ -1738,7 +1739,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           scope={scope} active={active} manager={manager} blocked={blocked} onSaved={() => { notifyCalendarSaved(scope); refresh(); }} />}
         {(dutyCalendarInterval(drawerTask, drawerChild)?.shape === "dot" || drawerTask.calendar?.importance === "low" ||
           dutyDatePlan(drawerTask, drawerChild).recurring || drawerChild !== undefined) &&
-          <StaffWorkflowDotLink canShare={manager || drawerTask.assigneeId === userId} onOpenCase={id => { closeCalendarTask(); openWorkflow(id); }} api={workflowApi} fileApi={workflowFileApi} task={drawerTask} childIndex={drawerChild}
+          <StaffWorkflowDotLink canShare={manager || drawerTask.assigneeId === userId} onOpenCase={id => drawerNavigation.current?.(() => { closeCalendarTask(); openWorkflow(id); })} api={workflowApi} fileApi={workflowFileApi} task={drawerTask} childIndex={drawerChild}
             occurrenceOn={calendarDrawer?.occurrenceOn ?? null} cases={workflowCases} locked={blocked} onPendingChange={archivePending} reloadToken={workflowRevision}
             onChanged={calendarSaved} />}
       </>}
@@ -1746,7 +1747,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       onOpenMap={() => openMap(drawerTask.id)}
       onOpenArchive={drawerCaseId ? () => { closeCalendarTask(); openWorkflow(drawerCaseId); } : undefined}
       workflow={drawerCaseId ? {
-        id: drawerCaseId, tasks: calendarTasks, cases: workflowCases, relatedCases: drawerRelatedCases, onOpenMap: openMap,
+        id: drawerCaseId, tasks: calendarTasks, cases: workflowCases, relatedCases: drawerRelatedCases,
+        onOpenMap: (id, node) => drawerNavigation.current?.(() => openMap(id, node)),
         initialStepTitle: drawerChild === undefined ? undefined : drawerTask.structure?.checklist[drawerChild]?.title,
         initialStepKey: calendarDrawer.initialStepKey,
         dotOccurrenceOn: dutyDatePlan(drawerTask, drawerChild).recurring ? calendarDrawer.occurrenceOn ?? null : null,

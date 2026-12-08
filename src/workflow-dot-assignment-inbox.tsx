@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
+import { SubmissionRecall } from "./workflow-submission-recall";
+import { EvidenceAccessControl } from "./staff-evidence-access-control";
 import { opsUUID } from "./operations-model";
-import { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
+import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import { staffWorkflowFileAccept, type StaffWorkflowFile, type createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
@@ -64,15 +67,18 @@ export function DotAssignmentRoute({ api, fileApi, actorId, onChanged }: {
   api: WorkflowApi; fileApi: FilesApi; actorId: string; onChanged: () => void;
 }) {
   const [id, setId] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const navigation = useRef<DrawerNavigation | null>(null);
   useEffect(() => {
     function open(event: Event) {
       const key = (event as CustomEvent<unknown>).detail;
-      if (!busy && opsUUID(key)) setId(key);
+      if (busy || key === id || !opsUUID(key)) return;
+      const next = () => setId(key);
+      if (navigation.current) navigation.current(next); else next();
     }
     window.addEventListener(dotAssignmentOpened, open);
     return () => window.removeEventListener(dotAssignmentOpened, open);
-  }, [busy]);
-  return id && <CalendarDrawerShell title="점 업무 상세" blocked={busy} onClose={() => setId(null)}>
+  }, [id, busy]);
+  return id && <CalendarDrawerShell navigation={navigation} title="점 업무 상세" blocked={busy} onClose={() => setId(null)}>
     <DotAssignmentDetail key={id} id={id} api={api} fileApi={fileApi} actorId={actorId} busy={busy} setBusy={setBusy} onChanged={onChanged} onRevoked={() => setId(null)} />
   </CalendarDrawerShell>;
 }
@@ -105,13 +111,13 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
     return () => { active = false; };
   }, [fileApi, caseId, row?.canManage, editing]);
   async function act(operation: () => Promise<unknown>, message: string, relinquishAccess = false) {
-    if (working.current || busy) return;
+    if (working.current || busy) return false;
     working.current = true; setBusy(true); setError(""); setFeedback("");
     try {
       await operation();
       if (message) {
         if (relinquishAccess) {
-          window.dispatchEvent(new Event(dotAssignmentChanged)); onChanged(); onRevoked(); return;
+          window.dispatchEvent(new Event(dotAssignmentChanged)); onChanged(); onRevoked(); return true;
         }
         try {
           const latest = await api.dotPlans.get(id);
@@ -121,9 +127,32 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
         }
         setEditing(null); setFeedback(message); window.dispatchEvent(new Event(dotAssignmentChanged)); onChanged();
       }
-    } catch (e) { setError(dotPlanError(e)); refresh(); }
+      return true;
+    } catch (e) { setError(dotPlanError(e)); refresh(); return false; }
     finally { working.current = false; setBusy(false); }
   }
+  const canRespond = !!row && row.assigneeId === actorId && row.canWork && !row.done && response !== null &&
+    responseRevision === row.revision && !!response.trim() && response.trim() !== row.response;
+  const sendResponse = () => row && canRespond && response !== null ? act(async () => {
+    await api.dotPlans.respond(row, response.trim()); setResponse(null);
+  }, "수행 내용을 제출했습니다.") : Promise.resolve(false);
+  const canUpload = !!file && !!row?.canWork && row.assigneeId === actorId && !row.done;
+  const upload = () => canUpload && row && file ? act(async () => {
+    await api.dotPlans.upload(row, file); setFile(null); if (fileInput.current) fileInput.current.value = "";
+  }, "점 업무 자료를 제출했습니다.") : Promise.resolve(false);
+  useCalendarDrawerDraft({ dirty: response !== null && response !== row?.response, busy, canSave: canRespond, label: "수행 내용 제출", save: sendResponse });
+  useCalendarDrawerDraft({ dirty: !!file, busy, canSave: canUpload, label: "파일 제출", save: upload });
+  const currentDates = dotDates(row);
+  const datesChanged = editing === "date" && (dates.mode !== currentDates.mode || dates.startOn !== currentDates.startOn || dates.dueOn !== currentDates.dueOn);
+  const canReschedule = !!row && (row.canWork || row.canManage) && editRevision === row.revision && validDotDates(dates);
+  const saveDates = () => {
+    if (!row || !canReschedule) return Promise.resolve(false);
+    const { startOn, dueOn } = dotDateValues(dates);
+    return act(() => api.dotPlans.reschedule(row, startOn, dueOn), "일정을 변경했습니다.");
+  };
+  useCalendarDrawerDraft({ dirty: datesChanged, busy, canSave: canReschedule, label: "일정 저장", save: saveDates });
+  const recall = (fileId: string | null) => row ? act(async () => { await api.dotPlans.recall(row, fileId); },
+    fileId ? "선택한 파일을 회수했습니다." : "제출을 회수했습니다.") : Promise.resolve(false);
   if (!row) return <div className="workflow-dot-assignment">{readError
     ? <p role="alert">{readError} <button type="button" onClick={refresh}>다시 조회</button></p>
     : <p role="status">점 업무를 확인하고 있습니다.</p>}</div>;
@@ -147,17 +176,20 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
       {row.response && <><dt>제출 내용</dt><dd>{row.response}</dd></>}
     </dl>
     {files.length > 0 && <div><h4>제공·제출 자료</h4><ul>{files.map(item => <li key={item.id}><button type="button" disabled={busy}
-      onClick={() => void act(async () => saveWorkflowFile(await api.dotPlans.download(row, item), item.name), "")}>{item.name} 다운로드</button></li>)}</ul></div>}
+      onClick={() => void act(async () => saveWorkflowFile(await api.dotPlans.download(row, item), item.name), "")}>{item.name} 다운로드</button>
+      <EvidenceAccessControl api={fileApi.access} source="workflow" parentId={item.caseId} fileId={item.id}
+        fileName={item.name} file={item} disabled={busy} responseOriginal={row.files.some(f => f.id === item.id)} />
+      {row.assigneeId === actorId && row.files.some(f => f.id === item.id && f.canRecallSubmission) &&
+        <SubmissionRecall fileName={item.name} disabled={busy} recall={() => recall(item.id)} />}</li>)}</ul></div>}
+    {row.assigneeId === actorId && (row.response || row.files.some(f => f.canRecallSubmission)) &&
+      <SubmissionRecall disabled={busy} recall={() => recall(null)} />}
     <fieldset disabled={busy}>
       {received && !row.done && <><label>수행 내용<textarea rows={3} maxLength={2000} value={responseValue}
         onChange={e => { if (response === null) setResponseRevision(row.revision); setResponse(e.target.value); }} /></label>
-        <button type="button" disabled={responseStale || !responseValue.trim() || responseValue.trim() === row.response} onClick={() =>
-          void act(async () => { await api.dotPlans.respond(row, responseValue.trim()); setResponse(null); }, "수행 내용을 제출했습니다.")}>내용 제출</button>
+        <button type="button" disabled={!canRespond} onClick={() => void sendResponse()}>내용 제출</button>
         {responseStale && <p role="alert">점 업무가 변경되었습니다. <button type="button" onClick={() => setResponse(null)}>저장된 수행 내용 다시 보기</button></p>}
         <label>제출할 파일<input type="file" ref={fileInput} accept={staffWorkflowFileAccept} onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
-        <button type="button" disabled={!file} onClick={() => file && void act(async () => {
-          await api.dotPlans.upload(row, file); setFile(null); if (fileInput.current) fileInput.current.value = "";
-        }, "점 업무 자료를 제출했습니다.")}>파일 제출</button></>}
+        <button type="button" disabled={!canUpload} onClick={() => void upload()}>파일 제출</button></>}
       {canWork && !editing && <div className="workflow-controls">
         <button type="button" className="workflow-primary" onClick={() => void act(() => api.dotPlans.setDone(row, !row.done),
           row.done ? "점 업무를 진행 중으로 되돌렸습니다." : "점 업무를 완료했습니다.")}>{row.done ? "점 업무 완료 취소" : "점 업무 완료"}</button>
@@ -166,10 +198,7 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
         {row.assigneeId && <button type="button" onClick={() => beginEdit("cancel")}>협조 배정 취소</button>}
       </div>}
       {editing === "date" && canWork && <><DotPlanDates dates={dates} change={setDates} /><div className="workflow-controls">
-        <button type="button" onClick={() => setEditing(null)}>취소</button><button type="button" disabled={!validDotDates(dates) || editStale}
-          onClick={() => { const datesToSave = dotDateValues(dates);
-            void act(() => api.dotPlans.reschedule(row, datesToSave.startOn, datesToSave.dueOn), "일정을 변경했습니다.");
-          }}>일정 저장</button></div></>}
+        <button type="button" onClick={() => setEditing(null)}>취소</button><button type="button" disabled={!canReschedule} onClick={() => void saveDates()}>일정 저장</button></div></>}
       {editing === "cancel" && canWork && <div><p>이 점 업무의 협조 배정을 취소할까요?</p>
         <button type="button" onClick={() => setEditing(null)}>계속 배정</button>
         <button type="button" disabled={editStale} onClick={() => void act(() => api.dotPlans.cancel(row), "협조 배정을 취소했습니다.", !row.canManage)}>배정 취소 확인</button></div>}

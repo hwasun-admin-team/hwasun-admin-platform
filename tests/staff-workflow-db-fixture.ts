@@ -79,10 +79,11 @@ export async function asActor<T>(actor: string, query: string, args: unknown[]) 
   }
 }
 
-export async function openWorkflowMapDatabase() {
+export async function openWorkflowMapDatabase(loadPurchase?: () => Promise<void>) {
   await openStaffWorkflowDatabase();
-  // Supply the external purchase register projection; these flows use no purchase records.
-  await db.exec("create table portal_private.staff_purchase_executions(project_id uuid,case_id uuid,state text); grant select on portal_private.staff_purchase_executions to portal_foundation_executor;");
+  if (loadPurchase) await loadPurchase();
+  // Lightweight register for flow tests that do not use purchase records.
+  else await db.exec("create table portal_private.staff_purchase_executions(project_id uuid,case_id uuid,state text); grant select on portal_private.staff_purchase_executions to portal_foundation_executor;");
   for (const migration of [
     "20261202074312_staff_workflow_stage_help", "20261202074455_staff_workflow_expenditure",
     "20261202074735_staff_workflow_document_formats", "20261203031500_staff_workflow_material_library",

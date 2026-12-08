@@ -51,6 +51,14 @@ test("native picker returns to the same stage and DOT after policy checks, retri
     if (index === 0) await chooser.setFiles(file);
     release();
     await expect(field.getByText(file.name, { exact: true })).toBeVisible();
+    const bounds = await drawer.boundingBox();
+    if (!bounds) throw Error("Calendar drawer not visible");
+    await page.mouse.click(bounds.x - 4, bounds.y + 48);
+    const leave = drawer.getByRole("alertdialog", { name: "작성 중인 변경" });
+    await expect(leave.getByRole("button", { name: index === 0 ? "점 업무 자료 저장" : "진행 자료 저장" })).toBeEnabled();
+    await leave.getByRole("button", { name: "계속 작성" }).click();
+    await expect(field.getByText(file.name, { exact: true })).toBeVisible();
+    expect(stored.size).toBe(index);
     if (index === 0) await page.route("**/rest/v1/rpc/portal_staff_workflow_file_commit_v1",
       route => route.fulfill({ status: 503, json: { code: "PGRST000" } }), { times: 1 });
     await field.getByRole("button", { name: index === 0 ? "점 업무 자료 저장" : "진행 자료 저장" }).click();

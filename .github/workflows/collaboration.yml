@@ -189,7 +189,7 @@ jobs:
       # Do not hide later regression failures behind an earlier suite failure.
       - name: Mock authentication isolation tests
         if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
-        run: npm run test:auth-ui
+        run: npm run test:auth-ui -- --reporter=list
       - name: Education directory hydration and dashboard regressions
         if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
         run: npx playwright test --config playwright.education-review-auth.config.ts
