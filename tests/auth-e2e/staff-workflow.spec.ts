@@ -340,7 +340,9 @@ test("assignee saves mid-step evidence and distinguishes completed work from fin
   await step.getByText("진행 자료 추가", { exact: true }).click();
   await step.getByLabel("진행 자료 파일", { exact: true }).setInputFiles(material);
   await step.getByRole("button", { name: "진행 자료 저장" }).click();
-  await expect(screen.getByRole("region", { name: "진행 자료", exact: true }).getByText(material.name)).toBeVisible();
+  const materials = screen.getByRole("region", { name: "진행 자료", exact: true });
+  await materials.locator("summary").filter({ hasText: "단계 자료 · " + seedStep.title }).click();
+  await expect(materials.getByText(material.name, { exact: true })).toBeVisible();
   expect(files[0]).toMatchObject({ kind: "material", stepKey: seedStep.key });
   await step.scrollIntoViewIfNeeded();
   await screenshot(page, "staff-workflow-desktop-timeline.png");

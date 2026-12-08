@@ -7,6 +7,7 @@ const paths = {
   refresh: "M20 7v5h-5M19.4 10a7.5 7.5 0 1 0-1.6 7",
   checklist: "m3 6 1.5 1.5L7 4.5M10 6h10M3 12l1.5 1.5L7 10.5M10 12h10M3 18l1.5 1.5L7 16.5M10 18h10",
   settings: "M4 6h9m4 0h3M4 12h3m4 0h9M4 18h9m4 0h3M13 3v6m-6 0v6m6 0v6",
+  filter: "M3 5h18l-7 8v5l-4 2v-7Z",
   check: "m4 12 5 5L20 6",
   undo: "M4 10h10a6 6 0 0 1 0 12M4 10l5-5m-5 5 5 5",
   edit: "m14.5 5.5 4 4 M4 20l4.5-1 12-12a2 2 0 0 0-4-4l-12 12L4 20Z",

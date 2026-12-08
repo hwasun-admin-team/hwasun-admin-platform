@@ -32,10 +32,17 @@
 .shared-duty-calendar-main > .shared-calendar-quick-rail { grid-area: quick; }
 .shared-duty-calendar-right { grid-area: side; display: grid; min-width: 0; gap: 10px; }
 .shared-calendar-task-search {
-  display: grid; min-width: 0; gap: 8px; padding: 10px;
+  display: grid; min-width: 0; gap: 8px; padding: 8px 12px;
   border: 1px solid var(--shared-duty-line); border-radius: 8px; background: white; color: var(--shared-duty-ink);
 }
-.shared-calendar-task-search label { display: grid; gap: 5px; font-size: .88rem; font-weight: 700; }
+.shared-calendar-task-search label {
+  display: grid; grid-template-columns: max-content minmax(0, 30rem); align-items: center;
+  gap: 8px 12px; font-size: .88rem; font-weight: 700;
+}
+.shared-calendar-task-search ul {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 4px 10px;
+}
 .shared-calendar-task-search input { min-width: 0; width: 100%; box-sizing: border-box; padding: 6px; min-height: 44px; }
 .shared-calendar-task-search ul, .shared-calendar-date-tasks { margin: 0; padding: 0; list-style: none; }
 .shared-calendar-task-search li + li { border-top: 1px solid var(--shared-duty-line, #d9e0e7); }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SharedDutyError } from "./shared-staff-duty-api";
+import { evidenceScopes } from "./staff-evidence-access";
 import {
   staffWorkflowOriginalKey, workflowMaterialPageSize, type createStaffWorkflowFilesApi, type MapFileContext,
   type MapFileItem, type StaffWorkflowFile, type WorkflowFileReference,
@@ -170,7 +171,8 @@ function FileRows(props: Props) {
         </label> : <strong>{row.file.name}</strong>}
         <span>{path}</span>
         {row.sourceTitle !== row.caseTitle && <span>원본 업무 · {row.sourceTitle}</span>}
-        <small>{row.isDefault && "기본 양식 · "}사용일 <time dateTime={row.usedAt}>{date.format(new Date(row.usedAt))}</time></small>
+        <small>{props.mode === "saved" && row.file.visibilityMode && `${evidenceScopes[row.file.visibilityMode]} · `}
+          {row.isDefault && "기본 양식 · "}사용일 <time dateTime={row.usedAt}>{date.format(new Date(row.usedAt))}</time></small>
         <div className="workflow-reference-actions">
           <button type="button" disabled={locked} aria-label={row.file.name + " 원본 받기"} onClick={() => download(row.file)}>원본 받기</button>
           {props.mode === "archive" && row.canSetDefault && <button type="button" aria-pressed={row.isDefault} disabled={locked}

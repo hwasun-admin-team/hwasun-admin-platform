@@ -108,7 +108,9 @@ export function administrationNavigation(page: string, context: AdministrationCo
     if (commonHeading) commonHeadingShown = true;
     const extraDashboards = group.key === "dashboard" && screens.some(screen => pageAccessException(context.pagePolicy, screen.page));
     const destination = group.key === "dashboard" && !extraDashboards ? "안내" : screens[0].page;
-    const children = (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
+    const children = group.key === "duty" && page === staffDutyPage
+      ? '<div id="admin-duty-submenu"></div>'
+      : (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
     return `${group.key === "education" ? '<p class="admin-nav-caption">교육팀 업무</p>' : group.key === "hr" ? '<p class="admin-nav-caption">행정팀 업무</p>' : commonHeading ? '<p class="admin-nav-caption">공통 업무</p>' : ""}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
   }).join("");
   const legacyLink = (destination: string, label: string) => policyShowsPage(context.pagePolicy, destination)
@@ -146,12 +148,16 @@ export function administrationTopbar(accountHtml: string, context: Administratio
 }
 
 export function administrationBreadcrumb(page: string, context: AdministrationContext): string {
+  if (page === staffDutyPage && context.staffDutyAccess) {
+    return `<div class="admin-breadcrumb"><button type="button" data-go="안내">업무 홈</button><span aria-hidden="true">/</span><strong>${esc(page)}</strong></div>`;
+  }
   const group = groupForPage(page);
   const screen = findScreen(page);
   return `<div class="admin-breadcrumb"><button type="button" data-go="안내">업무 홈</button>${page !== "안내" ? `<span aria-hidden="true">/</span><span>${esc(group ? groupTitle(group.key, group.label, context) : "업무 공간")}</span><span aria-hidden="true">/</span><strong>${esc(screen ? screenTitle(screen, context) : page)}</strong>` : `<span aria-hidden="true">/</span><strong>${(context.approvedVolunteer ? "자원봉사자" : businessRoleNames[context.role])} 업무</strong>`}<span class="admin-view-state">${context.verified ? `${(context.approvedVolunteer ? "자원봉사자" : businessRoleNames[context.role])} 업무 화면` : "업무 화면 미리보기"}</span></div>`;
 }
 
 export function administrationTabs(page: string, context: AdministrationContext): string {
+  if (page === staffDutyPage) return "";
   if (page === "안내" || roleForDashboard(page)) {
     if (context.verified) {
       const screens = groupScreens("dashboard", context);

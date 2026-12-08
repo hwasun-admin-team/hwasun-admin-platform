@@ -27,5 +27,5 @@
 .shared-duty-trash-items :is(dt, dd) { font-size: .8rem; color: var(--drawer-muted); }
 .shared-duty-trash-items div:last-child dd { color: var(--drawer-ink); }
 .shared-duty-trash-feedback[role="alert"] { color: #912b1a; }
-.shared-duty-page-heading .shared-duty-trash-trigger { display: inline-flex; align-items: center; gap: 4px; }
+.shared-duty-toolbar .shared-duty-trash-trigger { display: inline-flex; align-items: center; gap: 4px; }
 .shared-duty-trash-trigger svg { width: 16px; height: 16px; flex: none; }

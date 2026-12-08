@@ -738,7 +738,7 @@ function activePageUrl() {
   if (tab === "구매·물품" && inventoryOperations.ui.tab !== "home") url.searchParams.set("inventory", inventoryOperations.ui.tab);
   if (isLegacyPlanning()) url.searchParams.set("tool", "browser");
   else url.searchParams.delete("tool");
-  return url.href;
+  return isStaffDutyPage() && commonStaffDuty.mounted ? commonStaffDuty.boardAddress(url.href).href : url.href;
 }
 const isOperationsEducation = (page = tab) => operationsEducationPages.has(page) && !isLegacyPlanning(page);
 const isPeoplePage = (page = tab) => ["강사·계약", "교육생"].includes(page);
@@ -1089,7 +1089,9 @@ function refreshDocumentShell(context: AdministrationContext) {
   const previousLibraryScroll = libraryTabScroll();
   const searchFocus = routeSearchFocus();
   const sidebar = document.querySelector<HTMLElement>("#admin-sidebar");
+  const dutySubmenu = sidebar?.querySelector<HTMLElement>("#admin-duty-submenu");
   if (sidebar) sidebar.outerHTML = administrationNavigation(tab, context);
+  if (dutySubmenu) document.getElementById("admin-duty-submenu")?.replaceWith(dutySubmenu);
   const breadcrumb = document.querySelector<HTMLElement>(".admin-content > .admin-breadcrumb");
   if (breadcrumb) breadcrumb.outerHTML = administrationBreadcrumb(tab, context);
   const tabs = document.querySelector<HTMLElement>("#main > .admin-tabs");
@@ -1179,6 +1181,7 @@ function render() {
     : sharedBusiness ? "실제 문서 작업실 · 개인 문서와 공동 보관함을 구분해 저장합니다."
     : localBusiness ? "브라우저 업무 연습 · 가상자료 전용 · 공동 DB 저장이 아닙니다."
     : developmentPage ? cloudMode ? "공동개발 공간 · " + (connected ? "현재 프로젝트 연결됨" : "로그인·프로젝트 확인 필요") + " · 기관 업무 자료와 별도" : "가상 개발 자료 · 이 브라우저에만 임시저장"
+    : isStaffDutyPage() && context.staffDutyAccess ? ""
     : context.verified ? "업무 화면 · 집계와 업무 처리는 연결 상태에 따라 제공됩니다." : "업무 화면 미리보기 · 원장·직원·외부강사 화면 구성을 확인할 수 있습니다. 계정 권한은 바뀌지 않습니다.";
   const account = cloudMode ? accountNavigation() : `<nav class="account-nav" aria-label="계정 메뉴"><span class="account-state">화면 미리보기</span><a href="?view=account" data-go="내 계정">내 계정</a>${developmentPage ? `<label>체험 이름<select id="identity">${["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map(value => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value)}</option>`).join("")}</select></label>` : ""}</nav>`;
   const content = observer && !isAccountEntryPage(tab) ? pendingObserverView(loadingData || authInitializing) : administrationPageView(context) ?? operatingPageView() ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "기초자료 연결": foundationDataView, "학사일정": scheduleWorkspaceView, "월중행사표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
@@ -1390,7 +1393,7 @@ function focusFeedbackAction(
   (control ?? card).focus();
 }
 function visibleShellNotice() {
-  if ((tab === "구매·물품" || tab === libraryPage) && (notice === checkingMembershipNotice || notice === confirmedMembershipNotice) &&
+  if ((tab === "구매·물품" || tab === libraryPage || isStaffDutyPage() && !!currentStaffDutyScope()) && (notice === checkingMembershipNotice || notice === confirmedMembershipNotice) &&
       !requiresObserver(cloudMode, authUserId, connected, authInitializing)) return "";
   return notice;
 }
@@ -1647,6 +1650,8 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
     destination.searchParams.delete("tool");
     if (inventoryScan && page === "구매·물품") destination.searchParams.set("inventory", "scan");
     history.pushState(null, "", destination.href);
+  } else if (isStaffDutyPage() && currentStaffDutyScope()) {
+    document.querySelector<HTMLButtonElement>("#shared-duty-view-calendar")?.click();
   }
   legacyPlanningTool = false;
   tab = page;

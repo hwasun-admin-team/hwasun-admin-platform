@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { SubmissionRecall } from "./workflow-submission-recall";
 import { EvidenceAccessControl } from "./staff-evidence-access-control";
@@ -9,6 +9,7 @@ import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import { staffWorkflowFileAccept, type StaffWorkflowFile, type createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
 import { dotAssignmentChanged, dotAssignmentOpened, openDotAssignment } from "./workflow-dot-assignment-events";
+import { InboxCalendarContext, InboxFollowUp } from "./workflow-inbox-calendar";
 import { calendarCooperation } from "./shared-duty-calendar-signals";
 import { dotDates, dotDateSummary, dotDateValues, DotPlanDates, validDotDates } from "./workflow-dot-plan-dates";
 import { DotPlanEditor, dotPlanError, type DotPlanApi } from "./workflow-dot-plan-editor";
@@ -35,6 +36,7 @@ function useRequestRefresh(enabled: boolean) {
 }
 
 export function DotAssignmentMailbox({ api, actorId }: { api: DotPlanApi; actorId: string }) {
+  const calendar = useContext(InboxCalendarContext);
   const [open, setOpen] = useState(false), [direction, setDirection] = useState("received"), [state, setState] = useState("all");
   const [result, setResult] = useState<{ api: DotPlanApi; rows: WorkflowDotPlan[] }>(), [error, setError] = useState("");
   const { revision, refresh } = useRequestRefresh(open);
@@ -56,14 +58,24 @@ export function DotAssignmentMailbox({ api, actorId }: { api: DotPlanApi; actorI
         <label>완료 상태<select value={state} onChange={e => setState(e.target.value)}>
           <option value="all">전체</option><option value="open">진행 중</option><option value="done">완료</option></select></label></div>
       {error ? <p role="alert">{error} <button type="button" onClick={refresh}>다시 조회</button></p>
-        : rows?.length ? <ul className="workflow-help-items">{rows.map(row => {
+        : rows?.length ? <ul className="workflow-inbox-cards">{rows.map(row => {
           const cooperation = calendarCooperation(row, actorId);
-          return <li key={row.id}>
-            <button type="button" onClick={() => openDotAssignment(row.id)}>
-              <strong>{row.dotTitle}</strong><span>{row.caseTitle} · {row.stepTitle}</span>
-              <small>{direction === "received" ? row.requesterName : row.assigneeName} · {cooperation?.status ?? (row.done ? "완료" : "진행 중")}
-                {cooperation?.date && " · " + cooperation.dateLabel + " " + cooperation.date}</small>
+          const target = calendar?.target("dot", row.id);
+          const status = cooperation?.status ?? (row.done ? "완료" : "진행 중");
+          return <li key={row.id} data-inbox-dot={row.id}>
+            <button type="button" className="workflow-inbox-title" aria-label={row.dotTitle}
+              aria-description={target ? "캘린더에서 이 점 업무 표시" : "협조 요청 열기"}
+              onClick={() => target ? target.reveal(() => openDotAssignment(row.id)) : openDotAssignment(row.id)}>
+              <strong>{row.dotTitle}</strong><small>{target ? "캘린더 보기" : "요청 열기"}</small>
             </button>
+            <div className="workflow-inbox-meta"><span className="workflow-inbox-state" data-pending={!row.done}>{status}</span>
+              <span>{direction === "received" ? "요청자 " + row.requesterName : "협조 담당 " + row.assigneeName}</span>
+              <span>{cooperation?.date ? <>{cooperation.dateLabel} <time dateTime={cooperation.date}>{cooperation.date}</time></> : "일정 미정"}</span></div>
+            <p className="workflow-inbox-context">{row.caseTitle} › {row.stepTitle}</p>
+            <div className="workflow-inbox-actions">
+              {target && <button type="button" onClick={() => openDotAssignment(row.id)}>요청 열기</button>}
+            </div>
+            {!row.done && <InboxFollowUp id={row.id} />}
           </li>;
         })}</ul> : <p role="status">{rows ? "해당하는 협조 요청이 없습니다." : "협조 요청을 불러오는 중입니다."}</p>}
     </div>}

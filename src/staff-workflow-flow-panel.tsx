@@ -1,9 +1,10 @@
+import { InboxCalendarContext } from "./workflow-inbox-calendar";
 import { WorkflowActionIcon } from "./workflow-action-button";
 import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { dutyDatePlan } from "./shared-duty-calendar-layout";
 import { workflowSourceRecords, workflowSourceKey, type WorkflowSourceRecord as Dot } from "./staff-workflow-source-records";
 import { SharedDutyError, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
@@ -250,19 +251,17 @@ function HandoffHistory({ items, actorId, api, fileApi, actions, inbox = false, 
   cases?: readonly WorkflowCaseSummary[]; onOpenCase?: (caseId: string) => void;
   onRevise?: (item: WorkflowHandoff) => void;
 }) {
+  const calendar = useContext(InboxCalendarContext);
   const [returnId, setReturnId] = useState("");
   const [note, setNote] = useState("");
   useCalendarDrawerDraft({dirty: !!returnId && !!note, label: "인계 보완 요청", discard: () => { setNote(""); setReturnId(""); }});
   const status = { sent: "접수 대기", accepted: "접수 완료", returned: "보완 요청" };
-  return <ol className="workflow-flow-rows" aria-label={inbox ? "받은 인계 목록" : "단계 인계 이력"}>
-    {items.map(item => <li key={item.id}>
-      <div className="workflow-flow-line"><strong>{inbox ? item.caseTitle : item.stepTitle}</strong>
-        <span data-state={item.state}>{status[item.state]}</span></div>
-      {inbox && <p>{item.stepTitle}</p>}
-      {inbox && onOpenCase && cases?.some(entry => entry.id === item.caseId) && <div className="workflow-flow-tools">
-        <button type="button" disabled={actions.busy} onClick={() => onOpenCase(item.caseId)}>업무 열기</button>
-      </div>}
-      <p>{item.senderName} → {item.recipientName} · <time dateTime={item.sentAt}>{time.format(new Date(item.sentAt))}</time></p>
+  return <ol className={"workflow-flow-rows" + (inbox ? " workflow-inbox-cards" : "")} aria-label={inbox ? "받은 인계 목록" : "단계 인계 이력"}>
+    {items.map(item => {
+      const source = inbox ? cases?.find(entry => entry.id === item.caseId) : undefined;
+      const target = source && calendar?.target("duty", source.dutyId);
+      const original = source && onOpenCase ? () => onOpenCase(item.caseId) : undefined;
+      const details = <>
       {item.fileScope === "case" && <p>{item.replacesId ? "보완 제출한 증빙 파일철" : "증빙 파일철"} · 자료 {item.files.length}건</p>}
       {item.note && <p className="workflow-flow-note">{item.note}</p>}
       <DownloadList label="인계 자료" files={item.files} disabled={actions.busy} download={file => {
@@ -276,6 +275,30 @@ function HandoffHistory({ items, actorId, api, fileApi, actions, inbox = false, 
         }} />}
       {item.respondedAt && <p>{status[item.state]} · <time dateTime={item.respondedAt}>{time.format(new Date(item.respondedAt))}</time></p>}
       {item.responseNote && <p className="workflow-flow-note">{item.responseNote}</p>}
+      </>;
+      return <li key={item.id} data-inbox-handoff={inbox ? item.id : undefined}>
+      {inbox ? <>
+        <button type="button" className="workflow-inbox-title" disabled={actions.busy}
+          aria-label={item.caseTitle} aria-description={target ? "캘린더에서 원래 업무 표시" : original ? "원래 업무 열기" : "인계 내용 확인"}
+          onClick={event => {
+            if (target) target.reveal(original);
+            else if (original) original();
+            else {
+              const panel = event.currentTarget.closest("li")?.querySelector<HTMLDetailsElement>("[data-inbox-source]");
+              if (panel) { panel.open = true; panel.querySelector("summary")?.focus(); }
+            }
+          }}><strong>{item.caseTitle}</strong><small>{target ? "캘린더 보기" : original ? "업무 열기" : "인계 확인"}</small></button>
+        <div className="workflow-inbox-meta"><span className="workflow-inbox-state" data-pending={item.state === "sent"}>{status[item.state]}</span>
+          <span>인계자 {item.senderName}</span>
+          <span>받은 날 <time dateTime={item.sentAt}>{time.format(new Date(item.sentAt))}</time></span></div>
+        <p className="workflow-inbox-context">{item.stepTitle}</p>
+        {target && original && <div className="workflow-inbox-actions"><button type="button" disabled={actions.busy} onClick={original}>업무 열기</button></div>}
+        <details data-inbox-source=""><summary>인계 내용{item.files.length ? ` · 첨부 ${item.files.length}건` : ""}</summary>
+          <p>보낸 사람 {item.senderName} · 받은 사람 {item.recipientName}</p>{details}</details>
+      </> : <>
+        <div className="workflow-flow-line"><strong>{item.stepTitle}</strong><span data-state={item.state}>{status[item.state]}</span></div>
+        <p>{item.senderName} → {item.recipientName} · <time dateTime={item.sentAt}>{time.format(new Date(item.sentAt))}</time></p>{details}
+      </>}
       {item.state === "returned" && item.senderId === actorId && onRevise && !items.some(next => next.replacesId === item.id) &&
         <button type="button" disabled={actions.busy} onClick={() => onRevise(item)}>보완하여 다시 인계</button>}
       {item.state === "sent" && item.recipientId === actorId && (returnId !== item.id
@@ -292,7 +315,8 @@ function HandoffHistory({ items, actorId, api, fileApi, actions, inbox = false, 
           <div className="workflow-flow-tools"><button type="button" onClick={() => setReturnId("")}>취소</button>
             <button className="workflow-primary" disabled={!note.trim()}>보완 요청 보내기</button></div>
         </fieldset></form>)}
-    </li>)}
+    </li>;
+    })}
   </ol>;
 }
 
@@ -546,7 +570,8 @@ export function StaffWorkflowInbox(props: Common & {
   const [retry, setRetry] = useState(0);
   const load = useCallback(() => api.flow(null), [api]);
   const flow = useRead(load, actions.revision + (props.reloadToken ?? 0) + retry);
-  const items = flow?.value?.handoffs.filter(row => row.recipientId === actorId);
+  const items = flow?.value?.handoffs.filter(row => row.recipientId === actorId)
+    .sort((a, b) => Number(b.state === "sent") - Number(a.state === "sent") || b.sentAt.localeCompare(a.sentAt));
   const waiting = items?.filter(row => row.state === "sent").length;
   let content: ReactNode;
   if (!items) content = <ReadState error={flow?.error} retry={() => setRetry(v => v + 1)} />;

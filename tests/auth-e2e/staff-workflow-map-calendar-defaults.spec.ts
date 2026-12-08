@@ -106,7 +106,7 @@ test("a published map plan and selected original reach an independently editable
     expect(references.rows).toEqual([{source_case_id:extra,file_id:fileId}]);
     expect((await call<unknown[]>("portal_staff_workflow_file_list_v1",instanceId))).toEqual([]);
     await page.goto("/?view=common-staff-duties&dutyPanel=archive&dutyCase=" + instanceId);
-    await page.locator("summary").filter({hasText:"연결된 참고 자료"}).click();
+    await expect(page.locator(".workflow-archive-references details.workflow-reference-files")).toHaveAttribute("open", "");
     const download = page.waitForEvent("download");
     await page.getByRole("button",{name:original + " 원본 받기",exact:true}).click();
     const saved = await download;

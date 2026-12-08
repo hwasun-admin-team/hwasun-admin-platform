@@ -50,6 +50,49 @@
 .shared-duty-calendar .shared-calendar-quick-rail .shared-calendar-quick-filters button[aria-pressed="true"] {
   background: #fff; color: var(--shared-duty-green); border-color: #9aafc0;
 }
+.shared-duty-calendar .shared-quick-category-icons {
+  display: flex;
+  gap: 5px;
+}
+.shared-duty-calendar .shared-quick-category-icons > :is(label, button) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 38px;
+  min-width: 38px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid #9aafc0;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--shared-duty-accent, #245b88);
+}
+.shared-duty-calendar .shared-quick-category-icons label[data-active] {
+  background: var(--shared-duty-pale, #eff4f9);
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+.shared-duty-calendar .shared-quick-category-icons select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.shared-duty-calendar .shared-quick-category-icons :is(label:focus-within, button:focus-visible) {
+  outline: 2px solid var(--shared-duty-accent, #245b88);
+  outline-offset: 2px;
+}
+.shared-quick-dot-suggestions {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  font-size: .875rem;
+  font-weight: 650;
+}
 .shared-calendar-quick-rail .shared-calendar-quick-groups h4 {
   margin-block: 0 5px; color: var(--shared-duty-muted); font-weight: 700;
 }
@@ -194,6 +237,7 @@
 .shared-duty-calendar .shared-calendar-quick-rail-header > .shared-calendar-quick-add-recurring:not(:disabled):hover { background: var(--shared-duty-pale, #eff4f9); }
 @container shared-duties (max-width: 720px) {
   .shared-duty-calendar .shared-calendar-quick-rail { padding: 0 10px; }
+  .shared-duty-calendar .shared-quick-category-icons > :is(label, button) { min-width: 44px; min-height: 44px; }
   .shared-calendar-quick-row { grid-template-columns: minmax(0, 1fr) 44px; }
   .shared-duty-calendar .shared-calendar-quick-rail .shared-calendar-quick-filters button,
   .shared-duty-calendar .shared-calendar-quick-row .shared-calendar-quick-tools-toggle { min-width: 44px; min-height: 44px; }

@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { dutyStorageKey, type DutyStorageScope } from "./staff-duty-storage";
 
-type PersonalCategorySelection = { selected: readonly string[]; includeOther: boolean };
+export type FavoriteDutyShape = "all" | "bar" | "dot";
+type PersonalCategorySelection = {
+  selected: readonly string[]; includeOther: boolean;
+  favoriteShape?: FavoriteDutyShape; includeBoardTemplates?: boolean;
+};
 type StoredSelection = PersonalCategorySelection & { version: 1 };
 const emptySelection: PersonalCategorySelection = { selected: [], includeOther: false };
 const categoryId = (value: unknown): value is string =>
@@ -17,7 +21,9 @@ function readSelection(key: string): StoredSelection | null {
     if (!text || text.length > 6000) return null;
     const value = JSON.parse(text) as Partial<StoredSelection> | null;
     if (value?.version !== 1 || !Array.isArray(value.selected) || typeof value.includeOther !== "boolean") return null;
-    return { version: 1, selected: [...new Set(value.selected.filter(categoryId))], includeOther: value.includeOther };
+    return { version: 1, selected: [...new Set(value.selected.filter(categoryId))], includeOther: value.includeOther,
+      favoriteShape: value.favoriteShape === "bar" || value.favoriteShape === "dot" ? value.favoriteShape : "all",
+      includeBoardTemplates: value.includeBoardTemplates === true };
   } catch {
     return null;
   }
@@ -54,11 +60,15 @@ export function useDutyPersonalCategories(storageKey: string, officialCategoryKe
   return {
     selected,
     includeOther: value?.includeOther ?? emptySelection.includeOther,
+    favoriteShape: value?.favoriteShape ?? "all",
+    includeBoardTemplates: value?.includeBoardTemplates ?? false,
     hasDefault: value !== null,
     save: (next: PersonalCategorySelection) => write({
       version: 1,
       selected: [...new Set(next.selected.filter(key => categoryId(key) && allowed.has(key)))],
       includeOther: next.includeOther,
+      favoriteShape: next.favoriteShape,
+      includeBoardTemplates: next.includeBoardTemplates,
     }),
     reset: () => write(null),
   };
