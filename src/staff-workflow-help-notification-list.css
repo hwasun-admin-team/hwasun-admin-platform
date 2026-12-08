@@ -186,6 +186,7 @@
   background: var(--stage-notification-surface);
 }
 .stage-notification-excerpt + .stage-notification-excerpt { background: #eef6f3; }
+.stage-notification-excerpt:only-of-type { grid-column: 1 / -1; }
 .stage-notification-excerpt-label { color: #294b5a; font-size: .78rem; font-weight: 700; }
 .stage-notification-body { color: var(--admin-body); font-size: .875rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .stage-notification-expand { min-width: 0; }

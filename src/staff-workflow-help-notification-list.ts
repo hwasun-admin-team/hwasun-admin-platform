@@ -113,7 +113,7 @@ function card(row: StageHelpRequest, actorId: string, expanded: Set<string>) {
   excerpts.append(excerpt("요청 본문", note || requestedMaterial || "본문 미입력", row.id + ":note", expanded));
   if (row.state !== "requested" && row.response.trim()) excerpts.append(excerpt("답변 본문", row.response, row.id + ":response", expanded));
 
-  const footer = element("footer", "card-footer");
+  const footer = element("div", "card-footer");
   const meta = element("dl", "meta");
   const changedAt = new Date(activity(row));
   const time = element("time", "time", date.format(changedAt));
