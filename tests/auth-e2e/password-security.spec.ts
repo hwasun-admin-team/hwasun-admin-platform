@@ -145,9 +145,13 @@ test("signup accepts exactly eight characters while shorter or mismatching input
     await expect(page.locator("#signup-validation-message")).toContainText(password.length < 8 ? "8자" : "확인");
     expect(api.signups).toHaveLength(0);
     await page.locator("#signup-validation-close").click();
+    await expect(page.locator("#signup-validation-dialog")).toHaveCount(0);
+    await expect(page.locator("#auth-password")).toBeFocused();
   }
   await page.locator("#auth-password").fill(firstPassword);
   await page.locator("#signup-form [name=confirm]").fill(firstPassword);
+  await expect(page.locator("#auth-password")).toHaveValue(firstPassword);
+  await expect(page.locator("#signup-form [name=confirm]")).toHaveValue(firstPassword);
   await page.locator("#signup-form button[type=submit]").click();
   await expect.poll(() => api.signups.length).toBe(1);
   expect(api.signups[0].password).toBe(firstPassword);
