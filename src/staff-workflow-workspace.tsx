@@ -884,7 +884,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       const row = detailRoot.current?.querySelector<HTMLElement>(`[data-workflow-step="${CSS.escape(stepKey)}"]`);
       if (!row || !active()) return;
       const dot = dotKey ? row.querySelector<HTMLElement>(`[data-workflow-subtask="${CSS.escape(dotKey)}"]`) : null;
-      (dot ?? row.querySelector<HTMLElement>(".workflow-stage-toggle") ?? row.querySelector<HTMLElement>("h4, button"))?.focus({ preventScroll: true });
+      (dot ?? row.querySelector<HTMLElement>(".workflow-stage-toggle:not(:disabled)") ?? row.querySelector<HTMLElement>(".workflow-step-heading h4"))?.focus({ preventScroll: true });
       (dot ?? row).scrollIntoView({ block: "center", behavior: "instant" });
       if (request) composeStageHelp(id, stepKey, request);
     });

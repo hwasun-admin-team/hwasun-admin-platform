@@ -1473,7 +1473,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     onClickCapture={event => markDutyFilePicker(event.target)}
     onChangeCapture={event => markDutyFilePicker(event.target)}>
     <DotAssignmentRoute api={workflowApi} fileApi={workflowFileApi} actorId={userId} onChanged={calendarSaved} />
-    <StageHelpRoute api={workflowApi.help} onChanged={calendarSaved} />
+    <StageHelpRoute api={workflowApi.help} workflow={workflowApi} onChanged={calendarSaved} />
     <header className="shared-duty-heading shared-duty-page-heading">
       <h2>{boardOpen ? "통합 업무분장" : "나의 업무"}</h2>
       {!boardOpen && <div className="shared-duty-actions">
