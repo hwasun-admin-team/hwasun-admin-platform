@@ -9,6 +9,7 @@ import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import { staffWorkflowFileAccept, type StaffWorkflowFile, type createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
 import { dotAssignmentChanged, dotAssignmentOpened, openDotAssignment } from "./workflow-dot-assignment-events";
+import { calendarCooperation } from "./shared-duty-calendar-signals";
 import { dotDates, dotDateSummary, dotDateValues, DotPlanDates, validDotDates } from "./workflow-dot-plan-dates";
 import { DotPlanEditor, dotPlanError, type DotPlanApi } from "./workflow-dot-plan-editor";
 
@@ -55,10 +56,16 @@ export function DotAssignmentMailbox({ api, actorId }: { api: DotPlanApi; actorI
         <label>완료 상태<select value={state} onChange={e => setState(e.target.value)}>
           <option value="all">전체</option><option value="open">진행 중</option><option value="done">완료</option></select></label></div>
       {error ? <p role="alert">{error} <button type="button" onClick={refresh}>다시 조회</button></p>
-        : rows?.length ? <ul className="workflow-help-items">{rows.map(row => <li key={row.id}><button type="button" onClick={() => openDotAssignment(row.id)}>
-          <strong>{row.dotTitle}</strong><span>{row.caseTitle} · {row.stepTitle}</span>
-          <small>{direction === "received" ? row.requesterName : row.assigneeName} · {dotDateSummary(row)} · {row.done ? "완료" : "진행 중"}</small>
-        </button></li>)}</ul> : <p role="status">{rows ? "해당하는 협조 요청이 없습니다." : "협조 요청을 불러오는 중입니다."}</p>}
+        : rows?.length ? <ul className="workflow-help-items">{rows.map(row => {
+          const cooperation = calendarCooperation(row, actorId);
+          return <li key={row.id}>
+            <button type="button" onClick={() => openDotAssignment(row.id)}>
+              <strong>{row.dotTitle}</strong><span>{row.caseTitle} · {row.stepTitle}</span>
+              <small>{direction === "received" ? row.requesterName : row.assigneeName} · {cooperation?.status ?? (row.done ? "완료" : "진행 중")}
+                {cooperation?.date && " · " + cooperation.dateLabel + " " + cooperation.date}</small>
+            </button>
+          </li>;
+        })}</ul> : <p role="status">{rows ? "해당하는 협조 요청이 없습니다." : "협조 요청을 불러오는 중입니다."}</p>}
     </div>}
   </details>;
 }
@@ -156,6 +163,7 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
   if (!row) return <div className="workflow-dot-assignment">{readError
     ? <p role="alert">{readError} <button type="button" onClick={refresh}>다시 조회</button></p>
     : <p role="status">점 업무를 확인하고 있습니다.</p>}</div>;
+  const cooperation = calendarCooperation(row, actorId);
   const canWork = row.canWork || row.canManage;
   const received = row.assigneeId === actorId && row.canWork;
   const files = [...new Map([...row.sharedFiles, ...row.files].map(item => [item.id, item])).values()];
@@ -168,7 +176,10 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
   return <section className="workflow-dot-assignment" aria-label={row.dotTitle + " 점 업무"}>
     <p>{row.caseTitle} · {row.stepTitle}{row.occurrenceOn && " · " + row.occurrenceOn + " 회차"}</p>
     <h3>{row.dotTitle}</h3>
-    <dl><dt>일정</dt><dd>{dotDateSummary(row)}</dd><dt>상태</dt><dd>{row.done ? "완료" : "진행 중"}</dd>
+    <dl><dt>{cooperation?.dateLabel ?? "일정"}</dt>
+      <dd>{cooperation ? cooperation.date ?? "미정" : dotDateSummary(row)}</dd>
+      {cooperation?.dueOn && row.startOn && <><dt>협조 시작</dt><dd>{row.startOn}</dd></>}
+      <dt>상태</dt><dd>{cooperation?.status ?? (row.done ? "완료" : "진행 중")}</dd>
       {row.leadTeam && <><dt>주관 팀</dt><dd>{row.leadTeam}</dd></>}
       <dt>예산·결제</dt><dd>{row.budgetBadge}</dd>
       {row.assigneeId && <><dt>요청자</dt><dd>{row.requesterName}</dd><dt>협조 담당자</dt><dd>{row.assigneeName}</dd>
@@ -197,7 +208,7 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
         {row.canManage && <button type="button" onClick={() => beginEdit("assignment")}>협조 배정 변경</button>}
         {row.assigneeId && <button type="button" onClick={() => beginEdit("cancel")}>협조 배정 취소</button>}
       </div>}
-      {editing === "date" && canWork && <><DotPlanDates dates={dates} change={setDates} /><div className="workflow-controls">
+      {editing === "date" && canWork && <><DotPlanDates dates={dates} change={setDates} cooperation={!!cooperation} /><div className="workflow-controls">
         <button type="button" onClick={() => setEditing(null)}>취소</button><button type="button" disabled={!canReschedule} onClick={() => void saveDates()}>일정 저장</button></div></>}
       {editing === "cancel" && canWork && <div><p>이 점 업무의 협조 배정을 취소할까요?</p>
         <button type="button" onClick={() => setEditing(null)}>계속 배정</button>

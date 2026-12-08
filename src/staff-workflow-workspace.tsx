@@ -688,6 +688,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
             mutation.command.op === "approveSkip" ? "이번 회차 예외를 승인했습니다." :
               mutation.command.op === "setDotDone" ? (mutation.command.done ? "점 업무를 완료했습니다." : "점 업무 완료를 취소했습니다.") :
               mutation.command.op === "editTimeline" && mutation.command.action === "moveDot" ? "점 업무를 이동했습니다." :
+              mutation.command.op === "editTimeline" && details?.trashAvailable
+                && (timelineEdit?.intent.kind === "removeDot" || timelineEdit?.intent.kind === "removeStep") ? "휴지통으로 이동했습니다." :
               mutation.command.op === "editTimeline" ? "진행 타임라인을 저장했습니다." : "중간 저장했습니다.";
         }
         if (!mounted.current || !active()) return;
@@ -1010,7 +1012,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   function timelineEditor(stepKey?: string, headingBadges?: ReactNode) {
     if (!snapshot || !timelineEdit || (timelineEdit.intent.kind === "addStep" ? stepKey !== undefined : timelineEdit.stepKey !== stepKey)) return null;
     const editor = <StaffWorkflowTimelineEditor key={timelineEdit.intent.kind + ":" + timelineEdit.stepKey}
-      headingBadges={headingBadges} intent={timelineEdit.intent} locked={locked} stale={!canEditTimeline || snapshot.revision !== timelineEdit.revision}
+      trashAvailable={details?.trashAvailable} headingBadges={headingBadges} intent={timelineEdit.intent} locked={locked} stale={!canEditTimeline || snapshot.revision !== timelineEdit.revision}
       onLinkCalendarDot={calendarDrawer && tasks && timelineEdit.intent.kind === "addDot" ? () => {
         timelineOpener.current = null;
         setTimelineEdit(null);

@@ -90,6 +90,7 @@ export type WorkflowCaseSummary = DutyAssignment & {
   section?: string; completedAt?: string; archiveClass?: WorkflowArchiveClass | null; expenditure?: boolean | null; purchaseLinked?: boolean;
 };
 export type WorkflowDetails = {
+  trashAvailable?: boolean;
   case: WorkflowCaseSummary & { steps: WorkflowStep[]; outcome: string };
   history: {
     action: string; actorName: string; recordedAt: string; stepKey: string | null; note: string;

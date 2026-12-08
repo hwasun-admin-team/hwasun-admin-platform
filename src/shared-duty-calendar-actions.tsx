@@ -1,3 +1,4 @@
+import { dutyTrashRetention } from "./shared-duty-trash-api";
 import { calendarPortalHost } from "./shared-duty-calendar-portal";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -193,12 +194,13 @@ type ActionHandlers = {
   settings?: (value: SharedDutyCalendarSettings) => Promise<boolean> | undefined;
 };
 
-export function CalendarTaskDialog({ task, targetTitle, middle, child, action, busy, saving: parentSaving, actionError, allowed, stale, handlers, onClose, recentColors }: {
+export function CalendarTaskDialog({ task, targetTitle, middle, child, action, trashAvailable, busy, saving: parentSaving, actionError, allowed, stale, handlers, onClose, recentColors }: {
   task: SharedDuty;
   targetTitle: string;
   middle?: string;
   child: boolean;
   action: CalendarTaskAction;
+  trashAvailable?: boolean;
   busy: boolean;
   saving: boolean;
   actionError?: string;
@@ -271,6 +273,7 @@ export function CalendarTaskDialog({ task, targetTitle, middle, child, action, b
     </div>
     <form onSubmit={event => void submit(event)}>
       {action === "complete" && <p>이 업무의 완료 기록을 저장할까요?</p>}
+      {action === "delete" && trashAvailable && <p>{dutyTrashRetention}</p>}
       {action === "settings" && <>
         {child && <p>상위 업무와 하위업무가 같은 표시 설정을 사용합니다.</p>}
         <SharedDutyCalendarFields value={calendar} onChange={setCalendar} dutyId={task.id} recentColors={recentColors}
@@ -284,7 +287,7 @@ export function CalendarTaskDialog({ task, targetTitle, middle, child, action, b
         <button type="button" disabled={!canDismiss} data-task-dialog-initial={action === "complete" || action === "delete" ? "" : undefined}
           onClick={onClose}>{action === "delete" ? "X 취소" : "취소"}</button>
         <button type="submit" className={action === "delete" ? "shared-calendar-action-danger" : "shared-calendar-action-primary"}
-          disabled={!canSubmit}>{submitLabels[action]}</button>
+          disabled={!canSubmit}>{action === "delete" && trashAvailable ? "휴지통으로 이동" : submitLabels[action]}</button>
       </footer>
     </form>
   </dialog>, document.body);

@@ -110,7 +110,7 @@ function DotPlanForm({ api, target, plan, files, filesReady, people, busy, onBus
     save: () => submit(false) });
   return <form onChange={onDirty} onSubmit={e => { e.preventDefault(); if (validDotDates(dates) && (!assignee || note.trim())) void submit(false); }}>
     <fieldset disabled={busy || !!plan && !plan.canManage}>
-      <DotPlanDates dates={dates} change={setDates} />
+      <DotPlanDates dates={dates} change={setDates} cooperation={!!assignee} />
       <label>협조 담당자<select value={assignee} onChange={e => {
         const next = e.target.value; setAssignee(next); setConfirmCancel(false);
         setShared([]);

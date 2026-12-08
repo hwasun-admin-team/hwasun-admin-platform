@@ -1,5 +1,5 @@
 import { expect, type Page, type Request } from "@playwright/test";
-import { eligibleFixturePages, replyRolePageRead } from "./role-page-fixture";
+import { eligibleFixturePages, replyRolePageRead, isStageHelpSummaryPath, replyEmptyStageHelpSummary } from "./role-page-fixture";
 import { inventoryFieldFixtureProjection, inventoryFixtureProjection } from "./inventory-fixture-projection";
 import type { AccessAccount, AccessAdmin, AccessEntry, AccessPermissions } from "../src/account-access-types";
 import { parseOperatorCommand } from "../src/operator-access-model";
@@ -164,6 +164,10 @@ export async function mockOperatorAccessRoutes(page: Page) {
     const projectId = body.p_project_id == null ? null : String(body.p_project_id);
     if (body.p_expected_actor_id !== actor || projectId !== null && projectId !== ids.project) return denied();
     const kind = path.split("/").at(-1)!;
+    if (isStageHelpSummaryPath(path)) {
+      if (projectId !== ids.project || !(fullOperators.has(actor) || legacyMemberships.has(actor) || activeAccount(actor)?.kind === "staff")) return denied();
+      return replyEmptyStageHelpSummary(route, actor, projectId);
+    }
     reads.push({ kind, actor, projectId });
     if (kind === "portal_account_entry") return ok(entry(actor));
     if (projectId !== ids.project) return denied();

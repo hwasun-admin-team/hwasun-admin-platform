@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarDotPriority, calendarDotSignals, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters } from "../src/shared-duty-calendar-signals";
+import { calendarCooperation, calendarDotPriority, calendarDotSignals, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters } from "../src/shared-duty-calendar-signals";
 import { calendarOccurrenceDates, dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
 
 describe("date and permission-scoped DOT calendar presentation", () => {
@@ -13,8 +13,9 @@ describe("date and permission-scoped DOT calendar presentation", () => {
   });
   it("uses the same cooperation and urgency criteria for row ordering and calendar filters", () => {
     const both = at("2026-12-09", false, true), help = at(null, false, true), soon = at("2026-12-09"), normal = at(null);
-    expect([both, help, soon, normal].map(signal => calendarDotPriority(signal, false))).toEqual([0,1,2,3]);
-    expect(matchesCalendarSignals({ team:"교육팀", help:"received", deadline:"soon" }, "교육팀", both)).toBe(true);
+    expect([both, help, soon, normal].map(signal => calendarDotPriority(signal, false))).toEqual([1,1,2,3]);
+    expect(matchesCalendarSignals({ team:"교육팀", help:"received", deadline:"" }, "교육팀", both)).toBe(true);
+    expect(matchesCalendarSignals({ team:"교육팀", help:"received", deadline:"soon" }, "교육팀", both)).toBe(false);
     expect(matchesCalendarSignals({ team:"행정팀", help:"received", deadline:"soon" }, "교육팀", both)).toBe(false);
     expect(matchesCalendarSignals({ ...noSignalFilters, help:"sent" }, "교육팀", both)).toBe(false);
     expect(matchesCalendarSignals({ ...noSignalFilters, deadline:"overdue" }, null, soon)).toBe(false);
@@ -32,7 +33,7 @@ describe("date and permission-scoped DOT calendar presentation", () => {
     expect(dates.filter(plan => matchesCalendarSignals(imminent, null, at(plan.dueOn))).map(plan => plan.dueOn))
       .toEqual(["2026-12-10"]);
   });
-  it("keeps overdue dots first within each cooperation group even when a high-importance shared dot is also due", () => {
+  it("keeps urgency ordering for normal DOTs and leaves cooperation markers free from personal deadlines", () => {
     const day = "2026-12-06";
     const item = (entry: string, dueOn: string | null, cooperate: boolean, done = false) => {
       const state = at(dueOn, done, cooperate);
@@ -47,7 +48,7 @@ describe("date and permission-scoped DOT calendar presentation", () => {
     for (const limit of [0, 1]) {
       const layout = layoutCalendarWeek(items, day, limit);
       const dots = layout.dotRowsByColumn[0]?.dots ?? layout.headerDotsByColumn[0];
-      expect(dots.map(dot => dot.entry)).toEqual(["협조 초과","협조 임박","협조 일반","일반 초과","일반 임박","기본","완료"]);
+      expect(dots.map(dot => dot.entry)).toEqual(["협조 임박","협조 일반","협조 초과","일반 초과","일반 임박","기본","완료"]);
     }
   });
   it("keeps undated DOTs off the grid, one-day DOTs unique and a changed period independent of its siblings", () => {
@@ -72,4 +73,18 @@ it("uses the visible parent color for both endpoints of one linked DOT occurrenc
     linkedDotColors:[{childIndex:null,occurrenceOn:"2026-12-08",parentId:"parent",color:"#002244"}] };
   expect(dutyCalendarOccurrences(task,undefined,{start:"2026-12-01",end:"2026-12-15"}).map(i=>[i.from,i.color]))
     .toEqual([["2026-12-07","#002244"],["2026-12-08","#002244"],["2026-12-15","#987654"]]);
+});
+
+it("separates a cooperation display date, explicit period end and saved reply state", () => {
+  const plan = { startOn:"2026-12-07", dueOn:"2026-12-07", occurrenceOn:null, done:false,
+    requesterId:"a", requesterName:"담당 A", assigneeId:"b", assigneeName:"담당 B", response:"", files:[] } satisfies Parameters<typeof calendarCooperation>[0];
+  expect(calendarCooperation(plan, "b")).toMatchObject({ direction:"받은 협조", status:"협조 처리 필요",
+    dateLabel:"캘린더 표시일", date:"2026-12-07", dueOn:null });
+  expect(calendarCooperation({ ...plan, dueOn:"2026-12-09" }, "a")).toMatchObject({ direction:"보낸 협조",
+    status:"협조 완료 대기", dateLabel:"협조 마감", date:"2026-12-09", dueOn:"2026-12-09" });
+  expect(calendarCooperation({ ...plan, response:"확인했습니다." }, "manager")).toMatchObject({ direction:"협조 요청",
+    status:"회신 제출", assigneeName:"담당 B" });
+  expect(calendarCooperation({ ...plan, startOn:null, dueOn:null, occurrenceOn:"2026-12-07", done:true }, "b"))
+    .toMatchObject({ status:"협조 완료", dateLabel:"요청 회차", dueOn:null });
+  expect(calendarCooperation({ ...plan, assigneeId:"a" }, "a")).toBeNull();
 });

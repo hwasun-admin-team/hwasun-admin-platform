@@ -18,6 +18,10 @@ export type StageHelpRequest = {
 };
 const helpReasons = ["material", "dot", "stage", "case", "partner"] as const;
 type HelpReason = (typeof helpReasons)[number];
+export type StageHelpAlert = {
+  id: string; kind: "request" | "answer"; title: string; stepTitle: string; occurredAt: string;
+};
+export type StageHelpAlerts = { count: number; alerts: StageHelpAlert[] };
 export type StageHelpMessage = {
   id: string; helpId: string; senderId: string; senderName: string;
   body: string; fileId: string | null; createdAt: string;
@@ -74,13 +78,14 @@ function parse(input: unknown): StageHelpRequest {
 export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDutyScope, active: () => boolean) {
   const files = createStaffWorkflowFilesApi(client, scope, active);
   const check = () => { if (!active()) throw denied(); };
-  async function rpc(name: string, args: Record<string, unknown>) {
+  async function rpc(name: string, args: Record<string, unknown>, optional = false) {
     check();
     let result;
     try { result = await client.rpc(name, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args }); }
     catch { check(); return malformed(); }
     check();
     if (result.error) {
+      if (optional && (result.status === 404 || ["PGRST202", "42883"].includes(result.error.code))) return null;
       if (result.error.message === "staff_evidence_share_required") throw invalid("원본 자료의 공개 범위가 바뀌었습니다. 자료함에서 받는 담당자의 열람 권한을 확인해 주세요.");
       if (["42501","28000","PGRST301"].includes(result.error.code)) throw denied();
       if (result.error.message === "staff_help_target_changed" || result.error.message === "staff_help_invalid_step")
@@ -123,6 +128,19 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
     async count() {
       const n = await rpc("portal_staff_workflow_help_count_v1", {});
       return typeof n === "number" && Number.isSafeInteger(n) && n>=0 ? n : malformed();
+    },
+    async alerts(): Promise<StageHelpAlerts | null> {
+      const data = await rpc("portal_staff_workflow_help_alerts_v1", {}, true);
+      if (data === null) return null;
+      const payload = object(data);
+      if (typeof payload.count !== "number" || !Number.isSafeInteger(payload.count) || payload.count < 0 ||
+          !Array.isArray(payload.alerts) || payload.alerts.length > Math.min(payload.count, 12)) return malformed();
+      const alerts: StageHelpAlert[] = payload.alerts.map(value => {
+        const row = object(value);
+        if (row.kind !== "request" && row.kind !== "answer") return malformed();
+        return { id: uuid(row.id), kind: row.kind, title: text(row.title), stepTitle: text(row.stepTitle), occurredAt: time(row.occurredAt) };
+      });
+      return { count: payload.count, alerts };
     },
     async inbox() {
       const rows = await list(null, null);

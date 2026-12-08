@@ -1,3 +1,5 @@
+import { SharedDutyTrash } from "./shared-duty-trash";
+import { createDutyTrashApi } from "./shared-duty-trash-api";
 import { readWindowFilters } from "./shared-duty-calendar-filter-transfer";
 import { notifyCalendarSaved, useCalendarWindowRefresh } from "./shared-duty-calendar-changes";
 import { readCalendarView, type WindowCalendarRange } from "./shared-duty-calendar-window";
@@ -328,6 +330,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   defaults, onSaveDefault, defaultsUnavailable, onRefreshDefaults, boardDomains = noBoardDomains }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createSharedDutyApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
+  const trashApi = useMemo(() => createDutyTrashApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const workflowApi = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const dutyAttachmentApi = useMemo(() => createDutyAttachmentApi(client, {userId,projectId},active), [client,userId,projectId,active]);
   const workflowFileApi = useMemo(() => createStaffWorkflowFilesApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
@@ -379,6 +382,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const [proceduresLoading, setProceduresLoading] = useState(true);
   const [proceduresError, setProceduresError] = useState("");
   const [archiveBusy, setArchiveBusy] = useState(false);
+  const [trashScope, setTrashScope] = useState<typeof trashApi>();
+  const trashOpener = useRef<HTMLButtonElement>(null);
   const [windowFilters] = useState(() => readWindowFilters(scope, window.location.href));
   const [selectedAssignee, setSelectedAssignee] = useState(windowFilters?.assignee ?? "");
   const [calendarSectionKey, setCalendarSectionKey] = useState(initialCalendarView.personal ? personalFilter : windowFilters?.section ?? "");
@@ -756,7 +761,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       else if (command.op === "setDatePresence") setFeedback(
         `‘${request.title}’ 업무를 ${command.date}${command.visible ? "에 추가" : "에서 제거"}했습니다.`);
       else if (command.op === "reopen") setFeedback(`‘${request.title}’ 업무를 진행 중으로 되돌렸습니다.`);
-      else if (command.op === "delete") setFeedback(`‘${request.title}’ 업무를 삭제했습니다.`);
+      else if (command.op === "delete") setFeedback(snapshot?.trashAvailable
+        ? `‘${request.title}’ 업무를 휴지통으로 이동했습니다.` : `‘${request.title}’ 업무를 삭제했습니다.`);
       else if (command.op === "addSubtask") setFeedback(`‘${request.title}’의 세부업무를 추가했습니다.`);
       else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
       notifyCalendarSaved(scope);
@@ -1474,10 +1480,21 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     onChangeCapture={event => markDutyFilePicker(event.target)}>
     <DotAssignmentRoute api={workflowApi} fileApi={workflowFileApi} actorId={userId} onChanged={calendarSaved} />
     <StageHelpRoute api={workflowApi.help} workflow={workflowApi} onChanged={calendarSaved} />
+    {trashScope === trashApi && <SharedDutyTrash api={trashApi} onClose={() => {
+      setTrashScope(undefined);
+      requestAnimationFrame(() => trashOpener.current?.focus());
+    }} restored={() => {
+      notifyCalendarSaved({ projectId, userId });
+      refreshOtherWindow();
+    }} />}
     <header className="shared-duty-heading shared-duty-page-heading">
       <h2>{boardOpen ? "통합 업무분장" : "나의 업무"}</h2>
       {!boardOpen && <div className="shared-duty-actions">
         {!!grouped[5].length && <button type="button" onClick={showCompleted}>완료 기록 {grouped[5].length}건</button>}
+        {snapshot?.trashAvailable && <button type="button" ref={trashOpener} className="shared-duty-trash-trigger" aria-label="업무 휴지통"
+          aria-haspopup="dialog" disabled={blocked || formOpen} onClick={() => setTrashScope(trashApi)}>
+          <WorkflowActionIcon icon="trash" />휴지통
+        </button>}
         <WorkflowActionButton icon="refresh" label="새로고침" disabled={blocked} onClick={refresh} />
         <button type="button" ref={openButton} className="shared-duty-primary" aria-expanded={formOpen}
           disabled={!snapshot || blocked || (manager && !snapshot.assignees.length)}
@@ -1595,7 +1612,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
             <WorkflowActionIcon icon={calendarExpanded ? "minimize" : "maximize"} />
             {calendarExpanded ? "전체보기 종료" : "전체보기"}
           </button>} windowFilters={{scope, assignee: assigneeFilter, signals: windowFilters?.signals, section: calendarSection ? calendarSectionKey : ""}} windowRange={institution ? "institution" : teamOnly ? "team" : "mine"} personalFilterActive={showPersonalCategories} tasks={calendarTasks} requestedDay={calendarJump} today={today} actorId={userId} busy={blocked} onComplete={complete}
-          saving={saving} actionError={writeError} canEditTask={canEditTask} onDeleteTask={deleteTask}
+          saving={saving} actionError={writeError} canEditTask={canEditTask} onDeleteTask={deleteTask} trashAvailable={snapshot?.trashAvailable}
           onEditCalendar={editCalendar} recentColors={recentColors}
           categoryByDuty={categoryByDuty} middleTitles={middleTitles} categoryHistory={categoryHistory}
           timeline={{ cases: workflows, loading: workflowLoading, error: workflowError, read: readTimeline }} onOpenWorkflow={openTaskWorkflow}
@@ -1604,7 +1621,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           onOpenTask={(taskId, childIndex, opener, date) => openCalendarTask(taskId, childIndex, opener, undefined, undefined, date)}
           handoffInbox={<>
             <DotAssignmentMailbox api={workflowApi.dotPlans} actorId={userId} />
-            <StageHelpMailbox api={workflowApi.help} actorId={userId} />
+            <StageHelpMailbox api={workflowApi.help} actorId={userId} projectId={projectId} />
             <StaffWorkflowInbox api={workflowApi} fileApi={workflowFileApi} actorId={userId} cases={workflowCases} onOpenCase={openWorkflow}
               locked={saving || !!attempt} onPendingChange={archivePending} reloadToken={workflowRevision} />
             <StaffPurchaseFinanceQueue api={workflowApi.purchase} flowApi={workflowApi} fileApi={workflowFileApi}
@@ -1683,8 +1700,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     </section>
     {drawerTask && availableDrawerChild && <SharedDutyCalendarDrawer key={`${drawerTask.id}:${drawerChild ?? "task"}`}
       task={drawerTask} childIndex={drawerChild} section={drawerSection ?? dutySection(drawerTask)} middle={middleTitles.get(drawerTask.id)}
-      blocked={blocked} saving={saving} error={writeError}
-      canEdit={canEditDetails(drawerTask, drawerChild)}
+      blocked={blocked} saving={saving} error={writeError} trashAvailable={snapshot?.trashAvailable}
+      canEdit={canEditDetails(drawerTask, drawerChild)} budgetEditable={drawerSummary?.status !== "closed"}
       sections={editableSections} shareTeam={shareTeamFor(drawerTask)}
       initialAction={calendarDrawer?.initialAction} initialDate={calendarDrawer?.initialDate}
       canComplete={!drawerTask.completedAt && drawerTask.assigneeId === userId && (drawerChild === undefined
@@ -1693,8 +1710,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       canStartWorkflow={drawerTask.assigneeId === userId && !workflowLoading && !workflowError}
       workflowStatus={workflowError || (workflowLoading ? "연결된 업무 절차를 확인하는 중입니다." : undefined)}
       navigation={drawerNavigation} onClose={backCalendarTask} returnFocus={calendarDrawer?.returnFocus}
-      renderEditor={(close,relations,stage) => <SavedDutyEditor task={drawerTask} index={drawerChild} section={drawerSection ?? dutySection(drawerTask)}
-        sections={editableSections} shareTeam={shareTeamFor(drawerTask)} colors={recentColors} stage={stage} calendarCase={drawerCaseId} summary={drawerSummary} loadCase={workflowApi.get}
+      renderEditor={(close,relations,stage,initialSection) => <SavedDutyEditor task={drawerTask} index={drawerChild} section={drawerSection ?? dutySection(drawerTask)}
+        sections={editableSections} shareTeam={shareTeamFor(drawerTask)} colors={recentColors} stage={stage} initialSection={initialSection} calendarCase={drawerCaseId} summary={drawerSummary} loadCase={workflowApi.get}
         filesApi={dutyAttachmentApi} actor={userId} busy={blocked} error={writeError} onClose={close} onRelations={relations}
         onRetry={attempt && !saving ? () => send(attempt,attempt):undefined}
         onSkipFiles={attempt?.originals?.length && !saving ? finishWithoutPendingOriginals : undefined}

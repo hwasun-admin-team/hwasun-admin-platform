@@ -198,6 +198,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
       const base = summary(row);
       if (base.id !== id) return malformed();
       return {
+        ...(result.trashAvailable === true && { trashAvailable: true }),
         case: { ...base, steps: array(row.steps).map(step), outcome: string(row.outcome) },
         history: array(result.history).map(history), canEdit: bool(result.canEdit), canManage: bool(result.canManage),
         workCompletedAt: result.workCompletedAt === null ? null : timestamp(result.workCompletedAt),

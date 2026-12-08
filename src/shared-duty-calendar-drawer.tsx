@@ -1,3 +1,4 @@
+import { dutyTrashRetention } from "./shared-duty-trash-api";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { DutyDetailsChanges, DutyDetailsHistoryEntry, DutyDetailsHistoryValues, SharedDuty, SharedDutyDatePlan, SharedDutyStructure } from "./shared-staff-duty-api";
 import { StaffWorkflowCalendarPanel } from "./staff-workflow-workspace";
@@ -33,6 +34,7 @@ type DetailProps = {
   saving: boolean;
   error?: string;
   canEdit: boolean;
+  trashAvailable?: boolean;
   canComplete: boolean;
   canReopen: boolean;
   canStartWorkflow: boolean;
@@ -40,7 +42,9 @@ type DetailProps = {
   navigation: RefObject<DrawerNavigation | null>;
   onClose: () => void;
   onRetry?: () => Promise<boolean>;
-  renderEditor: (close:()=>void, relations:(opener:HTMLButtonElement)=>void, stage?:DutyStageSnapshot)=>ReactNode;
+  renderEditor: (close: () => void, relations: (opener: HTMLButtonElement) => void,
+    stage?: DutyStageSnapshot, initialSection?: "budget" | "classification") => ReactNode;
+  budgetEditable?: boolean;
   onEditParent?: () => void;
   onSchedule?: (plan: SharedDutyDatePlan) => Promise<boolean>;
   onAddChild?: (title: string, workType: SharedDutyStructure["workType"]) => Promise<boolean>;
@@ -56,7 +60,7 @@ type DetailProps = {
   savedRelations?: Omit<Parameters<typeof SharedDutySavedRelations>[0], "onClose">;
   workflow?: Omit<Parameters<typeof StaffWorkflowCalendarPanel>[0], "inputsLocked">;
 };
-type Action = "edit" | "schedule" | "add-child" | "complete" | "reopen" | "delete";
+type Action = "edit" | "edit-budget" | "edit-color" | "schedule" | "add-child" | "complete" | "reopen" | "delete";
 const fullDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
 const historyDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
 const workTypeLabels = { primary: "주업무", secondary: "부업무" } as const;
@@ -159,7 +163,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
 }
 
 export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit,
-  canComplete, canReopen, canStartWorkflow, workflowStatus, onClose, onRetry, renderEditor, onEditParent, onComplete, onReopen, onDelete, onStartWorkflow, onOpenArchive, onOpenMap, navigation,
+  canComplete, canReopen, canStartWorkflow, workflowStatus, trashAvailable, budgetEditable = true, onClose, onRetry, renderEditor, onEditParent, onComplete, onReopen, onDelete, onStartWorkflow, onOpenArchive, onOpenMap, navigation,
   onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections, savedRelations }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const completedAt = task.completedAt ?? (child ? task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt : null);
@@ -289,10 +293,10 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     setRelationsOpen(false);
     requestAnimationFrame(() => relationsTrigger.current?.focus({ preventScroll: true }));
   }} />;
-  if (action === "edit") return <>{renderEditor(endAction, opener => {
+  if (action === "edit" || action === "edit-budget" || action === "edit-color") return <>{renderEditor(endAction, opener => {
     relationsTrigger.current = opener;
     setRelationsOpen(true);
-  }, stageSummary)}{relationsPanel}</>;
+  }, stageSummary, action === "edit-budget" ? "budget" : action === "edit-color" ? "classification" : undefined)}{relationsPanel}</>;
 
   const dirty = action === "schedule" ? unknownDate !== (!schedule.startOn && !schedule.dueOn)
     || JSON.stringify(scheduleDraft) !== JSON.stringify(schedule)
@@ -327,6 +331,12 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
       {!action && (canEdit || canSchedule || canComplete || canReopen || onOpenArchive || onOpenMap || onEditParent || savedRelations) && <div className="shared-duty-drawer-actions shared-duty-summary-tools" role="group" aria-label="업무 도구" ref={actions}>
         {canEdit && <WorkflowActionButton icon="edit" label="기본 정보 변경" data-drawer-action="edit"
           disabled={blocked || workflowBusy} onClick={() => navigation.current?.(() => start("edit"))} />}
+        {canEdit && !child && !completedAt && <>
+          <button type="button" className="shared-duty-saved-relations-trigger" data-drawer-action="edit-color"
+            disabled={blocked || workflowBusy} onClick={() => navigation.current?.(() => start("edit-color"))}>색상 변경</button>
+          {budgetEditable && <button type="button" className="shared-duty-saved-relations-trigger" data-drawer-action="edit-budget"
+            disabled={blocked || workflowBusy} onClick={() => navigation.current?.(() => start("edit-budget"))}>지출·예산 변경</button>}
+        </>}
         {canSchedule && <WorkflowActionButton icon="calendar" label="일정 설정" data-drawer-action="schedule"
           disabled={blocked || workflowBusy} onClick={() => navigation.current?.(() => start("schedule"))} />}
         {savedRelations && <button type="button" className="shared-duty-saved-relations-trigger" ref={relationsTrigger}
@@ -392,13 +402,14 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
           <p>{child && task.completedAt ? "이 하위업무와 상위 업무를 진행 중으로 되돌릴까요?" : "이 업무를 진행 중으로 되돌릴까요?"}</p>
           {workflow && <p className="workflow-subtle">기존 증빙과 보관함 마감 기록은 유지됩니다.</p>}
         </div> : <p>{action === "complete" ? "이 업무를 완료하시겠습니까?" : "이 업무를 삭제하시겠습니까?"}</p>}
+        {action === "delete" && trashAvailable && <p>{dutyTrashRetention}</p>}
         {stale && <p role="alert">업무가 변경되었습니다. 취소한 뒤 최신 내용으로 다시 열어 주세요.</p>}
         <div className="shared-duty-drawer-actions">
           <button type="button" disabled={saving || !!onRetry} onClick={endAction}>{action === "delete" ? "X 취소" : "취소"}</button>
           <button type="submit" className={action === "delete" ? "shared-duty-drawer-danger" : "shared-duty-primary"}
             disabled={!canSubmit}>
             {action === "schedule" ? "일정 저장" : action === "add-child" ? "하위업무 저장"
-              : action === "complete" ? "완료 저장" : action === "reopen" ? "진행 중으로 되돌리기" : "O 삭제"}
+              : action === "complete" ? "완료 저장" : action === "reopen" ? "진행 중으로 되돌리기" : trashAvailable ? "휴지통으로 이동" : "O 삭제"}
           </button>
         </div>
       </form>}

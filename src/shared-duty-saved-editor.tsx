@@ -14,7 +14,7 @@ import { defaultSharedDutyCalendar, structureLimits, type DutyDetailsChanges, ty
 
 type Props = {
   task: SharedDuty; index?: number; section: string; sections: readonly string[]; shareTeam?: string | null; colors: readonly string[];
-  stage?: DutyStageSnapshot; calendarCase?: string; summary?: WorkflowCaseSummary; loadCase:(id:string)=>Promise<WorkflowDetails>; filesApi: DutyAttachmentApi; actor:string;
+  initialSection?: "budget" | "classification"; stage?: DutyStageSnapshot; calendarCase?: string; summary?: WorkflowCaseSummary; loadCase:(id:string)=>Promise<WorkflowDetails>; filesApi: DutyAttachmentApi; actor:string;
   busy:boolean; error?: string; onRetry?:()=>Promise<boolean>; onSkipFiles?:()=>Promise<boolean>; onClose:()=>void;
   onRelations: (opener:HTMLButtonElement)=>void; onSave:(changes:Partial<DutyDetailsChanges>,files:File[])=>Promise<boolean>;
 };
@@ -22,6 +22,7 @@ export function SavedDutyEditor(p:Props) {
   const {task,index} = p;
   const child = index === undefined ? undefined : task.structure?.checklist[index];
   const done = !!task.completedAt || task.completedSubtasks?.some(item => item.index === index);
+  const [requested] = useState(() => p.initialSection ? { key: p.initialSection } : undefined);
   const [initial] = useState(() => {
     const schedule = dutyDatePlan(task,index);
     const calendar: SharedDutyCalendarSettings = { ...(task.calendar ?? defaultSharedDutyCalendar),
@@ -71,6 +72,7 @@ export function SavedDutyEditor(p:Props) {
     setConfirm(false);
     if (await p.onSave(changes,files)) p.onClose();
   }
+  const budgetLocked = done || p.summary?.status === "closed";
   const meta = {value:draft.metadata,onChange:(metadata:typeof draft.metadata)=>setDraft(current => ({...current,metadata}))};
   const liveStage = p.stage?.state === "ready" && p.stage.dutyId === task.id && p.calendarCase === p.stage.id ? p.stage : undefined;
   const [fetched,setFetched] = useState<DutyStageSnapshot>();
@@ -97,7 +99,7 @@ export function SavedDutyEditor(p:Props) {
           <option value="private">비공개</option><option value="team" disabled={!p.shareTeam && initial.visibility !== "team"}>{p.shareTeam || "기존 공유 팀"}에 공유</option></select></label>}{link}</>},
     {key:selectedShape === "dot" ? "parent":"stages",summary:cases ? `단계 ${cases.stepCount}개 · 점 업무 ${cases.dotCount}개` :
       child ? "상위 업무" : p.calendarCase ? "진행 절차 연결됨" : "미설정",fields:link},
-    ...(!child ? [{key:"budget" as const,summary:dutyBudgetSummary(draft.metadata),fields:done || task.purchaseLinked ? <p>{dutyBudgetSummary(draft.metadata)}</p> : <DutyBudgetFields {...meta} />}] : []),
+    ...(!child ? [{key:"budget" as const,summary:dutyBudgetSummary(draft.metadata),fields:budgetLocked ? <p>{dutyBudgetSummary(draft.metadata)}</p> : <DutyBudgetFields {...meta} expenditureLocked={task.purchaseLinked} />}] : []),
     {key:"classification",summary:titles.join(" · ") || "미지정",fields:<>
       <label>{child ? "하위업무 대분류" : "대분류"}<select value={draft.section} onChange={e=>setDraft({...draft,section:e.target.value})}>
         {(!initial.section || child) && <option value="">{child ? "상위 업무 분류" : "미지정"}</option>}
@@ -119,7 +121,7 @@ export function SavedDutyEditor(p:Props) {
       placeholder="캘린더 표출" value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})} /></label>}
     shapeField={<DutyShapeField value={selectedShape} disabled={!!child || !!done} onChange={value =>
       setCalendar({...draft.calendar,importance:value === "bar" ? "high" : "low"})} />}
-    rows={rows} signature={signature} onRestore={() => () => {setDraft(draft);setFiles(files);}} onSave={() => void save()} onClose={p.onClose}
+    rows={rows} requested={requested} signature={signature} onRestore={() => () => {setDraft(draft);setFiles(files);}} onSave={() => void save()} onClose={p.onClose}
     onCancelConfirmation={()=>setConfirm(false)} confirmation={confirm && <section className="duty-editor-confirm" role="alertdialog" aria-label="공유 범위 변경 확인">
       <p>{draft.visibility === "team" ? `${p.shareTeam || "기존 팀"}에 이 업무와 하위업무를 공유합니다. 팀원은 열람 권한이 있는 자료를 볼 수 있습니다.` : "이 업무와 하위업무의 팀 공유를 해제합니다."}</p>
       <button ref={confirmCancel} type="button" onClick={()=>setConfirm(false)}>계속 수정</button>
