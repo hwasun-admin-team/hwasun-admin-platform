@@ -10,7 +10,7 @@ import { dutyDefaultChanges, isRepeatingDuty } from "./staff-duty-default-change
 import { createStaffDutyDefaultsApi, staffDutyDefaultValues, StaffDutyDefaultError, type StaffDutyDefaultSnapshot, type StaffDutyDefaultValues } from "./staff-duty-defaults-api";
 import type { DutyStorageScope } from "./staff-duty-storage";
 import type { SharedDutyTemplate } from "./shared-staff-duty";
-import { calendarDrawerLeaveRequest, protectedCalendarDrawer } from "./shared-duty-drawer-events";
+import { calendarDrawerAccessRestored, calendarDrawerLeaveRequest, protectedCalendarDrawer } from "./shared-duty-drawer-events";
 import "./common-staff-duty-workspace.css";
 import "./staff-duty-default-changes.css";
 
@@ -79,7 +79,10 @@ export class CommonStaffDutyWorkspace {
     const sameActor = this.scope?.userId === scope.userId && this.scope.projectId === scope.projectId;
     if (sameActor && !this.suspended && this.scope?.canManage === scope.canManage
       && !!this.scope.canViewTeam === !!scope.canViewTeam && this.scope.pageRole === scope.pageRole) {
-      if (policyVerified) this.releaseControls();
+      if (policyVerified && this.heldControls.length) {
+        this.releaseControls();
+        window.dispatchEvent(new Event(calendarDrawerAccessRestored));
+      }
       return;
     }
     if (this.heldControls.length) this.suspend();

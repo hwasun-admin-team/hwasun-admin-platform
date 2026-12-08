@@ -8,11 +8,11 @@ import "./shared-duty-calendar-drawer.css";
 export type DrawerNavigation = (leave: () => void) => void;
 type ShellProps = {
   title: string; onClose: () => void; onEscape?: () => void; blocked?: boolean; centered?: boolean;
-  taskDetail?: boolean; editorAction?: ReactNode; children: ReactNode; draft?: CalendarDrawerDraft;
+  taskDetail?: boolean; besideTask?: boolean; editorAction?: ReactNode; children: ReactNode; draft?: CalendarDrawerDraft;
   protectPending?: boolean; navigation?: RefObject<DrawerNavigation | null>;
 };
 
-export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, centered = false, taskDetail = false,
+export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, centered = false, taskDetail = false, besideTask = false,
   editorAction, children, draft, protectPending, navigation }: ShellProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -95,7 +95,7 @@ export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false,
   }
 
   return createPortal(<dialog ref={dialog} className={"shared-duty-calendar-drawer" + (centered ? " shared-duty-centered-dialog" : "")
-      + (taskDetail ? " shared-duty-task-drawer" : "")} aria-labelledby={titleId} data-duty-unsaved={changed.length || locked ? "" : undefined}
+      + (taskDetail ? " shared-duty-task-drawer" : "") + (besideTask ? " workflow-relation-drawer" : "")} aria-labelledby={titleId} data-duty-unsaved={changed.length || locked ? "" : undefined}
     data-duty-editing={changed.length && !locked ? "" : undefined}
     onPointerDown={event => {
       backdropStart.current = event.isPrimary && event.button === 0 && outside(event);

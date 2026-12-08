@@ -3,11 +3,10 @@ import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { useEffect, useRef, useState } from "react";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlow } from "./staff-workflow-flow";
-import { stageHelpChanged } from "./staff-workflow-help-address";
+import { stageHelpChanged, type HelpDraft } from "./staff-workflow-help-address";
 import type { StaffStageHelpApi } from "./staff-workflow-stage-help-api";
 
 type Recipient = WorkflowFlow["recipients"][number];
-export type HelpDraft = { note?: string; material?: string; dotKey?: string };
 export type HelpStageFiles = {
   stageFiles: StaffWorkflowFile[];
   filesReady: boolean;
@@ -22,7 +21,7 @@ type Props = HelpStageFiles & {
   locked: boolean;
   loadRecipients: () => Promise<Recipient[]>;
   onPending: (value: boolean) => void;
-  onSent: (message: string) => void;
+  onSent: (message: string, navigating: boolean) => void;
 };
 const describeError = (error: unknown) => error instanceof Error ? error.message : "요청을 처리하지 못했습니다. 다시 시도해 주세요.";
 
@@ -45,11 +44,17 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
   const eligible = () => stageFiles.filter(file => file.caseId === caseId && file.stepKey === stepKey &&
     file.kind === "material" && !file.originalFileId);
   // A live refresh must not silently add newly uploaded files to an open request.
-  const [snapshot, setSnapshot] = useState<StaffWorkflowFile[] | null>(() => filesReady ? eligible() : null);
-  const targetFiles = snapshot?.filter(file => target === "stage" || selectedDot && file.dotKey === selectedDot.key);
-  const access = useRequestEvidence(targetFiles ?? [], recipient, api.access);
+  const captureIds = () => new Set(eligible().map(file => file.id));
+  const [snapshot, setSnapshot] = useState<Set<string> | null>(() => filesReady ? captureIds() : null);
+  const targetFiles = filesReady && snapshot ? eligible().filter(file => snapshot.has(file.id) &&
+    (target === "stage" || selectedDot && file.dotKey === selectedDot.key)) : [];
+
+  const access = useRequestEvidence(targetFiles, recipient, api.access);
   const originals = access.eligible;
   const sharedFileIds = originals.filter(file => included.includes(file.id)).map(file => file.id);
+
+  const selectionReady = included.length === sharedFileIds.length;
+  const canSend = !locked && hasTarget && selectionReady && !!people?.some(person => person.id === recipient) && !!(note.trim() || material.trim());
 
   useEffect(() => {
     mounted.current = true;
@@ -63,23 +68,24 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
     return () => { current = false; };
   }, [loadRecipients, actorId, retry]);
 
-  async function send() {
+  async function send(navigating = false) {
     const person = people?.find(row => row.id === recipient);
-    if (!hasTarget || !person || saving.current || locked || (!material.trim() && !note.trim())) return;
+    if (!canSend || !person || saving.current) return false;
     saving.current = true; onPending(true); setError("");
     try {
       await api.command({ op: "request", caseId, stepKey, recipientId: person.id,
         ...(selectedDot ? { dotKey: selectedDot.key, expectedDot: { title: selectedDot.title, position: position + 1 } } : {}), note: note.trim() || material.trim(),
         ...(material.trim() ? {material: material.trim()} : {}), ...(sharedFileIds.length ? {sharedFileIds} : {}) });
       window.dispatchEvent(new Event(stageHelpChanged));
-      if (mounted.current) onSent(person.name + " 님에게 요청을 보냈습니다.");
-    } catch (e) { if (mounted.current) setError(describeError(e)); }
+      if (mounted.current) onSent(person.name + " 님에게 요청을 보냈습니다.", navigating);
+      return true;
+    } catch (e) { if (mounted.current) setError(describeError(e)); return false; }
     finally { saving.current = false; if (mounted.current) onPending(false); }
   }
   const signature = JSON.stringify([recipient, target, note, material, [...included].sort()]);
   const initialSignature = useRef(signature);
   useCalendarDrawerDraft({dirty: signature !== initialSignature.current, busy: saving.current, label: "자료·도움 요청 보내기",
-    canSave: !locked && hasTarget && !!people?.some(person => person.id === recipient) && !!(note.trim() || material.trim()), save: send});
+    canSave: canSend, save: () => send(true)});
   return <form className="workflow-help-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
     <fieldset disabled={locked}>
       <label>요청 대상<select required value={target} onChange={e => {
@@ -109,7 +115,7 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
         <p>수신자는 알림에서 이 요청을 열어 자료를 확인하고 파일과 답변을 제출할 수 있습니다.</p>
         {!hasTarget || !recipient ? <p>요청 대상과 받는 담당자를 선택하면 제공할 자료를 확인할 수 있습니다.</p>
           : snapshot === null ? <p>기존 자료를 선택하지 않았습니다.
-            {filesReady && <button type="button" onClick={() => setSnapshot(eligible())}>공유할 파일 조회</button>}</p>
+            {filesReady && <button type="button" onClick={() => setSnapshot(captureIds())}>공유할 파일 조회</button>}</p>
           : <>
             {access.checking && <p role="status">담당자의 자료 열람 범위를 확인하고 있습니다.</p>}
             {access.failed && <p role="alert">일부 자료의 공개 범위를 확인하지 못했습니다. <button type="button" onClick={access.retry}>다시 확인</button></p>}
@@ -119,15 +125,18 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
                   const checked = e.currentTarget.checked;
                   setIncluded(previous => checked ? [...previous, file.id] : previous.filter(id => id !== file.id));
                 }} />{file.name}
+                {target === "stage" && <small>{file.dotKey ? dots.find(dot => dot.key === file.dotKey)?.title || "점 업무" : "단계 공통"}</small>}
               </label>)}
               <small aria-live="polite">선택한 자료 {sharedFileIds.length}개</small>
-              {!!targetFiles?.length && <small>다른 원본을 제공하려면 자료함에서 이 직원에게 공개 범위를 지정하세요.</small>}
+              {!selectionReady && (access.checking || !filesReady ? <small role="status">선택한 원본의 공개 범위를 확인 중입니다.</small> :
+                <p role="alert">선택한 원본의 열람 범위가 바뀌었습니다. <button type="button" onClick={() => setIncluded(sharedFileIds)}>현재 허용된 원본으로 갱신</button></p>)}
+              {!!targetFiles.length && <small>다른 원본을 제공하려면 자료함에서 이 직원에게 공개 범위를 지정하세요.</small>}
             </fieldset>
           </>}
-        {targetFiles?.some(file => file.stageHelpShareable === false) && <p>점 협조 전용 자료는 해당 협조 요청에서만 공유할 수 있습니다.</p>}
+        {targetFiles.some(file => file.stageHelpShareable === false) && <p>점 협조 전용 자료는 해당 협조 요청에서만 공유할 수 있습니다.</p>}
       </section>
       {error && <p role="alert">{error}</p>}
-      <button type="submit" className="workflow-primary" disabled={!hasTarget || !recipient || (!note.trim() && !material.trim()) || !people?.length}>요청 보내기</button>
+      <button type="submit" className="workflow-primary" disabled={!canSend}>요청 보내기</button>
     </fieldset>
   </form>;
 }

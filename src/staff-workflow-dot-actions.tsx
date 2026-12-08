@@ -3,13 +3,14 @@ import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-butt
 import { WorkflowDotMove, type DotMoveControls } from "./staff-workflow-dot-move";
 import type { WorkflowStageSubtask } from "./staff-workflow-model";
 
-export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onToggleDone, onPlan, materialsId, moveControls }: {
+export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onToggleDone, onPlan, onHelp, materialsId, moveControls }: {
   dot: WorkflowStageSubtask;
   done: boolean;
   disabled: boolean;
   onEdit?: (dot: WorkflowStageSubtask) => void;
   onRemove?: (dot: WorkflowStageSubtask) => void;
   onPlan?: (dot: WorkflowStageSubtask) => void;
+  onHelp?: (dot: WorkflowStageSubtask) => void;
   materialsId?: string;
   onToggleDone?: (dot: WorkflowStageSubtask) => void;
   moveControls?: DotMoveControls;
@@ -21,7 +22,7 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
   const restoreCompletion = useRef(false);
   const [open, setOpen] = useState(false);
   const [choosingRevision, setChoosingRevision] = useState<number | null>(null);
-  const more = !!(onEdit || onRemove || moveControls || onPlan || materialsId);
+  const more = !!(onEdit || onRemove || moveControls || onPlan || onHelp || materialsId);
 
   function dismiss(restoreFocus: boolean) {
     menu.current?.hidePopover();
@@ -121,8 +122,10 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
             onClick={() => { dismiss(true); onEdit(dot); }}><WorkflowActionIcon icon="edit" />수정</button>}
           {moveControls && <button type="button" role="menuitem" tabIndex={-1} aria-label={"점 업무 이동 · " + dot.title}
             onClick={() => { dismiss(true); setChoosingRevision(moveControls.revision); }}><WorkflowActionIcon icon="move" />이동</button>}
-          {onPlan && <button type="button" role="menuitem" tabIndex={-1} aria-label={"점 업무 일정·협조 · " + dot.title}
-            onClick={() => { dismiss(true); onPlan(dot); }}><WorkflowActionIcon icon="calendar" />일정·협조</button>}
+          {onPlan && <button type="button" role="menuitem" tabIndex={-1} aria-label={"점 업무 일정·협조 배정 · " + dot.title}
+            onClick={() => { dismiss(true); onPlan(dot); }}><WorkflowActionIcon icon="calendar" />일정·협조 배정</button>}
+          {onHelp && <button type="button" role="menuitem" tabIndex={-1} aria-label={"자료·도움 요청 · " + dot.title}
+            onClick={() => { dismiss(true); onHelp(dot); }}><WorkflowActionIcon icon="help" />자료·도움 요청</button>}
           {materialsId && <button type="button" role="menuitem" tabIndex={-1} aria-controls={materialsId}
             aria-label={"점 업무 자료 열기 · " + dot.title} onClick={() => {
               dismiss(true);

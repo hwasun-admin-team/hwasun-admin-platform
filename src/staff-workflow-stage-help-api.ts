@@ -125,6 +125,7 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       return rows;
     },
     get,
+    isRequester: (request: StageHelpRequest) => request.senderId === scope.userId,
     isSupplier: (request: StageHelpRequest) => request.recipientId === scope.userId,
     async history(target: StageHelpRequest): Promise<StageHelpHistoryItem[]> {
       if (target.recipientId !== scope.userId) throw denied();

@@ -119,7 +119,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await expect(stage.getByRole("img", { name: "중요 점 업무" })).toBeVisible();
     const more = stage.getByRole("button",{name:"점 업무 더보기 · " + dotTitle});
     await more.click();
-    await sender.getByRole("menuitem",{name:"점 업무 일정·협조 · " + dotTitle}).click();
+    await sender.getByRole("menuitem",{name:"점 업무 일정·협조 배정 · " + dotTitle}).click();
     const editor = sender.getByRole("dialog",{name:"점 업무 일정·협조",exact:true});
     await editor.getByLabel("일정 구분").selectOption("period");
     await editor.getByLabel("시작일").fill(day);
@@ -236,7 +236,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await openCalendarRecord(sender, workTitle);
     stage = await expandCalendarStage(parent, firstStep.key);
     await stage.getByRole("button",{name:"점 업무 더보기 · " + dotTitle}).click();
-    await sender.getByRole("menuitem",{name:"점 업무 일정·협조 · " + dotTitle}).click();
+    await sender.getByRole("menuitem",{name:"점 업무 일정·협조 배정 · " + dotTitle}).click();
     await editor.getByText("기본 계획 · 반복 회차 선택",{exact:true}).click();
     const nextWeek = dutyDateAdd(day,7);
     await editor.getByLabel("반복 회차 날짜").fill(nextWeek);
