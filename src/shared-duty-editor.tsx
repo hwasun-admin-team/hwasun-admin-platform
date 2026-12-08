@@ -65,7 +65,19 @@ export function SharedDutyEditor(props: Props) {
   }
   const contents = <form ref={form} id={id} className="shared-duty-form duty-editor-form"
     onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
-    onKeyDown={e => { if (e.key === "Enter" && (e.nativeEvent.isComposing || composing.current)) e.stopPropagation(); }}
+    onKeyDown={event => {
+      // Date pickers inside the form use a separate native dialog through a React portal.
+      if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+      if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) {
+        if (event.key === "Enter") event.stopPropagation();
+        return;
+      }
+      if (event.key === "Escape" && row && !props.busy && !props.confirmation) {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(false);
+      }
+    }}
     onSubmit={e => { e.preventDefault(); if (!composing.current && !props.busy && !props.confirmation) {
       if (row) finish(true); else saveDraft();
     } }}>

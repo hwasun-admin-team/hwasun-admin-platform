@@ -69,6 +69,33 @@ test("a blocked popup uses the normal new-tab link and retains the authorized te
   await expect(page.getByRole("link",{name:"캘린더 새 창"})).toBeVisible();
 });
 
+test("a calendar window keeps team, cooperation and deadline filters without a category or assignee", async ({page,context}) => {
+  await scenario(page, "staff", [], { browserContext:context });
+  const mainFilters = page.locator(".shared-calendar-signal-filters");
+  await mainFilters.locator("summary").click();
+  await mainFilters.getByLabel("주관 팀").selectOption("교육팀");
+  await mainFilters.getByLabel("협조 요청").selectOption("received");
+  await mainFilters.getByLabel("마감 상태").selectOption("soon");
+  const popup = context.waitForEvent("page");
+  await page.getByRole("link", {name:"캘린더 새 창"}).click();
+  const widget = await popup;
+  const widgetFilters = widget.locator(".shared-calendar-signal-filters");
+  const filters = widgetFilters.getByText("팀·협조·마감 필터 · 3개 적용", {exact:true});
+  await expect(filters).toBeVisible();
+  await widget.reload();
+  await filters.click();
+  await expect(widgetFilters.getByLabel("주관 팀")).toHaveValue("교육팀");
+  await expect(widgetFilters.getByLabel("협조 요청")).toHaveValue("received");
+  await expect(widgetFilters.getByLabel("마감 상태")).toHaveValue("soon");
+  expect(decodeURIComponent(widget.url())).not.toContain("교육팀");
+  await widget.getByRole("link", {name:"일반 화면으로 돌아가기"}).click();
+  await expect(filters).toBeVisible();
+  const tabOpened = context.waitForEvent("page");
+  await page.getByRole("link", {name:"캘린더 새 창"}).click({button:"middle"});
+  const tab = await tabOpened;
+  await expect(tab.locator(".shared-calendar-signal-filters > summary")).toHaveText("팀·협조·마감 필터 · 3개 적용");
+});
+
 test("category and assignee filters survive a separate window without revealing them in its URL", async ({page,context}) => {
   await scenario(page, "operator", [seedCase(false)], { browserContext:context });
   await page.getByRole("button",{name:"전체 업무",exact:true}).click();

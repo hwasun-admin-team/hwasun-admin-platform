@@ -1,0 +1,44 @@
+import { expect, test } from "@playwright/test";
+import { activeId, scenario } from "./staff-workflow-fixture";
+
+test("Escape cancels only the open setting and restores the row, scroll, and earlier applied edits", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 510 });
+  await scenario(page, "staff", []);
+  const writes: string[] = [];
+  await page.route("**/rest/v1/rpc/portal_staff_duty_command_v1", async route => {
+    writes.push(route.request().postDataJSON().p_command.title);
+    await route.fulfill({ json: { id: activeId, revision: 1 } });
+  });
+  await page.getByRole("button", { name: "이 날짜에 업무 등록", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "새 업무", exact: true });
+  const name = editor.getByRole("textbox", { name: "업무 명" });
+  await name.fill("합성 업무명");
+  const notes = editor.getByRole("button", { name: "메모·첨부", exact: true });
+  await notes.scrollIntoViewIfNeeded();
+  const previousScroll = await editor.evaluate(el => el.scrollTop);
+  expect(previousScroll).toBeGreaterThan(0);
+  await notes.click();
+  const memo = editor.getByRole("textbox", { name: "업무 메모" });
+  await memo.fill("적용한 합성 메모");
+  await editor.getByRole("button", { name: "적용", exact: true }).click();
+  await expect(notes).toBeFocused();
+  await expect.poll(() => editor.evaluate(el => el.scrollTop)).toBe(previousScroll);
+  await notes.press("Enter");
+  await expect(editor.getByRole("heading", { name: "메모·첨부" })).toBeFocused();
+  await memo.fill("취소할 임시 메모");
+  await editor.getByRole("button", {name: "닫기", exact: true}).click();
+  const closePrompt = editor.getByRole("alertdialog", {name: "작성 중인 변경"});
+  await closePrompt.getByRole("button", {name: "계속 작성"}).click();
+  await expect(memo).toHaveValue("취소할 임시 메모");
+  await memo.press("Escape");
+  await expect(editor.getByRole("alertdialog")).toHaveCount(0);
+  await expect(notes).toBeFocused();
+  await expect(name).toHaveValue("합성 업무명");
+  await notes.press("Enter");
+  await expect(memo).toHaveValue("적용한 합성 메모");
+  await editor.getByRole("button", { name: "취소", exact: true }).click();
+  expect(writes).toEqual([]);
+  await editor.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toEqual(["합성 업무명"]);
+});

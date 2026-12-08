@@ -119,6 +119,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
   const dot = intent.kind === "addDot" || intent.kind === "editDot" || intent.kind === "removeDot";
   const removing = intent.kind === "removeStep" || intent.kind === "removeDot";
   const creating = intent.kind === "addStep" || intent.kind === "addDot";
+  const editHeading = intent.kind === "editStep";
   const currentTitle = subtask?.title ?? step?.title ?? "";
   const [title, setTitle] = useState(creating ? "" : currentTitle);
   const [minutes, setMinutes] = useState(step?.estimatedMinutes?.toString() ?? "");
@@ -153,7 +154,8 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
   useCalendarDrawerDraft({ dirty, busy: locked, canSave: !invalid, label: subject + " 저장", save });
   function closeOnEscape(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-    if (dirty && form.current?.closest("dialog.shared-duty-calendar-drawer")) return;
+    // Escape in the inline stage editor returns to its heading. Closing the drawer still checks the draft.
+    if (!editHeading && dirty && form.current?.closest("dialog.shared-duty-calendar-drawer")) return;
     event.preventDefault();
     event.stopPropagation();
     if (!locked) onCancel();
@@ -203,7 +205,6 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
     setApplied(true);
   }
 
-  const editHeading = intent.kind === "editStep";
   return <form ref={form} className="workflow-timeline-editor" data-edit-heading={editHeading || undefined} onSubmit={event => { event.preventDefault(); void save(); }} onKeyDown={closeOnEscape}>
     <fieldset disabled={locked || stale}>
       <legend>{subject}{removing ? " 삭제 확인" : creating ? " 추가" : " 수정"}</legend>

@@ -46,7 +46,7 @@ export function calendarWindowUrl(href: string, view: CalendarViewState, detache
   return url;
 }
 
-function showCalendarWindow(href: string, ticket: string, filters: CalendarWindowFilters) {
+function showCalendarWindow(destination: URL, filters: CalendarWindowFilters) {
   try {
     const child = openedCalendar?.window;
     if (child && !child.closed && openedCalendar?.projectId === filters.scope.projectId && openedCalendar.userId === filters.scope.userId &&
@@ -63,8 +63,9 @@ function showCalendarWindow(href: string, ticket: string, filters: CalendarWindo
   if (!child) return false;
   try {
     child.opener = null;
-    if (filters.section || filters.assignee) storeWindowFilters(child, ticket, filters);
-    child.location.replace(href);
+    const ticket = destination.searchParams.get("calendarPrefs");
+    if (ticket) storeWindowFilters(child, ticket, filters);
+    child.location.replace(destination.href);
     openedCalendar = { window: child, projectId: filters.scope.projectId, userId: filters.scope.userId };
     child.focus();
     return true;
@@ -96,19 +97,25 @@ export function CalendarWindowLink({ date, mode, range, personal, filters }: Cal
     if (current.href !== location.href) history.replaceState(history.state, "", current);
   }, [date, mode, range, personal, detached, section, assignee, scope.projectId, scope.userId, hasFilters, ticket, signals]);
 
+  function prepareNewTab() {
+    if (hasFilters) storeWindowFilters(window, ticket, filters, true);
+  }
   const label = detached ? "일반 화면으로 돌아가기" : "캘린더 새 창";
   return <a className="workflow-action-icon shared-calendar-window-link" aria-label={label} title={label}
     href={href} target={detached ? undefined : "_blank"} rel={detached ? undefined : "noopener noreferrer"}
+    onAuxClick={event => { if (event.button === 1) prepareNewTab(); }}
+    onContextMenu={prepareNewTab}
     onClick={event => {
       if (event.defaultPrevented || event.button !== 0) return;
       const modified = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey;
-      if (detached || modified) {
-        if (hasFilters) storeWindowFilters(window, ticket, filters, modified);
+      if (modified) { prepareNewTab(); return; }
+      if (detached) {
+        if (hasFilters) storeWindowFilters(window, ticket, filters);
         return;
       }
       // Keep the ordinary link as the browser-tab fallback if the popup is blocked.
-      if (showCalendarWindow(href, ticket, filters)) event.preventDefault();
-      else if (hasFilters) storeWindowFilters(window, ticket, filters, true);
+      if (showCalendarWindow(destination, filters)) event.preventDefault();
+      else prepareNewTab();
     }}>
     <WorkflowActionIcon icon={detached ? "returnWindow" : "newWindow"} /><span>{detached ? "일반 화면" : "새 창"}</span>
   </a>;

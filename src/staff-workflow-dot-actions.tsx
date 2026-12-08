@@ -131,7 +131,7 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
                 materials.open = true;
                 materials.querySelector("summary")?.focus();
               }
-            }}><WorkflowActionIcon icon="attach" />제출 자료</button>}
+            }}><WorkflowActionIcon icon="archive" />제출 자료</button>}
           {onRemove && <button type="button" role="menuitem" tabIndex={-1} data-destructive aria-label={"점 업무 삭제 · " + dot.title}
             onClick={() => { dismiss(true); onRemove(dot); }}><WorkflowActionIcon icon="remove" />삭제</button>}
         </div>
