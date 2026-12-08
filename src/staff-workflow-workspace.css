@@ -384,7 +384,7 @@ button.workflow-stage-marker:not(:disabled):active { cursor: grabbing; }
 .workflow-upload-picker button { flex: none; }
 .workflow-upload-picker span { color: #486357; font-size: .85rem; overflow-wrap: anywhere; }
 
-.workflow-files { display: grid; gap: 5px; }
+.workflow-files { display: grid; gap: 5px; container: workflow-files / inline-size; }
 .workflow-files li {
   min-width: 0;
   display: grid;
@@ -397,7 +397,11 @@ button.workflow-stage-marker:not(:disabled):active { cursor: grabbing; }
   background: #f7faf7;
 }
 
+@container workflow-files (max-width: 24rem) {
+  .workflow-files > li { grid-template-columns: minmax(0, 1fr); }
+}
 .workflow-files li > div { min-width: 0; }
+.workflow-files li > div > small { display: block; }
 .workflow-files strong {
   display: block;
   overflow-wrap: anywhere;

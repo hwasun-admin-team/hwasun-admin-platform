@@ -13,6 +13,7 @@ export type CalendarInterval = {
   shape: "bar" | "dot";
   shared?: boolean;
   dotPriority?: number;
+  overdue?: boolean;
   occurrenceOn?: string;
 };
 type Item<T> = { entry: T; interval: CalendarInterval; done: boolean };
@@ -42,6 +43,16 @@ export function dutyDatePlan(task: CalendarTask, childIndex?: number): SharedDut
     recurring: task.calendar?.recurring ?? false,
     ...(task.calendar?.repeat ? { repeat: task.calendar.repeat } : {}),
   };
+}
+
+export function calendarOccurrenceDates(plan: SharedDutyDatePlan, occurrence?: Pick<CalendarInterval, "occurrenceOn" | "dueOn">): SharedDutyDatePlan {
+  if (!occurrence?.occurrenceOn) return plan;
+  // A manually placed date has no deadline. A scheduled repeat carries its own deadline.
+  return { ...plan, startOn: occurrence.dueOn ? null : occurrence.occurrenceOn, dueOn: occurrence.dueOn };
+}
+
+export function compareDotPriority(left: CalendarInterval, right: CalendarInterval) {
+  return (left.dotPriority ?? 3) - (right.dotPriority ?? 3) || Number(!!right.overdue) - Number(!!left.overdue);
 }
 
 export function dutyChecklistShape(task: CalendarTask, index: number | undefined): CalendarInterval["shape"] | undefined {
@@ -189,7 +200,7 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
     }
   }
   segments.sort((left, right) => left.lane - right.lane || left.firstColumn - right.firstColumn);
-  for (const dots of dotsByColumn) dots.sort((a, b) => (a.interval.dotPriority ?? 3) - (b.interval.dotPriority ?? 3));
+  for (const dots of dotsByColumn) dots.sort((a, b) => compareDotPriority(a.interval, b.interval));
   const dotRowsByColumn = dotsByColumn.map((dots, column) => {
     if (!dots.length || hiddenByColumn[column] > 0) return null;
     const dayMask = 1 << column;

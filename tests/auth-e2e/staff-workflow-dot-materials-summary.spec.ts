@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
@@ -63,4 +64,108 @@ test("a teammate can open an authorized original directly while an empty DOT has
   await saved.locator(".workflow-dot-materials > summary").press("Enter");
   await expect(saved.getByRole("button",{name:"증빙.txt 다운로드",exact:true})).toBeVisible();
   await expect(saved.locator('input[type="file"]')).toHaveCount(0);
+});
+
+
+test("opening a DOT rechecks revoked files and downloading rechecks its exact position", async ({page}) => {
+  const bytes = Buffer.from("123");
+  const moved = { ...source, sha256: createHash("sha256").update(bytes).digest("hex") };
+  const revoked = { ...moved, id: "98000000-0000-4000-8000-000000000042", name: "철회된 증빙.txt" };
+  const files = [moved, revoked];
+  await scenario(page, "applicant", [workWithDots()], {files});
+  await page.goto("/?view=common-staff-duties&dutyCase=" + activeId);
+  const dot = page.locator('[data-workflow-subtask="file"]');
+  const summary = dot.locator(".workflow-dot-materials > summary");
+  await expect(summary).toContainText("첨부파일 2개");
+  await expect(dot.getByText(revoked.name, {exact:true})).toHaveCount(0);
+  files.pop(); // The owner withdraws this reader's access before expansion.
+  await summary.press("Enter");
+  await expect(summary).toContainText("첨부파일 1개");
+  await expect(dot.getByText(revoked.name, {exact:true})).toHaveCount(0);
+  let transfers = 0, downloads = 0;
+  page.on("download", () => downloads++);
+  await page.route("**/storage/v1/object/**", async route => {
+    transfers++;
+    moved.dotKey = "repeat"; // Still readable, but now associated with a different DOT in the same stage.
+    await route.fulfill({body:bytes, contentType:"text/plain"});
+  });
+  await dot.getByRole("button", {name:moved.name + " 다운로드"}).click();
+  const newLocation = page.locator('[data-workflow-subtask="repeat"] .workflow-dot-materials > summary');
+  await expect(newLocation).toContainText("첨부파일 1개");
+  await expect(dot.getByRole("button", {name:moved.name + " 다운로드"})).toHaveCount(0);
+  expect(transfers).toBe(1);
+  expect(downloads).toBe(0);
+  await newLocation.press("Enter");
+  const newDot = page.locator('[data-workflow-subtask="repeat"]');
+  await Promise.all([page.waitForEvent("download"), newDot.getByRole("button", {name:moved.name + " 다운로드"}).click()]);
+  expect(transfers).toBe(2);
+});
+
+test("a later DOT expansion uses a fresh list even when an earlier permission check is pending", async ({page}) => {
+  const prior = { ...source, id:"98000000-0000-4000-8000-000000000043", dotKey:"repeat" };
+  const files = [prior, source];
+  await scenario(page, "applicant", [workWithDots()], {files});
+  await page.goto("/?view=common-staff-duties&dutyCase=" + activeId);
+  const first = page.locator('[data-workflow-subtask="repeat"] .workflow-dot-materials');
+  const second = page.locator('[data-workflow-subtask="file"] .workflow-dot-materials');
+  await expect(second.locator("summary")).toContainText("첨부파일 1개");
+  let calls = 0, releaseOld!: () => void, releaseNew!: () => void;
+  const oldResponse = new Promise<void>(resolve => { releaseOld = resolve; });
+  const newResponse = new Promise<void>(resolve => { releaseNew = resolve; });
+  await page.route("**/rpc/portal_staff_workflow_file_list_v1", async route => {
+    const snapshot = [...files];
+    await (++calls === 1 ? oldResponse : newResponse);
+    await route.fulfill({json:snapshot});
+  });
+  await first.locator("summary").press("Enter");
+  await expect.poll(() => calls).toBe(1);
+  files.pop();
+  await second.locator("summary").press("Enter");
+  await expect.poll(() => calls).toBe(2);
+  releaseOld();
+  await expect(second.locator("summary")).toContainText("자료 확인 중");
+  await expect(second.getByText(source.name, {exact:true})).toHaveCount(0);
+  releaseNew();
+  await expect(second.locator("summary")).toContainText("자료 없음");
+  await expect(first.locator("summary")).toContainText("첨부파일 1개");
+  await expect(second.getByText(source.name, {exact:true})).toHaveCount(0);
+});
+
+test("a DOT preserves pending uploads and original visibility edits when its summary is pressed", async ({page}) => {
+  const upload = { name:"검토 자료.txt", mimeType:"text/plain", buffer:Buffer.from("test") };
+  const file = { ...source, canManageAccess:true, visibilityMode:"private" as const };
+  const files: StaffWorkflowFile[] = [file];
+  await scenario(page, "staff", [workWithDots()], {files, uploadFiles:[upload]});
+  const policy = {visibility:"private", canManage:true, revision:0, recipientIds:[]};
+  await page.route("**/rpc/portal_staff_evidence_access_v1", async route => {
+    const request = route.request().postDataJSON();
+    if (request.p_action === "set") { policy.visibility = request.p_visibility; policy.revision++; }
+    await route.fulfill({json:policy});
+  });
+  const drawer = await openCalendarRecord(page, activeTitle);
+  const stage = await expandCalendarStage(drawer,seedStep.key);
+  const dot = stage.locator('[data-workflow-subtask="file"] .workflow-dot-materials');
+  const summary = dot.locator(":scope > summary");
+  await summary.press("Enter");
+  const change = dot.getByRole("button", {name:source.name + " 공개 범위 변경 · 비공개"});
+  await change.click();
+  await dot.getByRole("radio", {name:"기관 전체 공개"}).check();
+  await summary.press("Space");
+  await expect(dot).toHaveJSProperty("open",true);
+  await expect(dot.getByRole("radio", {name:"기관 전체 공개"})).toBeChecked();
+  await drawer.getByRole("button", {name:"닫기",exact:true}).click();
+  const leave = drawer.getByRole("alertdialog", {name:"작성 중인 변경"});
+  await expect(leave.getByRole("button", {name:source.name + " 공개 범위 저장"})).toBeEnabled();
+  await leave.getByRole("button", {name:"계속 작성"}).click();
+  await dot.getByRole("button", {name:"변경 취소"}).click();
+  expect(policy.revision).toBe(0);
+  await dot.getByLabel("구입 증빙 제출 자료 파일", {exact:true}).setInputFiles(upload);
+  await summary.press("Enter");
+  await expect(dot).toHaveJSProperty("open",true);
+  await expect(dot.getByText(upload.name, {exact:true})).toBeVisible();
+  await drawer.getByRole("button", {name:"닫기",exact:true}).click();
+  await leave.getByRole("button", {name:"점 업무 자료 저장"}).click();
+  await expect(drawer).toHaveCount(0);
+  expect(policy.revision).toBe(0);
+  expect(files.filter(entry => entry.name === upload.name)).toMatchObject([{stepKey:seedStep.key, dotKey:"file"}]);
 });
