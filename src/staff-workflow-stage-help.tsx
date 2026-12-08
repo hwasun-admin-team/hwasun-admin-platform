@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { helpPopupPreferenceLabel, helpPopupsMuted, setHelpPopupsMuted, watchHelpPopupPreference, type HelpPopupScope } from "./staff-help-popup-preference";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StageHelpAttachments, StageHelpConversation } from "./staff-workflow-help-conversation";
 import { StageHelpReply, useStageHelpReply } from "./staff-workflow-help-reply";
 import { opsUUID } from "./operations-model";
@@ -187,7 +188,15 @@ function RequestDetail({ id, api, workflow, locked, setBusy, changed }: { id: st
   </section>;
 }
 
-export function StageHelpMailbox({ api, actorId }: { api: StaffStageHelpApi; actorId: string }) {
+function StageHelpPopupPreference({ projectId, userId }: HelpPopupScope) {
+  const scope = { projectId, userId };
+  const muted = useSyncExternalStore(changed => watchHelpPopupPreference(scope, changed), () => helpPopupsMuted(scope));
+  return <button type="button" className="stage-help-popup-settings" onClick={() => setHelpPopupsMuted(scope, !muted)}>
+    {helpPopupPreferenceLabel(muted)}
+  </button>;
+}
+
+export function StageHelpMailbox({ api, actorId, projectId }: { api: StaffStageHelpApi; actorId: string; projectId: string }) {
   const entry = useRef(new URLSearchParams(window.location.search).get("stageInbox") === "1");
   const summary = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(entry.current), [rows, setRows] = useState<StageHelpRequest[]>(), [error, setError] = useState("");
@@ -215,6 +224,7 @@ export function StageHelpMailbox({ api, actorId }: { api: StaffStageHelpApi; act
     }
   }}>
     <summary ref={summary}>단계 자료 요청함 <span data-stage-help-count-label /></summary>
+    {open && <StageHelpPopupPreference userId={actorId} projectId={projectId} />}
     {open && (error ? <p role="alert">{error} <button type="button" onClick={() => setVersion(n => n + 1)}>다시 조회</button></p>
       : rows?.length ? <ul className="workflow-help-items">{rows.map(row => <li key={row.id}><button type="button"
         data-received-request={row.recipientId === actorId && row.state === "requested" || undefined}

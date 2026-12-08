@@ -1,5 +1,5 @@
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
-import { replyRolePageRead, stageHelpCountPath, replyEmptyStageHelpCount } from "../role-page-fixture";
+import { replyRolePageRead, isStageHelpSummaryPath, replyEmptyStageHelpSummary } from "../role-page-fixture";
 import { test, expect, type Page } from "@playwright/test";
 import { accessCategories, type AccessAdmin, type AccessEntry, type AccessPermissions } from "../../src/account-access-types";
 const origin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
@@ -80,12 +80,12 @@ async function mock(
       return ok(session(active));
     }
     if (path === "/auth/v1/user") return ok(user(active));
-    if (path === "/rest/v1/rpc/portal_role_page_read_v5" || path === stageHelpCountPath) {
+    if (path === "/rest/v1/rpc/portal_role_page_read_v5" || isStageHelpSummaryPath(path)) {
       const projectId = route.request().postDataJSON().p_project_id;
       if (active === "n" || !Object.values(projects[active]).includes(projectId)) {
         return ok({ code: "42501", message: "Project membership required" }, 403);
       }
-      if (path === stageHelpCountPath) return replyEmptyStageHelpCount(route, ids[active], projectId);
+      if (isStageHelpSummaryPath(path)) return replyEmptyStageHelpSummary(route, ids[active], projectId);
       return replyRolePageRead(route, { actorId: ids[active], projectId, allowedPages: ["tasks", "roadmap", "feedback", "handoff", "dashboard-staff", "dashboard-director", "dashboard-instructor"], legacyWorkspace: true });
     }
     if (path === "/rest/v1/rpc/portal_account_entry") {

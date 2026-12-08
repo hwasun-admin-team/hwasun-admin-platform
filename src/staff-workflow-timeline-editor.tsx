@@ -1,3 +1,4 @@
+import { dutyTrashRetention } from "./shared-duty-trash-api";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import type { WorkflowFileReference } from "./staff-workflow-map-files";
 import { WorkflowDotActions } from "./staff-workflow-dot-actions";
@@ -28,6 +29,7 @@ type EditorProps = {
   headingBadges?: ReactNode;
   locked?: boolean;
   stale?: boolean;
+  trashAvailable?: boolean;
   onCancel: () => void;
   onSave: (change: TimelineEditChange) => boolean | void | Promise<boolean | void>;
   history?: WorkflowHistorySources;
@@ -119,7 +121,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   </section>;
 }
 
-export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = false, stale = false, onCancel, onSave, history, onLinkCalendarDot }: EditorProps) {
+export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = false, stale = false, trashAvailable, onCancel, onSave, history, onLinkCalendarDot }: EditorProps) {
   const step = "step" in intent ? intent.step : undefined;
   const subtask = "subtask" in intent ? intent.subtask : undefined;
   const dot = intent.kind === "addDot" || intent.kind === "editDot" || intent.kind === "removeDot";
@@ -224,6 +226,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
       <legend>{subject}{removing ? " 삭제 확인" : creating ? " 추가" : " 수정"}</legend>
       {removing ? <p className="workflow-timeline-editor-wide">
         ‘{currentTitle}’ {dot ? "점 업무를" : "단계를"} 삭제하시겠습니까?
+        {trashAvailable && <><br />{dutyTrashRetention}</>}
       </p> : <>
         {history && intent.kind === "addDot" && <WorkflowHistoryPicker {...history} kind="addDot" onApply={usePrior} onLinkCalendarDot={dirty ? undefined : onLinkCalendarDot} />}
         {editHeading ? <div className="workflow-step-heading workflow-timeline-editor-wide">
@@ -278,7 +281,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
     <div className="workflow-controls">
       <button type="button" disabled={locked} onClick={onCancel}>취소</button>
       <button type="submit" disabled={invalid} className={removing ? "workflow-timeline-remove" : "workflow-primary"}>
-        {removing ? "삭제 확인" : subject + " 저장"}
+        {removing ? (trashAvailable ? "휴지통으로 이동" : "삭제 확인") : subject + " 저장"}
       </button>
     </div>
   </form>;

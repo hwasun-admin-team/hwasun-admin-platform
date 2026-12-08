@@ -1,0 +1,124 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { asActor, colleague, db, manager, owner, project } from "./staff-workflow-db-fixture";
+import { createDotCase, setupDotPlanDatabase } from "./staff-workflow-dot-plans-db.fixture";
+
+type Trash = { id: string; kind: string; title: string; deletedAt: string; expiresAt: string };
+
+beforeAll(async () => {
+  await setupDotPlanDatabase();
+  for (const migration of [
+    "20261207092000_staff_duty_relation_history",
+    "20261207111900_staff_duty_original_attachments", "20261207112100_staff_workflow_dot_plan_files",
+    "20261207130000_staff_stage_help_targets", "20261207130001_staff_stage_help_original_scope",
+    "20261208012029_staff_evidence_access", "20261208012104_staff_submission_recall",
+    "20261208040000_staff_workflow_reuse_dot", "20261208050000_staff_stage_help_messages",
+    "20261208060000_staff_stage_help_alerts", "20261208061000_staff_duty_trash",
+  ]) await db.exec(readFileSync("supabase/migrations/" + migration + ".sql", "utf8"));
+}, 45_000);
+afterAll(async () => { await db?.close(); });
+
+const rows = async (actor = owner) => (await asActor<{items:Trash[]}>(actor, "select public.portal_staff_duty_trash_v1($1,$2) result", [project,actor])).items;
+const restore = (actor: string, id: string) => asActor<{id:string}>(actor,
+  "select public.portal_staff_duty_restore_v1($1,$2,$3) result", [project,actor,id]);
+const duty = (input: Record<string,unknown>, actor=owner, request=randomUUID()) => asActor<{id:string; revision:number}>(actor,
+  "select public.portal_staff_duty_command_v1($1,$2,$3,$4) result", [project,actor,request,input]);
+const edit = (id: string, input: Record<string,unknown>) => asActor<{id:string; revision:number}>(owner,
+  "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result", [project,owner,randomUUID(),{op:"editTimeline",id,...input}]);
+
+it("uses the same restore receipt for retries and enforces ownership and the 72-hour deadline", async () => {
+  const title = "합성 독립 점 업무";
+  const task = await duty({op:"create",title,assigneeId:owner,dueOn:"2026-12-10",visibility:"private",
+    calendar:{startOn:"2026-12-10",color:null,importance:"low",recurring:false}});
+  const remove = {op:"delete",id:task.id,expectedRevision:1,childIndex:null};
+  const attempt = randomUUID();
+  await duty(remove,owner,attempt);
+  await duty(remove,owner,attempt);
+  const mine = (await rows()).filter(item => item.title===title);
+  expect(mine).toHaveLength(1);
+  expect(mine[0].kind).toBe("dot");
+  const bin = mine[0];
+  expect(new Date(bin.expiresAt).getTime()-new Date(bin.deletedAt).getTime()).toBe(72*60*60*1000);
+  expect(await rows(colleague)).not.toContainEqual(bin);
+  await expect(restore(colleague,bin.id)).rejects.toMatchObject({code:"42501"});
+  expect((await rows(manager)).some(item => item.id===bin.id)).toBe(true);
+  await expect(restore(owner,bin.id)).resolves.toEqual({id:bin.id});
+  await expect(restore(owner,bin.id)).resolves.toEqual({id:bin.id});
+  expect((await rows()).some(item => item.id===bin.id)).toBe(false);
+  const revision = (await db.query<{revision:number}>("select revision from portal_private.staff_duty_tasks where id=$1",[task.id])).rows[0].revision;
+  expect(revision).toBe(3);
+  await duty({...remove,expectedRevision:revision});
+  const second = (await rows()).find(item => item.title===title)!;
+  await db.query(`with original as (
+      update portal_private.staff_duty_trash set deleted_at=statement_timestamp()-interval '72 hours'
+        where id=$1 returning deleted_at
+    ) update portal_private.staff_duty_tasks set deleted_at=(select deleted_at from original) where id=$2`, [second.id,task.id]);
+  expect((await rows()).some(item => item.id===second.id)).toBe(false);
+  await expect(restore(owner,second.id)).rejects.toMatchObject({code:"42501"});
+  await db.exec("select portal_private.staff_duty_trash_purge()");
+  expect((await db.query("select id from portal_private.staff_duty_trash where id=$1",[second.id])).rows).toEqual([]);
+  expect((await db.query<{ deleted_at: Date | null }>("select deleted_at from portal_private.staff_duty_tasks where id=$1",[task.id])).rows[0].deleted_at).toBeTruthy();
+});
+
+it("restores the original stage key and position among still-present stages", async () => {
+  const id=await createDotCase();
+  await edit(id,{expectedRevision:1,action:"add",stepKey:"temporary-stage",title:"합성 임시 단계",estimatedMinutes:null,subtasks:[]});
+  await edit(id,{expectedRevision:2,action:"move",stepKey:"temporary-stage",position:2});
+  const expected=(await db.query("select step_key,position from portal_private.staff_workflow_steps where case_id=$1 order by position",[id])).rows;
+  await edit(id,{expectedRevision:3,action:"remove",stepKey:"temporary-stage"});
+  const bin=(await rows()).find(item => item.title==="합성 임시 단계")!;
+  expect(bin.kind).toBe("stage");
+  await restore(owner,bin.id);
+  expect((await db.query("select step_key,position from portal_private.staff_workflow_steps where case_id=$1 order by position",[id])).rows).toEqual(expected);
+});
+
+it("keeps the child in the trash when the position-indexed checklist changed after deletion", async () => {
+  const task = await duty({op:"create",title:"합성 하위 업무 부모",assigneeId:owner,dueOn:null,visibility:"private",
+    structure:{section:"일상",workType:null,checklist:[{title:"첫 번째",workType:null},{title:"두 번째",workType:null}]}});
+  await duty({op:"delete",id:task.id,expectedRevision:1,childIndex:0});
+  const bin=(await rows()).find(item => item.title==="첫 번째")!;
+  await duty({op:"renameSubtask",id:task.id,expectedRevision:2,childIndex:0,title:"바뀐 두 번째"});
+  await expect(restore(owner,bin.id)).rejects.toMatchObject({code:"40001",message:"staff_trash_conflict"});
+  expect((await rows()).some(item => item.id===bin.id)).toBe(true);
+  expect((await db.query("select structure->'checklist'->0->>'title' as title from portal_private.staff_duty_tasks where id=$1",[task.id])).rows)
+    .toEqual([{title:"바뀐 두 번째"}]);
+});
+
+it("restores a child at the same index without moving a sibling's saved completion or dates", async () => {
+  const title = "합성 일상 점 업무";
+  const task = await duty({op:"create",title:"합성 하위 날짜 기준",assigneeId:owner,dueOn:"2026-12-17",visibility:"private",
+    structure:{section:"일상",workType:null,checklist:[{title,workType:null},{title:"완료할 다음 점",workType:null}]}});
+  await duty({op:"setDatePresence",id:task.id,expectedRevision:1,childIndex:0,date:"2026-12-15",visible:true});
+  await duty({op:"setDatePresence",id:task.id,expectedRevision:2,childIndex:1,date:"2026-12-16",visible:true});
+  await duty({op:"completeSubtask",id:task.id,expectedRevision:3,childIndex:1});
+  await duty({op:"delete",id:task.id,expectedRevision:4,childIndex:0});
+  const bin=(await rows()).find(item=>item.title===title)!;
+  await restore(owner,bin.id);
+  const row=(await db.query<{structure:{checklist:{title:string}[]}; date_presence:unknown[]; completed_subtasks:unknown[]; completed_at:null}>(
+    "select structure,date_presence,completed_subtasks,completed_at from portal_private.staff_duty_tasks where id=$1",[task.id])).rows[0];
+  expect(row.structure.checklist.map(item=>item.title)).toEqual([title,"완료할 다음 점"]);
+  expect(row.date_presence).toEqual(expect.arrayContaining([
+    {childIndex:0,date:"2026-12-15",visible:true},{childIndex:1,date:"2026-12-16",visible:true},
+  ]));
+  expect(row.completed_subtasks).toMatchObject([{index:1}]);
+  expect(row.completed_at).toBeNull();
+});
+
+it("keeps a DOT available while its deleted stage waits to be restored", async () => {
+  const id=await createDotCase();
+  const stepKey="joint-temporary-stage", title="합성 두 건 휴지통 점";
+  await edit(id,{expectedRevision:1,action:"add",stepKey,title:"합성 두 건 휴지통 단계",estimatedMinutes:null,
+    subtasks:[{key:"child-dot",title,important:false,done:false}]});
+  await edit(id,{expectedRevision:2,action:"update",stepKey,title:"합성 두 건 휴지통 단계",estimatedMinutes:null,subtasks:[]});
+  await edit(id,{expectedRevision:3,action:"remove",stepKey});
+  const both=await rows();
+  const binDot=both.find(item=>item.title===title)!;
+  const binStep=both.find(item=>item.title==="합성 두 건 휴지통 단계")!;
+  await expect(restore(owner,binDot.id)).rejects.toMatchObject({code:"40001",message:"staff_duty_trash_parent_missing"});
+  expect((await rows()).some(item=>item.id===binDot.id)).toBe(true);
+  await restore(owner,binStep.id);
+  await restore(owner,binDot.id);
+  expect((await db.query("select timeline->'subtasks'->0->>'key' as key from portal_private.staff_workflow_steps where case_id=$1 and step_key=$2",
+    [id,stepKey])).rows).toEqual([{key:"child-dot"}]);
+});

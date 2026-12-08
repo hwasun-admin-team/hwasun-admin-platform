@@ -145,12 +145,14 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     const calendarDot = worker.locator('[data-calendar-dot-row="' + day + '"] .shared-duty-calendar-dot-item')
       .filter({ hasText: dotTitle });
     await expect(calendarDot.locator(".shared-calendar-dot-bulb").first()).toBeVisible();
-    await expect(calendarDot.locator('[data-deadline-state="soon"]').first()).toBeVisible();
-    await expect(agenda).toContainText("마감 D-2");
+    await expect(calendarDot.locator("[data-deadline-state]")).toHaveCount(0);
+    await expect(agenda).toContainText("협조 마감");
+    await expect(agenda).not.toContainText("마감 D-2");
     await agenda.getByRole("button",{name:"업무 상세 보기 · " + dotTitle,exact:true}).click();
     const detail = worker.getByRole("dialog",{name:"점 업무 상세",exact:true});
     await expect(detail.getByText(note,{exact:true})).toBeVisible();
-    await expect(detail.getByText(day + " ~ " + due, { exact: true })).toBeVisible();
+    await expect(detail.getByText("협조 마감", { exact: true }).locator("+ dd")).toHaveText(due);
+    await expect(detail.getByText("협조 시작", { exact: true }).locator("+ dd")).toHaveText(day);
     await expect(detail.getByText("교육팀",{exact:true})).toBeVisible();
     await expect(detail.getByText("지·카드",{exact:true})).toBeVisible();
     for (const width of [360,390,768,1109]) {

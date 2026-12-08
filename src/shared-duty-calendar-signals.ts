@@ -1,4 +1,5 @@
 import type { DutyLeadTeam } from "./shared-duty-metadata";
+import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 
 export type DotDeadline = "soon" | "overdue" | null;
 export type DotSignals = {
@@ -8,17 +9,44 @@ export type DotSignals = {
   deadline: DotDeadline;
   daysLeft: number | null;
 };
+
+export function isDotCooperation(plan?: Pick<WorkflowDotPlan, "requesterId" | "assigneeId"> | null) {
+  return !!plan?.assigneeId && plan.requesterId !== plan.assigneeId;
+}
+
+type CooperationPlan = Pick<WorkflowDotPlan, "requesterId" | "requesterName" | "assigneeId" | "assigneeName" |
+  "startOn" | "dueOn" | "occurrenceOn" | "done" | "response" | "files">;
+
+export function calendarCooperation(plan: CooperationPlan | undefined, actorId: string) {
+  if (!plan || !isDotCooperation(plan)) return null;
+  const received = plan.assigneeId === actorId;
+  const sent = plan.requesterId === actorId;
+  // A one-day plan stores the same date twice. Only the explicit end of a
+  // cooperation period is a due date, independently of the parent duty.
+  const dueOn = plan.startOn === plan.dueOn ? null : plan.dueOn;
+  return {
+    direction: received ? "받은 협조" : sent ? "보낸 협조" : "협조 요청",
+    status: plan.done ? "협조 완료" : plan.response.trim() || plan.files.length ? "회신 제출" :
+      received ? "협조 처리 필요" : "협조 완료 대기",
+    assigneeName: plan.assigneeName,
+    requesterName: plan.requesterName,
+    dueOn,
+    date: dueOn ?? plan.startOn ?? plan.occurrenceOn,
+    dateLabel: dueOn ? "협조 마감" : plan.startOn ? "캘린더 표시일" : plan.occurrenceOn ? "요청 회차" : "협조 일정",
+  };
+}
+
 export function calendarDotSignals(dueOn: string | null, today: string, done: boolean,
   actorId: string, requesterId?: string, assigneeId?: string | null): DotSignals {
   const cooperation = !!assigneeId && !!requesterId && requesterId !== assigneeId;
-  const daysLeft = dueOn ? Math.round((Date.parse(dueOn) - Date.parse(today)) / 86_400_000) : null;
+  const daysLeft = dueOn && !cooperation ? Math.round((Date.parse(dueOn) - Date.parse(today)) / 86_400_000) : null;
   const deadline = done || daysLeft === null || daysLeft > 3 ? null : daysLeft < 0 ? "overdue" : "soon";
   return { cooperation, received: cooperation && assigneeId === actorId, sent: cooperation && requesterId === actorId, deadline, daysLeft };
 }
 
 export function calendarDotPriority({ cooperation, deadline }: DotSignals, done: boolean) {
   if (done) return 4;
-  if (cooperation) return deadline ? 0 : 1;
+  if (cooperation) return 1;
   return deadline ? 2 : 3;
 }
 

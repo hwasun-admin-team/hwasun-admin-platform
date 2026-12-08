@@ -7,12 +7,13 @@ import { opsDate } from "./operations-model";
 import { validSharedDutyColor, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
 
 type MetadataFieldProps = { value: DutyMetadata; onChange: (value: DutyMetadata) => void };
-export function DutyBudgetFields({value,onChange}: MetadataFieldProps) {
+export function DutyBudgetFields({value,onChange,expenditureLocked = false}: MetadataFieldProps & { expenditureLocked?: boolean }) {
   return <>
-    <label>지출 여부<select value={value.expenditure === null ? "" : String(value.expenditure)} onChange={event => {
+    <label>지출 여부<select disabled={expenditureLocked} value={value.expenditure === null ? "" : String(value.expenditure)} onChange={event => {
       const expenditure = event.target.value === "" ? null : event.target.value === "true";
       onChange(expenditure === true ? {...value,expenditure} : {...value,expenditure,budgetSource:null,paymentMethod:null,amount:null});
     }}><option value="">미입력</option><option value="false">무지출</option><option value="true">지출 있음</option></select></label>
+    {expenditureLocked && <small>구매·지출 원장과 연결된 업무입니다. 계획 예산과 결제 방식은 수정할 수 있습니다.</small>}
     {value.expenditure === true && <>
       <label>예산 출처<select value={value.budgetSource ?? ""} onChange={event => onChange({...value,budgetSource:(event.target.value || null) as DutyMetadata["budgetSource"]})}>
         <option value="">미정</option><option>교육청</option><option>지자체</option></select></label>

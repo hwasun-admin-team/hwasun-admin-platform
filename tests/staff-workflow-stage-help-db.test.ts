@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { workflowProcedures } from "../src/staff-workflow-model";
 import { asActor, colleague, db, manager, openStaffWorkflowDatabase, owner, project } from "./staff-workflow-db-fixture";
-import type { StageHelpRequest } from "../src/staff-workflow-stage-help-api";
+import type { StageHelpAlerts, StageHelpRequest } from "../src/staff-workflow-stage-help-api";
 
 const dot = {key:"purchase-receipt",title:"영수증 제출",important:true,done:false};
 const steps = workflowProcedures.general.steps.map((s,i)=>i===0 ? {...s,subtasks:[dot]} : s);
@@ -15,6 +15,7 @@ beforeAll(async () => {
   await openStaffWorkflowDatabase();
   await db.exec(readFileSync("supabase/migrations/20261202074312_staff_workflow_stage_help.sql","utf8"));
   await db.exec(readFileSync("supabase/migrations/20261204004319_staff_stage_help_material_history.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261208060000_staff_stage_help_alerts.sql","utf8"));
   const command = { op:"create", task:{op:"create",title:"증빙 취합",assigneeId:owner,dueOn:null,visibility:"private"},
     mode:"new",category:"general",year:2026,sourceCaseId:null,basisVersion:workflowProcedures.general.version,steps };
   duty = (await asActor<{id:string}>(owner,"select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
@@ -33,6 +34,9 @@ function view(actor: string, caseId: string | null = null, id: string | null = n
 }
 function count(actor: string) {
   return asActor<number>(actor,"select public.portal_staff_workflow_help_count_v1($1,$2) result",[project,actor]);
+}
+function alerts(actor: string, inProject = project, expectedActor = actor) {
+  return asActor<StageHelpAlerts>(actor, "select public.portal_staff_workflow_help_alerts_v1($1,$2) result", [inProject, expectedActor]);
 }
 function request(note: string) {
   return {op:"request",caseId:duty,stepKey:step,recipientId:colleague,note};
@@ -56,6 +60,16 @@ it("delivers scoped notifications only to the designated account, preserves attr
   expect(await view(owner)).toEqual([]);
   expect(await count(owner)).toBe(0);
   expect(await count(colleague)).toBe(1);
+  const received = await alerts(colleague);
+  expect(received).toStrictEqual({
+    count: 1,
+    alerts: [{ id, title: "증빙 취합", stepTitle: steps[0].title, kind: "request", occurredAt: expect.any(String) }],
+  });
+  expect(await alerts(owner)).toStrictEqual({ count: 0, alerts: [] });
+  expect(await alerts(manager)).toStrictEqual({ count: 0, alerts: [] });
+  await expect(alerts(outsider)).rejects.toMatchObject({ code: "42501" });
+  await expect(alerts(colleague, otherProject)).rejects.toMatchObject({ code: "42501" });
+  await expect(alerts(owner, project, colleague)).rejects.toMatchObject({ code: "42501" });
   await expect(count(outsider)).rejects.toMatchObject({code:"42501"});
   expect((await view(manager,duty)).find(r=>r.id===id)).toMatchObject({canResolve:true,canOpenCase:true,canAnswer:false});
   await expect(view(colleague,duty)).rejects.toMatchObject({code:"42501"});
@@ -69,9 +83,17 @@ it("delivers scoped notifications only to the designated account, preserves attr
   await send(colleague,answer,replyToken);
   expect(await count(owner)).toBe(1);
   expect(await count(colleague)).toBe(0);
+  const answered = await alerts(owner);
+  expect(answered).toStrictEqual({
+    count: 1,
+    alerts: [{ id, title: "증빙 취합", stepTitle: steps[0].title, kind: "answer", occurredAt: expect.any(String) }],
+  });
+  expect(new Date(answered.alerts[0].occurredAt).getTime()).toBeGreaterThanOrEqual(new Date(received.alerts[0].occurredAt).getTime());
+  expect(await alerts(colleague)).toStrictEqual({ count: 0, alerts: [] });
   expect((await view(owner)).find(r=>r.id===id)).toMatchObject({state:"answered",response:answer.note,canResolve:true,answeredAt:expect.any(String)});
   await send(owner,{op:"resolve",id});
   expect(await count(owner)).toBe(0);
+  expect(await alerts(owner)).toStrictEqual({ count: 0, alerts: [] });
   expect(await send(colleague,answer,replyToken)).toEqual({id});
   expect((await view(colleague,null,id))[0]).toMatchObject({state:"resolved",resolverName:"담당자",resolvedAt:expect.any(String),canAnswer:false});
   await expect(send(colleague,answer)).rejects.toMatchObject({code:"40001"});

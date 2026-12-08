@@ -137,3 +137,18 @@ it("uses a stable draft key for an ambiguous send and keeps file notes within th
   await expect(api.messages(request)).rejects.toMatchObject({code:"unavailable"});
   await expect(api.postMessage({...request,recipientId:crypto.randomUUID()},"다른 사용자")).rejects.toMatchObject({code:"access"});
 });
+
+it("reads scoped alert summaries and lets deployments without the optional RPC fall back to the count", async () => {
+  const alert = { id, kind: "request", title: "자료 취합", stepTitle: "검수", occurredAt: now };
+  const rpc = vi.fn();
+  rpc.mockResolvedValueOnce({ data: { count: 20, alerts: [alert] } })
+    .mockResolvedValueOnce({ status: 404, error: { code: "PGRST202" } })
+    .mockResolvedValueOnce({ data: 20 })
+    .mockResolvedValueOnce({ status: 403, error: { code: "42501" } });
+  const api = createStaffStageHelpApi({ rpc } as unknown as SupabaseClient, scope, () => true);
+  expect(await api.alerts()).toEqual({ count: 20, alerts: [alert] });
+  expect(rpc).toHaveBeenCalledWith("portal_staff_workflow_help_alerts_v1", { p_project_id: project, p_expected_actor_id: actor });
+  expect(await api.alerts()).toBeNull();
+  expect(await api.count()).toBe(20);
+  await expect(api.alerts()).rejects.toMatchObject({ code: "access" });
+});

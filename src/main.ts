@@ -435,10 +435,11 @@ function currentStaffDutyScope() {
 function syncStageNotifications() {
   const scope = currentStaffDutyScope();
   if (!scope || !cloud) { stageNotifications.clear(); return; }
+  const revision = currentPagePolicy()?.revision ?? 0;
   stageNotifications.bind(cloud.client, scope, () => {
     const latest = currentStaffDutyScope();
-    return latest?.userId === scope.userId && latest.projectId === scope.projectId;
-  }, currentPagePolicy()?.revision ?? 0);
+    return latest?.userId === scope.userId && latest.projectId === scope.projectId && (currentPagePolicy()?.revision ?? 0) === revision;
+  }, revision);
 }
 function canOpenPage(page: string) {
   return isStaffDutyPage(page) ? !!currentStaffDutyScope() : policyShowsPage(currentPagePolicy(), page);
@@ -989,7 +990,7 @@ function administrationPageView(context: AdministrationContext): string | null {
   const policy = currentPagePolicy();
   if (isStaffDutyPage()) return currentStaffDutyScope() ? commonStaffDuty.view() : '<section class="card access-gate"><h1>통합 업무분장</h1><p>현재 기관에서 승인된 내부직원 계정만 이용할 수 있습니다.</p><button data-go="내 계정">내 계정 · 기관 확인</button><button id="role-page-retry">접근 다시 확인</button></section>';
   if (connected && !canOpenPage(tab)) return pageRestrictionNotice();
-  if (tab === "알림" && currentStaffDutyScope()) return '<section class="card"><h1>업무 단계 알림</h1><div data-stage-notification-list aria-live="polite"></div></section>';
+  if (tab === "알림" && currentStaffDutyScope()) return '<section class="card"><h1>업무 단계 알림</h1><button type="button" class="stage-help-popup-settings" data-stage-help-popup-preference hidden></button><div data-stage-notification-list aria-live="polite"></div></section>';
   if (policy && pageOnlyGrant(tab)) return limitedPageContent(tab, policy, context);
   const managed = cloud?.accountAccess;
   if (managed && connected && ["내정보", "도움말"].includes(tab) && canOpenPage(tab)) {

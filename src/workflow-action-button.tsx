@@ -26,6 +26,7 @@ const paths = {
   calendar: "M4 5h16v15H4ZM8 3v4m8-4v4M4 10h16",
   map: "m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2Zm6-2v15m6-12v15",
   parent: "M18 18h-5a5 5 0 0 1-5-5V4m-5 5 5-5 5 5",
+  trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   archive: "M3 4h18v5H3ZM5 9v11h14V9M9 13h6",
   help: "M3 4h18v13H9l-5 4v-4H3Zm4 5h10m-10 4h6",
 };

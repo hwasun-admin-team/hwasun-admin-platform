@@ -95,6 +95,7 @@ export type SharedDuty = DutyAssignment & {
 };
 
 export type SharedDutyList = {
+  trashAvailable?: boolean;
   canManage: boolean;
   actorName: string;
   actorTeam: string | null;
@@ -379,7 +380,8 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
     async list(view: SharedDutyView): Promise<SharedDutyList> {
       const data = await call("portal_staff_duty_list_v1", { p_view: view });
       if (typeof data.canManage !== "boolean" || !Array.isArray(data.assignees) || !Array.isArray(data.tasks)) return malformed();
-      return { canManage: data.canManage, actorName: string(data.actorName), actorTeam: nullableString(data.actorTeam),
+      return { ...(data.trashAvailable === true && { trashAvailable: true }),
+        canManage: data.canManage, actorName: string(data.actorName), actorTeam: nullableString(data.actorTeam),
         assignees: data.assignees.map(parseAssignee), tasks: data.tasks.map(parseTask) };
     },
     async command(command: SharedDutyCommand, requestId: string): Promise<{ id: string }> {

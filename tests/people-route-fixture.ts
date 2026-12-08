@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { replyRolePageRead, stageHelpCountPath, replyEmptyStageHelpCount } from "./role-page-fixture";
+import { replyRolePageRead, isStageHelpSummaryPath, replyEmptyStageHelpSummary } from "./role-page-fixture";
 import { blockInventoryFixtureRealtime, inventoryFieldFixtureProjection, inventoryFixtureProjection } from "./inventory-fixture-projection";
 import { chooseProject, revealAccount } from "./ui-navigation";
 import { parseOpsCommand, sourcePrograms } from "../src/operations-model";
@@ -184,11 +184,11 @@ export async function mockPeopleOperations(page: Page) {
       ].some((table) => path === `/rest/v1/${table}`)
     )
       return ok([]);
-    if (path === "/rest/v1/rpc/portal_role_page_read_v5" || path === stageHelpCountPath) {
+    if (path === "/rest/v1/rpc/portal_role_page_read_v5" || isStageHelpSummaryPath(path)) {
       const body = request.postDataJSON(), projectId = String(body.p_project_id);
       const visible = active === "a" ? [projects.a, projects.other] : [projects.b];
       if (denied || body.p_expected_actor_id !== actors[active] || !visible.includes(projectId)) return ok({ code: "42501" }, 403);
-      if (path === stageHelpCountPath) return replyEmptyStageHelpCount(route, actors[active], projectId);
+      if (isStageHelpSummaryPath(path)) return replyEmptyStageHelpSummary(route, actors[active], projectId);
       return replyRolePageRead(route, { actorId: actors[active], projectId, role: "operator", canManage: true, legacyWorkspace: true });
     }
     if (path === "/rest/v1/rpc/portal_account_entry") {

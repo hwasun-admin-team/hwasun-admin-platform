@@ -44,6 +44,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
     dotPlanRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
     flowRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
     helpRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
+    helpAlertsRpc?: (route: Route) => Promise<void>;
   } = {}) {
   const service = rolePageRouteService(options.staffRole ?? "education", true);
   const network = options.browserContext ?? page;
@@ -108,6 +109,8 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
         return route.fulfill({ json: [] });
       case "portal_staff_workflow_help_count_v1":
         return options.helpRpc ? options.helpRpc(route, rpc, ids[actor]) : route.fulfill({ json: 0 });
+      case "portal_staff_workflow_help_alerts_v1":
+        return options.helpAlertsRpc ? options.helpAlertsRpc(route) : route.fulfill({ status: 404, json: { code: "PGRST202" } });
       case "portal_staff_workflow_help_v1":
       case "portal_staff_workflow_help_command_v1":
         if (options.helpRpc) return options.helpRpc(route, rpc, ids[actor]);

@@ -1,0 +1,31 @@
+.shared-duty-trash { display: grid; gap: 1rem; padding-block-start: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.shared-duty-trash :is(p, h3, dl, dd) { margin: 0; }
+.shared-duty-trash-intro, .shared-duty-trash-context, .shared-duty-trash-empty { color: var(--drawer-muted); }
+.shared-duty-trash-intro { font-size: .9rem; }
+.shared-duty-trash-tools, .shared-duty-trash-tools > div {
+  display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; min-width: 0;
+}
+.shared-duty-trash-tools { justify-content: space-between; }
+.shared-duty-trash :is(.shared-duty-trash-tools, .shared-duty-trash-items) button {
+  box-sizing: border-box; min-height: 44px; padding: .35rem .65rem; border: 1px solid #99adc0;
+  background: white; color: var(--drawer-accent); border-radius: .4rem; font-size: .84rem; font-weight: 650;
+}
+.shared-duty-trash-tools button[aria-pressed="true"] { border-color: var(--drawer-accent); background: var(--drawer-pale); }
+.shared-duty-trash-items { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.shared-duty-trash-items li {
+  min-width: 0; padding: .8rem; display: grid; gap: .4rem;
+  border: 1px solid var(--drawer-line); border-radius: .55rem; background: #f6f8fa;
+}
+.shared-duty-trash-row { display: flex; justify-content: space-between; align-items: center; gap: .7rem; }
+.shared-duty-trash-row > div { min-width: 0; }
+.shared-duty-trash-row h3 { font-size: 1rem; line-height: 1.4; }
+.shared-duty-trash-row button { flex: none; }
+.shared-duty-trash-context, .shared-duty-trash-kind { font-size: .8rem; }
+.shared-duty-trash-kind { color: var(--drawer-accent); font-weight: 700; }
+.shared-duty-trash-items dl { display: grid; column-gap: 1rem; row-gap: .35rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.shared-duty-trash-items dl > div { display: grid; gap: 2px; }
+.shared-duty-trash-items :is(dt, dd) { font-size: .8rem; color: var(--drawer-muted); }
+.shared-duty-trash-items div:last-child dd { color: var(--drawer-ink); }
+.shared-duty-trash-feedback[role="alert"] { color: #912b1a; }
+.shared-duty-page-heading .shared-duty-trash-trigger { display: inline-flex; align-items: center; gap: 4px; }
+.shared-duty-trash-trigger svg { width: 16px; height: 16px; flex: none; }
