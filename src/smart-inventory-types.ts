@@ -3,6 +3,11 @@ import type { InventoryCodeResolve, InventoryFieldCommand, InventoryInspection, 
 
 export const inventoryContractVersion = "smart-inventory-1" as const;
 export type InventoryScope = OpsScope;
+export type DispatchRecovery = {
+  requestId: string;
+  status: "pending" | "missing" | "found" | "unavailable";
+  movementId?: string;
+};
 export type InventoryRecipient = { id: string; name: string; institutionNumber: string; qrToken: string | null; qrRevision: number };
 export type InventoryTransaction =
   | { entity: "purchase"; record: OpsRecord<"purchase">; voided: boolean; priceKnown: boolean[] }

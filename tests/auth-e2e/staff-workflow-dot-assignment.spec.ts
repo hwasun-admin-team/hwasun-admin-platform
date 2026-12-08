@@ -23,7 +23,7 @@ async function connectAccount(page: Page, role: "operator" | "staff" | "applican
   await scenario(page, role, []);
   await service.attachRpcs(page, actor, ["portal_staff_duty_list_v1", "portal_staff_workflow_list_v1", "portal_staff_workflow_get_v1",
     "portal_staff_workflow_flow_v1", plansRpc, "portal_staff_workflow_dot_plan_command_v1", "portal_staff_workflow_file_list_v1",
-    "portal_staff_workflow_dot_plan_file_prepare_v1", "portal_staff_workflow_file_commit_v1"]);
+    "portal_staff_recall_submission_v1", "portal_staff_evidence_access_v1", "portal_staff_workflow_dot_plan_file_prepare_v1", "portal_staff_workflow_file_commit_v1"]);
   await page.route("**/storage/v1/object/**", async route => {
     const req = route.request(), path = new URL(req.url()).pathname.split("/hwasun-staff-workflow/")[1];
     if (!path) return route.fallback();
@@ -69,7 +69,11 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
   const baseline = workflowProcedures.general, firstStep = baseline.steps[0];
   try {
     await setupDotPlanDatabase();
-    await db.exec(await readFile("supabase/migrations/20261207112100_staff_workflow_dot_plan_files.sql", "utf8"));
+    for (const migration of ["20261207111900_staff_duty_original_attachments", "20261207112100_staff_workflow_dot_plan_files",
+      "20261207130000_staff_stage_help_targets", "20261207130001_staff_stage_help_original_scope",
+      "20261208012029_staff_evidence_access", "20261208012104_staff_submission_recall"]) {
+      await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
+    }
     // This external-account fixture supplies the project role lookup used by the real duty SQL.
     await db.exec(`create or replace function portal_private.role_page_role(uuid,uuid) returns text language sql stable as
       $$ select case $2 when '${ids.staff}'::uuid then 'admin' when '${ids.operator}'::uuid then 'education-lead' else 'education' end $$`);
@@ -162,13 +166,23 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await received.getByRole("button",{name:new RegExp(dotTitle)}).click();
     await detail.getByRole("button",{name:"점 업무 완료 취소",exact:true}).click();
     await expect(detail.getByRole("button",{name:"점 업무 완료",exact:true})).toBeVisible();
+    await expect(owner.getByRole("button",{name:submitted.name + " 회수"})).toHaveCount(0);
+    await detail.getByRole("button",{name:submitted.name + " 회수"}).click();
+    await detail.getByRole("button",{name:"회수 확인",exact:true}).click();
+    await expect(detail.getByRole("button",{name:submitted.name + " 다운로드"})).toHaveCount(0);
+    expect(await storageAccess(service,ids.operator,path)).toBe(false);
+    await detail.getByLabel("제출할 파일").setInputFiles(submitted);
+    await detail.getByRole("button",{name:"파일 제출"}).click();
+    await expect(detail.getByRole("button",{name:submitted.name + " 다운로드"})).toBeVisible();
+    const replacementPath=[...bytes.keys()].find(value => value !== path)!;
+    expect(await storageAccess(service,ids.operator,replacementPath)).toBe(true);
     await owner.getByRole("button",{name:"협조 배정 변경"}).click();
     await editor.getByLabel("협조 담당자").selectOption(ids.applicant);
     await editor.getByRole("button",{name:"일정·협조 저장"}).click();
     await expect(editor).toBeHidden();
     await worker.reload();
     await expect((await inbox(worker)).getByText("해당하는 협조 요청이 없습니다.")).toBeVisible();
-    expect(await storageAccess(service,ids.staff,path)).toBe(false);
+    expect(await storageAccess(service,ids.staff,replacementPath)).toBe(false);
     await other.reload();
     const reassigned = await inbox(other);
     await reassigned.getByRole("button",{name:new RegExp(dotTitle)}).click();

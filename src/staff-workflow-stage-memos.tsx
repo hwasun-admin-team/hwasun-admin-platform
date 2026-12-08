@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { SharedDutyError } from "./shared-staff-duty-api";
 import { stageMemoLimit, type StaffStageMemoApi, type WorkflowStageMemo } from "./staff-workflow-stage-memos-api";
 import "./staff-workflow-stage-memos.css";
@@ -57,19 +58,22 @@ export function WorkflowStageMemos({ api, caseId, stepKey, reloadToken, locked, 
     setMessage(""); setWriteError("");
     textarea.current?.focus();
   }
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (!rows || locked || stale || writing.current || !dirty || !text.trim()) return;
+  const canSave = !!rows && !locked && !stale && dirty && !!text.trim();
+  useCalendarDrawerDraft({ dirty, busy: saving, label: "단계 메모 저장", canSave, save });
+  async function save() {
+    if (!canSave || writing.current) return false;
     writing.current = true; setSaving(true); setMessage(""); setWriteError("");
     try {
       await api.save(caseId, stepKey, original, text, shared);
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       edit(null); setMessage(shared ? "업무 열람자에게 메모를 공유했습니다." : "나만 볼 수 있도록 메모를 저장했습니다.");
       refresh();
+      return true;
     } catch (cause) {
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       setWriteError(cause instanceof Error ? cause.message : "메모를 저장하지 못했습니다. 다시 시도해 주세요.");
       if (cause instanceof SharedDutyError && cause.code !== "unavailable") refresh();
+      return false;
     } finally {
       writing.current = false;
       if (mounted.current) setSaving(false);
@@ -87,7 +91,7 @@ export function WorkflowStageMemos({ api, caseId, stepKey, reloadToken, locked, 
           <p>{row.text}</p>
           {row.mine && <button type="button" disabled={locked || saving || dirty} onClick={() => edit(row)}>메모 수정</button>}
         </li>)}</ul> : <p>이 단계에서 볼 수 있는 메모가 없습니다.</p>}
-        <form onSubmit={save} aria-label={original ? "단계 메모 수정" : "단계 메모 작성"}>
+        <form onSubmit={event => { event.preventDefault(); void save(); }} aria-label={original ? "단계 메모 수정" : "단계 메모 작성"}>
           <fieldset disabled={locked || saving}>
             <label>메모 내용<textarea ref={textarea} rows={3} maxLength={stageMemoLimit} required
               value={text} onChange={event => setText(event.currentTarget.value)} /></label>

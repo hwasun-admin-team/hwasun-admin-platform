@@ -10,6 +10,7 @@ import { dutyDefaultChanges, isRepeatingDuty } from "./staff-duty-default-change
 import { createStaffDutyDefaultsApi, staffDutyDefaultValues, StaffDutyDefaultError, type StaffDutyDefaultSnapshot, type StaffDutyDefaultValues } from "./staff-duty-defaults-api";
 import type { DutyStorageScope } from "./staff-duty-storage";
 import type { SharedDutyTemplate } from "./shared-staff-duty";
+import { calendarDrawerLeaveRequest, protectedCalendarDrawer } from "./shared-duty-drawer-events";
 import "./common-staff-duty-workspace.css";
 import "./staff-duty-default-changes.css";
 
@@ -57,15 +58,15 @@ export class CommonStaffDutyWorkspace {
   private staffRead: "idle" | "loading" | "ready" | "error" = "idle";
   private boardOpen = false;
   private suspended = false;
-  private heldFileControls: HTMLElement[] = [];
+  private heldControls: HTMLElement[] = [];
   private pending = false;
   private procedurePending = false;
   private procedureReloadToken = 0;
   constructor(private readonly client: SupabaseClient | null) {}
 
   get mounted() { return !!this.host?.isConnected; }
-  get holdingFileChoice() { return this.heldFileControls.length > 0; }
-  get hasPendingWork() { return this.pending || this.procedurePending || this.duties.hasPendingWork; }
+  get holdingDraft() { return this.heldControls.length > 0; }
+  get hasPendingWork() { return this.pending || this.procedurePending || this.duties.hasPendingWork || this.mounted && !!protectedCalendarDrawer(); }
   view() {
     const params = new URLSearchParams(window.location.search);
     const detached = params.get("view") === "common-staff-duties" && params.get("dutyWindow") === "calendar";
@@ -78,10 +79,10 @@ export class CommonStaffDutyWorkspace {
     const sameActor = this.scope?.userId === scope.userId && this.scope.projectId === scope.projectId;
     if (sameActor && !this.suspended && this.scope?.canManage === scope.canManage
       && !!this.scope.canViewTeam === !!scope.canViewTeam && this.scope.pageRole === scope.pageRole) {
-      if (policyVerified) this.releaseFileControls();
+      if (policyVerified) this.releaseControls();
       return;
     }
-    if (this.heldFileControls.length) this.suspend();
+    if (this.heldControls.length) this.suspend();
     const managementChanged = sameActor && this.scope?.canManage !== scope.canManage;
     if (!sameActor) this.clearPrivate();
     else if (managementChanged) this.clearDraft();
@@ -223,7 +224,7 @@ export class CommonStaffDutyWorkspace {
     const root = createRoot(panel);
     this.root = root;
     const current = () => this.root === root && panel.isConnected && !this.suspended && this.scope === scope;
-    const active = () => current() && !this.heldFileControls.length;
+    const active = () => current() && !this.heldControls.length;
     const onPendingChange = (pending: boolean) => {
       if (!current()) return;
       this.pending = pending;
@@ -329,30 +330,30 @@ export class CommonStaffDutyWorkspace {
       if (active()) root.render(createElement("p", { role: "alert" }, "업무 목록을 불러오지 못했습니다. 이 페이지를 새로고침해 주세요."));
     });
   }
-  /** A native chooser returns focus before or after change. Hold its File in
-   * the same DOM while authority is checked. A full suspension still discards it. */
-  holdFileChoice() {
-    if (this.heldFileControls.length) return true;
+  /** Keep an active draft or native file chooser in its hidden, inert DOM until
+   * the same actor, project and page role are verified again. */
+  holdDraftForPolicyCheck() {
+    if (this.heldControls.length) return true;
     if (!this.host?.isConnected || this.suspended) return false;
     const input = document.querySelector<HTMLInputElement>('input[type="file"][data-workflow-file-choice]');
-    if (!input) return false;
-    if (input.closest('.workflow-case[aria-busy="true"]')) return false;
-    this.heldFileControls = [this.host, ...Array.from(document.querySelectorAll<HTMLElement>("dialog:modal"))].filter(node => !node.inert);
-    for (const node of this.heldFileControls) {
+    if (!input && !document.querySelector("dialog.shared-duty-calendar-drawer[open][data-duty-editing]")) return false;
+    if (input?.closest('.workflow-case[aria-busy="true"]')) return false;
+    this.heldControls = [this.host, ...Array.from(document.querySelectorAll<HTMLElement>("dialog:modal"))].filter(node => !node.inert);
+    for (const node of this.heldControls) {
       node.inert = true;
       node.classList.add('workflow-permission-check');
     }
     return true;
   }
-  private releaseFileControls() {
-    for (const node of this.heldFileControls) {
+  private releaseControls() {
+    for (const node of this.heldControls) {
       node.classList.remove('workflow-permission-check');
       node.inert = false;
     }
-    this.heldFileControls = [];
+    this.heldControls = [];
   }
   suspend() {
-    this.releaseFileControls();
+    this.releaseControls();
     if (!this.scope || this.suspended) return;
     this.suspended = true;
     this.resetShared();
@@ -378,7 +379,7 @@ export class CommonStaffDutyWorkspace {
     this.duties.clearPrivate();
   }
   clearPrivate() {
-    this.releaseFileControls();
+    this.releaseControls();
     this.resetShared();
     this.clearDraft();
     this.host?.replaceChildren();
@@ -387,6 +388,8 @@ export class CommonStaffDutyWorkspace {
     this.suspended = false;
   }
   leave() {
+    const drawer = this.mounted && protectedCalendarDrawer();
+    if (drawer) { drawer.dispatchEvent(new Event(calendarDrawerLeaveRequest)); return false; }
     if (this.procedurePending) { this.showProcedureNotice(); return false; }
     if (this.pending) {
       const notice = this.host?.querySelector<HTMLElement>("[data-common-duty-notice]");

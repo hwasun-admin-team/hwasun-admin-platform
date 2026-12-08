@@ -89,9 +89,10 @@ export function collectFinalEvidence(details: WorkflowDetails, files: readonly S
   return { stages, originals: [...originals.values()], gapCount: stages.reduce((sum, stage) => sum + stage.gaps.length, 0) };
 }
 
-export function WorkflowFinalEvidence({ details, files, links, editable, disabled, active, download, openStage }: {
+export function WorkflowFinalEvidence({ details, files, links, editable, disabled, active, download, refreshFiles, openStage }: {
   details: WorkflowDetails; files: readonly StaffWorkflowFile[] | null; links: readonly WorkflowFlowLink[] | null;
   editable: boolean; disabled: boolean; active: () => boolean; download: (file: StaffWorkflowFile) => Promise<Blob>;
+  refreshFiles: () => Promise<readonly StaffWorkflowFile[]>;
   openStage: (stepKey: string, request?: EvidenceRequestDraft) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -118,7 +119,7 @@ export function WorkflowFinalEvidence({ details, files, links, editable, disable
         {loaded && !stage.rows.length && !stage.gaps.length && <small>연결된 원본이 없습니다.</small>}
       </li>)}</ol>
       {loaded && <WorkflowEvidenceBundleDownload title={details.case.title} files={evidence.originals}
-        loadFile={download} active={active} />}
+        loadFile={download} refreshFiles={refreshFiles} active={active} />}
     </>}
   </details>;
 }

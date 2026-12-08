@@ -1,3 +1,4 @@
+import { EvidenceAccessControl } from "./staff-evidence-access-control";
 import { useEffect, useRef, useState } from "react";
 import type { DutyAttachmentApi, DutyOriginal } from "./shared-duty-attachment-api";
 import { staffWorkflowFileAccept, staffWorkflowFileMaxBytes, workflowFileContentType } from "./staff-workflow-files-api";
@@ -60,7 +61,9 @@ export function DutyAttachmentList({api,dutyId}: {api: DutyAttachmentApi; dutyId
     <summary>업무 원본 첨부</summary>
     {open && (error ? <p role="alert">{error} <button type="button" onClick={() => setRetry(n => n+1)}>다시 조회</button></p>
       : !loaded ? <p role="status">조회 중</p> : rows.length
-      ? <ul>{rows.map(file => <li key={file.id}><button type="button" onClick={() => void download(file)}>{file.name}</button></li>)}</ul>
+      ? <ul>{rows.map(file => <li key={file.id}><button type="button" onClick={() => void download(file)}>{file.name}</button>
+          <EvidenceAccessControl api={api.access} source="duty" parentId={dutyId} fileId={file.id} fileName={file.name} file={file} />
+        </li>)}</ul>
       : <p>첨부된 원본이 없습니다.</p>)}
   </details>;
 }

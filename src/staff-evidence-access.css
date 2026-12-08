@@ -1,0 +1,12 @@
+.evidence-access { min-width:0; }
+.evidence-access small { display:block; }
+.evidence-access-trigger { font-size:.875rem; }
+.evidence-access-panel { margin-block:.375rem; padding:.625rem; border:1px solid var(--border,#c6d3df); border-radius:.5rem; background:var(--surface,#fff); color:var(--ink,#213448); }
+.evidence-access-panel fieldset { display:grid; gap:.25rem; margin:0; padding:.25rem 0; min-width:0; border:0; }
+.evidence-access-panel label { display:flex; align-items:center; gap:.4rem; }
+.evidence-access-panel input:is([type=checkbox],[type=radio]) { width:1rem; height:1rem; flex:none; margin:0; }
+.evidence-access-panel legend { font-weight:650; }
+.evidence-access-people { max-height:12rem; overflow-y:auto; }
+.evidence-access-actions { display:flex; flex-wrap:wrap; gap:.4rem; margin-block-start:.375rem; }
+.workflow-files li:has(.evidence-access-panel) { grid-template-columns:minmax(0,1fr); }
+.workflow-file-actions:has(.evidence-access-panel) > .evidence-access { flex:1 0 100%; }

@@ -864,11 +864,11 @@ function policySignature(policy: RolePageAccessSnapshot | null | undefined): str
 function syncVerifiedPagePolicy() {
   const status = rolePages.state();
   if (status.phase === "loading") {
-    if (isStaffDutyPage() && !commonStaffDuty.holdFileChoice()) commonStaffDuty.suspend();
+    if (isStaffDutyPage() && !commonStaffDuty.holdDraftForPolicyCheck()) commonStaffDuty.suspend();
     return;
   }
   lastVerifiedPages = status.snapshot;
-  if (commonStaffDuty.holdingFileChoice && !status.snapshot) commonStaffDuty.clearPrivate();
+  if (commonStaffDuty.holdingDraft && !status.snapshot) commonStaffDuty.clearPrivate();
   if (!connected || loadingData || authBusy || saving || status.phase === "disconnected") return;
   const policy = currentPagePolicy(), next = policySignature(policy);
   if (isStaffDutyPage() && status.phase === "ready") {

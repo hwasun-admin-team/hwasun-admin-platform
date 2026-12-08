@@ -57,7 +57,7 @@ describe("final work evidence overview", () => {
     const archive = await makeEvidenceArchive(evidence.originals, async row => {
       downloads.push(row.id);
       return new Blob(["1"]);
-    }, () => true, () => {});
+    }, () => true, () => {}, async () => evidence.originals);
     expect(downloads).toEqual([first.id]);
     expect(Object.keys(unzipSync(new Uint8Array(await archive.arrayBuffer())))).toEqual(["증빙/01_" + first.name, "증빙목록.csv"]);
     expect(collectFinalEvidence(details, [], []).gapCount).toBe(2);

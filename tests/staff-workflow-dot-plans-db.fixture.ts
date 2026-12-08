@@ -5,8 +5,8 @@ import { asActor, db, openWorkflowMapDatabase, owner, project } from "./staff-wo
 
 export const dotHelperC = randomUUID();
 export const [sourceStep, nextStep] = workflowProcedures.general.steps.map(s => s.key);
-export async function setupDotPlanDatabase() {
-  await openWorkflowMapDatabase();
+export async function setupDotPlanDatabase(loadPurchase?: () => Promise<void>) {
+  await openWorkflowMapDatabase(loadPurchase);
   for (const name of [
     "20261203060500_staff_duty_coassignees", "20261203071000_staff_workflow_whiteboard", "20261203071001_staff_workflow_related_bands",
     "20261204002505_staff_map_layout_projection", "20261204002542_staff_map_personal_presets", "20261204004319_staff_stage_help_material_history", "20261204004444_staff_workflow_move_dot",

@@ -1,5 +1,6 @@
+import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { WorkflowDotActions } from "./staff-workflow-dot-actions";
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   workflowStageSubtaskLimit, workflowStepEstimateLimit, workflowStepTitleLimit,
   type WorkflowDotSettings, type WorkflowRequirement, type WorkflowStageSubtask, type WorkflowStep, type WorkflowTimelineChange,
@@ -27,7 +28,7 @@ type EditorProps = {
   locked?: boolean;
   stale?: boolean;
   onCancel: () => void;
-  onSave: (change: TimelineEditChange) => void;
+  onSave: (change: TimelineEditChange) => boolean | void | Promise<boolean | void>;
   history?: WorkflowHistorySources;
 };
 
@@ -146,26 +147,27 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
     if (intent.kind === "editStep" && first instanceof HTMLInputElement) first.select();
   }, [intent.kind]);
 
+  const signature = JSON.stringify([title, minutes, requirement, important, done, evidenceHint, dotSettings, stageDots]);
+  const initial = useRef(signature);
+  const dirty = !removing && signature !== initial.current;
+  useCalendarDrawerDraft({ dirty, busy: locked, canSave: !invalid, label: subject + " 저장", save });
   function closeOnEscape(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    if (dirty && form.current?.closest("dialog.shared-duty-calendar-drawer")) return;
     event.preventDefault();
     event.stopPropagation();
     if (!locked) onCancel();
   }
 
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (invalid) return;
+  function save() {
+    if (invalid) return false;
     switch (intent.kind) {
       case "addStep":
-        onSave({ action: "add", title: title.trim(), estimatedMinutes: estimate, subtasks: stageDots, requirement });
-        break;
+        return onSave({ action: "add", title: title.trim(), estimatedMinutes: estimate, subtasks: stageDots, requirement });
       case "editStep":
-        onSave({ action: "update", title: title.trim(), estimatedMinutes: estimate, subtasks: initialSubtasks, requirement });
-        break;
+        return onSave({ action: "update", title: title.trim(), estimatedMinutes: estimate, subtasks: initialSubtasks, requirement });
       case "removeStep":
-        onSave({ action: "remove" });
-        break;
+        return onSave({ action: "remove" });
       case "addDot":
       case "editDot":
       case "removeDot": {
@@ -181,8 +183,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
         } else {
           subtasks = initialSubtasks.filter(value => value.key !== intent.subtask.key);
         }
-        onSave({ action: "update", title: intent.step.title, estimatedMinutes: intent.step.estimatedMinutes ?? null, subtasks });
-        break;
+        return onSave({ action: "update", title: intent.step.title, estimatedMinutes: intent.step.estimatedMinutes ?? null, subtasks });
       }
     }
   }
@@ -203,7 +204,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
   }
 
   const editHeading = intent.kind === "editStep";
-  return <form ref={form} className="workflow-timeline-editor" data-edit-heading={editHeading || undefined} onSubmit={save} onKeyDown={closeOnEscape}>
+  return <form ref={form} className="workflow-timeline-editor" data-edit-heading={editHeading || undefined} onSubmit={event => { event.preventDefault(); void save(); }} onKeyDown={closeOnEscape}>
     <fieldset disabled={locked || stale}>
       <legend>{subject}{removing ? " 삭제 확인" : creating ? " 추가" : " 수정"}</legend>
       {removing ? <p className="workflow-timeline-editor-wide">

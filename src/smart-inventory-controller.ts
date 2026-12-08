@@ -1,10 +1,10 @@
-import { dispatchStoragePrefix, firstOutstandingDispatch, forgetDispatch, rememberDispatch, type DispatchRecovery } from "./inventory-dispatch-recovery";
+import { receiptStoragePrefix, firstPendingReceipt, forgetPendingReceipt, rememberPendingReceipt } from "./pending-receipt-storage";
 import { opsUUID } from "./operations-model";
 import { InventoryValidationError, isPurposeCommand, parseInventoryCommand, stableInventoryJSON, usesStockExpiries } from "./smart-inventory-model";
 import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
 import type { InventoryCodeResolve } from "./inventory-field-types";
 import { InventoryCloudError } from "./smart-inventory-repository";
-import type { InventoryCommand, InventoryReceipt, InventoryRepository, InventoryResolve, InventoryScope, InventorySnapshot } from "./smart-inventory-types";
+import type { DispatchRecovery, InventoryCommand, InventoryReceipt, InventoryRepository, InventoryResolve, InventoryScope, InventorySnapshot } from "./smart-inventory-types";
 
 export type SmartInventoryState = {
   phase: "disconnected" | "loading" | "ready" | "denied" | "unavailable";
@@ -180,7 +180,7 @@ export class SmartInventoryController implements SmartInventoryPort {
       return;
     }
     if (error instanceof InventoryValidationError || error instanceof InventoryCloudError && ["invalid", "conflict"].includes(error.code)) {
-      if (mutation && this.pending?.command.type === "dispatch") forgetDispatch(this.dispatchPrefix, this.pending.id);
+      if (mutation && this.pending?.command.type === "dispatch") forgetPendingReceipt(this.dispatchPrefix, this.pending.id);
       this.pending = null;
       this.value.busy = false;
       this.value.resolving = false;
@@ -206,10 +206,10 @@ export class SmartInventoryController implements SmartInventoryPort {
         const snapshot = await this.repository!.read(scope);
         if (!this.current(scope, token)) return false;
         const allowed = snapshot.permissions.read && snapshot.permissions.write && snapshot.permissions.recipients && !!this.repository?.lookupDispatch;
-        const prefix = allowed ? this.dispatchPrefix ?? await dispatchStoragePrefix(scope) : null;
+        const prefix = allowed ? this.dispatchPrefix ?? await receiptStoragePrefix("dispatch", scope) : null;
         if (!this.current(scope, token)) return false;
         this.dispatchPrefix = prefix;
-        const recoveredId = firstOutstandingDispatch(prefix, this.pending?.id);
+        const recoveredId = firstPendingReceipt(prefix, this.pending?.id);
         const dispatchRecovery = recoveredId ? this.value.dispatchRecovery?.requestId === recoveredId
           ? this.value.dispatchRecovery : { requestId: recoveredId, status: "pending" as const } : undefined;
         this.value = { ...this.value, phase: "ready", snapshot: immutableInventorySnapshot(snapshot), lastCheckedAt: Date.now(), dispatchRecovery, message: this.pending ? "최신 원장을 확인했습니다. 결과 미확인 요청은 같은 입력으로 처리 여부를 확인하세요." : "", pendingRequestId: this.pending?.id ?? null };
@@ -298,7 +298,7 @@ export class SmartInventoryController implements SmartInventoryPort {
     }
     if (command.type === "dispatch" && !this.pending) {
       if (this.value.dispatchRecovery) return false;
-      this.value.recoveryStorageUnavailable = !!this.repository.lookupDispatch && !rememberDispatch(this.dispatchPrefix, id);
+      this.value.recoveryStorageUnavailable = !!this.repository.lookupDispatch && !rememberPendingReceipt(this.dispatchPrefix, id);
     }
     this.pending ??= { id, signature, command };
     const scope = { ...this.scope }, token = this.generation;
@@ -311,7 +311,7 @@ export class SmartInventoryController implements SmartInventoryPort {
       const receipt = await this.repository.command(scope, id, this.pending.command);
       if (!this.current(scope, token)) return false;
       committed = true;
-      if (command.type === "dispatch") { forgetDispatch(this.dispatchPrefix, id); this.value.recoveryStorageUnavailable = false; }
+      if (command.type === "dispatch") { forgetPendingReceipt(this.dispatchPrefix, id); this.value.recoveryStorageUnavailable = false; }
       this.pending = null;
       this.value.pendingRequestId = null;
       this.value.lastReceipt = receipt;
@@ -365,8 +365,8 @@ export class SmartInventoryController implements SmartInventoryPort {
     if (recovery?.requestId !== requestId || this.value.busy || this.value.resolving ||
       !this.value.snapshot?.permissions.recipients || !this.value.snapshot.permissions.read || !this.value.snapshot.permissions.write ||
       (recovery.status !== "found" && recovery.status !== "missing")) return;
-    forgetDispatch(this.dispatchPrefix, requestId);
-    const next = firstOutstandingDispatch(this.dispatchPrefix, this.pending?.id);
+    forgetPendingReceipt(this.dispatchPrefix, requestId);
+    const next = firstPendingReceipt(this.dispatchPrefix, this.pending?.id);
     this.value.dispatchRecovery = next ? { requestId: next, status: "pending" } : undefined;
     this.emit();
   }
