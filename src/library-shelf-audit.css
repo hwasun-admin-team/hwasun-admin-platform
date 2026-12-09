@@ -3,6 +3,15 @@
 .lb-audit-controls, .lb-audit-scan { padding: 14px; background: var(--lb-paper); border: 1px solid var(--lb-line); border-radius: 8px; }
 .lb-audit .lb-detail { color: var(--lb-sage-ink); background: var(--lb-sage-paper); border-color: var(--lb-sage-border); }
 .lb-audit-controls p { margin: 5px 0 0; color: var(--lb-muted); }
+.lb-audit-progress { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--lb-sage-border); border-radius: 8px; background: var(--lb-sage-paper); }
+.lb-audit-progress header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.lb-audit-progress header span { color: var(--lb-sage-ink); font-size: .875rem; }
+.lb-audit-review-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.library-workspace .lb-audit-review-buttons button { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 4px 12px; min-width: 0; text-align: left; }
+.lb-audit-review-buttons strong { color: var(--lb-sage-ink); white-space: nowrap; }
+.lb-audit-results-heading { scroll-margin-top: 16px; }
+.lb-audit-results-heading:focus-visible { outline: 3px solid var(--lb-focus); outline-offset: 2px; }
 .lb-audit-copies { margin: 0; padding: 0; list-style: none; overflow: hidden; border: 1px solid var(--lb-sage-border);
   border-bottom: 4px solid var(--lb-sage-border); border-radius: 8px; background: var(--lb-paper); }
 .library-workspace .lb-audit-copy-row { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
@@ -12,7 +21,10 @@
 .lb-audit-copies li strong, .lb-audit-copies li small { display: block; overflow-wrap: anywhere; }
 .lb-audit-copies li small { margin-top: 4px; color: var(--lb-muted); }
 .library-workspace .lb-audit button[aria-pressed=true] { color: var(--lb-sage-ink); border-color: var(--lb-sage-line); background: var(--lb-sage-selected); }
-.lb-audit-barcode-entry p { margin-top: 5px; color: var(--lb-muted); font-size: .875rem; }
+.lb-audit-barcode-entry p { margin-top: 5px; color: var(--lb-muted); font-size: .875rem; overflow-wrap: anywhere; }
 @container library-page (max-width: 38rem) {
   .lb-audit-controls, .lb-audit-scan { grid-template-columns: minmax(0,1fr); }
+}
+@container library-page (max-width: 30rem) {
+  .lb-audit-review-buttons { grid-template-columns: minmax(0,1fr); }
 }

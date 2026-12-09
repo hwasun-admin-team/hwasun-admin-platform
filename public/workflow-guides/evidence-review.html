@@ -1,0 +1,113 @@
+<!doctype html>
+<!--
+  Adapted from the Diagram Design swimlane example, commit 008ef50e.
+  https://github.com/cathrynlavery/diagram-design/blob/008ef50e3bedcb71f3579a7e91c731d2ca7a61b7/skills/diagram-design/assets/example-swimlane.html
+
+  MIT License
+  Copyright (c) 2025 Cathryn Lavery
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+-->
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>증빙 제출과 검토</title>
+  <style>
+    :root {
+      color: #17363c;
+      background: #edf3f2;
+      font-family: "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: clamp(1rem, 5vw, 3.5rem); }
+    main {
+      max-width: 62rem;
+      margin: auto;
+      padding: clamp(1rem, 4vw, 2.5rem);
+      background: #fff;
+      border: 1px solid #cbdad8;
+      border-radius: 12px;
+    }
+    h1 { margin: 0 0 .5rem; font-size: clamp(1.45rem, 4vw, 2rem); }
+    p { margin: 0 0 1.25rem; color: #496064; font-size: .9rem; }
+    .scroll { overflow: auto; border: 1px solid #d3e0de; border-radius: 8px; }
+    .scroll:focus-visible { outline: 2px solid #176e60; outline-offset: 3px; }
+    svg { display: block; width: 100%; min-width: 43rem; }
+    .lane { fill: #24464a; font-size: 15px; font-weight: 700; }
+    .node rect { fill: white; stroke: #a1b9b6; }
+    .node text { fill: #17363c; font-size: 15px; font-weight: 600; text-anchor: middle; }
+    .node.final rect { fill: #dbefe8; stroke: #176e60; }
+    .arrow { fill: none; stroke: #47686c; stroke-width: 2; marker-end: url(#arrow); }
+    .return { stroke: #98601d; stroke-dasharray: 6 4; marker-end: url(#return); }
+    .label { fill: #764d1f; font-size: 13px; text-anchor: middle; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>증빙 제출과 검토</h1>
+    <p>업무 단계의 증빙을 제출하고 검토 결과에 따라 보완하는 흐름입니다.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="역할별 증빙 처리 흐름">
+      <svg viewBox="0 0 880 286" role="img" aria-labelledby="diagram-title diagram-desc">
+        <title id="diagram-title">증빙 처리의 역할별 흐름</title>
+        <desc id="diagram-desc">요청자가 자료를 요청하면 담당자가 증빙을 제출하고 검토자가 확인한다. 검토 결과에 따라 증빙을 확정하거나 담당자에게 보완을 요청한다.</desc>
+        <defs>
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r=".9" fill="#c9dbd8"/>
+          </pattern>
+          <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <path d="M0 0 7 3.5 0 7Z" fill="#47686c"/>
+          </marker>
+          <marker id="return" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <path d="M0 0 7 3.5 0 7Z" fill="#98601d"/>
+          </marker>
+        </defs>
+        <path d="M0 0H880V286H0Z" fill="#f5f9f8"/>
+        <path d="M0 0H880V286H0Z" fill="url(#dots)"/>
+        <path d="M0 0H130V286H0Z" fill="#e6f0ee"/>
+        <path d="M130 0V286 M0 94H880 M0 186H880" stroke="#c5d7d4" fill="none"/>
+        <text class="lane" x="23" y="53">요청자</text>
+        <text class="lane" x="23" y="145">제출 담당자</text>
+        <text class="lane" x="23" y="237">검토자</text>
+        <path class="arrow" d="M292 47 H376 Q384 47 384 55 V114"/>
+        <path class="arrow" d="M450 139 H557 Q565 139 565 147 V206"/>
+        <path class="arrow" d="M632 232 H698"/>
+        <path class="arrow return" d="M498 232 H390 Q384 232 384 226 V165"/>
+        <text class="label" x="439" y="219">보완 요청</text>
+        <g class="node">
+          <rect x="160" y="23" width="132" height="48" rx="7"/>
+          <text x="226" y="53">자료 요청</text>
+        </g>
+        <g class="node">
+          <rect x="318" y="115" width="132" height="48" rx="7"/>
+          <text x="384" y="145">증빙 제출</text>
+        </g>
+        <g class="node">
+          <rect x="498" y="207" width="134" height="48" rx="7"/>
+          <text x="565" y="237">증빙 검토</text>
+        </g>
+        <g class="node final">
+          <rect x="700" y="207" width="132" height="48" rx="7"/>
+          <text x="766" y="237">검토 확정</text>
+        </g>
+      </svg>
+    </div>
+  </main>
+</body>
+</html>

@@ -7,7 +7,7 @@ import { LibrarySharedBarcodeDialog } from "./library-shared-barcode-dialog";
 import "./library-shelf-audit-copy.css";
 
 type Props = {
-  copy: ShelfAuditCopy; api: LibraryApi; editable: boolean; location: string; close: () => void;
+  copy: ShelfAuditCopy; api: LibraryApi; editable: boolean; location: string; close: (showReview: boolean) => void;
   onScan: (copyId: string, barcode: string, allowShared: boolean, requestId: string) => Promise<ShelfAuditScanResult>;
   onEdit: (copyId: string, note: string, command: LibraryCommand | undefined, requestId: string) => Promise<void>;
 };
@@ -43,6 +43,7 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [decision, setDecision] = useState<Decision | null>(null);
+  const [finishedCopy, setFinishedCopy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const view = lookup?.copyId === copy.id ? lookup : null;
   const book = view && "book" in view ? view.book : null;
@@ -59,7 +60,8 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
     initial.storageLocation.trim() !== fields.storageLocation.trim()));
   const conditionChanged = !!(initial && fields && initial.condition !== fields.condition);
   const dirty = metadataChanged || conditionChanged || (!!fields && fields.note.trim() !== (copy.note ?? ""));
-  const canScan = editable && !!location.trim() && !(view && "error" in view);
+  const sequenceComplete = finishedCopy === copy.id;
+  const canScan = editable && !sequenceComplete && !!location.trim() && !(view && "error" in view);
   const locked = busy || !!retry || !!error?.stale;
 
   useLayoutEffect(() => { target.current = copy.id; }, [copy.id]);
@@ -83,12 +85,12 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
     return () => { current = false; };
   }, [api, copy.id, copy.serial, reload]);
 
-  function requestClose() {
+  function requestClose(showReview = false) {
     if (writing.current) return;
     const warning = retry ? "저장 결과를 아직 확인하지 못했습니다. 창을 닫을까요?" :
       dirty ? "저장하지 않은 도서 정보와 메모를 닫을까요?" : "";
     if (warning && !window.confirm(warning)) return;
-    close();
+    close(showReview);
   }
 
   function showShared(intent: Scan, held = false) {
@@ -110,6 +112,7 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
         if (!mounted.current) return;
         acceptedScan = result.recorded;
         lastVerified.current = { copyId: intent.copyId, barcode: intent.barcode };
+        if (result.sequenceComplete) setFinishedCopy(intent.copyId);
         if (book?.barcode !== intent.barcode && target.current === intent.copyId) setReload(value => value + 1);
         setNotice(acceptedScan ? `도서 번호 ${libraryBookNumber(copy)} 실물 확인을 저장했습니다.`
           : `이미 확인한 도서입니다. 기존 확인 위치는 ${result.observed}입니다.`);
@@ -185,7 +188,7 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
   return <dialog ref={dialog} className="lb-dialog lb-audit-copy-dialog" aria-labelledby={id}
     onCancel={event => { event.preventDefault(); requestClose(); }}>
     <header className="lb-dialog-head"><h2 id={id}>서가 점검 도서</h2>
-      <button type="button" disabled={busy} onClick={requestClose}>닫기</button>
+      <button type="button" disabled={busy} onClick={() => requestClose()}>닫기</button>
     </header>
     <section className="lb-detail">
       <div className="lb-detail-meta">
@@ -204,6 +207,9 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
         </>}
       </dl>
       {copy.loaned && <small>조사 시작 시 대여 중</small>}
+      {copy.status === "mismatch" && <p className="lb-audit-location-hint">
+        장부 위치와 실제 확인 위치를 대조하세요. 장부를 수정해도 이번 점검의 확인 위치는 기록에 남습니다.
+      </p>}
     </section>
     {copy.note && <section className="lb-audit-copy-note" aria-label="저장된 점검 메모">
       <strong>저장된 점검 메모</strong><p>{copy.note}</p>
@@ -217,10 +223,14 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
     {editable && <>
       <section className="lb-audit-copy-scan" aria-label="실물 확인">
         <p>현재 서가 위치 <strong>{location.trim() || "지정 필요"}</strong></p>
+        {copy.loaned && copy.status === "unverified" && <p>실물이 서가로 돌아온 것을 확인했다면 스캔할 수 있습니다.</p>}
         {dirty && <p>메모와 도서 정보를 저장한 뒤 다음 책을 스캔할 수 있습니다.</p>}
-        <LibraryScanner label="실물 바코드" continuous disabled={!editable || !location.trim()}
-          paused={!canScan || locked || dirty || (!!shared && !shared.held)} targetKey={copy.id} controllerRef={scanner}
-          onScan={scan} onRepeatedCameraCode={repeatedBarcode} />
+        {sequenceComplete ? <div className="lb-detail-actions">
+          <p>연속 점검할 현장 미확인 도서가 없습니다.</p>
+          <button type="button" onClick={() => requestClose(true)}>점검 결과로 돌아가기</button>
+        </div> : <LibraryScanner label="실물 바코드" continuous disabled={!editable || !location.trim()}
+            paused={!canScan || locked || dirty || (!!shared && !shared.held)} targetKey={copy.id} controllerRef={scanner}
+            onScan={scan} onRepeatedCameraCode={repeatedBarcode} />}
       </section>
       {fields && book && <form className="lb-editor lb-audit-copy-edit" onSubmit={save}>
         <div className="lb-detail-actions">
