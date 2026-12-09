@@ -13,7 +13,7 @@ type Action = "list" | "detail" | "start" | "scan" | "pause" | "resume" | "submi
 type Transition = "pause" | "resume" | "submit" | "approve";
 const statusLabels = { confirmed: "확인 완료", unverified: "미확인", mismatch: "위치 불일치" } as const;
 type Status = keyof typeof statusLabels;
-type ReportFilter = Status | "review" | "";
+type ReportFilter = Status | "review" | "on-shelf" | "loaned-at-start" | "";
 type Session = {
   id: string; startedAt: string; closedAt: string | null; pausedAt: string | null; submittedAt: string | null;
   approvedAt: string | null; startedByName: string | null; submittedByName: string | null; approvedByName: string | null;
@@ -21,7 +21,7 @@ type Session = {
 type Observation = { id: string; serial: number; bookNumber?: string; observed: string | null; observedAt: string | null;
   observedByName: string | null; status: Status };
 export type ShelfAuditCopy = Observation & { title: string; expected: string; loaned: boolean; note: string | null; noteByName: string | null; noteAt: string | null };
-export type ShelfAuditScanResult = { recorded: boolean; observed: string };
+export type ShelfAuditScanResult = { recorded: boolean; observed: string; sequenceComplete: boolean };
 type Report = Session & { copies: ShelfAuditCopy[]; lastLocation: string | null; inspectorNames: string[]; canApprove: boolean };
 type ExportRow = { serial: number; bookNumber?: string; title: string; location: string; condition: "ok" | "missing" | "damaged";
   verified: boolean; loanedAt: string | null };
@@ -117,6 +117,8 @@ const reportHeader = ["조사 시작", "마감", "도서 번호", "도서명", "
   "확인자", "최종 수정 메모", "수정자", "수정 일시", "제출자", "승인자", "승인 일시"];
 const catalogueHeader = ["도서 번호", "도서명", "보관 위치", "실물 확인", "상태", "대여 일시"];
 const requiresReview = (copy: ShelfAuditCopy) => copy.status !== "confirmed";
+const needsShelfCheck = (copy: ShelfAuditCopy) => copy.status === "unverified" && !copy.loaned;
+const wasOnLoan = (copy: ShelfAuditCopy) => copy.status === "unverified" && copy.loaned;
 
 export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: LibraryApi; canWrite: boolean }) {
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -133,6 +135,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
   const pendingTransition = useRef<{ auditId: string; action: Transition; requestId: string; location?: string } | null>(null);
   const mounted = useRef(false);
   const inFlight = useRef(false);
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
   const locationId = useId();
   const alive = () => mounted.current && scope.active();
 
@@ -178,6 +181,31 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
     if (id) run(async () => showReport(report(await load(scope, alive, "detail", { p_audit_id: id }))));
   }
 
+  function refreshReport() {
+    if (!currentReport) {
+      select(selected);
+      return;
+    }
+    const { id, lastLocation } = currentReport;
+    run(async () => {
+      const next = report(await load(scope, alive, "detail", { p_audit_id: id }));
+      if (next.id !== id) invalid();
+      rememberSession(next);
+      setCurrentReport(next);
+      setLocation(entered => entered === (lastLocation ?? "") ? next.lastLocation ?? "" : entered);
+    });
+  }
+
+  function filterReport(next: ReportFilter) {
+    setFilter(next);
+    setShown(30);
+  }
+
+  function showExceptions(next: ReportFilter) {
+    filterReport(next);
+    resultsHeading.current?.focus();
+  }
+
   function start() {
     if (!canWrite) return;
     const id = pendingStart.current ??= crypto.randomUUID();
@@ -208,14 +236,16 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
         lastLocation: recorded ? observed : previous.lastLocation,
         copies: previous.copies.map(copy => copy.id === id ? { ...copy, ...next, bookNumber } : copy),
       });
+      let sequenceComplete = false;
       if (barcode && recorded) {
-        const nextCopy = currentReport.copies.slice(index + 1).find(copy => copy.id !== id && !copy.observedAt)
-          ?? currentReport.copies.slice(0, index).find(copy => !copy.observedAt);
+        const nextCopy = currentReport.copies.slice(index + 1).find(needsShelfCheck)
+          ?? currentReport.copies.slice(0, index).find(needsShelfCheck);
         if (nextCopy) setOpenCopy(nextCopy.id);
+        else sequenceComplete = true;
       }
       const result = recorded ? statusLabels[next.status] : `이미 확인한 도서 · 기존 확인 위치 ${observed}`;
       setNotice(`도서 번호 ${libraryBookNumber({ serial: next.serial, bookNumber })} · ${result}`);
-      return { recorded, observed };
+      return { recorded, observed, sequenceComplete };
     });
   }
   async function scanQR(raw: string) {
@@ -294,15 +324,25 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
       if (copy.observed) locations.add(copy.observed);
       if (copy.observedByName) inspectors.add(copy.observedByName);
       if (copy.noteByName) inspectors.add(copy.noteByName);
-      if (copy.loaned && copy.status === "unverified") awaiting++;
+      if (wasOnLoan(copy)) awaiting++;
     }
     return { copies, counts, locationOptions: [...locations].sort(), inspectors: [...inspectors], awaiting };
   }, [currentReport]);
   const reviewCount = counts.unverified + counts.mismatch;
+  const onShelfCount = counts.unverified - awaiting;
   const filtered = useMemo(() => filter === "review" ? copies.filter(requiresReview)
+    : filter === "on-shelf" ? copies.filter(needsShelfCheck)
+    : filter === "loaned-at-start" ? copies.filter(wasOnLoan)
     : filter ? copies.filter(copy => copy.status === filter) : copies, [copies, filter]);
-  const nextUnverified = copies.find(copy => !copy.observedAt);
+  const nextUnverified = copies.find(needsShelfCheck);
   const selectedCopy = openCopy ? copies.find(copy => copy.id === openCopy) : undefined;
+  function closeCopy(showReview: boolean) {
+    setOpenCopy(null);
+    if (!showReview) return;
+    filterReport(reviewCount > 0 ? "review" : "");
+    requestAnimationFrame(() => resultsHeading.current?.focus());
+  }
+
   return <section className="lb-audit" aria-label="서가 점검">
     <header className="lb-section-head"><div><h2>서가 점검</h2>
       <p>도서의 실물과 보관 위치를 확인하고 결과를 제출합니다.</p></div>
@@ -316,7 +356,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
       <div className="lb-form-actions">
         <button type="button" disabled={busy} onClick={() => exportCsv("catalog")}>장서 목록 CSV</button>
         <button type="button" disabled={busy} onClick={() => exportCsv("loans")}>대여 중 목록 CSV</button>
-        {selected && <button type="button" disabled={busy} onClick={() => select(selected)}>점검 다시 조회</button>}
+        {selected && <button type="button" disabled={busy} onClick={refreshReport}>점검 다시 조회</button>}
       </div>
     </div>
     {currentReport && <>
@@ -342,6 +382,21 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
             <button type="button" className="lb-primary" disabled={busy} onClick={() => transition("approve")}>점검 승인</button>}
         </div>
       </div>
+      <section className="lb-audit-progress" aria-label="이번 회차 점검 현황">
+        <header><h3>이번 회차 점검</h3>
+          <span>전체 {copies.length}권 중 실물 확인 {counts.confirmed + counts.mismatch}권</span></header>
+        <div className="lb-audit-review-buttons" role="group" aria-label="재확인 유형">
+          <button type="button" aria-pressed={filter === "on-shelf"} onClick={() => showExceptions("on-shelf")}>
+            <span>현장 확인 대상</span><strong>{onShelfCount}권</strong>
+          </button>
+          <button type="button" aria-pressed={filter === "mismatch"} onClick={() => showExceptions("mismatch")}>
+            <span>위치 불일치</span><strong>{counts.mismatch}권</strong>
+          </button>
+          <button type="button" aria-pressed={filter === "loaned-at-start"} onClick={() => showExceptions("loaned-at-start")}>
+            <span>미확인 · 시작 시 대여 중</span><strong>{awaiting}권</strong>
+          </button>
+        </div>
+      </section>
       {scanning && <div className="lb-audit-scan">
         <label className="lb-field" htmlFor={locationId}>현재 서가 위치
           <input id={locationId} list={`${locationId}-locations`} value={location} maxLength={120} disabled={busy}
@@ -353,19 +408,22 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
         <div className="lb-audit-barcode-entry">
           <button type="button" className="lb-primary" disabled={busy || !nextUnverified || !location.trim()}
             onClick={() => nextUnverified && setOpenCopy(nextUnverified.id)}>실물 바코드로 연속 점검</button>
-          <p>미확인 도서를 도서 번호 순서로 엽니다.</p>
+          {nextUnverified ? <p>다음 도서 <strong>{libraryBookNumber(nextUnverified)} · {nextUnverified.title}</strong>
+            {nextUnverified.expected && <> · 장부 위치 {nextUnverified.expected}</>}</p>
+            : <p>연속 점검할 현장 미확인 도서가 없습니다.</p>}
         </div>
         <LibraryScanner label="도서 QR" continuous disabled={!location.trim() || !!selectedCopy} paused={busy} targetKey={currentReport.id} onScan={scanQR} />
       </div>}
+      <h3 className="lb-audit-results-heading" ref={resultsHeading} tabIndex={-1}>점검 결과</h3>
       <div className="lb-form-actions" role="group" aria-label="점검 결과 필터">
-        <button type="button" aria-pressed={!filter} onClick={() => { setFilter(""); setShown(30); }}>전체 {copies.length}권</button>
-        <button type="button" aria-pressed={filter === "review"} onClick={() => { setFilter("review"); setShown(30); }}>재확인 {reviewCount}권</button>
-        {(Object.keys(statusLabels) as Status[]).map(key => <button type="button" key={key} aria-pressed={filter === key}
-          onClick={() => { setFilter(key); setShown(30); }}>{statusLabels[key]} {counts[key]}권</button>)}
+        <button type="button" aria-pressed={!filter} onClick={() => filterReport("")}>전체 {copies.length}권</button>
+        <button type="button" aria-pressed={filter === "review"} onClick={() => filterReport("review")}>재확인 {reviewCount}권</button>
+        {(["confirmed", "unverified"] as const).map(key => <button type="button" key={key} aria-pressed={filter === key}
+          onClick={() => filterReport(key)}>{statusLabels[key]} {counts[key]}권</button>)}
       </div>
       {awaiting > 0 && <p>미확인 {counts.unverified}권 중 조사 시작 시 대여 중 {awaiting}권</p>}
       {filtered.length ? <>
-        <ul className="lb-audit-copies">{filtered.slice(0, shown).map(copy => <li key={copy.id}>
+        <ul className="lb-audit-copies" aria-label="서가 점검 결과">{filtered.slice(0, shown).map(copy => <li key={copy.id}>
           <button type="button" className="lb-audit-copy-row" aria-label={`도서 번호 ${libraryBookNumber(copy)} ${copy.title}`} disabled={busy}
             onClick={() => setOpenCopy(copy.id)}>
             <span><strong>{libraryBookNumber(copy)} · {copy.title}</strong>
@@ -381,6 +439,6 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
     {notice && <p className="lb-feedback" role="status">{notice}</p>}
     {error && <p className="lb-error" role="alert">{error}</p>}
     {selectedCopy && <LibraryShelfAuditCopyDialog copy={selectedCopy} api={api} editable={scanning} location={location}
-      close={() => setOpenCopy(null)} onScan={scanCopy} onEdit={editCopy} />}
+      close={closeCopy} onScan={scanCopy} onEdit={editCopy} />}
   </section>;
 }

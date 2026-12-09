@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { seoulToday } from "./directory-presentation";
 import { LibraryError, libraryBookNumber, libraryBookStatus, parseLibraryBookNumber } from "./library-api";
 import type { BookSelection, LibraryApi, LibraryBorrower, LibraryCommand, LibraryHistory } from "./library-api";
 import { LibraryRentalReceiptButton } from "./library-rental-receipt";
@@ -280,6 +281,10 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
   const book = detail?.book;
   const currentBookId = book?.id ?? selectedBookId;
   const activeLoan = detail?.history.find(row => row.returnedAt === null && !row.cancelled);
+  const dueDate = activeLoan?.dueDate;
+  const today = dueDate ? seoulToday() : "";
+  const overdue = !!dueDate && dueDate < today;
+  const dueToday = !!dueDate && dueDate === today;
   const latest = detail?.history[0];
   const correction = latest && !latest.cancelled ? latest.returnedAt === null ? "correct_loan" : "correct_return" : null;
   const loanBlocked = book?.condition === "missing" || book?.condition === "damaged";
@@ -334,7 +339,11 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
         <dl className="lib-circ-current">
           {activeLoan.borrowerName && <div><dt>대여자</dt><dd>{activeLoan.borrowerName}</dd></div>}
           <div><dt>대여 일시</dt><dd>{timeFormat.format(new Date(activeLoan.loanedAt))}</dd></div>
-          {activeLoan.dueDate && <div><dt>반납 기한</dt><dd><time dateTime={activeLoan.dueDate}>{displayDate(activeLoan.dueDate)}</time></dd></div>}
+          {dueDate && <div><dt>반납 기한</dt><dd><time dateTime={dueDate}>{displayDate(dueDate)}</time>
+            {(dueToday || overdue) && <strong className="lib-circ-due-status" data-overdue={overdue}>
+              {overdue ? "반납 기한 경과" : "오늘 반납"}
+            </strong>}
+          </dd></div>}
           {activeLoan.rentalKind && <div><dt>대여 구분</dt><dd>{rentalName(activeLoan)}</dd></div>}
           {activeLoan.approverName && <div><dt>승인자</dt><dd>{activeLoan.approverName}</dd></div>}
           {activeLoan.extendedAt && <div><dt>7일 연장 완료</dt><dd>{displayDate(activeLoan.extendedAt)}{activeLoan.extendedByName && ` · ${activeLoan.extendedByName}`}</dd></div>}

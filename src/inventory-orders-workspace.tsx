@@ -237,9 +237,10 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
     {uncertain && form && writable && !dialog && <button type="button" disabled={locked} onClick={() => { setError(""); setDialog("edit"); }}>
       저장 요청한 입력값 확인</button>}
     <div className="si-table-wrap" role="region" tabIndex={0} aria-label="발주 목록"><table>
-      <thead><tr>{["물품·거래처", "발주일·납품 예정", "발주 수량", "입고", "미입고", "처리"].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
+      <thead><tr>{["물품·거래처", "발주일·납품 예정", "발주 수량", "누적 입고", "미입고", "처리"].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
       <tbody>{visible.map(row => <tr key={row.order.id}>
-        <th scope="row">{row.itemName}<small>{row.order.vendor}</small></th>
+        <th scope="row">{row.itemName}<small>{row.order.vendor}</small>
+          <small className="si-order-mobile-balances">발주 {count(row.order.quantity, row.unit)} · 누적 입고 {count(row.received, row.unit)}</small></th>
         <td>{row.order.orderedOn}{row.order.dueOn && <small>예정 {row.order.dueOn}</small>}</td>
         <td>{count(row.order.quantity, row.unit)}</td><td>{count(row.received, row.unit)}</td>
         <td>{count(row.closure ? row.order.quantity - row.closure.receivedQuantity : row.remaining, row.unit)}<small>{statusName[row.status]}</small></td>
@@ -284,8 +285,9 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
     {selected && !closingRow && <InventoryDialog title="발주 상세" onClose={() => setDialog(null)}>
       <h3>{selected.itemName}</h3>{selected.spec && <p>{selected.spec}</p>}<p>{selected.order.vendor} · {orderReference(selected.order)}</p>
       <dl className="si-order-detail">{[["발주일", selected.order.orderedOn], ["납품 예정일", selected.order.dueOn || "미지정"],
-        ["발주 수량", count(selected.order.quantity, selected.unit)], ["실입고", count(selected.received, selected.unit)],
-        ["미입고", count(selected.remaining, selected.unit)], ["상태", statusName[selected.status]]].map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        ["발주 수량", count(selected.order.quantity, selected.unit)], ["누적 입고", count(selected.received, selected.unit)],
+        ["미입고", count(selected.closure ? selected.order.quantity - selected.closure.receivedQuantity : selected.remaining, selected.unit)],
+        ["상태", statusName[selected.status]]].map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {selected.status === "archived" && <p>이전 발주의 입고 수량이 정정되었습니다. 추가 입고는 현재 발주에서 진행하세요.</p>}
       {selected.closure && <div className="si-order-closure"><h3>잔량 종결 기록</h3>
         <p>{seoulToday(new Date(selected.closure.closedAt))} · 당시 입고 {count(selected.closure.receivedQuantity, selected.unit)}

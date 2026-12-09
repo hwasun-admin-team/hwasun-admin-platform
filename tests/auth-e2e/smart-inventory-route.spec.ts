@@ -1530,12 +1530,21 @@ for (const width of [1440, 390]) {
     await expect(page.locator("#si-tab-orders")).toHaveAttribute("aria-selected", "true");
     const delivered = receipt.getByLabel("실수령 수량", { exact: true });
     const receive = receipt.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
-    await expect(delivered).toHaveValue("10");
+    const balance = receipt.locator(".si-order-quantities");
+    await expect(balance.locator("dl")).toHaveText("발주 수량10 개누적 입고0 개이번 입고—입고 후 남을 수량—");
+    await expect(delivered).toHaveValue("");
+    await expect(receipt.locator("#oi-purchase-confirm")).toBeDisabled();
     await expect(receive).toBeDisabled();
+    await receipt.getByRole("button", { name: "잔량 전부 입력", exact: true }).click();
+    await expect(delivered).toHaveValue("10");
+    await expect(balance.locator("dl")).toHaveText("발주 수량10 개누적 입고0 개이번 입고10 개입고 후 남을 수량0 개");
+    expect(api.attempts).toHaveLength(1);
     await delivered.fill("11");
     await expect(receipt.getByRole("alert")).toContainText("발주 잔량을 초과");
     await expect(receive).toBeDisabled();
+    await expect(balance.locator("dl")).toHaveText("발주 수량10 개누적 입고0 개이번 입고—입고 후 남을 수량—");
     await delivered.fill("6");
+    await expect(balance.locator("dl")).toHaveText("발주 수량10 개누적 입고0 개이번 입고6 개입고 후 남을 수량4 개");
     await receipt.getByLabel("구매 단가", { exact: true }).fill("1200");
     await receipt.getByLabel("증빙번호", { exact: true }).fill("SYNTHETIC-DELIVERY");
     await receipt.locator("#oi-purchase-confirm").check();
@@ -1568,7 +1577,9 @@ for (const width of [1440, 390]) {
       lines: [{ itemId, item: null, quantity: 6, unitPrice: 1200 }],
     });
     await row.getByRole("button", { name: "입고 검수", exact: true }).click();
-    await expect(receipt.getByLabel("실수령 수량", { exact: true })).toHaveValue("4");
+    await expect(balance.locator("dl")).toHaveText("발주 수량10 개누적 입고6 개이번 입고—입고 후 남을 수량—");
+    await expect(delivered).toHaveValue("");
+    await expect(balance).toContainText("검수 시작 시 잔량 4 개");
     if (width === 1440) {
       await receipt.getByRole("button", { name: "증빙 파일로 검수", exact: true }).click();
       const intake = page.getByRole("tabpanel", { name: "재고 등록", exact: true });
@@ -1581,9 +1592,11 @@ for (const width of [1440, 390]) {
       const link = page.getByRole("dialog", { name: "검수표에 발주 연결", exact: true });
       await link.getByRole("button", { name: new RegExp(vendor) }).click();
       await expect(intake.getByRole("button", { name: "발주 연결 해제", exact: true })).toBeVisible();
+      await expect(intake.locator(".si-order-quantities dl")).toHaveText("발주 수량10 개누적 입고6 개이번 입고4 개입고 후 남을 수량0 개");
       expect(stock(state)).toBe(11);
     } else {
       await receipt.press("Escape");
+      await expect(row.getByText("발주 10 개 · 누적 입고 6 개", { exact: true })).toBeVisible();
     }
     await expect(receipt).toHaveCount(0);
 
