@@ -219,11 +219,13 @@ test("a colleague follows their account notification to one private stage, repli
     await scenario(second, "operator", [], {helpRpc});
     await evidenceRoutes(second,ids.operator);
     await second.getByRole("button", {name:"내 알림"}).click();
-    const alert = second.locator('a[href*="stageHelp="]').first();
+    const notification = second.getByRole("article", { name: title, exact: true });
+    const alert = notification.getByRole("link", { name: "답변하기 · " + title, exact: true });
     await expect(alert).toBeVisible();
     await expect(alert).toHaveAttribute("data-received-request","true");
-    await expect(alert).toContainText("받은 요청");
-    await expect(alert).toContainText("점 업무 · " + dot.title + " (요청 당시 1번)");
+    await expect(notification).toHaveAttribute("data-attention", "true");
+    await expect(notification.getByText("받은 요청", { exact: true })).toBeVisible();
+    await expect(notification.getByText("점 업무 · " + dot.title + " (요청 당시 1번)", { exact: true })).toBeVisible();
     const address = (await alert.getAttribute("href"))!;
     await alert.click();
     const request = second.getByRole("dialog", {name:"단계 자료 요청"});
