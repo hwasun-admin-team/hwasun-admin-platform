@@ -26,6 +26,7 @@ export const viewRoutes: Record<string, string> = {
   approvals: "결재 업무실",
   education: "교육 업무실",
   inventory: "물품 업무실",
+  "inventory-workroom": "물품 업무실",
   participation: "참여 업무실",
   dashboard: "책임자 대시보드",
   decisions: "결정사항",
@@ -46,8 +47,19 @@ export function pageFromUrl(href: string): string {
   const value = new URL(href).searchParams.get("view") || "home";
   return Object.hasOwn(viewRoutes, value) ? viewRoutes[value] : "안내";
 }
-export function pageUrl(href: string, page: string): string {
-  const view = Object.keys(viewRoutes).find((key) => viewRoutes[key] === page);
+
+export function normalizeLegacyInventoryUrl(href: string, operationalInventory: boolean): string {
+  if (!operationalInventory) return href;
+  const url = new URL(href);
+  if (url.searchParams.get("view") !== "inventory") return href;
+  url.searchParams.set("view", "operations-inventory");
+  return url.href;
+}
+
+export function pageUrl(href: string, page: string, operationalInventory = false): string {
+  const view = operationalInventory && page === viewRoutes.inventory
+    ? "inventory-workroom"
+    : Object.keys(viewRoutes).find((key) => viewRoutes[key] === page);
   if (!view) throw new Error("알 수 없는 업무 화면입니다.");
   const url = new URL(authCallbackContext(href).cleanHref);
   url.searchParams.set("view", view);

@@ -177,13 +177,15 @@ export class RolePageAccessWorkspace {
       const meta = overlap ? '<span class="rp-overlap-tag">기본 · 공통</span>' : "";
       const shortcut = !fixed.has(key) && mode === "individual" ? `<button type="button" class="rp-person-shortcut" data-rp-customize-page="${key}" aria-label="${esc(screen.title)} 개인 추가 권한 설정" ${locked || stale || stored.blockedPages.includes(key) ? "disabled" : ""}>대상 선택</button>` : "";
       const recovery = this.role === "operator" && key === "settings-access" ? '<small class="rp-recovery-note">기관 권한 관리자는 항상 열 수 있습니다.</small>' : "";
+      const inventory = screen.view === "operations-inventory";
+      const inventoryHelp = inventory ? '<small id="rp-inventory-help" class="rp-page-help">재고 원장을 열려면 메뉴 허용과 사람별 물품관리 조회 권한이 필요합니다. 입고·수정에는 수정·등록 권한도 필요합니다.</small>' : "";
       const controls = fixed.has(key) ? `<span data-rp-fixed="${key}" class="rp-fixed-setting">항상 허용</span>` :
-        `<div class="rp-mode-options" role="radiogroup" aria-labelledby="rp-name-${key}">${modes.map(({ value, label }) => {
+        `<div class="rp-mode-options" role="radiogroup" aria-labelledby="rp-name-${key}"${inventory ? ' aria-describedby="rp-inventory-help"' : ""}>${modes.map(({ value, label }) => {
           const id = `rp-mode-${key}-${value}`;
           return `<label class="rp-mode-option"><input type="radio" id="${id}" name="rp-mode-${key}" data-rp-page="${key}" value="${value}" aria-label="${esc(screen.title)} ${label}" ${mode === value ? "checked" : ""} ${locked || stale ? "disabled" : ""}><span>${value === "blocked" ? '<b aria-hidden="true">×</b> ' : ""}${label}</span></label>`;
         }).join("")}</div>`;
       return `<div class="rp-policy-row" data-rp-row="${key}" data-rp-overlap="${overlap}" data-rp-search-text="${esc(group + " " + screen.title)}">
-        <div class="rp-page-name"><span class="rp-page-group">${esc(group)}</span><div><strong id="rp-name-${key}">${esc(screen.title)}</strong>${meta}${shortcut}</div>${recovery}</div>${controls}</div>`;
+        <div class="rp-page-name"><span class="rp-page-group">${esc(group)}</span><div><strong id="rp-name-${key}">${esc(screen.title)}</strong>${meta}${shortcut}</div>${recovery}${inventoryHelp}</div>${controls}</div>`;
     };
     const changeStatus = stale ? "다른 관리자가 설정을 변경했습니다. 저장된 설정을 다시 불러온 뒤 선택하세요." :
       draft ? "저장할 변경 사항이 있습니다." : "";

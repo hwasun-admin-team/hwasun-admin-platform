@@ -63,6 +63,8 @@ test("permission tabs preserve the person's form and distinguish inherited, cond
   const common = page.locator("#aa-panel-pages [data-rp-section=common]");
   for (const label of ["기관운영", "문서·자료", "평가·성과"]) await expect(common).toContainText(label);
   const inventory = common.locator('[data-rp-page="operations-inventory"][value="all"]');
+  const inventoryRow = common.locator('[data-rp-row="operations-inventory"]');
+  await expect(inventoryRow.getByRole("radiogroup")).toHaveAccessibleDescription(/메뉴 허용과 사람별 물품관리 조회 권한.*수정·등록 권한/);
   await expect(inventory).not.toBeChecked();
   await inventory.check();
   const program = page.locator('[data-rp-page="education-programs"][value="individual"]');
