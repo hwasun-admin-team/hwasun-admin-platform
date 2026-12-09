@@ -27,6 +27,15 @@
   overflow-wrap: anywhere;
 }
 .workflow-reference-content li > span, .workflow-reference-content li > small { color: #4c655e; font-size: .86rem; }
+.workflow-reference-guide {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0 12px 8px;
+  color: #176b5a;
+  font-weight: 650;
+  text-underline-offset: .2em;
+}
 .workflow-reference-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .workflow-reference-actions button { font-size: .86rem; }
 .workflow-reference-content .workflow-reference-choice { display: flex; align-items: center; gap: 7px; cursor: pointer; }

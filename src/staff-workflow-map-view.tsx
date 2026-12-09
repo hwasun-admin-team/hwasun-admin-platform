@@ -707,7 +707,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
       {layout.error && <div className="work-map-error" role="alert">{layout.error}
         <button type="button" disabled={loading} onClick={() => setRefresh(n => n + 1)}>배치 다시 조회</button></div>}
       {(notice || boardError) && <p className={boardError ? "work-map-error" : "work-map-message"} role={boardError ? "alert" : "status"}>{boardError || notice}</p>}
-      {!!visible.length && <div className="work-map-legend" aria-label="연결선 범례">
+      {!!visible.length && <div className="work-map-legend" data-mode={mode} aria-label="연결선 범례">
         <span data-line="recorded">상하위 업무</span><span data-line="plan">단계·DOT</span>
         <span data-line="related">관련 띠업무</span><span data-line="muted">날짜별 회차</span>
       </div>}

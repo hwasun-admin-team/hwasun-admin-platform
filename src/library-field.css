@@ -49,6 +49,8 @@
 .lib-circ-current { display: flex; flex-wrap: wrap; gap: .55rem .7rem; margin: 0; }
 .lib-circ-current div { display: grid; gap: .2rem; flex: 1 0 auto; max-width: 100%; padding: .55rem .7rem; border-radius: .35rem; background: var(--lb-sage-paper); }
 .lib-circ-current dt { color: var(--lb-muted); font-size: .85rem; }.lib-circ-current dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.lib-circ-due-status { display: block; width: fit-content; margin-block-start: .25rem; padding: .08rem .45rem; border-radius: .35rem; font-size: .8rem; background: #fae8c6; color: #6e430d; }
+.lib-circ-due-status[data-overdue=true] { background: #f8e2da; color: #832f1a; }
 .lib-circ-history { border-top: 1px solid var(--lb-line); }.lib-circ-history summary { cursor: pointer; padding-block: .8rem; }.lib-circ-history ul { list-style: none; padding: 0; margin: 0; }
 .lib-circ-history li { display: flex; flex-wrap: wrap; gap: .35rem .85rem; border-bottom: 1px solid var(--lb-line); padding: .55rem 0; }
 @media (max-width: 32rem) { .lib-field-input-row { flex-wrap: wrap; }.lib-field-input-row input { flex-basis: 9rem; }.lib-field-input-row button { flex-grow: 1; }.lib-field-paging { flex-wrap: wrap; }.lib-circ-heading { flex-wrap: wrap; } }

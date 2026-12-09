@@ -2156,7 +2156,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             itemEditorOpen={!!d.item} onCreateItem={(initialName?: string) => w.newItem(undefined, initialName)} canWrite={w.canWrite()} busy={locked}
             onConfirm={cmd => w.saveCatalogChange(cmd, snapshot)} onReceive={target => {
               if (!w.canWrite() || w.locked()) return;
-              d.receivingOrder = { ...target, fields: newOrderDeliveryFields(target.remaining, w.categoryOf(target.itemId)) }; d.message = ""; d.error = false; w.notify();
+              d.receivingOrder = { ...target, fields: newOrderDeliveryFields(w.categoryOf(target.itemId)) }; d.message = ""; d.error = false; w.notify();
             }} />}
           {d.tab === "orders" && d.receivingOrder && w.canWrite() && <OrderDeliveryDialog key={d.receivingOrder.purchaseId}
             snapshot={snapshot} target={d.receivingOrder} fields={d.receivingOrder.fields}
@@ -2173,7 +2173,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
           {d.tab === "items" && <ItemsPanel w={w} s={snapshot} />}
           {d.tab === "receive" && <ReceivePanel key={snapshot.actorId + ":" + snapshot.projectId} w={w} s={snapshot}
             orderPicker={w.canWrite() && !w.activeDocumentSaved() && !d.field.quick.open && <OrderLinkPicker key={d.receive.id}
-              snapshot={snapshot} disabled={locked} suggestedId={d.suggestedOrderId} linked={d.receive.linkedOrder}
+              snapshot={snapshot} disabled={locked} suggestedId={d.suggestedOrderId} linked={d.receive.linkedOrder} receiptLines={d.receive.lines}
               onLink={target => w.linkReviewedOrder(target)} onUnlink={() => { if (!w.locked()) w.change(state => { delete state.receive.linkedOrder; }); }} />} />}
           {d.tab === "scan" && <ScanPanel w={w} s={snapshot} />}
           {d.tab === "history" && <HistoryPanel w={w} s={snapshot} />}

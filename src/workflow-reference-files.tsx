@@ -6,6 +6,7 @@ import {
   type MapFileItem, type StaffWorkflowFile, type WorkflowFileReference,
 } from "./staff-workflow-files-api";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
+import evidenceGuideUrl from "./assets/evidence-review.html?url";
 import "./shared-duty-disclosure.css";
 import "./workflow-reference-files.css";
 
@@ -33,7 +34,11 @@ export function WorkflowReferenceFiles(props: Props) {
   if (props.mode === "picker" && props.inline) return list;
   return <details className={"workflow-reference-files" + disclosure} open={open} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary><span>{title}</span>{picked > 0 && <> <small>{picked}개 선택</small></>}</summary>
-    {open && list}
+    {open && <>
+      {list}
+      {props.mode === "saved" && <a className="workflow-reference-guide"
+        href={evidenceGuideUrl} target="_blank" rel="noopener">증빙 처리 흐름 보기</a>}
+    </>}
   </details>;
 }
 
