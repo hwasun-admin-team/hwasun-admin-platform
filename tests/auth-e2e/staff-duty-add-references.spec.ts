@@ -71,8 +71,8 @@ test("saved DOT and band connect existing originals without an archive and prese
 
     const other = await reader.newPage();
     await openCalendar(other, "applicant");
-    const team = other.getByRole("button", { name: "팀원 공유 업무", exact: true });
-    if (await team.isVisible()) await team.click();
+    await other.getByRole("group", { name: "보기 범위", exact: true })
+      .getByRole("button", { name: "공유 업무", exact: true }).click();
     const readonly = await openFiles(other, bandTitle);
     await expect(readonly.getByRole("button", { name: "기존 자료 연결" })).toHaveCount(0);
     await readonly.locator("summary").filter({ hasText: "연결된 참고 자료" }).click();

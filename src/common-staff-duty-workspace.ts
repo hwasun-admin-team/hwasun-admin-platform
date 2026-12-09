@@ -10,6 +10,7 @@ import { dutyDefaultChanges, isRepeatingDuty } from "./staff-duty-default-change
 import { createStaffDutyDefaultsApi, staffDutyDefaultValues, StaffDutyDefaultError, type StaffDutyDefaultSnapshot, type StaffDutyDefaultValues } from "./staff-duty-defaults-api";
 import type { DutyStorageScope } from "./staff-duty-storage";
 import type { SharedDutyTemplate } from "./shared-staff-duty";
+import type { CalendarOverlayAccess } from "./shared-duty-calendar-overlays";
 import { calendarDrawerAccessRestored, calendarDrawerLeaveRequest, protectedCalendarDrawer } from "./shared-duty-drawer-events";
 import "./common-staff-duty-workspace.css";
 import "./staff-duty-default-changes.css";
@@ -62,7 +63,11 @@ export class CommonStaffDutyWorkspace {
   private pending = false;
   private procedurePending = false;
   private procedureReloadToken = 0;
-  constructor(private readonly client: SupabaseClient | null) {}
+  private calendarOverlayAccess: CalendarOverlayAccess | undefined;
+  constructor(
+    private readonly client: SupabaseClient | null,
+    private readonly readCalendarOverlayAccess?: () => CalendarOverlayAccess,
+  ) {}
 
   get mounted() { return !!this.host?.isConnected; }
   get holdingDraft() { return this.heldControls.length > 0; }
@@ -77,11 +82,17 @@ export class CommonStaffDutyWorkspace {
   }
   connect(scope: WorkspaceScope, policyVerified = false) {
     const sameActor = this.scope?.userId === scope.userId && this.scope.projectId === scope.projectId;
+    const overlayAccess = this.readCalendarOverlayAccess?.();
     if (sameActor && !this.suspended && this.scope?.canManage === scope.canManage
       && !!this.scope.canViewTeam === !!scope.canViewTeam && this.scope.pageRole === scope.pageRole) {
       if (policyVerified && this.heldControls.length) {
         this.releaseControls();
         window.dispatchEvent(new Event(calendarDrawerAccessRestored));
+      }
+      const prior = this.calendarOverlayAccess;
+      if (prior?.academic !== overlayAccess?.academic || prior?.leave !== overlayAccess?.leave || prior?.service !== overlayAccess?.service) {
+        this.calendarOverlayAccess = overlayAccess;
+        this.renderShared?.();
       }
       return;
     }
@@ -91,6 +102,7 @@ export class CommonStaffDutyWorkspace {
     else if (managementChanged) this.clearDraft();
     const currentScope = { ...scope };
     this.scope = currentScope;
+    this.calendarOverlayAccess = overlayAccess;
     this.suspended = false;
     this.boardApi = this.client ? createDutyBoardApi(this.client, currentScope, () => this.scope === currentScope && !this.suspended) : null;
     if (scope.canManage) this.duties.setScope(currentScope, this.boardApi ?? undefined);
@@ -327,6 +339,7 @@ export class CommonStaffDutyWorkspace {
         ) : null;
         root.render(createElement(Fragment, null, createElement(SharedStaffDuty, {
           client, scope, canManage: scope.canManage, canViewTeam: scope.canViewTeam,
+          calendarOverlayAccess: this.calendarOverlayAccess,
           templates: savedBoard ? boardTemplates(savedBoard, defaults?.boardRoleId) : undefined,
           boardOpen: this.boardOpen,
           boardDomains: savedBoard?.domains, defaults, defaultsUnavailable, onSaveDefault: saveDefault, onRefreshDefaults: readDefaults,
@@ -398,6 +411,7 @@ export class CommonStaffDutyWorkspace {
     this.host?.replaceChildren();
     this.host = null;
     this.scope = null;
+    this.calendarOverlayAccess = undefined;
     this.suspended = false;
   }
   leave() {

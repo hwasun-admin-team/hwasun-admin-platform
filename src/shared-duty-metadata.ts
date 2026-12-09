@@ -49,12 +49,18 @@ export function validDutyMetadata(value: unknown): value is DutyMetadata {
     typeof m.memo === "string" && [...m.memo].length <= 2000 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(m.memo);
 }
 
+function budgetBadgeParts(budget: Budget) {
+  return {
+    source: budget.budgetSource === "교육청" ? "교" : budget.budgetSource === "지자체" ? "지" : null,
+    method: budget.paymentMethod === "계좌이체" ? "이체" : budget.paymentMethod,
+  };
+}
+
 export function dutyBudgetBadge(budget?: Budget | null): string {
   if (budget?.expenditure == null) return "미입력";
   if (!budget.expenditure) return "무지출";
-  const source = budget.budgetSource === "교육청" ? "교" : budget.budgetSource === "지자체" ? "지" : "미정";
-  const method = budget.paymentMethod === "계좌이체" ? "이체" : budget.paymentMethod ?? "미정";
-  return source === "미정" && method === "미정" ? "미정" : `${source}·${method}`;
+  const { source, method } = budgetBadgeParts(budget);
+  return !source && !method ? "미정" : `${source ?? "미정"}·${method ?? "미정"}`;
 }
 
 export function dutyBudgetSummary(budget?: Budget | null): string {
@@ -62,4 +68,15 @@ export function dutyBudgetSummary(budget?: Budget | null): string {
   const terms = ["지출 있음", budget.budgetSource ?? "예산 출처 미정", budget.paymentMethod ?? "결제 방식 미정"];
   if (budget.amount != null) terms.push(budget.amount.toLocaleString("ko-KR") + "원");
   return terms.join(" · ");
+}
+
+export function calendarDutyBudget(budget?: Budget | null) {
+  if (budget?.expenditure !== true) return null;
+
+  const { source, method } = budgetBadgeParts(budget);
+  const amount = budget.amount == null ? null : budget.amount.toLocaleString("ko-KR") + "원";
+  return {
+    badge: [source, method].filter(Boolean).join("·"),
+    summary: ["지출 있음", budget.budgetSource, budget.paymentMethod, amount].filter(Boolean).join(" · "),
+  };
 }

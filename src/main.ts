@@ -390,7 +390,14 @@ const accountPasswordWorkspace = new AccountPasswordWorkspace(
     onBusyChange: busy => { authBusy = busy; render(); },
   },
 );
-const commonStaffDuty = new CommonStaffDutyWorkspace(cloud?.client ?? null);
+const commonStaffDuty = new CommonStaffDutyWorkspace(cloud?.client ?? null, () => {
+  const canRead = (page: string) => canOpenPage(page) && withinBusinessScope(page);
+  return {
+    academic: canRead("학사일정"),
+    leave: canRead("연차·복무"),
+    service: canRead("출장·복무") || canRead("출장·여비"),
+  };
+});
 const stageNotifications = staffHelpNotifications();
 const isStaffDutyPage = (page = tab) => page === staffDutyPage;
 const isStaffDirectoryPage = (page = tab) => page === "직원·업무분장";
