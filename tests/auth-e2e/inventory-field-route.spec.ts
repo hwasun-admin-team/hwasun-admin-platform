@@ -654,6 +654,18 @@ test.describe("field controls", () => {
 
     await quickScan(page, barcode);
     await expect(submit).toBeEnabled();
+    const scanned = page.locator(`[data-quick-code="${barcode}"]`);
+    const quantityShortcut = scanned.getByRole("button", { name: /^1행 입고 수량 .* 수정$/ });
+    await expect(quantityShortcut).toHaveText("수량1");
+    await quantityShortcut.press("Enter");
+    const quantity = scanned.getByLabel("입고 수량", { exact: true });
+    await expect(quantity).toBeFocused();
+    await quantity.fill("3");
+    await scanned.locator(".si-quick-details-toggle").click();
+    await quickScan(page, barcode);
+    await expect(scanned).toHaveCount(1);
+    await expect(quantityShortcut).toHaveText("수량3");
+    await expect(quantity).toBeHidden();
     await expect(page.locator("#si-quick-code-toggle")).toHaveCount(0);
     const pending = page.getByLabel("다음 QR·바코드", { exact: true });
     await pending.fill(unknownCode);
@@ -675,6 +687,9 @@ test.describe("field controls", () => {
         expect(target!.x).toBeGreaterThanOrEqual(0);
         expect(target!.x + target!.width).toBeLessThanOrEqual(width);
       }
+      const quickQuantity = (await quantityShortcut.boundingBox())!;
+      expect(quickQuantity.x).toBeGreaterThanOrEqual(0);
+      expect(quickQuantity.x + quickQuantity.width).toBeLessThanOrEqual(width);
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await print.locator("..").tap({ position: { x: 48, y: 23 } });
@@ -694,7 +709,7 @@ for (const [viewport, mobile] of [
       isMobile: mobile,
       hasTouch: mobile,
     });
-    test(`stock QR lookup shows registration without an inspection or a write (${viewport})`, async ({ page }) => {
+    test(`stock QR lookup shows registration without an inspection or a write (${viewport})`, async ({ page }, testInfo) => {
       const api = await fieldService(page);
       const state = api.data.get(projects.first)!;
       if (mobile) state.permissions = { read: true, write: false, recipients: false };
@@ -717,25 +732,30 @@ for (const [viewport, mobile] of [
         await expect(result).toContainText(text);
       }
       await expect(result).toContainText(/5\s*개/);
-      await page.screenshot({ path: `/tmp/inventory-field-lookup-${viewport}.png`, fullPage: true });
+      const history = dialog.getByRole("button", { name: "이 물품 입출고 이력" });
+      await expect(history).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`inventory-field-lookup-${viewport}.png`), fullPage: true });
       for (const [code, status] of [[unknownCode, "unregistered"], ["RETIRED-01", "inactive"], [canonical(projects.second), "error"]]) {
         await dialog.locator("#si-stock-lookup-clear").click();
         await input.fill(code);
         await dialog.locator("#si-stock-lookup-submit").click();
         await expect(result).toHaveAttribute("data-lookup-state", status);
         await expect(result).not.toContainText("SYNTHETIC_FIRST_STOCK");
+        await expect(history).toBeHidden();
       }
+      await expect(search).toHaveValue("SYNTHETIC_FIRST_OTHER");
       await dialog.locator("#si-stock-lookup-clear").click();
       await showCameraBarcode(page, barcode);
       await dialog.locator("#si-stock-lookup-camera").click();
       await expect(result).toHaveAttribute("data-lookup-state", "registered");
       await expect(result).toContainText(barcode);
-      await dialog.getByRole("button", { name: "QR·바코드 등록 확인 닫기" }).click();
+      await history.click();
       await expect(dialog).toBeHidden();
+      await expect(page.locator("#si-panel-history")).toBeFocused();
+      await expect(page.locator(".si-journal-scope")).toContainText("SYNTHETIC_FIRST_STOCK");
       await expect.poll(() => page.evaluate(() => (window as unknown as {
         inventoryFieldCameraProbe: { active: number };
       }).inventoryFieldCameraProbe.active)).toBe(0);
-      await expect(search).toHaveValue("SYNTHETIC_FIRST_OTHER");
       expect(api.lookups).toEqual([canonical(), unknownCode, barcode]);
       expect(api.attempts).toEqual([]);
       expect(state).toEqual(before);
@@ -899,6 +919,7 @@ for (const [viewport, mobile] of [
         await expect(row.getByLabel("규격(미기재 가능)", { exact: true })).toBeHidden();
         await expect(row.locator("[data-quick-name]")).toBeVisible();
         await expect(row.getByLabel("입고 수량", { exact: true })).toBeHidden();
+        await expect(row.getByRole("button", { name: /행 입고 수량 1 수정/ })).toBeVisible();
       }
       const date = page.locator("#si-quick-date");
       await expect(date).toBeVisible();
@@ -910,10 +931,29 @@ for (const [viewport, mobile] of [
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       }
       await page.screenshot({ path: testInfo.outputPath(`inventory-field-compact-${viewport}.png`), fullPage: true });
-      await expandQuickDetails(first);
+      const quantityShortcut = first.getByRole("button", { name: /^1행 입고 수량 .* 수정$/ });
+      if (mobile) await quantityShortcut.tap();
+      else await quantityShortcut.click();
+      const quantity = first.getByLabel("입고 수량", { exact: true });
+      await expect(quantity).toBeFocused();
+      await quantity.fill("0");
+      await first.locator(".si-quick-details-toggle").click();
+      await save.click();
+      await expect(quantity).toBeFocused();
+      await expect(quantity).toHaveAttribute("aria-invalid", "true");
+      await expect(quantity).toHaveAccessibleDescription("1~1,000,000 사이의 정수를 입력하세요.");
+      expect(api.attempts).toEqual([]);
+      await first.locator(".si-quick-details-toggle").click();
+      await expect(quantity).toBeHidden();
+      await expect(quantityShortcut).toContainText("!");
+      await expect(quantityShortcut).toHaveAccessibleDescription("1~1,000,000 사이의 정수를 입력하세요.");
+      await quantityShortcut.press("Enter");
+      await expect(quantity).toBeFocused();
       const spec = first.getByLabel("규격(미기재 가능)", { exact: true });
       await spec.fill("A5");
-      await first.getByLabel("입고 수량", { exact: true }).fill("2");
+      await quantity.fill("2");
+      await expect(quantity).not.toHaveAttribute("aria-invalid", "true");
+      await expect(quantityShortcut).toHaveText("수량2");
       await expect(second.locator(".si-quick-details-toggle")).toHaveAttribute("aria-expanded", "false");
       await page.screenshot({ path: testInfo.outputPath(`inventory-field-details-${viewport}.png`), fullPage: true });
       await first.locator(".si-quick-details-toggle").click();
@@ -1018,7 +1058,7 @@ for (const [viewport, mobile] of [
 
     test(`quick scan requires a reviewed name, handles optional expiry and replays a confirmed receipt once (${viewport})`, async ({
       page,
-    }) => {
+    }, testInfo) => {
       if (mobile) await page.setViewportSize({ width: 390, height: 844 });
       await page.clock.setFixedTime(new Date("2026-11-24T03:00:00Z"));
       const api = await fieldService(page);
@@ -1105,7 +1145,7 @@ for (const [viewport, mobile] of [
       await page.locator("#si-quick-date").fill("2026-11-13");
       await expect(page.locator("#si-quick-product-option")).not.toBeChecked();
       await page.screenshot({
-        path: `/tmp/inventory-field-quick-review-${viewport}.png`,
+        path: testInfo.outputPath(`inventory-field-quick-review-${viewport}.png`),
         fullPage: true,
       });
       api.loseNextResponse();
@@ -1182,7 +1222,7 @@ for (const [viewport, mobile] of [
       expect(api.documents.commands).toEqual([]);
       await page.locator("#si-tab-items").click();
       await page.screenshot({
-        path: `/tmp/inventory-field-quick-${viewport}.png`,
+        path: testInfo.outputPath(`inventory-field-quick-${viewport}.png`),
         fullPage: true,
       });
       api.noUnexpected();

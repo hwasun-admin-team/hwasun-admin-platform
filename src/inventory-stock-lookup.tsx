@@ -71,11 +71,12 @@ function RegistrationResult({ result, snapshot }: { result: LookupResult; snapsh
   </>;
 }
 
-export function StockLookupDialog({ snapshot, currentSnapshot, lookupCode, onClose }: {
+export function StockLookupDialog({ snapshot, currentSnapshot, lookupCode, onClose, onHistory }: {
   snapshot: InventorySnapshot;
   currentSnapshot: () => InventorySnapshot | null | undefined;
   lookupCode?: StockCodeLookup;
   onClose: () => void;
+  onHistory?: (itemId: string) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -156,8 +157,14 @@ export function StockLookupDialog({ snapshot, currentSnapshot, lookupCode, onClo
         {busy && "등록 정보를 확인하고 있습니다."}
         {result && <RegistrationResult result={result} snapshot={snapshot} />}
       </div>
-      {result && <button type="button" id="si-stock-lookup-clear"
-        onClick={() => { setResult(null); input.current?.focus(); }}>다시 조회</button>}
+      {result && <div className="si-actions si-stock-lookup-actions">
+        {result.state === "registered" && onHistory && snapshot.operations.items.some(row => row.id === result.item.id) &&
+          <button type="button" className="si-primary" onClick={() => {
+            if (hasAccess()) onHistory(result.item.id);
+          }}>이 물품 입출고 이력</button>}
+        <button type="button" id="si-stock-lookup-clear"
+          onClick={() => { setResult(null); input.current?.focus(); }}>다시 조회</button>
+      </div>}
     </div>
   </InventoryDialog>;
 }
