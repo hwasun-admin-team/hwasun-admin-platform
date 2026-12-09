@@ -137,9 +137,12 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
     return matches[filter] && searchMatches(haystack, query);
   });
   const displayed = visible.slice(0, visibleCount);
-  const editingRow = scopeRows.find(row => row.item.id === editing);
+  const editingRow = current && canWrite ? scopeRows.find(row => row.item.id === editing && row.item.data.active) : undefined;
   const draftKey = (id: string) => scope + ":" + period + ":" + id;
   const editingKey = draftKey(editing);
+  const editingDraft = drafts[editingKey];
+  const scanReview = !!editingRow && !!editingDraft?.code;
+  const scopeLocked = locked || scanReview;
   const locations = useMemo(() => [...new Set([
     ...rows.map(row => row.item.data.location), ...(snapshot.groups ?? []).filter(group => group.kind === "location").map(group => group.value),
   ].filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko-KR")), [rows, snapshot.groups]);
@@ -148,6 +151,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
     setMessage("");
   };
   function start(row: StockItem) {
+    if (scanReview) return;
     const key = draftKey(row.item.id);
     setDrafts(prev => prev[key] && !prev[key].code ? prev : { ...prev, [key]: emptyDraft(row, snapshot.revision) });
     setEditing(row.item.id); setMessage("");
@@ -175,7 +179,11 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
       });
       if (ok) {
         close(key);
-        setMessage(row.displayName + (presenceOnly ? " · 실물 확인을 기록했습니다." : " 검수를 기록했습니다."));
+        const unit = row.item.data.unit;
+        const summary = presenceOnly ? "실물 확인을 기록했습니다." : "수량 실사를 기록했습니다.";
+        const adjustment = counted !== draft.book ? "장부 " + amount(draft.book) + unit + " → " + amount(counted) + unit : "";
+        const relocation = location !== draft.oldLocation ? "보관 위치 " + (location || otherLocation) + " 반영" : "";
+        setMessage([row.displayName, summary, adjustment, relocation].filter(Boolean).join(" · "));
         if (!draft.code) requestAnimationFrame(() => status.current?.focus({ preventScroll: true }));
       } else { setFailed(true); setMessage("검수 결과를 확인한 뒤 최신 원장과 입력값을 다시 확인하세요."); }
       return ok;
@@ -203,7 +211,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
         if (differentLocation) draft.location = locationScope.slice("location:".length);
         setDrafts(prev => ({ ...prev, [key]: draft }));
         setEditing(row.item.id); setMessage(differentLocation ? "선택한 위치가 장부와 다릅니다. 실물 위치를 확인하고 변경 사유를 입력하세요." : row.stock === 0 ? "장부 수량이 0입니다. 실물과 수량을 확인하세요." : "");
-        requestAnimationFrame(() => document.getElementById("si-quarterly-location")?.focus());
+        requestAnimationFrame(() => document.getElementById(differentLocation ? "si-quarterly-location" : "si-quarterly-count")?.focus());
         return true;
       }
       return await record(row, draft, key);
@@ -216,7 +224,8 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
     const { unit, location } = row.item.data;
     const presenceOnly = !!draft.code && draft.book > 0 && draft.quantity === "";
     const counted = presenceOnly ? draft.book : readQuantity(draft.quantity), difference = counted === null ? null : counted - draft.book;
-    const reasonRequired = difference !== null && difference !== 0 || draft.location.trim() !== draft.oldLocation;
+    const changedLocation = draft.location.trim() !== draft.oldLocation;
+    const reasonRequired = difference !== null && difference !== 0 || changedLocation;
     const oversized = difference !== null && Math.abs(difference) > maxAdjustment;
     const stale = draft.itemRevision !== row.item.revision || draft.ledgerRevision !== snapshot.revision || draft.book !== row.stock;
     return <form className="si-quarterly-form" aria-label={row.displayName + " 실사 입력"} onSubmit={event => { event.preventDefault(); void record(row, draft, key); }}>
@@ -238,7 +247,13 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
         </div>
         <div className="si-quarterly-comparison" aria-live="polite"><span>장부 <b>{amount(draft.book)}{unit}</b></span>
           <span>실사 <b>{presenceOnly ? "실물만 확인" : counted === null ? "미입력" : amount(counted) + unit}</b></span>
-          <span>조정 수량 <b>{difference === null ? "—" : signed(difference) + unit}</b></span></div>
+          <span>조정 수량 <b>{difference === null ? "—" : signed(difference) + unit}</b></span>
+          {counted !== null && !stale && !oversized && <p className="si-quarterly-effect">
+            {difference === 0 ? "저장 후 장부 수량은 " + amount(draft.book) + unit + "로 유지됩니다."
+              : "저장하면 장부 수량이 " + amount(draft.book) + unit + "에서 " + amount(counted) + unit + "로 바뀝니다."}
+            {changedLocation && " 보관 위치 변경 " + (draft.oldLocation || otherLocation) + " → " + (draft.location.trim() || otherLocation) + "."}
+          </p>}
+        </div>
         {oversized && <p role="alert">검수 한 건의 조정 수량은 1,000,000 이하여야 합니다. 실제 수량과 장부를 다시 확인하세요.</p>}
         <div className="si-quarterly-form-actions"><button type="button" onClick={() => change(key, { quantity: String(draft.book) })}>장부와 같음</button>
           <div><button type="button" onClick={() => { close(key); setMessage(""); }}>취소</button>
@@ -249,34 +264,47 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
   function resetView() {
     setEditing(""); setMessage(""); setFilter("all"); setMethod("all"); setLocationScope(""); setVisibleCount(pageSize);
   }
+  function selectStatus(next: Filter) {
+    setFilter(next);
+    setVisibleCount(pageSize);
+  }
   return <section id="si-quarterly" className="si-quarterly" aria-labelledby="si-quarterly-title">
     <header className="si-quarterly-header"><h2 id="si-quarterly-title">{snapshot.auditPolicy ? "재고 검수" : "분기별 재고파악"}</h2>
       <div className="si-audit-periods">
-        {snapshot.auditPolicy && <label className="si-field"><span>검수 구분</span><select value={scope} disabled={locked}
+        {snapshot.auditPolicy && <label className="si-field"><span>검수 구분</span><select value={scope} disabled={scopeLocked}
           onChange={e => { setScope(e.target.value as AuditScope); setPastPeriod(""); resetView(); }}>
           {Object.entries(auditScopes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>}
         <label className="si-field"><span>{scope === "quarter" ? "검수 분기" : scope === "annual" ? "검수 연도" : scope === "semester" ? "검수 학기" : "점검일"}</span>
-          <select id="si-quarterly-period" value={period} disabled={locked}
+          <select id="si-quarterly-period" value={period} disabled={scopeLocked}
             onChange={e => { setPastPeriod(e.target.value === thisPeriod ? "" : e.target.value); resetView(); }}>
             {periods.map(p => <option key={p} value={p}>{periodName(p)}{p === thisPeriod && scope === "quarter" ? " · 이번 분기" : ""}</option>)}
           </select></label>
       </div></header>
     {!available ? <p className="si-notice" role="status">재고 검수 원장을 연결한 후 이용할 수 있습니다.</p> : <>
+      {current && canWrite && snapshot.auditPolicy && <InventoryAuditScanner key={scope + ":" + period}
+        busy={locked} paused={!!editingRow} location={locationTitle} onRead={scan} />}
+      <p className="si-quarterly-message" ref={status} tabIndex={-1} role="status">{submitting ? "검수 내용을 저장하고 있습니다." : message}
+        {message && failed && <button type="button" disabled={locked} onClick={() => void onRefresh()}>최신 원장 확인</button>}</p>
+      <datalist id="si-quarterly-locations">{locations.map(value => <option key={value} value={value} />)}</datalist>
+      {editingRow && editingDraft && (manualAllowed || editingDraft.code) && form(editingRow, editingKey, editingDraft)}
       <div className="si-quarterly-progress" aria-label={auditScopes[scope] + " 현황"}>
         <p className="si-audit-target">{targetTitle}</p>
         {([["실물 존재 확인", totals.present], ["수량 실사 완료", totals.counted]] as const).map(([label, value]) =>
           <div className="si-audit-metric" key={label}><span>{label}</span><strong>{amount(value)}{current && " / " + amount(targets.length)}종</strong>
             {current && <progress aria-label={label} value={value} max={targets.length || 1} />}</div>)}
-        <p className="si-audit-other">실물 없음 {amount(totals.absent)}종 · 차이·위치 변경 {amount(totals.changed)}종</p>
+        <div className="si-audit-followup">
+          <p className="si-audit-other">실물 없음 {amount(totals.absent)}종 · 차이·위치 변경 이력 {amount(totals.changed)}종</p>
+          <button type="button" aria-pressed={filter === "difference"} aria-controls="si-quarterly-results"
+            onClick={() => selectStatus(filter === "difference" ? "all" : "difference")}>차이·위치 변경 이력만 보기</button>
+        </div>
       </div>
-      {current && canWrite && snapshot.auditPolicy && <InventoryAuditScanner key={scope + ":" + period} busy={locked} paused={!!editingRow} onRead={scan} />}
       <div className="si-quarterly-filters">
         <label className="si-field"><span>물품 찾기</span><input type="search" id="si-quarterly-search" placeholder="물품명·연번·고유번호·규격·분류·위치"
           value={search} onChange={e => { setSearch(e.target.value); setVisibleCount(pageSize); }} /></label>
-        <label className="si-field"><span>검수 상태</span><select id="si-quarterly-filter" value={filter} onChange={e => { setFilter(e.target.value as Filter); setVisibleCount(pageSize); }}>
+        <label className="si-field"><span>검수 상태</span><select id="si-quarterly-filter" value={filter} onChange={e => selectStatus(e.target.value as Filter)}>
           {Object.entries(statusLabels).filter(([key]) => current || key !== "pending").map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
-        <label className="si-field"><span>보관 위치</span><select id="si-quarterly-place" value={locationScope} disabled={locked}
+        <label className="si-field"><span>보관 위치</span><select id="si-quarterly-place" value={locationScope} disabled={scopeLocked}
           onChange={e => { setLocationScope(e.target.value); setVisibleCount(pageSize); setEditing(""); setMessage(""); }}>
           <option value="">전체 위치</option>
           {scopeLocations.map(value => <option key={value} value={"location:" + value}>{value || otherLocation}</option>)}
@@ -285,10 +313,6 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
           {Object.entries(methodLabels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
         </select></label>}
       </div>
-      <p className="si-quarterly-message" ref={status} tabIndex={-1} role="status">{message}
-        {message && failed && <button type="button" disabled={locked} onClick={() => void onRefresh()}>최신 원장 확인</button>}</p>
-      <datalist id="si-quarterly-locations">{locations.map(value => <option key={value} value={value} />)}</datalist>
-      {current && canWrite && editingRow?.item.data.active && drafts[editingKey] && (manualAllowed || drafts[editingKey].code) && form(editingRow, editingKey, drafts[editingKey])}
       <div className="si-sheet-options">
         {!current && <small>장부 수량과 위치는 검수 당시 기록입니다.{showDetails && " 규격과 분류는 현재 등록 정보입니다."}</small>}
         <InventoryAuditReport snapshot={snapshot} canExport={canExport} rows={visible} history={history} current={current}
@@ -296,12 +320,12 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
           summary={reportSummary} />
         <InventorySheetColumnToggle expanded={showDetails} onChange={setShowDetails} id="si-quarterly-columns" />
       </div>
-      <div className="si-table-wrap" role="region" aria-label={scope === "quarter" ? "분기별 검수 표" : auditScopes[scope] + " 표"} tabIndex={0}>
+      <div id="si-quarterly-results" className="si-table-wrap" role="region" aria-label={scope === "quarter" ? "분기별 검수 표" : auditScopes[scope] + " 표"} tabIndex={0}>
         <table className="si-stock-sheet si-audit-sheet" data-details={showDetails}><caption>{periodName(period)} 재고파악 {visible.length}종</caption>
           <thead><tr><StockSheetHeadings columns={columns} /><th scope="col">검수 상태</th></tr></thead>
           {displayed.map(row => {
             const { item } = row, { unit } = item.data;
-            const records = history.get(item.id) ?? [], { latest: last, presence, count } = findings.get(item.id)!, draft = drafts[draftKey(item.id)];
+            const records = history.get(item.id) ?? [], { latest: last, presence, count, changed } = findings.get(item.id)!, draft = drafts[draftKey(item.id)];
             return <tbody key={item.id} data-quarterly-item={item.id}>
               <tr><StockSheetCells columns={columns} row={row} historical={current ? undefined : last}
                 quantity={<div className="si-quarterly-ledger"><small>{current ? "현재 장부" : "검수 당시 장부"}</small>
@@ -310,9 +334,10 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
                   <span className={"si-badge " + (presence === "unknown" ? "si-muted" : presence === "absent" ? "si-warning" : "")}>{presenceNames[presence]}</span>
                   {last && <small className="si-audit-method" data-method={last.method}>{methodName(last)}</small>}
                   <small className="si-audit-count">{count ? "실사 " + amount(count.countedQuantity) + unit + " · 차이 " + signed(count.countedQuantity - count.bookQuantity) + unit : "수량 미실사"}</small>
+                  {changed && <small className="si-warning si-audit-finding">차이·위치 변경 이력 있음</small>}
                   {count && last !== count && <small>{methodName(count)} · {checkedTime.format(new Date(count.at))}</small>}
                   {!item.data.active && current && <small>보관 이력 · 현재 대상 제외</small>}
-                  {current && canWrite && manualAllowed && item.data.active && <button type="button" data-quarterly-edit disabled={locked} aria-expanded={editing === item.id}
+                  {current && canWrite && manualAllowed && item.data.active && <button type="button" data-quarterly-edit disabled={scopeLocked} aria-expanded={editing === item.id}
                     onClick={() => start(row)}>{draft && !draft.code && editing !== item.id ? "이어서 입력" : snapshot.auditPolicy ? "수동 승인" : last ? "재검수" : "검수 입력"}</button>}
                 </td>
               </tr>
@@ -321,7 +346,10 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
           })}
           {!visible.length && <tbody><tr><td colSpan={columns.length + 1}><div className="si-empty">
             <strong>{!scopeRows.length ? current ? "검수할 물품이 없습니다." : "이 기간에 기록한 검수가 없습니다." : "조건에 맞는 물품이 없습니다."}</strong>
-            {!!scopeRows.length && <button type="button" onClick={() => { setFilter("all"); setMethod("all"); setLocationScope(""); setSearch(""); }}>전체 물품 보기</button>}
+            {!!scopeRows.length && <button type="button" onClick={() => {
+              selectStatus("all"); setMethod("all"); setSearch("");
+              if (!scopeLocked) setLocationScope("");
+            }}>{scopeLocked && locationScope ? "이 위치의 검색 조건 지우기" : "전체 물품 보기"}</button>}
           </div></td></tr></tbody>}
         </table>
       </div>

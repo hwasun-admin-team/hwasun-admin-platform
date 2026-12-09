@@ -343,7 +343,8 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     <div role="tabpanel" id="si-stock-mode-panel" aria-labelledby={editing ? "si-edit-stock" : "si-read-stock"}>
     {!editing && snapshot.permissions.read && report === "lookup" && <StockLookupDialog
       key={snapshot.actorId + ":" + snapshot.projectId + ":" + snapshot.revision}
-      snapshot={snapshot} currentSnapshot={currentSnapshot} lookupCode={lookupCode} onClose={() => setReport(null)} />}
+      snapshot={snapshot} currentSnapshot={currentSnapshot} lookupCode={lookupCode} onClose={() => setReport(null)}
+      onHistory={onHistory && (itemId => { setReport(null); onHistory(itemId); })} />}
     {!editing && report === "activity" && <StockActivityDialog transactions={snapshot.transactions} onClose={() => setReport(null)}
       onViewHistory={(from, to) => { setReport(null); onViewHistory(from, to); }} />}
     {!editing && <StockDashboard rows={rows} selected={includeInactive || locationFilter !== null || quickOnly ? null : scope}

@@ -9,7 +9,7 @@ export type QuickInventoryLine = {
   key: string; newId: string; itemId: string; expectedRevision: number;
   code: string; labelKind: InventoryLabelKind; manual?: { automatic: string; input: string; error?: string }; expanded?: boolean;
   name: string; originalName?: string; nameReviewed?: boolean; spec: string; unit: string; category: string; kind: OpsItem["kind"];
-  location: string; quantity: string; unitPrice: string; expiresOn: string;
+  location: string; quantity: string; quantityInvalid?: boolean; unitPrice: string; expiresOn: string;
 };
 export function quickNameCorrection(line: QuickInventoryLine) {
   const name = line.name.trim();
@@ -123,7 +123,7 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
   const draftLocked = w.draftLocked(state) || !w.canWrite();
   const locked = draftLocked || !!state.resolving || !!q.pendingCode;
   const tracksExpiry = Array.isArray(w.snapshot()?.stockExpiries);
-  const edit = (line: QuickInventoryLine, key: "spec" | "unit" | "category" | "location" | "quantity" | "unitPrice", label: string, type = "text") => <Field label={label}><input type={type} value={line[key]} readOnly={!!line.itemId && ["spec", "unit", "location"].includes(key)} min={key === "quantity" ? 1 : key === "unitPrice" ? 0 : undefined} step={type === "number" ? 1 : undefined} maxLength={key === "category" ? 80 : 200} placeholder={key === "category" ? "관 > 항 > 목 또는 목 이름" : undefined} data-quick-category={key === "category" ? line.key : undefined} onChange={event => { line[key] = event.target.value; w.notify(); }} /></Field>;
+  const edit = (line: QuickInventoryLine, key: "spec" | "unit" | "category" | "location" | "unitPrice", label: string, type = "text") => <Field label={label}><input type={type} value={line[key]} readOnly={!!line.itemId && ["spec", "unit", "location"].includes(key)} min={key === "unitPrice" ? 0 : undefined} step={type === "number" ? 1 : undefined} maxLength={key === "category" ? 80 : 200} placeholder={key === "category" ? "관 > 항 > 목 또는 목 이름" : undefined} data-quick-category={key === "category" ? line.key : undefined} onChange={event => { line[key] = event.target.value; w.notify(); }} /></Field>;
   return <section className="si-quick" aria-label="스캔 간단 입고">
     <div className="si-panel-heading"><h2>신규상품 간단추가</h2><button type="button" disabled={locked} onClick={() => w.closeQuickReceive()}>증빙 입고로 돌아가기</button></div>
     <div className="si-quick-toolbar">
@@ -168,6 +168,8 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
       const nameInvalid = line.nameReviewed && !isReviewedQuickName(line);
       const renaming = quickNameCorrection(line) !== undefined;
       const nameId = "si-quick-name-" + line.key;
+      const quantityId = nameId + "-quantity";
+      const quantity = line.quantity || "미입력";
       return <article className="si-receipt-line si-quick-line" key={line.key} data-quick-code={line.code} data-awaiting-category={line.key === q.waitingKey}>
         <header className={line.manual ? "si-manual-header" : undefined}>
           <strong>{index + 1}행</strong>
@@ -180,7 +182,13 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
                 w.nextQuickName(line);
               }}
               maxLength={200} aria-invalid={nameInvalid || undefined} aria-describedby={nameInvalid || renaming ? nameId + "-hint" : undefined}
-              onBlur={() => { if (!line.nameReviewed) { line.nameReviewed = true; w.notify(); } }}
+              onBlur={event => {
+                // Keep a clicked row action in place until its own click handler runs.
+                if (!line.nameReviewed && !event.relatedTarget?.closest("button")) {
+                  line.nameReviewed = true;
+                  w.notify();
+                }
+              }}
               onChange={event => { w.cancelQuickVoiceForRow(line.key); line.name = event.target.value; w.notify(); }} />
             {nameInvalid ? <small id={nameId + "-hint"} className="si-quick-field-error">제품에 표시된 물품명을 입력하세요.</small>
               : renaming && <small id={nameId + "-hint"}>입고 확정 시 대장의 물품명도 변경됩니다.</small>}
@@ -198,6 +206,13 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
               }} />
             {line.manual.error && <small className="si-quick-field-error" id={nameId + "-code-error"}>{line.manual.error}</small>}
           </div>}
+          <button type="button" className="si-quick-quantity" aria-label={`${index + 1}행 입고 수량 ${quantity} 수정`}
+            aria-controls={quantityId} aria-describedby={line.quantityInvalid ? quantityId + "-error" : undefined}
+            disabled={locked} data-invalid={line.quantityInvalid || undefined}
+            onClick={() => w.focusQuickQuantity(line)}>
+            <span>수량</span><span className="si-quick-quantity-value">{quantity}</span>
+            {line.quantityInvalid && <span aria-hidden="true">!</span>}
+          </button>
           <button type="button" className="si-quick-details-toggle" aria-expanded={!!line.expanded}
             aria-controls={nameId + "-details"} aria-label={`${index + 1}행 세부정보`}
             onClick={() => { line.expanded = !line.expanded; w.notify(); }}>
@@ -218,7 +233,14 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
           </div>
           <div className="si-line-grid">
             {edit(line, "category", "구분(분류)")}{edit(line, "spec", "규격(미기재 가능)")}
-            {edit(line, "quantity", "입고 수량", "number")}{edit(line, "unit", "단위")}{edit(line, "unitPrice", "단가(선택)", "number")}
+            <div className="si-field si-quick-quantity-field">
+              <label htmlFor={quantityId}>입고 수량</label>
+              <input id={quantityId} type="number" inputMode="numeric" required min={1} max={1_000_000} step={1} value={line.quantity}
+                aria-invalid={line.quantityInvalid || undefined} aria-describedby={line.quantityInvalid ? quantityId + "-error" : undefined}
+                onChange={event => { line.quantity = event.target.value; delete line.quantityInvalid; w.notify(); }} />
+              {line.quantityInvalid && <small className="si-quick-field-error" id={quantityId + "-error"}>1~1,000,000 사이의 정수를 입력하세요.</small>}
+            </div>
+            {edit(line, "unit", "단위")}{edit(line, "unitPrice", "단가(선택)", "number")}
             {edit(line, "location", "보관 위치")}
             {tracksExpiry && <ReceiptExpiryDate value={line.expiresOn} onChange={value => {
               line.expiresOn = value; w.notify();

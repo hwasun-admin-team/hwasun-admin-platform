@@ -4,9 +4,10 @@ import { InventoryQrCamera, type InventoryQrCameraStatus } from "./inventory-qr-
 type Props = {
   busy: boolean;
   paused: boolean;
+  location: string;
   onRead: (code: string, review: boolean) => Promise<boolean>;
 };
-export function InventoryAuditScanner({ busy, paused, onRead }: Props) {
+export function InventoryAuditScanner({ busy, paused, location, onRead }: Props) {
   const [mode, setMode] = useState<"camera" | "reader" | null>(null);
   const [review, setReview] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -62,6 +63,9 @@ export function InventoryAuditScanner({ busy, paused, onRead }: Props) {
   }
 
   return <section className="si-audit-scan" aria-label="현장 검수">
+    <div className="si-audit-scan-context">
+      <strong>현장 검수</strong><span>검수 위치 · {location}</span>
+    </div>
     <div className="si-audit-scan-actions">
       <button type="button" className="si-primary" aria-pressed={mode === "camera"}
         disabled={busy || paused} onClick={() => { setStatus(null); setMode(mode === "camera" ? null : "camera"); }}>
@@ -71,11 +75,15 @@ export function InventoryAuditScanner({ busy, paused, onRead }: Props) {
       <label className="si-check"><input type="checkbox" checked={review} disabled={busy || paused}
         onChange={event => setReview(event.target.checked)} />스캔 후 위치·수량 확인</label>
     </div>
+    <p className="si-audit-scan-mode">{review
+      ? "현재 방식 · 라벨을 읽은 뒤 위치와 수량을 확인하고 저장합니다."
+      : "현재 방식 · 라벨을 읽어 실물 확인을 기록합니다. 장부 수량이 0이거나 선택한 위치와 다르면 확인 화면이 열립니다."}</p>
+    {paused && <p className="si-audit-scan-mode">지금 입력을 저장하거나 취소하면 다음 라벨을 스캔할 수 있습니다.</p>}
     {mode && <div className="si-audit-read-area">
       {mode === "camera" && !paused && <>
         <video ref={video} playsInline muted autoPlay aria-label="현장 검수 카메라" hidden={status?.phase === "error"} />
         <p role="status">{status?.phase === "error" ? "카메라 연결과 사용 권한을 확인하세요. 바코드 리더기도 사용할 수 있습니다." :
-          review ? "스캔한 물품의 위치와 수량을 확인하고 다음 라벨로 이동하세요." : "라벨을 비추면 실물 확인이 기록됩니다. 이어서 다음 물품을 비추세요."}</p>
+          "QR 또는 바코드 전체가 카메라 화면에 들어오도록 맞춰 주세요."}</p>
         {status?.phase === "error" && <button type="button" onClick={() => setRetry(n => n + 1)}>카메라 다시 열기</button>}
       </>}
       {mode === "reader" && !paused && <form onSubmit={readerSubmit}>
@@ -84,7 +92,6 @@ export function InventoryAuditScanner({ busy, paused, onRead }: Props) {
             onChange={e => setRaw(e.target.value)} /></label>
         <button type="submit" disabled={busy || !raw.trim()}>코드 확인</button>
       </form>}
-      {paused && <p>아래에서 변경 사항을 확인하면 연속 스캔을 재개합니다.</p>}
     </div>}
   </section>;
 }

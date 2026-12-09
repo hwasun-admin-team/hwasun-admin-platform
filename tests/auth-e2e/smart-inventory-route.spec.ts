@@ -1576,28 +1576,77 @@ for (const width of [1440, 390]) {
       type: "receive", vendor, reference: "SYNTHETIC-DELIVERY",
       lines: [{ itemId, item: null, quantity: 6, unitPrice: 1200 }],
     });
+    const previousFile = "prior-review.csv";
+    const newFile = "remaining-order.csv";
+    const statement = (quantity: number) => ["분류,물품명,규격,단위,수량,단가,취득일,거래처",
+      ["사무용품", name, "A4", "개", quantity, 1200, "2026-11-19", vendor].join(",")].join("\n");
+    if (width === 1440) {
+      await page.locator("#si-tab-receive").click();
+      const previousReview = page.getByRole("tabpanel", { name: "재고 등록", exact: true });
+      await previousReview.locator("#oi-receipt-file").setInputFiles({ name: previousFile, mimeType: "text/csv", buffer: Buffer.from(statement(2)) });
+      await expect(previousReview.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("2");
+      const evidenceTools = previousReview.locator(".si-evidence-manager");
+      if (!await evidenceTools.evaluate(node => (node as HTMLDetailsElement).open)) await evidenceTools.locator("summary").click();
+      await previousReview.getByRole("button", { name: "신규상품 간단추가", exact: true }).click();
+      await page.locator("#si-quick-add").click();
+      await page.locator("[data-quick-name]").fill("합성 보존할 간단추가");
+      await orders.click();
+    }
     await row.getByRole("button", { name: "입고 검수", exact: true }).click();
     await expect(balance.locator("dl")).toHaveText("발주 수량10 개누적 입고6 개이번 입고—입고 후 남을 수량—");
     await expect(delivered).toHaveValue("");
     await expect(balance).toContainText("검수 시작 시 잔량 4 개");
+    await receipt.getByRole("button", { name: "증빙 파일로 검수", exact: true }).click();
+    const intake = page.getByRole("tabpanel", { name: "재고 등록", exact: true });
+    const suggestion = intake.getByRole("region", { name: "발주 연결 안내", exact: true });
+    const connect = suggestion.getByRole("button", { name: "이 발주 연결", exact: true });
+    await expect(intake.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+    await expect(intake.locator("#oi-purchase-form")).toHaveCount(0);
+    await expect(suggestion).toContainText(vendor);
+    await expect(suggestion).toContainText("발주 10 개 · 누적 입고 6 개 · 잔량 4 개");
+    await expect(connect).toHaveCount(0);
+    await expect(intake.getByRole("heading", { name: "신규상품 간단추가", exact: true })).toHaveCount(0);
+    await intake.locator("#oi-receipt-file").setInputFiles({ name: newFile, mimeType: "text/csv", buffer: Buffer.from(statement(4)) });
+    await expect(intake.locator(".si-receive")).toHaveAttribute("data-intake-stage", "review");
+    const next = intake.getByRole("button", { name: "입고 확정 단계로", exact: true });
+    await expect(next).toBeDisabled();
+    const quantity = intake.getByRole("spinbutton", { name: "수량", exact: true });
+    await expect(quantity).toHaveValue("4");
+    await page.locator("#si-tab-stock").click();
+    await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+    await page.locator("#si-tab-receive").click();
+    await expect(suggestion).toContainText("발주 10 개 · 누적 입고 6 개 · 잔량 4 개");
+    await expect(quantity).toHaveValue("4");
+    await expect(next).toBeDisabled();
     if (width === 1440) {
-      await receipt.getByRole("button", { name: "증빙 파일로 검수", exact: true }).click();
-      const intake = page.getByRole("tabpanel", { name: "재고 등록", exact: true });
-      await expect(intake.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
-      await expect(intake.locator("#oi-purchase-form")).toHaveCount(0);
-      const statement = ["분류,물품명,규격,단위,수량,단가,취득일,거래처", ["사무용품", name, "A4", "개", 4, 1200, "2026-11-19", vendor].join(",")].join("\n");
-      await intake.locator("#oi-receipt-file").setInputFiles({ name: "remaining-order.csv", mimeType: "text/csv", buffer: Buffer.from(statement) });
-      await expect(intake.locator(".si-receive")).toHaveAttribute("data-intake-stage", "review");
-      await intake.getByRole("button", { name: "발주 연결", exact: true }).click();
-      const link = page.getByRole("dialog", { name: "검수표에 발주 연결", exact: true });
-      await link.getByRole("button", { name: new RegExp(vendor) }).click();
+      await intake.getByRole("button", { name: previousFile + " 문서 선택", exact: true }).click();
+      await expect(suggestion).toHaveCount(0);
+      await expect(quantity).toHaveValue("2");
+      await intake.getByRole("button", { name: newFile + " 문서 선택", exact: true }).click();
+      await expect(suggestion).toBeVisible();
+      await expect(quantity).toHaveValue("4");
+      await quantity.fill("5");
+      await connect.click();
+      await expect(suggestion.getByRole("alert")).toContainText("발주 잔량을 초과");
+      await expect(intake.getByRole("button", { name: "발주 연결 해제", exact: true })).toHaveCount(0);
+      await quantity.fill("4");
+      await connect.click();
       await expect(intake.getByRole("button", { name: "발주 연결 해제", exact: true })).toBeVisible();
       await expect(intake.locator(".si-order-quantities dl")).toHaveText("발주 수량10 개누적 입고6 개이번 입고4 개입고 후 남을 수량0 개");
-      expect(stock(state)).toBe(11);
+      await expect(intake.locator(".si-order-linkbar > strong")).toBeFocused();
+      await intake.getByRole("button", { name: "신규상품 간단추가", exact: true }).click();
+      await expect(page.locator("[data-quick-name]")).toHaveValue("합성 보존할 간단추가");
+      await page.getByRole("button", { name: "증빙 입고로 돌아가기", exact: true }).click();
     } else {
-      await receipt.press("Escape");
-      await expect(row.getByText("발주 10 개 · 누적 입고 6 개", { exact: true })).toBeVisible();
+      await suggestion.getByRole("button", { name: "일반 입고로 계속", exact: true }).click();
+      await expect(intake.getByRole("button", { name: "발주 연결", exact: true })).toBeVisible();
+      await expect(intake.getByRole("button", { name: "발주 연결 해제", exact: true })).toHaveCount(0);
     }
+    await expect(suggestion).toHaveCount(0);
+    await expect(quantity).toHaveValue("4");
+    await expect(next).toBeEnabled();
+    expect(api.attempts.filter(write => write.command.type === "receive")).toHaveLength(1);
+    expect(stock(state)).toBe(11);
     await expect(receipt).toHaveCount(0);
 
     await page.locator("#si-tab-scan").click();
