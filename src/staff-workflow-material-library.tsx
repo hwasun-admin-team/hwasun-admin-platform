@@ -15,14 +15,14 @@ type Props = {
   dotKey?: string;
   linkedFileKeys?: ReadonlySet<string>;
   onLink?: (file: StaffWorkflowFile) => Promise<void | boolean>;
-  onOpenCase?: (id: string) => void;
+  onOpenOriginal?: (file: StaffWorkflowFile, opener: HTMLButtonElement) => void;
   disabled?: boolean;
   reloadToken?: number;
 };
 type SearchResult = { api: FileApi; key: string; items: WorkflowMaterialItem[]; hasMore: boolean; sections: string[] };
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "Asia/Seoul" });
 
-export function WorkflowMaterialLibrary({ fileApi, sections = [], dotTitle, dotKey, linkedFileKeys, onLink, onOpenCase,
+export function WorkflowMaterialLibrary({ fileApi, sections = [], dotTitle, dotKey, linkedFileKeys, onLink, onOpenOriginal,
   disabled = false, reloadToken = 0 }: Props) {
   const [query, setQuery] = useState("");
   const [section, setSection] = useState("");
@@ -37,6 +37,7 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], dotTitle, dotK
   const [failed, setFailed] = useState(false);
   const action = useRef(false);
   const mounted = useRef(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const title = sameDotOnly ? dotTitle : undefined;
   const key = JSON.stringify([query.trim(), section, title, title && dotKey, reloadToken]);
   const offset = cursor?.key === key ? cursor.offset : 0;
@@ -109,6 +110,13 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], dotTitle, dotK
     else groups.set(item.section, [item]);
   }
 
+  function clearFilters() {
+    setQuery("");
+    setSection("");
+    setCursor(undefined);
+    searchInput.current?.focus();
+  }
+
   return <section className="workflow-material-library" aria-label={dotTitle ? "지난 제출 자료 찾기" : "분류별 제출 자료"}>
     {dotTitle && <div className="workflow-tabs" role="group" aria-label="자료 범위">
       {[true, false].map(same => <button key={String(same)} type="button" aria-pressed={sameDotOnly === same}
@@ -119,8 +127,14 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], dotTitle, dotK
         <option value="">모든 분류</option>
         {visibleSections.map(label => <option key={label} value={label}>{label}</option>)}
       </select></label>
-      <label>자료 검색<input type="search" value={query} placeholder="파일명·띠업무·단계·DOT" maxLength={200}
+      <label>자료 검색<input ref={searchInput} type="search" value={query} placeholder="파일명·띠업무·단계·DOT" maxLength={200}
         onChange={event => { setQuery(event.currentTarget.value); setCursor(undefined); }} /></label>
+    </div>
+    <div className="workflow-material-results">
+      {!waiting && !searchError && !!current?.items.length && <p role="status">
+        {current.hasMore ? "현재 표시 " : "제출 자료 "}{current.items.length}건
+      </p>}
+      {(!!query || !!section) && <button type="button" disabled={disabled || !!operation} onClick={clearFilters}>검색 조건 초기화</button>}
     </div>
     {searchError && <div><p role="alert">{searchError}</p><button type="button"
       onClick={() => setRetry(count => count + 1)}>다시 조회</button></div>}
@@ -141,8 +155,9 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], dotTitle, dotK
           <div className="workflow-material-actions">
             <button type="button" disabled={disabled || !!operation} aria-label={file.name + " 원본 받기"}
               onClick={() => void act(file, false)}>원본 받기</button>
-            {onOpenCase && <button type="button" disabled={disabled || !!operation}
-              aria-label={originalCaseTitle + " 원본 업무 열기"} onClick={() => onOpenCase(file.caseId)}>원본 업무</button>}
+            {onOpenOriginal && <button type="button" disabled={disabled || !!operation}
+              aria-label={file.name + " 원본 위치 열기 · " + originalCaseTitle}
+              onClick={event => onOpenOriginal(file, event.currentTarget)}>원본 위치 열기</button>}
             {onLink && <button type="button" className="workflow-primary" disabled={disabled || !!operation || linkedFileKeys?.has(staffWorkflowOriginalKey(file))}
               aria-label={file.name + (linkedFileKeys?.has(staffWorkflowOriginalKey(file)) ? " 이미 연결됨" : " 연결")}
               onClick={() => void act(file, true)}>{linkedFileKeys?.has(staffWorkflowOriginalKey(file)) ? "이미 연결됨" : "이 DOT에 연결"}</button>}

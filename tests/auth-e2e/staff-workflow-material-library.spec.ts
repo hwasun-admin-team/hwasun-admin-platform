@@ -131,6 +131,22 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     await library.getByLabel("자료 검색").fill(dotTitle);
     await expect(library).toContainText(proof.name);
     await expect(library).toContainText(source.title);
+    await expect(library.getByRole("status")).toHaveText("제출 자료 1건");
+    await page.setViewportSize({ width: 390, height: 820 });
+    const location = library.getByRole("button", { name: proof.name + " 원본 위치 열기 · " + source.title, exact: true });
+    await location.click();
+    const archiveDetail = page.getByRole("region", { name: "보관함 업무 상세", exact: true });
+    const files = archiveDetail.getByRole("region", { name: "업무 자료", exact: true });
+    await expect(files.getByText("점 업무 · " + dotTitle, { exact: true })).toBeVisible();
+    await expect(files.getByRole("button", { name: proof.name + " 다운로드", exact: true })).toBeFocused();
+    await archiveDetail.getByRole("button", { name: "자료 목록으로", exact: true }).click();
+    await expect(location).toBeFocused();
+    await expect(library.getByLabel("자료 검색")).toHaveValue(dotTitle);
+    await library.getByRole("button", { name: "검색 조건 초기화", exact: true }).click();
+    await expect(library.getByLabel("자료 검색")).toBeFocused();
+    await expect(library.getByLabel("자료 검색")).toHaveValue("");
+    await expect(library.getByLabel("업무 분류")).toHaveValue("");
+    await page.setViewportSize({ width: 1109, height: 901 });
     const [original] = await Promise.all([page.waitForEvent("download"),
       library.getByRole("button", { name: proof.name + " 원본 받기", exact: true }).click()]);
     expect(await readFile((await original.path())!)).toEqual(proof.buffer);

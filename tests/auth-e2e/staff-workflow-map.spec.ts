@@ -149,6 +149,7 @@ test("a mobile worker classifies a completed DOT for evidence, returns through t
 
     await page.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
     await archive.getByRole("button", { name: "완료 이력", exact: true }).click();
+    await archive.getByRole("button", { name: "상세 필터", exact: true }).click();
     await archive.getByRole("combobox", { name: "보관 구분", exact: true }).selectOption({ label: "일반 완료" });
     await expect(archive.locator(".workflow-case-list li").filter({ hasText: names.daily })).toHaveCount(0);
     await archive.getByRole("combobox", { name: "보관 구분", exact: true }).selectOption({ label: "증빙으로 보관" });

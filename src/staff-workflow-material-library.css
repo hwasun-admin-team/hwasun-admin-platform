@@ -11,6 +11,14 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: 8px;
 }
+.workflow-material-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.workflow-material-results:empty { display: none; }
 .workflow-material-section {
   min-width: 0;
   overflow: hidden;

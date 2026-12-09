@@ -104,8 +104,6 @@
 
 .workflow-archive-filters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  align-items: end;
   gap: 8px 10px;
   min-width: 0;
   margin: 0;
@@ -115,7 +113,17 @@
   background: #fff;
 }
 
-.workflow-archive-filters .workflow-archive-search { grid-column: 1 / -1; }
+.workflow-archive-query { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.workflow-archive-query-actions { display: flex; align-items: end; gap: 4px; }
+.staff-workflow-workspace .workflow-archive-query-actions button { padding-inline: 8px; font-size: .84rem; white-space: nowrap; }
+.workflow-archive-query-actions button[aria-expanded="true"] { border-color: var(--workflow-green); background: var(--workflow-tint); }
+.workflow-archive-filter-options:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  align-items: end;
+  gap: 8px 10px;
+}
+.workflow-archive-search input { min-height: 44px; min-width: 0; }
 .workflow-archive-filters .workflow-recurring-filter { justify-self: start; }
 .workflow-archive-filters .workflow-recurring-filter[aria-pressed="true"] {
   border-color: var(--workflow-green);
@@ -506,8 +514,12 @@ button.workflow-stage-marker:not(:disabled):active { cursor: grabbing; }
 .workflow-error { background: #fff2eb; color: #8a372a; }
 .workflow-notice { color: var(--workflow-green); }
 
+@container staff-workflow (max-width: 26rem) {
+  .workflow-archive-heading .workflow-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .workflow-archive-heading .workflow-tabs button { min-width: 0; padding-inline: 6px; }
+}
+
 @container staff-workflow (min-width: 34rem) {
-  .workflow-archive-filters .workflow-archive-search { grid-column: span 2; }
   .workflow-archive[data-detail-open="false"] .workflow-archive-cases {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   }
@@ -617,7 +629,6 @@ button.workflow-stage-marker:not(:disabled):active { cursor: grabbing; }
 .workflow-dot-material-summary svg { width: 13px; height: 13px; flex: none; }
 .workflow-dot-material-summary > svg { margin-inline-start: auto; }
 .workflow-dot-materials[open] > summary > svg { transform: rotate(90deg); }
-.workflow-dot-material-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .workflow-dot-submissions { display: grid; min-width: 0; gap: .6rem; padding-block: .4rem; border-top: 1px solid #d6e3dd; }
 .workflow-dot-submissions > p { margin: 0; overflow-wrap: anywhere; }
 .workflow-dot-recall > summary { cursor: pointer; color: var(--fg, #275c52); padding: .35rem 0; font-weight: 600; }
