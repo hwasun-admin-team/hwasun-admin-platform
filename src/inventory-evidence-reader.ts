@@ -206,6 +206,8 @@ export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recogn
   };
 }
 
+export class InventoryEvidenceNoItemRowsError extends Error {}
+
 /** All extraction stays in this window. Parsing is a proposal, never a stock write. */
 export function createInventoryEvidenceReader(ocr: ReceiptOCRService): InventoryEvidenceReader {
   const read: InventoryEvidenceReader = async (file, progress, signal) => {
@@ -247,7 +249,9 @@ export function createInventoryEvidenceReader(ocr: ReceiptOCRService): Inventory
     } else if (extension === "tsv") throw new Error("TSV 파일은 표 붙여 넣기를 사용하거나 Excel에서 CSV로 저장한 뒤 올려 주세요.");
     else throw new Error("PDF·XLSX·CSV·JPG·PNG·WebP를 선택하세요. XLS·XLSM은 Excel에서 XLSX로 저장한 뒤 올려 주세요.");
     check(signal);
-    if (!preview.lines.length && !preview.sourceTables?.some(table => table.rows.length)) throw new Error("품목 표를 확인하지 못했습니다. 원본을 대조해 표를 붙여 넣거나 수기로 검수 행을 추가하세요.");
+    if (!preview.lines.length && !preview.sourceTables?.some(table => table.rows.length)) {
+      throw new InventoryEvidenceNoItemRowsError("품목 표를 확인하지 못했습니다. 원본을 대조해 표를 붙여 넣거나 수기로 검수 행을 추가하세요.");
+    }
     progress({ status: preview.lines.length ? "품목·수량·금액 제안을 준비했습니다" : "읽은 원문에서 품목 열을 지정해 주세요", progress: 1 });
     return preview;
   };

@@ -606,6 +606,15 @@ const inventoryOperations = new SmartInventoryWorkspace(operations, {
   scope: () => verifiedDraftScope.user && verifiedDraftScope.project && authUserId === verifiedDraftScope.user ? { userId: verifiedDraftScope.user, projectId: verifiedDraftScope.project } : null,
   accessReady: () => tab === "구매·물품" && connected && !loadingData && !isTeacherAccount() && !!currentPermissions()?.inventory.read,
   ocr: inventoryReceiptOCR,
+  recordEvidenceFailure: async (scope, failure) => {
+    if (!cloud || !connected || cloud.userId !== scope.userId || cloud.projectId !== scope.projectId ||
+        !currentPermissions()?.inventory.read) return;
+    await cloud.client.rpc("portal_record_inventory_receipt_failure_v1", {
+      p_project_id: scope.projectId,
+      p_expected_actor_id: scope.userId,
+      p_failure_code: failure,
+    });
+  },
   readEvidence: createInventoryEvidenceReader(inventoryReceiptOCR),
   readEvidenceRegion: createInventoryRegionReader(inventoryReceiptOCR),
   readEvidenceCell: (file, region, progress, signal) => inventoryReceiptOCR.recognizeCellRegion(file, region, progress, signal),
