@@ -1612,6 +1612,12 @@ for (const width of [1440, 390]) {
     await expect(next).toBeDisabled();
     const quantity = intake.getByRole("spinbutton", { name: "수량", exact: true });
     await expect(quantity).toHaveValue("4");
+    await page.locator("#si-tab-stock").click();
+    await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+    await page.locator("#si-tab-receive").click();
+    await expect(suggestion).toContainText("발주 10 개 · 누적 입고 6 개 · 잔량 4 개");
+    await expect(quantity).toHaveValue("4");
+    await expect(next).toBeDisabled();
     if (width === 1440) {
       await intake.getByRole("button", { name: previousFile + " 문서 선택", exact: true }).click();
       await expect(suggestion).toHaveCount(0);
