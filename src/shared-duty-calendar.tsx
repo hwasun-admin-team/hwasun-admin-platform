@@ -29,6 +29,7 @@ import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 import { useCalendarDotPlans } from "./shared-duty-calendar-dot-plans";
 import { calendarCooperation, isDotCooperation, calendarDotSignals, calendarDotPriority, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters, type CalendarSignalFilters } from "./shared-duty-calendar-signals";
 import { CalendarSignalControls, DeadlineSymbol, DotSymbol } from "./shared-duty-calendar-signal-controls";
+import type { CalendarOverlayEvent } from "./shared-duty-calendar-overlays";
 import { dutyBudgetBadge, dutyBudgetSummary } from "./shared-duty-metadata";
 import { resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
 import { openDotAssignment } from "./workflow-dot-assignment-events";
@@ -40,6 +41,10 @@ type Mode = "month" | "week";
 type WorkflowIntent = "archive" | "evidence";
 type Props = {
   focusToggle?: ReactNode;
+  scopeControls?: ReactNode;
+  overlays?: readonly CalendarOverlayEvent[];
+  overlaysUnavailable?: readonly string[];
+  overlaysLoading?: boolean;
   loadDotPlans?: () => Promise<WorkflowDotPlan[]>;
   dotRevision?: number;
   actorTeam?: string | null;
@@ -115,6 +120,22 @@ const datedYear = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "lo
 const shortDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "full", timeZone: "UTC" });
 const noHistory: readonly CalendarHistoryItem[] = [];
+const overlayLabels: Record<CalendarOverlayEvent["kind"], string> = { academic: "학사일정", leave: "연차", service: "복무" };
+const noOverlays: readonly CalendarOverlayEvent[] = [];
+const overlayKinds = Object.keys(overlayLabels) as CalendarOverlayEvent["kind"][];
+
+function indexCalendarOverlays(events: readonly CalendarOverlayEvent[], start: string, end: string) {
+  const byDay = new Map<string, CalendarOverlayEvent[]>();
+  for (const event of events) {
+    for (let day = event.start > start ? event.start : start; day <= end && day <= event.end; day = dutyDateAdd(day, 1)) {
+      const items = byDay.get(day);
+      if (items) items.push(event);
+      else byDay.set(day, [event]);
+    }
+  }
+  return byDay;
+}
+
 const rowDotLimit = 4;
 const headerDotLimit = 2;
 
@@ -330,7 +351,7 @@ function DutyAgendaRow({ entry, actorId, today, category, middle, triggerProps, 
   </li>;
 }
 
-export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0, actorTeam, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
+export function SharedDutyCalendar({ focusToggle, scopeControls, overlays = noOverlays, overlaysUnavailable, overlaysLoading, loadDotPlans, dotRevision = 0, actorTeam, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
@@ -396,7 +417,8 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
     const parents = new Map(tasks.map(task => [task.id, task]));
     const dots = planList.plans.flatMap(plan => {
       const parent = parents.get(plan.dutyId);
-      if (windowRange === "team" && !parent) return [];
+      if (windowRange === "mine" && (plan.assigneeId ?? plan.requesterId) !== actorId) return [];
+      if (windowRange === "shared" && (!isDotCooperation(plan) || (plan.requesterId !== actorId && plan.assigneeId !== actorId))) return [];
       if (windowFilters?.assignee && plan.requesterId !== windowFilters.assignee && plan.assigneeId !== windowFilters.assignee) return [];
       if (personalFilterActive && plan.requesterId !== actorId && plan.assigneeId !== actorId) return [];
       if (sectionFilter && !personalFilterActive && (!parent || filterTask && !filterTask(parent))) return [];
@@ -405,6 +427,9 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
     return [...ordinary, ...dots];
   }, [tasks, categoryByDuty, sectionFilter, filterTask, planList.plans, actorId, windowRange, windowFilters?.assignee, personalFilterActive]);
   const { start, end } = range(date, mode);
+  const activeOverlays = windowRange === "all" ? overlays : noOverlays;
+  const overlaysByDay = useMemo(() => indexCalendarOverlays(activeOverlays, start, end), [activeOverlays, start, end]);
+  const dailyOverlays = overlaysByDay.get(date);
   const scheduled = useMemo(() => scopedEntries.flatMap(entry => projectEntry(entry, start, end, signalFilters, today, actorId)),
     [scopedEntries, start, end, signalFilters, today, actorId]);
   const inboxEntries = useMemo(() => new Map(scopedEntries.filter(entry => entry.childIndex === undefined)
@@ -835,7 +860,7 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
     const team = entry.task.metadata?.leadTeam;
     const crossTeam = isDotCooperation(entry.plan) && team !== actorTeam;
     return <span className="shared-calendar-marker-tags" aria-hidden="true">
-      {team && (windowRange === "institution" || crossTeam) && <span className="shared-calendar-marker-team">{team}</span>}
+      {team && (windowRange === "all" || crossTeam) && <span className="shared-calendar-marker-team">{team}</span>}
       <span className="shared-calendar-marker-budget">{dutyBudgetBadge(entry.task.metadata)}</span>
     </span>;
   }
@@ -938,6 +963,10 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
   const showPicker = memo.enabled || !!onRegisterDate || !!onOpenTask;
   return <section className="shared-duty-calendar" aria-label="업무 캘린더" aria-busy={busy}
     data-has-rail={showRail || undefined} data-has-right-rail={showRight || undefined} data-dragging={dragging || undefined}>
+      {scopeControls && <div className="shared-calendar-scope-toolbar">
+        {scopeControls}
+        <CalendarSignalControls filters={signalFilters} change={setSignalFilters} />
+      </div>}
       {onOpenTask && <section className="shared-calendar-task-search" aria-label="캘린더 업무 검색">
         <label><span>업무 검색</span><input ref={searchInput} type="search" value={search} placeholder="업무명 또는 초성" maxLength={160}
           onChange={event => setSearch(event.currentTarget.value)} /></label>
@@ -991,7 +1020,10 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
       {focusToggle}
       {windowRange && windowFilters && <CalendarWindowLink filters={{ ...windowFilters, signals: signalFilters }} date={date} mode={mode} range={windowRange} personal={personalFilterActive} />}
     </header>
-    <CalendarSignalControls filters={signalFilters} change={setSignalFilters} />
+    {!scopeControls && <CalendarSignalControls filters={signalFilters} change={setSignalFilters} />}
+    {windowRange === "all" && (overlaysLoading || !!overlaysUnavailable?.length) && <p className="shared-calendar-overlay-status" role="status">
+      {overlaysLoading ? "학사·연차·복무 일정을 불러오고 있습니다." : overlaysUnavailable?.join("·") + " 일정을 확인할 수 없습니다."}
+    </p>}
     {planList.error && <p className="shared-calendar-dot-load-error" role="status">단계별 점 업무 일정을 불러오지 못했습니다.</p>}
     <div className="shared-duty-calendar-grid" data-mode={mode}
       style={{ "--calendar-week-count": weeks.length } as CSSProperties}>
@@ -1018,68 +1050,75 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
         }}>
         {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from}>
           <div className="shared-duty-calendar-week-cells">
-            {week.dates.map(({ value, count, headerOverflow, headerDots, shared }) => <div key={value} className="shared-duty-calendar-cell"
-              data-calendar-cell={value} data-has-tasks={count > 0 || undefined} data-drop-target={value === dropDate || undefined}
-              onClick={event => {
-                if (event.target === event.currentTarget) selectDate(value);
-              }}>
-              <div className="shared-duty-calendar-date-head" ref={pickerDate === value ? pickerHost : undefined}
-                onKeyDown={event => {
-                  if (pickerDate === value && event.key === "Escape") {
-                    event.preventDefault();
-                    setPickerDate(null);
-                    dateButton(value)?.focus();
-                  }
+            {week.dates.map(({ value, count, headerOverflow, headerDots, shared }) => {
+              const overlayDay = overlaysByDay.get(value);
+              const dayKinds = overlayDay ? overlayKinds.filter(kind => overlayDay.some(event => event.kind === kind)) : [];
+              return <div key={value} className="shared-duty-calendar-cell"
+                data-calendar-cell={value} data-has-tasks={count > 0 || undefined} data-drop-target={value === dropDate || undefined}
+                onClick={event => {
+                  if (event.target === event.currentTarget) selectDate(value);
                 }}>
-                <button type="button" className="shared-duty-calendar-day"
-                  data-shared-calendar-date={value} data-inbox-reminder={reminders.has(value) || undefined} data-outside={viewMonth && viewMonth !== value.slice(0, 7) ? "true" : undefined}
-                  aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
-                  aria-label={fullDate.format(new Date(value)) + ", 업무 " + count + "건" + (shared ? ", 공유 업무 있음" : "") + (memo.notes.has(value) ? ", 메모 있음" : "") + (reminders.has(value) ? ", 내 협조 후속 일정 있음" : "")}
-                  aria-expanded={showPicker ? pickerDate === value : undefined}
-                  aria-controls={pickerDate === value ? pickerId + " " + agendaId : agendaId}
-                  onClick={() => {
-                    selectDate(value);
-                    if (showPicker && !busy && pickerDate !== value) setPickerDate(value);
-                  }} onKeyDown={event => handleDateKey(event, value)}>
-                  <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
-                  {shared && <CalendarShareMark place="date" />}
-                </button>
-                {dayMemoMarker(value)}
-                {pickerDate === value && !busy && <div id={pickerId} className="shared-calendar-date-picker"
-                  role="group" aria-label={shortDate.format(new Date(value)) + (onRegisterDate ? " 일정 등록" : " 업무")}>
-                  <strong>{shortDate.format(new Date(value))} <span>{activeTasks.length ? progressLabel : "예정 업무 없음"}</span></strong>
-                  {onOpenTask && activeTasks.length > 0 && <ul className="shared-calendar-date-tasks">
-                    {activeTasks.slice(0, 3).map(({ entry }) => <li key={entryKey(entry)}>
-                      <button type="button" aria-label={"업무 상세 보기 · " + entry.title}
-                        onClick={event => {
-                          const opener = dateButton(value) ?? event.currentTarget;
-                          setPickerDate(null);
-                          if (entry.plan) openDotAssignment(entry.plan.id);
-                          else onOpenTask(entry.task.id, entry.childIndex, opener, value);
-                        }}>
-                        <span className="shared-calendar-date-task-name">{entry.title}</span>
-                        <small>{entry.done ? "완료 · " : ""}{entryCategory(entry, categoryByDuty) || entry.task.assigneeName}</small>
-                        <small>{entrySummary(entry, today, actorId)}</small>
-                      </button>
-                    </li>)}
-                  </ul>}
-                  {memo.enabled ? memo.error ? <div className="shared-calendar-memo-load">
-                    <p role="status">{memo.error}</p>
-                    <button type="button" onClick={memo.retry}>메모 다시 불러오기</button>
-                  </div> : <button type="button" className="shared-calendar-date-memo-link" aria-haspopup="dialog"
-                    disabled={!memo.ready} aria-busy={!memo.ready} onClick={() => openMemo(value)}>
-                    <span aria-hidden="true">📝</span>{memo.notes.has(value) ? "메모 수정" : "메모하기"}
-                  </button> : <button type="button" className="shared-calendar-day-agenda-link"
-                    onClick={() => openDayAgenda(value)}>이날 업무 보기</button>}
-                  {onRegisterDate && <div className="shared-calendar-date-register">
-                    <button type="button" data-shape="bar" onClick={() => register(value, "bar")}>띠 일정 등록</button>
-                    <button type="button" data-shape="dot" onClick={() => register(value, "dot")}>점 일정 등록</button>
+                <div className="shared-duty-calendar-date-head" ref={pickerDate === value ? pickerHost : undefined}
+                  onKeyDown={event => {
+                    if (pickerDate === value && event.key === "Escape") {
+                      event.preventDefault();
+                      setPickerDate(null);
+                      dateButton(value)?.focus();
+                    }
+                  }}>
+                  <button type="button" className="shared-duty-calendar-day"
+                    data-shared-calendar-date={value} data-inbox-reminder={reminders.has(value) || undefined} data-outside={viewMonth && viewMonth !== value.slice(0, 7) ? "true" : undefined}
+                    aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
+                    aria-label={fullDate.format(new Date(value)) + ", 업무 " + count + "건" + (shared ? ", 공유 업무 있음" : "") + (memo.notes.has(value) ? ", 메모 있음" : "") + (reminders.has(value) ? ", 내 협조 후속 일정 있음" : "") + (overlayDay ? ", 참고 일정 " + overlayDay.length + "건" : "")}
+                    aria-expanded={showPicker ? pickerDate === value : undefined}
+                    aria-controls={pickerDate === value ? pickerId + " " + agendaId : agendaId}
+                    onClick={() => {
+                      selectDate(value);
+                      if (showPicker && !busy && pickerDate !== value) setPickerDate(value);
+                    }} onKeyDown={event => handleDateKey(event, value)}>
+                    <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
+                    {shared && <CalendarShareMark place="date" />}
+                    {!!dayKinds.length && <span className="shared-calendar-overlay-markers" aria-hidden="true">
+                      {dayKinds.map(kind => <span key={kind} data-kind={kind} />)}
+                    </span>}
+                  </button>
+                  {dayMemoMarker(value)}
+                  {pickerDate === value && !busy && <div id={pickerId} className="shared-calendar-date-picker"
+                    role="group" aria-label={shortDate.format(new Date(value)) + (onRegisterDate ? " 일정 등록" : " 업무")}>
+                    <strong>{shortDate.format(new Date(value))} <span>{activeTasks.length ? progressLabel : "예정 업무 없음"}</span></strong>
+                    {onOpenTask && activeTasks.length > 0 && <ul className="shared-calendar-date-tasks">
+                      {activeTasks.slice(0, 3).map(({ entry }) => <li key={entryKey(entry)}>
+                        <button type="button" aria-label={"업무 상세 보기 · " + entry.title}
+                          onClick={event => {
+                            const opener = dateButton(value) ?? event.currentTarget;
+                            setPickerDate(null);
+                            if (entry.plan) openDotAssignment(entry.plan.id);
+                            else onOpenTask(entry.task.id, entry.childIndex, opener, value);
+                          }}>
+                          <span className="shared-calendar-date-task-name">{entry.title}</span>
+                          <small>{entry.done ? "완료 · " : ""}{entryCategory(entry, categoryByDuty) || entry.task.assigneeName}</small>
+                          <small>{entrySummary(entry, today, actorId)}</small>
+                        </button>
+                      </li>)}
+                    </ul>}
+                    {memo.enabled ? memo.error ? <div className="shared-calendar-memo-load">
+                      <p role="status">{memo.error}</p>
+                      <button type="button" onClick={memo.retry}>메모 다시 불러오기</button>
+                    </div> : <button type="button" className="shared-calendar-date-memo-link" aria-haspopup="dialog"
+                      disabled={!memo.ready} aria-busy={!memo.ready} onClick={() => openMemo(value)}>
+                      <span aria-hidden="true">📝</span>{memo.notes.has(value) ? "메모 수정" : "메모하기"}
+                    </button> : <button type="button" className="shared-calendar-day-agenda-link"
+                      onClick={() => openDayAgenda(value)}>이날 업무 보기</button>}
+                    {onRegisterDate && <div className="shared-calendar-date-register">
+                      <button type="button" data-shape="bar" onClick={() => register(value, "bar")}>띠 일정 등록</button>
+                      <button type="button" data-shape="dot" onClick={() => register(value, "dot")}>점 일정 등록</button>
+                    </div>}
                   </div>}
-                </div>}
-                {headerDots.map(item => dotButton(item, value, "header"))}
-                {headerOverflow && overflowButton(value, headerOverflow.hidden, headerOverflow.extraDots)}
-              </div>
-            </div>)}
+                  {headerDots.map(item => dotButton(item, value, "header"))}
+                  {headerOverflow && overflowButton(value, headerOverflow.hidden, headerOverflow.extraDots)}
+                </div>
+              </div>;
+            })}
           </div>
           {(week.segments.length > 0 || week.dates.some(day => day.row)) && <div className="shared-duty-calendar-tracks">
             {week.segments.map(segment => {
@@ -1145,9 +1184,10 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
       <li><span className="shared-duty-calendar-continue" aria-hidden="true" />다음 구간으로 이어짐</li>
       <li><span className="shared-duty-calendar-deadline-edge" aria-hidden="true" />마감일</li>
       </ul>
-      <p className="shared-calendar-cooperation-guide">{windowRange === "mine" || !windowRange
-        ? "내 업무 마감과 받은 협조의 처리 상태를 각각 확인할 수 있습니다."
-        : "업무 마감과 협조 담당자의 처리 상태를 각각 확인할 수 있습니다."} 협조 점 업무의 하루 날짜는 표시일이며, 기간을 지정하면 협조 마감이 표시됩니다.</p>
+      {activeOverlays.length > 0 && <ul className="shared-calendar-overlay-legend" aria-label="참고 일정 표시">
+        {overlayKinds.filter(kind => activeOverlays.some(event => event.kind === kind)).map(kind =>
+          <li key={kind}><span data-kind={kind} aria-hidden="true" />{overlayLabels[kind]}</li>)}
+      </ul>}
     </details>
     </div>
     <section id={agendaId} className="shared-duty-calendar-agenda" aria-labelledby={agendaHeadingId}>
@@ -1160,6 +1200,13 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
           {onRegisterDate && <button type="button" disabled={busy} onClick={event => onRegisterDate(date, undefined, undefined, event.currentTarget)}><WorkflowActionIcon icon="add" />이 날짜에 업무 등록</button>}
         </div>
       </header>
+      {dailyOverlays && <section className="shared-calendar-overlay-agenda" aria-label="선택한 날짜의 참고 일정">
+        <h5>학사·연차·복무</h5>
+        <ul>{dailyOverlays.map(event => <li key={event.id}>
+          <span className="shared-calendar-overlay-type" data-kind={event.kind}>{overlayLabels[event.kind]}</span>
+          <span>{event.title}</span>
+        </li>)}</ul>
+      </section>}
       {reminders.has(date) && <section className="shared-calendar-inbox-reminders" aria-label="내 협조 후속 일정">
         <strong>내 협조 후속 일정</strong>
         <ul>{reminders.get(date)!.map(plan => <li key={plan.id}><button type="button"
