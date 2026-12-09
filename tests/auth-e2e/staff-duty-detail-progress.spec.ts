@@ -12,6 +12,8 @@ import {
   staffName,
 } from "./staff-workflow-fixture";
 
+const preparation = "안전 장비 점검표에서 전원과 비상 연락망을 확인하고 장비별 점검 결과를 자료함 앞표지에 함께 기록합니다.";
+
 function original(index: number, dotKey?: string): StaffWorkflowFile {
   return {
     id: `98000000-0000-4000-8000-00000000000${index}`,
@@ -44,7 +46,7 @@ for (const width of [360, 1109])
         status: "active",
         subtasks: [
           { key: "contract", title: "계약 확인", done: true, important: true },
-          { key: "inspection", title: "장비 점검", done: false, important: false, evidenceHint: "안전 장비 점검표" },
+          { key: "inspection", title: "장비 점검", done: false, important: false, evidenceHint: preparation },
         ],
       },
       { ...seedStep, key: "optional", requirement: "optional", status: "pending" },
@@ -117,7 +119,10 @@ for (const width of [360, 1109])
     const inspection = stage.locator('[data-workflow-subtask="inspection"]');
     const hint = inspection.locator(".workflow-dot-materials");
     await expect(dot.locator(":scope > summary")).toContainText("첨부파일 2개");
-    await expect(inspection.getByText("[자료] 안전 장비 점검표")).toBeVisible();
+    const shownPreparation = inspection.getByText("[자료] " + preparation, { exact: true });
+    await expect(shownPreparation).toBeVisible();
+    await expect(shownPreparation).toHaveCSS("white-space", "normal");
+    expect(await shownPreparation.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     await expect(inspection).not.toContainText("일회성");
     await expect(hint.locator(":scope > summary")).toBeHidden();
     await expect(inspection.locator(".workflow-dot-color")).toHaveCSS("background-color", "rgb(0, 0, 0)");
