@@ -42,7 +42,7 @@ begin
     ('portal_private.staff_dot_plan_change(uuid,uuid,uuid,jsonb)',
      $old$  if p_request is null or required_keys is null or not portal_private.ops_keys(cmd,required_keys)$old$,
      $new$  if p_request is null or required_keys is null or not portal_private.ops_keys(cmd,required_keys ||
-    case when op='save' then array['budget'] else array[]::text[] end)$new$),
+    case when op='save' and cmd ? 'budget' then array['budget'] else array[]::text[] end)$new$),
     ('portal_private.staff_dot_plan_change(uuid,uuid,uuid,jsonb)',
      $old$  if op='save' then
     if portal_private.ops_uuid(cmd->'caseId')$old$,
@@ -63,7 +63,8 @@ begin
         revision=p.revision+1 where (p.project_id,p.id)=(p_project,plan.id);$new$),
     ('portal_private.staff_workflow_create_with_dot_plans(uuid,uuid,uuid,jsonb)',
      $old$portal_private.ops_keys(entry,array['stepKey','dotKey','occurrenceOn','startOn','dueOn','assigneeId','note'])$old$,
-     $new$portal_private.ops_keys(entry,array['stepKey','dotKey','occurrenceOn','startOn','dueOn','assigneeId','note','budget'])$new$)
+     $new$portal_private.ops_keys(entry,array['stepKey','dotKey','occurrenceOn','startOn','dueOn','assigneeId','note'] ||
+       case when entry ? 'budget' then array['budget'] else array[]::text[] end)$new$)
   ) changes(target, anchor, replacement) loop
     body := pg_get_functiondef(change.target::regprocedure);
     if cardinality(string_to_array(body,change.anchor))<>2 then raise exception 'Unexpected definition of %',change.target; end if;
