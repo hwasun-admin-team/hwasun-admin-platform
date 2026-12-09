@@ -495,7 +495,7 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
       <div ref={sheet} className="work-map-sheet" style={{ width: bounds.width, height: bounds.height }}>
         {areas.frames.map(box => <div key={box.key} className="work-map-category-area" role="group" aria-label={box.label + " 대분류 영역"}
           style={{left:box.x-bounds.x,top:box.y-bounds.y,width:box.width,height:box.height,
-            backgroundColor:"hsl(" + box.hue + " 48% 91% / .86)", borderColor:"hsl(" + box.hue + " 32% 73%)"}}>
+            backgroundColor:`hsl(${box.hue} var(--map-area-fill, 48% 91% / .86))`, borderColor:`hsl(${box.hue} var(--map-area-border, 32% 73%))`}}>
           <span>{box.label}</span>
         </div>)}
         <svg className="work-map-lines" aria-label="업무 연결선" style={chartMode ? undefined : {width:bounds.width,height:bounds.height}}

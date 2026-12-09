@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { seoulToday } from "../../src/directory-presentation";
 import { loginAccessActor } from "../account-access-route-fixture";
 import { borrower, bookTitle, copyIds, libraryFixture } from "./library-fixture";
 
@@ -58,5 +59,16 @@ test("manual rental records an approver, prints both copies, and extends the sav
   await expect(desk.getByRole("button", { name: "반납 기한 7일 연장" })).toHaveCount(0);
   await desk.getByRole("button", { name: "A4 대여 안내서 인쇄" }).click();
   await expect(printCopies.nth(1).locator("time").nth(1)).toHaveAttribute("datetime", extended);
+  expect(commands).toHaveLength(2);
+
+  saved.dueDate = seoulToday();
+  await page.reload();
+  desk = await open();
+  await expect(desk.getByText("오늘 반납", { exact: true })).toBeVisible();
+
+  saved.dueDate = seoulToday(new Date(Date.now() - 86_400_000));
+  await page.reload();
+  desk = await open();
+  await expect(desk.getByText("반납 기한 경과", { exact: true })).toBeVisible();
   expect(commands).toHaveLength(2);
 });

@@ -15,6 +15,32 @@
 .smart-inventory .si-order-detail dt { color: var(--si-muted); font-size: .875rem; }
 .smart-inventory .si-order-detail dd { margin: .2rem 0 0; font-weight: 700; }
 .smart-inventory .si-order-memo { white-space: pre-wrap; overflow-wrap: anywhere; }
+.smart-inventory .si-purchase-orders .si-order-mobile-balances { display: none; }
+.smart-inventory .si-order-receipt-heading h3 { margin: 0; overflow-wrap: anywhere; }
+.smart-inventory .si-order-receipt-heading p { margin: .25rem 0 1rem; color: var(--si-muted); overflow-wrap: anywhere; }
+.smart-inventory .si-order-quantities {
+  width: 100%; box-sizing: border-box; padding: .75rem; margin: 0 0 1rem;
+  border: 1px solid var(--si-line); border-radius: .65rem; background: #f4f8f6;
+}
+.smart-inventory .si-order-linkbar .si-order-quantities { margin: 0; }
+.smart-inventory .si-order-quantities p { margin: 0 0 .5rem; font-size: .875rem; }
+.smart-inventory .si-order-quantities dl {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; margin: 0;
+}
+.smart-inventory .si-order-quantities dl div { padding: .55rem; border-radius: .4rem; background: #fff; }
+.smart-inventory .si-order-quantities dl div:last-child { background: #e6f2eb; }
+.smart-inventory .si-order-quantities dt { font-size: .8125rem; color: var(--si-muted); }
+.smart-inventory .si-order-quantities dd { margin: .2rem 0 0; font-variant-numeric: tabular-nums; font-weight: 700; overflow-wrap: anywhere; }
+.smart-inventory .si-order-receipt-quantity {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .35rem .6rem; margin: 0 0 1rem;
+}
+.smart-inventory .si-order-receipt-quantity input, .smart-inventory .si-order-receipt-quantity button,
+.smart-inventory .si-order-receipt-actions button { min-height: 44px; }
+.smart-inventory .si-order-receipt-quantity p { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 34rem) {
+  .smart-inventory .si-order-quantities dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .smart-inventory .si-order-receipt-actions button { flex: 1 1 11rem; }
+}
 @container inventory-desk (max-width: 40rem) {
   .smart-inventory .si-order-flow { gap: .3rem; }
   .smart-inventory .si-order-flow li { gap: .3rem; }
@@ -27,4 +53,6 @@
   .smart-inventory .si-purchase-orders .si-table-wrap tr > :nth-child(2),
   .smart-inventory .si-purchase-orders .si-table-wrap tr > :nth-child(3),
   .smart-inventory .si-purchase-orders .si-table-wrap tr > :nth-child(4) { display: none; }
+  .smart-inventory .si-purchase-orders tbody th { overflow-wrap: anywhere; }
+  .smart-inventory .si-purchase-orders .si-order-mobile-balances { display: block; }
 }
