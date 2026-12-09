@@ -6,6 +6,7 @@ import {
   type MapFileItem, type StaffWorkflowFile, type WorkflowFileReference,
 } from "./staff-workflow-files-api";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
+import evidenceGuideUrl from "./assets/evidence-review.html?url";
 import "./shared-duty-disclosure.css";
 import "./workflow-reference-files.css";
 
@@ -36,7 +37,7 @@ export function WorkflowReferenceFiles(props: Props) {
     {open && <>
       {list}
       {props.mode === "saved" && <a className="workflow-reference-guide"
-        href={`${import.meta.env.BASE_URL}workflow-guides/evidence-review.html`} target="_blank" rel="noopener">증빙 처리 흐름 보기</a>}
+        href={evidenceGuideUrl} target="_blank" rel="noopener">증빙 처리 흐름 보기</a>}
     </>}
   </details>;
 }
