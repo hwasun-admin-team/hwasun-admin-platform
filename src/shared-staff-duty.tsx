@@ -1729,6 +1729,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, calenda
     <div id={groupsId} className="shared-duty-content" aria-busy={loading}>
       {snapshot && calendarVisited && <div hidden={display !== "calendar"}>
         <SharedDutyCalendar loadDotPlans={calendarScope === "all" && (manager || teamScope) ? workflowApi.dotPlans.calendar : workflowApi.dotPlans.mine}
+          onShowShared={() => chooseCalendarScope("shared")}
           scopeControls={<>
             <div className="shared-duty-range shared-calendar-range-buttons" role="group" aria-label="보기 범위">
               <span className="shared-duty-scope-label" aria-hidden="true">보기 범위</span>

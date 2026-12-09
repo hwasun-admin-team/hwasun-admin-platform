@@ -42,6 +42,7 @@ type WorkflowIntent = "archive" | "evidence";
 type Props = {
   focusToggle?: ReactNode;
   scopeControls?: ReactNode;
+  onShowShared?: () => void;
   overlays?: readonly CalendarOverlayEvent[];
   overlaysUnavailable?: readonly string[];
   overlaysLoading?: boolean;
@@ -353,7 +354,7 @@ function DutyAgendaRow({ entry, actorId, today, category, middle, triggerProps, 
   </li>;
 }
 
-export function SharedDutyCalendar({ focusToggle, scopeControls, overlays = noOverlays, overlaysUnavailable, overlaysLoading, loadDotPlans, dotRevision = 0, actorTeam, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
+export function SharedDutyCalendar({ focusToggle, scopeControls, onShowShared, overlays = noOverlays, overlaysUnavailable, overlaysLoading, loadDotPlans, dotRevision = 0, actorTeam, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
@@ -413,20 +414,26 @@ export function SharedDutyCalendar({ focusToggle, scopeControls, overlays = noOv
   const quickById = useMemo(() => new Map([...(quickCategories ?? []), ...(recurringQuickCategories ?? [])]
     .flatMap(group => group.tasks.map(task => [task.id, task] as const))), [quickCategories, recurringQuickCategories]);
   const sectionFilter = workflowSectionKey(categoryFilter ?? "");
-  const scopedEntries = useMemo(() => {
+  const { scopedEntries, sentCooperationEntries } = useMemo(() => {
     const ordinary = tasks.flatMap(task => calendarEntries(task, true)).filter(entry => filterTask
       ? filterTask(entry.task, entry.childIndex) : !sectionFilter || workflowSectionKey(entryCategory(entry, categoryByDuty) || "미지정") === sectionFilter);
     const parents = new Map(tasks.map(task => [task.id, task]));
+    const sentCooperationEntries = new Map<string, CalendarEntry>();
     const dots = planList.plans.flatMap(plan => {
       const parent = parents.get(plan.dutyId);
-      if (windowRange === "mine" && (plan.assigneeId ?? plan.requesterId) !== actorId) return [];
-      if (windowRange === "shared" && (!isDotCooperation(plan) || (plan.requesterId !== actorId && plan.assigneeId !== actorId))) return [];
       if (windowFilters?.assignee && plan.requesterId !== windowFilters.assignee && plan.assigneeId !== windowFilters.assignee) return [];
       if (personalFilterActive && plan.requesterId !== actorId && plan.assigneeId !== actorId) return [];
       if (sectionFilter && !personalFilterActive && (!parent || filterTask && !filterTask(parent))) return [];
+      const cooperation = isDotCooperation(plan);
+      if (windowRange === "mine" && (plan.assigneeId ?? plan.requesterId) !== actorId) {
+        // Sent requests can navigate to Shared without adding them to the My calendar.
+        if (cooperation && plan.requesterId === actorId) sentCooperationEntries.set(plan.id, scopedDotEntry(plan, parent));
+        return [];
+      }
+      if (windowRange === "shared" && (!cooperation || (plan.requesterId !== actorId && plan.assigneeId !== actorId))) return [];
       return [scopedDotEntry(plan, parent)];
     });
-    return [...ordinary, ...dots];
+    return { scopedEntries: [...ordinary, ...dots], sentCooperationEntries };
   }, [tasks, categoryByDuty, sectionFilter, filterTask, planList.plans, actorId, windowRange, windowFilters?.assignee, personalFilterActive]);
   const { start, end } = range(date, mode);
   const activeOverlays = windowRange === "all" ? overlays : noOverlays;
@@ -452,7 +459,9 @@ export function SharedDutyCalendar({ focusToggle, scopeControls, overlays = noOv
   const [spotlight, setSpotlight] = useState<{ id: string; day: string; fallback?: () => void }>();
   const inboxTarget: InboxCalendar["target"] = (kind, id) => {
     const key = kind + ":" + id;
-    const entry = inboxEntries.get(key);
+    const current = inboxEntries.get(key);
+    const sent = !current && kind === "dot" && onShowShared ? sentCooperationEntries.get(id) : undefined;
+    const entry = current ?? sent;
     if (busy || !entry) return;
     const plan = dutyDatePlan(entry.task);
     const choices = [plan.dueOn, plan.startOn, date, ...(entry.task.datePresence ?? []).filter(item =>
@@ -460,7 +469,11 @@ export function SharedDutyCalendar({ focusToggle, scopeControls, overlays = noOv
     for (const day of new Set(choices)) {
       if (!day || !projectEntry(entry, day, day, signalFilters, today, actorId)
         .some(item => item.interval.from <= day && day <= item.interval.through)) continue;
-      return { date: day, reveal(fallback) { selectDate(day); setSpotlight({ id: key, day, fallback }); } };
+      return { date: day, reveal(fallback) {
+        if (sent) onShowShared?.();
+        selectDate(day);
+        setSpotlight({ id: key, day, fallback });
+      } };
     }
   };
   useLayoutEffect(() => {
