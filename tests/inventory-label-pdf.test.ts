@@ -18,6 +18,7 @@ import {
 } from "../src/inventory-label-pdf";
 import { encodeLibraryQR, parseLibraryQR } from "../src/library-field";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "../src/smart-inventory-model";
+import { readInventorySheetCodes } from "./auth-e2e/inventory-sheet-codes";
 
 const projectId = "91000000-0000-4000-8000-000000000001";
 const itemId = "92000000-0000-4000-8000-000000000001";
@@ -124,6 +125,16 @@ const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
 
 describe("physical inventory label PDFs", () => {
+  it("reads the actual printed payloads for QR layouts that mislead generic finder detection", async () => {
+    const numeric = "0001234500099";
+    const manual = "MANUAL-d907aa95-43e2-4454-8a1f-bed0eed6fb91";
+    const bytes = await generateInventoryLabelsPDF([
+      { ...item, qrCode: numeric },
+      { ...item, itemId: batch[1].itemId, qrCode: manual },
+    ], { fontBytes, institutionLogoBytes, layout: "rack-product" });
+    expect(await readInventorySheetCodes(bytes)).toEqual([[numeric, numeric, manual, manual], [numeric, manual]]);
+  }, 30_000);
+
   it("limits explicit QR captions independently of the legacy 512-character scan contract", async () => {
     expect(isInventoryPrintQrCode("가".repeat(40))).toBe(true);
     expect(isInventoryPrintQrCode("MANUAL-" + itemId)).toBe(true);
