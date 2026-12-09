@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { pageFromUrl, pageUrl, viewRoutes } from "../src/workspace-route";
+import { normalizeLegacyInventoryUrl, pageFromUrl, pageUrl, viewRoutes } from "../src/workspace-route";
 import { workspacePages } from "../src/workspace-navigation";
 it("round trips every allowed workspace with stable public slugs", () => {
   expect([...new Set(Object.values(viewRoutes))].sort()).toEqual([...workspacePages].sort());
@@ -26,6 +26,26 @@ it("skip-link fragment does not lose current route on refresh", () => {
   expect(pageFromUrl("https://example.invalid/?view=education#main")).toBe(
     "교육 업무실",
   );
+});
+
+it("opens old connected inventory bookmarks in the current workspace with their route context", () => {
+  const old = "https://example.invalid/?view=inventory&inventory=orders&workflowCase=case&purchaseOrder=order#main";
+  const normalized = normalizeLegacyInventoryUrl(old, true);
+  expect(normalized).toBe("https://example.invalid/?view=operations-inventory&inventory=orders&workflowCase=case&purchaseOrder=order#main");
+  expect(pageFromUrl(normalized)).toBe("구매·물품");
+  expect(normalizeLegacyInventoryUrl(normalized, true)).toBe(normalized);
+  expect(pageUrl(old, "구매·물품", true)).toContain("?view=operations-inventory&");
+});
+
+it("preserves the inventory design workspace and unrelated or account return links", () => {
+  const old = "https://example.invalid/?view=inventory";
+  expect(normalizeLegacyInventoryUrl(old, false)).toBe(old);
+  expect(pageFromUrl(old)).toBe("물품 업무실");
+  const design = pageUrl(old, "물품 업무실", true);
+  expect(design).toBe("https://example.invalid/?view=inventory-workroom");
+  expect(pageFromUrl(design)).toBe("물품 업무실");
+  for (const address of [design, "https://example.invalid/?view=operations-library", "https://example.invalid/?view=account&inventory=stock"])
+    expect(normalizeLegacyInventoryUrl(address, true)).toBe(address);
 });
 
 it("keeps the purchase context on its own screen and drops it when leaving", () => {

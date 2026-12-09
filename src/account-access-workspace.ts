@@ -1,5 +1,6 @@
 import { IndividualPageRoles } from "./individual-page-roles";
-import type { RolePageAccessPort } from "./role-page-access-types";
+import { inheritedRolePages } from "./role-page-access-model";
+import type { RolePageAccessPort, RolePageAssignment, RolePagePolicy } from "./role-page-access-types";
 import type { SignupKind, SignupProfile } from "./signup-profile";
 import { accessCategories, type AccessAccount, type AccessAdmin, type AccessCategory, type AccessCommand, type AccessPermissions, type AccessPort, type AccessRequest, type AccessState } from "./account-access-types";
 import { isApprovedVolunteer } from "./account-labels";
@@ -202,7 +203,10 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     if (state.entry && this.projectId && !state.entry.projects.some(project => project.id === this.projectId && project.canManage)) this.reset();
   }
   protected saved(context: string) {
-    if (context === "account") this.account = null;
+    if (context === "account") {
+      this.account = null;
+      void this.options.rolePages?.refresh();
+    }
     if (context.startsWith("approveSignup:") || context.startsWith("rejectSignup:")) this.signupChoices.delete(context.split(":")[2]);
     if (context === "institution") this.institution = null;
     if (context.startsWith("request:")) this.reviews.delete(context.slice(8));
@@ -352,7 +356,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
   }
   private permissions(draft: AccountDraft) {
     const teacher = draft.kind === "instructor";
-    const help: Partial<Record<AccessCategory, string>> = { programs: "교육과정과 시간표는 같은 프로그램 자료를 사용하므로 권한도 함께 적용됩니다.", learners: "교육생 로그인 계정은 생성하지 않습니다.", inventory: "수정 권한에는 배부 대상의 이름·기관번호 조회가 포함됩니다.", documents: "기초자료와 교육일지의 보호 자료 조회 범위입니다. 부분 계정의 파일 수정은 준비 중이며 강사는 담당 프로그램에 공유된 자료만 봅니다." };
+    const help: Partial<Record<AccessCategory, string>> = { programs: "교육과정과 시간표는 같은 프로그램 자료를 사용하므로 권한도 함께 적용됩니다.", learners: "교육생 로그인 계정은 생성하지 않습니다.", inventory: "이 권한은 재고 원장과 도서대장에 함께 적용됩니다. 교육생 대상 QR 배부·도서 대여에는 교육생 조회도 필요합니다.", documents: "기초자료와 교육일지의 보호 자료 조회 범위입니다. 부분 계정의 파일 수정은 준비 중이며 강사는 담당 프로그램에 공유된 자료만 봅니다." };
     return `<fieldset class="aa-permission-fieldset"><legend>왼쪽 업무 메뉴별 권한</legend><p class="aa-help">${teacher ? "강사 권한은 연결된 담당 프로그램 범위로 제한됩니다. 교육생 전체 명부·다른 강사 정보는 허용하지 않습니다." : "대분류 조회를 선택하면 아래 연결된 소분류의 조회를 함께 선택합니다. 수정·삭제는 소분류별로 조절합니다. 수강배정은 교육과정과 교육생 조회가 함께 필요합니다."}</p>${categoryGroups.map(group => {
       const readable = group.categories.filter(category => !teacher || ["programs", "enrollments", "documents"].includes(category));
       const checked = readable.length > 0 && readable.every(category => draft.permissions[category].read), partial = !checked && readable.some(category => draft.permissions[category].read);
@@ -387,11 +391,35 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     }
     return signupKinds;
   }
+  private inventoryLedgerStatus(account: AccessAccount, assignment?: RolePageAssignment, policy?: RolePagePolicy): string {
+    const page = "operations-inventory";
+    if (account.kind !== "staff" || account.status !== "active" || !assignment || assignment.accountRevision !== account.revision ||
+        !policy || policy.blockedPages.includes(page)) return "";
+    if (!inheritedRolePages(assignment, policy).has(page) && !assignment.extraPages.includes(page)) return "";
+    const { read, write } = account.permissions.inventory;
+    if (!read) return "물품관리 메뉴 허용 설정 · 원장 조회 미허용. 권한 수정에서 물품관리 조회를 설정할 수 있습니다.";
+    return write ? "물품관리 원장 · 조회 및 수정·등록" : "물품관리 원장 · 조회만";
+  }
   private accountList(admin: AccessAdmin) {
     const signupKinds = this.approvedSignupKinds(admin);
     const snap = this.pageRoles?.snapshot() ?? null;
     const pageAssignments = new Map(snap?.assignments?.map(row => [row.userId, row]));
-    return `<section class="aa-card"><div class="aa-heading"><h2>부분 업무 계정</h2><button id="aa-new-staff" type="button" ${this.frozen() ? "disabled" : ""}>직원 계정 권한 등록</button></div>${this.pageRoles?.notice() || ""}<div class="aa-table-scroll" tabindex="0"><table><caption>명부 연결과 분류별 업무 허용 현황</caption><thead><tr><th>계정</th><th>분류·연결</th><th>허용 범위</th>${this.pageRoles ? "<th>페이지 역할</th>" : ""}<th>상태·관리</th></tr></thead><tbody>${admin.accounts.map(account => `<tr data-aa-account="${esc(account.userId)}"><th scope="row">${esc(account.name)}<small>${esc(account.email)}</small><code>${esc(account.userId)}</code></th><td>${account.kind === "instructor" ? "강사" : signupKinds.get(account.userId) === "volunteer" ? "자원봉사자" : "직원"}<small>${esc(matchingAccessPreset(account.permissions, account.kind)?.label || "사용자 지정")} 기본·세부 권한</small><small>${account.instructorId ? esc(admin.instructors.find(person => person.id === account.instructorId)?.name || "기존 강사 연결") : "강사 연결 없음"}</small></td><td>${accessCategories.filter(category => account.permissions[category].read).map(category => `${categoryNames[category]}${account.permissions[category].write ? " · 수정" : " · 조회"}${account.permissions[category].delete ? "·삭제" : ""}`).map(esc).join("<br>") || "허용된 업무 없음"}${account.kind === "instructor" ? "<small>담당 프로그램 범위만</small>" : ""}</td>${this.pageRoles ? `<td>${this.pageRoles.cell(account, pageAssignments.get(account.userId), snap)}</td>` : ""}<td>${account.status === "active" ? "활성" : account.status === "suspended" ? "이용 정지" : "연결 해제 · 재승인 필요"}<small>권한 버전 ${account.revision}</small><button type="button" data-aa-edit="${esc(account.userId)}" ${this.frozen() || account.status === "revoked" ? "disabled" : ""}>권한 수정</button></td></tr>`).join("") || `<tr><td colspan="${this.pageRoles ? 5 : 4}">등록된 부분 업무 계정이 없습니다. 기존 전체 운영자는 이 목록에서 변경하지 않습니다.</td></tr>`}</tbody></table></div></section>`;
+    const pagePolicies = new Map(snap?.roles?.map(policy => [policy.role, policy]));
+    const rows = admin.accounts.map(account => {
+      const assignment = pageAssignments.get(account.userId);
+      const policy = assignment ? pagePolicies.get(assignment.role) : undefined;
+      const inventoryStatus = this.inventoryLedgerStatus(account, assignment, policy);
+      const allowed = accessCategories.filter(category => account.permissions[category].read && (category !== "inventory" || !inventoryStatus))
+        .map(category => `${categoryNames[category]}${account.permissions[category].write ? " · 수정" : " · 조회"}${account.permissions[category].delete ? "·삭제" : ""}`).map(esc).join("<br>");
+      return `<tr data-aa-account="${esc(account.userId)}">
+        <th scope="row">${esc(account.name)}<small>${esc(account.email)}</small><code>${esc(account.userId)}</code></th>
+        <td>${account.kind === "instructor" ? "강사" : signupKinds.get(account.userId) === "volunteer" ? "자원봉사자" : "직원"}<small>${esc(matchingAccessPreset(account.permissions, account.kind)?.label || "사용자 지정")} 기본·세부 권한</small><small>${account.instructorId ? esc(admin.instructors.find(person => person.id === account.instructorId)?.name || "기존 강사 연결") : "강사 연결 없음"}</small></td>
+        <td>${allowed || (inventoryStatus ? "" : "허용된 업무 없음")}${inventoryStatus ? `<small data-aa-inventory-status>${esc(inventoryStatus)}</small>` : ""}${account.kind === "instructor" ? "<small>담당 프로그램 범위만</small>" : ""}</td>
+        ${this.pageRoles ? `<td>${this.pageRoles.cell(account, assignment, snap)}</td>` : ""}
+        <td>${account.status === "active" ? "활성" : account.status === "suspended" ? "이용 정지" : "연결 해제 · 재승인 필요"}<small>권한 버전 ${account.revision}</small><button type="button" data-aa-edit="${esc(account.userId)}" ${this.frozen() || account.status === "revoked" ? "disabled" : ""}>권한 수정</button></td>
+      </tr>`;
+    }).join("");
+    return `<section class="aa-card"><div class="aa-heading"><h2>부분 업무 계정</h2><button id="aa-new-staff" type="button" ${this.frozen() ? "disabled" : ""}>직원 계정 권한 등록</button></div>${this.pageRoles?.notice() || ""}<div class="aa-table-scroll" tabindex="0"><table><caption>명부 연결과 분류별 업무 허용 현황</caption><thead><tr><th>계정</th><th>분류·연결</th><th>허용 범위</th>${this.pageRoles ? "<th>페이지 역할</th>" : ""}<th>상태·관리</th></tr></thead><tbody>${rows || `<tr><td colspan="${this.pageRoles ? 5 : 4}">등록된 부분 업무 계정이 없습니다. 기존 전체 운영자는 이 목록에서 변경하지 않습니다.</td></tr>`}</tbody></table></div></section>`;
   }
   private permissionChanged(category: AccessCategory, action: "read" | "write" | "delete", checked: boolean) {
     const d = this.account; if (!d || this.frozen()) return;
