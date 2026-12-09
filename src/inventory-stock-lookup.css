@@ -34,6 +34,7 @@
   font-size: 1rem;
 }
 .smart-inventory .si-stock-lookup p { margin: 0; }
+.smart-inventory .si-stock-lookup-actions { margin: 0; }
 .smart-inventory #si-stock-lookup-result {
   overflow-wrap: anywhere;
   line-height: 1.5;
