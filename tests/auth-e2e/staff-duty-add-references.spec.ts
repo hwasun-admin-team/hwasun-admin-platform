@@ -79,7 +79,7 @@ test("saved DOT and band connect existing originals without an archive and prese
     await expect(readonly.getByRole("button", { name: later + " 원본 받기" })).toHaveCount(0);
     await expect(readonly.getByText("연결된 참고 자료가 없습니다.")).toBeVisible();
     const link = readonly.getByRole("link", { name: "증빙 처리 흐름 보기" });
-    await expect(link).toHaveAttribute("href", "/workflow-guides/evidence-review.html");
+    await expect(link).toHaveAttribute("href", /^\/(?:src\/)?assets\/evidence-review(?:-[\w-]+)?\.html$/u);
     const [guide] = await Promise.all([other.waitForEvent("popup"), link.click()]);
     try {
       await expect(guide.getByRole("heading", { name: "증빙 제출과 검토" })).toBeVisible();
