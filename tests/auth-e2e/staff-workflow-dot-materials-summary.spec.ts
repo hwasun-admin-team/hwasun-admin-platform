@@ -29,12 +29,22 @@ test("an empty one-off DOT stays on one line and its keyboard materials action r
   const dot = stage.locator('[data-workflow-subtask="empty"]');
   const summary = dot.locator(".workflow-dot-materials > summary");
   const more = dot.getByRole("button", {name:"점 업무 더보기 · 간단 점검"});
-  await expect(stage.locator('[data-workflow-subtask="file"] summary').first()).toContainText("첨부파일 1개");
+  const repeat = stage.locator('[data-workflow-subtask="repeat"]');
+  const hint = stage.locator('[data-workflow-subtask="hint"]');
+  const filed = stage.locator('[data-workflow-subtask="file"]');
   for(const width of [360,1109]) {
     await page.setViewportSize({width,height:901});
     await expect(summary).toBeHidden();
     await expect(more).toBeVisible();
     expect(await dot.evaluate(el => getComputedStyle(el).gridTemplateRows.trim().split(/\s+/).length)).toBe(1);
+    await expect(dot.getByText("[자료]", {exact:true})).toHaveCount(0);
+    await expect(repeat.getByText("반복", {exact:true})).toBeVisible();
+    await expect(repeat.locator(".workflow-dot-materials > summary")).toBeHidden();
+    await expect(hint.locator(".workflow-dot-preparation")).toBeVisible();
+    await expect(hint.locator(".workflow-dot-preparation")).toHaveText("[자료] 확인서 원본");
+    await expect(hint.locator(".workflow-dot-materials > summary")).toBeHidden();
+    await expect(filed.locator(".workflow-dot-materials > summary")).toBeVisible();
+    await expect(filed.locator(".workflow-dot-materials > summary")).toContainText("첨부파일 1개");
   }
   await more.press("Enter");
   const option = dot.getByRole("menuitem",{name:"점 업무 자료 열기 · 간단 점검"});
@@ -45,11 +55,6 @@ test("an empty one-off DOT stays on one line and its keyboard materials action r
   await summary.press("Space");
   await expect(summary).toBeHidden();
   await expect(more).toBeFocused();
-  for(const [key,text] of [["repeat","반복"],["hint","확인서 원본"],["file","첨부파일 1개"]]) {
-    const direct = stage.locator('[data-workflow-subtask="' + key + '"] .workflow-dot-materials > summary');
-    await expect(direct).toBeVisible();
-    await expect(direct).toContainText(text);
-  }
 });
 
 test("a teammate can open an authorized original directly while an empty DOT has no materials action", async ({page}) => {

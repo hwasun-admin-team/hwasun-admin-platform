@@ -854,7 +854,7 @@ for (const [viewport, mobile] of [
       api.noUnexpected();
     });
 
-    test(`manual quick intake keeps rows compact, saves details and resets optional product labels (${viewport})`, async ({ page }) => {
+    test(`manual quick intake keeps rows compact, saves details and resets optional product labels (${viewport})`, async ({ page }, testInfo) => {
       const api = await fieldService(page);
       await openInventory(page);
       await openQuick(page);
@@ -909,13 +909,13 @@ for (const [viewport, mobile] of [
         expect(lastRow!.y + lastRow!.height - firstRow!.y).toBeLessThan(page.viewportSize()!.height);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       }
-      await page.screenshot({ path: `/tmp/inventory-field-compact-${viewport}.png`, fullPage: true });
+      await page.screenshot({ path: testInfo.outputPath(`inventory-field-compact-${viewport}.png`), fullPage: true });
       await expandQuickDetails(first);
       const spec = first.getByLabel("규격(미기재 가능)", { exact: true });
       await spec.fill("A5");
       await first.getByLabel("입고 수량", { exact: true }).fill("2");
       await expect(second.locator(".si-quick-details-toggle")).toHaveAttribute("aria-expanded", "false");
-      await page.screenshot({ path: `/tmp/inventory-field-details-${viewport}.png`, fullPage: true });
+      await page.screenshot({ path: testInfo.outputPath(`inventory-field-details-${viewport}.png`), fullPage: true });
       await first.locator(".si-quick-details-toggle").click();
       await expect(spec).toBeHidden();
       // Simulate one browser with a PDF viewer and one with download only.

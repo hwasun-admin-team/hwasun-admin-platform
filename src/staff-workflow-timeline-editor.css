@@ -127,11 +127,10 @@
   line-height: 1;
 }
 .workflow-timeline-branch-actions.workflow-controls { grid-column: 2; justify-self: end; flex-wrap: nowrap; gap: 1px; }
-.workflow-timeline-branch > .workflow-dot-materials { grid-column: 1 / -1; grid-row: 2; }
-.workflow-timeline-branch[data-material-hint] > .workflow-dot-materials { grid-row: 3; }
+/* Full-width panels follow the row's source and keyboard order. */
+.workflow-timeline-branch > .workflow-dot-materials { grid-column: 1 / -1; }
 .workflow-dot-preparation {
   grid-column: 1 / -1;
-  grid-row: 2;
   min-width: 0;
   margin: 0;
   padding-block: .1rem .2rem;
@@ -143,7 +142,7 @@
 .workflow-dot-preparation strong { font-weight: 700; }
 .workflow-dot-repeat { color: #4e625b; font-size: .73rem; white-space: nowrap; }
 .workflow-timeline-branch > .workflow-dot-materials[data-quiet]:not([open]) { display: none; }
-.workflow-timeline-branch:has(.workflow-dot-materials[data-quiet]:not([open])) .workflow-timeline-branch-text {
+.workflow-timeline-branch:not([data-material-hint], :has(.workflow-dot-repeat)):has(> .workflow-dot-materials[data-quiet]:not([open])) .workflow-timeline-branch-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -249,7 +248,7 @@
 
 .workflow-timeline-branch-label[draggable="true"] { cursor: grab; touch-action: none; user-select: none; }
 .workflow-timeline-branch-label[draggable="true"]:active { cursor: grabbing; }
-.workflow-dot-move-fields { grid-column: 1 / -1; grid-row: 3; display: flex; flex-wrap: wrap; gap: .4rem; align-items: end; min-width: 0; }
+.workflow-dot-move-fields { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .4rem; align-items: end; min-width: 0; }
 .workflow-dot-move-fields label { display: grid; min-width: 0; max-width: 100%; gap: .2rem; }
 .workflow-dot-move-fields select { max-width: 100%; }
 .workflow-timeline [data-dot-insert] { box-shadow: inset 0 3px #236855; }
