@@ -130,7 +130,7 @@ export function StaffWorkflowComposer({
     onChange(current => {
       if (!current) return current;
       const plans = (current.dotPlans ?? []).filter(plan => plan.stepKey !== next.stepKey || plan.dotKey !== next.dotKey);
-      if (next.startOn || next.dueOn || next.assigneeId) plans.push(next);
+      if (next.startOn || next.dueOn || next.assigneeId || next.budget) plans.push(next);
       return { ...current, dotPlans: plans.length ? plans : undefined };
     });
   }

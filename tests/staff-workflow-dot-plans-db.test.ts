@@ -89,6 +89,36 @@ it("commits a new workflow and all selected DOT schedules together, replaying th
   await expect(register({...cmd,dotPlans:[{...draft,note:"교체"}]},token)).rejects.toMatchObject({code:"40001"});
 });
 
+it("saves DOT-only planned expenses and preserves them through legacy saves and cooperation changes",async()=>{
+  const caseId=await createDotCase();
+  const budget={expenditure:true,budgetSource:"교육청",paymentMethod:"계좌이체"};
+  const baseInput=saveDotPlan(caseId,{assigneeId:colleague,note:"결제 방식 확인"});
+  const {id}=await changeDotPlan(owner,{...baseInput,budget});
+  const initial=await detail(owner,id);
+  expect(initial).toMatchObject({budget,metadata:budget,startOn:null,dueOn:null});
+  for (const invalid of [
+    {...budget,budgetSource:null}, {...budget,paymentMethod:"현금"}, {...budget,amount:100},
+    {...budget,expenditure:false}, {...budget,expenditure:null},
+  ]) await expect(changeDotPlan(owner,{...baseInput,budget:invalid,expectedRevision:initial.revision})).rejects.toMatchObject({code:"22023"});
+  await expect(changeDotPlan(colleague,{...baseInput,budget,expectedRevision:initial.revision})).rejects.toMatchObject({code:"42501"});
+
+  await changeDotPlan(owner,{...baseInput,expectedRevision:initial.revision,assigneeId:dotHelperC});
+  expect((await detail(dotHelperC,id))).toMatchObject({budget,metadata:budget});
+  await change(owner,await detail(owner,id),"cancel");
+  expect((await detail(owner,id))).toMatchObject({assigneeId:null,budget,metadata:budget});
+  await expect(changeDotPlan(owner,{...baseInput,budget:null,expectedRevision:initial.revision})).rejects.toMatchObject({code:"40001"});
+
+  const occurrence=saveDotPlan(caseId,{occurrenceOn:"2026-12-18"});
+  const {id:instance}=await changeDotPlan(owner,occurrence);
+  expect(await detail(owner,instance)).toMatchObject({budget:null,metadata:budget});
+  const noExpense={expenditure:false,budgetSource:null,paymentMethod:null};
+  await changeDotPlan(owner,{...occurrence,budget:noExpense,expectedRevision:(await detail(owner,instance)).revision});
+  expect(await detail(owner,instance)).toMatchObject({budget:noExpense,metadata:noExpense});
+  expect((await detail(owner,id)).budget).toEqual(budget);
+  await changeDotPlan(owner,{...occurrence,budget:null,expectedRevision:(await detail(owner,instance)).revision});
+  expect(await detail(owner,instance)).toMatchObject({budget:null,metadata:budget});
+});
+
 it("reflects ordinary timeline completions, rejects dates or writes outside the current target, and revokes disabled actors",async()=>{
   const caseId=await createDotCase(), input=saveDotPlan(caseId,{assigneeId:dotHelperC,note:"확인"});
   const planId=(await changeDotPlan(owner,input)).id;
