@@ -1204,7 +1204,7 @@ export function SharedDutyCalendar({ focusToggle, scopeControls, overlays = noOv
         <h5>학사·연차·복무</h5>
         <ul>{dailyOverlays.map(event => <li key={event.id}>
           <span className="shared-calendar-overlay-type" data-kind={event.kind}>{overlayLabels[event.kind]}</span>
-          <span>{event.title}</span>
+          {event.title !== overlayLabels[event.kind] && <span>{event.title}</span>}
         </li>)}</ul>
       </section>}
       {reminders.has(date) && <section className="shared-calendar-inbox-reminders" aria-label="내 협조 후속 일정">
