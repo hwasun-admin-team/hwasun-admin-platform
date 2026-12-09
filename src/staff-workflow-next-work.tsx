@@ -90,7 +90,7 @@ function draftSummary(draft: Draft) {
   const stageName = stage.title || stage.stepKey;
   const dotName = dot?.title || dot?.dotKey;
   if (action.type === "review_stage") return stageName + " · 단계 진행 상태 확인";
-  return stageName + " · " + dotName + (action.type === "review_material" ? " · 연결할 자료 확인" : " · DOT 진행");
+  return stageName + " · " + dotName + (action.type === "review_material" ? " · 연결할 자료 확인" : " · 점 업무 진행");
 }
 
 function nextWorkText(draft: Draft) {
@@ -108,7 +108,7 @@ function nextWorkText(draft: Draft) {
 
 export function StaffWorkflowNextWork({ entry, links, files, active, disabled = false, onOpenStep }: {
   entry: Entry; links: readonly WorkflowFlowLink[]; files: readonly StaffWorkflowFile[] | null; active: () => boolean;
-  disabled?: boolean; onOpenStep?: (key: string) => void;
+  disabled?: boolean; onOpenStep?: (key: string, dotKey?: string) => void;
 }) {
   const [includeLabels, setIncludeLabels] = useState(false);
   const [message, setMessage] = useState("");
@@ -116,6 +116,7 @@ export function StaffWorkflowNextWork({ entry, links, files, active, disabled = 
   const next = draft.next;
   const nextStage = entry.steps.find(step => step.key === next?.stepKey);
   const nextDot = nextStage?.subtasks?.find(dot => dot.key === next?.dotKey);
+  const actionLabel = nextDot ? (next?.type === "review_material" ? "자료를 확인할 점 업무로 이동" : "다음 점 업무로 이동") : "해당 단계 보기";
   const preview = includeLabels ? draft : buildNextWorkDraft(entry, files, false, links);
   const available = () => !disabled && active();
   async function copyDraft() {
@@ -142,16 +143,20 @@ export function StaffWorkflowNextWork({ entry, links, files, active, disabled = 
     <summary>다음 작업 초안</summary>
     <p><strong>{draftSummary(draft)}</strong></p>
     {nextDot?.evidenceHint && <p>자료 안내 · {nextDot.evidenceHint}</p>}
-    <p>{files === null ? "연결된 자료의 수를 아직 확인할 수 없습니다." : "자료 안내가 있고 파일 연결을 확인할 DOT " + draft.materialReview.length + "건"}</p>
-    {onOpenStep && next && <button type="button" disabled={disabled} onClick={() => { if (available()) onOpenStep(next.stepKey); }}>해당 단계 보기</button>}
-    <fieldset disabled={disabled}>
-      <legend>초안 내보내기</legend>
-      <label><input type="checkbox" checked={includeLabels} onChange={event => { setIncludeLabels(event.currentTarget.checked); setMessage(""); }} />업무명·단계명·DOT명·자료 안내 포함</label>
-      <div className="workflow-controls">
-        <button type="button" onClick={() => void copyDraft()}>다음 작업 복사</button>
-        <button type="button" onClick={downloadDraft}>JSON 받기</button>
-      </div>
-    </fieldset>
+    {files === null && <p>연결 자료를 아직 확인할 수 없습니다.</p>}
+    {draft.materialReview.length > 0 && <p>파일 연결을 확인할 점 업무 {draft.materialReview.length}건</p>}
+    {onOpenStep && next && <button type="button" className="workflow-primary" disabled={disabled}
+      onClick={() => { if (available()) onOpenStep(next.stepKey, nextDot?.key); }}>{actionLabel}</button>}
+    <details className="workflow-next-export">
+      <summary>초안 내보내기</summary>
+      <fieldset aria-label="초안 내보내기 설정" disabled={disabled}>
+        <label><input type="checkbox" checked={includeLabels} onChange={event => { setIncludeLabels(event.currentTarget.checked); setMessage(""); }} />업무명·단계명·점 업무명·자료 안내 포함</label>
+        <div className="workflow-controls">
+          <button type="button" onClick={() => void copyDraft()}>다음 작업 복사</button>
+          <button type="button" onClick={downloadDraft}>JSON 받기</button>
+        </div>
+      </fieldset>
+    </details>
     {message && <p role="status">{message}</p>}
   </details>;
 }

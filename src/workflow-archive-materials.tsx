@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { CaseFiles } from "./workflow-stage-material-shelf";
 import type { createStaffWorkflowFilesApi, StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowStep } from "./staff-workflow-model";
@@ -8,10 +9,26 @@ type Dependencies = {
   busy: boolean;
 };
 
-export function WorkflowArchiveMaterials({ files, steps, ...dependencies }: Dependencies & {
+export function WorkflowArchiveMaterials({ files, steps, initialOriginalId, ...dependencies }: Dependencies & {
   files: StaffWorkflowFile[];
   steps: readonly WorkflowStep[];
+  initialOriginalId?: string;
 }) {
+  const target = useRef<HTMLButtonElement>(null);
+  const moved = useRef<string>(undefined);
+  const original = files.find(file => file.id === initialOriginalId && !file.originalFileId);
+  const targetId = original?.id;
+  useLayoutEffect(() => {
+    const button = target.current;
+    if (!targetId || moved.current === targetId || !button || button.disabled) return;
+    const group = button.closest("details");
+    if (!group) return;
+    group.open = true;
+    moved.current = targetId;
+    button.focus({ preventScroll: true });
+    button.scrollIntoView({ block: "nearest" });
+  }, [targetId, dependencies.busy]);
+
   const byStage = new Map<string | null, StaffWorkflowFile[]>();
   for (const file of files) {
     const list = byStage.get(file.stepKey);
@@ -30,7 +47,7 @@ export function WorkflowArchiveMaterials({ files, steps, ...dependencies }: Depe
       return <details key={key === null ? "duty" : "step:" + key} className="duty-disclosure">
         <summary><strong>{key !== null && "단계 자료 · "}{heading}</strong>
           <small>{entries.length}건{dots > 0 && ` · 점 업무 ${dots}건`}</small></summary>
-        <CaseFiles {...dependencies} files={entries}
+        <CaseFiles {...dependencies} files={entries} focusTarget={original && original.stepKey === key ? { id: original.id, ref: target } : undefined}
           location={file => file.dotKey
             ? "점 업무 · " + (step?.subtasks?.find(item => item.key === file.dotKey)?.title ?? "이전 점 업무")
             : key === null ? "" : "단계 공통 자료"} />
