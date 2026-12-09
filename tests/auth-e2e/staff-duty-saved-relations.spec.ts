@@ -114,8 +114,8 @@ test("a calendar band keeps child links in their stage, and team readers see onl
     const other = await reader.newPage();
     await connect(other, "applicant", service);
     await other.goto("/?view=common-staff-duties");
-    const team = other.getByRole("button", {name:"공유 업무",exact:true});
-    if (await team.isVisible()) await team.click();
+    await other.getByRole("group", { name: "보기 범위", exact: true })
+      .getByRole("button", { name: "공유 업무", exact: true }).click();
     const restricted = (await openRelations(other, title)).panel;
     await expect(restricted.getByRole("button", {name:/연결 변경|연결 해제|업무에 하위업무 연결|제출 자료 추가/})).toHaveCount(0);
     await expect(restricted.getByText(names.extra,{exact:true})).toHaveCount(0);
