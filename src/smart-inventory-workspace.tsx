@@ -131,6 +131,8 @@ type ReceiptLine = {
 };
 type ReceiveDraft = {
   linkedOrder?: InventoryOrderReceiptTarget;
+  // An order launched for this source must be linked or dismissed before posting this draft.
+  suggestedOrderId?: string;
   id: string; date: string; vendor: string; documentType: "receipt" | "statement" | "manual";
   reference: string; notes: string; evidenceId: string | null; evidenceOperationId: string;
   lines: ReceiptLine[]; confirmed: boolean; warnings: string[]; rawText: string;
@@ -168,8 +170,8 @@ type ScanState = {
 };
 type UIState = {
   pendingOrderBatch?: PurchaseOrderDraftLine[];
-  receivingOrder?: InventoryOrderReceiptTarget & { fields: OrderDeliveryFields }; suggestedOrderId?: string;
-  suggestedOrderDocumentId?: string | null; stockOrderItemId?: string;
+  receivingOrder?: InventoryOrderReceiptTarget & { fields: OrderDeliveryFields }; pendingEvidenceOrderId?: string;
+  stockOrderItemId?: string;
   stockDetailItemId?: string;
   journalEntryKey?: string;
   journalItemId: string | null; journalPeriod: { from: string; to: string } | null;
@@ -381,7 +383,7 @@ export class SmartInventoryWorkspace {
       this.setQuickVoice(false);
       this.ui.stockEditing = false;
       delete this.ui.receivingOrder;
-      this.clearSuggestedReceiptOrder();
+      this.clearPendingEvidenceOrder();
       delete this.ui.pendingOrderBatch;
     }
     if (s.phase === "denied" || s.phase === "disconnected" || s.phase === "ready" && (!s.snapshot?.permissions.read || this.options.permissions?.()?.inventory.read === false)) this.resetPrivate();
@@ -423,7 +425,7 @@ export class SmartInventoryWorkspace {
     if (tab === "scan" && this.ui.tab === tab) return;
     if (tab === "scan") delete this.ui.scan.autoCameraStage;
     delete this.ui.receivingOrder;
-    if (tab !== "receive") this.clearSuggestedReceiptOrder();
+    if (tab !== "receive") this.clearPendingEvidenceOrder();
     this.ui.stockOrderItemId = tab === "orders" ? itemId : undefined;
     this.ui.stockDetailItemId = tab === "stock" ? itemId : undefined;
     this.ui.stockEditing = false;
@@ -447,29 +449,28 @@ export class SmartInventoryWorkspace {
     requestAnimationFrame(() => this.host?.querySelector<HTMLElement>("#si-panel-" + tab)?.focus());
   }
   get suggestedReceiptOrderId() {
-    const { suggestedOrderId, suggestedOrderDocumentId, activeDocumentId } = this.ui;
-    return suggestedOrderDocumentId === undefined || suggestedOrderDocumentId === activeDocumentId ? suggestedOrderId : undefined;
+    return this.ui.pendingEvidenceOrderId ?? this.ui.receive.suggestedOrderId;
   }
-  private clearSuggestedReceiptOrder() {
-    delete this.ui.suggestedOrderId;
-    delete this.ui.suggestedOrderDocumentId;
+  private clearPendingEvidenceOrder() {
+    if (!this.ui.pendingEvidenceOrderId) return;
+    delete this.ui.pendingEvidenceOrderId;
+    if (this.ui.intakeStage === "upload" && (this.ui.activeDocumentId || receiveHasInput(this.ui.receive))) {
+      this.ui.intakeStage = this.activeDocumentSaved() ? "confirm" : "review";
+    }
   }
   beginEvidenceForOrder() {
     const order = this.ui.receivingOrder;
     if (!order || this.locked() || !this.canWrite()) return;
     if (this.ui.field.quick.open) this.closeQuickReceive();
-    this.clearSuggestedReceiptOrder();
-    this.ui.suggestedOrderId = order.orderId;
+    this.ui.pendingEvidenceOrderId = order.orderId;
     this.ui.intakeStage = "upload";
     this.openWorkspaceTab("receive");
   }
   dismissSuggestedReceiptOrder() {
     if (this.locked()) return;
-    this.clearSuggestedReceiptOrder();
+    if (this.ui.pendingEvidenceOrderId) this.clearPendingEvidenceOrder();
+    else delete this.ui.receive.suggestedOrderId;
     this.ui.receive.confirmed = false;
-    if (this.ui.intakeStage === "upload" && (this.ui.activeDocumentId || receiveHasInput(this.ui.receive))) {
-      this.ui.intakeStage = this.activeDocumentSaved() ? "confirm" : "review";
-    }
     this.notify();
     requestAnimationFrame(() => this.host?.querySelector<HTMLElement>("#si-intake-step-" + this.ui.intakeStage)?.focus());
   }
@@ -857,18 +858,19 @@ export class SmartInventoryWorkspace {
     if (this.ui.documents.length + accepted.length > inventoryEvidenceQueueLimits.files || totalBytes > inventoryEvidenceQueueLimits.bytes) {
       this.say("한 번에 파일 10개·합계 50MB까지 보관할 수 있습니다. 확인이 끝난 파일을 목록에서 제거한 뒤 추가하세요.", true); return;
     }
-    const waitingForOrderDocument = !!this.ui.suggestedOrderId && this.ui.suggestedOrderDocumentId === undefined;
-    const activateNew = waitingForOrderDocument || !this.ui.activeDocumentId || this.activeDocumentSaved();
+    const pendingOrder = this.ui.pendingEvidenceOrderId;
+    const activateNew = !!pendingOrder || !this.ui.activeDocumentId || this.activeDocumentSaved();
     const firstAdded = this.ui.documents.length;
     for (const file of accepted) {
       const draft = newReceive(); draft.documentType = /\.(pdf|xlsx|csv)$/i.test(file.name) ? "statement" : "receipt";
+      if (pendingOrder && this.ui.documents.length === firstAdded) draft.suggestedOrderId = pendingOrder;
       this.ui.documents.push({ id: crypto.randomUUID(), file, draft, sheet: "", status: "queued", baseline: JSON.stringify(draft), message: "자동 판독 대기 중입니다." });
     }
     this.ui.dragActive = false;
     if (accepted.length) this.ui.intakeStage = "review";
     if (activateNew && accepted.length) {
       const id = this.ui.documents[firstAdded].id;
-      if (waitingForOrderDocument) this.ui.suggestedOrderDocumentId = id;
+      delete this.ui.pendingEvidenceOrderId;
       this.setActiveDocument(id);
     }
     this.say([accepted.length ? `파일 ${accepted.length}개를 추가했습니다. 자동으로 읽어 분류·등록 초안을 준비합니다.` : "", rechecking ? "같은 계정·기관의 접근을 다시 확인한 뒤 자동으로 읽습니다. 파일을 다시 선택하지 않아도 됩니다." : "", ...issues].filter(Boolean).join(" / "), issues.length > 0);
@@ -884,6 +886,8 @@ export class SmartInventoryWorkspace {
   activeDocumentSaved() { return this.ui.documents.find(row => row.id === this.ui.activeDocumentId)?.status === "saved"; }
   activateDocument(id: string | null) {
     if (!this.canPrepareEvidence()) return;
+    if (id && !this.ui.documents.some(row => row.id === id)) return;
+    this.clearPendingEvidenceOrder();
     this.setActiveDocument(id);
   }
   private setActiveDocument(id: string | null) {
@@ -901,7 +905,6 @@ export class SmartInventoryWorkspace {
     this.stashReceive();
     if (row.status !== "saved" && (receiveHasInput(row.draft) || row.cellMarks?.length || row.sourceGrid?.groups.some(group => group.pending)) && !window.confirm("이 파일과 미저장 검수 초안을 파일 목록에서 제거할까요? 저장된 다른 입고 기록은 유지됩니다.")) return;
     const active = this.ui.activeDocumentId === id;
-    if (this.ui.suggestedOrderDocumentId === id) this.clearSuggestedReceiptOrder();
     this.ui.documents = this.ui.documents.filter(entry => entry.id !== id);
     if (active) { this.ui.activeDocumentId = null; this.ui.file = null; this.ui.receive = this.ui.manualReceive ?? newReceive(); this.ui.sheet = this.ui.manualSheet;
       if (this.ui.documents.length && !receiveHasInput(this.ui.receive)) this.setActiveDocument(this.ui.documents[0].id);
@@ -931,7 +934,8 @@ export class SmartInventoryWorkspace {
       else catalog.set(key, [item]);
     }
     const codes = preview.lines.map(line => line.evidence?.productCode);
-    return { ...newReceive(), date: preview.date, vendor: preview.vendor, reference: preview.reference, documentType: file ? original.documentType : "manual", rawText: preview.rawText, warnings: preview.warnings,
+    return { ...newReceive(), ...(original.suggestedOrderId ? { suggestedOrderId: original.suggestedOrderId } : {}),
+      date: preview.date, vendor: preview.vendor, reference: preview.reference, documentType: file ? original.documentType : "manual", rawText: preview.rawText, warnings: preview.warnings,
       evidence: preview.evidence ? structuredClone(preview.evidence) : undefined,
       lines: preview.lines.map((line, index) => {
         const location = line.location?.trim();
@@ -1054,11 +1058,17 @@ export class SmartInventoryWorkspace {
       const preview = parseInventoryPaste(text), draft = this.draftFromPreview(preview, newReceive(), null);
       if (preview.evidence?.format) draft.documentType = preview.evidence.format === "receipt" ? "receipt" : "statement";
       const previous = this.ui.activeDocumentId ? this.ui.manualReceive : this.ui.receive;
+      const pendingOrder = this.ui.pendingEvidenceOrderId;
+      if (pendingOrder && previous?.suggestedOrderId && pendingOrder !== previous.suggestedOrderId) {
+        this.say("다른 발주의 수기 검수 초안이 있습니다. 새 발주의 증빙은 문서 파일로 추가하세요.", true);
+        return;
+      }
       if (previous?.rawText === text && receiveHasInput(previous)) { this.say("같은 자료의 검수 초안이 있습니다. 기존 수정 내용을 유지했습니다."); return; }
       const previousSheet = this.ui.activeDocumentId ? this.ui.manualSheet : this.ui.sheet;
       if ((receiveHasInput(previous) || previousSheet.trim() && previousSheet !== text) && !window.confirm("수기 입력 초안을 새로 붙여넣은 자료로 바꿀까요?")) return;
       this.stashReceive(); this.ui.activeDocumentId = null; this.ui.file = null;
-      if (this.ui.suggestedOrderId && this.ui.suggestedOrderDocumentId === undefined) this.ui.suggestedOrderDocumentId = null;
+      draft.suggestedOrderId = pendingOrder ?? previous?.suggestedOrderId;
+      delete this.ui.pendingEvidenceOrderId;
       this.ui.intakeStage = "review"; this.ui.receive = draft; this.ui.sheet = text; this.stashReceive();
       this.say("붙여넣은 자료를 검수표로 정리했습니다. 품목·수량·날짜를 한 번 확인한 뒤 등록하세요. 아직 재고는 바뀌지 않았습니다.");
     } catch (error) {
@@ -1262,7 +1272,7 @@ export class SmartInventoryWorkspace {
     if (!d.vendor) d.vendor = target.vendor;
     if (!d.date && !this.ui.file) d.date = seoulToday();
     d.linkedOrder = target;
-    if (this.suggestedReceiptOrderId) this.clearSuggestedReceiptOrder();
+    delete d.suggestedOrderId;
     d.confirmed = false;
     this.notify();
     return "";
