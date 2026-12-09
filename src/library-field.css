@@ -20,17 +20,24 @@
 .lb-dialog .lib-circulation { margin-top: 0; }
 .lib-circ-card { border: 1px solid var(--lb-line); border-radius: .85rem; background: var(--lb-paper); padding: clamp(.85rem, 3vw, 1.4rem); }
 .lib-circ-lookup { background: var(--lb-wood-panel); }
+.lib-circ-search { display: flex; align-items: start; flex-wrap: wrap; gap: .55rem; min-width: 0; }
+.lib-circ-search > button { align-self: start; margin-block-start: 1.75rem; }
+.lib-circ-search-options { flex: 1 0 100%; }
+.lib-circ-search-options summary { width: fit-content; padding: .25rem 0; cursor: pointer; font-weight: 650; }
+.lib-circ-search-options fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem .8rem; min-width: 0; padding: 0; margin: .35rem 0 0; border: 0; }
+.lib-circ-search-options .lb-field { flex: 1 1 7rem; }
+.lib-circ-needs-info { display: flex; align-items: center; gap: .4rem; min-height: 44px; }
+.library-workspace .lib-circ-needs-info input { width: 1rem; height: 1rem; min-height: 0; accent-color: var(--lb-wood); }
 .lib-circ-book-results { grid-column: 1 / -1; display: grid; gap: .5rem; }
 .lib-circ-book-results > button { display: grid; gap: .25rem; min-width: 0; text-align: start; overflow-wrap: anywhere; }
 .lib-circ-book-results > button span { color: var(--lb-muted); font-weight: normal; }
 .lib-circ-record { border-color: var(--lb-sage-border); }
 .lib-circ-record .lib-circ-heading { color: var(--lb-sage-ink); border-color: var(--lb-sage-border); }
 .lib-circ-lookup > h3, .lib-circ-heading h3 { font-size: 1.25rem; letter-spacing: -.02em; }
-.lib-circ-lookup > .lib-field-input-row { align-items: end; }
 @container library-page (min-width: 53rem) {
   .lib-circ-lookup { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); column-gap: 1.25rem; align-items: start; }
   .lib-circ-lookup > h3 { grid-column: 1 / -1; }
-  .lib-circ-lookup > .lib-field-input-row { border-inline-start: 1px solid var(--lb-line); padding-inline-start: 1.25rem; }
+  .lib-circ-search { border-inline-start: 1px solid var(--lb-line); padding-inline-start: 1.25rem; }
 }
 .lib-circ-card :is(h3,h4,p), .lib-circ-alert p, .lib-field-scanner p, .lib-circ-success { margin: 0; }
 .lib-circ-heading { align-items: flex-start; padding-bottom: .75rem; border-bottom: 1px solid var(--lb-line); }
@@ -49,6 +56,16 @@
 .lib-circ-current { display: flex; flex-wrap: wrap; gap: .55rem .7rem; margin: 0; }
 .lib-circ-current div { display: grid; gap: .2rem; flex: 1 0 auto; max-width: 100%; padding: .55rem .7rem; border-radius: .35rem; background: var(--lb-sage-paper); }
 .lib-circ-current dt { color: var(--lb-muted); font-size: .85rem; }.lib-circ-current dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.lib-circ-borrower-search summary { cursor: pointer; font-weight: 700; }
+.lib-circ-borrower-search > [role="region"] { display: grid; gap: .8rem; margin-block-start: .8rem; }
+.lib-circ-borrower-summary { display: grid; gap: .7rem; min-width: 0; padding: .8rem;
+  border: 1px solid var(--lb-sage-border); border-radius: .5rem; background: var(--lb-sage-paper); }
+.lib-circ-borrower-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .6rem; overflow-wrap: anywhere; }
+.lib-circ-borrower-identity span, .lib-circ-loan-books span { color: var(--lb-muted); font-size: .9rem; }
+.lib-circ-loan-books { list-style: none; display: grid; gap: .4rem; margin: 0; padding: 0; }
+.lib-circ-loan-books li { display: grid; gap: .15rem; padding: .45rem .6rem; overflow-wrap: anywhere;
+  border: 1px solid var(--lb-line); border-inline-start: 4px solid var(--lb-wood); border-radius: .35rem; background: var(--lb-paper); }
+.lib-circ-loan-books time { color: var(--lb-wood-dark); }
 .lib-circ-history { border-top: 1px solid var(--lb-line); }.lib-circ-history summary { cursor: pointer; padding-block: .8rem; }.lib-circ-history ul { list-style: none; padding: 0; margin: 0; }
 .lib-circ-history li { display: flex; flex-wrap: wrap; gap: .35rem .85rem; border-bottom: 1px solid var(--lb-line); padding: .55rem 0; }
 @media (max-width: 32rem) { .lib-field-input-row { flex-wrap: wrap; }.lib-field-input-row input { flex-basis: 9rem; }.lib-field-input-row button { flex-grow: 1; }.lib-field-paging { flex-wrap: wrap; }.lib-circ-heading { flex-wrap: wrap; } }

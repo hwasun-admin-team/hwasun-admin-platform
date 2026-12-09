@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { LibraryError, libraryBookNumber, libraryBookStatus, parseLibraryBookNumber } from "./library-api";
-import type { BookSelection, LibraryApi, LibraryBorrower, LibraryCommand, LibraryHistory } from "./library-api";
-import { LibraryRentalReceiptButton } from "./library-rental-receipt";
+import type { BookSelection, LibraryApi, LibraryBorrower, LibraryCommand, LibraryHistory, LibraryList, LibrarySort, LibraryStatus } from "./library-api";
+import { LibraryBookSearchInput, libraryCatalogFilters, libraryReviewFilters } from "./library-book-search";
+import { BorrowerLoanSummary } from "./library-borrower-loans";
+import { LibraryRentalReceiptPreview } from "./library-rental-receipt";
 import { parseInventoryQR } from "./smart-inventory-model";
 import { LibraryScanner, parseLibraryQR } from "./library-field";
 import { receiptStoragePrefix, firstPendingReceipt, forgetPendingReceipt, rememberPendingReceipt } from "./pending-receipt-storage";
@@ -11,7 +13,8 @@ type Props = {
   selectedBookId?: string; historyOnly?: boolean; onSaving?: (saving: boolean) => void;
 };
 type Detail = Awaited<ReturnType<LibraryApi["book"]>>;
-type BookMatches = Awaited<ReturnType<LibraryApi["searchBooks"]>> & { offset: number };
+type BookMatches = Pick<LibraryList, "books" | "total"> & { offset: number };
+type BookQuery = { term: string; status: LibraryStatus; sort: LibrarySort; needsInfo: boolean };
 type Roster = Awaited<ReturnType<LibraryApi["borrowers"]>>;
 type Choice = { borrower: LibraryBorrower; token?: string };
 type Recovery = { id: string; status: "pending" | "missing" | "unavailable" };
@@ -26,6 +29,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : "�
 function BorrowerSearch({ api, disabled, chosen, onSelect }: {
   api: LibraryApi; disabled: boolean; chosen: LibraryBorrower | null; onSelect: (borrower: LibraryBorrower | null) => void;
 }) {
+  const groupName = useId();
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [refresh, setRefresh] = useState(0);
@@ -46,7 +50,7 @@ function BorrowerSearch({ api, disabled, chosen, onSelect }: {
     {error ? <div role="alert"><p>{error}</p><button type="button" onClick={() => { setError(""); setRefresh(r => r + 1); }}>명부 다시 조회</button></div> :
       data ? <>
         {!!data.borrowers.length && <fieldset className="lib-field-options" disabled={disabled}><legend>대여자 한 명 선택</legend>
-          {data.borrowers.map(person => <label key={person.id}><input type="radio" name="library-circulation-borrower" value={person.id}
+          {data.borrowers.map(person => <label key={person.id}><input type="radio" name={groupName} value={person.id}
             checked={chosen?.id === person.id} onChange={() => onSelect(person)} /><span>{person.name}</span><small>{person.institutionNumber}</small></label>)}
         </fieldset>}
         {data.total > pageSize && <div className="lib-field-paging"><button type="button" disabled={disabled || offset === 0} onClick={() => page(offset-pageSize)}>이전 명부</button>
@@ -55,6 +59,22 @@ function BorrowerSearch({ api, disabled, chosen, onSelect }: {
         {!data.borrowers.length && <p role="status">선택할 대여자가 없습니다.</p>}
       </> : <p role="status">명부를 조회하고 있습니다.</p>}
   </div>;
+}
+
+function BorrowerLoanSearch({ api, refresh, disabled }: { api: LibraryApi; refresh: number; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<LibraryBorrower | null>(null);
+  return <details className="lib-circ-card lib-circ-borrower-search" onToggle={event => {
+    const expanded = event.currentTarget.open;
+    setOpen(expanded);
+    if (!expanded) setChosen(null);
+  }}>
+    <summary>대여자별 대여 현황</summary>
+    {open && <div role="region" aria-label="대여자별 대여 현황">
+      <BorrowerSearch api={api} disabled={disabled} chosen={chosen} onSelect={setChosen} />
+      {chosen && <BorrowerLoanSummary key={`${chosen.id}/${refresh}`} api={api} id={chosen.id} disabled={disabled} />}
+    </div>}
+  </details>;
 }
 
 export function LibraryCirculation(props: Props) {
@@ -75,11 +95,12 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
-  const [bookQuery, setBookQuery] = useState("");
+  const [bookQuery, setBookQuery] = useState<BookQuery>({ term: "", status: "all", sort: "serial", needsInfo: false });
   const [matches, setMatches] = useState<BookMatches | null>(null);
   const [bookSelection, setBookSelection] = useState<BookSelection>(selectedBookId ? "ledger" : "qr");
   const [correctionReason, setCorrectionReason] = useState("");
   const [approver, setApprover] = useState("");
+  const [loanRefresh, setLoanRefresh] = useState(0);
   useEffect(() => {
     if (!canWrite) return;
     let active = true;
@@ -105,6 +126,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
   const entryLocked = busy || !recoveryReady || localRetry;
   const newWriteLocked = busy || !recoveryReady || (!!recovery && !localRetry);
   const manual = bookSelection !== "qr" || method === "roster";
+  const canSearch = !!bookQuery.term.trim() || bookQuery.status !== "all" || bookQuery.sort !== "serial" || bookQuery.needsInfo;
 
   const readBook = useCallback(async (identifier: string, selection: BookSelection, lookup: "id" | "number" = "id", expectedBookId?: string,
     keepBorrowerMethod = false) => {
@@ -132,14 +154,18 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     if (selectedBookId) void readBook(selectedBookId, "ledger");
     return () => { ++epoch.current; };
   }, [readBook, selectedBookId]);
+  function updateBookQuery(changes: Partial<BookQuery>) {
+    setBookQuery(previous => ({ ...previous, ...changes }));
+    setMatches(null); setDetail(null); setChoice(null); setDone(""); setError("");
+  }
   async function findBooks(offset: number) {
-    const query = bookQuery.trim();
-    if (!query || entryLocked || saving.current) return;
+    if (!canSearch || entryLocked || saving.current) return;
+    const query = bookQuery.term.trim();
     const turn = ++epoch.current;
     setBusy(true); setDetail(null); setChoice(null); setDone(""); setError(""); setMatches(null);
     setApprover(""); setCorrectionReason(""); intent.current = null;
     try {
-      const result = await api.searchBooks(query, offset, pageSize);
+      const result = await api.list(query, bookQuery.status, offset, pageSize, { sort: bookQuery.sort, needsInfo: bookQuery.needsInfo });
       if (epoch.current !== turn) return;
       const exact = parseLibraryBookNumber(query);
       if (result.total === 1 && result.books[0] && libraryBookNumber(result.books[0]) === exact) {
@@ -237,7 +263,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
       if (epoch.current !== turn) return;
       finishRecovery(attempt.id);
       setDone(completed); setChoice(null); setApprover(""); setCorrectionReason("");
-      setDetail(null); onChange();
+      setDetail(null); setLoanRefresh(value => value + 1); onChange();
       const latest = await api.book(book.id);
       if (epoch.current === turn) setDetail(latest);
     } catch {
@@ -261,7 +287,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
       setError(""); setChoice(null); setApprover(""); setCorrectionReason("");
       const type = { loan: "대여", return: "반납", renew: "반납 기한 연장", correct_loan: "정정", correct_return: "정정" }[receipt.operation];
       setRecovered(`이전 ${type} 요청이 공동 원장에 저장됐습니다.`);
-      onChange();
+      setLoanRefresh(value => value + 1); onChange();
       const viewing = detail?.book.id ?? selectedBookId;
       if (viewing === receipt.id || !viewing) {
         setDetail(null);
@@ -300,12 +326,27 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
     {recovered && <p className="lib-circ-choice" role="status">{recovered}</p>}
     {!selectedBookId && <div className="lib-circ-card lib-circ-lookup"><h3>도서 QR 스캔</h3>
       <LibraryScanner label="도서 QR" disabled={entryLocked} onScan={scanBook} />
-      <form className="lib-field-input-row" onSubmit={event => { event.preventDefault(); void findBooks(0); }}>
-        <label className="lb-field">도서 번호·도서명·초성<input type="text" value={bookQuery} maxLength={300} placeholder="예: 139-1, 장보고, ㅈㅂㄱ"
-          disabled={entryLocked} onChange={event => {
-            setBookQuery(event.target.value); setMatches(null); setDetail(null); setChoice(null); setDone(""); setError("");
-          }} /></label>
-        <button type="submit" disabled={!bookQuery.trim() || entryLocked}>도서 조회</button>
+      <form className="lib-circ-search" role="search" aria-label="대여·반납 도서 찾기" onSubmit={event => { event.preventDefault(); void findBooks(0); }}>
+        <LibraryBookSearchInput value={bookQuery.term} disabled={entryLocked} onChange={term => updateBookQuery({ term })} />
+        <button type="submit" disabled={!canSearch || entryLocked}>도서 조회</button>
+        <details className="lib-circ-search-options">
+          <summary>상태·정렬</summary>
+          <fieldset disabled={entryLocked} aria-label="도서 검색 조건">
+            <label className="lb-field">도서 상태
+              <select value={bookQuery.status} onChange={event => updateBookQuery({ status: event.target.value as LibraryStatus })}>
+                {[...libraryCatalogFilters, ...libraryReviewFilters].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="lb-field">정렬
+              <select value={bookQuery.sort} onChange={event => updateBookQuery({ sort: event.target.value as LibrarySort })}>
+                <option value="serial">도서 번호순</option>
+                <option value="status">상태순</option>
+              </select>
+            </label>
+            <label className="lib-circ-needs-info"><input type="checkbox" checked={bookQuery.needsInfo}
+              onChange={event => updateBookQuery({ needsInfo: event.target.checked })} /> 정보 추가 필요</label>
+          </fieldset>
+        </details>
       </form>
       {matches && <section className="lib-circ-book-results" aria-label="도서 검색 결과">
         <p role="status">{matches.total ? `검색 결과 ${matches.total}권` : "검색 결과가 없습니다."}</p>
@@ -313,6 +354,7 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
           onClick={() => void readBook(libraryBookNumber(item), "serial", "number", item.id)}>
           <strong>도서 번호 {libraryBookNumber(item)} · {item.title}</strong>
           <span>{[item.author, item.publisher, libraryBookStatus(item)].filter(Boolean).join(" · ")}</span>
+          <span>{item.storageLocation ? "위치 " + item.storageLocation : "위치 확인 필요"}{item.isbn && " · ISBN " + item.isbn}</span>
         </button>)}
         {matches.total > pageSize && <div className="lib-field-paging">
           <button type="button" disabled={entryLocked || matches.offset === 0} onClick={() => void findBooks(matches.offset-pageSize)}>이전 검색 결과</button>
@@ -321,6 +363,8 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
         </div>}
       </section>}
     </div>}
+    {!selectedBookId && canBorrow && <BorrowerLoanSearch api={api} refresh={loanRefresh} disabled={busy || !!recovery} />}
+    {!selectedBookId && <LibraryRentalReceiptPreview />}
     {selectedBookId && busy && !book && !done && <p role="status">도서 상태를 확인하고 있습니다.</p>}
     {done && <p className="lib-circ-success" role="status">{done}</p>}
     {error && <div role="alert" className="lib-circ-alert"><p>{error}</p>
@@ -340,14 +384,11 @@ function CirculationPanel({ api, projectId, userId, canWrite, canBorrow, onChang
           {activeLoan.extendedAt && <div><dt>7일 연장 완료</dt><dd>{displayDate(activeLoan.extendedAt)}{activeLoan.extendedByName && ` · ${activeLoan.extendedByName}`}</dd></div>}
           {activeLoan.bookSelection && <div><dt>도서 선택 방식</dt><dd>{selectionName[activeLoan.bookSelection]}</dd></div>}
         </dl>
-        {canBorrow && activeLoan.dueDate && <div className="lb-form-actions">
-          {activeLoan.borrowerName && <LibraryRentalReceiptButton disabled={busy || !!recovery} receipt={{
-            bookNumber: libraryBookNumber(book), bookTitle: book.title, borrowerName: activeLoan.borrowerName, rentedAt: activeLoan.loanedAt,
-            dueOn: activeLoan.dueDate, extendedOn: activeLoan.extendedAt,
-          }} />}
-          {canWrite && !activeLoan.extendedAt && <button type="button" disabled={newWriteLocked} onClick={() => void save({
+        {canBorrow && activeLoan.borrowerName && <BorrowerLoanSummary key={`${activeLoan.id}/${loanRefresh}`} api={api} id={activeLoan.id} disabled={busy || !!recovery} fromBook />}
+        {canBorrow && activeLoan.dueDate && canWrite && !activeLoan.extendedAt && <div className="lb-form-actions">
+          <button type="button" disabled={newWriteLocked} onClick={() => void save({
             op: "renew", id: book.id, revision: book.revision, loanId: activeLoan.id,
-          }, "반납 기한을 7일 연장했습니다.")}>반납 기한 7일 연장</button>}
+          }, "반납 기한을 7일 연장했습니다.")}>반납 기한 7일 연장</button>
         </div>}
       </>}
       {!done && !historyOnly && (!book.verified ? <p>도서대장에서 먼저 실물을 확인하세요.</p> : !canWrite ? <p>대여·반납 기록에는 물품 수정 권한이 필요합니다.</p> :

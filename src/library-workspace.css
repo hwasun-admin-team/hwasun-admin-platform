@@ -149,7 +149,8 @@
   background: var(--lb-paper);
 }
 .lb-searchbar { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; border-color: #c9af94; background: var(--lb-wood-panel); }
-.lb-searchbar .lb-field { flex: 1 1 9rem; }
+.lb-book-search-input { display: grid; flex: 1 1 9rem; gap: .35rem; min-width: 0; }
+.lb-book-search-input small { color: var(--lb-muted); font-size: .83rem; overflow-wrap: anywhere; }
 .lb-searchbar .lb-field > span { color: var(--lb-wood-dark); font-weight: 750; }
 .lb-search-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .lb-catalog-controls { display: grid; gap: 9px; border-color: var(--lb-sage-border); background: var(--lb-sage-paper); }

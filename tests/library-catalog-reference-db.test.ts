@@ -54,6 +54,7 @@ beforeAll(async () => {
     "library_registration_review",
     "library_title_search",
     "library_imported_book_archive",
+    "library_unified_search", "library_borrower_loans",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -187,9 +188,18 @@ it("finds eligible copies across the whole institution by exact number, title an
   const search = (term: string, offset=0, project=source, expected=reader) =>
     asActor<{total:number; books:{serial:number;id:string;title:string}[]}>(reader,
       "select public.portal_library_title_search_v1($1,$2,$3,$4,8) result",[project,expected,term,offset]);
+  const catalogue = (term: string, status = "all", options: {sort?:"serial"|"status";limit?:number} = {}) =>
+    asActor<{total:number;books:{serial:number}[]}>(reader,
+      "select public.portal_library_catalog_v1($1,$2,$3) result",[source,reader,JSON.stringify({search:term,status,...options})]);
+  const legacyList = (term: string, limit = 25) => asActor<{total:number;books:{serial:number}[]}>(reader,
+    "select public.portal_library_read_v1($1,$2,$3) result",[source,reader,JSON.stringify({kind:"list",search:term,limit})]);
   try {
     await db.query(`update portal_private.library_books set verified_at=now(),
       copy_condition=case serial when 190 then 'damaged' else 'missing' end where project_id=$1 and serial in (190,191)`,[source]);
+    await db.query(`update portal_private.library_books set author='합성 작가',publisher='합성 출판사',
+      storage_location='합성 서가',isbn='9780140328721',barcode='SYNTHETIC-FIND-CODE'
+      where project_id=$1 and serial=190`,[source]);
+    await db.query("update portal_private.library_books set barcode='9780306406157' where project_id=$1 and serial=191",[source]);
     const first = await search("ㅈㅂㄱ"), second = await search("장보고",8);
     expect(first.total).toBe(15);
     expect(first.books.map(book => book.serial)).toEqual([190,191,192,193,194,195,196,197]);
@@ -199,11 +209,39 @@ it("finds eligible copies across the whole institution by exact number, title an
     expect(await search("ᄌᄇᄀ")).toEqual(first);
     expect(JSON.stringify(first)).not.toContain("PRIVATE-SEARCH-NOTE");
     expect(await search("000190")).toMatchObject({total:1,books:[{serial:190}]});
+    expect((await catalogue("ᄌᄇᄀ")).books.map(book => book.serial)).toEqual(
+      [...first.books,...second.books].map(book => book.serial));
+    expect(await catalogue("ㅈㅂㄱ","location-needed")).toMatchObject({total:14});
+    expect(await catalogue("ㅈㅂㄱ","available")).toMatchObject({total:0});
+    for (const [term,serial] of [
+      ["합성 작가",190], ["합성 출판사",190], ["합성 서가",190], ["find-code",190],
+      ["978-0-14-032872-1",190], ["978-0-306-40615-7",191],
+    ] as const) {
+      for (const lookup of [catalogue,legacyList,search]) {
+        expect(await lookup(term)).toMatchObject({total:1,books:[{serial}]});
+      }
+    }
+    expect(await reference({kind:"list",search:"ㅈㅂㄱ"})).toMatchObject({total:15});
+    expect(await reference({kind:"list",search:"978-0-14-032872-1"})).toMatchObject({total:0});
+    expect(await reference({kind:"list",search:"합성 서가"})).toMatchObject({total:0});
+    await db.query("update portal_private.library_books set title='Synthetic candidate 000190' where project_id=$1 and serial=180",[source]);
+    await db.query("update portal_private.library_books set barcode='SYNTHETIC-000190',verified_at=now() where project_id=$1 and serial=181",[source]);
+    for (const term of ["190","000190"]) {
+      const exactFirst = {total:3,books:[{serial:190}]};
+      expect(await catalogue(term,"all",{sort:"serial",limit:1})).toMatchObject(exactFirst);
+      expect(await catalogue(term,"all",{sort:"status",limit:1})).toMatchObject(exactFirst);
+      expect(await legacyList(term,1)).toMatchObject(exactFirst);
+      expect(await reference({kind:"list",search:term,sort:"status",limit:1})).toMatchObject(exactFirst);
+    }
     expect(await search("일치하지 않는 제목")).toEqual({total:0,books:[]});
     await expect(search("장보고",0,unrelated)).rejects.toMatchObject({code:"42501"});
     await expect(search("장보고",0,source,owner)).rejects.toMatchObject({code:"42501"});
   } finally {
-    await db.query("update portal_private.library_books set verified_at=null,copy_condition='ok' where project_id=$1 and serial in (190,191)",[source]);
+    await db.query("update portal_private.library_books set title='Synthetic title 180' where project_id=$1 and serial=180",[source]);
+    await db.query("update portal_private.library_books set barcode=null,verified_at=null where project_id=$1 and serial=181",[source]);
+    await db.query(`update portal_private.library_books set verified_at=null,copy_condition='ok',barcode=null,isbn=null,
+      author='Synthetic author',publisher='Synthetic publisher',storage_location=''
+      where project_id=$1 and serial in (190,191)`,[source]);
     await db.query(`update portal_private.library_books set title='Synthetic title '||serial,note='PRIVATE-NOTE'
       where project_id=$1 and serial between 190 and 205`,[source]);
     await db.query("update portal_private.library_books set title='Other title' where id=$1",[unrelatedBook]);
@@ -1113,4 +1151,103 @@ it("records one authorized manual observation without assigning a barcode and al
     .toEqual([{actor_id:staff,operation:"verify_manually"}]);
   await db.query(`update public.portal_operations_records set data=data||'{"status":"active"}' where project_id=$1 and entity='learner' and id=$2`,[source,borrower]);
   await expect(change(staff,{op:"loan",id:copy,revision:2,borrowerId:borrower,bookSelection:"ledger",approverName:"Synthetic librarian"})).resolves.toEqual({id:copy});
+});
+
+it("borrower loan summary counts every valid rental and lists the selected borrower's current physical copies", async () => {
+  const project = randomUUID(), staff = randomUUID(), person = randomUUID(), sibling = randomUUID(), neverBorrowed = randomUUID();
+  const original = randomUUID(), copy = randomUUID(), canceledBook = randomUUID(), siblingBook = randomUUID();
+  const reinstated = randomUUID(), stillOpen = randomUUID(), canceled = randomUUID(), siblingLoan = randomUUID();
+  await db.query("insert into public.portal_projects(id,name) values ($1,'Borrower summary fixture')", [project]);
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'borrower-summary@fixture.invalid',now())", [staff]);
+  await db.query(`insert into public.portal_access_accounts(project_id,user_id,name,kind,status,permissions,revision,updated_by)
+    values ($1,$2,'Summary clerk','staff','active',
+      jsonb_set(jsonb_set(portal_private.access_none(),'{inventory}','{"read":true,"write":true,"delete":false}'),
+        '{learners,read}','true'),1,$2)`, [project, staff]);
+  await db.query(`insert into public.portal_operations_records(project_id,entity,id,data,revision,updated_by)
+    select org,'learner',id,jsonb_build_object('name','Same learner name','institutionNumber',number,'status','active',
+      'phone','PRIVATE-PHONE','notes','PRIVATE-ROSTER-NOTE'),1,$5 from (values
+      ($1::uuid,$2::uuid,'P-1'),($1::uuid,$3::uuid,'P-2'),($1::uuid,$4::uuid,'P-3'),($6::uuid,$2::uuid,'OTHER-ORG')
+    ) learners(org,id,number)`, [project, person, sibling, neverBorrowed, staff, unrelated]);
+  await db.query(`insert into portal_private.library_books(project_id,id,serial,title,note,barcode,verified_at)
+    values ($1,$2,139,'Same book title','PRIVATE-BOOK-NOTE','ISBN-1',now()),
+           ($1,$3,800,'Same book title','PRIVATE-BOOK-NOTE','ISBN-1',now()),
+           ($1,$4,801,'Canceled rental','','ISBN-2',now()),($1,$5,802,'Other learner book','','ISBN-3',now())`,
+    [project, original, copy, canceledBook, siblingBook]);
+  // The currently assigned display number can differ from the immutable serial and original copy metadata.
+  await db.transaction(async tx => {
+    await tx.query("update portal_private.library_number_slots set book_id=null where project_id=$1 and book_id=$2", [project, copy]);
+    await tx.query("insert into portal_private.library_number_slots(project_id,base_number,suffix,book_id) values($1,139,1,$2)", [project, copy]);
+  });
+
+  await db.query(`insert into portal_private.library_loans(project_id,book_id,borrower_id,loaned_at,returned_at)
+    select $1,$2,$3,'2025-01-01'::timestamptz+n*interval '1 day','2025-01-02'::timestamptz+n*interval '1 day'
+      from generate_series(1,32) n`, [project, original, person]);
+  await db.query(`insert into portal_private.library_loans(project_id,book_id,borrower_id,id,loaned_at,returned_at) values
+    ($1,$2,$3,$4,'2026-11-29T15:05:00Z',null),($1,$5,$3,$6,'2026-11-20T01:00:00Z','2026-11-21T01:00:00Z'),
+    ($1,$7,$3,$8,'2026-11-01T01:00:00Z',null),($1,$9,$10,$11,'2026-11-05T01:00:00Z',null),
+    ($12,$13,$3,$4,'2026-10-01T01:00:00Z',null)`,
+    [project, copy, person, stillOpen, original, reinstated, canceledBook, canceled, siblingBook, sibling, siblingLoan, unrelated, unrelatedBook]);
+  const command = (op: object) => asActor(staff, "select public.portal_library_command_v1($1,$2,$3,$4::jsonb) result",
+    [project, staff, randomUUID(), JSON.stringify(op)]);
+  await command({ op: "correct_return", id: original, revision: 1, loanId: reinstated, reason: "Return recorded in error" });
+  await command({ op: "renew", id: original, revision: 2, loanId: reinstated });
+  await command({ op: "correct_loan", id: canceledBook, revision: 1, loanId: canceled, reason: "Wrong physical copy" });
+  await db.query("update public.portal_access_accounts set permissions=jsonb_set(permissions,'{inventory,write}','false') where project_id=$1 and user_id=$2",
+    [project, staff]);
+
+  type CurrentLoan = { loanId: string; bookId: string; bookNumber: string; title: string; loanedAt: string; dueDate: string; extendedAt: string | null };
+  type Summary = { borrower: { id: string; name: string; institutionNumber: string }; counts: { total: number; returned: number; current: number }; loans: CurrentLoan[] };
+  const rpc = "select public.portal_library_borrower_loans_v1($1,$2,$3,$4) result";
+  const summary = (borrowerId: string | null, loanId: string | null = null, org = project, actor = staff, expectedActor = actor) =>
+    asActor<Summary>(actor, rpc, [org, expectedActor, borrowerId, loanId]);
+  const result = await summary(person);
+  expect(result).toEqual({
+    borrower: { id: person, name: "Same learner name", institutionNumber: "P-1" },
+    counts: { total: 34, returned: 32, current: 2 },
+    loans: expect.arrayContaining([
+      { loanId: stillOpen, bookId: copy, bookNumber: "139-1", title: "Same book title",
+        loanedAt: expect.any(String), dueDate: "2026-12-07", extendedAt: null },
+      { loanId: reinstated, bookId: original, bookNumber: "139", title: "Same book title",
+        loanedAt: expect.any(String), dueDate: "2026-12-04", extendedAt: expect.any(String) },
+    ]),
+  });
+  expect(result.loans).toHaveLength(2);
+  expect(await summary(null, stillOpen)).toEqual(result);
+  expect(await summary(null, reinstated)).toEqual(result);
+  expect(await summary(null, siblingLoan)).toMatchObject({ borrower: { id: sibling, institutionNumber: "P-2" },
+    counts: { total: 1, returned: 0, current: 1 }, loans: [{ loanId: siblingLoan, bookId: siblingBook }] });
+  expect(await summary(neverBorrowed)).toEqual({ borrower: { id: neverBorrowed, name: "Same learner name", institutionNumber: "P-3" },
+    counts: { total: 0, returned: 0, current: 0 }, loans: [] });
+  const past = (await db.query<{ id: string }>("select id from portal_private.library_loans where project_id=$1 and book_id=$2 and returned_at is not null limit 1",
+    [project, original])).rows[0].id;
+  for (const id of [past, canceled, randomUUID()]) await expect(summary(null, id)).rejects.toMatchObject({ code: "23514" });
+  await expect(summary(null, null)).rejects.toMatchObject({ code: "22023" });
+  await expect(summary(person, stillOpen)).rejects.toMatchObject({ code: "22023" });
+  await expect(summary(person, null, unrelated)).rejects.toMatchObject({ code: "42501" });
+  await expect(summary(person, null, project, staff, tester)).rejects.toMatchObject({ code: "42501" });
+  await db.query(`update public.portal_operations_records set data=jsonb_set(data,'{status}','"inactive"')
+    where project_id=$1 and entity='learner' and id=$2`, [project, person]);
+  await expect(summary(person)).rejects.toMatchObject({ code: "23514" });
+  expect(await summary(null, stillOpen)).toEqual(result);
+  await db.query(`insert into public.portal_people_lifecycle(project_id,id,kind,revision,deleted,previous_status,reason,changed_by)
+    values ($1,$2,'learner',1,true,'inactive','Synthetic directory deletion',$3)`, [project, person, staff]);
+  await expect(summary(null, stillOpen)).rejects.toMatchObject({ code: "23514" });
+  await db.query("update public.portal_access_accounts set permissions=jsonb_set(permissions,'{learners,read}','false') where project_id=$1 and user_id=$2",
+    [project, staff]);
+  await expect(summary(sibling)).rejects.toMatchObject({ code: "42501" });
+});
+
+it("borrower loan summary confines practice-account lookups to the synthetic recipient roster", async () => {
+  const recipient = randomUUID(), foreignRecipient = randomUUID();
+  await db.query(`insert into portal_private.inventory_tester_recipients(project_id,slot,learner_id) values ($1,9,$2)`,
+    [sandbox, recipient]);
+  await db.query(`insert into public.portal_operations_records(project_id,entity,id,data,revision,updated_by)
+    values ($1,'learner',$2,portal_private.inventory_fixture_data(9::smallint),1,$4),
+           ($1,'learner',$3,'{"name":"Hidden practice learner","institutionNumber":"PRIVATE","status":"active"}',1,$4)`,
+    [sandbox, recipient, foreignRecipient, owner]);
+  const lookup = (id: string, project = sandbox) => asActor(tester, "select public.portal_library_borrower_loans_v1($1,$2,$3) result", [project, tester, id]);
+  expect(await lookup(recipient)).toEqual({ borrower: { id: recipient, name: "연습 수령인 9", institutionNumber: "TEST-9" },
+    counts: { total: 0, returned: 0, current: 0 }, loans: [] });
+  await expect(lookup(foreignRecipient)).rejects.toMatchObject({ code: "23514" });
+  await expect(lookup(borrower, source)).rejects.toMatchObject({ code: "42501" });
 });
