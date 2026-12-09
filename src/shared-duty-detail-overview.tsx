@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
-import { dutyBudgetSummary, emptyDutyMetadata } from "./shared-duty-metadata";
+import { calendarDutyBudget, emptyDutyMetadata } from "./shared-duty-metadata";
 import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 import { workflowCurrentStep, type WorkflowDetails, type WorkflowRequirement, type WorkflowStepStatus } from "./staff-workflow-model";
@@ -109,10 +109,11 @@ export function DutyDetailOverview({
   const current =
     (!caseId && workflowStatus) || (loading ? "확인 중" : failed ? "조회 불가" : resolved?.current || "없음");
   const metadata = task.metadata ?? emptyDutyMetadata;
-  const budget =
+  const budget = calendarDutyBudget(
     metadata.expenditure == null && resolved?.expenditure != null
       ? { ...metadata, expenditure: resolved.expenditure }
-      : metadata;
+      : metadata,
+  );
   const { startOn: start, dueOn: end } = schedule;
   const times = startTime && endTime ? `${startTime}–${endTime}` : startTime ? `시작 ${startTime}` : endTime ? `종료 ${endTime}` : "";
   return (
@@ -167,10 +168,10 @@ export function DutyDetailOverview({
             <dt>현재 단계</dt>
             <dd>{current}</dd>
           </div>
-          <div>
+          {budget && <div>
             <dt>예산·결제</dt>
-            <dd>{dutyBudgetSummary(budget)}</dd>
-          </div>
+            <dd>{budget.summary}</dd>
+          </div>}
         </dl>
       </div>
     </div>

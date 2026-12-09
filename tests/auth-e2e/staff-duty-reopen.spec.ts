@@ -69,7 +69,7 @@ test("calendar completion can be cancelled and undone; a daily schedule returns 
     const other = await reader.newPage();
     await connect(other, "applicant", service);
     await other.goto(workView);
-    const team = other.getByRole("button", { name: "팀원 공유 업무", exact: true });
+    const team = other.getByRole("button", { name: "공유 업무", exact: true });
     if (await team.isVisible()) await team.click();
     await agendaEntry(other, title).click();
     const readonly = details(other, title);

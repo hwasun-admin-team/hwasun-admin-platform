@@ -842,6 +842,74 @@
   .shared-duty-calendar-toolbar .shared-calendar-window-link { min-width: 44px; min-height: 44px; }
 }
 
+.shared-calendar-scope-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: .375rem .75rem;
+  min-width: 0;
+  padding-block: .1rem .25rem;
+}
+.shared-calendar-scope-toolbar .shared-calendar-range-buttons {
+  align-items: center;
+  gap: .25rem;
+}
+.shared-calendar-scope-toolbar .shared-calendar-range-buttons button {
+  min-width: 0;
+  min-height: 36px;
+  padding: .25rem .625rem;
+  border: 1px solid var(--shared-duty-line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--shared-duty-ink);
+  font-size: .875rem;
+}
+.shared-calendar-scope-toolbar .shared-calendar-range-buttons button[aria-pressed="true"] {
+  border-color: #719c91;
+  background: var(--shared-duty-pale);
+  color: var(--shared-duty-green);
+  font-weight: 700;
+}
+.shared-calendar-scope-toolbar .shared-calendar-signal-filters { padding-inline: 0; }
+.shared-calendar-scope-toolbar .shared-calendar-signal-filters > summary { min-height: 36px; align-content: center; }
+.shared-calendar-overlay-status { margin: 0; padding: .25rem .75rem; color: var(--shared-duty-muted); font-size: .8125rem; }
+.shared-calendar-overlay-markers,
+.shared-calendar-overlay-legend,
+.shared-calendar-overlay-legend li { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .2rem; }
+.shared-duty-calendar button.shared-duty-calendar-day:has(> .shared-calendar-overlay-markers) { position: relative; }
+.shared-calendar-overlay-markers {
+  position: absolute;
+  inset-inline-end: .125rem;
+  inset-block-end: .125rem;
+  flex-wrap: nowrap;
+  pointer-events: none;
+}
+.shared-calendar-overlay-markers > span,
+.shared-calendar-overlay-legend li > span {
+  inline-size: .28rem;
+  block-size: .28rem;
+  border-radius: 100%;
+  background: var(--calendar-overlay-color);
+}
+.shared-calendar-overlay-markers [data-kind="academic"],
+.shared-calendar-overlay-legend [data-kind="academic"],
+.shared-calendar-overlay-type[data-kind="academic"] { --calendar-overlay-color: #215f9f; }
+.shared-calendar-overlay-markers [data-kind="leave"],
+.shared-calendar-overlay-legend [data-kind="leave"],
+.shared-calendar-overlay-type[data-kind="leave"] { --calendar-overlay-color: #366747; }
+.shared-calendar-overlay-markers [data-kind="service"],
+.shared-calendar-overlay-legend [data-kind="service"],
+.shared-calendar-overlay-type[data-kind="service"] { --calendar-overlay-color: #864c2a; }
+.shared-calendar-overlay-legend { gap: .25rem .625rem; margin: .3rem 0 0; padding: 0; list-style: none; font-size: .8125rem; }
+.shared-calendar-overlay-agenda { margin-block: .4rem; padding: .65rem .85rem; border-radius: 6px; background: #f3f8f6; }
+.shared-calendar-overlay-agenda h5, .shared-calendar-overlay-agenda ul { margin: 0; }
+.shared-calendar-overlay-agenda ul { display: grid; gap: .3rem; padding: .3rem 0 0; list-style: none; }
+.shared-calendar-overlay-agenda li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .5rem; overflow-wrap: anywhere; }
+.shared-calendar-overlay-type { color: var(--calendar-overlay-color); font-size: .8rem; font-weight: 700; }
+@media (pointer: coarse) {
+  .shared-calendar-scope-toolbar .shared-calendar-range-buttons button,
+  .shared-calendar-scope-toolbar .shared-calendar-signal-filters > summary { min-height: 44px; }
+}
 .shared-calendar-signal-filters { padding: 4px 12px 6px; font-size: .8rem; }
 .shared-calendar-signal-filters > summary { width: fit-content; cursor: pointer; font-weight: 650; padding-block: 5px; }
 .shared-calendar-signal-filters > div { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding-block: 6px; }

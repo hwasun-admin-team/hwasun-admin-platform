@@ -978,7 +978,7 @@ test("education lead separates personal work from read-only shared team duties",
   await page.goto(`/?view=${staffDutyView}`);
   const panel = page.locator(".common-duty-shared"), agenda = calendar(panel).locator(".shared-duty-calendar-agenda");
   const myTasks = panel.getByRole("button", { name: "내 업무", exact: true });
-  const teamTasks = panel.getByRole("button", { name: "팀원 공유 업무", exact: true });
+  const teamTasks = panel.getByRole("button", { name: "공유 업무", exact: true });
   await expect(myTasks).toHaveAttribute("aria-pressed", "true");
   await expect(agenda.getByText(own, { exact: true })).toBeVisible();
   await expect(agenda.getByText(shared, { exact: true })).toHaveCount(0);

@@ -3,7 +3,7 @@ import { opsDate } from "./operations-model";
 import { storeWindowFilters, type CalendarWindowFilters } from "./shared-duty-calendar-filter-transfer";
 import { WorkflowActionIcon } from "./workflow-action-button";
 
-export type WindowCalendarRange = "mine" | "team" | "institution";
+export type WindowCalendarRange = "mine" | "shared" | "all";
 type CalendarViewState = {
   date: string;
   mode: "week" | "month";
@@ -22,7 +22,7 @@ export function readCalendarView(href: string): Partial<CalendarViewState> & { d
   return {
     date: opsDate(date) ? date : undefined,
     mode: params.get("calendarMode") === "week" ? "week" as const : "month" as const,
-    range: range === "team" || range === "institution" ? range : "mine" as const,
+    range: range === "shared" || range === "team" ? "shared" : range === "all" || range === "institution" ? "all" : "mine",
     personal: params.get("calendarPersonal") === "1",
     detached: params.get("dutyWindow") === "calendar",
   };

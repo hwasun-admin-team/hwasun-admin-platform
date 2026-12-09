@@ -20,6 +20,8 @@ for (const width of [360, 390, 768, 1440]) {
     await scenario(page,"staff",[], { dotPlanRpc: (route) => route.fulfill({json:{rows:[item]}}) });
     const calendar = page.getByRole("region",{name:"업무 캘린더",exact:true});
     const agenda = calendar.locator(".shared-duty-calendar-agenda");
+    const scope = calendar.getByRole("group", { name: "보기 범위", exact: true });
+    await scope.getByRole("button", { name: "공유 업무", exact: true }).click();
     await expect(agenda.getByRole("button",{name:"업무 상세 보기 · "+title})).toBeVisible();
     await expect(agenda).toContainText(oneDay ? "캘린더 표시일" : "협조 마감");
     await expect(agenda).toContainText("협조 처리 필요");
