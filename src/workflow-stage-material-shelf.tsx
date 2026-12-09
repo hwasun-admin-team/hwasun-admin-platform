@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { EvidenceAccessControl } from "./staff-evidence-access-control";
 import { staffWorkflowOriginalKey, type createStaffWorkflowFilesApi, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { StageMaterial } from "./workflow-stage-materials";
@@ -7,7 +7,7 @@ import "./workflow-stage-material-shelf.css";
 type FilesApi = ReturnType<typeof createStaffWorkflowFilesApi>;
 const fileTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
 
-export function CaseFiles({ fileApi, files, busy, download, unlink, unlinkLocked, location, heading, selection }: {
+export function CaseFiles({ fileApi, files, busy, download, unlink, unlinkLocked, location, heading, selection, focusTarget }: {
   selection?: { keys: ReadonlySet<string>; toggle: (file: StaffWorkflowFile) => void; disabled: boolean };
   fileApi: FilesApi;
   location?: (file: StaffWorkflowFile) => string;
@@ -17,6 +17,7 @@ export function CaseFiles({ fileApi, files, busy, download, unlink, unlinkLocked
   download?: (file: StaffWorkflowFile) => void;
   unlink?: (file: StaffWorkflowFile) => void;
   unlinkLocked?: boolean;
+  focusTarget?: { id: string; ref: Ref<HTMLButtonElement> };
 }) {
   if (!files.length) return null;
   const list = <ul className="workflow-files">
@@ -35,7 +36,8 @@ export function CaseFiles({ fileApi, files, busy, download, unlink, unlinkLocked
       <div className="workflow-file-actions">
         <EvidenceAccessControl api={fileApi.access} source="workflow" parentId={file.originalCaseId ?? file.caseId}
           fileId={file.originalFileId ?? file.id} fileName={file.name} file={file} disabled={busy} />
-        <button type="button" disabled={busy || !download} aria-label={file.name + " 다운로드"} onClick={() => download?.(file)}>다운로드</button>
+        <button ref={focusTarget?.id === file.id ? focusTarget.ref : undefined} type="button" disabled={busy || !download}
+          aria-label={file.name + " 다운로드"} onClick={() => download?.(file)}>다운로드</button>
         {file.originalFileId && unlink && <button type="button" disabled={busy || unlinkLocked}
           aria-label={file.name + " 이 DOT에서 연결 해제"} onClick={() => unlink(file)}>연결 해제</button>}
       </div>
