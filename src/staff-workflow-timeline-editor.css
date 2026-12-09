@@ -101,7 +101,7 @@
   inline-size: .55rem;
   block-size: .55rem;
   border-radius: 50%;
-  background: #745091;
+  background: #000;
   box-shadow: inset 0 0 0 1px #0003;
 }
 .workflow-dot-priority {
@@ -128,6 +128,20 @@
 }
 .workflow-timeline-branch-actions.workflow-controls { grid-column: 2; justify-self: end; flex-wrap: nowrap; gap: 1px; }
 .workflow-timeline-branch > .workflow-dot-materials { grid-column: 1 / -1; grid-row: 2; }
+.workflow-timeline-branch[data-material-hint] > .workflow-dot-materials { grid-row: 3; }
+.workflow-dot-preparation {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  margin: 0;
+  padding-block: .1rem .2rem;
+  font-size: .8rem;
+  line-height: 1.45;
+  color: #344e47;
+  overflow-wrap: anywhere;
+}
+.workflow-dot-preparation strong { font-weight: 700; }
+.workflow-dot-repeat { color: #4e625b; font-size: .73rem; white-space: nowrap; }
 .workflow-timeline-branch > .workflow-dot-materials[data-quiet]:not([open]) { display: none; }
 .workflow-timeline-branch:has(.workflow-dot-materials[data-quiet]:not([open])) .workflow-timeline-branch-text {
   display: -webkit-box;
@@ -354,5 +368,4 @@ button.workflow-stage-marker:enabled:is(:hover, :focus-visible) > .workflow-mark
   min-block-size: 32px; min-inline-size: 36px; padding: .2rem .35rem; font-variant-numeric: tabular-nums;
 }
 .workflow-stage-attachments svg { inline-size: 1rem; block-size: 1rem; }
-.workflow-dot-readonly-info { display: flex; flex-wrap: wrap; gap: .2rem .6rem; grid-column: 1 / -1; color: var(--workflow-muted, #526575); font-size: .78rem; }
 @media (pointer: coarse) { .workflow-stage-summary-extras .workflow-stage-attachments { min-block-size: 44px; min-inline-size: 44px; } }

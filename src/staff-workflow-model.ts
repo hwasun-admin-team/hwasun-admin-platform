@@ -33,6 +33,7 @@ export type WorkflowMode = keyof typeof workflowModeLabels;
 export type WorkflowRequirement = keyof typeof workflowRequirementLabels;
 export type WorkflowStepStatus = keyof typeof workflowStatusLabels;
 export const workflowDotRecurrenceLabels = { once: "일회성", repeat: "반복" } as const;
+export const workflowDotDefaultColor = "#000000";
 export type WorkflowDotSettings = { color?: string; recurrence?: keyof typeof workflowDotRecurrenceLabels };
 export type WorkflowStageSubtask = WorkflowDotSettings & { key: string; title: string; important: boolean; done: boolean; evidenceHint?: string };
 export type WorkflowStepPlan = { estimatedMinutes?: number | null; subtasks?: WorkflowStageSubtask[] };
