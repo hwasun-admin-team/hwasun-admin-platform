@@ -3,7 +3,8 @@ import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { useEffect, useRef, useState } from "react";
 import { opsDate } from "./operations-model";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
-import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
+import { completeWorkflowDotBudget, type WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
+import { WorkflowDotBudgetFields } from "./workflow-dot-budget-fields";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlow } from "./staff-workflow-flow";
 import { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
@@ -82,6 +83,7 @@ function DotPlanForm({ api, target, plan, files, filesReady, people, busy, onBus
   plan: WorkflowDotPlan | null; people: Recipient[]; busy: boolean; onBusy: (v: boolean) => void; onDirty: () => void; onReload: () => void;
 }) {
   const [dates, setDates] = useState(() => dotDates(plan));
+  const [budget, setBudget] = useState(plan?.budget ?? null);
   const [assignee, setAssignee] = useState(plan?.assigneeId ?? ""), [note, setNote] = useState(plan?.note ?? "");
   const [shared, setShared] = useState<string[]>(() => plan?.sharedFiles.map(file => file.id) ?? []);
   const [error, setError] = useState(""), [confirmCancel, setConfirmCancel] = useState(false);
@@ -90,25 +92,27 @@ function DotPlanForm({ api, target, plan, files, filesReady, people, busy, onBus
   const access = useRequestEvidence(originals, assignee, api.access);
   const sharedFileIds = access.eligible.filter(file => shared.includes(file.id)).map(file => file.id);
   const checkingSelection = shared.length > 0 && (!filesReady || access.checking || access.failed);
+  const validPlan = !checkingSelection && validDotDates(dates) && (!assignee || !!note.trim()) && completeWorkflowDotBudget(budget);
   async function submit(cancel: boolean) {
-    if (lock.current || busy || !cancel && checkingSelection || plan && !plan.canManage) return;
+    if (lock.current || busy || !cancel && !validPlan || plan && !plan.canManage) return;
     lock.current = true; onBusy(true); setError("");
     try {
       if (cancel && plan) await api.cancel(plan);
       else await api.save({ caseId: target.caseId, stepKey: target.stepKey, dotKey: target.dotKey, occurrenceOn: target.occurrenceOn,
         expectedRevision: plan?.revision ?? 0, ...dotDateValues(dates), assigneeId: assignee || null,
-        note: assignee ? note.trim() : "", sharedFileIds: assignee ? sharedFileIds : [] });
+        note: assignee ? note.trim() : "", sharedFileIds: assignee ? sharedFileIds : [],
+        ...(budget !== (plan?.budget ?? null) && { budget }) });
       window.dispatchEvent(new Event(dotAssignmentChanged));
       onSaved(); onClose();
     } catch (e) { setError(dotPlanError(e)); }
     finally { lock.current = false; onBusy(false); }
   }
-  const signature = JSON.stringify([dates, assignee, note, shared]);
+  const signature = JSON.stringify([dates, assignee, note, shared, budget]);
   const initial = useRef(signature);
   useCalendarDrawerDraft({ dirty: initial.current !== signature, busy, label: "일정·협조 저장",
-    canSave: !checkingSelection && validDotDates(dates) && (!assignee || !!note.trim()) && !confirmCancel && (!plan || plan.canManage),
+    canSave: validPlan && !confirmCancel && (!plan || plan.canManage),
     save: () => submit(false) });
-  return <form onChange={onDirty} onSubmit={e => { e.preventDefault(); if (validDotDates(dates) && (!assignee || note.trim())) void submit(false); }}>
+  return <form onChange={onDirty} onSubmit={e => { e.preventDefault(); if (!confirmCancel) void submit(false); }}>
     <fieldset disabled={busy || !!plan && !plan.canManage}>
       <DotPlanDates dates={dates} change={setDates} cooperation={!!assignee} />
       <label>협조 담당자<select value={assignee} onChange={e => {
@@ -128,13 +132,18 @@ function DotPlanForm({ api, target, plan, files, filesReady, people, busy, onBus
           {access.eligible.map(file => <label className="workflow-dot-file-check" key={file.id}><input type="checkbox" checked={shared.includes(file.id)}
             onChange={e => setShared(values => e.target.checked ? [...values, file.id] : values.filter(id => id !== file.id))} />{file.name}</label>)}
         </details>}</>}
+      <fieldset>
+        <legend>점 업무 지출·예산</legend>
+        <WorkflowDotBudgetFields budget={budget} occurrence={!!target.occurrenceOn} onChange={setBudget} />
+        {!completeWorkflowDotBudget(budget) && <small>예산 출처와 결제 방식을 선택해 주세요.</small>}
+      </fieldset>
       {plan?.assigneeId && !confirmCancel && <button type="button" onClick={() => setConfirmCancel(true)}>협조 배정 취소</button>}
       {confirmCancel && <div><p>이 점 업무의 협조 배정을 취소할까요? 저장된 일정은 유지됩니다.</p>
         <button type="button" onClick={() => setConfirmCancel(false)}>계속 배정</button>
         <button type="button" onClick={() => void submit(true)}>배정 취소 확인</button></div>}
       {error && <p role="alert">{error} <button type="button" onClick={onReload}>최신 저장값 다시 열기</button></p>}
       <div className="workflow-controls"><button type="button" onClick={onClose}>취소</button>
-        <button className="workflow-primary" type="submit" disabled={checkingSelection || !validDotDates(dates) || !!assignee && !note.trim() || confirmCancel}>일정·협조 저장</button></div>
+        <button className="workflow-primary" type="submit" disabled={!validPlan || confirmCancel}>일정·협조 저장</button></div>
     </fieldset>
   </form>;
 }

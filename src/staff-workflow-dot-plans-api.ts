@@ -1,11 +1,18 @@
 import { recallSubmission } from "./staff-workflow-recall";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dutyDefaultColor } from "./shared-duty-calendar-colors";
-import { dutyBudgetBadge, validDutyMetadata, type DutyMetadata } from "./shared-duty-metadata";
+import { dutyBudgetBadge, emptyDutyMetadata, validDutyMetadata, type DutyMetadata } from "./shared-duty-metadata";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { createStaffWorkflowFilesApi, parseStaffWorkflowFile, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import { array, bool, date, integer, malformed, nullableUuid, record, string, uuid } from "./staff-workflow-response";
+
+export type WorkflowDotBudget = Pick<DutyMetadata, "expenditure" | "budgetSource" | "paymentMethod">;
+
+export function completeWorkflowDotBudget(budget: WorkflowDotBudget | null | undefined) {
+  return budget == null || budget.expenditure === false ||
+    budget.expenditure === true && budget.budgetSource !== null && budget.paymentMethod !== null;
+}
 
 export type WorkflowDotPlan = {
   id: string; caseId: string; dutyId: string; caseTitle: string; stepKey: string; stepTitle: string; dotKey: string; dotTitle: string;
@@ -13,11 +20,12 @@ export type WorkflowDotPlan = {
   requesterId: string; requesterName: string; assigneeId: string | null; assigneeName: string | null;
   note: string; response: string; done: boolean; revision: number; canManage: boolean; canWork: boolean;
   color: string | null; leadTeam: DutyMetadata["leadTeam"]; budgetBadge: string; metadata: DutyMetadata;
+  budget: WorkflowDotBudget | null;
   files: StaffWorkflowFile[]; sharedFiles: StaffWorkflowFile[];
 };
 export type WorkflowDotPlanInput = Pick<WorkflowDotPlan,
   "caseId" | "stepKey" | "dotKey" | "occurrenceOn" | "startOn" | "dueOn" | "assigneeId" | "note"> & {
-  expectedRevision: number; sharedFileIds: string[];
+  expectedRevision: number; sharedFileIds: string[]; budget?: WorkflowDotBudget | null;
 };
 export type WorkflowDotPlanDraft = Omit<WorkflowDotPlanInput, "caseId" | "expectedRevision" | "sharedFileIds">;
 
@@ -25,6 +33,11 @@ function parse(value: unknown): WorkflowDotPlan {
   const v = record(value), caseId = uuid(v.caseId), dutyId = uuid(v.dutyId);
   const metadata = { ...record(v.metadata), amount: null, memo: "" };
   if (!validDutyMetadata(metadata) || caseId !== dutyId) return malformed();
+  const ownBudget = v.budget == null ? null : { ...emptyDutyMetadata, ...record(v.budget) };
+  if (ownBudget !== null && (!validDutyMetadata(ownBudget) || !completeWorkflowDotBudget(ownBudget))) return malformed();
+  const budget = ownBudget === null ? null : {
+    expenditure: ownBudget.expenditure, budgetSource: ownBudget.budgetSource, paymentMethod: ownBudget.paymentMethod,
+  };
   const stepKey = string(v.stepKey), dotKey = string(v.dotKey);
   const parseFile = (entry: unknown) => {
     const file = parseStaffWorkflowFile(entry, caseId);
@@ -38,7 +51,7 @@ function parse(value: unknown): WorkflowDotPlan {
     assigneeName: v.assigneeName === null ? null : string(v.assigneeName), note: string(v.note), response: string(v.response),
     done: bool(v.done), revision: integer(v.revision, 1, Number.MAX_SAFE_INTEGER), canManage: bool(v.canManage), canWork: bool(v.canWork),
     color: v.color == null ? dutyDefaultColor(dutyId) : string(v.color), leadTeam: metadata.leadTeam, budgetBadge: dutyBudgetBadge(metadata),
-    metadata, files: array(v.files).map(parseFile), sharedFiles: array(v.sharedFiles).map(parseFile),
+    metadata, budget, files: array(v.files).map(parseFile), sharedFiles: array(v.sharedFiles).map(parseFile),
   };
 }
 
