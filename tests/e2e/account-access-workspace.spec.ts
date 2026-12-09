@@ -3,13 +3,15 @@ import type { AccessAccount, AccessAdmin, AccessCommand, AccessEntry, AccessPerm
 import type { AccountAccessWorkspace, AccountEntryWorkspace, TeacherProgramsWorkspace } from "../../src/account-access-workspace";
 import type { OpsViewState } from "../../src/operations-types";
 import type { PeopleState } from "../../src/people-types";
+import type { RolePageAccessState } from "../../src/role-page-access-types";
+import { rolePageFixtureSnapshot } from "../role-page-fixture";
 
 const owner = "91000000-0000-4000-8000-000000000001", applicant = "91000000-0000-4000-8000-000000000002", staff = "91000000-0000-4000-8000-000000000003";
 const project = "92000000-0000-4000-8000-000000000001", otherProject = "92000000-0000-4000-8000-000000000002";
 const instructor = "93000000-0000-4000-8000-000000000001", requestId = "94000000-0000-4000-8000-000000000001", programId = "95000000-0000-4000-8000-000000000001";
 type Mode = "entry" | "admin" | "teacher" | "disconnected";
 type Call = { command: AccessCommand; projectId: string | null; requestId: string };
-type Fixture = { state: AccessState; entry: AccessEntry; admin: AccessAdmin; programs: TeacherPrograms; operationsState: OpsViewState; peopleState: PeopleState; calls: Call[]; flags: { uncertain: boolean; conflict: boolean; hold: boolean }; release?: () => void; emit(): void; show(mode: Mode, projectId?: string): void; entryWorkspace: AccountEntryWorkspace; adminWorkspace: AccountAccessWorkspace; teacherWorkspace: TeacherProgramsWorkspace };
+type Fixture = { state: AccessState; entry: AccessEntry; admin: AccessAdmin; rolePageState?: RolePageAccessState; programs: TeacherPrograms; operationsState: OpsViewState; peopleState: PeopleState; calls: Call[]; flags: { uncertain: boolean; conflict: boolean; hold: boolean }; release?: () => void; emit(): void; show(mode: Mode, projectId?: string): void; entryWorkspace: AccountEntryWorkspace; adminWorkspace: AccountAccessWorkspace; teacherWorkspace: TeacherProgramsWorkspace };
 type FixtureWindow = Window & { accountAccessFixture: Fixture };
 
 async function openAdvancedPermissions(page: Page) {
@@ -29,10 +31,11 @@ async function expectContainedPage(page: Page) {
   expect(layout.page, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
 }
 
-async function setup(page: Page, mode: Mode) {
+async function setup(page: Page, mode: Mode, withPagePolicy = false) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
   await page.goto("/", { waitUntil: "networkidle" });
-  await page.evaluate(async ({ mode, owner, applicant, staff, project, instructor, requestId, programId }) => {
+  const roleSnapshot = withPagePolicy ? rolePageFixtureSnapshot({ actorId: owner, projectId: project, role: "operator", canManage: true }) : undefined;
+  await page.evaluate(async ({ mode, owner, applicant, staff, project, instructor, requestId, programId, roleSnapshot }) => {
     const source = "/src/account-access-workspace.ts", model = "/src/account-access-model.ts";
     const { AccountEntryWorkspace, AccountAccessWorkspace, TeacherProgramsWorkspace } = await import(/* @vite-ignore */ source);
     const { emptyAccessPermissions, parseAccessCommand } = await import(/* @vite-ignore */ model);
@@ -86,7 +89,31 @@ async function setup(page: Page, mode: Mode) {
       },
     };
     const readPort = <T,>(value: T) => ({ state: () => structuredClone(value), subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); }, async refresh() { emit(); return true; } });
-    const entryWorkspace = new AccountEntryWorkspace(port), adminWorkspace = new AccountAccessWorkspace(port, { operations: readPort(operationsState), people: readPort(peopleState) }), teacherWorkspace = new TeacherProgramsWorkspace(port), host = document.createElement("section");
+    let rolePages;
+    if (roleSnapshot) {
+      const assignment = {
+        userId: staff, displayName: "SYNTHETIC_STAFF", role: "education" as const, source: "assigned" as const, canAssign: true, canCustomize: true,
+        accountRevision: 2, eligiblePages: ["education-programs"], extraPages: [],
+      };
+      roleSnapshot.assignments = [assignment];
+      const rolePageState: RolePageAccessState = {
+        phase: "ready", scope: { userId: owner, projectId: project }, snapshot: roleSnapshot, busy: false, message: "", mutationOutcome: "none",
+      };
+      fixture.rolePageState = rolePageState;
+      rolePages = {
+        ...readPort(rolePageState),
+        async refresh() {
+          const account = admin.accounts.find(row => row.userId === staff)!;
+          assignment.accountRevision = account.revision;
+          assignment.eligiblePages = ["education-programs", ...(account.permissions.inventory.read ? ["operations-inventory"] : [])];
+          emit();
+          return true;
+        },
+        async save() { return false; },
+        async retry() { return false; },
+      };
+    }
+    const entryWorkspace = new AccountEntryWorkspace(port), adminWorkspace = new AccountAccessWorkspace(port, { operations: readPort(operationsState), people: readPort(peopleState), rolePages }), teacherWorkspace = new TeacherProgramsWorkspace(port), host = document.createElement("section");
     document.body.replaceChildren(host);
     fixture.entryWorkspace = entryWorkspace; fixture.adminWorkspace = adminWorkspace; fixture.teacherWorkspace = teacherWorkspace;
     fixture.show = (next: Mode, scope = project) => {
@@ -96,8 +123,44 @@ async function setup(page: Page, mode: Mode) {
       if (next === "teacher") { host.innerHTML = teacherWorkspace.view(scope); teacherWorkspace.mount(host, scope); }
     };
     (window as unknown as FixtureWindow).accountAccessFixture = fixture; fixture.show(mode);
-  }, { mode, owner, applicant, staff, project, instructor, requestId, programId });
+  }, { mode, owner, applicant, staff, project, instructor, requestId, programId, roleSnapshot });
 }
+
+test("inventory ledger status follows the verified menu and saved account permissions", async ({ page }) => {
+  await setup(page, "admin", true);
+  const row = page.locator(`[data-aa-account="${staff}"]`);
+  const status = row.locator("[data-aa-inventory-status]");
+  const menu = "operations-inventory";
+  await expect(row).toBeVisible();
+  await expect(status).toHaveCount(0);
+  await page.evaluate(menu => {
+    const fixture = (window as unknown as FixtureWindow).accountAccessFixture;
+    fixture.rolePageState!.snapshot!.roles!.find(role => role.role === "education")!.roleExceptionPages = [menu];
+    fixture.emit();
+  }, menu);
+  await expect(status).toContainText("메뉴 허용 설정 · 원장 조회 미허용");
+  await row.getByRole("button", { name: "권한 수정", exact: true }).click();
+  await openAdvancedPermissions(page);
+  await expect(page.getByRole("rowheader", { name: /물품관리.*재고 원장과 도서대장/ })).toBeVisible();
+  await page.getByRole("checkbox", { name: "물품관리 조회", exact: true }).check();
+  await page.locator("#aa-account-save").click();
+  await expect(status).toHaveText("물품관리 원장 · 조회만");
+  await row.getByRole("button", { name: "권한 수정", exact: true }).click();
+  await openAdvancedPermissions(page);
+  await page.getByRole("checkbox", { name: "물품관리 수정·등록", exact: true }).check();
+  await page.locator("#aa-account-save").click();
+  await expect(status).toHaveText("물품관리 원장 · 조회 및 수정·등록");
+  await page.evaluate(menu => {
+    const fixture = (window as unknown as FixtureWindow).accountAccessFixture;
+    const snapshot = fixture.rolePageState!.snapshot!;
+    const role = snapshot.roles!.find(row => row.role === "education")!;
+    role.roleExceptionPages = [];
+    role.blockedPages = [menu];
+    snapshot.assignments![0].extraPages = [menu];
+    fixture.emit();
+  }, menu);
+  await expect(status).toHaveCount(0);
+});
 
 test("an unconnected account submits only its own identity and preserves the exact unknown request", async ({ page }) => {
   await setup(page, "entry");
