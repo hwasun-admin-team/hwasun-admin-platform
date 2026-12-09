@@ -190,9 +190,13 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await sender.reload();
     await openCalendarRecord(sender, workTitle);
     await expect(progress).toHaveAttribute("aria-valuenow","0");
-    const ring = await progress.boundingBox();
-    const facts = await parent.locator(".duty-detail-overview-body").boundingBox();
-    expect(ring && facts && ring.y + ring.height <= facts.y).toBe(true);
+    const factsPanel = parent.locator(".duty-detail-overview-body");
+    await expect(progress).toBeVisible();
+    await expect(factsPanel).toBeVisible();
+    const ring = (await progress.boundingBox())!;
+    const facts = (await factsPanel.boundingBox())!;
+    expect(ring.x + ring.width).toBeLessThan(facts.x);
+    expect(Math.min(ring.y + ring.height, facts.y + facts.height) - Math.max(ring.y, facts.y)).toBeGreaterThan(0);
     stage = await expandCalendarStage(parent, firstStep.key);
     await expect(stage.getByRole("button",{name:"점 업무 완료 취소 · " + dotTitle})).toBeVisible();
     const clip = stage.getByRole("button", {name: firstStep.title + " 첨부파일 1개", exact: true});
