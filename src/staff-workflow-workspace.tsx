@@ -43,7 +43,7 @@ import {
 } from "./staff-workflow-timeline-editor";
 import {
   workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryLabels, workflowModeLabels, workflowProcedures, workflowStageSubtaskLimit,
-  workflowCurrentStep, workflowDotRecurrenceLabels, workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
+  workflowCurrentStep, workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowSectionKey, workflowStepLimit, workflowVersionLabel,
   type WorkflowCaseSummary, type WorkflowDetails, type WorkflowStageSubtask,
 } from "./staff-workflow-model";
@@ -317,13 +317,11 @@ function DotSubmissionMaterials({ id, dot, files, fileApi, loaded, error, refres
   const [searchOpen, setSearchOpen] = useState(false);
   const [unlinkError, setUnlinkError] = useState("");
   const recall = useRef<HTMLElement>(null);
-  const recurrence = workflowDotRecurrenceLabels[dot.recurrence ?? "once"];
   const ready = loaded && !checking;
   const hasFiles = ready && files.length > 0;
   const materials = hasFiles ? `첨부파일 ${files.length}개` : ready ? (upload ? "자료 추가" : "자료 없음") : error ? "자료 조회 불가" : "자료 확인 중";
-  const hint = dot.evidenceHint?.trim();
-  const quiet = ready && !hasFiles && dot.recurrence !== "repeat" && !hint;
-  const summary = [dot.title, recurrence, materials, hint && "준비할 자료 · " + hint].filter(Boolean).join(" · ");
+  const quiet = ready && !hasFiles;
+  const summary = dot.title + " · " + materials;
   async function detach(file: StaffWorkflowFile) {
     setUnlinkError("");
     try {
@@ -332,7 +330,7 @@ function DotSubmissionMaterials({ id, dot, files, fileApi, loaded, error, refres
       setUnlinkError(error instanceof Error ? error.message : "자료 연결을 해제하지 못했습니다. 다시 시도해 주세요.");
     }
   }
-  if (!open && !hasFiles && !upload) return quiet ? null : <div className="workflow-dot-readonly-info"><span>{recurrence}</span>{hint && <span>준비할 자료 · {hint}</span>}</div>;
+  if (!open && !hasFiles && !upload) return null;
   return <details id={id} className="workflow-dot-materials" data-quiet={quiet && !!upload || undefined}
     onToggle={event => {
       if (event.target !== event.currentTarget) return;
@@ -354,14 +352,11 @@ function DotSubmissionMaterials({ id, dot, files, fileApi, loaded, error, refres
           event.currentTarget.closest("li")?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus({preventScroll:true});
         }
       }}>
-      <span>{recurrence}</span>
       <span className="workflow-dot-material-count">{hasFiles ? <WorkflowActionIcon icon="attach" /> : upload && loaded && <WorkflowActionIcon icon="add" />}{materials}</span>
-      {hint && <span className="workflow-dot-material-hint">{hint}</span>}
       <WorkflowActionIcon icon="expand" />
     </summary>
     {open && <CalendarDrawerDraftContext.Provider value={register}><div className="workflow-dot-submissions">
       {attemptedClose && hasDraft() && <p role="status">자료 변경을 저장하거나 취소하면 접을 수 있습니다.</p>}
-      {hint && <p className="workflow-subtle">준비할 자료 · {hint}</p>}
       {error && <p role="alert" className="workflow-error">{error}</p>}
       {ready && !files.length && <p className="workflow-subtle">제출된 자료가 없습니다.</p>}
       <CaseFiles fileApi={fileApi} files={ready ? files : []} busy={busy} download={download} unlink={upload ? detach : undefined}
@@ -432,7 +427,7 @@ function CalendarStageSuggestions({ current, step, sources }: {
 }
 
 function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen, onOpenMap,
-  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, initialStepKey, dotOccurrenceOn = null, calendarDrawer = false, inputsLocked = false, relatedDuties, onStageSummary, stageJump }: {
+  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, initialStepKey, initialOriginalId, dotOccurrenceOn = null, calendarDrawer = false, inputsLocked = false, relatedDuties, onStageSummary, stageJump }: {
   id: string;
   tasks?: readonly SharedDuty[];
   allCases?: WorkflowCaseSummary[];
@@ -453,6 +448,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   dialogMode?: DialogMode;
   initialStepTitle?: string;
   initialStepKey?: string;
+  initialOriginalId?: string;
   dotOccurrenceOn?: string | null;
   calendarDrawer?: boolean;
   inputsLocked?: boolean;
@@ -1320,7 +1316,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                   {materials.length > 0 && <button type="button" className="workflow-stage-attachments" data-stage-file-trigger="count" aria-label={`${step.title} 첨부파일 ${materials.length}개`}
                     title={`단계 자료함 · 첨부파일 ${materials.length}개`} aria-expanded={expanded && showStageFiles} aria-controls={expanded && showStageFiles ? uploaderId : undefined}
                     disabled={locked || keepsDraft} onClick={event => toggleStageFiles(step.key, expanded && showStageFiles, event.currentTarget)}>
-                    <WorkflowActionIcon icon="attach" />{materials.length}</button>}
+                    <WorkflowActionIcon icon="attach" /></button>}
                   {canEditStep(step) && <button type="button" className="workflow-stage-add-dot"
                     aria-label={step.title + " 점 업무 추가"} disabled={timelineActionsLocked || dotCount >= workflowStageSubtaskLimit}
                     onClick={event => openTimelineEditor({ kind: "addDot", step }, event.currentTarget)}>＋ 점 업무</button>}
@@ -1444,8 +1440,10 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
             <div className="workflow-resource-grid">
               <section className="workflow-comparison-card" aria-label="진행 자료">
                 <h4>진행 자료</h4>
+                {initialOriginalId && !filesLoading && !filesError && !materialFiles.some(file => file.id === initialOriginalId && !file.originalFileId)
+                  && <p role="status">선택한 원본 자료를 찾을 수 없습니다.</p>}
                 {!filesLoading && !filesError && materialFiles.length > 0 ?
-                  <WorkflowArchiveMaterials fileApi={fileApi} files={materialFiles} steps={snapshot.steps}
+                  <WorkflowArchiveMaterials fileApi={fileApi} files={materialFiles} steps={snapshot.steps} initialOriginalId={initialOriginalId}
                     busy={locked} download={file => void download(file)} /> :
                   !filesLoading && !filesError && <p>저장된 진행 자료가 없습니다.</p>}
               </section>
@@ -1510,7 +1508,11 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         onLinks={setStepLinks} onPendingChange={setFlowBusy}
         tasks={tasks} cases={allCases ?? cases} actorId={scope.userId} editable={edit || review}
         renderNext={(links, leave) => <StaffWorkflowNextWork entry={snapshot} links={links} files={filesLoading || filesError ? null : files}
-          active={active} disabled={locked || keepsDraft} onOpenStep={step => { if (leave) leave(() => openEvidenceStage(step)); else openEvidenceStage(step); }} />}
+          active={active} disabled={locked || keepsDraft} onOpenStep={(step, dot) => {
+            const openTarget = () => openEvidenceStage(step, undefined, dot);
+            if (leave) leave(openTarget);
+            else openTarget();
+          }} />}
         locked={locked || keepsDraft} reloadToken={reloadToken + reload} onChanged={onChanged} />}
       {!evidence && <>
         <DutyRelationHistory api={api.relationHistory} dutyId={id} revisionKey={snapshot.revision + reloadToken + reload} />
@@ -1596,16 +1598,19 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
   const [assignee, setAssignee] = useState("");
   const [recurringOnly, setRecurringOnly] = useState(false);
   const [archiveClass, setArchiveClass] = useState<WorkflowArchiveClass | "">("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(requestedCaseId ?? null);
   const [back, setBack] = useState<string[]>([]);
   const [detailPending, setDetailPending] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const resultList = useRef<HTMLElement>(null);
   const detail = useRef<HTMLElement>(null);
-  const returnTo = useRef<{ caseId: string; opener: HTMLElement | null } | null>(null);
+  const returnTo = useRef<{ caseId: string; opener: HTMLElement | null; originalId?: string } | null>(null);
   const focusDetail = useRef(false);
   const resultId = useId();
   const detailId = useId();
+  const filtersId = useId();
 
   const detailPendingChanged = useCallback((pending: boolean) => {
     setDetailPending(pending);
@@ -1627,6 +1632,9 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
   }, [requestedCaseId, requestedStatus, selected]);
 
   const matchesSearch = useMemo(() => createDutySearch(search), [search]);
+  const filterCount = [category, year, canManage && assignee, recurringOnly && recurringDutyIds,
+    view === "closed" && archiveClass].filter(Boolean).length;
+  const hasQuery = !!matchesSearch || filterCount > 0;
   const years = [...new Set(cases.map(entry => entry.year))].sort((left, right) => right - left);
   const assignees = canManage ? Array.from(new Map(cases.flatMap(entry => dutyAssignees(entry).map(person => [person.id, person.name] as const))),
     ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "ko-KR")) : [];
@@ -1653,9 +1661,9 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
     onCaseAddressChange?.(id);
   }
 
-  function selectCase(id: string, opener = document.activeElement) {
+  function selectCase(id: string, opener = document.activeElement, originalId?: string) {
     if (detailPending || selected === id) return;
-    returnTo.current = { caseId: id, opener: opener instanceof HTMLElement ? opener : null };
+    returnTo.current = { caseId: id, opener: opener instanceof HTMLElement ? opener : null, originalId };
     focusDetail.current = true;
     setBack([]);
     setSelected(id);
@@ -1671,6 +1679,16 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
       setBack([]);
       onCloseCase?.();
     }
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setYear("");
+    setCategory("");
+    setAssignee("");
+    setRecurringOnly(false);
+    setArchiveClass("");
+    searchInput.current?.focus();
   }
 
   function closeCase() {
@@ -1707,29 +1725,38 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
     {view === "standards" ? <div id={resultId}><StandardProcedures /></div> :
       view === "materials" ? <div id={resultId} className="workflow-material-archive" hidden={!!selected}>
         <WorkflowMaterialLibrary key={projectId + ":" + userId} fileApi={fileApi} sections={materialSections}
-          disabled={detailPending} reloadToken={reloadToken} onOpenCase={selectCase} />
+          disabled={detailPending} reloadToken={reloadToken} onOpenOriginal={(file, opener) => selectCase(file.caseId, opener, file.id)} />
       </div> : <>
         <fieldset className="workflow-archive-filters" disabled={detailPending} aria-label="보관함 검색 및 필터">
-          <label className="workflow-archive-search">업무 찾기<input type="search" value={search}
-            onChange={event => setSearch(event.currentTarget.value)} placeholder="업무명·초성·담당자" aria-controls={resultId} /></label>
-          {view === "closed" && <label>보관 구분<select value={archiveClass}
-            onChange={event => setArchiveClass(event.currentTarget.value as WorkflowArchiveClass | "")}>
-            <option value="">모든 구분</option><ArchiveClassOptions />
-          </select></label>}
-          <label>업무 유형<select value={category} onChange={event => setCategory(event.currentTarget.value)}>
-            <option value="">모든 유형</option>
-            {categoryEntries().map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select></label>
-          <label>회계연도<select value={year} onChange={event => setYear(event.currentTarget.value)}>
-            <option value="">모든 연도</option>
-            {years.map(value => <option key={value} value={value}>{value}년</option>)}
-          </select></label>
-          {canManage && <label>담당자<select value={assignee} onChange={event => setAssignee(event.currentTarget.value)}>
-            <option value="">모든 담당자</option>
-            {assignees.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
-          </select></label>}
-          {recurringDutyIds && <button type="button" className="workflow-recurring-filter" aria-pressed={recurringOnly}
-            onClick={() => setRecurringOnly(value => !value)}>반복 업무만</button>}
+          <div className="workflow-archive-query">
+            <label className="workflow-archive-search">업무 찾기<input ref={searchInput} type="search" value={search}
+              onChange={event => setSearch(event.currentTarget.value)} placeholder="업무명·초성·담당자" aria-controls={resultId} /></label>
+            <div className="workflow-archive-query-actions">
+              <button type="button" aria-expanded={filtersOpen} aria-controls={filtersId}
+                onClick={() => setFiltersOpen(value => !value)}>상세 필터{filterCount > 0 ? ` ${filterCount}개` : ""}</button>
+              {hasQuery && <button type="button" onClick={clearFilters}>초기화</button>}
+            </div>
+          </div>
+          <div id={filtersId} className="workflow-archive-filter-options" hidden={!filtersOpen}>
+            {view === "closed" && <label>보관 구분<select value={archiveClass}
+              onChange={event => setArchiveClass(event.currentTarget.value as WorkflowArchiveClass | "")}>
+              <option value="">모든 구분</option><ArchiveClassOptions />
+            </select></label>}
+            <label>업무 유형<select value={category} onChange={event => setCategory(event.currentTarget.value)}>
+              <option value="">모든 유형</option>
+              {categoryEntries().map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select></label>
+            <label>회계연도<select value={year} onChange={event => setYear(event.currentTarget.value)}>
+              <option value="">모든 연도</option>
+              {years.map(value => <option key={value} value={value}>{value}년</option>)}
+            </select></label>
+            {canManage && <label>담당자<select value={assignee} onChange={event => setAssignee(event.currentTarget.value)}>
+              <option value="">모든 담당자</option>
+              {assignees.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+            </select></label>}
+            {recurringDutyIds && <button type="button" className="workflow-recurring-filter" aria-pressed={recurringOnly}
+              onClick={() => setRecurringOnly(value => !value)}>반복 업무만</button>}
+          </div>
         </fieldset>
       </>}
     {view !== "standards" && <div className={view === "materials" ? "workflow-material-detail" : "workflow-archive-grid"}>
@@ -1741,7 +1768,9 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
               <strong role="status">업무 {visible.length}건</strong>
               {visible.length > 0 && <span>최근 변경순</span>}
             </div>
-            {!visible.length ? <p className="workflow-empty">조건에 맞는 업무가 없습니다.</p> :
+            {!visible.length ? <p className="workflow-empty">{hasQuery
+              ? "조건에 맞는 업무가 없습니다. 검색어를 바꾸거나 초기화해 주세요."
+              : view === "closed" ? "아직 완료된 업무가 없습니다." : "지금 진행 중인 업무가 없습니다."}</p> :
               <ul className="workflow-case-list workflow-archive-cases">{visible.map(entry =>
                 <li key={entry.id}><button type="button" aria-current={entry.id === selected ? "true" : undefined}
                   data-archive-case={entry.id} aria-controls={selected ? detailId : undefined}
@@ -1757,6 +1786,7 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
       </section>}
       {selected && <section className="workflow-archive-detail" id={detailId} ref={detail} tabIndex={-1} aria-label="보관함 업무 상세">
         <WorkflowCaseDetail key={selected} id={selected} tasks={tasks} cases={cases} api={api} fileApi={fileApi}
+          initialOriginalId={returnTo.current?.caseId === selected ? returnTo.current.originalId : undefined}
           scope={scope} active={active} canManage={canManage} onChanged={onChanged} onOpen={openSource} onClose={closeCase} onOpenMap={onOpenMap}
           closeLabel={back.length ? "이전 회차로" : view === "materials" ? "자료 목록으로" : "보관함으로"}
           onPendingChange={detailPendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />

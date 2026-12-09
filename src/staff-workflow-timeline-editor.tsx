@@ -9,6 +9,7 @@ import {
 } from "./staff-workflow-model";
 import "./staff-workflow-timeline-editor.css";
 import { WorkflowDotSettingsFields } from "./workflow-dot-settings-fields";
+import { workflowDotDefaultColor, workflowDotRecurrenceLabels } from "./staff-workflow-model";
 import { WorkflowDotLabel, type DotMoveControls } from "./staff-workflow-dot-move";
 import { WorkflowHistoryPicker, type ReusableStage, type WorkflowHistorySources } from "./staff-workflow-history-picker";
 
@@ -94,7 +95,10 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
       {subtasks.map(subtask => {
         const done = doneFor ? doneFor(subtask) : !!subtask.done;
         const materialsId = materialsPrefix + "-" + subtask.key;
+        const dotColor = subtask.color ?? workflowDotDefaultColor;
+        const materialHint = subtask.evidenceHint?.trim();
         return <li className="workflow-timeline-branch" key={subtask.key}
+        data-material-hint={!!materialHint || undefined}
         tabIndex={-1} data-received-request={receivedDotKeys?.has(subtask.key) || undefined}
         data-workflow-subtask={subtask.key} data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={done || undefined}>
         <WorkflowDotLabel controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled}>
@@ -102,15 +106,17 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
             ? <svg className="workflow-dot-priority" viewBox="0 0 24 24" role="img" aria-label="중요 점 업무" focusable="false">
                 <title>중요 점 업무</title>
                 <path d="m12 2.5 2.9 6 6.6.9-4.8 4.7 1.2 6.6-5.9-3.1-5.9 3.1 1.1-6.6L2.5 9.4l6.6-.9Z"
-                  fill={subtask.color || "currentColor"} stroke="currentColor" strokeLinejoin="round" strokeWidth="1.8" />
+                  fill={dotColor} stroke={dotColor} strokeLinejoin="round" strokeWidth="1.8" />
               </svg>
-            : <span className="workflow-dot-color" aria-hidden="true" style={subtask.color ? { backgroundColor: subtask.color } : undefined} />}
+            : <span className="workflow-dot-color" aria-hidden="true" style={{ backgroundColor: dotColor }} />}
           <strong className="workflow-timeline-branch-text">{subtask.title}</strong>
           {receivedDotKeys?.has(subtask.key) && <small className="workflow-help-direction">받은 요청</small>}
+          {subtask.recurrence === "repeat" && <small className="workflow-dot-repeat">{workflowDotRecurrenceLabels.repeat}</small>}
           {done && <span className="visually-hidden">완료</span>}
         </WorkflowDotLabel>
         <WorkflowDotActions dot={subtask} done={done} disabled={disabled} onToggleDone={!canToggleDot || canToggleDot(subtask) ? onToggleDone : undefined}
           onEdit={onEdit} onRemove={onRemove} onPlan={onPlan} onHelp={onHelp} moveControls={moveControls} materialsId={canSubmitMaterials ? materialsId : undefined} />
+        {materialHint && <p className="workflow-dot-preparation"><strong>[자료]</strong> {materialHint}</p>}
         {renderMaterials?.(subtask, materialsId)}
       </li>; })}
     </ul>}

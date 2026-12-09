@@ -239,6 +239,7 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
   drawer = await openCalendarRelations(page, await openCalendarRecord(page, goalTitle));
   await expect(drawer.getByText("접수 완료", { exact: true })).toBeVisible();
   await drawer.getByText("다음 작업 초안", { exact: true }).click();
+  await drawer.getByText("초안 내보내기", { exact: true }).click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     drawer.getByRole("button", { name: "JSON 받기", exact: true }).click(),
@@ -254,6 +255,29 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
   expect(cases.get(earlierId)).toEqual(original);
   expect(options.files).toEqual([sourceFile]);
 });
+
+for (const selected of ["perform_dot", "review_material"] as const) {
+  test(`the next work draft opens the exact ${selected} DOT without saving a change`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const work = { ...seedCase(false), dueOn: seoulToday() };
+    const review = selected === "review_material";
+    const normal = { key:"prep-note", title:"참고 메모 확인", important:false, done:review };
+    const target = { key:"next-critical", title:"검수 사진 확인", important:true, done:review, evidenceHint:"서명이 보이는 검수 사진" };
+    work.steps = [{ ...seedStep, status:"active", subtasks:[normal, target] }];
+    const { commands } = await scenario(page, "staff", [work]);
+    const calendarDrawer = await openCalendarRecord(page, work.title);
+    const relations = await openCalendarRelations(page, calendarDrawer);
+    await relations.getByText("다음 작업 초안", {exact:true}).click();
+    await expect(relations.getByText("자료 안내 · " + target.evidenceHint, {exact:true})).toBeVisible();
+    await expect(relations.getByRole("button", {name:"JSON 받기",exact:true})).toBeHidden();
+    await relations.getByRole("button", {name:review ? "자료를 확인할 점 업무로 이동" : "다음 점 업무로 이동", exact:true}).click();
+    await expect(relations).toBeHidden();
+    const stage = calendarDrawer.locator('[data-workflow-step="' + seedStep.key + '"]');
+    await expect(stage.locator('[data-workflow-subtask="' + target.key + '"]')).toBeFocused();
+    await expect(stage.locator('[data-workflow-subtask="' + normal.key + '"]')).not.toBeFocused();
+    expect(commands).toEqual([]);
+  });
+}
 
 for (const [mode, label] of [["repeat", "같은 업무 반복"], ["adapt", "비슷한 업무에서 시작"], ["new", "새 업무로 시작"]] as const) {
   test(`staff create an independent ${mode} case from the mobile calendar`, async ({ page }) => {
