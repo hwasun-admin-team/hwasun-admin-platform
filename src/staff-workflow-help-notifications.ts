@@ -1,7 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SharedDutyScope } from "./shared-staff-duty-api";
-import type { StageHelpRequest } from "./staff-workflow-stage-help-api";
+import type { StageHelpAlerts, StageHelpRequest } from "./staff-workflow-stage-help-api";
 import { stageHelpChanged, stageHelpHref, stageHelpLabel, stageHelpTargetLabel } from "./staff-workflow-help-address";
+
+import { helpPopupPreferenceLabel, helpPopupsMuted, setHelpPopupsMuted, watchHelpPopupPreference, type HelpPopupScope } from "./staff-help-popup-preference";
+import { staffHelpPopups } from "./staff-workflow-help-popups";
 
 const date = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" });
 const compareTime = (r: StageHelpRequest) => r.resolvedAt || r.answeredAt || r.requestedAt;
@@ -12,10 +15,27 @@ export function staffHelpNotifications() {
   let denied = false;
   let key = "", run = 0, phase: "loading" | "ready" | "error" = "loading";
   let rows: StageHelpRequest[] = [], count = 0, actorId = "", loading = false, queued = false;
-  let current = () => false, load: ((includeList: boolean) => Promise<{ count: number; rows: StageHelpRequest[] }>) | null = null;
+  let current = () => false;
+  let load: ((includeList: boolean) => Promise<{ count: number; rows: StageHelpRequest[]; summary: StageHelpAlerts | null }>) | null = null;
+  let popupScope: HelpPopupScope | undefined;
+  let popups: ReturnType<typeof staffHelpPopups> | undefined;
+  let unwatchPreference: (() => void) | undefined;
   let timer: number | undefined, boundHost: HTMLElement | null = null;
 
+  function displayPreference() {
+    const button = document.querySelector<HTMLButtonElement>("[data-stage-help-popup-preference]");
+    if (!button) return;
+    const scope = popupScope;
+    button.hidden = !scope || !current();
+    if (!scope || !current()) { button.onclick = null; return; }
+    button.textContent = helpPopupPreferenceLabel(helpPopupsMuted(scope));
+    button.onclick = () => {
+      if (current()) setHelpPopupsMuted(scope, !helpPopupsMuted(scope));
+    };
+  }
+
   function display() {
+    displayPreference();
     const bell = document.querySelector<HTMLButtonElement>(".admin-notification");
     const personal = current() && phase === "ready" ? rows : [];
     const visibleCount = current() && phase === "ready" ? count : 0;
@@ -55,7 +75,9 @@ export function staffHelpNotifications() {
         note = document.createElement("span"), meta = document.createElement("small");
       link.href = stageHelpHref(row.id); title.textContent = `${row.caseTitle} · ${row.stepTitle} · ${stageHelpTargetLabel(row)}`;
       note.textContent = row.response && row.senderId === actorId ? row.response : row.material || row.note;
-      meta.textContent = `${stageHelpLabel[row.state]} · 자료 제공 ${row.recipientName} → 자료 수령 ${row.senderName} · ${date.format(new Date(compareTime(row)))}`;
+      const received = row.recipientId === actorId;
+      if (received && row.state === "requested") link.dataset.receivedRequest = "true";
+      meta.textContent = `${received ? "받은 요청" : "보낸 요청"} · ${stageHelpLabel[row.state]} · 자료 제공 ${row.recipientName} → 자료 수령 ${row.senderName} · ${date.format(new Date(compareTime(row)))}`;
       link.append(title, note, meta); item.append(link); list.append(item);
     }
     host.replaceChildren(list);
@@ -68,14 +90,19 @@ export function staffHelpNotifications() {
     const list = document.querySelector<HTMLElement>("[data-stage-notification-list]");
     void load(!!list).then(value => {
       if (run !== generation || !current()) return;
-      phase = "ready"; count = value.count; rows = list?.isConnected ? value.rows : []; display();
+      phase = "ready"; count = value.count; rows = list?.isConnected ? value.rows : [];
+      if (value.summary) popups?.update(value.summary.alerts);
+      else popups?.clearVisible();
+      display();
     }).catch((error: unknown) => { if (run === generation && current()) {
       denied = !!error && typeof error === "object" && "code" in error && error.code === "access";
-      count = 0; rows = []; phase = "error"; display();
+      count = 0; rows = []; phase = "error"; popups?.clearVisible(); display();
     } })
       .finally(() => { if (run === generation) { loading = false; if (queued) refresh(); } });
   }
   function clear() {
+    popups?.dispose(); popups = undefined; popupScope = undefined;
+    unwatchPreference?.(); unwatchPreference = undefined;
     run++; denied = false; key = ""; load = null; current = () => false; rows = []; count = 0; actorId = ""; phase = "loading"; loading = false; queued = false;
     window.clearInterval(timer); window.removeEventListener(stageHelpChanged, refresh); window.removeEventListener("focus", refresh);
     document.removeEventListener("visibilitychange", refresh); display();
@@ -90,13 +117,27 @@ export function staffHelpNotifications() {
     }
     clear(); key = next; actorId = scope.userId; current = active;
     const generation = run;
+    popupScope = scope;
+    popups = staffHelpPopups(scope, () => generation === run && current());
+    unwatchPreference = watchHelpPopupPreference(scope, displayPreference);
+    let supportsPopups = true;
     const api = import("./staff-workflow-stage-help-api").then(({ createStaffStageHelpApi }) =>
       createStaffStageHelpApi(client, scope, () => generation === run && current()));
     load = async includeList => {
       const source = await api;
-      if (!includeList) return { count: await source.count(), rows: [] };
-      const items = await source.inbox();
-      return { count: items.filter(row => actionable(row, scope.userId)).length, rows: items };
+      const alerts = supportsPopups ? source.alerts().then(value => {
+        if (!value) supportsPopups = false;
+        return value;
+      }).catch((error: unknown) => {
+        if (error && typeof error === "object" && "code" in error && error.code === "access") throw error;
+        return null;
+      }) : Promise.resolve(null);
+      if (!includeList) {
+        const summary = await alerts;
+        return { count: summary?.count ?? await source.count(), rows: [], summary };
+      }
+      const [summary, items] = await Promise.all([alerts, source.inbox()]);
+      return { count: summary?.count ?? items.filter(row => actionable(row, scope.userId)).length, rows: items, summary };
     };
     window.addEventListener(stageHelpChanged, refresh); window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh); timer = window.setInterval(refresh, 60000);

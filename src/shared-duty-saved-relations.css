@@ -1,0 +1,65 @@
+.shared-duty-saved-relations .duty-relation-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 8px 12px;
+}
+
+.duty-relation-filters label {
+  color: var(--drawer-ink);
+  font-weight: 650;
+}
+
+.shared-duty-saved-relations :is(.duty-relation-filters, .workflow-flow) select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 1px solid var(--drawer-muted);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--drawer-ink);
+  font: inherit;
+  font-weight: 500;
+}
+
+.duty-relation-peer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 5px;
+  border-bottom: 1px solid var(--drawer-line);
+}
+
+.duty-relation-peer > span {
+  flex: 1 1 9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shared-duty-saved-relations button.duty-relation-action {
+  display: inline-flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  justify-self: start;
+  border-radius: 6px;
+  color: var(--drawer-accent);
+}
+
+.duty-relation-action svg { flex: none; }
+
+.shared-duty-saved-relations button.workflow-primary {
+  color: #fff;
+  border-color: var(--drawer-accent);
+  background: var(--drawer-accent);
+}
+
+.shared-duty-saved-relations button.workflow-primary:not(:disabled):hover {
+  border-color: #183f61;
+  background: #183f61;
+}

@@ -57,6 +57,8 @@ for (const width of [360, 1109])
         [
           task.dutyId,
           {
+            visibility: "team",
+            structure: { section: "공통 업무", workType: null, checklist: [] },
             calendar: { startOn: task.dueOn, startTime: "09:30", endTime: "11:45", importance: "normal", color: null, recurring: false },
             metadata: {
               leadTeam: "교육팀",
@@ -78,11 +80,24 @@ for (const width of [360, 1109])
     await expect(overview).toContainText("교육팀");
     await expect(overview).toContainText("09:30–11:45");
     await expect(overview).toContainText("지자체 · 카드 · 120,000원");
-    const ringBounds = (await ring.boundingBox())!,
-      titleBounds = (await overview.locator(".duty-detail-title").boundingBox())!;
-    expect(ringBounds.x + ringBounds.width).toBeLessThanOrEqual(titleBounds.x);
+    const heading = drawer.getByRole("heading", { name: activeTitle, exact: true });
+    const category = drawer.locator(".shared-duty-drawer-category");
+    await expect(category.getByText("대분류", { exact: true })).toHaveCSS("font-weight", "700");
+    await expect(category.locator("[data-common]")).toHaveText("공통 업무");
+    await expect(drawer.locator("[data-calendar-share-mark=drawer]")).toHaveText("팀 공유");
+    const headingBounds = (await heading.boundingBox())!;
+    const categoryBounds = (await category.boundingBox())!;
+    const factsBounds = (await overview.locator(".duty-detail-overview-body").boundingBox())!;
+    expect(Math.abs(headingBounds.x - categoryBounds.x)).toBeLessThanOrEqual(1);
+    expect(factsBounds.width).toBeGreaterThanOrEqual(categoryBounds.width);
     expect(await drawer.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     const stage = drawer.locator('[data-workflow-step="run"]');
+    const summary = drawer.getByRole("region", { name: "업무 진행 요약" });
+    const showStage = summary.getByRole("button", { name: "현재 단계 열기 · 진행", exact: true });
+    await showStage.click();
+    const collapse = stage.getByRole("button", { name: "진행 단계 접기", exact: true });
+    await expect(collapse).toBeFocused();
+    await collapse.click();
     const clip = stage.getByRole("button", { name: "진행 첨부파일 3개", exact: true });
     await expect(clip).toBeVisible();
     await expect(stage.getByRole("button", { name: files[0].name + " 다운로드" })).toBeHidden();

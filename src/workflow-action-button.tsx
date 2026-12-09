@@ -7,6 +7,7 @@ const paths = {
   refresh: "M20 7v5h-5M19.4 10a7.5 7.5 0 1 0-1.6 7",
   checklist: "m3 6 1.5 1.5L7 4.5M10 6h10M3 12l1.5 1.5L7 10.5M10 12h10M3 18l1.5 1.5L7 16.5M10 18h10",
   settings: "M4 6h9m4 0h3M4 12h3m4 0h9M4 18h9m4 0h3M13 3v6m-6 0v6m6 0v6",
+  filter: "M3 5h18l-7 8v5l-4 2v-7Z",
   check: "m4 12 5 5L20 6",
   undo: "M4 10h10a6 6 0 0 1 0 12M4 10l5-5m-5 5 5 5",
   edit: "m14.5 5.5 4 4 M4 20l4.5-1 12-12a2 2 0 0 0-4-4l-12 12L4 20Z",
@@ -16,6 +17,7 @@ const paths = {
   close: "m6 6 12 12M18 6 6 18",
   memo: "M5 3h14v13l-5 5H5ZM14 21v-6h5M8 8h8M8 11h6",
   attach: "m8 13 6.5-6.5a2.1 2.1 0 0 1 3 3l-8 8a4.2 4.2 0 0 1-6-6L13 2.9a5.7 5.7 0 0 1 8 8L11 21",
+  link: "m9 15 6-6m-3-2 2.5-2.5a4 4 0 0 1 5.7 5.7L17.5 13m-5 4L10 19.5a4 4 0 0 1-5.7-5.7L7 11",
   progress: "M6 4v16M12 4v16M18 4v16M3 8h6M9 15h6M15 10h6",
   approve: "m12 3 8 3v5c0 5.8-5 9-8 10-3-1-8-4.2-8-10V6Zm-4 9 2.5 2.5 5-5",
   add: "M12 4v16M4 12h16",
@@ -26,6 +28,7 @@ const paths = {
   calendar: "M4 5h16v15H4ZM8 3v4m8-4v4M4 10h16",
   map: "m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2Zm6-2v15m6-12v15",
   parent: "M18 18h-5a5 5 0 0 1-5-5V4m-5 5 5-5 5 5",
+  trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   archive: "M3 4h18v5H3ZM5 9v11h14V9M9 13h6",
   help: "M3 4h18v13H9l-5 4v-4H3Zm4 5h10m-10 4h6",
 };

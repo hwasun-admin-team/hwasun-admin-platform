@@ -46,6 +46,32 @@
   background: var(--admin-paper);
 }
 
+.admin-app .admin-topbar:has(.admin-topbar-pin[aria-pressed="true"]) {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 24;
+}
+.admin-app:has(.admin-topbar-pin[aria-pressed="true"]) .admin-page { scroll-margin-block-start: 84px; }
+.admin-app > .skip:focus { z-index: 30; }
+.admin-topbar-brand { display: flex; align-items: center; min-width: 0; gap: .5rem; }
+.admin-app .admin-topbar-pin {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: .55rem;
+  color: #315978;
+  background: transparent;
+}
+.admin-app .admin-topbar-pin[aria-pressed="true"] { border-color: #b5cadb; background: #edf4fa; color: #235683; }
+.admin-topbar-pin[aria-pressed="true"] .admin-icon { fill: #c9deed; }
+.admin-topbar-pin[aria-pressed="false"] .admin-icon { transform: rotate(35deg); }
+.admin-app .admin-topbar-pin:hover { background: #e4eef6; }
+.admin-app .admin-topbar-pin:focus-visible { outline: 3px solid #225b76; outline-offset: 2px; }
+
 .admin-brand {
   display: inline-flex;
   align-items: center;
@@ -520,6 +546,15 @@
   .admin-app .admin-sidebar.is-open,
   .admin-app .admin-sidebar.open,
   .admin-app.admin-menu-open #admin-sidebar { display: flex; flex-direction: column; gap: 12px; }
+  .admin-app.admin-menu-open:has(.admin-topbar-pin[aria-pressed="true"]) #admin-sidebar {
+    position: fixed;
+    z-index: 23;
+    inset: var(--admin-menu-top, 66px) 0 auto;
+    max-height: calc(100dvh - var(--admin-menu-top, 66px) - 4rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    box-shadow: 0 .5rem 1.1rem #193b461c;
+  }
   .admin-app.admin-menu-open #admin-sidebar > nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .admin-workspace-label { display: none; }
   .admin-nav-divider { margin-block: 3px; }
@@ -614,14 +649,22 @@
   .admin-mobile-nav .admin-icon { width: 20px; height: 20px; }
 }
 
+@media screen and (max-width: 650px) {
+  .admin-app:has(.admin-topbar-pin[aria-pressed="true"]) .admin-page { scroll-margin-block-start: 76px; }
+}
+@media screen and (max-width: 25rem) {
+  .admin-app .admin-topbar { gap: .35rem; padding-inline: .625rem; }
+  .admin-topbar-brand { gap: .25rem; }
+  .admin-app .admin-topbar-actions { gap: .3rem; }
+}
 @media screen and (max-width: 23rem) {
   .admin-app:has(#operations-inventory) .admin-topbar {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) max-content;
+    grid-template-columns: minmax(0, 1fr) max-content;
     gap: .25rem;
     padding-inline: .625rem;
   }
-  .admin-app:has(#operations-inventory) .admin-brand { width: 100%; min-width: 0; }
+  .admin-app:has(#operations-inventory) .admin-brand { flex: 1 1 auto; width: 100%; min-width: 0; }
   .admin-app:has(#operations-inventory) .admin-topbar-actions { width: max-content; }
   .admin-app:has(#operations-inventory) .admin-menu-toggle { min-width: 44px; min-height: 44px; }
 }
@@ -847,6 +890,7 @@
 .admin-notification[data-stage-help-count]::after { content: attr(data-stage-help-count); position: absolute; inset: -.4rem -.4rem auto auto; padding: .12rem .34rem; border: 2px solid white; border-radius: 1rem; background: #9a3d19; color: white; font: 700 .74rem/1.15 sans-serif; }
 .workflow-notification-list { list-style: none; display: grid; gap: .5rem; margin: 0; padding: 0; }
 .workflow-notification-list a { display: grid; gap: .24rem; color: #184e45; background: #f1f7f3; border-left: 3px solid #39826d; border-radius: .3rem; padding: .6rem .75rem; overflow-wrap: anywhere; text-decoration: none; }
+.workflow-notification-list a[data-received-request] { border-color: #bb5717; background-color: #fff8ef; box-shadow: inset 0 0 0 1px #bb5717; }
 .workflow-notification-list a:hover { text-decoration: underline; }
 @media (max-width: 760px) { .admin-topbar .admin-notification[data-stage-help-count] { display: inline-flex; } }
 .admin-topbar .workflow-scope-notification { display: inline-flex; align-items: center; min-height: 40px; border-radius: .4rem; border: 1px solid #cda692; padding: 0 .6rem; color: #723319; background: #fffbf6; font-weight: 650; text-decoration: none; white-space: nowrap; }

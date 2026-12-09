@@ -17,10 +17,11 @@ export function CalendarSignalControls({ filters, change }: {
         <option value="received">받은 협조</option><option value="sent">보낸 협조</option>
       </select></label>
       <label>마감 상태<select value={filters.deadline} onChange={e => change({ ...filters, deadline: e.currentTarget.value as CalendarSignalFilters["deadline"] })}>
-        <option value="">모든 마감</option><option value="soon">마감 임박 (D-3~당일)</option><option value="overdue">기한초과</option>
+        <option value="">마감 조건 없음</option><option value="soon">마감 임박 (D-3~당일)</option><option value="overdue">기한초과</option>
       </select></label>
       {active > 0 && <button type="button" onClick={() => change(noSignalFilters)}>필터 초기화</button>}
     </div>
+    {filters.help && filters.deadline && <p className="shared-calendar-cooperation-guide">협조 요청을 보려면 마감 조건을 해제하세요.</p>}
   </details>;
 }
 

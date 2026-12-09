@@ -60,14 +60,19 @@
 .shared-duty-drawer-summary :is(h3,p,dl,dd) { margin: 0; }
 .shared-duty-drawer-kicker, .shared-duty-drawer-actions, .shared-duty-drawer-end-actions { display: flex; align-items: center; gap: 6px; }
 .shared-duty-drawer-kicker, .shared-duty-drawer-actions { flex-wrap: wrap; }
-.shared-duty-drawer-kicker > strong { color: #526869; font-size: .82rem; font-weight: 600; }
-.shared-duty-drawer-kicker > span:where(:not(.shared-calendar-scope-mark)) {
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: #edf5f0;
-  color: #27584e;
-  font-size: .81rem;
-  font-weight: 650;
+dl.shared-duty-drawer-category,
+.shared-duty-drawer-statuses { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.shared-duty-drawer-category dt { color: #1b2530; font-weight: 700; }
+.shared-duty-drawer-category dd { color: var(--drawer-accent); font-weight: 650; min-width: 0; }
+.shared-duty-drawer-category [data-common] {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
+  background: #e6f3ed; border: 1px solid #b9d7cc; color: #215743; font-size: .8rem;
+}
+.shared-duty-drawer-category [data-common]::before {
+  content: ""; flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor;
+}
+.shared-duty-drawer-statuses > span[data-completed] {
+  background: #edf5f0; color: #27584e; font-weight: 650;
 }
 .shared-duty-drawer-kicker [data-completed="false"] { color: #6e4b12; background: #fcf1d9; }
 .shared-duty-drawer-summary dl { display: grid; gap: 4px; font-size: .88rem; }
@@ -228,6 +233,7 @@
   --drawer-muted: #526575;
   --drawer-line: #cdd9e2;
   --drawer-pale: #edf4fa;
+  --drawer-inline-padding: 16px;
   width: min(31rem, 100%);
   border-inline-start-color: var(--drawer-line);
   background: #fff;
@@ -235,7 +241,7 @@
   box-shadow: -12px 0 32px #20344720;
 }
 .shared-duty-task-drawer > .shared-duty-calendar-drawer-heading {
-  padding: 12px 20px 10px;
+  padding: 12px var(--drawer-inline-padding) 10px;
   border-block-start: 3px solid var(--drawer-accent);
   border-block-end-color: var(--drawer-line);
 }
@@ -253,14 +259,15 @@
   --shared-duty-green: var(--drawer-accent);
   --shared-duty-pale: var(--drawer-pale);
   gap: 0;
-  padding: 0 20px 24px;
+  padding: 0 var(--drawer-inline-padding) 24px;
 }
-.shared-duty-task-drawer .shared-duty-drawer-kicker { gap: 7px; }
-.shared-duty-task-drawer .shared-duty-drawer-kicker > span:first-of-type {
-  padding: 0;
-  background: transparent;
-  color: var(--shared-duty-green);
-  font-size: .88rem;
+.shared-duty-task-drawer .shared-duty-drawer-kicker {
+  width: 100%; min-width: 0; justify-content: space-between; gap: 6px 12px;
+}
+.shared-duty-task-drawer dl.shared-duty-drawer-category { display: flex; font-size: .88rem; margin: 0; gap: 5px 7px; }
+.shared-duty-drawer-statuses .shared-calendar-scope-mark[data-labelled] {
+  display: inline-flex; gap: 4px; width: auto; min-height: 24px; padding: 2px 7px; border-radius: 999px;
+  font-size: .74rem; font-weight: 650;
 }
 .shared-duty-task-drawer .shared-duty-drawer-kicker [data-completed] {
   display: inline-flex;
@@ -339,8 +346,7 @@
   --workflow-tint: var(--drawer-pale);
   --workflow-green: var(--drawer-accent);
 }
-.shared-duty-task-drawer .shared-duty-drawer-kicker strong,
-.shared-duty-task-drawer .shared-duty-drawer-summary dt { color: var(--drawer-muted); }
+.shared-duty-task-drawer .shared-duty-drawer-summary dt { color: #1b2530; font-weight: 700; }
 .shared-duty-task-drawer .shared-duty-drawer-kicker [data-completed="false"],
 .shared-duty-task-drawer .workflow-step-status[data-status="active"] { background: var(--drawer-pale); color: var(--drawer-accent); }
 .shared-duty-task-drawer .workflow-timeline-card { background: #fff; border-color: var(--drawer-line); }
@@ -372,8 +378,7 @@
 .shared-duty-task-drawer button.shared-duty-drawer-complete { border-color: #9db2c5; color: var(--drawer-accent); }
 .shared-duty-task-drawer button.shared-duty-drawer-complete:enabled:hover { border-color: var(--drawer-accent); background: var(--drawer-pale); }
 @media (max-width: 36rem) {
-  .shared-duty-task-drawer > .shared-duty-calendar-drawer-heading { padding-inline: 14px; }
-  .shared-duty-task-drawer > .shared-duty-calendar-drawer-body { padding-inline: 14px; }
+  .shared-duty-task-drawer { --drawer-inline-padding: 12px; }
 }
 
 .shared-duty-summary-tools .shared-duty-saved-relations-trigger {

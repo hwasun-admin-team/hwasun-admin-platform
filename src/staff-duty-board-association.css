@@ -1,5 +1,5 @@
-.duty-board-association { display: grid; gap: .65rem; padding: .85rem; border: 1px solid #c6d8ce; border-radius: .5rem; }
-.duty-board-association-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; }
-.duty-board-association p { margin: .2rem 0 0; overflow-wrap: anywhere; }
+.duty-board-association { display: grid; gap: .75rem; min-width: 0; }
+.duty-board-association p, .duty-board-association dd { overflow-wrap: anywhere; }
 .duty-board-association-fields { display: grid; gap: .4rem; }
-.duty-board-association-fields select { max-width: 100%; min-width: 0; min-height: 2.5rem; }
+.duty-board-association-fields label { font-weight: 650; }
+.duty-board-association-fields select { width: 100%; min-width: 0; min-height: 2.75rem; }

@@ -56,11 +56,17 @@ export async function replyRolePageRead(route: Route, scope: RolePageFixtureOpti
   await route.fulfill({ json: rolePageFixtureSnapshot(scope) });
 }
 
-export const stageHelpCountPath = "/rest/v1/rpc/portal_staff_workflow_help_count_v1";
+const stageHelpCountPath = "/rest/v1/rpc/portal_staff_workflow_help_count_v1";
+const stageHelpAlertsPath = "/rest/v1/rpc/portal_staff_workflow_help_alerts_v1";
 
-export async function replyEmptyStageHelpCount(route: Route, actorId: string, projectId: string) {
-  verifyScopedRead(route, { actorId, projectId }, stageHelpCountPath);
-  await route.fulfill({ json: 0 });
+export function isStageHelpSummaryPath(path: string) {
+  return path === stageHelpCountPath || path === stageHelpAlertsPath;
+}
+
+export async function replyEmptyStageHelpSummary(route: Route, actorId: string, projectId: string) {
+  const alerts = new URL(route.request().url()).pathname === stageHelpAlertsPath;
+  verifyScopedRead(route, { actorId, projectId }, alerts ? stageHelpAlertsPath : stageHelpCountPath);
+  await route.fulfill({ json: alerts ? { count: 0, alerts: [] } : 0 });
 }
 
 function verifyScopedRead(route: Route, scope: Pick<RolePageFixtureOptions, "actorId" | "projectId">, path: string) {

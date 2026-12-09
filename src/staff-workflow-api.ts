@@ -198,6 +198,7 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
       const base = summary(row);
       if (base.id !== id) return malformed();
       return {
+        ...(result.trashAvailable === true && { trashAvailable: true }),
         case: { ...base, steps: array(row.steps).map(step), outcome: string(row.outcome) },
         history: array(result.history).map(history), canEdit: bool(result.canEdit), canManage: bool(result.canManage),
         workCompletedAt: result.workCompletedAt === null ? null : timestamp(result.workCompletedAt),
@@ -236,6 +237,8 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
         ? await call("portal_staff_workflow_create_with_dot_plans_v1", args)
         : command.op === "create" && command.task.linkToStage
         ? await call("portal_staff_duty_create_link_v1", { ...args, p_workflow: true })
+        : command.op === "editTimeline" && command.action === "update" && command.reuseMaterials
+        ? await call("portal_staff_workflow_reuse_dot_v1", args)
         : await call("portal_staff_workflow_command_v1", args);
       const id = uuid(result.id);
       if (command.op !== "create" && id !== (command.op === "attach" ? command.dutyId : command.id)) return malformed();

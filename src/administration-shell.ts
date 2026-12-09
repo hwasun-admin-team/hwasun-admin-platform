@@ -75,6 +75,7 @@ const shapes: Record<string, string> = {
   evaluation: '<path d="M4 20V4M4 20h17M8 16v-5M13 16V7M18 16V3"/>',
   development: '<path d="M6 3v10a5 5 0 0 0 5 5h5M6 8h10M16 4l4 4-4 4M16 14l4 4-4 4"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="m10 2-1 3-3 1-3-1-2 4 2 3-1 3 2 4h3l3 3h4l1-3 3-1 3 1 2-4-2-3 1-3-2-4h-3l-3-3Z"/>',
+  pin: '<path d="M8 3h8M9 3v7l-3 4v2h12v-2l-3-4V3M12 16v5"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0v5l-2 4h16l-2-4V8ZM10 21h4M12 2v1"/>',
 };
 export const adminIcon = (name: string) => `<svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes[["hr","instructors","learners"].includes(name) ? "people" : name] || shapes.documents}</svg>`;
@@ -107,7 +108,9 @@ export function administrationNavigation(page: string, context: AdministrationCo
     if (commonHeading) commonHeadingShown = true;
     const extraDashboards = group.key === "dashboard" && screens.some(screen => pageAccessException(context.pagePolicy, screen.page));
     const destination = group.key === "dashboard" && !extraDashboards ? "안내" : screens[0].page;
-    const children = (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
+    const children = group.key === "duty" && page === staffDutyPage
+      ? '<div id="admin-duty-submenu"></div>'
+      : (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
     return `${group.key === "education" ? '<p class="admin-nav-caption">교육팀 업무</p>' : group.key === "hr" ? '<p class="admin-nav-caption">행정팀 업무</p>' : commonHeading ? '<p class="admin-nav-caption">공통 업무</p>' : ""}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
   }).join("");
   const legacyLink = (destination: string, label: string) => policyShowsPage(context.pagePolicy, destination)
@@ -120,18 +123,41 @@ export function administrationNavigation(page: string, context: AdministrationCo
   return `<aside id="admin-sidebar" class="admin-sidebar" aria-label="업무 탐색"><p class="admin-nav-caption">업무 공간</p><nav aria-label="실무 업무 메뉴">${menu("work")}</nav><div class="admin-nav-divider"></div><nav aria-label="개발 및 설정 메뉴">${menu("extra")}</nav>${legacy}<div class="admin-sidebar-bottom"><button type="button" data-go="도움말">${adminIcon("documents")} 이용 도움말</button><span>HEDU · ADMINISTRATION</span></div></aside>`;
 }
 
+const topbarPreferenceKey = "hwasun.admin.topbar-pinned";
+let topbarPinFallback: boolean | undefined;
+function topbarPinned() {
+  if (topbarPinFallback !== undefined) return topbarPinFallback;
+  try { return localStorage.getItem(topbarPreferenceKey) !== "off"; }
+  catch { return true; }
+}
+
+function pinTopbar(pinned: boolean) {
+  try {
+    if (pinned) localStorage.removeItem(topbarPreferenceKey);
+    else localStorage.setItem(topbarPreferenceKey, "off");
+    topbarPinFallback = undefined;
+  } catch { topbarPinFallback = pinned; }
+}
+
+const pinTopbarTitle = (pinned: boolean) => pinned ? "상단 제목줄 고정 해제" : "상단 제목줄 고정";
+
 export function administrationTopbar(accountHtml: string, context: AdministrationContext): string {
   const date = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "long" }).format(new Date());
-  return `<header class="site-header admin-topbar"><button type="button" class="admin-menu-toggle" id="admin-menu-toggle" aria-label="전체 메뉴 열기" aria-controls="admin-sidebar" aria-expanded="false">☰</button><a class="brand admin-brand" href="?view=home" aria-label="화순장애인평생교육원 행정망 시작 화면"><img class="admin-institution-logo" src="${esc(institutionLogoUrl)}" width="1134" height="227" alt="화순장애인평생교육원"></a><div class="admin-search" role="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="admin-menu-search" type="search" autocomplete="off" maxlength="80" placeholder="메뉴와 업무 찾기" aria-label="메뉴와 업무 찾기" aria-controls="admin-search-results" aria-expanded="false"><kbd>/</kbd><div id="admin-search-results" class="admin-search-results" hidden></div></div><div class="admin-topbar-actions"><time>${esc(date)}</time><button type="button" class="admin-notification" data-go="알림" aria-label="내 알림">${adminIcon("bell")}</button>${accountHtml}</div></header>`;
+  const pinned = topbarPinned();
+  return `<header class="site-header admin-topbar"><div class="admin-topbar-brand"><button type="button" class="admin-menu-toggle" id="admin-menu-toggle" aria-label="전체 메뉴 열기" aria-controls="admin-sidebar" aria-expanded="false">☰</button><button type="button" class="admin-topbar-pin" aria-label="상단 제목줄 고정" aria-pressed="${pinned}" title="${pinTopbarTitle(pinned)}">${adminIcon("pin")}</button><a class="brand admin-brand" href="?view=home" aria-label="화순장애인평생교육원 행정망 시작 화면"><img class="admin-institution-logo" src="${esc(institutionLogoUrl)}" width="1134" height="227" alt="화순장애인평생교육원"></a></div><div class="admin-search" role="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="admin-menu-search" type="search" autocomplete="off" maxlength="80" placeholder="메뉴와 업무 찾기" aria-label="메뉴와 업무 찾기" aria-controls="admin-search-results" aria-expanded="false"><kbd>/</kbd><div id="admin-search-results" class="admin-search-results" hidden></div></div><div class="admin-topbar-actions"><time>${esc(date)}</time><button type="button" class="admin-notification" data-go="알림" aria-label="내 알림">${adminIcon("bell")}</button>${accountHtml}</div></header>`;
 }
 
 export function administrationBreadcrumb(page: string, context: AdministrationContext): string {
+  if (page === staffDutyPage && context.staffDutyAccess) {
+    return `<div class="admin-breadcrumb"><button type="button" data-go="안내">업무 홈</button><span aria-hidden="true">/</span><strong>${esc(page)}</strong></div>`;
+  }
   const group = groupForPage(page);
   const screen = findScreen(page);
   return `<div class="admin-breadcrumb"><button type="button" data-go="안내">업무 홈</button>${page !== "안내" ? `<span aria-hidden="true">/</span><span>${esc(group ? groupTitle(group.key, group.label, context) : "업무 공간")}</span><span aria-hidden="true">/</span><strong>${esc(screen ? screenTitle(screen, context) : page)}</strong>` : `<span aria-hidden="true">/</span><strong>${(context.approvedVolunteer ? "자원봉사자" : businessRoleNames[context.role])} 업무</strong>`}<span class="admin-view-state">${context.verified ? `${(context.approvedVolunteer ? "자원봉사자" : businessRoleNames[context.role])} 업무 화면` : "업무 화면 미리보기"}</span></div>`;
 }
 
 export function administrationTabs(page: string, context: AdministrationContext): string {
+  if (page === staffDutyPage) return "";
   if (page === "안내" || roleForDashboard(page)) {
     if (context.verified) {
       const screens = groupScreens("dashboard", context);
@@ -187,15 +213,30 @@ export function bindAdministrationShell(root: HTMLElement, context: Administrati
     };
     root.onpointerdown = event => { if (!(event.target as Element).closest(".admin-search")) close(); };
   }
-  const toggle = root.querySelector<HTMLButtonElement>("#admin-menu-toggle");
-  if (toggle) toggle.onclick = () => {
-    const open = toggle.getAttribute("aria-expanded") !== "true";
-    toggle.setAttribute("aria-expanded", String(open)); toggle.setAttribute("aria-label", open ? "전체 메뉴 닫기" : "전체 메뉴 열기"); root.classList.toggle("admin-menu-open", open);
+  const pin = root.querySelector<HTMLButtonElement>(".admin-topbar-pin");
+  if (pin) pin.onclick = () => {
+    const pinned = pin.getAttribute("aria-pressed") !== "true";
+    if (root.classList.contains("admin-menu-open")) showMenu(false);
+    pinTopbar(pinned);
+    pin.setAttribute("aria-pressed", String(pinned));
+    pin.title = pinTopbarTitle(pinned);
   };
+  const toggle = root.querySelector<HTMLButtonElement>("#admin-menu-toggle");
+  const sidebar = root.querySelector<HTMLElement>("#admin-sidebar");
+  function showMenu(open: boolean) {
+    toggle?.setAttribute("aria-expanded", String(open));
+    toggle?.setAttribute("aria-label", open ? "전체 메뉴 닫기" : "전체 메뉴 열기");
+    root.classList.toggle("admin-menu-open", open);
+    if (open && sidebar) {
+      const top = toggle?.closest("header")?.getBoundingClientRect().bottom ?? 0;
+      sidebar.style.setProperty("--admin-menu-top", Math.max(0, top) + "px");
+    }
+  }
+  if (toggle) toggle.onclick = () => showMenu(toggle.getAttribute("aria-expanded") !== "true");
   const focus = root.querySelector<HTMLSelectElement>("#admin-staff-focus");
   if (focus) focus.onchange = () => changeStaffFocus(focus.value === "finance" ? "finance" : "education");
   root.onkeydown = event => {
-    if (event.key === "Escape" && root.classList.contains("admin-menu-open")) { root.classList.remove("admin-menu-open"); toggle?.setAttribute("aria-expanded", "false"); toggle?.focus(); }
+    if (event.key === "Escape" && !event.defaultPrevented && root.classList.contains("admin-menu-open")) { showMenu(false); toggle?.focus({ preventScroll: true }); }
     if (event.key === "/" && !(event.target as Element).closest("input,textarea,select,[contenteditable=true]")) { event.preventDefault(); input?.focus(); }
   };
 }

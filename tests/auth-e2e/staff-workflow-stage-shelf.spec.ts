@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { unzipSync } from "fflate";
 import { seoulToday } from "../../src/directory-presentation";
 import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
 import { activeId, earlierId, openCalendarRecord, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
@@ -44,6 +45,12 @@ test("stage materials deduplicate original files and recheck revoked links and m
   await shelf.getByRole("combobox",{name:"자료 위치"}).selectOption("link:" + link.id);
   await expect(shelf.getByRole("button",{name:/다운로드$/})).toHaveCount(2);
   await expect(shelf.getByRole("region",{name:"연결 업무 · 받은 업무"}).getByText("점 업무 · 차량 확인")).toBeVisible();
+  // The same original remains available through the DOT. Losing the selected link must still block its download.
+  linkedFiles.shift();
+  await shelf.getByRole("button", { name: external.name + " 다운로드" }).click();
+  await expect(drawer.getByRole("alert").filter({ hasText: "현재 이 단계에서 열람할 수 없는 자료" })).toBeVisible();
+  expect(requests).toHaveLength(0);
+  linkedFiles.unshift(external);
   await shelf.getByRole("button",{name:"진행 자료함 닫기"}).press("Enter");
   await expect(clip).toBeFocused();
   await clip.press("Space");
@@ -73,4 +80,63 @@ test("stage materials deduplicate original files and recheck revoked links and m
   await expect(drawer.locator('[data-workflow-step="finish"]').getByRole("button", {name:"결과 첨부파일 2개"})).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(downloads).toBe(0);
+});
+
+test("stage shelf selects visible originals and withholds the whole archive when an earlier file leaves the stage", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const current = seedCase(false);
+  current.dueOn = seoulToday();
+  current.steps = [
+    { ...seedStep, key: "work", title: "진행", subtasks: [{ key: "check", title: "검수", important: false, done: false }] },
+    { ...seedStep, key: "finish", title: "결과" },
+  ];
+  const contents = ["공통 자료", "검수 자료", "제외한 자료"].map(value => Buffer.from(value));
+  const files: StaffWorkflowFile[] = contents.map((bytes, index) => ({
+    id: "98000000-0000-4000-8000-00000000000" + (index + 1), caseId: activeId, stepKey: "work", kind: "material",
+    dotKey: index === 1 ? "check" : null, name: index === 2 ? "보고서.txt" : "같은 이름.txt",
+    sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, mime: "text/plain", uploadedAt: recordedAt, uploaderName: staffName,
+  }));
+  await scenario(page, "staff", [current], { files });
+  let moveDuringDownload = false;
+  const received: string[] = [];
+  await page.route("**/storage/v1/object/**", async route => {
+    const fileIndex = files.findIndex(file => route.request().url().endsWith("/" + file.id));
+    expect(fileIndex).toBeGreaterThanOrEqual(0);
+    received.push(files[fileIndex].id);
+    if (moveDuringDownload && fileIndex === 1) files[0].stepKey = "finish";
+    await route.fulfill({ body: contents[fileIndex], contentType: "text/plain" });
+  });
+  const drawer = await openCalendarRecord(page, current.title);
+  const stage = drawer.locator('[data-workflow-step="work"]');
+  await stage.getByRole("button", { name: "진행 첨부파일 3개" }).click();
+  const shelf = stage.getByRole("region", { name: "진행 단계 자료함" });
+  await expect(shelf.getByText("단계 공통 2 · 점 업무 1")).toBeVisible();
+  const search = shelf.getByRole("searchbox", { name: "자료명 또는 업무명 검색" });
+  await search.fill("검수");
+  await shelf.getByRole("button", { name: "자료 선택" }).press("Enter");
+  await shelf.getByRole("checkbox", { name: "같은 이름.txt 선택" }).press("Space");
+  await expect(shelf.getByRole("button", { name: "선택 1개 받기" })).toBeEnabled();
+  await search.fill("같은 이름");
+  await expect(shelf.getByRole("button", { name: "선택 0개 받기" })).toBeDisabled();
+  await shelf.getByRole("button", { name: "결과 전체 선택" }).click();
+  const receive = shelf.getByRole("button", { name: "선택 2개 ZIP 받기" });
+  const [download] = await Promise.all([page.waitForEvent("download"), receive.click()]);
+  expect(download.suggestedFilename()).toMatch(/진행\.zip$/u);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+  const zip = unzipSync(Buffer.concat(chunks));
+  expect(Object.keys(zip).sort()).toEqual(["증빙/01_같은 이름.txt", "증빙/02_같은 이름.txt", "증빙목록.csv"].sort());
+  expect(Buffer.from(zip["증빙/01_같은 이름.txt"])).toEqual(contents[0]);
+  expect(Buffer.from(zip["증빙/02_같은 이름.txt"])).toEqual(contents[1]);
+  expect(received).toEqual([files[0].id, files[1].id]);
+  expect(await shelf.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  moveDuringDownload = true;
+  const additionalDownloads: string[] = [];
+  page.on("download", item => additionalDownloads.push(item.suggestedFilename()));
+  await receive.click();
+  await expect(drawer.getByRole("alert").filter({ hasText: "현재 이 단계에서 열람할 수 없는 자료" })).toBeVisible();
+  await expect(stage.getByRole("button", { name: "진행 첨부파일 2개" })).toBeVisible();
+  expect(received).toEqual([files[0].id, files[1].id, files[0].id, files[1].id]);
+  expect(additionalDownloads).toEqual([]);
 });

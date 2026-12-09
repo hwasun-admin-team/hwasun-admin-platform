@@ -1,5 +1,7 @@
 import { stageHelpTargetLabel } from "./staff-workflow-help-address";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { WorkflowHelpExamples, type WorkflowHelpExampleApi } from "./staff-workflow-help-examples";
+export type { WorkflowHelpExampleApi } from "./staff-workflow-help-examples";
 import { rankHelpHistory } from "./staff-workflow-help-ranking";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type {
@@ -12,21 +14,35 @@ const date = new Intl.DateTimeFormat("ko-KR", {
   dateStyle: "medium",
 });
 
-export function StageHelpHistory({
-  api,
-  row,
-  locked,
-  useAnswer,
-  download,
-  submitFile,
-}: {
+type ExchangeProps = {
   api: StaffStageHelpApi;
   row: StageHelpRequest;
   locked: boolean;
   useAnswer: (source: StageHelpRequest) => void;
   download: (request: StageHelpRequest, file: StaffWorkflowFile) => void;
   submitFile: (request: StageHelpRequest, file: StaffWorkflowFile) => void;
-}) {
+};
+
+export function StageHelpHistory({ workflow, ...props }: ExchangeProps & { workflow: WorkflowHelpExampleApi }) {
+  const [view, setView] = useState<"exchange" | "examples" | null>(null);
+  const id = useId();
+  const supplier = props.api.isSupplier(props.row);
+  if (!supplier && !props.api.isRequester(props.row)) return null;
+  return <section className="workflow-help-references" aria-label="이전 기록">
+    <div className="workflow-help-reference-controls">
+      {supplier && <button type="button" aria-controls={id} aria-expanded={view === "exchange"}
+        onClick={() => setView(view === "exchange" ? null : "exchange")}>관련 교환 자료</button>}
+      <button type="button" aria-controls={id} aria-expanded={view === "examples"}
+        onClick={() => setView(view === "examples" ? null : "examples")}>지난 업무 처리 사례</button>
+    </div>
+    <div id={id} hidden={!view}>
+      {view === "exchange" && supplier && <PastExchanges {...props} />}
+      {view === "examples" && <WorkflowHelpExamples workflow={workflow} row={props.row} />}
+    </div>
+  </section>;
+}
+
+function PastExchanges({ api, row, locked, useAnswer, download, submitFile }: ExchangeProps) {
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{
     api: StaffStageHelpApi;
@@ -60,7 +76,6 @@ export function StageHelpHistory({
   const result = loaded?.api === api && loaded.row.id === row.id ? loaded : undefined;
   return (
     <section className="workflow-help-history" aria-label="과거 교환 자료 추천">
-      <h4>과거 교환 자료 추천</h4>
       {!result ? (
         <p role="status">내가 주고받은 이전 자료를 찾고 있습니다.</p>
       ) : result.error ? (

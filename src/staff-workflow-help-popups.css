@@ -1,0 +1,99 @@
+.stage-help-popups {
+  position: fixed;
+  z-index: 40;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  width: min(22rem, calc(100vw - 2rem));
+  max-height: min(28rem, 55dvh);
+  overflow: auto;
+  display: grid;
+  gap: .5rem;
+  padding: .25rem;
+  font-size: .875rem;
+  color: #20394f;
+}
+.stage-help-popup {
+  background: #fff;
+  border: 1px solid #bacddd;
+  border-inline-start: 4px solid #245b88;
+  border-radius: .6rem;
+  box-shadow: 0 .3rem 1rem #20344726;
+  padding: .55rem .75rem .65rem;
+}
+.stage-help-popup-heading {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+.stage-help-popup-heading time {
+  color: #536b80;
+  font-size: .75rem;
+  margin-inline-start: auto;
+}
+.stage-help-popups .stage-help-popup-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  width: 32px;
+  min-height: 32px;
+  background: transparent;
+  color: #344f63;
+  font-size: 1.2rem;
+  line-height: 1;
+  padding: 0;
+}
+.stage-help-popup-task {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: .15rem 0 .6rem;
+  color: #344f63;
+}
+.stage-help-popup-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem .5rem;
+}
+.stage-help-popup-actions a, .stage-help-popups .stage-help-popup-mute {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: .35rem;
+  padding: .3rem .55rem;
+  border: 1px solid transparent;
+  font-size: .82rem;
+}
+.stage-help-popup-actions a {
+  color: white;
+  background: #245b88;
+  font-weight: 650;
+  text-decoration: none;
+}
+.stage-help-popups .stage-help-popup-mute {
+  color: #315578;
+  background: #fff;
+  border-color: #c5d6e4;
+}
+.stage-help-popups :is(button, a):focus-visible {
+  outline: 3px solid #145c90;
+  outline-offset: 1px;
+}
+.stage-help-popup-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.stage-help-popup-settings {
+  margin-block: .5rem;
+}
+@media (max-width: 760px) {
+  .stage-help-popups { inset-block-end: calc(4.6rem + env(safe-area-inset-bottom)); }
+  .stage-help-popups :is(.stage-help-popup-close, .stage-help-popup-mute, a) { min-height: 44px; }
+  .stage-help-popups .stage-help-popup-close { width: 44px; }
+}

@@ -1,4 +1,5 @@
 // Used by the page router and the calendar portal, including nested native dialogs.
+export const calendarDrawerAccessRestored = "calendar-drawer-access-restored";
 export const calendarDrawerLeaveRequest = "calendar-drawer-leave-request";
 
 export function protectedCalendarDrawer() {

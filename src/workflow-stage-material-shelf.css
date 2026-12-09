@@ -1,0 +1,21 @@
+.workflow-shelf-overview, .workflow-shelf-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem .6rem;
+}
+.workflow-shelf-overview { justify-content: space-between; }
+.workflow-shelf-overview strong { color: var(--drawer-ink); font-size: .92rem; }
+.workflow-shelf-overview span { color: var(--drawer-muted); font-size: .8rem; }
+.workflow-shelf-filters { display: grid; gap: .35rem; }
+.workflow-shelf-filters > input { width: 100%; min-width: 0; }
+.workflow-shelf-selection button { min-height: 2.1rem; }
+.workflow-shelf-selection button[aria-pressed="true"] { color: var(--drawer-ink); border-color: currentColor; }
+.workflow-calendar-uploader .workflow-shelf-file-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 1.8rem;
+  overflow-wrap: anywhere;
+}
+.workflow-calendar-uploader .workflow-shelf-file-choice input { flex: none; width: 1rem; height: 1rem; margin: 0; }

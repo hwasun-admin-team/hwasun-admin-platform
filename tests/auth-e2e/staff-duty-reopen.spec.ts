@@ -19,9 +19,16 @@ async function selectTomorrow(page: Page) {
   await expect(page.locator(`[data-shared-calendar-date="${dutyDateAdd(day, 1)}"]`)).toHaveAttribute("aria-pressed", "true");
 }
 
-async function openCompleted(page: Page, title: string) {
+async function expandCompletionRecord(page: Page, title: string) {
   await page.getByRole("button", { name: /^완료 기록 \d+건$/ }).click();
-  await page.locator(".shared-duty-extra[open]").getByRole("button", { name: "업무 상세 보기 · " + title, exact: true }).click();
+  const summary = page.getByLabel("완료 기록 · " + title, { exact: true });
+  await summary.click();
+  return page.locator("details.shared-duty-record").filter({ has: summary });
+}
+
+async function openCompleted(page: Page, title: string) {
+  const record = await expandCompletionRecord(page, title);
+  await record.getByRole("button", { name: "업무 열기", exact: true }).click();
   return details(page, title);
 }
 
@@ -115,7 +122,10 @@ test("previously completed duties and individual checklist items reopen from com
     await expect(drawer.getByRole("button", { name: "업무 보관함", exact: true })).toBeVisible();
     expect(await evidence()).toEqual(original);
     await page.goto(workView);
-    const target = await openCompleted(page, child);
+    const completedParent = await expandCompletionRecord(page, title);
+    await completedParent.getByRole("list", { name: title + " 하위업무", exact: true })
+      .getByRole("button", { name: "업무 상세 보기 · " + child, exact: true }).click();
+    const target = details(page, child);
     await target.getByRole("button", { name: "완료 되돌리기", exact: true }).click();
     await target.getByRole("button", { name: "진행 중으로 되돌리기", exact: true }).click();
     await expect(target.getByRole("button", { name: "업무 상태 · 진행 중", exact: true })).toBeVisible();

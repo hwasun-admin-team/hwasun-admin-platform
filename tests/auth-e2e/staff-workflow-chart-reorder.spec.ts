@@ -83,12 +83,19 @@ test("reorders chart siblings and their DOTs as a personal layout, preserving wo
     expect(await coord(dot1, "left")).toBeLessThan(await coord(dot2, "left"));
     const tray = map.locator("[data-map-register-drop]");
     const summary = tray.locator("summary").first();
-    await summary.evaluate(el => el.scrollIntoView({block:"start"}));
-    const origin = (await prep.boundingBox())!, drop = (await summary.boundingBox())!;
-    await page.mouse.move(origin.x + origin.width / 2, origin.y + origin.height / 2);
+    await prep.evaluate(el => el.scrollIntoView({ block: "center" }));
+    const origin = (await prep.boundingBox())!;
+    const sourceX = origin.x + origin.width / 2, sourceY = origin.y + origin.height / 2;
+    await page.mouse.move(sourceX, sourceY);
     await page.mouse.down();
-    try { await page.mouse.move(drop.x + drop.width / 2, drop.y + drop.height / 2, {steps:12}); }
-    finally { await page.mouse.up(); }
+    try {
+      await page.mouse.move(sourceX, sourceY - 8);
+      await expect(map.locator(".work-map-chart-transfer")).toBeVisible();
+      // Scroll during the active drag so the pinned header leaves the drop target visible.
+      await summary.evaluate(el => el.scrollIntoView({ block: "center" }));
+      const drop = (await summary.boundingBox())!;
+      await page.mouse.move(drop.x + drop.width / 2, drop.y + drop.height / 2, { steps: 12 });
+    } finally { await page.mouse.up(); }
     await expect(tray).toHaveAttribute("open", "");
     await expect(prep).toHaveAttribute("data-checked", "true");
     await expect(reset).toHaveCount(0);

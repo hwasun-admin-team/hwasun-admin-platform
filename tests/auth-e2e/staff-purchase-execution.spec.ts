@@ -13,6 +13,20 @@ import { mockInventoryReview, openInventoryWorkbench, reviewItems, reviewNames, 
 import { activeId, expandCalendarStage, openCalendarRecord, openDotMaterials, scenario, seedCase } from "./staff-workflow-fixture";
 import { purchaseScenario } from "./staff-purchase-execution-fixture";
 
+async function purchaseArchive(page: Page, title: string) {
+  const archive = page.getByRole("region", { name: "업무 진행과 증빙", exact: true });
+  await expect(archive.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  return archive;
+}
+
+async function openPurchaseArchive(page: Page, title: string) {
+  const drawer = await openCalendarRecord(page, title);
+  await expect(drawer.getByRole("button", { name: "구매 절차 추가" })).toHaveCount(0);
+  await expect(drawer.locator("details.staff-purchase-execution")).toHaveCount(0);
+  await drawer.getByRole("button", { name: "업무 보관함", exact: true }).click();
+  return purchaseArchive(page, title);
+}
+
 async function createPurchaseGoal(page: Page, title: string) {
   await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
   await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(title);
@@ -58,17 +72,17 @@ test("purchase execution: a worker adds selected purchase stages to an open goal
   prior.steps[0].subtasks = [{ key: "confirmed-needs", title: "필요 물품 조사", done: true, important: true }];
   const existing = structuredClone(prior.steps[0]);
   const fixture = await scenario(page, "staff", [prior]);
-  const drawer = await openCalendarRecord(page, prior.title);
-  await drawer.getByRole("button", { name: "구매 절차 추가", exact: true }).click();
-  const picker = drawer.getByRole("group", { name: "물품 구매·지출 절차" }).getByRole("checkbox");
+  const archive = await openPurchaseArchive(page, prior.title);
+  await archive.getByRole("button", { name: "구매 절차 추가", exact: true }).click();
+  const picker = archive.getByRole("group", { name: "물품 구매·지출 절차" }).getByRole("checkbox");
   const selected = await picker.count();
   expect(selected).toBeGreaterThanOrEqual(8);
   for (let i = 1; i < selected; i++) await picker.nth(i).uncheck();
-  await drawer.getByRole("button", { name: "선택한 단계 추가", exact: true }).click();
+  await archive.getByRole("button", { name: "선택한 단계 추가", exact: true }).click();
   await expect.poll(() => fixture.cases.get(activeId)!.steps.length).toBe(2);
   expect(fixture.cases.get(activeId)!.steps[0]).toEqual(existing);
   expect(fixture.cases.get(activeId)!.steps[1]).toMatchObject({ status: "pending", subtasks: expect.any(Array) });
-  await page.reload();
+  await page.goto("/?view=common-staff-duties");
   const restored = await openCalendarRecord(page, prior.title);
   await expect(restored.locator("[data-workflow-step]")).toHaveCount(2);
   await expandCalendarStage(restored, existing.key);
@@ -188,9 +202,9 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
   }
   const options = { files, flowRpc, purchaseRpc: purchase.rpc, uploadFiles: [receipt, photo, correction] };
   await scenario(page, "staff", [current], options);
-  let drawer = await openCalendarRecord(page, title);
+  let archivePanel = await openPurchaseArchive(page, title);
   const book = (panel: Locator) => panel.locator("details.staff-purchase-execution");
-  let ledger = book(drawer);
+  let ledger = book(archivePanel);
   await ledger.getByRole("combobox", { name: "구입신청서", exact: true }).selectOption(requestId);
   await ledger.getByRole("button", { name: "구입신청 연결", exact: true }).click();
   await expect(ledger.getByText(/^입고 전 · 0\/1품목/)).toBeVisible();
@@ -218,12 +232,12 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     await review.getByRole("button", { name: "실제 카드결제 확인" }).click();
     await expect.poll(() => purchase.row?.state).toBe("paid");
     await page.reload();
-    drawer = await openCalendarRecord(page, title);
-    ledger = book(drawer);
+    archivePanel = await purchaseArchive(page, title);
+    ledger = book(archivePanel);
     await expect(ledger.getByText(/^입고 전 · 0\/1품목/)).toBeVisible();
     async function attach(stageKey: string, dotKey: string, file: typeof receipt) {
-      await expandCalendarStage(drawer, stageKey);
-      const dot = drawer.locator('[data-workflow-subtask="' + dotKey + '"]');
+      const stage = archivePanel.locator('[data-workflow-step="' + stageKey + '"]');
+      const dot = stage.locator('[data-workflow-subtask="' + dotKey + '"]');
       await openDotMaterials(dot);
       await dot.locator('input[type=file]').setInputFiles(file);
       await dot.getByRole("button", { name: "점 업무 자료 저장" }).click();
@@ -239,7 +253,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     // The independent inventory ledger reports arrival only after its actual receipt is posted.
     line.received = 2;
     await page.reload();
-    drawer = await openCalendarRecord(page, title); ledger = book(drawer);
+    archivePanel = await purchaseArchive(page, title); ledger = book(archivePanel);
     await expect(ledger.getByText(/^전체 입고 · 1\/1품목/)).toBeVisible();
     await attach("run", "purchase-inspection-photo", photo);
     await ledger.getByRole("combobox", { name: "실물 검수 사진", exact: true }).selectOption(fileId(photo.name));
@@ -249,8 +263,8 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     await expect(ledger).toContainText("교육자료실 2번 선반");
     async function sendBundle(attachments: string[], note: string) {
       const revised = handoffs.length > 0;
-      await drawer.getByRole("button", { name: revised ? "보완하여 다시 인계" : "증빙 파일철 인계", exact: true }).click();
-      const form = drawer.getByRole("region", { name: "단계 연결과 인계" }).locator("form.workflow-flow-form");
+      await archivePanel.getByRole("button", { name: revised ? "보완하여 다시 인계" : "증빙 파일철 인계", exact: true }).click();
+      const form = archivePanel.getByRole("region", { name: "단계 연결과 인계" }).locator("form.workflow-flow-form");
       if (!revised) {
         await form.getByRole("combobox", { name: "인계할 단계" }).selectOption("evidence");
         await form.getByRole("combobox", { name: "받는 담당자" }).selectOption(ids.operator);
@@ -259,7 +273,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
       for (const fileName of attachments) await form.getByRole("checkbox", { name: fileName }).check();
       await form.getByRole("button", { name: revised ? "보완본 인계" : "파일철 인계 보내기" }).click();
       await expect(form).toHaveCount(0);
-      await page.reload(); drawer = await openCalendarRecord(page, title); ledger = book(drawer);
+      await page.reload(); archivePanel = await purchaseArchive(page, title); ledger = book(archivePanel);
       await ledger.getByRole("combobox", { name: "행정팀에 보낸 증빙 파일철" }).selectOption(handoffs.at(-1)!.id);
       await ledger.getByRole("combobox", { name: "영수증", exact: true }).selectOption(fileId(receipt.name));
       if (revised) await ledger.getByRole("combobox", { name: "거래명세서", exact: true }).selectOption(fileId(correction.name));
@@ -286,7 +300,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     await review.getByRole("textbox", { name: "행정 검토 의견" }).fill("합성 거래명세서의 수량을 다시 확인하세요.");
     await review.getByRole("button", { name: "보완 요청", exact: true }).click();
     await expect.poll(() => purchase.row?.state).toBe("returned");
-    await page.reload(); drawer = await openCalendarRecord(page, title); ledger = book(drawer);
+    await page.reload(); archivePanel = await purchaseArchive(page, title); ledger = book(archivePanel);
     await expect(ledger).toContainText("합성 거래명세서의 수량을 다시 확인하세요.");
     await expect(ledger.getByRole("button", { name: "지출 증빙 확인 완료", exact: true })).toHaveCount(0);
     await attach("purchase-paperwork", "purchase-paperwork-statement", correction);
@@ -296,7 +310,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     await review.getByRole("textbox", { name: "행정 검토 의견" }).fill("합성 결제·입고·정정 내역 확인");
     await review.getByRole("button", { name: "지출 증빙 확인 완료", exact: true }).click();
     await expect.poll(() => purchase.row?.state).toBe("approved");
-    await page.reload(); drawer = await openCalendarRecord(page, title); ledger = book(drawer);
+    await page.reload(); archivePanel = await purchaseArchive(page, title); ledger = book(archivePanel);
     await expect(ledger.getByText("확인 완료", { exact: true })).toBeVisible();
     await expect(ledger.getByLabel("실제 카드결제일")).toHaveCount(0);
     expect(purchase.commands.map(({ command }) => command.op)).toEqual(["link", "pay", "preregister", "inspect", "place", "submit", "return", "submit", "approve"]);

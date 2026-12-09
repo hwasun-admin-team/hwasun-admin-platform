@@ -1,4 +1,6 @@
+import { dutyTrashRetention } from "./shared-duty-trash-api";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
+import type { WorkflowFileReference } from "./staff-workflow-map-files";
 import { WorkflowDotActions } from "./staff-workflow-dot-actions";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
@@ -27,9 +29,11 @@ type EditorProps = {
   headingBadges?: ReactNode;
   locked?: boolean;
   stale?: boolean;
+  trashAvailable?: boolean;
   onCancel: () => void;
   onSave: (change: TimelineEditChange) => boolean | void | Promise<boolean | void>;
   history?: WorkflowHistorySources;
+  onLinkCalendarDot?: () => void;
 };
 
 export function WorkflowTimelineStepTitle({ title, onEdit, disabled = false }: {
@@ -38,8 +42,8 @@ export function WorkflowTimelineStepTitle({ title, onEdit, disabled = false }: {
   disabled?: boolean;
 }) {
   const touch = useRef(false);
-  if (!onEdit) return <h4>{title}</h4>;
-  return <h4 aria-label={title}><button type="button" className="workflow-timeline-editable-title"
+  if (!onEdit) return <h4 tabIndex={-1}>{title}</h4>;
+  return <h4 aria-label={title} tabIndex={-1}><button type="button" className="workflow-timeline-editable-title"
     disabled={disabled} aria-label={title + " 단계 제목 수정"} aria-keyshortcuts="Enter Space F2"
     title="단계 제목 수정 · 두 번 클릭 또는 터치"
     onPointerDown={e => { touch.current = e.pointerType !== "mouse"; }}
@@ -64,7 +68,7 @@ export function WorkflowTimelineEstimate({ minutes }: { minutes?: number | null 
   return <span className="workflow-timeline-estimate">예상 {duration}</span>;
 }
 
-export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, onPlan, doneFor, canToggleDot, renderMaterials, canSubmitMaterials, moveControls,
+export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, onPlan, onHelp, receivedDotKeys, doneFor, canToggleDot, renderMaterials, canSubmitMaterials, moveControls,
   children }: {
   subtasks?: readonly WorkflowStageSubtask[];
   disabled?: boolean;
@@ -73,6 +77,8 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   onRemove?: (subtask: WorkflowStageSubtask) => void;
   onToggleDone?: (subtask: WorkflowStageSubtask) => void;
   onPlan?: (subtask: WorkflowStageSubtask) => void;
+  onHelp?: (subtask: WorkflowStageSubtask) => void;
+  receivedDotKeys?: ReadonlySet<string>;
   doneFor?: (subtask: WorkflowStageSubtask) => boolean;
   canToggleDot?: (subtask: WorkflowStageSubtask) => boolean;
   moveControls?: DotMoveControls;
@@ -89,6 +95,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
         const done = doneFor ? doneFor(subtask) : !!subtask.done;
         const materialsId = materialsPrefix + "-" + subtask.key;
         return <li className="workflow-timeline-branch" key={subtask.key}
+        tabIndex={-1} data-received-request={receivedDotKeys?.has(subtask.key) || undefined}
         data-workflow-subtask={subtask.key} data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={done || undefined}>
         <WorkflowDotLabel controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled}>
           {subtask.important
@@ -99,10 +106,11 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
               </svg>
             : <span className="workflow-dot-color" aria-hidden="true" style={subtask.color ? { backgroundColor: subtask.color } : undefined} />}
           <strong className="workflow-timeline-branch-text">{subtask.title}</strong>
+          {receivedDotKeys?.has(subtask.key) && <small className="workflow-help-direction">받은 요청</small>}
           {done && <span className="visually-hidden">완료</span>}
         </WorkflowDotLabel>
         <WorkflowDotActions dot={subtask} done={done} disabled={disabled} onToggleDone={!canToggleDot || canToggleDot(subtask) ? onToggleDone : undefined}
-          onEdit={onEdit} onRemove={onRemove} onPlan={onPlan} moveControls={moveControls} materialsId={canSubmitMaterials ? materialsId : undefined} />
+          onEdit={onEdit} onRemove={onRemove} onPlan={onPlan} onHelp={onHelp} moveControls={moveControls} materialsId={canSubmitMaterials ? materialsId : undefined} />
         {renderMaterials?.(subtask, materialsId)}
       </li>; })}
     </ul>}
@@ -113,7 +121,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   </section>;
 }
 
-export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = false, stale = false, onCancel, onSave, history }: EditorProps) {
+export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = false, stale = false, trashAvailable, onCancel, onSave, history, onLinkCalendarDot }: EditorProps) {
   const step = "step" in intent ? intent.step : undefined;
   const subtask = "subtask" in intent ? intent.subtask : undefined;
   const dot = intent.kind === "addDot" || intent.kind === "editDot" || intent.kind === "removeDot";
@@ -132,6 +140,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
     ...(subtask?.color && { color: subtask.color }), ...(subtask?.recurrence && { recurrence: subtask.recurrence }),
   });
   const [stageDots, setStageDots] = useState<WorkflowStageSubtask[]>([]);
+  const [reuseFiles, setReuseFiles] = useState<WorkflowFileReference[]>([]);
   const [applied, setApplied] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const createdSubtaskKey = useRef<string | null>(null);
@@ -143,12 +152,13 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
   const subject = dot ? "점 업무" : "단계";
 
   useLayoutEffect(() => {
-    const first = form.current?.querySelector<HTMLElement>("input, button");
+    const first = form.current?.querySelector<HTMLInputElement>('input[type="text"][required]') ??
+      form.current?.querySelector<HTMLButtonElement>('button[type="button"]');
     first?.focus();
     if (intent.kind === "editStep" && first instanceof HTMLInputElement) first.select();
   }, [intent.kind]);
 
-  const signature = JSON.stringify([title, minutes, requirement, important, done, evidenceHint, dotSettings, stageDots]);
+  const signature = JSON.stringify([title, minutes, requirement, important, done, evidenceHint, dotSettings, stageDots, reuseFiles]);
   const initial = useRef(signature);
   const dirty = !removing && signature !== initial.current;
   useCalendarDrawerDraft({ dirty, busy: locked, canSave: !invalid, label: subject + " 저장", save });
@@ -185,7 +195,12 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
         } else {
           subtasks = initialSubtasks.filter(value => value.key !== intent.subtask.key);
         }
-        return onSave({ action: "update", title: intent.step.title, estimatedMinutes: intent.step.estimatedMinutes ?? null, subtasks });
+        const reuseMaterials = intent.kind === "addDot" && createdSubtaskKey.current && reuseFiles.length ? {
+          dotKey: createdSubtaskKey.current,
+          files: reuseFiles,
+        } : undefined;
+        return onSave({ action: "update", title: intent.step.title, estimatedMinutes: intent.step.estimatedMinutes ?? null, subtasks,
+          ...(reuseMaterials && { reuseMaterials }) });
       }
     }
   }
@@ -197,6 +212,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
       setStageDots(plan.subtasks);
     } else if (intent.kind === "addDot" && plan.subtasks.length) {
       const item = plan.subtasks[0];
+      setReuseFiles(plan.files ?? []);
       setTitle(item.title);
       setImportant(item.important);
       setDotSettings({ ...(item.color && { color: item.color }), ...(item.recurrence && { recurrence: item.recurrence }) });
@@ -210,7 +226,9 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
       <legend>{subject}{removing ? " 삭제 확인" : creating ? " 추가" : " 수정"}</legend>
       {removing ? <p className="workflow-timeline-editor-wide">
         ‘{currentTitle}’ {dot ? "점 업무를" : "단계를"} 삭제하시겠습니까?
+        {trashAvailable && <><br />{dutyTrashRetention}</>}
       </p> : <>
+        {history && intent.kind === "addDot" && <WorkflowHistoryPicker {...history} kind="addDot" onApply={usePrior} onLinkCalendarDot={dirty ? undefined : onLinkCalendarDot} />}
         {editHeading ? <div className="workflow-step-heading workflow-timeline-editor-wide">
           <input aria-label="단계 제목" type="text" required maxLength={workflowStepTitleLimit} value={title}
             onChange={event => setTitle(event.currentTarget.value)} />
@@ -250,18 +268,20 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
             </select>
           </label>}
         </div>}
-        {history && (intent.kind === "addStep" || intent.kind === "addDot") && <WorkflowHistoryPicker
+        {history && intent.kind === "addStep" && <WorkflowHistoryPicker
           {...history} kind={intent.kind} onApply={usePrior} />}
         {applied && <p role="status" className="workflow-timeline-editor-wide">지난 계획을 반영했습니다.
+          {intent.kind === "addDot" && <> {reuseFiles.length ? "연결할 원본 자료 " + reuseFiles.length + "개" : "첨부 없이 업무만 가져옵니다."}</>}
           {intent.kind === "addStep" && stageDots.length > 0 && <> 점 업무 {stageDots.length}건 · {stageDots.map(item => item.title).join(", ")}</>}
         </p>}
+        {reuseFiles.length > 0 && <button type="button" className="workflow-reuse-clear workflow-timeline-editor-wide" onClick={() => setReuseFiles([])}>자료 연결 선택 해제</button>}
       </>}
     </fieldset>
     {stale && <p role="alert" className="workflow-error">다른 저장으로 단계가 변경되었습니다. 최신 내용으로 편집을 다시 시작해 주세요.</p>}
     <div className="workflow-controls">
       <button type="button" disabled={locked} onClick={onCancel}>취소</button>
       <button type="submit" disabled={invalid} className={removing ? "workflow-timeline-remove" : "workflow-primary"}>
-        {removing ? "삭제 확인" : subject + " 저장"}
+        {removing ? (trashAvailable ? "휴지통으로 이동" : "삭제 확인") : subject + " 저장"}
       </button>
     </div>
   </form>;

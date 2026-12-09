@@ -90,6 +90,7 @@ export type WorkflowCaseSummary = DutyAssignment & {
   section?: string; completedAt?: string; archiveClass?: WorkflowArchiveClass | null; expenditure?: boolean | null; purchaseLinked?: boolean;
 };
 export type WorkflowDetails = {
+  trashAvailable?: boolean;
   case: WorkflowCaseSummary & { steps: WorkflowStep[]; outcome: string };
   history: {
     action: string; actorName: string; recordedAt: string; stepKey: string | null; note: string;
@@ -108,8 +109,10 @@ export type WorkflowStart = {
 export type WorkflowCreate = WorkflowStart & { op: "create"; task: Extract<SharedDutyCommand, { op: "create" }> };
 export type WorkflowAttach = { op: "attach"; dutyId: string; category: WorkflowCategory; year: number };
 type WorkflowUpdate = { id: string; expectedRevision: number };
+export const workflowReuseMaterialLimit = 50;
+export type WorkflowReuseMaterials = { dotKey: string; files: import("./staff-workflow-map-files").WorkflowFileReference[] };
 export type WorkflowTimelineChange = { stepKey: string } & (
-  | { action: "add" | "update"; title: string; estimatedMinutes: number | null; subtasks: WorkflowStageSubtask[]; requirement?: WorkflowRequirement }
+  | { action: "add" | "update"; title: string; estimatedMinutes: number | null; subtasks: WorkflowStageSubtask[]; requirement?: WorkflowRequirement; reuseMaterials?: WorkflowReuseMaterials }
   | { action: "move"; position: number }
   | { action: "moveDot"; dotKey: string; toStepKey: string; position: number }
   | { action: "remove" }

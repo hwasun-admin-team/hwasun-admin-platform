@@ -26,7 +26,7 @@ export function PurchaseProcedurePicker({ steps, locked = false, mode, capacity 
     </button>
     {open && <fieldset disabled={locked}>
       <legend>물품 구매·지출 절차</legend>
-      {afterRegistration ? <p>업무분장표 절차로 등록한 뒤 타임라인의 ‘구매 절차 추가’에서 필요한 단계를 선택하세요.</p> : (append || selectPhases) && <p>선택한 구매 단계를 현재 타임라인 끝에 추가합니다.</p>}
+      {afterRegistration ? <p>업무분장표 절차로 등록한 뒤 업무 보관함의 ‘구매 절차 추가’에서 필요한 단계를 선택하세요.</p> : (append || selectPhases) && <p>선택한 구매 단계를 현재 타임라인 끝에 추가합니다.</p>}
       <ol>{available.map(phase => <li key={phase.phase}>
         <label>{(append || selectPhases) && !afterRegistration && <input type="checkbox" checked={!omitted.includes(phase.phase)} onChange={event => {
           setOmitted(event.currentTarget.checked ? omitted.filter(key => key !== phase.phase) : [...omitted, phase.phase]);

@@ -75,3 +75,18 @@
 .workflow-evidence-gap { grid-template-columns: 1fr auto; align-items: center; color: #73481f; }
 .workflow-evidence-gap span { grid-column: 1; }
 .workflow-evidence-gap button { grid-area: 1 / 2 / 3 / 3; }
+
+.shared-duty-calendar-drawer.workflow-relation-drawer {
+  inset: 0 auto 0 0;
+  width: min(40rem, calc(100% - 31rem));
+  border-inline-start: 0;
+  border-inline-end: 1px solid #cbd7e3;
+  box-shadow: 8px 0 28px #2034472e;
+}
+.workflow-relation-drawer::backdrop { background: rgb(28 45 65 / 12%); }
+.workflow-relation-drawer .shared-duty-calendar-drawer-body { display: grid; gap: 1rem; }
+.workflow-relation-drawer .workflow-flow { padding: .75rem 0; border: 0; border-top: 1px solid #bdcbd7; border-radius: 0; }
+.workflow-case .workflow-relation-launch { width: 100%; display: flex; gap: .5rem; align-items: center; justify-content: space-between; text-align: start; font-weight: 700; padding: .7rem .85rem; border: 1px solid #c4d1dd; color: #214a70; background: #f3f7fb; }
+@media (max-width: 54rem) {
+  .shared-duty-calendar-drawer.workflow-relation-drawer { width: min(35rem, 100%); }
+}

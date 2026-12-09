@@ -17,7 +17,7 @@ export function NewWorkflowDotPlan({ stepKey, dotKey, value, people, onChange }:
   const recipient = people.find(person => person.id === plan.assigneeId);
   return <details className="sw-stage-plan-request">
     <summary>점 업무 일정·협조{value && <small> · {[dotDateSummary(plan),recipient?.name].filter(Boolean).join(" · ")}</small>}</summary>
-    <DotPlanDates dates={dates} change={schedule}/>
+    <DotPlanDates dates={dates} change={schedule} cooperation={!!plan.assigneeId} />
     <label>협조 담당자<select value={plan.assigneeId ?? ""} onChange={e => onChange({...plan,assigneeId:e.target.value || null,note:e.target.value ? plan.note : ""})}>
       <option value="">지정 안 함</option>
       {plan.assigneeId && !recipient && <option value={plan.assigneeId} disabled>담당자 다시 선택</option>}
