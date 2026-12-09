@@ -86,7 +86,7 @@ import { RolePageAccessController } from "./role-page-access-controller";
 import { SupabaseRolePageAccessRepository } from "./role-page-access-repository";
 import { RolePageAccessWorkspace } from "./role-page-access-workspace";
 import type { RolePageAccessSnapshot } from "./role-page-access-types";
-import { pageFromUrl, pageUrl } from "./workspace-route";
+import { normalizeLegacyInventoryUrl, pageFromUrl, pageUrl as workspacePageUrl } from "./workspace-route";
 import { requestedInventoryTab, inventoryAddress, inventoryTabNames } from "./inventory-navigation";
 import { inventoryQuickScanHref } from "./inventory-quick-scan";
 import {
@@ -148,6 +148,9 @@ const collaborationPreview = import.meta.env.VITE_COLLABORATION_PREVIEW === "tru
 const cloudMode =
   import.meta.env.PROD || import.meta.env.VITE_DATA_MODE === "supabase";
 const callback = authCallbackContext(window.location.href);
+const operationalInventory = cloudMode && !collaborationPreview;
+const initialWorkspaceHref = normalizeLegacyInventoryUrl(callback.cleanHref, operationalInventory);
+const pageUrl = (href: string, page: string) => workspacePageUrl(href, page, operationalInventory);
 let authInitializing = true;
 let cloud: SupabaseRepository | undefined,
   connectionError = "",
@@ -200,7 +203,7 @@ const emptyState = (): State => ({
   reviews: [],
 });
 let state: State = cloudMode ? emptyState() : structuredClone(seed),
-  tab = pageFromUrl(callback.cleanHref),
+  tab = pageFromUrl(initialWorkspaceHref),
   notice = "",
   selected = "",
   identity = "검수 참여자",
@@ -831,6 +834,18 @@ function pageRestrictionNotice() {
   return `<section id="role-page-access-gate" class="card access-gate"><h1>${title}</h1><p>${reason}</p><button type="button" data-go="안내">업무 홈</button> <button type="button" data-go="내 계정">내 계정</button> <button type="button" id="role-page-retry">페이지 권한 다시 확인</button></section>`;
 }
 
+function inventoryLedgerAccessNotice() {
+  const access = isTeacherAccount()
+    ? "물품 원장은 담당 직원 계정에서 이용할 수 있습니다."
+    : "재고대장을 열려면 기관 관리자가 사용자·권한의 사람별 권한 배분에서 계정에 물품관리 조회를 허용해야 합니다. 입고·검수 등록과 재고 수정은 수정·등록 권한이 필요합니다.";
+  return `<section id="inventory-ledger-access-gate" class="card access-gate" aria-labelledby="inventory-ledger-access-title">
+    <h1 id="inventory-ledger-access-title">물품관리 원장 조회 권한이 필요합니다</h1>
+    <p>현재 계정에는 물품관리 페이지 접근이 허용되어 있습니다. ${access}</p>
+    <button type="button" id="role-page-retry">물품관리 권한 다시 확인</button>
+    <button type="button" data-go="내 계정">내 계정 · 소속 기관 확인</button>
+  </section>`;
+}
+
 function pruneRestrictedLinks(host: Element) {
   const policy = currentPagePolicy();
   if (policy === undefined) return;
@@ -841,7 +856,7 @@ function pruneRestrictedLinks(host: Element) {
     let destination = element.dataset.go;
     if (!destination && element.hasAttribute("data-inventory-quick-scan")) destination = "구매·물품";
     if (!destination && element instanceof HTMLAnchorElement && element.origin === window.location.origin)
-      destination = pageFromUrl(element.href);
+      destination = pageFromUrl(normalizeLegacyInventoryUrl(element.href, operationalInventory));
     if (destination && !canOpenPage(destination)) element.remove();
   }
 }
@@ -990,6 +1005,7 @@ function administrationPageView(context: AdministrationContext): string | null {
   const policy = currentPagePolicy();
   if (isStaffDutyPage()) return currentStaffDutyScope() ? commonStaffDuty.view() : '<section class="card access-gate"><h1>통합 업무분장</h1><p>현재 기관에서 승인된 내부직원 계정만 이용할 수 있습니다.</p><button data-go="내 계정">내 계정 · 기관 확인</button><button id="role-page-retry">접근 다시 확인</button></section>';
   if (connected && !canOpenPage(tab)) return pageRestrictionNotice();
+  if (connected && tab === "구매·물품" && !withinBusinessScope(tab)) return inventoryLedgerAccessNotice();
   if (tab === "알림" && currentStaffDutyScope()) return `<section class="stage-notification-page" aria-labelledby="stage-notification-title">
     <header class="stage-notification-heading">
       <h1 id="stage-notification-title">업무 단계 알림</h1>
@@ -1686,7 +1702,9 @@ window.addEventListener("popstate", async () => {
   const entry = ++navigationSequence;
   pendingWorkspacePage = "";
   routeSearchDraft = null;
-  const destination = pageFromUrl(window.location.href);
+  const requestedHref = window.location.href;
+  const destinationHref = normalizeLegacyInventoryUrl(requestedHref, operationalInventory);
+  const destination = pageFromUrl(destinationHref);
   if (["내 계정", "계정 생성"].includes(tab) && (!accountPasswordWorkspace.leave() || !accountEntryWorkspace.leave()) || isManagementPage() && (!pageSettingsWorkspace.leave() || !accountManagementWorkspace.leave() || !operatorWorkspace.leave()) || isTeacherProgramsPage() && !teacherProgramsWorkspace.leave() || isOrganizationPage() && !organizationWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isHrPage() && !hrWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isStaffDutyPage() && !commonStaffDuty.leave()) { history.pushState(null, "", activePageUrl()); return; }
@@ -1702,6 +1720,8 @@ window.addEventListener("popstate", async () => {
   const verify = connected && cloud && !isAccountEntryPage(destination);
   if (entry !== navigationSequence || verify && !await verifyNavigation(entry)) return;
   const verified = verify ? currentPagePolicy() : null;
+  if (destinationHref !== requestedHref && window.location.href === requestedHref)
+    history.replaceState(history.state, "", destinationHref);
   legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") === "browser";
   tab = destination;
   if (connected && (!projectWorkspacesReady || needsSharedPageRead(tab)) && currentPagePolicy() && canOpenPage(tab) && withinBusinessScope(tab)) { await reload(verified); return; }
@@ -2869,7 +2889,8 @@ if (cloud) {
     callbackFailed = true;
   }
 }
-if (callback.present) history.replaceState(history.state, "", callback.cleanHref);
+if (callback.present || initialWorkspaceHref !== callback.cleanHref)
+  history.replaceState(history.state, "", initialWorkspaceHref);
 await reload();
 authInitializing = false;
 if (callback.present && callbackFailed) notice = callbackFailureMessage;

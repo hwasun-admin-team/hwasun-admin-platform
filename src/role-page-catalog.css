@@ -34,7 +34,7 @@
 .rp-page-name { min-width: 0; }
 .rp-page-name > div { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .45rem; }
 .rp-page-name strong { font-size: .94rem; line-height: 1.45; overflow-wrap: anywhere; }
-.rp-page-group, .rp-recovery-note { display: block; color: #596c64; font-size: .75rem; }
+.rp-page-group, .rp-recovery-note, .rp-page-help { display: block; color: #596c64; font-size: .75rem; }
 .rp-page-group { margin-bottom: .1rem; }
 .rp-overlap-tag {
   display: inline-block;
