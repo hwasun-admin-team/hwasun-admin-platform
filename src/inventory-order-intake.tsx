@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { seoulToday } from "./directory-presentation";
 import { inventoryPackageName } from "./inventory-package-name";
 import { ReceiptExpiryDate } from "./inventory-intake-flow";
@@ -82,33 +82,62 @@ export function OrderDeliveryDialog({ snapshot, target, category, fields, onChan
   </InventoryDialog>;
 }
 
-export function OrderLinkPicker({ snapshot, linked, receiptLines, disabled, suggestedId, onLink, onUnlink }: {
+export function OrderLinkPicker({ snapshot, linked, receiptLines, disabled, suggestedId, allowLink, onLink, onUnlink, onDismissSuggestion }: {
   snapshot: InventorySnapshot; linked?: InventoryOrderReceiptTarget; disabled: boolean; suggestedId?: string;
+  allowLink: boolean; onDismissSuggestion: () => void;
   receiptLines: ReadonlyArray<{ itemId: string; quantity: string }>;
   onLink: (target: InventoryOrderReceiptTarget) => string; onUnlink: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [issue, setIssue] = useState("");
+  const linkedReference = useRef<HTMLElement>(null);
   const rows = useMemo(() => inventoryOrderRows(snapshot).filter(row => row.current && row.active && row.remaining > 0), [snapshot]);
-  if (!linked && !rows.length) return null;
+  const showSuggestion = !!suggestedId && suggestedId !== linked?.orderId;
+  const suggestion = showSuggestion ? rows.find(row => row.order.id === suggestedId) : undefined;
+  const target = suggestion && inventoryOrderReceiptTarget(suggestion);
+  if (!showSuggestion && (!allowLink || !linked && !rows.length)) return null;
   const ordered = suggestedId ? [...rows].sort((a,b) => Number(b.order.id === suggestedId) - Number(a.order.id === suggestedId)) : rows;
   const unit = linked ? readInventoryOrder(linked.orderNote)?.unit ?? snapshot.operations.items.find(record => record.id === linked.itemId)?.data.unit ?? "" : "";
   const lines = receiptLines.map(line => ({ itemId: line.itemId, quantity: Number(line.quantity) }));
   const quantity = linked && !validateOrderReceipt(snapshot, linked, lines) ? lines.reduce((total, line) => total + line.quantity, 0) : null;
+  function connect(candidate: InventoryOrderReceiptTarget) {
+    const message = onLink(candidate);
+    setIssue(message);
+    if (message) return;
+    setOpen(false);
+    requestAnimationFrame(() => linkedReference.current?.focus());
+  }
   return <div className="si-order-linkbar">
-    {linked ? <><strong>{linked.reference}</strong><small>{linked.vendor}</small>
+    {showSuggestion && <section className="si-order-suggestion" aria-label="발주 연결 안내">
+      <div>
+        <strong>{suggestion ? suggestion.itemName : "선택한 발주 확인"}</strong>
+        {suggestion && target && <p>{suggestion.order.vendor} · {target.reference}</p>}
+        {suggestion ? <p>발주 {quantityText(suggestion.order.quantity, suggestion.unit)} · 누적 입고 {quantityText(suggestion.received, suggestion.unit)} · 잔량 {quantityText(suggestion.remaining, suggestion.unit)}</p>
+          : <p>이 발주의 입고 가능 상태가 바뀌었습니다. 다른 발주를 선택하거나 일반 입고로 진행하세요.</p>}
+        {suggestion && <p>{!allowLink ? "증빙을 불러온 뒤 품목과 실수령 수량을 확인하고 발주를 연결하세요."
+          : linked ? "다른 발주가 연결된 검수표입니다. 여기 표시된 발주를 연결하려면 기존 연결을 해제하세요."
+          : "검수표의 품목과 실수령 수량을 확인한 뒤 연결하세요."}</p>}
+      </div>
+      <div className="si-order-suggestion-actions">
+        {allowLink && target && !linked && <button type="button" className="si-primary" disabled={disabled}
+          onClick={() => connect(target)}>이 발주 연결</button>}
+        <button type="button" disabled={disabled} onClick={() => { setIssue(""); onDismissSuggestion(); }}>
+          {linked ? "기존 연결 유지" : "일반 입고로 계속"}
+        </button>
+      </div>
+      {issue && !open && <p role="alert">{issue}</p>}
+    </section>}
+    {allowLink && (linked ? <><strong ref={linkedReference} tabIndex={-1}>{linked.reference}</strong><small>{linked.vendor}</small>
       <button type="button" disabled={disabled} onClick={onUnlink}>발주 연결 해제</button>
       <OrderReceiptQuantities target={linked} unit={unit} quantity={quantity} /></>
-      : <button type="button" aria-haspopup="dialog" disabled={disabled} onClick={() => { setIssue(""); setOpen(true); }}>발주 연결</button>}
-    {open && <InventoryDialog title="검수표에 발주 연결" onClose={() => setOpen(false)}>
+      : rows.length > 0 && <button type="button" aria-haspopup="dialog" disabled={disabled}
+        onClick={() => { setIssue(""); setOpen(true); }}>{showSuggestion ? "다른 발주 선택" : "발주 연결"}</button>)}
+    {open && <InventoryDialog title="검수표에 발주 연결" onClose={() => { setOpen(false); setIssue(""); }}>
       <p>원문의 물품·실수령 수량을 대조할 발주를 선택하세요.</p>
       <ul className="si-order-options">{ordered.map(row => <li key={row.order.id}>
         <button type="button" disabled={disabled} onClick={() => {
-          const target = inventoryOrderReceiptTarget(row);
-          if (!target) return;
-          const message = onLink(target);
-          setIssue(message);
-          if (!message) setOpen(false);
+          const selected = inventoryOrderReceiptTarget(row);
+          if (selected) connect(selected);
         }}><strong>{row.itemName}</strong> · {row.order.vendor}
           <small>발주 {quantityText(row.order.quantity, row.unit)} · 누적 입고 {quantityText(row.received, row.unit)} · 현재 잔량 {quantityText(row.remaining, row.unit)}</small>
           <small>{row.order.orderedOn} · {row.order.id.slice(0, 8).toUpperCase()}</small></button>

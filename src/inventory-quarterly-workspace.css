@@ -17,6 +17,7 @@
 .smart-inventory .si-quarterly-comparison,.smart-inventory .si-quarterly-form-actions,.smart-inventory .si-quarterly-form-actions>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .smart-inventory .si-quarterly-comparison{font-size:.86rem;gap:8px 16px;margin:12px 0;color:var(--si-muted);font-variant-numeric:tabular-nums}
 .smart-inventory .si-quarterly-comparison b{color:var(--si-ink)}
+.smart-inventory .si-quarterly-comparison .si-quarterly-effect{flex-basis:100%;margin:0;color:var(--si-ink);overflow-wrap:anywhere}
 .smart-inventory .si-quarterly-form-actions{justify-content:space-between}
 .smart-inventory .si-quarterly-history{margin-top:4px;font-size:.85rem}
 .smart-inventory .si-quarterly-history summary{width:fit-content;color:var(--si-green);font-size:.83rem}
@@ -54,6 +55,9 @@
 .smart-inventory .si-quarterly-filters { grid-template-columns: 2fr 1fr 1fr; }
 .smart-inventory .si-quarterly-filters:has(#si-quarterly-method) { grid-template-columns: minmax(10rem, 2fr) repeat(3, minmax(7rem, 1fr)); }
 .smart-inventory .si-audit-scan { margin-block: .9rem; }
+.smart-inventory .si-audit-scan-context { display:flex; flex-wrap:wrap; align-items:baseline; gap:.3rem .8rem; margin-block-end:.4rem; }
+.smart-inventory .si-audit-scan-context span,.smart-inventory .si-audit-scan-mode { color:var(--si-muted); font-size:.85rem; overflow-wrap:anywhere; }
+.smart-inventory .si-audit-scan-mode { margin:.35rem 0 0; }
 .smart-inventory .si-audit-scan-actions { align-items: center; }
 .smart-inventory .si-audit-scan-actions label.si-check {
   display: inline-flex;
@@ -97,8 +101,11 @@
 .smart-inventory .si-quarterly-progress .si-audit-metric { display: grid; grid-template-columns: 1fr auto; gap: .15rem .45rem; }
 .smart-inventory .si-audit-metric strong { font-variant-numeric: tabular-nums; }
 .smart-inventory .si-audit-metric progress { grid-column: 1/-1; width: 100%; }
+.smart-inventory .si-quarterly-progress .si-audit-followup { grid-column:1/-1; gap:.4rem .65rem; }
+.smart-inventory .si-audit-followup button[aria-pressed=true] { border-color:var(--si-green); font-weight:700; }
 .smart-inventory .si-audit-report-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .smart-inventory .si-quarterly-state .si-audit-count { color: var(--si-ink); }
+.smart-inventory .si-audit-finding { color:var(--si-warn); font-weight:650; }
 .smart-inventory .si-quarterly-history .si-actor-label { display: inline-block; }
 @container inventory-desk (max-width: 48rem) {
   .smart-inventory .si-quarterly-filters, .smart-inventory .si-quarterly-filters:has(#si-quarterly-method) { grid-template-columns: repeat(2, minmax(0, 1fr)); }

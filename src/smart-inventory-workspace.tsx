@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { InventoryOptions } from "./operations-inventory";
 import type { OpsItem, OpsMovement, OpsRecord, OpsScope, OpsWorkspacePort, ReceiptOCRProgress } from "./operations-types";
@@ -167,7 +168,8 @@ type ScanState = {
 };
 type UIState = {
   pendingOrderBatch?: PurchaseOrderDraftLine[];
-  receivingOrder?: InventoryOrderReceiptTarget & { fields: OrderDeliveryFields }; suggestedOrderId?: string; stockOrderItemId?: string;
+  receivingOrder?: InventoryOrderReceiptTarget & { fields: OrderDeliveryFields }; suggestedOrderId?: string;
+  suggestedOrderDocumentId?: string | null; stockOrderItemId?: string;
   stockDetailItemId?: string;
   journalEntryKey?: string;
   journalItemId: string | null; journalPeriod: { from: string; to: string } | null;
@@ -375,7 +377,13 @@ export class SmartInventoryWorkspace {
   }
   private onSmart() {
     const s = this.viewState();
-    if (s.phase === "ready" && !this.canWrite()) { this.setQuickVoice(false); this.ui.stockEditing = false; delete this.ui.receivingOrder; delete this.ui.pendingOrderBatch; }
+    if (s.phase === "ready" && !this.canWrite()) {
+      this.setQuickVoice(false);
+      this.ui.stockEditing = false;
+      delete this.ui.receivingOrder;
+      this.clearSuggestedReceiptOrder();
+      delete this.ui.pendingOrderBatch;
+    }
     if (s.phase === "denied" || s.phase === "disconnected" || s.phase === "ready" && (!s.snapshot?.permissions.read || this.options.permissions?.()?.inventory.read === false)) this.resetPrivate();
     if (s.phase !== "ready") { this.stopCamera(false); this.abortPdfs(); this.cancelRecognition(false); }
     else {
@@ -415,6 +423,7 @@ export class SmartInventoryWorkspace {
     if (tab === "scan" && this.ui.tab === tab) return;
     if (tab === "scan") delete this.ui.scan.autoCameraStage;
     delete this.ui.receivingOrder;
+    if (tab !== "receive") this.clearSuggestedReceiptOrder();
     this.ui.stockOrderItemId = tab === "orders" ? itemId : undefined;
     this.ui.stockDetailItemId = tab === "stock" ? itemId : undefined;
     this.ui.stockEditing = false;
@@ -436,6 +445,33 @@ export class SmartInventoryWorkspace {
   openWorkspaceTab(tab: Tab) {
     this.tab(tab);
     requestAnimationFrame(() => this.host?.querySelector<HTMLElement>("#si-panel-" + tab)?.focus());
+  }
+  get suggestedReceiptOrderId() {
+    const { suggestedOrderId, suggestedOrderDocumentId, activeDocumentId } = this.ui;
+    return suggestedOrderDocumentId === undefined || suggestedOrderDocumentId === activeDocumentId ? suggestedOrderId : undefined;
+  }
+  private clearSuggestedReceiptOrder() {
+    delete this.ui.suggestedOrderId;
+    delete this.ui.suggestedOrderDocumentId;
+  }
+  beginEvidenceForOrder() {
+    const order = this.ui.receivingOrder;
+    if (!order || this.locked() || !this.canWrite()) return;
+    if (this.ui.field.quick.open) this.closeQuickReceive();
+    this.clearSuggestedReceiptOrder();
+    this.ui.suggestedOrderId = order.orderId;
+    this.ui.intakeStage = "upload";
+    this.openWorkspaceTab("receive");
+  }
+  dismissSuggestedReceiptOrder() {
+    if (this.locked()) return;
+    this.clearSuggestedReceiptOrder();
+    this.ui.receive.confirmed = false;
+    if (this.ui.intakeStage === "upload" && (this.ui.activeDocumentId || receiveHasInput(this.ui.receive))) {
+      this.ui.intakeStage = this.activeDocumentSaved() ? "confirm" : "review";
+    }
+    this.notify();
+    requestAnimationFrame(() => this.host?.querySelector<HTMLElement>("#si-intake-step-" + this.ui.intakeStage)?.focus());
   }
   selectLabel(itemId: string, selected: boolean) {
     if (!this.ready() || this.locked()) return false;
@@ -821,14 +857,20 @@ export class SmartInventoryWorkspace {
     if (this.ui.documents.length + accepted.length > inventoryEvidenceQueueLimits.files || totalBytes > inventoryEvidenceQueueLimits.bytes) {
       this.say("한 번에 파일 10개·합계 50MB까지 보관할 수 있습니다. 확인이 끝난 파일을 목록에서 제거한 뒤 추가하세요.", true); return;
     }
-    const activateNew = !this.ui.activeDocumentId || this.activeDocumentSaved(), firstAdded = this.ui.documents.length;
+    const waitingForOrderDocument = !!this.ui.suggestedOrderId && this.ui.suggestedOrderDocumentId === undefined;
+    const activateNew = waitingForOrderDocument || !this.ui.activeDocumentId || this.activeDocumentSaved();
+    const firstAdded = this.ui.documents.length;
     for (const file of accepted) {
       const draft = newReceive(); draft.documentType = /\.(pdf|xlsx|csv)$/i.test(file.name) ? "statement" : "receipt";
       this.ui.documents.push({ id: crypto.randomUUID(), file, draft, sheet: "", status: "queued", baseline: JSON.stringify(draft), message: "자동 판독 대기 중입니다." });
     }
     this.ui.dragActive = false;
     if (accepted.length) this.ui.intakeStage = "review";
-    if (activateNew && accepted.length) this.setActiveDocument(this.ui.documents[firstAdded].id);
+    if (activateNew && accepted.length) {
+      const id = this.ui.documents[firstAdded].id;
+      if (waitingForOrderDocument) this.ui.suggestedOrderDocumentId = id;
+      this.setActiveDocument(id);
+    }
     this.say([accepted.length ? `파일 ${accepted.length}개를 추가했습니다. 자동으로 읽어 분류·등록 초안을 준비합니다.` : "", rechecking ? "같은 계정·기관의 접근을 다시 확인한 뒤 자동으로 읽습니다. 파일을 다시 선택하지 않아도 됩니다." : "", ...issues].filter(Boolean).join(" / "), issues.length > 0);
     this.autoReadPaused = false;
     if (!rechecking) void this.readQueuedDocuments();
@@ -859,6 +901,7 @@ export class SmartInventoryWorkspace {
     this.stashReceive();
     if (row.status !== "saved" && (receiveHasInput(row.draft) || row.cellMarks?.length || row.sourceGrid?.groups.some(group => group.pending)) && !window.confirm("이 파일과 미저장 검수 초안을 파일 목록에서 제거할까요? 저장된 다른 입고 기록은 유지됩니다.")) return;
     const active = this.ui.activeDocumentId === id;
+    if (this.ui.suggestedOrderDocumentId === id) this.clearSuggestedReceiptOrder();
     this.ui.documents = this.ui.documents.filter(entry => entry.id !== id);
     if (active) { this.ui.activeDocumentId = null; this.ui.file = null; this.ui.receive = this.ui.manualReceive ?? newReceive(); this.ui.sheet = this.ui.manualSheet;
       if (this.ui.documents.length && !receiveHasInput(this.ui.receive)) this.setActiveDocument(this.ui.documents[0].id);
@@ -1015,6 +1058,7 @@ export class SmartInventoryWorkspace {
       const previousSheet = this.ui.activeDocumentId ? this.ui.manualSheet : this.ui.sheet;
       if ((receiveHasInput(previous) || previousSheet.trim() && previousSheet !== text) && !window.confirm("수기 입력 초안을 새로 붙여넣은 자료로 바꿀까요?")) return;
       this.stashReceive(); this.ui.activeDocumentId = null; this.ui.file = null;
+      if (this.ui.suggestedOrderId && this.ui.suggestedOrderDocumentId === undefined) this.ui.suggestedOrderDocumentId = null;
       this.ui.intakeStage = "review"; this.ui.receive = draft; this.ui.sheet = text; this.stashReceive();
       this.say("붙여넣은 자료를 검수표로 정리했습니다. 품목·수량·날짜를 한 번 확인한 뒤 등록하세요. 아직 재고는 바뀌지 않았습니다.");
     } catch (error) {
@@ -1180,7 +1224,7 @@ export class SmartInventoryWorkspace {
           : "자동 분류 완료 · 필요한 값만 수정한 뒤 등록하세요.";
         if (this.ui.activeDocumentId === document.id) {
           this.ui.receive = document.draft;
-          if (document.resumeStatus === "queued" && this.ui.intakeStage === "review" && !this.ui.suggestedOrderId && !document.draft.linkedOrder &&
+          if (document.resumeStatus === "queued" && this.ui.intakeStage === "review" && !this.suggestedReceiptOrderId && !document.draft.linkedOrder &&
               canSimplifyIntakeReview({ fileName: file.name, fileType: file.type, documentCount: this.ui.documents.length,
                 preview, alreadyRecorded, rows: document.draft.lines, issues: this.receiptIssues() })) {
             this.ui.intakeStage = "confirm";
@@ -1205,7 +1249,7 @@ export class SmartInventoryWorkspace {
     if (!snapshot || this.locked() || !this.canWrite() || this.activeDocumentSaved()) return "현재 검수표를 수정할 수 없습니다.";
     const item = snapshot.operations.items.find(row => row.id === target.itemId && row.data.active);
     if (!item) return "발주 물품의 사용 상태를 확인하세요.";
-    const blank = !this.ui.file && d.lines.length === 1 && !d.lines[0].itemId && !d.lines[0].name &&
+    const blank = !this.suggestedReceiptOrderId && !this.ui.file && d.lines.length === 1 && !d.lines[0].itemId && !d.lines[0].name &&
       !d.lines[0].quantity && !d.lines[0].unitPrice && !d.lines[0].spec && !d.lines[0].raw;
     const rows = blank ? [{ itemId: target.itemId, quantity: target.remaining }] :
       d.lines.map(line => ({ itemId: line.itemId, quantity: Number(line.quantity) }));
@@ -1218,6 +1262,7 @@ export class SmartInventoryWorkspace {
     if (!d.vendor) d.vendor = target.vendor;
     if (!d.date && !this.ui.file) d.date = seoulToday();
     d.linkedOrder = target;
+    if (this.suggestedReceiptOrderId) this.clearSuggestedReceiptOrder();
     d.confirmed = false;
     this.notify();
     return "";
@@ -1240,6 +1285,9 @@ export class SmartInventoryWorkspace {
   }
   async receive(printAfterSave = true) {
     if (this.locked() || !this.canWrite()) return;
+    if (this.suggestedReceiptOrderId && this.suggestedReceiptOrderId !== this.ui.receive.linkedOrder?.orderId) {
+      this.say("검수표에 발주를 연결하거나 일반 입고로 진행하도록 선택하세요.", true); return;
+    }
     const document = this.ui.documents.find(row => row.id === this.ui.activeDocumentId);
     if (document?.sourceGrid?.groups.some(group => group.pending)) {
       this.say("원문 표의 변경을 검수표에 적용하거나 현재 검수표 사용을 선택하세요.", true); return;
@@ -1724,7 +1772,7 @@ export class SmartInventoryWorkspace {
     await this.printLabels([{ projectId: s.projectId, itemId: item.id, category: this.categoryOf(item.id) || "미분류", name: item.data.name, spec: item.data.spec, quantity: stockQuantity(s.operations, item.id), unit: item.data.unit, acquiredOn: s.operations.purchases.filter(p => p.data.lines.some(line => line.itemId === item.id)).map(p => p.data.date).sort().at(-1) ?? null, location: item.data.location, quantityType: "stock", label: { kind: label.kind, value: label.value } }], { layout: "detail" });
   }
   openQuickReceive() {
-    if (this.locked() || !this.canWrite()) return;
+    if (this.locked() || !this.canWrite() || this.suggestedReceiptOrderId) return;
     this.stopCamera(false); this.ui.tab = "receive"; this.ui.field.panel = null;
     const q = this.ui.field.quick;
     q.open = true;
@@ -1992,8 +2040,8 @@ export class SmartInventoryWorkspace {
   private checkQuickItemName(line: QuickInventoryLine) {
     if (isReviewedQuickName(line)) return true;
     line.nameReviewed = true;
+    this.host?.querySelector<HTMLInputElement>("#si-quick-name-" + line.key)?.focus();
     this.say("입고할 물품의 이름을 입력하세요.", true);
-    requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#si-quick-name-" + line.key)?.focus());
     return false;
   }
   completeQuickCategory() {
@@ -2007,6 +2055,16 @@ export class SmartInventoryWorkspace {
         if (session === this.fieldCameraGeneration) void this.startFieldCamera("quick", false);
       });
     } else this.focusQuickInput();
+  }
+  focusQuickQuantity(line: QuickInventoryLine) {
+    const q = this.ui.field.quick;
+    if (this.locked() || !q.open || !q.lines.includes(line)) return;
+    if (!line.expanded) {
+      line.expanded = true;
+      // Reveal the input in the same gesture so touch browsers can open their keyboard.
+      flushSync(() => this.notify());
+    }
+    this.host?.querySelector<HTMLInputElement>("#si-quick-name-" + line.key + "-quantity")?.focus();
   }
   async saveQuickReceive() {
     const q = this.ui.field.quick, snapshot = this.snapshot();
@@ -2029,9 +2087,15 @@ export class SmartInventoryWorkspace {
             return;
           }
         }
+        try { whole(line.quantity); }
+        catch (error) {
+          line.quantityInvalid = true;
+          this.focusQuickQuantity(line);
+          this.say(`${q.lines.indexOf(line) + 1}행 · ${(error as Error).message}`, true);
+          return;
+        }
         try {
           if (!line.category.trim() || line.category.length > 80 || !line.unit.trim()) throw new Error("구분과 단위를 확인하세요.");
-          whole(line.quantity);
           if (line.unitPrice !== "" && (!Number.isSafeInteger(Number(line.unitPrice)) || Number(line.unitPrice) < 0 || Number(line.unitPrice) > 10000000000)) throw new Error("단가를 확인하세요. 미기재이면 비워 두세요.");
           if (line.expiresOn && !opsDate(line.expiresOn)) throw new Error("소비기한을 1900년부터 2200년 사이의 날짜로 입력하세요.");
           parseInventoryCode(line.code, line.labelKind);
@@ -2164,16 +2228,16 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             category={w.categoryOf(d.receivingOrder.itemId)} busy={locked} pending={!!s.pendingRequestId}
             status={d.message || s.message} onRetry={() => void w.retry()}
             onClose={() => { delete d.receivingOrder; w.notify(); }}
-            onEvidence={() => {
-              d.suggestedOrderId = d.receivingOrder?.orderId; w.tab("receive");
-              w.say("증빙 파일을 올려 검수하고 발주 연결에서 해당 발주를 선택하세요.");
-            }} onSubmit={delivery => { if (d.receivingOrder) void w.receiveOrder(d.receivingOrder, delivery); }} />}
+            onEvidence={() => w.beginEvidenceForOrder()}
+            onSubmit={delivery => { if (d.receivingOrder) void w.receiveOrder(d.receivingOrder, delivery); }} />}
           {d.tab === "orders" && <ShortageOrders key={snapshot.actorId + ":" + snapshot.projectId} w={w} snapshot={snapshot} />}
           {d.tab === "orders" && <SavedRackLabels w={w} labels={d.savedLabels} caption="방금 입고한 물품" />}
           {d.tab === "items" && <ItemsPanel w={w} s={snapshot} />}
           {d.tab === "receive" && <ReceivePanel key={snapshot.actorId + ":" + snapshot.projectId} w={w} s={snapshot}
-            orderPicker={w.canWrite() && !w.activeDocumentSaved() && !d.field.quick.open && <OrderLinkPicker key={d.receive.id}
-              snapshot={snapshot} disabled={locked} suggestedId={d.suggestedOrderId} linked={d.receive.linkedOrder} receiptLines={d.receive.lines}
+            orderPicker={w.canWrite() && (!w.activeDocumentSaved() || w.suggestedReceiptOrderId) && !d.field.quick.open && <OrderLinkPicker key={d.receive.id}
+              snapshot={snapshot} disabled={locked} suggestedId={w.suggestedReceiptOrderId}
+              linked={d.intakeStage === "upload" ? undefined : d.receive.linkedOrder} receiptLines={d.receive.lines}
+              allowLink={!w.activeDocumentSaved() && d.intakeStage !== "upload"} onDismissSuggestion={() => w.dismissSuggestedReceiptOrder()}
               onLink={target => w.linkReviewedOrder(target)} onUnlink={() => { if (!w.locked()) w.change(state => { delete state.receive.linkedOrder; }); }} />} />}
           {d.tab === "scan" && <ScanPanel w={w} s={snapshot} />}
           {d.tab === "history" && <HistoryPanel w={w} s={snapshot} />}
@@ -2477,7 +2541,7 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
     {upload}
     <section className="si-evidence-queue" aria-label="문서별 입고 검수 초안">
       <div className="si-actions">
-        {w.canWrite() && <button type="button" id="si-quick-open" disabled={blocked} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button>}
+        {w.canWrite() && <button type="button" id="si-quick-open" disabled={blocked || !!w.suggestedReceiptOrderId} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button>}
         <button type="button" disabled={blocked} aria-pressed={!d.activeDocumentId} onClick={() => w.activateDocument(null)}>수기 입력 초안</button>
         {active && active.status !== "saved" && <button id="oi-run-ocr" type="button" disabled={blocked} onClick={() => void w.recognize()}>문서 다시 읽기</button>}
         {d.readingDocumentId && <button id="si-cancel-evidence" type="button" onClick={() => w.cancelRecognition()}>문서 읽기 취소</button>}
@@ -2804,10 +2868,12 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       <ReceiptScanPdfButton key={"pdf:" + activeDocument.id} file={activeDocument.file} disabled={!w.canPrepareEvidence()} />
     </details>}
   </>;
-  const submitBlocked = !r.confirmed || !!pendingSource || !!issues.length || scanning || !!activeDocument?.pendingCells?.length || !!activeDocument?.regionResult || locked || w.locked() || !w.canWrite();
+  const pendingOrder = !!w.suggestedReceiptOrderId && (stage === "upload" || w.suggestedReceiptOrderId !== r.linkedOrder?.orderId);
+  const submitBlocked = pendingOrder || !r.confirmed || !!pendingSource || !!issues.length || scanning ||
+    !!activeDocument?.pendingCells?.length || !!activeDocument?.regionResult || locked || w.locked() || !w.canWrite();
   const reviewForm = <form id="oi-purchase-form" onSubmit={event => {
     event.preventDefault();
-    if (scanning) return;
+    if (scanning || pendingOrder) return;
     if (stage === "review") { if (namedLines && !issues.length && !pendingSource && !activeDocument?.regionResult && !activeDocument?.pendingCells?.length && !locked) setStage("confirm"); }
     else {
       const submitter = (event.nativeEvent as SubmitEvent).submitter;
@@ -2903,7 +2969,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
             }}>단가 입력</button></p>}
         </div>)}
       </div>}
-      {stage === "review" ? <button type="button" className="si-primary" disabled={scanning || !namedLines || !!pendingSource || !!activeDocument?.regionResult || !!activeDocument?.pendingCells?.length || !!issues.length}
+      {stage === "review" ? <button type="button" className="si-primary" disabled={pendingOrder || scanning || !namedLines || !!pendingSource || !!activeDocument?.regionResult || !!activeDocument?.pendingCells?.length || !!issues.length}
         onClick={() => setStage("confirm")}>입고 확정 단계로</button> : <>
         {stage === "confirm" && firstIssue && <p role="status">
           {firstIssue.row != null && `${firstIssue.row + 1}행 · `}{firstIssue.message}{" "}
@@ -2924,14 +2990,15 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     <h2>재고 등록</h2>
     <IntakeSteps stage={stage} />
     {stage === "upload" ? <div className="si-intake-start">
+      {orderPicker}
       {evidenceInput}
-      <button type="button" id="si-quick-open" disabled={w.locked() || !w.canWrite()} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button>
+      <button type="button" id="si-quick-open" disabled={pendingOrder || w.locked() || !w.canWrite()} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button>
     </div> : <>
       {!scanning && evidenceInput}
+      {!scanning && orderPicker}
       {stage === "confirm" && w.activeDocumentSaved()
         ? <SavedRackLabels w={w} labels={activeDocument?.savedLabels} caption="선택한 증빙의 입고 물품" />
         : <>
-          {!scanning && orderPicker}
           {stage === "review" && reviewTools}
           {reviewForm}
         </>}

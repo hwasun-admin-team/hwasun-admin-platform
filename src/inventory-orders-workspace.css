@@ -23,6 +23,15 @@
   border: 1px solid var(--si-line); border-radius: .65rem; background: #f4f8f6;
 }
 .smart-inventory .si-order-linkbar .si-order-quantities { margin: 0; }
+.smart-inventory .si-order-suggestion {
+  display: grid; gap: .55rem; width: 100%; min-width: 0; box-sizing: border-box;
+  padding: .75rem; border: 1px solid var(--si-line); border-radius: .65rem; background: #f4f8f6;
+  overflow-wrap: anywhere;
+}
+.smart-inventory .si-order-suggestion p { margin: .25rem 0 0; }
+.smart-inventory .si-order-suggestion p[role="alert"] { color: #9a3529; }
+.smart-inventory .si-order-suggestion-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.smart-inventory .si-order-suggestion-actions button { min-height: 44px; }
 .smart-inventory .si-order-quantities p { margin: 0 0 .5rem; font-size: .875rem; }
 .smart-inventory .si-order-quantities dl {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; margin: 0;

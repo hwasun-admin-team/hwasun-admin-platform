@@ -19,6 +19,64 @@ const code = (index: number) => "hwasun:inventory:v1:item:" + projects.first + "
 
 test.setTimeout(60_000);
 
+test("keeps a scanned count in its scope, previews the ledger effect and opens recorded differences", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const { fixture, state, panel } = await openAudit(page, true);
+  const scanner = panel.getByRole("region", { name: "현장 검수" });
+  const place = panel.locator("#si-quarterly-place");
+  const period = panel.locator("#si-quarterly-period");
+  await place.selectOption({ label: "합성 선반 A" });
+  await expect(scanner).toContainText("검수 위치 · 합성 선반 A");
+  await expect(scanner).toContainText("라벨을 읽어 실물 확인을 기록합니다.");
+  await scanner.getByLabel("스캔 후 위치·수량 확인").check();
+  await expect(scanner).toContainText("라벨을 읽은 뒤 위치와 수량을 확인하고 저장합니다.");
+  await scanner.getByRole("button", { name: "바코드 리더기" }).click();
+  const reader = scanner.getByLabel("리더기로 물품 라벨 스캔");
+  await reader.fill(code(0)); await reader.press("Enter");
+
+  const quantity = panel.locator("#si-quarterly-count");
+  await expect(quantity).toBeFocused();
+  await expect(panel.getByLabel("검수 구분")).toBeDisabled();
+  await expect(period).toBeDisabled();
+  await expect(place).toBeDisabled();
+  await expect(panel.locator('[data-quarterly-item="' + reviewItems[1] + '"] [data-quarterly-edit]')).toBeDisabled();
+  await quantity.fill("3");
+  await expect(panel.locator(".si-quarterly-effect")).toContainText("저장하면 장부 수량이 5개에서 3개로 바뀝니다.");
+  const save = panel.getByRole("button", { name: "저장하고 다음 스캔" });
+  await expect(save).toBeDisabled();
+  expect(fixture.attempts).toHaveLength(0);
+  await panel.locator("#si-quarterly-reason").fill("합성 현장 수량 대조");
+  await save.click();
+  await expect(reader).toBeFocused();
+  await expect(place).toBeEnabled();
+  await expect(panel.locator(".si-quarterly-message")).toContainText("장부 5개 → 3개");
+  expect(fixture.attempts).toMatchObject([{ bookQuantity: 5, countedQuantity: 3, method: "scan", presenceOnly: false,
+    code: code(0), location: "합성 선반 A" }]);
+  expect(reviewStock(state, reviewItems[0])).toBe(3);
+
+  const differences = panel.getByRole("button", { name: "차이·위치 변경 이력만 보기" });
+  await expect(panel.locator(".si-quarterly-progress")).toContainText("차이·위치 변경 이력 1종");
+  await differences.click();
+  await expect(differences).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.locator("#si-quarterly-filter")).toHaveValue("difference");
+  await expect(place).toHaveValue("location:합성 선반 A");
+  await expect(panel.locator("[data-quarterly-item]")).toHaveCount(1);
+  const changed = panel.locator('[data-quarterly-item="' + reviewItems[0] + '"]');
+  await expect(changed).toContainText("차이·위치 변경 이력 있음");
+  await changed.getByText("검수 이력 1건").click();
+  await expect(changed).toContainText("합성 현장 수량 대조");
+  await differences.click();
+  await expect(panel.locator("[data-quarterly-item]")).toHaveCount(2);
+
+  await reader.fill(code(1)); await reader.press("Enter");
+  await expect(period).toBeDisabled();
+  await panel.locator(".si-quarterly-form").getByRole("button", { name: "취소", exact: true }).click();
+  await expect(period).toBeEnabled();
+  await expect(reader).toBeFocused();
+  expect(fixture.attempts).toHaveLength(1);
+  expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test("continuous scan on a tablet records two physical labels using one camera acquisition and releases on exit", async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1100 });
   const { fixture, state, panel } = await openAudit(page, false);
