@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { seoulToday } from "./directory-presentation";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
+import { dutyOwnerLabel } from "./shared-duty-calendar-colors";
 import { dutyDatePlan } from "./shared-duty-calendar-layout";
 import { dutyStageSnapshot } from "./shared-duty-detail-overview";
 import type { SharedDuty } from "./shared-staff-duty-api";
@@ -61,6 +62,7 @@ export function CompletedDutyRecord({record, entry, section, blocked, loading, l
   const { task, childIndex, completedAt, completedBy } = record;
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const title = child?.title ?? task.title;
+  const owner = dutyOwnerLabel(task);
   const schedule = dutyDatePlan(task, childIndex);
   const from = schedule.startOn, until = schedule.dueOn;
   const checklist = task.structure?.checklist;
@@ -74,7 +76,7 @@ export function CompletedDutyRecord({record, entry, section, blocked, loading, l
       <dl>
         {child && <><dt>상위 업무</dt><dd>{task.title}</dd></>}
         <dt>분류</dt><dd>{child?.section || section || "미지정"}</dd>
-        {task.metadata?.leadTeam && <><dt>주관 팀</dt><dd>{task.metadata.leadTeam}</dd></>}
+        {owner && <><dt>주관</dt><dd>{owner}</dd></>}
         <dt>담당자</dt><dd>{dutyAssigneeLabel(task)}</dd>
         <dt>일정</dt><dd>{from && until && from !== until ? `${from} – ${until}` : until || from || "미정"}</dd>
         <dt>배정</dt><dd>{task.assignedByName} · <time dateTime={task.assignedAt}>{dutyRecordTime.format(new Date(task.assignedAt))}</time></dd>

@@ -3,11 +3,12 @@ import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-butt
 import { WorkflowDotMove, type DotMoveControls } from "./staff-workflow-dot-move";
 import type { WorkflowStageSubtask } from "./staff-workflow-model";
 
-export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onToggleDone, onPlan, onHelp, onInspect, inspected, materialsId, moveControls }: {
+export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense, onRemove, onToggleDone, onPlan, onHelp, onInspect, inspected, materialsId, moveControls }: {
   dot: WorkflowStageSubtask;
   done: boolean;
   disabled: boolean;
   onEdit?: (dot: WorkflowStageSubtask) => void;
+  onEditExpense?: (dot: WorkflowStageSubtask) => void;
   onRemove?: (dot: WorkflowStageSubtask) => void;
   onPlan?: (dot: WorkflowStageSubtask) => void;
   onHelp?: (dot: WorkflowStageSubtask) => void;
@@ -20,11 +21,9 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const completion = useRef<HTMLButtonElement>(null);
-  const restoreCompletion = useRef(false);
   const [open, setOpen] = useState(false);
   const [choosingRevision, setChoosingRevision] = useState<number | null>(null);
-  const more = !!(onEdit || onRemove || moveControls || onPlan || onHelp || materialsId);
+  const more = !!(onEdit || onEditExpense || onRemove || moveControls || onPlan || onHelp || materialsId);
 
   function dismiss(restoreFocus: boolean) {
     menu.current?.hidePopover();
@@ -60,12 +59,6 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
     };
   }, [open, disabled]);
 
-  useLayoutEffect(() => {
-    if (disabled || !restoreCompletion.current) return;
-    restoreCompletion.current = false;
-    if (document.activeElement === document.body) completion.current?.focus({ preventScroll: true });
-  }, [disabled, dot]);
-
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape" || event.key === "Tab") {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); }
@@ -91,9 +84,10 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
     <div className="workflow-controls workflow-timeline-branch-actions">
       {onInspect && <WorkflowActionButton icon="checklist" disabled={disabled} aria-pressed={inspected}
         label={"점 업무 정보 · " + dot.title} tooltip="점 업무 정보" onClick={event => onInspect(dot, event.currentTarget)} />}
-      {onToggleDone && <WorkflowActionButton ref={completion} icon="check" disabled={disabled} aria-pressed={done}
+      {/* Keep focus on this control while its completion state is being saved. */}
+      {onToggleDone && <WorkflowActionButton icon="check" aria-disabled={disabled || undefined} aria-pressed={done}
         label={(done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + dot.title} tooltip={done ? "완료 취소" : "완료"}
-        onClick={() => { restoreCompletion.current = true; onToggleDone(dot); }} />}
+        onClick={disabled ? undefined : () => onToggleDone(dot)} />}
       {more && <>
         <WorkflowActionButton ref={trigger} icon="more" disabled={disabled}
           label={"점 업무 더보기 · " + dot.title} tooltip="점 업무 더보기" aria-haspopup="menu"
@@ -126,6 +120,8 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
             onClick={() => { dismiss(true); onEdit(dot); }}><WorkflowActionIcon icon="edit" />수정</button>}
           {moveControls && <button type="button" role="menuitem" tabIndex={-1} aria-label={"점 업무 이동 · " + dot.title}
             onClick={() => { dismiss(true); setChoosingRevision(moveControls.revision); }}><WorkflowActionIcon icon="move" />이동</button>}
+          {onEditExpense && <button type="button" role="menuitem" tabIndex={-1} aria-label={"지출 방법 · " + dot.title}
+            onClick={() => { dismiss(true); onEditExpense(dot); }}><WorkflowActionIcon icon="payment" />지출 방법</button>}
           {onPlan && <button type="button" role="menuitem" tabIndex={-1} aria-label={"점 업무 일정·협조 배정 · " + dot.title}
             onClick={() => { dismiss(true); onPlan(dot); }}><WorkflowActionIcon icon="calendar" />일정·협조 배정</button>}
           {onHelp && <button type="button" role="menuitem" tabIndex={-1} aria-label={"자료·도움 요청 · " + dot.title}

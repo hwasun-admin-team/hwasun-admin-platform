@@ -1,23 +1,28 @@
 import { expect, test } from "vitest";
-import { catalog, isCommonWorkGroup } from "../src/administration-catalog";
-import { permissionPageSections } from "../src/role-page-groups";
+import { catalog, navigationGroups } from "../src/administration-catalog";
+import { pageMenuLabels, pageMenuSearchTerms, pageMenuSections } from "../src/role-page-groups";
 
-test("renders each catalog page exactly once with basic and common overlap in the first section", () => {
-  const defaults = ["education-programs", "operations-inventory", "operations-meetings"];
-  const policy = { defaultPages: defaults.slice(0, 2), allowedPages: ["operations-meetings"] };
-  const html = permissionPageSections(policy, (screen, overlap) => `<i data-view="${screen.view}" data-overlap="${overlap}"></i>`);
-  const sections = [...html.matchAll(/data-rp-section="(\w+)"[^>]*>([\s\S]*?)<\/section>/g)];
-  expect(sections.map(s => s[1])).toEqual(["basic", "common", "other"]);
-  const views = sections.map(s => [...s[2].matchAll(/data-view="([^"]+)"/g)].map(item => item[1]));
-  expect(views[0].sort()).toEqual(defaults);
-  expect(sections[0][2]).toContain('data-view="operations-inventory" data-overlap="true"');
-  expect(sections[0][2]).toContain('data-view="operations-meetings" data-overlap="true"');
-  expect(views[1].sort()).toEqual(catalog.filter(screen => !defaults.includes(screen.view) && isCommonWorkGroup(screen.menu)).map(screen => screen.view).sort());
-  expect(views.flat().sort()).toEqual(catalog.map(screen => screen.view).sort());
+test("renders each editable permission in sidebar order alongside a separate work allocation status", () => {
+  const html = pageMenuSections(screen => `<i data-view="${screen.view}" data-editable="${screen.accessPolicy !== "application"}"></i>`);
+  expect([...html.matchAll(/data-rp-section="([^"]+)"/g)].map(match => match[1])).toEqual(navigationGroups.map(group => group.key));
+  const editable = [...html.matchAll(/data-view="([^"]+)" data-editable="true"/g)].map(match => match[1]);
+  const viewById = new Map(catalog.map(screen => [screen.id, screen.view]));
+  expect(editable).toEqual(navigationGroups.flatMap(group => group.screenIds.flatMap(id => viewById.get(id) ?? [])));
+  expect(editable).toHaveLength(new Set(editable).size);
+  expect(html).toContain('data-view="common-staff-duties" data-editable="false"');
+  expect(html).not.toContain('data-view="operations-library"');
 });
 
-test("renders a filtered personal list with counts in the same catalog sections", () => {
-  const html = permissionPageSections({ defaultPages: ["education-programs"], allowedPages: null }, (screen) => screen.view === "documents-library" ? "<i>자료</i>" : "");
-  expect([...html.matchAll(/data-rp-section-count>(\d+)개/g)].map(s => Number(s[1]))).toEqual([0, 1, 0]);
-  expect(html.match(/<i>자료<\/i>/g)).toHaveLength(1);
+test("search labels include sidebar captions, former page titles and companion pages", () => {
+  const labels = new Map<string, ReturnType<typeof pageMenuLabels>>();
+  pageMenuSections((screen, menu, companions) => {
+    labels.set(screen.view, pageMenuLabels(screen, menu, companions));
+    return "";
+  });
+  const inventory = labels.get("operations-inventory")!;
+  expect(inventory).toMatchObject({ title: "물품관리", combinedTitle: "물품관리 · 도서관리" });
+  expect(pageMenuSearchTerms(" 공통 업무  도서관리 ").every(term => inventory.searchText.includes(term))).toBe(true);
+  expect(inventory.searchText).toContain("구매·물품");
+  const calendar = labels.get("education-calendar")!;
+  expect(calendar.title).toBe("시간표");
 });

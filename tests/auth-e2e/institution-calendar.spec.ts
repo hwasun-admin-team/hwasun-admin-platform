@@ -2,6 +2,9 @@ import {test,expect} from "@playwright/test";
 import {scenario,seedCase,activeId,earlierId,earlierTitle,openCalendarRecord} from "./staff-workflow-fixture";
 import {accessFixtureIds as ids} from "../account-access-route-fixture";
 import {seoulToday} from "../../src/directory-presentation";
+import {emptyDutyMetadata} from "../../src/shared-duty-metadata";
+import type {SharedDuty} from "../../src/shared-staff-duty-api";
+import {dutyDateAdd} from "../../src/staff-duty-progress";
 
 test("three calendar scopes combine shared duties, confirmed dates, minimal service dates and clearly labeled current academic drafts",async({page},testInfo)=>{
  const today=seoulToday();
@@ -74,4 +77,58 @@ test("completed parent duty can request recoverable deletion without reopening i
  await drawer.getByRole("button",{name:"O 삭제",exact:true}).click();
  await expect.poll(()=>command?.op).toBe("delete");
  expect(command).toMatchObject({id:earlierId,childIndex:null});
+});
+
+test("calendar separates institution, team and personal bands in both views without repainting a DOT", async ({ page }) => {
+  const today = seoulToday();
+  const start = dutyDateAdd(today, -new Date(today + "T00:00:00Z").getUTCDay());
+  const institutionTitle = "합성 기관 일정 색상";
+  const bands = [
+    { scope: "administration", label: "행정팀", owner: ids.applicant, shared: true, color: "rgb(156, 77, 32)" },
+    { scope: "education", label: "교육팀", owner: ids.staff, shared: true, color: "rgb(140, 112, 0)" },
+    { scope: "personal", label: "내 업무", owner: ids.operator, shared: false, color: "rgb(98, 102, 107)" },
+  ] as const;
+  const due = bands.map((_, index) => dutyDateAdd(start, index + 1));
+  const records = bands.map(({ label, owner }, index) => {
+    const id = "98000000-0000-4000-8000-00000000009" + index;
+    return { ...seedCase(false), id, dutyId: id, title: "합성 " + label + " 띠 일정", assigneeId: owner, dueOn: due[index] };
+  });
+  const dotColor = "#27745d";
+  const dotId = "98000000-0000-4000-8000-000000000099";
+  const dot = { ...seedCase(false), id: dotId, dutyId: dotId, title: "합성 점 일정", dueOn: dutyDateAdd(start, 4) };
+  const overrides = new Map<string, Partial<SharedDuty>>();
+  for (const [index, band] of bands.entries()) {
+    overrides.set(records[index].dutyId, {
+      visibility: band.shared ? "team" : "private",
+      metadata: { ...emptyDutyMetadata, leadTeam: band.scope === "administration" ? "행정팀" : "교육팀" },
+      // A personal record can already have both a saved team label and a chosen tint.
+      calendar: { importance: "normal", startOn: null, recurring: false, color: band.shared ? null : "#526f86" },
+    });
+  }
+  overrides.set(dotId, { calendar: { importance: "low", startOn: null, recurring: false, color: dotColor } });
+  await scenario(page, "operator", [...records, dot], { calendarOverrides: overrides });
+  await page.route("**/rest/v1/rpc/portal_institution_calendar_read_v1", route => route.fulfill({ json: {
+    projectId: ids.project, actorId: ids.operator, canManage: true,
+    events: [{ id: "synthetic-colour-institution", title: institutionTitle, kind: "committee", start: today, end: today, revision: 1, source: "academic" }],
+  } }));
+
+  await page.getByRole("group", { name: "업무 범위", exact: true }).getByRole("button", { name: "전체 업무", exact: true }).click();
+  for (const mode of ["월간", "주간"]) {
+    await page.getByRole("button", { name: mode, exact: true }).click();
+    for (const [index, band] of bands.entries()) {
+      const ribbon = page.locator(`.shared-duty-calendar-segment[data-calendar-band-scope="${band.scope}"]`);
+      const title = ribbon.getByRole("button", { name: "업무 상세 보기 · " + records[index].title, exact: true });
+      await expect(title).toBeVisible();
+      await expect(title).toHaveAccessibleDescription(new RegExp(band.label));
+      await expect(ribbon).toHaveCSS("border-inline-start-color", band.color);
+      if (band.scope === "personal") await expect(ribbon).toHaveAttribute("data-color", "#526f86");
+    }
+    const event = page.locator('[data-calendar-band-scope="institution"]').getByText(institutionTitle, { exact: true }).locator("..");
+    await expect(event).toBeVisible();
+    await expect(event).toHaveAccessibleDescription("교육원 일정");
+    await expect(event).toHaveCSS("border-inline-start-color", "rgb(35, 115, 84)");
+    const swatch = page.locator(`.shared-duty-calendar-swatch[data-color="${dotColor}"]`);
+    await expect(swatch).toBeVisible();
+    await expect(swatch).not.toHaveAttribute("data-calendar-band-scope");
+  }
 });

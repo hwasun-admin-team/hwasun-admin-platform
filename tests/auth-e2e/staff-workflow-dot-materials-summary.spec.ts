@@ -57,6 +57,68 @@ test("an empty one-off DOT stays on one line and its keyboard materials action r
   await expect(more).toBeFocused();
 });
 
+test("DOT expense opens after move and saves each combination independently with an optional subject", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { commands, cases } = await scenario(page, "staff", [workWithDots()]);
+  const drawer = await openCalendarRecord(page, activeTitle);
+  const stage = await expandCalendarStage(drawer, seedStep.key);
+  const first = stage.locator('[data-workflow-subtask="empty"]');
+  const second = stage.locator('[data-workflow-subtask="repeat"]');
+  const more = first.getByRole("button", { name: "점 업무 더보기 · 간단 점검" });
+  await more.press("Enter");
+  const orderedNames = await first.getByRole("menuitem").allTextContents();
+  expect(orderedNames.indexOf("지출 방법")).toBe(orderedNames.indexOf("이동") + 1);
+  await first.getByRole("menuitem", { name: "지출 방법 · 간단 점검" }).press("Enter");
+  const form = first.getByRole("form", { name: "지출 방법", exact: true });
+  await expect(form.getByLabel("예산 출처")).toBeFocused();
+  const save = form.getByRole("button", { name: "지출 방법 저장", exact: true });
+  await form.getByLabel("예산 출처").selectOption("교육청");
+  await expect(save).toBeDisabled();
+  await form.getByLabel("결제 방식").selectOption("카드");
+  await save.click();
+  await expect(first.getByText("교육청 카드", { exact: true })).toBeVisible();
+
+  await second.getByRole("button", { name: "점 업무 더보기 · 정기 점검" }).click();
+  await second.getByRole("menuitem", { name: "지출 방법 · 정기 점검" }).click();
+  const secondForm = second.getByRole("form", { name: "지출 방법", exact: true });
+  await secondForm.getByLabel("예산 출처").selectOption("지자체");
+  await secondForm.getByLabel("결제 방식").selectOption("계좌이체");
+  await secondForm.getByLabel("지출과목 (선택)").fill("  차량 임차  ");
+  await secondForm.getByRole("button", { name: "지출 방법 저장", exact: true }).click();
+  await expect(second.getByText("지자체 계좌이체 · 차량 임차", { exact: true })).toBeVisible();
+  await expect(first.getByText("교육청 카드", { exact: true })).toBeVisible();
+  expect(commands.at(-1)).toMatchObject({
+    op: "editTimeline", action: "update", stepKey: seedStep.key,
+    subtasks: [
+      expect.objectContaining({ key: "empty", expense: { budgetSource: "교육청", paymentMethod: "카드" } }),
+      expect.objectContaining({ key: "repeat", expense: { budgetSource: "지자체", paymentMethod: "계좌이체", subject: "차량 임차" } }),
+      expect.objectContaining({ key: "hint", evidenceHint: "확인서 원본" }),
+      expect.objectContaining({ key: "file" }),
+    ],
+  });
+  await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+  const agendaEntry = page.locator(`.shared-duty-calendar-agenda [data-agenda-task="${activeId}"]`);
+  await expect(agendaEntry).toContainText("교육청·카드, 지자체·계좌이체");
+  await expect(agendaEntry).not.toContainText("차량 임차");
+  await page.reload();
+  const reopenedDrawer = await openCalendarRecord(page, activeTitle);
+  const reopened = await expandCalendarStage(reopenedDrawer, seedStep.key);
+  await expect(reopened.getByText("교육청 카드", { exact: true })).toBeVisible();
+  await expect(reopened.getByText("지자체 계좌이체 · 차량 임차", { exact: true })).toBeVisible();
+  const deleted = reopened.locator('[data-workflow-subtask="empty"]');
+  await deleted.getByRole("button", { name: "점 업무 더보기 · 간단 점검" }).click();
+  await deleted.getByRole("menuitem", { name: "지출 방법 · 간단 점검" }).click();
+  await deleted.getByLabel("결제 방식").selectOption("계좌이체");
+  const current = cases.get(activeId)!;
+  current.steps[0].subtasks = current.steps[0].subtasks?.filter(dot => dot.key !== "empty");
+  current.revision++;
+  await deleted.getByRole("button", { name: "지출 방법 저장", exact: true }).click();
+  await reopenedDrawer.getByRole("button", { name: "미저장 입력 취소" }).click();
+  await expect(deleted).toHaveCount(0);
+  await reopenedDrawer.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(reopenedDrawer).toBeHidden();
+});
+
 test("a teammate can open an authorized original directly while an empty DOT has no materials action", async ({page}) => {
   await scenario(page,"applicant",[workWithDots()],{files:[source]});
   await page.goto("/?view=common-staff-duties&dutyCase=" + activeId);

@@ -1,13 +1,23 @@
 import { useId, type ReactNode } from "react";
 import { DutyRecurrenceFields, dutyRepeatLabels } from "./shared-duty-calendar-settings";
 import { DutyBudgetAmount } from "./shared-duty-budget-amount";
+import { dutyBandPalette } from "./shared-duty-calendar-colors";
 import { SharedDutyDateFields } from "./shared-duty-date-picker";
 import { dutyDateSummary } from "./shared-duty-editor";
 import type { DutyMetadata } from "./shared-duty-metadata";
 import { opsDate } from "./operations-model";
-import { validSharedDutyColor, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+import { dutyBandScopes, isDutyBandScope, validSharedDutyColor, type DutyBandScope, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
 
 type MetadataFieldProps = { value: DutyMetadata; onChange: (value: DutyMetadata) => void };
+export function DutyExpenditureField({ value, onChange }: { value: boolean | null; onChange: (value: boolean) => void }) {
+  const name = useId();
+  return <fieldset className="duty-editor-choices">
+    <legend>지출 여부</legend>
+    <label><input type="radio" name={name} checked={value === true} onChange={() => onChange(true)} />지출 있음</label>
+    <label><input type="radio" name={name} checked={value === false} onChange={() => onChange(false)} />지출 없음</label>
+  </fieldset>;
+}
+
 export function DutyBudgetFields({value,onChange,expenditureLocked = false}: MetadataFieldProps & { expenditureLocked?: boolean }) {
   const sourceHint = useId();
   return <>
@@ -26,9 +36,22 @@ export function DutyBudgetFields({value,onChange,expenditureLocked = false}: Met
     </>}
   </>;
 }
-export function DutyTeamField({value,onChange}: MetadataFieldProps) {
-  return <label>주관 팀<select value={value.leadTeam ?? ""} onChange={event => onChange({...value,leadTeam:(event.target.value || null) as DutyMetadata["leadTeam"]})}>
-    <option value="">미지정</option><option>교육팀</option><option>행정팀</option></select></label>;
+export function DutyOwnerField({ value, legacyScope, onChange }: {
+  value?: DutyBandScope | null;
+  legacyScope?: DutyBandScope;
+  onChange: (value: DutyBandScope) => void;
+}) {
+  const name = useId();
+  const selected = value ?? legacyScope;
+  return <fieldset className="duty-editor-choices">
+    <legend>주관</legend>
+    {dutyBandScopes.map(scope => <label key={scope}>
+      <input type="radio" name={name} checked={selected === scope}
+        onChange={() => onChange(scope)} onClick={() => { if (selected === scope) onChange(scope); }} />
+      <span className="duty-owner-swatch" aria-hidden="true" style={{ backgroundColor: dutyBandPalette[scope].color }} />
+      {dutyBandPalette[scope].label}
+    </label>)}
+  </fieldset>;
 }
 export function DutyNotesField({value,onChange,children}: MetadataFieldProps & {children?:ReactNode}) {
   return <><label>업무 메모<textarea rows={4} maxLength={2000} value={value.memo}
@@ -60,7 +83,8 @@ export function calendarSettingsError(calendar: SharedDutyCalendarSettings, dueO
   if (calendar.startTime && calendar.endTime && calendar.startTime > calendar.endTime && !(calendar.startOn && dueOn && calendar.startOn < dueOn)) return "종료 시간은 시작 시간과 같거나 늦어야 합니다.";
   if (calendar.repeat && (!calendar.recurring || !calendar.startOn && !dueOn)) return "반복 주기를 지정하려면 시작일이나 마감일을 입력해 주세요.";
   if (calendar.startOn && !opsDate(calendar.startOn) || calendar.color !== null && !validSharedDutyColor(calendar.color) ||
-      calendar.defaultColor !== undefined && !validSharedDutyColor(calendar.defaultColor)) {
+      calendar.defaultColor !== undefined && !validSharedDutyColor(calendar.defaultColor) ||
+      calendar.bandScope != null && !isDutyBandScope(calendar.bandScope)) {
     return "시작일과 표시 색을 확인해 주세요.";
   }
   return "";

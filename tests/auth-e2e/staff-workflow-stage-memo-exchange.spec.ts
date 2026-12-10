@@ -215,7 +215,9 @@ test("the material recipient can reuse a matching earlier exchange while another
     const target=compose.getByRole("combobox",{name:"요청 대상",exact:true});
     const requestedDot=await target.locator("option").filter({hasText:names.dot}).getAttribute("value");
     await target.selectOption(requestedDot!);
-    await compose.getByLabel("받는 담당자",{exact:false}).selectOption(ids.applicant);
+    const applicant = compose.getByRole("checkbox", {name:/자료 담당/});
+    const operator = compose.locator(`input[name="help-recipients"][value="${ids.operator}"]`);
+    await applicant.check();
     const loadOriginals=compose.getByRole("button",{name:"공유할 파일 조회"});
     await expect(compose.getByText("선택한 자료 0개").or(loadOriginals)).toBeVisible();
     if (await loadOriginals.isVisible()) await loadOriginals.click();
@@ -227,9 +229,13 @@ test("the material recipient can reuse a matching earlier exchange while another
     await expect(explicitlyShared).not.toBeChecked();
     await explicitlyShared.check();
     await expect(compose.getByText("선택한 자료 1개")).toBeVisible();
-    await compose.getByLabel("받는 담당자",{exact:false}).selectOption(ids.operator);
+    await operator.check();
+    await expect(compose.getByRole("group", {name:"자료 담당 님에게 제공할 자료"}).getByRole("checkbox", {name:sharedName})).toBeChecked();
+    await expect(compose.getByRole("group", {name:"다른 담당 님에게 제공할 자료"}).getByRole("checkbox", {name:sharedName})).toHaveCount(0);
+    await applicant.uncheck();
     await expect(explicitlyShared).toHaveCount(0);
-    await compose.getByLabel("받는 담당자",{exact:false}).selectOption(ids.applicant);
+    await operator.uncheck();
+    await applicant.check();
     await expect(explicitlyShared).not.toBeChecked();
     await explicitlyShared.check();
     await compose.getByLabel("요청할 자료",{exact:false}).fill(material);
@@ -248,7 +254,7 @@ test("the material recipient can reuse a matching earlier exchange while another
     expect(await mayReadObject(ids.applicant,privatePath)).toBe(false);
     const participants = detail.locator(".workflow-help-participants");
     await expect(participants).toContainText("요청자 교육 담당");
-    await expect(participants).toContainText("담당자 자료 담당");
+    await expect(participants).toContainText("자료 담당 자료 담당");
     await expect(detail).toContainText(material);
     await expect(detail).toContainText(note);
     const shared = detail.getByRole("region",{name:"요청자가 공유한 자료"});

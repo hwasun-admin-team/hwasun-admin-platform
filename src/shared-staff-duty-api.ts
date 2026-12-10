@@ -6,6 +6,7 @@ import type { DutyWorkType } from "./staff-duty-progress-types";
 
 import type { WorkflowFileReference } from "./staff-workflow-map-files";
 import { validDutyMetadata, type DutyMetadata } from "./shared-duty-metadata";
+import { parseWorkflowDotExpense, type WorkflowDotExpense } from "./staff-workflow-dot-expense";
 
 export type SharedDutyScope = { userId: string; projectId: string };
 export type SharedDutyView = "mine" | "institution";
@@ -49,11 +50,16 @@ export type DutyDetailsHistoryEntry = {
   actorName: string; recordedAt: string; revision: number; before: DutyDetailsHistoryValues; after: DutyDetailsHistoryValues;
 };
 
+export const dutyBandScopes = ["institution", "administration", "education", "personal"] as const;
+export type DutyBandScope = typeof dutyBandScopes[number];
+export const isDutyBandScope = (value: unknown): value is DutyBandScope => dutyBandScopes.some(scope => scope === value);
+
 export type SharedDutyCalendarSettings = {
   startOn: string | null;
   importance: "normal" | "high" | "low";
   color: string | null;
   defaultColor?: string;
+  bandScope?: DutyBandScope | null;
   startTime?: string | null;
   endTime?: string | null;
   recurring: boolean;
@@ -72,6 +78,7 @@ export type DutyLinkedDotColor = { childIndex: number | null; occurrenceOn: stri
 
 export type SharedDuty = DutyAssignment & {
   linkedDotColors?: DutyLinkedDotColor[];
+  dotExpenses?: WorkflowDotExpense[];
   id: string;
   title: string;
   assigneeId: string;
@@ -219,11 +226,11 @@ function parseHistoryValues(input: unknown): DutyDetailsHistoryValues {
 
 function parseCalendar(input: unknown, dueOn: string | null): SharedDutyCalendarSettings {
   const value = row(input);
-  const { startOn, importance, color, recurring, defaultColor } = value;
+  const { startOn, importance, color, recurring, defaultColor, bandScope } = value;
   if ((startOn !== null && !opsDate(startOn)) || (startOn && dueOn && startOn > dueOn) ||
       (importance !== "normal" && importance !== "high" && importance !== "low") ||
       (color !== null && !validSharedDutyColor(color)) || (defaultColor !== undefined && !validSharedDutyColor(defaultColor)) ||
-      typeof recurring !== "boolean") return malformed();
+      (bandScope != null && !isDutyBandScope(bandScope)) || typeof recurring !== "boolean") return malformed();
   const repeat = parseRepeat(value.repeat, recurring && !!(startOn || dueOn));
   const times: Pick<SharedDutyCalendarSettings, "startTime" | "endTime"> = {};
   for (const key of ["startTime","endTime"] as const) {
@@ -233,7 +240,8 @@ function parseCalendar(input: unknown, dueOn: string | null): SharedDutyCalendar
     times[key] = time;
   }
   return { startOn, importance, color, recurring, ...times,
-    ...(defaultColor === undefined ? {} : { defaultColor }), ...(repeat ? { repeat } : {}) };
+    ...(defaultColor === undefined ? {} : { defaultColor }), ...(bandScope === undefined ? {} : { bandScope }),
+    ...(repeat ? { repeat } : {}) };
 }
 
 function parseBoardSource(input: unknown, childCount: number): SharedDutyBoardSource {
@@ -269,6 +277,15 @@ function parseLinkedDotColors(value: unknown): DutyLinkedDotColor[] {
   });
 }
 
+function parseDotExpenses(value: unknown): WorkflowDotExpense[] {
+  if (!Array.isArray(value)) return malformed();
+  return value.map(item => {
+    const expense = parseWorkflowDotExpense(item);
+    if (!expense) return malformed();
+    return { budgetSource: expense.budgetSource, paymentMethod: expense.paymentMethod };
+  });
+}
+
 function parseTask(input: unknown): SharedDuty {
   const task = row(input);
   const visibility = task.visibility;
@@ -300,6 +317,7 @@ function parseTask(input: unknown): SharedDuty {
     ...(task.datePresence == null ? {} : { datePresence: parseDatePresence(task.datePresence, structure?.checklist.length ?? 0) }),
     ...(task.calendar == null ? {} : { calendar: parseCalendar(task.calendar, dueOn) }),
     ...(task.metadata === undefined ? {} : { metadata: validDutyMetadata(task.metadata) ? task.metadata : malformed() }),
+    ...(task.dotExpenses === undefined ? {} : { dotExpenses: parseDotExpenses(task.dotExpenses) }),
     ...(task.linkedDotColors === undefined ? {} : { linkedDotColors: parseLinkedDotColors(task.linkedDotColors) }),
     ...(task.purchaseLinked === undefined ? {} : { purchaseLinked: typeof task.purchaseLinked === "boolean" ? task.purchaseLinked : malformed() }),
     ...(completedSubtasks ? { completedSubtasks } : {}),

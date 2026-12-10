@@ -3,6 +3,7 @@ import type { WorkflowRegistrationSource } from "./staff-workflow-whiteboard";
 import { purchasePhaseForStep } from "./staff-workflow-purchase-stages";
 import type { WorkflowArchiveClass } from "./staff-workflow-map";
 import { validSharedDutyColor, type SharedDutyCommand } from "./shared-staff-duty-api";
+import { parseWorkflowDotExpense, type WorkflowDotExpense } from "./staff-workflow-dot-expense";
 
 export const workflowCategoryLabels = {
   inspection: "납품 물품검수",
@@ -35,7 +36,9 @@ export type WorkflowStepStatus = keyof typeof workflowStatusLabels;
 export const workflowDotRecurrenceLabels = { once: "일회성", repeat: "반복" } as const;
 export const workflowDotDefaultColor = "#000000";
 export type WorkflowDotSettings = { color?: string; recurrence?: keyof typeof workflowDotRecurrenceLabels };
-export type WorkflowStageSubtask = WorkflowDotSettings & { key: string; title: string; important: boolean; done: boolean; evidenceHint?: string };
+export type WorkflowStageSubtask = WorkflowDotSettings & {
+  key: string; title: string; important: boolean; done: boolean; evidenceHint?: string; expense?: WorkflowDotExpense | null;
+};
 export type WorkflowStepPlan = { estimatedMinutes?: number | null; subtasks?: WorkflowStageSubtask[] };
 export type WorkflowStepDefinition = WorkflowStepPlan & { key: string; title: string; requirement: WorkflowRequirement; hint?: string };
 export type WorkflowStep = WorkflowStepDefinition & {
@@ -137,11 +140,12 @@ export function validWorkflowStepPlan({ estimatedMinutes, subtasks }: { estimate
   const keys = new Set<string>();
   for (const item of subtasks) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return false;
-    const { key, title, important, done, evidenceHint, color, recurrence } = item;
+    const { key, title, important, done, evidenceHint, color, recurrence, expense } = item;
     if (typeof key !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(key) || keys.has(key) ||
         typeof title !== "string" || !title.trim() || [...title].length > workflowStepTitleLimit ||
         color !== undefined && !validSharedDutyColor(color) ||
         recurrence !== undefined && recurrence !== "once" && recurrence !== "repeat" ||
+        expense != null && !parseWorkflowDotExpense(expense) ||
         typeof important !== "boolean" || typeof done !== "boolean" || !allowCompleted && done ||
         evidenceHint !== undefined && (typeof evidenceHint !== "string" || [...evidenceHint].length > workflowStepTitleLimit ||
           /[\u0000-\u001f\u007f]/u.test(evidenceHint))) return false;
@@ -154,8 +158,9 @@ export function parseWorkflowStepPlan({ estimatedMinutes, subtasks }: Record<str
   if (!validWorkflowStepPlan({ estimatedMinutes, subtasks })) return invalid();
   return {
     ...(typeof estimatedMinutes === "number" || estimatedMinutes === null ? { estimatedMinutes } : {}),
-    ...(Array.isArray(subtasks) ? { subtasks: subtasks.map(({ key, title, important, done, evidenceHint, color, recurrence }) =>
-      ({ key, title, important, done, ...(color && { color }), ...(recurrence && { recurrence }), ...(evidenceHint ? { evidenceHint } : {}) })) } : {}),
+    ...(Array.isArray(subtasks) ? { subtasks: subtasks.map(({ key, title, important, done, evidenceHint, color, recurrence, expense }) =>
+      ({ key, title, important, done, ...(color && { color }), ...(recurrence && { recurrence }), ...(evidenceHint ? { evidenceHint } : {}),
+        ...(expense !== undefined && { expense: expense === null ? null : parseWorkflowDotExpense(expense) }) })) } : {}),
   };
 }
 

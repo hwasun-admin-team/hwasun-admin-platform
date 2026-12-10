@@ -42,7 +42,7 @@ test("an existing book can rescan its barcode without discarding unsaved edits",
   const barcodeSection = detail.getByRole("region", { name: "실물 바코드 관리" });
   await expect(barcodeSection.getByText(isbn, { exact: true })).toBeVisible();
   await expect(detail.getByRole("textbox", { name: "국제표준도서번호(ISBN)", exact: true })).toHaveValue(isbn);
-  const classification = await detail.getByRole("combobox", { name: "도서 분류번호" }).boundingBox();
+  const classification = await detail.getByRole("textbox", { name: "한국십진분류번호" }).boundingBox();
   const barcode = await barcodeSection.boundingBox();
   expect(barcode!.y).toBeGreaterThan(classification!.y + classification!.height);
 

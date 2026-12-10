@@ -27,7 +27,8 @@ function catalogPage(books: LibraryBook[], q: CatalogQuery): LibraryList {
     recheck: books.filter(b => b.recheckReason).length,
   };
   const results = books.filter(b =>
-    [b.title, libraryBookNumber(b), b.author, b.publisher, b.isbn ?? "", b.barcode ?? ""].some(t => t.includes(q.search)) &&
+    ([b.title, libraryBookNumber(b), b.author, b.publisher, b.isbn ?? "", b.barcode ?? ""].some(t => t.includes(q.search)) ||
+      b.kdcClassification === q.search) &&
     (!q.needsInfo || b.needsInfo) && (q.status === "all" || (q.status === "verified" && b.verified) ||
       (q.status === "unverified" && !b.verified) || (q.status === "loaned" && b.loaned) ||
       (q.status === "available" && b.verified && !b.loaned) || (q.status === "recheck" && !!b.recheckReason)));
@@ -223,7 +224,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       const serial = nextSerial(), displayed = nextDisplayNumber();
       const book = { serial, ...(displayed !== serial ? { bookNumber: String(displayed) } : {}),
         id: randomUUID(), title: cmd.title, author: cmd.author ?? "", publisher: cmd.publisher ?? "", note: "",
-        barcode: cmd.barcode, isbn: cmd.isbn ?? null, storageLocation: cmd.storageLocation ?? "", verified: true, loaned: false, revision: 1 };
+        barcode: cmd.barcode, isbn: cmd.isbn ?? null, kdcClassification: cmd.kdcClassification ?? null,
+        storageLocation: cmd.storageLocation ?? "", verified: true, loaned: false, revision: 1 };
       addedIds.add(book.id);
       books.push(book);
       return route.fulfill({ json: { id: book.id } });
@@ -239,7 +241,8 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       const copies = Array.from({ length: cmd.count }, (_, index) => ({
         id: randomUUID(), serial: firstSerial + index, bookNumber: prefix + (lastSuffix + 1 + index),
         title: book.title, author: book.author, publisher: book.publisher, note: "", isbn: book.isbn ?? null,
-        classificationCode: book.classificationCode ?? null, barcode: null, verified: false, loaned: false, revision: 1,
+        classificationCode: book.classificationCode ?? null, kdcClassification: book.kdcClassification ?? null,
+        barcode: null, verified: false, loaned: false, revision: 1,
       }));
       copies.forEach(copy => addedIds.add(copy.id));
       books.push(...copies);
@@ -276,6 +279,7 @@ export async function libraryFixture(page: Page, actor: "operator" | "staff" | "
       if (cmd.dismissQuick || cmd.classificationCode != null) dismissedQuick.add(book.id);
       Object.assign(book, { title: cmd.title, author: cmd.author, publisher: cmd.publisher, note: cmd.note,
         ...(cmd.classificationCode === undefined ? {} : { classificationCode: cmd.classificationCode }),
+        ...(cmd.kdcClassification === undefined ? {} : { kdcClassification: cmd.kdcClassification }),
         ...(cmd.barcode === undefined ? {} : { barcode: cmd.barcode }), ...(cmd.isbn === undefined ? {} : { isbn: cmd.isbn }),
         ...(cmd.storageLocation === undefined ? {} : { storageLocation: cmd.storageLocation }) });
     } else if (cmd.op === "condition") {
