@@ -920,7 +920,6 @@ function pruneRestrictedLinks(host: Element) {
   const controls = Array.from(host.querySelectorAll<HTMLElement>(selector));
   if (host instanceof HTMLElement && host.matches(selector)) controls.push(host);
   for (const element of controls) {
-    if (element instanceof HTMLAnchorElement && element.getAttribute("href") === privacyNoticeHref) continue;
     let destination = element.dataset.go;
     if (!destination && element.hasAttribute("data-inventory-quick-scan")) destination = "구매·물품";
     if (!destination && element instanceof HTMLAnchorElement && element.origin === window.location.origin)

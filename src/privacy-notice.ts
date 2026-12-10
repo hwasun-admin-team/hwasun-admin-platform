@@ -1,6 +1,6 @@
 import "./privacy-notice.css";
 
-export const privacyNoticeHref = "?view=privacy-policy";
+export const privacyNoticeHref = "/privacy.html";
 
 export function signupPrivacyNoticeView(): string {
   return `<section class="signup-privacy-notice" aria-labelledby="signup-privacy-title">

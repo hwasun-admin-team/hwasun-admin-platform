@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const title = "개인정보 처리방침";
-const href = "?view=privacy-policy";
+const href = "/privacy.html";
 
 test("the privacy notice loads directly without authentication or protected data requests", async ({ page }) => {
   const backendRequests: string[] = [];
@@ -10,7 +10,7 @@ test("the privacy notice loads directly without authentication or protected data
     return route.abort();
   });
 
-  await page.goto("/" + href);
+  await page.goto(href);
   await expect(page.getByRole("main").getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible();
   await expect(page.locator("#login-form")).toHaveCount(0);
   expect(backendRequests).toEqual([]);
