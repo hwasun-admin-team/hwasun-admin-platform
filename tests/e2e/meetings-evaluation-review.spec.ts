@@ -119,8 +119,8 @@ test("evaluation imports actual schema, keeps multiline responses and automatica
   await expect(page.locator("#evaluation-workspace h1")).toHaveText(
     "만족도·모니터링",
   );
-  await page.locator("#ew-start").fill("2026-11-01T09:00");
-  await page.locator("#ew-end").fill("2026-11-30T18:00");
+  await page.locator("#ew-start").fill("2026-11-01");
+  await page.locator("#ew-end").fill("2026-11-30");
   await page.locator("#ew-popup").click();
   await expect(page.getByRole("dialog")).toContainText("미응시");
   await page.locator("#ew-close").click();

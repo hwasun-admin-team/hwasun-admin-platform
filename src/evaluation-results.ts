@@ -61,8 +61,15 @@ export function parseEvaluation(
   kind: EvaluationKind,
   sourceName = "결과 표",
 ): EvaluationData {
-  const table = evaluationRows(text),
-    headers = table.shift();
+  const [headers, ...rows] = evaluationRows(text);
+  return parseEvaluationTable(headers, rows, kind, sourceName);
+}
+export function parseEvaluationTable(
+  headers: readonly string[] | undefined,
+  table: readonly (readonly string[])[],
+  kind: EvaluationKind,
+  sourceName: string,
+): EvaluationData {
   const expected =
     kind === "satisfaction" ? satisfactionHeaders : monitoringHeaders;
   const rankColumn =
