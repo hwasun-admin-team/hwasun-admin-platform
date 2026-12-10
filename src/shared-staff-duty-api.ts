@@ -121,7 +121,8 @@ export type SharedDutyCommand =
   | { op: "setCalendar"; id: string; calendar: SharedDutyCalendarSettings; expectedRevision: number };
 
 export class SharedDutyError extends Error {
-  constructor(readonly code: "access" | "invalid" | "unavailable", message: string, readonly reason?: "revision" | "referenceFiles" | "stageLink") { super(message); }
+  constructor(readonly code: "access" | "invalid" | "unavailable", message: string,
+    readonly reason?: "revision" | "referenceFiles" | "stageLink" | "linkedRecords") { super(message); }
 }
 
 export function stageLinkChangedError() {
@@ -336,7 +337,7 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
         throw new SharedDutyError("invalid", "현재 기관에서 사용할 수 있는 업무 카테고리를 다시 선택해 주세요.");
       }
       if (error.message === "staff_duty_flow_record_in_use") {
-        throw new SharedDutyError("invalid", "연결된 DOT 또는 인계 기록이 있는 업무입니다. 기록을 보존하려면 업무를 완료해 주세요.");
+        throw new SharedDutyError("invalid", "협조 요청, 인계, 자료 또는 지출 등 연결 기록이 남아 있어 업무 전체를 삭제할 수 없습니다.", "linkedRecords");
       }
       if (error.message === "staff_duty_revision_conflict") {
         throw new SharedDutyError("invalid", "다른 창이나 직원이 먼저 저장했습니다. 최신 업무를 확인한 뒤 다시 수정해 주세요.", "revision");
