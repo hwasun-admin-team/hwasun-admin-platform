@@ -622,7 +622,10 @@ for (const mobile of [false, true]) test(`approved staff open common duties with
   const workspace = page.getByRole("region", { name: "공통업무 통합 업무분장" });
   await expect(calendar(workspace)).toBeVisible();
   await expect(workspace.getByRole("button", { name: "내 업무 등록" })).toBeEnabled();
-  await expect(workspace.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
+  const scope = workspace.getByRole("group", { name: "업무 범위", exact: true });
+  await expect(scope.getByRole("button")).toHaveText(["내 업무", "공유 업무", "전체 업무"]);
+  await expect(scope.getByRole("button", { name: "내 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(workspace.getByRole("combobox", { name: "담당자별 보기", exact: true })).toHaveCount(0);
   await expect(workspace.locator("[data-common-duty-draft], #staff-duty-workspace")).toHaveCount(0);
   const openBoard = boardTab(workspace);
   await expect(calendarTab(workspace)).toHaveText("내 캘린더");
@@ -867,9 +870,16 @@ test("personal calendar opens first and uses the signed-in assignee while admini
     await expect(staffAgenda.getByText(teamTitle, { exact: true })).toBeVisible();
     await expect(staffAgenda.getByRole("button", { name: `완료 · ${teamTitle}`, exact: true })).toHaveCount(0);
     await expect(staffPanel.getByText(managerTitle, { exact: true })).toHaveCount(0);
-    await expect(staffPanel.getByRole("button", { name: "전체 업무", exact: true })).toHaveCount(0);
+    const staffScope = staffPanel.getByRole("group", { name: "업무 범위", exact: true });
+    const staffCombined = staffScope.getByRole("button", { name: "전체 업무", exact: true });
+    await staffCombined.click();
+    await expect(staffCombined).toHaveAttribute("aria-pressed", "true");
+    await expect(staffAgenda.getByText(selfTitle, { exact: true })).toBeVisible();
+    await expect(staffAgenda.getByText(teamTitle, { exact: true })).toBeVisible();
+    await expect(staffPanel.getByText(managerTitle, { exact: true })).toHaveCount(0);
     await expect(staffPanel.getByRole("button", { name: "업무분장표 초안", exact: true })).toHaveCount(0);
     await expect(staffPanel.getByRole("combobox", { name: "담당자별 보기", exact: true })).toHaveCount(0);
+    await staffScope.getByRole("button", { name: "내 업무", exact: true }).click();
     await day(staffCalendar, today).press("ArrowRight");
     await expect(day(staffCalendar, tomorrow)).toHaveAttribute("aria-pressed", "true");
     await expect(day(staffCalendar, tomorrow)).toBeFocused();
@@ -978,10 +988,18 @@ test("education lead separates personal work from read-only shared team duties",
   await page.goto(`/?view=${staffDutyView}`);
   const panel = page.locator(".common-duty-shared"), agenda = calendar(panel).locator(".shared-duty-calendar-agenda");
   const myTasks = panel.getByRole("button", { name: "내 업무", exact: true });
-  const teamTasks = panel.getByRole("button", { name: "팀원 공유 업무", exact: true });
+  const teamTasks = panel.getByRole("button", { name: "공유 업무", exact: true });
   await expect(myTasks).toHaveAttribute("aria-pressed", "true");
   await expect(agenda.getByText(own, { exact: true })).toBeVisible();
   await expect(agenda.getByText(shared, { exact: true })).toHaveCount(0);
+  const allCalendarTasks = panel.getByRole("button", { name: "전체 업무", exact: true });
+  await allCalendarTasks.click();
+  await expect(allCalendarTasks).toHaveAttribute("aria-pressed", "true");
+  await expect(agenda.getByText(own, { exact: true })).toBeVisible();
+  await expect(agenda.getByText(shared, { exact: true })).toBeVisible();
+  for (const title of [privatePeer, otherTeam]) {
+    await expect(agenda.getByText(title, { exact: true })).toHaveCount(0);
+  }
   await teamTasks.click();
   await expect(teamTasks).toHaveAttribute("aria-pressed", "true");
   for (const title of [own, privatePeer, otherTeam]) {
@@ -1000,6 +1018,7 @@ test("education lead separates personal work from read-only shared team duties",
   await expect(middleAction).toBeFocused();
   await drawer.getByRole("button", { name: "닫기", exact: true }).click();
   await openWorkList(panel);
+  await expect(panel.getByRole("button", { name: "팀원 공유 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByRole("region", { name: "오늘", exact: true }).getByText(shared, { exact: true })).toBeVisible();
   await myTasks.click();
   await expect(panel.getByRole("region", { name: "오늘", exact: true }).getByText(own, { exact: true })).toBeVisible();
