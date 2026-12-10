@@ -21,8 +21,6 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense,
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const completion = useRef<HTMLButtonElement>(null);
-  const restoreCompletion = useRef(false);
   const [open, setOpen] = useState(false);
   const [choosingRevision, setChoosingRevision] = useState<number | null>(null);
   const more = !!(onEdit || onEditExpense || onRemove || moveControls || onPlan || onHelp || materialsId);
@@ -61,12 +59,6 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense,
     };
   }, [open, disabled]);
 
-  useLayoutEffect(() => {
-    if (disabled || !restoreCompletion.current) return;
-    restoreCompletion.current = false;
-    if (document.activeElement === document.body) completion.current?.focus({ preventScroll: true });
-  }, [disabled, dot]);
-
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape" || event.key === "Tab") {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); }
@@ -92,9 +84,10 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense,
     <div className="workflow-controls workflow-timeline-branch-actions">
       {onInspect && <WorkflowActionButton icon="checklist" disabled={disabled} aria-pressed={inspected}
         label={"점 업무 정보 · " + dot.title} tooltip="점 업무 정보" onClick={event => onInspect(dot, event.currentTarget)} />}
-      {onToggleDone && <WorkflowActionButton ref={completion} icon="check" disabled={disabled} aria-pressed={done}
+      {/* Keep focus on this control while its completion state is being saved. */}
+      {onToggleDone && <WorkflowActionButton icon="check" aria-disabled={disabled || undefined} aria-pressed={done}
         label={(done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + dot.title} tooltip={done ? "완료 취소" : "완료"}
-        onClick={() => { restoreCompletion.current = true; onToggleDone(dot); }} />}
+        onClick={disabled ? undefined : () => onToggleDone(dot)} />}
       {more && <>
         <WorkflowActionButton ref={trigger} icon="more" disabled={disabled}
           label={"점 업무 더보기 · " + dot.title} tooltip="점 업무 더보기" aria-haspopup="menu"

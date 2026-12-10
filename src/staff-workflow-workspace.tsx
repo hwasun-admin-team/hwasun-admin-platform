@@ -837,11 +837,15 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   },[editing,locked,details?.case.revision]);
 
   const snapshot = details?.case;
-  const stageProgress = useMemo<DutyStageSnapshot>(() => !loading && !readError && snapshot?.id === id
+  // A refresh keeps the last authorized case on screen. Preserve its stage recommendations
+  // while loading so open DOT material panels and their drafts stay mounted.
+  const stageProjection = useMemo(() => !readError && snapshot?.id === id
     ? dutyStageSnapshot(snapshot, dotOccurrenceOn ? { date: dotOccurrenceOn, plans: plansForDate } : undefined,
       calendarDrawer ? { files: filesLoading || filesError ? null : files, links: stepLinks } : undefined)
-    : { id, state: readError ? "error" : "loading" },
-  [id, loading, readError, snapshot, dotOccurrenceOn, plansForDate, calendarDrawer, filesLoading, filesError, files, stepLinks]);
+    : undefined,
+  [id, readError, snapshot, dotOccurrenceOn, plansForDate, calendarDrawer, filesLoading, filesError, files, stepLinks]);
+  const stageProgress = useMemo<DutyStageSnapshot>(() => !loading && stageProjection ? stageProjection
+    : { id, state: readError ? "error" : "loading" }, [id, loading, readError, stageProjection]);
   useEffect(() => { onStageSummary?.(stageProgress); }, [onStageSummary, stageProgress]);
   useLayoutEffect(() => {
     const moved = movedDotFocus.current;
@@ -926,7 +930,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   });
   const evidenceStep = snapshot?.steps.find(step => step.key === selectedStep);
   const shownSteps = evidence && !calendarDrawer ? (evidenceStep ? [evidenceStep] : []) : snapshot?.steps ?? [];
-  const nextCalendarStepKey = stageProgress.state === "ready" ? stageProgress.currentKey : undefined;
+  const nextCalendarStepKey = stageProjection?.state === "ready" ? stageProjection.currentKey : undefined;
   const initialCalendarTitle = initialStepTitle?.trim().normalize("NFKC");
   const titleMatches = initialCalendarTitle && !initialStepKey ? shownSteps.filter(step => step.title.trim().normalize("NFKC") === initialCalendarTitle) : [];
   const linkedKey = initialStepKey ?? (titleMatches.length === 1 ? titleMatches[0].key : undefined);
@@ -1283,7 +1287,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
               const position = snapshot.steps.findIndex(step => step.key === card.dataset.workflowStep) + 1;
               if (position) moveStage(from.key, position, from.revision);
             }}>{shownSteps.map(step => {
-              const recommended = stageProgress.state === "ready" && stageProgress.recommendedStageKeys.has(step.key);
+              const recommended = stageProjection?.state === "ready" && stageProjection.recommendedStageKeys.has(step.key);
               const expanded = !calendarDrawer || (expandedSteps.get(step.key) ?? recommended);
               const panelId = stagePanelId + "-" + step.key;
               const dotCount = step.subtasks?.length ?? 0;

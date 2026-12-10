@@ -28,12 +28,12 @@
   font-weight: 650;
 }
 
-.staff-workflow-workspace button:not(:disabled):hover {
+.staff-workflow-workspace button:not(:disabled, [aria-disabled="true"]):hover {
   border-color: var(--workflow-green);
   background: var(--workflow-tint);
 }
 
-.staff-workflow-workspace button:disabled { opacity: .56; cursor: default; }
+.staff-workflow-workspace button:is(:disabled, [aria-disabled="true"]) { opacity: .56; cursor: default; }
 
 .staff-workflow-workspace button.workflow-primary {
   border-color: var(--workflow-green);
