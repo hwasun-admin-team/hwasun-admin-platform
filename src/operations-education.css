@@ -297,3 +297,7 @@
 #operations-education .ed-room-grid table,
 #operations-education .ed-room-grid table th,
 #operations-education .ed-room-grid table td{border:2px solid #263f34;}
+
+/* Keep classroom headings compact and allow wrapping on narrow grids. */
+.operations-education .oe-weekly-table thead tr:nth-child(2)>th{letter-spacing:-.025em;padding-inline:0;}
+@media screen{.operations-education .oe-weekly-table thead tr:nth-child(2)>th{font-size:clamp(10px,1vw,14px);}}
