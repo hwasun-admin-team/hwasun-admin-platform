@@ -114,7 +114,7 @@ export type SharedDutyCommand =
   | ({ op: "editDetails"; id: string; childIndex: number | null; expectedRevision: number } & Partial<DutyDetailsChanges>)
   | { op: "addSubtask"; id: string; title: string; workType: DutyWorkType; childKind?: SharedDutyChildKind; expectedRevision: number }
   | { op: "renameSubtask"; id: string; childIndex: number; title: string; expectedRevision: number }
-  | { op: "delete"; id: string; childIndex: number | null; expectedRevision: number }
+  | { op: "delete"; id: string; childIndex: number | null; expectedRevision: number; unlinkCollaboration?: true }
   | { op: "completeSubtask"; id: string; childIndex: number; expectedRevision: number }
   | ({ op: "setDatePresence"; id: string; expectedRevision: number } & SharedDutyDatePresence)
   | { op: "setSchedule"; id: string; childIndex: number | null; schedule: SharedDutyDatePlan; expectedRevision: number }
@@ -122,8 +122,10 @@ export type SharedDutyCommand =
 
 export class SharedDutyError extends Error {
   constructor(readonly code: "access" | "invalid" | "unavailable", message: string,
-    readonly reason?: "revision" | "referenceFiles" | "stageLink" | "linkedRecords") { super(message); }
+    readonly reason?: "revision" | "referenceFiles" | "stageLink" | "linkedRecords" | "collaborationConfirmation") { super(message); }
 }
+
+export const dutyCollaborationDeleteWarning = "이 업무에 협조 이력이 있습니다. 협조 연결을 해제하고 업무를 삭제하시겠습니까?";
 
 export function stageLinkChangedError() {
   return new SharedDutyError("invalid", "연결할 업무 또는 단계가 변경되었습니다. 대상 단계를 다시 선택해 주세요.", "stageLink");
@@ -336,6 +338,10 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       if (error.message === "staff_duty_section_unavailable") {
         throw new SharedDutyError("invalid", "현재 기관에서 사용할 수 있는 업무 카테고리를 다시 선택해 주세요.");
       }
+      if (error.code === "22023" && (error.message === "staff_duty_collaboration_confirmation_required" ||
+          error.hint === "staff_duty_collaboration_confirmation_required")) {
+        throw new SharedDutyError("invalid", dutyCollaborationDeleteWarning, "collaborationConfirmation");
+      }
       if (error.message === "staff_duty_flow_record_in_use") {
         throw new SharedDutyError("invalid", "협조 요청, 인계, 자료 또는 지출 등 연결 기록이 남아 있어 업무 전체를 삭제할 수 없습니다.", "linkedRecords");
       }
@@ -384,6 +390,10 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       return { ...(data.trashAvailable === true && { trashAvailable: true }),
         canManage: data.canManage, actorName: string(data.actorName), actorTeam: nullableString(data.actorTeam),
         assignees: data.assignees.map(parseAssignee), tasks: data.tasks.map(parseTask) };
+    },
+    async checkDeleteCollaboration(id: string, expectedRevision: number): Promise<boolean> {
+      const data = await call("portal_staff_duty_delete_check_v1", { p_duty_id: id, p_expected_revision: expectedRevision });
+      return typeof data.hasCollaboration === "boolean" ? data.hasCollaboration : malformed();
     },
     async command(command: SharedDutyCommand, requestId: string): Promise<{ id: string }> {
       const normalized = command.op === "create" ? normalizeDutyAssignment(command) : command;

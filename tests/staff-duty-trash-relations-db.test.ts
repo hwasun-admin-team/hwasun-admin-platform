@@ -56,7 +56,7 @@ it("restores the same band rather than a case with the same name, and only expos
     "select revision from portal_private.staff_duty_tasks where project_id=$1 and id=$2", [project, source]);
   const existing = (await trash()).map(item => item.id);
   await asActor(owner, "select public.portal_staff_duty_command_v1($1,$2,$3,$4) result", [project, owner, randomUUID(),
-    { op: "delete", id: source, childIndex: null, expectedRevision: task.revision }]);
+    { op: "delete", id: source, childIndex: null, expectedRevision: task.revision, unlinkCollaboration: true }]);
   const item = (await trash()).find(value => !existing.includes(value.id))!;
   expect(item).toBeDefined();
   await expect(workflow(source)).rejects.toMatchObject({ code: "42501" });
@@ -168,7 +168,7 @@ it("keeps DOTs linked to originals protected and hides their files while the ent
     .rejects.toMatchObject({ code: "22023" });
   expect(await trash()).toEqual(existing);
   await asActor(owner, "select public.portal_staff_duty_command_v1($1,$2,$3,$4) result",
-    [project, owner, randomUUID(), { op: "delete", id, childIndex: null, expectedRevision: 1 }]);
+    [project, owner, randomUUID(), { op: "delete", id, childIndex: null, expectedRevision: 1, unlinkCollaboration: true }]);
   const existingIds = existing.map(item => item.id);
   const moved = (await trash()).find(item => !existingIds.includes(item.id))!;
   expect(await fileCount(colleague)).toBe(0);

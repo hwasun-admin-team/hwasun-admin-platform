@@ -22,8 +22,9 @@ export async function reserveSharedDutyRequest(
   }
   if (command.op === "delete" || command.op === "setDatePresence") {
     const target = [command.op, command.id, command.childIndex, command.expectedRevision];
-    return reserveScopedDutyRequest(scope, "hwasun.shared-duty-request.v1.",
-      command.op === "delete" ? target : [...target, command.date, command.visible]);
+    const fields = command.op === "setDatePresence" ? [...target, command.date, command.visible]
+      : command.unlinkCollaboration ? [...target, command.unlinkCollaboration] : target;
+    return reserveScopedDutyRequest(scope, "hwasun.shared-duty-request.v1.", fields);
   }
   const fields = command.op === "create"
     ? [command.op, command.title, command.assigneeId, command.dueOn, command.visibility]
