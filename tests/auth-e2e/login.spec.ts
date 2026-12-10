@@ -653,18 +653,18 @@ for (const mobile of [false, true]) {
     }
     outcome = "success";
     await fill();
-    if (mobile) await page.locator("#workspace-route").selectOption("예산 업무실");
+    if (mobile) await expect(page.locator("#workspace-route")).toHaveCount(0);
     const before = requests;
     await page.locator("#signup-form").evaluate((form) => {
       form.dispatchEvent(new Event("submit", { cancelable: true }));
       form.dispatchEvent(new Event("submit", { cancelable: true }));
     });
     await expect(page.locator("#notice")).toContainText(
-      "가입을 진행한 같은 브라우저에서 가장 최근에 받은 확인 메일의 링크를 열어 주세요.",
+      "받은편지함이나 스팸메일함에서 인증 메일을 확인해 주세요.",
     );
     expect(requests).toBe(before + 1);
     await expect(page.locator("#login-form")).toBeVisible();
-    if (mobile) await expect(page.locator("#workspace-route")).toHaveValue("내 계정");
+    await expect(page).toHaveURL(/[?&]view=account(?:[&#]|$)/);
     await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "signup-sent");
     await page.locator("#auth-guidance-close").click();
     await expect(page.locator("#auth-guidance-dialog")).toHaveCount(0);
@@ -702,7 +702,7 @@ for (const mobile of [false, true]) {
       .getByRole("button", { name: "계정 만들기", exact: true })
       .focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByLabel("이메일", { exact: true })).toBeFocused();
+    await expect(page.locator("#signup-name")).toBeFocused();
   });
 }
 
@@ -813,7 +813,7 @@ for (const outcome of [
       await expect(page.locator("#notice")).toContainText(
         "가입한 이메일과 비밀번호로 로그인해 보세요",
       );
-      await expect(page.locator(".account-nav [data-go=\"내 계정\"]")).toBeVisible();
+      await expect(page.locator("#login-form")).toBeVisible();
       if (outcome === "missing-verifier") expect(exchanges).toBe(0);
     }
     await expect
@@ -1071,6 +1071,7 @@ test("public fictional approvals never authenticate or write shared project data
   });
   await page.goto("/?view=account");
   await expect(page.locator("#login-form")).toBeVisible();
+  await page.getByRole("button", { name: "출시 전 둘러보기", exact: true }).click();
   await goTo(page, "전자결재 체험");
   await page
     .getByLabel("체험 화면", { exact: true })
@@ -1231,8 +1232,8 @@ for (const mobile of [false, true]) {
     await mock(page);
     await page.goto('/');
     await expect(page.locator('#login-form')).toHaveCount(1);
-    await page.locator('.account-nav [data-go="내 계정"]').click();
-    await expect(page).toHaveURL(/view=account/);
+    await expect(page.locator('#admin-sidebar')).toHaveCount(0);
+    await page.goto('/?view=account');
     await expect(page.locator('#login-form')).toBeVisible();
     await page.locator('#show-signup').click();
     await expect(page).toHaveURL(/view=signup/);
