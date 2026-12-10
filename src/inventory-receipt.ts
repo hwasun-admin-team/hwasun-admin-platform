@@ -7,11 +7,18 @@ export const inventoryReceiptLimits = { bytes: 512 * 1024, rows: 100, columns: 2
 export class InventoryReceiptItemLimitError extends Error {}
 export type InventoryCategorySource = "explicit" | "suggested" | "missing";
 export type InventoryCategoryProposal = { value: string; source: InventoryCategorySource; reason: string };
-export type InventoryEvidenceSource = { region?: import("./receipt-image").ReceiptImageRegion; filename?: string; sheet?: string; page?: number; row: number };
+export type InventoryEvidenceSource = {
+  region?: import("./receipt-image").ReceiptImageRegion;
+  filename?: string; sheet?: string; page?: number; row: number;
+  printedNumber?: string;
+  continuationRows?: number[];
+};
+export type InventoryReceiptUnconfirmedField = "name" | "spec" | "unit" | "quantity" | "unitPrice" | "lineAmount";
 /** Original financial facts remain separate from the editable inventory proposal. */
 export type InventoryLineEvidence = {
   source: InventoryEvidenceSource;
   productCode?: string;
+  unconfirmedFields?: InventoryReceiptUnconfirmedField[];
   lineAmount: number | null;
   supplyAmount: number | null;
   taxAmount: number | null;

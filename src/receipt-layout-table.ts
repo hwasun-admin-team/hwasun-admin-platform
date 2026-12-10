@@ -206,20 +206,26 @@ function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[]): Invent
     const total = printedReceiptTotal(cells);
     if (total ? total.key !== "section" : endsItemSection(cells)) inItems = false;
     const rereadCells: Record<number, string> = {};
-    if (inItems && groups && cells[fields.indexOf("quantity")]?.match(/\d/u)) {
+    const nameOnly = !!cells[fields.indexOf("name")] && cells.filter(Boolean).length === 1;
+    if (inItems && groups && (nameOnly || cells[fields.indexOf("quantity")]?.match(/\d/u))) {
       for (const [index, group] of groups.entries()) {
         if (fields[index] !== "name" && fields[index] !== "spec") continue;
         descriptionWords?.push(...group);
         if (group.some(word => word.reread)) rereadCells[index] = joined(group.map(word => ({ ...word, text: word.reread ?? word.text })));
       }
     }
-    const uncertainCells = groups?.flatMap((group, i) => {
-      const uncertain = group.some(word => word.confidence !== undefined && (word.confidence < 70 ||
+    const uncertainCells: number[] = [], verifiedRereads: number[] = [];
+    groups?.forEach((group, i) => {
+      const weak = group.filter(word => word.confidence !== undefined && (word.confidence < 70 ||
         fields[i] === "spec" && word.confidence < 85 && /^[a-z]{1,3}$/iu.test(word.text) ||
-        fields[i] === "name" && word.confidence < 85 && /^[A-Za-z][sSoOlI]$/u.test(word.text)));
-      return uncertain ? [i] : [];
+        fields[i] === "name" && word.confidence < 85 && (/^[A-Za-z][sSoOlI]$/u.test(word.text) || /[\uFFFDㄱ-ㅎㅏ-ㅣ]/u.test(word.text))));
+      if (weak.length) uncertainCells.push(i);
+      if (weak.length && rereadCells[i] && weak.every(word => word.reread)) verifiedRereads.push(i);
     });
-    return { row, page: page.page, cells, ...(Object.keys(rereadCells).length ? { rereadCells } : {}), ...(uncertainCells?.length ? { uncertainCells } : {}) };
+    const visualLine = { baseline: (Math.min(...words.map(word => word.y)) + Math.max(...words.map(word => word.y))) / 2,
+      height: Math.min(...words.map(height)) };
+    return { row, page: page.page, cells, visualLine, ...(Object.keys(rereadCells).length ? { rereadCells } : {}),
+      ...(uncertainCells.length ? { uncertainCells } : {}), ...(verifiedRereads.length ? { verifiedRereads } : {}) };
   });
   return { sheet: `${page.page}쪽`, rows, headerRow };
 }
@@ -233,6 +239,48 @@ export function receiptDescriptionWords(page: ReceiptLayoutPage): Word[] {
   const words: Word[] = [];
   layoutTable(page, words);
   return words;
+}
+
+/** Only a nearby name-only visual line can continue a supported item row.
+ * A fragment evenly between two rows is left separate for source review. */
+function mergeReceiptNameContinuations(rows: InventoryEvidenceTableRow[]): InventoryEvidenceTableRow[] {
+  const continuations = new Map<number, { column: number; lines: InventoryEvidenceTableRow[] }>();
+  const linked = new Set<number>();
+  let fields: ReturnType<typeof inventoryEvidenceColumn>[] = [];
+  for (const [index, row] of rows.entries()) {
+    const columns = row.cells.map(inventoryEvidenceColumn);
+    if (columns.includes("name") && columns.includes("quantity")) { fields = columns; continue; }
+    const name = fields.indexOf("name"), quantity = fields.indexOf("quantity"), ordinal = fields.indexOf("ordinal");
+    if (name < 0 || !row.visualLine || !row.cells[name] || row.cells.filter(Boolean).length !== 1) continue;
+    const candidates = [rows[index - 1], rows[index + 1]].flatMap(item => {
+      if (!item?.visualLine || row.page !== item.page || Math.abs(row.row - item.row) !== 1 || endsItemSection(item.cells) ||
+          !/^\d[\d,]*(?:\s*(?:개|권|장|세트|박스|봉|대|통|병))?$/u.test(item.cells[quantity] ?? "") ||
+          ordinal >= 0 && !/^\d{1,8}[.)]?$/u.test(item.cells[ordinal] ?? "")) return [];
+      const gap = Math.abs(item.visualLine.baseline - row.visualLine!.baseline);
+      return gap <= Math.max(item.visualLine.height, row.visualLine!.height) * 1.35 ? [{ item, gap }] : [];
+    }).sort((a, b) => a.gap - b.gap);
+    const [closest, next] = candidates;
+    if (!closest || next && closest.gap > next.gap * .66) continue;
+    const entry = continuations.get(closest.item.row) ?? { column: name, lines: [] };
+    entry.lines.push(row);
+    continuations.set(closest.item.row, entry);
+    linked.add(row.row);
+  }
+  return rows.flatMap(row => {
+    if (linked.has(row.row) && row.visualLine) return [];
+    const entry = row.visualLine ? continuations.get(row.row) : undefined;
+    if (!entry) return [row];
+    const { column, lines } = entry;
+    const title = [...lines, row].sort((a, b) => a.row - b.row);
+    const cells = [...row.cells];
+    cells[column] = title.map(line => line.cells[column]).filter(Boolean).join(" ");
+    const uncertainCells = new Set(row.uncertainCells);
+    if (lines.some(line => line.uncertainCells?.includes(column))) uncertainCells.add(column);
+    const reread = title.some(line => line.rereadCells?.[column]);
+    return [{ ...row, cells, continuationRows: lines.map(line => line.row),
+      ...(uncertainCells.size ? { uncertainCells: [...uncertainCells] } : {}),
+      ...(reread ? { rereadCells: { ...row.rereadCells, [column]: cells[column] } } : {}) }];
+  });
 }
 
 /** Keep payment/identity rows in the source grid only. Expose explicit financial
@@ -266,10 +314,11 @@ export function receiptItemTable(table: InventoryEvidenceTable): InventoryEviden
     }
     if (inItems) {
       const cells = row.rereadCells ? row.cells.map((value, index) => row.rereadCells?.[index] ?? value) : row.cells;
-      rows.push({ ...row, cells });
+      const uncertainCells = row.uncertainCells?.filter(index => !row.verifiedRereads?.includes(index));
+      rows.push({ ...row, cells, uncertainCells });
     }
   }
-  return { ...table, rows };
+  return { ...table, rows: mergeReceiptNameContinuations(rows) };
 }
 
 export function topReceiptMetadata(tables: readonly InventoryEvidenceTable[]) {

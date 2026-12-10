@@ -153,7 +153,7 @@ class LocalReceiptWorker {
         const [candidate] = isolated.tokens;
         if (isolated.tokens.length !== 1 || candidate.confidence === undefined ||
           candidate.confidence < 92 || candidate.confidence - word.confidence! < 15 ||
-          candidate.text === word.text || !/\p{L}/u.test(candidate.text) ||
+          !/\p{L}/u.test(candidate.text) ||
           !/^[\p{L}\p{N}./-]{1,64}$/u.test(candidate.text) ||
           isolated.text.trim() !== candidate.text) continue;
         word.reread = candidate.text;
