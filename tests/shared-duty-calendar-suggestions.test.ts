@@ -70,6 +70,32 @@ it("keeps each existing duty tied to its own identity even when names and shapes
   expect(calendarQuickCategories([], [], undefined, today)).toEqual([]);
 });
 
+it("drops only the deleted instance from sidebar history and keeps its independent board template and same-title work", () => {
+  const source = { taskId: "source", itemId: null, quickPlacement: true } as const;
+  const template = { ...board(source.taskId, "분장 기본 업무", "교구"), assigned: true };
+  const duplicate = task("same-title", "현장 점검", "교구", "2026-11-20T08:00:00Z");
+  const target = { ...duplicate, id: "deleted-duty", assignedAt: "2026-11-21T08:00:00Z", boardSource: source };
+  const project = (visible: SharedDuty[]) => calendarQuickCategories([template], visible, undefined, today, undefined, "actor");
+  const list = (visible: SharedDuty[]) => calendarFavoriteGroups(project(visible), today, () => true, true);
+
+  const before = list([target, duplicate]);
+  expect(before[0].tasks).toEqual([
+    expect.objectContaining({ id: boardQuickId(source), kind: "existing", parentId: target.id }),
+    expect.objectContaining({ id: "task:" + duplicate.id, kind: "existing", parentId: duplicate.id }),
+  ]);
+  expect(project([target, duplicate])[0].recentCount).toBe(2);
+
+  const after = list([duplicate]);
+  expect(after[0].tasks).toEqual([
+    expect.objectContaining({ id: "task:" + duplicate.id, title: duplicate.title, parentId: duplicate.id, recentCount: 1 }),
+  ]);
+  expect(after[1].tasks).toEqual([
+    expect.objectContaining({ id: boardQuickId(source), kind: "template", title: template.title }),
+  ]);
+  expect(after[1].tasks[0]).not.toHaveProperty("parentId");
+  expect(project([duplicate])[0].recentCount).toBe(1);
+});
+
 it("materializes an assigned board item in the same rail slot and applies only the assignee's defaults", () => {
   const source = { taskId: "source", itemId: "child", quickPlacement: true } as const;
   const base = task("live", "점검", "교구", "2026-11-21T08:00:00Z");

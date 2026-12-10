@@ -6,7 +6,7 @@ import type { SharedDuty, SharedDutyList } from "../src/shared-staff-duty-api";
 import { workflowProcedures } from "../src/staff-workflow-model";
 import type { StageHelpRequest } from "../src/staff-workflow-stage-help-api";
 import { asActor, colleague, db, manager, owner, project } from "./staff-workflow-db-fixture";
-import { createDotCase, setupDotPlanDatabase } from "./staff-workflow-dot-plans-db.fixture";
+import { createDotCase, sourceStep, setupDotPlanDatabase } from "./staff-workflow-dot-plans-db.fixture";
 
 type Trash = { id: string; kind: string; title: string; deletedAt: string; expiresAt: string };
 const legacyDate = "2026-12-02", legacyDue = "2026-12-04";
@@ -34,8 +34,6 @@ beforeAll(async () => {
     "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
     [project,owner,randomUUID(),{op:"create",task:{...task,title:legacyProtectedTitle},mode:"new",category:"general",
       year:2026,sourceCaseId:null,basisVersion:procedure.version,steps:procedure.steps}]);
-  const sendHelp = (actor: string, command: Record<string,unknown>) => asActor<{id:string}>(actor,
-    "select public.portal_staff_workflow_help_command_v1($1,$2,$3,$4) result", [project,actor,randomUUID(),command]);
   const {id} = await sendHelp(owner,{op:"request",caseId:linked.id,stepKey:procedure.steps[0].key,
     recipientId:colleague,note:"합성 검토 요청"});
   await sendHelp(colleague,{op:"answer",id,note:"합성 검토 결과"});
@@ -44,6 +42,7 @@ beforeAll(async () => {
   resolvedHelpId = id;
 
   await db.exec(readFileSync("supabase/migrations/20261208061000_staff_duty_trash.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261210060000_staff_duty_trash_legacy_links.sql", "utf8"));
 }, 45_000);
 afterAll(async () => { await db?.close(); });
 
@@ -52,6 +51,12 @@ const restore = (actor: string, id: string) => asActor<{id:string}>(actor,
   "select public.portal_staff_duty_restore_v1($1,$2,$3) result", [project,actor,id]);
 const duty = (input: Record<string,unknown>, actor=owner, request=randomUUID()) => asActor<{id:string; revision:number}>(actor,
   "select public.portal_staff_duty_command_v1($1,$2,$3,$4) result", [project,actor,request,input]);
+const checkDelete = (id:string, revision:number, actor=owner) => asActor<{hasCollaboration:boolean}>(actor,
+  "select public.portal_staff_duty_delete_check_v1($1,$2,$3,$4) result", [project,actor,id,revision]);
+const sendHelp = (actor:string, command:Record<string,unknown>) => asActor<{id:string}>(actor,
+  "select public.portal_staff_workflow_help_command_v1($1,$2,$3,$4) result", [project,actor,randomUUID(),command]);
+const flow = (actor:string, command:Record<string,unknown>) => asActor<{id:string}>(actor,
+  "select public.portal_staff_workflow_flow_command_v1($1,$2,$3,$4) result", [project,actor,randomUUID(),command]);
 const mine = async (id: string) => (await asActor<SharedDutyList>(owner,
   "select public.portal_staff_duty_list_v1($1,$2,'mine') result", [project,owner])).tasks.find(task => task.id === id);
 const edit = (id: string, input: Record<string,unknown>) => asActor<{id:string; revision:number}>(owner,
@@ -61,6 +66,7 @@ it("moves a pre-upgrade standalone DOT to trash and restores it with the same re
   const task = independentDot;
   const remove = {op:"delete",id:task.id,expectedRevision:1,childIndex:null};
   const attempt = randomUUID();
+  await expect(checkDelete(task.id,1)).resolves.toEqual({hasCollaboration:false});
   await expect(duty(remove,owner,attempt)).resolves.toEqual({id:task.id,revision:2});
   await expect(duty(remove,owner,attempt)).resolves.toEqual({id:task.id,revision:2});
   expect(await mine(task.id)).toBeUndefined();
@@ -91,7 +97,7 @@ it("moves a pre-upgrade standalone DOT to trash and restores it with the same re
   expect((await db.query<{ deleted_at: Date | null }>("select deleted_at from portal_private.staff_duty_tasks where id=$1",[task.id])).rows[0].deleted_at).toBeTruthy();
 });
 
-it("preserves resolved stage help when a pre-upgrade DOT is removed from one calendar date", async () => {
+it("requires confirmation for a pre-upgrade DOT with resolved stage help and restores the same history", async () => {
   const id = protectedDotId;
   const before = (await mine(id))!;
   const revision = before.revision ?? 1;
@@ -104,8 +110,12 @@ it("preserves resolved stage help when a pre-upgrade DOT is removed from one cal
   const originalHelp = await help();
   expect(originalHelp).toMatchObject([{id:resolvedHelpId,caseId:id,state:"resolved",note:"합성 검토 요청",response:"합성 검토 결과",files:[]}]);
 
-  await expect(duty({op:"delete",id,childIndex:null,expectedRevision:revision}))
-    .rejects.toMatchObject({code:"22023",message:"staff_duty_flow_record_in_use"});
+  const remove = {op:"delete",id,childIndex:null,expectedRevision:revision};
+  await expect(checkDelete(id,revision)).resolves.toEqual({hasCollaboration:true});
+  await expect(checkDelete(id,revision,colleague)).rejects.toMatchObject({code:"42501"});
+  await expect(checkDelete(id,revision+1)).rejects.toMatchObject({code:"40001",message:"staff_duty_revision_conflict"});
+  await expect(duty(remove)).rejects.toMatchObject({code:"22023",message:"staff_duty_collaboration_confirmation_required"});
+  await expect(duty({...remove,unlinkCollaboration:"true"})).rejects.toMatchObject({code:"22023",message:"staff_duty_invalid_command"});
   expect(await mine(id)).toEqual(before);
   expect((await rows()).some(item => item.title === legacyProtectedTitle)).toBe(false);
 
@@ -118,6 +128,64 @@ it("preserves resolved stage help when a pre-upgrade DOT is removed from one cal
   expect(dates(after)).toEqual([legacyDue]);
   expect(await help()).toEqual(originalHelp);
   expect((await rows()).some(item => item.title === legacyProtectedTitle)).toBe(false);
+
+  const confirmed = {...remove,expectedRevision:receipt.revision,unlinkCollaboration:true};
+  await expect(duty(confirmed,colleague)).rejects.toMatchObject({code:"42501"});
+  const request = randomUUID();
+  const deleted = await duty(confirmed,owner,request);
+  expect(await duty(confirmed,owner,request)).toEqual(deleted);
+  expect(await mine(id)).toBeUndefined();
+  await expect(help()).rejects.toMatchObject({code:"42501"});
+  const [bin] = (await rows()).filter(item => item.title === legacyProtectedTitle);
+  expect(bin).toMatchObject({kind:"dot"});
+  await restore(owner,bin.id);
+  expect(await help()).toEqual(originalHelp);
+  expect(dates((await mine(id))!)).toEqual([legacyDue]);
+});
+
+it("hides a pending help request and handoff only while their parent is in the trash", async () => {
+  const id = await createDotCase();
+  const remove = {op:"delete",id,childIndex:null,expectedRevision:1};
+  // A collaboration added after an earlier preflight is still checked in the write transaction.
+  await expect(checkDelete(id,1)).resolves.toEqual({hasCollaboration:false});
+  const {id:helpId} = await sendHelp(owner,{op:"request",caseId:id,stepKey:sourceStep,recipientId:colleague,note:"합성 답변 대기"});
+  const helpCount = () => asActor<number>(colleague,"select public.portal_staff_workflow_help_count_v1($1,$2) result",[project,colleague]);
+  const inbox = async () => (await asActor<{handoffs:{id:string}[]}>(colleague,
+    "select public.portal_staff_workflow_flow_v1($1,$2,null) result",[project,colleague])).handoffs;
+  const originalId = randomUUID(), path = [project,id,originalId].join("/");
+  await db.query(`insert into portal_private.staff_workflow_files
+    (project_id,case_id,id,step_key,kind,filename,mime,size_bytes,sha256,uploader,uploader_name,committed_at)
+    values ($1,$2,$3,$4,'material','합성 인계 원본.txt','text/plain',1,$5,$6,'합성',clock_timestamp())`,
+    [project,id,originalId,sourceStep,"a".repeat(64),owner]);
+  await db.query("insert into storage.objects values('hwasun-staff-workflow',$1,$2,$3)",[path,owner,{size:1,mimetype:"text/plain"}]);
+  await asActor(owner,"select public.portal_staff_evidence_access_v1($1,$2,'workflow',$3,$4,'set','selected',$5,0) result",
+    [project,owner,id,originalId,[colleague]]);
+  const fileCount = () => asActor<number>(colleague,
+    "select count(*)::int result from storage.objects where bucket_id='hwasun-staff-workflow' and name=$1",[path]);
+  const {id:handoffId} = await flow(owner,{op:"send",caseId:id,stepKey:sourceStep,recipientId:colleague,note:"합성 인계",fileIds:[originalId]});
+  expect(await helpCount()).toBe(1);
+  expect((await inbox()).map(item => item.id)).toContain(handoffId);
+  expect(await fileCount()).toBe(1);
+  await expect(duty(remove)).rejects.toMatchObject({code:"22023",message:"staff_duty_collaboration_confirmation_required"});
+
+  const previousIds = new Set((await rows()).map(item => item.id));
+  await duty({...remove,unlinkCollaboration:true});
+  expect(await helpCount()).toBe(0);
+  expect((await inbox()).map(item => item.id)).not.toContain(handoffId);
+  expect(await fileCount()).toBe(0);
+  await expect(sendHelp(colleague,{op:"answer",id:helpId,note:"대기 중 응답"})).rejects.toMatchObject({code:"42501"});
+  await expect(flow(colleague,{op:"accept",handoffId,note:"대기 중 인계"})).rejects.toMatchObject({code:"42501"});
+  await expect(asActor(colleague,
+    "select public.portal_staff_workflow_help_file_prepare_v1($1,$2,$3,$4,$5,'material',$6,'이전 권한.txt','text/plain',1,$7) result",
+    [project,colleague,id,helpId,randomUUID(),sourceStep,"a".repeat(64)])).rejects.toMatchObject({code:"42501"});
+
+  const bin = (await rows()).find(item => !previousIds.has(item.id))!;
+  await restore(owner,bin.id);
+  expect(await helpCount()).toBe(1);
+  expect((await inbox()).map(item => item.id)).toContain(handoffId);
+  expect(await fileCount()).toBe(1);
+  await expect(sendHelp(colleague,{op:"answer",id:helpId,note:"복원 후 응답"})).resolves.toEqual({id:helpId});
+  await expect(flow(colleague,{op:"accept",handoffId,note:"복원 후 인계"})).resolves.toEqual({id:handoffId});
 });
 
 it("restores the original stage key and position among still-present stages", async () => {
@@ -135,7 +203,9 @@ it("restores the original stage key and position among still-present stages", as
 it("keeps the child in the trash when the position-indexed checklist changed after deletion", async () => {
   const task = await duty({op:"create",title:"합성 하위 업무 부모",assigneeId:owner,dueOn:null,visibility:"private",
     structure:{section:"일상",workType:null,checklist:[{title:"첫 번째",workType:null},{title:"두 번째",workType:null}]}});
-  await duty({op:"delete",id:task.id,expectedRevision:1,childIndex:0});
+  const remove = {op:"delete",id:task.id,expectedRevision:1,childIndex:0};
+  await expect(duty({...remove,unlinkCollaboration:true})).rejects.toMatchObject({code:"22023",message:"staff_duty_invalid_command"});
+  await duty(remove);
   const bin=(await rows()).find(item => item.title==="첫 번째")!;
   await duty({op:"renameSubtask",id:task.id,expectedRevision:2,childIndex:0,title:"바뀐 두 번째"});
   await expect(restore(owner,bin.id)).rejects.toMatchObject({code:"40001",message:"staff_trash_conflict"});
@@ -180,4 +250,20 @@ it("keeps a DOT available while its deleted stage waits to be restored", async (
   await restore(owner,binDot.id);
   expect((await db.query("select timeline->'subtasks'->0->>'key' as key from portal_private.staff_workflow_steps where case_id=$1 and step_key=$2",
     [id,stepKey])).rows).toEqual([{key:"child-dot"}]);
+});
+
+it("moves a completed legacy linked duty to trash and restores its exact link without deleting evidence", async()=>{
+ const parent=await createDotCase();
+ const task=await duty({op:"create",title:"합성 예전 점 업무",assigneeId:owner,dueOn:"2026-12-10",visibility:"private"});
+ const link=await asActor<{id:string}>(owner,"select public.portal_staff_workflow_flow_command_v1($1,$2,$3,$4) result",[project,owner,randomUUID(),{op:"link",caseId:parent,stepKey:sourceStep,dutyId:task.id,childIndex:null,occurrenceOn:null}]);
+ await duty({op:"complete",id:task.id});
+ const {rows:[completed]}=await db.query<{revision:number}>("select revision from portal_private.staff_duty_tasks where id=$1",[task.id]);
+ await duty({op:"delete",id:task.id,expectedRevision:completed.revision,childIndex:null,unlinkCollaboration:true});
+ const bin=(await rows()).find(item=>item.title==="합성 예전 점 업무")!;
+ expect(bin).toBeDefined();
+ await expect(flow(owner,{op:"unlink",caseId:parent,linkId:link.id})).rejects.toMatchObject({code:"22023",message:"staff_workflow_link_missing"});
+ expect((await db.query("select id from portal_private.staff_workflow_dot_links where id=$1",[link.id])).rows).toHaveLength(1);
+ await restore(owner,bin.id);
+ expect((await db.query("select id from portal_private.staff_workflow_dot_links where id=$1",[link.id])).rows).toHaveLength(1);
+ expect((await db.query("select deleted_at from portal_private.staff_duty_tasks where id=$1",[task.id])).rows).toEqual([{deleted_at:null}]);
 });

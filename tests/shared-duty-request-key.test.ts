@@ -142,7 +142,9 @@ it("distinguishes parent and checklist deletions and their expected revisions", 
 
   const child = await reserveSharedDutyRequest(scope, { ...remove, childIndex: 0 });
   const revised = await reserveSharedDutyRequest(scope, { ...remove, expectedRevision: 4 });
-  expect(new Set([old.id, pending.id, child.id, revised.id]).size).toBe(4);
+  const confirmed = await reserveSharedDutyRequest(scope, { ...remove, unlinkCollaboration: true });
+  expect((await reserveSharedDutyRequest(scope, { ...remove, unlinkCollaboration: true })).id).toBe(confirmed.id);
+  expect(new Set([old.id, pending.id, child.id, revised.id, confirmed.id]).size).toBe(5);
 });
 
 it("preserves the exact plan on a retry and separates edits to its team, budget, memo and schedule", async () => {
