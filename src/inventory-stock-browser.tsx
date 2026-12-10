@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEv
 import { InventoryGroupPage, InventoryLedgerPage } from "./inventory-ledger-page";
 import { useStockDrag, type StockMoveKind as DestinationKind, type StockSelection as Selection } from "./inventory-stock-drag";
 import { categoryForSave, inventoryStockBand, inventoryStockRows, parseInventoryCategory, sortStockItems, stockSortOptions, type InventoryCategoryPath, type StockItem, type StockSort } from "./inventory-stock-model";
-import { belongsToCategory, categoryPrefix, categoryRowsInDisplayOrder, emptyCategory, levelLabels, searchMatches, sortGroups, stockSearchText, stockSearchWords, stockMatchesWords, stockCategoryDestinations, stockCategoryTree, stockLocationGroups, stockPurposeGroups, unassignedPurposeLabel, type CategoryLevel } from "./inventory-stock-groups";
+import { belongsToCategory, categoryPrefix, categoryRowsInDisplayOrder, emptyCategory, levelLabels, searchMatches, sortGroups, stockSearchText, stockSearchWords, stockMatchesWords, stockCategoryDestinations, stockCategoryTree, stockLocationGroups, stockPurposeGroups, stockSupportGroups, unassignedPurposeLabel, type CategoryLevel } from "./inventory-stock-groups";
 import { inventoryTabNames } from "./inventory-workflow";
 import { stockDate, stockExportRows } from "./inventory-stock-export";
 import { downloadInventoryCsv } from "./inventory-csv";
@@ -12,7 +12,8 @@ import { inventorySheetColumns } from "./inventory-sheet-columns";
 import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
 import { StockGroupEditor, StockParentEditor, type ParentMoveTarget, type StockGroupEditorTarget, type StockOrganize } from "./inventory-stock-group-editor";
 import { StockPurposeEditor, type StockPurposeTarget } from "./inventory-stock-purpose-editor";
-import { StockItemDetails, type ItemEditor, type SaveStockItem } from "./inventory-stock-item-form";
+import { StockItemDetails, type ItemEditor, type SaveStockItem, type SaveStockSupport } from "./inventory-stock-item-form";
+import { inventorySupportLabel } from "./inventory-support-source";
 import { StockLookupDialog, type StockCodeLookup } from "./inventory-stock-lookup";
 import type { SaveStockPrice } from "./inventory-stock-price";
 import { StockExpiry, type SaveStockExpiry } from "./inventory-stock-expiry";
@@ -62,7 +63,8 @@ function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExp
     onToggle={event => { if (event.target === event.currentTarget) setExpanded(event.currentTarget.open); }}>
     <summary {...drag} id={initiallyFocused ? "si-stock-opened-item" : undefined} aria-expanded={expanded} aria-controls={expanded ? detailId : undefined}
       onClick={event => { if (select && !selectionDisabled && (event.ctrlKey || event.metaKey)) { event.preventDefault(); select(); } }}>
-      <strong>{row.displayName}</strong>{row.quick && <span className="si-stock-quick-badge">간단</span>}
+      {row.support ? <span className="si-stock-supported-name"><span className="si-stock-support-badge">{inventorySupportLabel(row.support)}</span>{" "}<strong>{row.displayName}</strong></span>
+        : <strong>{row.displayName}</strong>}{row.quick && <span className="si-stock-quick-badge">간단</span>}
     </summary>
   </details>;
   const quantity = <span className={low ? "si-stock-item-qty is-low" : "si-stock-item-qty"}>{stock.toLocaleString("ko-KR")} {data.unit}
@@ -102,12 +104,12 @@ function GroupName({ name, level, edit }: { name: string; level: string; edit?: 
       title="이름 수정" onClick={event => { event.preventDefault(); event.stopPropagation(); edit(); }}>수정</button>}</>;
 }
 
-type StockView = DestinationKind | "all";
-const views = { category: "지출분류별", purpose: "용도분류별", location: "보관 위치별", all: "전체 목록" };
+type StockView = DestinationKind | "all" | "support";
+const views: Record<StockView, string> = { category: "지출분류별", purpose: "용도분류별", location: "보관 위치별", all: "전체 목록", support: "지원물품" };
 
-export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, saveStockItem, saveStockPrice, initialItemId, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
+export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, saveStockItem, saveStockPrice, saveStockSupport, initialItemId, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
   lookupCode?: StockCodeLookup;
-  saveStockItem?: SaveStockItem; saveStockPrice?: SaveStockPrice;
+  saveStockItem?: SaveStockItem; saveStockPrice?: SaveStockPrice; saveStockSupport?: SaveStockSupport;
   labelIds: ReadonlySet<string>; onSelectLabel: (id: string, selected: boolean) => void; onPrintSelection: () => void;
   initialItemId?: string; snapshot: InventorySnapshot; currentSnapshot: () => InventorySnapshot | null | undefined; onReceive: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
   onOrder?: (itemId: string) => void;
@@ -127,7 +129,10 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   const [search, setSearch] = useState("");
   const closedLeaves = useRef(new Set<string>());
   const [order, setOrder] = useState<StockSort>("registered");
-  const [view, setView] = useState<StockView>(initialItemId ? "all" : "category");
+  const [selectedView, setView] = useState<StockView>(initialItemId ? "all" : "category");
+  const hasSupport = snapshot.itemSupports !== undefined;
+  const view = selectedView === "support" && !hasSupport ? "category" : selectedView;
+  const supportView = view === "support";
   const [includeInactive, setIncludeInactive] = useState(false);
   const [quickOnly, setQuickOnly] = useState(false);
   const hasPurposes = !!snapshot.purposeGroups && !!snapshot.itemPurposes;
@@ -146,6 +151,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const supported = snapshot.groups != null && snapshot.quarterlyAudits != null;
+  const organizing = editing && supported && snapshot.permissions.write && !supportView;
   const writable = editing && supported && snapshot.permissions.write && canEdit;
   const rows = useMemo(() => inventoryStockRows(snapshot), [snapshot]);
   const openOrders = useMemo(() => new Set(inventoryOrderRows(snapshot)
@@ -158,10 +164,11 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     return sortStockItems(rows.filter((row, index) => {
       const { data } = row.item;
       if (!includeInactive && !data.active || quickOnly && !row.quick || !matchesStockScope(row, scope)) return false;
+      if (supportView && !row.support) return false;
       if (locationFilter !== null && data.location.trim() !== locationFilter) return false;
       return !searchIndex || stockMatchesWords(searchIndex[index], words);
     }), order);
-  }, [rows, includeInactive, quickOnly, scope, locationFilter, query, order, searchIndex]);
+  }, [rows, includeInactive, quickOnly, scope, locationFilter, query, order, searchIndex, supportView]);
   const categoryTree = useMemo(() => view === "category" ? stockCategoryTree(filtered, scoped ? [] : (snapshot.groups ?? [])
     .filter(group => group.kind === "category" && searchMatches(group.value, query)).map(group => group.value)) : null, [view, filtered, scoped, query, snapshot.groups]);
   const locations = useMemo(() => {
@@ -175,6 +182,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   const purposeGroups = useMemo(() => view === "purpose" && hasPurposes
     ? stockPurposeGroups(filtered, snapshot.purposeGroups!, !scoped, query) : [],
     [view, hasPurposes, filtered, snapshot.purposeGroups, scoped, query]);
+  const supportGroups = useMemo(() => supportView ? stockSupportGroups(filtered) : [], [supportView, filtered]);
   const firstPurposeId = purposeGroups.find(([, group]) => group.items.length)?.[0] ?? purposeGroups[0]?.[0];
   const purposeNames = useMemo(() => new Map((snapshot.purposeGroups ?? []).map(group => [group.id, group.name])), [snapshot.purposeGroups]);
   const showDestinations = !!saveStockItem || editing;
@@ -185,7 +193,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     .filter(group => group.kind === "category").map(group => group.value))) : [], [showDestinations, rows, snapshot.groups]);
   const stale = !!selection && selection.revision !== snapshot.revision;
 
-  const drag = useStockDrag(writable && !busy && !stale && view !== "all", snapshot.revision, selection, move);
+  const drag = useStockDrag(organizing && writable && !busy && !stale && view !== "all", snapshot.revision, selection, move);
 
   function clearSelection() {
     setSelection(null); setDestination(null); setFeedback("");
@@ -208,7 +216,8 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     requestAnimationFrame(() => document.getElementById(next ? "si-edit-stock" : "si-read-stock")?.focus());
   }
   function chooseView(next: StockView) {
-    drag.clear(); setView(next); setMoveKind(next === "all" ? "location" : next); setDestination(null);
+    drag.clear(); setView(next); setMoveKind(next === "all" || next === "support" ? "location" : next); setDestination(null);
+    if (next === "support") clearSelection();
   }
   function showDashboardItems(next: StockScope, location: string | null = null) {
     setSearch(""); setIncludeInactive(false); setQuickOnly(false); setScope(next); setLocationFilter(location);
@@ -259,11 +268,11 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     key={JSON.stringify([query, order, view, scope, locationFilter, includeInactive, quickOnly, revealed?.id])}
     title={group} items={items} focusItem={focusedItemId} movedItems={revealed?.movedItems} expanded={extraColumns}
     headings={<>
-      {(selectingLabels || editing && supported && snapshot.permissions.write) && <th scope="col">선택</th>}
+      {(selectingLabels || organizing) && <th scope="col">선택</th>}
       <StockSheetHeadings columns={columns} />
     </>} renderRow={row => <StockItemRow key={row.item.id} row={row} snapshot={snapshot} editing={editing} onSaveExpiry={onOrganize} columns={columns}
     itemEditor={saveStockItem && snapshot.permissions.write && row.item.data.active ? {
-      categories, locations: locationNames, disabled: !canEdit || busy, save: saveStockItem,
+      categories, locations: locationNames, disabled: !canEdit || busy, save: saveStockItem, saveSupport: saveStockSupport,
     } : undefined}
     savePrice={saveStockPrice}
     initiallyFocused={row.item.id === focusedItemId} onLabels={editing ? undefined : onLabels}
@@ -272,7 +281,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     openOrder={openOrders.has(row.item.id)}
     onOrder={!editing && (openOrders.has(row.item.id) || canEdit && snapshot.reorderIntents && snapshot.itemNumbers) ? onOrder : undefined}
     select={selectingLabels ? () => onSelectLabel(row.item.id, !labelIds.has(row.item.id)) :
-      editing && supported && snapshot.permissions.write ? () => select(row) : undefined}
+      organizing ? () => select(row) : undefined}
     selectionDisabled={selectingLabels ? !onLabels : !writable || busy || stale}
     checked={selectingLabels ? labelIds.has(row.item.id) : editing && (selection?.items.has(row.item.id) ?? false)}
     drag={drag.rowProps(row)} grip={drag.grip(row, chooseMove)} arrived={!!revealed?.movedItems?.has(row.item.id)} />} />;
@@ -296,7 +305,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         }}>상위 변경</button>}</>;
   }
   const revealedPath = revealed?.kind === "category" ? parseInventoryCategory(revealed.value) : null;
-  const hasGroups = Boolean(categoryTree?.size || locations.length || purposeGroups.length);
+  const hasGroups = Boolean(categoryTree?.size || locations.length || purposeGroups.length || supportGroups.length);
   const groupPageKey = JSON.stringify([query, scope, quickOnly, locationFilter, revealed?.id]);
   const smallResult = filtered.length <= 100;
   const expandMatches = Boolean(query) && smallResult;
@@ -306,6 +315,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     if (categoryTree) items = categoryRowsInDisplayOrder(categoryTree);
     else if (view === "location") items = locations.flatMap(([, members]) => members);
     else if (view === "purpose") items = purposeGroups.flatMap(([, group]) => group.items);
+    else if (supportView) items = supportGroups.flatMap(([, members]) => members);
     downloadInventoryCsv(inventoryTabNames.stock + "_" + stockDate.format(new Date()) + ".csv", stockExportRows(items, hasPurposes));
   }
   return <section className="si-stock-browser" aria-labelledby="si-stock-title">
@@ -322,7 +332,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         {!editing && <button type="button" aria-haspopup="dialog" onClick={() => setReport("locations")}>보관 위치 요약</button>}
         {!editing && <button type="button" aria-haspopup="dialog" onClick={() => setReport("activity")}>입출고 추이</button>}
 
-        {writable && <>
+        {organizing && writable && <>
         <button type="button" onClick={() => setEditor({ action: "create", kind: "category", level: "gwan", path: emptyCategory(), revision: snapshot.revision })}>관 추가</button>
         <button type="button" onClick={() => setEditor({ action: "create", kind: "location", value: "", revision: snapshot.revision })}>위치 추가</button>
         {hasPurposes && <button type="button" aria-haspopup="dialog" onClick={() => setPurposeEditor({ action: "create", revision: snapshot.revision })}>용도분류 추가</button>}</>}
@@ -350,16 +360,16 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     {!editing && <StockDashboard rows={rows} selected={includeInactive || locationFilter !== null || quickOnly ? null : scope}
       onMetric={next => showDashboardItems(next)} showLocations={report === "locations"} onCloseLocations={() => setReport(null)}
       onLocation={location => showDashboardItems("all", location)} />}
-    {editing && supported && <p className="si-stock-edit-help">{view === "all" ? "옮길 물품을 체크하고 목적지를 선택하세요." : "손잡이를 끌거나 눌러 옮길 곳을 선택하세요. 여러 물품은 체크한 뒤 함께 옮길 수 있습니다."}</p>}
+    {organizing && <p className="si-stock-edit-help">{view === "all" ? "옮길 물품을 체크하고 목적지를 선택하세요." : "손잡이를 끌거나 눌러 옮길 곳을 선택하세요. 여러 물품은 체크한 뒤 함께 옮길 수 있습니다."}</p>}
     <div className="si-stock-filters">
-      <label className="si-field"><span>물품 찾기</span><input id="si-stock-search" type="search" placeholder="물품명·고유번호·규격·분류·위치" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <label className="si-field"><span>물품 찾기</span><input id="si-stock-search" type="search" placeholder={hasSupport ? "물품명·고유번호·규격·분류·위치·지원처" : "물품명·고유번호·규격·분류·위치"} value={search} onChange={event => setSearch(event.target.value)} /></label>
       <label className="si-field"><span>정렬</span><select id="si-stock-order" value={order} onChange={event => setOrder(event.target.value as StockSort)}>
         {Object.entries(stockSortOptions).map(([value, name]) => <option value={value} key={value}>{name}</option>)}
       </select></label>
     </div>
     <div className="si-stock-viewbar">
       <div className="si-stock-views" role="group" aria-label="재고 보기 방식">
-        {(Object.keys(views) as StockView[]).filter(key => key !== "purpose" || hasPurposes).map(key => <button type="button" key={key} aria-pressed={view === key} onClick={() => chooseView(key)}>{views[key]}</button>)}
+        {(Object.keys(views) as StockView[]).filter(key => (key !== "purpose" || hasPurposes) && (key !== "support" || hasSupport)).map(key => <button type="button" key={key} aria-pressed={view === key} onClick={() => chooseView(key)}>{views[key]}</button>)}
       </div>
       <button type="button" className="si-sheet-columns" aria-expanded={extraColumns}
         onClick={() => setExtraColumns(!extraColumns)}>상세 열 {extraColumns ? "숨기기" : "보기"}</button>
@@ -406,7 +416,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         setFeedback("분류를 옮겼습니다. 변경 후 · " + command.newValue);
         return true;
       }} />}
-    {editing && selection && <div className="si-stock-bulk" aria-label="선택 물품 이동">
+    {organizing && selection && <div className="si-stock-bulk" aria-label="선택 물품 이동">
       <strong>선택 {selection.items.size}종</strong>
       <label className="si-field"><span id="si-stock-move-kind-label">이동 기준</span>
         <select aria-labelledby="si-stock-move-kind-label" value={moveKind} disabled={!writable || busy || stale} onChange={event => { setMoveKind(event.target.value as DestinationKind); setDestination(null); }}>
@@ -436,6 +446,11 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
           containerProps={dropProps("purpose", id)} initialOpen={expandMatches || id === firstPurposeId || index === 0 && !!group.items.length}
           summary={<><strong>{group.name}</strong><span>{group.items.length}종</span></>}>
           {() => group.items.length ? rowList(group.items, group.name) : <p className="si-stock-empty-group">이 용도로 지정한 물품이 없습니다.</p>}
+        </StockDisclosure>}</InventoryGroupPage>}
+      {supportView && <InventoryGroupPage key={groupPageKey} groups={supportGroups} title="지원처">
+        {([name, items], index) => <StockDisclosure key={name} className="si-stock-location si-stock-support"
+          initialOpen={expandMatches || index === 0} summary={<><strong>{name}</strong><span>{items.length}종</span></>}>
+          {() => rowList(items, name)}
         </StockDisclosure>}</InventoryGroupPage>}
       {view === "location" && <InventoryGroupPage key={groupPageKey} groups={locations} title="보관 위치" reveal={revealed?.kind === "location" ? revealed.value : undefined}>
         {([name, items], index) => <StockDisclosure key={JSON.stringify([query, name])}
@@ -479,9 +494,10 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         </StockDisclosure>}</InventoryGroupPage>}
     </div>}
     {!filtered.length && (!hasGroups || !rows.length) && <div className="si-empty">
-      <strong>{rows.length ? "조건에 맞는 물품이 없습니다." : "등록된 물품이 없습니다."}</strong>
+      <strong>{supportView && !rows.some(row => row.support) ? "등록된 지원물품이 없습니다."
+        : rows.length ? "조건에 맞는 물품이 없습니다." : "등록된 물품이 없습니다."}</strong>
       {rows.length > 0
-        ? <button type="button" onClick={() => { setSearch(""); setScope("all"); setLocationFilter(null); setIncludeInactive(true); setQuickOnly(false); }}>전체 물품 보기</button>
+        ? <button type="button" onClick={() => { setSearch(""); setScope("all"); setLocationFilter(null); setIncludeInactive(true); setQuickOnly(false); if (supportView) chooseView("all"); }}>전체 물품 보기</button>
         : editing && canEdit && <button type="button" onClick={onReceive}>첫 입고 등록</button>}
     </div>}
     </div>

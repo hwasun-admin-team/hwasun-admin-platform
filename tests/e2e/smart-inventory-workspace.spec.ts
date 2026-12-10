@@ -61,6 +61,14 @@ async function setup(page: Page) {
         else row.record.data.quantity = command.quantity;
         snapshot.operations.purchases = snapshot.transactions.filter((row): row is Extract<typeof row, { entity: "purchase" }> => row.entity === "purchase" && !row.voided).map(row => row.record);
         snapshot.operations.movements = snapshot.transactions.filter((row): row is Extract<typeof row, { entity: "movement" }> => row.entity === "movement" && !row.voided).map(row => row.record);
+      } else if (command.type === "setItemSupport") {
+        const record = snapshot.operations.items.find(row => row.id === command.id);
+        if (!record || !snapshot.itemSupports || command.expectedInventoryRevision !== snapshot.revision) {
+          throw new Error("Support fixture revision mismatch");
+        }
+        revision = snapshot.revision + 1;
+        snapshot.itemSupports = snapshot.itemSupports.filter(row => row.itemId !== command.id);
+        if (command.support) snapshot.itemSupports.push({ itemId: command.id, support: command.support });
       } else if (command.type === "saveMovement") {
         const row = record(command.id, command.data); snapshot.operations.movements.push(row); snapshot.transactions.push({ entity: "movement", record: row, voided: false }); entity = "movement";
       }
@@ -540,4 +548,59 @@ test("linked names are edited only after explicitly unlinking from the existing 
     return { original: h.snapshot.operations.items[0].data.name, commands: h.calls.length };
   });
   expect(snapshot).toEqual({ original: "SYNTHETIC_용지", commands: 0 });
+});
+
+test("stock support can be assigned, found by issuer, changed and cleared without stock movements", async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const h = (window as unknown as HarnessWindow).inventoryHarness;
+    h.snapshot.itemSupports = [];
+    h.state.snapshot = structuredClone(h.snapshot);
+    h.emit();
+  });
+  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
+  await page.locator("#si-edit-stock").click();
+  const row = page.locator(`[data-item-id="${item}"]`);
+  const name = row.locator(".si-stock-item > summary");
+  const form = row.getByRole("form", { name: "지원 정보", exact: true });
+  const checkbox = form.getByRole("checkbox", { name: "지원물품", exact: true });
+  const select = form.getByRole("combobox", { name: "지원처", exact: true });
+  const save = form.getByRole("button", { name: "지원 정보 저장", exact: true });
+
+  if (!await form.isVisible()) await name.click();
+  await checkbox.check();
+  await expect(select).toBeVisible();
+  await select.selectOption("educationOffice");
+  await save.click();
+  await expect(name).toContainText("교육청 지원");
+
+  await page.getByRole("button", { name: "지원물품", exact: true }).click();
+  const query = page.getByLabel("물품 찾기", { exact: true });
+  await query.fill("교육청");
+  await expect(name).toContainText("SYNTHETIC_용지");
+  await query.clear();
+
+  if (!await form.isVisible()) await name.click();
+  await select.selectOption("other");
+  await form.getByLabel("지원기관명", { exact: true }).fill("합성 지역기관");
+  await save.click();
+  await expect(name).toContainText("합성 지역기관 지원");
+  await query.fill("합성 지역기관");
+  await expect(row).toBeVisible();
+  await query.clear();
+
+  if (!await form.isVisible()) await name.click();
+  await checkbox.uncheck();
+  await save.click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "전체 목록", exact: true }).click();
+  await expect(name).toContainText("SYNTHETIC_용지");
+  await expect(name).not.toContainText("지원");
+  await expect(row.locator(".si-stock-item-qty")).toHaveText("10 권");
+  const commands = await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls.map(({ command }) => command));
+  expect(commands).toEqual([
+    { type: "setItemSupport", id: item, expectedInventoryRevision: 1, support: { kind: "educationOffice" } },
+    { type: "setItemSupport", id: item, expectedInventoryRevision: 2, support: { kind: "other", name: "합성 지역기관" } },
+    { type: "setItemSupport", id: item, expectedInventoryRevision: 3, support: null },
+  ]);
 });

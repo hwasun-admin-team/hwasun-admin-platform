@@ -1,4 +1,5 @@
 import { categoryForSave, parseInventoryCategory, type InventoryCategoryPath, type StockItem } from "./inventory-stock-model";
+import { inventorySupportIssuer, inventorySupportLabel } from "./inventory-support-source";
 
 export const categoryLevels = ["gwan", "hang", "mok"] as const;
 export type CategoryLevel = (typeof categoryLevels)[number];
@@ -25,10 +26,11 @@ export function sortGroups<T>(groups: Map<string, T>) {
 
 export const unassignedPurposeLabel = "기타(용도지정없음)";
 
-export function stockSearchText({ item: { data }, displayName, serial, productCode, category, purposeName }: StockItem) {
+export function stockSearchText({ item: { data }, displayName, serial, productCode, category, purposeName, support }: StockItem) {
   return [displayName, data.name, serial, productCode, data.spec, data.location.trim() || "기타 위치",
     category.gwan || "관 미지정", category.hang || "항 미지정", category.mok || "목 미지정",
-    categoryForSave(category) || "미분류", purposeName || unassignedPurposeLabel].join(" ").toLocaleLowerCase("ko-KR");
+    categoryForSave(category) || "미분류", purposeName || unassignedPurposeLabel,
+    support ? inventorySupportLabel(support) + " 지원물품" : ""].join(" ").toLocaleLowerCase("ko-KR");
 }
 
 export function stockSearchWords(query: string) {
@@ -100,6 +102,18 @@ export function stockLocationGroups(items: StockItem[], savedLocations: string[]
     else result.set(name, [row]);
   }
   return sortGroups(result);
+}
+
+export function stockSupportGroups(items: StockItem[]) {
+  const groups = new Map<string, StockItem[]>();
+  for (const row of items) {
+    if (!row.support) continue;
+    const name = inventorySupportIssuer(row.support);
+    const group = groups.get(name);
+    if (group) group.push(row);
+    else groups.set(name, [row]);
+  }
+  return sortGroups(groups);
 }
 
 /** Include each ancestor as a possible destination, even when it has no directly assigned items. */

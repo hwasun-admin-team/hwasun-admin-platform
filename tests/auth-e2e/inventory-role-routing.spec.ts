@@ -6,6 +6,7 @@ import { goTo } from "../ui-navigation";
 const inventoryView = "operations-inventory";
 const stockItem = "SYNTHETIC_LOAN_ITEM";
 const fieldRead = "portal_inventory_field_read_v1";
+const supportRead = "portal_inventory_item_support_read_v1";
 const liveInventory = (page: Page) => page.locator("#operations-inventory .si-app");
 
 type PageGrant = "role" | "personal" | "blocked";
@@ -102,7 +103,7 @@ test("education inventory read-only bookmark survives login and opens the curren
   await expect(inventory.getByRole("button", { name: "카메라 열기", exact: true })).toHaveCount(0);
   await expect(page.locator("[data-inventory-quick-scan], #inventory-ledger-access-gate")).toHaveCount(0);
   expect(inventoryRequests).toContain(fieldRead);
-  expect(inventoryRequests.filter(request => request !== fieldRead)).toEqual([]);
+  expect(inventoryRequests.filter(request => request !== fieldRead && request !== supportRead)).toEqual([]);
   expect(accounts.unexpected).toEqual([]);
 });
 
@@ -125,7 +126,7 @@ test("education inventory read and write open the same current tools from the wo
   await expect(page).toHaveURL(url => url.searchParams.get("view") === inventoryView && !url.searchParams.has("inventory"));
   await expect(inventory.getByRole("tab", { name: "작업 홈", exact: true })).toHaveAttribute("aria-selected", "true");
   expect(inventoryRequests).toContain(fieldRead);
-  expect(inventoryRequests.filter(request => request !== fieldRead)).toEqual([]);
+  expect(inventoryRequests.filter(request => request !== fieldRead && request !== supportRead)).toEqual([]);
   expect(accounts.unexpected).toEqual([]);
 });
 

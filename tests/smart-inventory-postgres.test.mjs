@@ -142,13 +142,14 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await run(migration("inventory_item_purposes"),database,runner);
   await run(migration("inventory_dispatch_roster"),database,runner);
   await run(migration("inventory_quick_item_rename"),database,runner);
+  await run(migration("inventory_item_supports"),database,runner);
   await run(migration("library_circulation"),database,runner);
   await run(migration("library_barcode_scope"),database,runner);
   await run(migration("library_shelf_walk"),database,runner);
   assert.equal(await run("select string_agg(tablename,',') from pg_publication_tables where pubname='supabase_realtime'"),"portal_inventory_revisions");
   assert.equal(await run(`select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='${executor}'`),"f");
   assert.equal(await run(`select count(*) from pg_auth_members where roleid='${executor}'::regrole and member='${runner}'::regrole and (set_option or inherit_option)`),"0");
-  const acl=JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'public',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0),'grantable',has_function_privilege('authenticated',p.oid,'execute with grant option'))) from pg_proc p where left(p.proname,10)='inventory_' or p.proname in ('portal_inventory_read_v1','portal_inventory_command_v1','portal_inventory_resolve_v1','portal_inventory_field_read_v1','portal_inventory_field_command_v1','portal_inventory_code_resolve_v1','portal_inventory_expiry_command_v1')`));
+  const acl=JSON.parse(await run(`select json_agg(json_build_object('name',p.proname,'anon',has_function_privilege('anon',p.oid,'execute'),'service',has_function_privilege('service_role',p.oid,'execute'),'public',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0),'grantable',has_function_privilege('authenticated',p.oid,'execute with grant option'))) from pg_proc p where left(p.proname,10)='inventory_' or p.proname in ('portal_inventory_read_v1','portal_inventory_command_v1','portal_inventory_resolve_v1','portal_inventory_field_read_v1','portal_inventory_field_command_v1','portal_inventory_code_resolve_v1','portal_inventory_expiry_command_v1','portal_inventory_item_support_read_v1','portal_inventory_item_support_command_v1')`));
   for(const fn of acl){assert.equal(fn.anon,false,fn.name);assert.equal(fn.service,false,fn.name);assert.equal(fn.public,false,fn.name);assert.equal(fn.grantable,false,fn.name);}
   await rejects(auth(viewer)+`select public.portal_inventory_read_v1('${project}','${viewer}');`,"42501");
   await rejects(auth()+`select * from public.portal_inventory_recipient_qr;`,"42501");
@@ -223,7 +224,7 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   await race(quickA,quickB,{field:true,error:"40001"});assert.equal(await currentStock(quickItemA),1);
   assert.equal(await run(`select count(*) from public.portal_operations_records where project_id='${project}' and entity='item' and id='${quickItemB}'`),"0");
   assert.equal(await run(`select count(*) from public.portal_inventory_label_codes where project_id='${project}' and value='000SYNTHETIC_QUICK_RACE'`),"1");
-  for(const table of ["labels","label_codes","inspections","field_audit","groups","quarterly_audits","catalog_audit","item_numbers","reorder_intents","purpose_groups","item_purposes"])await rejects(auth()+`select * from public.portal_inventory_${table};`,"42501");
+  for(const table of ["labels","label_codes","inspections","field_audit","groups","quarterly_audits","catalog_audit","item_numbers","reorder_intents","purpose_groups","item_purposes","item_supports"])await rejects(auth()+`select * from public.portal_inventory_${table};`,"42501");
   // Two operators can review the same product name on separate devices. The
   // second stale receipt must roll back its quantity as well as its rename.
   const restockLine={...quickA.lines[0],item:null,expectedItemRevision:1,correctedName:"SYNTHETIC_REVIEWED_ONE"};
@@ -328,6 +329,64 @@ test("PostgreSQL 17 inventory uses non-superuser migration, immutable audit and 
   assert.deepEqual(json(await run(auth()+lookupSQL(owner))),{projectId:project,actorId:owner,requestId:recoveryRequest,movementId:recoveryMovement});
   assert.equal(json(await run(auth(manager)+lookupSQL(manager))).movementId,null);
   await verifyInventoryRestore({ database, container, project, owner, run, launch, auth, rpc, json, q, intake, execute, context });
+
+
+  // Support-source marks are project-scoped catalog metadata, including on archived items.
+  const supportedItem=randomUUID(), supportReader=randomUUID();
+  await execute(intake(randomUUID(),supportedItem,2));
+  await run(`insert into auth.users(id,email,email_confirmed_at)
+    values('${supportReader}','synthetic-support-reader@example.invalid',statement_timestamp());
+    insert into public.portal_access_accounts(project_id,user_id,name,kind,status,instructor_id,permissions,revision,updated_by)
+    values('${project}','${supportReader}','SYNTHETIC_SUPPORT_READER','staff','active',null,
+      jsonb_set(portal_private.access_none(),'{inventory,read}','true'),1,'${owner}');`);
+  const readSupportSQL=(actor=owner, projectId=project) =>
+    `select public.portal_inventory_item_support_read_v1('${projectId}','${actor}');`;
+  const readSupport=async(actor=owner,projectId=project)=>json(await run(auth(actor)+readSupportSQL(actor,projectId)));
+  const supportSQL=(command,request=randomUUID(),actor=owner,projectId=project) =>
+    rpc("portal_inventory_item_support_command_v1",command,request,actor,projectId);
+  const supportState=await readSupport();
+  assert.deepEqual(supportState,{projectId:project,actorId:owner,revision:(await snapshot()).revision,itemSupports:[]});
+  const initialItem=(await snapshot()).operations.items.find(row=>row.id===supportedItem);
+  const educationOffice={kind:"educationOffice"};
+  const setSupport={type:"setItemSupport",id:supportedItem,expectedInventoryRevision:supportState.revision,support:educationOffice};
+  const supportRequest=randomUUID();
+  const {winner:savedSupport}=await race(setSupport,setSupport,{commandSQL:supportSQL,requestA:supportRequest,requestB:supportRequest,error:null});
+  assert.deepEqual(json(savedSupport.output),{contractVersion:"smart-inventory-1",projectId:project,actorId:owner,
+    requestId:supportRequest,entity:"item",id:supportedItem,revision:supportState.revision+1,qrToken:null});
+  const markedSupport=await readSupport(supportReader);
+  assert.deepEqual(markedSupport,{...supportState,actorId:supportReader,revision:supportState.revision+1,
+    itemSupports:[{itemId:supportedItem,support:educationOffice}]});
+  await rejects(auth(supportReader)+supportSQL({...setSupport,expectedInventoryRevision:markedSupport.revision},randomUUID(),supportReader),"42501");
+  await rejects(auth(supportReader)+readSupportSQL(supportReader,secondProject),"42501");
+  await rejects(auth()+readSupportSQL(supportReader),"42501");
+  const separateSupport=await readSupport(owner,secondProject);
+  assert.deepEqual(separateSupport.itemSupports,[]);
+  await rejects(auth()+supportSQL({...setSupport,expectedInventoryRevision:separateSupport.revision},randomUUID(),owner,secondProject),"40001");
+
+  const customSupport={kind:"other",name:"지역 복지재단"};
+  const updateSupport={...setSupport,expectedInventoryRevision:markedSupport.revision,support:customSupport};
+  await rejects(auth()+supportSQL({...updateSupport,expectedInventoryRevision:supportState.revision}),"40001");
+  await rejects(auth()+supportSQL(updateSupport,supportRequest),"40001");
+  for (const name of ["", " 둘레 공백", "연결\n기관", "교육청", "😀".repeat(41)]) {
+    await rejects(auth()+supportSQL({...updateSupport,support:{kind:"other",name}}),"22023");
+  }
+  const customSupportRequest=randomUUID();
+  await run(auth()+supportSQL(updateSupport,customSupportRequest));
+  assert.deepEqual((await readSupport()).itemSupports,[{itemId:supportedItem,support:customSupport}]);
+  assert.deepEqual((await snapshot()).operations.items.find(row=>row.id===supportedItem),initialItem);
+  assert.equal(await currentStock(supportedItem),2);
+
+  await execute({type:"saveItem",id:supportedItem,expectedRevision:initialItem.revision,
+    data:{...item(),active:false},category:"사무용품"});
+  const archivedSupport=await readSupport();
+  assert.deepEqual(archivedSupport.itemSupports,[{itemId:supportedItem,support:customSupport}]);
+  assert.equal(archivedSupport.revision,(await snapshot()).revision);
+  await run(auth()+supportSQL({...setSupport,expectedInventoryRevision:archivedSupport.revision,support:null}));
+  assert.deepEqual((await readSupport()).itemSupports,[]);
+  assert.deepEqual(json(await run(auth()+supportSQL(setSupport,supportRequest))),json(savedSupport.output));
+  assert.equal(await run("select count(*) from public.portal_inventory_catalog_audit where action='setItemSupport';"),"3");
+  assert.deepEqual(json(await run(`select before_data from public.portal_inventory_catalog_audit
+    where request_id='${customSupportRequest}'`)),{itemId:supportedItem,support:educationOffice});
 
   // Authorization is rechecked after waiting for a concurrent account revoke.
   const revoker=psql(undefined),app="inventory-revoked-"+suffix;

@@ -19,6 +19,9 @@ for (const mobile of [false, true]) {
     await page.route(`${educationOrigin}/rest/v1/rpc/portal_inventory_*`, route => {
       const body = route.request().postDataJSON();
       expect(body.p_expected_actor_id).toBe(actors.a); expect(body.p_project_id).toBe(projects.first);
+      if (new URL(route.request().url()).pathname === "/rest/v1/rpc/portal_inventory_item_support_read_v1") {
+        return route.fulfill({ status: 404, json: { code: "PGRST202", message: "Synthetic legacy inventory support RPC" } });
+      }
       if (route.request().url().endsWith("portal_inventory_field_read_v1")) {
         reads.push(body.p_project_id);
         const itemId = "81000000-0000-4000-8000-000000000066";
