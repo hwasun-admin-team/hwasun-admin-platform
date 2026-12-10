@@ -4,6 +4,7 @@ import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
 import {
   activeId,
   activeTitle,
+  earlierId,
   openCalendarRecord,
   recordedAt,
   scenario,
@@ -31,7 +32,7 @@ function original(index: number, dotKey?: string): StaffWorkflowFile {
 }
 
 for (const width of [360, 1109])
-  test(`calendar detail measures applicable required stages and discloses authorized originals at ${width}px`, async ({
+  test(`calendar detail shows the progress and exact material context at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 901 });
@@ -74,11 +75,17 @@ for (const width of [360, 1109])
         ],
       ]),
     });
+    const prior = { ...original(4, "contract"), caseId: earlierId, name: "이전 계약 점검.pdf", mime: "application/pdf" };
+    await page.route("**/rest/v1/rpc/portal_staff_workflow_material_library_v1", route => {
+      expect(route.request().postDataJSON()).toMatchObject({ p_dot_key: "contract", p_dot_title: "계약 확인" });
+      return route.fulfill({ json: { sections: [], items: [{ file: prior, caseTitle: "합성 이전 업무", originalCaseTitle: "합성 이전 업무",
+        section: "공통 업무", stepTitle: "진행", dotTitle: "계약 확인", sameDot: true }], hasMore: false } });
+    });
     const drawer = await openCalendarRecord(page, activeTitle);
     const overview = drawer.locator(".duty-detail-overview");
-    const ring = overview.getByRole("progressbar", { name: "필수 단계 진행률" });
+    const ring = overview.getByRole("progressbar", { name: "업무 진행률" });
     await expect(ring).toHaveAttribute("aria-valuenow", "50");
-    await expect(overview).toContainText("필수 1/2단계 완료");
+    await expect(overview).toContainText("2/4개 완료");
     await expect(overview).toContainText("교육팀");
     await expect(overview).toContainText("09:30–11:45");
     await expect(overview).toContainText("지자체 · 카드 · 120,000원");
@@ -98,11 +105,48 @@ for (const width of [360, 1109])
     expect(await drawer.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     const stage = drawer.locator('[data-workflow-step="run"]');
     const summary = drawer.getByRole("region", { name: "업무 진행 요약" });
+    await expect(summary).toHaveCount(0);
+    await drawer.getByRole("button", { name: "진행 요약도", exact: true }).click();
+    const companion = drawer.getByRole("complementary", { name: "진행 요약도" });
+    await expect(companion.getByRole("heading", { name: "진행 요약도" })).toBeFocused();
+    await expect(summary.getByRole("list", { name: "진행 단계 순서" }).locator('[aria-current="step"]')).toContainText("진행");
+    const companionBounds = (await companion.boundingBox())!;
+    const primaryBounds = (await heading.boundingBox())!;
+    if (width > 900) expect(companionBounds.x + companionBounds.width).toBeLessThan(primaryBounds.x);
+    else {
+      expect(companionBounds.width).toBeLessThanOrEqual(width + 1);
+      expect(await drawer.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
     const showStage = summary.getByRole("button", { name: "현재 단계 열기 · 진행", exact: true });
     await showStage.click();
     const collapse = stage.getByRole("button", { name: "진행 단계 접기", exact: true });
     await expect(collapse).toBeFocused();
+    await expect(stage).toHaveAttribute("aria-current", "step");
+    await expect(companion).toHaveCount(0);
+    const stageInfo = stage.getByRole("button", { name: "단계 정보 · 진행", exact: true });
+    await stageInfo.click();
+    const stageCompanion = drawer.getByRole("complementary", { name: "단계 정보" });
+    await expect(stageCompanion.getByRole("region", { name: "현재 자료" })).toContainText(files[0].name);
+    await stageCompanion.getByRole("button", { name: "보조 정보 닫기" }).click();
+    await expect(stageInfo).toBeFocused();
+    const dotInfo = stage.getByRole("button", { name: "점 업무 정보 · 계약 확인", exact: true });
+    await dotInfo.click();
+    const dotCompanion = drawer.getByRole("complementary", { name: "점 업무 정보" });
+    await expect(dotCompanion.getByRole("region", { name: "현재 자료" })).toContainText(files[1].name);
+    await expect(dotCompanion.getByRole("region", { name: "현재 자료" })).not.toContainText(files[0].name);
+    await expect(dotCompanion.getByRole("region", { name: "관련 단계 자료" })).toContainText(files[0].name);
+    await dotCompanion.getByText("이전 자료 찾기", { exact: true }).click();
+    await expect(dotCompanion.getByText(prior.name, { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dotCompanion).toHaveCount(0);
+    await expect(dotInfo).toBeFocused();
     await collapse.click();
+    const expand = stage.getByRole("button", { name: "진행 단계 펼치기", exact: true });
+    await expand.press("Enter");
+    await expect(stageCompanion).toBeVisible();
+    await expect(collapse).toBeFocused();
+    await collapse.press("Enter");
+    await expect(stageCompanion).toHaveCount(0);
     const clip = stage.getByRole("button", { name: "진행 첨부파일 3개", exact: true });
     await expect(clip).toBeVisible();
     await expect(stage.getByRole("button", { name: files[0].name + " 다운로드" })).toBeHidden();
@@ -133,16 +177,18 @@ for (const width of [360, 1109])
     await dot.locator(":scope > summary").press("Space");
     const toggle = stage.getByRole("button", { name: "진행 단계 완료", exact: true });
     await toggle.click();
-    await expect(ring).toHaveAttribute("aria-valuenow", "100");
+    await expect(ring).toHaveAttribute("aria-valuenow", "50");
     await expect(drawer.getByRole("button", { name: "업무 상태 · 진행 중" })).toBeVisible();
     await stage.getByRole("button", { name: "진행 단계 완료 취소", exact: true }).click();
     await expect(ring).toHaveAttribute("aria-valuenow", "50");
+    await stage.getByRole("button", { name: "점 업무 완료 · 장비 점검", exact: true }).click();
+    await expect(ring).toHaveAttribute("aria-valuenow", "75");
     await page.reload();
     await openCalendarRecord(page, activeTitle);
-    await expect(ring).toHaveAttribute("aria-valuenow", "50");
+    await expect(ring).toHaveAttribute("aria-valuenow", "75");
   });
 
-test("unavailable files reveal no paperclips and an empty stage denominator keeps the duty status", async ({
+test("an optional DOT counts in progress and unavailable files stay hidden in its companion", async ({
   page,
 }) => {
   const task = seedCase(false);
@@ -163,12 +209,13 @@ test("unavailable files reveal no paperclips and an empty stage denominator keep
   );
   const drawer = await openCalendarRecord(page, activeTitle);
   const overview = drawer.locator(".duty-detail-overview");
-  await expect(overview).toContainText("적용할 필수 단계 없음");
-  await expect(overview.getByRole("progressbar")).toHaveCount(0);
-  await expect(overview.getByText("진행 중", { exact: true })).toBeVisible();
+  await expect(overview).toContainText("1/1개 완료");
+  await expect(overview.getByRole("progressbar", { name: "업무 진행률" })).toHaveAttribute("aria-valuenow", "100");
   const stage = drawer.locator('[data-workflow-step="run"]');
   await stage.getByRole("button", { name: "선택 단계 단계 펼치기" }).click();
   await expect(stage.locator(".workflow-stage-attachments")).toHaveCount(0);
   await expect(stage.locator(".workflow-dot-material-summary")).not.toContainText("첨부파일");
+  await stage.getByRole("button", { name: "점 업무 정보 · 도움 요청", exact: true }).click();
+  await expect(drawer.getByRole("complementary", { name: "점 업무 정보" }).getByRole("alert")).toBeVisible();
   await expect(drawer.getByText("자료 1.txt", { exact: true })).toHaveCount(0);
 });

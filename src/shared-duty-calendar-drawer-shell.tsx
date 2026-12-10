@@ -10,12 +10,17 @@ type ShellProps = {
   title: string; onClose: () => void; onEscape?: () => void; blocked?: boolean; centered?: boolean;
   taskDetail?: boolean; besideTask?: boolean; editorAction?: ReactNode; children: ReactNode; draft?: CalendarDrawerDraft;
   protectPending?: boolean; navigation?: RefObject<DrawerNavigation | null>;
+  companion?: ReactNode;
 };
 
 export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, centered = false, taskDetail = false, besideTask = false,
-  editorAction, children, draft, protectPending, navigation }: ShellProps) {
+  editorAction, children, draft, protectPending, navigation, companion }: ShellProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const scrollPosition = useRef(0);
+  const wasDocked = useRef(false);
+  const docked = !!companion;
   const heading = useRef<HTMLHeadingElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLElement | null>(null);
@@ -42,6 +47,12 @@ export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false,
     return () => { mounted.current = false; if (node.open) node.close(); };
   }, []);
   useLayoutEffect(() => { if (leave) keep.current?.focus(); }, [leave]);
+  useLayoutEffect(() => {
+    if (!taskDetail || docked === wasDocked.current) return;
+    const scroller = docked ? body.current : dialog.current;
+    if (scroller) scroller.scrollTop = scrollPosition.current;
+    wasDocked.current = docked;
+  }, [taskDetail, docked]);
   useLayoutEffect(() => {
     const node = dialog.current;
     const routerLeave = () => requestLeave(onClose);
@@ -95,8 +106,10 @@ export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false,
   }
 
   return createPortal(<dialog ref={dialog} className={"shared-duty-calendar-drawer" + (centered ? " shared-duty-centered-dialog" : "")
-      + (taskDetail ? " shared-duty-task-drawer" : "") + (besideTask ? " workflow-relation-drawer" : "")} aria-labelledby={titleId} data-duty-unsaved={changed.length || locked ? "" : undefined}
+      + (taskDetail ? " shared-duty-task-drawer" : "") + (besideTask ? " workflow-relation-drawer" : "")}
+    aria-labelledby={titleId} data-duty-unsaved={changed.length || locked ? "" : undefined} data-duty-companion={companion ? "" : undefined}
     data-duty-editing={changed.length && !locked ? "" : undefined}
+    onScroll={event => { if (taskDetail && !docked) scrollPosition.current = event.currentTarget.scrollTop; }}
     onPointerDown={event => {
       backdropStart.current = event.isPrimary && event.button === 0 && outside(event);
       if (backdropStart.current) event.preventDefault();
@@ -126,7 +139,9 @@ export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false,
         <button type="button" disabled={locked} onClick={() => { for (const item of changed) item.discard?.(); setLeave(null); leave(); }}>변경 버리기</button></div>
       {saveError && <p role="alert">{saveError}</p>}
     </section>}
-    <div inert={!!leave} className="shared-duty-workspace shared-duty-calendar-drawer-body">
+    {companion && <div inert={!!leave} className="shared-duty-companion-dock">{companion}</div>}
+    <div ref={body} inert={!!leave} className="shared-duty-workspace shared-duty-calendar-drawer-body"
+      onScroll={event => { if (docked) scrollPosition.current = event.currentTarget.scrollTop; }}>
       <CalendarDrawerDraftContext.Provider value={register}>{children}</CalendarDrawerDraftContext.Provider>
     </div>
   </dialog>, document.body);

@@ -65,7 +65,7 @@ export function SharedDutyTrash({ api, onClose, restored }: {
   const rows = current?.items.filter(item => filter === "all" || item.kind === filter);
   return <CalendarDrawerShell title="업무 휴지통" taskDetail blocked={pending !== null} onClose={onClose}>
     <div className="shared-duty-trash" aria-busy={pending !== null || !current}>
-      <p className="shared-duty-trash-intro">삭제한 업무는 3일 동안 원래 위치로 복원할 수 있습니다.</p>
+      <p className="shared-duty-trash-intro">내가 삭제한 업무만 표시됩니다. 삭제 후 3일 동안 원래 위치로 복원할 수 있습니다.</p>
       <div className="shared-duty-trash-tools">
         <div role="group" aria-label="삭제한 업무 종류">
           <button type="button" aria-pressed={filter === "all"} disabled={pending !== null} onClick={() => setFilter("all")}>전체</button>

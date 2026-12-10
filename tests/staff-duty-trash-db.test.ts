@@ -43,6 +43,7 @@ beforeAll(async () => {
 
   await db.exec(readFileSync("supabase/migrations/20261208061000_staff_duty_trash.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261210060000_staff_duty_trash_legacy_links.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261210103000_staff_duty_personal_trash.sql", "utf8"));
 }, 45_000);
 afterAll(async () => { await db?.close(); });
 
@@ -77,9 +78,11 @@ it("moves a pre-upgrade standalone DOT to trash and restores it with the same re
   expect(new Date(bin.expiresAt).getTime()-new Date(bin.deletedAt).getTime()).toBe(72*60*60*1000);
   expect(await rows(colleague)).not.toContainEqual(bin);
   await expect(restore(colleague,bin.id)).rejects.toMatchObject({code:"42501"});
-  expect((await rows(manager)).some(item => item.id===bin.id)).toBe(true);
+  expect(await rows(manager)).not.toContainEqual(bin);
+  await expect(restore(manager,bin.id)).rejects.toMatchObject({code:"42501",message:"staff_trash_unavailable"});
   await expect(restore(owner,bin.id)).resolves.toEqual({id:bin.id});
   await expect(restore(owner,bin.id)).resolves.toEqual({id:bin.id});
+  await expect(restore(manager,bin.id)).rejects.toMatchObject({code:"42501",message:"staff_trash_unavailable"});
   expect((await rows()).some(item => item.id===bin.id)).toBe(false);
   expect(await mine(task.id)).toMatchObject({id:task.id,revision:3,dueOn:legacyDue,calendar:{importance:"low"}});
   const revision = (await db.query<{revision:number}>("select revision from portal_private.staff_duty_tasks where id=$1",[task.id])).rows[0].revision;
@@ -95,6 +98,31 @@ it("moves a pre-upgrade standalone DOT to trash and restores it with the same re
   await db.exec("select portal_private.staff_duty_trash_purge()");
   expect((await db.query("select id from portal_private.staff_duty_trash where id=$1",[second.id])).rows).toEqual([]);
   expect((await db.query<{ deleted_at: Date | null }>("select deleted_at from portal_private.staff_duty_tasks where id=$1",[task.id])).rows[0].deleted_at).toBeTruthy();
+});
+
+it("places a manager-deleted task in that manager's trash and rechecks the management grant on restore", async () => {
+  const title = "합성 관리자가 삭제한 직원 업무";
+  const {id} = await duty({op:"create",title,assigneeId:owner,dueOn:null,visibility:"private"});
+  await duty({op:"delete",id,childIndex:null,expectedRevision:1},manager);
+  const bin = (await rows(manager)).find(row => row.title === title)!;
+  expect(bin).toMatchObject({kind:"duty",title});
+  expect(await rows(owner)).not.toContainEqual(bin);
+  await expect(restore(owner,bin.id)).rejects.toMatchObject({code:"42501",message:"staff_trash_unavailable"});
+
+  await db.query("delete from public.portal_memberships where (project_id,user_id)=($1,$2)",[project,manager]);
+  await db.query("insert into public.portal_access_accounts values($1,$2,'합성 관리자','staff','active',false)",[project,manager]);
+  await db.query("update public.portal_foundation_operators set can_approve=false where (project_id,user_id)=($1,$2)",[project,manager]);
+  try {
+    expect(await rows(manager)).not.toContainEqual(bin);
+    await expect(restore(manager,bin.id)).rejects.toMatchObject({code:"42501",message:"staff_trash_unavailable"});
+  } finally {
+    await db.query("delete from public.portal_access_accounts where (project_id,user_id)=($1,$2)",[project,manager]);
+    await db.query("insert into public.portal_memberships values($1,$2,'coordinator')",[project,manager]);
+    await db.query("update public.portal_foundation_operators set can_approve=true where (project_id,user_id)=($1,$2)",[project,manager]);
+  }
+
+  await expect(restore(manager,bin.id)).resolves.toEqual({id:bin.id});
+  expect(await mine(id)).toMatchObject({id,assigneeId:owner});
 });
 
 it("requires confirmation for a pre-upgrade DOT with resolved stage help and restores the same history", async () => {

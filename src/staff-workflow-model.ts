@@ -38,7 +38,9 @@ export type WorkflowDotSettings = { color?: string; recurrence?: keyof typeof wo
 export type WorkflowStageSubtask = WorkflowDotSettings & { key: string; title: string; important: boolean; done: boolean; evidenceHint?: string };
 export type WorkflowStepPlan = { estimatedMinutes?: number | null; subtasks?: WorkflowStageSubtask[] };
 export type WorkflowStepDefinition = WorkflowStepPlan & { key: string; title: string; requirement: WorkflowRequirement; hint?: string };
-export type WorkflowStep = WorkflowStepDefinition & { status: WorkflowStepStatus; note: string; followUpOn: string | null };
+export type WorkflowStep = WorkflowStepDefinition & {
+  status: WorkflowStepStatus; note: string; followUpOn: string | null; dotAutoCompleted?: boolean;
+};
 
 export function workflowCurrentStep<T extends { status: WorkflowStepStatus }>(steps: readonly T[]): T | undefined {
   return steps.find(step => step.status === "active" || step.status === "waiting") ?? steps.find(step => step.status === "pending");
