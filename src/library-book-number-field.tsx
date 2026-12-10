@@ -43,8 +43,8 @@ function VacantNumbers({ api, disabled, select }: {
   </div>;
 }
 
-export function LibraryBookNumberField({ api, currentNumber, bookId, edit, disabled, onChange }: {
-  api: LibraryApi; currentNumber: string; bookId: string; edit: BookNumberEdit; disabled: boolean;
+export function LibraryBookNumberField({ id, api, currentNumber, bookId, edit, disabled, onChange }: {
+  id: string; api: LibraryApi; currentNumber: string; bookId: string; edit: BookNumberEdit; disabled: boolean;
   onChange: (edit: BookNumberEdit) => void;
 }) {
   const [checking, setChecking] = useState(false);
@@ -79,9 +79,9 @@ export function LibraryBookNumberField({ api, currentNumber, bookId, edit, disab
     }
   }
 
-  return <div className="lb-number-field">
+  return <div className="lb-number-field" id={id}>
     <div className="lb-number-entry">
-      <label className="lb-field">도서 번호<input type="text" maxLength={21} value={edit.value} disabled={disabled}
+      <label className="lb-field">도서 번호<input type="text" autoFocus maxLength={21} value={edit.value} disabled={disabled}
         aria-describedby={helpId} onChange={event => input(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing && number !== currentNumber && !edit.slot) {

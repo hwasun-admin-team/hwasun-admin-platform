@@ -6,6 +6,7 @@ import { bookTitle, copyIds, isbn, libraryFixture } from "./library-fixture";
 test("reviews both books before swapping their numbers and retries the same edit", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const service = await libraryFixture(page);
+  service.books[0].publisher = "합성 출판사";
   service.books[1].title = "합성 두 번째 도서";
   const requests: string[] = [];
   await page.route("**/rpc/portal_library_command_v1", async route => {
@@ -20,14 +21,20 @@ test("reviews both books before swapping their numbers and retries the same edit
   await goTo(page, "도서관리");
   await page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "도서 확인" });
-  await expect(dialog.getByText("복본 등록 및 실물 상태")).toHaveCount(0);
-  await expect(dialog.getByText("복본 여러 권 추가", { exact: true })).toBeHidden();
-  await expect(dialog.getByRole("spinbutton", { name: "복본 수량" })).toBeHidden();
-  await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
-  await expect(dialog.getByText("복본 등록 및 실물 상태")).toHaveCount(0);
+  const titleRow = dialog.locator(".lb-detail-title");
+  await expect(titleRow.getByRole("heading", { name: bookTitle, exact: true })).toBeVisible();
+  await expect(titleRow.getByText("합성 출판사", { exact: true })).toBeVisible();
   await expect(dialog.getByText("복본 여러 권 추가", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("실물 상태 변경", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("spinbutton", { name: "복본 수량" })).toBeHidden();
+  await dialog.getByRole("button", { name: "도서 정보 수정", exact: true }).click();
+  await expect(dialog.getByText("복본 여러 권 추가", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText("실물 상태 변경", { exact: true })).toHaveCount(0);
   const numberField = dialog.getByLabel("도서 번호", { exact: true });
+  const numberAction = dialog.getByRole("button", { name: "번호 수정", exact: true });
+  await expect(numberField).toHaveCount(0);
+  await numberAction.click();
+  await expect(numberAction).toHaveAttribute("aria-expanded", "true");
+  await expect(numberField).toBeFocused();
   const save = dialog.getByRole("button", { name: "변경 저장" });
   await numberField.fill("2147483647");
   await dialog.getByRole("button", { name: "번호 확인" }).click();
@@ -56,7 +63,7 @@ test("a changed exchange target cannot receive the source number without a new r
   await goTo(page, "도서관리");
   await page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "도서 확인" });
-  await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
+  await dialog.getByRole("button", { name: "번호 수정", exact: true }).click();
   await dialog.getByLabel("도서 번호", { exact: true }).fill("2");
   await dialog.getByRole("button", { name: "번호 확인" }).click();
   await expect(dialog.getByText(/2번과 이 책의 1번을 교환/)).toBeVisible();
@@ -81,7 +88,7 @@ test("deleting a book exposes its vacant number for an explicit move", async ({ 
   await page.getByRole("alertdialog").getByRole("button", { name: "O 삭제 확정" }).click();
   await expect(dialog).toBeHidden();
   await page.getByRole("button", { name: `도서 번호 2 ${bookTitle}`, exact: true }).click();
-  await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
+  await dialog.getByRole("button", { name: "번호 수정", exact: true }).click();
   await dialog.getByRole("button", { name: "빈 자리 보기" }).click();
   await dialog.getByRole("button", { name: "빈 자리 1번 선택" }).click();
   await expect(dialog.getByText(/1번으로 이동하고 2번은 빈 자리/)).toBeVisible();
@@ -134,11 +141,20 @@ test("dismisses quick registration explicitly or when saving a classification", 
     await expect(row.getByText("간단", { exact: true })).toBeVisible();
     await row.click();
     await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
-    const dismiss = dialog.getByRole("checkbox", { name: /간단 등록 표시 해제/ });
-    if (number === 1) await dismiss.check();
-    else {
+    const dismiss = dialog.locator(".lb-detail-title").getByRole("button", { name: "간단 등록 표시 해제" });
+    if (number === 1) {
+      await expect(dismiss).toHaveAttribute("aria-pressed", "false");
+      await dismiss.click();
+      await expect(dismiss).toHaveAttribute("aria-pressed", "true");
+      await expect(dismiss).toHaveText("해제 취소");
+      expect(service.commands).toHaveLength(0);
+      await dismiss.click();
+      await expect(dismiss).toHaveText("간단 ×");
+      await dismiss.click();
+    } else {
       await dialog.getByLabel("도서 분류번호", { exact: true }).selectOption("100");
-      await expect(dismiss).toBeChecked();
+      await expect(dismiss).toHaveCount(0);
+      await expect(dialog.locator(".lb-detail-title")).toContainText("분류번호 저장 시 간단 표시 해제");
     }
     await dialog.getByRole("button", { name: "변경 저장" }).click();
     await expect(dialog).toBeHidden();
