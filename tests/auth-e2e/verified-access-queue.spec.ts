@@ -26,8 +26,7 @@ for (const mobile of [false, true]) {
     const api = await mockVerifiedAccessQueue(page), errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto("/");
-    await page.locator('.account-nav [data-go="내 계정"]').click();
-    await expect(page).toHaveURL(/[?&]view=account(?:[&#]|$)/);
+    await expect(page.locator("#login-form")).toBeVisible();
     await page.locator("#show-signup").click();
     await expect(page).toHaveURL(/[?&]view=signup(?:[&#]|$)/);
     const form = page.locator("#signup-form");
@@ -44,7 +43,6 @@ for (const mobile of [false, true]) {
     expect(api.signups[0]).not.toHaveProperty("app_metadata");
     expect(api.accounts.has(ids.applicant)).toBe(false);
 
-    await page.locator('.account-nav [data-go="내 계정"]').click();
     await page.locator('#login-form [name="email"]').fill("applicant@example.invalid");
     await page.locator('#login-form [name="password"]').fill(verifiedSignupPassword);
     await page.locator('#login-form button[type="submit"]').click();
@@ -128,14 +126,14 @@ for (const mobile of [false, true]) {
       await expect(page.locator(`[data-tp-program="${ids.program}"]`)).toHaveCount(0);
       await expect(page.locator("#teacher-programs-workspace")).not.toContainText("SYNTHETIC_PRIVATE_GUARDIAN");
     } else {
-      await expect(page.locator(".account-state")).toHaveText("자원봉사자 업무");
+      await expect(page.locator(".admin-topbar .account-state")).toHaveCount(0);
       await expect(page.locator(".admin-view-state")).toContainText("자원봉사자 업무");
       await expect(page.locator(".aa-projects")).toContainText("자원봉사자 · 교육과정 조회");
       await goTo(page, "교육과정");
       await expect(page.locator("#operations-education")).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
       expect(Object.entries(account.permissions).filter(([, value]) => value.read).map(([category]) => category)).toEqual(["programs"]);
       await page.reload();
-      await expect(page.locator(".account-state")).toHaveText("자원봉사자 업무");
+      await expect(page.locator(".admin-topbar .account-state")).toHaveCount(0);
       await expect(page.locator(".admin-view-state")).toContainText("자원봉사자 업무");
       await expect(page.locator("#operations-education")).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
       await page.goto("/?view=education-students");

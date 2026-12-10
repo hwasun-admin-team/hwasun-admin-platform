@@ -1025,7 +1025,7 @@ function clearPrivateView(preserveFoundationDraft = false) {
 function accountNavigation() {
   return `<nav class="account-nav" aria-label="계정 메뉴">${authUserId
     ? `${connected ? "" : '<span class="account-state">프로젝트 확인 필요</span>'}<a href="?view=account" data-go="내 계정">내 계정</a>`
-    : '<a href="?view=account" data-go="내 계정">로그인</a><a href="?view=signup" data-go="계정 생성">계정 만들기</a>'}</nav>`;
+    : '<span class="account-state">방문자</span><a href="?view=account" data-go="내 계정">로그인</a><a href="?view=signup" data-go="계정 생성">계정 만들기</a>'}</nav>`;
 }
 function specialView(): string | undefined {
   if (isAccountEntryPage(tab)) return accessEntry(tab === "계정 생성");
@@ -1218,7 +1218,7 @@ function render() {
     if (libraryLaunch) destination.searchParams.set("returnPage", "operations-library");
     history.replaceState(null, "", destination.href);
   }
-  const publicEntry = cloudMode && !authUserId && !cloud?.userId && !logoutFailed && (tab === "안내" || isAccountEntryPage(tab));
+  const publicEntry = !!cloud && !authUserId && !cloud.userId && !logoutFailed && (tab === "안내" || isAccountEntryPage(tab));
   app.classList.toggle("admin-entry-page", publicEntry);
   app.classList.toggle("admin-account-only", publicEntry);
   const context = administrationContext();

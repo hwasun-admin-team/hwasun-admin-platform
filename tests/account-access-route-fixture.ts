@@ -1216,7 +1216,7 @@ export async function loginAccessActor(page: Page, actor: AccessFixtureActor) {
     .fill("synthetic-only-password");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(async () => {
-    if (!(await page.locator("#logout").isVisible()))
+    if (!(await page.locator("#reload-data").isVisible()))
       await page.locator('.account-nav [data-go="내 계정"]').click();
     await expect(page.locator("#logout")).toBeEnabled({ timeout: 500 });
   }).toPass({ timeout: 10000, intervals: [100, 250, 500] });
