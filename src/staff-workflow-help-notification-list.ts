@@ -1,5 +1,6 @@
 import { createDutySearch } from "./shared-duty-search";
-import { stageHelpCaseHref, stageHelpHref, stageHelpLabel, stageHelpTargetLabel } from "./staff-workflow-help-address";
+import { stageHelpCaseHref, stageHelpHref, stageHelpTargetLabel } from "./staff-workflow-help-address";
+import { stageHelpActivity, stageHelpDirections, stageHelpNeedsAction, stageHelpParticipants, stageHelpPresentation } from "./staff-workflow-help-presentation";
 import type { StageHelpRequest } from "./staff-workflow-stage-help-api";
 import "./staff-workflow-help-notification-list.css";
 
@@ -11,20 +12,13 @@ type ViewState = {
 };
 
 const statusLabels = { all: "전체", attention: "처리 필요", resolved: "확인 완료" } as const;
-const directions = { all: "전체 요청", received: "받은 요청", sent: "보낸 요청" } as const;
+const directions = { all: "전체 요청", received: stageHelpDirections.received, sent: stageHelpDirections.sent } as const;
 const orderLabels = { attention: "처리할 알림 먼저", newest: "최근 변경순", oldest: "오래된 변경순" } as const;
 const defaults = { status: "all", direction: "all", order: "attention", query: "" } as const;
 const labels = Object.entries(statusLabels) as [keyof typeof statusLabels, string][];
 const date = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" });
 
-export function stageHelpNeedsAction(row: StageHelpRequest, actorId: string) {
-  return row.state === "requested" && row.canAnswer && row.recipientId === actorId ||
-    row.state === "answered" && row.canResolve && row.senderId === actorId;
-}
-
-function activity(row: StageHelpRequest) {
-  return Math.max(...[row.requestedAt, row.answeredAt, row.resolvedAt, row.lastRecalledAt].map(value => value ? Date.parse(value) : 0));
-}
+export { stageHelpNeedsAction } from "./staff-workflow-help-presentation";
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, modifier: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -85,9 +79,8 @@ function excerpt(label: string, text: string, key: string, expanded: Set<string>
 function card(row: StageHelpRequest, actorId: string, expanded: Set<string>) {
   const item = element("li", "item");
   const article = element("article", "card");
-  const received = row.recipientId === actorId;
-  const needsAction = stageHelpNeedsAction(row, actorId);
-  if (needsAction) article.dataset.attention = "true";
+  const presentation = stageHelpPresentation(row, actorId);
+  if (presentation.needsAction) article.dataset.attention = "true";
   const header = element("header", "card-header");
   const identity = element("div", "identity");
   const title = element("h2", "title", row.caseTitle);
@@ -98,9 +91,9 @@ function card(row: StageHelpRequest, actorId: string, expanded: Set<string>) {
   context.append(element("span", "step", row.stepTitle), element("span", "target", stageHelpTargetLabel(row)));
   identity.append(title, context);
   const badges = element("div", "badges");
-  const status = element("span", "badge", stageHelpLabel[row.state]);
+  const status = element("span", "badge", presentation.stateLabel);
   status.dataset.state = row.state;
-  badges.append(element("span", "direction", received ? directions.received : directions.sent), status);
+  badges.append(element("span", "direction", presentation.directionLabel), status);
   header.append(identity, badges);
 
   const excerpts = element("div", "excerpts");
@@ -115,10 +108,12 @@ function card(row: StageHelpRequest, actorId: string, expanded: Set<string>) {
 
   const footer = element("div", "card-footer");
   const meta = element("dl", "meta");
-  const changedAt = new Date(activity(row));
+  meta.id = "stage-notification-meta-" + row.id;
+  const descriptions = `${context.id} ${meta.id}`;
+  const changedAt = new Date(stageHelpActivity(row));
   const time = element("time", "time", date.format(changedAt));
   time.dateTime = changedAt.toISOString();
-  for (const [term, value] of [["요청자", row.senderName], ["자료 담당", row.recipientName], ["마지막 변경", time]] as const) {
+  for (const [term, value] of [[stageHelpParticipants.sender, row.senderName], [stageHelpParticipants.recipient, row.recipientName], ["마지막 변경", time]] as const) {
     const group = element("div", "meta-field");
     const detail = element("dd", "meta-value");
     detail.append(value);
@@ -127,22 +122,21 @@ function card(row: StageHelpRequest, actorId: string, expanded: Set<string>) {
   }
   const actions = element("div", "actions");
   if (row.canOpenCase) {
-    const origin = element("a", "action", "업무에서 보기");
+    const origin = element("a", "action", presentation.originLabel);
     origin.href = stageHelpCaseHref(row);
     origin.target = "_blank";
-    origin.rel = "noopener";
-    origin.setAttribute("aria-label", "업무에서 보기 · " + row.caseTitle);
-    origin.setAttribute("aria-describedby", context.id);
+    origin.rel = "noopener noreferrer";
+    origin.setAttribute("aria-label", `${presentation.originLabel} · ${row.caseTitle}`);
+    origin.setAttribute("aria-describedby", descriptions);
     affixFocus(origin, row.id + ":origin");
     actions.append(origin);
   }
-  const action = needsAction ? received ? "답변하기" : "답변 확인" : "요청 열기";
-  const link = element("a", "action", action);
+  const link = element("a", "action", presentation.actionLabel);
   link.classList.add("is-primary");
   link.href = stageHelpHref(row.id);
-  if (received && row.state === "requested") link.dataset.receivedRequest = "true";
-  link.setAttribute("aria-label", `${action} · ${row.caseTitle}`);
-  link.setAttribute("aria-describedby", context.id);
+  if (presentation.receivedNeedsAnswer) link.dataset.receivedRequest = "true";
+  link.setAttribute("aria-label", `${presentation.actionLabel} · ${row.caseTitle}`);
+  link.setAttribute("aria-describedby", descriptions);
   affixFocus(link, row.id + ":request");
   actions.append(link);
   footer.append(meta, actions);
@@ -172,7 +166,7 @@ export function createStageHelpNotificationList(refresh: () => void) {
     const buckets = { all: inRange, attention: inRange.filter(needsAction), resolved: inRange.filter(row => row.state === "resolved") };
     const displayed = buckets[filters.status].sort((a, b) =>
       (filters.order === "attention" ? Number(needsAction(b)) - Number(needsAction(a)) : 0) ||
-      (filters.order === "oldest" ? activity(a) - activity(b) : activity(b) - activity(a)) || a.id.localeCompare(b.id));
+      (filters.order === "oldest" ? stageHelpActivity(a) - stageHelpActivity(b) : stageHelpActivity(b) - stageHelpActivity(a)) || a.id.localeCompare(b.id));
     for (const [key, control] of segments) {
       const label = statusLabels[key] + (state.phase === "ready" ? ` ${buckets[key].length}건` : "");
       if (control.textContent !== label) control.textContent = label;

@@ -4,6 +4,9 @@ import { dutyOwnerLabel } from "./shared-duty-calendar-colors";
 import { dutyBudgetSummary, emptyDutyMetadata } from "./shared-duty-metadata";
 import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
+import type { StaffWorkflowFile } from "./staff-workflow-files-api";
+import type { WorkflowFlowLink } from "./staff-workflow-flow";
+import { projectCalendarTimeline } from "./shared-duty-calendar-timeline";
 import { workflowCurrentStep, type WorkflowDetails, type WorkflowRequirement, type WorkflowStepStatus } from "./staff-workflow-model";
 import { workflowOccurrenceDotCompletion, workflowOccurrenceStepStatus, workflowUnitProgress } from "./staff-workflow-progress";
 import "./shared-duty-detail-overview.css";
@@ -15,7 +18,31 @@ const stateLabels = {
 } as const;
 type Occurrence = {
   date: string;
-  plans?: readonly Pick<WorkflowDotPlan, "caseId" | "occurrenceOn" | "stepKey" | "dotKey" | "done">[];
+  plans?: readonly (Pick<WorkflowDotPlan, "caseId" | "occurrenceOn" | "stepKey" | "dotKey" | "done"> & {
+    files?: readonly StaffWorkflowFile[];
+  })[];
+};
+type OverviewMaterials = {
+  files: readonly StaffWorkflowFile[] | null;
+  links: readonly WorkflowFlowLink[] | null;
+};
+export type DutyStageTarget = { stepKey: string; dotKey?: string; linkId?: string };
+type PendingDot = {
+  key: string;
+  title: string;
+  target: DutyStageTarget;
+  important?: boolean;
+  evidenceHint?: string;
+  date?: string | null;
+  materialCount: number | null;
+  completionUnknown: boolean;
+};
+type PendingStage = {
+  key: string;
+  title: string;
+  state: Exclude<StageState, "excluded">;
+  materialCount: number | null;
+  dots: PendingDot[];
 };
 export type DutyStageSnapshot =
   | {
@@ -33,6 +60,9 @@ export type DutyStageSnapshot =
       requirements: Record<WorkflowRequirement, number>;
       states: Record<StageState, number>;
       stages: readonly { key: string; title: string; state: StageState }[];
+      pending: readonly PendingStage[];
+      recommendedStageKeys: ReadonlySet<string>;
+      linksAvailable: boolean;
       unitProgress: ReturnType<typeof workflowUnitProgress> | null;
       done: number;
       total: number;
@@ -41,7 +71,7 @@ export type DutyStageSnapshot =
       expenditure?: boolean | null;
     };
 
-export function dutyStageSnapshot(entry: Case, occurrence?: Occurrence): DutyStageSnapshot {
+export function dutyStageSnapshot(entry: Case, occurrence?: Occurrence, materials?: OverviewMaterials): DutyStageSnapshot {
   const requirements = { required: 0, conditional: 0, optional: 0 };
   const states = { done: 0, active: 0, waiting: 0, pending: 0, excluded: 0 };
   const occurrenceDone = occurrence?.plans ? workflowOccurrenceDotCompletion(entry.id, occurrence.date, occurrence.plans) : undefined;
@@ -63,13 +93,62 @@ export function dutyStageSnapshot(entry: Case, occurrence?: Occurrence): DutySta
     }
   }
   const current = entry.status === "open" ? workflowCurrentStep(steps) : undefined;
+  const pending = entry.status === "open" ? pendingStages(entry, steps, occurrence, occurrenceDone, materials) : [];
+  const currentIndex = steps.findIndex(step => step.key === current?.key);
+  const precedingSteps = new Set((currentIndex < 0 ? steps : steps.slice(0, currentIndex)).map(step => step.key));
+  const recommendedStageKeys = new Set(pending.filter(item =>
+    item.key === current?.key || item.state === "active" || item.state === "waiting" ||
+    precedingSteps.has(item.key) && item.dots.some(dot => !dot.completionUnknown),
+  ).map(item => item.key));
   return {
     id: entry.id, dutyId: entry.dutyId, state: "ready",
-    total, done, stepCount: steps.length, requirements, states, stages, dotCount,
+    total, done, stepCount: steps.length, requirements, states, stages, dotCount, pending, recommendedStageKeys,
+    linksAvailable: materials?.links != null,
     unitProgress: occurrence && !occurrenceDone ? null : workflowUnitProgress(steps, occurrenceDone),
     doneDots: occurrence && !occurrence.plans ? null : doneDots, dotDate: occurrence?.date,
     current: current?.title, currentKey: current?.key, expenditure: entry.expenditure,
   };
+}
+
+function pendingStages(
+  entry: Case,
+  steps: Case["steps"],
+  occurrence: Occurrence | undefined,
+  occurrenceDone: ReturnType<typeof workflowOccurrenceDotCompletion> | undefined,
+  materials?: OverviewMaterials,
+): PendingStage[] {
+  // On a recurring date, stage-level files are reference materials. DOT files and
+  // completion come from the plans for that exact case and date.
+  const relevantPlans = occurrence?.plans?.filter(plan => plan.caseId === entry.id && plan.occurrenceOn === occurrence.date);
+  const stepsForDate = occurrenceDone ? steps.map(step => ({
+    ...step, subtasks: step.subtasks?.map(dot => ({ ...dot, done: occurrenceDone(step, dot) })),
+  })) : steps;
+  const files = materials?.files ?? [];
+  const projectedFiles = occurrence
+    ? [...files.filter(file => !file.dotKey), ...(relevantPlans?.flatMap(plan => plan.files ?? []) ?? [])]
+    : files;
+  const timeline = projectCalendarTimeline({ ...entry, steps: stepsForDate }, projectedFiles, materials?.links ?? []);
+  const pending: PendingStage[] = [];
+  for (const stage of timeline.stages) {
+    if (stage.status === "skipped" || stage.status === "not_applicable") continue;
+    const dots: PendingDot[] = [];
+    for (const dot of stage.dots) {
+      const completionUnknown = !!occurrence && !relevantPlans && !dot.linked;
+      if (dot.done && !completionUnknown) continue;
+      const key = dot.key.slice(5);
+      const target = dot.linked ? { stepKey: stage.key, linkId: key } : { stepKey: stage.key, dotKey: key };
+      dots.push({
+        key: dot.key, title: dot.title, target, important: dot.important, evidenceHint: dot.evidenceHint, date: dot.date,
+        materialCount: (dot.linked || (occurrence ? !!relevantPlans : materials?.files != null)) ? dot.files.length : null,
+        completionUnknown,
+      });
+    }
+    if (stage.status !== "done" || dots.length) {
+      pending.push({ key: stage.key, title: stage.title, state: stage.status,
+        materialCount: materials?.files == null ? null : stage.files.length, dots });
+    }
+  }
+  return pending;
 }
 
 const date = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
@@ -184,48 +263,40 @@ export function DutyDetailOverview({
 }
 
 
-export function DutyStageProgressSummary({ taskId, caseId, stage, onOpenStage }: {
+export function DutyStageProgressSummary({ taskId, caseId, stage, onOpenItem }: {
   taskId: string;
-  caseId?: string;
+  caseId: string;
   stage?: DutyStageSnapshot;
-  onOpenStage?: (key: string) => void;
+  onOpenItem?: (target: DutyStageTarget) => void;
 }) {
-  if (!caseId || stage?.state !== "ready" || stage.id !== caseId || stage.dutyId !== taskId) return null;
-  const { requirements, stages, currentKey } = stage;
+  const scope = stage?.id === caseId ? stage : undefined;
+  const ready = scope?.state === "ready" && scope.dutyId === taskId ? scope : undefined;
   return <section className="duty-stage-summary" aria-label="업무 진행 요약">
-    {stage.stepCount === 0 ? <p>등록된 진행 단계가 없습니다.</p> : <>
-      <p className="duty-stage-diagram-count">전체 {stage.stepCount}단계</p>
-      <ol className="duty-stage-diagram" aria-label="진행 단계 순서">
-        {stages.map(item => <li key={item.key} data-stage-state={item.state} aria-current={item.key === currentKey ? "step" : undefined}>
-          <span aria-hidden="true" />
-          <strong>{item.title}</strong>
-          <small>{item.key === currentKey ? "현재 · " : ""}{stateLabels[item.state]}</small>
+    {!ready ? <p role="status">{!scope || scope.state === "loading" ? "진행 단계를 확인하고 있습니다." : "진행 단계를 확인할 수 없습니다."}</p> : <>
+      {ready.dotDate && <p className="duty-stage-diagram-count"><time dateTime={ready.dotDate}>{ready.dotDate}</time> 회차</p>}
+      {!ready.linksAvailable && <p className="duty-stage-diagram-count">연결 업무 목록은 아직 확인되지 않았습니다.</p>}
+      {ready.pending.length ? <ol className="duty-stage-diagram" aria-label="진행 단계 순서">
+        {ready.pending.map(item => <li key={item.key} data-stage-state={item.state} aria-current={item.key === ready.currentKey ? "step" : undefined}>
+          <div className="duty-stage-summary-row">
+            <button type="button" aria-label={`단계로 이동 · ${item.title}`} disabled={!onOpenItem} onClick={() => onOpenItem?.({ stepKey: item.key })}><strong>{item.title}</strong></button>
+            <small>{item.key === ready.currentKey ? "현재 · " : ""}{item.state === "done" ? "점 업무 남음" : stateLabels[item.state]}</small>
+          </div>
+          {!!item.materialCount && <small className="duty-stage-attachment-count">단계 첨부 {item.materialCount}개</small>}
+          {!!item.dots.length && <ul className="duty-stage-dots" aria-label={item.title + " 점 업무"}>
+            {item.dots.map(dot => <li key={dot.key}>
+              <div className="duty-stage-summary-row">
+                <button type="button" aria-label={`${dot.target.linkId ? "연결 업무" : "점 업무"}로 이동 · ${dot.title}`} disabled={!onOpenItem} onClick={() => onOpenItem?.(dot.target)}>
+                  {dot.important && <span role="img" aria-label="중요">★ </span>}{dot.title}
+                </button>
+                <small>{dot.completionUnknown ? "완료 기록 확인 필요" : dot.target.linkId ? "연결 업무" : "미완료"}</small>
+              </div>
+              {dot.date && <small><time dateTime={dot.date}>{dot.date}</time> 회차</small>}
+              {dot.evidenceHint?.trim() && <p className="duty-stage-evidence-hint"><strong>자료 안내</strong> {dot.evidenceHint.trim()}</p>}
+              {!!dot.materialCount && <small className="duty-stage-attachment-count">첨부파일 {dot.materialCount}개</small>}
+            </li>)}
+          </ul>}
         </li>)}
-      </ol>
-      <dl>
-        <div>
-          <dt>단계 구성</dt>
-          <dd className="duty-stage-totals">
-            <span>필수 {requirements.required}</span>
-            {requirements.conditional > 0 && <span>조건부 {requirements.conditional}</span>}
-            <span>선택 {requirements.optional}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>점 업무</dt>
-          <dd>
-            {!stage.dotCount ? "등록된 점 업무 없음" : <>
-              {stage.dotDate && <><time dateTime={stage.dotDate}>{stage.dotDate}</time> 회차 · </>}
-              {stage.doneDots === null ? `계획 ${stage.dotCount}개 · 완료 기록 확인 필요` : `${stage.doneDots}/${stage.dotCount}개 완료`}
-            </>}
-          </dd>
-        </div>
-      </dl>
-      {currentKey && onOpenStage && <button type="button" className="duty-stage-open"
-        aria-label={`현재 단계 열기 · ${stage.current}`} onClick={() => onOpenStage(currentKey)}>
-        <span className="duty-stage-open-label">현재 단계 열기 <strong>{stage.current}</strong></span>
-        <span aria-hidden="true">›</span>
-      </button>}
+      </ol> : <p>{ready.stepCount === 0 ? "등록된 진행 단계가 없습니다." : "남은 진행 단계와 점 업무가 없습니다."}</p>}
     </>}
   </section>;
 }
