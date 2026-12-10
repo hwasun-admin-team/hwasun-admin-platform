@@ -10,12 +10,18 @@
 .rp-person-filters label :is(input, select) { width: 100%; }
 .rp-person-results { margin: .5rem 0; color: #415c57; font-size: .86rem; }
 .rp-person-catalog [hidden] { display: none !important; }
+.rp-person-menu-area { margin-top: 1.35rem; }
+.rp-person-menu-area h3 { margin: 0; color: #375b50; font-size: .95rem; }
+.rp-person-menu-area .rp-catalog-section { margin-top: .75rem; }
+.rp-person-menu-area h4 { margin: 0 0 .4rem; color: #173c34; font-size: 1rem; }
+.rp-person-menu-area h4 small { margin-inline-start: .3rem; color: #596c64; font-size: .78rem; font-weight: 500; }
 .rp-person-row {
   display: flex;
   align-items: center;
   gap: .55rem;
   min-width: 0;
 }
+.rp-person-row + .rp-person-row { border-top: 1px solid #dce6df; }
 .rp-person-catalog .rp-person-choice {
   display: flex;
   flex: 1;
@@ -47,6 +53,7 @@
   overflow-wrap: anywhere;
 }
 .rp-person-state { flex: none; color: #4c615b; }
+.rp-person-link-note { color: #4c615b; font-size: .78rem; }
 .rp-person-choice.rp-extra-selected .rp-person-state { color: #653494; font-weight: 700; }
 .rp-person-choice.rp-person-blocked .rp-person-state { color: #9c302d; font-weight: 700; }
 .rp-person-state b { font-size: 1.15em; }

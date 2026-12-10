@@ -308,7 +308,7 @@ test("role-wide page grants are explicit and a person's base role can be saved i
   expect(calls).toHaveLength(2);
 });
 
-test("a saved shared page joins this role's basic pages in both editors", async ({page}) => {
+test("a saved shared page is inherited in the personal editor and stays under its sidebar menu", async ({page}) => {
   await setup(page, true);
   const member = "a3000000-0000-4000-8000-000000000001";
   await page.evaluate(member => {
@@ -328,8 +328,8 @@ test("a saved shared page joins this role's basic pages in both editors", async 
   const personal = page.locator('[data-rp-person-page=operations-meetings]');
   await expect(personal).toHaveCount(1);
   await expect(personal).toBeChecked();
-  const basic = page.locator('#aa-panel-personal [data-rp-section=basic]');
-  await expect(basic.locator('label').filter({has: personal}).locator(".rp-overlap-tag")).toBeVisible();
+  const operations = page.locator('#aa-panel-personal [data-rp-section=operations]');
+  await expect(operations.locator('label').filter({has: personal}).locator(".rp-overlap-tag")).toBeVisible();
 });
 
 test("role page choices show overlap once and persist an absolute block distinctly from individual access", async ({ page }) => {
@@ -374,8 +374,6 @@ test("personal editor lists role blocks once, filters Korean page names and save
   await page.locator("#aa-tab-personal").click();
   const panel = page.locator("#aa-panel-personal");
   await panel.getByLabel("이름", { exact: true }).selectOption(person);
-  const sections = panel.locator("[data-rp-section]");
-  expect(await sections.evaluateAll(items => items.map(item => item.getAttribute("data-rp-section")))).toEqual(["basic", "common", "other"]);
   const inventory = panel.locator("[data-rp-person-page=operations-inventory]");
   await expect(inventory).toHaveCount(1);
   await expect(inventory).toBeChecked();
@@ -430,4 +428,54 @@ test("personal editor lists role blocks once, filters Korean page names and save
   await panel.getByRole("button", { name: "행정팀 페이지 설정 보기" }).click();
   await expect(page.locator("#aa-tab-pages")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#rp-role")).toHaveValue("admin");
+});
+
+test("personal page choices follow the current sidebar and save one permission for inventory and library", async ({ page }) => {
+  await setup(page, false);
+  const member = "a3000000-0000-4000-8000-000000000001";
+  await page.evaluate(member => {
+    const fixture = (window as unknown as FixtureWindow).rolePageFixture;
+    fixture.state.snapshot!.assignments = [{ userId: member, displayName: "검증용 교육 담당자", role: "education",
+      canAssign: true, canCustomize: true, accountRevision: 1, source: "assigned",
+      eligiblePages: ["dashboard-staff", "education-calendar"], extraPages: [] }];
+    fixture.emit();
+  }, member);
+  await page.locator("#aa-tab-personal").click();
+  const panel = page.locator("#aa-panel-personal");
+  await panel.getByLabel("이름", { exact: true }).selectOption(member);
+  await expect(panel.locator("[data-rp-menu-area] > h3")).toHaveText([
+    "업무 공간", "교육팀 업무", "행정팀 업무", "공통 업무", "개발 및 설정 메뉴", "계정·도움말",
+  ]);
+  expect(await panel.locator("[data-rp-section]").evaluateAll(groups => groups.map(group => group.getAttribute("data-rp-section")))).toEqual([
+    "dashboard", "approval", "education", "learners", "instructors", "hr", "finance", "duty",
+    "operations", "documents", "evaluation", "development", "settings", "personal", "auth",
+  ]);
+  const operations = panel.locator("[data-rp-section=operations]");
+  await expect(operations.getByRole("heading", { name: /기관운영/ })).toBeVisible();
+  expect(await operations.locator("[data-rp-person-page]").evaluateAll(pages => pages.map(page => page.getAttribute("data-rp-person-page")))).toEqual([
+    "operations-meetings", "operations-plans", "operations-meals", "operations-inventory", "operations-safety", "operations-volunteers",
+  ]);
+  await expect(panel.locator("[data-rp-person-page=education-calendar]")).toHaveAccessibleName(/^시간표(?:\s|$)/);
+  const staffDuty = panel.locator("[data-rp-section=duty]");
+  await expect(staffDuty.getByRole("heading", { name: /통합 업무분장/ })).toBeVisible();
+  await expect(staffDuty).toContainText("별도 권한");
+  await expect(staffDuty).toContainText("내 캘린더 · 업무분장표");
+  await expect(staffDuty.getByRole("checkbox")).toHaveCount(0);
+
+  const search = panel.getByLabel("페이지 찾기");
+  const inventory = operations.locator("[data-rp-person-page=operations-inventory]");
+  await expect(inventory.locator("xpath=ancestor::label")).toContainText("물품관리");
+  await expect(inventory.locator("xpath=ancestor::label")).toContainText("도서관리");
+  for (const name of ["도서관리", "물품관리", "기관운영 도서관리", "공통 업무 도서관리"]) {
+    await search.fill(name);
+    await expect(inventory).toBeVisible();
+    await expect(panel.locator("[data-rp-person-page]:visible")).toHaveCount(1);
+    await expect(panel.locator("[data-rp-menu-area]:visible > h3")).toHaveText("공통 업무");
+  }
+  await search.fill("도서관리");
+  await inventory.check();
+  await panel.locator("#rp-person-save").click();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls)).toEqual([{
+    type: "savePersonPages", userId: member, expectedRevision: 2, expectedAccountRevision: 1, extraPages: ["operations-inventory"],
+  }]);
 });
