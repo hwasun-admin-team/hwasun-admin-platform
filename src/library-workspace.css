@@ -255,7 +255,34 @@
   background: var(--lb-sage-selected); color: var(--lb-sage-ink); border-color: var(--lb-sage-line);
   box-shadow: inset 0 -2px var(--lb-sage-line);
 }
-.lb-isbn-field small { display: block; margin-top: 5px; color: var(--lb-muted); }
+.lb-book-codes { display: grid; gap: 8px 12px; }
+.lb-isbn-field, .lb-classification-entry { display: grid; align-content: start; min-width: 0; gap: 6px; }
+.lb-isbn-field button { justify-self: start; overflow-wrap: anywhere; }
+.lb-classification-entry small { color: var(--lb-muted); }
+.lb-classification-result {
+  margin: 0; padding: 5px 9px; color: var(--lb-sage-ink); background: var(--lb-sage-paper);
+  border-radius: 6px; font-size: .875rem; font-weight: 650;
+}
+.lb-classification-picker, .lb-legacy-classification { border: 1px solid var(--lb-line); border-radius: 8px; }
+.lb-classification-picker { grid-column: 1 / -1; }
+.lb-classification-picker summary, .lb-legacy-classification summary, .lb-copy-footer summary {
+  min-height: 44px; padding: 10px; font-weight: 650; cursor: pointer;
+}
+.lb-classification-picker summary:focus-visible, .lb-legacy-classification summary:focus-visible, .lb-copy-footer summary:focus-visible {
+  outline: 2px solid var(--lb-focus); outline-offset: -2px; border-radius: 7px;
+}
+.lb-classification-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0 8px 8px; }
+.library-workspace .lb-classification-options button { min-width: 0; padding-inline: 3px; }
+.library-workspace .lb-classification-options button[aria-pressed=true] {
+  color: var(--lb-sage-ink); background: var(--lb-sage-selected); border-color: var(--lb-sage-line);
+  box-shadow: inset 0 -2px var(--lb-sage-line);
+}
+.lb-classification-clear { justify-self: start; }
+.lb-legacy-classification .lb-field { margin: 0 10px 10px; }
+@media (min-width: 540px) {
+  .lb-book-codes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lb-classification-options { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
 .lb-number-field { display: grid; gap: 6px; min-width: 0; }
 .lb-number-entry { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .lb-number-entry .lb-field { flex: 1 1 8rem; min-width: 0; }
@@ -265,10 +292,27 @@
 .lb-vacant-numbers { padding: 10px; border: 1px solid var(--lb-line); border-radius: 8px; }
 .lb-vacant-numbers p { margin: 0 0 8px; }
 .lb-vacant-numbers nav { margin-top: 8px; }
-.lb-book-barcode { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
+.lb-book-barcode { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
 .lb-book-barcode strong { overflow-wrap: anywhere; }
 .lb-book-barcode p { margin: 0; }
-.lb-book-barcode > button { justify-self: start; }
+.lb-barcode-record {
+  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px;
+  min-width: 0; padding: 8px 10px; background: var(--lb-parchment); border-radius: 6px;
+}
+.lb-barcode-record span { color: var(--lb-muted); font-size: .875rem; }
+.lb-barcode-record strong { font-variant-numeric: tabular-nums; }
+.lb-book-barcode .lib-field-scanner { gap: 8px; }
+.lb-book-barcode .lib-field-scanner-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.library-workspace .lb-book-barcode .lib-field-scanner-tools button:first-of-type:not(:disabled) {
+  color: var(--lb-paper); background: var(--lb-wood); border-color: var(--lb-wood);
+}
+.lb-book-barcode .lib-field-input-row { flex-wrap: wrap; justify-content: flex-start; }
+.lb-book-barcode .lib-field-input-row input { flex: 1 1 10rem; }
+.lb-barcode-result { padding: 7px 10px; border: 1px solid var(--lb-sage-border); border-radius: 6px; }
+.lb-barcode-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--lb-line); }
+@media (max-width: 420px) {
+  .lb-book-barcode .lib-field-input-row input { flex-basis: 100%; }
+}
 .lb-two-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .lb-shared { padding: 12px; color: #674c19; border: 1px solid #d5bf8b; border-radius: 8px; background: #fff8e8; }
 .lb-shared ul { padding-left: 22px; margin: 6px 0; overflow-wrap: anywhere; }
@@ -358,10 +402,10 @@
   .lb-catalog-options { width: 100%; justify-content: space-between; }
 }
 
-.lb-edit-actions { display: grid; gap: 8px; margin-block-start: 12px; }
-.lb-copy-actions { padding: 12px; border: 1px solid var(--lb-line); border-radius: 8px; }
-.lb-copy-actions summary, .lb-scan-settings summary { cursor: pointer; }
-.lb-copy-actions form { display: grid; justify-items: start; gap: 8px; margin-block-start: 12px; }
-.lb-copy-actions .lb-field, .lb-copy-actions .lb-editor-fields { width: 100%; }
+.lb-copy-footer { border: 1px solid var(--lb-line); border-radius: 8px; }
+.lb-copy-footer form { margin: 0; padding: 0 10px 10px; }
+.lb-copy-entry { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.lb-copy-entry .lb-field { flex: 0 1 7rem; }
+.lb-scan-settings summary { cursor: pointer; }
 .lb-scan-settings { margin-block-start: 10px; }
 .lb-title-voice { margin-block-start: 8px; }

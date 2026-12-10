@@ -26,7 +26,8 @@ test("reviews both books before swapping their numbers and retries the same edit
   await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
   await expect(dialog.getByText("복본 등록 및 실물 상태")).toHaveCount(0);
   await expect(dialog.getByText("복본 여러 권 추가", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("실물 상태 변경", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("실물 상태 변경", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("spinbutton", { name: "복본 수량" })).toBeHidden();
   const numberField = dialog.getByLabel("도서 번호", { exact: true });
   const save = dialog.getByRole("button", { name: "변경 저장" });
   await numberField.fill("2147483647");
@@ -137,6 +138,7 @@ test("dismisses quick registration explicitly or when saving a classification", 
     const dismiss = dialog.getByRole("checkbox", { name: /간단 등록 표시 해제/ });
     if (number === 1) await dismiss.check();
     else {
+      await dialog.getByText("기존 라벨 분류", { exact: true }).click();
       await dialog.getByLabel("도서 분류번호", { exact: true }).selectOption("100");
       await expect(dismiss).toBeChecked();
     }
