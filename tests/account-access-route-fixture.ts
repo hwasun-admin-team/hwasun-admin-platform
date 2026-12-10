@@ -678,6 +678,11 @@ export async function mockAccountAccessRoutes(
     if (actor !== ids[active]) return denied();
     if (body.p_expected_actor_id !== ids[active]) return denied();
     if (projectId !== null && projectId !== ids.project) return denied();
+    if (path === "/rest/v1/rpc/portal_inventory_item_support_read_v1") {
+      expect(request.method()).toBe("POST");
+      expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: ids[active] });
+      return ok({ code: "PGRST202", message: "Synthetic legacy inventory support RPC" }, 404);
+    }
     if (isStageHelpSummaryPath(path)) {
       if (projectId !== ids.project || active !== "operator" && (!usable() || account()?.kind !== "staff")) return denied();
       return replyEmptyStageHelpSummary(route, ids[active], projectId);

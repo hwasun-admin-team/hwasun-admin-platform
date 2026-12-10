@@ -277,6 +277,10 @@ async function fieldService(page: Page) {
         state = data.get(projectId);
       expect(body.p_expected_actor_id).toBe(actorId);
       if (denied || actorId !== actors.a || !state) return error(route);
+      if (path === "/rest/v1/rpc/portal_inventory_item_support_read_v1") {
+        expect(body).toEqual({ p_project_id: projectId, p_expected_actor_id: actorId });
+        return error(route, "PGRST202", 404);
+      }
       const common = {
         contractVersion: "smart-inventory-1" as const,
         projectId,

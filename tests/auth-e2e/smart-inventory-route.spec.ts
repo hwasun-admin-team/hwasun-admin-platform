@@ -305,6 +305,10 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
       expect(body.p_expected_actor_id).toBe(actorId);
       if (denied || actorId !== actors.a || !data.has(projectId))
         return error(route);
+      if (path === "/rest/v1/rpc/portal_inventory_item_support_read_v1") {
+        expect(body).toEqual({ p_project_id: projectId, p_expected_actor_id: actorId });
+        return error(route, "PGRST202", 404);
+      }
       const state = data.get(projectId)!;
       if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
         expect(body).toEqual({
