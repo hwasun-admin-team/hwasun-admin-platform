@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { asActor, colleague, db, owner, project } from "./staff-workflow-db-fixture";
 import { changeDotPlan, createDotCase, dotHelperC, dotWorkflowCommand, nextStep, saveDotPlan, setupDotPlanDatabase, sourceStep } from "./staff-workflow-dot-plans-db.fixture";
@@ -10,7 +11,10 @@ const read = async(actor:string, mode:string, caseId:string|null=null,id:string|
 const detail = async(actor:string,id:string) => (await read(actor,"one",null,id))[0];
 const change = (actor:string, plan:WorkflowDotPlan, op:string, args={}) =>
   changeDotPlan(actor,{op,id:plan.id,expectedRevision:plan.revision,...args});
-beforeAll(() => setupDotPlanDatabase(),60000);
+beforeAll(async () => {
+  await setupDotPlanDatabase();
+  await db.exec(readFileSync("supabase/migrations/20261210103400_staff_workflow_dot_expense.sql","utf8"));
+},60000);
 afterAll(() => db.close());
 
 it("keeps each DOT date independent, projects empty/day/range, and isolates assignment, replies and transport retries",async()=>{
@@ -138,4 +142,61 @@ it("pages only authorized rows and keeps private correspondence, payment amounts
   expect(first).toHaveLength(100);
   expect(second).toHaveLength(1);
   expect(new Set([...first,...second].map(row=>row.id)).size).toBe(101);
+});
+
+it("saves DOT expense classification through the timeline revision and projects only authorized calendar data",async()=>{
+  const caseId=await createDotCase();
+  const scheduled={key:"inspect",title:"구매 확인",important:false,done:false};
+  const undated={key:"undated",title:"일정 없는 이체",important:false,done:false};
+  const duplicate={key:"another",title:"다른 이체",important:false,done:false};
+  const card={budgetSource:"교육청",paymentMethod:"카드",subject:"준비물"};
+  const transfer={budgetSource:"지자체",paymentMethod:"계좌이체",subject:"재료비"};
+  const subtasks=[{...scheduled,expense:card},{...undated,expense:transfer},{...duplicate,expense:transfer}];
+  const {id:planId}=await changeDotPlan(owner,saveDotPlan(caseId,{
+    startOn:"2026-12-12",dueOn:"2026-12-12",assigneeId:colleague,note:"구매 확인 요청",
+  }));
+  const stageEdit=(data:object[],expectedRevision:number,actor=owner,request=randomUUID())=>asActor<{revision:number}>(actor,
+    "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",[project,actor,request,{
+      op:"editTimeline",action:"update",id:caseId,stepKey:sourceStep,expectedRevision,title:"준비",estimatedMinutes:null,subtasks:data,
+    }]);
+  const timeline=async()=>{
+    const data=await asActor<{case:{steps:{key:string;subtasks:object[]}[]}}>(owner,
+      "select public.portal_staff_workflow_get_v1($1,$2,$3) result",[project,owner,caseId]);
+    return data.case.steps.find(step=>step.key===sourceStep)?.subtasks;
+  };
+  const calendarDuty=async(actor:string)=>{
+    const data=await asActor<{tasks:{id:string;dotExpenses:object[]}[]}>(actor,
+      "select public.portal_staff_duty_list_v1($1,$2,'mine') result",[project,actor]);
+    return data.tasks.find(duty=>duty.id===caseId);
+  };
+
+  expect(await calendarDuty(owner)).toMatchObject({dotExpenses:[]});
+  expect((await detail(colleague,planId)).expense).toBeNull();
+  await expect(stageEdit(subtasks,1,colleague)).rejects.toMatchObject({code:"42501"});
+  const token=randomUUID();
+  const saved=await stageEdit(subtasks,1,owner,token);
+  expect(await stageEdit(subtasks,1,owner,token)).toEqual(saved);
+  await expect(stageEdit(subtasks,1)).rejects.toMatchObject({code:"40001"});
+  expect(await timeline()).toMatchObject(subtasks);
+  expect((await calendarDuty(owner))?.dotExpenses).toEqual(expect.arrayContaining([
+    {budgetSource:"교육청",paymentMethod:"카드"},{budgetSource:"지자체",paymentMethod:"계좌이체"},
+  ]));
+  expect((await calendarDuty(owner))?.dotExpenses).toHaveLength(2);
+  expect(await detail(colleague,planId)).toMatchObject({expense:card});
+  expect(await calendarDuty(colleague)).toBeUndefined();
+  expect(await calendarDuty(dotHelperC)).toBeUndefined();
+  await expect(detail(dotHelperC,planId)).rejects.toMatchObject({code:"42501"});
+
+  const compatible=await stageEdit([scheduled,undated,duplicate],saved.revision);
+  expect(await timeline()).toMatchObject(subtasks);
+  for(const expense of [false,"교육청",[],{budgetSource:"교육청"},{...card,budgetSource:"일반"},
+    {...card,paymentMethod:"현금"},{...card,subject:123},{...card,subject:" "},{...card,subject:"줄\n바꿈"},
+    {...card,subject:"가".repeat(121)},{...card,amount:100},
+  ]) {
+    await expect(stageEdit([{...scheduled,expense},undated,duplicate],compatible.revision)).rejects.toMatchObject({code:"22023"});
+  }
+  expect(await timeline()).toMatchObject(subtasks);
+  await stageEdit([{...scheduled,expense:null},undated,duplicate],compatible.revision);
+  expect((await detail(colleague,planId)).expense).toBeNull();
+  expect((await calendarDuty(owner))?.dotExpenses).toEqual([{budgetSource:"지자체",paymentMethod:"계좌이체"}]);
 });

@@ -85,8 +85,8 @@ test("calendar separates institution, team and personal bands in both views with
   const institutionTitle = "합성 기관 일정 색상";
   const bands = [
     { scope: "administration", label: "행정팀", owner: ids.applicant, shared: true, color: "rgb(156, 77, 32)" },
-    { scope: "education", label: "교육팀", owner: ids.staff, shared: true, color: "rgb(37, 95, 157)" },
-    { scope: "personal", label: "내 업무", owner: ids.operator, shared: false, color: "rgb(112, 70, 152)" },
+    { scope: "education", label: "교육팀", owner: ids.staff, shared: true, color: "rgb(140, 112, 0)" },
+    { scope: "personal", label: "내 업무", owner: ids.operator, shared: false, color: "rgb(98, 102, 107)" },
   ] as const;
   const due = bands.map((_, index) => dutyDateAdd(start, index + 1));
   const records = bands.map(({ label, owner }, index) => {

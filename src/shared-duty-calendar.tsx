@@ -4,7 +4,7 @@ import { InboxCalendarContext, useInboxFollowUps, type InboxCalendar } from "./w
 import type { CalendarWindowFilters } from "./shared-duty-calendar-filter-transfer";
 import { CalendarWindowLink, readCalendarView, type WindowCalendarRange } from "./shared-duty-calendar-window";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { defaultSharedDutyCalendar, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyList, type SharedDutyStructure } from "./shared-staff-duty-api";
+import { defaultSharedDutyCalendar, type DutyBandScope, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyList, type SharedDutyStructure } from "./shared-staff-duty-api";
 import {
   CalendarTaskContext, CalendarTaskDialog, CalendarTaskMenu,
   type CalendarHistoryItem, type CalendarTaskAction,
@@ -31,7 +31,8 @@ import { useCalendarDotPlans } from "./shared-duty-calendar-dot-plans";
 import { calendarCooperation, isDotCooperation, calendarDotSignals, calendarDotPriority, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters, type CalendarSignalFilters } from "./shared-duty-calendar-signals";
 import { CalendarSignalControls, DeadlineSymbol, DotSymbol } from "./shared-duty-calendar-signal-controls";
 import { dutyBudgetBadge, dutyBudgetSummary } from "./shared-duty-metadata";
-import { dutyBandPalette, dutyBandScope, resolveDutyCalendarColor, type DutyBandScope } from "./shared-duty-calendar-colors";
+import { dutyBandPalette, dutyBandScope, dutyOwnerLabel, resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
+import type { WorkflowDotExpense } from "./staff-workflow-dot-expense";
 import { openDotAssignment } from "./workflow-dot-assignment-events";
 import "./shared-duty-calendar.css";
 
@@ -193,12 +194,28 @@ function projectEntry(entry: CalendarEntry, start: string, end: string, signalFi
     });
 }
 
+function dotExpensePairs(entry: CalendarEntry): WorkflowDotExpense[] {
+  if (entry.plan) return entry.plan.expense ? [entry.plan.expense] : [];
+  if (entry.childIndex !== undefined || !entry.task.dotExpenses?.length) return [];
+  const pairs = new Map(entry.task.dotExpenses.map(expense => [dotExpenseLabel(expense), expense]));
+  return [...pairs.values()];
+}
+
+function dotExpenseLabel({ budgetSource, paymentMethod }: WorkflowDotExpense) {
+  return `${budgetSource}·${paymentMethod}`;
+}
+
+function dotExpenseSummary(entry: CalendarEntry) {
+  return dotExpensePairs(entry).map(dotExpenseLabel).join(", ");
+}
+
 function entrySummary(entry: CalendarEntry, today: string, actorId: string) {
   const state = signals(entry, today, actorId);
   const cooperation = calendarCooperation(entry.plan, actorId);
+  const expenses = dotExpenseSummary(entry);
   return [entry.plan && [entry.plan.caseTitle, entry.plan.stepTitle].filter(Boolean).join(" › "),
     entry.task.metadata?.leadTeam, cooperation && [cooperation.direction, cooperation.status].join(" · "), dotDeadlineLabel(state),
-    "예산 " + dutyBudgetSummary(entry.task.metadata)].filter(Boolean).join(" · ");
+    expenses ? "점 업무 지출 " + expenses : "예산 " + dutyBudgetSummary(entry.task.metadata)].filter(Boolean).join(" · ");
 }
 
 function fromTrigger(trigger: TaskTrigger, tasks: readonly SharedDuty[]) {
@@ -272,10 +289,12 @@ function DutyAgendaRow({ entry, actorId, today, category, middle, triggerProps, 
   busy: boolean;
 }) {
   const { task, title, workType, done, childIndex, plan } = entry;
+  const ownerLabel = dutyOwnerLabel(task);
   const child = childIndex !== undefined;
   const { dueOn, startOn } = entryDates(entry);
   const cooperation = calendarCooperation(plan, actorId);
   const received = cooperation?.direction === "받은 협조";
+  const expenses = dotExpenseSummary(entry);
   const shownDate = cooperation ? cooperation.date : dueOn ?? startOn;
   const deadline = cooperation ? null : signals(entry, today, actorId);
   const deadlineLabel = deadline && dotDeadlineLabel(deadline);
@@ -324,8 +343,8 @@ function DutyAgendaRow({ entry, actorId, today, category, middle, triggerProps, 
         </dd>
       </div>}
       {plan && <div><dt>연결 업무</dt><dd>{plan.caseTitle} › {plan.stepTitle}</dd></div>}
-      {task.metadata?.leadTeam && <div><dt>주관 팀</dt><dd>{task.metadata.leadTeam}</dd></div>}
-      <div><dt>예산</dt><dd>{dutyBudgetSummary(task.metadata)}</dd></div>
+      {ownerLabel && <div><dt>주관</dt><dd>{ownerLabel}</dd></div>}
+      <div><dt>{expenses ? "점 업무 지출" : "예산"}</dt><dd>{expenses || dutyBudgetSummary(task.metadata)}</dd></div>
       {subtaskSummary && <div><dt>하위업무</dt><dd>{subtaskSummary}</dd></div>}
     </dl>
     {editParent && <button type="button" className="shared-agenda-parent-edit" data-agenda-edit="parent"
@@ -851,9 +870,18 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     const team = entry.task.metadata?.leadTeam;
     const crossTeam = isDotCooperation(entry.plan) && team !== actorTeam;
     const label = bandLabel ?? (team && (windowRange === "institution" || crossTeam) ? team : null);
-    return <span className="shared-calendar-marker-tags" aria-hidden="true">
+    const expenses = dotExpensePairs(entry);
+    return <span className="shared-calendar-marker-tags" aria-hidden="true" data-dot-expense-count={expenses.length || undefined}>
       {label && <span className="shared-calendar-marker-team">{label}</span>}
-      <span className="shared-calendar-marker-budget">{dutyBudgetBadge(entry.task.metadata)}</span>
+      {expenses.length > 0 ? <>
+        <span className="shared-calendar-expense-pairs">
+          {expenses.map(expense => <span className="shared-calendar-marker-budget" key={dotExpenseLabel(expense)}>
+            <span className="shared-calendar-expense-full">{dotExpenseLabel(expense)}</span>
+            <span className="shared-calendar-expense-short">{dutyBudgetBadge({ ...expense, expenditure: true })}</span>
+          </span>)}
+        </span>
+        <span className="shared-calendar-marker-budget shared-calendar-expense-count">지출{expenses.length > 1 && ` ${expenses.length}`}</span>
+      </> : <span className="shared-calendar-marker-budget">{dutyBudgetBadge(entry.task.metadata)}</span>}
     </span>;
   }
 
@@ -1242,7 +1270,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         }} />)}</ol>
     </CalendarOverflowPopover>}
     {hint && hintEntry && !menu && !dialog && !busy && <CalendarTaskContext id={hintId} task={calendarContextTask(hintEntry)} entryTitle={hintEntry.title} category={hintCategory || undefined}
-      middle={middleTitles?.get(hintEntry.task.id)} anchor={hint.button} today={today}
+      middle={middleTitles?.get(hintEntry.task.id)} anchor={hint.button} today={today} dotExpenseSummary={dotExpenseSummary(hintEntry)}
       history={hintHistory || noHistory} timeline={hint.ribbon ? timeline : undefined}
       onPointerEnter={stopHintClose} onPointerLeave={scheduleHintClose} onDismiss={closeHint} />}
     {menu && menuEntry && <CalendarTaskMenu id={menuId} title={menuEntry.title} anchor={menu.button} busy={busy}

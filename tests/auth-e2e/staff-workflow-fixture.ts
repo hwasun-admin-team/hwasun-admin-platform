@@ -85,6 +85,8 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
       id: c.dutyId, title: c.title, assigneeId: c.assigneeId, assigneeName: staffName, assignedAt: recordedAt,
       dueOn: c.dueOn, visibility: "team", assignedByName: managerName, structure: null,
       completedAt: workComplete.has(c.dutyId) ? recordedAt : null, completedByName: workComplete.has(c.dutyId) ? staffName : null,
+      dotExpenses: c.steps.flatMap(({ subtasks }) => subtasks ?? []).flatMap(({ expense }) =>
+        expense ? [{ budgetSource: expense.budgetSource, paymentMethod: expense.paymentMethod }] : []),
       ...options.calendarOverrides?.get(c.dutyId),
     });
     if (rpc?.startsWith("portal_staff_purchase_")) {

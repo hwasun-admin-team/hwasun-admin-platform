@@ -35,6 +35,7 @@ beforeAll(async()=>{
     await db.exec(readFileSync("supabase/migrations/"+migration+".sql","utf8"));
   legacy=(await call(draft("이전 개인 업무"))).id;
   await db.exec(readFileSync("supabase/migrations/20261207111000_staff_duty_metadata.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261210103300_staff_duty_band_scope.sql","utf8"));
 },60000);
 afterAll(()=>db.close());
 
@@ -141,14 +142,45 @@ it("saves times and calendar settings with the title and metadata, preserving ol
   expect(unanchored.calendar).not.toHaveProperty("repeat");
 });
 
+it("saves the four calendar band scopes independently of access and preserves them through older clients",async()=>{
+  const calendar={...defaultSharedDutyCalendar,importance:"high"};
+  expect((await task(legacy)).calendar ?? {}).not.toHaveProperty("bandScope");
+  for(const bandScope of ["institution","administration","education","personal"]) {
+    const {id}=await call(draft("분류된 띠 업무",{calendar:{...calendar,bandScope},metadata:field()}));
+    expect(await task(id)).toMatchObject({calendar:{bandScope},visibility:"private",metadata:{leadTeam:"교육팀"}});
+    expect(await fetchTask(id,colleague)).toBeUndefined();
+  }
+
+  const {id}=await newCase(draft("공유된 띠 업무",{visibility:"team",calendar:{...calendar,bandScope:"personal"}}));
+  expect(await fetchTask(id,colleague)).toMatchObject({calendar:{bandScope:"personal"},visibility:"team"});
+  let row=await task(id);
+  await call({op:"setCalendar",id,expectedRevision:row.revision,calendar:{...calendar,color:"#154b71"}});
+  row=await task(id);
+  expect(row.calendar).toMatchObject({bandScope:"personal",color:"#154B71"});
+  await call(edit(row,{calendar:{...calendar,startOn:"2026-12-07"}}));
+  row=await task(id);
+  expect(row.calendar).toMatchObject({bandScope:"personal",startOn:"2026-12-07"});
+
+  for(const bandScope of ["team",42,false,{},[]]) {
+    await expect(call(edit(row,{calendar:{...calendar,bandScope}}))).rejects.toMatchObject({code:"22023"});
+  }
+  expect(await task(id)).toEqual(row);
+  await call(edit(row,{calendar:{...calendar,bandScope:null}}));
+  expect((await task(id)).calendar).toMatchObject({bandScope:null});
+});
+
 it("registers a whole map source with the selected plan once and retains source visibility and the original plan",async()=>{
-  const source=await newCase(draft("지도 원본",{metadata:field(),visibility:"team",calendar:{...defaultSharedDutyCalendar,defaultColor:"#245683"}}));
+  const source=await newCase(draft("지도 원본",{metadata:field(),visibility:"team",calendar:{
+    ...defaultSharedDutyCalendar,importance:"high",defaultColor:"#245683",bandScope:"administration",
+  }}));
   const token=randomUUID();
   const register=(actor:string)=>asActor<{created:{dutyId:string}[]}>(actor,"select public.portal_staff_workflow_map_register_v1($1,$2,$3,$4,$5,$6,$7) result",
     [project,actor,token,["duty:"+source.id],"week","2026-12-08",{}]);
   const saved=await register(colleague);
   expect(await register(colleague)).toEqual(saved);
-  expect(await fetchTask(saved.created[0].dutyId,colleague)).toMatchObject({metadata:field(),calendar:{defaultColor:"#245683"},visibility:"private"});
+  expect(await fetchTask(saved.created[0].dutyId,colleague)).toMatchObject({
+    metadata:field(),calendar:{defaultColor:"#245683",bandScope:"administration"},visibility:"private",
+  });
   await call(edit(await task(source.id),{visibility:"private"}));
   await expect(register(colleague)).rejects.toMatchObject({code:"42501"});
 });

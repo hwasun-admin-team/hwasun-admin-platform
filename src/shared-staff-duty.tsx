@@ -20,7 +20,7 @@ import { dutyDateAdd, dutyWeekRange } from "./staff-duty-progress";
 import { createEmptyDutyPlan } from "./staff-duty-model";
 import {
   createSharedDutyApi, defaultSharedDutyCalendar, structureLimits, SharedDutyError,
-  type DutyDetailsChanges, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyCommand,
+  type DutyBandScope, type DutyDetailsChanges, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyCommand,
   type SharedDutyDatePlan, type SharedDutyList, type SharedDutyScope, type SharedDutyStructure,
 } from "./shared-staff-duty-api";
 import { availableEntrySuggestions, buildDutyEntry, dutyEntryMiddleOptions, dutyEntrySections, dutyEntryTitle, importEntrySuggestions, selectEntryHierarchy, type DutyHierarchyDraft } from "./shared-duty-entry-hierarchy";
@@ -30,15 +30,15 @@ import "./shared-duty-calendar-focus.css";
 import { SharedDutyCalendar } from "./shared-duty-calendar";
 import { readCalendarTimeline } from "./shared-duty-calendar-timeline";
 import { completedDutyRecords, CompletedDutyRecord, dutyRecordTime } from "./shared-duty-completion-record";
-import { normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
+import { dutyLeadTeamForBandScope, dutyOwnerLabel, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
 import type { DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import { CalendarDrawerShell, SharedDutyCalendarDrawer } from "./shared-duty-calendar-drawer";
 import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { SavedDutyEditor } from "./shared-duty-saved-editor";
 import { DutyAttachmentPicker } from "./shared-duty-attachments";
 import { SharedDutyEditor, DutyShapeField, dutyDateSummary, type DutyEditorRow } from "./shared-duty-editor";
-import { DutyBudgetFields, DutyNotesField, DutyScheduleFields, DutyTeamField, calendarSettingsError, calendarSummary } from "./shared-duty-editor-fields";
-import { emptyDutyMetadata, dutyBudgetSummary, type DutyMetadata } from "./shared-duty-metadata";
+import { DutyExpenditureField, DutyNotesField, DutyOwnerField, DutyScheduleFields, calendarSettingsError, calendarSummary } from "./shared-duty-editor-fields";
+import { emptyDutyMetadata, type DutyMetadata } from "./shared-duty-metadata";
 import { dutyColorLabel, SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 import { DutyRegistrationPeople } from "./shared-duty-registration-people";
 import { DutyRegistrationLinks, type RegistrationStageChoice } from "./shared-duty-registration-links";
@@ -171,7 +171,8 @@ function canEditScheduledWork(task: SharedDuty, actorId: string, manager: boolea
 }
 
 function hasCalendarSettings(calendar: SharedDutyCalendarSettings) {
-  return !!calendar.startOn || !!calendar.startTime || !!calendar.endTime || calendar.importance !== "normal" || !!calendar.color || !!calendar.defaultColor || calendar.recurring;
+  return !!calendar.startOn || !!calendar.startTime || !!calendar.endTime || calendar.importance !== "normal" ||
+    !!calendar.color || !!calendar.defaultColor || !!calendar.bandScope || calendar.recurring;
 }
 
 function loadRecentColors(key: string): string[] {
@@ -601,6 +602,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const refreshWorkflows = useCallback(() => setWorkflowRevision(n => n + 1), []);
   const calendarSaved = useCallback(() => { notifyCalendarSaved({ projectId, userId }); refreshWorkflows(); },
     [projectId, userId, refreshWorkflows]);
+  const workflowChanged = useCallback((change?: "timeline") => {
+    if (change === "timeline") setRevision(n => n + 1);
+    calendarSaved();
+  }, [calendarSaved]);
   const refreshOtherWindow = useCallback(() => {
     if (!active()) return;
     setLoading(true);
@@ -1461,6 +1466,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   useCalendarWindowRefresh(scope, tabLocked || loading || workflowLoading || boardOpen || display !== "calendar", refreshOtherWindow);
   const metadata = draft.metadata ?? emptyDutyMetadata;
   const updateMetadata = (value:DutyMetadata) => setDraft(current => ({...current,metadata:value}));
+  const chooseBandOwner = (bandScope: DutyBandScope) => setDraft(current => ({
+    ...current,
+    calendar: { ...calendarForShape(current.calendar, "bar"), bandScope },
+    metadata: { ...(current.metadata ?? emptyDutyMetadata), leadTeam: dutyLeadTeamForBandScope(bandScope) },
+  }));
   const firstChild = draft.checklist[0];
   const registrationNames = draft.checklist.filter(item => item.title.trim());
   function registrationLinks(part: "relation" | "references") {
@@ -1535,8 +1545,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
                 분장표 하위업무 불러오기</button>}
           </div>
 </div></>},
-      {key:"budget",summary:dutyBudgetSummary(metadata),fields:<DutyBudgetFields value={metadata} onChange={updateMetadata} />},
-      {key:"classification",summary:[entrySection,metadata.leadTeam,dutyColorLabel(draft.calendar)].filter(Boolean).join(" · ") || "미지정",fields:<>
+      {key:"budget",summary:metadata.expenditure === null ? "미입력" : metadata.expenditure ? "지출 있음" : "지출 없음",
+        fields:<DutyExpenditureField value={metadata.expenditure} onChange={expenditure =>
+          updateMetadata({...metadata,expenditure,budgetSource:null,paymentMethod:null,amount:null})} />},
+      {key:"classification",summary:[entrySection,dutyOwnerLabel(draft),dutyColorLabel(draft.calendar)].filter(Boolean).join(" · ") || "미지정",fields:<>
         <div className="shared-duty-hierarchy-selects">
           <label>대분류(선택)<select value={entrySection} onChange={event => chooseSection(event.target.value)}>
             <option value="">대분류 미지정</option>
@@ -1555,7 +1567,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           </select></label>}
         </div>
 
-          <DutyTeamField value={metadata} onChange={updateMetadata} />
+          <DutyOwnerField value={draft.calendar.bandScope} onChange={chooseBandOwner} />
           <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null} recentColors={recentColors} showStart={false} showRecurrence={false}
             onChange={calendar => setDraft(current => ({ ...current, calendar }))} />
 
@@ -1805,7 +1817,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         onPendingChange={archivePending} active={active} locked={blocked} />}
       {display === "archive" && <>
         <StaffWorkflowArchive tasks={calendarTasks} cases={workflowCases} loading={workflowLoading} loadError={workflowError} client={client} scope={scope}
-          active={active} canManage={manager} onChanged={calendarSaved} requestedCaseId={requestedCase}
+          active={active} canManage={manager} onChanged={workflowChanged} requestedCaseId={requestedCase}
           reloadToken={revision} onPendingChange={archivePending} onCloseCase={() => updateCaseAddress(null, true)}
           onCaseAddressChange={id => setDutyAddress("archive", id)} onOpenMap={openMap}
           onCompleteWork={completeArchivedWork} recurringDutyIds={recurringDutyIds} materialSections={calendarSections.map(section => section.title)} />
@@ -1932,7 +1944,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         initialStepKey: calendarDrawer.initialStepKey,
         dotOccurrenceOn: dutyDatePlan(drawerTask, drawerChild).recurring ? calendarDrawer.occurrenceOn ?? null : null,
         client, scope, active, canManage: manager,
-        reloadToken: revision, onChanged: refreshWorkflows, onPendingChange: archivePending, onCompleteWork: completeArchivedWork,
+        reloadToken: revision, onChanged: change => change === "timeline" ? workflowChanged(change) : refreshWorkflows(),
+        onPendingChange: archivePending, onCompleteWork: completeArchivedWork,
       } : undefined} />}
     {shareTarget && <DutyShareForm key={shareTarget.duty.id} api={workflowApi} {...shareTarget}
       actorId={userId} recipients={snapshot?.assignees ?? []} onClose={closeShare} onShared={shared => {
@@ -1946,7 +1959,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     {inlineWorkflow && inlineTask && (inlineCaseId
       ? <StaffWorkflowCaseDialog key={inlineCaseId} id={inlineCaseId} mode={inlineWorkflow.mode} cases={workflowCases}
         tasks={calendarTasks} relatedCases={relatedCases} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}
-        reloadToken={revision} onChanged={calendarSaved} onPendingChange={archivePending} onCompleteWork={completeArchivedWork}
+        reloadToken={revision} onChanged={workflowChanged} onPendingChange={archivePending} onCompleteWork={completeArchivedWork}
         onClose={closeInlineWorkflow} onOpenMap={openMap} />
       : <StaffWorkflowSetupDialog task={inlineTask} section={dutySection(inlineTask)} mode={inlineWorkflow.mode} childTitle={inlineWorkflow.childTitle}
         relatedCases={relatedCases} loading={workflowLoading} saving={saving} error={writeError || workflowError} retry={!!attempt}

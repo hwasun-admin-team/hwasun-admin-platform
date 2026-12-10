@@ -2,6 +2,9 @@ import { dutyTrashRetention } from "./shared-duty-trash-api";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import type { WorkflowFileReference } from "./staff-workflow-map-files";
 import { WorkflowDotActions } from "./staff-workflow-dot-actions";
+import {
+  parseWorkflowDotExpense, workflowDotExpensePaymentMethods, workflowDotExpenseSources, workflowDotExpenseSubjectLimit,
+} from "./staff-workflow-dot-expense";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   workflowStageSubtaskLimit, workflowStepEstimateLimit, workflowStepTitleLimit,
@@ -19,6 +22,7 @@ export type TimelineEditIntent =
   | { kind: "removeStep"; step: WorkflowStep }
   | { kind: "addDot"; step: WorkflowStep }
   | { kind: "editDot"; step: WorkflowStep; subtask: WorkflowStageSubtask }
+  | { kind: "dotExpense"; step: WorkflowStep; subtask: WorkflowStageSubtask }
   | { kind: "removeDot"; step: WorkflowStep; subtask: WorkflowStageSubtask };
 
 export type TimelineEditChange =
@@ -26,7 +30,7 @@ export type TimelineEditChange =
   | { action: "remove" };
 
 type EditorProps = {
-  intent: TimelineEditIntent;
+  intent: Exclude<TimelineEditIntent, { kind: "dotExpense" }>;
   headingBadges?: ReactNode;
   locked?: boolean;
   stale?: boolean;
@@ -72,12 +76,13 @@ export function WorkflowTimelineEstimate({ minutes }: { minutes?: number | null 
   return <span className="workflow-timeline-estimate">예상 {duration}</span>;
 }
 
-export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, onPlan, onHelp, onInspect, inspectedDotKey, receivedDotKeys, doneFor, canToggleDot, renderMaterials, canSubmitMaterials, moveControls,
+export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onEditExpense, onRemove, onToggleDone, onPlan, onHelp, onInspect, inspectedDotKey, receivedDotKeys, doneFor, canToggleDot, renderMaterials, canSubmitMaterials, moveControls, expenseEditor,
   children }: {
   subtasks?: readonly WorkflowStageSubtask[];
   disabled?: boolean;
   onAdd?: () => void;
   onEdit?: (subtask: WorkflowStageSubtask) => void;
+  onEditExpense?: (subtask: WorkflowStageSubtask) => void;
   onRemove?: (subtask: WorkflowStageSubtask) => void;
   onToggleDone?: (subtask: WorkflowStageSubtask) => void;
   onPlan?: (subtask: WorkflowStageSubtask) => void;
@@ -90,6 +95,7 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   moveControls?: DotMoveControls;
   renderMaterials?: (subtask: WorkflowStageSubtask, id: string) => ReactNode;
   canSubmitMaterials?: boolean;
+  expenseEditor?: { dotKey: string; panel: ReactNode };
   children?: ReactNode;
 }) {
   const materialsPrefix = useId();
@@ -121,8 +127,11 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
           {done && <span className="visually-hidden">완료</span>}
         </WorkflowDotLabel>
         <WorkflowDotActions dot={subtask} done={done} disabled={disabled} onToggleDone={!canToggleDot || canToggleDot(subtask) ? onToggleDone : undefined}
-          onEdit={onEdit} onRemove={onRemove} onPlan={onPlan} onHelp={onHelp} onInspect={onInspect} inspected={subtask.key === inspectedDotKey}
+          onEdit={onEdit} onEditExpense={onEditExpense} onRemove={onRemove} onPlan={onPlan} onHelp={onHelp} onInspect={onInspect} inspected={subtask.key === inspectedDotKey}
           moveControls={moveControls} materialsId={canSubmitMaterials ? materialsId : undefined} />
+        {expenseEditor?.dotKey === subtask.key ? expenseEditor.panel : subtask.expense &&
+          <p className="workflow-dot-expense-summary">{subtask.expense.budgetSource} {subtask.expense.paymentMethod}
+            {subtask.expense.subject && <> · {subtask.expense.subject}</>}</p>}
         {materialHint && <p className="workflow-dot-preparation"><strong>[자료]</strong> {materialHint}</p>}
         {renderMaterials?.(subtask, materialsId)}
       </li>; })}
@@ -132,6 +141,63 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
     {onAdd && full && <p className="workflow-subtle">이 단계에는 점 업무를 {workflowStageSubtaskLimit}개까지 등록할 수 있습니다.</p>}
     {children}
   </section>;
+}
+
+export function WorkflowDotExpenseEditor({ step, subtask, locked, stale, onCancel, onSave }: Pick<EditorProps, "locked" | "stale" | "onCancel" | "onSave"> & {
+  step: WorkflowStep;
+  subtask: WorkflowStageSubtask;
+}) {
+  const form = useRef<HTMLFormElement>(null);
+  const first = useRef<HTMLSelectElement>(null);
+  const [budgetSource, setBudgetSource] = useState<string>(subtask.expense?.budgetSource ?? "");
+  const [paymentMethod, setPaymentMethod] = useState<string>(subtask.expense?.paymentMethod ?? "");
+  const [subject, setSubject] = useState(subtask.expense?.subject ?? "");
+  const expense = parseWorkflowDotExpense({ budgetSource, paymentMethod, subject });
+  const dirty = budgetSource !== (subtask.expense?.budgetSource ?? "") || paymentMethod !== (subtask.expense?.paymentMethod ?? "") ||
+    subject !== (subtask.expense?.subject ?? "");
+  const canSave = !!expense && dirty && !locked && !stale;
+  useLayoutEffect(() => first.current?.focus(), []);
+
+  function save() {
+    if (!canSave || !expense) return false;
+    return onSave({ action: "update", title: step.title, estimatedMinutes: step.estimatedMinutes ?? null,
+      subtasks: (step.subtasks ?? []).map(item => item.key === subtask.key ? { ...item, expense } : item) });
+  }
+
+  useCalendarDrawerDraft({ dirty, busy: !!locked, canSave, label: "지출 방법 저장", save });
+  return <form ref={form} className="workflow-timeline-editor workflow-dot-expense-editor" aria-label="지출 방법" onSubmit={event => {
+    event.preventDefault();
+    void save();
+  }} onKeyDown={event => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing || dirty && form.current?.closest("dialog.shared-duty-calendar-drawer")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!locked) onCancel();
+  }}>
+    <fieldset disabled={locked || stale}>
+      <legend>지출 방법</legend>
+      <label>예산 출처
+        <select ref={first} required value={budgetSource} onChange={event => setBudgetSource(event.currentTarget.value)}>
+          <option value="">선택</option>
+          {workflowDotExpenseSources.map(source => <option key={source}>{source}</option>)}
+        </select>
+      </label>
+      <label>결제 방식
+        <select required value={paymentMethod} onChange={event => setPaymentMethod(event.currentTarget.value)}>
+          <option value="">선택</option>
+          {workflowDotExpensePaymentMethods.map(method => <option key={method}>{method}</option>)}
+        </select>
+      </label>
+      <label className="workflow-timeline-editor-wide">지출과목 (선택)
+        <input type="text" maxLength={workflowDotExpenseSubjectLimit} value={subject} onChange={event => setSubject(event.currentTarget.value)} />
+      </label>
+    </fieldset>
+    {stale && <p role="alert" className="workflow-error">다른 저장으로 단계가 변경되었습니다. 최신 내용으로 편집을 다시 시작해 주세요.</p>}
+    <div className="workflow-controls">
+      <button type="button" disabled={locked} onClick={onCancel}>취소</button>
+      <button type="submit" disabled={!canSave} className="workflow-primary">지출 방법 저장</button>
+    </div>
+  </form>;
 }
 
 export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = false, stale = false, trashAvailable, onCancel, onSave, history, onLinkCalendarDot }: EditorProps) {

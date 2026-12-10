@@ -39,7 +39,7 @@ import { workflowArchiveClassLabels, type WorkflowArchiveClass } from "./staff-w
 import { StaffWorkflowFlowPanel, StaffWorkflowStepReferences } from "./staff-workflow-flow-panel";
 import { calendarEvidenceCases, calendarStageEvidence } from "./shared-duty-calendar-suggestions";
 import {
-  StaffWorkflowTimelineEditor, WorkflowTimelineBranches, WorkflowTimelineEstimate, WorkflowTimelineStepTitle,
+  StaffWorkflowTimelineEditor, WorkflowDotExpenseEditor, WorkflowTimelineBranches, WorkflowTimelineEstimate, WorkflowTimelineStepTitle,
   type TimelineEditChange, type TimelineEditIntent,
 } from "./staff-workflow-timeline-editor";
 import {
@@ -59,7 +59,7 @@ type Props = {
   scope: SharedDutyScope;
   active: () => boolean;
   canManage: boolean;
-  onChanged: () => void;
+  onChanged: (change?: "timeline") => void;
   requestedCaseId?: string | null;
   onCloseCase?: () => void;
   onCaseAddressChange?: (id: string) => void;
@@ -711,6 +711,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
             mutation.command.op === "approveSkip" ? "이번 회차 예외를 승인했습니다." :
               mutation.command.op === "setDotDone" ? (mutation.command.done ? "점 업무를 완료했습니다." : "점 업무 완료를 취소했습니다.") :
               mutation.command.op === "editTimeline" && mutation.command.action === "moveDot" ? "점 업무를 이동했습니다." :
+              mutation.command.op === "editTimeline" && timelineEdit?.intent.kind === "dotExpense" ? "지출 방법을 저장했습니다." :
               mutation.command.op === "editTimeline" && details?.trashAvailable
                 && (timelineEdit?.intent.kind === "removeDot" || timelineEdit?.intent.kind === "removeStep") ? "휴지통으로 이동했습니다." :
               mutation.command.op === "editTimeline" ? "진행 타임라인을 저장했습니다." : "중간 저장했습니다.";
@@ -734,7 +735,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         }
         setFeedback(message);
         refresh();
-        onChanged();
+        onChanged(mutation.kind === "case" && mutation.command.op === "editTimeline" ? "timeline" : undefined);
       } catch (error) {
         if (mounted.current && active()) {
           if (error instanceof SharedDutyError && error.code !== "unavailable") {
@@ -953,8 +954,9 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     return source && !dotMaterials.some(file => staffWorkflowOriginalKey(file) === staffWorkflowOriginalKey(source.file)) ? [source.file] : [];
   }) : [];
   const timelineActionsLocked = locked || keepsDraft;
-  const timelineStepMissing = !!timelineEdit && timelineEdit.intent.kind !== "addStep" &&
-    !snapshot?.steps.some(step => step.key === timelineEdit.stepKey);
+  const expenseDotKey = timelineEdit?.intent.kind === "dotExpense" ? timelineEdit.intent.subtask.key : undefined;
+  const timelineTargetMissing = !!timelineEdit && timelineEdit.intent.kind !== "addStep" &&
+    !snapshot?.steps.some(step => step.key === timelineEdit.stepKey && (!expenseDotKey || step.subtasks?.some(dot => dot.key === expenseDotKey)));
 
   function fileUploader(kind: FileKind, stepKey: string | null, label: string, action: string, dotKey?: string) {
     const intent = [kind, stepKey, dotKey].join(":");
@@ -1049,7 +1051,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   }
 
   function timelineEditor(stepKey?: string, headingBadges?: ReactNode) {
-    if (!snapshot || !timelineEdit || (timelineEdit.intent.kind === "addStep" ? stepKey !== undefined : timelineEdit.stepKey !== stepKey)) return null;
+    if (!snapshot || !timelineEdit || timelineEdit.intent.kind === "dotExpense" ||
+      (timelineEdit.intent.kind === "addStep" ? stepKey !== undefined : timelineEdit.stepKey !== stepKey)) return null;
     const editor = <StaffWorkflowTimelineEditor key={timelineEdit.intent.kind + ":" + timelineEdit.stepKey}
       trashAvailable={details?.trashAvailable} headingBadges={headingBadges} intent={timelineEdit.intent} locked={locked} stale={!canEditTimeline || snapshot.revision !== timelineEdit.revision}
       onLinkCalendarDot={calendarDrawer && tasks && timelineEdit.intent.kind === "addDot" ? () => {
@@ -1066,6 +1069,13 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       {writeError && <p role="alert" className="workflow-error">{writeError}</p>}
       {retry?.kind === "case" && <button type="button" disabled={busy} onClick={() => void send(retry)}>같은 요청 다시 보내기</button>}
     </TimelineRemovalDialog>;
+  }
+
+  function dotExpenseEditor(step: CaseStep) {
+    if (!snapshot || timelineEdit?.intent.kind !== "dotExpense" || timelineEdit.stepKey !== step.key) return;
+    const { subtask, step: originalStep } = timelineEdit.intent;
+    return { dotKey: subtask.key, panel: <WorkflowDotExpenseEditor step={originalStep} subtask={subtask} locked={locked}
+      stale={!canEditStep(step) || snapshot.revision !== timelineEdit.revision} onCancel={dismissTimelineEditor} onSave={saveTimelineEdit} /> };
   }
 
   const editingDot = timelineEdit?.intent.kind === "addDot" || timelineEdit?.intent.kind === "editDot" ||
@@ -1192,7 +1202,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         setFeedback("같은 파일을 같은 위치에서 다시 선택하면 먼저 보낸 요청의 결과를 확인합니다.");
       }}>나중에 파일 다시 확인</button>}
     </div>}
-    {!busy && !retry && (!snapshot || !open || !!timelineEdit && !canEditTimeline || timelineStepMissing) &&
+    {!busy && !retry && (!snapshot || !open || !!timelineEdit && !canEditTimeline || timelineTargetMissing) &&
       (editing || timelineEdit || fileDraft || outcome.trim()) &&
       <button type="button" onClick={() => {
         setEditing(null); dismissTimelineEditor(); setFileDraft(null); setResetFile(value => value + 1); setOutcome(""); setOutcomeRevision(null);
@@ -1383,6 +1393,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                   chooseOccurrence: dot.recurrence === "repeat" || tasks?.some(task => task.id === snapshot.dutyId && task.calendar?.recurring),
                 }) : undefined}
                 onEdit={canEditStep(step) ? subtask => openTimelineEditor({ kind: "editDot", step, subtask }) : undefined}
+                onEditExpense={canEditStep(step) ? subtask => openTimelineEditor({ kind: "dotExpense", step, subtask }) : undefined}
+                expenseEditor={dotExpenseEditor(step)}
                 onRemove={canEditStep(step) ? subtask => openTimelineEditor({ kind: "removeDot", step, subtask }) : undefined}
                 moveControls={canEditStep(step) ? {
                   source: step, steps: snapshot.steps, canEdit: canEditStep, revision: snapshot.revision,
@@ -1794,7 +1806,7 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
     {view !== "standards" && <div className={view === "materials" ? "workflow-material-detail" : "workflow-archive-grid"}>
       {view !== "materials" && <section className="workflow-browser" aria-label="보관함 업무 목록" id={resultId} aria-busy={loading} ref={resultList}>
         {loadError ? <div className="workflow-controls"><p role="alert" className="workflow-error">{loadError}</p>
-          <button type="button" disabled={loading} onClick={onChanged}>다시 조회</button></div> :
+          <button type="button" disabled={loading} onClick={() => onChanged()}>다시 조회</button></div> :
           loading && !cases.length ? <p role="status" className="workflow-empty">업무를 불러오고 있습니다.</p> : <>
             <div className="workflow-archive-results">
               <strong role="status">업무 {visible.length}건</strong>
