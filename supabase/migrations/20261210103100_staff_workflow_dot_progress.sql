@@ -9,6 +9,7 @@ grant update (dot_completion_origin) on portal_private.staff_workflow_steps to p
 
 grant portal_foundation_executor to current_user with inherit false, set true;
 grant create on schema portal_private to portal_foundation_executor;
+grant trigger on portal_private.staff_workflow_steps to portal_foundation_executor;
 set local role portal_foundation_executor;
 
 -- Order and presentation edits do not change checklist completion.
@@ -141,10 +142,12 @@ begin
 end;
 $progress$;
 
-reset role;
 create trigger staff_workflow_progress_for_dots
   before insert or update of timeline on portal_private.staff_workflow_steps
   for each row execute function portal_private.staff_workflow_progress_for_dots();
+
+reset role;
+revoke trigger on portal_private.staff_workflow_steps from portal_foundation_executor;
 revoke create on schema portal_private from portal_foundation_executor;
 grant portal_foundation_executor to current_user with inherit false, set false;
 notify pgrst,'reload schema';
