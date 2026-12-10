@@ -59,9 +59,6 @@ revoke all on function portal_private.staff_duty_has_collaboration(uuid,uuid),
   from public,anon,authenticated,service_role;
 grant execute on function portal_private.staff_duty_delete_check(uuid,uuid,uuid,integer),
   public.portal_staff_duty_delete_check_v1(uuid,uuid,uuid,integer) to authenticated;
-reset role;
-revoke create on schema portal_private,public from portal_foundation_executor;
-grant portal_foundation_executor to current_user with inherit false,set false;
 
 do $patch$
 declare definition text := pg_get_functiondef('portal_private.staff_duty_calendar_command(uuid,uuid,uuid,jsonb)'::regprocedure);
@@ -116,22 +113,6 @@ $old$] loop
 end;
 $patch$;
 
--- These rows also back direct replies, attachments, and notifications. The
--- executor sees them only while the parent is active. Account and participant
--- checks remain in their existing policies and RPCs.
-create policy staff_help_active_duty on portal_private.staff_workflow_stage_help
- as restrictive for all to portal_foundation_executor
- using (exists(select from portal_private.staff_duty_tasks t
-   where (t.project_id,t.id)=(staff_workflow_stage_help.project_id,staff_workflow_stage_help.case_id) and t.deleted_at is null));
-create policy staff_handoff_active_duty on portal_private.staff_workflow_handoffs
- as restrictive for all to portal_foundation_executor
- using (exists(select from portal_private.staff_duty_tasks t
-   where (t.project_id,t.id)=(staff_workflow_handoffs.project_id,staff_workflow_handoffs.case_id) and t.deleted_at is null));
-create policy staff_handoff_file_active_original on portal_private.staff_workflow_handoff_files
- as restrictive for all to portal_foundation_executor
- using (exists(select from portal_private.staff_duty_tasks t
-   where (t.project_id,t.id)=(staff_workflow_handoff_files.project_id,staff_workflow_handoff_files.case_id) and t.deleted_at is null));
-
 -- Retain all stored DOT links for checklist remapping and restoration. Block
 -- an older unlink caller from removing an invisible endpoint by its stale ID.
 do $unlink$
@@ -151,6 +132,26 @@ begin
       returning l.id into result_id;$new$);
 end;
 $unlink$;
+
+reset role;
+revoke create on schema portal_private,public from portal_foundation_executor;
+grant portal_foundation_executor to current_user with inherit false,set false;
+
+-- These rows also back direct replies, attachments, and notifications. The
+-- executor sees them only while the parent is active. Account and participant
+-- checks remain in their existing policies and RPCs.
+create policy staff_help_active_duty on portal_private.staff_workflow_stage_help
+ as restrictive for all to portal_foundation_executor
+ using (exists(select from portal_private.staff_duty_tasks t
+   where (t.project_id,t.id)=(staff_workflow_stage_help.project_id,staff_workflow_stage_help.case_id) and t.deleted_at is null));
+create policy staff_handoff_active_duty on portal_private.staff_workflow_handoffs
+ as restrictive for all to portal_foundation_executor
+ using (exists(select from portal_private.staff_duty_tasks t
+   where (t.project_id,t.id)=(staff_workflow_handoffs.project_id,staff_workflow_handoffs.case_id) and t.deleted_at is null));
+create policy staff_handoff_file_active_original on portal_private.staff_workflow_handoff_files
+ as restrictive for all to portal_foundation_executor
+ using (exists(select from portal_private.staff_duty_tasks t
+   where (t.project_id,t.id)=(staff_workflow_handoff_files.project_id,staff_workflow_handoff_files.case_id) and t.deleted_at is null));
 
 -- A completed record keeps its original completion when moved/restored.
 create policy staff_task_completed_trash on portal_private.staff_duty_tasks for update to portal_foundation_executor
