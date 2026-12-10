@@ -23,6 +23,7 @@ import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
 import { CalendarOverflowPopover } from "./shared-duty-calendar-overflow";
 import { CalendarMemoDialog, CalendarMemoMarker, useCalendarMemos, type CalendarMemoScope } from "./shared-duty-calendar-memos";
 import { CalendarQuickRail, calendarTemplateDragType } from "./shared-duty-calendar-quick-rail";
+import { CalendarSidebar, calendarSharedInboxRequested } from "./shared-duty-calendar-sidebar";
 import type { CalendarQuickCategory, CalendarQuickTask } from "./shared-duty-calendar-suggestions";
 import type { FavoriteDutyShape } from "./shared-duty-personal-categories";
 import { boardQuickId } from "./shared-duty-board-defaults";
@@ -977,7 +978,11 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     setMode(value);
   }
 
-  const showRight = recurringQuickCategories !== undefined || !!onOpenTask;
+  const showRight = memo.enabled || recurringQuickCategories !== undefined || !!onOpenTask || !!handoffInbox;
+  const memoText = memo.ready ? memo.notes.get(date) : undefined;
+  const sharedToday = activeTasks.filter(({ entry, interval, done }) => !done &&
+    (interval.shared || isDotCooperation(entry.plan) &&
+      (entry.plan?.assigneeId === actorId || entry.plan?.requesterId === actorId)));
   const showRail = quickCategories !== undefined && (!!onRegisterDate || !!onOpenTask);
   const railActions = {
     selectedDate: date, busy, query: search, onClearQuery: () => { setSearch(""); searchInput.current?.focus(); },
@@ -1253,14 +1258,49 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       {...railActions} filters={quickFilters} defaultShape={favoriteShape}
       onCreate={onRegisterDate ? opener => register(date, undefined, undefined, opener) : undefined}
     />}
-    {showRight && <div className="shared-duty-calendar-right">
-      <InboxCalendarContext.Provider value={{ target: inboxTarget, followUps, followUpTarget(id, day) {
-        if (busy || !reminders.get(day)?.some(plan => plan.id === id)) return;
-        return () => { selectDate(day); setSpotlight({ id: "followup:" + id, day, fallback: () => openDotAssignment(id) }); };
-      } }}>{handoffInbox}</InboxCalendarContext.Provider>
-      {recurringQuickCategories && <CalendarQuickRail rail="recurring" categories={recurringQuickCategories}
-        {...railActions} onCreateRecurring={onCreateRecurring} />}
-    </div>}
+    {showRight && <CalendarSidebar dateStorageKey={selectionStorageKey}
+      forceShared={calendarSharedInboxRequested(window.location.search)}
+      panels={{
+        memo: memo.enabled ? <section className="shared-calendar-sidebar-card" aria-label="선택일 메모">
+          <h4>선택일 메모</h4>
+          <p><time dateTime={date}>{shortDate.format(new Date(date))}</time> · 나만 보기</p>
+          {memo.error ? <><p role="status">{memo.error}</p><button type="button" disabled={busy} onClick={memo.retry}>다시 조회</button></>
+            : memoText ? <p className="shared-calendar-sidebar-note">{memoText}</p>
+              : <p>{memo.ready ? "저장한 메모가 없습니다." : "메모 확인 중"}</p>}
+          {!memo.error && <button type="button" disabled={busy || !memo.ready} onClick={event => openMemo(date, event.currentTarget)}>
+            {memoText ? "메모 수정" : "메모 작성"}
+          </button>}
+        </section> : undefined,
+        shared: onOpenTask || handoffInbox ? <>
+          <section className="shared-calendar-sidebar-card" aria-label="선택일 공유 업무">
+            <h4>선택일 공유 업무</h4>
+            <p><time dateTime={date}>{shortDate.format(new Date(date))}</time> · 진행 {sharedToday.length}건</p>
+            {sharedToday.length ? <ul className="shared-calendar-sidebar-list">{sharedToday.map(({ entry }) => {
+              const cooperation = calendarCooperation(entry.plan, actorId);
+              const plan = entry.plan;
+              return <li key={entryKey(entry)}>
+                <button type="button" disabled={busy || !plan && !onOpenTask} onClick={event => {
+                  if (plan) openDotAssignment(plan.id);
+                  else onOpenTask?.(entry.task.id, entry.childIndex, event.currentTarget, date);
+                }}>
+                  <strong>{entry.title}</strong>
+                  <small>{cooperation ? cooperation.direction + " · " + cooperation.status : "공유 일정"}</small>
+                </button>
+              </li>;
+            })}</ul> : <p>진행 중인 공유 업무가 없습니다.</p>}
+          </section>
+          <InboxCalendarContext.Provider value={{ target: inboxTarget, followUps, followUpTarget(id, day) {
+            if (busy || !reminders.get(day)?.some(plan => plan.id === id)) return;
+            return () => { selectDate(day); setSpotlight({ id: "followup:" + id, day, fallback: () => openDotAssignment(id) }); };
+          } }}>{handoffInbox}</InboxCalendarContext.Provider>
+        </> : undefined,
+        recurring: recurringQuickCategories ? <>
+          <CalendarQuickRail rail="recurring" categories={recurringQuickCategories} {...railActions} onCreateRecurring={onCreateRecurring} />
+          {recurringQuickCategories.some(group => group.tasks.length > 0) && <p className="shared-calendar-sidebar-hint">
+            날짜로 끌거나 업무 도구에서 선택일에 추가할 수 있습니다.
+          </p>}
+        </> : undefined,
+      }} />}
     </div>
     {memoEdit && memo.scope === memoEdit.scope && <CalendarMemoDialog
       dateLabel={fullDate.format(new Date(memoEdit.date))} original={memoEdit.original}

@@ -180,7 +180,7 @@ function LinkedDots({ links, fileApi, actions, editable, reverse = false, onOpen
   useCalendarDrawerDraft({dirty: !!adjust && (selected.length !== adjust.files.length || adjust.files.some(file => !selected.includes(file.id))),
     label: "연결 자료 선택", discard: () => setAdjust(null)});
   return links.length ? <ul className="workflow-flow-rows" aria-label={reverse ? "연결된 최종업무" : "단계에 연결된 DOT"}>
-    {links.map(link => <li key={link.id}>
+    {links.map(link => <li key={link.id} tabIndex={-1} data-flow-link={link.id}>
       <div className="workflow-flow-line"><strong>{reverse ? link.caseTitle : link.title}</strong>
         <span>{link.completedAt ? "수행 완료" : "진행 중"}</span></div>
       <p>{link.stepTitle} · {link.wholeCase ? "업무 전체" : dateText(link.occurrenceOn)}{link.assigneeName && " · 담당 " + link.assigneeName}</p>
@@ -387,7 +387,7 @@ function SendHandoff({ caseId, steps, flow, actorId, fileApi, actions, close, bu
 type PanelProps = Common & {
   api: ReturnType<typeof createStaffWorkflowApi>;
   fileApi: ReturnType<typeof createStaffWorkflowFilesApi>;
-  calendarMap?: { scope: SharedDutyScope; open: boolean; focusStep?: string; onOpen: () => void; onClose: () => void };
+  calendarMap?: { scope: SharedDutyScope; open: boolean; focusStep?: string; focusLink?: string; onOpen: () => void; onClose: () => void };
   caseId: string; steps: readonly Stage[]; tasks: readonly SharedDuty[]; cases: readonly WorkflowCaseSummary[];
   actorId: string; canManage: boolean; editable: boolean;
   onLinks?: (links: WorkflowFlowLink[] | null) => void;
@@ -426,9 +426,18 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
     map?.onClose();
   }
   const linkedGroup = useRef<HTMLElement | null>(null);
+  const focusedLink = useRef("");
   useEffect(() => {
-    if (map?.open && map.focusStep && data) linkedGroup.current?.focus();
-  }, [map?.open, map?.focusStep, data]);
+    if (!map?.open) { focusedLink.current = ""; return; }
+    if (!map.focusStep || !data || !linkedGroup.current) return;
+    if (!map.focusLink) { linkedGroup.current.focus(); return; }
+    if (focusedLink.current === map.focusLink) return;
+    const item = linkedGroup.current.querySelector<HTMLElement>('[data-flow-link="' + CSS.escape(map.focusLink) + '"]')
+      ?? linkedGroup.current;
+    focusedLink.current = map.focusLink;
+    item.focus({ preventScroll: true });
+    item.scrollIntoView({ block: "nearest" });
+  }, [map?.open, map?.focusStep, map?.focusLink, data]);
   const content = <section className="workflow-flow" aria-label="단계 연결과 인계">
     {!map && <header><h3>단계 연결과 인계</h3></header>}
     {data ? <>

@@ -1,0 +1,88 @@
+.shared-calendar-sidebar-settings,
+.shared-calendar-sidebar-card {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--shared-duty-line, #d4e0e8);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.shared-calendar-sidebar-settings { grid-column: 1 / -1; }
+.shared-calendar-sidebar-settings summary {
+  cursor: pointer;
+  padding: 4px 0 4px 2px;
+  color: var(--shared-duty-ink, #203447);
+  font-size: .84rem;
+  font-weight: 700;
+}
+
+.shared-calendar-sidebar-settings fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  margin: 7px 0;
+  padding: 2px 0;
+  border: 0;
+}
+
+.shared-calendar-sidebar-settings legend,
+.shared-calendar-sidebar-card p {
+  color: var(--shared-duty-muted, #526477);
+  font-size: .78rem;
+}
+.shared-calendar-sidebar-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 3px;
+}
+.shared-calendar-sidebar-setting label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+  font-size: .77rem;
+  overflow-wrap: anywhere;
+}
+.shared-duty-calendar .shared-calendar-sidebar-setting button {
+  min-width: 28px;
+  min-height: 32px;
+  padding: 2px 4px;
+  font-size: .75rem;
+}
+
+.shared-calendar-sidebar-slot { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.shared-calendar-sidebar-slot[hidden] { display: none; }
+.shared-calendar-sidebar-card h4 { margin: 0 0 4px; font-size: .86rem; color: var(--shared-duty-ink, #203447); }
+.shared-calendar-sidebar-card p { margin: 4px 0 8px; line-height: 1.45; overflow-wrap: anywhere; }
+.shared-calendar-sidebar-card .shared-calendar-sidebar-note { max-height: 8rem; overflow: auto; white-space: pre-wrap; color: var(--shared-duty-ink, #203447); }
+.shared-calendar-sidebar-list {
+  display: grid;
+  gap: 4px;
+  max-height: 14rem;
+  margin: 0;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+.shared-duty-calendar .shared-calendar-sidebar-list button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 6px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.shared-calendar-sidebar-list small { color: var(--shared-duty-muted, #526477); }
+.shared-calendar-sidebar-slot > .shared-calendar-sidebar-hint {
+  margin: 0;
+  padding-inline: 3px;
+  color: var(--shared-duty-muted, #526477);
+  font-size: .76rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+@container shared-duties (max-width: 720px) {
+  .shared-duty-calendar .shared-calendar-sidebar-setting button { min-width: 38px; min-height: 44px; }
+}

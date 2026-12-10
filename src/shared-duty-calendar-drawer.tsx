@@ -5,7 +5,7 @@ import { StaffWorkflowCalendarPanel } from "./staff-workflow-workspace";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
 import { dutyCalendarInterval, dutyChecklistShape, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { SharedDutyDateFields } from "./shared-duty-date-picker";
-import { DutyDetailOverview, DutyStageProgressSummary, type DutyStageSnapshot } from "./shared-duty-detail-overview";
+import { DutyDetailOverview, DutyStageProgressSummary, type DutyStageSnapshot, type DutyStageTarget } from "./shared-duty-detail-overview";
 import { WorkflowActionButton } from "./workflow-action-button";
 import { recordedDutyTitles } from "./shared-duty-board-defaults";
 import { DutyRepeatField, dutyRepeatLabels } from "./shared-duty-calendar-settings";
@@ -70,7 +70,7 @@ type DetailProps = {
   workflow?: Omit<Parameters<typeof StaffWorkflowCalendarPanel>[0], "inputsLocked">;
 };
 type Action = "edit" | "edit-budget" | "edit-color" | "schedule" | "add-child" | "complete" | "reopen" | "delete";
-type Companion = { kind: "progress" } | { kind: "records" } | { kind: "timeline"; selection: CalendarTimelineSelection };
+type Companion = { kind: "records" } | { kind: "timeline"; selection: CalendarTimelineSelection };
 const fullDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
 const historyDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
 const workTypeLabels = { primary: "주업무", secondary: "부업무" } as const;
@@ -203,13 +203,15 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const [revision, setRevision] = useState(task.revision ?? 1);
   const [deleteCheck, setDeleteCheck] = useState<{ hasCollaboration: boolean; error?: string } | null>(null);
   const [stageSummary, setStageSummary] = useState<DutyStageSnapshot>();
-  const stageJump = useRef<((stepKey: string) => void) | null>(null);
+  const stageJump = useRef<((target: DutyStageTarget) => void) | null>(null);
   const [companion, setCompanion] = useState<Companion | null>(null);
   const [companionTarget, setCompanionTarget] = useState<HTMLDivElement | null>(null);
   const companionHeading = useRef<HTMLHeadingElement>(null);
   const companionOpener = useRef<HTMLElement | null>(null);
   const keepCompanionFocus = useRef(false);
   const companionFallback = useRef<HTMLButtonElement>(null);
+  const progressHeading = useRef<HTMLHeadingElement>(null);
+  const progressTitleId = useId();
   const companionTitleId = useId();
   const companionId = useId();
   const [workflowBusy, setWorkflowBusy] = useState(false);
@@ -343,7 +345,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     const opener = companionOpener.current;
     companionOpener.current = null;
     setCompanion(null);
-    requestAnimationFrame(() => (opener?.isConnected ? opener : companionFallback.current)?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => (opener?.isConnected ? opener : progressHeading.current ?? companionFallback.current)?.focus({ preventScroll: true }));
   }
 
   function dismissCompanionStep(stepKey: string) {
@@ -352,11 +354,11 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     setCompanion(null);
   }
 
-  function openStage(stepKey: string) {
+  function openStageItem(target: DutyStageTarget) {
     navigation.current?.(() => {
       setCompanion(null);
       companionOpener.current = null;
-      stageJump.current?.(stepKey);
+      stageJump.current?.(target);
     });
   }
 
@@ -390,19 +392,24 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const dirty = action === "schedule" ? unknownDate !== (!schedule.startOn && !schedule.dueOn)
     || JSON.stringify(scheduleDraft) !== JSON.stringify(schedule)
     : action === "add-child" && (!!childDraft.title || childDraft.workType !== null);
-  const progress = !child && workflow && stageSummary?.state === "ready" && stageSummary.id === workflow.id && stageSummary.dutyId === task.id
-    ? stageSummary : undefined;
-  const showingCompanion = !action && companion;
+  const showingProgress = !action && !child && workflow;
+  const showingCompanion = action ? null : companion;
   return <CalendarDrawerShell taskDetail title={taskTitle} onClose={onClose} navigation={navigation}
     blocked={saving || !!onRetry} protectPending={workflowBusy} onEscape={action && !dirty ? endAction : showingCompanion ? closeCompanion : undefined}
-    companion={showingCompanion && <aside id={companionId} className="shared-duty-companion" aria-labelledby={companionTitleId}>
-      <header><h3 id={companionTitleId} ref={companionHeading} tabIndex={-1}>{companion.kind === "progress" ? "진행 요약도"
-        : companion.kind === "records" ? "업무 자료" : companion.selection.dotKey ? "점 업무 정보" : "단계 정보"}</h3>
-        <WorkflowActionButton icon="close" label="보조 정보 닫기" disabled={blocked || workflowBusy} onClick={closeCompanion} />
-      </header>
-      {companion.kind === "progress" ? <DutyStageProgressSummary taskId={task.id} caseId={workflow?.id} stage={stageSummary}
-        onOpenStage={blocked ? undefined : openStage} /> : companion.kind === "records" ? connections : <div ref={setCompanionTarget} />}
-    </aside>}
+    companion={(showingProgress || showingCompanion) && <>
+      {showingCompanion && <aside id={companionId} className="shared-duty-companion" aria-labelledby={companionTitleId}>
+        <header><h3 id={companionTitleId} ref={companionHeading} tabIndex={-1}>{showingCompanion.kind === "records" ? "업무 자료"
+          : showingCompanion.selection.dotKey ? "점 업무 정보" : "단계 정보"}</h3>
+          <WorkflowActionButton icon="close" label="보조 정보 닫기" disabled={blocked || workflowBusy} onClick={closeCompanion} />
+        </header>
+        {showingCompanion.kind === "records" ? connections : <div ref={setCompanionTarget} />}
+      </aside>}
+      {showingProgress && <aside className="shared-duty-companion shared-duty-companion-progress" aria-labelledby={progressTitleId}>
+        <h3 id={progressTitleId} ref={progressHeading} tabIndex={-1}>진행 요약도</h3>
+        <DutyStageProgressSummary taskId={task.id} caseId={showingProgress.id} stage={stageSummary}
+          onOpenItem={blocked || workflowBusy ? undefined : openStageItem} />
+      </aside>}
+    </>}
     draft={{dirty, label: "저장하고 닫기", canSave: canSubmit, save}}>
     <section className="shared-duty-drawer-summary" aria-label="업무 기본 정보" data-team-shared={task.visibility === "team" || undefined}>
       <div className="shared-duty-drawer-kicker">
@@ -433,13 +440,11 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         {current.workType && <div><dt>업무 구분</dt><dd><span className="shared-duty-work-type" data-work-type={current.workType}>{workTypeLabels[current.workType]}</span></dd></div>}
         {schedule.recurring && <div><dt>반복</dt><dd>{schedule.repeat ? dutyRepeatLabels[schedule.repeat] : "반복 표시만"}</dd></div>}
       </dl>}
-      {!action && (progress || !workflow && connections) && <div className="shared-duty-overview-actions">
-        <button type="button" ref={companionFallback} aria-expanded={!!showingCompanion && companion.kind === (progress ? "progress" : "records")}
+      {!action && !workflow && connections && <div className="shared-duty-overview-actions">
+        <button type="button" ref={companionFallback} aria-expanded={showingCompanion?.kind === "records"}
           aria-controls={showingCompanion ? companionId : undefined} disabled={blocked || workflowBusy}
-          onClick={event => showingCompanion && companion.kind === (progress ? "progress" : "records") ? closeCompanion()
-            : showCompanion({ kind: progress ? "progress" : "records" }, event.currentTarget)}>{progress ? "진행 요약도" : "업무 자료"}</button>
-        {progress?.currentKey && <button type="button" className="duty-stage-open" disabled={blocked || workflowBusy}
-          aria-label={`현재 단계 열기 · ${progress.current}`} onClick={() => openStage(progress.currentKey!)}>현재 단계 열기</button>}
+          onClick={event => showingCompanion?.kind === "records" ? closeCompanion()
+            : showCompanion({ kind: "records" }, event.currentTarget)}>업무 자료</button>
       </div>}
       {!action && (canEdit || canSchedule || canComplete || canReopen || onOpenArchive || onOpenMap || onEditParent || middleSettings || savedRelations) && <div className="shared-duty-drawer-actions shared-duty-summary-tools" role="group" aria-label="업무 도구" ref={actions}>
         {canEdit && <WorkflowActionButton icon="edit" label="기본 정보 변경" data-drawer-action="edit"
@@ -543,8 +548,8 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
       {onRetry && <button type="button" onClick={() => { void onRetry().then(accepted => { if (accepted) endAction(); }); }}>같은 요청 다시 보내기</button>}
     </section>
     <div hidden={!!action}>{workflow ? <StaffWorkflowCalendarPanel {...workflow} onStageSummary={setStageSummary} stageJump={stageJump}
-      companion={{ target: showingCompanion && companion.kind === "timeline" ? companionTarget : null,
-        selection: showingCompanion && companion.kind === "timeline" ? companion.selection : undefined,
+      companion={{ target: showingCompanion?.kind === "timeline" ? companionTarget : null,
+        selection: showingCompanion?.kind === "timeline" ? showingCompanion.selection : undefined,
         select: (selection, opener, keepFocus) => showCompanion({ kind: "timeline", selection }, opener, keepFocus),
         dismissStep: dismissCompanionStep }}
       onPendingChange={pendingChanged} inputsLocked={!!action || saving || !!onRetry} relatedDuties={relatedDuties} /> : <>

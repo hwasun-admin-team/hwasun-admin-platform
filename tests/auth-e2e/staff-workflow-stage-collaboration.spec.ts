@@ -6,7 +6,7 @@ import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
 import { workflowProcedures, type WorkflowDetails } from "../../src/staff-workflow-model";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { openStaffWorkflowDatabase, asActor, db } from "../staff-workflow-db-fixture";
-import { activeId, activeTitle, openCalendarRecord, openDotMaterials, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
+import { activeId, activeTitle, expandCalendarStage, openCalendarRecord, openDotMaterials, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 test("the ribbon reflects reordered stages, DOT progress and the originals saved from the calendar drawer", async ({ page }) => {
   await page.setViewportSize({ width: 1109, height: 901 });
@@ -34,8 +34,7 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   await expect(summary).not.toContainText(dotOriginal.name);
   await band.click();
   const drawer = page.getByRole("dialog", { name: activeTitle, exact: true });
-  const stage = drawer.locator('[data-workflow-step="' + seedStep.key + '"]');
-  await stage.getByRole("button", {name: firstTitle + " 단계 펼치기"}).click();
+  const stage = await expandCalendarStage(drawer, seedStep.key);
   await stage.getByRole("switch", {name: firstTitle + " 필수 단계"}).click();
   await expect.poll(() => cases.get(activeId)!.steps[0].requirement).toBe("optional");
   await stage.getByRole("button", {name: firstTitle + " 자료함 열기", exact: true}).click();
@@ -95,7 +94,7 @@ test("holding a stage number and scrolling the drawer moves the stage under the 
   // Scroll without moving the pointer or starting a native HTML drag.
   await second.evaluate((button, y) => {
     const bounds = button.getBoundingClientRect();
-    button.closest("dialog")!.scrollTop += bounds.top + bounds.height / 2 - y;
+    button.closest(".shared-duty-calendar-drawer-body")!.scrollTop += bounds.top + bounds.height / 2 - y;
   }, pointer.y);
   expect(await second.evaluate((button, point) => button.contains(document.elementFromPoint(point.x, point.y)), pointer)).toBe(true);
   await page.mouse.up();
@@ -275,8 +274,7 @@ test("a colleague follows their account notification to one private stage, repli
     await expect(ledger).toContainText(document.name);
     await expect(ledger).toContainText("자료 담당");
     await expect(ledger.getByRole("button", {name:dot.title + " 자료 요청"})).toHaveCount(0);
-    const stage = drawer.locator('[data-workflow-step="' + step.key + '"]');
-    await stage.getByRole("button", {name:step.title + " 단계 펼치기"}).click();
+    const stage = await expandCalendarStage(drawer, step.key);
     const dotRow = stage.locator(".workflow-timeline-branch").filter({hasText:dot.title});
     await openDotMaterials(dotRow);
     await expect(dotRow).toContainText(document.name);

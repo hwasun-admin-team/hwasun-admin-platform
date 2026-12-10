@@ -8,14 +8,14 @@ import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calend
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlow } from "./staff-workflow-flow";
 import type { StaffStageHelpApi, StageHelpRequest } from "./staff-workflow-stage-help-api";
-import { stageHelpCaseHref, stageHelpChanged, stageHelpCompose, type HelpDraft, stageHelpHref, stageHelpLabel, stageHelpTargetLabel } from "./staff-workflow-help-address";
+import { stageHelpCaseHref, stageHelpChanged, stageHelpCompose, type HelpDraft, stageHelpHref, stageHelpTargetLabel } from "./staff-workflow-help-address";
+import { stageHelpActivity, stageHelpNeedsAction, stageHelpParticipants, stageHelpPresentation } from "./staff-workflow-help-presentation";
 import { StageHelpCompose, type HelpStageFiles } from "./staff-workflow-stage-help-compose";
 import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-button";
 import { StageHelpHistory, type WorkflowHelpExampleApi } from "./staff-workflow-stage-help-history";
 import "./staff-workflow-stage-help.css";
 
 const displayTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
-const when = (time: string) => displayTime.format(new Date(time));
 const errorText = (error: unknown) => error instanceof Error ? error.message : "요청을 처리하지 못했습니다. 다시 시도해 주세요.";
 type Recipient = WorkflowFlow["recipients"][number];
 
@@ -73,17 +73,22 @@ export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, edi
           stageFiles={stageFiles} filesReady={filesReady} dots={dots} loadRecipients={loadRecipients} onPending={onPending}
           onSent={(text, navigating) => { setMessage(text); if (!navigating) setDraft(null); }} />}
         {rows.length > 0 && <details open={!editable}><summary>이 단계의 요청 {rows.length}건</summary>
-          <ul className="workflow-help-items">{rows.map(row => <li key={row.id}>
-            <a href={stageHelpHref(row.id)} onClick={e => {
+          <ul className="workflow-help-items">{rows.map(row => {
+            const presentation = stageHelpPresentation(row, actorId);
+            return <li key={row.id}><a href={stageHelpHref(row.id)} onClick={e => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
               navigation.current?.(() => {
                 setDraft(null);
                 window.dispatchEvent(new CustomEvent("workflow-stage-help-open", { detail: row.id }));
               });
-            }}><strong>{stageHelpLabel[row.state]} · {row.material || row.note}</strong><span>{stageHelpTargetLabel(row)}</span><span>자료 제공 {row.recipientName} → 자료 수령 {row.senderName}</span>
-              {row.material && row.note !== row.material && <span>{row.note}</span>}</a>
-          </li>)}</ul></details>}
+            }}><strong>{row.material || row.note}</strong><span>{stageHelpTargetLabel(row)}</span>
+              <small>{presentation.directionLabel} · {presentation.stateLabel}</small>
+              <small>{stageHelpParticipants.sender} {row.senderName} · {stageHelpParticipants.recipient} {row.recipientName}</small>
+              {row.material && row.note !== row.material && <span>{row.note}</span>}
+              <span>{presentation.actionLabel}</span>
+            </a></li>;
+          })}</ul></details>}
         {records.result?.error && <p role="alert">{records.result.error} <button type="button" onClick={records.refresh}>요청 이력 다시 조회</button></p>}
       </div>
     </CalendarDrawerShell>}
@@ -150,20 +155,24 @@ function RequestDetail({ id, api, workflow, locked, setBusy, changed }: { id: st
     };
   }, []);
   if (!row) return readError ? <p role="alert">{readError} <button type="button" onClick={() => setRevision(n => n + 1)}>다시 조회</button></p> : <p role="status">현재 계정의 요청을 확인하고 있습니다.</p>;
-  const received = api.isSupplier(row);
+  const actorId = api.isSupplier(row) ? row.recipientId : api.isRequester(row) ? row.senderId : undefined;
+  const presentation = stageHelpPresentation(row, actorId);
+  const changedAt = new Date(stageHelpActivity(row));
   return <section className="workflow-stage-help-detail" aria-label={row.stepTitle + " 단계 자료 요청"}>
-    <header className="workflow-help-request-target" data-received-request={received && row.state === "requested" || undefined}>
-      <div className="workflow-help-request-state"><strong>{received ? "받은 요청" : api.isRequester(row) ? "보낸 요청" : "자료 요청"}</strong>
-        <span className="workflow-help-state">{stageHelpLabel[row.state]}</span></div>
+    <header className="workflow-help-request-target" data-attention={presentation.needsAction || undefined}
+      data-received-request={presentation.receivedNeedsAnswer || undefined}>
+      <div className="workflow-help-request-state"><strong>{presentation.directionLabel}</strong>
+        <span className="workflow-help-state">{presentation.stateLabel}</span></div>
       <div className="workflow-help-location"><span>{row.caseTitle}</span><span aria-hidden="true">›</span><span>{row.stepTitle}</span></div>
       <p className="workflow-help-target-name">{stageHelpTargetLabel(row)}</p>
       <RequestBrief row={row} />
       {row.canOpenCase && <a className="workflow-help-stage-link" href={stageHelpCaseHref(row)} target="_blank" rel="noopener noreferrer"
         aria-description="새 창에서 열기">
-        <WorkflowActionIcon icon="newWindow" />{row.dotKey ? "요청한 점 업무 열기" : "업무 단계 열기"}<small aria-hidden="true">새 창</small>
+        <WorkflowActionIcon icon="newWindow" />{presentation.originLabel}<small aria-hidden="true">새 창</small>
       </a>}
-      <div className="workflow-help-participants"><span>요청자 <b>{row.senderName}</b></span><span>담당자 <b>{row.recipientName}</b></span>
-        <time dateTime={row.requestedAt}>{when(row.requestedAt)}</time></div>
+      <div className="workflow-help-participants"><span>{stageHelpParticipants.sender} <b>{row.senderName}</b></span>
+        <span>{stageHelpParticipants.recipient} <b>{row.recipientName}</b></span>
+        <span>마지막 변경 <time dateTime={changedAt.toISOString()}>{displayTime.format(changedAt)}</time></span></div>
     </header>
     <StageHelpConversation api={api} row={row} locked={locked} refresh={() => setRevision(n => n + 1)} download={original => void act(() => download(row, original))} />
     <StageHelpAttachments api={api} row={row} locked={locked} download={original => void act(() => download(row, original))}
@@ -199,7 +208,9 @@ function StageHelpPopupPreference({ projectId, userId }: HelpPopupScope) {
 export function StageHelpMailbox({ api, actorId, projectId }: { api: StaffStageHelpApi; actorId: string; projectId: string }) {
   const entry = useRef(new URLSearchParams(window.location.search).get("stageInbox") === "1");
   const summary = useRef<HTMLElement>(null);
-  const [open, setOpen] = useState(entry.current), [rows, setRows] = useState<StageHelpRequest[]>(), [error, setError] = useState("");
+  const [open, setOpen] = useState(entry.current);
+  const [result, setResult] = useState<{ api: StaffStageHelpApi; actorId: string; projectId: string; rows?: StageHelpRequest[]; error?: string }>();
+  const scoped = result?.api === api && result.actorId === actorId && result.projectId === projectId ? result : undefined;
   useEffect(() => {
     if (entry.current) { summary.current?.focus(); summary.current?.scrollIntoView({ block: "nearest" }); }
   }, []);
@@ -213,10 +224,16 @@ export function StageHelpMailbox({ api, actorId, projectId }: { api: StaffStageH
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    let valid = true; setError("");
-    void api.inbox().then(items => { if (valid) setRows(items); }).catch(e => { if (valid) { setRows(undefined); setError(errorText(e)); } });
+    let valid = true;
+    void api.inbox().then(items => {
+      if (!valid) return;
+      const rows = [...items].sort((a, b) =>
+        Number(stageHelpNeedsAction(b, actorId)) - Number(stageHelpNeedsAction(a, actorId)) ||
+        stageHelpActivity(b) - stageHelpActivity(a) || a.id.localeCompare(b.id));
+      setResult({ api, actorId, projectId, rows });
+    }).catch(e => { if (valid) setResult({ api, actorId, projectId, error: errorText(e) }); });
     return () => { valid = false; };
-  }, [api, open, version]);
+  }, [api, actorId, projectId, open, version]);
   return <details className="workflow-stage-mailbox" aria-label="단계 자료 요청함" open={open} onToggle={e => {
     setOpen(e.currentTarget.open);
     if (entry.current && !e.currentTarget.open) {
@@ -225,12 +242,19 @@ export function StageHelpMailbox({ api, actorId, projectId }: { api: StaffStageH
   }}>
     <summary ref={summary}>단계 자료 요청함 <span data-stage-help-count-label /></summary>
     {open && <StageHelpPopupPreference userId={actorId} projectId={projectId} />}
-    {open && (error ? <p role="alert">{error} <button type="button" onClick={() => setVersion(n => n + 1)}>다시 조회</button></p>
-      : rows?.length ? <ul className="workflow-help-items">{rows.map(row => <li key={row.id}><button type="button"
-        data-received-request={row.recipientId === actorId && row.state === "requested" || undefined}
+    {open && (scoped?.error ? <p role="alert">{scoped.error} <button type="button" onClick={() => {
+      setResult(undefined); setVersion(n => n + 1);
+    }}>다시 조회</button></p> : scoped?.rows?.length ? <ul className="workflow-help-items">{scoped.rows.map(row => {
+      const presentation = stageHelpPresentation(row, actorId);
+      return <li key={row.id}><button type="button" data-attention={presentation.needsAction || undefined}
+        data-received-request={presentation.receivedNeedsAnswer || undefined}
         onClick={() => window.dispatchEvent(new CustomEvent("workflow-stage-help-open", { detail: row.id }))}>
-        {row.caseTitle} · {row.stepTitle}<span>{stageHelpTargetLabel(row)}</span>{row.material && <span>{row.material}</span>} <small>{row.recipientId === actorId ? "받은 요청" : "보낸 요청"} · 자료 제공 {row.recipientName} → 자료 수령 {row.senderName} · {stageHelpLabel[row.state]}</small>
-      </button></li>)}</ul> : <p role="status">{rows ? "현재 계정의 단계 자료 요청이 없습니다." : "요청을 불러오고 있습니다."}</p>)}
+        <strong>{row.caseTitle} · {row.stepTitle}</strong><span>{stageHelpTargetLabel(row)}</span>{row.material && <span>{row.material}</span>}
+        <small>{presentation.directionLabel} · {presentation.stateLabel}</small>
+        <small>{stageHelpParticipants.sender} {row.senderName} · {stageHelpParticipants.recipient} {row.recipientName}</small>
+        <span>{presentation.actionLabel}</span>
+      </button></li>;
+    })}</ul> : <p role="status">{scoped?.rows ? "현재 계정의 단계 자료 요청이 없습니다." : "요청을 불러오고 있습니다."}</p>)}
   </details>;
 }
 
