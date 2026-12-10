@@ -167,9 +167,9 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     await goTo(page, "사용자·권한");
     await page.locator("#aa-tab-pages").click();
     await page.locator("#rp-role").selectOption("education");
-    const other = page.locator('[data-rp-section="other"]');
+    const settings = page.locator('[data-rp-section="settings"]');
     await expect(roleChoice(page, "settings-access", "individual")).toBeChecked();
-    await other.locator('[data-rp-customize-page="settings-access"]').click();
+    await settings.locator('[data-rp-customize-page="settings-access"]').click();
     await expect(page.locator("#aa-tab-personal")).toHaveAttribute("aria-selected", "true");
     await page.locator("#rp-person").selectOption(ids.staff);
     const addition = page.locator('[data-rp-person-page="settings-access"]');

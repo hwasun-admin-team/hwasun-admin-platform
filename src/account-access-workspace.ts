@@ -1,4 +1,5 @@
 import { IndividualPageRoles } from "./individual-page-roles";
+import { findScreen, groupForPage, sidebarPageTitle } from "./administration-catalog";
 import { inheritedRolePages } from "./role-page-access-model";
 import type { RolePageAccessPort, RolePageAssignment, RolePagePolicy } from "./role-page-access-types";
 import type { SignupKind, SignupProfile } from "./signup-profile";
@@ -14,13 +15,19 @@ import "./account-access-workspace.css";
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const date = (value: string) => { const d = new Date(value); return Number.isFinite(d.getTime()) ? d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : value; };
 const requestStatus: Record<AccessRequest["status"], string> = { pending: "운영자 확인 대기", approved: "연결 승인", rejected: "반려 · 정보 확인 후 재신청", cancelled: "신청 취소" };
-const categoryNames: Record<AccessCategory, string> = { programs: "교육과정·시간표", learners: "교육생", enrollments: "수강배정", instructors: "강사·계약", inventory: "물품관리", documents: "기초자료·교육일지 자료" };
-const categoryGroups: { label: string; categories: AccessCategory[] }[] = [
-  { label: "교육운영", categories: ["programs", "learners", "enrollments"] },
-  { label: "인사·강사", categories: ["instructors"] },
-  { label: "기관운영", categories: ["inventory"] },
-  { label: "문서·자료", categories: ["documents"] },
-];
+const categoryScreens: Record<AccessCategory, readonly string[]> = {
+  programs: ["EDU-03", "EDU-01"], enrollments: ["EDU-04"], learners: ["EDU-02"], instructors: ["HR-02"],
+  inventory: ["OPS-03", "OPS-07"], documents: ["DOC-05", "EDU-06"],
+};
+const categoryNames = Object.fromEntries(accessCategories.map(category => [
+  category, categoryScreens[category].map(id => sidebarPageTitle(findScreen(id)!)).join("·"),
+])) as Record<AccessCategory, string>;
+const categoryGroups = ([
+  ["programs", "enrollments"], ["learners"], ["instructors"], ["inventory"], ["documents"],
+] as const).map(categories => ({ ...groupForPage(categoryScreens[categories[0]][0])!, categories: [...categories] as AccessCategory[] }));
+const instructorCategories: readonly AccessCategory[] = ["programs", "enrollments", "documents"];
+const accountNameOrder = new Intl.Collator("ko-KR", { numeric: true, sensitivity: "base" });
+function accountSearchText(value: string) { return value.normalize("NFKC").trim().toLocaleLowerCase("ko-KR"); }
 type Pending = { command: AccessCommand; projectId: string | null; requestId: string; context: string };
 type Focus = { id: string; start: number | null; end: number | null };
 
@@ -187,6 +194,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
   private requestSearch = "";
   private instructorSearch = "";
   private inspectedInstructorId = "";
+  private accountSearch = "";
   private queueRefreshTimer: number | null = null;
   constructor(port: AccessPort, private readonly options: AccountAccessWorkspaceOptions = {}) {
     super(port);
@@ -197,7 +205,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     options.operations?.subscribe(() => this.paint());
     options.people?.subscribe(() => this.paint());
   }
-  protected resetDrafts() { this.pageRoles?.reset(); this.account = null; this.institution = null; this.reviews?.clear(); this.signupChoices?.clear(); this.selectedRequestId = ""; this.requestSearch = ""; this.instructorSearch = ""; this.inspectedInstructorId = ""; }
+  protected resetDrafts() { this.pageRoles?.reset(); this.account = null; this.institution = null; this.reviews?.clear(); this.signupChoices?.clear(); this.selectedRequestId = ""; this.requestSearch = ""; this.instructorSearch = ""; this.inspectedInstructorId = ""; this.accountSearch = ""; }
   protected dirty() { return !!this.pageRoles?.dirty || !!this.signupChoices && [...this.signupChoices.values()].some(draft => draft.confirmed || !!draft.preset || !!draft.reason) || !!this.account && this.account.initial !== this.accountSignature(this.account) || !!this.institution && this.institution.initial !== this.institutionSignature(this.institution) || !!this.reviews && [...this.reviews.values()].some(review => !!review.reason || review.confirmed); }
   protected accessChanged(state: AccessState) {
     if (state.entry && this.projectId && !state.entry.projects.some(project => project.id === this.projectId && project.canManage)) this.reset();
@@ -260,9 +268,16 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     const notice = !admin && (state.phase === "unavailable" || state.phase === "denied")
       ? `<p id="aa-notice" class="aa-notice" role="status" aria-live="polite">${esc(state.message)}</p>`
       : this.status("aa");
-    const header = `<header class="aa-heading"><div><h2>계정 및 권한</h2><p>명부 연결과 업무 분류별 허용 범위를 관리합니다.</p></div><button id="aa-refresh" type="button" ${state.busy || this.localBusy || !this.projectId ? "disabled" : ""}>권한 정보 새로고침</button></header>${notice}${this.retry("aa")}`;
+    const header = `<header class="aa-heading aa-account-header"><div><h2>계정 및 권한</h2><p>업무 권한은 자료 조회·수정·삭제 범위, 페이지 역할은 열 수 있는 메뉴를 정합니다.</p></div><button id="aa-refresh" type="button" ${state.busy || this.localBusy || !this.projectId ? "disabled" : ""}>권한 정보 새로고침</button></header>${notice}${this.retry("aa")}`;
     if (!admin) return header + this.gate("선택한 기관의 전체 관리자가 확인된 뒤 계정 연결과 권한을 관리할 수 있습니다. 조회를 확인하지 못한 목록은 표시하지 않습니다.");
-    return header + this.verifiedQueue(admin) + '<p class="aa-scope">기존 전체 운영자의 권한은 유지합니다. 부분 업무 계정은 공동개발 회원 권한과 분리하며, 강사 계정은 명부 연결 승인 전에는 업무 자료를 이용할 수 없습니다.</p><div class="aa-actions"><button type="button" data-go="기관·조직">기관·조직과 강사·프로그램 연결 현황</button></div>' + this.institutionForm(admin) + this.requestCards(admin) + this.accountForm(admin) + this.accountList(admin);
+    const shortcuts = `<nav class="aa-account-jumps" aria-label="사람별 권한 배분 빠른 이동">
+      <button type="button" data-aa-jump="aa-account-list">업무 계정</button>
+      <button type="button" data-aa-jump="aa-verified-queue">가입 승인 대기</button>
+      <button type="button" data-aa-jump="aa-instructor-review">강사 연결 신청</button>
+      <button type="button" data-aa-jump="aa-institution-settings">기관 연결 설정</button>
+    </nav>`;
+    return header + shortcuts + this.accountForm(admin) + this.accountList(admin) + this.verifiedQueue(admin) + this.requestCards(admin) +
+      this.institutionForm(admin) + '<div class="aa-actions"><button type="button" data-go="기관·조직">기관·조직과 강사·프로그램 연결 현황</button></div>';
   }
   private signupReview(admin: AccessAdmin, row: VerifiedRow) {
     const candidate = row.signupKind === "instructor" && row.candidateIds.length === 1
@@ -310,11 +325,11 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
   private verifiedQueue(admin: AccessAdmin) {
     const rows = admin.requests.filter(isQuickSignup).filter(row => row.status === "pending" && row.projectId === admin.projectId);
     const title = '<h2 id="aa-verified-title">인증 완료 · 가입 승인 대기</h2>';
-    if (!admin.supportsVerifiedSignups) return `<section class="aa-card" id="aa-verified-queue" aria-labelledby="aa-verified-title">${title}<p class="aa-empty">이 기관의 인증 가입 목록을 확인할 수 없습니다. 권한 정보 새로고침으로 다시 확인하세요.</p></section>`;
+    if (!admin.supportsVerifiedSignups) return `<section class="aa-card" id="aa-verified-queue" tabindex="-1" aria-labelledby="aa-verified-title">${title}<p class="aa-empty">이 기관의 인증 가입 목록을 확인할 수 없습니다. 권한 정보 새로고침으로 다시 확인하세요.</p></section>`;
     const pendingIds = new Set(rows.map(row => row.id));
     for (const id of this.signupChoices.keys()) if (!pendingIds.has(id)) this.signupChoices.delete(id);
     const manual = admin.requests.filter(row => row.projectId === admin.projectId && row.status === "pending" && !isQuickSignup(row)).length;
-    return `<section class="aa-card" id="aa-verified-queue" aria-labelledby="aa-verified-title"><div class="aa-heading">${title}<strong class="aa-count">${rows.length + manual}명</strong></div>
+    return `<section class="aa-card" id="aa-verified-queue" tabindex="-1" aria-labelledby="aa-verified-title"><div class="aa-heading">${title}<strong class="aa-count">${rows.length + manual}명</strong></div>
       ${rows.length ? rows.map(row => this.signupCard(admin, row)).join("") : manual ? "" : '<p class="aa-empty">현재 가입 승인 대기 중인 계정이 없습니다.</p>'}
       ${manual ? `<a href="#aa-instructor-review">별도 강사 명부 연결 신청 ${manual}건 확인</a>` : ""}</section>`;
   }
@@ -324,7 +339,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
       this.institution = { ...data, initial: "", requestId: crypto.randomUUID() }; this.institution.initial = this.institutionSignature(this.institution);
     }
     const d = this.institution;
-    return `<details class="aa-card" ${!admin.institution ? "open" : ""}><summary>기관 연결 신청 설정</summary><form id="aa-institution-form"><fieldset ${this.frozen() ? "disabled" : ""}><legend>새 계정이 선택할 기관 정보</legend><div class="aa-grid"><label>기관 연결 코드<input id="aa-code" required maxlength="40" value="${esc(d.code)}" autocomplete="off" spellcheck="false"></label><label>기관 표시 이름<input id="aa-label" required maxlength="160" value="${esc(d.label)}"></label><label class="aa-check"><input id="aa-enabled" type="checkbox" ${d.enabled ? "checked" : ""}>이 기관의 연결 신청 받기</label></div><p class="aa-help">연결 코드는 기관을 찾는 표시이며 업무 접근권한이 아닙니다. 신청을 받아도 운영자가 확인·승인하기 전에는 자료를 열 수 없습니다.</p><div class="aa-actions"><button id="aa-institution-save" type="submit" class="primary">기관 설정 저장</button><button id="aa-institution-reload" type="button">저장된 기관 설정 다시 읽기</button></div></fieldset></form></details>`;
+    return `<details class="aa-card" id="aa-institution-settings" tabindex="-1" ${!admin.institution ? "open" : ""}><summary>기관 연결 신청 설정</summary><form id="aa-institution-form"><fieldset ${this.frozen() ? "disabled" : ""}><legend>새 계정이 선택할 기관 정보</legend><div class="aa-grid"><label>기관 연결 코드<input id="aa-code" required maxlength="40" value="${esc(d.code)}" autocomplete="off" spellcheck="false"></label><label>기관 표시 이름<input id="aa-label" required maxlength="160" value="${esc(d.label)}"></label><label class="aa-check"><input id="aa-enabled" type="checkbox" ${d.enabled ? "checked" : ""}>이 기관의 연결 신청 받기</label></div><p class="aa-help">연결 코드는 기관을 찾는 표시이며 업무 권한은 승인 후 적용됩니다.</p><div class="aa-actions"><button id="aa-institution-save" type="submit" class="primary">기관 설정 저장</button><button id="aa-institution-reload" type="button">저장된 기관 설정 다시 읽기</button></div></fieldset></form></details>`;
   }
   private requestCards(admin: AccessAdmin) {
     const pending = admin.requests.filter(request => request.status === "pending" && !isQuickSignup(request));
@@ -332,7 +347,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     const requests = pending.filter(request => [request.name, request.phone, request.email].join(" ").toLocaleLowerCase("ko-KR").includes(search));
     if (!requests.some(request => request.id === this.selectedRequestId)) this.selectedRequestId = requests[0]?.id || "";
     const selected = requests.find(request => request.id === this.selectedRequestId);
-    return `<section class="aa-card aa-review-workroom" id="aa-instructor-review"><div class="aa-heading"><h2>강사 연결 신청 확인 <span class="aa-count">${pending.length}건</span></h2><span class="aa-step-note">신청 선택 → 명부·프로그램 대조 → 본인 확인 → 승인</span></div><p>이 화면에서 신청 정보와 기존 명부를 함께 확인하고 처리합니다. 서버가 대조한 한 명의 후보와 신청자의 본인 여부를 확인한 뒤 승인하세요.</p>${pending.length ? `<label class="aa-search-label">연결 신청 검색<input id="aa-request-search" type="search" value="${esc(this.requestSearch)}" placeholder="이름·전화번호·이메일"></label><div class="aa-review-layout"><aside class="aa-request-picker" aria-label="확인할 연결 신청"><p class="aa-help">검색 결과 ${requests.length}건</p>${requests.map(request => `<button type="button" class="aa-request-choice" data-aa-open-request="${esc(request.id)}" aria-pressed="${request.id === selected?.id}" ${this.frozen() ? "disabled" : ""}><strong>${esc(request.name)}</strong><span>${esc(request.phone)}</span><small>${esc(date(request.createdAt))}</small></button>`).join("") || '<p class="aa-empty">검색 조건에 맞는 신청이 없습니다.</p>'}</aside><div class="aa-request-detail-area">${selected ? this.requestDetail(admin, selected) : '<p class="aa-empty">왼쪽에서 확인할 신청을 선택하세요.</p>'}</div></div>` : '<p class="aa-empty">확인 대기 중인 강사 연결 신청이 없습니다.</p>'}</section>`;
+    return `<section class="aa-card aa-review-workroom" id="aa-instructor-review" tabindex="-1"><div class="aa-heading"><h2>강사 연결 신청 확인 <span class="aa-count">${pending.length}건</span></h2></div>${pending.length ? `<p>서버가 대조한 한 명의 후보와 신청자의 본인 여부를 확인한 뒤 승인하세요.</p><label class="aa-search-label">연결 신청 검색<input id="aa-request-search" type="search" value="${esc(this.requestSearch)}" placeholder="이름·전화번호·이메일"></label><div class="aa-review-layout"><aside class="aa-request-picker" aria-label="확인할 연결 신청"><p class="aa-help">검색 결과 ${requests.length}건</p>${requests.map(request => `<button type="button" class="aa-request-choice" data-aa-open-request="${esc(request.id)}" aria-pressed="${request.id === selected?.id}" ${this.frozen() ? "disabled" : ""}><strong>${esc(request.name)}</strong><span>${esc(request.phone)}</span><small>${esc(date(request.createdAt))}</small></button>`).join("") || '<p class="aa-empty">검색 조건에 맞는 신청이 없습니다.</p>'}</aside><div class="aa-request-detail-area">${selected ? this.requestDetail(admin, selected) : '<p class="aa-empty">왼쪽에서 확인할 신청을 선택하세요.</p>'}</div></div>` : '<p class="aa-empty">확인 대기 중인 강사 연결 신청이 없습니다.</p>'}</section>`;
   }
   private requestDetail(admin: AccessAdmin, request: AccessAdmin["requests"][number]) {
     const draft = this.review(request), candidates = admin.instructors.filter(person => request.candidateIds.includes(person.id));
@@ -356,33 +371,80 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
   }
   private permissions(draft: AccountDraft) {
     const teacher = draft.kind === "instructor";
-    const help: Partial<Record<AccessCategory, string>> = { programs: "교육과정과 시간표는 같은 프로그램 자료를 사용하므로 권한도 함께 적용됩니다.", learners: "교육생 로그인 계정은 생성하지 않습니다.", inventory: "이 권한은 재고 원장과 도서대장에 함께 적용됩니다. 교육생 대상 QR 배부·도서 대여에는 교육생 조회도 필요합니다.", documents: "기초자료와 교육일지의 보호 자료 조회 범위입니다. 부분 계정의 파일 수정은 준비 중이며 강사는 담당 프로그램에 공유된 자료만 봅니다." };
-    return `<fieldset class="aa-permission-fieldset"><legend>왼쪽 업무 메뉴별 권한</legend><p class="aa-help">${teacher ? "강사 권한은 연결된 담당 프로그램 범위로 제한됩니다. 교육생 전체 명부·다른 강사 정보는 허용하지 않습니다." : "대분류 조회를 선택하면 아래 연결된 소분류의 조회를 함께 선택합니다. 수정·삭제는 소분류별로 조절합니다. 수강배정은 교육과정과 교육생 조회가 함께 필요합니다."}</p>${categoryGroups.map(group => {
-      const readable = group.categories.filter(category => !teacher || ["programs", "enrollments", "documents"].includes(category));
+    const help: Partial<Record<AccessCategory, string>> = {
+      programs: "교육과정과 시간표의 프로그램 자료에 함께 적용됩니다.",
+      enrollments: teacher ? "담당 프로그램 조회도 필요합니다." : "교육과정과 교육생 조회가 함께 필요합니다.",
+      inventory: "재고 원장과 도서대장에 함께 적용됩니다. 교육생 대상 QR 배부·도서 대여에는 교육생 조회도 필요합니다.",
+      documents: teacher ? "담당 프로그램에 공유된 자료를 조회합니다." : "기초자료와 교육일지 등 허용된 자료의 조회 범위입니다.",
+    };
+    return `<fieldset class="aa-permission-fieldset"><legend>업무 자료 권한</legend><p class="aa-help">${teacher ? "연결된 담당 프로그램과 공유 자료를 조회할 수 있습니다." : "페이지 역할에서 메뉴를 열 수 있게 한 뒤 자료별 조회·수정·삭제 범위를 지정합니다."}</p>${categoryGroups.map(group => {
+      const readable = group.categories.filter(category => !teacher || instructorCategories.includes(category));
       const checked = readable.length > 0 && readable.every(category => draft.permissions[category].read), partial = !checked && readable.some(category => draft.permissions[category].read);
-      return `<div class="aa-permission-group"><div class="aa-heading"><h3>${group.label}</h3><label class="aa-check"><input type="checkbox" data-aa-group-read="${esc(group.label)}" data-aa-indeterminate="${partial}" aria-label="${group.label} 하위 메뉴 조회 일괄 선택" ${checked ? "checked" : ""} ${!readable.length ? "disabled" : ""}>하위 메뉴 조회</label></div><div class="aa-table-scroll"><table class="aa-permissions"><thead><tr><th scope="col">업무 소분류</th><th scope="col">조회</th><th scope="col">수정·등록</th><th scope="col">삭제·복구</th></tr></thead><tbody>${group.categories.map(category => `<tr><th scope="row">${categoryNames[category]}${help[category] ? `<small>${help[category]}</small>` : ""}</th>${(["read", "write", "delete"] as const).map(action => {
-        const supported = teacher ? action === "read" && ["programs", "enrollments", "documents"].includes(category) : action === "read" || action === "write" && category !== "documents" || action === "delete" && ["learners", "instructors"].includes(category);
-        return `<td><label class="aa-permission-check"><input type="checkbox" data-aa-permission="${category}.${action}" aria-label="${categoryNames[category]} ${action === "read" ? "조회" : action === "write" ? "수정·등록" : "삭제·복구"}" ${draft.permissions[category][action] ? "checked" : ""} ${!supported ? "disabled" : ""}>${supported ? '<span class="aa-visually-hidden">허용</span>' : '<span class="aa-unsupported">지원 범위 아님</span>'}</label></td>`;
+      const groupControl = readable.length > 1 ? `<label class="aa-check"><input id="aa-group-read-${esc(group.key)}" type="checkbox" data-aa-group-read="${esc(group.label)}" data-aa-indeterminate="${partial}" aria-label="${esc(group.label)} 하위 메뉴 조회 일괄 선택" ${checked ? "checked" : ""}>하위 업무 조회</label>` : "";
+      return `<div class="aa-permission-group"><div class="aa-heading"><h3>${esc(group.label)}</h3>${groupControl}</div><div class="aa-table-scroll"><table class="aa-permissions" aria-label="${esc(group.label)} 업무 자료 권한"><thead><tr><th scope="col">업무</th><th scope="col">조회</th><th scope="col">수정·등록</th><th scope="col">삭제·복구</th></tr></thead><tbody>${group.categories.map(category => `<tr><th scope="row">${esc(categoryNames[category])}${help[category] ? `<small>${help[category]}</small>` : ""}</th>${(["read", "write", "delete"] as const).map(action => {
+        const supported = teacher ? action === "read" && instructorCategories.includes(category) : action === "read" || action === "write" && category !== "documents" || action === "delete" && ["learners", "instructors"].includes(category);
+        return `<td><label class="aa-permission-check" ${supported ? "" : 'title="지원 범위 아님"'}><input id="aa-permission-${category}-${action}" type="checkbox" data-aa-permission="${category}.${action}" aria-label="${esc(categoryNames[category])} ${action === "read" ? "조회" : action === "write" ? "수정·등록" : "삭제·복구"}" ${draft.permissions[category][action] ? "checked" : ""} ${!supported ? "disabled" : ""}></label></td>`;
       }).join("")}</tr>`).join("")}</tbody></table></div></div>`;
     }).join("")}<p class="aa-help">이 표는 현재 공동 저장에 연결된 업무의 권한입니다. 예산·회계, 전자결재 등 아직 연결하지 않은 화면의 개별 권한은 준비 중입니다.</p></fieldset>`;
   }
   private presetPreview(draft: AccountDraft) {
     let matched: ReturnType<typeof matchingAccessPreset> = null;
     try { matched = matchingAccessPreset(draft.permissions, draft.kind); } catch { /* The save validator explains an invalid custom combination. */ }
-    return `<section id="aa-preset-preview" class="aa-preset-section" aria-label="업무 권한 프리셋"><h3>업무에 맞는 기본 권한 선택</h3><p class="aa-help">프리셋을 선택하면 현재 입력의 권한을 기본값으로 바꿉니다. 아래 세부 권한을 더 조절한 뒤 저장하세요. 선택만으로 계정 권한이 저장되지 않습니다.</p><div class="aa-preset-grid">${accessPermissionPresets.map(preset => `<article class="aa-preset-card ${matched?.id === preset.id ? "is-selected" : ""}"><h4>${esc(preset.label)}</h4><p>${esc(preset.summary)}</p><small>${esc(preset.scopeNote)}</small><button type="button" id="aa-preset-${preset.id}" data-aa-preset="${preset.id}" aria-pressed="${matched?.id === preset.id}" ${preset.kind !== draft.kind || this.frozen() ? "disabled" : ""}>${esc(preset.label)} 기본 권한 적용</button>${preset.kind !== draft.kind ? `<small>${preset.kind === "instructor" ? "강사는 연결 신청 승인 후 설정합니다." : "직원 계정에서 선택할 수 있습니다."}</small>` : ""}</article>`).join("")}</div></section>`;
+    const options = accessPermissionPresets.filter(preset => preset.kind === draft.kind);
+    return `<section id="aa-preset-preview" class="aa-preset-section" aria-labelledby="aa-preset-title">
+      <h3 id="aa-preset-title">기본 업무 권한 선택</h3>
+      <p class="aa-help">선택한 권한은 초안에 적용됩니다. 세부 권한을 확인한 뒤 저장하세요.</p>
+      <div class="aa-preset-grid">${options.map(preset => `<div class="aa-preset-option">
+        <button type="button" id="aa-preset-${preset.id}" data-aa-preset="${preset.id}"
+          aria-label="${esc(preset.label)} 기본 권한 적용" aria-describedby="aa-preset-note-${preset.id}"
+          aria-pressed="${matched?.id === preset.id}" ${this.frozen() ? "disabled" : ""}>
+          <strong>${esc(preset.label)}</strong><span>${esc(preset.summary)}</span>
+        </button>
+        <small id="aa-preset-note-${preset.id}">${esc(preset.scopeNote)}</small>
+      </div>`).join("")}</div>
+    </section>`;
   }
   private permissionSummary(draft: AccountDraft, original?: AccessAccount) {
     let changes: ReturnType<typeof diffAccessPermissions> = [], matched: ReturnType<typeof matchingAccessPreset> = null;
     try { changes = diffAccessPermissions(original?.permissions || emptyAccessPermissions(), draft.permissions, draft.kind); matched = matchingAccessPreset(draft.permissions, draft.kind); }
     catch { return '<section id="aa-permission-summary" class="aa-comparison"><h3>저장할 권한 확인</h3><p>현재 권한 조합을 확인해 주세요. 수강배정 조회에는 필요한 교육과정·교육생 조회가 함께 선택되어야 합니다.</p></section>'; }
     const actionNames = { read: "조회", write: "수정·등록", delete: "삭제·복구" };
-    return `<section id="aa-permission-summary" class="aa-permission-summary" aria-label="저장 전 권한 요약"><div class="aa-heading"><h3>저장할 권한 확인</h3><strong>${esc(matched ? `${matched.label} 기본` : "사용자 지정")}</strong></div><ul>${accessCategories.filter(category => draft.permissions[category].read).map(category => `<li><strong>${esc(categoryNames[category])}</strong><span>${(["read", "write", "delete"] as const).filter(action => draft.permissions[category][action]).map(action => actionNames[action]).join(" · ")}</span></li>`).join("") || '<li>허용된 업무 없음</li>'}</ul>${draft.kind === "instructor" ? '<p>연결된 담당 프로그램과 허용된 교육자료 안에서만 적용됩니다.</p>' : ""}<p>${changes.length ? `저장값과 비교해 권한 ${changes.length}개가 변경됩니다.` : original ? "저장된 권한과 같습니다." : "선택된 업무 권한이 없습니다."} 계정 이름·상태와 함께 확인한 뒤 아래 버튼으로 저장하세요.</p>${changes.length ? `<div class="aa-change-list" aria-label="저장값과 달라진 권한">${changes.map(change => `<span class="${change.after ? "aa-added" : "aa-removed"}">${change.after ? "+" : "−"} ${esc(categoryNames[change.category])} ${actionNames[change.action]}</span>`).join("")}</div>` : ""}</section>`;
+    return `<section id="aa-permission-summary" class="aa-permission-summary" aria-label="저장 전 권한 요약"><div class="aa-heading"><h3>저장할 권한 확인</h3><strong>${esc(matched ? `${matched.label} 기본` : "사용자 지정")}</strong></div><ul>${accessCategories.filter(category => draft.permissions[category].read).map(category => `<li><strong>${esc(categoryNames[category])}</strong><span>${(["read", "write", "delete"] as const).filter(action => draft.permissions[category][action]).map(action => actionNames[action]).join(" · ")}</span></li>`).join("") || '<li>허용된 업무 없음</li>'}</ul>${draft.kind === "instructor" ? '<p class="aa-help">연결된 담당 프로그램과 허용된 교육자료에 적용됩니다.</p>' : ""}<p>${changes.length ? `저장하면 권한 ${changes.length}개가 변경됩니다.` : original ? "저장된 권한과 같습니다." : "선택된 업무 권한이 없습니다."}</p>${changes.length ? `<div class="aa-change-list" aria-label="저장값과 달라진 권한">${changes.map(change => `<span class="${change.after ? "aa-added" : "aa-removed"}">${change.after ? "+" : "−"} ${esc(categoryNames[change.category])} ${actionNames[change.action]}</span>`).join("")}</div>` : ""}</section>`;
   }
   private accountForm(admin: AccessAdmin) {
     const d = this.account;
     if (!d) return "";
     const original = admin.accounts.find(account => account.userId === d.userId), linked = admin.instructors.find(person => person.id === d.instructorId);
-    return `<section class="aa-card aa-editor"><h2>${d.revision ? "업무 계정 권한 수정" : "새 부분 업무 계정 등록"}</h2><form id="aa-account-form"><fieldset ${this.frozen() ? "disabled" : ""}><legend>계정과 연결 상태</legend><div class="aa-grid"><label>계정 연결번호<input id="aa-user-id" required value="${esc(d.userId)}" ${d.revision ? "readonly" : ""} autocomplete="off" spellcheck="false"></label><label>업무 이름<input id="aa-account-name" required maxlength="120" value="${esc(d.name)}"></label><label>계정 분류<input id="aa-account-kind" readonly value="${d.kind === "instructor" ? "기존 강사 명부에 연결된 강사" : this.approvedSignupKinds(admin).get(d.userId) === "volunteer" ? "자원봉사자" : "부분 권한 직원"}"></label><label>계정 상태<select id="aa-account-status"><option value="active" ${d.status === "active" ? "selected" : ""} ${d.kind === "instructor" && original?.status === "revoked" ? "disabled" : ""}>활성</option><option value="suspended" ${d.status === "suspended" ? "selected" : ""}>이용 정지</option></select></label></div><p class="aa-help">새 직원은 본인이 가입·로그인한 뒤 내 계정에 표시되는 계정 연결번호를 전달합니다. 공동개발 회원에게 이 방식으로 제한 권한을 덧씌우지 않습니다.</p>${d.kind === "instructor" ? `<p class="aa-scope">연결 강사: ${esc(linked?.name || "기존 연결 명부")}. 명부 연결은 승인된 신청으로만 변경하며 명부 삭제 후 복구와 계정의 재연결 승인은 별개입니다.${original?.status === "revoked" ? " 연결이 해제된 계정은 새 연결 신청을 승인해야 다시 이용할 수 있습니다." : ""}</p>` : ""}${this.presetPreview(d)}${this.permissionSummary(d, original)}<div class="aa-actions aa-save-actions"><button id="aa-account-save" type="submit" class="primary">계정 권한 저장</button><button id="aa-account-close" type="button">편집 닫기</button>${d.revision && d.kind === "instructor" ? '<button id="aa-unlink" type="button" class="danger">강사 계정 연결 해제</button>' : ""}</div><details id="aa-advanced-permissions" class="aa-advanced-permissions" ${d.advancedOpen ? "open" : ""}><summary>세부 권한 직접 조정</summary><p class="aa-help">필요한 권한을 추가하거나 해제하면 위 저장 전 요약에 바로 반영됩니다.</p>${this.permissions(d)}</details></fieldset>${this.port.state().mutationOutcome === "conflict" ? '<button id="aa-account-compare" type="button">최신 권한과 대조</button>' : ""}${d.comparison ? `<aside class="aa-comparison"><p>다른 관리자의 최신 저장 버전 ${d.comparison.revision}을 확인했습니다. 현재 입력은 유지했습니다. 필요한 권한을 다시 대조한 뒤 저장하세요.</p><p>최신 계정 상태: ${d.comparison.status === "active" ? "활성" : d.comparison.status === "revoked" ? "연결 해제" : "이용 정지"}</p><button id="aa-account-rebase" type="button">최신 버전으로 현재 입력 대조 완료</button></aside>` : ""}</form></section>`;
+    const kind = d.kind === "instructor" ? "기존 명부에 연결된 강사" : this.approvedSignupKinds(admin).get(d.userId) === "volunteer" ? "자원봉사자" : "부분 권한 직원";
+    const linkedInstructor = d.kind === "instructor" ? `<p class="aa-scope">연결 강사 · ${esc(linked?.name || "기존 연결 명부")}. 명부 연결을 변경하려면 신청을 승인하세요.${original?.status === "revoked" ? " 연결이 해제된 계정은 재승인이 필요합니다." : ""}</p>` : "";
+    return `<section class="aa-card aa-editor">
+      <h2>${d.revision ? "업무 계정 권한 수정" : "새 부분 업무 계정 등록"}</h2>
+      <form id="aa-account-form"><fieldset ${this.frozen() ? "disabled" : ""}><legend>계정과 연결 상태</legend>
+        <div class="aa-grid">
+          <label>계정 연결번호<input id="aa-user-id" required value="${esc(d.userId)}" ${d.revision ? "readonly" : ""} autocomplete="off" spellcheck="false"></label>
+          <label>업무 이름<input id="aa-account-name" required maxlength="120" value="${esc(d.name)}"></label>
+          <label>계정 분류<input id="aa-account-kind" readonly value="${kind}"></label>
+          <label>계정 상태<select id="aa-account-status">
+            <option value="active" ${d.status === "active" ? "selected" : ""} ${d.kind === "instructor" && original?.status === "revoked" ? "disabled" : ""}>활성</option>
+            <option value="suspended" ${d.status === "suspended" ? "selected" : ""}>이용 정지</option>
+          </select></label>
+        </div>
+        ${d.revision ? "" : '<p class="aa-help">새 직원이 가입·로그인한 뒤 본인의 내 계정에서 계정 연결번호를 확인할 수 있습니다.</p>'}
+        ${linkedInstructor}${this.presetPreview(d)}
+        <details id="aa-advanced-permissions" class="aa-advanced-permissions" ${d.advancedOpen ? "open" : ""}>
+          <summary>세부 권한 직접 조정</summary>${this.permissions(d)}
+        </details>
+        ${this.permissionSummary(d, original)}
+        <div class="aa-actions aa-save-actions">
+          <button id="aa-account-save" type="submit" class="primary">계정 권한 저장</button>
+          <button id="aa-account-close" type="button">편집 닫기</button>
+          ${d.revision && d.kind === "instructor" ? '<button id="aa-unlink" type="button" class="danger">강사 계정 연결 해제</button>' : ""}
+        </div>
+      </fieldset>
+      ${this.port.state().mutationOutcome === "conflict" ? '<button id="aa-account-compare" type="button">최신 권한과 대조</button>' : ""}
+      ${d.comparison ? `<aside class="aa-comparison"><p>다른 관리자의 최신 저장 버전 ${d.comparison.revision}을 확인했습니다. 현재 입력은 유지했습니다. 필요한 권한을 다시 대조한 뒤 저장하세요.</p><p>최신 계정 상태 · ${d.comparison.status === "active" ? "활성" : d.comparison.status === "revoked" ? "연결 해제" : "이용 정지"}</p><button id="aa-account-rebase" type="button">최신 버전으로 현재 입력 대조 완료</button></aside>` : ""}
+      </form>
+    </section>`;
   }
   private approvedSignupKinds(admin: AccessAdmin) {
     const signupKinds = new Map<string, SignupKind>();
@@ -405,33 +467,65 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     const snap = this.pageRoles?.snapshot() ?? null;
     const pageAssignments = new Map(snap?.assignments?.map(row => [row.userId, row]));
     const pagePolicies = new Map(snap?.roles?.map(policy => [policy.role, policy]));
-    const rows = admin.accounts.map(account => {
+    const terms = accountSearchText(this.accountSearch).split(/\s+/u).filter(Boolean);
+    const accounts = admin.accounts.map(account => ({
+      account,
+      kind: account.kind === "instructor" ? "강사" : signupKinds.get(account.userId) === "volunteer" ? "자원봉사자" : "직원",
+    })).filter(({ account, kind }) => {
+      const searchable = accountSearchText([account.name, account.email, kind].join(" "));
+      return terms.every(term => searchable.includes(term));
+    }).sort((a, b) => accountNameOrder.compare(a.account.name, b.account.name) || a.account.userId.localeCompare(b.account.userId));
+    const rows = accounts.map(({ account, kind }) => {
       const assignment = pageAssignments.get(account.userId);
       const policy = assignment ? pagePolicies.get(assignment.role) : undefined;
       const inventoryStatus = this.inventoryLedgerStatus(account, assignment, policy);
       const allowed = accessCategories.filter(category => account.permissions[category].read && (category !== "inventory" || !inventoryStatus))
         .map(category => `${categoryNames[category]}${account.permissions[category].write ? " · 수정" : " · 조회"}${account.permissions[category].delete ? "·삭제" : ""}`).map(esc).join("<br>");
       return `<tr data-aa-account="${esc(account.userId)}">
-        <th scope="row">${esc(account.name)}<small>${esc(account.email)}</small><code>${esc(account.userId)}</code></th>
-        <td>${account.kind === "instructor" ? "강사" : signupKinds.get(account.userId) === "volunteer" ? "자원봉사자" : "직원"}<small>${esc(matchingAccessPreset(account.permissions, account.kind)?.label || "사용자 지정")} 기본·세부 권한</small><small>${account.instructorId ? esc(admin.instructors.find(person => person.id === account.instructorId)?.name || "기존 강사 연결") : "강사 연결 없음"}</small></td>
-        <td>${allowed || (inventoryStatus ? "" : "허용된 업무 없음")}${inventoryStatus ? `<small data-aa-inventory-status>${esc(inventoryStatus)}</small>` : ""}${account.kind === "instructor" ? "<small>담당 프로그램 범위만</small>" : ""}</td>
-        ${this.pageRoles ? `<td>${this.pageRoles.cell(account, assignment, snap)}</td>` : ""}
-        <td>${account.status === "active" ? "활성" : account.status === "suspended" ? "이용 정지" : "연결 해제 · 재승인 필요"}<small>권한 버전 ${account.revision}</small><button type="button" data-aa-edit="${esc(account.userId)}" ${this.frozen() || account.status === "revoked" ? "disabled" : ""}>권한 수정</button></td>
+        <th scope="row">${esc(account.name)}<small>${esc(account.email)}</small></th>
+        <td><span class="aa-account-mobile-label" aria-hidden="true">분류·연결</span>${kind}<small>${esc(matchingAccessPreset(account.permissions, account.kind)?.label || "사용자 지정")}</small>${account.instructorId ? `<small>${esc(admin.instructors.find(person => person.id === account.instructorId)?.name || "기존 강사 연결")}</small>` : ""}</td>
+        <td><span class="aa-account-mobile-label" aria-hidden="true">업무 권한</span>${allowed || (inventoryStatus ? "" : "허용된 업무 없음")}${inventoryStatus ? `<small data-aa-inventory-status>${esc(inventoryStatus)}</small>` : ""}${account.kind === "instructor" ? "<small>담당 프로그램 범위만</small>" : ""}</td>
+        ${this.pageRoles ? `<td><span class="aa-account-mobile-label" aria-hidden="true">페이지 역할</span>${this.pageRoles.cell(account, assignment, snap)}</td>` : ""}
+        <td><span class="aa-account-mobile-label" aria-hidden="true">상태·관리</span><strong class="aa-account-state" data-account-state="${account.status}">${account.status === "active" ? "활성" : account.status === "suspended" ? "이용 정지" : "연결 해제 · 재승인 필요"}</strong><button type="button" id="aa-account-edit-${esc(account.userId)}" data-aa-edit="${esc(account.userId)}" ${this.frozen() || account.status === "revoked" ? "disabled" : ""}>업무 권한 수정</button></td>
       </tr>`;
     }).join("");
-    return `<section class="aa-card"><div class="aa-heading"><h2>부분 업무 계정</h2><button id="aa-new-staff" type="button" ${this.frozen() ? "disabled" : ""}>직원 계정 권한 등록</button></div>${this.pageRoles?.notice() || ""}<div class="aa-table-scroll" tabindex="0"><table><caption>명부 연결과 분류별 업무 허용 현황</caption><thead><tr><th>계정</th><th>분류·연결</th><th>허용 범위</th>${this.pageRoles ? "<th>페이지 역할</th>" : ""}<th>상태·관리</th></tr></thead><tbody>${rows || `<tr><td colspan="${this.pageRoles ? 5 : 4}">등록된 부분 업무 계정이 없습니다. 기존 전체 운영자는 이 목록에서 변경하지 않습니다.</td></tr>`}</tbody></table></div></section>`;
+    const empty = admin.accounts.length ? "검색 조건에 맞는 업무 계정이 없습니다." : "등록된 부분 업무 계정이 없습니다.";
+    return `<section class="aa-card aa-account-list" id="aa-account-list" tabindex="-1" aria-labelledby="aa-account-list-title">
+      <div class="aa-heading"><h2 id="aa-account-list-title">부분 업무 계정</h2>
+        <button id="aa-new-staff" type="button" ${this.frozen() ? "disabled" : ""}>직원 계정 권한 등록</button></div>
+      <div class="aa-account-filter">
+        <label>업무 계정 찾기<input id="aa-account-search" type="search" value="${esc(this.accountSearch)}" placeholder="이름·이메일·계정 분류" autocomplete="off" maxlength="120" aria-controls="aa-account-results"></label>
+        <p class="aa-help" role="status">이 기관 계정 ${accounts.length}명 / ${admin.accounts.length}명</p>
+      </div>
+      ${this.pageRoles?.notice() || ""}
+      <div class="aa-table-scroll" tabindex="0" aria-label="계정과 권한 목록"><table id="aa-account-results" class="aa-account-table" role="table">
+        <caption class="aa-visually-hidden">계정별 업무 권한 및 페이지 역할</caption>
+        <thead><tr><th scope="col">계정</th><th scope="col">분류·연결</th><th scope="col">업무 권한</th>${this.pageRoles ? '<th scope="col">페이지 역할</th>' : ""}<th scope="col">상태·관리</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="${this.pageRoles ? 5 : 4}">${empty}</td></tr>`}</tbody>
+      </table></div>
+    </section>`;
   }
   private permissionChanged(category: AccessCategory, action: "read" | "write" | "delete", checked: boolean) {
     const d = this.account; if (!d || this.frozen()) return;
     d.permissions[category][action] = checked;
     if (checked && action !== "read") d.permissions[category].read = true;
     if (!checked && action === "read") { d.permissions[category].write = false; d.permissions[category].delete = false; }
-    if (d.kind === "staff" && d.permissions.enrollments.read) {
-      if (!checked && action === "read" && ["programs", "learners"].includes(category)) { d.permissions.enrollments.read = false; d.permissions.enrollments.write = false; this.notice = "수강배정에 필요한 조회를 해제하여 수강배정 권한도 해제했습니다."; }
-      else { d.permissions.programs.read = true; d.permissions.learners.read = true; this.notice = "수강배정에 필요한 교육과정·교육생 조회를 함께 표시했습니다. 범위를 확인한 뒤 저장하세요."; }
-    }
-    if (d.kind === "instructor" && d.permissions.enrollments.read && !d.permissions.programs.read) { d.permissions.enrollments.read = false; this.notice = "담당 프로그램 조회가 해제되어 해당 수강 명단 조회도 해제했습니다."; }
+    this.notice = this.updateEnrollmentReads(d, checked && category === "enrollments");
     this.paint();
+  }
+  private updateEnrollmentReads(draft: AccountDraft, enablingEnrollments: boolean): string {
+    const { programs, learners, enrollments } = draft.permissions;
+    if (!enrollments.read || (programs.read && (draft.kind === "instructor" || learners.read))) return "";
+    if (draft.kind === "staff" && enablingEnrollments) {
+      programs.read = true;
+      learners.read = true;
+      return "수강배정에 필요한 교육과정·교육생 조회를 함께 선택했습니다.";
+    }
+    enrollments.read = false;
+    enrollments.write = false;
+    return draft.kind === "instructor"
+      ? "담당 프로그램 조회가 필요합니다. 수강 명단 조회를 해제했습니다."
+      : "필수 조회를 해제하여 수강배정 권한도 해제했습니다.";
   }
   private async compareAccount() {
     const d = this.account; if (!d || this.frozen()) return;
@@ -509,6 +603,24 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
   protected bind() {
     this.bindRetry("aa"); const root = this.root!; this.bindSignups(root); this.pageRoles?.bind(root, this.admin()?.accounts ?? []);
     root.querySelector<HTMLButtonElement>("#aa-refresh")?.addEventListener("click", () => { void Promise.allSettled([this.port.refresh(), this.options.people?.refresh(), this.options.operations?.refresh(), this.options.rolePages?.refresh()]); });
+    const accountSearch = root.querySelector<HTMLInputElement>("#aa-account-search");
+    if (accountSearch) {
+      const searchAccounts = () => {
+        if (!root.contains(accountSearch) || this.accountSearch === accountSearch.value) return;
+        this.accountSearch = accountSearch.value;
+        this.paint();
+      };
+      accountSearch.oninput = event => { if (!(event as InputEvent).isComposing) searchAccounts(); };
+      accountSearch.addEventListener("compositionend", searchAccounts);
+    }
+    root.querySelectorAll<HTMLButtonElement>("[data-aa-jump]").forEach(button => {
+      button.onclick = () => {
+        const target = root.querySelector<HTMLElement>(`#${CSS.escape(button.dataset.aaJump!)}`);
+        if (!target) return;
+        target.scrollIntoView({ block: "start" });
+        (target.querySelector<HTMLElement>("#aa-account-search, summary") ?? target).focus({ preventScroll: true });
+      };
+    });
     root.querySelector<HTMLInputElement>("#aa-request-search")?.addEventListener("input", event => { this.requestSearch = (event.target as HTMLInputElement).value; this.paint(); });
     root.querySelectorAll<HTMLButtonElement>("[data-aa-open-request]").forEach(button => { button.onclick = () => { if (this.frozen()) return; this.selectedRequestId = button.dataset.aaOpenRequest || ""; this.inspectedInstructorId = ""; this.instructorSearch = ""; this.paint(); this.root?.querySelector<HTMLElement>("#aa-request-detail")?.focus({ preventScroll: true }); }; });
     root.querySelector<HTMLInputElement>("#aa-instructor-search")?.addEventListener("input", event => { this.instructorSearch = (event.target as HTMLInputElement).value; this.paint(); });
@@ -554,16 +666,24 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
         const d = this.account, group = categoryGroups.find(row => row.label === input.dataset.aaGroupRead);
         if (!d || !group || this.frozen()) return;
         for (const category of group.categories) {
-          if (d.kind === "instructor" && !["programs", "enrollments", "documents"].includes(category)) continue;
+          if (d.kind === "instructor" && !instructorCategories.includes(category)) continue;
           d.permissions[category].read = input.checked;
           if (!input.checked) d.permissions[category].write = d.permissions[category].delete = false;
         }
-        this.notice = `${group.label}의 연결된 하위 메뉴 조회를 ${input.checked ? "선택" : "해제"}했습니다. 저장 전 소분류 권한을 확인해 주세요.`;
+        this.notice = this.updateEnrollmentReads(d, input.checked && group.categories.includes("enrollments")) ||
+          `${group.label}의 하위 업무 조회를 ${input.checked ? "선택" : "해제"}했습니다.`;
         this.paint();
       };
     });
     root.querySelector<HTMLFormElement>("#aa-account-form")?.addEventListener("submit", event => { event.preventDefault(); const d = this.account; if (!d || !this.admin() || this.frozen()) return; void this.execute({ command: { type: "saveAccount", userId: d.userId, name: d.name, kind: d.kind, status: d.status, instructorId: d.instructorId, permissions: structuredClone(d.permissions), expectedRevision: d.revision }, projectId: this.projectId, requestId: d.requestId, context: "account" }); });
-    root.querySelector<HTMLButtonElement>("#aa-account-close")?.addEventListener("click", () => { if (!this.frozen()) { this.account = null; this.paint(); } });
+    root.querySelector<HTMLButtonElement>("#aa-account-close")?.addEventListener("click", () => {
+      if (this.frozen()) return;
+      const account = this.account;
+      this.account = null;
+      this.paint();
+      const edit = account?.revision ? root.querySelector<HTMLElement>(`#aa-account-edit-${CSS.escape(account.userId)}`) : null;
+      (edit ?? root.querySelector<HTMLElement>("#aa-account-search"))?.focus();
+    });
     root.querySelector<HTMLButtonElement>("#aa-account-compare")?.addEventListener("click", () => { void this.compareAccount(); });
     root.querySelector<HTMLButtonElement>("#aa-account-rebase")?.addEventListener("click", () => { const d = this.account; if (!d?.comparison || this.frozen()) return; if (d.comparison.kind !== d.kind || d.comparison.instructorId !== d.instructorId || d.comparison.status === "revoked") { this.notice = "계정의 연결이나 분류가 바뀌었습니다. 편집을 닫고 최신 계정을 다시 선택해 주세요."; this.paint(); return; } d.revision = d.comparison.revision; d.comparison = undefined; d.requestId = crypto.randomUUID(); this.notice = "최신 버전과 대조했습니다. 현재 권한을 확인한 뒤 저장하세요."; this.paint(); });
     root.querySelector<HTMLButtonElement>("#aa-unlink")?.addEventListener("click", () => { const d = this.account; if (!d || !this.admin() || this.frozen()) return; if (!window.confirm("이 계정의 강사 연결을 해제할까요? 담당 프로그램 접근이 중지되며 다시 이용하려면 연결 신청을 승인해야 합니다. 로그인 계정과 강사 명부는 삭제하지 않습니다.")) return; void this.execute({ command: { type: "unlinkAccount", userId: d.userId, expectedRevision: d.revision }, projectId: this.projectId, requestId: crypto.randomUUID(), context: "account" }); });
