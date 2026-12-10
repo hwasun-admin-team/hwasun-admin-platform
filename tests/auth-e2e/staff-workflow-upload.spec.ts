@@ -78,10 +78,11 @@ test("native picker returns to the same stage and DOT after policy checks, retri
   expect(files.map(file => [file.stepKey, file.dotKey ?? null])).toEqual([["prior-custom", "document"], ["prior-custom", null]]);
   await page.reload();
   drawer = await openCalendarRecord(page, activeTitle);
-  await expandCalendarStage(drawer, "prior-custom");
-  await drawer.getByRole("button", { name: "합성 자료 확인 첨부파일 2개", exact: true }).click();
+  const savedStage = await expandCalendarStage(drawer, "prior-custom");
+  await savedStage.getByRole("button", { name: "합성 자료 확인 첨부파일 2개", exact: true }).click();
+  const shelf = savedStage.getByRole("region", { name: "합성 자료 확인 단계 자료함", exact: true });
   for (const file of originals) {
-    const [download] = await Promise.all([page.waitForEvent("download"), drawer.getByRole("button", { name: file.name + " 다운로드" }).click()]);
+    const [download] = await Promise.all([page.waitForEvent("download"), shelf.getByRole("button", { name: file.name + " 다운로드", exact: true }).click()]);
     expect(download.suggestedFilename()).toBe(file.name);
     expect(await readFile((await download.path())!)).toEqual(file.buffer);
   }
