@@ -38,6 +38,7 @@ import { DutyAttachmentPicker } from "./shared-duty-attachments";
 import { SharedDutyEditor, DutyShapeField, dutyDateSummary, type DutyEditorRow } from "./shared-duty-editor";
 import { DutyBudgetFields, DutyNotesField, DutyScheduleFields, DutyTeamField, calendarSettingsError, calendarSummary } from "./shared-duty-editor-fields";
 import { emptyDutyMetadata, dutyBudgetSummary, type DutyMetadata } from "./shared-duty-metadata";
+import { completeWorkflowDotBudget } from "./staff-workflow-dot-plans-api";
 import { dutyColorLabel, SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 import { DutyRegistrationPeople } from "./shared-duty-registration-people";
 import { DutyRegistrationLinks, type RegistrationStageChoice } from "./shared-duty-registration-links";
@@ -561,9 +562,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     : undefined;
   const invalidDotPlan = workflowDraft?.dotPlans?.find(plan => Boolean(plan.assigneeId && (!plan.note.trim() || plan.assigneeId === userId ||
     plan.assigneeId === draft.assigneeId || !snapshot?.assignees.some(person => person.id === plan.assigneeId))));
+  const incompleteDotBudget = workflowDraft?.dotPlans?.some(plan => !completeWorkflowDotBudget(plan.budget));
   const workflowReady = !workflowDraft || Number.isInteger(workflowDraft.year) && workflowDraft.year >= 1900 && workflowDraft.year <= 2200
     && workflowDraft.steps.length > 0 && workflowDraft.steps.length <= workflowStepLimit
-    && !invalidDotPlan && workflowDraft.steps.every(step => step.title.trim() && validWorkflowStepPlan(step, false))
+    && !invalidDotPlan && !incompleteDotBudget && workflowDraft.steps.every(step => step.title.trim() && validWorkflowStepPlan(step, false))
     && (workflowDraft.mode === "template" ? !!activeProcedure : workflowDraft.mode === "new" || !!workflowDraft.sourceCaseId);
   const staff = manager ? snapshot?.assignees.find(a => a.id === (draft.assigneeId || userId)) : null;
   const team = manager ? staff?.team : snapshot?.actorTeam;
@@ -1462,7 +1464,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const registration = formOpen && snapshot && <SharedDutyEditor title="새 업무" dates={dutyDateSummary(draft.calendar.startOn,draft.dueOn)}
     busy={blocked || readingAttachment || selectingFiles?.scope === fileScope} canSave={!!entryTitle && !awaitingProcedure && workflowReady && (!manager || !!staff)}
     error={<>{writeError && <p role="alert">{writeError}</p>}{!workflowReady && !awaitingProcedure &&
-      <p role="status">{invalidDotPlan ? "점 업무의 협조 담당자와 요청 내용을 확인해 주세요." : "진행 방식의 단계와 시작 기준을 확인해 주세요."}</p>}
+      <p role="status">{invalidDotPlan ? "점 업무의 협조 담당자와 요청 내용을 확인해 주세요."
+        : incompleteDotBudget ? "지출이 있는 점 업무의 예산 출처와 결제 방식을 선택해 주세요."
+        : "진행 방식의 단계와 시작 기준을 확인해 주세요."}</p>}
       {manager && !staff && <p role="status">담당·협조·공유에서 대표 담당자를 선택해 주세요.</p>}{attempt && !saving &&
       <><button type="button" onClick={() => void send(attempt,attempt)}>같은 요청 다시 보내기</button>
       {attempt.originals?.length ? <button type="button" onClick={() => void finishWithoutPendingOriginals()}>남은 첨부는 나중에</button> : null}</>}</>}

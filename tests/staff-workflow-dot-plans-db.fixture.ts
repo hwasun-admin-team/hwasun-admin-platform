@@ -16,6 +16,7 @@ export async function setupDotPlanDatabase(loadPurchase?: () => Promise<void>) {
     "20261207025746_staff_stage_help_shared_files", "20261207030500_staff_workflow_dot_settings",
     "20261207092100_staff_duty_create_link", "20261207092200_staff_duty_add_reference_files",
     "20261207110000_staff_duty_reopen", "20261207111000_staff_duty_metadata", "20261207112000_staff_workflow_dot_plans",
+    "20261209042700_staff_workflow_dot_plan_budget",
   ]) await db.exec(readFileSync("supabase/migrations/" + name + ".sql", "utf8"));
   await db.query("insert into auth.users values($1)", [dotHelperC]);
   await db.query("insert into public.portal_access_accounts values($1,$2,'협조 C','staff','active',false)", [project, dotHelperC]);

@@ -46,6 +46,13 @@ test("initial calendar registration commits the private band and its collaborato
     await expect(collaborators.locator('option[value="' + ids.operator + '"]')).toHaveCount(0);
     await collaborators.selectOption(ids.staff);
     await stage.getByLabel("협조 요청 내용").fill("계약 자료를 확인해 주세요.");
+    await stage.getByRole("button",{name:/1단계 .* 추가/}).click();
+    const expense = stage.locator(".sw-stage-plan-child").last();
+    await expense.getByRole("textbox",{name:/1단계 2번 .*명/}).fill("행사 이용료");
+    await expense.getByText("점 업무 지출·예산",{exact:true}).click();
+    await expense.getByLabel("지출 여부").selectOption("true");
+    await expense.getByLabel("예산 출처").selectOption("지자체");
+    await expense.getByLabel("결제 방식").selectOption("카드");
     await applySetting(editor);
     const created = page.waitForResponse(response => response.url().endsWith("/"+rpc));
     await editor.getByRole("button",{name:"저장",exact:true}).click();
@@ -57,6 +64,11 @@ test("initial calendar registration commits the private band and its collaborato
       ids.staff,"select public.portal_staff_workflow_dot_plans_v1($1,$2,'mine') result",[ids.project,ids.staff]);
     expect(result.rows).toContainEqual(expect.objectContaining({caseId:id,assigneeId:ids.staff,startOn:start,dueOn:end,
       dotTitle:"차량 계약 확인",note:"계약 자료를 확인해 주세요."}));
+    const plans = await service.run<{rows:unknown[]}>(ids.operator,
+      "select public.portal_staff_workflow_dot_plans_v1($1,$2,'case',$3) result",[ids.project,ids.operator,id]);
+    const budget = {expenditure:true,budgetSource:"지자체",paymentMethod:"카드"};
+    expect(plans.rows).toContainEqual(expect.objectContaining({dotTitle:"행사 이용료",startOn:null,dueOn:null,assigneeId:null,
+      budget,metadata:expect.objectContaining(budget)}));
     const detail = await service.run<{case:{dueOn:string;assigneeId:string}}>(ids.operator,
       "select public.portal_staff_workflow_get_v1($1,$2,$3) result",[ids.project,ids.operator,id]);
     expect(detail.case).toMatchObject({dueOn:day,assigneeId:ids.operator});

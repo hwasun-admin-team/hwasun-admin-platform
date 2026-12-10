@@ -8,13 +8,14 @@ import { opsDate } from "./operations-model";
 import { validSharedDutyColor, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
 
 type MetadataFieldProps = { value: DutyMetadata; onChange: (value: DutyMetadata) => void };
-export function DutyBudgetFields({value,onChange,expenditureLocked = false}: MetadataFieldProps & { expenditureLocked?: boolean }) {
+export function DutyBudgetFields({value,onChange,expenditureLocked = false,unspecifiedLabel = "미입력",showAmount = true}:
+  MetadataFieldProps & { expenditureLocked?: boolean; unspecifiedLabel?: string; showAmount?: boolean }) {
   const sourceHint = useId();
   return <>
     <label>지출 여부<select disabled={expenditureLocked} value={value.expenditure === null ? "" : String(value.expenditure)} onChange={event => {
       const expenditure = event.target.value === "" ? null : event.target.value === "true";
       onChange(expenditure === true ? {...value,expenditure} : {...value,expenditure,budgetSource:null,paymentMethod:null,amount:null});
-    }}><option value="">미입력</option><option value="false">무지출</option><option value="true">지출 있음</option></select></label>
+    }}><option value="">{unspecifiedLabel}</option><option value="false">무지출</option><option value="true">지출 있음</option></select></label>
     {expenditureLocked && <small>구매·지출 원장과 연결된 업무입니다. 계획 예산과 결제 방식은 수정할 수 있습니다.</small>}
     {value.expenditure === true && <>
       <label>예산 출처<select aria-describedby={sourceHint} value={value.budgetSource ?? ""} onChange={event => onChange({...value,budgetSource:(event.target.value || null) as DutyMetadata["budgetSource"]})}>
@@ -22,7 +23,7 @@ export function DutyBudgetFields({value,onChange,expenditureLocked = false}: Met
       <small id={sourceHint}>교육청 예산과 지자체 예산으로 따로 결제했다면 출처별로 점 업무(DOT)를 하나씩 두고 각 결제의 증빙을 연결하세요.</small>
       <label>결제 방식<select value={value.paymentMethod ?? ""} onChange={event => onChange({...value,paymentMethod:(event.target.value || null) as DutyMetadata["paymentMethod"]})}>
         <option value="">미정</option><option>카드</option><option>계좌이체</option></select></label>
-      <DutyBudgetAmount amount={value.amount} onChange={amount => onChange({ ...value, amount })} />
+      {showAmount && <DutyBudgetAmount amount={value.amount} onChange={amount => onChange({ ...value, amount })} />}
     </>}
   </>;
 }
