@@ -6,18 +6,30 @@
   margin: .7rem 0 1rem;
   padding: 0;
 }
-.smart-inventory .si-intake-stages li {
-  display: flex;
-  align-items: center;
+.smart-inventory .si-intake-stages button {
+  width: 100%;
+  justify-content: flex-start;
   gap: .55rem;
   padding: .65rem .35rem;
   color: #52675f;
+  background: transparent;
+  border: 0;
   border-bottom: 2px solid var(--si-line);
+  border-radius: .35rem .35rem 0 0;
+  text-align: left;
+  word-break: keep-all;
 }
-.smart-inventory .si-intake-stages li[aria-current=step] {
+.smart-inventory .si-intake-stages button[aria-current=step] {
   color: var(--si-green);
   border-color: currentColor;
 }
+.smart-inventory .si-intake-stages button[aria-disabled=true] { cursor: not-allowed; }
+.smart-inventory .si-intake-stages button[aria-disabled=true]:hover {
+  background: transparent;
+  border-color: var(--si-line);
+}
+.smart-inventory .si-intake-stages button:focus-visible { outline: 2px solid var(--si-green); outline-offset: -2px; }
+.smart-inventory .si-intake-hint { margin: -.35rem 0 .85rem; color: var(--si-muted); font-size: .84rem; }
 .smart-inventory .si-intake-stage-number {
   display: inline-grid;
   place-items: center;
@@ -80,14 +92,23 @@
   background: white;
   border-radius: .5rem;
 }
-.smart-inventory .si-evidence-manager .si-evidence-queue { border: 0; padding-inline: 0; }
+.smart-inventory .si-receive > .si-evidence-queue, .smart-inventory .si-intake-start > .si-evidence-queue { padding: .1rem .65rem; }
+.smart-inventory .si-receive .si-evidence-queue li:last-child { border-bottom: 0; }
+.smart-inventory .si-receive button.si-evidence-remove {
+  width: 44px;
+  padding: 0;
+  color: var(--si-red);
+  border-color: #ddb8b5;
+  font-size: 1.3rem;
+}
+.smart-inventory .si-receive button.si-evidence-remove:hover:not(:disabled) { background: #fbefee; border-color: var(--si-red); }
 .smart-inventory .si-receipt-line-source td { white-space: normal; padding: .35rem .75rem .75rem; }
 .smart-inventory .si-posting-summary small { display: block; margin-top: .15rem; font-weight: normal; }
 .smart-inventory .si-posting-summary .si-table-wrap { margin: .75rem 0; }
 .smart-inventory .si-posting-summary table { width: 100%; min-width: 35rem; }
 .smart-inventory .si-posting-summary tr > :nth-last-child(-n + 3) { text-align: right; }
 @media (max-width: 560px) {
-  .smart-inventory .si-intake-stages li { gap: .3rem; padding: .45rem 0; font-size: .85rem; }
+  .smart-inventory .si-intake-stages button { gap: .3rem; padding: .45rem .15rem; font-size: .85rem; }
 }
 
 .smart-inventory .si-expiry-option { margin-block: .6rem; }

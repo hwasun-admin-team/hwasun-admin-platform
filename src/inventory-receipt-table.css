@@ -30,6 +30,19 @@
 .smart-inventory .si-sheet-number input::-webkit-inner-spin-button,
 .smart-inventory .si-sheet-number input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .smart-inventory .si-sheet-number input[aria-invalid=true] { border-color: #a85313; }
+.smart-inventory :is(.si-receipt-summary-row, .si-region-grid) input[aria-describedby$="-unread"] {
+  border-color: var(--si-red);
+}
+.smart-inventory :is(.si-receipt-summary-row, .si-region-grid) .si-receipt-unread {
+  display: block;
+  margin-top: 3px;
+  color: var(--si-red);
+  font-size: .8rem;
+  font-weight: 650;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.smart-inventory .si-sheet-source-number { display: block; color: var(--si-muted); font-size: .8rem; }
 .smart-inventory .si-sheet-source-code { display: block; margin-top: 4px; font-weight: normal; overflow-wrap: anywhere; }
 .smart-inventory .si-sheet-spelling { display: block; color: #944112; font-weight: 600; }
 .smart-inventory .si-sheet-linked-name, .smart-inventory .si-sheet-id { display: block; overflow-wrap: anywhere; }

@@ -6,17 +6,27 @@ import { inventoryPackageName, splitInventoryPrintedTitle } from "./inventory-pa
 import {
   adaptReceiptDraft, InventoryReceiptItemLimitError, inventoryCategorySuggestion, inventoryReceiptLimits, inventorySheetImportHeadings,
   type InventoryDocumentEvidence, type InventoryEvidenceSource,
-  type InventoryLineEvidence, type InventoryReceiptLine, type InventoryReceiptPreview,
+  type InventoryLineEvidence, type InventoryReceiptLine, type InventoryReceiptPreview, type InventoryReceiptUnconfirmedField,
 } from "./inventory-receipt";
 
 export type InventoryEvidenceTableRow = {
   row: number;
   cells: string[];
   page?: number;
+  /** A printed sequence number is distinct from the visual row and product code. */
+  printedNumber?: string;
+  continuationRows?: number[];
+  /** The printed POS line containing the paired figures. */
+  numberedValuesRow?: number;
+  /** A legible short item name may also look like a register code. */
+  nameRoleNeedsReview?: true;
+  visualLine?: { baseline: number; height: number };
   /** Column indices containing low-confidence OCR words in this row. */
   uncertainCells?: number[];
   /** Optional isolated word reread suggestions; cells retain the first OCR text. */
   rereadCells?: Record<number, string>;
+  /** Columns for which the isolated crop verified every uncertain word. */
+  verifiedRereads?: number[];
   /** A recognized register detail line whose preceding product name could not be read. */
   unreadableName?: true;
   /** Formula text is data only. The reader leaves its ordinary cell empty. */
@@ -31,11 +41,12 @@ export type InventoryEvidenceContext = {
   format?: InventoryDocumentEvidence["format"];
 };
 
-type Column = keyof typeof inventorySheetImportHeadings | "name" | "spec" | "unit" | "quantity" | "unitPrice" | "supply" | "tax" | "date" | "vendor" | "reference";
+type Column = keyof typeof inventorySheetImportHeadings | "ordinal" | "name" | "spec" | "unit" | "quantity" | "unitPrice" | "supply" | "tax" | "date" | "vendor" | "reference";
 const headers: Record<Column, string[]> = {
   ...inventorySheetImportHeadings,
-  code: [...inventorySheetImportHeadings.code, "순번", "번호"],
-  name: ["품명및규격", "품명/규격", "품명(규격)", "품명·규격", "품명", "상품명", "물품명", "제품명", "품목명", "메뉴명", "상품명옵션", "상품명(옵션)", "name", "item", "product", "description"],
+  code: [...inventorySheetImportHeadings.code, "번호"],
+  ordinal: ["연번", "순번", "no", "no."],
+  name: ["품명및규격", "품명/규격", "품명(규격)", "품명·규격", "품명", "상품명", "물품명", "제품명", "품목명", "메뉴명", "상품명옵션", "상품명(옵션)", "상품명및옵션", "물품명및규격", "제품명및규격", "품목명및규격", "name", "item", "product", "description"],
   spec: ["규격", "물품규격", "옵션", "spec", "specification"],
   unit: ["단위", "unit"],
   quantity: ["수량", "주문수량", "구매수량", "개수", "물품개수", "qty", "quantity"],
@@ -101,8 +112,10 @@ export function printedReceiptTotal(cells: readonly string[]): { key: "section" 
 }
 const isFooter = (value: string) => !!summaryKey(value) || !!summaryKey(value.match(/^([^:：]{1,40})\s*[:：]/u)?.[1] ?? "") || /^(?:공급가액합계|총수량|총수량합계|면세합계|과세합계|결제수단|승인번호|사업자등록번호|등록번호|대표자|전화번호|연락처|주소|배송지|수령인|구매자|공급받는자|합계수량)$/u.test(normalized(value));
 export const isEvidenceFooterLabel = isFooter;
-function source(row: InventoryEvidenceTableRow, table: InventoryEvidenceTable, context: InventoryEvidenceContext): InventoryEvidenceSource {
-  return { ...(context.filename ? { filename: context.filename } : {}), ...(table.sheet ? { sheet: table.sheet } : {}), ...((row.page ?? context.page) ? { page: row.page ?? context.page } : {}), row: row.row };
+function source(row: InventoryEvidenceTableRow, table: InventoryEvidenceTable, context: InventoryEvidenceContext, printedNumber: string): InventoryEvidenceSource {
+  return { ...(context.filename ? { filename: context.filename } : {}), ...(table.sheet ? { sheet: table.sheet } : {}),
+    ...((row.page ?? context.page) ? { page: row.page ?? context.page } : {}), row: row.row,
+    ...(printedNumber ? { printedNumber } : {}), ...(row.continuationRows?.length ? { continuationRows: row.continuationRows } : {}) };
 }
 function columnLetters(index: number) {
   let value = "";
@@ -149,8 +162,11 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
   let arithmeticMismatch = false;
   const unknownTotals = new Set<keyof typeof totals>();
   const metadata = (row: InventoryEvidenceTableRow, tableColumns: (Column | undefined)[] | null = null) => {
-    row.cells.forEach((cell, index) => {
-      const key = column(cell), next = row.cells.slice(index + 1).find(value => value.trim()) ?? "";
+    const confirmed = row.cells.map((cell, index) => row.uncertainCells?.includes(index) ? "" : cell);
+    confirmed.forEach((cell, index) => {
+      const key = column(cell);
+      const nextIndex = row.cells.findIndex((value, i) => i > index && !!value.trim());
+      const next = confirmed[nextIndex] ?? "";
       const colon = cell.match(/^([^:：]{1,30})\s*[:：]\s*(.+)$/u);
       const label = colon ? column(colon[1]) : key, value = colon?.[2] ?? next;
       if (label === "date") { const parsed = date(value); if (parsed) dates.add(parsed); }
@@ -166,7 +182,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
         // Bare two-cell document summaries keep their adjacent amount instead.
         const quantityIndex = tableColumns?.indexOf("quantity") ?? -1, priceIndex = tableColumns?.indexOf("unitPrice") ?? -1;
         const hasAmountCell = !colon && amountIndex >= 0 && (row.cells[amountIndex]?.trim() || row.formulaCells?.[amountIndex]);
-        let amount = hasAmountCell ? money(row.cells[amountIndex] ?? "", totalKey === "discountAmount") : money(value, totalKey === "discountAmount");
+        let amount = hasAmountCell ? money(confirmed[amountIndex] ?? "", totalKey === "discountAmount") : money(value, totalKey === "discountAmount");
         if (!colon && amountIndex >= 0 && row.formulaCells?.[amountIndex]) amount = verifiedFormulaAmount(row, amountIndex, quantityIndex, priceIndex, safeProduct(quantity(row.cells[quantityIndex] ?? ""), money(row.cells[priceIndex] ?? "")));
         if (!hasAmountCell && !colon && amountIndex >= 0 && row.cells.length > amountIndex && quantity(row.cells[quantityIndex] ?? "") !== null && money(row.cells[priceIndex] ?? "") !== null) amount = null;
         if (amount !== null) totals[totalKey].add(amount);
@@ -197,28 +213,44 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       const first = row.cells.find(value => value.trim()) ?? "";
       const total = printedReceiptTotal(row.cells);
       if (total && !Object.keys(row.formulaCells ?? {}).length) {
+        const reliable = !row.uncertainCells?.some(index => !!row.cells[index]?.trim());
         // A section subtotal cannot certify that the whole document reconciles.
-        if (total.key !== "section") totals[total.key].add(total.amount);
+        if (total.key !== "section" && reliable) totals[total.key].add(total.amount);
+        if (!reliable) warnings.add("흐린 합계 금액을 대조에 사용하지 않았습니다. 원본에서 확인하세요.");
         continue;
       }
       if (!columns || isFooter(first)) { metadata(row, columns); continue; }
-      const get = (field: Column) => row.cells[columns!.indexOf(field)] ?? "";
+      const uncertain = (field: Column) => row.uncertainCells?.includes(columns!.indexOf(field)) === true;
+      const observed = (field: Column) => row.cells[columns!.indexOf(field)] ?? "";
+      const get = (field: Column) => uncertain(field) ? "" : observed(field);
       const nameCell = get("name").replace(/\s*\n\s*/gu, " ").trim();
       // Only a printed physical measure or standard paper size at the end of a
       // combined field is unambiguous. Other options stay attached to the name.
       const split = combinedName ? nameCell.match(/^(.+?)\s+((?:[AB][0-8]|\d+(?:[.,]\d+)?(?:\s*[×xX]\s*\d+(?:[.,]\d+)?){0,2}\s*(?:mm|cm|m|km|mg|g|kg|ml|l|㎜|㎝|㎖)))$/iu) : null;
       const name = split?.[1] ?? nameCell, spec = split?.[2] ?? get("spec").trim();
-      if ((!name && !row.unreadableName) || isFooter(name)) { metadata(row, columns); continue; }
+      if (isFooter(name)) { metadata(row, columns); continue; }
       if (/^(?:작성자|담당자|수령인|주소|연락처|대표자)(?:\s|[:：])/u.test(name)) continue;
       const q = row.formulaCells?.[columns.indexOf("quantity")] ? null : quantity(get("quantity"));
       let price = row.formulaCells?.[columns.indexOf("unitPrice")] ? null : money(get("unitPrice"));
       let amount = money(get("amount")), supply = money(get("supply"));
       const tax = money(get("tax")), lineWarnings: string[] = [];
-      if (row.uncertainCells?.includes(columns.indexOf("name")) || combinedName && /\s\d+$/u.test(nameCell)) lineWarnings.push("품명 글자 확인 필요. 원본에서 품명과 규격을 대조하세요.");
-      if (row.uncertainCells?.includes(columns.indexOf("spec"))) lineWarnings.push("규격 글자 확인 필요. 원본에 인쇄된 규격과 대조하세요.");
+      const ordinal = (get("ordinal").trim() || row.printedNumber || "").normalize("NFKC");
+      const printedNumber = /^\d{1,8}[.)]?$/u.test(ordinal) ? ordinal.replace(/[.)]$/u, "") : "";
+      const code = get("code").trim();
+      const numericAnchor = q !== null && (price !== null || amount !== null || supply !== null);
+      const identifiedRow = (printedNumber || code) && ["quantity", "unitPrice", "amount", "supply"].some(field => !!observed(field as Column).trim());
+      if (!name && !observed("name").trim() && !row.unreadableName && !numericAnchor && !identifiedRow) {
+        metadata(row, columns); continue;
+      }
+      const unconfirmedFields: InventoryReceiptUnconfirmedField[] = [];
+      if (!name) unconfirmedFields.push("name");
+      if (uncertain("spec")) unconfirmedFields.push("spec");
+      if (uncertain("unit")) unconfirmedFields.push("unit");
+      if (!name || row.nameRoleNeedsReview || row.rereadCells?.[columns.indexOf("name")] || combinedName && /\s\d+$/u.test(nameCell)) lineWarnings.push("품명 글자 확인 필요. 원본에서 품명과 규격을 대조하세요.");
+      if (uncertain("spec") || row.rereadCells?.[columns.indexOf("spec")]) lineWarnings.push("규격 글자 확인 필요. 원본에 인쇄된 규격과 대조하세요.");
       if (row.rereadCells) lineWarnings.push("품명·규격의 흐린 글자를 다시 읽었습니다. 원문 표와 확인하세요.");
       const product = safeProduct(q, price);
-      if (suspectAmountIndex >= 0 && product !== null && product > 0 && !row.formulaCells?.[suspectAmountIndex]) {
+      if (suspectAmountIndex >= 0 && product !== null && product > 0 && !row.formulaCells?.[suspectAmountIndex] && !row.uncertainCells?.includes(suspectAmountIndex)) {
         if (money(row.cells[suspectAmountIndex] ?? "") === product) {
           amount = product;
           lineWarnings.push("금액 열 제목이 흐려 인쇄된 숫자를 수량×단가와 대조했습니다. 원본에서 금액 열을 확인하세요.");
@@ -234,22 +266,25 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       }
       if (row.formulaCells?.[columns.indexOf("quantity")] || row.formulaCells?.[columns.indexOf("unitPrice")]) lineWarnings.push("수량·단가 수식은 실행하지 않습니다. 원본과 대조해 직접 입력하세요.");
       let basis: InventoryLineEvidence["amountBasis"] = headerBasis;
-      if (amount === null && supply !== null) { amount = supply; basis = "tax-excluded"; if (tax !== null && Number.isSafeInteger(supply + tax) && supply + tax <= moneyMaximum) { amount += tax; basis = "tax-included"; lineWarnings.push("원문의 공급가액과 세액을 더해 거래액을 계산했습니다."); } }
+      if (amount === null && supply !== null && !uncertain("amount") && (format !== "receipt" || !columns.includes("amount"))) { amount = supply; basis = "tax-excluded"; if (tax !== null && Number.isSafeInteger(supply + tax) && supply + tax <= moneyMaximum) { amount += tax; basis = "tax-included"; lineWarnings.push("원문의 공급가액과 세액을 더해 거래액을 계산했습니다."); } }
       let priceSource: InventoryLineEvidence["unitPriceSource"] = price === null ? "missing" : "explicit";
-      if (price === null && !get("unitPrice").trim() && !row.formulaCells?.[columns.indexOf("unitPrice")] && q !== null && amount !== null && amount % q === 0) {
+      if (price === null && !uncertain("unitPrice") && !observed("unitPrice").trim() && !row.formulaCells?.[columns.indexOf("unitPrice")]
+          && (format !== "receipt" || !columns.includes("unitPrice")) && q !== null && amount !== null && amount % q === 0) {
         price = amount / q; priceSource = "derived"; lineWarnings.push("단가는 원문 거래액÷수량으로 계산한 제안입니다.");
       }
       if (product !== null && amount !== null && product !== amount && product !== supply) { arithmeticMismatch = true; lineWarnings.push("원문 단가×수량과 거래액이 다릅니다. 할인·세금과 금액을 확인하세요."); }
-      if (q === null) lineWarnings.push("수량이 미확인입니다. 묶음 규격을 주문 수량으로 추정하지 않습니다.");
-      if (price === null) lineWarnings.push("단가가 미확인입니다. 나누어떨어지지 않는 금액을 반올림하지 않습니다.");
+      if (q === null) { unconfirmedFields.push("quantity"); lineWarnings.push("수량이 미확인입니다. 묶음 규격을 주문 수량으로 추정하지 않습니다."); }
+      if (price === null) { unconfirmedFields.push("unitPrice"); lineWarnings.push("단가가 미확인입니다. 나누어떨어지지 않는 금액을 반올림하지 않습니다."); }
+      if (amount === null) { unconfirmedFields.push("lineAmount"); lineWarnings.push("금액이 미확인입니다. 원본의 금액을 확인하세요."); }
       const lineDate = date(get("date")); if (lineDate) dates.add(lineDate);
       const category = get("category").trim(), suggestion = category ? { value: category, source: "explicit" as const, reason: "원문의 분류 열" } : inventoryCategorySuggestion(name);
-      const code = get("code").trim();
       const location = get("location").trim();
-      const raw = [get("date"), code, name, spec, get("unit"), get("quantity"), get("unitPrice"), amount === null ? "" : String(amount), location, category].join("\t").trimEnd();
+      const raw = [get("date"), code, name, spec, get("unit"), q === null ? "" : get("quantity"), price === null ? "" : get("unitPrice"), amount === null ? "" : String(amount), location, category].join("\t").trimEnd();
       output.push({ category: suggestion.value, categorySource: suggestion.source, categoryReason: suggestion.reason, name: inventoryPackageName(name, spec), spec, unit: get("unit").trim(), quantity: q, unitPrice: price, acquisitionDate: lineDate, raw,
         ...(location ? { location } : {}),
-        evidence: { source: source(row, table, context), ...(code ? { productCode: code } : {}), lineAmount: amount, supplyAmount: supply, taxAmount: tax, amountBasis: basis, unitPriceSource: priceSource, warnings: lineWarnings } });
+        evidence: { source: source(row, table, context, printedNumber), ...(code ? { productCode: code } : {}),
+          ...(unconfirmedFields.length ? { unconfirmedFields } : {}),
+          lineAmount: amount, supplyAmount: supply, taxAmount: tax, amountBasis: basis, unitPriceSource: priceSource, warnings: lineWarnings } });
       if (get("vendor")) add(vendors, get("vendor"), 200);
       if (get("reference")) add(references, get("reference"), 160);
       if (output.length > inventoryReceiptLimits.rows) throw new InventoryReceiptItemLimitError("입고 품목은 한 번에 100행까지 검수합니다. 문서를 나누어 등록하세요. 일부 행만 잘라 가져오지 않습니다.");
@@ -493,7 +528,10 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
   return preview;
 }
 
-export function parseNumberedInventoryReceipt(text: string, context: InventoryEvidenceContext = {}, titleReads?: ReceiptTitleRead[]): InventoryReceiptPreview | null {
+export type ReceiptPosWeakCells = { numbers: readonly number[]; possibleName: boolean };
+
+export function parseNumberedInventoryReceipt(text: string, context: InventoryEvidenceContext = {}, titleReads?: ReceiptTitleRead[],
+  weakCellsAtRow?: (printedRow: number) => ReceiptPosWeakCells): InventoryReceiptPreview | null {
   const table = numberedPosTable(text);
   if (!table) return null;
   if (titleReads?.length) {
@@ -507,8 +545,20 @@ export function parseNumberedInventoryReceipt(text: string, context: InventoryEv
         row.cells[1] = spec;
         row.rereadCells = { 0: name };
       }
-      if (read.uncertain) row.uncertainCells = row.cells[1] ? [0, 1] : [0];
+      if (read.uncertain && !read.candidate) row.uncertainCells = row.cells[1] ? [0, 1] : [0];
     }
+  }
+  const columnOrder = table.priceFirst ? [3, 2, 4] : [2, 3, 4];
+  for (const row of table.itemRows) {
+    // Both orders produce the same total. With no printed heading, the
+    // numbered row and amount cannot tell quantity and unit price apart.
+    const weak = table.unheaded ? [2, 3] : [];
+    const original = row.numberedValuesRow ? weakCellsAtRow?.(row.numberedValuesRow) : undefined;
+    if (original) {
+      weak.push(...original.numbers.map(index => columnOrder[index]));
+      if (row.nameRoleNeedsReview && original.possibleName) weak.push(0);
+    }
+    if (weak.length) row.uncertainCells = [...new Set([...(row.uncertainCells ?? []), ...weak])];
   }
   const preview = parseInventoryEvidenceTables([{ sheet: "", rows: table.rows }], { ...context, format: "receipt" });
   const evidence = preview.evidence!;

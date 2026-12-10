@@ -77,7 +77,7 @@ describe("confirmed receipt layouts", () => {
     const headers = ["코드", "품명", "규격", "수량", "단가", "금액"];
     const table: InventoryEvidenceTable = { sheet: "표", rows: [
       { row: 1, cells: ["거래처", merchant] }, { row: 2, cells: headers },
-      { row: 3, cells: ["A1", "가는촉", "청색펜", "2", "1,500", "3,000"], uncertainCells: [2] },
+      { row: 3, cells: ["A1", "가는촉", "청색펜", "2", "1,500", "3,000"] },
       { row: 4, cells: ["총결제금액", "3,000"] },
     ] };
     const preview = { ...parseInventoryEvidenceTables([table]), sourceTables: [table] };
@@ -86,10 +86,29 @@ describe("confirmed receipt layouts", () => {
     const result = applyKnownReceiptLayout(preview, scope);
     expect(result.lines[0]).toMatchObject({ name: "청색펜", spec: "가는촉", quantity: 2, unitPrice: 1500 });
     expect(result.evidence?.reconciliation).toBe("matched");
-    expect(result.lines[0].evidence?.warnings.some(warning => warning.includes("품명 글자 확인 필요"))).toBe(true);
     expect(result.sourceTables).toBe(preview.sourceTables);
     const mixed = { ...preview, sourceTables: [table, { sheet: "기타", rows: [{ row: 1, cells: ["알 수 없는 양식"] }] }] };
     expect(applyKnownReceiptLayout(mixed, scope)).toBe(mixed);
+  });
+
+  it("leaves unread OCR fields blank even when a matching saved layout can read the raw cells", () => {
+    vi.stubGlobal("window", { localStorage: storage() });
+    const headers = ["코드", "물품명", "규격", "수량", "단가", "금액"];
+    const table: InventoryEvidenceTable = { sheet: "품목", rows: [
+      { row: 1, cells: ["거래처", merchant] },
+      { row: 2, cells: headers },
+      { row: 3, cells: ["C09", "잘못 읽힌 품명", "0.5mm", "3", "1200", "3600"], uncertainCells: [1] },
+    ] };
+    const parsed = parseInventoryEvidenceTables([{ ...table, rows: table.rows.map(({ row, cells }) => ({ row, cells })) }]);
+    const line = parsed.lines[0];
+    const preview: InventoryReceiptPreview = {
+      ...parsed, sourceReading: "ocr", sourceTables: [table],
+      lines: [{ ...line, name: "", evidence: { ...line.evidence!, unconfirmedFields: ["name"] } }],
+    };
+    expect(rememberReceiptLayout(receiptLayoutKey(scope, merchant, headers, 6), mapping)).toBe(true);
+    expect(applyKnownReceiptLayout(preview, scope)).toBe(preview);
+    const withoutRows = { ...preview, lines: [] };
+    expect(applyKnownReceiptLayout(withoutRows, scope)).toBe(withoutRows);
   });
 
   it("rejects a different second heading on the same sheet even when the price times quantity would match", () => {

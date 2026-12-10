@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { maxLedgerDispatchLines } from "./inventory-ledger-dispatch";
 import { InventoryGroupPage, InventoryLedgerPage } from "./inventory-ledger-page";
 import { useStockDrag, type StockMoveKind as DestinationKind, type StockSelection as Selection } from "./inventory-stock-drag";
 import { categoryForSave, inventoryStockBand, inventoryStockRows, parseInventoryCategory, sortStockItems, stockSortOptions, type InventoryCategoryPath, type StockItem, type StockSort } from "./inventory-stock-model";
@@ -45,10 +46,10 @@ type StockActions = {
   canEdit: boolean;
 };
 
-function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExpiry, columns, initiallyFocused, onEdit, onRestock, onHistory, onLabels, canEdit, onFormalize, onOrder, openOrder, select, checked, selectionDisabled, drag, grip, arrived }: {
+function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExpiry, columns, initiallyFocused, onEdit, onRestock, onHistory, onLabels, canEdit, onFormalize, onOrder, openOrder, onDispatch, select, selectionLabel, checked, selectionDisabled, drag, grip, arrived }: {
   itemEditor?: ItemEditor; savePrice?: SaveStockPrice;
-  row: StockItem; snapshot: InventorySnapshot; editing: boolean; onSaveExpiry: SaveStockExpiry; columns: ReturnType<typeof inventorySheetColumns>; initiallyFocused: boolean; select?: () => void; checked: boolean; selectionDisabled: boolean; drag?: HTMLAttributes<HTMLElement>; grip?: ReactNode; arrived: boolean;
-  onOrder?: (itemId: string) => void; openOrder: boolean; onFormalize?: () => void;
+  row: StockItem; snapshot: InventorySnapshot; editing: boolean; onSaveExpiry: SaveStockExpiry; columns: ReturnType<typeof inventorySheetColumns>; initiallyFocused: boolean; select?: () => void; selectionLabel?: string; checked: boolean; selectionDisabled: boolean; drag?: HTMLAttributes<HTMLElement>; grip?: ReactNode; arrived: boolean;
+  onOrder?: (itemId: string) => void; openOrder: boolean; onFormalize?: () => void; onDispatch?: () => void;
 } & StockActions) {
   const { item: { data }, stock } = row;
   const band = inventoryStockBand(stock, data.minimumQuantity);
@@ -68,9 +69,12 @@ function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExp
   const quantity = <span className={low ? "si-stock-item-qty is-low" : "si-stock-item-qty"}>{stock.toLocaleString("ko-KR")} {data.unit}
     {low && <small>{band === "out" ? "품절" : "최소 재고 미만"}{stock < data.minimumQuantity &&
       <> · {(data.minimumQuantity - stock).toLocaleString("ko-KR")} {data.unit} 부족</>}</small>}{!data.active && <small>보관 이력</small>}</span>;
+  const selectionInput = select && <input type="checkbox" checked={checked} onChange={select} disabled={selectionDisabled}
+    aria-label={selectionLabel ?? row.displayName + " 선택"} />;
   return <tbody className={"si-stock-row" + (checked ? " is-selected" : "")} data-item-id={row.item.id} data-move-arrived={arrived || undefined}>
     <tr {...drag}>
-      {select && <td><div className="si-stock-pick">{grip}<input type="checkbox" checked={checked} onChange={select} disabled={selectionDisabled} aria-label={row.displayName + " 선택"} /></div></td>}
+      {select && <td><div className="si-stock-pick">{grip}{selectionLabel
+        ? <label className="si-stock-dispatch-check">{selectionInput}</label> : selectionInput}</div></td>}
       <StockSheetCells columns={columns} row={row} quantity={quantity}
         priceEditor={priceEditor}
         nameContent={<>{title}
@@ -83,7 +87,8 @@ function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExp
         <StockItemDetails row={row} snapshot={snapshot} editor={itemEditor} priceEditor={priceEditor} />
         {snapshot.stockExpiries && (editing || snapshot.stockExpiries.some(date => date.itemId === row.item.id)) && <StockExpiry snapshot={snapshot} itemId={row.item.id} name={row.displayName} unit={data.unit}
           editing={editing && data.active && snapshot.permissions.write} disabled={!canEdit} onSave={onSaveExpiry} />}
-        {(onHistory || onLabels || canEdit) && <div className="si-actions">
+        {(onHistory || onLabels || canEdit || onDispatch) && <div className="si-actions">
+          {onDispatch && <button type="button" onClick={onDispatch}>이 물품 배부</button>}
           {onLabels && <button type="button" onClick={() => onLabels(row.item.id)}>라벨 출력 목록에 추가</button>}
           {onHistory && <button type="button" onClick={() => onHistory(row.item.id)}>이 물품 입출고 이력</button>}
           {canEdit && data.active && <button type="button" className="si-primary" onClick={() => onRestock(row.item.id)}>이 물품 재입고</button>}
@@ -104,13 +109,15 @@ function GroupName({ name, level, edit }: { name: string; level: string; edit?: 
 
 type StockView = DestinationKind | "all";
 const views = { category: "지출분류별", purpose: "용도분류별", location: "보관 위치별", all: "전체 목록" };
+const availableForDispatch = (row?: StockItem) => !!row && row.item.data.active && row.stock > 0;
 
-export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, saveStockItem, saveStockPrice, initialItemId, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
+export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, saveStockItem, saveStockPrice, initialItemId, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onDispatch, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
   lookupCode?: StockCodeLookup;
   saveStockItem?: SaveStockItem; saveStockPrice?: SaveStockPrice;
   labelIds: ReadonlySet<string>; onSelectLabel: (id: string, selected: boolean) => void; onPrintSelection: () => void;
   initialItemId?: string; snapshot: InventorySnapshot; currentSnapshot: () => InventorySnapshot | null | undefined; onReceive: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
   onOrder?: (itemId: string) => void;
+  onDispatch?: (itemIds: string[]) => void;
   onViewHistory: (from: string, to: string) => void;
   canExport: () => boolean;
 } & StockActions) {
@@ -121,8 +128,11 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     setFocusedItemId(undefined);
   }, [focusedItemId]);
   const [extraColumns, setExtraColumns] = useState(false);
-  const [labelMode, setLabelMode] = useState(false);
-  const selectingLabels = labelMode && !editing;
+  const [selectionMode, setSelectionMode] = useState<"label" | "dispatch" | null>(null);
+  const [dispatchIds, setDispatchIds] = useState<Set<string>>(() => new Set());
+  const [dispatchMessage, setDispatchMessage] = useState("");
+  const selectingLabels = selectionMode === "label" && !editing;
+  const selectingDispatch = selectionMode === "dispatch" && !editing && !!onDispatch;
   const columns = inventorySheetColumns(extraColumns);
   const [search, setSearch] = useState("");
   const closedLeaves = useRef(new Set<string>());
@@ -148,6 +158,13 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   const supported = snapshot.groups != null && snapshot.quarterlyAudits != null;
   const writable = editing && supported && snapshot.permissions.write && canEdit;
   const rows = useMemo(() => inventoryStockRows(snapshot), [snapshot]);
+  const dispatchRows = useMemo(() => {
+    if (!dispatchIds.size) return [];
+    const selected = new Map(rows.filter(row => dispatchIds.has(row.item.id)).map(row => [row.item.id, row] as const));
+    return Array.from(dispatchIds, id => ({ id, row: selected.get(id) }));
+  }, [dispatchIds, rows]);
+  const canSelectDispatch = !!onDispatch && canEdit && !busy;
+  const canStartDispatch = canSelectDispatch && dispatchRows.length > 0 && dispatchRows.every(({ row }) => availableForDispatch(row));
   const openOrders = useMemo(() => new Set(inventoryOrderRows(snapshot)
     .filter(row => row.current && row.remaining > 0).map(row => row.order.itemId)), [snapshot]);
   const query = search.trim().toLocaleLowerCase("ko-KR");
@@ -203,8 +220,29 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     if (!items.size) clearSelection();
     else setSelection({ revision: snapshot.revision, items });
   }
+  function clearDispatchSelection() {
+    setDispatchIds(new Set());
+    setDispatchMessage("");
+  }
+  function chooseSelectionMode(mode: "label" | "dispatch") {
+    clearDispatchSelection();
+    setSelectionMode(selectionMode === mode ? null : mode);
+  }
+  function toggleDispatchRow(id: string) {
+    if (!canSelectDispatch) return;
+    const next = new Set(dispatchIds);
+    if (!next.delete(id)) {
+      if (next.size >= maxLedgerDispatchLines) {
+        setDispatchMessage(`한 번에 최대 ${maxLedgerDispatchLines}종까지 선택할 수 있습니다.`);
+        return;
+      }
+      next.add(id);
+    }
+    setDispatchIds(next);
+    setDispatchMessage("");
+  }
   function changeScreen(next: boolean) {
-    drag.clear(); clearSelection(); setLabelMode(false); setEditor(null); setParentMove(null); setPurposeEditor(null); onEditingChange(next);
+    drag.clear(); clearSelection(); clearDispatchSelection(); setSelectionMode(null); setEditor(null); setParentMove(null); setPurposeEditor(null); onEditingChange(next);
     requestAnimationFrame(() => document.getElementById(next ? "si-edit-stock" : "si-read-stock")?.focus());
   }
   function chooseView(next: StockView) {
@@ -259,7 +297,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     key={JSON.stringify([query, order, view, scope, locationFilter, includeInactive, quickOnly, revealed?.id])}
     title={group} items={items} focusItem={focusedItemId} movedItems={revealed?.movedItems} expanded={extraColumns}
     headings={<>
-      {(selectingLabels || editing && supported && snapshot.permissions.write) && <th scope="col">선택</th>}
+      {(selectingLabels || selectingDispatch || editing && supported && snapshot.permissions.write) && <th scope="col">{selectingDispatch ? "배부 선택" : "선택"}</th>}
       <StockSheetHeadings columns={columns} />
     </>} renderRow={row => <StockItemRow key={row.item.id} row={row} snapshot={snapshot} editing={editing} onSaveExpiry={onOrganize} columns={columns}
     itemEditor={saveStockItem && snapshot.permissions.write && row.item.data.active ? {
@@ -271,10 +309,13 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     onFormalize={row.quick && writable && hasPurposes ? () => setPurposeEditor({ action: "formalize", revision: snapshot.revision, row }) : undefined}
     openOrder={openOrders.has(row.item.id)}
     onOrder={!editing && (openOrders.has(row.item.id) || canEdit && snapshot.reorderIntents && snapshot.itemNumbers) ? onOrder : undefined}
-    select={selectingLabels ? () => onSelectLabel(row.item.id, !labelIds.has(row.item.id)) :
+    onDispatch={!editing && !selectionMode && canSelectDispatch && availableForDispatch(row) ? () => onDispatch?.([row.item.id]) : undefined}
+    select={selectingDispatch ? () => toggleDispatchRow(row.item.id) : selectingLabels ? () => onSelectLabel(row.item.id, !labelIds.has(row.item.id)) :
       editing && supported && snapshot.permissions.write ? () => select(row) : undefined}
-    selectionDisabled={selectingLabels ? !onLabels : !writable || busy || stale}
-    checked={selectingLabels ? labelIds.has(row.item.id) : editing && (selection?.items.has(row.item.id) ?? false)}
+    selectionLabel={selectingDispatch ? row.displayName + " 배부 선택" : undefined}
+    selectionDisabled={selectingDispatch ? !canSelectDispatch || !availableForDispatch(row) && !dispatchIds.has(row.item.id)
+      : selectingLabels ? !onLabels : !writable || busy || stale}
+    checked={selectingDispatch ? dispatchIds.has(row.item.id) : selectingLabels ? labelIds.has(row.item.id) : editing && (selection?.items.has(row.item.id) ?? false)}
     drag={drag.rowProps(row)} grip={drag.grip(row, chooseMove)} arrived={!!revealed?.movedItems?.has(row.item.id)} />} />;
   function categoryName(path: InventoryCategoryPath, level: CategoryLevel) {
     const label = levelLabels[level];
@@ -313,8 +354,10 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
       <div className="si-stock-group-actions">
         {!editing && snapshot.permissions.read && <button id="si-stock-lookup-open" className="si-primary" type="button"
           aria-haspopup="dialog" onClick={() => setReport("lookup")}>QR·바코드 등록 확인</button>}
-        {!editing && <button type="button" aria-pressed={labelMode} disabled={!onLabels}
-          onClick={() => setLabelMode(!labelMode)}>라벨 선택</button>}
+        {!editing && onDispatch && <button type="button" aria-pressed={selectingDispatch} aria-controls={selectingDispatch ? "si-stock-dispatch-selection" : undefined}
+          disabled={!canSelectDispatch} onClick={() => chooseSelectionMode("dispatch")}>배부할 물품 선택</button>}
+        {!editing && <button type="button" aria-pressed={selectingLabels} disabled={!onLabels}
+          onClick={() => chooseSelectionMode("label")}>라벨 선택</button>}
         {selectingLabels && <button type="button" className="si-primary" disabled={!onLabels || !labelIds.size}
           onClick={onPrintSelection}>선택 {labelIds.size}종 인쇄</button>}
 
@@ -406,6 +449,21 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         setFeedback("분류를 옮겼습니다. 변경 후 · " + command.newValue);
         return true;
       }} />}
+    {selectingDispatch && <section id="si-stock-dispatch-selection" className="si-stock-bulk si-stock-dispatch-selection" aria-label="배부할 물품">
+      <span role="status">{dispatchIds.size ? `배부 선택 ${dispatchIds.size}종` : "재고가 있는 물품을 체크하세요."}</span>
+      {dispatchIds.size > 0 && <>
+        <button type="button" className="si-primary" disabled={!canStartDispatch}
+          onClick={() => { if (canStartDispatch) onDispatch?.([...dispatchIds]); }}>선택 물품 배부</button>
+        <button type="button" disabled={!canSelectDispatch} onClick={clearDispatchSelection}>배부 선택 해제</button>
+        <ul>{dispatchRows.map(({ id, row }) => <li key={id}>
+          <span>{row?.displayName ?? "목록에 없는 물품"}{!availableForDispatch(row) && <small>배부 불가</small>}</span>
+          <button type="button" disabled={!canSelectDispatch} aria-label={(row?.displayName ?? "목록에 없는 물품") + " 배부 선택 제거"}
+            onClick={() => toggleDispatchRow(id)}>제거</button>
+        </li>)}</ul>
+        {dispatchRows.some(({ row }) => !availableForDispatch(row)) && <p role="alert">배부할 수 없는 물품을 선택 목록에서 제거하세요.</p>}
+      </>}
+      {dispatchMessage && <p role="status">{dispatchMessage}</p>}
+    </section>}
     {editing && selection && <div className="si-stock-bulk" aria-label="선택 물품 이동">
       <strong>선택 {selection.items.size}종</strong>
       <label className="si-field"><span id="si-stock-move-kind-label">이동 기준</span>

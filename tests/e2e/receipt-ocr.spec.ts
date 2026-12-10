@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { InventoryEvidenceTableRow } from "../../src/inventory-evidence-parser";
 
 // Synthetic receipt pixels only. No document/learner fixture is copied into the repository.
 test("local Korean OCR and scanned PDF use same-origin assets and return editable proposals", async ({ page }, testInfo) => {
@@ -186,7 +187,10 @@ test("a tight PNG selection excludes the adjoining text, second price and blank 
   });
   expect(result.word).toBe("INSIDE");
   expect(result.qty).toBe("47");
-  expect(result.raw).toEqual([{ row: 1, page: 1, cells: ["INSIDE"] }]);
+  expect(result.raw?.map(({ row, page, cells }: InventoryEvidenceTableRow) => ({ row, page, cells }))).toEqual([{ row: 1, page: 1, cells: ["INSIDE"] }]);
+  const visual = result.raw?.[0]?.visualLine;
+  expect(Number.isFinite(visual?.baseline)).toBe(true);
+  expect(visual?.height).toBeGreaterThan(0);
   expect(result.count).toBe(0);
   expect(result.emptyText).toBe("");
   expect(result.emptyError).toContain("읽을 글자");
@@ -215,7 +219,10 @@ test("a rotated PDF crop box reads the selected page's visible quantity without 
     return { cell, rows: printed.sourceTables?.[0].rows };
   }, Array.from(await doc.save()));
   expect(result.cell).toBe("47");
-  expect(result.rows).toEqual([{ page: 2, row: 1, cells: ["47"] }]);
+  expect(result.rows?.map(({ row, page, cells }: InventoryEvidenceTableRow) => ({ row, page, cells }))).toEqual([{ page: 2, row: 1, cells: ["47"] }]);
+  const visual = result.rows?.[0]?.visualLine;
+  expect(Number.isFinite(visual?.baseline)).toBe(true);
+  expect(visual?.height).toBeGreaterThan(0);
 });
 
 test("photo framing and row excerpts reuse their own file while preserving original crop pixels", async ({ page }) => {

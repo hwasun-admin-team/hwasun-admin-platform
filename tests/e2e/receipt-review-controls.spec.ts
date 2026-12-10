@@ -104,3 +104,40 @@ test("replacing the original rows with a crop clears the previous source grid's 
   await apply.click();
   await expect(item).toHaveValue("다른 영역 품목");
 });
+
+test("receipt review keeps the printed row number and marks only unresolved OCR cells", async ({ page }) => {
+  await openInventoryEvidence(page);
+  await page.evaluate(() => {
+    const { workspace } = (window as unknown as EvidenceWindow).evidenceHarness;
+    workspace.options.readEvidence = async () => ({
+      date: "2031-04-09", vendor: "합성 문구", reference: "", rawText: "", warnings: [], sourceReading: "ocr",
+      lines: [
+        {
+          category: "", categorySource: "missing", categoryReason: "",
+          name: "", spec: "파란색", unit: "개", quantity: 2, unitPrice: null, acquisitionDate: "2031-04-09", raw: "",
+          evidence: {
+            source: { page: 1, row: 4, printedNumber: "07" },
+            lineAmount: null, supplyAmount: null, taxAmount: null, amountBasis: "unspecified", unitPriceSource: "missing",
+            unconfirmedFields: ["name", "unitPrice", "lineAmount"], warnings: [],
+          },
+        },
+      ],
+    });
+  });
+  await page.locator("#oi-receipt-file").setInputFiles({
+    name: "합성 명세서.pdf", mimeType: "application/pdf", buffer: Buffer.from(await syntheticStatementPdf()),
+  });
+  const review = page.getByRole("region", { name: "증빙 품목 검수표", exact: true });
+  const name = review.getByRole("textbox", { name: "물품명", exact: true });
+  const unitPrice = review.getByRole("spinbutton", { name: "단가(선택)", exact: true });
+  await expect(review.getByText("원문 연번 07", { exact: true })).toBeVisible();
+  await expect(name).toHaveValue("");
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(unitPrice).toHaveValue("");
+  await expect(unitPrice).toHaveAttribute("aria-invalid", "true");
+  await expect(review.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("2");
+  await expect(review.getByText("원문 금액을 읽지 못함", { exact: true })).toHaveCSS("color", "rgb(155, 57, 53)");
+  await name.fill("합성 보관함");
+  await expect(name).not.toHaveAttribute("aria-invalid", "true");
+  await expect(unitPrice).toHaveAttribute("aria-invalid", "true");
+});

@@ -1,0 +1,10 @@
+.si-ledger-dispatch { display:grid; gap:.9rem; }
+.si-ledger-dispatch-assignment { border:0; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:.75rem; }
+.si-ledger-dispatch-assignment legend { font-weight:700; margin-bottom:.35rem; }
+.si-ledger-dispatch-assignment label { display:flex; align-items:center; gap:.38rem; }
+.si-ledger-dispatch-lines { display:grid; list-style-position:inside; gap:.6rem; margin:0; padding:0; }
+.si-ledger-dispatch-lines > li { padding:.7rem; border:1px solid var(--si-border, #c8d7d3); border-radius:.45rem; }
+.si-ledger-dispatch-lines > li > div:first-of-type { display:inline; }
+.si-ledger-dispatch-lines small, .si-ledger-dispatch-common small { display:inline-block; margin-inline-start:.45rem; }
+.si-ledger-dispatch-lines .si-field { max-width:12rem; margin:.4rem 0; }
+.si-ledger-dispatch-issue { color:#a12622; margin:.35rem 0 0; }

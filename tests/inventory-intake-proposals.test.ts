@@ -36,6 +36,16 @@ describe("editable intake defaults", () => {
     expect(input.lines[0]).toMatchObject({ category: "", unit: "" });
   });
 
+  it("keeps an unread printed unit blank for the reviewer", () => {
+    const parsed = preview(line({ evidence: {
+      source: { row: 3 }, lineAmount: null, supplyAmount: null, taxAmount: null,
+      amountBasis: "unspecified", unitPriceSource: "missing", unconfirmedFields: ["unit"], warnings: [],
+    } }));
+    const result = prepareInventoryIntakePreview(parsed);
+    expect(result.lines[0].unit).toBe("");
+    expect(result.warnings.join(" ")).not.toContain("‘개’를 기본 단위로 제안");
+  });
+
   it("uses a literal source category label before a keyword or fallback", () => {
     const result = prepareInventoryIntakePreview(preview(line({ name: "합성 볼펜", raw: "분류: 교육 교구" })));
     expect(result.lines[0]).toMatchObject({ category: "교육 교구", categorySource: "explicit" });
