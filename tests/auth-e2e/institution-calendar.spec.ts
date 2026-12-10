@@ -3,7 +3,7 @@ import {scenario,seedCase,activeId,earlierId,earlierTitle,openCalendarRecord} fr
 import {accessFixtureIds as ids} from "../account-access-route-fixture";
 import {seoulToday} from "../../src/directory-presentation";
 
-test("three calendar scopes combine shared duties, confirmed dates, minimal service dates and clearly labeled current academic drafts",async({page})=>{
+test("three calendar scopes combine shared duties, confirmed dates, minimal service dates and clearly labeled current academic drafts",async({page},testInfo)=>{
  const today=seoulToday();
  await page.addInitScript(({today})=>localStorage.setItem("hwasun-academic-schedule-v1",JSON.stringify({schema:1,revision:1,notes:{},teachingDays:{},events:[{id:"synthetic-draft",text:"합성 현재 학사일정",start:today,end:today,color:"#fff3a5",category:"event",academic:true}]})),{today});
  await scenario(page,"operator",[seedCase(false)],{calendarOverrides:new Map([[activeId,{dueOn:today,calendar:{importance:"high",startOn:today,recurring:false,color:null}}]])});
@@ -56,12 +56,12 @@ test("three calendar scopes combine shared duties, confirmed dates, minimal serv
  await expect(page.locator('.institution-calendar-controls')).toHaveCount(0);
  await range.getByRole("button",{name:"전체 업무",exact:true}).click();
  await events.getByRole("button",{name:"학사 · 합성 운영위원회",exact:true}).scrollIntoViewIfNeeded();
- await page.screenshot({path:"../institution-calendar-desktop.png"});
+ await page.screenshot({path:testInfo.outputPath("institution-calendar-desktop.png")});
  await page.setViewportSize({width:390,height:844});
  await expect(events.getByRole("button",{name:"학사 · 합성 운영위원회",exact:true})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
  await events.getByRole("button",{name:"학사 · 합성 운영위원회",exact:true}).scrollIntoViewIfNeeded();
- await page.screenshot({path:"../institution-calendar-mobile.png"});
+ await page.screenshot({path:testInfo.outputPath("institution-calendar-mobile.png")});
 });
 
 test("completed parent duty can request recoverable deletion without reopening its completion",async({page})=>{

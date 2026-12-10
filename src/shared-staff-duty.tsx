@@ -7,7 +7,9 @@ import { readCalendarView, type WindowCalendarRange } from "./shared-duty-calend
 import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-button";
 import { dutyAssigneeLabel, isDutyAssignedTo } from "./shared-duty-assignees";
 import { DotAssignmentMailbox, DotAssignmentRoute } from "./workflow-dot-assignment-inbox";
+import { dotAssignmentChanged } from "./workflow-dot-assignment-events";
 import { StageHelpRoute, StageHelpMailbox } from "./staff-workflow-stage-help";
+import { stageHelpChanged } from "./staff-workflow-help-address";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -102,8 +104,8 @@ type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>>
 type WorkType = SharedDutyStructure["workType"];
 type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
 type CalendarDrawer = {
-  taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule"; initialDate?: string; occurrenceOn?: string;
-  fromCalendarCell?: boolean; deleteProtected?: boolean;
+  taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule" | "delete"; initialDate?: string; occurrenceOn?: string;
+  fromCalendarCell?: boolean; deleteProtected?: boolean; collaborationDeleteRevision?: number;
   initialStepKey?: string;
   previous?: CalendarDrawer;
   returnFocus?: number | "edit-parent";
@@ -709,6 +711,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     catch { /* Keep the current tab's colors if device storage is unavailable. */ }
   }
 
+  function refreshCollaborationInbox() {
+    if (!active()) return;
+    window.dispatchEvent(new Event(stageHelpChanged));
+    window.dispatchEvent(new Event(dotAssignmentChanged));
+  }
+
   async function send(submission: Submission, previous?: Attempt, fromArchive = false) {
     if (writing.current || archiveWriting.current && !fromArchive || !active()) return false;
     writing.current = true;
@@ -775,8 +783,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         command.visible ? `‘${request.title}’ 업무를 ${command.date}에 추가했습니다.`
           : `‘${request.title}’ 업무의 ${command.date} 캘린더 표시를 숨겼습니다.`);
       else if (command.op === "reopen") setFeedback(`‘${request.title}’ 업무를 진행 중으로 되돌렸습니다.`);
-      else if (command.op === "delete") setFeedback(snapshot?.trashAvailable
-        ? `‘${request.title}’ 업무를 휴지통으로 이동했습니다.` : `‘${request.title}’ 업무를 삭제했습니다.`);
+      else if (command.op === "delete") {
+        setFeedback(snapshot?.trashAvailable ? `‘${request.title}’ 업무를 휴지통으로 이동했습니다.` : `‘${request.title}’ 업무를 삭제했습니다.`);
+        if (command.childIndex === null) refreshCollaborationInbox();
+      }
       else if (command.op === "addSubtask") setFeedback(`‘${request.title}’의 세부업무를 추가했습니다.`);
       else setFeedback(`‘${request.title}’ 업무를 완료했습니다.`);
       notifyCalendarSaved(scope);
@@ -794,9 +804,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         if (error.code === "access") setSnapshot(null);
         else request?.release();
         const command = request?.command;
-        if (error.reason === "linkedRecords" && command?.op === "delete") {
+        const needsCollaborationConfirmation = error.reason === "collaborationConfirmation" && command?.op === "delete" && !command.unlinkCollaboration;
+        if ((needsCollaborationConfirmation || error.reason === "linkedRecords") && command?.op === "delete") {
           setCalendarDrawer(current => current?.taskId === command.id && (current.childIndex ?? null) === command.childIndex
-            ? { ...current, deleteProtected: true } : current);
+            ? { ...current, deleteProtected: error.reason === "linkedRecords",
+              collaborationDeleteRevision: needsCollaborationConfirmation ? command.expectedRevision : undefined }
+            : current);
         }
         if (error.reason === "revision" && calendarDrawer?.childIndex !== undefined) {
           if (request?.command.op === "reopen") {
@@ -815,7 +828,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           setRegistrationLinkRevision(n => n + 1);
           setDraft(current => ({ ...current, stageChoice: undefined }));
         }
-        setWriteError(error.message);
+        setWriteError(needsCollaborationConfirmation && command?.op === "delete" && calendarDrawer?.taskId === command.id &&
+          (calendarDrawer.childIndex ?? null) === command.childIndex ? "" : error.message);
         refresh();
       } else {
         setWriteError(request
@@ -962,10 +976,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     } });
   }
 
-  function deleteTask(task: SharedDuty, childIndex?: number) {
+  function deleteTask(task: SharedDuty, childIndex?: number, unlinkCollaboration?: true) {
     if (blocked || !canDeleteTask(task, childIndex)) return Promise.resolve(false);
     const title = childIndex === undefined ? task.title : task.structure!.checklist[childIndex].title;
-    return send({ title, command: { op: "delete", id: task.id, childIndex: childIndex ?? null, expectedRevision: task.revision ?? 1 } });
+    return send({ title, command: { op: "delete", id: task.id, childIndex: childIndex ?? null, expectedRevision: task.revision ?? 1,
+      ...(unlinkCollaboration ? { unlinkCollaboration } : {}) } });
   }
 
   function setDutyDatePresence(task: SharedDuty, childIndex: number | undefined, date: string, visible: boolean, displayTitle?: string) {
@@ -1151,7 +1166,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   function openCalendarTask(taskId: string, childIndex: number | undefined, opener: HTMLElement,
     initialAction?: CalendarDrawer["initialAction"], initialDate?: string, occurrenceOn?: string) {
     const task = calendarTasks.find(item => item.id === taskId);
-    if (blocked || !task || initialAction === "schedule" && !canEditTask(task, childIndex)) return;
+    if (blocked || !task || initialAction === "schedule" && !canEditTask(task, childIndex) ||
+        initialAction === "delete" && !canDeleteTask(task, childIndex)) return;
     calendarOpener.current = opener;
     setWriteError("");
     setCalendarDrawer({ taskId, childIndex, initialAction, initialDate, occurrenceOn, fromCalendarCell: !!occurrenceOn });
@@ -1574,6 +1590,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       setTrashScope(undefined);
       requestAnimationFrame(() => trashOpener.current?.focus());
     }} restored={() => {
+      refreshCollaborationInbox();
       notifyCalendarSaved({ projectId, userId });
       refreshOtherWindow();
     }} />}
@@ -1709,7 +1726,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           timeline={{ cases: workflows, loading: workflowLoading, error: workflowError, read: readTimeline }} onOpenWorkflow={openTaskWorkflow}
           quickCategories={favoriteCategories} recurringQuickCategories={repeatingCategories} favoriteShape={personalCategories.favoriteShape}
           categoryFilter={showPersonalCategories ? "나의 업무" : calendarSection} filterTask={filteredCalendarTask}
-          onOpenTask={(taskId, childIndex, opener, date) => openCalendarTask(taskId, childIndex, opener, undefined, undefined, date)}
+          onOpenTask={(taskId, childIndex, opener, date, action) => openCalendarTask(taskId, childIndex, opener, action, undefined, date)}
           handoffInbox={<>
             <DotAssignmentMailbox api={workflowApi.dotPlans} actorId={userId} />
             <StageHelpMailbox api={workflowApi.help} actorId={userId} projectId={projectId} />
@@ -1842,8 +1859,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       } : undefined}
       onComplete={() => complete(drawerTask, drawerChild)}
       onReopen={() => reopen(drawerTask, drawerChild)}
-      onDelete={async () => {
-        const deleted = await deleteTask(drawerTask, drawerChild);
+      checkDeleteCollaboration={drawerChild === undefined ? api.checkDeleteCollaboration : undefined}
+      confirmCollaborationDelete={calendarDrawer?.collaborationDeleteRevision === (drawerTask.revision ?? 1)}
+      deleteProtected={calendarDrawer?.deleteProtected}
+      onDelete={async unlinkCollaboration => {
+        const deleted = await deleteTask(drawerTask, drawerChild, unlinkCollaboration);
         if (deleted) closeCalendarTask();
         return deleted;
       }}

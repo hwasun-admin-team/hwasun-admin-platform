@@ -89,7 +89,7 @@ type Props = {
   onToggleQuickRecurring?: (task: CalendarQuickTask) => void;
   onCreateRecurring?: (opener: HTMLElement) => void;
   onRegisterDate?: (date: string, shape?: "bar" | "dot", templateId?: string, opener?: HTMLElement) => void;
-  onOpenTask?: (taskId: string, childIndex: number | undefined, opener: HTMLElement, occurrenceOn?: string) => void;
+  onOpenTask?: (taskId: string, childIndex: number | undefined, opener: HTMLElement, occurrenceOn?: string, action?: "delete") => void;
   onPlaceExisting?: (taskId: string, childIndex: number | undefined, date: string, opener: HTMLElement) => void;
   onEditDetails?: (taskId: string, childIndex: number | undefined, opener: HTMLElement) => void;
   canEditDetails?: (task: SharedDuty, childIndex?: number) => boolean;
@@ -1217,8 +1217,10 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       onPointerEnter={stopHintClose} onPointerLeave={scheduleHintClose} onDismiss={closeHint} />}
     {menu && menuEntry && <CalendarTaskMenu id={menuId} title={menuEntry.title} anchor={menu.button} busy={busy}
       allowed={availableActions(menuEntry)} onChoose={action => {
-        setDialog({ trigger: menu, action });
         setMenu(null);
+        if (action === "delete" && onOpenTask) {
+          onOpenTask(menuEntry.task.id, menuEntry.childIndex, menu.button, menu.date, action);
+        } else setDialog({ trigger: menu, action });
       }} onDismiss={restore => {
         setMenu(null);
         if (restore) restoreTaskFocus(menu);

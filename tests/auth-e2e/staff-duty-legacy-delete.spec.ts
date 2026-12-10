@@ -13,7 +13,7 @@ const originalTitle = "합성 이전 닷 업무의 옛 이름";
 const agendaRecord = (page: Page) => page.locator(".shared-duty-calendar-agenda")
   .getByRole("button", { name: "업무 상세 보기 · " + title, exact: true });
 
-async function openLegacyDot(page: Page, hasResolvedRequest: boolean) {
+async function openLegacyDot(page: Page, deleteBehavior: "ordinary" | "protected" | "collaboration", checkAvailable = true) {
   const task: SharedDuty = {
     id: taskId, title, assigneeId: ids.staff, assigneeName: "합성 담당자", assignedByName: "합성 담당자",
     assignedAt: "2026-11-30T02:00:00Z", completedAt: null, completedByName: null, dueOn: secondDate,
@@ -22,6 +22,8 @@ async function openLegacyDot(page: Page, hasResolvedRequest: boolean) {
   };
   let deleted = false;
   const commands: SharedDutyCommand[] = [];
+  const requestIds: string[] = [];
+  let confirmedRequest: string | undefined;
 
   await scenario(page, "staff", []);
   const rpc = (name: string) => "**/rest/v1/rpc/portal_staff_duty_" + name;
@@ -30,15 +32,30 @@ async function openLegacyDot(page: Page, hasResolvedRequest: boolean) {
     return route.fulfill({ json: { canManage: false, actorName: task.assigneeName, actorTeam: "교육팀",
       assignees: [], trashAvailable: true, tasks: deleted ? [] : [task] } });
   });
+  await page.route(rpc("delete_check_v1"), route => {
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: ids.project, p_expected_actor_id: ids.staff,
+      p_duty_id: taskId, p_expected_revision: task.revision });
+    return checkAvailable ? route.fulfill({ json: { hasCollaboration: deleteBehavior === "collaboration" } })
+      : route.fulfill({ status: 404, json: { code: "PGRST202", message: "합성 이전 서버" } });
+  });
   await page.route(rpc("command_v1"), route => {
     const body = route.request().postDataJSON();
     expect(body).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: ids.staff,
-      p_command: { id: taskId, expectedRevision: task.revision } });
+      p_command: { id: taskId } });
     const command = body.p_command as SharedDutyCommand;
     commands.push(command);
+    requestIds.push(body.p_request_id);
+    if (confirmedRequest && confirmedRequest === body.p_request_id) {
+      expect(command).toEqual({ ...deleteCommand, unlinkCollaboration: true });
+      return route.fulfill({ json: { id: task.id, revision: task.revision } });
+    }
+    expect(command).toHaveProperty("expectedRevision", task.revision);
     if (command.op === "delete") {
-      if (hasResolvedRequest) return route.fulfill({ status: 400, json: {
+      if (deleteBehavior === "protected") return route.fulfill({ status: 400, json: {
         code: "22023", message: "staff_duty_flow_record_in_use",
+      } });
+      if (deleteBehavior === "collaboration" && !command.unlinkCollaboration) return route.fulfill({ status: 400, json: {
+        code: "22023", message: "staff_duty_flow_record_in_use", hint: "staff_duty_collaboration_confirmation_required",
       } });
       deleted = true;
     } else {
@@ -46,6 +63,10 @@ async function openLegacyDot(page: Page, hasResolvedRequest: boolean) {
       task.datePresence = [{ date: command.date, childIndex: command.childIndex, visible: command.visible }];
     }
     task.revision = task.revision! + 1;
+    if (command.op === "delete" && command.unlinkCollaboration) {
+      confirmedRequest = body.p_request_id;
+      return route.fulfill({ status: 503, json: { code: "XX000", message: "합성 응답 손실" } });
+    }
     return route.fulfill({ json: { id: task.id, revision: task.revision } });
   });
   await page.route(rpc("details_history_v1"), route => {
@@ -60,14 +81,14 @@ async function openLegacyDot(page: Page, hasResolvedRequest: boolean) {
   }] : [] } }));
   await page.goto("/?view=" + staffDutyView + "&calendarDate=" + clickedDate);
   await expect(page.locator(`[data-shared-calendar-date="${clickedDate}"]`)).toHaveAttribute("aria-pressed", "true");
-  return { commands };
+  return { commands, requestIds };
 }
 
 const deleteCommand = { op: "delete", id: taskId, childIndex: null, expectedRevision: 2 };
 const hideLabel = "이 날짜에서만 숨기기";
 
 test("a protected legacy DOT only leaves the clicked date after an explicit hide", async ({ page }) => {
-  const { commands } = await openLegacyDot(page, true);
+  const { commands } = await openLegacyDot(page, "protected");
   const drawer = await openCalendarRecord(page, title);
   await drawer.getByRole("button", { name: "삭제", exact: true }).click();
   await drawer.getByRole("button", { name: "휴지통으로 이동", exact: true }).click();
@@ -100,7 +121,7 @@ test("a protected legacy DOT only leaves the clicked date after an explicit hide
 });
 
 test("an unlinked legacy DOT can still move to the trash", async ({ page }) => {
-  const { commands } = await openLegacyDot(page, false);
+  const { commands } = await openLegacyDot(page, "ordinary");
   const drawer = await openCalendarRecord(page, title);
   await drawer.getByRole("button", { name: "삭제", exact: true }).click();
   await drawer.getByRole("button", { name: "휴지통으로 이동", exact: true }).click();
@@ -111,4 +132,56 @@ test("an unlinked legacy DOT can still move to the trash", async ({ page }) => {
   await trash.getByRole("button", { name: "점 업무", exact: true }).click();
   await expect(trash.getByRole("button", { name: title + " 복원", exact: true })).toBeVisible();
   expect(commands).toEqual([deleteCommand]);
+});
+
+test("the calendar menu requires explicit collaboration confirmation and retries only the acknowledged delete", async ({ page }) => {
+  const { commands, requestIds } = await openLegacyDot(page, "collaboration");
+  const menuButton = page.locator(".shared-duty-calendar-agenda")
+    .getByRole("button", { name: "업무 메뉴 · " + title, exact: true });
+  const drawer = page.getByRole("dialog", { name: title, exact: true });
+  const confirm = drawer.getByRole("button", { name: "협조 연결 해제 후 삭제", exact: true });
+  const cancel = drawer.getByRole("button", { name: "X 취소", exact: true });
+  async function openDelete() {
+    await menuButton.click();
+    await page.getByRole("group", { name: "업무 작업 선택", exact: true })
+      .getByRole("button", { name: "삭제", exact: true }).click();
+    await expect(drawer.getByRole("alert")).toHaveText("이 업무에 협조 이력이 있습니다. 협조 연결을 해제하고 업무를 삭제하시겠습니까?");
+    await expect(cancel).toBeFocused();
+  }
+
+  await openDelete();
+  expect(commands).toEqual([]);
+  await cancel.click();
+  await expect(drawer).toHaveCount(0);
+  await expect(menuButton).toBeFocused();
+  await expect(agendaRecord(page)).toBeVisible();
+
+  await openDelete();
+  await confirm.click();
+  const retry = drawer.getByRole("button", { name: "같은 요청 다시 보내기", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  const confirmedCommand = { ...deleteCommand, unlinkCollaboration: true };
+  expect(commands).toEqual([confirmedCommand]);
+
+  await retry.click();
+  await expect(drawer).toHaveCount(0);
+  await expect(agendaRecord(page)).toHaveCount(0);
+  expect(commands).toEqual([confirmedCommand, confirmedCommand]);
+  expect(requestIds[1]).toBe(requestIds[0]);
+});
+
+test("an older server's delete-time collaboration guard still requires an explicit second confirmation", async ({ page }) => {
+  const { commands, requestIds } = await openLegacyDot(page, "collaboration", false);
+  const drawer = await openCalendarRecord(page, title);
+  await drawer.getByRole("button", { name: "삭제", exact: true }).click();
+  await drawer.getByRole("button", { name: "휴지통으로 이동", exact: true }).click();
+  const confirm = drawer.getByRole("button", { name: "협조 연결 해제 후 삭제", exact: true });
+  await expect(confirm).toBeVisible();
+  expect(commands).toEqual([deleteCommand]);
+
+  await confirm.click();
+  await expect(drawer.getByRole("button", { name: "같은 요청 다시 보내기", exact: true })).toBeVisible();
+  expect(commands).toEqual([deleteCommand, { ...deleteCommand, unlinkCollaboration: true }]);
+  expect(requestIds[1]).not.toBe(requestIds[0]);
 });
