@@ -67,7 +67,7 @@ export function weeklyTimetable(entries: WeeklyTimetableEntry[], selectedDay = "
     <div class="oe-weekly-print-title" aria-hidden="true">${escape(title)}</div>
     <table class="oe-weekly-table"><caption>${escape(title)}</caption>
       <thead><tr><th scope="col" ${selectedRoom ? "" : 'rowspan="2"'} class="oe-weekly-period">교시<br>(시간)</th>${weekdays.map(day => `<th scope="col" colspan="${rooms.length}">${days[day - 1]}요일</th>`).join("")}</tr>
-        ${selectedRoom ? "" : `<tr>${weekdays.map(() => rooms.map((room, index) => `<th scope="col" class="oe-weekly-room-${index % 3 + 1}">${escape(room)}</th>`).join("")).join("")}</tr>`}</thead>
+        ${selectedRoom ? "" : `<tr>${weekdays.map(() => rooms.map((room, index) => `<th scope="col" class="oe-weekly-room-${index % 3 + 1}">${escape(room.replace(/^강의실\s+([123])$/, "강의실$1"))}</th>`).join("")).join("")}</tr>`}</thead>
       <tbody>${body}</tbody>
     </table>
   </div>${!entries.length ? '<p class="oe-empty">조건에 맞는 활성 프로그램이 없습니다.</p>' : ""}
