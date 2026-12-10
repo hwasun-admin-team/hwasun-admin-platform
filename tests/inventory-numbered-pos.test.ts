@@ -100,7 +100,10 @@ describe("서로 다른 매장의 상품코드와 품명", () => {
   it.each(readers)("헤더가 잘린 1개 품목도 코드와 이름을 혼동하지 않고 숫자 순서를 확인하도록 한다", read => {
     const result = read("합성 테이프 3M\nSKU-0a/6 2 300 600");
     expect(result.lines).toHaveLength(1);
-    expect(result.lines[0]).toMatchObject({ name: "합성 테이프 3M", quantity: 2, evidence: { productCode: "SKU-0a/6", warnings: [expect.stringContaining("열 순서")] } });
+    expect(result.lines[0]).toMatchObject({ name: "합성 테이프 3M", quantity: null, unitPrice: null, evidence: {
+      productCode: "SKU-0a/6", lineAmount: 600, unconfirmedFields: ["quantity", "unitPrice"],
+      warnings: expect.arrayContaining([expect.stringContaining("열 순서")]),
+    } });
   });
 
   it.each(readers)("숫자 아래에 노출된 날짜, 신원 필드와 코드 에코를 품명으로 복사하지 않는다", read => {

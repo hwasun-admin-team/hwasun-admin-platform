@@ -140,6 +140,24 @@ test("a numbered POS item's weak figures stay blank without moving a different i
   expect(result.lines[0].evidence?.unconfirmedFields).toContain("unitPrice");
 });
 
+test("a mixed POS name-shaped code is preserved when legible but remains blank when its original letters are weak", async () => {
+  const rows = [
+    ["품명", "수량", "단가", "금액"],
+    ["합성 필통"], ["ARRAY", "2", "1000", "2000"],
+    ["A4", "3", "4500", "13500"], ["PEN", "1", "300", "300"],
+  ];
+  const clear = await readPositionedReceipt(rows);
+  expect(clear.lines.slice(1).map(line => [line.name, line.quantity, line.unitPrice, line.evidence?.productCode])).toEqual([
+    ["A4", 3, 4500, undefined], ["PEN", 1, 300, undefined],
+  ]);
+  expect(clear.lines[1].evidence?.warnings).toContainEqual(expect.stringContaining("품명 글자"));
+  const low = await readPositionedReceipt(rows, 3);
+  expect(low.lines[1]).toMatchObject({ name: "", quantity: 3, unitPrice: 4500, evidence: {
+    lineAmount: 13500, unconfirmedFields: ["name"],
+  } });
+  expect(low.lines[2].name).toBe("PEN");
+});
+
 test("an unresolved adjacent slip retains both original readings without assigning its total to the item rows", async () => {
   const result = await readPositionedReceipt([
     ["품명", "단가", "수량", "금액"], ["합성 정식", "5500", "2", "11000"],
@@ -190,7 +208,11 @@ test("manual mapping of an unheaded POS crop links the item to its real printed 
     layoutPages: [{ page: 2, width: 210, height: 60, text, tokens }],
   }) })(new File(["pixels"], "scan.pdf"), { page: 2, x: .1, y: .4, width: .5, height: .1 }, () => {});
   const item = preview.lines[0];
-  expect(item.evidence?.source).toMatchObject({ page: 2, row: 3 });
+  expect(item).toMatchObject({ name: "합성 펜", quantity: null, unitPrice: null, evidence: {
+    source: { page: 2, row: 3, printedNumber: "01" }, lineAmount: 300, unconfirmedFields: ["quantity", "unitPrice"],
+  } });
+  expect(item.raw).not.toMatch(/\b(?:3|100)\b/u);
+  expect(preview.sourceTables?.[0].rows.find(row => row.row === 4)?.cells).toContain("100");
   expect(preview.sourceTables?.[0].rows.find(row => row.row === item.evidence!.source.row)?.cells.join(" ")).toBe("01 합성 펜");
 });
 

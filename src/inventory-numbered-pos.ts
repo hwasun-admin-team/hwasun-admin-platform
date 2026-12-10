@@ -142,7 +142,8 @@ export function numberedPosTable(text: string) {
       const possibleName = !order?.hasCode && orphan.last === index && /[a-z]/iu.test(orphan.productCode) &&
         line.split(/\s+/u)[0] === orphan.productCode;
       rows.push(possibleName
-        ? { row: index + 1, numberedValuesRow: orphan.last + 1, cells: [orphan.productCode, "", ...orphan.values, ""], uncertainCells: [0] }
+        ? { row: index + 1, numberedValuesRow: orphan.last + 1, cells: [orphan.productCode, "", ...orphan.values, ""],
+          ...(order ? { nameRoleNeedsReview: true as const } : { uncertainCells: [0] }) }
         : { row: index + 1, numberedValuesRow: orphan.last + 1, cells: ["", "", ...orphan.values, orphan.productCode], unreadableName: true });
       unclear = true;
       index = orphan.last;

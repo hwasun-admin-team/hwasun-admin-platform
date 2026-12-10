@@ -65,7 +65,7 @@ function withSource(tables: InventoryEvidenceTable[], extract: () => InventoryRe
 /** Follow the matched text row back to its own word boxes. Comparing the
  * three numeric cells independently prevents a faint digit from being filled
  * by arithmetic or by a clearer adjacent item. */
-function receiptPosWeakNumbers(text: string, layout?: ReceiptLayoutPage) {
+function receiptPosWeakCells(text: string, layout?: ReceiptLayoutPage) {
   if (!layout?.tokens.some(token => token.confidence !== undefined)) return;
   const key = (value: string) => value.normalize("NFKC").replace(/\s/gu, "");
   const wordsByText = new Map<string, ReturnType<typeof receiptVisualRows>>();
@@ -78,10 +78,13 @@ function receiptPosWeakNumbers(text: string, layout?: ReceiptLayoutPage) {
   const lines = text.split(/\r?\n/u);
   return (printedRow: number) => {
     const raw = lines[printedRow - 1]?.trim();
-    if (!raw) return [];
-    const values = raw.split(/\s+/u).slice(-3).map(key), weak = new Set<number>();
-    if (values.length !== 3) return [];
+    if (!raw) return { numbers: [], possibleName: false };
+    const parts = raw.split(/\s+/u).map(key), values = parts.slice(-3), weak = new Set<number>();
+    if (values.length !== 3) return { numbers: [], possibleName: false };
+    let possibleName = false;
     for (const words of wordsByText.get(key(raw)) ?? []) {
+      const first = words[0];
+      possibleName ||= parts.length === 4 && first && key(first.text) === parts[0] && (first.confidence ?? 100) < 70;
       let end = words.length;
       for (let index = 2; index >= 0; index--) {
         let candidate = "", missing = false;
@@ -94,7 +97,7 @@ function receiptPosWeakNumbers(text: string, layout?: ReceiptLayoutPage) {
         if (missing) weak.add(index);
       }
     }
-    return [...weak];
+    return { numbers: [...weak], possibleName };
   };
 }
 
@@ -109,7 +112,7 @@ function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filen
     /^\d{1,8}[.)]?$/u.test(row.cells[ordinal] ?? "") &&
     ["quantity", "unitPrice", "amount", "supply"].some(field => roles.some((role, index) => role === field && !!row.cells[index]?.trim())));
   if (sameRowNumberedItems) return parseInventoryEvidenceTables([receiptItemTable(table)], context);
-  const numbered = parseNumberedInventoryReceipt(text, context, titleReads, receiptPosWeakNumbers(text, layout));
+  const numbered = parseNumberedInventoryReceipt(text, context, titleReads, receiptPosWeakCells(text, layout));
   if (numbered) return numbered;
   if (table.headerRow === undefined) return parseInventoryEvidenceText(text, context);
   const positioned = table.rows.some(row => row.visualLine);

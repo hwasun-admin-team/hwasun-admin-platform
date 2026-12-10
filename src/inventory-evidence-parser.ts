@@ -18,6 +18,8 @@ export type InventoryEvidenceTableRow = {
   continuationRows?: number[];
   /** The printed POS line containing the paired figures. */
   numberedValuesRow?: number;
+  /** A legible short item name may also look like a register code. */
+  nameRoleNeedsReview?: true;
   visualLine?: { baseline: number; height: number };
   /** Column indices containing low-confidence OCR words in this row. */
   uncertainCells?: number[];
@@ -244,7 +246,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       if (!name) unconfirmedFields.push("name");
       if (uncertain("spec")) unconfirmedFields.push("spec");
       if (uncertain("unit")) unconfirmedFields.push("unit");
-      if (!name || row.rereadCells?.[columns.indexOf("name")] || combinedName && /\s\d+$/u.test(nameCell)) lineWarnings.push("품명 글자 확인 필요. 원본에서 품명과 규격을 대조하세요.");
+      if (!name || row.nameRoleNeedsReview || row.rereadCells?.[columns.indexOf("name")] || combinedName && /\s\d+$/u.test(nameCell)) lineWarnings.push("품명 글자 확인 필요. 원본에서 품명과 규격을 대조하세요.");
       if (uncertain("spec") || row.rereadCells?.[columns.indexOf("spec")]) lineWarnings.push("규격 글자 확인 필요. 원본에 인쇄된 규격과 대조하세요.");
       if (row.rereadCells) lineWarnings.push("품명·규격의 흐린 글자를 다시 읽었습니다. 원문 표와 확인하세요.");
       const product = safeProduct(q, price);
@@ -526,8 +528,10 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
   return preview;
 }
 
+export type ReceiptPosWeakCells = { numbers: readonly number[]; possibleName: boolean };
+
 export function parseNumberedInventoryReceipt(text: string, context: InventoryEvidenceContext = {}, titleReads?: ReceiptTitleRead[],
-  weakNumberCells?: (printedRow: number) => readonly number[]): InventoryReceiptPreview | null {
+  weakCellsAtRow?: (printedRow: number) => ReceiptPosWeakCells): InventoryReceiptPreview | null {
   const table = numberedPosTable(text);
   if (!table) return null;
   if (titleReads?.length) {
@@ -544,13 +548,17 @@ export function parseNumberedInventoryReceipt(text: string, context: InventoryEv
       if (read.uncertain && !read.candidate) row.uncertainCells = row.cells[1] ? [0, 1] : [0];
     }
   }
-  if (weakNumberCells) {
-    const columnOrder = table.priceFirst ? [3, 2, 4] : [2, 3, 4];
-    for (const row of table.itemRows) {
-      if (!row.numberedValuesRow) continue;
-      const weak = weakNumberCells(row.numberedValuesRow).map(index => columnOrder[index]);
-      if (weak.length) row.uncertainCells = [...new Set([...(row.uncertainCells ?? []), ...weak])];
+  const columnOrder = table.priceFirst ? [3, 2, 4] : [2, 3, 4];
+  for (const row of table.itemRows) {
+    // Both orders produce the same total. With no printed heading, the
+    // numbered row and amount cannot tell quantity and unit price apart.
+    const weak = table.unheaded ? [2, 3] : [];
+    const original = row.numberedValuesRow ? weakCellsAtRow?.(row.numberedValuesRow) : undefined;
+    if (original) {
+      weak.push(...original.numbers.map(index => columnOrder[index]));
+      if (row.nameRoleNeedsReview && original.possibleName) weak.push(0);
     }
+    if (weak.length) row.uncertainCells = [...new Set([...(row.uncertainCells ?? []), ...weak])];
   }
   const preview = parseInventoryEvidenceTables([{ sheet: "", rows: table.rows }], { ...context, format: "receipt" });
   const evidence = preview.evidence!;
