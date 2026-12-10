@@ -33,6 +33,7 @@ function createDuty(rpc: string, command: object) {
 async function setup() {
   await setupDotPlanDatabase();
   await db.exec(await readFile("supabase/migrations/20261208061000_staff_duty_trash.sql", "utf8"));
+  await db.exec(await readFile("supabase/migrations/20261210103000_staff_duty_personal_trash.sql", "utf8"));
   await db.query("insert into public.portal_projects values ($1)", [ids.project]);
   await db.query("insert into auth.users values ($1),($2)", [ids.staff, ids.applicant]);
   await db.query("insert into public.portal_access_accounts values ($1,$2,'담당자 A','staff','active',false),($1,$3,'담당자 B','staff','active',false)",
@@ -112,6 +113,7 @@ test("a deleted band, stage and DOT stay in the owner's trash for three days and
     await expect(agenda(page, bandTitle)).toHaveCount(0);
 
     const trash = await openTrash(page);
+    await expect(trash).toContainText("내가 삭제한 업무만 표시됩니다.");
     const filter = trash.getByRole("group", { name: "삭제한 업무 종류", exact: true });
     for (const [kind, title] of [["띠 업무", bandTitle], ["진행 단계", stageTitle], ["점 업무", dotTitle]]) {
       await filter.getByRole("button", { name: kind, exact: true }).click();

@@ -4,6 +4,7 @@ import { dutyBudgetSummary, emptyDutyMetadata } from "./shared-duty-metadata";
 import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 import { workflowCurrentStep, type WorkflowDetails, type WorkflowRequirement, type WorkflowStepStatus } from "./staff-workflow-model";
+import { workflowOccurrenceDotCompletion, workflowOccurrenceStepStatus, workflowUnitProgress } from "./staff-workflow-progress";
 import "./shared-duty-detail-overview.css";
 
 type Case = WorkflowDetails["case"];
@@ -11,7 +12,6 @@ type StageState = Exclude<WorkflowStepStatus, "skipped" | "not_applicable"> | "e
 const stateLabels = {
   done: "완료", active: "진행 중", waiting: "자료 대기", pending: "진행 전", excluded: "적용 제외",
 } as const;
-const stateOrder: readonly StageState[] = ["done", "active", "waiting", "pending", "excluded"];
 type Occurrence = {
   date: string;
   plans?: readonly Pick<WorkflowDotPlan, "caseId" | "occurrenceOn" | "stepKey" | "dotKey" | "done">[];
@@ -31,6 +31,8 @@ export type DutyStageSnapshot =
       dotDate?: string;
       requirements: Record<WorkflowRequirement, number>;
       states: Record<StageState, number>;
+      stages: readonly { key: string; title: string; state: StageState }[];
+      unitProgress: ReturnType<typeof workflowUnitProgress> | null;
       done: number;
       total: number;
       current?: string;
@@ -41,12 +43,13 @@ export type DutyStageSnapshot =
 export function dutyStageSnapshot(entry: Case, occurrence?: Occurrence): DutyStageSnapshot {
   const requirements = { required: 0, conditional: 0, optional: 0 };
   const states = { done: 0, active: 0, waiting: 0, pending: 0, excluded: 0 };
-  const occurrenceDone = new Set(occurrence?.plans?.filter(plan =>
-    plan.caseId === entry.id && plan.occurrenceOn === occurrence.date && plan.done,
-  ).map(plan => JSON.stringify([plan.stepKey, plan.dotKey])));
+  const occurrenceDone = occurrence?.plans ? workflowOccurrenceDotCompletion(entry.id, occurrence.date, occurrence.plans) : undefined;
+  const steps = occurrenceDone ? entry.steps.map(step => ({ ...step, status: workflowOccurrenceStepStatus(step, occurrenceDone) })) : entry.steps;
+  const stages: { key: string; title: string; state: StageState }[] = [];
   let done = 0, total = 0, dotCount = 0, doneDots = 0;
-  for (const step of entry.steps) {
+  for (const step of steps) {
     const state = step.status === "skipped" || step.status === "not_applicable" ? "excluded" : step.status;
+    stages.push({ key: step.key, title: step.title, state });
     states[state]++;
     requirements[step.requirement]++;
     if (step.requirement === "required" && state !== "excluded") {
@@ -55,13 +58,14 @@ export function dutyStageSnapshot(entry: Case, occurrence?: Occurrence): DutySta
     }
     for (const dot of step.subtasks ?? []) {
       dotCount++;
-      if (occurrence ? occurrenceDone.has(JSON.stringify([step.key, dot.key])) : dot.done) doneDots++;
+      if (occurrenceDone ? occurrenceDone(step, dot) : dot.done) doneDots++;
     }
   }
-  const current = entry.status === "open" ? workflowCurrentStep(entry.steps) : undefined;
+  const current = entry.status === "open" ? workflowCurrentStep(steps) : undefined;
   return {
     id: entry.id, dutyId: entry.dutyId, state: "ready",
-    total, done, stepCount: entry.steps.length, requirements, states, dotCount,
+    total, done, stepCount: steps.length, requirements, states, stages, dotCount,
+    unitProgress: occurrence && !occurrenceDone ? null : workflowUnitProgress(steps, occurrenceDone),
     doneDots: occurrence && !occurrence.plans ? null : doneDots, dotDate: occurrence?.date,
     current: current?.title, currentKey: current?.key, expenditure: entry.expenditure,
   };
@@ -95,7 +99,8 @@ export function DutyDetailOverview({
   const resolved = scope?.state === "ready" && scope.dutyId === task.id ? scope : undefined;
   const loading = !!caseId && (!scope || scope.state === "loading");
   const failed = scope?.state === "error" || scope?.state === "ready" && scope.dutyId !== task.id;
-  const percent = resolved?.total ? Math.round((100 * resolved.done) / resolved.total) : null;
+  const units = resolved?.unitProgress;
+  const percent = units?.total ? (units.done === units.total ? 100 : Math.min(99, Math.round((100 * units.done) / units.total))) : null;
   const status = completed ? "완료" : "진행 중";
   const caption =
     (!caseId && (workflowStatus || "연결된 진행 단계 없음")) ||
@@ -103,9 +108,9 @@ export function DutyDetailOverview({
       ? "단계 확인 중"
       : failed
         ? "단계 조회 불가"
-        : resolved?.total
-          ? `필수 ${resolved.done}/${resolved.total}단계 완료`
-          : "적용할 필수 단계 없음");
+        : units?.total
+          ? `${units.done}/${units.total}개 완료`
+          : resolved?.unitProgress === null ? "이 회차의 완료 기록 확인 중" : "진행률을 계산할 업무 없음");
   const current =
     (!caseId && workflowStatus) || (loading ? "확인 중" : failed ? "조회 불가" : resolved?.current || "없음");
   const metadata = task.metadata ?? emptyDutyMetadata;
@@ -117,12 +122,12 @@ export function DutyDetailOverview({
   const times = startTime && endTime ? `${startTime}–${endTime}` : startTime ? `시작 ${startTime}` : endTime ? `종료 ${endTime}` : "";
   return (
     <div className="duty-detail-overview">
-      <div className="duty-detail-stage-progress" role="group" aria-label="필수 단계 진행 상황">
+      <div className="duty-detail-stage-progress" role="group" aria-label="업무 진행 상황">
         {percent !== null ? (
           <div
             className="duty-detail-progress-ring"
             role="progressbar"
-            aria-label="필수 단계 진행률"
+            aria-label="업무 진행률"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
@@ -185,13 +190,17 @@ export function DutyStageProgressSummary({ taskId, caseId, stage, onOpenStage }:
   onOpenStage?: (key: string) => void;
 }) {
   if (!caseId || stage?.state !== "ready" || stage.id !== caseId || stage.dutyId !== taskId) return null;
-  const { requirements, states, currentKey } = stage;
+  const { requirements, stages, currentKey } = stage;
   return <section className="duty-stage-summary" aria-label="업무 진행 요약">
-    <header>
-      <h3>진행 요약</h3>
-      {stage.stepCount > 0 && <span>전체 {stage.stepCount}단계</span>}
-    </header>
     {stage.stepCount === 0 ? <p>등록된 진행 단계가 없습니다.</p> : <>
+      <p className="duty-stage-diagram-count">전체 {stage.stepCount}단계</p>
+      <ol className="duty-stage-diagram" aria-label="진행 단계 순서">
+        {stages.map(item => <li key={item.key} data-stage-state={item.state} aria-current={item.key === currentKey ? "step" : undefined}>
+          <span aria-hidden="true" />
+          <strong>{item.title}</strong>
+          <small>{item.key === currentKey ? "현재 · " : ""}{stateLabels[item.state]}</small>
+        </li>)}
+      </ol>
       <dl>
         <div>
           <dt>단계 구성</dt>
@@ -200,12 +209,6 @@ export function DutyStageProgressSummary({ taskId, caseId, stage, onOpenStage }:
             {requirements.conditional > 0 && <span>조건부 {requirements.conditional}</span>}
             <span>선택 {requirements.optional}</span>
           </dd>
-        </div>
-        <div>
-          <dt>단계 상태</dt>
-          <dd className="duty-stage-states">{stateOrder.filter(state => states[state] > 0).map(state =>
-            <span key={state} data-stage-state={state}>{stateLabels[state]} {states[state]}</span>,
-          )}</dd>
         </div>
         <div>
           <dt>점 업무</dt>

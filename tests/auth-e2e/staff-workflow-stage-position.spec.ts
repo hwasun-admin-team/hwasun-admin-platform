@@ -67,9 +67,11 @@ test("holds a numbered stage through scrolling and drops it on another stage car
   await page.mouse.down();
   await page.mouse.move(x + 16, y, {steps: 6});
   await expect(list).toHaveAttribute("data-dragstart", "received");
-  const beforeScroll = await drawer.evaluate(node => node.scrollTop);
+  await expect(drawer.getByRole("complementary", { name: "단계 정보" })).toBeVisible();
+  const timelineScroller = drawer.locator(":scope > .shared-duty-calendar-drawer-body");
+  const beforeScroll = await timelineScroller.evaluate(node => node.scrollTop);
   await page.mouse.wheel(0, 450);
-  await expect.poll(() => drawer.evaluate(node => node.scrollTop)).toBeGreaterThan(beforeScroll);
+  await expect.poll(() => timelineScroller.evaluate(node => node.scrollTop)).toBeGreaterThan(beforeScroll);
   await target.scrollIntoViewIfNeeded();
   const dest = (await target.boundingBox())!;
   const tx = dest.x + dest.width / 2, ty = dest.y + dest.height / 2;

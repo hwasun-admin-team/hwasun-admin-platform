@@ -112,7 +112,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     const initial = await creation.json() as { id: string };
     await expect(form).toBeHidden();
     const parent = await openCalendarRecord(sender, workTitle);
-    const progress = parent.getByRole("progressbar", {name:"필수 단계 진행률"});
+    const progress = parent.getByRole("progressbar", {name:"업무 진행률"});
     await expect(progress).toHaveAttribute("aria-valuenow","0");
     let stage = await expandCalendarStage(parent, firstStep.key);
     await expect(stage.getByRole("button",{name:firstStep.title + " 자료·도움 요청"})).toBeVisible();
@@ -189,7 +189,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     expect(stored.case.steps.find(step => step.key === firstStep.key)?.subtasks).toContainEqual(expect.objectContaining({key:rows[0].dotKey,done:true,important:true}));
     await sender.reload();
     await openCalendarRecord(sender, workTitle);
-    await expect(progress).toHaveAttribute("aria-valuenow","0");
+    await expect(progress).toHaveAttribute("aria-valuenow","33");
     const factsPanel = parent.locator(".duty-detail-overview-body");
     await expect(progress).toBeVisible();
     await expect(factsPanel).toBeVisible();
