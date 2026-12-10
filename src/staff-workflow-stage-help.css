@@ -39,11 +39,23 @@
 }
 .workflow-stage-help > p[role="status"] { margin: .25rem 0 0; font-size: .87rem; }
 .workflow-help-target { color: #234e43; }
+.workflow-help-compose { display: grid; gap: .65rem; }
 .workflow-help-compose > fieldset { border: 0; padding: 0; }
 .workflow-help-scope { display: grid; gap: .45rem; padding: .65rem; border: 1px solid #bdd1c7; border-radius: .4rem; }
 .workflow-help-scope p { font-size: .875rem; line-height: 1.45; }
 .workflow-help-content label.workflow-help-check { display: flex; flex-flow: row nowrap; align-items: center; justify-content: start; gap: .45rem; min-height: 2rem; cursor: pointer; font-size: .9rem; }
 .workflow-help-content .workflow-help-check input { flex: none; width: 1.05rem; height: 1.05rem; min-height: 0; padding: 0; margin: 0; }
+.workflow-help-content .workflow-help-recipients { gap: .4rem; padding: .4rem .55rem; }
+.workflow-help-recipients legend { padding-inline: .25rem; }
+.workflow-help-recipient-list { display: grid; max-height: 12rem; overflow-y: auto; }
+.workflow-help-content .workflow-help-recipient-list label { min-height: 44px; padding: .2rem .45rem; }
+.workflow-help-recipient-list label + label { border-top: 1px solid #dce6e0; }
+.workflow-help-recipient-list label:focus-within { background: #eaf3ee; border-radius: .25rem; }
+.workflow-help-recipient-list label small { margin-inline-start: .4rem; color: #546961; }
+.workflow-help-deliveries { display: grid; gap: .4rem; padding: .65rem; border: 1px solid #cbdad3; border-radius: .4rem; }
+.workflow-help-deliveries ul { display: grid; gap: .4rem; list-style: none; margin: 0; padding: 0; }
+.workflow-help-deliveries li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .2rem .5rem; }
+.workflow-help-deliveries li small { flex-basis: 100%; }
 .workflow-help-content .workflow-help-exclusions { gap: .5rem; padding: .35rem .5rem .5rem; }
 .workflow-help-exclusions legend { font-size: .875rem; }
 .workflow-help-file-group { display: grid; gap: .25rem; }
@@ -70,14 +82,14 @@
   font-weight: 700;
 }
 .workflow-step-heading[data-stage-summary] > .workflow-help-direction { grid-column: 2 / -1; }
-.workflow-help-request-target[data-received-request],
-.workflow-stage-mailbox button[data-received-request],
+.workflow-help-request-target[data-attention],
+.workflow-stage-mailbox button[data-attention],
 .workflow-timeline .workflow-timeline-card[data-received-request],
 .workflow-timeline .workflow-timeline-branch[data-received-request] {
   border: 2px solid #bb5717;
 }
-.workflow-help-request-target[data-received-request] { background: #fff8ef; }
-.workflow-stage-mailbox button[data-received-request]:focus-visible,
+.workflow-help-request-target[data-attention] { background: #fff8ef; }
+.workflow-stage-mailbox button[data-attention]:focus-visible,
 .workflow-timeline-branch[data-received-request]:focus-visible {
   outline: 3px solid #185c9c;
   outline-offset: 2px;
@@ -90,10 +102,10 @@
   color: var(--drawer-ink);
   background: #f6f8fa;
 }
-.workflow-stage-help-detail .workflow-help-request-target[data-received-request] { background: #fffaf4; }
+.workflow-stage-help-detail .workflow-help-request-target[data-attention] { background: #fffaf4; }
 .workflow-help-request-target .workflow-help-request-state { justify-content: space-between; }
 .workflow-help-request-target .workflow-help-request-state > strong { color: #39566a; }
-.workflow-help-request-target[data-received-request] .workflow-help-request-state > strong { color: #87400e; }
+.workflow-help-request-target[data-attention] .workflow-help-request-state > strong { color: #87400e; }
 .workflow-help-request-target .workflow-help-state {
   padding: .12rem .5rem; border-radius: 1rem; color: #224b6d; background: #e4edf5; font-size: .78rem;
 }

@@ -105,11 +105,14 @@ for (const width of [360, 1109])
     expect(await drawer.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     const stage = drawer.locator('[data-workflow-step="run"]');
     const summary = drawer.getByRole("region", { name: "업무 진행 요약" });
-    await expect(summary).toHaveCount(0);
-    await drawer.getByRole("button", { name: "진행 요약도", exact: true }).click();
     const companion = drawer.getByRole("complementary", { name: "진행 요약도" });
-    await expect(companion.getByRole("heading", { name: "진행 요약도" })).toBeFocused();
+    await expect(summary).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "진행 요약도", exact: true })).toHaveCount(0);
+    await expect(drawer.getByRole("button", { name: /현재 단계 열기/ })).toHaveCount(0);
     await expect(summary.getByRole("list", { name: "진행 단계 순서" }).locator('[aria-current="step"]')).toContainText("진행");
+    await expect(summary.getByRole("button", { name: "단계로 이동 · 준비", exact: true })).toHaveCount(0);
+    await expect(summary.getByRole("button", { name: "점 업무로 이동 · 계약 확인", exact: true })).toHaveCount(0);
+    await expect(summary).toContainText(preparation);
     const companionBounds = (await companion.boundingBox())!;
     const primaryBounds = (await heading.boundingBox())!;
     if (width > 900) expect(companionBounds.x + companionBounds.width).toBeLessThan(primaryBounds.x);
@@ -117,12 +120,14 @@ for (const width of [360, 1109])
       expect(companionBounds.width).toBeLessThanOrEqual(width + 1);
       expect(await drawer.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     }
-    const showStage = summary.getByRole("button", { name: "현재 단계 열기 · 진행", exact: true });
-    await showStage.click();
     const collapse = stage.getByRole("button", { name: "진행 단계 접기", exact: true });
+    await expect(collapse).toBeVisible();
+    await summary.getByRole("button", { name: "단계로 이동 · 진행", exact: true }).click();
     await expect(collapse).toBeFocused();
     await expect(stage).toHaveAttribute("aria-current", "step");
-    await expect(companion).toHaveCount(0);
+    await summary.getByRole("button", { name: "점 업무로 이동 · 장비 점검", exact: true }).click();
+    await expect(stage.locator('[data-workflow-subtask="inspection"]')).toBeFocused();
+    await expect(companion).toBeVisible();
     const stageInfo = stage.getByRole("button", { name: "단계 정보 · 진행", exact: true });
     await stageInfo.click();
     const stageCompanion = drawer.getByRole("complementary", { name: "단계 정보" });
@@ -139,6 +144,7 @@ for (const width of [360, 1109])
     await expect(dotCompanion.getByText(prior.name, { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dotCompanion).toHaveCount(0);
+    await expect(companion).toBeVisible();
     await expect(dotInfo).toBeFocused();
     await collapse.click();
     const expand = stage.getByRole("button", { name: "진행 단계 펼치기", exact: true });
@@ -212,10 +218,42 @@ test("an optional DOT counts in progress and unavailable files stay hidden in it
   await expect(overview).toContainText("1/1개 완료");
   await expect(overview.getByRole("progressbar", { name: "업무 진행률" })).toHaveAttribute("aria-valuenow", "100");
   const stage = drawer.locator('[data-workflow-step="run"]');
-  await stage.getByRole("button", { name: "선택 단계 단계 펼치기" }).click();
+  await expect(stage.getByRole("button", { name: "선택 단계 단계 접기" })).toBeVisible();
+  await expect(drawer.getByRole("region", { name: "업무 진행 요약" })).not.toContainText("첨부파일");
   await expect(stage.locator(".workflow-stage-attachments")).toHaveCount(0);
   await expect(stage.locator(".workflow-dot-material-summary")).not.toContainText("첨부파일");
   await stage.getByRole("button", { name: "점 업무 정보 · 도움 요청", exact: true }).click();
   await expect(drawer.getByRole("complementary", { name: "점 업무 정보" }).getByRole("alert")).toBeVisible();
   await expect(drawer.getByText("자료 1.txt", { exact: true })).toHaveCount(0);
+});
+
+test("calendar detail recommends current work and earlier unfinished DOTs without overriding a manual collapse", async ({ page }) => {
+  const task = seedCase(false);
+  task.dueOn = seoulToday();
+  task.steps = [
+    { ...seedStep, key: "prepare", title: "준비 작업", status: "done",
+      subtasks: [{ key: "carry", title: "남은 사전 점검", done: false, important: true }] },
+    { ...seedStep, key: "run", title: "진행 작업", status: "active",
+      subtasks: [{ key: "now", title: "지금 할 점검", done: false, important: false }] },
+    { ...seedStep, key: "result", title: "후속 작업", status: "pending",
+      subtasks: [{ key: "later", title: "다음에 할 점검", done: false, important: false }] },
+  ];
+  await scenario(page, "staff", [task]);
+  const drawer = await openCalendarRecord(page, activeTitle);
+  const summary = drawer.getByRole("region", { name: "업무 진행 요약" });
+  const carry = summary.getByRole("button", { name: "점 업무로 이동 · 남은 사전 점검", exact: true });
+  const now = summary.getByRole("button", { name: "점 업무로 이동 · 지금 할 점검", exact: true });
+  const expandPrepare = drawer.getByRole("button", { name: "준비 작업 단계 펼치기", exact: true });
+  await expect(carry).toBeVisible();
+  await expect(summary.getByRole("button", { name: "점 업무로 이동 · 다음에 할 점검", exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "진행 작업 단계 접기", exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "후속 작업 단계 펼치기", exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "준비 작업 단계 접기", exact: true }).click();
+  await expect(expandPrepare).toBeVisible();
+  await now.click();
+  await drawer.getByRole("button", { name: "점 업무 완료 · 지금 할 점검", exact: true }).click();
+  await expect(now).toHaveCount(0);
+  await expect(expandPrepare).toBeVisible();
+  await carry.click();
+  await expect(drawer.locator('[data-workflow-subtask="carry"]')).toBeFocused();
 });

@@ -1201,16 +1201,29 @@ test("calendar day memos persist across browsers and are visible only to their a
     const workCalendar = calendar(page.locator(".common-duty-shared"));
     const day = workCalendar.locator(`[data-shared-calendar-date="${today}"]`);
     await day.click();
-    await workCalendar.getByRole("button", { name: "메모하기", exact: true }).click();
+    const sidebar = workCalendar.getByRole("complementary", { name: "캘린더 사이드바", exact: true });
+    const sidebarMemo = sidebar.getByRole("region", { name: "선택일 메모", exact: true });
+    const settings = sidebar.locator(".shared-calendar-sidebar-settings");
+    const widgetOrder = () => sidebar.locator("[data-calendar-sidebar-widget]:visible").evaluateAll(widgets =>
+      widgets.map(widget => widget.getAttribute("data-calendar-sidebar-widget")));
+    await sidebarMemo.getByRole("button", { name: "메모 작성", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "날짜 메모", exact: true });
     await editor.getByRole("textbox", { name: "메모", exact: true }).fill(note);
     await editor.getByRole("button", { name: "저장", exact: true }).click();
     await expect(editor).toBeHidden();
+    await expect(sidebarMemo).toContainText("교육 교구 수량 재확인");
+    await expect(sidebarMemo.getByRole("button", { name: "메모 수정", exact: true })).toBeFocused();
     await expect(day).toHaveAccessibleName(/메모 있음/);
     await marker(page).hover();
     await expect(page.getByRole("tooltip")).toContainText("교육 교구 수량 재확인");
     await marker(page).focus();
     await expect(page.getByRole("tooltip")).toContainText("합성 날짜 메모");
+    await settings.locator("summary").click();
+    await settings.getByRole("checkbox", { name: "공유 업무", exact: true }).uncheck();
+    await settings.getByRole("button", { name: "반복 업무 위로 이동", exact: true }).click();
+    await settings.getByRole("button", { name: "반복 업무 위로 이동", exact: true }).click();
+    await expect.poll(widgetOrder).toEqual(["recurring", "memo"]);
+    await expect(sidebar.getByRole("region", { name: "선택일 공유 업무", exact: true })).toBeHidden();
 
     await Promise.all([openAs(mobile, "staff"), openAs(manager, "operator")]);
     await expect(marker(mobile)).toBeVisible();
@@ -1225,6 +1238,10 @@ test("calendar day memos persist across browsers and are visible only to their a
     await Promise.all([memoReload, page.reload()]);
     await expect(day).toBeVisible();
     await expect(marker(page)).toHaveCount(0);
+    await expect.poll(widgetOrder).toEqual(["recurring", "memo"]);
+    await settings.locator("summary").click();
+    await settings.getByRole("button", { name: "사이드바 기본값 복원", exact: true }).click();
+    await expect.poll(widgetOrder).toEqual(["memo", "shared", "recurring"]);
     expect(fixture.commands).toHaveLength(0);
   } finally {
     await Promise.all([secondDevice.close(), managerDevice.close()]);

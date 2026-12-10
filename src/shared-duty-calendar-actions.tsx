@@ -43,7 +43,7 @@ function calendarDeadline(task: SharedDuty, today: string): string {
   return `${period} (${days === null ? "공휴일 자료 확인 필요" : `${days}일 남음`})`;
 }
 
-export function CalendarTaskContext({ id, task, entryTitle, category, middle, anchor, history, today, timeline, onPointerEnter, onPointerLeave, onDismiss }: {
+export function CalendarTaskContext({ id, task, entryTitle, category, middle, anchor, history, today, timeline, dotExpenseSummary, onPointerEnter, onPointerLeave, onDismiss }: {
   id: string;
   task: SharedDuty;
   entryTitle: string;
@@ -53,6 +53,7 @@ export function CalendarTaskContext({ id, task, entryTitle, category, middle, an
   history: readonly CalendarHistoryItem[];
   today: string;
   timeline?: CalendarTimelineSource;
+  dotExpenseSummary?: string;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
   onDismiss: () => void;
@@ -92,6 +93,7 @@ export function CalendarTaskContext({ id, task, entryTitle, category, middle, an
       <strong>{entryTitle}</strong>
       {task.calendar?.recurring && <span role="img" aria-label="반복 업무">∞</span>}
     </header>
+    {dotExpenseSummary && <dl><div><dt>점 업무 지출</dt><dd>{dotExpenseSummary}</dd></div></dl>}
     {timeline ? <CalendarTimelinePreview key={task.id} source={timeline} dutyId={task.id} /> : <dl>
       {category && <div><dt>대분류</dt><dd>{category}</dd></div>}
       {middle && <div><dt>중분류</dt><dd>{middle}</dd></div>}

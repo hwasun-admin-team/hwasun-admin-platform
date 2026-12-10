@@ -4,6 +4,7 @@ import { dutyDefaultColor } from "./shared-duty-calendar-colors";
 import { dutyBudgetBadge, validDutyMetadata, type DutyMetadata } from "./shared-duty-metadata";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
+import { parseWorkflowDotExpense, type WorkflowDotExpense } from "./staff-workflow-dot-expense";
 import { createStaffWorkflowFilesApi, parseStaffWorkflowFile, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import { array, bool, date, integer, malformed, nullableUuid, record, string, uuid } from "./staff-workflow-response";
 
@@ -13,6 +14,7 @@ export type WorkflowDotPlan = {
   requesterId: string; requesterName: string; assigneeId: string | null; assigneeName: string | null;
   note: string; response: string; done: boolean; revision: number; canManage: boolean; canWork: boolean;
   color: string | null; leadTeam: DutyMetadata["leadTeam"]; budgetBadge: string; metadata: DutyMetadata;
+  expense?: WorkflowDotExpense;
   files: StaffWorkflowFile[]; sharedFiles: StaffWorkflowFile[];
 };
 export type WorkflowDotPlanInput = Pick<WorkflowDotPlan,
@@ -38,6 +40,7 @@ function parse(value: unknown): WorkflowDotPlan {
     assigneeName: v.assigneeName === null ? null : string(v.assigneeName), note: string(v.note), response: string(v.response),
     done: bool(v.done), revision: integer(v.revision, 1, Number.MAX_SAFE_INTEGER), canManage: bool(v.canManage), canWork: bool(v.canWork),
     color: v.color == null ? dutyDefaultColor(dutyId) : string(v.color), leadTeam: metadata.leadTeam, budgetBadge: dutyBudgetBadge(metadata),
+    ...(v.expense == null ? {} : { expense: parseWorkflowDotExpense(v.expense) ?? malformed() }),
     metadata, files: array(v.files).map(parseFile), sharedFiles: array(v.sharedFiles).map(parseFile),
   };
 }

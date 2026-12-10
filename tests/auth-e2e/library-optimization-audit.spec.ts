@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { accessFixtureIds, loginAccessActor } from "../account-access-route-fixture";
-import { installInventoryVoiceProbe } from "../inventory-voice-fixture";
 import { bookQR, bookTitle, copyIds, isbn, libraryFixture, recipientToken } from "./library-fixture";
 
 async function openLibrary(page: Page) {
@@ -34,8 +33,10 @@ test("retains all manually edited book fields after reopening and refreshing", a
   await dialog.getByLabel("출판사", { exact: true }).fill("합성 출판사");
   await dialog.getByRole("button", { name: "기타", exact: true }).click();
   await dialog.getByLabel("기타 보관 위치").fill("별관 합성 서가");
+  await dialog.getByText("기존 라벨 분류", { exact: true }).click();
   await dialog.getByLabel("도서 분류번호").selectOption("201");
   const isbnField = dialog.getByLabel("국제표준도서번호(ISBN)");
+  await expect(dialog.getByText("책의 판본을 식별하는 번호입니다. 유효한 ISBN 바코드를 대조하면 채워집니다.")).toHaveCount(0);
   await isbnField.fill("9780306406158");
   await save(dialog).click();
   await expect(dialog.getByRole("alert")).toContainText("숫자를 다시 확인");
@@ -51,6 +52,7 @@ test("retains all manually edited book fields after reopening and refreshing", a
   await expect(dialog.getByLabel("지은이", { exact: true })).toHaveValue("합성 지은이");
   await expect(dialog.getByLabel("출판사", { exact: true })).toHaveValue("합성 출판사");
   await expect(dialog.getByLabel("기타 보관 위치")).toHaveValue("별관 합성 서가");
+  await dialog.getByText("기존 라벨 분류", { exact: true }).click();
   await expect(dialog.getByLabel("도서 분류번호")).toHaveValue("201");
   await expect(dialog.getByLabel("국제표준도서번호(ISBN)")).toHaveValue("9780306406157");
   await expect(dialog.getByRole("textbox", { name: "비고", exact: true })).toHaveValue("합성 비고");
@@ -229,38 +231,63 @@ test("requests a fresh label review when only the visible book number changes", 
   expect(service.commands).toHaveLength(0);
 });
 
-test("registers several numbered copies and keeps the original book's condition independent", async ({ page }) => {
+test("registers numbered copies from the edit footer and changes only the audited original's condition", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const service = await libraryFixture(page);
-  service.books[0].serial = 139;
-  await installInventoryVoiceProbe(page);
+  const original = service.books[0];
+  original.serial = 139;
   await openLibrary(page);
   const row = page.getByRole("button", { name: `도서 번호 139 ${bookTitle}`, exact: true });
   const dialog = page.getByRole("dialog", { name: "도서 확인", exact: true });
   await row.click();
   await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
-  await dialog.getByText("복본 여러 권 추가", { exact: true }).click();
+  const copySummary = dialog.getByText("복본 여러 권 추가", { exact: true });
+  await copySummary.scrollIntoViewIfNeeded();
+  const copyPosition = await copySummary.boundingBox();
+  const savePosition = await save(dialog).boundingBox();
+  expect(copyPosition!.y).toBeGreaterThanOrEqual(savePosition!.y + savePosition!.height);
+  await copySummary.click();
   await dialog.getByRole("spinbutton", { name: "복본 수량" }).fill("2");
   await dialog.getByRole("button", { name: "복본 등록", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: `도서 번호 139-2 ${bookTitle}`, exact: true })).toBeVisible();
   expect(service.books.slice(-2).map(book => [book.bookNumber, book.verified])).toEqual([["139-1", false], ["139-2", false]]);
 
+  const startedAt = "2026-12-01T02:00:00Z";
+  const session = { id: "76000000-0000-4000-8000-000000000003", startedAt, closedAt: null };
+  const auditedCopy = { id: original.id, serial: original.serial, title: original.title, expected: "서가 A",
+    observed: null, observedAt: null, loaned: false, status: "unverified", note: null as string | null };
+  const edits: unknown[] = [];
+  await page.route("**/rpc/portal_library_shelf_audit_v2", route => {
+    const data = route.request().postDataJSON();
+    if (data.p_action === "list") return route.fulfill({ json: { sessions: [session] } });
+    if (data.p_action === "detail") return route.fulfill({ json: { ...session, copies: [auditedCopy], lastLocation: null } });
+    expect(data.p_action).toBe("edit");
+    expect(data.p_book_id).toBe(original.id);
+    const { note, command } = data.p_payload;
+    edits.push(command);
+    Object.assign(original, { condition: command.condition, revision: original.revision + 1 });
+    auditedCopy.note = note;
+    return route.fulfill({ json: auditedCopy });
+  });
+  await page.getByRole("button", { name: "서가 점검", exact: true }).click();
   await row.click();
-  await dialog.getByRole("button", { name: "도서 정보 수정", exact: true }).click();
-  await dialog.getByText("실물 상태 변경", { exact: true }).click();
-  await dialog.getByRole("button", { name: "도서명 음성으로 입력", exact: true }).click();
-  const condition = dialog.getByRole("combobox", { name: "실물 상태", exact: true });
-  await expect(condition).toBeDisabled();
-  await dialog.getByRole("button", { name: "도서명 음성 입력 중지", exact: true }).click();
+  const shelfDialog = page.getByRole("dialog", { name: "서가 점검 도서" });
+  await shelfDialog.getByRole("button", { name: "도서 정보 수정", exact: true }).click();
+  const condition = shelfDialog.getByRole("combobox", { name: "실물 상태", exact: true });
   await condition.selectOption("damaged");
-  const record = dialog.getByRole("button", { name: "실물 상태 기록", exact: true });
+  const record = shelfDialog.getByRole("button", { name: "메모·변경 저장", exact: true });
   await expect(record).toBeDisabled();
-  await dialog.getByLabel("상태 변경 사유").fill("합성 표지 훼손");
+  await shelfDialog.getByLabel("점검 메모", { exact: true }).fill("합성 표지 훼손");
   await record.click();
-  await expect(dialog).toBeHidden();
+  await expect(shelfDialog.getByRole("region", { name: "저장된 점검 메모" })).toContainText("합성 표지 훼손");
+  await shelfDialog.getByRole("button", { name: "닫기", exact: true }).click();
+  await page.getByRole("button", { name: "도서대장", exact: true }).click();
   await expect(row).toContainText("훼손 · 대여 보류");
   expect(service.commands).toEqual([
     expect.objectContaining({ op: "copy", id: copyIds[0], count: 2 }),
+  ]);
+  expect(edits).toEqual([
     expect.objectContaining({ op: "condition", id: copyIds[0], condition: "damaged", reason: "합성 표지 훼손" }),
   ]);
   expect(service.books.slice(-2).map(book => book.condition ?? "ok")).toEqual(["ok", "ok"]);

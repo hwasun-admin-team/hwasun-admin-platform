@@ -1,3 +1,50 @@
+#role-page-access-workspace > h1 { font-size: 2rem; line-height: 1.2; }
+#role-page-access-workspace .rp-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .25rem;
+  margin-bottom: .75rem;
+  padding: .25rem .25rem 0;
+  border-radius: .5rem .5rem 0 0;
+  background: #eff5f2;
+}
+#role-page-access-workspace .rp-tabs button { min-width: 0; padding: .55rem .65rem; }
+#role-page-access-workspace .rp-tabs button[aria-selected=true] { background: #fff; }
+#role-page-access-workspace .rp-tabs button:hover:not([aria-selected=true]) { background: #e5eeea; }
+#role-page-access-workspace .rp-tab-purpose { margin: 0 0 1rem; color: #385852; line-height: 1.55; }
+#role-page-access-workspace :is(.aa-notice, .aa-scope, .aa-retry, .aa-comparison) {
+  border: 1px solid #c6dad2;
+  border-radius: .5rem;
+}
+
+#aa-panel-personal .rp-person-context { padding-bottom: .85rem; border-bottom: 1px solid #dce6df; }
+#aa-panel-personal .rp-person-name { display: grid; flex: 0 1 23rem; gap: .3rem; }
+#aa-panel-personal .rp-person-name select { width: 100%; }
+#aa-panel-personal .rp-person-base { margin: .85rem 0; align-items: center; gap: .25rem .75rem; }
+.rp-person-links { display: flex; flex-wrap: wrap; gap: .35rem; }
+#rp-person-role-editor { flex-basis: 100%; }
+#rp-person-role-editor > summary { display: list-item; min-height: 44px; padding: .6rem 0; cursor: pointer; font-weight: 650; }
+#rp-person-role-editor > summary:focus-visible { outline: 2px solid #1d5c86; outline-offset: 2px; }
+.rp-person-notice { margin: .65rem 0; color: #365b50; }
+.rp-person-notice:empty { display: none; }
+.rp-person-empty, .rp-person-help { margin: .85rem 0; color: #385852; line-height: 1.55; }
+.rp-person-savebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem 1.25rem;
+  padding: .8rem 0;
+  border-block: 1px solid #dce6df;
+}
+.rp-person-saveinfo { flex: 1 1 14rem; min-width: 0; }
+.rp-person-saveinfo p { margin: 0; color: #385852; font-size: .9rem; font-weight: 650; }
+.rp-person-saveinfo .rp-person-stale { color: #993c3a; margin-top: .35rem; font-weight: 500; }
+.rp-person-changes { display: grid; gap: .2rem; margin: .4rem 0 0; font-size: .875rem; }
+.rp-person-changes > div { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); }
+.rp-person-changes dt { font-weight: 650; }
+.rp-person-changes dd { margin: 0; overflow-wrap: anywhere; }
+
 .rp-person-filters {
   display: flex;
   align-items: end;
@@ -16,6 +63,7 @@
   gap: .55rem;
   min-width: 0;
 }
+.rp-person-row + .rp-person-row { border-top: 1px solid #dce6df; }
 .rp-person-catalog .rp-person-choice {
   display: flex;
   flex: 1;
@@ -47,14 +95,23 @@
   overflow-wrap: anywhere;
 }
 .rp-person-state { flex: none; color: #4c615b; }
+.rp-person-link-note { color: #4c615b; font-size: .78rem; }
 .rp-person-choice.rp-extra-selected .rp-person-state { color: #653494; font-weight: 700; }
 .rp-person-choice.rp-person-blocked .rp-person-state { color: #9c302d; font-weight: 700; }
 .rp-person-state b { font-size: 1.15em; }
 .rp-person-choice.rp-person-overlap input[type=checkbox] { outline: 2px solid #b45a1c; outline-offset: 2px; }
 .rp-person-choice input[type=checkbox]:focus-visible { box-shadow: 0 0 0 5px #cee7f4; outline: 2px solid #1d5c86; }
 .rp-person-state, .rp-person-choice .rp-overlap-tag { margin: 0; }
-.rp-person-catalog .rp-person-row:has([data-rp-target-page]) { box-shadow: inset 3px 0 #7042a3; padding-inline-start: .35rem; }
+.rp-person-catalog .rp-person-row:has([data-rp-target-page]) { background: #f5eff9; }
 @media (max-width: 540px) {
+  #role-page-access-workspace > h1 { font-size: 1.7rem; }
+  #role-page-access-workspace .rp-tabs button { padding-inline: .28rem; }
+  #aa-panel-personal .rp-person-context { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  #aa-panel-personal .rp-person-name { min-width: 0; }
+  .rp-person-links { width: 100%; }
+  .rp-person-links button { flex: 1 1 7rem; }
+  .rp-person-savebar .rp-actions { width: 100%; }
+  .rp-person-savebar .rp-actions button { flex: 1 1 8rem; }
   .rp-person-filters label:first-child { flex-basis: 100%; }
   .rp-person-row { flex-wrap: wrap; }
   .rp-person-row > button { margin: 0 0 .4rem auto; }

@@ -1,15 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
-import { applySetting, enterSetting } from "./staff-duty-editor-helper";
-import { scenario } from "./staff-workflow-fixture";
+import { applySetting } from "./staff-duty-editor-helper";
+import { openCalendarRecord, scenario, seedCase } from "./staff-workflow-fixture";
 
-test("budget amount keeps the caret, validates pasted won and reads the amount above the field", async ({ page, context }) => {
+test("a saved duty's budget amount keeps the caret, validates pasted won and reads the amount above the field", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await scenario(page, "staff", []);
-  await page.locator(`[data-shared-calendar-date="${seoulToday()}"]`).click();
-  await page.getByRole("button", { name: "점 일정 등록", exact: true }).click();
-  const form = page.getByRole("dialog", { name: "새 업무", exact: true });
-  await enterSetting(form, "budget");
+  const record = { ...seedCase(false), dueOn: seoulToday() };
+  await scenario(page, "staff", [record]);
+  const detail = await openCalendarRecord(page, record.title);
+  await detail.getByRole("button", { name: "지출·예산 변경", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "업무 수정", exact: true });
   await form.getByLabel("지출 여부").selectOption("true");
   const amount = form.getByRole("textbox", { name: "금액(원, 선택)", exact: true });
   const cursor = (position: number) => amount.evaluate((el: HTMLInputElement, n) => el.setSelectionRange(n, n), position);

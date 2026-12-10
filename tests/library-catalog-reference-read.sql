@@ -10,7 +10,7 @@ declare
   expected uuid[];
   seen uuid[] := '{}';
   book_fields text[] := array['id','serial','title','author','publisher','note','barcode','verified',
-                              'loaned','revision','quick','needsInfo','manuallyAdded'];
+                              'loaned','revision','quick','needsInfo','manuallyAdded','kdcClassification'];
   page jsonb;
   item jsonb;
   first_item jsonb;
