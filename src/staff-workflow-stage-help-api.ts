@@ -194,9 +194,10 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
         return { request, reasons: entry.reasons as HelpReason[] };
       });
     },
-    async command(command: StageHelpCommand) {
+    async command(command: StageHelpCommand, clientId?: string) {
       check();
-      const reservation = await reserveScopedDutyRequest(scope, "hwasun.staff-stage-help.v1.", command);
+      const reservation = await reserveScopedDutyRequest(scope, "hwasun.staff-stage-help.v1.", command,
+        clientId === undefined ? undefined : uuid(clientId));
       const result = object(await rpc("portal_staff_workflow_help_command_v1", { p_command: command, p_request_id: reservation.id }));
       const id = uuid(result.id);
       if (command.op !== "request" && command.id !== id) return malformed();

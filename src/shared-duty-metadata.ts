@@ -54,11 +54,12 @@ export function dutyBudgetBadge(budget?: Budget | null): string {
   if (!budget.expenditure) return "무지출";
   const source = budget.budgetSource === "교육청" ? "교" : budget.budgetSource === "지자체" ? "지" : "미정";
   const method = budget.paymentMethod === "계좌이체" ? "이체" : budget.paymentMethod ?? "미정";
-  return source === "미정" && method === "미정" ? "미정" : `${source}·${method}`;
+  return source === "미정" && method === "미정" ? "지출 있음" : `${source}·${method}`;
 }
 
 export function dutyBudgetSummary(budget?: Budget | null): string {
   if (budget?.expenditure == null || !budget.expenditure) return dutyBudgetBadge(budget);
+  if (budget.budgetSource == null && budget.paymentMethod == null && budget.amount == null) return "지출 있음";
   const terms = ["지출 있음", budget.budgetSource ?? "예산 출처 미정", budget.paymentMethod ?? "결제 방식 미정"];
   if (budget.amount != null) terms.push(budget.amount.toLocaleString("ko-KR") + "원");
   return terms.join(" · ");

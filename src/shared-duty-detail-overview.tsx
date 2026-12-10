@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
+import { dutyOwnerLabel } from "./shared-duty-calendar-colors";
 import { dutyBudgetSummary, emptyDutyMetadata } from "./shared-duty-metadata";
 import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
@@ -144,8 +145,8 @@ export function DutyDetailOverview({
       <div className="duty-detail-overview-body">
         <dl>
           <div>
-            <dt>주관 팀</dt>
-            <dd>{metadata.leadTeam ?? "미지정"}</dd>
+            <dt>주관</dt>
+            <dd>{dutyOwnerLabel(task) ?? "미지정"}</dd>
           </div>
           <div>
             <dt>담당자</dt>

@@ -13,6 +13,7 @@ test("mobile shelf report records each copy location and exports the saved check
   }));
   const startedAt = "2026-11-27T08:00:00Z";
   let session: { id: string; startedAt: string; closedAt: string | null } | null = null;
+  const scanned: string[] = [];
   await page.route("**/rpc/portal_library_shelf_audit_v2", async route => {
     const data = route.request().postDataJSON();
     expect(data.p_project_id).toBe(accessFixtureIds.project);
@@ -21,6 +22,8 @@ test("mobile shelf report records each copy location and exports the saved check
     if (data.p_action === "start") session = { id: data.p_audit_id, startedAt, closedAt: null };
     expect(data.p_audit_id).toBe(session?.id);
     if (data.p_action === "scan") {
+      expect(data.p_book_id).toBe(items[1].id);
+      scanned.push(data.p_book_id);
       const item = items.find(copy => copy.id === data.p_book_id)!;
       expect(data.p_location).toBe("서가 B");
       item.observed = data.p_location;
@@ -34,13 +37,24 @@ test("mobile shelf report records each copy location and exports the saved check
   await goTo(page, "도서관리");
   const shelfTab = page.getByRole("button", { name: "서가 점검", exact: true });
   await shelfTab.click();
-  await page.getByRole("button", { name: "새 점검 시작" }).click();
+  const shelf = page.getByRole("region", { name: "서가 점검", exact: true });
+  await shelf.getByRole("button", { name: "새 점검 시작" }).click();
   await page.getByRole("combobox", { name: "현재 서가 위치" }).fill("서가 B");
   const qr = page.getByRole("textbox", { name: "도서 QR", exact: true });
   await qr.fill(bookQR(items[1].id));
+  const scanResponse = page.waitForResponse(response =>
+    response.url().includes("/rpc/portal_library_shelf_audit_v2") &&
+    response.request().method() === "POST" &&
+    response.request().postDataJSON()?.p_action === "scan");
   await qr.press("Enter");
-  await expect(page.getByRole("status")).toHaveText("도서 번호 2 · 위치 불일치");
-  await expect(page.getByRole("button", { name: "미확인 1권" })).toBeVisible();
+  expect((await scanResponse).ok()).toBe(true);
+  // The page also has a global status for guarded navigation. Assert the
+  // persisted shelf feedback, then wait for its scanner to finish before reload.
+  await expect(shelf.getByRole("status")).toHaveText("도서 번호 2 · 위치 불일치");
+  await expect(qr).toBeEnabled();
+  await expect(qr).toHaveValue("");
+  expect(scanned).toEqual([items[1].id]);
+  await expect(shelf.getByRole("button", { name: "미확인 1권", exact: true })).toBeVisible();
   await page.reload();
   await shelfTab.click();
   await page.getByRole("combobox", { name: "저장된 점검" }).selectOption(session!.id);

@@ -1,4 +1,34 @@
-import { validSharedDutyColor, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+import { validSharedDutyColor, type DutyBandScope, type SharedDuty, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+import type { DutyLeadTeam } from "./shared-duty-metadata";
+
+export const dutyBandPalette = {
+  institution: { label: "교육원", color: "#237354" },
+  administration: { label: "행정팀", color: "#9c4d20" },
+  education: { label: "교육팀", color: "#8c7000" },
+  personal: { label: "내 업무", color: "#62666b" },
+} as const satisfies Record<DutyBandScope, { label: string; color: string }>;
+
+export function dutyBandScopeForTeam(team: string | null | undefined): DutyBandScope | undefined {
+  if (team === "행정팀") return "administration";
+  if (team === "교육팀") return "education";
+  return undefined;
+}
+
+export function dutyLeadTeamForBandScope(scope: DutyBandScope): DutyLeadTeam | null {
+  if (scope === "administration" || scope === "education") return dutyBandPalette[scope].label;
+  return null;
+}
+
+export function dutyOwnerLabel(task: Pick<SharedDuty, "calendar" | "metadata">) {
+  return task.calendar?.bandScope ? dutyBandPalette[task.calendar.bandScope].label : task.metadata?.leadTeam;
+}
+
+/** Calendar appearance only. Use a known team for shared records and keep private bands separate. */
+export function dutyBandScope(task: Pick<SharedDuty, "visibility" | "metadata" | "calendar">, assigneeTeam?: string | null): DutyBandScope | undefined {
+  if (task.calendar?.bandScope) return task.calendar.bandScope;
+  if (task.visibility === "private") return "personal";
+  return dutyBandScopeForTeam(task.metadata?.leadTeam ?? assigneeTeam);
+}
 
 function colorSeed(key: string): number {
   let hash = 2166136261;

@@ -71,7 +71,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await setupDotPlanDatabase();
     for (const migration of ["20261207111900_staff_duty_original_attachments", "20261207112100_staff_workflow_dot_plan_files",
       "20261207130000_staff_stage_help_targets", "20261207130001_staff_stage_help_original_scope",
-      "20261208012029_staff_evidence_access", "20261208012104_staff_submission_recall"]) {
+      "20261208012029_staff_evidence_access", "20261208012104_staff_submission_recall", "20261210103300_staff_duty_band_scope"]) {
       await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
     }
     // This external-account fixture supplies the project role lookup used by the real duty SQL.
@@ -89,12 +89,10 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await form.getByRole("textbox", { name: "업무 명", exact: true }).fill(workTitle);
     await form.getByRole("button", { name: "띠 업무", exact: true }).click();
     await enterSetting(form, "budget");
-    await form.getByLabel("지출 여부").selectOption("true");
-    await form.getByLabel("예산 출처").selectOption("지자체");
-    await form.getByLabel("결제 방식").selectOption("카드");
+    await form.getByRole("radio", { name: "지출 있음", exact: true }).check();
     await applySetting(form);
     await enterSetting(form, "classification");
-    await form.getByRole("combobox", { name: /주관 팀/ }).selectOption("교육팀");
+    await form.getByRole("group", { name: "주관", exact: true }).getByRole("radio", { name: "교육팀", exact: true }).check();
     await applySetting(form);
     await enterSetting(form, "stages");
     await form.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
@@ -169,7 +167,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await expect(detail.getByText("협조 마감", { exact: true }).locator("+ dd")).toHaveText(due);
     await expect(detail.getByText("협조 시작", { exact: true }).locator("+ dd")).toHaveText(day);
     await expect(detail.getByText("교육팀",{exact:true})).toBeVisible();
-    await expect(detail.getByText("지·카드",{exact:true})).toBeVisible();
+    await expect(detail.getByText("지출 있음",{exact:true})).toBeVisible();
     for (const width of [360,390,768,1109]) {
       await worker.setViewportSize({width,height:901});
       expect(await detail.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

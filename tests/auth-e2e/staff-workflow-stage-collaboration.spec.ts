@@ -210,7 +210,7 @@ test("a colleague follows their account notification to one private stage, repli
     await expect(more).toBeFocused();
     await more.press("Enter");
     await dotRequest.click();
-    await compose.getByRole("combobox", {name:/받는 담당자/}).selectOption(ids.operator);
+    await compose.locator(`input[name="help-recipients"][value="${ids.operator}"]`).check();
     await compose.getByRole("textbox", {name:"요청 내용"}).fill(note);
     await compose.getByRole("button", {name:"요청 보내기"}).click();
     await expect(compose).toHaveCount(0);

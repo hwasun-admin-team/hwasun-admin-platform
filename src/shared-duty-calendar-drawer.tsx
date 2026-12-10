@@ -10,6 +10,7 @@ import { WorkflowActionButton } from "./workflow-action-button";
 import { recordedDutyTitles } from "./shared-duty-board-defaults";
 import { DutyRepeatField, dutyRepeatLabels } from "./shared-duty-calendar-settings";
 import { dutyBudgetSummary } from "./shared-duty-metadata";
+import { dutyOwnerLabel } from "./shared-duty-calendar-colors";
 import { dutyDateSummary } from "./shared-duty-editor";
 import { dutyDateAdd } from "./staff-duty-progress";
 import { opsDate } from "./operations-model";
@@ -74,7 +75,7 @@ const fullDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone:
 const historyDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
 const workTypeLabels = { primary: "주업무", secondary: "부업무" } as const;
 const historyLabels = {
-  title: "업무명", section: "대분류", workType: "업무 구분", leadTeam: "주관 팀", budget: "지출·예산", memo: "업무 메모",
+  title: "업무명", section: "대분류", workType: "업무 구분", leadTeam: "주관", budget: "지출·예산", memo: "업무 메모",
   startOn: "시작일", dueOn: "마감일", startTime: "시작 시간", endTime: "종료 시간", recurrence: "반복",
   importance: "중요도", color: "업무 색상", schedule: "하위 업무 일정", sharedTeam: "공유 범위", completedAt: "수행 상태",
 } as const;
@@ -98,7 +99,7 @@ function formatHistoryValue(values: DutyDetailsHistoryValues, field: HistoryFiel
     case "completedAt": return values.completedAt === undefined ? "미기록" : values.completedAt
       ? "완료 · " + historyDate.format(new Date(values.completedAt)) : "진행 중";
     case "sharedTeam": return values.sharedTeam ? values.sharedTeam + "에 공유" : "비공개";
-    case "leadTeam": return values.metadata?.leadTeam ?? "미지정";
+    case "leadTeam": return dutyOwnerLabel({ calendar: calendar ?? undefined, metadata: values.metadata }) ?? "미지정";
     case "budget": return dutyBudgetSummary(values.metadata);
     case "memo": return values.metadata?.memo || "없음";
     case "startOn": return calendar?.startOn ? fullDate.format(new Date(calendar.startOn)) : "미정";

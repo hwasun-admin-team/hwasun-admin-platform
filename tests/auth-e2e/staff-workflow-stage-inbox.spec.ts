@@ -121,7 +121,7 @@ test("an authorized recipient follows the requested DOT and only pending incomin
   await detail.getByRole("button",{name:"닫기",exact:true}).click();
   await stage.getByRole("button", {name:seedStep.title + " 자료·도움 요청"}).click();
   await compose.getByRole("combobox",{name:"요청 대상"}).selectOption("stage");
-  await compose.getByRole("combobox",{name:/받는 담당자/}).selectOption(ids.operator);
+  await compose.getByRole("checkbox", {name:/합성 행정담당/}).check();
   await compose.getByRole("textbox",{name:"요청 내용"}).fill("검수표도 요청합니다.");
   await compose.locator("summary").filter({hasText:"이 단계의 요청"}).click();
   await earlier.click();
@@ -161,4 +161,53 @@ test("a stage-wide request opens the highlighted stage without selecting a DOT",
   await expect(stage.getByRole("heading", { name: seedStep.title, exact: true })).toBeFocused();
   await expect(stage.locator("[data-workflow-subtask][data-received-request]")).toHaveCount(0);
   await expect(detail).toContainText(request.note);
+});
+
+test("a mobile stage request can correct rejected requests and only retries the unconfirmed receipt", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const calls: { p_request_id: string; p_command: { recipientId: string; note: string } }[] = [];
+  await scenario(page, "staff", [seedCase(false)], {
+    flowRpc: route => route.fulfill({ json: { links: [], handoffs: [], recipients: [
+      { id: ids.operator, name: "합성 행정담당", team: "행정팀" },
+      { id: ids.applicant, name: "합성 교육담당", team: "교육팀" },
+      { id: ids.staff, name: "합성 요청자", team: "교육팀" },
+    ] } }),
+    helpRpc: (route, rpc) => {
+      if (rpc.endsWith("_count_v1")) return route.fulfill({ json: 0 });
+      if (!rpc.endsWith("_command_v1")) return route.fulfill({ json: [] });
+      const body = route.request().postDataJSON();
+      calls.push(body);
+      if (body.p_command.note === "수정이 필요한 초안") return route.fulfill({ status: 400, json: { code: "22023" } });
+      if (body.p_command.recipientId === ids.applicant && calls.length === 4) return route.fulfill({ json: {} });
+      return route.fulfill({ json: { id: "501e1260-093a-4978-b97a-0128c6999065" } });
+    },
+  });
+  await page.goto(`?view=common-staff-duties&dutyCase=${activeId}&dutyStep=${seedStep.key}`);
+  const stage = page.locator(`[data-workflow-step="${seedStep.key}"]`);
+  await stage.getByRole("button", { name: `${seedStep.title} 자료·도움 요청` }).click();
+  const compose = page.getByRole("dialog", { name: "자료·도움 요청", exact: true });
+  const recipients = compose.getByRole("group", { name: "받는 담당자 (자료 제공)" });
+  await recipients.getByRole("checkbox", { name: /합성 행정담당/ }).check();
+  await recipients.getByRole("checkbox", { name: /합성 교육담당/ }).check();
+  await expect(recipients.getByRole("checkbox", { name: /합성 요청자/ })).toHaveCount(0);
+  await expect(recipients.getByText("2명 선택")).toBeVisible();
+  const note = compose.getByRole("textbox", { name: "요청 내용" });
+  await note.fill("수정이 필요한 초안");
+  await compose.getByRole("button", { name: "요청 보내기", exact: true }).click();
+  await expect(compose.getByRole("listitem").filter({ hasText: "발송 실패" })).toHaveCount(2);
+  await expect(note).toBeEditable();
+  await expect(recipients.getByRole("checkbox", { name: /합성 행정담당/ })).toBeEnabled();
+
+  await note.fill("합성 확인표를 보내 주세요.");
+  await compose.getByRole("button", { name: "요청 보내기", exact: true }).click();
+  await expect(compose.getByRole("listitem").filter({ hasText: "합성 행정담당" })).toContainText("보냄");
+  await expect(compose.getByRole("listitem").filter({ hasText: "합성 교육담당" })).toContainText("발송 확인 필요");
+  expect(calls.slice(2).map(call => call.p_command.recipientId)).toEqual([ids.operator, ids.applicant]);
+  expect(calls[2].p_request_id).not.toBe(calls[3].p_request_id);
+
+  await compose.getByRole("button", { name: "요청 다시 보내기", exact: true }).click();
+  await expect(compose).toHaveCount(0);
+  await expect(stage).toContainText("담당자 2명에게 요청을 보냈습니다.");
+  expect(calls.slice(2).map(call => call.p_command.recipientId)).toEqual([ids.operator, ids.applicant, ids.applicant]);
+  expect(calls[4]).toEqual(calls[3]);
 });
