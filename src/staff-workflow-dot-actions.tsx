@@ -3,7 +3,7 @@ import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-butt
 import { WorkflowDotMove, type DotMoveControls } from "./staff-workflow-dot-move";
 import type { WorkflowStageSubtask } from "./staff-workflow-model";
 
-export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onToggleDone, onPlan, onHelp, materialsId, moveControls }: {
+export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onToggleDone, onPlan, onHelp, onInspect, inspected, materialsId, moveControls }: {
   dot: WorkflowStageSubtask;
   done: boolean;
   disabled: boolean;
@@ -11,6 +11,8 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
   onRemove?: (dot: WorkflowStageSubtask) => void;
   onPlan?: (dot: WorkflowStageSubtask) => void;
   onHelp?: (dot: WorkflowStageSubtask) => void;
+  onInspect?: (dot: WorkflowStageSubtask, opener: HTMLElement) => void;
+  inspected?: boolean;
   materialsId?: string;
   onToggleDone?: (dot: WorkflowStageSubtask) => void;
   moveControls?: DotMoveControls;
@@ -84,9 +86,11 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onRemove, onTo
     event.preventDefault(); items[next]?.focus({ preventScroll: true });
   }
 
-  if (!onToggleDone && !more) return null;
+  if (!onToggleDone && !onInspect && !more) return null;
   return <>
     <div className="workflow-controls workflow-timeline-branch-actions">
+      {onInspect && <WorkflowActionButton icon="checklist" disabled={disabled} aria-pressed={inspected}
+        label={"점 업무 정보 · " + dot.title} tooltip="점 업무 정보" onClick={event => onInspect(dot, event.currentTarget)} />}
       {onToggleDone && <WorkflowActionButton ref={completion} icon="check" disabled={disabled} aria-pressed={done}
         label={(done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + dot.title} tooltip={done ? "완료 취소" : "완료"}
         onClick={() => { restoreCompletion.current = true; onToggleDone(dot); }} />}

@@ -8,6 +8,7 @@ import { array, bool, date, integer, malformed, member, nullableUuid, record, st
 import { createStaffStageHelpApi } from "./staff-workflow-stage-help-api";
 import { createStaffStageMemoApi } from "./staff-workflow-stage-memos-api";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DutyShareCommand } from "./shared-duty-share";
 import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "./staff-workflow-flow";
 import { parseStaffWorkflowFile } from "./staff-workflow-files-api";
 import { createStaffPurchaseExecutionApi } from "./staff-purchase-execution-api";
@@ -54,6 +55,7 @@ const errors: Record<string, string> = {
   staff_workflow_invalid_files: "자료가 변경되었거나 공유할 권한이 없습니다. 원본 자료를 다시 선택해 주세요.",
   staff_workflow_invalid_recipient: "현재 기관에서 인계를 받을 수 있는 다른 담당자를 선택해 주세요.",
   staff_workflow_handoff_pending: "이 담당자에게 이미 인계를 보냈습니다. 최신 접수 상태를 확인해 주세요.",
+  staff_duty_share_dot_done: "이미 완료된 점 업무입니다. 다른 업무를 선택해 주세요.",
   staff_workflow_handoff_answered: "이 인계는 이미 처리되었습니다. 최신 접수 상태를 확인해 주세요.",
   staff_workflow_invalid_steps: "단계 제목, 예상 시간과 하위업무를 다시 확인해 주세요.",
 };
@@ -86,6 +88,7 @@ function step(input: unknown): WorkflowStep {
   return {
     key: string(v.key), title: string(v.title), requirement: member(v.requirement, workflowRequirementLabels),
     status: member(v.status, workflowStatusLabels), note: string(v.note), followUpOn: date(v.followUpOn),
+    ...(v.dotAutoCompleted == null ? {} : { dotAutoCompleted: bool(v.dotAutoCompleted) }),
     ...(v.hint == null ? {} : { hint: string(v.hint) }),
     ...parseWorkflowStepPlan(v, malformed),
   };
@@ -230,6 +233,13 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
           ((command.op === "return" || command.op === "accept") && command.handoffId !== id)) return malformed();
       request.release();
       return { id };
+    },
+    async shareDuty(command: DutyShareCommand) {
+      check();
+      const request = await reserveScopedDutyRequest(scope, "hwasun.staff-duty-share.v1.", command);
+      const receipt = await call("portal_staff_duty_share_v1", { p_request_id: request.id, p_command: command });
+      if (uuid(receipt.id) !== command.dutyId) return malformed();
+      request.release();
     },
     async command(command: WorkflowCommand, requestId: string) {
       const args = { p_request_id: requestId, p_command: normalizeWorkflowCommand(command) };

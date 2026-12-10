@@ -240,6 +240,40 @@ dl.shared-duty-drawer-category,
   color: var(--drawer-ink);
   box-shadow: -12px 0 32px #20344720;
 }
+.shared-duty-task-drawer[data-duty-companion][open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
+.shared-duty-task-drawer[data-duty-companion] > .shared-duty-calendar-drawer-heading { grid-row: 1; min-width: 0; }
+.shared-duty-task-drawer[data-duty-companion] > .shared-duty-calendar-drawer-body { grid-row: 3; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.shared-duty-companion-dock { grid-row: 2; min-width: 0; max-height: 40dvh; overflow: auto; overscroll-behavior: contain; }
+.shared-duty-companion {
+  display: grid; align-content: start; gap: .55rem; min-width: 0; padding: .7rem var(--drawer-inline-padding);
+  background: #f6f9fc; border-block-end: 1px solid var(--drawer-line); animation: duty-companion-enter 140ms ease-out;
+}
+.shared-duty-companion > header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.shared-duty-companion h3, .shared-duty-companion h4, .calendar-timeline-materials > p { margin: 0; overflow-wrap: anywhere; }
+.shared-duty-companion h3 { font-size: 1rem; }
+.calendar-timeline-materials { display: grid; gap: .6rem; min-width: 0; }
+.calendar-timeline-materials > details > summary { min-height: 2.5rem; padding: .45rem 0; cursor: pointer; }
+.shared-duty-overview-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.shared-duty-overview-actions button {
+  border: 1px solid var(--drawer-line); border-radius: .4rem; background: var(--drawer-pale); color: var(--drawer-accent);
+  padding: .25rem .55rem; min-height: 2.4rem; font: inherit; font-weight: 650;
+}
+.shared-duty-task-drawer[data-duty-companion] > .duty-drawer-leave { grid-column: 1; grid-row: 2; align-self: start; }
+@media (min-width: 54rem) {
+  .shared-duty-task-drawer[data-duty-companion][open] {
+    width: min(54rem, 100%); grid-template-columns: minmax(0, 1fr) minmax(0, 31rem); grid-template-rows: auto minmax(0, 1fr);
+  }
+  .shared-duty-task-drawer[data-duty-companion] > .shared-duty-calendar-drawer-heading,
+  .shared-duty-task-drawer[data-duty-companion] > .shared-duty-calendar-drawer-body,
+  .shared-duty-task-drawer[data-duty-companion] > .duty-drawer-leave { grid-column: 2; }
+  .shared-duty-task-drawer[data-duty-companion] > .shared-duty-calendar-drawer-body { grid-row: 2; }
+  .shared-duty-companion-dock {
+    grid-column: 1; grid-row: 1 / -1; max-height: none; background: #edf3f8; border-inline-end: 1px solid var(--drawer-line);
+  }
+  .shared-duty-companion { padding: .9rem; border-block-end: 0; }
+}
+@keyframes duty-companion-enter { from { opacity: 0; transform: translateX(4px); } to { opacity: 1; transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) { .shared-duty-companion { animation: none; } }
 .shared-duty-task-drawer > .shared-duty-calendar-drawer-heading {
   padding: 12px var(--drawer-inline-padding) 10px;
   border-block-start: 3px solid var(--drawer-accent);
@@ -306,7 +340,7 @@ dl.shared-duty-drawer-category,
 .shared-duty-task-drawer .shared-duty-summary-facts { font-size: .81rem; }
 .shared-duty-fact-list ul { display: grid; gap: 2px; margin: 4px 0 0; padding-inline-start: 1.2em; }
 .shared-duty-task-drawer .workflow-calendar-case { gap: 0; }
-.shared-duty-task-drawer .workflow-calendar-case > .workflow-detail-grid { padding-block: 16px; }
+.shared-duty-task-drawer .workflow-calendar-case > .workflow-detail-grid { padding-block: 8px; }
 .shared-duty-task-drawer .workflow-calendar-case .workflow-detail-grid > .workflow-panel {
   padding: 0;
   border: 0;
@@ -350,7 +384,12 @@ dl.shared-duty-drawer-category,
 .shared-duty-task-drawer .shared-duty-drawer-kicker [data-completed="false"],
 .shared-duty-task-drawer .workflow-step-status[data-status="active"] { background: var(--drawer-pale); color: var(--drawer-accent); }
 .shared-duty-task-drawer .workflow-timeline-card { background: #fff; border-color: var(--drawer-line); }
-.shared-duty-task-drawer .workflow-timeline > li[aria-current="step"] > .workflow-timeline-card { border-inline-start: 2px solid var(--drawer-accent); }
+.shared-duty-task-drawer .workflow-timeline > li:is([aria-current="step"], [data-drawer-inspected-step]) > .workflow-timeline-card {
+  border-color: var(--drawer-accent); box-shadow: inset 3px 0 var(--drawer-accent);
+}
+.shared-duty-task-drawer .workflow-timeline-branch[data-drawer-inspected-dot] {
+  border-color: var(--drawer-accent); background: var(--drawer-pale);
+}
 .shared-duty-task-drawer .workflow-timeline > li:not(:last-child)::after,
 .shared-duty-task-drawer .workflow-timeline-branch::before { background: var(--drawer-line); }
 .shared-duty-task-drawer .workflow-timeline .workflow-stage-marker { border-color: #b4c4d1; background: #f3f6f8; color: var(--drawer-muted); }
