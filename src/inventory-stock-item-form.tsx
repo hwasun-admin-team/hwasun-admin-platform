@@ -4,7 +4,9 @@ import { inspectionDate } from "./inventory-field-workspace";
 import { stockDate } from "./inventory-stock-export";
 import { StockPriceCell, type StockPriceEditor } from "./inventory-stock-price";
 import type { OpsItem } from "./operations-types";
-import type { InventorySnapshot } from "./smart-inventory-types";
+import type { InventorySnapshot, InventorySupportSource } from "./smart-inventory-types";
+import { StockSupportEditor } from "./inventory-stock-support-editor";
+import { inventorySupportIssuer } from "./inventory-support-source";
 import { categoryForSave, type StockItem } from "./inventory-stock-model";
 import { unassignedPurposeLabel } from "./inventory-stock-groups";
 
@@ -14,11 +16,13 @@ export type StockItemChange = {
   purposeId?: string | null;
 };
 export type SaveStockItem = (change: StockItemChange, source: InventorySnapshot) => Promise<boolean>;
+export type SaveStockSupport = (itemId: string, support: InventorySupportSource | null, source: InventorySnapshot) => Promise<boolean>;
 export type ItemEditor = {
   categories: [string, string][];
   locations: string[];
   disabled: boolean;
   save: SaveStockItem;
+  saveSupport?: SaveStockSupport;
 };
 
 function itemValues(row: StockItem, source: InventorySnapshot) {
@@ -49,6 +53,7 @@ export function StockItemDetails({ row, snapshot, editor, priceEditor }: {
   const purposeChanged = purposeId !== row.purposeId;
   const busy = !!editor?.disabled || saving;
   const dirty = !!draft && (itemChanged || purposeChanged);
+  const saveSupport = snapshot.itemSupports ? editor?.saveSupport : undefined;
 
   function change(patch: Partial<typeof values>) {
     setError("");
@@ -167,6 +172,7 @@ export function StockItemDetails({ row, snapshot, editor, priceEditor }: {
           onChange={e => update({ minimumQuantity: e.target.valueAsNumber })} />)}
       {cell("메모", data.notes || "미기재", editor && <textarea {...field("메모")} rows={1} maxLength={1000}
         placeholder="미기재" value={data.notes} onChange={e => update({ notes: e.target.value })} />, "si-stock-notes")}
+      {!saveSupport && row.support && cell("지원처", inventorySupportIssuer(row.support))}
     </dl>
     {editor && <div className="si-stock-item-actions">
       {stale && !saving ? <span role="alert">공동 원장이 갱신되었습니다. 취소를 눌러 최신 정보를 확인하세요.</span>
@@ -181,6 +187,8 @@ export function StockItemDetails({ row, snapshot, editor, priceEditor }: {
     {editor && review && <InventorySaveConfirmation itemName={row.item.data.name} changes={review.changes}
       disabled={busy || stale || !dirty} saving={saving}
       onCancel={() => setReview(null)} onConfirm={() => void confirmSave()} />}
+    {saveSupport && <StockSupportEditor itemId={row.item.id} support={row.support} snapshot={snapshot}
+      disabled={busy} otherDraft={dirty} save={saveSupport} />}
     <h3 className="si-stock-record-title" id={formId + "-records"}>재고 및 입출고 기록</h3>
     <dl className="si-stock-records" aria-labelledby={formId + "-records"}>
       {cell("현재 수량", stock.toLocaleString("ko-KR") + " " + row.item.data.unit)}

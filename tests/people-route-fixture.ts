@@ -249,7 +249,11 @@ export async function mockPeopleOperations(page: Page) {
         records: [],
       });
     }
-    if (path === "/rest/v1/rpc/portal_inventory_read_v1" || path === "/rest/v1/rpc/portal_inventory_field_read_v1") {
+    if (
+      path === "/rest/v1/rpc/portal_inventory_read_v1" ||
+      path === "/rest/v1/rpc/portal_inventory_field_read_v1" ||
+      path === "/rest/v1/rpc/portal_inventory_item_support_read_v1"
+    ) {
       const body = request.postDataJSON(), projectId = String(body.p_project_id);
       const token = request.headers().authorization?.replace(/^Bearer\s+/i, "");
       let actor: string | null = null;
@@ -258,6 +262,7 @@ export async function mockPeopleOperations(page: Page) {
         return ok({ code: "42501", message: "synthetic inventory access denied" }, 403);
       expect(request.method()).toBe("POST");
       expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true } : {}), p_project_id: projectId, p_expected_actor_id: actor });
+      if (path === "/rest/v1/rpc/portal_inventory_item_support_read_v1") return ok({ code: "PGRST202", message: "Synthetic legacy inventory support RPC" }, 404).catch(() => {});
       reads.push({ kind: "inventory", projectId });
       const result = (path.endsWith("portal_inventory_field_read_v1") ? inventoryFieldFixtureProjection : inventoryFixtureProjection)(snapshots.get(projectId)!, actor!, { write: true, recipients: true });
       inventoryReads.push({

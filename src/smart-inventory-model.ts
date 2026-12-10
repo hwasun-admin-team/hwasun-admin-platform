@@ -3,7 +3,7 @@ import type { OpsEntity, OpsRecord, OpsSnapshot } from "./operations-types";
 import type { InventoryCodeResolve, InventoryFieldSnapshot, InventoryInspection, InventoryItemLabel, InventoryLabelKind } from "./inventory-field-types";
 import { categoryForSave, parseInventoryCategory } from "./inventory-stock-model";
 import { readInventoryOrder } from "./inventory-orders";
-import type { InventoryClosedOrder, InventoryPurposeCommand } from "./smart-inventory-types";
+import type { InventoryClosedOrder, InventoryPurposeCommand, InventorySupportSource } from "./smart-inventory-types";
 import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
 import { inventoryContractVersion, type InventoryAuditEvent, type InventoryCommand, type InventoryCatalogCommand, type InventoryGroup, type InventoryGroupKind, type InventoryGroupLevel, type InventoryQuarterlyAudit, type InventoryQuarter, type InventoryReorderStatus, type InventoryItemNumber, type InventoryReorderIntent, type InventoryReceipt, type InventoryRecipient, type InventoryResolve, type InventoryScope, type InventorySnapshot, type InventoryTransaction } from "./smart-inventory-types";
 
@@ -335,6 +335,35 @@ export function parseInventoryFieldSnapshot(value: unknown, scope: InventoryScop
   return parseInventorySnapshot(value, scope) as InventoryFieldSnapshot;
 }
 
+function parseInventorySupportSource(input: unknown): InventorySupportSource {
+  if (!object(input)) fail("지원처를 선택하세요.");
+  if (input.kind === "educationOffice") {
+    exact(input, ["kind"]);
+    return { kind: "educationOffice" };
+  }
+  const row = exact(input, ["kind", "name"]);
+  if (row.kind !== "other" || typeof row.name !== "string" || /\p{Cc}/u.test(row.name)) fail("지원 기관명은 한 줄로 입력하세요.");
+  const name = row.name.trim();
+  if (!name || [...name].length > 80) fail("지원 기관명을 80자 이내로 입력하세요.");
+  if (name === "교육청") fail("교육청 지원은 목록에서 선택하세요.");
+  return { kind: "other", name };
+}
+
+export function parseInventoryItemSupportProjection(value: unknown, scope: InventoryScope) {
+  const row = exact(value, ["projectId", "actorId", "revision", "itemSupports"]);
+  if (row.projectId !== scope.projectId.toLowerCase() || row.actorId !== scope.userId.toLowerCase() || !integer(row.revision)) {
+    fail("계정·프로젝트에 맞지 않는 지원 물품 원장 응답입니다.");
+  }
+  const itemSupports = array(row.itemSupports).map(input => {
+    const entry = exact(input, ["itemId", "support"]);
+    const support = parseInventorySupportSource(entry.support);
+    if (support.kind === "other" && object(entry.support) && support.name !== entry.support.name) fail("지원 기관명을 확인하세요.");
+    return { itemId: uuid(entry.itemId), support };
+  });
+  unique(itemSupports.map(entry => entry.itemId));
+  return { revision: row.revision, itemSupports };
+}
+
 function parseCatalogCommand(input: ObjectValue): InventoryCatalogCommand {
   const common = ["type", "id", "expectedInventoryRevision"];
   if (!integer(input.expectedInventoryRevision)) fail("원장을 새로 고친 뒤 다시 확인하세요.");
@@ -414,6 +443,11 @@ export function parseInventoryCommand(input: unknown): InventoryCommand {
   switch (input.type) {
     case "createPurposeGroup": case "assignItemPurpose": case "formalizeQuickItem":
     case "createGroup": case "renameGroup": case "moveCategoryGroup": case "moveItems": case "quarterAudit": return parseCatalogCommand(input);
+    case "setItemSupport":
+      value = exact(input, ["type", "id", "expectedInventoryRevision", "support"]);
+      if (!integer(value.expectedInventoryRevision)) fail("원장을 새로 고친 뒤 다시 확인하세요.");
+      return { type: "setItemSupport", id: uuid(value.id), expectedInventoryRevision: value.expectedInventoryRevision,
+        support: value.support === null ? null : parseInventorySupportSource(value.support) };
     case "saveStockExpiry":
       value = exact(input, ["type", "id", "expectedInventoryRevision", "purchaseId", "lineIndex", "expiresOn"]);
       if (!integer(value.expectedInventoryRevision)) fail();
@@ -518,14 +552,14 @@ export function parseInventoryReceipt(value: unknown, scope: InventoryScope, req
   const row = exact(value, ["contractVersion", "projectId", "actorId", "requestId", "entity", "id", "revision", "qrToken"]);
   bound(row, scope);
   const entities = {
-    saveItem: "item", saveStockExpiry: "item", receive: "purchase", quickReceive: "purchase", saveLabel: "label", revokeLabel: "label",
+    saveItem: "item", setItemSupport: "item", saveStockExpiry: "item", receive: "purchase", quickReceive: "purchase", saveLabel: "label", revokeLabel: "label",
     inspect: "inspection", issueRecipientQr: "recipient", revokeRecipientQr: "recipient", dispatch: "movement", saveMovement: "movement",
     createPurposeGroup: "group", assignItemPurpose: "bulkMove", formalizeQuickItem: "item",
     createGroup: "group", renameGroup: "group", moveCategoryGroup: "group", moveItems: "bulkMove", quarterAudit: "quarterlyAudit", saveReorderIntent: "reorderIntent",
   } as const;
   const expectedEntity = command.type === "cancel" || command.type === "correctQuantity" || command.type === "correctTransactionLine" ? command.entity : entities[command.type];
   const expectedId = "id" in command ? command.id : command.learnerId;
-  const expectedRevision = command.type === "saveStockExpiry" || isPurposeCommand(command) ? command.expectedInventoryRevision + 1 : "expectedRevision" in command ? command.expectedRevision + 1 : 1;
+  const expectedRevision = command.type === "saveStockExpiry" || command.type === "setItemSupport" || isPurposeCommand(command) ? command.expectedInventoryRevision + 1 : "expectedRevision" in command ? command.expectedRevision + 1 : 1;
   if (row.requestId !== requestId || row.entity !== expectedEntity || row.id !== expectedId || row.revision !== expectedRevision || (command.type === "issueRecipientQr" ? !opsUUID(row.qrToken) : row.qrToken !== null)) fail("저장 결과와 요청의 연결을 확인하지 못했습니다.");
   return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), requestId, entity: expectedEntity, id: expectedId, revision: expectedRevision, qrToken: row.qrToken === null ? null : uuid(row.qrToken) };
 }

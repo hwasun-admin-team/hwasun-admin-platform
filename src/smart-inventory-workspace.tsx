@@ -60,7 +60,7 @@ import { InventoryOrdersWorkspace } from "./inventory-orders-workspace";
 import type { InventoryWorkflowFactory } from "./inventory-purchase-workflow";
 import { composeOrderReceiptNote, lockOrderForReceipt, validateOrderReceipt, type PurchaseOrderDraftLine, type InventoryOrderReceiptTarget } from "./inventory-orders";
 import { OrderDeliveryDialog, OrderLinkPicker, newOrderDeliveryFields, type OrderDelivery, type OrderDeliveryFields } from "./inventory-order-intake";
-import type { StockItemChange } from "./inventory-stock-item-form";
+import type { SaveStockSupport, StockItemChange } from "./inventory-stock-item-form";
 import type { SaveStockPrice } from "./inventory-stock-price";
 import { InventoryStockBrowser } from "./inventory-stock-browser";
 import { InventoryShortageWorkspace } from "./inventory-shortage-workspace";
@@ -1383,6 +1383,11 @@ export class SmartInventoryWorkspace {
     if (!line || line.itemId !== command.itemId || line.quantity !== command.quantity) return false;
     return this.perform(command, { kind: "correction" });
   };
+  saveStockSupport: SaveStockSupport = async (id, support, source) => {
+    if (!source.itemSupports || !this.ui.stockEditing || !this.stockSourceCurrent(source) ||
+        !source.operations.items.some(item => item.id === id && item.data.active)) return false;
+    return this.perform({ type: "setItemSupport", id, expectedInventoryRevision: source.revision, support }, { kind: "catalog" });
+  };
   async saveStockItem({ itemId, item, purposeId }: StockItemChange, source: InventorySnapshot) {
     if (!this.stockSourceCurrent(source)) return false;
     const current = source.operations.items.find(record => record.id === itemId);
@@ -1522,6 +1527,7 @@ export class SmartInventoryWorkspace {
         } else this.ui.message = this.ui.tab === "orders" ? "공동 원장에 발주를 저장했습니다." : "추가 주문 의견을 저장했습니다.";
       }
       if (command.type === "saveItem") this.ui.message = "물품 정보를 저장했습니다.";
+      if (command.type === "setItemSupport") this.ui.message = command.support ? "지원 정보를 저장했습니다." : "지원 표시를 해제했습니다.";
       if (command.type === "saveStockExpiry") this.ui.message = command.expiresOn ? "소비기한을 저장했습니다." : "소비기한을 해제했습니다.";
       if (command.type === "quarterAudit") this.ui.message = "재고 검수 결과를 저장했습니다.";
       if (command.type === "moveItems") this.ui.message = command.items.length + "종의 물품을 이동했습니다.";
@@ -2209,6 +2215,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             lookupCode={w.options.smart?.lookupCode ? code => w.options.smart!.lookupCode!(code, "stock") : undefined}
             saveStockItem={w.canWrite() ? (change, source) => w.saveStockItem(change, source) : undefined}
             saveStockPrice={w.canWrite() ? w.saveStockPrice : undefined}
+            saveStockSupport={d.stockEditing && w.canWrite() ? w.saveStockSupport : undefined}
             initialItemId={d.stockDetailItemId} onLabels={locked ? undefined : itemId => w.openLabels(itemId)}
             labelIds={d.labels} onSelectLabel={(id, selected) => w.selectLabel(id, selected)} onPrintSelection={() => w.openLabels(undefined, true)}
             canExport={() => w.canExportSnapshot(snapshot)}

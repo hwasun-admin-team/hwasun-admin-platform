@@ -9,7 +9,7 @@
 .smart-inventory .si-stock-viewbar { margin: 14px 0; gap: 8px 16px; }
 .smart-inventory .si-stock-viewbar label { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; cursor: pointer; min-height: 44px; }
 .smart-inventory .si-stock-viewbar input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; flex: 0 0 18px; padding: 0; margin: 0; }
-.smart-inventory .si-stock-views { flex-wrap: nowrap; gap: 2px; padding: 3px; margin-right: auto; border: 1px solid var(--si-line); background: var(--si-pale); border-radius: 8px; }
+.smart-inventory .si-stock-views { gap: 2px; padding: 3px; margin-right: auto; border: 1px solid var(--si-line); background: var(--si-pale); border-radius: 8px; }
 .smart-inventory .si-stock-views button { min-height: 44px; padding: 4px 12px; font-size: .84rem; border: 1px solid transparent; background: transparent; border-radius: 5px; }
 .smart-inventory .si-stock-views button[aria-pressed="true"] { background: white; color: var(--si-green); border-color: #aac6b8; }
 .smart-inventory .si-stock-list { overflow: hidden; border: 1px solid var(--si-line); border-radius: 9px; background: white; }
@@ -400,7 +400,22 @@
   vertical-align: middle;
   white-space: nowrap;
 }
-.smart-inventory .si-stock-purpose > summary { min-height: 44px; }
+.smart-inventory .si-stock-supported-name { min-width: 0; }
+.smart-inventory .si-stock-support-badge {
+  display: inline-block;
+  max-width: 100%;
+  padding: .07rem .35rem;
+  border: 1px solid #a8c6b8;
+  border-radius: 4px;
+  background: #e5f1eb;
+  color: #1b5946;
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+.smart-inventory :is(.si-stock-purpose, .si-stock-support) > summary { min-height: 44px; }
 .smart-inventory .si-stock-formal-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { categoryForSave, groupStockItems, inventoryStockRows, isWorkbenchSupplyCategory, parseInventoryCategory, sortStockItems } from "../src/inventory-stock-model";
-import { categoryRowsInDisplayOrder, stockCategoryTree } from "../src/inventory-stock-groups";
+import { categoryRowsInDisplayOrder, stockCategoryTree, stockMatchesWords, stockSearchText, stockSearchWords, stockSupportGroups } from "../src/inventory-stock-groups";
+import { inventorySupportLabel } from "../src/inventory-support-source";
 import { stockExportRows } from "../src/inventory-stock-export";
 import { stockQuantity } from "../src/operations-model";
 import type { OpsMovement, OpsRecord } from "../src/operations-types";
@@ -47,6 +48,30 @@ function stockSnapshot(): InventorySnapshot {
 }
 
 describe("inventory stock browser", () => {
+  it("groups and searches supported items by their saved source", () => {
+    const s = stockSnapshot();
+    expect(stockSupportGroups(inventoryStockRows(s))).toEqual([]);
+
+    s.itemSupports = [
+      { itemId: "a", support: { kind: "educationOffice" } },
+      { itemId: "b", support: { kind: "other", name: "화순 복지재단" } },
+      { itemId: "c", support: { kind: "educationOffice" } },
+      { itemId: "missing", support: { kind: "other", name: "별도 기관" } },
+    ];
+    const rows = inventoryStockRows(s);
+    expect(rows.map(row => row.support && inventorySupportLabel(row.support))).toEqual([
+      "교육청 지원", "화순 복지재단 지원", "교육청 지원", undefined,
+    ]);
+    expect(stockSupportGroups(rows).map(([name, members]) => [name, members.map(row => row.item.id)])).toEqual([
+      ["교육청", ["a", "c"]],
+      ["화순 복지재단", ["b"]],
+    ]);
+    const search = (query: string) => rows.filter(row => stockMatchesWords(stockSearchText(row), stockSearchWords(query))).map(row => row.item.id);
+    expect(search("교육청 색연필")).toEqual(["a"]);
+    expect(search("복지재단 지원")).toEqual(["b"]);
+    expect(search("지원물품")).toEqual(["a", "b", "c"]);
+  });
+
   it("selects workbench supplies by their saved classification at any level", () => {
     for (const category of [
       "문구·사무용품", "문구/사무", "행정 > 사무 용품 > 복사용지", "소모품 › 인쇄 › 라벨",

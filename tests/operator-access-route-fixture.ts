@@ -249,6 +249,11 @@ export async function mockOperatorAccessRoutes(page: Page) {
         write: permits(actor, "inventory", "write"), recipients: permits(actor, "inventory", "write") && permits(actor, "learners", "read"),
       }, id => base.lifecycle.records.some(row => row.id === id && row.deleted)));
     }
+    if (kind === "portal_inventory_item_support_read_v1") {
+      expect(request.method()).toBe("POST");
+      expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: actor });
+      return permits(actor, "inventory", "read") ? ok({ code: "PGRST202", message: "Synthetic legacy inventory support RPC" }, 404) : denied();
+    }
     if (kind.startsWith("portal_inventory_")) return denied();
     // The shared fixture still owns detailed roster and partial-account commands.
     // A revoked legacy operator must never fall through to its old broad authority.

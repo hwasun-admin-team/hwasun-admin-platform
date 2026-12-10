@@ -1,6 +1,6 @@
 import { inventoryPackageName } from "./inventory-package-name";
 import type { OpsRecord } from "./operations-types";
-import type { InventorySnapshot } from "./smart-inventory-types";
+import type { InventorySnapshot, InventorySupportSource } from "./smart-inventory-types";
 
 export type InventoryCategoryPath = { gwan: string; hang: string; mok: string };
 
@@ -41,6 +41,7 @@ export type StockItem = {
   displayName: string;
   purposeId?: string | null;
   purposeName?: string;
+  support?: InventorySupportSource;
   quick?: boolean;
   category: InventoryCategoryPath;
   stock: number;
@@ -83,10 +84,13 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
   const inspections = latestInventoryInspections(snapshot);
   const registrations = new Map(snapshot.itemRegistrations?.map(entry => [entry.itemId, entry.registeredAt]));
   const numbers = new Map(snapshot.itemNumbers?.map(entry => [entry.itemId, entry]));
+  const supports = new Map(snapshot.itemSupports?.map(row => [row.itemId, row.support]));
   const items = new Map<string, StockItem>();
   for (const item of snapshot.operations.items) {
     const number = numbers.get(item.id);
+    const support = supports.get(item.id);
     items.set(item.id, {
+      ...(support && { support }),
       purposeId: null, purposeName: undefined, quick: false,
       registeredAt: registrations.get(item.id), serial: number?.serial, productCode: number?.productCode,
       item, displayName: inventoryPackageName(item.data.name, item.data.spec), category: parseInventoryCategory(categories.get(item.id) ?? ""),

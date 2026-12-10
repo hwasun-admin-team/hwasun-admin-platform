@@ -78,6 +78,10 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
     expect(body.p_expected_actor_id).toBe(actorId);
     if (denied || !canReadProject(actorId, projectId)) return error(route);
     const state = data.get(projectId)!, path = new URL(route.request().url()).pathname;
+    if (path === "/rest/v1/rpc/portal_inventory_item_support_read_v1") {
+      expect(body).toEqual({ p_project_id: projectId, p_expected_actor_id: actorId });
+      return error(route, "PGRST202", 404);
+    }
     if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
       expect(body.p_include_catalog).toBe(true); reads.push(projectId);
       return ok(route, { ...clone(state), actorId, permissions: { ...state.permissions, write: writable } });
