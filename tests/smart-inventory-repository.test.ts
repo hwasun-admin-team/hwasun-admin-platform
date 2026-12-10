@@ -17,7 +17,7 @@ function fixture() {
 
 it("verifies actor before and after scoped RPCs and accepts only their complete contracts", async () => {
   const f = fixture(); expect(await f.repository.read(scope)).toEqual({ ...snapshot(), labels: [], inspections: [] }); expect(f.getUser).toHaveBeenCalledTimes(2);
-  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true });
+  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_dispatch_batch: true });
   expect(await f.repository.command(scope, requestId, command())).toEqual(receipt());
   expect(await f.repository.resolve(scope, "item", itemId)).toEqual(itemResolution());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_resolve_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_kind: "item", p_value: itemId });
@@ -75,11 +75,12 @@ it("uses the old read only when the catalog overload is missing and binds catalo
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   expect(await f.repository.read(scope)).not.toHaveProperty("groups");
-  expect(f.rpc).toHaveBeenNthCalledWith(5, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(6, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(7, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(8, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
+  expect(f.rpc).toHaveBeenNthCalledWith(6, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(7, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(8, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(9, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
   f.rpc.mockClear();
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
   await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });
@@ -154,4 +155,28 @@ it("sends purpose operations to their revision-guarded endpoint and never falls 
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   await expect(f.repository.command(scope, requestId, cases[2][0])).rejects.toThrow();
   expect(f.rpc).toHaveBeenCalledOnce();
+});
+
+it("opts in to batch dispatch and verifies the ordered receipt of all movements", async () => {
+  const f = fixture();
+  f.rpc.mockResolvedValueOnce({ data: { ...snapshot(), labels: [], inspections: [], dispatchBatch: true }, error: null });
+  await expect(f.repository.read(scope)).resolves.toMatchObject({ dispatchBatch: true });
+  const batch = {
+    type: "dispatchBatch" as const, id: itemId, date: "2026-11-12", reason: "물품 대장 시험 배부",
+    lines: [
+      { id: "a8000000-0000-4000-8000-000000000001", itemId, expectedItemRevision: 1, recipientId: "a5000000-0000-4000-8000-000000000001", quantity: 2 },
+      { id: "a8000000-0000-4000-8000-000000000002", itemId, expectedItemRevision: 1, recipientId: "a5000000-0000-4000-8000-000000000002", quantity: 1 },
+    ],
+  };
+  const movementIds = batch.lines.map(line => line.id);
+  const acknowledgement = { ...receipt(), entity: "dispatchBatch", id: batch.id, movementIds };
+  f.rpc.mockResolvedValueOnce({ data: acknowledgement, error: null });
+  await expect(f.repository.command(scope, requestId, batch)).resolves.toEqual(acknowledgement);
+  expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_dispatch_batch_command_v1", {
+    p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId, p_command: batch,
+  });
+  f.rpc.mockResolvedValueOnce({ data: { ...acknowledgement, movementIds: [...movementIds].reverse() }, error: null });
+  await expect(f.repository.command(scope, requestId, batch)).rejects.toMatchObject({ code: "indeterminate" });
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "23514", details: "inventory dispatch batch line 2" } });
+  await expect(f.repository.command(scope, requestId, batch)).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("배부 2번째 행") });
 });

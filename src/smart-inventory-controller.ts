@@ -180,7 +180,8 @@ export class SmartInventoryController implements SmartInventoryPort {
       return;
     }
     if (error instanceof InventoryValidationError || error instanceof InventoryCloudError && ["invalid", "conflict"].includes(error.code)) {
-      if (mutation && this.pending?.command.type === "dispatch") forgetPendingReceipt(this.dispatchPrefix, this.pending.id);
+      if (mutation && this.pending && (this.pending.command.type === "dispatch" || this.pending.command.type === "dispatchBatch"))
+        forgetPendingReceipt(this.dispatchPrefix, this.pending.id);
       this.pending = null;
       this.value.busy = false;
       this.value.resolving = false;
@@ -243,7 +244,7 @@ export class SmartInventoryController implements SmartInventoryPort {
       this.value.mutationOutcome = "uncertain";
       this.emit(); return false;
     }
-    if (!this.pending && (this.value.phase !== "ready" || !this.value.snapshot?.permissions.write || (command.type === "dispatch" || command.type === "issueRecipientQr" || command.type === "revokeRecipientQr") && !this.value.snapshot.permissions.recipients)) {
+    if (!this.pending && (this.value.phase !== "ready" || !this.value.snapshot?.permissions.write || (command.type === "dispatch" || command.type === "dispatchBatch" || command.type === "issueRecipientQr" || command.type === "revokeRecipientQr") && !this.value.snapshot.permissions.recipients)) {
       this.value.message = "현재 물품 수정·수령인 확인 권한을 확인한 뒤 다시 진행하세요.";
       this.emit(); return false;
     }
@@ -296,7 +297,11 @@ export class SmartInventoryController implements SmartInventoryPort {
         }
       }
     }
-    if (command.type === "dispatch" && !this.pending) {
+    if (!this.pending && command.type === "dispatchBatch" && !this.value.snapshot?.dispatchBatch) {
+      this.value.message = "여러 물품 배부를 지원하는 공동 원장을 먼저 확인하세요.";
+      this.emit(); return false;
+    }
+    if ((command.type === "dispatch" || command.type === "dispatchBatch") && !this.pending) {
       if (this.value.dispatchRecovery) return false;
       this.value.recoveryStorageUnavailable = !!this.repository.lookupDispatch && !rememberPendingReceipt(this.dispatchPrefix, id);
     }
@@ -311,7 +316,7 @@ export class SmartInventoryController implements SmartInventoryPort {
       const receipt = await this.repository.command(scope, id, this.pending.command);
       if (!this.current(scope, token)) return false;
       committed = true;
-      if (command.type === "dispatch") { forgetPendingReceipt(this.dispatchPrefix, id); this.value.recoveryStorageUnavailable = false; }
+      if (command.type === "dispatch" || command.type === "dispatchBatch") { forgetPendingReceipt(this.dispatchPrefix, id); this.value.recoveryStorageUnavailable = false; }
       this.pending = null;
       this.value.pendingRequestId = null;
       this.value.lastReceipt = receipt;

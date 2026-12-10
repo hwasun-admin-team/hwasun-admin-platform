@@ -49,6 +49,8 @@ import { filterInventoryJournal, inventoryJournal, journalCsvRows, journalDates,
 import { downloadInventoryCsv } from "./inventory-csv";
 import "./inventory-issue-history.css";
 import { DispatchRoster } from "./inventory-dispatch-roster";
+import { inspectLedgerDispatch, ledgerDispatchLine, maxLedgerDispatchLines, type LedgerDispatchDraft } from "./inventory-ledger-dispatch";
+import { LedgerDispatchPanel } from "./inventory-ledger-dispatch-panel";
 import "./inventory-dispatch.css";
 import { InventoryDialog } from "./inventory-dialog";
 import { EvidencePhotoCamera, usesNativePhotoCamera } from "./evidence-photo-camera";
@@ -181,10 +183,10 @@ type UIState = {
   manualReceive: ReceiveDraft | null; manualSheet: string;
   item: ItemDraft | null; movement: MovementDraft | null; correction: JournalCorrection | null;
   openLabelReview?: boolean; labels: Set<string>; productLabelCopies: Map<string, string>; includeProductLabels: boolean; recipientSearch: string; message: string; error: boolean;
-  scan: ScanState; savedLabels: InventoryLabelInput[]; field: InventoryFieldUI;
+  scan: ScanState; ledgerDispatch?: LedgerDispatchDraft; savedLabels: InventoryLabelInput[]; field: InventoryFieldUI;
 };
 type ConfirmedVendorLinks = { vendor: string; codes: (string | undefined)[]; choices: { source: ReceiptVendorLine; itemId: string }[] };
-type ActionContext = { kind: "receive" | "quickReceive" | "orderReceive"; labels: InventoryLabelInput[]; printAfterSave?: boolean; printProducts?: boolean; vendorLinks?: ConfirmedVendorLinks } | { kind: "inspection"; itemId: string; name: string; code: string } | { kind: "label"; labelId: string } | { kind: "revokeLabel"; itemId: string } | { kind: "dispatch" } | { kind: "item" } | { kind: "movement" } | { kind: "correction" } | { kind: "catalog" } | { kind: "cancel"; scan?: boolean } | { kind: "recipient"; learnerId: string; print: boolean };
+type ActionContext = { kind: "receive" | "quickReceive" | "orderReceive"; labels: InventoryLabelInput[]; printAfterSave?: boolean; printProducts?: boolean; vendorLinks?: ConfirmedVendorLinks } | { kind: "inspection"; itemId: string; name: string; code: string } | { kind: "label"; labelId: string } | { kind: "revokeLabel"; itemId: string } | { kind: "dispatch" | "ledgerDispatch" } | { kind: "item" } | { kind: "movement" } | { kind: "correction" } | { kind: "catalog" } | { kind: "cancel"; scan?: boolean } | { kind: "recipient"; learnerId: string; print: boolean };
 const emptyItem = (): OpsItem => ({ name: "", spec: "", unit: "개", kind: "consumable", location: "", minimumQuantity: 0, active: true, notes: "" });
 const newLine = (): ReceiptLine => ({ key: crypto.randomUUID(), newId: crypto.randomUUID(), itemId: "", expectedRevision: 0, name: "", spec: "", unit: "개", category: "", categorySource: "missing", kind: "consumable", location: "", quantity: "", unitPrice: "", acquisitionDate: "", expiresOn: "", raw: "" });
 const newReceive = (): ReceiveDraft => ({ id: crypto.randomUUID(), date: "", vendor: "", documentType: "manual", reference: "", notes: "", evidenceId: null, evidenceOperationId: crypto.randomUUID(), lines: [newLine()], confirmed: false, warnings: [], rawText: "" });
@@ -251,7 +253,7 @@ export class SmartInventoryWorkspace {
     const labelDirty = d.field.panel === "label" && (saved ? label.generate || label.kind !== saved.kind || label.value !== saved.value : !label.generate && !!label.value);
     const receiveDirty = !this.activeDocumentSaved() && (!!d.file || !!d.sheet || receiveHasInput(d.receive));
     const manualDirty = !!d.activeDocumentId && (receiveHasInput(d.manualReceive) || !!d.manualSheet);
-    return d.localBusy || !!d.receivingOrder || d.documents.some(row => row.status !== "saved") || d.field.quick.lines.length > 0 || labelDirty || !!this.options.smart?.hasPendingWork || !!d.item || !!d.movement || !!d.correction || !!d.scan.item && d.scan.stage !== "done" || receiveDirty || manualDirty;
+    return d.localBusy || !!d.receivingOrder || d.documents.some(row => row.status !== "saved") || d.field.quick.lines.length > 0 || labelDirty || !!this.options.smart?.hasPendingWork || !!d.item || !!d.movement || !!d.correction || !!d.scan.item && d.scan.stage !== "done" || !!d.ledgerDispatch?.lines.length && d.ledgerDispatch.step !== "done" || receiveDirty || manualDirty;
   }
   state() { return this.options.smart?.state() ?? fallbackState(); }
   viewState() { return this.options.smart?.readViewState?.() ?? this.state(); }
@@ -265,10 +267,12 @@ export class SmartInventoryWorkspace {
       (this.options.permissions?.()?.learners.read !== false || this.options.testRecipients?.() === true);
   }
   canDispatch() { return this.canWrite() && this.canReadRecipients(); }
+  canLedgerDispatch() { return this.snapshot()?.dispatchBatch === true && this.canDispatch(); }
   recoveringDispatch() { return !!this.viewState().dispatchRecovery && this.canDispatch(); }
   private clearRecipientAccess() {
     if (this.ui.tab === "scan" || !this.canWrite()) this.stopCamera(false);
     this.ui.scan = newScan();
+    delete this.ui.ledgerDispatch;
     this.ui.recipientSearch = "";
     if (this.ui.correction?.entity === "movement" && this.ui.correction.learnerId) this.ui.correction = null;
     this.recipientPdfAbort?.abort();
@@ -1454,11 +1458,16 @@ export class SmartInventoryWorkspace {
     const success = await service.retry();
     if (!this.current(token)) return;
     if (success) await this.confirmed(token);
-    else if (pending?.command.type === "dispatch" && this.pendingAction === pending && this.ui.scan.stage === "posting") {
+    else if (pending && this.pendingAction === pending) {
       const state = this.viewState();
       if (!state.pendingRequestId && (state.mutationOutcome === "invalid" || state.mutationOutcome === "conflict")) {
-        this.ui.scan.stage = pending.command.recipientId ? "review" : "recipient";
-        this.pendingAction = null;
+        if (pending.command.type === "dispatch" && this.ui.scan.stage === "posting") {
+          this.ui.scan.stage = pending.command.recipientId ? "review" : "recipient";
+          this.pendingAction = null;
+        } else if (pending.command.type === "dispatchBatch" && this.ui.ledgerDispatch?.step === "posting") {
+          this.ui.ledgerDispatch.step = "review";
+          this.pendingAction = null;
+        }
       }
     }
     this.notify();
@@ -1536,6 +1545,11 @@ export class SmartInventoryWorkspace {
     else if (context.kind === "correction") this.ui.correction = null;
     else if (context.kind === "cancel") { this.ui.correction = null; if (context.scan) this.ui.scan.doneCanceled = true; this.ui.message = "취소와 재고 원복을 확인했습니다. 원래 기록과 처리 이력은 보존됩니다."; }
     else if (context.kind === "dispatch") { this.ui.scan.stage = "done"; this.ui.scan.done = receipt; this.ui.message = "배부와 재고 차감을 확인했습니다."; }
+    else if (context.kind === "ledgerDispatch" && this.ui.ledgerDispatch) {
+      this.ui.ledgerDispatch.step = "done";
+      this.ui.ledgerDispatch.confirmedMovementIds = receipt.movementIds;
+      this.ui.message = "선택한 배부 전표와 재고 차감을 확인했습니다.";
+    }
     else if (context.kind === "recipient" && context.print && receipt.qrToken) {
       const recipient = this.snapshot()?.recipients.find(row => row.id === context.learnerId);
       if (recipient) await this.printRecipient({ ...recipient, qrToken: receipt.qrToken });
@@ -1612,7 +1626,7 @@ export class SmartInventoryWorkspace {
     if (notify) this.notify();
   }
   async startCamera() {
-    if (this.ui.tab !== "scan" || this.ui.scan.cameraActive || this.locked() || this.recoveringDispatch() || !this.canDispatch() || !["item", "recipient"].includes(this.ui.scan.stage)) return;
+    if (this.ui.tab !== "scan" || this.ui.scan.cameraActive || this.locked() || this.recoveringDispatch() || !this.canDispatch() || !["item", "recipient"].includes(this.ui.scan.stage) || (this.ui.ledgerDispatch && !this.ui.ledgerDispatch.scanTarget)) return;
     const video = this.host?.querySelector<HTMLVideoElement>("#smart-inventory-camera");
     if (!video?.isConnected || document.visibilityState === "hidden") return;
     const token = this.generation, cameraToken = this.fieldCameraGeneration, stage = this.ui.scan.stage;
@@ -1636,6 +1650,98 @@ export class SmartInventoryWorkspace {
   resetScan() {
     if (this.locked()) return;
     this.stopCamera(false); this.ui.scan = newScan(); this.ui.message = ""; this.notify();
+  }
+  beginLedgerDispatch(itemIds: string[]) {
+    const snapshot = this.snapshot();
+    if (!snapshot || this.ui.tab !== "stock" || this.locked() || this.recoveringDispatch() ||
+        !this.activeInventoryScope() || !this.canLedgerDispatch()) return;
+    const draft: LedgerDispatchDraft = this.ui.ledgerDispatch?.step === "entry" ? this.ui.ledgerDispatch
+      : { step: "entry", assignment: "one", recipientId: "", lines: [] };
+    const selected = new Set(draft.lines.map(line => line.itemId));
+    const items = new Map(snapshot.operations.items.map(item => [item.id, item]));
+    const available = [...new Set(itemIds)].filter(id => items.get(id)?.data.active && stockQuantity(snapshot.operations, id) > 0);
+    const added = available.filter(id => !selected.has(id));
+    if (!available.length) { this.say("현재 재고가 있는 물품을 선택하세요.", true); return; }
+    if (draft.lines.length + added.length > maxLedgerDispatchLines) {
+      this.say("한 번에 배부할 수 있는 항목은 최대 " + maxLedgerDispatchLines + "건입니다.", true); return;
+    }
+    this.stopCamera(false);
+    this.ui.scan = newScan();
+    delete draft.scanTarget;
+    for (const id of added) draft.lines.push(ledgerDispatchLine(id));
+    this.ui.ledgerDispatch = draft;
+    this.openWorkspaceTab("scan");
+    this.say(available.length < itemIds.length ? "현재 재고를 확인할 수 있는 품목을 배부 목록에 담았습니다." : "물품별 수량과 수령인을 확인하세요.");
+  }
+  addLedgerDispatchLine(itemId: string) {
+    const draft = this.ui.ledgerDispatch, snapshot = this.snapshot();
+    if (!draft || !snapshot || this.ui.tab !== "scan" || draft.step !== "entry" ||
+        draft.assignment !== "separate" || this.locked() || this.recoveringDispatch() || !this.canLedgerDispatch() ||
+        draft.lines.length >= maxLedgerDispatchLines || !draft.lines.some(line => line.itemId === itemId) ||
+        !snapshot.operations.items.some(item => item.id === itemId && item.data.active)) return;
+    draft.lines.push(ledgerDispatchLine(itemId));
+    this.notify();
+  }
+  startLedgerRecipientScan(target: string) {
+    const draft = this.ui.ledgerDispatch;
+    if (!draft || this.ui.tab !== "scan" || draft.step !== "entry" || this.locked() || this.recoveringDispatch() ||
+        !this.canLedgerDispatch() || !(draft.assignment === "one" ? target === "all" : draft.lines.some(line => line.id === target))) return false;
+    this.stopCamera(false);
+    draft.scanTarget = target;
+    this.ui.scan = { ...newScan(), stage: "recipient" };
+    this.ui.message = ""; this.ui.error = false;
+    this.notify();
+    return true;
+  }
+  cancelLedgerRecipientScan() {
+    const draft = this.ui.ledgerDispatch;
+    if (!draft?.scanTarget || this.locked()) return;
+    this.stopCamera(false);
+    delete draft.scanTarget;
+    this.ui.scan = newScan();
+    this.notify();
+  }
+  setLedgerRecipient(target: string, recipientId: string) {
+    const draft = this.ui.ledgerDispatch, recipient = this.snapshot()?.recipients.find(row => row.id === recipientId);
+    if (!draft || !recipient || this.ui.tab !== "scan" || draft.step !== "entry" ||
+        this.locked() || this.recoveringDispatch() || !this.canLedgerDispatch()) return false;
+    if (draft.assignment === "one" && target === "all") draft.recipientId = recipient.id;
+    else if (draft.assignment === "separate") {
+      const line = draft.lines.find(row => row.id === target);
+      if (!line) return false;
+      line.recipientId = recipient.id;
+    } else return false;
+    this.cancelLedgerRecipientScan();
+    this.ui.message = ""; this.ui.error = false;
+    this.notify();
+    return true;
+  }
+  async confirmLedgerDispatch() {
+    const draft = this.ui.ledgerDispatch, snapshot = this.snapshot();
+    if (!draft || !snapshot || this.ui.tab !== "scan" || draft.step !== "review" || this.locked() ||
+        this.recoveringDispatch() || !this.activeInventoryScope() || !this.canLedgerDispatch()) return;
+    const { rows, ready } = inspectLedgerDispatch(snapshot, draft);
+    if (!ready) { this.say("현재 재고·수령인과 맞지 않는 배부 행을 수정하세요.", true); return; }
+    const lines = rows.flatMap(row => row.item && row.recipient ? [{
+      id: row.id, itemId: row.item.id, expectedItemRevision: row.item.revision, recipientId: row.recipient.id, quantity: row.quantity,
+    }] : []);
+    if (lines.length !== rows.length) return;
+    draft.step = "posting";
+    this.notify();
+    try {
+      await this.perform({ type: "dispatchBatch", id: crypto.randomUUID(), date: seoulToday(), reason: "물품 대장 선택 배부", lines }, { kind: "ledgerDispatch" });
+    } finally {
+      if (this.ui.ledgerDispatch === draft && draft.step === "posting" && !this.viewState().pendingRequestId) {
+        draft.step = "review";
+        this.notify();
+      }
+    }
+  }
+  finishLedgerDispatch(tab: "scan" | "stock" | "history") {
+    if (!this.ui.ledgerDispatch || this.locked() || this.recoveringDispatch()) return;
+    delete this.ui.ledgerDispatch;
+    this.resetScan();
+    if (tab !== "scan") this.openWorkspaceTab(tab);
   }
   nextRecipient(stage: "recipient" | "roster" = "recipient") {
     const d = this.ui.scan;
@@ -1711,8 +1817,10 @@ export class SmartInventoryWorkspace {
       if (stage === "item" && result.kind === "item") {
         this.ui.scan.camera = ""; this.ui.scan.item = result; this.ui.scan.stage = "quantity"; this.ui.scan.quantity = "1"; this.ui.scan.raw = ""; this.ui.message = ""; this.notify();
         requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#si-dispatch-quantity")?.focus());
-      } else if (stage === "recipient" && result.kind === "recipient" && this.ui.scan.item) {
-        await this.postDispatch(result.recipient, "qr");
+      } else if (stage === "recipient" && result.kind === "recipient") {
+        const target = this.ui.ledgerDispatch?.scanTarget;
+        if (target) this.setLedgerRecipient(target, result.recipient.id);
+        else if (this.ui.scan.item) await this.postDispatch(result.recipient, "qr");
       }
     } catch (error) { if (this.current(token) && cameraToken === this.fieldCameraGeneration) this.say((error as Error).message, true); }
     finally { if (this.current(token)) this.notify(); }
@@ -2209,6 +2317,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             lookupCode={w.options.smart?.lookupCode ? code => w.options.smart!.lookupCode!(code, "stock") : undefined}
             saveStockItem={w.canWrite() ? (change, source) => w.saveStockItem(change, source) : undefined}
             saveStockPrice={w.canWrite() ? w.saveStockPrice : undefined}
+            onDispatch={w.canLedgerDispatch() && !w.recoveringDispatch() ? ids => w.beginLedgerDispatch(ids) : undefined}
             initialItemId={d.stockDetailItemId} onLabels={locked ? undefined : itemId => w.openLabels(itemId)}
             labelIds={d.labels} onSelectLabel={(id, selected) => w.selectLabel(id, selected)} onPrintSelection={() => w.openLabels(undefined, true)}
             canExport={() => w.canExportSnapshot(snapshot)}
@@ -3052,6 +3161,8 @@ function DispatchRecoveryNotice({ w, recovery }: { w: SmartInventoryWorkspace; r
 
 function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot }) {
   const permission = w.canDispatch(), d = permission ? w.ui.scan : newScan(), locked = w.locked() || w.recoveringDispatch();
+  const ledger = permission && w.canLedgerDispatch() ? w.ui.ledgerDispatch : undefined;
+  const ledgerRecipientScan = !!ledger?.scanTarget;
   const scanEntry = useRef<HTMLHeadingElement>(null);
   const alignedScanner = useRef(false);
   const manualInput = useRef<HTMLInputElement>(null);
@@ -3060,7 +3171,7 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
   const resumeAfterUtility = useRef(false);
   useEffect(() => {
     const previous = document.title;
-    document.title = "물품 QR 배부 · 화순장애인평생교육원";
+    document.title = "물품 배부 · 화순장애인평생교육원";
     w.focusScanEntry(scanEntry.current);
     return () => { document.title = previous; w.stopCamera(false); };
   }, [w]);
@@ -3080,6 +3191,7 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
       if (utility === "recipient") setUtility(null);
       return;
     }
+    if (ledger && !ledgerRecipientScan) return;
     if (manual && !locked && !utility && (d.stage === "item" || d.stage === "recipient")) manualInput.current?.focus();
     if (manual || locked || utility || (d.stage !== "item" && d.stage !== "recipient") || d.autoCameraStage === d.stage) return;
     function startWhenVisible() {
@@ -3091,10 +3203,10 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
     startWhenVisible();
     document.addEventListener("visibilitychange", startWhenVisible);
     return () => document.removeEventListener("visibilitychange", startWhenVisible);
-  }, [w, permission, d, d.stage, locked, utility, manual]);
+  }, [w, permission, d, d.stage, locked, utility, manual, ledger, ledgerRecipientScan]);
   useEffect(() => {
-    if (permission && (d.stage === "roster" || d.stage === "review")) scanEntry.current?.focus();
-  }, [permission, d.stage]);
+    if (permission && (d.stage === "roster" || d.stage === "review" || ledgerRecipientScan)) scanEntry.current?.focus();
+  }, [permission, d.stage, ledgerRecipientScan]);
   function openUtility(which: "recipient" | "shortcut") {
     resumeAfterUtility.current = d.cameraActive;
     w.stopCamera(false); setUtility(which);
@@ -3119,16 +3231,19 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
   const progress = <LedgerSteps label="QR 배부 절차" steps={["물품 확인", "수량 확인", "수령인 확인", "처리 결과"]}
     current={({ item: 0, quantity: 1, recipient: 2, roster: 2, review: 2, posting: 3, done: 3 })[d.stage]} />;
   const recipients = (permission ? s.recipients : []).filter(row => [row.name, row.institutionNumber].join(" ").includes(w.ui.recipientSearch)).sort((a, b) => a.name.localeCompare(b.name, "ko") || a.id.localeCompare(b.id));
-  return <section className="si-dispatch" aria-label="물품 QR 배부">
-    {!permission && <p className="si-permission">물품 수정과 수령인 확인 권한이 있어야 QR 배부를 진행할 수 있습니다.</p>}
-    {permission && d.stage !== "quantity" && progress}
+  return <section className="si-dispatch" aria-label="물품 배부">
+    {!permission && <p className="si-permission">물품 수정과 수령인 확인 권한이 있어야 물품 배부를 진행할 수 있습니다.</p>}
+    {permission && !ledger && d.stage !== "quantity" && progress}
     <div className="si-scan-card" hidden={!permission}>
-      <h2 ref={scanEntry} tabIndex={-1}>{d.stage === "recipient" ? "수령인 QR 스캔" : d.stage === "roster" ? "수령인 명부" : d.stage === "review" ? "배부 내용 확인" : "물품 QR 배부"}</h2>
+      <h2 ref={scanEntry} tabIndex={-1}>{d.stage === "recipient" ? "수령인 QR 스캔" : ledger ? "물품 대장에서 배부" : d.stage === "roster" ? "수령인 명부" : d.stage === "review" ? "배부 내용 확인" : "물품 QR 배부"}</h2>
+      {ledger && !ledgerRecipientScan && <LedgerDispatchPanel workspace={w} snapshot={s} draft={ledger} locked={locked} />}
+      {(!ledger || ledgerRecipientScan) && <>
       <div className="si-camera" hidden={!d.cameraActive}>
         <video id="smart-inventory-camera" muted playsInline aria-label={d.stage === "recipient" ? "수령인 QR 카메라" : "물품 QR 카메라"} />
         <div className="si-camera-guide" aria-hidden="true" />
       </div>
       {(d.stage === "item" || d.stage === "recipient") && <>
+        {ledgerRecipientScan && <p className="si-scan-mini">수령인 QR을 읽으면 배부 목록에 수령인이 지정됩니다.</p>}
         {d.stage === "recipient" && d.item && <div className="si-scan-mini"><b>{inventoryPackageName(d.item.item.data.name, d.item.item.data.spec)}</b>
           <span>{d.quantity} {d.item.item.data.unit} · 수령인 QR을 읽으면 즉시 배부가 확정됩니다.</span></div>}
         {d.camera && !manual && <p className="si-camera-status" role="status">{d.camera}</p>}
@@ -3144,11 +3259,14 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
               aria-describedby="si-dispatch-code-help" enterKeyHint="done" disabled={!manual || locked}
               onChange={e => { d.raw = e.target.value; w.notify(); }} />
           </Field>
-          <button type="submit" className="si-primary" disabled={!manual || locked || !d.raw.trim()}>{d.stage === "item" ? "물품 확인" : "배부 확정"}</button>
+          <button type="submit" className="si-primary" disabled={!manual || locked || !d.raw.trim()}>{d.stage === "item" ? "물품 확인" : ledgerRecipientScan ? "수령인 확인" : "배부 확정"}</button>
           <small id="si-dispatch-code-help">{d.stage === "item" ? "외장 스캐너로 물품 라벨을 읽거나 등록된 바코드 번호를 입력하세요." : "수령인 카드의 QR을 스캐너로 읽거나 복사한 코드를 붙여 넣으세요."}</small>
         </form>
-        {d.stage === "recipient" && <button type="button" disabled={locked} onClick={() => w.nextRecipient("roster")}>명부에서 수령인 선택</button>}
-        {d.stage === "recipient" && <button className="si-text-button" disabled={locked} onClick={() => { w.stopCamera(false); d.stage = "quantity"; d.raw = ""; w.notify(); }}>← 수량으로 돌아가기</button>}
+        {ledgerRecipientScan && <button type="button" onClick={() => w.cancelLedgerRecipientScan()} disabled={locked}>배부 목록으로 돌아가기</button>}
+        {!ledger && d.stage === "item" && w.canLedgerDispatch() && <button type="button" disabled={locked}
+          onClick={() => w.openWorkspaceTab("stock")}>물품 대장에서 선택</button>}
+        {!ledger && d.stage === "recipient" && <button type="button" disabled={locked} onClick={() => w.nextRecipient("roster")}>명부에서 수령인 선택</button>}
+        {!ledger && d.stage === "recipient" && <button className="si-text-button" disabled={locked} onClick={() => { w.stopCamera(false); d.stage = "quantity"; d.raw = ""; w.notify(); }}>← 수량으로 돌아가기</button>}
       </>}
       {d.stage === "quantity" && d.item && <InventoryDialog title="불출 수량 확인" closeDisabled={locked}
         onClose={() => { w.resetScan(); requestAnimationFrame(() => scanEntry.current?.focus()); }}>
@@ -3177,6 +3295,7 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
       {permission && (d.stage === "roster" || d.stage === "review") && <DispatchRoster workspace={w} snapshot={s} locked={locked} />}
       {d.stage === "posting" && w.viewState().mutationOutcome !== "uncertain" && <div className="si-posting" role="status"><span className="si-spinner" aria-hidden="true" /><h3>배부 결과를 확인하고 있습니다</h3><p>중복 스캔을 멈췄습니다. 결과가 확인될 때까지 기다려 주세요.</p></div>}
       {d.stage === "done" && d.item && <div className="si-done"><span className="si-done-icon" aria-hidden="true">✓</span><h3>{d.doneCanceled ? "배부 취소·재고 원복 완료" : "배부 완료"}</h3><p><b>{d.recipient?.name}</b> · {inventoryPackageName(d.item.item.data.name, d.item.item.data.spec)}</p><strong>{d.quantity} {d.item.item.data.unit}</strong><p>현재 원장 재고 {stockQuantity(s.operations, d.item.item.id).toLocaleString("ko-KR")} {d.item.item.data.unit}</p><div className="si-actions"><button className="si-primary si-large" onClick={() => w.resetScan()} disabled={locked}>다음 물품 스캔</button>{!d.doneCanceled && <button disabled={locked || !w.canWrite()} onClick={() => w.cancelLastDispatch()}>방금 배부 취소·재고 원복</button>}</div></div>}
+      </>}
     </div>
     <div className="si-actions si-dispatch-tools">
       {permission && <button type="button" disabled={locked} aria-haspopup="dialog" onClick={() => openUtility("recipient")}>수령인 QR 발급·인쇄</button>}
