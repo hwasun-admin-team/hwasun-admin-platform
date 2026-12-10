@@ -201,3 +201,23 @@ it("blocks purpose writes on legacy projections and preserves the exact selectio
   expect(await f.controller.retry()).toBe(true);
   expect(f.commandRpc).toHaveBeenLastCalledWith(scope, requestId, original);
 });
+
+it("writes support metadata only when supported and preserves the exact request on uncertain retry", async () => {
+  const f = fixture();
+  await ready(f);
+  const edit = { type: "setItemSupport" as const, id: itemId, expectedInventoryRevision: 0, support: { kind: "other" as const, name: "지역 복지기관" } };
+  expect(await f.controller.command(edit)).toBe(false);
+  expect(f.commandRpc).not.toHaveBeenCalled();
+
+  const ledger = snapshot();
+  ledger.operations.items = [itemRecord()];
+  ledger.itemSupports = [];
+  f.read.mockResolvedValue(ledger);
+  await f.controller.refresh();
+  const original = structuredClone(edit);
+  f.commandRpc.mockRejectedValueOnce(new InventoryCloudError("indeterminate", "응답 미확인", true));
+  expect(await f.controller.command(edit, requestId)).toBe(false);
+  edit.support.name = "변경";
+  expect(await f.controller.retry()).toBe(true);
+  expect(f.commandRpc).toHaveBeenLastCalledWith(scope, requestId, original);
+});

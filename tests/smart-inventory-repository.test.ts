@@ -1,14 +1,21 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { SupabaseSmartInventoryRepository } from "../src/smart-inventory-repository";
-import { actor, command, deferred, itemId, itemResolution, projectId, receipt, requestId, scope, snapshot } from "./smart-inventory-fixtures";
+import { actor, command, deferred, itemId, itemRecord, itemResolution, projectId, receipt, requestId, scope, snapshot } from "./smart-inventory-fixtures";
+
+const fieldRead = "portal_inventory_field_read_v1";
+const supportRead = "portal_inventory_item_support_read_v1";
+const missingRpc = { data: null, error: { code: "PGRST202" } };
 
 function fixture() {
   let active = actor;
   let authCallback: (event: string, session: { user: { id: string } } | null) => void = () => {};
   const unsubscribe = vi.fn();
   const getUser = vi.fn(async () => ({ data: { user: { id: active } }, error: null }));
-  const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => ({ data: name === "portal_inventory_field_read_v1" ? { ...snapshot(), labels: [], inspections: [] } : name === "portal_inventory_command_v1" ? receipt(args.p_command as ReturnType<typeof command>, args.p_request_id as string) : itemResolution(), error: null }));
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => {
+    if (name === supportRead) return missingRpc;
+    return { data: name === fieldRead ? { ...snapshot(), labels: [], inspections: [] } : name === "portal_inventory_command_v1" ? receipt(args.p_command as ReturnType<typeof command>, args.p_request_id as string) : itemResolution(), error: null };
+  });
   const channel = vi.fn();
   const client = { auth: { getUser, onAuthStateChange: (callback: typeof authCallback) => { authCallback = callback; return { data: { subscription: { unsubscribe } } }; } }, rpc, channel } as unknown as SupabaseClient;
   const repository = new SupabaseSmartInventoryRepository(client);
@@ -40,12 +47,12 @@ it("clones mutation data before authentication and binds the acknowledgement to 
 
 it("fences late account/project results and rejects a changed actor after a successful RPC", async () => {
   const f = fixture(), gate = deferred<{ data: unknown; error: null }>(); f.rpc.mockImplementationOnce(() => gate.promise);
-  const old = f.repository.read(scope).catch(error => error); await vi.waitFor(() => expect(f.rpc).toHaveBeenCalledOnce());
+  const old = f.repository.read(scope).catch(error => error); await vi.waitFor(() => expect(f.rpc).toHaveBeenCalledTimes(2));
   f.change(itemId); gate.resolve({ data: snapshot(), error: null }); expect(await old).toMatchObject({ code: "access" });
   const g = fixture(); g.getUser.mockResolvedValueOnce({ data: { user: { id: actor } }, error: null }).mockResolvedValueOnce({ data: { user: { id: itemId } }, error: null });
   await expect(g.repository.command(scope, requestId, command())).rejects.toMatchObject({ code: "access", mayHaveCommitted: true });
   const h = fixture(), late = deferred<{ data: unknown; error: null }>(); h.rpc.mockImplementationOnce(() => late.promise);
-  const previous = h.repository.read(scope).catch(error => error); await vi.waitFor(() => expect(h.rpc).toHaveBeenCalledOnce());
+  const previous = h.repository.read(scope).catch(error => error); await vi.waitFor(() => expect(h.rpc).toHaveBeenCalledTimes(2));
   h.rpc.mockResolvedValueOnce({ data: { ...snapshot(), labels: [], inspections: [], projectId: itemId, operations: { ...snapshot().operations, projectId: itemId } }, error: null });
   await h.repository.read({ ...scope, projectId: itemId }); late.resolve({ data: snapshot(), error: null }); expect(await previous).toMatchObject({ code: "access" });
 });
@@ -68,22 +75,21 @@ it("reads by request without opening a realtime channel and still fences dispose
 
 it("uses the old read only when the catalog overload is missing and binds catalog writes to field receipts", async () => {
   const f = fixture();
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  f.rpc.mockImplementation(async (name, args) => name === supportRead || args.p_include_catalog ? missingRpc : { data: { ...snapshot(), labels: [], inspections: [] }, error: null });
   expect(await f.repository.read(scope)).not.toHaveProperty("groups");
-  expect(f.rpc).toHaveBeenNthCalledWith(5, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(6, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(7, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(8, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
+  const fieldRequests = f.rpc.mock.calls.filter(([name]) => name === fieldRead).map(([, args]) => args);
+  const scopeArgs = { p_project_id: projectId, p_expected_actor_id: actor };
+  expect(fieldRequests).toHaveLength(8);
+  expect(fieldRequests.slice(4)).toEqual([
+    { ...scopeArgs, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true },
+    { ...scopeArgs, p_include_catalog: true, p_include_closed_orders: true },
+    { ...scopeArgs, p_include_catalog: true },
+    scopeArgs,
+  ]);
   f.rpc.mockClear();
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
   await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });
-  expect(f.rpc).toHaveBeenCalledOnce();
+  expect(f.rpc.mock.calls.filter(([name]) => name === fieldRead)).toHaveLength(1);
   const create = { type: "createGroup" as const, id: itemId, kind: "location" as const, value: "수납함", expectedInventoryRevision: 0 };
   f.rpc.mockResolvedValueOnce({ data: { ...receipt(), id: itemId, entity: "group" }, error: null });
   expect(await f.repository.command(scope, requestId, create)).toMatchObject({ id: itemId, entity: "group" });
@@ -153,5 +159,67 @@ it("sends purpose operations to their revision-guarded endpoint and never falls 
   f.rpc.mockClear();
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   await expect(f.repository.command(scope, requestId, cases[2][0])).rejects.toThrow();
+  expect(f.rpc).toHaveBeenCalledOnce();
+});
+
+it("pairs support badges with the same scoped ledger revision and retries only one mismatched pair", async () => {
+  const f = fixture();
+  const base = snapshot();
+  const ledger = { ...base, labels: [], inspections: [], operations: { ...base.operations, items: [itemRecord()] } };
+  const itemSupports = [{ itemId, support: { kind: "educationOffice" } }];
+  const projection = { projectId, actorId: actor, revision: 1, itemSupports };
+  let reads = 0;
+  f.rpc.mockImplementation(async name => ({
+    data: name === supportRead ? projection : { ...ledger, revision: reads++ },
+    error: null,
+  }));
+  await expect(f.repository.read(scope)).resolves.toMatchObject({ revision: 1, itemSupports });
+  expect(f.rpc).toHaveBeenCalledTimes(4);
+  expect(f.rpc).toHaveBeenCalledWith(supportRead, { p_project_id: projectId, p_expected_actor_id: actor });
+
+  f.rpc.mockClear();
+  f.rpc.mockImplementation(async name => ({ data: name === supportRead ? projection : ledger, error: null }));
+  await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "conflict" });
+  expect(f.rpc).toHaveBeenCalledTimes(4);
+});
+
+it("distinguishes an empty support list from a missing RPC and rejects unauthorized or malformed projections", async () => {
+  const f = fixture();
+  const ledger = { ...snapshot(), labels: [], inspections: [] };
+  const base = { projectId, actorId: actor, revision: ledger.revision, itemSupports: [] };
+  const mark = { itemId, support: { kind: "other", name: "복지기관" } };
+  const mockProjection = (data: unknown, error: unknown = null) => {
+    f.rpc.mockImplementation(async name => name === supportRead ? { data, error } : { data: ledger, error: null });
+  };
+  await expect(f.repository.read(scope)).resolves.not.toHaveProperty("itemSupports");
+  mockProjection(base);
+  await expect(f.repository.read(scope)).resolves.toHaveProperty("itemSupports", []);
+  for (const invalid of [null, { ...base, projectId: itemId }, { ...base, actorId: itemId },
+    { ...base, itemSupports: [mark, mark] }, { ...base, itemSupports: [mark] }]) {
+    mockProjection(invalid);
+    await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "unavailable" });
+  }
+  mockProjection(null, { code: "42501" });
+  await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });
+});
+
+it("saves or clears a support source on its own revision-guarded RPC", async () => {
+  const f = fixture();
+  const edit = { type: "setItemSupport" as const, id: itemId, expectedInventoryRevision: 8 };
+  for (const support of [{ kind: "other", name: "  복지기관  " } as const, null]) {
+    f.rpc.mockResolvedValueOnce({ data: { ...receipt(), revision: 9 }, error: null });
+    await expect(f.repository.command(scope, requestId, { ...edit, support })).resolves.toMatchObject({ entity: "item", id: itemId, revision: 9 });
+    expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_item_support_command_v1", {
+      p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId,
+      p_command: { ...edit, support: support && { kind: "other", name: "복지기관" } },
+    });
+  }
+  f.rpc.mockClear();
+  for (const name of [" ", "교육청", "지원\n기관", "가".repeat(81)]) {
+    await expect(f.repository.command(scope, requestId, { ...edit, support: { kind: "other", name } })).rejects.toMatchObject({ code: "invalid" });
+  }
+  expect(f.rpc).not.toHaveBeenCalled();
+  f.rpc.mockResolvedValueOnce(missingRpc);
+  await expect(f.repository.command(scope, requestId, { ...edit, support: null })).rejects.toMatchObject({ code: "invalid", mayHaveCommitted: false });
   expect(f.rpc).toHaveBeenCalledOnce();
 });

@@ -42,6 +42,7 @@ export type InventoryQuarterlyAudit = InventoryAuditEvidence & {
   at: string;
 };
 type InventoryRevisionGuard = { id: string; expectedInventoryRevision: number };
+export type InventorySupportSource = { kind: "educationOffice" } | { kind: "other"; name: string };
 export type InventoryPurposeGroup = { id: string; name: string };
 export type InventoryItemPurpose = {
   itemId: string; purposeId: string | null; quickPurchaseId: string | null; formalizedAt: string | null;
@@ -90,6 +91,8 @@ export type InventorySnapshot = {
   /** A sparse per-item projection. Missing rows have no purpose or quick-receipt origin. */
   purposeGroups?: InventoryPurposeGroup[];
   itemPurposes?: InventoryItemPurpose[];
+  /** Present when the server supports recording an item's support source. */
+  itemSupports?: { itemId: string; support: InventorySupportSource }[];
 };
 export type InventoryReceiveLine = {
   itemId: string;
@@ -103,6 +106,7 @@ export type InventoryReceiveLine = {
   unitPrice: number | null;
 };
 export type InventoryCommand =
+  | (InventoryRevisionGuard & { type: "setItemSupport"; support: InventorySupportSource | null })
   | { type: "saveStockExpiry"; id: string; purchaseId: string | null; lineIndex: number | null; expiresOn: string | null; expectedInventoryRevision: number }
   | { type: "saveItem"; id: string; expectedRevision: number; data: OpsItem; category: string }
   | { type: "receive"; id: string; date: string; vendor: string; documentType: OpsPurchase["documentType"]; evidenceId: string | null; reference: string; notes: string; lines: InventoryReceiveLine[] }
