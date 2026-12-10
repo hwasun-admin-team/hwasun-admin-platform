@@ -66,7 +66,7 @@ async function setup(page: Page) {
         if (!record || !snapshot.itemSupports || command.expectedInventoryRevision !== snapshot.revision) {
           throw new Error("Support fixture revision mismatch");
         }
-        revision = record.revision;
+        revision = snapshot.revision + 1;
         snapshot.itemSupports = snapshot.itemSupports.filter(row => row.itemId !== command.id);
         if (command.support) snapshot.itemSupports.push({ itemId: command.id, support: command.support });
       } else if (command.type === "saveMovement") {

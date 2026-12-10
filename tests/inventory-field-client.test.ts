@@ -86,7 +86,12 @@ function remote() {
   let active = actor;
   const getUser = vi.fn(async () => ({ data: { user: { id: active } }, error: null }));
   const getSession = vi.fn(async () => ({ data: { session: active ? { user: { id: active } } : null }, error: null }));
-  const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => ({ data: name === "portal_inventory_field_read_v1" ? fieldSnapshot() : name === "portal_inventory_code_resolve_v1" ? unknown(args.p_code as string) : acknowledgement(args.p_command as InventoryCommand, args.p_request_id as string), error: null }));
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => {
+    if (name === "portal_inventory_item_support_read_v1") return { data: null, error: { code: "PGRST202" } };
+    return { data: name === "portal_inventory_field_read_v1" ? fieldSnapshot()
+      : name === "portal_inventory_code_resolve_v1" ? unknown(args.p_code as string)
+      : acknowledgement(args.p_command as InventoryCommand, args.p_request_id as string), error: null };
+  });
   const client = { auth: { getUser, getSession, onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) }, rpc } as unknown as SupabaseClient;
   const repository = new SupabaseSmartInventoryRepository(client);
   return { repository, getUser, getSession, rpc, actor: (value: string) => { active = value; } };
@@ -95,7 +100,8 @@ function remote() {
 it("keeps server identity checks for reads and writes, and makes one network request per scanned code", async () => {
   const f = remote();
   expect(await f.repository.read(scope)).toEqual(fieldSnapshot());
-  expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true });
+  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_item_support_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
+  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true });
   await f.repository.command(scope, requestId, inspect());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_command_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId, p_command: inspect() });
   await f.repository.command(scope, requestId, command());
