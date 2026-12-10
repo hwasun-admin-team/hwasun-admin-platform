@@ -41,7 +41,8 @@ for (const width of [320, 360, 390]) {
       expect(box.height).toBeGreaterThanOrEqual(24);
       expect(box.y).toBeGreaterThanOrEqual(previousBottom - 1);
       previousBottom = box.y + box.height;
-      await expect(card).toHaveCSS("border-inline-start-color", "rgb(112, 57, 152)");
+      await expect(card).toHaveAttribute("data-calendar-band-scope", "education");
+      await expect(card).toHaveCSS("border-inline-start-color", "rgb(140, 112, 0)");
     }
     const more = week.locator(`[data-overflow-date="${overlap}"]`);
     await expect(more).toHaveText("+2");
