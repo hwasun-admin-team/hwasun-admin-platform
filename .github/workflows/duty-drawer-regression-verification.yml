@@ -1,4 +1,4 @@
-name: Duty drawer regression verification
+name: Duty release candidate verification
 on:
   push:
     branches:
@@ -8,9 +8,9 @@ permissions:
   contents: read
 
 jobs:
-  browser-regressions:
+  core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       CI: "true"
       VITE_DATA_MODE: demo
@@ -21,8 +21,400 @@ jobs:
         with:
           ref: 6e9d3eb3e9e7437491ddf490770949768e45168e
           persist-credentials: false
-      - name: Verify candidate revision
+      - name: Verify release candidate revision
         run: test "$(git rev-parse HEAD)" = "6e9d3eb3e9e7437491ddf490770949768e45168e"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit and local SQL tests
+        run: npm test
+      - name: Worktree and delivery guard tests
+        run: npm run test:team
+      - name: Protected preview security tests
+        run: npm run test:cloudflare
+      - name: Build without production connection settings
+        # This job already ran typecheck on the same checkout.
+        run: node scripts/cloudflare-build.mjs --check
+
+  browser-demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e9d3eb3e9e7437491ddf490770949768e45168e
+          persist-credentials: false
+      - name: Verify release candidate revision
+        run: test "$(git rev-parse HEAD)" = "6e9d3eb3e9e7437491ddf490770949768e45168e"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select the matching Chromium executable
+        id: browser_runtime
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      # Collect all suite failures after browser setup; any failed step still fails the job.
+      - name: Timetable B4 and A4 print preflight
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npm run test:e2e -- tests/e2e/operations-education.spec.ts --grep 'prints as one'
+      - name: Isolated collaboration preview browser tests
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npm run test:collaboration-ui
+      - name: Demo browser regression tests
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npm run test:e2e
+      - name: Staff duty planner and access isolation regressions
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npx playwright test --config playwright.duty.config.ts
+      - name: Education and official draft feedback regressions
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npx playwright test --config playwright.education-review.config.ts
+
+  browser-auth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e9d3eb3e9e7437491ddf490770949768e45168e
+          persist-credentials: false
+      - name: Verify release candidate revision
+        run: test "$(git rev-parse HEAD)" = "6e9d3eb3e9e7437491ddf490770949768e45168e"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select the matching Chromium executable
+        id: browser_runtime
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      # Do not hide later regression failures behind an earlier suite failure.
+      - name: Mock authentication isolation tests
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npm run test:auth-ui -- --reporter=list
+      - name: Education directory hydration and dashboard regressions
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npx playwright test --config playwright.education-review-auth.config.ts
+      - name: Missing development configuration guard
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npm run test:cloud-ui
+      - name: Missing production configuration guard
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        run: npm run test:production-ui
+
+  education-postgres-check:
+    name: education-postgres-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e9d3eb3e9e7437491ddf490770949768e45168e
+          persist-credentials: false
+      - name: Verify release candidate revision
+        run: test "$(git rev-parse HEAD)" = "6e9d3eb3e9e7437491ddf490770949768e45168e"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+      - name: Start an isolated fictional-data PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-education-pg \
+            --label hwasun.task=education-shared-foundation --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-education-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Non-superuser migration and independent-session race checks
+        env:
+          HWASUN_EDUCATION_PG_TEST: "1"
+        run: node --test tests/education-cloud-postgres.test.mjs
+      - name: Remove only this job's test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-education-pg 2>/dev/null)" = "education-shared-foundation" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-education-pg
+          fi
+      - name: Start an isolated synthetic-document PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-document-pg \
+            --label hwasun.task=actual-document-editor --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-document-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Document ACL, immutable-version and independent-session race checks
+        env:
+          HWASUN_DOCUMENT_PG_TEST: "1"
+        run: node --test tests/document-cloud-postgres.test.mjs
+      - name: Remove only this job's document test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-document-pg 2>/dev/null)" = "actual-document-editor" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-document-pg
+          fi
+
+      - name: Start an isolated protected-foundation PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-foundation-pg \
+            --label hwasun.task=foundation-data-intake --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-foundation-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Protected foundation ACL and independent-session revision checks
+        env:
+          HWASUN_FOUNDATION_PG_TEST: "1"
+        run: node --test tests/foundation-cloud-postgres.test.mjs
+      - name: Remove only this job's protected-foundation test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-foundation-pg 2>/dev/null)" = "foundation-data-intake" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-foundation-pg
+          fi
+
+
+      - name: Start an isolated operating-ledger PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-operations-pg \
+            --label hwasun.task=editable-operations-ledger --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-operations-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Operating ledger ACL, capacity and stock revision checks
+        env:
+          HWASUN_OPERATIONS_PG_TEST: "1"
+        run: node --test tests/operations-ledger-postgres.test.mjs
+      - name: Remove only this job's operating-ledger test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-operations-pg 2>/dev/null)" = "editable-operations-ledger" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-operations-pg
+          fi
+
+      - name: Start an isolated people-directory PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-people-pg \
+            --label hwasun.task=people-profiles-and-import --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-people-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: People directory ACL, profile revision and import race checks
+        env:
+          HWASUN_PEOPLE_PG_TEST: "1"
+        run: node --test tests/people-directory-postgres.test.mjs
+      - name: Remove only this job's people-directory test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-people-pg 2>/dev/null)" = "people-profiles-and-import" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-people-pg
+          fi
+
+      - name: Start an isolated account-access PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-account-access-pg \
+            --label hwasun.task=account-link-and-scoped-access --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-account-access-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Account access ACL, approval, category and revocation race checks
+        env:
+          HWASUN_ACCOUNT_ACCESS_PG_TEST: "1"
+        run: node --test tests/account-access-postgres.test.mjs
+      - name: Remove only this job's account-access test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-account-access-pg 2>/dev/null)" = "account-link-and-scoped-access" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-account-access-pg
+          fi
+
+      - name: Start an isolated people-lifecycle PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-lifecycle-pg \
+            --label hwasun.task=account-link-and-scoped-access --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-lifecycle-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: People lifecycle ACL, delete restore and independent-session race checks
+        env:
+          HWASUN_LIFECYCLE_PG_TEST: "1"
+        run: node --test tests/people-lifecycle-postgres.test.mjs
+      - name: Remove only this job's people-lifecycle test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-lifecycle-pg 2>/dev/null)" = "account-link-and-scoped-access" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-lifecycle-pg
+          fi
+
+
+      - name: Start an isolated smart-inventory PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-inventory-pg \
+            --label hwasun.task=smart-inventory-qr --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994 \
+            postgres -c wal_level=logical
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-inventory-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Smart inventory ACL, intake replay and independent-session stock race checks
+        env:
+          HWASUN_INVENTORY_PG_TEST: "1"
+        run: node --test tests/smart-inventory-postgres.test.mjs
+      - name: Remove only this job's smart-inventory test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-inventory-pg 2>/dev/null)" = "smart-inventory-qr" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-inventory-pg
+          fi
+      - name: Start an isolated operator-appointments PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-operator-access-pg \
+            --label hwasun.task=operator-appointments --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-operator-access-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Operator appointment authority, last-manager and independent-session race checks
+        env:
+          HWASUN_OPERATOR_ACCESS_PG_TEST: "1"
+        run: node --test tests/operator-access-postgres.test.mjs
+      - name: Remove only this job's operator-appointments test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-operator-access-pg 2>/dev/null)" = "operator-appointments" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-operator-access-pg
+          fi
+      - name: Start an isolated synthetic internal-staff PostgreSQL 17 database
+        shell: bash
+        run: |
+          docker --host=unix:///var/run/docker.sock run --detach --name hwasun-staff-directory-pg \
+            --label hwasun.task=staff-directory-import --network none \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=256m \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+          for attempt in {1..30}; do
+            if docker --host=unix:///var/run/docker.sock exec hwasun-staff-directory-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Internal-staff protected import, source replay and independent-session conflict checks
+        env:
+          HWASUN_STAFF_DIRECTORY_PG_TEST: "1"
+        run: node --test tests/staff-directory-postgres.test.mjs
+      - name: Remove only this job's staff-directory test container
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(docker --host=unix:///var/run/docker.sock inspect --format '{{ index .Config.Labels "hwasun.task" }}' hwasun-staff-directory-pg 2>/dev/null)" = "staff-directory-import" ]; then
+            docker --host=unix:///var/run/docker.sock rm --force hwasun-staff-directory-pg
+          fi
+
+  develop-drawer-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 683bb56dac858dcc7af3b861b5aea334465fa3d0
+          persist-credentials: false
+      - name: Verify candidate revision
+        run: test "$(git rev-parse HEAD)" = "683bb56dac858dcc7af3b861b5aea334465fa3d0"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
