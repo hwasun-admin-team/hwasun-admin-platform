@@ -112,6 +112,11 @@ for (const kind of ["instructor", "staff", "volunteer"] as const) {
     expect(api.signups[0]).not.toHaveProperty("app_metadata");
     await expect(page.locator("#login-form")).toBeVisible();
     await expect(page.locator("#notice")).toContainText("메일");
+    const guidance = page.locator("#auth-guidance-dialog");
+    await expect(guidance).toHaveAttribute("data-stage", "signup-sent");
+    await expect(guidance.getByRole("listitem")).toHaveCount(3);
+    await expect(guidance.getByRole("listitem").nth(1)).toContainText("Confirm email address");
+    await expect(guidance.getByRole("listitem").nth(2)).toContainText("로그인");
     await expect(page.locator("#pending-observer-page")).toHaveCount(0);
     const saved = await page.evaluate(() => JSON.stringify({ local: Object.entries(localStorage), session: Object.entries(sessionStorage) }));
     expect(saved).not.toContain(profile.name); expect(saved).not.toContain(profile.phone); expect(saved).not.toContain(signupPassword);
@@ -151,6 +156,7 @@ test("mobile signup and its required-field dialog fit a narrow screen and remain
   await page.setViewportSize({ width: 390, height: 844 });
   const api = await mockOnboarding(context);
   await page.goto("/?view=signup", { waitUntil: "networkidle" }); await fillSignup(page, null);
+  await expect(page.locator("#signup-form [name=signupPhone]")).toHaveAttribute("placeholder", "예: 010-1234-5678");
   await expect(page.locator("#signup-form [name=signupKind]")).toHaveCount(3);
   await expect(page.locator("#signup-form [name=signupKind][value=staff]").locator("..")).toHaveText("직원");
   await submitSignup(page); await expect(page.locator("#signup-validation-dialog")).toBeVisible();

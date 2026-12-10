@@ -68,6 +68,7 @@ import { accessEntryView } from "./access-entry";
 import "./access-entry.css";
 import { privacyNoticeHref, signupPrivacyNoticeView } from "./privacy-notice";
 import "./privacy-entry.css";
+import "./portal-account-entry.css";
 import { releaseStage, requiresLoginEntry } from "./release-access";
 import { AcademicScheduleWorkspace, isSchedulePage, scheduleWorkspaceView } from "./academic-schedule-ui";
 import { areaFor, areaTabs, isWorkflowPage } from "./practical-workspace";
@@ -114,7 +115,7 @@ import { navigationCatalog, findScreen, groupForPage } from "./administration-ca
 import { administrationNavigation, administrationTopbar, administrationTabs,
   administrationBreadcrumb, administrationMobileNavigation, administrationVisible, administrationBusinessVisible,
   administrationAccessNotice, bindAdministrationShell, businessHomePages,
-  businessRoleNames, roleForDashboard, type AdministrationContext } from "./administration-shell";
+  roleForDashboard, type AdministrationContext } from "./administration-shell";
 import type { BusinessRole, StaffFocus } from "./business-access";
 import { approvalDemoView, bindApprovalDemo } from "./approval-ui";
 import { DocumentWorkroom, isDocumentPage } from "./document-workroom";
@@ -366,6 +367,8 @@ let rememberEmail = !!authEmail;
 let signupMode = tab === "계정 생성";
 const privacyNoticeLink = `<a class="portal-privacy-link" href="${privacyNoticeHref}">개인정보 처리방침</a>`;
 let logoutFailed = false;
+let authEmailResendAt = 0;
+let authEmailResending = false;
 let authBusy = false,
   authUserId = "",
   viewGeneration = 0;
@@ -777,7 +780,6 @@ function documentWorkroomView() {
   return '<section class="document-workroom" id="document-workroom" aria-label="교육 문서 작업실"></section>';
 }
 function authPanel() {
-  const authSubmit = `<button type="submit" class="primary" ${authBusy ? "disabled" : ""}>${authBusy ? "요청 확인 중…" : signupMode ? "가입 요청" : "로그인"}</button>`;
   if (!cloud)
     return `<aside class="callout">개발 DB 설정을 확인해 주세요. ${privacyNoticeLink}</aside>`;
   const returnTab = requestedInventoryTab(window.location.search, "account");
@@ -785,13 +787,75 @@ function authPanel() {
   const hint = libraryReturn ? "계정과 프로젝트를 확인한 뒤 도서관리를 엽니다." : returnTab === "scan"
     ? (authUserId ? "물품을 배부할 프로젝트를 선택하세요." : "로그인 후 물품 QR 배부를 엽니다.")
     : returnTab ? "계정과 프로젝트 확인 후 " + inventoryTabNames[returnTab] + " 화면을 엽니다." : "";
-  return `<aside class="card auth-panel">${hint ? "<p>" + hint + "</p>" : ""}<h2>${authUserId ? "계정 · 프로젝트" : signupMode ? "계정 만들기" : "로그인"}</h2><p>외부강사·직원·자원봉사자 계정으로 로그인하세요. 교육생 계정은 만들지 않습니다.</p>${
-    authUserId || cloud.userId || logoutFailed
-      ? `<p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 현재 프로젝트 역할: ${escape(cloud.approvedVolunteer ? "자원봉사자 · 교육과정 조회" : roleLabel(cloud.role))}</p>${signupProfileSummary(cloud.signupProfile)}${!connected ? '<p>관리자 승인 후 업무를 이용할 수 있습니다. 시간이 소요될 수 있습니다.</p><button type="button" data-go="안내">승인 전 관찰 페이지</button>' : ""}${cloud.role === "coordinator" ? "<p>전체 관리자는 현재 선택한 프로젝트의 관리 역할입니다. 다른 프로젝트·서비스 전체의 관리 권한은 아닙니다.</p>" : ""}<p class="account-connection">권한 연결용 계정번호 <code id="account-connection-number">${escape(authUserId || cloud.userId)}</code><button type="button" id="copy-account-connection">계정번호 복사</button></p><label>프로젝트 선택<select id="project-select" ${authBusy || loadingData || logoutFailed ? "disabled" : ""}><option value="">프로젝트를 선택하세요</option>${cloud.projects.map((p) => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}</select></label><button id="reload-data" ${authBusy || loadingData || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button> <button id="logout" ${authBusy ? "disabled" : ""}>로그아웃</button>`
-      : `<div class="row"><button id="show-login" ${authBusy ? "disabled" : ""} aria-pressed="${!signupMode}">로그인 화면</button><button id="show-signup" ${authBusy ? "disabled" : ""} aria-pressed="${signupMode}">계정 만들기</button></div><form id="${signupMode ? "signup-form" : "login-form"}" ${signupMode ? "novalidate" : ""}>${signupMode ? signupPrivacyNoticeView() + signupProfileFields(authBusy) : ""}<label>이메일<input name="email" type="email" value="${escape(authEmail)}" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254" ${authBusy ? "disabled" : ""}></label><label>비밀번호<input id="auth-password" name="password" type="password" autocomplete="${signupMode ? "new-password" : "current-password"}" ${signupMode ? `minlength="${MIN_PASSWORD_LENGTH}"` : ""} required ${authBusy ? "disabled" : ""}></label><button type="button" id="toggle-password" aria-controls="auth-password" aria-pressed="false" ${authBusy ? "disabled" : ""}>비밀번호 보기</button>${!signupMode ? authSubmit : ""}${!signupMode ? `<label class="remember-email"><input id="remember-email" type="checkbox" ${rememberEmail ? "checked" : ""} ${authBusy ? "disabled" : ""}> 이 기기에 이메일 저장 (선택)</label><button type="button" id="forget-email" ${authBusy ? "disabled" : ""}>저장한 이메일 지우기</button><p>공용 컴퓨터에서는 이메일을 저장하지 마세요. 사용 후 로그아웃하고 창을 닫으세요. 이메일 저장은 자동 로그인 설정이 아닙니다.</p>` : ""}${signupMode ? `<label>비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required ${authBusy ? "disabled" : ""}></label><p>${MIN_PASSWORD_LENGTH}자 이상 입력하세요. 이메일 확인 후 로그인하고 관리자의 참여 승인과 역할 지정을 기다려 주세요. 승인까지 시간이 소요될 수 있습니다. 가입만으로 내부 자료를 볼 수 없습니다.</p>` : ""}${signupMode ? authSubmit : ""}</form><p>이 앱의 계정은 ChatGPT·GitHub 계정과 별개입니다. ${signupMode ? "가입 요청이 접수되면 확인 메일을 안내합니다. 메일이 도착하면 가입한 같은 브라우저에서 확인 링크를 열어 주세요. 관리자 승인 전에는 제한된 관찰 페이지를 이용할 수 있습니다." : "가입·이메일 확인 후 로그인해 주세요. 관리자가 가입 정보와 업무 범위를 확인·승인한 뒤 업무를 이용할 수 있습니다. 외부강사는 내 계정에서 기존 강사 명부 연결을 신청할 수 있습니다."}</p>`
-  }${!authUserId && !signupMode ? privacyNoticeLink : ""}<details><summary>비밀번호가 기억나지 않나요?</summary><p>사이트에 들어오기 전 ChatGPT 로그인 화면은 사이트 접근 확인입니다. 이 화면의 이메일·비밀번호는 행정망 앱 계정이며 서로 다를 수 있습니다.</p><p>ChatGPT 로그인 문제라면 그 로그인 화면의 복구 안내를 이용하세요. 이미 로그인한 계정은 내 계정의 계정 보안에서 비밀번호를 변경할 수 있습니다. 로그인할 수 없는 상태의 비밀번호 재설정은 메일 발송 및 복구 연결 검증 전이라 아직 제공하지 않습니다. 담당자에게 복구 기능 준비 여부를 확인해 주세요. 비밀번호를 담당자나 채팅에 보내지 마세요.</p></details><p>입력한 비밀번호는 인증 서버에만 전송됩니다. 채팅에 비밀번호나 인증 토큰을 보내지 마세요.</p></aside>`;
+  const locked = authBusy ? "disabled" : "";
+  const returnHint = hint ? `<p class="auth-return-hint">${hint}</p>` : "";
+
+  if (authUserId || cloud.userId || logoutFailed) {
+    return `<aside class="card auth-panel">
+      ${returnHint}
+      <h2>계정 · 프로젝트</h2>
+      <p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 현재 프로젝트 역할: ${escape(cloud.approvedVolunteer ? "자원봉사자 · 교육과정 조회" : roleLabel(cloud.role))}</p>
+      ${signupProfileSummary(cloud.signupProfile)}
+      ${!connected ? '<p>관리자 승인 후 업무를 이용할 수 있습니다.</p><button type="button" data-go="안내">가입 승인 상태 보기</button>' : ""}
+      <label>프로젝트 선택<select id="project-select" ${authBusy || loadingData || logoutFailed ? "disabled" : ""}>
+        <option value="">프로젝트를 선택하세요</option>
+        ${cloud.projects.map(p => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}
+      </select></label>
+      <div class="row">
+        <button id="reload-data" ${authBusy || loadingData || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button>
+        ${connected && cloud.role === "coordinator" ? '<a class="admin-button" href="?view=permissions" data-go="프로젝트 권한 안내">프로젝트 권한 안내</a>' : ""}
+      </div>
+      <p class="account-connection">권한 연결용 계정번호 <code id="account-connection-number">${escape(authUserId || cloud.userId)}</code><button type="button" id="copy-account-connection">계정번호 복사</button></p>
+    </aside>`;
+  }
+
+  return `<aside class="card auth-panel auth-entry-panel">
+    ${returnHint}
+    <div class="auth-mode-actions" role="group" aria-label="계정 화면">
+      <button type="button" id="show-login" ${locked} aria-pressed="${!signupMode}">로그인 화면</button>
+      <button type="button" id="show-signup" ${locked} aria-pressed="${signupMode}">계정 만들기</button>
+    </div>
+    <h2>${signupMode ? "가입 정보" : "로그인"}</h2>
+    <form id="${signupMode ? "signup-form" : "login-form"}" ${signupMode ? "novalidate" : ""}>
+      ${signupMode ? signupPrivacyNoticeView() + signupProfileFields(authBusy) : ""}
+      <label>이메일<input name="email" type="email" value="${escape(authEmail)}" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254"
+        ${signupMode ? 'aria-describedby="signup-email-hint"' : ""} ${locked}></label>
+      ${signupMode ? '<p id="signup-email-hint" class="auth-field-hint">인증 메일을 받을 수 있는 이메일 주소를 입력하세요.</p>' : ""}
+      <div class="auth-password-field">
+        <label>비밀번호<input id="auth-password" name="password" type="password" autocomplete="${signupMode ? "new-password" : "current-password"}"
+          ${signupMode ? `minlength="${MIN_PASSWORD_LENGTH}" aria-describedby="signup-password-hint"` : ""} required ${locked}></label>
+        <button type="button" id="toggle-password" aria-controls="auth-password" aria-label="비밀번호 보기" aria-pressed="false" ${locked}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"/>
+            <circle cx="12" cy="12" r="2.5"/>
+            <path class="auth-password-slash" d="m4 4 16 16"/>
+          </svg>
+        </button>
+      </div>
+      ${signupMode
+      ? `<p id="signup-password-hint" class="auth-field-hint">${MIN_PASSWORD_LENGTH}자 이상 입력하세요.</p>
+        <label>비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required ${locked}></label>`
+      : `<div class="auth-remember-row">
+        <label class="remember-email"><input id="remember-email" type="checkbox" ${rememberEmail ? "checked" : ""} ${locked}> 이 기기에 이메일 저장 (선택)</label>
+        <button type="button" id="forget-email" ${locked}>저장한 이메일 지우기</button>
+      </div>`}
+      <button type="submit" class="primary" ${locked}>${authBusy ? "요청 확인 중…" : signupMode ? "가입 요청" : "로그인"}</button>
+    </form>
+    ${signupMode ? "" : `<div class="auth-entry-help">
+      <details><summary>인증 메일이 오지 않았나요?</summary>
+        <p>받은편지함과 스팸메일함을 확인해 주세요. 메일이 없다면 위에 가입 이메일을 입력하고 다시 요청하세요.</p>
+        <button type="button" id="resend-signup-email" ${authBusy || authEmailResending ? "disabled" : ""}>인증 메일 다시 요청</button>
+      </details>
+      <details><summary>비밀번호가 기억나지 않나요?</summary>
+        <p>행정망에서 로그인 전 비밀번호 재설정 기능을 준비하고 있습니다. 로그인이 어려우면 교육원에 계정 이용을 문의하세요. 비밀번호는 다른 사람에게 보내지 마세요.</p>
+      </details>
+      ${privacyNoticeLink}
+      <p>공용 기기에서는 이메일을 저장하지 말고, 이용을 마치면 로그아웃하세요.</p>
+    </div>`}
+  </aside>`;
 }
 function accessEntry(signup: boolean) {
+  signupMode = signup;
   return accessEntryView({
     authenticated: !!authUserId,
     signup,
@@ -959,13 +1023,12 @@ function clearPrivateView(preserveFoundationDraft = false) {
   requestIds.clear();
 }
 function accountNavigation() {
-  return `<nav class="account-nav" aria-label="계정 메뉴"><span class="account-state">${authUserId ? connected ? cloud?.businessAccess ? `${(cloud.approvedVolunteer ? "자원봉사자" : businessRoleNames[cloud.businessAccess.role])} 업무` : `개발 · ${escape(roleLabel(cloud?.role || ""))}` : "프로젝트 확인 필요" : "방문자"}</span><a href="?view=account" data-go="내 계정">${authUserId ? "내 계정 · 프로젝트" : "로그인"}</a>${!authUserId ? '<a href="?view=signup" data-go="계정 생성">계정 만들기</a>' : ""}${connected && cloud?.role === "coordinator" ? '<a href="?view=permissions" data-go="프로젝트 권한 안내">프로젝트 권한 안내</a>' : ""}</nav>`;
+  return `<nav class="account-nav" aria-label="계정 메뉴">${authUserId
+    ? `${connected ? "" : '<span class="account-state">프로젝트 확인 필요</span>'}<a href="?view=account" data-go="내 계정">내 계정</a>`
+    : '<a href="?view=account" data-go="내 계정">로그인</a><a href="?view=signup" data-go="계정 생성">계정 만들기</a>'}</nav>`;
 }
 function specialView(): string | undefined {
-  if (tab === "내 계정" || tab === "계정 생성") {
-    signupMode = tab === "계정 생성";
-    return accessEntry(signupMode);
-  }
+  if (isAccountEntryPage(tab)) return accessEntry(tab === "계정 생성");
   if (isOrganizationPage()) {
     if (!cloudMode || !connected || cloud?.role !== "coordinator") return `<section class="card access-gate"><h1>기관·조직</h1><p>현재 프로젝트의 관리자 계정으로 조직과 업무 연결을 확인하세요.</p><button data-go="내 계정">내 계정 확인</button></section>`;
     return organizationWorkspace.view();
@@ -1155,7 +1218,9 @@ function render() {
     if (libraryLaunch) destination.searchParams.set("returnPage", "operations-library");
     history.replaceState(null, "", destination.href);
   }
-  app.classList.toggle("admin-entry-page", cloudMode && !authUserId && ["안내", "내 계정", "계정 생성"].includes(tab));
+  const publicEntry = cloudMode && !authUserId && !cloud?.userId && !logoutFailed && (tab === "안내" || isAccountEntryPage(tab));
+  app.classList.toggle("admin-entry-page", publicEntry);
+  app.classList.toggle("admin-account-only", publicEntry);
   const context = administrationContext();
   const contextKey = JSON.stringify({ ...context, pagePolicy: policySignature(context.pagePolicy) });
   // Preserve the live document frame across status renders; replacing its DOM loses editor state.
@@ -1171,6 +1236,8 @@ function render() {
     if (contextKey !== renderedAdministrationContext) refreshDocumentShell(context);
     renderedAdministrationContext = contextKey;
     showNotice();
+    const logout = app.querySelector<HTMLButtonElement>("[data-portal-logout]");
+    if (logout) logout.disabled = authBusy;
     const account = document.querySelector(".account-nav");
     if (account && cloudMode) {
       account.outerHTML = accountNavigation();
@@ -1197,7 +1264,7 @@ function render() {
   renderedAccountMode = accountMode;
   const inventoryShell = !observer && (tab === "구매·물품" || tab === libraryPage);
   const developmentPage = groupForPage(tab)?.key === "development" || ["샘플 검토", "분야별 공동개발", "전자결재 체험"].includes(tab);
-  const banner = observer ? "승인 전 관찰 · 계정 정보와 기능 안내를 확인할 수 있습니다." : collaborationPreview
+  const banner = publicEntry || observer ? "" : collaborationPreview
     ? "공동개발 미리보기 · DB 미연결 · 실제 개인정보를 입력하지 마세요."
     : scheduleBusiness ? "학사일정 · 이 브라우저에 저장 · 로그인 계정별로 분리되지 않으며 공동 공유는 제공하지 않습니다."
     : tab === leavePage ? connected ? "연차·복무 · 본인 자료와 지정 인사담당자의 확인 범위로 관리합니다." : "연차·복무 · 로그인 전 작성 내용은 이 창의 메모리에만 유지됩니다."
@@ -1210,17 +1277,21 @@ function render() {
     : isStaffDutyPage() && context.staffDutyAccess ? ""
     : context.verified ? "업무 화면 · 집계와 업무 처리는 연결 상태에 따라 제공됩니다." : "업무 화면 미리보기 · 원장·직원·외부강사 화면 구성을 확인할 수 있습니다. 계정 권한은 바뀌지 않습니다.";
   const account = cloudMode ? accountNavigation() : `<nav class="account-nav" aria-label="계정 메뉴"><span class="account-state">화면 미리보기</span><a href="?view=account" data-go="내 계정">내 계정</a>${developmentPage ? `<label>체험 이름<select id="identity">${["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map(value => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value)}</option>`).join("")}</select></label>` : ""}</nav>`;
-  const content = observer && !isAccountEntryPage(tab) ? pendingObserverView(loadingData || authInitializing) : administrationPageView(context) ?? operatingPageView() ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "기초자료 연결": foundationDataView, "학사일정": scheduleWorkspaceView, "월중행사표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
-  const foundationContext = inventoryShell || observer || blockedPage || pageOnlyGrant(tab) || !canOpenPage(foundationPage) ? "" : foundationContextView(tab);
+  const approvalStage = observer ? restrictedStage() : null;
+  const content = publicEntry ? accessEntry(tab === "계정 생성")
+    : observer && !isAccountEntryPage(tab) ? pendingObserverView(loadingData || authInitializing, approvalStage === "approval-pending" || approvalStage === "request-needed" ? approvalStage : null) : administrationPageView(context) ?? operatingPageView() ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "기초자료 연결": foundationDataView, "학사일정": scheduleWorkspaceView, "월중행사표": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
+  const foundationContext = publicEntry || inventoryShell || observer || blockedPage || pageOnlyGrant(tab) || !canOpenPage(foundationPage) ? "" : foundationContextView(tab);
   const archiveShortcut = !observer && tab === "공유자료" && canOpenPage(tab) && currentStaffDutyScope()
     ? `<div class="admin-actions"><a class="admin-button" href="${staffDutyArchiveHref}">공유 업무 보관함</a></div>` : "";
-  const breadcrumb = observer ? '<div class="admin-breadcrumb"><strong>승인 전 관찰 · 내 계정</strong></div>'
+  const breadcrumb = publicEntry ? "" : observer ? '<div class="admin-breadcrumb"><strong>내 계정</strong></div>'
     : inventoryShell ? "" : administrationBreadcrumb(tab, context);
   const footer = inventoryShell
     ? `<footer class="inventory-privacy-footer">${privacyNoticeLink}</footer>`
-    : `<footer class="admin-footer">화순장애인평생교육원 · HEDU<br>업무 권한과 개발 참여 권한을 구분합니다.<br>${privacyNoticeLink}${observer ? "" : releaseInspectorView()}</footer>`;
+    : `<footer class="admin-footer">화순장애인평생교육원 · HEDU<br>${privacyNoticeLink}${observer ? "" : releaseInspectorView()}</footer>`;
   app.classList.remove("admin-menu-open");
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${observer ? pendingObserverTopbar(account) : administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${observer ? pendingObserverNavigation() : administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${breadcrumb}${banner ? `<div class="demo-banner admin-environment-note">${banner}</div>` : ""}${observer ? "" : administrationMobileNavigation(tab, context, workspacePages)}${!observer && cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(visibleShellNotice())}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${observer || cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!observer && !findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${foundationContext}${archiveShortcut}${content}</main>${footer}</div></div>`;
+  const sessionAction = cloud && (authUserId || cloud.userId || logoutFailed) ? { disabled: authBusy } : undefined;
+  const topbar = publicEntry ? pendingObserverTopbar("") : observer ? pendingObserverTopbar(account, sessionAction) : administrationTopbar(account, context, sessionAction);
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${topbar}<div class="workspace-shell admin-shell">${publicEntry ? "" : observer ? pendingObserverNavigation() : administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${breadcrumb}${banner ? `<div class="demo-banner admin-environment-note">${banner}</div>` : ""}${publicEntry || observer ? "" : administrationMobileNavigation(tab, context, workspacePages)}${!observer && cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(visibleShellNotice())}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${publicEntry || observer ? "" : administrationTabs(tab, context)}${!publicEntry && !observer && !findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${foundationContext}${archiveShortcut}${content}</main>${footer}</div></div>`;
   bind();
   pruneRestrictedLinks(app);
   syncStageNotifications();
@@ -1698,8 +1769,11 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
   focusNavigationTarget(entry, document.querySelector<HTMLElement>("#main"));
   if (isDocumentPage(tab) && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
+function hasUnfinishedPortalWork() {
+  return accountPasswordWorkspace.hasPendingWork || mealsWorkspace.hasPendingWork || instructorPaymentWorkspace.hasPendingWork || evaluationWorkspace.hasPendingWork || meetingWorkspace.hasPendingWork || officialDraftWorkspace.hasPendingWork || taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || leaveWorkspace.hasPendingWork || hrWorkspace.hasPendingWork || staffDirectoryWorkspace.hasPendingWork || commonStaffDuty.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleLifecycle.hasPendingWork || accountAccess.hasPendingWork || operatorAccess.hasPendingWork || accountEntryWorkspace.hasPendingWork || pageSettingsWorkspace.hasPendingWork || accountManagementWorkspace.hasPendingWork || operatorWorkspace.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork;
+}
 window.addEventListener("beforeunload", (event) => {
-  if (accountPasswordWorkspace.hasPendingWork || mealsWorkspace.hasPendingWork || instructorPaymentWorkspace.hasPendingWork || evaluationWorkspace.hasPendingWork || meetingWorkspace.hasPendingWork || officialDraftWorkspace.hasPendingWork || taskDrafts.size || opinionDrafts.size || draftRecovery.pending || documents.hasPendingWork || leaveWorkspace.hasPendingWork || hrWorkspace.hasPendingWork || staffDirectoryWorkspace.hasPendingWork || commonStaffDuty.hasPendingWork || hasUnsavedTimetable() || hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork || foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork || peopleLifecycle.hasPendingWork || accountAccess.hasPendingWork || operatorAccess.hasPendingWork || accountEntryWorkspace.hasPendingWork || pageSettingsWorkspace.hasPendingWork || accountManagementWorkspace.hasPendingWork || operatorWorkspace.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork || inventoryOperations.hasPendingWork) {
+  if (hasUnfinishedPortalWork()) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -2069,7 +2143,7 @@ function bind() {
         notice = "";
         navigateWorkspace(mode ? "계정 생성" : "내 계정");
         document
-          .querySelector<HTMLInputElement>(".auth-panel [name=email]")
+          .querySelector<HTMLInputElement>(mode ? "#signup-name" : "#login-form [name=email]")
           ?.focus();
       };
   }
@@ -2103,6 +2177,45 @@ function bind() {
       showNotice();
       emailInput?.focus();
     };
+  const resend = document.querySelector<HTMLButtonElement>("#resend-signup-email");
+  if (resend && emailInput) {
+    resend.onclick = async () => {
+      if (!cloud || authBusy || authUserId || authEmailResending) return;
+      if (!emailInput.reportValidity()) {
+        emailInput.focus();
+        return;
+      }
+      if (Date.now() - authEmailResendAt < 60_000) {
+        notice = "이미 요청했습니다. 받은편지함과 스팸메일함을 확인하고 잠시 후 다시 시도해 주세요.";
+        showNotice();
+        return;
+      }
+      const email = emailInput.value.trim();
+      authEmailResendAt = Date.now();
+      authEmailResending = true;
+      resend.disabled = true;
+      notice = "인증 메일 요청을 확인하고 있습니다.";
+      showNotice();
+      try {
+        await cloud.client.auth.resend({
+          type: "signup", email,
+          options: { emailRedirectTo: new URL("/", window.location.origin).href },
+        });
+      } catch {
+        // Use the same response for the different account and delivery states.
+      } finally {
+        authEmailResending = false;
+        const currentButton = app.querySelector<HTMLButtonElement>("#resend-signup-email");
+        if (currentButton) {
+          currentButton.disabled = authBusy;
+          if (!authBusy && !authUserId) {
+            notice = "입력한 주소가 인증 대상이면 메일을 받을 수 있습니다. 받은편지함과 스팸메일함을 확인해 주세요.";
+            showNotice();
+          }
+        }
+      }
+    };
+  }
   const toggle = document.getElementById("toggle-password");
   if (toggle)
     toggle.onclick = () => {
@@ -2111,7 +2224,7 @@ function bind() {
       const visible = field.type === "password";
       field.type = visible ? "text" : "password";
       toggle.setAttribute("aria-pressed", String(visible));
-      toggle.textContent = visible ? "비밀번호 숨기기" : "비밀번호 보기";
+      toggle.setAttribute("aria-label", visible ? "비밀번호 숨기기" : "비밀번호 보기");
     };
   const signup = document.querySelector<HTMLFormElement>("#signup-form");
   if (signup)
@@ -2191,8 +2304,7 @@ function bind() {
             pendingWorkspacePage = "";
             history.replaceState(null, "", pageUrl(window.location.href, tab));
           }
-          notice =
-            "확인 이메일을 받을 수 있는 주소라면 메일함과 스팸함을 확인해 주세요. 가입을 진행한 같은 브라우저에서 가장 최근에 받은 확인 메일의 링크를 열어 주세요. 확인 후 로그인하세요. 관리자 승인 후 업무를 이용할 수 있으며, 승인까지 시간이 소요될 수 있습니다. 승인 전에는 제한된 관찰 페이지를 제공합니다. 이미 가입했다면 로그인하세요. 메일이 이미 확인된 계정은 로그인해 기관 연결 상태를 확인하세요.";
+          notice = data.session ? "계정을 확인했습니다. 관리자 승인 상태를 확인해 주세요." : "가입 요청을 확인했습니다. 받은편지함이나 스팸메일함에서 인증 메일을 확인해 주세요.";
           if (data.session) {
             // Unexpected auto-confirm config still cannot grant a membership.
             authUserId = data.session.user.id;
@@ -2248,7 +2360,7 @@ function bind() {
           if (error?.code === "email_not_confirmed") loginGuidance = "verify-required";
           notice =
             error?.code === "email_not_confirmed"
-              ? "이메일 확인이 필요합니다. 가입한 브라우저에서 확인 메일의 링크를 연 뒤 다시 로그인해 주세요."
+              ? "이메일 확인이 필요합니다. 최근 인증 메일의 ‘Confirm email address’ 또는 ‘이메일 인증하기’를 누른 뒤 다시 로그인해 주세요."
               : "로그인하지 못했습니다. 이메일·비밀번호 또는 연결 상태를 확인해 주세요.";
           authUserId = "";
         } else {
@@ -2293,34 +2405,6 @@ function bind() {
         await reload();
       } catch {
         notice = "허용되지 않은 프로젝트입니다.";
-        render();
-      }
-    };
-  const logout = document.querySelector<HTMLButtonElement>("#logout");
-  if (logout)
-    logout.onclick = async () => {
-      if (!cloud || authBusy) return;
-      authBusy = true;
-      cloud.invalidate();
-      clearPrivateView();
-      notice = "로그아웃 중입니다.";
-      render();
-      try {
-        const { error } = await cloud.client.auth.signOut({ scope: "local" });
-        logoutFailed = Boolean(error);
-        if (error)
-          notice =
-            "자료는 비웠지만 로그아웃 요청에 실패했습니다. 연결을 확인하고 로그아웃을 다시 시도해 주세요.";
-        else {
-          authUserId = "";
-          notice = "로그아웃했습니다.";
-        }
-      } catch {
-        logoutFailed = true;
-        notice =
-          "자료는 비웠지만 로그아웃 요청에 실패했습니다. 다시 시도해 주세요.";
-      } finally {
-        authBusy = false;
         render();
       }
     };
@@ -2860,6 +2944,46 @@ function bind() {
       .forEach((b) => (b.disabled = !writable || role !== "coordinator"));
   }
 }
+
+async function logoutCurrentSession() {
+  if (!cloud || authBusy || (!authUserId && !cloud.userId && !logoutFailed)) return;
+  if (!isAccountEntryPage(tab) && hasUnfinishedPortalWork() &&
+      !window.confirm("저장하지 않은 변경이 사라질 수 있습니다. 로그아웃할까요?")) return;
+  authBusy = true;
+  cloud.invalidate();
+  clearPrivateView();
+  notice = "로그아웃 중입니다.";
+  render();
+  try {
+    const { error } = await cloud.client.auth.signOut({ scope: "local" });
+    logoutFailed = Boolean(error);
+    if (error) {
+      notice = "자료는 비웠지만 로그아웃 요청에 실패했습니다. 연결을 확인하고 로그아웃을 다시 시도해 주세요.";
+    } else {
+      authUserId = "";
+      authEmail = readRememberedEmail(emailStorage);
+      rememberEmail = !!authEmail;
+      signupMode = false;
+      tab = "내 계정";
+      history.replaceState(history.state, "", pageUrl(window.location.href, tab));
+      notice = "로그아웃했습니다.";
+    }
+  } catch {
+    logoutFailed = true;
+    notice = "자료는 비웠지만 로그아웃 요청에 실패했습니다. 다시 시도해 주세요.";
+  } finally {
+    authBusy = false;
+    render();
+    app.querySelector<HTMLElement>(logoutFailed ? "[data-portal-logout]" : "#login-form [name=email]")?.focus();
+  }
+}
+
+app.addEventListener("click", event => {
+  if (!(event.target instanceof Element)) return;
+  const logout = event.target.closest<HTMLButtonElement>("[data-portal-logout]");
+  if (logout && app.contains(logout) && !logout.disabled) void logoutCurrentSession();
+});
+
 let recoveringPassword = false;
 if (cloud) {
   cloud.client.auth.onAuthStateChange((event, session) => {

@@ -141,10 +141,16 @@ function pinTopbar(pinned: boolean) {
 
 const pinTopbarTitle = (pinned: boolean) => pinned ? "상단 제목줄 고정 해제" : "상단 제목줄 고정";
 
-export function administrationTopbar(accountHtml: string, context: AdministrationContext): string {
+export type TopbarLogoutAction = { disabled: boolean };
+
+export function topbarLogoutButton(action?: TopbarLogoutAction): string {
+  return action ? `<button type="button" id="logout" class="admin-logout" data-portal-logout${action.disabled ? " disabled" : ""}>로그아웃</button>` : "";
+}
+
+export function administrationTopbar(accountHtml: string, context: AdministrationContext, logout?: TopbarLogoutAction): string {
   const date = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "long" }).format(new Date());
   const pinned = topbarPinned();
-  return `<header class="site-header admin-topbar"><div class="admin-topbar-brand"><button type="button" class="admin-menu-toggle" id="admin-menu-toggle" aria-label="전체 메뉴 열기" aria-controls="admin-sidebar" aria-expanded="false">☰</button><button type="button" class="admin-topbar-pin" aria-label="상단 제목줄 고정" aria-pressed="${pinned}" title="${pinTopbarTitle(pinned)}">${adminIcon("pin")}</button><a class="brand admin-brand" href="?view=home" aria-label="화순장애인평생교육원 행정망 시작 화면"><img class="admin-institution-logo" src="${esc(institutionLogoUrl)}" width="1134" height="227" alt="화순장애인평생교육원"></a></div><div class="admin-search" role="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="admin-menu-search" type="search" autocomplete="off" maxlength="80" placeholder="메뉴와 업무 찾기" aria-label="메뉴와 업무 찾기" aria-controls="admin-search-results" aria-expanded="false"><kbd>/</kbd><div id="admin-search-results" class="admin-search-results" hidden></div></div><div class="admin-topbar-actions"><time>${esc(date)}</time><button type="button" class="admin-notification" data-go="알림" aria-label="내 알림">${adminIcon("bell")}</button>${accountHtml}</div></header>`;
+  return `<header class="site-header admin-topbar"><div class="admin-topbar-brand"><button type="button" class="admin-menu-toggle" id="admin-menu-toggle" aria-label="전체 메뉴 열기" aria-controls="admin-sidebar" aria-expanded="false">☰</button><button type="button" class="admin-topbar-pin" aria-label="상단 제목줄 고정" aria-pressed="${pinned}" title="${pinTopbarTitle(pinned)}">${adminIcon("pin")}</button><a class="brand admin-brand" href="?view=home" aria-label="화순장애인평생교육원 행정망 시작 화면"><img class="admin-institution-logo" src="${esc(institutionLogoUrl)}" width="1134" height="227" alt="화순장애인평생교육원"></a></div><div class="admin-search" role="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="admin-menu-search" type="search" autocomplete="off" maxlength="80" placeholder="메뉴와 업무 찾기" aria-label="메뉴와 업무 찾기" aria-controls="admin-search-results" aria-expanded="false"><kbd>/</kbd><div id="admin-search-results" class="admin-search-results" hidden></div></div><div class="admin-topbar-actions"><time>${esc(date)}</time><button type="button" class="admin-notification" data-go="알림" aria-label="내 알림">${adminIcon("bell")}</button>${accountHtml}${topbarLogoutButton(logout)}</div></header>`;
 }
 
 export function administrationBreadcrumb(page: string, context: AdministrationContext): string {

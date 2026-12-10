@@ -1,9 +1,52 @@
-.signup-profile-fields { display: grid; gap: .9rem; }
-.access-entry .auth-panel .signup-kind-options { display: grid; gap: .55rem; margin: 0; padding: .9rem; border: 1px solid #b6ccc5; border-radius: 10px; }
-.signup-kind-options legend { padding: 0 .35rem; font-weight: 700; }
-.access-entry .auth-panel .signup-kind-options label { display: flex; align-items: center; gap: .7rem; padding: .6rem; border: 1px solid #d6e5df; border-radius: 8px; cursor: pointer; }
-.access-entry .auth-panel .signup-kind-options input[type="radio"] { width: 1.2rem; min-height: auto; height: 1.2rem; margin: 0; accent-color: #176b5a; }
-.signup-kind-options label:has(input:checked) { background: #e7f3ec; border-color: #176b5a !important; }
+.signup-profile-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .7rem;
+}
+.signup-profile-fields > label { min-inline-size: 0; }
+.signup-profile-fields > :not(label) { grid-column: 1 / -1; }
+.access-entry .auth-panel .signup-kind-options {
+  display: grid;
+  min-inline-size: 0;
+  margin: 0;
+  padding: .6rem;
+  border: 1px solid #b6ccc5;
+  border-radius: 10px;
+}
+.signup-kind-options legend { padding-inline: .3rem; font-weight: 700; }
+.signup-kind-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.8rem), 1fr));
+  gap: .4rem;
+}
+.access-entry .auth-panel .signup-kind-options label {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  min-block-size: 44px;
+  padding: .35rem .4rem;
+  border: 1px solid #d6e5df;
+  border-radius: 8px;
+  font-size: .875rem;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.access-entry .auth-panel .signup-kind-options input[type="radio"] {
+  flex: none;
+  width: 1rem;
+  min-height: auto;
+  height: 1rem;
+  margin: 0;
+  accent-color: #176b5a;
+}
+.access-entry .auth-panel .signup-kind-options label:has(input:checked) { background: #e7f3ec; border-color: #176b5a; }
+.signup-kind-options label:has(input:focus-visible) { outline: 2px solid #176b5a; outline-offset: 2px; }
+.signup-kind-options:disabled label { cursor: default; }
+.access-entry .auth-panel #signup-kind-help { margin: 0; color: #49616a; font-size: .875rem; }
+@media (max-width: 480px) {
+  .signup-profile-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .signup-own-profile { margin: 1rem 0; padding: 1rem; border: 1px solid #c9ddd5; border-radius: 10px; background: #f4f8f5; }
 .signup-own-profile h3 { margin: 0 0 .7rem; }
 .signup-own-profile dl { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: .5rem 1rem; margin: 0; }
@@ -12,18 +55,24 @@
 .signup-validation-dialog { max-width: min(460px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.5rem; border: 1px solid #a3bdb4; border-radius: 16px; color: #173f49; box-shadow: 0 15px 60px #122d3855; overflow: auto; }
 .signup-validation-dialog::backdrop { background: #142d3b99; }
 .signup-validation-dialog h2 { margin-top: 0; font-size: 1.25rem; }
-.signup-validation-dialog p { line-height: 1.7; overflow-wrap: anywhere; }
+.signup-validation-dialog p { line-height: 1.65; overflow-wrap: anywhere; }
+.signup-guidance-steps {
+  display: grid;
+  gap: .55rem;
+  margin: .8rem 0 1.15rem;
+  padding-inline-start: 1.5rem;
+  line-height: 1.55;
+}
+.signup-guidance-steps li::marker { color: #176b5a; font-weight: 700; }
 .signup-validation-dialog button { min-height: 44px; width: 100%; padding: .75rem; border: 0; border-radius: 8px; background: #176b5a; color: white; font: inherit; font-weight: 700; cursor: pointer; }
 .pending-observer { max-width: 1080px; margin: 0 auto; padding: clamp(1rem,3vw,2rem); border: 1px solid #d2e3dc; border-radius: 16px; background: #fff; color: #173f49; }
 .pending-observer h1 { font-size: clamp(1.5rem,4vw,2.1rem); line-height: 1.4; }
 .pending-observer p { line-height: 1.8; }
 .observer-state { padding: .85rem 1rem; border-left: 4px solid #34795e; background: #eaf4ee; }
-.observer-steps { padding: .4rem 1rem; border: 1px solid #d5e3de; border-radius: 10px; }
-.observer-steps h2, .observer-area-list h2 { font-size: 1.05rem; }
+.observer-steps { margin-block: 1rem; padding: .4rem 1rem; border: 1px solid #d5e3de; border-radius: 10px; }
+.observer-steps h2 { font-size: 1.05rem; }
 .observer-steps li { margin: .6rem 0; }
-.observer-area-list { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; margin: 1rem 0; }
-.observer-area-list article { padding: 1rem; background: #f2f7f4; border-radius: 10px; }
+.observer-steps li strong { display: inline-block; min-width: 3.5rem; padding: .1rem .35rem; border-radius: .4rem; background: #eaf4ee; color: #245c46; text-align: center; font-size: .85rem; }
+.observer-steps li[aria-current="step"] strong { background: #fcf2df; color: #624316; }
 .observer-sidebar nav { display: grid; gap: .7rem; }
-.observer-sidebar p { padding: 1rem; color: #49616a; line-height: 1.7; }
-@media(max-width:700px) { .observer-area-list { grid-template-columns: minmax(0,1fr); } }
 .access-entry .auth-panel .signup-institution { display:flex; align-items:baseline; flex-wrap:wrap; gap:.7rem; margin:0; padding:.6rem .8rem; border:1px solid #d1e1d7; border-radius:7px; background:#f3f8f3; }
