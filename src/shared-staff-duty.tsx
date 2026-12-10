@@ -1,5 +1,6 @@
 import {useInstitutionCalendar,InstitutionCalendarControls,InstitutionEventDialog,type InstitutionEvent} from "./institution-calendar";
 import { SharedDutyTrash } from "./shared-duty-trash";
+import { DutyShareForm } from "./shared-duty-share-form";
 import { createDutyTrashApi } from "./shared-duty-trash-api";
 import { readWindowFilters } from "./shared-duty-calendar-filter-transfer";
 import { notifyCalendarSaved, useCalendarWindowRefresh } from "./shared-duty-calendar-changes";
@@ -374,6 +375,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const [calendarJump, setCalendarJump] = useState<{ date: string }>();
   const [inlineWorkflow, setInlineWorkflow] = useState<InlineWorkflow | null>(null);
   const [calendarDrawer, setCalendarDrawer] = useState<CalendarDrawer | null>(null);
+  const [shareTarget, setShareTarget] = useState<{
+    duty: SharedDuty; caseId?: string; occurrenceOn: string | null; repeats: boolean;
+  }>();
+  const shareOpener = useRef<HTMLButtonElement | null>(null);
   const [defaultEditor, setDefaultEditor] = useState<{ template: RailBoardTemplate; opener: HTMLElement; openedWith: StaffDutyDefaultValues } | null>(null);
   const [defaultSaving, setDefaultSaving] = useState(false);
   const [repeatCreate, setRepeatCreate] = useState<{ title: string; opener: HTMLElement } | null>(null);
@@ -715,6 +720,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (!active()) return;
     window.dispatchEvent(new Event(stageHelpChanged));
     window.dispatchEvent(new Event(dotAssignmentChanged));
+  }
+
+  function closeShare() {
+    setShareTarget(undefined);
+    requestAnimationFrame(() => shareOpener.current?.focus({ preventScroll: true }));
   }
 
   async function send(submission: Submission, previous?: Attempt, fromArchive = false) {
@@ -1831,6 +1841,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     {drawerTask && availableDrawerChild && <SharedDutyCalendarDrawer key={`${drawerTask.id}:${drawerChild ?? "task"}`}
       task={drawerTask} childIndex={drawerChild} section={drawerSection ?? dutySection(drawerTask)} middle={middleTitles.get(drawerTask.id)}
       blocked={blocked} saving={saving} error={writeError} trashAvailable={snapshot?.trashAvailable}
+      shareAction={drawerChild === undefined && (manager || drawerTask.assigneeId === userId) ?
+        <button type="button" className="duty-share-trigger" disabled={blocked} onClick={event => {
+          shareOpener.current = event.currentTarget;
+          setShareTarget({ duty: drawerTask, caseId: drawerCaseId, occurrenceOn: calendarDrawer?.occurrenceOn ?? null,
+            repeats: !!drawerTask.calendar?.repeat });
+        }}>업무 공유</button> : undefined}
       canEdit={canEditDetails(drawerTask, drawerChild)} canDeleteTask={canDeleteTask(drawerTask,drawerChild)} budgetEditable={drawerSummary?.status !== "closed"}
       sections={editableSections} shareTeam={shareTeamFor(drawerTask)}
       initialAction={calendarDrawer?.initialAction} initialDate={calendarDrawer?.initialDate}
@@ -1918,6 +1934,15 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         client, scope, active, canManage: manager,
         reloadToken: revision, onChanged: refreshWorkflows, onPendingChange: archivePending, onCompleteWork: completeArchivedWork,
       } : undefined} />}
+    {shareTarget && <DutyShareForm key={shareTarget.duty.id} api={workflowApi} {...shareTarget}
+      actorId={userId} recipients={snapshot?.assignees ?? []} onClose={closeShare} onShared={shared => {
+        if (!active()) return;
+        setFeedback(shared === "dot" ? "선택한 점 업무를 맡겼습니다." : "업무를 공유했습니다.");
+        refreshCollaborationInbox();
+        notifyCalendarSaved(scope);
+        refresh();
+        closeShare();
+      }} />}
     {inlineWorkflow && inlineTask && (inlineCaseId
       ? <StaffWorkflowCaseDialog key={inlineCaseId} id={inlineCaseId} mode={inlineWorkflow.mode} cases={workflowCases}
         tasks={calendarTasks} relatedCases={relatedCases} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}

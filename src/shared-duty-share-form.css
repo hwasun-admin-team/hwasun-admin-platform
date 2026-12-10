@@ -1,0 +1,10 @@
+.duty-share-form,.duty-share-form fieldset{display:grid;gap:12px;min-width:0}
+.duty-share-form>fieldset{padding:0;border:0;margin:0}
+.duty-share-form label,.duty-share-form label>span{display:grid;gap:5px;min-width:0}
+.duty-share-form label small,.duty-share-form p{color:var(--muted,#52667c)}
+.duty-share-form p{margin:0;font-size:.86rem;line-height:1.5}
+.duty-share-form .duty-share-stage-list{border:1px solid #cbd8e4;border-radius:8px;padding:8px 12px;max-height:14rem;overflow:auto}
+.duty-share-form .duty-share-stage-list label,.duty-share-form .duty-share-option{display:flex;align-items:flex-start;gap:8px}
+.duty-share-form .duty-share-stage-list input,.duty-share-form .duty-share-option input{flex:none;margin-top:3px}
+.duty-share-title{overflow-wrap:anywhere}
+.duty-share-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}

@@ -16,6 +16,7 @@ beforeAll(async () => {
     "20261207130000_staff_stage_help_targets", "20261207130001_staff_stage_help_original_scope",
     "20261208012029_staff_evidence_access", "20261208012104_staff_submission_recall",
     "20261208050000_staff_stage_help_messages", "20261208061000_staff_duty_trash", "20261210060000_staff_duty_trash_legacy_links",
+    "20261210103000_staff_duty_personal_trash",
   ]) await db.exec(readFileSync(`supabase/migrations/${migration}.sql`, "utf8"));
 }, 60_000);
 afterAll(() => db?.close());
@@ -64,7 +65,8 @@ it("restores the same band rather than a case with the same name, and only expos
   expect(await references(sameTitle)).toEqual([]);
   await expect(assignment(plan.id, colleague)).rejects.toMatchObject({ code: "42501" });
   expect((await trash(colleague)).map(entry => entry.id)).not.toContain(item.id);
-  expect(await trash(manager)).toContainEqual(expect.objectContaining({ id: item.id }));
+  expect((await trash(manager)).map(entry => entry.id)).not.toContain(item.id);
+  await expect(restore(item.id, manager)).rejects.toMatchObject({ code: "42501" });
   await expect(restore(item.id, colleague)).rejects.toMatchObject({ code: "42501" });
 
   await restore(item.id);

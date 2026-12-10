@@ -37,13 +37,16 @@ type EditorProps = {
   onLinkCalendarDot?: () => void;
 };
 
-export function WorkflowTimelineStepTitle({ title, onEdit, disabled = false }: {
+export function WorkflowTimelineStepTitle({ title, onEdit, onOpen, disabled = false }: {
   title: string;
   onEdit?: (opener: HTMLElement) => void;
+  onOpen?: (opener: HTMLElement) => void;
   disabled?: boolean;
 }) {
   const touch = useRef(false);
-  if (!onEdit) return <h4 tabIndex={-1}>{title}</h4>;
+  if (!onEdit) return <h4 aria-label={title} tabIndex={-1}>{onOpen
+    ? <button type="button" className="workflow-timeline-editable-title" disabled={disabled} aria-label={title + " 단계 열기"}
+      onClick={event => onOpen(event.currentTarget)}>{title}</button> : title}</h4>;
   return <h4 aria-label={title} tabIndex={-1}><button type="button" className="workflow-timeline-editable-title"
     disabled={disabled} aria-label={title + " 단계 제목 수정"} aria-keyshortcuts="Enter Space F2"
     title="단계 제목 수정 · 두 번 클릭 또는 터치"
@@ -69,7 +72,7 @@ export function WorkflowTimelineEstimate({ minutes }: { minutes?: number | null 
   return <span className="workflow-timeline-estimate">예상 {duration}</span>;
 }
 
-export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, onPlan, onHelp, receivedDotKeys, doneFor, canToggleDot, renderMaterials, canSubmitMaterials, moveControls,
+export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAdd, onEdit, onRemove, onToggleDone, onPlan, onHelp, onInspect, inspectedDotKey, receivedDotKeys, doneFor, canToggleDot, renderMaterials, canSubmitMaterials, moveControls,
   children }: {
   subtasks?: readonly WorkflowStageSubtask[];
   disabled?: boolean;
@@ -79,6 +82,8 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
   onToggleDone?: (subtask: WorkflowStageSubtask) => void;
   onPlan?: (subtask: WorkflowStageSubtask) => void;
   onHelp?: (subtask: WorkflowStageSubtask) => void;
+  onInspect?: (subtask: WorkflowStageSubtask, opener: HTMLElement) => void;
+  inspectedDotKey?: string;
   receivedDotKeys?: ReadonlySet<string>;
   doneFor?: (subtask: WorkflowStageSubtask) => boolean;
   canToggleDot?: (subtask: WorkflowStageSubtask) => boolean;
@@ -100,7 +105,8 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
         return <li className="workflow-timeline-branch" key={subtask.key}
         data-material-hint={!!materialHint || undefined}
         tabIndex={-1} data-received-request={receivedDotKeys?.has(subtask.key) || undefined}
-        data-workflow-subtask={subtask.key} data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={done || undefined}>
+        data-workflow-subtask={subtask.key} data-drawer-inspected-dot={subtask.key === inspectedDotKey || undefined}
+        data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={done || undefined}>
         <WorkflowDotLabel controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled}>
           {subtask.important
             ? <svg className="workflow-dot-priority" viewBox="0 0 24 24" role="img" aria-label="중요 점 업무" focusable="false">
@@ -115,7 +121,8 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
           {done && <span className="visually-hidden">완료</span>}
         </WorkflowDotLabel>
         <WorkflowDotActions dot={subtask} done={done} disabled={disabled} onToggleDone={!canToggleDot || canToggleDot(subtask) ? onToggleDone : undefined}
-          onEdit={onEdit} onRemove={onRemove} onPlan={onPlan} onHelp={onHelp} moveControls={moveControls} materialsId={canSubmitMaterials ? materialsId : undefined} />
+          onEdit={onEdit} onRemove={onRemove} onPlan={onPlan} onHelp={onHelp} onInspect={onInspect} inspected={subtask.key === inspectedDotKey}
+          moveControls={moveControls} materialsId={canSubmitMaterials ? materialsId : undefined} />
         {materialHint && <p className="workflow-dot-preparation"><strong>[자료]</strong> {materialHint}</p>}
         {renderMaterials?.(subtask, materialsId)}
       </li>; })}
