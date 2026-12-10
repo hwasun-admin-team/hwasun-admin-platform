@@ -1,6 +1,6 @@
 import { dutyTrashRetention } from "./shared-duty-trash-api";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { DutyDetailsChanges, DutyDetailsHistoryEntry, DutyDetailsHistoryValues, SharedDuty, SharedDutyDatePlan, SharedDutyStructure } from "./shared-staff-duty-api";
+import { dutyCollaborationDeleteWarning, SharedDutyError, type DutyDetailsChanges, type DutyDetailsHistoryEntry, type DutyDetailsHistoryValues, type SharedDuty, type SharedDutyDatePlan, type SharedDutyStructure } from "./shared-staff-duty-api";
 import { StaffWorkflowCalendarPanel } from "./staff-workflow-workspace";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
 import { dutyCalendarInterval, dutyChecklistShape, dutyDatePlan } from "./shared-duty-calendar-layout";
@@ -27,13 +27,14 @@ type DetailProps = {
   middle?: string;
   sections: readonly string[];
   shareTeam?: string | null;
-  initialAction?: "edit" | "schedule";
+  initialAction?: "edit" | "schedule" | "delete";
   initialDate?: string;
   returnFocus?: number | "edit-parent";
   blocked: boolean;
   saving: boolean;
   error?: string;
   canEdit: boolean;
+  canDeleteTask?:boolean;
   trashAvailable?: boolean;
   canComplete: boolean;
   canReopen: boolean;
@@ -52,7 +53,10 @@ type DetailProps = {
   onSelectChild?: (index: number, opener: HTMLElement) => void;
   onComplete: () => Promise<boolean>;
   onReopen: () => Promise<boolean>;
-  onDelete: () => Promise<boolean>;
+  checkDeleteCollaboration?: (id: string, revision: number) => Promise<boolean>;
+  confirmCollaborationDelete?: boolean;
+  deleteProtected?: boolean;
+  onDelete: (unlinkCollaboration?: true) => Promise<boolean>;
   onHideDate?: () => Promise<boolean>;
   onStartWorkflow: () => void;
   onOpenArchive?: () => void;
@@ -164,8 +168,9 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
   </details>;
 }
 
-export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit,
-  canComplete, canReopen, canStartWorkflow, workflowStatus, trashAvailable, budgetEditable = true, onClose, onRetry, renderEditor, onEditParent, onComplete, onReopen, onDelete, onHideDate, onStartWorkflow, onOpenArchive, onOpenMap, navigation,
+export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit, canDeleteTask,
+  canComplete, canReopen, canStartWorkflow, workflowStatus, trashAvailable, budgetEditable = true, onClose, onRetry, renderEditor, onEditParent, onComplete, onReopen,
+  checkDeleteCollaboration, confirmCollaborationDelete, deleteProtected, onDelete, onHideDate, onStartWorkflow, onOpenArchive, onOpenMap, navigation,
   onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections, middleSettings, savedRelations }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const completedAt = task.completedAt ?? (child ? task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt : null);
@@ -182,14 +187,17 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   };
   const canSchedule = !!onSchedule && !completedAt;
   const canAddChild = !!onAddChild && !child && !completedAt;
+  const canDelete = canDeleteTask ?? (canEdit && !completedAt);
   const [action, setAction] = useState<Action | null>(
-    canEdit && initialAction === "edit" ? "edit" : canSchedule && initialAction === "schedule" ? "schedule" : null,
+    canEdit && initialAction === "edit" ? "edit" : canSchedule && initialAction === "schedule" ? "schedule"
+      : canDelete && initialAction === "delete" ? "delete" : null,
   );
   const [scheduleDraft, setScheduleDraft] = useState(() => initialDate ? placementPlan(schedule, initialDate) : schedule);
   const [unknownDate, setUnknownDate] = useState(!scheduleDraft.startOn && !scheduleDraft.dueOn);
   const [childDraft, setChildDraft] = useState<{ title: string; workType: SharedDutyStructure["workType"] }>({ title: "", workType: null });
   const [childrenOpen, setChildrenOpen] = useState(typeof returnFocus === "number");
   const [revision, setRevision] = useState(task.revision ?? 1);
+  const [deleteCheck, setDeleteCheck] = useState<{ hasCollaboration: boolean; error?: string } | null>(null);
   const [stageSummary, setStageSummary] = useState<DutyStageSnapshot>();
   const stageJump = useRef<((stepKey: string) => void) | null>(null);
   const [workflowBusy, setWorkflowBusy] = useState(false);
@@ -200,6 +208,8 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const form = useRef<HTMLFormElement>(null);
   const hideDateButton = useRef<HTMLButtonElement>(null);
   const hideDateHelpId = useId();
+  const deleteWarningId = useId();
+  const cancelAction = useRef<HTMLButtonElement>(null);
   const statusBadge = useRef<HTMLButtonElement>(null);
   const returnToBadge = useRef(false);
   const actions = useRef<HTMLDivElement>(null);
@@ -212,7 +222,6 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     setWorkflowBusy(value);
     workflowPending?.(value);
   }, [workflowPending]);
-  const canDelete = canEdit && !completedAt;
   const permission = action === "complete" ? canComplete : action === "reopen" ? canReopen : action === "delete" ? canDelete
     : action === "schedule" ? canSchedule : action === "add-child" ? canAddChild : canEdit;
   const stale = !!action && revision !== (task.revision ?? 1);
@@ -220,12 +229,16 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const completedChildren = new Set(task.completedSubtasks?.map(item => item.index));
   const locked = blocked || workflowBusy || stale || !permission;
   const hideDate = action === "delete" ? onHideDate : undefined;
+  const collaborationDelete = action === "delete" && !!(confirmCollaborationDelete || deleteCheck?.hasCollaboration) && !deleteProtected;
+  const checkingCollaboration = action === "delete" && !!checkDeleteCollaboration && !deleteCheck &&
+    !confirmCollaborationDelete && !deleteProtected && !stale;
+  const deleteCheckError = action === "delete" && !hideDate ? deleteCheck?.error : undefined;
   const canHideDate = !!hideDate && !locked && !saving && !onRetry;
   const validSchedule = unknownDate || (!!scheduleDraft.startOn || !!scheduleDraft.dueOn)
     && (!scheduleDraft.startOn || opsDate(scheduleDraft.startOn))
     && (!scheduleDraft.dueOn || opsDate(scheduleDraft.dueOn))
     && (!scheduleDraft.startOn || !scheduleDraft.dueOn || scheduleDraft.startOn <= scheduleDraft.dueOn);
-  const canSubmit = !locked && !hideDate && (action === "schedule" ? validSchedule
+  const canSubmit = !locked && !hideDate && !checkingCollaboration && !deleteCheckError && (action === "schedule" ? validSchedule
     : action === "add-child" ? !!childDraft.title.trim() : true);
 
   useLayoutEffect(() => {
@@ -235,6 +248,24 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   useLayoutEffect(() => {
     if (canHideDate) hideDateButton.current?.focus({ preventScroll: true });
   }, [canHideDate]);
+
+  useLayoutEffect(() => {
+    if (collaborationDelete && canSubmit) cancelAction.current?.focus({ preventScroll: true });
+  }, [collaborationDelete, canSubmit]);
+
+  useEffect(() => {
+    if (!checkingCollaboration || !checkDeleteCollaboration) return;
+    let current = true;
+    void checkDeleteCollaboration(task.id, revision).then(hasCollaboration => {
+      if (current) setDeleteCheck({ hasCollaboration });
+    }).catch(error => {
+      if (!current) return;
+      const message = error instanceof SharedDutyError && (error.code === "access" || error.reason === "revision") ? error.message : undefined;
+      // Deployments without the preflight still require the server's delete-time confirmation.
+      setDeleteCheck({ hasCollaboration: false, error: message });
+    });
+    return () => { current = false; };
+  }, [checkingCollaboration, checkDeleteCollaboration, task.id, revision]);
 
   useLayoutEffect(() => {
     if (action || blocked || workflowBusy) return;
@@ -262,6 +293,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
       setUnknownDate(!schedule.startOn && !schedule.dueOn);
     }
     if (next === "add-child") setChildDraft({ title: "", workType: null });
+    if (next === "delete") setDeleteCheck(null);
     setRevision(task.revision ?? 1);
     setAction(next);
   }
@@ -271,7 +303,8 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     const plan = unknownDate ? { startOn: null, dueOn: null, recurring: false } : scheduleDraft;
     const accepted = action === "schedule" ? await onSchedule?.(plan)
         : action === "add-child" ? await onAddChild?.(childDraft.title.trim(), childDraft.workType)
-          : action === "complete" ? await onComplete() : action === "reopen" ? await onReopen() : action === "delete" ? await onDelete() : false;
+          : action === "complete" ? await onComplete() : action === "reopen" ? await onReopen()
+            : action === "delete" ? await onDelete(collaborationDelete ? true : undefined) : false;
     return !!accepted;
   }
 
@@ -426,18 +459,22 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
           {workflow && <p className="workflow-subtle">기존 증빙과 보관함 마감 기록은 유지됩니다.</p>}
         </div> : hideDate ? <p id={hideDateHelpId} className="shared-duty-drawer-inherited">
           이 날짜의 캘린더 표시를 숨길 수 있습니다. 업무, 진행 단계와 연결 기록은 유지됩니다.
-        </p> : <p>{action === "complete" ? "이 업무를 완료하시겠습니까?" : "이 업무를 삭제하시겠습니까?"}</p>}
+        </p> : checkingCollaboration ? <p role="status">연결된 협조 이력을 확인하는 중입니다.</p>
+          : deleteCheckError ? <p role="alert" className="shared-duty-drawer-error">{deleteCheckError}</p>
+          : collaborationDelete ? <p id={deleteWarningId} role="alert">{dutyCollaborationDeleteWarning}</p>
+          : <p>{action === "complete" ? "이 업무를 완료하시겠습니까?" : "이 업무를 삭제하시겠습니까?"}</p>}
         {action === "delete" && trashAvailable && !hideDate && <p>{dutyTrashRetention}</p>}
         {stale && <p role="alert">업무가 변경되었습니다. 취소한 뒤 최신 내용으로 다시 열어 주세요.</p>}
         <div className="shared-duty-drawer-actions">
-          <button type="button" disabled={saving || !!onRetry} onClick={endAction}>{action === "delete" ? "X 취소" : "취소"}</button>
+          <button ref={cancelAction} type="button" disabled={saving || !!onRetry} onClick={endAction}>{action === "delete" ? "X 취소" : "취소"}</button>
           {hideDate ? <button ref={hideDateButton} type="button" className="shared-duty-primary"
             aria-describedby={hideDateHelpId} disabled={!canHideDate} onClick={() => { if (canHideDate) void hideDate(); }}>
             이 날짜에서만 숨기기
           </button> : <button type="submit" className={action === "delete" ? "shared-duty-drawer-danger" : "shared-duty-primary"}
-            disabled={!canSubmit}>
+            disabled={!canSubmit} aria-describedby={collaborationDelete ? deleteWarningId : undefined}>
             {action === "schedule" ? "일정 저장" : action === "add-child" ? "하위업무 저장"
-              : action === "complete" ? "완료 저장" : action === "reopen" ? "진행 중으로 되돌리기" : trashAvailable ? "휴지통으로 이동" : "O 삭제"}
+              : action === "complete" ? "완료 저장" : action === "reopen" ? "진행 중으로 되돌리기"
+                : collaborationDelete ? "협조 연결 해제 후 삭제" : trashAvailable ? "휴지통으로 이동" : "O 삭제"}
           </button>}
         </div>
       </form>}
