@@ -344,7 +344,7 @@ function parseInventorySupportSource(input: unknown): InventorySupportSource {
   const row = exact(input, ["kind", "name"]);
   if (row.kind !== "other" || typeof row.name !== "string" || /\p{Cc}/u.test(row.name)) fail("지원 기관명은 한 줄로 입력하세요.");
   const name = row.name.trim();
-  if (!name || [...name].length > 80) fail("지원 기관명을 80자 이내로 입력하세요.");
+  if (!name || name.length > 80) fail("지원 기관명을 80자 이내로 입력하세요.");
   if (name === "교육청") fail("교육청 지원은 목록에서 선택하세요.");
   return { kind: "other", name };
 }

@@ -215,7 +215,7 @@ it("saves or clears a support source on its own revision-guarded RPC", async () 
     });
   }
   f.rpc.mockClear();
-  for (const name of [" ", "교육청", "지원\n기관", "가".repeat(81)]) {
+  for (const name of [" ", "교육청", "지원\n기관", "가".repeat(81), "😀".repeat(41)]) {
     await expect(f.repository.command(scope, requestId, { ...edit, support: { kind: "other", name } })).rejects.toMatchObject({ code: "invalid" });
   }
   expect(f.rpc).not.toHaveBeenCalled();

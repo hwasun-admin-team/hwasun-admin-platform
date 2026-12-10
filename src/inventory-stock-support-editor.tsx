@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { SaveStockSupport } from "./inventory-stock-item-form";
 import type { InventorySnapshot, InventorySupportSource } from "./smart-inventory-types";
 
@@ -17,6 +17,7 @@ export function StockSupportEditor({ itemId, support, snapshot, disabled, otherD
   otherDraft: boolean;
   save: SaveStockSupport;
 }) {
+  const fieldId = useId();
   const submitting = useRef(false);
   const [draft, setDraft] = useState<SupportDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -77,8 +78,9 @@ export function StockSupportEditor({ itemId, support, snapshot, disabled, otherD
       지원물품
     </label>
     {value.supported && <>
-      <label className="si-field"><span>지원처</span>
-        <select required value={value.kind} disabled={unavailable} onChange={event => {
+      <div className="si-field">
+        <label htmlFor={fieldId + "-issuer"}>지원처</label>
+        <select id={fieldId + "-issuer"} required value={value.kind} disabled={unavailable} onChange={event => {
           const kind = event.target.value;
           change({ kind: kind === "educationOffice" || kind === "other" ? kind : "" });
         }}>
@@ -86,11 +88,12 @@ export function StockSupportEditor({ itemId, support, snapshot, disabled, otherD
           <option value="educationOffice">교육청</option>
           <option value="other">기타(직접 입력)</option>
         </select>
-      </label>
-      {value.kind === "other" && <label className="si-field"><span>지원기관명</span>
-        <input required maxLength={80} value={value.name} disabled={unavailable}
+      </div>
+      {value.kind === "other" && <div className="si-field">
+        <label htmlFor={fieldId + "-name"}>지원기관명</label>
+        <input id={fieldId + "-name"} required maxLength={80} value={value.name} disabled={unavailable}
           onChange={event => change({ name: event.target.value })} />
-      </label>}
+      </div>}
     </>}
     {draft && <div className="si-stock-item-actions">
       {stale && !saving ? <span role="alert">공동 원장이 갱신되었습니다. 취소 후 최신 지원 정보를 확인하세요.</span>

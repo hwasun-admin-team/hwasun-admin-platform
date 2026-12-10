@@ -564,11 +564,12 @@ test("stock support can be assigned, found by issuer, changed and cleared withou
   const name = row.locator(".si-stock-item > summary");
   const form = row.getByRole("form", { name: "지원 정보", exact: true });
   const checkbox = form.getByRole("checkbox", { name: "지원물품", exact: true });
-  const select = form.getByLabel("지원처", { exact: true });
+  const select = form.getByRole("combobox", { name: "지원처", exact: true });
   const save = form.getByRole("button", { name: "지원 정보 저장", exact: true });
 
   if (!await form.isVisible()) await name.click();
   await checkbox.check();
+  await expect(select).toBeVisible();
   await select.selectOption("educationOffice");
   await save.click();
   await expect(name).toContainText("교육청 지원");
