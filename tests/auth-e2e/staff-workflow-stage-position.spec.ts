@@ -88,6 +88,8 @@ test("adds a DOT from a collapsed stage and confirms deletion in a modal", async
   const { cases } = await scenario(page, "staff", [work]);
   const drawer = await openCalendarRecord(page, activeTitle);
   const stage = drawer.locator('[data-workflow-step="' + seedStep.key + '"]');
+  await stage.getByRole("button", { name: seedStep.title + " 단계 접기", exact: true }).click();
+  await expect(stage.getByRole("button", { name: seedStep.title + " 단계 펼치기", exact: true })).toHaveAttribute("aria-expanded", "false");
   await expect(stage.getByRole("button", {name: "단계 메모"})).toBeHidden();
   await stage.getByRole("button", {name: /점 업무 추가$/}).click();
   await stage.getByRole("textbox", {name: "점 업무명"}).fill("서식 확인");

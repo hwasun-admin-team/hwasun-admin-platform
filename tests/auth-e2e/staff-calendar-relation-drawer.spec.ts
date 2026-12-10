@@ -28,7 +28,8 @@ test("calendar relationship drawer links the chosen DOT and stage, then unlinks 
     await page.setViewportSize({ width: 1109, height: 901 });
     await page.reload();
     let detail = await openCalendarRecord(page, names.extra);
-    const detailBox = await detail.boundingBox();
+    await expect(detail.getByRole("complementary", { name: "진행 요약도" })).toBeVisible();
+    const detailBody = detail.locator(":scope > .shared-duty-calendar-drawer-body");
     const editedStage = detail.locator('[data-workflow-step="run"]');
     await editedStage.getByRole("button", { name: "점 업무 추가" }).click();
     await editedStage.getByText("기존 점 업무 가져오기", { exact: true }).click();
@@ -36,6 +37,7 @@ test("calendar relationship drawer links the chosen DOT and stage, then unlinks 
     let panel = page.getByRole("dialog", { name: "단계 연결과 인계", exact: true });
     await expect(panel).toBeVisible();
     const mapBox = await panel.boundingBox();
+    const detailBox = await detailBody.boundingBox();
     expect(mapBox!.x + mapBox!.width).toBeLessThanOrEqual(detailBox!.x + 1);
     const dot = daily + "/stage:" + step + "/dot:served";
     const stage = extra + "/stage:run";

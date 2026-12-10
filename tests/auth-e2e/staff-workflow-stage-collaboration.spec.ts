@@ -94,7 +94,7 @@ test("holding a stage number and scrolling the drawer moves the stage under the 
   // Scroll without moving the pointer or starting a native HTML drag.
   await second.evaluate((button, y) => {
     const bounds = button.getBoundingClientRect();
-    button.closest("dialog")!.scrollTop += bounds.top + bounds.height / 2 - y;
+    button.closest(".shared-duty-calendar-drawer-body")!.scrollTop += bounds.top + bounds.height / 2 - y;
   }, pointer.y);
   expect(await second.evaluate((button, point) => button.contains(document.elementFromPoint(point.x, point.y)), pointer)).toBe(true);
   await page.mouse.up();
