@@ -7,6 +7,15 @@ import { at, itemRecord, itemId } from "../smart-inventory-fixtures";
 test("inline receipt stages retain the selected evidence and edited package quantity up to one confirmed receipt", async ({ page }) => {
   await openInventoryEvidence(page);
   const upload = page.locator(".si-receive[data-intake-stage=upload]");
+  const steps = page.getByRole("list", { name: "재고 등록 흐름" });
+  const reviewStep = steps.getByRole("button", { name: "품목 검수", exact: true });
+  const confirmStep = steps.getByRole("button", { name: "입고 확정", exact: true });
+  await expect(reviewStep).toBeDisabled();
+  await expect(confirmStep).toBeDisabled();
+  await reviewStep.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#si-notice")).toContainText("증빙에서 품목을 읽거나");
+  await expect(upload).toBeVisible();
   await upload.locator("#oi-receipt-file").setInputFiles({
     name: "합성-포장.csv", mimeType: "text/csv",
     buffer: Buffer.from("분류,물품명,규격,단위,수량,단가,취득일,거래처\n사무용품,합성 커피,280개,팩,3,52600,2031-04-09,합성 공급처"),
@@ -15,7 +24,11 @@ test("inline receipt stages retain the selected evidence and edited package quan
   const quantity = review.getByRole("spinbutton", { name: "수량", exact: true });
   await expect(quantity).toHaveValue("3");
   await quantity.fill("1");
-  await review.getByRole("button", { name: "입고 확정 단계로" }).click();
+  await steps.getByRole("button", { name: "증빙 준비", exact: true }).click();
+  await expect(upload.getByRole("list", { name: "증빙 파일 목록" })).toContainText("합성-포장.csv");
+  await reviewStep.click();
+  await expect(quantity).toHaveValue("1");
+  await confirmStep.click();
   const confirm = page.locator(".si-receive[data-intake-stage=confirm]");
   const summary = confirm.getByRole("region", { name: "입고 확정 요약" });
   await expect(summary.getByRole("columnheader")).toHaveText(["연번", "물품명", "규격", "수량", "단가", "금액"]);
@@ -24,7 +37,7 @@ test("inline receipt stages retain the selected evidence and edited package quan
   await expect(summary).toContainText("1 팩");
   await expect(summary).toContainText("확인된 입고 금액 52,600원");
   await expect(confirm.getByRole("button", { name: "등록 · QR 라벨 받기" })).toBeDisabled();
-  await confirm.getByRole("button", { name: "검수표 수정" }).click();
+  await reviewStep.click();
   await expect(quantity).toHaveValue("1");
   await expect(review).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toHaveLength(0);
@@ -35,6 +48,41 @@ test("inline receipt stages retain the selected evidence and edited package quan
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls.map(call => call.command))).toMatchObject([{
     type: "receive", vendor: "합성 공급처", lines: [{ item: { name: "합성 커피 280개입" }, quantity: 1, unitPrice: 52600 }],
   }]);
+});
+
+test("the visible evidence remove button cancels an active read and allows the same file to be added again", async ({ page }) => {
+  await openInventoryEvidence(page);
+  await page.evaluate(() => { (window as unknown as EvidenceWindow).evidenceHarness.flags.holdReader = true; });
+  const file = { name: "합성-다시첨부.csv", mimeType: "text/csv",
+    buffer: Buffer.from("분류,물품명,규격,단위,수량,단가,취득일,거래처\n문구,합성 연필,B,자루,3,500,2031-04-09,합성 문구점") };
+  const input = page.locator("#oi-receipt-file");
+  await input.setInputFiles(file);
+  await expect.poll(() => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.releases.length)).toBe(1);
+  const remove = page.getByRole("button", { name: file.name + " 파일 목록에서 제거", exact: true });
+  await expect(remove).toHaveText("×");
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+  expect(await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    const aborted = h.signals.at(-1)?.aborted;
+    h.releases.shift()?.();
+    return aborted;
+  })).toBe(true);
+
+  await input.setInputFiles(file);
+  await expect(page.locator(".si-receive").getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("3");
+  await expect(page.locator(".si-evidence-manager")).not.toHaveAttribute("open", "");
+  await expect(remove).toBeVisible();
+  page.once("dialog", dialog => dialog.dismiss());
+  await remove.click();
+  await expect(remove).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
+  expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls.length)).toBe(0);
 });
 
 test("an inspector can link an order inside review and keep its item when adjusting the delivered quantity", async ({ page }) => {

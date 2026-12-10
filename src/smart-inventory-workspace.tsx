@@ -277,10 +277,11 @@ export class SmartInventoryWorkspace {
     this.pdfAbort?.abort();
     this.recipientPdfAbort?.abort();
   }
-  evidenceBlockReason(): string {
+  evidenceBlockReason(allowReading = false): string {
     const s = this.viewState();
     if (s.pendingRequestId || s.mutationOutcome === "uncertain" || this.pendingAction) return "이전 저장 결과를 확인하고 있습니다. 같은 요청 결과를 확인한 뒤 파일을 추가하세요.";
-    if (this.ui.localBusy) return "증빙을 읽고 있습니다. 완료를 기다리거나 읽기를 취소한 뒤 파일을 추가하세요.";
+    if (this.ui.localBusy && !(allowReading && this.ui.readingDocumentId && this.ocrAbort))
+      return "증빙을 읽고 있습니다. 완료를 기다리거나 읽기를 취소한 뒤 파일을 추가하세요.";
     if (s.resolving) return "스캔한 코드의 확인이 끝난 뒤 파일을 추가하세요.";
     if (this.key !== scopeKey(this.options.scope()) || !this.ready()) return s.phase === "denied" ? "현재 계정에 물품 열람 권한이 없습니다. 계정 및 권한에서 확인하세요." : s.phase === "unavailable" ? "공동 원장을 확인하지 못했습니다. 접근·기록 다시 확인 후 파일을 추가하세요." : "계정과 기관을 다시 확인하고 있습니다. 확인이 끝나면 파일 읽기를 시작합니다.";
     if (!s.snapshot?.permissions.read || this.options.permissions?.()?.inventory.read === false) return "현재 계정에 물품 열람 권한이 없습니다. 계정 및 권한에서 확인하세요.";
@@ -899,18 +900,26 @@ export class SmartInventoryWorkspace {
     this.ui.progress = "";
     this.say(row?.status === "saved" ? "이미 입고가 확인된 문서입니다. 같은 문서에서 다시 입고하지 않습니다. 수정은 최근 입출고에서 진행하세요." : row ? row.message : "보관한 수기 입력 초안입니다. 파일별 검수 초안은 목록에 그대로 유지됩니다.");
   }
+  canRemoveDocument(id: string) {
+    return !this.evidenceBlockReason(id === this.ui.readingDocumentId);
+  }
   removeDocument(id: string) {
-    if (!this.canPrepareEvidence()) return;
-    const row = this.ui.documents.find(entry => entry.id === id); if (!row) return;
+    if (!this.canRemoveDocument(id)) return false;
+    const row = this.ui.documents.find(entry => entry.id === id);
+    if (!row) return false;
     this.stashReceive();
-    if (row.status !== "saved" && (receiveHasInput(row.draft) || row.cellMarks?.length || row.sourceGrid?.groups.some(group => group.pending)) && !window.confirm("이 파일과 미저장 검수 초안을 파일 목록에서 제거할까요? 저장된 다른 입고 기록은 유지됩니다.")) return;
+    if (row.status !== "saved" && (receiveHasInput(row.draft) || row.cellMarks?.length || row.pendingCells?.length ||
+      row.regionResult || row.sourceGrid?.groups.some(group => group.pending)) &&
+      !window.confirm("이 파일과 미저장 검수 초안을 파일 목록에서 제거할까요? 저장된 다른 입고 기록은 유지됩니다.")) return false;
     const active = this.ui.activeDocumentId === id;
+    if (id === this.ui.readingDocumentId) this.cancelRecognition(false);
     this.ui.documents = this.ui.documents.filter(entry => entry.id !== id);
     if (active) { this.ui.activeDocumentId = null; this.ui.file = null; this.ui.receive = this.ui.manualReceive ?? newReceive(); this.ui.sheet = this.ui.manualSheet;
       if (this.ui.documents.length && !receiveHasInput(this.ui.receive)) this.setActiveDocument(this.ui.documents[0].id);
       else this.ui.intakeStage = receiveHasInput(this.ui.receive) ? "review" : "upload";
     }
     this.say(row.status === "saved" ? "파일을 목록에서 제거했습니다. 이미 저장된 입고 기록과 보호 보관 원본은 유지됩니다." : "파일과 해당 미저장 초안을 목록에서 제거했습니다.");
+    return true;
   }
   cancelRecognition(notify = true) {
     if (notify) this.autoReadPaused = true;
@@ -2467,7 +2476,7 @@ function ItemEditor({ w }: { w: SmartInventoryWorkspace }) {
   return <section className="si-editor" aria-label="물품 수정"><form id="oi-item-form" onSubmit={e => { e.preventDefault(); void w.saveItem(); }}><fieldset disabled={w.locked() || !w.canWrite()}><div className="si-form-grid">{text("name", "물품명", true)}{text("spec", "규격")}<InventoryCategoryEditor parts={d.editedCategory ?? parseInventoryCategory(d.category)} metadata={w.snapshot()?.itemMetadata ?? []} onChange={parts => w.change(x => { x.item!.editedCategory = parts; })} />{text("unit", "단위", true)}<Field label="물품 구분"><select id="oi-item-kind" value={d.data.kind} onChange={e => w.change(x => { x.item!.data.kind = e.target.value as OpsItem["kind"]; })}><option value="consumable">소모품</option><option value="loan">대여품</option></select></Field>{text("location", "보관 위치")}<Field label="최소 재고"><input id="oi-item-minimumQuantity" type="number" min={0} max={1000000} required value={d.data.minimumQuantity} onChange={e => w.change(x => { x.item!.data.minimumQuantity = Number(e.target.value); })} /></Field><Field label="사용 상태"><select id="oi-item-active" value={String(d.data.active)} onChange={e => w.change(x => { x.item!.data.active = e.target.value === "true"; })}><option value="true">사용</option><option value="false">보관 이력만 유지</option></select></Field>{text("notes", "메모")}</div><p className="si-help">재고는 입고·배부·반납 기록에서 계산합니다. 기존 기록을 지우지 않습니다.</p><div className="si-actions"><button className="si-primary" type="submit">{d.revision ? "수정 저장" : "물품 등록"}</button><button type="button" onClick={() => w.change(x => { x.item = null; })}>작성 닫기</button></div></fieldset></form></section>;
 }
 function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: IntakeStage }) {
-  const input = useRef<HTMLInputElement>(null), depth = useRef(0);
+  const input = useRef<HTMLInputElement>(null), depth = useRef(0), fileList = useRef<HTMLUListElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null), albumInput = useRef<HTMLInputElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const d = w.ui, blocked = !w.canPrepareEvidence();
@@ -2545,24 +2554,36 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
         onPhoto={photo => { setCameraOpen(false); void w.choosePhotoFiles([photo]); }} />}
     </div>
   );
-  if (stage === "upload") return upload;
-  return <details className="si-evidence-manager" open={d.documents.length > 1 || !!d.readingDocumentId || active?.status === "error" || undefined}>
-    <summary>증빙 파일 관리{active && " · " + active.file.name}</summary>
-    {upload}
-    <section className="si-evidence-queue" aria-label="문서별 입고 검수 초안">
+  const preparing = stage === "upload";
+  return <>
+    {preparing && upload}
+    {d.documents.length > 0 && <section className="si-evidence-queue" aria-label="문서별 입고 검수 초안">
+      <ul ref={fileList} aria-label="증빙 파일 목록">{d.documents.map(row => <li key={row.id} data-active={row.id === d.activeDocumentId}>
+        <button type="button" className="si-evidence-select" aria-label={row.file.name + " 문서 선택"} aria-pressed={row.id === d.activeDocumentId} disabled={blocked} onClick={() => w.activateDocument(row.id)}><strong>{row.file.name}</strong><span>{status[row.status]} · {Math.max(1, Math.ceil(row.file.size / 1024)).toLocaleString("ko-KR")}KB{row.status === "ready" || row.status === "saved" ? " · " + row.draft.lines.length + "품목" : ""}</span></button>
+        <button type="button" className="si-evidence-remove" aria-label={row.file.name + " 파일 목록에서 제거"}
+          title={row.file.name + " 파일 목록에서 제거"} disabled={!w.canRemoveDocument(row.id)} onClick={() => {
+            if (!w.removeDocument(row.id)) return;
+            requestAnimationFrame(() => {
+              const next = fileList.current?.querySelector<HTMLButtonElement>("button.si-evidence-select[aria-pressed=true]:not(:disabled)") ??
+                fileList.current?.querySelector<HTMLButtonElement>("button.si-evidence-select:not(:disabled)") ??
+                document.getElementById("si-intake-step-" + w.ui.intakeStage);
+              next?.focus({ preventScroll: true });
+            });
+          }}><span aria-hidden="true">×</span></button>
+        {row.status === "error" && <p className="si-evidence-error">{row.message}</p>}
+      </li>)}</ul>
+    </section>}
+    {(!preparing || d.documents.length > 0) && <details className="si-evidence-manager" open={d.documents.length > 1 || !!d.readingDocumentId || active?.status === "error" || undefined}>
+      <summary>증빙 파일 관리</summary>
+      {!preparing && upload}
       <div className="si-actions">
-        {w.canWrite() && <button type="button" id="si-quick-open" disabled={blocked || !!w.suggestedReceiptOrderId} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button>}
+        {!preparing && w.canWrite() && <button type="button" id="si-quick-open" disabled={blocked || !!w.suggestedReceiptOrderId} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button>}
         <button type="button" disabled={blocked} aria-pressed={!d.activeDocumentId} onClick={() => w.activateDocument(null)}>수기 입력 초안</button>
         {active && active.status !== "saved" && <button id="oi-run-ocr" type="button" disabled={blocked} onClick={() => void w.recognize()}>문서 다시 읽기</button>}
         {d.readingDocumentId && <button id="si-cancel-evidence" type="button" onClick={() => w.cancelRecognition()}>문서 읽기 취소</button>}
       </div>
-      <ul aria-label="증빙 파일 목록">{d.documents.map(row => <li key={row.id} data-active={row.id === d.activeDocumentId}>
-        <button type="button" className="si-evidence-select" aria-label={row.file.name + " 문서 선택"} aria-pressed={row.id === d.activeDocumentId} disabled={blocked} onClick={() => w.activateDocument(row.id)}><strong>{row.file.name}</strong><span>{status[row.status]} · {Math.max(1, Math.ceil(row.file.size / 1024)).toLocaleString("ko-KR")}KB{row.status === "ready" || row.status === "saved" ? " · " + row.draft.lines.length + "품목" : ""}</span></button>
-        <button type="button" className="si-evidence-remove" aria-label={row.file.name + " 파일 목록에서 제거"} disabled={blocked} onClick={() => w.removeDocument(row.id)}>빼기</button>
-        {row.status === "error" && <p className="si-evidence-error">{row.message}</p>}
-      </li>)}</ul>
-    </section>
-  </details>;
+    </details>}
+  </>;
 }
 function EvidenceAmounts({ draft }: { draft: ReceiveDraft }) {
   const evidence = draft.evidence; if (!evidence) return null;
@@ -2706,7 +2727,7 @@ function ReceivePanel({ w, s, orderPicker }: { w: SmartInventoryWorkspace; s: In
     }
   }, [current]);
   return <ReceiptDraftPanel key={w.ui.receive.id} w={w} s={s} stage={current}
-    setStage={stage => { if (stage === "review") w.ui.receive.confirmed = false; w.ui.intakeStage = stage; w.notify(); }} orderPicker={orderPicker} />;
+    setStage={stage => { if (stage !== "confirm" && !w.activeDocumentSaved()) w.ui.receive.confirmed = false; w.ui.intakeStage = stage; w.notify(); }} orderPicker={orderPicker} />;
 }
 
 function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
@@ -2879,13 +2900,34 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     </details>}
   </>;
   const pendingOrder = !!w.suggestedReceiptOrderId && (stage === "upload" || w.suggestedReceiptOrderId !== r.linkedOrder?.orderId);
-  const submitBlocked = pendingOrder || !r.confirmed || !!pendingSource || !!issues.length || scanning ||
-    !!activeDocument?.pendingCells?.length || !!activeDocument?.regionResult || locked || w.locked() || !w.canWrite();
+  const missingItems = "증빙에서 품목을 읽거나 검수표에 물품명을 입력한 뒤 진행하세요.";
+  const reviewBlocked = w.evidenceBlockReason() ||
+    (stage === "upload" && w.ui.pendingEvidenceOrderId ? "이 발주에 연결할 증빙 파일을 먼저 추가하세요." : "") ||
+    (stage === "upload" && !r.lines.some(line => line.name.trim() || line.evidence) &&
+      activeDocument?.status !== "ready" && activeDocument?.status !== "error" && activeDocument?.status !== "saved" ? missingItems : "");
+  const confirmBlocked = w.evidenceBlockReason() ||
+    (pendingOrder ? "검수표에서 발주 연결 여부를 선택하세요." :
+      !namedLines ? missingItems :
+      scanning ? "현재 품목 영역을 검수표에 반영하거나 닫아 주세요." :
+      pendingSource ? "원문 표의 변경을 검수표에 적용하거나 제외하세요." :
+      activeDocument?.regionResult ? "영역 판독 결과를 검수표에 반영하거나 닫아 주세요." :
+      activeDocument?.pendingCells?.length ? "미반영 판독값을 검수표에 반영하거나 제외하세요." :
+      firstIssue ? `${firstIssue.row == null ? "" : `${firstIssue.row + 1}행 · `}${firstIssue.message}` : "");
+  const blockStage = (target: IntakeStage) => target === stage ? "" :
+    target === "upload" ? w.evidenceBlockReason(true) :
+    target === "review" ? reviewBlocked : w.activeDocumentSaved() ? w.evidenceBlockReason() : confirmBlocked;
+  const openStage = (target: IntakeStage) => {
+    if (target === stage) return;
+    const reason = blockStage(target);
+    if (reason) { w.say(reason, true); return; }
+    setScanTarget(null);
+    setStage(target);
+  };
+  const submitBlocked = !!confirmBlocked || !r.confirmed || locked || w.locked() || !w.canWrite();
   const reviewForm = <form id="oi-purchase-form" onSubmit={event => {
     event.preventDefault();
-    if (scanning || pendingOrder) return;
-    if (stage === "review") { if (namedLines && !issues.length && !pendingSource && !activeDocument?.regionResult && !activeDocument?.pendingCells?.length && !locked) setStage("confirm"); }
-    else {
+    if (stage === "review") openStage("confirm");
+    else if (!submitBlocked) {
       const submitter = (event.nativeEvent as SubmitEvent).submitter;
       void w.receive(!(submitter instanceof HTMLButtonElement && submitter.value === "save-only"));
     }
@@ -2979,8 +3021,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
             }}>단가 입력</button></p>}
         </div>)}
       </div>}
-      {stage === "review" ? <button type="button" className="si-primary" disabled={pendingOrder || scanning || !namedLines || !!pendingSource || !!activeDocument?.regionResult || !!activeDocument?.pendingCells?.length || !!issues.length}
-        onClick={() => setStage("confirm")}>입고 확정 단계로</button> : <>
+      {stage === "review" ? <button type="button" className="si-primary" disabled={!!confirmBlocked}
+        onClick={() => openStage("confirm")}>입고 확정 단계로</button> : <>
         {stage === "confirm" && firstIssue && <p role="status">
           {firstIssue.row != null && `${firstIssue.row + 1}행 · `}{firstIssue.message}{" "}
           <button type="button" onClick={() => setStage("review")}>품목 검수로</button>
@@ -2998,7 +3040,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   </fieldset></form>;
   return <section className="si-receive" data-intake-stage={stage}>
     <h2>재고 등록</h2>
-    <IntakeSteps stage={stage} />
+    <IntakeSteps stage={stage} blockStage={blockStage} onSelect={openStage} />
+    {stage === "upload" && reviewBlocked && <p className="si-intake-hint">{reviewBlocked}</p>}
     {stage === "upload" ? <div className="si-intake-start">
       {orderPicker}
       {evidenceInput}
