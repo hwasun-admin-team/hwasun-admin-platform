@@ -3047,6 +3047,21 @@ export function isCommonWorkGroup(key: string): boolean {
   return key === "duty" || key === "operations" || key === "documents" || key === "evaluation";
 }
 
+export function sidebarGroupCaption(key: string): string {
+  if (["education", "learners", "instructors"].includes(key)) return "교육팀 업무";
+  if (key === "hr" || key === "finance") return "행정팀 업무";
+  if (isCommonWorkGroup(key)) return "공통 업무";
+  if (key === "development" || key === "settings") return "개발 및 설정 메뉴";
+  if (key === "personal" || key === "auth") return "계정·도움말";
+  return "업무 공간";
+}
+
+export function sidebarPageTitle(screen: AdministrationScreen, title = screen.title): string {
+  if (screen.id === "EDU-01") return "시간표";
+  if (screen.id === "MY-03") return "이용 도움말";
+  return title;
+}
+
 /** Previous development/workflow pages remain discoverable in their related group. */
 export const administrationLegacyGroups: Readonly<Record<string, string>> = {
   "안내": "dashboard",

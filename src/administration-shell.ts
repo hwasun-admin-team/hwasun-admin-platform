@@ -2,7 +2,7 @@ import { staffDutyPage } from "./staff-duty-access";
 import { pageAccessException, policyShowsPage } from "./role-page-navigation";
 import type { RolePageAccessSnapshot } from "./role-page-access-types";
 import { institutionLogoUrl } from "./institution-brand";
-import { navigationCatalog, navigationGroups, findScreen, groupForPage, isCommonWorkGroup, type AdministrationScreen } from "./administration-catalog";
+import { navigationCatalog, navigationGroups, findScreen, groupForPage, isCommonWorkGroup, sidebarGroupCaption, sidebarPageTitle, type AdministrationScreen } from "./administration-catalog";
 import { practicalAreas } from "./practical-workspace";
 import type { BusinessRole, StaffFocus } from "./business-access";
 import { accessRouteAllowed } from "./account-routing";
@@ -110,8 +110,10 @@ export function administrationNavigation(page: string, context: AdministrationCo
     const destination = group.key === "dashboard" && !extraDashboards ? "안내" : screens[0].page;
     const children = group.key === "duty" && page === staffDutyPage
       ? '<div id="admin-duty-submenu"></div>'
-      : (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(screen.id === "EDU-01" ? "시간표" : screenTitle(screen, context))}</button>`).join("")}</div>` : "";
-    return `${group.key === "education" ? '<p class="admin-nav-caption">교육팀 업무</p>' : group.key === "hr" ? '<p class="admin-nav-caption">행정팀 업무</p>' : commonHeading ? '<p class="admin-nav-caption">공통 업무</p>' : ""}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
+      : (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(sidebarPageTitle(screen, screenTitle(screen, context)))}</button>`).join("")}</div>` : "";
+    const caption = (group.key === "education" || group.key === "hr" || commonHeading)
+      ? `<p class="admin-nav-caption">${esc(sidebarGroupCaption(group.key))}</p>` : "";
+    return `${caption}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
   }).join("");
   const legacyLink = (destination: string, label: string) => policyShowsPage(context.pagePolicy, destination)
     ? `<button type="button" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${esc(label)}</button>` : "";
@@ -120,7 +122,8 @@ export function administrationNavigation(page: string, context: AdministrationCo
         const links = legacyLink(area.home, area.name + " 안내") + area.children.map(child => legacyLink(child, child)).join("");
         return links ? `<section class="practical-nav">${links}</section>` : "";
       }).join("")}${legacyLink("공동 교육일지 DEV", "이전 파일 편집·보관")}${legacyLink("관리 업무실", "전체 관리 업무실")}${legacyLink("참여 업무실", "참여 안내 업무실")}${legacyLink("책임자 대시보드", "개발 책임자 대시보드")}</div></details>` : "";
-  return `<aside id="admin-sidebar" class="admin-sidebar" aria-label="업무 탐색"><p class="admin-nav-caption">업무 공간</p><nav aria-label="실무 업무 메뉴">${menu("work")}</nav><div class="admin-nav-divider"></div><nav aria-label="개발 및 설정 메뉴">${menu("extra")}</nav>${legacy}<div class="admin-sidebar-bottom"><button type="button" data-go="도움말">${adminIcon("documents")} 이용 도움말</button><span>HEDU · ADMINISTRATION</span></div></aside>`;
+  const help = findScreen("MY-03")!;
+  return `<aside id="admin-sidebar" class="admin-sidebar" aria-label="업무 탐색"><p class="admin-nav-caption">업무 공간</p><nav aria-label="실무 업무 메뉴">${menu("work")}</nav><div class="admin-nav-divider"></div><nav aria-label="개발 및 설정 메뉴">${menu("extra")}</nav>${legacy}<div class="admin-sidebar-bottom"><button type="button" data-go="${esc(help.page)}">${adminIcon("documents")} ${esc(sidebarPageTitle(help))}</button><span>HEDU · ADMINISTRATION</span></div></aside>`;
 }
 
 const topbarPreferenceKey = "hwasun.admin.topbar-pinned";
