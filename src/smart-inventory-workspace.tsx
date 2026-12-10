@@ -41,7 +41,7 @@ import { receiptCellReview, reviewedReceiptSpelling, type ReceiptReviewField } f
 import { ReceiptExceptionQueue } from "./receipt-exception-queue";
 import { InventoryReceiptTable } from "./inventory-receipt-table";
 import { ReceiptRegionEditor, ReceiptRegionExcerpt, type ReceiptRegion } from "./receipt-region-editor";
-import type { InventoryEvidenceRegionReader } from "./inventory-evidence-reader";
+import { InventoryEvidenceNoItemRowsError, type InventoryEvidenceRegionReader } from "./inventory-evidence-reader";
 import "./smart-inventory-workspace.css";
 import "./inventory-label-workflow.css";
 import { canCorrectJournalLine, draftJournalCorrection, inspectCorrection, JournalCorrectionDialog, type JournalCorrection } from "./inventory-journal-correction";
@@ -101,7 +101,9 @@ export interface SmartInventoryPort {
   resume(): void;
   readonly hasPendingWork: boolean;
 }
+type EvidenceFailure = "attachment_rejected" | "read_failed" | "no_item_rows";
 export type SmartInventoryWorkspaceOptions = InventoryOptions & {
+  recordEvidenceFailure?: (scope: OpsScope, failure: EvidenceFailure) => Promise<void>;
   workflowServices?: InventoryWorkflowFactory;
   workflowAvailable?: () => boolean;
   smart: SmartInventoryPort | null;
@@ -800,6 +802,10 @@ export class SmartInventoryWorkspace {
     else { line.itemId = ""; line.expectedRevision = 0; }
     this.ui.receive.confirmed = false; this.notify();
   }
+  private recordEvidenceFailure(failure: EvidenceFailure) {
+    const scope = this.activeInventoryScope();
+    if (scope) void this.options.recordEvidenceFailure?.(scope, failure).catch(() => {});
+  }
   chooseFile(file: File | undefined) {
     if (file) this.chooseFiles([file]);
   }
@@ -835,10 +841,14 @@ export class SmartInventoryWorkspace {
     const reason = this.evidenceBlockReason(), rechecking = this.canQueueDuringRecheck();
     if (reason && !rechecking) { this.say(reason, true); return; }
     if (!files.length) {
-      if (issues.length) this.say(issues.join(" / "), true);
+      if (issues.length) {
+        this.recordEvidenceFailure("attachment_rejected");
+        this.say(issues.join(" / "), true);
+      }
       return;
     }
     const accepted: File[] = [];
+    let duplicates = 0;
     const identity = (file: File) => file.name + "\u0000" + file.size + "\u0000" + file.lastModified;
     const known = new Set(this.ui.documents.map(row => identity(row.file)));
     for (const supplied of files) {
@@ -851,9 +861,14 @@ export class SmartInventoryWorkspace {
       if (!evidenceExtensions.test(file.name)) { issues.push(file.name + ": PDF·XLSX·CSV·JPG·PNG·WebP 파일을 추가하세요."); continue; }
       if (!file.size || file.size > inventoryEvidenceQueueLimits.fileBytes) { issues.push(file.name + ": 파일당 20MB 이내로 추가하세요."); continue; }
       const key = identity(file);
-      if (known.has(key)) { issues.push(file.name + ": 같은 파일이 이미 목록에 있습니다. 기존 문서를 선택해 확인하세요."); continue; }
+      if (known.has(key)) {
+        duplicates++;
+        issues.push(file.name + ": 같은 파일이 이미 목록에 있습니다. 기존 문서를 선택해 확인하세요.");
+        continue;
+      }
       known.add(key); accepted.push(file);
     }
+    if (!accepted.length && issues.length > duplicates) this.recordEvidenceFailure("attachment_rejected");
     const totalBytes = this.ui.documents.reduce((sum, row) => sum + row.file.size, 0) + accepted.reduce((sum, file) => sum + file.size, 0);
     if (this.ui.documents.length + accepted.length > inventoryEvidenceQueueLimits.files || totalBytes > inventoryEvidenceQueueLimits.bytes) {
       this.say("한 번에 파일 10개·합계 50MB까지 보관할 수 있습니다. 확인이 끝난 파일을 목록에서 제거한 뒤 추가하세요.", true); return;
@@ -925,7 +940,9 @@ export class SmartInventoryWorkspace {
     const { sourceTables, ...suggestion } = input;
     const preview = prepareInventoryIntakePreview(suggestion);
     if (preview.lines.length > 100) throw new Error("한 입고 건은 최대 100품목입니다. 100품목을 넘는 문서는 나누어 등록하세요. 일부 행만 가져오지 않았습니다.");
-    if (!preview.lines.length && !sourceTables?.some(table => table.rows.length)) throw new Error("입고할 품목을 확인하지 못했습니다. 원본을 확인하거나 수기 표에 입력하세요.");
+    if (!preview.lines.length && !sourceTables?.some(table => table.rows.length)) {
+      throw new InventoryEvidenceNoItemRowsError("입고할 품목을 확인하지 못했습니다. 원본을 확인하거나 수기 표에 입력하세요.");
+    }
     const catalog = new Map<string, OpsRecord<"item">[]>();
     for (const item of this.snapshot()?.operations.items ?? []) {
       if (!item.data.active) continue;
@@ -1056,6 +1073,7 @@ export class SmartInventoryWorkspace {
     if (text.length > 524288) { this.say("붙여넣기 자료가 너무 큽니다. 나누어 입력해 주세요.", true); return; }
     try {
       const preview = parseInventoryPaste(text), draft = this.draftFromPreview(preview, newReceive(), null);
+      if (!preview.lines.length) this.recordEvidenceFailure("no_item_rows");
       if (preview.evidence?.format) draft.documentType = preview.evidence.format === "receipt" ? "receipt" : "statement";
       const previous = this.ui.activeDocumentId ? this.ui.manualReceive : this.ui.receive;
       const pendingOrder = this.ui.pendingEvidenceOrderId;
@@ -1072,6 +1090,7 @@ export class SmartInventoryWorkspace {
       this.ui.intakeStage = "review"; this.ui.receive = draft; this.ui.sheet = text; this.stashReceive();
       this.say("붙여넣은 자료를 검수표로 정리했습니다. 품목·수량·날짜를 한 번 확인한 뒤 등록하세요. 아직 재고는 바뀌지 않았습니다.");
     } catch (error) {
+      this.recordEvidenceFailure(error instanceof InventoryEvidenceNoItemRowsError ? "no_item_rows" : "read_failed");
       if (!this.activeDocumentSaved()) this.ui.receive.confirmed = false;
       if (!this.ui.sheet && !this.ui.activeDocumentId) this.ui.sheet = text;
       this.say((error as Error).message, true);
@@ -1218,6 +1237,7 @@ export class SmartInventoryWorkspace {
       } else if (document) {
         preview = applyKnownReceiptLayout(preview, this.activeInventoryScope(), file.name);
         document.draft = this.draftFromPreview(preview, document.draft, file); document.status = "ready";
+        if (!document.draft.lines.length) this.recordEvidenceFailure("no_item_rows");
         document.ocrReview = preview.ocrReview;
         document.originalMetadata = { date: preview.date, vendor: preview.vendor };
         document.sourceGrid = this.sourceGrid(preview.sourceTables, document.draft.lines);
@@ -1241,9 +1261,13 @@ export class SmartInventoryWorkspace {
           }
           this.say(document.message);
         }
-      } else this.applyPreview(preview);
+      } else {
+        if (!region && !preview.lines.length) this.recordEvidenceFailure("no_item_rows");
+        this.applyPreview(preview);
+      }
     } catch (error) {
       if (this.current(token) && !abort.signal.aborted && this.ocrAbort === abort) {
+        if (!region) this.recordEvidenceFailure(error instanceof InventoryEvidenceNoItemRowsError ? "no_item_rows" : "read_failed");
         if (document) { document.status = region ? document.resumeStatus ?? "error" : "error"; document.message = (error as Error).message; }
         this.say((error as Error).message, true);
       }
