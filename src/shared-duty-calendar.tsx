@@ -1,3 +1,4 @@
+import type {InstitutionEvent} from "./institution-calendar";
 import { createDutySearch } from "./shared-duty-search";
 import { InboxCalendarContext, useInboxFollowUps, type InboxCalendar } from "./workflow-inbox-calendar";
 import type { CalendarWindowFilters } from "./shared-duty-calendar-filter-transfer";
@@ -39,6 +40,9 @@ export type { CalendarQuickTask } from "./shared-duty-calendar-suggestions";
 type Mode = "month" | "week";
 type WorkflowIntent = "archive" | "evidence";
 type Props = {
+  institutionEvents?: readonly InstitutionEvent[];
+  onInstitutionEvent?: (event:InstitutionEvent)=>void;
+  onPeriodChange?: (start:string,end:string)=>void;
   focusToggle?: ReactNode;
   loadDotPlans?: () => Promise<WorkflowDotPlan[]>;
   dotRevision?: number;
@@ -85,7 +89,7 @@ type Props = {
   onToggleQuickRecurring?: (task: CalendarQuickTask) => void;
   onCreateRecurring?: (opener: HTMLElement) => void;
   onRegisterDate?: (date: string, shape?: "bar" | "dot", templateId?: string, opener?: HTMLElement) => void;
-  onOpenTask?: (taskId: string, childIndex: number | undefined, opener: HTMLElement, occurrenceOn?: string) => void;
+  onOpenTask?: (taskId: string, childIndex: number | undefined, opener: HTMLElement, occurrenceOn?: string, action?: "delete") => void;
   onPlaceExisting?: (taskId: string, childIndex: number | undefined, date: string, opener: HTMLElement) => void;
   onEditDetails?: (taskId: string, childIndex: number | undefined, opener: HTMLElement) => void;
   canEditDetails?: (task: SharedDuty, childIndex?: number) => boolean;
@@ -330,7 +334,7 @@ function DutyAgendaRow({ entry, actorId, today, category, middle, triggerProps, 
   </li>;
 }
 
-export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0, actorTeam, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
+export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, loadDotPlans, dotRevision = 0, actorTeam, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
@@ -466,6 +470,7 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
     matchesSearch(task.title, task.category, task.parentTitle)) : [], [quickById, matchesSearch]);
   const searchCount = searchResults.length + templateResults.length;
   const viewMonth = mode === "month" ? date.slice(0, 7) : undefined;
+  useEffect(()=>{onPeriodChange?.(start,end);},[start,end,onPeriodChange]);
   const weeks = useMemo(() => {
     const results = [];
     for (let from = start; from <= end; from = dutyDateAdd(from, 7)) {
@@ -756,7 +761,7 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
   function availableActions({ task, childIndex, done }: CalendarEntry): Record<CalendarTaskAction, boolean> {
     return {
       complete: !done && task.assigneeId === actorId,
-      delete: !done && !!onDeleteTask && !!(canDeleteTask ?? canEditTask)?.(task, childIndex),
+      delete: !!onDeleteTask && (canDeleteTask ? canDeleteTask(task,childIndex) : !done && !!canEditTask?.(task,childIndex)),
       settings: !!onEditCalendar && !!canEditTask?.(task),
     };
   }
@@ -1016,7 +1021,7 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
           event.preventDefault();
           dropOnDate(dropDateAtPoint(event.clientX, event.clientY), event.dataTransfer.getData(calendarTemplateDragType));
         }}>
-        {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from}>
+        {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from} data-institution={institutionEvents?.some(e=>e.start<=dutyDateAdd(week.from,6)&&e.end>=week.from)||undefined}>
           <div className="shared-duty-calendar-week-cells">
             {week.dates.map(({ value, count, headerOverflow, headerDots, shared }) => <div key={value} className="shared-duty-calendar-cell"
               data-calendar-cell={value} data-has-tasks={count > 0 || undefined} data-drop-target={value === dropDate || undefined}
@@ -1079,6 +1084,7 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
                 {headerDots.map(item => dotButton(item, value, "header"))}
                 {headerOverflow && overflowButton(value, headerOverflow.hidden, headerOverflow.extraDots)}
               </div>
+                {institutionEvents && <div className="institution-calendar-day-events" aria-label="학사·복무 일정">{institutionEvents.filter(e=>e.start<=value&&e.end>=value).map(e=><button type="button" key={e.id} data-source={e.source} title={e.title} aria-label={(e.source==="service"?"복무 · ":"학사 · ")+e.title} onClick={()=>onInstitutionEvent?.(e)}><span className="institution-calendar-kind">{e.source==="service"?"복무":"학사"}</span><span className="institution-calendar-title">{e.title}</span></button>)}</div>}
             </div>)}
           </div>
           {(week.segments.length > 0 || week.dates.some(day => day.row)) && <div className="shared-duty-calendar-tracks">
@@ -1160,6 +1166,7 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
           {onRegisterDate && <button type="button" disabled={busy} onClick={event => onRegisterDate(date, undefined, undefined, event.currentTarget)}><WorkflowActionIcon icon="add" />이 날짜에 업무 등록</button>}
         </div>
       </header>
+      {institutionEvents && institutionEvents.some(e=>e.start<=date&&e.end>=date) && <section className="institution-selected-events" aria-label="선택일 학사·복무 일정"><h5>학사·복무 일정</h5><ul>{institutionEvents.filter(e=>e.start<=date&&e.end>=date).map(e=><li key={e.id}><button type="button" onClick={()=>onInstitutionEvent?.(e)}>{e.title} <small>{e.source==="draft"?"학사 초안":e.source==="service"?"복무":"기관 확정"} · {e.start}{e.end!==e.start?" ~ "+e.end:""}</small></button></li>)}</ul></section>}
       {reminders.has(date) && <section className="shared-calendar-inbox-reminders" aria-label="내 협조 후속 일정">
         <strong>내 협조 후속 일정</strong>
         <ul>{reminders.get(date)!.map(plan => <li key={plan.id}><button type="button"
@@ -1210,8 +1217,10 @@ export function SharedDutyCalendar({ focusToggle, loadDotPlans, dotRevision = 0,
       onPointerEnter={stopHintClose} onPointerLeave={scheduleHintClose} onDismiss={closeHint} />}
     {menu && menuEntry && <CalendarTaskMenu id={menuId} title={menuEntry.title} anchor={menu.button} busy={busy}
       allowed={availableActions(menuEntry)} onChoose={action => {
-        setDialog({ trigger: menu, action });
         setMenu(null);
+        if (action === "delete" && onOpenTask) {
+          onOpenTask(menuEntry.task.id, menuEntry.childIndex, menu.button, menu.date, action);
+        } else setDialog({ trigger: menu, action });
       }} onDismiss={restore => {
         setMenu(null);
         if (restore) restoreTaskFocus(menu);
