@@ -102,6 +102,7 @@ type WorkType = SharedDutyStructure["workType"];
 type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
 type CalendarDrawer = {
   taskId: string; childIndex?: number; caseId?: string; initialAction?: "edit" | "schedule"; initialDate?: string; occurrenceOn?: string;
+  fromCalendarCell?: boolean; deleteProtected?: boolean;
   initialStepKey?: string;
   previous?: CalendarDrawer;
   returnFocus?: number | "edit-parent";
@@ -533,6 +534,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const loadDrawerHistory = useCallback(() => drawerTaskId ? api.detailsHistory(drawerTaskId) : Promise.resolve([]), [api, drawerTaskId]);
   const drawerCaseId = calendarDrawer?.caseId ?? (drawerTask ? workflows.get(drawerTask.id)?.id : undefined);
   const drawerChild = calendarDrawer?.childIndex;
+  const drawerDate = calendarDrawer?.fromCalendarCell ? calendarDrawer.occurrenceOn : undefined;
   const drawerBoardMiddle = drawerTask?.boardSource && boardByKey.get(boardQuickId({ taskId: drawerTask.boardSource.taskId, itemId: null }));
   const availableDrawerChild = drawerChild === undefined || !!drawerTask?.structure?.checklist[drawerChild];
   const inlineSection = inlineTask ? categoryByDuty.get(inlineTask.id) : undefined;
@@ -765,7 +767,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       }
       else if (command.op === "setSchedule") setFeedback(`‘${request.title}’의 일정을 저장했습니다.`);
       else if (command.op === "setDatePresence") setFeedback(
-        `‘${request.title}’ 업무를 ${command.date}${command.visible ? "에 추가" : "에서 제거"}했습니다.`);
+        command.visible ? `‘${request.title}’ 업무를 ${command.date}에 추가했습니다.`
+          : `‘${request.title}’ 업무의 ${command.date} 캘린더 표시를 숨겼습니다.`);
       else if (command.op === "reopen") setFeedback(`‘${request.title}’ 업무를 진행 중으로 되돌렸습니다.`);
       else if (command.op === "delete") setFeedback(snapshot?.trashAvailable
         ? `‘${request.title}’ 업무를 휴지통으로 이동했습니다.` : `‘${request.title}’ 업무를 삭제했습니다.`);
@@ -785,6 +788,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       } else if (error instanceof SharedDutyError && error.code !== "unavailable") {
         if (error.code === "access") setSnapshot(null);
         else request?.release();
+        const command = request?.command;
+        if (error.reason === "linkedRecords" && command?.op === "delete") {
+          setCalendarDrawer(current => current?.taskId === command.id && (current.childIndex ?? null) === command.childIndex
+            ? { ...current, deleteProtected: true } : current);
+        }
         if (error.reason === "revision" && calendarDrawer?.childIndex !== undefined) {
           if (request?.command.op === "reopen") {
             // Checklist indices can shift between revisions. Return to the same task to select the current child.
@@ -950,6 +958,13 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (blocked || !canEditTask(task, childIndex)) return Promise.resolve(false);
     const title = childIndex === undefined ? task.title : task.structure!.checklist[childIndex].title;
     return send({ title, command: { op: "delete", id: task.id, childIndex: childIndex ?? null, expectedRevision: task.revision ?? 1 } });
+  }
+
+  function setDutyDatePresence(task: SharedDuty, childIndex: number | undefined, date: string, visible: boolean, displayTitle?: string) {
+    if (blocked || !opsDate(date) || !canEditTask(task, childIndex)) return Promise.resolve(false);
+    const title = displayTitle ?? (childIndex === undefined ? task.title : task.structure!.checklist[childIndex].title);
+    return send({ title, quickAction: "date", command: { op: "setDatePresence", id: task.id,
+      childIndex: childIndex ?? null, date, visible, expectedRevision: task.revision ?? 1 } });
   }
 
   function editCalendar(task: SharedDuty, calendar: SharedDutyCalendarSettings) {
@@ -1130,7 +1145,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (blocked || !task || initialAction === "schedule" && !canEditTask(task, childIndex)) return;
     calendarOpener.current = opener;
     setWriteError("");
-    setCalendarDrawer({ taskId, childIndex, initialAction, initialDate, occurrenceOn });
+    setCalendarDrawer({ taskId, childIndex, initialAction, initialDate, occurrenceOn, fromCalendarCell: !!occurrenceOn });
   }
 
   function closeCalendarTask() {
@@ -1213,9 +1228,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (blocked || !opsDate(date)) return;
     const existing = task.parentId && calendarTasks.find(item => item.id === task.parentId);
     if (existing) {
-      if (!canEditTask(existing, task.childIndex)) return;
-      void send({ title: task.title, quickAction: "date", command: { op: "setDatePresence", id: existing.id,
-        childIndex: task.childIndex ?? null, date, visible: !present, expectedRevision: existing.revision ?? 1 } });
+      void setDutyDatePresence(existing, task.childIndex, date, !present, task.title);
       return;
     }
     const template = task.boardKey ? boardByKey.get(task.boardKey) : undefined;
@@ -1822,9 +1835,16 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         if (deleted) closeCalendarTask();
         return deleted;
       }}
+      onHideDate={calendarDrawer?.deleteProtected && drawerDate && canEditTask(drawerTask, drawerChild) ? async () => {
+        const hidden = await setDutyDatePresence(drawerTask, drawerChild, drawerDate, false);
+        if (hidden) closeCalendarTask();
+        return hidden;
+      } : undefined}
       onRetry={attempt && !saving ? async () => {
         const accepted = await send(attempt, attempt);
-        if (accepted && attempt.command.op === "delete") closeCalendarTask();
+        if (accepted && (attempt.command.op === "delete" || attempt.command.op === "setDatePresence" &&
+            attempt.command.id === drawerTask.id && attempt.command.childIndex === (drawerChild ?? null) &&
+            attempt.command.date === drawerDate && !attempt.command.visible)) closeCalendarTask();
         return accepted;
       } : undefined}
       savedRelations={{ task: drawerTask, childIndex: drawerChild, occurrenceOn: calendarDrawer?.occurrenceOn,

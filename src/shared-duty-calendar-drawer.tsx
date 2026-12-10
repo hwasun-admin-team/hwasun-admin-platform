@@ -53,6 +53,7 @@ type DetailProps = {
   onComplete: () => Promise<boolean>;
   onReopen: () => Promise<boolean>;
   onDelete: () => Promise<boolean>;
+  onHideDate?: () => Promise<boolean>;
   onStartWorkflow: () => void;
   onOpenArchive?: () => void;
   onOpenMap?: () => void;
@@ -164,7 +165,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
 }
 
 export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit,
-  canComplete, canReopen, canStartWorkflow, workflowStatus, trashAvailable, budgetEditable = true, onClose, onRetry, renderEditor, onEditParent, onComplete, onReopen, onDelete, onStartWorkflow, onOpenArchive, onOpenMap, navigation,
+  canComplete, canReopen, canStartWorkflow, workflowStatus, trashAvailable, budgetEditable = true, onClose, onRetry, renderEditor, onEditParent, onComplete, onReopen, onDelete, onHideDate, onStartWorkflow, onOpenArchive, onOpenMap, navigation,
   onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections, middleSettings, savedRelations }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
   const completedAt = task.completedAt ?? (child ? task.completedSubtasks?.find(item => item.index === childIndex)?.completedAt : null);
@@ -197,6 +198,8 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const [middleOpen, setMiddleOpen] = useState(false);
   const middleTrigger = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  const hideDateButton = useRef<HTMLButtonElement>(null);
+  const hideDateHelpId = useId();
   const statusBadge = useRef<HTMLButtonElement>(null);
   const returnToBadge = useRef(false);
   const actions = useRef<HTMLDivElement>(null);
@@ -216,16 +219,22 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const childCount = task.structure?.checklist.length ?? 0;
   const completedChildren = new Set(task.completedSubtasks?.map(item => item.index));
   const locked = blocked || workflowBusy || stale || !permission;
+  const hideDate = action === "delete" ? onHideDate : undefined;
+  const canHideDate = !!hideDate && !locked && !saving && !onRetry;
   const validSchedule = unknownDate || (!!scheduleDraft.startOn || !!scheduleDraft.dueOn)
     && (!scheduleDraft.startOn || opsDate(scheduleDraft.startOn))
     && (!scheduleDraft.dueOn || opsDate(scheduleDraft.dueOn))
     && (!scheduleDraft.startOn || !scheduleDraft.dueOn || scheduleDraft.startOn <= scheduleDraft.dueOn);
-  const canSubmit = !locked && (action === "schedule" ? validSchedule
+  const canSubmit = !locked && !hideDate && (action === "schedule" ? validSchedule
     : action === "add-child" ? !!childDraft.title.trim() : true);
 
   useLayoutEffect(() => {
     if (action) form.current?.querySelector<HTMLElement>("input, button")?.focus();
   }, [action]);
+
+  useLayoutEffect(() => {
+    if (canHideDate) hideDateButton.current?.focus({ preventScroll: true });
+  }, [canHideDate]);
 
   useLayoutEffect(() => {
     if (action || blocked || workflowBusy) return;
@@ -415,16 +424,21 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         </fieldset> : action === "reopen" ? <div>
           <p>{child && task.completedAt ? "이 하위업무와 상위 업무를 진행 중으로 되돌릴까요?" : "이 업무를 진행 중으로 되돌릴까요?"}</p>
           {workflow && <p className="workflow-subtle">기존 증빙과 보관함 마감 기록은 유지됩니다.</p>}
-        </div> : <p>{action === "complete" ? "이 업무를 완료하시겠습니까?" : "이 업무를 삭제하시겠습니까?"}</p>}
-        {action === "delete" && trashAvailable && <p>{dutyTrashRetention}</p>}
+        </div> : hideDate ? <p id={hideDateHelpId} className="shared-duty-drawer-inherited">
+          이 날짜의 캘린더 표시를 숨길 수 있습니다. 업무, 진행 단계와 연결 기록은 유지됩니다.
+        </p> : <p>{action === "complete" ? "이 업무를 완료하시겠습니까?" : "이 업무를 삭제하시겠습니까?"}</p>}
+        {action === "delete" && trashAvailable && !hideDate && <p>{dutyTrashRetention}</p>}
         {stale && <p role="alert">업무가 변경되었습니다. 취소한 뒤 최신 내용으로 다시 열어 주세요.</p>}
         <div className="shared-duty-drawer-actions">
           <button type="button" disabled={saving || !!onRetry} onClick={endAction}>{action === "delete" ? "X 취소" : "취소"}</button>
-          <button type="submit" className={action === "delete" ? "shared-duty-drawer-danger" : "shared-duty-primary"}
+          {hideDate ? <button ref={hideDateButton} type="button" className="shared-duty-primary"
+            aria-describedby={hideDateHelpId} disabled={!canHideDate} onClick={() => { if (canHideDate) void hideDate(); }}>
+            이 날짜에서만 숨기기
+          </button> : <button type="submit" className={action === "delete" ? "shared-duty-drawer-danger" : "shared-duty-primary"}
             disabled={!canSubmit}>
             {action === "schedule" ? "일정 저장" : action === "add-child" ? "하위업무 저장"
               : action === "complete" ? "완료 저장" : action === "reopen" ? "진행 중으로 되돌리기" : trashAvailable ? "휴지통으로 이동" : "O 삭제"}
-          </button>
+          </button>}
         </div>
       </form>}
       {error && <p className="shared-duty-drawer-error" role="alert">{error}</p>}
