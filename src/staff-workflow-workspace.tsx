@@ -1097,28 +1097,39 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
 
   function dotCompletionAction(step: CaseStep): ((dot: WorkflowStageSubtask) => void) | undefined {
     if (!snapshot) return;
+    const keepStageOpen = () => {
+      if (calendarDrawer) expandStage(step.key);
+    };
     if (dotOccurrenceOn) {
       if (!plansForDate || !open || details?.workCompletedAt) return;
       return dot => {
         const plan = plansForDate.find(row => row.stepKey === step.key && row.dotKey === dot.key);
-        if (plan?.canWork || plan?.canManage) void run(async () => {
-          await api.dotPlans.setDone(plan, !plan.done);
-          window.dispatchEvent(new Event(dotAssignmentChanged)); onChanged();
-        });
-        else if (!plan && (snapshot.assigneeId === scope.userId || review)) setDotPlanTarget({
+        if (plan?.canWork || plan?.canManage) {
+          keepStageOpen();
+          void run(async () => {
+            await api.dotPlans.setDone(plan, !plan.done);
+            window.dispatchEvent(new Event(dotAssignmentChanged)); onChanged();
+          });
+        } else if (!plan && (snapshot.assigneeId === scope.userId || review)) setDotPlanTarget({
           caseId: id, stepKey: step.key, dotKey: dot.key, title: dot.title, occurrenceOn: dotOccurrenceOn,
         });
       };
     }
     const expectedRevision = snapshot.revision;
     if (coassignee && !details?.workCompletedAt && (step.status === "pending" || step.status === "active" || step.status === "waiting" || step.dotAutoCompleted)) {
-      return dot => command({ op: "setDotDone", id, expectedRevision, stepKey: step.key, dotKey: dot.key, done: !dot.done });
+      return dot => {
+        keepStageOpen();
+        void command({ op: "setDotDone", id, expectedRevision, stepKey: step.key, dotKey: dot.key, done: !dot.done });
+      };
     }
-    if (canEditStep(step)) return dot => command({
-      op: "editTimeline", action: "update", id, expectedRevision, stepKey: step.key,
-      title: step.title, estimatedMinutes: step.estimatedMinutes ?? null,
-      subtasks: (step.subtasks ?? []).map(item => item.key === dot.key ? { ...item, done: !item.done } : item),
-    });
+    if (canEditStep(step)) return dot => {
+      keepStageOpen();
+      void command({
+        op: "editTimeline", action: "update", id, expectedRevision, stepKey: step.key,
+        title: step.title, estimatedMinutes: step.estimatedMinutes ?? null,
+        subtasks: (step.subtasks ?? []).map(item => item.key === dot.key ? { ...item, done: !item.done } : item),
+      });
+    };
   }
 
   function endStageDrag() {

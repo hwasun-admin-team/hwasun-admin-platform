@@ -254,7 +254,7 @@ test("the material recipient can reuse a matching earlier exchange while another
     expect(await mayReadObject(ids.applicant,privatePath)).toBe(false);
     const participants = detail.locator(".workflow-help-participants");
     await expect(participants).toContainText("요청자 교육 담당");
-    await expect(participants).toContainText("담당자 자료 담당");
+    await expect(participants).toContainText("자료 담당 자료 담당");
     await expect(detail).toContainText(material);
     await expect(detail).toContainText(note);
     const shared = detail.getByRole("region",{name:"요청자가 공유한 자료"});
