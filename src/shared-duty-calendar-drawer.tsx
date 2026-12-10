@@ -34,6 +34,7 @@ type DetailProps = {
   saving: boolean;
   error?: string;
   canEdit: boolean;
+  canDeleteTask?:boolean;
   trashAvailable?: boolean;
   canComplete: boolean;
   canReopen: boolean;
@@ -163,7 +164,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
   </details>;
 }
 
-export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit,
+export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit, canDeleteTask,
   canComplete, canReopen, canStartWorkflow, workflowStatus, trashAvailable, budgetEditable = true, onClose, onRetry, renderEditor, onEditParent, onComplete, onReopen, onDelete, onStartWorkflow, onOpenArchive, onOpenMap, navigation,
   onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections, middleSettings, savedRelations }: DetailProps) {
   const child = childIndex === undefined ? undefined : task.structure?.checklist[childIndex];
@@ -209,7 +210,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     setWorkflowBusy(value);
     workflowPending?.(value);
   }, [workflowPending]);
-  const canDelete = canEdit && !completedAt;
+  const canDelete = canDeleteTask ?? (canEdit && !completedAt);
   const permission = action === "complete" ? canComplete : action === "reopen" ? canReopen : action === "delete" ? canDelete
     : action === "schedule" ? canSchedule : action === "add-child" ? canAddChild : canEdit;
   const stale = !!action && revision !== (task.revision ?? 1);
