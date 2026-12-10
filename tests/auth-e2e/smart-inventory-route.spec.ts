@@ -697,7 +697,7 @@ async function openInventory(page: Page, withStock = true) {
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("region", { name: "작업 바로가기", exact: true })).toBeInViewport();
   if (withStock) {
-    await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
+    await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
     await expect(page.locator(".si-stock-gwan > summary").first()).toBeVisible();
   }
   await page.locator("#si-tab-items").click();

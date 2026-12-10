@@ -9,7 +9,7 @@ import "./inventory-workbench-home.css";
 
 const shortcuts = [
   { tab: "receive", description: "증빙으로 등록", icon: "🧾" },
-  { tab: "scan", description: "스캔으로 배부", icon: "📲" },
+  { tab: "scan", description: "QR·대장에서 배부", icon: "📲" },
   { tab: "stock", description: "수량·위치 조회", icon: "📒" },
   { tab: "quarterly", description: "장부·실물 대조", icon: "📋" },
 ] as const;

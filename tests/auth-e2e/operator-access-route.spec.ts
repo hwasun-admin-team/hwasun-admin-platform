@@ -247,7 +247,7 @@ for (const mobile of [false, true]) {
       await page.locator("#si-tab-items").click();
       await expect(page.locator("#operations-inventory .si-table-wrap")).toContainText("SYNTHETIC_LOAN_ITEM");
       await expect(page.getByRole("button", { name: "물품 등록", exact: true })).toBeEnabled();
-      await expect(page.getByRole("tab", { name: /QR 배부/ })).toBeEnabled();
+      await expect(page.getByRole("tab", { name: /물품 배부/ })).toBeEnabled();
       expect(api.reads).toContainEqual({ kind: "portal_inventory_field_read_v1", actor: ids.staff, projectId: ids.project });
       await openPermissions(page);
       await expect(operator(page, ids.staff)).toBeVisible();
