@@ -58,14 +58,15 @@ test("a separate calendar preserves the opener, date and view, reuses its window
 
 test("a blocked popup uses the normal new-tab link and retains the authorized team filter", async ({page,context}) => {
   await scenario(page, "staff", [], { browserContext:context, staffRole:"education-lead" });
-  await page.getByRole("button",{name:"팀원 공유 업무"}).click();
+  await page.getByRole("button",{name:"공유 업무",exact:true}).click();
   await page.evaluate(() => { window.open = () => null; });
   const popup = context.waitForEvent("page");
   await page.getByRole("link",{name:"캘린더 새 창"}).click();
   const tab = await popup;
   await expect(tab.getByRole("link",{name:"일반 화면으로 돌아가기"})).toBeVisible();
   expect(new URL(tab.url()).searchParams.get("calendarRange")).toBe("team");
-  await expect(tab.getByRole("button",{name:"팀원 공유 업무"})).toHaveAttribute("aria-pressed","true");
+  await expect(tab.getByRole("button",{name:"공유 업무",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(tab.getByRole("combobox",{name:"담당자별 보기",exact:true})).toHaveCount(0);
   await expect(page.getByRole("link",{name:"캘린더 새 창"})).toBeVisible();
 });
 
