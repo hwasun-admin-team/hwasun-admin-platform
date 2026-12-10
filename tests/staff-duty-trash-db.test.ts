@@ -1,10 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { dutyCalendarOccurrences } from "../src/shared-duty-calendar-layout";
+import type { SharedDuty, SharedDutyList } from "../src/shared-staff-duty-api";
+import { workflowProcedures } from "../src/staff-workflow-model";
+import type { StageHelpRequest } from "../src/staff-workflow-stage-help-api";
 import { asActor, colleague, db, manager, owner, project } from "./staff-workflow-db-fixture";
 import { createDotCase, setupDotPlanDatabase } from "./staff-workflow-dot-plans-db.fixture";
 
 type Trash = { id: string; kind: string; title: string; deletedAt: string; expiresAt: string };
+const legacyDate = "2026-12-02", legacyDue = "2026-12-04";
+const legacyIndependentTitle = "합성 이전 독립 점 업무", legacyProtectedTitle = "합성 이전 협조 이력 점 업무";
+let independentDot: Awaited<ReturnType<typeof duty>>;
+let protectedDotId: string;
+let resolvedHelpId: string;
 
 beforeAll(async () => {
   await setupDotPlanDatabase();
@@ -14,8 +23,27 @@ beforeAll(async () => {
     "20261207130000_staff_stage_help_targets", "20261207130001_staff_stage_help_original_scope",
     "20261208012029_staff_evidence_access", "20261208012104_staff_submission_recall",
     "20261208040000_staff_workflow_reuse_dot", "20261208050000_staff_stage_help_messages",
-    "20261208060000_staff_stage_help_alerts", "20261208061000_staff_duty_trash",
+    "20261208060000_staff_stage_help_alerts",
   ]) await db.exec(readFileSync("supabase/migrations/" + migration + ".sql", "utf8"));
+
+  const task = {op:"create",assigneeId:owner,dueOn:legacyDue,visibility:"private",
+    calendar:{startOn:legacyDate,color:null,importance:"low",recurring:false}};
+  independentDot = await duty({...task,title:legacyIndependentTitle});
+  const procedure = workflowProcedures.general;
+  const linked = await asActor<{id:string}>(owner,
+    "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
+    [project,owner,randomUUID(),{op:"create",task:{...task,title:legacyProtectedTitle},mode:"new",category:"general",
+      year:2026,sourceCaseId:null,basisVersion:procedure.version,steps:procedure.steps}]);
+  const sendHelp = (actor: string, command: Record<string,unknown>) => asActor<{id:string}>(actor,
+    "select public.portal_staff_workflow_help_command_v1($1,$2,$3,$4) result", [project,actor,randomUUID(),command]);
+  const {id} = await sendHelp(owner,{op:"request",caseId:linked.id,stepKey:procedure.steps[0].key,
+    recipientId:colleague,note:"합성 검토 요청"});
+  await sendHelp(colleague,{op:"answer",id,note:"합성 검토 결과"});
+  await sendHelp(owner,{op:"resolve",id});
+  protectedDotId = linked.id;
+  resolvedHelpId = id;
+
+  await db.exec(readFileSync("supabase/migrations/20261208061000_staff_duty_trash.sql", "utf8"));
 }, 45_000);
 afterAll(async () => { await db?.close(); });
 
@@ -24,21 +52,22 @@ const restore = (actor: string, id: string) => asActor<{id:string}>(actor,
   "select public.portal_staff_duty_restore_v1($1,$2,$3) result", [project,actor,id]);
 const duty = (input: Record<string,unknown>, actor=owner, request=randomUUID()) => asActor<{id:string; revision:number}>(actor,
   "select public.portal_staff_duty_command_v1($1,$2,$3,$4) result", [project,actor,request,input]);
+const mine = async (id: string) => (await asActor<SharedDutyList>(owner,
+  "select public.portal_staff_duty_list_v1($1,$2,'mine') result", [project,owner])).tasks.find(task => task.id === id);
 const edit = (id: string, input: Record<string,unknown>) => asActor<{id:string; revision:number}>(owner,
   "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result", [project,owner,randomUUID(),{op:"editTimeline",id,...input}]);
 
-it("uses the same restore receipt for retries and enforces ownership and the 72-hour deadline", async () => {
-  const title = "합성 독립 점 업무";
-  const task = await duty({op:"create",title,assigneeId:owner,dueOn:"2026-12-10",visibility:"private",
-    calendar:{startOn:"2026-12-10",color:null,importance:"low",recurring:false}});
+it("moves a pre-upgrade standalone DOT to trash and restores it with the same receipt within 72 hours", async () => {
+  const task = independentDot;
   const remove = {op:"delete",id:task.id,expectedRevision:1,childIndex:null};
   const attempt = randomUUID();
-  await duty(remove,owner,attempt);
-  await duty(remove,owner,attempt);
-  const mine = (await rows()).filter(item => item.title===title);
-  expect(mine).toHaveLength(1);
-  expect(mine[0].kind).toBe("dot");
-  const bin = mine[0];
+  await expect(duty(remove,owner,attempt)).resolves.toEqual({id:task.id,revision:2});
+  await expect(duty(remove,owner,attempt)).resolves.toEqual({id:task.id,revision:2});
+  expect(await mine(task.id)).toBeUndefined();
+  const entries = (await rows()).filter(item => item.title===legacyIndependentTitle);
+  expect(entries).toHaveLength(1);
+  const [bin] = entries;
+  expect(bin.kind).toBe("dot");
   expect(new Date(bin.expiresAt).getTime()-new Date(bin.deletedAt).getTime()).toBe(72*60*60*1000);
   expect(await rows(colleague)).not.toContainEqual(bin);
   await expect(restore(colleague,bin.id)).rejects.toMatchObject({code:"42501"});
@@ -46,10 +75,11 @@ it("uses the same restore receipt for retries and enforces ownership and the 72-
   await expect(restore(owner,bin.id)).resolves.toEqual({id:bin.id});
   await expect(restore(owner,bin.id)).resolves.toEqual({id:bin.id});
   expect((await rows()).some(item => item.id===bin.id)).toBe(false);
+  expect(await mine(task.id)).toMatchObject({id:task.id,revision:3,dueOn:legacyDue,calendar:{importance:"low"}});
   const revision = (await db.query<{revision:number}>("select revision from portal_private.staff_duty_tasks where id=$1",[task.id])).rows[0].revision;
   expect(revision).toBe(3);
   await duty({...remove,expectedRevision:revision});
-  const second = (await rows()).find(item => item.title===title)!;
+  const second = (await rows()).find(item => item.title===legacyIndependentTitle)!;
   await db.query(`with original as (
       update portal_private.staff_duty_trash set deleted_at=statement_timestamp()-interval '72 hours'
         where id=$1 returning deleted_at
@@ -59,6 +89,35 @@ it("uses the same restore receipt for retries and enforces ownership and the 72-
   await db.exec("select portal_private.staff_duty_trash_purge()");
   expect((await db.query("select id from portal_private.staff_duty_trash where id=$1",[second.id])).rows).toEqual([]);
   expect((await db.query<{ deleted_at: Date | null }>("select deleted_at from portal_private.staff_duty_tasks where id=$1",[task.id])).rows[0].deleted_at).toBeTruthy();
+});
+
+it("preserves resolved stage help when a pre-upgrade DOT is removed from one calendar date", async () => {
+  const id = protectedDotId;
+  const before = (await mine(id))!;
+  const revision = before.revision ?? 1;
+  const month = {start:"2026-12-01",end:"2026-12-31"};
+  const dates = (task: SharedDuty) => dutyCalendarOccurrences(task,undefined,month)
+    .map(occurrence => occurrence.from);
+  expect(dates(before)).toEqual([legacyDate,legacyDue]);
+  const help = () => asActor<StageHelpRequest[]>(colleague,
+    "select public.portal_staff_workflow_help_v1($1,$2,null,$3) result", [project,colleague,resolvedHelpId]);
+  const originalHelp = await help();
+  expect(originalHelp).toMatchObject([{id:resolvedHelpId,caseId:id,state:"resolved",note:"합성 검토 요청",response:"합성 검토 결과",files:[]}]);
+
+  await expect(duty({op:"delete",id,childIndex:null,expectedRevision:revision}))
+    .rejects.toMatchObject({code:"22023",message:"staff_duty_flow_record_in_use"});
+  expect(await mine(id)).toEqual(before);
+  expect((await rows()).some(item => item.title === legacyProtectedTitle)).toBe(false);
+
+  const removeDate = {op:"setDatePresence",id,childIndex:null,date:legacyDate,visible:false,expectedRevision:revision};
+  await expect(duty(removeDate,colleague)).rejects.toMatchObject({code:"42501"});
+  const receipt = await duty(removeDate);
+  expect(receipt).toEqual({id,revision:revision+1});
+  const after = (await mine(id))!;
+  expect(after).toEqual({...before,revision:receipt.revision,datePresence:[{childIndex:null,date:legacyDate,visible:false}]});
+  expect(dates(after)).toEqual([legacyDue]);
+  expect(await help()).toEqual(originalHelp);
+  expect((await rows()).some(item => item.title === legacyProtectedTitle)).toBe(false);
 });
 
 it("restores the original stage key and position among still-present stages", async () => {
