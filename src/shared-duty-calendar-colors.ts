@@ -1,4 +1,21 @@
-import { validSharedDutyColor, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+import { validSharedDutyColor, type SharedDuty, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+
+export const dutyBandPalette = {
+  institution: { label: "교육원", color: "#237354" },
+  administration: { label: "행정팀", color: "#9c4d20" },
+  education: { label: "교육팀", color: "#255f9d" },
+  personal: { label: "내 업무", color: "#704698" },
+} as const;
+export type DutyBandScope = keyof typeof dutyBandPalette;
+
+/** Calendar appearance only. Use a known team for shared records and keep private bands separate. */
+export function dutyBandScope(task: Pick<SharedDuty, "visibility" | "metadata">, assigneeTeam?: string | null): DutyBandScope | undefined {
+  if (task.visibility === "private") return "personal";
+  const team = task.metadata?.leadTeam ?? assigneeTeam;
+  if (team === "행정팀") return "administration";
+  if (team === "교육팀") return "education";
+  return undefined;
+}
 
 function colorSeed(key: string): number {
   let hash = 2166136261;

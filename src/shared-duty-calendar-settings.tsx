@@ -104,6 +104,7 @@ export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = fa
     {showRecurrence && <DutyRecurrenceFields value={value} onChange={onChange} dueOn={dueOn} showSchedule={!dutyId} />}
     <div className="shared-calendar-colors" role="group" aria-labelledby={colorHeading}>
       <strong id={colorHeading}>업무 색상</strong>
+      <small>띠는 업무 범위로 구분합니다. 지정한 업무 색상은 띠 아래 표시와 점 업무에 적용됩니다.</small>
       <div className="shared-calendar-defaults">
         <button type="button" className="shared-calendar-default-color" aria-pressed={!color} aria-label="업무 기본색"
           onClick={() => onChange({ ...value, color: null })}>

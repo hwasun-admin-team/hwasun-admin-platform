@@ -348,14 +348,22 @@
 }
 .shared-duty-calendar-segment[data-work-type="secondary"] { --calendar-entry-color: #78578e; }
 .shared-duty-calendar-segment[data-shape="bar"] {
-  border: 1px solid color-mix(in srgb, var(--calendar-entry-color) 48%, #8296a7);
-  border-inline-start: 3px solid var(--calendar-entry-color);
+  --calendar-band-color: var(--calendar-band-scope-color, var(--calendar-entry-color));
+  border: 1px solid color-mix(in srgb, var(--calendar-band-color) 48%, #8296a7);
+  border-inline-start: 3px solid var(--calendar-band-color);
   border-radius: 4px;
-  background: color-mix(in srgb, var(--calendar-entry-color) 16%, #fff);
+  background: color-mix(in srgb, var(--calendar-band-color) 23%, #fff);
 }
 .shared-duty-calendar-segment[data-shape="bar"][data-importance="high"] {
   border-inline-start-width: 4px;
-  background: color-mix(in srgb, var(--calendar-entry-color) 28%, #fff);
+  background: color-mix(in srgb, var(--calendar-band-color) 33%, #fff);
+}
+.shared-duty-calendar-segment[data-calendar-band-scope][data-band-custom-color] {
+  box-shadow: inset 0 -2px var(--calendar-entry-color);
+}
+.shared-duty-calendar .institution-calendar-day-events button[data-calendar-band-scope="institution"] {
+  border-inline-start: 3px solid var(--calendar-band-scope-color);
+  background: color-mix(in srgb, var(--calendar-band-scope-color) 19%, #fff);
 }
 .shared-duty-calendar-segment[data-continues-left="true"] { border-start-start-radius: 0; border-end-start-radius: 0; }
 .shared-duty-calendar-segment:is([data-deadline="true"], [data-continues-right="true"]) { border-start-end-radius: 0; border-end-end-radius: 0; }
@@ -422,6 +430,18 @@
 
 .shared-duty-calendar-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; padding: 8px 12px; border-block-start: 1px solid var(--shared-duty-line); list-style: none; color: var(--shared-duty-muted); font-size: .75rem; }
 .shared-duty-calendar-legend > li { display: inline-flex; align-items: center; gap: 5px; }
+.shared-calendar-band-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 3px 12px 8px;
+  list-style: none;
+  font-size: .77rem;
+  color: var(--shared-duty-ink, #203447);
+}
+.shared-calendar-band-key > li { display: inline-flex; align-items: center; gap: 4px; }
+.shared-calendar-band-key > li > span { inline-size: 12px; block-size: 8px; border-radius: 2px; }
 .shared-duty-calendar-legend .shared-duty-calendar-deadline-edge { block-size: .8rem; }
 
 .shared-duty-calendar-agenda { min-width: 0; border: 1px solid var(--shared-duty-line); border-radius: 10px; background: #fff; }

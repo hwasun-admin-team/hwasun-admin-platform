@@ -1732,7 +1732,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       {snapshot && calendarVisited && <div hidden={display !== "calendar"}>
         <SharedDutyCalendar institutionEvents={allCalendar?institutionCalendar.events:undefined} onInstitutionEvent={setInstitutionEvent} onPeriodChange={institutionCalendar.onPeriodChange}
           loadDotPlans={institution || teamOnly || allCalendar && teamScope ? workflowApi.dotPlans.calendar : workflowApi.dotPlans.mine}
-          actorTeam={snapshot?.actorTeam} dotRevision={workflowRevision} focusToggle={!initialCalendarView.detached && <button type="button" ref={fullCalendar.toggle}
+          actorTeam={snapshot.actorTeam} assignees={snapshot.assignees} dotRevision={workflowRevision} focusToggle={!initialCalendarView.detached && <button type="button" ref={fullCalendar.toggle}
             className="shared-calendar-view-toggle" aria-pressed={calendarExpanded}
             aria-label={calendarExpanded ? "캘린더 전체보기 종료" : "캘린더 전체보기"}
             title={calendarExpanded ? "캘린더 전체보기 종료" : "캘린더 전체보기"}
