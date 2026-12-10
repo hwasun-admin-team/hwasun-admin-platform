@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { reserveSharedDutyRequest } from "../src/shared-duty-request-key";
+import { reserveScopedDutyRequest, reserveSharedDutyRequest } from "../src/shared-duty-request-key";
 import type { SharedDutyCommand } from "../src/shared-staff-duty-api";
 import { emptyDutyMetadata } from "../src/shared-duty-metadata";
 
@@ -112,6 +112,37 @@ it("reserves the original reopening request across reloads without confusing ano
   for (const fields of [{childIndex:0},{expectedRevision:4},{expectedCompletedAt:"2026-12-07T09:00:00.000004Z"}]) {
     expect((await reserveSharedDutyRequest(scope,{...reopen,...fields})).id).not.toBe(pending.id);
   }
+});
+
+it("reconciles a hide only for the same duty, child, date, visibility and revision", async () => {
+  const session = useSession();
+  const hide = { op: "setDatePresence", id: create.assigneeId, childIndex: null, expectedRevision: 3,
+    date: "2099-12-20", visible: false } as const satisfies SharedDutyCommand;
+  const old = await reserveScopedDutyRequest(scope, "hwasun.shared-duty-request.v1.", [hide.op, hide.id]);
+  const pending = await reserveSharedDutyRequest(scope, hide);
+  useSession(session);
+  expect(pending.id).not.toBe(old.id);
+  expect((await reserveSharedDutyRequest(scope, { ...hide })).id).toBe(pending.id);
+
+  const alternatives = [
+    { ...hide, id: "another-duty" }, { ...hide, childIndex: 0 }, { ...hide, date: "2099-12-21" },
+    { ...hide, visible: true }, { ...hide, expectedRevision: 4 },
+  ];
+  const distinct = await Promise.all(alternatives.map(command => reserveSharedDutyRequest(scope, command)));
+  expect(new Set([old.id, pending.id, ...distinct.map(request => request.id)]).size).toBe(2 + alternatives.length);
+});
+
+it("distinguishes parent and checklist deletions and their expected revisions", async () => {
+  const session = useSession();
+  const remove = { op: "delete", id: create.assigneeId, childIndex: null, expectedRevision: 3 } as const satisfies SharedDutyCommand;
+  const old = await reserveScopedDutyRequest(scope, "hwasun.shared-duty-request.v1.", [remove.op, remove.id]);
+  const pending = await reserveSharedDutyRequest(scope, remove);
+  useSession(session);
+  expect((await reserveSharedDutyRequest(scope, { ...remove })).id).toBe(pending.id);
+
+  const child = await reserveSharedDutyRequest(scope, { ...remove, childIndex: 0 });
+  const revised = await reserveSharedDutyRequest(scope, { ...remove, expectedRevision: 4 });
+  expect(new Set([old.id, pending.id, child.id, revised.id]).size).toBe(4);
 });
 
 it("preserves the exact plan on a retry and separates edits to its team, budget, memo and schedule", async () => {
