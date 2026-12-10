@@ -3,7 +3,7 @@ import { inventoryPdfTables } from "./inventory-evidence-pdf";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { adaptReceiptDraft, InventoryReceiptItemLimitError, inventoryReceiptLimits, sheetDelimiter, type InventoryReceiptPreview } from "./inventory-receipt";
 import { InventoryColumnReviewNeeded, InventoryPosBoundaryError, delimitedEvidenceRows, inventoryEvidenceColumn, parseInventoryEvidenceTables, parseInventoryEvidenceText, parseNumberedInventoryReceipt, parsePosEvidence, posReviewWarning, validateEvidenceSource, type InventoryEvidenceTable } from "./inventory-evidence-parser";
-import { positionedReceiptTable, receiptItemTable, receiptTextTable, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
+import { positionedReceiptTable, receiptItemTable, receiptTextTable, receiptVisualRows, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
 import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
 import { readInventoryWorkbook } from "./inventory-evidence-workbook";
 import { decodeFoundationText } from "./foundation-csv-preview";
@@ -62,16 +62,57 @@ function withSource(tables: InventoryEvidenceTable[], extract: () => InventoryRe
   }
 }
 
+/** Follow the matched text row back to its own word boxes. Comparing the
+ * three numeric cells independently prevents a faint digit from being filled
+ * by arithmetic or by a clearer adjacent item. */
+function receiptPosWeakNumbers(text: string, layout?: ReceiptLayoutPage) {
+  if (!layout?.tokens.some(token => token.confidence !== undefined)) return;
+  const key = (value: string) => value.normalize("NFKC").replace(/\s/gu, "");
+  const wordsByText = new Map<string, ReturnType<typeof receiptVisualRows>>();
+  for (const words of receiptVisualRows(layout.tokens)) {
+    const id = key(words.map(word => word.text).join(""));
+    const rows = wordsByText.get(id) ?? [];
+    rows.push(words);
+    wordsByText.set(id, rows);
+  }
+  const lines = text.split(/\r?\n/u);
+  return (printedRow: number) => {
+    const raw = lines[printedRow - 1]?.trim();
+    if (!raw) return [];
+    const values = raw.split(/\s+/u).slice(-3).map(key), weak = new Set<number>();
+    if (values.length !== 3) return [];
+    for (const words of wordsByText.get(key(raw)) ?? []) {
+      let end = words.length;
+      for (let index = 2; index >= 0; index--) {
+        let candidate = "", missing = false;
+        while (end > 0 && candidate.length < values[index].length) {
+          const word = words[--end];
+          candidate = key(word.text) + candidate;
+          missing ||= (word.confidence ?? 100) < 70;
+        }
+        if (candidate !== values[index]) break;
+        if (missing) weak.add(index);
+      }
+    }
+    return [...weak];
+  };
+}
+
 /** Compare a positioned table with the printed POS lines from the same page.
  * Two-line retail slips and restaurant payment blocks have distinct semantics. */
-function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filename: string, page?: number, titleReads?: ReceiptTitleRead[]) {
+function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filename: string, page?: number, titleReads?: ReceiptTitleRead[], layout?: ReceiptLayoutPage) {
   const context = { filename, page: page ?? table.rows[0]?.page, format: "receipt" as const };
-  const numbered = parseNumberedInventoryReceipt(text, context, titleReads);
-  if (numbered) return numbered;
-  if (table.headerRow === undefined) return parseInventoryEvidenceText(text, context);
-
   const header = table.rows.find(row => row.row === table.headerRow);
   const roles = header?.cells.map(inventoryEvidenceColumn) ?? [];
+  const ordinal = roles.indexOf("ordinal");
+  const sameRowNumberedItems = ordinal >= 0 && table.rows.some(row => row.row > header!.row &&
+    /^\d{1,8}[.)]?$/u.test(row.cells[ordinal] ?? "") &&
+    ["quantity", "unitPrice", "amount", "supply"].some(field => roles.some((role, index) => role === field && !!row.cells[index]?.trim())));
+  if (sameRowNumberedItems) return parseInventoryEvidenceTables([receiptItemTable(table)], context);
+  const numbered = parseNumberedInventoryReceipt(text, context, titleReads, receiptPosWeakNumbers(text, layout));
+  if (numbered) return numbered;
+  if (table.headerRow === undefined) return parseInventoryEvidenceText(text, context);
+  const positioned = table.rows.some(row => row.visualLine);
   let alternative: InventoryReceiptPreview | null = null;
   if (roles[0] === "name" && roles.every(role => !role || ["name", "quantity", "unitPrice", "amount"].includes(role))) {
     try { alternative = parsePosEvidence(text, context, true); }
@@ -86,7 +127,7 @@ function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filen
   let grid: InventoryReceiptPreview;
   try { grid = parseInventoryEvidenceTables([receiptItemTable(table)], context); }
   catch (error) {
-    if (alternative && error instanceof InventoryColumnReviewNeeded) return alternative;
+    if (alternative && error instanceof InventoryColumnReviewNeeded && !table.rows.some(row => row.uncertainCells?.length)) return alternative;
     throw error;
   }
   if (!alternative?.evidence) return grid;
@@ -106,6 +147,9 @@ function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filen
     const warnings = [...new Set([...alternative.warnings, ...grid.lines.flatMap(line => line.evidence?.warnings ?? [])])];
     return { ...grid, evidence: { ...alternative.evidence, warnings }, warnings };
   }
+  // Flat OCR text can omit a blank cell. Financial reconciliation cannot fill
+  // a column that the positioned source left unreadable.
+  if (positioned && grid.lines.some(line => line.evidence?.unconfirmedFields?.length)) return grid;
   const numeric = (result: InventoryReceiptPreview) => result.lines.filter(line => line.quantity !== null && line.unitPrice !== null && line.evidence?.lineAmount != null).length;
   const complete = numeric(grid);
   if (grid.evidence?.reconciliation === "matched" && complete === grid.lines.length) return grid;
@@ -113,11 +157,11 @@ function singleReceiptPreview(text: string, table: InventoryEvidenceTable, filen
   return recovered > complete || recovered === complete && alternative.evidence.reconciliation === "matched" ? alternative : grid;
 }
 
-function receiptPreview(text: string, tables: InventoryEvidenceTable[], filename: string, page?: number, titleReads?: ReceiptTitleRead[]): InventoryReceiptPreview {
+function receiptPreview(text: string, tables: InventoryEvidenceTable[], filename: string, page?: number, layout?: ReceiptLayoutPage): InventoryReceiptPreview {
   const context = { filename, page, format: "receipt" as const };
   let partialWarning = "";
   const preview = withSource(tables, () => {
-    if (tables.length === 1) return singleReceiptPreview(text, tables[0], filename, page, titleReads);
+    if (tables.length === 1) return singleReceiptPreview(text, tables[0], filename, page, layout?.titleReads, layout);
     if (tables.some(table => table.headerRow !== undefined)) {
       // A recognized table on page one must not conceal an unread continuation.
       const recognized = tables.filter(table => table.headerRow !== undefined);
@@ -159,7 +203,7 @@ function previewFromRecognition(recognized: ReceiptDraft, filename: string, page
   const singlePage = recognized.layoutPages?.length === 1 ? recognized.layoutPages[0] : undefined;
   // Source row numbers in titleReads refer to the original page, including
   // leading blank lines. The generic receipt draft trims its text.
-  return attachReceiptRowRegions(receiptPreview(singlePage?.text ?? recognized.rawText, tables, filename, page, singlePage?.titleReads), recognized.layoutPages ?? []);
+  return attachReceiptRowRegions(receiptPreview(singlePage?.text ?? recognized.rawText, tables, filename, page, singlePage), recognized.layoutPages ?? []);
 }
 
 export type InventoryEvidenceRegionReader = (file: File, region: ReceiptImageRegion, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<InventoryReceiptPreview>;
@@ -180,7 +224,7 @@ export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recogn
     }
     let preview: InventoryReceiptPreview;
     try {
-      preview = receiptPreview(text, [table], file.name, region.page, layout?.titleReads);
+      preview = receiptPreview(text, [table], file.name, region.page, layout);
     } catch (error) {
       // withSource has validated the full crop. Unclassified cells and
       // excess item rows stay available for explicit subset selection.
@@ -230,7 +274,9 @@ export function createInventoryEvidenceReader(ocr: ReceiptOCRService): Inventory
       const tables = inventoryPdfTables(document.pages);
       const source = document.pages.map(positionedReceiptTable);
       if (tables) {
-        preview = withSource(source, () => parseInventoryEvidenceTables(tables, { filename: file.name, format: "coupang" }));
+        preview = attachReceiptRowRegions(withSource(source, () => parseInventoryEvidenceTables(tables, {
+          filename: file.name, format: "coupang",
+        })), document.pages);
         preview.sourceReading = "pdf-text";
       } else if (document.pages.every((page, index) => page.tokens.length && ((page.text?.length ?? 0) >= 80 || source[index].headerRow !== undefined))) {
         preview = attachReceiptRowRegions(receiptPreview(document.text, source, file.name), document.pages);

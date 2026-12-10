@@ -8,7 +8,7 @@ import "./inventory-receipt-table.css";
 
 type ReceiptRow = {
   key: string; itemId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string;
-  location: string; category: string; evidence?: InventoryLineEvidence;
+  location: string; category: string; specNotPrinted?: boolean; evidence?: InventoryLineEvidence;
 };
 type EditableField = Exclude<InventoryScanField, "amount">;
 type Props<T extends ReceiptRow> = {
@@ -40,6 +40,15 @@ function receiptNumber(line: ReceiptRow, field: keyof typeof numberLimits) {
 }
 const won = (amount: number) => amount.toLocaleString("ko-KR") + "원";
 
+type EvidenceField = NonNullable<InventoryLineEvidence["unconfirmedFields"]>[number];
+
+export function receiptValueUnread(
+  evidence: InventoryLineEvidence | undefined, field: EvidenceField, value: string | number | null,
+) {
+  return evidence?.unconfirmedFields?.includes(field) === true &&
+    (value === null || (typeof value === "string" && !value.trim()));
+}
+
 function RowAmount({ line }: { line: ReceiptRow }) {
   const price = receiptNumber(line, "unitPrice"), quantity = receiptNumber(line, "quantity");
   const product = price === null || quantity === null ? null : price * quantity;
@@ -50,7 +59,9 @@ function RowAmount({ line }: { line: ReceiptRow }) {
   return <div className="si-sheet-total">
     <strong>{total !== null ? won(total) : product === null ? "계산 대기" : "계산 확인"}</strong>
     {original !== null ? <small>원문 {won(original)}</small>
-      : line.evidence && <small className="si-sheet-difference">원문 금액 확인 필요</small>}
+      : line.evidence && (receiptValueUnread(line.evidence, "lineAmount", original)
+        ? <small className="si-receipt-unread">원문 금액을 읽지 못함</small>
+        : <small className="si-sheet-difference">원문 금액 확인 필요</small>)}
     {differs && <small className={matchesSupply ? undefined : "si-sheet-difference"}>
       {matchesSupply ? "공급가액 일치" : "차이 " + won(Math.abs(total - original))}
     </small>}
@@ -86,20 +97,26 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
           const rowLabel = String(index + 1) + "행";
           const itemNumber = numberFor?.(line);
           const pendingNumber = line.itemId ? "원장 확인 필요" : "등록 시 부여";
+          const printedNumber = line.evidence?.source.printedNumber;
 
           function cell(field: InventorySheetColumnKey): ReactNode {
             if (field === "serial") return <>
               <span className={itemNumber ? "si-sheet-id" : "si-sheet-pending"}>{itemNumber?.serial ?? pendingNumber}</span>
+              {printedNumber && <small className="si-sheet-source-number">원문 연번 {printedNumber}</small>}
               <button id={prefix + "details"} type="button" className="si-receipt-toggle" aria-expanded={expanded}
                 aria-label={rowLabel + (expanded ? " 상세 닫기" : " 상세 보기")} aria-controls={expanded ? prefix + "panel" : undefined}
                 onClick={() => setExpandedKey(expanded ? null : line.key)}>{rowLabel} {expanded ? "접기" : "상세"}</button>
             </>;
             if (field === "productCode") return <span className={itemNumber ? "si-sheet-id" : "si-sheet-pending"}>{itemNumber?.productCode ?? pendingNumber}</span>;
+            const numeric = field === "unitPrice" || field === "quantity";
+            const unread = (field === "name" || field === "spec" || numeric) &&
+              (field !== "spec" || !line.specNotPrinted) && receiptValueUnread(line.evidence, field, line[field]);
+            const unreadId = prefix + field + "-unread";
             // Replenishments keep the existing identity, specification and storage location.
             if (line.itemId && (field === "spec" || field === "location")) {
-              return <span className="si-sheet-linked-name">{line[field] || "미기재"}</span>;
+              return <><span className="si-sheet-linked-name">{line[field] || "미기재"}</span>
+                {unread && <small className="si-receipt-unread">원문에서 읽지 못함</small>}</>;
             }
-            const numeric = field === "unitPrice" || field === "quantity";
             const scanLabel = `${index + 1}번 ${inventorySheetLabels[field]} 스캔`;
             return <>
               {field === "amount" ? <RowAmount line={line} /> :
@@ -109,15 +126,17 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                   step={numeric ? 1 : undefined}
                   maxLength={numeric ? undefined : field === "location" ? 120 : field === "category" ? 80 : 200}
                   aria-label={fieldLabels[field]}
-                  aria-invalid={numeric && line[field] !== "" && receiptNumber(line, field) === null || undefined}
+                  aria-invalid={unread || (numeric && line[field] !== "" && receiptNumber(line, field) === null) || undefined}
+                  aria-describedby={unread ? unreadId : undefined}
                   required={field === "name" || field === "quantity" || field === "category"}
                   disabled={locked} placeholder={fieldPlaceholders[field]} value={line[field]}
                   onBlur={field === "name" || field === "spec" ? () => onFinishIdentity(line.key) : undefined}
                   onChange={event => onEdit(line.key, field, event.target.value)} />}
               {field === "name" && line.evidence?.productCode && <small className="si-sheet-source-code">매장 상품코드 {line.evidence.productCode}</small>}
-              {pendingReview.has(line.key + "/" + field) &&
-                <small className="si-sheet-spelling">원본 대조 필요</small>}
-              {field === "quantity" && line.unit && <small>{line.unit}</small>}
+              {unread ? <small id={unreadId} className="si-receipt-unread">원문에서 읽지 못함</small>
+                : pendingReview.has(line.key + "/" + field) && <small className="si-sheet-spelling">원본 대조 필요</small>}
+              {field === "quantity" && (line.unit ? <small>{line.unit}</small> :
+                receiptValueUnread(line.evidence, "unit", line.unit) && <small className="si-receipt-unread">단위를 읽지 못함</small>)}
               {!scanDisabledReason && onScanCell && <button type="button" className="si-cell-scan" data-scan-field={field} aria-label={scanLabel}
                 aria-controls="si-receipt-region-workspace" aria-pressed={activeScan?.lineKey === line.key && activeScan.field === field}
                 title={scanLabel}

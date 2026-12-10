@@ -8,13 +8,21 @@ export const intakeStageTitles: Record<IntakeStage, string> = {
   confirm: "입고 확정",
 };
 
-export function IntakeSteps({ stage }: { stage: IntakeStage }) {
+export function IntakeSteps({ stage, blockStage, onSelect }: {
+  stage: IntakeStage; blockStage: (stage: IntakeStage) => string; onSelect: (stage: IntakeStage) => void;
+}) {
   return <ol className="si-intake-stages" aria-label="재고 등록 흐름">
-    {(["upload", "review", "confirm"] as const).map((name, index) =>
-      <li key={name} id={"si-intake-step-" + name} tabIndex={-1} aria-current={name === stage ? "step" : undefined}>
-        <span aria-hidden="true" className="si-intake-stage-number">{index + 1}</span>
-        <strong>{intakeStageTitles[name]}</strong>
-      </li>)}
+    {(["upload", "review", "confirm"] as const).map((name, index) => {
+      const id = "si-intake-step-" + name, reason = blockStage(name);
+      return <li key={name}>
+        <button id={id} type="button" aria-current={name === stage ? "step" : undefined}
+          aria-disabled={!!reason || undefined} aria-describedby={reason ? id + "-help" : undefined} onClick={() => onSelect(name)}>
+          <span aria-hidden="true" className="si-intake-stage-number">{index + 1}</span>
+          <strong>{intakeStageTitles[name]}</strong>
+        </button>
+        {reason && <span id={id + "-help"} hidden>{reason}</span>}
+      </li>;
+    })}
   </ol>;
 }
 

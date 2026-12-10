@@ -149,6 +149,7 @@ beforeAll(async()=>{
   const renameMigration = readdirSync("supabase/migrations").filter(name => name.endsWith("_inventory_quick_item_rename.sql"));
   expect(renameMigration).toHaveLength(1);
   await db.exec(readFileSync("supabase/migrations/" + renameMigration[0], "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261210025418_inventory_dispatch_batch.sql", "utf8"));
   await db.exec("reset role");
 },90000);
 afterAll(async()=>{await db?.close();});
@@ -826,6 +827,79 @@ it("dispatches once to an active roster recipient without issuing a QR and reche
   }
   expect(await stock(itemId)).toBe(2);
   expect((await db.query("select 1 from public.portal_inventory_recipient_qr where project_id=$1 and learner_id=$2",[project,recipientId])).rows).toHaveLength(0);
+});
+
+type DispatchBatchReceipt=Omit<InventoryReceipt,"entity"> & {entity:"dispatchBatch";movementIds:string[]};
+const batchLine=(itemId:string,recipientId:string,quantity:number)=>({id:randomUUID(),itemId,recipientId,quantity,expectedItemRevision:1});
+const batchCommand=(lines:ReturnType<typeof batchLine>[])=>({type:"dispatchBatch",id:randomUUID(),date:"2026-11-24",reason:"합성 대장 배부",lines});
+const writeBatch=async(value:ReturnType<typeof batchCommand>,request:string=randomUUID(),user=staff,expected=user)=>
+  (await actor<{result:DispatchBatchReceipt}>(user,"select public.portal_inventory_dispatch_batch_command_v1($1,$2,$3,$4) result",
+    [project,expected,request,JSON.stringify(value)])).rows[0].result;
+
+it("dispatches several ledger items to the same or different recipients in one idempotent batch", async () => {
+  const first=(await receive(5)).itemId, second=(await receive(3)).itemId;
+  const one=randomUUID(), two=randomUUID(), request=randomUUID();
+  await baseSave("learner",one,learner());
+  await baseSave("learner",two,learner());
+  const batch=batchCommand([batchLine(first,one,2),batchLine(second,one,3),batchLine(first,two,1)]);
+  const baseline=await counts();
+  const expected={contractVersion:"smart-inventory-1",projectId:project,actorId:staff,requestId:request,
+    entity:"dispatchBatch",id:batch.id,revision:1,qrToken:null,movementIds:batch.lines.map(line=>line.id)};
+  expect(await writeBatch(batch,request)).toEqual(expected);
+  expect(await writeBatch(batch,request)).toEqual(expected);
+  await expect(writeBatch({...batch,reason:"변경된 요청"},request)).rejects.toMatchObject({code:"40001"});
+  expect(await counts()).toEqual({records:baseline.records+3,requests:baseline.requests+4,audits:baseline.audits+3});
+  expect(await stock(first)).toBe(2);
+  expect(await stock(second)).toBe(0);
+
+  const snapshot=await read(staff);
+  expect(snapshot.recipients.filter(row=>row.id===one||row.id===two).map(row=>row.qrToken)).toEqual([null,null]);
+  for(const line of batch.lines) {
+    expect(snapshot.operations.movements.find(row=>row.id===line.id)?.data)
+      .toMatchObject({itemId:line.itemId,learnerId:line.recipientId,quantity:line.quantity,kind:"issue"});
+  }
+  const lookup=async(user:string)=>(await actor<{result:unknown}>(user,
+    "select public.portal_inventory_dispatch_lookup_v1($1,$2,$3) result",[project,user,request])).rows[0].result;
+  expect(await lookup(staff)).toEqual({projectId:project,actorId:staff,requestId:request,movementId:batch.lines[0].id});
+  expect(await lookup(owner)).toEqual({projectId:project,actorId:owner,requestId:request,movementId:null});
+  await expect(writeBatch(batch,request,readonly)).rejects.toMatchObject({code:"42501"});
+  await expect(writeBatch(batch,request,staff,owner)).rejects.toMatchObject({code:"42501"});
+  await db.query("update public.portal_access_accounts set permissions=jsonb_set(permissions,'{learners,read}','false') where project_id=$1 and user_id=$2",[project,staff]);
+  try { await expect(writeBatch(batch,request)).rejects.toMatchObject({code:"42501"}); }
+  finally { await db.query("update public.portal_access_accounts set permissions=jsonb_set(permissions,'{learners,read}','true') where project_id=$1 and user_id=$2",[project,staff]); }
+});
+
+it("rolls back earlier ledger dispatch lines when a later line exceeds total stock or conflicts", async () => {
+  const {itemId}=await receive(3);
+  const one=randomUUID(), two=randomUUID(), request=randomUUID();
+  await baseSave("learner",one,learner());
+  await baseSave("learner",two,learner());
+  const batch=batchCommand([batchLine(itemId,one,2),batchLine(itemId,two,2)]), baseline=await counts();
+  await expect(writeBatch(batch,request)).rejects.toMatchObject({code:"23514",detail:"inventory dispatch batch line 2"});
+  expect(await counts()).toEqual(baseline);
+  expect(await stock(itemId)).toBe(3);
+  const updated={...batch,lines:[batch.lines[0],{...batch.lines[1],quantity:1,expectedItemRevision:2}]};
+  await expect(writeBatch(updated,request)).rejects.toMatchObject({code:"40001",detail:"inventory dispatch batch line 2"});
+  expect(await counts()).toEqual(baseline);
+  await expect(writeBatch({...updated,lines:[batch.lines[0],batch.lines[0]]},request))
+    .rejects.toMatchObject({code:"22023",detail:"inventory dispatch batch line 2"});
+  expect(await counts()).toEqual(baseline);
+  await writeBatch({...updated,lines:[batch.lines[0],{...batch.lines[1],quantity:1}]},request);
+  expect(await stock(itemId)).toBe(0);
+});
+
+it("exposes ledger batching only to the opted-in inventory reader", async () => {
+  const readSql="select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true,true";
+  const previous=await actor<{result:Record<string,unknown>}>(staff,readSql+") result",[project,staff]);
+  const current=await actor<{result:Record<string,unknown>}>(staff,readSql+",true) result",[project,staff]);
+  const disabled=await actor<{result:Record<string,unknown>}>(staff,readSql+",false) result",[project,staff]);
+  expect(previous.rows[0].result).not.toHaveProperty("dispatchBatch");
+  expect(current.rows[0].result).toEqual({...previous.rows[0].result,dispatchBatch:true});
+  expect(disabled.rows[0].result).toEqual(previous.rows[0].result);
+  const grant=await db.query<{invoker:boolean;anon:boolean;service:boolean}>(
+    "select not prosecdef invoker,has_function_privilege('anon',oid,'execute') anon,has_function_privilege('service_role',oid,'execute') service from pg_proc where oid=$1::regprocedure",
+    ["public.portal_inventory_dispatch_batch_command_v1(uuid,uuid,uuid,jsonb)"]);
+  expect(grant.rows[0]).toEqual({invoker:true,anon:false,service:false});
 });
 
 it("returns only the caller's scoped dispatch reference and display labels of visible inventory actors", {timeout: 30000}, async () => {

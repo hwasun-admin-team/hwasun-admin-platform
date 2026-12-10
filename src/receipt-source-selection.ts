@@ -67,7 +67,7 @@ export function receiptSupportingHeaders(header: InventoryEvidenceTableRow | und
   if (!header) return [];
   const roles = recognizedFields(header);
   return roles.map((field, index) =>
-    field && ["date", "category", "supply", "tax"].includes(field) && roles.indexOf(field) === roles.lastIndexOf(field)
+    field && ["ordinal", "date", "category", "supply", "tax"].includes(field) && roles.indexOf(field) === roles.lastIndexOf(field)
       ? header.cells[index] : undefined);
 }
 
@@ -123,7 +123,9 @@ export function mappedReceiptLines(
     if (!raw || !row || sourceRowIsProtected(raw, header, mapping) || sourceRowIsProtected(row, header, mapping))
       throw new Error("제목·거래 정보·합계 행은 제외하고 품목 행을 선택하세요.");
     if (!row.cells[mapping.indexOf("name")]?.trim()) throw new Error(row.row + "행의 품명을 확인하세요.");
-    return row;
+    // A typed correction replaces only its own low-confidence source cell.
+    const uncertainCells = row.uncertainCells?.filter(column => row.cells[column] === raw.cells[column]);
+    return { ...row, uncertainCells };
   });
   // Use the same currency, quantity, formula and source checks as ordinary spreadsheet evidence.
   const supporting = receiptSupportingHeaders(header);

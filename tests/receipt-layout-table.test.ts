@@ -42,7 +42,7 @@ describe("borderless receipt evidence", () => {
     expect(suggestedReceiptRows(preview.sourceTables![0], ["name", "quantity", "unitPrice", "amount"])).toEqual([1, 3, 4]);
   });
 
-  it("keeps uncertain Latin model glyphs unchanged and directs the reviewer to the original row", async () => {
+  it("keeps weak model glyphs in the original and a blank name in the editable row", async () => {
     const page = separate();
     const name = page.tokens.find(t => t.x === 60 && t.y === 80)!;
     name.text = "As"; name.confidence = 74;
@@ -53,11 +53,52 @@ describe("borderless receipt evidence", () => {
     page.sourceFrame = { x: 0, y: 0, width: 1, height: 1 };
     const preview = await read([page]);
     const line = preview.lines[0];
-    expect(line.name).toBe("As 수첩");
+    expect(line.name).toBe("");
+    expect(line.evidence?.unconfirmedFields).toContain("name");
     expect(line.evidence?.source.region?.page).toBe(1);
-    expect(receiptCellReview(line).find(issue => issue.field === "name")?.reason).toContain("원본의 같은 행");
+    expect(receiptCellReview(line).find(issue => issue.field === "name")?.reason).toContain("원본");
+    expect(preview.sourceTables?.[0].rows[3].cells[1]).toBe("As 수첩");
     expect(receiptCellReview({ ...line, name: "A5 수첩", reviewOriginal: { name: line.name, spec: line.spec } })).not.toContainEqual(expect.objectContaining({ field: "name" }));
     expect(receiptCellReview(preview.lines[1])).not.toContainEqual(expect.objectContaining({ field: "name" }));
+  });
+
+  it("binds Korean title aliases, wrapped names and unconfirmed figures to the printed sequence", async () => {
+    const header = [word("연번", 8, 20), word("분류", 40, 20), word("제", 110, 20, 7),
+      word("품", 120, 20, 7), word("명", 131, 20, 7), word("수량", 250, 20), word("단가", 340, 20), word("금액", 425, 20)];
+    const tokens = [...header,
+      word("01", 8, 53), word("문구", 40, 53), word("합성 볼펜", 112, 53, 44), word("세트 청색", 112, 64, 42),
+      word("2", 250, 53), word("750", 340, 53), word("1,500", 425, 53),
+      word("02", 8, 91), word("교구", 40, 91), { ...word("판독불명", 112, 91), confidence: 45 },
+      word("3", 250, 91), { ...word("100", 340, 91), confidence: 55 }, word("300", 425, 91),
+      word("03", 8, 120), word("합성 종이", 112, 120, 45),
+      { ...word("5", 250, 120), confidence: 50 }, word("400", 340, 120), { ...word("2,000", 425, 120), confidence: 56 },
+      word("합계", 8, 155), word("3,800", 425, 155)];
+    const result = await read([{ page: 1, width: 500, height: 180, tokens, sourceFrame: { x: 0, y: 0, width: 1, height: 1 } }]);
+    expect(result.lines).toHaveLength(3);
+    expect(result.lines[0]).toMatchObject({ name: "합성 볼펜 세트 청색", quantity: 2, unitPrice: 750, evidence: {
+      lineAmount: 1500, source: { row: 2, printedNumber: "01", continuationRows: [3], region: { page: 1 } },
+    } });
+    expect(result.lines[1]).toMatchObject({ name: "", quantity: 3, unitPrice: null, evidence: {
+      lineAmount: 300, unconfirmedFields: ["name", "unitPrice"], source: { row: 4, printedNumber: "02", region: { page: 1 } },
+    } });
+    expect(result.lines[2]).toMatchObject({ name: "합성 종이", quantity: null, unitPrice: 400, evidence: {
+      lineAmount: null, unconfirmedFields: ["quantity", "lineAmount"], source: { row: 5, printedNumber: "03" },
+    } });
+    expect(result.lines.every(line => !line.evidence?.productCode)).toBe(true);
+    expect(result.rawText).not.toContain("판독불명");
+    expect(result.sourceTables?.[0].rows[3].cells).toContain("판독불명");
+    expect(result.evidence?.reconciliation).toBe("unavailable");
+  });
+
+  it("keeps an ordinal and independent amounts when the original name cell has no visible text", async () => {
+    const rows = [["순번", "물품명", "수량", "금액"], ["01", "", "1", "500"], ["02", "합성 손잡이", "3", "1,500"]];
+    const tokens = rows.flatMap((cells, i) => cells.flatMap((value, column) =>
+      value ? [word(value, 10 + column * 100, 20 + i * 25, 30)] : []));
+    const result = await read([{ page: 1, width: 400, height: 110, tokens }]);
+    expect(result.lines.map(line => [line.evidence?.source.printedNumber, line.name, line.quantity, line.unitPrice])).toEqual([
+      ["01", "", 1, 500], ["02", "합성 손잡이", 3, 500],
+    ]);
+    expect(result.lines[0].evidence?.unconfirmedFields).toEqual(["name"]);
   });
 
   it("keeps the complete source grid, aligns missing specifications, and uses only the merchant and date above the table", async () => {
@@ -145,6 +186,7 @@ describe("borderless receipt evidence", () => {
       ["BRAND X7-30 펜 20장(x5)", 3, 1000], ["BRAND X7-30 펜", 4, 1000],
     ]);
     expect(result.lines[0].evidence).toMatchObject({ productCode: "AB12-9", source: { row: 3 }, lineAmount: 3000 });
+    expect(result.lines[0].evidence?.source.printedNumber).toBe("01");
     expect(result.lines[0].evidence?.warnings.join(" ")).toContain("품명 글자 확인 필요");
     expect(result.lines[1].evidence?.warnings.join(" ")).not.toContain("품명 글자 확인 필요");
     expect(result.sourceTables?.[0].rows.flatMap(row => row.cells).join(" ")).toContain("=H");

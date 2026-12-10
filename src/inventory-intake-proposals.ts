@@ -79,7 +79,7 @@ export function prepareInventoryIntakePreview(preview: InventoryReceiptPreview):
       line.categoryReason = category.reason;
       if (category.value === "기타" && category.source === "suggested") fallbackCategories++;
     }
-    if (!line.unit.trim()) { line.unit = "개"; defaultUnits++; }
+    if (!line.unit.trim() && !line.evidence?.unconfirmedFields?.includes("unit")) { line.unit = "개"; defaultUnits++; }
   }
   const warnings = new Set(prepared.warnings.filter(warning => warning !== "구분을 확인하지 못한 행은 비워 두었습니다."));
   if (prepared.lines.some(line => line.categorySource === "suggested")) warnings.add("자동 분류는 수정 가능한 제안입니다. 등록 전 기관의 분류 기준과 대조하세요.");

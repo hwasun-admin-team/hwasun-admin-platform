@@ -34,7 +34,7 @@ function itemTitle(line: string) {
   if (!/\p{L}/u.test(name) || isReceiptIdentityLine(name) || endOfItems(name) || skuLabel.test(name)) return null;
   // A complete single-line table already has its own reader.
   if (/(?:\s+[\d,]+){3}$/u.test(name)) return null;
-  return { ordinal: match ? Number(match[1]) : 0, ...splitInventoryPrintedTitle(name) };
+  return { ordinal: match ? Number(match[1]) : 0, printedNumber: match?.[1], ...splitInventoryPrintedTitle(name) };
 }
 
 function numbers(cells: string[], priceFirst: boolean) {
@@ -94,7 +94,7 @@ export function numberedPosTable(text: string) {
     const detail = details[next];
     if (detail && !details[index]) {
       const title = itemTitle(line);
-      if (title) return { title, detail };
+      if (title) return { title, detail, valuesLine: detail.last };
     }
     // Some tills print a complete item and put only its code underneath.
     // Do not take the next title if it has its own numeric detail below.
@@ -104,7 +104,7 @@ export function numberedPosTable(text: string) {
     const cells = line.split(/\s+/u);
     const values = numbers(cells.slice(-3), order?.priceFirst ?? false);
     const title = values && itemTitle(cells.slice(0, -3).join(" "));
-    return title && values ? { title, detail: { productCode: code, values, last: next } } : null;
+    return title && values ? { title, valuesLine: index, detail: { productCode: code, values, last: next } } : null;
   });
   // A lone, single-line product with an English name or model is not evidence
   // of a SKU. It needs a separate detail line or a printed code column.
@@ -142,8 +142,8 @@ export function numberedPosTable(text: string) {
       const possibleName = !order?.hasCode && orphan.last === index && /[a-z]/iu.test(orphan.productCode) &&
         line.split(/\s+/u)[0] === orphan.productCode;
       rows.push(possibleName
-        ? { row: index + 1, cells: [orphan.productCode, "", ...orphan.values, ""], uncertainCells: [0] }
-        : { row: index + 1, cells: ["", "", ...orphan.values, orphan.productCode], unreadableName: true });
+        ? { row: index + 1, numberedValuesRow: orphan.last + 1, cells: [orphan.productCode, "", ...orphan.values, ""], uncertainCells: [0] }
+        : { row: index + 1, numberedValuesRow: orphan.last + 1, cells: ["", "", ...orphan.values, orphan.productCode], unreadableName: true });
       unclear = true;
       index = orphan.last;
       continue;
@@ -157,7 +157,8 @@ export function numberedPosTable(text: string) {
       const complete = values && itemTitle(cells.slice(0, -3).join(" "));
       if (complete && values) {
         if (firstTitle < 0) firstTitle = index;
-        rows.push({ row: index + 1, cells: [complete.name, complete.spec, ...values, ""] });
+        rows.push({ row: index + 1, numberedValuesRow: index + 1, ...(complete.printedNumber ? { printedNumber: complete.printedNumber } : {}),
+          cells: [complete.name, complete.spec, ...values, ""] });
       } else if (firstTitle >= 0) unclear = true;
       continue;
     }
@@ -177,7 +178,9 @@ export function numberedPosTable(text: string) {
       previousOrdinal = item.ordinal;
     }
     const [qty, price, amount] = data?.values ?? ["", "", ""];
-    rows.push({ row: index + 1, cells: [item.name, item.spec, qty, price, amount, data?.productCode ?? ""] });
+    rows.push({ row: index + 1, ...(item.printedNumber ? { printedNumber: item.printedNumber } : {}),
+      ...(data ? { numberedValuesRow: (pair?.valuesLine ?? data.last) + 1 } : {}),
+      cells: [item.name, item.spec, qty, price, amount, data?.productCode ?? ""] });
     if (!data || ![qty, price, amount].every(value => number.test(value))) unclear = true;
     if (data) index = data.last;
   }
@@ -189,5 +192,5 @@ export function numberedPosTable(text: string) {
   if (metadata.date) prefix.push({ row: 1, cells: ["거래일자", metadata.date] });
   if (metadata.vendor) prefix.push({ row: 1, cells: ["거래처", metadata.vendor] });
   const itemRows = rows.filter(row => row.cells.length === headerRow.cells.length);
-  return { rows: [...prefix, headerRow, ...rows], itemRows, unclear, fiscal, unheaded: !order };
+  return { rows: [...prefix, headerRow, ...rows], itemRows, unclear, fiscal, unheaded: !order, priceFirst: !!order?.priceFirst };
 }

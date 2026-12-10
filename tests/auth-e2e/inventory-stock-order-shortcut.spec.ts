@@ -38,7 +38,7 @@ test("a shortage opens a preselected order and subsequently its existing order d
     itemId: reviewItems[0], quantity: 3, memo: "다음 수업 준비",
     request: { category: "비품", requester: "합성 신청자", requestedOn: "2026-11-23", lineNo: 1, quantity: 3, unitPrice: 1700, vendor: "합성 문구점", remarks: "합성 비고" },
   });
-  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
+  await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
   await dashboard.getByRole("button", { name: /잔량 부족/ }).click();
   await page.getByRole("button", { name: "진행 중 발주 보기", exact: true }).click();
   const detail = page.getByRole("dialog", { name: "발주 상세", exact: true });
@@ -263,7 +263,7 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await labels.getByRole("checkbox", { name: reviewNames[1] + " 라벨 선택" }).check();
   await page.getByRole("tab", { name: "작업 홈", exact: true }).click();
   await shortages.getByRole("button", { name: new RegExp(reviewNames[0]) }).click();
-  const stock = page.getByRole("tabpanel", { name: "재고대장(현황)" });
+  const stock = page.getByRole("tabpanel", { name: "물품 대장" });
   const item = stock.locator(`tbody.si-stock-row[data-item-id="${reviewItems[0]}"]`);
   await expect(item.locator(".si-stock-detail")).toBeVisible();
   await item.getByRole("button", { name: "라벨 출력 목록에 추가" }).click();

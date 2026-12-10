@@ -93,10 +93,12 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
     const code = String(value.code ?? value.status ?? value.statusCode ?? "");
     if (["42501", "PGRST301", "PGRST302", "PGRST303", "401", "403"].includes(code)) throw new InventoryCloudError("access", "이 프로젝트의 물품·수령인 업무 권한을 다시 확인하세요.");
+    const batchLine = mutation && typeof value.details === "string" ? /^inventory dispatch batch line (\d{1,3})$/.exec(value.details)?.[1] : undefined;
+    const prefix = batchLine ? "배부 " + batchLine + "번째 행 · " : "";
     const detailMessage = mutation && typeof value.message === "string" && inventoryErrors.get(code + ":" + value.message);
-    if (detailMessage) throw new InventoryCloudError(code === "40001" ? "conflict" : "invalid", detailMessage);
-    if (["40001", "23505", "409"].includes(code)) throw new InventoryCloudError("conflict", "다른 작업자가 변경했습니다. 최신 수량과 처리 이력을 확인한 뒤 다시 진행하세요.");
-    if (["22023", "22007", "22P02", "23514", "23503", "23502", "P0002"].includes(code)) throw new InventoryCloudError("invalid", "입력값·재고·수령인 상태와 QR을 확인하세요. 이미 취소됐거나 사용할 수 없는 자료일 수 있습니다.");
+    if (detailMessage) throw new InventoryCloudError(code === "40001" ? "conflict" : "invalid", prefix + detailMessage);
+    if (["40001", "23505", "409"].includes(code)) throw new InventoryCloudError("conflict", prefix + "다른 작업자가 변경했습니다. 최신 수량과 처리 이력을 확인한 뒤 다시 진행하세요.");
+    if (["22023", "22007", "22P02", "23514", "23503", "23502", "P0002"].includes(code)) throw new InventoryCloudError("invalid", prefix + "입력값·재고·수령인 상태와 QR을 확인하세요. 이미 취소됐거나 사용할 수 없는 자료일 수 있습니다.");
     throw new InventoryCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 처리 여부를 다시 확인하세요." : "공동 재고 원장을 불러오지 못했습니다. 연결을 확인한 뒤 다시 조회하세요.", mutation);
   }
   private async rpc(context: Context, name: string, extra: Record<string, unknown>, mutation = false): Promise<unknown> {
@@ -106,6 +108,10 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     catch { this.current(context, mutation); this.remoteError(null, mutation); }
     this.current(context, mutation);
     if (name === "portal_inventory_field_read_v1" && extra.p_include_catalog === true && result.error?.code === "PGRST202") {
+      if (extra.p_include_dispatch_batch) {
+        const { p_include_dispatch_batch: _, ...priorProjection } = extra;
+        return this.rpc(context, name, priorProjection);
+      }
       if (extra.p_include_item_purposes) {
         const { p_include_item_purposes: _, ...priorProjection } = extra;
         return this.rpc(context, name, priorProjection);
@@ -125,7 +131,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   }
   async read(input: InventoryScope): Promise<InventorySnapshot> {
     const context = await this.context({ ...input });
-    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true });
+    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_dispatch_batch: true });
     try { return parseInventoryFieldSnapshot(result, context); }
     catch { throw new InventoryCloudError("unavailable", "공동 재고 원장의 응답을 확인하지 못했습니다. 다시 조회하세요."); }
   }
@@ -156,7 +162,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     // The command is cloned and normalized before the first authentication await.
     const context = await this.context({ ...input });
     const field = "expectedInventoryRevision" in command || ["inspect", "saveLabel", "revokeLabel", "quickReceive", "saveReorderIntent"].includes(command.type);
-    const rpcName = isPurposeCommand(command) ? "portal_inventory_purpose_command_v1" : usesStockExpiries(command) ? "portal_inventory_expiry_command_v1" : field ? "portal_inventory_field_command_v1" : "portal_inventory_command_v1";
+    const rpcName = command.type === "dispatchBatch" ? "portal_inventory_dispatch_batch_command_v1" : isPurposeCommand(command) ? "portal_inventory_purpose_command_v1" : usesStockExpiries(command) ? "portal_inventory_expiry_command_v1" : field ? "portal_inventory_field_command_v1" : "portal_inventory_command_v1";
     const result = await this.rpc(context, rpcName, { p_request_id: request, p_command: command }, true);
     try { return parseInventoryReceipt(result, context, request, command); }
     catch { throw new InventoryCloudError("indeterminate", "저장 응답과 원래 요청의 연결을 확인하지 못했습니다. 같은 요청으로 다시 확인하세요.", true); }
