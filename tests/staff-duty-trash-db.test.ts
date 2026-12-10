@@ -6,7 +6,7 @@ import type { SharedDuty, SharedDutyList } from "../src/shared-staff-duty-api";
 import { workflowProcedures } from "../src/staff-workflow-model";
 import type { StageHelpRequest } from "../src/staff-workflow-stage-help-api";
 import { asActor, colleague, db, manager, owner, project } from "./staff-workflow-db-fixture";
-import { createDotCase, setupDotPlanDatabase } from "./staff-workflow-dot-plans-db.fixture";
+import { createDotCase, sourceStep, setupDotPlanDatabase } from "./staff-workflow-dot-plans-db.fixture";
 
 type Trash = { id: string; kind: string; title: string; deletedAt: string; expiresAt: string };
 const legacyDate = "2026-12-02", legacyDue = "2026-12-04";
@@ -44,6 +44,7 @@ beforeAll(async () => {
   resolvedHelpId = id;
 
   await db.exec(readFileSync("supabase/migrations/20261208061000_staff_duty_trash.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261210060000_staff_duty_trash_legacy_links.sql", "utf8"));
 }, 45_000);
 afterAll(async () => { await db?.close(); });
 
@@ -180,4 +181,19 @@ it("keeps a DOT available while its deleted stage waits to be restored", async (
   await restore(owner,binDot.id);
   expect((await db.query("select timeline->'subtasks'->0->>'key' as key from portal_private.staff_workflow_steps where case_id=$1 and step_key=$2",
     [id,stepKey])).rows).toEqual([{key:"child-dot"}]);
+});
+
+it("moves a completed legacy linked duty to trash and restores its exact link without deleting evidence", async()=>{
+ const parent=await createDotCase();
+ const task=await duty({op:"create",title:"합성 예전 점 업무",assigneeId:owner,dueOn:"2026-12-10",visibility:"private"});
+ const link=await asActor<{id:string}>(owner,"select public.portal_staff_workflow_flow_command_v1($1,$2,$3,$4) result",[project,owner,randomUUID(),{op:"link",caseId:parent,stepKey:sourceStep,dutyId:task.id,childIndex:null,occurrenceOn:null}]);
+ await duty({op:"complete",id:task.id});
+ const {rows:[completed]}=await db.query<{revision:number}>("select revision from portal_private.staff_duty_tasks where id=$1",[task.id]);
+ await duty({op:"delete",id:task.id,expectedRevision:completed.revision,childIndex:null});
+ const bin=(await rows()).find(item=>item.title==="합성 예전 점 업무")!;
+ expect(bin).toBeDefined();
+ expect((await db.query("select id from portal_private.staff_workflow_dot_links where id=$1",[link.id])).rows).toHaveLength(1);
+ await restore(owner,bin.id);
+ expect((await db.query("select id from portal_private.staff_workflow_dot_links where id=$1",[link.id])).rows).toHaveLength(1);
+ expect((await db.query("select deleted_at from portal_private.staff_duty_tasks where id=$1",[task.id])).rows).toEqual([{deleted_at:null}]);
 });
