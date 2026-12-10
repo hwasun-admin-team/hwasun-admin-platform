@@ -1,0 +1,50 @@
+name: Duty drawer regression verification
+on:
+  push:
+    branches:
+      - collab/wngk1149-spec/verify-duty-drawer-6e9d3eb
+
+permissions:
+  contents: read
+
+jobs:
+  browser-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e9d3eb3e9e7437491ddf490770949768e45168e
+          persist-credentials: false
+      - name: Verify candidate revision
+        run: test "$(git rev-parse HEAD)" = "6e9d3eb3e9e7437491ddf490770949768e45168e"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select Chromium
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      - name: Type check
+        run: npm run typecheck
+      - name: Confirm saved DOT files and focused completion
+        run: |
+          npm run test:auth-ui -- \
+            tests/auth-e2e/staff-duty-detail-progress.spec.ts \
+            tests/auth-e2e/staff-workflow-material-library.spec.ts \
+            tests/auth-e2e/staff-workflow-upload.spec.ts \
+            --reporter=list \
+            --grep 'calendar detail recommends|a completed DOT can submit|native picker returns'
