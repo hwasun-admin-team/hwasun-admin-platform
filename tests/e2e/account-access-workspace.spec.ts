@@ -139,15 +139,15 @@ test("inventory ledger status follows the verified menu and saved account permis
     fixture.emit();
   }, menu);
   await expect(status).toContainText("메뉴 허용 설정 · 원장 조회 미허용");
-  await row.getByRole("button", { name: "권한 수정", exact: true }).click();
+  await row.getByRole("button", { name: "업무 권한 수정", exact: true }).click();
   await openAdvancedPermissions(page);
   await expect(page.getByRole("rowheader", { name: /물품관리.*재고 원장과 도서대장/ })).toBeVisible();
-  await page.getByRole("checkbox", { name: "물품관리 조회", exact: true }).check();
+  await page.getByRole("checkbox", { name: "물품관리·도서관리 조회", exact: true }).check();
   await page.locator("#aa-account-save").click();
   await expect(status).toHaveText("물품관리 원장 · 조회만");
-  await row.getByRole("button", { name: "권한 수정", exact: true }).click();
+  await row.getByRole("button", { name: "업무 권한 수정", exact: true }).click();
   await openAdvancedPermissions(page);
-  await page.getByRole("checkbox", { name: "물품관리 수정·등록", exact: true }).check();
+  await page.getByRole("checkbox", { name: "물품관리·도서관리 수정·등록", exact: true }).check();
   await page.locator("#aa-account-save").click();
   await expect(status).toHaveText("물품관리 원장 · 조회 및 수정·등록");
   await page.evaluate(menu => {
@@ -245,18 +245,39 @@ test("teacher view exposes assigned minimum roster and closes on link or project
   await expect(page.locator("[data-tp-program]")).toHaveCount(0);
 });
 
-test("parent menu selection changes only supported child read permissions", async ({ page }) => {
-  await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+test("people search finds the account and its sidebar groups keep enrollment prerequisites", async ({ page }) => {
+  await setup(page, "admin");
+  await page.getByRole("button", { name: "가입 승인 대기", exact: true }).click();
+  await expect(page.locator("#aa-verified-queue")).toBeFocused();
+  await page.getByRole("button", { name: "업무 계정", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "업무 계정 찾기" });
+  await expect(search).toBeFocused();
+  await search.fill("조회 불가 계정");
+  await expect(page.locator("#aa-account-results")).toContainText("검색 조건에 맞는 업무 계정이 없습니다.");
+  await search.fill("SYNTHETIC_STAFF 직원");
+  await expect(page.locator("#aa-account-results tbody tr")).toHaveCount(1);
+  await page.locator(`[data-aa-edit="${staff}"]`).click();
   await openAdvancedPermissions(page);
+  const groups = page.locator(".aa-permission-group h3");
+  await expect(groups).toHaveText(["교육운영", "교육생 관리", "강사 관리", "기관운영", "문서·자료"]);
   const education = page.locator('[data-aa-group-read="교육운영"]');
   await expect(education).toHaveJSProperty("indeterminate", true);
-  await education.check();
+  await education.focus();
+  await education.press("Space");
+  await expect(education).toBeFocused();
   for (const category of ["programs", "learners", "enrollments"]) await expect(page.locator(`[data-aa-permission="${category}.read"]`)).toBeChecked();
   await expect(page.locator('[data-aa-permission="programs.write"]')).not.toBeChecked();
   await education.uncheck();
-  for (const category of ["programs", "learners", "enrollments"]) await expect(page.locator(`[data-aa-permission="${category}.read"]`)).not.toBeChecked();
+  for (const category of ["programs", "enrollments"]) await expect(page.locator(`[data-aa-permission="${category}.read"]`)).not.toBeChecked();
+  const learners = page.locator('[data-aa-permission="learners.read"]');
+  await expect(learners).toBeChecked();
+  await education.check();
+  await learners.uncheck();
+  await expect(page.locator('[data-aa-permission="enrollments.read"]')).not.toBeChecked();
   await expect(page.getByText("예산·회계, 전자결재 등 아직 연결하지 않은 화면의 개별 권한은 준비 중입니다.")).toBeVisible();
   await expect(page.locator('[data-go="기관·조직"]')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+  await expectContainedPage(page);
 });
 
 test("a late confirmation does not restore an old actor or institution draft", async ({ page }) => {

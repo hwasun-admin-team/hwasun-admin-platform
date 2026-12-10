@@ -54,6 +54,7 @@ beforeAll(async () => {
     "library_registration_review",
     "library_title_search",
     "library_imported_book_archive",
+    "library_kdc_choice",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -236,6 +237,54 @@ it("review-number batch reads only requested live copies once with no circulatio
 
 const reference = <T>(query: object) => asActor<T>(tester,
   "select public.portal_library_reference_v1($1,$2,$3) result", [sandbox, tester, JSON.stringify(query)]);
+
+it("round-trips KDC codes and provisional main classes without changing legacy shelf metadata", async () => {
+  const project = randomUUID(), practice = randomUUID(), viewer = randomUUID();
+  await db.query("insert into public.portal_projects(id,name) values ($1,'KDC library'),($2,'KDC practice')", [project, practice]);
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'kdc@fixture.invalid',now())", [viewer]);
+  await db.query(`insert into public.portal_access_institutions(project_id,code,label,enabled,revision,updated_by)
+    values($1,'KDC-TEST','KDC library',true,1,$2)`, [project, owner]);
+  await db.query(`insert into public.portal_access_accounts(project_id,user_id,name,kind,status,permissions,revision,updated_by)
+    values($1,$2,'Synthetic librarian','staff','active',jsonb_set(portal_private.access_none(),'{inventory}',
+      '{"read":true,"write":true,"delete":false}'),1,$2)`, [project, owner]);
+  await db.query("insert into portal_private.inventory_tester_projects values ($1,'KDC practice')", [practice]);
+  await db.query("insert into portal_private.inventory_tester_accounts(user_id,project_id) values ($1,$2)", [viewer, practice]);
+  await db.query(`insert into portal_private.library_catalog_reference_grants(user_id,sandbox_project_id,source_project_id)
+    values ($1,$2,$3)`, [viewer, practice, project]);
+
+  const write = (cmd: object, request = randomUUID(), actor = owner) => asActor<{id: string}>(actor,
+    "select public.portal_library_command_v1($1,$2,$3,$4) result", [project, actor, request, JSON.stringify(cmd)]);
+  const read = (q: object) => asActor(owner, "select public.portal_library_read_v1($1,$2,$3) result",
+    [project, owner, JSON.stringify(q)]);
+  const referenceQuery = (q: object, actor = viewer) => asActor(actor,
+    "select public.portal_library_reference_v1($1,$2,$3) result", [practice, actor, JSON.stringify(q)]);
+  const create = {op:"create", title:"Synthetic subject", barcode:randomUUID(), allowShared:false};
+  for (const invalid of [4, "4", "００４", "0040", "004 ", "group:10", "group:", "기타1"]) {
+    await expect(write({...create, kdcClassification:invalid})).rejects.toMatchObject({code:"22023"});
+  }
+  const req = randomUUID(), initial = {...create, kdcClassification:"004"};
+  const {id} = await write(initial, req);
+  await expect(write(initial, req)).resolves.toEqual({id});
+  await expect(write({...initial, kdcClassification:"group:0"}, req)).rejects.toMatchObject({code:"40001"});
+  await expect(read({kind:"book", id})).resolves.toMatchObject({book:{id, kdcClassification:"004", quick:true}});
+  const edit = {op:"edit", id, revision:1, title:create.title, author:"", publisher:"", note:""};
+  await expect(write({...edit, kdcClassification:"group:0"}, randomUUID(), viewer)).rejects.toMatchObject({code:"42501"});
+  await write({...edit, kdcClassification:"group:0", classificationCode:301});
+  await expect(write({...edit, kdcClassification:"004"})).rejects.toMatchObject({code:"40001"});
+  await write({...edit, revision:2, author:"Updated"});
+  const copy = await write({op:"copy", id, revision:3, count:1});
+  await expect(read({kind:"book", id:copy.id})).resolves.toMatchObject({
+    book:{id:copy.id, classificationCode:301, kdcClassification:"group:0"},
+  });
+  await expect(referenceQuery({kind:"list", search:"group:0"})).resolves.toMatchObject({total:2});
+  await expect(referenceQuery({kind:"book", id})).resolves.toMatchObject({book:{id, kdcClassification:"group:0", note:""}});
+  await expect(referenceQuery({kind:"book", id}, peer)).rejects.toMatchObject({code:"42501"});
+  await write({...edit, id:copy.id, revision:1, kdcClassification:null});
+  await expect(read({kind:"book", id:copy.id})).resolves.toMatchObject({book:{classificationCode:301, kdcClassification:null}});
+  await expect(read({kind:"labels", ids:[id]})).resolves.toMatchObject({books:[{id, kdcClassification:"group:0"}]});
+  const oldClient = await write({...create, barcode:randomUUID()});
+  await expect(read({kind:"book", id:oldClient.id})).resolves.toMatchObject({book:{kdcClassification:null}});
+});
 
 it("walks every active source copy under the real tester role in a read-only transaction", async () => {
   await db.transaction(async tx => {

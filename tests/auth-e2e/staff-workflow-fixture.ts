@@ -244,7 +244,10 @@ export async function openCalendarRelations(page: Page, drawer: Locator) {
 
 export async function expandCalendarStage(drawer: Locator, key: string) {
   const stage = drawer.locator(`[data-workflow-step="${key}"]`);
-  await stage.getByRole("button", { name: /단계 펼치기$/ }).click();
+  const toggle = stage.locator("button.workflow-stage-toggle");
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   return stage;
 }
 

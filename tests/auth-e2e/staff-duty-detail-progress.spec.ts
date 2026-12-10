@@ -248,6 +248,15 @@ test("calendar detail recommends current work and earlier unfinished DOTs withou
   await expect(summary.getByRole("button", { name: "점 업무로 이동 · 다음에 할 점검", exact: true })).toBeVisible();
   await expect(drawer.getByRole("button", { name: "진행 작업 단계 접기", exact: true })).toBeVisible();
   await expect(drawer.getByRole("button", { name: "후속 작업 단계 펼치기", exact: true })).toBeVisible();
+  const completeCarry = drawer.getByRole("button", { name: "점 업무 완료 · 남은 사전 점검", exact: true });
+  const undoCarry = drawer.getByRole("button", { name: "점 업무 완료 취소 · 남은 사전 점검", exact: true });
+  await completeCarry.click();
+  await expect(carry).toHaveCount(0);
+  await expect(undoCarry).toBeEnabled();
+  await expect(undoCarry).toBeFocused();
+  await undoCarry.click();
+  await expect(carry).toBeVisible();
+  await expect(completeCarry).toBeFocused();
   await drawer.getByRole("button", { name: "준비 작업 단계 접기", exact: true }).click();
   await expect(expandPrepare).toBeVisible();
   await now.click();

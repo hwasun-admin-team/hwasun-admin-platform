@@ -1,8 +1,8 @@
-import { catalog, groupForPage, type AdministrationScreen } from "./administration-catalog";
+import { catalog, isCommonWorkGroup, type AdministrationScreen } from "./administration-catalog";
 import { rolePageMandatoryPages } from "./role-page-access-model";
 import { rolePageRoleLabels, rolePageRoles, type RolePageAccessPort, type RolePageAccessRole, type RolePageAccessSnapshot } from "./role-page-access-types";
 import { PersonalPageAccess } from "./personal-page-access";
-import { permissionPageSections, escapePageText as esc } from "./role-page-groups";
+import { escapePageText as esc, pageMenuLabels, pageMenuSearchTerms, pageMenuSections } from "./role-page-groups";
 import "./account-access-workspace.css";
 import "./role-page-catalog.css";
 
@@ -20,6 +20,11 @@ type PageMode = typeof modes[number]["value"];
 const samePolicy = (a: Policy, b: Policy) => a === null || b === null ? a === b : a.length === b.length && a.every(x => b.includes(x));
 const copyPolicy = (value: Policy): Policy => value === null ? null : [...value];
 const tabNames: Record<Tab, string> = { people: "사람별 권한 배분", pages: "권한별 페이지 설정", personal: "개인별 페이지 접근 권한 추가" };
+const tabDescriptions: Record<Tab, string> = {
+  people: "계정의 기본 역할과 업무 자료의 조회·등록·수정·삭제 범위를 설정합니다.",
+  pages: "같은 역할을 가진 사람의 메뉴 접근 기준을 설정합니다.",
+  personal: "한 사람에게 필요한 메뉴를 추가합니다. 자료 조회·수정·승인은 업무 권한을 따릅니다.",
+};
 const tabs: Tab[] = ["people", "pages", "personal"];
 
 /** Keep account edits mounted while switching between the three permission workflows. */
@@ -86,9 +91,10 @@ export class RolePageAccessWorkspace {
       this.tab = tabs.find(tab => tab === url.searchParams.get("permissionTab")) ?? "people";
     }
     const controls = tabs.map(tab => `<button type="button" role="tab" id="aa-tab-${tab}" aria-controls="aa-panel-${tab}" aria-selected="${this.tab === tab}" tabindex="${this.tab === tab ? 0 : -1}">${tabNames[tab]}</button>`).join("");
-    return `<section id="role-page-access-workspace" aria-label="사용자·권한"><h1>사용자·권한</h1><div class="rp-tabs" role="tablist" aria-label="권한 관리 방식">${controls}</div>
-      <section id="aa-panel-people" role="tabpanel" aria-labelledby="aa-tab-people" ${this.tab !== "people" ? "hidden" : ""}>${peopleMarkup}</section>
-      ${tabs.filter(tab => tab !== "people").map(tab => `<section class="account-access-workspace rp-editor" id="aa-panel-${tab}" role="tabpanel" aria-labelledby="aa-tab-${tab}" ${this.tab !== tab ? "hidden" : ""}></section>`).join("")}</section>`;
+    return `<section id="role-page-access-workspace" aria-labelledby="access-settings-title"><h1 id="access-settings-title">사용자·권한</h1><div class="rp-tabs" role="tablist" aria-label="권한 관리 방식">${controls}</div>
+      <p id="rp-tab-purpose" class="rp-tab-purpose">${tabDescriptions[this.tab]}</p>
+      <section id="aa-panel-people" role="tabpanel" aria-labelledby="aa-tab-people" aria-describedby="rp-tab-purpose" ${this.tab !== "people" ? "hidden" : ""}>${peopleMarkup}</section>
+      ${tabs.filter(tab => tab !== "people").map(tab => `<section class="account-access-workspace rp-editor" id="aa-panel-${tab}" role="tabpanel" aria-labelledby="aa-tab-${tab}" aria-describedby="rp-tab-purpose" ${this.tab !== tab ? "hidden" : ""}></section>`).join("")}</section>`;
   }
   mount(host: HTMLElement, projectId: string) {
     this.useProject(projectId); this.host = host;
@@ -128,6 +134,8 @@ export class RolePageAccessWorkspace {
   }
   private paint() {
     if (!this.mounted) return;
+    const purpose = this.host!.querySelector("#rp-tab-purpose");
+    if (purpose) purpose.textContent = tabDescriptions[this.tab];
     for (const tab of tabs) {
       const button = this.host!.querySelector<HTMLElement>("#aa-tab-" + tab);
       const panel = this.host!.querySelector<HTMLElement>("#aa-panel-" + tab);
@@ -170,27 +178,35 @@ export class RolePageAccessWorkspace {
     const selected = new Set(policy ?? stored.defaultPages);
     const roleName = rolePageRoleLabels[this.role];
     const options = rolePageRoles.map(role => `<option value="${role}" ${role === this.role ? "selected" : ""}>${esc(rolePageRoleLabels[role])}</option>`).join("");
-    const row = (screen: AdministrationScreen, overlap: boolean) => {
-      const key = esc(screen.view);
+    const savedPages = new Set([...stored.defaultPages, ...(stored.allowedPages ?? [])]);
+    const row = (screen: AdministrationScreen, menu: string, companions: readonly AdministrationScreen[]) => {
+      const key = screen.view;
+      const { title, combinedTitle, searchText } = pageMenuLabels(screen, menu, companions);
+      if (screen.accessPolicy === "application") {
+        return `<div class="rp-policy-row" data-rp-row="${esc(key)}" data-rp-search-text="${esc(searchText)}">
+          <div class="rp-page-name"><strong>${esc(screen.tabs.join(" · "))}</strong><small class="rp-page-help">승인된 내부직원의 업무 범위에 따라 열립니다.</small></div>
+          <span class="rp-fixed-setting">별도 권한</span></div>`;
+      }
+      const overlap = savedPages.has(key) && isCommonWorkGroup(screen.menu);
       const mode: PageMode = blocked.has(key) ? "blocked" : exceptions.has(key) ? "all" : selected.has(key) ? "limited" : "individual";
-      const group = groupForPage(screen.page)?.label || "";
       const meta = overlap ? '<span class="rp-overlap-tag">기본 · 공통</span>' : "";
-      const shortcut = !fixed.has(key) && mode === "individual" ? `<button type="button" class="rp-person-shortcut" data-rp-customize-page="${key}" aria-label="${esc(screen.title)} 개인 추가 권한 설정" ${locked || stale || stored.blockedPages.includes(key) ? "disabled" : ""}>대상 선택</button>` : "";
+      const shortcut = !fixed.has(key) && mode === "individual" ? `<button type="button" class="rp-person-shortcut" data-rp-customize-page="${esc(key)}" aria-label="${esc(title)} 개인 추가 권한 설정" ${locked || stale || stored.blockedPages.includes(key) ? "disabled" : ""}>대상 선택</button>` : "";
       const recovery = this.role === "operator" && key === "settings-access" ? '<small class="rp-recovery-note">기관 권한 관리자는 항상 열 수 있습니다.</small>' : "";
-      const inventory = screen.view === "operations-inventory";
-      const inventoryHelp = inventory ? '<small id="rp-inventory-help" class="rp-page-help">재고 원장을 열려면 메뉴 허용과 사람별 물품관리 조회 권한이 필요합니다. 입고·수정에는 수정·등록 권한도 필요합니다.</small>' : "";
-      const controls = fixed.has(key) ? `<span data-rp-fixed="${key}" class="rp-fixed-setting">항상 허용</span>` :
-        `<div class="rp-mode-options" role="radiogroup" aria-labelledby="rp-name-${key}"${inventory ? ' aria-describedby="rp-inventory-help"' : ""}>${modes.map(({ value, label }) => {
-          const id = `rp-mode-${key}-${value}`;
-          return `<label class="rp-mode-option"><input type="radio" id="${id}" name="rp-mode-${key}" data-rp-page="${key}" value="${value}" aria-label="${esc(screen.title)} ${label}" ${mode === value ? "checked" : ""} ${locked || stale ? "disabled" : ""}><span>${value === "blocked" ? '<b aria-hidden="true">×</b> ' : ""}${label}</span></label>`;
+      const inventory = key === "operations-inventory";
+      const inventoryHelp = inventory ? '<small id="rp-inventory-help" class="rp-page-help">물품관리와 도서관리에 같은 메뉴 권한을 적용합니다. 재고 원장을 열려면 메뉴 허용과 사람별 물품관리 조회 권한이 필요합니다. 입고·수정에는 수정·등록 권한도 필요합니다.</small>' : "";
+      const view = esc(key);
+      const controls = fixed.has(key) ? `<span data-rp-fixed="${view}" class="rp-fixed-setting">항상 허용</span>` :
+        `<div class="rp-mode-options" role="radiogroup" aria-labelledby="rp-name-${view}"${inventory ? ' aria-describedby="rp-inventory-help"' : ""}>${modes.map(({ value, label }) => {
+          const id = `rp-mode-${view}-${value}`;
+          return `<label class="rp-mode-option"><input type="radio" id="${id}" name="rp-mode-${view}" data-rp-page="${view}" value="${value}" aria-label="${esc(title)} ${label}" ${mode === value ? "checked" : ""} ${locked || stale ? "disabled" : ""}><span>${value === "blocked" ? '<b aria-hidden="true">×</b> ' : ""}${label}</span></label>`;
         }).join("")}</div>`;
-      return `<div class="rp-policy-row" data-rp-row="${key}" data-rp-overlap="${overlap}" data-rp-search-text="${esc(group + " " + screen.title)}">
-        <div class="rp-page-name"><span class="rp-page-group">${esc(group)}</span><div><strong id="rp-name-${key}">${esc(screen.title)}</strong>${meta}${shortcut}</div>${recovery}${inventoryHelp}</div>${controls}</div>`;
+      return `<div class="rp-policy-row" data-rp-row="${view}" data-rp-overlap="${overlap}" data-rp-search-text="${esc(searchText)}">
+        <div class="rp-page-name"><div><strong id="rp-name-${view}">${esc(combinedTitle)}</strong>${meta}${shortcut}</div>${recovery}${inventoryHelp}</div>${controls}</div>`;
     };
     const changeStatus = stale ? "다른 관리자가 설정을 변경했습니다. 저장된 설정을 다시 불러온 뒤 선택하세요." :
       draft ? "저장할 변경 사항이 있습니다." : "";
     return `<div class="rp-heading rp-policy-filters"><label for="rp-role">설정할 역할<select id="rp-role" ${locked ? "disabled" : ""}>${options}</select></label>
-      <label for="rp-policy-search">페이지 찾기<input type="search" id="rp-policy-search" value="${esc(this.search)}" placeholder="페이지명 또는 메뉴명"></label>${reload}</div>
+      <label for="rp-policy-search">페이지 찾기<input type="search" id="rp-policy-search" value="${esc(this.search)}" placeholder="메뉴 또는 페이지 이름" autocomplete="off" aria-controls="rp-policy-catalog"></label>${reload}</div>
       <dl class="rp-mode-guide">
         <div><dt>모두 허용</dt><dd>${esc(roleName)} 모두 열 수 있습니다.</dd></div>
         <div><dt>담당자 허용</dt><dd>관련 업무 권한이 있으면 열 수 있습니다.</dd></div>
@@ -198,13 +214,15 @@ export class RolePageAccessWorkspace {
         <div class="rp-guide-block"><dt><b aria-hidden="true">×</b> 차단</dt><dd>개인에게 허용해도 열 수 없습니다.</dd></div>
       </dl>
       <p class="rp-record-note">자료 조회·수정·승인은 각 업무 권한을 따릅니다.</p>${notice}
-      <div class="rp-actions"><button id="rp-save" type="button" class="primary" ${!draft || stale || locked ? "disabled" : ""}>역할별 페이지 설정 저장</button>
-      <button id="rp-revert" type="button" ${!draft || locked ? "disabled" : ""}>변경 취소</button>
-      <button id="rp-clear" type="button" ${policy?.length === 0 || stale || locked ? "disabled" : ""}>역할 허용 모두 해제</button>
-      <button id="rp-default" type="button" ${policy === null && !blocked.size || stale || locked ? "disabled" : ""}>차단 포함 기본값 복원</button>${retry}</div>
+      <div class="rp-policy-toolbar">
+        <div class="rp-actions"><button id="rp-save" type="button" class="primary" ${!draft || stale || locked ? "disabled" : ""}>역할별 페이지 설정 저장</button>
+        <button id="rp-revert" type="button" ${!draft || locked ? "disabled" : ""}>변경 취소</button>${retry}</div>
+        <div class="rp-actions rp-policy-bulk"><button id="rp-clear" type="button" ${policy?.length === 0 || stale || locked ? "disabled" : ""}>역할 허용 모두 해제</button>
+        <button id="rp-default" type="button" ${policy === null && !blocked.size || stale || locked ? "disabled" : ""}>차단 포함 기본값 복원</button></div>
+      </div>
       <p class="rp-change" role="status">${changeStatus}</p>
-      ${permissionPageSections(stored, row)}
-      <p data-rp-search-empty hidden>찾으시는 페이지가 없습니다.</p>
+      <div id="rp-policy-catalog">${pageMenuSections(row)}</div>
+      <p data-rp-search-empty role="status" hidden>조건에 맞는 페이지가 없습니다.</p>
       ${draft ? `<div class="rp-end-save"><button id="rp-save-end" type="button" class="primary" ${stale || locked ? "disabled" : ""}>역할별 페이지 설정 저장</button></div>` : ""}`;
   }
   private bindEditor(panel: HTMLElement) {
@@ -226,18 +244,22 @@ export class RolePageAccessWorkspace {
     });
     const search = panel.querySelector<HTMLInputElement>("#rp-policy-search");
     const filter = () => {
-      const query = this.search.trim().toLocaleLowerCase();
+      const terms = pageMenuSearchTerms(this.search);
       let total = 0;
       panel.querySelectorAll<HTMLElement>("[data-rp-section]").forEach(section => {
         let matches = 0;
         section.querySelectorAll<HTMLElement>("[data-rp-search-text]").forEach(row => {
-          row.hidden = !(row.dataset.rpSearchText || "").toLocaleLowerCase().includes(query);
+          const searchable = (row.dataset.rpSearchText ?? "").toLocaleLowerCase("ko");
+          row.hidden = !terms.every(term => searchable.includes(term));
           if (!row.hidden) matches++;
         });
         section.hidden = matches === 0;
         const count = section.querySelector("[data-rp-section-count]");
         if (count) count.textContent = matches + "개";
         total += matches;
+      });
+      panel.querySelectorAll<HTMLElement>("[data-rp-menu-area]").forEach(area => {
+        area.hidden = !area.querySelector("[data-rp-section]:not([hidden])");
       });
       const empty = panel.querySelector<HTMLElement>("[data-rp-search-empty]");
       if (empty) empty.hidden = total > 0;
