@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { errors, expect, test, type Page } from "@playwright/test";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
 import { rolePageRouteService } from "../role-page-route-fixture";
 import { goTo } from "../ui-navigation";
@@ -60,9 +60,20 @@ test("education inventory access check recognizes a newly granted ledger read", 
   const staff = accounts.accounts.get(ids.staff)!;
   staff.permissions.inventory.read = true;
   staff.revision++;
-  await gate.getByRole("button", { name: "물품관리 권한 다시 확인", exact: true }).click();
+  const recheck = gate.getByRole("button", { name: "물품관리 권한 다시 확인", exact: true });
+  const stock = liveInventory(page).getByRole("tabpanel", { name: "재고대장(현황)", exact: true });
+  // An active-account refresh may already have replaced the retry button with the ledger.
+  await expect(recheck.or(stock).first()).toBeVisible();
+  if (await recheck.isVisible()) {
+    try {
+      await recheck.click({ timeout: 2_000 });
+    } catch (error) {
+      if (!(error instanceof errors.TimeoutError)) throw error;
+      await expect(stock).toBeVisible();
+    }
+  }
   await expect(gate).toHaveCount(0);
-  await expect(liveInventory(page).getByRole("tabpanel", { name: "재고대장(현황)", exact: true })).toContainText(stockItem);
+  await expect(stock).toContainText(stockItem);
   expect(inventoryRequests).toContain(fieldRead);
   expect(accounts.unexpected).toEqual([]);
 });
