@@ -201,6 +201,7 @@ async function prepareUnlocked({ githubCheckout, githubSha, expectedSitesSha, ch
     state: 'awaiting_native_publication', ci_verification: 'publisher_must_verify_trusted_github_evidence',
     next: {
       save_tool: 'sites_save_site_version', save_arguments: { project_id: SITE_TARGET.projectId, commit_sha: packaged.commit_sha, archive },
+      verify_live_command: ['npm', 'run', 'sites:verify-live', '--', '--record', recordPath],
       after_save: 'Use the exact returned saved version ID with the native deployment operation for the current audience; preserve pending deployment IDs when resuming.',
     },
   };
