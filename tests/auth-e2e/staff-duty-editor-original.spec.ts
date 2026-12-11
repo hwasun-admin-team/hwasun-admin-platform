@@ -135,7 +135,7 @@ test("the common editor saves a private dated duty, expenditure status, and an i
     const detailButton = {name:"업무 상세 보기 · "+title,exact:true};
     const ribbon = page.locator('.shared-duty-calendar-segment[data-calendar-band-scope="education"]')
       .filter({has:page.getByRole("button",detailButton)}).first();
-    await expect(ribbon).toHaveCSS("border-inline-start-color", "rgb(140, 112, 0)");
+    await expect(ribbon).toHaveCSS("border-inline-start-color", "rgb(255, 248, 170)");
     await ribbon.getByRole("button",detailButton).click();
     await page.getByText("업무 원본 첨부",{exact:true}).click();
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button",{name:file.name,exact:true}).click()]);

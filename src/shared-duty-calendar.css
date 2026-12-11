@@ -1021,6 +1021,29 @@
   --calendar-date-height: 72px;
 }
 
+@media screen {
+  /* Keep the compact date buttons tappable without pushing weekend columns outside the grid. */
+  .shared-duty-calendar-board[data-calendar-width~="compact"] :is(.shared-duty-calendar-weekdays, .shared-duty-calendar-week-cells, .shared-duty-calendar-tracks) {
+    grid-template-columns:
+      minmax(min(43px, calc(100% / 7)), .62fr)
+      repeat(5, minmax(0, 1fr))
+      minmax(min(43px, calc(100% / 7)), .62fr);
+  }
+  .shared-duty-calendar-board[data-calendar-width~="compact"] .shared-duty-calendar-date-head {
+    margin-inline: -1px;
+  }
+  .shared-duty-calendar .shared-duty-calendar-board[data-calendar-width~="compact"] .shared-duty-calendar-date-head button.shared-duty-calendar-day {
+    min-inline-size: min(40px, 100%);
+    min-block-size: 44px;
+  }
+  .shared-duty-calendar-board[data-calendar-width~="compact"] .shared-duty-calendar-week:has(.shared-duty-calendar-date-head > button:nth-of-type(4)) {
+    --calendar-date-height: 84px;
+  }
+  .shared-duty-calendar-board[data-calendar-width~="compact"] .shared-duty-calendar-week:has(.shared-duty-calendar-date-head > button:nth-of-type(6)) {
+    --calendar-date-height: 100px;
+  }
+}
+
 @page shared-duty-month {
   size: A4 portrait;
   margin: 8mm;
