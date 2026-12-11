@@ -123,6 +123,10 @@ test("read-only inventory access can prepare and edit evidence but cannot regist
   await expect(page.locator("#si-quick-open")).toBeDisabled();
   await page.locator("#oi-receipt-file").setInputFiles(csv("read-only.csv", "SYNTHETIC_READ_ONLY_ITEM"));
   await waitForEvidence(page);
+  const progress = page.getByRole("status", { name: "문서 판독·검수 상태" });
+  await expect(progress).toContainText("1차 판독 완료 · 2차 선택 영역 재판독 미실시");
+  await expect(progress).toContainText("3차 원본 검수 · 검수표 1품목");
+  await expect(progress).not.toContainText("입고 확정 완료");
   await expect(bodyField(page, "물품명")).toHaveValue("SYNTHETIC_READ_ONLY_ITEM");
   await bodyField(page, "물품명").fill("SYNTHETIC_READ_ONLY_REVIEW");
   await goToReceiptConfirmation(page);

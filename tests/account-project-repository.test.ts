@@ -25,7 +25,7 @@ function signupUser(id = actor, kind: SignupKind = "staff", name = "합성 신�
 }
 it.each(["staff", "instructor"] as const)("loads an approved %s project without membership or collaboration data", async mode => {
   const f = fixture(entry(mode)); expect(await f.repository.load()).toEqual({ schemaVersion: 1, tasks: [], feedback: [], decisions: [] });
-  expect(f.tables).toEqual(["portal_memberships"]); expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor, p_include_signups: true });
+  expect(f.tables).toEqual(["portal_memberships"]); expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor, p_include_signups: true, p_include_receiving: true });
   expect(f.repository.accountAccess?.mode).toBe(mode); expect(f.repository.role).toBe(mode); expect(f.repository.projectId).toBe(project);
   expect(f.repository.businessAccess?.role).toBe(mode === "staff" ? "staff" : "instructor");
 });
@@ -66,7 +66,7 @@ it.each(signupKinds)("keeps the self-declared %s profile display separate from a
   expect(f.repository.signupProfile).toEqual({ name: "합성 신청인", phone: "01000000000", kind });
   expect(f.repository.accountAccess).toBeNull(); expect(f.repository.businessAccess).toBeNull(); expect(f.repository.role).toBe(""); expect(f.repository.projectId).toBe("");
   expect(f.tables).toEqual(["portal_memberships"]);
-  expect(f.rpc).toHaveBeenCalledTimes(1); expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor, p_include_signups: true });
+  expect(f.rpc).toHaveBeenCalledTimes(1); expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor, p_include_signups: true, p_include_receiving: true });
   f.repository.invalidate(); expect(f.repository.signupProfile).toBeNull();
 });
 
