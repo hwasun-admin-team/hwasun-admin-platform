@@ -245,7 +245,7 @@ for (const kind of ["staff", "volunteer"] as const) {
     const requestId = "82000000-0000-4000-8000-000000000001";
     let submissions = 0;
     await context.route(authOrigin + "/rest/v1/rpc/portal_account_entry", route => {
-      expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: actorId, p_include_signups: true });
+      expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: actorId, p_include_signups: true, p_include_receiving: true });
       return route.fulfill({ json: { contractVersion: "account-access-1", actorId,
         institutions: [{ projectId: first, label: "합성 기관 1", code: "first" }, { projectId: second, label: "합성 기관 2", code: "second" }],
         requests: submissions ? [{ id: requestId, projectId: second, name: profile.name, phone: profile.phone,
