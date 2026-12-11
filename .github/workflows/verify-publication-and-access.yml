@@ -17,10 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: af36445795a913eb71375ba970d9a93ee4b58b93
+          ref: 4388d8933b584cd7cfb152bd981b34e5f6c76081
           persist-credentials: false
       - name: Verify candidate revision
-        run: test "$(git rev-parse HEAD)" = "af36445795a913eb71375ba970d9a93ee4b58b93"
+        run: test "$(git rev-parse HEAD)" = "4388d8933b584cd7cfb152bd981b34e5f6c76081"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -50,10 +50,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: af36445795a913eb71375ba970d9a93ee4b58b93
+          ref: 4388d8933b584cd7cfb152bd981b34e5f6c76081
           persist-credentials: false
       - name: Verify candidate revision
-        run: test "$(git rev-parse HEAD)" = "af36445795a913eb71375ba970d9a93ee4b58b93"
+        run: test "$(git rev-parse HEAD)" = "4388d8933b584cd7cfb152bd981b34e5f6c76081"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -71,8 +71,8 @@ jobs:
           import { chromium } from '@playwright/test';
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
-      - name: Verify the common footer and cooperation across accounts
-        run: npm run test:auth-ui -- tests/auth-e2e/privacy-notice.spec.ts tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts --reporter=list
+      - name: Verify account entry, logout, common footer and cooperation
+        run: npm run test:auth-ui -- tests/auth-e2e/privacy-notice.spec.ts tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts tests/auth-e2e/login.spec.ts tests/auth-e2e/topbar-logout.spec.ts --reporter=list
 
   develop-browser:
     runs-on: ubuntu-24.04
@@ -85,10 +85,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2a758ef509c8c680f099cc410a52510df65a465d
+          ref: 4ce287cb57dded82e25b6842f24204e7ad3ae237
           persist-credentials: false
       - name: Verify candidate revision
-        run: test "$(git rev-parse HEAD)" = "2a758ef509c8c680f099cc410a52510df65a465d"
+        run: test "$(git rev-parse HEAD)" = "4ce287cb57dded82e25b6842f24204e7ad3ae237"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -106,8 +106,8 @@ jobs:
           import { chromium } from '@playwright/test';
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
-      - name: Verify the common footer and cooperation across accounts
-        run: npm run test:auth-ui -- tests/auth-e2e/privacy-notice.spec.ts tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts --reporter=list
+      - name: Verify account entry, logout, common footer and cooperation
+        run: npm run test:auth-ui -- tests/auth-e2e/privacy-notice.spec.ts tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts tests/auth-e2e/login.spec.ts tests/auth-e2e/topbar-logout.spec.ts --reporter=list
 
   readonly-demo:
     runs-on: ubuntu-24.04
@@ -120,10 +120,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: af36445795a913eb71375ba970d9a93ee4b58b93
+          ref: 4388d8933b584cd7cfb152bd981b34e5f6c76081
           persist-credentials: false
       - name: Verify candidate revision
-        run: test "$(git rev-parse HEAD)" = "af36445795a913eb71375ba970d9a93ee4b58b93"
+        run: test "$(git rev-parse HEAD)" = "4388d8933b584cd7cfb152bd981b34e5f6c76081"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -142,4 +142,4 @@ jobs:
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
       - name: Verify read-only receipt evidence without writing stock
-        run: npm run test:e2e -- tests/e2e/inventory-evidence-workspace.spec.ts --reporter=list
+        run: npm run test:e2e -- tests/e2e/inventory-evidence-workspace.spec.ts tests/e2e/inventory-receipt-cell-scan.spec.ts tests/e2e/inventory-receipt-region-workspace.spec.ts --reporter=list
