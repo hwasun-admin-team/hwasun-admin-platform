@@ -1,4 +1,4 @@
-name: Verify Sites executor-outage recovery
+name: Verify duty summary and labelled workflow tools
 on:
   push:
     branches:
@@ -6,18 +6,31 @@ on:
 permissions:
   contents: read
 jobs:
-  publication-recovery:
+  duty-summary:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 15
+    env:
+      CI: "true"
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dfd2c5f7dee85a868a24a0fd386d8c41a66306f2
+          ref: f7c2fd41b5ffa86473ba39537d003cc90d40f482
           persist-credentials: false
       - name: Verify candidate revision
-        run: test "$(git rev-parse HEAD)" = "dfd2c5f7dee85a868a24a0fd386d8c41a66306f2"
+        run: test "$(git rev-parse HEAD)" = "f7c2fd41b5ffa86473ba39537d003cc90d40f482"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
-      - name: Test release preparation, transport, packaging and live verification
-        run: node --test tests/sites-handoff.test.mjs tests/sites-source.test.mjs tests/sites-package.test.mjs tests/sites-prepare-release.test.mjs tests/sites-verify-live.test.mjs
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Type check the shared workflow and run the progress projection tests
+        run: |
+          npm run typecheck
+          npx vitest run tests/shared-duty-progress-overview.test.ts
+      - name: Install the matching Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Verify both completion controls and the labelled tools
+        run: |
+          export CHROMIUM_PATH="$(node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath())")"
+          npm run test:auth-ui -- tests/auth-e2e/staff-duty-detail-progress.spec.ts tests/auth-e2e/staff-duty-scoped-share.spec.ts tests/auth-e2e/staff-workflow-stage-position.spec.ts tests/auth-e2e/staff-workflow-dot-materials-summary.spec.ts --reporter=list
