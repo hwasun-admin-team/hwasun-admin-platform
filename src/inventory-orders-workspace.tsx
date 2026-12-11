@@ -17,7 +17,7 @@ type Props = {
   snapshot: InventorySnapshot; canWrite: boolean; busy: boolean;
   onConfirm: (command: Extract<InventoryCommand, {type: "saveReorderIntent"}>) => Promise<boolean>;
   pendingBatch?: PurchaseOrderDraftLine[]; onPendingBatchChange?: (lines?: PurchaseOrderDraftLine[]) => void;
-  onReceive: (target: InventoryOrderReceiptTarget) => void;
+  onReceive?: (target: InventoryOrderReceiptTarget) => void;
   getCurrentSnapshot?: () => InventorySnapshot | null | undefined; onRetryPending?: () => Promise<void>;
   getSaveState?: () => { message: string; pending: boolean };
   onCreateItem?: (initialName?: string) => string | void; itemEditorOpen?: boolean;
@@ -198,7 +198,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
   function startReceipt(row: InventoryOrderRow) {
     const target = inventoryOrderReceiptTarget(row);
     if (!writable || locked || !target) return;
-    setDialog(null); onReceive(target);
+    if (onReceive) { setDialog(null); onReceive(target); }
   }
   function openDetail(row: InventoryOrderRow) {
     setCopyManually(false); setError(""); setMessage(""); setDialog(row.order.id);
@@ -245,7 +245,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
         <td>{count(row.order.quantity, row.unit)}</td><td>{count(row.received, row.unit)}</td>
         <td>{count(row.closure ? row.order.quantity - row.closure.receivedQuantity : row.remaining, row.unit)}<small>{statusName[row.status]}</small></td>
         <td><div className="si-actions"><button type="button" aria-haspopup="dialog" onClick={() => openDetail(row)}>상세</button>
-          {writable && row.current && row.remaining > 0 && row.active && <button type="button" disabled={locked} onClick={() => startReceipt(row)}>입고 검수</button>}</div></td>
+          {writable && onReceive && row.current && row.remaining > 0 && row.active && <button type="button" disabled={locked} onClick={() => startReceipt(row)}>입고 검수</button>}</div></td>
       </tr>)}</tbody></table></div>
     {!visible.length && <p className="si-empty">{rows.length ? "조건에 맞는 발주가 없습니다." : "등록된 발주가 없습니다."}</p>}
     {dialog === "intake" && <OfficePurchaseForm snapshot={snapshot} busy={locked} readOnly={!writable} initialItemId={initialItemId} initialMode={initialCaseId && writable ? "request" : undefined}
@@ -311,7 +311,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
       <div className="si-actions"><button type="button" onClick={() => void copy(selected)}>발주서 복사</button>
         {writable && selected.active && selected.editableRevision !== null && <button type="button" disabled={locked} onClick={() => editForm(selected)}>발주 수정</button>}
         {writable && selected.active && selected.remaining > 0 && selected.closeRevision !== null && <button type="button" disabled={locked} onClick={() => beginClosure(selected)}>미입고 잔량 종결</button>}
-        {writable && selected.current && selected.remaining > 0 && selected.active && <button type="button" className="si-primary" disabled={locked} onClick={() => startReceipt(selected)}>입고 검수</button>}</div>
+        {writable && onReceive && selected.current && selected.remaining > 0 && selected.active && <button type="button" className="si-primary" disabled={locked} onClick={() => startReceipt(selected)}>입고 검수</button>}</div>
       {selected.received > 0 && <div className="si-actions">
         {onOpenLedger && <button type="button" disabled={locked} onClick={() => { setDialog(null); onOpenLedger(selected.order.itemId); }}>입고 대장 보기</button>}
         {onPrintLabel && <button type="button" disabled={locked} onClick={() => { setDialog(null); onPrintLabel(selected.order.itemId); }}>QR 라벨 인쇄</button>}

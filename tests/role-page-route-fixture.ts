@@ -1,6 +1,7 @@
 import { expect, type Page, type Route } from "@playwright/test";
 import { accessFixtureIds as ids, mockAccountAccessRoutes } from "./account-access-route-fixture";
 import { buildAccessPresetPermissions } from "../src/account-access-presets";
+import type { AccessAccount, AccessPermissions } from "../src/account-access-types";
 import { staffAssignablePageRoles } from "../src/role-page-access-types";
 import { eligibleFixturePages, fixtureRoleDefaults, fixturePageRoles, rolePageFixtureSnapshot, type FixturePageRole } from "./role-page-fixture";
 import type { RolePageAccessCommand, RolePageAccessReceipt, RolePageAssignment, StaffPageRole } from "../src/role-page-access-types";
@@ -10,7 +11,8 @@ const copy = <T>(value: T): T => structuredClone(value);
 
 /** Shared synthetic institution policy, with separate Auth/browser fixtures for
  * administrators and staff. It never sends requests to an operating service. */
-export function rolePageRouteService(initialStaffRole: StaffPageRole = "education", includeStaffPeer = false) {
+export function rolePageRouteService(initialStaffRole: StaffPageRole = "education", includeStaffPeer = false,
+  options: { verifiedReceivingStaff?: readonly string[] } = {}) {
   const policies = new Map<FixturePageRole, string[] | null>(fixturePageRoles.map(role => [role, null]));
   const roleExceptions = new Map<FixturePageRole, string[]>(fixturePageRoles.map(role => [role, []]));
   const blockedPages = new Map<FixturePageRole, string[]>(fixturePageRoles.map(role => [role, []]));
@@ -22,9 +24,22 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
   const commands: { actorId: string; projectId: string; requestId: string; command: RolePageAccessCommand }[] = [];
   const receipts = new Map<string, { signature: string; receipt: RolePageAccessReceipt }>();
   let revision = 1;
+  function canReceive(account: AccessAccount) {
+    const role = assignments.get(account.userId) ?? "education";
+    return account.kind === "staff" && account.status === "active" &&
+      !blockedPages.get(role)!.includes("operations-inventory") &&
+      (account.permissions.inventory.receive === true || account.permissions.inventory.receive !== false &&
+        options.verifiedReceivingStaff?.includes(account.userId) === true && ["education", "education-lead", "admin"].includes(role));
+  }
+  function effectivePermissions(account: AccessAccount): AccessPermissions {
+    const permissions = copy(account.permissions);
+    if (canReceive(account)) permissions.inventory.receive = true;
+    else delete permissions.inventory.receive;
+    return permissions;
+  }
 
   async function attach(page: Pick<Page, "route" | "routeWebSocket">) {
-    const base = await mockAccountAccessRoutes(page);
+    const base = await mockAccountAccessRoutes(page, { effectivePermissions });
     const staff = base.accounts.get(ids.staff)!;
     staff.permissions = buildAccessPresetPermissions("education", "staff");
     if (includeStaffPeer) base.accounts.set(ids.applicant, { ...copy(staff), userId: ids.applicant, name: "SYNTHETIC_STAFF_PEER", email: "applicant@example.invalid" });
@@ -52,15 +67,14 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
     function eligible(actorId: string): string[] {
       if (actorId === ids.operator) return fixtureRoleDefaults.operator;
       const account = base.accounts.get(actorId);
-      return account?.status === "active" ? eligibleFixturePages(account) : [];
+      return account?.status === "active" ? eligibleFixturePages({ ...account, permissions: effectivePermissions(account) }) : [];
     }
     function baseFor(actorId: string): string[] {
       const role = effectiveRole(actorId), eligiblePages = eligible(actorId);
       const existing = (policies.get(role) ?? fixtureRoleDefaults[role]).filter(view => eligiblePages.includes(view));
       const receiveView = "operations-inventory";
       const account = base.accounts.get(actorId);
-      return account?.permissions.inventory.receive === true && eligiblePages.includes(receiveView) &&
-        ["education", "education-lead", "admin"].includes(role) && !blockedPages.get(role)!.includes(receiveView)
+      return account && canReceive(account) && eligiblePages.includes(receiveView)
         ? [...new Set([...existing, receiveView])] : existing;
     }
     function personalFor(actorId: string): string[] {
@@ -141,7 +155,7 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
     });
     return base;
   }
-  return { attach, reads, readAttempts, commands, policies, roleExceptions, blockedPages, assignments, extras,
+  return { attach, canReceive, reads, readAttempts, commands, policies, roleExceptions, blockedPages, assignments, extras,
     get revision() { return revision; },
     failRead(actorId: string, code: string | null) { if (code === null) errors.delete(actorId); else errors.set(actorId, code); },
   };

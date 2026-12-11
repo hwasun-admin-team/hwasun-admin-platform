@@ -63,6 +63,12 @@ it("accepts an actor-bound receiving catalog and refuses unrelated ledger data i
   result.stockExpiries = [];
   expect(parseInventorySnapshot(result, scope)).toEqual(result);
   expect(() => parseInventorySnapshot({ ...result, permissions: { ...result.permissions, receive: undefined } }, scope)).toThrow();
+  expect(() => parseInventorySnapshot({ ...result, permissions: { ...result.permissions, receive: false } }, scope)).toThrow();
+  const catalog = { ...result, groups: [], quarterlyAudits: [], itemRegistrations: [{ itemId, registeredAt: null }] };
+  expect(parseInventorySnapshot(catalog, scope)).toEqual(catalog);
+  expect(() => parseInventorySnapshot({ ...catalog, itemRegistrations: [{ itemId, registeredAt: at }] }, scope)).toThrow("입고 업무 범위");
+  const independentWriter = { ...result, permissions: { read: true, write: true, recipients: false, receive: false } };
+  expect(parseInventorySnapshot(independentWriter, scope).permissions).toEqual(independentWriter.permissions);
   result.operations.learners.push({ id: learnerId, revision: 1, updatedAt: at, updatedBy: actor,
     data: { institutionNumber: "", name: "수령인", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" } });
   expect(() => parseInventorySnapshot(result, scope)).toThrow("입고 업무 범위");

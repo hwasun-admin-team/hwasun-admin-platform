@@ -95,7 +95,7 @@ function remote() {
 it("keeps server identity checks for reads and writes, and makes one network request per scanned code", async () => {
   const f = remote();
   expect(await f.repository.read(scope)).toEqual(fieldSnapshot());
-  expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true });
+  expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true });
   await f.repository.command(scope, requestId, inspect());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_field_command_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_request_id: requestId, p_command: inspect() });
   await f.repository.command(scope, requestId, command());

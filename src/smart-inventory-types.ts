@@ -63,7 +63,7 @@ export type InventorySnapshot = {
   projectId: string;
   actorId: string;
   revision: number;
-  permissions: { read: boolean; write: boolean; recipients: boolean; receive?: true };
+  permissions: { read: boolean; write: boolean; recipients: boolean; receive?: boolean };
   operations: OpsSnapshot;
   itemMetadata: { itemId: string; category: string }[];
   recipients: InventoryRecipient[];
