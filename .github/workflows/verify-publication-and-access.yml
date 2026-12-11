@@ -6,6 +6,39 @@ on:
 permissions:
   contents: read
 jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a5093cc98bf2c27da0c0b8db79000535487adaab
+          persist-credentials: false
+      - name: Verify candidate revision
+        run: test "$(git rev-parse HEAD)" = "a5093cc98bf2c27da0c0b8db79000535487adaab"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit and local SQL tests
+        run: npm test
+      - name: Worktree and delivery guard tests
+        run: npm run test:team
+      - name: Protected preview security tests
+        run: npm run test:cloudflare
+      - name: Build without production connection settings
+        # This job already ran typecheck on the same checkout.
+        run: node scripts/cloudflare-build.mjs --check
+
   release-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -17,10 +50,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a73ea5459d6cfd00b4c087b74a5cd91204e863b5
+          ref: a5093cc98bf2c27da0c0b8db79000535487adaab
           persist-credentials: false
       - name: Verify candidate revision
-        run: test "$(git rev-parse HEAD)" = "a73ea5459d6cfd00b4c087b74a5cd91204e863b5"
+        run: test "$(git rev-parse HEAD)" = "a5093cc98bf2c27da0c0b8db79000535487adaab"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -41,3 +74,37 @@ jobs:
       - name: Verify account entry, logout, common footer and cooperation
         run: npm run test:auth-ui -- tests/auth-e2e/privacy-notice.spec.ts tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts tests/auth-e2e/login.spec.ts tests/auth-e2e/topbar-logout.spec.ts --reporter=list
 
+  readonly-demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a5093cc98bf2c27da0c0b8db79000535487adaab
+          persist-credentials: false
+      - name: Verify candidate revision
+        run: test "$(git rev-parse HEAD)" = "a5093cc98bf2c27da0c0b8db79000535487adaab"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select the matching Chromium executable
+        id: browser_runtime
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      - name: Verify read-only receipt evidence without writing stock
+        run: npm run test:e2e -- tests/e2e/inventory-evidence-workspace.spec.ts --reporter=list
