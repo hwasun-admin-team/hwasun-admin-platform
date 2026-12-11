@@ -1,4 +1,4 @@
-name: Verify duty summary and labelled workflow tools
+name: Verify #428 monthly calendar and A4 PDF
 on:
   push:
     branches:
@@ -6,31 +6,31 @@ on:
 permissions:
   contents: read
 jobs:
-  duty-summary:
+  calendar-print:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       CI: "true"
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f2cecd60670b240728d739151de77f180ef1e976
+          ref: f3206ea4277bdccf1be58686a41970ff5956d708
           persist-credentials: false
-      - name: Verify candidate revision
-        run: test "$(git rev-parse HEAD)" = "f2cecd60670b240728d739151de77f180ef1e976"
+      - name: Verify exact test source
+        run: test "$(git rev-parse HEAD)" = "f3206ea4277bdccf1be58686a41970ff5956d708"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
           cache: npm
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
-      - name: Type check the shared workflow and run the progress projection tests
+      - name: Check types and calendar units
         run: |
           npm run typecheck
-          npx vitest run tests/shared-duty-progress-overview.test.ts
-      - name: Install the matching Chromium
+          npx vitest run tests/institution-calendar.test.ts tests/shared-duty-calendar-layout.test.ts
+      - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Verify both completion controls and the labelled tools
+      - name: Check the calendar and actual print PDF
         run: |
           export CHROMIUM_PATH="$(node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath())")"
-          npm run test:auth-ui -- tests/auth-e2e/staff-duty-detail-progress.spec.ts tests/auth-e2e/staff-duty-scoped-share.spec.ts tests/auth-e2e/staff-workflow-stage-position.spec.ts tests/auth-e2e/staff-workflow-dot-materials-summary.spec.ts --reporter=list
+          npm run test:auth-ui -- tests/auth-e2e/staff-duty-monthly-print.spec.ts tests/auth-e2e/staff-workflow-dot-materials-summary.spec.ts tests/auth-e2e/staff-workflow-stage-collaboration.spec.ts --reporter=list
