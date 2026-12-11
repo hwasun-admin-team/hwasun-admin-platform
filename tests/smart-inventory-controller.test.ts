@@ -3,7 +3,7 @@ import { SmartInventoryController } from "../src/smart-inventory-controller";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "../src/smart-inventory-model";
 import { InventoryCloudError } from "../src/smart-inventory-repository";
 import type { InventoryCommand, InventoryRepository, InventorySnapshot } from "../src/smart-inventory-types";
-import { actor, command, deferred, dispatch, itemId, itemResolution, projectId, receipt, requestId, scope, snapshot, token, itemRecord } from "./smart-inventory-fixtures";
+import { actor, command, deferred, dispatch, itemId, itemResolution, projectId, purchaseId, receipt, requestId, scope, snapshot, token, itemRecord } from "./smart-inventory-fixtures";
 
 const controllers: SmartInventoryController[] = [];
 afterEach(() => { for (const controller of controllers.splice(0)) controller.disconnect(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -49,6 +49,23 @@ it("shares only the owned immutable ledger view until the next verified read", a
   f.read.mockRejectedValueOnce(new InventoryCloudError("access", "denied"));
   await f.controller.refresh();
   expect(f.controller.readViewState()).toMatchObject({ phase: "denied", snapshot: null });
+});
+
+it("enforces receipt revocation for a general writer while permitting existing item edits and dispatch", async () => {
+  const f = fixture();
+  const result = snapshot();
+  result.permissions.receive = false;
+  f.read.mockResolvedValue(result);
+  await ready(f);
+  const newItem = command() as Extract<InventoryCommand, { type: "saveItem" }>;
+  const receive: InventoryCommand = { type: "receive", id: purchaseId, date: "2026-12-11", vendor: "", documentType: "manual",
+    evidenceId: null, reference: "", notes: "", lines: [{ itemId, expectedItemRevision: 0, item: newItem.data, category: "", quantity: 1, unitPrice: null }] };
+  expect(await f.controller.command(receive)).toBe(false);
+  expect(await f.controller.command(newItem)).toBe(false);
+  expect(f.commandRpc).not.toHaveBeenCalled();
+  expect(await f.controller.command({ ...newItem, expectedRevision: 1 })).toBe(true);
+  expect(await f.controller.command(dispatch())).toBe(true);
+  expect(f.commandRpc).toHaveBeenCalledTimes(2);
 });
 
 it("freezes an uncertain two-scan dispatch and retries the exact request without generating another UUID", async () => {

@@ -229,7 +229,8 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
     state.transactions.push({ entity: "movement", record: movement, voided });
   }
   await openInventoryWorkbench(page);
-  await expect(page.locator(".foundation-context, .admin-footer, .admin-breadcrumb")).toHaveCount(0);
+  await expect(page.locator(".foundation-context, .admin-breadcrumb")).toHaveCount(0);
+  await expect(page.locator(".admin-footer").getByRole("link", { name: "개인정보 처리 안내", exact: true })).toHaveAttribute("href", "/privacy.html");
   await expect(page.getByText("로그인한 계정의 회원 권한을 확인합니다.", { exact: true })).toHaveCount(0);
   const changes = page.getByRole("region", { name: "최근 변화", exact: true });
   await expect(changes).not.toContainText("구분별 최근");

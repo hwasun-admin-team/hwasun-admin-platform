@@ -2,6 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import type { AccessAccount, AccessPermissions } from "../src/account-access-types";
 import { parseInventoryFieldSnapshot } from "../src/smart-inventory-model";
 
 let db: PGlite;
@@ -9,7 +10,10 @@ const project = randomUUID(), other = randomUUID();
 const admin = randomUUID(), education = randomUUID(), administration = randomUUID();
 const volunteer = randomUUID(), trainee = randomUUID(), instructor = randomUUID(), pending = randomUUID();
 const unrelatedStaff = randomUUID(), legacyStaff = randomUUID(), unverifiedStaff = randomUUID();
-const allActors = [admin, education, administration, volunteer, trainee, instructor, pending, unrelatedStaff, legacyStaff, unverifiedStaff];
+const approvedEducation = randomUUID(), approvedAdministration = randomUUID();
+const historicalRemoval = randomUUID(), historicalDenial = randomUUID(), suspendedStaff = randomUUID(), revokedStaff = randomUUID();
+const allActors = [admin, education, administration, volunteer, trainee, instructor, pending, unrelatedStaff, legacyStaff, unverifiedStaff,
+  approvedEducation, approvedAdministration, historicalRemoval, historicalDenial, suspendedStaff, revokedStaff];
 
 beforeAll(async () => {
   db = new PGlite();
@@ -56,19 +60,47 @@ beforeAll(async () => {
       await db.query("insert into public.portal_foundation_operators(project_id,user_id,can_approve,granted_by) values ($1,$3,true,$3),($2,$3,true,$3)", [project, other, admin]);
       await db.query("insert into public.portal_hr_roles (project_id,user_id,hr,admin) values ($1,$2,true,true)", [project,admin]);
     }
+    if (file.endsWith("_inventory_receiving_permission.sql")) {
+      await db.exec("set session authorization postgres");
+      for (const [index, actor] of allActors.entries()) {
+        if (actor === admin) continue;
+        await db.query(`insert into auth.users(id,email,email_confirmed_at)
+          values ($1::uuid,$2,case when $1::uuid<>$3::uuid then now() end)`, [actor, `synthetic-receiving-${index}@example.invalid`, unverifiedStaff]);
+      }
+      for (const [scope, code] of [[project, "hwasun"], [other, "synthetic-other"]]) {
+        await accountCommand({type:"configureInstitution",expectedRevision:0,code,label:"Synthetic institution",enabled:true},admin,scope);
+      }
+      await approve(approvedEducation, "education");
+      await approve(approvedAdministration, "admin");
+      await approve(historicalDenial, "education");
+      await approve(suspendedStaff, "education");
+      await approve(revokedStaff, "admin");
+      await db.exec("set session authorization receiving_migrator");
+    }
     try { await db.exec(readFileSync(`supabase/migrations/${file}`, "utf8")); }
     catch (error) { throw new Error(`Test database migration failed: ${file}`, { cause: error }); }
   }
   expect([...migrations]).toEqual([]);
   await db.exec("set session authorization postgres");
-  for (const [index, actor] of allActors.entries()) {
-    if (actor === admin) continue;
-    await db.query(`insert into auth.users(id,email,email_confirmed_at)
-      values ($1::uuid,$2,case when $1::uuid<>$3::uuid then now() end)`, [actor, `synthetic-receiving-${index}@example.invalid`, unverifiedStaff]);
-  }
-  for (const [scope, code] of [[project, "hwasun"], [other, "synthetic-other"]]) {
-    await accountCommand({type:"configureInstitution", expectedRevision:0, code, label:"Synthetic institution", enabled:true}, admin, scope);
-  }
+  await approve(historicalRemoval, "education");
+  const previouslyGranted = await managedAccount(historicalRemoval, false);
+  expect(previouslyGranted.permissions.inventory.receive).toBe(true);
+  await saveAccount(previouslyGranted, withoutOverride(previouslyGranted.permissions));
+  const history = await db.query(`select revision,data#>'{permissions,inventory,receive}' as receive from public.portal_access_audit
+    where project_id=$1 and entity='account' and id=$2 order by revision`, [project,historicalRemoval]);
+  expect(history.rows).toEqual([{revision:1,receive:true},{revision:2,receive:null}]);
+  const denied = await managedAccount(historicalDenial, false);
+  await saveAccount(denied, {...denied.permissions,inventory:{...denied.permissions.inventory,receive:false}});
+  const suspended = await managedAccount(suspendedStaff, false);
+  await saveAccount(suspended, suspended.permissions, {status:"suspended"});
+  await accountCommand({type:"unlinkAccount",userId:revokedStaff,expectedRevision:1});
+
+  await expect(inventorySnapshot(approvedEducation)).rejects.toMatchObject({code:"42501"});
+  await db.exec("set session authorization receiving_migrator");
+  const teamDefault = readdirSync("supabase/migrations").find(name => name.endsWith("_inventory_team_receiving_default.sql"));
+  expect(teamDefault).toBeDefined();
+  await db.exec(readFileSync(`supabase/migrations/${teamDefault}`, "utf8"));
+  await db.exec("set session authorization postgres");
 }, 90000);
 afterAll(async () => db?.close());
 
@@ -90,6 +122,8 @@ const inventoryCommand = (actor: string, command: object, request = randomUUID()
   [scope, actor, request, JSON.stringify(command)]);
 const inventorySnapshot = (actor: string, scope = project) => asActor(actor,
   "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true,true,true) result", [scope, actor]);
+const inventoryTeamSnapshot = (actor: string) => asActor(actor,
+  "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true,true,true,true) result", [project, actor]);
 const pages = (actor: string, scope = project) => asActor<{ allowedPages: string[]; role: string }>(actor,
   "select public.portal_role_page_read_v5($1,$2) result", [scope, actor]);
 const item = {name:"Synthetic paper",spec:"A4",unit:"권",kind:"consumable",location:"Synthetic shelf",minimumQuantity:0,active:true,notes:""};
@@ -108,6 +142,89 @@ async function approve(actor: string, preset: "education" | "admin" | "volunteer
     expectedInstructorRevision:null,expectedAccountRevision:0};
   await accountCommand(command, admin, scope);
 }
+
+async function managedAccount(user: string, teamDefault = true) {
+  const result = await asActor<{ accounts: AccessAccount[] }>(admin,
+    `select public.portal_account_admin($1,$2,true,true${teamDefault ? ",true" : ""}) result`,[project,admin]);
+  const account = result.accounts.find(row => row.userId===user);
+  if (!account) throw new Error("Missing synthetic managed account");
+  return account;
+}
+
+function saveAccount(account: AccessAccount, permissions: AccessPermissions, extras: Record<string, unknown> = {}) {
+  return accountCommand({type:"saveAccount",userId:account.userId,expectedRevision:account.revision,name:account.name,
+    kind:account.kind,status:account.status,instructorId:account.instructorId,permissions,...extras});
+}
+
+function withoutOverride(permissions: AccessPermissions) {
+  const { receive: _, ...inventory } = permissions.inventory;
+  return {...permissions,inventory};
+}
+
+it("inherits narrow receipt access for already approved staff without modifying their revisions or legacy grants", async () => {
+  const education = await managedAccount(approvedEducation), administration = await managedAccount(approvedAdministration);
+  expect(education).toMatchObject({revision:1,inventoryReceiveDefault:true,inventoryReceiveEffective:true});
+  expect(education.permissions.inventory).toEqual({read:false,write:false,delete:false});
+  expect((await managedAccount(approvedEducation,false)).permissions.inventory).not.toHaveProperty("receive");
+  expect(administration).toMatchObject({revision:1,inventoryReceiveDefault:true,inventoryReceiveEffective:true});
+  expect(administration.permissions.inventory).toEqual({read:true,write:true,delete:false});
+  expect((await pages(approvedEducation)).allowedPages).toContain("operations-inventory");
+  expect(await inventorySnapshot(approvedEducation)).toMatchObject({permissions:{read:false,write:false,recipients:false,receive:true}});
+  expect(await inventorySnapshot(approvedAdministration)).toMatchObject({permissions:{read:true,write:true,receive:true}});
+  const receipt = receive(randomUUID());
+  expect(await inventoryCommand(approvedEducation, receipt)).toMatchObject({id:receipt.id,revision:1});
+  await expect(inventoryCommand(approvedEducation, {type:"issueRecipientQr"})).rejects.toMatchObject({code:"42501"});
+  for (const actor of [historicalRemoval, historicalDenial, suspendedStaff, revokedStaff]) {
+    await expect(inventoryTeamSnapshot(actor)).rejects.toMatchObject({code:"42501"});
+    await expect(inventoryCommand(actor, receive(randomUUID()))).rejects.toMatchObject({code:"42501"});
+  }
+  for (const actor of [historicalRemoval, historicalDenial]) {
+    const account = await managedAccount(actor);
+    expect(account).toMatchObject({inventoryReceiveDefault:true,inventoryReceiveEffective:false,permissions:{inventory:{receive:false}}});
+    expect((await pages(actor)).allowedPages).not.toContain("operations-inventory");
+  }
+  const cleared = await managedAccount(historicalRemoval);
+  await saveAccount(cleared, withoutOverride(cleared.permissions), {inheritInventoryReceiving:true});
+  const restored = await managedAccount(historicalRemoval);
+  expect(restored.permissions.inventory).not.toHaveProperty("receive");
+  expect(restored).toMatchObject({inventoryReceiveDefault:true,inventoryReceiveEffective:true});
+  await saveAccount(restored, restored.permissions, {name:"Updated synthetic account"});
+  expect(await inventorySnapshot(historicalRemoval)).toMatchObject({permissions:{receive:true}});
+});
+
+it("keeps ordinary inventory edits when an existing writer's receiving permission is explicitly denied", async () => {
+  const record = await managedAccount(approvedAdministration), initial = newItem();
+  await inventoryCommand(approvedAdministration, initial);
+  const receipt = receive(initial.id,false), request = randomUUID();
+  expect(await inventoryCommand(approvedAdministration, receipt, request)).toMatchObject({id:receipt.id});
+  await saveAccount(record, {...record.permissions,inventory:{...record.permissions.inventory,receive:false}});
+  const denied = await managedAccount(approvedAdministration);
+  expect(denied).toMatchObject({inventoryReceiveDefault:true,inventoryReceiveEffective:false,permissions:{inventory:{write:true,receive:false}}});
+  expect(await inventoryTeamSnapshot(approvedAdministration)).toMatchObject({permissions:{read:true,write:true,receive:false}});
+  expect(parseInventoryFieldSnapshot(await inventoryTeamSnapshot(approvedAdministration),{userId:approvedAdministration,projectId:project})
+    .permissions.receive).toBe(false);
+  expect((await inventorySnapshot(approvedAdministration) as {permissions: object}).permissions).not.toHaveProperty("receive");
+  await expect(inventoryCommand(approvedAdministration, receipt, request)).rejects.toMatchObject({code:"42501"});
+  await expect(inventoryCommand(approvedAdministration, receive(randomUUID(),true,true),randomUUID(),project,true)).rejects.toMatchObject({code:"42501"});
+  await expect(inventoryCommand(approvedAdministration, newItem())).rejects.toMatchObject({code:"42501"});
+  await expect(asActor(approvedAdministration,"select public.portal_inventory_field_command_v1($1,$2,$3,$4) result",
+    [project,approvedAdministration,randomUUID(),JSON.stringify({type:"quickReceive"})])).rejects.toMatchObject({code:"42501"});
+  await expect(asActor(approvedAdministration,"select public.portal_operations_command($1,$2,$3,$4) result", [project,approvedAdministration,randomUUID(),
+    JSON.stringify({type:"save",entity:"item",id:randomUUID(),expectedRevision:0,data:item})])).rejects.toMatchObject({code:"42501"});
+  const purchase = {date:"2026-12-11",vendor:"Synthetic vendor",documentType:"manual",evidenceId:null,reference:"",notes:"",
+    lines:[{itemId:initial.id,quantity:1,unitPrice:100}]};
+  await expect(asActor(approvedAdministration,"select public.portal_operations_command($1,$2,$3,$4) result", [project,approvedAdministration,randomUUID(),
+    JSON.stringify({type:"save",entity:"purchase",id:randomUUID(),expectedRevision:0,data:purchase})])).rejects.toMatchObject({code:"42501"});
+  const updated = {...initial,expectedRevision:1,data:{...item,location:"Updated synthetic shelf"}};
+  expect(await inventoryCommand(approvedAdministration, updated)).toMatchObject({id:initial.id,revision:2});
+  const operatorReceipt = receive(randomUUID());
+  expect(await inventoryCommand(admin, operatorReceipt)).toMatchObject({id:operatorReceipt.id});
+  await saveAccount(denied, withoutOverride(denied.permissions), {name:"Updated synthetic writer"});
+  expect(await inventoryTeamSnapshot(approvedAdministration)).toMatchObject({permissions:{write:true,receive:false}});
+  const afterSave = await managedAccount(approvedAdministration);
+  await saveAccount(afterSave, withoutOverride(afterSave.permissions), {inheritInventoryReceiving:true});
+  expect(await inventoryTeamSnapshot(approvedAdministration)).toMatchObject({permissions:{write:true,receive:true}});
+});
 
 it("applies receiving-only defaults through verified education and administration signup approvals", async () => {
   await approve(education, "education");
@@ -155,7 +272,15 @@ it("keeps stock unchanged until confirmation and admits one ledger receipt per r
     "select public.portal_inventory_resolve_v1($1,$2,'item',$3) result", [project, admin, startingItem.id]);
   const receipt = receive(startingItem.id, false, true), request = randomUUID();
   expect(await getStock()).toMatchObject({stock:0});
-  expect(await inventorySnapshot(administration)).toMatchObject({operations:{items:[{id:startingItem.id}]}});
+  const scope = {userId:administration,projectId:project};
+  expect(parseInventoryFieldSnapshot(await inventoryTeamSnapshot(administration),scope)).toMatchObject({
+    operations:{items:expect.arrayContaining([{id:startingItem.id,revision:1,data:expect.objectContaining({name:item.name}),
+      updatedAt:expect.any(String),updatedBy:education}])},
+    itemRegistrations:expect.arrayContaining([{itemId:startingItem.id,registeredAt:null}]),
+  });
+  const legacySnapshot = parseInventoryFieldSnapshot(await inventorySnapshot(administration),scope);
+  expect(legacySnapshot.operations.items.some(record=>record.id===startingItem.id)).toBe(true);
+  expect(legacySnapshot).not.toHaveProperty("itemRegistrations");
   expect(await getStock()).toMatchObject({stock:0});
   const first = await inventoryCommand(administration, receipt, request, project, true);
   expect(await inventoryCommand(administration, receipt, request, project, true)).toEqual(first);
@@ -186,15 +311,15 @@ it("rejects unverified team identity and immediately denies a role page block, s
   const legacyPermissions = {...selected.permissions,inventory:{read:false,write:false,delete:false}};
   const save = {type:"saveAccount",userId:legacyStaff,expectedRevision:0,name:"Synthetic existing user",kind:"staff",status:"active",instructorId:null};
   await accountCommand({...save,permissions:legacyPermissions});
-  await expect(accountCommand({...save,expectedRevision:1,permissions:selected.permissions})).rejects.toMatchObject({code:"42501"});
+  await expect(accountCommand({...save,expectedRevision:1,
+    permissions:{...legacyPermissions,inventory:{...legacyPermissions.inventory,receive:true}}})).rejects.toMatchObject({code:"42501"});
 
   const rosterId = randomUUID();
   const person = {employeeNumber:"SYNTHETIC-001",name:save.name,department:"행정팀",position:"",hireDate:null,
     email:"",phone:"",notes:"",status:"active"};
   await staffCommand({type:"saveStaff",id:rosterId,expectedRevision:0,data:person});
   await staffCommand({type:"linkStaffAccount",id:rosterId,expectedRevision:1,accountUserId:legacyStaff});
-  await expect(inventorySnapshot(legacyStaff)).rejects.toMatchObject({code:"42501"});
-  await accountCommand({...save,expectedRevision:1,permissions:selected.permissions});
+  expect(await managedAccount(legacyStaff)).toMatchObject({revision:1,inventoryReceiveDefault:true,inventoryReceiveEffective:true});
   expect(await inventorySnapshot(legacyStaff)).toMatchObject({permissions:{read:false,write:false,receive:true}});
   await staffCommand({type:"saveStaff",id:rosterId,expectedRevision:2,data:{...person,department:"다른 부서"}});
   await expect(inventorySnapshot(legacyStaff)).rejects.toMatchObject({code:"42501"});
@@ -209,7 +334,7 @@ it("rejects unverified team identity and immediately denies a role page block, s
 
   const row = account.accounts.find(row => row.userId===administration)!;
   const general = {type:"saveAccount",userId:row.userId,expectedRevision:row.revision,name:row.name,kind:"staff",instructorId:null};
-  await accountCommand({...general,status:"suspended",permissions:row.permissions});
+  await accountCommand({...general,status:"suspended",permissions:{...row.permissions,inventory:{...row.permissions.inventory,receive:false}}});
   await expect(inventorySnapshot(administration)).rejects.toMatchObject({code:"42501"});
   await expect(inventoryCommand(administration, receive(randomUUID()))).rejects.toMatchObject({code:"42501"});
   await accountCommand({...general,expectedRevision:row.revision+1,status:"active",

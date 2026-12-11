@@ -106,6 +106,10 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     catch { this.current(context, mutation); this.remoteError(null, mutation); }
     this.current(context, mutation);
     if (name === "portal_inventory_field_read_v1" && extra.p_include_catalog === true && result.error?.code === "PGRST202") {
+      if (extra.p_include_receiving_revocations) {
+        const { p_include_receiving_revocations: _, ...priorProjection } = extra;
+        return this.rpc(context, name, priorProjection);
+      }
       if (extra.p_include_receiving) {
         const { p_include_receiving: _, ...priorProjection } = extra;
         return this.rpc(context, name, priorProjection);
@@ -129,7 +133,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
   }
   async read(input: InventoryScope): Promise<InventorySnapshot> {
     const context = await this.context({ ...input });
-    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true });
+    const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true });
     try { return parseInventoryFieldSnapshot(result, context); }
     catch { throw new InventoryCloudError("unavailable", "공동 재고 원장의 응답을 확인하지 못했습니다. 다시 조회하세요."); }
   }
