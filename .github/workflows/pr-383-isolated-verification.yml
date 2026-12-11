@@ -17,10 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 27514914a12cbb0aa8faba4c8dc29d573edd7f2d
+          ref: 36360f89195a1ee5fad450ae6bf7d3778cc1259f
           persist-credentials: false
       - name: Verify exact candidate revision
-        run: test "$(git rev-parse HEAD)" = "27514914a12cbb0aa8faba4c8dc29d573edd7f2d"
+        run: test "$(git rev-parse HEAD)" = "36360f89195a1ee5fad450ae6bf7d3778cc1259f"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -50,10 +50,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 27514914a12cbb0aa8faba4c8dc29d573edd7f2d
+          ref: 36360f89195a1ee5fad450ae6bf7d3778cc1259f
           persist-credentials: false
       - name: Verify exact candidate revision
-        run: test "$(git rev-parse HEAD)" = "27514914a12cbb0aa8faba4c8dc29d573edd7f2d"
+        run: test "$(git rev-parse HEAD)" = "36360f89195a1ee5fad450ae6bf7d3778cc1259f"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -99,10 +99,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 763e63bed1de734ce0195e17b415bcb85c1f6a52
+          ref: b43439b60958c83d21c8f1e796f3c4bf55c5f8fa
           persist-credentials: false
       - name: Verify exact candidate revision
-        run: test "$(git rev-parse HEAD)" = "763e63bed1de734ce0195e17b415bcb85c1f6a52"
+        run: test "$(git rev-parse HEAD)" = "b43439b60958c83d21c8f1e796f3c4bf55c5f8fa"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
