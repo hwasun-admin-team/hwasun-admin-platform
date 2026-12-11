@@ -66,9 +66,13 @@ test("DOT expense opens after move and saves each combination independently with
   const second = stage.locator('[data-workflow-subtask="repeat"]');
   const more = first.getByRole("button", { name: "점 업무 더보기 · 간단 점검" });
   await more.press("Enter");
-  const orderedNames = await first.getByRole("menuitem").allTextContents();
-  expect(orderedNames.indexOf("지출 방법")).toBe(orderedNames.indexOf("이동") + 1);
-  await first.getByRole("menuitem", { name: "지출 방법 · 간단 점검" }).press("Enter");
+  const menu = first.getByRole("menu", { name: "점 업무 도구 · 간단 점검", exact: true });
+  await expect(menu).toBeVisible();
+  const orderedNames = await menu.getByRole("menuitem").allTextContents();
+  const moveIndex = orderedNames.indexOf("이동");
+  expect(moveIndex).toBeGreaterThanOrEqual(0);
+  expect(orderedNames[moveIndex + 1]).toBe("지출 방법");
+  await menu.getByRole("menuitem", { name: "지출 방법 · 간단 점검" }).press("Enter");
   const form = first.getByRole("form", { name: "지출 방법", exact: true });
   await expect(form.getByLabel("예산 출처")).toBeFocused();
   const save = form.getByRole("button", { name: "지출 방법 저장", exact: true });
