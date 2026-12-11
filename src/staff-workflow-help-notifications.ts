@@ -7,6 +7,8 @@ import { createStageHelpNotificationList, stageHelpNeedsAction } from "./staff-w
 import { helpPopupPreferenceLabel, helpPopupsMuted, setHelpPopupsMuted, watchHelpPopupPreference, type HelpPopupScope } from "./staff-help-popup-preference";
 import { staffHelpPopups } from "./staff-workflow-help-popups";
 
+const bindingKey = (scope: HelpPopupScope, membershipRevision: number) => scope.projectId + ":" + scope.userId + ":" + membershipRevision;
+
 /** One read for the account bell and its page; late results must not outlive the verified project. */
 export function staffHelpNotifications() {
   let denied = false;
@@ -97,7 +99,7 @@ export function staffHelpNotifications() {
     document.removeEventListener("visibilitychange", refresh); display();
   }
   function bind(client: SupabaseClient, scope: SharedDutyScope, active: () => boolean, membershipRevision: number) {
-    const next = scope.projectId + ":" + scope.userId + ":" + membershipRevision;
+    const next = bindingKey(scope, membershipRevision);
     if (key === next) {
       current = active;
       const nextHost = document.querySelector("[data-stage-notification-list]");
@@ -134,5 +136,9 @@ export function staffHelpNotifications() {
     document.addEventListener("visibilitychange", refresh); timer = window.setInterval(refresh, 60000);
     display(); refresh();
   }
-  return { clear, bind };
+  return {
+    clear, bind,
+    mounted: (scope: HelpPopupScope, membershipRevision: number) =>
+      !!boundHost?.isConnected && current() && key === bindingKey(scope, membershipRevision),
+  };
 }
