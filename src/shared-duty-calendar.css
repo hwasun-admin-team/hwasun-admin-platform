@@ -118,6 +118,7 @@
   user-select: none;
 }
 .shared-duty-calendar[data-dragging] .shared-duty-calendar-tracks * { pointer-events: none; }
+.shared-duty-calendar[data-dragging] .shared-calendar-sticky-heading { position: static; }
 .shared-duty-calendar .shared-duty-calendar-cell[data-drop-target] { background: var(--shared-duty-pale, #eff4f9); box-shadow: inset 0 0 0 3px var(--shared-duty-accent, #245b88); }
 .shared-duty-calendar-date-head { position: relative; }
 .shared-calendar-date-picker {

@@ -567,6 +567,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         const visibleDots = dots.slice(0, headerDotLimit);
         return {
           value, count: ribbons.length + dots.length, ribbons, dots, visibleDots,
+          shared: ribbons.some(item => item.interval.shared),
           hidden: layout.hiddenByColumn[column], extraDots: dots.length - visibleDots.length,
           holiday: institutionEvents?.filter(event => event.kind === "holiday" && event.start <= value && event.end >= value)
             .map(event => event.title).join(" · "),
@@ -1155,7 +1156,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         }}>
         {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from} data-institution={institutionEvents?.some(e=>e.kind !== "holiday"&&e.start<=dutyDateAdd(week.from,6)&&e.end>=week.from)||undefined}>
           <div className="shared-duty-calendar-week-cells">
-            {week.dates.map(({ value, count, hidden, extraDots, visibleDots, holiday }) => <div key={value} className="shared-duty-calendar-cell"
+            {week.dates.map(({ value, count, hidden, extraDots, visibleDots, holiday, shared }) => <div key={value} className="shared-duty-calendar-cell"
               data-calendar-cell={value} data-has-tasks={count > 0 || undefined} data-drop-target={value === dropDate || undefined}
               onClick={event => {
                 if (event.target === event.currentTarget) selectDate(value);
@@ -1171,7 +1172,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
                 <button type="button" className="shared-duty-calendar-day" data-holiday={!!holiday || undefined} title={holiday || undefined}
                   data-shared-calendar-date={value} data-inbox-reminder={reminders.has(value) || undefined} data-outside={viewMonth && viewMonth !== value.slice(0, 7) ? "true" : undefined}
                   aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
-                  aria-label={fullDate.format(new Date(value)) + ", 업무 " + count + "건" + (holiday ? ", " + holiday : "") + (memo.notes.has(value) ? ", 메모 있음" : "") + (reminders.has(value) ? ", 내 협조 후속 일정 있음" : "")}
+                  aria-label={fullDate.format(new Date(value)) + ", 업무 " + count + "건" + (shared ? ", 공유 업무 있음" : "") + (holiday ? ", " + holiday : "") + (memo.notes.has(value) ? ", 메모 있음" : "") + (reminders.has(value) ? ", 내 협조 후속 일정 있음" : "")}
                   aria-expanded={showPicker ? pickerDate === value : undefined}
                   aria-controls={pickerDate === value ? pickerId + " " + agendaId : agendaId}
                   onClick={() => {
