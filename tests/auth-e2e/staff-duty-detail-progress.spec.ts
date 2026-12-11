@@ -199,7 +199,7 @@ for (const width of [360, 1109])
     const summaryComplete = summary.getByRole("button", { name: "점 업무 완료 · 장비 점검 · 진행 요약도", exact: true });
     const summaryUndo = summary.getByRole("button", { name: "점 업무 완료 취소 · 장비 점검 · 진행 요약도", exact: true });
     const timelineUndo = stage.getByRole("button", { name: "점 업무 완료 취소 · 장비 점검", exact: true });
-    const dotWrites = () => commands.filter(command => command.op === "editTimeline" && command.stepKey === "run" && command.subtasks);
+    const dotWrites = () => commands.filter(command => command.op === "editTimeline" && command.action === "update" && command.stepKey === "run");
     const writesBefore = dotWrites().length;
     await expect(summaryComplete).toHaveAttribute("aria-pressed", "false");
     await summaryComplete.press("Space");

@@ -489,12 +489,17 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const [busy, setBusy] = useState(false);
   const [summaryDot, setSummaryDot] = useState<{ target: DutyDotTarget; occurrenceOn: string | null }>();
   const retainedSummaryDot = summaryDot && summaryDot.occurrenceOn === dotOccurrenceOn ? summaryDot.target : undefined;
-  const [occurrencePlans, setOccurrencePlans] = useState<{ api: WorkflowApi; date: string; caseId: string; rows: WorkflowDotPlan[] }>();
+  const [occurrencePlans, setOccurrencePlans] = useState<{
+    api: WorkflowApi; date: string; caseId: string; reload: number; reloadToken: number; rows: WorkflowDotPlan[];
+  }>();
   useEffect(() => {
     if (!dotOccurrenceOn) return;
     let current = true;
     void api.dotPlans.byCase(id).then(rows => {
-      if (current) setOccurrencePlans({ api, date: dotOccurrenceOn, caseId: id, rows: rows.filter(row => row.occurrenceOn === dotOccurrenceOn) });
+      if (current) setOccurrencePlans({
+        api, date: dotOccurrenceOn, caseId: id, reload, reloadToken,
+        rows: rows.filter(row => row.occurrenceOn === dotOccurrenceOn),
+      });
     }).catch(() => { if (current) setOccurrencePlans(undefined); });
     return () => { current = false; };
   }, [api, id, dotOccurrenceOn, reload, reloadToken]);
@@ -969,6 +974,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     return source && !dotMaterials.some(file => staffWorkflowOriginalKey(file) === staffWorkflowOriginalKey(source.file)) ? [source.file] : [];
   }) : [];
   const timelineActionsLocked = locked || keepsDraft;
+  const occurrencePlansRefreshing = !!plansForDate && (occurrencePlans?.reload !== reload || occurrencePlans?.reloadToken !== reloadToken);
+  const dotActionsLocked = timelineActionsLocked || occurrencePlansRefreshing;
   const expenseDotKey = timelineEdit?.intent.kind === "dotExpense" ? timelineEdit.intent.subtask.key : undefined;
   const timelineTargetMissing = !!timelineEdit && timelineEdit.intent.kind !== "addStep" &&
     !snapshot?.steps.some(step => step.key === timelineEdit.stepKey && (!expenseDotKey || step.subtasks?.some(dot => dot.key === expenseDotKey)));
@@ -1157,7 +1164,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     const toggle = dotCompletionAction(step);
     if (!toggle) return;
     return () => {
-      if (timelineActionsLocked || !active()) return;
+      if (dotActionsLocked || !active()) return;
       setSummaryDot({ target, occurrenceOn: dotOccurrenceOn });
       toggle(dot);
     };
@@ -1215,7 +1222,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       onClose={() => setDotPlanTarget(null)} onSaved={onChanged} />}
     {progressSummary?.target && createPortal(
       <DutyStageProgressSummary taskId={progressSummary.taskId} caseId={id} stage={stageProjection ?? stageProgress}
-        onOpenItem={progressSummary.onOpenItem} completionFor={summaryCompletion} completionLocked={timelineActionsLocked} />,
+        onOpenItem={progressSummary.onOpenItem} completionFor={summaryCompletion} completionLocked={dotActionsLocked} />,
       progressSummary.target)}
     {companion?.target && companion.selection && createPortal(inspectedStage && (!companion.selection.dotKey || inspectedDot)
       ? <CalendarTimelineMaterials key={JSON.stringify(companion.selection)} step={inspectedStage} dot={inspectedDot}
@@ -1428,7 +1435,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 {edit && !loading && !filesLoading && !filesError && fileUploader("material", step.key, step.title + " 진행 자료 파일", "진행 자료 저장")}
               </section>}
               {!editingDot && timelineEdit?.intent.kind !== "editStep" && timelineEditor(step.key)}
-              <WorkflowTimelineBranches subtasks={step.subtasks} disabled={timelineActionsLocked} receivedDotKeys={receivedDotKeys}
+              <WorkflowTimelineBranches subtasks={step.subtasks} disabled={dotActionsLocked} receivedDotKeys={receivedDotKeys}
                 onInspect={companion ? (dot, opener) => companion.select({ stepKey: step.key, dotKey: dot.key }, opener) : undefined}
                 inspectedDotKey={step.key === inspectedStage?.key ? inspectedDot?.key : undefined}
                 onHelp={(edit || review) && editing?.key !== step.key ? dot => composeStageHelp(id, step.key, { dotKey: dot.key }) : undefined}
