@@ -242,7 +242,8 @@ for (const mobile of [false, true]) {
       await goTo(page, "내 계정");
       await expect(page.locator(".auth-panel")).toContainText("전체 관리자");
       await expect(page.locator("#project-select")).toHaveValue(ids.project);
-      await expect(page.locator(".account-state")).not.toContainText("직원");
+      await expect(page.locator(".admin-topbar .account-state")).toHaveCount(0);
+      await expect(page.locator(".admin-topbar #logout")).toBeEnabled();
       await goTo(page, "구매·물품");
       await page.locator("#si-tab-items").click();
       await expect(page.locator("#operations-inventory .si-table-wrap")).toContainText("SYNTHETIC_LOAN_ITEM");

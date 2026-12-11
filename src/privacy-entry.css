@@ -1,0 +1,29 @@
+.portal-privacy-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding-inline: 4px;
+  color: var(--admin-ink, #17362f);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.portal-privacy-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.inventory-privacy-footer {
+  padding-block: 4px;
+}
+
+@media (max-width: 650px) {
+  .admin-content:has(> .admin-mobile-nav) > :is(.admin-footer, .inventory-privacy-footer) {
+    padding-block-end: max(70px, calc(62px + env(safe-area-inset-bottom, 0px)));
+  }
+}
+
+@media print {
+  .inventory-privacy-footer { display: none; }
+}

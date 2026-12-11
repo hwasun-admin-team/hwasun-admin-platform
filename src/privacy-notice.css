@@ -1,0 +1,59 @@
+.privacy-notice {
+  --policy-line: #d6e1df;
+  --policy-muted: #475e65;
+  --policy-ink: #17353b;
+  background: #fff;
+  color: var(--policy-ink);
+  max-width: 58rem;
+  margin: clamp(1rem, 4vw, 3rem) auto;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  border: 1px solid var(--policy-line);
+  border-radius: 1rem;
+  line-height: 1.65;
+}
+
+.privacy-notice h1, .privacy-notice h2 {
+  color: var(--policy-ink);
+  line-height: 1.3;
+}
+
+.privacy-notice h1 { margin: .3rem 0 .9rem; font-size: clamp(1.75rem, 3.6vw, 2.5rem); }
+.privacy-notice h2 { margin: 0 0 .7rem; font-size: 1.25rem; }
+.privacy-notice p { margin: 0 0 .75rem; }
+.privacy-notice .privacy-notice-institution { margin: 0; color: var(--policy-muted); font-weight: 650; }
+.privacy-notice-draft, .privacy-notice-review {
+  padding: .65rem .85rem;
+  border-left: 3px solid #a37019;
+  background: #faf6ec;
+  color: #62491e;
+}
+.privacy-notice nav {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.2rem;
+  margin: 1rem 0 0;
+}
+.privacy-notice nav a { display: inline-flex; align-items: center; min-height: 44px; }
+.privacy-notice a, .signup-privacy-notice a { color: #145b50; text-decoration: underline; text-underline-offset: .18em; }
+.privacy-notice > section { margin-top: 1.4rem; padding-top: 1.4rem; border-top: 1px solid var(--policy-line); scroll-margin-top: 1rem; }
+.privacy-notice-data { margin: .85rem 0; }
+.privacy-notice-data > div { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr); gap: 1rem; padding: .7rem 0; }
+.privacy-notice-data > div + div { border-top: 1px solid var(--policy-line); }
+.privacy-notice-data dt { font-weight: 700; }
+.privacy-notice-data dd { margin: 0; }
+.privacy-notice ul { margin-top: 0; padding-inline-start: 1.4rem; }
+
+.signup-privacy-notice {
+  padding: .85rem;
+  border: 1px solid #d6e1df;
+  border-radius: .65rem;
+  background: #f4f8f7;
+  color: #29474a;
+}
+.signup-privacy-notice h3 { margin: 0 0 .4rem; font-size: 1rem; }
+.signup-privacy-notice p { margin: 0 0 .35rem; }
+
+@media (max-width: 38rem) {
+  .privacy-notice { margin: .65rem; }
+  .privacy-notice-data > div { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+}

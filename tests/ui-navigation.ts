@@ -33,8 +33,11 @@ export async function goTo(page: Page, name: string) {
   await page.locator(`#admin-search-results [data-search-page=${JSON.stringify(name)}]`).click();
 }
 export async function revealAccount(page: Page) {
-  if (!(await page.locator(".auth-panel").count()))
-    await page.locator('.account-nav [data-go="내 계정"]').click();
+  const panel = page.locator(".auth-panel");
+  const link = page.locator('.account-nav [data-go="내 계정"]');
+  await expect(panel.or(link).first()).toBeVisible();
+  if (!(await panel.isVisible())) await link.click();
+  await expect(panel).toBeVisible();
 }
 export async function chooseProject(page: Page, id: string) {
   const previous = new URL(page.url()).searchParams.get("view");

@@ -1215,12 +1215,14 @@ export async function loginAccessActor(page: Page, actor: AccessFixtureActor) {
     .getByLabel("비밀번호", { exact: true })
     .fill("synthetic-only-password");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
+  const reload = page.locator("#reload-data");
   await expect(async () => {
-    if (!(await page.locator("#logout").isVisible()))
-      await page.locator('.account-nav [data-go="내 계정"]').click();
-    await expect(page.locator("#logout")).toBeEnabled({ timeout: 500 });
+    if (!(await reload.isVisible())) {
+      await expect(page.locator("#logout")).toBeEnabled({ timeout: 500 });
+      await page.locator('.account-nav [data-go="내 계정"]').click({ timeout: 500 });
+    }
+    await expect(reload).toBeEnabled({ timeout: 500 });
   }).toPass({ timeout: 10000, intervals: [100, 250, 500] });
-  await expect(page.locator("#reload-data")).toBeEnabled();
   // Account-connection reads finish independently and may still block leaving.
   const accountEntry = page.locator("#account-entry-workspace");
   if (await accountEntry.isVisible()) await expect(accountEntry.locator("#ae-refresh")).toBeEnabled();

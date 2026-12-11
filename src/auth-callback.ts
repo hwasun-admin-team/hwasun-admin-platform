@@ -38,4 +38,4 @@ export function authCallbackContext(href: string) {
   return { present, hadCode, hadError, ...(present && signup ? { signup: true as const } : {}), ...(present && !signup && (callbackType || providerFlow) ? { otherFlow: true as const } : {}), cleanHref: url.href };
 }
 export const callbackFailureMessage =
-  "이메일 링크의 자동 로그인에 실패했습니다. 가입한 이메일과 비밀번호로 로그인해 보세요. 이메일 미확인 오류가 나면 가입한 같은 브라우저에서 가장 최근 확인 메일의 링크를 열어 주세요. 필요하면 가입 요청을 다시 시도해 주세요.";
+  "이 기기에서 자동 로그인에 실패했습니다. 가입한 이메일과 비밀번호로 로그인해 보세요. 이메일 인증을 요청하는 안내가 나오면 가장 최근 인증 메일의 링크를 확인해 주세요.";

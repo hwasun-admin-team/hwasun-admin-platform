@@ -50,7 +50,7 @@ for (const mobile of [false, true]) {
       localStorage.setItem(key, JSON.stringify({ storageVersion: 2, ...scope, revision: "synthetic-initial", plan }));
     }, { key, scope, plan });
     // The overview also contains a login form; enter the actual account route.
-    await page.locator('.account-nav [data-go="내 계정"]').click();
+    await page.goto("/?view=account");
     await expect(page).toHaveURL(/[?&]view=account(?:[&#]|$)/);
     await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
     await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-document-fixture-password");

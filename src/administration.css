@@ -406,6 +406,24 @@
 .admin-app .admin-topbar .account-nav a { display: inline-flex; align-items: center; min-height: 38px; padding: 7px 9px; font-size: 13px; line-height: 1.5; white-space: nowrap; color: var(--admin-ink); }
 .admin-app .admin-topbar .account-nav .account-state { padding: 4px 8px; border-radius: 6px; background: var(--admin-teal-soft); color: var(--admin-teal); font-size: 12px; white-space: nowrap; }
 .admin-notification { display: inline-flex; align-items: center; justify-content: center; width: 41px; min-width: 41px; min-height: 41px; padding: 6px; border: 1px solid var(--admin-line); border-radius: 9px; background: #fff; color: var(--admin-teal); font-size: 20px; line-height: 1; }
+.admin-app .admin-topbar-actions > .admin-logout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid var(--admin-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--admin-ink);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.admin-app .admin-topbar-actions > .admin-logout:hover:not(:disabled) { background: var(--admin-teal-soft); }
+.admin-app .admin-topbar-actions > .admin-logout:focus-visible { outline: 3px solid #225b76; outline-offset: 2px; }
 .admin-menu-toggle { display: none; }
 .admin-search > svg { width: 18px; height: 18px; }
 .admin-search input { padding-right: 38px; }
@@ -541,6 +559,8 @@
   .admin-app .admin-topbar .account-nav { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; gap: 0; }
   .admin-app .admin-topbar .account-nav a { min-width: 0; min-height: 40px; padding: 6px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; text-align: center; }
   .admin-app .admin-topbar .account-nav a:not(:first-of-type) { display: none; }
+  .admin-app .admin-topbar:has(.admin-logout) .admin-brand { flex: 0 1 150px; }
+  .admin-app .admin-topbar-actions > .admin-logout { padding-inline: 8px; font-size: 12px; }
   .admin-app .admin-shell { display: block; min-height: calc(100vh - 66px); }
   .admin-app .admin-sidebar { display: none; padding: 16px; border-right: 0; border-bottom: 1px solid var(--admin-line); }
   .admin-app .admin-sidebar.is-open,
