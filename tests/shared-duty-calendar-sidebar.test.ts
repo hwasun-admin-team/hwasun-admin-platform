@@ -1,12 +1,17 @@
 import { expect, it } from "vitest";
-import { calendarSharedInboxRequested, parseCalendarSidebarLayout } from "../src/shared-duty-calendar-sidebar";
+import { calendarCooperationInboxRequested, calendarSharedInboxRequested, parseCalendarSidebarLayout } from "../src/shared-duty-calendar-sidebar";
 
 it("restores only recognized sidebar preferences and fills missing cards", () => {
-  expect(parseCalendarSidebarLayout(null)).toEqual({ order: ["memo", "shared", "recurring"], hidden: [] });
+  expect(parseCalendarSidebarLayout(null)).toEqual({ order: ["cooperation", "memo", "shared", "recurring"], hidden: [] });
   expect(parseCalendarSidebarLayout("not-json")).toEqual(parseCalendarSidebarLayout(null));
   expect(parseCalendarSidebarLayout(JSON.stringify({
     version: 1, order: ["recurring", "recurring", "unrecognized"], hidden: ["memo", "memo", { private: "ignore" }],
-  }))).toEqual({ order: ["recurring", "memo", "shared"], hidden: ["memo"] });
+  }))).toEqual({ order: ["recurring", "memo", "cooperation", "shared"], hidden: ["memo"] });
+  const oldPreferences = parseCalendarSidebarLayout(JSON.stringify({
+    version: 1, order: ["shared", "recurring", "memo"], hidden: ["shared"],
+  }));
+  expect(oldPreferences.order).toEqual(["cooperation", "shared", "recurring", "memo"]);
+  expect(oldPreferences.hidden).toEqual(expect.arrayContaining(["shared", "cooperation"]));
 });
 
 it("recognizes direct work inbox links independently of saved sidebar visibility", () => {
@@ -15,4 +20,8 @@ it("recognizes direct work inbox links independently of saved sidebar visibility
   expect(calendarSharedInboxRequested("?purchaseExecution=example")).toBe(true);
   expect(calendarSharedInboxRequested("?stageInbox=0")).toBe(false);
   expect(calendarSharedInboxRequested("?view=common-staff-duties")).toBe(false);
+  expect(calendarCooperationInboxRequested("?stageInbox=1")).toBe(true);
+  expect(calendarCooperationInboxRequested("?stageHelp=example")).toBe(true);
+  expect(calendarCooperationInboxRequested("?purchaseExecution=example")).toBe(false);
+  expect(calendarCooperationInboxRequested("?view=common-staff-duties")).toBe(false);
 });

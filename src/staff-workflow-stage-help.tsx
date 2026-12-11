@@ -1,5 +1,4 @@
-import { helpPopupPreferenceLabel, helpPopupsMuted, setHelpPopupsMuted, watchHelpPopupPreference, type HelpPopupScope } from "./staff-help-popup-preference";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StageHelpAttachments, StageHelpConversation } from "./staff-workflow-help-conversation";
 import { StageHelpReply, useStageHelpReply } from "./staff-workflow-help-reply";
 import { opsUUID } from "./operations-model";
@@ -9,7 +8,7 @@ import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlow } from "./staff-workflow-flow";
 import type { StaffStageHelpApi, StageHelpRequest } from "./staff-workflow-stage-help-api";
 import { stageHelpCaseHref, stageHelpChanged, stageHelpCompose, type HelpDraft, stageHelpHref, stageHelpTargetLabel } from "./staff-workflow-help-address";
-import { stageHelpActivity, stageHelpNeedsAction, stageHelpParticipants, stageHelpPresentation } from "./staff-workflow-help-presentation";
+import { stageHelpActivity, stageHelpParticipants, stageHelpPresentation } from "./staff-workflow-help-presentation";
 import { StageHelpCompose, type HelpStageFiles } from "./staff-workflow-stage-help-compose";
 import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-button";
 import { StageHelpHistory, type WorkflowHelpExampleApi } from "./staff-workflow-stage-help-history";
@@ -195,67 +194,6 @@ function RequestDetail({ id, api, workflow, locked, setBusy, changed }: { id: st
     }, "이 요청을 확인 완료했습니다.")}>확인 완료</button>}
     {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
   </section>;
-}
-
-function StageHelpPopupPreference({ projectId, userId }: HelpPopupScope) {
-  const scope = { projectId, userId };
-  const muted = useSyncExternalStore(changed => watchHelpPopupPreference(scope, changed), () => helpPopupsMuted(scope));
-  return <button type="button" className="stage-help-popup-settings" onClick={() => setHelpPopupsMuted(scope, !muted)}>
-    {helpPopupPreferenceLabel(muted)}
-  </button>;
-}
-
-export function StageHelpMailbox({ api, actorId, projectId }: { api: StaffStageHelpApi; actorId: string; projectId: string }) {
-  const entry = useRef(new URLSearchParams(window.location.search).get("stageInbox") === "1");
-  const summary = useRef<HTMLElement>(null);
-  const [open, setOpen] = useState(entry.current);
-  const [result, setResult] = useState<{ api: StaffStageHelpApi; actorId: string; projectId: string; rows?: StageHelpRequest[]; error?: string }>();
-  const scoped = result?.api === api && result.actorId === actorId && result.projectId === projectId ? result : undefined;
-  useEffect(() => {
-    if (entry.current) { summary.current?.focus(); summary.current?.scrollIntoView({ block: "nearest" }); }
-  }, []);
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    if (!open) return;
-    const changed = () => { if (!document.hidden) setVersion(n => n + 1); };
-    window.addEventListener(stageHelpChanged, changed); window.addEventListener("focus", changed);
-    const timer = window.setInterval(changed, 60000);
-    return () => { window.removeEventListener(stageHelpChanged, changed); window.removeEventListener("focus", changed); window.clearInterval(timer); };
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    let valid = true;
-    void api.inbox().then(items => {
-      if (!valid) return;
-      const rows = [...items].sort((a, b) =>
-        Number(stageHelpNeedsAction(b, actorId)) - Number(stageHelpNeedsAction(a, actorId)) ||
-        stageHelpActivity(b) - stageHelpActivity(a) || a.id.localeCompare(b.id));
-      setResult({ api, actorId, projectId, rows });
-    }).catch(e => { if (valid) setResult({ api, actorId, projectId, error: errorText(e) }); });
-    return () => { valid = false; };
-  }, [api, actorId, projectId, open, version]);
-  return <details className="workflow-stage-mailbox" aria-label="단계 자료 요청함" open={open} onToggle={e => {
-    setOpen(e.currentTarget.open);
-    if (entry.current && !e.currentTarget.open) {
-      entry.current = false; const url = new URL(window.location.href); url.searchParams.delete("stageInbox"); history.replaceState(history.state, "", url);
-    }
-  }}>
-    <summary ref={summary}>단계 자료 요청함 <span data-stage-help-count-label /></summary>
-    {open && <StageHelpPopupPreference userId={actorId} projectId={projectId} />}
-    {open && (scoped?.error ? <p role="alert">{scoped.error} <button type="button" onClick={() => {
-      setResult(undefined); setVersion(n => n + 1);
-    }}>다시 조회</button></p> : scoped?.rows?.length ? <ul className="workflow-help-items">{scoped.rows.map(row => {
-      const presentation = stageHelpPresentation(row, actorId);
-      return <li key={row.id}><button type="button" data-attention={presentation.needsAction || undefined}
-        data-received-request={presentation.receivedNeedsAnswer || undefined}
-        onClick={() => window.dispatchEvent(new CustomEvent("workflow-stage-help-open", { detail: row.id }))}>
-        <strong>{row.caseTitle} · {row.stepTitle}</strong><span>{stageHelpTargetLabel(row)}</span>{row.material && <span>{row.material}</span>}
-        <small>{presentation.directionLabel} · {presentation.stateLabel}</small>
-        <small>{stageHelpParticipants.sender} {row.senderName} · {stageHelpParticipants.recipient} {row.recipientName}</small>
-        <span>{presentation.actionLabel}</span>
-      </button></li>;
-    })}</ul> : <p role="status">{scoped?.rows ? "현재 계정의 단계 자료 요청이 없습니다." : "요청을 불러오고 있습니다."}</p>)}
-  </details>;
 }
 
 export function StageHelpRoute({ api, workflow, onChanged }: { api: StaffStageHelpApi; workflow: WorkflowHelpExampleApi; onChanged: () => void }) {

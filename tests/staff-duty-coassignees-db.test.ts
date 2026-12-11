@@ -8,7 +8,7 @@ const finance = randomUUID(), otherTeam = randomUUID(), outsider = randomUUID(),
 const suspended = randomUUID();
 const migration = "supabase/migrations/20261203060500_staff_duty_coassignees.sql";
 type Payload = Record<string, unknown>;
-type Summary = { id: string; coAssignees: {id: string; name: string}[]; assignmentRole: string };
+type Summary = { id: string; coAssignees: {id: string; name: string}[]; assignmentRole: string; sharedByStageHelp?: boolean };
 type Duties = {tasks: Summary[]; assignees: {id: string; name: string}[]};
 const args = (actor: string, command: Payload, request: string) => [project, actor, request, command];
 const task = (title: string, assigneeId=owner, additional: Payload={}) => ({op:"create", title, assigneeId, visibility:"private", dueOn:"2026-12-31", ...additional});
@@ -34,6 +34,7 @@ beforeAll(async () => {
     $$select case when exists(select from public.portal_memberships where project_id=$1 and user_id=$2) then 'operator'
       when $2 in ('${finance}','${otherTeam}') then 'admin' else 'education' end$$`);
   await db.exec(readFileSync(migration,"utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261211001100_staff_duty_stage_help_calendar.sql", "utf8"));
 },30000);
 afterAll(()=>db.close());
 
@@ -69,6 +70,25 @@ it("creates a duty and its participants once, with one shared ID, scoped members
   await expect(create(colleague,{op:"complete",id})).rejects.toMatchObject({code:"42501"});
   await expect(asActor(colleague,"select count(*) result from portal_private.staff_duty_coassignees",[])).rejects.toMatchObject({code:"42501"});
   await expect(asActor(colleague,"select public.portal_staff_duty_list_v1($1,$2,'mine') result",[project,finance])).rejects.toMatchObject({code:"42501"});
+});
+
+it("projects a stage help relationship only for a party on an independently visible duty", async () => {
+  const linked = await workflow(owner, projectTask(task("자료 요청을 연결한 공동 업무", owner, { coAssigneeIds: [colleague] })));
+  const hidden = await workflow(owner, projectTask(task("자료 요청만 있는 비공개 업무")));
+  const stepKey = workflowProcedures.general.steps[0].key;
+  for (const caseId of [linked.id, hidden.id]) {
+    await asActor(owner, "select public.portal_staff_workflow_help_command_v1($1,$2,$3,$4) result",
+      args(owner, { op: "request", caseId, stepKey, recipientId: colleague, note: "요청 본문 합성 자료" }, randomUUID()));
+  }
+  const ownerRows = (await list(owner)).tasks;
+  const colleagueRows = (await list(colleague)).tasks;
+  const managerRows = (await asActor<Duties>(manager, "select public.portal_staff_duty_list_v1($1,$2,'institution') result",
+    [project, manager])).tasks;
+  expect(ownerRows.find(row => row.id === linked.id)?.sharedByStageHelp).toBe(true);
+  expect(colleagueRows.find(row => row.id === linked.id)?.sharedByStageHelp).toBe(true);
+  expect(colleagueRows.find(row => row.id === hidden.id)).toBeUndefined();
+  expect(managerRows.find(row => row.id === linked.id)?.sharedByStageHelp).toBe(false);
+  expect(JSON.stringify(colleagueRows)).not.toContain("요청 본문 합성 자료");
 });
 
 it("limits private progress, map edges and original evidence to the exact collaborative case",async()=>{

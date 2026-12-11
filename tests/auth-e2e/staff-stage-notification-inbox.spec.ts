@@ -30,7 +30,7 @@ async function enterInbox(page: Page, getRows: () => StageHelpRequest[], unavail
   return page.locator("[data-stage-notification-list]");
 }
 
-test("stage notification cards organize actionable requests and keep the active filters on refresh", async ({ page }) => {
+test("stage notifications prioritize replies and preserve inbox filters across refresh", async ({ page }) => {
   await page.setViewportSize({ width: 1109, height: 901 });
   const pending = request(1, { caseTitle: "합성 교구 점검", note: "교구에 부착할 등록표를 확인합니다.", canOpenCase: true });
   const answer = request(2, {
@@ -47,7 +47,18 @@ test("stage notification cards organize actionable requests and keep the active 
   let denied = false;
   const inbox = await enterInbox(page, () => rows, () => denied);
   const card = (title: string) => inbox.getByRole("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
-  await expect(inbox.getByRole("article")).toHaveCount(3);
+  const receivedTab = inbox.getByRole("button", { name: "받은 요청", exact: true });
+  const sentTab = inbox.getByRole("button", { name: "보낸 요청", exact: true });
+  const replies = inbox.getByRole("region", { name: "답변할 요청", exact: true });
+  const history = inbox.getByRole("region", { name: "확인한 요청", exact: true });
+  await expect(receivedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(sentTab).toHaveAttribute("aria-pressed", "false");
+  await expect(sentTab.locator(".stage-notification-tab-count")).toHaveText("1");
+  await expect(sentTab).toHaveAccessibleDescription("확인할 답변 1건");
+  await expect(inbox.getByRole("article")).toHaveCount(2);
+  await expect(replies.getByRole("article")).toHaveAccessibleName(pending.caseTitle);
+  await expect(history.getByRole("article")).toHaveAccessibleName(done.caseTitle);
+  await expect(card(answer.caseTitle)).toHaveCount(0);
   await expect(card(pending.caseTitle).getByText("요청 본문", { exact: true })).toBeVisible();
   await expect(card(pending.caseTitle)).toContainText(pending.note);
   await expect(card(pending.caseTitle).getByText("답변 대기", { exact: true })).toBeVisible();
@@ -55,13 +66,25 @@ test("stage notification cards organize actionable requests and keep the active 
     .toHaveAttribute("href", `?view=common-staff-duties&stageHelp=${pending.id}`);
   await expect(card(pending.caseTitle).getByRole("link", { name: `업무 단계 열기 · ${pending.caseTitle}`, exact: true }))
     .toHaveAttribute("href", `?view=common-staff-duties&dutyCase=${activeId}&dutyStep=${seedStep.key}`);
+  await expect(card(done.caseTitle).getByRole("link", { name: `요청 열기 · ${done.caseTitle}`, exact: true })).toBeVisible();
+  await expect(history.getByText("요청 본문", { exact: true })).toHaveCount(0);
+  await expect(card(done.caseTitle).getByRole("link", { name: `요청 열기 · ${done.caseTitle}` })).toHaveAccessibleDescription(new RegExp(done.senderName));
+  await sentTab.click();
+  await expect(sentTab).toHaveAttribute("aria-pressed", "true");
+  await expect(receivedTab).toHaveAttribute("aria-pressed", "false");
+  await expect(inbox.getByRole("region", { name: "확인할 답변", exact: true }).getByRole("article")).toHaveAccessibleName(answer.caseTitle);
   await expect(card(answer.caseTitle).getByText("답변 본문", { exact: true })).toBeVisible();
   await expect(card(answer.caseTitle)).toContainText(answer.response);
   await expect(card(answer.caseTitle).getByRole("link", { name: `답변 확인 · ${answer.caseTitle}`, exact: true })).toBeVisible();
   await expect(card(answer.caseTitle).getByRole("link", { name: /업무 단계 열기|요청한 점 업무 열기/ })).toHaveCount(0);
-  await expect(card(done.caseTitle).getByRole("link", { name: `요청 열기 · ${done.caseTitle}`, exact: true })).toBeVisible();
 
-  const titles = inbox.getByRole("article").getByRole("heading", { level: 2 });
+  await inbox.getByText("검색·필터", { exact: true }).click();
+  const direction = inbox.getByRole("combobox", { name: "요청 범위", exact: true });
+  const order = inbox.getByRole("combobox", { name: "정렬", exact: true });
+  await expect(direction).toHaveValue("sent");
+  await direction.selectOption("all");
+
+  const titles = inbox.getByRole("article").getByRole("heading");
   await inbox.getByRole("button", { name: /^처리 필요/ }).click();
   await expect(titles).toHaveCount(2);
   await expect(card(done.caseTitle)).toHaveCount(0);
@@ -69,8 +92,6 @@ test("stage notification cards organize actionable requests and keep the active 
   await expect(titles).toHaveText([done.caseTitle]);
   await inbox.getByRole("button", { name: /^전체/ }).click();
 
-  const direction = inbox.getByRole("combobox", { name: "요청 범위", exact: true });
-  const order = inbox.getByRole("combobox", { name: "정렬", exact: true });
   await direction.selectOption("sent");
   await expect(titles).toHaveText([answer.caseTitle]);
   await direction.selectOption("all");
@@ -90,7 +111,8 @@ test("stage notification cards organize actionable requests and keep the active 
   await expect(titles).toHaveText([pending.caseTitle]);
   await inbox.getByRole("button", { name: "필터 초기화", exact: true }).click();
   await expect(search).toHaveValue("");
-  await expect(titles).toHaveCount(3);
+  await expect(receivedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(titles).toHaveText([pending.caseTitle, done.caseTitle]);
 
   await search.fill("등록표");
   await expect(titles).toHaveText([pending.caseTitle]);
@@ -111,10 +133,12 @@ test("a narrow notification inbox exposes only available actions and opens the r
   });
   const inbox = await enterInbox(page, () => [incoming]);
   const card = inbox.getByRole("article");
-  await expect(card.getByRole("heading", { level: 2, name: incoming.caseTitle })).toBeVisible();
+  await expect(card.getByRole("heading", { name: incoming.caseTitle })).toBeVisible();
+  await expect(inbox.getByRole("region", { name: "진행 중인 요청", exact: true }).getByRole("article")).toHaveAccessibleName(incoming.caseTitle);
+  await expect(inbox.getByRole("region", { name: "답변할 요청", exact: true })).toHaveCount(0);
   await expect(card.getByText("요청 본문", { exact: true })).toBeVisible();
   await expect(card.getByRole("link", { name: /답변하기|업무 단계 열기|요청한 점 업무 열기/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "팝업 알림 끄기", exact: true })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "팝업 알림", exact: true })).toBeChecked();
   const expand = card.locator("summary").filter({ hasText: "요청 본문 펼치기" });
   await expect(card.getByText(lastLine)).toBeHidden();
   await expand.focus();
@@ -122,8 +146,8 @@ test("a narrow notification inbox exposes only available actions and opens the r
   await expect(card.getByText(lastLine)).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 
-  await expect(card).not.toHaveAttribute("data-attention", "true");
   const open = card.getByRole("link", { name: `요청 열기 · ${incoming.caseTitle}`, exact: true });
+  await expect(card).not.toHaveAttribute("data-attention", "true");
   await expect(open).not.toHaveAttribute("data-received-request", "true");
   await open.focus();
   await expect(open).toBeFocused();
@@ -145,6 +169,7 @@ test("notifications and the calendar mailbox distinguish several recipients of t
     canAnswer: false,
   });
   const inbox = await enterInbox(page, () => [waiting, answered]);
+  await inbox.getByRole("button", { name: "보낸 요청", exact: true }).click();
   const answerCard = inbox.getByRole("article").filter({ hasText: answered.recipientName });
   const waitingCard = inbox.getByRole("article").filter({ hasText: waiting.recipientName });
   const answerLink = answerCard.getByRole("link", { name: `답변 확인 · ${answered.caseTitle}`, exact: true });
@@ -156,21 +181,32 @@ test("notifications and the calendar mailbox distinguish several recipients of t
   await expect(waitingCard).not.toHaveAttribute("data-attention", "true");
 
   await page.goto("/?view=common-staff-duties&stageInbox=1");
-  const mailbox = page.getByRole("group", { name: "단계 자료 요청함", exact: true });
-  const answerButton = mailbox.getByRole("button", { name: /합성 교육담당.*답변 확인/ });
-  const waitingButton = mailbox.getByRole("button", { name: /합성 지원담당.*요청 열기/ });
+  const mailbox = page.getByRole("group", { name: "협조함", exact: true });
+  await mailbox.getByRole("button", { name: "보낸 요청", exact: true }).click();
+  const answeredRow = mailbox.locator('[data-inbox-stage-help="' + answered.id + '"]');
+  const waitingRow = mailbox.locator('[data-inbox-stage-help="' + waiting.id + '"]');
+  await expect(answeredRow).toContainText(answered.recipientName);
+  await expect(waitingRow).toContainText(waiting.recipientName);
+  const answerButton = answeredRow.getByRole("button", { name: new RegExp(answered.caseTitle) });
+  const waitingButton = waitingRow.getByRole("button", { name: new RegExp(waiting.caseTitle) });
   await expect(mailbox.locator("[data-attention]")).toHaveCount(1);
   await expect(answerButton).toHaveAttribute("data-attention", "true");
   await expect(waitingButton).not.toHaveAttribute("data-attention", "true");
 
+  const selected = page.getByRole("region", { name: "협조 요청 상세", exact: true });
   const detail = page.getByRole("dialog", { name: "단계 자료 요청", exact: true });
   await answerButton.click();
+  await expect(selected).toContainText(answered.response);
+  await selected.getByRole("button", { name: "답변 확인", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`stageHelp=${answered.id}`));
   await expect(detail).toContainText(answered.response);
   await expect(detail.getByRole("button", { name: "확인 완료", exact: true })).toBeVisible();
   await detail.getByRole("button", { name: "닫기", exact: true }).click();
 
   await waitingButton.click();
+  await expect(selected).toContainText(waiting.recipientName);
+  await expect(selected).not.toContainText(answered.response);
+  await selected.getByRole("button", { name: "요청 열기", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`stageHelp=${waiting.id}`));
   await expect(detail).toContainText(waiting.recipientName);
   await expect(detail).not.toContainText(answered.response);

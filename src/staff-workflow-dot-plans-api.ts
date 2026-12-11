@@ -8,6 +8,8 @@ import { parseWorkflowDotExpense, type WorkflowDotExpense } from "./staff-workfl
 import { createStaffWorkflowFilesApi, parseStaffWorkflowFile, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import { array, bool, date, integer, malformed, nullableUuid, record, string, uuid } from "./staff-workflow-response";
 
+export type WorkflowDotOccurrenceExpense = WorkflowDotExpense | false | null;
+
 export type WorkflowDotPlan = {
   id: string; caseId: string; dutyId: string; caseTitle: string; stepKey: string; stepTitle: string; dotKey: string; dotTitle: string;
   occurrenceOn: string | null; startOn: string | null; dueOn: string | null;
@@ -15,18 +17,26 @@ export type WorkflowDotPlan = {
   note: string; response: string; done: boolean; revision: number; canManage: boolean; canWork: boolean;
   color: string | null; leadTeam: DutyMetadata["leadTeam"]; budgetBadge: string; metadata: DutyMetadata;
   expense?: WorkflowDotExpense;
+  expenseSuppressed?: boolean;
+  expenseOverride?: WorkflowDotOccurrenceExpense;
   files: StaffWorkflowFile[]; sharedFiles: StaffWorkflowFile[];
 };
 export type WorkflowDotPlanInput = Pick<WorkflowDotPlan,
   "caseId" | "stepKey" | "dotKey" | "occurrenceOn" | "startOn" | "dueOn" | "assigneeId" | "note"> & {
   expectedRevision: number; sharedFileIds: string[];
+  expenseOverride?: WorkflowDotOccurrenceExpense;
 };
-export type WorkflowDotPlanDraft = Omit<WorkflowDotPlanInput, "caseId" | "expectedRevision" | "sharedFileIds">;
+export type WorkflowDotPlanDraft = Omit<WorkflowDotPlanInput, "caseId" | "expectedRevision" | "sharedFileIds" | "expenseOverride">;
 
 function parse(value: unknown): WorkflowDotPlan {
   const v = record(value), caseId = uuid(v.caseId), dutyId = uuid(v.dutyId);
   const metadata = { ...record(v.metadata), amount: null, memo: "" };
   if (!validDutyMetadata(metadata) || caseId !== dutyId) return malformed();
+  const expense = v.expense == null ? undefined : parseWorkflowDotExpense(v.expense) ?? malformed();
+  const expenseSuppressed = v.expenseSuppressed === undefined ? undefined : bool(v.expenseSuppressed);
+  if (expense && expenseSuppressed) return malformed();
+  const budgetBadge = expenseSuppressed ? "지출 없음"
+    : dutyBudgetBadge(expense ? { ...expense, expenditure: true } : metadata);
   const stepKey = string(v.stepKey), dotKey = string(v.dotKey);
   const parseFile = (entry: unknown) => {
     const file = parseStaffWorkflowFile(entry, caseId);
@@ -39,8 +49,11 @@ function parse(value: unknown): WorkflowDotPlan {
     requesterId: uuid(v.requesterId), requesterName: string(v.requesterName), assigneeId: nullableUuid(v.assigneeId),
     assigneeName: v.assigneeName === null ? null : string(v.assigneeName), note: string(v.note), response: string(v.response),
     done: bool(v.done), revision: integer(v.revision, 1, Number.MAX_SAFE_INTEGER), canManage: bool(v.canManage), canWork: bool(v.canWork),
-    color: v.color == null ? dutyDefaultColor(dutyId) : string(v.color), leadTeam: metadata.leadTeam, budgetBadge: dutyBudgetBadge(metadata),
-    ...(v.expense == null ? {} : { expense: parseWorkflowDotExpense(v.expense) ?? malformed() }),
+    color: v.color == null ? dutyDefaultColor(dutyId) : string(v.color), leadTeam: metadata.leadTeam, budgetBadge,
+    ...(expense ? { expense } : {}),
+    ...(expenseSuppressed === undefined ? {} : { expenseSuppressed }),
+    ...(v.expenseOverride === undefined ? {} : { expenseOverride: v.expenseOverride === false || v.expenseOverride === null
+      ? v.expenseOverride : parseWorkflowDotExpense(v.expenseOverride) ?? malformed() }),
     metadata, files: array(v.files).map(parseFile), sharedFiles: array(v.sharedFiles).map(parseFile),
   };
 }

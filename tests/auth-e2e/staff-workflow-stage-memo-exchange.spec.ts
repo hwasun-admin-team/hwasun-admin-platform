@@ -247,8 +247,11 @@ test("the material recipient can reuse a matching earlier exchange while another
     let historyCalls = 0;
     recipient.on("request", request => { if (request.url().endsWith("/" + helpHistory)) historyCalls++; });
     await recipient.goto(baseUrl + "&stageInbox=1");
-    const mailbox = recipient.getByRole("group",{name:"단계 자료 요청함",exact:true});
+    const mailbox = recipient.getByRole("group",{name:"협조함",exact:true});
     await mailbox.getByRole("button",{name:new RegExp(title)}).click();
+    const selection = recipient.getByRole("region", { name: "협조 요청 상세", exact: true });
+    await expect(selection).not.toContainText(privateName);
+    await selection.getByRole("button", { name: "답변하기", exact: true }).click();
     const detail = recipient.getByRole("dialog",{name:"단계 자료 요청"});
     await expect(detail).not.toContainText(privateName);
     expect(await mayReadObject(ids.applicant,privatePath)).toBe(false);

@@ -1220,6 +1220,10 @@ test("calendar day memos persist across browsers and are visible only to their a
     await expect(page.getByRole("tooltip")).toContainText("합성 날짜 메모");
     await settings.locator("summary").click();
     await settings.getByRole("checkbox", { name: "공유 업무", exact: true }).uncheck();
+    const mailbox = sidebar.getByRole("group", { name: "협조함", exact: true });
+    await expect(mailbox).toBeVisible();
+    await settings.getByRole("checkbox", { name: "협조함", exact: true }).uncheck();
+    await expect(mailbox).toBeHidden();
     await settings.getByRole("button", { name: "반복 업무 위로 이동", exact: true }).click();
     await settings.getByRole("button", { name: "반복 업무 위로 이동", exact: true }).click();
     await expect.poll(widgetOrder).toEqual(["recurring", "memo"]);
@@ -1241,7 +1245,8 @@ test("calendar day memos persist across browsers and are visible only to their a
     await expect.poll(widgetOrder).toEqual(["recurring", "memo"]);
     await settings.locator("summary").click();
     await settings.getByRole("button", { name: "사이드바 기본값 복원", exact: true }).click();
-    await expect.poll(widgetOrder).toEqual(["memo", "shared", "recurring"]);
+    await expect.poll(widgetOrder).toEqual(["cooperation", "memo", "shared", "recurring"]);
+    await expect(mailbox).toBeVisible();
     expect(fixture.commands).toHaveLength(0);
   } finally {
     await Promise.all([secondDevice.close(), managerDevice.close()]);

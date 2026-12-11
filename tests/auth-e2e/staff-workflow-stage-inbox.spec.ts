@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { seoulToday } from "../../src/directory-presentation";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { activeId, activeTitle, scenario, seedCase, seedStep } from "./staff-workflow-fixture";
 
@@ -23,9 +24,14 @@ test("an employee with no general notifications page opens a personal stage requ
   await expect(badge).toBeVisible();
   expect(inboxReads).toBe(0);
   await badge.click();
-  const mailbox = page.getByRole("group",{name:"단계 자료 요청함",exact:true});
+  const mailbox = page.getByRole("group",{name:"협조함",exact:true});
   await expect(mailbox).toHaveAttribute("open", "");
+  await expect(mailbox.locator(":scope > summary")).toBeFocused();
   await mailbox.getByRole("button", { name: /합성 실물 구매/ }).click();
+  const selected = page.getByRole("region", { name: "협조 요청 상세", exact: true });
+  await expect(selected.getByRole("heading", { name: /합성 실물 구매/ })).toBeVisible();
+  await expect(selected).toContainText(row.note);
+  await selected.getByRole("button", { name: "답변하기", exact: true }).click();
   const request = page.getByRole("dialog", { name: "단계 자료 요청" });
   await expect(request).toContainText(row.note);
   await expect(request).toContainText(row.dotTitle);
@@ -41,7 +47,7 @@ test("an authorized recipient follows the requested DOT and only pending incomin
   const dots = ["정산 명세", "검수 사진", "확인서"].map((title,index) => ({
     key: "item-" + index, title, important: false, done: false,
   }));
-  const work = seedCase(false);
+  const work = { ...seedCase(false), dueOn: seoulToday() };
   work.steps = [{...seedStep, subtasks:dots}];
   const incoming = {
     id: "501e1260-093a-4978-b97a-0128c6999061", caseId: activeId, caseTitle: activeTitle,
@@ -70,11 +76,18 @@ test("an authorized recipient follows the requested DOT and only pending incomin
     return route.fulfill({json:id ? rows.filter(row => row.id === id) : rows});
   }});
   await page.getByRole("link",{name:"단계 자료 요청 알림 1건"}).click();
-  const mailbox = page.getByRole("group", {name:"단계 자료 요청함", exact:true});
-  const incomingButton = mailbox.getByRole("button",{name:new RegExp(dots[1].title)});
-  await expect(incomingButton).toHaveAttribute("data-received-request","true");
+  const mailbox = page.getByRole("group", {name:"협조함", exact:true});
+  const incomingRow = mailbox.locator('[data-inbox-stage-help="' + incoming.id + '"]');
+  const incomingButton = incomingRow.getByRole("button", { name: new RegExp(activeTitle) });
+  await expect(incomingButton).toHaveAttribute("data-received-request", "true");
   await expect(mailbox.locator("[data-received-request]")).toHaveCount(1);
   await incomingButton.click();
+  const selected = page.getByRole("region", { name: "협조 요청 상세", exact: true });
+  await expect(selected).toContainText(incoming.dotTitle);
+  await expect(selected.getByRole("heading", { name: "요청 내용", level: 4, exact: true })).toBeVisible();
+  await expect(selected).toContainText(incoming.note);
+  await expect(page.locator('[data-inbox-highlight][data-inbox-identity="duty:' + activeId + '"]')).toBeFocused();
+  await selected.getByRole("button", { name: "답변하기", exact: true }).click();
   const request = page.getByRole("dialog",{name:"단계 자료 요청",exact:true});
   const summary = request.locator("header[data-received-request]");
   await expect(summary).toContainText(incoming.note);
