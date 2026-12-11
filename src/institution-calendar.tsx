@@ -2,12 +2,40 @@ import {useCallback,useEffect,useState} from "react";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {opsDate} from "./operations-model";
 import {academicScheduleSeed} from "./academic-schedule-seed";
-import {scheduleStorageKey,validateSchedule} from "./academic-schedule";
+import {scheduleCategories,scheduleStorageKey,validateSchedule,type ScheduleCategory} from "./academic-schedule";
 import {CalendarDrawerShell} from "./shared-duty-calendar-drawer-shell";
 import "./institution-calendar.css";
 
 export const institutionKinds={classStart:"수업 시작",classEnd:"수업 종료",mealStart:"급간식 시작",mealEnd:"급간식 종료",event:"행사",monitoring:"모니터링",satisfaction:"만족도 조사",holiday:"공휴일",vacation:"방학",committee:"운영위원회",meeting:"간담회",other:"기타 일정",leave:"복무",trip:"출장"};
-export type InstitutionEvent={id:string;title:string;kind:keyof typeof institutionKinds;start:string;end:string;revision:number;source:"academic"|"service"|"draft"};
+export type InstitutionEvent={id:string;title:string;kind:keyof typeof institutionKinds;start:string;end:string;revision:number;academicCategory?:ScheduleCategory;source:"academic"|"service"|"draft"};
+export const academicCalendarBadges = {
+  event: { label: "행사", fill: "#d9c4f8" },
+  class: { label: "수업", fill: "#b4e2ce" },
+  meal: { label: "식사", fill: "#ffc599" },
+};
+export const serviceCalendarBadges = {
+  leave: { label: institutionKinds.leave, fill: "#f2eafa" },
+  trip: { label: institutionKinds.trip, fill: "#e4f2f8" },
+};
+
+export function institutionCalendarBadge(event: Pick<InstitutionEvent, "source" | "kind" | "title" | "academicCategory">) {
+  const { source, kind, title, academicCategory } = event;
+  if (source === "service" && (kind === "leave" || kind === "trip")) return serviceCalendarBadges[kind];
+  const useTitle = source === "draft" || kind === "other";
+  if (source !== "service" && kind !== "holiday") {
+    if (kind === "mealStart" || kind === "mealEnd" || (useTitle && /급\s*식|급\s*간\s*식|간\s*식|식\s*사/.test(title))) {
+      return academicCalendarBadges.meal;
+    }
+    if (kind === "classStart" || kind === "classEnd" || kind === "vacation" || (useTitle && /수\s*업|강\s*의|방\s*학|개\s*강|종\s*강|개\s*학(?!\s*식)/.test(title))) {
+      return academicCalendarBadges.class;
+    }
+    if (kind === "event" || kind === "committee" || kind === "meeting" || (useTitle && /행\s*사|장애인\s*의\s*날|스승\s*의\s*날|소방\s*안전\s*교육|체력\s*측정|간\s*담\s*회|위\s*원\s*회/.test(title))) {
+      return academicCalendarBadges.event;
+    }
+  }
+  return academicCategory ? scheduleCategories[academicCategory] : { label: institutionKinds[kind], fill: undefined };
+}
+
 export function parseInstitutionEvents(data:unknown,projectId:string,userId:string):{canManage:boolean;events:InstitutionEvent[]} {
  const d=data as {projectId?:string;actorId?:string;canManage?:boolean;events?:InstitutionEvent[]};
  if(!d || d.projectId!==projectId || d.actorId!==userId || typeof d.canManage!=="boolean" || !Array.isArray(d.events) || d.events.length>10000)throw Error("전체 일정 응답의 기관·계정을 확인하지 못했습니다.");
@@ -19,7 +47,7 @@ export function parseInstitutionEvents(data:unknown,projectId:string,userId:stri
 }
 export function academicPreview(storage:Pick<Storage,"getItem">):InstitutionEvent[]{
  const raw=storage.getItem(scheduleStorageKey),data=raw===null?academicScheduleSeed:validateSchedule(JSON.parse(raw));
- return data.events.map(e=>({id:"draft:"+e.id,title:e.text,kind:e.category==="holiday"?"holiday":"other",start:e.start,end:e.end,revision:0,source:"draft"}));
+ return data.events.map(e=>({id:"draft:"+e.id,title:e.text,kind:e.category==="holiday"||e.category==="event"?e.category:"other",start:e.start,end:e.end,revision:0,academicCategory:e.category,source:"draft"}));
 }
 type Scope={projectId:string;userId:string};
 export function useInstitutionCalendar(client:SupabaseClient,scope:Scope,active:()=>boolean,enabled:boolean,today:string){

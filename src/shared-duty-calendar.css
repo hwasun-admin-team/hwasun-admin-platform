@@ -29,7 +29,7 @@
   grid-template-areas: "quick board side";
 }
 .shared-duty-calendar-board { grid-area: board; display: grid; min-width: 0; gap: 20px; container: duty-calendar-board / inline-size; }
-.shared-duty-calendar-main > .shared-calendar-quick-rail { grid-area: quick; }
+.shared-calendar-left-rail { grid-area: quick; display: grid; min-width: 0; gap: 10px; }
 .shared-duty-calendar-right { grid-area: side; display: grid; min-width: 0; gap: 10px; }
 .shared-calendar-task-search {
   display: grid; min-width: 0; gap: 8px; padding: 8px 12px;
@@ -389,7 +389,7 @@
   pointer-events: auto;
   cursor: pointer;
 }
-.shared-duty-calendar-segment[data-deadline="true"] .shared-duty-calendar-preview { padding-inline-end: 0; }
+.shared-duty-calendar-segment[data-shape="bar"][data-deadline="true"] { border-inline-end: 3px solid #203447; }
 .shared-duty-calendar-segment .shared-calendar-scope-mark { margin-inline-end: 3px; }
 .shared-duty-calendar-preview-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shared-duty-calendar button.shared-duty-calendar-preview:not(:disabled):hover { background: #fff9; }
@@ -431,7 +431,6 @@
   border-block-start: 2px solid var(--calendar-entry-color, #245b88);
   border-inline-end: 2px solid var(--calendar-entry-color, #245b88);
 }
-.shared-duty-calendar-deadline-edge { align-self: stretch; display: inline-block; flex: none; inline-size: 3px; min-block-size: .8rem; background: #101716; }
 
 .shared-duty-calendar-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; padding: 8px 12px; border-block-start: 1px solid var(--shared-duty-line); list-style: none; color: var(--shared-duty-muted); font-size: .75rem; }
 .shared-duty-calendar-legend > li { display: inline-flex; align-items: center; gap: 5px; }
@@ -447,7 +446,6 @@
 }
 .shared-calendar-band-key > li { display: inline-flex; align-items: center; gap: 4px; }
 .shared-calendar-band-key > li > span { inline-size: 12px; block-size: 8px; border-radius: 2px; }
-.shared-duty-calendar-legend .shared-duty-calendar-deadline-edge { block-size: .8rem; }
 
 .shared-duty-calendar-agenda { min-width: 0; border: 1px solid var(--shared-duty-line); border-radius: 10px; background: #fff; }
 .shared-duty-calendar-agenda > header {
@@ -572,7 +570,6 @@
     min-height: 24px; padding-inline: 3px; font-size: .76rem;
   }
   .shared-duty-calendar-segment[data-single-day] .shared-calendar-scope-mark { display: none; }
-  .shared-duty-calendar-segment[data-single-day] .shared-duty-calendar-deadline-edge { inline-size: 2px; }
   .shared-duty-calendar-dot-row { margin-inline: 1px; }
   .shared-duty-calendar & .shared-duty-calendar-dot-item .shared-duty-calendar-preview {
     min-height: 24px; gap: 2px;
@@ -911,15 +908,284 @@
 .shared-duty-calendar-swatch[data-calendar-symbol]::before { display: none; }
 .shared-calendar-dot-bulb { flex: none; inline-size: 12px; block-size: 14px; color: var(--calendar-entry-color, #356276); }
 .shared-calendar-deadline-signal { display: inline-grid; place-items: center; flex: none; min-width: 9px; height: 12px; margin-inline-end: 1px; border-radius: 2px; color: #75420b; background: #ffe5ab; font: bold 10px/1 sans-serif; text-decoration: none; }
+.shared-calendar-deadline-signal[data-deadline-state="soon"] { box-sizing: border-box; border: 1px solid #000; color: #fff; background: #b42330; }
 .shared-calendar-deadline-signal[data-deadline-state="overdue"] { color: #fff; background: #a13a38; }
 .shared-duty-calendar-board[data-calendar-width~="compact"] .shared-calendar-signal-filters { padding-inline: 7px; }
 .shared-duty-calendar-board[data-calendar-width~="compact"] .shared-calendar-signal-filters label { flex: 1 1 95px; }
-.shared-calendar-marker-legend > summary { width: fit-content; padding: 3px 0; font-size: .8rem; cursor: pointer; color: #455867; }
-.shared-calendar-marker-legend[open] .shared-duty-calendar-legend { display: flex; flex-wrap: wrap; }
 .shared-calendar-cooperation-guide {
   margin: 0;
   padding: .55rem .75rem .65rem;
   color: #40586b;
   font-size: .8rem;
   line-height: 1.5;
+}
+
+.shared-calendar-sticky-heading {
+  position: sticky;
+  top: var(--shared-calendar-sticky-top, 0px);
+  z-index: 8;
+  border-radius: inherit;
+  background: #fff;
+}
+.shared-duty-calendar-weekdays,
+.shared-duty-calendar-week-cells,
+.shared-duty-calendar-tracks {
+  grid-template-columns: minmax(0, .62fr) repeat(5, minmax(0, 1fr)) minmax(0, .62fr);
+}
+.shared-calendar-period-panel {
+  --calendar-date-height: 28px;
+  --calendar-event-height: 0px;
+  --calendar-ribbon-height: 24px;
+  --calendar-ribbon-gap: 3px;
+}
+.shared-calendar-period-panel:has(.shared-duty-calendar-week[data-institution]) {
+  --calendar-event-height: 19px;
+}
+.shared-duty-calendar .shared-duty-calendar-week {
+  min-height: calc(var(--calendar-date-height) + var(--calendar-event-height) + 7 * (var(--calendar-ribbon-height) + var(--calendar-ribbon-gap)) + 3px);
+}
+.shared-duty-calendar .shared-duty-calendar-week .shared-duty-calendar-cell {
+  grid-template-rows: var(--calendar-date-height) var(--calendar-event-height) 1fr;
+  gap: 0;
+}
+.shared-duty-calendar .shared-duty-calendar-week .shared-duty-calendar-tracks {
+  padding-block: calc(var(--calendar-date-height) + var(--calendar-event-height)) 0;
+  grid-auto-rows: var(--calendar-ribbon-height);
+  row-gap: var(--calendar-ribbon-gap);
+}
+.shared-duty-calendar .shared-duty-calendar-week .shared-duty-calendar-date-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+}
+.shared-duty-calendar .shared-duty-calendar-date-head button.shared-duty-calendar-day {
+  flex: none;
+  min-height: 20px;
+  min-width: 16px;
+  inline-size: auto;
+  padding: 1px 3px;
+}
+.shared-duty-calendar button.shared-duty-calendar-day[data-holiday] .shared-duty-calendar-day-number {
+  color: #b42330;
+}
+.shared-duty-calendar .shared-duty-calendar-date-head button.shared-duty-calendar-swatch {
+  flex: 0 0 auto;
+  inline-size: 12px;
+  min-width: 0;
+  min-height: 16px;
+  padding: 0;
+}
+.shared-duty-calendar .shared-duty-calendar-date-head button.shared-duty-calendar-more {
+  width: auto;
+  min-height: 16px;
+  padding-inline: 2px;
+  font-weight: 850;
+  color: #203447;
+}
+.shared-duty-calendar .shared-duty-calendar-segment[data-shape="bar"][data-calendar-band-scope] {
+  background: var(--calendar-band-scope-color);
+}
+.shared-duty-calendar .shared-duty-calendar-segment .shared-calendar-scope-mark {
+  display: inline-flex;
+}
+.shared-duty-calendar .institution-calendar-day-events {
+  max-height: var(--calendar-event-height);
+}
+.shared-duty-calendar .institution-calendar-day-events button[data-calendar-band-scope="institution"]:not([data-source="service"]) {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  background: transparent;
+  color: #00a650;
+  font-size: calc(.6875rem - 2pt);
+  font-weight: 750;
+  white-space: nowrap;
+}
+.shared-duty-calendar .institution-calendar-day-events button:not([data-source="service"]) .institution-calendar-title {
+  white-space: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shared-duty-calendar .institution-calendar-day-events button:not([data-source="service"]) .institution-calendar-kind {
+  flex: none;
+  padding-inline: 2px;
+  border-radius: 2px;
+  background: #edf0f3;
+  color: #203447;
+}
+.shared-duty-calendar-board[data-calendar-width~="compact"] .shared-calendar-period-panel {
+  --calendar-date-height: 72px;
+}
+
+@page shared-duty-month {
+  size: A4 portrait;
+  margin: 8mm;
+}
+@media print {
+  body:has(.shared-calendar-period-panel .shared-duty-calendar-grid[data-mode="month"]) {
+    page: shared-duty-month;
+  }
+  body:has(.shared-duty-calendar-grid[data-mode="month"]) *:has(.shared-calendar-period-panel) > :not(:has(.shared-calendar-period-panel), .shared-calendar-period-panel, .shared-duty-calendar-board > :is(.shared-calendar-print-briefing, .shared-calendar-print-brand)) {
+    display: none !important;
+  }
+  body:has(.shared-duty-calendar-grid[data-mode="month"]) :is(*:has(.shared-calendar-period-panel), .shared-calendar-period-panel) {
+    position: static !important;
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .shared-calendar-period-panel {
+    --calendar-date-height: 7mm !important;
+    --calendar-event-height: 6mm !important;
+    --calendar-ribbon-height: 3mm;
+    --calendar-ribbon-gap: .3mm;
+    print-color-adjust: exact;
+    break-inside: avoid;
+  }
+  .shared-calendar-sticky-heading { position: static; }
+  .shared-duty-calendar-toolbar { padding-block: 2mm; }
+  .shared-calendar-period-panel :is(.shared-duty-calendar-toolbar > :not(h3), .shared-calendar-signal-filters,
+    .shared-calendar-date-picker, .shared-calendar-dot-load-error) {
+    display: none !important;
+  }
+  .shared-duty-calendar-weekdays span { padding-block: 1mm; }
+  .shared-duty-calendar .shared-duty-calendar-segment button.shared-duty-calendar-preview {
+    min-height: 0;
+    height: 100%;
+    font-size: 7pt;
+  }
+}
+
+.admin-app:has(.admin-topbar-pin[aria-pressed="true"]) .shared-calendar-sticky-heading {
+  top: var(--shared-calendar-topbar-height, 0px);
+}
+.shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar-board .shared-calendar-sticky-heading {
+  top: 0;
+}
+.shared-calendar-overdue-list summary {
+  color: #853818;
+  cursor: pointer;
+  font-size: .82rem;
+  font-weight: 750;
+}
+
+.shared-duty-calendar .shared-duty-calendar-preview-title,
+.shared-duty-calendar .shared-duty-calendar-day .shared-duty-calendar-day-number,
+.shared-duty-calendar-weekdays span:not(:first-child, :last-child) {
+  color: #000000;
+}
+.shared-duty-calendar .shared-duty-calendar-day[aria-pressed="true"] .shared-duty-calendar-day-number {
+  background: #d9e8f4;
+}
+.shared-duty-calendar-segment .shared-duty-calendar-preview-title { flex: 0 1 auto; }
+.shared-calendar-ribbon-expense {
+  flex: none;
+  margin-inline-start: .35em;
+  padding-inline: 2px;
+  border: 1px solid #b8c5cf;
+  border-radius: 2px;
+  background: #ffffffcf;
+  color: #000000;
+  font-size: .9em;
+  line-height: 1.15;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.shared-calendar-print-briefing { display: none; }
+@media print {
+  .shared-calendar-print-briefing {
+    display: block;
+    margin: 4mm 0 0;
+    print-color-adjust: exact;
+    break-inside: avoid;
+  }
+  .shared-calendar-print-briefing h4 { margin: 0 0 1.5mm; font-size: 10pt; }
+  .shared-calendar-print-briefing > div { display: grid; }
+  .shared-calendar-print-briefing section { min-height: 18mm; padding: 1.5mm; border: 1px solid #9aafc0; }
+  .shared-calendar-print-briefing section + section { border-inline-start: 0; }
+  .shared-calendar-print-briefing h5 { margin: 0; font-size: 8pt; }
+  .shared-calendar-print-briefing ul { margin: 1mm 0 0; padding: 0; list-style: none; }
+  .shared-calendar-print-briefing li { display: flex; gap: 1mm; font-size: 7pt; line-height: 1.25; }
+  .shared-calendar-print-briefing time { flex: none; }
+  .shared-calendar-print-briefing li span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+.shared-duty-calendar .shared-duty-calendar-cell:first-child .shared-duty-calendar-day-number { color: #b42330; }
+.shared-duty-calendar .shared-duty-calendar-cell:last-child .shared-duty-calendar-day-number { color: #245fa0; }
+.shared-duty-calendar .shared-duty-calendar-cell button.shared-duty-calendar-day[data-holiday] .shared-duty-calendar-day-number {
+  color: #b42330;
+}
+.shared-calendar-print-brand { display: none; }
+@media print {
+  .shared-calendar-print-brand {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-block-start: 2mm;
+    break-inside: avoid;
+    font-size: 8pt;
+  }
+  .shared-calendar-print-brand img { display: block; width: 36mm; height: auto; margin-inline-start: 1px; }
+  .shared-duty-calendar-cell:has(.shared-duty-calendar-day[aria-pressed="true"]) {
+    background: transparent;
+    box-shadow: none;
+  }
+  .shared-duty-calendar-cell:first-child:has(.shared-duty-calendar-day[aria-pressed="true"]) {
+    background: #fffcfc;
+  }
+  .shared-duty-calendar-cell:last-child:has(.shared-duty-calendar-day[aria-pressed="true"]) {
+    background: #fafbfd;
+  }
+  .shared-duty-calendar-cell:has(.shared-duty-calendar-day[aria-pressed="true"][data-outside="true"]) {
+    background: #f4f6f8;
+  }
+  .shared-duty-calendar .shared-duty-calendar-day[aria-pressed="true"],
+  .shared-duty-calendar .shared-duty-calendar-day[aria-pressed="true"] .shared-duty-calendar-day-number {
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+  }
+}
+.shared-calendar-heading-legends {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  padding: 0 12px 5px;
+}
+.shared-calendar-heading-legends .shared-calendar-band-key { padding: 0; }
+.shared-calendar-marker-legend {
+  margin-inline-start: auto;
+  display: grid;
+  gap: 2px;
+  font-size: .68rem;
+}
+.shared-calendar-marker-legend > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 3px;
+}
+.shared-calendar-marker-legend strong { min-inline-size: 4em; }
+.shared-calendar-marker-legend span:where(.shared-calendar-marker-legend > div > span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 3px;
+  border: 1px solid #d9e0e7;
+  border-radius: 2px;
+  background: #fff;
+  white-space: nowrap;
+}
+@media print {
+  .shared-calendar-heading-legends { padding: 0 2mm 1mm; }
+  .shared-calendar-marker-legend { font-size: 7pt; gap: .3mm; }
+  .shared-calendar-period-panel { --calendar-ribbon-height: 2.7mm; }
 }

@@ -2,10 +2,10 @@ import { validSharedDutyColor, type DutyBandScope, type SharedDuty, type SharedD
 import type { DutyLeadTeam } from "./shared-duty-metadata";
 
 export const dutyBandPalette = {
-  institution: { label: "교육원", color: "#237354" },
-  administration: { label: "행정팀", color: "#9c4d20" },
-  education: { label: "교육팀", color: "#8c7000" },
-  personal: { label: "내 업무", color: "#62666b" },
+  institution: { label: "교육원", color: "#b3ddf8" },
+  administration: { label: "행정팀", color: "#f7d7dc" },
+  education: { label: "교육팀", color: "#fff8aa" },
+  personal: { label: "내 업무", color: "#c2c2c2" },
 } as const satisfies Record<DutyBandScope, { label: string; color: string }>;
 
 export function dutyBandScopeForTeam(team: string | null | undefined): DutyBandScope | undefined {
