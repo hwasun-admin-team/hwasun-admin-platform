@@ -135,7 +135,7 @@ export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number |
   return applyLinkColors(placed);
 }
 
-export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: string, laneLimit: number, viewMonth?: string) {
+export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: string, laneLimit: number, viewMonth?: string, trimWeekendRibbons = false, ribbonRank?: (entry: T) => number) {
   const dates = Array.from({ length: 7 }, (_, column) => dutyDateAdd(weekStart, column));
   const weekEnd = dates[6];
   const startTime = Date.parse(weekStart);
@@ -151,9 +151,11 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
   const dotsByColumn = Array.from({ length: 7 }, (): Item<T>[] => []);
   const segments: Segment<T>[] = [];
   const candidates = items.filter(({ interval }) => interval.from <= weekEnd && interval.through >= weekStart)
-    .sort((left, right) => Number(right.interval.shared === true) - Number(left.interval.shared === true)
+    .sort((left, right) => (ribbonRank ? ribbonRank(left.entry) - ribbonRank(right.entry) : 0)
+      || Number(right.interval.shared === true) - Number(left.interval.shared === true)
       || Number(left.done) - Number(right.done) || rank[left.interval.importance] - rank[right.interval.importance]
       || left.interval.from.localeCompare(right.interval.from) || right.interval.through.localeCompare(left.interval.through));
+  let currentRank: number | undefined;
   for (const item of candidates) {
     const { interval } = item;
     if (interval.shape === "dot") {
@@ -172,7 +174,19 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
       if (from < monthStart) from = monthStart;
       if (through > monthEnd) through = monthEnd;
     }
+    if (trimWeekendRibbons && from < through && from <= dates[5] && through >= dates[1]) {
+      if (from === weekStart) from = dates[1];
+      if (through === weekEnd) through = dates[5];
+    }
     if (from > through) continue;
+    const nextRank = ribbonRank?.(item.entry);
+    if (currentRank !== undefined && nextRank !== currentRank) {
+      // A lower-ranked ribbon must sit below every higher-ranked ribbon it overlaps.
+      for (let lane = occupancies.length - 2; lane >= 0; lane--) {
+        occupancies[lane] |= occupancies[lane + 1];
+      }
+    }
+    currentRank = nextRank;
     const firstColumn = (Date.parse(from) - startTime) / msPerDay;
     const lastColumn = (Date.parse(through) - startTime) / msPerDay;
     for (let column = firstColumn; column <= lastColumn; column++) ribbonsByColumn[column].push(item);

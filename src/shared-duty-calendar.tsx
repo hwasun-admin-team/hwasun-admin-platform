@@ -1,4 +1,4 @@
-import type {InstitutionEvent} from "./institution-calendar";
+import { academicCalendarBadges, institutionCalendarBadge, serviceCalendarBadges, type InstitutionEvent } from "./institution-calendar";
 import { createDutySearch } from "./shared-duty-search";
 import { InboxCalendarContext, useInboxFollowUps, type InboxCalendar } from "./workflow-inbox-calendar";
 import type { CalendarWindowFilters } from "./shared-duty-calendar-filter-transfer";
@@ -17,6 +17,7 @@ import type { CalendarTimelineSource } from "./shared-duty-calendar-timeline";
 import { calendarWeekStart } from "./staff-duty-calendar-days";
 import { calendarOccurrenceDates, compareDotPriority, dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek, type CalendarInterval } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
+import { institutionLogoUrl } from "./institution-brand";
 import { opsDate } from "./operations-model";
 import { dutyDateAdd } from "./staff-duty-progress";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
@@ -32,7 +33,7 @@ import { useCalendarDotPlans } from "./shared-duty-calendar-dot-plans";
 import { calendarCooperation, isDotCooperation, calendarDotSignals, calendarDotPriority, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters, type CalendarSignalFilters } from "./shared-duty-calendar-signals";
 import { CalendarSignalControls, DeadlineSymbol, DotSymbol } from "./shared-duty-calendar-signal-controls";
 import { dutyBudgetBadge } from "./shared-duty-metadata";
-import { dutyBandPalette, dutyBandScope, dutyOwnerLabel, resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
+import { dutyBandPalette, dutyBandScope, dutyBandScopeForTeam, dutyOwnerLabel, resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
 import type { WorkflowDotExpense } from "./staff-workflow-dot-expense";
 import { openDotAssignment } from "./workflow-dot-assignment-events";
 import "./shared-duty-calendar.css";
@@ -126,8 +127,8 @@ const datedYear = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "lo
 const shortDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "full", timeZone: "UTC" });
 const noHistory: readonly CalendarHistoryItem[] = [];
-const rowDotLimit = 4;
-const headerDotLimit = 2;
+const headerDotLimit = 4;
+const ribbonScopeOrder = Object.keys(dutyBandPalette) as DutyBandScope[];
 
 function restoreDate(key?: string) {
   if (!key) return null;
@@ -406,7 +407,28 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   const menuId = useId();
   const hintId = useId();
   const board = useRef<HTMLDivElement>(null);
+  const printDate = useRef<HTMLTimeElement>(null);
+  useEffect(() => {
+    const updatePrintDate = () => {
+      const date = printDate.current;
+      if (!date) return;
+      date.dateTime = seoulToday(new Date());
+      date.textContent = date.dateTime;
+    };
+    window.addEventListener("beforeprint", updatePrintDate);
+    return () => window.removeEventListener("beforeprint", updatePrintDate);
+  }, []);
   const days = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = board.current;
+    const topbar = element?.closest(".admin-app")?.querySelector<HTMLElement>(".admin-topbar");
+    if (!element || !topbar) return;
+    const measure = () => element.style.setProperty("--shared-calendar-topbar-height", topbar.getBoundingClientRect().height + "px");
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(topbar);
+    return () => resize.disconnect();
+  }, []);
   const [compactBoard, setCompactBoard] = useState(false);
   useLayoutEffect(() => {
     const element = board.current;
@@ -536,35 +558,49 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   const weeks = useMemo(() => {
     const results = [];
     for (let from = start; from <= end; from = dutyDateAdd(from, 7)) {
-      const laneLimit = compactBoard ? 3 : 4;
-      const layout = layoutCalendarWeek(scheduled, from, laneLimit, viewMonth);
+      const layout = layoutCalendarWeek(scheduled, from, 7, viewMonth, true, ({ task }) =>
+        ribbonScopeOrder.indexOf(bandScopeFor(task) ?? "personal"));
       const dates = Array.from({ length: 7 }, (_, column) => {
         const value = dutyDateAdd(from, column);
         const ribbons = layout.ribbonsByColumn[column];
-        const plannedRow = layout.dotRowsByColumn[column];
-        const dots = plannedRow?.dots ?? layout.headerDotsByColumn[column];
-        const hidden = layout.hiddenByColumn[column];
-        const inHeader = !compactBoard && !plannedRow;
-        // A narrow date cell can fit one named DOT or one button to its full list.
-        const visibleDots = compactBoard
-          ? (!hidden && dots.length === 1 ? dots : [])
-          : dots.slice(0, inHeader ? headerDotLimit : rowDotLimit);
-        const extraDots = dots.length - visibleDots.length;
-        const headerOverflow = inHeader && hidden > 0;
-        const rowDots = inHeader ? [] : visibleDots;
-        const row = rowDots.length || !headerOverflow && (hidden || extraDots)
-          ? { lane: plannedRow?.lane ?? laneLimit, dots: rowDots, hidden, extraDots } : null;
-        const count = ribbons.length + dots.length;
+        const dots = layout.dotRowsByColumn[column]?.dots ?? layout.headerDotsByColumn[column];
+        const visibleDots = dots.slice(0, headerDotLimit);
         return {
-          value, count, ribbons, dots, shared: ribbons.some(item => item.interval.shared),
-          visibleDots, headerDots: inHeader ? visibleDots : [],
-          headerOverflow: headerOverflow ? { hidden, extraDots } : null, row,
+          value, count: ribbons.length + dots.length, ribbons, dots, visibleDots,
+          hidden: layout.hiddenByColumn[column], extraDots: dots.length - visibleDots.length,
+          holiday: institutionEvents?.filter(event => event.kind === "holiday" && event.start <= value && event.end >= value)
+            .map(event => event.title).join(" · "),
         };
       });
       results.push({ from, dates, segments: layout.segments });
     }
     return results;
-  }, [scheduled, start, end, viewMonth, compactBoard]);
+  }, [scheduled, start, end, viewMonth, institutionEvents, actorId, actorTeam, assignees]);
+  const briefingTasks = viewMonth ? [...new Map(scheduled.flatMap(({ entry, interval }) => {
+    const dueOn = interval.dueOn;
+    if (entry.done || !dueOn || dueOn < today || !dueOn.startsWith(viewMonth)) return [];
+    const inputName = entry.task.assignedByName.trim();
+    const inputPeople = assignees?.filter(person => entry.plan
+      ? person.id === entry.plan.requesterId : !!inputName && person.name.trim() === inputName);
+    const inputTeam = entry.plan?.requesterId === actorId ? actorTeam
+      : inputPeople?.length === 1 ? inputPeople[0].team : undefined;
+    const group = inputTeam === "교육원" ? "institution" : dutyBandScopeForTeam(inputTeam);
+    if (!group) return [];
+    return [[entryKey(entry), { entry, dueOn, group }] as const];
+  })).values()].sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.entry.title.localeCompare(b.entry.title, "ko")).slice(0, 5) : [];
+  const briefingGroups = [
+    { key: "important", label: "중요업무", color: "#f4f6f8" },
+    ...ribbonScopeOrder.filter(scope => scope !== "personal")
+      .map(scope => ({ key: scope, label: dutyBandPalette[scope].label + " 업무", color: dutyBandPalette[scope].color })),
+  ];
+  const overdueTasks = useMemo(() => {
+    const unique = new Map<string, (typeof scheduled)[number]>();
+    for (const item of scheduled) {
+      if (item.interval.overdue && item.interval.dueOn) unique.set(entryKey(item.entry), item);
+    }
+    return [...unique.values()].sort((a, b) => (a.interval.dueOn ?? "").localeCompare(b.interval.dueOn ?? "")
+      || a.entry.title.localeCompare(b.entry.title, "ko"));
+  }, [scheduled]);
   const overflowWeek = overflow && overflow.source === tasks && !busy
     ? weeks.find(week => week.dates.some(day => day.value === overflow.value)) : undefined;
   const overflowDay = overflowWeek?.dates.find(day => day.value === overflow?.value);
@@ -907,38 +943,16 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     return scope === "personal" && !isDutyAssignedTo(task, actorId) ? "개인 업무" : dutyBandPalette[scope].label;
   }
 
-  function markerTags(entry: CalendarEntry, bandLabel?: string) {
-    const team = entry.task.metadata?.leadTeam;
-    const crossTeam = isDotCooperation(entry.plan) && team !== actorTeam;
-    const label = bandLabel ?? (team && (windowRange === "institution" || crossTeam) ? team : null);
-    const expenses = dotExpensePairs(entry);
-    const budget = entry.plan?.expenseSuppressed ? "" : calendarExpenseBadge(entry.task.metadata);
-    if (!label && !expenses.length && !budget) return null;
-    return <span className="shared-calendar-marker-tags" aria-hidden="true" data-dot-expense-count={expenses.length || undefined}>
-      {label && <span className="shared-calendar-marker-team">{label}</span>}
-      {expenses.length > 0 ? <>
-        <span className="shared-calendar-expense-pairs">
-          {expenses.map(expense => <span className="shared-calendar-marker-budget" key={dotExpenseLabel(expense)}>
-            <span className="shared-calendar-expense-full">{dotExpenseLabel(expense)}</span>
-            <span className="shared-calendar-expense-short">{calendarExpenseBadge({ ...expense, expenditure: true })}</span>
-          </span>)}
-        </span>
-        <span className="shared-calendar-marker-budget shared-calendar-expense-count">지출{expenses.length > 1 && ` ${expenses.length}`}</span>
-      </> : budget && <span className="shared-calendar-marker-budget">{budget}</span>}
-    </span>;
-  }
-
-  function dotButton({ entry, interval }: {entry: CalendarEntry; interval: CalendarInterval}, value: string, position: "header" | "row") {
+  function dotButton({ entry, interval }: {entry: CalendarEntry; interval: CalendarInterval}, value: string) {
     const key = entryKey(entry);
     const state = signals(entry, today, actorId);
     return <button key={key} type="button" className="shared-duty-calendar-swatch"
-      data-calendar-header-dot={position === "header" ? key : undefined}
-      data-calendar-row-dot={position === "row" ? key : undefined}
+      data-calendar-header-dot={key}
       data-work-type={entry.workType ?? undefined} data-color={interval.color ?? undefined}
       style={interval.color ? { "--calendar-entry-color": interval.color } as CSSProperties : undefined}
-      tabIndex={value === date ? 0 : -1} {...taskTrigger(entry, value, position + "-dot", { swatch: true })}
+      tabIndex={value === date ? 0 : -1} {...taskTrigger(entry, value, "header-dot")}
       data-calendar-symbol="" title={entry.title + " · " + entrySummary(entry, today, actorId)}
-      aria-description={entrySummary(entry, today, actorId)}><DotSymbol cooperation={state.cooperation} /><DeadlineSymbol deadline={state.deadline} /></button>;
+      aria-description={entrySummary(entry, today, actorId)}><DotSymbol cooperation={state.cooperation} /></button>;
   }
 
   function overflowButton(value: string, ribbons: number, dots: number) {
@@ -1033,7 +1047,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   };
   const showPicker = memo.enabled || !!onRegisterDate || !!onOpenTask;
   return <section className="shared-duty-calendar" aria-label="업무 캘린더" aria-busy={busy}
-    data-has-rail={showRail || undefined} data-has-right-rail={showRight || undefined}
+    data-has-rail={showRail || overdueTasks.length > 0 || undefined} data-has-right-rail={showRight || undefined}
     data-has-cooperation-inbox={!!cooperationInbox || undefined} data-dragging={dragging || undefined}>
       {scopeControls && <div className="shared-duty-view-controls shared-calendar-scope-toolbar">
         {scopeControls}
@@ -1078,6 +1092,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     <div className="shared-duty-calendar-main">
     <div ref={board} className="shared-duty-calendar-board">
     <div className="shared-calendar-period-panel">
+    <div className="shared-calendar-sticky-heading">
     <header className="shared-duty-calendar-toolbar">
       <h3 aria-live="polite">{period}</h3>
       <div className="shared-duty-calendar-navigation" role="group" aria-label="캘린더 기간 이동">
@@ -1090,19 +1105,36 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         <button type="button" aria-pressed={mode === "week"} onClick={() => changeMode("week")}>주간</button>
       </div>
       {focusToggle}
+      {mode === "month" && <button type="button" onClick={() => window.print()}>인쇄</button>}
       {windowRange && windowFilters && <CalendarWindowLink filters={{ ...windowFilters, signals: signalFilters }} date={date} mode={mode} range={windowRange} personal={personalFilterActive} />}
     </header>
     {!scopeControls && <CalendarSignalControls filters={signalFilters} change={setSignalFilters} />}
+    <div className="shared-calendar-heading-legends">
     <ul className="shared-calendar-band-key" aria-label="띠 업무 색상 기준">
       {Object.entries(dutyBandPalette).map(([scope, { label, color }]) =>
         <li key={scope}><span aria-hidden="true" style={{ backgroundColor: color }} />{label}</li>)}
     </ul>
+    <div className="shared-calendar-marker-legend" aria-label="캘린더 표시 기준">
+      <div><strong>업무표시</strong>
+        <span><DotSymbol cooperation={false} />일반 점 업무</span>
+        <span><DotSymbol cooperation />협조 점 업무</span>
+        <span><DeadlineSymbol deadline="soon" />마감 3일 전~당일</span>
+      </div>
+      <div><strong>학사일정</strong>
+        {Object.values(academicCalendarBadges).map(({ label, fill }) => <span key={label} style={{ backgroundColor: fill }}>{label}</span>)}
+      </div>
+      <div><strong>복무사항</strong>
+        {Object.values(serviceCalendarBadges).map(({ label, fill }) => <span key={label} style={{ backgroundColor: fill }}>{label}</span>)}
+      </div>
+    </div>
+    </div>
+    <div className="shared-duty-calendar-weekdays" aria-hidden="true">
+      {weekdays.map(day => <span key={day}>{day}</span>)}
+    </div>
+    </div>
     {planList.error && <p className="shared-calendar-dot-load-error" role="status">단계별 점 업무 일정을 불러오지 못했습니다.</p>}
     <div className="shared-duty-calendar-grid" data-mode={mode}
       style={{ "--calendar-week-count": weeks.length } as CSSProperties}>
-      <div className="shared-duty-calendar-weekdays" aria-hidden="true">
-        {weekdays.map(day => <span key={day}>{day}</span>)}
-      </div>
       <div className="shared-duty-calendar-days" ref={days} role="group" aria-label="날짜 선택"
         onDragOver={event => {
           const task = draggedTask(dragSource.current?.id ?? null);
@@ -1121,9 +1153,9 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
           event.preventDefault();
           dropOnDate(dropDateAtPoint(event.clientX, event.clientY), event.dataTransfer.getData(calendarTemplateDragType));
         }}>
-        {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from} data-institution={institutionEvents?.some(e=>e.start<=dutyDateAdd(week.from,6)&&e.end>=week.from)||undefined}>
+        {weeks.map(week => <div key={week.from} className="shared-duty-calendar-week" data-week-start={week.from} data-institution={institutionEvents?.some(e=>e.kind !== "holiday"&&e.start<=dutyDateAdd(week.from,6)&&e.end>=week.from)||undefined}>
           <div className="shared-duty-calendar-week-cells">
-            {week.dates.map(({ value, count, headerOverflow, headerDots, shared }) => <div key={value} className="shared-duty-calendar-cell"
+            {week.dates.map(({ value, count, hidden, extraDots, visibleDots, holiday }) => <div key={value} className="shared-duty-calendar-cell"
               data-calendar-cell={value} data-has-tasks={count > 0 || undefined} data-drop-target={value === dropDate || undefined}
               onClick={event => {
                 if (event.target === event.currentTarget) selectDate(value);
@@ -1136,10 +1168,10 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
                     dateButton(value)?.focus();
                   }
                 }}>
-                <button type="button" className="shared-duty-calendar-day"
+                <button type="button" className="shared-duty-calendar-day" data-holiday={!!holiday || undefined} title={holiday || undefined}
                   data-shared-calendar-date={value} data-inbox-reminder={reminders.has(value) || undefined} data-outside={viewMonth && viewMonth !== value.slice(0, 7) ? "true" : undefined}
                   aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
-                  aria-label={fullDate.format(new Date(value)) + ", 업무 " + count + "건" + (shared ? ", 공유 업무 있음" : "") + (memo.notes.has(value) ? ", 메모 있음" : "") + (reminders.has(value) ? ", 내 협조 후속 일정 있음" : "")}
+                  aria-label={fullDate.format(new Date(value)) + ", 업무 " + count + "건" + (holiday ? ", " + holiday : "") + (memo.notes.has(value) ? ", 메모 있음" : "") + (reminders.has(value) ? ", 내 협조 후속 일정 있음" : "")}
                   aria-expanded={showPicker ? pickerDate === value : undefined}
                   aria-controls={pickerDate === value ? pickerId + " " + agendaId : agendaId}
                   onClick={() => {
@@ -1147,7 +1179,6 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
                     if (showPicker && !busy && pickerDate !== value) setPickerDate(value);
                   }} onKeyDown={event => handleDateKey(event, value)}>
                   <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
-                  {shared && <CalendarShareMark place="date" />}
                 </button>
                 {dayMemoMarker(value)}
                 {pickerDate === value && !busy && <div id={pickerId} className="shared-calendar-date-picker"
@@ -1181,22 +1212,25 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
                     <button type="button" data-shape="dot" onClick={() => register(value, "dot")}>점 일정 등록</button>
                   </div>}
                 </div>}
-                {headerDots.map(item => dotButton(item, value, "header"))}
-                {headerOverflow && overflowButton(value, headerOverflow.hidden, headerOverflow.extraDots)}
+                {visibleDots.map(item => dotButton(item, value))}
+                {overflowButton(value, 0, extraDots)}
+                {overflowButton(value, hidden, 0)}
               </div>
                 {institutionEvents && <div className="institution-calendar-day-events" aria-label="학사·복무 일정">
-                  {institutionEvents.filter(event => event.start <= value && event.end >= value).map(event =>
-                    <button type="button" key={event.id} data-source={event.source} data-calendar-band-scope="institution"
+                  {institutionEvents.filter(event => event.kind !== "holiday" && event.start <= value && event.end >= value).map(event => {
+                    const { label, fill } = institutionCalendarBadge(event);
+                    return <button type="button" key={event.id} data-source={event.source} data-calendar-band-scope="institution"
                       style={{ "--calendar-band-scope-color": dutyBandPalette.institution.color } as CSSProperties}
-                      title={event.title} aria-label={(event.source === "service" ? "복무 · " : "학사 · ") + event.title}
+                      title={label + " · " + event.title} aria-label={label + " · " + event.title}
                       aria-description="교육원 일정" onClick={() => onInstitutionEvent?.(event)}>
-                      <span className="institution-calendar-kind">{event.source === "service" ? "복무" : "학사"}</span>
+                      <span className="institution-calendar-kind" style={{ backgroundColor: fill }}>{label}</span>
                       <span className="institution-calendar-title">{event.title}</span>
-                    </button>)}
+                    </button>;
+                  })}
                 </div>}
             </div>)}
           </div>
-          {(week.segments.length > 0 || week.dates.some(day => day.row)) && <div className="shared-duty-calendar-tracks">
+          {(week.segments.length > 0) && <div className="shared-duty-calendar-tracks">
             {week.segments.map(segment => {
               const { entry, interval, from, through, firstColumn, lastColumn, lane, deadline, continuesLeft, continuesRight } = segment;
               const within = date >= from && date <= through;
@@ -1204,6 +1238,8 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
               const tabIndex = within ? 0 : -1;
               const bandScope = bandScopeFor(entry.task);
               const bandLabel = bandLabelFor(entry.task, bandScope);
+              const hasExpense = dotExpensePairs(entry).length > 0 ||
+                (!entry.plan?.expenseSuppressed && !!calendarExpenseBadge(entry.task.metadata));
               const style = {
                 gridColumn: (firstColumn + 1) + " / " + (lastColumn + 2), gridRow: lane + 1,
                 ...(interval.color ? { "--calendar-entry-color": interval.color } : {}),
@@ -1222,50 +1258,35 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
                 data-continues-left={continuesLeft ? "true" : undefined} data-continues-right={continuesRight ? "true" : undefined}>
                 <button type="button" className="shared-duty-calendar-preview" {...taskTrigger(entry, triggerDate, week.from + ":" + from, { ribbon: true })}
                   aria-description={[bandLabel, interval.shared && "공유 업무", description, entrySummary(entry, today, actorId)].filter(Boolean).join(" · ") || undefined} tabIndex={tabIndex}>
-                  <DeadlineSymbol deadline={signals(entry, today, actorId).deadline} />
+                  <DeadlineSymbol deadline={signals(entry, today, actorId).deadline === "soon" ? "soon" : null} />
                   {interval.shared && <CalendarShareMark place="ribbon" />}
-                  <span className="shared-duty-calendar-preview-title">{entry.title}</span>{markerTags(entry, bandLabel)}
-                  {continuesRight && <span className="shared-duty-calendar-continue" aria-hidden="true" />}
-                  {deadline && <span className="shared-duty-calendar-deadline-edge" aria-hidden="true" />}
+                  <span className="shared-duty-calendar-preview-title">{entry.title}</span>{hasExpense && <span className="shared-calendar-ribbon-expense">지출O</span>}
                 </button>
               </div>;
             })}
-            {week.dates.map(({ value, dots, row }, column) => row && <div key={value}
-              className="shared-duty-calendar-dot-row" data-calendar-dot-row={value}
-              role="group" aria-label={fullDate.format(new Date(value)) + (row.hidden ? " 추가 일정" : " 점 일정")}
-              style={{ gridColumn: column + 1, gridRow: row.lane + 1 }}>
-              {row.dots.map(item => <div key={entryKey(item.entry)}
-                className="shared-duty-calendar-dot-item" data-titled={dots.length <= 2 || undefined}
-                data-completed={item.done || undefined}>
-                {!compactBoard && dotButton(item, value, "row")}
-                {dots.length <= 2 && <button type="button" className="shared-duty-calendar-preview"
-                  {...taskTrigger(item.entry, value, "dot-title")} tabIndex={value === date ? 0 : -1}
-                  title={item.entry.title + " · " + entrySummary(item.entry, today, actorId)} aria-description={entrySummary(item.entry, today, actorId)}>
-                  {compactBoard && <span className="shared-calendar-inline-symbol" aria-hidden="true"
-                    style={item.interval.color ? { "--calendar-entry-color": item.interval.color } as CSSProperties : undefined}>
-                    <DotSymbol cooperation={isDotCooperation(item.entry.plan)} />
-                    <DeadlineSymbol deadline={signals(item.entry, today, actorId).deadline} /></span>}
-                  <span className="shared-duty-calendar-preview-title">{item.entry.title}</span>{markerTags(item.entry)}
-                </button>}
-              </div>)}
-              {overflowButton(value, row.hidden, row.extraDots)}
-            </div>)}
-
           </div>}
         </div>)}
       </div>
     </div>
-    <details className="shared-calendar-marker-legend" open={!compactBoard}>
-      <summary>캘린더 표시 기준</summary>
-      <ul className="shared-duty-calendar-legend" aria-label="캘린더 표시 기준">
-      <li><DotSymbol cooperation={false} />일반 점 업무</li><li><DotSymbol cooperation />협조 점 업무</li>
-      <li><DeadlineSymbol deadline="soon" />업무 마감 3일 전~당일</li><li><DeadlineSymbol deadline="overdue" />기한초과</li>
-      <li>교·지 = 교육청·지자체 예산</li><li>카드·이체 = 카드·계좌이체</li>
-      <li><span className="shared-duty-calendar-continue" aria-hidden="true" />다음 구간으로 이어짐</li>
-      <li><span className="shared-duty-calendar-deadline-edge" aria-hidden="true" />마감일</li>
-      </ul>
-    </details>
     </div>
+    {viewMonth && <section className="shared-calendar-print-briefing">
+      <h4>월간 업무 브리핑</h4>
+      <div style={{ gridTemplateColumns: "repeat(" + briefingGroups.length + ", minmax(0, 1fr))" }}>
+        {briefingGroups.map(({ key, label, color }) =>
+          <section key={key} style={{ backgroundColor: color }}>
+            <h5>{label}</h5>
+            <ul>{briefingTasks.filter(task => task.group === key).map(({ entry, dueOn }) =>
+              <li key={entryKey(entry)}>
+                <time dateTime={dueOn}>{dueOn.slice(5).replace("-", "/")}</time>
+                <span>{entry.title}</span>
+              </li>)}</ul>
+          </section>)}
+      </div>
+    </section>}
+    {viewMonth && <footer className="shared-calendar-print-brand">
+      <img src={institutionLogoUrl} width="1134" height="227" alt="화순장애인평생교육원" />
+      <span>출력일자 <time ref={printDate} dateTime={today}>{today}</time></span>
+    </footer>}
     {cooperationInbox && <div className="calendar-cooperation-detail-host" ref={setCooperationDetailHost} />}
     <section id={agendaId} className="shared-duty-calendar-agenda" aria-labelledby={agendaHeadingId}>
       <header>
@@ -1292,10 +1313,23 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       </ul> : <p className="shared-duty-empty">{sectionFilter ? "선택한 분류에는 이날 예정된 업무가 없습니다." : "이 날짜에 예정된 업무가 없습니다."}</p>}
     </section>
     </div>
+    {(showRail || overdueTasks.length > 0) && <div className="shared-calendar-left-rail">
     {showRail && <CalendarQuickRail key={pinStorageKey ?? ""} pinStorageKey={pinStorageKey} categories={quickCategories}
       {...railActions} filters={quickFilters} defaultShape={favoriteShape}
       onCreate={onRegisterDate ? opener => register(date, undefined, undefined, opener) : undefined}
     />}
+    {overdueTasks.length > 0 && <details className="shared-calendar-sidebar-card shared-calendar-overdue-list" open>
+      <summary>기한 지난 업무 {overdueTasks.length}건</summary>
+      <ul className="shared-calendar-sidebar-list">
+        {overdueTasks.map(({ entry, interval }) => <li key={entryKey(entry)}>
+          <button type="button" {...taskTrigger(entry, interval.dueOn ?? interval.through, "overdue")} disabled={busy}>
+            <strong>{entry.title}</strong>
+            <small>마감일 <time dateTime={interval.dueOn ?? undefined}>{interval.dueOn}</time></small>
+          </button>
+        </li>)}
+      </ul>
+    </details>}
+    </div>}
     {showRight && <CalendarSidebar dateStorageKey={selectionStorageKey}
       forceShared={calendarSharedInboxRequested(window.location.search)}
       forceCooperation={calendarCooperationInboxRequested(window.location.search)}

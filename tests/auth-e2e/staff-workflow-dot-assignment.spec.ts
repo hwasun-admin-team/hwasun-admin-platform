@@ -142,8 +142,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await connectAccount(worker,"staff",service,bytes);
     const agenda = worker.locator(".shared-duty-calendar-agenda");
     await expect(agenda.getByRole("button",{name:"업무 상세 보기 · " + workTitle,exact:true})).toHaveCount(0);
-    const calendarDot = worker.locator('[data-calendar-dot-row="' + day + '"] .shared-duty-calendar-dot-item')
-      .filter({ hasText: dotTitle });
+    const calendarDot = worker.locator('[data-calendar-cell="' + day + '"] .shared-duty-calendar-swatch[data-inbox-identity="dot:' + rows[0].id + '"]');
     await expect(calendarDot.locator(".shared-calendar-dot-bulb").first()).toBeVisible();
     await expect(calendarDot.locator("[data-deadline-state]")).toHaveCount(0);
     await expect(agenda).toContainText("협조 마감");
